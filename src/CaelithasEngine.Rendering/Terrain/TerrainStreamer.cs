@@ -20,8 +20,9 @@ internal interface ITileUploads
 internal readonly record struct TerrainNode(NodeId Node, int Slot, NodeEdges CoarserEdges, NodeEdges FinerEdges, NodeBounds Bounds, bool Ground = true, bool Liquid = false);
 
 // A resident Node's liquid: what it is, null for a dry Node, and its level; whether it covers all the Node's ground;
-// whether so few triangles draw it that no pixel shows (TerrainDraw.DrownedStep); and the sphere it is culled by.
-internal readonly record struct SlotLiquid(LiquidKind? Kind, double Level, bool Drowned, bool Coarse, NodeBounds Bounds);
+// whether so few triangles draw it that no pixel shows (TerrainDraw.DrownedStep); the sphere it is culled by; and how high
+// it reaches at most, and how far its flat triangles may sink under that, in metres.
+internal readonly record struct SlotLiquid(LiquidKind? Kind, double Level, bool Drowned, bool Coarse, NodeBounds Bounds, double Highest, double Sag);
 
 // Streams one terrain Surface's Chunks into the Tile Pool by screen-space error, on the owner (main) thread
 // (docs/design/terrain-streaming.md).
@@ -66,6 +67,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     private readonly DetailSelector _selector;
     private readonly SurfaceChunkScheduler _scheduler;
     private readonly double _ground;
+    private readonly double _opaque;
     private readonly int _contactLevel;
 
     private readonly Dictionary<NodeId, int> _resident;
@@ -133,10 +135,15 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         _selector = new DetailSelector(Math.Max(4096, slots * 4));
 
         // The horizon is that of the lowest ground any root admits: conservative wherever the ground is higher.
+        // Liquid is opaque from above too, so where it has a lowest level, nothing shows through under that.
         _ground = double.PositiveInfinity;
+        _opaque = double.PositiveInfinity;
         for (var face = 0; face < 6; face++)
         {
-            _ground = Math.Min(_ground, surface.Radius + surface.Bounds(new NodeId(face, 0, 0, 0)).Min);
+            var root = new NodeId(face, 0, 0, 0);
+            var lowest = surface.Bounds(root).Min;
+            _ground = Math.Min(_ground, surface.Radius + lowest);
+            _opaque = Math.Min(_opaque, surface.Radius + Math.Max(lowest, surface.LiquidBounds(root).Min));
         }
 
         _scheduler = new SurfaceChunkScheduler(
@@ -153,6 +160,9 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     }
 
     public ISurface Surface => _surface;
+
+    // How far above a level the eye must be, in metres, before the ground under it is left out.
+    private const double ClearOfLevel = 1;
 
     // Whether liquid is drawn (TerrainInstance.LiquidVisible): then the ground wholly under it is not.
     public bool LiquidVisible { get; set; } = true;
@@ -184,7 +194,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     // coarsens the error, the reach's floor down to LeastMinReach, then the deepest level, one Sample more.
     public DetailView Detail(in TerrainEye eye)
     {
-        var view = eye.Detail(PixelError, _options.MaxLevel, _contactLevel, MinReach);
+        var view = eye.Detail(PixelError, _options.MaxLevel, _contactLevel, MinReach) with { IgnoresLiquid = !LiquidVisible };
         return _shed == 0 ? view : view with { MaxLevel = Math.Max(view.FinestLevel(_surface) - _shed, 0) };
     }
 
@@ -238,6 +248,10 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
 
         var count = 0;
         var altitude = Math.Sqrt(double3.Dot(eye.Position, eye.Position)) - _surface.Radius;
+        // From under the liquid there, as the selector judges it. A Node's own level may stand above the eye, up a river.
+        var level = LiquidVisible && _slotLiquid.Length > 0 && altitude > -_surface.Radius
+            ? _surface.SampleLiquid(eye.Position * (1 / (altitude + _surface.Radius))).Level
+            : double.NegativeInfinity;
         _casterCount = 0;
         foreach (var node in selected)
         {
@@ -253,11 +267,13 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
             var (ground, liquid) = (true, false);
             if (LiquidVisible && _slotLiquid.Length > 0 && _slotLiquid[slot].Kind is not null)
             {
-                // Liquid is opaque from above, so the ground wholly under it neither shows nor casts. From below, only the
-                // ground shows.
+                // Liquid is opaque from above, so the ground wholly under it neither shows nor casts, once the eye is clear of
+                // the near plane's cut through the level. From below, only the ground shows: the level faces away, and its
+                // Skirts would hang there as walls.
                 ref readonly var water = ref _slotLiquid[slot];
-                ground = !(water.Drowned && altitude > water.Level);
-                liquid = InSight(eye, water.Bounds);
+                ground = !(water.Drowned && altitude > level + ClearOfLevel);
+                liquid = altitude >= level && InSight(eye, water.Bounds)
+                    && !eye.PastHorizon(water.Bounds.Centre, water.Bounds.Radius, _opaque - water.Sag, _surface.Radius + water.Highest);
             }
 
             if (ground)
@@ -463,40 +479,68 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         }
 
         var span = TerrainDraw.DrownedStep * spacing;
-        var coarse = chunk.Drowned && span * span / (8 * _surface.Radius) <= _surface.LevelError(chunk.Node.Level);
-        return new SlotLiquid(kind, chunk.LiquidLevel, chunk.Drowned, coarse, LiquidBoundsOf(chunk, spacing));
+        var sag = span * span / (8 * _surface.Radius);
+        var coarse = chunk.Drowned && sag <= _surface.LevelError(chunk.Node.Level);
+        var highest = _surface.LiquidBounds(chunk.Node).Max;
+        return new SlotLiquid(kind, chunk.LiquidLevel, chunk.Drowned, coarse, LiquidBoundsOf(chunk, spacing), highest, sag);
     }
 
+    // Only around what can show: the liquid goes on under dry land, and a sphere around that too stands inside the hills,
+    // where nothing hides it. A corner of a triangle takes its point and depth from samples at most one step from its own,
+    // its triangle's others lie one further and take theirs from one more, so liquid shows within three samples of a wet
+    // one. Kept by blocks of 8 x 8 quads, one bit each.
     internal static NodeBounds LiquidBoundsOf(SurfaceChunk chunk, double skirt)
     {
+        const int Block = 8;
+        const int Blocks = SurfaceChunk.Quads / Block;
+        const int Near = 3;
         var points = chunk.Points;
         var depths = chunk.LiquidDepths;
-        var min = new double3(double.MaxValue);
-        var max = new double3(double.MinValue);
+        var shown = 0UL;
         for (var j = 0; j < SurfaceChunk.Samples; j++)
         {
             for (var i = 0; i < SurfaceChunk.Samples; i++)
             {
-                var index = SurfaceChunk.IndexOf(i, j);
-                if (!float.IsFinite(depths[index]))
+                if (depths[SurfaceChunk.IndexOf(i, j)] >= 0)
                 {
-                    continue;
+                    for (var y = Math.Max((j - Near - 1) >> 3, 0); y <= Math.Min((j + Near) >> 3, Blocks - 1); y++)
+                    {
+                        for (var x = Math.Max((i - Near - 1) >> 3, 0); x <= Math.Min((i + Near) >> 3, Blocks - 1); x++)
+                        {
+                            shown |= 1UL << ((y * Blocks) + x);
+                        }
+                    }
                 }
+            }
+        }
 
-                var p = points[index];
-                p *= 1 + (depths[index] / Math.Sqrt(double3.Dot(p, p)));
-                min = new double3(Math.Min(min.X, p.X), Math.Min(min.Y, p.Y), Math.Min(min.Z, p.Z));
-                max = new double3(Math.Max(max.X, p.X), Math.Max(max.Y, p.Y), Math.Max(max.Z, p.Z));
+        var min = new double3(double.MaxValue);
+        var max = new double3(double.MinValue);
+        for (; shown != 0; shown &= shown - 1)
+        {
+            var block = System.Numerics.BitOperations.TrailingZeroCount(shown);
+            var (left, top) = (block % Blocks * Block, block / Blocks * Block);
+            for (var j = top; j <= top + Block; j++)
+            {
+                for (var i = left; i <= left + Block; i++)
+                {
+                    var index = SurfaceChunk.IndexOf(i, j);
+                    if (!float.IsFinite(depths[index]))
+                    {
+                        continue;
+                    }
+
+                    var p = points[index];
+                    p *= 1 + (depths[index] / Math.Sqrt(double3.Dot(p, p)));
+                    min = new double3(Math.Min(min.X, p.X), Math.Min(min.Y, p.Y), Math.Min(min.Z, p.Z));
+                    max = new double3(Math.Max(max.X, p.X), Math.Max(max.Y, p.Y), Math.Max(max.Z, p.Z));
+                }
             }
         }
 
         var half = (max - min) * 0.5;
         return new NodeBounds((min + max) * 0.5, Math.Sqrt(double3.Dot(half, half)) + skirt);
     }
-
-    // What eviction weighs a Node by: what shows of it, a drowned one's liquid.
-    private NodeBounds Shown(int slot) =>
-        LiquidVisible && _slotLiquid.Length > 0 && _slotLiquid[slot].Drowned ? _slotLiquid[slot].Bounds : _slotBounds[slot];
 
     private void Grow(int nodes)
     {
@@ -651,8 +695,26 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
 
     // How much any of this Frame's Views wants a resident Node split: its level's reach over its distance, the most any
     // View gives. Selection splits it above 1. With no View this Frame, all are equal and eviction is by age alone.
-    private double Priority(int slot) =>
-        Priority(_surface, PixelError, MinReach, _slotNode[slot].Level, Shown(slot), _eyes.AsSpan(0, _eyeCount));
+    // A drowned Node shows its liquid to a View above the level and its ground to one below.
+    private double Priority(int slot)
+    {
+        var eyes = _eyes.AsSpan(0, _eyeCount);
+        var node = _slotNode[slot].Level;
+        if (!LiquidVisible || _slotLiquid.Length == 0 || !_slotLiquid[slot].Drowned)
+        {
+            return Priority(_surface, PixelError, MinReach, node, _slotBounds[slot], eyes);
+        }
+
+        ref readonly var water = ref _slotLiquid[slot];
+        var most = 0.0;
+        for (var i = 0; i < eyes.Length; i++)
+        {
+            var above = Math.Sqrt(double3.Dot(eyes[i].Position, eyes[i].Position)) - _surface.Radius >= water.Level;
+            most = Math.Max(most, Priority(_surface, PixelError, MinReach, node, above ? water.Bounds : _slotBounds[slot], eyes.Slice(i, 1)));
+        }
+
+        return most;
+    }
 
     internal static double Priority(ISurface surface, double pixelError, double minReach, int level, in NodeBounds bounds, ReadOnlySpan<TerrainEye> eyes)
     {

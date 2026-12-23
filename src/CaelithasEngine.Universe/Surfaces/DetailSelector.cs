@@ -18,7 +18,8 @@ namespace CaelithasEngine.Universe.Surfaces;
 /// Selection walks the six face quadtrees level by level, so the selected Nodes come out coarsest first. A Node splits
 /// while the camera is within its level's <see cref="DetailView.Reach"/> of its bounding sphere
 /// (<see cref="CubeSphere.Bounds"/> of the higher of <see cref="ISurface.Bounds"/> and
-/// <see cref="ISurface.LiquidBounds"/>, or of the ground alone for a camera under the liquid), its level is coarser than
+/// <see cref="ISurface.LiquidBounds"/>, or of the ground alone for a camera under the liquid or a view that
+/// <see cref="DetailView.IgnoresLiquid"/>), its level is coarser than
 /// <see cref="DetailView.FinestLevel"/>, and all four Nodes of its level beside it exist. That
 /// one rule is the balancing pass: a split Node's children then border Nodes at most one level coarser, and a Node held
 /// back by it shows up with a coarser edge. An <see cref="IDetailGate"/> may refuse a split too, such as a renderer's
@@ -88,7 +89,7 @@ public sealed class DetailSelector
         ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)view.MaxLevel, (uint)NodeId.MaxLevel, nameof(view));
 
         Truncated = false;
-        _spheres.Begin(surface, Submerged(surface, view.Camera));
+        _spheres.Begin(surface, view.IgnoresLiquid || Submerged(surface, view.Camera));
         var count = 6;
         for (var face = 0; face < 6; face++)
         {
@@ -191,7 +192,7 @@ public sealed class DetailSelector
 
             // What is seen of a Node is the higher of its ground and its liquid, or the ground alone from under the liquid.
             // Over a deep sea that is a thin sphere at its level, not one on the sea floor that the view's edge misses.
-            if (!_spheres.Submerged)
+            if (!_spheres.GroundOnly)
             {
                 var liquid = surface.LiquidBounds(node);
                 heights = new HeightRange(Math.Max(heights.Min, liquid.Min), Math.Max(heights.Max, liquid.Max));
@@ -299,16 +300,16 @@ public sealed class DetailSelector
             _mask = sets - 1;
         }
 
-        /// <summary>Whether the spheres hold the ground alone, for a camera under liquid.</summary>
-        public bool Submerged { get; private set; }
+        /// <summary>Whether this selection's spheres hold the ground alone. Both kinds stay cached side by side, as Views
+        /// above and under the liquid may take turns.</summary>
+        public bool GroundOnly { get; private set; }
 
         /// <summary>Starts a selection of <paramref name="surface"/>.</summary>
-        public void Begin(ISurface surface, bool submerged)
+        public void Begin(ISurface surface, bool groundOnly)
         {
-            if (!ReferenceEquals(surface, _surface) || submerged != Submerged)
+            GroundOnly = groundOnly;
+            if (!ReferenceEquals(surface, _surface))
             {
-                Submerged = submerged;
-
                 // Epoch 0 marks entries never kept. When the count wraps, entries of old epochs are cleared.
                 _surface = surface;
                 if (++_epoch == 0)
@@ -331,7 +332,7 @@ public sealed class DetailSelector
             for (var way = set; way < set + Ways; way++)
             {
                 ref var entry = ref _entries[way];
-                if (entry.Holds(node, _epoch))
+                if (entry.Holds(node, _epoch, GroundOnly))
                 {
                     entry.Used = _selection;
                     found = true;
@@ -349,6 +350,7 @@ public sealed class DetailSelector
             // Stale until kept, in case the Surface throws before the sphere is written.
             ref var slot = ref _entries[victim];
             slot.Node = node;
+            slot.GroundOnly = GroundOnly;
             slot.Epoch = 0;
             slot.Used = _selection;
             found = false;
@@ -365,11 +367,12 @@ public sealed class DetailSelector
         public NodeId Node;
         public uint Epoch;
         public uint Used;
+        public bool GroundOnly;
         public double3 Centre;
         public double RadiusSquared;
 
-        public readonly bool Holds(NodeId node, uint epoch) =>
-            Epoch == epoch && Node.X == node.X && Node.Y == node.Y && Node.Face == node.Face && Node.Level == node.Level;
+        public readonly bool Holds(NodeId node, uint epoch, bool groundOnly) =>
+            Epoch == epoch && GroundOnly == groundOnly && Node.X == node.X && Node.Y == node.Y && Node.Face == node.Face && Node.Level == node.Level;
     }
 
     /// <summary>One level's Nodes: ids, corner directions and same-level neighbour indices.</summary>
