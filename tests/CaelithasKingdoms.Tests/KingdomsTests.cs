@@ -302,12 +302,16 @@ public sealed class KingdomsTests
 
     // The forest's streaming (slice 23): Nodes still building without grass when the player walks up to them get their
     // grass once settled. A build planned for a far Node kept its plan when the player came near, so the Node stood
-    // without grass until the player walked on. Slow, as the test above.
-    [Fact]
+    // without grass until the player walked on. Where more Nodes lie within the grass's reach than the renderer has field
+    // slots, the nearest get them, and a Node refused a slot once, as while dropped Nodes' slots are not free yet, gets one
+    // later: the forest settles either way (#296). Slow, as the test above.
+    [Theory]
+    [InlineData(60, 40, false)]
+    [InlineData(170, 8, true)]
     [Trait("Category", "Slow")]
-    public void The_forest_grows_grass_on_every_Node_the_player_walks_near()
+    public void The_forest_grows_grass_on_every_Node_the_player_walks_near(double grassReach, int slots, bool refusesFirst)
     {
-        const double Reach = 180, GrassReach = 60, Walk = 80;
+        const double Reach = 180, Walk = 80;
         var world = DawnWorld.Generate(DawnRecipe.Sample);
         var scatter = new ScatterGenerator().Generate(ForestRecipe.Sample.Scatter(world.Ground.Radius, density: 0.05), new GenContext(new GenScratch(0)));
         var start = world.Point / world.Point.Length();
@@ -316,9 +320,10 @@ public sealed class KingdomsTests
         ahead /= ahead.Length();
         var grass = new HashSet<NodeId>();
         var placed = new HashSet<NodeId>();
+        var refused = new HashSet<NodeId>();
 
         using var pool = new GenerationPool(new GenerationPoolOptions { Threads = 2, Priority = ThreadPriority.Normal });
-        using (var streamer = new CaelithasKingdoms.Game.ForestStreamer(world.Ground, scatter, Reach, GrassReach, pool))
+        using (var streamer = new CaelithasKingdoms.Game.ForestStreamer(world.Ground, scatter, Reach, grassReach, pool, slots))
         {
             // Planned around the start, then the player walks 80 m east before anything is taken.
             streamer.Start(start);
@@ -342,27 +347,35 @@ public sealed class KingdomsTests
                     {
                         if (item.Cpu)
                         {
-                            placed.Add(item.Node);
+                            Assert.True(placed.Add(item.Node), "A Node's CPU layers were placed twice.");
+                        }
+
+                        if (item.Grass && refusesFirst && refused.Add(item.Node))
+                        {
+                            return false;
                         }
 
                         if (item.Grass)
                         {
                             grass.Add(item.Node);
                         }
+
+                        return true;
                     });
                     return streamer.IsSettled;
                 },
                 "the forest settles");
         }
 
-        var near = placed.Where(node =>
+        var near = placed.Select(node =>
         {
             var side = 1 << node.Level;
             var centre = CubeSphere.Direction(node.Face, (node.X + 0.5) / side, (node.Y + 0.5) / side);
-            return Math.Acos(Math.Clamp(double3.Dot(centre / centre.Length(), ahead), -1, 1)) * world.Ground.Radius <= GrassReach;
-        }).ToList();
+            return (Node: node, Distance: Math.Acos(Math.Clamp(double3.Dot(centre / centre.Length(), ahead), -1, 1)) * world.Ground.Radius);
+        }).Where(near => near.Distance <= grassReach).OrderBy(near => near.Distance).Select(near => near.Node).ToList();
         Assert.NotEmpty(near);
-        Assert.All(near, node => Assert.Contains(node, grass));
+        Assert.Equal(refusesFirst, near.Count > slots);
+        Assert.Equal(near.Take(slots).ToHashSet(), grass);
     }
 
     // The disc the forest test counts trees in, in metres.

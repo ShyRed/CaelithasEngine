@@ -36,6 +36,14 @@ public sealed class GrassLayer
         Centre = centre;
     }
 
+    /// <summary>The most Nodes with grass at once, over every grass layer of the renderer: give it to the nearest.</summary>
+    /// <remarks>
+    /// Past it <see cref="Place"/> returns false and the Node keeps what it had. A removed Node counts for a few Frames
+    /// more, until the GPU is done with its field, so place a Node refused after a <see cref="Remove"/> again on a later
+    /// Frame. Each takes 594 KB on the GPU and as much in memory, set aside when the first layer is added.
+    /// </remarks>
+    public const int MaxNodes = 40;
+
     /// <summary>The body's centre: Node origins are offsets from it in its frame's axes.</summary>
     public UniversePosition Centre { get; }
 
@@ -59,8 +67,8 @@ public sealed class GrassLayer
     /// <param name="ground">The built ground of the Node and its neighbours, as the Scatter placed on.</param>
     /// <param name="placed">The Node's CPU Scatter: its origin and axes.</param>
     /// <param name="field">The Node's Grass Field, built from <paramref name="ground"/> and <paramref name="placed"/>.</param>
-    /// <returns>Whether the Node was placed: false while every one of the renderer's field slots is taken, when any
-    /// earlier placement there stays.</returns>
+    /// <returns>Whether the Node was placed: false while no place is free (<see cref="MaxNodes"/>), which replacing a
+    /// Node's grass needs too; any earlier placement there then stays.</returns>
     /// <exception cref="ArgumentException">The field, ground and chunk are of different Nodes.</exception>
     /// <exception cref="InvalidOperationException">The layer was removed.</exception>
     [HotPath]
@@ -134,9 +142,8 @@ internal sealed unsafe class GrassDraw : IDisposable
             Floats = ShaderFloats.Precise,
         })];
 
-    // Field slots: the most Nodes with grass at once, each 528 KB of field and 66 KB of ground. Ultra's grass reach holds
-    // about 33 Nodes; a Node past them is refused (GrassLayer.Place) and the forest is not Settled.
-    public const int Slots = 40;
+    // Field slots, one a Node with grass, each 528 KB of field and 66 KB of ground.
+    public const int Slots = GrassLayer.MaxNodes;
 
     // Each View's run of blade records (GrassLists, by the Quality): the near list, the far list, then the cards, the
     // flower heads on their stems to grass.slang's StemFar (10 m), then quads alone, the heads past it and the fallen
