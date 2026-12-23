@@ -80,6 +80,7 @@ Every design doc, by area. Status lines at the top of each doc say what is desig
 | [design/generative-ai.md](design/generative-ai.md) | Language model and ComfyUI clients, safety, in-game and in-Editor uses |
 | [design/editor-and-tools.md](design/editor-and-tools.md) | The Editor, Debug Views, testing helpers, Bench and Preview tools |
 | [design/testing-and-ci.md](design/testing-and-ci.md) | What to test and never test, test budgets, rules for every change |
+| [design/running-tests.md](design/running-tests.md) | What to run locally and what CI runs, keeping the suite fast (split out of testing-and-ci.md) |
 | [design/ci-pipeline.md](design/ci-pipeline.md) | CI, nightly and release workflows, pipeline rules, answered and open questions |
 | [design/native-code.md](design/native-code.md) | Our C/C++ shims: thin-shim and pinned-upstream rules, the native quality gates, CodeQL for C/C++, every third-party native library with its commit and licence |
 | [design/sample-game.md](design/sample-game.md) | CaelithasKingdoms, the showcase |

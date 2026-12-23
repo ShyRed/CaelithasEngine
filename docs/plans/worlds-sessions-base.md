@@ -17,10 +17,11 @@ Both are throwaway code in `spikes/w-bake-cost/`, in double with `DetMath`'s ari
   - steps until the layout settles: the share of cells whose flow still changes after 10, 25, 50, 100 and 200 steps, at two step sizes, and when 256² starts from the 64² result;
   - separate catchments in parallel: the speed-up, and whether the bits stay equal, as they should since a cell depends only on its receiver [A];
   - a few steps at 1024², multiplied and marked as extrapolated: what a whole fine map would take. **This is the time to a full Bake.** Nobody waits for it, but the fallback and the optional cooking need the number;
-  - how many cells would hold a river of at least 10, 30 and 100 m, which sets the River Network's memory.
+  - how many cells would hold a river of at least 10, 30 and 100 m, which sets the River Network's memory;
+  - every stage at 256² on 8 threads once more, as NativeAOT with .NET's default instructions and for x86-64-v3 (AVX2), with the time and whether the bits are equal. A gain of 10% or more reopens the [minimum processor](../adr/0009-aot-and-trimming-first.md#the-minimum-processor-2026-12-23).
 - **Not timed:** the vector River Network, lake levels and Biomes. The research puts the first two at about 1 s for a whole fine map; their slices time their own.
 - **Writes:** the numbers in [planet-bake.md](../design/planet-bake.md#bake-timing-and-tiers) and [planet-runtime.md](../design/planet-runtime.md#many-bodies), with step count and step size chosen. It checks the Climate time too: the doc's old "about 1 ms" left out the moisture sweep ([planet-climate.md](../research/planet-climate.md) section 7), and corrects `climate-and-weather.md`.
-- **Done when:** every stage above has a number at every size and thread count it ran at, and the 5 s bar has a verdict.
+- **Done when:** every stage above has a number at every size and thread count it ran at, the 5 s bar has a verdict, and so has x86-64-v3.
 - **Depends on:** nothing · **Laptop:** B · **Days:** 2.
 
 ### W0b. Can a region be baked alone

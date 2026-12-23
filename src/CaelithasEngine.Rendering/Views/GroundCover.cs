@@ -20,7 +20,8 @@ namespace CaelithasEngine.Rendering.Views;
 /// Owned by the main thread. The map lies on the plane square to the body's radius at an anchor, kept until the camera
 /// strays <see cref="AnchorReach"/> from it, and its centre moves by whole steps of <see cref="CentreStep"/> texels on that plane, so a texel's ground
 /// never moves while the camera walks. Its images hold it toroidally: a texel lies at its place on the anchor's lattice
-/// modulo <see cref="Side"/>, so a move of the centre redraws only the band that enters (<see cref="BandsOf"/>). A new
+/// modulo <see cref="Side"/>, so a move of the centre redraws only the band that enters (<see cref="BandsOf"/>), and a
+/// Node that arrives, grows in or leaves only the box of texels it falls on, one a Frame. A new
 /// anchor draws into the other of two layers, and the receivers crossfade to it over <see cref="FadeSeconds"/>.
 /// ground-cover.slang draws it; <see cref="Twin"/> is its CPU mirror.
 /// </remarks>
@@ -45,8 +46,15 @@ internal sealed unsafe class GroundCover : IDisposable
     // Its 32-texel fade hides a step's shift of its edge.
     public const int CentreStep = 8;
 
-    // A Node's arrival, which weights its share of the map, in steps: each step redraws the map.
+    // A Node's arrival, which weights its share of the map, in steps: each step redraws its footprint.
     public const int ArrivalSteps = 4;
+
+    // Changed Nodes' footprints wait their turn, one a Frame; with more than this many on the map, one whole redraw is
+    // cheaper than theirs, and the map never lags its Nodes by more than twice as many Frames.
+    public const int MaxWaiting = 4;
+
+    // The footprints worked out a Frame after a new anchor, which leaves every drawn Node's to find again.
+    private const int FootprintsPerFrame = 4;
 
     // A new anchor's map fades in over this long.
     public const double FadeSeconds = 0.5;
@@ -77,9 +85,14 @@ internal sealed unsafe class GroundCover : IDisposable
     private readonly Buffer _sums;
     private readonly Buffer[] _tables = new Buffer[Swapchain.FramesInFlight];
     private CoverNode[] _records = [];
+    private CoverNode[] _last = [];
     private int _count;
-    private long _version;
-    private long _drawnVersion = -1;
+
+    // Footprints whose Nodes changed since they were drawn, on the anchor's lattice, oldest first.
+    private readonly List<int4> _waiting = new(2 * GrassLayer.MaxNodes);
+    private bool _nodesChanged;
+    private bool _bandLast;
+    private GrassLayer? _grass;
     private double3 _anchor;
     private bool _anchored;
     private double3 _centre;
@@ -211,15 +224,15 @@ internal sealed unsafe class GroundCover : IDisposable
     public bool Pending => _redraw;
 
     // The redraws since the map was made, for its centre's moving and for its Nodes' arriving, growing in or leaving;
-    // one for both counts in each. A redraw for the centre alone draws only the band that enters.
+    // one for both counts in each. One for the centre draws the band that enters, one for a Node its footprint.
     public long RedrawsForCentre { get; private set; }
 
     public long RedrawsForNodes { get; private set; }
 
-    // The redraws of the whole map, for its Nodes, a new anchor or a jump past half its side.
+    // The redraws of the whole map, for more Nodes than MaxWaiting, a new anchor, a jump or a new Quality's flowers.
     public long WholeRedraws { get; private set; }
 
-    // The Nodes splatted over all redraws: a band's splats only those whose footprint meets it.
+    // The Nodes splatted over all redraws: each splats only those whose footprint meets it.
     public long SplattedNodes { get; private set; }
 
     // How far the camera may stray from the anchor before the map's plane moves with it (DefaultAnchorReach); a test sets
@@ -236,17 +249,19 @@ internal sealed unsafe class GroundCover : IDisposable
 
     // Once a Frame on the main thread, before recording: the fields to splat, from the drawn Nodes, and the map's centre
     // for the first View's camera at point, from the body's centre. A new centre, a Node arriving or leaving, or one
-    // growing in by a step asks the cull pass to redraw.
+    // growing in by a step asks the cull pass to redraw what it changed.
     [HotPath]
     public void Prepare(double3 point, List<GrassDraw.Slice> slices, GrassLayer layer, TimeProvider time, float flowerRho)
     {
         _time = time;
         var now = time.GetTimestamp();
-        if (_records.Length < slices.Count)
+        if (_records.Length < slices.Count || _last.Length < slices.Count)
         {
             Grow(slices.Count);
         }
 
+        (_records, _last) = (_last, _records);
+        var before = _count;
         var count = 0;
         var changed = false;
         foreach (var slice in slices)
@@ -257,12 +272,12 @@ internal sealed unsafe class GroundCover : IDisposable
                 continue;
             }
 
-            // A Node grows in by quarters (ArrivalSteps), so it redraws the map four times as it arrives, not every Frame.
+            // A Node grows in by quarters (ArrivalSteps), so it redraws its footprint four times as it arrives, not every Frame.
             var arrival = MathF.Ceiling(GrassDraw.ArrivalOf(_time, slice, now) * ArrivalSteps) / ArrivalSteps;
-            ref var record = ref _records[count++];
+            var at = LastOf(slice.Buffer.Address, count, before);
             // The same slot, Node and staged ground as last Frame: a slot staged again, even for the same Node, is not.
-            var same = record.Field == slice.Buffer.Address && record.Origin == slice.Offset && record.Generation == slice.Generation;
-            changed |= !same || record.Offset.W != arrival;
+            var same = at >= 0 && _last[at].Origin == slice.Offset && _last[at].Generation == slice.Generation;
+            ref var record = ref _records[count++];
             record = new CoverNode
             {
                 Field = slice.Buffer.Address,
@@ -271,27 +286,46 @@ internal sealed unsafe class GroundCover : IDisposable
                 Origin = slice.Offset,
                 Staged = slice.Staged,
                 Generation = slice.Generation,
-                Footprint = same ? record.Footprint : default,
-                FootprintFor = same ? record.FootprintFor : -1,
+                Footprint = same ? _last[at].Footprint : default,
+                FootprintFor = same ? _last[at].FootprintFor : -1,
             };
+            if (same)
+            {
+                _last[at].Kept = true;
+                if (_last[at].Offset.W == arrival)
+                {
+                    continue;
+                }
+            }
+
+            changed = true;
+            if (Drawn && !_whole)
+            {
+                FindFootprint(ref record);
+                Wait(record);
+            }
         }
 
-        changed |= count != _count || flowerRho != _flowerRho;
-        _count = count;
-        _flowerRho = flowerRho;
-        if (changed)
+        // What left, and what a slot staged again held before.
+        for (var i = 0; i < before; i++)
         {
-            _version++;
+            if (!_last[i].Kept)
+            {
+                changed = true;
+                Wait(_last[i]);
+            }
         }
+
+        _count = count;
+        _nodesChanged |= changed;
+        _whole |= flowerRho != _flowerRho || layer != _grass;
+        _flowerRho = flowerRho;
+        _grass = layer;
 
         var radius = Math.Sqrt(Dot(point, point));
         if (radius <= 0 || count == 0)
         {
-            // Nothing to draw: a later anchor starts afresh instead of fading from fields that are gone.
-            _redraw = false;
-            Drawn = false;
-            _drawnOnce = false;
-            _fading = false;
+            Forget();
             return;
         }
 
@@ -312,7 +346,15 @@ internal sealed unsafe class GroundCover : IDisposable
             _anchor = point;
             _anchored = true;
             _anchors++;
-            _version++;
+            _whole = true;
+        }
+
+        // A new anchor's footprints a few a Frame: about 100 Nodes' at once would hold up one Frame (#297). Until a
+        // Node's is known, every redraw splats it.
+        var budget = FootprintsPerFrame;
+        for (var i = 0; i < _count && budget > 0; i++)
+        {
+            budget -= FindFootprint(ref _records[i]) ? 1 : 0;
         }
 
         if (_fading && Fade >= 1)
@@ -329,7 +371,68 @@ internal sealed unsafe class GroundCover : IDisposable
         var y = sy * step;
         _centre = _anchor + (_east * x) + (_north * y);
         _shift = new int2(sx * CentreStep, sy * CentreStep);
-        _redraw = _whole || !Drawn || _version != _drawnVersion || _centre != _drawnCentre;
+        _redraw = _whole || !Drawn || _waiting.Count > 0 || _centre != _drawnCentre;
+    }
+
+    // In a Frame with no grass to draw: the map is drawn whole once there is some again, and a later anchor starts afresh
+    // instead of fading from fields that are gone.
+    public void Forget()
+    {
+        _redraw = false;
+        Drawn = false;
+        _drawnOnce = false;
+        _fading = false;
+        _waiting.Clear();
+    }
+
+    // Where last Frame's records hold a slot's field, by its address, or -1; it mostly keeps its place in the list.
+    private int LastOf(ulong field, int hint, int count)
+    {
+        if (hint < count && _last[hint].Field == field)
+        {
+            return hint;
+        }
+
+        for (var i = 0; i < count; i++)
+        {
+            if (_last[i].Field == field)
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    // A changed Node's footprint to draw again; one never found for this anchor takes the whole map.
+    private void Wait(in CoverNode node)
+    {
+        if (!Drawn || _whole)
+        {
+            return;
+        }
+
+        if (node.FootprintFor != _anchors || (_waiting.Count == _waiting.Capacity && !_waiting.Contains(node.Footprint)))
+        {
+            _whole = true;
+        }
+        else if (!_waiting.Contains(node.Footprint))
+        {
+            _waiting.Add(node.Footprint);
+        }
+    }
+
+    // A Node's footprint for this anchor, once; whether it had to be worked out.
+    private bool FindFootprint(ref CoverNode node)
+    {
+        if (node.FootprintFor == _anchors)
+        {
+            return false;
+        }
+
+        node.Footprint = FootprintOf(node.Staged, node.Origin);
+        node.FootprintFor = _anchors;
+        return true;
     }
 
     // For tests: the next redraw draws the whole map, though the centre alone moved or nothing did.
@@ -388,8 +491,36 @@ internal sealed unsafe class GroundCover : IDisposable
             return;
         }
 
+        // The whole map for a new anchor, a jump past half its side or too many changed Nodes; else the band that enters
+        // and one changed Node's footprint. A band wider than the map's fading edge would show the changed Nodes cut
+        // where it ends, so with footprints waiting it takes the whole map too. A footprint off the map needs nothing:
+        // its texels are drawn when they enter.
+        var move = _shift - _drawnShift;
+        var all = new int4(0, 0, Side, Side);
+        for (var i = _waiting.Count - 1; i >= 0; i--)
+        {
+            if (!Meets(OnMap(_waiting[i]), all))
+            {
+                _waiting.RemoveAt(i);
+            }
+        }
+
+        var far = Math.Max(Math.Abs(move.X), Math.Abs(move.Y));
+        var whole = _whole || !Drawn || _waiting.Count > MaxWaiting || far > Side / 2 || (far > EdgeTexels && _waiting.Count > 0);
+        var band = !whole && (move.X != 0 || move.Y != 0);
+        // A footprint costs about what a band does, so it waits out a Frame with one, but not two running.
+        var footprint = !whole && _waiting.Count > 0 && (!band || _bandLast);
+        _bandLast = band;
+        if (!whole && !band && !footprint)
+        {
+            _nodesChanged = false;
+            _redraw = false;
+            return;
+        }
+
         ref var ring = ref _tables[slot];
-        var bytes = _count * sizeof(NodeRecord);
+        // The band's Nodes, then the footprint's.
+        var bytes = 2 * _count * sizeof(NodeRecord);
         if (ring.Bytes < bytes)
         {
             // The slot's previous Frame has finished, so its table is free.
@@ -398,31 +529,82 @@ internal sealed unsafe class GroundCover : IDisposable
                 _gpu.Allocator.DestroyBuffer(ring.Handle, ring.Memory);
             }
 
-            ring = CreateBuffer(Math.Max(_count, 64) * 2 * sizeof(NodeRecord), host: true);
+            ring = CreateBuffer(Math.Max(_count, 64) * 4 * sizeof(NodeRecord), host: true);
         }
 
-        // The whole map for new Nodes, a new anchor or a jump past half its side; else the band that enters, splatted
-        // from the Nodes whose footprint meets it.
-        var move = _shift - _drawnShift;
-        var whole = _whole || !Drawn || _version != _drawnVersion || Math.Abs(move.X) > Side / 2 || Math.Abs(move.Y) > Side / 2;
-        var all = new int4(0, 0, Side, Side);
-        var (bandA, bandB, resolves) = whole ? (all, default, new Resolves(all, default, default, default)) : BandsOf(move);
-        var records = (NodeRecord*)ring.Mapped;
+        var push = new Push
+        {
+            Sums = _sums.Address,
+            East = Narrow(_east, Texel),
+            North = Narrow(_north, Side),
+            Shift = new int4(_shift.X, _shift.Y, 0, 0),
+            FlowerCover = FlowerCoverOf(_flowerRho),
+        };
+        var set = _sets[_layer];
+        table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Compute, _layout, 0, 1, &set, 0, null);
+        var used = 0;
+        if (whole)
+        {
+            _waiting.Clear();
+            Redraw(commands, ring, ref used, ref push, all, default, new Resolves(all, default, default, default), fill: true);
+        }
+
+        if (band)
+        {
+            var (bandA, bandB, resolves) = BandsOf(move);
+            Redraw(commands, ring, ref used, ref push, bandA, bandB, resolves, fill: false);
+        }
+
+        if (footprint)
+        {
+            var on = OnMap(_waiting[0]);
+            _waiting.RemoveAt(0);
+            var box = new int4(Math.Max(on.X, 0), Math.Max(on.Y, 0), Math.Min(on.Z, Side), Math.Min(on.W, Side));
+            // A texel no field fell in takes its neighbours' mean. The box is a texel wider than its Node's samples, so
+            // the ring around it matters only where the GPU rounds one into that texel.
+            var around = new int4(Math.Max(box.X - 1, 0), Math.Max(box.Y - 1, 0), Math.Min(box.Z + 1, Side), Math.Min(box.W + 1, Side));
+            Redraw(commands, ring, ref used, ref push, box, default, new Resolves(around, default, default, default), fill: false);
+        }
+
+        SplattedNodes += used;
+        GpuDevice.Check(_gpu.Allocator.FlushAllocation(ring.Memory, default, (Brutal.ByteSize)Math.Max(used * sizeof(NodeRecord), 1)), "vmaFlushAllocation");
+
+        Barrier(commands, VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageWriteBit,
+            VkPipelineStageFlags2.BlitBit, VkAccessFlags2.TransferReadBit | VkAccessFlags2.TransferWriteBit);
+        Mips(commands, _sward);
+        Mips(commands, _ground);
+        Barrier(commands, VkPipelineStageFlags2.BlitBit, VkAccessFlags2.TransferWriteBit,
+            VkPipelineStageFlags2.FragmentShaderBit | VkPipelineStageFlags2.CopyBit, VkAccessFlags2.ShaderSampledReadBit | VkAccessFlags2.TransferReadBit);
+        if (Probing)
+        {
+            CopyProbe(commands);
+        }
+
+        RedrawsForCentre += _centre != _drawnCentre ? 1 : 0;
+        RedrawsForNodes += footprint || (whole && _nodesChanged) ? 1 : 0;
+        WholeRedraws += whole ? 1 : 0;
+        _nodesChanged = _waiting.Count > 0;
+        _drawnCentre = _centre;
+        _drawnShift = _shift;
+        _whole = false;
+        Drawn = true;
+        _drawnOnce = true;
+        _redraw = false;
+    }
+
+    // Clears two rectangles of the map, splats into them the Nodes whose footprint meets either, and resolves what that
+    // changed; fill: the rectangles are the whole map, whose sums a fill clears faster. used: the ring's records taken.
+    private void Redraw(VkCommandBuffer commands, in Buffer ring, ref int used, ref Push push, int4 a, int4 b, in Resolves resolves, bool fill)
+    {
+        var records = (NodeRecord*)ring.Mapped + used;
         var splatted = 0;
         for (var i = 0; i < _count; i++)
         {
             ref var node = ref _records[i];
-            if (!whole)
+            if (node.FootprintFor == _anchors)
             {
-                if (node.FootprintFor != _anchors)
-                {
-                    node.Footprint = FootprintOf(node.Staged, node.Origin);
-                    node.FootprintFor = _anchors;
-                }
-
-                var f = node.Footprint;
-                var on = new int4(f.X - _shift.X, f.Y - _shift.Y, f.Z - _shift.X, f.W - _shift.Y);
-                if (!Meets(on, bandA) && !Meets(on, bandB))
+                var on = OnMap(node.Footprint);
+                if (!Meets(on, a) && !Meets(on, b))
                 {
                     continue;
                 }
@@ -437,28 +619,16 @@ internal sealed unsafe class GroundCover : IDisposable
             };
         }
 
-        SplattedNodes += splatted;
-        GpuDevice.Check(_gpu.Allocator.FlushAllocation(ring.Memory, default, (Brutal.ByteSize)Math.Max(bytes, 1)), "vmaFlushAllocation");
-
-        var push = new Push
-        {
-            Nodes = ring.Address,
-            Sums = _sums.Address,
-            East = Narrow(_east, Texel),
-            North = Narrow(_north, Side),
-            BandA = bandA,
-            BandB = bandB,
-            Shift = new int4(_shift.X, _shift.Y, 0, 0),
-            FlowerCover = FlowerCoverOf(_flowerRho),
-        };
-        var set = _sets[_layer];
-        table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Compute, _layout, 0, 1, &set, 0, null);
+        push.Nodes = ring.Address + ((ulong)used * (ulong)sizeof(NodeRecord));
+        push.BandB = b;
+        used += splatted;
 
         // The last redraw's passes, blits and probe copy, and the last Frame's receivers, may still read or write the
         // layer and the sums; they start at 0.
         const VkPipelineStageFlags2 before = VkPipelineStageFlags2.FragmentShaderBit | VkPipelineStageFlags2.ComputeShaderBit | VkPipelineStageFlags2.BlitBit | VkPipelineStageFlags2.CopyBit;
         const VkAccessFlags2 written = VkAccessFlags2.ShaderStorageWriteBit | VkAccessFlags2.TransferWriteBit;
-        if (whole)
+        ref var table = ref _device.PInvoke;
+        if (fill)
         {
             Barrier(commands, before, written, VkPipelineStageFlags2.ClearBit | VkPipelineStageFlags2.ComputeShaderBit,
                 VkAccessFlags2.TransferWriteBit | VkAccessFlags2.ShaderStorageReadBit | VkAccessFlags2.ShaderStorageWriteBit);
@@ -470,48 +640,35 @@ internal sealed unsafe class GroundCover : IDisposable
         {
             Barrier(commands, before, written, VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageReadBit | VkAccessFlags2.ShaderStorageWriteBit);
             table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _clear);
-            DispatchOver(commands, ref push, bandA);
-            DispatchOver(commands, ref push, bandB);
-            push.BandA = bandA;
+            DispatchOver(commands, ref push, a);
+            DispatchOver(commands, ref push, b);
             Barrier(commands, VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageWriteBit,
                 VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageReadBit | VkAccessFlags2.ShaderStorageWriteBit);
         }
 
-        table.vkCmdPushConstants.Invoke(commands, _layout, VkShaderStageFlags.ComputeBit, 0, sizeof(Push), &push);
-        table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _splat);
         if (splatted > 0)
         {
+            push.BandA = a;
+            fixed (Push* constants = &push)
+            {
+                table.vkCmdPushConstants.Invoke(commands, _layout, VkShaderStageFlags.ComputeBit, 0, sizeof(Push), constants);
+            }
+
+            table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _splat);
             table.vkCmdDispatch.Invoke(commands, (FieldSide + 63) / 64, FieldSide, splatted);
+            Barrier(commands, VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageWriteBit,
+                VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageReadBit | VkAccessFlags2.ShaderStorageWriteBit);
         }
-        Barrier(commands, VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageWriteBit,
-            VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageReadBit | VkAccessFlags2.ShaderStorageWriteBit);
+
         table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _resolve);
         DispatchOver(commands, ref push, resolves.First);
         DispatchOver(commands, ref push, resolves.Second);
         DispatchOver(commands, ref push, resolves.Third);
         DispatchOver(commands, ref push, resolves.Fourth);
-        Barrier(commands, VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageWriteBit,
-            VkPipelineStageFlags2.BlitBit, VkAccessFlags2.TransferReadBit | VkAccessFlags2.TransferWriteBit);
-        Mips(commands, _sward);
-        Mips(commands, _ground);
-        Barrier(commands, VkPipelineStageFlags2.BlitBit, VkAccessFlags2.TransferWriteBit,
-            VkPipelineStageFlags2.FragmentShaderBit | VkPipelineStageFlags2.CopyBit, VkAccessFlags2.ShaderSampledReadBit | VkAccessFlags2.TransferReadBit);
-        if (Probing)
-        {
-            CopyProbe(commands);
-        }
-
-        RedrawsForCentre += _centre != _drawnCentre ? 1 : 0;
-        RedrawsForNodes += !Drawn || _version != _drawnVersion ? 1 : 0;
-        WholeRedraws += whole ? 1 : 0;
-        _drawnVersion = _version;
-        _drawnCentre = _centre;
-        _drawnShift = _shift;
-        _whole = false;
-        Drawn = true;
-        _drawnOnce = true;
-        _redraw = false;
     }
+
+    // A footprint on the map as its centre lies now, in texels from the map's corner.
+    private int4 OnMap(int4 footprint) => new(footprint.X - _shift.X, footprint.Y - _shift.Y, footprint.Z - _shift.X, footprint.W - _shift.Y);
 
     // A Node's footprint on the anchor's lattice, in texels from the corner of a map centred on the anchor (x0, y0, x1,
     // y1, ends excluded): the box of its ground points as the splat places them, a texel wider each side for rounding.
@@ -600,6 +757,8 @@ internal sealed unsafe class GroundCover : IDisposable
             _probe = CreateBuffer(2 * Side * Side * sizeof(uint), host: true, random: true);
         }
 
+        // The last Frame may have copied into the buffer too.
+        Barrier(commands, VkPipelineStageFlags2.CopyBit, VkAccessFlags2.TransferWriteBit, VkPipelineStageFlags2.CopyBit, VkAccessFlags2.TransferWriteBit);
         ref var table = ref _device.PInvoke;
         var region = new VkBufferImageCopy
         {
@@ -614,7 +773,12 @@ internal sealed unsafe class GroundCover : IDisposable
     }
 
     // More room for the drawn Nodes, outside the hot path: it grows only as the grass's slots fill.
-    private void Grow(int count) => Array.Resize(ref _records, Math.Max(count, _records.Length * 2));
+    private void Grow(int count)
+    {
+        var room = Math.Max(count, _records.Length * 2);
+        Array.Resize(ref _records, room);
+        Array.Resize(ref _last, room);
+    }
 
     public void Dispose()
     {
@@ -923,6 +1087,9 @@ internal sealed unsafe class GroundCover : IDisposable
         public long Generation;
         public int4 Footprint;
         public long FootprintFor;
+
+        // In last Frame's records: whether the Node is still drawn, unchanged but for its arrival.
+        public bool Kept;
     }
 
     // ground-cover.slang's CoverNode.

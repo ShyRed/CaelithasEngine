@@ -2,8 +2,8 @@
 // above into a square around the first View's camera on a plane kept still between anchors, then resolved into what
 // terrain.slang reads: the sward's colour, its cover, the litter that shows through it and whether a field reached
 // the texel at all. Addressed toroidally: a texel's place in the images is its place on the anchor's lattice modulo the
-// side, so when the centre moves only the band that enters is cleared, splatted and resolved; a Node arriving or leaving
-// redraws it whole. GroundCover.Twin is its CPU mirror; docs/design/ground-cover.md gives the reasons.
+// side, so when the centre moves only the band that enters is cleared, splatted and resolved, and when a Node arrives, grows
+// in or leaves only the box it falls on. GroundCover.Twin is its CPU mirror; docs/design/ground-cover.md gives the reasons.
 
 // One drawn Node for this map: its field and ground on the GPU (GrassDraw's slice), and how far its origin lies from
 // the map's centre.
