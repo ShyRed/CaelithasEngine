@@ -54,6 +54,12 @@ internal sealed unsafe partial class AtmospherePass
     // in metres.
     private const double JumpMetres = 200;
 
+    // How far above the layer, in metres, the clouds and their shadows fade out as a whole. They must be gone before a
+    // picture straight down reaches past clouds.slang's FadeStart, or they would show as a disc under the eye: at 18 km
+    // the corners of a 65 degree one are 30 km away.
+    private const double HighFrom = 18_000;
+    private const double HighTo = 30_000;
+
     // A typical distance to the clouds, for how far the wind carries them in buffer pixels: the layer's middle seen
     // about 30 degrees up.
     private const double ReferenceDistance = 3_000;
@@ -176,6 +182,9 @@ internal sealed unsafe partial class AtmospherePass
     // The cloud buffer the clouds pass wrote last, in GENERAL, and the size of one View's tile, View 0's first: for a
     // test's readback.
     internal VkImage CloudBuffer => _cloudColour[_cloudParity].Image;
+
+    // The distances beside it, also for a test's readback.
+    internal VkImage CloudDistances => _cloudDistance[_cloudParity].Image;
 
     internal int2 CloudBufferSize => _cloudSize;
 
@@ -595,7 +604,10 @@ internal sealed unsafe partial class AtmospherePass
         var tile = v * _cloudSize.Y;
         var area = new int4(start.X, start.Y + tile, Math.Min(end.X, _cloudSize.X) - start.X, Math.Min(end.Y, _cloudSize.Y) - start.Y);
         ref var last = ref _cloudHistory[v];
-        var draws = _content.Clouds != CloudQuality.Off && atmosphere.Clouds is not null;
+        var shown = _content.Clouds != CloudQuality.Off && atmosphere.Clouds is { } layer
+            ? 1 - SmoothStep(HighFrom, HighTo, _views[v].Radii.Z - Math.Max(layer.Base + 1, layer.Top))
+            : 0;
+        var draws = shown > 0;
         var move = camera.Origin - last.Origin;
         var follows = last.Frame == _cloudFrame - 1 && last.CameraFrame == camera.Frame && Length(move) <= JumpMetres &&
             last.Area == area && last.Size == _cloudSize && last.Body == body && last.DescVersion == atmosphere.Version &&
@@ -662,7 +674,7 @@ internal sealed unsafe partial class AtmospherePass
             NoiseY = Narrow(Local(anchor.North, lights), (float)w),
             Layer = new float4(
                 (float)Math.Max(0, recipe.Base), (float)Math.Max(recipe.Base + 1, recipe.Top), (float)Math.Clamp(recipe.Coverage, 0, 1), (float)Math.Clamp(recipe.Type, 0, 1)),
-            Medium = new float4((float)Math.Max(0, recipe.Extinction), bayer, (float)exposureRatio, draws ? 1 : 0),
+            Medium = new float4((float)Math.Max(0, recipe.Extinction), bayer, (float)exposureRatio, (float)shown),
             Light = Narrow(lightDirection, moonCasts ? 1 : 0),
             LightColour = new float4(lights.CasterColor * MathF.PI, CycleOf(v, every, Moving(last, camera, move), advance, camera, size.Y)),
             Area = area,
