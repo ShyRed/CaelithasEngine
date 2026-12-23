@@ -314,15 +314,17 @@ public sealed class InstanceCullTests
         Gen.Double[0, 1].Sample(
             seconds =>
             {
-                var threshold = InstanceCull.ArrivalThreshold(TimeSpan.FromSeconds(seconds));
+                // By the time the renderer is given, in whole ticks: a drawn time may round down across a step.
+                var elapsed = TimeSpan.FromSeconds(seconds);
+                var threshold = InstanceCull.ArrivalThreshold(elapsed);
                 var later = InstanceCull.ArrivalThreshold(TimeSpan.FromSeconds(seconds + 0.01));
-                if (seconds >= CpuScatterLayers.ArrivalSeconds)
+                if (elapsed.TotalSeconds >= CpuScatterLayers.ArrivalSeconds)
                 {
                     Assert.Equal(0, threshold);
                     return;
                 }
 
-                var share = seconds / CpuScatterLayers.ArrivalSeconds;
+                var share = elapsed.TotalSeconds / CpuScatterLayers.ArrivalSeconds;
                 Assert.InRange(threshold / 127.0, share, share + (1.5 / 127));
                 Assert.True(later == 0 || later >= threshold, $"{threshold} at {seconds} s fell to {later}.");
                 if (Math.Abs(share - 0.5) > 1.0 / 127)
