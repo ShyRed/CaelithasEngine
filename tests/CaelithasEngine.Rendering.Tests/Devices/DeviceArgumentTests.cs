@@ -22,7 +22,7 @@ public sealed class DeviceArgumentTests
                 builder => builder
                     .UseClient()
                     .UsePlatform()
-                    .UseAssets(new AssetOptions { AssetsDirectory = folder.Combine("assets"), CacheDirectory = folder.Combine("cache") })
+                    .UseAssets(new AssetOptions { AssetsDirectory = folder.Combine("assets"), CacheDirectory = folder.GpuCache() })
                     .UseRendering(new RenderingOptions
                     {
                         MainWindow = new WindowOptions { Title = nameof(DeviceArgumentTests), Size = new(64, 48) },

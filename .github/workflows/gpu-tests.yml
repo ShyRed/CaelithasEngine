@@ -43,8 +43,8 @@ env:
   RESULTS: --results-directory artifacts/TestResults --report-trx --hangdump --hangdump-timeout 15m --crashdump
 
 jobs:
-  # The shards to run: every Gpu test but the LocalGpu ones, split by namespace and class into jobs of about four to six
-  # minutes, so the PR tier stays within 10 (docs/design/ci-pipeline.md). Or one job for the classes asked for.
+  # The shards to run: every Gpu test but the LocalGpu ones, split by namespace, class and method into jobs of two to five
+  # minutes of tests, so the PR tier stays within 10 (docs/design/ci-pipeline.md). Or one job for the classes asked for.
   plan:
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -56,7 +56,7 @@ jobs:
           CLASSES: ${{ inputs.classes }}
         run: |
           if [ -z "$CLASSES" ]; then
-            echo 'shards=["views","impostors","terrain","exposures","rest"]' >> "$GITHUB_OUTPUT"
+            echo 'shards=["views","motion","impostors","terrain","ground","exposures","rest"]' >> "$GITHUB_OUTPUT"
           elif [[ "$CLASSES" =~ ^[A-Za-z0-9_\ ]+$ ]]; then
             echo 'shards=["selected"]' >> "$GITHUB_OUTPUT"
           else
@@ -100,25 +100,32 @@ jobs:
           echo "AVX-512: $(grep -m1 -o 'avx512[a-z0-9_]*' /proc/cpuinfo | sort -u | tr '\n' ' ' || true)"
       - run: dotnet restore --locked-mode
       - run: dotnet build --no-restore -c Release
-      # Shards split by namespace and class; rest takes every Gpu test the others do not, in any project, so a new one
+      # Shards split by namespace, class and method; rest takes every Gpu test the others do not, in any project, so a new one
       # always runs.
       # One project at a time: they share one Xvfb display with no window manager, where one project's windows mapping
       # over another's send it pointer crossings and motion, which end a Scripted Run's pointer and make its clicks miss.
       # The job fails when the TRX files count no Gpu test at all.
       - name: Run the Gpu tests under validation
+        id: tests
         env:
           SHARD: ${{ matrix.shard }}
           CLASSES: ${{ inputs.classes }}
           CAELITHAS_GOLDENS_CAPTURE: ${{ inputs.capture && '1' || '' }}
         run: |
           ns=CaelithasEngine.Rendering.Tests
+          # The slowest tests of one class, in both shards' filters, so a renamed one falls back to terrain.
+          far="$ns.Terrain.TerrainRenderingTests.Far_hills_*"
+          layers="$ns.Terrain.TerrainRenderingTests.Generated_ground_layers_*"
           case "$SHARD" in
             views)     args=(--project tests/$ns --filter-namespace $ns.Views --filter-not-class $ns.Views.ImpostorTests
-                             --filter-not-class $ns.Views.GpuScatterTests) ;;
+                             --filter-not-class $ns.Views.GpuScatterTests --filter-not-class $ns.Views.MotionTests
+                             --filter-not-class $ns.Views.TemporalAaTests) ;;
+            motion)    args=(--project tests/$ns --filter-class $ns.Views.MotionTests --filter-class $ns.Views.TemporalAaTests) ;;
             impostors) args=(--project tests/$ns --filter-class $ns.Views.ImpostorTests --filter-class $ns.Views.GpuScatterTests) ;;
-            terrain)   args=(--project tests/$ns --filter-namespace $ns.Terrain --filter-namespace $ns.Atmospheres) ;;
+            terrain)   args=(--project tests/$ns --filter-namespace $ns.Terrain --filter-not-method "$far" --filter-not-method "$layers") ;;
+            ground)    args=(--project tests/$ns --filter-method "$far" --filter-method "$layers") ;;
             exposures) args=(--project tests/$ns --filter-namespace $ns.Exposures --filter-namespace $ns.Noise --filter-namespace $ns.Materials) ;;
-            rest)      args=(--filter-not-namespace $ns.Views --filter-not-namespace $ns.Terrain --filter-not-namespace $ns.Atmospheres
+            rest)      args=(--filter-not-namespace $ns.Views --filter-not-namespace $ns.Terrain
                              --filter-not-namespace $ns.Exposures --filter-not-namespace $ns.Noise --filter-not-namespace $ns.Materials) ;;
             selected)  args=(); for class in $CLASSES; do args+=(--filter-class "*.$class"); done ;;
           esac
@@ -133,20 +140,13 @@ jobs:
             echo "Goldens captured or differing (gh run download ${{ github.run_id }} -n goldens -D .):" | tee -a "$GITHUB_STEP_SUMMARY"
             (cd artifacts/goldens && find . -name '*.png' | sort) | tee -a "$GITHUB_STEP_SUMMARY"
           fi
-      - name: Report the ten slowest tests
-        if: always()
-        shell: python3 {0}
-        run: |
-          import glob, xml.etree.ElementTree as ET
-          ns = "{http://microsoft.com/schemas/VisualStudio/TeamTest/2010}"
-          rows = []
-          for path in glob.glob("artifacts/TestResults/*.trx"):
-              for result in ET.parse(path).getroot().iter(ns + "UnitTestResult"):
-                  h, m, s = result.get("duration", "0:0:0").split(":")
-                  rows.append((int(h) * 3600 + int(m) * 60 + float(s), result.get("outcome"), result.get("testName")))
-          for seconds, outcome, name in sorted(rows, reverse=True)[:10]:
-              print(f"{seconds:6.1f} s  {outcome:7}  {name}")
-          print(f"{len(rows)} tests, {sum(r[0] for r in rows) / 60:.1f} min in all")
+      # A shard over its budget fails here and names its slowest tests, so the PR tier stays within 10 minutes. A run of
+      # chosen classes and a capture run only report.
+      - name: Report the ten slowest tests and check the time budget
+        if: (success() || failure()) && steps.tests.outcome != 'skipped'
+        env:
+          BUDGET: ${{ matrix.shard != 'selected' && !inputs.capture && '--minutes 7' || '' }}
+        run: python3 .github/scripts/test-budget.py $BUDGET
       - name: Report the time to first present
         if: always()
         run: grep -ho "[^>]*first present after [0-9]* ms[^<]*" artifacts/TestResults/*.trx || true

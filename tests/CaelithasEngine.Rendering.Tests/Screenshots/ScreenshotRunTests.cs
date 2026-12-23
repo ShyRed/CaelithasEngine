@@ -32,7 +32,7 @@ public sealed class ScreenshotRunTests
             builder
                 .UseClient()
                 .UsePlatform()
-                .UseAssets(new AssetOptions { AssetsDirectory = folder.Combine("assets"), CacheDirectory = folder.Combine("cache") })
+                .UseAssets(new AssetOptions { AssetsDirectory = folder.Combine("assets"), CacheDirectory = folder.GpuCache() })
                 .UseRendering(new RenderingOptions { MainWindow = new WindowOptions { Title = Title, Size = new(64, 48) }, Validation = true, NoBrutalSplash = "Engine test, not distributed" });
         }
 
@@ -90,7 +90,7 @@ public sealed class ScreenshotRunTests
             builder => builder
                 .UseClient()
                 .UsePlatform()
-                .UseAssets(new AssetOptions { AssetsDirectory = folder.Combine("assets"), CacheDirectory = folder.Combine("cache") })
+                .UseAssets(new AssetOptions { AssetsDirectory = folder.Combine("assets"), CacheDirectory = folder.GpuCache() })
                 .UseRendering(new RenderingOptions { MainWindow = new WindowOptions { Title = Title, Size = new(64, 48) }, Validation = true, NoBrutalSplash = "Engine test, not distributed" }),
             ["--output-size", "96x40", "--wait", "2", "--record", $"3f:{clip}", "--screenshot", still, "--gpu-timing", timings, "--quit", "--timeout", "60"]);
         var renderer = host.Game.Rendering;

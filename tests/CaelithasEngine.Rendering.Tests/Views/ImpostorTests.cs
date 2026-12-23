@@ -61,7 +61,7 @@ public sealed class ImpostorTests : IDisposable
         bushMesh.Dispose();
     }
 
-    // Two bakes into two empty caches write the same bytes; a third Renderer on the first cache bakes nothing.
+    // Two bakes into two caches without an atlas write the same bytes; a third Renderer on the first cache bakes nothing.
     [Fact]
     public void A_bake_is_the_same_atlas_every_time_on_one_GPU_and_a_cached_atlas_skips_the_bake()
     {
@@ -96,7 +96,7 @@ public sealed class ImpostorTests : IDisposable
             .ConfigureLogging(logging => logging.AddProvider(_log))
             .UseClient()
             .UsePlatform()
-            .UseAssets(new AssetOptions { AssetsDirectory = folder.Combine("assets"), CacheDirectory = folder.Combine(cache) })
+            .UseAssets(new AssetOptions { AssetsDirectory = folder.Combine("assets"), CacheDirectory = folder.GpuCache(cache) })
             .UseRendering(new RenderingOptions
             {
                 NoBrutalSplash = "Engine test, not distributed",

@@ -673,7 +673,7 @@ public sealed class GpuScatterTests : IDisposable
             .ConfigureLogging(logging => logging.AddProvider(_log))
             .UseClient()
             .UsePlatform()
-            .UseAssets(new AssetOptions { AssetsDirectory = folder.Combine("assets"), CacheDirectory = folder.Combine("cache") })
+            .UseAssets(new AssetOptions { AssetsDirectory = folder.Combine("assets"), CacheDirectory = folder.GpuCache() })
             .UseRendering(new RenderingOptions
             {
                 NoBrutalSplash = "Engine test, not distributed",
