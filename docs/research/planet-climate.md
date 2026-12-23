@@ -75,16 +75,14 @@ Whittaker (temperature, rain), Holdridge (adds a PET ratio) and Koeppen-Geiger (
 
 ## 7. Cost and determinism
 
-**Measured since** by W0a ([results](../plans/worlds-results-bake.md#time-per-stage)): on one thread without load at 256² the energy balance takes 10 ms, not 1, and the moisture sweep 0.47 s, not under 0.1.
-
 [calc] 6 x 1024² = 6.29 M cells; 6 x 256² = 393 k; 6 x 128² = 98 k. A cube face edge spans a quarter of a great circle, so at 256² a cell is about 0.006 body radii (39 km on Earth).
 
-| Stage | Work | Cost [calc, unmeasured] |
+| Stage | Work | Cost [calc]; measured by [W0a](../plans/worlds-results-bake.md#time-per-stage) on one thread |
 | --- | --- | --- |
 | Insolation harmonics | a few `DetMath` sin/cos per latitude ring | trivial |
-| Zonal seasonal EBM, about 180 bands, implicit tridiagonal step, 360 steps a year for 10 years | about 10^7 flops | about 1 ms |
+| Zonal seasonal EBM, about 180 bands, implicit tridiagonal step, 360 steps a year for 10 years | about 10^7 flops | 10 ms, measured |
 | 2D explicit diffusion relaxation | The diffusion length is sqrt(D/B), about 0.56 radii; at 256² that is about 90 cells, so explicit sweeps need of order 90² = 8,000 per e-fold of the slowest mode. 500 sweeps spread heat only about 22 cells | not viable; use the zonal EBM or multigrid |
-| Moisture sweep, 4 seasons, about 50 ops per cell | 1.3 x 10^9 ops at 1024², 8 x 10^7 at 256² | about 1 s at 1024², under 0.1 s at 256² |
+| Moisture sweep, 4 seasons, about 50 ops per cell | 1.3 x 10^9 ops at 1024², 8 x 10^7 at 256² | 0.47 s at 256², measured |
 | Biome lookup | table | ms |
 
 - **Solve temperature zonally.** The 1D seasonal EBM is cheap (10 ms measured) and has no cube-sphere seams. Add longitude only through land-sea heat capacity, elevation lapse and the moisture sweep [A].
@@ -117,7 +115,7 @@ Earth zonal annual-mean surface temperature peaks near 27 °C just north of the 
 
 **Seams.** `ISurface.Liquid` supplies sea level and the ocean mask. Calendar supplies the phase. Rails supplies the sun vector. `AtmosphereDesc` should gain column mass, greenhouse tau and composition class. N10 cloud coverage reads seasonal rain and humidity from this field.
 
-**Budgets.** Measured by W0a: zonal EBM 10 ms, moisture sweep 0.19 s at 256² per face on 4 threads. [calc]: Storage at 5 values x 2 bytes: 3.9 MB per body at 256², 63 MB at 1024². Runtime evaluation: a few multiply-adds per sample.
+**Budgets.** Moisture sweep 0.19 s at 256² per face on 4 threads, measured. [calc]: Storage at 5 values x 2 bytes: 3.9 MB per body at 256², 63 MB at 1024². Runtime evaluation: a few multiply-adds per sample.
 
 ## 11. Open questions for the maintainer
 
