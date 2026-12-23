@@ -1,14 +1,16 @@
 # Worlds sessions: spikes and sea
 
-Status: **proposed**, W1a, W1b and W1c done · Session briefs W0a to W1c of the [Worlds phase](worlds.md). Rules every session follows: [worlds-order.md](worlds-order.md#how-sessions-run). **Laptop:** M measures under a hold, C takes the GPU briefly, B needs a hold for CPU timings only, – needs none.
+Status: **proposed**, W0a, W1a, W1b and W1c done · Session briefs W0a to W1c of the [Worlds phase](worlds.md). Rules every session follows: [worlds-order.md](worlds-order.md#how-sessions-run). **Laptop:** M measures under a hold, C takes the GPU briefly, B needs a hold for CPU timings only, – needs none.
 
 ## W0. Two spikes and a gate
 
-The engine must generate any body while the game runs ([planet-runtime.md](../design/planet-runtime.md)). Nothing on that path is measured: the research spans about 30 s to two hours for one whole-body map ([erosion-and-hydrology.md](../research/erosion-and-hydrology.md) section 10). So two spikes ask first how fast the coarse map is, then whether fine ground can be made one region at a time.
+The engine must generate any body while the game runs ([planet-runtime.md](../design/planet-runtime.md)). When this was planned nothing on that path was measured: the research spans about 30 s to two hours for one whole-body map ([erosion-and-hydrology.md](../research/erosion-and-hydrology.md) section 10). So two spikes ask first how fast the coarse map is, then whether fine ground can be made one region at a time.
 
 Both are throwaway code in `spikes/w-bake-cost/`, in double with `DetMath`'s arithmetic only, on `CubeSphere`. Runs are cut to fit 30-minute holds and taken twice, with the spread. W0b deletes the folder in the pull request that records the answers.
 
 ### W0a. What a Bake costs with play's threads
+
+**Done:** on 4 threads 3.10 s at worst and smooth while the rest of the pool is idle, 4.90 s and not smooth while it is busy; x86-64-v3 gains nothing ([results](worlds-results-bake.md)).
 
 - **Question:** can a coarse map of a whole body be ready in 5 s while someone plays?
 - **What:**
@@ -47,7 +49,7 @@ Both are throwaway code in `spikes/w-bake-cost/`, in double with `DetMath`'s ari
 | --- | --- |
 | Coarse map within 5 s, regions fast and clean | The plan as it stands |
 | Coarse map too slow | Risk 1's levers: fewer steps, then 128² a face |
-| Regions fail, a whole fine map fits in 15 s with play's threads. Unlikely: 200 steps at the lean rate take 16 to 47 s on four threads [calc], so it needs about a quarter of the steps | W2a, W2d and W5c are rewritten for one fine map per body; memory per body grows, so W2g comes sooner |
+| Regions fail, a whole fine map fits in 15 s with play's threads. Unlikely: W0a measured 25 s on four threads for 100 steps with 70% sea, more without a sea | W2a, W2d and W5c are rewritten for one fine map per body; memory per body grows, so W2g comes sooner |
 | Regions fail, and the fine map is too slow as well: the realistic fallback | The coarse map alone: large rivers, noise for the rest. W2d, W2e and W5c are dropped, W5d to W5f shrink |
 
 "Cook it instead" is not among them. In every row any body can be generated during play.
