@@ -177,6 +177,9 @@ public sealed class TerrainSurface : ISurface
     public LiquidSample SampleLiquid(double3 direction) => _sea;
 
     /// <inheritdoc/>
+    public HeightRange LiquidBounds(NodeId node) => new(_sea.Level, _sea.Level);
+
+    /// <inheritdoc/>
     public void BuildLiquid(NodeId node, Span<LiquidSample> samples)
     {
         if (samples.Length < SurfaceChunk.TileLength)

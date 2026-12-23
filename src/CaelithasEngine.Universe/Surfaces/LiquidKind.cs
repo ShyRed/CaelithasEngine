@@ -29,6 +29,15 @@ public sealed record LiquidKind
     /// <remarks>Light left after <c>d</c> metres is <c>exp(-Absorption · d)</c>.</remarks>
     public required double3 Absorption { get; init; }
 
+    /// <summary>How much light the liquid scatters back, per metre and linear Rec.709 channel: with
+    /// <see cref="Absorption"/> it decides the colour of deep liquid.</summary>
+    /// <remarks>
+    /// The default is clear sea water's: half its total scattering of 0.0013, 0.0019 and 0.0045 per metre at 610, 550 and
+    /// 450 nm (Smith and Baker 1981), as molecules scatter as much back as forward. Silt, algae and milk scatter far more
+    /// and look brighter.
+    /// </remarks>
+    public double3 Backscatter { get; init; } = new(0.00066, 0.00095, 0.00225);
+
     /// <summary>The temperature it freezes at, in kelvin.</summary>
     public required double FreezingPoint { get; init; }
 

@@ -17,7 +17,8 @@ namespace CaelithasEngine.Universe.Surfaces;
 /// <para>
 /// Selection walks the six face quadtrees level by level, so the selected Nodes come out coarsest first. A Node splits
 /// while the camera is within its level's <see cref="DetailView.Reach"/> of its bounding sphere
-/// (<see cref="CubeSphere.Bounds"/> of <see cref="ISurface.Bounds"/>), its level is coarser than
+/// (<see cref="CubeSphere.Bounds"/> of the higher of <see cref="ISurface.Bounds"/> and
+/// <see cref="ISurface.LiquidBounds"/>, or of the ground alone for a camera under the liquid), its level is coarser than
 /// <see cref="DetailView.FinestLevel"/>, and all four Nodes of its level beside it exist. That
 /// one rule is the balancing pass: a split Node's children then border Nodes at most one level coarser, and a Node held
 /// back by it shows up with a coarser edge. An <see cref="IDetailGate"/> may refuse a split too, such as a renderer's
@@ -87,7 +88,7 @@ public sealed class DetailSelector
         ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)view.MaxLevel, (uint)NodeId.MaxLevel, nameof(view));
 
         Truncated = false;
-        _spheres.Begin(surface);
+        _spheres.Begin(surface, Submerged(surface, view.Camera));
         var count = 6;
         for (var face = 0; face < 6; face++)
         {
@@ -142,6 +143,13 @@ public sealed class DetailSelector
         return _selected.AsSpan(0, selected);
     }
 
+    // Whether the camera is under the liquid there: what it sees of a Node is then its ground.
+    private static bool Submerged(ISurface surface, double3 camera)
+    {
+        var length = Math.Sqrt(double3.Dot(camera, camera));
+        return length > 0 && surface.SampleLiquid(camera * (1 / length)).Level > length - surface.Radius;
+    }
+
     private static NodeEdges Edge(int edge) => (NodeEdges)(1 << edge);
 
     private static int ChildIndex(NodeId node) => (node.X & 1) | ((node.Y & 1) << 1);
@@ -180,6 +188,16 @@ public sealed class DetailSelector
         {
             var heights = surface.Bounds(node);
             CubeSphere.CheckHeights(heights, radius);
+
+            // What is seen of a Node is the higher of its ground and its liquid, or the ground alone from under the liquid.
+            // Over a deep sea that is a thin sphere at its level, not one on the sea floor that the view's edge misses.
+            if (!_spheres.Submerged)
+            {
+                var liquid = surface.LiquidBounds(node);
+                heights = new HeightRange(Math.Max(heights.Min, liquid.Min), Math.Max(heights.Max, liquid.Max));
+                CubeSphere.CheckHeights(heights, radius);
+            }
+
             var corners = _level.Corners.AsSpan(i * 4, 4);
             (sphere.Centre, sphere.RadiusSquared) = CubeSphere.Sphere(
                 corners[0], corners[1], corners[2], corners[3], radius + heights.Min, radius + heights.Max);
@@ -281,11 +299,16 @@ public sealed class DetailSelector
             _mask = sets - 1;
         }
 
+        /// <summary>Whether the spheres hold the ground alone, for a camera under liquid.</summary>
+        public bool Submerged { get; private set; }
+
         /// <summary>Starts a selection of <paramref name="surface"/>.</summary>
-        public void Begin(ISurface surface)
+        public void Begin(ISurface surface, bool submerged)
         {
-            if (!ReferenceEquals(surface, _surface))
+            if (!ReferenceEquals(surface, _surface) || submerged != Submerged)
             {
+                Submerged = submerged;
+
                 // Epoch 0 marks entries never kept. When the count wraps, entries of old epochs are cleared.
                 _surface = surface;
                 if (++_epoch == 0)

@@ -121,6 +121,7 @@ public sealed class TerrainSurfaceTests
             }
 
             Assert.Equal(samples[0], samples[^1]); // the border too
+            Assert.Equal(new HeightRange(level, level), surface.LiquidBounds(node));
             Assert.Equal(wetOfGrid / 9f, surface.Estimate(node).WaterFraction);
         }, iter: 100);
     }
@@ -136,7 +137,7 @@ public sealed class TerrainSurfaceTests
 
         // And the key a hand-made liquid had before kinds knew how much light they scatter back.
         Assert.Equal("3e98f293c08319711ef57831039a5068", generator.Key(recipe with { Liquid = Methane }).ToString("x32", CultureInfo.InvariantCulture));
-        TerrainRecipe[] seas = [recipe, recipe with { SeaLevel = 1 }, recipe with { Liquid = null }, recipe with { Liquid = Methane }, recipe with { SeaLevel = 1, Liquid = Methane }];
+        TerrainRecipe[] seas = [recipe, recipe with { SeaLevel = 1 }, recipe with { Liquid = null }, recipe with { Liquid = Methane }, recipe with { SeaLevel = 1, Liquid = Methane }, recipe with { Liquid = Methane with { Backscatter = default } }];
         Assert.Equal(seas.Length, seas.Select(sea => generator.Key(sea)).Distinct().Count());
 
         // Equal keys, equal bits.
@@ -154,6 +155,7 @@ public sealed class TerrainSurfaceTests
             (new() { SeaLevel = 4_000_000 }, "sea level"),
             (new() { Liquid = Methane with { Density = 0 } }, "positive density"),
             (new() { Liquid = Methane with { Absorption = new double3(0, -1, 0) } }, "no negative absorption"),
+            (new() { Liquid = Methane with { Backscatter = new double3(0, 0, double.NaN) } }, "back-scatter"),
         ];
 
         Assert.All(refused, row => Assert.Contains(row.Names, Assert.Throws<ArgumentOutOfRangeException>(() => Generate(row.Recipe)).Message, StringComparison.Ordinal));
