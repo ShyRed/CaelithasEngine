@@ -103,6 +103,7 @@ internal sealed unsafe partial class ViewPass
         var none = new float4(1, 0, far, leafFar);
         if (cover is null || drawn is null || views.Count == 0)
         {
+            cover?.Forget();
             for (var v = 0; v < views.Count; v++)
             {
                 _lighting[v].GroundCoverInfo = default;
