@@ -38,6 +38,10 @@ public sealed class NoiseProbeTests : IDisposable
         var output = TestContext.Current.TestOutputHelper;
         output?.WriteLine($"{renderer.Gpu.Info.Name}, {probe.Floats}; start-up probe: {renderer.NoiseParity}");
 
+        // First: a start-up probe that timed out leaves the probe unusable. Run this class alone to see it in the first
+        // Renderer of a process, where lavapipe still has to compile the shader (#358).
+        Assert.True(renderer.NoiseParity != NoiseParity.Failed, renderer.NoiseReport.ToString());
+
         var report = probe.Probe(NoiseProbe.MaxPoints, Timeout);
         output?.WriteLine(report.ToString());
 
@@ -54,7 +58,6 @@ public sealed class NoiseProbeTests : IDisposable
             output?.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{kinds[kind]}: median {runs[TimedRuns / 2] / 1e6:F3} ms per 2^20 samples (min {runs[0] / 1e6:F3}, max {runs[^1] / 1e6:F3})"));
         }
 
-        Assert.True(renderer.NoiseParity != NoiseParity.Failed, renderer.NoiseReport.ToString());
         Assert.True(report.Parity != NoiseParity.Failed, report.ToString());
         Assert.True(renderer.Gpu.Info.Kind != DeviceKind.Cpu || report.Parity == NoiseParity.Exact, report.ToString());
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, string.Join('\n', _log.Entries.Where(e => e.Level == LogLevel.Error).Select(e => e.Message)));

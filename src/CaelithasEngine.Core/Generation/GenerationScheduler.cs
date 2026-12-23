@@ -90,7 +90,8 @@ public sealed record GenerationOptions
 /// </remarks>
 /// <example>
 /// <code>
-/// using var generation = new GenerationScheduler(cache: game.Assets.Cache, pool: game.Generation);
+/// var logger = game.Logging.CreateLogger("MyGame.Trees");                    // hears of a Generator that throws
+/// using var generation = new GenerationScheduler(cache: game.Assets.Cache, logger: logger, pool: game.Generation);
 /// var trees = generation.Add(new TreeGenerator(), treeUploader, TreeBundleCodec.Instance);
 ///
 /// trees.Request(oak, priority: (float)(oak.Height / distance), out var request); // nearer and larger first

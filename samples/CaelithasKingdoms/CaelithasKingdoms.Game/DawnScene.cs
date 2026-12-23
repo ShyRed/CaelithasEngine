@@ -381,7 +381,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         {
             _forest?.Dispose();
             var centre = new UniversePosition(_body, default);
-            _forest = new Forest(renderer, _game.Assets.Cache, _game.Generation, _walker!.Surface, centre, ForestRecipe.Sample, quality, FieldOfView, _game.Time);
+            _forest = new Forest(
+                renderer, _game.Assets.Cache, _game.Generation, _walker!.Surface, centre, ForestRecipe.Sample, quality, FieldOfView, _game.Time,
+                _game.Logging.CreateLogger("CaelithasKingdoms.Forest"));
             PlacedQuality = quality;
             if (_terrain is { Material: { } material } terrain)
             {
