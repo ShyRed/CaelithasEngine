@@ -21,7 +21,6 @@ SELF = ".github/scripts/lint-docs.py"
 # Docs on main already over 16 KiB, each with the issue that splits it. Remove a row in the change that splits its doc.
 OVER_16_KIB = {
     "docs/README.md": 225,
-    "docs/plans/m3-slices.md": 226,
 }
 
 
