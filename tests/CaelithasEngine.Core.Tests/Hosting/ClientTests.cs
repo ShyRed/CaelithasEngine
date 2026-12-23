@@ -104,6 +104,7 @@ public sealed class ClientTests
         var dispose = Task.Run(host.Dispose, TestContext.Current.CancellationToken);
         Eventually.Until(() => host.Game.Stopping.IsCancellationRequested, "Dispose requested a stop");
         probe.Release.Set();
+        Eventually.Until(() => dispose.IsCompleted && run.IsCompleted, "Dispose and Run return");
         await dispose;
         await run;
 

@@ -215,10 +215,19 @@ public sealed class TerrainStreamingTests
         streamer.Select(there);
         streamer.EndFrame(integrate: false);
         var requested = streamer.Stats.Requested;
-        for (var built = 0; built < requested; built++)
+        try
         {
+            for (var built = 0; built < requested; built++)
+            {
+                surface.Permit();
+                Eventually.Until(() => surface.Finished == built + 1, "the next build ends");
+            }
+        }
+        finally
+        {
+            // A failed test must not leave the one thread waiting: disposing the pool joins it.
+            surface.Gated = false;
             surface.Permit();
-            Eventually.Until(() => surface.Finished == built + 1, "the next build ends");
         }
 
         // Each child takes its parent's place: the view its parent was split for, and its distance in that level's reach.

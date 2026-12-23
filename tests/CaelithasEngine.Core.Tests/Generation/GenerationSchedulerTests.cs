@@ -302,6 +302,11 @@ public sealed class GenerationSchedulerTests : IDisposable
         var sink = new CountingSink();
         var queue = scheduler.Add(generator, sink, BytesCodec.Instance);
         var round = 0;
+        Func<bool> arrived = () =>
+        {
+            scheduler.Integrate();
+            return sink.Count >= round;
+        };
 
         // Each Frame: one Recipe asked for twice and raised, one withdrawn; integrate until the kept one arrives.
         Allocations.AssertNone(() =>
@@ -314,17 +319,7 @@ public sealed class GenerationSchedulerTests : IDisposable
             queue.Request(kept, 0.3f, out _);
             queue.SetPriority(request, 0.4f);
             queue.Withdraw(droppedRequest);
-            var spinner = default(SpinWait);
-            for (var spins = 0; sink.Count < round; spins++)
-            {
-                if (spins == 1_000_000)
-                {
-                    throw new TimeoutException("The kept Recipe never integrated.");
-                }
-
-                scheduler.Integrate();
-                spinner.SpinOnce();
-            }
+            Eventually.Until(arrived, "the kept Recipe integrates");
         }, runs: 20);
 
         Assert.Equal(round, sink.Count);
