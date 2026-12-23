@@ -43,8 +43,8 @@ env:
   RESULTS: --results-directory artifacts/TestResults --report-trx --hangdump --hangdump-timeout 15m --crashdump
 
 jobs:
-  # The shards to run: every Gpu test but the LocalGpu ones, split by namespace and class into jobs of about four to six
-  # minutes, so the PR tier stays within 10 (docs/design/ci-pipeline.md). Or one job for the classes asked for.
+  # The shards to run: every Gpu test but the LocalGpu ones, split by namespace and class into jobs of two to four
+  # minutes of tests, so the PR tier stays within 10 (docs/design/ci-pipeline.md). Or one job for the classes asked for.
   plan:
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -56,7 +56,7 @@ jobs:
           CLASSES: ${{ inputs.classes }}
         run: |
           if [ -z "$CLASSES" ]; then
-            echo 'shards=["views","impostors","terrain","exposures","rest"]' >> "$GITHUB_OUTPUT"
+            echo 'shards=["views","motion","impostors","terrain","exposures","rest"]' >> "$GITHUB_OUTPUT"
           elif [[ "$CLASSES" =~ ^[A-Za-z0-9_\ ]+$ ]]; then
             echo 'shards=["selected"]' >> "$GITHUB_OUTPUT"
           else
@@ -114,11 +114,13 @@ jobs:
           ns=CaelithasEngine.Rendering.Tests
           case "$SHARD" in
             views)     args=(--project tests/$ns --filter-namespace $ns.Views --filter-not-class $ns.Views.ImpostorTests
-                             --filter-not-class $ns.Views.GpuScatterTests) ;;
+                             --filter-not-class $ns.Views.GpuScatterTests --filter-not-class $ns.Views.MotionTests
+                             --filter-not-class $ns.Views.TemporalAaTests) ;;
+            motion)    args=(--project tests/$ns --filter-class $ns.Views.MotionTests --filter-class $ns.Views.TemporalAaTests) ;;
             impostors) args=(--project tests/$ns --filter-class $ns.Views.ImpostorTests --filter-class $ns.Views.GpuScatterTests) ;;
-            terrain)   args=(--project tests/$ns --filter-namespace $ns.Terrain --filter-namespace $ns.Atmospheres) ;;
+            terrain)   args=(--project tests/$ns --filter-namespace $ns.Terrain) ;;
             exposures) args=(--project tests/$ns --filter-namespace $ns.Exposures --filter-namespace $ns.Noise --filter-namespace $ns.Materials) ;;
-            rest)      args=(--filter-not-namespace $ns.Views --filter-not-namespace $ns.Terrain --filter-not-namespace $ns.Atmospheres
+            rest)      args=(--filter-not-namespace $ns.Views --filter-not-namespace $ns.Terrain
                              --filter-not-namespace $ns.Exposures --filter-not-namespace $ns.Noise --filter-not-namespace $ns.Materials) ;;
             selected)  args=(); for class in $CLASSES; do args+=(--filter-class "*.$class"); done ;;
           esac

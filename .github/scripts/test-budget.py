@@ -2,7 +2,7 @@
 """Reports a CI job's test time from its TRX files and fails the job when it is over budget.
 
 Prints the ten slowest tests and the wall time from the first test process's start to the last one's end. Over --minutes
-the job fails and names them; over two thirds of it the job warns. Without --minutes it only reports.
+the job fails and names them; over 80 % of it the job warns. Without --minutes it only reports.
 Budgets, their headroom and what to do about one: docs/design/running-tests.md, "The time budget".
 """
 
@@ -14,7 +14,7 @@ import xml.etree.ElementTree as ET
 from datetime import datetime
 
 TRX = "{http://microsoft.com/schemas/VisualStudio/TeamTest/2010}"
-WARN = 2 / 3
+WARN = 0.8
 
 
 def seconds(duration):
