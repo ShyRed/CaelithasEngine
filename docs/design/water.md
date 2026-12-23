@@ -31,7 +31,7 @@ Research: [planet-water-bodies.md](../research/planet-water-bodies.md), [erosion
 - **`Bounds` holds the ground only; `LiquidBounds(node)` holds the levels.** Over a deep ocean the liquid stands kilometres above the ground's sphere. The default asks nine points of the Node, exact for one sea and for none; a Surface whose levels differ from place to place writes its own.
 - **Selection judges a Node by what shows:** the higher of its ground and its liquid, or the ground alone once the eye is under the liquid.
 - **The kind comes with each sample,** so one body may hold two liquids.
-- **`LiquidKind.Water`** is pure water at 15 °C; sources are in its remarks. Sea water is `Water with { Density = 1_025, FreezingPoint = 271.35 }`.
+- **`LiquidKind.Water`** is pure water at 15 °C, except its back-scatter, an open sea's with a little algae (pure water looks violet); sources are in its remarks. Sea water is `Water with { Density = 1_025, FreezingPoint = 271.35 }`.
 
 ## Drawing the sea
 
