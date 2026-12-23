@@ -1,6 +1,6 @@
 # Water
 
-Status: designed, not built (M4's boat may need it first; rivers and lakes come with the Worlds phase, [roadmap.md](roadmap.md)) · Moved from [rendering.md](rendering.md) · Packages: `CaelithasEngine.Rendering` (drawing), `CaelithasEngine.Procedural` (`RiverField`, wave sum)
+Status: the liquid seam and the terrain's sea level built (Worlds slice W1a); the rest designed, not built (M4's boat may need it first; rivers and lakes come with the Worlds phase, [roadmap.md](roadmap.md)) · Moved from [rendering.md](rendering.md) · Packages: `CaelithasEngine.Universe` (`ISurface.SampleLiquid`, `BuildLiquid`, `LiquidSample`, `LiquidKind`), `CaelithasEngine.Rendering` (drawing), `CaelithasEngine.Procedural` (sea level, `RiverField`, wave sum)
 
 Water comes from the body's `ISurface` liquid layer (sea level and water bodies, [universe.md](universe.md)), so rendering, buoyancy and audio read one source.
 
@@ -8,24 +8,36 @@ Water comes from the body's `ISurface` liquid layer (sea level and water bodies,
 
 | Topic | Decision | Why |
 | --- | --- | --- |
+| One point or a whole Node | Both queries, and the Node's answer is the point's at every sample, to the bit | Gameplay wants one point; drawing wants 4,489, and rivers find a Node's few segments once ([below](#the-liquid-seam)) |
 | Two wave models | Boats feel a deterministic Gerstner-style sum of about 32 components (Gameplay Output). The FFT ocean is Visual Output only | The FFT cannot be exact on every machine; buoyancy must be ([ADR 0029](../adr/0029-exact-determinism-covers-gameplay-output.md)) |
 | Swell | From the Weather Systems' storm list by deep-water dispersion | Distant storms send long waves ahead of themselves |
 | Wind for waves | Smoothed wind, fetch and storm age from Weather ([climate-and-weather.md](climate-and-weather.md)) | One source for sky, foliage and sea |
 | Shoreline | Only the crossing of terrain height and liquid level | No separate coast mesh to disagree with collision |
 | Tides | Equilibrium tide from Rails plus a per-coast amplification; off by default | Cheap and deterministic; most games do not want them |
-| Liquid Kind | `LiquidKind` carries density, viscosity, refractive index, absorption and freezing point from the start; only water is built in v1 | Alien presets later need no new seam |
+| Liquid Kind | `LiquidKind` carries density, viscosity, refractive index, absorption and freezing point from the start; only `LiquidKind.Water` is built in v1. A game sets its own values | Alien presets later need no new seam |
 | Rivers | From the River Network through `RiverField`, with a sloped level profile, not one level | Rivers fall downstream; a flat level floods the banks ([planet-bake.md](planet-bake.md)) |
 | Ice | Lake ice is walkable in v1; sea ice is visual | Walking needs collision, sea ice would need drift |
 
 Research: [planet-water-bodies.md](../research/planet-water-bodies.md), [erosion-and-hydrology.md](../research/erosion-and-hydrology.md).
 
+## The liquid seam
+
+`ISurface.SampleLiquid(direction)` answers a `LiquidSample`: level, `LiquidKind` and flow. `ISurface.BuildLiquid(node, samples)` fills a caller's buffer in a Surface Chunk's layout. Decisions:
+
+- **Bits are equal by definition.** The default Node query asks the point query at each lattice direction, which every Node and face already gives the same bits. A Surface with a river index overrides it and keeps the bits: it considers each sample's nearest river, border included, and breaks ties by id. Levels stay doubles, since as floats the two would agree only after rounding.
+- **The level goes on under dry land.** Liquid shows where the level is above the ground, and a consumer finds that crossing only if it knows the level on both sides. So a kind alone doesn't mean wet; `DepthAt(height) > 0` does.
+- **No liquid is a level of negative infinity,** and `default`. Comparing, depth and "the higher of ground and liquid" need no special case. Blending levels does: once lakes and rivers end somewhere past their banks, a coarse Node can hold a sample without liquid beside a wet one, and the drawer takes the wet neighbour's level.
+- **A Surface says nothing and is dry.** Both queries have defaults, so a game's own Surface keeps compiling. One that wraps another has to forward both.
+- **The kind comes with each sample,** so one body may hold two liquids.
+- **`LiquidKind.Water`** is pure water at 15 °C; sources are in its remarks. Sea water is `Water with { Density = 1_025, FreezingPoint = 271.35 }`.
+
 ## Design
 
 - **Ocean and lakes**: an FFT spectrum ocean near the camera or Gerstner sums on weaker GPUs, cascaded and blended to a flat plane with distance (Visual Output). Its spectrum takes wind, fetch and storm age from Weather. Buoyancy and swimming read the Gameplay sum of about 32 Gerstner-style components, which the same wind and swell drive; the two agree in amplitude and period, not in detail ([gameplay.md](gameplay.md)).
 - **Look**: Fresnel, planar reflection for small lakes, screen-space reflection plus the sky probe elsewhere, refraction from a copy of the opaque colour and depth, depth-based absorption and foam at the shoreline and on wave crests.
-- **Rivers**: `RiverField` gives each point its discharge, width, flow direction and water level on a monotone profile, so `ISurface.Liquid`, collision and buoyancy agree. Flow maps baked per Surface Chunk scroll normals and foam along the flow (Visual Output). Waterfalls sit at flagged hard-rock steps.
+- **Rivers**: `RiverField` gives each point its discharge, width, flow direction and water level on a monotone profile, so `SampleLiquid`, collision and buoyancy agree. Flow maps baked per Surface Chunk scroll normals and foam along the flow (Visual Output). Waterfalls sit at flagged hard-rock steps.
 - **Lakes and endorheic basins**: level records from the Bake; an arid basin's level is evaporation-limited.
-- **Liquid Kind fields**: the `Liquid` layer returns the kind with the level, so density, viscosity and absorption reach buoyancy, drag and the look.
+- **Liquid Kind fields**: the liquid seam returns the kind with the level, so density, viscosity and absorption reach buoyancy, drag and the look.
 - **Underwater**: volume fog and caustics below the surface; audio switches to its underwater snapshot.
 
 The depth pre-pass's normals and depth ([depth-prepass.md](depth-prepass.md)) are what screen-space reflection and refraction will read.
@@ -34,9 +46,10 @@ The depth pre-pass's normals and depth ([depth-prepass.md](depth-prepass.md)) ar
 
 - The Gameplay wave sum has golden values on Windows and Linux.
 - River levels never rise downstream, and a point inside a river reads the river's level at three Detail Levels.
-- Shoreline: the liquid crossing equals the height and level crossing.
+- Shoreline: the liquid crossing equals the height and level crossing (built, W1a, with the equality of Node and point).
 
 ## Open questions
 
+- How far past its banks does a lake's or a river's level go on, so that coarse Nodes still find the crossing (W5e)?
 - How many of the 32 components does a small boat need, and does a ship need more?
 - Does a swell's arrival time need to match a forecast to the minute, or only its direction and period?

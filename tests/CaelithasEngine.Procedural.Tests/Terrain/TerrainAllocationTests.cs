@@ -10,10 +10,11 @@ namespace CaelithasEngine.Procedural.Tests.Terrain;
 public sealed class TerrainAllocationTests
 {
     [Fact]
-    public void BuildBoundsEstimateAndSample_AllocateNothing()
+    public void EveryQuery_AllocatesNothing()
     {
         var surface = new TerrainGenerator().Generate(new TerrainRecipe { Seed = Seed.From(3) }, new GenContext(new GenScratch(0)));
         var chunk = new SurfaceChunk();
+        var liquid = new LiquidSample[SurfaceChunk.TileLength];
         var level = 0;
         var sum = 0.0;
 
@@ -22,6 +23,8 @@ public sealed class TerrainAllocationTests
             var node = new NodeId(level % 6, level % 20, 0, 0);
             level++;
             surface.Build(node, chunk);
+            surface.BuildLiquid(node, liquid);
+            sum += liquid[0].Level + surface.SampleLiquid(new double3(0, 0.6, 0.8)).Level;
             sum += surface.Bounds(node).Max + surface.Estimate(node).MeanHeight + surface.Sample(new double3(0, 0.6, 0.8)).Height;
         }, runs: 20);
 

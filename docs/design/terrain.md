@@ -14,6 +14,7 @@ Split out of [procedural.md](procedural.md); the Generator contract is in [gener
 | Hash | `pcg3d` (Jarzynski and Olano, MIT) on the cell's coordinates XOR a 96-bit `NoiseKey` | Counter-based: no table, no state; uint32 operations only, so a GPU twin picks the same gradients |
 | Domain | Noise read at the unit direction times cells per unit | No seams at cube edges, no poles; a height is a pure function of direction |
 | fBm | Lacunarity 2, gain ½; each octave its own key and an offset in [0, 1)³ | Offsets keep the octaves' zeros from lining up |
+| Sea | One level from the Recipe, `SeaLevel` (0) of `Liquid` (water); null is a body without liquid, a level above `Relief` one without land | Both ends are ordinary Recipes ([body-recipes.md](body-recipes.md)) |
 | Height | `BaseHeight + continents + detail`; continents are a few low-frequency octaves | A sum, so bounds add; plates, Stamps and the Bake come later ([planet-bake.md](planet-bake.md)) |
 | Normals | Analytic: `n ∝ d − ∇ₜh / (R + h)` | A vertex shared by two Nodes gets one normal; no border reads |
 | Bounds | Each layer sampled once at the Node's centre, the rest bounded by curvature | Conservative, shrinks with the Node, about one sample's cost |
@@ -49,13 +50,17 @@ They come from a random search refined by hill climbing, not a proof. A property
   Coarse octaves are sampled; octaves finer than the Node are not. The range is padded by about one float ulp of the height (`|h| · 2⁻²³`, plus 1 nm), because chunk heights are floats. On the Bench camera it selects as many Nodes as the bare Bench sphere's ±2 % bounds: 3,999.
 - **`Build(node, chunk)`.** The 67 × 67 directions continue `CubeSphere.LatticeDirection`'s exact fractions past the Node's edges. The border may cross a face edge; there the face's projection is extrapolated. Inner samples equal `Sample(LatticeDirection(...))` to the bit, and each point is the direction times the radius plus the height in double, so neighbours agree on shared edges.
 - **`LevelError(level)`.** A bound on how far a level's drawn triangles lie from the ground, one per level from the Recipe's octaves, which selection compares with the pixel error ([terrain-detail.md](terrain-detail.md)). It is not part of the golden output.
-- **`Estimate(node)`.** It takes a 3 × 3 grid of samples: the mean height, the share below 0 as water, and albedo 0.25 for land or 0.06 for water by that share.
+- **`Estimate(node)`.** It takes a 3 × 3 grid of samples: the mean height, the share under the sea level as water, and albedo 0.25 for land or 0.06 for water by that share.
+- **`SampleLiquid(direction)`, `BuildLiquid(node, samples)`.** The sea's level, kind and no flow, everywhere, under dry land too ([water.md](water.md#the-liquid-seam)). The Recipe writes `SeaLevel` and `Liquid` to its key only when they differ from the defaults, so older keys, goldens and Version 2 hold.
+
+**Drawn heights stay tied to a level of 0 until W7b.** The ground shader's sea floor (below 0) and shore (4 to 40 m), the grass's copy of both and the far trees' lowest ground don't read the sea level. A body with another level, or with no liquid, has the right liquid but draws the wrong ground near 0 and near its shore.
 
 Tested:
 - golden Surface Chunk hashes for two Recipes, three chunks each, with their bounds and estimates, equal on Windows and Linux CI;
 - a CsCheck property over Nodes at levels 0 to 24 of two Recipes: every lattice sample equals `Sample` and lies inside `Bounds`, and random points of the drawn triangles lie within `LevelError` of the ground;
+- liquid shows exactly where the level is above the ground, by Node as by point, with the sea at 0, raised, over all land and absent; the liquid has golden hashes of its own;
 - normals match the ground's finite-difference slope;
-- `Build`, `Bounds`, `Estimate` and `Sample` allocate nothing.
+- every query allocates nothing.
 
 ### Later stages
 
@@ -63,7 +68,7 @@ These come in later Versions, as a **Bake** per body, made while the game runs a
 
 1. **Height:** Voronoi plates and large Stamps (craters, hotspot chains, old orogens) over the noise above.
 2. **Climate:** annual temperature and precipitation, from flux, tilt, height and moisture transport ([climate-and-weather.md](climate-and-weather.md)).
-3. **Drainage:** stream-power erosion and Priority-Flood on the Body Map, then a vector River Network and lakes, read through `RiverField` and exposed by `ISurface.Liquid` ([water.md](water.md)).
+3. **Drainage:** stream-power erosion and Priority-Flood on the Body Map, then a vector River Network and lakes, read through `RiverField` and exposed by `ISurface.SampleLiquid` ([water.md](water.md)).
 4. **Biomes:** a table keyed by Climate's temperature and precipitation and by altitude, not by latitude. The Biome sets the Surface Class, the `MaterialId` and the Scatter rules.
 
 Thermal erosion on the Body Map is dropped: a cell is about 10 km, so it would change nothing visible. GPU erosion may add Visual Output detail and never feeds heights or collision.
