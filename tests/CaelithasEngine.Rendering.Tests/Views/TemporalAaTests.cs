@@ -247,7 +247,8 @@ public sealed class TemporalAaTests : IDisposable
         Assert.True(resolved < single * 2 / 3, $"At 50%, TAA's mean error {resolved:F5} is not under two thirds of one Frame's {single:F5}.");
         Assert.True(resolved < 0.025, $"At 50%, TAA's mean error {resolved:F5} is not under 0.025.");
 
-        // Still converged, the tree must hold still: the jitter's misses of a leaf or a twig are no disocclusion (#320).
+        // Still converged, the tree must hold still: the jitter's misses of a leaf or a twig are no disocclusion (#320:
+        // 21 pixels on a laptop RTX 3070, 705 when they were).
         var shown = Enumerable.Range(0, 4).Select(_ => Read()).ToArray();
         var blinking = Enumerable.Range(0, shown[0].Length).Count(i => shown.Max(image => Distance(image[i], shown[0][i])) > 0.1f);
         TestContext.Current.TestOutputHelper?.WriteLine($"At 50%, pixels of the still tree that vary by more than 0.1 over 4 Frames: {blinking}");
@@ -289,7 +290,8 @@ public sealed class TemporalAaTests : IDisposable
 
     // What a pixel no longer shows leaves its history (#320 keeps it only where nothing moved). Before a still checkered
     // wall, whose contrast is so high that the clipping lets a grey ghost through, a grey box moves 4 px a Frame: where it
-    // was in the last eight Frames, the wall is as near its converged self as Frames that restarted there can be. An inset
+    // was in the last eight Frames, the wall is as near its converged self as Frames that restarted there can be (0.022 on a laptop RTX 3070; 0.064 when
+    // nothing restarts). An inset
     // View close to the wall, at rest as the View under it, then goes: the next Frame, the View under it is exactly its
     // phase rendered alone there.
     [Fact]
