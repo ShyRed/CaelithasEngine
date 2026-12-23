@@ -12,6 +12,7 @@ using CaelithasEngine.Rendering;
 using CaelithasEngine.Rendering.Materials;
 using CaelithasEngine.Rendering.Streaming;
 using CaelithasEngine.Rendering.Views;
+using Microsoft.Extensions.Logging;
 
 namespace CaelithasKingdoms.Game;
 
@@ -92,7 +93,8 @@ internal sealed class ForestAssets : IDisposable
     private int _built;
     private double3 _eye;
 
-    public ForestAssets(Renderer renderer, AssetCache cache, GenerationPool pool, ForestRecipe recipe, CpuScatterLayers layers, double nearReach, TimeProvider time)
+    // logger: hears of a Generator that failed, whose mesh or maps then never arrive (#329).
+    public ForestAssets(Renderer renderer, AssetCache cache, GenerationPool pool, ForestRecipe recipe, CpuScatterLayers layers, double nearReach, TimeProvider time, ILogger logger)
     {
         _renderer = renderer;
         _layers = layers;
@@ -111,6 +113,7 @@ internal sealed class ForestAssets : IDisposable
                 IntegrationBudget = TimeSpan.FromMilliseconds(2),
             },
             cache,
+            logger: logger,
             pool: pool);
         _materialRequests = _scheduler.Add(new MaterialTextureGenerator(), new Sink<MaterialRecipe, MaterialTextures>(TakeMaps), MaterialTextures.Codec);
         _treeRequests = _scheduler.Add(new TreeGenerator(), new Sink<TreeRecipe, TreeBundle>((key, tree) => _meshKeys[key].Output = tree));
