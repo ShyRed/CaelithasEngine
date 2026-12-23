@@ -185,7 +185,7 @@ A constraint that one body looks a set size from another's surface, such as the 
 _Avoid_: skybox element, decoration
 
 **Constraint Check**:
-A test of a generated Star System against physics: Roche limit, Hill stability, a moon rising in the east, the Habitable Zone. It reports that it held, which Pin broke it, or that physics could not meet it; a game decides which outcomes are errors.
+A test of a generated Star System or Orbital Body against physics: Roche limit, Hill stability, a moon rising in the east, the Habitable Zone. It reports that it held, which Pin broke it, or that physics could not meet it; a game decides which outcomes are errors.
 _Avoid_: validation, rule (alone)
 
 **Golden Test**:

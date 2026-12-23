@@ -19,7 +19,7 @@ Checked on 2026-12-23:
 
 - **No liquid exists.** `ISurface` has `Radius`, `Bounds`, `LevelError`, `Estimate`, `Build` and `Sample`. Sea level is the convention "height below 0", and nothing draws water.
 - **Nothing reads `Estimate`.** From orbit, the terrain's own coarse Nodes draw the body.
-- **A Generator is one call.** It runs on one thread of the Generation pool and can be cancelled but not paused or split.
+- **A Generator is one call.** It runs on one thread and can be cancelled but not paused or split.
 - **A Surface never changes** once made. Nothing swaps coarse ground for fine.
 - **Ground layers are fixed rules** of height and slope in `terrain.slang`, with a CPU copy in `SurfaceGrass`. Scatter masks know height and slope only.
 - **The sample has one body and one start,** and its forest and camera stops depend on that ground. `Cook` knows no Recipes.
@@ -45,7 +45,7 @@ The [Seed corpus](../design/planet-runtime.md#every-seed-works) passes: 1,000 Se
 
 Three bodies, each made during play from its parameters, within the waits and smoothness of part 1: a **hot dry desert** without any liquid, a **100% ocean**, and a **fully frozen** body.
 
-- **They are what was asked:** the desert has the mean temperature asked and no liquid anywhere; the ocean has no dry cell; the frozen one has nothing unfrozen.
+- **They are what was asked:** the desert has the mean temperature asked and no liquid anywhere; the ocean has no dry cell; the frozen one is below freezing in every month everywhere.
 - **They look like it:** the maintainer approves each near and at `orbit`: the desert in W7c, the ocean in W6a, the frozen one in W6c.
 - **They can be stood on,** [ocean and ice included](../design/body-recipes.md#standing-on-a-body-without-land).
 - **Both ways work:** each is made once by code and once through `BodyScreen`, with equal hashes, and is removed again without a restart.
@@ -71,7 +71,7 @@ In: the Bake in tiers, made at runtime, paused, cancelled, cached and evicted; p
 | See-through water, underwater, reflections beyond the sky's, waves boats feel | M4 | They need the transparent pass, or something that floats |
 | Collision from the Surface, walkable ice, friction per Surface Class, storm statistics | M4 | Their first readers come there |
 | Landform queries, footstep sounds, Bake Debug Views | M6 to M8 | Same |
-| Craters and other alien looks, gas and lava worlds | Later | Each needs a Reference Set. Other rocky bodies still get valid plain ground |
+| Craters and other alien looks, gas and lava worlds | Later | Each needs a Reference Set |
 | Painted masks, river courses drawn by hand, the full Recipe editor | M8 | They need the Editor. `BodyScreen` [stops before that](../design/body-recipes.md#in-the-game-bodyscreen) |
 | Deltas, glacial valleys, currents, tides, new species per Biome | Later | Deferred in the design |
 
@@ -129,7 +129,7 @@ One slice is one session and one pull request, run by the loop of [nature-founda
 | W8c | Optional: cook a body into a Pack | Cook, Core | 3 | W8b | M | – |
 | W9 | The exit run | Docs, sample | 3 | all but W8c | M | OK |
 
-36 slices, about 123 nominal days; without the two that may be left out (W3b, W8c), 34 and about 116 [calc]. The Nature foundation's table adds up to about 110.
+36 slices, about 123 nominal days; without the two that may be left out (W3b, W8c), 34 and about 116 [calc]. The Nature foundation's table has about 110.
 
 All generation is headless. No slice adds a package.
 

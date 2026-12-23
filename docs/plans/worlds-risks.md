@@ -32,7 +32,7 @@ When time or cost runs out, cut in this order. After every step, any Seed still 
 5. **Endorheic basins:** every lake fills to its spill (part of W5g).
 6. **Biomes to four classes, desert and ice among them** (W7c), then today's Scatter masks with density by class only (W7d).
 7. **The orbit half of the exit river:** valley and mouth instead of the whole river (W6b).
-8. **`BodyScreen`'s later parameters:** it keeps those W2f gave it; code has them all.
+8. **`BodyScreen`'s finer parameters:** it keeps size, relief, ocean, temperature and rainfall; code has them all.
 9. **The home's move** (W8b): new worlds are reached from the old morning.
 
 **Never cut:** generation during play, worlds made to order by code, the three waits, smooth play while a Bake runs, the Seed corpus, exact determinism, one source for ground, liquid and drawing, and the unchanged output of Recipes without a Bake.

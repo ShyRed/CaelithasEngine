@@ -60,7 +60,7 @@ Weather runs on Universe Time. Games warp it for faster days. Above about 60x wa
 
 ## Presets and Recipe inputs
 
-- Recipe inputs: tilt, spin, pressure, ocean fraction, and Aridity and Storminess biases. Flux comes from Rails; the rest is derived (derived values follow [ADR 0023](../adr/0023-physics-derives-defaults-overrides-win.md)).
+- Recipe inputs: tilt, spin, pressure, ocean share, rainfall and Storminess. Flux comes from Rails; the rest is derived (derived values follow [ADR 0023](../adr/0023-physics-derives-defaults-overrides-win.md)).
 - Unusual values are honoured and reported, never clamped or refused ([body-recipes.md](body-recipes.md#what-a-check-may-say)).
 - Starting points are C# values built from measured parameters (`BodyRecipe.Temperate with { … }`). No real-world maps ship.
 - Each layer has its own hashed seed. Hand edits are painted masks and splines in the Recipe. The Recipe carries the ADR 0028 format.

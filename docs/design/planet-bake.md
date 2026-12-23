@@ -17,7 +17,7 @@ How a rocky body gets its continents, mountains, craters, rivers, lakes and Biom
 | Body Map | A coarse map of the whole body at 256² per face, then finer **bake regions** (about 1024² density) where someone goes. *Proposed; waits for the spike W0b and its ADR. The first design had one global 1024² map* | A global fine map costs a long wait and far too much memory for hundreds of bodies |
 | Rivers | A vector River Network on top of the map, read through one pure `RiverField` | Rivers narrower than a cell cannot live in the map |
 | Landform split | Craters in the map above about 40 to 60 km on an Earth-size body (about 15 km on the Moon); Stamps below. Relief of 5 m or more is Gameplay Output | A cell cannot hold what it cannot sample |
-| Presets | "X-like", from measured parameters. No real-world maps ship ([ADR 0013](../adr/0013-no-real-star-catalog-in-the-repository.md) is the same stance) | Licences, and a Recipe stays small |
+| Starting points | "X-like", from measured parameters. No real-world maps ship ([ADR 0013](../adr/0013-no-real-star-catalog-in-the-repository.md) is the same stance) | Licences, and a Recipe stays small |
 | Authoring | Per-layer seeds; masks and splines; pinned Landforms; what a Recipe sets wins ([body-recipes.md](body-recipes.md)) | Changing one input must not re-roll the planet ([planet-authoring.md](../research/planet-authoring.md)) |
 
 ## The pipeline
@@ -46,7 +46,7 @@ Each pass reads a layer's own hashed seed (`hash(seed, layer name)`), so changin
 | Climate | 6 × 256² | Annual temperature and precipitation, storm statistics ([climate-and-weather.md](climate-and-weather.md)) |
 | Biome | As height | Biome and Surface Class id |
 
-Sizes per tier are in [planet-runtime.md](planet-runtime.md#many-bodies). Each stage and region is an entry in the Asset Cache, keyed by the Recipe hash, the Generator Version and the key of the stage before it ([asset-cache research](../research/asset-cache.md)). Exact ground is **not ready** until its region is done. Until then, coarse ground is drawn from the coarse map or the shape tier; it is for looking at only, and is never collided with or saved. Each tier answers `Estimate` for itself.
+Sizes per tier are in [planet-runtime.md](planet-runtime.md#many-bodies). Each stage and region is an entry in the Asset Cache, keyed by the parameters it reads, the Generator Version and the key of the stage before it ([asset-cache research](../research/asset-cache.md)). Exact ground is **not ready** until its region is done. Until then, coarse ground is drawn from the coarse map or the shape tier; it is for looking at only, and is never collided with or saved. Each tier answers `Estimate` for itself.
 
 ## Landforms
 
@@ -72,7 +72,7 @@ A **Landform** is a named feature, such as a crater, a volcano, an orogen or a c
 
 ## Biomes and Surface Classes
 
-One **Surface Class** table, keyed by Climate's annual temperature and precipitation, by altitude and by the Liquid Kind, picks what covers the ground: a **Biome** (forest, grassland, tundra and so on) where there is life, otherwise regolith, ice, lava plain or dune sea. Each row sets the `MaterialId`, physics friction, footstep sound and the Scatter rules. The row shape is general; **v1 ships only the Earthlike rows**, with Biomes from a Whittaker-style table. Tables are C# values in the Recipe, so a preset can swap them.
+One **Surface Class** table, keyed by Climate's annual temperature and precipitation, by altitude and by the Liquid Kind, picks what covers the ground: a **Biome** (forest, grassland, tundra and so on) where there is life, otherwise regolith, ice, lava plain or dune sea. Each row sets the `MaterialId`, physics friction, footstep sound and the Scatter rules. The row shape is general; **v1 ships only the Earthlike rows**, with Biomes from a Whittaker-style table. Tables are C# values in the Recipe, so a Recipe can swap them.
 
 ## Bake timing and tiers
 

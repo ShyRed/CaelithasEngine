@@ -16,9 +16,9 @@ These nine slices build the runtime path first, with simple content: height from
 ## W2b. The Bake on the Generation pool, during play
 
 - **Goal:** a Bake that a playing game does not notice: started at any time, paused, cancelled, resumed at the last finished stage, kept in the cache.
-- **Scope:** `Core/Generation` (chains of stages, pause points inside a stage, a limit on the threads all Bakes hold, priorities that change while queued), `Procedural/Bodies` (the first stage, height from today's noise), Bench. Docs: `planet-bake.md`, `generator-contract.md`, `threading.md`, `progressive-content-kinds.md`.
-- **Prerequisite:** [#291](https://github.com/ShyRed/CaelithasEngine/issues/291). It is the same problem: long runs that keep threads the Surface Chunks need.
-- **Keys:** a stage's key includes the full key of the stage before it; a region's includes the coarse map's. A Recipe nested in another does not carry the inner Generator's Version, so stale stages would stay in the cache.
+- **Scope:** `Core/Generation` (chains of stages, pause points inside a stage, a limit on the threads all Bakes hold, priorities that change while queued), `Procedural/Bodies` (a first `BodyRecipe` with Seed and radius, which the stage slices extend as they land; the first stage, height from today's noise), Bench. Docs: `planet-bake.md`, `generator-contract.md`, `threading.md`, `progressive-content-kinds.md`.
+- **Prerequisite:** [#291](https://github.com/ShyRed/CaelithasEngine/issues/291), the same problem.
+- **Keys:** a stage's key includes the full key of the stage before it; a region's includes the coarse map's. It holds only the parameters the stage reads, not the whole Recipe. A Recipe nested in another does not carry the inner Generator's Version, so stale stages would stay in the cache.
 - **Decide first:** each stage a Generator that reads the one before, or one Generator with stages (O1 in [worlds-order.md](worlds-order.md#open-design-decisions)).
 - **Research first:** how a stage runs parallel parts, such as separate catchments, within the thread limit, if W0a found that it needs them.
 - **Done when:** a second launch runs no stage; a cancelled Bake resumes after its last finished stage; a changed late stage reuses the early ones, and a Version bump in an early one remakes the rest; no stage goes over 0.5 s without a pause point on the laptop; with a Bake running, Surface Chunks are built as fast as without, within the spread.
@@ -57,10 +57,10 @@ These nine slices build the runtime path first, with simple content: height from
 ## W2i. Bodies made to order
 
 - **Goal:** a game says in a few lines what world it wants, and adds or removes it while running ([body-recipes.md](../design/body-recipes.md)).
-- **Scope:** `Procedural/Bodies` (`BodyRecipe` with Seed, radius, relief and ocean share; starting points; `Check`; stages left out or replaced; `Add`, `Replace`, `Remove`), `Rendering` (draws every body in the list). Docs: `body-recipes.md`, `universe.md`.
+- **Scope:** `Procedural/Bodies` (`BodyRecipe` gains relief, ocean share and what the orbit gives; `Check` with a result type for bodies; the starting points its parameters allow so far; stages left out or replaced; `Add`, `Replace`, `Remove`), `Rendering` (draws every body in the list). Docs: `body-recipes.md`, `universe.md`.
 - **Research first:** where a body's handle lives, since `StarSystem` is immutable and Universe can't see Procedural; what a Pin does to the keys of early stages.
-- **Done when:** the design's sketch compiles as a doc test with final names; 0% and 100% ocean measure as asked; a fake replaced stage changes the key and its own output only; removal frees the memory.
-- **Tests:** those, headless, with checks for the three outcomes. The corpus gains the corners.
+- **Done when:** the design's sketch, as far as its parameters exist, compiles as a doc test with final names; 0% and 100% ocean measure as asked; a fake replaced stage changes the key and its own output only; removal frees the memory.
+- **Tests:** those, headless, with checks for the three outcomes.
 - **Later slices** add their parameters here (W3a, W4a, W4b, W5d, W7a), to every starting point that needs them.
 - **Depends on:** W2d · **Laptop:** – · **Days:** 3.
 
@@ -68,7 +68,7 @@ These nine slices build the runtime path first, with simple content: height from
 
 - **Goal:** the runtime path as something to play with: pick a Seed or set a few parameters, keep walking, go there, come back.
 - **Scope:** `UI`: [`BodyScreen`](../design/body-recipes.md#in-the-game-bodyscreen), which works for any game; sample: opens it, and keeps the last worlds visited; the request starts when a Recipe is chosen, not when the player leaves; a cut to the new body's orbit, then the descent; the way home. A Scripted Run step that asks for a body by Recipe, or by the commit's hash. `--measure` gains the three waits, stage times, and Bake activity per Frame. The body's Recipe comes from a rocky body of a generated Star System, so any such body can be asked for. Docs: `sample-game.md`, `sample-measuring.md`.
-- **Research first:** what the sample keeps of the home body while away; where a player lands before W5f can choose a good place (flat land near the coast, by a simple search).
+- **Research first:** what the sample keeps of the home body while away; where a player lands before W5f can choose a good place (flat land near the coast by a simple search, and the sea's surface where there is no land); which parameters have landed, since the Screen shows those.
 - **Done when:** exit part 1 runs on today's walk with simple bodies, and its numbers are recorded as the baseline that every later stage is measured against; the maintainer has flown to a few random worlds and accepts how it feels.
 - **Tests:** `BodyScreen` by pad and keys in the UI kit's focus test; choosing, cancelling and returning as one Scripted Run (`LocalGpu`); a rules test that a second visit runs no stage.
 - **Depends on:** W1c, W2e, W2i · **Laptop:** M · **Look:** OK, for the feel and not for the ground · **Days:** 4.
@@ -86,7 +86,7 @@ These nine slices build the runtime path first, with simple content: height from
 
 - **Goal:** a deep, narrow channel refines the Nodes it lies in and no others.
 - **Scope:** `Universe/Surfaces` (the selector reads an error per Node beside the one per level), `Rendering/Terrain` (per-level morph ranges), as [terrain-detail.md](../design/terrain-detail.md#next-step-per-node-splits) sketches. With [#204](https://github.com/ShyRed/CaelithasEngine/issues/204), since both decide Node counts.
-- **Why its own slice:** Level Error is one value per level for the whole body, so a river's depth in it would refine the whole planet. W5e needs the way out ready.
+- **Why:** Level Error is one value per level for the whole body, so a river's depth in it would refine the whole planet.
 - **Done when:** on fixture ground with one trench, only Nodes that touch it split deeper; Node counts and terrain cost on today's ground stay within the spread; a clip shows no crack where depths differ.
 - **Tests:** the existing selection and crack properties gain the trench as a row.
 - **Depends on:** W2e · **Laptop:** M · **Days:** 3.
