@@ -32,11 +32,12 @@ public sealed record LiquidKind
     /// <summary>How much light the liquid scatters back, per metre and linear Rec.709 channel: with
     /// <see cref="Absorption"/> it decides the colour of deep liquid.</summary>
     /// <remarks>
-    /// The default is clear sea water's: half its total scattering of 0.0013, 0.0019 and 0.0045 per metre at 610, 550 and
-    /// 450 nm (Smith and Baker 1981), as molecules scatter as much back as forward. Silt, algae and milk scatter far more
-    /// and look brighter.
+    /// The default gives <see cref="Water"/> the colour of an open sea with a little algae in it, about 0.3 mg of
+    /// chlorophyll per cubic metre: a deep blue with some green. It is a fit to the colour, so the blue the algae take is
+    /// in it too. Pure water, which is almost violet, has 0.00066, 0.00095 and 0.00225: half its scattering at 610, 550 and
+    /// 450 nm (Smith and Baker 1981). Silt and milk scatter far more and look brighter.
     /// </remarks>
-    public double3 Backscatter { get; init; } = new(0.00066, 0.00095, 0.00225);
+    public double3 Backscatter { get; init; } = new(0.0015, 0.0022, 0.0011);
 
     /// <summary>The temperature it freezes at, in kelvin.</summary>
     public required double FreezingPoint { get; init; }

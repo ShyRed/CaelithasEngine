@@ -388,6 +388,7 @@ public sealed unsafe partial class Renderer : IDisposable
                 (nodes * perNode) + water + (shadowNodes * perCaster), viewTriangles, viewCommands)
             {
                 ShadowCascadesRedrawn = _views.Sun.FrameFullRedraws,
+                LiquidTriangles = water,
                 GrassBlades = grass is null ? 0 : grass.Near + grass.Far,
                 GrassCards = grass?.CardCount ?? 0,
                 GroundCoverRecentres = _content.GroundCover?.RedrawsForCentre ?? 0,

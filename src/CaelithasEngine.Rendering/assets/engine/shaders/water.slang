@@ -39,6 +39,7 @@ struct TerrainWater
 };
 
 static const float NoLiquid = -1e30;
+static const float3 Luma = float3(0.2126, 0.7152, 0.0722);
 
 // The waves' share of the slopes that never fades into shape: ripples finer than the finest wave, as slope variance.
 static const float FinestVariance = 0.004;
@@ -49,7 +50,7 @@ static const float ReflectionLift = 1.87;
 static const float ShoreFade = 0.08;
 static const uint FoamPeriod = 1024u;        // TerrainWater.FoamPeriod
 static const float3 FoamColour = float3(0.50, 0.52, 0.53);
-static const float FoamWidth = 0.45;         // metres of beach
+static const float FoamWidth = 0.8;          // metres of beach
 static const uint3 FoamKey = uint3(0x5EA15EA1u, 0x0F0A3u, 0x7A5C3u);
 
 struct WaterVertex
@@ -218,30 +219,56 @@ float flatStep(float edge, float x)
     return smoothstep(edge - width, edge + width, x);
 }
 
-// How much of a pixel the foam along the shoreline covers: a line FoamWidth of beach wide, its edge broken by noise fixed
-// to the body, which breathes in and out, with thinner lace behind it. beach: metres of beach from the shoreline, and how
-// many of them a pixel spans.
+// Noise fixed to the body at a point in cells, faded out as a pixel grows to a cell.
+float foamNoise(uint3 key, float3 at, uint period, float cells)
+{
+    float shown = 1.0 - smoothstep(0.25, 0.7, cells);
+    float3 gradient;
+    return shown <= 0.0 ? 0.0 : gradientNoisePeriodic(key, at, uint3(period, period, period), gradient) * shown;
+}
+
+// How much of a pixel the foam along the shoreline covers: thick at the water's edge, thinning over FoamWidth of beach
+// into patches and flecks where the noise lets it, the whole breathing in and out. beach: metres of beach from the
+// shoreline, and how many of them a pixel spans; past a few pixels only the mean cover is left.
 float foamAt(TerrainWater* w, float3 relative, float beach, float span)
 {
-    if (beach > 6.0 + span)
+    if (beach > (3.0 * FoamWidth) + span)
     {
         return 0.0;
     }
 
     float3 at = w->foam.xyz + (relative * w->foam.w);
-    float3 gradient;
     float cells = span * w->foam.w;
-    float shown = 1.0 - smoothstep(0.3, 0.8, cells);
-    float coarse = shown <= 0.0 ? 0.0 : gradientNoisePeriodic(FoamKey, at, uint3(FoamPeriod, FoamPeriod, FoamPeriod), gradient) * shown;
-    float fine = shown <= 0.0 ? 0.0 : gradientNoisePeriodic(FoamKey.yzx, at * 4.0, uint3(4u * FoamPeriod, 4u * FoamPeriod, 4u * FoamPeriod), gradient)
-        * (1.0 - smoothstep(0.3, 0.8, cells * 4.0));
-    float edge = FoamWidth * (1.0 + (0.35 * w->swash.x) + (1.6 * coarse) + (0.8 * fine));
-    float soft = max(span, 0.12);
-    float foam = saturate((min(edge, beach + (0.5 * soft)) - max(0.0, beach - (0.5 * soft))) / soft);
+    float coarse = foamNoise(FoamKey, at, FoamPeriod, cells);
+    float middle = foamNoise(FoamKey.yzx, at * 4.0, 4u * FoamPeriod, cells * 4.0);
+    float fine = foamNoise(FoamKey.zxy, at * 16.0, 16u * FoamPeriod, cells * 16.0);
+    float width = FoamWidth * (1.0 + (0.25 * w->swash.x) + (1.3 * coarse));
+    float thick = 1.0 - (beach / max(width, 0.15));
+    float near = smoothstep(0.0, 0.55, thick - 0.25 + (0.9 * middle) + (0.6 * fine));
+    float far = saturate(0.5 * FoamWidth / span) * (1.0 - smoothstep(0.5, 1.0, beach / span));
+    return lerp(near, far, smoothstep(0.3, 1.2, span / FoamWidth));
+}
 
-    // The lace the last wave left: threads where the fine noise crosses 0, thinning out over a few metres.
-    float lace = (1.0 - smoothstep(0.02, 0.12, abs(fine + (0.5 * coarse)))) * saturate(1.0 - (beach / (4.0 + (6.0 * coarse)))) * 0.45 * shown;
-    return max(foam, lace);
+// The clear sky seen in a direction, with the clouds over it. The sky's image holds none, the harmonics do
+// (docs/design/sky-ambient.md), so upwards the mean sky is known with and without them. Clouds are grey, so the blue left
+// in that mean is the share of clear sky between them, and what else is in it is their light; without enough blue to tell,
+// as at dusk, all of it counts as theirs. Sideways the harmonics give how bright the clouds low on that side are, once the
+// half that is ground is taken out, but not their hue, which the ground's own colours.
+float3 cloudedSky(AmbientLight* a, float3 clear, float3 seen)
+{
+    static const float3 Zenith = float3(0.0, 0.0, 1.0);
+    float3 whole = shWhite(a->sh, Zenith);
+    float3 open = skyLightAt(a, Zenith, 1.0);
+    float blue = open.b - open.r;
+    float least = 0.05 * (open.r + open.g + open.b);
+    float share = saturate(((whole.b - whole.r) * blue) / max((blue * blue) + (least * least), 1e-12));
+    float3 clouds = max(whole - (open * share), 0.0);
+    float light = dot(clouds, Luma);
+
+    float3 level = float3(normalize(seen.xy + float2(1e-6, 0.0)), 0.0);
+    float3 side = (2.0 * (shWhite(a->sh, level) - (skyLightAt(a, level, 1.0) * share))) - (a->ground.rgb * (1.0 - share));
+    float low = max(dot(side, Luma), 0.0);
+    return (clear * share) + (clouds * (lerp(low, light, saturate(seen.z)) / max(light, 1e-6)));
 }
 
 [shader("fragment")]
@@ -267,7 +294,12 @@ float4 waterFragment(WaterOut input) : SV_Target
     float3 acrossWay = cross(up, alongWay);
 
     // The ripples: plane waves in the body's axes, each cut by the level's surface. One nearly square to the surface would
-    // show as long false waves, so its lean takes it out. One finer than a pixel turns into roughness.
+    // show as long false waves, so its lean takes it out. One finer than a pixel turns into roughness, well before half a
+    // wave a pixel. A slow noise bends the crests, which plane waves would draw as straight lines to the horizon; a crest
+    // ends within a few waves, so it counts as Crest of its number along itself too.
+    static const float Crest = 0.3;
+    float3 bend;
+    gradientNoisePeriodic(FoamKey, (w->foam.xyz + (input.relative * w->foam.w)) * 0.125, uint3(FoamPeriod / 8u, FoamPeriod / 8u, FoamPeriod / 8u), bend);
     float3 ripples = float3(0.0, 0.0, 0.0);
     float hidden = FinestVariance;
     for (uint n = 0; n < WaveCount; n++)
@@ -275,10 +307,11 @@ float4 waterFragment(WaterOut input) : SV_Target
         float4 wave = w->waves[n];
         float3 flat = wave.xyz - (up * dot(wave.xyz, up));
         float share = dot(flat, flat) / dot(wave.xyz, wave.xyz);
-        float footprint = ((abs(dot(flat, alongWay)) * along) + (abs(dot(flat, acrossWay)) * across)) * (0.5 / Pi);
-        float shown = 1.0 - smoothstep(0.25, 0.6, footprint);
+        float number = sqrt(dot(flat, flat));
+        float footprint = ((max(abs(dot(flat, alongWay)), Crest * number) * along) + (abs(dot(flat, acrossWay)) * across)) * (0.5 / Pi);
+        float shown = 1.0 - smoothstep(0.16, 0.5, footprint);
         float slope = w->slope * share;
-        ripples += flat * (rsqrt(max(dot(flat, flat), 1e-12)) * slope * shown * cos(dot(wave.xyz, input.relative) + wave.w));
+        ripples += flat * (rsqrt(max(dot(flat, flat), 1e-12)) * slope * shown * cos(dot(wave.xyz, input.relative) + wave.w + (1.8 * dot(bend, wave.zxy) * rsqrt(dot(wave.xyz, wave.xyz)))));
         hidden += 0.5 * slope * slope * (1.0 - (shown * shown));
     }
 
@@ -344,6 +377,13 @@ float4 waterFragment(WaterOut input) : SV_Target
     float lift = ReflectionLift * alpha;
     float3 seen = normalize(float3(local.xy, sqrt((rise * rise) + (lift * lift))));
     float3 sky = skyLightAt(view->ambient, seen, s.perceptualRoughness);
+    if (view->ambient->ground.w > 0.0)
+    {
+        float3 clouded = cloudedSky(view->ambient, sky, seen);
+        // Anime's sea is as bright as its sky makes it, but as blue as the sky between the clouds.
+        sky = Preset == PresetAnime ? sky * (dot(clouded, Luma) / max(dot(sky, Luma), 1e-6)) : clouded;
+    }
+
     ambient.radiance = sky;
 
     float3 lit;
