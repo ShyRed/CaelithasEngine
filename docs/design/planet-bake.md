@@ -34,7 +34,7 @@ flowchart LR
     M --> S[Surface Chunks: map plus Stamps plus noise detail]
 ```
 
-**Gameplay Output** (in the golden hashes): heights above the 5 m relief threshold, the Body Map, the River Network and lakes, Biome and Surface Class ids. **Visual Output** (a Look Revision, never in the hashes): relief under 5 m, GPU erosion detail, foam, wet shores. Visual detail never feeds heights, collision or `Liquid`.
+**Gameplay Output** (in the golden hashes): heights above the 5 m relief threshold, the Body Map, the River Network and lakes, Biome and Surface Class ids. **Visual Output** (a Look Revision, never in the hashes): relief under 5 m, GPU erosion detail, foam, wet shores. Visual detail never feeds heights, collision or the liquid.
 
 Each pass reads a layer's own hashed seed (`hash(seed, layer name)`), so changing the ocean fraction does not move the plates. Dependent layers still change by design: rivers follow height.
 
@@ -65,7 +65,7 @@ A **Landform** is a named feature, such as a crater, a volcano, an orogen or a c
 
 - **Drainage.** Stream-power incision on the Body Map in fixed order, with Priority-Flood plus ε and a total order on ties (cell index), so equal-height sills always pick the same outlet ([Barnes et al. 2014](https://arxiv.org/abs/1511.04463)). The neighbour table crosses face edges and is built once.
 - **River Network.** Vector, from the drainage: smoothed splines with discharge and a monotone water-surface profile that drops downstream, not one level. The Body Map's cells give the layout, large rivers from the coarse map alone; the network gives valleys and widths.
-- **`RiverField`.** One pure function. It carves Surface Chunks and feeds heights, collision and `ISurface.Liquid` ([water.md](water.md)). Rivers are Gameplay Output end to end, so boats, fords and swimming agree on every machine.
+- **`RiverField`.** One pure function. It carves Surface Chunks and feeds heights, collision and `ISurface.SampleLiquid` ([water.md](water.md)). Rivers are Gameplay Output end to end, so boats, fords and swimming agree on every machine.
 - **Smallest river.** A Recipe value, about 10 m wide by default. Smaller streams are valleys only.
 - **Lakes.** Each filled depression is a record (level, spill cell, outlet, bounds); the original heights stay in the map. **Endorheic basins** get an evaporation-limited level, so an arid basin shrinks to a lake or a salt flat.
 - **Waterfalls** appear at flagged hard-rock steps in v1. **Deltas** are deferred.

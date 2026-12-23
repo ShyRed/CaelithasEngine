@@ -14,8 +14,12 @@ namespace CaelithasEngine.Universe.Surfaces;
 /// <para>
 /// Positions are in the body-fixed frame, in metres from the body's centre. Heights are metres above
 /// <see cref="Radius"/>, along the direction. A Node's level is its Detail Level, so <see cref="Build"/> needs no level
-/// of its own. Collision Surface Chunks, the liquid layer and Scatter hooks join this seam later
-/// (<c>docs/design/universe.md</c>).
+/// of its own. Collision Surface Chunks and Scatter hooks join this seam later (<c>docs/design/universe.md</c>).
+/// </para>
+/// <para>
+/// A Surface has no liquid unless it says so: <see cref="SampleLiquid"/> answers none by default, and
+/// <see cref="BuildLiquid"/> asks it for every sample. So a Surface with a sea needs only the first, and may write the
+/// second to be faster. A Surface that wraps another must forward both, or it answers none.
 /// </para>
 /// </remarks>
 public interface ISurface
@@ -25,7 +29,7 @@ public interface ISurface
 
     /// <summary>Conservative bounds on a Node's heights, cheap enough for every Detail Level selection.</summary>
     /// <remarks>Tighter bounds at finer Nodes refine less. <see cref="CubeSphere.Bounds"/> turns them into a bounding
-    /// sphere.</remarks>
+    /// sphere. They hold the ground only: liquid may stand above them.</remarks>
     HeightRange Bounds(NodeId node);
 
     /// <summary>
@@ -62,4 +66,40 @@ public interface ISurface
 
     /// <summary>The ground below a unit direction: what gameplay, audio and pathfinding read.</summary>
     SurfaceSample Sample(double3 direction);
+
+    /// <summary>The liquid at a unit direction: its level, what it is and how it flows, or
+    /// <see cref="LiquidSample.None"/>.</summary>
+    /// <remarks>
+    /// The level goes on past the shore, under dry ground, so liquid shows where it is above <see cref="Sample"/>'s
+    /// height and nowhere else. A lake's or river's may end somewhere beyond its banks, so at a coarse Node a sample
+    /// without liquid can sit beside a wet one: whoever joins levels then takes the wet neighbour's.
+    /// </remarks>
+    LiquidSample SampleLiquid(double3 direction) => LiquidSample.None;
+
+    /// <summary><see cref="SampleLiquid"/> at every sample of a Node's lattice, to the bit, into a buffer the caller owns
+    /// and reuses.</summary>
+    /// <remarks>
+    /// <para>
+    /// The buffer has a Surface Chunk tile's layout, border included (<see cref="SurfaceChunk.IndexOf"/>). Samples hold
+    /// references, so it can't be stack memory. The Surface writes the first <see cref="SurfaceChunk.TileLength"/> samples,
+    /// allocates nothing and may run on any thread. Against <see cref="SurfaceChunk.Heights"/> a shoreline is exact to those heights' rounding to float.
+    /// </para>
+    /// <para>
+    /// A Surface that writes its own keeps the bits equal: it works out the same directions, and where several liquids
+    /// could answer it picks by a fixed order, never by which it found first.
+    /// </para>
+    /// </remarks>
+    /// <exception cref="ArgumentException"><paramref name="samples"/> is shorter than
+    /// <see cref="SurfaceChunk.TileLength"/>.</exception>
+    void BuildLiquid(NodeId node, Span<LiquidSample> samples)
+    {
+        SurfaceChunk.CheckTile(samples.Length, nameof(samples));
+        for (var j = -SurfaceChunk.Border; j < SurfaceChunk.Samples + SurfaceChunk.Border; j++)
+        {
+            for (var i = -SurfaceChunk.Border; i < SurfaceChunk.Samples + SurfaceChunk.Border; i++)
+            {
+                samples[SurfaceChunk.IndexOf(i, j)] = SampleLiquid(CubeSphere.Lattice(node, i, j, SurfaceChunk.Quads));
+            }
+        }
+    }
 }

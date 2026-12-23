@@ -1,6 +1,7 @@
 using Brutal.Numerics;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Universe.Atmospheres;
+using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasEngine.Procedural.Atmospheres;
 
@@ -35,7 +36,7 @@ public readonly record struct AtmosphereRecipe : IRecipe
     /// <summary>The Seed, for parts later Versions derive at random, such as weather.</summary>
     public Seed Seed { get; init; }
 
-    /// <summary>The body's radius at sea level, in metres.</summary>
+    /// <summary>The radius altitudes start from, in metres: the Surface's own, wherever its sea stands.</summary>
     public double GroundRadius { get; init; } = 6_360_000;
 
     /// <summary>Gravity at sea level, in m/s².</summary>
@@ -122,7 +123,7 @@ public readonly record struct AtmosphereRecipe : IRecipe
     }
 }
 
-/// <summary>Writes the Universe's Atmosphere values into a Recipe's canonical bytes.</summary>
+/// <summary>Writes the Universe's Atmosphere and liquid values into a Recipe's canonical bytes.</summary>
 internal static class RecipeValues
 {
     public static void Write(ref RecipeWriter writer, double3 value)
@@ -138,6 +139,19 @@ internal static class RecipeValues
         if (value is { } present)
         {
             Write(ref writer, present);
+        }
+    }
+
+    public static void Write(ref RecipeWriter writer, LiquidKind? value)
+    {
+        writer.Write(value is not null);
+        if (value is not null)
+        {
+            writer.Write(value.Density);
+            writer.Write(value.Viscosity);
+            writer.Write(value.RefractiveIndex);
+            Write(ref writer, value.Absorption);
+            writer.Write(value.FreezingPoint);
         }
     }
 

@@ -1,3 +1,4 @@
+using System.Globalization;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Procedural.Terrain;
@@ -10,7 +11,8 @@ namespace CaelithasEngine.Procedural.Tests.Terrain;
 /// The terrain Surface: heights and normals are pure functions of direction, so a built Surface Chunk agrees with
 /// <see cref="ISurface.Sample"/> to the bit at every lattice vertex (and so with every neighbour on shared edges), its
 /// heights stay inside the Node's bounds, its drawn triangles stay within its level's error of the ground, its normals
-/// are the ground's slope, and its output is pinned on every OS. Flat ground selects coarser Nodes than rough ground.
+/// are the ground's slope, and its output is pinned on every OS. Its liquid shows exactly where the sea level is above
+/// the ground, by Node as by point, on a body with a sea, without one, or with nothing else. Flat ground selects coarser Nodes than rough ground.
 /// </summary>
 public sealed class TerrainSurfaceTests
 {
@@ -19,7 +21,16 @@ public sealed class TerrainSurfaceTests
     private static readonly TerrainSurface Rugged = Generate(
         new TerrainRecipe { Seed = Seed.From(11), Radius = 600_000, ContinentOctaves = 2, DetailHeight = 6_000, DetailOctaves = 20, BaseHeight = -500 });
 
-    public static TheoryData<string> GoldenRecipes => ["default", "small rugged"];
+    private static readonly LiquidKind Methane = new()
+    {
+        Density = 450, Viscosity = 1.8e-4, RefractiveIndex = 1.27, Absorption = new double3(0.1, 0.02, 0.01), FreezingPoint = 90.7,
+    };
+
+    private static readonly TerrainRecipe RaisedSea = new() { Seed = Seed.From(7), SeaLevel = 812.3, Liquid = Methane };
+
+    public static TheoryData<string> GoldenRecipes => ["default", "small rugged", "raised sea", "dry"];
+
+    public static TheoryData<string> Seas => ["at zero", "raised", "all ocean", "dry"];
 
     [Fact]
     public void Build_AnyNode_AgreesWithSampleStaysInsideTheNodesBoundsAndItsLevelsError()
@@ -72,6 +83,79 @@ public sealed class TerrainSurfaceTests
         }, iter: 40);
     }
 
+    [Theory]
+    [MemberData(nameof(Seas))]
+    public void Liquid_AnyNode_ShowsWhereTheLevelIsAboveTheGround_ByNodeAsByPoint(string row)
+    {
+        var (recipe, wetNodes) = row switch
+        {
+            "at zero" => (new TerrainRecipe { Seed = Seed.From(7) }, (bool?)null),
+            "raised" => (RaisedSea, null),
+            "all ocean" => (new TerrainRecipe { Seed = Seed.From(7), SeaLevel = Default.Relief.Max + 1 }, true),
+            _ => (new TerrainRecipe { Seed = Seed.From(7), Liquid = null }, false),
+        };
+        var surface = Generate(recipe);
+        var level = recipe.Liquid is null ? double.NegativeInfinity : recipe.SeaLevel;
+        var buffer = new ThreadLocal<LiquidSample[]>(() => new LiquidSample[SurfaceChunk.TileLength]); // CsCheck samples on many threads
+        Gen.Select(Gen.Int[0, 5], Gen.Int[0, 12], Gen.Double[0, 1], Gen.Double[0, 1]).Sample((face, nodeLevel, x, y) =>
+        {
+            var size = 1 << nodeLevel;
+            var node = new NodeId(face, nodeLevel, (int)Math.Min(x * size, size - 1), (int)Math.Min(y * size, size - 1));
+            var samples = buffer.Value!;
+            surface.BuildLiquid(node, samples);
+
+            var wetOfGrid = 0;
+            for (var j = 0; j <= SurfaceChunk.Quads; j += 8)
+            {
+                for (var i = 0; i <= SurfaceChunk.Quads; i += 8)
+                {
+                    var direction = CubeSphere.LatticeDirection(node, i, j, SurfaceChunk.Quads);
+                    var height = surface.Sample(direction).Height;
+                    var liquid = samples[SurfaceChunk.IndexOf(i, j)];
+                    Assert.Equal(surface.SampleLiquid(direction), liquid);
+                    Assert.Equal(recipe.Liquid, liquid.Kind);
+                    Assert.Equal(height < level, liquid.DepthAt(height) > 0);
+                    Assert.Equal(wetNodes ?? liquid.DepthAt(height) > 0, liquid.DepthAt(height) > 0);
+                    wetOfGrid += i % 32 == 0 && j % 32 == 0 && liquid.DepthAt(height) > 0 ? 1 : 0;
+                }
+            }
+
+            Assert.Equal(samples[0], samples[^1]); // the border too
+            Assert.Equal(wetOfGrid / 9f, surface.Estimate(node).WaterFraction);
+        }, iter: 100);
+    }
+
+    [Fact]
+    public void Key_OnlyChangesWithTheSea_WhenTheRecipeSetsIt()
+    {
+        var generator = new TerrainGenerator();
+        var recipe = new TerrainRecipe { Seed = Seed.From(7) };
+
+        // The key this Recipe had before it knew a sea.
+        Assert.Equal("19880988450ec7303138307f3fdba714", generator.Key(recipe).ToString("x32", CultureInfo.InvariantCulture));
+        TerrainRecipe[] seas = [recipe, recipe with { SeaLevel = 1 }, recipe with { Liquid = null }, recipe with { Liquid = Methane }, recipe with { SeaLevel = 1, Liquid = Methane }];
+        Assert.Equal(seas.Length, seas.Select(sea => generator.Key(sea)).Distinct().Count());
+
+        // Equal keys, equal bits.
+        var negative = recipe with { SeaLevel = -0.0 };
+        Assert.Equal(generator.Key(recipe), generator.Key(negative));
+        Assert.False(double.IsNegative(Generate(negative).SampleLiquid(new double3(0, 0, 1)).Level));
+    }
+
+    [Fact]
+    public void Generate_ASeaThatCannotBe_IsRefusedByName()
+    {
+        (TerrainRecipe Recipe, string Names)[] refused =
+        [
+            (new() { SeaLevel = double.NaN }, "sea level"),
+            (new() { SeaLevel = 4_000_000 }, "sea level"),
+            (new() { Liquid = Methane with { Density = 0 } }, "positive density"),
+            (new() { Liquid = Methane with { Absorption = new double3(0, -1, 0) } }, "no negative absorption"),
+        ];
+
+        Assert.All(refused, row => Assert.Contains(row.Names, Assert.Throws<ArgumentOutOfRangeException>(() => Generate(row.Recipe)).Message, StringComparison.Ordinal));
+    }
+
     [Fact]
     public void Select_FlatGround_SelectsCoarserNodesThanRoughGround()
     {
@@ -122,11 +206,13 @@ public sealed class TerrainSurfaceTests
     [MemberData(nameof(GoldenRecipes))]
     public void Generate_FixedRecipe_BuildsPinnedSurfaceChunks(string row)
     {
-        var (recipe, hash) = row switch
+        var (recipe, hash, liquidHash) = row switch
         {
-            "default" => (new TerrainRecipe { Seed = Seed.From(7) }, "555a4846686fefcb6430ea12a17eb92e"),
+            "default" => (new TerrainRecipe { Seed = Seed.From(7) }, "555a4846686fefcb6430ea12a17eb92e", "9c975c87bd01e3e756a18555b6f2cce1"),
+            "raised sea" => (RaisedSea, "77096fe5a2927f368e0eed8da00ef8e4", "94a0da4a68a94033f6a0f6270042de59"),
+            "dry" => (new TerrainRecipe { Seed = Seed.From(7), Liquid = null }, "22893461e9811b1d61ba94e1cd5a9b7b", "295687a91e8ad26a7122e6e03b17a4a8"),
             _ => (new TerrainRecipe { Seed = Seed.From(11), Radius = 600_000, ContinentOctaves = 2, DetailHeight = 6_000, DetailOctaves = 20, BaseHeight = -500 },
-                "bd48a31a3a99ee94224cf2a55a06ea40"),
+                "bd48a31a3a99ee94224cf2a55a06ea40", "9c975c87bd01e3e756a18555b6f2cce1"),
         };
 
         GoldenTest.Check(new TerrainGenerator(), recipe, version: 2, hash, (surface, golden) =>
@@ -140,6 +226,22 @@ public sealed class TerrainSurfaceTests
                 var bounds = surface.Bounds(node);
                 var estimate = surface.Estimate(node);
                 golden.Add(bounds.Min).Add(bounds.Max).Add(estimate.MeanHeight).Add(estimate.Albedo).Add(estimate.WaterFraction);
+            }
+        });
+
+        // The liquid has a hash of its own, so the ground's, older than the sea, stay as they were.
+        GoldenTest.Check(new TerrainGenerator(), recipe, version: 2, liquidHash, (surface, golden) =>
+        {
+            var samples = new LiquidSample[SurfaceChunk.TileLength];
+            surface.BuildLiquid(new NodeId(3, 5, 17, 9), samples);
+            foreach (var sample in samples)
+            {
+                golden.Add(sample.Level).Add(sample.Flow.X).Add(sample.Flow.Y).Add(sample.Flow.Z);
+                if (sample.Kind is { } kind)
+                {
+                    golden.Add(kind.Density).Add(kind.Viscosity).Add(kind.RefractiveIndex)
+                        .Add(kind.Absorption.X).Add(kind.Absorption.Y).Add(kind.Absorption.Z).Add(kind.FreezingPoint);
+                }
             }
         });
     }

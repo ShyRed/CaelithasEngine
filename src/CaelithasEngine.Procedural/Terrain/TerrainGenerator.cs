@@ -1,5 +1,6 @@
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasEngine.Procedural.Terrain;
 
@@ -7,7 +8,7 @@ namespace CaelithasEngine.Procedural.Terrain;
 /// <remarks>
 /// Generating is cheap: it checks the Recipe and lays out each octave's noise field. The Surface Chunks come later, one
 /// Node at a time, from <see cref="TerrainSurface.Build"/>, and they are this Generator's output for its golden tests:
-/// a change to any height, normal, point, bound or estimate bumps <see cref="Version"/>.
+/// a change to any height, normal, point, bound, estimate or liquid bumps <see cref="Version"/>.
 /// </remarks>
 [Deterministic]
 public sealed class TerrainGenerator : Generator<TerrainRecipe, TerrainSurface>
@@ -34,8 +35,10 @@ public sealed class TerrainGenerator : Generator<TerrainRecipe, TerrainSurface>
     /// <inheritdoc/>
     /// <exception cref="ArgumentOutOfRangeException">The radius is outside <see cref="MinRadius"/> to
     /// <see cref="MaxRadius"/>; a wavelength or height is not a positive finite number; a layer has more than
-    /// <see cref="MaxOctaves"/> octaves or a finest cell finer than <see cref="MaxCellsPerRadius"/> allows; or the
-    /// heights could reach half the radius.</exception>
+    /// <see cref="MaxOctaves"/> octaves or a finest cell finer than <see cref="MaxCellsPerRadius"/> allows; the
+    /// heights could reach half the radius; or, with a liquid, the sea level is not closer to 0 than half the radius, or
+    /// the liquid's density, viscosity or freezing point is not positive, its refractive index is below 1 or its
+    /// absorption is negative.</exception>
     public override TerrainSurface Generate(in TerrainRecipe recipe, in GenContext context)
     {
         if (!(recipe.Radius >= MinRadius && recipe.Radius <= MaxRadius))
@@ -50,6 +53,15 @@ public sealed class TerrainGenerator : Generator<TerrainRecipe, TerrainSurface>
 
         CheckLayer(recipe.Radius, recipe.ContinentWavelength, recipe.ContinentOctaves, recipe.ContinentHeight);
         CheckLayer(recipe.Radius, recipe.DetailWavelength, recipe.DetailOctaves, recipe.DetailHeight);
+        if (recipe.Liquid is { } liquid)
+        {
+            CheckLiquid(liquid);
+            if (!(Math.Abs(recipe.SeaLevel) < recipe.Radius / 2))
+            {
+                throw new ArgumentOutOfRangeException(nameof(recipe), recipe.SeaLevel, "Expected a sea level closer to 0 than half the radius. For a body without liquid, set Liquid to null.");
+            }
+        }
+
         var surface = new TerrainSurface(recipe);
         if (surface.Relief.Max >= recipe.Radius / 2 || -surface.Relief.Min >= recipe.Radius / 2)
         {
@@ -57,6 +69,20 @@ public sealed class TerrainGenerator : Generator<TerrainRecipe, TerrainSurface>
         }
 
         return surface;
+    }
+
+    private static void CheckLiquid(LiquidKind liquid)
+    {
+        var absorption = liquid.Absorption;
+        if (!(IsPositive(liquid.Density) && IsPositive(liquid.Viscosity) && IsPositive(liquid.FreezingPoint)
+            && double.IsFinite(liquid.RefractiveIndex) && liquid.RefractiveIndex >= 1
+            && double.IsFinite(absorption.X) && double.IsFinite(absorption.Y) && double.IsFinite(absorption.Z)
+            && absorption.X >= 0 && absorption.Y >= 0 && absorption.Z >= 0))
+        {
+            throw new ArgumentOutOfRangeException(nameof(liquid), liquid, "Expected finite values: a positive density, viscosity and freezing point, a refractive index of at least 1, and no negative absorption.");
+        }
+
+        static bool IsPositive(double value) => double.IsFinite(value) && value > 0;
     }
 
     private static void CheckLayer(double radius, double wavelength, int octaves, double height)

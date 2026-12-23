@@ -39,7 +39,7 @@ An **Emitter** has a Universe Position in its Reference Frame. The listener is a
 
 ### Atmosphere
 
-Sound needs a medium: the **Atmosphere** at the listener and the Emitter sets a density factor ([universe.md](universe.md)). Thin air scales gain and applies a low-pass (above 50% density loss: -6 dB and 2 kHz cutoff, example values). In vacuum, airborne sounds are silent; only contact sound (structure-borne via the player's own Vehicle, suit) is audible, as muffled low-passed copies tagged `Contact`. Underwater is a snapshot (low-pass, bus ducking), entered when the listener is below the Surface's liquid level (`ISurface.Liquid`).
+Sound needs a medium: the **Atmosphere** at the listener and the Emitter sets a density factor ([universe.md](universe.md)). Thin air scales gain and applies a low-pass (above 50% density loss: -6 dB and 2 kHz cutoff, example values). In vacuum, airborne sounds are silent; only contact sound (structure-borne via the player's own Vehicle, suit) is audible, as muffled low-passed copies tagged `Contact`. Underwater is a snapshot (low-pass, bus ducking), entered when the listener is below the Surface's liquid level (`ISurface.SampleLiquid`).
 
 ### Room Acoustics
 

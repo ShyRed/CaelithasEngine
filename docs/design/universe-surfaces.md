@@ -2,7 +2,7 @@
 
 Status: built in M2 slice 13 (mapping, Nodes, selection, balancing); the terrain Surface is slice 14, its rendering slice 15 · Package: `CaelithasEngine.Universe` (headless; depends on Core only)
 
-Split out of [universe.md](universe.md), which covers the Surface seam's place in an Orbital Body. This doc holds the geometry every Surface shares: how a direction maps to a cube face, how Nodes are named and find their neighbours, and how a camera picks the Nodes to draw. Types, in `CaelithasEngine.Universe.Surfaces`: `ISurface`, `CubeSphere`, `NodeId`, `NodeEdges`, `HeightRange`, `NodeBounds`, `SurfaceChunk`, `SurfaceEstimate`, `SurfaceSample`, `DetailView`, `DetailSelector`, `SelectedNode`, and slice 14's `SurfaceChunkScheduler`, `SurfaceChunkOptions` and `ISurfaceChunkSink`. The terrain Surface and its noise are in [terrain.md](terrain.md).
+Split out of [universe.md](universe.md), which covers the Surface seam's place in an Orbital Body. This doc holds the geometry every Surface shares: how a direction maps to a cube face, how Nodes are named and find their neighbours, and how a camera picks the Nodes to draw. Types, in `CaelithasEngine.Universe.Surfaces`: `ISurface`, `CubeSphere`, `NodeId`, `NodeEdges`, `HeightRange`, `NodeBounds`, `SurfaceChunk`, `SurfaceEstimate`, `SurfaceSample`, `LiquidSample`, `LiquidKind`, `DetailView`, `DetailSelector`, `SelectedNode`, and slice 14's `SurfaceChunkScheduler`, `SurfaceChunkOptions` and `ISurfaceChunkSink`. The terrain Surface and its noise are in [terrain.md](terrain.md).
 
 ## Decisions at a glance
 

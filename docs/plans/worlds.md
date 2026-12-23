@@ -1,6 +1,6 @@
 # Worlds: the phase between the Nature foundation and M4
 
-Status: **proposed**, no session started · The executable plan of the phase in the [roadmap](../design/roadmap.md#worlds). Design: [planet-runtime.md](../design/planet-runtime.md) and [body-recipes.md](../design/body-recipes.md) (the two principles), [planet-bake.md](../design/planet-bake.md), [climate-and-weather.md](../design/climate-and-weather.md), [water.md](../design/water.md). Research: [index-worlds.md](../research/index-worlds.md). [A] marks proposals and estimates, [calc] computed numbers; none is measured.
+Status: **proposed**, W1a done · The executable plan of the phase in the [roadmap](../design/roadmap.md#worlds). Design: [planet-runtime.md](../design/planet-runtime.md) and [body-recipes.md](../design/body-recipes.md) (the two principles), [planet-bake.md](../design/planet-bake.md), [climate-and-weather.md](../design/climate-and-weather.md), [water.md](../design/water.md). Research: [index-worlds.md](../research/index-worlds.md). [A] marks proposals and estimates, [calc] computed numbers; none is measured.
 
 ## Goal
 
@@ -17,7 +17,7 @@ Status: **proposed**, no session started · The executable plan of the phase in 
 
 Checked on 2026-12-23:
 
-- **No liquid exists.** `ISurface` has `Radius`, `Bounds`, `LevelError`, `Estimate`, `Build` and `Sample`. Sea level is the convention "height below 0", and nothing draws water.
+- **No liquid existed** before W1a. `ISurface` had `Radius`, `Bounds`, `LevelError`, `Estimate`, `Build` and `Sample`, and sea level was the convention "height below 0", which the shaders still use. Nothing draws water.
 - **Nothing reads `Estimate`.** From orbit, the terrain's own coarse Nodes draw the body.
 - **A Generator is one call.** It runs on one thread and can be cancelled but not paused or split.
 - **A Surface never changes** once made. Nothing swaps coarse ground for fine.
@@ -55,7 +55,7 @@ Three bodies, each made during play from its parameters, within the waits and sm
 One river of the home body, the **exit river**, picked by W5f:
 
 - **Look:** the maintainer approves, at High, 67% to 1080p output, the stops `source`, `river`, `mouth` and `orbit`, and the Nature foundation's four stops at their new places.
-- **The river is real:** a headless test follows it through the public `Liquid` seam from at least 1,500 m above the sea to the sea, over at least 300 km, with a level that never rises downstream. Source and mouth lie at most 400 km apart, so both fit the `orbit` picture, about 460 km high from 400 km up at a 60° field of view [calc].
+- **The river is real:** a headless test follows it through the public `SampleLiquid` seam from at least 1,500 m above the sea to the sea, over at least 300 km, with a level that never rises downstream. Source and mouth lie at most 400 km apart, so both fit the `orbit` picture, about 460 km high from 400 km up at a 60° field of view [calc].
 - **GPU cost** at p95: a walk along the river stays within the World share of 11.5 ms without its water passes, or N11's accepted number if that is higher. The water passes cost at most 1.0 ms [A], from the part of the Frame the [budget](../research/visual-foundation-budget.md) keeps for M4 to M7.
 - **Start-up,** NativeAOT build: with the home body in the Asset Cache, the bars of [progressive-content.md](../design/progressive-content.md#how-it-is-measured) hold. On the very first start its Bake begins in the menu; if Play is pressed at once, ground to stand on is there within 15 s [A], and the forest's bars count from then.
 
@@ -94,7 +94,7 @@ One slice is one session and one pull request, run by the loop of [nature-founda
 | --- | --- | --- | --- | --- | --- | --- |
 | W0a | Spike: what a Bake costs with play's threads | `spikes/` | 2 | – | B | – |
 | W0b | Spike: can a region be baked alone. **W0a and W0b gate every slice from W2a on** | `spikes/` | 4 | W0a | B | OK |
-| W1a | The liquid seam: `ISurface.Liquid`, `LiquidKind`, sea level | Universe, Procedural | 2 | – | – | – |
+| W1a | The liquid seam: `ISurface.SampleLiquid`, `LiquidKind`, sea level (**done**) | Universe, Procedural | 2 | – | – | – |
 | W1b | The sea, drawn | Rendering, sample | 4 | W1a | M | Ref, OK |
 | W1c | The home body from orbit | Rendering, sample | 3 | W1b | M | Ref, OK |
 | W2a | The Body Map and its tiers | Procedural | 4 | W0b | – | – |

@@ -39,9 +39,13 @@ public sealed class SurfaceChunk
     /// <summary>Samples along a side, with the border.</summary>
     public const int Stride = Samples + (2 * Border);
 
-    private readonly float[] _heights = new float[Stride * Stride];
-    private readonly uint[] _normals = new uint[Stride * Stride];
-    private readonly double3[] _points = new double3[Stride * Stride];
+    /// <summary>Samples in a whole tile, with the border: the length of a buffer for
+    /// <see cref="ISurface.BuildLiquid"/>.</summary>
+    public const int TileLength = Stride * Stride;
+
+    private readonly float[] _heights = new float[TileLength];
+    private readonly uint[] _normals = new uint[TileLength];
+    private readonly double3[] _points = new double3[TileLength];
 
     /// <summary>The Node this buffer holds.</summary>
     public NodeId Node { get; set; }
@@ -94,6 +98,14 @@ public sealed class SurfaceChunk
 
         var length = Math.Sqrt((x * x) + (y * y) + (z * z));
         return new double3(x / length, y / length, z / length);
+    }
+
+    internal static void CheckTile(int length, string name)
+    {
+        if (length < TileLength)
+        {
+            throw new ArgumentException($"A Node has {TileLength} samples, but the buffer holds {length}. Make it SurfaceChunk.TileLength long.", name);
+        }
     }
 
     private static double Sign(double value) => value >= 0 ? 1 : -1;

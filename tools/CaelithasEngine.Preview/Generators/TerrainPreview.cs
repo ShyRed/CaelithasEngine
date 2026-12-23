@@ -9,7 +9,8 @@ namespace CaelithasEngine.Preview.Generators;
 
 /// <summary>
 /// A terrain Recipe file: any field of <see cref="TerrainRecipe"/> left out keeps its default. <c>Width</c> is the
-/// map's width in pixels, an even number from 16 to 4096; its height is half that.
+/// map's width in pixels, an even number from 16 to 4096; its height is half that. <c>Dry</c> takes the sea away; what
+/// the liquid is made of shows in no map, so it has no field.
 /// </summary>
 internal sealed record TerrainFile(
     int Width = 256,
@@ -20,11 +21,14 @@ internal sealed record TerrainFile(
     double? ContinentHeight = null,
     double? DetailWavelength = null,
     int? DetailOctaves = null,
-    double? DetailHeight = null);
+    double? DetailHeight = null,
+    double? SeaLevel = null,
+    bool Dry = false);
 
 /// <summary>
 /// <see cref="TerrainGenerator"/>: the whole body's heights as an equirectangular map, sea in blues, land from green
-/// to white, each scaled by the Surface's <see cref="TerrainSurface.Relief"/>.
+/// to white, each scaled by the Surface's <see cref="TerrainSurface.Relief"/> from the sea, or from the lowest ground of
+/// a dry body.
 /// </summary>
 internal sealed class TerrainPreview : PreviewGenerator<TerrainFile>
 {
@@ -39,7 +43,7 @@ internal sealed class TerrainPreview : PreviewGenerator<TerrainFile>
     // Ground heights are Gameplay Output: their picture must match exactly.
     public override bool ExactPictures => true;
 
-    public override string Summary => """terrain heights as an equirectangular map: {"width": 256, "radius": 6371000, "continentHeight": 3000, ...} (any TerrainRecipe field)""";
+    public override string Summary => """terrain heights as an equirectangular map: {"width": 256, "radius": 6371000, "continentHeight": 3000, ...} (any number of a TerrainRecipe, and "dry": true for no sea)""";
 
     private static readonly JsonTypeInfo<TerrainFile> File = new TerrainFileJson(PreviewJson.RecipeOptions()).TerrainFile;
 
@@ -60,8 +64,9 @@ internal sealed class TerrainPreview : PreviewGenerator<TerrainFile>
             var width = file.Width;
             var height = width / 2;
             var image = new RgbaImage(width, height);
-            var below = Math.Max(1e-9, -surface.Relief.Min);
-            var above = Math.Max(1e-9, surface.Relief.Max);
+            var shore = file.Dry ? surface.Relief.Min : surface.Recipe.SeaLevel;
+            var below = Math.Max(1e-9, shore - surface.Relief.Min);
+            var above = Math.Max(1e-9, surface.Relief.Max - shore);
             var land = 0;
             for (var y = 0; y < height; y++)
             {
@@ -73,12 +78,13 @@ internal sealed class TerrainPreview : PreviewGenerator<TerrainFile>
                     var longitude = (2 * Math.PI * (x + 0.5) / width) - Math.PI;
                     var direction = new double3(cosLatitude * DetMath.Cos(longitude), sinLatitude, cosLatitude * DetMath.Sin(longitude));
                     var metres = surface.Sample(direction).Height;
-                    if (metres >= 0)
+                    var wet = surface.SampleLiquid(direction).DepthAt(metres) > 0;
+                    if (!wet)
                     {
                         land++;
                     }
 
-                    image.Set(x, y, metres < 0 ? Sea(-metres / below) : Land(metres / above));
+                    image.Set(x, y, wet ? Sea((shore - metres) / below) : Land((metres - shore) / above));
                 }
             }
 
@@ -103,6 +109,8 @@ internal sealed class TerrainPreview : PreviewGenerator<TerrainFile>
                 DetailWavelength = file.DetailWavelength ?? recipe.DetailWavelength,
                 DetailOctaves = file.DetailOctaves ?? recipe.DetailOctaves,
                 DetailHeight = file.DetailHeight ?? recipe.DetailHeight,
+                SeaLevel = file.SeaLevel ?? recipe.SeaLevel,
+                Liquid = file.Dry ? null : recipe.Liquid,
             };
         }
 

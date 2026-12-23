@@ -21,7 +21,8 @@ namespace CaelithasEngine.Procedural.Terrain;
 /// <see cref="Bounds"/> samples each layer once at the Node's centre and bounds the rest of the Node by the noise's
 /// curvature (<see cref="Fbm.Range"/>), so it is conservative and shrinks with the Node, at about the cost of one
 /// <see cref="Sample"/>. <see cref="LevelError"/> bounds each level's drawn grid from the noise's spectrum, so flat ground
-/// refines less than rough ground. Immutable: every member may run on any thread at once, and none allocates.
+/// refines less than rough ground. The liquid is one sea at one level. Immutable: every member may run on any thread at
+/// once, and none allocates.
 /// </para>
 /// </remarks>
 [Deterministic]
@@ -34,6 +35,7 @@ public sealed class TerrainSurface : ISurface
     private readonly Fbm _continents;
     private readonly Fbm _detail;
     private readonly double _base;
+    private readonly LiquidSample _sea;
     private readonly double[] _errors = new double[NodeId.MaxLevel + 1];
 
     internal TerrainSurface(in TerrainRecipe recipe)
@@ -41,6 +43,9 @@ public sealed class TerrainSurface : ISurface
         Recipe = recipe;
         Radius = recipe.Radius;
         _base = recipe.BaseHeight;
+
+        // Adding 0 makes a negative zero positive: the two share a key.
+        _sea = recipe.Liquid is { } liquid ? new LiquidSample(liquid, recipe.SeaLevel + 0.0) : LiquidSample.None;
         _continents = new Fbm(recipe.Seed.Derive("continents"), recipe.ContinentOctaves, recipe.Radius / recipe.ContinentWavelength, recipe.ContinentHeight);
         _detail = new Fbm(recipe.Seed.Derive("detail"), recipe.DetailOctaves, recipe.Radius / recipe.DetailWavelength, recipe.DetailHeight);
         var reach = _continents.Bound + _detail.Bound;
@@ -110,12 +115,13 @@ public sealed class TerrainSurface : ISurface
     }
 
     /// <inheritdoc/>
-    /// <remarks>The mean of a 3 by 3 grid over the Node: heights, the share below sea level, and albedo by that
+    /// <remarks>The mean of a 3 by 3 grid over the Node: heights, the share under the sea, and albedo by that
     /// share.</remarks>
     public SurfaceEstimate Estimate(NodeId node)
     {
         var sum = 0.0;
         var wet = 0;
+        var level = _sea.Level;
         for (var j = 0; j <= 2; j++)
         {
             for (var i = 0; i <= 2; i++)
@@ -123,7 +129,7 @@ public sealed class TerrainSurface : ISurface
                 var direction = CubeSphere.LatticeDirection(node, i, j, 2);
                 var height = _base + _continents.Sample(direction) + _detail.Sample(direction);
                 sum += height;
-                wet += height < 0 ? 1 : 0;
+                wet += height < level ? 1 : 0;
             }
         }
 
@@ -164,6 +170,21 @@ public sealed class TerrainSurface : ISurface
     {
         var height = Height(direction, out var normal);
         return new SurfaceSample(height, normal);
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>The sea at <see cref="TerrainRecipe.SeaLevel"/> everywhere, under dry land too.</remarks>
+    public LiquidSample SampleLiquid(double3 direction) => _sea;
+
+    /// <inheritdoc/>
+    public void BuildLiquid(NodeId node, Span<LiquidSample> samples)
+    {
+        if (samples.Length < SurfaceChunk.TileLength)
+        {
+            throw new ArgumentException($"A Node has {SurfaceChunk.TileLength} samples, but the buffer holds {samples.Length}. Make it SurfaceChunk.TileLength long.", nameof(samples));
+        }
+
+        samples[..SurfaceChunk.TileLength].Fill(_sea);
     }
 
     private double BoundError(int level)
