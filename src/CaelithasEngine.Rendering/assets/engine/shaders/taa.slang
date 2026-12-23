@@ -6,7 +6,7 @@
 // Salvi (GDC 2016) as docs/research/nature-taa.md reads them: the front-most motion of the 3 x 3; history read with a
 // Catmull-Rom filter from texel loads; clipped towards the neighbourhood's box (mean +- gamma sigma, inside its min
 // and max) in YCoCg; blended in the reversible c / (1 + luma) space, so a bright sample cannot dominate; a current
-// weight of 1 / samples down to a floor, raised where the motion changed or the history saw a nearer surface; history
+// weight of 1 / samples down to a floor, raised where the motion changed or a nearer surface the history saw has left; history
 // off the View's area or after a reset is not used. NaN and negatives become 0 and colour, infinity too, is capped under
 // the FP16 limit before anything is stored, so neither the Scene Target nor the history can carry one. Compiled precise: only
 // correctly rounded operations (add, multiply, divide, sqrt, min, max), so lavapipe's result is the same bits on every
@@ -18,7 +18,8 @@
     int2 size;            //   and its size
     int4 input;           // its area in the Scene Target and the pre-pass's targets: xy the corner, zw the size
     float4 jitter;        // xy: this Frame's jitter in pixels of the Scene Target, +y down; z: the sharpening's strength,
-                          // 0 to 1 (sharpenMain); w: unused
+                          // 0 to 1 (sharpenMain); w: how far apart, in pixels a Frame, a vanished surface and what the
+                          // pixel shows now may move and still count as at rest (TemporalAa.CalmMotion); 0 for never
     float4 projection;    // this Frame's projection scales (f / aspect, f) and near plane, unjittered; w: how far the
                           // camera moved since the last Frame, in metres
     float4 previous;      // the last Frame's projection scales; z: this Frame's exposure over the last one's; w: 1 to reset
@@ -66,7 +67,7 @@ static const float MotionSlack = 2.5;
 static const float MotionWeight = 0.01;
 
 // A history surface nearer than this share of the current distance, less the camera's move, was an occluder: the pixel
-// was disoccluded. The move keeps a surface the camera backs away from.
+// was disoccluded, if it moved off. The move keeps a surface the camera backs away from.
 static const float NearerShare = 0.9;
 
 // Where nothing drew, or past half precision: a distance no surface reaches.
@@ -286,13 +287,29 @@ void resolveMain(uint3 id : SV_DispatchThreadID)
         int2 texel = clampedToArea(int2(floor(at)));
         float4 info = historyInfo.Load(int3(texel, 0));
 
-        // The farthest of the 2 x 2 around the point: disoccluded only if all four saw a nearer surface.
+        // The farthest of the 2 x 2 around the point, and how far its motion lies from this pixel's at most: disoccluded
+        // only if all four saw a nearer surface and it moved against what shows now. A twig or a leaf thinner than a
+        // pixel leaves the 3 x 3 in the Frames whose jitter misses it, though nothing moved; restarting there would make
+        // it blink (#320).
         int2 corner = int2(floor(at - 0.5));
-        float farthest = max(
-            max(historyInfo.Load(int3(clampedToArea(corner), 0)).z, historyInfo.Load(int3(clampedToArea(corner + int2(1, 0)), 0)).z),
-            max(historyInfo.Load(int3(clampedToArea(corner + int2(0, 1)), 0)).z, historyInfo.Load(int3(clampedToArea(corner + int2(1, 1)), 0)).z));
+        float farthest = 0.0;
+        float apart = 0.0;
+        [unroll]
+        for (int j = 0; j < 2; j++)
+        {
+            [unroll]
+            for (int i = 0; i < 2; i++)
+            {
+                float3 seen = historyInfo.Load(int3(clampedToArea(corner + int2(i, j)), 0)).xyz;
+                float2 off = (motion - seen.xy) * float2(size);
+                farthest = max(farthest, seen.z);
+                apart = max(apart, dot(off, off));
+            }
+        }
+
+        bool disoccluded = farthest < (away * NearerShare) - projection.w && apart >= jitter.w * jitter.w;
         float had = history.Load(int3(texel, 0)).a;
-        if (farthest >= (away * NearerShare) - projection.w && had > 0.0)
+        if (!disoccluded && had > 0.0)
         {
             // The last Frame's history at this Frame's exposure.
             float3 old = toYCoCg(tonemapped(sanitised(historyAt(at) * previous.z)));
