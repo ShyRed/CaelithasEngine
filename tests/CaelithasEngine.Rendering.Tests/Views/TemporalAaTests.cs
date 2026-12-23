@@ -290,10 +290,9 @@ public sealed class TemporalAaTests : IDisposable
 
     // What a pixel no longer shows leaves its history (#320 keeps it only where nothing moved). Before a still checkered
     // wall, whose contrast is so high that the clipping lets a grey ghost through, a grey box moves 4 px a Frame: where it
-    // was in the last eight Frames, the wall is as near its converged self as Frames that restarted there can be (0.022 on a laptop RTX 3070; 0.064 when
-    // nothing restarts). An inset
-    // View close to the wall, at rest as the View under it, then goes: the next Frame, the View under it is exactly its
-    // phase rendered alone there.
+    // was in the last eight Frames, the wall is as near its converged self as Frames that restarted there can be (0.022
+    // on a laptop RTX 3070; 0.064 when nothing restarts). An inset View close to the wall, at rest as the View under it,
+    // then goes: the next Frame, the View under it is exactly its phase rendered alone there.
     [Fact]
     public void A_moving_box_and_an_inset_View_that_goes_leave_no_ghost_on_a_checkered_wall()
     {

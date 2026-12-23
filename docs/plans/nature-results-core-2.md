@@ -150,3 +150,5 @@ In wind leaves really move, so part of what varies is no flicker. At 1/30 s a Fr
 **Ghosts:**
 - **Walking past near trees** (Close stop, 2 s): in the middle quarter of the picture 92 to 135 of 518,400 pixels differ from before by more than 20 of 255, with no trail to see.
 - **The whole forest removed in one Frame** (Edge stop): dark edges stay along the hills and clouds behind it. 7,745 pixels lie more than 40 from before after one Frame, 2,379 after 8, 163 after 16 and 18 after 24, 0.4 s at 60 Hz.
+
+**Cost** at the Edge stop, still air, High, Photoreal, two launches a build in the order after, before, before, after, two 10 s windows each, mean of the four p50s: `taa` 0.398 → 0.410 ms (+3%, the ranges of the windows don't overlap); GPU Frame 8.295 → 8.327 ms, whose ranges do. Anime, wind and walking were not measured.
