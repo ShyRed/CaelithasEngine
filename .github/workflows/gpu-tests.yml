@@ -43,7 +43,7 @@ env:
   RESULTS: --results-directory artifacts/TestResults --report-trx --hangdump --hangdump-timeout 15m --crashdump
 
 jobs:
-  # The shards to run: every Gpu test but the LocalGpu ones, split by namespace and class into jobs of two to five
+  # The shards to run: every Gpu test but the LocalGpu ones, split by namespace, class and method into jobs of two to five
   # minutes of tests, so the PR tier stays within 10 (docs/design/ci-pipeline.md). Or one job for the classes asked for.
   plan:
     runs-on: ubuntu-latest
@@ -56,7 +56,7 @@ jobs:
           CLASSES: ${{ inputs.classes }}
         run: |
           if [ -z "$CLASSES" ]; then
-            echo 'shards=["views","motion","impostors","terrain","exposures","rest"]' >> "$GITHUB_OUTPUT"
+            echo 'shards=["views","motion","impostors","terrain","ground","exposures","rest"]' >> "$GITHUB_OUTPUT"
           elif [[ "$CLASSES" =~ ^[A-Za-z0-9_\ ]+$ ]]; then
             echo 'shards=["selected"]' >> "$GITHUB_OUTPUT"
           else
@@ -100,7 +100,7 @@ jobs:
           echo "AVX-512: $(grep -m1 -o 'avx512[a-z0-9_]*' /proc/cpuinfo | sort -u | tr '\n' ' ' || true)"
       - run: dotnet restore --locked-mode
       - run: dotnet build --no-restore -c Release
-      # Shards split by namespace and class; rest takes every Gpu test the others do not, in any project, so a new one
+      # Shards split by namespace, class and method; rest takes every Gpu test the others do not, in any project, so a new one
       # always runs.
       # One project at a time: they share one Xvfb display with no window manager, where one project's windows mapping
       # over another's send it pointer crossings and motion, which end a Scripted Run's pointer and make its clicks miss.
@@ -113,13 +113,17 @@ jobs:
           CAELITHAS_GOLDENS_CAPTURE: ${{ inputs.capture && '1' || '' }}
         run: |
           ns=CaelithasEngine.Rendering.Tests
+          # The slowest tests of one class, in both shards' filters, so a renamed one falls back to terrain.
+          far="$ns.Terrain.TerrainRenderingTests.Far_hills_*"
+          layers="$ns.Terrain.TerrainRenderingTests.Generated_ground_layers_*"
           case "$SHARD" in
             views)     args=(--project tests/$ns --filter-namespace $ns.Views --filter-not-class $ns.Views.ImpostorTests
                              --filter-not-class $ns.Views.GpuScatterTests --filter-not-class $ns.Views.MotionTests
                              --filter-not-class $ns.Views.TemporalAaTests) ;;
             motion)    args=(--project tests/$ns --filter-class $ns.Views.MotionTests --filter-class $ns.Views.TemporalAaTests) ;;
             impostors) args=(--project tests/$ns --filter-class $ns.Views.ImpostorTests --filter-class $ns.Views.GpuScatterTests) ;;
-            terrain)   args=(--project tests/$ns --filter-namespace $ns.Terrain) ;;
+            terrain)   args=(--project tests/$ns --filter-namespace $ns.Terrain --filter-not-method "$far" --filter-not-method "$layers") ;;
+            ground)    args=(--project tests/$ns --filter-method "$far" --filter-method "$layers") ;;
             exposures) args=(--project tests/$ns --filter-namespace $ns.Exposures --filter-namespace $ns.Noise --filter-namespace $ns.Materials) ;;
             rest)      args=(--filter-not-namespace $ns.Views --filter-not-namespace $ns.Terrain
                              --filter-not-namespace $ns.Exposures --filter-not-namespace $ns.Noise --filter-not-namespace $ns.Materials) ;;

@@ -42,13 +42,13 @@ Each CI test job has a budget for the wall time of its tests, checked by [test-b
 
 | Job | Budget | Measured, slowest runner seen |
 | --- | --- | --- |
-| `gpu`, each shard | 7 min | 5.4 min (`terrain`, scaled from 4.2 min on a Xeon 6975P-C); the others 3.6 to 4.9 min |
+| `gpu`, each shard | 7 min | 4.7 min (`exposures` and `impostors` on an EPYC 7763) |
 | `build-test`, Linux | 2.5 min | 1.5 min |
 | `build-test`, Windows | 5 min | 1.6 min |
 | `lfs-assets` | 1 min | a few seconds |
 | Nightly `full-tests` | 15 min | 8.6 min, on Windows |
 
-Seven minutes is what fits: with about 2.5 min of setup before the tests, a shard at its budget still ends within the PR tier's 10 min. GitHub's CPUs differ by up to 1.8 times, so the headroom is counted from the slowest one (an Xeon 8573C), not from an ordinary run: a slow runner alone warns at most.
+Seven minutes is what fits: with about 2.5 min of setup before the tests, a shard at its budget still ends within the PR tier's 10 min. GitHub's CPUs differ by up to 1.8 times, and one model by about 1.35 times between runs. So the headroom, 1.5 times, is counted from the slowest run seen, not from an ordinary one: a slow runner alone warns at most.
 
 **When a job goes over,** in this order:
 
