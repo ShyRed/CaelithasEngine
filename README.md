@@ -33,8 +33,10 @@ Requires the .NET 11 SDK (see `global.json`), on Windows x64 or Linux x64.
 
 ```bash
 dotnet build
-dotnet test
+dotnet test -c Release --project tests/CaelithasEngine.Core.Tests
 ```
+
+Run the tests your change can affect; CI runs the rest ([what to run locally](docs/design/running-tests.md#what-to-run-locally)).
 
 ## Licence
 

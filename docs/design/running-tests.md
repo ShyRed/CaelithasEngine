@@ -10,9 +10,20 @@ The maintainer's rule of 2026-12-23, for people and agents:
 
 - **Run what the change can affect,** in Release: the changed package's test project, or only the classes that cover the changed code (`--filter-class "*.ImpostorTests"`), and the projects of the packages that use what changed. After a wide change, such as one in `Core`'s public behaviour, pick the classes closest to it and leave the breadth to CI.
 - **Rendering or sample changes add the `LocalGpu` smoke run** ([command](ci-pipeline.md#local-real-gpu-runs)).
-- **CI runs the whole suite** before every merge: the PR tier, `Gpu` tests on lavapipe included when the change can reach them; `Slow` tests and Windows follow in the nightly ([which tier](testing-and-ci.md#which-tier-a-test-runs-in)). No session runs it locally as well, not even once at the end.
-- **One full run a night on a real GPU** catches what only a real GPU shows, such as a driver's validation errors. The orchestrator starts it by hand; a failure there is handled like a red nightly ([ci-pipeline.md](ci-pipeline.md#ci-tiers)).
+- **CI covers the rest.** Before every merge the PR tier runs every small test, and the `Gpu` tests on lavapipe when the change can reach them. `Slow` tests and Windows wait for the nightly, so run the `Slow` tests your change can affect ([which tier](testing-and-ci.md#which-tier-a-test-runs-in)). No session runs the whole suite locally, not even once at the end.
 - **The PR says both:** the summary line of each local run, and what was left to CI.
+
+## The nightly run on a real GPU
+
+One full run a night on the laptop's GPU catches what only a real GPU shows, such as a driver's validation errors. The orchestrator starts it by hand, when no session needs the machine:
+
+```bash
+git lfs pull
+dotnet run -c Release --project tools/CaelithasEngine.Cook -- samples/CaelithasKingdoms/assets --out artifacts/packs/caelithaskingdoms.cpack
+dotnet test -c Release --filter-not-trait Category=Quarantine
+```
+
+A failure is fixed or reverted the next morning, as for a red nightly ([ci-pipeline.md](ci-pipeline.md#ci-tiers)). Lavapipe may not show it, so look for the change by rerunning the failing class on that GPU.
 
 ## Keeping it fast
 

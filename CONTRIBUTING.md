@@ -13,7 +13,7 @@ Thanks for helping. The engine is in its design phase, so the most useful contri
 
 1. Read [GLOSSARY.md](GLOSSARY.md) and the design doc for your area ([docs/README.md](docs/README.md)).
 2. Open an issue or comment on the doc before large changes. A change to a decision updates its design doc or ADR in the same pull request.
-3. `dotnet build` must pass, and so must the tests your change can affect ([what to run locally](docs/design/running-tests.md#what-to-run-locally)); CI runs the whole suite. Warnings are errors, and `.editorconfig` style is enforced in the build.
+3. `dotnet build` must pass, and so must the tests your change can affect ([what to run locally](docs/design/running-tests.md#what-to-run-locally)); CI covers the rest. Warnings are errors, and `.editorconfig` style is enforced in the build.
 4. Commits follow [Conventional Commits](https://www.conventionalcommits.org/): `feat(rendering): add Hi-Z occlusion pass`.
 
 ## Dependencies
