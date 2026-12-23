@@ -17,7 +17,7 @@ What follows:
 
 ## What a player waits for
 
-Three different waits, so three numbers. All on a laptop RTX 3070 (115 W) machine with **the threads play has** (10 Generation threads on 16 logical cores, 2 of them kept for Surface Chunks, [app-host.md](app-host.md)), the forest running, and an empty cache. The coarse map's 5 s are measured and hold narrowly: 4.81 s at worst on 4 threads ([W0a](../plans/worlds-results-bake.md)). The rest are proposals [A] until the other spike has measured.
+Three different waits, so three numbers. All on a laptop RTX 3070 (115 W) machine with **the threads play has** (10 Generation threads on 16 logical cores, 2 of them kept for Surface Chunks, [app-host.md](app-host.md)), the forest running, and an empty cache. The coarse map's 5 s are measured, on 4 threads and without the stages still to come: 3.10 s at worst while the rest of the pool is idle, 4.90 s and not smooth while it is busy ([W0a](../plans/worlds-results-bake.md)). The rest are proposals [A] until the other spike has measured.
 
 | Wait | From | Bar | From the cache |
 | --- | --- | --- | --- |
@@ -33,7 +33,9 @@ The 15 s are 5 s for the coarse map, 6 s for a region and 4 s for the Surface Ch
 
 **While it runs,** no slow Frame coincides with Bake activity, p95 Frame interval stays within the spread of the same walk without a Bake, and there is no catch-up Tick.
 
-**So a Bake holds at most 4 threads during play, and gives way when Generation is busy.** W0a measured both ends ([results](../plans/worlds-results-bake.md#smooth-play)): alone on 4 threads a Bake leaves p95 at 11.6 to 11.9 ms, within the bare walk's 11.5 to 12.1; beside 6 busy pool threads p95 is 17 to 18 ms, and on 8 threads it is over the bar too. The second case is a player who walks into new ground while another body is baked. That giving way removes the stutter is unproven, and the Generation pool can't do it yet ([#378](https://github.com/ShyRed/CaelithasEngine/issues/378)).
+**So a Bake holds at most 4 threads during play, and can give them back when Generation is busy.** W0a measured both ends ([results](../plans/worlds-results-bake.md#smooth-play)). Alone on 4 threads a Bake leaves p95 at 11.6 to 11.9 ms, against 11.5 to 11.8 ms without it. Beside 6 busy synthetic pool threads p95 is about 17 ms: a player who walks into new ground while another body is baked. On 8 threads the bar is missed too.
+
+**Giving way is not shown to be enough.** Ten busy synthetic threads without a Bake are worse still (p95 27 ms), so the pool's own work may break the bar, and a Bake that gives way takes longer than the 4.90 s measured. W2b and W2f measure both with real ground loading, and the pool can't give way yet ([#378](https://github.com/ShyRed/CaelithasEngine/issues/378)).
 
 ## Tiers
 
@@ -74,11 +76,11 @@ Coarse ground is for looking at. Nobody stands on it, collides with it or saves 
 
 ## Many bodies
 
-Estimates [calc], from about 20 bytes a cell and 122 bytes a river segment ([erosion-and-hydrology.md](../research/erosion-and-hydrology.md)), before any compression. W0a and W2g replace them.
+Estimates [calc], from about 20 bytes a cell and 122 bytes a river segment ([erosion-and-hydrology.md](../research/erosion-and-hydrology.md)), before any compression. The coarse map's rivers come from [W0a's count](../plans/worlds-results-bake.md#river-cells); W2g replaces the rest.
 
 | | Shape | Coarse map | One region | Player on a body: coarse map and 9 regions | Every region of a body |
 | --- | --- | --- | --- | --- | --- |
-| Size | 0.5 MB | 8 MB, rivers up to 7 MB more | 0.3 MB, up to 1.3 MB with many rivers | About 27 MB | Up to about 240 MB |
+| Size | 0.5 MB | 8 MB, rivers of 100 m and more up to 5 MB more | 0.3 MB, up to 1.3 MB with many rivers | About 27 MB | About 180 MB with 70% sea, 330 MB without |
 | 200 bodies | 100 MB | Up to 3 GB | – | – | Far too much: never held |
 
 - **Memory.** A budget for all bodies together, 256 MB on a client and 1 GB on a Dedicated Server [A]. At 27 MB each that is about 37 players each alone on a body [calc]; players near each other share. W2g tests both cases, and M5 decides for its hundreds of players. Regions far from every player go first, then the coarse maps of bodies nobody is near. The shape stays.

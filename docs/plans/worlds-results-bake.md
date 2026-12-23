@@ -6,7 +6,21 @@ What the Bake lane of the [Worlds phase](worlds.md) measured and built, from W0a
 
 **The question:** can a coarse map of a whole body be ready in 5 s while someone plays?
 
-**The answer: yes, with little to spare.** At 4 threads beside the running game the slowest Bake took **4.81 s**, on a body without a sea. A body with 70% sea takes under 2 s. Limits set beforehand: pass to 4 s, marginal to 5 s, fail above. So the bar is **marginal**, and the time below leaves out stages that don't exist yet: the River Network, lake levels, Biomes and Stamps.
+**The answer: only while the rest of the Generation pool is idle.** All on 4 threads beside the running game, for the slowest kind of body, one without a sea:
+
+| The rest of the pool | Slowest Bake | p95 Frame interval, without and with the Bake | Verdict |
+| --- | --- | --- | --- |
+| Idle | **3.10 s** | 11.5 to 11.8 ms; 11.6 to 11.9 ms | Time passes; smooth, only just |
+| 6 busy threads, the Bake keeps its 4 | **4.90 s** | 13.6 to 14.4 ms; 16.9 to 17.4 ms | Time marginal, **not smooth** |
+| Busy, the Bake gives way | Not measured | Not measured | **Open:** longer than the row above, which leaves 0.1 s |
+
+The limits were set beforehand: pass to 4 s, marginal to 5 s, fail above. The times leave out what doesn't exist yet: the River Network, lake levels, Biomes and Stamps, the wait for free threads, writing the cache, the upload and the first draw. With 70% sea a Bake takes under 2 s in both measured rows.
+
+**Before D1's bars can be called met, W2 has to measure,** in the engine and on a body without a sea, on several Seeds:
+
+1. the time of a Bake that gives way while real ground loads;
+2. the same walk without the Bake. **Ten busy synthetic threads and no Bake are worse than any Bake** (p95 27 ms), so real Generation may break the bar by itself, and handing it the Bake's threads need not help;
+3. catch-up Ticks with an Authority, and whether slow Frames coincide with the Bake. Neither was tested here.
 
 The code is a spike, `spikes/w-bake-cost/`: double with `DetMath`'s arithmetic, on `CubeSphere`. Everything ran on a laptop RTX 3070 (115 W) with 8 cores and 16 threads, as NativeAOT.
 
@@ -14,9 +28,11 @@ The code is a spike, `spikes/w-bake-cost/`: double with `DetMath`'s arithmetic, 
 
 **64² a face with 50 steps, then 256² with 100 steps of 1 Myr each.** The 256² map starts from the 64² heights, and its moisture from the 64² moisture. Each step floods, routes, accumulates and erodes.
 
-| Body | Threads | Median | Slowest | Bakes |
+| Body, 6 busy pool threads beside 4, 2 beside 8 | Threads | Median | Slowest | Bakes |
 | --- | --- | --- | --- | --- |
-| **No sea** | **4** | **4.56 s** | **4.81 s** | 11 |
+| **No sea,** Seed 1 | **4** | **4.56 s** | **4.81 s** | 15 |
+| No sea, Seed 3 | 4 | 4.62 s | 4.79 s | 4 |
+| No sea, Seed 7 | 4 | 4.74 s | **4.90 s** | 4 |
 | 70% sea | 4 | 1.80 s | 1.93 s | 24 |
 | No sea, 256² with 50 steps | 4 | 2.85 s | 3.14 s | 10 |
 | No sea | 8 | 2.14 s | 2.24 s | 10 |
@@ -24,9 +40,9 @@ The code is a spike, `spikes/w-bake-cost/`: double with `DetMath`'s arithmetic, 
 
 Each Bake is a fresh process beside the game's walk at High, its neighbour tables included (0.06 s, which a second body doesn't pay). Synthetic threads fill the pool to 10: half of their work is noise, half copies memory.
 
-- **With an idle pool** the body without a sea takes 2.72 to 2.86 s at 4 threads (medians of two walks), 3.10 s at worst.
-- **What could tip it.** 4.81 s is within 4% of the limit. The assumption that matters most is how much memory the other pool threads move [A]: under a wholly synthetic load the slowest Bake took 4.53 s, and 2.97 s without their copying.
-- **The Seed hardly matters, the land does.** Eight more Seeds under the synthetic load, 4 threads: no sea 4.19 to 4.53 s, 30% sea 2.83 to 3.22 s, 70% sea 1.51 to 1.70 s.
+- **With an idle pool** the body without a sea takes 2.72 to 2.86 s at 4 threads (medians of four walks), 3.10 s at worst. 70% sea takes 1.15 to 1.21 s, 1.30 s at worst, and 1.97 s on 2 threads.
+- **What could tip it.** 4.90 s is within 2% of the limit. The assumption that matters most is how much memory the other pool threads move [A]: about 12 GB/s under a wholly synthetic load, not recorded beside the game. There the slowest Bake took 4.53 s, and 2.97 s without their copying.
+- **Land matters most, then the Seed.** Eight more Seeds under the synthetic load, 4 threads: no sea 4.19 to 4.53 s, 30% sea 2.83 to 3.22 s, 70% sea 1.51 to 1.70 s. The spread of 8 to 14% is more than the time left, so Seeds 3 and 7, the slowest two, also ran beside the game.
 - **Hollows that stay would break it.** The model wears nearly all of them away within about 25 steps. Where every step digs them again, the body without a sea takes 17.2 s at worst and 70% sea 4.27 s. The cost is the flood over thousands of basins.
 
 **Levers,** if the missing stages push it over:
@@ -36,22 +52,28 @@ Each Bake is a fresh process beside the game's walk at High, its neighbour table
 | 50 steps at 256² | 3.14 s | [Less settled](#steps-and-step-size): 7.7% of cells still drain elsewhere than at the end instead of 3.5%, rivers of 100 m and more in 2.1% instead of 0.8% |
 | 128² with 100 steps, after 32² with 50 | 1.06 s, synthetic load | Cells twice as wide, about 78 km on an Earth-size body. **What that does to rivers and mountains was not looked at** |
 
-How either looks on a map was not judged. 8 threads fit the time, but not smooth play.
+How either looks on a map was not judged. 8 threads fit the time, but are not smooth.
 
 ### Smooth play
 
-The same walk, 20 s a round, uncapped. p95 of the Frame interval:
+The same walk, 20 s a round, uncapped:
 
-| Beside the game | No Bake | Bake on 4 threads | Bake on 8 threads |
+| Beside the game | p95 Frame interval | Frames over 16.7 ms | Rounds |
 | --- | --- | --- | --- |
-| Nothing else (12 bare walks) | 11.46 to 12.05 ms | **11.62 to 11.87 ms** | 12.07 and 12.82 ms |
-| Synthetic pool threads up to 10 in all | 13.8 to 14.4 ms (6 threads), 11.6 ms (2) | **17.0 to 17.9 ms** | 13.3 and 14.3 ms |
+| Nothing | 11.46 to 11.75 ms | 2 to 9 | 12 |
+| Bake on 4 threads | 11.62 to 11.87 ms | 2 to 8 | 8 |
+| Bake on 8 threads | 12.07 and 12.82 ms | 6 | 2 |
+| 6 synthetic pool threads | 13.6 to 14.4 ms | 7 to 14 | 8 |
+| **6 synthetic pool threads and a Bake on 4** | **16.9 to 17.9 ms** | **44 to 99** | 8 |
+| 2 synthetic pool threads | 11.6 ms | 8 | 2 |
+| 2 synthetic pool threads and a Bake on 8 | 13.3 and 14.3 ms | 8 and 11 | 2 |
+| **10 synthetic pool threads, no Bake** | **27.1 and 27.3 ms** | **738 and 762** | 2 |
 
-- **Met on 4 threads while nothing else fills the pool:** p95 stays within the bare walks' spread, with no more slow Frames. The main thread's median still rises from about 4.3 to 6.5 ms. This walk waits for the GPU, which hides that; a game that waits for its CPU would show it.
-- **Not met beside 6 busy pool threads:** 44 to 99 Frames over 16.7 ms in a round, against 9 to 14 without the Bake. That is a player who walks into new ground while another body is baked. Memory traffic is a suspicion, not a finding.
-- **Not met on 8 threads,** with or without other work.
+- **On 4 threads beside an idle pool the bar is met, but only just:** p95 is up to 0.3 ms over the bare walks next to it. Two of the eight rounds, 11.80 and 11.87 ms, lie above every bare walk. The main thread's median rises from about 4.3 to 6.8 ms at most; this walk waits for the GPU, which hides that. A game that waits for its CPU would show it.
+- **Beside 6 busy threads it is not met, and the Bake is not the main cause.** Four more synthetic threads do far more harm than four Bake threads. So what counts is what the threads do; memory traffic is the suspicion, not a finding. Whether real Generation does as much harm as the synthetic threads, half of whose work is copying, was not measured.
+- **On 8 threads it is not met.**
 - **A lower thread priority gained nothing beside an idle pool,** where there was nothing to gain. The Bake ran at `BelowNormal`, as the engine's Generation and Frame workers do; `Lowest` changed neither the walk nor the Bake's time. Beside a busy pool it was not tried.
-- **Not covered:** the walk ran without an Authority and loaded no new ground. W2b and W2f test both in the engine.
+- **Left out:** rounds 15 to 21 of the second run, as another program was reading the disk. The one 4-thread round among them that stood out (12.84 ms, with a Bake of 1.74 s) was run again twice: 11.65 and 11.68 ms, 1.21 s at worst.
 
 ### Time per stage
 
@@ -127,7 +149,17 @@ Without a sea it was not run; at the coarse map's ratio it would take about 65 s
 
 ### River cells
 
-RIVERS
+Cells whose river would be at least so wide, by `7.2 √Q` metres, at Earth's mean runoff of 270 mm a year. Two Seeds:
+
+| Map | Land cells | 10 m | 30 m | 100 m |
+| --- | --- | --- | --- | --- |
+| 256², 70% sea | 120,000 | 77,000 | 31,000 to 33,000 | 8,700 to 8,900 |
+| 256², no sea | 393,000 | 304,000 to 308,000 | 144,000 to 150,000 | 41,000 |
+| 1024², 70% sea | 1.9 million | 396,000 to 426,000 | 130,000 | 37,000 |
+| 1024², no sea | 6.3 million | 1.7 million | 541,000 to 552,000 | 184,000 |
+
+- **On the coarse map a 10 m river is no feature:** 64 to 78% of the land cells have one. At 122 bytes a segment and one segment a cell [calc], rivers from 100 m up take 1 to 5 MB, from 30 m up 4 to 18 MB, from 10 m up 9 to 38 MB.
+- A dry body has less runoff than Earth's mean, so its counts are upper bounds.
 
 ### NativeAOT for x86-64-v3
 
@@ -135,7 +167,8 @@ RIVERS
 
 ### What this means for later slices
 
-- **W2b:** a Bake holds at most 4 threads during play and gives way when Generation is busy ([#378](https://github.com/ShyRed/CaelithasEngine/issues/378)). Unproven: that giving way removes the stutter. **W2b and W2f** test it while ground loads, not only on a quiet walk.
+- **W2b, W2f:** a Bake holds at most 4 threads during play and must be able to give threads back ([#378](https://github.com/ShyRed/CaelithasEngine/issues/378)). Neither is shown to be enough: see what W2 has to measure, at the top.
+- **W5d:** the coarse map needs a wider smallest river than the 10 m a Recipe starts with.
 - **W4b:** moisture fits, and should start from the 64² field.
 - **W5a:** needs the flood over basins and the cut through large catchments from the start.
 - **W5b:** must show what it does with hollows. With the spike's model no lakes survive erosion, and keeping them costs up to four times the time.

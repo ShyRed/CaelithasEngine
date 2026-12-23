@@ -10,7 +10,7 @@ Both are throwaway code in `spikes/w-bake-cost/`, in double with `DetMath`'s ari
 
 ### W0a. What a Bake costs with play's threads
 
-**Done:** the 5 s bar is marginal, 4.81 s at worst with 4 threads; x86-64-v3 gains nothing ([results](worlds-results-bake.md)).
+**Done:** on 4 threads 3.10 s at worst and smooth while the rest of the pool is idle, 4.90 s and not smooth while it is busy; x86-64-v3 gains nothing ([results](worlds-results-bake.md)).
 
 - **Question:** can a coarse map of a whole body be ready in 5 s while someone plays?
 - **What:**
