@@ -59,7 +59,7 @@ Tested:
 
 ### Later stages
 
-These come in later Versions, as a **Bake** per body: a stage of this Generator, run once and cached in the Asset Cache. Everything that decides collision or gameplay stays CPU-deterministic. The output is a per-body **Body Map** (cube-sphere height and drainage at 6 × 1024², Climate at 6 × 256², to measure) plus pure noise and Stamp detail per Surface Chunk. The design is in [planet-bake.md](planet-bake.md); in short, the order is:
+These come in later Versions, as a **Bake** per body, made while the game runs and cached in the Asset Cache ([planet-runtime.md](planet-runtime.md)). Everything that decides collision or gameplay stays CPU-deterministic. The output is a per-body **Body Map** (a coarse cube-sphere map at 6 × 256² and finer regions where someone goes, to be proven by a spike) plus pure noise and Stamp detail per Surface Chunk. The design is in [planet-bake.md](planet-bake.md); in short, the order is:
 
 1. **Height:** Voronoi plates and large Stamps (craters, hotspot chains, old orogens) over the noise above.
 2. **Climate:** annual temperature and precipitation, from flux, tilt, height and moisture transport ([climate-and-weather.md](climate-and-weather.md)).
@@ -68,7 +68,7 @@ These come in later Versions, as a **Bake** per body: a stage of this Generator,
 
 Thermal erosion on the Body Map is dropped: a cell is about 10 km, so it would change nothing visible. GPU erosion may add Visual Output detail and never feeds heights or collision.
 
-`Estimate` reads the Body Map once it is baked. Before that, a 256² far tier (about 2 s) answers it, and a Surface whose Bake is not done is not ready: the scheduler skips its Nodes.
+Each tier is a Surface of its own and answers `Estimate` for itself. Until a region is done, its Nodes draw coarse ground, which is never collided with or saved.
 
 ## Generation and Integration
 

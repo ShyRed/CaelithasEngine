@@ -71,11 +71,11 @@ _Avoid_: node error (it was the spacing), geometric error (in prose), screen-spa
 The air around an Orbital Body that scatters light, carries sound, causes drag and holds weather.
 
 **Bake**:
-The one-time generation of an Orbital Body's Body Map: height from plates and large Stamps, then the annual Climate, then drainage, erosion and the River Network, then Biomes. It is Gameplay Output, cached in the Asset Cache, and runs at cook time for pinned bodies or on a body's first visit. Other bakes say what they bake (an Impostor Atlas, a Leaf Cluster).
+The generation of an Orbital Body's Body Map from its Recipe: height from plates and large Stamps, then the annual Climate, then drainage, erosion and the River Network, then Biomes. It is Gameplay Output, runs while the game plays when a body is approached, and is cached in the Asset Cache. A game with a few fixed bodies may also cook it ahead. Other bakes say what they bake (an Impostor Atlas, a Leaf Cluster).
 _Avoid_: world generation, simulation (it runs once, not over time)
 
 **Body Map**:
-An Orbital Body's coarse cube-sphere maps that the Bake writes: height and drainage at 1024² per face, Climate at 256², with a 256² far tier ready first. Surface Chunks add finer detail on top.
+An Orbital Body's coarse cube-sphere maps that the Bake writes: height, drainage, Climate and Biomes, coarsest first. Surface Chunks add finer detail on top.
 _Avoid_: world map, heightmap (it holds more than height), planet texture
 
 **Landform**:
@@ -185,7 +185,7 @@ A constraint that one body looks a set size from another's surface, such as the 
 _Avoid_: skybox element, decoration
 
 **Constraint Check**:
-A test of a generated Star System against physics: Roche limit, Hill stability, a moon rising in the east, the Habitable Zone. It reports that it held, which Pin broke it, or that physics could not meet it; a game decides which outcomes are errors.
+A test of a generated Star System or Orbital Body against physics: Roche limit, Hill stability, a moon rising in the east, the Habitable Zone. It reports that it held, which Pin broke it, or that physics could not meet it; a game decides which outcomes are errors.
 _Avoid_: validation, rule (alone)
 
 **Golden Test**:

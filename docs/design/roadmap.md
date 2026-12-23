@@ -1,6 +1,6 @@
 # Roadmap
 
-Status: M0, M1 and M2 done (a person still needs to run the HDR checklist on a real HDR panel, including M2's dawn scene); M3 done with an interim baseline ([M3 plan](../plans/m3-procedural-core.md)); the Nature foundation phase runs next, then the Worlds phase, both before M4 ([plan](../plans/nature-foundation.md), [Worlds](#worlds)) · Update this file when a milestone starts, ends or changes scope.
+Status: M0, M1 and M2 done (a person still needs to run the HDR checklist on a real HDR panel, including M2's dawn scene); M3 done with an interim baseline ([M3 plan](../plans/m3-procedural-core.md)); the Nature foundation phase runs next, then the Worlds phase, both before M4 ([plan](../plans/nature-foundation.md), [Worlds plan](../plans/worlds.md), proposed) · Update this file when a milestone starts, ends or changes scope.
 
 The milestones below are in build order. Each starts with **spikes**: short throwaway experiments that answer a design doc's open question before code depends on the answer. Each ends with a **sample slice** in [CaelithasKingdoms](sample-game.md). Every milestone ships a preview NuGet release.
 
@@ -11,14 +11,14 @@ The milestones below are in build order. Each starts with **spikes**: short thro
 | M2 | **A world to stand on** | Precision budget at 1 AU and 100 kly; Jolt rebasing cost | Generator core (Seeds, Recipes, `DetMath`); `Universe`: positions, frames, Zones, Rails, Star System generation; Asset import (glTF 2.0, KTX2, PNG, Ogg), packs, `Cook` and streaming; terrain Surface with cube-sphere Detail Levels; Atmosphere; camera-relative rendering; star field from the Galaxy | Stand on the home body before dawn and watch the moon rise, then the sun ([M2 plan](../plans/m2-a-world-to-stand-on.md)) |
 | M3 | **Procedural core** | Octahedral Impostor quality versus cost; GPU Scatter of 1M+ instances | `Procedural`: GPU noise with its parity probe, texture and material Generators, flora and rock Generators with Detail Levels, the Generation Scheduler, CPU and GPU Scatter; Impostor baking; GPU-driven culling and Hi-Z; PBR, POM and Shading Presets; sun shadows, sky ambient and bloom; `Preview` tool | Walk through a dense forest at 60+ fps on a mid-range GPU (done with an interim baseline on the RTX 5090 at 1080p, High, MSAA off: 5.1 to 5.2 ms GPU p95 in 60 s walks, 4.3 ms in 30 s ones, against a 2.5 ms bar; main thread 1.3 ms p95; Assets 5.4 s cold, 1.1 s warm; start-up hitches remain. [Results](../plans/m3-results-sample.md#exit-criterion), [M3 plan](../plans/m3-procedural-core.md)) |
 | NF | **Nature foundation** | The leaf and bark comparison sheet; calibration on a laptop RTX 3070 (115 W) (mid-range) and an AMD integrated GPU (low-spec) | Thin G-buffer pre-pass and motion vectors; TAA with a Render Scale; an FSR 3.1 upscaler plug-in; the determinism boundary ([ADR 0029](../adr/0029-exact-determinism-covers-gameplay-output.md)); per-pass budget and named camera stops; generated leaves, twigs and bark; a grass system that bends under contacts; tree growth and species architecture; terrain far field; shadow caching and contact shadows; clouds | Walk from the meadow into the forest at High, 67% Render Scale to 1080p: the look approved at the camera stops, at most 2.3 ms GPU p95 on the RTX 5090, and the World share of 11.5 ms on a laptop RTX 3070 (115 W); Low at 720p and 30 fps on an AMD integrated GPU ([plan](../plans/nature-foundation.md)) |
-| W | **Worlds** (designed, not built) | The Bake-measuring spike: an Earth-size body in under 30 s on the desktop, a coarse 256² far tier within about 2 s ([planet-bake.md](planet-bake.md)) | The Bake as a stage of the terrain Generator: plates and Stamps, Climate, drainage and the River Network, Biomes; `Liquid` for rivers and lakes through `ISurface.Liquid` with a `LiquidKind` | A river from a mountain to the sea on the home body, seen from the ground and from orbit |
+| W | **Worlds** (designed, not built) | Two spikes on the laptop, with the threads play has: a coarse map of a whole body against 5 s, and whether fine ground can be made region by region ([planet-runtime.md](planet-runtime.md)) | Any body generated from its Recipe during play, cached and evicted: plates and Stamps, Climate, drainage and the River Network, Biomes; `Liquid` for sea, rivers and lakes through `ISurface.Liquid` | Pick any Seed, or order a desert, an ocean or a frozen world, while playing, and land on it; on the home body, a river from a mountain to the sea, seen from the ground and from orbit ([plan](../plans/worlds.md), proposed) |
 | M4 | **Bodies in motion** | Jolt job system on engine workers; flight model feel | `Physics` and `Animation`: Zones with Jolt, character on spherical gravity, skeletal animation, IK and procedural gaits, Vehicles (cart, boat, glider), Seats, Mounts with creature Generators; the weather core and wind, thermals for the glider included ([climate-and-weather.md](climate-and-weather.md)); the Gameplay wave sum for boats; particles' P0, the transparent pass, with water | Ride a generated horse to the river, take a boat, fly a glider |
 | WL | **Weather look** (designed, not built; after M4) | The Weather Map's 512² faces at orbit; rain after the TAA resolve ([particles.md](particles.md)) | N10's clouds reading the Weather Map ([clouds-and-weather-look.md](clouds-and-weather-look.md)), rain and snow particles (P1 to P4), wet and snowy surfaces, lightning's flash and bolt | Walk through a storm front on the home body: clouds, rain and wet ground that match the forecast |
 | M5 | **Together** | Replication bandwidth at 100 and 1,000 simulated players; RakNet unreliable channels | `Networking`: Sessions, loopback and RakNet Transports, Replication, Interest, prediction, interpolation, lag compensation; splitscreen and shared camera; Dedicated Server | Four-player splitscreen plus LAN guests; a Dedicated Server with bots |
 | M6 | **Sound** | Concentus Opus under NativeAOT; OpenAL Soft HRTF; acoustics ray budget | `Audio`: Emitters, Playbacks, buses, Room Acoustics, Speech, music director, sound and music Generators, Voice Chat | Talk with a friend inside a cave and hear the echo |
 | M7 | **Living world** | Navmesh on curved Surfaces (DotRecast or own) | `Gameplay`: pathfinding, behaviour, Dialogue, Stats, interaction, inventory, saves; building Generators | A village with townsfolk to talk to, save and load |
 | M8 | **Tools and AI** | ComfyUI workflow templates; structured output across local model servers | `Editor` with Debug Views, inspectors, Recipe editor, gizmos; `AI` with language model and ComfyUI clients; model kit | Open the Editor in a running co-op game and retexture a wall via ComfyUI |
-| M9 | **The sky is real** | Gas giant shell rendering; voxel Surface as a plug-in proof | Galaxy travel, Sky Object to body transitions, gas and voxel Surface adapters, streaming at scale, `XR` | Fly the airship off-world to a star picked from the night sky; explore in VR |
+| M9 | **The sky is real** | Gas giant shell rendering; voxel Surface as a plug-in proof | Galaxy travel, Sky Object to body transitions, gas and voxel Surface adapters, streaming during travel between bodies, `XR` | Fly the airship off-world to a star picked from the night sky; explore in VR |
 
 ## Nature foundation
 
@@ -31,13 +31,16 @@ A phase between M3 and M4, added when M3 closed (2026-12-17). M3's forest works 
 
 ## Worlds
 
-A phase between the Nature foundation and M4, added with the planet design (2026-12-18). M4's rivers, boats and glider need a world with climate, drainage and water, and the terrain has none beyond a height function. The phase builds the Bake and what feeds on it, for the Earthlike home body first; alien presets come later, each with its own Weather Kind and Reference Set.
+**The principle:** the engine can generate any body from its Recipe while the game runs, and keeps it in the cache. Cooking one before the game ships is an optional shortcut for games with a few fixed bodies ([planet-runtime.md](planet-runtime.md)). And it forces no world on a game: every parameter can be set, in code or in an optional Screen ([body-recipes.md](body-recipes.md)).
 
-- **Goal:** a home body with plates, Landforms, Climate, drainage, a River Network and Biomes, from a Recipe, pure and cached.
-- **Spike first:** the Bake's cost on the desktop, which gates every later slice ([planet-bake.md](planet-bake.md)).
-- **Builds, in order:** plates and Stamps; Climate; drainage and the River Network; Biomes; Liquid for rivers and lakes.
+A phase between the Nature foundation and M4, added with the planet design (2026-12-18). M4's rivers, boats and glider need a world with climate, drainage and water, and the terrain has none beyond a height function. Earthlike bodies come first; alien presets come later, each with its own Weather Kind and Reference Set.
+
+- **Goal:** worlds with plates, Landforms, Climate, drainage, a River Network and Biomes, from any Seed, in seconds and without a stutter.
+- **Spikes first:** they gate every later slice of the Bake ([planet-bake.md](planet-bake.md#bake-timing-and-tiers)).
+- **Builds, in order:** generation during play with simple ground; plates; Climate; drainage and rivers; Biomes; the sample's new home. Cooking comes last and may be left out.
 - **Then:** M4 adds the weather core and wind, the Gameplay wave sum and P0; the Weather look phase adds clouds from the Weather Map, rain and snow particles, and wetness ([climate-and-weather.md](climate-and-weather.md), [particles.md](particles.md)).
-- **Risks:** the Bake overrunning its 30 s; rivers that read well at 10 m but not from orbit; the River Network's cost per Surface Chunk.
+- **Plan:** [worlds.md](../plans/worlds.md), proposed. It puts the liquid seam and the drawn sea first, beside the spikes, since neither needs the Bake.
+- **Risks:** a Bake too slow for play, or one that disturbs it; regions with visible edges; rivers that read well at 10 m but not from orbit; the River Network's cost per Surface Chunk ([risk register](../plans/worlds-risks.md)).
 
 ## Carried over
 
@@ -68,7 +71,7 @@ Work a milestone left for a later one, filed where it fits. Planning a milestone
 | M7 | A normal target for Anime's edge pass, so creases at one depth show | M3 slice 15 |
 | M7 | Clustered local lights and decals | M3 plan |
 | M8 | A Debug View of the exposure histogram | M2 slice 19 |
-| M9 | Sky Objects without an Atmosphere, the moon's own Surface, planets in the sky, the moon's opposition surge, haze past 124 km | M2 slices 18 and 19 |
+| M9 | Sky Objects without an Atmosphere, the look of the moon's Surface (craters), planets in the sky, the moon's opposition surge, haze past 124 km | M2 slices 18 and 19 |
 | M9 | The moon's glow and in-scatter in the sky | M3 slice 21 |
 | Later | A rendering milestone: meshlets or a visibility buffer, virtual shadow maps, and optional hardware ray tracing, each when a measured budget needs it | M3 plan, Nature foundation research |
 | Later | DLSS and XeSS as opt-in packages with their notices (FSR 3.1 is built in the Nature foundation) | Nature foundation |
