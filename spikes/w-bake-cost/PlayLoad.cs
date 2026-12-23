@@ -21,7 +21,8 @@ internal sealed class PlayLoad : IDisposable
     /// <param name="poolThreads">Generation threads beside the Bake's.</param>
     /// <param name="memory">Whether half of the pool's work streams through memory past the last cache.</param>
     /// <param name="menu">Only the main thread, as in a menu.</param>
-    public PlayLoad(int poolThreads, bool memory, bool menu)
+    /// <param name="game">Only the pool's threads: a real game runs beside and brings the rest.</param>
+    public PlayLoad(int poolThreads, bool memory, bool menu, bool game)
     {
         if (OperatingSystem.IsWindows())
         {
@@ -34,8 +35,13 @@ internal sealed class PlayLoad : IDisposable
             Add(() => Pool(memory), ThreadPriority.BelowNormal);
         }
 
-        Add(Main, ThreadPriority.Normal);
-        if (!menu)
+        FrameWorkersRun = !menu && !game;
+        if (!game)
+        {
+            Add(Main, ThreadPriority.Normal);
+        }
+
+        if (FrameWorkersRun)
         {
             for (var t = 0; t < FrameWorkers; t++)
             {
@@ -45,8 +51,6 @@ internal sealed class PlayLoad : IDisposable
             Add(() => Helper(_draw, DriverMs), ThreadPriority.Normal);
             Add(Ticks, ThreadPriority.Normal);
         }
-
-        FrameWorkersRun = !menu;
     }
 
     private bool FrameWorkersRun { get; }

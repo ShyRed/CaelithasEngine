@@ -48,7 +48,7 @@ internal static class Commands
     {
         Console.WriteLine("""
             check                                    every stage on small bodies
-            bake   --threads T --load none|play|compute|menu --levels N:S,N:S --repeat R [--warm SECONDS]
+            bake   --threads T --load none|play|compute|menu|game --levels N:S,N:S --repeat R [--warm SECONDS]
             settle --levels N:S,N:S --reference S    how the layout settles
             sweeps --n N                             how the moisture sweeps settle
             compare --levels N:S --other N:S,N:S     how far two Bakes' layouts lie apart
@@ -63,7 +63,7 @@ internal static class Commands
         var threads = o.Whole("threads", 8);
         var load = o.Text("load", "none");
         var plan = o.Plan("256:50");
-        using var play = load == "none" ? null : new PlayLoad(load == "menu" ? 0 : Math.Max(0, 10 - threads), load == "play", load == "menu");
+        using var play = load == "none" ? null : new PlayLoad(load == "menu" ? 0 : Math.Max(0, 10 - threads), load is "play" or "game", load == "menu", load == "game");
         Thread.Sleep((int)(o.Number("warm", 0) * 1000));
         var alone = play?.TakeFrames() ?? [];
         Thread.CurrentThread.Priority = ThreadPriority.BelowNormal;
