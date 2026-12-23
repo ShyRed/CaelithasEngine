@@ -19,7 +19,8 @@ namespace CaelithasEngine.Universe.Surfaces;
 /// <para>
 /// A Surface has no liquid unless it says so: <see cref="SampleLiquid"/> answers none by default, and
 /// <see cref="BuildLiquid"/> asks it for every sample. So a Surface with a sea needs only the first, and may write the
-/// second to be faster. A Surface that wraps another must forward both, or it answers none.
+/// second to be faster. One whose liquid stands at more than one level writes <see cref="LiquidBounds"/> too. A Surface
+/// that wraps another must forward all three, or it answers none.
 /// </para>
 /// </remarks>
 public interface ISurface
@@ -29,7 +30,8 @@ public interface ISurface
 
     /// <summary>Conservative bounds on a Node's heights, cheap enough for every Detail Level selection.</summary>
     /// <remarks>Tighter bounds at finer Nodes refine less. <see cref="CubeSphere.Bounds"/> turns them into a bounding
-    /// sphere. They hold the ground only: liquid may stand above them.</remarks>
+    /// sphere. They hold the ground only: liquid may stand above them
+    /// (<see cref="LiquidBounds"/>).</remarks>
     HeightRange Bounds(NodeId node);
 
     /// <summary>
@@ -75,6 +77,35 @@ public interface ISurface
     /// without liquid can sit beside a wet one: whoever joins levels then takes the wet neighbour's.
     /// </remarks>
     LiquidSample SampleLiquid(double3 direction) => LiquidSample.None;
+
+    /// <summary>Bounds on the liquid's level over a Node, in metres above <see cref="Radius"/>, cheap enough for every
+    /// Detail Level selection: negative infinity where there is none, as <see cref="LiquidSample.Level"/> has it.</summary>
+    /// <remarks>
+    /// <para>
+    /// A Node without liquid has both ends at negative infinity, and one that liquid covers only in part has its
+    /// <see cref="HeightRange.Min"/> there. Selection judges a Node by the higher of its ground and its liquid, which is
+    /// what is seen of it.
+    /// </para>
+    /// <para>
+    /// The default asks nine points of the Node: exact for no liquid and for one sea at one level. A Surface whose levels
+    /// differ from place to place, such as one with lakes or rivers, must write its own: where the bounds show none, the
+    /// Node's liquid is neither built nor drawn.
+    /// </para>
+    /// </remarks>
+    HeightRange LiquidBounds(NodeId node)
+    {
+        var level = SampleLiquid(CubeSphere.Lattice(node, 1, 1, 2)).Level;
+        var (min, max) = (level, level);
+        for (var k = 0; k < 9; k++)
+        {
+            level = SampleLiquid(CubeSphere.Lattice(node, k % 3, k / 3, 2)).Level;
+            min = Math.Min(min, level);
+            max = Math.Max(max, level);
+        }
+
+        // Points that disagree say nothing of what lies between them, so no lowest level is claimed.
+        return new HeightRange(min == max ? min : double.NegativeInfinity, max);
+    }
 
     /// <summary><see cref="SampleLiquid"/> at every sample of a Node's lattice, to the bit, into a buffer the caller owns
     /// and reuses.</summary>

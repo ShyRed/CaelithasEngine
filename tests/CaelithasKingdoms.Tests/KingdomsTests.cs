@@ -6,6 +6,8 @@ using CaelithasEngine.Procedural.Scatter;
 using CaelithasEngine.Procedural.Terrain;
 using CaelithasEngine.Procedural.Trees;
 using CaelithasEngine.Rendering;
+using CaelithasEngine.Rendering.Terrain;
+using CaelithasEngine.Universe;
 using CaelithasEngine.Universe.Rails;
 using CaelithasEngine.Universe.Surfaces;
 using CaelithasKingdoms.Game;
@@ -190,7 +192,8 @@ public sealed class KingdomsTests
 
     // The sample's Recipe (ADR 0023): a moon pinned at 5 degrees with our moon's 27.3-day month over a 24-hour day, the
     // Star System's checks all holding; the Rise Search's place on open land above the shore's 40 m, where that moon
-    // rises in the east as a waning crescent at least 3 hours before the sun, and the morning starts 30 minutes before.
+    // rises in the east as a waning crescent at least 3 hours before the sun, and the morning starts 30 minutes before. Its
+    // coast stop (W1b) stands on the beach, dry and under 5 m above the sea, with open water ahead to its horizon.
     [Fact]
     public void The_sample_morning_puts_a_five_degree_crescent_moon_in_the_east_three_hours_before_sunrise_over_land()
     {
@@ -210,6 +213,21 @@ public sealed class KingdomsTests
         Assert.InRange(height, 40, 2_000);
         Assert.Equal(world.Sky.Radius, world.Atmosphere.GroundRadius);
         Assert.Equal(world.Sky.Radius, world.Ground.Radius);
+
+        var coast = CameraStop.Coast;
+        var centre = new UniversePosition(new ReferenceFrames().Root, default);
+        var start = world.Point / world.Point.Length();
+        var beach = new GroundCamera(world.Ground, centre, start, new double3(0, 0, 1));
+        beach.Turn(-coast.Azimuth!.Value * Math.PI / 180);
+        beach.Walk(coast.Metres, 0);
+        Assert.InRange(beach.GroundHeight, 0.01, 5);
+        foreach (var metres in (double[])[50, 200, 1_000, 5_000])
+        {
+            var ahead = new GroundCamera(world.Ground, centre, beach.Direction, new double3(0, 0, 1));
+            ahead.Turn(-coast.Look!.Value * Math.PI / 180);
+            ahead.Walk(metres, 0);
+            Assert.True(ahead.GroundHeight < 0 && ahead.StandHeight == 0, $"{metres} m ahead of the coast stop the ground stands at {ahead.GroundHeight:F1} m.");
+        }
     }
 
     // The sample's forest (slice 23): the morning starts on a treeless meadow, and 150 m uphill to the west-south-west,

@@ -366,9 +366,11 @@ internal sealed unsafe partial class ViewPass
 internal enum ViewStep
 {
     Start,
+    EarlySolid,
     EarlyDrawn,
     PyramidBuilt,
     LateCulled,
+    LateSolid,
     LateDrawn,
     FoliagePyramidBuilt,
     FoliageCulled,
@@ -378,6 +380,7 @@ internal enum ViewStep
     Occluded,
     ContactShadowed,
     SolidShaded,
+    WaterShaded,
     FoliageShaded,
     GrassShaded,
     End,

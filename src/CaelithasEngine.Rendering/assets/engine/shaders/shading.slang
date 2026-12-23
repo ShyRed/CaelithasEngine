@@ -77,6 +77,7 @@ static const uint SurfaceCutout = 2;
 static const uint SurfaceTerrain = 3;
 static const uint SurfaceImpostor = 4;
 static const uint SurfaceOutline = 5;
+static const uint SurfaceWater = 6;
 static const uint SwaysBit = 1u << 5;
 static const uint FadingBit = 1u << 6;
 

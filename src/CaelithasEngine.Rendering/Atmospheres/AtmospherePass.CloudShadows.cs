@@ -209,7 +209,10 @@ internal sealed unsafe partial class AtmospherePass
         public float4 Sun;
         public float4 Fade;
         public ulong SunThrough;
-        public ulong Pad;
+
+        // Not the clouds': the View's terrains' liquid (TerrainWater), in what would be padding, so the constants stay as
+        // large.
+        public ulong TerrainWater;
     }
 
     // clouds.slang's ShadowJob, byte for byte.

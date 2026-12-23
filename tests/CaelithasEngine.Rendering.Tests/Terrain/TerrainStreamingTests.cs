@@ -46,15 +46,22 @@ public sealed class TerrainStreamingTests
         }
     }
 
-    [Fact]
-    public void Streaming_draws_only_resident_Nodes_integrates_at_most_8_per_Frame_and_settles_on_the_error_target()
+    // Three seas: the terrain's own, one over all the ground, where every Node shows the sea alone, and one under all of
+    // it, where none has liquid.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(20_000)]
+    [InlineData(-20_000)]
+    public void Streaming_draws_only_resident_Nodes_integrates_at_most_8_per_Frame_and_settles_on_the_error_target(double sea)
     {
-        var surface = Surface();
+        var surface = new SeaSurface(Surface(), sea);
         var uploads = new RecordingUploads();
         var options = new TerrainOptions { PixelError = 3 };
         using var pool = Pool();
         using var streamer = new TerrainStreamer(surface, options, uploads, pool, new FakeTimeProvider());
-        var eye = Eye(new double3(0.3, 0.8, 0.5), altitude: 1500, pitch: -0.2);
+        var direction = new double3(0.3, 0.8, 0.5);
+        var ground = surface.Sample(Normalize(direction)).Height;
+        var eye = Eye(direction, altitude: 1500 + Math.Max(sea - ground, 0), pitch: -0.2);
 
         var settled = 0;
         var frames = 0;
@@ -83,7 +90,7 @@ public sealed class TerrainStreamingTests
         Assert.Equal(options.PixelError, error);
         foreach (var node in drawn)
         {
-            var bounds = CubeSphere.Bounds(node.Node, Radius, surface.Bounds(node.Node));
+            var bounds = Seen(node.Node);
             var reach = detail.Reach(surface, node.Node.Level);
             Assert.True(
                 bounds.DistanceTo(eye.Position) >= reach || node.CoarserEdges != NodeEdges.None || node.Node.Level == finest,
@@ -92,10 +99,71 @@ public sealed class TerrainStreamingTests
 
         // As deep as selection by error alone goes in view: demoting Nodes out of view does not hold back those in it.
         var deepest = new DetailSelector(8192).Select(surface, detail).ToArray()
-            .Where(n => InView(eye, CubeSphere.Bounds(n.Node, Radius, surface.Bounds(n.Node))))
+            .Where(n => InView(eye, Seen(n.Node)))
             .Max(n => n.Node.Level);
         Assert.Equal(deepest, drawn.Max(n => n.Node.Level));
+        if (sea != 0)
+        {
+            Assert.All(drawn, node => Assert.Equal((sea < 0, sea > 0), (node.Ground, node.Liquid)));
+        }
+
         TestContext.Current.TestOutputHelper?.WriteLine($"{frames} Frames, {streamer.Stats}, deepest level {deepest}");
+        if (sea > 0)
+        {
+            // From under the sea, and once it is hidden, only the ground shows, judged as if there were no sea.
+            var under = Eye(direction, altitude: 1500, pitch: -0.2);
+            AssertGroundOnly(under);
+            streamer.LiquidVisible = false;
+            AssertGroundOnly(eye);
+
+            // One selector serving Views above and under the level in turn selects what a fresh one does for each.
+            var shared = new DetailSelector(8192);
+            foreach (var each in (DetailView[])[detail, under.Detail(3, 20), detail, under.Detail(3, 20), detail with { IgnoresLiquid = true }])
+            {
+                Assert.Equal(new DetailSelector(8192).Select(surface, each).ToArray(), shared.Select(surface, each).ToArray());
+            }
+        }
+
+        void AssertGroundOnly(in TerrainEye from)
+        {
+            streamer.BeginFrame();
+            var seen = streamer.Select(from).ToArray();
+            streamer.EndFrame();
+            Assert.NotEmpty(seen);
+            Assert.All(seen, node => Assert.Equal((true, false), (node.Ground, node.Liquid)));
+            var view = streamer.Detail(from);
+            Assert.Equal(view.FinestLevel(new SeaSurface(Surface(), double.NegativeInfinity)), view.FinestLevel(surface));
+        }
+
+        // A Node's sphere around what shows of it: the higher of its ground and the sea.
+        NodeBounds Seen(NodeId node)
+        {
+            var heights = surface.Bounds(node);
+            return CubeSphere.Bounds(node, Radius, new HeightRange(Math.Max(heights.Min, sea), Math.Max(heights.Max, sea)));
+        }
+    }
+
+    // Up a river, a Node's own level may stand above an eye that is above the liquid where it stands.
+    [Fact]
+    public void Liquid_that_rises_above_the_eye_ahead_of_it_still_draws()
+    {
+        var direction = Normalize(new double3(0.3, 0.8, 0.5));
+        var surface = new SeaSurface(Surface(), 20_000, direction, grade: 0.05);
+        using var pool = Pool();
+        using var streamer = new TerrainStreamer(surface, new TerrainOptions { PixelError = 3 }, new RecordingUploads(), pool, new FakeTimeProvider());
+        var altitude = 20_050.0;
+        var eye = Eye(direction, altitude - surface.Sample(direction).Height, pitch: 0);
+        TerrainNode[] drawn = [];
+        Eventually.Until(
+            () =>
+            {
+                streamer.BeginFrame();
+                drawn = streamer.Select(eye).ToArray();
+                streamer.EndFrame();
+                return drawn.Any(node => surface.SampleLiquid(CubeSphere.LatticeDirection(node.Node, 0, 0, 1)).Level > altitude);
+            },
+            "a Node whose liquid stands above the eye");
+        Assert.All(drawn, node => Assert.Equal((false, true), (node.Ground, node.Liquid)));
     }
 
     [Fact]
@@ -352,6 +420,8 @@ public sealed class TerrainStreamingTests
 
         public LiquidSample SampleLiquid(double3 direction) => inner.SampleLiquid(direction);
 
+        public HeightRange LiquidBounds(NodeId node) => inner.LiquidBounds(node);
+
         public void BuildLiquid(NodeId node, Span<LiquidSample> samples) => inner.BuildLiquid(node, samples);
 
         public void Build(NodeId node, SurfaceChunk chunk)
@@ -396,6 +466,8 @@ public sealed class TerrainStreamingTests
         public SurfaceSample Sample(double3 direction) => inner.Sample(direction);
 
         public LiquidSample SampleLiquid(double3 direction) => inner.SampleLiquid(direction);
+
+        public HeightRange LiquidBounds(NodeId node) => inner.LiquidBounds(node);
 
         public void BuildLiquid(NodeId node, Span<LiquidSample> samples) => inner.BuildLiquid(node, samples);
 

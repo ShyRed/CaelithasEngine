@@ -1,0 +1,483 @@
+// Liquid on a terrain (CaelithasEngine.Rendering.Terrain.TerrainDraw, TerrainDraw.Water.cs): the terrain's own Nodes
+// drawn a second time, lifted from the ground to the liquid's level, into the depth pre-pass after the ground and then
+// shaded with depth EQUAL. The shoreline is where the two surfaces cross, tested per pixel by depth. Opaque: the sea
+// floor's colour comes from the ground's own rules at the depth below, not from the pixel behind. docs/design/water.md
+// gives the reasons. Lit by a Shading Preset's model, as terrain.slang is: compiled once per preset, linked with the
+// preset's module.
+
+#include "instances.slang"
+#include "shadows.slang"
+#include "materials.slang"
+#include "noise.slang"
+import shading;
+#include "ambient.slang"
+#include "terrain-nodes.slang"
+
+extern struct ShadingModel : IShadingModel;
+
+// The Shading Preset's index (ShadingPreset.Index), which the pre-pass writes into its material byte.
+[[vk::constant_id(0)]] const uint Preset = 0;
+static const uint PresetAnime = 1;
+
+static const uint WaveCount = 16;            // TerrainWater.Waves
+static const uint NoRow = 0xFFFFFFFFu;
+
+// One terrain's liquid in one View: TerrainWater. What one Node's liquid is made of comes with its record instead: its
+// layers' four values are the absorption per metre and the refractive index, as float bits, its sward's the
+// back-scatter per metre and the level.
+struct TerrainWater
+{
+    float* depths;       // per Tile Pool slot 67 x 67: how far the level lies above the ground, metres; below 0 on dry
+                         // ground, under NoLiquid where there is none
+    uint shoreRow;       // the TerrainMaterial's Shore layer, the sea floor's colour near the surface; NoRow for the
+                         // stand-in colours
+    float slope;         // each wave's steepest slope, before its lean takes from it
+    float4 foam;         // xyz: the eye in cells of the foam's noise, less whole periods, body axes; w: cells per metre
+    float4 sward;        // rgb: the ground's colour above the shore; w: 1 with one
+    float4 swash;        // x: the shoreline's slow in and out, -1 to 1; yzw: how far the fine ripples have drifted, cells
+    float4 waves[WaveCount]; // xyz: the wave's vector in body axes, radians per metre; w: its phase at the eye
+};
+
+// An art choice: Anime's flat tones take this share of the kind's back-scatter, which gives the default water the deep
+// tones of a clear open sea. Photoreal draws the kind as it is.
+static const float AnimeScatter = 1.0 / 6.0;
+
+static const float NoLiquid = -1e30;
+static const float3 Luma = float3(0.2126, 0.7152, 0.0722);
+
+// The waves' share of the slopes that never fades into shape: ripples finer than the finest wave, as slope variance.
+static const float FinestVariance = 0.004;
+// What of it Photoreal shows as shape close to the eye (fineRipples).
+static const float FineVariance = 0.0034;
+// How far the reflections' mean ray leans up from the mirror's towards the horizon, per GGX alpha: the facets that can be
+// seen there face the eye, and meet the sky about 14 degrees up at a light breeze's roughness.
+static const float ReflectionLift = 1.87;
+// The water's last centimetres, over which its ripples and reflection fade so it ends in its floor's colour.
+static const float ShoreFade = 0.08;
+static const uint FoamPeriod = 1024u;        // TerrainWater.FoamPeriod
+static const float3 FoamColour = float3(0.50, 0.52, 0.53);
+static const float FoamWidth = 0.8;          // metres of beach
+static const uint3 FoamKey = uint3(0x5EA15EA1u, 0x0F0A3u, 0x7A5C3u);
+
+struct WaterVertex
+{
+    float4 position;
+    float3 viewPosition;
+    float3 relative;
+    float3 up;
+    float depth;
+    float slope;
+};
+
+TerrainWater* waterOf(NodeRecord node)
+{
+    return (TerrainWater*)view->terrainWater + uint(node.morph.w);
+}
+
+float depthAt(float* depths, uint tile, int i, int j)
+{
+    // A sum of non-negative terms: see sampleAt.
+    return depths[tile + uint((j + 1) * int(Stride) + i + 1)];
+}
+
+float3 upOf(TileSample s)
+{
+    return normalize(s.high + lowOf(s) * model1.w);
+}
+
+// The floor's steepness at a sample: the tangent of the angle between its normal and the way up.
+float steepnessOf(TileSample s, float3 up)
+{
+    float c = clamp(dot(decodeNormal(s.normal), up), 0.05, 1.0);
+    return sqrt(max(1.0 - (c * c), 0.0)) / c;
+}
+
+// The ground's vertex (nodeVertex) lifted by its depth, both morphed alike, so the liquid's surface and the ground cross
+// exactly where the drawn depth is 0, at every moment of a morph. Every entry point places its vertex here.
+WaterVertex placedWater(uint vertex, uint instance, bool last)
+{
+    NodeRecord node = nodes[instance];
+    NodeVertex place = nodeVertex(node, vertex, last);
+    float* depths = waterOf(node)->depths;
+    uint tile = node.info.x * Stride * Stride;
+    float own = depthAt(depths, tile, place.i, place.j);
+    float a = depthAt(depths, tile, place.i - place.di, place.j - place.dj);
+    float b = depthAt(depths, tile, place.i + place.di, place.j + place.dj);
+    float3 up = upOf(place.own);
+    float3 upA = upOf(place.a);
+    float3 upB = upOf(place.b);
+    float3 lift = up * own;
+    WaterVertex o;
+    o.depth = own;
+    o.slope = steepnessOf(place.own, up);
+    if ((place.di | place.dj) != 0 && place.k != 0.0)
+    {
+        lift += (((upA * a) + (upB * b)) * 0.5 - lift) * place.k;
+        o.depth += (((a + b) * 0.5) - own) * place.k;
+        o.slope += (((steepnessOf(place.a, upA) + steepnessOf(place.b, upB)) * 0.5) - o.slope) * place.k;
+    }
+
+    float3 p = place.p + lift;
+    if (place.skirt)
+    {
+        p -= up * node.morph.z;
+    }
+
+    o.position = placedClip(place.motion, p, last, o.viewPosition);
+    o.relative = p;
+    o.up = up;
+    // A sample without liquid has no surface to join: its triangles are dropped, as a NaN position drops them.
+    if (min(own, min(a, b)) < NoLiquid)
+    {
+        o.position = float4(asfloat(0x7FC00000u));
+        o.depth = 0.0;
+    }
+
+    return o;
+}
+
+struct WaterPrepassOut
+{
+    float4 position : SV_Position;
+    float3 normal : NORMAL;
+    centroid float3 now : NOW;
+    centroid float3 before : BEFORE;
+};
+
+[shader("vertex")]
+WaterPrepassOut waterPrepassVertex(uint vertex : SV_VertexID, uint instance : SV_InstanceID)
+{
+    WaterVertex w = placedWater(vertex, instance, false);
+    WaterPrepassOut o;
+    o.position = w.position;
+    o.normal = toView(turned(w.up));
+    o.now = w.position.xyw;
+    o.before = terrainStill(nodes[instance]) ? w.position.xyw : placedWater(vertex, instance, true).position.xyw;
+    return o;
+}
+
+// The pre-pass: the level's own normal, as the ripples are no shape GTAO or a line should follow, and their roughness.
+[shader("fragment")]
+PrepassOut waterPrepass(WaterPrepassOut input)
+{
+    return prepassOf(normalize(input.normal), 0.36, Preset | (SurfaceWater << 2), motionOf(input.now, input.before));
+}
+
+struct WaterOut
+{
+    float4 position : SV_Position;
+    float3 viewPosition : POSITION;
+    float3 relative : TEXCOORD0;      // the point from the eye in body axes, metres
+    float3 up : TEXCOORD1;            // body axes
+    float2 floorOf : TEXCOORD2;       // x: the depth, metres; y: the floor's steepness
+    nointerpolation float4 absorption : ABSORPTION; // rgb per metre; w: the refractive index
+    nointerpolation float4 backscatter : BACKSCATTER; // rgb per metre; w: the level
+    nointerpolation uint terrain : TERRAIN;
+};
+
+[shader("vertex")]
+WaterOut waterVertex(uint vertex : SV_VertexID, uint instance : SV_InstanceID)
+{
+    WaterVertex w = placedWater(vertex, instance, false);
+    NodeRecord node = nodes[instance];
+    WaterOut o;
+    o.position = w.position;
+    o.viewPosition = w.viewPosition;
+    o.relative = w.relative;
+    o.up = w.up;
+    o.floorOf = float2(w.depth, w.slope);
+    o.absorption = asfloat(node.layers);
+    o.backscatter = node.sward;
+    o.terrain = uint(node.morph.w);
+    return o;
+}
+
+// The dry ground's colour at a height above the radius, as terrain.slang's layers average out there: the sea floor's.
+float3 floorColour(TerrainWater* w, float height, float steepness)
+{
+    if (w->shoreRow == NoRow)
+    {
+        return groundAlbedo(height, rsqrt(1.0 + (steepness * steepness)));
+    }
+
+    MaterialRecord shore = ((MaterialRecord*)view->materials)[w->shoreRow];
+    float3 colour = shore.baseColor.rgb * sampleSlotLevel(shore.baseColorNormal & 0xFFFFu, float2(0.5, 0.5), 16.0, 1.0).rgb;
+    colour = lerp(colour, w->sward.rgb, smoothstep(4.0, 40.0, height) * w->sward.w);
+    return lerp(float3(0.10, 0.11, 0.10), colour, smoothstep(-30.0, 0.0, height));
+}
+
+// The liquid's body and its floor as one diffuse colour seen from above, for light that goes down and comes back up over
+// path metres: what the liquid scatters back, and what is left of the floor's light (Maritorena, Morel and Gentili
+// 1994's shape). 0.33 b / (a + b) is deep water's reflectance below its surface; what leaves through the surface is
+// 0.51 R / (1 - 0.48 R).
+float3 bodyColour(float3 absorption, float3 backscatter, float3 ground, float path)
+{
+    float3 lost = absorption + backscatter;
+    float3 deep = 0.33 * backscatter / max(lost, float3(1e-6, 1e-6, 1e-6));
+    float3 below = deep + ((ground - deep) * exp(-lost * path));
+    return 0.51 * below / (1.0 - (0.48 * below));
+}
+
+// A step from 0 to 1 at edge, a pixel wide.
+float flatStep(float edge, float x)
+{
+    float width = max(fwidth(x), 1e-5);
+    return smoothstep(edge - width, edge + width, x);
+}
+
+// Noise fixed to the body at a point in cells, faded out as a pixel grows to a cell.
+float foamNoise(uint3 key, float3 at, uint period, float cells)
+{
+    float shown = 1.0 - smoothstep(0.25, 0.7, cells);
+    float3 gradient;
+    return shown <= 0.0 ? 0.0 : gradientNoisePeriodic(key, at, uint3(period, period, period), gradient) * shown;
+}
+
+// How much of a pixel the foam along the shoreline covers: thick at the water's edge, thinning over FoamWidth of beach
+// into patches and flecks where the noise lets it, the whole breathing in and out. beach: metres of beach from the
+// shoreline, and how many of them a pixel spans; past a few pixels only the mean cover is left.
+float foamAt(TerrainWater* w, float3 relative, float beach, float span)
+{
+    if (beach > (3.0 * FoamWidth) + span)
+    {
+        return 0.0;
+    }
+
+    float3 at = w->foam.xyz + (relative * w->foam.w);
+    float cells = span * w->foam.w;
+    float coarse = foamNoise(FoamKey, at, FoamPeriod, cells);
+    float middle = foamNoise(FoamKey.yzx, at * 4.0, 4u * FoamPeriod, cells * 4.0);
+    float fine = foamNoise(FoamKey.zxy, at * 16.0, 16u * FoamPeriod, cells * 16.0);
+    float width = FoamWidth * (1.0 + (0.25 * w->swash.x) + (1.3 * coarse));
+    float thick = 1.0 - (beach / max(width, 0.15));
+    float near = smoothstep(0.0, 0.55, thick - 0.25 + (0.9 * middle) + (0.6 * fine));
+    float far = saturate(0.5 * FoamWidth / span) * (1.0 - smoothstep(0.5, 1.0, beach / span));
+    return lerp(near, far, smoothstep(0.3, 1.2, span / FoamWidth));
+}
+
+// How ripples too fine for the plane waves lean the level at a point near the eye: three octaves of noise, 20 to 5 cm,
+// each two sheets drifting apart, so they shimmer rather than slide. They break the waves' long straight crests, which
+// would draw a grid of streaks through the sun's sparkles. across: a pixel's width in metres; shownVariance: the slope
+// variance that shows as shape and so is no roughness.
+float3 fineRipples(TerrainWater* w, float3 relative, float3 up, float across, out float shownVariance)
+{
+    static const float Sheets = 1.98; // the slope variance of two sheets along a surface, by Monte Carlo
+    float3 sum = float3(0.0, 0.0, 0.0);
+    shownVariance = 0.0;
+    for (uint octave = 0; octave < 3; octave++)
+    {
+        uint times = 4u << octave;
+        float shown = 1.0 - smoothstep(0.12, 0.4, across * w->foam.w * float(times));
+        if (shown > 0.0)
+        {
+            float3 at = (w->foam.xyz + (relative * w->foam.w)) * float(times);
+            float3 drift = w->swash.yzw * float(1u << octave);
+            uint3 period = uint3(FoamPeriod * times, FoamPeriod * times, FoamPeriod * times);
+            float3 a;
+            float3 b;
+            gradientNoisePeriodic(FoamKey.zyx + octave, at + drift, period, a);
+            gradientNoisePeriodic(FoamKey.yxz + octave, at - drift.yzx, period, b);
+            sum += (a + b) * shown;
+            shownVariance += (FineVariance / 3.0) * shown * shown;
+        }
+    }
+
+    return (sum - (up * dot(sum, up))) * sqrt(FineVariance / (3.0 * Sheets));
+}
+
+// Anime's sky for its sea: the clear sky seen in a direction, with the clouds over it as the harmonics tell them, whose
+// smoothness its flat tones were approved with. The sky's image holds none, the harmonics do
+// (docs/design/sky-ambient.md), so upwards the mean sky is known with and without them. Clouds are grey, so the blue left
+// in that mean is the share of clear sky between them, and what else is in it is their light; without enough blue to tell,
+// as at dusk, all of it counts as theirs. Sideways the harmonics give how bright the clouds low on that side are, once the
+// half that is ground is taken out, but not their hue, which the ground's own colours.
+float3 cloudedSky(AmbientLight* a, float3 clear, float3 seen)
+{
+    static const float3 Zenith = float3(0.0, 0.0, 1.0);
+    float3 whole = shWhite(a->sh, Zenith);
+    float3 open = skyLightAt(a, Zenith, 1.0);
+    float blue = open.b - open.r;
+    float least = 0.05 * (open.r + open.g + open.b);
+    float share = saturate(((whole.b - whole.r) * blue) / max((blue * blue) + (least * least), 1e-12));
+    float3 clouds = max(whole - (open * share), 0.0);
+    float light = dot(clouds, Luma);
+
+    float3 level = float3(normalize(seen.xy + float2(1e-6, 0.0)), 0.0);
+    float3 side = (2.0 * (shWhite(a->sh, level) - (skyLightAt(a, level, 1.0) * share))) - (a->ground.rgb * (1.0 - share));
+    float low = max(dot(side, Luma), 0.0);
+    return (clear * share) + (clouds * (lerp(low, light, saturate(seen.z)) / max(light, 1e-6)));
+}
+
+[shader("fragment")]
+float4 waterFragment(WaterOut input) : SV_Target
+{
+    TerrainWater* w = (TerrainWater*)view->terrainWater + input.terrain;
+    float depth = max(input.floorOf.x, 0.0);
+    float steepness = max(input.floorOf.y, 0.02);
+    float distance = max(length(input.relative), 1e-3);
+    float3 toEye = -input.relative / distance;
+    float3 up = normalize(input.up);
+    float facing = max(dot(up, toEye), 1e-3);
+    float beach = depth / steepness;
+    float span = max(fwidth(input.floorOf.x) / steepness, 1e-4);
+    float shore = smoothstep(0.0, ShoreFade, depth);
+
+    // A pixel on the level: this wide across the view, and this long along it. From the distance and the view's lean, not
+    // from screen derivatives, which are constant over a triangle and would show the far grid's facets.
+    float across = distance * (view->projection.w / view->projection.y);
+    float along = across / max(facing, 0.01);
+    float3 away = toEye - (up * facing);
+    float3 alongWay = away / max(length(away), 1e-4);
+    float3 acrossWay = cross(up, alongWay);
+
+    // The ripples: plane waves in the body's axes, each cut by the level's surface. One nearly square to the surface would
+    // show as long false waves, so its lean takes it out. One finer than a pixel turns into roughness, well before half a
+    // wave a pixel. A slow noise bends the crests, which plane waves would draw as straight lines to the horizon; a crest
+    // ends within a few waves, so it counts as Crest of its number along itself too.
+    static const float Crest = 0.3;
+    float3 bend;
+    gradientNoisePeriodic(FoamKey, (w->foam.xyz + (input.relative * w->foam.w)) * 0.125, uint3(FoamPeriod / 8u, FoamPeriod / 8u, FoamPeriod / 8u), bend);
+    float3 ripples = float3(0.0, 0.0, 0.0);
+    float hidden = FinestVariance;
+    float3 crook = float3(0.0, 0.0, 0.0);
+    if (Preset != PresetAnime)
+    {
+        float shownVariance;
+        ripples = fineRipples(w, input.relative, up, along, shownVariance);
+        hidden -= shownVariance;
+
+        // Close up the crests also crook within a metre. By the width across: by the length along, they draw a grid again from
+        // some 10 m on, and TAA holds what a pixel then misses.
+        float crooked = 1.0 - smoothstep(0.1, 0.4, across * w->foam.w);
+        if (crooked > 0.0)
+        {
+            gradientNoisePeriodic(FoamKey.zxy, w->foam.xyz + (input.relative * w->foam.w), uint3(FoamPeriod, FoamPeriod, FoamPeriod), crook);
+            crook *= crooked;
+        }
+    }
+
+    for (uint n = 0; n < WaveCount; n++)
+    {
+        float4 wave = w->waves[n];
+        float3 flat = wave.xyz - (up * dot(wave.xyz, up));
+        float share = dot(flat, flat) / dot(wave.xyz, wave.xyz);
+        float number = sqrt(dot(flat, flat));
+        float footprint = ((max(abs(dot(flat, alongWay)), Crest * number) * along) + (abs(dot(flat, acrossWay)) * across)) * (0.5 / Pi);
+        float shown = 1.0 - smoothstep(0.16, 0.5, footprint);
+        float slope = w->slope * share;
+        ripples += flat * (rsqrt(max(dot(flat, flat), 1e-12)) * slope * shown * cos(dot(wave.xyz, input.relative) + wave.w + (dot((1.8 * bend) + (1.4 * crook), wave.zxy) * rsqrt(dot(wave.xyz, wave.xyz)))));
+        hidden += 0.5 * slope * slope * (1.0 - (shown * shown));
+    }
+
+    float alpha = sqrt(hidden);
+    float roughness = sqrt(alpha);
+    float3 bent = normalize(up - (ripples * shore));
+    // A slope that faces away is hidden behind the one before it: the eye sees that one's crest.
+    bent = normalize(bent + (toEye * max(0.02 - dot(bent, toEye), 0.0)));
+
+    float foam = foamAt(w, input.relative, beach, span);
+
+    // Light comes down at about 45 degrees and goes up to the eye bent by the surface.
+    float index = max(input.absorption.w, 1.0);
+    float sinBelow = sqrt(1.0 - (facing * facing)) / index;
+    float path = depth * (1.18 + rsqrt(1.0 - (sinBelow * sinBelow)));
+    float height = input.backscatter.w - depth;
+    float3 ground = floorColour(w, height, steepness);
+    float3 body;
+    if (Preset == PresetAnime)
+    {
+        // Three flat tones by depth, with an edge a pixel wide between them.
+        float3 scatter = input.backscatter.rgb * AnimeScatter;
+        float3 shallow = bodyColour(input.absorption.rgb, scatter, ground, 0.8);
+        float3 middle = bodyColour(input.absorption.rgb, scatter, ground, 7.0);
+        float3 deep = bodyColour(input.absorption.rgb, scatter, ground, 60.0);
+        body = lerp(lerp(shallow, middle, flatStep(1.2, depth)), deep, flatStep(6.0, depth));
+        foam = flatStep(0.45, foam);
+    }
+    else
+    {
+        body = bodyColour(input.absorption.rgb, input.backscatter.rgb, ground, path);
+    }
+
+    float3 viewUp = normalize(toView(turned(up)));
+    float3 normal = normalize(toView(turned(bent)));
+    float f0 = (index - 1.0) / (index + 1.0);
+    f0 *= f0;
+    SurfaceData s;
+    s.normal = normal;
+    s.toEye = normalize(-input.viewPosition);
+    s.baseColor = lerp(body, FoamColour, foam);
+    s.diffuseColor = s.baseColor;
+    s.f0 = float3(f0, f0, f0);
+    s.metallic = 0.0;
+    s.perceptualRoughness = lerp(max(roughness, MinPerceptualRoughness), 1.0, foam);
+    s.occlusion = 1.0;
+    s.threshold = 1.0;
+    s.rim = 0.0;
+    s.highlight = 1.0 - foam;
+    s.transmission = float3(0.0, 0.0, 0.0);
+    s.emitted = float3(0.0, 0.0, 0.0);
+
+    LightSample first;
+    LightSample second;
+    float visibility = sunLight(view->shadow, input.viewPosition, viewUp) * contactAt(view, input.position);
+    lightsAt(view, visibility, input.viewPosition, first, second);
+    AmbientSample ambient = ambientAt(view, s, input.viewPosition, viewUp);
+
+    // The sky along the mean reflected ray of the facets that can be seen, never below the horizon: the mirror ray would
+    // half read the ground's light there.
+    float3 mirror = reflect(-s.toEye, normal);
+    float3 local = toLocal(view, mirror);
+    float rise = max(dot(mirror, viewUp), 0.0);
+    float lift = ReflectionLift * alpha;
+    float3 seen = normalize(float3(local.xy, sqrt((rise * rise) + (lift * lift))));
+    float3 sky = skyLightAt(view->ambient, seen, s.perceptualRoughness);
+    if (view->ambient->ground.w > 0.0)
+    {
+        if (Preset == PresetAnime)
+        {
+            // As bright as its sky makes it, but as blue as the sky between the clouds.
+            sky *= dot(cloudedSky(view->ambient, sky, seen), Luma) / max(dot(sky, Luma), 1e-6);
+        }
+        else
+        {
+            // The sky's image holds no clouds: what they change of it comes from the directions the clouds pass traces.
+            sky = max(sky + cloudChange(view->ambient, seen), 0.0);
+        }
+    }
+
+    ambient.radiance = sky;
+
+    float3 lit;
+    if (Preset == PresetAnime)
+    {
+        // The tones stay flat: the ripples only shape the highlight's sparkles and the edges of the sky's tint, which comes
+        // in two steps. The preset's own ambient has no reflection.
+        SurfaceData flat = s;
+        flat.normal = viewUp;
+        flat.highlight = 0.0;
+        float3 tone = lightSurface<ShadingModel>(flat, first, second, ambient, view->materials);
+        float3 whole = lightSurface<ShadingModel>(s, first, second, ambient, view->materials);
+        float3 sparkle = max(whole - tone, 0.0) * smoothstep(0.05, 0.02, hidden) * flatStep(0.5, whole.g / max(first.color.g, 1e-6));
+        float grazing = pow5(1.0 - saturate(facing + (0.6 * dot(ripples, toEye))));
+        float tint = (0.10 + (0.22 * flatStep(0.25, grazing)) + (0.22 * flatStep(0.62, grazing))) * (1.0 - foam) * shore;
+        lit = lerp(tone, sky, tint) + sparkle;
+    }
+    else
+    {
+        lit = lightSurface<ShadingModel>(s, first, second, ambient, view->materials);
+        if (shore < 1.0)
+        {
+            // The last centimetres: a wet film over the floor, so no hard edge ends the liquid.
+            SurfaceData film = s;
+            film.normal = viewUp;
+            film.baseColor = lerp(ground, FoamColour, foam);
+            film.diffuseColor = film.baseColor;
+            film.f0 = float3(0.04, 0.04, 0.04);
+            film.perceptualRoughness = 1.0;
+            lit = lerp(lightSurface<ShadingModel>(film, first, second, ambientAt(view, film, input.viewPosition, viewUp), view->materials), lit, shore);
+        }
+    }
+
+    return stored(lit);
+}

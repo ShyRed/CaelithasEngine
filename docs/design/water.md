@@ -1,6 +1,6 @@
 # Water
 
-Status: the liquid seam and the terrain's sea level built (Worlds slice W1a); the rest designed, not built (M4's boat may need it first; rivers and lakes come with the Worlds phase, [roadmap.md](roadmap.md)) · Moved from [rendering.md](rendering.md) · Packages: `CaelithasEngine.Universe` (`ISurface.SampleLiquid`, `BuildLiquid`, `LiquidSample`, `LiquidKind`), `CaelithasEngine.Rendering` (drawing), `CaelithasEngine.Procedural` (sea level, `RiverField`, wave sum)
+Status: the liquid seam and the terrain's sea level (Worlds slice W1a) and the sea's drawing (W1b) built; waves, lakes, rivers and underwater designed, not built (M4's boat may need it first; rivers and lakes come with the Worlds phase, [roadmap.md](roadmap.md)) · Moved from [rendering.md](rendering.md) · Packages: `CaelithasEngine.Universe` (`ISurface.SampleLiquid`, `BuildLiquid`, `LiquidSample`, `LiquidKind`), `CaelithasEngine.Rendering` (drawing), `CaelithasEngine.Procedural` (sea level, `RiverField`, wave sum)
 
 Water comes from the body's `ISurface` liquid layer (sea level and water bodies, [universe.md](universe.md)), so rendering, buoyancy and audio read one source.
 
@@ -14,11 +14,11 @@ Water comes from the body's `ISurface` liquid layer (sea level and water bodies,
 | Wind for waves | Smoothed wind, fetch and storm age from Weather ([climate-and-weather.md](climate-and-weather.md)) | One source for sky, foliage and sea |
 | Shoreline | Only the crossing of terrain height and liquid level | No separate coast mesh to disagree with collision |
 | Tides | Equilibrium tide from Rails plus a per-coast amplification; off by default | Cheap and deterministic; most games do not want them |
-| Liquid Kind | `LiquidKind` carries density, viscosity, refractive index, absorption and freezing point from the start; only `LiquidKind.Water` is built in v1. A game sets its own values | Alien presets later need no new seam |
+| Liquid Kind | `LiquidKind` carries density, viscosity, refractive index, absorption, back-scatter and freezing point from the start; only `LiquidKind.Water` is built in v1. A game sets its own values | Alien presets later need no new seam |
 | Rivers | From the River Network through `RiverField`, with a sloped level profile, not one level | Rivers fall downstream; a flat level floods the banks ([planet-bake.md](planet-bake.md)) |
 | Ice | Lake ice is walkable in v1; sea ice is visual | Walking needs collision, sea ice would need drift |
 
-Research: [planet-water-bodies.md](../research/planet-water-bodies.md), [erosion-and-hydrology.md](../research/erosion-and-hydrology.md).
+Research: [planet-water-bodies.md](../research/planet-water-bodies.md), [erosion-and-hydrology.md](../research/erosion-and-hydrology.md), [sea-drawing.md](../research/sea-drawing.md).
 
 ## The liquid seam
 
@@ -26,11 +26,27 @@ Research: [planet-water-bodies.md](../research/planet-water-bodies.md), [erosion
 
 - **Bits are equal by definition.** The default Node query asks the point query at each lattice direction, which every Node and face already gives the same bits. A Surface with a river index overrides it and keeps the bits: it considers each sample's nearest river, border included, and breaks ties by id. Levels stay doubles, since as floats the two would agree only after rounding.
 - **The level goes on under dry land.** Liquid shows where the level is above the ground, and a consumer finds that crossing only if it knows the level on both sides. So a kind alone doesn't mean wet; `DepthAt(height) > 0` does.
-- **No liquid is a level of negative infinity,** and `default`. Comparing, depth and "the higher of ground and liquid" need no special case. Blending levels does: once lakes and rivers end somewhere past their banks, a coarse Node can hold a sample without liquid beside a wet one, and the drawer takes the wet neighbour's level.
+- **No liquid is a level of negative infinity,** and `default`. Comparing, depth and "the higher of ground and liquid" need no special case. Blending levels does: once lakes and rivers end somewhere past their banks, a coarse Node can hold a sample without liquid beside a wet one, and the drawer leaves out a triangle with such a corner.
 - **A Surface says nothing and is dry.** Both queries have defaults, so a game's own Surface keeps compiling. One that wraps another has to forward both.
-- **`Bounds` holds the ground only,** so over a deep ocean the liquid stands outside a Node's bounding sphere. Drawing it needs bounds of its own before a Node is built ([#356](https://github.com/ShyRed/CaelithasEngine/issues/356)).
+- **`Bounds` holds the ground only; `LiquidBounds(node)` holds the levels.** Over a deep ocean the liquid stands kilometres above the ground's sphere. The default asks nine points of the Node, exact for one sea and for none; a Surface whose levels differ from place to place writes its own.
+- **Selection judges a Node by what shows:** the higher of its ground and its liquid, or the ground alone once the eye is under the liquid or the liquid isn't drawn (`DetailView.IgnoresLiquid`).
 - **The kind comes with each sample,** so one body may hold two liquids.
-- **`LiquidKind.Water`** is pure water at 15 °C; sources are in its remarks. Sea water is `Water with { Density = 1_025, FreezingPoint = 271.35 }`.
+- **`LiquidKind.Water`** is pure water at 15 °C, except its back-scatter, a coast's with fine particles, chosen for the look at six times a clear open sea's (pure water looks violet); sources are in its remarks. Sea water is `Water with { Density = 1_025, FreezingPoint = 271.35 }`.
+
+## Drawing the sea
+
+`TerrainDraw.Water.cs`, `TerrainWater` and `engine/shaders/water.slang`. It draws whatever level and kind the seam gives; `TerrainInstance.LiquidVisible` turns it off for a game with water of its own.
+
+- **The terrain's Nodes, drawn again at the level.** Each vertex is the ground's own, morphed as the ground is and lifted by its depth. So ground and liquid cross where the drawn depth is 0 at every moment of a morph, and the depth test finds the shoreline per pixel. Clamping the ground's grid to the level would put the shore on triangle edges, and a separate ocean mesh knows only one level.
+- **Depths sit beside the Tile Pool's slots,** a float per sample, and only for a terrain that may be wet: `LiquidBounds` against `Bounds` on the six root Nodes when it is added. A dry one gets no buffer, no pipeline and no draw.
+- **A drowned Node** (all its ground under the level) doesn't draw or cast its ground while the eye is a metre or more above the level. From under it, only the ground draws. Its liquid takes every eighth row where the flat facets' sag stays under the level's own error.
+- **Opaque, in the depth pre-pass,** with normals, motion and the material `Water`. So GTAO, TAA and Hi-Z treat it as ground, and light under it costs nothing. The sea floor's colour is worked out from the ground's rules at the known depth, not read from the pixel behind, so there is no refraction yet.
+- **Colour by depth** is the liquid's absorption and back-scatter over the floor's colour (Maritorena, Morel and Gentili 1994), so it follows the Liquid Kind: Photoreal draws the kind as it is, and Anime takes a sixth of its back-scatter (`AnimeScatter`), an art choice for its deep tones.
+- **Ripples** are 16 plane waves in body axes at the speeds gravity gives them. Their steepness is a light breeze's (Cox and Munk) whatever the wind, until the waves of M4. A wave too fine for a pixel becomes roughness, so the horizon neither glitters nor mirrors. Endless straight waves draw a grid up close, so Photoreal bends their crests and adds three octaves of drifting noise, 20 to 5 cm long.
+- **The sky's reflection** is looked up along the mean ray of the facets that can be seen, some 14° up at the horizon. A mirror ray would half read the ground's light. The Sky-View Table holds no clouds, so Photoreal adds the clouds pass's change to the sky in three bands of height, seen through the air in front of the clouds ([sky-ambient.md](sky-ambient.md#sky-light)); single clouds don't show in the water. Anime keeps the clouds' share from the sky's harmonics, and takes that sky's brightness and the blue between its clouds.
+- **The shore** ends in a film a few centimetres deep over the floor's colour, with a line of foam 0.8 m of beach wide that breathes slowly.
+- **Anime** draws three flat tones by depth, a two-step sky tint, hard-edged foam and hard sparkles.
+- **The walker** (`GroundCamera`) stands on the higher of ground and liquid until M4 has swimming.
 
 ## Design
 
@@ -47,7 +63,8 @@ The depth pre-pass's normals and depth ([depth-prepass.md](depth-prepass.md)) ar
 
 - The Gameplay wave sum has golden values on Windows and Linux.
 - River levels never rise downstream, and a point inside a river reads the river's level at three Detail Levels.
-- Shoreline: the liquid crossing equals the height and level crossing (built, W1a, with the equality of Node and point).
+- Shoreline: the liquid crossing equals the height and level crossing (built, W1a, with the equality of Node and point). Drawn, it lies within a pixel of a CPU twin's crossing while Nodes morph, and the water's motion is the twin's (`MotionTests`).
+- Two goldens, `water-coast` and `water-coast-anime`; a body whose sea lies under all its ground draws no water.
 
 ## Open questions
 

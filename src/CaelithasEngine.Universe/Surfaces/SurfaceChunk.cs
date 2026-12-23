@@ -46,9 +46,79 @@ public sealed class SurfaceChunk
     private readonly float[] _heights = new float[TileLength];
     private readonly uint[] _normals = new uint[TileLength];
     private readonly double3[] _points = new double3[TileLength];
+    private float[] _depths = [];
+
+    // One Node's liquid on its way into the depths, once per thread that builds any: 180 KB, too much beside each buffer.
+    [ThreadStatic]
+    private static LiquidSample[]? _liquid;
 
     /// <summary>The Node this buffer holds.</summary>
     public NodeId Node { get; set; }
+
+    /// <summary>What the Node's liquid is made of, where it stands above the ground; null for a dry Node. Set by
+    /// <see cref="BuildLiquid"/>.</summary>
+    /// <remarks>A Node with two kinds has the first wet sample's.</remarks>
+    public LiquidKind? Liquid { get; private set; }
+
+    /// <summary>The level at that first wet sample, in metres above the Surface's radius.</summary>
+    public double LiquidLevel { get; private set; }
+
+    /// <summary>Whether all of the Node's ground lies under liquid, its edges included.</summary>
+    public bool Drowned { get; private set; }
+
+    /// <summary>How far the liquid's surface lies above the ground at each sample, in metres, border included: below 0 on
+    /// dry ground over a level, negative infinity without liquid. Only a wet Node, whose <see cref="Liquid"/> is set, has
+    /// any; it is empty otherwise.</summary>
+    public ReadOnlySpan<float> LiquidDepths => Liquid is null ? [] : _depths;
+
+    /// <summary>Works out the built Node's liquid from <paramref name="surface"/>, after
+    /// <see cref="ISurface.Build"/>.</summary>
+    /// <remarks>Reads <see cref="ISurface.BuildLiquid"/> only where <see cref="ISurface.LiquidBounds"/> lets liquid rise
+    /// above the ground. A buffer's and a thread's first wet Node allocate their tile; none after it does.</remarks>
+    public void BuildLiquid(ISurface surface)
+    {
+        ArgumentNullException.ThrowIfNull(surface);
+        Liquid = null;
+        LiquidLevel = double.NegativeInfinity;
+        Drowned = false;
+        if (!(surface.LiquidBounds(Node).Max > surface.Bounds(Node).Min))
+        {
+            return;
+        }
+
+        var liquid = _liquid ??= new LiquidSample[TileLength];
+        surface.BuildLiquid(Node, liquid);
+        if (_depths.Length == 0)
+        {
+            _depths = new float[TileLength];
+        }
+
+        var wet = 0;
+        for (var j = 0; j < Samples; j++)
+        {
+            for (var i = 0; i < Samples; i++)
+            {
+                ref readonly var sample = ref liquid[IndexOf(i, j)];
+                if (sample.Level > _heights[IndexOf(i, j)])
+                {
+                    wet++;
+                    if (Liquid is null)
+                    {
+                        (Liquid, LiquidLevel) = (sample.Kind, sample.Level);
+                    }
+                }
+            }
+        }
+
+        Drowned = wet == Samples * Samples;
+        for (var i = 0; i < TileLength; i++)
+        {
+            _depths[i] = (float)(liquid[i].Level - _heights[i]);
+        }
+
+        // Kinds belong to the Surface: a scratch must not keep them alive.
+        Array.Clear(liquid);
+    }
 
     /// <summary>The heights in metres above the Surface's radius, border included.</summary>
     public Span<float> Heights => _heights;

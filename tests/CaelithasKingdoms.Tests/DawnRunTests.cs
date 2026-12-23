@@ -122,7 +122,8 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
     // Frames there also count at most 8 million triangles and 2,000 indirect commands, shadows included. The counts
     // do not depend on the window's size: Detail Levels and the grass's thinning go by angle, and a smaller Hi-Z
     // pyramid only hides less. It first jumps out of the forest before anything settled, 2,700 m east of the Meadow stop,
-    // where no placed Node holds most of the forest's variants: --settle still ends there (#314).
+    // where no placed Node holds most of the forest's variants: --settle still ends there (#314). Before that it stands at
+    // the Coast stop, whose sea is kept for a person too.
     [Fact]
     public void Play_reaches_the_forest_and_keeps_to_the_draw_counts()
     {
@@ -130,12 +131,14 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
         Assert.True(File.Exists(pack), $"The forest needs the sample's cooked Pack at {pack}, as the morning does.");
 
         using var folder = new TemporaryFolder();
+        var coast = folder.Combine("out", "coast.png");
         var edge = folder.Combine("out", "edge.png");
         var inside = folder.Combine("out", "inside.png");
         var store = new InMemorySettingsStore { Text = Settings.Replace("\"Lavapipe\"", "\"Lavapipe\", \"Density\": 1", StringComparison.Ordinal) };
         string[] args =
         [
             "--expect-focus", "Play", "--press", "Key/Enter",
+            "--stop", "coast", "--settle", "--screenshot", coast,
             "--stop", "meadow", "--face", "90", "--advance", "2700", "--settle",
             "--stop", "edge", "--settle", "--screenshot", edge,
             "--stop", "interior", "--advance", "50", "--settle", "--screenshot", inside,
@@ -164,6 +167,7 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
 
         Assert.Equal(ExitCode.Passed, exitCode);
         Assert.Equal(0, renderer.Gpu.ValidationErrorCount);
+        Keep(coast, "coast");
         Keep(edge, "forest-edge");
         Keep(inside, "forest-inside");
 

@@ -47,7 +47,7 @@ Collision comes from the same samples as the visuals.
 
 ## Water
 
-Planned: oceans, lakes, rivers and underwater, from the body's liquid layer ([water.md](water.md)).
+The sea is built: the terrain's Nodes drawn again at the liquid's level, opaque, in both Shading Presets. Waves, lakes, rivers and underwater are planned. All come from the body's liquid layer ([water.md](water.md)).
 
 ## Atmosphere and Sky Objects
 

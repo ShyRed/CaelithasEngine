@@ -113,6 +113,7 @@ public sealed unsafe partial class Renderer : IDisposable
     private readonly CompiledShader _cloudsShader = null!;
     private readonly CompiledShader _cloudsNoiseShader = null!;
     private readonly CompiledShader[] _terrainShaders = null!;
+    private readonly CompiledShader[] _waterShaders = null!;
     private readonly CompiledShader[] _grassShaders = null!;
     private readonly CompiledShader _exposureShader = null!;
     private readonly CompiledShader _bloomShader = null!;
@@ -193,7 +194,7 @@ public sealed unsafe partial class Renderer : IDisposable
         var engineAssets = new EmbeddedAssetSource(typeof(Renderer).Assembly);
         assets.AddSource(engineAssets);
         var compiler = new ShaderCompiler([engineAssets], assets.Cache, logger);
-        var shaders = compiler.CompileAll([OutputPass.Shader, UiPass.Shader, ViewEdges.Shader, AtmospherePass.Shader, TerrainDraw.CullShader, AtmospherePass.SkyObjectsShader, ExposurePass.Shader, BloomPass.Shader, GlarePass.Shader, LocalExposurePass.Shader, ViewPass.CullShader, ViewPass.CompactShader, ViewPass.HiZShader, ImpostorBaker.BakeShader, ImpostorBaker.ResolveShader, GpuScatter.Shader, AmbientOcclusion.Shader, Canopy.Shader, TemporalAa.Shader, TemporalAa.SharpenShader, UpscalerInputs.Shader, ContactShadows.Shader, AtmospherePass.CloudsShader, AtmospherePass.CloudsNoiseShader, GroundCover.Shader, InteractionField.Shader, .. ViewPass.Shaders, .. ViewPass.ImpostorShaders, .. TerrainDraw.Shaders, .. GrassDraw.Shaders]);
+        var shaders = compiler.CompileAll([OutputPass.Shader, UiPass.Shader, ViewEdges.Shader, AtmospherePass.Shader, TerrainDraw.CullShader, AtmospherePass.SkyObjectsShader, ExposurePass.Shader, BloomPass.Shader, GlarePass.Shader, LocalExposurePass.Shader, ViewPass.CullShader, ViewPass.CompactShader, ViewPass.HiZShader, ImpostorBaker.BakeShader, ImpostorBaker.ResolveShader, GpuScatter.Shader, AmbientOcclusion.Shader, Canopy.Shader, TemporalAa.Shader, TemporalAa.SharpenShader, UpscalerInputs.Shader, ContactShadows.Shader, AtmospherePass.CloudsShader, AtmospherePass.CloudsNoiseShader, GroundCover.Shader, InteractionField.Shader, .. ViewPass.Shaders, .. ViewPass.ImpostorShaders, .. TerrainDraw.Shaders, .. TerrainDraw.WaterShaders, .. GrassDraw.Shaders]);
         var shader = shaders[0];
         _uiShader = shaders[1];
         _edgeShader = shaders[2];
@@ -223,7 +224,8 @@ public sealed unsafe partial class Renderer : IDisposable
         _meshShaders = [.. shaders.Skip(26).Take(ViewPass.Shaders.Length)];
         _impostorShaders = [.. shaders.Skip(26 + ViewPass.Shaders.Length).Take(ViewPass.ImpostorShaders.Length)];
         _terrainShaders = [.. shaders.Skip(26 + ViewPass.Shaders.Length + ViewPass.ImpostorShaders.Length).Take(TerrainDraw.Shaders.Length)];
-        _grassShaders = [.. shaders.Skip(26 + ViewPass.Shaders.Length + ViewPass.ImpostorShaders.Length + TerrainDraw.Shaders.Length)];
+        _waterShaders = [.. shaders.Skip(26 + ViewPass.Shaders.Length + ViewPass.ImpostorShaders.Length + TerrainDraw.Shaders.Length).Take(TerrainDraw.WaterShaders.Length)];
+        _grassShaders = [.. shaders.Skip(26 + ViewPass.Shaders.Length + ViewPass.ImpostorShaders.Length + TerrainDraw.Shaders.Length + TerrainDraw.WaterShaders.Length)];
         _cache = assets.Cache;
 
         MainWindow = platform.CreateWindow(options.MainWindow);
@@ -377,14 +379,16 @@ public sealed unsafe partial class Renderer : IDisposable
             var bladeTriangles = grass is null ? 0L : (grass.Near * 13L) + (grass.Far * 5L) + (grass.StemmedCards * 4L) + (grass.QuadCards * 2L);
             var bladeCommands = grass is { Near: > 0 } or { Far: > 0 } ? 2 : 0;
             bladeCommands += grass is { CardCount: > 0 } ? 2 : 0;
-            var viewTriangles = views.Triangles + views.OutlineTriangles + (nodes * perNode) + bladeTriangles;
+            var water = terrain?.LastWaterTriangles ?? 0;
+            var viewTriangles = views.Triangles + views.OutlineTriangles + (nodes * perNode) + water + bladeTriangles;
             var viewCommands = views.Commands + views.OutlineCommands + (terrain?.LastCommands ?? 0) + bladeCommands;
             return new DrawCounts(
                 views.Instances, viewTriangles, viewCommands,
                 cascades.Instances, cascades.Triangles + (shadowNodes * perCaster), cascades.Commands + (terrain?.ShadowDraws ?? 0),
-                (nodes * perNode) + (shadowNodes * perCaster), viewTriangles, viewCommands)
+                (nodes * perNode) + water + (shadowNodes * perCaster), viewTriangles, viewCommands)
             {
                 ShadowCascadesRedrawn = _views.Sun.FrameFullRedraws,
+                LiquidTriangles = water,
                 GrassBlades = grass is null ? 0 : grass.Near + grass.Far,
                 GrassCards = grass?.CardCount ?? 0,
                 GroundCoverRecentres = _content.GroundCover?.RedrawsForCentre ?? 0,
@@ -1074,7 +1078,13 @@ public sealed unsafe partial class Renderer : IDisposable
         options.Validate();
         _content.Terrain ??= new TerrainDraw(
             Gpu, _terrainShaders, _terrainCullShader, _pipelineCache.Handle, Graph.Resources[SceneTarget.Index].Format, ViewPass.DepthFormat, _content, _materials);
-        var pool = new TilePool(Gpu, options.PoolSlots, options.MaxIntegrations, surface.Radius);
+        var wet = TerrainStreamer.MayBeWet(surface);
+        if (wet)
+        {
+            _content.Terrain.AddWater(_waterShaders, _pipelineCache.Handle);
+        }
+
+        var pool = new TilePool(Gpu, options.PoolSlots, options.MaxIntegrations, surface.Radius, wet);
         TerrainStreamer streamer;
         try
         {

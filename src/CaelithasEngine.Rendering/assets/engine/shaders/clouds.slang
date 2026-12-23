@@ -709,7 +709,8 @@ groupshared float3 skyCloudSums[SkyCloudDirections][9];
 groupshared float2 skyCloudThrough[SkyCloudDirections];
 
 // Per View and direction of the sky light's lattice: rgb the clouds' change to the clear sky's radiance, a their
-// transmittance (skyCloudsTraceMain), kept across Frames.
+// transmittance (skyCloudsTraceMain), kept across Frames. After every View's, the same again as seen through the air in
+// front of the clouds (behindAir), which only the reflections' bands take: the harmonics leave that air out.
 [[vk::binding(17, 1)]] RWStructuredBuffer<float4> skyCloudSamples;
 
 static const uint SkySteps = 24;           // the sky light's march: fixed steps through the layer, no fine ones
@@ -718,9 +719,10 @@ static const float SkyReach[3] = { 40.0, 200.0, 1000.0 }; // and three cone samp
 // The clouds along a direction for the sky light, which L2 harmonics blur: trace()'s density and light, marched in
 // SkySteps even steps with three cone samples, a few times cheaper; the sky-light test holds it to the cloud base the
 // View shows. Fixed steps and selects, no early exit (#250).
-float4 traceSky(CloudView c, float3 direction)
+float4 traceSky(CloudView c, float3 direction, out float distance)
 {
     float2 span = layerSpan(c, direction);
+    float2 seen = float2(0.0, 0.0);
     Atmosphere a = *atmosphere;
     AmbientLight light = ambientOut[view];
     float3 sky = shWhite(light.sh, float3(0.0, 0.0, 1.0));
@@ -773,10 +775,28 @@ float4 traceSky(CloudView c, float3 direction)
         float3 source = sigma * ((sunlight * scattered) + ambient);
         float segment = exp(-sigma * dt);
         luminance += density > 0.0 ? transmittance * ((source - (source * segment)) / sigma) : float3(0.0);
+        seen += density > 0.0 ? float2(t, 1.0) * (transmittance * (1.0 - segment)) : float2(0.0, 0.0);
         transmittance *= density > 0.0 ? segment : 1.0;
     }
 
+    distance = seen.x / max(seen.y, 1e-6);
     return float4(safe(luminance), transmittance);
+}
+
+// Clouds a distance along a direction as they look from the camera, with the air between: what it lets through of their
+// light, and its own light in front of them, the share of the clear sky's that its share of the whole path's extinction
+// gives. rgb: their change to the clear sky's radiance. The drawn clouds take both from the Aerial Perspective, which
+// covers only what a View shows.
+float3 behindAir(float4 cloud, float3 clear, float3 direction, float distance)
+{
+    float h = atmosphere->radii.z;
+    float radius;
+    float alt = altitudeAlong(direction.z, distance, radius);
+    float3 whole = transmittanceToSun(h, direction.z);
+    float3 beyond = transmittanceToSun(alt, ((direction.z * (ground() + h)) + distance) / radius);
+    float3 front = saturate(whole / max(beyond, 1e-6));
+    float3 air = clear * saturate((1.0 - front) / max(1.0 - whole, 1e-6));
+    return (cloud.rgb * dot(front, float3(1.0 / 3.0))) - ((1.0 - cloud.a) * (clear - air));
 }
 
 // A direction of the sky light's lattice: point i of SkyCloudDirections over the upper hemisphere, equal areas.
@@ -801,8 +821,30 @@ void skyCloudsTraceMain(uint3 id : SV_DispatchThreadID)
     CloudView c = clouds[view];
     uint i = (id.x * pad) + mip;
     float3 d = skyCloudDirection(i);
-    float4 cloud = traceSky(c, d);
-    skyCloudSamples[(view * SkyCloudDirections) + i] = float4(cloud.rgb - ((1.0 - cloud.a) * skyViewLoad(d)), cloud.a);
+    float distance;
+    float4 cloud = traceSky(c, d, distance);
+    float3 clear = skyViewLoad(d);
+    skyCloudSamples[(view * SkyCloudDirections) + i] = float4(cloud.rgb - ((1.0 - cloud.a) * clear), cloud.a);
+    skyCloudSamples[((MaxViews + view) * SkyCloudDirections) + i] = float4(behindAir(cloud, clear, d, distance), cloud.a);
+}
+
+// Adds every thread's sums into thread 0's, for skyCloudsMain.
+void sumSkyClouds(uint t)
+{
+    for (uint stride = SkyCloudDirections / 2; stride > 0; stride /= 2)
+    {
+        if (t < stride)
+        {
+            for (uint j = 0; j < 9; j++)
+            {
+                skyCloudSums[t][j] += skyCloudSums[t + stride][j];
+            }
+
+            skyCloudThrough[t] += skyCloudThrough[t + stride];
+        }
+
+        GroupMemoryBarrierWithGroupSync();
+    }
 }
 
 // The second half: one workgroup per View, one thread per direction, projects the kept changes as the atmosphere
@@ -822,6 +864,7 @@ void skyCloudsMain(uint3 thread : SV_GroupThreadID)
     {
         kept.rgb *= clouds[view].medium.z;
         skyCloudSamples[(view * SkyCloudDirections) + t] = kept;
+        skyCloudSamples[((MaxViews + view) * SkyCloudDirections) + t].rgb *= clouds[view].medium.z;
     }
 
     float3 change = kept.rgb;
@@ -836,21 +879,7 @@ void skyCloudsMain(uint3 thread : SV_GroupThreadID)
 
     skyCloudThrough[t] = float2(cloud.a * z, z);
     GroupMemoryBarrierWithGroupSync();
-    for (uint stride = SkyCloudDirections / 2; stride > 0; stride /= 2)
-    {
-        if (t < stride)
-        {
-            for (uint j = 0; j < 9; j++)
-            {
-                skyCloudSums[t][j] += skyCloudSums[t + stride][j];
-            }
-
-            skyCloudThrough[t] += skyCloudThrough[t + stride];
-        }
-
-        GroupMemoryBarrierWithGroupSync();
-    }
-
+    sumSkyClouds(t);
     if (t == 0)
     {
         Atmosphere a = *atmosphere;
@@ -875,5 +904,30 @@ void skyCloudsMain(uint3 thread : SV_GroupThreadID)
 
         light.ground.rgb = max(light.ground.rgb + ground, float3(0.0));
         ambientOut[view] = light;
+    }
+
+    // Again by height and side, for reflections, which harmonics blur too much: each band's mean, and its first turn
+    // around the horizon.
+    GroupMemoryBarrierWithGroupSync();
+    float2 side = d.xy / max(length(d.xy), 1e-4);
+    for (uint band = 0; band < SkyBands; band++)
+    {
+        float3 share = skyCloudSamples[((MaxViews + view) * SkyCloudDirections) + t].rgb * (skyBand(band, z) / (SkyBandMean[band] * float(SkyCloudDirections)));
+        skyCloudSums[t][band * 3u] = share;
+        skyCloudSums[t][(band * 3u) + 1u] = share * (2.0 * side.x);
+        skyCloudSums[t][(band * 3u) + 2u] = share * (2.0 * side.y);
+    }
+
+    GroupMemoryBarrierWithGroupSync();
+    sumSkyClouds(t);
+    if (t == 0)
+    {
+        float most = atmosphere->sun.z;
+        for (uint j = 0; j < SkyBands * 3; j++)
+        {
+            float3 sum = skyCloudSums[0][j];
+            float3 kept = float3(isnan(sum.x) ? 0.0 : sum.x, isnan(sum.y) ? 0.0 : sum.y, isnan(sum.z) ? 0.0 : sum.z);
+            ambientOut[view].clouds[j] = float4(clamp(kept, float3(-most), float3(most)), 0.0);
+        }
     }
 }

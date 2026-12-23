@@ -99,6 +99,23 @@ internal readonly struct TerrainEye
         return off + spread <= Math.Asin(ground / distance);
     }
 
+    // Whether a sheet no farther than `top` from the origin, inside a sphere, lies wholly past the horizon of an opaque ball
+    // of radius `ball` at the origin. BelowHorizon keeps a wide Node's sphere far past the horizon, since the sphere stands
+    // as high as the Node is wide; a sea reaches no higher than its level, so only the angle round the body counts.
+    [HotPath]
+    public bool PastHorizon(double3 centre, double radius, double ball, double top)
+    {
+        var distance = Math.Sqrt(Dot(Position, Position));
+        var reach = Math.Sqrt(Dot(centre, centre));
+        if (!(distance > ball) || !(radius < reach))
+        {
+            return false;
+        }
+
+        var angle = Math.Acos(Math.Clamp(Dot(Position, centre) / (distance * reach), -1, 1));
+        return angle - Math.Asin(radius / reach) > Math.Acos(ball / distance) + Math.Acos(Math.Min(ball / top, 1));
+    }
+
     // A sphere in the View's axes, metres from the eye, as the GPU's Hi-Z test reads it, its radius widened past the
     // rounding to floats so the test stays conservative.
     [HotPath]
