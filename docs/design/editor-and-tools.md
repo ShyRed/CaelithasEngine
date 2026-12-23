@@ -42,7 +42,7 @@ Docked ImGui panels over the game, using the multi-viewport support in [ui-and-i
 | --- | --- |
 | Entity inspector | Components and Stats of the selected entity, edited live. Metadata comes from a source generator over component structs |
 | Universe browser | Galaxy → Star System → Orbital Body; select to teleport the camera or open a body's Recipe |
-| Recipe editor | Edit a **Recipe**; the **Generator** previews live on a worker; a seed scrubber steps through Seeds; save writes JSON |
+| Recipe editor | Edit a **Recipe**; the **Generator** previews live on a worker; a seed scrubber steps through Seeds; save writes JSON. For bodies in a game without the Editor: [`BodyScreen`](body-recipes.md#in-the-game-bodyscreen) |
 | Asset browser | Assets by name, Asset Cache status, missing-asset counts |
 | Settings | Engine and game settings, saved as JSON |
 | Console | Commands with autocomplete; every Debug View has a command |

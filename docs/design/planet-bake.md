@@ -18,7 +18,7 @@ How a rocky body gets its continents, mountains, craters, rivers, lakes and Biom
 | Rivers | A vector River Network on top of the map, read through one pure `RiverField` | Rivers narrower than a cell cannot live in the map |
 | Landform split | Craters in the map above about 40 to 60 km on an Earth-size body (about 15 km on the Moon); Stamps below. Relief of 5 m or more is Gameplay Output | A cell cannot hold what it cannot sample |
 | Presets | "X-like", from measured parameters. No real-world maps ship ([ADR 0013](../adr/0013-no-real-star-catalog-in-the-repository.md) is the same stance) | Licences, and a Recipe stays small |
-| Authoring | Per-layer seeds; masks and splines; pinned Landforms; incoherent inputs are reported as `Unmet` | Changing one input must not re-roll the planet ([planet-authoring.md](../research/planet-authoring.md)) |
+| Authoring | Per-layer seeds; masks and splines; pinned Landforms; what a Recipe sets wins ([body-recipes.md](body-recipes.md)) | Changing one input must not re-roll the planet ([planet-authoring.md](../research/planet-authoring.md)) |
 
 ## The pipeline
 
@@ -91,9 +91,9 @@ Nothing is measured yet. The research puts a whole body at 1024² between about 
 
 ## Authoring
 
-- **Recipe inputs:** tilt, spin, pressure, ocean fraction, and Aridity and Storminess biases. Flux comes from Rails; the rest is derived ([ADR 0023](../adr/0023-physics-derives-defaults-overrides-win.md)). Incoherent values are reported as `Unmet`, never clamped or refused.
+- **Recipe inputs, starting points and checks:** [body-recipes.md](body-recipes.md). What isn't set is derived ([ADR 0023](../adr/0023-physics-derives-defaults-overrides-win.md)).
 - **Hand edits** are painted masks and splines in the Recipe, keyed by place, so a regeneration keeps them.
-- **Presets** are C# values: `BodyPresets.Earthlike with { … }`. A Recipe stores the sparse overlay, not the merged result. [ADR 0028](../adr/0028-persisted-recipes-carry-a-format.md)'s Format applies to body Recipes.
+- **Stored form:** a Recipe stores the sparse overlay, not the merged result. [ADR 0028](../adr/0028-persisted-recipes-carry-a-format.md)'s Format applies to body Recipes.
 - **Preview tier.** The Editor's Preview rebuilds the coarse map on a parameter change.
 - **Bake Debug Views:** Biome, temperature, precipitation, wind vectors, drainage, plates, crater age.
 - **Reference Sets.** NASA/JPL and other "any use" images may serve as references, with the source recorded and nothing committed. ESA images (CC BY-SA IGO) stay excluded ([research README](../research/README.md#reference-sets)). First sets: Moon craters; Earth rivers, lakes and waterfalls; cloud types; rain on surfaces and snow cover.

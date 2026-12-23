@@ -16,7 +16,7 @@ Status: designed, not built. The Worlds phase builds Climate; M4 builds the weat
 | Replication | Weather Overrides and `LightningStrike` events only | No weather bandwidth |
 | Accumulated state | Windowed integral of the function | No history to save or sync |
 | Wind | `IAtmosphere.Wind(position, altitude, time)` is Gameplay Output; the GPU wind map is Visual Output | Foliage, clouds and particles stay cheap; gameplay stays exact |
-| Presets | `BodyPresets.Earthlike with { … }`; incoherent inputs are reported as Unmet | ADR 0023 |
+| Made to order | `BodyRecipe.Temperate with { … }`; what is set wins, and checks report it ([body-recipes.md](body-recipes.md)) | ADR 0023 |
 
 ## Climate
 
@@ -61,8 +61,8 @@ Weather runs on Universe Time. Games warp it for faster days. Above about 60x wa
 ## Presets and Recipe inputs
 
 - Recipe inputs: tilt, spin, pressure, ocean fraction, and Aridity and Storminess biases. Flux comes from Rails; the rest is derived (derived values follow [ADR 0023](../adr/0023-physics-derives-defaults-overrides-win.md)).
-- Incoherent values are reported as **Unmet**, never clamped or refused.
-- Presets are C# values built from measured parameters (`BodyPresets.Earthlike with { … }`). No real-world maps ship.
+- Unusual values are honoured and reported, never clamped or refused ([body-recipes.md](body-recipes.md#what-a-check-may-say)).
+- Starting points are C# values built from measured parameters (`BodyRecipe.Temperate with { … }`). No real-world maps ship.
 - Each layer has its own hashed seed. Hand edits are painted masks and splines in the Recipe. The Recipe carries the ADR 0028 format.
 
 ## Debug Views

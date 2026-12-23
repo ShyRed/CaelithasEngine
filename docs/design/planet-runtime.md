@@ -13,6 +13,8 @@ What follows:
 - When time runs short, cooking is cut before runtime generation is.
 - Every Seed must work, not only one somebody liked.
 
+**The second principle: the engine enables developers and forces nothing on them.** A Seed alone gives a sensible world. Every parameter can be set, what is set wins over what physics would derive, and every stage can be left out or replaced: [bodies made to order](body-recipes.md).
+
 ## What a player waits for
 
 Three different waits, so three numbers. All on a laptop RTX 3070 (115 W) machine with **the threads play has** (10 Generation threads on 16 logical cores, 2 of them kept for Surface Chunks, [app-host.md](app-host.md)), the forest running, and an empty cache. All are proposals [A] until the spikes have measured.
@@ -88,10 +90,10 @@ Estimates [calc], from about 20 bytes a cell and 122 bytes a river segment ([ero
 | --- | --- |
 | **Earthlike:** rocky, 0.5 to 2 Earth masses, with an Atmosphere; temperate, ocean, dry and frozen | Covered: every Seed generates within the bars, and the look is approved on samples of each |
 | **Other rocky bodies:** airless, heavier or lighter, without liquid | Always generate valid, walkable ground: noise relief, bare rock, no rivers. No approval of the look; craters come with their own Reference Set |
-| **Tidally locked, very slow or very tilted** | Generate within the model's limits; what the Climate cannot honour is reported as `Unmet` ([ADR 0023](../adr/0023-physics-derives-defaults-overrides-win.md)) |
+| **Tidally locked, very slow or very tilted** | Generate as asked; where the Climate's model no longer holds, the report says so ([ADR 0023](../adr/0023-physics-derives-defaults-overrides-win.md)) |
 | **Gas giants, methane and lava worlds** | Not covered |
 
-A Recipe outside the covered range never fails the Bake. It gives plain ground and a report.
+The families say whose look is approved, not what is allowed. A Recipe outside them never fails the Bake: it gives what was asked as far as the stages can, and [a report](body-recipes.md#what-a-check-may-say).
 
 **Seams that stay open** for the rest: the tectonics style, the list of Stamps, the Surface Class table's rows, `LiquidKind`, Weather Kinds, and the list of stages itself, so that a body may skip drainage or add dunes. None of them may name Earth.
 
@@ -100,7 +102,7 @@ A Recipe outside the covered range never fails the Bake. It gives plain ground a
 One hand-picked body proves little. A **Seed corpus** runs every stage over many Seeds and the corners of the Recipe's range: ocean share 0 to 1, tilt 0 to 90°, slow and fast spin, hot and cold, small and large. It checks what must always hold:
 
 - the Bake ends, throws nothing, and has a bounded number of steps;
-- heights are finite and inside `Bounds`; the ocean share is what was asked, or `Unmet`;
+- heights are finite and inside `Bounds`; every [parameter](body-recipes.md#parameters) a Recipe sets is what the finished body measures, pairs of extremes included, such as hot with no liquid, 100% ocean, and frozen with a sea;
 - every river falls and ends in a sea or lake; no lake stands above its banks;
 - neighbouring regions agree in height and slope along their edges; the order of regions does not matter;
 - time and memory stay under a fixed multiple of the median.

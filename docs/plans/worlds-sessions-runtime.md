@@ -1,8 +1,8 @@
 # Worlds sessions: generating a body during play
 
-Status: **proposed**, none started · Session briefs W2a to W2h of the [Worlds phase](worlds.md). Rules every session follows: [worlds-order.md](worlds-order.md#how-sessions-run). Design: [planet-runtime.md](../design/planet-runtime.md).
+Status: **proposed**, none started · Session briefs W2a to W2i of the [Worlds phase](worlds.md). Rules every session follows: [worlds-order.md](worlds-order.md#how-sessions-run). Design: [planet-runtime.md](../design/planet-runtime.md).
 
-These eight slices build the runtime path first, with simple content: height from today's continent noise. Plates, Climate and rivers then fill it stage by stage. So from W2f on, every later slice can be tried on a random world, and one that is too slow for play shows at once. The briefs assume that W0b finds regions workable. If not, W2a and W2d are rewritten for the [fallback](../design/planet-runtime.md#can-a-region-be-baked-without-the-whole-fine-map) the gate picks.
+These nine slices build the runtime path first, with simple content: height from today's continent noise. Plates, Climate and rivers then fill it stage by stage. So from W2f on, every later slice can be tried on a random world, and one that is too slow for play shows at once. The briefs assume that W0b finds regions workable. If not, W2a and W2d are rewritten for the [fallback](../design/planet-runtime.md#can-a-region-be-baked-without-the-whole-fine-map) the gate picks.
 
 ## W2a. The Body Map and its tiers
 
@@ -54,14 +54,24 @@ These eight slices build the runtime path first, with simple content: height fro
 - **Tests:** the swap with a Generator that finishes only when told, as in PC2's tests.
 - **Depends on:** W2d · **Laptop:** M · **Days:** 3.
 
-## W2f. Another world during play
+## W2i. Bodies made to order
 
-- **Goal:** the runtime path as something to play with: pick a Seed or a random one, keep walking, go there, come back.
-- **Scope:** sample: a "Worlds" Screen with a Seed field, a random button and the last worlds visited; the request starts when a Seed is chosen, not when the player leaves; a cut to the new body's orbit, then the descent; the way home. A Scripted Run step that asks for a body by Seed, or by the commit's hash. `--measure` gains the three waits, stage times, and Bake activity per Frame. The body's Recipe comes from a rocky body of a generated Star System, so any such body can be asked for. Docs: `sample-game.md`, `sample-measuring.md`.
+- **Goal:** a game says in a few lines what world it wants, and adds or removes it while running ([body-recipes.md](../design/body-recipes.md)).
+- **Scope:** `Procedural/Bodies` (`BodyRecipe` with Seed, radius, relief and ocean share; starting points; `Check`; stages left out or replaced; `Add`, `Replace`, `Remove`), `Rendering` (draws every body in the list). Docs: `body-recipes.md`, `universe.md`.
+- **Research first:** where a body's handle lives, since `StarSystem` is immutable and Universe can't see Procedural; what a Pin does to the keys of early stages.
+- **Done when:** the design's sketch compiles as a doc test with final names; 0% and 100% ocean measure as asked; a fake replaced stage changes the key and its own output only; removal frees the memory.
+- **Tests:** those, headless, with checks for the three outcomes. The corpus gains the corners.
+- **Later slices** add their parameters here (W3a, W4a, W4b, W5d, W7a), to every starting point that needs them.
+- **Depends on:** W2d · **Laptop:** – · **Days:** 3.
+
+## W2f. Another world during play, and `BodyScreen`
+
+- **Goal:** the runtime path as something to play with: pick a Seed or set a few parameters, keep walking, go there, come back.
+- **Scope:** `UI`: [`BodyScreen`](../design/body-recipes.md#in-the-game-bodyscreen), which works for any game; sample: opens it, and keeps the last worlds visited; the request starts when a Recipe is chosen, not when the player leaves; a cut to the new body's orbit, then the descent; the way home. A Scripted Run step that asks for a body by Recipe, or by the commit's hash. `--measure` gains the three waits, stage times, and Bake activity per Frame. The body's Recipe comes from a rocky body of a generated Star System, so any such body can be asked for. Docs: `sample-game.md`, `sample-measuring.md`.
 - **Research first:** what the sample keeps of the home body while away; where a player lands before W5f can choose a good place (flat land near the coast, by a simple search).
 - **Done when:** exit part 1 runs on today's walk with simple bodies, and its numbers are recorded as the baseline that every later stage is measured against; the maintainer has flown to a few random worlds and accepts how it feels.
-- **Tests:** choosing, cancelling and returning as one Scripted Run (`LocalGpu`); a rules test that a second visit runs no stage.
-- **Depends on:** W1c, W2e · **Laptop:** M · **Look:** OK, for the feel and not for the ground · **Days:** 3.
+- **Tests:** `BodyScreen` by pad and keys in the UI kit's focus test; choosing, cancelling and returning as one Scripted Run (`LocalGpu`); a rules test that a second visit runs no stage.
+- **Depends on:** W1c, W2e, W2i · **Laptop:** M · **Look:** OK, for the feel and not for the ground · **Days:** 4.
 
 ## W2g. Many bodies
 

@@ -2,13 +2,14 @@
 
 Status: **proposed**, none started · Session briefs W3a to W5c, then W3b, of the [Worlds phase](worlds.md). Rules every session follows: [worlds-order.md](worlds-order.md#how-sessions-run).
 
-Every slice here adds one stage to the Bake, headless, in `Procedural`, and inherits six rules:
+Every slice here adds one stage to the Bake, headless, in `Procedural`, and inherits seven rules:
 
 - **Arithmetic:** Gameplay Output under [ADR 0029](../adr/0029-exact-determinism-covers-gameplay-output.md): `[Deterministic]` code, `DetMath`, fixed visiting order, ties by cell index, a fixed number of iterations and never "until converged". No parallel floating-point sums; areas add as integers.
 - **Tests:** a golden hash at 64² a face in the PR tier (24,576 cells [calc]), and at 256² with the `Slow` trait. The properties named below run at 64².
 - **To look at:** Preview draws the stage's layer as a map and as a Contact Sheet over eight Seeds.
 - **Seeds:** the stage reads its own named Seed, so a change here never moves an earlier stage.
-- **Any body:** the slice adds its checks to the [Seed corpus](../design/planet-runtime.md#every-seed-works). An input it cannot honour is reported as `Unmet` and never throws.
+- **Any body:** the slice adds its checks to the [Seed corpus](../design/planet-runtime.md#every-seed-works). It never throws.
+- **Made to order:** its parameters join `BodyRecipe`, the starting points and `BodyScreen` in the same change. A set value wins and is measured on the finished body. The stage can be left out or replaced ([body-recipes.md](../design/body-recipes.md)).
 - **Runtime:** measured in the running game with W2f's run, not alone. The three waits still hold, the stage keeps its share of a region's [6 s](worlds.md#budgets), no pause point comes later than 0.5 s, and play stays as smooth as W2f's baseline. Until W2f has landed, the stage is timed with play's threads in the Bench.
 
 ## W3a. Plates
@@ -28,9 +29,9 @@ Order: height, Climate from the uneroded height, erosion, Biomes ([planet-climat
 ### W4a. A body's air and sea, temperature and seasons
 
 - **Goal:** each place knows its mean temperature and yearly swing, from the star, tilt, orbit and height.
-- **Scope:** a generated body has a mass, radius, orbit and spin but no air or sea, so this slice derives air pressure, ocean share and [family](../design/planet-runtime.md#which-bodies) for any rocky body, from its mass, the light it gets and its Seed. Until then W3a takes the ocean share from the Recipe alone. `Procedural/Climate`: the seasonal energy balance per latitude band; the mean and first harmonic per cell on 256²; correction for height at read time; the Recipe's Climate inputs with `BodyPresets.Earthlike` as one of them, and the first `Unmet` checks (reported, never clamped, [ADR 0023](../adr/0023-physics-derives-defaults-overrides-win.md)). Star flux and tilt come from the body's Rails. Docs: `climate-and-weather.md`.
+- **Scope:** a generated body has a mass, radius, orbit and spin but no air or sea, so this slice derives air pressure, ocean share and [family](../design/planet-runtime.md#which-bodies) for any rocky body, from its mass, the light it gets and its Seed. A game may set each, and the mean temperature too: the balance is then solved for that mean. `Procedural/Climate`: the seasonal energy balance per latitude band; the mean and first harmonic per cell on 256²; correction for height at read time; the Recipe's Climate inputs with the starting points `Temperate`, `Desert`, `Ocean` and `Frozen`, and the first checks (reported, never clamped, [ADR 0023](../adr/0023-physics-derives-defaults-overrides-win.md)). Star flux and tilt come from the body's Rails. Docs: `climate-and-weather.md`.
 - **Research first:** how the ocean mask from W3a or the noise stage damps the swing; which inputs the sample's generated system already fixes (its tilt is drawn from the Seed).
-- **Done when:** Earth's inputs give the research's values within a stated tolerance: 341.4 W/m² mean insolation, a peak near 27 °C close to the equator, below 0 °C poleward of about 60°, about 59 °C between equator and pole; the season follows Universe Time without a new Bake; tilt from 0 to 90° and slow or fast spin give finite, ordered temperatures or an `Unmet`.
+- **Done when:** Earth's inputs give the research's values within a stated tolerance: 341.4 W/m² mean insolation, a peak near 27 °C close to the equator, below 0 °C poleward of about 60°, about 59 °C between equator and pole; the season follows Universe Time without a new Bake; tilt from 0 to 90° and slow or fast spin give finite, ordered temperatures; a pinned mean of −60 or 55 °C is met within 1 °C [A] and reported as `BrokenByPin`.
 - **Tests:** those values as theory rows; more flux never cools the body; the hemispheres' seasons are opposite.
 - **Depends on:** W2b · **Laptop:** B · **Days:** 4.
 
@@ -39,7 +40,7 @@ Order: height, Climate from the uneroded height, erosion, Biomes ([planet-climat
 - **Goal:** rain falls where wind brings it: wet windward slopes, rain shadows, dry belts near 15 to 35°, wet storm tracks.
 - **Scope:** `Procedural/Climate`: prevailing winds from the rule table by spin; moisture picked up over sea and carried over the 256² grid in a fixed order, lifted by hills; annual rain, evaporation, and the runoff left for rivers; the Aridity bias. Debug pictures through Preview: temperature, rain, wind. Docs: `climate-and-weather.md`.
 - **Research first:** the sweep's order across cube-face edges, so no face border shows; an evaporation formula from W4a's fields for W5g's dry basins.
-- **Done when:** on the Earthlike preset, zonal mean rain has its peak near the equator, lows in the subtropics and a second peak in the middle latitudes; the lee of a test ridge gets less rain than its windward side; mean land runoff lies within a factor of two of the 0.27 m a year behind the research's river widths [A]; no cube edge shows in the picture.
+- **Done when:** on `Temperate`, zonal mean rain has its peak near the equator, lows in the subtropics and a second peak in the middle latitudes; the lee of a test ridge gets less rain than its windward side; mean land runoff lies within a factor of two of the 0.27 m a year behind the research's river widths [A]; no cube edge shows in the picture.
 - **Tests:** the ridge as a fixture; water is conserved: rain plus what stays in the air equals what evaporated; more Aridity never adds rain in total.
 - **Not here:** storm statistics (M4's weather core).
 - **Depends on:** W3a, W4a · **Laptop:** B · **Days:** 3.

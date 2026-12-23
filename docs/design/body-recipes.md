@@ -1,0 +1,103 @@
+# Bodies made to order
+
+Status: principle **decided** by the maintainer (2026-12-23); the design is proposed and not built (the Worlds phase builds it, [plan](../plans/worlds.md)) · Packages: `CaelithasEngine.Procedural` (`BodyRecipe`, the list of bodies), `CaelithasEngine.Rendering` (draws them), `CaelithasEngine.UI` (the optional Screen)
+
+How a game says what world it wants. How that world is then made during play is in [planet-runtime.md](planet-runtime.md), and what the stages do in [planet-bake.md](planet-bake.md).
+
+## The principle
+
+**The engine enables developers and forces nothing on them.**
+
+- **A Seed alone is enough.** Everything else is derived and gives a sensible world.
+- **Every parameter can be set.** A set value is a **Pin**, and it wins over what physics would derive ([ADR 0023](../adr/0023-physics-derives-defaults-overrides-win.md)). A body that is one hot dry desert, all ocean or frozen from pole to pole is an ordinary Recipe.
+- **Every part is optional.** A game may leave out a stage, bring its own, or use a Surface of its own and no Bake at all. The UI below is never opened unless the game opens it.
+
+## What a check may say
+
+The outcomes are those Star Systems already use (`CheckOutcome`). None of them refuses a Recipe.
+
+| Outcome | Meaning | Example | The body |
+| --- | --- | --- | --- |
+| `Held` | Physics agrees | Ocean share 0.7 at 15 °C | As asked |
+| `BrokenByPin` | Physically unusual, and asked for | A hot desert far outside the Habitable Zone; rain on a body without a sea | **As asked.** The report names the Pin |
+| `Unmet` | The generator truly can't do it | A radius the grids can't hold; a liquid without a `LiquidKind`; a river to the sea on a body without one | The nearest it can do. The report names what was asked and what was made |
+
+So "unusual" is never `Unmet`, and nothing is changed silently. A game decides which outcomes it treats as errors.
+
+## Parameters
+
+Ranges are proposals [A]; each slice settles its own. Everything not set is derived from the Seed, the star's light and the body's mass.
+
+| Parameter | Range | Set to the end of its range | Slice |
+| --- | --- | --- | --- |
+| Seed; radius | 100 to 13,000 km | – | W2i |
+| Relief | 0 to 3 times the derived height | A smooth ball; giant mountains | W2i |
+| Ocean share | 0 to 100% of the area | No sea at all; no land at all | W2i |
+| Tectonics | Style, number of plates, strength | One plate, no belts | W3a |
+| Mean temperature; seasons | −120 to 120 °C; 0 to 3 times | Hot or frozen everywhere: the swing from equator to pole shrinks with it if the game sets that too | W4a |
+| Air pressure | 0 to 10 bar | Airless | W4a |
+| Wetness | 0 to 3 times the derived rain | 0: no rain, rivers or lakes | W4b |
+| Smallest river | 10 m and up | – | W5d |
+| Surface Class table | C# rows | One row: one kind of ground everywhere | W7a |
+
+A pinned mean is solved for, not hoped for: the Climate shifts its balance until the mean is the one asked. Sea level is set by counting cells until the share is right; at 100% it lies above the highest summit.
+
+**Starting points** are ordinary Recipes a game can change: `Temperate`, `Desert`, `Ocean`, `Frozen`, and `Rocky` for an airless one. They hold Pins only, so they work with any Seed. They replace the name `BodyPresets` of earlier designs, since a preset is a Shading Preset here.
+
+## In code
+
+A sketch; W2i settles the names.
+
+```csharp
+// A Seed is enough.
+var body = game.Bodies.Add(new BodyRecipe { Seed = Seed.From(42) }, orbit);
+
+// Made to order: what is set wins.
+var recipe = BodyRecipe.Desert with { Seed = Seed.From(7), MeanTemperature = 55, OceanShare = 0, Wetness = 0 };
+foreach (var check in recipe.Check())
+    log.BodyCheck(check.Kind, check.Outcome, check.BrokenBy);
+var dune = game.Bodies.Add(recipe, orbit);
+
+// Without rivers, and with the game's own plates.
+var custom = BodyRecipe.Temperate with
+{
+    Stages = BodyStages.Default.Without(BodyStage.Rivers).With(BodyStage.Plates, new MyPlates()),
+};
+
+game.Bodies.Remove(dune);
+```
+
+- **`Add` returns at once** with the body's handle. Generation starts in the background, and the handle tells how far it is ([Readiness](progressive-content.md)). Works on a Dedicated Server as well; on a client `Rendering` draws every body in the list, Atmosphere included.
+- **A body never changes.** To change a parameter, add the new Recipe in its place with `Replace`: the old body stays until the new one has its first shape. Stages the change doesn't touch come from the cache.
+- **`Remove`** cancels the Bake and frees the memory; the cache keeps what is finished. While a player's Zone is on the body it fails and says so. Where players go is the game's choice.
+- **Rails** of other bodies don't react to an added one, and the generated Star System stays as it is.
+- **In a Session** only the Authority adds and removes. Sending that to clients is M5's; the Recipe is all that has to be sent.
+
+### Own stages
+
+- A stage that is left out has a stated stand-in for the stages after it: no Climate means even rain and one temperature, no plates means today's noise, no drainage means no rivers or lakes.
+- A replacement is a Generator with the same output. Its id, Version and Recipe become part of the cache key.
+- It is Gameplay Output, so it keeps the rules of [ADR 0029](../adr/0029-exact-determinism-covers-gameplay-output.md), and server and clients need the same one. The engine can't prove that; its tests offer the same checks to a game's stage.
+
+## In the game: `BodyScreen`
+
+A Screen in `CaelithasEngine.UI`, beside `CreditsScreen` and `HdrCalibrationScreen`: `game.Ui.Show(new BodyScreen(game.Bodies))`. It is engine code so that any game can offer it, to its developer or to its players, and it uses only the public calls above.
+
+- **It does:** choose a starting point, change parameters and the Seed, take a random one, show the checks in words, create, replace or remove the body, all while the game runs behind it. A game may give it fewer parameters to show.
+- **It doesn't:** edit other Recipes, compare before and after, draw maps, paint masks, pin Landforms, save JSON or copy C#. That is the Editor's Recipe editor ([editor-and-tools.md](editor-and-tools.md), M8), which may open this Screen's parameters as one of its pages.
+- **Never required:** a game that doesn't open it has nothing of it, and trimming removes it.
+
+## Standing on a body without land
+
+Until M4 nothing floats and water is opaque. So the walking camera stands on whatever is higher, the ground or the liquid's level, everywhere and not only at the coast:
+
+- **All ocean:** landing puts the player on the sea's surface at the shallowest place, with the eye above the water, and they walk on it. That is a stand-in, not a feature: M4 replaces it by swimming and boats.
+- **Frozen:** the same rule puts them on the ice. Its friction and collision come in M4.
+
+The search for a landing place says what it found: land, ice or open sea. A game may refuse to land on open sea.
+
+## Tests
+
+- Every starting point, and every corner and pair of corners of the table, over many Seeds in the [Seed corpus](planet-runtime.md#every-seed-works): what was asked is what the finished body measures.
+- A physically odd Recipe gives `BrokenByPin` and the asked values; only the listed cases give `Unmet`.
+- Adding, replacing and removing during play leaks no memory and leaves other bodies' hashes alone.

@@ -11,6 +11,7 @@ flowchart LR
     W1a --> W2c
     W2d --> W2g --> W8a
     W2e --> W2h --> W5e
+    W2d --> W2i --> W2f
     W2b --> W3a --> W4b --> W5b --> W5c --> W5d --> W5e --> W5g --> W6a --> W6b --> W8b --> W9
     W2b --> W4a --> W4b
     W2b --> W5a --> W5b
@@ -24,29 +25,30 @@ flowchart LR
     W5g --> W8a --> W8b
     W7a --> W8a
     W6a --> W6c --> W8b
+    W7c --> W6c
     W8b -.-> W8c
 ```
 
 Arrows that others already imply are left out. The dotted slices may be left out: W3b is built between W5c and W5d or not at all, and nothing waits for W8c.
 
-- **Runtime lane:** W2a to W2h, first of all lanes behind the gate. It proves "any body, during play" with simple ground, before any effort goes into how the ground looks.
+- **Runtime lane:** W2a to W2i, first of all lanes behind the gate. It proves "any body, during play" with simple ground, before any effort goes into how the ground looks.
 - **Water lane:** W1a → W1b → W1c. Independent of the Bake, so the sea is in the sample while the Bake has no picture yet.
 - **Bake lane:** everything headless. After W2b, W2c, W3a, W4a and W5a don't depend on each other.
-- **Critical path:** W0a, W0b, W2a to W2f, W5c, W5d, W5e, W5g, W6a, W6b, W8b, W9: 55 of the 111 nominal days, 59 with W3b [calc]. The Bake lane up to W5b has only 2 days of slack, so it is nearly critical too.
+- **Critical path:** W0a, W0b, W2a to W2d, W2e or W2i, W2f, W5c, W5d, W5e, W5g, W6a, W6b or W6c, W8b, W9: 56 of the 116 nominal days, 60 with W3b [calc]. The Bake lane up to W5b has only 3 days of slack, so it is nearly critical too.
 
 ## Start order
 
 1. **Beside N11,** which owns the laptop's GPU: W1a, and W2a's research. W0a and W0b as soon as N11 leaves gaps for their CPU timings.
 2. **After N11:** W1b, then W1c on the laptop queue; W2a and W2b behind the gate.
-3. **After W2b,** two or three at a time: W2c and W3a first, then W4a and W5a, then W2d, W2e and W4b.
+3. **After W2b,** two or three at a time: W2c and W3a first, then W4a and W5a, then W2d and W4b, then W2e and W2i.
 4. **Then:** W2f, so that random worlds can be tried from here on; W5b, W2g and W2h beside it.
 5. **Then:** W5c. After it, full briefs for the second half are written, and W3b is built or dropped.
 6. **Then:** W5d; W5e and W5f together; W5g. W7a and W7b beside them.
-7. **Last:** W6a, W6b, W6c, W7c, W7d, W8a, W8b, W9. W8c if there is time.
+7. **Last:** W6a, W6b, W7c, W6c, W7d, W8a, W8b, W9. W8c if there is time.
 
 ## The laptop
 
-One laptop RTX 3070 (115 W) does everything, so its hold is the bottleneck. The long holds, in order: W0a (B) → W0b (B) → W1b (M) → W1c (M) → W2b (B) → W2c (B, C) → W2d (B) → W2e (M) → W2f (M) → W2g (B) → W2h (M) → W5b (B, C) → W5c (B, C) → W3b (B) → W5e (B, C) → W5f (C) → W7b (M) → W6a (M) → W7c (M) → W6b (C) → W6c (C) → W7d (M) → W8a (B) → W8b (M) → W9 (M) → W8c (M). Neighbours may swap. The stage slices W3a, W4a, W4b, W5a, W5d, W5g and W7a take one short hold each before they merge, for their stage time and, once W2f exists, its walk. W1a and W2a need none.
+One laptop RTX 3070 (115 W) does everything, so its hold is the bottleneck. The long holds, in order: W0a (B) → W0b (B) → W1b (M) → W1c (M) → W2b (B) → W2c (B, C) → W2d (B) → W2e (M) → W2f (M) → W2g (B) → W2h (M) → W5b (B, C) → W5c (B, C) → W3b (B) → W5e (B, C) → W5f (C) → W7b (M) → W6a (M) → W7c (M) → W6b (C) → W6c (C) → W7d (M) → W8a (B) → W8b (M) → W9 (M) → W8c (M). Neighbours may swap. The stage slices W3a, W4a, W4b, W5a, W5d, W5g and W7a take one short hold each before they merge, for their stage time and, once W2f exists, its walk. W1a, W2a and W2i need none.
 
 A Bake at 256² and the full corpus are heavy jobs: neither runs beside another session's measured run. Sessions work at 64² and bake 256² at the end.
 
@@ -63,20 +65,19 @@ The loop, conventions, checkpoints and approval artefacts of [nature-foundation-
 - **Results** go to `worlds-results-<area>.md`: `runtime`, `bake`, `water`, `ground`.
 - **Approvals** use the stops of the phase: `coast` and `orbit` from W1b and W1c, `source`, `river` and `mouth` from W5f.
 
-**Shared files, merged one at a time:** `ISurface.cs`: W1a, W7a. `TerrainSurface.cs` and `TerrainRecipe.cs`: W1a, W2c, W3b, W5e, W5g. The terrain streamer, selector and scheduler: W2d, W2e, W2h. `Core/Generation`: W2b, W2g, W8c. The region chain in `Procedural/Bodies`: W2d, W5c, W5d, W7a. `terrain.slang`: W1b, W1c, W2e, W6b, W7b, W7c. The water shader: W1b, W6a, W6b, W6c. `SurfaceGrass.cs`: W7b, W7c, W7d. `DawnWorld.cs` and `CameraStop.cs`: W1b, W1c, W2c, W2f, W5f, W8b. `planet-bake.md` and `planet-runtime.md`: every Bake slice, each its own section.
+**Shared files, merged one at a time:** `ISurface.cs`: W1a, W7a. `TerrainSurface.cs` and `TerrainRecipe.cs`: W1a, W2c, W3b, W5e, W5g. The terrain streamer, selector and scheduler: W2d, W2e, W2h. `Core/Generation`: W2b, W2g, W8c. The region chain in `Procedural/Bodies`: W2d, W5c, W5d, W7a. `terrain.slang`: W1b, W1c, W2e, W6b, W7b, W7c. The water shader: W1b, W6a, W6b, W6c. `SurfaceGrass.cs`: W7b, W7c, W7d. `DawnWorld.cs` and `CameraStop.cs`: W1b, W1c, W2c, W2f, W5f, W8b. `BodyRecipe`: W2i, W3a, W4a, W4b, W5d, W7a, and `BodyScreen` with it. `planet-bake.md` and `planet-runtime.md`: every Bake slice, each its own section.
 
-## Decisions for the maintainer
+## Decisions of the maintainer
 
-**Open:**
+**Accepted by the maintainer on 2026-12-23,** as recommended:
 
-| # | Question | Options | Recommendation |
+| # | Question | Options | Decision |
 | --- | --- | --- | --- |
-| D1 | How long may a player wait for a new world? | (a) 1 s for a first shape, 5 s for the whole body seen from orbit, 15 s until one can land, and when it is tight, smooth play comes before a shorter wait; (b) other numbers; (c) short waits first, even if play stutters | (a). The spikes show whether the numbers can be met; they come back to you if not |
+| D1 | How long may a player wait for a new world? | (a) 1 s for a first shape, 5 s for the whole body seen from orbit, 15 s until one can land, and when it is tight, smooth play comes before a shorter wait; (b) other numbers; (c) short waits first, even if play stutters | (a). The spikes show whether the numbers can be met; they come back to the maintainer if not |
 | D6 | May a world be made in detail only where someone goes? | (a) Yes: the whole body gets a coarse map with its large rivers fixed for good, and detail is made around the player; (b) no: the whole body in full detail before anyone lands, which means a longer wait and up to about 240 MB a body | (a), if W0b's pictures show no edges. It is what makes hundreds of bodies possible |
 | D7 | Which worlds must look good in this phase? | (a) Earthlike ones: temperate, ocean, dry and frozen. Other rocky bodies can be generated and walked on, but are plain rock; (b) craters for airless bodies as well, about two more slices [A]; (c) Earthlike temperate only | (a). It fits "do Earth properly first", and the rest stays open for later |
 
-**Accepted by the maintainer on 2026-12-23:**
-
+- **Bodies made to order** (required on the same day): a developer sets a world's parameters in code or in an in-game UI, and what they set wins ([body-recipes.md](../design/body-recipes.md)).
 - **D2:** the game moves to the new world at the end of the phase. The old ground stays as a measuring run until M4 ends.
 - **D3:** every Biome gets its own ground and density, with today's three tree species and plants. So "more than four ground layers" comes forward from M7.
 - **D4:** rivers may be drawn wider than they are when seen from orbit, up to about one pixel, fading to true width on the way down. Judged on W0b's pictures and again in W6b.

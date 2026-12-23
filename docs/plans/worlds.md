@@ -1,19 +1,21 @@
 # Worlds: the phase between the Nature foundation and M4
 
-Status: **proposed**, no session started · The executable plan of the phase in the [roadmap](../design/roadmap.md#worlds). Design: [planet-runtime.md](../design/planet-runtime.md) (the principle), [planet-bake.md](../design/planet-bake.md), [climate-and-weather.md](../design/climate-and-weather.md), [water.md](../design/water.md). Research: [index-worlds.md](../research/index-worlds.md). Numbers marked [A] are proposals or estimates and [calc] are computed; none of those is measured.
+Status: **proposed**, no session started · The executable plan of the phase in the [roadmap](../design/roadmap.md#worlds). Design: [planet-runtime.md](../design/planet-runtime.md) and [body-recipes.md](../design/body-recipes.md) (the two principles), [planet-bake.md](../design/planet-bake.md), [climate-and-weather.md](../design/climate-and-weather.md), [water.md](../design/water.md). Research: [index-worlds.md](../research/index-worlds.md). [A] marks proposals and estimates, [calc] computed numbers; none is measured.
 
 ## Goal
 
 **The engine makes a world from a Recipe while the game runs:** plates raise its mountains, Climate waters them, drainage cuts its valleys, and rivers run through Biomes to a sea that is drawn. Any Seed gives a world in seconds and without a stutter: Earthlike bodies with all of this, other rocky ones with plain ground. Cooking one before the game ships is an optional shortcut ([the principle](../design/planet-runtime.md#the-principle)).
 
+**The developer decides what world it is.** A Seed is enough, and every parameter can be set, in code or in an optional Screen ([bodies made to order](../design/body-recipes.md)).
+
 **What the player sees at the end:**
 
 - **At home:** the morning starts in a meadow beside a forest, with a river nearby. Upstream it leads into mountains with bare rock and snow; downstream it meets the sea. From orbit the same river, coast, deserts and forests are there.
-- **Elsewhere:** the player picks a world by a Seed, or takes a random one, and keeps walking. Moments later it can be seen from orbit, gets sharper on the way down, and can be walked on. Coming back to it takes no time.
+- **Elsewhere:** the player picks a world by a Seed, takes a random one, or sets how hot, wet and mountainous it is, and keeps walking. Moments later it can be seen from orbit and walked on. Coming back takes no time.
 
 ## Where the code stands
 
-Checked on 2026-12-23, because it decides the slices:
+Checked on 2026-12-23:
 
 - **No liquid exists.** `ISurface` has `Radius`, `Bounds`, `LevelError`, `Estimate`, `Build` and `Sample`. Sea level is the convention "height below 0", and nothing draws water.
 - **Nothing reads `Estimate`.** From orbit, the terrain's own coarse Nodes draw the body.
@@ -24,7 +26,7 @@ Checked on 2026-12-23, because it decides the slices:
 
 ## Exit criterion
 
-Three parts, all on a laptop RTX 3070 (115 W). None uses a cooked body.
+Four parts, all on a laptop RTX 3070 (115 W). None uses a cooked body.
 
 ### 1. A world nobody picked, made during play
 
@@ -37,9 +39,18 @@ While the player walks the home body's river bank, a Scripted Run asks for a bod
 
 ### 2. Any world
 
-The [Seed corpus](../design/planet-runtime.md#every-seed-works) passes: 1,000 Seeds at the 64² size and 50 at 256² with sampled regions [A], over the whole range of Recipe parameters. With 200 bodies requested in turn, memory and cache stay inside their budgets.
+The [Seed corpus](../design/planet-runtime.md#every-seed-works) passes: 1,000 Seeds at the 64² size and 50 at 256² with sampled regions [A], over the whole range of Recipe parameters, corners and pairs of corners included. With 200 bodies requested in turn, memory and cache stay inside their budgets.
 
-### 3. Home looks right and stays in budget
+### 3. Worlds made to order
+
+Three bodies, each made during play from its parameters, within the waits and smoothness of part 1: a **hot dry desert** without any liquid, a **100% ocean**, and a **fully frozen** body.
+
+- **They are what was asked:** the desert has the mean temperature asked and no liquid anywhere; the ocean has no dry cell; the frozen one has nothing unfrozen.
+- **They look like it:** the maintainer approves each near and at `orbit`: the desert in W7c, the ocean in W6a, the frozen one in W6c.
+- **They can be stood on,** [ocean and ice included](../design/body-recipes.md#standing-on-a-body-without-land).
+- **Both ways work:** each is made once by code and once through `BodyScreen`, with equal hashes, and is removed again without a restart.
+
+### 4. Home looks right and stays in budget
 
 One river of the home body, the **exit river**, picked by W5f:
 
@@ -50,19 +61,19 @@ One river of the home body, the **exit river**, picked by W5f:
 
 ## Scope
 
-In: the Bake in tiers, made at runtime, paused, cancelled, cached and evicted; plates, Climate, drainage, River Network, lakes, Biomes; Stamps if time allows; the liquid layer; opaque water; ground, Scatter and grass by Biome; a second body in the sample; the sample's home on new ground; cooking a body, last and optional. Which bodies: [planet-runtime.md](../design/planet-runtime.md#which-bodies).
+In: the Bake in tiers, made at runtime, paused, cancelled, cached and evicted; plates, Climate, drainage, River Network, lakes, Biomes; Stamps if time allows; the liquid layer; opaque water; ground, Scatter and grass by Biome; bodies added, changed and removed during play, in code or in `BodyScreen`; the sample's home on new ground; cooking a body, last and optional. Which bodies: [planet-runtime.md](../design/planet-runtime.md#which-bodies).
 
 **Not in this phase:**
 
 | Left out | Where | Why |
 | --- | --- | --- |
-| Flying between bodies, a body growing from a dot in the sky, travel between stars, the limb and haze from space | M9 | Galaxy travel. This phase cuts to the new body's orbit; everything after that cut is real |
+| Flying between bodies, a body growing from a dot in the sky, travel between stars, the limb and haze from space | M9 | Galaxy travel. This phase cuts to the new body's orbit |
 | See-through water, underwater, reflections beyond the sky's, waves boats feel | M4 | They need the transparent pass, or something that floats |
 | Collision from the Surface, walkable ice, friction per Surface Class, storm statistics | M4 | Their first readers come there |
-| Landform queries, footstep sounds, Bake layers as Debug Views | M6 to M8 | Same |
+| Landform queries, footstep sounds, Bake Debug Views | M6 to M8 | Same |
 | Craters and other alien looks, gas and lava worlds | Later | Each needs a Reference Set. Other rocky bodies still get valid plain ground |
-| Painted masks and river courses drawn by hand | M8 | They need the Editor |
-| Deltas, glacial valleys, ocean currents, tides, new species per Biome | Later | Deferred in the design, or a phase of their own |
+| Painted masks, river courses drawn by hand, the full Recipe editor | M8 | They need the Editor. `BodyScreen` [stops before that](../design/body-recipes.md#in-the-game-bodyscreen) |
+| Deltas, glacial valleys, currents, tides, new species per Biome | Later | Deferred in the design |
 
 ## Budgets
 
@@ -91,7 +102,8 @@ One slice is one session and one pull request, run by the loop of [nature-founda
 | W2c | Ground from the coarse map | Procedural, sample | 4 | W1a, W2b | B, C | – |
 | W2d | Fine ground, region by region | Procedural, Universe | 3 | W2c | B | – |
 | W2e | Fine ground replaces coarse, drawn | Rendering, sample | 3 | W2d | M | – |
-| W2f | Another world during play | Sample | 3 | W1c, W2e | M | OK |
+| W2i | Bodies made to order: `BodyRecipe`, add and remove | Procedural, Rendering | 3 | W2d | – | – |
+| W2f | Another world during play, and `BodyScreen` | UI, sample | 4 | W1c, W2e, W2i | M | OK |
 | W2g | Many bodies: budgets, eviction, server | Core, Procedural | 3 | W2d | B | – |
 | W2h | Per-Node splits, so a river refines only its own Nodes | Universe, Rendering | 3 | W2e | M | – |
 | W3a | Plates | Procedural | 4 | W2b | B | Ref, OK |
@@ -107,21 +119,21 @@ One slice is one session and one pull request, run by the loop of [nature-founda
 | W5g | Lakes and endorheic basins in the liquid layer | Procedural | 3 | W5e, W5f | B | – |
 | W6a | Rivers and lakes, drawn | Rendering, sample | 4 | W1b, W5g | M | Ref, OK |
 | W6b | Rivers from orbit | Rendering | 3 | W1c, W6a | C | OK |
-| W6c | Waterfalls and frozen lakes, drawn | Rendering | 2 | W6a | C | Ref, OK |
 | W7a | Biomes and Surface Classes | Universe, Procedural | 3 | W5c | B | – |
 | W7b | Ground layers by Surface Class | Rendering, Procedural | 3 | W7a | M | – |
 | W7c | The ground of each Biome | Rendering, Procedural | 4 | W1c, W7b | M | Ref, OK |
+| W6c | Ice, then waterfalls, drawn | Rendering | 3 | W6a, W7c | C | Ref, OK |
 | W7d | Scatter and grass by Biome | Procedural, sample | 4 | W5f, W7c | M | OK |
 | W8a | Any Seed: the full corpus | Procedural | 3 | W2g, W5g, W7a | B | – |
 | W8b | The sample moves to its new home | Sample | 3 | W6b, W6c, W7d, W8a | M | OK |
 | W8c | Optional: cook a body into a Pack | Cook, Core | 3 | W8b | M | – |
 | W9 | The exit run | Docs, sample | 3 | all but W8c | M | OK |
 
-35 slices, about 118 nominal days; without the two that may be left out (W3b, W8c), 33 and about 111 [calc]. The Nature foundation's table adds up to about 110.
+36 slices, about 123 nominal days; without the two that may be left out (W3b, W8c), 34 and about 116 [calc]. The Nature foundation's table adds up to about 110.
 
-All generation is headless: `Universe` holds the seams, `Procedural` the Bake, `Rendering` only reads. No slice adds a package.
+All generation is headless. No slice adds a package.
 
 ## Where the rest is
 
-- Briefs, first half: [spikes and sea](worlds-sessions-base.md) (W0, W1), [runtime](worlds-sessions-runtime.md) (W2), [the Bake's stages](worlds-sessions-bake.md) (W3 to W5c). Second half, one paragraph each: [worlds-slices-later.md](worlds-slices-later.md).
+- Briefs, first half: [spikes and sea](worlds-sessions-base.md) (W0, W1), [runtime](worlds-sessions-runtime.md) (W2), [the Bake's stages](worlds-sessions-bake.md) (W3 to W5c). Second half, one paragraph each: [W5d to W7d](worlds-slices-later.md) and [W8 and W9](worlds-slices-end.md).
 - Order, laptop queue, decisions, issues: [worlds-order.md](worlds-order.md). Risks and the descope order: [worlds-risks.md](worlds-risks.md).
