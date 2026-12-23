@@ -123,7 +123,7 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
     // do not depend on the window's size: Detail Levels and the grass's thinning go by angle, and a smaller Hi-Z
     // pyramid only hides less. It first jumps out of the forest before anything settled, 2,700 m east of the Meadow stop,
     // where no placed Node holds most of the forest's variants: --settle still ends there (#314). Before that it stands at
-    // the Coast stop, whose sea is kept for a person too.
+    // the Coast stop, whose sea is kept for a person too, and before that 400 km above it, at the Orbit stop.
     [Fact]
     public void Play_reaches_the_forest_and_keeps_to_the_draw_counts()
     {
@@ -131,6 +131,7 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
         Assert.True(File.Exists(pack), $"The forest needs the sample's cooked Pack at {pack}, as the morning does.");
 
         using var folder = new TemporaryFolder();
+        var orbit = folder.Combine("out", "orbit.png");
         var coast = folder.Combine("out", "coast.png");
         var edge = folder.Combine("out", "edge.png");
         var inside = folder.Combine("out", "inside.png");
@@ -138,6 +139,7 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
         string[] args =
         [
             "--expect-focus", "Play", "--press", "Key/Enter",
+            "--stop", "orbit", "--settle", "--screenshot", orbit,
             "--stop", "coast", "--settle", "--screenshot", coast,
             "--stop", "meadow", "--face", "90", "--advance", "2700", "--settle",
             "--stop", "edge", "--settle", "--screenshot", edge,
@@ -167,6 +169,7 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
 
         Assert.Equal(ExitCode.Passed, exitCode);
         Assert.Equal(0, renderer.Gpu.ValidationErrorCount);
+        Keep(orbit, "orbit");
         Keep(coast, "coast");
         Keep(edge, "forest-edge");
         Keep(inside, "forest-inside");
