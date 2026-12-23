@@ -19,7 +19,7 @@ As in M3, each session is one slice and one pull request. The order matters: rev
 
 Still iterative, whatever the order: the maintainer's verdict on a look, performance that shows only by running, and driver or toolchain quirks.
 
-Each slice marks its own row done in the plan's table and writes its measured result into a results doc, `nature-results-<area>.md`, created by the first slice in that area and added to [docs/README.md](../README.md).
+Each slice marks its own row done in the plan's table and writes its measured result into a results doc, `nature-results-<area>.md`, created by the first slice in that area and added to [docs/plans/README.md](README.md).
 
 ## Conventions every brief inherits
 
