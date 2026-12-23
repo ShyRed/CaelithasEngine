@@ -9,7 +9,8 @@ namespace CaelithasEngine.Rendering.Views;
 
 // The mesh buffer: one device-local buffer holding every mesh's vertices and indices, created and loaded alike, so
 // one indirect draw covers every mesh of a pipeline (docs/design/rendering.md#gpu-driven-pipeline). A mesh takes one
-// run of 32-byte units, its vertices then its indices. Its data reaches the run by a copy on the graphics queue at the
+// run of 32-byte units, its vertices, then its indices, then for a Foliage mesh a byte a vertex, its radius there
+// (VertexRadii). Its data reaches the run by a copy on the graphics queue at the
 // start of a Frame, from a host-visible buffer for a created mesh or from the buffer a loaded mesh streamed into, which
 // is freed once that Frame finished: copies on the transfer queue into a buffer the graphics queue draws from would
 // need it handed over whole. Also gives every mesh its row in the mesh table. Owned by the main thread.
@@ -31,13 +32,16 @@ internal sealed unsafe class MeshBuffer : IDisposable
     public MeshBuffer(GpuDevice gpu)
     {
         Gpu = gpu;
-        _arena = new GpuArena(gpu, UnitBytes, InitialUnits, VkBufferUsageFlags.VertexBufferBit | VkBufferUsageFlags.IndexBufferBit);
+        _arena = new GpuArena(gpu, UnitBytes, InitialUnits, VkBufferUsageFlags.VertexBufferBit | VkBufferUsageFlags.IndexBufferBit | VkBufferUsageFlags.StorageBufferBit | VkBufferUsageFlags.ShaderDeviceAddressBit);
     }
 
     public GpuDevice Gpu { get; }
 
     // The buffer to bind as both vertex and index buffer; replaced, never moved, when it grows.
     public VkBuffer Buffer => _arena.Buffer;
+
+    // Its device address, which changes with it: the Anime outline reads the radii through it.
+    public ulong Address => _arena.Address;
 
     // Every mesh by its row; null where a row is free.
     public IReadOnlyList<Mesh?> Rows => _rows;
@@ -64,11 +68,12 @@ internal sealed unsafe class MeshBuffer : IDisposable
     }
 
     // A created mesh: its data into a host-visible buffer now, into its run at the next Frame's start.
-    public void Create(Mesh mesh, ReadOnlySpan<byte> vertices, ReadOnlySpan<byte> indices)
+    public void Create(Mesh mesh, ReadOnlySpan<byte> vertices, ReadOnlySpan<byte> indices, ReadOnlySpan<byte> radii)
     {
+        var bytes = vertices.Length + indices.Length + radii.Length;
         var info = new VkBufferCreateInfo
         {
-            Size = (Brutal.ByteSize64)(vertices.Length + indices.Length),
+            Size = (Brutal.ByteSize64)bytes,
             Usage = VkBufferUsageFlags.TransferSrcBit,
             SharingMode = VkSharingMode.Exclusive,
         };
@@ -78,9 +83,10 @@ internal sealed unsafe class MeshBuffer : IDisposable
             Flags = VmaAllocationCreateFlags.HostAccessSequentialWriteBit | VmaAllocationCreateFlags.MappedBit,
         };
         GpuDevice.Check(Gpu.Allocator.CreateBuffer(info, allocation, out var buffer, out var memory, out var allocated), "vmaCreateBuffer");
-        var mapped = new Span<byte>(allocated.PMappedData, vertices.Length + indices.Length);
+        var mapped = new Span<byte>(allocated.PMappedData, bytes);
         vertices.CopyTo(mapped);
         indices.CopyTo(mapped[vertices.Length..]);
+        radii.CopyTo(mapped[(vertices.Length + indices.Length)..]);
 
         // A no-op on coherent memory; the submit that copies it makes host writes visible.
         GpuDevice.Check(Gpu.Allocator.FlushAllocation(memory, default, (Brutal.ByteSize)mapped.Length), "vmaFlushAllocation");
@@ -123,7 +129,7 @@ internal sealed unsafe class MeshBuffer : IDisposable
     }
 
     // At the start of a Frame's commands, before any pass: grows the buffer if it must, then copies the meshes placed
-    // since the last Frame into their runs, and makes them visible to index and vertex input.
+    // since the last Frame into their runs, and makes them visible to index and vertex input and the vertex shader.
     [HotPath]
     public void Record(VkCommandBuffer commands)
     {
@@ -146,7 +152,7 @@ internal sealed unsafe class MeshBuffer : IDisposable
 
         ref var table = ref Gpu.Device.PInvoke;
         var buffer = _arena.Buffer;
-        var regions = stackalloc VkBufferCopy[2];
+        var regions = stackalloc VkBufferCopy[3];
         foreach (var pending in _pending)
         {
             var mesh = pending.Mesh;
@@ -159,14 +165,21 @@ internal sealed unsafe class MeshBuffer : IDisposable
                 DstOffset = (Brutal.ByteSize64)(start + vertexBytes),
                 Size = (Brutal.ByteSize64)((ulong)mesh.IndexCount * sizeof(uint)),
             };
-            table.vkCmdCopyBuffer.Invoke(commands, pending.Source, buffer, 2, regions);
+            regions[2] = new VkBufferCopy
+            {
+                SrcOffset = (Brutal.ByteSize64)(vertexBytes + ((ulong)mesh.IndexCount * sizeof(uint))),
+                DstOffset = (Brutal.ByteSize64)((ulong)mesh.RadiiStart * UnitBytes),
+                Size = (Brutal.ByteSize64)(ulong)mesh.VertexCount,
+            };
+            table.vkCmdCopyBuffer.Invoke(commands, pending.Source, buffer, mesh.HasRadii ? 3 : 2, regions);
             _sources.Add((_frame, pending.Source, pending.Memory));
         }
 
         _pending.Clear();
         GpuArena.Barrier(
             Gpu.Device, commands, VkPipelineStageFlags2.CopyBit, VkAccessFlags2.TransferWriteBit,
-            VkPipelineStageFlags2.IndexInputBit | VkPipelineStageFlags2.VertexAttributeInputBit, VkAccessFlags2.IndexReadBit | VkAccessFlags2.VertexAttributeReadBit);
+            VkPipelineStageFlags2.IndexInputBit | VkPipelineStageFlags2.VertexAttributeInputBit | VkPipelineStageFlags2.VertexShaderBit,
+            VkAccessFlags2.IndexReadBit | VkAccessFlags2.VertexAttributeReadBit | VkAccessFlags2.ShaderStorageReadBit);
     }
 
     public void Dispose()
@@ -192,8 +205,7 @@ internal sealed unsafe class MeshBuffer : IDisposable
 
     private void Place(Mesh mesh, VkBuffer source, VmaAllocation memory)
     {
-        var indexUnits = (((long)mesh.IndexCount * sizeof(uint)) + UnitBytes - 1) / UnitBytes;
-        var units = mesh.VertexCount + indexUnits;
+        var units = mesh.VertexCount + mesh.IndexUnits + (mesh.HasRadii ? (mesh.VertexCount + UnitBytes - 1) / UnitBytes : 0);
         mesh.Placement = new MeshPlacement(_arena.Allocate(units), units);
         _pending.Add(new Pending(mesh, source, memory));
     }

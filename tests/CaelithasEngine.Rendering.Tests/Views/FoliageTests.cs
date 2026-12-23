@@ -86,6 +86,78 @@ public sealed class FoliageTests : IDisposable
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
     }
 
+    // A branch 30 cm thick on a mesh 10 m across, once 12 m and once 60 m away, against the sky under Anime, and one of
+    // 1.2 m at 38 m. Near, its outline is a pixel on each side, and so is the thick one's, a quarter of whose radius is a
+    // pixel. Far, it is under a pixel thick itself, and an outline held to a pixel or to a share
+    // of the mesh's sphere made it a black stick three pixels wide (#324). The depth-only lines darken every branch's
+    // edges to a fifth, which is still far brighter than the outline.
+    [Fact]
+    public void Anime_outlines_a_near_and_a_thick_branch_and_leaves_a_far_thin_one_without_a_dark_stick()
+    {
+        using var folder = new TemporaryFolder();
+        using var host = Start(folder);
+        var renderer = host.Game.Rendering;
+        renderer.PostEffects = PostEffects.None;
+        var frame = new ReferenceFrames().Root;
+        renderer.Light = new DirectionalLight(frame, new double3(0, 0, 1), new float3(1.3f), 0.3f);
+        var view = renderer.AddView(new Camera { Position = new UniversePosition(frame, default), VerticalFieldOfView = 1.0 });
+        view.ShadingPreset = ShadingPreset.Anime;
+        view.SkyColor = new float3(0.6f);
+        var (vertices, indices) = Branch(radius: 0.15f, length: 10, lean: 0.2f);
+        var branch = renderer.CreateMesh(vertices, indices, [], new Material { BaseColor = new float4(0.9f, 0.9f, 0.9f, 1) }, VertexKind.Foliage);
+        renderer.AddMesh(branch, new UniversePosition(frame, new double3(-4, -5, -12)));
+        renderer.AddMesh(branch, new UniversePosition(frame, new double3(15, -5, -60)));
+        (vertices, indices) = Branch(radius: 0.6f, length: 10, lean: 0.2f);
+        var trunk = renderer.CreateMesh(vertices, indices, [], new Material { BaseColor = new float4(0.9f, 0.9f, 0.9f, 1) }, VertexKind.Foliage);
+        renderer.AddMesh(trunk, new UniversePosition(frame, new double3(2, -5, -38)));
+
+        var png = PngImage.Read(Shoot(host, folder, "branches-anime"));
+        double Brightness(int x, int y) => Enumerable.Range(0, 3).Sum(c => Math.Pow((double)png.Sample(x, y, c) / png.Max, 2.2));
+        var sky = Brightness(png.Width / 2, 2);
+        (int Rows, int Dark) Count(int left, int right)
+        {
+            var (rows, dark) = (0, 0);
+            for (var y = 0; y < png.Height; y++)
+            {
+                var row = Enumerable.Range(left, right - left).Select(x => Brightness(x, y) / sky).ToArray();
+                rows += row.Any(b => Math.Abs(b - 1) > 0.05) ? 1 : 0;
+                dark += row.Count(b => b < 0.12);
+            }
+
+            return (rows, dark);
+        }
+
+        var near = Count(0, 140);
+        var thick = Count(140, 212);
+        var far = Count(212, png.Width);
+        TestContext.Current.TestOutputHelper?.WriteLine($"Near: {near.Dark} dark pixels in {near.Rows} rows; thick: {thick.Dark} in {thick.Rows}; far: {far.Dark} in {far.Rows}");
+        Assert.True(far.Rows >= 15, $"The far branch shows in only {far.Rows} rows.");
+        Assert.True(near.Dark >= near.Rows, $"The near branch has only {near.Dark} dark pixels in {near.Rows} rows.");
+        Assert.True(thick.Rows >= 40 && thick.Dark >= thick.Rows, $"The thick branch has only {thick.Dark} dark pixels in {thick.Rows} rows.");
+        Assert.True(far.Dark <= far.Rows / 2, $"The far branch has {far.Dark} dark pixels in {far.Rows} rows.");
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+    }
+
+    // An open tube of eight sides from the origin up, leaning along +x, with a branch's smooth normals and a still Wind Word.
+    internal static (MeshVertex[] Vertices, uint[] Indices) Branch(float radius, float length, float lean)
+    {
+        const int sides = 8;
+        var vertices = new MeshVertex[2 * sides];
+        var indices = new uint[6 * sides];
+        for (var i = 0; i < sides; i++)
+        {
+            var (sin, cos) = MathF.SinCos(2 * MathF.PI * i / sides);
+            var outward = new float3(cos, 0, sin);
+            vertices[2 * i] = new MeshVertex(outward * radius, outward, Color: 0);
+            vertices[(2 * i) + 1] = new MeshVertex((outward * radius) + new float3(lean * length, length, 0), outward, Color: 0);
+            var (low, next) = ((uint)(2 * i), (uint)(2 * ((i + 1) % sides)));
+            ReadOnlySpan<uint> quad = [low, low + 1, next, next, low + 1, next + 1];
+            quad.CopyTo(indices.AsSpan(6 * i));
+        }
+
+        return (vertices, indices);
+    }
+
     // The fixture broadleaf tree at Level 0, flat bark and foliage leaves from the frozen twig atlas, seen from below its
     // crown towards a low sun behind it.
     internal static (Mesh Mesh, View View, FrameId Frame) Tree(Renderer renderer)

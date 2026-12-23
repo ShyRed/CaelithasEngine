@@ -204,6 +204,7 @@ public sealed class GpuScatterTests : IDisposable
     // nothing while no rock of its species has a mesh; then
     // both variants draw the first mesh to arrive; then the variant whose own mesh arrives draws it and the Stand-in
     // together, on the two sides of the arrival's dither, until CpuScatterLayers.ArrivalSeconds have passed.
+    // Meanwhile each keeps its own Anime outline.
     [Fact]
     public void CPU_Scatter_instances_draw_a_Stand_in_of_their_species_before_their_own_variant_exists_then_fade_over_to_it()
     {
@@ -264,8 +265,52 @@ public sealed class GpuScatterTests : IDisposable
         var settled = Settled(host);
         Assert.Equal(first + second, settled.ViewInstances);
         Assert.Equal((first * 12L) + (second * 24L), settled.ViewTriangles);
-        Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
         Assert.True(renderer.RemoveScatter(layers));
+
+        // Trees under Anime from 38 m up: a trunk 1.2 m thick stands in, and has an outline; the first variant's own mesh
+        // is a twig too thin for one. Halfway through the fade, half of the Stand-in's outline is there: it goes by the
+        // trunk's radii (VertexRadii), not by the twig's.
+        walker.EyeHeight = 38;
+        walker.Walk(0, 0);
+        renderer.PostEffects = PostEffects.None;
+        renderer.Light = new DirectionalLight(centre.Frame, direction, new float3(1.3f), 0.3f);
+        var view = renderer.Views[0];
+        view.ShadingPreset = ShadingPreset.Anime;
+        view.SkyColor = new float3(0.6f);
+        layers = renderer.AddScatter(scatter, centre, [new ScatterVariant(0, VertexKind.Foliage), new ScatterVariant(0, VertexKind.Foliage)]);
+        layers.Place(chunk);
+        Eventually.Until(() => Run(host, () => layers.Drawn == 1), "the Node reaches the GPU again");
+        layers.SetVariant(1, Tree(0.6f));
+        Eventually.Until(() => Run(host, () => layers.Showing), "the trunk shows");
+        host.Time.Advance(TimeSpan.FromSeconds(CpuScatterLayers.ArrivalSeconds));
+        var before = Outline("swap-before");
+        layers.SetVariant(0, Tree(0.01f));
+        host.Client.RunFrame();
+        host.Time.Advance(TimeSpan.FromSeconds(CpuScatterLayers.ArrivalSeconds / 2));
+        var during = Outline("swap-during");
+        host.Time.Advance(TimeSpan.FromSeconds(CpuScatterLayers.ArrivalSeconds));
+        var after = Outline("swap-after");
+        TestContext.Current.TestOutputHelper?.WriteLine($"Outline pixels: {before} before the swap, {during} during, {after} after");
+        Assert.True(before > after + 200, $"{before} outline pixels before the swap and {after} after.");
+        // 0.65 of the difference; the twig's radii leave 0.37 of it, dark dither between the two meshes.
+        Assert.True(during - after > 0.5 * (before - after), $"{during} outline pixels halfway, from {before} to {after}.");
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+
+        // A leaning tube, so that it shows its side from above.
+        Mesh Tree(float radius)
+        {
+            var (vertices, indices) = FoliageTests.Branch(radius, length: 3, lean: 1);
+            return renderer.CreateMesh(vertices, indices, [], new Material { BaseColor = new float4(0.9f, 0.9f, 0.9f, 1) }, VertexKind.Foliage);
+        }
+
+        // The pixels far darker than the sky and than a lit side with a line of the depth pass on it.
+        int Outline(string name)
+        {
+            Settled(host);
+            var png = PngImage.Read(Shoot(host, folder, name));
+            double Brightness(int x, int y) => Enumerable.Range(0, 3).Sum(c => Math.Pow((double)png.Sample(x, y, c) / png.Max, 2.2));
+            return Enumerable.Range(0, png.Width * png.Height).Count(i => Brightness(i % png.Width, i / png.Width) < 0.12 * 3 * 0.6);
+        }
     }
 
     // The blades' Grass Field: N6a's meadow with the rocks' footprints bare.

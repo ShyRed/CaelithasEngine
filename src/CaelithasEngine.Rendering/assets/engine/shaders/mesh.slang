@@ -370,43 +370,75 @@ ColourOut shadowVertexMasked(MeshIn input, uint drawn : SV_VulkanInstanceID, uin
 // metres and thinning as one over distance beyond, down to a pixel. Then what is too small or too far to carry a line
 // loses it, by width, so nothing switches off as the camera moves: a line takes at most this share of its mesh's
 // radius on screen, or a rock a few pixels tall is all line, and thins to none between these distances in metres, or a
-// far trunk, a pixel or two wide on a mesh many metres across, is a black stick.
+// far trunk, a pixel or two wide on a mesh many metres across, is a black stick. A tree's branches lose it sooner: past
+// OutlineBranchStart a line comes down, by the fade's start, to at most this share of the branch's own radius.
 static const float OutlineWidth = 1.0 / 360.0;
 static const float OutlineFullDistance = 8.0;
 static const float OutlineMinPixels = 1.0;
 static const float OutlineRadiusShare = 0.05;
+static const float OutlineBranchShare = 0.25;
+static const float OutlineBranchStart = 20.0;
 static const float OutlineFadeStart = 40.0;
 static const float OutlineFadeEnd = 90.0;
 // The outline's colour as a fraction of the lit base colour.
 static const float OutlineShade = 0.15;
 
 // How wide an instance's outline may be from a pose's camera, in NDC units of the View's height: its bounding sphere's
-// radius on screen times OutlineRadiusShare. y: how far the sphere's nearest point is, in metres.
-float2 outlineLimit(uint drawn, Pose pose)
+// radius on screen times OutlineRadiusShare. y: how far the sphere's nearest point is, in metres. z: the same width by
+// the vertex's own radius and OutlineBranchShare, times its distance along the view.
+float3 outlineLimit(uint drawn, uint vertex, Pose pose)
 {
     Visible entry = visible[drawn];
     Instance instance = instances[entry.instance];
     GroupView group = pose.groups[entry.group & IndexMask];
-    float4 sphere = meshes[instance.mesh & IndexMask].sphere;
+    MeshRow mesh = meshes[instance.mesh & IndexMask];
+    if (mesh.arrival.x != 0 && ((entry.group >> FadeShift) & FadeCoarser) != 0)
+    {
+        // The mesh an arrival replaces (cull.slang's arrive), whose own vertices these are: the row's radii are the
+        // arriving mesh's.
+        mesh = meshes[mesh.arrival.y - 1];
+    }
+
+    float4 sphere = mesh.sphere;
     float3 centre = turn(group, rotate(unpackRotation(instance.rotation), sphere.xyz * instance.scale));
     precise float3 relative = ((group.high.xyz + turn(group, instance.position)) + centre) + group.low.xyz;
     float away = max(length(relative), 1e-3);
-    float radius = sphere.w * instance.scale * group.row0.w;
-    return float2(pose.projection.y * radius / away * OutlineRadiusShare, away - radius);
+    float scale = instance.scale * group.row0.w;
+    float radius = sphere.w * scale;
+    float branch = Kind == KindFoliage ? vertexRadius(mesh.arrival.w, vertex) * scale : NoRadius;
+    return float3(pose.projection.y * radius / away * OutlineRadiusShare, away - radius, pose.projection.y * branch * OutlineBranchShare);
+}
+
+// A Foliage vertex's radius in mesh units, from its byte in the mesh buffer (VertexRadii, the same scale): how thick
+// the branch it lies on is. NoRadius for a flat surface or a mesh without radii.
+static const float NoRadius = 1e6;
+
+float vertexRadius(uint start, uint vertex)
+{
+    if (start == 0)
+    {
+        return NoRadius;
+    }
+
+    uint code = (view->meshData[(start * 8) + (vertex >> 2)] >> ((vertex & 3) * 8)) & 0xFF;
+    return code == 0xFF ? NoRadius : 0.001 * exp2(float(code) / 16.0);
 }
 
 // The outline's width at a placed vertex. The fade goes by the vertex's own distance, so a long mesh keeps the line of
 // its near end.
-float outlineWidth(float2 limit, Placed at, float pixel)
+float outlineWidth(float3 limit, Placed at, float pixel)
 {
     float width = max(OutlineWidth * min(1.0, OutlineFullDistance / max(at.position.w, 1e-6)), OutlineMinPixels * pixel);
-    return min(width, limit.x) * (1.0 - smoothstep(OutlineFadeStart, OutlineFadeEnd, length(at.viewPosition)));
+    float away = length(at.viewPosition);
+    float branch = min(width, limit.z / max(at.position.w, 1e-6));
+    width = lerp(width, branch, smoothstep(OutlineBranchStart, OutlineFadeStart, away));
+    return min(width, limit.x) * (1.0 - smoothstep(OutlineFadeStart, OutlineFadeEnd, away));
 }
 
 // The inverted hull (drawn with front faces culled): the vertex pushed out along its normal's direction on screen by
 // the outline's width, in clip space so the width is the same in pixels everywhere it holds. Placed by a pose, as
 // placedWith.
-Placed outlinedWith(MeshIn input, uint drawn, uint draw, Pose pose, float2 limit)
+Placed outlinedWith(MeshIn input, uint drawn, uint draw, Pose pose, float3 limit)
 {
     Placed output = placedWith(input, drawn, draw, pose);
     float4 projection = pose.projection;
@@ -419,10 +451,10 @@ Placed outlinedWith(MeshIn input, uint drawn, uint draw, Pose pose, float2 limit
 }
 
 // This Frame's hull. An instance wholly past the fade has none: every vertex goes to one point outside the View, unplaced.
-Placed outlined(MeshIn input, uint drawn, uint draw)
+Placed outlined(MeshIn input, uint vertex, uint drawn, uint draw)
 {
     Pose pose = poseNow(view, groups);
-    float2 limit = outlineLimit(drawn, pose);
+    float3 limit = outlineLimit(drawn, vertex, pose);
     if (limit.y >= OutlineFadeEnd)
     {
         Placed none = (Placed)0;
@@ -434,35 +466,35 @@ Placed outlined(MeshIn input, uint drawn, uint draw)
 }
 
 [shader("vertex")]
-ColourOut outlineVertex(MeshIn input, uint drawn : SV_VulkanInstanceID, uint draw : SV_DrawIndex)
+ColourOut outlineVertex(MeshIn input, uint vertex : SV_VertexID, uint drawn : SV_VulkanInstanceID, uint draw : SV_DrawIndex)
 {
-    return colourOf(outlined(input, drawn, draw));
+    return colourOf(outlined(input, vertex, drawn, draw));
 }
 
-float4 outlinedBefore(MeshIn input, uint drawn, uint draw, Placed now)
+float4 outlinedBefore(MeshIn input, uint vertex, uint drawn, uint draw, Placed now)
 {
     // No fragment reads where a hull past its fade was.
-    if (stillAt(drawn) || outlineLimit(drawn, poseNow(view, groups)).y >= OutlineFadeEnd)
+    if (stillAt(drawn) || outlineLimit(drawn, vertex, poseNow(view, groups)).y >= OutlineFadeEnd)
     {
         return now.position;
     }
 
     Pose pose = poseBefore(view);
-    return outlinedWith(input, drawn, draw, pose, outlineLimit(drawn, pose)).position;
+    return outlinedWith(input, drawn, draw, pose, outlineLimit(drawn, vertex, pose)).position;
 }
 
 [shader("vertex")]
-SolidOut outlinePrepassVertex(MeshIn input, uint drawn : SV_VulkanInstanceID, uint draw : SV_DrawIndex)
+SolidOut outlinePrepassVertex(MeshIn input, uint vertex : SV_VertexID, uint drawn : SV_VulkanInstanceID, uint draw : SV_DrawIndex)
 {
-    Placed now = outlined(input, drawn, draw);
-    return solidOf(now, outlinedBefore(input, drawn, draw, now));
+    Placed now = outlined(input, vertex, drawn, draw);
+    return solidOf(now, outlinedBefore(input, vertex, drawn, draw, now));
 }
 
 [shader("vertex")]
-FadedOut outlinePrepassVertexFaded(MeshIn input, uint drawn : SV_VulkanInstanceID, uint draw : SV_DrawIndex)
+FadedOut outlinePrepassVertexFaded(MeshIn input, uint vertex : SV_VertexID, uint drawn : SV_VulkanInstanceID, uint draw : SV_DrawIndex)
 {
-    Placed now = outlined(input, drawn, draw);
-    return fadedOf(now, outlinedBefore(input, drawn, draw, now));
+    Placed now = outlined(input, vertex, drawn, draw);
+    return fadedOf(now, outlinedBefore(input, vertex, drawn, draw, now));
 }
 
 // The coordinates a fragment samples its material's textures at, and their derivatives before any parallax shift,
