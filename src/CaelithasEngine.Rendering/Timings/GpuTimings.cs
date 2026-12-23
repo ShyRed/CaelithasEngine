@@ -127,7 +127,7 @@ public sealed unsafe class GpuTimings : IDisposable, Views.IViewPassMarks
     public double LastPassMilliseconds(int index) => _last[index];
 
     /// <summary>
-    /// Whether the Views pass also measures the first View's parts (<see cref="LastViewPartMilliseconds"/>): sixteen more
+    /// Whether the Views pass also measures the first View's parts (<see cref="LastViewPartMilliseconds"/>): nineteen more
     /// timestamps a Frame, between its draws, three of them between shading draws. False by default.
     /// </summary>
     public bool MeasureViewParts { get; set; }

@@ -83,6 +83,12 @@ static const float Brightest = 60000.0;
 static const float ReactiveWeight = 0.5;
 static const uint SurfaceOutline = 5;
 
+// Water's ripples and the sun's sparkles on them travel over a level that stands still, so its motion can't follow them:
+// Photoreal's water always counts as moving, or the sparkles smear into streaks. Anime's flat tones don't show it and
+// keep the calmer edge.
+static const uint SurfaceWater = 6;
+static const uint PresetAnime = 1;
+
 float luminance(float3 c)
 {
     return dot(c, float3(0.2126, 0.7152, 0.0722));
@@ -317,6 +323,15 @@ void resolveMain(uint3 id : SV_DispatchThreadID)
             float3 deviation = sqrt(max((squares / 9.0) - (mean * mean), float3(0.0)));
             float2 pixels = motion * float2(size);
             float moving = min(sqrt(dot(pixels, pixels)), 1.0);
+            uint surface = (materialTarget.Load(int3(picked, 0)).y >> 2) & 7u;
+
+            // By the front-most surface, as the motion is: a twig against the sea keeps its history.
+            uint frontMaterial = materialTarget.Load(int3(front, 0)).y;
+            if (((frontMaterial >> 2) & 7u) == SurfaceWater && (frontMaterial & 3u) != PresetAnime)
+            {
+                moving = 1.0;
+            }
+
             float gamma = StillGamma + ((Gamma - StillGamma) * moving);
             float3 boxLow = mean - (deviation * gamma);
             float3 boxHigh = mean + (deviation * gamma);
@@ -328,8 +343,7 @@ void resolveMain(uint3 id : SV_DispatchThreadID)
             float weight = near / samples;
             float2 change = (motion - info.xy) * float2(size);
             weight += max(sqrt(dot(change, change)) - MotionSlack, 0.0) * MotionWeight;
-            uint material = materialTarget.Load(int3(picked, 0)).y;
-            if (((material >> 2) & 7u) == SurfaceOutline)
+            if (surface == SurfaceOutline)
             {
                 weight = max(weight, ReactiveWeight);
             }

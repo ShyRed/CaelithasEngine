@@ -40,7 +40,9 @@ Flat water, n = 1.333 [calc]: 0.020 straight down, 0.060 at 60°, 0.35 at 80°, 
 
 A second Monte Carlo over the normals GGX lets the eye see gives 0.31 to 0.34 at the horizon for alpha 0.13, with the reflected light coming from 15° up on average (13° at 0.10, 17.5° at 0.18) [calc]. The DFG table holds the same reflectance; the 15° are what the shader's sky lookup needs.
 
-**Clouds.** The Sky-View Table holds none, and under a half-covered sky they are most of what the sea reflects. The mean of the drawn sky from 5° to 25° up was compared with what the shader looks up, both measured in the engine's own stills at `coast`. The clear table alone gave 0.13 against 0.23 towards the sun's side and 0.11 against 0.15 away from it. With the clouds' share and hue from the harmonics overhead and their brightness from the harmonics sideways it comes to within about 6 % in brightness.
+**Clouds.** The Sky-View Table holds none, and under a half-covered sky they are most of what the sea reflects. The mean of the drawn sky from 5° to 25° up was compared with what the shader looks up, both measured in the engine's own stills at `coast`. The clear table alone gave 0.13 against 0.23 towards the sun's side and 0.11 against 0.15 away from it. With the clouds' share and hue from the harmonics overhead and their brightness from the harmonics sideways it comes to within about 6 % in brightness in the display's values. In linear light it was about 20 % too dark, and reddish: the clouds' traced change leaves out the blue air in front of them. Photoreal now sums the traced change in three bands of height with that air in it, and is within 1 % and 3 % of the drawn sky in the two directions compared.
+
+**A cloudless horizon** is darker than in the photographs: 0.18 of the sky just above it against 0.38 to 0.40. The water returns about 0.4 of the sky it reflects, some 14° up, as it should, but that sky is half as bright as the band at the horizon.
 
 **Ripples** [calc]: phase speed is 0.40 m/s at 10 cm, 1.25 at 1 m and 2.8 at 5 m. Surface tension matters below 5 cm only.
 
@@ -57,7 +59,7 @@ Reflectance under the surface is 0.33 b / (a + b), with a the absorption and b t
 | With 0.3 mg/m³ of chlorophyll [calc, on an absorption and particle shape from memory] | -0.003 | 0.006 | 0.018 |
 | Pure water over sand at 0.3 m, 3 m and 10 m [calc] | 0.24, 0.04, 0 | 0.24, 0.16, 0.06 | 0.18, 0.17, 0.14 |
 
-`LiquidKind.Backscatter`'s default is fitted to the chlorophyll row over pure water's absorption: 0.0015, 0.0022, 0.0011 per metre. Red goes within 3 m, so bright shallows turn cyan, then blue.
+A fit to the chlorophyll row over pure water's absorption is 0.0015, 0.0022, 0.0011 per metre. `LiquidKind.Backscatter`'s default is six times that, a choice for the look: a coast's water with fine particles. Red goes within 3 m, so bright shallows turn cyan, then blue.
 
 **Foam:** whitecaps reflect 0.22 ± 0.11 (Koepke 1984 [S*]), dense foam 0.4 to 0.55 [S*]. **Wet sand** loses 10 % of its albedo when bright and 35 % when dark (Zhang and Voss 2006 [S]).
 

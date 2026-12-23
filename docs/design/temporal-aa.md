@@ -19,6 +19,7 @@ Status: built in N2a of the [nature foundation](../plans/nature-foundation.md); 
 | History filter | Catmull-Rom over 4 × 4 texel loads | Sharper than bilinear under motion, and no driver's filter precision in the result |
 | Rejection | Motion from the front-most of the 3 × 3; off the View's area, a nearer surface in history that has moved off, or a motion change past 2.5 px all weigh the current Frame up | Karis's dilation; Godot's motion term; depth and motion together as the disocclusion test ([below](#disocclusion)) |
 | Reactive | The Anime hull's lines take at least half of the current Frame | Their line has no motion of its own |
+| Water | Photoreal's liquid counts as moving a pixel a Frame: 1/8 at least, and the tighter clip | The level stands still while its glints move, and smeared. FSR has no such mark yet ([#364](https://github.com/ShyRed/CaelithasEngine/issues/364)) |
 | Sharpening | RCAS after the resolve, from the history into the Post Target: 0.25 at 100%, 0.5 from 67% down ([render-scale.md](render-scale.md)) | Wins back the motion's softness; never feeds the history |
 
 ## Jitter and motion

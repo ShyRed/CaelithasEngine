@@ -22,6 +22,8 @@ internal struct TerrainWater
     private const double Longest = 7;
     private const double FoamCell = 0.8;      // metres
     private const double SwashPeriod = 7;     // seconds
+    private const double RippleDrift = 2.2;   // cells of 0.2 m a second: the pace of ripples a decimetre long
+    private const double RipplePeriod = 4 * FoamPeriod;
 
     // Cox and Munk's slope variance at a light breeze of 3 m/s, 0.003 + 0.00512 U, of which water.slang never shows
     // FinestVariance as shape. A wave of slope s has s² / 2, and leaning out of the level surface by any angle takes
@@ -52,7 +54,11 @@ internal struct TerrainWater
             Slope = (float)Math.Sqrt(2 * (SlopeVariance - FinestVariance) / (WaveCount * (8.0 / 15))),
             Foam = new float4((float)Wrap(eye.X * cells, FoamPeriod), (float)Wrap(eye.Y * cells, FoamPeriod), (float)Wrap(eye.Z * cells, FoamPeriod), (float)cells),
             Sward = sward,
-            Swash = new float4((float)Math.Sin(Wrap(seconds, SwashPeriod) * (Math.Tau / SwashPeriod)), 0, 0, 0),
+            Swash = new float4(
+                (float)Math.Sin(Wrap(seconds, SwashPeriod) * (Math.Tau / SwashPeriod)),
+                (float)Wrap(seconds * RippleDrift * 0.48, RipplePeriod),
+                (float)Wrap(seconds * RippleDrift * 0.64, RipplePeriod),
+                (float)Wrap(seconds * RippleDrift * 0.60, RipplePeriod)),
         };
         for (var i = 0; i < WaveCount; i++)
         {

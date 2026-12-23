@@ -32,12 +32,14 @@ public sealed record LiquidKind
     /// <summary>How much light the liquid scatters back, per metre and linear Rec.709 channel: with
     /// <see cref="Absorption"/> it decides the colour of deep liquid.</summary>
     /// <remarks>
-    /// The default gives <see cref="Water"/> the colour of an open sea with a little algae in it, about 0.3 mg of
-    /// chlorophyll per cubic metre: a deep blue with some green. It is a fit to the colour, so the blue the algae take is
-    /// in it too. Pure water, which is almost violet, has 0.00066, 0.00095 and 0.00225: half its scattering at 610, 550 and
-    /// 450 nm (Smith and Baker 1981). Silt and milk scatter far more and look brighter.
+    /// The default gives <see cref="Water"/> the colour of a coast's sea, with fine particles in it. It is a choice for the
+    /// look, six times a clear open sea's (0.0015, 0.0022, 0.0011, fitted to about 0.3 mg of chlorophyll per cubic metre),
+    /// which looks nearly black, or grey under clouds. Pure water, which is almost violet, has 0.00066, 0.00095 and
+    /// 0.00225: half its scattering at 610, 550 and 450 nm (Smith and Baker 1981). Silt and milk scatter far more and look
+    /// brighter. The Photoreal Shading Preset draws this value as it is; the Anime one draws a sixth of it, for deeper
+    /// tones, whatever the kind.
     /// </remarks>
-    public double3 Backscatter { get; init; } = new(0.0015, 0.0022, 0.0011);
+    public double3 Backscatter { get; init; } = new(0.009, 0.0132, 0.0066);
 
     /// <summary>The temperature it freezes at, in kelvin.</summary>
     public required double FreezingPoint { get; init; }

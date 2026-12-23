@@ -34,15 +34,21 @@ struct TerrainWater
     float slope;         // each wave's steepest slope, before its lean takes from it
     float4 foam;         // xyz: the eye in cells of the foam's noise, less whole periods, body axes; w: cells per metre
     float4 sward;        // rgb: the ground's colour above the shore; w: 1 with one
-    float4 swash;        // x: the shoreline's slow in and out, -1 to 1
+    float4 swash;        // x: the shoreline's slow in and out, -1 to 1; yzw: how far the fine ripples have drifted, cells
     float4 waves[WaveCount]; // xyz: the wave's vector in body axes, radians per metre; w: its phase at the eye
 };
+
+// An art choice: Anime's flat tones take this share of the kind's back-scatter, which gives the default water the deep
+// tones of a clear open sea. Photoreal draws the kind as it is.
+static const float AnimeScatter = 1.0 / 6.0;
 
 static const float NoLiquid = -1e30;
 static const float3 Luma = float3(0.2126, 0.7152, 0.0722);
 
 // The waves' share of the slopes that never fades into shape: ripples finer than the finest wave, as slope variance.
 static const float FinestVariance = 0.004;
+// What of it Photoreal shows as shape close to the eye (fineRipples).
+static const float FineVariance = 0.0034;
 // How far the reflections' mean ray leans up from the mirror's towards the horizon, per GGX alpha: the facets that can be
 // seen there face the eye, and meet the sky about 14 degrees up at a light breeze's roughness.
 static const float ReflectionLift = 1.87;
@@ -249,7 +255,38 @@ float foamAt(TerrainWater* w, float3 relative, float beach, float span)
     return lerp(near, far, smoothstep(0.3, 1.2, span / FoamWidth));
 }
 
-// The clear sky seen in a direction, with the clouds over it. The sky's image holds none, the harmonics do
+// How ripples too fine for the plane waves lean the level at a point near the eye: three octaves of noise, 20 to 5 cm,
+// each two sheets drifting apart, so they shimmer rather than slide. They break the waves' long straight crests, which
+// would draw a grid of streaks through the sun's sparkles. across: a pixel's width in metres; shownVariance: the slope
+// variance that shows as shape and so is no roughness.
+float3 fineRipples(TerrainWater* w, float3 relative, float3 up, float across, out float shownVariance)
+{
+    static const float Sheets = 1.98; // the slope variance of two sheets along a surface, by Monte Carlo
+    float3 sum = float3(0.0, 0.0, 0.0);
+    shownVariance = 0.0;
+    for (uint octave = 0; octave < 3; octave++)
+    {
+        uint times = 4u << octave;
+        float shown = 1.0 - smoothstep(0.12, 0.4, across * w->foam.w * float(times));
+        if (shown > 0.0)
+        {
+            float3 at = (w->foam.xyz + (relative * w->foam.w)) * float(times);
+            float3 drift = w->swash.yzw * float(1u << octave);
+            uint3 period = uint3(FoamPeriod * times, FoamPeriod * times, FoamPeriod * times);
+            float3 a;
+            float3 b;
+            gradientNoisePeriodic(FoamKey.zyx + octave, at + drift, period, a);
+            gradientNoisePeriodic(FoamKey.yxz + octave, at - drift.yzx, period, b);
+            sum += (a + b) * shown;
+            shownVariance += (FineVariance / 3.0) * shown * shown;
+        }
+    }
+
+    return (sum - (up * dot(sum, up))) * sqrt(FineVariance / (3.0 * Sheets));
+}
+
+// Anime's sky for its sea: the clear sky seen in a direction, with the clouds over it as the harmonics tell them, whose
+// smoothness its flat tones were approved with. The sky's image holds none, the harmonics do
 // (docs/design/sky-ambient.md), so upwards the mean sky is known with and without them. Clouds are grey, so the blue left
 // in that mean is the share of clear sky between them, and what else is in it is their light; without enough blue to tell,
 // as at dusk, all of it counts as theirs. Sideways the harmonics give how bright the clouds low on that side are, once the
@@ -302,6 +339,23 @@ float4 waterFragment(WaterOut input) : SV_Target
     gradientNoisePeriodic(FoamKey, (w->foam.xyz + (input.relative * w->foam.w)) * 0.125, uint3(FoamPeriod / 8u, FoamPeriod / 8u, FoamPeriod / 8u), bend);
     float3 ripples = float3(0.0, 0.0, 0.0);
     float hidden = FinestVariance;
+    float3 crook = float3(0.0, 0.0, 0.0);
+    if (Preset != PresetAnime)
+    {
+        float shownVariance;
+        ripples = fineRipples(w, input.relative, up, along, shownVariance);
+        hidden -= shownVariance;
+
+        // Close up the crests also crook within a metre. By the width across: by the length along, they draw a grid again from
+        // some 10 m on, and TAA holds what a pixel then misses.
+        float crooked = 1.0 - smoothstep(0.1, 0.4, across * w->foam.w);
+        if (crooked > 0.0)
+        {
+            gradientNoisePeriodic(FoamKey.zxy, w->foam.xyz + (input.relative * w->foam.w), uint3(FoamPeriod, FoamPeriod, FoamPeriod), crook);
+            crook *= crooked;
+        }
+    }
+
     for (uint n = 0; n < WaveCount; n++)
     {
         float4 wave = w->waves[n];
@@ -311,7 +365,7 @@ float4 waterFragment(WaterOut input) : SV_Target
         float footprint = ((max(abs(dot(flat, alongWay)), Crest * number) * along) + (abs(dot(flat, acrossWay)) * across)) * (0.5 / Pi);
         float shown = 1.0 - smoothstep(0.16, 0.5, footprint);
         float slope = w->slope * share;
-        ripples += flat * (rsqrt(max(dot(flat, flat), 1e-12)) * slope * shown * cos(dot(wave.xyz, input.relative) + wave.w + (1.8 * dot(bend, wave.zxy) * rsqrt(dot(wave.xyz, wave.xyz)))));
+        ripples += flat * (rsqrt(max(dot(flat, flat), 1e-12)) * slope * shown * cos(dot(wave.xyz, input.relative) + wave.w + (dot((1.8 * bend) + (1.4 * crook), wave.zxy) * rsqrt(dot(wave.xyz, wave.xyz)))));
         hidden += 0.5 * slope * slope * (1.0 - (shown * shown));
     }
 
@@ -333,9 +387,10 @@ float4 waterFragment(WaterOut input) : SV_Target
     if (Preset == PresetAnime)
     {
         // Three flat tones by depth, with an edge a pixel wide between them.
-        float3 shallow = bodyColour(input.absorption.rgb, input.backscatter.rgb, ground, 0.8);
-        float3 middle = bodyColour(input.absorption.rgb, input.backscatter.rgb, ground, 7.0);
-        float3 deep = bodyColour(input.absorption.rgb, input.backscatter.rgb, ground, 60.0);
+        float3 scatter = input.backscatter.rgb * AnimeScatter;
+        float3 shallow = bodyColour(input.absorption.rgb, scatter, ground, 0.8);
+        float3 middle = bodyColour(input.absorption.rgb, scatter, ground, 7.0);
+        float3 deep = bodyColour(input.absorption.rgb, scatter, ground, 60.0);
         body = lerp(lerp(shallow, middle, flatStep(1.2, depth)), deep, flatStep(6.0, depth));
         foam = flatStep(0.45, foam);
     }
@@ -379,9 +434,16 @@ float4 waterFragment(WaterOut input) : SV_Target
     float3 sky = skyLightAt(view->ambient, seen, s.perceptualRoughness);
     if (view->ambient->ground.w > 0.0)
     {
-        float3 clouded = cloudedSky(view->ambient, sky, seen);
-        // Anime's sea is as bright as its sky makes it, but as blue as the sky between the clouds.
-        sky = Preset == PresetAnime ? sky * (dot(clouded, Luma) / max(dot(sky, Luma), 1e-6)) : clouded;
+        if (Preset == PresetAnime)
+        {
+            // As bright as its sky makes it, but as blue as the sky between the clouds.
+            sky *= dot(cloudedSky(view->ambient, sky, seen), Luma) / max(dot(sky, Luma), 1e-6);
+        }
+        else
+        {
+            // The sky's image holds no clouds: what they change of it comes from the directions the clouds pass traces.
+            sky = max(sky + cloudChange(view->ambient, seen), 0.0);
+        }
     }
 
     ambient.radiance = sky;
