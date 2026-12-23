@@ -159,7 +159,14 @@ public sealed class GpuScatterTests : IDisposable
         view.ShadingPreset = ShadingPreset.Photoreal;
 
         // After the goldens, which it would move: the Ground Cover map against its twin, across a move and an anchor.
-        CompareCover(host, renderer, walker, covers);
+        CompareCover(host, renderer, walker, covers, blades, node, again =>
+        {
+            ground.Build(Ground, again);
+            var around = new ScatterChunk(margin);
+            margin.Place(ground, around);
+            fields.Build(ground, around, field);
+            return blades.Place(ground, around, field);
+        });
         var driver = Goldens.RendererOf(renderer.Timings.Report().Driver);
         Assert.Multiple(
             () => Goldens.AssertMatches(path, driver, "scatter-grass"),
@@ -359,12 +366,12 @@ public sealed class GpuScatterTests : IDisposable
 
     // The Ground Cover map against its CPU twin (GroundCover.Twin): each drawn texel the GPU resolved holds what the twin
     // resolves from the same fields, and a whole-texel move of the camera shifts the map by whole texels and changes no
-    // texel's ground, so the second drawing is the first moved. A move redraws only the band that enters, and the map
-    // holds exactly what a whole redraw at that centre draws. A walk past the anchor's reach draws the next anchor's
-    // plane into the other layer, which fades in from the last over GroundCover.FadeSeconds on the fake clock, and holds
-    // the twin's too. Float rounding may move a ground point across a texel's edge: a hundredth of the texels may differ
-    // from the twin's.
-    private static void CompareCover(TestHost host, Renderer renderer, GroundCamera walker, List<CoverTwin> twins)
+    // texel's ground, so the second drawing is the first moved. A move redraws only the band that enters, a Node's change
+    // only its footprint, and the map holds exactly what a whole redraw at that centre draws. A walk past the anchor's
+    // reach draws the next anchor's plane into the other layer, which fades in from the last over GroundCover.FadeSeconds
+    // on the fake clock, and holds the twin's too. Float rounding may move a ground point across a texel's edge: a
+    // hundredth of the texels may differ from the twin's.
+    private static void CompareCover(TestHost host, Renderer renderer, GroundCamera walker, List<CoverTwin> twins, GrassLayer blades, NodeId under, Func<NodeId, bool> placeAgain)
     {
         var cover = renderer.GroundCover!;
         cover.Probing = true;
@@ -393,14 +400,16 @@ public sealed class GpuScatterTests : IDisposable
         var splatted = cover.SplattedNodes;
         var first = Draw(6);
         var second = Draw(6);
-        Assert.True(cover.SplattedNodes - splatted < 2 * twins.Count, "The bands splatted every Node, though their footprints miss the band.");
+        Assert.True(cover.SplattedNodes == splatted, $"The bands at the map's edge splatted {cover.SplattedNodes - splatted} Nodes, though no footprint meets them.");
         AsWhole(second);
 
         // A band enters at the map's edge, past these fields: 100 m away from them, then back, so the wide band that
         // enters crosses them.
         var away = Draw(-100);
         AsWhole(away);
+        splatted = cover.SplattedNodes;
         var back = Draw(100);
+        Assert.InRange(cover.SplattedNodes - splatted, 1, twins.Count - 1);
         var (bandA, bandB, _) = GroundCover.BandsOf(back.Frame.Shift - away.Frame.Shift);
         var fielded = 0;
         for (var y = 0; y < GroundCover.Side; y++)
@@ -414,6 +423,54 @@ public sealed class GpuScatterTests : IDisposable
 
         Assert.True(fielded > 1_000, $"Only {fielded} texels of the band hold a field.");
         AsWhole(back);
+
+        // The Node under the camera leaves, comes back and grows in by quarters: each redraws only its footprint (#292).
+        const int Middle = (GroundCover.Side / 2 * GroundCover.Side) + (GroundCover.Side / 2);
+        Assert.True(blades.Remove(under));
+        AsFootprint(redraws: 1, known: 0);
+        Assert.True(placeAgain(under));
+        AllDraw();
+        for (var quarter = 1; quarter <= GroundCover.ArrivalSteps; quarter++)
+        {
+            host.Time.Advance(TimeSpan.FromSeconds(GrassDraw.GrowSeconds / GroundCover.ArrivalSteps));
+            AsFootprint(redraws: 1, known: (float)quarter / GroundCover.ArrivalSteps);
+        }
+
+        // Three Nodes leave as the camera walks: a band, then a band and a footprint, then the two others, a Frame each.
+        Assert.True(ScatterGround.TryGetNeighbour(under, 0, 1, out var ahead));
+        Assert.True(ScatterGround.TryGetNeighbour(under, 0, -1, out var behind));
+        var (wholeBefore, nodesBefore) = (cover.WholeRedraws, cover.RedrawsForNodes);
+        foreach (var gone in (NodeId[])[under, ahead, behind])
+        {
+            Assert.True(blades.Remove(gone));
+        }
+
+        for (var i = 0; i < 2; i++)
+        {
+            walker.Walk(6, 0);
+            host.Client.RunFrame();
+            Assert.Equal(nodesBefore + i, cover.RedrawsForNodes);
+        }
+
+        var left = Draw(0);
+        Assert.Equal((wholeBefore, nodesBefore + 3), (cover.WholeRedraws, cover.RedrawsForNodes));
+        AsWhole(left);
+
+        // They come back full grown while the camera walks home.
+        foreach (var again in (NodeId[])[under, ahead, behind])
+        {
+            Assert.True(placeAgain(again));
+        }
+
+        AllDraw();
+        host.Time.Advance(TimeSpan.FromSeconds(2 * GrassDraw.GrowSeconds));
+        wholeBefore = cover.WholeRedraws;
+        var home = Draw(-12);
+        Assert.Equal(wholeBefore, cover.WholeRedraws);
+        Assert.Equal(back.Frame, home.Frame);
+        AsWhole(home);
+        Assert.Equal(back.Sward, home.Sward);
+
         cover.Probing = false;
         Assert.True(Unpack(first.Ground[(GroundCover.Side / 2 * GroundCover.Side) + (GroundCover.Side / 2)]).Y > 0.9, "The map has no field under the camera.");
 
@@ -461,6 +518,27 @@ public sealed class GpuScatterTests : IDisposable
         host.Client.RunFrame();
         Assert.Equal(1f, cover.Fade);
         Twin(third);
+
+        void AllDraw() => Eventually.Until(
+            () =>
+            {
+                host.Client.RunFrame();
+                return blades.Drawn == twins.Count;
+            },
+            "the Nodes placed again to draw");
+
+        // One Node's change redraws its footprint alone and leaves the map as a whole redraw would. known: the share
+        // of a full field under the camera then.
+        void AsFootprint(int redraws, float known)
+        {
+            var before = cover.RedrawsForNodes;
+            var nodes = cover.SplattedNodes;
+            var drawn = Draw(0);
+            Assert.Equal(before + redraws, cover.RedrawsForNodes);
+            Assert.InRange(cover.SplattedNodes - nodes, 1, 9);
+            Assert.Equal(known, Unpack(drawn.Ground[Middle]).Y, 0.01f);
+            AsWhole(drawn);
+        }
 
         // The last walks redrew only their bands; the map holds, bit for bit, what a whole redraw at that centre draws.
         void AsWhole((uint[] Sward, uint[] Ground, GroundCover.MapFrame Frame) drawn)
