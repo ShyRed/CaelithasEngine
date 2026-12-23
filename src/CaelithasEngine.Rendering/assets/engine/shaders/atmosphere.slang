@@ -133,8 +133,17 @@ void segmentOf(float length, uint s, uint n, out float t, out float dt)
     dt = t1 - t0;
 }
 
-// Marches to the ground or the top; returns whether it met the ground.
-bool march(inout Ray ray, uint steps)
+// How far an eye at altitude h has left the air it looks down on: 0 near the ground, 1 from a third of the air's thickness
+// up, 30 km on Earth. The Aerial Perspective's slices start at the eye and reach 128 km, so from up there they hold
+// nothing of the air over the ground, and coarse rings of it on the way (AtmosphereReference.FromHigh).
+float fromHigh(float h)
+{
+    return smoothstep(0.15, 0.3, h / thickness());
+}
+
+// Marches to the ground or the top; returns whether it met the ground. dense: how far a ray to the ground takes its fine
+// steps at the ground's end, where the air is, and not at its start.
+bool march(inout Ray ray, uint steps, float dense = 0.0)
 {
     float toGround = distanceToGround(ray.h, ray.mu);
     bool hitsGround = toGround >= 0.0;
@@ -144,6 +153,15 @@ bool march(inout Ray ray, uint steps)
         float t;
         float dt;
         segmentOf(length, s, steps, t, dt);
+        if (dense > 0.0 && hitsGround)
+        {
+            float back;
+            float backStep;
+            segmentOf(length, steps - 1 - s, steps, back, backStep);
+            t = lerp(t, length - back, dense);
+            dt = lerp(dt, backStep, dense);
+        }
+
         ray.scatter(t, dt);
     }
 
@@ -260,7 +278,7 @@ void skyViewMain(uint3 id : SV_DispatchThreadID)
     if (h <= thickness())
     {
         Ray ray = startRay(h, direction, sunAt(atmosphere->sun.x), false, atmosphere->sun.y);
-        march(ray, SkyViewSteps);
+        march(ray, SkyViewSteps, fromHigh(h));
         luminance = ray.luminance;
     }
     else
@@ -279,7 +297,7 @@ void skyViewMain(uint3 id : SV_DispatchThreadID)
             float3 xAxis = dot(sunFlat, sunFlat) > 1e-12 ? normalize(sunFlat) : normalize(cross(up, float3(0.0, 1.0, 0.0)));
             float3 yAxis = cross(up, xAxis);
             Ray ray = startRay(thickness(), float3(dot(direction, xAxis), dot(direction, yAxis), dot(direction, up)), sunAt(dot(sun, up)), false, atmosphere->sun.y);
-            march(ray, SkyViewSteps);
+            march(ray, SkyViewSteps, 1.0);
             luminance = ray.luminance;
         }
     }
@@ -340,6 +358,28 @@ float4 aerialAt(float2 uv, float distance)
     return float4(aerial.rgb * fade, 1.0 - ((1.0 - aerial.a) * fade));
 }
 
+// The haze over a surface a distance along a local direction, for an eye high up: the sky-view table's light, which is the
+// whole way down to the ground, less what the surface's own height cuts off, by its share of the way's extinction (as
+// clouds.slang's behindAir), and the mean transmittance from the surface to the eye.
+float4 hazeFromHigh(float3 direction, float distance)
+{
+    float h = atmosphere->radii.z;
+    float r = ground() + h;
+    float radius;
+    float altitude = clamp(altitudeAt(h, direction.z, distance, radius), 0.0, thickness());
+    float3 above = h < thickness() ? max(transmittanceToSun(h, -direction.z), 1e-6) : float3(1.0);
+    float3 through = saturate(transmittanceToSun(altitude, -((r * direction.z) + distance) / radius) / above);
+    float toGround = distanceToGround(h, direction.z);
+    float3 share = float3(1.0);
+    if (toGround >= 0.0)
+    {
+        float3 whole = saturate(transmittanceToSun(0.0, -((r * direction.z) + toGround) / ground()) / above);
+        share = saturate((1.0 - through) / max(1.0 - whole, 1e-6));
+    }
+
+    return float4(skyViewAt(direction) * share, safeTransmittance(dot(through, float3(1.0 / 3.0))));
+}
+
 // The sky and aerial perspective over the drawn scene, two full-screen triangles per View in its viewport. The Scene
 // Target's alpha is the share of the pixel a surface covers (Renderer.ClearColor): 1 or 0, or between at an edge under
 // MSAA, where depth is the nearest sample's, the surface's. The haze blends src * dst.alpha + dst * src.alpha: a surface
@@ -374,6 +414,12 @@ float4 compositeFragment(float4 position : SV_Position) : SV_Target
     // Depth is near / distance along the view axis; the ray's length per unit of that axis turns it into distance.
     float distance = (a.projection.z / depth) * length(ray);
     float4 aerial = aerialAt(uv, distance);
+    float high = fromHigh(a.radii.z);
+    if (high > 0.0)
+    {
+        aerial = lerp(aerial, hazeFromHigh(normalize(viewToLocal(ray)), distance), high);
+    }
+
     float cloudDistance;
     float4 clouds = cloudsAt(position.xy, cloudDistance);
     if (clouds.a >= 1.0 || cloudDistance >= distance)

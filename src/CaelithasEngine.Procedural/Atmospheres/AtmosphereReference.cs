@@ -223,10 +223,11 @@ public static class AtmosphereReference
                 var direction = new Vec3(sinZenith * cosAzimuth, sinZenith * sinAzimuth, cosZenith);
                 var origin = new Vec3(0, 0, viewRadius);
                 var luminance = default(Vec3);
+                var dense = FromHigh(atmosphere, viewRadius);
                 if (EnterAtmosphere(atmosphere, ref origin, direction))
                 {
                     var ray = new Ray(atmosphere, transmittance, multiScattering, origin, direction, sun, SkyViewSteps, sunIlluminance, isotropic: false, groundBounce: false);
-                    ray.March(out luminance, out _);
+                    ray.March(out luminance, out _, dense);
                 }
 
                 table[(row * SkyViewWidth) + column] = luminance.ToDouble3();
@@ -396,6 +397,14 @@ public static class AtmosphereReference
         return (beta, Math.PI - beta);
     }
 
+    // How far a viewer has left the air it looks down on: 0 near the ground, 1 from 0.3 of the air's thickness up. The
+    // sky-view march's fine steps then move from the viewer's end to the ground's, where the air is.
+    private static double FromHigh(AtmosphereDesc atmosphere, double viewRadius)
+    {
+        var t = Math.Clamp((((viewRadius - atmosphere.GroundRadius) / atmosphere.Thickness) - 0.15) / 0.15, 0, 1);
+        return t * t * (3 - (2 * t));
+    }
+
     // Moves a viewer above the top onto it along the view ray; false if the ray misses the Atmosphere.
     private static bool EnterAtmosphere(AtmosphereDesc atmosphere, ref Vec3 origin, Vec3 direction)
     {
@@ -486,7 +495,8 @@ public static class AtmosphereReference
         private readonly ReadOnlySpan<double3> _multiScattering = multiScattering;
 
         // luminance: light scattered towards the origin. fraction: f_ms's integrand, the scattering seen along the ray.
-        public void March(out Vec3 luminance, out Vec3 fraction)
+        // dense: how far a ray to the ground takes its fine steps at the ground's end and not at its start (FromHigh).
+        public void March(out Vec3 luminance, out Vec3 fraction, double dense = 0)
         {
             luminance = default;
             fraction = default;
@@ -506,6 +516,13 @@ public static class AtmosphereReference
             for (var s = 0; s < steps; s++)
             {
                 Segment(length, s, steps, out var t, out var dt);
+                if (dense > 0 && hitsGround)
+                {
+                    Segment(length, steps - 1 - s, steps, out var back, out var backStep);
+                    t += (length - back - t) * dense;
+                    dt += (backStep - dt) * dense;
+                }
+
                 Scatter(t, dt, rayleighPhase, miePhase, ref throughput, ref luminance, ref fraction);
             }
 

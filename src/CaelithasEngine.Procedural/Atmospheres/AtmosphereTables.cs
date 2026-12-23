@@ -42,6 +42,10 @@ public sealed class AtmosphereTablesGenerator : Generator<AtmosphereTablesRecipe
     public override int Version => 1;
 
     /// <inheritdoc/>
+    /// <remarks>1: from high up the sky-view march takes its fine steps near the ground.</remarks>
+    public override int LookRevision => 1;
+
+    /// <inheritdoc/>
     public override AtmosphereTables Generate(in AtmosphereTablesRecipe recipe, in GenContext context)
     {
         var atmosphere = recipe.Atmosphere ?? throw new ArgumentException("The Recipe has no Atmosphere. Pass an AtmosphereDesc, such as AtmosphereDesc.Earth.", nameof(recipe));
