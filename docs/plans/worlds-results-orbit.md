@@ -35,4 +35,5 @@ What W1c of the [Worlds phase](worlds.md) built and measured. The slice is in [w
 - The beach's texture repeats show as stripes from above ([#372](https://github.com/ShyRed/CaelithasEngine/issues/372)).
 - Thin cloud outlines around mountains that reach into them ([#373](https://github.com/ShyRed/CaelithasEngine/issues/373)).
 - Mountains look flat from orbit ([#374](https://github.com/ShyRed/CaelithasEngine/issues/374)).
+- From orbit the ground gets almost no sky light ([#375](https://github.com/ShyRed/CaelithasEngine/issues/375)); nothing looks too dark for it yet.
 - Grass is far brighter than measured meadow and rings the coasts: W6's palettes.
