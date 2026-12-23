@@ -23,7 +23,7 @@ public sealed record TerrainOptions
     public int? ContactLevel { get; init; }
 
     /// <summary>Slots in the Tile Pool: Surface Chunks resident on the GPU at once, 107,736 bytes each. The default
-    /// 1,024 takes 105 MiB.</summary>
+    /// 1,024 takes 105 MiB. A Surface that may have liquid takes 17,956 bytes more each, 18 MiB.</summary>
     public int PoolSlots { get; init; } = 1024;
 
     /// <summary>The most Surface Chunks integrated per Frame, 1 to 64.</summary>

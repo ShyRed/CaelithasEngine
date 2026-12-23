@@ -352,6 +352,8 @@ public sealed class TerrainStreamingTests
 
         public LiquidSample SampleLiquid(double3 direction) => inner.SampleLiquid(direction);
 
+        public HeightRange LiquidBounds(NodeId node) => inner.LiquidBounds(node);
+
         public void BuildLiquid(NodeId node, Span<LiquidSample> samples) => inner.BuildLiquid(node, samples);
 
         public void Build(NodeId node, SurfaceChunk chunk)
@@ -396,6 +398,8 @@ public sealed class TerrainStreamingTests
         public SurfaceSample Sample(double3 direction) => inner.Sample(direction);
 
         public LiquidSample SampleLiquid(double3 direction) => inner.SampleLiquid(direction);
+
+        public HeightRange LiquidBounds(NodeId node) => inner.LiquidBounds(node);
 
         public void BuildLiquid(NodeId node, Span<LiquidSample> samples) => inner.BuildLiquid(node, samples);
 

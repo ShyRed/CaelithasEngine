@@ -6,8 +6,8 @@ using CaelithasEngine.Universe.Surfaces;
 namespace CaelithasEngine.Rendering.Terrain;
 
 /// <summary>
-/// Walks a <see cref="Camera"/> over a Surface's ground: its eye stays <see cref="EyeHeight"/> above
-/// <see cref="ISurface.Sample"/> below it, with no physics.
+/// Walks a <see cref="Camera"/> over a Surface: its eye stays <see cref="EyeHeight"/> above the ground below it, or above
+/// the liquid where that is higher, with no physics.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -73,7 +73,11 @@ public sealed class GroundCamera
     /// <summary>The ground's height below it, in metres above the Surface's radius, from the last sample.</summary>
     public double GroundHeight { get; private set; }
 
-    /// <summary>How far above the ground the eye is, in metres: 1.7 by default.</summary>
+    /// <summary>What it stands on, in metres above the Surface's radius: <see cref="GroundHeight"/>, or the liquid's level
+    /// where that is higher, so walking into a sea keeps the eye above it.</summary>
+    public double StandHeight { get; private set; }
+
+    /// <summary>How far above <see cref="StandHeight"/> the eye is, in metres: 1.7 by default.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The value is not positive and finite.</exception>
     public double EyeHeight
     {
@@ -157,9 +161,10 @@ public sealed class GroundCamera
         if (double.IsFinite(height))
         {
             GroundHeight = height;
+            StandHeight = Math.Max(height, _surface.SampleLiquid(_direction).Level);
         }
 
-        var position = _centre.Offset + (_direction * (_surface.Radius + GroundHeight + _eyeHeight));
+        var position = _centre.Offset + (_direction * (_surface.Radius + StandHeight + _eyeHeight));
         Camera.Position = new UniversePosition(_centre.Frame, _centre.Sector, position);
         var (sin, cos) = Math.SinCos(_pitch);
         var forward = (_heading * cos) + (_direction * sin);

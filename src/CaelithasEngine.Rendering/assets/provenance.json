@@ -72,12 +72,30 @@
       "modified": false
     },
     {
+      "path": "engine/shaders/terrain-nodes.slang",
+      "kind": "shader",
+      "title": "Terrain Nodes: shared grid, morph and Tile Pool reads, for the ground and its liquid",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "notes": "Follows Strugar's CDLOD morph (MIT); method only, no code copied.",
+      "modified": false
+    },
+    {
       "path": "engine/shaders/terrain.slang",
       "kind": "shader",
       "title": "Terrain shader: shared grid, morph, Tile Pool reads and triplanar ground layers",
       "author": "CaelithasEngine contributors",
       "licence": "MIT",
       "notes": "Follows Strugar's CDLOD morph (MIT), Mishkinis's height blending and Golus's whiteout triplanar normals; methods only, no code copied.",
+      "modified": false
+    },
+    {
+      "path": "engine/shaders/water.slang",
+      "kind": "shader",
+      "title": "Liquid on a terrain: level, ripples, body colour and shore",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "notes": "Slope variance after Cox and Munk, body colour after Maritorena, Morel and Gentili 1994; methods only, no code copied.",
       "modified": false
     },
     {

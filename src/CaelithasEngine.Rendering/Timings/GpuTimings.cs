@@ -70,7 +70,7 @@ public sealed unsafe class GpuTimings : IDisposable, Views.IViewPassMarks
     private const int Slots = Swapchains.Swapchain.FramesInFlight;
 
     // The first View's steps' timestamps (Views.ViewStep), after the passes' in each pool.
-    private const int Steps = 16;
+    private const int Steps = 19;
 
     // The clouds pass's steps' timestamps (CloudStep), after the View's.
     private const int CloudSteps = 8;
@@ -405,6 +405,9 @@ public enum ViewPart
     /// <summary>The early phase's depth pre-pass draws: last Frame's visible solid instances, Impostors among them, and terrain Nodes.</summary>
     EarlyDraw,
 
+    /// <summary>The early phase's depth pre-pass draws of the terrains' liquid.</summary>
+    EarlyWater,
+
     /// <summary>The Hi-Z pyramid from the early phase's depth.</summary>
     Pyramid,
 
@@ -413,6 +416,9 @@ public enum ViewPart
 
     /// <summary>The late phase's depth pre-pass draws.</summary>
     LateDraw,
+
+    /// <summary>The late phase's depth pre-pass draws of the terrains' liquid.</summary>
+    LateWater,
 
     /// <summary>The pyramid again, for the foliage.</summary>
     FoliagePyramid,
@@ -437,6 +443,9 @@ public enum ViewPart
 
     /// <summary>The shading draws of the early and late phases, depth <c>EQUAL</c>: solid instances, Impostors and terrain.</summary>
     SolidShading,
+
+    /// <summary>The shading draws of the terrains' liquid, depth <c>EQUAL</c>.</summary>
+    WaterShading,
 
     /// <summary>The foliage phase's shading draws, depth <c>EQUAL</c>.</summary>
     FoliageShading,

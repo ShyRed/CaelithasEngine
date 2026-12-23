@@ -426,7 +426,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         _preparedViews = views.Count;
         _preparedGroups = groupCount;
         PrepareMultisampling();
-        _content.Terrain?.Prepare(target, _frame, Follows, LastCameras);
+        _content.Terrain?.Prepare(target, _frame, _windSeconds, Follows, LastCameras);
         PrepareShadows(target, groupCount);
         PrepareOcclusion();
         PrepareCanopy();
@@ -892,6 +892,11 @@ internal sealed unsafe partial class ViewPass : IDisposable
         if (nodes)
         {
             terrain!.Draw(commands, index, address, slot, _shadowMaps.Set(slot), late: false, preset, prepass: true);
+            if (terrain.HasWater)
+            {
+                marks?.Mark(commands, slot, ViewStep.EarlySolid);
+                terrain.DrawWater(commands, index, address, slot, _shadowMaps.Set(slot), late: false, preset, prepass: true);
+            }
         }
 
         table.vkCmdEndRendering.Invoke(commands);
@@ -921,6 +926,11 @@ internal sealed unsafe partial class ViewPass : IDisposable
             if (nodes)
             {
                 terrain!.Draw(commands, index, address, slot, _shadowMaps.Set(slot), late: true, preset, prepass: true);
+                if (terrain.HasWater)
+                {
+                    marks?.Mark(commands, slot, ViewStep.LateSolid);
+                    terrain.DrawWater(commands, index, address, slot, _shadowMaps.Set(slot), late: true, preset, prepass: true);
+                }
             }
 
             table.vkCmdEndRendering.Invoke(commands);
@@ -981,6 +991,13 @@ internal sealed unsafe partial class ViewPass : IDisposable
         }
 
         marks?.Mark(commands, slot, ViewStep.SolidShaded);
+        if (nodes && terrain!.HasWater)
+        {
+            terrain.DrawWater(commands, index, address, slot, _shadowMaps.Set(slot), late: false, preset, prepass: false);
+            terrain.DrawWater(commands, index, address, slot, _shadowMaps.Set(slot), late: true, preset, prepass: false);
+            marks?.Mark(commands, slot, ViewStep.WaterShaded);
+        }
+
         if (foliage)
         {
             if (foliageInstances)

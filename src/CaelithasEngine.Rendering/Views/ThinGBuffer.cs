@@ -88,4 +88,5 @@ internal enum Surface
     Terrain,
     Impostor,
     Outline,
+    Water,
 }

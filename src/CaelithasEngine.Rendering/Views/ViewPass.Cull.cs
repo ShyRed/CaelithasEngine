@@ -174,7 +174,7 @@ internal sealed unsafe partial class ViewPass
         }
 
         var tableSlices = PrepareCascadeSlices(sliceCount);
-        _ringLayout = new RingLayout(cullViews, views, _preparedGroups, _content.Terrain?.TerrainCount ?? 0, rows, tableSlices, commandCount, _preparedCascades);
+        _ringLayout = new RingLayout(cullViews, views, _preparedGroups, _content.Terrain?.TerrainCount ?? 0, _content.Terrain is { HasWater: true }, rows, tableSlices, commandCount, _preparedCascades);
         _workLayout = new WorkLayout(commandCount, visibleCount);
 
         // The slot's previous Frame has finished (its fence was waited on before acquire), so its buffers are free.
@@ -726,6 +726,11 @@ internal sealed unsafe partial class ViewPass
                 v, ref constants, ring.Address + (ulong)(layout.PreviousGroups + (v * _preparedGroups * (long)sizeof(GroupView))),
                 ring.Address + (ulong)(layout.TerrainMotion + (v * layout.TerrainsPerView * (long)sizeof(TerrainMotion))));
             constants.TerrainLooks = ring.Address + (ulong)(layout.TerrainLooks + (v * layout.TerrainsPerView * (long)sizeof(TerrainLook)));
+            if (layout.Rows > layout.TerrainWaters)
+            {
+                constants.Clouds.TerrainWater = ring.Address + (ulong)(layout.TerrainWaters + (v * layout.TerrainsPerView * (long)sizeof(TerrainWater)));
+            }
+
             constants.MeshData = _meshes.Address;
             WriteTemporal(v, ref constants, camera, view.Area, offset, size);
             ((ViewConstants*)ring.Mapped)[v] = constants;
@@ -749,6 +754,11 @@ internal sealed unsafe partial class ViewPass
             motion.CopyTo(new Span<TerrainMotion>(ring.Mapped + layout.TerrainMotion, motion.Length));
             var looks = _content.Terrain.Looks;
             looks.CopyTo(new Span<TerrainLook>(ring.Mapped + layout.TerrainLooks, looks.Length));
+            if (layout.Rows > layout.TerrainWaters)
+            {
+                var waters = _content.Terrain.Waters;
+                waters.CopyTo(new Span<TerrainWater>(ring.Mapped + layout.TerrainWaters, waters.Length));
+            }
         }
 
         RecordedViews();
@@ -1069,14 +1079,15 @@ internal sealed unsafe partial class ViewPass
     private readonly struct RingLayout
     {
         // views: the Views' and cascades' constants; cameras: the Views alone, which write motion.
-        public RingLayout(int views, int cameras, int groups, int terrains, int rows, int slices, int commands, int cascades = 0)
+        public RingLayout(int views, int cameras, int groups, int terrains, bool water, int rows, int slices, int commands, int cascades = 0)
         {
             Groups = Align16(views * (long)sizeof(ViewConstants));
             PreviousGroups = Groups + Align16(views * (long)groups * sizeof(GroupView));
             TerrainMotion = PreviousGroups + Align16(cameras * (long)groups * sizeof(GroupView));
             TerrainsPerView = terrains;
             TerrainLooks = TerrainMotion + Align16(cameras * (long)terrains * sizeof(TerrainMotion));
-            Rows = TerrainLooks + Align16(cameras * (long)terrains * sizeof(TerrainLook));
+            TerrainWaters = TerrainLooks + Align16(cameras * (long)terrains * sizeof(TerrainLook));
+            Rows = TerrainWaters + (water ? Align16(cameras * (long)terrains * sizeof(TerrainWater)) : 0);
             Slices = Rows + Align16(rows * (long)sizeof(MeshRow));
             Commands = Slices + Align16(slices * (long)sizeof(CullSlice));
             Infos = Commands + Align16((commands + 1) * (long)sizeof(DrawCommand));
@@ -1099,6 +1110,9 @@ internal sealed unsafe partial class ViewPass
         public long TerrainMotion { get; }
 
         public long TerrainLooks { get; }
+
+        // Nothing until a terrain that may have liquid is added.
+        public long TerrainWaters { get; }
 
         // The terrains each View's constants name a TerrainMotion and a TerrainLook for.
         public int TerrainsPerView { get; }

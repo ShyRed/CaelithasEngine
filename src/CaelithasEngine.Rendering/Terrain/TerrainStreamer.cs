@@ -15,8 +15,13 @@ internal interface ITileUploads
     void Write(int slot, SurfaceChunk chunk);
 }
 
-// One Node to draw: its Tile Pool slot, the edges that face another level, and the sphere the GPU culls it by.
-internal readonly record struct TerrainNode(NodeId Node, int Slot, NodeEdges CoarserEdges, NodeEdges FinerEdges, NodeBounds Bounds);
+// One Node to draw: its Tile Pool slot, the edges that face another level, the sphere the GPU culls its ground by, and
+// which of its two surfaces are in view: a drowned Node's ground is hidden, a dry Node has no liquid.
+internal readonly record struct TerrainNode(NodeId Node, int Slot, NodeEdges CoarserEdges, NodeEdges FinerEdges, NodeBounds Bounds, bool Ground = true, bool Liquid = false);
+
+// A resident Node's liquid: what it is, null for a dry Node, and its level; whether it covers all the Node's ground;
+// whether so few triangles draw it that no pixel shows (TerrainDraw.DrownedStep); and the sphere it is culled by.
+internal readonly record struct SlotLiquid(LiquidKind? Kind, double Level, bool Drowned, bool Coarse, NodeBounds Bounds);
 
 // Streams one terrain Surface's Chunks into the Tile Pool by screen-space error, on the owner (main) thread
 // (docs/design/terrain-streaming.md).
@@ -68,6 +73,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     private readonly long[] _slotUsed;
     private readonly long[] _slotHeld;
     private readonly NodeBounds[] _slotBounds;
+    private readonly SlotLiquid[] _slotLiquid;
     private readonly int[] _free;
     private int _freeCount;
 
@@ -110,6 +116,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         _slotUsed = new long[slots];
         _slotHeld = new long[slots];
         _slotBounds = new NodeBounds[slots];
+        _slotLiquid = new SlotLiquid[MayBeWet(surface) ? slots : 0];
         _free = new int[slots];
         for (var i = slots - 1; i >= 0; i--)
         {
@@ -146,6 +153,27 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     }
 
     public ISurface Surface => _surface;
+
+    // Whether liquid is drawn (TerrainInstance.LiquidVisible): then the ground wholly under it is not.
+    public bool LiquidVisible { get; set; } = true;
+
+    // Whether any root's bounds let liquid stand above its ground: a terrain where none does pays nothing for liquid.
+    public static bool MayBeWet(ISurface surface)
+    {
+        for (var face = 0; face < 6; face++)
+        {
+            var root = new NodeId(face, 0, 0, 0);
+            if (surface.LiquidBounds(root).Max > surface.Bounds(root).Min)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // The liquid of the Node in a slot.
+    public ref readonly SlotLiquid LiquidOf(int slot) => ref _slotLiquid[slot];
 
     public TerrainStats Stats => new(_selected, _drawnTotal, _resident.Count, _scheduler.Requested, _integrated, _evicted, _dropped, PixelError, _occluded);
 
@@ -209,6 +237,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         }
 
         var count = 0;
+        var altitude = Math.Sqrt(double3.Dot(eye.Position, eye.Position)) - _surface.Radius;
         _casterCount = 0;
         foreach (var node in selected)
         {
@@ -221,10 +250,25 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
 
             Touch(slot);
             var bounds = _slotBounds[slot];
-            _casters[_casterCount++] = new TerrainNode(node.Node, slot, node.CoarserEdges, node.FinerEdges, bounds);
-            if (eye.InFrustum(bounds.Centre, bounds.Radius) && !eye.BelowHorizon(bounds.Centre, bounds.Radius, _ground))
+            var (ground, liquid) = (true, false);
+            if (LiquidVisible && _slotLiquid.Length > 0 && _slotLiquid[slot].Kind is not null)
             {
-                _drawn[count++] = new TerrainNode(node.Node, slot, node.CoarserEdges, node.FinerEdges, bounds);
+                // Liquid is opaque from above, so the ground wholly under it neither shows nor casts. From below, only the
+                // ground shows.
+                ref readonly var water = ref _slotLiquid[slot];
+                ground = !(water.Drowned && altitude > water.Level);
+                liquid = InSight(eye, water.Bounds);
+            }
+
+            if (ground)
+            {
+                _casters[_casterCount++] = new TerrainNode(node.Node, slot, node.CoarserEdges, node.FinerEdges, bounds);
+                ground = InSight(eye, bounds);
+            }
+
+            if (ground || liquid)
+            {
+                _drawn[count++] = new TerrainNode(node.Node, slot, node.CoarserEdges, node.FinerEdges, bounds, ground, liquid);
             }
             else
             {
@@ -239,6 +283,9 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         RequestCandidates();
         return _drawn.AsSpan(0, count);
     }
+
+    private bool InSight(in TerrainEye eye, in NodeBounds bounds) =>
+        eye.InFrustum(bounds.Centre, bounds.Radius) && !eye.BelowHorizon(bounds.Centre, bounds.Radius, _ground);
 
     // After every View: cancels what no View wanted this Frame, asks for the best new Nodes, then integrates unless told
     // to wait, as while the Tile Pool still holds uploads no Frame has recorded.
@@ -362,7 +409,13 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         _resident.Add(node, slot);
         _slotNode[slot] = node;
         _slotUsed[slot] = _frame;
-        _slotBounds[slot] = BoundsOf(chunk, DetailView.Spacing(_surface.Radius, node.Level));
+        var spacing = DetailView.Spacing(_surface.Radius, node.Level);
+        _slotBounds[slot] = BoundsOf(chunk, spacing);
+        if (_slotLiquid.Length > 0)
+        {
+            _slotLiquid[slot] = LiquidOf(chunk, spacing);
+        }
+
         _uploads.Write(slot, chunk);
     }
 
@@ -398,6 +451,52 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         var half = (max - min) * 0.5;
         return new NodeBounds((min + max) * 0.5, Math.Sqrt((half.X * half.X) + (half.Y * half.Y) + (half.Z * half.Z)) + skirt);
     }
+
+    // A chunk's liquid, in the sphere of its own points: each ground point lifted to the level, as water.slang does. Its
+    // coarse grid's chords sink under the level by their span squared over eight radii, which must stay within what
+    // selection lets the level's ground be off by.
+    private SlotLiquid LiquidOf(SurfaceChunk chunk, double spacing)
+    {
+        if (chunk.Liquid is not { } kind)
+        {
+            return default;
+        }
+
+        var span = TerrainDraw.DrownedStep * spacing;
+        var coarse = chunk.Drowned && span * span / (8 * _surface.Radius) <= _surface.LevelError(chunk.Node.Level);
+        return new SlotLiquid(kind, chunk.LiquidLevel, chunk.Drowned, coarse, LiquidBoundsOf(chunk, spacing));
+    }
+
+    internal static NodeBounds LiquidBoundsOf(SurfaceChunk chunk, double skirt)
+    {
+        var points = chunk.Points;
+        var depths = chunk.LiquidDepths;
+        var min = new double3(double.MaxValue);
+        var max = new double3(double.MinValue);
+        for (var j = 0; j < SurfaceChunk.Samples; j++)
+        {
+            for (var i = 0; i < SurfaceChunk.Samples; i++)
+            {
+                var index = SurfaceChunk.IndexOf(i, j);
+                if (!float.IsFinite(depths[index]))
+                {
+                    continue;
+                }
+
+                var p = points[index];
+                p *= 1 + (depths[index] / Math.Sqrt(double3.Dot(p, p)));
+                min = new double3(Math.Min(min.X, p.X), Math.Min(min.Y, p.Y), Math.Min(min.Z, p.Z));
+                max = new double3(Math.Max(max.X, p.X), Math.Max(max.Y, p.Y), Math.Max(max.Z, p.Z));
+            }
+        }
+
+        var half = (max - min) * 0.5;
+        return new NodeBounds((min + max) * 0.5, Math.Sqrt(double3.Dot(half, half)) + skirt);
+    }
+
+    // What eviction weighs a Node by: what shows of it, a drowned one's liquid.
+    private NodeBounds Shown(int slot) =>
+        LiquidVisible && _slotLiquid.Length > 0 && _slotLiquid[slot].Drowned ? _slotLiquid[slot].Bounds : _slotBounds[slot];
 
     private void Grow(int nodes)
     {
@@ -553,7 +652,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     // How much any of this Frame's Views wants a resident Node split: its level's reach over its distance, the most any
     // View gives. Selection splits it above 1. With no View this Frame, all are equal and eviction is by age alone.
     private double Priority(int slot) =>
-        Priority(_surface, PixelError, MinReach, _slotNode[slot].Level, _slotBounds[slot], _eyes.AsSpan(0, _eyeCount));
+        Priority(_surface, PixelError, MinReach, _slotNode[slot].Level, Shown(slot), _eyes.AsSpan(0, _eyeCount));
 
     internal static double Priority(ISurface surface, double pixelError, double minReach, int level, in NodeBounds bounds, ReadOnlySpan<TerrainEye> eyes)
     {
