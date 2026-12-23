@@ -25,13 +25,15 @@ internal static class ImpostorAtlas
     // The resolved atlas (RGBA8 rows: sRGB albedo with linear coverage; normal and depth as unorm) to RGBA8 levels, level
     // 0 first. Empty texels take the nearest covered texel of their own frame (jump flooding), so filtering and mips never
     // pull in black; their coverage stays 0. Each level's coverage is scaled so the share of texels that pass the
-    // threshold is level 0's (Castaño 2010).
-    public static (byte[][] Albedo, byte[][] NormalDepth) FinishRgba(byte[] albedo, byte[] normalDepth, int side, int cell, int views)
+    // threshold is level 0's (Castaño 2010). options: where its loops over rows run, the thread pool when null; the bytes
+    // never depend on it.
+    public static (byte[][] Albedo, byte[][] NormalDepth) FinishRgba(byte[] albedo, byte[] normalDepth, int side, int cell, int views, ParallelOptions? options = null)
     {
+        options ??= new ParallelOptions();
         var texels = side * side;
         var colour = new float[texels * 4];
         var normal = new float[texels * 4];
-        Parallel.For(0, side, y =>
+        Parallel.For(0, side, options, y =>
         {
             for (var x = 0; x < side; x++)
             {
@@ -47,7 +49,7 @@ internal static class ImpostorAtlas
             }
         });
 
-        Dilate(colour, normal, side, cell, views);
+        Dilate(colour, normal, side, cell, views, options);
         var target = Passing(colour, 1f);
         var albedoLevels = new List<byte[]>();
         var normalLevels = new List<byte[]>();
@@ -55,14 +57,14 @@ internal static class ImpostorAtlas
         while (true)
         {
             var scale = size == side ? 1f : CoverageScale(colour, target, texels);
-            albedoLevels.Add(EncodeAlbedo(colour, scale));
-            normalLevels.Add(EncodeNormal(normal));
+            albedoLevels.Add(EncodeAlbedo(colour, size, scale, options));
+            normalLevels.Add(EncodeNormal(normal, size, options));
             if (size == 1)
             {
                 break;
             }
 
-            (colour, normal) = Halve(colour, normal, size);
+            (colour, normal) = Halve(colour, normal, size, options);
             size /= 2;
         }
 
@@ -70,15 +72,16 @@ internal static class ImpostorAtlas
     }
 
     // The RGBA8 levels as BC7, sRGB albedo and unorm normal and depth.
-    public static ImpostorAtlasLevels Encode(int side, byte[][] albedo, byte[][] normalDepth)
+    public static ImpostorAtlasLevels Encode(int side, byte[][] albedo, byte[][] normalDepth, ParallelOptions? options = null)
     {
+        options ??= new ParallelOptions();
         var a = new byte[albedo.Length][];
         var n = new byte[normalDepth.Length][];
         for (var level = 0; level < albedo.Length; level++)
         {
             var size = Math.Max(1, side >> level);
-            a[level] = BlockEncoder.Encode(Ktx2Format.Bc7Srgb, size, size, albedo[level]);
-            n[level] = BlockEncoder.Encode(Ktx2Format.Bc7Unorm, size, size, normalDepth[level]);
+            a[level] = BlockEncoder.Encode(Ktx2Format.Bc7Srgb, size, size, albedo[level], options);
+            n[level] = BlockEncoder.Encode(Ktx2Format.Bc7Unorm, size, size, normalDepth[level], options);
         }
 
         return new ImpostorAtlasLevels(side, a, n);
@@ -153,67 +156,37 @@ internal static class ImpostorAtlas
 
     // Jump flooding (Rong and Tan 2006): each texel ends up naming the nearest covered texel of its own frame, found in
     // passes of halving step, plus one more of step 1. Texels of the border, outside every frame, take any. A frame
-    // that covers nothing takes the mean of every covered texel.
-    private static void Dilate(float[] colour, float[] normal, int side, int cell, int views)
+    // that covers nothing takes the mean of every covered texel. A seed is its texel's place packed as y << 16 | x, which
+    // orders seeds as their rows do.
+    private static void Dilate(float[] colour, float[] normal, int side, int cell, int views, ParallelOptions options)
     {
         var texels = side * side;
         var seeds = new int[texels];
         var next = new int[texels];
-        for (var i = 0; i < texels; i++)
+        Parallel.For(0, side, options, y =>
         {
-            seeds[i] = colour[(i * 4) + 3] > 0 ? i : -1;
-        }
-
-        var step = (int)System.Numerics.BitOperations.RoundUpToPowerOf2((uint)side) / 2;
-        var passes = new List<int>();
-        for (; step >= 1; step /= 2)
-        {
-            passes.Add(step);
-        }
-
-        passes.Add(1);
-        foreach (var k in passes)
-        {
-            var current = seeds;
-            var written = next;
-            Parallel.For(0, side, y =>
+            for (var x = 0; x < side; x++)
             {
-                for (var x = 0; x < side; x++)
-                {
-                    var frame = FrameOf(x, y, cell, views);
-                    var best = current[(y * side) + x];
-                    var bestDistance = best < 0 ? long.MaxValue : Distance2(best, x, y, side);
-                    for (var dy = -1; dy <= 1; dy++)
-                    {
-                        for (var dx = -1; dx <= 1; dx++)
-                        {
-                            var nx = x + (dx * k);
-                            var ny = y + (dy * k);
-                            if ((uint)nx >= (uint)side || (uint)ny >= (uint)side)
-                            {
-                                continue;
-                            }
+                var i = (y * side) + x;
+                seeds[i] = colour[(i * 4) + 3] > 0 ? (y << 16) | x : -1;
+            }
+        });
 
-                            var seed = current[(ny * side) + nx];
-                            if (seed < 0 || (frame >= 0 && FrameOf(seed % side, seed / side, cell, views) != frame))
-                            {
-                                continue;
-                            }
+        // The frame column or row each texel column or row belongs to, -1 in the border.
+        var frames = new int[side];
+        for (var i = 0; i < side; i++)
+        {
+            frames[i] = i / cell < views ? i / cell : -1;
+        }
 
-                            var distance = Distance2(seed, x, y, side);
-                            if (distance < bestDistance || (distance == bestDistance && seed < best))
-                            {
-                                best = seed;
-                                bestDistance = distance;
-                            }
-                        }
-                    }
-
-                    written[(y * side) + x] = best;
-                }
-            });
+        for (var step = (int)System.Numerics.BitOperations.RoundUpToPowerOf2((uint)side) / 2; step >= 1; step /= 2)
+        {
+            Flood(seeds, next, frames, side, step, options);
             (seeds, next) = (next, seeds);
         }
+
+        Flood(seeds, next, frames, side, 1, options);
+        seeds = next;
 
         // The mean of every covered texel, for frames that cover nothing.
         double r = 0, g = 0, b = 0, nx2 = 0, ny2 = 0, nz2 = 0, d = 0;
@@ -235,7 +208,7 @@ internal static class ImpostorAtlas
 
         var mean = covered == 0 ? 0 : 1.0 / covered;
         var meanNormal = Normalise((float)(nx2 * mean), (float)(ny2 * mean) + 1e-6f, (float)(nz2 * mean));
-        Parallel.For(0, side, y =>
+        Parallel.For(0, side, options, y =>
         {
             for (var x = 0; x < side; x++)
             {
@@ -248,8 +221,9 @@ internal static class ImpostorAtlas
                 var seed = seeds[i];
                 if (seed >= 0)
                 {
-                    Array.Copy(colour, seed * 4, colour, i * 4, 3);
-                    Array.Copy(normal, seed * 4, normal, i * 4, 4);
+                    seed = ((seed >> 16) * side) + (seed & 0xFFFF);
+                    colour.AsSpan(seed * 4, 3).CopyTo(colour.AsSpan(i * 4, 3));
+                    normal.AsSpan(seed * 4, 4).CopyTo(normal.AsSpan(i * 4, 4));
                 }
                 else
                 {
@@ -263,28 +237,81 @@ internal static class ImpostorAtlas
         });
     }
 
-    // The frame a texel belongs to, -1 in the border.
-    private static int FrameOf(int x, int y, int cell, int views)
-    {
-        var column = x / cell;
-        var row = y / cell;
-        return column < views && row < views ? (row * views) + column : -1;
-    }
+    // One pass of the jump flooding: each texel takes the nearest of its own seed and those of the eight texels a step
+    // away, the first in row order when two are as near. Only a covered texel holds itself as its seed, and nothing is
+    // nearer. A texel inside a frame only ever holds a seed of that frame, so of a neighbour in another frame nothing is
+    // read; one in the border may hold a seed of any frame, and is asked for it.
+    private static void Flood(int[] seeds, int[] next, int[] frames, int side, int step, ParallelOptions options) =>
+        Parallel.For(0, side, options, y =>
+        {
+            var row = frames[y];
+            for (var x = 0; x < side; x++)
+            {
+                var i = (y * side) + x;
+                var best = seeds[i];
+                if (best == ((y << 16) | x))
+                {
+                    next[i] = best;
+                    continue;
+                }
 
-    private static long Distance2(int seed, int x, int y, int side)
+                var column = frames[x];
+                var framed = row >= 0 && column >= 0;
+                var bestDistance = best < 0 ? int.MaxValue : Distance2(best, x, y);
+                for (var ny = y - step; ny <= y + step; ny += step)
+                {
+                    if ((uint)ny >= (uint)side)
+                    {
+                        continue;
+                    }
+
+                    for (var nx = x - step; nx <= x + step; nx += step)
+                    {
+                        if ((uint)nx >= (uint)side)
+                        {
+                            continue;
+                        }
+
+                        var border = frames[ny] < 0 || frames[nx] < 0;
+                        if (framed && !border && (frames[ny] != row || frames[nx] != column))
+                        {
+                            continue;
+                        }
+
+                        var seed = seeds[(ny * side) + nx];
+                        if (seed < 0 || (framed && border && (frames[seed >> 16] != row || frames[seed & 0xFFFF] != column)))
+                        {
+                            continue;
+                        }
+
+                        var distance = Distance2(seed, x, y);
+                        if (distance < bestDistance || (distance == bestDistance && seed < best))
+                        {
+                            best = seed;
+                            bestDistance = distance;
+                        }
+                    }
+                }
+
+                next[i] = best;
+            }
+        });
+
+    // At most 2 x 8191 squared, as an atlas has at most 8192 texels a side.
+    private static int Distance2(int seed, int x, int y)
     {
-        long dx = (seed % side) - x;
-        long dy = (seed / side) - y;
+        var dx = (seed & 0xFFFF) - x;
+        var dy = (seed >> 16) - y;
         return (dx * dx) + (dy * dy);
     }
 
     // The next level: the mean of each 2 x 2, the normal renormalised.
-    private static (float[] Colour, float[] Normal) Halve(float[] colour, float[] normal, int size)
+    private static (float[] Colour, float[] Normal) Halve(float[] colour, float[] normal, int size, ParallelOptions options)
     {
         var half = size / 2;
         var c = new float[half * half * 4];
         var n = new float[half * half * 4];
-        Parallel.For(0, half, y =>
+        Parallel.For(0, half, options, y =>
         {
             for (var x = 0; x < half; x++)
             {
@@ -343,30 +370,36 @@ internal static class ImpostorAtlas
         return (lo + hi) * 0.5f;
     }
 
-    private static byte[] EncodeAlbedo(float[] colour, float scale)
+    private static byte[] EncodeAlbedo(float[] colour, int size, float scale, ParallelOptions options)
     {
         var output = new byte[colour.Length];
-        for (var i = 0; i < colour.Length; i += 4)
+        Parallel.For(0, size, options, y =>
         {
-            output[i] = ToByte(LinearToSrgb(colour[i]));
-            output[i + 1] = ToByte(LinearToSrgb(colour[i + 1]));
-            output[i + 2] = ToByte(LinearToSrgb(colour[i + 2]));
-            output[i + 3] = ToByte(colour[i + 3] * scale);
-        }
+            for (var i = y * size * 4; i < (y + 1) * size * 4; i += 4)
+            {
+                output[i] = ToByte(LinearToSrgb(colour[i]));
+                output[i + 1] = ToByte(LinearToSrgb(colour[i + 1]));
+                output[i + 2] = ToByte(LinearToSrgb(colour[i + 2]));
+                output[i + 3] = ToByte(colour[i + 3] * scale);
+            }
+        });
 
         return output;
     }
 
-    private static byte[] EncodeNormal(float[] normal)
+    private static byte[] EncodeNormal(float[] normal, int size, ParallelOptions options)
     {
         var output = new byte[normal.Length];
-        for (var i = 0; i < normal.Length; i += 4)
+        Parallel.For(0, size, options, y =>
         {
-            output[i] = ToByte((normal[i] * 0.5f) + 0.5f);
-            output[i + 1] = ToByte((normal[i + 1] * 0.5f) + 0.5f);
-            output[i + 2] = ToByte((normal[i + 2] * 0.5f) + 0.5f);
-            output[i + 3] = ToByte(normal[i + 3]);
-        }
+            for (var i = y * size * 4; i < (y + 1) * size * 4; i += 4)
+            {
+                output[i] = ToByte((normal[i] * 0.5f) + 0.5f);
+                output[i + 1] = ToByte((normal[i + 1] * 0.5f) + 0.5f);
+                output[i + 2] = ToByte((normal[i + 2] * 0.5f) + 0.5f);
+                output[i + 3] = ToByte(normal[i + 3]);
+            }
+        });
 
         return output;
     }
