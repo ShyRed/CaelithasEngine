@@ -133,6 +133,9 @@ public sealed class TerrainSurfaceTests
 
         // The key this Recipe had before it knew a sea.
         Assert.Equal("19880988450ec7303138307f3fdba714", generator.Key(recipe).ToString("x32", CultureInfo.InvariantCulture));
+
+        // And the key a hand-made liquid had before kinds knew how much light they scatter back.
+        Assert.Equal("3e98f293c08319711ef57831039a5068", generator.Key(recipe with { Liquid = Methane }).ToString("x32", CultureInfo.InvariantCulture));
         TerrainRecipe[] seas = [recipe, recipe with { SeaLevel = 1 }, recipe with { Liquid = null }, recipe with { Liquid = Methane }, recipe with { SeaLevel = 1, Liquid = Methane }];
         Assert.Equal(seas.Length, seas.Select(sea => generator.Key(sea)).Distinct().Count());
 
