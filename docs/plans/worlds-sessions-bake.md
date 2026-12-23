@@ -1,6 +1,6 @@
-# Worlds sessions: plates, Climate and drainage
+# Worlds sessions: plates, Climate, drainage and rivers
 
-Status: **proposed**, none started · Session briefs W3a to W5b of the [Worlds phase](worlds.md). Rules every session follows: [worlds-order.md](worlds-order.md#how-sessions-run).
+Status: **proposed**, none started · Session briefs W3a to W5c, with W3b, of the [Worlds phase](worlds.md). Rules every session follows: [worlds-order.md](worlds-order.md#how-sessions-run).
 
 Every slice here adds one stage to the Bake, headless, in `Procedural`, and inherits four rules:
 
@@ -26,7 +26,7 @@ Order: height, Climate from the uneroded height, erosion, Biomes ([planet-climat
 ### W4a. Temperature and seasons
 
 - **Goal:** each place knows its mean temperature and yearly swing, from the star, tilt, orbit and height.
-- **Scope:** `Procedural/Climate`: the seasonal energy balance per latitude band; the mean and first harmonic per cell on 256²; correction for height at read time; the Recipe's Climate inputs and the first `Unmet` checks (reported, never clamped, [ADR 0023](../adr/0023-physics-derives-defaults-overrides-win.md)). Star flux and tilt come from the body's Rails. Docs: `climate-and-weather.md`.
+- **Scope:** `Procedural/Climate`: the seasonal energy balance per latitude band; the mean and first harmonic per cell on 256²; correction for height at read time; the Recipe's Climate inputs with `BodyPresets.Earthlike` and the first `Unmet` checks (reported, never clamped, [ADR 0023](../adr/0023-physics-derives-defaults-overrides-win.md)). Star flux and tilt come from the body's Rails. Docs: `climate-and-weather.md`.
 - **Research first:** how the ocean mask from W3a or the noise stage damps the swing; which inputs the sample's generated system already fixes (its tilt is drawn from the Seed).
 - **Done when:** Earth's inputs give the research's values within a stated tolerance: 341.4 W/m² mean insolation, a peak near 27 °C close to the equator, below 0 °C poleward of about 60°, about 59 °C between equator and pole; the season follows Universe Time without a new Bake.
 - **Tests:** those values as theory rows; more flux never cools the body; the hemispheres' seasons are opposite.
@@ -47,7 +47,7 @@ Order: height, Climate from the uneroded height, erosion, Biomes ([planet-climat
 ### W5a. Routing and lakes
 
 - **Goal:** every land cell knows where its water goes, and every hollow is a lake record.
-- **Scope:** Priority-Flood with an insertion counter as total order, flow direction by true distance on the sphere, accumulation in integer units in topological order; lake records with level, spill cell and outlet; the original heights stay in the map. Ocean cells are the outlets; a body without an ocean drains to its lowest cell. Docs: `planet-bake.md`.
+- **Scope:** Priority-Flood ordered by height, then cell index (the research's insertion counter would depend on the order cells are listed in), flow direction by true distance on the sphere, accumulation in integer units in topological order; lake records with level, spill cell and outlet; the original heights stay in the map. Ocean cells are the outlets; a body without an ocean drains to its lowest cell. Docs: `planet-bake.md`.
 - **Research first:** the fixed small perturbation that keeps rivers from following the grid's eight directions ([erosion-and-hydrology.md](../research/erosion-and-hydrology.md) section 11), and which of the outputs a running game needs in memory after the Bake.
 - **Done when:** from every land cell the flow reaches an ocean cell or a lake's outlet, with no loops, across face edges and corners; the area arriving at the outlets equals the land area exactly; W0's time holds.
 - **Tests:** those two as properties; equal sills give the same outlet for any order in which the cells are listed; a rotated fixture basin over a cube corner drains like one inside a face.
@@ -58,7 +58,28 @@ Order: height, Climate from the uneroded height, erosion, Biomes ([planet-climat
 - **Goal:** valleys lead to the sea and mountains have ridges at map scale, shaped by the rain that falls on them.
 - **Scope:** implicit stream-power erosion with W0's step count and size, uplift from W3a's belts, discharge from W4b's runoff, routing from W5a in each step; pause points between steps; an erodibility layer from the plates, so hard rock leaves steps that W5c can mark as waterfalls (the design's Body Map lists no such layer yet). Docs: `planet-bake.md`, with the measured time per stage.
 - **Research first:** a Reference Set in numbers: how slope falls with drained area on real rivers, basin shapes, heights of old and young belts.
-- **Done when:** the whole Bake to this stage meets the gate on the laptop, measured in the engine and not in the spike; the slope-area relation has the exponent the solver's parameters predict; the maintainer approves the before and after maps and the baked body at `orbit`; the hollows left on land are few enough to be lakes and not noise, counted.
+- **Done when:** the whole Bake to this stage meets the gate on the laptop, measured in the engine and not in the spike; on a small fixture run to steady state, slope falls with drained area by the exponent the solver's parameters predict (the body itself stops earlier, so it is not held to that); the maintainer approves the before and after maps and the baked body at `orbit`; the hollows left on land are few enough to be lakes and not noise, counted.
 - **Tests:** no cell ends below its receiver; doubling rain never makes valleys shallower on a fixture ridge; the golden hash after the chosen number of steps.
 - **If the time misses the gate:** the levers in W0's order, then the maintainer.
-- **Depends on:** W3a, W4b, W5a · **Laptop:** B, plus one capture · **Look:** Ref, OK · **Days:** 4.
+- **Depends on:** W1c (the `orbit` stop), W2c (the baked body), W3a, W4b, W5a · **Laptop:** B, C · **Look:** Ref, OK · **Days:** 4.
+
+### W5c. The River Network
+
+- **Goal:** the drainage becomes rivers: curves with discharge, width, depth and a level that only falls on its way to the sea.
+- **Scope:** cells above a discharge threshold become smoothed courses with a parent at each junction; width from `7.2 √Q` metres; the level made monotone from the mouth upwards; drops at hard-rock steps flagged as waterfalls. The smallest river is a Recipe value, 10 m by default, raised if W0's count breaks the memory bar. Preview draws rivers over the height map. Docs: `planet-bake.md`.
+- **Meanders are worked out where they are needed,** from the river's id and the distance along it, and never stored. A 10 m river bends about every 110 m, so stored bends would multiply the memory by the number of bends in a 10 km cell.
+- **Research first:** a Reference Set of Earth rivers in numbers (width against discharge, meander length, slope); a depth formula, as the research gives only exponents; whether tributaries below a cell are needed, which the research proposes and the design does not.
+- **Done when:** every river reaches a sea or a lake; no level rises downstream; discharge adds up at each junction; widths and meander lengths lie in the Reference Set's range; the whole Body Map meets the [memory bar](worlds.md#budgets).
+- **Tests:** those as properties; meanders give the same bits whichever Node asks.
+- **Depends on:** W5b, and W3b if it is built · **Laptop:** – · **Look:** Ref · **Days:** 4.
+
+## W3b. Stamps
+
+Its place is between W5b and W5c. Large Stamps change the height before Climate and erosion, so every river, rain map and Biome moves with them. After W5c that would void approvals, so the slice is built here or dropped for the phase.
+
+- **Goal:** hotspot chains and old orogens in the Bake, and one small kind, a volcanic cone, placed per Node, to prove the path the Moon's craters will need.
+- **Scope:** placement from a hash of kind and grid cell; operators in (age, id) order, each with its `Bounds` rule; a Recipe can pin a Landform by name and place. Docs: `planet-bake.md`.
+- **Research first:** a Reference Set in numbers for the three kinds ([planet-landforms.md](../research/planet-landforms.md)).
+- **Done when:** a pin survives a new Bake; the cone is seen on the baked body; `Bounds` for 5,000 Nodes, about one selection's worth, are timed with and without Stamps.
+- **Tests:** shuffled Stamps give equal output; `Bounds` hold every sample with Stamps in it.
+- **Depends on:** W2c, W3a, W5b · **Laptop:** B · **Look:** Ref · **Days:** 4.
