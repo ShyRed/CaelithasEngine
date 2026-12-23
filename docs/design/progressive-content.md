@@ -57,7 +57,7 @@ Each kind names its near reach. The sample's forest's is how far its trees draw 
 
 ## Every kind of generated content
 
-The Ladder, Stand-in, Gameplay stage and Readiness of each kind are in [progressive-content-kinds.md](progressive-content-kinds.md). It covers every kind, from terrain to generative AI. Two kinds are already coarse first: terrain through its Detail Levels, and the planet Bake through its 256² far tier. Generative AI's fallback is already required. A new Generator's design doc names all four, or says why it needs none ([generator-contract.md](generator-contract.md#progressive-arrival)).
+The Ladder, Stand-in, Gameplay stage and Readiness of each kind are in [progressive-content-kinds.md](progressive-content-kinds.md). It covers every kind, from terrain to generative AI. Two kinds are already coarse first: terrain through its Detail Levels, and the planet Bake through its coarse map. Generative AI's fallback is already required. A new Generator's design doc names all four, or says why it needs none ([generator-contract.md](generator-contract.md#progressive-arrival)).
 
 ## What the sample changes
 

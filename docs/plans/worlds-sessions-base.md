@@ -1,22 +1,54 @@
-# Worlds sessions: spike, sea and Body Map
+# Worlds sessions: spikes and sea
 
-Status: **proposed**, none started · Session briefs W0 to W2c of the [Worlds phase](worlds.md). Rules every session follows: [worlds-order.md](worlds-order.md#how-sessions-run). **Laptop:** M measures under a hold, C takes the GPU briefly, B needs a hold for CPU timings only, – needs none.
+Status: **proposed**, none started · Session briefs W0a to W1c of the [Worlds phase](worlds.md). Rules every session follows: [worlds-order.md](worlds-order.md#how-sessions-run). **Laptop:** M measures under a hold, C takes the GPU briefly, B needs a hold for CPU timings only, – needs none.
 
-## W0. Spike: what a Bake costs
+## W0. Two spikes and a gate
 
-- **Question:** how long does each stage of a Bake take on the laptop's CPU, how many erosion steps does the drainage layout need, and does that layout look like rivers from orbit? The research spans about 30 s to two hours ([erosion-and-hydrology.md](../research/erosion-and-hydrology.md) section 10), and nothing is measured on our code.
-- **What:** throwaway code in `spikes/w-bake-cost/`, in double with `DetMath`'s arithmetic only, on `CubeSphere`:
-  - time per cell for Voronoi plates with noise, Priority-Flood with a total order, routing and accumulation, one implicit stream-power step, and the moisture sweep on 256²;
-  - each at 256², 512² and 1024² a face. A step's cost is uniform, so a few steps at 1024² are measured and multiplied, never an hour-long run;
-  - steps until the layout settles: the share of cells whose flow direction still changes, at 10, 25, 50, 100 and 200 steps and at two step sizes. This runs at 256² and 512², and at 1024² only as far as a 30-minute hold allows; the result says how the count grows with size and that 1024² is extrapolated;
-  - how many land cells would hold a river of at least 10, 30 and 100 m, which sets the River Network's memory;
-  - the levers, in this order: fewer, larger steps; eroding at 256² first and refining at 1024²; solving separate catchments in parallel, which should give the same bits since a cell depends only on its receiver [A];
-  - pictures at the pixel size of the `orbit` view, with rivers at true width, `7.2 √Q` metres, and widened to one pixel, for decision D4.
-- **Not timed:** the vector River Network, lake levels and Biomes. The research puts rivers and lakes at about 1 s and a table lookup at milliseconds; W5b, W5c and W7a time their own.
-- **Writes:** the result per stage in [planet-bake.md](../design/planet-bake.md#bake-timing-and-tiers), with map size, step count and step size chosen, and the gate's verdict. It also corrects the doc's "Climate costs about 1 ms", which leaves out the moisture sweep ([planet-climate.md](../research/planet-climate.md) section 7).
-- **Gate (D1):** in the [budget table](worlds.md#budgets). Above 5 min with every lever, the phase stops here and the maintainer chooses from the [descope order](worlds-risks.md#descope-order).
-- **Done when:** the table has a number for every stage listed above and every size it ran at, taken twice under a hold with the spread; the verdict is written; the spike's folder is deleted in the same pull request once its answer is in the doc.
+The engine must generate any body while the game runs ([planet-runtime.md](../design/planet-runtime.md)). Nothing on that path is measured: the research spans about 30 s to two hours for one whole-body map ([erosion-and-hydrology.md](../research/erosion-and-hydrology.md) section 10). So two spikes ask first how fast the coarse map is, then whether fine ground can be made one region at a time.
+
+Both are throwaway code in `spikes/w-bake-cost/`, in double with `DetMath`'s arithmetic only, on `CubeSphere`. Runs are cut to fit 30-minute holds and taken twice, with the spread. W0b deletes the folder in the pull request that records the answers.
+
+### W0a. What a Bake costs with play's threads
+
+- **Question:** can a coarse map of a whole body be ready in 5 s while someone plays?
+- **What:**
+  - time per stage for plates with noise, Priority-Flood with a total order, routing and accumulation, one implicit erosion step, and the moisture sweep, at 64² and 256² a face;
+  - each at 1, 4 and 8 threads with below-normal priority while a synthetic load keeps the other threads busy as play does, and once with all cores, the menu's case;
+  - steps until the layout settles: the share of cells whose flow still changes after 10, 25, 50, 100 and 200 steps, at two step sizes, and when 256² starts from the 64² result;
+  - separate catchments in parallel: the speed-up, and whether the bits stay equal, as they should since a cell depends only on its receiver [A];
+  - a few steps at 1024², multiplied and marked as extrapolated: what a whole fine map would take. **This is the time to a full Bake.** Nobody waits for it, but the fallback and the optional cooking need the number;
+  - how many cells would hold a river of at least 10, 30 and 100 m, which sets the River Network's memory.
+- **Not timed:** the vector River Network, lake levels and Biomes. The research puts the first two at about 1 s for a whole fine map; their slices time their own.
+- **Writes:** the numbers in [planet-bake.md](../design/planet-bake.md#bake-timing-and-tiers) and [planet-runtime.md](../design/planet-runtime.md#many-bodies), with step count and step size chosen. It checks the Climate time too: the doc's old "about 1 ms" left out the moisture sweep ([planet-climate.md](../research/planet-climate.md) section 7).
+- **Done when:** every stage above has a number at every size and thread count it ran at, and the 5 s bar has a verdict.
 - **Depends on:** nothing · **Laptop:** B · **Days:** 2.
+
+### W0b. Can a region be baked alone
+
+- **Question:** can the ground around a landing place be made fine from the coarse map alone, always with the same result, and without visible edges?
+- **What:**
+  - regions as squares, and regions that follow the coarse map's watersheds, both with a margin that is solved and thrown away;
+  - edge values (water in and out, level, height) from the coarse map only;
+  - the same bits for nine regions in several orders, on 1 and on 4 threads;
+  - time per region with its margin, at cells of about 10 km and about 5 km;
+  - pictures of edges, on the ground and at the pixel size of the `orbit` view: slope across an edge, lakes and valleys cut by one, how far coarse and fine ground differ;
+  - rivers in those pictures at true width, `7.2 √Q` metres, and widened to one pixel, for D4;
+  - how early a landing must be asked for, at the speeds of a walk, a glider and low orbit.
+- **It says honestly what fails.** Known before it starts: a region cannot equal a fine map of the whole body, because a river depends on all land upstream. The question is whether "coarse map decides, region refines" looks and behaves well enough.
+- **Writes:** the shape of a region, its size, margin and edge rule in `planet-runtime.md`, and the draft of the ADR for the tiers.
+- **Done when:** the four landing regions have a time against 6 s each; the order test is equal to the bit; the maintainer has seen the edge pictures and says yes or no.
+- **Depends on:** W0a · **Laptop:** B · **Look:** OK · **Days:** 3.
+
+### The gate
+
+| Result | What follows |
+| --- | --- |
+| Coarse map within 5 s, regions fast and clean | The plan as it stands |
+| Coarse map too slow | Risk 1's levers: fewer steps, then 128² a face |
+| Regions fail, a whole fine map fits in 15 s with play's threads | W2a, W2d and W5c are rewritten for one fine map per body; memory per body grows, so W2f comes sooner |
+| Regions fail, and the fine map is too slow as well | The coarse map alone: large rivers, noise for the rest. W2d and W5c are dropped, W5d to W5f shrink |
+
+"Cook it instead" is not among them. In every row any body can be generated during play.
 
 ## W1. Liquid and the sea
 
@@ -49,36 +81,3 @@ This lane needs no Bake. It gives the phase something to see while the Bake is b
 - **Done when:** the maintainer accepts the view as a base for judging rivers and Biomes; its GPU Frame at `orbit` is recorded; a 20 s descent to `coast` shows no holes and no jump of the coast.
 - **Tests:** the stop is reached and settles, as one more row of the existing camera-stop test (`LocalGpu`).
 - **Depends on:** W1b · **Laptop:** M · **Days:** 3.
-
-## W2. The Bake's frame
-
-### W2a. The Body Map
-
-- **Goal:** the grid every stage writes and every Surface Chunk reads.
-- **Scope:** `Procedural`, a new `Bodies` folder: layers over 6 faces at a chosen size; the neighbour table across face edges and the eight corners, built once; a smooth read at any direction with its gradient; a pyramid of lowest and highest values for `Bounds`; bytes for the Asset Cache. Docs: `planet-bake.md` (real memory per layer; the 37 MB cover height and network only).
-- **Research first:** a read that is smooth across face edges and still a function of the direction alone. The face must follow from the direction by one fixed rule, or two Nodes would see different bits at a shared point and break [ADR 0025](../adr/0025-surface-chunks-hold-exact-ground-points.md).
-- **Done when:** W0's sizes work; a read is continuous in value and gradient across edges and corners within a stated bound; the pyramid contains every read; the write and read round trip is exact.
-- **Tests:** those four as properties over random directions, edges and corners oversampled; a golden hash on both OSes; reads allocate nothing.
-- **Depends on:** W0 · **Laptop:** – · **Days:** 3.
-
-### W2b. The Bake in stages on the Generation pool
-
-- **Goal:** a Bake that runs beside a playing game: started, paused while the Authority is behind, cancelled and resumed at the last finished stage.
-- **Scope:** `Core/Generation` (a chain of stages, each with its own key, Version and cache entry; pause points inside a long stage), `Procedural/Bodies` (the first stage: height, from today's continent noise), Bench. Docs: `planet-bake.md`, `generator-contract.md`, `progressive-content-kinds.md` (the Bake's row).
-- **Prerequisite:** [#291](https://github.com/ShyRed/CaelithasEngine/issues/291), since a Bake is the longest run the pool will ever hold.
-- **Keys:** a stage's key includes the full key of the stage before it. A Recipe nested in another does not carry the inner Generator's Version, so without this a changed early stage would leave stale later ones in the cache.
-- **Decide first:** each stage a Generator that reads the one before, or one Generator with stages. The first fits the contract, the second changes it and then needs an ADR (open decision O1 in [worlds-order.md](worlds-order.md#open-design-decisions)).
-- **Research first:** how a stage runs parallel parts without holding every pool thread, if W0 found that it needs them.
-- **Done when:** a second launch reads the Bake from the Asset Cache and runs no stage; a cancelled Bake resumes after its last finished stage; changing a late stage reuses the early ones, and a Version bump in an early stage remakes every later one; no run goes more than 2 s without a pause point on the laptop; Surface Chunks keep their kept threads while a Bake runs.
-- **Tests:** those behaviours with a fake stage and fake time, in the existing scheduler test class.
-- **Depends on:** W2a · **Laptop:** B · **Days:** 4.
-
-### W2c. The baked Surface
-
-- **Goal:** `TerrainSurface` stands on a Body Map: the map gives the large shape, noise finer than about two cells gives the rest, stronger where the map is steep.
-- **Scope:** `Procedural/Terrain` (the Recipe names a Bake or none; `Sample`, `Build`, `Bounds`, `LevelError`, `Estimate`), readiness (no Nodes until the Bake is done), a sample run option that opens the baked body in place of today's. Docs: `terrain.md`, `terrain-detail.md`, `planet-bake.md`.
-- **Prerequisite:** [#281](https://github.com/ShyRed/CaelithasEngine/issues/281), or a flaky terrain-streaming test hides real failures here.
-- **Research first:** the Level Error of an interpolated map; what amplitude the noise needs at the joint so neither a smooth nor a doubled band shows.
-- **Done when:** Recipes without a Bake keep their golden hashes and cache keys; the baked body draws at `orbit` and on the ground without cracks; `Bounds` hold every sample; Node counts at the start and `orbit` are recorded against the unbaked body; chunk cost meets the [budget](worlds.md#budgets).
-- **Tests:** the existing Surface properties (samples inside `Bounds`, triangles inside `LevelError`, normals against slopes, no allocation) gain a baked Recipe as a row; one golden at 64² a face.
-- **Depends on:** W1a, W2b · **Laptop:** B, C · **Days:** 4.
