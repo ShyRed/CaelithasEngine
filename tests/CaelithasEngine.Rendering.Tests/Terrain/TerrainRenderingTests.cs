@@ -331,6 +331,71 @@ public sealed class TerrainRenderingTests : IDisposable
         }
     }
 
+    // A sea among hills 20 m high, from the beach: foam at its edge, its floor through the shallows, the sky on it and the
+    // sun's path across, in either Shading Preset. A steady Frame with it allocates nothing. A second body, whose sea lies
+    // under all its ground, draws no water; and the first one's draws none once it is turned off.
+    // Where the shoreline lies is MotionTests' to check, against its CPU twin.
+    [Theory]
+    [InlineData("Photoreal", "water-coast")]
+    [InlineData("Anime", "water-coast-anime")]
+    public void A_sea_meets_the_beach_under_the_sky_and_the_sun_in_each_shading_preset_and_a_dry_body_draws_none(string presetName, string golden)
+    {
+        var preset = presetName == "Anime" ? ShadingPreset.Anime : ShadingPreset.Photoreal;
+        using var folder = new TemporaryFolder();
+        using var host = Start(nameof(TerrainRenderingTests) + " water", folder, new int2(256, 144), null, []);
+        var renderer = host.Game.Rendering;
+        renderer.Hdr = HdrMode.Sdr;
+        renderer.PostEffects = preset.PostEffects;
+        var hills = Hills();
+        var root = new ReferenceFrames().Root;
+        var options = new TerrainOptions { PixelError = 2, PoolSlots = 2048 };
+        var dry = renderer.AddTerrain(new SeaSurface(hills, -20_000), new UniversePosition(root, default), options);
+
+        // Down the slope at the place, with the sea's edge a few metres ahead.
+        var probe = new GroundCamera(hills, dry.Centre, Place, North);
+        var (heading, least) = (0.0, double.MaxValue);
+        for (var turn = 0.0; turn < Math.Tau; turn += Math.Tau / 32)
+        {
+            var ahead = new GroundCamera(hills, dry.Centre, Place, North);
+            ahead.Turn(turn);
+            ahead.Walk(25, 0);
+            (heading, least) = ahead.GroundHeight < least ? (turn, ahead.GroundHeight) : (heading, least);
+        }
+
+        var level = probe.GroundHeight + ((least - probe.GroundHeight) * 0.2);
+        var walker = new GroundCamera(hills, dry.Centre, Place, North) { Pitch = -0.15 };
+        walker.Turn(heading);
+        renderer.Light = new DirectionalLight(default, (walker.Direction * 0.45) + (walker.Heading * 0.9), new float3(1.3f), 0.15f);
+        var view = renderer.AddView(walker.Camera);
+        view.ShadingPreset = preset;
+        view.SkyColor = new float3(0.25f, 0.4f, 0.7f);
+        Settle(host, dry);
+        Assert.Equal(0, renderer.DrawCounts.LiquidTriangles);
+
+        var sea = renderer.AddTerrain(new SeaSurface(hills, level), new UniversePosition(root, default), options);
+        dry.Visible = false;
+        Settle(host, sea);
+        var path = folder.Combine("out", golden + ".png");
+        var shot = renderer.TakeScreenshot(path);
+        Eventually.Until(
+            () =>
+            {
+                host.Client.RunFrame();
+                return shot.IsFinished;
+            },
+            "the sea's screenshot");
+        Assert.True(shot.IsWritten, shot.Failure);
+        TestContext.Current.TestOutputHelper?.WriteLine($"Sea at {level:F2} m, {renderer.DrawCounts.LiquidTriangles} triangles; {sea.Stats}");
+        Assert.True(renderer.DrawCounts.LiquidTriangles > 0, "No water was drawn.");
+        Goldens.AssertMatches(path, Goldens.RendererOf(renderer.Timings.Report().Driver), golden);
+        Allocations.AssertNone(host.Client.RunFrame, runs: 10);
+
+        sea.LiquidVisible = false;
+        Settle(host, sea);
+        Assert.Equal(0, renderer.DrawCounts.LiquidTriangles);
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
+    }
+
     // Anime draws no lines on ground: the hills' brows within the lines' 60 m drew dark strokes across the screen.
     // A mesh standing on it keeps its silhouette, which lies on the mesh's own pixels. The cube is a cut-out, so it has
     // no hull, and the sun is behind the camera, so every face the camera sees is lit. A line leaves a fifth of the light,

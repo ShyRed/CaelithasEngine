@@ -7,7 +7,7 @@ using CsCheck;
 namespace CaelithasEngine.Rendering.Tests.Terrain;
 
 // The ground camera on a real terrain Surface: wherever it stands and however it walks or turns, its eye stays its eye
-// height above the sampled ground, it looks along its heading with up away from the body's centre, a step covers its
+// height above the sampled ground, or the sea where that is higher, it looks along its heading with up away from the body's centre, a step covers its
 // length on the reference sphere, and a step forward and back returns to the start.
 public sealed class GroundCameraTests
 {
@@ -55,7 +55,7 @@ public sealed class GroundCameraTests
         Assert.Equal(0, Dot(up, walker.Heading), 1e-12);
 
         var position = walker.Camera.Position.Offset - centre.Offset;
-        Assert.Equal(surface.Radius + surface.Sample(up).Height + walker.EyeHeight, Length(position), 1e-6);
+        Assert.Equal(surface.Radius + Math.Max(surface.Sample(up).Height, surface.SampleLiquid(up).Level) + walker.EyeHeight, Length(position), 1e-6);
         Assert.Equal(1, Dot(position * (1 / Length(position)), up), 1e-12);
 
         // The camera's axes in its frame: +Y up turned back by the pitch, −Z the heading turned up by it.
