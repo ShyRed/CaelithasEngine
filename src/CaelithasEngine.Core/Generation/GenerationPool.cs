@@ -123,7 +123,8 @@ public sealed class GenerationPool : IDisposable
     public int BoostedThreads => _boostedThreads;
 
     /// <summary>Whether the pool runs <see cref="BoostedThreads"/> rather than <see cref="Threads"/>: set it in menus and
-    /// while the client is paused. A thread past the limit when it is cleared finishes its request first.</summary>
+    /// while the client is paused. A thread past the limit when it is cleared finishes its request first; the Ground
+    /// band's own lanes still get <see cref="GroundThreads"/> threads meanwhile.</summary>
     public bool Boosted
     {
         get => Volatile.Read(ref _boosted);

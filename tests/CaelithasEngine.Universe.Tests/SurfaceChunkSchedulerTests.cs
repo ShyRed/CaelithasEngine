@@ -60,13 +60,15 @@ public sealed class SurfaceChunkSchedulerTests
 
     // Nothing preempts a long Generator run, so a pool keeps a thread for the ground's own lanes: with Generators holding
     // every other thread, a further Recipe waits, even one a game runs in the Ground band, but a Surface Chunk builds at
-    // once.
-    [Fact]
-    public void Request_WhileGeneratorsHoldTheOtherThreads_BuildsOnTheThreadKeptForTheGround()
+    // once. Also when they started in a menu, on more threads than play has, and the boost ended while they run (#291).
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Request_WhileGeneratorsHoldTheOtherThreads_BuildsOnTheThreadKeptForTheGround(bool startedInAMenu)
     {
+        var held = startedInAMenu ? 3 : 1;
         var surface = new GatedSurface();
-        surface.Gate.Set();
-        using var pool = new GenerationPool(new GenerationPoolOptions { Threads = 2, GroundThreads = 1, Priority = ThreadPriority.Normal });
+        using var pool = new GenerationPool(new GenerationPoolOptions { Threads = 2, BoostedThreads = 5, GroundThreads = 1, Priority = ThreadPriority.Normal });
         using var generation = new GenerationScheduler(new GenerationOptions { CoarseBand = GenerationBand.Ground }, pool: pool);
         var generator = new ChunksSeenGenerator(surface);
         generator.Gate.Reset();
@@ -75,18 +77,30 @@ public sealed class SurfaceChunkSchedulerTests
         var sink = new RecordingSink();
         try
         {
-            meshes.Request(new SeedRecipe(Seed.From(1)), priority: 1, out _);
-            Eventually.Until(() => generator.Started == 1, "the first Recipe holds a thread");
-            meshes.RequestLadder([new SeedRecipe(Seed.From(2))], priority: 1, out _); // a one-rung Ladder: the Ground band
-            Assert.Equal((1, 1), (generator.Started, pool.Stats.Queued)); // the other thread is the Surface Chunks' own
+            pool.Boosted = startedInAMenu;
+            for (var i = 1; i <= held; i++)
+            {
+                meshes.Request(new SeedRecipe(Seed.From((ulong)i)), priority: 1, out _);
+            }
 
-            // Behind the Ladder, which is first in the band but may not take the kept thread.
+            Eventually.Until(() => generator.Started == held, "the first Recipes run");
+            pool.Boosted = false;
+            meshes.RequestLadder([new SeedRecipe(Seed.From(100))], priority: 1, out _); // a one-rung Ladder: the Ground band
+            Assert.Equal((held, 1), (generator.Started, pool.Stats.Queued)); // the other thread is the Surface Chunks' own
+
+            // Behind the Ladder, which is first in the band but may not take the kept thread. One is kept, so one builds at
+            // a time, though the boost made more threads.
             chunks.Request(Node(0), distance: 10);
-            Eventually.Until(() => Drain(chunks, sink) == 1, "the Surface Chunk builds while the Recipe still runs");
-            Assert.Equal(1, generator.Started);
+            chunks.Request(Node(1), distance: 20);
+            Eventually.Until(() => surface.Started == 1, "a Surface Chunk builds while the Recipes still run");
+            Assert.Equal((1, 2), (surface.Started, pool.Stats.Queued));
+            surface.Gate.Set();
+            Eventually.Until(() => Drain(chunks, sink) == 2, "the next one follows on the same thread");
+            Assert.Equal(held, generator.Started);
         }
         finally
         {
+            surface.Gate.Set();
             generator.Gate.Set();
         }
 
@@ -94,9 +108,9 @@ public sealed class SurfaceChunkSchedulerTests
             () =>
             {
                 generation.Integrate();
-                return generator.Integrated == 2;
+                return generator.Integrated == held + 1;
             },
-            "both Recipes integrate once the gate opens");
+            "every Recipe integrates once the gate opens");
     }
 
     // The kept thread is the ground's on top of the others, not a reason to wait: with Surface Chunks on every thread, a

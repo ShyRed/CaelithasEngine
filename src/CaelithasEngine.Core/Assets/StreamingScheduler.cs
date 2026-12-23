@@ -199,7 +199,9 @@ public sealed class StreamingScheduler : IDisposable
     /// <summary>Keeps <paramref name="threads"/> of the active threads for kept lanes' requests of <paramref name="band"/>
     /// or higher (<see cref="AddLane"/>): any other request starts only while other requests run on fewer than the rest,
     /// so a long run of other work never makes a kept lane's request wait for a thread. Kept lanes may run on every thread,
-    /// and a free thread still takes the best request it may start, so they never hold the rest back.</summary>
+    /// and a free thread still takes the best request it may start, so they never hold the rest back. After
+    /// <see cref="Active"/> drops below what other requests already run on, a kept lane still gets its threads, above the
+    /// limit until those runs end.</summary>
     internal void Keep(int threads, int band)
     {
         lock (_lock)
@@ -216,7 +218,7 @@ public sealed class StreamingScheduler : IDisposable
     }
 
     /// <summary>How many threads may run requests at once, 1 to <see cref="Threads"/>; the rest wait. A thread above the
-    /// limit finishes its request first.</summary>
+    /// limit finishes its request first, and the kept lanes may start up to <see cref="Keep"/>'s threads meanwhile.</summary>
     internal int Active
     {
         get
@@ -577,7 +579,7 @@ public sealed class StreamingScheduler : IDisposable
             lock (_lock)
             {
                 var at = 0;
-                while (_heapCount == 0 || (!_stopping && (_held || _running >= _active || !Fits(_heap[0]) || (at = Startable()) < 0)))
+                while (_heapCount == 0 || (!_stopping && (_held || IsFull || !Fits(_heap[0]) || (at = Startable()) < 0)))
                 {
                     if (_heapCount == 0 && _stopping)
                     {
@@ -694,8 +696,14 @@ public sealed class StreamingScheduler : IDisposable
     // Whether a request may take the kept threads: a kept lane's, in the kept band or above.
     private bool IsKept(int index) => _slots[index].Band >= _keptBand && _lanes[_slots[index].Lane].Kept;
 
-    // Whether a request may start on a free thread: a kept lane's always; any other while fewer than the threads the kept
-    // ones leave run other work. The kept lanes may use every thread; the kept ones are only ever theirs.
+    // Whether no request may start: the active threads all run, the kept lanes' share among them. Other work alone can
+    // only fill them right after Active dropped, as when a menu closes: the threads above the limit then stand in for
+    // the kept ones until those runs end (#291).
+    private bool IsFull => _running >= _active && _running - _runningOther >= _kept;
+
+    // Whether a request may start while the pool is not full: a kept lane's always; any other while fewer than the threads
+    // the kept ones leave run other work, which is never so above the limit. The kept lanes may use every thread; the kept
+    // ones are only ever theirs.
     private bool MayStart(int index) => IsKept(index) || _runningOther < _active - _kept;
 
     // A run ended, finished or cancelled: it no longer holds a thread.
