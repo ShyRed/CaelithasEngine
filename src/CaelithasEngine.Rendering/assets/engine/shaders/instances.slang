@@ -105,7 +105,7 @@ struct ViewConstants
     float4 groundCoverShift; // xy: the map's centre in texels from its anchor's, which places its texels in the images,
                          // toroidally (GroundCover.MapFrame.Shift); zw: the last anchor's map's
     float4* terrainLooks; // per terrain in this View, eight rows (TerrainLook in terrain.slang); 0 in a cascade
-    uint2 terrainLooksPad;
+    uint* meshData;      // the mesh buffer, for the radii its Foliage meshes keep in it (MeshRow.arrival.w); 0 in a cascade
 };
 
 // Clip space for a view-space point: x and y as the projection scales them, y flipped; z and w by the depth row.
@@ -233,7 +233,8 @@ struct MeshRow
                          // z: the most the Frame's Wind moves a vertex (windMargin), all in mesh units; 0 for a Static mesh
     uint4 arrival;       // a CPU Scatter variant slot fading in to this mesh (cull.slang's arrive): x: the fade threshold
                          // it keeps, 0 for none; y: the row of the mesh it replaces plus 1, 0 for none; z: its caster
-                         // Level's command from info.x plus 1, 0 for none (cull.slang's castCached)
+                         // Level's command from info.x plus 1, 0 for none (cull.slang's castCached); w: a Foliage
+                         // mesh's radii, a byte a vertex, from this 32-byte unit of the mesh buffer (VertexRadii), 0 for none
 };
 
 // VkDrawIndexedIndirectCommand: 20 bytes.

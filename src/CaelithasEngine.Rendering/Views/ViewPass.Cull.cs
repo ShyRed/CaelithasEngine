@@ -587,7 +587,7 @@ internal sealed unsafe partial class ViewPass
             {
                 Sphere = source.Sphere, SwitchHeight = heights, FirstCommand = (uint)first, Levels = (uint)levels.Length, Submeshes = (uint)source.SubmeshCount,
                 Impostor = impostor, ImpostorSphere = impostor == 0 ? default : source.Impostor!.Sphere, Wind = WindRow(source, strength, gusts),
-                Arrival = arrival, ArrivalPrevious = previous, Caster = _rowCaster[drawn],
+                Arrival = arrival, ArrivalPrevious = previous, Caster = _rowCaster[drawn], Radii = (uint)source.RadiiStart,
             };
         }
 
@@ -726,6 +726,7 @@ internal sealed unsafe partial class ViewPass
                 v, ref constants, ring.Address + (ulong)(layout.PreviousGroups + (v * _preparedGroups * (long)sizeof(GroupView))),
                 ring.Address + (ulong)(layout.TerrainMotion + (v * layout.TerrainsPerView * (long)sizeof(TerrainMotion))));
             constants.TerrainLooks = ring.Address + (ulong)(layout.TerrainLooks + (v * layout.TerrainsPerView * (long)sizeof(TerrainLook)));
+            constants.MeshData = _meshes.Address;
             WriteTemporal(v, ref constants, camera, view.Area, offset, size);
             ((ViewConstants*)ring.Mapped)[v] = constants;
             _cullViews[v] = new CullView(camera, _content.DetailScale);

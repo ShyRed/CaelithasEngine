@@ -125,7 +125,9 @@ internal struct MeshRow
 
     // Its Caster Level's command (Mesh.HasCaster), from FirstCommand, plus 1; 0 for none: only the cached cascades draw it.
     public uint Caster;
-    public uint ArrivalPad1;
+
+    // Where its vertices' radii start in the mesh buffer (Mesh.RadiiStart), which limit its Anime outline; 0 for none.
+    public uint Radii;
 }
 
 // One View's side of the cull: its view rotation, projection and side planes, as cull.slang reads them.

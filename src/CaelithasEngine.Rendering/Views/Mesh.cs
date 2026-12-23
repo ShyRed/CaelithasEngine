@@ -187,7 +187,7 @@ public sealed unsafe class Mesh : IDisposable
 
         WindHeight = top;
 
-        buffer.Create(this, MemoryMarshal.AsBytes(packed.AsSpan()), MemoryMarshal.AsBytes(indices));
+        buffer.Create(this, MemoryMarshal.AsBytes(packed.AsSpan()), MemoryMarshal.AsBytes(indices), HasRadii ? VertexRadii.Of(packed, indices) : []);
     }
 
     // A procedural mesh bundle: its Detail Levels one after another in one run of vertices and indices, each level's
@@ -330,7 +330,10 @@ public sealed unsafe class Mesh : IDisposable
         Sphere = new float4(bundle.Sphere.X, bundle.Sphere.Y, bundle.Sphere.Z, bundle.Sphere.W);
         WindHeight = MathF.Max(bundle.BoundsMax.Y, 0);
         _buffer = buffer;
-        buffer.Create(this, MemoryMarshal.AsBytes(packed.AsSpan()), MemoryMarshal.AsBytes(indices.AsSpan()));
+        // Without the Caster Level, which no View draws.
+        buffer.Create(
+            this, MemoryMarshal.AsBytes(packed.AsSpan()), MemoryMarshal.AsBytes(indices.AsSpan()),
+            HasRadii ? VertexRadii.Of(packed, indices.AsSpan(0, indexCount - _caster.Count)) : []);
     }
 
     // A cooked mesh, loaded on a Streaming worker: not resident until GpuStreaming uploads data, its vertices then its
@@ -481,8 +484,17 @@ public sealed unsafe class Mesh : IDisposable
     // A sphere around every vertex, in the mesh's axes: xyz centre, w radius.
     internal float4 Sphere { get; }
 
-    // Where it lies in the mesh buffer, in vertex-sized units: its vertices, then its indices.
+    // Where it lies in the mesh buffer, in vertex-sized units: its vertices, its indices, then its radii if it has any.
     internal MeshPlacement Placement;
+
+    internal long IndexUnits => (((long)IndexCount * sizeof(uint)) + MeshBuffer.UnitBytes - 1) / MeshBuffer.UnitBytes;
+
+    // Whether it carries a radius per vertex (VertexRadii), so its Anime outline goes by each branch's own thickness:
+    // a created Foliage mesh, whose sphere says nothing of its branches. A loaded mesh is Static.
+    internal bool HasRadii => VertexKind == VertexKind.Foliage && !IsProxy;
+
+    // The first unit of its radii; 0, which is always a vertex, for none.
+    internal long RadiiStart => HasRadii ? Placement.Start + VertexCount + IndexUnits : 0;
 
     // Its row in the mesh table, -1 until the mesh buffer registered it on the main thread.
     internal int Row = -1;
@@ -611,7 +623,7 @@ public sealed unsafe class Mesh : IDisposable
 }
 
 // Where a mesh lies in the mesh buffer, in units of one vertex: VertexCount units of vertices, then its indices
-// rounded up to whole units. Its draws start at vertex Start and at index (Start + VertexCount) * 6.
+// rounded up to whole units, then a Foliage mesh's radii, rounded up too. Its draws start at vertex Start and at index (Start + VertexCount) * 6.
 internal readonly record struct MeshPlacement(long Start, long Units)
 {
     public bool Exists => Units > 0;
