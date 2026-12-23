@@ -11,6 +11,7 @@ using CaelithasEngine.Rendering.Graph;
 using CaelithasEngine.Rendering.Materials;
 using CaelithasEngine.Rendering.Swapchains;
 using CaelithasEngine.Rendering.Terrain;
+using CaelithasEngine.Rendering.Tests.Fixtures;
 using CaelithasEngine.Rendering.Tests.Terrain;
 using CaelithasEngine.Rendering.Views;
 using CaelithasEngine.Universe;
@@ -55,7 +56,8 @@ public sealed class MotionTests : IDisposable
     // under 4x MSAA. For two Seeds of the layout (the meshes' places, turns and sizes, and the wind's direction) and two
     // camera stops, once nothing has moved for two Frames, every texel of the motion target is +0 or -0. In the same
     // scene, the far tree's Impostor moved sideways writes the move at its surface's depths, and a View left alone when
-    // the View before it in the list is removed still writes 0.
+    // the View before it in the list is removed still writes 0. Anime comes last: on lavapipe under validation, creating the
+    // pipelines for a change of MSAA takes 10 s each way, and a multisampled Frame 2 s against 0.1 s (#369).
     [Fact]
     public void A_still_scene_writes_no_motion_across_Seeds_stops_presets_and_a_removed_View_and_a_moved_Impostor_writes_its_surfaces_move()
     {
@@ -82,7 +84,8 @@ public sealed class MotionTests : IDisposable
             DoubleSided = true,
             Foliage = true,
         };
-        var tree = renderer.CreateMesh(bundle, [bark, leaf]);
+        var tree = renderer.CreateMesh(FixtureContent.WithSmallImpostor(bundle.Mesh), [bark, leaf], VertexKind.Foliage);
+        tree.WindStiffness = bundle.WindStiffness;
         var (cubeVertices, cubeIndices) = ViewTests.Cube();
         var cube = renderer.CreateMesh(cubeVertices, cubeIndices, [new MeshDetailLevel(0, cubeIndices.Length, 0)], new Material { Roughness = 0.5f });
         var box = renderer.AddMesh(cube, new UniversePosition(frame, default));
@@ -178,7 +181,7 @@ public sealed class MotionTests : IDisposable
             return drawn;
         }
 
-        foreach (var (preset, msaa) in ((ShadingPreset, Msaa)[])[(ShadingPreset.Photoreal, Msaa.Off), (ShadingPreset.Anime, Msaa.X4)])
+        void CheckStops(ShadingPreset preset, Msaa msaa)
         {
             renderer.Views[0].ShadingPreset = preset;
             renderer.Settings = renderer.Settings with { Msaa = msaa };
@@ -207,14 +210,12 @@ public sealed class MotionTests : IDisposable
                 $"{preset.Name}, {msaa}: a vertex path drew nothing: {surfaces}, swaying {swaying}.");
         }
 
-        var checkedStops = host.Client.FramesRun;
+        CheckStops(ShadingPreset.Photoreal, Msaa.Off);
 
         // The far tree's Impostor moved sideways by Step along the camera's +x, the camera still and looking straight at
         // the Impostor sphere's centre, depth away: each Impostor pixel shows a point of the tree's surface within the
         // sphere, from depth - radius to depth + radius, so its motion is the move reprojected at a depth between those,
         // -Step * Projection.X / (2 z), and none across; every other pixel still holds 0.
-        renderer.Views[0].ShadingPreset = ShadingPreset.Photoreal;
-        renderer.Settings = renderer.Settings with { Msaa = Msaa.Off };
         var card = tree.Impostor!.Sphere;
         var radius = card.W * far.Scale;
         var centre = far.Position.Offset + Rotate(far.Rotation, new double3(card.X, card.Y, card.Z) * far.Scale);
@@ -270,11 +271,17 @@ public sealed class MotionTests : IDisposable
         var (_, insetSize) = inset.Pixels(size);
         Assert.True(insetDrawn > insetSize.X * insetSize.Y / 3, $"The inset View drew only {insetDrawn} of its {insetSize.X * insetSize.Y} pixels.");
 
-        Assert.True(problems.Count == 0, string.Join('\n', problems.Take(30)));
         Allocations.AssertNone(host.Client.RunFrame, runs: 10);
+
+        // The View that is left takes the whole window and the first one's stops, and Lay puts the far tree back.
+        renderer.Views[0].Area = ViewArea.Full;
+        camera = other;
+        CheckStops(ShadingPreset.Anime, Msaa.X4);
+
+        Assert.True(problems.Count == 0, string.Join('\n', problems.Take(30)));
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
         TestContext.Current.TestOutputHelper?.WriteLine(
-            $"Frames: {settled - start} to settle the terrain, {baked - settled} for the maps and Impostor, {checkedStops - baked} for the stops, {host.Client.FramesRun - checkedStops} for the rest");
+            $"Frames: {settled - start} to settle the terrain, {baked - settled} for the maps and Impostor, {host.Client.FramesRun - baked} for the rest");
     }
 
     public const string MovingCamera = "a moving camera and cube";
