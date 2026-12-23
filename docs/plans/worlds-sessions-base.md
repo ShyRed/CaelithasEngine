@@ -1,6 +1,6 @@
 # Worlds sessions: spikes and sea
 
-Status: **proposed**, W1a and W1b done · Session briefs W0a to W1c of the [Worlds phase](worlds.md). Rules every session follows: [worlds-order.md](worlds-order.md#how-sessions-run). **Laptop:** M measures under a hold, C takes the GPU briefly, B needs a hold for CPU timings only, – needs none.
+Status: **proposed**, W1a, W1b and W1c done · Session briefs W0a to W1c of the [Worlds phase](worlds.md). Rules every session follows: [worlds-order.md](worlds-order.md#how-sessions-run). **Laptop:** M measures under a hold, C takes the GPU briefly, B needs a hold for CPU timings only, – needs none.
 
 ## W0. Two spikes and a gate
 

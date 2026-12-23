@@ -41,7 +41,7 @@ The far end of the morph band is the coarser level's switch distance, so merging
 
 ## From high up
 
-An eye in orbit sees points a kilometre and more apart (W1c). Their stored normals are the ground's at one point each, so the slopes between them are noise. From 10 to 60 km up `terrain.slang` leans them halfway to level, by the eye's height alone: every Node shares it, so no edge or merge shows. Averaging a Tile's neighbouring points would keep more relief but differs between levels. How far levels reach from there is in [terrain-detail.md](terrain-detail.md), the haze in [atmosphere-and-sky.md](atmosphere-and-sky.md).
+An eye in orbit sees points a kilometre and more apart (W1c). Their stored normals are the ground's at one point each, so the slopes between them are noise. From 10 to 60 km up `terrain.slang` leans them halfway to level, by the eye's height alone: every Node shares it, so no edge or merge shows. It holds for every terrain, whatever its `TerrainOptions`, and calms the rules that read the slope (rock, snow) with the shading; the triangles stay where they are. Averaging a Tile's neighbouring points would keep more relief but differs between levels. How far levels reach from there is in [terrain-detail.md](terrain-detail.md), the haze in [atmosphere-and-sky.md](atmosphere-and-sky.md).
 
 The far forest's normal leans to the eye (`CrownLean`), for crowns seen from the side. It eases out between 30 and 58 degrees below the horizontal, where their tops show: from orbit it made the forest up to 3.6 times darker towards the sun.
 

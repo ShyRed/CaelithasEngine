@@ -9,9 +9,12 @@ What W1c of the [Worlds phase](worlds.md) built and measured. The slice is in [w
 - The sample's `--stop orbit`, 400 km straight above `coast`, and `--descend <seconds>`, the way down for a `--record` or `--measure`. The picture holds 59% land [calc, a map on the processor].
 - Haze and sunlight for an eye above the air ([atmosphere-and-sky.md](../design/atmosphere-and-sky.md)). Before, the ground had no haze from orbit, and all of it at once below 160 km.
 - Terrain that reaches farther from high up, `TerrainOptions.HighReach` ([terrain-detail.md](../design/terrain-detail.md)), and calmer slopes ([terrain-rendering.md](../design/terrain-rendering.md#from-high-up)).
+- Of these, only `HighReach` waits for a game to ask for it. The haze, the light, the calmer slopes and the clouds' fade show in every game from high up. The `terrain-wireframe` golden, taken from 300 km, changed by the slopes: up to 23 of 255 in the ground's shading, with every line where it was.
 - Clouds and their shadows fade out with the eye's height ([clouds-and-weather-look.md](../design/clouds-and-weather-look.md)). From orbit there are none; the maintainer finds that fine for now ([#365](https://github.com/ShyRed/CaelithasEngine/issues/365)).
 - **Fixed on the way:** on a fast descent the clouds broke into a grid of dots. Pixels not traced in a Frame kept the distance from where the eye had been, and so lay behind the ground: 909 m off on average in the test, 80 m now.
 - **A change of look:** the far forest no longer darkens towards the sun when seen steeply. Views up to 30 degrees below the horizontal are as before.
+
+**Accepted** by the maintainer on 2026-12-23 as the base for judging rivers and landscapes, with the sea as it is and the forest's change from above.
 
 **Measured** on a laptop RTX 3070 (115 W): High, Photoreal, 67% to 1920 x 1080, TAA, uncapped, before the forest's change.
 
