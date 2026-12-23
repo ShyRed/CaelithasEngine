@@ -57,10 +57,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private const double TurnEase = 0.2;
     private const double MaxPitch = 85 * Degree;
     private const double GroundEase = 0.12;
-    private const double EyeHeight = 1.7;
     private const float FeetRadius = 0.45f;
     private const double FieldOfView = 65 * Degree;
-    private const double StartPitch = 8 * Degree;
     private const long Minute = 60_000_000;
 
     // A Frame moves the walk, the warp's ease and Universe Time by at most this, so a hitch is a short jump.
@@ -97,6 +95,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private double2 _velocity;
     private double2 _turn;
     private double _ground;
+    private double _eyeHeight = CameraStop.EyeHeight;
+    private Descent? _descent;
     private Request _request;
 
     public DawnScene(GameContext game)
@@ -194,7 +194,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         // size"), so keep it at 60 or more.
         var scale = Math.Max(1, renderer.OutputExtent.Y) / 2.0 / Math.Tan(FieldOfView / 2);
         var pixelError = Math.Min(8, scale / 60);
-        _terrain = renderer.AddTerrain(world.Ground, centre, new TerrainOptions { PoolSlots = 2048, PixelError = pixelError });
+        _terrain = renderer.AddTerrain(world.Ground, centre, new TerrainOptions { PoolSlots = 2048, PixelError = pixelError, HighReach = 2 });
         _terrain.Material = new TerrainMaterial
         {
             Shore = Layer("terrain/brown-mud/brown_mud"),
@@ -210,7 +210,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         var moonrise = world.Sky.At(SkyBody.Moon, world.Point, world.Plan.Moonrise);
         _startDirection = world.Point / world.Point.Length();
         _startHeading = Horizontal(world.Point, 0, moonrise.Azimuth);
-        _walker = new GroundCamera(world.Ground, centre, _startDirection, _startHeading) { Pitch = StartPitch };
+        _walker = new GroundCamera(world.Ground, centre, _startDirection, _startHeading) { Pitch = CameraStop.Meadow.Pitch * Degree };
+        _eyeHeight = CameraStop.Meadow.Height;
         _walker.Camera.VerticalFieldOfView = FieldOfView;
         _ground = _walker.StandHeight;
         _view = renderer.AddView(_walker.Camera);
@@ -338,7 +339,12 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
                 _warp = !_warp;
             }
 
-            if (!IsWalkHeld)
+            if (_descent is { } descent)
+            {
+                Descend(ref descent, frame.Delta.TotalSeconds);
+                _descent = descent.Part < 1 ? descent : null;
+            }
+            else if (!IsWalkHeld)
             {
                 Walk(input.Value(KingdomsActions.Move), input.Held(KingdomsActions.Sprint), input.Value(KingdomsActions.Look), seconds);
             }
@@ -462,7 +468,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     // Camera: a Scripted Run step's, never a measured Frame's.
     public void GoTo(in CameraStop stop)
     {
-        var walker = new GroundCamera(_walker!.Surface, _walker.Centre, _startDirection, _startHeading) { Pitch = StartPitch };
+        var walker = new GroundCamera(_walker!.Surface, _walker.Centre, _startDirection, _startHeading) { Pitch = stop.Pitch * Degree };
+        _eyeHeight = stop.Height;
         walker.Camera.VerticalFieldOfView = FieldOfView;
         _walker = walker;
         _view!.Camera = walker.Camera;
@@ -487,7 +494,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     public WalkMark MarkWalk()
     {
         var walker = _walker!;
-        return new WalkMark(walker.Direction, walker.Heading, walker.Pitch, _velocity, _turn, _ground, _now, _fraction, _logRate, _warp);
+        return new WalkMark(walker.Direction, walker.Heading, walker.Pitch, _velocity, _turn, _ground, _eyeHeight, _now, _fraction, _logRate, _warp);
     }
 
     // Puts the player and Universe Time back where MarkWalk found them, with the same pace, so a walk from here repeats
@@ -500,8 +507,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         _walker = walker;
         _view!.Camera = walker.Camera;
         _view.Cut();
-        (_velocity, _turn, _ground, _now, _fraction, _logRate, _warp) = (mark.Velocity, mark.Turn, mark.Ground, mark.Now, mark.Fraction, mark.LogRate, mark.Warp);
-        walker.EyeHeight = Math.Max(0.5, EyeHeight + _ground - walker.StandHeight);
+        (_velocity, _turn, _ground, _eyeHeight, _now, _fraction, _logRate, _warp) = (mark.Velocity, mark.Turn, mark.Ground, mark.EyeHeight, mark.Now, mark.Fraction, mark.LogRate, mark.Warp);
+        walker.EyeHeight = Math.Max(0.5, _eyeHeight + _ground - walker.StandHeight);
         UpdateSky();
     }
 
@@ -511,7 +518,41 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         var walker = _walker!;
         walker.Walk(metres, 0);
         _ground = walker.StandHeight;
-        walker.EyeHeight = EyeHeight;
+        walker.EyeHeight = _eyeHeight;
+    }
+
+    // Starts the way down from the orbit stop to the coast stop, seconds long at any Frame rate, with Universe Time held.
+    public void Descend(double seconds)
+    {
+        GoTo(CameraStop.Orbit);
+        IsHeld = true;
+        _descent = new Descent(seconds);
+    }
+
+    // One Frame of it: the height falls by the same share each second, and the view tips up to the coast stop's over the
+    // last 2 km.
+    private void Descend(ref Descent descent, double delta)
+    {
+        const double TipHeight = 2_000;
+        var (from, to) = (CameraStop.Orbit, CameraStop.Coast);
+        descent = descent with
+        {
+            Elapsed = descent.Elapsed + delta,
+            Frames = descent.Frames + 1,
+            Longest = Math.Max(descent.Longest, delta),
+            Waiting = descent.Waiting + (_terrain!.Stats.Requested > 0 ? 1 : 0),
+        };
+        _eyeHeight = from.Height * Math.Pow(to.Height / from.Height, descent.Part);
+        var tip = Math.Clamp(Math.Log(_eyeHeight / TipHeight) / Math.Log(to.Height / TipHeight), 0, 1);
+        tip = tip * tip * (3 - (2 * tip));
+        Face(double.Lerp(from.Look!.Value, to.Look!.Value, tip));
+        _walker!.Pitch = double.Lerp(from.Pitch, to.Pitch, tip) * Degree;
+        Move(0);
+        if (descent.Part >= 1)
+        {
+            IsHeld = false;
+            DawnFeature.LogDescent(_game.Logging.CreateLogger("CaelithasKingdoms.Dawn"), descent.Elapsed, descent.Frames, descent.Longest * 1000, descent.Waiting);
+        }
     }
 
     public void Dispose()
@@ -577,7 +618,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         // The eye follows the height of the ground, or of the sea where that is higher, with a time constant, never below
         // half a metre over it.
         _ground += (walker.StandHeight - _ground) * (1 - Math.Exp(-seconds / GroundEase));
-        walker.EyeHeight = Math.Max(0.5, EyeHeight + _ground - walker.StandHeight);
+        walker.EyeHeight = Math.Max(0.5, _eyeHeight + _ground - walker.StandHeight);
     }
 
     // The player's feet on the grass as one Grass Contact, until M4's characters press with their own: still while the
@@ -721,6 +762,13 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private static double3 Normalize(double3 v) => v / v.Length();
 }
 
+// A descent from the orbit stop under way (DawnScene.Descend): how long it takes and how far it is, the longest Frame in
+// seconds, and how many Frames had Surface Chunks still to come.
+internal readonly record struct Descent(double Seconds, double Elapsed = 0, int Frames = 0, double Longest = 0, int Waiting = 0)
+{
+    public double Part => Math.Min(1, Elapsed / Seconds);
+}
+
 // Where a walk stood, faced and was going, with Universe Time and its rate: DawnScene.MarkWalk and ReturnTo.
 internal readonly record struct WalkMark(
-    double3 Direction, double3 Heading, double Pitch, double2 Velocity, double2 Turn, double Ground, long Now, double Fraction, double LogRate, bool Warp);
+    double3 Direction, double3 Heading, double Pitch, double2 Velocity, double2 Turn, double Ground, double EyeHeight, long Now, double Fraction, double LogRate, bool Warp);

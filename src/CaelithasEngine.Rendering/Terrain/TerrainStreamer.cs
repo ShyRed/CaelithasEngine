@@ -91,6 +91,9 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     private TerrainNode[] _casters = new TerrainNode[256];
     private int _casterCount;
     private TerrainEye[] _eyes = new TerrainEye[4];
+
+    // Each eye's floor of the reach, in Node sides (MinReach).
+    private double[] _eyeReach = new double[4];
     private int _eyeCount;
     private TerrainEye _eye;
     private DetailView _detail;
@@ -104,7 +107,6 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     private long _dropped;
     private int _occluded;
     private double _scale = 1;
-    private int _shed;
     private bool _disposed;
 
     public TerrainStreamer(ISurface surface, TerrainOptions options, ITileUploads uploads, GenerationPool pool, TimeProvider? time = null, ILogger? logger = null)
@@ -194,11 +196,28 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     // coarsens the error, the reach's floor down to LeastMinReach, then the deepest level, one Sample more.
     public DetailView Detail(in TerrainEye eye)
     {
-        var view = eye.Detail(PixelError, _options.MaxLevel, _contactLevel, MinReach) with { IgnoresLiquid = !LiquidVisible };
-        return _shed == 0 ? view : view with { MaxLevel = Math.Max(view.FinestLevel(_surface) - _shed, 0) };
+        var high = HighReach(eye);
+        var view = eye.Detail(PixelError, _options.MaxLevel, _contactLevel, MinReach(high)) with { IgnoresLiquid = !LiquidVisible };
+        // Levels shed: the Coarsen steps past the floor's least, rounded down; a small margin keeps 1.1 to the n at n.
+        var shed = Math.Max((int)((Math.Log(_scale * LeastMinReach / high) / Math.Log(Coarsen)) + 1e-9), 0);
+        return shed == 0 ? view : view with { MaxLevel = Math.Max(view.FinestLevel(_surface) - shed, 0) };
     }
 
-    private double MinReach => Math.Max(DetailView.DefaultMinReach / _scale, LeastMinReach);
+    private double MinReach(double high) => Math.Max(high * DetailView.DefaultMinReach / _scale, LeastMinReach);
+
+    // How much farther a level reaches for an eye this high over the ground (TerrainOptions.HighReach). In proportion to the
+    // height until it is full: a floor that fell faster than the height would coarsen the ground on the way down.
+    private double HighReach(in TerrainEye eye)
+    {
+        if (_options.HighReach <= 1)
+        {
+            return 1;
+        }
+
+        var distance = Math.Sqrt(double3.Dot(eye.Position, eye.Position));
+        var height = distance > 0 ? distance - _surface.Radius - _surface.Sample(eye.Position * (1 / distance)).Height : 0;
+        return Math.Clamp(height / TerrainOptions.HighReachFrom, 1, _options.HighReach);
+    }
 
     // What the GPU cull's pyramids hid of the Nodes in view, read back by TerrainDraw two Frames late.
     public void ClearOccluded() => _occluded = 0;
@@ -240,6 +259,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
 
         _eyes[_eyeCount++] = eye;
         _detail = Detail(eye);
+        _eyeReach[_eyeCount - 1] = _detail.MinReach;
         var selected = _selector.Select(_surface, _detail, this);
         if (_drawn.Length < selected.Length)
         {
@@ -336,9 +356,6 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         {
             _scale = Math.Max(_scale * Refine, 1);
         }
-
-        // Levels shed: the Coarsen steps past the floor's least, rounded down; a small margin keeps 1.1 to the n at n.
-        _shed = Math.Max((int)((Math.Log(_scale * LeastMinReach) / Math.Log(Coarsen)) + 1e-9), 0);
     }
 
     // The selector's gate: split only Nodes in view whose four children are resident; ask for the missing ones.
@@ -548,7 +565,11 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         _casters = new TerrainNode[nodes * 2];
     }
 
-    private void GrowEyes() => Array.Resize(ref _eyes, _eyeCount * 2);
+    private void GrowEyes()
+    {
+        Array.Resize(ref _eyes, _eyeCount * 2);
+        Array.Resize(ref _eyeReach, _eyeCount * 2);
+    }
 
     // Counts as touched for the next Frame too, though not towards the budget.
     private void Hold(int slot) => _slotHeld[slot] = _frame + 1;
@@ -702,7 +723,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         var node = _slotNode[slot].Level;
         if (!LiquidVisible || _slotLiquid.Length == 0 || !_slotLiquid[slot].Drowned)
         {
-            return Priority(_surface, PixelError, MinReach, node, _slotBounds[slot], eyes);
+            return Priority(_surface, PixelError, _eyeReach, node, _slotBounds[slot], eyes);
         }
 
         ref readonly var water = ref _slotLiquid[slot];
@@ -710,18 +731,19 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         for (var i = 0; i < eyes.Length; i++)
         {
             var above = Math.Sqrt(double3.Dot(eyes[i].Position, eyes[i].Position)) - _surface.Radius >= water.Level;
-            most = Math.Max(most, Priority(_surface, PixelError, MinReach, node, above ? water.Bounds : _slotBounds[slot], eyes.Slice(i, 1)));
+            most = Math.Max(most, Priority(_surface, PixelError, _eyeReach.AsSpan(i, 1), node, above ? water.Bounds : _slotBounds[slot], eyes.Slice(i, 1)));
         }
 
         return most;
     }
 
-    internal static double Priority(ISurface surface, double pixelError, double minReach, int level, in NodeBounds bounds, ReadOnlySpan<TerrainEye> eyes)
+    internal static double Priority(ISurface surface, double pixelError, ReadOnlySpan<double> minReach, int level, in NodeBounds bounds, ReadOnlySpan<TerrainEye> eyes)
     {
         var most = 0.0;
-        foreach (ref readonly var eye in eyes)
+        for (var i = 0; i < eyes.Length; i++)
         {
-            var reach = eye.Detail(pixelError, NodeId.MaxLevel, 0, minReach).Reach(surface, level);
+            ref readonly var eye = ref eyes[i];
+            var reach = eye.Detail(pixelError, NodeId.MaxLevel, 0, minReach[i]).Reach(surface, level);
             most = Math.Max(most, reach / Math.Max(bounds.DistanceTo(eye.Position), 1e-3));
         }
 

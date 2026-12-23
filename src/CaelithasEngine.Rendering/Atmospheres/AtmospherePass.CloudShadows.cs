@@ -144,6 +144,7 @@ internal sealed unsafe partial class AtmospherePass
             var north = camera.Direction(FrameTransform.Identity, at.North);
             var up = camera.Direction(FrameTransform.Identity, at.Up);
             var scale = (float)(1 / ShadowTexel);
+            var shown = _cloudRecords[v].Medium.W;
             _shadowRows[v] = new CloudShadowRows
             {
                 Cloud0 = new float4(east * scale, (float)((at.U - (originU * ShadowTexel)) / ShadowTexel)),
@@ -151,7 +152,7 @@ internal sealed unsafe partial class AtmospherePass
                 Cloud2 = new float4(up, (float)at.Altitude),
                 Info = new float4(side, ring.Y, ring.Z, (float)(0.5 / at.Radius)),
                 Sun = new float4((float)(light.X / light.Z / ShadowTexel), (float)(light.Y / light.Z / ShadowTexel), record.Layer.X, (float)(1 / light.Z)),
-                Fade = _moonCasts ? new float4((float)keep, (float)((1 - keep) * dimmed), 0, 0) : new float4((float)keep, 0, 1, 0),
+                Fade = _moonCasts ? new float4((float)keep, (float)((1 - keep) * dimmed), 0, shown) : new float4((float)keep, 0, 1, shown),
                 SunThrough = _sunThrough.Address + (ulong)(v * sizeof(float)),
             };
         }

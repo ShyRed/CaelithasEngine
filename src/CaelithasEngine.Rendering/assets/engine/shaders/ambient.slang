@@ -54,8 +54,9 @@ float4 cloudShadowTexel(float2 at, int side)
 // The clouds' transmittance towards the light that casts the shadows, at a camera-relative point p in view axes: the
 // point moved along the light onto the layer's base plane picks the map's texel, and its distance up the light's ray
 // against where the light meets cloud gives Hillaire's Beer optical depth, min(most, mean x max(0, front - t)). It
-// fades to none over the outer fifth of the window's radius, and below 6 degrees to the clouds' transmittance
-// towards the sun from the camera (a casting moon's: a uniform dimming). 1 without clouds.
+// fades to none over the outer fifth of the window's radius, with the clouds for an eye high above them, and below 6
+// degrees to the clouds' transmittance towards the sun from the camera (a casting moon's: a uniform dimming). 1
+// without clouds.
 float cloudShadowAt(ViewConstants* view, float3 p)
 {
     float4 info = view->cloudInfo;
@@ -71,7 +72,7 @@ float cloudShadowAt(ViewConstants* view, float3 p)
     float below = light.z - altitude;
     float2 at = across + (light.xy * below);
     float half = 0.5 * info.x;
-    float reach = saturate((1.0 - (length(at - half) / half)) * 5.0);
+    float reach = saturate((1.0 - (length(at - half) / half)) * 5.0) * view->cloudFade.w;
     float4 beer = cloudShadowTexel(at + info.yz, int(info.x));
     float depth = min(beer.z, beer.y * max(0.0, beer.x + (below * light.w)));
     // As the light sets the map fades out, its slant through the layer too long to trace, and the rest takes the clouds'

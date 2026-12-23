@@ -34,6 +34,7 @@ internal sealed partial class DawnFeature : Feature
         game.ScriptedRun.AddStep("--face", value => new FaceStep(scene, value), example: "255");
         game.ScriptedRun.AddStep("--advance", value => new AdvanceStep(scene, value), example: "150");
         game.ScriptedRun.AddStep("--stop", value => new StopStep(scene, CameraStop.Parse(value)), example: "edge");
+        game.ScriptedRun.AddStep("--descend", value => new DescendStep(scene, DescendSeconds(value)), example: "20");
         game.ScriptedRun.AddStep("--wind", value => new WindStep(scene, WindSpeed(value)), example: "7");
         game.ScriptedRun.AddStep("--turn", value => new TurnStep(scene, TurnDegrees(value)), example: "6");
         game.ScriptedRun.AddStep("--measure", value => Measure(game, scene, value), example: "60:out/forest-walk.json", clock: StepClock.Timed);
@@ -258,6 +259,30 @@ internal sealed partial class DawnFeature : Feature
             }
 
             scene.GoTo(stop);
+            return StepStatus.Done;
+        }
+    }
+
+    // --descend 20: starts the way down from the orbit stop to the coast stop, that many seconds long, and goes on to the
+    // next step, so a --record or --measure after it takes it in (DawnScene.Descend).
+    internal static double DescendSeconds(string value) =>
+        double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds) && seconds is >= 1 and <= 600
+            ? seconds
+            : throw new ArgumentException($"--descend needs how many seconds the way down takes, 1 to 600, such as --descend 20, not '{value}'.", nameof(value));
+
+    [LoggerMessage(3, LogLevel.Information, "Descended in {Seconds:F1} s and {Frames} Frames: the longest took {Longest:F1} ms, and {Waiting} had Surface Chunks still to come")]
+    internal static partial void LogDescent(ILogger logger, double seconds, int frames, double longest, int waiting);
+
+    private sealed class DescendStep(DawnScene scene, double seconds) : IScriptedStep
+    {
+        public StepStatus Advance()
+        {
+            if (!scene.IsActive)
+            {
+                return StepStatus.Failed("--descend needs the morning: Play first, as in --press Key/Enter.");
+            }
+
+            scene.Descend(seconds);
             return StepStatus.Done;
         }
     }

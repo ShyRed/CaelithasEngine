@@ -7,6 +7,7 @@ Landforms, climate, weather, water and particles on Orbital Bodies. Each note ha
 | Write-up | Covers |
 | --- | --- |
 | [erosion-and-hydrology.md](erosion-and-hydrology.md) | Stream power at body-map scale (layout only at 10 km), Priority-Flood with a total order, drainage on the cube-sphere, a vector River Network narrower than a cell, lakes and spill points, waterfalls, bake cost, runtime hydrology |
+| [orbit-views.md](orbit-views.md) | The Reference Set of coasts and rivers from orbit: measured reflectances of forest, meadow, desert, snow and sea, haze and glint from 400 km, widths in pixels |
 | [particle-systems.md](particle-systems.md) | GPU particle stages (Thomas 2014, Niagara, Frostbite), closed-form weather particles, rain occlusion, the Gameplay and Visual split, fixed modules under NativeAOT, budgets, what the renderer lacks first |
 | [planet-authoring.md](planet-authoring.md) | How Elite, No Man's Sky, Star Citizen, Starfield, Far Cry 5, Houdini, Gaea and Unreal PCG expose planets; edits that survive regeneration; weather presets; per-layer seeds; a code-first API |
 | [planet-climate.md](planet-climate.md) | Insolation from Rails, zonal energy balance (North and Coakley), ice-albedo bistability, Hadley width against rotation, rain belts and rain shadows, seasons as a harmonic, Whittaker and Köppen, Surface Classes, cost |
