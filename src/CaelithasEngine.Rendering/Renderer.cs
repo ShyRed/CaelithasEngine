@@ -69,8 +69,11 @@ public sealed unsafe partial class Renderer : IDisposable
 
     // A cost, not game time: measured on the real clock even when a test fakes the app's TimeProvider.
     private readonly long _started = TimeProvider.System.GetTimestamp();
-    // The start-up probe's 64 points take well under a millisecond, even on lavapipe; a GPU that takes this long is hung.
+    // The start-up probe's 64 points take well under a millisecond; a GPU that takes this long is hung. A CPU device
+    // compiles the shader for the processor inside the first dispatch, 1 to 3 s in a process's first Renderer on
+    // lavapipe, so there the wait covers a compile too, with ten times the room (#358).
     private static readonly TimeSpan NoiseProbeTimeout = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan NoiseProbeCpuTimeout = TimeSpan.FromSeconds(30);
 
     private readonly GraphImages _images = new();
     private readonly RenderTargets _targets = null!;
@@ -2072,13 +2075,14 @@ public sealed unsafe partial class Renderer : IDisposable
     }
 
     // The noise parity probe at start-up, before any Frame: one submit of 64 points, waited for at most
-    // NoiseProbeTimeout. A probe that cannot run or finish grades the device Failed and never fails the start.
+    // NoiseProbeTimeout, or NoiseProbeCpuTimeout on a CPU device. A probe that cannot run or finish grades the device
+    // Failed and never fails the start.
     private NoiseProbeReport ProbeNoise(ShaderCompiler compiler)
     {
         try
         {
             _noise = new GpuNoiseProbe(Gpu, compiler, _pipelineCache.Handle, Timings);
-            var report = _noise.Probe(NoiseProbe.StartupPoints, NoiseProbeTimeout);
+            var report = _noise.Probe(NoiseProbe.StartupPoints, Gpu.Info.Kind == DeviceKind.Cpu ? NoiseProbeCpuTimeout : NoiseProbeTimeout);
             LogNoiseParity(_logger, Gpu.Info.Name, _noise.Floats, report);
             return report;
         }
