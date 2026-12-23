@@ -39,4 +39,5 @@ What W1c of the [Worlds phase](worlds.md) built and measured. The slice is in [w
 - Thin cloud outlines around mountains that reach into them ([#373](https://github.com/ShyRed/CaelithasEngine/issues/373)).
 - Mountains look flat from orbit ([#374](https://github.com/ShyRed/CaelithasEngine/issues/374)).
 - From orbit the ground gets almost no sky light ([#375](https://github.com/ShyRed/CaelithasEngine/issues/375)); nothing looks too dark for it yet.
+- The heights all this works by fit only an Earth-sized body, and games can't set how calm slopes get ([#377](https://github.com/ShyRed/CaelithasEngine/issues/377)).
 - Grass is far brighter than measured meadow and rings the coasts: W6's palettes.
