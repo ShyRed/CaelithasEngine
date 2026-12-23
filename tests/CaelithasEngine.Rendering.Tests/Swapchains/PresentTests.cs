@@ -44,7 +44,6 @@ public sealed class PresentTests
         Assert.All(report.Passes, pass => Assert.True(pass.Min >= 0 && pass.Max >= pass.Min, $"{pass.Pass}: {pass.Min} to {pass.Max} ms"));
         Assert.Contains(renderer.Gpu.Info.Name, report.ToJson(), StringComparison.Ordinal);
         Assert.True(report.TimestampPeriodNanoseconds > 0);
-        Report(renderer);
     }
 
     [Fact]
@@ -56,6 +55,7 @@ public sealed class PresentTests
         {
             first.RunFrame(Step);
             Assert.False(first.Game.Rendering.PipelineCacheLoaded);
+            Report(first.Game.Rendering); // A cold start, whichever tests ran before.
         }
 
         using var second = Start(title, cache, ownCache: true);

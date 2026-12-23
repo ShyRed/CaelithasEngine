@@ -30,7 +30,7 @@ A failure is fixed or reverted the next morning, as for a red nightly ([ci-pipel
 - **Small tests only in the PR suite:** one process, no sleeps, no real network, files only in a per-test temp folder, no GPU or audio device. Over 1 s means the `Slow` trait. `Gpu` tests are the exception, in their own job ([which tier](testing-and-ci.md#which-tier-a-test-runs-in)).
 - **No clock:** `Stopwatch`, `Thread.Sleep` and `DateTime.Now` are banned in tests by analyzer (`tests/BannedSymbols.txt`). Use `Eventually.Until(condition)` and fake time. One place reads the real clock: `Eventually` itself, only to fail a wait that still goes on after two minutes, naming what it waited for, instead of hanging the run (#325). A test's result never depends on it.
 - **A test that starts a Renderer takes `folder.GpuCache()` as its cache root** (`TemporaryFolder` in `tests/Common`), not a folder of its own. Every Renderer compiles the engine's whole shader set at start, 5 to 13 s with an empty Asset Cache, so the tests of one process share the compiled shaders. Nothing else is shared: Generator output, Impostors and the driver's pipeline cache stay each test's own, because a test must not see that another ran. Shaders are safe to share because their key holds every input of the compile, and because a failed compile is never stored. The shared folder is empty when the process starts, so a changed shader is always compiled from this build's sources. Tests of a cold start, the Asset Cache or the pipeline cache keep a folder of their own (`folder.Combine("cache")`).
-- **What is left of a start is validation.** Creating the 58 to 150 pipelines takes 4 to 7 s a Renderer, about 85 % of it the validation layer's shader checks, on lavapipe and on an RTX 3070 alike, and a stored pipeline cache saves none of it ([measured](../research/ci-tiers.md#8-what-a-gpu-tests-start-costs)). Validation stays on, so the way to save it is fewer Renderers: a new assertion joins an existing test before it gets a start of its own.
+- **What is left of a start is validation.** Creating the 58 to 95 pipelines of a Renderer that draws a View takes 4 to 9 s, about 85 % of it the validation layer's shader checks, on lavapipe and on an RTX 3070 alike, and a stored pipeline cache saves none of it ([measured](../research/ci-tiers.md#8-what-a-gpu-tests-start-costs)). Validation stays on, so the way to save it is fewer Renderers: a new assertion joins an existing test before it gets a start of its own.
 - **Share other expensive fixtures** (a generated Surface) through xUnit collection or assembly fixtures. Results that are pure can be cached on disk under `artifacts/test-cache/`, keyed like the Asset Cache.
 - **Parallel by default.** Tests that measure allocations or use process-wide state go in one serial collection.
 - **`Gpu` tests run one process at a time** on a machine (#206). A whole-solution `dotnet test` starts test projects at once, and GPU tests sharing a GPU failed validation and goldens that pass alone. Before its first `Gpu`-trait test, a test process takes a per-user, machine-wide named mutex and holds it until it exits (`GpuTestLockAttribute` in `tests/Common`). Tests outside the serial collection never wait, and the lock also holds between worktrees, which `--max-parallel-test-modules 1` cannot: that flag orders one run's modules only, and serialises the headless ones too. So a `Gpu` test goes in the serial collection and starts its GPU device and window inside the test method: xUnit runs constructors and fixtures before the lock is taken. The type's remarks give its limits: hang dumps, `TMPDIR` on Linux, other accounts.
@@ -43,10 +43,10 @@ Each CI test job has a budget for the wall time of its tests, checked by [test-b
 | Job | Budget | Measured, slowest runner seen |
 | --- | --- | --- |
 | `gpu`, each shard | 7 min | 5.4 min (`terrain`, scaled from 4.2 min on a Xeon 6975P-C); the others 3.6 to 4.9 min |
-| `build-test`, Linux | 2.5 min | 1.0 min |
-| `build-test`, Windows | 5 min | not measured apart |
+| `build-test`, Linux | 2.5 min | 1.5 min |
+| `build-test`, Windows | 5 min | 1.6 min |
 | `lfs-assets` | 1 min | a few seconds |
-| Nightly `full-tests` | 15 min | 6.5 min |
+| Nightly `full-tests` | 15 min | 8.6 min, on Windows |
 
 Seven minutes is what fits: with about 2.5 min of setup before the tests, a shard at its budget still ends within the PR tier's 10 min. GitHub's CPUs differ by up to 1.8 times, so the headroom is counted from the slowest one (an Xeon 8573C), not from an ordinary run: a slow runner alone warns at most.
 

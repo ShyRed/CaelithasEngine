@@ -37,10 +37,16 @@ def main():
 
     tests, starts, ends = [], [], []
     for path in glob.glob(os.path.join(options.results, "*.trx")):
-        root = ET.parse(path).getroot()
-        times = root.find(TRX + "Times")
-        starts.append(moment(times.get("start")))
-        ends.append(moment(times.get("finish")))
+        try:
+            root = ET.parse(path).getroot()
+            times = root.find(TRX + "Times")
+            start, end = moment(times.get("start")), moment(times.get("finish"))
+        except (ET.ParseError, AttributeError, ValueError) as error:
+            # A test process that died while writing it; its own step has failed the job.
+            print(f"::warning::{path} is not a whole TRX file, so its tests are left out: {error}")
+            continue
+        starts.append(start)
+        ends.append(end)
         for result in root.iter(TRX + "UnitTestResult"):
             tests.append((seconds(result.get("duration", "0:0:0")), result.get("outcome"), result.get("testName")))
 

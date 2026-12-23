@@ -43,7 +43,7 @@ env:
   RESULTS: --results-directory artifacts/TestResults --report-trx --hangdump --hangdump-timeout 15m --crashdump
 
 jobs:
-  # The shards to run: every Gpu test but the LocalGpu ones, split by namespace and class into jobs of two to four
+  # The shards to run: every Gpu test but the LocalGpu ones, split by namespace and class into jobs of two to five
   # minutes of tests, so the PR tier stays within 10 (docs/design/ci-pipeline.md). Or one job for the classes asked for.
   plan:
     runs-on: ubuntu-latest
@@ -106,6 +106,7 @@ jobs:
       # over another's send it pointer crossings and motion, which end a Scripted Run's pointer and make its clicks miss.
       # The job fails when the TRX files count no Gpu test at all.
       - name: Run the Gpu tests under validation
+        id: tests
         env:
           SHARD: ${{ matrix.shard }}
           CLASSES: ${{ inputs.classes }}
@@ -138,7 +139,7 @@ jobs:
       # A shard over its budget fails here and names its slowest tests, so the PR tier stays within 10 minutes. A run of
       # chosen classes and a capture run only report.
       - name: Report the ten slowest tests and check the time budget
-        if: success() || failure()
+        if: (success() || failure()) && steps.tests.outcome != 'skipped'
         env:
           BUDGET: ${{ matrix.shard != 'selected' && !inputs.capture && '--minutes 7' || '' }}
         run: python3 .github/scripts/test-budget.py $BUDGET

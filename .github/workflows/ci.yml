@@ -106,7 +106,8 @@ jobs:
           cache-dependency-path: '**/packages.lock.json'
       - run: dotnet restore --locked-mode
       - run: dotnet build --no-restore -c Release
-      - run: dotnet test --no-build -c Release ${{ env.TEST_ARGS }}
+      - id: tests
+        run: dotnet test --no-build -c Release ${{ env.TEST_ARGS }}
       # The sample's sources are Git LFS pointers here; --check reads their oids (docs/design/asset-cook.md).
       - run: dotnet run --no-build -c Release --project tools/CaelithasEngine.Cook -- samples/CaelithasKingdoms/assets --check
       # The checked-in Generator previews regenerate to their locked content hashes, or pictures within the FLIP Drift Bound (docs/design/generator-contract.md).
@@ -114,7 +115,7 @@ jobs:
       # Over the budget fails the job and names its slowest tests (docs/design/running-tests.md, "The time budget").
       # Last, so it hides no other failure.
       - name: Report the ten slowest tests and check the time budget
-        if: success() || failure()
+        if: (success() || failure()) && steps.tests.outcome != 'skipped'
         shell: bash
         run: python3 .github/scripts/test-budget.py --minutes ${{ runner.os == 'Windows' && 5 || 2.5 }}
       - if: failure()
@@ -159,9 +160,10 @@ jobs:
         run: git diff --exit-code -- samples/CaelithasKingdoms/assets/cook.lock.json
       - if: needs.changes.outputs.code == 'true'
         run: dotnet run --no-build -c Release --project tools/CaelithasEngine.Cook -- samples/CaelithasKingdoms/assets --check --out artifacts/packs/caelithaskingdoms.cpack
-      - if: needs.changes.outputs.code == 'true'
+      - id: tests
+        if: needs.changes.outputs.code == 'true'
         run: dotnet test -c Release --project tests/CaelithasEngine.Cook.Tests --filter-trait Category=Lfs --results-directory artifacts/TestResults --report-trx
-      - if: (success() || failure()) && needs.changes.outputs.code == 'true'
+      - if: (success() || failure()) && steps.tests.outcome != 'skipped'
         run: python3 .github/scripts/test-budget.py --minutes 1
       # Fails on a doc over 16 KiB or a committed CRLF; warns on a changed doc over 12 KiB. Last, and even when an LFS
       # step failed, so neither failure hides the other.

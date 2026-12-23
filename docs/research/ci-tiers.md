@@ -100,7 +100,7 @@ Tried on PR #132 before the maintainer's decision, then dropped. `ForestSceneTes
 
 ## 8. What a Gpu test's start costs
 
-Measured 2026-12-23 with a probe in the test hosts, on lavapipe (runs 51356533132 and 51360749644) and on a laptop RTX 3070 (115 W), validation on. Seconds for one Renderer: [V]
+Measured 2026-12-23 with a probe in the test hosts, on lavapipe (runs 51356533132 and 51360749644) and on a laptop RTX 3070 (115 W), validation on. Seconds for one Renderer that draws a View: [V]
 
 | Part | Lavapipe, cold | Lavapipe, shaders shared | RTX 3070, cold | RTX 3070, shaders shared |
 | --- | --- | --- | --- | --- |
@@ -109,11 +109,11 @@ Measured 2026-12-23 with a probe in the test hosts, on lavapipe (runs 5135653313
 | Check the GPU's noise | 0.7 to 1.2 | 0.3 to 0.6 | 0.5 | 0.02 |
 | Window, device, swapchain and the rest | about 0.2 | about 0.2 | about 0.6 | about 0.6 |
 
-- **The pipelines' cost is the validation layer.** With it off, the same pipelines take 0.6 to 0.8 s instead of 3.7 to 4.1 on an EPYC 9V45, and 0.4 to 0.7 s instead of 3.9 to 17 on the RTX 3070. [V] Its shader checks run again at each pipeline; we did not look for the cause inside the layer. [A]
+- **The pipelines' cost is the validation layer.** With it off, the same pipelines take 0.6 to 0.8 s instead of 3.7 to 4.1 on an EPYC 9V45, and 0.4 to 0.7 s instead of 3.9 to 17 on the RTX 3070 (17 s for the 150 pipelines of `MotionTests`' still scene). [V] Its shader checks run again at each pipeline; we did not look for the cause inside the layer. [A]
 - **Sharing the driver's pipeline cache saves nothing worth having.** Lavapipe stores no pipelines (its blob is 20 bytes), and on the RTX 3070 the pipelines took 3.7 to 5.5 s with a shared blob against 3.9 to 6.9 s without. [V]
 - **The runner's CPU** makes the same tests take 1.7 times as long on a Xeon 8573C as on an EPYC 9V45, and 1.3 times as long as on a Xeon 6975P-C. [V]
 - **The order of the tests does not matter to their result.** With collections, classes, methods and cases all reversed (run 51366265712), the 83 `Gpu` tests passed with their goldens but for `NoiseProbeTests`, which also fails on its own on `main` (run 51367806011): the start-up noise check times out in the first Renderer of a process (#358). [V]
-- **A broken shader still fails.** A syntax error in `taa.slang` failed both `TemporalAaTests`, although other tests had run before them in the process (run 51364351732), and a changed Fresnel term failed the sunrise goldens (run 51364380003). [V]
+- **A broken shader still fails.** A syntax error in `taa.slang` failed all three tests that use TAA, although other tests had run before them in the process (run 51364351732), and a changed Fresnel term failed the sunrise goldens (run 51364380003). [V]
 - **The budget fails a slow run.** With sharing off and the old `views` shard, the same tests took 11.7 min on an EPYC 9V74 and the job failed with the slowest tests named (run 51364163001). [V]
 
 **Answer**: share the compiled shaders between the tests of a process, and nothing else. What a start still costs is validation, which stays on, so only fewer Renderers would save more. [A]

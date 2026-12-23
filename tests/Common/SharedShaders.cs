@@ -9,7 +9,8 @@ namespace CaelithasEngine.Tests.Common;
 /// <para>
 /// Only the Asset Cache's <c>shaders</c> section is shared, whose keys hold every input of a compile (ShaderCompiler).
 /// Generator output, Impostors and the driver's pipeline cache stay each test's own, so no test sees that another ran.
-/// A shader that fails to compile is never cached, so it fails every test that needs it.
+/// A shader that fails to compile is never cached, so it fails every test that needs it. The section would also hold
+/// ShaderCompiler.SavePermutations' table, under one fixed key: leave that out here if the Renderer ever saves one.
 /// </para>
 /// <para>
 /// It lives as long as the process: the first test compiles everything from the sources in this build, and nothing is
