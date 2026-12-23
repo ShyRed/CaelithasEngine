@@ -6,19 +6,19 @@ Status: **proposed** · Lanes, the laptop queue, shared files, the maintainer's 
 
 ```mermaid
 flowchart LR
-    W0a --> W0b --> W2a --> W2b --> W2c --> W2d --> W2e
-    W1a --> W1b --> W1c --> W2e
+    W0a --> W0b --> W2a --> W2b --> W2c --> W2d --> W2e --> W2f
+    W1a --> W1b --> W1c --> W2f
     W1a --> W2c
-    W2d --> W2f --> W8a
+    W2d --> W2g --> W8a
+    W2e --> W2h --> W5e
     W2b --> W3a --> W4b --> W5b --> W5c --> W5d --> W5e --> W5g --> W6a --> W6b --> W8b --> W9
     W2b --> W4a --> W4b
     W2b --> W5a --> W5b
     W1c --> W5b
     W2c --> W5b
-    W2d --> W5c
+    W2f --> W5c
     W5c -.-> W3b -.-> W5d
     W5d --> W5f --> W5g
-    W2e --> W5f
     W5c --> W7a --> W7b --> W7c --> W7d --> W8b
     W5f --> W7d
     W5g --> W8a --> W8b
@@ -29,24 +29,24 @@ flowchart LR
 
 Arrows that others already imply are left out. The dotted slices may be left out: W3b is built between W5c and W5d or not at all, and nothing waits for W8c.
 
-- **Runtime lane:** W2a to W2f, first of all lanes behind the gate. It proves "any body, during play" with simple ground, before any effort goes into how the ground looks.
+- **Runtime lane:** W2a to W2h, first of all lanes behind the gate. It proves "any body, during play" with simple ground, before any effort goes into how the ground looks.
 - **Water lane:** W1a → W1b → W1c. Independent of the Bake, so the sea is in the sample while the Bake has no picture yet.
 - **Bake lane:** everything headless. After W2b, W2c, W3a, W4a and W5a don't depend on each other.
-- **Critical path:** W0a, W0b, W2a, W2b, W3a, W4b, W5b, W5c, W5d, W5e, W5g, W6a, W6b, W8b, W9: 52 of the 104 nominal days, 56 with W3b [calc].
+- **Critical path:** W0a, W0b, W2a to W2f, W5c, W5d, W5e, W5g, W6a, W6b, W8b, W9: 55 of the 111 nominal days, 59 with W3b [calc]. The Bake lane up to W5b has only 2 days of slack, so it is nearly critical too.
 
 ## Start order
 
 1. **Beside N11,** which owns the laptop's GPU: W1a, and W2a's research. W0a and W0b as soon as N11 leaves gaps for their CPU timings.
 2. **After N11:** W1b, then W1c on the laptop queue; W2a and W2b behind the gate.
-3. **After W2b,** two or three at a time: W2c and W3a first, then W4a and W5a, then W2d and W4b.
-4. **Then:** W2e, so that random worlds can be tried from here on; W5b and W2f beside it.
+3. **After W2b,** two or three at a time: W2c and W3a first, then W4a and W5a, then W2d, W2e and W4b.
+4. **Then:** W2f, so that random worlds can be tried from here on; W5b, W2g and W2h beside it.
 5. **Then:** W5c. After it, full briefs for the second half are written, and W3b is built or dropped.
 6. **Then:** W5d; W5e and W5f together; W5g. W7a and W7b beside them.
 7. **Last:** W6a, W6b, W6c, W7c, W7d, W8a, W8b, W9. W8c if there is time.
 
 ## The laptop
 
-One laptop RTX 3070 (115 W) does everything, so its hold is the bottleneck. In order: W0a (B) → W0b (B) → W1b (M) → W1c (M) → W2b (B) → W2c (B, C) → W2d (M) → W2e (M) → W2f (B) → W5b (B, C) → W5c (B, C) → W3b (B) → W5e (B, C) → W5f (C) → W7b (M) → W6a (M) → W7c (M) → W6b (C) → W6c (C) → W7d (M) → W8a (B) → W8b (M) → W9 (M) → W8c (M). Neighbours may swap. The other slices (W1a, W2a, W3a, W4a, W4b, W5a, W5d, W5g, W7a) only build and test there; the times of their Bake stages are taken in the next hold.
+One laptop RTX 3070 (115 W) does everything, so its hold is the bottleneck. The long holds, in order: W0a (B) → W0b (B) → W1b (M) → W1c (M) → W2b (B) → W2c (B, C) → W2d (B) → W2e (M) → W2f (M) → W2g (B) → W2h (M) → W5b (B, C) → W5c (B, C) → W3b (B) → W5e (B, C) → W5f (C) → W7b (M) → W6a (M) → W7c (M) → W6b (C) → W6c (C) → W7d (M) → W8a (B) → W8b (M) → W9 (M) → W8c (M). Neighbours may swap. The stage slices W3a, W4a, W4b, W5a, W5d, W5g and W7a take one short hold each before they merge, for their stage time and, once W2f exists, its walk. W1a and W2a need none.
 
 A Bake at 256² and the full corpus are heavy jobs: neither runs beside another session's measured run. Sessions work at 64² and bake 256² at the end.
 
@@ -58,12 +58,12 @@ The loop, conventions, checkpoints and approval artefacts of [nature-foundation-
 
 - **Plan critique for every Bake slice,** since all of it is Gameplay Output.
 - **Maps before ground:** a Bake slice is judged on Preview's maps and Contact Sheets, and from W2c on also at `orbit`, on the home Seed and on Seeds nobody picked.
-- **Always during play:** from W2e on, every slice that adds to the Bake reruns its walk with a body generated beside it, and reports the three waits and the slow Frames in the pull request. A slice that breaks one doesn't merge.
+- **Always during play:** once W2f has landed, every slice that adds to the Bake reruns its walk with a body generated beside it, and reports the three waits and the slow Frames in the pull request. A slice that breaks one doesn't merge.
 - **A stage's Version bumps once per slice** that changes it. Later stages are made again, as their keys include it, and their goldens change; the pull request lists them.
 - **Results** go to `worlds-results-<area>.md`: `runtime`, `bake`, `water`, `ground`.
 - **Approvals** use the stops of the phase: `coast` and `orbit` from W1b and W1c, `source`, `river` and `mouth` from W5f.
 
-**Shared files, merged one at a time:** `ISurface.cs`: W1a, W7a. `TerrainSurface.cs` and `TerrainRecipe.cs`: W1a, W2c, W3b, W5e, W5g. The terrain streamer and scheduler: W2d, W5e. `Core/Generation`: W2b, W2f, W8c. The region chain in `Procedural/Bodies`: W2d, W5c, W5d, W7a. `terrain.slang`: W1b, W1c, W2d, W6b, W7b, W7c. The water shader: W1b, W6a, W6b, W6c. `SurfaceGrass.cs`: W7b, W7c, W7d. `DawnWorld.cs` and `CameraStop.cs`: W1b, W1c, W2c, W2e, W5f, W8b. `planet-bake.md` and `planet-runtime.md`: every Bake slice, each its own section.
+**Shared files, merged one at a time:** `ISurface.cs`: W1a, W7a. `TerrainSurface.cs` and `TerrainRecipe.cs`: W1a, W2c, W3b, W5e, W5g. The terrain streamer, selector and scheduler: W2d, W2e, W2h. `Core/Generation`: W2b, W2g, W8c. The region chain in `Procedural/Bodies`: W2d, W5c, W5d, W7a. `terrain.slang`: W1b, W1c, W2e, W6b, W7b, W7c. The water shader: W1b, W6a, W6b, W6c. `SurfaceGrass.cs`: W7b, W7c, W7d. `DawnWorld.cs` and `CameraStop.cs`: W1b, W1c, W2c, W2f, W5f, W8b. `planet-bake.md` and `planet-runtime.md`: every Bake slice, each its own section.
 
 ## Decisions for the maintainer
 
@@ -88,7 +88,7 @@ Not decided here, because each touches an ADR or a design doc:
 
 - **O1, stages in the Generator contract** (W2b). [planet-bake.md](../design/planet-bake.md) calls the Bake "a stage of the terrain Generator", but the contract has no stages. A chain of Generators needs no ADR; changing the contract does.
 - **O2, body Recipes and [ADR 0028](../adr/0028-persisted-recipes-carry-a-format.md).** The design relies on its Format, but the ADR is only proposed. The phase saves no body. The first game that saves a place on a generated one needs it accepted, or a later Generator Version moves the ground under the save.
-- **O3, Level Error with rivers** (W5e). One error per level was chosen so shared vertices morph alike. Per-Node splits keep that and may become necessary; `terrain-detail.md` then changes.
+- **O3, Level Error with rivers** (W2h). One error per level was chosen so shared vertices morph alike. Per-Node splits keep that; `terrain-detail.md` changes with them.
 - **O4, far rivers wider than their liquid** (W6b, after D4). `water.md` wants drawing and buoyancy to read one source. A widened river must stay past the distance at which anything can touch it, and the doc must say so.
 - **O5, the tiers** (W0b, W2a). "A region is a pure function of the coarse map, and large rivers are fixed there" needs a new ADR once W0b has answered. It contradicts none: [ADR 0006](../adr/0006-pure-deterministic-generators.md), [0029](../adr/0029-exact-determinism-covers-gameplay-output.md) and [0031](../adr/0031-nothing-waits-for-a-whole-set.md) hold. It replaces the design's global 1024² Body Map, and the glossary gets a term for the region.
 
@@ -101,7 +101,7 @@ Nothing was moved or edited. "Before" means the slice should not start measuring
 | [#291](https://github.com/ShyRed/CaelithasEngine/issues/291) Boosted runs hold Surface Chunks back | Before W2b, in the Nature foundation | The same problem: long runs keep threads the Surface Chunks need |
 | [#281](https://github.com/ShyRed/CaelithasEngine/issues/281) two flaky headless Rendering tests | Before W2c | One of them covers terrain streaming |
 | [#199](https://github.com/ShyRed/CaelithasEngine/issues/199) Preview's blind spots | W3a, the missing pictures only | Maps are how the Bake is judged |
-| [#204](https://github.com/ShyRed/CaelithasEngine/issues/204) terrain's pixel error under the Render Scale | W5e | It decides Node counts together with rivers |
+| [#204](https://github.com/ShyRed/CaelithasEngine/issues/204) terrain's pixel error under the Render Scale | W2h | It decides Node counts together with rivers |
 | [#162](https://github.com/ShyRed/CaelithasEngine/issues/162) freeze goldens' material maps | Before W7b | Ground materials change there |
 | [#315](https://github.com/ShyRed/CaelithasEngine/issues/315) slabs lie along the slope | W7d | Shares its Version bump |
 | [#274](https://github.com/ShyRed/CaelithasEngine/issues/274) forest edge mantle | W7d, if time allows | Density by place |

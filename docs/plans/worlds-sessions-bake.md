@@ -9,7 +9,7 @@ Every slice here adds one stage to the Bake, headless, in `Procedural`, and inhe
 - **To look at:** Preview draws the stage's layer as a map and as a Contact Sheet over eight Seeds.
 - **Seeds:** the stage reads its own named Seed, so a change here never moves an earlier stage.
 - **Any body:** the slice adds its checks to the [Seed corpus](../design/planet-runtime.md#every-seed-works). An input it cannot honour is reported as `Unmet` and never throws.
-- **Runtime:** measured in the running game with W2e's run, not alone. The three waits still hold, no pause point comes later than 0.5 s, and play stays as smooth as W2e's baseline. Until W2e has landed, the stage is timed with play's threads in the Bench.
+- **Runtime:** measured in the running game with W2f's run, not alone. The three waits still hold, the stage keeps its share of a region's [6 s](worlds.md#budgets), no pause point comes later than 0.5 s, and play stays as smooth as W2f's baseline. Until W2f has landed, the stage is timed with play's threads in the Bench.
 
 ## W3a. Plates
 
@@ -19,20 +19,20 @@ Every slice here adds one stage to the Bake, headless, in `Procedural`, and inhe
 - **Done when:** the ocean share is within one percentage point of the Recipe's [A]; the heights show two peaks at the measured levels; belts follow plate borders; the maintainer approves the Contact Sheet of eight Seeds as "worlds, not noise"; the shape tier, to which plates belong, stays within 1 s.
 - **Tests:** ocean share and the two peaks as properties over 100 Seeds (`Slow`); changing the ocean fraction moves no plate.
 - **Not here:** hotspot chains and old orogens, which are large Stamps (W3b).
-- **Depends on:** W2b · **Laptop:** – · **Look:** Ref, OK · **Days:** 4.
+- **Depends on:** W2b · **Laptop:** B · **Look:** Ref, OK · **Days:** 4.
 
 ## W4. Climate
 
 Order: height, Climate from the uneroded height, erosion, Biomes ([planet-climate.md](../research/planet-climate.md) section 12). A second pass on eroded height stays out until a map shows the need.
 
-### W4a. Temperature and seasons
+### W4a. A body's air and sea, temperature and seasons
 
 - **Goal:** each place knows its mean temperature and yearly swing, from the star, tilt, orbit and height.
-- **Scope:** `Procedural/Climate`: the seasonal energy balance per latitude band; the mean and first harmonic per cell on 256²; correction for height at read time; the Recipe's Climate inputs, derived for any rocky body of a generated Star System, with `BodyPresets.Earthlike` as one of them, and the first `Unmet` checks (reported, never clamped, [ADR 0023](../adr/0023-physics-derives-defaults-overrides-win.md)). Star flux and tilt come from the body's Rails. Docs: `climate-and-weather.md`.
+- **Scope:** a generated body has a mass, radius, orbit and spin but no air or sea, so this slice derives air pressure, ocean share and [family](../design/planet-runtime.md#which-bodies) for any rocky body, from its mass, the light it gets and its Seed. Until then W3a takes the ocean share from the Recipe alone. `Procedural/Climate`: the seasonal energy balance per latitude band; the mean and first harmonic per cell on 256²; correction for height at read time; the Recipe's Climate inputs with `BodyPresets.Earthlike` as one of them, and the first `Unmet` checks (reported, never clamped, [ADR 0023](../adr/0023-physics-derives-defaults-overrides-win.md)). Star flux and tilt come from the body's Rails. Docs: `climate-and-weather.md`.
 - **Research first:** how the ocean mask from W3a or the noise stage damps the swing; which inputs the sample's generated system already fixes (its tilt is drawn from the Seed).
 - **Done when:** Earth's inputs give the research's values within a stated tolerance: 341.4 W/m² mean insolation, a peak near 27 °C close to the equator, below 0 °C poleward of about 60°, about 59 °C between equator and pole; the season follows Universe Time without a new Bake; tilt from 0 to 90° and slow or fast spin give finite, ordered temperatures or an `Unmet`.
 - **Tests:** those values as theory rows; more flux never cools the body; the hemispheres' seasons are opposite.
-- **Depends on:** W2b · **Laptop:** – · **Days:** 3.
+- **Depends on:** W2b · **Laptop:** B · **Days:** 4.
 
 ### W4b. Wind and rain
 
@@ -42,7 +42,7 @@ Order: height, Climate from the uneroded height, erosion, Biomes ([planet-climat
 - **Done when:** on the Earthlike preset, zonal mean rain has its peak near the equator, lows in the subtropics and a second peak in the middle latitudes; the lee of a test ridge gets less rain than its windward side; mean land runoff lies within a factor of two of the 0.27 m a year behind the research's river widths [A]; no cube edge shows in the picture.
 - **Tests:** the ridge as a fixture; water is conserved: rain plus what stays in the air equals what evaporated; more Aridity never adds rain in total.
 - **Not here:** storm statistics (M4's weather core).
-- **Depends on:** W3a, W4a · **Laptop:** – · **Days:** 3.
+- **Depends on:** W3a, W4a · **Laptop:** B · **Days:** 3.
 
 ## W5. Drainage
 
@@ -51,9 +51,9 @@ Order: height, Climate from the uneroded height, erosion, Biomes ([planet-climat
 - **Goal:** every land cell knows where its water goes, and every hollow is a lake record.
 - **Scope:** Priority-Flood ordered by height, then cell index (the research's insertion counter would depend on the order cells are listed in), flow direction by true distance on the sphere, accumulation in integer units in topological order; lake records with level, spill cell and outlet; the original heights stay in the map. Ocean cells are the outlets; a body without an ocean drains to its lowest cell. Docs: `planet-bake.md`.
 - **Research first:** the fixed small perturbation that keeps rivers from following the grid's eight directions ([erosion-and-hydrology.md](../research/erosion-and-hydrology.md) section 11), and which of the outputs a running game needs in memory after the Bake.
-- **Done when:** from every land cell the flow reaches an ocean cell or a lake's outlet, with no loops, across face edges and corners; the area arriving at the outlets equals the land area exactly; the coarse map's 5 s holds with W0a's step count.
+- **Done when:** from every land cell the flow reaches an ocean cell or a lake's outlet, with no loops, across face edges and corners; the area arriving at the outlets equals the land area exactly; one pass at 256² takes no longer than in W0a.
 - **Tests:** those two as properties; equal sills give the same outlet for any order in which the cells are listed; a rotated fixture basin over a cube corner drains like one inside a face.
-- **Depends on:** W2b (the noise height is enough to build on) · **Laptop:** – · **Days:** 4.
+- **Depends on:** W2b (the noise height is enough to build on) · **Laptop:** B · **Days:** 4.
 
 ### W5b. Erosion of the whole body, coarse
 
@@ -68,12 +68,12 @@ Order: height, Climate from the uneroded height, erosion, Biomes ([planet-climat
 ### W5c. Erosion of a region, fine
 
 - **Goal:** the ground where someone lands has the ridges and side valleys the coarse map is too coarse for.
-- **Scope:** the same erosion on a region's grid, with the margin and edge values W0b settled; the water entering from outside comes from the coarse map; lakes that span regions keep the coarse map's level; W2d's chain gets the stage in place of its simple one. Docs: `planet-bake.md`, `planet-runtime.md`.
-- **Research first:** how much the finer solve changes heights, since that is what a player sees when a region replaces coarse ground; what holds the change near an edge at zero without leaving a line.
-- **Done when:** a region takes at most 6 s on one thread, and landing stays within 15 s in the running game; the descent clip still shows no outline moving over 2 pixels [A]; a walk across a region's edge shows no line in slope, drainage or colour; the maintainer approves ground and `orbit` with nine regions done, on the home Seed and two others.
-- **Tests:** nine regions in shuffled order give the same golden hashes; along a shared edge both regions hold equal bits; all water the coarse map sends into a region leaves it or ends in a lake.
+- **Scope:** the same erosion on a region's grid, with the rules for an edge, and for a large river's course, that W0b settled; the water entering from outside comes from the coarse map; lakes that span regions keep the coarse map's level; W2d's chain gets the stage in place of its simple one. Docs: `planet-bake.md`, `planet-runtime.md`.
+- **Research first:** how much the finer solve changes heights, since that is what a player sees when a region replaces coarse ground, and over how wide a band the change fades out before an edge.
+- **Done when:** erosion of a region takes at most 4 s on one thread, and landing stays within 15 s in the running game; the descent clip still shows no outline moving over 2 pixels [A]; a walk across a region's edge shows no line in slope, drainage or colour; the maintainer approves ground and `orbit` with nine regions done, on the home Seed and two others.
+- **Tests:** nine regions in shuffled order give the same golden hashes; along a shared edge both regions hold equal heights and slopes; no lake touches an edge unless the coarse map holds it; all water the coarse map sends into a region leaves it or ends in a lake.
 - **If it misses:** a coarser region, then less change in height (risk 4). After this slice the region's shape and size are fixed, since every river and saved place depends on them.
-- **Depends on:** W2d, W5b · **Laptop:** B, C · **Look:** OK · **Days:** 4.
+- **Depends on:** W2f, W5b · **Laptop:** B, C · **Look:** OK · **Days:** 4.
 
 ## W3b. Stamps
 

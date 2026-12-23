@@ -4,7 +4,7 @@ Status: **proposed**, no session started · The executable plan of the phase in 
 
 ## Goal
 
-**The engine makes a world from a Recipe while the game runs:** plates raise its mountains, Climate waters them, drainage cuts its valleys, and rivers run through Biomes to a sea that is drawn. Any Seed gives such a world, in seconds and without a stutter. Cooking one before the game ships is an optional shortcut ([the principle](../design/planet-runtime.md#the-principle)).
+**The engine makes a world from a Recipe while the game runs:** plates raise its mountains, Climate waters them, drainage cuts its valleys, and rivers run through Biomes to a sea that is drawn. Any Seed gives a world in seconds and without a stutter: Earthlike bodies with all of this, other rocky ones with plain ground. Cooking one before the game ships is an optional shortcut ([the principle](../design/planet-runtime.md#the-principle)).
 
 **What the player sees at the end:**
 
@@ -28,10 +28,10 @@ Three parts, all on a laptop RTX 3070 (115 W). None uses a cooked body.
 
 ### 1. A world nobody picked, made during play
 
-While the player walks the home body's river bank, a Scripted Run asks for a body that no Pack or cache holds. Its Seed comes from the commit's hash. Five such Seeds in a row must pass, with play's thread count, never the menu's boost:
+While the player walks the home body's river bank, a Scripted Run asks for a body that no Pack or cache holds. The commit's hash picks the Seeds: its first five Earthlike bodies, for which every stage runs, and its first other rocky body. All six must pass, with play's thread count, never the menu's boost:
 
 - **Waits:** it is seen and can be landed on within the [three bars](../design/planet-runtime.md#what-a-player-waits-for): first shape 1 s, coarse map 5 s, landing 15 s [A].
-- **No stutter:** against the same walk without a Bake, p95 Frame interval and the count of slow Frames stay within the runs' spread, and there are 0 catch-up Ticks.
+- **No stutter:** no slow Frame coincides with Bake activity, p95 Frame interval stays within the spread of the same walk without a Bake, and there are 0 catch-up Ticks.
 - **No jump:** no swap from coarse to fine moves an outline by more than 2 pixels [A] on the descent from orbit to the ground, and the maintainer approves the clip.
 - **Second visit:** no stage runs, and landing takes at most 1 s [A].
 
@@ -70,7 +70,7 @@ Waits, memory and cache are in [planet-runtime.md](../design/planet-runtime.md#m
 
 | What | Bar | Source |
 | --- | --- | --- |
-| One bake region on one thread | 6 s, so four around a landing place fit in the 10 s left after the coarse map | [A] |
+| One bake region on one thread, all stages | 6 s: erosion 4 s, River Network with its index 1 s, lakes and Surface Classes 0.5 s, spare 0.5 s | [A]. The coarse map's 5 s and this leave 4 s for Surface Chunks |
 | Between two points where a stage can pause | 0.5 s | [A]; a pause that comes later would hold a thread the Surface Chunks need |
 | Threads all Bakes may hold in play | 4 of the 10 | [A]; W0a measures 1, 4 and 8 |
 | A Surface Chunk with a river in reach, and without | At most 25% and 5% over an unbaked one | [A]; the design records 3.41 ms a chunk, without a laptop number |
@@ -82,40 +82,42 @@ One slice is one session and one pull request, run by the loop of [nature-founda
 | # | Slice | Package | Days | Depends on | Laptop | Look |
 | --- | --- | --- | --- | --- | --- | --- |
 | W0a | Spike: what a Bake costs with play's threads | `spikes/` | 2 | – | B | – |
-| W0b | Spike: can a region be baked alone. **W0a and W0b gate every slice from W2a on** | `spikes/` | 3 | W0a | B | OK |
+| W0b | Spike: can a region be baked alone. **W0a and W0b gate every slice from W2a on** | `spikes/` | 4 | W0a | B | OK |
 | W1a | The liquid seam: `ISurface.Liquid`, `LiquidKind`, sea level | Universe, Procedural | 2 | – | – | – |
 | W1b | The sea, drawn | Rendering, sample | 4 | W1a | M | Ref, OK |
 | W1c | The home body from orbit | Rendering, sample | 3 | W1b | M | Ref, OK |
 | W2a | The Body Map and its tiers | Procedural | 4 | W0b | – | – |
 | W2b | The Bake on the Generation pool, during play | Core, Procedural | 4 | W2a | B | – |
 | W2c | Ground from the coarse map | Procedural, sample | 4 | W1a, W2b | B, C | – |
-| W2d | Fine ground, region by region | Procedural, Universe, Rendering | 4 | W2c | M | – |
-| W2e | Another world during play | Sample | 3 | W1c, W2d | M | OK |
-| W2f | Many bodies: budgets, eviction, server | Core, Procedural | 3 | W2d | B | – |
-| W3a | Plates | Procedural | 4 | W2b | – | Ref, OK |
-| W4a | Climate: temperature and seasons | Procedural | 3 | W2b | – | – |
-| W4b | Climate: wind and rain | Procedural | 3 | W3a, W4a | – | – |
-| W5a | Drainage: routing and lakes | Procedural | 4 | W2b | – | – |
+| W2d | Fine ground, region by region | Procedural, Universe | 3 | W2c | B | – |
+| W2e | Fine ground replaces coarse, drawn | Rendering, sample | 3 | W2d | M | – |
+| W2f | Another world during play | Sample | 3 | W1c, W2e | M | OK |
+| W2g | Many bodies: budgets, eviction, server | Core, Procedural | 3 | W2d | B | – |
+| W2h | Per-Node splits, so a river refines only its own Nodes | Universe, Rendering | 3 | W2e | M | – |
+| W3a | Plates | Procedural | 4 | W2b | B | Ref, OK |
+| W4a | Climate: a body's air and sea, temperature, seasons | Procedural | 4 | W2b | B | – |
+| W4b | Climate: wind and rain | Procedural | 3 | W3a, W4a | B | – |
+| W5a | Drainage: routing and lakes | Procedural | 4 | W2b | B | – |
 | W5b | Erosion of the whole body, coarse | Procedural | 4 | W1c, W2c, W3a, W4b, W5a | B, C | Ref, OK |
-| W5c | Erosion of a region, fine | Procedural | 4 | W2d, W5b | B, C | OK |
+| W5c | Erosion of a region, fine | Procedural | 4 | W2f, W5b | B, C | OK |
 | W3b | Stamps. Built here or not at all | Procedural | 4 | W3a, W5c | B | Ref |
-| W5d | The River Network | Procedural | 4 | W5c, after W3b if built | – | Ref |
-| W5e | `RiverField`: rivers carve the ground | Procedural | 4 | W5d | B, C | – |
-| W5f | Places: the exit river, and a landing place on any body | Procedural, sample | 3 | W2e, W5d | C | OK |
-| W5g | Lakes and endorheic basins in the liquid layer | Procedural | 3 | W5e, W5f | – | – |
+| W5d | The River Network | Procedural | 4 | W5c, after W3b if built | B | Ref |
+| W5e | `RiverField`: rivers carve the ground | Procedural | 4 | W2h, W5d | B, C | – |
+| W5f | Places: the exit river, and a landing place on any body | Procedural, sample | 3 | W2f, W5d | C | OK |
+| W5g | Lakes and endorheic basins in the liquid layer | Procedural | 3 | W5e, W5f | B | – |
 | W6a | Rivers and lakes, drawn | Rendering, sample | 4 | W1b, W5g | M | Ref, OK |
 | W6b | Rivers from orbit | Rendering | 3 | W1c, W6a | C | OK |
 | W6c | Waterfalls and frozen lakes, drawn | Rendering | 2 | W6a | C | Ref, OK |
-| W7a | Biomes and Surface Classes | Universe, Procedural | 3 | W5c | – | – |
+| W7a | Biomes and Surface Classes | Universe, Procedural | 3 | W5c | B | – |
 | W7b | Ground layers by Surface Class | Rendering, Procedural | 3 | W7a | M | – |
 | W7c | The ground of each Biome | Rendering, Procedural | 4 | W1c, W7b | M | Ref, OK |
 | W7d | Scatter and grass by Biome | Procedural, sample | 4 | W5f, W7c | M | OK |
-| W8a | Any Seed: the full corpus | Procedural | 3 | W2f, W5g, W7a | B | – |
+| W8a | Any Seed: the full corpus | Procedural | 3 | W2g, W5g, W7a | B | – |
 | W8b | The sample moves to its new home | Sample | 3 | W6b, W6c, W7d, W8a | M | OK |
 | W8c | Optional: cook a body into a Pack | Cook, Core | 3 | W8b | M | – |
 | W9 | The exit run | Docs, sample | 3 | all but W8c | M | OK |
 
-33 slices, about 111 nominal days; without the two that may be left out (W3b, W8c), 31 and about 104 [calc]. The Nature foundation's table adds up to about 110.
+35 slices, about 118 nominal days; without the two that may be left out (W3b, W8c), 33 and about 111 [calc]. The Nature foundation's table adds up to about 110.
 
 All generation is headless: `Universe` holds the seams, `Procedural` the Bake, `Rendering` only reads. No slice adds a package.
 

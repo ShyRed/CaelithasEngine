@@ -68,7 +68,7 @@ These come in later Versions, as a **Bake** per body, made while the game runs a
 
 Thermal erosion on the Body Map is dropped: a cell is about 10 km, so it would change nothing visible. GPU erosion may add Visual Output detail and never feeds heights or collision.
 
-`Estimate` reads the finest tier that covers the place. Until a region is done, its Nodes draw coarse ground, which is never collided with or saved.
+Each tier is a Surface of its own and answers `Estimate` for itself. Until a region is done, its Nodes draw coarse ground, which is never collided with or saved.
 
 ## Generation and Integration
 

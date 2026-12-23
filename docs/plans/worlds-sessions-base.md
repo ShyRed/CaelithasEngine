@@ -19,7 +19,7 @@ Both are throwaway code in `spikes/w-bake-cost/`, in double with `DetMath`'s ari
   - a few steps at 1024², multiplied and marked as extrapolated: what a whole fine map would take. **This is the time to a full Bake.** Nobody waits for it, but the fallback and the optional cooking need the number;
   - how many cells would hold a river of at least 10, 30 and 100 m, which sets the River Network's memory.
 - **Not timed:** the vector River Network, lake levels and Biomes. The research puts the first two at about 1 s for a whole fine map; their slices time their own.
-- **Writes:** the numbers in [planet-bake.md](../design/planet-bake.md#bake-timing-and-tiers) and [planet-runtime.md](../design/planet-runtime.md#many-bodies), with step count and step size chosen. It checks the Climate time too: the doc's old "about 1 ms" left out the moisture sweep ([planet-climate.md](../research/planet-climate.md) section 7).
+- **Writes:** the numbers in [planet-bake.md](../design/planet-bake.md#bake-timing-and-tiers) and [planet-runtime.md](../design/planet-runtime.md#many-bodies), with step count and step size chosen. It checks the Climate time too: the doc's old "about 1 ms" left out the moisture sweep ([planet-climate.md](../research/planet-climate.md) section 7), and corrects `climate-and-weather.md`.
 - **Done when:** every stage above has a number at every size and thread count it ran at, and the 5 s bar has a verdict.
 - **Depends on:** nothing · **Laptop:** B · **Days:** 2.
 
@@ -27,17 +27,18 @@ Both are throwaway code in `spikes/w-bake-cost/`, in double with `DetMath`'s ari
 
 - **Question:** can the ground around a landing place be made fine from the coarse map alone, always with the same result, and without visible edges?
 - **What:**
-  - regions as squares, and regions that follow the coarse map's watersheds, both with a margin that is solved and thrown away;
+  - regions as squares, and regions that follow the coarse map's watersheds;
+  - the four [rules for an edge](../design/planet-runtime.md#rules-for-an-edge), each tried and either kept or replaced by one that works;
   - edge values (water in and out, level, height) from the coarse map only;
   - the same bits for nine regions in several orders, on 1 and on 4 threads;
-  - time per region with its margin, at cells of about 10 km and about 5 km;
-  - pictures of edges, on the ground and at the pixel size of the `orbit` view: slope across an edge, lakes and valleys cut by one, how far coarse and fine ground differ;
+  - time per region with any margin, at cells of about 10 km and about 5 km;
+  - pictures of edges, on the ground and at the pixel size of the `orbit` view: slope across an edge, lakes and valleys cut by one, how far coarse and fine ground differ, and how far a large river's coarse and fine courses lie apart;
   - rivers in those pictures at true width, `7.2 √Q` metres, and widened to one pixel, for D4;
   - how early a landing must be asked for, at the speeds of a walk, a glider and low orbit.
 - **It says honestly what fails.** Known before it starts: a region cannot equal a fine map of the whole body, because a river depends on all land upstream. The question is whether "coarse map decides, region refines" looks and behaves well enough.
-- **Writes:** the shape of a region, its size, margin and edge rule in `planet-runtime.md`, and the draft of the ADR for the tiers.
-- **Done when:** the four landing regions have a time against 6 s each; the order test is equal to the bit; the maintainer has seen the edge pictures and says yes or no.
-- **Depends on:** W0a · **Laptop:** B · **Look:** OK · **Days:** 3.
+- **Writes:** the shape and size of a region and the rules for its edge in `planet-runtime.md`, and the draft of the ADR for the tiers.
+- **Done when:** erosion of one region has a time against its 4 s; the order test is equal to the bit; height and slope agree across every edge tried; the maintainer has seen the edge pictures and says yes or no.
+- **Depends on:** W0a · **Laptop:** B · **Look:** OK · **Days:** 4.
 
 ### The gate
 
@@ -45,8 +46,8 @@ Both are throwaway code in `spikes/w-bake-cost/`, in double with `DetMath`'s ari
 | --- | --- |
 | Coarse map within 5 s, regions fast and clean | The plan as it stands |
 | Coarse map too slow | Risk 1's levers: fewer steps, then 128² a face |
-| Regions fail, a whole fine map fits in 15 s with play's threads | W2a, W2d and W5c are rewritten for one fine map per body; memory per body grows, so W2f comes sooner |
-| Regions fail, and the fine map is too slow as well | The coarse map alone: large rivers, noise for the rest. W2d and W5c are dropped, W5d to W5f shrink |
+| Regions fail, a whole fine map fits in 15 s with play's threads. Unlikely: 200 steps at the lean rate take 16 to 47 s on four threads [calc], so it needs about a quarter of the steps | W2a, W2d and W5c are rewritten for one fine map per body; memory per body grows, so W2g comes sooner |
+| Regions fail, and the fine map is too slow as well: the realistic fallback | The coarse map alone: large rivers, noise for the rest. W2d, W2e and W5c are dropped, W5d to W5f shrink |
 
 "Cook it instead" is not among them. In every row any body can be generated during play.
 

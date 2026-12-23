@@ -8,7 +8,7 @@ Status: designed, not built. The Worlds phase builds Climate; M4 builds the weat
 
 | Topic | Decision | Why |
 | --- | --- | --- |
-| Climate | Zonal seasonal energy-balance model, a rule table and wind-advected moisture on a 256² grid per cube face | About 1 ms per body, and enough for biomes and storm statistics ([planet-climate.md](../research/planet-climate.md)) |
+| Climate | Zonal seasonal energy-balance model, a rule table and wind-advected moisture on a 256² grid per cube face | Cheap (the balance about 1 ms per body; the moisture sweep is still to be timed), and enough for biomes and storm statistics ([planet-climate.md](../research/planet-climate.md)) |
 | Seasons | A pure function of time: first harmonic, plus a second for high tilt or eccentricity | No per-season Bake |
 | Weather | Closed-form Weather Systems on a seeded lattice, reading a statistics map. No Markov chains | Bounded cost at any time; a save at day 9000 costs the same ([procedural-weather.md](../research/procedural-weather.md)) |
 | Gameplay fields | Wind, temperature, precipitation kind and rate, lightning, fog visibility, wetness, snow depth | Gameplay and the Authority read them; Gameplay Output (ADR 0029) |

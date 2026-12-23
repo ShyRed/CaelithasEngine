@@ -1,8 +1,8 @@
 # Worlds sessions: generating a body during play
 
-Status: **proposed**, none started · Session briefs W2a to W2f of the [Worlds phase](worlds.md). Rules every session follows: [worlds-order.md](worlds-order.md#how-sessions-run). Design: [planet-runtime.md](../design/planet-runtime.md).
+Status: **proposed**, none started · Session briefs W2a to W2h of the [Worlds phase](worlds.md). Rules every session follows: [worlds-order.md](worlds-order.md#how-sessions-run). Design: [planet-runtime.md](../design/planet-runtime.md).
 
-These six slices build the runtime path first, with simple content: height from today's continent noise. Plates, Climate and rivers then fill it stage by stage. So from W2e on, every later slice can be tried on a random world, and one that is too slow for play shows at once. The briefs assume that W0b finds regions workable. If not, W2a and W2d are rewritten for the [fallback](../design/planet-runtime.md#can-a-region-be-baked-without-the-whole-fine-map) the gate picks.
+These eight slices build the runtime path first, with simple content: height from today's continent noise. Plates, Climate and rivers then fill it stage by stage. So from W2f on, every later slice can be tried on a random world, and one that is too slow for play shows at once. The briefs assume that W0b finds regions workable. If not, W2a and W2d are rewritten for the [fallback](../design/planet-runtime.md#can-a-region-be-baked-without-the-whole-fine-map) the gate picks.
 
 ## W2a. The Body Map and its tiers
 
@@ -37,27 +37,46 @@ These six slices build the runtime path first, with simple content: height from 
 
 ## W2d. Fine ground, region by region
 
-- **Goal:** exact ground appears where someone goes, and replaces the coarse ground without a jump or a crack.
-- **Scope:** `Procedural/Bodies` (regions as their own chain on the pool), `Universe/Surfaces` (which regions a set of Nodes needs, asked for ahead of the player's movement; Readiness: Placed means the regions in the near reach are done), `Rendering/Terrain` (all Nodes of a region swap together with the arrival fade). Docs: `terrain-streaming.md`, `planet-runtime.md`.
-- **Research first:** how far ahead to ask, from W0b's time per region and the speed of a glider and of low orbit; what a Node across two regions does while only one is done; whether shadows, the Ground Cover map and Scatter follow the swap.
-- **Done when:** a descent from orbit shows no crack and no outline moving over 2 pixels [A]; walking across a region's edge shows no line in the ground's slope; the ground is the same whichever of nine regions is made first; with regions slowed tenfold by a test, the game still runs and shows coarse ground.
-- **Tests:** order of regions against golden hashes; a Surface Chunk across an edge equals its neighbour's points to the bit; the swap with a Generator that finishes only when told, as in PC2's tests.
-- **Depends on:** W2c · **Laptop:** M · **Days:** 4.
+- **Goal:** exact ground exists where someone goes, the same whatever was visited before. Headless.
+- **Scope:** `Procedural/Bodies` (regions as their own chain on the pool, with the rules for an edge), `Universe/Surfaces` (which regions a set of Nodes needs, asked for ahead of the player's movement; Readiness: Placed means the regions in the near reach are done). Docs: `planet-runtime.md`, `terrain-streaming.md`.
+- **Decided in the design:** each tier is an immutable Surface of its own, with its own `Bounds`, Level Error and `Estimate`. A Node is exact when every region it touches is done, else coarse, never a mixture; Nodes larger than a region are always coarse.
+- **Research first:** how far ahead to ask, from W0b's time per region and the speed of a glider and of low orbit.
+- **Done when:** the ground is the same whichever of nine regions is made first; height and slope agree across every edge; with regions slowed tenfold, the headless game still ticks and reports Placed late, not wrongly.
+- **Tests:** order of regions against golden hashes; a Surface Chunk across an edge equals its neighbour's points to the bit; each tier passes the Surface properties by itself.
+- **Depends on:** W2c · **Laptop:** B · **Days:** 3.
 
-## W2e. Another world during play
+## W2e. Fine ground replaces coarse, drawn
+
+- **Goal:** the player sees ground get sharper, never jump or crack.
+- **Scope:** `Rendering/Terrain` (the Nodes of a region swap together with the arrival fade; borders between coarse and exact Nodes, and between the always-coarse large Nodes and their children), sample: a descent for clips. Docs: `terrain-rendering.md`.
+- **Research first:** whether shadows, the Ground Cover map and Scatter follow the swap; what each large Node's Level Error must add for the difference between the tiers.
+- **Done when:** a descent from orbit shows no crack and no outline moving over 2 pixels [A]; walking across a region's edge shows no line; with regions slowed tenfold, the game runs and shows coarse ground.
+- **Tests:** the swap with a Generator that finishes only when told, as in PC2's tests.
+- **Depends on:** W2d · **Laptop:** M · **Days:** 3.
+
+## W2f. Another world during play
 
 - **Goal:** the runtime path as something to play with: pick a Seed or a random one, keep walking, go there, come back.
 - **Scope:** sample: a "Worlds" Screen with a Seed field, a random button and the last worlds visited; the request starts when a Seed is chosen, not when the player leaves; a cut to the new body's orbit, then the descent; the way home. A Scripted Run step that asks for a body by Seed, or by the commit's hash. `--measure` gains the three waits, stage times, and Bake activity per Frame. The body's Recipe comes from a rocky body of a generated Star System, so any such body can be asked for. Docs: `sample-game.md`, `sample-measuring.md`.
 - **Research first:** what the sample keeps of the home body while away; where a player lands before W5f can choose a good place (flat land near the coast, by a simple search).
-- **Done when:** exit part 1 runs from start to end with this slice's simple bodies, and its numbers are recorded as the baseline that every later stage is measured against; the maintainer has flown to a few random worlds and accepts how it feels.
+- **Done when:** exit part 1 runs on today's walk with simple bodies, and its numbers are recorded as the baseline that every later stage is measured against; the maintainer has flown to a few random worlds and accepts how it feels.
 - **Tests:** choosing, cancelling and returning as one Scripted Run (`LocalGpu`); a rules test that a second visit runs no stage.
-- **Depends on:** W1c, W2d · **Laptop:** M · **Look:** OK, for the feel and not for the ground · **Days:** 3.
+- **Depends on:** W1c, W2e · **Laptop:** M · **Look:** OK, for the feel and not for the ground · **Days:** 3.
 
-## W2f. Many bodies
+## W2g. Many bodies
 
 - **Goal:** hundreds of bodies fit, on a client and on a Dedicated Server.
-- **Scope:** `Core` (a share of the Asset Cache for bodies, eviction within the share), `Procedural/Bodies` (a memory budget over all bodies; order of requests; eviction by distance and last use), the Dedicated Server's use of it. Docs: `planet-runtime.md` (measured sizes), `assets.md`, `networking.md`.
+- **Scope:** `Core` (a share of the Asset Cache for bodies, eviction within the share), `Procedural/Bodies` (a memory budget over all bodies, one for a client and one for a server; order of requests; eviction by distance and last use), the Dedicated Server's use of it. Docs: `planet-runtime.md` (measured sizes), `assets.md`, `networking.md`.
 - **Research first:** which layers a running game needs in memory after the Bake; how well coarse maps and regions compress, losslessly, with the Zstandard the Packs already use.
-- **Done when:** 200 bodies asked for in turn, then the first again, stay inside the memory and cache budgets on the laptop; an evicted region comes back with the same bits; a landing request overtakes twenty guesses already queued; the size of each tier, raw and in the cache, is in the design.
-- **Tests:** those at 64² with fake sizes and time; a headless server and client that each bake the same region get equal hashes, and nothing but the Recipe and Version is sent.
+- **Done when:** 200 bodies asked for in turn, then the first again, stay inside the memory and cache budgets on the laptop; a server with 32 players on 32 bodies, and with 100 on one, stays inside its own; an evicted region comes back with the same bits; a landing request overtakes twenty guesses already queued; the size of each tier, raw and in the cache, is in the design.
+- **Tests:** those at 64² with fake sizes and time; two separate headless pools, one set up as a server and one as a client, make the same region with equal hashes. That only the Recipe crosses the network is M5's test, as no Networking exists yet.
 - **Depends on:** W2d · **Laptop:** B · **Days:** 3.
+
+## W2h. Per-Node splits
+
+- **Goal:** a deep, narrow channel refines the Nodes it lies in and no others.
+- **Scope:** `Universe/Surfaces` (the selector reads an error per Node beside the one per level), `Rendering/Terrain` (per-level morph ranges), as [terrain-detail.md](../design/terrain-detail.md#next-step-per-node-splits) sketches. With [#204](https://github.com/ShyRed/CaelithasEngine/issues/204), since both decide Node counts.
+- **Why its own slice:** Level Error is one value per level for the whole body, so a river's depth in it would refine the whole planet. W5e needs the way out ready.
+- **Done when:** on fixture ground with one trench, only Nodes that touch it split deeper; Node counts and terrain cost on today's ground stay within the spread; a clip shows no crack where depths differ.
+- **Tests:** the existing selection and crack properties gain the trench as a row.
+- **Depends on:** W2e · **Laptop:** M · **Days:** 3.

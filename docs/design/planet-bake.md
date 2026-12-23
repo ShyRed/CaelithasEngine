@@ -46,7 +46,7 @@ Each pass reads a layer's own hashed seed (`hash(seed, layer name)`), so changin
 | Climate | 6 × 256² | Annual temperature and precipitation, storm statistics ([climate-and-weather.md](climate-and-weather.md)) |
 | Biome | As height | Biome and Surface Class id |
 
-Sizes per tier are in [planet-runtime.md](planet-runtime.md#many-bodies). Each stage and region is an entry in the Asset Cache, keyed by the Recipe hash, the Generator Version and the key of the stage before it ([asset-cache research](../research/asset-cache.md)). Exact ground is **not ready** until its region is done. Until then, coarse ground is drawn from the coarse map or the shape tier; it is for looking at only, and is never collided with or saved. `Estimate` reads the finest tier that covers the place.
+Sizes per tier are in [planet-runtime.md](planet-runtime.md#many-bodies). Each stage and region is an entry in the Asset Cache, keyed by the Recipe hash, the Generator Version and the key of the stage before it ([asset-cache research](../research/asset-cache.md)). Exact ground is **not ready** until its region is done. Until then, coarse ground is drawn from the coarse map or the shape tier; it is for looking at only, and is never collided with or saved. Each tier answers `Estimate` for itself.
 
 ## Landforms
 
@@ -76,7 +76,7 @@ One **Surface Class** table, keyed by Climate's annual temperature and precipita
 
 ## Bake timing and tiers
 
-Bars [A] for a laptop RTX 3070 (115 W) machine with the threads play has, while the game runs ([what a player waits for](planet-runtime.md#what-a-player-waits-for)):
+Bars [A] on a laptop RTX 3070 (115 W), with the threads play has ([what a player waits for](planet-runtime.md#what-a-player-waits-for)):
 
 | What | When | Bar |
 | --- | --- | --- |
@@ -87,7 +87,7 @@ Bars [A] for a laptop RTX 3070 (115 W) machine with the threads play has, while 
 | Any tier, again | From the Asset Cache | 0.5 s to see, 1 s to land |
 | A fixed body, optional | At cook time, into a Pack | Saves the first Bake; same bits |
 
-Nothing is measured yet. The research puts a whole body at 1024² between about 30 s and two hours ([erosion-and-hydrology.md](../research/erosion-and-hydrology.md) section 10), too long for a player to wait. **The first two slices of the Worlds phase are therefore spikes that gate the rest** ([W0a and W0b](../plans/worlds-sessions-base.md#w0-two-spikes-and-a-gate)). The levers are fewer and larger steps, starting from the 64² result, catchments in parallel, and a coarser map; cooking is not one. Climate's energy balance is cheap; its moisture sweep has to be timed.
+Nothing is measured yet. The research puts a whole body at 1024² between about 30 s and two hours ([erosion-and-hydrology.md](../research/erosion-and-hydrology.md) section 10), too long for a player to wait. **The first two Worlds slices are therefore spikes that gate the rest** ([W0a and W0b](../plans/worlds-sessions-base.md#w0-two-spikes-and-a-gate)). The levers are fewer and larger steps, starting from the 64² result, catchments in parallel, and a coarser map; cooking is not one. Climate's energy balance is cheap; its moisture sweep has to be timed.
 
 ## Authoring
 

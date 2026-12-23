@@ -18,7 +18,7 @@ The milestones below are in build order. Each starts with **spikes**: short thro
 | M6 | **Sound** | Concentus Opus under NativeAOT; OpenAL Soft HRTF; acoustics ray budget | `Audio`: Emitters, Playbacks, buses, Room Acoustics, Speech, music director, sound and music Generators, Voice Chat | Talk with a friend inside a cave and hear the echo |
 | M7 | **Living world** | Navmesh on curved Surfaces (DotRecast or own) | `Gameplay`: pathfinding, behaviour, Dialogue, Stats, interaction, inventory, saves; building Generators | A village with townsfolk to talk to, save and load |
 | M8 | **Tools and AI** | ComfyUI workflow templates; structured output across local model servers | `Editor` with Debug Views, inspectors, Recipe editor, gizmos; `AI` with language model and ComfyUI clients; model kit | Open the Editor in a running co-op game and retexture a wall via ComfyUI |
-| M9 | **The sky is real** | Gas giant shell rendering; voxel Surface as a plug-in proof | Galaxy travel, Sky Object to body transitions, gas and voxel Surface adapters, streaming at scale, `XR` | Fly the airship off-world to a star picked from the night sky; explore in VR |
+| M9 | **The sky is real** | Gas giant shell rendering; voxel Surface as a plug-in proof | Galaxy travel, Sky Object to body transitions, gas and voxel Surface adapters, streaming during travel between bodies, `XR` | Fly the airship off-world to a star picked from the night sky; explore in VR |
 
 ## Nature foundation
 
@@ -71,7 +71,7 @@ Work a milestone left for a later one, filed where it fits. Planning a milestone
 | M7 | A normal target for Anime's edge pass, so creases at one depth show | M3 slice 15 |
 | M7 | Clustered local lights and decals | M3 plan |
 | M8 | A Debug View of the exposure histogram | M2 slice 19 |
-| M9 | Sky Objects without an Atmosphere, the moon's own Surface, planets in the sky, the moon's opposition surge, haze past 124 km | M2 slices 18 and 19 |
+| M9 | Sky Objects without an Atmosphere, the look of the moon's Surface (craters), planets in the sky, the moon's opposition surge, haze past 124 km | M2 slices 18 and 19 |
 | M9 | The moon's glow and in-scatter in the sky | M3 slice 21 |
 | Later | A rendering milestone: meshlets or a visibility buffer, virtual shadow maps, and optional hardware ray tracing, each when a measured budget needs it | M3 plan, Nature foundation research |
 | Later | DLSS and XeSS as opt-in packages with their notices (FSR 3.1 is built in the Nature foundation) | Nature foundation |

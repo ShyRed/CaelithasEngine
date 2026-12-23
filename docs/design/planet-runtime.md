@@ -23,11 +23,13 @@ Three different waits, so three numbers. All on a laptop RTX 3070 (115 W) machin
 | **Land on it:** exact ground, rivers and lakes around the landing place | The request | 15 s | 1 s |
 | **Keep moving:** the ground ahead of the player | – | Never waits, walking, riding or in a glider; from low orbit, never seen unfinished from closer than its detail shows | Same |
 
-The whole body in full detail is not something a player waits for. It fills in where someone goes.
-
 Travel hides most of the wait: generation starts when a body becomes a likely target (chosen, or approached), not on arrival. The bars hold without that help.
 
-**While it runs,** the Bake causes no Frame over the refresh interval and no catch-up Tick, measured against the same walk without a Bake.
+The 15 s are 5 s for the coarse map, 6 s for a region and 4 s for the Surface Chunks [A]. A landing place inside one region needs one thread for that region; one at a corner needs four regions, and so four threads.
+
+**The whole body in full detail** takes minutes of work [calc]. W0a records it, but it is no bar.
+
+**While it runs,** no slow Frame coincides with Bake activity, p95 Frame interval stays within the spread of the same walk without a Bake, and there is no catch-up Tick.
 
 ## Tiers
 
@@ -48,30 +50,37 @@ Yes, with one condition, and it has to be stated plainly.
 - **What it costs.** The coarse map decides for good where large rivers run; fine erosion cannot move them to another basin. The ground near an edge is less free than elsewhere, so edges may show as lines.
 - **Shape of a region.** Squares are simple, but a lake or valley may be cut by an edge. Following the coarse map's watersheds puts edges on ridges, where no water crosses except at one river point. Those regions vary in size and large basins must be split. W0b tries both.
 
-Because a region's edge has the coarse map's height, a finished region can replace coarse ground inside its own outline while its neighbours are still coarse.
+### Rules for an edge
+
+Proposed; W0b tests each and may replace it.
+
+1. **Fine changes fade out** in value and slope over a band inside the edge. There the ground is the coarse map's, so two regions agree in height and slope, and a finished region can sit beside a coarse one. Land outside the edge may be solved along with the region, so that erosion does not bend at the edge, and is then thrown away.
+2. **No new lake touches an edge.** A hollow that would is filled, unless the coarse map holds that lake; then its level counts in every region.
+3. **Large rivers** enter and leave where the coarse map says. In between, either the coarse course is cut into the region first, or the region finds its own way between the fixed points. Cells differ by a factor of four, so the two courses may lie a coarse cell apart, and views from orbit must fade from one to the other.
+4. **No mixtures.** Each tier is an immutable Surface with its own `Bounds`, Level Error and `Estimate`. A Node is exact when all regions it touches are done, otherwise coarse. A Node larger than a region is always coarse. So what a Node holds never depends on what else was visited.
 
 **If regions fail** (visible edges, or too slow), the order of fallbacks keeps runtime generation in each case:
 
-1. One global fine map, if it fits the 15 s with play's threads and an early start.
+1. One global fine map, if it fits the 15 s with play's threads. Unlikely: 200 steps take 16 to 47 s on four threads even at the lean rate [calc].
 2. The coarse map alone, with large rivers and noise detail. Less shaped ground, fewer rivers, but any body, quickly.
 
 ## From coarse to fine
 
-Coarse ground is for looking at. Nobody stands on it, collides with it or saves it, so [ADR 0031](../adr/0031-nothing-waits-for-a-whole-set.md)'s rule holds: only Gameplay Output may be waited for, and the Frame never waits. All Nodes of a region change together, with a fade. A region is requested early enough that the change happens while its difference is still small on screen.
+Coarse ground is for looking at. Nobody stands on it, collides with it or saves it, so [ADR 0031](../adr/0031-nothing-waits-for-a-whole-set.md)'s rule holds: only Gameplay Output may be waited for, and the Frame never waits. The Nodes of a region change together, with a fade. A region is requested early enough that the change happens while its difference is still small on screen.
 
 ## Many bodies
 
-Estimates [calc], from about 20 bytes a cell and 122 bytes a river segment ([erosion-and-hydrology.md](../research/erosion-and-hydrology.md)), before any compression. W0a and W2f replace them.
+Estimates [calc], from about 20 bytes a cell and 122 bytes a river segment ([erosion-and-hydrology.md](../research/erosion-and-hydrology.md)), before any compression. W0a and W2g replace them.
 
 | | Shape | Coarse map | One region | Player on a body: coarse map and 9 regions | Every region of a body |
 | --- | --- | --- | --- | --- | --- |
-| Size | 0.5 MB | 8 MB, rivers up to 7 MB more | Up to 1.3 MB | About 27 MB | Up to about 240 MB |
+| Size | 0.5 MB | 8 MB, rivers up to 7 MB more | 0.3 MB, up to 1.3 MB with many rivers | About 27 MB | Up to about 240 MB |
 | 200 bodies | 100 MB | Up to 3 GB | – | – | Far too much: never held |
 
-- **Memory.** A budget for all bodies together, 256 MB on a client [A]. Regions far from every player go first, then the coarse maps of bodies nobody is near. The shape stays.
+- **Memory.** A budget for all bodies together, 256 MB on a client and 1 GB on a Dedicated Server [A]. At 27 MB each that is about 37 players each alone on a body [calc]; players near each other share. W2g tests both cases, and M5 decides for its hundreds of players. Regions far from every player go first, then the coarse maps of bodies nobody is near. The shape stays.
 - **Cache.** The Asset Cache has 2 GiB for everything ([assets.md](assets.md)) and evicts by last use. Bodies get a share of it, 512 MB [A], so that a tour of many bodies cannot push out materials and shaders. Each stage and region is an entry of its own. Anything evicted is generated again, with the same bits.
 - **Several requests.** Ordered by need: the region under a player or landing place, the next regions along the way, the coarse map of the target, shapes, then guesses. A Bake never holds all the pool's threads. A request nobody needs any more is cancelled at its next pause point, and what is finished stays in the cache.
-- **Server and clients.** Only the Recipe and the Generator Version cross the network, and the Session already pins the Version ([networking.md](networking.md)). A Dedicated Server bakes the coarse map of each body with a player on it and the regions around each player, about 27 MB for one player on one body. It draws nothing, so it needs no shape tier and no Visual Output. A client bakes what it sees and where it stands. Whoever is later waits: an entity on ground the Authority has not finished stays pending, as for collision today.
+- **Server and clients.** Only the Recipe and the Generator Version cross the network, and the Session already pins the Version ([networking.md](networking.md)). A Dedicated Server bakes the coarse map of each body with a player on it and the regions around each player, about 27 MB for one player on one body. It draws nothing, so it needs no Visual Output, and the shape tier only if the coarse map starts from it. A client bakes what it sees and where it stands. Whoever is later waits: an entity on ground the Authority has not finished stays pending, as [physics.md](physics.md) plans for collision.
 
 ## Which bodies
 
@@ -93,7 +102,7 @@ One hand-picked body proves little. A **Seed corpus** runs every stage over many
 - the Bake ends, throws nothing, and has a bounded number of steps;
 - heights are finite and inside `Bounds`; the ocean share is what was asked, or `Unmet`;
 - every river falls and ends in a sea or lake; no lake stands above its banks;
-- neighbouring regions agree along their edges; the order of regions does not matter;
+- neighbouring regions agree in height and slope along their edges; the order of regions does not matter;
 - time and memory stay under a fixed multiple of the median.
 
 Seeds that once failed stay in the corpus. New Seeds come from the commit's hash, so nobody picks them, and a failure names its Seed.
