@@ -121,7 +121,8 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
     // forest is at full density, so three
     // Frames there also count at most 8 million triangles and 2,000 indirect commands, shadows included. The counts
     // do not depend on the window's size: Detail Levels and the grass's thinning go by angle, and a smaller Hi-Z
-    // pyramid only hides less.
+    // pyramid only hides less. It first jumps out of the forest before anything settled, 2,700 m east of the Meadow stop,
+    // where no placed Node holds most of the forest's variants: --settle still ends there (#314).
     [Fact]
     public void Play_reaches_the_forest_and_keeps_to_the_draw_counts()
     {
@@ -135,6 +136,7 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
         string[] args =
         [
             "--expect-focus", "Play", "--press", "Key/Enter",
+            "--stop", "meadow", "--face", "90", "--advance", "2700", "--settle",
             "--stop", "edge", "--settle", "--screenshot", edge,
             "--stop", "interior", "--advance", "50", "--settle", "--screenshot", inside,
             "--quit",
@@ -319,16 +321,23 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
     }
 
     // Moves the fake clock one step at the end of every Frame, after the morning and the renderer have used it, except
-    // while a step waits on streaming: those Frames depend on the machine, so they spend none of the --timeout.
+    // while a step waits on streaming: those Frames depend on the machine, so they spend none of the --timeout. A wait
+    // longer than MostWaiting of real time is taken as one that never ends: time then moves, so --timeout fails the run
+    // instead of the test hanging. A guard only: no result depends on it.
     private sealed class FixedStep(FakeTimeProvider time) : Feature, IFrameSystem
     {
+        private static readonly TimeSpan MostWaiting = TimeSpan.FromMinutes(5);
+
+        private long? _waitingSince;
+
         public override string UseCall => "Use(new FixedStep(time))";
 
         public override ProcessRoles Roles => ProcessRoles.Client;
 
         public void Frame(in FrameContext frame)
         {
-            if (!frame.Game.ScriptedRun.IsWaiting)
+            _waitingSince = frame.Game.ScriptedRun.IsWaiting ? _waitingSince ?? TimeProvider.System.GetTimestamp() : null;
+            if (_waitingSince is not { } since || TimeProvider.System.GetElapsedTime(since) > MostWaiting)
             {
                 time.Advance(Step);
             }

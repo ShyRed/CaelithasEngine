@@ -90,6 +90,7 @@ internal sealed class ForestAssets : IDisposable
     private int _frames;
     private bool _nearPlaced;
     private int _built;
+    private double3 _eye;
 
     public ForestAssets(Renderer renderer, AssetCache cache, GenerationPool pool, ForestRecipe recipe, CpuScatterLayers layers, double nearReach, TimeProvider time)
     {
@@ -219,8 +220,11 @@ internal sealed class ForestAssets : IDisposable
     // Each CPU layer's crown at scale 1: the trees' mean from their Recipes, none for shrubs and rocks.
     public CanopyShape[] Canopy { get; }
 
-    // Whether every variant has its own mesh, every material its fine maps with each texture whole, and every
-    // Impostor is settled: the Assets' part of the forest's Settled.
+    // Whether every variant has its own mesh and every material its fine maps, and what the placed Nodes hold is whole:
+    // each held variant resident with its Impostor settled and its textures at level 0, and the grass's cards. The
+    // renderer streams textures and starts bakes only for what a placed Node holds, so a variant never held, or left
+    // behind half streamed, as by a jump out of the forest, stays so until a Node holds it and must not count (#314). A
+    // bake already queued for one still runs. The Assets' part of the forest's Settled.
     public bool IsSettled
     {
         get
@@ -230,17 +234,36 @@ internal sealed class ForestAssets : IDisposable
                 return false;
             }
 
-            foreach (var variant in _variants)
+            foreach (var slot in _slots)
             {
-                if (variant.Mesh is { IsImpostorSettled: false } or { IsResident: false })
+                if (!slot.IsFine)
                 {
                     return false;
                 }
             }
 
-            foreach (var slot in _slots)
+            if (!Whole(_cards.Textures))
             {
-                if (!slot.IsFine || !Whole(slot.Textures))
+                return false;
+            }
+
+            // Asked of the layers now, not taken from the last Prioritise: a Node placed since may hold more variants. Only
+            // while a variant is open, so a forest whose variants are all whole never walks its Nodes here.
+            var asked = false;
+            for (var v = 0; v < _variants.Length; v++)
+            {
+                if (IsWhole(_variants[v]))
+                {
+                    continue;
+                }
+
+                if (!asked)
+                {
+                    _layers.Wanted(_eye, _wanted);
+                    asked = true;
+                }
+
+                if (_wanted[v] > 0)
                 {
                     return false;
                 }
@@ -261,6 +284,7 @@ internal sealed class ForestAssets : IDisposable
     {
         _scheduler.Integrate();
         _nearPlaced = nearPlaced;
+        _eye = eye;
         if (++_frames % PriorityFrames == 0 && (_layers.Nodes > 0 || nearPlaced))
         {
             Prioritise(eye);
@@ -529,6 +553,25 @@ internal sealed class ForestAssets : IDisposable
         foreach (var texture in textures)
         {
             if (!texture.IsResident)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    // Whether a variant's mesh is on the GPU with its Impostor settled and its materials' textures whole.
+    private static bool IsWhole(Variant variant)
+    {
+        if (variant.Mesh is not { IsImpostorSettled: true, IsResident: true })
+        {
+            return false;
+        }
+
+        foreach (var slot in variant.Materials)
+        {
+            if (slot is not null && !Whole(slot.Textures))
             {
                 return false;
             }
