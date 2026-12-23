@@ -42,6 +42,7 @@ Rules:
 - **Build once.** Tests run with `--no-build` on the build output, and packs come from the tested build.
 - **Native code passes the same bar as C#** ([native-code.md](native-code.md)): warnings as errors on our sources only, sanitizers, clang-tidy, CodeQL. The native jobs find every `src/*/native/CMakeLists.txt`, so a new native package is gated from its first PR. Their tools are pinned: clang-format and clang-tidy by version and hash in `.github/native-tools/requirements.txt`; the compilers are the runner image's.
 - **Pin actions by commit SHA** with the version in a comment. Least-privilege `permissions` per job. `concurrency` cancels superseded PR runs.
+- **apt packages** install through [apt-install.sh](../../.github/scripts/apt-install.sh): timed downloads, retried from another mirror (#360).
 - **Fuzzing tools are an accepted supply-chain risk.** AFL++ comes unpinned from the runner's apt archive, SharpFuzz pinned in `dotnet-tools.json`; both run only in the `fuzz` job, with read-only `permissions`, and nothing they produce ships.
 - **NuGet audit warnings stay warnings in normal builds** and fail only in the nightly audit job. Otherwise one new advisory would turn every PR red at once.
 - **Trusted Publishing setup** is one-time and manual: a nuget.org policy naming this repository, `release.yml` and the `release` environment, plus a `NUGET_USER` repository variable. The steps are at the top of `release.yml`.
