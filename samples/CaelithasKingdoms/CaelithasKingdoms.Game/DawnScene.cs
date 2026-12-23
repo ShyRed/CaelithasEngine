@@ -212,7 +212,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         _startHeading = Horizontal(world.Point, 0, moonrise.Azimuth);
         _walker = new GroundCamera(world.Ground, centre, _startDirection, _startHeading) { Pitch = StartPitch };
         _walker.Camera.VerticalFieldOfView = FieldOfView;
-        _ground = _walker.GroundHeight;
+        _ground = _walker.StandHeight;
         _view = renderer.AddView(_walker.Camera);
         ApplyGraphics();
 
@@ -381,7 +381,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         {
             _forest?.Dispose();
             var centre = new UniversePosition(_body, default);
-            _forest = new Forest(renderer, _game.Assets.Cache, _game.Generation, _walker!.Surface, centre, ForestRecipe.Sample, quality, FieldOfView, _game.Time);
+            _forest = new Forest(
+                renderer, _game.Assets.Cache, _game.Generation, _walker!.Surface, centre, ForestRecipe.Sample, quality, FieldOfView, _game.Time,
+                _game.Logging.CreateLogger("CaelithasKingdoms.Forest"));
             PlacedQuality = quality;
             if (_terrain is { Material: { } material } terrain)
             {
@@ -471,6 +473,11 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         }
 
         Move(stop.Metres);
+        if (stop.Look is { } look)
+        {
+            Face(look);
+        }
+
         (_velocity, _turn, _warp, _fraction, _logRate) = (default, default, false, 0, Math.Log(DefaultRate));
         _now = _world!.Plan.Sunrise.Microseconds + (CameraStop.MinutesAfterSunrise * Minute);
         UpdateSky();
@@ -494,7 +501,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         _view!.Camera = walker.Camera;
         _view.Cut();
         (_velocity, _turn, _ground, _now, _fraction, _logRate, _warp) = (mark.Velocity, mark.Turn, mark.Ground, mark.Now, mark.Fraction, mark.LogRate, mark.Warp);
-        walker.EyeHeight = Math.Max(0.5, EyeHeight + _ground - walker.GroundHeight);
+        walker.EyeHeight = Math.Max(0.5, EyeHeight + _ground - walker.StandHeight);
         UpdateSky();
     }
 
@@ -503,7 +510,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     {
         var walker = _walker!;
         walker.Walk(metres, 0);
-        _ground = walker.GroundHeight;
+        _ground = walker.StandHeight;
         walker.EyeHeight = EyeHeight;
     }
 
@@ -567,9 +574,10 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             walker.Walk(_velocity.Y * seconds, _velocity.X * seconds);
         }
 
-        // The eye follows the ground's height with a time constant, never below half a metre over it.
-        _ground += (walker.GroundHeight - _ground) * (1 - Math.Exp(-seconds / GroundEase));
-        walker.EyeHeight = Math.Max(0.5, EyeHeight + _ground - walker.GroundHeight);
+        // The eye follows the height of the ground, or of the sea where that is higher, with a time constant, never below
+        // half a metre over it.
+        _ground += (walker.StandHeight - _ground) * (1 - Math.Exp(-seconds / GroundEase));
+        walker.EyeHeight = Math.Max(0.5, EyeHeight + _ground - walker.StandHeight);
     }
 
     // The player's feet on the grass as one Grass Contact, until M4's characters press with their own: still while the
@@ -577,7 +585,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private void PressGrass(bool walks)
     {
         var walker = _walker!;
-        var feet = walker.Direction * (walker.Surface.Radius + walker.GroundHeight);
+        var feet = walker.Direction * (walker.Surface.Radius + walker.StandHeight);
         var velocity = walks ? (walker.Heading * _velocity.Y) + (Cross(walker.Heading, walker.Direction) * _velocity.X) : default;
         _game.Rendering.GrassContacts.TryAdd(new GrassContact(new UniversePosition(_body, feet), velocity, FeetRadius));
     }

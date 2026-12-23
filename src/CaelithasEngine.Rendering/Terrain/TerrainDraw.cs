@@ -68,6 +68,9 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     private long _frame;
     private int _recordCount;
 
+    // The Views times the terrains: one batch each of ground, then of liquid once any terrain may have some.
+    private int _placed;
+
     // The sun's casters: each terrain's resident Nodes the first View selected, in view or not, with their bounds in
     // body axes; then the records each cascade drawn this Frame keeps, a run per cascade and terrain, after the ring's
     // own contents.
@@ -152,10 +155,11 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         CreateDrawPipelines(cache);
         _caster = CreateCaster(cache);
 
-        // The Views' grid, then the cascades' coarser one after it in the same buffer.
-        ushort[] indices = [.. GridIndices(1), .. GridIndices(CasterStep)];
+        // The Views' grid, then the cascades' coarser one after it in the same buffer, then the drowned Nodes' liquid's.
+        ushort[] indices = [.. GridIndices(1), .. GridIndices(CasterStep), .. GridIndices(DrownedStep)];
         IndexCount = GridIndices(1).Length;
-        CasterIndexCount = indices.Length - IndexCount;
+        CasterIndexCount = GridIndices(CasterStep).Length;
+        DrownedIndexCount = indices.Length - IndexCount - CasterIndexCount;
         var bufferInfo = new VkBufferCreateInfo { Size = (Brutal.ByteSize64)(indices.Length * sizeof(ushort)), Usage = VkBufferUsageFlags.IndexBufferBit, SharingMode = VkSharingMode.Exclusive };
         var allocation = new VmaAllocationCreateInfo
         {
@@ -231,9 +235,10 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
 
     // Before the Frame acquires its image: streams every terrain and works out each View's drawn Nodes. frame: the
     // Views pass's Frame count, which the material table keys its once-per-Frame updates by. Per View, whether it has a
-    // last Frame and its camera then (ViewPass.Follows), for the terrain's motion.
+    // last Frame and its camera then (ViewPass.Follows), for the terrain's motion. seconds: the wind's clock, which the
+    // liquid's ripples run by.
     [HotPath]
-    public void Prepare(int2 target, long frame, ReadOnlySpan<bool> follows, ReadOnlySpan<CameraView> lastCameras)
+    public void Prepare(int2 target, long frame, double seconds, ReadOnlySpan<bool> follows, ReadOnlySpan<CameraView> lastCameras)
     {
         var terrains = _content.Terrains;
         var views = _content.Views;
@@ -241,8 +246,10 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         _recordCount = 0;
         _casterCount = 0;
         _shadowCount = 0;
-        _batchCount = views.Count * terrains.Count;
+        _placed = views.Count * terrains.Count;
+        _batchCount = _placed * (AnyWet(terrains) ? BatchKinds : 1);
         _frame = frame;
+        _seconds = seconds;
         if (_batches.Length < _batchCount)
         {
             GrowBatches(_batchCount);
@@ -277,6 +284,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                 batch = default;
                 _motion[index] = default;
                 _looks[index] = default;
+                ClearWater(index);
                 if (draw)
                 {
                     batch = Prepare(terrain, views[v], target, textured, layers, sward, index, (uint)(((v * _words) + _wordBase[t]) * 32), follows[v], lastCameras[v]);
@@ -325,6 +333,11 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         }
 
         _commandTemplate.AsSpan(0, _batchCount * 2).Fill(new DrawCommand { IndexCount = (uint)IndexCount });
+        if (_batchCount > _placed)
+        {
+            _commandTemplate.AsSpan(4 * _placed, 2 * _placed).Fill(new DrawCommand { IndexCount = (uint)DrownedIndexCount, FirstIndex = (uint)(IndexCount + CasterIndexCount) });
+        }
+
         _records.AsSpan(0, _recordCount).CopyTo(new Span<NodeRecord>(ring.Mapped, _recordCount));
         _culls.AsSpan(0, _recordCount).CopyTo(new Span<NodeCull>(ring.Mapped + layout.Culls, _recordCount));
         _commandTemplate.AsSpan(0, _batchCount * 2).CopyTo(new Span<DrawCommand>(ring.Mapped + layout.Commands, _batchCount * 2));
@@ -616,6 +629,11 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         _gpu.Allocator.DestroyBuffer(_indices, _indexMemory);
         ref var table = ref _device.PInvoke;
         DestroyDrawPipelines();
+        foreach (var module in _waterModules)
+        {
+            table.vkDestroyShaderModule.Invoke(_device.Handle, module, null);
+        }
+
         table.vkDestroyPipeline.Invoke(_device.Handle, _caster, null);
         table.vkDestroyPipelineLayout.Invoke(_device.Handle, _layout, null);
         table.vkDestroyDescriptorSetLayout.Invoke(_device.Handle, _shadowSetLayout, null);
@@ -663,6 +681,11 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         var first = _recordCount;
         foreach (var node in drawn)
         {
+            if (!node.Ground)
+            {
+                continue;
+            }
+
             _culls[_recordCount] = new NodeCull
             {
                 Sphere = eye.Cull(node.Bounds),
@@ -672,6 +695,8 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             };
             _records[_recordCount++] = RecordOf(node, detail, surface, layers, sward, batch % _terrains);
         }
+
+        var ground = _recordCount - first;
 
         // The first View's batches come first: its whole selection casts the sun's shadows, culled per cascade later.
         if (batch < _terrains)
@@ -703,7 +728,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         var origin = TextureOrigin(eye.Position, repeatsPerMetre);
         _looks[batch] = textured ? TerrainLook.Of(terrain.Material?.FarField, eye.Position) : default;
         _motion[batch] = MotionOf(terrain, batch / _terrains, axes, eye.Position, follows, last);
-        return new Batch(
+        var prepared = new Batch(
             new DrawConstants
             {
                 Model0 = new float4(axes.Row0, (float)surface.Radius),
@@ -716,7 +741,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                 PoolLow = terrain.Pool.LowAddress,
             },
             first,
-            _recordCount - first,
+            ground,
             terrain.Wireframe,
             textured,
             textured && terrain.Material?.FarField is not null,
@@ -724,14 +749,20 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             size,
             HiZ.Levels(size),
             terrain);
+        if (terrain.Pool.DepthAddress != 0 && terrain.LiquidVisible)
+        {
+            PrepareWater(terrain, prepared, drawn, eye, detail, layers, sward, batch, firstBit + (uint)(((terrain.Options.PoolSlots + 31) / 32) * 32));
+        }
+
+        return prepared;
     }
 
     // Every terrain's last Frame in every View, View by View, which the Views' constants name (terrain.slang's
     // TerrainMotion); a terrain not drawn in a View has none.
-    internal ReadOnlySpan<TerrainMotion> Motion => _motion.AsSpan(0, _batchCount);
+    internal ReadOnlySpan<TerrainMotion> Motion => _motion.AsSpan(0, _placed);
 
     // Every terrain's far field in every View, in Motion's order (terrain.slang's TerrainLook).
-    internal ReadOnlySpan<TerrainLook> Looks => _looks.AsSpan(0, _batchCount);
+    internal ReadOnlySpan<TerrainLook> Looks => _looks.AsSpan(0, _placed);
 
     // The terrains Prepare drew for, which every View has a TerrainMotion each of.
     internal int TerrainCount => _terrains;
@@ -836,6 +867,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         _batches = new Batch[batches * 2];
         _motion = new TerrainMotion[batches * 2];
         _looks = new TerrainLook[batches * 2];
+        _waters = new TerrainWater[batches * 2];
     }
 
     private void GrowSources(int terrains)
@@ -917,6 +949,10 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         DestroyDrawPipelines();
         _samples = samples;
         CreateDrawPipelines(cache);
+        if (HasWater)
+        {
+            CreateWaterPipelines(cache);
+        }
     }
 
     private static int PipelineOf(ShadingPreset preset, in Batch batch, bool prepass)
@@ -961,6 +997,8 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             table.vkDestroyPipeline.Invoke(_device.Handle, _pipelines[i], null);
             _pipelines[i] = default;
         }
+
+        DestroyWaterPipelines();
     }
 
     // A pipeline into the Views' targets: the depth pre-pass's into the thin G-buffer, writing depth and setting the

@@ -512,6 +512,11 @@ void skyAmbientMain(uint3 thread : SV_GroupThreadID)
     light.sh[0].w = clamp(dot(safe(open), float3(0.2126, 0.7152, 0.0722)), 0.0, a.sun.z);
     light.ground = float4(safe(ground), 1.0);
     light.horizon = float4(Pi - beta, beta, float(view), float(SkyMips - 1));
+    for (uint k = 0; k < SkyBands * 3; k++)
+    {
+        light.clouds[k] = float4(0.0); // the clouds pass adds them
+    }
+
     ambientOut[view] = light;
 }
 

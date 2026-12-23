@@ -44,6 +44,10 @@ public readonly record struct DetailView(
     /// <summary>The default <see cref="MinReach"/>: one Node side.</summary>
     public const double DefaultMinReach = 1;
 
+    /// <summary>Whether Nodes are judged by their ground alone, as for a renderer that doesn't draw the liquid. False by
+    /// default: by the higher of ground and liquid, unless the camera is under the liquid.</summary>
+    public bool IgnoresLiquid { get; init; }
+
     /// <summary>A perspective camera's view.</summary>
     /// <param name="camera">The camera in the body-fixed frame, in metres from the body's centre.</param>
     /// <param name="viewportHeight">The viewport's height in pixels.</param>
@@ -91,8 +95,9 @@ public readonly record struct DetailView(
     /// <see cref="PixelError"/> at the camera's height over the ground below it, but at least <see cref="ContactLevel"/>
     /// and at most <see cref="MaxLevel"/>.
     /// </summary>
-    /// <remarks>The height is measured along the ground's normal there, so a slope under the camera counts as nearer.
-    /// One <see cref="ISurface.Sample"/>.</remarks>
+    /// <remarks>The height is measured along the ground's normal there, so a slope under the camera counts as nearer;
+    /// over liquid it is measured to the liquid's surface, unless the view <see cref="IgnoresLiquid"/>. One
+    /// <see cref="ISurface.Sample"/> and one <see cref="ISurface.SampleLiquid"/>.</remarks>
     public int FinestLevel(ISurface surface)
     {
         ArgumentNullException.ThrowIfNull(surface);
@@ -105,7 +110,16 @@ public readonly record struct DetailView(
         var up = Camera * (1 / length);
         var ground = surface.Sample(up);
         var lean = (ground.Normal.X * up.X) + (ground.Normal.Y * up.Y) + (ground.Normal.Z * up.Z);
-        var clearance = (length - surface.Radius - ground.Height) * lean;
+        var height = length - surface.Radius;
+        var clearance = (height - ground.Height) * lean;
+
+        // Over liquid the camera stands above its surface, which is level.
+        var liquid = IgnoresLiquid ? double.NegativeInfinity : surface.SampleLiquid(up).Level;
+        if (liquid > ground.Height && height > liquid)
+        {
+            clearance = height - liquid;
+        }
+
         var level = Math.Clamp(ContactLevel, 0, MaxLevel);
         while (level < MaxLevel && !(surface.LevelError(level) * ProjectionScale <= PixelError * clearance))
         {

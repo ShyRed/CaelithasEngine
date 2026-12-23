@@ -38,7 +38,7 @@ public sealed class TerrainGenerator : Generator<TerrainRecipe, TerrainSurface>
     /// <see cref="MaxOctaves"/> octaves or a finest cell finer than <see cref="MaxCellsPerRadius"/> allows; the
     /// heights could reach half the radius; or, with a liquid, the sea level is not closer to 0 than half the radius, or
     /// the liquid's density, viscosity or freezing point is not positive, its refractive index is below 1 or its
-    /// absorption is negative.</exception>
+    /// absorption or back-scatter is negative.</exception>
     public override TerrainSurface Generate(in TerrainRecipe recipe, in GenContext context)
     {
         if (!(recipe.Radius >= MinRadius && recipe.Radius <= MaxRadius))
@@ -73,16 +73,18 @@ public sealed class TerrainGenerator : Generator<TerrainRecipe, TerrainSurface>
 
     private static void CheckLiquid(LiquidKind liquid)
     {
-        var absorption = liquid.Absorption;
+        var (absorption, backscatter) = (liquid.Absorption, liquid.Backscatter);
         if (!(IsPositive(liquid.Density) && IsPositive(liquid.Viscosity) && IsPositive(liquid.FreezingPoint)
             && double.IsFinite(liquid.RefractiveIndex) && liquid.RefractiveIndex >= 1
-            && double.IsFinite(absorption.X) && double.IsFinite(absorption.Y) && double.IsFinite(absorption.Z)
-            && absorption.X >= 0 && absorption.Y >= 0 && absorption.Z >= 0))
+            && IsShare(absorption.X) && IsShare(absorption.Y) && IsShare(absorption.Z)
+            && IsShare(backscatter.X) && IsShare(backscatter.Y) && IsShare(backscatter.Z)))
         {
-            throw new ArgumentOutOfRangeException(nameof(liquid), liquid, "Expected finite values: a positive density, viscosity and freezing point, a refractive index of at least 1, and no negative absorption.");
+            throw new ArgumentOutOfRangeException(nameof(liquid), liquid, "Expected finite values: a positive density, viscosity and freezing point, a refractive index of at least 1, and no negative absorption or back-scatter.");
         }
 
         static bool IsPositive(double value) => double.IsFinite(value) && value > 0;
+
+        static bool IsShare(double value) => double.IsFinite(value) && value >= 0;
     }
 
     private static void CheckLayer(double radius, double wavelength, int octaves, double height)

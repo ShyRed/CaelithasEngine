@@ -99,7 +99,7 @@ The liquid part of a Surface: at every direction the level it stands at, its Liq
 _Avoid_: water level (alone), sea (that is one case)
 
 **Liquid Kind**:
-What a body's liquid layer is made of, with the density, viscosity, refractive index, absorption and freezing point that buoyancy, waves and drawing read: water, and later methane or lava.
+What a body's liquid layer is made of, with the density, viscosity, refractive index, absorption, back-scatter and freezing point that buoyancy, waves and drawing read: water, and later methane or lava.
 _Avoid_: water type, fluid
 
 **Climate**:

@@ -8,6 +8,7 @@ using CaelithasEngine.Rendering;
 using CaelithasEngine.Rendering.Views;
 using CaelithasEngine.Universe;
 using CaelithasEngine.Universe.Surfaces;
+using Microsoft.Extensions.Logging;
 
 namespace CaelithasKingdoms.Game;
 
@@ -45,8 +46,9 @@ internal sealed class Forest : IDisposable
     private double3 _eye;
     private bool _nearPlaced;
 
-    // verticalFieldOfView: the camera's, in radians, which sets how far trees draw as meshes (MeshReach).
-    public Forest(Renderer renderer, AssetCache cache, GenerationPool pool, ISurface ground, UniversePosition centre, ForestRecipe recipe, QualityLevel quality, double verticalFieldOfView, TimeProvider time)
+    // verticalFieldOfView: the camera's, in radians, which sets how far trees draw as meshes (MeshReach). logger: hears of
+    // the Assets' Generators that failed.
+    public Forest(Renderer renderer, AssetCache cache, GenerationPool pool, ISurface ground, UniversePosition centre, ForestRecipe recipe, QualityLevel quality, double verticalFieldOfView, TimeProvider time, ILogger logger)
     {
         _time = time;
         _focal = 1 / Math.Tan(verticalFieldOfView / 2);
@@ -62,7 +64,7 @@ internal sealed class Forest : IDisposable
         _treeScale = _scatter.Recipe.Layers[ForestRecipe.TreeLayer].MaxScale;
         _nodeSlack = NodeSide(ground, _scatter) * 0.75;
         _layers = renderer.AddScatter(_scatter, centre, Variants(recipe));
-        _assets = new ForestAssets(renderer, cache, pool, recipe, _layers, ScatterReach(ground, _scatter, quality.Grass), time);
+        _assets = new ForestAssets(renderer, cache, pool, recipe, _layers, ScatterReach(ground, _scatter, quality.Grass), time, logger);
         _canopy = renderer.AddCanopy(centre, _assets.Canopy);
         _drop = Drop;
         _place = Place;

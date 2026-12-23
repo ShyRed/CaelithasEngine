@@ -10,7 +10,7 @@ namespace CaelithasEngine.Universe.Surfaces;
 /// <summary>Takes built Surface Chunks on the owner thread, such as a renderer that uploads them.</summary>
 public interface ISurfaceChunkSink
 {
-    /// <summary>Takes in one built Surface Chunk. Copy what is needed: the buffer is reused once this returns.</summary>
+    /// <summary>Takes in one built Surface Chunk, its liquid included (<see cref="SurfaceChunk.Liquid"/>). Copy what is needed: the buffer is reused once this returns.</summary>
     void Integrate(SurfaceChunk chunk);
 }
 
@@ -321,6 +321,7 @@ public sealed partial class SurfaceChunkScheduler : IDisposable
             try
             {
                 surface.Build(Node, Chunk);
+                Chunk.BuildLiquid(surface);
             }
             catch (Exception exception)
             {

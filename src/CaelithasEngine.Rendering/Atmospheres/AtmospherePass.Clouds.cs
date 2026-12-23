@@ -223,7 +223,7 @@ internal sealed unsafe partial class AtmospherePass
 
         _sunThrough = CreateCloudRing(MaxViews * sizeof(float), mapped: false);
         _shadowJobs = CreateCloudRing(Swapchain.FramesInFlight * MostShadowJobs * sizeof(ShadowJob), mapped: true);
-        _skySamples = CreateCloudRing(MaxViews * SkyDirections * 16, mapped: false);
+        _skySamples = CreateCloudRing(2 * MaxViews * SkyDirections * 16, mapped: false);
         _cloudShadow = CreateImage(CloudFormat, CloudShadowSide, CloudShadowSide);
         CreateCloudBuffers(new int2(1, 1), 1);
     }
@@ -378,7 +378,7 @@ internal sealed unsafe partial class AtmospherePass
         var buffers = stackalloc VkDescriptorBufferInfo[3];
         buffers[0] = new VkDescriptorBufferInfo { Buffer = _sunThrough.Buffer, Range = (Brutal.ByteSize64)(MaxViews * sizeof(float)) };
         buffers[1] = new VkDescriptorBufferInfo { Buffer = _shadowJobs.Buffer, Range = (Brutal.ByteSize64)(Swapchain.FramesInFlight * MostShadowJobs * sizeof(ShadowJob)) };
-        buffers[2] = new VkDescriptorBufferInfo { Buffer = _skySamples.Buffer, Range = (Brutal.ByteSize64)(MaxViews * SkyDirections * 16) };
+        buffers[2] = new VkDescriptorBufferInfo { Buffer = _skySamples.Buffer, Range = (Brutal.ByteSize64)(2 * MaxViews * SkyDirections * 16) };
         var writes = stackalloc VkWriteDescriptorSet[CloudBindingCount];
         for (var i = 0; i < CloudBindingCount; i++)
         {

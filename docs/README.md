@@ -1,6 +1,6 @@
 # Docs
 
-Every design doc, by area. Status lines at the top of each doc say what is designed and what is built.
+Every design doc, by area, then the indexes of decisions, analyzer rules, plans and research. Status lines at the top of each doc say what is designed and what is built.
 
 | Doc | Covers |
 | --- | --- |
@@ -41,7 +41,7 @@ Every design doc, by area. Status lines at the top of each doc say what is desig
 | [design/gpu-workarounds.md](design/gpu-workarounds.md) | Every GPU driver, vendor and software-renderer quirk the engine works around or knows of: cause, workaround, the test that guards it and on which GPU, when to remove it |
 | [design/rendering.md](design/rendering.md) | Vulkan baseline, render graph, Views, GPU-driven culling, streaming, shaders, HDR, VR |
 | [design/rendering-scene.md](design/rendering-scene.md) | Detail Levels and Impostors, Scatter, materials, Shading Presets, lighting, Surfaces, water, Atmosphere and Sky Objects (split out of rendering.md) |
-| [design/water.md](design/water.md) | Oceans, lakes, rivers and underwater, from the body's liquid layer; not built (split out of rendering.md) |
+| [design/water.md](design/water.md) | The liquid layer and the drawn sea (built); waves, lakes, rivers and underwater (not built) (split out of rendering.md) |
 | [design/particles.md](design/particles.md) | GPU particles: closed-form rain and snow, the stateful pool, the Gameplay boundary, fixed modules, lighting and order, rain occlusion, budgets, the slice order; not built |
 | [design/depth-prepass.md](design/depth-prepass.md) | The depth pre-pass: the thin G-buffer, `EQUAL` shading, cut-outs and MSAA, position invariance, its known limits (split out of views-and-depth.md) |
 | [design/gpu-culling.md](design/gpu-culling.md) | Instance records and cull phases, the pass order per View, visibility bits, the Hi-Z pyramid and occlusion test, the Fade Band (split out of rendering.md) |
@@ -89,27 +89,5 @@ Every design doc, by area. Status lines at the top of each doc say what is desig
 
 - [adr/](adr/): decisions that are hard to reverse, one per file.
 - [analyzers/](analyzers/): one page per analyzer rule (`CE0002`, `CE0003`, `CE0005`, `CE0007`, `CE0008`), each with a bad and a good snippet.
-- [plans/m0-foundations.md](plans/m0-foundations.md): the plan for milestone M0, its exit criterion and the slice table.
-- [plans/m0-slices.md](plans/m0-slices.md) and [plans/m0-slices-tick-loop-and-tools.md](plans/m0-slices-tick-loop-and-tools.md): each M0 slice in detail, with what it measured.
-- [plans/m1-first-light.md](plans/m1-first-light.md): the plan for milestone M1, its exit criterion and the slice table, and what research changed.
-- [plans/m1-slices.md](plans/m1-slices.md), [plans/m1-slices-rendering-and-ui.md](plans/m1-slices-rendering-and-ui.md), [plans/m1-slices-ui-kit.md](plans/m1-slices-ui-kit.md) and [plans/m1-slices-ui-and-sample.md](plans/m1-slices-ui-and-sample.md): each M1 slice in detail, with what it must research first.
-- [plans/m2-a-world-to-stand-on.md](plans/m2-a-world-to-stand-on.md): the plan for milestone M2, its exit criterion and the slice table, and what research changed.
-- [plans/m2-slices.md](plans/m2-slices.md), [plans/m2-slices-universe.md](plans/m2-slices-universe.md), [plans/m2-slices-assets.md](plans/m2-slices-assets.md), [plans/m2-slices-import.md](plans/m2-slices-import.md), [plans/m2-slices-rendering.md](plans/m2-slices-rendering.md) and [plans/m2-slices-sky.md](plans/m2-slices-sky.md): each M2 slice in detail, with what it must research first.
-- [plans/m3-procedural-core.md](plans/m3-procedural-core.md): the plan for milestone M3, its exit criterion and the slice table, and what research changed.
-- [plans/m3-slices.md](plans/m3-slices.md), [plans/m3-slices-content.md](plans/m3-slices-content.md), [plans/m3-slices-rendering.md](plans/m3-slices-rendering.md) (its results in [plans/m3-results-rendering.md](plans/m3-results-rendering.md), [plans/m3-results-materials.md](plans/m3-results-materials.md) and [plans/m3-results-foliage.md](plans/m3-results-foliage.md)) and [plans/m3-slices-forest.md](plans/m3-slices-forest.md) (its results in [plans/m3-results-forest.md](plans/m3-results-forest.md), [plans/m3-results-light.md](plans/m3-results-light.md) and [plans/m3-results-sample.md](plans/m3-results-sample.md)): each M3 slice in detail, with what it must research first.
-- [plans/nature-foundation.md](plans/nature-foundation.md): the plan for the nature foundation phase between M3 and M4 (pre-pass, TAA, determinism boundary, budget, generated leaves and bark, grass, tree growth, terrain, shadows, clouds), its exit criterion and session table; its lanes, start order, shared files, the maintainer's decisions and what it absorbs in [plans/nature-foundation-order.md](plans/nature-foundation-order.md).
-- [plans/nature-results-core.md](plans/nature-results-core.md): what the nature foundation's rendering core sessions built and measured, N1a to N2b.
-- [plans/nature-results-core-2.md](plans/nature-results-core-2.md): the rendering core sessions' results continued, from N2c on.
-- [plans/nature-results-baseline.md](plans/nature-results-baseline.md): N4a's budget baseline: per-pass numbers at High 67% on the RTX 5090 and the laptop, the tripwires, start-up, and Low on the AMD integrated GPU.
-- [plans/nature-results-content.md](plans/nature-results-content.md): what the nature foundation's content sessions (N3 and N5) built and measured.
-- [plans/nature-results-progressive.md](plans/nature-results-progressive.md): what the nature foundation's progressive-content sessions (PC1, PC2) built and measured.
-- [plans/nature-results-startup.md](plans/nature-results-startup.md): what the slices after PC2 built and measured to draw the first trees sooner after Play.
-- [plans/nature-results-grass.md](plans/nature-results-grass.md): what the nature foundation's grass sessions (N6) built and measured.
-- [plans/nature-results-trees.md](plans/nature-results-trees.md): what the nature foundation's tree sessions (N7) built and measured.
-- [plans/nature-results-shadows.md](plans/nature-results-shadows.md): what the nature foundation's shadow and light sessions (N9) built and measured.
-- [plans/nature-results-sky.md](plans/nature-results-sky.md): what the nature foundation's cloud and sky sessions (N10) built and measured.
-- [plans/nature-results-terrain.md](plans/nature-results-terrain.md): what the nature foundation's terrain look sessions (N8) built and measured.
-- [plans/nature-foundation-sessions.md](plans/nature-foundation-sessions.md): how each session of the phase runs (the loop, conventions, the GPU, visual checkpoints and approval artefacts, ADR 0029's acceptance), its spikes and HDR checks in [plans/nature-foundation-sessions-spikes.md](plans/nature-foundation-sessions-spikes.md), with the session briefs in [plans/nature-foundation-sessions-core.md](plans/nature-foundation-sessions-core.md), [plans/nature-foundation-sessions-content.md](plans/nature-foundation-sessions-content.md), [plans/nature-foundation-sessions-grass.md](plans/nature-foundation-sessions-grass.md) and [plans/nature-foundation-sessions-world.md](plans/nature-foundation-sessions-world.md); what each part builds in [plans/nature-foundation-slices.md](plans/nature-foundation-slices.md); its risks in [plans/nature-foundation-risks.md](plans/nature-foundation-risks.md).
-- [plans/worlds.md](plans/worlds.md): the plan for the Worlds phase between the Nature foundation and M4 (worlds generated during play: the Bake, Climate, rivers, Biomes and drawn water), its exit criterion, budgets and slice table; its lanes, laptop queue, decisions and issues in [plans/worlds-order.md](plans/worlds-order.md), its risks and descope order in [plans/worlds-risks.md](plans/worlds-risks.md).
-- [plans/worlds-sessions-base.md](plans/worlds-sessions-base.md), [plans/worlds-sessions-runtime.md](plans/worlds-sessions-runtime.md) and [plans/worlds-sessions-bake.md](plans/worlds-sessions-bake.md): the session briefs of the Worlds phase's first half; [plans/worlds-slices-later.md](plans/worlds-slices-later.md) and [plans/worlds-slices-end.md](plans/worlds-slices-end.md): its second half, one paragraph a slice.
+- [plans/README.md](plans/README.md): the plan of each milestone and phase, with its slices, session briefs and measured results.
 - [research/README.md](research/README.md): cited research behind the decisions, with one index per milestone or phase.

@@ -1,6 +1,6 @@
 # M3 slices: flora, rocks and Scatter
 
-Status: planned · Slices 7 to 10 of the [M3 plan](m3-procedural-core.md). Other slices: 1a to 6 in [m3-slices.md](m3-slices.md), 11 to 16 in [m3-slices-rendering.md](m3-slices-rendering.md), and 17 to 23 in [m3-slices-forest.md](m3-slices-forest.md). "Research first" names what the slice session researches with the `research` skill before coding, beyond the write-ups in `docs/research/`.
+Status: planned · Slices 7 to 10 of the [M3 plan](m3-procedural-core.md). Other slices: 1a and 1b in [m3-slices.md](m3-slices.md), 2 to 4 in [m3-slices-building-blocks.md](m3-slices-building-blocks.md), 5 and 6 in [m3-slices-materials.md](m3-slices-materials.md), 11 to 16 in [m3-slices-rendering.md](m3-slices-rendering.md), and 17 to 23 in [m3-slices-forest.md](m3-slices-forest.md). "Research first" names what the slice session researches with the `research` skill before coding, beyond the write-ups in `docs/research/`.
 
 All four are headless: they live in `Procedural`, add to `CaelithasEngine.Procedural.Tests`, and register a Preview command (slice 6). Each Generator gets golden hashes per stage on Windows and Linux, a budget test per Detail Level, and a contact sheet of 16 Seeds in its pull request for review.
 

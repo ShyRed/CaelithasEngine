@@ -426,7 +426,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         _preparedViews = views.Count;
         _preparedGroups = groupCount;
         PrepareMultisampling();
-        _content.Terrain?.Prepare(target, _frame, Follows, LastCameras);
+        _content.Terrain?.Prepare(target, _frame, _windSeconds, Follows, LastCameras);
         PrepareShadows(target, groupCount);
         PrepareOcclusion();
         PrepareCanopy();
@@ -894,6 +894,12 @@ internal sealed unsafe partial class ViewPass : IDisposable
             terrain!.Draw(commands, index, address, slot, _shadowMaps.Set(slot), late: false, preset, prepass: true);
         }
 
+        marks?.Mark(commands, slot, ViewStep.EarlySolid);
+        if (nodes && terrain!.HasWater)
+        {
+            terrain.DrawWater(commands, index, address, slot, _shadowMaps.Set(slot), late: false, preset, prepass: true);
+        }
+
         table.vkCmdEndRendering.Invoke(commands);
         if (instances || nodes)
         {
@@ -921,6 +927,12 @@ internal sealed unsafe partial class ViewPass : IDisposable
             if (nodes)
             {
                 terrain!.Draw(commands, index, address, slot, _shadowMaps.Set(slot), late: true, preset, prepass: true);
+            }
+
+            marks?.Mark(commands, slot, ViewStep.LateSolid);
+            if (nodes && terrain!.HasWater)
+            {
+                terrain.DrawWater(commands, index, address, slot, _shadowMaps.Set(slot), late: true, preset, prepass: true);
             }
 
             table.vkCmdEndRendering.Invoke(commands);
@@ -981,6 +993,13 @@ internal sealed unsafe partial class ViewPass : IDisposable
         }
 
         marks?.Mark(commands, slot, ViewStep.SolidShaded);
+        if (nodes && terrain!.HasWater)
+        {
+            terrain.DrawWater(commands, index, address, slot, _shadowMaps.Set(slot), late: false, preset, prepass: false);
+            terrain.DrawWater(commands, index, address, slot, _shadowMaps.Set(slot), late: true, preset, prepass: false);
+            marks?.Mark(commands, slot, ViewStep.WaterShaded);
+        }
+
         if (foliage)
         {
             if (foliageInstances)
@@ -1497,7 +1516,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         public float4 GroundCoverShift;
     }
 
-    // sky-light.slang's AmbientLight, 176 bytes: the Atmosphere's sky-ambient pass writes it on the GPU, or the cull
+    // sky-light.slang's AmbientLight, 320 bytes: the Atmosphere's sky-ambient pass writes it on the GPU, or the cull
     // pass a flat one into the ring when no Atmosphere draws.
     [StructLayout(LayoutKind.Sequential)]
     internal struct AmbientLight
@@ -1505,6 +1524,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         public Harmonics Sh;
         public float4 Ground;
         public float4 Horizon;
+        public Harmonics Clouds;
     }
 
     [System.Runtime.CompilerServices.InlineArray(9)]

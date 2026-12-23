@@ -48,6 +48,16 @@ public sealed class TerrainInstance
     /// <summary>Whether it is drawn at all; streaming pauses while it is not.</summary>
     public bool Visible { get; set; } = true;
 
+    /// <summary>Whether its liquid is drawn where its Surface has any: true by default. Turn it off for a game that draws its
+    /// own water, or none.</summary>
+    /// <remarks>What the liquid is and where it stands come from <see cref="ISurface.SampleLiquid"/>; a Surface without
+    /// any pays nothing.</remarks>
+    public bool LiquidVisible
+    {
+        get => Streamer.LiquidVisible;
+        set => Streamer.LiquidVisible = value;
+    }
+
     /// <summary>The wireframe Debug View: each triangle's edges drawn over the ground. Needs the device's
     /// <c>fillModeNonSolid</c>; without it the ground is drawn as usual.</summary>
     public bool Wireframe { get; set; }

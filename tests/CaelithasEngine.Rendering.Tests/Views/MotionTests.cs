@@ -11,6 +11,8 @@ using CaelithasEngine.Rendering.Graph;
 using CaelithasEngine.Rendering.Materials;
 using CaelithasEngine.Rendering.Swapchains;
 using CaelithasEngine.Rendering.Terrain;
+using CaelithasEngine.Rendering.Tests.Fixtures;
+using CaelithasEngine.Rendering.Tests.Terrain;
 using CaelithasEngine.Rendering.Views;
 using CaelithasEngine.Universe;
 using CaelithasEngine.Universe.Surfaces;
@@ -54,7 +56,8 @@ public sealed class MotionTests : IDisposable
     // under 4x MSAA. For two Seeds of the layout (the meshes' places, turns and sizes, and the wind's direction) and two
     // camera stops, once nothing has moved for two Frames, every texel of the motion target is +0 or -0. In the same
     // scene, the far tree's Impostor moved sideways writes the move at its surface's depths, and a View left alone when
-    // the View before it in the list is removed still writes 0.
+    // the View before it in the list is removed still writes 0. Anime comes last: on lavapipe under validation, creating the
+    // pipelines for a change of MSAA takes 10 s each way, and a multisampled Frame 2 s against 0.1 s (#369).
     [Fact]
     public void A_still_scene_writes_no_motion_across_Seeds_stops_presets_and_a_removed_View_and_a_moved_Impostor_writes_its_surfaces_move()
     {
@@ -66,7 +69,7 @@ public sealed class MotionTests : IDisposable
         var frame = new ReferenceFrames().Root;
         renderer.Light = new DirectionalLight(frame, new double3(-0.5, 0.8, 0.6), new float3(1.4f, 1.35f, 1.3f), 0.2f);
         renderer.Settings = renderer.Settings with { DetailBias = ImpostorBias };
-        var (terrain, groundAt) = AddGround(renderer, frame, radius: 20_000, detailHeight: 3, detailOctaves: 2);
+        var (terrain, groundAt) = AddGround(renderer, frame, radius: 20_000, detailHeight: 3, detailOctaves: 2, sea: -0.3);
 
         var context = new GenContext(new GenScratch(64 << 20));
         var bundle = new TreeGenerator().Generate(TreeSpecies.Broadleaf(Seed.From(3)), context);
@@ -81,7 +84,8 @@ public sealed class MotionTests : IDisposable
             DoubleSided = true,
             Foliage = true,
         };
-        var tree = renderer.CreateMesh(bundle, [bark, leaf]);
+        var tree = renderer.CreateMesh(FixtureContent.WithSmallImpostor(bundle.Mesh), [bark, leaf], VertexKind.Foliage);
+        tree.WindStiffness = bundle.WindStiffness;
         var (cubeVertices, cubeIndices) = ViewTests.Cube();
         var cube = renderer.CreateMesh(cubeVertices, cubeIndices, [new MeshDetailLevel(0, cubeIndices.Length, 0)], new Material { Roughness = 0.5f });
         var box = renderer.AddMesh(cube, new UniversePosition(frame, default));
@@ -177,7 +181,7 @@ public sealed class MotionTests : IDisposable
             return drawn;
         }
 
-        foreach (var (preset, msaa) in ((ShadingPreset, Msaa)[])[(ShadingPreset.Photoreal, Msaa.Off), (ShadingPreset.Anime, Msaa.X4)])
+        void CheckStops(ShadingPreset preset, Msaa msaa)
         {
             renderer.Views[0].ShadingPreset = preset;
             renderer.Settings = renderer.Settings with { Msaa = msaa };
@@ -196,24 +200,22 @@ public sealed class MotionTests : IDisposable
                 }
             }
 
-            // Each vertex path drew: cut-out leaves swaying in the wind, solid bark and cube, terrain, the Impostor, and
+            // Each vertex path drew: cut-out leaves swaying in the wind, solid bark and cube, terrain, a sea, the Impostor, and
             // under Anime the outline hulls.
             var surfaces = string.Join(", ", Enum.GetValues<Surface>().Select(s => $"{s} {seen[(int)s]}"));
             TestContext.Current.TestOutputHelper?.WriteLine($"{preset.Name}, {msaa}: {surfaces}, swaying {swaying}");
             Assert.True(
-                seen[(int)Surface.Solid] > 0 && seen[(int)Surface.Cutout] > 0 && seen[(int)Surface.Terrain] > 0 && seen[(int)Surface.Impostor] > 0 && swaying > 0
+                seen[(int)Surface.Solid] > 0 && seen[(int)Surface.Cutout] > 0 && seen[(int)Surface.Terrain] > 0 && seen[(int)Surface.Water] > 0 && seen[(int)Surface.Impostor] > 0 && swaying > 0
                 && (preset != ShadingPreset.Anime || seen[(int)Surface.Outline] > 0),
                 $"{preset.Name}, {msaa}: a vertex path drew nothing: {surfaces}, swaying {swaying}.");
         }
 
-        var checkedStops = host.Client.FramesRun;
+        CheckStops(ShadingPreset.Photoreal, Msaa.Off);
 
         // The far tree's Impostor moved sideways by Step along the camera's +x, the camera still and looking straight at
         // the Impostor sphere's centre, depth away: each Impostor pixel shows a point of the tree's surface within the
         // sphere, from depth - radius to depth + radius, so its motion is the move reprojected at a depth between those,
         // -Step * Projection.X / (2 z), and none across; every other pixel still holds 0.
-        renderer.Views[0].ShadingPreset = ShadingPreset.Photoreal;
-        renderer.Settings = renderer.Settings with { Msaa = Msaa.Off };
         var card = tree.Impostor!.Sphere;
         var radius = card.W * far.Scale;
         var centre = far.Position.Offset + Rotate(far.Rotation, new double3(card.X, card.Y, card.Z) * far.Scale);
@@ -269,16 +271,24 @@ public sealed class MotionTests : IDisposable
         var (_, insetSize) = inset.Pixels(size);
         Assert.True(insetDrawn > insetSize.X * insetSize.Y / 3, $"The inset View drew only {insetDrawn} of its {insetSize.X * insetSize.Y} pixels.");
 
-        Assert.True(problems.Count == 0, string.Join('\n', problems.Take(30)));
         Allocations.AssertNone(host.Client.RunFrame, runs: 10);
+
+        // The View that is left takes the whole window and the first one's stops, and Lay puts the far tree back.
+        renderer.Views[0].Area = ViewArea.Full;
+        camera = other;
+        CheckStops(ShadingPreset.Anime, Msaa.X4);
+
+        Assert.True(problems.Count == 0, string.Join('\n', problems.Take(30)));
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
         TestContext.Current.TestOutputHelper?.WriteLine(
-            $"Frames: {settled - start} to settle the terrain, {baked - settled} for the maps and Impostor, {checkedStops - baked} for the stops, {host.Client.FramesRun - checkedStops} for the rest");
+            $"Frames: {settled - start} to settle the terrain, {baked - settled} for the maps and Impostor, {host.Client.FramesRun - baked} for the rest");
     }
 
     public const string MovingCamera = "a moving camera and cube";
     public const string SwayingTree = "a swaying tree";
     public const string MorphingTerrain = "morphing terrain Nodes";
+
+    public const string MorphingWater = "a sea over morphing terrain Nodes";
     public const string SlidingRight = "a camera sliding along its +x";
     public const string SlidingUp = "a camera sliding along its +y";
 
@@ -293,6 +303,7 @@ public sealed class MotionTests : IDisposable
     [InlineData(MovingCamera)]
     [InlineData(SwayingTree)]
     [InlineData(MorphingTerrain)]
+    [InlineData(MorphingWater)]
     [InlineData(SlidingRight)]
     [InlineData(SlidingUp)]
     public void The_pre_pass_writes_the_motion_a_CPU_twin_of_the_vertex_shaders_gives(string scene)
@@ -308,7 +319,8 @@ public sealed class MotionTests : IDisposable
         {
             MovingCamera => (MovingCube(host, readbacks, size, frame), 1500, default(float2?)),
             SwayingTree => (Swaying(host, readbacks, size, frame), 300, null),
-            MorphingTerrain => (Morphing(host, readbacks, size, frame), 6000, null),
+            MorphingTerrain => (Morphing(host, readbacks, size, frame, sea: null), 6000, null),
+            MorphingWater => (Morphing(host, readbacks, size, frame, sea: 2), 4000, null),
             _ => Sliding(host, readbacks, size, frame, up: scene == SlidingUp),
         };
 
@@ -317,17 +329,30 @@ public sealed class MotionTests : IDisposable
         var problems = new List<string>();
         var magnitudes = new List<float>();
         var (empty, morphed) = (0, 0);
+        var (dry, wet) = (0, 0);
         var worst = 0f;
         for (var y = 2; y < size.Y - 2; y++)
         {
             for (var x = 2; x < size.X - 2; x++)
             {
+                // The drawn shoreline is the twin's crossing of ground and sea, within a pixel.
+                var i = (y * size.X) + x;
+                if (scene == MorphingWater && twin.Id[i] != 0 && twin.Clear(x, y, 1))
+                {
+                    var water = ((materials[i] >> (8 + ThinGBuffer.SurfaceShift)) & 7) == (int)Surface.Water;
+                    dry += twin.Id[i] == 1 ? 1 : 0;
+                    wet += twin.Id[i] == Twin.Water ? 1 : 0;
+                    if (water != (twin.Id[i] == Twin.Water))
+                    {
+                        problems.Add($"({x}, {y}): {(water ? "water" : "ground")} is drawn, not what the twin sees.");
+                    }
+                }
+
                 if (!twin.Clear(x, y, 2))
                 {
                     continue;
                 }
 
-                var i = (y * size.X) + x;
                 var gpu = Decode(motion[i]);
                 if (twin.Id[i] == 0)
                 {
@@ -373,6 +398,7 @@ public sealed class MotionTests : IDisposable
         // 50 times the bound's constant: the comparison is of motion, not of rounding.
         Assert.True(magnitudes.Count >= least && median >= 50 * Absolute, $"{scene}: {magnitudes.Count} pixels compared, at least {least} wanted; median motion {median}.");
         Assert.True(scene != MorphingTerrain || morphed >= 500, $"Only {morphed} pixels' motion depends on the morph's change.");
+        Assert.True(scene != MorphingWater || (dry >= 1000 && wet >= 1000), $"The shoreline is hardly in view: {dry} pixels of ground, {wet} of water.");
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
     }
 
@@ -531,10 +557,12 @@ public sealed class MotionTests : IDisposable
     // Chunk, encodes and morphs its 65 x 65 grid by TerrainPosition and TerrainMorph with B's selection, edges and
     // morph ranges, by B's eye and by A's (B's samples shifted by the eye's move, as terrain.slang does), and
     // triangulates each quad along its (i, j) to (i + 1, j + 1) diagonal. Skirts hang under the edges and never show here.
-    private static Twin Morphing(TestHost host, Readbacks readbacks, int2 size, FrameId frame)
+    // With a sea, `sea` metres above the ground under the origin, the same grid is drawn again at its level, lifted and
+    // morphed as water.slang does; the drowned Nodes' coarser grid is the same surface to well under a pixel.
+    private static Twin Morphing(TestHost host, Readbacks readbacks, int2 size, FrameId frame, double? sea)
     {
         var renderer = host.Game.Rendering;
-        var (terrain, _) = AddGround(renderer, frame, radius: 6_371_000, detailHeight: 60, detailOctaves: 6);
+        var (terrain, _) = AddGround(renderer, frame, radius: 6_371_000, detailHeight: 60, detailOctaves: 6, sea);
         var camera = new Camera { Position = new UniversePosition(frame, new double3(0, 40, 0)), Orientation = Rotation.About(double3.UnitX, -0.7), VerticalFieldOfView = 1.0 };
         renderer.AddView(camera);
         Settle(host, terrain);
@@ -564,24 +592,41 @@ public sealed class MotionTests : IDisposable
         var chunk = new SurfaceChunk();
         var relativeNow = new float3[SurfaceChunk.Stride * SurfaceChunk.Stride];
         var relativeBefore = new float3[relativeNow.Length];
+        var levelNow = new float3[relativeNow.Length];
+        var levelBefore = new float3[relativeNow.Length];
         var corners = new Corner[SurfaceChunk.Samples * SurfaceChunk.Samples];
-        var drawn = 0;
-        foreach (var node in terrain.Streamer.Selected.ToArray())
+        var drawn = terrain.Streamer.Select(eye).ToArray(); // the View's own selection again: settled, so the same
+        foreach (var node in drawn)
         {
-            if (!eye.InFrustum(node.Bounds.Centre, node.Bounds.Radius))
-            {
-                continue;
-            }
-
-            drawn++;
             surface.Build(node.Node, chunk);
+            chunk.BuildLiquid(surface);
             for (var n = 0; n < relativeNow.Length; n++)
             {
                 relativeNow[n] = TerrainPosition.Relative(TerrainPosition.Sample(chunk.Points[n], chunk.Normals[n], unit), offset);
                 relativeBefore[n] = relativeNow[n] + shift;
+                if (chunk.Liquid is not null)
+                {
+                    var up = Normalize(chunk.Points[n]);
+                    var lift = new float3((float)up.X, (float)up.Y, (float)up.Z) * chunk.LiquidDepths[n];
+                    levelNow[n] = relativeNow[n] + lift;
+                    levelBefore[n] = relativeBefore[n] + lift;
+                }
             }
 
             var range = TerrainMorph.Range(detail, surface, node.Node.Level);
+            DrawGrid(node, range, relativeNow, relativeBefore, 1);
+            if (chunk.Liquid is not null)
+            {
+                DrawGrid(node, range, levelNow, levelBefore, Twin.Water);
+            }
+        }
+
+        TestContext.Current.TestOutputHelper?.WriteLine($"Terrain: {drawn.Length} Nodes in view of {terrain.Streamer.Selected.Length} selected, {terrain.Stats}");
+        return twin;
+
+        // The morph goes by the ground's distance, for the ground's own grid and for the liquid's above it.
+        void DrawGrid(in TerrainNode node, float2 range, float3[] placedNow, float3[] placedBefore, int id)
+        {
             for (var j = 0; j < SurfaceChunk.Samples; j++)
             {
                 for (var i = 0; i < SurfaceChunk.Samples; i++)
@@ -590,9 +635,9 @@ public sealed class MotionTests : IDisposable
                     var factorNow = TerrainMorph.EdgeFactor(i, j, node.CoarserEdges, node.FinerEdges, TerrainMorph.Factor(Length(relativeNow[index]), range));
                     var factorBefore = TerrainMorph.EdgeFactor(i, j, node.CoarserEdges, node.FinerEdges, TerrainMorph.Factor(Length(relativeBefore[index]), range));
                     corners[(j * SurfaceChunk.Samples) + i] = new Corner(
-                        Clip(now, Turn(turnNow, TerrainMorph.Position(relativeNow, i, j, factorNow))),
-                        Clip(before, Turn(turnBefore, TerrainMorph.Position(relativeBefore, i, j, factorBefore))),
-                        Clip(before, Turn(turnBefore, TerrainMorph.Position(relativeBefore, i, j, factorNow))));
+                        Clip(now, Turn(turnNow, TerrainMorph.Position(placedNow, i, j, factorNow))),
+                        Clip(before, Turn(turnBefore, TerrainMorph.Position(placedBefore, i, j, factorBefore))),
+                        Clip(before, Turn(turnBefore, TerrainMorph.Position(placedBefore, i, j, factorNow))));
                 }
             }
 
@@ -602,14 +647,11 @@ public sealed class MotionTests : IDisposable
                 {
                     var a = (j * SurfaceChunk.Samples) + i;
                     var c = a + SurfaceChunk.Samples + 1;
-                    twin.Draw(corners[a], corners[a + 1], corners[c], 1);
-                    twin.Draw(corners[a], corners[c], corners[c - 1], 1);
+                    twin.Draw(corners[a], corners[a + 1], corners[c], id);
+                    twin.Draw(corners[a], corners[c], corners[c - 1], id);
                 }
             }
         }
-
-        TestContext.Current.TestOutputHelper?.WriteLine($"Terrain: {drawn} Nodes in view of {terrain.Streamer.Selected.Length} selected, {terrain.Stats}");
-        return twin;
     }
 
     // mesh.slang's swayed for a MeshInstance with no Impostor: the View's wind turned from the frame's axes into the
@@ -664,16 +706,19 @@ public sealed class MotionTests : IDisposable
 
     // A body of `radius` with hills `detailHeight` high and 200 m across, centred so the ground below the frame's origin,
     // on its +Y cube face, lies at about y = 0; and the ground's height there at x, z. Streaming splits a level only once
-    // the one above is in, so a small body, with few levels down to the ground's detail, settles in fewer Frames.
-    private static (TerrainInstance Terrain, Func<double, double, double> GroundAt) AddGround(Renderer renderer, FrameId frame, double radius, double detailHeight, int detailOctaves)
+    // the one above is in, so a small body, with few levels down to the ground's detail, settles in fewer Frames. `sea`,
+    // when there is one, is its level above the ground under the origin.
+    private static (TerrainInstance Terrain, Func<double, double, double> GroundAt) AddGround(Renderer renderer, FrameId frame, double radius, double detailHeight, int detailOctaves, double? sea = null)
     {
-        var surface = new TerrainGenerator().Generate(
+        var land = new TerrainGenerator().Generate(
             new TerrainRecipe
             {
                 Seed = new Seed(15), Radius = radius, BaseHeight = 100, ContinentOctaves = 1, ContinentHeight = 1, DetailWavelength = 200, DetailOctaves = detailOctaves, DetailHeight = detailHeight,
             },
             new GenContext(new GenScratch(0)));
-        var top = surface.Radius + surface.Sample(double3.UnitY).Height;
+        var height = land.Sample(double3.UnitY).Height;
+        var surface = new SeaSurface(land, sea is { } above ? height + above : double.NegativeInfinity);
+        var top = surface.Radius + height;
         var terrain = renderer.AddTerrain(
             surface, new UniversePosition(frame, new double3(0, -top, 0)), new TerrainOptions
             {
@@ -790,6 +835,9 @@ public sealed class MotionTests : IDisposable
             Motion = new float2[size.X * size.Y];
             SameMorph = new float2[size.X * size.Y];
         }
+
+        // The id of a sea's surface.
+        public const int Water = 2;
 
         // Per pixel the surface it sees, 0 for none.
         public int[] Id { get; }

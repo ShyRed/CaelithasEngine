@@ -126,6 +126,9 @@ public readonly record struct AtmosphereRecipe : IRecipe
 /// <summary>Writes the Universe's Atmosphere and liquid values into a Recipe's canonical bytes.</summary>
 internal static class RecipeValues
 {
+    // Holds the back-scatter a kind has unless it sets its own.
+    private static readonly LiquidKind Clear = new() { Density = 1, Viscosity = 1, RefractiveIndex = 1, Absorption = default, FreezingPoint = 1 };
+
     public static void Write(ref RecipeWriter writer, double3 value)
     {
         writer.Write(value.X);
@@ -152,6 +155,13 @@ internal static class RecipeValues
             writer.Write(value.RefractiveIndex);
             Write(ref writer, value.Absorption);
             writer.Write(value.FreezingPoint);
+
+            // Named and only where set, so kinds made before it existed keep their keys.
+            if (value.Backscatter != Clear.Backscatter)
+            {
+                writer.Write("backscatter");
+                Write(ref writer, value.Backscatter);
+            }
         }
     }
 

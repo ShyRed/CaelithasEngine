@@ -109,7 +109,7 @@ Nothing was moved or edited. "Before" means the slice should not start measuring
 | [#304](https://github.com/ShyRed/CaelithasEngine/issues/304) trees past 1 km | N11 first; what is left, W7d | Forests grow with Biomes |
 | [#244](https://github.com/ShyRed/CaelithasEngine/issues/244) two launches differ | Before W8b, better before W1b | Every sheet compares launches |
 | [#252](https://github.com/ShyRed/CaelithasEngine/issues/252) sheet tool misreads HDR stills | Before W1b, if HDR sheets are used | Sheets look a stop dark |
-| [#225](https://github.com/ShyRed/CaelithasEngine/issues/225) split `docs/README.md` | Any time | This phase adds rows |
+| [#225](https://github.com/ShyRed/CaelithasEngine/issues/225) split `docs/README.md` | Done: this phase's rows go in the [plans index](README.md) | This phase adds rows |
 | [#221](https://github.com/ShyRed/CaelithasEngine/issues/221) deferred desktop runs | W0a, W9 | Collects this phase's desktop numbers |
 
 ## What would be created

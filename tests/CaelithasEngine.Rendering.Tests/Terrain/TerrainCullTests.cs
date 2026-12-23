@@ -8,7 +8,9 @@ namespace CaelithasEngine.Rendering.Tests.Terrain;
 // Node culling on real Surface Chunks, for any camera: the CPU drops a Node by frustum or horizon only when none of its
 // vertices is both in the frustum and in sight past the ground, and every vertex terrain.slang can draw, at any morph
 // factor and on its skirts, lies inside the sphere the GPU's Hi-Z test reads. The Hi-Z test is conservative for any
-// sphere (InstanceCullTests), so culling never drops a Node that shows a pixel.
+// sphere (InstanceCullTests), so culling never drops a Node that shows a pixel. The same goes for liquid: with a sea
+// halfway up each Node's ground, all of it that can rise above the ground lies inside the liquid's own sphere, and none
+// of a Node dropped past the sea's horizon is in sight over the sea.
 public sealed class TerrainCullTests
 {
     private const double Radius = 6_371_000;
@@ -64,10 +66,73 @@ public sealed class TerrainCullTests
                         Assert.True(off <= sphere.W, $"{node} draws a vertex {off - sphere.W:G3} m outside the sphere the GPU tests.");
                         Assert.True(kept || !InSight(eye, vertex, ground), $"{node} was culled, yet its vertex {Length(d):F0} m away is in sight.");
                     }
+
+                    HoldTheShownLiquid(surface, chunk, skirt, eye);
                 }
             },
             seed: seed,
             iter: iter);
+    }
+
+    // Lifts the built Node's grid to a sea halfway up its ground, as water.slang does, at three moments of a morph. A quad
+    // with a corner above the ground may show, so all of it must lie inside the bounds; the rest is under the ground.
+    private static void HoldTheShownLiquid(ISurface surface, SurfaceChunk chunk, double skirt, TerrainEye eye)
+    {
+        var points = chunk.Points.ToArray();
+        var heights = new List<double>();
+        for (var j = 0; j <= SurfaceChunk.Quads; j++)
+        {
+            for (var i = 0; i <= SurfaceChunk.Quads; i++)
+            {
+                heights.Add(Length(points[SurfaceChunk.IndexOf(i, j)]) - Radius);
+            }
+        }
+
+        var level = (heights.Min() + heights.Max()) / 2;
+        chunk.BuildLiquid(new SeaSurface(surface, level));
+        var depths = chunk.LiquidDepths.ToArray();
+        var bounds = TerrainStreamer.LiquidBoundsOf(chunk, skirt);
+        var past = eye.PastHorizon(bounds.Centre, bounds.Radius, Radius + level, Radius + level);
+        var shown = 0;
+        foreach (var factor in (double[])[0, 0.5, 1])
+        {
+            for (var j = 0; j < SurfaceChunk.Quads; j++)
+            {
+                for (var i = 0; i < SurfaceChunk.Quads; i++)
+                {
+                    var corners = (ReadOnlySpan<(double3 Point, double Depth)>)[Lifted(i, j), Lifted(i + 1, j), Lifted(i, j + 1), Lifted(i + 1, j + 1)];
+                    if (corners[0].Depth <= 0 && corners[1].Depth <= 0 && corners[2].Depth <= 0 && corners[3].Depth <= 0)
+                    {
+                        continue;
+                    }
+
+                    shown++;
+                    foreach (var (point, _) in corners)
+                    {
+                        var off = Length(point - bounds.Centre) - bounds.Radius;
+                        Assert.True(off <= bounds.Radius * 1e-12, $"{chunk.Node} shows liquid {off:G3} m outside its bounds, at quad {i}, {j}, morphed by {factor}.");
+                        Assert.True(!past || !InSight(eye, point, Radius + level), $"{chunk.Node}'s liquid was culled past the horizon, yet a point of it is in sight.");
+                    }
+                }
+            }
+
+            (double3 Point, double Depth) Lifted(int i, int j)
+            {
+                var (a, b) = TerrainMorph.Targets(i, j);
+                var (own, first, second) = (At(i, j), At(a.X, a.Y), At(b.X, b.Y));
+                return (
+                    own.Point + ((((first.Point + second.Point) * 0.5) - own.Point) * factor),
+                    own.Depth + ((((first.Depth + second.Depth) * 0.5) - own.Depth) * factor));
+            }
+        }
+
+        Assert.True(shown > 0, $"{chunk.Node} shows no liquid.");
+
+        (double3 Point, double Depth) At(int i, int j)
+        {
+            var index = SurfaceChunk.IndexOf(i, j);
+            return (points[index] * (1 + (depths[index] / Length(points[index]))), depths[index]);
+        }
     }
 
     // Every point a Node's vertices can take: the grid unmorphed and fully morphed (a morph moves along the line between),

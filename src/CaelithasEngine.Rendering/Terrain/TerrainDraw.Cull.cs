@@ -48,11 +48,14 @@ internal sealed unsafe partial class TerrainDraw
     [HotPath]
     public bool Draws(int view)
     {
-        for (var t = 0; t < _terrains; t++)
+        for (var first = 0; first < _batchCount; first += _placed)
         {
-            if (_batches[(view * _terrains) + t].Count > 0)
+            for (var t = 0; t < _terrains; t++)
             {
-                return true;
+                if (_batches[first + (view * _terrains) + t].Count > 0)
+                {
+                    return true;
+                }
             }
         }
 
@@ -115,17 +118,20 @@ internal sealed unsafe partial class TerrainDraw
         var work = _works[slot];
         table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _cullPipelines[1]);
         table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Compute, _cullLayout, 0, 1, &pyramid, 0, null);
-        for (var t = 0; t < _terrains; t++)
+        for (var first = 0; first < _batchCount; first += _placed)
         {
-            var batch = _batches[(view * _terrains) + t];
-            if (batch.Count == 0)
+            for (var t = 0; t < _terrains; t++)
             {
-                continue;
-            }
+                var batch = _batches[first + (view * _terrains) + t];
+                if (batch.Count == 0)
+                {
+                    continue;
+                }
 
-            var push = CullPushFor(ring, work, batch.Projection, batch.Area, batch.Levels, batch.First, batch.Count);
-            table.vkCmdPushConstants.Invoke(commands, _cullLayout, VkShaderStageFlags.ComputeBit, 0, sizeof(CullPush), &push);
-            table.vkCmdDispatch.Invoke(commands, (batch.Count + CullGroup - 1) / CullGroup, 1, 1);
+                var push = CullPushFor(ring, work, batch.Projection, batch.Area, batch.Levels, batch.First, batch.Count);
+                table.vkCmdPushConstants.Invoke(commands, _cullLayout, VkShaderStageFlags.ComputeBit, 0, sizeof(CullPush), &push);
+                table.vkCmdDispatch.Invoke(commands, (batch.Count + CullGroup - 1) / CullGroup, 1, 1);
+            }
         }
 
         ToDraws(commands);
@@ -158,6 +164,7 @@ internal sealed unsafe partial class TerrainDraw
             VkPipelineStageFlags2.HostBit, VkAccessFlags2.HostReadBit);
         ref var read = ref _readbacks[slot];
         read.Batches = _batchCount;
+        read.Placed = _placed;
         if (read.Terrains.Length < _batchCount)
         {
             GrowReadback(ref read, _batchCount);
@@ -177,6 +184,7 @@ internal sealed unsafe partial class TerrainDraw
         ref var read = ref _readbacks[slot];
         LastNodesDrawn = 0;
         LastCommands = 0;
+        LastWaterTriangles = 0;
         if (read.Batches == 0)
         {
             return;
@@ -189,7 +197,15 @@ internal sealed unsafe partial class TerrainDraw
             read.Terrains[b]?.Streamer.ClearOccluded();
             var early = counts[2 * b].InstanceCount;
             var late = counts[(2 * b) + 1].InstanceCount;
-            LastNodesDrawn += early + late;
+            if (b < read.Placed)
+            {
+                LastNodesDrawn += early + late;
+            }
+            else
+            {
+                LastWaterTriangles += (early + late) * (long)counts[2 * b].IndexCount / 3;
+            }
+
             LastCommands += (early > 0 ? 1 : 0) + (late > 0 ? 1 : 0);
         }
 
@@ -210,6 +226,9 @@ internal sealed unsafe partial class TerrainDraw
     internal long LastNodesDrawn { get; private set; }
 
     internal int LastCommands { get; private set; }
+
+    // The triangles of the same Frame's liquid.
+    internal long LastWaterTriangles { get; private set; }
 
     private static void GrowReadback(ref Readback read, int batches)
     {
@@ -268,7 +287,8 @@ internal sealed unsafe partial class TerrainDraw
         for (var t = 0; t < terrains.Count; t++)
         {
             _wordBase[t] = _words;
-            _words += (terrains[t].Options.PoolSlots + 31) / 32;
+            // A Node's liquid has a bit of its own, after its terrain's ground's.
+            _words += (terrains[t].Options.PoolSlots + 31) / 32 * (terrains[t].Pool.DepthAddress != 0 ? 2 : 1);
         }
     }
 
@@ -286,8 +306,8 @@ internal sealed unsafe partial class TerrainDraw
             }
         }
 
-        // Records exist, so there is a terrain, and every terrain has a batch per View.
-        var needed = (long)_words * (_batchCount / _terrains) * sizeof(uint);
+        // Records exist, so there is a terrain, and every terrain has a batch of ground per View.
+        var needed = (long)_words * (_placed / _terrains) * sizeof(uint);
         if (_bits.Words == _words && _bits.Bytes >= needed)
         {
             return;
@@ -531,6 +551,7 @@ internal sealed unsafe partial class TerrainDraw
         public byte* Mapped;
         public long Bytes;
         public int Batches;
+        public int Placed;
         public TerrainInstance?[] Terrains;
         public int[] Counts;
     }

@@ -33,6 +33,10 @@ public readonly record struct DrawCounts(
     /// </summary>
     public int ShadowCascadesRedrawn { get; init; }
 
+    /// <summary>Of the shaded triangles, those of the terrains' liquid (<see cref="Terrain.TerrainInstance.LiquidVisible"/>): 0
+    /// where no View sees any. They are in <see cref="TerrainTriangles"/> too.</summary>
+    public long LiquidTriangles { get; init; }
+
     /// <summary>Grass blades the first View drew (<see cref="Renderer.AddGrass"/>), near and far; their triangles and two
     /// counted indirect draws are in the View and pre-pass counts.</summary>
     public long GrassBlades { get; init; }

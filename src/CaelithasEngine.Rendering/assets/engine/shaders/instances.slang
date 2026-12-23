@@ -93,7 +93,7 @@ struct ViewConstants
                          // transmittance towards the sun from the View's camera instead (cloudSunThrough)
     float* cloudSunThrough; // the clouds' transmittance along this View's ray to the sun (the clouds pass's sunMain, which
                          // the glare reads too); 0 without clouds
-    uint2 cloudPad;
+    float4* terrainWater; // per terrain in this View, TerrainWater in water.slang; 0 with no liquid and in a cascade
     float4 groundCover0; // rows from view axes, camera-relative, into the Ground Cover map (ambient.slang's
     float4 groundCover1; // groundCoverAt): x and y in texels across it
     float4 groundCover2; // the same into the last anchor's map while the new one fades in; 0 otherwise

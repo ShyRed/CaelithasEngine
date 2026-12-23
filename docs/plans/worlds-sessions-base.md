@@ -1,6 +1,6 @@
 # Worlds sessions: spikes and sea
 
-Status: **proposed**, W1a done · Session briefs W0a to W1c of the [Worlds phase](worlds.md). Rules every session follows: [worlds-order.md](worlds-order.md#how-sessions-run). **Laptop:** M measures under a hold, C takes the GPU briefly, B needs a hold for CPU timings only, – needs none.
+Status: **proposed**, W1a and W1b done · Session briefs W0a to W1c of the [Worlds phase](worlds.md). Rules every session follows: [worlds-order.md](worlds-order.md#how-sessions-run). **Laptop:** M measures under a hold, C takes the GPU briefly, B needs a hold for CPU timings only, – needs none.
 
 ## W0. Two spikes and a gate
 
@@ -75,6 +75,7 @@ This lane needs no Bake. It gives the phase something to see while the Bake is b
 - **Tests:** a Gpu test on fixture terrain that the drawn shoreline follows the liquid crossing; the still-Frame allocation assertion; the motion check of N1c extended to water.
 - **Goldens:** one new `water-*` pair, both presets; existing terrain goldens that show ground below 0 change on purpose.
 - **Depends on:** W1a · **Laptop:** M · **Days:** 4.
+- **Result:** the sea on the terrain's own Nodes, in both Shading Presets: [worlds-results-water.md](worlds-results-water.md#w1b-the-sea-drawn).
 
 ### W1c. The home body from orbit
 
