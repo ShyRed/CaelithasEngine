@@ -61,6 +61,7 @@ The same walk, 20 s a round, uncapped:
 | Beside the game | p95 Frame interval | Frames over 16.7 ms | Rounds |
 | --- | --- | --- | --- |
 | Nothing | 11.46 to 11.75 ms | 2 to 9 | 12 |
+| Bake on 2 threads, 70% sea | 11.89 ms | 6 | 1 |
 | Bake on 4 threads | 11.62 to 11.87 ms | 2 to 8 | 8 |
 | Bake on 8 threads | 12.07 and 12.82 ms | 6 | 2 |
 | 6 synthetic pool threads | 13.6 to 14.4 ms | 7 to 14 | 8 |
@@ -71,6 +72,7 @@ The same walk, 20 s a round, uncapped:
 
 - **On 4 threads beside an idle pool the bar is met, but only just:** p95 is up to 0.3 ms over the bare walks next to it. Two of the eight rounds, 11.80 and 11.87 ms, lie above every bare walk. The main thread's median rises from about 4.3 to 6.8 ms at most; this walk waits for the GPU, which hides that. A game that waits for its CPU would show it.
 - **Beside 6 busy threads it is not met, and the Bake is not the main cause.** Four more synthetic threads do far more harm than four Bake threads. So what counts is what the threads do; memory traffic is the suspicion, not a finding. Whether real Generation does as much harm as the synthetic threads, half of whose work is copying, was not measured.
+- **Fewer threads showed no gain:** the one round on 2 threads was no smoother than those on 4. One round proves little.
 - **On 8 threads it is not met.**
 - **A lower thread priority gained nothing beside an idle pool,** where there was nothing to gain. The Bake ran at `BelowNormal`, as the engine's Generation and Frame workers do; `Lowest` changed neither the walk nor the Bake's time. Beside a busy pool it was not tried.
 - **Left out:** rounds 15 to 21 of the second run, as another program was reading the disk. The one 4-thread round among them that stood out (12.84 ms, with a Bake of 1.74 s) was run again twice: 11.65 and 11.68 ms, 1.21 s at worst.
