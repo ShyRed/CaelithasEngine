@@ -159,12 +159,12 @@ public sealed class FoliageTests : IDisposable
     }
 
     // The fixture broadleaf tree at Level 0, flat bark and foliage leaves from the frozen twig atlas, seen from below its
-    // crown towards a low sun behind it.
+    // crown towards a low sun behind it, too near for its Impostor to draw.
     internal static (Mesh Mesh, View View, FrameId Frame) Tree(Renderer renderer)
     {
         var frame = new ReferenceFrames().Root;
         renderer.Light = new DirectionalLight(frame, new double3(0.15, 0.3, -1), new float3(1.4f, 1.35f, 1.3f), 0.2f);
-        var tree = FixtureContent.Tree();
+        var tree = FixtureContent.WithSmallImpostor(FixtureContent.Tree());
         var bark = new Material { BaseColor = FixtureContent.Bark, Roughness = 0.9f };
         var leaf = new Material
         {

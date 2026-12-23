@@ -31,6 +31,14 @@ internal static class FixtureContent
         return MeshBundle.Create([level0, level3, level3, level3], budgets, PhysicsDescription.None, TreeImpostor);
     }
 
+    // The bundle with a small Impostor, 4 x 4 views in a 256-texel atlas, for a test that needs a baked Impostor but not its
+    // look: lavapipe takes 21 to 35 s to bake a tree's 12 x 12 views at 2048 texels (#369).
+    public static MeshBundle WithSmallImpostor(MeshBundle bundle)
+    {
+        var any = new DetailBudgets(int.MaxValue, int.MaxValue, int.MaxValue, int.MaxValue);
+        return MeshBundle.Create(bundle.Levels, any, bundle.Physics, bundle.Impostor!.Value with { Views = 4, AtlasSize = 256 }, bundle.Caster);
+    }
+
     // A grass clump, "meadow" or "flowers", all four levels: blades on slot 0, and the flowers' petals on slot 1.
     public static MeshBundle Grass(string name)
     {
