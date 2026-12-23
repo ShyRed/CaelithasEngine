@@ -33,6 +33,8 @@ The 15 s are 5 s for the coarse map, 6 s for a region and 4 s for the Surface Ch
 
 **While it runs,** no slow Frame coincides with Bake activity, p95 Frame interval stays within the spread of the same walk without a Bake, and there is no catch-up Tick.
 
+**So a Bake holds at most 4 threads during play, and gives way when Generation is busy.** W0a measured both ends ([results](../plans/worlds-results-bake.md#smooth-play)): alone on 4 threads a Bake leaves p95 at 11.6 to 11.9 ms, within the bare walk's 11.5 to 12.1; beside 6 busy pool threads p95 is 17 to 18 ms, and on 8 threads it is over the bar too. The second case is a player who walks into new ground while another body is baked. That giving way removes the stutter is unproven, and the Generation pool can't do it yet ([#378](https://github.com/ShyRed/CaelithasEngine/issues/378)).
+
 ## Tiers
 
 | Tier | Covers | Grid | Holds | Used for |

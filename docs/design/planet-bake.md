@@ -102,7 +102,7 @@ Bars [A] on a laptop RTX 3070 (115 W), with the threads play has ([what a player
 - **Hollows kept through erosion** cost up to four times as much. W5b decides what happens to them.
 - **The whole body at 1024²** takes 25 s at 4 threads with 70% sea, so it can't replace the regions.
 - **Shape tier:** 64² with its 50 steps is under 0.1 s at 4 threads.
-- **Smooth play:** on 4 threads, below normal priority, a Bake alone doesn't slow the walk. With the pool's other threads busy as well it does, so W2b and W2f test it while ground loads.
+- **Smooth play:** met on 4 threads while the rest of the pool is idle; **not met** beside 6 busy pool threads, nor on 8 threads. So a Bake takes at most 4 threads and [gives way](planet-runtime.md#what-a-player-waits-for).
 
 ## Authoring
 

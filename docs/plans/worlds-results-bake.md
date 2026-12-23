@@ -29,7 +29,14 @@ Each Bake is a fresh process beside the game's walk at High, its neighbour table
 - **The Seed hardly matters, the land does.** Eight more Seeds under the synthetic load, 4 threads: no sea 4.19 to 4.53 s, 30% sea 2.83 to 3.22 s, 70% sea 1.51 to 1.70 s.
 - **Hollows that stay would break it.** The model wears nearly all of them away within about 25 steps. Where every step digs them again, the body without a sea takes 17.2 s at worst and 70% sea 4.27 s. The cost is the flood over thousands of basins.
 
-**Levers,** if the missing stages push it over: 50 steps at 256² (above), then 128² with 100 steps after 32² with 50 (no sea, synthetic load: 0.97 s, 1.06 s at worst). 8 threads would also do, but the plan gives all Bakes 4 of the 10.
+**Levers,** if the missing stages push it over:
+
+| Lever, no sea, 4 threads | Slowest | What it costs |
+| --- | --- | --- |
+| 50 steps at 256² | 3.14 s | [Less settled](#steps-and-step-size): 7.7% of cells still drain elsewhere than at the end instead of 3.5%, rivers of 100 m and more in 2.1% instead of 0.8% |
+| 128² with 100 steps, after 32² with 50 | 1.06 s, synthetic load | Cells twice as wide, about 78 km on an Earth-size body. **What that does to rivers and mountains was not looked at** |
+
+How either looks on a map was not judged. 8 threads fit the time, but not smooth play.
 
 ### Smooth play
 
@@ -40,9 +47,10 @@ The same walk, 20 s a round, uncapped. p95 of the Frame interval:
 | Nothing else (12 bare walks) | 11.46 to 12.05 ms | **11.62 to 11.87 ms** | 12.07 and 12.82 ms |
 | Synthetic pool threads up to 10 in all | 13.8 to 14.4 ms (6 threads), 11.6 ms (2) | **17.0 to 17.9 ms** | 13.3 and 14.3 ms |
 
-- **A Bake alone on 4 threads is not felt:** p95 stays within the bare walks' spread, with no more slow Frames. The main thread's median still rises from about 4.3 to 6.5 ms. This walk waits for the GPU, which hides that; a game that waits for its CPU would show it.
-- **With the rest of the pool busy it is felt:** 44 to 99 Frames over 16.7 ms in a round, against 9 to 14 without the Bake. The likely cause is memory traffic, not shown separately. A real pool is seldom that full, but it is while ground loads.
-- **A lower thread priority gains nothing.** The Bake ran at `BelowNormal`, as the engine's Generation and Frame workers do. `Lowest` changed neither the walk nor the Bake's time.
+- **Met on 4 threads while nothing else fills the pool:** p95 stays within the bare walks' spread, with no more slow Frames. The main thread's median still rises from about 4.3 to 6.5 ms. This walk waits for the GPU, which hides that; a game that waits for its CPU would show it.
+- **Not met beside 6 busy pool threads:** 44 to 99 Frames over 16.7 ms in a round, against 9 to 14 without the Bake. That is a player who walks into new ground while another body is baked. Memory traffic is a suspicion, not a finding.
+- **Not met on 8 threads,** with or without other work.
+- **A lower thread priority gained nothing beside an idle pool,** where there was nothing to gain. The Bake ran at `BelowNormal`, as the engine's Generation and Frame workers do; `Lowest` changed neither the walk nor the Bake's time. Beside a busy pool it was not tried.
 - **Not covered:** the walk ran without an Authority and loaded no new ground. W2b and W2f test both in the engine.
 
 ### Time per stage
@@ -117,7 +125,7 @@ RIVERS
 
 ### What this means for later slices
 
-- **W2b, W2f:** test smoothness while ground loads, not only on a quiet walk.
+- **W2b:** a Bake holds at most 4 threads during play and gives way when Generation is busy ([#378](https://github.com/ShyRed/CaelithasEngine/issues/378)). Unproven: that giving way removes the stutter. **W2b and W2f** test it while ground loads, not only on a quiet walk.
 - **W4b:** moisture fits, and should start from the 64² field.
 - **W5a:** needs the flood over basins and the cut through large catchments from the start.
 - **W5b:** must show what it does with hollows. With the spike's model no lakes survive erosion, and keeping them costs up to four times the time.
