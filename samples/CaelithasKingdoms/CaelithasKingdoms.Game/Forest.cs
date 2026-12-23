@@ -32,7 +32,7 @@ internal sealed class Forest : IDisposable
     private readonly CpuScatterLayers _layers;
     private readonly CanopyLayer _canopy;
     private readonly Action<ForestStreamer.Drop> _drop;
-    private readonly Action<ForestStreamer.Item> _place;
+    private readonly Func<ForestStreamer.Item, bool> _place;
     private readonly TimeProvider _time;
     private readonly double _focal;
     private readonly double _detail;
@@ -42,9 +42,6 @@ internal sealed class Forest : IDisposable
     private readonly SurfaceGrass _fields;
     private readonly SurfaceScatter _margin;
     private GrassLayer? _blades;
-
-    // Nodes whose Grass Field the renderer refused, every field slot taken: the forest is then never Settled.
-    private int _bladesRefused;
     private double3 _eye;
     private bool _nearPlaced;
 
@@ -99,7 +96,7 @@ internal sealed class Forest : IDisposable
                 return Readiness.Placed;
             }
 
-            if (!_streamer.IsSettled || _layers.Drawn < _layers.Nodes || !_layers.Showing || (_blades is not null && _blades.Drawn < _blades.Nodes) || _bladesRefused > 0
+            if (!_streamer.IsSettled || _layers.Drawn < _layers.Nodes || !_layers.Showing || (_blades is not null && _blades.Drawn < _blades.Nodes)
                 || !_assets.IsSettled)
             {
                 return Readiness.Visible;
@@ -132,7 +129,10 @@ internal sealed class Forest : IDisposable
         if (_streamer is null)
         {
             _blades = _renderer.AddGrass(_centre);
-            _streamer = new ForestStreamer(_ground, _scatter, _quality.Reach, ScatterReach(_ground, _scatter, _quality.Grass), _pool, _fields, _margin);
+
+            // Ultra's grass reach, and in a few places High's, holds more Nodes than the renderer takes: the farthest go
+            // without, past the blades (docs/design/grass-blades.md, "Memory").
+            _streamer = new ForestStreamer(_ground, _scatter, _quality.Reach, ScatterReach(_ground, _scatter, _quality.Grass), _pool, GrassLayer.MaxNodes, _fields, _margin);
             _streamer.Start(eye);
         }
 
@@ -192,7 +192,8 @@ internal sealed class Forest : IDisposable
         }
     }
 
-    private void Place(ForestStreamer.Item item)
+    // Whether its grass was taken, or it has none (ForestStreamer.Take).
+    private bool Place(ForestStreamer.Item item)
     {
         if (item.Cpu)
         {
@@ -205,13 +206,7 @@ internal sealed class Forest : IDisposable
             _canopy.Place(item.Chunk);
         }
 
-        if (item.Grass)
-        {
-            if (item.Field is not null && _blades is not null && !_blades.Place(item.Ground, item.MarginChunk!, item.Field))
-            {
-                _bladesRefused++;
-            }
-        }
+        return !item.Grass || item.Field is null || _blades is null || _blades.Place(item.Ground, item.MarginChunk!, item.Field);
     }
 
     // Grass draws to the Scatter Quality's far distance; a Node's centre may lie a Node's diagonal beyond its grass.

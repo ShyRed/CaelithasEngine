@@ -93,6 +93,11 @@ public sealed class UniverseAllocationTests
         using var chunks = new SurfaceChunkScheduler(new SmoothSurface(6.0e6), new SurfaceChunkOptions { Threads = 1, Chunks = 8, Priority = ThreadPriority.Normal });
         var sink = new CountingSink();
         var round = 0;
+        Func<bool> arrived = () =>
+        {
+            chunks.Integrate(sink);
+            return sink.Count >= round;
+        };
 
         // Each Frame: two requests, one moved nearer, one cancelled; integrate until the other arrives.
         Allocations.AssertNone(() =>
@@ -104,12 +109,7 @@ public sealed class UniverseAllocationTests
             chunks.Request(dropped, 20);
             chunks.Request(kept, 5);
             chunks.Cancel(dropped);
-            var spinner = default(SpinWait);
-            while (sink.Count < round)
-            {
-                chunks.Integrate(sink);
-                spinner.SpinOnce();
-            }
+            Eventually.Until(arrived, "the kept Surface Chunk integrates");
         }, runs: 20);
 
         Assert.Equal(round, sink.Count);

@@ -33,7 +33,7 @@ High at 67% of 1080p on a laptop RTX 3070 (115 W): the grass parts (`GrassBlades
 
 ## Memory
 
-Forty field slots of 594 KB each on the GPU, with their CPU copies: about 24 MB each side, for Ultra's grass reach of about 33 Nodes. A Node past them is refused and the forest is not Settled.
+Forty field slots of 594 KB each on the GPU, with their CPU copies: about 24 MB each side. The sample gives grass to at most the forty nearest Nodes (`GrassLayer.MaxNodes`) within its grass reach. A Node is 47 to 83 m a side, by its place on the cube face, so Ultra's reach of about 244 m holds about 28 to 65 Nodes, 38 on average (41 at the Meadow), and more than forty at about 3 in 10 places; High's 215 m at about 1 in 40. The Nodes then left out add no memory and lose no blade: their ground starts about 155 m or more from where the player was planned for, at most 16 m before the next plan, past Ultra's blades (80 m) and the Ground Cover map's sides (128 m); only the map's far corners, up to 181 m, may show the terrain's own sward there (#296). A Node refused a slot, while those of Nodes just dropped are still in use, is offered again each Frame, and the forest settles once it stands.
 
 Per View, one set of lists for both frame slots (#286): the near and far blades, the heads on stems within 10 m, the quads (the heads past it and the fallen leaves), 48 bytes each, and the tile pass's work items, 16 bytes. Only the counts, the settings and the node table are per slot; a barrier at the first View's tile pass orders a Frame's writes after the last Frame's reads on the one queue. `GrassLists` sizes them by the Quality: High's as N6c-2 sized them, every other Quality's scaled by how many blades, visits and cards its distances stand to High's. Blades scale with `Rho0`; cards with their own densities, as `Rho0` cancels in their roll, or with `Rho0` where it is larger, for drifts that take every candidate. Before, every Quality took High's lists per slot, about 35 MB a View.
 
@@ -48,4 +48,4 @@ Ultra's far blades stand at three times High's (`Rho0 × Full × Knee`) and its 
 
 ## Readiness
 
-A Node's grass is Visible once its field reaches the GPU (ground shows where it has not) and grows in over 0.25 s; the forest is Settled once every Node within the blades' far distance has its field there and the head atlas is made ([progressive-content-kinds.md](progressive-content-kinds.md)).
+A Node's grass is Visible once its field reaches the GPU (ground shows where it has not) and grows in over 0.25 s; the forest is Settled once every Node given grass, all within the blades' far distance among them, has its field there and the head atlas is made ([progressive-content-kinds.md](progressive-content-kinds.md)).

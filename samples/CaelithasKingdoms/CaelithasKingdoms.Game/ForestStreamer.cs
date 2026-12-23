@@ -8,9 +8,9 @@ using CaelithasEngine.Universe.Surfaces;
 namespace CaelithasKingdoms.Game;
 
 // Places the forest around the player Node by Node on the Generation pool, nearest first on one scale with the
-// terrain, its distance over its reach (ADR 0031): the plan and the Nodes within the grass's reach, the forest around
+// terrain, its distance over its reach (ADR 0031): the plan and the Nodes with grass, the forest around
 // the player, in the Ground band beside the Surface Chunks they stand on, and the rest in the Placement band. A plan,
-// itself a pool request, keeps the Nodes within the reach of the player's place (their trees, shrubs and rocks) and the nearer Nodes within the grass's reach (their grass too);
+// itself a pool request, keeps the Nodes within the reach of the player's place (their trees, shrubs and rocks) and, at most grassNodes, the nearest Nodes within the grass's reach (their grass too);
 // each wanted Node's ground and CPU layers build as one pool request into a pooled item; the main thread queues the
 // plans and builds, takes what finished and the Nodes to drop with Take, and hands them to the renderer. Every shared
 // field is behind _lock, which may be taken before the pool's own lock, never after it. The main thread's side
@@ -33,6 +33,7 @@ internal sealed class ForestStreamer : IDisposable
     private readonly SurfaceGrass? _grass;
     private readonly double _reach;
     private readonly double _grassReach;
+    private readonly int _grassNodes;
     private readonly GenerationLane _lane;
     private readonly object _lock = new();
     private readonly Plan _plan;
@@ -40,6 +41,9 @@ internal sealed class ForestStreamer : IDisposable
     private readonly Stack<Item> _free = new(Items);
     private readonly List<Job> _pending = [];
     private readonly List<Item> _cancels = [];
+
+    // Placed Nodes whose grass was refused, offered again each Take until it is taken; still in flight until then.
+    private readonly List<Item> _refused = [];
     private readonly List<Drop> _drops = [];
     private readonly Dictionary<NodeId, Entry> _entries = [];
     private StreamingRequest _planRequest;
@@ -54,9 +58,11 @@ internal sealed class ForestStreamer : IDisposable
     // Of those, the builds in the Ground band (GroundBuilds).
     private int _groundInFlight;
 
+    // grassNodes: the Nodes with grass at once at most, the nearest within grassReach: as many as the renderer has field
+    // slots, so every one the plan wants finds a slot once those dropped before it are free (#296).
     // grass and margin: the Grass Field's Generator output and the Scatter with its margin, which a Node with grass is
     // placed again with to build its field; null for no fields.
-    public ForestStreamer(ISurface surface, SurfaceScatter scatter, double reach, double grassReach, GenerationPool pool, SurfaceGrass? grass = null, SurfaceScatter? margin = null)
+    public ForestStreamer(ISurface surface, SurfaceScatter scatter, double reach, double grassReach, GenerationPool pool, int grassNodes, SurfaceGrass? grass = null, SurfaceScatter? margin = null)
     {
         _surface = surface;
         _scatter = scatter;
@@ -64,6 +70,7 @@ internal sealed class ForestStreamer : IDisposable
         _margin = margin;
         _reach = reach;
         _grassReach = grassReach;
+        _grassNodes = grassNodes;
         _lane = pool.AddLane(GenerationBand.Placement);
         _plan = new Plan(this);
         for (var i = 0; i < Items; i++)
@@ -212,8 +219,10 @@ internal sealed class ForestStreamer : IDisposable
 
     // On the main thread: every Node to drop, then up to most placed Nodes, each
     // given to place before its item is reused, then queues the nearest wanted Nodes while items are free. A Node
-    // dropped while it was building is never given.
-    public void Take(int most, Action<Drop> drop, Action<Item> place)
+    // dropped while it was building is never given. place returns whether the Node's grass was taken, true for a Node
+    // without: the renderer refuses it while the slots of Nodes just dropped are not free yet, and the item is then kept and
+    // given again, for its grass alone, so the forest settles only once it stands.
+    public void Take(int most, Action<Drop> drop, Func<Item, bool> place)
     {
         lock (_lock)
         {
@@ -234,7 +243,20 @@ internal sealed class ForestStreamer : IDisposable
             }
 
             _drops.Clear();
-            for (var n = 0; n < most && _lane.TryTakeFinished(out var request, out var work);)
+            var n = 0;
+            for (var i = 0; i < _refused.Count && n < most; n++)
+            {
+                if (Give(_refused[i], place))
+                {
+                    _refused.RemoveAt(i);
+                }
+                else
+                {
+                    i++;
+                }
+            }
+
+            while (n < most && _lane.TryTakeFinished(out var request, out var work))
             {
                 _lane.Release(request);
                 if (work is Plan)
@@ -246,21 +268,11 @@ internal sealed class ForestStreamer : IDisposable
                 }
 
                 var item = (Item)work;
-                var job = item.Job!;
-                if (!job.Cancelled)
+                if (!Give(item, place))
                 {
-                    place(item);
-                    var entry = job.Entry!;
-                    entry.Building = null;
-                    entry.Cpu |= job.Cpu;
-                    entry.Grass |= job.Grass;
+                    _refused.Add(item);
                 }
 
-                job.Item = null;
-                item.Job = null;
-                _inFlight--;
-                _groundInFlight -= job.Grass ? 1 : 0;
-                _free.Push(item);
                 n++;
             }
 
@@ -278,6 +290,34 @@ internal sealed class ForestStreamer : IDisposable
                 item.Request = _lane.Enqueue(item, Priority(job), job.Grass ? GenerationBand.Ground : GenerationBand.Placement);
             }
         }
+    }
+
+    // Under the lock: gives a finished item to place, unless its Node was dropped or planned anew, and frees it. False
+    // when its grass was refused: the item stays in use, with its CPU layers placed.
+    private bool Give(Item item, Func<Item, bool> place)
+    {
+        var job = item.Job!;
+        if (!job.Cancelled)
+        {
+            var taken = place(item);
+            var entry = job.Entry!;
+            entry.Cpu |= job.Cpu;
+            if (job.Grass && !taken)
+            {
+                job.Cpu = false;
+                return false;
+            }
+
+            entry.Building = null;
+            entry.Grass |= job.Grass;
+        }
+
+        job.Item = null;
+        item.Job = null;
+        _inFlight--;
+        _groundInFlight -= job.Grass ? 1 : 0;
+        _free.Push(item);
+        return true;
     }
 
     // Cancels every queued plan and build; one running ends on its own and is never given.
@@ -314,7 +354,7 @@ internal sealed class ForestStreamer : IDisposable
     }
 
     // A build's priority: its Node's distance over a reach, negated, as the terrain's Surface Chunks take their distance
-    // over their level's reach. Near Nodes, in the Ground band, use the grass's reach, the near forest's, so a Node 100 m
+    // over their level's reach. Nodes with grass, in the Ground band, use the grass's reach, the near forest's, so a Node 100 m
     // away runs beside the Surface Chunks needed there; the others, in the Placement band, the forest's.
     private float Priority(Job job) => -(float)(job.Distance / (job.Grass ? _grassReach : _reach));
 
@@ -337,6 +377,7 @@ internal sealed class ForestStreamer : IDisposable
         private readonly Dictionary<NodeId, double> _wanted = [];
         private readonly Queue<NodeId> _queue = new();
         private readonly List<NodeId> _removed = [];
+        private readonly List<double> _near = [];
 
         public void Read()
         {
@@ -403,12 +444,28 @@ internal sealed class ForestStreamer : IDisposable
 
         // Under the owner's lock: drop what is out of reach, cancel what is building there or with the wrong grass (a
         // build without grass on a Node now near enough for it would never get it), forget grass beyond its reach, then
-        // want what is in reach and not yet placed or building.
+        // want what is in reach and not yet placed or building. Where more than grassNodes Nodes lie within the grass's
+        // reach, the reach ends just short of the first one past them.
         private void Apply()
         {
             var entries = owner._entries;
             var reach = owner._reach;
             var grassReach = owner._grassReach;
+            _near.Clear();
+            foreach (var distance in _wanted.Values)
+            {
+                if (distance <= grassReach)
+                {
+                    _near.Add(distance);
+                }
+            }
+
+            if (_near.Count > owner._grassNodes)
+            {
+                _near.Sort();
+                grassReach = Math.BitDecrement(_near[owner._grassNodes]);
+            }
+
             _removed.Clear();
             foreach (var (node, entry) in entries)
             {
