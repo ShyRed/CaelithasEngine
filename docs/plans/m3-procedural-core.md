@@ -114,7 +114,9 @@ Where research shows a better approach than a design doc, the slice named here u
 - The spikes' and slices' local GPU runs share one machine and take turns.
 
 **Slice details:**
-- [m3-slices.md](m3-slices.md): slices 1a to 6.
+- [m3-slices.md](m3-slices.md): the spikes, 1a and 1b.
+- [m3-slices-building-blocks.md](m3-slices-building-blocks.md): slices 2 to 4.
+- [m3-slices-materials.md](m3-slices-materials.md): slices 5 and 6.
 - [m3-slices-content.md](m3-slices-content.md): slices 7 to 10.
 - [m3-slices-rendering.md](m3-slices-rendering.md): slices 11 to 17.
 - [m3-slices-forest.md](m3-slices-forest.md): slices 18 to 23.

@@ -1,6 +1,6 @@
 # M3 slices: Impostors, Scatter, light and the forest sample
 
-Status: 18 to 23 done · Slices 18 to 23 of the [M3 plan](m3-procedural-core.md). Results: [m3-results-forest.md](m3-results-forest.md) for 18 and 19, [m3-results-light.md](m3-results-light.md) for 20 to 22, except slice 22's, which stays below, and [m3-results-sample.md](m3-results-sample.md) for 23. Other slices: 1a to 6 in [m3-slices.md](m3-slices.md), 7 to 10 in [m3-slices-content.md](m3-slices-content.md), and 11 to 17 in [m3-slices-rendering.md](m3-slices-rendering.md). "Research first" names what the slice session researches with the `research` skill before coding, beyond the write-ups in `docs/research/`.
+Status: 18 to 23 done · Slices 18 to 23 of the [M3 plan](m3-procedural-core.md). Results: [m3-results-forest.md](m3-results-forest.md) for 18 and 19, [m3-results-light.md](m3-results-light.md) for 20 to 22, except slice 22's, which stays below, and [m3-results-sample.md](m3-results-sample.md) for 23. Other slices: 1a and 1b in [m3-slices.md](m3-slices.md), 2 to 4 in [m3-slices-building-blocks.md](m3-slices-building-blocks.md), 5 and 6 in [m3-slices-materials.md](m3-slices-materials.md), 7 to 10 in [m3-slices-content.md](m3-slices-content.md), and 11 to 17 in [m3-slices-rendering.md](m3-slices-rendering.md). "Research first" names what the slice session researches with the `research` skill before coding, beyond the write-ups in `docs/research/`.
 
 ### 18. Impostor baking and drawing
 
