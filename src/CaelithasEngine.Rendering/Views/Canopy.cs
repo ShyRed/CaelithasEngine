@@ -390,7 +390,8 @@ internal sealed unsafe class Canopy : IDisposable
         }
 
         ref var ring = ref _tables[slot];
-        if (ring.Bytes < count * sizeof(NodeRecord))
+        // With no Node in range the slot's first redraw still needs a table to flush and bind.
+        if (ring.Handle.IsNull() || ring.Bytes < count * sizeof(NodeRecord))
         {
             // The slot's previous Frame has finished, so its table is free.
             if (!ring.Handle.IsNull())

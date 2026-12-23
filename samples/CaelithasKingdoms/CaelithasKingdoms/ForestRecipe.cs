@@ -83,12 +83,17 @@ public sealed record ForestRecipe
 
     /// <summary>
     /// The tree variants' Recipes: broadleaf, conifer and birch, each species' <see cref="TreesPerSpecies"/> together,
-    /// its interior individuals first, then its edge ones.
+    /// its interior individuals first, then its edge ones. Set, it keeps that count and order.
     /// </summary>
     public ImmutableArray<TreeRecipe> Trees
     {
         get
         {
+            if (!field.IsDefault)
+            {
+                return field;
+            }
+
             var trees = ImmutableArray.CreateBuilder<TreeRecipe>(3 * TreesPerSpecies);
             for (var species = 0; species < 3; species++)
             {
@@ -107,6 +112,8 @@ public sealed record ForestRecipe
 
             return trees.MoveToImmutable();
         }
+
+        init;
     }
 
     /// <summary>The species of a tree variant, the trees' layer's variant index: 0 broadleaf, 1 conifer, 2 birch.</summary>

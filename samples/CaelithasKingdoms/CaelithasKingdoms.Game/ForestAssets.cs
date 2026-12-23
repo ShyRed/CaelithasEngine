@@ -138,7 +138,7 @@ internal sealed class ForestAssets : IDisposable
 
         mixedStand /= shares;
         // Every tree's output at once, about 35 ms each: the near forest's reach (MeshReach), which Placed waits for,
-        // needs them all.
+        // needs them all, or their failures.
         for (var i = 0; i < trees.Length; i++)
         {
             var tree = trees[i];
@@ -184,9 +184,10 @@ internal sealed class ForestAssets : IDisposable
 
     // How far a tree draws as a mesh before its Impostor takes over (cull.slang's pick), in metres, the largest over the
     // tree species' individuals: its bounding sphere at scale times the focal length and the Detail Level factor over its
-    // last mesh level's switch height. Null until every tree's Generator output exists, so the reach never grows once
-    // known. focal: 1 / tan of half the vertical field of view; detail: 2^-DetailBias, as the renderer applies the
-    // Quality's bias.
+    // last mesh level's switch height. Null until every tree's Generator output exists or its Generator failed, so the
+    // reach never grows once known: a failed tree never draws a mesh of its own, and waiting for it would hold the near
+    // forest back, and its priorities up, for the whole run (#299). focal: 1 / tan of half the vertical field of view;
+    // detail: 2^-DetailBias, as the renderer applies the Quality's bias.
     public double? MeshReach(double focal, double detail, double scale)
     {
         var reach = 0.0;
@@ -199,6 +200,11 @@ internal sealed class ForestAssets : IDisposable
 
             if (variant.Output is not TreeBundle tree)
             {
+                if (_treeRequests.HasFailed(variant.Key))
+                {
+                    continue;
+                }
+
                 return null;
             }
 
@@ -279,7 +285,7 @@ internal sealed class ForestAssets : IDisposable
     // within the near forest's reach has been placed (Readiness.Placed), so a variant none of them holds is not wanted
     // soon, as where the forest does not grow. Until then such a variant keeps its NearPriority: a Frame count would
     // demote the near trees' rungs behind every Surface Chunk before their Nodes arrive (#219). It needs every tree's
-    // output (MeshReach), which is asked for at once.
+    // output or failure (MeshReach), which is asked for at once.
     public void Update(double3 eye, bool nearPlaced)
     {
         _scheduler.Integrate();
@@ -642,7 +648,8 @@ internal sealed class ForestAssets : IDisposable
     private void Ask<TRecipe, TOutput>(GeneratorRequests<TRecipe, TOutput> requests, in TRecipe recipe, Variant variant, float priority)
         where TRecipe : IRecipe
     {
-        _meshKeys[requests.Generator.Key(recipe)] = variant;
+        variant.Key = requests.Generator.Key(recipe);
+        _meshKeys[variant.Key] = variant;
         // A one-rung Ladder: a mesh is its own coarsest form, so it runs ahead of every fine material of the band, with the
         // coarse rungs, as a tree takes about 30 ms and a fine twig material about 2 s.
         requests.RequestLadder([recipe], priority, out var request);
@@ -770,6 +777,9 @@ internal sealed class ForestAssets : IDisposable
         public Slot?[] Materials { get; } = [first, second];
 
         public bool Slab { get; init; }
+
+        // Its Recipe's key, which its Generator's requests know it by.
+        public UInt128 Key;
 
         public LadderRequest Request;
 
