@@ -126,4 +126,19 @@ The `Twig.*Compressed64` cases are new: they run the species' own rungs, which t
 - **The Pipeline Cache** started from 0 stored bytes in all 22 launches that reached the renderer, as `--rebuild-cache` skips reading it. A cold start here therefore includes the driver's first pipeline builds, as a player's very first start does; a player's later starts will not.
 - **A launch that did not start measures nothing:** the NativeAOT build did not find Slang's native library in 6 of 12 planned launches and 13 of 19 repeats ([#317](https://github.com/ShyRed/CaelithasEngine/issues/317)). Every number above comes from a launch that started. The JIT build started in 6 of 6.
 
-**For #218 and #219:** the NativeAOT build meets both bars with room (first trees 0.2 s, Visible 2.0 s); the JIT build misses or just meets them. **Decided by the maintainer on 2026-12-22:** the bars count on the NativeAOT build, as it is what players get, and the JIT build stays a development figure. #218 and #219 are closed. #317, which kept the build from starting reliably, is fixed ([#321](https://github.com/ShyRed/CaelithasEngine/pull/321)). The warm bars (first trees 0.5 s, terrain 2.5 s) are not measured in NativeAOT yet ([#322](https://github.com/ShyRed/CaelithasEngine/issues/322)).
+**For #218 and #219:** the NativeAOT build meets both bars with room (first trees 0.2 s, Visible 2.0 s); the JIT build misses or just meets them. **Decided by the maintainer on 2026-12-22:** the bars count on the NativeAOT build, as it is what players get, and the JIT build stays a development figure. #218 and #219 are closed. #317, which kept the build from starting reliably, is fixed ([#321](https://github.com/ShyRed/CaelithasEngine/pull/321)). The warm bars are met too: [below](#the-warm-start-in-the-nativeaot-build).
+
+## The warm start in the NativeAOT build
+
+**Result:** Measured ([#322](https://github.com/ShyRed/CaelithasEngine/issues/322)). Warm, the NativeAOT build draws its first trees at 0.16 s and completes the terrain at 1.01 s, so both warm bars are met with room.
+
+**Method:** the cold set's settings, on the same laptop, on 2026-12-23. One NativeAOT build of `81c234b` (main), with its cooked Pack beside it. One launch filled the caches and was thrown away, then four warm launches ran one at a time. All five started. Each warm launch began with a Pipeline Cache of 88 MB. A separate `--screenshot` at the forest's edge in daylight drew the scene in full.
+
+| Warm, from Play | NativeAOT `81c234b` | Bar |
+| --- | --- | --- |
+| First trees drawn | 0.16 s (0.14–0.19) | ≤ 0.5 s: met |
+| Terrain complete | 1.01 s (1.00–1.03) | ≤ 2.5 s: met |
+| Visible (near) | 1.20 s (1.19–1.24) | none |
+| Settled | 19.8 s (19.7–19.8) | no worse |
+
+No JIT build ran beside it, so this shows no gain or loss against JIT. Settled has no earlier warm NativeAOT figure to compare with; why it takes longer in NativeAOT than in JIT when cold is part of [#319](https://github.com/ShyRed/CaelithasEngine/issues/319).
