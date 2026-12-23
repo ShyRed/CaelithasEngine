@@ -2,7 +2,7 @@
 
 Status: designed; the skeleton has the layering tests and a first CI workflow · Packages: `CaelithasEngine.Testing`, `tests/*`
 
-A small, fast suite that tests behaviour gives more confidence than a large one that tests methods. This doc decides what we test, what we never test, how big and how fast the suite may get, and what CI runs when. It applies to people and AI agents equally. Agents get the short version in [AGENTS.md](../../AGENTS.md#tests). The CI workflows are in [ci-pipeline.md](ci-pipeline.md). The evidence is in [testing.md](../research/testing.md) and [ci-cd.md](../research/ci-cd.md).
+A small, fast suite that tests behaviour gives more confidence than a large one that tests methods. This doc decides what we test, what we never test, how big and how fast the suite may get, and what CI runs when. It applies to people and AI agents equally. Agents get the short version in [AGENTS.md](../../AGENTS.md#tests). What to run on your machine and how the suite stays fast are in [running-tests.md](running-tests.md), the CI workflows in [ci-pipeline.md](ci-pipeline.md). The evidence is in [testing.md](../research/testing.md) and [ci-cd.md](../research/ci-cd.md).
 
 ## Decisions at a glance
 
@@ -14,6 +14,7 @@ A small, fast suite that tests behaviour gives more confidence than a large one 
 | Data-shaped contracts | One property test (CsCheck) or golden test instead of many examples | More cases in fewer tests |
 | Coverage | No percentage gate. Nightly mutation testing (Stryker.NET) on changed code is the quality signal, tracked as a trend | Coverage targets get gamed. Surviving mutants show missing behaviour tests |
 | PR suite | Small tests only, under 60 s for the whole solution, no single test over 1 s. `Gpu` fixture tests run beside it in their own sharded job | Fast feedback keeps people and agents running the suite |
+| Local runs | Only the test projects or classes a change can affect, in Release; CI runs the whole suite before a merge ([what to run](running-tests.md#what-to-run-locally)) | A full run on a real GPU took 18 min and sessions share one machine (maintainer, 2026-12-23) |
 | Slow work | `Gpu` tests in CI render single-digit Frames of fixed scenes, in the required PR tier; whole-game Scripted Runs are `LocalGpu`, real GPUs only; headless `Slow` runs nightly, `Fuzz` weekly; performance lives in the Bench tool, never in tests | A merge waits 10 min at most, and nothing is lost ([which tier](#which-tier-a-test-runs-in)) |
 | Flaky tests | Fixed or quarantined (`Quarantine` trait plus an issue) within a day. No automatic retries | Retries hide real races. The retry extension's licence is also not MIT |
 | CI | Tiers ([ci-pipeline.md](ci-pipeline.md#ci-tiers)): a required PR tier of 10 min or less (Linux, Gpu tests on rendering PRs); Windows when asked; full matrix, AOT and audit nightly; fuzz weekly; whole-game runs, budgets and visual approval on local GPUs; releases from tags | Merge on a green PR tier; a red nightly is fixed or reverted the next morning |
@@ -82,16 +83,7 @@ Decided in M1 slice 12 ([research](../research/screenshots.md)):
 5. **The deletion test.** For each test you add or touch, ask: if this test were deleted, could a plausible bug get through that no other test catches? If no, delete it. Tests that break only on refactors (not on behaviour changes) are deleted, not patched.
 6. **Never weaken a test to get green.** Don't skip, loosen or delete a failing test unless the requirement changed, and say so. Don't special-case test inputs in production code.
 7. **Names read as requirements:** `Behaviour_Condition_Outcome`, such as `Interest_EntityBeyondMargin_IsRemoved`, never just a method name. If you can't phrase it as something a user or reviewer cares about, don't write it.
-8. **Evidence.** Run the fast suite and include the summary line (`total / failed / succeeded`) in the hand-over or PR.
-
-## Keeping it fast
-
-- **Small tests only in the PR suite:** one process, no sleeps, no real network, files only in a per-test temp folder, no GPU or audio device. Over 1 s means the `Slow` trait. `Gpu` tests are the exception, in their own job ([which tier](#which-tier-a-test-runs-in)).
-- **No clock:** `Stopwatch`, `Thread.Sleep` and `DateTime.Now` are banned in tests by analyzer (`tests/BannedSymbols.txt`). Use `Eventually.Until(condition)` and fake time. One place reads the real clock: `Eventually` itself, only to fail a wait that still goes on after two minutes, naming what it waited for, instead of hanging the run (#325). A test's result never depends on it.
-- **Share expensive fixtures** (a generated Surface, a compiled shader set) through xUnit collection or assembly fixtures. Results that are pure can be cached on disk under `artifacts/test-cache/`, keyed like the Asset Cache.
-- **Parallel by default.** Tests that measure allocations or use process-wide state go in one serial collection.
-- **`Gpu` tests run one process at a time** on a machine (#206). A whole-solution `dotnet test` starts test projects at once, and GPU tests sharing a GPU failed validation and goldens that pass alone. Before its first `Gpu`-trait test, a test process takes a per-user, machine-wide named mutex and holds it until it exits (`GpuTestLockAttribute` in `tests/Common`). Tests outside the serial collection never wait, and the lock also holds between worktrees, which `--max-parallel-test-modules 1` cannot: that flag orders one run's modules only, and serialises the headless ones too. So a `Gpu` test goes in the serial collection and starts its GPU device and window inside the test method: xUnit runs constructors and fixtures before the lock is taken. The type's remarks give its limits: hang dumps, `TMPDIR` on Linux, other accounts.
-- **Watch the clock:** CI prints the ten slowest tests. Any test that drifts over its size limit gets fixed or moved within a week.
+8. **Evidence.** Run the affected tests ([what to run](running-tests.md#what-to-run-locally)) and put their summary lines (`total / failed / succeeded`) in the hand-over or PR, with what CI covers.
 
 ## Native code
 
@@ -109,4 +101,4 @@ The tiers, workflows, their triggers and budgets, the pipeline rules (build once
 
 ## Sources
 
-[testing.md](../research/testing.md) · [ci-cd.md](../research/ci-cd.md) · [ci-pipeline.md](ci-pipeline.md) · [architecture.md](architecture.md#testing) · [ADR 0006](../adr/0006-pure-deterministic-generators.md)
+[running-tests.md](running-tests.md) · [testing.md](../research/testing.md) · [ci-cd.md](../research/ci-cd.md) · [ci-pipeline.md](ci-pipeline.md) · [architecture.md](architecture.md#testing) · [ADR 0006](../adr/0006-pure-deterministic-generators.md)

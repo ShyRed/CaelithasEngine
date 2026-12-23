@@ -38,7 +38,7 @@ Policy and reasons: `docs/design/testing-and-ci.md`. In short:
 - A bug fix gets one regression test at the highest seam where the bug shows. Delete tests that only break on refactors.
 - Never skip, loosen or delete a failing test to get green unless the requirement changed, and say so.
 - Tests are small: no GPU, window, audio device, microphone, network or sleeps, and nothing over 1 s without the `Slow` trait. Never wait on the clock: use `Eventually.Until` and fake time.
-- Finish by running `dotnet test` and quoting its summary line.
+- **Run only what your change can affect, locally:** its test projects or classes, in Release (`docs/design/running-tests.md`). Never the whole suite: CI runs it before the merge. Quote the summary lines in the PR and name what CI covers.
 - CI tiers (`docs/design/ci-pipeline.md`): merge on a green `ci-gate`, the PR tier, which runs `Gpu` tests too. Don't dispatch the nightly before a merge.
 - CI `Gpu` tests on lavapipe render single-digit Frames of fixed scenes. Whole-game Scripted Runs are `LocalGpu`, real GPUs only. A PR that changes rendering or the sample game reports one local smoke run in its body: `dotnet test -c Release --project tests/CaelithasKingdoms.Tests --filter-trait Category=LocalGpu`, after cooking the sample's Pack (`docs/design/ci-pipeline.md`, "Local real-GPU runs"), with its summary line or a screenshot.
 
@@ -46,7 +46,7 @@ Policy and reasons: `docs/design/testing-and-ci.md`. In short:
 
 ```bash
 dotnet build                          # whole solution, warnings are errors
-dotnet test                           # Microsoft.Testing.Platform (global.json)
+dotnet test -c Release --project tests/CaelithasEngine.Core.Tests   # one project; add --filter-class "*.AssetCacheTests" for a class
 dotnet run --project samples/CaelithasKingdoms/CaelithasKingdoms.Game
 dotnet run -c Release --project tools/CaelithasEngine.Bench -- --compare main   # performance: alternating runs, noise floors
 dotnet restore --force-evaluate       # after changing Directory.Packages.props; commit the lock files
