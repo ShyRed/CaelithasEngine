@@ -4,7 +4,8 @@
 
 ## Checks
 
-- [ ] `dotnet test` summary line:
+- [ ] Affected tests run locally, in Release, with each summary line (never the whole suite, `docs/design/running-tests.md`):
+- [ ] Left to CI:
 - [ ] Rendering or sample change: one local real-GPU smoke run (`docs/design/ci-pipeline.md`, "Local real-GPU runs"):
 - [ ] Look change: the maintainer's approval, quoted
 
