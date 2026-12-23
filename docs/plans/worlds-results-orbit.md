@@ -1,0 +1,38 @@
+# Worlds results: from orbit
+
+What W1c of the [Worlds phase](worlds.md) built and measured. The slice is in [worlds-sessions-base.md](worlds-sessions-base.md#w1c-the-home-body-from-orbit).
+
+## W1c. The home body from orbit
+
+**Built** (research: [orbit-views.md](../research/orbit-views.md)):
+
+- The sample's `--stop orbit`, 400 km straight above `coast`, and `--descend <seconds>`, the way down for a `--record` or `--measure`. The picture holds 59% land [calc, a map on the processor].
+- Haze and sunlight for an eye above the air ([atmosphere-and-sky.md](../design/atmosphere-and-sky.md)). Before, the ground had no haze from orbit, and all of it at once below 160 km.
+- Terrain that reaches farther from high up, `TerrainOptions.HighReach` ([terrain-detail.md](../design/terrain-detail.md)), and calmer slopes ([terrain-rendering.md](../design/terrain-rendering.md#from-high-up)).
+- Clouds and their shadows fade out with the eye's height ([clouds-and-weather-look.md](../design/clouds-and-weather-look.md)). From orbit there are none; the maintainer finds that fine for now ([#365](https://github.com/ShyRed/CaelithasEngine/issues/365)).
+- **Fixed on the way:** on a fast descent the clouds broke into a grid of dots. Pixels not traced in a Frame kept the distance from where the eye had been, and so lay behind the ground: 909 m off on average in the test, 80 m now.
+- **A change of look:** the far forest no longer darkens towards the sun when seen steeply. Views up to 30 degrees below the horizontal are as before.
+
+**Measured** on a laptop RTX 3070 (115 W): High, Photoreal, 67% to 1920 x 1080, TAA, uncapped, before the forest's change.
+
+| GPU Frame | p50 | p95 |
+| --- | --- | --- |
+| `orbit`, `HighReach` 1 | 8.1 ms | 8.9 ms |
+| `orbit`, `HighReach` 2, the sample's | 10.1 ms | 10.3 ms |
+| `orbit`, `HighReach` 4 | 13.0 to 13.1 ms | 13.4 to 13.5 ms |
+| `coast`, two runs | 4.41, 4.35 ms | 4.62, 4.59 ms |
+| `coast` on main, two runs | 4.38, 4.35 ms | 4.61, 4.64 ms |
+| The 20 s descent, `HighReach` 2 | 6.8 ms | 9.9 ms |
+
+- **`orbit` costs more than twice `coast`.** Shading the ground takes 4.5 ms and the sea 3.0 ms at `HighReach` 2. The cost follows the number of triangles, which are a few pixels wide there and probably shade most pixels several times.
+- **Streaming keeps up:** at `HighReach` 4, the hardest case, 3,073 Surface Chunks came in over the descent, and after its first Frame none took longer than 15.2 ms.
+- **Haze** from 400 km against the reference: light added 0.138 against 0.138, light let through 0.856 against 0.857.
+- **On the ground nothing changed:** in still air, `edge`, `meadow` and `coast` differ from main as much as two launches of main do.
+
+**Left:**
+
+- Clouds seen from orbit ([#365](https://github.com/ShyRed/CaelithasEngine/issues/365)).
+- The beach's texture repeats show as stripes from above ([#372](https://github.com/ShyRed/CaelithasEngine/issues/372)).
+- Thin cloud outlines around mountains that reach into them ([#373](https://github.com/ShyRed/CaelithasEngine/issues/373)).
+- Mountains look flat from orbit ([#374](https://github.com/ShyRed/CaelithasEngine/issues/374)).
+- Grass is far brighter than measured meadow and rings the coasts: W6's palettes.

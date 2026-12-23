@@ -39,6 +39,12 @@ Positions come first. `terrain.slang`'s `relativeOf` (mirrored by `TerrainPositi
 
 The far end of the morph band is the coarser level's switch distance, so merging never pops. Splitting may: where a level's reach is its one-side floor, a Node splits while its far vertices are still morphing, a pop of at most the coarser level's error at 3/4 of its range ([terrain-detail.md](terrain-detail.md#node-counts-and-pops)). The morph alone also pops where a coarser Node meets nothing coarser: the sphere's far side and the horizon. There the Atmosphere's Aerial Perspective covers the ground (not measured yet). The gate pops too: a Node whose children arrive after its range was reached, or one held whole out of view that turns into view, splits to full detail in one Frame once its children are resident. Streaming fast enough keeps that rare; it is not morphed. Until [ADR 0025](../adr/0025-surface-chunks-hold-exact-ground-points.md), Chunks stored floats relative to each Node's Origin, and neighbours drew a shared point up to |v| 2^-24 apart per Node (0.5 mm measured at level 8).
 
+## From high up
+
+An eye in orbit sees points a kilometre and more apart (W1c). Their stored normals are the ground's at one point each, so the slopes between them are noise. From 10 to 60 km up `terrain.slang` leans them halfway to level, by the eye's height alone: every Node shares it, so no edge or merge shows. Averaging a Tile's neighbouring points would keep more relief but differs between levels. How far levels reach from there is in [terrain-detail.md](terrain-detail.md), the haze in [atmosphere-and-sky.md](atmosphere-and-sky.md).
+
+The far forest's normal leans to the eye (`CrownLean`), for crowns seen from the side. It eases out between 30 and 58 degrees below the horizontal, where their tops show: from orbit it made the forest up to 3.6 times darker towards the sun.
+
 ## Ground Camera
 
 `GroundCamera` places a `Camera` at `EyeHeight` above `ISurface.Sample` along a direction from the body's centre, looking along `Heading` pitched by `Pitch`. `Walk` moves along the great circle of the heading by the reference sphere's arc, so walking back returns to the start; `Turn` turns left about the local up. No physics: it follows the sampled ground exactly.
