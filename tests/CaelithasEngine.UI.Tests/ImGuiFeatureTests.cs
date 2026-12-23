@@ -23,7 +23,7 @@ public sealed class ImGuiFeatureTests
         using var host = TestHost.Start(builder => builder
             .UseClient()
             .UsePlatform()
-            .UseAssets(new AssetOptions { AssetsDirectory = cache.Combine("assets"), CacheDirectory = cache.Combine("cache") })
+            .UseAssets(new AssetOptions { AssetsDirectory = cache.Combine("assets"), CacheDirectory = cache.GpuCache() })
             .UseRendering(new RenderingOptions
             {
                 MainWindow = new WindowOptions { Title = nameof(ImGuiFeatureTests), Size = new(1280, 720) },

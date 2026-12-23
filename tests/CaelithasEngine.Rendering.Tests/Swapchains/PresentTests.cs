@@ -52,13 +52,13 @@ public sealed class PresentTests
     {
         const string title = nameof(A_second_start_creates_its_pipeline_cache_from_what_the_first_stored);
         using var cache = new TemporaryFolder();
-        using (var first = Start(title, cache))
+        using (var first = Start(title, cache, ownCache: true))
         {
             first.RunFrame(Step);
             Assert.False(first.Game.Rendering.PipelineCacheLoaded);
         }
 
-        using var second = Start(title, cache);
+        using var second = Start(title, cache, ownCache: true);
         second.RunFrame(Step);
 
         // Every GPU round-trips its cache. Lavapipe, the nightly's CPU device, cannot: Mesa 26.2.4 writes its 32-byte
@@ -171,13 +171,13 @@ public sealed class PresentTests
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static VkResult RunOutOfMemory(VkCommandBuffer commands) => VkResult.ErrorOutOfDeviceMemory;
 
-    private static TestHost Start(string title, TemporaryFolder cache, InMemorySettingsStore? store = null) => TestHost.Start(builder =>
+    private static TestHost Start(string title, TemporaryFolder cache, InMemorySettingsStore? store = null, bool ownCache = false) => TestHost.Start(builder =>
     {
         builder.SettingsStore = store;
         builder
             .UseClient()
             .UsePlatform()
-            .UseAssets(new AssetOptions { AssetsDirectory = cache.Combine("assets"), CacheDirectory = cache.Combine("cache") })
+            .UseAssets(new AssetOptions { AssetsDirectory = cache.Combine("assets"), CacheDirectory = ownCache ? cache.Combine("cache") : cache.GpuCache() })
             .UseRendering(new RenderingOptions
             {
                 NoBrutalSplash = "Engine test, not distributed",

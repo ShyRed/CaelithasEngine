@@ -38,7 +38,7 @@ public sealed class MainMenuRunTests
         using var app = KingdomsGame.Build(args, builder =>
         {
             builder.SettingsStore = store;
-            builder.UseAssets(new AssetOptions { AssetsDirectory = folder.Combine("assets"), CacheDirectory = folder.Combine("cache") });
+            builder.UseAssets(new AssetOptions { AssetsDirectory = folder.Combine("assets"), CacheDirectory = folder.GpuCache() });
         });
         var renderer = app.Context.Rendering;
 
@@ -84,7 +84,7 @@ public sealed class MainMenuRunTests
         using var app = KingdomsGame.Build(["--wait", "3", "--quit", "--timeout", "60"], builder =>
         {
             builder.SettingsStore = store;
-            builder.UseAssets(new AssetOptions { AssetsDirectory = folder.Combine("assets"), CacheDirectory = folder.Combine("cache") });
+            builder.UseAssets(new AssetOptions { AssetsDirectory = folder.Combine("assets"), CacheDirectory = folder.GpuCache() });
         });
         var renderer = app.Context.Rendering;
         renderer.Settings = renderer.Settings with { Bloom = !renderer.Settings.Bloom };

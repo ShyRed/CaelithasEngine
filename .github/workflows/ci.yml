@@ -111,6 +111,12 @@ jobs:
       - run: dotnet run --no-build -c Release --project tools/CaelithasEngine.Cook -- samples/CaelithasKingdoms/assets --check
       # The checked-in Generator previews regenerate to their locked content hashes, or pictures within the FLIP Drift Bound (docs/design/generator-contract.md).
       - run: dotnet run --no-build -c Release --project tools/CaelithasEngine.Preview -- --check --lock samples/CaelithasKingdoms/preview/preview.lock.json
+      # Over the budget fails the job and names its slowest tests (docs/design/running-tests.md, "The time budget").
+      # Last, so it hides no other failure.
+      - name: Report the ten slowest tests and check the time budget
+        if: success() || failure()
+        shell: bash
+        run: python3 .github/scripts/test-budget.py --minutes ${{ runner.os == 'Windows' && 5 || 2.5 }}
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -154,7 +160,9 @@ jobs:
       - if: needs.changes.outputs.code == 'true'
         run: dotnet run --no-build -c Release --project tools/CaelithasEngine.Cook -- samples/CaelithasKingdoms/assets --check --out artifacts/packs/caelithaskingdoms.cpack
       - if: needs.changes.outputs.code == 'true'
-        run: dotnet test -c Release --project tests/CaelithasEngine.Cook.Tests --filter-trait Category=Lfs
+        run: dotnet test -c Release --project tests/CaelithasEngine.Cook.Tests --filter-trait Category=Lfs --results-directory artifacts/TestResults --report-trx
+      - if: (success() || failure()) && needs.changes.outputs.code == 'true'
+        run: python3 .github/scripts/test-budget.py --minutes 1
       # Fails on a doc over 16 KiB or a committed CRLF; warns on a changed doc over 12 KiB. Last, and even when an LFS
       # step failed, so neither failure hides the other.
       - name: Lint doc sizes and line endings

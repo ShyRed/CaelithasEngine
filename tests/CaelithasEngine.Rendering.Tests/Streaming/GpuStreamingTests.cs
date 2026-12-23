@@ -36,7 +36,7 @@ public sealed class GpuStreamingTests : IDisposable
             .UsePlatform()
             .UseAssets(new AssetOptions
             {
-                AssetsDirectory = folder.Combine("assets"), CacheDirectory = folder.Combine("cache"), PacksDirectory = folder.Combine("packs"),
+                AssetsDirectory = folder.Combine("assets"), CacheDirectory = folder.GpuCache(), PacksDirectory = folder.Combine("packs"),
             })
             .UseRendering(new RenderingOptions
             {

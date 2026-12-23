@@ -133,20 +133,13 @@ jobs:
             echo "Goldens captured or differing (gh run download ${{ github.run_id }} -n goldens -D .):" | tee -a "$GITHUB_STEP_SUMMARY"
             (cd artifacts/goldens && find . -name '*.png' | sort) | tee -a "$GITHUB_STEP_SUMMARY"
           fi
-      - name: Report the ten slowest tests
-        if: always()
-        shell: python3 {0}
-        run: |
-          import glob, xml.etree.ElementTree as ET
-          ns = "{http://microsoft.com/schemas/VisualStudio/TeamTest/2010}"
-          rows = []
-          for path in glob.glob("artifacts/TestResults/*.trx"):
-              for result in ET.parse(path).getroot().iter(ns + "UnitTestResult"):
-                  h, m, s = result.get("duration", "0:0:0").split(":")
-                  rows.append((int(h) * 3600 + int(m) * 60 + float(s), result.get("outcome"), result.get("testName")))
-          for seconds, outcome, name in sorted(rows, reverse=True)[:10]:
-              print(f"{seconds:6.1f} s  {outcome:7}  {name}")
-          print(f"{len(rows)} tests, {sum(r[0] for r in rows) / 60:.1f} min in all")
+      # A shard over its budget fails here and names its slowest tests, so the PR tier stays within 10 minutes. A run of
+      # chosen classes and a capture run only report.
+      - name: Report the ten slowest tests and check the time budget
+        if: success() || failure()
+        env:
+          BUDGET: ${{ matrix.shard != 'selected' && !inputs.capture && '--minutes 7' || '' }}
+        run: python3 .github/scripts/test-budget.py $BUDGET
       - name: Report the time to first present
         if: always()
         run: grep -ho "[^>]*first present after [0-9]* ms[^<]*" artifacts/TestResults/*.trx || true

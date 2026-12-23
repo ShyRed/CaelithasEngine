@@ -53,6 +53,10 @@ jobs:
           dotnet test --no-build -c Release ${{ env.RESULTS }}
           --filter-not-trait Category=Gpu --filter-not-trait Category=Fuzz --filter-not-trait Category=Quarantine
           --filter-not-trait Category=Lfs
+      - name: Report the ten slowest tests and check the time budget
+        if: success() || failure()
+        shell: bash
+        run: python3 .github/scripts/test-budget.py --minutes 15
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

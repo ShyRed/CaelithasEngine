@@ -13,7 +13,7 @@ namespace CaelithasEngine.Tests.Common;
 /// <remarks>
 /// <para>
 /// A whole-solution <c>dotnet test</c> runs test projects at once, and two worktrees may run theirs at the same time;
-/// GPU tests sharing a GPU failed validation and goldens (docs/design/testing-and-ci.md, "Keeping it fast"). The lock
+/// GPU tests sharing a GPU failed validation and goldens (docs/design/running-tests.md, "Keeping it fast"). The lock
 /// is a named mutex, owned by a thread of its own because a mutex belongs to the thread that took it. On exit the
 /// process releases it; a process that dies holding it abandons it, and the next one takes it over.
 /// </para>
