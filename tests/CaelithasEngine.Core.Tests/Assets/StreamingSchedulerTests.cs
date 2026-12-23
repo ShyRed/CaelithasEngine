@@ -30,32 +30,39 @@ public sealed class StreamingSchedulerTests
         Requests.Sample(requests =>
         {
             var reads = new List<int>();
+            using var gate = new ManualResetEventSlim(); // outlives the scheduler, whose Dispose runs what is still queued
             using var scheduler = new StreamingScheduler(OneThread);
-            using var gate = new ManualResetEventSlim();
             var blocker = new RecordingWork(-1, reads, gate);
             var held = scheduler.Enqueue(blocker, priority: 0f, bytes: 0);
-            Eventually.Until(() => scheduler.Stats.Running == 1, "the thread picks the first request");
-
             var works = new RecordingWork[requests.Length];
-            for (var i = 0; i < requests.Length; i++)
+            try
             {
-                works[i] = new RecordingWork(i, reads);
-                var request = requests[i].Position is { } position
-                    ? scheduler.Enqueue(works[i], requests[i].Priority, bytes: 1, position)
-                    : scheduler.Enqueue(works[i], requests[i].Priority, bytes: 1);
-                if (requests[i].Changed is { } changed)
+                Eventually.Until(() => scheduler.Stats.Running == 1, "the thread picks the first request");
+
+                for (var i = 0; i < requests.Length; i++)
                 {
-                    Assert.True(scheduler.SetPriority(request, changed));
+                    works[i] = new RecordingWork(i, reads);
+                    var request = requests[i].Position is { } position
+                        ? scheduler.Enqueue(works[i], requests[i].Priority, bytes: 1, position)
+                        : scheduler.Enqueue(works[i], requests[i].Priority, bytes: 1);
+                    if (requests[i].Changed is { } changed)
+                    {
+                        Assert.True(scheduler.SetPriority(request, changed));
+                    }
+
+                    if (requests[i].Cancel)
+                    {
+                        Assert.True(scheduler.Cancel(request));
+                    }
                 }
 
-                if (requests[i].Cancel)
-                {
-                    Assert.True(scheduler.Cancel(request));
-                }
+                Assert.True(scheduler.Cancel(held));
+            }
+            finally
+            {
+                gate.Set(); // a failed test must not leave the thread here: disposing the scheduler joins it
             }
 
-            Assert.True(scheduler.Cancel(held));
-            gate.Set();
             var expected = Enumerable.Range(0, requests.Length)
                 .Where(i => !requests[i].Cancel)
                 .OrderByDescending(i => requests[i].Changed ?? requests[i].Priority)
@@ -149,19 +156,15 @@ public sealed class StreamingSchedulerTests
         using var scheduler = new StreamingScheduler(OneThread);
         var kept = new RecordingWork(0, []);
         var dropped = new RecordingWork(1, []);
+        StreamingRequest finished = default;
+        Func<bool> taken = () => scheduler.TryTakeFinished(out finished, out _);
 
         Allocations.AssertNone(() =>
         {
             var request = scheduler.Enqueue(kept, priority: 1f, bytes: 1024);
             scheduler.SetPriority(request, 2f);
             Assert.True(scheduler.Cancel(scheduler.Enqueue(dropped, priority: 0f, bytes: 1024)));
-            var spinner = default(SpinWait);
-            StreamingRequest finished;
-            while (!scheduler.TryTakeFinished(out finished, out _))
-            {
-                spinner.SpinOnce();
-            }
-
+            Eventually.Until(taken, "the kept request finishes");
             scheduler.Release(finished);
         });
     }
