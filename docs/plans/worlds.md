@@ -83,7 +83,7 @@ Waits, memory and cache are in [planet-runtime.md](../design/planet-runtime.md#m
 | --- | --- | --- |
 | One bake region on one thread, all stages | 6 s: erosion 4 s, River Network with its index 1 s, lakes and Surface Classes 0.5 s, spare 0.5 s | [A]. The coarse map's 5 s and this leave 4 s for Surface Chunks |
 | Between two points where a stage can pause | 0.5 s | [A]; a pause that comes later would hold a thread the Surface Chunks need |
-| Threads all Bakes may hold in play | 4 of the 10 | [A]; W0a measures 1, 4 and 8 |
+| Threads all Bakes may hold in play | 4 of the 10 | [A]; W0a: 4.81 s at worst for the coarse map, and smooth when the rest of the pool is idle |
 | A Surface Chunk with a river in reach, and without | At most 25% and 5% over an unbaked one | [A]; the design records 3.41 ms a chunk, without a laptop number |
 
 ## The slices
@@ -92,7 +92,7 @@ One slice is one session and one pull request, run by the loop of [nature-founda
 
 | # | Slice | Package | Days | Depends on | Laptop | Look |
 | --- | --- | --- | --- | --- | --- | --- |
-| W0a | Spike: what a Bake costs with play's threads | `spikes/` | 2 | – | B | – |
+| W0a | Spike: what a Bake costs with play's threads (**done**, [results](worlds-results-bake.md)) | `spikes/` | 2 | – | B | – |
 | W0b | Spike: can a region be baked alone. **W0a and W0b gate every slice from W2a on** | `spikes/` | 4 | W0a | B | OK |
 | W1a | The liquid seam: `ISurface.SampleLiquid`, `LiquidKind`, sea level (**done**) | Universe, Procedural | 2 | – | – | – |
 | W1b | The sea, drawn | Rendering, sample | 4 | W1a | M | Ref, OK |

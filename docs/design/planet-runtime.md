@@ -17,7 +17,7 @@ What follows:
 
 ## What a player waits for
 
-Three different waits, so three numbers. All on a laptop RTX 3070 (115 W) machine with **the threads play has** (10 Generation threads on 16 logical cores, 2 of them kept for Surface Chunks, [app-host.md](app-host.md)), the forest running, and an empty cache. All are proposals [A] until the spikes have measured.
+Three different waits, so three numbers. All on a laptop RTX 3070 (115 W) machine with **the threads play has** (10 Generation threads on 16 logical cores, 2 of them kept for Surface Chunks, [app-host.md](app-host.md)), the forest running, and an empty cache. The coarse map's 5 s are measured and hold narrowly: 4.81 s at worst on 4 threads ([W0a](../plans/worlds-results-bake.md)). The rest are proposals [A] until the other spike has measured.
 
 | Wait | From | Bar | From the cache |
 | --- | --- | --- | --- |
@@ -29,7 +29,7 @@ Travel hides most of the wait: generation starts when a body becomes a likely ta
 
 The 15 s are 5 s for the coarse map, 6 s for a region and 4 s for the Surface Chunks [A]. A landing place inside one region needs one thread for that region; one at a corner needs four regions, and so four threads.
 
-**The whole body in full detail** takes minutes of work [calc]. W0a records it, but it is no bar.
+**The whole body in full detail** takes about 25 s on 4 threads with 70% sea, erosion and Climate only ([W0a](../plans/worlds-results-bake.md#a-whole-fine-map)). It is no bar.
 
 **While it runs,** no slow Frame coincides with Bake activity, p95 Frame interval stays within the spread of the same walk without a Bake, and there is no catch-up Tick.
 
@@ -63,7 +63,7 @@ Proposed; W0b tests each and may replace it.
 
 **If regions fail** (visible edges, or too slow), the order of fallbacks keeps runtime generation in each case:
 
-1. One global fine map, if it fits the 15 s with play's threads. Unlikely: 200 steps take 16 to 47 s on four threads even at the lean rate [calc].
+1. One global fine map, if it fits the 15 s with play's threads. It doesn't as it stands: 100 steps take 25 s on four threads with 70% sea, and about 65 s without a sea (extrapolated).
 2. The coarse map alone, with large rivers and noise detail. Less shaped ground, fewer rivers, but any body, quickly.
 
 ## From coarse to fine

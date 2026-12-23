@@ -63,7 +63,9 @@ A **Landform** is a named feature, such as a crater, a volcano, an orogen or a c
 
 ## Drainage, River Network and lakes
 
-- **Drainage.** Stream-power incision on the Body Map in fixed order, with Priority-Flood plus ε and a total order on ties (cell index), so equal-height sills always pick the same outlet ([Barnes et al. 2014](https://arxiv.org/abs/1511.04463)). The neighbour table crosses face edges and is built once.
+- **Drainage.** Stream-power incision on the Body Map in fixed order, with a flood and a total order on ties (cell index), so equal-height sills always pick the same outlet ([Barnes et al. 2014](https://arxiv.org/abs/1511.04463)). The neighbour table crosses face edges and is built once.
+- **The flood goes over basins, not cells:** find each hollow's basin, then flood the graph of basins. A Priority-Flood with a heap over every cell gives the same bits, but is serial and takes about 15 times as long at 4 threads.
+- **Large catchments are cut** into a trunk and its side branches, so that accumulation and erosion run in parallel also where one catchment holds most of the land. The bits stay equal.
 - **River Network.** Vector, from the drainage: smoothed splines with discharge and a monotone water-surface profile that drops downstream, not one level. The Body Map's cells give the layout, large rivers from the coarse map alone; the network gives valleys and widths.
 - **`RiverField`.** One pure function. It carves Surface Chunks and feeds heights, collision and `ISurface.SampleLiquid` ([water.md](water.md)). Rivers are Gameplay Output end to end, so boats, fords and swimming agree on every machine.
 - **Smallest river.** A Recipe value, about 10 m wide by default. Smaller streams are valleys only.
@@ -87,7 +89,20 @@ Bars [A] on a laptop RTX 3070 (115 W), with the threads play has ([what a player
 | Any tier, again | From the Asset Cache | 0.5 s to see, 1 s to land |
 | A fixed body, optional | At cook time, into a Pack | Saves the first Bake; same bits |
 
-Nothing is measured yet. The research puts a whole body at 1024² between about 30 s and two hours ([erosion-and-hydrology.md](../research/erosion-and-hydrology.md) section 10), too long for a player to wait. **The first two Worlds slices are therefore spikes that gate the rest** ([W0a and W0b](../plans/worlds-sessions-base.md#w0-two-spikes-and-a-gate)). The levers are fewer and larger steps, starting from the 64² result, catchments in parallel, and a coarser map; cooking is not one. Climate's energy balance is cheap; its moisture sweep has to be timed.
+**Measured by the spike W0a** ([all numbers](../plans/worlds-results-bake.md#w0a-what-a-bake-costs-with-plays-threads)), beside the running game with the pool full:
+
+| Coarse map | 4 threads: median, slowest | 8 threads: slowest |
+| --- | --- | --- |
+| No sea | 4.56 s, **4.81 s** | 2.24 s |
+| 70% sea | 1.80 s, 1.93 s | 0.91 s |
+
+- **The 5 s bar holds, with little to spare,** and without the River Network, lake levels, Biomes and Stamps, which aren't built. Land costs time; the Seed hardly matters.
+- **Steps: 50 at 64², then 100 at 256², of 1 Myr each.** The 256² map starts from the 64² heights and moisture. After that 0.3% of the runoff (0.8% on the worst Seed) still reaches the sea elsewhere than after 400 steps. The start fixes the map: without the 64² one, about half the water ends elsewhere, so it can't change later.
+- **Levers when it gets too slow:** 50 steps at 256² (3.14 s at worst, no sea), then 128² a face (about 1 s). Cooking is not one.
+- **Hollows kept through erosion** cost up to four times as much. W5b decides what happens to them.
+- **The whole body at 1024²** takes 25 s at 4 threads with 70% sea, so it can't replace the regions.
+- **Shape tier:** 64² with its 50 steps is under 0.1 s at 4 threads.
+- **Smooth play:** on 4 threads, below normal priority, a Bake alone doesn't slow the walk. With the pool's other threads busy as well it does, so W2b and W2f test it while ground loads.
 
 ## Authoring
 
@@ -108,7 +123,6 @@ Nothing is measured yet. The research puts a whole body at 1024² between about 
 
 ## Open questions
 
-- What does a Bake really cost with play's threads? W0a answers it, per stage.
 - Can a region be baked from the coarse map alone without visible edges, and how fine? W0b answers it.
 - How many Stamp classes can `Bounds` carry before selection (about 5,000 `Bounds` per Frame) goes over budget?
 - Do glacial valleys and coastal shelves need their own pass, or do parametric terms near the snow line and sea level do?

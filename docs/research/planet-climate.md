@@ -75,6 +75,8 @@ Whittaker (temperature, rain), Holdridge (adds a PET ratio) and Koeppen-Geiger (
 
 ## 7. Cost and determinism
 
+**Measured since** by W0a ([results](../plans/worlds-results-bake.md#time-per-stage)): on one thread without load at 256² the energy balance takes 10 ms, not 1, and the moisture sweep 0.47 s, not under 0.1.
+
 [calc] 6 x 1024² = 6.29 M cells; 6 x 256² = 393 k; 6 x 128² = 98 k. A cube face edge spans a quarter of a great circle, so at 256² a cell is about 0.006 body radii (39 km on Earth).
 
 | Stage | Work | Cost [calc, unmeasured] |

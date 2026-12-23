@@ -100,7 +100,7 @@ Live game water (Timberborn: virtual pipes over tiles [V]; companion) needs one 
 
 ## 10. Costs
 
-**None measured here.** 6 × 1024² = 6.29 M cells. [calc] unless noted.
+**Measured since** by W0a ([results](../plans/worlds-results-bake.md#a-whole-fine-map)): 100 steps on a body with 70% sea take 25 s on 4 threads. The estimates below are from before. 6 × 1024² = 6.29 M cells. [calc] unless noted.
 
 | Stage | Estimate | Basis |
 | --- | --- | --- |
