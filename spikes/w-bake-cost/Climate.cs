@@ -151,6 +151,10 @@ internal sealed class Moisture
     private readonly double[] _loss;     // Share of the vapour that rains a second.
     private readonly double[] _source;   // Exchange rate with the surface, a second.
     private readonly double[] _full;     // Vapour the air can hold, kg/m².
+    private readonly double[] _given;    // What the surface gives the cell's air, and
+    private readonly double[] _share;    // one over what leaves it for each unit of vapour: fixed for a season.
+    private readonly float[] _into;      // Inward part of _flux.
+    private readonly int[] _beside;      // The four edge neighbours, close together.
     private readonly double[] _vapour;
     private readonly double[] _before;
     private readonly double[] _rainRate = new double[Ring + 1];
@@ -166,6 +170,15 @@ internal sealed class Moisture
         _loss = new double[grid.Cells];
         _source = new double[grid.Cells];
         _full = new double[grid.Cells];
+        _given = new double[grid.Cells];
+        _share = new double[grid.Cells];
+        _into = new float[grid.Cells * 4];
+        _beside = new int[grid.Cells * 4];
+        for (var c = 0; c < grid.Cells; c++)
+        {
+            grid.Neighbour.AsSpan(c * Grid.Slots, 4).CopyTo(_beside.AsSpan(c * 4, 4));
+        }
+
         _vapour = new double[grid.Cells];
         _before = new double[grid.Cells];
         Rain = new double[grid.Cells];
@@ -178,6 +191,9 @@ internal sealed class Moisture
     /// <summary>What a year leaves for rivers, in 2^-10 mm times area units.</summary>
     public long[] Runoff { get; }
 
+    /// <summary>The vapour each season settled at, where a finer size may start.</summary>
+    public double[][] Settled { get; } = new double[Seasons][];
+
     /// <summary>(Evaporation − rain) / evaporation over the body and year: what the sweeps left unsettled.</summary>
     public double Imbalance { get; private set; }
 
@@ -186,7 +202,7 @@ internal sealed class Moisture
     /// <summary>For the ridge fixture: one wind everywhere, in m/s along the local east.</summary>
     public double? UniformWind { get; init; }
 
-    public void Run(Team team, double[] height, double seaLevel, EnergyBalance heat, double radius, int sweeps, bool measureImbalance)
+    public void Run(Team team, double[] height, double seaLevel, EnergyBalance heat, double radius, int sweeps, bool measureImbalance, (Grid Grid, Moisture Moisture)? coarse = null)
     {
         Radius = radius;
         Array.Clear(Rain);
@@ -196,6 +212,11 @@ internal sealed class Moisture
             var phase = 2 * Math.PI * (season + 0.5) / Seasons;
             MakeWinds(12 * DetMath.Sin(phase));
             Prepare(team, height, seaLevel, heat, radius, DetMath.Cos(phase), DetMath.Sin(phase), season == 0);
+            if (coarse is { } from64)
+            {
+                Refine.Field(from64.Grid, from64.Moisture.Settled[season], _grid, _vapour, team);
+            }
+
             for (var s = 0; s < sweeps; s++)
             {
                 team.For(6 * TilesPerSide * TilesPerSide, 1, Remember);
@@ -209,6 +230,7 @@ internal sealed class Moisture
                     Rain[c] += RainRate(c) * (SecondsPerYear / Seasons);
                 }
             });
+            Settled[season] = (double[])_vapour.Clone();
             if (measureImbalance)
             {
                 for (var c = 0; c < _grid.Cells; c++)
@@ -264,13 +286,15 @@ internal sealed class Moisture
             {
                 var wet = height[c] <= seaLevel;
                 var ground = wet ? seaLevel : height[c];
-                double climb = 0;
+                double climb = 0, outflow = 0;
                 for (var k = 0; k < 4; k++)
                 {
                     var e = (c * 4) + k;
                     var ring = RingAt(_grid.EdgeLatitude[e]);
                     var flux = (float)((At(_windEast, ring) * _grid.EdgeEast[e]) + (At(_windNorth, ring) * _grid.EdgeNorth[e]));
                     _flux[e] = flux;
+                    _into[e] = Math.Max(0, -flux);
+                    outflow += Math.Max(0, flux);
                     if (flux < 0)
                     {
                         var beside = height[_grid.Neighbour[(c * Grid.Slots) + k]];
@@ -286,6 +310,8 @@ internal sealed class Moisture
                 _full[c] = 50 * DetMath.Exp(0.065 * (temperature - 25));
                 _loss[c] = At(_rainRate, RingAt(_grid.Latitude[c])) + (lift / 2500);
                 _source[c] = (wet ? 0.2 : 0.05) / 86400;
+                _given[c] = _source[c] * _full[c] * area * radius;
+                _share[c] = 1 / (outflow + ((_loss[c] + _source[c]) * area * radius));
                 if (first)
                 {
                     _vapour[c] = wet ? 0.5 * _full[c] : 0;
@@ -361,29 +387,12 @@ internal sealed class Moisture
                 {
                     var column = runI > 0 ? x : side - 1 - x;
                     var c = first + (row * _grid.N) + column;
-                    var area = _grid.Area[c] * (4 * Math.PI / Grid.UnitsPerSphere) * Radius;
-                    double inflow = 0, outflow = 0;
-                    for (var k = 0; k < 4; k++)
-                    {
-                        var flux = _flux[(c * 4) + k];
-                        if (flux >= 0)
-                        {
-                            outflow += flux;
-                            continue;
-                        }
-
-                        var inside = k switch
-                        {
-                            Grid.East => column < side - 1,
-                            Grid.West => column > 0,
-                            Grid.North => row < side - 1,
-                            _ => row > 0,
-                        };
-                        inflow -= flux * (inside ? _vapour : _before)[_grid.Neighbour[(c * Grid.Slots) + k]];
-                    }
-
-                    var settled = (inflow + (_source[c] * _full[c] * area)) / (outflow + ((_loss[c] + _source[c]) * area));
-                    _vapour[c] = Math.Min(_full[c], settled);
+                    var e = c * 4;
+                    var inflow = (_into[e] * (column < side - 1 ? _vapour : _before)[_beside[e]])
+                        + (_into[e + 1] * (column > 0 ? _vapour : _before)[_beside[e + 1]])
+                        + (_into[e + 2] * (row < side - 1 ? _vapour : _before)[_beside[e + 2]])
+                        + (_into[e + 3] * (row > 0 ? _vapour : _before)[_beside[e + 3]]);
+                    _vapour[c] = Math.Min(_full[c], (inflow + _given[c]) * _share[c]);
                 }
             }
         }

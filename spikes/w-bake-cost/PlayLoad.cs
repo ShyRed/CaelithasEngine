@@ -15,8 +15,9 @@ internal sealed class PlayLoad : IDisposable
     private readonly SemaphoreSlim _burst = new(0);
     private readonly SemaphoreSlim _draw = new(0);
     private readonly List<double> _frames = new(1 << 16);
-    private readonly double _unitsPerMs;
+    private const double UnitsPerMs = 20_300; // noise samples, set once on this laptop so that every process loads alike
     private volatile bool _stop;
+    private long _copied;
 
     /// <param name="poolThreads">Generation threads beside the Bake's.</param>
     /// <param name="memory">Whether half of the pool's work streams through memory past the last cache.</param>
@@ -29,7 +30,6 @@ internal sealed class PlayLoad : IDisposable
             _ = TimeBeginPeriod(1); // Sleep(1) sleeps about 1 ms, not 15
         }
 
-        _unitsPerMs = Calibrate();
         for (var t = 0; t < poolThreads; t++)
         {
             Add(() => Pool(memory), ThreadPriority.BelowNormal);
@@ -54,6 +54,9 @@ internal sealed class PlayLoad : IDisposable
     }
 
     private bool FrameWorkersRun { get; }
+
+    /// <summary>Bytes the pool has copied so far.</summary>
+    public long Copied => Interlocked.Read(ref _copied);
 
     /// <summary>Milliseconds each Frame took from its due time to the end of its work since the last call.</summary>
     public double[] TakeFrames()
@@ -87,11 +90,11 @@ internal sealed class PlayLoad : IDisposable
         thread.Start();
     }
 
-    // A fixed amount of work, not a fixed time: a Frame that loses its core must take longer.
-    private static double Calibrate()
+    /// <summary>Noise samples a millisecond on an idle core, the best of many tries.</summary>
+    public static double Calibrate()
     {
         var best = double.MaxValue;
-        for (var k = 0; k < 20; k++)
+        for (var k = 0; k < 2000; k++)
         {
             var begin = Stopwatch.GetTimestamp();
             Noise(1000, k);
@@ -101,6 +104,7 @@ internal sealed class PlayLoad : IDisposable
         return 1000 / best;
     }
 
+    // A fixed amount of work, not a fixed time: a Frame that loses its core must take longer.
     private static double Noise(int samples, double at)
     {
         var key = new NoiseKey(1, 2, 3);
@@ -127,7 +131,6 @@ internal sealed class PlayLoad : IDisposable
                 Thread.Sleep(1); // gives the core away, as waiting for the GPU does
             }
 
-            var begin = clock.Elapsed.TotalMilliseconds;
             if (FrameWorkersRun)
             {
                 _burst.Release(FrameWorkers);
@@ -139,10 +142,10 @@ internal sealed class PlayLoad : IDisposable
                 sum += walk[k]++;
             }
 
-            sum += (long)Noise((int)(_unitsPerMs * (MainMs - 0.3)), sum & 7);
+            sum += (long)Noise((int)(UnitsPerMs * (MainMs - 0.3)), sum & 7);
             lock (_frames)
             {
-                _frames.Add(clock.Elapsed.TotalMilliseconds - begin);
+                _frames.Add(clock.Elapsed.TotalMilliseconds - due);
             }
         }
 
@@ -159,7 +162,7 @@ internal sealed class PlayLoad : IDisposable
                 return;
             }
 
-            Noise((int)(_unitsPerMs * ms), 3);
+            Noise((int)(UnitsPerMs * ms), 3);
         }
     }
 
@@ -168,7 +171,7 @@ internal sealed class PlayLoad : IDisposable
         while (!_stop)
         {
             Thread.Sleep(31);
-            Noise((int)(_unitsPerMs * TickMs), 5);
+            Noise((int)(UnitsPerMs * TickMs), 5);
         }
     }
 
@@ -188,6 +191,7 @@ internal sealed class PlayLoad : IDisposable
             // About as long as the chunk above, in blocks that let a stop through.
             source.AsSpan().CopyTo(target);
             round++;
+            Interlocked.Add(ref _copied, source.Length);
         }
 
         GC.KeepAlive(target);

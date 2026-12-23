@@ -49,6 +49,8 @@ internal sealed class Drainage
     private int[] _groupSize = [];
     private (int From, int To, int Cells)[] _tasks = [];
     private int _taskCount;
+    private bool _cutting;
+    private int[] _dug = [];
 
     public Drainage(Grid grid)
     {
@@ -104,8 +106,9 @@ internal sealed class Drainage
     /// <summary>Inland hollows found by the last basin flood.</summary>
     public int Pits { get; private set; }
 
-    /// <summary>Whether long rivers are cut into independent subtrees; whole catchments otherwise.</summary>
-    public bool SplitTrunks { get; set; } = true;
+    /// <summary>Whether long rivers are cut into independent subtrees; whole catchments when false; null cuts once one
+    /// catchment holds over an eighth of the land.</summary>
+    public bool? SplitTrunks { get; set; }
 
     /// <summary>Cells of the largest catchment, when catchments are whole.</summary>
     public int LargestGroup { get; private set; }
@@ -140,6 +143,26 @@ internal sealed class Drainage
 
         Land = [.. land];
         _trunkCells.Clear();
+        _cutting = false;
+        LargestGroup = 0;
+    }
+
+    /// <summary>Digs the hollows the first flood found 50 m under their lowest neighbour again.</summary>
+    public void DigPits(bool first)
+    {
+        if (first)
+        {
+            _dug = _pits.AsSpan(0, Pits).ToArray();
+        }
+
+        foreach (var c in _dug)
+        {
+            for (var k = c * Grid.Slots; k < (c + 1) * Grid.Slots; k++)
+            {
+                var n = _grid.Neighbour[k];
+                Height[c] = n < 0 ? Height[c] : Math.Min(Height[c], Height[n] - 50);
+            }
+        }
     }
 
     public void Flood(Team team, FloodKind kind)
@@ -176,16 +199,25 @@ internal sealed class Drainage
             }
         }
 
-        while (_heap.Count > 0)
+        // Cells under a lake's level need no sorting (Barnes et al., the improved variant).
+        var under = new Queue<Entry>();
+        while (_heap.Count > 0 || under.Count > 0)
         {
-            var top = Pop();
+            var top = under.Count > 0 ? under.Dequeue() : Pop();
             for (var k = top.Id * Grid.Slots; k < (top.Id + 1) * Grid.Slots; k++)
             {
                 var n = _grid.Neighbour[k];
                 if (n >= 0 && double.IsPositiveInfinity(Filled[n]))
                 {
                     Filled[n] = Math.Max(Height[n], top.Level);
-                    Push(new Entry(Filled[n], n));
+                    if (Height[n] <= top.Level)
+                    {
+                        under.Enqueue(new Entry(top.Level, n));
+                    }
+                    else
+                    {
+                        Push(new Entry(Filled[n], n));
+                    }
                 }
             }
         }
@@ -576,7 +608,8 @@ internal sealed class Drainage
 
         var old = _trunkCells.ToArray();
         _trunkCells.Clear();
-        if (!SplitTrunks)
+        _cutting |= LargestGroup > Land.Length / 8;
+        if (!(SplitTrunks ?? _cutting))
         {
             return;
         }

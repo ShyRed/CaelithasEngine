@@ -10,9 +10,18 @@ namespace WBakeCost;
 /// <param name="StepYears">Years a step.</param>
 /// <param name="Sweeps">Moisture sweeps a season.</param>
 /// <param name="Flood">Which flood.</param>
-/// <param name="SplitTrunks">Subtrees in parallel rather than whole catchments.</param>
-internal sealed record Plan((int N, int Steps)[] Levels, double StepYears, int Sweeps, FloodKind Flood, bool SplitTrunks)
+/// <param name="SplitTrunks">Subtrees in parallel rather than whole catchments; null for where it pays.</param>
+internal sealed record Plan((int N, int Steps)[] Levels, double StepYears, int Sweeps, FloodKind Flood, bool? SplitTrunks)
 {
+    /// <summary>Digs the first step's hollows again after every step: what floods cost where lakes never go.</summary>
+    public bool KeepPits { get; init; }
+
+    /// <summary>One wind everywhere, for tests of the sweep.</summary>
+    public double? Wind { get; init; }
+
+    /// <summary>Times the erodibility.</summary>
+    public double Hardness { get; init; } = 1;
+
     /// <summary>Climate is made at no finer size than this, as the design says; finer levels read it.</summary>
     public int ClimateSize { get; init; } = 256;
 }
@@ -23,13 +32,13 @@ internal readonly record struct StageTime(string Name, double Total, double Firs
 /// <summary>The stages of one size, with its memory. Made once and reused, as a pooled workspace would be.</summary>
 internal sealed class Level
 {
-    public Level(int n, Team team, int climateSize)
+    public Level(int n, Team team, int climateSize, double? wind)
     {
         Grid = new Grid(n, team);
         Drainage = new Drainage(Grid);
         Start = new double[Grid.Cells];
         Uplift = new double[Grid.Cells];
-        Moisture = n <= climateSize ? new Moisture(Grid) : null;
+        Moisture = n <= climateSize ? new Moisture(Grid) { UniformWind = wind } : null;
         Runoff = Moisture?.Runoff ?? new long[Grid.Cells];
     }
 
@@ -103,7 +112,7 @@ internal sealed class Bake(Body body, Plan plan, Team team)
         _mark = Stopwatch.GetTimestamp();
         if (!_levels.TryGetValue(n, out var level))
         {
-            _levels[n] = level = new Level(n, team, plan.ClimateSize);
+            _levels[n] = level = new Level(n, team, plan.ClimateSize, plan.Wind);
             Lap(tag + "grid");
         }
 
@@ -116,9 +125,11 @@ internal sealed class Bake(Body body, Plan plan, Team team)
         Lap(tag + "sea-level");
         if (level.Moisture is { } moisture)
         {
-            level.Heat.Run(grid, level.Start, seaLevel);
+            // Without a sea, heights count from the lowest ground.
+            var datum = double.IsNegativeInfinity(seaLevel) ? level.Start.Min() - 1 : seaLevel;
+            level.Heat.Run(grid, level.Start, datum);
             Lap(tag + "energy");
-            moisture.Run(team, level.Start, seaLevel, level.Heat, body.Radius, plan.Sweeps, measureImbalance: false);
+            moisture.Run(team, level.Start, datum, level.Heat, body.Radius, plan.Sweeps, measureImbalance: false, coarse?.Moisture is { } m ? (coarse.Grid, m) : null);
             Lap(tag + "moisture");
         }
         else
@@ -144,6 +155,11 @@ internal sealed class Bake(Body body, Plan plan, Team team)
         {
             Drain(level, tag);
             drainage.Incise(team, level.Uplift, plan.StepYears, strength);
+            if (plan.KeepPits)
+            {
+                drainage.DigPits(first: step == 0);
+            }
+
             Lap(tag + "incise");
             if (AfterStep is not null)
             {
@@ -179,7 +195,7 @@ internal sealed class Bake(Body body, Plan plan, Team team)
         var squareMetres = 4 * Math.PI * body.Radius * body.Radius / Grid.UnitsPerSphere;
         var mean = area == 0 ? 1 : (double)water / area; // 2^-10 mm
         FlowPerUnit = MeanRunoff / 1000 / mean * squareMetres / (365.25 * 86400);
-        return Erodibility * Math.Sqrt(squareMetres / mean) / body.Radius;
+        return plan.Hardness * Erodibility * Math.Sqrt(squareMetres / mean) / body.Radius;
     }
 
     private void Lap(string name)
@@ -312,6 +328,15 @@ internal static class Refine
             }
         });
     }
+
+    public static void Field(Grid coarse, double[] field, Grid grid, double[] result, Team team) =>
+        team.For(grid.Cells, 4096, (from, to) =>
+        {
+            for (var c = from; c < to; c++)
+            {
+                result[c] = Sample(coarse, field, grid, c);
+            }
+        });
 
     // Between the four nearest coarse cells, across face edges too.
     private static double Sample(Grid coarse, double[] field, Grid grid, int c)

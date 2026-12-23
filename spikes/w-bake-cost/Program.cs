@@ -8,6 +8,7 @@ CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 return args is [var verb, ..] ? verb switch
 {
     "check" => Checks.Run(),
+    "calibrate" => Commands.Calibrate(),
     "bake" => Commands.Bake(new Options(args)),
     "settle" => Commands.Settle(new Options(args)),
     "sweeps" => Commands.Sweeps(new Options(args)),
@@ -37,9 +38,13 @@ internal sealed class Options(string[] args)
     public Plan Plan(string levels) => new(
         Levels(levels),
         Number("years", 1e6),
-        Whole("sweeps", 64),
+        Whole("sweeps", 16),
         Text("flood", "basins") == "heap" ? FloodKind.Heap : FloodKind.Basins,
-        Text("split", "yes") == "yes");
+        Text("split", "auto") switch { "yes" => true, "no" => false, _ => null })
+    {
+        KeepPits = Text("keep-pits", "no") == "yes",
+        Hardness = Number("hardness", 1),
+    };
 }
 
 internal static class Commands
@@ -53,9 +58,15 @@ internal static class Commands
             sweeps --n N                             how the moisture sweeps settle
             compare --levels N:S --other N:S,N:S     how far two Bakes' layouts lie apart
             rivers --levels N:S                      cells that hold a river
-            Common: --seed, --ocean, --years, --sweeps, --flood heap|basins, --split yes|no
+            Common: --seed, --ocean, --years, --sweeps, --flood heap|basins, --split yes|no|auto, --keep-pits yes, --hardness F
             """);
         return 2;
+    }
+
+    public static int Calibrate()
+    {
+        Console.WriteLine($"{PlayLoad.Calibrate():F0} noise samples a millisecond");
+        return 0;
     }
 
     public static int Bake(Options o)
@@ -69,14 +80,16 @@ internal static class Commands
         Thread.CurrentThread.Priority = ThreadPriority.BelowNormal;
         using var team = new Team(threads, ThreadPriority.BelowNormal);
         var bake = new Bake(o.Body, plan, team);
-        var name = $"{{\"runtime\":\"{(JitInfo.GetCompiledMethodCount() > 0 ? "jit" : Avx2.IsSupported ? "aot-v3" : "aot")}\",\"threads\":{threads},\"load\":\"{load}\",\"levels\":\"{o.Text("levels", "256:50")}\",\"ocean\":{o.Body.OceanShare},\"seed\":{o.Body.Seed},\"flood\":\"{plan.Flood}\",\"split\":{(plan.SplitTrunks ? "true" : "false")}";
+        var name = $"{{\"runtime\":\"{(JitInfo.GetCompiledMethodCount() > 0 ? "jit" : Avx2.IsSupported ? "aot-v3" : "aot")}\",\"threads\":{threads},\"load\":\"{load}\",\"levels\":\"{o.Text("levels", "256:50")}\",\"ocean\":{o.Body.OceanShare},\"seed\":{o.Body.Seed},\"flood\":\"{plan.Flood}\",\"split\":\"{o.Text("split", "auto")}\",\"keepPits\":\"{o.Text("keep-pits", "no")}\"";
         for (var r = 0; r < o.Whole("repeat", 1); r++)
         {
             play?.TakeFrames();
+            var copied = play?.Copied ?? 0;
             var ms = bake.Run();
+            var rate = ((play?.Copied ?? 0) - copied) / ms / 1e6;
             var beside = play?.TakeFrames() ?? [];
             var stages = string.Join(',', bake.Times.Select(t => $"\"{t.Name}\":[{t.Total:F3},{t.First:F3},{t.Last:F3}]"));
-            Console.WriteLine($"{name},\"run\":{r},\"ms\":{ms:F2},\"land\":{bake.Finest.Drainage.Land.Length},\"largest\":{bake.Finest.Drainage.LargestGroup},\"frames\":{Percentiles(beside)},\"framesAlone\":{Percentiles(alone)},\"stages\":{{{stages}}}}}");
+            Console.WriteLine($"{name},\"run\":{r},\"ms\":{ms:F2},\"copyGBs\":{rate:F1},\"land\":{bake.Finest.Drainage.Land.Length},\"largest\":{bake.Finest.Drainage.LargestGroup},\"frames\":{Percentiles(beside)},\"framesAlone\":{Percentiles(alone)},\"stages\":{{{stages}}}}}");
         }
 
         Console.WriteLine($"{name},\"hashes\":{{{string.Join(',', bake.Hashes().Select(h => $"\"{h.Stage}\":\"{h.Hash}\""))}}}}}");
@@ -132,9 +145,11 @@ internal static class Commands
         var end = kept[last];
         var drainage = bake.Finest.Drainage;
         var flow = bake.FlowPerUnit;
+        double top;
         foreach (var (step, k) in kept.OrderBy(k => k.Key))
         {
-            double cells = 0, cellsOff = 0, water = 0, waterOff = 0, big = 0, bigOff = 0, move = 0, top = 0;
+            top = double.NegativeInfinity;
+            double cells = 0, cellsOff = 0, water = 0, waterOff = 0, big = 0, bigOff = 0, move = 0;
             foreach (var c in drainage.Land)
             {
                 water += bake.Finest.Runoff[c];
@@ -155,7 +170,7 @@ internal static class Commands
                 }
             }
 
-            Console.WriteLine($"{{\"seed\":{o.Body.Seed},\"ocean\":{o.Body.OceanShare},\"levels\":\"{o.Text("levels", "256:200")}\",\"years\":{plan.StepYears},\"step\":{step},\"sinceLast\":{changed.GetValueOrDefault(step, 1):F5},\"receiverOff\":{cellsOff / cells:F4},\"bigRiverOff\":{bigOff / Math.Max(1, big):F4},\"mouthOffByWater\":{waterOff / water:F4},\"meanMove\":{move / drainage.Land.Length:F1},\"top\":{top:F0},\"pits\":{k.Pits},\"lakes\":{drainage.Land.Count(c => k.Lake[c]) / (double)drainage.Land.Length:F4}}}");
+            Console.WriteLine($"{{\"seed\":{o.Body.Seed},\"ocean\":{o.Body.OceanShare},\"levels\":\"{o.Text("levels", "256:200")}\",\"years\":{plan.StepYears},\"hardness\":{plan.Hardness},\"step\":{step},\"sinceLast\":{changed.GetValueOrDefault(step, 1):F5},\"receiverOff\":{cellsOff / cells:F4},\"bigRiverOff\":{bigOff / Math.Max(1, big):F4},\"mouthOffByWater\":{waterOff / water:F4},\"meanMove\":{move / drainage.Land.Length:F1},\"top\":{top:F0},\"pits\":{k.Pits},\"lakes\":{drainage.Land.Count(c => k.Lake[c]) / (double)drainage.Land.Length:F4}}}");
         }
 
         return 0;
@@ -223,14 +238,26 @@ internal static class Commands
         new Plates(o.Body, n).Run(grid, team, height, new double[grid.Cells]);
         var sea = SeaLevel.Find(grid, height, o.Body.OceanShare);
         var heat = new EnergyBalance();
-        heat.Run(grid, height, sea);
+        var datum = double.IsNegativeInfinity(sea) ? height.Min() - 1 : sea;
+        heat.Run(grid, height, datum);
+
+        // As in a Bake: 256² starts from what 64² settled at.
+        (Grid, Moisture)? coarse = null;
+        double? wind = o.Text("wind", "") is { Length: > 0 } w ? double.Parse(w, CultureInfo.InvariantCulture) : null;
+        if (o.Text("from", "64") == "64" && n == 256)
+        {
+            var small = new Bake(o.Body, o.Plan("64:0") with { Wind = wind }, team);
+            small.Run();
+            coarse = (small.Finest.Grid, small.Finest.Moisture!);
+        }
+
         double[]? settled = null;
         long[]? runoff = null;
         foreach (var sweeps in new[] { 400, 4, 8, 12, 16, 24, 32, 48, 64 })
         {
-            var m = new Moisture(grid) { UniformWind = o.Text("wind", "") is { Length: > 0 } w ? double.Parse(w, CultureInfo.InvariantCulture) : null };
+            var m = new Moisture(grid) { UniformWind = wind };
             var begin = Stopwatch.GetTimestamp();
-            m.Run(team, height, sea, heat, o.Body.Radius, sweeps, true);
+            m.Run(team, height, datum, heat, o.Body.Radius, sweeps, true, coarse);
             settled ??= m.Rain;
             runoff ??= m.Runoff;
             double off = 0, all = 0, worst = 0, wet = 0, wetOff = 0, seam = 0, seamSettled = 0, landRain = 0, land = 0;

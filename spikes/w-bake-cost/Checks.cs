@@ -32,6 +32,8 @@ internal static class Checks
         CheckDrainingLake(one);
         CheckEnergy(one);
         CheckMoisture(many);
+        CheckRefine(many);
+        CheckDryClimate(many);
         CheckThreads();
         Console.WriteLine(_failed == 0 ? "All checks passed." : $"{_failed} checks FAILED.");
         return _failed == 0 ? 0 : 1;
@@ -98,6 +100,12 @@ internal static class Checks
                 AfterStep = (level, _) => ok &= Sound(level),
             };
             bake.Run();
+            if (n == 16)
+            {
+                var brute = BruteFill(bake.Finest.Drainage, bake.Finest.Grid);
+                ok &= bake.Finest.Drainage.Land.All(c => brute[c] == bake.Finest.Drainage.Filled[c]);
+            }
+
             Expect(ok && Sound(bake.Finest), $"{name}, {flood}, split {split}: fill, flow and sums hold after every step");
             results.Add(string.Join(' ', bake.Hashes()));
         }
@@ -410,13 +418,39 @@ internal static class Checks
         {
             using var team = new Team(threads, ThreadPriority.Normal);
             var bake = new Bake(new Body(7, 0.7), new Plan([(32, 10), (128, 6)], 1e6, 8, FloodKind.Basins, true), team);
-            bake.Run();
-            bake.Run();
-            var hashes = string.Join(' ', bake.Hashes());
-            first ??= hashes;
-            equal &= first == hashes;
+            for (var again = 0; again < 2; again++)
+            {
+                bake.Run();
+                var hashes = string.Join(' ', bake.Hashes());
+                first ??= hashes;
+                equal &= first == hashes;
+            }
         }
 
-        Expect(equal, "1, 3, 4, 8 and 15 threads give equal bits in every stage");
+        Expect(equal, "1, 3, 4, 8 and 15 threads give equal bits in every stage, on new and on used memory");
+    }
+
+    private static void CheckRefine(Team team)
+    {
+        Grid coarse = new(16, team), fine = new(64, team);
+        var result = new double[fine.Cells];
+        Refine.Field(coarse, Array.ConvertAll(coarse.Direction, p => (2 * p.X) - p.Y + (3 * p.Z)), fine, result, team);
+        var worst = 0.0;
+        for (var c = 0; c < fine.Cells; c++)
+        {
+            var p = fine.Direction[c];
+            worst = Math.Max(worst, Math.Abs(result[c] - ((2 * p.X) - p.Y + (3 * p.Z))));
+        }
+
+        // A coarse cell spans about 0.1 and the field changes by up to 3.7 a unit: a wrong neighbour is off by 0.3 or more.
+        Expect(worst < 0.1, $"refining follows a smooth field over edges and corners, worst {worst:F3} of ±3.7");
+    }
+
+    private static void CheckDryClimate(Team team)
+    {
+        var bake = new Bake(new Body(2, 0), new Plan([(32, 0)], 1e6, 64, FloodKind.Basins, null), team);
+        bake.Run();
+        var rain = bake.Finest.Moisture!.Rain;
+        Expect(rain.All(double.IsFinite) && rain.Max() > 1, $"a body without sea has finite, uneven rain (at most {rain.Max():F0} mm a year)");
     }
 }
