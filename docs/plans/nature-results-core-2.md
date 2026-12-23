@@ -137,3 +137,16 @@ Built ([research](../research/nature-engine-captures.md)): `--record <length>:<p
 
 - **48 Frames in a row** agree: over 80, 1047 to 19 in Photoreal and 1250 to 25 in Anime.
 - **In the default wind** (7 m/s, 1/30 s a Frame) 88% of the leaf pixels move less than 0.1 px a Frame, and 99% less than 0.2 px, which is about 0.1 px at 60 Hz.
+
+**Before and after with the same jitter phases, gusts and clouds,** 96 Frames in a row at 1/60 s a Frame, one take each. A blink is a jump of more than 40 of 255 and straight back, counted per Frame:
+
+| | Photoreal > 80 | Blinks | Anime > 80 | Blinks |
+| --- | --- | --- | --- | --- |
+| Still air | 1052 → 21 | 68.5 → 0.0 | 1251 → 24 | 90.1 → 0.0 |
+| Wind, 7 m/s | 2072 → 230 | 72.9 → 0.8 | 2137 → 216 | 74.5 → 0.9 |
+
+In wind leaves really move, so part of what varies is no flicker. At 1/30 s a Frame the gain is smaller: 77 blinks fell to 19, in single takes whose gusts differed.
+
+**Ghosts:**
+- **Walking past near trees** (Close stop, 2 s): in the middle quarter of the picture 92 to 135 of 518,400 pixels differ from before by more than 20 of 255, with no trail to see.
+- **The whole forest removed in one Frame** (Edge stop): dark edges stay along the hills and clouds behind it. 7,745 pixels lie more than 40 from before after one Frame, 2,379 after 8, 163 after 16 and 18 after 24, 0.4 s at 60 Hz.

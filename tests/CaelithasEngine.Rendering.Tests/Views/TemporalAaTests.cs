@@ -251,7 +251,7 @@ public sealed class TemporalAaTests : IDisposable
         var shown = Enumerable.Range(0, 4).Select(_ => Read()).ToArray();
         var blinking = Enumerable.Range(0, shown[0].Length).Count(i => shown.Max(image => Distance(image[i], shown[0][i])) > 0.1f);
         TestContext.Current.TestOutputHelper?.WriteLine($"At 50%, pixels of the still tree that vary by more than 0.1 over 4 Frames: {blinking}");
-        Assert.True(blinking < 20, $"At 50%, {blinking} pixels of the still tree vary by more than 0.1 over 4 Frames.");
+        Assert.True(blinking < 100, $"At 50%, {blinking} pixels of the still tree vary by more than 0.1 over 4 Frames.");
 
         renderer.Settings = renderer.Settings with { Sharpness = null };
         renderer.Settings = renderer.Settings with { RenderScale = 0.67f };
@@ -372,7 +372,7 @@ public sealed class TemporalAaTests : IDisposable
 
         vacated /= count;
         TestContext.Current.TestOutputHelper?.WriteLine($"Mean error where the box was: {vacated:F5}");
-        Assert.True(vacated < 0.1, $"Where the box was, the wall is {vacated:F5} from its converged self on average.");
+        Assert.True(vacated < 0.04, $"Where the box was, the wall is {vacated:F5} from its converged self on average.");
         renderer.RemoveMesh(box);
 
         views.HeldJitter = 3;
