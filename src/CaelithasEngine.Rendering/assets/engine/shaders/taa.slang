@@ -19,7 +19,7 @@
     int4 input;           // its area in the Scene Target and the pre-pass's targets: xy the corner, zw the size
     float4 jitter;        // xy: this Frame's jitter in pixels of the Scene Target, +y down; z: the sharpening's strength,
                           // 0 to 1 (sharpenMain); w: how far apart, in pixels a Frame, a vanished surface and what the
-                          // pixel shows now may move and still count as at rest (TemporalAa.CalmMotion); 0 for never
+                          // pixel shows now may move and still count as at rest (TemporalAa.CalmMotion); at 0 it always left
     float4 projection;    // this Frame's projection scales (f / aspect, f) and near plane, unjittered; w: how far the
                           // camera moved since the last Frame, in metres
     float4 previous;      // the last Frame's projection scales; z: this Frame's exposure over the last one's; w: 1 to reset

@@ -120,3 +120,20 @@ Built ([research](../research/nature-engine-captures.md)): `--record <length>:<p
 - **DPI:** the sample declares PerMonitorV2 in a manifest; SDL3 asks for the same at start-up, so its 1280 × 720 window is 1280 × 720 real pixels at 150%. Opening it at the content scale is [#237](https://github.com/ShyRed/CaelithasEngine/issues/237).
 - **#228** closes: DPI-aware, `--output-size` reaches 1920 × 1080 on the laptop, and cooked Packs in `artifacts/packs` are copied beside the sample's executable.
 - **Follow-ups:** a draw-based present ([#235](https://github.com/ShyRed/CaelithasEngine/issues/235)), a test of the presented image ([#236](https://github.com/ShyRed/CaelithasEngine/issues/236)), Authority Ticks under a fixed step ([#238](https://github.com/ShyRed/CaelithasEngine/issues/238)).
+
+## #320. Leaves and twigs against the sky
+
+**Result:** Built ([temporal-aa.md](../design/temporal-aa.md#disocclusion)). TAA restarts a pixel whose nearer surface is gone only if that surface moved, so the jitter's misses of a leaf or a twig no longer make it blink.
+
+**Measured** on a laptop RTX 3070 (115 W) at 1920 × 1080, High, Render Scale 67%, TAA, SDR, Edge stop, still camera and air: pixels in the crown band (1420 × 170 from (0, 320)) whose brightness varies by more than 80, 40 or 20 of 255 over 16 stills, the mean of two rounds in opposite order.
+
+| Limit, px a Frame | Photoreal > 80 | > 40 | > 20 | Anime > 80 | > 40 | > 20 |
+| --- | --- | --- | --- | --- | --- | --- |
+| before | 813 | 2234 | 5527 | 903 | 2557 | 6282 |
+| **0.1 (built)** | **14** | **457** | **2866** | **21** | **617** | **3629** |
+| 0.25 | 17 | 447 | 2824 | 18 | 602 | 3613 |
+| 0.5 | 15 | 457 | 2870 | 17 | 633 | 3728 |
+| never restart | 12 | 434 | 2764 | 21 | 606 | 3615 |
+
+- **48 Frames in a row** agree: over 80, 1047 to 19 in Photoreal and 1250 to 25 in Anime.
+- **In the default wind** (7 m/s, 1/30 s a Frame) 88% of the leaf pixels move less than 0.1 px a Frame, and 99% less than 0.2 px, which is about 0.1 px at 60 Hz.
