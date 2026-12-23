@@ -28,7 +28,7 @@ public sealed class SurfaceLiquidTests
     }
 
     [Fact]
-    public void BuildLiquid_OfASurfaceThatAnswersPoints_HasThePointsBits()
+    public void BuildLiquid_OfASurfaceThatAnswersPoints_HasThePointsBits_AndAllocatesNothing()
     {
         ISurface surface = new RiverSurface();
         var buffer = new ThreadLocal<LiquidSample[]>(() => new LiquidSample[SurfaceChunk.TileLength + 1]); // CsCheck samples on many threads
@@ -56,17 +56,8 @@ public sealed class SurfaceLiquidTests
         }, iter: 100);
 
         Assert.Throws<ArgumentException>(() => surface.BuildLiquid(new NodeId(0, 0, 0, 0), new LiquidSample[SurfaceChunk.TileLength - 1]));
-    }
-
-    [Fact]
-    public void BuildLiquid_ByDefault_AllocatesNothing()
-    {
-        ISurface surface = new RiverSurface();
-        var samples = new LiquidSample[SurfaceChunk.TileLength];
-
-        Allocations.AssertNone(() => surface.BuildLiquid(new NodeId(1, 4, 3, 2), samples), runs: 20);
-
-        Assert.Contains(samples, sample => sample.Kind is not null);
+        var reused = new LiquidSample[SurfaceChunk.TileLength];
+        Allocations.AssertNone(() => surface.BuildLiquid(new NodeId(1, 4, 3, 2), reused), runs: 20);
     }
 
     private static (long Level, long X, long Y, long Z) Bits(in LiquidSample sample) => (

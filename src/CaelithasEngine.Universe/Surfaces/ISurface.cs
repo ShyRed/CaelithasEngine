@@ -29,7 +29,7 @@ public interface ISurface
 
     /// <summary>Conservative bounds on a Node's heights, cheap enough for every Detail Level selection.</summary>
     /// <remarks>Tighter bounds at finer Nodes refine less. <see cref="CubeSphere.Bounds"/> turns them into a bounding
-    /// sphere.</remarks>
+    /// sphere. They hold the ground only: liquid may stand above them.</remarks>
     HeightRange Bounds(NodeId node);
 
     /// <summary>
@@ -80,9 +80,9 @@ public interface ISurface
     /// and reuses.</summary>
     /// <remarks>
     /// <para>
-    /// The buffer has a Surface Chunk tile's layout, border included (<see cref="SurfaceChunk.IndexOf"/>), and is an array
-    /// the caller keeps. The Surface writes the first <see cref="SurfaceChunk.TileLength"/> samples and allocates nothing.
-    /// Against <see cref="SurfaceChunk.Heights"/> a shoreline is exact to those heights' rounding to float.
+    /// The buffer has a Surface Chunk tile's layout, border included (<see cref="SurfaceChunk.IndexOf"/>). Samples hold
+    /// references, so it can't be stack memory. The Surface writes the first <see cref="SurfaceChunk.TileLength"/> samples,
+    /// allocates nothing and may run on any thread. Against <see cref="SurfaceChunk.Heights"/> a shoreline is exact to those heights' rounding to float.
     /// </para>
     /// <para>
     /// A Surface that writes its own keeps the bits equal: it works out the same directions, and where several liquids

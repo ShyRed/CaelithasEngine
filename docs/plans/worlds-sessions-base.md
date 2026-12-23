@@ -1,6 +1,6 @@
 # Worlds sessions: spikes and sea
 
-Status: **proposed**, none started · Session briefs W0a to W1c of the [Worlds phase](worlds.md). Rules every session follows: [worlds-order.md](worlds-order.md#how-sessions-run). **Laptop:** M measures under a hold, C takes the GPU briefly, B needs a hold for CPU timings only, – needs none.
+Status: **proposed**, W1a done · Session briefs W0a to W1c of the [Worlds phase](worlds.md). Rules every session follows: [worlds-order.md](worlds-order.md#how-sessions-run). **Laptop:** M measures under a hold, C takes the GPU briefly, B needs a hold for CPU timings only, – needs none.
 
 ## W0. Two spikes and a gate
 
@@ -63,6 +63,7 @@ This lane needs no Bake. It gives the phase something to see while the Bake is b
 - **Done when:** a game can ask for the sea's level at any direction and through a whole Node without allocating; `LiquidKind.Water` carries density, viscosity, refractive index, absorption and freezing point; Recipes that don't name a sea level keep their golden hashes, Version and cache keys, so the Recipe writes the new field only when it is set. The shaders' fixed heights (sea floor below 0, shore) stay tied to a level of 0 until W7b, and the slice says so in `terrain.md`.
 - **Tests:** the shoreline property (liquid shows exactly where the level is above the height); the Node answer equals the point answer to the bit; the golden terrain rows gain the liquid.
 - **Depends on:** nothing · **Laptop:** – · **Days:** 2.
+- **Result:** both queries, `SampleLiquid` and `BuildLiquid`; the Node's answer is the point's at every sample ([water.md](../design/water.md#the-liquid-seam)). `TerrainRecipe` gained the liquid beside the sea level, so a game brings its own or none.
 
 ### W1b. The sea, drawn
 

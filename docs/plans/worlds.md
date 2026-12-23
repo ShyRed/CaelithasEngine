@@ -1,6 +1,6 @@
 # Worlds: the phase between the Nature foundation and M4
 
-Status: **proposed**, no session started · The executable plan of the phase in the [roadmap](../design/roadmap.md#worlds). Design: [planet-runtime.md](../design/planet-runtime.md) and [body-recipes.md](../design/body-recipes.md) (the two principles), [planet-bake.md](../design/planet-bake.md), [climate-and-weather.md](../design/climate-and-weather.md), [water.md](../design/water.md). Research: [index-worlds.md](../research/index-worlds.md). [A] marks proposals and estimates, [calc] computed numbers; none is measured.
+Status: **proposed**, W1a done · The executable plan of the phase in the [roadmap](../design/roadmap.md#worlds). Design: [planet-runtime.md](../design/planet-runtime.md) and [body-recipes.md](../design/body-recipes.md) (the two principles), [planet-bake.md](../design/planet-bake.md), [climate-and-weather.md](../design/climate-and-weather.md), [water.md](../design/water.md). Research: [index-worlds.md](../research/index-worlds.md). [A] marks proposals and estimates, [calc] computed numbers; none is measured.
 
 ## Goal
 
@@ -17,7 +17,7 @@ Status: **proposed**, no session started · The executable plan of the phase in 
 
 Checked on 2026-12-23:
 
-- **No liquid exists** (until W1a). `ISurface` has `Radius`, `Bounds`, `LevelError`, `Estimate`, `Build` and `Sample`. Sea level is the convention "height below 0", and nothing draws water.
+- **No liquid existed** before W1a. `ISurface` had `Radius`, `Bounds`, `LevelError`, `Estimate`, `Build` and `Sample`, and sea level was the convention "height below 0", which the shaders still use. Nothing draws water.
 - **Nothing reads `Estimate`.** From orbit, the terrain's own coarse Nodes draw the body.
 - **A Generator is one call.** It runs on one thread and can be cancelled but not paused or split.
 - **A Surface never changes** once made. Nothing swaps coarse ground for fine.

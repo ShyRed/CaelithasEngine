@@ -28,6 +28,7 @@ Research: [planet-water-bodies.md](../research/planet-water-bodies.md), [erosion
 - **The level goes on under dry land.** Liquid shows where the level is above the ground, and a consumer finds that crossing only if it knows the level on both sides. So a kind alone doesn't mean wet; `DepthAt(height) > 0` does.
 - **No liquid is a level of negative infinity,** and `default`. Comparing, depth and "the higher of ground and liquid" need no special case. Blending levels does: once lakes and rivers end somewhere past their banks, a coarse Node can hold a sample without liquid beside a wet one, and the drawer takes the wet neighbour's level.
 - **A Surface says nothing and is dry.** Both queries have defaults, so a game's own Surface keeps compiling. One that wraps another has to forward both.
+- **`Bounds` holds the ground only,** so over a deep ocean the liquid stands outside a Node's bounding sphere. Drawing it needs bounds of its own before a Node is built ([#356](https://github.com/ShyRed/CaelithasEngine/issues/356)).
 - **The kind comes with each sample,** so one body may hold two liquids.
 - **`LiquidKind.Water`** is pure water at 15 °C; sources are in its remarks. Sea water is `Water with { Density = 1_025, FreezingPoint = 271.35 }`.
 

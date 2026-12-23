@@ -36,7 +36,7 @@ public readonly record struct AtmosphereRecipe : IRecipe
     /// <summary>The Seed, for parts later Versions derive at random, such as weather.</summary>
     public Seed Seed { get; init; }
 
-    /// <summary>The body's radius at sea level, in metres.</summary>
+    /// <summary>The radius altitudes start from, in metres: the Surface's own, wherever its sea stands.</summary>
     public double GroundRadius { get; init; } = 6_360_000;
 
     /// <summary>Gravity at sea level, in m/s².</summary>

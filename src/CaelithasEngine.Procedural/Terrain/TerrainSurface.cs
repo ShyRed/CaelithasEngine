@@ -21,8 +21,8 @@ namespace CaelithasEngine.Procedural.Terrain;
 /// <see cref="Bounds"/> samples each layer once at the Node's centre and bounds the rest of the Node by the noise's
 /// curvature (<see cref="Fbm.Range"/>), so it is conservative and shrinks with the Node, at about the cost of one
 /// <see cref="Sample"/>. <see cref="LevelError"/> bounds each level's drawn grid from the noise's spectrum, so flat ground
-/// refines less than rough ground. The liquid is one sea at one level. Immutable: every member
-/// may run on any thread at once, and none allocates.
+/// refines less than rough ground. The liquid is one sea at one level. Immutable: every member may run on any thread at
+/// once, and none allocates.
 /// </para>
 /// </remarks>
 [Deterministic]

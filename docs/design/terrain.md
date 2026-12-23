@@ -53,7 +53,7 @@ They come from a random search refined by hill climbing, not a proof. A property
 - **`Estimate(node)`.** It takes a 3 × 3 grid of samples: the mean height, the share under the sea level as water, and albedo 0.25 for land or 0.06 for water by that share.
 - **`SampleLiquid(direction)`, `BuildLiquid(node, samples)`.** The sea's level, kind and no flow, everywhere, under dry land too ([water.md](water.md#the-liquid-seam)). The Recipe writes `SeaLevel` and `Liquid` to its key only when they differ from the defaults, so older keys, goldens and Version 2 hold.
 
-**Drawn heights stay tied to a level of 0 until W7b.** The ground shader's sea floor (below 0) and shore (4 to 40 m), the grass's copy of both and the far trees' lowest ground don't read the sea level. A body with another level, or with no liquid, has the right liquid but draws the wrong ground near 0 and near its shore.
+**The ground's drawn colours and plants stay tied to a level of 0,** at least until the Worlds phase's W7b, which replaces the rules for baked bodies. The ground shader's sea floor (below 0) and shore (4 to 40 m), the grass's copy of both and the far trees' lowest ground don't read the sea level. A body with another level, or with no liquid, has the right liquid but draws the wrong ground near 0 and near its shore.
 
 Tested:
 - golden Surface Chunk hashes for two Recipes, three chunks each, with their bounds and estimates, equal on Windows and Linux CI;

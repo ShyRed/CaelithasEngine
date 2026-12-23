@@ -30,7 +30,8 @@ public readonly record struct LiquidSample
     /// <summary>A liquid's surface at a level.</summary>
     /// <param name="kind">What the liquid is.</param>
     /// <param name="level">Its surface, in metres above the Surface's radius.</param>
-    /// <param name="flow">Its velocity, in m/s along the ground in the body-fixed frame; zero for still liquid.</param>
+    /// <param name="flow">Its velocity, in m/s along the ground in the body-fixed frame; zero for still liquid. It is not
+    /// checked.</param>
     /// <exception cref="ArgumentNullException"><paramref name="kind"/> is null. Use <see cref="None"/> for no
     /// liquid.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="level"/> is not finite.</exception>

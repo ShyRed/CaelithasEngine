@@ -145,15 +145,15 @@ public sealed class TerrainSurfaceTests
     [Fact]
     public void Generate_ASeaThatCannotBe_IsRefusedByName()
     {
-        TerrainRecipe[] refused =
+        (TerrainRecipe Recipe, string Names)[] refused =
         [
-            new() { SeaLevel = double.NaN },
-            new() { SeaLevel = 4_000_000 },
-            new() { Liquid = Methane with { Density = 0 } },
-            new() { Liquid = Methane with { Absorption = new double3(0, -1, 0) } },
+            (new() { SeaLevel = double.NaN }, "sea level"),
+            (new() { SeaLevel = 4_000_000 }, "sea level"),
+            (new() { Liquid = Methane with { Density = 0 } }, "positive density"),
+            (new() { Liquid = Methane with { Absorption = new double3(0, -1, 0) } }, "no negative absorption"),
         ];
 
-        Assert.All(refused, recipe => Assert.Throws<ArgumentOutOfRangeException>(() => Generate(recipe)));
+        Assert.All(refused, row => Assert.Contains(row.Names, Assert.Throws<ArgumentOutOfRangeException>(() => Generate(row.Recipe)).Message, StringComparison.Ordinal));
     }
 
     [Fact]

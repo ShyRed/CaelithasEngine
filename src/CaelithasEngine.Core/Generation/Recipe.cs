@@ -9,8 +9,9 @@ namespace CaelithasEngine.Core.Generation;
 /// <remarks>
 /// Implement it on a <c>readonly record struct</c>. Write every field, in declaration order, and nothing else: no
 /// pointers, timestamps or object identities. A field added later may be left out while it holds the default that gives
-/// the old output, and otherwise follows its name, so that older keys hold. Content a Recipe depends on is written as a
-/// nested Recipe or as an Asset hash.
+/// the old output, and otherwise follows its name, so that older keys hold; a Recipe that nests such a one writes it
+/// last, or writes its key, since nested fields carry no end mark. Content a Recipe depends on is written as a nested
+/// Recipe or as an Asset hash.
 /// </remarks>
 /// <example>
 /// <code>
@@ -27,7 +28,7 @@ namespace CaelithasEngine.Core.Generation;
 /// </example>
 public interface IRecipe
 {
-    /// <summary>Writes every field, in declaration order.</summary>
+    /// <summary>Writes the fields, in declaration order, as the remarks above say.</summary>
     void Write(ref RecipeWriter writer);
 }
 
@@ -148,7 +149,7 @@ public ref struct RecipeWriter
         value.CopyTo(Reserve(value.Length));
     }
 
-    /// <summary>Writes a nested Recipe's fields.</summary>
+    /// <summary>Writes a nested Recipe's fields, without an end mark: one that leaves defaults out goes last.</summary>
     public void Write<TRecipe>(in TRecipe value)
         where TRecipe : IRecipe
     {
