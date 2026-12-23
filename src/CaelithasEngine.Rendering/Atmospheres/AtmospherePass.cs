@@ -250,6 +250,9 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
     // The passes left the graph: its targets are no longer bound, so new bodies wait for the next Bind.
     public void Unbind() => _images = null;
 
+    private const double LitFrom = 5_000;
+    private const double LitTo = 40_000;
+
     // Before the Frame acquires its image: each View's Atmosphere (the nearest), its local axes, the sun and the light
     // its meshes get. A View that cannot be placed throws here.
     [HotPath]
@@ -320,7 +323,10 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
             PrepareSky(v, camera, x, y, up, sun, atmosphere.SunIlluminance, exposure);
             var radius = description.GroundRadius + altitude;
             var transmittance = SunTransmittance(description, radius, sunCosZenith);
-            _sunColor[v] = Capped(transmittance * (illuminance / Math.PI));
+            // What lights the surfaces: from high up it is the ground that shows, so its light has come through the air.
+            var litRadius = description.GroundRadius + LitAltitude(altitude);
+            var onSurfaces = litRadius == radius ? transmittance : SunTransmittance(description, litRadius, sunCosZenith);
+            _sunColor[v] = Capped(onSurfaces * (illuminance / Math.PI));
             _sunAtCamera[v] = new SunAtCamera(sun, transmittance * illuminance);
 
             // The moon as a second light: its illuminance after transmittance, as its disc's, with its multiplier.
@@ -333,7 +339,7 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
                 toMoon *= 1 / Length(toMoon);
                 moonCosZenith = Math.Clamp(Dot(toMoon, up), -1, 1);
                 var moonIlluminance = MoonIlluminance(atmosphere.SunIlluminance, moon, Math.Acos(Math.Clamp(-Dot(sun, toMoon), -1, 1)));
-                moonColor = Capped(SunTransmittance(description, radius, moonCosZenith) * (moonIlluminance * _content.SkyObjects.Brightness.Moonlight * exposure / Math.PI));
+                moonColor = Capped(SunTransmittance(description, litRadius, moonCosZenith) * (moonIlluminance * _content.SkyObjects.Brightness.Moonlight * exposure / Math.PI));
             }
 
             _lights[v] = new DirectLights(sun, _sunColor[v], 1, toMoon, moonColor, x, y, up);
@@ -346,6 +352,11 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
         PickCaster(views.Count);
         EnsureCloudTiles(views.Count);
     }
+
+    // The altitude whose sun and moon light the surfaces of a View: the camera's while it is near them, sinking to the ground
+    // as it rises past them.
+    private static double LitAltitude(double altitude) =>
+        altitude <= LitFrom ? altitude : altitude * (1 - SmoothStep(LitFrom, LitTo, altitude));
 
     // The light that casts the shadows: the stronger of the sun and the moon in the first View, after transmittance.
     // Its shadow fades out as the other nears it, from twice the other's light to as much, where the two cross in

@@ -306,6 +306,13 @@ float gradientNoiseAt(float2 pixel, float frame)
     return frac(52.9829189 * frac((0.06711056 * at.x) + (0.00583715 * at.y)));
 }
 
+// A ray's clouds, faded out for an eye high above the layer (CloudRecord.Medium.W), where the march ends short of it.
+float4 seenFromHigh(CloudView c, float4 cloud)
+{
+    // Whole to the bit where it does not fade.
+    return c.medium.w >= 1.0 ? cloud : float4(cloud.rgb * c.medium.w, lerp(1.0, cloud.a, c.medium.w));
+}
+
 // One ray through the layer: pre-exposed luminance and transmittance, and the transmittance-weighted distance (the
 // layer's entry where it is clear, 0 where the ray misses the layer).
 float4 trace(CloudView c, float3 direction, float jitter, out float distance)
@@ -413,7 +420,7 @@ float4 trace(CloudView c, float3 direction, float jitter, out float distance)
         distance = weighted / weight;
     }
 
-    return float4(safe(luminance), transmittance);
+    return seenFromHigh(c, float4(safe(luminance), transmittance));
 }
 
 // The trace: per View, one thread per 4 x 4 block of its area, or per pixel when the history restarts.
@@ -598,7 +605,9 @@ void reprojectMain(uint3 id : SV_DispatchThreadID)
     float t = clamp(history.a, least.a, most.a);
     float3 light = history.rgb * ((1.0 - t) / max(1.0 - history.a, 1e-3));
     cloudsOut[q] = float4(clamp(light, least.rgb, most.rgb), t);
-    cloudsDistanceOut[q] = historyDistance.SampleLevel(at / size, 0);
+    // The kept distance is from the last Frame's eye: this Frame's is nearer or farther by what the move changed along the
+    // ray. Without it a fast descent's clouds seem to lie behind the ground, and the composite leaves them out.
+    cloudsDistanceOut[q] = max(historyDistance.SampleLevel(at / size, 0) + distance - length(p), 0.0);
 }
 
 // The clouds' transmittance along a View's ray to the sun's centre, which the glare multiplies its visible share by:
@@ -780,7 +789,7 @@ float4 traceSky(CloudView c, float3 direction, out float distance)
     }
 
     distance = seen.x / max(seen.y, 1e-6);
-    return float4(safe(luminance), transmittance);
+    return seenFromHigh(c, float4(safe(luminance), transmittance));
 }
 
 // Clouds a distance along a direction as they look from the camera, with the air between: what it lets through of their

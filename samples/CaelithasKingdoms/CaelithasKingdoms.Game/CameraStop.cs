@@ -4,9 +4,13 @@ namespace CaelithasKingdoms.Game;
 // approval sheets and measurements reach with --stop, so every session sees the same places at the same sun. Each
 // counts from the start's place and heading: face Azimuth (degrees clockwise from north; none keeps the start's
 // heading, towards the moonrise), then go Metres ahead along the ground and face Look if set, at MinutesAfterSunrise of
-// the morning.
-internal readonly record struct CameraStop(string Name, double? Azimuth, double Metres, double? Look = null)
+// the morning. The eye is Height metres above the ground or the sea there, looking Pitch degrees above the horizon.
+internal readonly record struct CameraStop(
+    string Name, double? Azimuth, double Metres, double? Look = null, double Height = CameraStop.EyeHeight, double Pitch = 8)
 {
+    // A standing player's.
+    public const double EyeHeight = 1.7;
+
     // The walk's sun angle, the one every approval sheet since N2a used.
     public const int MinutesAfterSunrise = 150;
 
@@ -25,6 +29,10 @@ internal readonly record struct CameraStop(string Name, double? Azimuth, double 
     // On the beach of the nearest sea, a few metres short of the water, looking out over open water to the horizon.
     public static readonly CameraStop Coast = new("coast", 55, 1_470, 65);
 
+    // 400 km above the coast stop, looking straight down: 906 x 510 km at 16:9. Up in the picture is towards the sun, along
+    // the picture's short side, which keeps the sun's glint, 546 km away, off all but its edge.
+    public static readonly CameraStop Orbit = new("orbit", 55, 1_470, 101, 400_000, -90);
+
     public static CameraStop Parse(string value) => value switch
     {
         "meadow" => Meadow,
@@ -32,6 +40,7 @@ internal readonly record struct CameraStop(string Name, double? Azimuth, double 
         "interior" => Interior,
         "close" => Close,
         "coast" => Coast,
-        _ => throw new ArgumentException($"--stop needs a camera stop, meadow, edge, interior, close or coast, not '{value}'.", nameof(value)),
+        "orbit" => Orbit,
+        _ => throw new ArgumentException($"--stop needs a camera stop, meadow, edge, interior, close, coast or orbit, not '{value}'.", nameof(value)),
     };
 }

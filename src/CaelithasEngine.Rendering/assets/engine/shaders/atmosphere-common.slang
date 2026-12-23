@@ -88,7 +88,7 @@ struct CloudView
     float4 noiseX;          // xyz: the noise's first horizontal axis in local axes; w: the camera along it, wrapped, metres
     float4 noiseY;          // xyz: the second; w: the camera along it
     float4 layer;           // x: base altitude; y: top altitude, metres; z: coverage; w: type
-    float4 medium;          // x: extinction per metre; y: this Frame's Bayer index 0 to 15; z: Exposure.Scale now over last Frame's; w: 1 to draw clouds
+    float4 medium;          // x: extinction per metre; y: this Frame's Bayer index 0 to 15; z: Exposure.Scale now over last Frame's; w: how much of the clouds shows, 0 for none
     float4 light;           // xyz: unit direction to the light that casts the shadows (the sun or the moon), local axes; w: 1 for the moon
     float4 lightColour;     // rgb: the moon's illuminance, pre-exposed, when it casts (the sun's comes from the transmittance table);
                             // w: whole 16-Frame cycles the camera has held still, -1 while it moves or the history restarts

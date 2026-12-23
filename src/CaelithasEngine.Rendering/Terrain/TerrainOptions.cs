@@ -14,6 +14,18 @@ public sealed record TerrainOptions
     /// eight times this (<see cref="TerrainStats.PixelError"/>).</remarks>
     public double PixelError { get; init; } = 8;
 
+    /// <summary>How much farther each level reaches from high above the ground, in Node sides: 1 by default, as on the
+    /// ground.</summary>
+    /// <remarks>From orbit the range of one Node side decides every level. That leaves an angular coast, which shifts by up to
+    /// four pixels as a level hands over; at 2 it shifts by about two, at 4 by about one. More costs triangles of a pixel or
+    /// two, which a GPU shades several times over, and slots of the Tile Pool: at 4 some 920 at 400 km over an Earth-sized
+    /// body and 1,300 at 10 km, so raise <see cref="PoolSlots"/> with it. It grows with the eye's height over the ground, in
+    /// proportion to it from <see cref="HighReachFrom"/> on, so no level gets coarser on the way down.</remarks>
+    public double HighReach { get; init; } = 1;
+
+    /// <summary>The height over the ground, in metres, up to which <see cref="HighReach"/> changes nothing.</summary>
+    public const double HighReachFrom = 3_000;
+
     /// <summary>The finest Detail Level to select.</summary>
     public int MaxLevel { get; init; } = 20;
 
@@ -39,6 +51,11 @@ public sealed record TerrainOptions
         if (!(PixelError > 0 && double.IsFinite(PixelError)))
         {
             throw new ArgumentOutOfRangeException(nameof(PixelError), PixelError, "The pixel error is a positive number of pixels, such as 4.");
+        }
+
+        if (!(HighReach >= 1 && HighReach <= 16))
+        {
+            throw new ArgumentOutOfRangeException(nameof(HighReach), HighReach, "The reach from high up is 1 to 16 Node sides, such as 4.");
         }
 
         ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)MaxLevel, (uint)NodeId.MaxLevel, nameof(MaxLevel));

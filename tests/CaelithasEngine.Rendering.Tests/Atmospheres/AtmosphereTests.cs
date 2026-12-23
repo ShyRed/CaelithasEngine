@@ -8,6 +8,7 @@ using CaelithasEngine.Procedural.Atmospheres;
 using CaelithasEngine.Procedural.Clouds;
 using CaelithasEngine.Procedural.Scatter;
 using CaelithasEngine.Rendering.Atmospheres;
+using CaelithasEngine.Rendering.Materials;
 using CaelithasEngine.Rendering.Devices;
 using CaelithasEngine.Rendering.Graph;
 using CaelithasEngine.Rendering.Swapchains;
@@ -34,12 +35,13 @@ public sealed unsafe class AtmosphereTests : IDisposable
 {
     private const double SunAboveAtmosphere = 128_000;
 
-    [Fact]
-    public void The_GPU_tables_match_the_CPU_reference_within_a_PSNR_floor()
+    [Theory]
+    [InlineData(300)]
+    [InlineData(400_000)]
+    public void The_GPU_tables_match_the_CPU_reference_within_a_PSNR_floor(double altitude)
     {
-        // A camera 300 m up looking at the horizon, the sun 30 degrees high on its right: +Y is up, so the viewer's
+        // A camera 300 m up, and one in orbit, looking at the horizon, the sun 30 degrees high on its right: +Y is up, so the viewer's
         // local axes are x = +X (towards the sun), y = -Z, z = +Y.
-        const double altitude = 300;
         const double sunCosZenith = 0.5;
         var earth = AtmosphereDesc.Earth;
         using var folder = new TemporaryFolder();
@@ -126,8 +128,9 @@ public sealed unsafe class AtmosphereTests : IDisposable
         Assert.All(report, row => Assert.True(row.Item2 >= row.Item3, $"{row.Item1}: {row.Item2:F1} dB, below the {row.Item3} dB floor"));
 
         // The sky light: the GPU's harmonics of its own sky-view table against SkyIrradiance's of the same table, with
-        // the ground lit by the sun on level ground and the night floor, at every normal within 1% of the brightest.
-        var sunOnGround = Transmittance(earth, viewRadius, sunCosZenith) * (SunAboveAtmosphere * exposure * sunCosZenith / Math.PI);
+        // the ground lit by the sun on level ground, through all the air for the eye in orbit, and the night floor, at every
+        // normal within 1% of the brightest.
+        var sunOnGround = Transmittance(earth, Math.Min(viewRadius, earth.GroundRadius + (altitude > 40_000 ? 0 : altitude)), sunCosZenith) * (SunAboveAtmosphere * exposure * sunCosZenith / Math.PI);
         var cpu = new double3[SkyIrradiance.Coefficients];
         SkyIrradiance.FromSkyView(earth, readback.SkyViewTile(), viewRadius, earth.GroundAlbedo, sunOnGround, AtmospherePass.NightFloor * exposure / Math.PI, cpu);
         var gpu = readback.Harmonics();
@@ -654,6 +657,46 @@ public sealed unsafe class AtmosphereTests : IDisposable
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
     }
 
+    // An eye that falls 90 m a Frame towards the clouds, as from orbit: the pixels not traced this Frame are as near as a full
+    // trace finds them. While they kept the distance of the Frame that traced them, they lay behind the ground at last, and
+    // the clouds showed as a grid of dots.
+    [Fact]
+    public void Reprojected_clouds_come_as_near_as_a_falling_eye_does()
+    {
+        using var folder = new TemporaryFolder();
+        using var host = Start(nameof(AtmosphereTests) + " cloud fall", folder, new int2(96, 64));
+        var renderer = host.Game.Rendering;
+        var earth = AtmosphereDesc.Earth;
+        var root = new ReferenceFrames().Root;
+        var atmosphere = renderer.AddAtmosphere(earth, new UniversePosition(root, new double3(0, -earth.GroundRadius, 0)));
+        atmosphere.Clouds = CloudRecipe.FairWeather with { Seed = new Seed(3), Coverage = 0.8 };
+        renderer.Light = new DirectionalLight(root, new double3(0.5, 0.8, 0.3), new float3(1), 0.05f);
+        var camera = new Camera { VerticalFieldOfView = 1.2, Orientation = Rotation.About(double3.UnitX, -Math.PI / 2) };
+        using var readback = new CloudReadback(renderer);
+        for (var i = 0; i <= 32; i++)
+        {
+            camera.Position = new UniversePosition(root, new double3(0, 7_000 - (90 * i), 0));
+            if (i == 0)
+            {
+                renderer.AddView(camera, ViewArea.Full);
+                renderer.ViewPass!.WindSeconds = 0;
+            }
+
+            if (i < 32)
+            {
+                host.Client.RunFrame();
+            }
+        }
+
+        var kept = readback.Distances(host);
+        renderer.AtmospherePass!.CloudsEveryPixel = true;
+        var traced = readback.Distances(host);
+        var error = kept.Zip(traced, (a, b) => Math.Abs(a - b)).Average();
+        TestContext.Current.TestOutputHelper?.WriteLine($"mean distance {traced.Average():F0} m, mean error {error:F0} m");
+        Assert.True(error < 150, $"The clouds' distance is {error:F0} m from a full trace's on average, with the clouds {traced.Average():F0} m away.");
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+    }
+
     // A still camera's traced pixels send their rays through each of their 3 x 3 Scene Target pixels in turn and blend
     // them (#249, E2), so a buffer pixel holds the average over its footprint, not one ray through its centre: closer to a
     // reference that traces every Scene Target pixel (a host three times the size with every pixel traced, averaged in
@@ -792,7 +835,8 @@ public sealed unsafe class AtmosphereTests : IDisposable
     // difference times the transmittance; the black one is the near black's light times the transmittance plus the
     // in-scattered light. Both match AtmosphereReference's march along the patch's ray, read between slices as the
     // composite reads them: in-scatter within 5% and transmittance within 0.02 (measured on the RTX 5090: in-scatter
-    // within 1%). Terrain and meshes share the composite, which reads only depth.
+    // within 1%). Terrain and meshes share the composite, which reads only depth. From 400 km straight above, past the Aerial
+    // Perspective's reach, a black patch and a glowing one show the reference's sky-view table and the air's transmittance.
     [Fact]
     public void Aerial_Perspective_on_black_and_white_patches_matches_the_reference_at_1_8_and_64_km()
     {
@@ -874,6 +918,32 @@ public sealed unsafe class AtmosphereTests : IDisposable
 
         Assert.All(rows, row => Assert.Equal(1, row.Light / row.ExpectedLight, 0.05));
         Assert.All(rows, row => Assert.Equal(row.ExpectedThrough, row.Through, 0.02));
+
+        // From orbit: two patches 400 m across with their tops on the ground, 600 m apart, the second giving its own light. A black metal reflects nothing.
+        const double Height = 400_000;
+        const double Glow = 5_000;
+        for (var s = 0; s < 2; s++)
+        {
+            var glowing = new Material { BaseColor = new float4(0, 0, 0, 1), Metallic = 1, Emissive = new float3((float)(s * Glow)) };
+            var patch = renderer.AddMesh(renderer.CreateMesh(vertices, indices, [], glowing), new UniversePosition(zone, new double3((s * 600) - 300, -200, 0)));
+            patch.Scale = 400;
+        }
+
+        camera.Position = new UniversePosition(zone, new double3(0, Height, 0));
+        camera.Orientation = Rotation.About(double3.UnitX, -Math.PI / 2);
+        camera.VerticalFieldOfView = 0.003;
+        readback.Capture(host);
+        var pixels = size.Y / (2 * Math.Tan(camera.VerticalFieldOfView / 2) * Height);
+        var (dark, bright) = (Seen(-300), Seen(300));
+        double Seen(double x) => AtmosphereReference.Luminance(readback.Mean((int)((size.X / 2) + (x * pixels)), size.Y / 2));
+        var sky = new double3[AtmosphereReference.SkyViewWidth * AtmosphereReference.SkyViewHeight];
+        AtmosphereReference.SkyView(earth, transmittance, multiScattering, earth.GroundRadius + Height, sun.Y, atmosphere.SunIlluminance * renderer.Exposure.Scale, sky);
+        var haze = AtmosphereReference.Luminance(AtmosphereReference.SampleSkyView(earth, sky, earth.GroundRadius + Height, -1, 1));
+        var clear = Mean(Transmittance(earth, earth.GroundRadius, 1));
+        var passed = (bright - dark) / (Glow * renderer.Exposure.Scale);
+        TestContext.Current.TestOutputHelper?.WriteLine($"400 km: in-scatter {dark:F3} against {haze:F3}, transmittance {passed:F3} against {clear:F3}");
+        Assert.Equal(1, dark / haze, 0.05);
+        Assert.Equal(clear, passed, 0.02);
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
     }
 
@@ -1187,6 +1257,7 @@ public sealed unsafe class AtmosphereTests : IDisposable
     {
         private readonly Renderer _renderer = renderer;
         private readonly Buffer _buffer = new(renderer.Gpu, 1024 * 1024 * 8);
+        private bool _distances;
 
         // Runs one Frame with the copy, then the share of View 0's pixels whose transmittance is under one half.
         public double CloudyShare(TestHost host)
@@ -1198,13 +1269,35 @@ public sealed unsafe class AtmosphereTests : IDisposable
         // Runs one Frame with the copy, then View 0's transmittances, row by row.
         public double[] Transmittances(TestHost host)
         {
+            _distances = false;
+            Copied(host);
+            var size = _renderer.AtmospherePass!.CloudBufferSize;
+            return [.. Enumerable.Range(0, size.X * size.Y).Select(i => _buffer.Half4(i).W)];
+        }
+
+        // Runs one Frame with the copy, then View 0's distances to the clouds, in metres, row by row.
+        public double[] Distances(TestHost host)
+        {
+            _distances = true;
+            Copied(host);
+            var size = _renderer.AtmospherePass!.CloudBufferSize;
+            return [.. Enumerable.Range(0, size.X * size.Y).Select(HalfAt)];
+
+            // Four half floats a time are how the buffer is read: this one is lane i % 4 of group i / 4.
+            double HalfAt(int i)
+            {
+                var four = _buffer.Half4(i / 4);
+                return (i % 4) switch { 0 => four.X, 1 => four.Y, 2 => four.Z, _ => four.W };
+            }
+        }
+
+        private void Copied(TestHost host)
+        {
             var pass = _renderer.Graph.AddPass("cloud readback", RenderPhase.Capture, Record, this).KeepAlive();
             host.Client.RunFrame();
             _renderer.Gpu.Device.WaitIdle();
             _renderer.Graph.Remove(pass);
             _buffer.Invalidate();
-            var size = _renderer.AtmospherePass!.CloudBufferSize;
-            return [.. Enumerable.Range(0, size.X * size.Y).Select(i => _buffer.Half4(i).W)];
         }
 
         public void Dispose() => _buffer.Dispose();
@@ -1222,7 +1315,7 @@ public sealed unsafe class AtmosphereTests : IDisposable
             };
             var dependency = new VkDependencyInfo { MemoryBarrierCount = 1, MemoryBarriers = &before };
             table.vkCmdPipelineBarrier2.Invoke(pass.Commands, &dependency);
-            TableReadback.Copy(pass, clouds.CloudBuffer, VkImageLayout.General, new int3(size.X, size.Y, 1), readback._buffer);
+            TableReadback.Copy(pass, readback._distances ? clouds.CloudDistances : clouds.CloudBuffer, VkImageLayout.General, new int3(size.X, size.Y, 1), readback._buffer);
             var after = new VkMemoryBarrier2
             {
                 SrcStageMask = VkPipelineStageFlags2.CopyBit, SrcAccessMask = VkAccessFlags2.TransferWriteBit,

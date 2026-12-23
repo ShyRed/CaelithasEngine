@@ -46,6 +46,36 @@ public sealed class TerrainStreamingTests
         }
     }
 
+    // A descent from orbit with TerrainOptions.HighReach: the ground only gets finer on the way down, the selection stays
+    // under the share of the sample's Tile Pool that coarsens it, and near the ground nothing differs from the default.
+    [Fact]
+    public void From_high_up_levels_reach_farther_and_the_ground_never_gets_coarser_on_the_way_down()
+    {
+        var surface = Surface();
+        using var pool = Pool();
+        using var streamer = new TerrainStreamer(surface, new TerrainOptions { HighReach = 4, PoolSlots = 2048 }, new RecordingUploads(), pool, new FakeTimeProvider());
+        using var plain = new TerrainStreamer(surface, new TerrainOptions { PoolSlots = 2048 }, new RecordingUploads(), pool, new FakeTimeProvider());
+        var direction = new double3(0.3, 0.8, 0.5);
+        var selector = new DetailSelector(8192);
+        var finest = 0;
+        for (var altitude = 400_000.0; altitude > 1.7; altitude /= 1.3)
+        {
+            var eye = Eye(direction, altitude, pitch: -Math.PI / 2);
+            var nodes = selector.Select(surface, streamer.Detail(eye)).ToArray().Where(node => InView(eye, CubeSphere.Bounds(node.Node, Radius, surface.Bounds(node.Node)))).ToArray();
+            var level = nodes.Max(node => node.Node.Level);
+            Assert.True(level >= finest, $"At {altitude:F0} m the finest level is {level}, after {finest} higher up.");
+            Assert.InRange(nodes.Length, 1, 2048 * 0.9);
+            finest = level;
+            if (altitude < TerrainOptions.HighReachFrom)
+            {
+                Assert.Equal(plain.Detail(eye), streamer.Detail(eye));
+            }
+        }
+
+        var orbit = Eye(direction, 400_000, pitch: -Math.PI / 2);
+        Assert.Equal(4 * plain.Detail(orbit).Reach(surface, 6), streamer.Detail(orbit).Reach(surface, 6), 1e-6);
+    }
+
     // Three seas: the terrain's own, one over all the ground, where every Node shows the sea alone, and one under all of
     // it, where none has liquid.
     [Theory]

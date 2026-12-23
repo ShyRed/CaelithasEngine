@@ -62,6 +62,19 @@ TerrainOut placedTerrain(uint vertex, uint instance)
     return placedTerrainWith(vertex, instance, false);
 }
 
+// A stored normal is the ground's at one point. For an eye high up the points stand a kilometre and more apart, and the
+// slopes between them are noise: their shading speckles, so they lean towards level. By the eye's height alone, which
+// every Node shares, so no edge or merge shows; near the ground nothing changes.
+static const float FlatterFrom = 10000.0;
+static const float FlatterTo = 60000.0;
+static const float FlatterShare = 0.5;
+
+float3 normalFromHigh(float3 normal, float3 up)
+{
+    float height = length(eyeHigh.xyz) - model0.w;
+    return height <= FlatterFrom ? normal : normalize(lerp(normal, up, FlatterShare * smoothstep(FlatterFrom, FlatterTo, height)));
+}
+
 // last: placed as the last Frame placed it, for the pre-pass's motion. The samples are where the last Frame's eye saw
 // them, the eye's move added to each, so the morph takes the distance the last Frame's took; then the last Frame's turn
 // into the camera frame's axes and its camera's view. Where nothing moved, the same bits as this Frame's.
@@ -88,6 +101,8 @@ TerrainOut placedTerrainWith(uint vertex, uint instance, bool last)
     {
         p -= up * node.morph.z;
     }
+
+    normal = normalFromHigh(normal, up);
 
     TerrainOut output;
     float3 viewPosition;
@@ -461,8 +476,20 @@ static const float CrownStrength = 1.0;
 static const float CrownHeight = 22.0;
 static const float CrownMean = 0.44;
 static const uint CrownLayers = 4u;
-// How far the far forest's normal leans from the ground's to the eye: the crowns seen stand, so they face the eye.
+// How far the far forest's normal leans from the ground's to the eye. It stands for crowns seen from the side: they stand
+// upright, so the sides that show face the eye. From above their tops show, which face up, and the lean would only turn
+// the forest away from the sun or towards it: it eases out as the view gets steep. Whole up to 30 degrees below the
+// horizontal, where every forest seen from the ground lies; none from about 58 degrees.
 static const float CrownLean = 0.65;
+static const float CrownLeanFrom = 0.5;     // sines of the angle below the horizontal
+static const float CrownLeanTo = 0.85;
+
+// toEye: from the ground to the eye, unit, in body axes.
+float crownLean(float3 toEye)
+{
+    float steep = dot(toEye, normalize(eyeHigh.xyz));
+    return steep <= CrownLeanFrom ? CrownLean : CrownLean * (1.0 - smoothstep(CrownLeanFrom, CrownLeanTo, steep));
+}
 // The tree line's and the slope limit's soft edges: metres of height and of cosine.
 static const float TreeLineBand = 3.0;
 static const float TreeSlopeBand = 0.03;
@@ -756,7 +783,7 @@ float4 texturedFragment(TerrainOut input) : SV_Target
         float crowns = shown > 0.0 ? (crownsAt(look->forestKey.yzx, farPoint, climb) - CrownMean) * (CrownStrength * shown) : 0.0;
         float stands = farOctave(look->forestKey.xyz, farPoint, StandCells, farPixel / max(facing, 0.35)) * StandStrength;
         colour = lerp(colour, look->forest.rgb * exp(stands + crowns), forest);
-        bent = normalize(lerp(bent, normalize(lerp(n, toEye, CrownLean)), forest));
+        bent = normalize(lerp(bent, normalize(lerp(n, toEye, crownLean(toEye))), forest));
         roughness = lerp(roughness, 1.0, forest);
         occlusion = lerp(occlusion, 1.0, forest);
     }
