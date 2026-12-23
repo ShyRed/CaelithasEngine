@@ -49,7 +49,7 @@ Where those +0.23 ms came from, 300°, p50, one timing state:
 
 **Wall time** of the measured holds: 9 minutes for the first on/off runs, 5 for the second, 9 for the first `main` comparison, 13 for the split, 16 for the final comparison with its stills and tests.
 
-**Left:** Anime's outlines swallow distant rocks, on `main` too ([#303](https://github.com/ShyRed/CaelithasEngine/issues/303)); the RTX 5090's numbers ([#221](https://github.com/ShyRed/CaelithasEngine/issues/221)).
+**Left:** Anime's outlines swallow distant rocks, on `main` too ([#303](https://github.com/ShyRed/CaelithasEngine/issues/303)), since fixed: [shading-presets.md](../design/shading-presets.md); the RTX 5090's numbers ([#221](https://github.com/ShyRed/CaelithasEngine/issues/221)).
 
 ## N8b. Ground texturing and slope-aware sinks
 

@@ -509,6 +509,7 @@ float4 impostorFragment(ShadedCard input) : SV_Target
     s.occlusion = 1.0;
     s.threshold = 1.0;
     s.rim = 1.0;
+    s.highlight = 1.0;
     s.transmission = (m.flags & FoliageBit) != 0 ? foliageColor(s.diffuseColor) : float3(0.0);
     s.emitted = float3(0.0);
     // The shadow at the stored surface, not the card through the centre: its own caster card leaves its sunlit half lit.

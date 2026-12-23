@@ -186,8 +186,8 @@ internal sealed unsafe partial class ViewPass : IDisposable
     // AMD's lack D24S8.
     public const VkFormat DepthFormat = VkFormat.D32SFloatS8UInt;
 
-    // The depth target's stencil bit that marks ground. Terrain sets it where it wins the depth test and every other
-    // surface clears it there, so the bit belongs to whatever a pixel shows, whatever order they drew in. The Anime
+    // The depth target's stencil bit that marks ground. Terrain and grass set it where they win the depth test and every
+    // other surface clears it there, so the bit belongs to whatever a pixel shows, whatever order they drew in. The Anime
     // lines (ViewEdges) skip pixels that have it.
     internal const int GroundStencil = 1;
 

@@ -1025,7 +1025,8 @@ float4 bladeFragment(BladeOut input, bool front : SV_IsFrontFace) : SV_Target
     // Root darkening: the light falls as the leaf area above grows, root^(1 - t) from the root to the tip.
     s.occlusion = pow(max(input.rootShade, 1e-3), 1.0 - t);
     s.threshold = 1.0;
-    s.rim = 1.0;
+    s.rim = 0.0;
+    s.highlight = 0.0;
     // Lit through from behind, a blade glows yellow-green (the Reference Set's backlit blades): more than its own
     // colour passes, shifted towards yellow, within foliageColor's energy cap.
     s.transmission = foliageColor(base * float3(1.35, 1.3, 0.8));
@@ -1260,7 +1261,8 @@ float4 cardFragment(CardOut input, bool front : SV_IsFrontFace) : SV_Target
     s.perceptualRoughness = filteredPerceptualRoughness(0.6, n);
     s.occlusion = 1.0;
     s.threshold = 1.0;
-    s.rim = 1.0;
+    s.rim = 0.0;
+    s.highlight = 0.0;
     s.transmission = foliageColor(base * 0.6);
     s.emitted = float3(0.0);
     LightSample first;
