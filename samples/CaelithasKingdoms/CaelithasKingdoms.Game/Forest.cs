@@ -73,7 +73,7 @@ internal sealed class Forest : IDisposable
 
     // How far trees draw as real meshes before their Impostors take over, at this Quality's Detail Level bias and the
     // camera's field of view: the near forest Placed and Visible look at, with the Nodes whose centres lie up to a
-    // half-diagonal beyond it (ForestAssets.MeshReach). Null until every tree's Generator output exists.
+    // half-diagonal beyond it (ForestAssets.MeshReach). Null until every tree's Generator output exists or failed.
     public double? MeshReach => _assets.MeshReach(_focal, _detail, _treeScale);
 
     // How far the forest has arrived (Readiness), near trees first (the maintainer's definition, 2026-12-19): Placed once
