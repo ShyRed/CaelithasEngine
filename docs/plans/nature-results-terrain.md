@@ -73,4 +73,4 @@ Where those +0.23 ms came from, 300°, p50, one timing state:
 
 **Rocks:** a slope limit of 35° removes none in this world. The steepest of 83,655 within 5 km of the start stands on 27.0°, and the steepest of 8 million sampled points of ground is 32.8°. Upright slabs sunk by their whole base were all but buried at 25°, so theirs is 0.30 m instead of 0.52: in the ground up to 20°, and a corner at most 4.9 cm clear at 27° at scale 1, 7.8 cm on the largest.
 
-**Left:** slabs that lie along the slope ([#315](https://github.com/ShyRed/CaelithasEngine/issues/315)); `--settle` never ends after one long `--advance`, on `main` too ([#314](https://github.com/ShyRed/CaelithasEngine/issues/314)); the RTX 5090's numbers ([#221](https://github.com/ShyRed/CaelithasEngine/issues/221)).
+**Left:** slabs that lie along the slope ([#315](https://github.com/ShyRed/CaelithasEngine/issues/315)); `--settle` never ended after one long `--advance`, on `main` too (fixed since, [#314](https://github.com/ShyRed/CaelithasEngine/issues/314)); the RTX 5090's numbers ([#221](https://github.com/ShyRed/CaelithasEngine/issues/221)).

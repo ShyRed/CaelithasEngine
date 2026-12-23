@@ -82,8 +82,8 @@ internal sealed class Forest : IDisposable
     // How far the forest has arrived (Readiness), near trees first (the maintainer's definition, 2026-12-19): Placed once
     // every Node within MeshReach is placed and taken; Visible once each of those is on the GPU, fading in or whole, and every
     // instance in it draws its own mesh or a Stand-in; Settled once every Node in the forest's whole reach is placed and
-    // drawn, every variant draws its own mesh with its fine materials whole and its Impostor settled, and the grass is
-    // drawn too.
+    // drawn, every variant has its own mesh and fine materials, those the placed Nodes hold are whole with their Impostors
+    // settled, and the grass is drawn too.
     public Readiness Readiness
     {
         get
