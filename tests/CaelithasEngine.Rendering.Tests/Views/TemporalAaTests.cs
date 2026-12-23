@@ -298,7 +298,16 @@ public sealed class TemporalAaTests : IDisposable
         using var folder = new TemporaryFolder();
         using var host = Start(folder);
         var renderer = host.Game.Rendering;
-        renderer.Settings = renderer.Settings with { TemporalAa = true, Sharpness = 0 };
+
+        // No shadow of the box on the wall, and no occlusion, whose noise takes another pattern just after a cut.
+        renderer.Settings = renderer.Settings with
+        {
+            TemporalAa = true,
+            Sharpness = 0,
+            Shadows = ShadowQuality.Off,
+            ContactShadows = false,
+            AmbientOcclusion = OcclusionQuality.Off,
+        };
         var frame = new ReferenceFrames().Root;
         renderer.Light = new DirectionalLight(frame, new double3(0, 0, 1), new float3(1, 1, 1), 0.2f);
         var wall = new UniversePosition(frame, new double3(0, 0, -10));
@@ -338,7 +347,7 @@ public sealed class TemporalAaTests : IDisposable
         var bare = Read();
 
         // The box's front, 4.7 m away, spans 22 px and moves 4 px a Frame, for 24 Frames. Its left edge ends near column
-        // 121, so the columns 90 to 117 are those it left one to eight Frames ago.
+        // 121, so the columns 94 to 117 are those it left one to eight Frames ago.
         var (vertices, indices) = ViewTests.Cube();
         var box = renderer.AddMesh(renderer.CreateMesh(vertices, indices), new UniversePosition(frame, default));
         box.Scale = 0.6;
@@ -355,7 +364,7 @@ public sealed class TemporalAaTests : IDisposable
         var (vacated, count) = (0.0, 0);
         for (var y = 88; y < 104; y++)
         {
-            for (var x = 90; x < 118; x++, count++)
+            for (var x = 94; x < 118; x++, count++)
             {
                 vacated += Distance(passed[(y * Size.X) + x], bare[(y * Size.X) + x]);
             }

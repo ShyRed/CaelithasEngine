@@ -39,9 +39,9 @@ A pixel restarts when both hold:
 - **A nearer surface is gone:** all four history texels around the reprojected point saw one nearer than 0.9 times what the 3 × 3 sees now, less the camera's own step.
 - **It moved:** its motion in the history and the pixel's motion now lie at least `TemporalAa.CalmMotion`, 0.1 output pixels a Frame, apart.
 
-Depth alone is not enough (#320). A twig thinner than a pixel, or any silhouette against something far, leaves the 3 × 3 in the Frames whose jitter misses it, so a still pixel restarted every few Frames and blinked between twig and sky. With the motion test a still camera in still air blinks about 98% less at the sample's Edge stop ([results](../plans/nature-results-core-2.md#320-leaves-and-twigs-against-the-sky)).
+Depth alone is not enough (#320). A twig thinner than a pixel, or any silhouette against something far, leaves the 3 × 3 in the Frames whose jitter misses it, so a still pixel restarted every few Frames and blinked between twig and sky. With the motion test, at the sample's Edge stop with a still camera and still air, about 98% fewer pixels vary by more than 80 of 255 and about half as many by more than 20; never restarting leaves the same rest ([results](../plans/nature-results-core-2.md#320-leaves-and-twigs-against-the-sky)).
 
-**Why 0.1:** wider limits calmed a still scene no further, and in a model a limit of 0.25 raised the error behind foliage moving 0.15 to 0.24 px a Frame by 16 to 32%. The limit is per Frame, so at a lower frame rate less of a swaying crown stays under it.
+**Why 0.1:** wider limits calmed a still scene no further, and in a CPU model of twigs before a textured hillside a limit of 0.25 raised the error at 0.15 to 0.24 px a Frame by 16 to 32%. The limit is per Frame, so at a lower frame rate less of a swaying crown stays under it.
 
 **Views that go:** an inset at rest leaves its pixels in the history of the View under it, at rest like that View's own. In a Frame in which a View's last area is no longer resolved as it was, the limit is 0 and depth alone decides, for every View.
 
@@ -59,10 +59,10 @@ The same cuts zero that Frame's motion. A cut View restarts its jitter at phase 
 ## Known limits
 
 - **Softer in motion:** each Frame resamples the history with Catmull-Rom, so a moving image is softer than a still one: turning 0.4 px a Frame kept 0.86 of the reference's detail in N2a. N2c's sample cap in motion and RCAS bring it to 0.92 ([nature-render-scale.md](../research/nature-render-scale.md#5-measured)); a history above the output's size is the remaining remedy.
-- **Inset Views:** Views share the history images, each in its own area. Where an inset overlaps a View drawn before it, the earlier View's history holds the inset's pixels there. Its result is overwritten by the inset's, but its pixels next to the inset can reproject from inside it for a Frame.
+- **Inset Views:** Views share the history images, each in its own area. Where an inset overlaps a View drawn before it, the earlier View's history holds the inset's pixels there. Its result is overwritten by the inset's, but its pixels next to the inset can reproject from inside it for a Frame. When an inset that showed something farther than the View under it goes, only the clipping clears it.
 - **Memory:** the history is four RGBA16F images the size of the Scene Target, 66 MB at 1080p, freed when TAA turns off (the GPU idles once).
 - **Disocclusion by depth** allows for the camera's own step: a surface the camera backs away from keeps its history, one moving away by itself faster than 10% of its distance a Frame loses it.
-- **A still thing that is gone at once** (removed, teleported, or a character's first step) counts as missed by the jitter, so its history stays and only the clipping clears it: at once on a plain sky, over some Frames on a contrasty background.
+- **A still thing that is gone at once** (removed, teleported, or a character's first step) counts as missed by the jitter, so its history stays and only the clipping clears it: at once on a plain sky, but before a textured hillside the model's ghost was three times that of depth alone after one Frame and still 1.7 times after 16.
 - **Moving silhouettes still restart:** a crown that sways, or passes the background by parallax, faster than the limit blinks as a still one did before #320.
 - **Hi-Z:** the pyramid is built from jittered depth and tested with the unjittered projection, so a sphere's box can be up to half a pixel off. Bounding spheres are conservative, so at most a sliver of an object can be missed for a Frame.
 - **Fades and cut-out dither** are not reactive. Their thresholds step with the jitter phase (N2b, [foliage.md](foliage.md#msaa)), so a still pixel averages to its coverage over eight Frames; in fast motion the clipping can still hold a phase's pattern for a Frame or two. GTAO's noise steps with the phase too ([sky-ambient.md](sky-ambient.md#occlusion)).
