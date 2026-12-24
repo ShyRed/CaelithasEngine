@@ -97,7 +97,8 @@ Low as the table sets it (50%, three 1024² cascades, grass to 40 m, no GTAO, 60
 
 **Fixed by the maintainer (2026-12-18): Low keeps the budget's 30 fps, 33.3 ms p95, on the AMD integrated GPU at 720p output.** There is no lower floor for the iGPU, and the 3060 class's 5 ms World share does not replace it. N4a proposed a 20 fps floor beside the class's 5 ms; the maintainer chose the plan's figure.
 
-- **Where it stands:** 96.4 ms p95 today, 2.9 times over, so [risk 7](nature-foundation-risks.md) stays triggered: Low must become plainer.
+- **Measured again on 2026-12-24:** 88.4 ms p95 on this walk, and each stop and lever on its own: [nature-results-igpu.md](nature-results-igpu.md).
+- **Where it stood at N4a:** 96.4 ms p95, 2.9 times over, so [risk 7](nature-foundation-risks.md) stays triggered: Low must become plainer.
 - **The levers** a plainer Low needs, from the iGPU's numbers (follow-up work, not N4a's; Low's content is unchanged here):
   - **The shadow tail:** `shadows` 12.7 ms p50 and 45.3 ms p95, the far cascades' redraws. N9a's shadow cache takes the tail toward the p50.
   - **Triangles:** 4.4M at p50, which the early draw (12.2 ms, depth only at 360p), the foliage (18.3 ms) and solid shading (9.9 ms) all pay for. The density (60%), the reach (1 km) and the Detail Level bias (1) cut them.

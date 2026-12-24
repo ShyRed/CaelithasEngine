@@ -28,6 +28,7 @@ The plan, slices, session briefs and results of each milestone and phase, in bui
 - [nature-results-core.md](nature-results-core.md): what the nature foundation's rendering core sessions built and measured, N1a to N2b.
 - [nature-results-core-2.md](nature-results-core-2.md): the rendering core sessions' results continued, from N2c on.
 - [nature-results-baseline.md](nature-results-baseline.md): N4a's budget baseline: per-pass numbers at High 67% on the RTX 5090 and the laptop, the tripwires, start-up, and Low on the AMD integrated GPU.
+- [nature-results-igpu.md](nature-results-igpu.md): Low on the AMD integrated GPU against 30 fps: every Camera Stop, each lever's saving, and what bounds it.
 - [nature-results-content.md](nature-results-content.md): what the nature foundation's content sessions (N3 and N5) built and measured.
 - [nature-results-progressive.md](nature-results-progressive.md): what the nature foundation's progressive-content sessions (PC1, PC2) built and measured.
 - [nature-results-startup.md](nature-results-startup.md): what the slices after PC2 built and measured to draw the first trees sooner after Play.
