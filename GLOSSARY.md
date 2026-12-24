@@ -238,7 +238,7 @@ The texture pair an Impostor draws from: a grid of frames, each the content seen
 _Avoid_: impostor texture, sprite sheet
 
 **Impostor Frame**:
-One view in an Impostor Atlas, a whole cell of its grid; a drawn Impostor blends the three Impostor Frames around the view direction. Plain "frame" is fine inside Impostor code and docs, where no Frame is meant.
+One view in an Impostor Atlas, a whole cell of its grid; a drawn Impostor blends the three Impostor Frames around the view direction, or shows the nearest alone where the settings ask for plain Impostors. Plain "frame" is fine inside Impostor code and docs, where no Frame is meant.
 _Avoid_: view (in prose), tile, sprite
 
 **Mesh Bundle**:
