@@ -26,7 +26,7 @@ A game's screens and the Editor draw through one kit on Dear ImGui. The **Skin**
 - `game.Ui` is the kit, added by `UseImGui`. `Show`, `Back` and `Close` called while drawing take effect after the Frame, so a Screen can call them from its own buttons.
 - Back is Escape or the pad's back button (B on Xbox, east), or the south button when `SwapConfirmAndBack` is on. The bottom Screen ignores it.
 - A label's `##` suffix tells two controls with the same text apart and is not drawn.
-- `Slider` and `Dropdown` change with left and right while focused and keep focus. Activating `Dropdown` opens its options with the selected one focused.
+- `Slider` and `Dropdown` change with left and right while focused and keep focus. Activating `Dropdown` opens its options with the selected one focused, under its row, or over it where they would leave the screen.
 - A slider changes only on input. Each step lands on a multiple of the step from its min, and its max is always reachable, even when the range is not a whole number of steps. A value set off a step stays as it is until the player moves it.
 - `Tabs` page with the bumpers or Ctrl+PageUp/PageDown from anywhere on the Screen, the same input on every Screen (XAG 112). Each tab is a control of its own, so left and right move focus along the row like any controls side by side, and Confirm or a click selects. Selecting on focus would change the tab whenever Up crossed the row.
 - `Tooltip` attaches to the control above it. The text shows in a details strip at the bottom while that control has focus, because a pad cannot hover, and as a hover tooltip for the mouse.

@@ -183,7 +183,14 @@ public sealed unsafe partial class Ui
             ImGui.OpenPopup("##options"u8, ImGuiPopupFlags.None);
         }
 
-        var popupAt = new float2(min.X, max.Y);
+        // Under the row, or over it where the options would leave the screen; where neither side holds them, as low as
+        // they fit, so the pointer reaches every option of a list no taller than the screen.
+        var style = ImGui.GetStyle();
+        var height = (options.Length * (Px(_skin.Metrics.RowHeight) + style.ItemSpacing.Y)) - style.ItemSpacing.Y + (2f * style.WindowPadding.Y);
+        var screen = ImGui.GetMainViewport().Size.Y;
+        var lowest = Math.Max(0f, screen - height);
+        var top = max.Y <= lowest ? max.Y : min.Y >= height ? Math.Min(min.Y - height, lowest) : lowest;
+        var popupAt = new float2(min.X, top);
         var popupSize = new float2(max.X - min.X, 0f);
         ImGui.SetNextWindowPos(in popupAt, ImGuiCond.Always, null);
         ImGui.SetNextWindowSize(in popupSize, ImGuiCond.Always);
