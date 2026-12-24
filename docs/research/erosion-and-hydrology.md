@@ -10,9 +10,9 @@ Research note for the terrain "Later stages" ([terrain.md](../design/terrain.md)
 | Equilibrium | Relief is the balance of uplift and erosion; you author uplift, not heights | [S] Schott 2023 |
 | Graphics origin | Cordonnier et al. 2016: painted uplift, a stream graph, then blended landform kernels | [V] [abstract](https://perso.liris.cnrs.fr/apeytavi/website/publication/hal-01262376/) |
 | Solver | Braun and Willett 2013: O(n), implicit in time. Each cell is solved after its downstream receiver. n ≠ 1 needs Newton iterations, slower by a factor of order n | [V] FastScapeLib |
-| Practice | m = 0.5, n = 1 are common [S]; FastScape's exponent p = 10 is steepest descent, p = 0 spreads flow evenly [V]; Schott 2023 uses 80 to 600 m cells [S]; Cordonnier 2016 converges in about 200 steps [S] | companion |
+| Practice | m = 0.5, n = 1 are common [S]; rivers' m/n has a middle value of 0.425 ([real land](real-land.md)); FastScape's exponent p = 10 is steepest descent, p = 0 spreads flow evenly [V]; Schott 2023 uses 80 to 600 m cells [S]; Cordonnier 2016 converges in about 200 steps [S] | companion |
 
-**Scale mismatch.** [A] Our body map has about 9.8 km per cell: a face spans 90° of a 6,371 km sphere, 10,008 km, over 1024 cells [calc]. That is 16 to 120 times coarser than the papers. At 10 km stream power gives a **drainage layout** (basins, trunk rivers, ridges, where big mountains sit), not valleys. A 100 km² basin is one cell. Valleys, tributaries and gorges need a finer model (section 6).
+**Scale mismatch.** [A] Our body map has about 9.8 km per cell: a face spans 90° of a 6,371 km sphere, 10,008 km, over 1024 cells [calc]. That is 16 to 120 times coarser than the papers. At 10 km stream power gives a **drainage layout** (basins, trunk rivers, ridges), not valleys. Those need a finer model (section 6).
 
 **Fits restricted arithmetic.** [A] m = 0.5 and n = 1 need only `+ - * / sqrt`, which ADR 0006 allows. Avoid n ≠ 1 and `pow` in the Bake.
 
@@ -22,7 +22,7 @@ Research note for the terrain "Later stages" ([terrain.md](../design/terrain.md)
 
 Methods compared in the companion. Findings that decide the design:
 
-- **Thermal erosion does nothing at body-map scale.** [calc] A 30° talus angle allows a 5.7 km step between 9.8 km cells; real slopes over 10 km never approach that. [A] terrain.md plans a thermal pass on the body map; drop it there and keep it for chunk detail (10 to 100 m cells), or give it a scale-dependent angle that is no longer physical.
+- **Thermal erosion does nothing at body-map scale.** [calc] A 30° talus angle allows a 5.7 km step between 9.8 km cells; real ones reach 28% ([measured](real-land.md)). [A] terrain.md plans a thermal pass on the body map; drop it there and keep it for chunk detail (10 to 100 m cells), or give it a scale-dependent angle that is no longer physical.
 - **Grid hydraulic and droplet erosion** (Mei 2007, Beyer 2015) are GPU or order-dependent: Visual Output only [S].
 - **Determinism** [S]: float atomics, racing droplets and unordered queues break it; gathers, fixed-order reductions and integer sums keep it. So **CPU, integer or fixed order, for Gameplay**; GPU erosion only for detail, as terrain.md says.
 
@@ -58,7 +58,7 @@ Methods compared in the companion. Findings that decide the design:
 | Meanders | Wavelength about 11 widths (10.9 W^1.01); bend radius about 2.3 widths | [S] Leopold and Wolman 1960 |
 | Graph-first networks | Génevaux 2013 subdivides only upstream, so no deltas or oxbows; Derzapf 2011 makes planet river networks within seconds | [V] companion |
 
-**How big are rivers against a 10 km cell?** [calc] Assume Earth's mean runoff, spread evenly: 37,300 km³ a year of continental discharge [S] over about 1.35 × 10⁸ km² of ice-free land [M] is about 0.27 m a year. A 96 km² cell then feeds about 0.82 m³/s. With width 7.2 √Q, a river is 10 m wide after about 2 cells, 100 m after about 235 cells (23,000 km²) and 1 km only after about 23,500 cells (2.3 million km²). A smaller coefficient of 3 gives about 14 and 1,350 cells. Either way nearly every river on the map is **narrower than one cell**. The map decides where rivers go; drawn width must come from discharge, not cell size. Arid and wet regions shift these counts by an order of magnitude, which is why the annual climate map matters.
+**How big are rivers against a 10 km cell?** [calc] Assume Earth's mean runoff, spread evenly: 37,300 km³ a year of continental discharge [S] over 1.33 × 10⁸ km² of land without ice sheets ([measured](real-land-sources.md)) is 0.28 m a year; below, 0.27 is used. A 96 km² cell then feeds about 0.82 m³/s. With width 7.2 √Q, a river is 10 m wide after about 2 cells, 100 m after about 235 cells (23,000 km²) and 1 km only after about 23,500 cells (2.3 million km²). A smaller coefficient of 3 gives about 14 and 1,350 cells. Either way nearly every river on the map is **narrower than one cell**. The map decides where rivers go; drawn width must come from discharge, not cell size. Arid and wet regions shift these counts by an order of magnitude, which is why the annual climate map matters.
 
 **Water surface first.** [A] Depth grows downstream as the bed falls, so bed plus depth can rise on flat reaches. Make the **water surface** monotone (a running minimum from the mouth), then bed = surface − depth.
 
@@ -149,4 +149,4 @@ Cost levers [A]: large implicit steps; 512² for far bodies; bake once per Recip
 9. **Tributary depth.** Which orders get `Liquid` (recommended: down to about 10 m wide) and which are only valleys?
 10. **Runoff.** Earth-like by default (about 0.27 m a year), derived by physics for other bodies (ADR 0023), with a Recipe override?
 11. **Thermal erosion.** Drop it from the body map (recommended) and keep it for chunk detail, changing terrain.md?
-12. **Glacial and Reference Set.** Parametric U valleys now (recommended)? Which rivers, deltas and lakes form the target table (width against discharge, meanders, fans)?
+12. **Glacial and Reference Set.** Parametric U valleys now (recommended)? Which rivers, deltas and lakes form the target table?
