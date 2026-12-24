@@ -420,7 +420,7 @@ float4 waterFragment(WaterOut input) : SV_Target
 
     LightSample first;
     LightSample second;
-    float visibility = sunLight(view->shadow, input.viewPosition, viewUp) * contactAt(view, input.position);
+    float visibility = sunLight(view, input.viewPosition, viewUp) * contactAt(view, input.position);
     lightsAt(view, visibility, input.viewPosition, first, second);
     AmbientSample ambient = ambientAt(view, s, input.viewPosition, viewUp);
 

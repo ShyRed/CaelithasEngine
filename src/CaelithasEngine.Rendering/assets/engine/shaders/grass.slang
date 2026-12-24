@@ -595,7 +595,7 @@ void grassBlades(uint3 group : SV_GroupID, uint3 thread : SV_GroupThreadID)
             float3 up = n.up.xyz;
             float3 mid = toView(relativeOf(g, root + (up * (0.6 * height * jitter))));
             float3 upView = toView(turn(g, up));
-            float sun = sunLight(view->shadow, mid, upView);
+            float sun = sunLight(view, mid, upView);
             blade.fade = packPair(share - roll, sun, FadeRange);
             blade.gust = packPair(gustAt(r, false), gustAt(relativeOf(before, root), true), GustRange);
             blade.shape = shape;
@@ -688,7 +688,7 @@ void grassCards(uint3 id : SV_DispatchThreadID)
         float sizeHere = CardSizes[cardKind] * (0.8 + (0.4 * unitOf(bladeHash(ch, 4u))));
         float3 up = n.up.xyz;
         float3 top = toView(relativeOf(g, at + (up * stem)));
-        float sun = sunLight(view->shadow, top, toView(turn(g, up)));
+        float sun = sunLight(view, top, toView(turn(g, up)));
         Blade card;
         card.root = at;
         card.node = seed.node;

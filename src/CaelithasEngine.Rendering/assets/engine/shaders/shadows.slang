@@ -1,5 +1,5 @@
-// The sun's shadow maps as receivers read them (CaelithasEngine.Rendering.Views.SunShadows): included by mesh.slang,
-// impostor.slang and terrain.slang after instances.slang, whose ShadowConstants they take. Each pipeline that includes
+// The sun's shadow maps as receivers read them (CaelithasEngine.Rendering.Views.SunShadows): included after
+// instances.slang, whose ViewConstants hold their ShadowConstants. Each pipeline that includes
 // it binds the maps in set 1. SunShadows.Select and Weights are the CPU mirror of the choice of cascade;
 // docs/design/rendering.md#lighting gives the reasons.
 
@@ -46,18 +46,20 @@ float compareAt(ShadowCascade c, float2 base, float2 offset, float size, float i
 // The light reaching a point from one cascade's map, 0 to 1: hardware-compare PCF, as one 2 x 2 tap, or Castaño's
 // 3 x 3 in four bilinear taps or 5 x 5 in nine (The Witness; MJP's Shadows sample, MIT, notices/MJP-Shadows-LICENSE.txt).
 // The point first moves along its surface's normal by the normal offset in this cascade's texels.
-float cascadeLight(ShadowConstants s, uint cascade, float3 p, float3 normal)
+// Reads the constants through the View's pointer: ShadowConstants by value copies the array of cascades into every
+// pipeline. With that copy, an AMD integrated GPU lost the device on the terrain (#402).
+float cascadeLight(ViewConstants* view, uint cascade, float3 p, float3 normal)
 {
-    ShadowCascade c = s.cascades[cascade];
+    ShadowCascade c = view->shadow.cascades[cascade];
     float texel = c.scales.w;
-    float3 q = inCascade(c, p + (normal * (s.params.w * texel)));
+    float3 q = inCascade(c, p + (normal * (view->shadow.params.w * texel)));
     float depth = (q.z * c.scales.y) + c.scales.z + (ShadowDepthTexels * texel * c.scales.y);
-    float size = s.params.y;
+    float size = view->shadow.params.y;
     float invSize = 1.0 / size;
     float layer = float(cascade);
     float2 uv = (float2(q.x, -q.y) * c.scales.x * 0.5) + 0.5;
     float2 texels = uv * size;
-    uint taps = uint(s.params.z);
+    uint taps = uint(view->shadow.params.z);
     if (taps <= 1)
     {
         return shadowMaps.SampleCmpLevelZero(float3(tapAt(c, texels, size, invSize), layer), depth);
@@ -106,39 +108,50 @@ static const uint SwayingCascades = 1;
 // next, or into lit where the next does not hold it, so the choice never shows as a seam. Past the last cascade, or
 // with no shadows, everything is lit. A swaying Foliage point gives its move in the wind too: a cascade whose casters
 // keep the rest pose looks the point up where it rests, so its shadow sways with it instead of flickering over it.
-float sunLight(ShadowConstants s, float3 p, float3 sway, float3 normal)
+float sunLight(ViewConstants* view, float3 p, float3 sway, float3 normal)
 {
-    uint count = uint(s.params.x);
+    // One call of cascadeLight in the loop, for the cascade and for the one it blends into: each call inlines its 14 taps.
+    // With two of them, an AMD integrated GPU lost the device in the grass blades' pass (#402).
+    uint count = uint(view->shadow.params.x);
+    float light = 1.0;
+    float blend = 0.0;
+    bool found = false;
     for (uint c = 0; c < count; c++)
     {
         float edge;
-        if (!insideCascade(s.cascades[c], inCascade(s.cascades[c], p), edge))
+        bool inside = insideCascade(view->shadow.cascades[c], inCascade(view->shadow.cascades[c], p), edge);
+        if (!inside && !found)
         {
             continue;
         }
 
-        float light = cascadeLight(s, c, c < SwayingCascades ? p : p - sway, normal);
-        float blend = saturate((edge - (1.0 - ShadowBand)) / ShadowBand);
-        if (blend > 0.0)
+        float here = 1.0;
+        if (inside)
         {
-            float next = 1.0;
-            float nextEdge;
-            if (c + 1 < count && insideCascade(s.cascades[c + 1], inCascade(s.cascades[c + 1], p), nextEdge))
-            {
-                next = cascadeLight(s, c + 1, c + 1 < SwayingCascades ? p : p - sway, normal);
-            }
-
-            light = lerp(light, next, blend);
+            here = cascadeLight(view, c, c < SwayingCascades ? p : p - sway, normal);
         }
 
-        return light;
+        if (found)
+        {
+            return lerp(light, here, blend);
+        }
+
+        light = here;
+        blend = saturate((edge - (1.0 - ShadowBand)) / ShadowBand);
+        if (blend <= 0.0)
+        {
+            return light;
+        }
+
+        found = true;
     }
 
-    return 1.0;
+    // The last cascade's outer band, or no cascade at all: into lit.
+    return found ? lerp(light, 1.0, blend) : 1.0;
 }
 
 // A point that does not sway.
-float sunLight(ShadowConstants s, float3 p, float3 normal)
+float sunLight(ViewConstants* view, float3 p, float3 normal)
 {
-    return sunLight(s, p, float3(0.0), normal);
+    return sunLight(view, p, float3(0.0), normal);
 }
