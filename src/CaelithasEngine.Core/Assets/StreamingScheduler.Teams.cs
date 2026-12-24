@@ -377,8 +377,8 @@ public sealed partial class StreamingScheduler
         return !IsFullWithoutOne && (IsKept(_heap[0]) || _runningOther - 1 < _active - _kept || (IsFull && _keptQueued > 0));
     }
 
-    // An owner stays for other work, so that a run always goes on. It leaves for a more urgent team request, and for a kept
-    // lane's, such as a Surface Chunk, when none of those runs at all: never in a pool that keeps threads for them.
+    // An owner leaves for the ground, once its helpers have, and for a more urgent team request. For other work it stays: it
+    // would be back at once (OwnerMayGo).
     private bool OwnerGivesWay(TeamRun run)
     {
         if (_awake != run)
@@ -386,7 +386,7 @@ public sealed partial class StreamingScheduler
             return false;
         }
 
-        if (_sleeping < SpareThreads && _keptQueued > 0 && _running == _runningOther && IsFull && !IsFullWithoutOne && _keptBand > _slots[run.Slot].Band && run.Helpers == 0)
+        if (_sleeping < SpareThreads && run.Helpers == 0 && _heapCount > 0 && _slots[_heap[0]].Band >= _keptBand && HoldsBack(run))
         {
             return true;
         }

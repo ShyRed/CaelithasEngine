@@ -97,9 +97,8 @@ public sealed partial class GenerationSchedulerTests
         Assert.Equal(team, generator.MostInside);
     }
 
-    // The run's own thread leaves its place to the ground only while no Surface Chunk runs at all, and has it back before
-    // anything but the ground. It once stood aside for every waiting chunk and then queued behind a whole forest, so a
-    // Bake of 9 s took 41 s.
+    // The run's own thread leaves its place to waiting ground, and has it back before anything else. It once queued behind a
+    // whole forest then, so a Bake of 9 s took 41 s.
     [Theory]
     [InlineData(3, 1)]
     [InlineData(1, 0)]
@@ -132,16 +131,13 @@ public sealed partial class GenerationSchedulerTests
             ground.Enqueue(nextChunk, 1f);
             placement.Enqueue(tree, 1f);
 
-            // More urgent, but it wouldn't get the place either: the ground would, or here the placement.
+            // More urgent, so it goes on in the first one's place; not with a single thread, where that waits for the tree.
             queue.Request(Recipe(2), 2f, out _);
             generator.Step();
-            if (kept == 0)
-            {
-                Eventually.Until(() => nextChunk.HasStarted, "the run stands aside for the ground");
-                nextChunk.Open();
-            }
-
-            Eventually.Until(() => generator.Chunks > chunks && generator.InsideOf(1) == 1, "the run goes on");
+            Eventually.Until(() => nextChunk.HasStarted, "the run stands aside for the ground");
+            Assert.Equal(0, generator.Inside);
+            nextChunk.Open();
+            Eventually.Until(() => generator.Chunks > chunks && generator.InsideOf(kept == 0 ? 1 : 2) == 1, "a run goes on");
             Assert.False(tree.HasStarted, "the placement waits");
         }
         finally
