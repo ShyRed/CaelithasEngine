@@ -1,6 +1,6 @@
 # Planet Bake and Landforms
 
-Status: designed; the [Body Map](#body-map) is built (W2a), the Bake not yet (the Worlds phase builds it, [roadmap.md](roadmap.md)) · Package: `CaelithasEngine.Procedural` (headless, so a Dedicated Server runs it)
+Status: designed; built are the [Body Map](#body-map) (W2a) and [how stages run](#how-the-stages-run), with height from noise as the only stage (W2b). The Worlds phase builds the rest ([roadmap.md](roadmap.md)) · Package: `CaelithasEngine.Procedural` (headless, so a Dedicated Server runs it)
 
 **A body is generated from its Recipe while the game runs.** That is the main path, and any Seed must work on it. Cooking one before the game ships is an optional shortcut, and nothing may depend on it. Waits, tiers, many bodies and body types: [planet-runtime.md](planet-runtime.md).
 
@@ -38,6 +38,16 @@ flowchart LR
 
 Each pass reads a layer's own hashed seed (`hash(seed, layer name)`), so changing the ocean fraction does not move the plates. Dependent layers still change by design: rivers follow height.
 
+## How the stages run
+
+`BodyBakes` in `CaelithasEngine.Procedural.Bodies`; its docs show the calls.
+
+- **Each stage is a Generator of its own.** It reads the map made so far and gives new layers; one with an earlier layer's name replaces it for the stages after. Cache, shared runs, priorities and cancelling are those every Generator has.
+- **All stages at 64², then all at 256².**
+- **A stage's key** holds its id and Version, the parameters it picks, the grid's size and the key of the stage before it. The coarser map's key joins only if the stage says that it reads that map. A stage gets nothing its key lacks. So a change remakes the stages that depend on it and no others.
+- **After a cancel or a new start,** one read takes every finished stage from the cache, and the Bake goes on after them.
+- **One stage at a time,** on several threads that it [gives back](threading.md#runs-that-take-several-threads) to more urgent work.
+
 ## Body Map
 
 | Layer | Resolution | Holds |
@@ -46,9 +56,9 @@ Each pass reads a layer's own hashed seed (`hash(seed, layer name)`), so changin
 | Climate | 6 × 256² | Annual temperature and precipitation, storm statistics ([climate-and-weather.md](climate-and-weather.md)) |
 | Biome | As height | Biome and Surface Class id |
 
-Sizes per tier are in [planet-runtime.md](planet-runtime.md#many-bodies). Each stage and region is an entry in the Asset Cache, keyed by the parameters it reads, the Generator Version and the key of the stage before it ([asset-cache research](../research/asset-cache.md)). Exact ground is **not ready** until its region is done. Until then, coarse ground is drawn from the coarse map or the shape tier; it is for looking at only, and is never collided with or saved. Each tier answers `Estimate` for itself.
+Sizes per tier are in [planet-runtime.md](planet-runtime.md#many-bodies). Each stage and region is an entry in the Asset Cache ([research](../research/asset-cache.md)). Exact ground is **not ready** until its region is done. Until then, coarse ground is drawn from the coarse map or the shape tier; it is for looking at only, and is never collided with or saved. Each tier answers `Estimate` for itself.
 
-**Built** ([results](../plans/worlds-results-runtime.md)): `BodyGrid` (the cells of a body or of a region's window), `BodyLayer`, `BodyMap` and `BodyField`. A stage's output holds only the layers it made, and `BodyMap.With` joins them, so the cache stores each layer once.
+**Built** ([results](../plans/worlds-results-runtime.md)): `BodyGrid` (the cells of a body or of a region's window), `BodyLayer`, `BodyMap` and `BodyField`. A stage's output holds only its own layers, so the cache stores each once.
 
 **How ground is read between cells** (`BodyField`; the formulas are in its docs):
 
@@ -105,16 +115,15 @@ Bars [A] on a laptop RTX 3070 (115 W), with the threads play has ([what a player
 | --- | --- | --- |
 | Idle | 3.10 s | Met, only just |
 | Busy, the Bake keeps its threads | 4.90 s | **Not met** |
-| Busy, the Bake gives way | Not measured | Not measured |
+| Busy, the Bake gives way ([W2b](../plans/worlds-results-runtime.md#w2b-the-bake-during-play)) | 8.9 s | Met |
 
-- **The 5 s bar is met only while the rest of the pool is idle.** With a busy pool the time is marginal and play is not smooth. All of it is without the River Network, lake levels, Biomes and Stamps. With 70% sea a Bake takes under 2 s.
+- **The 5 s bar is met only while the rest of the pool is idle;** otherwise play comes first. All of it is without the River Network, lake levels, Biomes and Stamps. With 70% sea a Bake takes under 2 s.
 - **Steps: 50 at 64², then 100 at 256², of 1 Myr each.** The 256² map starts from the 64² heights and moisture. With 70% sea, 0.3% of the runoff (0.8% on the worst Seed) then still reaches the sea at another cell than after 400 steps; without a sea, 0.8% of the cells of rivers of 100 m and more still drain elsewhere. The start fixes the map: without the 64² one about half the water reaches another cell of the coast, so it can't change later.
 - **Levers when it gets too slow:** 50 steps at 256² (3.14 s at worst, no sea), then 128² a face (about 1 s). Cooking is not one.
 - **Hollows kept through erosion** cost up to four times as much. W5b decides what happens to them.
 - **The whole body at 1024²** takes 25 s at 4 threads with 70% sea, so it can't replace the regions.
 - **Shape tier:** 64² with its 50 steps takes 0.06 s at 4 threads with 70% sea, 0.13 s without a sea.
 - **A landing's erosion** takes 1.53 s in the middle of a region and 1.87 s at a corner, on 4 threads beside a busy synthetic load ([W0b](../plans/worlds-results-regions.md#what-a-landing-needs)).
-- **At most 4 threads in play,** and able to [give way](planet-runtime.md#what-a-player-waits-for).
 
 ## Authoring
 

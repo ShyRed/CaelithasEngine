@@ -1,6 +1,6 @@
 # Bodies generated while the game runs
 
-Status: principle **decided** by the maintainer (2026-12-23); its tiers are **decided** too ([ADR 0032](../adr/0032-fine-ground-is-made-region-by-region.md), 2026-12-24); the rest of the design below is proposed, and only the Body Map's grids are built ([plan](../plans/worlds.md)) · Packages: `CaelithasEngine.Core` (Generation pool, Asset Cache), `CaelithasEngine.Procedural` (the Bake), `CaelithasEngine.Universe` (seams) · Extends [planet-bake.md](planet-bake.md)
+Status: principle **decided** by the maintainer (2026-12-23); its tiers are **decided** too ([ADR 0032](../adr/0032-fine-ground-is-made-region-by-region.md), 2026-12-24); the rest of the design below is proposed, and only the Body Map's grids and the running of stages are built ([plan](../plans/worlds.md)) · Packages: `CaelithasEngine.Core` (Generation pool, Asset Cache), `CaelithasEngine.Procedural` (the Bake), `CaelithasEngine.Universe` (seams) · Extends [planet-bake.md](planet-bake.md)
 
 ## The principle
 
@@ -17,7 +17,7 @@ What follows:
 
 ## What a player waits for
 
-Three different waits, so three numbers. All on a laptop RTX 3070 (115 W) machine with **the threads play has** (10 Generation threads on 16 logical cores, 2 of them kept for Surface Chunks, [app-host.md](app-host.md)), the forest running, and an empty cache. The coarse map's 5 s are measured, on 4 threads and without the stages still to come: 3.10 s at worst while the rest of the pool is idle, 4.90 s and not smooth while it is busy ([W0a](../plans/worlds-results-bake.md)). A landing's erosion takes 1.87 s at worst beside a busy pool ([W0b](../plans/worlds-results-regions.md#what-a-landing-needs)). The rest are proposals [A].
+Three different waits, so three numbers. All on a laptop RTX 3070 (115 W) machine with **the threads play has** (10 Generation threads on 16 logical cores, 2 of them kept for Surface Chunks, [app-host.md](app-host.md)), the forest running, and an empty cache. The coarse map's 5 s are measured, on 4 threads and without the stages still to come: 3.10 s at worst while the rest of the pool is idle ([W0a](../plans/worlds-results-bake.md)). A landing's erosion takes 1.87 s at worst beside a busy pool ([W0b](../plans/worlds-results-regions.md#what-a-landing-needs)). The rest are proposals [A].
 
 | Wait | From | Bar | From the cache |
 | --- | --- | --- | --- |
@@ -33,9 +33,9 @@ The 15 s are 5 s for the coarse map, 6 s for a region and 4 s for the Surface Ch
 
 **While it runs,** no slow Frame coincides with Bake activity, p95 Frame interval stays within the spread of the same walk without a Bake, and there is no catch-up Tick.
 
-**So a Bake holds at most 4 threads during play, and can give them back when Generation is busy.** W0a measured both ends ([results](../plans/worlds-results-bake.md#smooth-play)). Alone on 4 threads a Bake leaves p95 at 11.6 to 11.9 ms, against 11.5 to 11.8 ms without it. Beside 6 busy synthetic pool threads p95 is about 17 ms: a player who walks into new ground while another body is baked. On 8 threads the bar is missed too.
+**So a Bake holds at most 4 threads during play, and gives them back while more urgent Generation waits** ([how](threading.md#runs-that-take-several-threads)). On 8 threads W0a missed the bar ([results](../plans/worlds-results-bake.md#smooth-play)).
 
-**Giving way is not shown to be enough.** Ten busy synthetic threads without a Bake are worse still (p95 27 ms), so the pool's own work may break the bar, and a Bake that gives way takes longer than the 4.90 s measured. W2b and W2f measure both with real ground loading, and the pool can't give way yet ([#378](https://github.com/ShyRed/CaelithasEngine/issues/378)).
+**The 5 s bar is not met while a forest still arrives from an empty cache.** The coarse map then takes up to 8.9 s, on 1.0 to 1.2 threads ([W2b](../plans/worlds-results-runtime.md#w2b-the-bake-during-play)). That is on purpose: when it is tight, smooth play comes before a shorter wait. Everything placed goes ahead of a Bake, the sample forest's fine materials included. Once the forest has settled the same Bake takes 3.0 to 3.3 s, also at 40 m/s.
 
 ## Tiers
 

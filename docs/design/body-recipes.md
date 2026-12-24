@@ -1,6 +1,6 @@
 # Bodies made to order
 
-Status: principle **decided** by the maintainer (2026-12-23); the design is proposed and not built (the Worlds phase builds it, [plan](../plans/worlds.md)) · Packages: `CaelithasEngine.Procedural` (`BodyRecipe`, the list of bodies), `CaelithasEngine.Rendering` (draws them), `CaelithasEngine.UI` (the optional Screen)
+Status: principle **decided** by the maintainer (2026-12-23); the design is proposed (the Worlds phase builds it, [plan](../plans/worlds.md)). Built: `BodyRecipe` with Seed and radius, asked for through `BodyBakes` (W2b) · Packages: `CaelithasEngine.Procedural` (`BodyRecipe`, the list of bodies), `CaelithasEngine.Rendering` (draws them), `CaelithasEngine.UI` (the optional Screen)
 
 How a game says what world it wants. How that world is then made during play is in [planet-runtime.md](planet-runtime.md), and what the stages do in [planet-bake.md](planet-bake.md).
 
@@ -30,7 +30,7 @@ Ranges are proposals [A]; each slice settles its own. Everything not set is deri
 
 | Parameter | Range | Set to the end of its range | Slice |
 | --- | --- | --- | --- |
-| Seed; radius | 100 to 13,000 km | – | W2b |
+| Seed; radius | 20 to 1,000,000 km (built): below, ground of up to 9 km would reach half the radius; above, noise can't resolve a few metres. Until W2i makes it `Unmet`, a radius outside throws | – | W2b |
 | Star's light, tilt, spin | Any | From the body's Rails unless set | W2i, read by W4a |
 | Relief | 0 to 3 times the derived height | A smooth ball, all land or all sea; giant mountains | W2i |
 | Ocean share | 0 to 100% of the area | No sea at all; no land at all | W2i |
