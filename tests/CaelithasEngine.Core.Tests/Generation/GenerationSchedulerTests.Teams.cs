@@ -459,7 +459,13 @@ public sealed partial class GenerationSchedulerTests
         public void Decode()
         {
             Volatile.Write(ref _started, 1);
-            Eventually.Until(() => _isOpen, "the test opens the gate");
+
+            // Without a limit: the test has one and then opens the gate, while an exception here would end the process.
+            var spinner = default(SpinWait);
+            while (!_isOpen)
+            {
+                spinner.SpinOnce();
+            }
         }
 
         public void Cancelled()
