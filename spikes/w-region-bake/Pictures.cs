@@ -18,11 +18,13 @@ internal sealed class Pictures
     private readonly Crossings _crossings;
     private readonly Team _team;
     private readonly double[] _rough;
+    private readonly RegionPlan _plan;
     private double3 _up, _east, _north;
     private double _strength; // how much too steep the bare pictures of a place are shaded; 0 until the first sets it
 
-    private Pictures(CoarseMap map, Lattice fine, Team team)
+    private Pictures(CoarseMap map, Lattice fine, Team team, RegionPlan plan)
     {
+        _plan = plan;
         (_map, _fine, _team) = (map, fine, team);
         _plates = new Plates(map.Body, fine.N);
         _crossings = new Crossings(map, fine, 100);
@@ -51,10 +53,18 @@ internal sealed class Pictures
         using var team = new Team(8, ThreadPriority.BelowNormal);
         var map = EdgeChecks.Coarse(o, team);
         var fine = new Lattice(map.Lattice.N * o.Whole("ratio", 4));
-        var me = new Pictures(map, fine, team);
+        var me = new Pictures(map, fine, team, Blended.PlanOf(o, o.Text("way", "B4")));
         var squares = Regions.Squares(map);
         var shapes = new[] { squares, Regions.Watersheds(map, map.Cells / 384, map.Cells / 384 / 4), Regions.Squares(map, shifted: true) };
         var tag = $"s{o.Body.Seed}";
+        bool[] rules = [false, true];
+        if (me._plan.Blend > 0)
+        {
+            // Way C is tried on squares and without the coarse-slopes rule.
+            shapes = [squares, shapes[2]];
+            rules = [false];
+        }
+
         foreach (var what in o.Text("what", "orbit").Split(','))
         {
             switch (what)
@@ -65,7 +75,7 @@ internal sealed class Pictures
                         me.Aim(me.CornerAt(corner), 0);
                         // The control with the rule off sets how strongly all six bare pictures of a place are shaded.
                         me._strength = 0;
-                        foreach (var rule in new[] { false, true })
+                        foreach (var rule in rules)
                         {
                             foreach (var shape in shapes.Reverse())
                             {
@@ -246,7 +256,7 @@ internal sealed class Pictures
             }
         }
 
-        var results = Measures.Solve(map ?? _map, regions, _fine, [.. need], new RegionPlan(100, 4, 0, 100) { CoarseSlopes = coarseSlopes }, _team, []);
+        var results = Measures.Solve(map ?? _map, regions, _fine, [.. need], _plan with { CoarseSlopes = coarseSlopes }, _team, []);
         var cells = new Dictionary<int, Cell>();
         foreach (var r in results)
         {

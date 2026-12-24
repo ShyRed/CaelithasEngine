@@ -19,6 +19,7 @@ return args is [var verb, ..] ? verb switch
     "quality" => Measures.Quality(new Options(args)),
     "measure" => Measures.Run(new Options(args)),
     "draw" => Pictures.Run(new Options(args)),
+    "land" => Timing.Land(new Options(args)),
     "why" => Measures.Why(new Options(args)),
     "time" => Timing.Run(new Options(args)),
     "order" => OrderChecks.Run(new Options(args)),
@@ -68,9 +69,10 @@ internal static class Commands
             rivers --levels N:S                      cells that hold a river
             edges  --ratio 4|8 --limit METRES        what crosses a region's edge, and how regions lie (hardness 3)
             quality                                  whether ground inside regions is still rough enough
-            measure --ways B8,A16 --steps S --places N  an edge against the same place without one (hardness 3)
+            measure --ways B4,A8,C8,C16 --steps S --places N  an edge against the same place without one (hardness 3)
             cuts   --ratio 4|8                       why rivers lie deep under base ground
             order  --ratio 4|8 --steps S --band B    nine regions in several orders, with deliberate faults (hardness 3)
+            land   --way C8 --place middle|edge|corner   what one landing waits for with way C
             why    --edge A,B                         what makes the edge between two squares rough
             time   --threads 4|1 --load none|idle|busy --ratio 4|8   the eight regions with the most land (hardness 3)
             draw   --what orbit,fine,dull,rivers,lake,ground --out FOLDER   pictures to judge (hardness 3)

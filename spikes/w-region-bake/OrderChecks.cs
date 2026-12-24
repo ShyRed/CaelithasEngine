@@ -15,6 +15,30 @@ internal static class OrderChecks
         var map = EdgeChecks.Coarse(o, team);
         var fine = new Lattice(map.Lattice.N * o.Whole("ratio", 4));
         var most = map.Cells / 384;
+        if (o.Text("way", "B4") is ['C', ..] way)
+        {
+            var blended = Blended.PlanOf(o, way);
+            var squares = Regions.Squares(map);
+            var brief = o.Text("brief", "no") == "yes";
+            foreach (var (name, place) in Places(map, squares))
+            {
+                CheckBlend($"{way}, {name}", map, squares, fine, Nine(map, squares, place), blended, brief);
+            }
+
+            if (!brief)
+            {
+                var nine = Nine(map, squares, Places(map, squares).First().Coarse);
+                var full = blended with { Steps = 300 };
+                var off = Law(map, fine, Bake(map, squares, fine, nine, full, 4));
+                var own = Law(map, fine, Bake(map, squares, fine, nine, full with { Fault = BakeFault.OwnRain }, 4));
+                Expect(off < 0.02, $"{way}: settled slopes follow the body's erosion strength in every solve, worst {off:P2} off");
+                Expect(own > 0.02, $"fault caught: {way}: solves that take the strength from their own rain are up to {own:P1} off");
+            }
+
+            Console.WriteLine(_failed == 0 ? "All checks passed." : $"{_failed} checks FAILED.");
+            return _failed == 0 ? 0 : 1;
+        }
+
         foreach (var regions in new[] { Regions.Squares(map), Regions.Watersheds(map, most, most / 4) })
         {
             foreach (var margin in Array.ConvertAll(o.Text("margins", "0").Split(','), int.Parse))
@@ -194,7 +218,8 @@ internal static class OrderChecks
                 random.Shuffle(order);
             }
 
-            var hash = Hash(Bake(map, regions, fine, order, plan, run is 4 or 5 ? 1 : 4));
+            var baked = Bake(map, regions, fine, order, plan, run is 4 or 5 ? 1 : 4);
+            var hash = Hash(plan.Blend > 0 ? [.. baked, .. Finish(map, regions, fine, baked, plan)] : baked);
             first ??= hash;
             differs |= hash != first;
         }
@@ -229,6 +254,72 @@ internal static class OrderChecks
         });
         Array.Sort(results, (a, b) => a.Region.CompareTo(b.Region));
         return results;
+    }
+
+    /// <summary>Way C: the finished ground of those regions whose every needed solve is here.</summary>
+    private static RegionResult[] Finish(CoarseMap map, Regions regions, Lattice fine, RegionResult[] solves, RegionPlan plan)
+    {
+        var blend = new Blend(map, regions, fine, plan);
+        var all = solves.ToDictionary(r => r.Region);
+        return [.. solves.Where(r => blend.Needs(r.Region).All(all.ContainsKey)).Select(r => blend.Finish(r.Region, all))];
+    }
+
+    private static void CheckBlend(string name, CoarseMap map, Regions regions, Lattice fine, int[] nine, RegionPlan plan, bool brief)
+    {
+        var solves = Bake(map, regions, fine, nine, plan, 4);
+        var all = solves.ToDictionary(r => r.Region);
+        Expect(!Differs(map, regions, fine, nine, plan), $"{name}: {nine.Length} regions, 6 orders on 4 threads and 2 on 1: equal bits, solves and finished ground");
+        Expect(solves.All(r => Arrives(r) == Comes(r)), $"{name}: all water that falls on a solve's land or enters it reaches an outlet, to the last unit");
+        var finished = Finish(map, regions, fine, solves, plan);
+        Console.WriteLine($"     {name}: {finished.Length} regions finished; hash {Hash([.. solves, .. finished])[..16]}");
+        Expect(finished.Length > 0, $"{name}: at least one region has all the solves it needs");
+        CheckLakes(name, map, fine, solves);
+        CheckLakes(name + ", finished", map, fine, finished);
+        var (cells, apart, corners, still, moved) = Askers(plan);
+        Expect(cells > 0 && apart == 0, $"{name}: every region near a cell gets the same height there ({cells} cells, {corners} of them where three or more solves mix)");
+        Expect(moved == 0, $"{name}: rivers from {plan.Limit} m, lakes and the sea keep their level through the mixing ({still} cells)");
+        if (brief)
+        {
+            return;
+        }
+
+        Expect(Askers(plan with { Fault = BakeFault.OwnWeights }).Apart > 0, $"fault caught: {name}: a region that favours its own solve disagrees with its neighbour");
+        Expect(Differs(map, regions, fine, nine, plan with { Fault = BakeFault.Peeks }), $"fault caught: {name}: a solve that starts from a finished neighbour depends on the order");
+
+        (int Cells, int Apart, int Corners, int Still, int Moved) Askers(RegionPlan asked)
+        {
+            var blend = new Blend(map, regions, fine, asked);
+            var crossings = new Crossings(map, fine, asked.Limit);
+            int count = 0, off = 0, corner = 0, fixedCells = 0, shifted = 0;
+            foreach (var f in finished)
+            {
+                for (var c = 0; c < f.Cells.Length; c++)
+                {
+                    if (f.Row[c] > asked.Blend)
+                    {
+                        continue;
+                    }
+
+                    var sharing = blend.Needs(f.Region).Where(r => blend.WeightAt(r, f.Cells[c]) > 0).ToArray();
+                    if (sharing.Length < 2)
+                    {
+                        continue;
+                    }
+
+                    count++;
+                    corner += sharing.Length > 2 ? 1 : 0;
+                    off += sharing.Select(r => BitConverter.DoubleToInt64Bits(blend.HeightAt(f.Cells[c], r, all))).Distinct().Count() > 1 ? 1 : 0;
+                    var level = crossings.HeightAt(f.Cells[c], out var river);
+                    if (river)
+                    {
+                        fixedCells++;
+                        shifted += f.Height[c] == level || level <= map.SeaLevel ? 0 : 1;
+                    }
+                }
+            }
+
+            return (count, off, corner, fixedCells, shifted);
+        }
     }
 
     public static string Hash(RegionResult[] results)

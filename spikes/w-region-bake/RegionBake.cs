@@ -15,6 +15,9 @@ internal enum BakeFault
 
     /// <summary>Lets the second row from the edge erode a little.</summary>
     LooseRim,
+
+    /// <summary>Way C: a region counts its own solve for a little more than its neighbours do.</summary>
+    OwnWeights,
 }
 
 /// <summary>How a region is eroded.</summary>
@@ -32,6 +35,10 @@ internal sealed record RegionPlan(int Steps, int Band, int Margin, double Limit)
     /// <summary>Whether a fine cell erodes with at least one coarse cell's water. Without it, ridges grow higher the
     /// smaller cells are, most of all where little rain falls.</summary>
     public bool CoarseSlopes { get; init; }
+
+    /// <summary>Way C: rows on both sides of an edge over which neighbouring solves are mixed. A region's result then
+    /// holds its margin too, and <see cref="WBakeCost.Blend"/> finishes it.</summary>
+    public int Blend { get; init; }
 }
 
 /// <summary>A finished region; arrays hold one entry a fine cell.</summary>
@@ -79,6 +86,14 @@ internal static class RegionBake
             piece.FillHollows(one, plan.Band + 2);
             piece.Erode(one, plan, rate);
             return piece.Result(one, region);
+        }
+
+        if (plan.Blend > 0)
+        {
+            var all = Piece.Make(crossings, regions, Widen(map, own, plan.Margin), open: true);
+            all.PeekInside(plan.Fault == BakeFault.Peeks ? finished : null);
+            all.Erode(one, plan, null);
+            return all.Result(one, region);
         }
 
         // Way A: solve more than the region with open sides, keep the middle, and mix it into base ground at the edge.
@@ -349,6 +364,19 @@ internal static class RegionBake
                         var there = Array.BinarySearch(finished[f].Cells, outside);
                         _height[c] = there < 0 ? _height[c] : (_height[c] + finished[f].Height[there]) / 2;
                     }
+                }
+            }
+        }
+
+        /// <summary>The fault for way C: starts from ground a neighbour happens to have finished in the shared margin.</summary>
+        public void PeekInside(IReadOnlyList<RegionResult>? finished)
+        {
+            for (var f = 0; finished is not null && f < finished.Count; f++)
+            {
+                for (var c = 0; c < Cells.Length; c++)
+                {
+                    var there = _outlet[c] ? -1 : Array.BinarySearch(finished[f].Cells, Cells[c]);
+                    _height[c] = there < 0 ? _height[c] : (_height[c] + finished[f].Height[there]) / 2;
                 }
             }
         }
