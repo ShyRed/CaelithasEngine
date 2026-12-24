@@ -62,7 +62,7 @@ ms saved against Low in the same round, round 1 / round 2, all measured. A minus
 - **Foliage at `edge` is different:** 50,000 instances with under 0.1M triangles still take 11.9 ms, and 1.8 times the pixels adds 4.5 ms to the draw. There it is pixels or the number of instances.
 - **Memory** was not separated from the rest.
 
-**The p95 is the shadow redraws.** Each cached cascade redraws whole when the sun has turned 0.05° ([sun-shadows.md](../design/sun-shadows.md#refresh)). The day is 24 h and Universe Time runs at 20 times real speed, so that is about every 0.6 s; at `edge` the redraws came every 0.64 s. The far cascade costs about 27 ms there and 31 at `interior`. Spreading each redraw over 8 Frames is **estimated** from the recorded Frames at about 33 ms p95 at `meadow`, 51 to 55 at `edge` and 71 to 74 at `interior`. The p50 would rise by about 1 to 4 ms at the last two. It assumes that both cached cascades may redraw in the same Frame, which today's rule forbids, as only about 13 and 9 Frames lie between redraws there ([#407](https://github.com/ShyRed/CaelithasEngine/issues/407)).
+**The p95 is the shadow redraws,** since fixed ([Shadows at Low](#shadows-at-low)). Each cached cascade redrew whole when the sun had turned 0.05° ([sun-shadows.md](../design/sun-shadows.md#refresh)). The day is 24 h and Universe Time runs at 20 times real speed, so that is about every 0.6 s; at `edge` the redraws came every 0.64 s. The far cascade costs about 27 ms there and 31 at `interior`. Spreading each redraw over 8 Frames is **estimated** from the recorded Frames at about 33 ms p95 at `meadow`, 51 to 55 at `edge` and 71 to 74 at `interior`. The p50 would rise by about 1 to 4 ms at the last two. It assumes that both cached cascades may redraw in the same Frame, which today's rule forbids, as only about 13 and 9 Frames lie between redraws there ([#407](https://github.com/ShyRed/CaelithasEngine/issues/407)).
 
 ## Passes
 
@@ -80,6 +80,28 @@ ms at p50; `shadows` as p50 / p95. Groups are summed per Frame. The triangles in
 | 60 s walk | 12.2 | 8.6 | 18.1 | 2.0 | 5.5 | 1.4 | 6.4 / 34.4 | 3.7M |
 
 **Against N4a:** the walk went from 63.6 / 96.4 to 60.0 / 88.4 ms. The two differ in more than the build: driver 26.11.2 then and 26.12.1 now, and FIFO then and uncapped now. Both ran in still air.
+
+## Shadows at Low
+
+Measured on 2026-12-24 at 549981dc against 39bd1b29's shadows in the same launch: the settings above, 20 s windows, two rounds that agree within 1 ms (round 1 shown). **The hitches are gone:** at `edge` and `interior` a Frame with a redraw costs at most 5 ms more than its neighbours, where it cost 28 to 32.
+
+ms. The redraws are the whole redraws of cascade 1 and the far cascade in 20 s, times what each adds to `shadows`.
+
+| Place | Shadows | GPU Frame p50 / p95 / p99 / max | `shadows` p50 / p95 | Cascade 1 | Far cascade |
+| --- | --- | --- | --- | --- | --- |
+| `edge` | before | 46.7 / 73.7 / 74.3 / 74.6 | 0.7 / 27.6 | 30 × 3.4 | 31 × 27.1 |
+| | **new** | 46.4 / 47.7 / 50.8 / 51.5 | 0.4 / 1.6 | 30 × 1.2 | 7 × 4.5 |
+| | new, no sun step | 46.5 / 50.5 / 51.1 / 51.3 | 0.4 / 4.6 | 32 × 1.3 | 32 × 4.3 |
+| `interior` | before | 66.7 / 96.7 / 97.4 / 97.5 | 6.2 / 36.0 | 30 × 5.6 | 31 × 29.9 |
+| | **new** | 65.7 / 68.7 / 70.6 / 70.9 | 5.1 / 8.2 | 29 × 3.0 | 7 × 4.9 |
+| | new, no sun step | 65.7 / 70.6 / 70.9 / 71.2 | 5.2 / 10.0 | 29 × 2.8 | 29 × 4.9 |
+
+- **The caster did it.** The far cascade's Impostors read three frames of their atlas, with a depth step each, for one bit of coverage. Low now reads one sample of the nearest frame. In a probe with 6 s windows at a reach of 200 m, the far redraw went from 23.8 to 4.0 ms at `edge` and from 31.4 to 5.3 at `interior`. Without any Impostor casters, no redraw of it stood out.
+- **The shorter reach did not.** The plan estimated that 200 m would take the far redraw from 31 to about 8 ms. It stayed at 30 in the forest, although its triangles fell to about a quarter: the map keeps its texels and the cards lie as many deep. Only `meadow`, without trees in the box, went from 10.2 to 4.4. A 512² map, a quarter of the pixels, took it to about 9 at `interior`.
+- **What the reach gives:** 250 m instead of 400 takes about 1 ms off the p50 at `interior` and halves cascade 1's redraw. 200 m saves 0.4 ms more, but crowns about 100 m away at `edge` then cast as cards in the far cascade, and look paler.
+- **What the sun step gives:** 2 to 3 ms of p95, as fewer Frames redraw. The largest Frame is the same without it.
+- **Other places, with the reach of 200 m and the old caster:** `meadow` went from 40.7 to 31.2 ms p95, `close` from 100.4 to 70.7 and the `edge` walk from 78.6 to 53.9. With the old caster, their p99 stayed near the old p95 in the forest. They were not measured again with the new one.
+- **Spreading the redraws** ([#407](https://github.com/ShyRed/CaelithasEngine/issues/407)) is not needed for these.
 
 ## Correctness
 
