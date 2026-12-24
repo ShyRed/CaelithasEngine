@@ -221,21 +221,28 @@ public sealed class ExposureTests : IDisposable
         TestContext.Current.TestOutputHelper?.WriteLine($"{scene}: {white} white pixels in {right - left + 1} x {bottom - top + 1}");
         Assert.True(white == 0 || (scene == "sunrise" && right - left < 17 && bottom - top < 17), $"{white} white pixels from ({left}, {top}) to ({right}, {bottom}).");
 
-        // The bloom's down steps share their taps between texels (192 x 108, then 96 x 54): the picture is the one without.
+        // The bloom alone, at strength 1: its first two down steps, from 192 x 108 and 96 x 54, share their taps between
+        // texels, and the picture is the one where each texel takes its own.
         if (scene == "sunrise")
         {
-            renderer.BloomPass!.Unshared = true;
+            var mixed = renderer.PostEffects;
+            renderer.PostEffects = mixed with { BloomStrength = 1 };
+            var shared = Shot(folder.Combine("out", name + "-shared.png"));
+            Assert.Equal(2, renderer.BloomPass!.SharedSteps);
+            renderer.BloomPass.Unshared = true;
             var unshared = Shot(folder.Combine("out", name + "-unshared.png"));
+            Assert.Equal(0, renderer.BloomPass.SharedSteps);
             renderer.BloomPass.Unshared = false;
+            renderer.PostEffects = mixed;
             var most = 0;
             for (var i = 0; i < 3 * png.Width * png.Height; i++)
             {
                 var (x, y, c) = (i / 3 % png.Width, i / 3 / png.Width, i % 3);
-                most = Math.Max(most, Math.Abs(png.Sample(x, y, c) - unshared.Sample(x, y, c)));
+                most = Math.Max(most, Math.Abs(shared.Sample(x, y, c) - unshared.Sample(x, y, c)));
             }
 
             TestContext.Current.TestOutputHelper?.WriteLine($"{scene}: bloom with shared taps differs by at most {most} of {png.Max}");
-            Assert.True(most * 255 <= 2 * png.Max, $"Bloom with shared taps differs by up to {most} of {png.Max}.");
+            Assert.True(most * 255 <= png.Max, $"Bloom with shared taps differs by up to {most} of {png.Max}.");
         }
 
         Allocations.AssertNone(

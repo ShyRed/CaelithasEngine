@@ -147,6 +147,9 @@ internal sealed unsafe class BloomPass : IDisposable
     // For tests: whether every down step takes its 13 taps a texel by itself, as one from an odd size must.
     internal bool Unshared { get; set; }
 
+    // How many of the last Frame's down steps shared their taps, for tests.
+    internal int SharedSteps { get; private set; }
+
     public static void Record(in PassContext pass) => ((BloomPass)pass.State!).RecordInto(pass);
 
     // Makes the levels for the bound Scene Target's size and points the steps' descriptors at them. The GPU is idle.
@@ -245,10 +248,12 @@ internal sealed unsafe class BloomPass : IDisposable
         var readSize = _sceneSize;
         var size = BloomChain.Half(_sceneSize);
         bool? bound = null;
+        SharedSteps = 0;
         for (var k = 0; k < _count; k++)
         {
             // From exactly twice the size, neighbours' taps fall on the same points, and a group takes them once.
             var shared = !Unshared && readSize.X == size.X * 2 && readSize.Y == size.Y * 2;
+            SharedSteps += shared ? 1 : 0;
             if (shared != bound)
             {
                 table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, shared ? _downShared : _down);

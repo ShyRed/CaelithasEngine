@@ -1,6 +1,7 @@
 // Bloom (CaelithasEngine.Rendering.Post.BloomPass): Call of Duty: Advanced Warfare's chain (Jimenez, SIGGRAPH 2014),
-// down a chain of half-size levels with 13 taps and back up with a 3 x 3 tent. Same maths, in the same order, as
-// CaelithasEngine.Rendering.Post.BloomChain, which documents the taps, boxes and weights; the final pass mixes the result.
+// down a chain of half-size levels with 13 taps and back up with a 3 x 3 tent. The maths of
+// CaelithasEngine.Rendering.Post.BloomChain, which documents the taps, boxes and weights, with fewer taps for them; the
+// final pass mixes the result.
 
 [[vk::push_constant]] cbuffer Push
 {
