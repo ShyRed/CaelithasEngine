@@ -279,12 +279,12 @@ internal sealed class SunShadows
             ref var cascade = ref _cascades[c];
             if (c == 0)
             {
-                Place(ref cascade, centre, anchor, texel, Math.Round(Dot(centre, _axisZ) / texel), slack: 0);
+                Place(ref cascade, centre, anchor, texel, (_axisX, _axisY, _axisZ), slack: 0);
                 _drawn[_drawnCount++] = 0;
                 continue;
             }
 
-            // On the axes it was drawn with, which are the shared ones until those step and this cascade holds longer.
+            // On the axes it was drawn with, which are not the shared ones where it holds longer.
             var cellX = (long)Math.Round(Dot(centre, cascade.AxisX) / texel);
             var cellY = (long)Math.Round(Dot(centre, cascade.AxisY) / texel);
             var cellZ = Math.Round(Dot(centre, cascade.AxisZ) / texel);
@@ -309,7 +309,10 @@ internal sealed class SunShadows
                 FrameFullRedraws = 1;
                 _nextFull = c % (settings.Cascades - 1);
                 _full[c] = true;
-                Place(ref cascade, centre, anchor, texel, Math.Round(Dot(centre, _axisZ) / texel), slack);
+                // The shared axes lag the sun by up to 0.05°: one that holds longer takes the sun's own, so its
+                // hold runs from where the sun is.
+                var axes = settings.HoldDegrees(texel) > HoldDegrees ? Basis(direction) : (_axisX, _axisY, _axisZ);
+                Place(ref cascade, centre, anchor, texel, axes, slack);
                 cascade.PhaseX = Wrap(-cascade.FirstX(size), size);
                 cascade.PhaseY = Wrap(-cascade.FirstY(size), size);
                 FullRedraws++;
@@ -553,32 +556,27 @@ internal sealed class SunShadows
 
     private static double Extent(double texel, int size) => texel * size * 0.5;
 
-    // Whether the sun, in direction, has left the axes a cached cascade was drawn with: the shared axes stepped, and,
-    // where its texel asks for a longer hold, the sun turned past that too.
+    // Whether the sun, in direction, has left the axes a cached cascade was drawn with: the shared axes stepped, or,
+    // where its texel asks for a longer hold, the sun turned past that.
     private bool Turned(in ShadowCascade cascade, in ShadowSettings settings, double3 direction)
     {
-        if (cascade.Basis == _basis)
-        {
-            return false;
-        }
-
         var hold = settings.HoldDegrees(cascade.Texel);
-        return hold <= HoldDegrees || Dot(direction, cascade.AxisZ) < Math.Cos(hold * Math.PI / 180);
+        return hold > HoldDegrees ? Dot(direction, cascade.AxisZ) < Math.Cos(hold * Math.PI / 180) : cascade.Basis != _basis;
     }
 
-    private void Place(ref ShadowCascade cascade, double3 centre, double3 anchor, double texel, double cellZ, double slack)
+    private void Place(ref ShadowCascade cascade, double3 centre, double3 anchor, double texel, in (double3 X, double3 Y, double3 Z) axes, double slack)
     {
         cascade.Drawn = true;
-        cascade.CellX = (long)Math.Round(Dot(centre, _axisX) / texel);
-        cascade.CellY = (long)Math.Round(Dot(centre, _axisY) / texel);
-        cascade.CellZ = (long)cellZ;
+        cascade.CellX = (long)Math.Round(Dot(centre, axes.X) / texel);
+        cascade.CellY = (long)Math.Round(Dot(centre, axes.Y) / texel);
+        cascade.CellZ = (long)Math.Round(Dot(centre, axes.Z) / texel);
         cascade.Texel = texel;
-        cascade.AxisX = _axisX;
-        cascade.AxisY = _axisY;
-        cascade.AxisZ = _axisZ;
+        cascade.AxisX = axes.X;
+        cascade.AxisY = axes.Y;
+        cascade.AxisZ = axes.Z;
         cascade.Anchor = anchor;
         cascade.Slack = slack;
-        cascade.Centre = anchor + (_axisX * (cascade.CellX * texel)) + (_axisY * (cascade.CellY * texel)) + (_axisZ * (cascade.CellZ * texel));
+        cascade.Centre = anchor + (axes.X * (cascade.CellX * texel)) + (axes.Y * (cascade.CellY * texel)) + (axes.Z * (cascade.CellZ * texel));
         cascade.Basis = _basis;
     }
 

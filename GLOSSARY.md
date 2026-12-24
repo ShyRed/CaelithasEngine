@@ -453,7 +453,7 @@ A mesh's optional extra level that only the cached Shadow Cascades draw, never t
 _Avoid_: shadow LOD, shadow proxy, impostor caster
 
 **Shadow Quality**:
-How many Shadow Cascades draw, their map size, reach and filter, and which Detail Level the nearest casts: Off, Minimal, Low, Medium or High, set in the rendering settings.
+How many Shadow Cascades draw, their map size, reach and filter, how closely the cached ones follow the sun, and which Detail Level the nearest casts: Off, Minimal, Low, Medium or High, set in the rendering settings.
 _Avoid_: shadow preset (presets are Shading Presets), shadow detail
 
 **Graphics Quality**:
