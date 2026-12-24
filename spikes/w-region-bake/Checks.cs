@@ -27,6 +27,7 @@ internal static class Checks
         }
 
         CheckPlateaus(many);
+        CheckMixedOutlets(many);
         CheckSteadySlope(one);
         CheckOvertakenDonor(one);
         CheckDrainingLake(one);
@@ -176,7 +177,7 @@ internal static class Checks
         var level = new double[grid.Cells];
         for (var c = 0; c < grid.Cells; c++)
         {
-            level[c] = d.Sea[c] ? d.SeaLevel : double.PositiveInfinity;
+            level[c] = d.Sea[c] ? d.Height[c] : double.PositiveInfinity;
         }
 
         for (var changed = true; changed;)
@@ -271,6 +272,56 @@ internal static class Checks
         Expect(steepest, "plateaus: every receiver is the steepest way down");
         Expect(sound, "plateaus: no loops, and all water arrives");
         Expect(equal, "plateaus: both floods route alike over equal sills");
+    }
+
+    // Outlets at many levels, some of them above the ground beside them, on parts of a grid with holes in it.
+    private static void CheckMixedOutlets(Team team)
+    {
+        var lattice = new Lattice(16);
+        var random = new Random(9);
+        bool brute = true, equal = true, sound = true, falls = true;
+        var under = 0;
+        for (var round = 0; round < 60; round++)
+        {
+            // The holes are thin, so everything stays connected or holds an outlet of its own.
+            var ids = Enumerable.Range(0, lattice.Cells).Where(c => c % 16 % 5 != 2 || c / 16 % 3 == 0).ToArray();
+            var grid = new Grid(lattice, ids);
+            var height = Array.ConvertAll(ids, _ => (double)random.Next(12) + (round % 2 == 0 ? random.NextDouble() : 0));
+            var outlet = Array.ConvertAll(ids, _ => random.Next(30) == 0);
+            outlet[0] = true;
+            var runoff = new long[ids.Length];
+            Array.Fill(runoff, 1);
+            int[]? receivers = null;
+            foreach (var kind in new[] { FloodKind.Heap, FloodKind.Basins })
+            {
+                var d = new Drainage(grid) { SplitTrunks = kind == FloodKind.Basins };
+                d.Start(Array.ConvertAll(height, h => 20 - h), 5.0); // used memory
+                d.Flood(team, kind);
+                d.Route(team);
+                d.Accumulate(team, runoff);
+                d.Start(height, outlet);
+                d.Flood(team, kind);
+                d.Route(team);
+                d.Accumulate(team, runoff);
+                var fill = BruteFill(d, grid);
+                long arrived = 0;
+                foreach (var c in d.Land)
+                {
+                    brute &= fill[c] == d.Filled[c];
+                    falls &= d.Receiver[c] >= 0 && d.Filled[d.Receiver[c]] <= d.Filled[c];
+                    under += d.Sea[d.Receiver[c]] && height[d.Receiver[c]] > height[c] ? 1 : 0;
+                    arrived += d.Sea[d.Receiver[c]] ? d.Upstream[c] : 0;
+                }
+
+                sound &= arrived == d.Land.Length;
+                equal &= receivers is null || receivers.AsSpan().SequenceEqual(d.Receiver);
+                receivers = (int[])d.Receiver.Clone();
+            }
+        }
+
+        Expect(brute, "outlets at many levels: the filled surface equals the brute-force one, both floods");
+        Expect(falls && sound, $"outlets at many levels: water falls and all of it arrives ({under} cells drowned by a higher outlet)");
+        Expect(equal, "outlets at many levels: both floods route alike");
     }
 
     // One outlet, equal uplift and rain: the slope each cell settles at is uplift / (k √A).

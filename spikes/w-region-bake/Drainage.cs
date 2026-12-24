@@ -20,7 +20,8 @@ internal enum FloodKind
 /// computes it, so both floods give the same bits. Receivers depend on the filled surface and cell indices alone, sums
 /// are whole numbers, and a cell's update reads only its receiver: so nothing depends on threads or visiting order.
 /// </para>
-/// <para>Sea cells are outlets and stand at sea level here. Without a sea the lowest cell is the only outlet.</para>
+/// <para>Outlets, called sea here, stand at sea level unless started with levels of their own. Without a sea the lowest
+/// cell is the only outlet.</para>
 /// </remarks>
 [Deterministic]
 internal sealed class Drainage
@@ -82,7 +83,7 @@ internal sealed class Drainage
         }
     }
 
-    /// <summary>Ground on land; sea level on outlets.</summary>
+    /// <summary>Ground on land; the water's level on outlets.</summary>
     public double[] Height { get; }
 
     public bool[] Sea { get; }
@@ -147,6 +148,37 @@ internal sealed class Drainage
         LargestGroup = 0;
     }
 
+    /// <summary>Starts with outlets that each keep a level of their own: rivers, lakes, the sea and exits.</summary>
+    /// <param name="height">Ground, and each outlet's level.</param>
+    /// <param name="outlet">Which cells are outlets; at least one.</param>
+    public void Start(double[] height, bool[] outlet)
+    {
+        var lowest = double.PositiveInfinity;
+        for (var c = 0; c < _grid.Cells; c++)
+        {
+            lowest = outlet[c] ? Math.Min(lowest, height[c]) : lowest;
+        }
+
+        // Clears everything a run before may have left, then sets what differs.
+        Start(height, double.NegativeInfinity);
+        SeaLevel = lowest;
+        var land = new List<int>(_grid.Cells);
+        for (var c = 0; c < _grid.Cells; c++)
+        {
+            Sea[c] = outlet[c];
+            Height[c] = Filled[c] = Water[c] = height[c];
+            if (!outlet[c])
+            {
+                land.Add(c);
+            }
+        }
+
+        Land = [.. land];
+    }
+
+    /// <summary>Times the erosion strength, one a cell; everywhere 1 when null.</summary>
+    public double[]? Rate { get; set; }
+
     /// <summary>Digs the hollows the first flood found 50 m under their lowest neighbour again.</summary>
     public void DigPits(bool first)
     {
@@ -185,15 +217,15 @@ internal sealed class Drainage
             Filled[c] = double.PositiveInfinity;
         }
 
-        foreach (var c in Land)
+        // Outlets may stand at different levels, so they take their turn like any cell.
+        for (var c = 0; c < _grid.Cells; c++)
         {
-            for (var k = c * Grid.Slots; k < (c + 1) * Grid.Slots; k++)
+            for (var k = c * Grid.Slots; Sea[c] && k < (c + 1) * Grid.Slots; k++)
             {
                 var n = _grid.Neighbour[k];
-                if (n >= 0 && Sea[n])
+                if (n >= 0 && !Sea[n])
                 {
-                    Filled[c] = Math.Max(Height[c], SeaLevel);
-                    Push(new Entry(Filled[c], c));
+                    Push(new Entry(Height[c], c));
                     break;
                 }
             }
@@ -817,6 +849,7 @@ internal sealed class Drainage
         if (raised > below)
         {
             var f = strength * years * Math.Sqrt(Upstream[c]) * _receiverInverse[c];
+            f = Rate is null ? f : f * Rate[c];
 
             // A mean of the two, which rounding may put an ulp under the lower one.
             Height[c] = Water[c] = Math.Max(below, (raised + (f * below)) / (1 + f));

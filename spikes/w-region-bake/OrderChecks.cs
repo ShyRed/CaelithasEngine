@@ -1,0 +1,230 @@
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+
+namespace WBakeCost;
+
+/// <summary>Run R5: whether nine regions come out alike in any order, on one thread and on four.</summary>
+internal static class OrderChecks
+{
+    private static int _failed;
+
+    public static int Run(Options o)
+    {
+        _failed = 0;
+        using var team = new Team(o.Whole("threads", 8), ThreadPriority.BelowNormal);
+        var map = EdgeChecks.Coarse(o, team);
+        var fine = new Lattice(map.Lattice.N * o.Whole("ratio", 4));
+        var most = map.Cells / 384;
+        foreach (var regions in new[] { Regions.Squares(map), Regions.Watersheds(map, most, most / 4) })
+        {
+            foreach (var margin in new[] { 0, 8 })
+            {
+                var plan = new RegionPlan(o.Whole("steps", 10), o.Whole("band", 8), margin, o.Number("limit", 100));
+                var caughtPeek = false;
+                foreach (var (name, place) in Places(map, regions))
+                {
+                    var nine = Nine(map, regions, place);
+                    CheckPlace($"{regions.Shape}, margin {margin}, {name}", map, regions, fine, nine, plan);
+                    caughtPeek |= Differs(map, regions, fine, nine, plan with { Fault = BakeFault.Peeks });
+                    if (margin == 0)
+                    {
+                        Expect(Edges(regions, fine, Bake(map, regions, fine, nine, plan with { Fault = BakeFault.LooseRim }, 4)) is { Compared: > 0, Broken: > 0 }, $"fault caught: {regions.Shape}, {name}: a rim that erodes a little leaves base ground");
+                    }
+                }
+
+                if (margin == 0)
+                {
+                    Expect(caughtPeek, $"fault caught: {regions.Shape}: a region that peeks at finished neighbours depends on the order");
+                }
+            }
+        }
+
+        Console.WriteLine(_failed == 0 ? "All checks passed." : $"{_failed} checks FAILED.");
+        return _failed == 0 ? 0 : 1;
+
+        // Whether the two rows inside every edge are the ground both sides expect there.
+        (int Compared, int Broken) Edges(Regions regions, Lattice lattice, RegionResult[] results)
+        {
+            var crossings = new Crossings(map, lattice, o.Number("limit", 100));
+            int compared = 0, broken = 0;
+            foreach (var r in results)
+            {
+                for (var c = 0; c < r.Cells.Length; c++)
+                {
+                    if (r.Row[c] <= 2)
+                    {
+                        compared++;
+                        var expected = Math.Max(map.SeaLevel, RegionEdge.At(regions, crossings, r.Cells[c]).Height);
+                        broken += BitConverter.DoubleToInt64Bits(expected) == BitConverter.DoubleToInt64Bits(Math.Max(map.SeaLevel, r.Height[c])) ? 0 : 1;
+                    }
+                }
+            }
+
+            return (compared, broken);
+        }
+
+        void CheckPlace(string name, CoarseMap coarse, Regions regions, Lattice lattice, int[] nine, RegionPlan plan)
+        {
+            var results = Bake(coarse, regions, lattice, nine, plan, 4);
+            Expect(!Differs(coarse, regions, lattice, nine, plan), $"{name}: {nine.Length} regions, 6 orders on 4 threads and 2 on 1: equal bits");
+            var (compared, broken) = Edges(regions, lattice, results);
+            Expect(compared > 0 && broken == 0, $"{name}: the rows at every edge are the ground both sides expect ({compared} cells)");
+            var stranded = results.Sum(r => r.Stranded);
+            Console.WriteLine($"     {name}: {results.Sum(r => r.Cells.Length)} fine cells, {stranded} pieces of land had no way out");
+        }
+    }
+
+    private static void Expect(bool ok, string what)
+    {
+        _failed += ok ? 0 : 1;
+        Console.WriteLine($"{(ok ? "ok  " : "FAIL")} {what}");
+    }
+
+    private static bool Differs(CoarseMap map, Regions regions, Lattice fine, int[] nine, RegionPlan plan)
+    {
+        var random = new Random(3);
+        string? first = null;
+        var differs = false;
+        for (var run = 0; run < 8; run++)
+        {
+            // Forward and reverse on both thread counts, then four shuffles on four threads.
+            var order = (int[])nine.Clone();
+            if (run % 4 == 1)
+            {
+                Array.Reverse(order);
+            }
+            else if (run is 2 or 3 or 6 or 7)
+            {
+                random.Shuffle(order);
+            }
+
+            var hash = Hash(Bake(map, regions, fine, order, plan, run is 4 or 5 ? 1 : 4));
+            first ??= hash;
+            differs |= hash != first;
+        }
+
+        return differs;
+    }
+
+    /// <summary>Bakes regions in the given order, some at a time, each on one thread. Results are ascending by number.</summary>
+    public static RegionResult[] Bake(CoarseMap map, Regions regions, Lattice fine, int[] order, RegionPlan plan, int atOnce)
+    {
+        var results = new RegionResult[order.Length];
+        var finished = new List<RegionResult>();
+        var gate = new Lock();
+        using var team = new Team(atOnce, ThreadPriority.BelowNormal);
+        team.For(order.Length, 1, (from, to) =>
+        {
+            using var one = new Team(1, ThreadPriority.BelowNormal);
+            for (var k = from; k < to; k++)
+            {
+                RegionResult[] before;
+                lock (gate)
+                {
+                    before = [.. finished];
+                }
+
+                results[k] = RegionBake.Run(map, regions, fine, order[k], plan, one, before);
+                lock (gate)
+                {
+                    finished.Add(results[k]);
+                }
+            }
+        });
+        Array.Sort(results, (a, b) => a.Region.CompareTo(b.Region));
+        return results;
+    }
+
+    public static string Hash(RegionResult[] results)
+    {
+        using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        foreach (var r in results)
+        {
+            sha.AppendData(MemoryMarshal.AsBytes<int>(r.Cells));
+            sha.AppendData(MemoryMarshal.AsBytes<double>(r.Height));
+            sha.AppendData(MemoryMarshal.AsBytes<double>(r.Water));
+            sha.AppendData(MemoryMarshal.AsBytes<int>(r.Receiver));
+            sha.AppendData(MemoryMarshal.AsBytes<long>(r.Upstream));
+        }
+
+        return Convert.ToHexStringLower(sha.GetHashAndReset());
+    }
+
+    /// <summary>Places found by rule, so nobody picks a kind one.</summary>
+    public static IEnumerable<(string Name, int Coarse)> Places(CoarseMap map, Regions regions)
+    {
+        int river = -1, steep = -1, coast = -1, face = -1;
+        double steepest = -1;
+        for (var c = 0; c < map.Cells; c++)
+        {
+            if (map.Sea[c])
+            {
+                continue;
+            }
+
+            var to = map.Receiver[c];
+            var crosses = regions.Of[to] != regions.Of[c];
+            river = crosses && !map.Sea[to] && (river < 0 || map.Upstream[c] > map.Upstream[river]) ? c : river;
+            coast = map.Sea[to] && (coast < 0 || map.Upstream[c] > map.Upstream[coast]) ? c : coast;
+            face = map.Lattice.Face(to) != map.Lattice.Face(c) && (face < 0 || map.Upstream[c] > map.Upstream[face]) ? c : face;
+            for (var k = c * Grid.Slots; k < (c * Grid.Slots) + 4; k++)
+            {
+                var n = map.Neighbour[k];
+                if (!map.Sea[n] && regions.Of[n] != regions.Of[c] && Math.Abs(map.Filled[n] - map.Filled[c]) > steepest)
+                {
+                    steepest = Math.Abs(map.Filled[n] - map.Filled[c]);
+                    steep = c;
+                }
+            }
+        }
+
+        // The cube's corner with the most land within four cells.
+        int corner = -1, mostLand = 0;
+        var n1 = map.Lattice.N;
+        for (var k = 0; k < 24; k++)
+        {
+            int i = k % 2 == 0 ? 0 : n1 - 1, j = k / 2 % 2 == 0 ? 0 : n1 - 1;
+            var land = 0;
+            for (var y = 0; y < 4; y++)
+            {
+                for (var x = 0; x < 4; x++)
+                {
+                    land += map.Sea[map.Lattice.Cell(k / 4, i == 0 ? x : i - x, j == 0 ? y : j - y)] ? 0 : 1;
+                }
+            }
+
+            if (land > mostLand)
+            {
+                (corner, mostLand) = (map.Lattice.Cell(k / 4, i, j), land);
+            }
+        }
+
+        foreach (var (name, cell) in new[] { ("largest river", river), ("steepest edge", steep), ("largest mouth", coast), ("cube edge", face), ("cube corner", corner) })
+        {
+            if (cell >= 0)
+            {
+                yield return (name, cell);
+            }
+        }
+    }
+
+    /// <summary>The region at a place and the eight that touch it most.</summary>
+    public static int[] Nine(CoarseMap map, Regions regions, int place)
+    {
+        var home = regions.Of[place];
+        var touch = new SortedDictionary<int, int>();
+        foreach (var c in regions.Cells[home])
+        {
+            for (var k = c * Grid.Slots; k < (c + 1) * Grid.Slots; k++)
+            {
+                var n = map.Neighbour[k];
+                if (n >= 0 && regions.Of[n] != home)
+                {
+                    touch[regions.Of[n]] = touch.GetValueOrDefault(regions.Of[n]) + 1;
+                }
+            }
+        }
+
+        return [home, .. touch.OrderByDescending(t => t.Value).ThenBy(t => t.Key).Take(8).Select(t => t.Key)];
+    }
+}

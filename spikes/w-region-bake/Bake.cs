@@ -183,6 +183,9 @@ internal sealed class Bake(Body body, Plan plan, Team team)
         Lap(tag + "accumulate");
     }
 
+    /// <summary>The finest level's erosion strength, as <see cref="Drainage.Incise"/> takes it.</summary>
+    public double LastStrength { get; private set; }
+
     private double Strength(Level level)
     {
         long water = 0, area = 0;
@@ -195,7 +198,7 @@ internal sealed class Bake(Body body, Plan plan, Team team)
         var squareMetres = 4 * Math.PI * body.Radius * body.Radius / Grid.UnitsPerSphere;
         var mean = area == 0 ? 1 : (double)water / area; // 2^-10 mm
         FlowPerUnit = MeanRunoff / 1000 / mean * squareMetres / (365.25 * 86400);
-        return plan.Hardness * Erodibility * Math.Sqrt(squareMetres / mean) / body.Radius;
+        return LastStrength = plan.Hardness * Erodibility * Math.Sqrt(squareMetres / mean) / body.Radius;
     }
 
     private void Lap(string name)

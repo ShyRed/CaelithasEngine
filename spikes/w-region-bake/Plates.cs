@@ -15,7 +15,7 @@ internal sealed record Body(ulong Seed, double OceanShare)
 [Deterministic]
 internal sealed class Plates
 {
-    private const int Count = 24;
+    internal const int Count = 24;
     private const double BlendWidth = 0.05;
     private const double BeltWidth = 0.12;
 
@@ -62,7 +62,11 @@ internal sealed class Plates
             }
         });
 
-    private double Sample(double3 direction, Span<double> dots, out double uplift)
+    /// <summary>Height before erosion, and uplift, at any direction.</summary>
+    /// <param name="direction">Unit length.</param>
+    /// <param name="dots">Room for <see cref="Count"/> numbers.</param>
+    /// <param name="uplift">Metres a year.</param>
+    internal double Sample(double3 direction, Span<double> dots, out double uplift)
     {
         var q = direction + (new double3(_warpX.Sample(direction), _warpY.Sample(direction), _warpZ.Sample(direction)) * 0.22);
         q *= 1 / Math.Sqrt(Grid.Dot(q, q));

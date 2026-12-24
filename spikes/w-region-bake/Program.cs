@@ -14,6 +14,8 @@ return args is [var verb, ..] ? verb switch
     "sweeps" => Commands.Sweeps(new Options(args)),
     "compare" => Commands.Compare(new Options(args)),
     "rivers" => Commands.Rivers(new Options(args)),
+    "edges" => EdgeChecks.Run(new Options(args)),
+    "order" => OrderChecks.Run(new Options(args)),
     _ => Commands.Usage(),
 } : Commands.Usage();
 
@@ -58,6 +60,8 @@ internal static class Commands
             sweeps --n N                             how the moisture sweeps settle
             compare --levels N:S --other N:S,N:S     how far two Bakes' layouts lie apart
             rivers --levels N:S                      cells that hold a river
+            edges  --ratio 4|8 --limit METRES        what crosses a region's edge, and how regions lie (hardness 3)
+            order  --ratio 4|8 --steps S --band B    nine regions in several orders, with deliberate faults (hardness 3)
             Common: --seed, --ocean, --years, --sweeps, --flood heap|basins, --split yes|no|auto, --keep-pits yes, --hardness F
             """);
         return 2;

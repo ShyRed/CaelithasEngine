@@ -15,12 +15,7 @@ internal sealed class Grid
     /// <summary>The whole sphere in area units.</summary>
     public const double UnitsPerSphere = 1L << 36;
 
-    private static readonly int[] StepI = [1, -1, 0, 0, 1, -1, 1, -1];
-    private static readonly int[] StepJ = [0, 0, 1, -1, 1, 1, -1, -1];
-
-    // Across a face's edge (indexed face * 4 + slot): the neighbouring face, its edge, and whether the edge runs the
-    // other way there.
-    private readonly (int Face, int Slot, bool Flipped)[] _across = new (int, int, bool)[24];
+    private readonly Lattice _lattice;
 
     public Grid(int n, Team team)
     {
@@ -34,7 +29,7 @@ internal sealed class Grid
         EdgeNorth = new float[Cells * 4];
         EdgeLatitude = new float[Cells * 4];
         Latitude = new float[Cells];
-        JoinFaces();
+        _lattice = new Lattice(n);
         team.For(Cells, 2048, (from, to) =>
         {
             for (var c = from; c < to; c++)
@@ -49,6 +44,40 @@ internal sealed class Grid
                 Fill(c);
             }
         });
+    }
+
+    /// <summary>Some cells of a body, in ascending order of their number there, so that ties fall as they would on the
+    /// whole body. Neighbours outside the set are −1. It has no edge normals, which only the climate reads.</summary>
+    public Grid(Lattice lattice, int[] ids)
+    {
+        _lattice = lattice;
+        N = lattice.N;
+        Cells = ids.Length;
+        Direction = new double3[Cells];
+        Neighbour = new int[Cells * Slots];
+        InverseDistance = new float[Cells * Slots];
+        Area = new int[Cells];
+        EdgeEast = EdgeNorth = EdgeLatitude = Latitude = [];
+        for (var c = 0; c < Cells; c++)
+        {
+            Direction[c] = lattice.Direction(ids[c]);
+            Area[c] = lattice.Area(ids[c]);
+        }
+
+        for (var c = 0; c < Cells; c++)
+        {
+            for (var k = 0; k < Slots; k++)
+            {
+                var id = lattice.Neighbour(ids[c], k);
+                var n = id < 0 ? -1 : Math.Max(-1, Array.BinarySearch(ids, id));
+                Neighbour[(c * Slots) + k] = n;
+                if (n >= 0)
+                {
+                    var d = Direction[n] - Direction[c];
+                    InverseDistance[(c * Slots) + k] = (float)(1 / Math.Sqrt(Dot(d, d)));
+                }
+            }
+        }
     }
 
     public int N { get; }
@@ -79,65 +108,17 @@ internal sealed class Grid
     /// <summary>The latitude at each cell's centre, in degrees.</summary>
     public float[] Latitude { get; }
 
+    /// <summary>The cells of the whole body.</summary>
+    public Lattice Whole => _lattice;
+
+    /// <summary>Whether the whole body has a cell in that slot, by the cell's number there.</summary>
+    public bool IsCell(int id, int slot) => _lattice.Neighbour(id, slot) >= 0;
+
     public int Face(int cell) => cell / (N * N);
 
     public int Column(int cell) => cell % N;
 
     public int Row(int cell) => cell / N % N;
-
-    private void JoinFaces()
-    {
-        for (var a = 0; a < 24; a++)
-        {
-            var (from, to) = Ends(a / 4, a % 4);
-            for (var b = 0; b < 24; b++)
-            {
-                var (otherFrom, otherTo) = Ends(b / 4, b % 4);
-                if (a / 4 != b / 4 && ((Same(from, otherFrom) && Same(to, otherTo)) || (Same(from, otherTo) && Same(to, otherFrom))))
-                {
-                    _across[a] = (b / 4, b % 4, Same(from, otherTo));
-                }
-            }
-        }
-    }
-
-    // CubeSphere gives a shared corner the same bits from every face, so equality is exact.
-    private static bool Same(double3 a, double3 b) => a.X == b.X && a.Y == b.Y && a.Z == b.Z;
-
-    private static (double3 From, double3 To) Ends(int face, int slot) => slot switch
-    {
-        East => (CubeSphere.Direction(face, 1, 0), CubeSphere.Direction(face, 1, 1)),
-        West => (CubeSphere.Direction(face, 0, 0), CubeSphere.Direction(face, 0, 1)),
-        North => (CubeSphere.Direction(face, 0, 1), CubeSphere.Direction(face, 1, 1)),
-        _ => (CubeSphere.Direction(face, 0, 0), CubeSphere.Direction(face, 1, 0)),
-    };
-
-    private int Find(int face, int i, int j)
-    {
-        var insideI = (uint)i < (uint)N;
-        var insideJ = (uint)j < (uint)N;
-        if (insideI && insideJ)
-        {
-            return (((face * N) + j) * N) + i;
-        }
-
-        if (!insideI && !insideJ)
-        {
-            return -1;
-        }
-
-        var slot = insideJ ? (i < 0 ? West : East) : (j < 0 ? South : North);
-        var along = insideJ ? j : i;
-        var (other, edge, flipped) = _across[(face * 4) + slot];
-        along = flipped ? N - 1 - along : along;
-        return edge switch
-        {
-            East => Find(other, N - 1, along),
-            West => Find(other, 0, along),
-            North => Find(other, along, N - 1),
-            _ => Find(other, along, 0),
-        };
-    }
 
     private void Fill(int c)
     {
@@ -148,7 +129,7 @@ internal sealed class Grid
         Latitude[c] = (float)Degrees(here.Z);
         for (var k = 0; k < Slots; k++)
         {
-            var n = Find(face, i + StepI[k], j + StepJ[k]);
+            var n = _lattice.Neighbour(c, k);
             Neighbour[(c * Slots) + k] = n;
             if (n >= 0)
             {
@@ -161,7 +142,7 @@ internal sealed class Grid
         var se = CubeSphere.Direction(face, (i + 1.0) / N, (double)j / N);
         var nw = CubeSphere.Direction(face, (double)i / N, (j + 1.0) / N);
         var ne = CubeSphere.Direction(face, (i + 1.0) / N, (j + 1.0) / N);
-        Area[c] = (int)Math.Floor(((SolidAngle(sw, se, ne) + SolidAngle(sw, ne, nw)) / (4 * Math.PI) * UnitsPerSphere) + 0.5);
+        Area[c] = _lattice.Area(c);
 
         Edge(c, East, se, ne, here);
         Edge(c, West, nw, sw, here);
@@ -194,7 +175,7 @@ internal sealed class Grid
     private static double Degrees(double sine) => DetMath.Asin(Math.Min(1, Math.Max(-1, sine))) * (180 / Math.PI);
 
     // Van Oosterom and Strackee's solid angle of a triangle of unit vectors.
-    private static double SolidAngle(double3 a, double3 b, double3 c)
+    internal static double SolidAngle(double3 a, double3 b, double3 c)
     {
         var volume = Math.Abs(Dot(a, Cross(b, c)));
         return 2 * DetMath.Atan2(volume, 1 + Dot(a, b) + Dot(b, c) + Dot(c, a));
