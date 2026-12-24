@@ -286,10 +286,7 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
             switch (impostor.State)
             {
                 case ImpostorState.WaitingForMaterials when mesh.IsResident && TexturesWhole(mesh):
-                    impostor.Baked = [.. mesh.MaterialSlots];
-                    var inputs = Inputs(mesh);
-                    impostor.Work = Task.Run(() => Probe(inputs, _cache));
-                    impostor.State = ImpostorState.Probing;
+                    StartProbe(mesh);
                     break;
                 case ImpostorState.Probing when impostor.Work!.IsCompleted:
                     var probe = impostor.Work.Result;
@@ -332,11 +329,25 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
                 _pending.RemoveAt(i);
             }
         }
+
+        if (_bake is null)
+        {
+            ReleaseStrip();
+        }
     }
 
     // Whether nobody takes what a bake makes any more: its mesh is gone, or the full atlas came from the cache first.
     private static bool Abandoned(ImpostorBake bake) =>
         bake.Mesh.IsDisposed || (bake.Quick && bake.Mesh.Impostor!.Quick != QuickState.Baking);
+
+    private void StartProbe(Mesh mesh)
+    {
+        var impostor = mesh.Impostor!;
+        impostor.Baked = [.. mesh.MaterialSlots];
+        var inputs = Inputs(mesh);
+        impostor.Work = Task.Run(() => Probe(inputs, _cache));
+        impostor.State = ImpostorState.Probing;
+    }
 
     // Moves the bake in the strip on: its finish starts once every row is on the host, and the strip is free again once
     // the worker has copied the atlas out, or the bake is abandoned and no Frame in flight draws into it.
@@ -370,7 +381,6 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
         }
 
         _bake = null;
-        ReleaseStrip();
     }
 
     // Moves a mesh's quick Impostor on, from its finish to its textures being whole.
@@ -417,8 +427,14 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
             queued += mesh.Impostor!.State == ImpostorState.Queued && !mesh.IsDisposed ? 1 : 0;
         }
 
-        // A lone mesh with fine materials needs no quick one: its full bake starts now.
+        // A lone mesh with fine materials needs no quick one: its full bake starts now. With others about, of whatever
+        // state, it waits: quick bakes go first.
         var waits = queued > 1 || !_fullFinish.IsCompleted;
+        foreach (var mesh in _pending)
+        {
+            waits = waits || (!mesh.IsDisposed && WantsQuick(mesh, waits: false));
+        }
+
         Mesh? quick = null, full = null;
         foreach (var mesh in _pending)
         {
@@ -672,7 +688,7 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
         var mapped = (nint)_strip.Mapped;
         var key = impostor.Key;
         var cache = _cache;
-        var options = _workers.Options;
+        var options = bake.Quick ? _workers.QuickOptions : _workers.Options;
         var work = _workers.Run(() => Finish(bake, mapped, key, cache, options));
         bake.Finishing = true;
         if (bake.Quick)
@@ -722,12 +738,9 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
             // The baker is being disposed, and nobody takes the atlas.
             return new ImpostorProbe(key, null);
         }
-        catch (InvalidOperationException e)
+        catch (Exception e) when (e is AggregateException or InvalidOperationException or IOException)
         {
-            return new ImpostorProbe(key, null, e.Message);
-        }
-        catch (IOException e)
-        {
+            // AggregateException: what a loop's body threw.
             return new ImpostorProbe(key, null, e.Message);
         }
     }
@@ -956,9 +969,14 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
         _device.PInvoke.vkUpdateDescriptorSets.Invoke(_device.Handle, 2, writes, 0, null);
     }
 
-    // With nothing left to bake, the strip goes; no worker reads it by now.
+    // With no bake in the strip and nothing left that may need one, it goes; no worker reads it by now.
     private void ReleaseStrip()
     {
+        if (_strip.Bytes == 0)
+        {
+            return;
+        }
+
         foreach (var mesh in _pending)
         {
             if (mesh.Impostor!.State is ImpostorState.Queued or ImpostorState.Baking or ImpostorState.Probing or ImpostorState.WaitingForMaterials)

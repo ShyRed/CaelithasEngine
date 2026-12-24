@@ -62,8 +62,8 @@ public sealed class ImpostorTests : IDisposable
     }
 
     // Two bakes into two caches without an atlas write the same bytes, also when the second one's fine material comes late
-    // and a quick Impostor of the coarse one, small and in no cache, draws until then. On the first cache a third tree
-    // bakes nothing in full: the cached atlas overtakes its quick bake.
+    // and a small, quick Impostor of the coarse one draws until then. On the first cache a third tree bakes nothing in
+    // full: the cached atlas overtakes its quick bake, and the strip is free for the next tree's.
     [Fact]
     public void A_bake_is_the_same_atlas_every_time_on_one_GPU_also_after_a_quick_one_and_a_cached_atlas_skips_the_bake()
     {
@@ -75,8 +75,8 @@ public sealed class ImpostorTests : IDisposable
         Assert.Equal(first.Key, second.Key);
         Assert.True(first.Atlas.AsSpan().SequenceEqual(second.Atlas), "Two bakes of one tree on one GPU differ.");
 
-        var cached = Bake(folder, "first", mesh => mesh.Impostor!.Quick == QuickState.Baking);
-        Assert.Equal((0, 1), (cached.Bakes, cached.Quick));
+        var cached = Bake(folder, "first", mesh => mesh.Impostor!.Quick == QuickState.Baking, next: true);
+        Assert.Equal((0, 2), (cached.Bakes, cached.Quick));
     }
 
     // A tree disposed of during its quick bake gives the strip back: the next one still gets its quick Impostor.
@@ -99,8 +99,9 @@ public sealed class ImpostorTests : IDisposable
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
     }
 
-    // quickUntil: the tree starts with a coarse material, and gets its fine one once this holds.
-    private (int Bakes, int Quick, AssetCacheKey Key, byte[] Atlas) Bake(TemporaryFolder folder, string cache, Func<Mesh, bool>? quickUntil = null)
+    // quickUntil: the tree starts with a coarse material, and gets its fine one once this holds. next: another tree with a
+    // coarse one follows, and gets its quick Impostor.
+    private (int Bakes, int Quick, AssetCacheKey Key, byte[] Atlas) Bake(TemporaryFolder folder, string cache, Func<Mesh, bool>? quickUntil = null, bool next = false)
     {
         using var host = Start(folder, cache);
         var renderer = host.Game.Rendering;
@@ -121,11 +122,19 @@ public sealed class ImpostorTests : IDisposable
             host,
             () =>
             {
-                Assert.Contains(impostor.Word, new[] { drawn, full });
+                Assert.Contains(impostor.Word, drawn == 0 && quickUntil is not null ? new[] { 0u, quick, full } : [drawn, full]);
+                drawn = impostor.Word;
                 return impostor.State == ImpostorState.Ready;
             },
             "the Impostor");
         Assert.Equal(full, impostor.Word);
+        if (next)
+        {
+            var following = Forest(renderer, coarse: true);
+            RunUntil(host, () => following.Impostor!.Word != 0, "the next tree's quick Impostor");
+            Assert.Equal(full, impostor.Word);
+        }
+
         var key = impostor.Key;
         Assert.True(host.Game.Assets.Cache.TryRead(key, out var atlas), "The atlas is not in the Asset Cache.");
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);

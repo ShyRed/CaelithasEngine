@@ -13,10 +13,11 @@ How the renderer bakes an octahedral Impostor of a Mesh Bundle and draws it as t
 | Bake source | Level 0 with its own materials, drawn by the mesh's own copy in the mesh buffer | The atlas is the finest look; no second upload |
 | When | First use: a View draws the mesh, and every Level 0 material's base colour and normal texture is whole on the GPU | A bake from a half-streamed texture would be cached wrong |
 | Cache | Asset Cache, section `Generated`, producer `impostor-atlas`, version `ImpostorAtlas.Version`; the key hashes the request, the vertex kind, Level 0's sphere, vertices, indices and Submeshes, and per Submesh its material's record and its textures' headers and resident tails | Re-baking only when an input changes; a texture is known by its smallest levels without reading it all |
+| Quick first | A mesh whose full bake has to wait first gets a quick Impostor from the materials it has, coarse rungs included, in an atlas of a quarter of the side ([below](#quick)) | Without one, every far tree draws its last mesh level: arriving in the sample's forest with an empty cache dropped Frames for 40 s ([#395](https://github.com/ShyRed/CaelithasEngine/issues/395)) |
 | Schedule | One row of 12 frames a Frame, recorded on the graphics queue at the start of the `cull` pass | Bounds a Frame's cost to one row; no second queue to synchronise (research §1) |
 | Raster | Each row into a strip at twice the atlas's resolution, then a compute resolve halves it into a host-visible copy of the atlas | 2 × 2 samples give coverage a value per texel, not a bit |
 | Finish | On the baker's own threads below the Generation pool's priority (`ImpostorWorkers`): per-frame jump-flooding dilation, coverage-preserving mips (Castaño), BC7, the cache write | GPU post-processing and encoding are later work; a mesh without its Impostor still draws, so finishing takes only the cores Generation leaves ([#348](https://github.com/ShyRed/CaelithasEngine/issues/348)). Not as jobs of the pool: it runs on half the cores on purpose, and the atlases of the sample's forest are as much work as all its Nodes |
-| Fallback | Until the Impostor is ready, the last mesh level draws at every size | No hole and no pop: the mesh's own coarsest look |
+| Fallback | Until the quick or the full Impostor is ready, the last mesh level draws at every size | No hole: the mesh's own coarsest look |
 | Cull | No new mode: every phase picks the Impostor as the level past the mesh's, below the last switch height | A far tree culls in its usual phase, early or foliage |
 | Sphere | Level 0's own (box centre, farthest vertex), not the bundle's, which spans all four levels; it sizes the frames and the card and is in the mesh row | Spike 1a's sphere: on the broadleaf the bundle's is 1.35 times wider, so its cards would cover 1.83 times the pixels at a lower texel density |
 | Draw | A camera-facing card through that sphere's centre, one bucket and pipeline per Shading Preset, no outline | Spike 1a's card; an Impostor has no hull to outline |
@@ -26,7 +27,7 @@ How the renderer bakes an octahedral Impostor of a Mesh Bundle and draws it as t
 
 ## Bake
 
-`ImpostorBaker` owns every bake. `ViewPass.Prepare` asks it to `Want` each drawn mesh with an Impostor and then to `Update`, which moves each pending Impostor on by at most one state on the main thread: waiting for materials, probing the cache (a worker hashes the inputs and reads the entry), queued, baking, finishing (a worker), uploading, ready. One bake runs at a time, and the next starts once the last one is finished, about 0.1 s of rows later. The next is the queued mesh a View wants most: its largest projected size from the first View, then its instances in groups (PC2). A mesh with a `Material.Coarse` material, a Ladder's 64² rung, waits for materials until its fine material is swapped in (`Mesh.SetMaterials`), so nothing made from a coarse rung or a Stand-in is baked or cached ([progressive-content.md](progressive-content.md)). A mesh disposed mid-bake frees the strip once no Frame in flight draws into it.
+`ImpostorBaker` owns every bake. `ViewPass.Prepare` asks it to `Want` each drawn mesh with an Impostor and then to `Update`, which moves each pending Impostor on by at most one state on the main thread: waiting for materials, probing the cache (a worker hashes the inputs and reads the entry), queued, baking, finishing (a worker), uploading, ready. One bake holds the strip at a time, until a worker has copied its atlas out, and one full and one quick finish run at a time. The next is the queued mesh a View wants most: its largest projected size from the first View, then its instances in groups (PC2). A mesh with a `Material.Coarse` material, a Ladder's 64² rung, waits for materials until its fine material is swapped in (`Mesh.SetMaterials`), so nothing made from a coarse rung or a Stand-in is cached ([progressive-content.md](progressive-content.md)). An abandoned bake, whose mesh was disposed, frees the strip once no Frame in flight draws into it.
 
 A bake draws each row of frames into three strip targets: `R8G8B8A8_UNORM` albedo that the bake shader encodes to sRGB itself (lavapipe's sRGB store rounds differently on Intel and AMD CPUs, which flipped edge pixels between CI runners), `R8G8B8A8_UNORM` normal and depth, and `D32_SFLOAT` depth, one viewport per frame. `impostor-bake.slang` projects Level 0 orthographically along the frame's direction so Level 0's sphere fills the frame, and writes the base colour, the shading normal after the normal map, and the depth along the view as a fraction of the radius. A cut-out tests its shape at the texture's finest level, since a leaf a few texels across would take a level where its coverage had averaged away. `impostor-resolve.slang` then averages the 2 × 2 samples each atlas texel covers: colour in linear light, the normal renormalised, depth, and the share covered as coverage. Barriers carry the copy to the host; the baker reads it once the last row's Frame has passed its fence (`Swapchain.FramesInFlight` recorded Frames later).
 
@@ -35,6 +36,22 @@ A bake draws each row of frames into three strip targets: `R8G8B8A8_UNORM` albed
 The atlas's two textures stream in through `GpuStreaming` like any texture made in code. Their material, `MeshImpostor.Material`, is a cut-out with the albedo as base colour and the normal and depth as normal texture. The mesh's row gets its Impostor word (`ImpostorFrames.Word`: views, layout, atlas size) once both are whole.
 
 A bake is deterministic on one GPU: two bakes into two empty caches write the same bytes (`ImpostorTests`). Across GPUs the raster may differ in its last bits, so an atlas from one GPU is reused on another rather than baked again.
+
+## Quick
+
+A full bake waits for its fine materials, then for every bake ahead of it: in the sample's forest the first is ready 10 s after Play and the last 41 s. So a mesh gets a quick Impostor first when one of its materials is still `Coarse`, or when its probe missed the cache and another full bake is queued or running. A lone mesh with fine materials bakes its full one at once.
+
+- **The same bake,** from Level 0 with the same views and layout, into 512 texels instead of 2048 (none under 64 texels or 4 a frame), finished by the same code. That is a sixteenth of the texels to encode.
+- **Order:** no full bake starts while a quick one is wanted or running. A full finish that already runs shares the workers with a quick one, which starts within about 0.6 s even on two threads, so it needs no priority of its own.
+- **Threads:** at most four, as quick finishes run while the near forest still generates (`ImpostorWorkers`).
+- **Never cached.** It has no key, so it is not a Ladder's rung ([GLOSSARY](../../GLOSSARY.md)), and it changes nothing of the full atlas: not its key, bytes or materials.
+- **Swap:** `MeshImpostor.Material` and `Word` name what draws, `Arriving` the atlas on its way. The full one takes over in one Frame once it is whole, and the changed word makes the cached shadow cascades redraw what the quick one cast ([sun-shadows.md](sun-shadows.md)). `Mesh.IsImpostorSettled`, and so Settled, waits for the full one.
+- **Overtaken:** a full atlas from the cache abandons a quick bake still under way, and a late quick one never draws.
+- **If the full bake fails,** the quick one keeps drawing.
+- **Its look:** 42 texels a frame, for trees from 100 pixels tall at 1080p downwards, so just past the switch it is softer than the full one, more so at a higher resolution.
+- **Memory:** 0.7 MiB a mesh. Nothing frees a texture yet, so it stays, evictable, after the full one took over ([#396](https://github.com/ShyRed/CaelithasEngine/issues/396)).
+
+Measured in [worlds-results-arrival.md](../plans/worlds-results-arrival.md).
 
 ## Draw
 
