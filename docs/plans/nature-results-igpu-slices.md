@@ -2,7 +2,7 @@
 
 What each slice of [#205](https://github.com/ShyRed/CaelithasEngine/issues/205) took off Low on an AMD integrated GPU (RDNA 2, two compute units). Where Low stood before them, what bounds it and how it was measured: [nature-results-igpu.md](nature-results-igpu.md).
 
-**The two were not measured together yet.** The figures of the half terrain grid ([#411](https://github.com/ShyRed/CaelithasEngine/pull/411)) include the shadows from before the shadow slice ([#413](https://github.com/ShyRed/CaelithasEngine/pull/413)), and the shadow slice's figures lack the half grid. Each table compares only within itself.
+**Each table compares only within itself.** The half terrain grid ([#411](https://github.com/ShyRed/CaelithasEngine/pull/411)) was measured with the shadows from before the shadow slice ([#413](https://github.com/ShyRed/CaelithasEngine/pull/413)), and that slice without the half grid. [Trees at Low](#trees-at-low) has both, so its last table is where Low stands.
 
 ## The half terrain grid
 
@@ -62,3 +62,43 @@ ms. The redraws are the whole redraws of cascade 1 and the far cascade in 20 s, 
 - **What the sun step gives:** 2 to 3 ms of p95, as fewer Frames redraw. The largest Frame is the same without it.
 - **Other places, with the reach of 200 m and the old caster:** `meadow` went from 40.7 to 31.2 ms p95, `close` from 100.4 to 70.7 and the `edge` walk from 78.6 to 53.9. With the old caster, their p99 stayed near the old p95 in the forest. They were not measured again with the new one.
 - **Spreading the redraws** ([#407](https://github.com/ShyRed/CaelithasEngine/issues/407)) is not needed for these.
+
+## Trees at Low
+
+Measured on 2026-12-24 on `main` with both slices above. Low now draws **plain Impostors** ([impostors.md](../design/impostors.md#plain)) and switches at half the distance past Detail Level 0 (`FarDetailBias` 1, [gpu-culling.md](../design/gpu-culling.md#pass-order)). The maintainer chose it from pictures and clips of three versions: "Take B, keep the near trees" (2026-12-24).
+
+ms, GPU Frame p50 / p95 / p99 / max, 10 s windows in one launch, two rounds that agree within 0.1 at p50 and 0.4 at p95 (round 1 shown):
+
+| Place | Before | After | Foliage draw + shading, p50 |
+| --- | --- | --- | --- |
+| `edge` | 33.8 / 34.9 / 38.2 / 39.1 | **27.0 / 28.3 / 28.6 / 32.2** | 9.8 + 1.9 → 3.5 + 1.5 |
+| `edge`, walking | 35.4 / 37.7 / 39.8 / 50.8 | **28.6 / 30.8 / 33.0 / 40.8** | 9.8 + 1.9 → 3.5 + 1.5 |
+| `interior` | 53.3 / 56.5 / 58.4 / 58.7 | **38.4 / 41.6 / 43.4 / 44.3** | 18.4 + 11.1 → 8.9 + 5.9 |
+| `close` | 56.0 / 59.8 / 61.8 / 62.2 | **40.5 / 44.0 / 46.2 / 46.4** | 19.8 + 11.6 → 9.7 + 6.2 |
+
+**`edge` meets the target now,** 33.3 ms p95, standing and walking; `interior` misses it by 8 ms and `close` by 11. `coast` and `meadow` met it before this slice, at 16.0 / 16.2 / 16.5 / 17.0 and 21.3 / 21.6 / 22.1 / 23.4, and were not measured again. What is left of `interior`'s 38.4 ms: foliage 14.8, ground 6.8, shadows 5.3, TAA 4.7, grass 1.1. TAA's cheaper history filter is the next lever by the estimates ([nature-igpu-levers.md](../research/nature-igpu-levers.md#2-the-levers), 7).
+
+**What each lever gave** in the probe, p50 against today (33.8 ms at `edge`, 53.2 at `interior`), 6 s windows:
+
+| Lever | `edge` | `interior` | |
+| --- | --- | --- | --- |
+| Nearest frame, no parallax step | −4.8 | −1.1 | **Taken.** Built, with the frame's place found in the vertex shader, −6.6 at `edge` |
+| One frame drawn by weight, with its parallax step | −3.6 | −0.7 | Dearer, softer |
+| Blend, stopping where the first frame is empty | −0.9 | −0.4 | Too little |
+| Level 1 left out | | −6.7 | **Taken,** with the next |
+| Levels 2 and 3 sooner | | −3.1 | **Taken** |
+| Level 0 sooner | | −2.8 | Thins the trees beside the camera |
+| `DetailBias` 2 for every switch (A) | −0.3 | −12.5 | 3 ms cheaper than B at `interior`, but a near birch loses its limbs |
+| `DetailBias` 1.5 (C) | | −6.2 | Dotted fades beside the camera |
+| Density 45 % instead of 60 % | −0.5 | −3.9 | Another forest |
+| Reach 500 m instead of 1 km | −5.7 | −4.1 | Bares the hillside |
+
+**What it costs the picture:**
+
+- **Near trees keep Level 0** and look as before. Behind them the leaves are fewer, larger and darker, and the thinnest branches go.
+- **Level 3 takes over a little sooner than in the version chosen,** at 0.28 of the View's height before `DetailBias` instead of 0.25, as one bias moves every switch. At `close` that puts one tree in mid-fade. Bushes and rocks switch sooner too; in the stills no difference was seen.
+- **Turning is rougher at the forest's edge.** The second difference between Frames there has a mean of 11.44 against 10.76 to 10.79 and a 99.9th percentile of 126 against 107 to 109 (four launches of today, two of this). Plain Impostors alone give 10.98 and 108, so the sooner switches do most of it. Nothing jumps: the strongest spots are lone trunks, which as Impostors stand brighter and wider before the dark forest than Level 3's. Walking there is as smooth as before (0.677 against 0.674).
+- **Shadows are the same:** Low's cascades cast each mesh's last level, its Caster Level or its Impostor, whatever the switches.
+- **A loose piece of branch** can show on a birch: some limbs start beside their parent in every level but 0 ([#415](https://github.com/ShyRed/CaelithasEngine/issues/415)).
+
+**Medium, High and Ultra** draw as `main` does. Between launches the stills differ by up to 0.6 of 255 a pixel on either, so launches were paired: at High `interior` and Ultra `edge` one of each matched within 0.002 and 0.01. Medium was launched three times only, and differs from `main` as much as `main` from itself.
