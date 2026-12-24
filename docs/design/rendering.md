@@ -117,6 +117,7 @@ body.Surface.Scatter.Add(Scatter.Forest(density: 0.8f));
 - Dither fade with TAA or MSAA: thresholds step with the jitter phase in a stratified order (N2b, [foliage.md](foliage.md#msaa)).
 - Foreign pipeline cache crashes some drivers: validate header and SHA first.
 - AMD's shader compiler splits a constant off a device-address index into the load's immediate offset and zero-extends the 32-bit rest: a negative rest reads 4 GiB away and loses the device (#144). Build such indices from non-negative terms. Every driver and vendor workaround is listed in [gpu-workarounds.md](gpu-workarounds.md).
+- Pass a struct that holds an array by pointer, never by value, and call a function with many texture samples in one place, in a loop if need be: copies and repeated inlining made AMD's compiler run out of registers and spill, and the device was lost until both were gone; the driver's fault is unknown (#402).
 - Implicit overlay layers cause false validation errors: scripted runs disable them.
 
 ## Debug Views and tests
