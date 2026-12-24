@@ -1,10 +1,10 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # Fine ground is made region by region, from the coarse map alone
 
-Builds on [ADR 0006](0006-pure-deterministic-generators.md), [ADR 0029](0029-exact-determinism-covers-gameplay-output.md) and [ADR 0031](0031-nothing-waits-for-a-whole-set.md). Measured by the spike W0b ([results](../plans/worlds-results-regions.md)). Design: [planet-runtime.md](../design/planet-runtime.md). Proposed; it waits for the maintainer's look at the pictures.
+Builds on [ADR 0006](0006-pure-deterministic-generators.md), [ADR 0029](0029-exact-determinism-covers-gameplay-output.md) and [ADR 0031](0031-nothing-waits-for-a-whole-set.md). Measured by the spike W0b ([results](../plans/worlds-results-regions.md)). Design: [planet-runtime.md](../design/planet-runtime.md). The maintainer accepted it on 2026-12-24, after looking at the pictures.
 
 A Body Map has a coarse map of the whole body, 256² cells a face, and finer **Bake Regions** where someone goes. There is no fine map of the whole body.
 

@@ -1,6 +1,6 @@
 # Bodies generated while the game runs
 
-Status: principle **decided** by the maintainer (2026-12-23); the design below is proposed and not built; its tiers are measured by two spikes and wait for [ADR 0032](../adr/0032-fine-ground-is-made-region-by-region.md) ([plan](../plans/worlds.md)) · Packages: `CaelithasEngine.Core` (Generation pool, Asset Cache), `CaelithasEngine.Procedural` (the Bake), `CaelithasEngine.Universe` (seams) · Extends [planet-bake.md](planet-bake.md)
+Status: principle **decided** by the maintainer (2026-12-23); its tiers are **decided** too ([ADR 0032](../adr/0032-fine-ground-is-made-region-by-region.md), 2026-12-24); the rest of the design below is proposed, and nothing is built ([plan](../plans/worlds.md)) · Packages: `CaelithasEngine.Core` (Generation pool, Asset Cache), `CaelithasEngine.Procedural` (the Bake), `CaelithasEngine.Universe` (seams) · Extends [planet-bake.md](planet-bake.md)
 
 ## The principle
 
@@ -127,5 +127,5 @@ Seeds that once failed stay in the corpus. New Seeds come from the commit's hash
 ## ADRs
 
 - **Agrees with** ADR 0006 (regenerate instead of saving or sending), ADR 0029 and ADR 0031.
-- **[ADR 0032](../adr/0032-fine-ground-is-made-region-by-region.md)** (proposed) holds the tiers: the fine tier is regions, each a pure function of the coarse map, and large rivers are fixed by the coarse map. It is hard to reverse, because every saved place depends on it.
+- **[ADR 0032](../adr/0032-fine-ground-is-made-region-by-region.md)** (accepted) holds the tiers: the fine tier is regions, each a pure function of the coarse map, and large rivers are fixed by the coarse map. It is hard to reverse, because every saved place depends on it.
 - **[ADR 0028](../adr/0028-persisted-recipes-carry-a-format.md)** (proposed) matters more now. A save on a generated body stores its Recipe, and a later Generator Version would move the ground under it. That must be settled before the first game saves a place on such a body, at the latest with saves in M7.

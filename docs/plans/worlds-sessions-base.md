@@ -1,6 +1,6 @@
 # Worlds sessions: spikes and sea
 
-Status: **proposed**, W0a, W1a, W1b and W1c done · Session briefs W0a to W1c of the [Worlds phase](worlds.md). Rules every session follows: [worlds-order.md](worlds-order.md#how-sessions-run). **Laptop:** M measures under a hold, C takes the GPU briefly, B needs a hold for CPU timings only, – needs none.
+Status: **proposed**, W0a, W0b, W1a, W1b and W1c done · Session briefs W0a to W1c of the [Worlds phase](worlds.md). Rules every session follows: [worlds-order.md](worlds-order.md#how-sessions-run). **Laptop:** M measures under a hold, C takes the GPU briefly, B needs a hold for CPU timings only, – needs none.
 
 ## W0. Two spikes and a gate
 
@@ -42,7 +42,7 @@ Both are throwaway code in `spikes/w-bake-cost/`, in double with `DetMath`'s ari
 - **Writes:** the shape and size of a region and the rules for its edge in `planet-runtime.md`, and the draft of the ADR for the tiers.
 - **Done when:** erosion of one region has a time against its 4 s; the order test is equal to the bit; height and slope agree across every edge tried; the maintainer has seen the edge pictures and says yes or no.
 - **Depends on:** W0a · **Laptop:** B · **Look:** OK · **Days:** 4.
-- **Result:** yes, with neighbours mixed where they meet; four limits missed, each with an issue ([worlds-results-regions.md](worlds-results-regions.md)). The maintainer's look is open.
+- **Result:** yes, with neighbours mixed where they meet; four limits missed, each with an issue ([worlds-results-regions.md](worlds-results-regions.md)). The maintainer accepted it on 2026-12-24.
 
 ### The gate
 

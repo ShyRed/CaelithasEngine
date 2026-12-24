@@ -1,6 +1,6 @@
 # Worlds: the phase between the Nature foundation and M4
 
-Status: **proposed**, W1a, W1b and W1c done · The executable plan of the phase in the [roadmap](../design/roadmap.md#worlds). Design: [planet-runtime.md](../design/planet-runtime.md) and [body-recipes.md](../design/body-recipes.md) (the two principles), [planet-bake.md](../design/planet-bake.md), [climate-and-weather.md](../design/climate-and-weather.md), [water.md](../design/water.md). Research: [index-worlds.md](../research/index-worlds.md). [A] marks proposals and estimates, [calc] computed numbers; none is measured.
+Status: **proposed**, W0a, W0b, W1a, W1b and W1c done · The executable plan of the phase in the [roadmap](../design/roadmap.md#worlds). Design: [planet-runtime.md](../design/planet-runtime.md) and [body-recipes.md](../design/body-recipes.md) (the two principles), [planet-bake.md](../design/planet-bake.md), [climate-and-weather.md](../design/climate-and-weather.md), [water.md](../design/water.md). Research: [index-worlds.md](../research/index-worlds.md). [A] marks proposals and estimates, [calc] computed numbers; none is measured.
 
 ## Goal
 
@@ -93,7 +93,7 @@ One slice is one session and one pull request, run by the loop of [nature-founda
 | # | Slice | Package | Days | Depends on | Laptop | Look |
 | --- | --- | --- | --- | --- | --- | --- |
 | W0a | Spike: what a Bake costs with play's threads (**done**, [results](worlds-results-bake.md)) | `spikes/` | 2 | – | B | – |
-| W0b | Spike: can a region be baked alone ([results](worlds-results-regions.md)). **W0a and W0b gate every slice from W2a on** | `spikes/` | 4 | W0a | B | OK |
+| W0b | Spike: can a region be baked alone (**done**, [results](worlds-results-regions.md)). **W0a and W0b gate every slice from W2a on** | `spikes/` | 4 | W0a | B | OK |
 | W1a | The liquid seam: `ISurface.SampleLiquid`, `LiquidKind`, sea level (**done**) | Universe, Procedural | 2 | – | – | – |
 | W1b | The sea, drawn | Rendering, sample | 4 | W1a | M | Ref, OK |
 | W1c | The home body from orbit | Rendering, sample | 3 | W1b | M | Ref, OK |

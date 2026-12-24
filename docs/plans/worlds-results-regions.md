@@ -4,9 +4,18 @@ What the spike W0b of the [Worlds phase](worlds.md) measured. Its brief is in [w
 
 **The question:** can the ground around a landing place be made fine from the coarse map alone, always with the same bits, and without visible edges?
 
-**The answer: yes, if neighbouring regions are mixed where they meet.** The bits are equal in every order, a landing takes 1.87 s at worst of its 6 s, and in the review's blind look the pictures with edges couldn't be told from those without. That look was by an AI session; the maintainer's is still to come. Four limits are missed; each has an issue and a slice below.
+**The answer: yes, if neighbouring regions are mixed where they meet.** The bits are equal in every order, a landing takes 1.87 s at worst of its 6 s, and in the review's blind look the pictures with edges couldn't be told from those without. That look was by an AI session; the maintainer then saw no line either. Four limits are missed; each has an issue and a slice below.
 
-**The maintainer's answer:** open. It is quoted here before this page is merged.
+**The maintainer's answer** (2026-12-24): "1. Cannot see a line that doesn't belong. 2. A. 3. Looks good. 4. Is ok."
+
+They looked at four sheets, which don't say which picture is which:
+
+1. From orbit, a picture where four regions meet beside one without an edge, for mountains and for lowland: no line seen.
+2. Inside a region, which ground they would rather land on: A, the ground with the coarse-slopes rule **off**, as chosen here.
+3. Rivers and the planted lake across four regions: fine.
+4. The change from coarse to fine ground on the way down: acceptable.
+
+They knew that a yes fixes this way of making detailed ground, and that it is hard to change later because every saved place depends on it.
 
 ## What was chosen
 
