@@ -50,10 +50,11 @@ public sealed class InstanceCullTests
     }
 
     // RenderingSettings.FarDetailBias, on a tree's switch heights: walking away from 2 m, Level 0 lasts as far as it does
-    // without it, the levels it leaves no distance never show, not even inside a fade, and each level fades into the next
+    // without it, the levels it leaves no distance, or less than a Fade Band, never show, not even inside a fade, and each level fades into the next
     // one shown, down to the Impostor (4).
     [Theory]
     [InlineData(1f, "0 1 2 3 4", 0.25f)]
+    [InlineData(1.9f, "0 2 3 4", 0.266f)]
     [InlineData(2f, "0 2 3 4", 0.28f)]
     [InlineData(8f, "0 3 4", 0.5f / 1.1f)]
     public void A_far_bias_keeps_Level_0s_reach_and_fades_it_straight_into_the_next_level_that_shows(float farScale, string shows, float secondSwitch)

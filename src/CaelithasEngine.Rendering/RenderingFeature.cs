@@ -120,7 +120,8 @@ public sealed record RenderingSettings
     /// How much sooner than <see cref="DetailBias"/> alone every switch past Detail Level 0's happens, on the same scale:
     /// at 1 a mesh keeps Level 0 as far out as before and halves the distances of its other switches. A level left with no
     /// distance of its own never draws, and the one before it fades into the next that does. 0 by default; clamped to 0 to 3.
-    /// Shadows keep the levels they cast.
+    /// Shadow casters pick their level by its number, so they change only where that very level is left out: they then cast
+    /// the next one that shows.
     /// </summary>
     public float FarDetailBias { get; init; }
 

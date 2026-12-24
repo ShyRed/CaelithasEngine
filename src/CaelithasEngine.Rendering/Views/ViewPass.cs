@@ -77,12 +77,13 @@ internal sealed class ViewContent
     // How far the GPU Scatter's instances draw (RenderingSettings.Scatter).
     public ScatterQuality ScatterQuality = ScatterQuality.High;
 
-    // RenderingSettings.DetailBias as the factor on every switch distance, 2^-bias, and ParallaxSteps, clamped.
+    // RenderingSettings.DetailBias as the factor on every switch distance, 2^-bias, clamped.
     public float DetailScale = 1;
 
     // RenderingSettings.FarDetailBias as the factor on every switch height past Level 0's, 2^bias, clamped.
     public float FarSwitchScale = 1;
 
+    // RenderingSettings.ParallaxSteps, clamped.
     public int ParallaxSteps = 32;
 
     // RenderingSettings.PlainImpostors: the Views' Impostors show their nearest baked view alone.

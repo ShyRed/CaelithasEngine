@@ -188,8 +188,9 @@ internal static class InstanceCull
     public const byte FadeCoarser = 128;
 
     // The screen height level switches at with every switch past Level 0's farScale times as high
-    // (RenderingSettings.FarDetailBias). The last level's stays a Fade Band under Level 0's, so it always shows between
-    // Level 0 and the Impostor.
+    // (RenderingSettings.FarDetailBias), so that no two Fade Bands overlap at Level 0's: a level that would switch inside
+    // a band's width of it switches with it, and so never shows (ShownLevel), and the last level's stops short of it, so
+    // that one always shows between Level 0 and the Impostor.
     [HotPath]
     public static float SwitchHeight(ReadOnlySpan<MeshDetailLevel> levels, int level, float farScale)
     {
@@ -199,8 +200,12 @@ internal static class InstanceCull
             return height;
         }
 
-        height *= farScale;
-        return level == levels.Length - 1 ? Math.Min(height, levels[0].SwitchScreenHeight / (1 + FadeBand)) : height;
+        var raised = height * farScale;
+        var first = levels[0].SwitchScreenHeight;
+        var free = first / (1 + FadeBand);
+        return level == levels.Length - 1 ? Math.Max(height, Math.Min(raised, free))
+            : raised > free ? Math.Max(raised, first)
+            : raised;
     }
 
     // The level whose mesh level draws: itself, or the next one that shows if it switches no lower than Level 0.

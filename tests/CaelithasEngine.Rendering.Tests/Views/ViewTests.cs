@@ -220,9 +220,10 @@ public sealed unsafe class ViewTests : IDisposable
     // red and the coarser green, halfway up their fade band, so their triangles coincide. The pre-pass keeps each pixel
     // in one level by the fade's dither, and the shading must shade it in that level alone: the red pixels are exactly
     // those whose dither lies below one threshold, and each colour holds a fair share. Without TAA the dither takes no
-    // offset; under TAA, the Frame just after a cut in jitter phase 3 takes that phase's.
+    // offset; under TAA, the Frame just after a cut in jitter phase 3 takes that phase's. With a blue level between them that
+    // FarDetailBias leaves no distance, the red one still fades into the green.
     [Fact]
-    public void In_a_Detail_Level_fade_each_pixel_shades_only_the_level_its_dither_keeps_with_and_without_TAA()
+    public void In_a_Detail_Level_fade_each_pixel_shades_only_the_level_its_dither_keeps_with_and_without_TAA_and_past_a_skipped_level()
     {
         using var folder = new TemporaryFolder();
         using var host = Start(nameof(ViewTests) + " fade", folder, new int2(96, 96));
@@ -237,6 +238,7 @@ public sealed unsafe class ViewTests : IDisposable
             new(new float3(1, 1, 0), float3.UnitZ, Color: Green), new(new float3(-1, 1, 0), float3.UnitZ, Color: Green),
         ];
         uint[] indices = [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7];
+        var between = Array.ConvertAll(vertices[..4], v => v with { Color = 0xFFFF0000 });
         const float Switch = 0.5f;
         var mesh = renderer.CreateMesh(vertices, indices, [new MeshDetailLevel(0, 6, Switch), new MeshDetailLevel(6, 6, 0.1f)]);
         var frame = new ReferenceFrames().Root;
@@ -246,7 +248,7 @@ public sealed unsafe class ViewTests : IDisposable
 
         // The cull's measure, focal * radius / distance, halfway between the switch and the band's top.
         var distance = mesh.Sphere.W / Math.Tan(camera.VerticalFieldOfView / 2) / (Switch * (1 + (InstanceCull.FadeBand / 2)));
-        renderer.AddMesh(mesh, new UniversePosition(frame, new double3(0, 0, -distance)));
+        var instance = renderer.AddMesh(mesh, new UniversePosition(frame, new double3(0, 0, -distance)));
         host.Client.RunFrame();
         host.Client.RunFrame();
 
@@ -295,7 +297,14 @@ public sealed unsafe class ViewTests : IDisposable
         host.Client.RunFrame();
         view.Cut();
         var on = Check("Under TAA", TemporalAa.FadeOffset(3));
-        Assert.Multiple(() => Assert.Null(off), () => Assert.Null(on));
+        renderer.RemoveMesh(instance);
+        renderer.Settings = renderer.Settings with { TemporalAa = false, FarDetailBias = 1 };
+        var skipping = renderer.CreateMesh([.. vertices, .. between], [.. indices, 8, 9, 10, 8, 10, 11], [new MeshDetailLevel(0, 6, Switch), new MeshDetailLevel(12, 6, 0.3f), new MeshDetailLevel(6, 6, 0.1f)]);
+        renderer.AddMesh(skipping, new UniversePosition(frame, new double3(0, 0, -distance)));
+        host.Client.RunFrame();
+        host.Client.RunFrame();
+        var skipped = Check("Past a skipped level", 0);
+        Assert.Multiple(() => Assert.Null(off), () => Assert.Null(on), () => Assert.Null(skipped));
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
     }
 

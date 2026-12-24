@@ -191,7 +191,7 @@ internal sealed class ForestAssets : IDisposable
     // reach never grows once known: a failed tree never draws a mesh of its own, and waiting for it would hold the near
     // forest back, and its priorities up, for the whole run (#299). focal: 1 / tan of half the vertical field of view;
     // detail: the factor on the last level's switch distance, from the Quality's DetailBias and FarDetailBias as the renderer
-    // applies them.
+    // applies them to a tree up to a FarDetailBias of 2, past which it holds the last level's switch below Level 0's.
     public double? MeshReach(double focal, double detail, double scale)
     {
         var reach = 0.0;
