@@ -55,7 +55,7 @@ public sealed class TerrainCullTests
                     var bounds = TerrainStreamer.BoundsOf(chunk, skirt);
                     var sphere = eye.Cull(bounds);
                     var kept = eye.InFrustum(bounds.Centre, bounds.Radius) && !eye.BelowHorizon(bounds.Centre, bounds.Radius, ground);
-                    foreach (var vertex in Vertices(chunk, skirt))
+                    foreach (var vertex in Vertices(chunk, skirt, 1).Concat(Vertices(chunk, skirt, 2)))
                     {
                         Assert.True(
                             Length(vertex - bounds.Centre) <= bounds.Radius * (1 + 1e-12),
@@ -67,7 +67,8 @@ public sealed class TerrainCullTests
                         Assert.True(kept || !InSight(eye, vertex, ground), $"{node} was culled, yet its vertex {Length(d):F0} m away is in sight.");
                     }
 
-                    HoldTheShownLiquid(surface, chunk, skirt, eye);
+                    HoldTheShownLiquid(surface, chunk, skirt, eye, 1);
+                    HoldTheShownLiquid(surface, chunk, skirt, eye, 2);
                 }
             },
             seed: seed,
@@ -76,7 +77,7 @@ public sealed class TerrainCullTests
 
     // Lifts the built Node's grid to a sea halfway up its ground, as water.slang does, at three moments of a morph. A quad
     // with a corner above the ground may show, so all of it must lie inside the bounds; the rest is under the ground.
-    private static void HoldTheShownLiquid(ISurface surface, SurfaceChunk chunk, double skirt, TerrainEye eye)
+    private static void HoldTheShownLiquid(ISurface surface, SurfaceChunk chunk, double skirt, TerrainEye eye, int step)
     {
         var points = chunk.Points.ToArray();
         var heights = new List<double>();
@@ -96,11 +97,11 @@ public sealed class TerrainCullTests
         var shown = 0;
         foreach (var factor in (double[])[0, 0.5, 1])
         {
-            for (var j = 0; j < SurfaceChunk.Quads; j++)
+            for (var j = 0; j < SurfaceChunk.Quads; j += step)
             {
-                for (var i = 0; i < SurfaceChunk.Quads; i++)
+                for (var i = 0; i < SurfaceChunk.Quads; i += step)
                 {
-                    var corners = (ReadOnlySpan<(double3 Point, double Depth)>)[Lifted(i, j), Lifted(i + 1, j), Lifted(i, j + 1), Lifted(i + 1, j + 1)];
+                    var corners = (ReadOnlySpan<(double3 Point, double Depth)>)[Lifted(i, j), Lifted(i + step, j), Lifted(i, j + step), Lifted(i + step, j + step)];
                     if (corners[0].Depth <= 0 && corners[1].Depth <= 0 && corners[2].Depth <= 0 && corners[3].Depth <= 0)
                     {
                         continue;
@@ -118,7 +119,7 @@ public sealed class TerrainCullTests
 
             (double3 Point, double Depth) Lifted(int i, int j)
             {
-                var (a, b) = TerrainMorph.Targets(i, j);
+                var (a, b) = TerrainMorph.Targets(i, j, step);
                 var (own, first, second) = (At(i, j), At(a.X, a.Y), At(b.X, b.Y));
                 return (
                     own.Point + ((((first.Point + second.Point) * 0.5) - own.Point) * factor),
@@ -135,17 +136,17 @@ public sealed class TerrainCullTests
         }
     }
 
-    // Every point a Node's vertices can take: the grid unmorphed and fully morphed (a morph moves along the line between),
+    // Every point a Node's vertices can take, at every step-th row and column: the grid unmorphed and fully morphed (a morph moves along the line between),
     // and each edge vertex of both on its skirt, `skirt` below along the way up.
-    private static IEnumerable<double3> Vertices(SurfaceChunk chunk, double skirt)
+    private static IEnumerable<double3> Vertices(SurfaceChunk chunk, double skirt, int step)
     {
         var points = chunk.Points.ToArray();
-        for (var j = 0; j <= SurfaceChunk.Quads; j++)
+        for (var j = 0; j <= SurfaceChunk.Quads; j += step)
         {
-            for (var i = 0; i <= SurfaceChunk.Quads; i++)
+            for (var i = 0; i <= SurfaceChunk.Quads; i += step)
             {
                 var own = points[SurfaceChunk.IndexOf(i, j)];
-                var (a, b) = TerrainMorph.Targets(i, j);
+                var (a, b) = TerrainMorph.Targets(i, j, step);
                 var morphed = (points[SurfaceChunk.IndexOf(a.X, a.Y)] + points[SurfaceChunk.IndexOf(b.X, b.Y)]) * 0.5;
                 yield return own;
                 yield return morphed;

@@ -122,6 +122,14 @@ public sealed record RenderingSettings
     /// </summary>
     public int ParallaxSteps { get; init; } = 32;
 
+    /// <summary>
+    /// How finely every terrain's Nodes are drawn. Defaults to <see cref="Rendering.TerrainGrid.Full"/>;
+    /// <see cref="Rendering.TerrainGrid.Half"/> draws a quarter of the triangles a Node. Changing it costs a few Frames of
+    /// streaming and one redraw of the sun's shadows.
+    /// </summary>
+    [JsonConverter(typeof(JsonStringEnumConverter<TerrainGrid>))]
+    public TerrainGrid TerrainGrid { get; init; } = TerrainGrid.Full;
+
     /// <summary>How an Atmosphere's clouds draw where its <see cref="Atmospheres.AtmosphereInstance.Clouds"/> names a layer. Defaults to <see cref="CloudQuality.High"/>.</summary>
     [JsonConverter(typeof(JsonStringEnumConverter<CloudQuality>))]
     public CloudQuality Clouds { get; init; } = CloudQuality.High;

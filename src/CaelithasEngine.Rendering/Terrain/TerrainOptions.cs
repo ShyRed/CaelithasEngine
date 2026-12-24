@@ -11,7 +11,8 @@ public sealed record TerrainOptions
     /// which balancing needs, so on smooth ground the error decides only how deep selection goes under the camera. The
     /// default 8 needs about 900 slots at 1080p on the ground. With fewer, selection coarsens until what the Views keep
     /// fits: the error and the floor first, the floor down to 0.85 sides, then by shedding the deepest levels, up to
-    /// eight times this (<see cref="TerrainStats.PixelError"/>).</remarks>
+    /// eight times this (<see cref="TerrainStats.PixelError"/>). Under <see cref="TerrainGrid.Half"/> a level lies four times
+    /// as far off, so its measured error may show a quarter of this.</remarks>
     public double PixelError { get; init; } = 8;
 
     /// <summary>How much farther each level reaches from high above the ground, in Node sides: 1 by default, as on the
@@ -26,12 +27,14 @@ public sealed record TerrainOptions
     /// <summary>The height over the ground, in metres, up to which <see cref="HighReach"/> changes nothing.</summary>
     public const double HighReachFrom = 3_000;
 
-    /// <summary>The finest Detail Level to select.</summary>
+    /// <summary>The finest Detail Level to select; one more under <see cref="TerrainGrid.Half"/>, which draws the same
+    /// triangles there.</summary>
     public int MaxLevel { get; init; } = 20;
 
     /// <summary>The level selection refines to at least under a camera near the ground, so objects placed on that
     /// level's ground stand on the drawn terrain (<see cref="DetailView.ContactLevel"/>); null for the Scatter's
-    /// placing level on the Surface's body, <c>SurfaceScatter.LevelFor</c>, and 0 for none.</summary>
+    /// placing level on the Surface's body, <c>SurfaceScatter.LevelFor</c>, and 0 for none. One more is selected under <see cref="TerrainGrid.Half"/>, whose
+    /// triangles there are this level's.</summary>
     public int? ContactLevel { get; init; }
 
     /// <summary>Slots in the Tile Pool: Surface Chunks resident on the GPU at once, 107,736 bytes each. The default
@@ -84,7 +87,7 @@ public sealed record TerrainOptions
 /// <param name="Evicted">Surface Chunks evicted from the Tile Pool so far, those whose screen-space error is lowest
 /// first.</param>
 /// <param name="Dropped">Built Surface Chunks thrown away so far because every slot held a Node in use.</param>
-/// <param name="PixelError">The pixel error selection used: <see cref="TerrainOptions.PixelError"/>, or coarser while
+/// <param name="PixelError">The pixel error the drawn ground was held to: <see cref="TerrainOptions.PixelError"/>, or coarser while
 /// the Tile Pool was too small for it.</param>
 /// <param name="Occluded">Nodes in view that the GPU's Hi-Z cull left out, read back two Frames late.</param>
 public readonly record struct TerrainStats(

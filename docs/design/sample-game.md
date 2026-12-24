@@ -65,13 +65,13 @@ The sample follows the engine's own rules: no allocations in hot paths, everythi
 
 The Settings Screen picks the Shading Preset (Photoreal or Anime) and the Graphics Quality:
 
-| Graphics Quality | Render Scale | Sharpness (the scale's rule) | Shadows | Grass | GTAO | MSAA | Parallax steps | Detail Level bias | Density | Reach |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Lavapipe (CI) | 100% (TAA off) | – | Minimal | Low, 40 m | Low | Off | 0 | 1 | 35% | 400 m |
-| Low | 50% | 0.5 | Low, 3 cascades | Low, 40 m | Off | Off | 8 | 1 | 60% | 1 km |
-| Medium | 67% | 0.5 | Medium, 4 cascades | Medium, 60 m | Medium | Off | 16 | 0.5 | 80% | 1.5 km |
-| High (default) | 67% | 0.5 | High, 4 cascades | High, 100 m | High | Off | 32 | 0 | 100% | 2 km |
-| Ultra | 100% | 0.25 | High, 4 cascades | Ultra, 130 m | High | 4× | 32 | −0.5 | 100% | 3 km |
+| Graphics Quality | Render Scale | Sharpness (the scale's rule) | Shadows | Grass | GTAO | MSAA | Parallax steps | Detail Level bias | Density | Reach | Terrain Grid |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Lavapipe (CI) | 100% (TAA off) | – | Minimal | Low, 40 m | Low | Off | 0 | 1 | 35% | 400 m | Full |
+| Low | 50% | 0.5 | Low, 3 cascades | Low, 40 m | Off | Off | 8 | 1 | 60% | 1 km | Half |
+| Medium | 67% | 0.5 | Medium, 4 cascades | Medium, 60 m | Medium | Off | 16 | 0.5 | 80% | 1.5 km | Full |
+| High (default) | 67% | 0.5 | High, 4 cascades | High, 100 m | High | Off | 32 | 0 | 100% | 2 km | Full |
+| Ultra | 100% | 0.25 | High, 4 cascades | Ultra, 130 m | High | 4× | 32 | −0.5 | 100% | 3 km | Full |
 
 N4a took the budget's Quality table ([visual-foundation-budget.md](../research/visual-foundation-budget.md#proposed-visual-target-and-budget-per-preset)): every Quality but Lavapipe draws under TAA at its Render Scale, which TAA upscales to the output, sharpened as the Render Scale's own rule asks. The upscaler is the player's choice (`RenderingSettings.Upscaler`, FSR 3.1 by `"fsr"`), not the Quality's. `KingdomsGraphics.RenderScale` and `Sharpness` override the Quality's, and changing them leaves the forest placed. Two columns differ from the budget's, with reasons in [nature-results-baseline.md](../plans/nature-results-baseline.md): cascades stay the Shadow Quality's, since fewer would move Level 3 casters into the cascades drawn every Frame; clouds join when N10 draws them.
 

@@ -368,9 +368,8 @@ public sealed unsafe partial class Renderer : IDisposable
             var views = _views.LastViewDraws;
             var cascades = _views.LastShadowDraws;
             var terrain = _content.Terrain;
-            var perNode = terrain is null ? 0 : terrain.IndexCount / 3;
             var perCaster = terrain is null ? 0 : terrain.CasterIndexCount / 3;
-            var nodes = terrain?.LastNodesDrawn ?? 0;
+            var ground = terrain?.LastGroundTriangles ?? 0;
             var shadowNodes = terrain?.ShadowNodesDrawn ?? 0;
             // The shading draws: every command, the Anime hulls and the terrain's. The depth pre-pass draws them all again.
             // The grass blades: 13 triangles a near blade, 5 a far one, in two counted indirect draws.
@@ -380,12 +379,12 @@ public sealed unsafe partial class Renderer : IDisposable
             var bladeCommands = grass is { Near: > 0 } or { Far: > 0 } ? 2 : 0;
             bladeCommands += grass is { CardCount: > 0 } ? 2 : 0;
             var water = terrain?.LastWaterTriangles ?? 0;
-            var viewTriangles = views.Triangles + views.OutlineTriangles + (nodes * perNode) + water + bladeTriangles;
+            var viewTriangles = views.Triangles + views.OutlineTriangles + ground + water + bladeTriangles;
             var viewCommands = views.Commands + views.OutlineCommands + (terrain?.LastCommands ?? 0) + bladeCommands;
             return new DrawCounts(
                 views.Instances, viewTriangles, viewCommands,
                 cascades.Instances, cascades.Triangles + (shadowNodes * perCaster), cascades.Commands + (terrain?.ShadowDraws ?? 0),
-                (nodes * perNode) + water + (shadowNodes * perCaster), viewTriangles, viewCommands)
+                ground + water + (shadowNodes * perCaster), viewTriangles, viewCommands)
             {
                 ShadowCascadesRedrawn = _views.Sun.FrameFullRedraws,
                 LiquidTriangles = water,
@@ -1710,6 +1709,7 @@ public sealed unsafe partial class Renderer : IDisposable
 
             _content.DetailScale = MathF.Pow(2, -Math.Clamp(_settings.Value.DetailBias, -2, 3));
             _content.ParallaxSteps = Math.Clamp(_settings.Value.ParallaxSteps, 0, 32);
+            _content.TerrainStep = _settings.Value.TerrainGrid == TerrainGrid.Half ? 2 : 1;
             _content.Shadows = _settings.Value.Shadows;
             _content.TemporalAa = _taaPass is not null;
             _content.Msaa = _content.TemporalAa ? Msaa.Off : _settings.Value.Msaa;

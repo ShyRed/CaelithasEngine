@@ -85,36 +85,50 @@ public sealed class TerrainRenderingTests : IDisposable
         view.SkyColor = new float3(1, 0, 1);
         Settle(host, terrain);
 
-        var path = folder.Combine("out", "terrain-wireframe.png");
-        var shot = renderer.TakeScreenshot(path);
-        Eventually.Until(
-            () =>
-            {
-                host.Client.RunFrame();
-                return shot.IsFinished;
-            },
-            "the wireframe screenshot");
-        Assert.True(shot.IsWritten, shot.Failure);
-
-        // The sky is the only magenta: ground and lines have as much green as red or blue, give or take.
-        var png = PngImage.Read(path);
-        var margin = 40 * png.Max / 255;
-        var sky = 0;
-        for (var y = 0; y < png.Height; y++)
-        {
-            for (var x = 0; x < png.Width; x++)
-            {
-                var green = png.Sample(x, y, 1);
-                sky += png.Sample(x, y, 0) > green + margin && png.Sample(x, y, 2) > green + margin ? 1 : 0;
-            }
-        }
-
-        Assert.True(sky == 0, $"{sky} sky pixels show through the ground.");
+        var path = Shoot("terrain-wireframe");
         Goldens.AssertMatches(path, Goldens.RendererOf(renderer.Timings.Report().Driver), "terrain-wireframe");
         // From 300 km the relief hides some farther Nodes behind nearer ones: the GPU's Hi-Z cull leaves them out.
         TestContext.Current.TestOutputHelper?.WriteLine($"{terrain.Stats}");
         Assert.True(terrain.Stats.Occluded > 0, $"The Hi-Z cull hid no Node: {terrain.Stats}.");
+
+        // At half the points, switched to while it runs: closed too, on fewer triangles. Not a quarter: through so
+        // narrow a lens the error decides how far levels reach, and the half grid splits sooner to keep it.
+        var full = renderer.DrawCounts.TerrainTriangles;
+        renderer.Settings = renderer.Settings with { TerrainGrid = TerrainGrid.Half };
+        Settle(host, terrain);
+        Shoot("terrain-wireframe-half");
+        Assert.InRange(renderer.DrawCounts.TerrainTriangles, 1, full - 1);
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
+
+        // A screenshot without a pixel of sky: the only magenta, as ground and lines have as much green as red or blue, give
+        // or take.
+        string Shoot(string name)
+        {
+            var path = folder.Combine("out", name + ".png");
+            var shot = renderer.TakeScreenshot(path);
+            Eventually.Until(
+                () =>
+                {
+                    host.Client.RunFrame();
+                    return shot.IsFinished;
+                },
+                "the wireframe screenshot");
+            Assert.True(shot.IsWritten, shot.Failure);
+            var png = PngImage.Read(path);
+            var margin = 40 * png.Max / 255;
+            var sky = 0;
+            for (var y = 0; y < png.Height; y++)
+            {
+                for (var x = 0; x < png.Width; x++)
+                {
+                    var green = png.Sample(x, y, 1);
+                    sky += png.Sample(x, y, 0) > green + margin && png.Sample(x, y, 2) > green + margin ? 1 : 0;
+                }
+            }
+
+            Assert.True(sky == 0, $"{sky} sky pixels show through the ground of {name}.");
+            return path;
+        }
     }
 
     // The sun's shadows come from all the ground the View selected, not only what it sees: looking up at the sky under
@@ -137,6 +151,23 @@ public sealed class TerrainRenderingTests : IDisposable
         renderer.AddView(walker.Camera);
         Settle(host, terrain);
 
+        // Another Terrain Grid moves the casters' vertices, so the Frame it comes in with redraws a cached cascade's ground
+        // all over, that of Nodes which stay the same included.
+        var views = renderer.ViewPass!;
+        views.ShadowOverride = new ShadowSettings(2, 256, 400, 1, ShadowSettings.LastLevel);
+        for (var f = 0; f < 4; f++)
+        {
+            host.Client.RunFrame();
+        }
+
+        Assert.False(RedrawnAllOver());
+        renderer.Settings = renderer.Settings with { TerrainGrid = TerrainGrid.Half };
+        host.Client.RunFrame();
+        Assert.True(RedrawnAllOver(), "The cached cascade kept casters of the last grid.");
+        renderer.Settings = renderer.Settings with { TerrainGrid = TerrainGrid.Full };
+        views.ShadowOverride = null;
+        Settle(host, terrain);
+
         using var readback = new Views.ViewTests.ShadowReadback(renderer.Gpu, renderer.ViewPass!.ShadowMaps);
         renderer.Graph.AddPass("shadow readback", RenderPhase.Capture, Views.ViewTests.ShadowReadback.Record, readback).KeepAlive();
         host.Client.RunFrame();
@@ -146,6 +177,13 @@ public sealed class TerrainRenderingTests : IDisposable
         var empty = depth.Count(d => d == 0);
         Assert.True(empty < depth.Length / 100, $"{empty} of {depth.Length} texels of the nearest cascade have no ground: {terrain.Stats}.");
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
+
+        bool RedrawnAllOver()
+        {
+            var box = views.Sun[1].Box(256);
+            var drawn = views.Sun.Rects(1).ToArray().Aggregate(default(CellRect), (all, rect) => all.IsEmpty ? rect : all.Union(rect));
+            return views.Sun.Update(1).Full || drawn.Intersect(box) == box;
+        }
     }
 
     // Slice 5's soil, grass, moss and rock as ground layers, triplanar in body-fixed axes, seen from 8 m above the point

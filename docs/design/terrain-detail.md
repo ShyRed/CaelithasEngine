@@ -42,6 +42,13 @@ A CPU probe near the dawn sample's start compared the bound with the largest dev
 
 Rougher Recipes gave 0.13 to 0.19. The bound is 5 to 14 times what was found, because the noise rarely reaches its worst slope and curvature together. A chunk's own second differences (`max |Δ²| / 8`) tracked the found deviation within 20 %, so a measured per-level table could cut it further.
 
+## The half grid
+
+At every second row and column (`TerrainGrid.Half`) a Node draws the triangles of the level above it, so its ground lies about four times as far off. `TerrainStreamer` keeps both promises:
+
+- **Contact:** the contact level and `MaxLevel` go one deeper, as level 18's half grid is level 17's full one. It reaches half as far. On an Earth-sized body level 18 starts to morph at about 57 m, where level 17 does at about 115 m on the full grid. Past that an object's gap is bounded by the pixel error alone, in pixels of the render size, not the output's.
+- **Error:** selection and eviction weigh a level at a quarter of the pixel error. On the dawn sample the floor still decides every reach at 1280 × 720 output and 50 % (calculated: the error's reach is at most 0.94 of the floor's). At 1080p output it decides at some levels, up to 1.4 times the floor, and at 2160p up to 2.8 times, so more Nodes draw there and the saving shrinks.
+
 ## Node counts and pops
 
 The same probe ran the selector's rule over the whole sphere at 1080p, 60° and 8 px, 1.7 m above the dawn sample's ground:

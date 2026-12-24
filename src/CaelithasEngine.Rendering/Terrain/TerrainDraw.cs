@@ -68,6 +68,9 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     private long _frame;
     private int _recordCount;
 
+    // The step between the rows and columns this Frame's Views draw (TerrainGrid): 1, or CasterStep.
+    private int _step = 1;
+
     // The Views times the terrains: one batch each of ground, then of liquid once any terrain may have some.
     private int _placed;
 
@@ -102,6 +105,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     private long[] _lastBodies = new long[8];
     private bool[] _movedBodies = new bool[8];
     private int _lastTerrains;
+    private int _lastStep = 1;
     private int _terrains;
     private bool _disposed;
 
@@ -172,21 +176,23 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         CreateCull(cullShader, cache);
     }
 
-    // Indices in the shared grid mesh: the 64 x 64 quads and the four skirts.
+    // Indices in the shared full grid mesh: the 64 x 64 quads and the four skirts.
     public int IndexCount { get; }
 
-    // The cascades' grid: every other row and column of the Views', so a caster Node is a quarter of the triangles.
-    // The even vertices it keeps are the ones the morph never moves, and the receivers' normal offset covers what the
-    // coarser surface misses (M3 slice 23: the terrain cast most of the forest walk's shadow triangles).
+    // The cascades' grid, and the Views' own with TerrainGrid.Half: every other row and column, so a Node is a quarter of
+    // the triangles. Under full Views, the even vertices it keeps are the ones the morph never moves, and the receivers'
+    // normal offset covers what the coarser surface misses (M3 slice 23: the terrain cast most of the forest walk's shadow
+    // triangles). Under half Views, cascade 0's casters are the drawn ground itself, morph and all.
     internal const int CasterStep = 2;
 
-    // Indices in the cascades' grid, which follows the Views' in the index buffer.
+    // Indices in the cascades' and the half Views' grid, which follows the full Views' in the index buffer.
     internal int CasterIndexCount { get; }
 
     // The vertex ids terrain.slang reads as the grid, (i, j) at j * 65 + i, then the skirts, using every step-th row and
-    // column (1 for the Views). Every quad's diagonal runs from (i, j) to (i + step, j + step), which the morph needs;
+    // column. Every quad's diagonal runs from (i, j) to (i + step, j + step), which the morph needs;
     // triangles wind counter-clockwise seen from outside the body, as S2's faces are right-handed. Skirt k runs along
-    // its edge so its quads face away from the Node.
+    // its edge so its quads face away from the Node. Row by row: strips of 6 and of 16 quads, which should reuse more
+    // vertices, were 9 to 13 % and about 4 % slower on an AMD integrated GPU (docs/plans/nature-results-igpu.md).
     public static ushort[] GridIndices(int step)
     {
         const int n = SurfaceChunk.Samples;
@@ -261,6 +267,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         }
 
         LayOutBits();
+        _step = _content.TerrainStep;
 
         for (var t = 0; t < terrains.Count; t++)
         {
@@ -269,6 +276,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             var draw = terrain.Visible && target.X > 0 && target.Y > 0;
             if (draw)
             {
+                streamer.Step = _step;
                 streamer.BeginFrame();
             }
 
@@ -332,7 +340,8 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             _commandTemplate = GrowCommands(_batchCount);
         }
 
-        _commandTemplate.AsSpan(0, _batchCount * 2).Fill(new DrawCommand { IndexCount = (uint)IndexCount });
+        _commandTemplate.AsSpan(0, _batchCount * 2).Fill(
+            _step == 1 ? new DrawCommand { IndexCount = (uint)IndexCount } : new DrawCommand { IndexCount = (uint)CasterIndexCount, FirstIndex = (uint)IndexCount });
         if (_batchCount > _placed)
         {
             _commandTemplate.AsSpan(4 * _placed, 2 * _placed).Fill(new DrawCommand { IndexCount = (uint)DrownedIndexCount, FirstIndex = (uint)(IndexCount + CasterIndexCount) });
@@ -417,8 +426,10 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
 
         // Terrains come and go by index: a change in their count moves every one of them, as does a count past what a
         // key can name.
-        var recount = _terrains != _lastTerrains || _terrains > MostTerrains;
+        // So does another grid: the casters morph and snap by it.
+        var recount = _terrains != _lastTerrains || _terrains > MostTerrains || _step != _lastStep;
         _lastTerrains = _terrains;
+        _lastStep = _step;
         for (var t = 0; t < _terrains; t++)
         {
             var source = _casterSources[t];
@@ -693,7 +704,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                 Bit = firstBit + (uint)node.Slot,
                 Run = (uint)first,
             };
-            _records[_recordCount++] = RecordOf(node, detail, surface, layers, sward, batch % _terrains);
+            _records[_recordCount++] = RecordOf(node, detail, surface, layers, sward, batch % _terrains, _step);
         }
 
         var ground = _recordCount - first;
@@ -712,7 +723,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             {
                 var id = node.Node;
                 _casterBounds[_casterCount] = node.Bounds;
-                var record = RecordOf(node, detail, surface, layers, sward, batch % _terrains);
+                var record = RecordOf(node, detail, surface, layers, sward, batch % _terrains, _step);
                 _casterRecords[_casterCount] = record;
                 _casterPinned[_casterCount] = record with { Morph = record.Morph with { X = float.MaxValue * 0.5f, Y = float.MaxValue } };
                 var nodeKey = ((((long)id.Face << 58) ^ ((long)id.Level << 52) ^ ((long)id.X << 26) ^ id.Y) * 1_000_003) ^ ((long)node.CoarserEdges << 8) ^ (long)node.FinerEdges;
@@ -801,8 +812,9 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     }
 
     // A Node's record: its morph range at this View's detail, its slot and edges, its terrain's index among the Views'
-    // (its TerrainMotion), its terrain's layers' material rows, and its sward's colour (w 1, or all 0 for none).
-    private static NodeRecord RecordOf(in TerrainNode node, in DetailView detail, ISurface surface, uint4 layers, float4 sward, int terrain)
+    // (its TerrainMotion), the grid's step, its terrain's layers' material rows, and its sward's colour (w 1, or all 0 for
+    // none).
+    private static NodeRecord RecordOf(in TerrainNode node, in DetailView detail, ISurface surface, uint4 layers, float4 sward, int terrain, int step)
     {
         var level = node.Node.Level;
         var range = TerrainMorph.Range(detail, surface, level);
@@ -810,7 +822,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         {
             // The Skirt hangs one vertex spacing down, whatever the level's error.
             Morph = new float4(range.X, range.Y, (float)DetailView.Spacing(surface.Radius, level), terrain),
-            Info = new uint4((uint)node.Slot, (uint)node.CoarserEdges, (uint)node.FinerEdges, (uint)level),
+            Info = new uint4((uint)node.Slot, (uint)node.CoarserEdges, (uint)node.FinerEdges, (uint)step),
             Layers = layers,
             Sward = sward,
         };
