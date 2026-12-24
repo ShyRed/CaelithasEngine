@@ -416,3 +416,204 @@ void sharpenMain(uint3 id : SV_DispatchThreadID)
     float4 kept = scene[uint2(p)];
     scene[uint2(p)] = float4(sanitised(unbounded(max(sharpened, float3(0.0)))), kept.a);
 }
+
+// The resolve at a Render Scale of exactly 50%, the one Low draws at: resolveMain's result, for a View whose area is twice
+// its input's each way. There the 2 x 2 output pixels of a block pick the same texel, so a thread takes a block:
+// the 3 x 3's moments, its front-most surface, the motion and the clip box are worked out once instead of four times,
+// and the four pixels' filters share 5 x 5 history texels, where alone each loads 16. On an integrated GPU the moments'
+// arithmetic was over half of the pass (docs/design/temporal-aa.md). Only roundings differ: the block's pixels share one
+// fraction of a texel, and the sky's motion is taken at the block's centre.
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void resolveHalfMain(uint3 id : SV_DispatchThreadID)
+{
+    // Pixel x picks texel floor((x + 0.5) / 2 + jitter), which is floor((x + shift) / 2) with a shift of -1, 0 or 1 by
+    // the jitter. So a block starts at an odd pixel in the Frames with a shift, one block more covers the area, and the
+    // outer ones hang over its edge. In the two phases with a jitter of exactly a quarter, two texels lie equally near, a
+    // pixel off at a weight of 0: here every GPU takes the same one, where resolveMain's follows its division's rounding.
+    int2 shift = int2(floor(0.25 + jitter.xy)) + int2(floor(0.75 + jitter.xy));
+    int2 block = int2(id.xy) + min(shift, int2(0));
+    int2 first = (block * 2) - shift;
+    if (any(first >= size))
+    {
+        return;
+    }
+
+    int2 texel = clamp(block, int2(0), input.zw - 1);
+    int2 picked = input.xy + texel;
+    float4 own = source.Load(int3(picked, 0));
+    float3 current = tonemapped(sanitised(own.rgb));
+    float3 sum = float3(0.0);
+    float3 squares = float3(0.0);
+    float3 low = float3(1e30);
+    float3 high = float3(-1e30);
+    float nearest = 0.0;
+    int2 front = picked;
+    [unroll]
+    for (int y = -1; y <= 1; y++)
+    {
+        [unroll]
+        for (int x = -1; x <= 1; x++)
+        {
+            int2 q = clampedToInput(picked + int2(x, y));
+            float3 c = toYCoCg((x == 0 && y == 0) ? current : tonemapped(sanitised(source.Load(int3(q, 0)).rgb)));
+            sum += c;
+            squares += c * c;
+            low = min(low, c);
+            high = max(high, c);
+            float d = depthTarget.Load(int3(q, 0));
+            if (d > nearest)
+            {
+                nearest = d;
+                front = q;
+            }
+        }
+    }
+
+    float2 extent = float2(size);
+    float2 motion = nearest > 0.0 ? motionTarget.Load(int3(front, 0)) : skyMotion((((float2(first) + 1.0) / extent) * 2.0) - 1.0);
+    float away = nearest > 0.0 ? min(projection.z / nearest, FarDistance) : FarDistance;
+    float2 pixels = motion * extent;
+
+    // The block's own sample lies nearest every pixel of it, and the texels beside it at least a pixel off, past Reach:
+    // each pixel takes the one sample, at its own weight.
+    float2 sampled = (float2(texel) + 0.5 - jitter.xy) * 2.0;
+
+    // By row and column of the block: the filtered history, its samples, the farthest surface and the most relative motion
+    // it saw in the 2 x 2 around the point, and the motion's change against the texel that holds the point.
+    float3 filtered[4] = { float3(0.0), float3(0.0), float3(0.0), float3(0.0) };
+    float had[4] = { 0.0, 0.0, 0.0, 0.0 };
+    float farthest[4] = { 0.0, 0.0, 0.0, 0.0 };
+    float apart[4] = { 0.0, 0.0, 0.0, 0.0 };
+    float changed[4] = { 0.0, 0.0, 0.0, 0.0 };
+    float3 boxLow = float3(0.0);
+    float3 boxHigh = float3(0.0);
+    float moving = 0.0;
+    bool outline = false;
+    if (previous.w == 0.0)
+    {
+        // The first pixel's point in the history, in pixels of the targets from its texels' centres; the others lie one on.
+        float2 at = float2(offset + first) + pixels;
+        float2 base = floor(at);
+        float2 f = at - base;
+        int2 corner = int2(base);
+
+        // Whether the texel that holds the point is the second of the two around it.
+        int2 upper = int2(f.x >= 0.5 ? 1 : 0, f.y >= 0.5 ? 1 : 0);
+        float4 wx = catmullRom(f.x);
+        float4 wy = catmullRom(f.y);
+        [unroll]
+        for (int j = 0; j < 5; j++)
+        {
+            float4 h0 = history.Load(int3(clampedToArea(corner + int2(-1, j - 1)), 0));
+            float4 h1 = history.Load(int3(clampedToArea(corner + int2(0, j - 1)), 0));
+            float4 h2 = history.Load(int3(clampedToArea(corner + int2(1, j - 1)), 0));
+            float4 h3 = history.Load(int3(clampedToArea(corner + int2(2, j - 1)), 0));
+            float4 h4 = history.Load(int3(clampedToArea(corner + int2(3, j - 1)), 0));
+            float3 left = (h0.rgb * wx.x) + (h1.rgb * wx.y) + (h2.rgb * wx.z) + (h3.rgb * wx.w);
+            float3 right = (h1.rgb * wx.x) + (h2.rgb * wx.y) + (h3.rgb * wx.z) + (h4.rgb * wx.w);
+            if (j < 4)
+            {
+                filtered[0] += left * wy[j];
+                filtered[1] += right * wy[j];
+            }
+
+            if (j > 0)
+            {
+                filtered[2] += left * wy[j - 1];
+                filtered[3] += right * wy[j - 1];
+            }
+
+            float hadLeft = upper.x != 0 ? h2.a : h1.a;
+            float hadRight = upper.x != 0 ? h3.a : h2.a;
+            if (j == 1 + upper.y)
+            {
+                had[0] = hadLeft;
+                had[1] = hadRight;
+            }
+
+            if (j == 2 + upper.y)
+            {
+                had[2] = hadLeft;
+                had[3] = hadRight;
+            }
+        }
+
+        [unroll]
+        for (int j = 0; j < 3; j++)
+        {
+            [unroll]
+            for (int i = 0; i < 3; i++)
+            {
+                float3 seen = historyInfo.Load(int3(clampedToArea(corner + int2(i, j)), 0)).xyz;
+                float2 off = (motion - seen.xy) * extent;
+                float squared = dot(off, off);
+                [unroll]
+                for (int n = 0; n < 4; n++)
+                {
+                    int2 from = int2(i, j) - int2(n & 1, n >> 1);
+                    if (all(from >= 0) && all(from <= 1))
+                    {
+                        farthest[n] = max(farthest[n], seen.z);
+                        apart[n] = max(apart[n], squared);
+                        changed[n] = all(from == upper) ? squared : changed[n];
+                    }
+                }
+            }
+        }
+
+        moving = min(sqrt(dot(pixels, pixels)), 1.0);
+        uint frontMaterial = materialTarget.Load(int3(front, 0)).y;
+        if (((frontMaterial >> 2) & 7u) == SurfaceWater && (frontMaterial & 3u) != PresetAnime)
+        {
+            moving = 1.0;
+        }
+
+        outline = ((materialTarget.Load(int3(picked, 0)).y >> 2) & 7u) == SurfaceOutline;
+        float3 mean = sum / 9.0;
+        float3 deviation = sqrt(max((squares / 9.0) - (mean * mean), float3(0.0)));
+        float gamma = StillGamma + ((Gamma - StillGamma) * moving);
+        float3 wideLow = mean - (deviation * gamma);
+        float3 wideHigh = mean + (deviation * gamma);
+        wideLow = wideLow + ((max(wideLow, low) - wideLow) * moving);
+        wideHigh = wideHigh + ((min(wideHigh, high) - wideHigh) * moving);
+        boxLow = min(wideLow, wideHigh);
+        boxHigh = max(wideLow, wideHigh);
+    }
+
+    float coverage = own.a >= 0.0 ? min(own.a, 1.0) : 0.0;
+    float3 now = toYCoCg(current);
+    [unroll]
+    for (int n = 0; n < 4; n++)
+    {
+        int2 pixel = first + int2(n & 1, n >> 1);
+        if (any(pixel < 0) || any(pixel >= size))
+        {
+            continue;
+        }
+
+        float2 centre = float2(pixel) + 0.5;
+        float2 distance = abs(sampled - centre);
+        float near = clamp((Reach - max(distance.x, distance.y)) / (Reach - 0.5), 0.0, 1.0);
+        float3 result = current;
+        float samples = max(near, LeastSamples);
+        float2 before = (centre / extent) + motion;
+        bool disoccluded = farthest[n] < (away * NearerShare) - projection.w && apart[n] >= jitter.w * jitter.w;
+        if (all(before >= 0.0) && all(before <= 1.0) && !disoccluded && had[n] > 0.0)
+        {
+            float3 old = toYCoCg(tonemapped(sanitised(max(filtered[n], float3(0.0)) * previous.z)));
+            old = clipped(old, boxLow, boxHigh);
+            samples = min(had[n] + near, MostSamples + ((MovingSamples - MostSamples) * moving));
+            float weight = near / samples;
+            weight += max(sqrt(changed[n]) - MotionSlack, 0.0) * MotionWeight;
+            weight = min(outline ? max(weight, ReactiveWeight) : weight, 1.0);
+            result = fromYCoCg(old + ((now - old) * weight));
+        }
+
+        float3 colour = sanitised(untonemapped(max(result, float3(0.0))));
+        uint2 p = uint2(offset + pixel);
+        scene[p] = float4(colour, coverage);
+        historyOut[p] = float4(colour, samples);
+        historyInfoOut[p] = float4(motion, away, 0.0);
+    }
+}

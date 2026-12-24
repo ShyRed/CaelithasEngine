@@ -254,6 +254,37 @@ public sealed class TemporalAaTests : IDisposable
         TestContext.Current.TestOutputHelper?.WriteLine($"At 50%, pixels of the still tree that vary by more than 0.1 over 4 Frames: {blinking}");
         Assert.True(blinking < 100, $"At 50%, {blinking} pixels of the still tree vary by more than 0.1 over 4 Frames.");
 
+        // At exactly 50% a thread resolves a block of 2 x 2 pixels, which must be the resolve every other Render Scale takes,
+        // a thread a pixel: from a cut, with the camera yawing 0.7 px a Frame, the two give the same picture. Not in phases 1
+        // and 2, whose jitter of a quarter texel leaves two texels equally near: there the pixels' resolve takes either,
+        // by how the GPU rounds. Phases 3 to 11 shift the blocks by every step there is, -1, 0 and 1 pixel along each axis.
+        float3[] Turning(bool perPixel)
+        {
+            renderer.TemporalAaResolve!.PerPixel = perPixel;
+            var facing = view.Camera.Orientation;
+            view.Cut();
+            for (var f = 3; f < 12; f++)
+            {
+                views.HeldJitter = f;
+                view.Camera.Orientation = Rotation.Compose(Rotation.About(double3.UnitY, f * 0.0035), facing);
+                host.Client.RunFrame();
+            }
+
+            var image = Read();
+            Assert.Equal(!perPixel, renderer.TemporalAaResolve.ByBlocks);
+            view.Camera.Orientation = facing;
+            views.HeldJitter = null;
+            renderer.TemporalAaResolve.PerPixel = false;
+            return image;
+        }
+
+        var (byPixel, byBlock) = (Turning(perPixel: true), Turning(perPixel: false));
+        var (apart, unlike) = (MeanError(byBlock, byPixel), byBlock.Zip(byPixel).Count(pair => Distance(pair.First, pair.Second) > 0.01f));
+        TestContext.Current.TestOutputHelper?.WriteLine($"At 50%, turning, a block's resolve against a pixel's: mean {apart:F6}, {unlike} pixels past 0.01");
+
+        // A pixel on the edge of the disocclusion test may fall to its other side: one did on the RTX 5090.
+        Assert.True(apart < 1e-4 && unlike < 10, $"At 50%, resolving by blocks differs from resolving by pixels: mean {apart:F6}, {unlike} pixels past 0.01.");
+
         renderer.Settings = renderer.Settings with { Sharpness = null };
         renderer.Settings = renderer.Settings with { RenderScale = 0.67f };
         host.Client.RunFrame();
