@@ -216,44 +216,50 @@ public sealed class MotionTests : IDisposable
         // the Impostor sphere's centre, depth away: each Impostor pixel shows a point of the tree's surface within the
         // sphere, from depth - radius to depth + radius, so its motion is the move reprojected at a depth between those,
         // -Step * Projection.X / (2 z), and none across; every other pixel still holds 0.
+        // A plain Impostor moves as its card through the centre, within the same bounds, and stays on for the checks below.
         var card = tree.Impostor!.Sphere;
         var radius = card.W * far.Scale;
         var centre = far.Position.Offset + Rotate(far.Rotation, new double3(card.X, card.Y, card.Z) * far.Scale);
         var depth = reach * far.Scale * 1.1;
         camera.Position = new UniversePosition(frame, centre + new double3(0, 0, depth));
         camera.Orientation = doubleQuat.Identity;
-        host.Client.RunFrame();
-        host.Client.RunFrame();
         const double Step = 0.5;
-        far.Position = new UniversePosition(frame, far.Position.Offset + new double3(Step, 0, 0));
-        readbacks.Run(host);
         var projection = new CameraView(camera, size.X / (double)size.Y).Projection;
         var (nearest, farthest) = ((float)(-Step * projection.X / (2 * (depth - radius))), (float)(-Step * projection.X / (2 * (depth + radius))));
-        var (motions, kinds) = (readbacks.Motion.Read<uint>(), readbacks.Materials.Read<ushort>());
-        var impostor = 0;
-        for (var i = 0; i < motions.Length; i++)
+        foreach (var plain in (bool[])[false, true])
         {
-            var m = Decode(motions[i]);
-            if (((kinds[i] >> (8 + ThinGBuffer.SurfaceShift)) & 7) != (int)Surface.Impostor)
+            var kind = plain ? "plain Impostor" : "Impostor";
+            renderer.Settings = renderer.Settings with { PlainImpostors = plain };
+            host.Client.RunFrame();
+            host.Client.RunFrame();
+            far.Position = new UniversePosition(frame, far.Position.Offset + new double3(Step, 0, 0));
+            readbacks.Run(host);
+            var (motions, kinds) = (readbacks.Motion.Read<uint>(), readbacks.Materials.Read<ushort>());
+            var impostor = 0;
+            for (var i = 0; i < motions.Length; i++)
             {
-                if ((motions[i] & 0x7FFF7FFF) != 0 && problems.Count < 40)
+                var m = Decode(motions[i]);
+                if (((kinds[i] >> (8 + ThinGBuffer.SurfaceShift)) & 7) != (int)Surface.Impostor)
                 {
-                    problems.Add($"The moved Impostor: ({i % size.X}, {i / size.X}), material {kinds[i] >> 8:X2}, not the Impostor, moves {m}.");
+                    if ((motions[i] & 0x7FFF7FFF) != 0 && problems.Count < 40)
+                    {
+                        problems.Add($"The moved {kind}: ({i % size.X}, {i / size.X}), material {kinds[i] >> 8:X2}, not the Impostor, moves {m}.");
+                    }
+
+                    continue;
                 }
 
-                continue;
+                impostor++;
+                var across = (Relative * MathF.Abs(m.X)) + Absolute;
+                if (!(m.X >= nearest - ((Relative * -nearest) + Absolute) && m.X <= farthest + ((Relative * -farthest) + Absolute) && MathF.Abs(m.Y) <= across) && problems.Count < 40)
+                {
+                    problems.Add($"The moved {kind}: ({i % size.X}, {i / size.X}) moves {m}, not from ({nearest}, 0) to ({farthest}, 0).");
+                }
             }
 
-            impostor++;
-            var across = (Relative * MathF.Abs(m.X)) + Absolute;
-            if (!(m.X >= nearest - ((Relative * -nearest) + Absolute) && m.X <= farthest + ((Relative * -farthest) + Absolute) && MathF.Abs(m.Y) <= across) && problems.Count < 40)
-            {
-                problems.Add($"The moved Impostor: ({i % size.X}, {i / size.X}) moves {m}, not from ({nearest}, 0) to ({farthest}, 0).");
-            }
+            TestContext.Current.TestOutputHelper?.WriteLine($"The moved {kind}: {impostor} pixels, motion from {nearest:G4} to {farthest:G4} across its sphere");
+            Assert.True(impostor >= 50 && farthest < -50 * Absolute, $"The moved {kind} covers {impostor} pixels, at least 50 wanted, with motion from {nearest} to {farthest}.");
         }
-
-        TestContext.Current.TestOutputHelper?.WriteLine($"The moved Impostor: {impostor} pixels, motion from {nearest:G4} to {farthest:G4} across its sphere");
-        Assert.True(impostor >= 50 && farthest < -50 * Absolute, $"The moved Impostor covers {impostor} pixels, at least 50 wanted, with motion from {nearest} to {farthest}.");
 
         // Views are keyed by themselves, not by their index: an inset View at another pose draws two still Frames over the
         // first, then the first is removed and the inset becomes View 0. Its first Frame there has the inset's own last

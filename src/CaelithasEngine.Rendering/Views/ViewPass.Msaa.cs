@@ -103,12 +103,13 @@ internal sealed unsafe partial class ViewPass
     private void PrepareMultisampling()
     {
         var samples = SamplesFor(_content.Msaa);
-        if (samples != _samples)
+        if (samples != _samples || _content.PlainImpostors != _plainImpostors)
         {
             _gpu.WaitIdle();
             DestroyDrawPipelines();
             DestroyImpostorPipelines();
             _samples = samples;
+            _plainImpostors = _content.PlainImpostors;
             CreateDrawPipelines();
             CreateImpostorPipelines();
             _edges!.UseSamples(_cache, samples);

@@ -53,7 +53,7 @@ No depth is written. Meshes and terrain keep early depth: only fades and cut-out
 
 ## Graphics Quality
 
-A game's Graphics Quality sets the Shadow Quality, MSAA, `RenderingSettings.ParallaxSteps` and `RenderingSettings.DetailBias` (each step of bias halves the screen height a mesh's Detail Levels and Impostor switch at), and the game's own Scatter density and reach; a change recreates targets or the forest, never the graph. The sample's five are in [sample-game.md](sample-game.md). Render scale is not built: the Scene Target would need its own extent through the Views, glare and bloom (M3 slice 23).
+A game's Graphics Quality sets the Shadow Quality, MSAA, `RenderingSettings.ParallaxSteps` and `RenderingSettings.DetailBias` (each step of bias halves the distance a mesh's Detail Levels and Impostor switch at), `RenderingSettings.FarDetailBias` (the same for the switches past Level 0's alone, [gpu-culling.md](gpu-culling.md)), `RenderingSettings.PlainImpostors` ([impostors.md](impostors.md#plain)), and the game's own Scatter density and reach; a change recreates targets or the forest, never the graph. The sample's five are in [sample-game.md](sample-game.md). Render scale is not built: the Scene Target would need its own extent through the Views, glare and bloom (M3 slice 23).
 
 ## Not yet
 

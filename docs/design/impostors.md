@@ -22,6 +22,7 @@ How the renderer bakes an octahedral Impostor of a Mesh Bundle and draws it as t
 | Sphere | Level 0's own (box centre, farthest vertex), not the bundle's, which spans all four levels; it sizes the frames and the card and is in the mesh row | Spike 1a's sphere: on the broadleaf the bundle's is 1.35 times wider, so its cards would cover 1.83 times the pixels at a lower texel density |
 | Draw | A camera-facing card through that sphere's centre, one bucket and pipeline per Shading Preset, no outline | Spike 1a's card; an Impostor has no hull to outline |
 | Blend | The three frames around the view (Brucks' triangle weights), each shifted by one parallax step from its depth, one mip from the card's own gradients | Spike 1a's quality bars passed with these |
+| Plain | On request (`RenderingSettings.PlainImpostors`, the sample's Low), the nearest of the three alone, without the parallax step ([below](#plain)) | Nine samples a pixel, in the pre-pass and again in the shading, are the largest part of an integrated GPU's cost of a far forest |
 | Depth | Card depth only, early test kept; the fragment shader `discard`s by coverage and fade | Only fading and cut-out draws may `discard`; an Impostor is a cut-out |
 | Light | Relit from the stored normals by the View's Shading Preset, one roughness and metalness per Impostor | The atlas keeps no roughness; research §5 |
 
@@ -60,6 +61,12 @@ The cull treats a ready Impostor as Detail Level `Levels`: one command after the
 `impostor.slang`'s vertex shader turns the camera into the mesh's axes, faces the card to it at the sphere's centre and grows it by `d / sqrt(d² − r²)` so it covers the sphere's outline in perspective. It picks the three frames around the view and their weights. The fragment shader intersects the view ray with each frame's plane, steps once to the stored depth, samples both textures there with one gradient for all three, and blends. Coverage is sharpened to a pixel's width and dithered as a mesh cut-out's; a fading instance also keeps or drops its pixel by its fade. The normal turns back into view axes, and the Shading Preset's `shade` and `ambient` light it. Light is stored as a mesh's: NaN to 0, at most 32,768.
 
 The Impostor's metalness and roughness are Level 0's factors weighted by index count. A factor that multiplies a metallic-roughness texture counts as dielectric: a generated material's factor of 1 says nothing of its map, and an Impostor of bark lit as metal turns black. It is `Foliage` when any of Level 0's materials is, so its leaves pass light from behind, its bark too. It does not sway; the mesh calms to still before the fade band into it ([foliage.md](foliage.md#hand-over-to-the-impostor)).
+
+## Plain
+
+With `RenderingSettings.PlainImpostors` a View's Impostors show one frame, the nearest to the view by angle: one coverage sample in the pre-pass, and the normal's only where the card shows. Its place in the frame is linear across the card but for the perspective, so the vertex shader hands it over ready to divide. The pre-pass and the shading use the same function, so they keep the same pixels. It is a second set of pipelines (`ViewPass.Entry`), rebuilt when the setting changes; the bake, the atlas and the shadows know nothing of it.
+
+What it costs the picture: turning about a tree changes its frame in one step, 12 frames a side, where the blend slides over; and leaves are crisper and a little lighter, as nothing is averaged. The maintainer chose it for Low from pictures and clips ([nature-results-igpu-slices.md](../plans/nature-results-igpu-slices.md#trees-at-low)).
 
 ## Constraints and limits
 
