@@ -14,7 +14,7 @@ How a rocky body gets its continents, mountains, craters, rivers, lakes and Biom
 | Two kinds of work | A **Stamp** is smaller than a Body Map cell and is pure per Node, with no Bake. The **Bake** runs when a body is approached, in tiers, and is cached | Small things need no map; big things need drainage to see them ([planet-landforms.md](../research/planet-landforms.md) section 10) |
 | Order | Plates and large Stamps, then annual Climate, then drainage with stream-power erosion, then Biomes | Erosion needs rain; Biomes need temperature from Climate, not from latitude |
 | No thermal erosion | Dropped on the Body Map | A cell is about 10 km, so talus relaxation changes nothing visible ([erosion-and-hydrology.md](../research/erosion-and-hydrology.md) section 1) |
-| Body Map | A coarse map of the whole body at 256² per face, then finer **bake regions** (about 1024² density) where someone goes. *Proposed; waits for the spike W0b and its ADR. The first design had one global 1024² map* | A global fine map costs a long wait and far too much memory for hundreds of bodies |
+| Body Map | A coarse map of the whole body at 256² per face, then finer **Bake Regions** (about 1024² density) where someone goes, mixed where they meet. *Decided in [ADR 0032](../adr/0032-fine-ground-is-made-region-by-region.md). The first design had one global 1024² map* | A global fine map costs a long wait and far too much memory for hundreds of bodies |
 | Rivers | A vector River Network on top of the map, read through one pure `RiverField` | Rivers narrower than a cell cannot live in the map |
 | Landform split | Craters in the map above about 40 to 60 km on an Earth-size body (about 15 km on the Moon); Stamps below. Relief of 5 m or more is Gameplay Output | A cell cannot hold what it cannot sample |
 | Starting points | "X-like", from measured parameters. No real-world maps ship ([ADR 0013](../adr/0013-no-real-star-catalog-in-the-repository.md) is the same stance) | Licences, and a Recipe stays small |
@@ -103,6 +103,7 @@ Bars [A] on a laptop RTX 3070 (115 W), with the threads play has ([what a player
 - **Hollows kept through erosion** cost up to four times as much. W5b decides what happens to them.
 - **The whole body at 1024²** takes 25 s at 4 threads with 70% sea, so it can't replace the regions.
 - **Shape tier:** 64² with its 50 steps takes 0.06 s at 4 threads with 70% sea, 0.13 s without a sea.
+- **A landing's erosion** takes 1.53 s in the middle of a region and 1.87 s at a corner, on 4 threads beside a busy synthetic load ([W0b](../plans/worlds-results-regions.md#what-a-landing-needs)).
 - **At most 4 threads in play,** and able to [give way](planet-runtime.md#what-a-player-waits-for).
 
 ## Authoring
@@ -124,7 +125,7 @@ Bars [A] on a laptop RTX 3070 (115 W), with the threads play has ([what a player
 
 ## Open questions
 
-- Can a region be baked from the coarse map alone without visible edges, and how fine? W0b answers it.
+- How steep should ground be at 10 km cells? It depends on the cell size, and no source was found. W5b's Reference Set decides, and hardness with it ([#389](https://github.com/ShyRed/CaelithasEngine/issues/389)).
 - How many Stamp classes can `Bounds` carry before selection (about 5,000 `Bounds` per Frame) goes over budget?
 - Do glacial valleys and coastal shelves need their own pass, or do parametric terms near the snow line and sea level do?
 

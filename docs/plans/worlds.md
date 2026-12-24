@@ -1,6 +1,6 @@
 # Worlds: the phase between the Nature foundation and M4
 
-Status: **proposed**, W1a, W1b and W1c done · The executable plan of the phase in the [roadmap](../design/roadmap.md#worlds). Design: [planet-runtime.md](../design/planet-runtime.md) and [body-recipes.md](../design/body-recipes.md) (the two principles), [planet-bake.md](../design/planet-bake.md), [climate-and-weather.md](../design/climate-and-weather.md), [water.md](../design/water.md). Research: [index-worlds.md](../research/index-worlds.md). [A] marks proposals and estimates, [calc] computed numbers; none is measured.
+Status: **proposed**, W0a, W0b, W1a, W1b and W1c done · The executable plan of the phase in the [roadmap](../design/roadmap.md#worlds). Design: [planet-runtime.md](../design/planet-runtime.md) and [body-recipes.md](../design/body-recipes.md) (the two principles), [planet-bake.md](../design/planet-bake.md), [climate-and-weather.md](../design/climate-and-weather.md), [water.md](../design/water.md). Research: [index-worlds.md](../research/index-worlds.md). [A] marks proposals and estimates, [calc] computed numbers; none is measured.
 
 ## Goal
 
@@ -81,7 +81,7 @@ Waits, memory and cache are in [planet-runtime.md](../design/planet-runtime.md#m
 
 | What | Bar | Source |
 | --- | --- | --- |
-| One bake region on one thread, all stages | 6 s: erosion 4 s, River Network with its index 1 s, lakes and Surface Classes 0.5 s, spare 0.5 s | [A]. The coarse map's 5 s and this leave 4 s for Surface Chunks |
+| One Bake Region on one thread, all stages | 6 s: erosion 4 s, River Network with its index 1 s, lakes and Surface Classes 0.5 s, spare 0.5 s | [A]. The coarse map's 5 s and this leave 4 s for Surface Chunks |
 | Between two points where a stage can pause | 0.5 s | [A]; a pause that comes later would hold a thread the Surface Chunks need |
 | Threads all Bakes may hold in play | 4 of the 10 | [A]; W0a: 3.10 s at worst and smooth while the rest of the pool is idle; 4.90 s and not smooth while it is busy |
 | A Surface Chunk with a river in reach, and without | At most 25% and 5% over an unbaked one | [A]; the design records 3.41 ms a chunk, without a laptop number |
@@ -93,7 +93,7 @@ One slice is one session and one pull request, run by the loop of [nature-founda
 | # | Slice | Package | Days | Depends on | Laptop | Look |
 | --- | --- | --- | --- | --- | --- | --- |
 | W0a | Spike: what a Bake costs with play's threads (**done**, [results](worlds-results-bake.md)) | `spikes/` | 2 | – | B | – |
-| W0b | Spike: can a region be baked alone. **W0a and W0b gate every slice from W2a on** | `spikes/` | 4 | W0a | B | OK |
+| W0b | Spike: can a region be baked alone (**done**, [results](worlds-results-regions.md)). **W0a and W0b gate every slice from W2a on** | `spikes/` | 4 | W0a | B | OK |
 | W1a | The liquid seam: `ISurface.SampleLiquid`, `LiquidKind`, sea level (**done**) | Universe, Procedural | 2 | – | – | – |
 | W1b | The sea, drawn | Rendering, sample | 4 | W1a | M | Ref, OK |
 | W1c | The home body from orbit | Rendering, sample | 3 | W1b | M | Ref, OK |

@@ -1,12 +1,12 @@
 # Worlds sessions: spikes and sea
 
-Status: **proposed**, W0a, W1a, W1b and W1c done · Session briefs W0a to W1c of the [Worlds phase](worlds.md). Rules every session follows: [worlds-order.md](worlds-order.md#how-sessions-run). **Laptop:** M measures under a hold, C takes the GPU briefly, B needs a hold for CPU timings only, – needs none.
+Status: **proposed**, W0a, W0b, W1a, W1b and W1c done · Session briefs W0a to W1c of the [Worlds phase](worlds.md). Rules every session follows: [worlds-order.md](worlds-order.md#how-sessions-run). **Laptop:** M measures under a hold, C takes the GPU briefly, B needs a hold for CPU timings only, – needs none.
 
 ## W0. Two spikes and a gate
 
 The engine must generate any body while the game runs ([planet-runtime.md](../design/planet-runtime.md)). When this was planned nothing on that path was measured: the research spans about 30 s to two hours for one whole-body map ([erosion-and-hydrology.md](../research/erosion-and-hydrology.md) section 10). So two spikes ask first how fast the coarse map is, then whether fine ground can be made one region at a time.
 
-Both are throwaway code in `spikes/w-bake-cost/`, in double with `DetMath`'s arithmetic only, on `CubeSphere`. Runs are cut to fit 30-minute holds and taken twice, with the spread. W0b deletes the folder in the pull request that records the answers.
+Both are throwaway code in `spikes/w-bake-cost/`, in double with `DetMath`'s arithmetic only, on `CubeSphere`. Runs are cut to fit 30-minute holds and taken twice, with the spread. W0b deleted the folder; commit 3dda4ee is the last that has it.
 
 ### W0a. What a Bake costs with play's threads
 
@@ -42,6 +42,7 @@ Both are throwaway code in `spikes/w-bake-cost/`, in double with `DetMath`'s ari
 - **Writes:** the shape and size of a region and the rules for its edge in `planet-runtime.md`, and the draft of the ADR for the tiers.
 - **Done when:** erosion of one region has a time against its 4 s; the order test is equal to the bit; height and slope agree across every edge tried; the maintainer has seen the edge pictures and says yes or no.
 - **Depends on:** W0a · **Laptop:** B · **Look:** OK · **Days:** 4.
+- **Result:** yes, with neighbours mixed where they meet; four limits missed, each with an issue ([worlds-results-regions.md](worlds-results-regions.md)). The maintainer accepted it on 2026-12-24.
 
 ### The gate
 

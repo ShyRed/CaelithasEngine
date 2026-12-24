@@ -70,9 +70,10 @@ Order: height, Climate from the uneroded height, erosion, Biomes ([planet-climat
 
 - **Goal:** the ground where someone lands has the ridges and side valleys the coarse map is too coarse for.
 - **Scope:** the same erosion on a region's grid, with the rules for an edge, and for a large river's course, that W0b settled; the water entering from outside comes from the coarse map; lakes that span regions keep the coarse map's level; W2d's chain gets the stage in place of its simple one. Docs: `planet-bake.md`, `planet-runtime.md`.
-- **Research first:** how much the finer solve changes heights, since that is what a player sees when a region replaces coarse ground, and over how wide a band the change fades out before an edge.
+- **Research first:** how to hold back peaks in very dry mountains, which rise up to 7.7 km too high in W0b, without flattening wet ground ([#386](https://github.com/ShyRed/CaelithasEngine/issues/386)); what closes or drains the hollows that mixing makes ([#387](https://github.com/ShyRed/CaelithasEngine/issues/387)).
+- **Measure edges as W0b did:** contrast, roughness by row and the step across, against a control with shifted regions, each with a fault it must catch ([results](worlds-results-regions.md#edges)).
 - **Done when:** erosion of a region takes at most 4 s on one thread, and landing stays within 15 s in the running game; the descent clip still shows no outline moving over 2 pixels [A]; a walk across a region's edge shows no line in slope, drainage or colour; the maintainer approves ground and `orbit` with nine regions done, on the home Seed and two others.
-- **Tests:** nine regions in shuffled order give the same golden hashes; along a shared edge both regions hold equal heights and slopes; no lake touches an edge unless the coarse map holds it; all water the coarse map sends into a region leaves it or ends in a lake.
+- **Tests:** nine regions in shuffled order give the same golden hashes; every region that shares a place holds equal heights there; no lake lies in the mixed band unless the coarse map holds it; all water the coarse map sends into a region leaves it or ends in a lake.
 - **If it misses:** a coarser region, then less change in height (risk 4). After this slice the region's shape and size are fixed, since every river and saved place depends on them.
 - **Depends on:** W2f, W5b · **Laptop:** B, C · **Look:** OK · **Days:** 4.
 
