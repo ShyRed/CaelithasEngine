@@ -11,7 +11,8 @@ namespace CaelithasEngine.Core.Generation;
 /// pointers, timestamps or object identities. A field added later may be left out while it holds the default that gives
 /// the old output, and otherwise follows its name, so that older keys hold; a Recipe that nests such a one writes it
 /// last, or writes its key, since nested fields carry no end mark. Content a Recipe depends on is written as a nested
-/// Recipe or as an Asset hash.
+/// Recipe or as an Asset hash. A Recipe may also carry another Generator's finished output, so that it isn't made twice;
+/// it then writes that output's key, never the output.
 /// </remarks>
 /// <example>
 /// <code>

@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using CaelithasEngine.Core.Assets;
 
 namespace CaelithasEngine.Core.Generation;
 
@@ -12,6 +13,11 @@ namespace CaelithasEngine.Core.Generation;
 /// <param name="cancellation">Cancelled when the content is no longer needed.</param>
 public readonly struct GenContext(GenScratch scratch, CancellationToken cancellation = default)
 {
+    private readonly TeamRun? _team;
+
+    internal GenContext(GenScratch scratch, TeamRun? team, CancellationToken cancellation)
+        : this(scratch, cancellation) => _team = team;
+
     /// <summary>Scratch memory for this call; its size is the call's memory budget.</summary>
     public GenScratch Scratch { get; } = scratch ?? throw new ArgumentNullException(nameof(scratch));
 
@@ -21,6 +27,65 @@ public readonly struct GenContext(GenScratch scratch, CancellationToken cancella
     /// <summary>Stops the call if it was cancelled. Call it between stages.</summary>
     /// <exception cref="OperationCanceledException">The content is no longer needed.</exception>
     public void ThrowIfCancelled() => Cancellation.ThrowIfCancellationRequested();
+
+    /// <summary>Runs <paramref name="body"/> over 0 to <paramref name="count"/> in chunks, on as many threads as the pool can
+    /// spare just now, this one among them.</summary>
+    /// <remarks>
+    /// <para>
+    /// The chunks follow from <paramref name="count"/> and <paramref name="grain"/> alone, never from the threads, so the
+    /// output has the same bits on any number of them as long as each chunk writes only what is its own: its cells, or its
+    /// part of a sum that is added up in order afterwards. Chunks run in any order.
+    /// </para>
+    /// <para>
+    /// Between chunks the run gives threads to more urgent work, and stops when cancelled: make a chunk last 0.05 to 5 ms.
+    /// Several threads need <see cref="GenerationOptions.Team"/>; elsewhere, as in a test or a tool, and inside another
+    /// loop's body, the chunks run one after the other. No chunk runs any more once it returns or throws.
+    /// </para>
+    /// </remarks>
+    /// <param name="count">How many, such as a grid's cells; nothing runs for 0.</param>
+    /// <param name="grain">How many a chunk, above zero.</param>
+    /// <param name="body">Gets the first index and the one after the last.</param>
+    /// <exception cref="OperationCanceledException">The content is no longer needed.</exception>
+    /// <example>
+    /// <code>
+    /// context.For(height.Length, 4096, (from, to) =>
+    /// {
+    ///     for (var cell = from; cell &lt; to; cell++)
+    ///     {
+    ///         height[cell] = (float)noise.Sample(grid.Direction(cell));
+    ///     }
+    /// });
+    /// </code>
+    /// </example>
+    public void For(int count, int grain, Action<int, int> body)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(count);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(grain);
+        ArgumentNullException.ThrowIfNull(body);
+        if (_team is { } team)
+        {
+            team.For(count, grain, body, Cancellation);
+        }
+        else
+        {
+            TeamRun.Loop.RunSerially(count, grain, body, Cancellation);
+        }
+    }
+
+    /// <summary>Lets more urgent work in and stops the call if it was cancelled. A long part outside <see cref="For"/>
+    /// calls it at least twice a second.</summary>
+    /// <exception cref="OperationCanceledException">The content is no longer needed.</exception>
+    public void PausePoint()
+    {
+        if (_team is { } team)
+        {
+            team.PausePoint(Cancellation);
+        }
+        else
+        {
+            ThrowIfCancelled();
+        }
+    }
 }
 
 /// <summary>Scratch memory for Generator calls: a bump allocator over one block, whose size is the memory budget.</summary>

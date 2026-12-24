@@ -125,6 +125,10 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     // Whether a Scripted Run holds the player still, whatever the Actions say: a measurement settles at its Walk Mark.
     public bool IsWalkHeld { get; set; }
 
+    // How fast a held walk goes, in m/s, in place of walking and running: a measurement's segment crosses ground faster than
+    // it streams on foot (Pace=40). Null for the player's own.
+    public double? Pace { get; set; }
+
     // Whether the player's feet press the grass: a measurement's segment compares the walk without (Feet=false).
     public bool PressesGrass { get; set; } = true;
 
@@ -589,7 +593,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     // Walks and turns the Ground Camera, eased, and follows the ground's height.
     private void Walk(float2 move, bool run, float2 look, double seconds)
     {
-        var speed = run ? RunSpeed : WalkSpeed;
+        var speed = Pace ?? (run ? RunSpeed : WalkSpeed);
         var wanted = new double2(move.X, move.Y) * speed;
         var ease = wanted.X * wanted.X + (wanted.Y * wanted.Y) > 0 ? SpeedUp : SlowDown;
         _velocity += (wanted - _velocity) * (1 - Math.Exp(-seconds / ease));

@@ -17,7 +17,21 @@ public interface IGenerationSink<TRecipe, TOutput>
     /// <param name="recipe">The Recipe.</param>
     /// <param name="output">What the Generator produced, or what an earlier run stored in the Asset Cache.</param>
     void Integrate(UInt128 key, in TRecipe recipe, TOutput output);
+
+    /// <summary>Hears how a run went, just before <see cref="Integrate"/>. Does nothing unless a sink wants it.</summary>
+    /// <param name="key">The Recipe's key.</param>
+    /// <param name="run">Its times: for reports only, as they differ from run to run.</param>
+    void Ran(UInt128 key, in GenerationRun run)
+    {
+    }
 }
+
+/// <summary>How one run of a Generator went, for reports and budgets.</summary>
+/// <param name="IsFromCache">The output was read from the Asset Cache.</param>
+/// <param name="Time">From its start on a thread to its end, waiting for others included.</param>
+/// <param name="LongestStretch">The longest it went without letting other work in: between two chunks of
+/// <see cref="GenContext.For"/> or pause points. Zero for a run that takes one thread only.</param>
+public readonly record struct GenerationRun(bool IsFromCache, TimeSpan Time, TimeSpan LongestStretch);
 
 /// <summary>Turns a Generator's output into bytes for the Asset Cache and back.</summary>
 /// <remarks>
@@ -49,9 +63,17 @@ public sealed record GenerationOptions
     /// <summary>The band its requests run in on the pool. Default <see cref="GenerationBand.Assets"/>.</summary>
     public GenerationBand Band { get; init; } = GenerationBand.Assets;
 
+    /// <summary>Whether its runs may take several of the pool's threads (<see cref="GenContext.For"/>), for long work such as a
+    /// body's Bake. One such run goes at a time over the whole pool, the most urgent, on up to
+    /// <see cref="GenerationPoolOptions.TeamThreads"/>. It gives them back while work that ranks ahead waits, all but its
+    /// own thread, which goes ahead of everything but the ground. (In a pool with a single thread that isn't kept, a new
+    /// run waits its turn by band.)</summary>
+    public bool Team { get; init; }
+
     /// <summary>
     /// The band a Ladder's coarse rungs run in (<see cref="GeneratorRequests{TRecipe,TOutput}.RequestLadder"/>), ahead of
-    /// <see cref="Band"/>'s fine requests; null for 50 above <see cref="Band"/>, between it and the next band. A game may
+    /// <see cref="Band"/>'s fine requests; null for 50 above <see cref="Band"/>, which from <see cref="GenerationBand.Bodies"/>
+    /// is already ahead of <see cref="GenerationBand.Placement"/>. A game may
     /// name a higher band, such as Ground for the coarse forms its nearest content needs at once. A priority set on a
     /// Ladder applies to every rung, so both bands' priorities must share a scale.
     /// </summary>
@@ -144,7 +166,7 @@ public sealed partial class GenerationScheduler : IDisposable
             pool = _ownPool;
         }
 
-        _lane = pool.AddLane(options.Band);
+        _lane = pool.AddLane(options.Band, options.Team);
         CoarseBand = options.CoarseBand is { } coarse ? (int)coarse : (int)options.Band + GenerationLane.CoarseRung;
     }
 
@@ -152,6 +174,8 @@ public sealed partial class GenerationScheduler : IDisposable
     public StreamingStats Stats => _lane.Pool.Stats;
 
     internal AssetCache? Cache { get; }
+
+    internal TimeProvider Time => _time;
 
     internal ILogger Logger { get; }
 
@@ -326,13 +350,20 @@ public sealed partial class GenerationScheduler : IDisposable
 internal sealed record GenWorkspace(GenScratch Scratch, ArrayBufferWriter<byte> Bytes);
 
 /// <summary>One request's run, owned by its Generator's requests and reused once it ends.</summary>
-internal abstract class GenerationJob : IStreamingWork
+internal abstract class GenerationJob : ITeamWork
 {
     /// <summary>What the scheduler needs of a Generator's requests it does not know the types of.</summary>
     internal interface IRequests
     {
         void WithdrawAll();
     }
+
+    // The threads a team run may take; null on a scheduler without teams.
+    protected TeamRun? Team { get; private set; }
+
+    public void Join(TeamRun run) => Team = run;
+
+    protected void Leave() => Team = null;
 
     public abstract void Read();
 

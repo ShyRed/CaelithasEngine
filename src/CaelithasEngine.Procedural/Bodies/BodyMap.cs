@@ -108,6 +108,23 @@ public sealed class BodyMap
         return new BodyMap(Grid, [.. _layers, .. map._layers]);
     }
 
+    /// <summary>This map with all layers of the next stage's output; one with the name of an earlier layer takes its
+    /// place.</summary>
+    internal BodyMap Overlay(BodyMap next)
+    {
+        var layers = new List<BodyLayer>(_layers.Length + next._layers.Length);
+        foreach (var layer in _layers)
+        {
+            if (!Array.Exists(next._layers, other => other.Name == layer.Name))
+            {
+                layers.Add(layer);
+            }
+        }
+
+        layers.AddRange(next._layers);
+        return new BodyMap(Grid, [.. layers]);
+    }
+
     private static string Names(ReadOnlySpan<BodyLayer> layers)
     {
         if (layers.IsEmpty)

@@ -531,6 +531,8 @@ public sealed class GeneratorRequests<TRecipe, TOutput> : GenerationJob.IRequest
     {
         private CancellationTokenSource _cancellation = new();
         private byte[]? _cached;
+        private long _started;
+        private GenerationRun _run;
         private int _ended;
 
         public UInt128 Key { get; private set; }
@@ -591,6 +593,7 @@ public sealed class GeneratorRequests<TRecipe, TOutput> : GenerationJob.IRequest
         // Stage 1 on a Generation thread: the Asset Cache, so a hit skips the Generator.
         public override void Read()
         {
+            _started = owner._scheduler.Time.GetTimestamp();
             _cached = Cache is { IsEnabled: true } cache && cache.TryRead(GenerationScheduler.CacheKey(owner.Generator, Key), out var bytes)
                 ? bytes
                 : null;
@@ -604,6 +607,7 @@ public sealed class GeneratorRequests<TRecipe, TOutput> : GenerationJob.IRequest
             {
                 if (_cached is not null && TryDecodeCached())
                 {
+                    _run = new GenerationRun(true, owner._scheduler.Time.GetElapsedTime(_started), TimeSpan.Zero);
                     return;
                 }
 
@@ -611,7 +615,9 @@ public sealed class GeneratorRequests<TRecipe, TOutput> : GenerationJob.IRequest
                 try
                 {
                     workspace.Scratch.Reset();
-                    Output = owner.Generator.Generate(Recipe, new GenContext(workspace.Scratch, _cancellation.Token));
+                    Team?.Begin();
+                    Output = owner.Generator.Generate(Recipe, new GenContext(workspace.Scratch, Team, _cancellation.Token));
+                    _run = new GenerationRun(false, owner._scheduler.Time.GetElapsedTime(_started), Team?.LongestStretch ?? TimeSpan.Zero);
 
                     // Only finished output of a run nobody withdrew; the cache's rename means no reader sees half of it.
                     if (Cache is { IsEnabled: true } cache && !_cancellation.IsCancellationRequested)
@@ -631,11 +637,18 @@ public sealed class GeneratorRequests<TRecipe, TOutput> : GenerationJob.IRequest
                 Output = default;
                 Failure = exception;
             }
+            finally
+            {
+                Leave();
+            }
         }
 
         public override void Cancelled()
         {
+            // At once: a Recipe may carry a whole Body Map, and the job waits here until the next request.
+            Recipe = default!;
             _cached = null;
+            Leave();
             Output = default;
             Failure = null;
 
@@ -654,6 +667,7 @@ public sealed class GeneratorRequests<TRecipe, TOutput> : GenerationJob.IRequest
             if (Failure is null)
             {
                 owner.ReleaseAll(this);
+                owner._sink.Ran(Key, _run);
                 owner._sink.Integrate(Key, Recipe, Output!);
                 return true;
             }
@@ -682,6 +696,7 @@ public sealed class GeneratorRequests<TRecipe, TOutput> : GenerationJob.IRequest
             Output = default;
             Failure = null;
             _cached = null;
+            _run = default;
         }
 
         // An entry that no longer decodes is regenerated rather than failed: the cache is disposable.

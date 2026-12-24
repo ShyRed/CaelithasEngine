@@ -47,6 +47,9 @@ public sealed record StreamingOptions
     // Whether the threads start with the first request rather than at once: the host's Generation pool exists in every
     // app, and only one that generates content needs its threads.
     internal bool StartsOnFirstRequest { get; init; }
+
+    // Measures how long the threads run requests (StreamingScheduler.BusyTime).
+    internal TimeProvider Time { get; init; } = TimeProvider.System;
 }
 
 /// <summary>What a <see cref="StreamingScheduler"/> holds now, for a Debug View and tests.</summary>
@@ -55,8 +58,12 @@ public readonly record struct StreamingStats
     /// <summary>Requests waiting for a Streaming thread.</summary>
     public int Queued { get; init; }
 
-    /// <summary>Requests a Streaming thread is reading or decoding.</summary>
+    /// <summary>Threads reading or decoding: one a request, and a team run's helpers.</summary>
     public int Running { get; init; }
+
+    /// <summary>Threads that a run which takes several holds now, such as a body's Bake on the Generation pool; part of
+    /// <see cref="Running"/>.</summary>
+    public int TeamThreads { get; init; }
 
     /// <summary>Requests decoded and not yet released by the owner.</summary>
     public int Finished { get; init; }
@@ -103,7 +110,7 @@ public readonly record struct StreamingStats
 /// }
 /// </code>
 /// </example>
-public sealed class StreamingScheduler : IDisposable
+public sealed partial class StreamingScheduler : IDisposable
 {
     private const int InitialCapacity = 64;
     private const int None = -1;
@@ -111,6 +118,8 @@ public sealed class StreamingScheduler : IDisposable
     private readonly object _lock = new();
     private readonly Thread[] _threads;
     private readonly long _budget;
+    private readonly string _threadName;
+    private readonly ThreadPriority _threadPriority;
     private Slot[] _slots = new Slot[InitialCapacity];
     private int[] _heap = new int[InitialCapacity];
     private int[] _free = new int[InitialCapacity];
@@ -134,6 +143,10 @@ public sealed class StreamingScheduler : IDisposable
     private int _keptQueued;
     private long _sequence;
     private long _bytesInFlight;
+    // Thread time spent running requests up to _busySince, in the clock's ticks (BusyTime).
+    private readonly TimeProvider _time;
+    private long _busy;
+    private long _busySince;
     private bool _held;
     private bool _started;
     private bool _stopping;
@@ -146,12 +159,15 @@ public sealed class StreamingScheduler : IDisposable
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.Threads);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.BudgetBytes);
         _budget = options.BudgetBytes;
+        _time = options.Time;
+        (_threadName, _threadPriority) = (options.ThreadName, options.Priority);
+        _busySince = _time.GetTimestamp();
         AddFreeSlots(0, InitialCapacity);
         _threads = new Thread[options.Threads];
         _active = options.Threads;
         for (var i = 0; i < _threads.Length; i++)
         {
-            _threads[i] = new Thread(Work) { IsBackground = true, Name = $"{options.ThreadName} {i}", Priority = options.Priority };
+            _threads[i] = NewThread(i);
         }
 
         if (!options.StartsOnFirstRequest)
@@ -190,6 +206,7 @@ public sealed class StreamingScheduler : IDisposable
                 if (_held != value)
                 {
                     _held = value;
+                    SignalRuns(stopping: false);
                     Monitor.PulseAll(_lock);
                 }
             }
@@ -243,6 +260,19 @@ public sealed class StreamingScheduler : IDisposable
         }
     }
 
+    /// <summary>Thread time spent running requests since the scheduler was made, summed over its threads.</summary>
+    internal TimeSpan BusyTime
+    {
+        get
+        {
+            lock (_lock)
+            {
+                CountBusy();
+                return _time.GetElapsedTime(0, _busy);
+            }
+        }
+    }
+
     /// <summary>What the scheduler holds now.</summary>
     public StreamingStats Stats
     {
@@ -252,8 +282,9 @@ public sealed class StreamingScheduler : IDisposable
             {
                 return new StreamingStats
                 {
-                    Queued = _heapCount,
+                    Queued = _heapCount + _teamCount,
                     Running = _running,
+                    TeamThreads = _runningTeam,
                     Finished = _finishedCount + _taken,
                     BytesInFlight = _bytesInFlight,
                     IsThrottled = _heapCount > 0 && !Fits(_heap[0]),
@@ -307,7 +338,8 @@ public sealed class StreamingScheduler : IDisposable
     // A new lane: requests queued on it finish into its own list, which only TryTakeFinished(lane) reads. A removed
     // lane's index is reused once its last request ended, so a front end made and removed again and again, as a forest
     // placed anew at each Quality change, never grows the table.
-    internal int AddLane(bool kept = false)
+    // A team lane's requests may run on several threads (StreamingScheduler.Teams.cs).
+    internal int AddLane(bool kept = false, bool team = false)
     {
         lock (_lock)
         {
@@ -321,7 +353,7 @@ public sealed class StreamingScheduler : IDisposable
                 lane = _laneCount++;
             }
 
-            _lanes[lane] = new Lane { Head = None, Tail = None, Kept = kept };
+            _lanes[lane] = new Lane { Head = None, Tail = None, Kept = kept, Team = team };
             return lane;
         }
     }
@@ -362,12 +394,25 @@ public sealed class StreamingScheduler : IDisposable
         ThrowIfNotFinite(priority);
         lock (_lock)
         {
-            if (!IsCurrent(request) || _slots[request.Slot].State != State.Queued)
+            if (!IsCurrent(request))
             {
                 return false;
             }
 
             ref var slot = ref _slots[request.Slot];
+            if (_lanes[slot.Lane].Team && slot.State is State.Queued or State.Running)
+            {
+                // Its run ranks by it as long as it goes on: which threads it gets, and which run is awake.
+                (slot.Band, slot.Priority) = (band ?? slot.Band, priority);
+                Monitor.PulseAll(_lock);
+                return slot.State == State.Queued;
+            }
+
+            if (slot.State != State.Queued)
+            {
+                return false;
+            }
+
             _keptQueued -= IsKept(request.Slot) ? 1 : 0;
             var newBand = band ?? slot.Band;
             var raised = newBand > slot.Band || (newBand == slot.Band && priority > slot.Priority);
@@ -413,6 +458,7 @@ public sealed class StreamingScheduler : IDisposable
                     }
 
                     slot.Cancelled = true;
+                    CancelRun(request.Slot);
 
                     // A held request paused at its stage edge drops now rather than at the release.
                     if (_held)
@@ -422,7 +468,7 @@ public sealed class StreamingScheduler : IDisposable
 
                     return true;
                 case State.Queued:
-                    RemoveFromHeap(slot.HeapIndex);
+                    RemoveQueued(request.Slot);
                     cancelled = slot.Work;
                     FreeSlot(request.Slot);
                     Monitor.PulseAll(_lock); // the new head may fit the budget
@@ -508,12 +554,18 @@ public sealed class StreamingScheduler : IDisposable
             }
 
             _stopping = true;
+            SignalRuns(stopping: true);
             Monitor.PulseAll(_lock);
         }
 
         if (_started)
         {
             foreach (var thread in _threads)
+            {
+                thread.Join();
+            }
+
+            foreach (var thread in _spares ?? [])
             {
                 thread.Join();
             }
@@ -560,10 +612,18 @@ public sealed class StreamingScheduler : IDisposable
             slot.Sequence = _sequence++;
             slot.Cancelled = false;
             slot.State = State.Queued;
-            slot.HeapIndex = _heapCount;
-            _heap[_heapCount++] = index;
-            _keptQueued += IsKept(index) ? 1 : 0;
-            SiftUp(slot.HeapIndex);
+            if (_lanes[lane].Team)
+            {
+                AddTeamRequest(index);
+            }
+            else
+            {
+                slot.HeapIndex = _heapCount;
+                _heap[_heapCount++] = index;
+                _keptQueued += IsKept(index) ? 1 : 0;
+                SiftUp(slot.HeapIndex);
+            }
+
             Monitor.Pulse(_lock);
             return new StreamingRequest(index, slot.Generation);
         }
@@ -576,12 +636,22 @@ public sealed class StreamingScheduler : IDisposable
             int index;
             IStreamingWork? work;
             Action? action;
+            TeamRun? run;
+            var ask = 0;
             lock (_lock)
             {
-                var at = 0;
-                while (_heapCount == 0 || (!_stopping && (_held || IsFull || !Fits(_heap[0]) || (at = Startable()) < 0)))
+                int at;
+                int start;
+                while (true)
                 {
-                    if (_heapCount == 0 && _stopping)
+                    at = _heapCount == 0 ? -1 : _stopping ? 0 : _held || IsFull || !Fits(_heap[0]) ? -1 : Startable();
+                    (run, start) = (null, -1);
+                    if ((HasTeams && PickTeam(at, out run, out start)) || at >= 0)
+                    {
+                        break;
+                    }
+
+                    if (_stopping)
                     {
                         return;
                     }
@@ -589,22 +659,47 @@ public sealed class StreamingScheduler : IDisposable
                     Monitor.Wait(_lock);
                 }
 
-                index = _heap[_stopping ? 0 : at];
-                RemoveFromHeap(_stopping ? 0 : at);
-                ref var slot = ref _slots[index];
-                slot.State = State.Running;
-                slot.RunsKept = IsKept(index);
-                _running++;
-                _runningOther += slot.RunsKept ? 0 : 1;
-                _bytesInFlight += slot.Bytes;
-                work = slot.Work;
-                action = slot.Action;
-
-                // Another thread may fit the next request too.
-                if (_heapCount > 0)
+                if (run is not null)
                 {
-                    Monitor.Pulse(_lock);
+                    var helps = JoinOrWake(run, out ask);
+                    Monitor.Pulse(_lock); // another thread may help too
+                    if (!helps)
+                    {
+                        continue;
+                    }
+
+                    (index, work, action) = (-1, null, null);
                 }
+                else
+                {
+                    index = start >= 0 ? _team[start] : _heap[at];
+                    RemoveQueued(index);
+                    ref var slot = ref _slots[index];
+                    slot.State = State.Running;
+                    slot.RunsKept = IsKept(index);
+                    CountBusy();
+                    _running++;
+                    _runningOther += slot.RunsKept ? 0 : 1;
+                    _bytesInFlight += slot.Bytes;
+                    work = slot.Work;
+                    action = slot.Action;
+                    if (start >= 0)
+                    {
+                        (work as ITeamWork)?.Join(StartRun(index));
+                    }
+
+                    // Another thread may fit the next request too.
+                    if (_heapCount > 0 || HasTeams)
+                    {
+                        Monitor.Pulse(_lock);
+                    }
+                }
+            }
+
+            if (run is not null)
+            {
+                Help(run, ask);
+                continue;
             }
 
             if (action is not null)
@@ -709,8 +804,39 @@ public sealed class StreamingScheduler : IDisposable
     // A run ended, finished or cancelled: it no longer holds a thread.
     private void Ended(int index)
     {
+        CountBusy();
         _running--;
         _runningOther -= _slots[index].RunsKept ? 0 : 1;
+        if (_runs.Count > 0)
+        {
+            EndRun(index);
+        }
+    }
+
+    // Whether any team lane's request is queued or runs: without one, everything goes as if there were no teams.
+    private bool HasTeams => _teamCount > 0 || _runs.Count > 0;
+
+    private Thread NewThread(int number) =>
+        new(Work) { IsBackground = true, Name = $"{_threadName} {number}", Priority = _threadPriority };
+
+    private void RemoveQueued(int index)
+    {
+        if (_lanes[_slots[index].Lane].Team)
+        {
+            RemoveTeamRequest(_slots[index].HeapIndex);
+        }
+        else
+        {
+            RemoveFromHeap(_slots[index].HeapIndex);
+        }
+    }
+
+    // Before _running changes: adds the threads' time since it last did.
+    private void CountBusy()
+    {
+        var now = _time.GetTimestamp();
+        _busy += _running * (now - _busySince);
+        _busySince = now;
     }
 
     private bool Fits(int index)
@@ -927,5 +1053,8 @@ public sealed class StreamingScheduler : IDisposable
 
         // Whether its requests may take the threads Keep holds back.
         public bool Kept;
+
+        // Whether its requests may run on several threads.
+        public bool Team;
     }
 }
