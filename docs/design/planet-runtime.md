@@ -1,6 +1,6 @@
 # Bodies generated while the game runs
 
-Status: principle **decided** by the maintainer (2026-12-23); the design below is proposed and not built, and its tiers wait for the Worlds phase's spikes ([plan](../plans/worlds.md)) · Packages: `CaelithasEngine.Core` (Generation pool, Asset Cache), `CaelithasEngine.Procedural` (the Bake), `CaelithasEngine.Universe` (seams) · Extends [planet-bake.md](planet-bake.md)
+Status: principle **decided** by the maintainer (2026-12-23); the design below is proposed and not built; its tiers are measured by two spikes and wait for [ADR 0032](../adr/0032-fine-ground-is-made-region-by-region.md) ([plan](../plans/worlds.md)) · Packages: `CaelithasEngine.Core` (Generation pool, Asset Cache), `CaelithasEngine.Procedural` (the Bake), `CaelithasEngine.Universe` (seams) · Extends [planet-bake.md](planet-bake.md)
 
 ## The principle
 
@@ -17,7 +17,7 @@ What follows:
 
 ## What a player waits for
 
-Three different waits, so three numbers. All on a laptop RTX 3070 (115 W) machine with **the threads play has** (10 Generation threads on 16 logical cores, 2 of them kept for Surface Chunks, [app-host.md](app-host.md)), the forest running, and an empty cache. The coarse map's 5 s are measured, on 4 threads and without the stages still to come: 3.10 s at worst while the rest of the pool is idle, 4.90 s and not smooth while it is busy ([W0a](../plans/worlds-results-bake.md)). The rest are proposals [A] until the other spike has measured.
+Three different waits, so three numbers. All on a laptop RTX 3070 (115 W) machine with **the threads play has** (10 Generation threads on 16 logical cores, 2 of them kept for Surface Chunks, [app-host.md](app-host.md)), the forest running, and an empty cache. The coarse map's 5 s are measured, on 4 threads and without the stages still to come: 3.10 s at worst while the rest of the pool is idle, 4.90 s and not smooth while it is busy ([W0a](../plans/worlds-results-bake.md)). A landing's erosion takes 1.87 s at worst beside a busy pool ([W0b](../plans/worlds-results-regions.md#what-a-landing-needs)). The rest are proposals [A].
 
 | Wait | From | Bar | From the cache |
 | --- | --- | --- | --- |
@@ -27,7 +27,7 @@ Three different waits, so three numbers. All on a laptop RTX 3070 (115 W) machin
 
 Travel hides most of the wait: generation starts when a body becomes a likely target (chosen, or approached), not on arrival. The bars hold without that help.
 
-The 15 s are 5 s for the coarse map, 6 s for a region and 4 s for the Surface Chunks [A]. A landing place inside one region needs one thread for that region; one at a corner needs four regions, and so four threads.
+The 15 s are 5 s for the coarse map, 6 s for a region and 4 s for the Surface Chunks [A]. A landing place in the middle of a region needs one solve, near an edge two, at a corner up to four, and so four threads.
 
 **The whole body in full detail** takes about 25 s on 4 threads with 70% sea, erosion and Climate only ([W0a](../plans/worlds-results-bake.md#a-whole-fine-map)). It is no bar.
 
@@ -43,27 +43,27 @@ The 15 s are 5 s for the coarse map, 6 s for a region and 4 s for the Surface Ch
 | --- | --- | --- | --- | --- |
 | Shape | Whole body | 6 × 64² | Plates, height, Climate; no rivers | The first second; bodies seen from far away |
 | Coarse map | Whole body | 6 × 256², cells of about 39 km on an Earth-size body [calc] | All stages: which way every large river runs, lakes that span regions, Climate, Biomes | Views from space; the frame every region is fitted into |
-| Bake region | About 1/64 of a face, 384 a body, some 1,250 km across [calc] | 128² cells of about 10 km, or finer | Erosion, smaller rivers, lakes and Surface Classes at fine scale | Exact ground: standing, colliding, saving |
-
-"Bake region" is a working name. The glossary gets its term when W0b has shown what it is.
+| Bake Region | 1/64 of a face, 384 a body, some 1,250 km across [calc] | 128² cells of about 10 km | Erosion, smaller rivers, lakes and Surface Classes at fine scale | Exact ground: standing, colliding, saving |
 
 ### Can a region be baked without the whole fine map?
 
 Yes, with one condition, and it has to be stated plainly.
 
 - **What is ruled out.** A region cannot give the bits a fine solve of the whole body would give. The water in a river depends on all the land upstream, and that may be half a continent. So "bake a region now and the global 1024² map later" would change the ground under the player.
-- **What works.** The region *is* the fine tier, and there is no global fine solve. Each region is a pure function of the Recipe, the coarse map and its own number. Whatever crosses its edge comes from the coarse map alone: how much water enters and leaves, where, at what level, and the height along the edge. A neighbour works out the same values, so neither needs the other, and the order of visits cannot matter. [ADR 0006](../adr/0006-pure-deterministic-generators.md) and [ADR 0029](../adr/0029-exact-determinism-covers-gameplay-output.md) hold.
-- **What it costs.** The coarse map decides for good where large rivers run; fine erosion cannot move them to another basin. The ground near an edge is less free than elsewhere, so edges may show as lines.
-- **Shape of a region.** Squares are simple, but a lake or valley may be cut by an edge. Following the coarse map's watersheds puts edges on ridges, where no water crosses except at one river point. Those regions vary in size and large basins must be split. W0b tries both.
+- **What works.** The region *is* the fine tier, and there is no global fine solve. Each region is solved as a pure function of the Recipe, the coarse map and its own number, with a margin of land around it. Where regions meet, their solves are mixed by fixed weights. No solve reads another's finished ground, so the order of visits cannot matter. [ADR 0006](../adr/0006-pure-deterministic-generators.md) and [ADR 0029](../adr/0029-exact-determinism-covers-gameplay-output.md) hold.
+- **What it costs.** The coarse map decides for good where large rivers run; fine erosion cannot move them to another basin. And a finished region needs its neighbours' solves as well as its own.
+- **Shape of a region.** Squares. Regions along the coarse map's watersheds were tried; their edges failed the contrast limit on three of seven bodies.
 
 ### Rules for an edge
 
-Proposed; W0b tests each and may replace it.
+Measured by W0b ([results](../plans/worlds-results-regions.md)).
 
-1. **Fine changes fade out** in value and slope over a band inside the edge. There the ground is the coarse map's, so two regions agree in height and slope, and a finished region can sit beside a coarse one. Land outside the edge may be solved along with the region, so that erosion does not bend at the edge, and is then thrown away.
-2. **No new lake touches an edge.** A hollow that would is filled, unless the coarse map holds that lake; then its level counts in every region.
-3. **Large rivers** enter and leave where the coarse map says. In between, either the coarse course is cut into the region first, or the region finds its own way between the fixed points. Cells differ by a factor of four, so the two courses may lie a coarse cell apart, and views from orbit must fade from one to the other.
-4. **No mixtures.** Each tier is an immutable Surface with its own `Bounds`, Level Error and `Estimate`. A Node is exact when all regions it touches are done, otherwise coarse. A Node larger than a region is always coarse. So what a Node holds never depends on what else was visited.
+1. **Neighbours are mixed.** A region is solved with a margin of 12 coarse cells (48 fine rows). Within 16 rows of an edge the ground is the weighted mean of all solves that cover it. The weights come from where regions lie and sum to one, at corners too. Fading to the coarse map's ground instead was tried first and dropped: it left a smooth cross about 40 km wide, seen from orbit.
+2. **Water that is shared stays put.** Rivers from 100 m wide, lakes that span regions and the sea keep the coarse map's course and level in every solve, so mixing can't move them. No other lake is kept in the mixed band.
+3. **Large rivers** follow the coarse map's course, cut into the region before it is solved. Rivers of 100 to 300 m still change their flow, and so their width, at an edge. The River Network should take the coarse map's flow there and pass over to its own within the 16 rows ([#385](https://github.com/ShyRed/CaelithasEngine/issues/385)).
+4. **No mixtures of tiers.** Each tier is an immutable Surface with its own `Bounds`, Level Error and `Estimate`. A Node is exact when all solves that share in it are done, otherwise coarse. A Node larger than a region is always coarse. So what a Node holds never depends on what else was visited.
+
+**What a player would see of it.** The mean of two valley floors can close a valley. That leaves a dry basin 10 to 30 km across with slopes of about a degree [calc], on at most 0.18% of the mixed ground. Dry, it looks like any plain; but water would stand in it, so the River Network drains it or makes it a lake ([#387](https://github.com/ShyRed/CaelithasEngine/issues/387)).
 
 **If regions fail** (visible edges, or too slow), the order of fallbacks keeps runtime generation in each case:
 
@@ -74,13 +74,24 @@ Proposed; W0b tests each and may replace it.
 
 Coarse ground is for looking at. Nobody stands on it, collides with it or saves it, so [ADR 0031](../adr/0031-nothing-waits-for-a-whole-set.md)'s rule holds: only Gameplay Output may be waited for, and the Frame never waits. The Nodes of a region change together, with a fade. A region is requested early enough that the change happens while its difference is still small on screen.
 
+**How early to ask.** The two grounds differ by up to 204 to 431 m for 95% of the cells, which is 2 pixels from about 135 km away at worst [calc]. So a landing's regions are asked for from orbit, before the descent. In low orbit a body turns 13 km under the player in the 1.87 s a corner needs [calc]. Peaks in deserts differ by kilometres and would be seen to change from any orbit; W5c mends them ([#386](https://github.com/ShyRed/CaelithasEngine/issues/386)).
+
+### Finished ground beside a region that isn't ready
+
+Proposed, not tried; W2e builds and judges it ([#388](https://github.com/ShyRed/CaelithasEngine/issues/388)).
+
+- **A place is ready only when every solve that shares in it is done.**
+- **While a neighbour is missing, the rim fades:** the outer 16 rows, about 160 km, are drawn from the region's own solve, going over to the coarse heights at the edge. So neither side has a step.
+- **Nobody stands, builds or saves in a fading rim,** because its ground still changes, and saved places must never move.
+- **So a neighbour is asked for early:** when a player is within 320 km of its edge, 160 km before the rim. That is over an hour in a glider at 40 m/s, and 22 s from low orbit [calc]. If the neighbour is late all the same, the player waits at the rim as at any ground that isn't Placed.
+
 ## Many bodies
 
 Estimates [calc], from about 20 bytes a cell and 122 bytes a river segment ([erosion-and-hydrology.md](../research/erosion-and-hydrology.md)), before any compression. The coarse map's rivers come from [W0a's count](../plans/worlds-results-bake.md#river-cells); W2g replaces the rest.
 
 | | Shape | Coarse map | One region | Player on a body: coarse map and 9 regions | Every region of a body |
 | --- | --- | --- | --- | --- | --- |
-| Size | 0.5 MB | 8 MB, rivers of 100 m and more up to 5 MB more | 0.3 MB, up to 1.3 MB with many rivers | About 27 MB | About 180 MB with 70% sea, 330 MB without |
+| Size | 0.5 MB | 8 MB, rivers of 100 m and more up to 5 MB more | 0.3 MB, up to 1.3 MB with many rivers; its solve, which neighbours need, 0.5 MB more | About 27 MB | About 180 MB with 70% sea, 330 MB without |
 | 200 bodies | 100 MB | Up to 3 GB | – | – | Far too much: never held |
 
 - **Memory.** A budget for all bodies together, 256 MB on a client and 1 GB on a Dedicated Server [A]. At 27 MB each that is about 37 players each alone on a body [calc]; players near each other share. W2g tests both cases, and M5 decides for its hundreds of players. Regions far from every player go first, then the coarse maps of bodies nobody is near. The shape stays.
@@ -116,5 +127,5 @@ Seeds that once failed stay in the corpus. New Seeds come from the commit's hash
 ## ADRs
 
 - **Agrees with** ADR 0006 (regenerate instead of saving or sending), ADR 0029 and ADR 0031.
-- **Needed:** a new ADR for the tiers, once W0b has answered: the fine tier is regions, each a pure function of the coarse map, and large rivers are fixed by the coarse map. It is hard to reverse, because every saved place depends on it.
+- **[ADR 0032](../adr/0032-fine-ground-is-made-region-by-region.md)** (proposed) holds the tiers: the fine tier is regions, each a pure function of the coarse map, and large rivers are fixed by the coarse map. It is hard to reverse, because every saved place depends on it.
 - **[ADR 0028](../adr/0028-persisted-recipes-carry-a-format.md)** (proposed) matters more now. A save on a generated body stores its Recipe, and a later Generator Version would move the ground under it. That must be settled before the first game saves a place on such a body, at the latest with saves in M7.

@@ -6,10 +6,10 @@ These nine slices build the runtime path first, with simple content: height from
 
 ## W2a. The Body Map and its tiers
 
-- **Goal:** the grids every stage writes and every Surface Chunk reads: shape, coarse map, bake region.
-- **Scope:** `Procedural`, a new `Bodies` folder: layers over 6 faces at a chosen size; the neighbour table across face edges and corners; a smooth read at any direction with its gradient; lowest and highest values for `Bounds`; a region's grid with its edge values, worked out from the coarse map alone; bytes for the Asset Cache. Docs: `planet-bake.md`, and the ADR for the tiers, with W0b's answer.
+- **Goal:** the grids every stage writes and every Surface Chunk reads: shape, coarse map, Bake Region.
+- **Scope:** `Procedural`, a new `Bodies` folder: layers over 6 faces at a chosen size; the neighbour table across face edges and corners; a smooth read at any direction with its gradient; lowest and highest values for `Bounds`; a region's grid with its margin, and the weights that mix neighbours ([ADR 0032](../adr/0032-fine-ground-is-made-region-by-region.md)); bytes for the Asset Cache. Docs: `planet-bake.md`, and the ADR for the tiers, with W0b's answer.
 - **Research first:** a read that is smooth across face edges and still a function of the direction alone, with one fixed rule for the face, or two Nodes would see different bits at a shared point ([ADR 0025](../adr/0025-surface-chunks-hold-exact-ground-points.md)).
-- **Done when:** a read is continuous in value and gradient across faces within a stated bound; two neighbouring regions work out equal bits along their edge without seeing each other; real sizes per layer replace the estimates in the design.
+- **Done when:** a read is continuous in value and gradient across faces within a stated bound; two neighbouring regions work out equal bits along their edge from the same solves, in any order; real sizes per layer replace the estimates in the design.
 - **Tests:** those as properties, edges and corners oversampled; lowest and highest contain every read; the cache round trip is exact; a golden hash on both OSes; reads allocate nothing.
 - **Depends on:** W0b · **Laptop:** – · **Days:** 4.
 
@@ -39,7 +39,7 @@ These nine slices build the runtime path first, with simple content: height from
 
 - **Goal:** exact ground exists where someone goes, the same whatever was visited before. Headless.
 - **Scope:** `Procedural/Bodies` (regions as their own chain on the pool, with the rules for an edge), `Universe/Surfaces` (which regions a set of Nodes needs, asked for ahead of the player's movement; Readiness: Placed means the regions in the near reach are done). Docs: `planet-runtime.md`, `terrain-streaming.md`.
-- **Decided in the design:** each tier is an immutable Surface of its own, with its own `Bounds`, Level Error and `Estimate`. A Node is exact when every region it touches is done, else coarse, never a mixture; Nodes larger than a region are always coarse.
+- **Decided in the design:** each tier is an immutable Surface of its own, with its own `Bounds`, Level Error and `Estimate`. A Node is exact when every solve that shares in it is done, else coarse, never a mixture; Nodes larger than a region are always coarse.
 - **Research first:** how far ahead to ask, from W0b's time per region and the speed of a glider and of low orbit.
 - **Done when:** the ground is the same whichever of nine regions is made first; height and slope agree across every edge; with regions slowed tenfold, the headless game still ticks and reports Placed late, not wrongly.
 - **Tests:** order of regions against golden hashes; a Surface Chunk across an edge equals its neighbour's points to the bit; each tier passes the Surface properties by itself.
@@ -50,7 +50,7 @@ These nine slices build the runtime path first, with simple content: height from
 - **Goal:** the player sees ground get sharper, never jump or crack.
 - **Scope:** `Rendering/Terrain` (the Nodes of a region swap together with the arrival fade; borders between coarse and exact Nodes, and between the always-coarse large Nodes and their children), sample: a descent for clips. Docs: `terrain-rendering.md`.
 - **Research first:** whether shadows, the Ground Cover map and Scatter follow the swap; what each large Node's Level Error must add for the difference between the tiers.
-- **Done when:** a descent from orbit shows no crack and no outline moving over 2 pixels [A]; walking across a region's edge shows no line; with regions slowed tenfold, the game runs and shows coarse ground.
+- **Done when:** a descent from orbit shows no crack and no outline moving over 2 pixels [A]; walking across a region's edge shows no line; neither the rim beside a missing region nor its change is seen ([#388](https://github.com/ShyRed/CaelithasEngine/issues/388)); with regions slowed tenfold, the game runs and shows coarse ground.
 - **Tests:** the swap with a Generator that finishes only when told, as in PC2's tests.
 - **Depends on:** W2d · **Laptop:** M · **Days:** 3.
 

@@ -22,7 +22,7 @@ The limits were set beforehand: pass to 4 s, marginal to 5 s, fail above. The ti
 2. the same walk without the Bake. **Ten busy synthetic threads and no Bake are worse than any Bake** (p95 27 ms), so real Generation may break the bar by itself, and handing it the Bake's threads need not help;
 3. catch-up Ticks with an Authority, and whether slow Frames coincide with the Bake. Neither was tested here.
 
-The code is a spike, `spikes/w-bake-cost/`: double with `DetMath`'s arithmetic, on `CubeSphere`. Everything ran on a laptop RTX 3070 (115 W) with 8 cores and 16 threads, as NativeAOT.
+The code was a spike, `spikes/w-bake-cost/`, last in commit 3dda4ee: double with `DetMath`'s arithmetic, on `CubeSphere`. Everything ran on a laptop RTX 3070 (115 W) with 8 cores and 16 threads, as NativeAOT.
 
 ### The Bake that was timed
 
