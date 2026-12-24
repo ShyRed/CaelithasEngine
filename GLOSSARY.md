@@ -609,6 +609,10 @@ _Avoid_: tile cache, heightmap atlas, texture pool
 Moving a terrain vertex towards where the next coarser Detail Level puts it, over the last quarter of its Node's range, so merging levels never pops, and splitting pops by no more than the Level Error allows.
 _Avoid_: geomorphing (in prose), blend, fade (a fade changes transparency)
 
+**Terrain Grid**:
+How many of a Surface Chunk's ground points each terrain Node's triangles use: every one (full), or every second one each way (half), a quarter of the triangles. The game's Graphics Quality chooses.
+_Avoid_: terrain quality, tessellation, mesh density
+
 **Skirt**:
 A strip hanging down from a terrain Node's edges that hides sub-pixel gaps at T-junctions, where a finer Node's snapped vertex meets a coarser Node's edge.
 _Avoid_: flange, curtain

@@ -82,6 +82,9 @@ internal sealed class ViewContent
 
     public int ParallaxSteps = 32;
 
+    // RenderingSettings.TerrainGrid as the step between the rows and columns every terrain draws: 1 or 2.
+    public int TerrainStep = 1;
+
     // How the sun's shadows draw, from the settings each Frame.
     public ShadowQuality Shadows = ShadowQuality.High;
 

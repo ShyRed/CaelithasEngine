@@ -8,7 +8,8 @@ struct NodeRecord
 {
     float4 morph;        // x: where the morph starts, metres; y: where it ends; z: skirt depth; w: its terrain's index
                          // among the View's, a whole number, which names its TerrainMotion
-    uint4 info;          // x: Tile Pool slot; y: edges facing a coarser Node; z: edges facing finer Nodes; w: level
+    uint4 info;          // x: Tile Pool slot; y: edges facing a coarser Node; z: edges facing finer Nodes; w: the
+                         // step between the rows and columns drawn, 1 or 2 (TerrainGrid)
     uint4 layers;        // the TerrainMaterial's layers' material rows: Shore, Flat, Slope, Steep
     float4 sward;        // rgb: TerrainMaterial.Sward, linear; w: 1 with one, all 0 without
 };
@@ -135,7 +136,8 @@ struct NodeVertex
     TileSample b;
     int i;
     int j;
-    int di;              // 1 where i is odd, and dj j: a and b are the samples at (i - di, j - dj) and (i + di, j + dj)
+    int di;              // the grid's step where i is odd in steps, else 0, and dj j: a and b are the samples at
+                         // (i - di, j - dj) and (i + di, j + dj)
     int dj;
     float k;
     float3 p;
@@ -193,8 +195,9 @@ NodeVertex nodeVertex(NodeRecord node, uint vertex, bool last)
     // Towards the midpoint of the two even vertices the coarser grid joins (TerrainMorph.Position). A vertex that
     // does not move takes v itself, and the two targets are summed in an order fixed by their bits, not by the Node's
     // orientation: a driver may reassociate without NoContraction, so shared vertices must take identical paths.
-    int di = i & 1;
-    int dj = j & 1;
+    // Every index drawn is a multiple of the grid's step; those odd in steps morph.
+    int di = i & int(node.info.w);
+    int dj = j & int(node.info.w);
     TileSample a = sampleAt(tile, i - di, j - dj);
     TileSample b = sampleAt(tile, i + di, j + dj);
     float3 ra = relativeOf(a);

@@ -289,6 +289,8 @@ public sealed class MotionTests : IDisposable
     public const string MorphingTerrain = "morphing terrain Nodes";
 
     public const string MorphingWater = "a sea over morphing terrain Nodes";
+    public const string MorphingHalfTerrain = "morphing terrain Nodes on the half grid";
+    public const string MorphingHalfWater = "a sea over morphing terrain Nodes on the half grid";
     public const string SlidingRight = "a camera sliding along its +x";
     public const string SlidingUp = "a camera sliding along its +y";
 
@@ -304,6 +306,8 @@ public sealed class MotionTests : IDisposable
     [InlineData(SwayingTree)]
     [InlineData(MorphingTerrain)]
     [InlineData(MorphingWater)]
+    [InlineData(MorphingHalfTerrain)]
+    [InlineData(MorphingHalfWater)]
     [InlineData(SlidingRight)]
     [InlineData(SlidingUp)]
     public void The_pre_pass_writes_the_motion_a_CPU_twin_of_the_vertex_shaders_gives(string scene)
@@ -321,6 +325,8 @@ public sealed class MotionTests : IDisposable
             SwayingTree => (Swaying(host, readbacks, size, frame), 300, null),
             MorphingTerrain => (Morphing(host, readbacks, size, frame, sea: null), 6000, null),
             MorphingWater => (Morphing(host, readbacks, size, frame, sea: 2), 4000, null),
+            MorphingHalfTerrain => (Morphing(host, readbacks, size, frame, sea: null, TerrainGrid.Half), 6000, null),
+            MorphingHalfWater => (Morphing(host, readbacks, size, frame, sea: 2, TerrainGrid.Half), 4000, null),
             _ => Sliding(host, readbacks, size, frame, up: scene == SlidingUp),
         };
 
@@ -337,7 +343,7 @@ public sealed class MotionTests : IDisposable
             {
                 // The drawn shoreline is the twin's crossing of ground and sea, within a pixel.
                 var i = (y * size.X) + x;
-                if (scene == MorphingWater && twin.Id[i] != 0 && twin.Clear(x, y, 1))
+                if (scene is MorphingWater or MorphingHalfWater && twin.Id[i] != 0 && twin.Clear(x, y, 1))
                 {
                     var water = ((materials[i] >> (8 + ThinGBuffer.SurfaceShift)) & 7) == (int)Surface.Water;
                     dry += twin.Id[i] == 1 ? 1 : 0;
@@ -397,8 +403,8 @@ public sealed class MotionTests : IDisposable
 
         // 50 times the bound's constant: the comparison is of motion, not of rounding.
         Assert.True(magnitudes.Count >= least && median >= 50 * Absolute, $"{scene}: {magnitudes.Count} pixels compared, at least {least} wanted; median motion {median}.");
-        Assert.True(scene != MorphingTerrain || morphed >= 500, $"Only {morphed} pixels' motion depends on the morph's change.");
-        Assert.True(scene != MorphingWater || (dry >= 1000 && wet >= 1000), $"The shoreline is hardly in view: {dry} pixels of ground, {wet} of water.");
+        Assert.True(morphed >= (scene switch { MorphingTerrain => 500, MorphingHalfTerrain => 300, _ => 0 }), $"Only {morphed} pixels' motion depends on the morph's change.");
+        Assert.True(scene is not (MorphingWater or MorphingHalfWater) || (dry >= 1000 && wet >= 1000), $"The shoreline is hardly in view: {dry} pixels of ground, {wet} of water.");
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
     }
 
@@ -559,9 +565,11 @@ public sealed class MotionTests : IDisposable
     // triangulates each quad along its (i, j) to (i + 1, j + 1) diagonal. Skirts hang under the edges and never show here.
     // With a sea, `sea` metres above the ground under the origin, the same grid is drawn again at its level, lifted and
     // morphed as water.slang does; the drowned Nodes' coarser grid is the same surface to well under a pixel.
-    private static Twin Morphing(TestHost host, Readbacks readbacks, int2 size, FrameId frame, double? sea)
+    private static Twin Morphing(TestHost host, Readbacks readbacks, int2 size, FrameId frame, double? sea, TerrainGrid grid = TerrainGrid.Full)
     {
         var renderer = host.Game.Rendering;
+        renderer.Settings = renderer.Settings with { TerrainGrid = grid };
+        var step = grid == TerrainGrid.Half ? 2 : 1;
         var (terrain, _) = AddGround(renderer, frame, radius: 6_371_000, detailHeight: 60, detailOctaves: 6, sea);
         var camera = new Camera { Position = new UniversePosition(frame, new double3(0, 40, 0)), Orientation = Rotation.About(double3.UnitX, -0.7), VerticalFieldOfView = 1.0 };
         renderer.AddView(camera);
@@ -627,28 +635,28 @@ public sealed class MotionTests : IDisposable
         // The morph goes by the ground's distance, for the ground's own grid and for the liquid's above it.
         void DrawGrid(in TerrainNode node, float2 range, float3[] placedNow, float3[] placedBefore, int id)
         {
-            for (var j = 0; j < SurfaceChunk.Samples; j++)
+            for (var j = 0; j < SurfaceChunk.Samples; j += step)
             {
-                for (var i = 0; i < SurfaceChunk.Samples; i++)
+                for (var i = 0; i < SurfaceChunk.Samples; i += step)
                 {
                     var index = SurfaceChunk.IndexOf(i, j);
                     var factorNow = TerrainMorph.EdgeFactor(i, j, node.CoarserEdges, node.FinerEdges, TerrainMorph.Factor(Length(relativeNow[index]), range));
                     var factorBefore = TerrainMorph.EdgeFactor(i, j, node.CoarserEdges, node.FinerEdges, TerrainMorph.Factor(Length(relativeBefore[index]), range));
                     corners[(j * SurfaceChunk.Samples) + i] = new Corner(
-                        Clip(now, Turn(turnNow, TerrainMorph.Position(placedNow, i, j, factorNow))),
-                        Clip(before, Turn(turnBefore, TerrainMorph.Position(placedBefore, i, j, factorBefore))),
-                        Clip(before, Turn(turnBefore, TerrainMorph.Position(placedBefore, i, j, factorNow))));
+                        Clip(now, Turn(turnNow, TerrainMorph.Position(placedNow, i, j, step, factorNow))),
+                        Clip(before, Turn(turnBefore, TerrainMorph.Position(placedBefore, i, j, step, factorBefore))),
+                        Clip(before, Turn(turnBefore, TerrainMorph.Position(placedBefore, i, j, step, factorNow))));
                 }
             }
 
-            for (var j = 0; j < SurfaceChunk.Quads; j++)
+            for (var j = 0; j < SurfaceChunk.Quads; j += step)
             {
-                for (var i = 0; i < SurfaceChunk.Quads; i++)
+                for (var i = 0; i < SurfaceChunk.Quads; i += step)
                 {
                     var a = (j * SurfaceChunk.Samples) + i;
-                    var c = a + SurfaceChunk.Samples + 1;
-                    twin.Draw(corners[a], corners[a + 1], corners[c], id);
-                    twin.Draw(corners[a], corners[c], corners[c - 1], id);
+                    var c = a + (step * (SurfaceChunk.Samples + 1));
+                    twin.Draw(corners[a], corners[a + step], corners[c], id);
+                    twin.Draw(corners[a], corners[c], corners[c - step], id);
                 }
             }
         }
