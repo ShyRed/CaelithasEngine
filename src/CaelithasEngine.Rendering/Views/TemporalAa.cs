@@ -28,6 +28,9 @@ internal sealed unsafe class TemporalAa : IUpscaler
 {
     public static readonly ShaderRequest Shader = new("engine/shaders/taa.slang", "resolveMain") { Floats = ShaderFloats.Precise };
 
+    // The same at a Render Scale of exactly 50%, a thread for each 2 x 2 pixels, which there share their sample.
+    public static readonly ShaderRequest HalfShader = new("engine/shaders/taa.slang", "resolveHalfMain") { Floats = ShaderFloats.Precise };
+
     public static readonly ShaderRequest SharpenShader = new("engine/shaders/taa.slang", "sharpenMain") { Floats = ShaderFloats.Precise };
 
     // The jitter's phases at a Render Scale of 100%: Halton (2, 3) from index 1, as Unreal and Bevy
@@ -62,6 +65,8 @@ internal sealed unsafe class TemporalAa : IUpscaler
     private readonly VkPipelineLayout _layout;
     private readonly VkDescriptorPool _pool;
     private readonly VkPipeline _pipeline;
+    private readonly VkShaderModule _halfModule;
+    private readonly VkPipeline _halfPipeline;
     private readonly VkShaderModule _sharpenModule;
     private readonly VkPipeline _sharpenPipeline;
 
@@ -83,9 +88,9 @@ internal sealed unsafe class TemporalAa : IUpscaler
     private bool _disposed;
 
     public TemporalAa(
-        GpuDevice gpu, CompiledShader shader, CompiledShader sharpenShader, VkPipelineCache cache, ViewPass views, GraphResource scene, GraphResource post, GraphResource depth, ThinGBuffer gbuffer)
+        GpuDevice gpu, CompiledShader shader, CompiledShader halfShader, CompiledShader sharpenShader, VkPipelineCache cache, ViewPass views, GraphResource scene, GraphResource post, GraphResource depth, ThinGBuffer gbuffer)
     {
-        foreach (var compiled in (ReadOnlySpan<CompiledShader>)[shader, sharpenShader])
+        foreach (var compiled in (ReadOnlySpan<CompiledShader>)[shader, halfShader, sharpenShader])
         {
             if (!compiled.Succeeded)
             {
@@ -111,6 +116,7 @@ internal sealed unsafe class TemporalAa : IUpscaler
             ref var table = ref _device.PInvoke;
             var handle = _device.Handle;
             _module = CreateModule(shader);
+            _halfModule = CreateModule(halfShader);
             _sharpenModule = CreateModule(sharpenShader);
 
             // 0 to 5: the Scene Target, depth, motion and material targets and the history read, loaded; 6 to 8: the
@@ -154,6 +160,7 @@ internal sealed unsafe class TemporalAa : IUpscaler
             }
 
             _pipeline = CreatePipeline(_module, cache);
+            _halfPipeline = CreatePipeline(_halfModule, cache);
             _sharpenPipeline = CreatePipeline(_sharpenModule, cache);
         }
         catch
@@ -162,6 +169,9 @@ internal sealed unsafe class TemporalAa : IUpscaler
             throw;
         }
     }
+
+    // For tests: whether a View at exactly 50% takes the resolve every other Render Scale does, a thread a pixel.
+    internal bool PerPixel { get; set; }
 
     // TAA's resolve takes no extra mip bias: log2(render / output) keeps the mips the output would pick.
     public float MipBiasOffset => 0f;
@@ -296,11 +306,13 @@ internal sealed unsafe class TemporalAa : IUpscaler
         var handle = _device.Handle;
         DestroyHistory();
         table.vkDestroyPipeline.Invoke(handle, _pipeline, null);
+        table.vkDestroyPipeline.Invoke(handle, _halfPipeline, null);
         table.vkDestroyPipeline.Invoke(handle, _sharpenPipeline, null);
         table.vkDestroyDescriptorPool.Invoke(handle, _pool, null);
         table.vkDestroyPipelineLayout.Invoke(handle, _layout, null);
         table.vkDestroyDescriptorSetLayout.Invoke(handle, _setLayout, null);
         table.vkDestroyShaderModule.Invoke(handle, _module, null);
+        table.vkDestroyShaderModule.Invoke(handle, _halfModule, null);
         table.vkDestroyShaderModule.Invoke(handle, _sharpenModule, null);
     }
 
@@ -361,7 +373,6 @@ internal sealed unsafe class TemporalAa : IUpscaler
         var ratio = !restart && _recordedExposure > 0f ? exposure / _recordedExposure : 1f;
         var parity = _parity ^ 1;
         var set = _sets[parity];
-        table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _pipeline);
         table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Compute, _layout, 0, 1, &set, 0, null);
         for (var i = 0; i < views.Length; i++)
         {
@@ -393,8 +404,13 @@ internal sealed unsafe class TemporalAa : IUpscaler
                 Barrier(commands);
             }
 
+            // At exactly 50% a thread takes a block of 2 x 2 pixels. In a Frame whose jitter shifts the blocks, one more
+            // covers the area.
+            var half = !PerPixel && size.X == input.Z * 2 && size.Y == input.W * 2;
+            var threads = half ? new int2(input.Z + 1, input.W + 1) : size;
+            table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, half ? _halfPipeline : _pipeline);
             table.vkCmdPushConstants.Invoke(commands, _layout, VkShaderStageFlags.ComputeBit, 0, sizeof(Push), &push);
-            table.vkCmdDispatch.Invoke(commands, (size.X + 7) / 8, (size.Y + 7) / 8, 1);
+            table.vkCmdDispatch.Invoke(commands, (threads.X + 7) / 8, (threads.Y + 7) / 8, 1);
         }
 
         for (var v = 0; v < _areas.Length; v++)
