@@ -10,6 +10,11 @@ namespace CaelithasEngine.Rendering.Views;
 // threads start with the first finish.
 internal sealed class ImpostorWorkers : TaskScheduler, IDisposable
 {
+    // Threads a quick finish runs on at most. Quick ones come while the near forest still generates, and even at the lowest
+    // priority they share its cores: on 8 cores with 16 threads the forest is Visible at 2.1 s with 4 and at 2.2 to 2.5 s
+    // with 14, against 2.0 s without quick ones (#395).
+    private const int QuickThreads = 4;
+
     [ThreadStatic]
     private static ImpostorWorkers? s_current;
 
@@ -28,10 +33,14 @@ internal sealed class ImpostorWorkers : TaskScheduler, IDisposable
         _priority = pool.Priority >= ThreadPriority.Normal ? pool.Priority : ThreadPriority.Lowest;
         _threads = new Thread[threads];
         Options = new ParallelOptions { TaskScheduler = this, MaxDegreeOfParallelism = threads, CancellationToken = _stop.Token };
+        QuickOptions = new ParallelOptions { TaskScheduler = this, MaxDegreeOfParallelism = Math.Min(threads, QuickThreads), CancellationToken = _stop.Token };
     }
 
     // For the loops of a finish running here: they stop at the next row after Stop.
     public ParallelOptions Options { get; }
+
+    // The same for a quick finish.
+    public ParallelOptions QuickOptions { get; }
 
     public override int MaximumConcurrencyLevel => _threads.Length;
 

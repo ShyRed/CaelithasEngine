@@ -166,8 +166,8 @@ public sealed class Material
 
     /// <summary>
     /// Whether its textures are a Ladder's coarse rung, such as a material Generator's maps at 64² before its 1024² ones
-    /// (docs/design/progressive-content.md): it draws, but no Impostor bakes from a mesh that uses it, so nothing made
-    /// from a coarse rung is cached. Swap the fine material in with <see cref="Views.Mesh.SetMaterials"/>. False by default.
+    /// (docs/design/progressive-content.md): it draws, but a mesh that uses it bakes only a small, quick Impostor, which is
+    /// never cached and gives way to the full one, baked once the fine material is there. Swap the fine material in with <see cref="Views.Mesh.SetMaterials"/>. False by default.
     /// </summary>
     public bool Coarse { get; init; }
 }

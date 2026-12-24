@@ -15,7 +15,8 @@ using Microsoft.Extensions.Logging;
 
 namespace CaelithasEngine.Rendering.Views;
 
-// Where a mesh's Impostor stands. Only Ready draws; until then its last mesh level draws at every size.
+// Where a mesh's full Impostor stands. Until it is Ready its quick one draws (QuickState), or before that its last mesh
+// level at every size.
 internal enum ImpostorState
 {
     None,
@@ -27,6 +28,39 @@ internal enum ImpostorState
     Uploading,
     Ready,
     Failed,
+}
+
+// Where a mesh's quick Impostor stands, the small one that draws until the full one is Ready (docs/design/impostors.md,
+// "Quick"). Done: it draws, failed, or the full one came first.
+internal enum QuickState
+{
+    None,
+    Baking,
+    Uploading,
+    Done,
+}
+
+// A bake that holds the strip: what it draws, and how far it is. Owned by the main thread but for Copied, which the
+// worker sets once it has copied the atlas out, so the strip is free for the next bake while it finishes this one.
+internal sealed class ImpostorBake(Mesh mesh, ImpostorRequest request, Material[] materials, bool quick)
+{
+    public Mesh Mesh { get; } = mesh;
+
+    public ImpostorRequest Request { get; } = request;
+
+    // The mesh's materials when the bake began, one per Submesh, whatever is swapped in meanwhile.
+    public Material[] Materials { get; } = materials;
+
+    public bool Quick { get; } = quick;
+
+    // The next row of frames to draw, and the baker's recorded Frame of the last.
+    public int NextRow { get; set; }
+
+    public long LastRowFrame { get; set; }
+
+    public bool Finishing { get; set; }
+
+    public volatile bool Copied;
 }
 
 // A mesh's Impostor: what to bake it from, and how far it has come. Owned by the main thread; the worker gets only
@@ -47,24 +81,26 @@ internal sealed class MeshImpostor(ImpostorRequest request, DetailLevel source)
 
     public AssetCacheKey Key { get; set; }
 
-    public Texture? Albedo { get; set; }
-
-    public Texture? NormalDepth { get; set; }
-
-    // The atlases as a material: base colour the albedo, normal the normal and depth, the factors Level 0's.
+    // The atlases it draws as a material: base colour the albedo, normal the normal and depth, the factors Level 0's. The
+    // quick ones, then the full ones.
     public Material? Material { get; set; }
+
+    // The same for atlases still on their way to the GPU, which replace Material once both are whole.
+    public Material? Arriving { get; set; }
+
+    public QuickState Quick { get; set; }
+
+    // The quick bake's finish, and the materials it draws while its rows are being recorded.
+    public Task<ImpostorProbe>? QuickWork { get; set; }
+
+    public Material[] QuickBaked { get; set; } = [];
 
     // The mesh's materials when its probe began: the key hashes them and the bake draws them, so a swap meanwhile
     // (Mesh.SetMaterials) never bakes other materials under that key.
     public Material[] Baked { get; set; } = [];
 
-    // The mesh row's word once Ready (ImpostorFrames.Word), else 0.
+    // The mesh row's word for the atlases in Material (ImpostorFrames.Word), or 0 before the first.
     public uint Word { get; set; }
-
-    // The next row of frames to draw, and the baker's recorded Frame of the last.
-    public int NextRow { get; set; }
-
-    public long LastRowFrame { get; set; }
 }
 
 // What a probe or a finish hands back: the cache key and the atlas, or none to bake.
@@ -76,7 +112,8 @@ internal sealed record ImpostorProbe(AssetCacheKey Key, ImpostorAtlasLevels? Atl
 // the cull pass draws one row of frames per Frame into a strip at twice the atlas's resolution and halves it into a
 // host-visible copy of the atlas (impostor-bake.slang, impostor-resolve.slang). When every row has finished, a worker
 // dilates, mips and encodes it (ImpostorAtlas) and writes the cache; then its two textures stream in like any other,
-// and the mesh draws its Impostor once both are whole.
+// and the mesh draws its Impostor once both are whole. A mesh whose full bake has to wait, for its fine materials or for
+// other meshes', first gets a quick one: the same bake into a small atlas from the materials it has, never cached.
 internal sealed unsafe partial class ImpostorBaker : IDisposable
 {
     public static readonly ShaderRequest BakeShader = new("engine/shaders/impostor-bake.slang", "bakeVertex", "bakeFragment");
@@ -85,6 +122,9 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
 
     // Rows of frames drawn per Frame: a row is one strip, about 0.25 ms on the RTX 5090 for a 20,000-triangle Level 0.
     public const int RowsPerFrame = 1;
+
+    // How many times smaller across a quick atlas is than the full one: 512 texels for the default 2048.
+    private const int QuickDivisor = 4;
 
     private const VkShaderStageFlags GraphicsStages = VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit;
     // UNorm, not SRGB: impostor-bake.slang encodes sRGB itself. llvmpipe's own conversion on an sRGB store rounds some
@@ -112,11 +152,14 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
     private readonly VkPipeline _resolvePipeline;
     private readonly VkDescriptorPool _pool;
     private readonly VkDescriptorSet _resolveSet;
-    private Mesh? _current;
 
-    // The mesh whose bake holds the strip: from StartBake until its rows are no longer in flight and its worker has
-    // copied the atlas out. No other bake starts meanwhile.
-    private Mesh? _stripOwner;
+    // The bake that holds the strip: from StartBake until its rows are no longer in flight and its worker has copied the
+    // atlas out, whatever becomes of its mesh. No other bake starts meanwhile.
+    private ImpostorBake? _bake;
+
+    // The last finish of each kind: one full and one quick finish run at a time, as each takes many cores.
+    private Task _fullFinish = Task.CompletedTask;
+    private Task _quickFinish = Task.CompletedTask;
     private Strip _strip;
     private long _recorded;
     private int _created;
@@ -192,8 +235,10 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
         }
     }
 
-    // How many bakes ran on the GPU, for tests that check a cached atlas skips the bake.
+    // How many full bakes ran on the GPU, for tests that check a cached atlas skips the bake, and how many quick ones.
     internal int GpuBakes { get; private set; }
+
+    internal int QuickBakes { get; private set; }
 
     // The Frame ViewPass prepares: a mesh's wanted size counts only if a View wanted it in this one.
     internal long Frame { get; set; }
@@ -213,53 +258,35 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
         }
     }
 
-    // Before the Frame acquires its image, on the main thread: moves each pending Impostor on by at most one step. The
-    // strip goes to the queued mesh a View wants most: its largest projected size, then its instances (ViewPass's
-    // PrepareBakeOrder), so the trees nearest their Impostor's switch bake first.
+    // Before the Frame acquires its image, on the main thread: moves the bake in the strip and each pending Impostor on by
+    // at most one step. A free strip goes to a quick bake before any full one, and of each kind to the mesh a View wants
+    // most: its largest projected size, then its instances (ViewPass's PrepareBakeOrder), so the trees nearest their
+    // Impostor's switch bake first.
     public void Update()
     {
-        var next = _stripOwner is null && !Hold ? NextBake() : null;
+        UpdateStrip();
+        if (_bake is null && !Hold)
+        {
+            StartNext();
+        }
+
         for (var i = _pending.Count - 1; i >= 0; i--)
         {
             var mesh = _pending[i];
             var impostor = mesh.Impostor!;
             if (mesh.IsDisposed)
             {
-                // A bake in progress stops; the strip goes once no Frame in flight draws into it and no worker reads it.
-                if (_current == mesh)
-                {
-                    _current = null;
-                }
-
-                var stripBusy = impostor.State switch
-                {
-                    ImpostorState.Baking => _recorded - impostor.LastRowFrame < Swapchain.FramesInFlight,
-                    ImpostorState.Finishing => !impostor.Work!.IsCompleted,
-                    _ => false,
-                };
-                if (stripBusy)
-                {
-                    continue;
-                }
-
+                // Its bake lets go of the strip by itself (UpdateStrip), and nobody takes what a worker still makes of it.
                 impostor.State = ImpostorState.Failed;
-                if (_stripOwner == mesh)
-                {
-                    _stripOwner = null;
-                    ReleaseStrip();
-                }
-
                 _pending.RemoveAt(i);
                 continue;
             }
 
+            UpdateQuick(impostor);
             switch (impostor.State)
             {
                 case ImpostorState.WaitingForMaterials when mesh.IsResident && TexturesWhole(mesh):
-                    impostor.Baked = [.. mesh.MaterialSlots];
-                    var inputs = Inputs(mesh);
-                    impostor.Work = Task.Run(() => Probe(inputs, _cache));
-                    impostor.State = ImpostorState.Probing;
+                    StartProbe(mesh);
                     break;
                 case ImpostorState.Probing when impostor.Work!.IsCompleted:
                     var probe = impostor.Work.Result;
@@ -275,17 +302,9 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
                     }
 
                     break;
-                case ImpostorState.Queued when mesh == next && _stripOwner is null:
-                    StartBake(mesh);
-                    break;
-                case ImpostorState.Baking when impostor.NextRow >= impostor.Request.Views && _recorded - impostor.LastRowFrame >= Swapchain.FramesInFlight:
-                    FinishBake(impostor);
-                    break;
                 case ImpostorState.Finishing when impostor.Work!.IsCompleted:
                     var finished = impostor.Work.Result;
                     impostor.Work = null;
-                    _stripOwner = null;
-                    ReleaseStrip();
                     if (finished.Atlas is null)
                     {
                         LogBakeFailed(_logger, finished.Problem ?? "no atlas");
@@ -297,74 +316,225 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
                     }
 
                     break;
-                case ImpostorState.Uploading when impostor.Albedo!.ResidentLevel == 0 && impostor.NormalDepth!.ResidentLevel == 0:
-                    impostor.Word = ImpostorFrames.Word(impostor.Request);
+                case ImpostorState.Uploading when Whole(impostor.Arriving!):
+                    Draw(impostor, impostor.Request);
                     impostor.State = ImpostorState.Ready;
                     break;
             }
 
-            if (impostor.State is ImpostorState.Ready or ImpostorState.Failed)
+            // A quick one still on its way draws even when the full bake failed.
+            if (impostor.State == ImpostorState.Ready
+                || (impostor.State == ImpostorState.Failed && impostor.Quick is QuickState.None or QuickState.Done))
             {
                 _pending.RemoveAt(i);
             }
         }
+
+        if (_bake is null)
+        {
+            ReleaseStrip();
+        }
     }
 
-    // The queued mesh to bake next: the largest wanted projected size, then the most instances, then the first queued.
-    private Mesh? NextBake()
+    // Whether nobody takes what a bake makes any more: its mesh is gone, or the full atlas came from the cache first.
+    private static bool Abandoned(ImpostorBake bake) =>
+        bake.Mesh.IsDisposed || (bake.Quick && bake.Mesh.Impostor!.Quick != QuickState.Baking);
+
+    private void StartProbe(Mesh mesh)
     {
-        Mesh? best = null;
-        var bestSize = 0f;
-        var bestCount = 0;
+        var impostor = mesh.Impostor!;
+        impostor.Baked = [.. mesh.MaterialSlots];
+        var inputs = Inputs(mesh);
+        impostor.Work = Task.Run(() => Probe(inputs, _cache));
+        impostor.State = ImpostorState.Probing;
+    }
+
+    // Moves the bake in the strip on: its finish starts once every row is on the host, and the strip is free again once
+    // the worker has copied the atlas out, or the bake is abandoned and no Frame in flight draws into it.
+    private void UpdateStrip()
+    {
+        if (_bake is not { } bake)
+        {
+            return;
+        }
+
+        if (!bake.Finishing)
+        {
+            if (_recorded - bake.LastRowFrame < Swapchain.FramesInFlight)
+            {
+                return;
+            }
+
+            if (!Abandoned(bake))
+            {
+                if (bake.NextRow >= bake.Request.Views)
+                {
+                    FinishBake(bake);
+                }
+
+                return;
+            }
+        }
+        else if (!bake.Copied)
+        {
+            return;
+        }
+
+        _bake = null;
+    }
+
+    // Moves a mesh's quick Impostor on, from its finish to its textures being whole.
+    private void UpdateQuick(MeshImpostor impostor)
+    {
+        if (impostor.Quick == QuickState.Baking && impostor.QuickWork is { IsCompleted: true } work)
+        {
+            impostor.QuickWork = null;
+            var finished = work.Result;
+            if (finished.Atlas is null)
+            {
+                LogQuickFailed(_logger, finished.Problem ?? "no atlas");
+                impostor.Quick = QuickState.Done;
+            }
+            else
+            {
+                impostor.Arriving = AtlasMaterial(impostor.Source, impostor.QuickBaked, finished.Atlas);
+                impostor.Quick = QuickState.Uploading;
+            }
+
+            impostor.QuickBaked = [];
+        }
+        else if (impostor.Quick == QuickState.Uploading && Whole(impostor.Arriving!))
+        {
+            Draw(impostor, QuickRequest(impostor.Request));
+            impostor.Quick = QuickState.Done;
+        }
+    }
+
+    // The atlases that arrived draw from this Frame on.
+    private static void Draw(MeshImpostor impostor, in ImpostorRequest request)
+    {
+        impostor.Material = impostor.Arriving;
+        impostor.Arriving = null;
+        impostor.Word = ImpostorFrames.Word(request);
+    }
+
+    // Gives the free strip to the next bake: the quick one wanted most, and with none wanted or finishing, the full one.
+    private void StartNext()
+    {
+        var queued = 0;
         foreach (var mesh in _pending)
         {
-            if (mesh.Impostor!.State != ImpostorState.Queued || mesh.IsDisposed)
+            queued += mesh.Impostor!.State == ImpostorState.Queued && !mesh.IsDisposed ? 1 : 0;
+        }
+
+        // A lone mesh with fine materials needs no quick one: its full bake starts now. With others about, of whatever
+        // state, it waits: quick bakes go first.
+        var waits = queued > 1 || !_fullFinish.IsCompleted;
+        foreach (var mesh in _pending)
+        {
+            waits = waits || (!mesh.IsDisposed && WantsQuick(mesh, waits: false));
+        }
+
+        Mesh? quick = null, full = null;
+        foreach (var mesh in _pending)
+        {
+            if (mesh.IsDisposed)
             {
                 continue;
             }
 
-            var size = mesh.BakeFrame == Frame ? mesh.WantedSize : 0;
-            var count = mesh.BakeFrame == Frame ? mesh.WantedCount : 0;
-            if (best is null || size > bestSize || (size == bestSize && count > bestCount))
+            if (WantsQuick(mesh, waits))
             {
-                (best, bestSize, bestCount) = (mesh, size, count);
+                quick = MoreWanted(mesh, quick);
+            }
+            else if (mesh.Impostor!.State == ImpostorState.Queued)
+            {
+                full = MoreWanted(mesh, full);
             }
         }
 
-        return best;
+        if (quick is not null)
+        {
+            if (_quickFinish.IsCompleted)
+            {
+                var impostor = quick.Impostor!;
+                impostor.QuickBaked = impostor.State == ImpostorState.Queued ? impostor.Baked : [.. quick.MaterialSlots];
+                impostor.Quick = QuickState.Baking;
+                QuickBakes++;
+                StartBake(new ImpostorBake(quick, QuickRequest(impostor.Request), impostor.QuickBaked, quick: true));
+            }
+        }
+        else if (full is not null && _quickFinish.IsCompleted && _fullFinish.IsCompleted)
+        {
+            var impostor = full.Impostor!;
+            impostor.State = ImpostorState.Baking;
+            GpuBakes++;
+            StartBake(new ImpostorBake(full, impostor.Request, impostor.Baked, quick: false));
+        }
     }
+
+    // Whether a mesh's quick bake can start and is worth it: its full one has to wait, for the fine materials or, with
+    // waits, for other meshes' bakes.
+    private static bool WantsQuick(Mesh mesh, bool waits)
+    {
+        var impostor = mesh.Impostor!;
+        if (impostor.Quick != QuickState.None || !HasQuick(impostor.Request))
+        {
+            return false;
+        }
+
+        return impostor.State switch
+        {
+            ImpostorState.WaitingForMaterials => mesh.IsResident && AnyCoarse(mesh) && TexturesWhole(mesh, coarse: true),
+            ImpostorState.Queued => waits,
+            _ => false,
+        };
+    }
+
+    // The mesh a View wants more: the larger wanted projected size, then the more instances, then the first queued.
+    private Mesh MoreWanted(Mesh mesh, Mesh? best)
+    {
+        if (best is null)
+        {
+            return mesh;
+        }
+
+        var (size, count) = mesh.BakeFrame == Frame ? (mesh.WantedSize, mesh.WantedCount) : (0f, 0);
+        var (bestSize, bestCount) = best.BakeFrame == Frame ? (best.WantedSize, best.WantedCount) : (0f, 0);
+        return size > bestSize || (size == bestSize && count > bestCount) ? mesh : best;
+    }
+
+    // The quick bake's request: a quarter of the side, a sixteenth of the texels to encode.
+    private static ImpostorRequest QuickRequest(in ImpostorRequest request) => request with { AtlasSize = request.AtlasSize / QuickDivisor };
+
+    // Whether an atlas that small is still one the renderer bakes (Mesh.Bakeable).
+    private static bool HasQuick(in ImpostorRequest request) =>
+        request.AtlasSize / QuickDivisor >= 64 && request.AtlasSize / QuickDivisor / request.Views >= 4;
 
     // In the cull pass, before any cull: the current bake's next rows of frames, each resolved into the atlas copy.
     [HotPath]
     public void Record(VkCommandBuffer commands, int slot)
     {
         _recorded++;
-        var mesh = _current;
-        if (mesh is null || mesh.IsDisposed)
-        {
-            return;
-        }
-
-        var impostor = mesh.Impostor!;
-        if (impostor.State != ImpostorState.Baking || impostor.NextRow >= impostor.Request.Views)
+        if (_bake is not { } bake || Abandoned(bake) || bake.NextRow >= bake.Request.Views)
         {
             return;
         }
 
         ref var table = ref _device.PInvoke;
-        if (impostor.NextRow == 0)
+        if (bake.NextRow == 0)
         {
             // The atlas copy starts empty: the border past the last whole frame is never drawn.
-            table.vkCmdFillBuffer.Invoke(commands, _strip.Buffer, default, (Brutal.ByteSize64)_strip.Bytes, 0);
+            table.vkCmdFillBuffer.Invoke(commands, _strip.Buffer, default, (Brutal.ByteSize64)AtlasBytes(bake.Request), 0);
             GpuArena.Barrier(_device, commands, VkPipelineStageFlags2.AllTransferBit, VkAccessFlags2.TransferWriteBit, VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageWriteBit);
         }
 
-        for (var r = 0; r < RowsPerFrame && impostor.NextRow < impostor.Request.Views; r++)
+        for (var r = 0; r < RowsPerFrame && bake.NextRow < bake.Request.Views; r++)
         {
-            RecordRow(commands, slot, mesh, impostor, impostor.NextRow++);
+            RecordRow(commands, slot, bake, bake.NextRow++);
         }
 
-        impostor.LastRowFrame = _recorded;
+        bake.LastRowFrame = _recorded;
 
         // The rows to the host, which reads them once this Frame's fence has passed.
         GpuArena.Barrier(_device, commands, VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageWriteBit, VkPipelineStageFlags2.HostBit, VkAccessFlags2.HostReadBit);
@@ -385,6 +555,8 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
             mesh.Impostor!.Work?.Wait();
         }
 
+        _fullFinish.Wait();
+        _quickFinish.Wait();
         _workers.Dispose();
 
         DestroyStrip();
@@ -404,19 +576,39 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
         table.vkDestroyShaderModule.Invoke(handle, _bakeModule, null);
     }
 
-    // What the bake samples must be whole on the GPU: each Submesh material's base colour and normal at level 0.
-    private static bool TexturesWhole(Mesh mesh)
+    private static bool AnyCoarse(Mesh mesh)
     {
         foreach (var material in mesh.MaterialSlots)
         {
-            // Nothing made from a coarse rung is baked or cached (ADR 0031): wait for the fine material's swap.
-            if (material.Coarse || !Whole(material.BaseColorTexture) || !Whole(material.NormalTexture))
+            if (material.Coarse)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // What the bake samples must be whole on the GPU: each Submesh material's base colour and normal at level 0. coarse:
+    // whether a coarse rung's will do, as for a quick bake.
+    private static bool TexturesWhole(Mesh mesh, bool coarse = false)
+    {
+        foreach (var material in mesh.MaterialSlots)
+        {
+            // Nothing made from a coarse rung is cached: the full bake waits for the fine material's swap.
+            if ((material.Coarse && !coarse) || !Whole(material))
             {
                 return false;
             }
         }
 
         return true;
+    }
+
+    // Whether a material's base colour and normal textures are on the GPU at level 0.
+    private static bool Whole(Material material)
+    {
+        return Whole(material.BaseColorTexture) && Whole(material.NormalTexture);
 
         static bool Whole(MaterialTexture slot) => !slot.Exists || slot.Current is { ResidentLevel: 0 };
     }
@@ -480,44 +672,65 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
         }
     }
 
-    private void StartBake(Mesh mesh)
+    private void StartBake(ImpostorBake bake)
     {
-        var impostor = mesh.Impostor!;
-        var request = impostor.Request;
-        var cell = ImpostorFrames.CellSize(request);
-        CreateStrip(request.Views * cell * 2, cell * 2, request.AtlasSize);
-        impostor.NextRow = 0;
-        impostor.State = ImpostorState.Baking;
-        _current = mesh;
-        _stripOwner = mesh;
-        GpuBakes++;
+        var cell = ImpostorFrames.CellSize(bake.Request);
+        EnsureStrip(bake.Request.Views * cell * 2, cell * 2, AtlasBytes(bake.Request));
+        bake.LastRowFrame = _recorded;
+        _bake = bake;
     }
 
-    // Every row is on the host: a worker copies the atlas out of the strip, which stays until it is done, finishes it
-    // and writes the cache.
-    private void FinishBake(MeshImpostor impostor)
+    // Every row is on the host: a worker copies the atlas out of the strip and finishes it. Only a full one is cached.
+    private void FinishBake(ImpostorBake bake)
     {
-        GpuDevice.Check(_gpu.Allocator.InvalidateAllocation(_strip.Memory, (Brutal.ByteSize)0, (Brutal.ByteSize)(nuint)_strip.Bytes), "vmaInvalidateAllocation");
-        var request = impostor.Request;
+        GpuDevice.Check(_gpu.Allocator.InvalidateAllocation(_strip.Memory, (Brutal.ByteSize)0, (Brutal.ByteSize)(nuint)AtlasBytes(bake.Request)), "vmaInvalidateAllocation");
+        var impostor = bake.Mesh.Impostor!;
         var mapped = (nint)_strip.Mapped;
         var key = impostor.Key;
         var cache = _cache;
-        var options = _workers.Options;
-        impostor.Work = _workers.Run(() => Finish(mapped, request, key, cache, options));
-        impostor.State = ImpostorState.Finishing;
-        _current = null;
+        var options = bake.Quick ? _workers.QuickOptions : _workers.Options;
+        var work = _workers.Run(() => Finish(bake, mapped, key, cache, options));
+        bake.Finishing = true;
+        if (bake.Quick)
+        {
+            impostor.QuickWork = work;
+            _quickFinish = work;
+        }
+        else
+        {
+            impostor.Work = work;
+            _fullFinish = work;
+            impostor.State = ImpostorState.Finishing;
+        }
     }
 
-    private static ImpostorProbe Finish(nint mapped, ImpostorRequest request, AssetCacheKey key, AssetCache cache, ParallelOptions options)
+    // Both atlases as RGBA8, as the strip's host copy holds them.
+    private static long AtlasBytes(in ImpostorRequest request) => 2L * request.AtlasSize * request.AtlasSize * 4;
+
+    private static ImpostorProbe Finish(ImpostorBake bake, nint mapped, AssetCacheKey key, AssetCache cache, ParallelOptions options)
     {
         try
         {
-            var bytes = request.AtlasSize * request.AtlasSize * 4;
-            var albedo = new ReadOnlySpan<byte>((byte*)mapped, bytes).ToArray();
-            var normal = new ReadOnlySpan<byte>((byte*)mapped + bytes, bytes).ToArray();
+            var request = bake.Request;
+            var bytes = (int)(AtlasBytes(request) / 2);
+            byte[] albedo, normal;
+            try
+            {
+                albedo = new ReadOnlySpan<byte>((byte*)mapped, bytes).ToArray();
+                normal = new ReadOnlySpan<byte>((byte*)mapped + bytes, bytes).ToArray();
+            }
+            finally
+            {
+                bake.Copied = true;
+            }
+
             var (a, n) = ImpostorAtlas.FinishRgba(albedo, normal, request.AtlasSize, ImpostorFrames.CellSize(request), request.Views, options);
             var atlas = ImpostorAtlas.Encode(request.AtlasSize, a, n, options);
-            cache.Write(key, ImpostorAtlas.Write(atlas));
+            if (!bake.Quick)
+            {
+                cache.Write(key, ImpostorAtlas.Write(atlas));
+            }
+
             return new ImpostorProbe(key, atlas);
         }
         catch (OperationCanceledException)
@@ -525,39 +738,45 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
             // The baker is being disposed, and nobody takes the atlas.
             return new ImpostorProbe(key, null);
         }
-        catch (InvalidOperationException e)
+        catch (Exception e) when (e is AggregateException or InvalidOperationException or IOException)
         {
-            return new ImpostorProbe(key, null, e.Message);
-        }
-        catch (IOException e)
-        {
+            // AggregateException: what a loop's body threw.
             return new ImpostorProbe(key, null, e.Message);
         }
     }
 
-    // The atlas's two textures stream in; the material names them with Level 0's mean factors.
+    // The full atlas is on its way. A quick one that does not draw yet never will: its bake is abandoned.
     private void Arrive(Mesh mesh, ImpostorAtlasLevels atlas)
     {
         var impostor = mesh.Impostor!;
+        impostor.Arriving = AtlasMaterial(impostor.Source, impostor.Baked, atlas);
+        impostor.Quick = QuickState.Done;
+        impostor.QuickWork = null;
+        impostor.QuickBaked = [];
+        impostor.State = ImpostorState.Uploading;
+    }
+
+    // The atlas's two textures stream in; the material names them with Level 0's mean factors.
+    private Material AtlasMaterial(DetailLevel source, Material[] baked, ImpostorAtlasLevels atlas)
+    {
         var side = atlas.Side;
         var name = ++_created;
-        impostor.Albedo = TextureLoader.FromLevels(AssetName.Parse($"generated/impostor-{name}-albedo.ktx2"), Ktx2Format.Bc7Srgb, side, side, atlas.Albedo);
-        impostor.NormalDepth = TextureLoader.FromLevels(AssetName.Parse($"generated/impostor-{name}-normal.ktx2"), Ktx2Format.Bc7Unorm, side, side, atlas.NormalDepth);
-        _streaming.Arrive(impostor.Albedo);
-        _streaming.Arrive(impostor.NormalDepth);
-        var (metallic, roughness) = MeanFactors(impostor.Source, impostor.Baked);
-        impostor.Material = new Material
+        var albedo = TextureLoader.FromLevels(AssetName.Parse($"generated/impostor-{name}-albedo.ktx2"), Ktx2Format.Bc7Srgb, side, side, atlas.Albedo);
+        var normalDepth = TextureLoader.FromLevels(AssetName.Parse($"generated/impostor-{name}-normal.ktx2"), Ktx2Format.Bc7Unorm, side, side, atlas.NormalDepth);
+        _streaming.Arrive(albedo);
+        _streaming.Arrive(normalDepth);
+        var (metallic, roughness) = MeanFactors(source, baked);
+        return new Material
         {
-            BaseColorTexture = impostor.Albedo,
-            NormalTexture = impostor.NormalDepth,
+            BaseColorTexture = albedo,
+            NormalTexture = normalDepth,
             AlphaMode = AlphaMode.Mask,
             AlphaCutoff = ImpostorAtlas.Threshold,
             Metallic = metallic,
             Roughness = roughness,
             // Its leaves shine through as the mesh's do; the atlas does not tell leaf from bark, so its bark does too.
-            Foliage = Array.Exists(impostor.Baked, static material => material.Foliage),
+            Foliage = Array.Exists(baked, static material => material.Foliage),
         };
-        impostor.State = ImpostorState.Uploading;
     }
 
     // The atlas keeps no metalness or roughness, so the Impostor takes one of each: Level 0's factors weighted by index
@@ -582,10 +801,11 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
 
     // One row of frames into the strip, then halved into the atlas copy.
     [HotPath]
-    private void RecordRow(VkCommandBuffer commands, int slot, Mesh mesh, MeshImpostor impostor, int row)
+    private void RecordRow(VkCommandBuffer commands, int slot, ImpostorBake bake, int row)
     {
         ref var table = ref _device.PInvoke;
-        var request = impostor.Request;
+        var mesh = bake.Mesh;
+        var request = bake.Request;
         var full = request.Layout == ImpostorLayout.Octahedral;
         var cell = ImpostorFrames.CellSize(request);
         var frame = cell * 2;
@@ -606,7 +826,7 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
         depth.ClearValue.DepthStencil.Depth = 1f;
         var rendering = new VkRenderingInfo
         {
-            RenderArea = new VkRect2D { Extent = new VkExtent2D(_strip.Width, _strip.Height) },
+            RenderArea = new VkRect2D { Extent = new VkExtent2D(request.Views * frame, frame) },
             LayerCount = 1,
             ColorAttachmentCount = 2,
             ColorAttachments = colors,
@@ -623,7 +843,7 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
         var placement = mesh.Placement;
         var firstIndex = (placement.Start + mesh.VertexCount) * (MeshBuffer.UnitBytes / sizeof(uint));
         var sphere = mesh.Impostor!.Sphere;
-        var slots = mesh.Impostor.Baked;
+        var slots = bake.Materials;
         for (var column = 0; column < request.Views; column++)
         {
             var d = ImpostorFrames.Direction(column, row, request.Views, full);
@@ -697,15 +917,16 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
             SubresourceRange = new VkImageSubresourceRange { AspectMask = aspect, LevelCount = 1, LayerCount = 1 },
         };
 
-    // The strip's targets and the atlas copy, for one bake; kept for the next queued bake of the same size.
-    private void CreateStrip(int width, int height, int side)
+    // The strip's targets and the atlas copy, at least as large as a bake needs: kept for the next waiting bake, and a
+    // smaller one draws into their corner, so quick and full bakes in turn never make them anew.
+    private void EnsureStrip(int width, int height, long bytes)
     {
-        var bytes = 2L * side * side * 4;
-        if (_strip.Width == width && _strip.Height == height && _strip.Bytes == bytes)
+        if (_strip.Width >= width && _strip.Height >= height && _strip.Bytes >= bytes)
         {
             return;
         }
 
+        (width, height, bytes) = (Math.Max(width, _strip.Width), Math.Max(height, _strip.Height), Math.Max(bytes, _strip.Bytes));
         DestroyStrip();
         var (albedo, albedoMemory, albedoView) = CreateImage(AlbedoFormat, width, height, VkImageUsageFlags.ColorAttachmentBit | VkImageUsageFlags.SampledBit, VkImageAspectFlags.ColorBit);
         var (normal, normalMemory, normalView) = CreateImage(NormalFormat, width, height, VkImageUsageFlags.ColorAttachmentBit | VkImageUsageFlags.SampledBit, VkImageAspectFlags.ColorBit);
@@ -748,9 +969,14 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
         _device.PInvoke.vkUpdateDescriptorSets.Invoke(_device.Handle, 2, writes, 0, null);
     }
 
-    // With nothing left to bake, the strip goes; the worker has copied the atlas out by now.
+    // With no bake in the strip and nothing left that may need one, it goes; no worker reads it by now.
     private void ReleaseStrip()
     {
+        if (_strip.Bytes == 0)
+        {
+            return;
+        }
+
         foreach (var mesh in _pending)
         {
             if (mesh.Impostor!.State is ImpostorState.Queued or ImpostorState.Baking or ImpostorState.Probing or ImpostorState.WaitingForMaterials)
@@ -907,8 +1133,11 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "An Impostor bake failed, so its mesh keeps drawing its last Detail Level at every size: {Problem}")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "An Impostor bake failed, so its mesh keeps drawing its quick Impostor or its last Detail Level at every size: {Problem}")]
     private static partial void LogBakeFailed(ILogger logger, string problem);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A quick Impostor bake failed, so its mesh draws its last Detail Level at every size until the full one is done: {Problem}")]
+    private static partial void LogQuickFailed(ILogger logger, string problem);
 
     private sealed record BakeInputs(DetailLevel Level, ImpostorRequest Request, VertexKind Kind, byte[][] Materials);
 
