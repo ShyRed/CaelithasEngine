@@ -341,6 +341,9 @@ public sealed unsafe partial class Renderer : IDisposable
     // TAA's own resolve, the default upscaler, once TAA was first turned on.
     internal TemporalAa? TemporalAaResolve => _taa;
 
+    // The bloom pass, once an effect that has it was first drawn.
+    internal BloomPass? BloomPass => _bloom;
+
     /// <summary>
     /// How long the last Frame waited on the main thread at the swapchain: to begin, for its slot's earlier commands to
     /// finish and for the next image, and to submit and present, where a driver may block for the display (vsync with

@@ -186,20 +186,25 @@ public sealed class ExposureTests : IDisposable
         var settled = Settle(host, TimeSpan.FromSeconds(0.5));
         TestContext.Current.TestOutputHelper?.WriteLine($"{scene}: settled at EV100 {settled:F2}");
 
+        PngImage Shot(string path)
+        {
+            var shot = renderer.TakeScreenshot(path);
+            Eventually.Until(
+                () =>
+                {
+                    host.Client.RunFrame();
+                    return shot.IsFinished;
+                },
+                "the screenshot");
+            Assert.True(shot.IsWritten, shot.Failure);
+            return PngImage.Read(path);
+        }
+
         var path = folder.Combine("out", name + ".png");
-        var shot = renderer.TakeScreenshot(path);
-        Eventually.Until(
-            () =>
-            {
-                host.Client.RunFrame();
-                return shot.IsFinished;
-            },
-            "the screenshot");
-        Assert.True(shot.IsWritten, shot.Failure);
+        var png = Shot(path);
         Goldens.AssertMatches(path, Goldens.RendererOf(renderer.Timings.Report().Driver), name);
 
         // White, all three channels clipped, only in the sun's splat: a Gaussian of at most 2.5 px over a 17 px block.
-        var png = PngImage.Read(path);
         var clip = 250 * png.Max / 255;
         var (white, left, top, right, bottom) = (0, png.Width, png.Height, -1, -1);
         for (var y = 0; y < png.Height; y++)
@@ -215,6 +220,30 @@ public sealed class ExposureTests : IDisposable
 
         TestContext.Current.TestOutputHelper?.WriteLine($"{scene}: {white} white pixels in {right - left + 1} x {bottom - top + 1}");
         Assert.True(white == 0 || (scene == "sunrise" && right - left < 17 && bottom - top < 17), $"{white} white pixels from ({left}, {top}) to ({right}, {bottom}).");
+
+        // The bloom alone, at strength 1: its first two down steps, from 192 x 108 and 96 x 54, share their taps between
+        // texels, and the picture is the one where each texel takes its own.
+        if (scene == "sunrise")
+        {
+            var mixed = renderer.PostEffects;
+            renderer.PostEffects = mixed with { BloomStrength = 1 };
+            var shared = Shot(folder.Combine("out", name + "-shared.png"));
+            Assert.Equal(2, renderer.BloomPass!.SharedSteps);
+            renderer.BloomPass.Unshared = true;
+            var unshared = Shot(folder.Combine("out", name + "-unshared.png"));
+            Assert.Equal(0, renderer.BloomPass.SharedSteps);
+            renderer.BloomPass.Unshared = false;
+            renderer.PostEffects = mixed;
+            var most = 0;
+            for (var i = 0; i < 3 * png.Width * png.Height; i++)
+            {
+                var (x, y, c) = (i / 3 % png.Width, i / 3 / png.Width, i % 3);
+                most = Math.Max(most, Math.Abs(shared.Sample(x, y, c) - unshared.Sample(x, y, c)));
+            }
+
+            TestContext.Current.TestOutputHelper?.WriteLine($"{scene}: bloom with shared taps differs by at most {most} of {png.Max}");
+            Assert.True(most * 255 <= png.Max, $"Bloom with shared taps differs by up to {most} of {png.Max}.");
+        }
 
         Allocations.AssertNone(
             () =>
