@@ -13,15 +13,20 @@ internal interface ITeamWork : IStreamingWork
 //
 // - Team requests wait apart from the heap (_team), as one that may not start would otherwise hide what waits behind it.
 //   The better of the two, by band and priority, starts.
-// - Helpers aren't requests: the awake run says how many it wants (Asks), and a free thread joins.
+// - While none is awake, the next owner, a sleeper or a new request, goes ahead of all but the ground (OwnerGoesFirst):
+//   a chain of stages would otherwise queue behind a whole forest again and again. Helpers go by band and priority.
+// - Helpers aren't requests: the awake run says how many its loop has use for (Wants), and a free thread joins.
 // - An owner that gives way sleeps on its own signal, never on _lock, so it can't swallow a pulse meant for a thread that
 //   looks for work. A free thread wakes it when its turn comes, and it then holds a place again. A cancel or the
 //   scheduler's end wakes it at once.
 // - Threads: SpareThreads more than Threads exist once a team lane is used, so sleeping owners never use up the others.
 public sealed partial class StreamingScheduler
 {
-    // The most owners that sleep at once: a request more urgent than all of them then waits for the awake run to end.
-    internal const int SpareThreads = 2;
+    // The most owners that sleep for a more urgent request: one more urgent than all of them then waits for the awake run
+    // to end. The awake one can always sleep for the ground as well.
+    private const int UrgentSleepers = 2;
+
+    internal const int SpareThreads = UrgentSleepers + 1;
 
     private readonly List<TeamRun> _runs = [];
     private int[] _team = new int[8];
@@ -60,7 +65,9 @@ public sealed partial class StreamingScheduler
     internal bool TeamsMustLook => Volatile.Read(ref _heapCount) > 0 || Volatile.Read(ref _teamCount) > 0 || Volatile.Read(ref _sleeping) > 0
         || Volatile.Read(ref _held) || Volatile.Read(ref _stopping) || Volatile.Read(ref _runningTeam) > Volatile.Read(ref _teamLimit);
 
-    // The awake run's loop has this many chunks its owner needn't do itself: ask for as many helpers as the limit allows.
+    // The awake run's loop has this many chunks its owner needn't do itself: ask for as many helpers as the limit allows,
+    // until one finds nothing left to do. The count follows from what is there now, never from joins and leaves counted
+    // up, so a helper still on its way out of the last loop, or a limit that rises, can't leave the loop short.
     internal void AskForHelpers(TeamRun run, int chunks)
     {
         lock (_lock)
@@ -70,14 +77,17 @@ public sealed partial class StreamingScheduler
                 return;
             }
 
-            run.Asks = Math.Max(0, Math.Min(chunks, _teamLimit - 1) - run.Helpers);
+            run.Wants = chunks;
+            run.Ask++;
             var room = Math.Min(_teamLimit - _runningTeam, Math.Min(_active - _running, _active - _kept - _runningOther));
-            for (var i = Math.Min(run.Asks, room); i > 0; i--)
+            for (var i = Math.Min(Missing(run), room); i > 0; i--)
             {
                 Monitor.Pulse(_lock);
             }
         }
     }
+
+    private int Missing(TeamRun run) => Math.Min(run.Wants, _teamLimit - 1) - run.Helpers;
 
     // A helper at a chunk edge: true when it gives way. Its place is free from here on, so two helpers never leave for one
     // waiting request; the thread then looks for the best request itself.
@@ -91,11 +101,6 @@ public sealed partial class StreamingScheduler
             }
 
             HelperEnded(run);
-            if (_awake == run && !_stopping)
-            {
-                run.Asks++;
-            }
-
             return true;
         }
     }
@@ -122,7 +127,7 @@ public sealed partial class StreamingScheduler
                     PlaceEnded();
                     _runningTeam--;
                     _awake = null;
-                    run.Asks = 0;
+                    run.Wants = 0;
                     run.IsAsleep = true;
                     _sleeping++;
                     Monitor.PulseAll(_lock);
@@ -153,12 +158,12 @@ public sealed partial class StreamingScheduler
 
         if (_awake is { } awake)
         {
-            run = awake.Asks > 0 && !MoreUrgentWaits(awake) ? awake : null;
+            run = Missing(awake) > 0 && !MoreUrgentWaits(awake) ? awake : null;
         }
         else
         {
             run = BestSleeper();
-            if (_teamCount > 0 && BestTeamRequest() is var best && (run is null || Before(_team[best], run.Slot)))
+            if (_teamCount > 0 && _sleeping < SpareThreads && BestTeamRequest() is var best && (run is null || Before(_team[best], run.Slot)))
             {
                 run = null;
                 start = best;
@@ -170,8 +175,7 @@ public sealed partial class StreamingScheduler
             return false;
         }
 
-        // A sleeper stood aside for a kept lane or a more urgent run only, so it goes ahead of all else.
-        if (heapAt < 0 || Before(run?.Slot ?? _team[start], _heap[heapAt]) || (run is { IsAsleep: true } && !IsKept(_heap[heapAt])))
+        if (heapAt < 0 || Before(run?.Slot ?? _team[start], _heap[heapAt]) || OwnerGoesFirst(_heap[heapAt]))
         {
             return true;
         }
@@ -179,6 +183,12 @@ public sealed partial class StreamingScheduler
         (run, start) = (null, -1);
         return false;
     }
+
+    // Whether the next owner goes ahead of a request that ranks ahead of it. Never of the ground's band, whichever lane it
+    // came through: an owner sleeps for that (OwnerGivesWay), and would be woken and sleep again for ever. With a single
+    // thread a new run waits its turn, or placements would wait for a whole Bake.
+    private bool OwnerGoesFirst(int index) =>
+        _awake is null && _slots[index].Band < _keptBand && (_sleeping > 0 || _active - _kept > 1);
 
     private TeamRun? BestSleeper()
     {
@@ -211,9 +221,10 @@ public sealed partial class StreamingScheduler
         return best;
     }
 
-    // Under the lock: a thread joins or wakes the run.
-    private bool JoinOrWake(TeamRun run)
+    // Under the lock: a thread joins or wakes the run. ask is what a helper came for.
+    private bool JoinOrWake(TeamRun run, out int ask)
     {
+        ask = run.Ask;
         PlaceTaken();
         _runningTeam++;
         if (run.IsAsleep)
@@ -223,12 +234,11 @@ public sealed partial class StreamingScheduler
             return false;
         }
 
-        run.Asks--;
         run.Helpers++;
         return true;
     }
 
-    private void Help(TeamRun run)
+    private void Help(TeamRun run, int ask)
     {
         if (run.Help())
         {
@@ -238,6 +248,11 @@ public sealed partial class StreamingScheduler
         lock (_lock)
         {
             HelperEnded(run);
+            if (run.Ask == ask)
+            {
+                run.Wants = 0; // nothing left of the loop it came for
+            }
+
             Monitor.Pulse(_lock);
         }
     }
@@ -375,12 +390,12 @@ public sealed partial class StreamingScheduler
     // lane's, such as a Surface Chunk, when none of those runs at all: never in a pool that keeps threads for them.
     private bool OwnerGivesWay(TeamRun run)
     {
-        if (_sleeping >= SpareThreads || _awake != run)
+        if (_awake != run)
         {
             return false;
         }
 
-        if (_keptQueued > 0 && _running == _runningOther && IsFull && !IsFullWithoutOne && _keptBand > _slots[run.Slot].Band && run.Helpers == 0)
+        if (_sleeping < SpareThreads && _keptQueued > 0 && _running == _runningOther && IsFull && !IsFullWithoutOne && _keptBand > _slots[run.Slot].Band && run.Helpers == 0)
         {
             return true;
         }
@@ -389,7 +404,7 @@ public sealed partial class StreamingScheduler
     }
 
     // Whether the run is to stand aside for another one: its helpers leave, and its owner sleeps.
-    private bool MoreUrgentWaits(TeamRun run) => _sleeping < SpareThreads
+    private bool MoreUrgentWaits(TeamRun run) => _sleeping < UrgentSleepers
         && ((_teamCount > 0 && IsMoreUrgent(_team[BestTeamRequest()], run.Slot)) || (BestSleeper() is { } sleeper && IsMoreUrgent(sleeper.Slot, run.Slot)));
 
     private bool IsFullWithoutOne => _running - 1 >= _active && _running - _runningOther >= _kept;
@@ -448,7 +463,9 @@ internal sealed class TeamRun(StreamingScheduler scheduler, int slot)
     public int Slot { get; } = slot;
 
     // Under the scheduler's lock.
-    public int Asks { get; set; }
+    public int Wants { get; set; }
+
+    public int Ask { get; set; }
 
     public int Helpers { get; set; }
 
@@ -463,6 +480,9 @@ internal sealed class TeamRun(StreamingScheduler scheduler, int slot)
 
     /// <summary>The longest time the run went without a chunk edge or pause point.</summary>
     public TimeSpan LongestStretch => scheduler.Time.GetElapsedTime(0, Volatile.Read(ref _longest));
+
+    /// <summary>The work itself starts: what came before it, such as a wait while the pool was held, is no stretch.</summary>
+    public void Begin() => _edge = scheduler.Time.GetTimestamp();
 
     public void Signal() => _signal.Release();
 

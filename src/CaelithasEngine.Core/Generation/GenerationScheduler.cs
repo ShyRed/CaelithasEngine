@@ -65,12 +65,14 @@ public sealed record GenerationOptions
 
     /// <summary>Whether its runs may take several of the pool's threads (<see cref="GenContext.For"/>), for long work such as a
     /// body's Bake. One such run goes at a time over the whole pool, the most urgent, on up to
-    /// <see cref="GenerationPoolOptions.TeamThreads"/>, and it gives them back while work that ranks ahead waits.</summary>
+    /// <see cref="GenerationPoolOptions.TeamThreads"/>. It gives them back while work that ranks ahead waits, all but its
+    /// own thread, which goes ahead of everything but the ground.</summary>
     public bool Team { get; init; }
 
     /// <summary>
     /// The band a Ladder's coarse rungs run in (<see cref="GeneratorRequests{TRecipe,TOutput}.RequestLadder"/>), ahead of
-    /// <see cref="Band"/>'s fine requests; null for 50 above <see cref="Band"/>, between it and the next band. A game may
+    /// <see cref="Band"/>'s fine requests; null for 50 above <see cref="Band"/>, which from <see cref="GenerationBand.Bodies"/>
+    /// is already ahead of <see cref="GenerationBand.Placement"/>. A game may
     /// name a higher band, such as Ground for the coarse forms its nearest content needs at once. A priority set on a
     /// Ladder applies to every rung, so both bands' priorities must share a scale.
     /// </summary>

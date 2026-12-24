@@ -97,6 +97,99 @@ public sealed partial class GenerationSchedulerTests
         Assert.Equal(team, generator.MostInside);
     }
 
+    // The run's own thread leaves its place to the ground only while no Surface Chunk runs at all, and has it back before
+    // anything but the ground. It once stood aside for every waiting chunk and then queued behind a whole forest, so a
+    // Bake of 9 s took 41 s.
+    [Theory]
+    [InlineData(3, 1)]
+    [InlineData(1, 0)]
+    public void For_GroundAndPlacementWait_TheRunGoesOnBeforeThePlacement(int threads, int kept)
+    {
+        var generator = new LoopGenerator { IsStepped = true };
+        using var pool = Pool(threads, kept, team: 1);
+        using var scheduler = Team(pool);
+        using var assets = pool.AddLane(GenerationBand.Assets);
+        using var ground = pool.AddLane(GenerationBand.Ground);
+        using var placement = pool.AddLane(GenerationBand.Placement);
+        var (running, chunk, nextChunk, tree) = (new GatedWork(), new GatedWork(), new GatedWork(), new GatedWork());
+        var sink = new RecordingSink();
+        try
+        {
+            if (kept > 0)
+            {
+                assets.Enqueue(running, 1f);
+                ground.Enqueue(chunk, 1f);
+                Eventually.Until(() => running.HasStarted && chunk.HasStarted, "the other places are taken");
+            }
+
+            scheduler.Add(generator, sink).Request(Recipe(1), 1f, out _);
+            Eventually.Until(() => generator.Inside == 1, "a chunk of the run goes");
+            var chunks = generator.Chunks;
+
+            // A game's own Ground work ranks ahead of the chunk, but its lane is no kept one.
+            placement.Enqueue(new GatedWork(isOpen: true), 2f, GenerationBand.Ground);
+            ground.Enqueue(nextChunk, 1f);
+            placement.Enqueue(tree, 1f);
+            generator.Step();
+            if (kept == 0)
+            {
+                Eventually.Until(() => nextChunk.HasStarted, "the run stands aside for the ground");
+                nextChunk.Open();
+            }
+
+            Eventually.Until(() => generator.Chunks > chunks && generator.Inside == 1, "the run goes on");
+            Assert.False(tree.HasStarted, "the placement waits");
+        }
+        finally
+        {
+            Array.ForEach([running, chunk, nextChunk, tree], work => work.Open());
+            generator.Run();
+        }
+
+        Eventually.Until(() => Drain(scheduler, sink) == 1, "the run integrates");
+    }
+
+    // However many placements wait, one run goes on: the more urgent one that took over, the one that stood aside for it, and
+    // the next request of a chain, each with a place that the placements had asked for first.
+    [Fact]
+    public void For_PlacementsWait_OneRunAlwaysGoesOn()
+    {
+        var generator = new LoopGenerator { IsStepped = true };
+        using var pool = Pool(3, kept: 1, team: 1);
+        using var scheduler = Team(pool);
+        using var placement = pool.AddLane(GenerationBand.Placement);
+        GatedWork[] trees = [.. Enumerable.Range(0, 4).Select(_ => new GatedWork())];
+        var sink = new RecordingSink();
+        var queue = scheduler.Add(generator, sink);
+        try
+        {
+            queue.Request(Recipe(1), 1f, out var first);
+            Eventually.Until(() => generator.InsideOf(1) == 1, "the first run goes");
+            Array.ForEach(trees, tree => placement.Enqueue(tree, 1f));
+            Eventually.Until(() => trees[0].HasStarted, "the other place is taken");
+
+            queue.Request(Recipe(2), 2f, out var urgent);
+            generator.Step();
+            Eventually.Until(() => generator.InsideOf(2) == 1, "the more urgent run takes over");
+            queue.Withdraw(urgent);
+            generator.Step();
+            Eventually.Until(() => generator.InsideOf(1) == 1, "the first goes on");
+            queue.Request(Recipe(3), 1f, out _);
+            queue.Withdraw(first);
+            generator.Step();
+            Eventually.Until(() => generator.InsideOf(3) == 1, "the next one follows when it ends");
+            Assert.Equal(1, trees.Count(tree => tree.HasStarted));
+        }
+        finally
+        {
+            Array.ForEach(trees, tree => tree.Open());
+            generator.Run();
+        }
+
+        Eventually.Until(() => Drain(scheduler, sink) == 1, "the last one integrates");
+        Assert.Equal([3], sink.Seeds);
+    }
+
     // When a menu closes, a run falls back to play's share within a chunk (#291). A more urgent run takes over within a
     // chunk too, and the first goes on after it with the same bits.
     [Fact]
@@ -290,7 +383,9 @@ public sealed partial class GenerationSchedulerTests
                     break;
                 case 6:
                     var lane = lanes[random.Next(lanes.Length)];
-                    var other = lane.Enqueue(new GatedWork(isOpen: true), random.Next(4));
+                    var other = random.Next(3) == 0
+                        ? lane.Enqueue(new GatedWork(isOpen: true), random.Next(4), GenerationBand.Ground)
+                        : lane.Enqueue(new GatedWork(isOpen: true), random.Next(4));
                     if (random.Next(3) == 0)
                     {
                         lane.Cancel(other);

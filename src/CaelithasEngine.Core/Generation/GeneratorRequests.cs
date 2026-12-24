@@ -615,6 +615,7 @@ public sealed class GeneratorRequests<TRecipe, TOutput> : GenerationJob.IRequest
                 try
                 {
                     workspace.Scratch.Reset();
+                    Team?.Begin();
                     Output = owner.Generator.Generate(Recipe, new GenContext(workspace.Scratch, Team, _cancellation.Token));
                     _run = new GenerationRun(false, owner._scheduler.Time.GetElapsedTime(_started), Team?.LongestStretch ?? TimeSpan.Zero);
 

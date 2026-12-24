@@ -637,6 +637,7 @@ public sealed partial class StreamingScheduler : IDisposable
             IStreamingWork? work;
             Action? action;
             TeamRun? run;
+            var ask = 0;
             lock (_lock)
             {
                 int at;
@@ -660,7 +661,7 @@ public sealed partial class StreamingScheduler : IDisposable
 
                 if (run is not null)
                 {
-                    var helps = JoinOrWake(run);
+                    var helps = JoinOrWake(run, out ask);
                     Monitor.Pulse(_lock); // another thread may help too
                     if (!helps)
                     {
@@ -697,7 +698,7 @@ public sealed partial class StreamingScheduler : IDisposable
 
             if (run is not null)
             {
-                Help(run);
+                Help(run, ask);
                 continue;
             }
 
