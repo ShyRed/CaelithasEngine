@@ -74,14 +74,16 @@ public sealed class MainMenuRunTests
     }
 
     // #271: a Scripted Run is not the player: what it does to the settings in memory never reaches their file. Only the
-    // Settings screen's own save (above) does, and a run that never opens it leaves the file as it was.
-    [Fact]
-    public void A_Scripted_Run_that_changes_RenderingSettings_leaves_the_settings_file_as_it_was()
+    // Settings screen's own save (above) does, and a run that never opens it leaves the file as it was. Under --settings
+    // (#403) not even a save writes or creates it, and the game starts with what they name.
+    [Theory]
+    [InlineData("{\n  \"RenderingSettings\": { \"Hdr\": \"Sdr\" }\n}")]
+    [InlineData(null, "--settings", "Quality=Low,Upscaler=fsr")]
+    public void A_Scripted_Run_that_changes_RenderingSettings_leaves_the_settings_file_as_it_was(string? before, params string[] settings)
     {
         using var folder = new TemporaryFolder();
-        const string Before = "{\n  \"RenderingSettings\": { \"Hdr\": \"Sdr\" }\n}";
-        var store = new InMemorySettingsStore { Text = Before };
-        using var app = KingdomsGame.Build(["--wait", "3", "--quit", "--timeout", "60"], builder =>
+        var store = new InMemorySettingsStore { Text = before };
+        using var app = KingdomsGame.Build([.. settings, "--wait", "3", "--quit", "--timeout", "60"], builder =>
         {
             builder.SettingsStore = store;
             builder.UseAssets(new AssetOptions { AssetsDirectory = folder.Combine("assets"), CacheDirectory = folder.GpuCache() });
@@ -90,9 +92,15 @@ public sealed class MainMenuRunTests
         renderer.Settings = renderer.Settings with { Bloom = !renderer.Settings.Bloom };
 
         var exitCode = (ExitCode)KingdomsGame.Run(app);
+        if (settings.Length > 0)
+        {
+            app.Context.Settings.Save();
+            Assert.Equal(GraphicsQuality.Low, app.Context.Settings.Section(KingdomsGraphicsJson.Default.KingdomsGraphics).Value.Quality);
+            Assert.Equal("fsr", renderer.Settings.Upscaler);
+        }
 
         Assert.Equal(ExitCode.Passed, exitCode);
-        Assert.Equal(Before, store.Text);
+        Assert.Equal(before, store.Text);
     }
 
     private static void AssertCorner(string path, Skin skin)

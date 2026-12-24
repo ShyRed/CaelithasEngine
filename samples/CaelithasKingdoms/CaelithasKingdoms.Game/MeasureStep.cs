@@ -417,6 +417,7 @@ internal sealed class MeasureStep : IScriptedStep
         json.WriteNumber("renderScale"u8, settings.RenderScale);
         json.WriteString("upscaler"u8, !settings.TemporalAa ? "none" : string.IsNullOrEmpty(settings.Upscaler) ? "taa" : settings.Upscaler);
         json.WriteNumber("launchSeconds"u8, SegmentedMeasure.LaunchSeconds());
+        _scene.RunSettings.Write(json);
         _run?.Write(json);
         _sensors?.Write(json, renderer.Gpu.Info.Name, _sensorsFrom, GpuSensors.Now);
         json.WriteNumber("seconds"u8, elapsed);
@@ -484,9 +485,11 @@ internal sealed class MeasureStep : IScriptedStep
         }
 
         json.WriteEndObject();
-        // The tripwires hold for a Quality as the table sets it: no override, Photoreal and TAA's own upscale.
+        // The tripwires hold for a Quality as the table sets it: no override, a renderer setting of --settings or a
+        // segment included, Photoreal and TAA's own upscale.
         var asSet = graphics is { Density: null, TemporalAa: null, RenderScale: null, Sharpness: null, Shading: Shading.Photoreal }
-            && string.IsNullOrEmpty(renderer.Settings.Upscaler);
+            && QualityLevel.Of(graphics).Apply(settings) == settings
+            && string.IsNullOrEmpty(settings.Upscaler);
         var extent = renderer.OutputExtent;
         WriteTripwires(json, graphics.Quality, asSet && Tripwire.Apply(renderer.Gpu.Info.Name, extent.X, extent.Y), from, span);
         json.WriteStartObject("terrain"u8);

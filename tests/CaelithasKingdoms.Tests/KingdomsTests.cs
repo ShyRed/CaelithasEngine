@@ -1,6 +1,7 @@
 using Arch.Core;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Core.Settings;
 using CaelithasEngine.Procedural.Rocks;
 using CaelithasEngine.Procedural.Scatter;
 using CaelithasEngine.Procedural.Terrain;
@@ -11,6 +12,7 @@ using CaelithasEngine.Universe;
 using CaelithasEngine.Universe.Rails;
 using CaelithasEngine.Universe.Surfaces;
 using CaelithasKingdoms.Game;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CaelithasKingdoms.Tests;
 
@@ -92,12 +94,51 @@ public sealed class KingdomsTests
     [Theory]
     [InlineData("high:Qualty=High")]
     [InlineData("high:Quality=Hihg")]
+    [InlineData("high:Quality=7")]
     [InlineData("a b:Quality=High")]
     [InlineData("high:Length=0")]
     [InlineData("still:Feet=no")]
     [InlineData("high:Quality")]
     public void A_measuring_segment_the_settings_file_would_not_take_fails_when_read(string value) =>
         Assert.Throws<ArgumentException>(() => MeasureSegment.Parse(value));
+
+    // --settings names settings for the whole run (#403), as a segment does: over the settings file's, and a renderer
+    // setting it names holds over the Quality's, a later segment's Quality included.
+    [Theory]
+    [InlineData("Quality=Low", GraphicsQuality.Low, ShadowQuality.Low, ShadowQuality.Medium, "")]
+    [InlineData("Shadows=Low,Upscaler=fsr,Rendering.RenderScale=0.5", GraphicsQuality.Ultra, ShadowQuality.Low, ShadowQuality.Low, "fsr")]
+    public void Settings_named_for_a_run_win_over_the_settings_file(
+        string value, GraphicsQuality quality, ShadowQuality shadows, ShadowQuality segmentShadows, string upscaler)
+    {
+        var settings = new AppSettings(
+            new InMemorySettingsStore { Text = """{ "KingdomsGraphics": { "Quality": "Ultra", "Shading": "Anime" } }""" }, NullLogger.Instance);
+        var run = RunSettings.Parse(["--wait", "3", "--settings", value, "--quit"]);
+
+        run.Apply(settings);
+
+        var graphics = settings.Section(KingdomsGraphicsJson.Default.KingdomsGraphics).Value;
+        var rendering = settings.Section(MeasureJson.Default.RenderingSettings).Value;
+        var drawn = run.Over(QualityLevel.Of(graphics).Apply(rendering));
+        var segment = SegmentSettings.Over(graphics, rendering, MeasureSegment.Parse("medium:Quality=Medium,RenderScale=0.8").Settings, run).Rendering;
+        Assert.Equal((quality, Shading.Anime, shadows, upscaler), (graphics.Quality, graphics.Shading, drawn.Shadows, drawn.Upscaler));
+        Assert.Equal((segmentShadows, upscaler, 0.8f), (segment.Shadows, segment.Upscaler, segment.RenderScale));
+    }
+
+    // Read before anything starts, and the message names the flag and what was wrong with it.
+    [Theory]
+    [InlineData("Qualty", "--settings", "Qualty=Low")]
+    [InlineData("Quality=Lwo", "--settings", "Quality=Lwo")]
+    [InlineData("'Low'", "--settings", "Low")]
+    [InlineData("needs settings", "--settings", "--quit")]
+    [InlineData("needs settings", "--settings")]
+    [InlineData("twice", "--settings", "Quality=Low", "--settings", "Shadows=Low")]
+    [InlineData("twice", "--settings", "Quality=Low,Quality=High")]
+    public void Settings_for_a_run_the_settings_file_would_not_take_fail_when_read(string names, params string[] args)
+    {
+        var message = Assert.Throws<ArgumentException>(() => RunSettings.Parse(args)).Message;
+        Assert.Contains("--settings", message, StringComparison.Ordinal);
+        Assert.Contains(names, message, StringComparison.Ordinal);
+    }
 
     // --settle and a measuring segment's settle wait for the exposure by the game's clock: adapting (1.5 s time constant)
     // or noisy as under a windy canopy, it holds still within 1% of its target at any Frame rate, the integrated GPU's
