@@ -374,7 +374,7 @@ public sealed partial class StreamingScheduler
             return false; // a free thread takes it
         }
 
-        return !IsFullWithoutOne && (IsKept(_heap[0]) || _runningOther - 1 < _active - _kept || (IsFull && _keptQueued > 0));
+        return !IsFullWithoutOne && (IsKept(_heap[0]) || _runningOther - 1 < _active - _kept);
     }
 
     // An owner leaves for the ground, once its helpers have, and for a more urgent team request. For other work it stays: it
@@ -391,7 +391,8 @@ public sealed partial class StreamingScheduler
             return true;
         }
 
-        return _runningOther - 1 < _active - _kept && MoreUrgentWaits(run);
+        // Not while the pool is above its limit, as after a boost: the other one couldn't start either.
+        return !IsFullWithoutOne && _runningOther - 1 < _active - _kept && MoreUrgentWaits(run);
     }
 
     // Whether the run is to stand aside for another one, which would then go: its helpers leave, and its owner sleeps.

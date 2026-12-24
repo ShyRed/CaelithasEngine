@@ -228,6 +228,44 @@ public sealed partial class GenerationSchedulerTests
         }
     }
 
+    // After a menu closes, Surface Chunks may still run on more threads than play has. A more urgent run can't start then, so
+    // the one that goes stays, and hands over once there is room.
+    [Fact]
+    public void For_MoreUrgentRunWhileAboveTheLimit_TakesOverOnceThereIsRoom()
+    {
+        var generator = new LoopGenerator { IsStepped = true };
+        using var pool = new GenerationPool(new GenerationPoolOptions { Threads = 3, BoostedThreads = 6, GroundThreads = 1, TeamThreads = 1, BoostedTeamThreads = 1, Priority = ThreadPriority.Normal }) { Boosted = true };
+        using var scheduler = Team(pool);
+        using var ground = pool.AddLane(GenerationBand.Ground);
+        GatedWork[] chunks = [.. Enumerable.Range(0, 4).Select(_ => new GatedWork())];
+        var sink = new RecordingSink();
+        var queue = scheduler.Add(generator, sink);
+        try
+        {
+            queue.Request(Recipe(1), 1f, out _);
+            Array.ForEach(chunks, chunk => ground.Enqueue(chunk, 1f));
+            Eventually.Until(() => generator.Inside == 1 && chunks.All(chunk => chunk.HasStarted), "the boosted pool is busy");
+            pool.Boosted = false;
+            queue.Request(Recipe(2), 2f, out _);
+            var before = generator.Chunks;
+            generator.Step();
+            Eventually.Until(() => generator.Chunks > before && generator.InsideOf(1) == 1, "the first run goes on");
+
+            Array.ForEach(chunks, chunk => chunk.Open());
+            Eventually.Until(() => pool.Stats.Running == 1, "only the run is left");
+            generator.Step();
+            Eventually.Until(() => generator.InsideOf(2) == 1, "the more urgent one takes over");
+        }
+        finally
+        {
+            Array.ForEach(chunks, chunk => chunk.Open());
+            generator.Run();
+        }
+
+        Eventually.Until(() => Drain(scheduler, sink) == 2, "both integrate");
+        Assert.Equal([2, 1], sink.Seeds);
+    }
+
     // Held, as while the Authority catches up, a run starts no chunk, and a cancel ends it at once, asleep or not. The
     // longest stretch without a pause point is reported from the pool's clock.
     [Fact]
