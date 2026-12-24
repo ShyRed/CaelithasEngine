@@ -115,7 +115,7 @@ Bars [A] on a laptop RTX 3070 (115 W), with the threads play has ([what a player
 | --- | --- | --- |
 | Idle | 3.10 s | Met, only just |
 | Busy, the Bake keeps its threads | 4.90 s | **Not met** |
-| Busy, the Bake gives way ([W2b](../plans/worlds-results-runtime.md#w2b-the-bake-during-play)) | 8.9 s | Met |
+| Busy, the Bake gives way ([W2b](../plans/worlds-results-runtime.md#w2b-the-bake-during-play)) | 11.6 s | Met |
 
 - **The 5 s bar is met only while the rest of the pool is idle;** otherwise play comes first. All of it is without the River Network, lake levels, Biomes and Stamps. With 70% sea a Bake takes under 2 s.
 - **Steps: 50 at 64², then 100 at 256², of 1 Myr each.** The 256² map starts from the 64² heights and moisture. With 70% sea, 0.3% of the runoff (0.8% on the worst Seed) then still reaches the sea at another cell than after 400 steps; without a sea, 0.8% of the cells of rivers of 100 m and more still drain elsewhere. The start fixes the map: without the 64² one about half the water reaches another cell of the coast, so it can't change later.
