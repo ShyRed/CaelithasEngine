@@ -7,6 +7,11 @@
     <ProjectReference Include="../CaelithasEngine.Physics/CaelithasEngine.Physics.csproj" />
   </ItemGroup>
 
+  <!-- The Body Map's tests drive the Bake Regions, which no game sees. -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="CaelithasEngine.Procedural.Tests" />
+  </ItemGroup>
+
   <ItemGroup>
     <!-- meshoptimizer (MIT): weld, tangents, simplify and meshlets for mesh bundles. Its output is in every mesh
          Generator's output: a bump changes their golden hashes and bumps their Versions. -->

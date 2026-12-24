@@ -75,7 +75,7 @@ The generation of an Orbital Body's Body Map from its Recipe: height from plates
 _Avoid_: world generation, simulation (it runs once, not over time)
 
 **Body Map**:
-An Orbital Body's coarse cube-sphere maps that the Bake writes: height, drainage, Climate and Biomes, coarsest first. Surface Chunks add finer detail on top.
+An Orbital Body's cube-sphere maps that the Bake writes: height, drainage, Climate and Biomes. It comes in tiers, coarsest first: the whole body coarsely, then a Bake Region at a time finely. Surface Chunks add finer detail on top.
 _Avoid_: world map, heightmap (it holds more than height), planet texture
 
 **Bake Region**:

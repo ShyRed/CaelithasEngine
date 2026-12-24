@@ -34,6 +34,7 @@ internal static class BenchmarkCatalog
         new SurfaceSelectAfterTeleport(),
         new SurfaceBuildChunk(),
         new SurfaceTerrainBounds(),
+        .. BodyMapReads.All(),
         new ScatterForestNode(corner: false),
         new ScatterForestNode(corner: true),
         new GrassFieldNode(place: false),
