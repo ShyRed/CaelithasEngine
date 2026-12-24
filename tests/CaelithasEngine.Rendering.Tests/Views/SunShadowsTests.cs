@@ -96,23 +96,29 @@ public sealed class SunShadowsTests
             iter: 2_000);
     }
 
-    // Moving a point a centimetre changes what each cascade contributes to its shadow by no more than the blend band's
-    // slope allows: no seam where one cascade hands over to the next, or to lit past the last. A cascade not yet drawn
-    // gives nothing.
+    // Moving a point in view a centimetre changes what each cascade contributes to its shadow by no more than the blend
+    // band's slope allows, where one cascade hands over to the next or to lit past the last. The band runs across the
+    // light only (docs/design/sun-shadows.md, "Blend"), so there is one exception: a point that leaves a box by its depth
+    // changes cascade at once, and always past that cascade's slice of the view. A cascade not yet drawn gives nothing.
     [Fact]
-    public void The_cascade_pick_is_continuous_across_the_blend_band()
+    public void The_cascade_pick_is_continuous_but_for_a_box_left_by_its_depth_past_its_slice()
     {
         // The step is normalised after its z gains 1e-3: not the one vector, [0, 0, -1e-3], that cancels to zero and NaNs.
         var steps = Gen.Double[-1, 1].Array[3].Where(step => step[0] != 0 || step[1] != 0 || step[2] != -1e-3);
-        var points = Gen.Select(Gen.Double[-1, 1], Gen.Double[-1, 1], Gen.Double[-0.3, 3.1], steps, (x, y, exponent, step) => (x, y, Math.Pow(10, exponent), step));
+        // A face is a cascade and one of its box's six sides, x, y and z, low then high: most points lie on it, as one
+        // anywhere in view is hardly ever within a centimetre of a hand-over.
+        var points = Gen.Select(
+            Gen.Double[-1, 1], Gen.Double[-1, 1], Gen.Double[-0.3, 3.1], steps, Gen.Int[0, (High.Cascades * 6) - 1],
+            (x, y, exponent, step, face) => (x, y, Math.Pow(10, exponent), step, face));
         Gen.Select(Poses, points).Sample(
             sample =>
             {
-                var (pose, (x, y, distance, step)) = sample;
+                var (pose, (x, y, anywhere, step, face)) = sample;
                 var sun = new SunShadows();
                 var view = Prepare(sun, pose.Camera, pose.Turn, pose.Sun);
                 var receiver = Receiver(sun, view);
                 var (tanX, tanY) = Tangents(view);
+                var distance = ToFace(receiver.Cascades[face / 6], face % 6, x * tanX, y * tanY) is var on and > ShadowSettings.Near and < 1e4 ? on : anywhere;
                 var p = new float3((float)(x * tanX * distance), (float)(y * tanY * distance), (float)-distance);
                 var delta = Normalize(new double3(step[0], step[1], step[2] + 1e-3)) * 0.01;
                 var q = p + new float3((float)delta.X, (float)delta.Y, (float)delta.Z);
@@ -122,9 +128,19 @@ public sealed class SunShadowsTests
                 SunShadows.Weights(receiver, p, a);
                 SunShadows.Weights(receiver, q, b);
                 var bar = (0.01f * receiver.Cascades[0].Scales.X / ShadowSettings.Band * 2) + 1e-4f;
+                Span<double> ends = stackalloc double[High.Cascades + 1];
+                SunShadows.Splits(ShadowSettings.Near, High.Far, ShadowSettings.Lambda, ends);
+
+                // The first cascade whose depth the step crosses, past its slice: the shares of the nearer ones still hold.
+                var left = 0;
+                while (left < High.Cascades && !(distance > ends[left + 1] - 0.02 && HoldsDepth(receiver.Cascades[left], p) != HoldsDepth(receiver.Cascades[left], q)))
+                {
+                    left++;
+                }
+
                 for (var c = 0; c < ShadowSettings.MaxCascades; c++)
                 {
-                    Assert.True(Math.Abs(a[c] - b[c]) <= bar, $"Cascade {c}'s share jumps from {a[c]} to {b[c]} {distance:F1} m away.");
+                    Assert.True(c >= left || Math.Abs(a[c] - b[c]) <= bar, $"Cascade {c}'s share jumps from {a[c]} to {b[c]} {distance:F1} m away.");
                 }
 
                 // Prepared once, only the first cached cascade has had its turn: the others hold no point, so their layers
@@ -561,6 +577,19 @@ public sealed class SunShadowsTests
     private static ShadowConstants Receiver(SunShadows sun, in CameraView view) => sun.Receiver(view, FrameTransform.Identity);
 
     private static (double X, double Y) Tangents(in CameraView view) => (1 / (double)view.Projection.X, 1 / (double)view.Projection.Y);
+
+    // How far ahead the ray through (x, y, -1) in view axes meets a side of a cascade's box: x, y and z, low then high.
+    private static double ToFace(in ShadowCascadeConstants c, int side, double x, double y)
+    {
+        var row = side < 2 ? c.RowX : side < 4 ? c.RowY : c.RowZ;
+        var high = side % 2;
+        var at = side < 4 ? ((2 * high) - 1) / c.Scales.X : (high - c.Scales.Z) / c.Scales.Y;
+        return (at - row.W) / ((row.X * x) + (row.Y * y) - row.Z);
+    }
+
+    // Whether a point lies between a cascade's near and far sides along the light, as shadows.slang judges it.
+    private static bool HoldsDepth(in ShadowCascadeConstants c, float3 p) =>
+        (((c.RowZ.X * p.X) + (c.RowZ.Y * p.Y) + (c.RowZ.Z * p.Z) + c.RowZ.W) * c.Scales.Y) + c.Scales.Z is >= 0 and <= 1;
 
     // A point relative to the camera in its view axes, as the GPU gets it.
     private static float3 ToView(in CameraView view, double3 point)
