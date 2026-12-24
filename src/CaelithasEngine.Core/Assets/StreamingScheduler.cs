@@ -58,8 +58,12 @@ public readonly record struct StreamingStats
     /// <summary>Requests waiting for a Streaming thread.</summary>
     public int Queued { get; init; }
 
-    /// <summary>Requests a Streaming thread is reading or decoding.</summary>
+    /// <summary>Threads reading or decoding: one a request, and a team run's helpers.</summary>
     public int Running { get; init; }
+
+    /// <summary>Threads that a run which takes several holds now, such as a body's Bake on the Generation pool; part of
+    /// <see cref="Running"/>.</summary>
+    public int TeamThreads { get; init; }
 
     /// <summary>Requests decoded and not yet released by the owner.</summary>
     public int Finished { get; init; }
@@ -280,6 +284,7 @@ public sealed partial class StreamingScheduler : IDisposable
                 {
                     Queued = _heapCount + _teamCount,
                     Running = _running,
+                    TeamThreads = _runningTeam,
                     Finished = _finishedCount + _taken,
                     BytesInFlight = _bytesInFlight,
                     IsThrottled = _heapCount > 0 && !Fits(_heap[0]),

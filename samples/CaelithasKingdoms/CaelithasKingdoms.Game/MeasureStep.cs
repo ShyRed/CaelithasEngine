@@ -64,6 +64,7 @@ internal sealed class MeasureStep : IScriptedStep
     private readonly double[] _interval = new double[Capacity];
     private readonly double[] _poolBusy = new double[Capacity];
     private readonly double[] _poolQueued = new double[Capacity];
+    private readonly double[] _poolTeam = new double[Capacity];
     private TimeSpan _poolBusyTime;
     private readonly double[][] _passes = new double[Passes.Length][];
     private readonly double[][] _parts = new double[Enum.GetValues<ViewPart>().Length][];
@@ -218,7 +219,9 @@ internal sealed class MeasureStep : IScriptedStep
             var busy = _game.Generation.BusyTime;
             _poolBusy[f] = (busy - _poolBusyTime).TotalMilliseconds / Math.Max(interval, 1e-3);
             _poolBusyTime = busy;
-            _poolQueued[f] = _game.Generation.Stats.Queued;
+            var pool = _game.Generation.Stats;
+            _poolQueued[f] = pool.Queued;
+            _poolTeam[f] = pool.TeamThreads;
             _presentMode = renderer.MainSwapchain.PresentMode;
             var names = timings.Passes;
             for (var p = 0; p < Passes.Length; p++)
@@ -452,9 +455,11 @@ internal sealed class MeasureStep : IScriptedStep
         (GpuP50, GpuP95) = Summary(json, "gpuFrameMs", _gpu.AsSpan(from, span));
         Summary(json, "mainThreadMs", _cpu.AsSpan(from, span));
         Summary(json, "frameIntervalMs", _interval.AsSpan(from, span));
-        // The Generation pool: how many threads ran requests over each Frame, and the requests waiting at its end.
+        // The Generation pool: how many threads ran requests over each Frame, and at its end the requests waiting and the
+        // threads a Bake held.
         Summary(json, "generationBusyThreads", _poolBusy.AsSpan(from, span));
         Summary(json, "generationQueued", _poolQueued.AsSpan(from, span));
+        Summary(json, "generationTeamThreads", _poolTeam.AsSpan(from, span));
         json.WriteStartObject("passesMs"u8);
         for (var p = 0; p < Passes.Length; p++)
         {
@@ -519,12 +524,12 @@ internal sealed class MeasureStep : IScriptedStep
     }
 
     // One line a measured Frame, in ms: the GPU Frame, the main thread's time, the Frame interval, the
-    // Generation pool's busy threads and waiting requests, then every pass by its
+    // Generation pool's busy threads, waiting requests and a Bake's threads, then every pass by its
     // name, the first View's parts as views/<part> and the clouds' as clouds/<part>.
     private void WriteFrames(string path)
     {
         using var csv = new StreamWriter(path);
-        csv.Write("gpuFrame,mainThread,frameInterval,generationBusy,generationQueued");
+        csv.Write("gpuFrame,mainThread,frameInterval,generationBusy,generationQueued,generationTeam");
         for (var p = 0; p < Passes.Length; p++)
         {
             if (p < Optional || _passSeen[p])
@@ -546,7 +551,7 @@ internal sealed class MeasureStep : IScriptedStep
         csv.WriteLine();
         for (var f = Math.Min(Skipped, _frames); f < _frames; f++)
         {
-            csv.Write(string.Create(CultureInfo.InvariantCulture, $"{_gpu[f]:F4},{_cpu[f]:F4},{_interval[f]:F4},{_poolBusy[f]:F2},{_poolQueued[f]:F0}"));
+            csv.Write(string.Create(CultureInfo.InvariantCulture, $"{_gpu[f]:F4},{_cpu[f]:F4},{_interval[f]:F4},{_poolBusy[f]:F2},{_poolQueued[f]:F0},{_poolTeam[f]:F0}"));
             for (var p = 0; p < Passes.Length; p++)
             {
                 if (p < Optional || _passSeen[p])
