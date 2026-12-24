@@ -688,10 +688,22 @@ internal sealed unsafe partial class ViewPass : IDisposable
                 }
             }
 
+            foreach (var material in impostor.QuickBaked)
+            {
+                _materials.Use(material, _frame);
+            }
+
             _baker!.Want(mesh);
+
+            // The atlases it draws, and those that will replace them once they are whole.
             if (impostor.Material is { } atlas)
             {
                 _materials.Use(atlas, _frame);
+            }
+
+            if (impostor.Arriving is { } arriving)
+            {
+                _materials.Use(arriving, _frame);
             }
         }
     }

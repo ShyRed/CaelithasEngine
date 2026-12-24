@@ -419,7 +419,8 @@ public sealed unsafe class Mesh : IDisposable
     /// swap shows the fine texture's tail, the same 64² as the coarse rung, and sharpens as its levels stream in.
     /// </summary>
     /// <remarks>Its Impostor bakes from the materials it has when its textures are whole and none is coarse; one whose
-    /// bake already began bakes and keeps the materials it began with.</remarks>
+    /// bake already began bakes and keeps the materials it began with. While it waits, a small Impostor of the coarse
+    /// materials draws in its place, which is never cached.</remarks>
     /// <param name="materials">One per Submesh, as many as <see cref="Materials"/> holds.</param>
     /// <exception cref="ArgumentException">Another count of materials, or a null one.</exception>
     /// <exception cref="ObjectDisposedException">The mesh was disposed of.</exception>
@@ -466,8 +467,8 @@ public sealed unsafe class Mesh : IDisposable
 
     /// <summary>
     /// Whether what draws past its last Detail Level is settled: true for a mesh that asked for no Impostor, once its
-    /// Impostor's bake is done and both textures are on the GPU, or when the bake failed and its last level draws at
-    /// every size instead; false while the Impostor waits or bakes.
+    /// Impostor's full bake is done and both textures are on the GPU, or when that bake failed and a quick Impostor or its
+    /// last level draws instead; false while the full Impostor waits or bakes, even if a quick one draws meanwhile.
     /// </summary>
     public bool IsImpostorSettled => Impostor is null or { State: ImpostorState.Ready or ImpostorState.Failed };
 

@@ -68,11 +68,11 @@ internal sealed unsafe partial class ViewPass
         _baker = new ImpostorBaker(_gpu, parts.Bake, parts.Resolve, cache, _materials, _meshes, _streaming, parts.Cache, parts.Generation, parts.Logger);
     }
 
-    // A mesh's Impostor word when its Impostor draws this Frame: ready, its material in the table and the card on the
-    // GPU. Otherwise 0, and its last level draws at every size.
+    // A mesh's Impostor word when its Impostor draws this Frame: its quick or full atlas whole, its material in the table
+    // and the card on the GPU. Otherwise 0, and its last level draws at every size.
     [HotPath]
     private uint ImpostorWord(Mesh mesh) =>
-        mesh.Impostor is { State: ImpostorState.Ready } impostor && _card.IsResident && _materials.RowOf(impostor.Material!) >= 0 ? impostor.Word : 0;
+        mesh.Impostor is { Word: not 0 } impostor && _card.IsResident && _materials.RowOf(impostor.Material!) >= 0 ? impostor.Word : 0;
 
     // The Impostor bucket of a phase: its compacted commands with the preset's card pipeline, the mesh table pushed with
     // the draw's addresses.

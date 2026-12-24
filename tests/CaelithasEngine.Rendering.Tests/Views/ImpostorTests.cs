@@ -61,33 +61,75 @@ public sealed class ImpostorTests : IDisposable
         bushMesh.Dispose();
     }
 
-    // Two bakes into two caches without an atlas write the same bytes; a third Renderer on the first cache bakes nothing.
+    // Two bakes into two caches without an atlas write the same bytes, also when the second one's fine material comes late
+    // and a quick Impostor of the coarse one, small and in no cache, draws until then. On the first cache a third tree
+    // bakes nothing in full: the cached atlas overtakes its quick bake.
     [Fact]
-    public void A_bake_is_the_same_atlas_every_time_on_one_GPU_and_a_cached_atlas_skips_the_bake()
+    public void A_bake_is_the_same_atlas_every_time_on_one_GPU_also_after_a_quick_one_and_a_cached_atlas_skips_the_bake()
     {
         using var folder = new TemporaryFolder();
         var first = Bake(folder, "first");
-        var second = Bake(folder, "second");
-        Assert.Equal(1, first.Bakes);
-        Assert.Equal(1, second.Bakes);
+        var second = Bake(folder, "second", mesh => mesh.Impostor!.Word != 0);
+        Assert.Equal((1, 0), (first.Bakes, first.Quick));
+        Assert.Equal((1, 1), (second.Bakes, second.Quick));
         Assert.Equal(first.Key, second.Key);
         Assert.True(first.Atlas.AsSpan().SequenceEqual(second.Atlas), "Two bakes of one tree on one GPU differ.");
 
-        var cached = Bake(folder, "first");
-        Assert.Equal(0, cached.Bakes);
+        var cached = Bake(folder, "first", mesh => mesh.Impostor!.Quick == QuickState.Baking);
+        Assert.Equal((0, 1), (cached.Bakes, cached.Quick));
     }
 
-    private (int Bakes, AssetCacheKey Key, byte[] Atlas) Bake(TemporaryFolder folder, string cache)
+    // A tree disposed of during its quick bake gives the strip back: the next one still gets its quick Impostor.
+    [Fact]
+    public void A_mesh_disposed_during_its_quick_bake_lets_the_next_one_bake()
+    {
+        using var folder = new TemporaryFolder();
+        using var host = Start(folder, "cache");
+        var renderer = host.Game.Rendering;
+        var (gone, placed) = Place(renderer, coarse: true);
+        RunUntil(host, () => gone.Impostor!.Quick == QuickState.Baking, "the first quick bake");
+        foreach (var instance in placed)
+        {
+            renderer.RemoveMesh(instance);
+        }
+
+        gone.Dispose();
+        var next = Forest(renderer, coarse: true);
+        RunUntil(host, () => next.Impostor!.Word != 0, "the next tree's quick Impostor");
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+    }
+
+    // quickUntil: the tree starts with a coarse material, and gets its fine one once this holds.
+    private (int Bakes, int Quick, AssetCacheKey Key, byte[] Atlas) Bake(TemporaryFolder folder, string cache, Func<Mesh, bool>? quickUntil = null)
     {
         using var host = Start(folder, cache);
         var renderer = host.Game.Rendering;
-        var mesh = Forest(renderer);
-        WaitForMaps(host, mesh);
-        WaitForImpostor(host, mesh);
-        var key = mesh.Impostor!.Key;
+        var mesh = Forest(renderer, coarse: quickUntil is not null);
+        var impostor = mesh.Impostor!;
+        var (quick, full) = (ImpostorFrames.Word(impostor.Request with { AtlasSize = impostor.Request.AtlasSize / 4 }), ImpostorFrames.Word(impostor.Request));
+        if (quickUntil is not null)
+        {
+            RunUntil(host, () => quickUntil(mesh), "the quick Impostor");
+            Assert.Contains(impostor.Word, new[] { 0u, quick });
+            Assert.False(mesh.IsImpostorSettled);
+            mesh.SetMaterials(Materials(renderer, coarse: false));
+        }
+
+        // What draws never goes back: nothing, the quick one, the full one.
+        var drawn = impostor.Word;
+        RunUntil(
+            host,
+            () =>
+            {
+                Assert.Contains(impostor.Word, new[] { drawn, full });
+                return impostor.State == ImpostorState.Ready;
+            },
+            "the Impostor");
+        Assert.Equal(full, impostor.Word);
+        var key = impostor.Key;
         Assert.True(host.Game.Assets.Cache.TryRead(key, out var atlas), "The atlas is not in the Asset Cache.");
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
-        return (renderer.ViewPass!.Baker.GpuBakes, key, atlas);
+        return (renderer.ViewPass!.Baker.GpuBakes, renderer.ViewPass.Baker.QuickBakes, key, atlas);
     }
 
     private TestHost Start(TemporaryFolder folder, string cache)
@@ -109,20 +151,14 @@ public sealed class ImpostorTests : IDisposable
 
     // The fixture broadleaf tree, four times in a row and each turned a further 50 degrees, a little past the distance
     // where its Impostor takes over, seen from slightly above.
-    private static Mesh Forest(Renderer renderer)
+    private static Mesh Forest(Renderer renderer, bool coarse = false) => Place(renderer, coarse).Mesh;
+
+    private static (Mesh Mesh, List<MeshInstance> Placed) Place(Renderer renderer, bool coarse)
     {
         var frame = new ReferenceFrames().Root;
         renderer.Light = new DirectionalLight(frame, new double3(-0.5, 0.8, 0.6), new float3(1.4f, 1.35f, 1.3f), 0.2f);
         var bundle = FixtureContent.Tree();
-        var bark = new Material { BaseColor = FixtureContent.Bark, Roughness = 0.9f };
-        var leaf = new Material
-        {
-            BaseColorTexture = renderer.CreateTexture(FixtureContent.Map("twig-albedo")),
-            NormalTexture = renderer.CreateTexture(FixtureContent.Map("twig-normal")),
-            AlphaMode = AlphaMode.Mask,
-            DoubleSided = true,
-        };
-        var mesh = renderer.CreateMesh(bundle, [bark, leaf], VertexKind.Foliage);
+        var mesh = renderer.CreateMesh(bundle, Materials(renderer, coarse), VertexKind.Foliage);
 
         // Height on screen is projection.y * radius / distance: 5% under the switch, inside no fade band.
         const double FieldOfView = 0.6;
@@ -136,14 +172,37 @@ public sealed class ImpostorTests : IDisposable
             Orientation = Rotation.About(double3.UnitX, -pitch),
             VerticalFieldOfView = FieldOfView,
         });
+        var placed = new List<MeshInstance>();
         for (var i = 0; i < 4; i++)
         {
             var instance = renderer.AddMesh(mesh, new UniversePosition(frame, new double3((i - 1.5) * sphere.W * 2.1, 0, 0)));
             instance.Rotation = Rotation.About(double3.UnitY, i * 50 * Math.PI / 180);
+            placed.Add(instance);
         }
 
-        return mesh;
+        return (mesh, placed);
     }
+
+    private static Material[] Materials(Renderer renderer, bool coarse) =>
+    [
+        new Material { BaseColor = FixtureContent.Bark, Roughness = 0.9f },
+        new Material
+        {
+            BaseColorTexture = renderer.CreateTexture(FixtureContent.Map("twig-albedo")),
+            NormalTexture = renderer.CreateTexture(FixtureContent.Map("twig-normal")),
+            AlphaMode = AlphaMode.Mask,
+            DoubleSided = true,
+            Coarse = coarse,
+        },
+    ];
+
+    private static void RunUntil(TestHost host, Func<bool> done, string what) => Eventually.Until(
+        () =>
+        {
+            host.Client.RunFrame();
+            return done();
+        },
+        what);
 
     private static void WaitForMaps(TestHost host, Mesh mesh) => Eventually.Until(
         () =>
