@@ -106,7 +106,7 @@ public sealed class KingdomsTests
     // setting it names holds over the Quality's, a later segment's Quality included.
     [Theory]
     [InlineData("Quality=Low", GraphicsQuality.Low, ShadowQuality.Low, ShadowQuality.Medium, "")]
-    [InlineData("Shadows=Low,Upscaler=fsr", GraphicsQuality.Ultra, ShadowQuality.Low, ShadowQuality.Low, "fsr")]
+    [InlineData("Shadows=Low,Upscaler=fsr,Rendering.RenderScale=0.5", GraphicsQuality.Ultra, ShadowQuality.Low, ShadowQuality.Low, "fsr")]
     public void Settings_named_for_a_run_win_over_the_settings_file(
         string value, GraphicsQuality quality, ShadowQuality shadows, ShadowQuality segmentShadows, string upscaler)
     {
@@ -119,9 +119,9 @@ public sealed class KingdomsTests
         var graphics = settings.Section(KingdomsGraphicsJson.Default.KingdomsGraphics).Value;
         var rendering = settings.Section(MeasureJson.Default.RenderingSettings).Value;
         var drawn = run.Over(QualityLevel.Of(graphics).Apply(rendering));
-        var segment = SegmentSettings.Over(graphics, rendering, MeasureSegment.Parse("medium:Quality=Medium").Settings, run).Rendering;
+        var segment = SegmentSettings.Over(graphics, rendering, MeasureSegment.Parse("medium:Quality=Medium,RenderScale=0.8").Settings, run).Rendering;
         Assert.Equal((quality, Shading.Anime, shadows, upscaler), (graphics.Quality, graphics.Shading, drawn.Shadows, drawn.Upscaler));
-        Assert.Equal((segmentShadows, upscaler), (segment.Shadows, segment.Upscaler));
+        Assert.Equal((segmentShadows, upscaler, 0.8f), (segment.Shadows, segment.Upscaler, segment.RenderScale));
     }
 
     // Read before anything starts, and the message names the flag and what was wrong with it.
@@ -132,6 +132,7 @@ public sealed class KingdomsTests
     [InlineData("needs settings", "--settings", "--quit")]
     [InlineData("needs settings", "--settings")]
     [InlineData("twice", "--settings", "Quality=Low", "--settings", "Shadows=Low")]
+    [InlineData("twice", "--settings", "Quality=Low,Quality=High")]
     public void Settings_for_a_run_the_settings_file_would_not_take_fail_when_read(string names, params string[] args)
     {
         var message = Assert.Throws<ArgumentException>(() => RunSettings.Parse(args)).Message;

@@ -564,7 +564,7 @@ internal static class SegmentSettings
     {
         var (segmentGraphics, segmentRendering) = Named(graphics, rendering, settings, flag);
         var drawn = QualityLevel.Of(segmentGraphics).Apply(segmentRendering);
-        return (segmentGraphics, Named(segmentGraphics, run?.Over(drawn) ?? drawn, settings, flag).Rendering);
+        return (segmentGraphics, Named(segmentGraphics, run?.Over(drawn, settings) ?? drawn, settings, flag).Rendering);
     }
 
     // The Key=Value pairs of a flag's value, separated by commas.
@@ -585,6 +585,9 @@ internal static class SegmentSettings
         return pairs;
     }
 
+    // A setting's name without the prefix that picks the renderer's.
+    public static string Bare(string name) => name.StartsWith(RenderingPrefix, StringComparison.Ordinal) ? name[RenderingPrefix.Length..] : name;
+
     public static string Text(KeyValuePair<string, string>[] settings) =>
         string.Join(',', settings.Select(static setting => $"{setting.Key}={setting.Value}"));
 
@@ -600,23 +603,23 @@ internal static class SegmentSettings
         var graphicsJson = JsonSerializer.SerializeToNode(graphics, MeasureJson.Default.KingdomsGraphics)!.AsObject();
         var renderingJson = JsonSerializer.SerializeToNode(rendering, MeasureJson.Default.RenderingSettings)!.AsObject();
         var renderingChanged = false;
-        foreach (var (name, value) in settings)
-        {
-            var key = name.StartsWith(RenderingPrefix, StringComparison.Ordinal) ? name[RenderingPrefix.Length..] : name;
-            var target = key == name && graphicsJson.ContainsKey(key) ? graphicsJson : renderingJson;
-            if (!target.ContainsKey(key))
-            {
-                throw new ArgumentException(
-                    $"{flag}'s '{name}' is neither a KingdomsGraphics nor a RenderingSettings setting; use the settings file's names, such as Quality or Upscaler.",
-                    nameof(settings));
-            }
-
-            renderingChanged |= target == renderingJson;
-            target[key] = Value(value, target == renderingJson ? MeasureJson.Default.RenderingSettings : MeasureJson.Default.KingdomsGraphics, key);
-        }
-
         try
         {
+            foreach (var (name, value) in settings)
+            {
+                var key = Bare(name);
+                var target = key == name && graphicsJson.ContainsKey(key) ? graphicsJson : renderingJson;
+                if (!target.ContainsKey(key))
+                {
+                    throw new ArgumentException(
+                        $"{flag}'s '{name}' is neither a KingdomsGraphics nor a RenderingSettings setting; use the settings file's names, such as Quality or Upscaler.",
+                        nameof(settings));
+                }
+
+                renderingChanged |= target == renderingJson;
+                target[key] = Value(value, target == renderingJson ? MeasureJson.Default.RenderingSettings : MeasureJson.Default.KingdomsGraphics, key);
+            }
+
             return (
                 graphicsJson.Deserialize(MeasureJson.Default.KingdomsGraphics)!,
                 renderingChanged ? renderingJson.Deserialize(MeasureJson.Default.RenderingSettings)! : rendering);
@@ -628,7 +631,7 @@ internal static class SegmentSettings
     }
 
     // A number, true, false or null as JSON; anything else as a string, such as High or fsr, and so is every value of a
-    // string or an enum: Device=5090 is part of a name, and Quality=7 no Quality.
+    // string or an enum: Device=5090 is part of a name. An enum takes no number, which JSON would (Quality=7).
     private static JsonValue? Value(string text, JsonTypeInfo type, string key)
     {
         if (text == "null")
@@ -637,7 +640,13 @@ internal static class SegmentSettings
         }
 
         var property = type.Properties.First(property => property.Name == key).PropertyType;
-        if (property == typeof(string) || (Nullable.GetUnderlyingType(property) ?? property).IsEnum)
+        var isEnum = (Nullable.GetUnderlyingType(property) ?? property).IsEnum;
+        if (isEnum && !char.IsAsciiLetter(text[0]))
+        {
+            throw new JsonException($"{key} takes a name, not {text}.");
+        }
+
+        if (isEnum || property == typeof(string))
         {
             return JsonValue.Create(text);
         }

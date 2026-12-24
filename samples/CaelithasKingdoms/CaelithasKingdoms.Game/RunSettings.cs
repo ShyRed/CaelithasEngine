@@ -1,3 +1,4 @@
+using System.Text.Json;
 using CaelithasEngine.Core.Settings;
 using CaelithasEngine.Rendering;
 
@@ -42,6 +43,14 @@ internal sealed class RunSettings
             }
         }
 
+        for (var i = 0; i < settings.Length; i++)
+        {
+            if (Array.FindIndex(settings, other => other.Key == settings[i].Key) < i)
+            {
+                throw new ArgumentException($"{Flag} names {settings[i].Key} twice.", nameof(args));
+            }
+        }
+
         SegmentSettings.Over(new KingdomsGraphics(), new RenderingSettings(), settings, flag: Flag);
         return new RunSettings(settings);
     }
@@ -59,9 +68,32 @@ internal sealed class RunSettings
         (graphics.Value, rendering.Value) = SegmentSettings.Named(graphics.Value, rendering.Value, _settings, Flag);
     }
 
-    // The renderer's settings the run names, over a Quality's: they hold whatever Quality is applied.
-    public RenderingSettings Over(RenderingSettings rendering) =>
-        SegmentSettings.Named(new KingdomsGraphics(), rendering, _settings, Flag).Rendering;
+    // The renderer's settings the run names, over a Quality's: they hold whatever Quality is applied, except those a
+    // segment names itself, with or without the Rendering prefix.
+    public RenderingSettings Over(RenderingSettings rendering, params KeyValuePair<string, string>[] segment)
+    {
+        var settings = segment.Length == 0
+            ? _settings
+            : Array.FindAll(_settings, setting => !Array.Exists(segment, own => SegmentSettings.Bare(own.Key) == SegmentSettings.Bare(setting.Key)));
+        return SegmentSettings.Named(new KingdomsGraphics(), rendering, settings, Flag).Rendering;
+    }
+
+    // "settings" in a --measure JSON, when the run names any.
+    public void Write(Utf8JsonWriter json)
+    {
+        if (!IsSet)
+        {
+            return;
+        }
+
+        json.WriteStartObject("settings"u8);
+        foreach (var (key, value) in _settings)
+        {
+            json.WriteString(key, value);
+        }
+
+        json.WriteEndObject();
+    }
 
     public override string ToString() => SegmentSettings.Text(_settings);
 }
