@@ -81,6 +81,7 @@ public sealed record KingdomsGraphics
 /// <param name="Clouds">How the clouds draw: the volumetric layer at High and Ultra, none below until N10b's flat layer.</param>
 /// <param name="TerrainGrid">How finely the ground's Nodes are drawn: half at Low alone, for an integrated GPU.</param>
 /// <param name="PlainImpostors">Whether far trees show the nearest of their baked views alone: at Low alone, for the same GPU.</param>
+/// <param name="FarDetailBias">How much sooner still they switch past Detail Level 0, which near trees keep: at Low alone.</param>
 public readonly record struct QualityLevel(
     ShadowQuality Shadows,
     ScatterQuality Grass,
@@ -95,7 +96,8 @@ public readonly record struct QualityLevel(
     double Reach,
     CloudQuality Clouds = CloudQuality.High,
     TerrainGrid TerrainGrid = TerrainGrid.Full,
-    bool PlainImpostors = false)
+    bool PlainImpostors = false,
+    float FarDetailBias = 0)
 {
     /// <summary>The settings of <paramref name="quality"/>.</summary>
     /// <remarks>
@@ -107,7 +109,7 @@ public readonly record struct QualityLevel(
     public static QualityLevel Of(GraphicsQuality quality) => quality switch
     {
         GraphicsQuality.Lavapipe => new(ShadowQuality.Minimal, ScatterQuality.Low, OcclusionQuality.Low, false, 1f, null, Msaa.Off, 0, 1f, 0.35, 400, CloudQuality.Off),
-        GraphicsQuality.Low => new(ShadowQuality.Low, ScatterQuality.Low, OcclusionQuality.Off, true, 0.5f, null, Msaa.Off, 8, 1f, 0.6, 1_000, CloudQuality.Off, TerrainGrid.Half, PlainImpostors: true),
+        GraphicsQuality.Low => new(ShadowQuality.Low, ScatterQuality.Low, OcclusionQuality.Off, true, 0.5f, null, Msaa.Off, 8, 1f, 0.6, 1_000, CloudQuality.Off, TerrainGrid.Half, PlainImpostors: true, FarDetailBias: 1),
         GraphicsQuality.Medium => new(ShadowQuality.Medium, ScatterQuality.Medium, OcclusionQuality.Medium, true, 0.67f, null, Msaa.Off, 16, 0.5f, 0.8, 1_500, CloudQuality.Off),
         GraphicsQuality.Ultra => new(ShadowQuality.High, ScatterQuality.Ultra, OcclusionQuality.High, true, 1f, null, Msaa.X4, 32, -0.5f, 1, 3_000),
         _ => new(ShadowQuality.High, ScatterQuality.High, OcclusionQuality.High, true, 0.67f, null, Msaa.Off, 32, 0f, 1, 2_000),
@@ -142,6 +144,7 @@ public readonly record struct QualityLevel(
         Clouds = Clouds,
         TerrainGrid = TerrainGrid,
         PlainImpostors = PlainImpostors,
+        FarDetailBias = FarDetailBias,
     };
 }
 

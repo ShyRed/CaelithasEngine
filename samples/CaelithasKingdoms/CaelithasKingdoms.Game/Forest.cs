@@ -52,7 +52,7 @@ internal sealed class Forest : IDisposable
     {
         _time = time;
         _focal = 1 / Math.Tan(verticalFieldOfView / 2);
-        _detail = Math.Pow(2, -Math.Clamp(quality.DetailBias, -2, 3));
+        _detail = Math.Pow(2, -Math.Clamp(quality.DetailBias, -2, 3) - Math.Clamp(quality.FarDetailBias, 0, 3));
         _pool = pool;
         _renderer = renderer;
         _ground = ground;

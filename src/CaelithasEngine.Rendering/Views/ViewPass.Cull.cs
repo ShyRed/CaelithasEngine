@@ -483,9 +483,11 @@ internal sealed unsafe partial class ViewPass
             var materials = mesh.MaterialSlots;
             for (var level = 0; level < mesh.DetailLevels.Length; level++)
             {
+                // A level that never shows holds the next one that does, which the level before it then fades into.
+                var shown = InstanceCull.ShownLevel(mesh.DetailLevels, level, _content.FarSwitchScale);
                 for (var submesh = 0; submesh < submeshes; submesh++)
                 {
-                    var (first, count) = mesh.Draw(level, submesh);
+                    var (first, count) = mesh.Draw(shown, submesh);
                     var material = materials[submesh];
 
                     // Prepare gave every material of a mesh with instances its row; one that arrived since draws as
@@ -1027,7 +1029,8 @@ internal sealed unsafe partial class ViewPass
         }
     }
 
-    private static float Height(ReadOnlySpan<MeshDetailLevel> levels, int level, int last) => level < levels.Length && level != last ? levels[level].SwitchScreenHeight : 0;
+    private float Height(ReadOnlySpan<MeshDetailLevel> levels, int level, int last) =>
+        level < levels.Length && level != last ? InstanceCull.SwitchHeight(levels, level, _content.FarSwitchScale) : 0;
 
     private static long Align16(long bytes) => (bytes + 15) & ~15L;
 

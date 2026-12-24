@@ -1,3 +1,4 @@
+using System.Globalization;
 using Brutal.Numerics;
 using CaelithasEngine.Rendering.Views;
 using CaelithasEngine.Universe;
@@ -46,6 +47,43 @@ public sealed class InstanceCullTests
             new doubleQuat(-0.015151515151515152, 0, 9.099E-20, 1.001), 1.2928411f, new double3(0, 0.28658369763918046, 0), 1, 1, 1,
             [0.3f, 0.29803002f, 0.9661017f, 3.302E-10f], true, 0));
         Scenes.Sample(AssertPicks, iter: 20_000);
+    }
+
+    // RenderingSettings.FarDetailBias, on a tree's switch heights: walking away from 2 m, Level 0 lasts as far as it does
+    // without it, the levels it leaves no distance never show, not even inside a fade, and each level fades into the next
+    // one shown, down to the Impostor (4).
+    [Theory]
+    [InlineData(1f, "0 1 2 3 4", 0.25f)]
+    [InlineData(2f, "0 2 3 4", 0.28f)]
+    [InlineData(8f, "0 3 4", 0.5f / 1.1f)]
+    public void A_far_bias_keeps_Level_0s_reach_and_fades_it_straight_into_the_next_level_that_shows(float farScale, string shows, float secondSwitch)
+    {
+        MeshDetailLevel[] levels = [new(0, 60_000, 0.5f), new(60_000, 18_000, 0.25f), new(78_000, 4_500, 0.14f), new(82_500, 900, 100f / 1080f)];
+        float SwitchOf(int level) => InstanceCull.SwitchHeight(levels, level, farScale);
+        int Mesh(int level) => level < 4 ? InstanceCull.ShownLevel(levels, level, farScale) : 4;
+        var mesh = new MeshRow { Sphere = new float4(0, 0, 0, 1), SwitchHeight = new float4(SwitchOf(0), SwitchOf(1), SwitchOf(2), SwitchOf(3)), Levels = 4, Impostor = 0x10C0Cu };
+        var view = new CameraView(new Camera { Position = new UniversePosition(Frame, default), VerticalFieldOfView = 1 }, 1.5);
+        var cull = new CullView(view, 1);
+        var record = new InstanceRecord(default, doubleQuat.Identity, 1, 0, default);
+        var focal = 1 / Math.Tan(0.5);
+        var shown = new List<int>();
+        for (var distance = 2.0; distance < 40; distance *= 1.001)
+        {
+            var group = new GroupView(view.Relative(FrameTransform.Identity, new double3(0, 0, -distance), doubleQuat.Identity, 1), 1);
+            var pick = InstanceCull.Pick(cull, group, record, mesh);
+            Assert.Equal(focal / distance >= 0.5, pick.Level == 0);
+            var now = Mesh(pick.Level);
+            if (shown.Count == 0 || shown[^1] != now)
+            {
+                // The first one is Level 0, and each next one is what the one before it was fading into.
+                shown.Add(now);
+                Assert.True(shown.Count != 3 || Math.Abs((focal / distance) - secondSwitch) < 0.002, $"The second switch lies at {focal / distance:F3}.");
+            }
+
+            Assert.True(pick.Fade == 0 || Mesh(pick.Level + 1) == int.Parse(shows.Split(' ')[shown.Count], CultureInfo.InvariantCulture), $"Level {now} fades into Level {Mesh(pick.Level + 1)}.");
+        }
+
+        Assert.Equal(shows, string.Join(' ', shown));
     }
 
     private static void AssertPicks(Scene scene)

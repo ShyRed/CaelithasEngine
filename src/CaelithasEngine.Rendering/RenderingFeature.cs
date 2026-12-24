@@ -117,6 +117,14 @@ public sealed record RenderingSettings
     public float DetailBias { get; init; }
 
     /// <summary>
+    /// How much sooner than <see cref="DetailBias"/> alone every switch past Detail Level 0's happens, on the same scale:
+    /// at 1 a mesh keeps Level 0 as far out as before and halves the distances of its other switches. A level left with no
+    /// distance of its own never draws, and the one before it fades into the next that does. 0 by default; clamped to 0 to 3.
+    /// Shadows keep the levels they cast.
+    /// </summary>
+    public float FarDetailBias { get; init; }
+
+    /// <summary>
     /// Whether an Impostor shows the nearest of its three baked views alone instead of blending them, each moved to its
     /// stored depth: two texture reads a pixel, and one where its card is empty, instead of nine. For a GPU that far
     /// forests hold back. A far tree then changes at once from one baked view to the next as the camera passes it. False by

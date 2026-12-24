@@ -1708,6 +1708,7 @@ public sealed unsafe partial class Renderer : IDisposable
             }
 
             _content.DetailScale = MathF.Pow(2, -Math.Clamp(_settings.Value.DetailBias, -2, 3));
+            _content.FarSwitchScale = MathF.Pow(2, Math.Clamp(_settings.Value.FarDetailBias, 0, 3));
             _content.PlainImpostors = _settings.Value.PlainImpostors;
             _content.ParallaxSteps = Math.Clamp(_settings.Value.ParallaxSteps, 0, 32);
             _content.TerrainStep = _settings.Value.TerrainGrid == TerrainGrid.Half ? 2 : 1;

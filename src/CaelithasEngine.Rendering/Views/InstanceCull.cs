@@ -187,6 +187,34 @@ internal static class InstanceCull
     public const int FadeShift = 24;
     public const byte FadeCoarser = 128;
 
+    // The screen height level switches at with every switch past Level 0's farScale times as high
+    // (RenderingSettings.FarDetailBias). The last level's stays a Fade Band under Level 0's, so it always shows between
+    // Level 0 and the Impostor.
+    [HotPath]
+    public static float SwitchHeight(ReadOnlySpan<MeshDetailLevel> levels, int level, float farScale)
+    {
+        var height = levels[level].SwitchScreenHeight;
+        if (level == 0 || farScale <= 1)
+        {
+            return height;
+        }
+
+        height *= farScale;
+        return level == levels.Length - 1 ? Math.Min(height, levels[0].SwitchScreenHeight / (1 + FadeBand)) : height;
+    }
+
+    // The level whose mesh level draws: itself, or the next one that shows if it switches no lower than Level 0.
+    [HotPath]
+    public static int ShownLevel(ReadOnlySpan<MeshDetailLevel> levels, int level, float farScale)
+    {
+        while (level > 0 && level < levels.Length - 1 && farScale > 1 && SwitchHeight(levels, level, farScale) >= levels[0].SwitchScreenHeight)
+        {
+            level++;
+        }
+
+        return level;
+    }
+
     // cull.slang's pick: the Detail Level the instance draws in (mesh.Levels for its Impostor), its fade, and its sphere
     // in view axes.
     [HotPath]

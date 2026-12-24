@@ -190,7 +190,8 @@ internal sealed class ForestAssets : IDisposable
     // last mesh level's switch height. Null until every tree's Generator output exists or its Generator failed, so the
     // reach never grows once known: a failed tree never draws a mesh of its own, and waiting for it would hold the near
     // forest back, and its priorities up, for the whole run (#299). focal: 1 / tan of half the vertical field of view;
-    // detail: 2^-DetailBias, as the renderer applies the Quality's bias.
+    // detail: the factor on the last level's switch distance, from the Quality's DetailBias and FarDetailBias as the renderer
+    // applies them.
     public double? MeshReach(double focal, double detail, double scale)
     {
         var reach = 0.0;
