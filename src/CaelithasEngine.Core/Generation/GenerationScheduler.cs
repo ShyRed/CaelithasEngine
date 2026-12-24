@@ -66,7 +66,8 @@ public sealed record GenerationOptions
     /// <summary>Whether its runs may take several of the pool's threads (<see cref="GenContext.For"/>), for long work such as a
     /// body's Bake. One such run goes at a time over the whole pool, the most urgent, on up to
     /// <see cref="GenerationPoolOptions.TeamThreads"/>. It gives them back while work that ranks ahead waits, all but its
-    /// own thread, which goes ahead of everything but the ground.</summary>
+    /// own thread, which goes ahead of everything but the ground. (In a pool with a single thread that isn't kept, a new
+    /// run waits its turn by band.)</summary>
     public bool Team { get; init; }
 
     /// <summary>

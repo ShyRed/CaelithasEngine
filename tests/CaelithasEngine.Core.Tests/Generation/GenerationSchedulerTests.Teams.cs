@@ -122,7 +122,8 @@ public sealed partial class GenerationSchedulerTests
                 Eventually.Until(() => running.HasStarted && chunk.HasStarted, "the other places are taken");
             }
 
-            scheduler.Add(generator, sink).Request(Recipe(1), 1f, out _);
+            var queue = scheduler.Add(generator, sink);
+            queue.Request(Recipe(1), 1f, out _);
             Eventually.Until(() => generator.Inside == 1, "a chunk of the run goes");
             var chunks = generator.Chunks;
 
@@ -130,6 +131,9 @@ public sealed partial class GenerationSchedulerTests
             placement.Enqueue(new GatedWork(isOpen: true), 2f, GenerationBand.Ground);
             ground.Enqueue(nextChunk, 1f);
             placement.Enqueue(tree, 1f);
+
+            // More urgent, but it wouldn't get the place either: the ground would, or here the placement.
+            queue.Request(Recipe(2), 2f, out _);
             generator.Step();
             if (kept == 0)
             {
@@ -137,7 +141,7 @@ public sealed partial class GenerationSchedulerTests
                 nextChunk.Open();
             }
 
-            Eventually.Until(() => generator.Chunks > chunks && generator.Inside == 1, "the run goes on");
+            Eventually.Until(() => generator.Chunks > chunks && generator.InsideOf(1) == 1, "the run goes on");
             Assert.False(tree.HasStarted, "the placement waits");
         }
         finally
@@ -146,7 +150,7 @@ public sealed partial class GenerationSchedulerTests
             generator.Run();
         }
 
-        Eventually.Until(() => Drain(scheduler, sink) == 1, "the run integrates");
+        Eventually.Until(() => Drain(scheduler, sink) == 2, "both runs integrate");
     }
 
     // However many placements wait, one run goes on: the more urgent one that took over, the one that stood aside for it, and

@@ -35,7 +35,7 @@ The 15 s are 5 s for the coarse map, 6 s for a region and 4 s for the Surface Ch
 
 **So a Bake holds at most 4 threads during play, and gives them back while more urgent Generation waits** ([how](threading.md#runs-that-take-several-threads)). On 8 threads W0a missed the bar ([results](../plans/worlds-results-bake.md#smooth-play)).
 
-**The 5 s bar is not met while a forest still arrives from an empty cache.** The coarse map then takes up to 8.9 s, on 1.0 to 1.2 threads ([W2b](../plans/worlds-results-runtime.md#w2b-the-bake-during-play)). That is on purpose: when it is tight, smooth play comes before a shorter wait. Everything placed goes ahead of a Bake, the sample forest's fine materials included. Once the forest has settled the same Bake takes 3.0 to 3.3 s, also at 40 m/s.
+**The 5 s bar is not met while a forest still arrives from an empty cache.** The coarse map then takes up to 8.9 s, on 1.0 to 1.2 threads ([W2b](../plans/worlds-results-runtime.md#w2b-the-bake-during-play)). That is on purpose: when it is tight, smooth play comes before a shorter wait. Everything placed goes ahead of all but the Bake's first thread, the sample forest's fine materials included. Once the forest has settled the same Bake takes 3.0 to 3.3 s, also at 40 m/s.
 
 ## Tiers
 

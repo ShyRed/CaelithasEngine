@@ -20,7 +20,8 @@ public sealed class BodyBakesTests : IDisposable
 
     public void Dispose() => _folder.Dispose();
 
-    // Two launches share a folder. The first is cancelled while a stage runs, or not at all.
+    // Two launches share a folder. The first is cancelled while a stage runs, or not at all. In the second a forest arrives
+    // meanwhile, without an end: neither the read of the cache nor any stage queues behind it.
     [Theory]
     [InlineData("a", 16, "a16 b16 c16 a32 b32 c32")]
     [InlineData("c", 16, "c16 a32 b32 c32")]
@@ -52,7 +53,7 @@ public sealed class BodyBakesTests : IDisposable
         }
 
         _ran.Clear();
-        using var later = new Launch(_folder.Path, Plain());
+        using var later = new Launch(_folder.Path, Plain()) { HasForest = true };
         var body = later.Bake(recipe);
 
         Assert.Equal(expected, string.Join(' ', _ran));
@@ -205,18 +206,30 @@ public sealed class BodyBakesTests : IDisposable
     private sealed class Launch : IDisposable
     {
         private readonly GenerationPool _pool;
+        private readonly GenerationLane _placements;
+        private readonly SemaphoreSlim _mayEnd = new(0);
 
         public Launch(string? folder, BodyStage[] stages, int threads = 2, int shape = 16, int coarse = 32)
         {
             _pool = new GenerationPool(new GenerationPoolOptions { Threads = threads, TeamThreads = threads, Priority = ThreadPriority.Normal });
             var cache = folder is null ? null : new AssetCache(new AssetCacheOptions { Directory = folder }, NullLogger.Instance, new FakeTimeProvider());
+            _placements = _pool.AddLane(GenerationBand.Placement);
             Bakes = new BodyBakes(_pool, cache, NullLogger.Instance, time: null, stages, shape, coarse);
         }
 
         public BodyBakes Bakes { get; }
 
+        // Placements fill every thread and always wait; one of them ends for each Integrate.
+        public bool HasForest { get; init; }
+
         public BodyBake Bake(BodyRecipe recipe)
         {
+            if (HasForest)
+            {
+                PlaceTrees();
+                Eventually.Until(() => _pool.Stats.Running == _pool.Threads, "placements fill the pool");
+            }
+
             var body = Bakes.Request(recipe);
             Until(() => body.State != BodyBakeState.Baking, "the body ends");
             return body;
@@ -225,6 +238,11 @@ public sealed class BodyBakesTests : IDisposable
         public void Until(Func<bool> condition, string what) => Eventually.Until(
             () =>
             {
+                if (HasForest)
+                {
+                    PlaceTrees();
+                }
+
                 Bakes.Integrate();
                 return condition();
             },
@@ -233,7 +251,40 @@ public sealed class BodyBakesTests : IDisposable
         public void Dispose()
         {
             Bakes.Dispose();
+            _mayEnd.Release(1_000);
             _pool.Dispose();
+            _mayEnd.Dispose();
+        }
+
+        private void PlaceTrees()
+        {
+            while (_placements.TryTakeFinished(out var done, out _))
+            {
+                _placements.Release(done);
+            }
+
+            while (_pool.Stats.Queued < 8)
+            {
+                _placements.Enqueue(new Tree(_mayEnd), 0);
+            }
+
+            if (_mayEnd.CurrentCount == 0)
+            {
+                _mayEnd.Release();
+            }
+        }
+
+        private sealed class Tree(SemaphoreSlim mayEnd) : IStreamingWork
+        {
+            public void Read() => mayEnd.Wait();
+
+            public void Decode()
+            {
+            }
+
+            public void Cancelled()
+            {
+            }
         }
     }
 

@@ -92,7 +92,9 @@ public sealed class BodyBakes : IDisposable
         else
         {
             var read = new BodyBakeRead(bake, _cache, _time, Array.ConvertAll(bake.Steps, step => GenerationScheduler.CacheKey(_requests[step.Requests].Generator, step.Key)));
-            read.Request = _reads.Enqueue(read, priority);
+
+            // Some 25 ms, before anything can be seen of the body: not behind a whole forest. 0 is that band's best place.
+            read.Request = _reads.Enqueue(read, 0, GenerationBand.Ground);
             bake.Read = read;
         }
 
@@ -184,11 +186,7 @@ public sealed class BodyBakes : IDisposable
 
     internal void Reprioritise(BodyBake bake)
     {
-        if (bake.Read is { } read)
-        {
-            _reads.SetPriority(read.Request, bake.Priority);
-        }
-        else if (bake.Request is { } request)
+        if (bake.Request is { } request)
         {
             SetSharedPriority(bake.StagesDone, request.Key);
         }

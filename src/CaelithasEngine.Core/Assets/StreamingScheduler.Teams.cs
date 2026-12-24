@@ -13,8 +13,9 @@ internal interface ITeamWork : IStreamingWork
 //
 // - Team requests wait apart from the heap (_team), as one that may not start would otherwise hide what waits behind it.
 //   The better of the two, by band and priority, starts.
-// - While none is awake, the next owner, a sleeper or a new request, goes ahead of all but the ground (OwnerGoesFirst):
+// - While none is awake, the next owner, a sleeper or a new request, goes ahead of all but the ground (OwnerMayGo):
 //   a chain of stages would otherwise queue behind a whole forest again and again. Helpers go by band and priority.
+// - An owner stands aside for a more urgent one only if that one would get its place (OwnerMayGo), or neither would run.
 // - Helpers aren't requests: the awake run says how many its loop has use for (Wants), and a free thread joins.
 // - An owner that gives way sleeps on its own signal, never on _lock, so it can't swallow a pulse meant for a thread that
 //   looks for work. A free thread wakes it when its turn comes, and it then holds a place again. A cancel or the
@@ -158,37 +159,27 @@ public sealed partial class StreamingScheduler
 
         if (_awake is { } awake)
         {
-            run = Missing(awake) > 0 && !MoreUrgentWaits(awake) ? awake : null;
-        }
-        else
-        {
-            run = BestSleeper();
-            if (_teamCount > 0 && _sleeping < SpareThreads && BestTeamRequest() is var best && (run is null || Before(_team[best], run.Slot)))
-            {
-                run = null;
-                start = best;
-            }
+            run = Missing(awake) > 0 && !MoreUrgentWaits(awake) && (heapAt < 0 || Before(awake.Slot, _heap[heapAt])) ? awake : null;
+            return run is not null;
         }
 
-        if (run is null && start < 0)
+        run = BestSleeper() is { } sleeper && OwnerMayGo(sleeper.Slot, sleeps: true, heapAt) ? sleeper : null;
+        if (_teamCount > 0 && _sleeping < SpareThreads && BestTeamRequest() is var best && (run is null || Before(_team[best], run.Slot))
+            && OwnerMayGo(_team[best], sleeps: false, heapAt))
         {
-            return false;
+            run = null;
+            start = best;
         }
 
-        if (heapAt < 0 || Before(run?.Slot ?? _team[start], _heap[heapAt]) || OwnerGoesFirst(_heap[heapAt]))
-        {
-            return true;
-        }
-
-        (run, start) = (null, -1);
-        return false;
+        return run is not null || start >= 0;
     }
 
-    // Whether the next owner goes ahead of a request that ranks ahead of it. Never of the ground's band, whichever lane it
-    // came through: an owner sleeps for that (OwnerGivesWay), and would be woken and sleep again for ever. With a single
-    // thread a new run waits its turn, or placements would wait for a whole Bake.
-    private bool OwnerGoesFirst(int index) =>
-        _awake is null && _slots[index].Band < _keptBand && (_sleeping > 0 || _active - _kept > 1);
+    // Whether an owner would get a place that the heap's request at heapAt (−1 for none) could take: by its rank, and ahead
+    // of all below the ground's band. Never ahead of that band, whichever lane the request came through: an owner sleeps for
+    // it (OwnerGivesWay), and would be woken and sleep again for ever. With a single thread a new run waits its turn, or
+    // placements would wait for a whole Bake.
+    private bool OwnerMayGo(int owner, bool sleeps, int heapAt) => heapAt < 0 || Before(owner, _heap[heapAt])
+        || (_slots[_heap[heapAt]].Band < _keptBand && (sleeps || _active - _kept > 1));
 
     private TeamRun? BestSleeper()
     {
@@ -403,9 +394,18 @@ public sealed partial class StreamingScheduler
         return _runningOther - 1 < _active - _kept && MoreUrgentWaits(run);
     }
 
-    // Whether the run is to stand aside for another one: its helpers leave, and its owner sleeps.
-    private bool MoreUrgentWaits(TeamRun run) => _sleeping < UrgentSleepers
-        && ((_teamCount > 0 && IsMoreUrgent(_team[BestTeamRequest()], run.Slot)) || (BestSleeper() is { } sleeper && IsMoreUrgent(sleeper.Slot, run.Slot)));
+    // Whether the run is to stand aside for another one, which would then go: its helpers leave, and its owner sleeps.
+    private bool MoreUrgentWaits(TeamRun run)
+    {
+        if (_sleeping >= UrgentSleepers)
+        {
+            return false;
+        }
+
+        var head = _heapCount > 0 ? 0 : -1;
+        return (_teamCount > 0 && _team[BestTeamRequest()] is var request && IsMoreUrgent(request, run.Slot) && OwnerMayGo(request, sleeps: false, head))
+            || (BestSleeper() is { } sleeper && IsMoreUrgent(sleeper.Slot, run.Slot) && OwnerMayGo(sleeper.Slot, sleeps: true, head));
+    }
 
     private bool IsFullWithoutOne => _running - 1 >= _active && _running - _runningOther >= _kept;
 
