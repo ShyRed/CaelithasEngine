@@ -124,6 +124,7 @@ public sealed class BodyGrid : IEquatable<BodyGrid>
 
     /// <summary>The cell's number on the whole body, the same in every grid of this <see cref="Size"/>; −1 for a place in a
     /// window past a cube corner.</summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="cell"/> is outside 0 to <see cref="Count"/> − 1.</exception>
     public int BodyCell(int cell)
     {
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)cell, (uint)Count, nameof(cell));
@@ -158,6 +159,7 @@ public sealed class BodyGrid : IEquatable<BodyGrid>
     /// <param name="cell">The cell.</param>
     /// <param name="slot">Which side, 0 to <see cref="Slots"/> − 1: the four over an edge first.</param>
     /// <returns>−1 where a cube corner has no diagonal cell, where a window ends, and for a place without a cell.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">A cell or slot that doesn't exist.</exception>
     [HotPath]
     public int Neighbour(int cell, int slot)
     {
@@ -188,7 +190,8 @@ public sealed class BodyGrid : IEquatable<BodyGrid>
         return other < 0 || IsWhole ? other : IndexOfBody(other);
     }
 
-    /// <summary>Whether both hold the same cells in the same order.</summary>
+    /// <summary>Whether both hold the same cells in the same order, a window also with the same number of them counted as rows
+    /// around its square.</summary>
     public bool Equals(BodyGrid? other) => other is not null && Size == other.Size && Face == other.Face && Left == other.Left
         && Bottom == other.Bottom && Side == other.Side && Rows == other.Rows;
 

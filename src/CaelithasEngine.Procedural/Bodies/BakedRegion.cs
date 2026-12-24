@@ -12,6 +12,7 @@ namespace CaelithasEngine.Procedural.Bodies;
 /// strays from that Node to a cell that isn't final gives NaN.
 /// </remarks>
 [Deterministic]
+[GameplayOutput]
 internal sealed class BakedRegion
 {
     private readonly BakeRegions _regions;

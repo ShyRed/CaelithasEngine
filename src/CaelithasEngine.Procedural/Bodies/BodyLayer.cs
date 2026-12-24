@@ -28,6 +28,9 @@ public abstract class BodyLayer
     /// <summary>The value's type in the bytes for the Asset Cache.</summary>
     internal abstract byte TypeCode { get; }
 
+    /// <summary>What the values take in memory and in the Asset Cache.</summary>
+    internal abstract long Bytes { get; }
+
     internal abstract void WriteValues(IBufferWriter<byte> writer);
 }
 
@@ -67,11 +70,14 @@ public sealed class BodyLayer<T> : BodyLayer
     public ReadOnlySpan<T> Values => _values;
 
     /// <summary>One cell's value.</summary>
+    /// <exception cref="IndexOutOfRangeException">No such cell.</exception>
     public T this[int cell] => _values[cell];
 
     internal override string TypeName => NameOf();
 
     internal override byte TypeCode => Code;
+
+    internal override long Bytes => (long)Count * Marshal.SizeOf<T>();
 
     internal float[] Floats => (float[])(object)_values;
 

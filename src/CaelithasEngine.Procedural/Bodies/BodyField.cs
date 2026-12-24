@@ -27,7 +27,7 @@ namespace CaelithasEngine.Procedural.Bodies;
 /// <para>
 /// <b>At a cube corner</b> three faces meet and the 3 by 3 cells lack one. Within 1.15 cells of it a read is the mean of
 /// the cells around, weighted by <c>(1 − r² / R²)²</c> with <c>R</c> 1.8 cells, and goes over to the spline by 2.15
-/// cells. Reads there stand up to 0.1 cells from their place, everywhere else within 0.03.
+/// cells. Reads there stand up to 0.12 cells from their place, everywhere else within 0.03.
 /// </para>
 /// <para>
 /// Immutable; every member may run on any thread at once. <see cref="Sample(double3, out double3)"/>,

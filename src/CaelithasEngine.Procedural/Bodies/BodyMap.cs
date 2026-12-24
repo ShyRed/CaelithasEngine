@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Buffers.Binary;
+using System.Collections.ObjectModel;
 using System.Runtime.InteropServices;
 using System.Text;
 using CaelithasEngine.Core.Analysis;
@@ -28,6 +29,7 @@ namespace CaelithasEngine.Procedural.Bodies;
 public sealed class BodyMap
 {
     private readonly BodyLayer[] _layers;
+    private readonly ReadOnlyCollection<BodyLayer> _list;
 
     /// <summary>A map of these layers.</summary>
     /// <exception cref="ArgumentException">Two layers share a name, or one hasn't a value for each cell.</exception>
@@ -36,6 +38,7 @@ public sealed class BodyMap
         ArgumentNullException.ThrowIfNull(grid);
         Grid = grid;
         _layers = layers.ToArray();
+        _list = Array.AsReadOnly(_layers);
         for (var k = 0; k < _layers.Length; k++)
         {
             var layer = _layers[k] ?? throw new ArgumentNullException(nameof(layers));
@@ -56,13 +59,15 @@ public sealed class BodyMap
 
     /// <summary>Stores maps in the Asset Cache, whole bodies and Bake Regions alike, for
     /// <see cref="GenerationScheduler.Add{TRecipe, TOutput}"/>.</summary>
+    /// <remarks>One entry holds up to 2 GB. Only layers of 4,096 cells a face and more come near it: store those in maps of
+    /// their own, or not at all.</remarks>
     public static IOutputCodec<BodyMap> Codec { get; } = new BodyMapCodec();
 
     /// <summary>The cells the layers have values for.</summary>
     public BodyGrid Grid { get; }
 
     /// <summary>The layers, in the order they were added.</summary>
-    public IReadOnlyList<BodyLayer> Layers => _layers;
+    public IReadOnlyList<BodyLayer> Layers => _list;
 
     /// <summary>The layer of this name.</summary>
     /// <exception cref="ArgumentException">There is none, or it holds another type of value; the message lists what the map
@@ -123,10 +128,22 @@ public sealed class BodyMap
     private sealed class BodyMapCodec : IOutputCodec<BodyMap>
     {
         private const int Format = 1;
+        private const long MostBytes = 2_000_000_000;
 
         public void Write(BodyMap output, IBufferWriter<byte> writer)
         {
             var grid = output.Grid;
+            var size = 0L;
+            foreach (var layer in output._layers)
+            {
+                size += layer.Bytes;
+            }
+
+            if (size > MostBytes)
+            {
+                throw new ArgumentException($"This Body Map's layers take {size} bytes, and an Asset Cache entry holds {MostBytes}: split its layers over several maps.", nameof(output));
+            }
+
             foreach (var value in (ReadOnlySpan<int>)[Format, grid.Size, grid.Side, grid.Rows, grid.Face, grid.Left, grid.Bottom, output._layers.Length])
             {
                 WriteInt(writer, value);
@@ -151,6 +168,11 @@ public sealed class BodyMap
             }
 
             var (size, side, rows, face, left, bottom) = (ReadInt(ref bytes), ReadInt(ref bytes), ReadInt(ref bytes), ReadInt(ref bytes), ReadInt(ref bytes), ReadInt(ref bytes));
+            if (side == 0 && (rows | face | left | bottom) != 0)
+            {
+                throw new InvalidDataException("These bytes describe a whole body's map with a window's place.");
+            }
+
             var layers = new BodyLayer[Checked(ReadInt(ref bytes), bytes.Length)];
             try
             {

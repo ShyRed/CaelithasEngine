@@ -17,6 +17,7 @@ namespace CaelithasEngine.Procedural.Bodies;
 /// <para>The numbers are fixed for every body: changing one moves the ground under every saved place.</para>
 /// </remarks>
 [Deterministic]
+[GameplayOutput]
 internal sealed class BakeRegions
 {
     /// <summary>Fine cells along a coarse cell's side.</summary>
@@ -191,7 +192,8 @@ internal sealed class BakeRegions
     /// <param name="solves">The solves of <see cref="Needs(int)"/>, in that order, each on its <see cref="SolveGrid"/>;
     /// null where one is still missing.</param>
     /// <returns>A new region. When more solves arrive, make another one.</returns>
-    /// <exception cref="ArgumentException">Not one entry a needed region, or a solve of another region.</exception>
+    /// <exception cref="ArgumentException">Not one entry a needed region, a solve of another region, or a solve with a value
+    /// that isn't finite: it would pass for ground that isn't final.</exception>
     public BakedRegion Finish(int region, string layer, ReadOnlySpan<BodyMap?> solves)
     {
         var needs = Needs(region);
@@ -243,6 +245,11 @@ internal sealed class BakeRegions
                 }
 
                 var value = ground[grids[solve].IndexOfBody(body)];
+                if (!float.IsFinite(value))
+                {
+                    throw new ArgumentException($"The solve of region {who[k]} holds {value} in layer '{layer}' at cell {body} of the body: a stage must give finite values.", nameof(solves));
+                }
+
                 first = k == 0 ? value : first;
                 level &= value == first;
                 sum += shares[k] * value;

@@ -53,10 +53,10 @@ public sealed class BodyMapTests
 
         Assert.Equal(24, missing); // three faces, eight corners
 
-        // A region's window, one at a cube corner and one at an edge, has the whole body's neighbours in the same slots.
-        var fine = BodyGrid.Whole(2 * Side);
-        var regions = new BakeRegions(2 * Side / BakeRegions.Fineness);
-        foreach (var window in (BodyGrid[])[regions.SolveGrid(0), regions.FinishedGrid(regions.Count - 1)])
+        // Windows at two cube corners, at an edge and inside a face have the whole body's neighbours in the same slots.
+        var fine = BodyGrid.Whole(4 * Side);
+        var regions = new BakeRegions(4 * Side / BakeRegions.Fineness);
+        foreach (var (window, atCorner) in ((BodyGrid, bool)[])[(regions.SolveGrid(0), true), (regions.FinishedGrid(regions.Count - 1), true), (regions.FinishedGrid(4), false), (regions.FinishedGrid(5), false)])
         {
             var gap = 0;
             for (var cell = 0; cell < window.Count; cell++)
@@ -81,7 +81,7 @@ public sealed class BodyMapTests
             }
 
             var rows = (window.Side - Side) / 2;
-            Assert.Equal(rows * rows, gap); // both regions touch one cube corner
+            Assert.Equal(atCorner ? rows * rows : 0, gap);
         }
     }
 
@@ -134,7 +134,7 @@ public sealed class BodyMapTests
         for (var n = 0; n < 4000; n++)
         {
             var field = fields[n / 4 % 2];
-            var level = random.Next(0, 20);
+            var level = random.Next(0, NodeId.MaxLevel + 1);
             var node = CubeSphere.NodeAt(Place(random, size, n % 4), level);
             var (min, max) = field.Range(node);
             Assert.InRange(min, -1.001, max);
@@ -158,6 +158,7 @@ public sealed class BodyMapTests
     [InlineData(32)]
     [InlineData(64)]
     [InlineData(128)]
+    [InlineData(2048)]
     public void Regions_FromTheSameSolves_HoldTheSameGround_WhateverArrivedFirst(int coarse)
     {
         var regions = new BakeRegions(coarse);
@@ -214,7 +215,7 @@ public sealed class BodyMapTests
                 foreach (var node in nodes)
                 {
                     var wants = regions.Needs(node);
-                    Assert.InRange(wants.Length, 1, node.Level > 8 ? 4 : needed.Length);
+                    Assert.InRange(wants.Length, 1, node.Level > regions.NodeOf(region).Level ? 4 : needed.Length);
                     var ready = wants.All(want => arrived[Array.IndexOf(needed, want)] is not null);
                     Assert.True(finished[region].TryGround(node, out var final));
                     Assert.Equal(ready, partial.TryGround(node, out var ground));
@@ -266,6 +267,11 @@ public sealed class BodyMapTests
 
         Assert.True(refused > 0, "no read ever met a cell that isn't final");
 
+        // A solve that went wrong must not pass for ground that isn't final yet.
+        var broken = needs.Select(Solve).ToArray();
+        broken[0] = new BodyMap(broken[0].Grid, [new BodyLayer<float>("height", Fill(broken[0].Grid, _ => float.NaN))]);
+        Assert.Contains($"region {needs[0]} holds NaN", Assert.Throws<ArgumentException>(() => regions.Finish(0, "height", broken)).Message, StringComparison.Ordinal);
+
         // Shares add up to one at every cell, however many regions meet there.
         var most = 0;
         Span<int> who = stackalloc int[BakeRegions.MostSharing];
@@ -312,6 +318,11 @@ public sealed class BodyMapTests
                 Assert.Throws<InvalidDataException>(() => BodyMap.Codec.Read(cut));
             }
         }
+
+        // A whole body has no rows around it.
+        var strayRows = Write(map);
+        strayRows[12] = 8;
+        Assert.Throws<InvalidDataException>(() => BodyMap.Codec.Read(strayRows));
 
         Assert.Equal((5L << 33, 4), (map.Layer<long>("upstream")[5], map.Layer<int>("downstream")[5]));
 
@@ -440,7 +451,7 @@ public sealed class BodyMapTests
         {
             var node = top;
             var towards = random.Next(4);
-            var depth = random.Next(1, 11);
+            var depth = random.Next(1, 25);
             for (var k = 0; k < depth; k++)
             {
                 node = node.Child(n % 3 == 0 ? random.Next(4) : towards);

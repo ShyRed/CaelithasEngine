@@ -45,14 +45,14 @@ A `byte` layer takes a quarter of that and a `long` layer twice as much [calc]. 
 
 ### Speed
 
-Laptop, one thread, Bench `BodyMap.*`, two runs, other sessions working lightly beside it. With the gradient:
+Laptop, one thread, Bench `BodyMap.*`, three runs, other sessions working lightly beside it. With the gradient:
 
 | | Time |
 | --- | --- |
 | A read, neighbouring points as a Surface Chunk asks | 36 to 37 ns |
-| A read, anywhere on the body | 55 and 81 ns |
-| A read around a cube corner | 201 and 232 ns |
-| Bounds of a Node inside a cell | 114 ns |
+| A read, anywhere on the body | 55, 81 and 55 ns |
+| A read around a cube corner | 199 to 232 ns |
+| Bounds of a Node inside a cell | 113 to 114 ns |
 | Making a 256² layer readable, once a map | 7.8 to 7.9 ms |
 | Finishing a region from its nine solves, one layer | 1.1 ms, one run, outside the Bench |
 
