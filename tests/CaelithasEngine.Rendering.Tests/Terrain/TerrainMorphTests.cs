@@ -20,12 +20,17 @@ public sealed class TerrainMorphTests
     private const string NearAWideNode = "deSgoltUvDE1";
 
     // The PR suite checks the pinned camera, about 0.2 s; the Slow variant sweeps 200 random ones nightly.
-    [Fact]
-    public void Morphed_Nodes_meet_every_neighbour_along_their_shared_edges() => MeetAlongSharedEdges(NearAWideNode, iter: 1);
+    // step: the full grid's, and TerrainGrid.Half's.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void Morphed_Nodes_meet_every_neighbour_along_their_shared_edges(int step) => MeetAlongSharedEdges(NearAWideNode, iter: 1, step);
 
-    [Fact]
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
     [Trait("Category", "Slow")]
-    public void Morphed_Nodes_meet_every_neighbour_along_their_shared_edges_for_many_cameras() => MeetAlongSharedEdges(seed: null, iter: 200);
+    public void Morphed_Nodes_meet_every_neighbour_along_their_shared_edges_for_many_cameras(int step) => MeetAlongSharedEdges(seed: null, iter: 200, step);
 
     // Points a hair below a whole metre, whose rest rounds up to the full metre, still land within a step of 2^-16 m
     // relative to an eye nearby, as ordinary points do.
@@ -103,7 +108,7 @@ public sealed class TerrainMorphTests
             });
     }
 
-    private static void MeetAlongSharedEdges(string? seed, long iter)
+    private static void MeetAlongSharedEdges(string? seed, long iter, int step)
     {
         var surface = TerrainStreamingTests.Surface();
         var radius = surface.Radius;
@@ -126,7 +131,7 @@ public sealed class TerrainMorphTests
                 var nearest = selected
                     .OrderBy(n => CubeSphere.Bounds(n.Node, radius, surface.Bounds(n.Node)).DistanceTo(camera))
                     .Take(Built)
-                    .ToDictionary(n => n.Node, n => Edges(surface, n, view, camera));
+                    .ToDictionary(n => n.Node, n => Edges(surface, n, view, camera, step));
                 var shared = 0;
                 foreach (var (node, edges) in nearest)
                 {
@@ -176,7 +181,7 @@ public sealed class TerrainMorphTests
 
     // A Node's four edges as drawn: each lattice vertex on it encoded for the Tile Pool, made camera-relative and morphed
     // by the vertex shader's rule, keyed by the exact ground point it stands for.
-    private static Dictionary<NodeEdges, (double3 Ground, float3 Drawn)[]> Edges(TerrainSurface surface, SelectedNode selected, in DetailView view, double3 camera)
+    private static Dictionary<NodeEdges, (double3 Ground, float3 Drawn)[]> Edges(TerrainSurface surface, SelectedNode selected, in DetailView view, double3 camera, int step)
     {
         var chunk = new SurfaceChunk();
         surface.Build(selected.Node, chunk);
@@ -201,11 +206,11 @@ public sealed class TerrainMorphTests
             var index = SurfaceChunk.IndexOf(i, j);
             var distance = Length(Wide(relative[index]));
             var factor = TerrainMorph.EdgeFactor(i, j, selected.CoarserEdges, selected.FinerEdges, TerrainMorph.Factor((float)distance, range));
-            return (points[index], TerrainMorph.Position(relative, i, j, factor));
+            return (points[index], TerrainMorph.Position(relative, i, j, step, factor));
         }
 
         const int last = SurfaceChunk.Quads;
-        var k = Enumerable.Range(0, SurfaceChunk.Samples).ToArray();
+        var k = Enumerable.Range(0, SurfaceChunk.Samples).Where(n => n % step == 0).ToArray();
         return new Dictionary<NodeEdges, (double3, float3)[]>
         {
             [NodeEdges.MinX] = [.. k.Select(j => Drawn(0, j))],

@@ -189,15 +189,25 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
 
     public TerrainStats Stats => new(_selected, _drawnTotal, _resident.Count, _scheduler.Requested, _integrated, _evicted, _dropped, PixelError, _occluded);
 
-    // The pixel error selection uses: the options' unless the Tile Pool ran short, coarser then until it fits.
+    // The pixel error the ground is held to: the options' unless the Tile Pool ran short, coarser then until it fits.
     public double PixelError => _options.PixelError * _scale;
+
+    // The step between the rows and columns drawn of each Node (TerrainGrid): 1 or 2. Set before BeginFrame.
+    public int Step { get; set; } = 1;
+
+    // The pixel error selection and eviction weigh a level's own error by. A Node drawn at every second row and column
+    // lies four times as far from the ground as its level says, so its level must show a quarter of the error.
+    private double LevelPixelError => PixelError / (Step * Step);
 
     // What selection sees of a View this Frame; the morph ranges the draw sends must come from the same. A short pool
     // coarsens the error, the reach's floor down to LeastMinReach, then the deepest level, one Sample more.
     public DetailView Detail(in TerrainEye eye)
     {
         var high = HighReach(eye);
-        var view = eye.Detail(PixelError, _options.MaxLevel, _contactLevel, MinReach(high)) with { IgnoresLiquid = !LiquidVisible };
+        // At half the points a level draws the triangles of the one above it, so the contact level's own take one level more.
+        var deeper = Step - 1;
+        var contact = _contactLevel == 0 ? 0 : _contactLevel + deeper;
+        var view = eye.Detail(LevelPixelError, Math.Min(_options.MaxLevel + deeper, NodeId.MaxLevel), contact, MinReach(high)) with { IgnoresLiquid = !LiquidVisible };
         // Levels shed: the Coarsen steps past the floor's least, rounded down; a small margin keeps 1.1 to the n at n.
         var shed = Math.Max((int)((Math.Log(_scale * LeastMinReach / high) / Math.Log(Coarsen)) + 1e-9), 0);
         return shed == 0 ? view : view with { MaxLevel = Math.Max(view.FinestLevel(_surface) - shed, 0) };
@@ -505,7 +515,8 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     // Only around what can show: the liquid goes on under dry land, and a sphere around that too stands inside the hills,
     // where nothing hides it. A corner of a triangle takes its point and depth from samples at most one step from its own,
     // its triangle's others lie one further and take theirs from one more, so liquid shows within three samples of a wet
-    // one. Kept by blocks of 8 x 8 quads, one bit each.
+    // one. Kept by blocks of 8 x 8 quads, one bit each. At every second row and column (TerrainGrid) a triangle and all the
+    // samples it takes lie in one cell of 4 x 4 quads, which a block holds whole, with any wet sample of it.
     internal static NodeBounds LiquidBoundsOf(SurfaceChunk chunk, double skirt)
     {
         const int Block = 8;
@@ -723,7 +734,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         var node = _slotNode[slot].Level;
         if (!LiquidVisible || _slotLiquid.Length == 0 || !_slotLiquid[slot].Drowned)
         {
-            return Priority(_surface, PixelError, _eyeReach, node, _slotBounds[slot], eyes);
+            return Priority(_surface, LevelPixelError, _eyeReach, node, _slotBounds[slot], eyes);
         }
 
         ref readonly var water = ref _slotLiquid[slot];
@@ -731,7 +742,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         for (var i = 0; i < eyes.Length; i++)
         {
             var above = Math.Sqrt(double3.Dot(eyes[i].Position, eyes[i].Position)) - _surface.Radius >= water.Level;
-            most = Math.Max(most, Priority(_surface, PixelError, _eyeReach.AsSpan(i, 1), node, above ? water.Bounds : _slotBounds[slot], eyes.Slice(i, 1)));
+            most = Math.Max(most, Priority(_surface, LevelPixelError, _eyeReach.AsSpan(i, 1), node, above ? water.Bounds : _slotBounds[slot], eyes.Slice(i, 1)));
         }
 
         return most;

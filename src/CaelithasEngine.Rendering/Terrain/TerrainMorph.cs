@@ -7,7 +7,9 @@ namespace CaelithasEngine.Rendering.Terrain;
 // The CPU mirror of terrain.slang's morph (docs/design/terrain-rendering.md), which tests hold to: each odd vertex of a
 // Node's 65 × 65 grid slides in 3D towards the midpoint of the two even vertices the coarser level draws a straight edge
 // between. With every quad's diagonal from (i, j) to (i + 1, j + 1), as the shared grid mesh draws it, the fully morphed
-// grid is the coarser level's grid exactly: the both-odd vertex lands on its quad's diagonal.
+// grid is the coarser level's grid exactly: the both-odd vertex lands on its quad's diagonal. A grid of every step-th row
+// and column (TerrainGrid) does the same one step wider: those whose index is odd in steps slide, to the midpoint of
+// their neighbours a step away, so they end on the coarser level's grid of the same step.
 internal static class TerrainMorph
 {
     // The morph band ends this share of its width early, as CDLOD's code does, so a level is fully morphed before the
@@ -42,12 +44,13 @@ internal static class TerrainMorph
         return (coarser & edge) != 0 ? 1f : (finer & edge) != 0 ? 0f : factor;
     }
 
-    // The two vertices a vertex slides between the midpoint of: itself twice when both indices are even.
+    // The two vertices a vertex slides between the midpoint of: itself twice when both indices are even in steps. i and j
+    // are multiples of step, 1 or 2.
     [HotPath]
-    public static (int2 A, int2 B) Targets(int i, int j)
+    public static (int2 A, int2 B) Targets(int i, int j, int step)
     {
-        var di = i & 1;
-        var dj = j & 1;
+        var di = i & step;
+        var dj = j & step;
         return (new int2(i - di, j - dj), new int2(i + di, j + dj));
     }
 
@@ -55,15 +58,15 @@ internal static class TerrainMorph
     // and the targets are summed in the order of their bits, so neighbours facing each other the other way round, across
     // a cube edge, take the same steps (terrain.slang does the same: drivers may reassociate).
     [HotPath]
-    public static float3 Position(ReadOnlySpan<float3> vertices, int i, int j, float factor)
+    public static float3 Position(ReadOnlySpan<float3> vertices, int i, int j, int step, float factor)
     {
         var v = vertices[SurfaceChunk.IndexOf(i, j)];
-        if (((i | j) & 1) == 0 || factor == 0)
+        if (((i | j) & step) == 0 || factor == 0)
         {
             return v;
         }
 
-        var (a, b) = Targets(i, j);
+        var (a, b) = Targets(i, j, step);
         var ra = vertices[SurfaceChunk.IndexOf(a.X, a.Y)];
         var rb = vertices[SurfaceChunk.IndexOf(b.X, b.Y)];
         var (first, second) = Before(rb, ra) ? (rb, ra) : (ra, rb);

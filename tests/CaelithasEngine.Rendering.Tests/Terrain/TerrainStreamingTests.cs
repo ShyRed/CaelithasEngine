@@ -78,17 +78,19 @@ public sealed class TerrainStreamingTests
 
     // Three seas: the terrain's own, one over all the ground, where every Node shows the sea alone, and one under all of
     // it, where none has liquid.
+    // At half the points a Node (TerrainGrid.Half) too, one level deeper.
     [Theory]
-    [InlineData(0)]
-    [InlineData(20_000)]
-    [InlineData(-20_000)]
-    public void Streaming_draws_only_resident_Nodes_integrates_at_most_8_per_Frame_and_settles_on_the_error_target(double sea)
+    [InlineData(0, 1)]
+    [InlineData(20_000, 1)]
+    [InlineData(-20_000, 1)]
+    [InlineData(0, 2)]
+    public void Streaming_draws_only_resident_Nodes_integrates_at_most_8_per_Frame_and_settles_on_the_error_target(double sea, int step)
     {
         var surface = new SeaSurface(Surface(), sea);
         var uploads = new RecordingUploads();
         var options = new TerrainOptions { PixelError = 3 };
         using var pool = Pool();
-        using var streamer = new TerrainStreamer(surface, options, uploads, pool, new FakeTimeProvider());
+        using var streamer = new TerrainStreamer(surface, options, uploads, pool, new FakeTimeProvider()) { Step = step };
         var direction = new double3(0.3, 0.8, 0.5);
         var ground = surface.Sample(Normalize(direction)).Height;
         var eye = Eye(direction, altitude: 1500 + Math.Max(sea - ground, 0), pitch: -0.2);
@@ -196,14 +198,46 @@ public sealed class TerrainStreamingTests
         Assert.All(drawn, node => Assert.Equal((false, true), (node.Ground, node.Liquid)));
     }
 
-    [Fact]
-    public void A_full_Tile_Pool_coarsens_selection_and_evicts_the_Nodes_showing_least_never_one_in_use_or_a_root()
+    // What stands on the contact level's triangles stands on what is drawn, whatever the grid: level n + 1 at every second
+    // point draws level n's own triangles. So the half grid goes one level deeper, past the options' finest too, and holds
+    // the ground to the same error. No contact level stays none.
+    [Theory]
+    [InlineData(17, 20)]
+    [InlineData(17, 17)]
+    [InlineData(0, 20)]
+    public void The_half_grid_refines_one_level_deeper_under_the_camera(int contact, int most)
+    {
+        var surface = Surface();
+        using var pool = Pool();
+        using var streamer = new TerrainStreamer(
+            surface, new TerrainOptions { ContactLevel = contact, MaxLevel = most }, new RecordingUploads(), pool, new FakeTimeProvider());
+        foreach (var altitude in (double[])[1.7, 300, 20_000])
+        {
+            var eye = Eye(new double3(0.3, 0.8, 0.5), altitude, pitch: -0.3);
+            streamer.Step = 1;
+            var full = streamer.Detail(eye).FinestLevel(surface);
+            streamer.Step = 2;
+            var half = streamer.Detail(eye).FinestLevel(surface);
+            if (contact > 0)
+            {
+                Assert.Equal(full + 1, half);
+            }
+
+            Assert.Equal(streamer.Stats.PixelError, 4 * streamer.Detail(eye).PixelError);
+            Assert.Equal(contact == 0 ? 0 : contact + 1, streamer.Detail(eye).ContactLevel);
+        }
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void A_full_Tile_Pool_coarsens_selection_and_evicts_the_Nodes_showing_least_never_one_in_use_or_a_root(int step)
     {
         var surface = Surface();
         var uploads = new RecordingUploads();
         var options = new TerrainOptions { PixelError = 4, PoolSlots = 100 };
         using var pool = Pool();
-        using var streamer = new TerrainStreamer(surface, options, uploads, pool, new FakeTimeProvider());
+        using var streamer = new TerrainStreamer(surface, options, uploads, pool, new FakeTimeProvider()) { Step = step };
         var frame = 0;
         var evictions = 0;
         var deepest = int.MaxValue;
@@ -256,7 +290,7 @@ public sealed class TerrainStreamingTests
                         }
                     }
 
-                    settled = streamer.Stats is { Requested: 0, Integrated: 0 } && streamer.Stats.PixelError == weigh.PixelError ? settled + 1 : 0;
+                    settled = streamer.Stats is { Requested: 0, Integrated: 0 } && streamer.Stats.PixelError == weigh.PixelError * (step * step) ? settled + 1 : 0;
                     trail.Add($"Frame {frame} toward {direction}: {streamer.Stats}, pool scale {streamer.Stats.PixelError / options.PixelError:F3}, settled {settled}");
                     if (settled == 3)
                     {

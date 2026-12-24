@@ -189,7 +189,8 @@ internal sealed unsafe partial class TerrainDraw
                     terrain.Surface,
                     Unsafe.BitCast<float4, uint4>(new float4((float)absorption.X, (float)absorption.Y, (float)absorption.Z, (float)liquid.Kind.RefractiveIndex)),
                     new float4((float)backscatter.X, (float)backscatter.Y, (float)backscatter.Z, (float)liquid.Level),
-                    index % _terrains);
+                    index % _terrains,
+                    _step);
             }
 
             _batches[batch] = ground with { First = first, Count = _recordCount - first, Wireframe = false, Terrain = null };
