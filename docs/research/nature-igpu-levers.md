@@ -9,7 +9,7 @@ Tags as in [visual-foundation.md](visual-foundation.md): [V] read at the source 
 ## In short
 
 - **The early draw is mostly terrain, not trees** [V, from the code]. Trees and shrubs are Foliage and draw later. So 12.2 ms at 360p is one terrain grid, and it is the first thing to thin.
-- **The terrain ignores the Render Scale and the Quality.** It draws about as many triangles at 640 × 360 as at 1080p, places each vertex twice in the pre-pass while the camera moves, and its index order shades vertices about 1.6 times as often as needed.
+- **The terrain ignores the Render Scale and the Quality.** It draws about as many triangles at 640 × 360 as at 1080p, places each vertex twice in the pre-pass while the camera moves, and its index order was modelled to shade vertices about 1.6 times as often as needed (not borne out: lever 2).
 - **The tail should be smaller already.** N9a's shadow cache landed after the 2026-12-18 run.
 - **Every lever can stay out of Medium, High and Ultra.** Some help them too, with the same picture: 12 and 15, and perhaps 13. (2 and 3 were meant to, and did not.)
 - **No single lever reaches the target.** The best set is estimated at 17 to 30 ms off about 53.
@@ -77,7 +77,7 @@ Savings are ms of that Frame at p50. They overlap: 1, 2 and 3 share the same ver
 
 | # | Lever | Saves (estimate) and why | Reaches | What one would see | Effort | Risk | What settles it |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | **Terrain grid at step 2 for Low.** Built: saves 6 to 12 ms ([measured](../plans/nature-results-igpu.md#the-half-terrain-grid)) | **8 to 12.** A quarter of the vertices in the early draw (12.2) and solid shading (9.9), if both are mostly vertices. The early draw's p95 is within 2% of its p50 and it samples no texture | **Low, by a new switch:** `TerrainDraw.cs:159`, `:335`, and the morph in `terrain-nodes.slang` | Little: about a rendered pixel at worst, on far ridges [calc]. Level hand-overs may pop | 1 to 2 days: the caster grid exists, but the morph must reach the next even vertices | Pops, seams at Node edges, objects' ground contact (a few mm) | `EarlyDraw`, `SolidShading`, `terrainTriangles`, grid 1 against 2 |
+| 1 | **Terrain grid at step 2 for Low.** Built: saves 6 to 13 ms in the two passes ([measured](../plans/nature-results-igpu.md#the-half-terrain-grid)) | **8 to 12.** A quarter of the vertices in the early draw (12.2) and solid shading (9.9), if both are mostly vertices. The early draw's p95 is within 2% of its p50 and it samples no texture | **Low, by a new switch:** `TerrainDraw.cs:159`, `:335`, and the morph in `terrain-nodes.slang` | Little: about a rendered pixel at worst, on far ridges [calc]. Level hand-overs may pop | 1 to 2 days: the caster grid exists, but the morph must reach the next even vertices | Pops, seams at Node edges, objects' ground contact (a few mm) | `EarlyDraw`, `SolidShading`, `terrainTriangles`, grid 1 against 2 |
 | 2 | **Terrain index order in strips.** Tried and dropped: 9 to 13 % slower on this GPU ([measured](../plans/nature-results-igpu.md#the-half-terrain-grid)) | 3 to 6 alone, about 1 after 1. A third fewer vertices | **All, same look:** `TerrainDraw.cs:190` | Nothing: the same triangles | Hours | Low. The gain on RDNA 2 is modelled, not known | `EarlyDraw` before and after; High on the laptop too |
 | 3 | **Terrain motion without a second placement.** Tried and dropped: wrong for a morphing Node, and loading once but placing twice saves 1.2 ms walking and costs 0.5 standing, a third of that after 1 ([measured](../plans/nature-results-igpu.md#the-half-terrain-grid)) | 2 to 5 alone, about 1 after 1. Transform the placed point by the last Frame's pose instead of loading and morphing again. The compiler may already share the loads | **All, same look** once proven: `terrain.slang:177` | Nothing expected: it drops the morph's own drift from the motion | Half a day | Prove the other presets unchanged, and still pixels still exactly 0 | **No code:** `EarlyDraw` at a stop, standing still against slowly turning |
 | 4 | **Bias 2 to 2.3 at Low** | 3 to 6. Tree meshes fall to a quarter, about 0.05 to 0.1M triangles [calc], with their wind and overdraw | **Low** | Impostors from about 25 to 40 m, 133 to 164 rendered pixels tall. Still crowns, flatter near trees; plainer rocks and shrubs | One number | Impostors sample nine times a pixel and overlap: some of the gain returns as pixels | **No code:** `DetailBias=2` against 1 |
@@ -100,16 +100,16 @@ Savings are ms of that Frame at p50. They overlap: 1, 2 and 3 share the same ver
 ### A suggested order [A]
 
 1. **Measure without code,** one launch at Low: `DetailBias=2`, `ContactShadows=false`, `Sharpness=0`, `ParallaxSteps=0`, `Shadows=Off`, `Density=0.3`, each a `--measure-segment`. A stop held still against a slow turn bounds lever 3.
-2. **Take what nobody can see:** #402's fix first, as every later figure rests on it, then 2 and 3.
-3. **Then the terrain grid (1),** the largest single estimate.
+2. **Take what nobody can see:** #402's fix first, as every later figure rests on it, then 2 and 3 (tried and dropped).
+3. **Then the terrain grid (1),** the largest single estimate (built).
 4. **Show the maintainer pictures** of 4, 5, 6 and 9, each alone and all together.
 5. **Then 7 and 8;** 11 to 14 only if the target is still missed.
 
-[calc] Levers 1 to 3 together 9 to 14 ms, 4 and 5 together 4 to 9, 7 and 8 together 3 to 6, and 9 and 10 about 1: 17 to 30 ms, without 15, so 23 to 36 ms at p50 before grass and the rest of what came since. **Whether p95 holds 33.3 ms is open.**
+[calc] Before any was built: levers 1 to 3 together 9 to 14 ms (measured: 1 alone, 6 to 13), 4 and 5 together 4 to 9, 7 and 8 together 3 to 6, and 9 and 10 about 1: 17 to 30 ms, without 15, so 23 to 36 ms at p50 before grass and the rest of what came since. **Whether p95 holds 33.3 ms is open.**
 
 ## What is uncertain
 
-- **Settled 2026-12-24: terrain is geometry-bound,** but fewer shaded vertices did not help, only fewer triangles. The guess was:
+- **Settled 2026-12-24: terrain is geometry-bound.** Whether by vertices or triangles is not known, as the half grid cuts both. The guess was:
 - **That terrain is vertex-bound.** It rests on the flat p50 and p95, the missing texture reads and the triangle size. If a step-2 grid barely moves `EarlyDraw`, the cost is raster or memory, and 1 to 3 shrink with it.
 - **The terrain's share.** 216 Nodes is the start meadow at 60° and 1080p, not the walk. The baseline's `terrainTriangles` answers it.
 - **Impostor overdraw,** which decides how far 4 can go.

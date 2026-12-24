@@ -124,7 +124,7 @@ public sealed record RenderingSettings
 
     /// <summary>
     /// How finely every terrain's Nodes are drawn. Defaults to <see cref="Rendering.TerrainGrid.Full"/>;
-    /// <see cref="Rendering.TerrainGrid.Half"/> draws a quarter of the triangles. Changing it costs a few Frames of
+    /// <see cref="Rendering.TerrainGrid.Half"/> draws a quarter of the triangles a Node. Changing it costs a few Frames of
     /// streaming and one redraw of the sun's shadows.
     /// </summary>
     [JsonConverter(typeof(JsonStringEnumConverter<TerrainGrid>))]
