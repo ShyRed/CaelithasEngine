@@ -205,7 +205,7 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
     // leaves out.
     // Each measured run writes its own --measure JSON with the settings it switched to, the index lists the runs in
     // order, and the player's settings come back at the end, the renderer's too, vsync included, though every window
-    // presented uncapped. At an output size, the passes list the present pass that blits it into the window (#240).
+    // presented uncapped. --measure-frames adds a line a measured Frame beside each run's JSON. At an output size, the passes list the present pass that blits it into the window (#240).
     // With the walk replayed on the fake clock,
     // both rounds of a segment draw the same triangles, give or take a Node or chunk a worker integrates a Frame apart.
     [Fact]
@@ -222,7 +222,7 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
             "--expect-focus", "Play", "--press", "Key/Enter", "--hold", "Key/W",
             "--measure-segment", "photo:Shading=Photoreal",
             "--measure-segment", "anime:Shading=Anime,ParallaxSteps=4,Length=6f",
-            "--measure-repeat", "2", "--measure-warm-up", "4f",
+            "--measure-repeat", "2", "--measure-warm-up", "4f", "--measure-frames",
             "--measure", "8f:" + index,
             "--release", "Key/W", "--quit",
             "--validation", "--timeout", "1800",
@@ -267,6 +267,11 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
             Assert.Equal(name == "anime" ? "Anime" : "Photoreal", root.GetProperty("shading"u8).GetString());
             Assert.NotEqual("FifoKHR", root.GetProperty("presentMode"u8).GetString());
             Assert.True(root.GetProperty("launchSeconds"u8).GetDouble() > 0);
+            var lines = File.ReadAllLines(folder.Combine("out", Path.ChangeExtension(file!, ".frames.csv")));
+            var columns = lines[0].Split(',');
+            Assert.Equal(1 + (name == "anime" ? 6 : 8), lines.Length);
+            Assert.Contains("views/GrassDraw", columns);
+            Assert.All(lines, line => Assert.Equal(columns.Length, line.Split(',').Length));
             var passes = root.GetProperty("passesMs"u8);
             Assert.True(passes.TryGetProperty("present"u8, out _), "An output size blits into the window in a present pass, which the run lists.");
             Assert.False(passes.TryGetProperty("screenshot"u8, out _), "No Frame captured, so no screenshot pass is listed.");
