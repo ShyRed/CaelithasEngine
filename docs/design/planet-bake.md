@@ -1,6 +1,6 @@
 # Planet Bake and Landforms
 
-Status: designed, not built (the Worlds phase builds it, [roadmap.md](roadmap.md)) · Package: `CaelithasEngine.Procedural` (headless, so a Dedicated Server runs it)
+Status: designed; the [Body Map](#body-map) is built (W2a), the Bake not yet (the Worlds phase builds it, [roadmap.md](roadmap.md)) · Package: `CaelithasEngine.Procedural` (headless, so a Dedicated Server runs it)
 
 **A body is generated from its Recipe while the game runs.** That is the main path, and any Seed must work on it. Cooking one before the game ships is an optional shortcut, and nothing may depend on it. Waits, tiers, many bodies and body types: [planet-runtime.md](planet-runtime.md).
 
@@ -48,6 +48,16 @@ Each pass reads a layer's own hashed seed (`hash(seed, layer name)`), so changin
 
 Sizes per tier are in [planet-runtime.md](planet-runtime.md#many-bodies). Each stage and region is an entry in the Asset Cache, keyed by the parameters it reads, the Generator Version and the key of the stage before it ([asset-cache research](../research/asset-cache.md)). Exact ground is **not ready** until its region is done. Until then, coarse ground is drawn from the coarse map or the shape tier; it is for looking at only, and is never collided with or saved. Each tier answers `Estimate` for itself.
 
+**Built** ([results](../plans/worlds-results-runtime.md)): `BodyGrid` (the cells of a body or of a region's window), `BodyLayer`, `BodyMap` and `BodyField`. A stage's output holds only the layers it made, and `BodyMap.With` joins them, so the cache stores each layer once.
+
+**How ground is read between cells** (`BodyField`; the formulas are in its docs):
+
+- A quadratic spline over 3 × 3 cells, smooth in value and slope, the same bits for every Node and region that share a point.
+- **At a cube face's edge** the rows of cells bend by up to 60°. The read bends its coordinate back within one cell of the edge. Nothing is blurred, so no stripe shows along an edge.
+- **At the eight cube corners** it is a mean of the cells around, within about two cells.
+- **What is placed by direction stands where the ground has it.** A river's course, a lake's shore or a Stamp and the ground read there agree within 0.03 cells everywhere, and within 0.12 cells near the eight corners: about 4 km on the coarse map and 1 km in a region at Earth size [calc]. So W2c, W5d and W5e need no correction, as long as they read through `BodyField` and take a cell's place from `BodyGrid.Direction`. Folding cells over an edge without the bend would be off by a quarter of a cell.
+- **It smooths.** A read at a cell's middle isn't the cell's own value, so what must hold exactly, such as a river's level, comes from its own record.
+
 ## Landforms
 
 A **Landform** is a named feature, such as a crater, a volcano, an orogen or a canyon. Its **Stamp** is a profile with finite support and a known height range, combined into the height by its operator ([planet-landforms.md](../research/planet-landforms.md) section 8).
@@ -63,7 +73,7 @@ A **Landform** is a named feature, such as a crater, a volcano, an orogen or a c
 
 ## Drainage, River Network and lakes
 
-- **Drainage.** Stream-power incision on the Body Map in fixed order, with a flood and a total order on ties (cell index), so equal-height sills always pick the same outlet ([Barnes et al. 2014](https://arxiv.org/abs/1511.04463)). The neighbour table crosses face edges and is built once.
+- **Drainage.** Stream-power incision on the Body Map in fixed order, with a flood and a total order on ties (cell index), so equal-height sills always pick the same outlet ([Barnes et al. 2014](https://arxiv.org/abs/1511.04463)). Neighbours cross face edges; `BodyGrid` works them out and stores nothing, and a stage that needs a table fills its own.
 - **The flood goes over basins, not cells:** find each hollow's basin, then flood the graph of basins. A Priority-Flood with a heap over every cell gives the same bits, but is serial and takes 8 times as long at 4 threads, 15 times under play's load.
 - **Large catchments are cut** into a trunk and its side branches, so that accumulation and erosion run in parallel also where one catchment holds most of the land. The bits stay equal.
 - **River Network.** Vector, from the drainage: smoothed splines with discharge and a monotone water-surface profile that drops downstream, not one level. The Body Map's cells give the layout, large rivers from the coarse map alone; the network gives valleys and widths.

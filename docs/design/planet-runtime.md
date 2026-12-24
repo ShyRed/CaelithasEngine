@@ -1,6 +1,6 @@
 # Bodies generated while the game runs
 
-Status: principle **decided** by the maintainer (2026-12-23); its tiers are **decided** too ([ADR 0032](../adr/0032-fine-ground-is-made-region-by-region.md), 2026-12-24); the rest of the design below is proposed, and nothing is built ([plan](../plans/worlds.md)) · Packages: `CaelithasEngine.Core` (Generation pool, Asset Cache), `CaelithasEngine.Procedural` (the Bake), `CaelithasEngine.Universe` (seams) · Extends [planet-bake.md](planet-bake.md)
+Status: principle **decided** by the maintainer (2026-12-23); its tiers are **decided** too ([ADR 0032](../adr/0032-fine-ground-is-made-region-by-region.md), 2026-12-24); the rest of the design below is proposed, and only the Body Map's grids are built ([plan](../plans/worlds.md)) · Packages: `CaelithasEngine.Core` (Generation pool, Asset Cache), `CaelithasEngine.Procedural` (the Bake), `CaelithasEngine.Universe` (seams) · Extends [planet-bake.md](planet-bake.md)
 
 ## The principle
 
@@ -80,14 +80,14 @@ Coarse ground is for looking at. Nobody stands on it, collides with it or saves 
 
 Proposed, not tried; W2e builds and judges it ([#388](https://github.com/ShyRed/CaelithasEngine/issues/388)).
 
-- **A place is ready only when every solve that shares in it is done.**
+- **A place is ready only when every solve that shares in it is done** (`BakedRegion`: it gives out a Node's ground only then).
 - **While a neighbour is missing, the rim fades:** the outer 16 rows, about 160 km, are drawn from the region's own solve, going over to the coarse heights at the edge. So neither side has a step.
 - **Nobody stands, builds or saves in a fading rim,** because its ground still changes, and saved places must never move.
 - **So a neighbour is asked for early:** when a player is within 320 km of its edge, 160 km before the rim. That is over an hour in a glider at 40 m/s, and 22 s from low orbit [calc]. If the neighbour is late all the same, the player waits at the rim as at any ground that isn't Placed.
 
 ## Many bodies
 
-Estimates [calc], from about 20 bytes a cell and 122 bytes a river segment ([erosion-and-hydrology.md](../research/erosion-and-hydrology.md)), before any compression. The coarse map's rivers come from [W0a's count](../plans/worlds-results-bake.md#river-cells); W2g replaces the rest.
+Estimates [calc], from about 20 bytes a cell and 122 bytes a river segment ([erosion-and-hydrology.md](../research/erosion-and-hydrology.md)), before any compression. The coarse map's rivers come from [W0a's count](../plans/worlds-results-bake.md#river-cells); [W2a](../plans/worlds-results-runtime.md#sizes) measured one layer; W2g replaces the rest.
 
 | | Shape | Coarse map | One region | Player on a body: coarse map and 9 regions | Every region of a body |
 | --- | --- | --- | --- | --- | --- |
