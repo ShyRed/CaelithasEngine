@@ -143,10 +143,4 @@ The `Twig.*Compressed64` cases are new: they run the species' own rungs, which t
 
 No JIT build ran beside it, so this shows no gain or loss against JIT. Settled has no earlier warm NativeAOT figure to compare with.
 
-## Why Settled takes longer cold
-
-From 18 cold launches of `81c234b` on 2026-12-23, most with every Generation job traced:
-
-- **NativeAOT misses "no worse":** about 48 s against JIT's 41 s. The same 8 threads do the same jobs, but far Nodes take about 40% more CPU cycles. Building for x86-64-v3 wins back only 0.5 s and would drop older CPUs ([#349](https://github.com/ShyRed/CaelithasEngine/issues/349)).
-- **Finishing the Impostors** takes about half the CPU from Generation for half a minute ([#348](https://github.com/ShyRed/CaelithasEngine/issues/348)).
-- **The two groups are still unexplained.** The 41 s group did not come back. The two quickest launches, 43.8 and 46.1 s, were the only ones with the window in front, but each was also its session's first ([#319](https://github.com/ShyRed/CaelithasEngine/issues/319) has what is ruled out).
+What happens between Visible and Settled is in [nature-results-settled.md](nature-results-settled.md).

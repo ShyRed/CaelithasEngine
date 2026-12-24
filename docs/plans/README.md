@@ -31,6 +31,7 @@ The plan, slices, session briefs and results of each milestone and phase, in bui
 - [nature-results-content.md](nature-results-content.md): what the nature foundation's content sessions (N3 and N5) built and measured.
 - [nature-results-progressive.md](nature-results-progressive.md): what the nature foundation's progressive-content sessions (PC1, PC2) built and measured.
 - [nature-results-startup.md](nature-results-startup.md): what the slices after PC2 built and measured to draw the first trees sooner after Play.
+- [nature-results-settled.md](nature-results-settled.md): why a cold start takes as long as it does to settle, and what changed it.
 - [nature-results-grass.md](nature-results-grass.md): what the nature foundation's grass sessions (N6) built and measured.
 - [nature-results-trees.md](nature-results-trees.md): what the nature foundation's tree sessions (N7) built and measured.
 - [nature-results-shadows.md](nature-results-shadows.md): what the nature foundation's shadow and light sessions (N9) built and measured.

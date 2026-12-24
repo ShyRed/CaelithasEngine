@@ -76,8 +76,9 @@ public sealed class ImpostorAtlasTests
                         albedo[i + 1] = frameColour[frame][1];
                         albedo[i + 2] = frameColour[frame][2];
                         albedo[i + 3] = (byte)random.Next(64, 256);
-                        normal[i] = 128;
-                        normal[i + 1] = 255;
+                        // Its own place, so what an empty texel took says where from.
+                        normal[i] = (byte)((frame % FrameViews * cell) + x);
+                        normal[i + 1] = (byte)((frame / FrameViews * cell) + y);
                         normal[i + 2] = 128;
                         normal[i + 3] = 200;
                     }
@@ -89,14 +90,33 @@ public sealed class ImpostorAtlasTests
         Assert.Equal(7, levels.Length);
         Assert.Equal(7, normals.Length);
 
-        // Level 0: covered texels as resolved; empty ones inside a frame take its colour, with no coverage.
-        for (var y = 0; y < FrameViews * cell; y++)
+        // Level 0: covered texels as resolved; empty ones inside a frame take its colour, with no coverage, from its
+        // nearest covered texel, or one less than a texel farther, as jump flooding may miss the nearest. The border takes
+        // from any frame.
+        for (var y = 0; y < Side; y++)
         {
-            for (var x = 0; x < FrameViews * cell; x++)
+            for (var x = 0; x < Side; x++)
             {
-                var frame = (y / cell * FrameViews) + (x / cell);
+                var border = x >= FrameViews * cell || y >= FrameViews * cell;
+                var frame = border ? -1 : (y / cell * FrameViews) + (x / cell);
                 var i = ((y * Side) + x) * 4;
-                if (frame == 0)
+                if (frame != 0)
+                {
+                    var (fromX, fromY) = (normals[0][i], normals[0][i + 1]);
+                    var nearest = double.MaxValue;
+                    for (var c = 0; c < Side * Side; c++)
+                    {
+                        if (albedo[(c * 4) + 3] > 0 && (border || ((c / Side / cell * FrameViews) + (c % Side / cell) == frame && c % Side < FrameViews * cell)))
+                        {
+                            nearest = Math.Min(nearest, double.Hypot((c % Side) - x, (c / Side) - y));
+                        }
+                    }
+
+                    Assert.True(albedo[(((fromY * Side) + fromX) * 4) + 3] > 0, $"Texel ({x}, {y}) took from ({fromX}, {fromY}), which is empty.");
+                    Assert.True(double.Hypot(fromX - x, fromY - y) < nearest + 1, $"Texel ({x}, {y}) took from ({fromX}, {fromY}), but one is {nearest:F1} away.");
+                }
+
+                if (border || frame == 0)
                 {
                     continue;
                 }

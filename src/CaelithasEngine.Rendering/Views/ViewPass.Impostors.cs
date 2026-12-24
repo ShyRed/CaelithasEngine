@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using Brutal.VulkanApi;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Assets;
+using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Rendering.Devices;
 using CaelithasEngine.Rendering.Shaders;
 using Microsoft.Extensions.Logging;
@@ -9,9 +10,9 @@ using Microsoft.Extensions.Logging;
 namespace CaelithasEngine.Rendering.Views;
 
 // What the Views pass needs to bake and draw Impostors: the draw shader per Shading Preset, the bake's two shaders,
-// the card mesh, and the Asset Cache that keeps atlases.
+// the card mesh, the Asset Cache that keeps atlases, and the pool their finishing yields to.
 internal sealed record ImpostorParts(
-    IReadOnlyList<CompiledShader> Shaders, CompiledShader Bake, CompiledShader Resolve, Mesh Card, AssetCache Cache, ILogger Logger);
+    IReadOnlyList<CompiledShader> Shaders, CompiledShader Bake, CompiledShader Resolve, Mesh Card, AssetCache Cache, GenerationPool Generation, ILogger Logger);
 
 // The Impostor Detail Level (docs/design/impostors.md): one command per mesh with a ready Impostor, after its levels'
 // commands, in its own bucket, drawn as a card by impostor.slang with the preset's lighting.
@@ -64,7 +65,7 @@ internal sealed unsafe partial class ViewPass
 
         CreateImpostorPipelines();
 
-        _baker = new ImpostorBaker(_gpu, parts.Bake, parts.Resolve, cache, _materials, _meshes, _streaming, parts.Cache, parts.Logger);
+        _baker = new ImpostorBaker(_gpu, parts.Bake, parts.Resolve, cache, _materials, _meshes, _streaming, parts.Cache, parts.Generation, parts.Logger);
     }
 
     // A mesh's Impostor word when its Impostor draws this Frame: ready, its material in the table and the card on the
