@@ -16,6 +16,7 @@ return args is [var verb, ..] ? verb switch
     "rivers" => Commands.Rivers(new Options(args)),
     "edges" => EdgeChecks.Run(new Options(args)),
     "cuts" => EdgeChecks.Cuts(new Options(args)),
+    "quality" => Measures.Quality(new Options(args)),
     "measure" => Measures.Run(new Options(args)),
     "order" => OrderChecks.Run(new Options(args)),
     _ => Commands.Usage(),
@@ -63,6 +64,7 @@ internal static class Commands
             compare --levels N:S --other N:S,N:S     how far two Bakes' layouts lie apart
             rivers --levels N:S                      cells that hold a river
             edges  --ratio 4|8 --limit METRES        what crosses a region's edge, and how regions lie (hardness 3)
+            quality                                  whether ground inside regions is still rough enough
             measure --ways B8,A16 --steps S --places N  an edge against the same place without one (hardness 3)
             cuts   --ratio 4|8                       why rivers lie deep under base ground
             order  --ratio 4|8 --steps S --band B    nine regions in several orders, with deliberate faults (hardness 3)

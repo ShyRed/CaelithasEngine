@@ -5,7 +5,10 @@ namespace WBakeCost;
 /// <summary>The finished coarse map: all that a region may read. Nothing here is written after it is made.</summary>
 internal sealed class CoarseMap
 {
-    public CoarseMap(Body body, Bake bake)
+    /// <param name="body">What it was made from.</param>
+    /// <param name="bake">The finished Bake.</param>
+    /// <param name="calmDetail">Whether fine detail may be no steeper than erosion leaves the ground at its place.</param>
+    public CoarseMap(Body body, Bake bake, bool calmDetail = true)
     {
         var level = bake.Finest;
         var d = level.Drainage;
@@ -35,7 +38,15 @@ internal sealed class CoarseMap
         {
             Highest = Math.Max(Highest, Height[c] - SeaLevel);
             var before = Relief(Start, c);
-            Kept[c] = before > 0 ? Math.Min(1, Relief(Height, c) / before) : 1;
+            var after = Relief(Height, c);
+            if (calmDetail)
+            {
+                // Where erosion has settled, slope = uplift / (strength √water): that, across the cells looked at.
+                var wide = 2 * Math.Sqrt(2 * Area[c] * (4 * Math.PI / Grid.UnitsPerSphere));
+                after = Math.Min(after, level.Uplift[c] / (Strength * Math.Sqrt(Math.Max(1, Runoff[c]))) * wide);
+            }
+
+            Kept[c] = before > 0 ? Math.Min(1, after / before) : 1;
         }
     }
 

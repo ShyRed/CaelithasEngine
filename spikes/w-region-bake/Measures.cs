@@ -144,7 +144,7 @@ internal static class Measures
         {
             // B8: erosion fades over 8 rows. A16: the result fades over 16 rows, solved with a margin of coarse cells.
             var band = int.Parse(way[1..], CultureInfo.InvariantCulture);
-            var plan = new RegionPlan(o.Whole("steps", 100), band, way[0] == 'A' ? o.Whole("margin", 8) : 0, o.Text("free", "no") == "yes" ? 1e9 : o.Number("limit", 100)) { CoarseSlopes = o.Text("slopes", "fine") == "coarse" };
+            var plan = new RegionPlan(o.Whole("steps", 100), band, way[0] == 'A' ? o.Whole("margin", 8) : 0, o.Text("free", "no") == "yes" ? 1e9 : o.Number("limit", 100)) { CoarseSlopes = o.Text("slopes", "coarse") == "coarse" };
             foreach (var shape in o.Text("shapes", "squares,watersheds").Split(','))
             {
                 var regions = shape == "squares" ? Regions.Squares(map) : Regions.Watersheds(map, most, most / 4);
@@ -153,6 +153,80 @@ internal static class Measures
         }
 
         return 0;
+    }
+
+    /// <summary>Whether the ground inside regions is still as rough as it should be: with the two calming rules, without
+    /// them, and in W0a's fine map of the whole body.</summary>
+    public static int Quality(Options o)
+    {
+        using var team = new Team(8, ThreadPriority.BelowNormal);
+        var calm = EdgeChecks.Coarse(o, team);
+        var hardness = o.Number("hardness", 3);
+        var bake = new Bake(o.Body, o.Plan("64:50,256:100,1024:100") with { Hardness = hardness }, team);
+        bake.Run();
+        var whole = bake.Finest.Drainage;
+        var coarse = new Bake(o.Body, o.Plan("64:50,256:100") with { Hardness = hardness }, team);
+        coarse.Run();
+        var rough = new CoarseMap(o.Body, coarse, calmDetail: false);
+        var fine = new Lattice(calm.Lattice.N * 4);
+        var regions = Regions.Squares(calm);
+        Console.WriteLine($"# seed {o.Body.Seed}, sea {o.Body.OceanShare}, inside squares, 28 rows and more from an edge; relief is the span of heights within 2 cells");
+        foreach (var (name, place) in OrderChecks.Places(calm, regions).Take(5))
+        {
+            var nine = OrderChecks.Nine(calm, regions, place);
+            var plan = new RegionPlan(100, 4, 0, 100) { CoarseSlopes = true };
+            var a = Solve(calm, regions, fine, nine, plan, team, []);
+            var b = Solve(rough, regions, fine, nine, plan with { CoarseSlopes = false }, team, []);
+            var c = Array.ConvertAll(a, r => r with { Height = Array.ConvertAll(r.Cells, k => whole.Height[k]) });
+            Ground[] maps = [new Ground(a, fine, calm.Body.Radius), new Ground(b, fine, calm.Body.Radius), new Ground(c, fine, calm.Body.Radius)];
+            var sums = new Sums[3];
+            var relief = new double[3];
+            var counted = 0;
+            foreach (var r in a)
+            {
+                for (var k = 0; k < r.Cells.Length; k++)
+                {
+                    if (r.Row[k] <= 28 || r.Outlet[k] || whole.Sea[r.Cells[k]])
+                    {
+                        continue;
+                    }
+
+                    counted++;
+                    for (var m = 0; m < 3; m++)
+                    {
+                        maps[m].Shade(r.Cells[k], out var east, out var north, out var slope);
+                        maps[m].Find(r.Cells[k], out var there, out var at);
+                        sums[m].Add(east, north, slope, there.Height[at] - calm.SeaLevel, false);
+                        relief[m] += Span(maps[m], r.Cells[k]);
+                    }
+                }
+            }
+
+            string Row(int m) => $"slope {100 * sums[m].Slope / counted:F2}%, relief {relief[m] / counted:F0} m, contrast {100 * sums[m].Contrast:F2}%, height {sums[m].Height / counted:F0} m";
+            Console.WriteLine($"  {name} ({counted} cells)\n    both rules on:  {Row(0)}\n    both rules off: {Row(1)}\n    whole fine map: {Row(2)}");
+        }
+
+        return 0;
+
+        static double Span(Ground map, int cell)
+        {
+            double low = double.PositiveInfinity, high = double.NegativeInfinity;
+            for (var a = 0; a < Grid.Slots; a++)
+            {
+                for (var b = 0; b < Grid.Slots; b++)
+                {
+                    var n = map.Beyond(cell, a);
+                    n = n < 0 ? n : map.Beyond(n, b);
+                    if (map.Find(n, out var r, out var at))
+                    {
+                        low = Math.Min(low, r.Height[at]);
+                        high = Math.Max(high, r.Height[at]);
+                    }
+                }
+            }
+
+            return high - low;
+        }
     }
 
     private static void RunShape(Options o, CoarseMap map, Lattice fine, Regions regions, Regions shifted, RegionPlan plan, string way, Team team)

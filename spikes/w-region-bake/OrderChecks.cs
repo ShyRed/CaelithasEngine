@@ -17,14 +17,19 @@ internal static class OrderChecks
         var most = map.Cells / 384;
         foreach (var regions in new[] { Regions.Squares(map), Regions.Watersheds(map, most, most / 4) })
         {
-            foreach (var margin in new[] { 0, 8 })
+            foreach (var margin in Array.ConvertAll(o.Text("margins", "0").Split(','), int.Parse))
             {
-                var plan = new RegionPlan(o.Whole("steps", 10), o.Whole("band", 8), margin, o.Number("limit", 100)) { CoarseSlopes = o.Text("slopes", "fine") == "coarse" };
+                var plan = new RegionPlan(o.Whole("steps", 10), o.Whole("band", 8), margin, o.Number("limit", 100)) { CoarseSlopes = o.Text("slopes", "coarse") == "coarse" };
                 var caughtPeek = false;
                 foreach (var (name, place) in Places(map, regions))
                 {
                     var nine = Nine(map, regions, place);
                     CheckPlace($"{regions.Shape}, margin {margin}, {name}", map, regions, fine, nine, plan);
+                    if (o.Text("brief", "no") == "yes")
+                    {
+                        continue;
+                    }
+
                     caughtPeek |= Differs(map, regions, fine, nine, plan with { Fault = BakeFault.Peeks });
                     if (margin == 0)
                     {
@@ -32,7 +37,7 @@ internal static class OrderChecks
                     }
                 }
 
-                if (margin == 0)
+                if (margin == 0 && o.Text("brief", "no") == "no")
                 {
                     // Settled ground obeys one law on the whole body: slope = uplift / (strength √water).
                     var nine = Nine(map, regions, Places(map, regions).First().Coarse);
@@ -78,8 +83,56 @@ internal static class OrderChecks
             Expect(compared > 0 && broken == 0, $"{name}: the rows at every edge are the ground both sides expect ({compared} cells)");
             Expect(results.All(r => Arrives(r) == Comes(r)), $"{name}: all water that falls on a region's land or enters it reaches an outlet, to the last unit");
             var stranded = results.Sum(r => r.Stranded);
-            Console.WriteLine($"     {name}: {results.Sum(r => r.Cells.Length)} fine cells, {stranded} pieces of land had no way out");
+            Console.WriteLine($"     {name}: {results.Sum(r => r.Cells.Length)} fine cells, {stranded} pieces of land had no way out; hash {Hash(results)[..16]}");
+            CheckLakes(name, coarse, lattice, results);
         }
+    }
+
+    // A coarse lake inside these regions: one level everywhere, and no dry ground beside it that lies lower.
+    private static void CheckLakes(string name, CoarseMap map, Lattice fine, RegionResult[] results)
+    {
+        if (!name.Contains("planted", StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        var ground = new BaseGround(map, fine);
+        var crossings = new Crossings(map, fine, 100);
+        var all = new Measures.Ground(results, fine, map.Body.Radius);
+        var levels = new SortedDictionary<double, (int Cells, SortedSet<int> Regions)>();
+        int shore = 0, low = 0;
+        var deepest = 0.0;
+        foreach (var r in results)
+        {
+            for (var c = 0; c < r.Cells.Length; c++)
+            {
+                if (!map.Lake[ground.CoarseOf(r.Cells[c])] || !r.Outlet[c] || r.Height[c] != map.Filled[ground.CoarseOf(r.Cells[c])])
+                {
+                    continue;
+                }
+
+                var level = r.Height[c];
+                if (!levels.TryGetValue(level, out var lake))
+                {
+                    lake = (0, []);
+                }
+
+                lake.Regions.Add(r.Region);
+                levels[level] = (lake.Cells + 1, lake.Regions);
+                deepest = Math.Max(deepest, level - crossings.Block(ground.CoarseOf(r.Cells[c]))[crossings.Place(r.Cells[c])].Height);
+                for (var k = 0; k < Grid.Slots; k++)
+                {
+                    if (all.Find(all.Beyond(r.Cells[c], k), out var there, out var at) && !there.Outlet[at])
+                    {
+                        shore++;
+                        low += there.Height[at] < level ? 1 : 0;
+                    }
+                }
+            }
+        }
+
+        Expect(levels.Count > 0 && shore > 0, $"{name}: {string.Join("; ", levels.Select(l => $"a lake of {l.Value.Cells} cells at {l.Key - map.SeaLevel:F1} m in {l.Value.Regions.Count} regions"))}, {deepest:F0} m deep");
+        Expect(low == 0, $"{name}: no dry ground beside the lake lies below its level ({low} of {shore})");
     }
 
     // Land's own rain and streams, and what of it arrives at outlets.
@@ -240,6 +293,36 @@ internal static class OrderChecks
             {
                 (corner, mostLand) = (map.Lattice.Cell(k / 4, i, j), land);
             }
+        }
+
+        // Planted lakes, by the lowest number among each one's cells.
+        var seen = new bool[map.Cells];
+        for (var c = 0; c < map.Cells; c++)
+        {
+            if (!map.Lake[c] || seen[c])
+            {
+                continue;
+            }
+
+            var queue = new Queue<int>([c]);
+            seen[c] = true;
+            var cells = 0;
+            while (queue.Count > 0)
+            {
+                var at = queue.Dequeue();
+                cells++;
+                for (var k = at * Grid.Slots; k < (at + 1) * Grid.Slots; k++)
+                {
+                    var n = map.Neighbour[k];
+                    if (n >= 0 && map.Lake[n] && !seen[n])
+                    {
+                        seen[n] = true;
+                        queue.Enqueue(n);
+                    }
+                }
+            }
+
+            yield return ($"planted lake of {cells} coarse cells", c);
         }
 
         foreach (var (name, cell) in new[] { ("largest river", river), ("steepest edge", steep), ("largest mouth", coast), ("cube edge", face), ("cube corner", corner) })

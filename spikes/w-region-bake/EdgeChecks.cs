@@ -95,7 +95,7 @@ internal static class EdgeChecks
             PlantLakes(bake, o.Body, team);
         }
 
-        return new CoarseMap(o.Body, bake);
+        return new CoarseMap(o.Body, bake, o.Text("detail", "calm") == "calm");
     }
 
     // Two bowls, 300 m deep: one 200 km wide on a corner of squares, one 80 km wide on a side, each as far from the sea
