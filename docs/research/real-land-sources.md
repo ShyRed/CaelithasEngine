@@ -10,36 +10,36 @@ Companion to [real-land.md](real-land.md), 2026-12-24.
 | [MOLA MEGDR](https://pds-geosciences.wustl.edu/mgs/mgs-m-mola-5-megdr-l3-v1/mgsl_300x/meg016/), NASA PDS | `megt90n000eb.img`, 16 pixels a degree, heights over the areoid, 33 MB | NASA archive, free to download; no licence named | Mars |
 | [LOLA GDR](https://pds-geosciences.wustl.edu/lro/lro-l-lola-3-rdr-v1/lrolol_1xxx/data/lola_gdr/cylindrical/img/), NASA PDS | `ldem_16.img`, 16 pixels a degree, heights over 1,737.4 km, 33 MB | As above | Moon |
 
-Only numbers worked out from them are in this repository.
+Only numbers worked out from them are in this repository. A repeat gave equal ones.
 
 ## Method
 
-A script of 700 lines in plain C#, outside the repository. To repeat it:
+Plain C#, outside the repository. To repeat it:
 
 1. **Cells.** 6 × N² cells with `CubeSphere`'s mapping. Every pixel falls into the cell its centre lies in and counts by its area, so high latitudes don't distort. A cell is land if half of it is; its height is the mean of its land pixels.
-2. **Sea.** Pixels below 0 m joined to the Pacific or, as the straits are narrower than a pixel, to the Black Sea. The Caspian, the Great Lakes and Baikal are left out, since the model holds their floor.
-3. **Left out:** Antarctica and Greenland, and for slope and relief every cell with sea among its eight neighbours.
+2. **Sea.** Pixels below 0 m joined to the Pacific or, as the straits are narrower than a pixel, to the Black Sea. The model holds the floors of the Caspian, the Great Lakes and Baikal, so these are filled to their level.
+3. **Left out:** Antarctica and Greenland, which leaves 133 million km², and for slope and relief every cell with a filled lake in it or sea among its eight neighbours.
 4. **Slope** as the spike W0b had it: the normal over the four edge neighbours, as a tangent. **Relief** is the span of heights within two cells, the sea counting as 0 m. All shares are by area.
 5. **Smoothed coarse map:** W0b's quadratic B-spline over 3 × 3 cells of 39 km.
-6. **Belts:** joined cells with 1,000 m of relief or more, from 20,000 km². Width is four times the mean distance to the rim; length is area over width, branches included.
-7. **Shelf:** from every coast cell but Antarctica's straight to the nearest sea cell deeper than 200 m.
-8. **Coast:** cells holding both land and sea, counted for N of 128, 256, 512 and 1024. D is the slope of the line through their logarithms.
+6. **Belts:** joined cells with 1,000 m of relief or more (1,500 m at 39 km), from 20,000 km². Width is four times the mean distance to the rim; length is area over width, branches included.
+7. **Shelf:** from every coast cell straight to the nearest sea cell deeper than 200 m. Each cell counts once, so island groups weigh much.
+8. **Coast:** cells holding both land and sea, counted for N of 128 to 1024. D is the slope through their logarithms.
 
-**Checks.** The cells' areas sum to the sphere's. On h = A sin(latitude), whose slope is known, the worst error is 1.3% at N = 1024 and 5.3% at 256, at cube edges. Land comes out as 29.3% of the surface. Two runs gave equal numbers.
+**Checks.** The cells' areas sum to the sphere's. On h = A sin(latitude), whose slope is known, the worst error is 1.3% at N = 1024 and 5.3% at 256, at cube edges.
 
-**Weak points.** The boxes were drawn by hand; five were redrawn after a first run, as they held other land (Karakum the Kopet Dag, for example), and Baikal's was dropped for its lake. Many hold mixed ground.
+**Weak points.** The boxes were drawn by hand; five were redrawn, as they held other land. Many hold mixed ground, and four pairs overlap, such as Ethiopia and its rift.
 
 ## Boxes
 
 Mean slope in % at 10 km cells after each.
 
-- **Young mountains:** Himalaya, Nepal (27.3 to 29.5N, 82 to 88E) 4.28; Karakoram and Hindu Kush (34.5 to 37N, 71 to 77.5E) 5.14; Alps (45.7 to 47.4N, 6.5 to 13E) 3.92; Andes, Peru (14 to 8.5S, 77.5 to 72.5W) 3.29; Southern Alps, New Zealand (44.5 to 42.5S, 168.8 to 172E) 3.22; Caucasus (42 to 43.6N, 41.5 to 47E) 3.84; Alaska Range (61.8 to 63.6N, 153 to 146W) 2.19; New Guinea Highlands (6.6 to 4.8S, 141.5 to 145.5E) 3.70; Pyrenees (42.2 to 43N, 1W to 2.3E) 4.05; Tian Shan (41 to 43N, 75 to 84E) 3.45; Zagros (31 to 33.3N, 49.3 to 51.5E) 2.79; Coast Mountains, Canada (50 to 54N, 127 to 122W) 2.03.
+- **Young mountains:** Himalaya, Nepal (27.3 to 29.5N, 82 to 88E) 4.28; Karakoram and Hindu Kush (34.5 to 37N, 71 to 77.5E) 5.14; Alps (45.7 to 47.4N, 6.5 to 13E) 3.92; Andes, Peru (14 to 8.5S, 77.5 to 72.5W) 3.29; Southern Alps, New Zealand (44.5 to 42.5S, 168.8 to 172E) 3.22; Caucasus (42 to 43.6N, 41.5 to 47E) 3.75; Alaska Range (61.8 to 63.6N, 153 to 146W) 2.19; New Guinea Highlands (6.6 to 4.8S, 141.5 to 145.5E) 3.70; Pyrenees (42.2 to 43N, 1W to 2.3E) 4.05; Tian Shan (41 to 43N, 75 to 84E) 3.45; Zagros (31 to 33.3N, 49.3 to 51.5E) 2.79; Coast Mountains, Canada (50 to 54N, 127 to 122W) 2.03.
 - **Worn mountains:** Appalachians, south (35 to 37.5N, 84 to 80W) 0.97; Appalachians, north (39 to 42N, 80 to 75W) 0.61; Urals (52 to 65N, 57 to 61E) 0.53; Norway, south (60 to 63N, 6.5 to 11E) 1.76; Scandinavia, north (65 to 68.5N, 14 to 19E) 1.17; Scottish Highlands (56.3 to 58.3N, 5.8 to 3.3W) 1.18; Snowy Mountains, Australia (37.6 to 35.3S, 147 to 150E) 1.72; Serra da Mantiqueira, Brazil (23 to 20S, 46.5 to 42W) 1.29; Western Ghats, India (9 to 17N, 73.8 to 77E) 0.83.
 - **Plateaus:** Tibet, inner (31 to 35N, 82 to 92E) 1.47; Altiplano (21.5 to 16.5S, 69 to 66.5W) 1.70; Colorado Plateau (35.5 to 39N, 112 to 108W) 1.79; Ethiopia (7 to 13.5N, 36.5 to 40E) 2.73; Deccan, India (15 to 21N, 74.8 to 79E) 0.38; Highveld, South Africa (30 to 26S, 25 to 29.5E) 0.70; Anatolia (37.7 to 40N, 31 to 37E) 1.62; Mongolia, south-east (44 to 48N, 104 to 114E) 0.64.
 - **Plains:** Amazon (7 to 1S, 70 to 56W) 0.10; West Siberia (56 to 66N, 64 to 84E) 0.09; Great Plains (36 to 48N, 103 to 97W) 0.29; East Europe (50 to 58N, 32 to 48E) 0.17; Ganges (25.3 to 27.3N, 79 to 85E) 0.04; Pampas (38 to 31S, 64 to 59W) 0.10; Congo basin (3S to 2N, 17 to 25E) 0.13; Murray basin (35 to 29S, 142 to 147.5E) 0.13.
 - **Flat deserts:** Libyan Desert (24 to 29N, 22 to 29E) 0.21; Western Sahara (19 to 27N, 11W to 0E) 0.10; Rub al Khali (18.5 to 22.5N, 46 to 54.5E) 0.11; Australia, inner (29 to 20S, 122 to 138E) 0.21; Kalahari (26 to 20S, 18 to 24E) 0.14; Taklamakan (38 to 40N, 80 to 86E) 0.13; Karakum (39 to 41.3N, 57.5 to 61.5E) 0.07.
 - **Desert mountains:** Tibesti (19.3 to 22.5N, 15.5 to 19.5E) 1.33; Hoggar (21.8 to 25N, 4 to 8.3E) 0.72; Atacama Andes (26 to 19S, 70 to 67.5W) 2.62; Sinai (27.8 to 29.2N, 33.3 to 34.6E) 2.53; Red Sea Hills (22 to 27.5N, 33 to 35.5E) 0.74; Hajar, Oman (22.5 to 25.8N, 56 to 59E) 1.75; Basin and Range, Nevada (36 to 41N, 118 to 114W) 2.52; Kunlun, west (35.5 to 37.5N, 76.5 to 82E) 3.25; Gobi Altai (43 to 46N, 96 to 103E) 1.76; Hejaz and Asir (17.5 to 28N, 35.5 to 43.5E) 0.96; Central Iran (30 to 34N, 53 to 58E) 1.86.
-- **Rifts:** Kenya Rift (3S to 2N, 35 to 37.5E) 2.14; Western Rift, Africa (8S to 2N, 28.5 to 31.5E) 1.40; Main Ethiopian Rift (6 to 10N, 37.5 to 41E) 2.49; Rio Grande Rift, US (32 to 38N, 107.5 to 105W) 1.67.
+- **Rifts:** Kenya Rift (3S to 2N, 35 to 37.5E) 2.14; Western Rift, Africa (8S to 2N, 28.5 to 31.5E) 1.40; Main Ethiopian Rift (6 to 10N, 37.5 to 41E) 2.49; Rio Grande Rift, US (32 to 38N, 107.5 to 105W) 1.67; Baikal (51.5 to 56N, 103.5 to 111E) 1.40.
 - **Island arcs:** Japan, north Honshu (36 to 41.5N, 138.5 to 142E) 2.12; Java and Bali (9 to 6S, 105.5 to 116E) 2.24; Kuriles and Kamchatka (50.5 to 57N, 156 to 163E) 1.89; Philippines (6 to 18.7N, 120 to 126.6E) 2.13.
 
 ## Papers
