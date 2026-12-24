@@ -86,7 +86,7 @@ A solve allocates 20 MB in the spike. River Network, lakes and Surface Classes c
 | What | Measured | Limit | Who |
 | --- | --- | --- | --- |
 | Flow of rivers of 100 to 300 m at an edge | 61 to 83% within 0.8 to 1.25 of the coarse map's; from 300 m up 94 to 100% | 90% | W5d, [#385](https://github.com/ShyRed/CaelithasEngine/issues/385) |
-| Peaks in deserts above the coarse map | 3.1 to 7.7 km at most | 1.4 km | W5c, [#386](https://github.com/ShyRed/CaelithasEngine/issues/386) |
+| Peaks in deserts above the coarse map | 3.1 to 7.7 km at most | 1.4 km ([Earth](../research/real-land.md#peaks-above-the-coarse-map-386): 2.7 km at most, 0.014% of cells over 1.4) | W5c, [#386](https://github.com/ShyRed/CaelithasEngine/issues/386) |
 | Hollows that the mixing makes | On three of nine bodies 95% are under 62, 119 and 147 m; at most 0.18% of the mixed cells | 50 m | W5c and W5d, [#387](https://github.com/ShyRed/CaelithasEngine/issues/387) |
 | Step across an edge, Seed 2 | 31.8% (90% of edges) | 30% | Nobody: chance alone gives 46.5% there |
 
@@ -96,7 +96,7 @@ A solve allocates 20 MB in the spike. River Network, lakes and Surface Classes c
 
 The two differ by 16 to 39 m in the middle and by 204 to 431 m for 95% of the cells. At the `orbit` view's 640 m a pixel from 400 km up, 2 pixels are 431 m from about 135 km away [calc]. So the change from coarse to fine should be over before a player is that low. Desert peaks show from any orbit until they are mended.
 
-**Which ground is right is not known.** Mean slopes inside regions are 0.4 to 0.9%, 106 to 121% of those in W0a's fine map of the whole body. That map depends on its cell size as well, so it is a comparison, not the truth. No source for real slopes at 10 km was found. W5b's Reference Set decides ([#389](https://github.com/ShyRed/CaelithasEngine/issues/389)). All of this holds for the spike's hardness of 3, which is open until then too.
+**Which ground is right**, answered since by [measured land](../research/real-land.md#the-answer-to-389) ([#389](https://github.com/ShyRed/CaelithasEngine/issues/389)). Mean slopes inside regions are 0.4 to 0.9%, 106 to 121% of those in W0a's fine map of the whole body. Earth's land has 0.85% on the same cells, half of its regions 0.30 to 1.20%. So the steeper ground is right, and 40% of it would be too flat. All of this holds for the spike's hardness of 3, which W5b sets against the targets there.
 
 ## The code
 
