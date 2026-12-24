@@ -179,6 +179,9 @@ internal sealed class Drainage
     /// <summary>Times the erosion strength, one a cell; everywhere 1 when null.</summary>
     public double[]? Rate { get; set; }
 
+    /// <summary>The least water each cell erodes with; its own when null.</summary>
+    public long[]? Least { get; set; }
+
     /// <summary>Digs the hollows the first flood found 50 m under their lowest neighbour again.</summary>
     public void DigPits(bool first)
     {
@@ -848,7 +851,7 @@ internal sealed class Drainage
         var raised = Height[c] + (uplift[c] * years);
         if (raised > below)
         {
-            var f = strength * years * Math.Sqrt(Upstream[c]) * _receiverInverse[c];
+            var f = strength * years * Math.Sqrt(Least is null ? Upstream[c] : Math.Max(Upstream[c], Least[c])) * _receiverInverse[c];
             f = Rate is null ? f : f * Rate[c];
 
             // A mean of the two, which rounding may put an ulp under the lower one.

@@ -19,7 +19,7 @@ internal static class OrderChecks
         {
             foreach (var margin in new[] { 0, 8 })
             {
-                var plan = new RegionPlan(o.Whole("steps", 10), o.Whole("band", 8), margin, o.Number("limit", 100));
+                var plan = new RegionPlan(o.Whole("steps", 10), o.Whole("band", 8), margin, o.Number("limit", 100)) { CoarseSlopes = o.Text("slopes", "fine") == "coarse" };
                 var caughtPeek = false;
                 foreach (var (name, place) in Places(map, regions))
                 {
@@ -34,6 +34,13 @@ internal static class OrderChecks
 
                 if (margin == 0)
                 {
+                    // Settled ground obeys one law on the whole body: slope = uplift / (strength √water).
+                    var nine = Nine(map, regions, Places(map, regions).First().Coarse);
+                    var full = plan with { Steps = 300 };
+                    var off = Law(map, fine, Bake(map, regions, fine, nine, full, 4));
+                    var own = Law(map, fine, Bake(map, regions, fine, nine, full with { Fault = BakeFault.OwnRain }, 4));
+                    Expect(off < 0.02, $"{regions.Shape}: settled slopes follow the body's erosion strength in every region, worst region {off:P2} off");
+                    Expect(own > 0.02, $"fault caught: {regions.Shape}: regions that take the strength from their own rain are up to {own:P1} off");
                     Expect(caughtPeek, $"fault caught: {regions.Shape}: a region that peeks at finished neighbours depends on the order");
                 }
             }
@@ -69,9 +76,45 @@ internal static class OrderChecks
             Expect(!Differs(coarse, regions, lattice, nine, plan), $"{name}: {nine.Length} regions, 6 orders on 4 threads and 2 on 1: equal bits");
             var (compared, broken) = Edges(regions, lattice, results);
             Expect(compared > 0 && broken == 0, $"{name}: the rows at every edge are the ground both sides expect ({compared} cells)");
+            Expect(results.All(r => Arrives(r) == Comes(r)), $"{name}: all water that falls on a region's land or enters it reaches an outlet, to the last unit");
             var stranded = results.Sum(r => r.Stranded);
             Console.WriteLine($"     {name}: {results.Sum(r => r.Cells.Length)} fine cells, {stranded} pieces of land had no way out");
         }
+    }
+
+    // Land's own rain and streams, and what of it arrives at outlets.
+    private static long Comes(RegionResult r) => Enumerable.Range(0, r.Cells.Length).Sum(c => r.Outlet[c] ? 0 : r.Added[c]);
+
+    private static long Arrives(RegionResult r) => Enumerable.Range(0, r.Cells.Length)
+        .Sum(c => !r.Outlet[c] && r.Outlet[Array.BinarySearch(r.Cells, r.Receiver[c])] ? r.Upstream[c] : 0);
+
+    // How far the middle cell of a region lies from the law, for the worst region. Only cells that erode in full count.
+    private static double Law(CoarseMap map, Lattice fine, RegionResult[] results)
+    {
+        var worst = 0.0;
+        foreach (var r in results)
+        {
+            var ratios = new List<double>();
+            for (var c = 0; c < r.Cells.Length; c++)
+            {
+                if (r.Outlet[c] || r.Row[c] <= 11)
+                {
+                    continue;
+                }
+
+                var apart = fine.Direction(r.Cells[c]) - fine.Direction(r.Receiver[c]);
+                var fall = r.Height[c] - r.Height[Array.BinarySearch(r.Cells, r.Receiver[c])];
+                ratios.Add(fall / Math.Sqrt(Grid.Dot(apart, apart)) * map.Strength * Math.Sqrt(Math.Max(r.Upstream[c], r.Least?[c] ?? 0)) / r.Uplift[c]);
+            }
+
+            if (ratios.Count > 100)
+            {
+                ratios.Sort();
+                worst = Math.Max(worst, Math.Abs(ratios[ratios.Count / 2] - 1));
+            }
+        }
+
+        return worst;
     }
 
     private static void Expect(bool ok, string what)

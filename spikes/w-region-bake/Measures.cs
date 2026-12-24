@@ -1,0 +1,550 @@
+using System.Diagnostics;
+using System.Globalization;
+using Brutal.Numerics;
+
+namespace WBakeCost;
+
+/// <summary>Runs R3 and R4: what an edge does to the ground, against the same place in regions whose edges lie
+/// elsewhere.</summary>
+internal static class Measures
+{
+    private const double SunSine = 0.4694715627858908; // 28° high, as at the sample's stops
+    private const double SunCosine = 0.882947592858927;
+
+    /// <summary>Several regions as one map.</summary>
+    internal sealed class Ground
+    {
+        private readonly Dictionary<int, (RegionResult Region, int At)> _where = [];
+        private readonly Lattice _fine;
+        private readonly double _radius;
+
+        public Ground(RegionResult[] results, Lattice fine, double radius)
+        {
+            _fine = fine;
+            _radius = radius;
+            Results = results;
+            foreach (var r in results)
+            {
+                for (var c = 0; c < r.Cells.Length; c++)
+                {
+                    _where[r.Cells[c]] = (r, c);
+                }
+            }
+        }
+
+        public RegionResult[] Results { get; }
+
+        public int Beyond(int cell, int slot) => _fine.Neighbour(cell, slot);
+
+        public bool Find(int cell, out RegionResult region, out int at)
+        {
+            var found = _where.TryGetValue(cell, out var w);
+            (region, at) = w;
+            return found;
+        }
+
+        /// <summary>Brightness under a sun in the east and one in the north, and slope as a tangent.</summary>
+        public bool Shade(int cell, out double east, out double north, out double slope)
+        {
+            east = north = slope = 0;
+            Span<double3> p = stackalloc double3[4];
+            p.Clear();
+            for (var k = 0; k < 4; k++)
+            {
+                var n = _fine.Neighbour(cell, k);
+                if (!Find(n, out var r, out var at))
+                {
+                    return false;
+                }
+
+                p[k] = _fine.Direction(n) * (1 + (r.Height[at] / _radius));
+            }
+
+            var up = _fine.Direction(cell);
+            var normal = Grid.Cross(p[0] - p[1], p[2] - p[3]);
+            normal *= (Grid.Dot(normal, up) < 0 ? -1 : 1) / Math.Sqrt(Grid.Dot(normal, normal));
+            var toEast = new double3(-up.Y, up.X, 0);
+            var length = Math.Sqrt(Grid.Dot(toEast, toEast));
+            toEast = length > 0 ? toEast * (1 / length) : new double3(1, 0, 0);
+            var toNorth = Grid.Cross(up, toEast);
+            var upright = Grid.Dot(normal, up);
+            east = Math.Max(0, (upright * SunSine) + (Grid.Dot(normal, toEast) * SunCosine));
+            north = Math.Max(0, (upright * SunSine) + (Grid.Dot(normal, toNorth) * SunCosine));
+            slope = Math.Sqrt(Math.Max(0, 1 - (upright * upright))) / Math.Max(1e-9, upright);
+            return true;
+        }
+    }
+
+    /// <summary>Sums over some cells.</summary>
+    private struct Sums
+    {
+        public int Cells, Along;
+        public double East, North, Squares, Slope, Height;
+
+        /// <summary>How far brightness strays from its mean: what an eye takes for rough or smooth.</summary>
+        public readonly double Contrast => Math.Sqrt(Math.Max(0, (Squares / Cells) - (((East * East) + (North * North)) / ((double)Cells * Cells))));
+
+        public void Add(double east, double north, double slope, double height, bool along)
+        {
+            Cells++;
+            East += east;
+            North += north;
+            Squares += (east * east) + (north * north);
+            Slope += slope;
+            Height += height;
+            Along += along ? 1 : 0;
+        }
+    }
+
+    private sealed record EdgeRow(string Place, int A, int B, int Cells, double Bright, double Contrast, double Slope, double Height, double Along, bool Far);
+
+    /// <summary>What is gathered over all places of one shape and way.</summary>
+    private sealed class Report
+    {
+        public List<EdgeRow> Edges { get; } = [];
+
+        public List<double> Difference { get; } = [];
+
+        public List<double> Dips { get; } = [];
+
+        public List<double> LakeDepths { get; } = [];
+
+        public List<double> Flows { get; } = [];
+
+        /// <summary>Each crossing's width in metres, beside its flow.</summary>
+        public List<(double Width, double Flow)> Crossings { get; } = [];
+
+        public List<(double Off, string What)> Highest { get; } = [];
+
+        public List<double> Valleys { get; } = [];
+
+        public List<double> Apart { get; } = [];
+
+        public int BandCells { get; set; }
+
+        public int RiverSides { get; set; }
+
+        public int LowSides { get; set; }
+
+        public int Stranded { get; set; }
+
+        public List<double> Seconds { get; } = [];
+    }
+
+    public static int Run(Options o)
+    {
+        using var team = new Team(o.Whole("threads", 8), ThreadPriority.BelowNormal);
+        var map = EdgeChecks.Coarse(o, team);
+        var ratio = o.Whole("ratio", 4);
+        var fine = new Lattice(map.Lattice.N * ratio);
+        var most = map.Cells / 384;
+        var shifted = Regions.Squares(map, shifted: true);
+        Console.WriteLine($"# seed {o.Body.Seed}, sea {o.Body.OceanShare}, {ratio} fine cells a coarse one, peak {map.Highest:F0} m, lakes {o.Text("lakes", "no")}");
+        foreach (var way in o.Text("ways", "B8,A16").Split(','))
+        {
+            // B8: erosion fades over 8 rows. A16: the result fades over 16 rows, solved with a margin of coarse cells.
+            var band = int.Parse(way[1..], CultureInfo.InvariantCulture);
+            var plan = new RegionPlan(o.Whole("steps", 100), band, way[0] == 'A' ? o.Whole("margin", 8) : 0, o.Text("free", "no") == "yes" ? 1e9 : o.Number("limit", 100)) { CoarseSlopes = o.Text("slopes", "fine") == "coarse" };
+            foreach (var shape in o.Text("shapes", "squares,watersheds").Split(','))
+            {
+                var regions = shape == "squares" ? Regions.Squares(map) : Regions.Watersheds(map, most, most / 4);
+                RunShape(o, map, fine, regions, shifted, plan, way, team);
+            }
+        }
+
+        return 0;
+    }
+
+    private static void RunShape(Options o, CoarseMap map, Lattice fine, Regions regions, Regions shifted, RegionPlan plan, string way, Team team)
+    {
+        var ground = new BaseGround(map, fine);
+        var report = new Report();
+        foreach (var (name, place) in OrderChecks.Places(map, regions).Take(o.Whole("places", 5)))
+        {
+            var nine = OrderChecks.Nine(map, regions, place);
+            var others = nine.SelectMany(r => regions.Cells[r]).Select(c => shifted.Of[c]).Distinct().Order().ToArray();
+            var real = new Ground(Solve(map, regions, fine, nine, plan, team, report.Seconds), fine, map.Body.Radius);
+            var control = new Ground(Solve(map, shifted, fine, others, plan, team, []), fine, map.Body.Radius);
+            Compare(name, regions, fine, ground, real, control, report);
+            foreach (var r in real.Results)
+            {
+                Look(map, regions, fine, ground, r, plan, report);
+            }
+
+            LookAtValleys(real, report, ground.Ratio);
+            if (plan.Limit > 1e8)
+            {
+                LookApart(map, fine, real, o.Number("limit", 100), report);
+            }
+        }
+
+        Print(regions.Shape, way, plan, report);
+    }
+
+    private static void Print(string shape, string way, RegionPlan plan, Report report)
+    {
+        Console.WriteLine($"== {shape} {way}, {plan.Steps} steps, rivers from {plan.Limit:G} m, {(plan.CoarseSlopes ? "coarse" : "fine")} slopes: {report.Seconds.Count} regions, {report.Seconds.Average():F2} s each beside 7 others, slowest {report.Seconds.Max():F2} s; {report.Stranded} pieces without a way out");
+        foreach (var far in new[] { false, true })
+        {
+            var some = report.Edges.Where(r => r.Far == far).ToList();
+            Console.WriteLine($"  {(far ? "far inside, where chance alone acts" : "at the edge")}, {some.Count} edges:");
+            Console.WriteLine($"    brightness {Judge(some.Select(r => r.Bright), 2.5, "%")}");
+            Console.WriteLine($"    contrast   {Judge(some.Select(r => r.Contrast), 15, "%")}");
+            Console.WriteLine($"    slope      {Judge(some.Select(r => r.Slope), 15, "%")}");
+            Console.WriteLine($"    height     {Judge(some.Select(r => r.Height), 100, " m")}");
+            Console.WriteLine($"    along edge {Judge(some.Select(r => r.Along), 10, " pp")}");
+        }
+
+        Console.WriteLine($"  fine against coarse ground, m: {Spread(report.Difference)}; over 1400 m: {report.Difference.Count(d => d > 1400)}");
+        Console.WriteLine($"  dry dips in the two outer rows, m: {Spread(report.Dips)}");
+        Console.WriteLine($"  lakes in the band: {report.LakeDepths.Count} of {report.BandCells} cells, m deep: {Spread(report.LakeDepths)}");
+        Console.WriteLine($"  flow at crossings from 30 m wide, fine over coarse: {Spread(report.Flows)}; within 0.8 to 1.25: {Share(report.Flows, f => f is >= 0.8 and <= 1.25):P1}");
+        foreach (var (low, high) in new[] { (30, 60), (60, 100), (100, 300), (300, 100_000) })
+        {
+            var some = report.Crossings.Where(c => c.Width >= low && c.Width < high).Select(c => c.Flow).ToList();
+            Console.WriteLine($"    rivers of {low} to {high} m: {Spread(some)}; within: {Share(some, f => f is >= 0.8 and <= 1.25):P0}");
+        }
+
+        foreach (var (_, what) in report.Highest.OrderByDescending(h => h.Off).Take(5))
+        {
+            Console.WriteLine($"    far off coarse ground: {what}");
+        }
+
+        Console.WriteLine($"  valley depth at an edge over further in: {Spread(report.Valleys)}; at least half: {Share(report.Valleys, v => v >= 0.5):P1}");
+        Console.WriteLine($"  ground beside a river below its level: {report.LowSides} of {report.RiverSides} ({(double)report.LowSides / Math.Max(1, report.RiverSides):P2})");
+        if (report.Apart.Count > 0)
+        {
+            Console.WriteLine($"  free rivers from the coarse course, km: {Spread(report.Apart)}");
+        }
+
+        foreach (var r in report.Edges.Where(r => !r.Far).OrderByDescending(r => Math.Abs(r.Contrast)).Take(3))
+        {
+            Console.WriteLine($"    worst: {r.Place}, regions {r.A} and {r.B}, {r.Cells} cells: contrast {r.Contrast:+0.0;-0.0}%, slope {r.Slope:+0.0;-0.0}%, height {r.Height:+0;-0} m, along {r.Along:+0.0;-0.0} pp");
+        }
+    }
+
+    // The rule fixed before the first run: the typical edge keeps the limit, and nine in ten keep twice the limit.
+    private static string Judge(IEnumerable<double> signed, double limit, string unit)
+    {
+        var values = signed.Order().ToList();
+        if (values.Count == 0)
+        {
+            return "none";
+        }
+
+        var size = values.Select(Math.Abs).Order().ToList();
+        var half = size[size.Count / 2];
+        var most = size[(int)Math.Min(size.Count - 1, 0.9 * size.Count)];
+        return $"{(half <= limit && most <= 2 * limit ? "pass" : "FAIL")}: half under {half:F1}{unit}, 90% under {most:F1}{unit}; signed middle {values[values.Count / 2]:+0.0;-0.0}{unit}";
+    }
+
+    private static double Share(List<double> values, Func<double, bool> good) => values.Count == 0 ? 0 : (double)values.Count(good) / values.Count;
+
+    private static string Spread(List<double> values)
+    {
+        if (values.Count == 0)
+        {
+            return "none";
+        }
+
+        values.Sort();
+        double P(double q) => values[(int)Math.Min(values.Count - 1, q * values.Count)];
+        return $"5% {P(0.05):F2}, median {P(0.5):F2}, 95% {P(0.95):F2}, most {values[^1]:F2} (of {values.Count})";
+    }
+
+    internal static RegionResult[] Solve(CoarseMap map, Regions regions, Lattice fine, int[] which, RegionPlan plan, Team team, List<double> seconds)
+    {
+        var results = new RegionResult[which.Length];
+        var times = new double[which.Length];
+        team.For(which.Length, 1, (from, to) =>
+        {
+            using var one = new Team(1, ThreadPriority.BelowNormal);
+            for (var k = from; k < to; k++)
+            {
+                var begin = Stopwatch.GetTimestamp();
+                results[k] = RegionBake.Run(map, regions, fine, which[k], plan, one);
+                times[k] = Stopwatch.GetElapsedTime(begin).TotalSeconds;
+            }
+        });
+        seconds.AddRange(times);
+        return results;
+    }
+
+    // Every edge between two of the regions: the same cells once with the edge, once without.
+    private static void Compare(string place, Regions regions, Lattice fine, BaseGround ground, Ground real, Ground control, Report report)
+    {
+        var ratio = ground.Ratio;
+        var near = new SortedDictionary<(int, int, bool), (Sums Real, Sums Control)>();
+        foreach (var region in real.Results)
+        {
+            var beside = Beside(regions, fine, ground, region);
+            for (var c = 0; c < region.Cells.Length; c++)
+            {
+                var row = region.Row[c];
+                var far = row > 7 * ratio && row <= 9 * ratio;
+                if ((row > 2 * ratio && !far) || region.Outlet[c] || beside[c] < 0)
+                {
+                    continue;
+                }
+
+                // The control's own edges cross this place too; stay clear of them.
+                var cell = region.Cells[c];
+                if (!control.Find(cell, out var other, out var at) || other.Row[at] <= 6 * ratio || other.Outlet[at]
+                    || !real.Shade(cell, out var east, out var north, out var slope) || !control.Shade(cell, out var east2, out var north2, out var slope2))
+                {
+                    continue;
+                }
+
+                var key = (Math.Min(region.Region, beside[c]), Math.Max(region.Region, beside[c]), far);
+                near.TryGetValue(key, out var sums);
+                sums.Real.Add(east, north, slope, region.Height[c], RowOf(region.Receiver[c]) == row);
+                sums.Control.Add(east2, north2, slope2, other.Height[at], RowOf(other.Receiver[at]) == row);
+                near[key] = sums;
+            }
+        }
+
+        foreach (var ((a, b, far), (r, k)) in near)
+        {
+            // Edges with a region outside the nine have only one side here.
+            if (r.Cells < 10 * ratio || !real.Results.Any(x => x.Region == a) || !real.Results.Any(x => x.Region == b))
+            {
+                continue;
+            }
+
+            double e = 100 * ((r.East / k.East) - 1), n = 100 * ((r.North / k.North) - 1);
+            report.Edges.Add(new EdgeRow(place, a, b, r.Cells, Math.Abs(e) > Math.Abs(n) ? e : n, 100 * ((r.Contrast / Math.Max(1e-9, k.Contrast)) - 1), 100 * ((r.Slope / Math.Max(1e-9, k.Slope)) - 1), (r.Height - k.Height) / r.Cells, 100.0 * (r.Along - k.Along) / r.Cells, far));
+        }
+
+        int RowOf(int cell) => real.Find(cell, out var there, out var at) ? there.Row[at] : -1;
+    }
+
+    // The region across the nearest edge, for every cell.
+    private static int[] Beside(Regions regions, Lattice fine, BaseGround ground, RegionResult region)
+    {
+        var beside = new int[region.Cells.Length];
+        Array.Fill(beside, -1);
+        var queue = new Queue<int>();
+        for (var c = 0; c < beside.Length; c++)
+        {
+            for (var k = 0; region.Row[c] == 1 && k < Grid.Slots; k++)
+            {
+                var n = fine.Neighbour(region.Cells[c], k);
+                var of = n < 0 ? region.Region : regions.Of[ground.CoarseOf(n)];
+                if (of != region.Region && (beside[c] < 0 || of < beside[c]))
+                {
+                    beside[c] = of;
+                }
+            }
+
+            if (beside[c] >= 0)
+            {
+                queue.Enqueue(c);
+            }
+        }
+
+        while (queue.Count > 0)
+        {
+            var c = queue.Dequeue();
+            for (var k = 0; k < Grid.Slots; k++)
+            {
+                var n = Array.BinarySearch(region.Cells, fine.Neighbour(region.Cells[c], k));
+                if (n >= 0 && beside[n] < 0)
+                {
+                    beside[n] = beside[c];
+                    queue.Enqueue(n);
+                }
+            }
+        }
+
+        return beside;
+    }
+
+    private static void Look(CoarseMap map, Regions regions, Lattice fine, BaseGround ground, RegionResult r, RegionPlan plan, Report report)
+    {
+        report.Stranded += r.Stranded;
+        var crossings = new Crossings(map, fine, plan.Limit);
+        var flow = new long[r.Cells.Length];
+        var next = new int[r.Cells.Length];
+        var waiting = new int[r.Cells.Length];
+        for (var c = 0; c < r.Cells.Length; c++)
+        {
+            next[c] = -1;
+            if (!r.Outlet[c])
+            {
+                LookAtLand(r, c, plan, report);
+                var off = r.Height[c] - r.Base[c];
+                if (Math.Abs(off) > 1000)
+                {
+                    var home = ground.CoarseOf(r.Cells[c]);
+                    report.Highest.Add((Math.Abs(off), $"{off:F0} m from {r.Base[c] - map.SeaLevel:F0} m, row {(r.Row[c] == int.MaxValue ? -1 : r.Row[c])}, uplift {r.Uplift[c]:E1}, coarse {(map.Sea[home] ? "sea" : "land")} at {map.Filled[home] - map.SeaLevel:F0} m, runoff {(double)map.Runoff[home] / map.Area[home] / 1024:F0} mm, own water {(double)r.Upstream[c] / Math.Max(1, map.Runoff[home]):F2} coarse cells"));
+                }
+
+                var to = Array.BinarySearch(r.Cells, r.Receiver[c]);
+                flow[to] += r.Outlet[to] ? r.Upstream[c] : 0;
+                continue;
+            }
+
+            // Rivers: what this region's land and other regions add, to be summed down the course.
+            flow[c] += r.Added[c];
+            if (crossings.CourseIn(ground.CoarseOf(r.Cells[c])) is not { } course || course.Next[crossings.Place(r.Cells[c])] is not (var down and not -2))
+            {
+                continue;
+            }
+
+            next[c] = down < 0 ? -1 : Math.Max(-1, Array.BinarySearch(r.Cells, down));
+            if (next[c] >= 0)
+            {
+                waiting[next[c]]++;
+            }
+
+            for (var k = 0; k < 4; k++)
+            {
+                var n = Array.BinarySearch(r.Cells, fine.Neighbour(r.Cells[c], k));
+                if (n >= 0 && !r.Outlet[n])
+                {
+                    report.RiverSides++;
+                    report.LowSides += r.Height[n] < r.Height[c] ? 1 : 0;
+                }
+            }
+        }
+
+        var ready = new Queue<int>(Enumerable.Range(0, next.Length).Where(c => r.Outlet[c] && waiting[c] == 0));
+        while (ready.Count > 0)
+        {
+            var c = ready.Dequeue();
+            if (next[c] >= 0)
+            {
+                flow[next[c]] += flow[c];
+                if (--waiting[next[c]] == 0)
+                {
+                    ready.Enqueue(next[c]);
+                }
+            }
+        }
+
+        foreach (var coarse in regions.Cells[r.Region])
+        {
+            if (!map.Sea[coarse] && regions.Of[map.Receiver[coarse]] != r.Region && map.Width(coarse) >= 30)
+            {
+                var share = (double)flow[Array.BinarySearch(r.Cells, crossings.Leaves(coarse).From)] / map.Upstream[coarse];
+                report.Flows.Add(share);
+                report.Crossings.Add((map.Width(coarse), share));
+            }
+        }
+    }
+
+    private static void LookAtLand(RegionResult r, int c, RegionPlan plan, Report report)
+    {
+        report.Difference.Add(Math.Abs(r.Height[c] - r.Base[c]));
+        var under = r.Water[c] - r.Height[c];
+        if (r.Row[c] <= 2)
+        {
+            if (under > 0)
+            {
+                report.Dips.Add(under);
+            }
+        }
+        else if (r.Row[c] <= plan.Band + 2)
+        {
+            report.BandCells++;
+            if (under > 0)
+            {
+                report.LakeDepths.Add(under);
+            }
+        }
+    }
+
+    // How far the ground three cells away stands over a river, in the outer rows against further in, region by region.
+    private static void LookAtValleys(Ground real, Report report, int ratio)
+    {
+        foreach (var r in real.Results)
+        {
+            double edge = 0, inner = 0;
+            int edges = 0, inners = 0;
+            for (var c = 0; c < r.Cells.Length; c++)
+            {
+                var row = r.Row[c];
+                if (!r.Outlet[c] || (row > 2 && (row <= 2 * ratio || row > 4 * ratio)))
+                {
+                    continue;
+                }
+
+                double sum = 0;
+                var count = 0;
+                for (var slot = 0; slot < 4; slot++)
+                {
+                    var at = r.Cells[c];
+                    for (var s = 0; s < 3; s++)
+                    {
+                        at = real.Beyond(at, slot);
+                    }
+
+                    if (real.Find(at, out var there, out var k) && !there.Outlet[k])
+                    {
+                        sum += there.Height[k] - r.Height[c];
+                        count++;
+                    }
+                }
+
+                if (count == 0)
+                {
+                    continue;
+                }
+
+                if (row <= 2)
+                {
+                    edge += sum / count;
+                    edges++;
+                }
+                else
+                {
+                    inner += sum / count;
+                    inners++;
+                }
+            }
+
+            if (edges >= 5 && inners >= 5 && inner > 0)
+            {
+                report.Valleys.Add(edge / edges / (inner / inners));
+            }
+        }
+    }
+
+    // Where a region finds its own way: how far its rivers run from the course the coarse map would give.
+    private static void LookApart(CoarseMap map, Lattice fine, Ground real, double limit, Report report)
+    {
+        var courses = new Crossings(map, fine, limit);
+        var away = new Dictionary<int, int>();
+        var queue = new Queue<int>();
+        foreach (var cell in real.Results.SelectMany(r => r.Cells).Where(c => !double.IsNaN(courses.RiverAt(c))))
+        {
+            away[cell] = 0;
+            queue.Enqueue(cell);
+        }
+
+        while (queue.Count > 0)
+        {
+            var c = queue.Dequeue();
+            for (var k = 0; k < Grid.Slots; k++)
+            {
+                var n = fine.Neighbour(c, k);
+                if (n >= 0 && real.Find(n, out _, out _) && away.TryAdd(n, away[c] + 1))
+                {
+                    queue.Enqueue(n);
+                }
+            }
+        }
+
+        var cellKm = map.Body.Radius / 1000 * Math.PI / 2 / fine.N;
+        foreach (var r in real.Results)
+        {
+            for (var c = 0; c < r.Cells.Length; c++)
+            {
+                if (!r.Outlet[c] && 7.2 * Math.Sqrt(r.Upstream[c] * map.FlowPerUnit) >= limit && away.TryGetValue(r.Cells[c], out var cells))
+                {
+                    report.Apart.Add(cells * cellKm);
+                }
+            }
+        }
+    }
+}

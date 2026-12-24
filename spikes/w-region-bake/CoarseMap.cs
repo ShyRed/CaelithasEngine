@@ -14,6 +14,12 @@ internal sealed class CoarseMap
         Neighbour = level.Grid.Neighbour;
         Area = level.Grid.Area;
         SeaLevel = d.SeaLevel;
+        Lake = new bool[d.Height.Length];
+        for (var c = 0; c < Lake.Length; c++)
+        {
+            Lake[c] = !d.Sea[c] && d.Filled[c] > d.Height[c];
+        }
+
         Dry = body.OceanShare <= 0;
         Sea = (bool[])d.Sea.Clone();
         Filled = (double[])d.Filled.Clone();
@@ -22,12 +28,31 @@ internal sealed class CoarseMap
         Runoff = (long[])level.Runoff.Clone();
         Strength = bake.LastStrength;
         FlowPerUnit = bake.FlowPerUnit;
-        Change = new double[d.Height.Length];
-        for (var c = 0; c < Change.Length; c++)
+        Height = (double[])d.Height.Clone();
+        Start = Array.ConvertAll(level.Start, h => Math.Max(h, SeaLevel));
+        Kept = new double[Height.Length];
+        for (var c = 0; c < Kept.Length; c++)
         {
-            Change[c] = Sea[c] ? 0 : d.Height[c] - level.Start[c];
-            Highest = Math.Max(Highest, d.Height[c] - SeaLevel);
+            Highest = Math.Max(Highest, Height[c] - SeaLevel);
+            var before = Relief(Start, c);
+            Kept[c] = before > 0 ? Math.Min(1, Relief(Height, c) / before) : 1;
         }
+    }
+
+    // From the lowest to the highest of a cell and those around it.
+    private double Relief(double[] field, int cell)
+    {
+        double low = field[cell], high = low;
+        for (var k = cell * Grid.Slots; k < (cell + 1) * Grid.Slots; k++)
+        {
+            if (Neighbour[k] >= 0)
+            {
+                low = Math.Min(low, field[Neighbour[k]]);
+                high = Math.Max(high, field[Neighbour[k]]);
+            }
+        }
+
+        return high - low;
     }
 
     public Body Body { get; }
@@ -56,8 +81,17 @@ internal sealed class CoarseMap
 
     public long[] Runoff { get; }
 
-    /// <summary>What erosion and uplift did to the start heights.</summary>
-    public double[] Change { get; }
+    /// <summary>Cells under a lake; its level is <see cref="Filled"/>.</summary>
+    public bool[] Lake { get; }
+
+    /// <summary>The ground erosion left; sea level at sea.</summary>
+    public double[] Height { get; }
+
+    /// <summary>The ground before erosion; sea level at sea.</summary>
+    public double[] Start { get; }
+
+    /// <summary>How much of the relief around a cell erosion left, from 0 to 1.</summary>
+    public double[] Kept { get; }
 
     public double Strength { get; }
 
@@ -97,6 +131,15 @@ internal sealed class BaseGround
     public int FineOf(int coarse, int x, int y) =>
         _fine.Cell(_map.Lattice.Face(coarse), (_map.Lattice.Column(coarse) * Ratio) + x, (_map.Lattice.Row(coarse) * Ratio) + y);
 
+    /// <summary>The parts of base ground on land: the coarse ground made smooth, and the fine detail left on it.</summary>
+    public (double Coarse, double Detail) Parts(int cell)
+    {
+        Span<double> dots = stackalloc double[Plates.Count];
+        dots.Clear();
+        var start = _plates.Sample(_fine.Direction(cell), dots, out _);
+        return (Smooth(_map.Height, cell), Smooth(_map.Kept, cell) * (start - Smooth(_map.Start, cell)));
+    }
+
     public Base At(int cell)
     {
         Span<double> dots = stackalloc double[Plates.Count];
@@ -107,9 +150,11 @@ internal sealed class BaseGround
             return new Base(start, 0, true);
         }
 
+        // Fine detail counts for as much as erosion left of the relief around: a plain that was a mountain has none.
         // Land may be worn low, never under the sea: the coast stays where the fine start has it.
-        var floor = _map.Dry ? _map.SeaLevel : _map.SeaLevel + (0.05 * (start - _map.SeaLevel));
-        return new Base(Math.Max(start + Smooth(_map.Change, cell), floor), uplift, false);
+        var kept = Smooth(_map.Kept, cell);
+        var floor = _map.Dry ? _map.SeaLevel : _map.SeaLevel + (0.05 * kept * (start - _map.SeaLevel));
+        return new Base(Math.Max(Smooth(_map.Height, cell) + (kept * (start - Smooth(_map.Start, cell))), floor), uplift, false);
     }
 
     // A quadratic B-spline over the 3 × 3 coarse cells around: smooth in value and slope, so the coarse grid doesn't show.
@@ -170,6 +215,9 @@ internal sealed class BaseGround
 
         return 0;
     }
+
+    /// <summary>A coarse cell's own yearly water; for sea, what it would be as wet as the land beside it.</summary>
+    public long WaterOf(int coarse) => _map.Sea[coarse] ? DepthBeside(coarse) * _map.Area[coarse] : _map.Runoff[coarse];
 
     private long DepthBeside(int coarse)
     {

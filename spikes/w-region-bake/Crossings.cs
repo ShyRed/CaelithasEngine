@@ -311,6 +311,13 @@ internal sealed class Crossings
             return level;
         }
 
+        var lake = LakeAt(coarse, here);
+        if (!double.IsNaN(lake))
+        {
+            river = true;
+            return lake;
+        }
+
         if (here.Sea || _fault == Fault.NoBanks || !AnyCourseNear(coarse))
         {
             return here.Height;
@@ -335,6 +342,30 @@ internal sealed class Crossings
         }
 
         return height;
+    }
+
+    // A coarse lake covers what lies under its level in its own coarse cells and those around; the lowest number decides
+    // between two lakes, so both sides of an edge see one.
+    private double LakeAt(int coarse, Base here)
+    {
+        if (here.Sea)
+        {
+            return double.NaN;
+        }
+
+        if (Map.Lake[coarse])
+        {
+            return here.Height < Map.Filled[coarse] ? Map.Filled[coarse] : double.NaN;
+        }
+
+        var lake = -1;
+        for (var k = coarse * Grid.Slots; k < (coarse + 1) * Grid.Slots; k++)
+        {
+            var n = Map.Neighbour[k];
+            lake = n >= 0 && Map.Lake[n] && here.Height < Map.Filled[n] && (lake < 0 || n < lake) ? n : lake;
+        }
+
+        return lake < 0 ? double.NaN : Map.Filled[lake];
     }
 
     private static double Raise(double height, double level) => level > height ? level : height;

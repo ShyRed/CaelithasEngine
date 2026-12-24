@@ -28,6 +28,10 @@ internal sealed record RegionPlan(int Steps, int Band, int Margin, double Limit)
     public double StepYears { get; init; } = 1e6;
 
     public BakeFault Fault { get; init; }
+
+    /// <summary>Whether a fine cell erodes with at least one coarse cell's water. Without it, ridges grow higher the
+    /// smaller cells are, most of all where little rain falls.</summary>
+    public bool CoarseSlopes { get; init; }
 }
 
 /// <summary>A finished region; arrays hold one entry a fine cell.</summary>
@@ -39,7 +43,13 @@ internal sealed record RegionPlan(int Steps, int Band, int Margin, double Limit)
 /// <param name="Upstream">Water from the region's own land and its streams, up to the next outlet.</param>
 /// <param name="Row">Rows to the edge, from 1; int.MaxValue when there is none.</param>
 /// <param name="Stranded">Pieces of land without any way out, given one.</param>
-internal sealed record RegionResult(int Region, int[] Cells, double[] Height, double[] Water, int[] Receiver, long[] Upstream, int[] Row, int Stranded);
+/// <param name="Base">Ground before erosion, as the coarse tier shows it.</param>
+/// <param name="Outlet">Rivers, lakes, the sea and exits.</param>
+/// <param name="Added">Water each cell gets from rain and from other regions.</param>
+/// <param name="Uplift">Metres a year, faded as in the solve.</param>
+/// <param name="Least">The least water a cell erodes with, if any.</param>
+internal sealed record RegionResult(int Region, int[] Cells, double[] Height, double[] Water, int[] Receiver, long[] Upstream, int[] Row, int Stranded,
+    double[] Base, bool[] Outlet, long[] Added, double[] Uplift, long[]? Least);
 
 /// <summary>Erodes one region from the coarse map and its number. One thread; memory of its own.</summary>
 [Deterministic]
@@ -133,6 +143,9 @@ internal static class RegionBake
         private readonly bool[] _outlet;
         private readonly long[] _water;
         private readonly bool[] _still;
+        private readonly double[] _base;
+        private readonly long[] _least;
+        private long[]? _erodeAs;
         private int _stranded;
 
         private Piece(CoarseMap map, Lattice fine, int[] cells)
@@ -146,6 +159,8 @@ internal static class RegionBake
             _outlet = new bool[cells.Length];
             _water = new long[cells.Length];
             _still = new bool[cells.Length];
+            _base = new double[cells.Length];
+            _least = new long[cells.Length];
             Row = new int[cells.Length];
         }
 
@@ -178,9 +193,12 @@ internal static class RegionBake
             foreach (var home in coarse)
             {
                 ground.ShareWater(home, crossings.Block(home), share);
+                var least = ground.WaterOf(home);
                 for (var k = 0; k < block; k++)
                 {
-                    piece._water[piece.At(ground.FineOf(home, k % ground.Ratio, k / ground.Ratio))] = share[k];
+                    var at = piece.At(ground.FineOf(home, k % ground.Ratio, k / ground.Ratio));
+                    piece._water[at] = share[k];
+                    piece._least[at] = least;
                 }
             }
 
@@ -206,6 +224,7 @@ internal static class RegionBake
 
                 piece._outlet[c] |= open && piece.Row[c] == 1;
                 piece._still[c] = piece._outlet[c];
+                piece._base[c] = piece._height[c];
             }
 
             // Streams that come in from outside these cells.
@@ -364,6 +383,7 @@ internal static class RegionBake
 
             _drainage.Start(_height, _outlet);
             _drainage.Rate = rate;
+            _drainage.Least = _erodeAs = plan.CoarseSlopes ? _least : null;
             for (var step = 0; step < plan.Steps; step++)
             {
                 Drain(one);
@@ -410,7 +430,7 @@ internal static class RegionBake
             _drainage.Start(_height, _outlet);
             Drain(one);
             var receiver = Array.ConvertAll(_drainage.Receiver, r => r < 0 ? -1 : Cells[r]);
-            return new RegionResult(region, Cells, (double[])_height.Clone(), (double[])_drainage.Filled.Clone(), receiver, (long[])_drainage.Upstream.Clone(), Row, _stranded);
+            return new RegionResult(region, Cells, (double[])_height.Clone(), (double[])_drainage.Filled.Clone(), receiver, (long[])_drainage.Upstream.Clone(), Row, _stranded, _base, _outlet, _water, _uplift, _erodeAs);
         }
     }
 }

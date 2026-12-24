@@ -50,11 +50,121 @@ internal static class EdgeChecks
         return _failed == 0 ? 0 : 1;
     }
 
+    /// <summary>Why rivers lie deep under base ground: each cut in the parts that add up to it.</summary>
+    public static int Cuts(Options o)
+    {
+        using var team = new Team(o.Whole("threads", 8), ThreadPriority.BelowNormal);
+        var map = Coarse(o, team);
+        var crossings = new Crossings(map, new Lattice(map.Lattice.N * o.Whole("ratio", 4)), o.Number("limit", 100));
+        var ground = crossings.Ground;
+        var cuts = new List<(double Cut, double Along, double Smooth, double Detail, int Coarse)>();
+        for (var c = 0; c < map.Cells; c++)
+        {
+            for (var k = 0; !map.Sea[c] && crossings.CourseIn(c) is { } course && k < course.Next.Length; k++)
+            {
+                if (course.Next[k] != -2)
+                {
+                    var (coarse, detail) = ground.Parts(ground.FineOf(c, k % ground.Ratio, k / ground.Ratio));
+                    cuts.Add((crossings.Block(c)[k].Height - course.Level[k], map.Filled[c] - course.Level[k], coarse - map.Filled[c], detail, c));
+                }
+            }
+        }
+
+        cuts.Sort((a, b) => b.Cut.CompareTo(a.Cut));
+        Console.WriteLine($"seed {o.Body.Seed}, sea {o.Body.OceanShare}: {cuts.Count} river cells; over 200 m: {cuts.Count(c => c.Cut > 200)}, over 500: {cuts.Count(c => c.Cut > 500)}, over 1000: {cuts.Count(c => c.Cut > 1000)}");
+        foreach (var c in cuts.Take(4))
+        {
+            var around = 0.0;
+            for (var k = c.Coarse * Grid.Slots; k < (c.Coarse + 1) * Grid.Slots; k++)
+            {
+                around = map.Neighbour[k] < 0 ? around : Math.Max(around, map.Filled[map.Neighbour[k]] - map.Filled[c.Coarse]);
+            }
+
+            Console.WriteLine($"    cut {c.Cut:F0}: level falls inside the cell {c.Along:F0}, smoothing {c.Smooth:F0}, detail {c.Detail:F0}; highest coarse neighbour {around:F0} above; width {map.Width(c.Coarse):F0} m");
+        }
+
+        return 0;
+    }
+
     public static CoarseMap Coarse(Options o, Team team)
     {
         var bake = new Bake(o.Body, o.Plan("64:50,256:100") with { Hardness = o.Number("hardness", 3) }, team);
         bake.Run();
+        if (o.Text("lakes", "no") == "yes")
+        {
+            PlantLakes(bake, o.Body, team);
+        }
+
         return new CoarseMap(o.Body, bake);
+    }
+
+    // Two bowls, 300 m deep: one 200 km wide on a corner of squares, one 80 km wide on a side, each as far from the sea
+    // as such a place can be. The body is drained again, so that levels and rivers belong to the new ground.
+    private static void PlantLakes(Bake bake, Body body, Team team)
+    {
+        var grid = bake.Finest.Grid;
+        var d = bake.Finest.Drainage;
+        var inland = new int[grid.Cells];
+        var queue = new Queue<int>();
+        for (var c = 0; c < grid.Cells; c++)
+        {
+            inland[c] = d.Sea[c] ? 0 : int.MaxValue;
+            if (d.Sea[c])
+            {
+                queue.Enqueue(c);
+            }
+        }
+
+        while (queue.Count > 0)
+        {
+            var c = queue.Dequeue();
+            for (var k = 0; k < Grid.Slots; k++)
+            {
+                var n = grid.Neighbour[(c * Grid.Slots) + k];
+                if (n >= 0 && inland[n] == int.MaxValue)
+                {
+                    inland[n] = inland[c] + 1;
+                    queue.Enqueue(n);
+                }
+            }
+        }
+
+        var side = grid.N / 8;
+        foreach (var (width, corner) in new[] { (200_000.0, true), (80_000.0, false) })
+        {
+            var best = -1;
+            for (var c = 0; c < grid.Cells; c++)
+            {
+                int i = grid.Column(c), j = grid.Row(c);
+                var fits = i % side == 0 && i > 0 && (corner ? j % side == 0 && j > 0 : j % side == side / 2);
+                best = fits && (best < 0 || inland[c] > inland[best]) ? c : best;
+            }
+
+            var reach = width / 2 / body.Radius;
+            var low = double.PositiveInfinity;
+            var bowl = new List<(int Cell, double Depth)>();
+            for (var c = 0; c < grid.Cells; c++)
+            {
+                var apart = grid.Direction[c] - grid.Direction[best];
+                var t = Math.Sqrt(Grid.Dot(apart, apart)) / reach;
+                if (t < 1)
+                {
+                    bowl.Add((c, 300 * (1 - (t * t))));
+                    low = Math.Min(low, d.Height[c]);
+                }
+            }
+
+            foreach (var (c, depth) in bowl)
+            {
+                d.Height[c] = low - depth;
+            }
+
+            Console.WriteLine($"     planted a lake {width / 1000:F0} km wide at coarse cell {best}, {inland[best]} cells from the sea, {bowl.Count} cells");
+        }
+
+        d.Flood(team, FloodKind.Basins);
+        d.Route(team);
+        d.Accumulate(team, bake.Finest.Runoff);
     }
 
     private static void Expect(bool ok, string what)
