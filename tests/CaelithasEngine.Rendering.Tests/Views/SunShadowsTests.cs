@@ -160,6 +160,8 @@ public sealed class SunShadowsTests
             {
                 var (pose, walk) = sample;
                 var settings = new ShadowSettings(3, 64, 100, 1, 3, sunStep);
+                Span<double> ends = stackalloc double[settings.Cascades + 1];
+                SunShadows.Splits(ShadowSettings.Near, settings.Far, ShadowSettings.Lambda, ends);
                 var size = settings.Size;
                 var sun = new SunShadows();
                 var layers = new (long X, long Y, int Version)[settings.Cascades, size * size];
@@ -233,8 +235,6 @@ public sealed class SunShadowsTests
 
                     sun.Recorded();
                     var receiver = sun.Receiver(view, FrameTransform.Identity);
-                    Span<double> ends = stackalloc double[settings.Cascades + 1];
-                    SunShadows.Splits(ShadowSettings.Near, settings.Far, ShadowSettings.Lambda, ends);
                     foreach (var c in sun.Drawn)
                     {
                         foreach (var (d, x, y) in (ReadOnlySpan<(double, int, int)>)[(ends[c], -1, 1), (ends[c + 1], -1, -1), (ends[c + 1], 1, 1)])
