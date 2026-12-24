@@ -71,7 +71,7 @@ public sealed class ImpostorTests : IDisposable
         }
 
         Assert.True(either > 1000, $"The Impostors shade only {either} texels from {DistanceOf(FixtureContent.Tree()):F0} m.");
-        // 80% on an RTX 5090, the rest being leaf fringes; the wrong frame gave 64% and an upside-down one 44%.
+        // 77 and 79% on two GPUs, the rest being leaf fringes; the wrong frame gave 64% and an upside-down one 44%.
         Assert.True(both >= 0.72 * either, $"Plain and blended Impostor shadows share {both} of {either} texels.");
         Assert.Contains(Enumerable.Range(0, blended.Length), i => blended[i] != plain[i]);
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
@@ -131,10 +131,10 @@ public sealed class ImpostorTests : IDisposable
         renderer.ViewPass!.ShadowOverride = new ShadowSettings(3, 2048, DistanceOf(FixtureContent.Tree()) * 1.2, 1, ShadowSettings.LastLevel, PlainImpostors: plain);
         for (var f = 0; f < 4; f++)
         {
+            // One at a time, so no two readbacks are in flight together.
             host.Client.RunFrame();
+            renderer.Gpu.Device.WaitIdle();
         }
-
-        renderer.Gpu.Device.WaitIdle();
     }
 
     // quickUntil: the tree starts with a coarse material, and gets its fine one once this holds. next: another tree with a

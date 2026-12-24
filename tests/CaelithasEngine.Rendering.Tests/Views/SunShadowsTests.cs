@@ -346,6 +346,7 @@ public sealed class SunShadowsTests
     public void A_cached_cascade_redraws_whole_only_when_the_sun_turns_past_its_threshold_or_its_held_depth_runs_out(ShadowQuality quality, int pastFirst, int pastLongest)
     {
         var settings = ShadowSettings.Of(quality, software: false);
+        Assert.Equal(quality == ShadowQuality.Low, settings.PlainImpostors);
         Poses.Sample(
             pose =>
             {

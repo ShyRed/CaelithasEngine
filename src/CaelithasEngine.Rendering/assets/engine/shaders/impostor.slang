@@ -160,7 +160,7 @@ CardOut placedCard(CardIn input, uint drawn, uint draw)
     return output;
 }
 
-// The three frames a card's pixel blends, as every fragment shader below reads them.
+// The three frames a card's pixel blends, as every fragment shader below but impostorPlainShadowFragment reads them.
 struct Frames
 {
     float3 card;
@@ -245,7 +245,8 @@ struct CasterCard
     nointerpolation uint fade : FADE;
 };
 
-// The shading draw's cards, and the far cascades' casters (ViewPass.Shadows) by impostorCasterVertex.
+// The shading draw's cards, and the far cascades' casters (ViewPass.Shadows) by impostorCasterVertex and
+// impostorPlainCasterVertex.
 [shader("vertex")]
 ShadedCard impostorVertex(CardIn input, uint drawn : SV_VulkanInstanceID, uint draw : SV_DrawIndex)
 {
@@ -455,7 +456,7 @@ void impostorShadowFragment(CasterCard input)
     }
 }
 
-// What a far tree's plain shadow reads: where the card's point lies in the one frame nearest the sun's direction.
+// What a far tree's plain shadow reads: where the card's point lies in the nearest to the sun of its three frames.
 struct PlainCasterCard
 {
     float4 position : SV_Position;
@@ -470,8 +471,10 @@ struct PlainCasterCard
 PlainCasterCard impostorPlainCasterVertex(CardIn input, uint drawn : SV_VulkanInstanceID, uint draw : SV_DrawIndex)
 {
     CardOut c = placedCard(input, drawn, draw);
-    bool first = c.weights.x >= max(c.weights.y, c.weights.z);
-    bool second = c.weights.y >= c.weights.z;
+    // By angle: the frame with the most weight is another one in a sixth of the directions.
+    float3 near = float3(dot(c.frame0, c.eye), dot(c.frame1, c.eye), dot(c.frame2, c.eye));
+    bool first = near.x >= max(near.y, near.z);
+    bool second = near.y >= near.z;
     float3 d = first ? c.frame0 : (second ? c.frame1 : c.frame2);
     float2 cell = first ? c.cells01.xy : (second ? c.cells01.zw : c.cell2);
     float3 right;

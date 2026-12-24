@@ -11,7 +11,7 @@ namespace CaelithasEngine.Rendering.Views;
 // 5 x 5 in nine), the Detail Level the nearest cascade's casters draw in (the rest draw the mesh's last), and how far
 // the shadow of a caster StepReach up the light may step, in texels of its cached cascade, before that cascade follows
 // the sun (HoldDegrees; 0: every cascade follows it each SunShadows.HoldDegrees), and whether the far cascades' Impostors
-// cast by one sample of their nearest frame (impostor.slang's impostorPlainShadowFragment) or by all three, blended.
+// cast by one sample of the nearest of their three frames (impostor.slang's impostorPlainShadowFragment) or by all three, blended.
 internal readonly record struct ShadowSettings(int Cascades, int Size, double Far, int Taps, int NearLevel, double SunStep = 0, bool PlainImpostors = false)
 {
     // Where the first cascade starts, metres from the camera, and the practical split's weight of the logarithmic split.
