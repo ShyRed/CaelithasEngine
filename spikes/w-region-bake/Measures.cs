@@ -129,6 +129,13 @@ internal static class Measures
 
         public List<double> RowsFar { get; } = [];
 
+        /// <summary>Each edge's step: how much the ground's change from one side to the other differs from the same two
+        /// cells without an edge, against how much ground changes there anyway, in percent. The same between two rows far
+        /// inside.</summary>
+        public List<(double Off, string What)> Steps { get; } = [];
+
+        public List<double> StepsFar { get; } = [];
+
         public List<double> Hollows { get; } = [];
 
         public int BlendCells { get; set; }
@@ -252,7 +259,7 @@ internal static class Measures
     {
         var ground = new BaseGround(map, fine);
         var report = new Report();
-        foreach (var (name, place) in OrderChecks.Places(map, regions).Take(o.Whole("places", 5)))
+        foreach (var (name, place) in o.Whole("region", -1) is >= 0 and var asked ? [("asked", regions.Cells[asked][0])] : OrderChecks.Places(map, regions).Take(o.Whole("places", 5)))
         {
             var nine = OrderChecks.Nine(map, regions, place);
             var others = nine.SelectMany(r => regions.Cells[r]).Select(c => shifted.Of[c]).Distinct().Order().ToArray();
@@ -311,7 +318,14 @@ internal static class Measures
 
         Console.WriteLine($"  roughness, the worst four rows at an edge: {Judge(report.Rows.Select(r => r.Off), 15, "%")}");
         Console.WriteLine($"    far inside, as many rows, where chance alone acts: {Judge(report.RowsFar, 15, "%")}");
-        foreach (var (_, what) in report.Rows.OrderByDescending(r => Math.Abs(r.Off)).Take(4))
+        Console.WriteLine($"  step across an edge: {Judge(report.Steps.Select(r => r.Off), 15, "%")}");
+        Console.WriteLine($"    between rows far inside, where chance alone acts: {Judge(report.StepsFar, 15, "%")}");
+        foreach (var (_, what) in report.Steps.OrderByDescending(r => r.Off).Take(report.Rows.Count > 24 ? 3 : 24))
+        {
+            Console.WriteLine($"    largest step: {what}");
+        }
+
+        foreach (var (_, what) in report.Rows.OrderByDescending(r => Math.Abs(r.Off)).Take(report.Rows.Count > 24 ? 4 : 24))
         {
             Console.WriteLine($"    worst: {what}");
         }
@@ -406,6 +420,64 @@ internal static class Measures
         });
         seconds.AddRange(times);
         return results;
+    }
+
+    /// <summary>Whether way C and its control are independent: which solves each uses, and how their heights differ.
+    /// </summary>
+    public static int HowApart(Options o)
+    {
+        using var team = new Team(8, ThreadPriority.BelowNormal);
+        var map = EdgeChecks.Coarse(o, team);
+        var fine = new Lattice(map.Lattice.N * 4);
+        var ground = new BaseGround(map, fine);
+        var regions = Regions.Squares(map);
+        var shifted = Regions.Squares(map, shifted: true);
+        var pair = Array.ConvertAll(o.Text("edge", "3,4").Split(','), int.Parse);
+        var plan = Blended.PlanOf(o, o.Text("way", "C16"));
+        var (real, solves) = Blended.Solve(map, regions, fine, pair, plan, team, []);
+        int[] around = [.. pair.SelectMany(r => regions.Cells[r]).Select(c => shifted.Of[c]).Distinct().Order()];
+        var (control, others) = Blended.Solve(map, shifted, fine, around, plan, team, []);
+        Console.WriteLine($"# seed {o.Body.Seed}, edge of squares {pair[0]} and {pair[1]}, {o.Text("way", "C16")}");
+        Console.WriteLine($"  C uses solves {string.Join(" ", solves.Keys)} of the squares; the control {string.Join(" ", others.Keys)} of the shifted squares");
+        Console.WriteLine($"  equal sets of cells among them: {solves.Values.Sum(a => others.Values.Count(b => a.Cells.AsSpan().SequenceEqual(b.Cells)))}; shared result objects: {solves.Values.Sum(a => others.Values.Count(b => ReferenceEquals(a, b)))}");
+        var map2 = new Ground(control, fine, map.Body.Radius);
+        var blend = new Blend(map, regions, fine, plan);
+        var shiftedBlend = new Blend(map, shifted, fine, plan);
+        for (var k = 0; k < 2; k++)
+        {
+            var beside = Beside(regions, fine, ground, real[k]);
+            foreach (var (from, to) in new[] { (1, 4), (5, 16), (17, 40) })
+            {
+                var apart = new List<double>();
+                var solvesApart = new List<double>();
+                var used = new SortedSet<int>();
+                int same = 0, dry = 0, solvesSame = 0;
+                for (var c = 0; c < beside.Length; c++)
+                {
+                    if (real[k].Row[c] < from || real[k].Row[c] > to || beside[c] != pair[1 - k] || real[k].Outlet[c] || !map2.Find(real[k].Cells[c], out var there, out var at) || there.Row[at] <= plan.Blend)
+                    {
+                        continue;
+                    }
+
+                    dry++;
+                    used.Add(there.Region);
+                    apart.Add(Math.Abs(real[k].Height[c] - there.Height[at]));
+                    same += real[k].Height[c] == there.Height[at] ? 1 : 0;
+                    var (a, b) = (solves[pair[0]], solves[pair[1]]);
+                    int inA = Array.BinarySearch(a.Cells, real[k].Cells[c]), inB = Array.BinarySearch(b.Cells, real[k].Cells[c]);
+                    if (inA >= 0 && inB >= 0)
+                    {
+                        solvesApart.Add(Math.Abs(a.Height[inA] - b.Height[inB]));
+                        solvesSame += a.Height[inA] == b.Height[inB] ? 1 : 0;
+                    }
+                }
+
+                Console.WriteLine($"  square {pair[k]}, rows {from} to {to}, control from shifted {string.Join(" ", used)}: {dry} dry cells, {same} equal to the bit; apart, m: {Spread(apart)}");
+                Console.WriteLine($"    C's own two solves there: {solvesSame} of {solvesApart.Count} equal to the bit; apart, m: {Spread(solvesApart)}");
+            }
+        }
+
+        return 0;
     }
 
     /// <summary>What makes one edge rough: its ground taken apart, row by row.</summary>
@@ -525,6 +597,7 @@ internal static class Measures
     {
         const int Rows = 24, Far = 28;
         var clear = Math.Max(24, plan.Blend + 8);
+        var steps = new SortedDictionary<(int, int, int), (double Off, double Natural, int Pairs)>();
         var edges = new SortedDictionary<(int, int), (double[] Real, double[] Control, int[] Cells)>();
         foreach (var region in real.Results)
         {
@@ -545,9 +618,48 @@ internal static class Measures
                     edges[key] = sums = (new double[Far + Rows + 1], new double[Far + Rows + 1], new int[Far + Rows + 1]);
                 }
 
+                Step(region, c, key, row == 1 ? 0 : row == Far + 1 ? 1 : -1);
                 sums.Real[row] += a * a;
                 sums.Control[row] += b * b;
                 sums.Cells[row]++;
+            }
+        }
+
+        foreach (var ((a, b, far), sums) in steps)
+        {
+            if (sums.Pairs < 40)
+            {
+                continue;
+            }
+
+            var off = 100 * Math.Sqrt(sums.Off / Math.Max(1e-9, sums.Natural));
+            if (far == 1)
+            {
+                report.StepsFar.Add(off);
+            }
+            else
+            {
+                report.Steps.Add((off, $"regions {a} and {b}: {off:F1}% of a natural step of {Math.Sqrt(sums.Natural / sums.Pairs):F1} m"));
+            }
+        }
+
+        // From row 1 across the edge, or from the first far row one row further in.
+        void Step(RegionResult region, int c, (int A, int B) key, int far)
+        {
+            for (var k = 0; far >= 0 && k < 4; k++)
+            {
+                var n = fine.Neighbour(region.Cells[c], k);
+                if (!real.Find(n, out var over, out var to) || over.Outlet[to] || !control.Find(n, out var there, out var at) || there.Outlet[at] || there.Row[at] <= clear
+                    || (far == 0 ? over.Region == region.Region : over.Region != region.Region || over.Row[to] != Far + 2))
+                {
+                    continue;
+                }
+
+                control.Find(region.Cells[c], out var home, out var here);
+                var natural = there.Height[at] - home.Height[here];
+                var off = over.Height[to] - region.Height[c] - natural;
+                steps.TryGetValue((key.A, key.B, far), out var sums);
+                steps[(key.A, key.B, far)] = (sums.Off + (off * off), sums.Natural + (natural * natural), sums.Pairs + 1);
             }
         }
 

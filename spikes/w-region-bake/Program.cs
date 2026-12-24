@@ -20,6 +20,7 @@ return args is [var verb, ..] ? verb switch
     "measure" => Measures.Run(new Options(args)),
     "draw" => Pictures.Run(new Options(args)),
     "land" => Timing.Land(new Options(args)),
+    "apart" => Measures.HowApart(new Options(args)),
     "why" => Measures.Why(new Options(args)),
     "time" => Timing.Run(new Options(args)),
     "order" => OrderChecks.Run(new Options(args)),
@@ -73,6 +74,7 @@ internal static class Commands
             cuts   --ratio 4|8                       why rivers lie deep under base ground
             order  --ratio 4|8 --steps S --band B    nine regions in several orders, with deliberate faults (hardness 3)
             land   --way C8 --place middle|edge|corner   what one landing waits for with way C
+            apart  --way C16 --edge A,B              whether C and its control are solves of their own
             why    --edge A,B                         what makes the edge between two squares rough
             time   --threads 4|1 --load none|idle|busy --ratio 4|8   the eight regions with the most land (hardness 3)
             draw   --what orbit,fine,dull,rivers,lake,ground --out FOLDER   pictures to judge (hardness 3)

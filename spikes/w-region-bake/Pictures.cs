@@ -75,6 +75,8 @@ internal sealed class Pictures
                         me.Aim(me.CornerAt(corner), 0);
                         // The control with the rule off sets how strongly all six bare pictures of a place are shaded.
                         me._strength = 0;
+                        int i = map.Lattice.Column(corner), j = map.Lattice.Row(corner), face = map.Lattice.Face(corner);
+                        Console.WriteLine($"{name}: squares {squares.Of[corner]}, {squares.Of[map.Lattice.Cell(face, i - 1, j)]}, {squares.Of[map.Lattice.Cell(face, i, j - 1)]}, {squares.Of[map.Lattice.Cell(face, i - 1, j - 1)]} meet in the middle");
                         foreach (var rule in rules)
                         {
                             foreach (var shape in shapes.Reverse())
@@ -92,7 +94,7 @@ internal sealed class Pictures
                     foreach (var (name, corner) in me.Corners(squares, o.Text("edge", "")))
                     {
                         me.Aim(me.CornerAt(corner), 0);
-                        var ground = me.Fetch(squares, Across);
+                        var ground = me.Fetch(squares, Across, coarseSlopes: true);
                         me.Orbit(ground, $"{folder}/tier-{tag}-{name}-before.png", h => h.Base, true);
                         me.Orbit(ground, $"{folder}/tier-{tag}-{name}-after-ruled.png", h => h.Height, true);
                         me.Orbit(me.Fetch(squares, Across, coarseSlopes: false), $"{folder}/tier-{tag}-{name}-after-free.png", h => h.Height, true);
@@ -219,10 +221,11 @@ internal sealed class Pictures
         var side = _map.Lattice.N / 8;
         _strength = 0;
         Aim(_map.Lattice.Direction(_map.Lattice.Cell(_map.Lattice.Face(middle), _map.Lattice.Column(middle) + (side / 2), _map.Lattice.Row(middle) + (side / 2))), 0);
-        var calm = Fetch(squares, Across);
+        var calm = Fetch(squares, Across, coarseSlopes: true);
+        var free = Fetch(squares, Across, coarseSlopes: false);
         var all = calm.ToDictionary(k => k.Key, k => new Cell(whole.Sea[k.Key] ? _map.SeaLevel : whole.Height[k.Key], 0));
         var off = Fetch(squares, Across, rough, coarseSlopes: false);
-        foreach (var (name, cells) in new[] { ("whole-map", all), ("rules-off", off), ("rules-on", calm) })
+        foreach (var (name, cells) in new[] { ("whole-map", all), ("rules-off", off), ("rule-off", free), ("rules-on", calm) })
         {
             Orbit(cells, $"{folder}/dull-{tag}-{name}.png", h => h.Height, true);
             Orbit(cells, $"{folder}/dull-strong-{tag}-{name}.png", h => h.Height, false, bare: true);
@@ -245,7 +248,7 @@ internal sealed class Pictures
     private double3 At(double right, double ahead) => Unit(_up + (_east * (right / _map.Body.Radius)) + (_north * (ahead / _map.Body.Radius)));
 
     /// <summary>Solves the regions a picture of this width needs.</summary>
-    private Dictionary<int, Cell> Fetch(Regions regions, double across, CoarseMap? map = null, bool coarseSlopes = true)
+    private Dictionary<int, Cell> Fetch(Regions regions, double across, CoarseMap? map = null, bool? coarseSlopes = null)
     {
         var need = new SortedSet<int>();
         for (var y = -40; y <= 40; y++)
@@ -256,7 +259,7 @@ internal sealed class Pictures
             }
         }
 
-        var results = Measures.Solve(map ?? _map, regions, _fine, [.. need], _plan with { CoarseSlopes = coarseSlopes }, _team, []);
+        var results = Measures.Solve(map ?? _map, regions, _fine, [.. need], _plan with { CoarseSlopes = coarseSlopes ?? _plan.CoarseSlopes }, _team, []);
         var cells = new Dictionary<int, Cell>();
         foreach (var r in results)
         {

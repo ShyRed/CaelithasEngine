@@ -98,6 +98,11 @@ internal sealed class Blend(CoarseMap map, Regions regions, Lattice fine, Region
             return 0;
         }
 
+        if (plan.Fault == BakeFault.HardCut)
+        {
+            return at >= 0 ? 1 : 0;
+        }
+
         var t = Math.Clamp((rows + plan.Blend) / (2.0 * plan.Blend), 0, 1);
         return t * t * (3 - (2 * t));
     }
@@ -219,11 +224,12 @@ internal static class Blended
     public static RegionPlan PlanOf(Options o, string way)
     {
         var rows = int.Parse(way[1..], CultureInfo.InvariantCulture);
-        var margin = way[0] switch { 'A' => o.Whole("margin", 8), 'C' => rows <= 8 ? 9 : 12, _ => 0 };
+        var margin = way[0] switch { 'A' => o.Whole("margin", 8), 'C' => o.Whole("margin", rows <= 8 ? 9 : 12), _ => 0 };
         return new RegionPlan(o.Whole("steps", 100), rows, margin, o.Text("free", "no") == "yes" ? 1e9 : o.Number("limit", 100))
         {
             CoarseSlopes = o.Text("slopes", way[0] == 'C' ? "fine" : "coarse") == "coarse",
             Blend = way[0] == 'C' ? rows : 0,
+            Fault = o.Text("cut", "no") == "yes" ? BakeFault.HardCut : BakeFault.None,
         };
     }
 }

@@ -18,6 +18,9 @@ internal enum BakeFault
 
     /// <summary>Way C: a region counts its own solve for a little more than its neighbours do.</summary>
     OwnWeights,
+
+    /// <summary>Way C: no mixing, each region keeps its own solve up to its edge.</summary>
+    HardCut,
 }
 
 /// <summary>How a region is eroded.</summary>
