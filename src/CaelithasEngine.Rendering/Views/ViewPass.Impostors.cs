@@ -21,7 +21,8 @@ internal sealed unsafe partial class ViewPass
     // One per Shading Preset, by its Index: impostor.slang linked with the preset's module.
     public static readonly ImmutableArray<ShaderRequest> ImpostorShaders = [.. ShadingPreset.All.Select(static preset =>
         new ShaderRequest(
-            "engine/shaders/impostor.slang", "impostorVertex", "impostorFragment", "impostorPrepassVertex", "impostorPrepass", "impostorCasterVertex", "impostorShadowFragment") { Links = [preset.Module], Floats = ShaderFloats.Precise })];
+            "engine/shaders/impostor.slang", "impostorVertex", "impostorFragment", "impostorPrepassVertex", "impostorPrepass", "impostorCasterVertex", "impostorShadowFragment",
+            "impostorPlainCasterVertex", "impostorPlainShadowFragment") { Links = [preset.Module], Floats = ShaderFloats.Precise })];
 
     // The buckets of mesh commands, kind * 6 + shading * 2 + doubleSided; the Impostors' bucket follows them, fading
     // and not alike, since its one fragment shader dithers both its coverage and its fade.

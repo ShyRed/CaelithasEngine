@@ -1,9 +1,12 @@
 using Brutal.Numerics;
+using Brutal.VulkanApi;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Platform;
+using CaelithasEngine.Procedural.Meshes;
 using CaelithasEngine.Procedural.Trees;
+using CaelithasEngine.Rendering.Graph;
 using CaelithasEngine.Rendering.Materials;
 using CaelithasEngine.Rendering.Swapchains;
 using CaelithasEngine.Rendering.Tests.Fixtures;
@@ -28,7 +31,8 @@ public sealed class ImpostorTests : IDisposable
     public void Dispose() => _log.Dispose();
 
     // Four turns of one tree just past its switch: Level 3 while the bake waits, then the Impostor, which draws without
-    // allocating. A bush's far mesh, Levels 1 to 3 alike, is one level that switches to the Impostor at Level 3's height.
+    // allocating. In the third cascade their cards cast, and Low's plain ones shade nearly the same texels as the blended
+    // ones, each tree by its own frame. A bush's far mesh, Levels 1 to 3 alike, is one level that switches to the Impostor at Level 3's height.
     [Fact]
     public void Trees_at_the_switch_distance_match_their_goldens_in_Level_3_and_as_Impostors_and_drawing_Impostors_allocates_nothing()
     {
@@ -49,6 +53,27 @@ public sealed class ImpostorTests : IDisposable
         Goldens.AssertMatches(impostor, driver, "impostor-trees");
 
         Allocations.AssertNone(host.Client.RunFrame, runs: 10);
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+
+        CastFar(host, plain: false);
+        using var readback = new ViewTests.ShadowReadback(renderer.Gpu, renderer.ViewPass.ShadowMaps, layer: 2);
+        renderer.Graph.AddPass("shadow readback", RenderPhase.Capture, ViewTests.ShadowReadback.Record, readback).KeepAlive();
+        host.Client.RunFrame();
+        renderer.Gpu.Device.WaitIdle();
+        var blended = readback.Read();
+        CastFar(host, plain: true);
+        var plain = readback.Read();
+        var (both, either) = (0, 0);
+        for (var i = 0; i < blended.Length; i++)
+        {
+            both += blended[i] > 0 && plain[i] > 0 ? 1 : 0;
+            either += blended[i] > 0 || plain[i] > 0 ? 1 : 0;
+        }
+
+        Assert.True(either > 1000, $"The Impostors shade only {either} texels from {DistanceOf(FixtureContent.Tree()):F0} m.");
+        // 77 and 79% on two GPUs, the rest being leaf fringes; the wrong frame gave 64% and an upside-down one 44%.
+        Assert.True(both >= 0.72 * either, $"Plain and blended Impostor shadows share {both} of {either} texels.");
+        Assert.Contains(Enumerable.Range(0, blended.Length), i => blended[i] != plain[i]);
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
 
         var bush = new BushGenerator().Generate(BushSpecies.Shrub(Seed.From(3)), new GenContext(new GenScratch(64 << 20))).Mesh;
@@ -97,6 +122,19 @@ public sealed class ImpostorTests : IDisposable
         var next = Forest(renderer, coarse: true);
         RunUntil(host, () => next.Impostor!.Word != 0, "the next tree's quick Impostor");
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+    }
+
+    // Shadows of three cascades, drawn whole, with the trees' Impostors cast blended or plain in the third.
+    private static void CastFar(TestHost host, bool plain)
+    {
+        var renderer = host.Game.Rendering;
+        renderer.ViewPass!.ShadowOverride = new ShadowSettings(3, 2048, DistanceOf(FixtureContent.Tree()) * 1.2, 1, ShadowSettings.LastLevel, PlainImpostors: plain);
+        for (var f = 0; f < 4; f++)
+        {
+            // One at a time, so no two readbacks are in flight together.
+            host.Client.RunFrame();
+            renderer.Gpu.Device.WaitIdle();
+        }
     }
 
     // quickUntil: the tree starts with a coarse material, and gets its fine one once this holds. next: another tree with a
@@ -169,11 +207,8 @@ public sealed class ImpostorTests : IDisposable
         var bundle = FixtureContent.Tree();
         var mesh = renderer.CreateMesh(bundle, Materials(renderer, coarse), VertexKind.Foliage);
 
-        // Height on screen is projection.y * radius / distance: 5% under the switch, inside no fade band.
-        const double FieldOfView = 0.6;
         var sphere = bundle.Sphere;
-        var switchHeight = bundle.Levels[^1].SwitchScreenHeight;
-        var distance = 1.05 * sphere.W / (Math.Tan(FieldOfView / 2) * switchHeight);
+        var distance = DistanceOf(bundle);
         var pitch = 0.15;
         renderer.AddView(new Camera
         {
@@ -191,6 +226,11 @@ public sealed class ImpostorTests : IDisposable
 
         return (mesh, placed);
     }
+
+    private const double FieldOfView = 0.6;
+
+    // Height on screen is projection.y * radius / distance: 5% under the switch, inside no fade band.
+    private static double DistanceOf(MeshBundle bundle) => 1.05 * bundle.Sphere.W / (Math.Tan(FieldOfView / 2) * bundle.Levels[^1].SwitchScreenHeight);
 
     private static Material[] Materials(Renderer renderer, bool coarse) =>
     [

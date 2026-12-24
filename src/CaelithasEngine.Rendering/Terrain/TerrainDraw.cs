@@ -192,7 +192,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     // column. Every quad's diagonal runs from (i, j) to (i + step, j + step), which the morph needs;
     // triangles wind counter-clockwise seen from outside the body, as S2's faces are right-handed. Skirt k runs along
     // its edge so its quads face away from the Node. Row by row: strips of 6 and of 16 quads, which should reuse more
-    // vertices, were 9 to 13 % and about 4 % slower on an AMD integrated GPU (docs/plans/nature-results-igpu.md).
+    // vertices, were 9 to 13 % and about 4 % slower on an AMD integrated GPU (docs/plans/nature-results-igpu-slices.md).
     public static ushort[] GridIndices(int step)
     {
         const int n = SurfaceChunk.Samples;

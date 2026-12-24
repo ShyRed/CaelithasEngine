@@ -61,6 +61,7 @@ internal sealed unsafe partial class ViewPass
     // Per vertex kind, solid then cut-out: kind * 2 + masked.
     private readonly VkPipeline[] _casterPipelines = new VkPipeline[4];
     private VkPipeline _impostorCaster;
+    private VkPipeline _impostorPlainCaster;
     private readonly ShadowMaps _shadowMaps = null!;
     private ShadowConstants[] _receivers = [];
     private int _preparedCascades;
@@ -88,6 +89,8 @@ internal sealed unsafe partial class ViewPass
         }
 
         _impostorCaster = CreateCasterPipeline(cache, _impostorModules[0], _impostorLayout, null, "impostorCasterVertex\0"u8, "impostorShadowFragment\0"u8, inputs: 1);
+        _impostorPlainCaster = CreateCasterPipeline(
+            cache, _impostorModules[0], _impostorLayout, null, "impostorPlainCasterVertex\0"u8, "impostorPlainShadowFragment\0"u8, inputs: 1);
     }
 
     private void DisposeShadows()
@@ -99,6 +102,7 @@ internal sealed unsafe partial class ViewPass
         }
 
         table.vkDestroyPipeline.Invoke(_device.Handle, _impostorCaster, null);
+        table.vkDestroyPipeline.Invoke(_device.Handle, _impostorPlainCaster, null);
         _shadowMaps?.Dispose();
     }
 
@@ -681,7 +685,7 @@ internal sealed unsafe partial class ViewPass
             return;
         }
 
-        table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _impostorCaster);
+        table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _sun.Settings.PlainImpostors ? _impostorPlainCaster : _impostorCaster);
         table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Graphics, _impostorLayout, 0, 1, &set, 0, null);
         var start = _bucketStarts[ImpostorBucket];
         var push = draw with { DrawMaterials = materials + (start * sizeof(uint)) };

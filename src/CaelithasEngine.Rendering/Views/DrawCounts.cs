@@ -28,8 +28,9 @@ public readonly record struct DrawCounts(
     long PrePassTriangles, long PrePassCommands)
 {
     /// <summary>
-    /// Cached shadow cascades redrawn whole in the latest Frame prepared: 0 most Frames, 1 after a reset, a sun turn of
-    /// 0.05°, a jump or a change of field of view. Every other Frame a cached cascade redraws only its dirty rects.
+    /// Cached shadow cascades redrawn whole in the latest Frame prepared: 0 most Frames, 1 after a reset, the sun
+    /// turning past the cascade's hold (0.05°, longer on Low), a jump or a change of field of view.
+    /// Every other Frame a cached cascade redraws only its dirty rects.
     /// </summary>
     public int ShadowCascadesRedrawn { get; init; }
 

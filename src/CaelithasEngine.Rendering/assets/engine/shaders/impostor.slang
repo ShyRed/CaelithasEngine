@@ -160,7 +160,7 @@ CardOut placedCard(CardIn input, uint drawn, uint draw)
     return output;
 }
 
-// The three frames a card's pixel blends, as every fragment shader below reads them.
+// The three frames a card's pixel blends, as every fragment shader below but impostorPlainShadowFragment reads them.
 struct Frames
 {
     float3 card;
@@ -245,7 +245,8 @@ struct CasterCard
     nointerpolation uint fade : FADE;
 };
 
-// The shading draw's cards, and the far cascades' casters (ViewPass.Shadows) by impostorCasterVertex.
+// The shading draw's cards, and the far cascades' casters (ViewPass.Shadows) by impostorCasterVertex and
+// impostorPlainCasterVertex.
 [shader("vertex")]
 ShadedCard impostorVertex(CardIn input, uint drawn : SV_VulkanInstanceID, uint draw : SV_DrawIndex)
 {
@@ -450,6 +451,58 @@ void impostorShadowFragment(CasterCard input)
         framesOf(input.card, input.cardUv, input.eye, input.weights, input.cells01, input.cell2, input.frame0, input.frame1, input.frame2, input.sphere),
         m, albedo, normalDepth);
     if (!covers(input.position, input.fade, albedo))
+    {
+        discard;
+    }
+}
+
+// What a far tree's plain shadow reads: where the card's point lies in the nearest to the sun of its three frames.
+struct PlainCasterCard
+{
+    float4 position : SV_Position;
+    float2 frameUv : FRAMEUV;                    // the point in the frame, 0 to 1 inside it
+    nointerpolation float3 cell : CELL;          // xy: the frame's corner in the atlas; z: its side there
+    nointerpolation uint material : MATERIAL;
+};
+
+// The card of impostorCasterVertex, with its point put on the nearest frame's plane here: an orthographic View's rays are
+// parallel, so that is linear across the card and a pixel needs no ray of its own.
+[shader("vertex")]
+PlainCasterCard impostorPlainCasterVertex(CardIn input, uint drawn : SV_VulkanInstanceID, uint draw : SV_DrawIndex)
+{
+    CardOut c = placedCard(input, drawn, draw);
+    // By angle: the frame with the most weight is another one in a sixth of the directions.
+    float3 near = float3(dot(c.frame0, c.eye), dot(c.frame1, c.eye), dot(c.frame2, c.eye));
+    bool first = near.x >= max(near.y, near.z);
+    bool second = near.y >= near.z;
+    float3 d = first ? c.frame0 : (second ? c.frame1 : c.frame2);
+    float2 cell = first ? c.cells01.xy : (second ? c.cells01.zw : c.cell2);
+    float3 right;
+    float3 up;
+    frameBasis(d, right, up);
+    float3 ray = normalize(c.card - c.eye);
+    float3 p = c.eye - (ray * (dot(c.eye, d) / dot(ray, d)));
+    float cellScale = c.sphere.z / c.sphere.y;
+    PlainCasterCard o;
+    o.position = c.position;
+    o.frameUv = (float2(dot(p, right), -dot(p, up)) / (2.0 * c.sphere.w)) + 0.5;
+    o.cell = float3(cell * cellScale, cellScale);
+    o.material = c.material;
+    return o;
+}
+
+// impostorShadowFragment for a cheap shadow (ShadowSettings.PlainImpostors): one sample of one frame's coverage, cut at
+// one half, where that one blends three frames, each moved to its stored depth. On an AMD integrated GPU those reads
+// were most of what a far cascade's whole redraw cost.
+[shader("fragment")]
+void impostorPlainShadowFragment(PlainCasterCard input)
+{
+    uint slot = lowSlot(materials[input.material].baseColorNormal);
+    float2 at = input.cell.xy + (saturate(input.frameUv) * input.cell.z);
+    float2 dx = ddx(input.frameUv) * input.cell.z;
+    float2 dy = ddy(input.frameUv) * input.cell.z;
+    float coverage = sampleAtlas(slot, at, dx, dy).a;
+    if (coverage < 0.5 || any(input.frameUv != saturate(input.frameUv)))
     {
         discard;
     }
