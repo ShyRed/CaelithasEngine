@@ -117,6 +117,14 @@ public sealed record RenderingSettings
     public float DetailBias { get; init; }
 
     /// <summary>
+    /// Whether an Impostor shows the nearest of its three baked views alone instead of blending them, each moved to its
+    /// stored depth: two texture reads a pixel, and one where its card is empty, instead of nine. For a GPU that far
+    /// forests hold back. A far tree then changes at once from one baked view to the next as the camera passes it. False by
+    /// default; changing it rebuilds the Views' pipelines once.
+    /// </summary>
+    public bool PlainImpostors { get; init; }
+
+    /// <summary>
     /// The most steps parallax occlusion mapping takes along a grazing eye ray, a quarter of them looking straight down:
     /// 32 by default, 0 for none. Clamped to 0 to 32.
     /// </summary>

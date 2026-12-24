@@ -31,8 +31,9 @@ public sealed class ImpostorTests : IDisposable
     public void Dispose() => _log.Dispose();
 
     // Four turns of one tree just past its switch: Level 3 while the bake waits, then the Impostor, which draws without
-    // allocating. In the third cascade their cards cast, and Low's plain ones shade nearly the same texels as the blended
-    // ones, each tree by its own frame. A bush's far mesh, Levels 1 to 3 alike, is one level that switches to the Impostor at Level 3's height.
+    // allocating, blended and plain; the plain one looks nearer to the blended one than Level 3 does. In the third cascade
+    // their cards cast, and Low's plain ones shade nearly the same texels as the blended ones, each tree by its own frame.
+    // A bush's far mesh, Levels 1 to 3 alike, is one level that switches to the Impostor at Level 3's height.
     [Fact]
     public void Trees_at_the_switch_distance_match_their_goldens_in_Level_3_and_as_Impostors_and_drawing_Impostors_allocates_nothing()
     {
@@ -51,6 +52,14 @@ public sealed class ImpostorTests : IDisposable
         var driver = Goldens.RendererOf(renderer.Timings.Report().Driver);
         Goldens.AssertMatches(level3, driver, "impostor-trees-level-3");
         Goldens.AssertMatches(impostor, driver, "impostor-trees");
+
+        renderer.Settings = renderer.Settings with { PlainImpostors = true };
+        var plainTrees = Shoot(host, folder, "impostor-trees-plain");
+        var (off, unlike) = (ShareOff(plainTrees, impostor), ShareOff(level3, impostor));
+        TestContext.Current.TestOutputHelper?.WriteLine($"Pixels off the blended Impostors: plain {off:P2}, Level 3 {unlike:P2}");
+        Assert.InRange(off, 0.0001, 0.5 * unlike);
+        Allocations.AssertNone(host.Client.RunFrame, runs: 10);
+        renderer.Settings = renderer.Settings with { PlainImpostors = false };
 
         Allocations.AssertNone(host.Client.RunFrame, runs: 10);
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
@@ -122,6 +131,25 @@ public sealed class ImpostorTests : IDisposable
         var next = Forest(renderer, coarse: true);
         RunUntil(host, () => next.Impostor!.Word != 0, "the next tree's quick Impostor");
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+    }
+
+    // The share of pixels with a channel more than 32/255 apart.
+    private static double ShareOff(string path, string otherPath)
+    {
+        var (image, other) = (PngImage.Read(path), PngImage.Read(otherPath));
+        var off = 0;
+        for (var i = 0; i < image.Samples.Length; i += image.Channels)
+        {
+            var apart = 0;
+            for (var c = 0; c < 3; c++)
+            {
+                apart = Math.Max(apart, Math.Abs(image.Samples[i + c] - other.Samples[i + c]) * 255 / image.Max);
+            }
+
+            off += apart > 32 ? 1 : 0;
+        }
+
+        return off / (double)(image.Width * image.Height);
     }
 
     // Shadows of three cascades, drawn whole, with the trees' Impostors cast blended or plain in the third.

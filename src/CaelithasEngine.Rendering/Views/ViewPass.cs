@@ -82,6 +82,9 @@ internal sealed class ViewContent
 
     public int ParallaxSteps = 32;
 
+    // RenderingSettings.PlainImpostors: the Views' Impostors show their nearest baked view alone.
+    public bool PlainImpostors;
+
     // RenderingSettings.TerrainGrid as the step between the rows and columns every terrain draws: 1 or 2.
     public int TerrainStep = 1;
 

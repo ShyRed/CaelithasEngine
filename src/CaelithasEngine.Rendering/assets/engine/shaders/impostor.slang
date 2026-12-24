@@ -160,7 +160,7 @@ CardOut placedCard(CardIn input, uint drawn, uint draw)
     return output;
 }
 
-// The three frames a card's pixel blends, as every fragment shader below but impostorPlainShadowFragment reads them.
+// The three frames a card's pixel blends, as every fragment shader below but the plain ones reads them.
 struct Frames
 {
     float3 card;
@@ -456,6 +456,17 @@ void impostorShadowFragment(CasterCard input)
     }
 }
 
+// The nearest to the eye of a card's three frames: its view direction and its grid cell. By angle: the frame with the most
+// weight is another one in a sixth of the directions.
+void nearestFrame(CardOut c, out float3 d, out float2 cell)
+{
+    float3 near = float3(dot(c.frame0, c.eye), dot(c.frame1, c.eye), dot(c.frame2, c.eye));
+    bool first = near.x >= max(near.y, near.z);
+    bool second = near.y >= near.z;
+    d = first ? c.frame0 : (second ? c.frame1 : c.frame2);
+    cell = first ? c.cells01.xy : (second ? c.cells01.zw : c.cell2);
+}
+
 // What a far tree's plain shadow reads: where the card's point lies in the nearest to the sun of its three frames.
 struct PlainCasterCard
 {
@@ -471,12 +482,9 @@ struct PlainCasterCard
 PlainCasterCard impostorPlainCasterVertex(CardIn input, uint drawn : SV_VulkanInstanceID, uint draw : SV_DrawIndex)
 {
     CardOut c = placedCard(input, drawn, draw);
-    // By angle: the frame with the most weight is another one in a sixth of the directions.
-    float3 near = float3(dot(c.frame0, c.eye), dot(c.frame1, c.eye), dot(c.frame2, c.eye));
-    bool first = near.x >= max(near.y, near.z);
-    bool second = near.y >= near.z;
-    float3 d = first ? c.frame0 : (second ? c.frame1 : c.frame2);
-    float2 cell = first ? c.cells01.xy : (second ? c.cells01.zw : c.cell2);
+    float3 d;
+    float2 cell;
+    nearestFrame(c, d, cell);
     float3 right;
     float3 up;
     frameBasis(d, right, up);
@@ -539,21 +547,12 @@ PrepassOut impostorPrepass(PrepassCard input)
     return prepassOf(normalOf(normalDepth, input.axisX, input.axisY, input.axisZ), m.roughness, material, cardMotion(input, normalDepth));
 }
 
-// The card's shading where the pre-pass kept it, depth EQUAL: no discard.
-[shader("fragment")]
-float4 impostorFragment(ShadedCard input) : SV_Target
+// A card's pixel lit by the Shading Preset; depth: how far its stored surface lies in front of the card, metres.
+float4 litCard(MaterialRecord m, float3 baseColor, float3 n, float depth, float3 viewPosition, float4 position)
 {
-    MaterialRecord m = materials[input.material];
-    float4 albedo;
-    float4 normalDepth;
-    sampleFrames(
-        framesOf(input.card, input.cardUv, input.eye, input.weights, input.cells01, input.cell2, input.frame0, input.frame1, input.frame2, input.sphere),
-        m, albedo, normalDepth);
-    float3 n = normalOf(normalDepth, input.axisX, input.axisY, input.axisZ);
-    float3 baseColor = albedo.rgb * input.tint;
     SurfaceData s;
     s.normal = n;
-    s.toEye = normalize(-input.viewPosition);
+    s.toEye = normalize(-viewPosition);
     s.baseColor = baseColor;
     s.diffuseColor = baseColor * (1.0 - m.metallic);
     s.f0 = lerp(float3(0.04, 0.04, 0.04), baseColor, m.metallic);
@@ -566,9 +565,186 @@ float4 impostorFragment(ShadedCard input) : SV_Target
     s.transmission = (m.flags & FoliageBit) != 0 ? foliageColor(s.diffuseColor) : float3(0.0);
     s.emitted = float3(0.0);
     // The shadow at the stored surface, not the card through the centre: its own caster card leaves its sunlit half lit.
-    float3 surface = input.viewPosition + (s.toEye * (((normalDepth.a * 2.0) - 1.0) * input.sphere.w * input.scale));
+    float3 surface = viewPosition + (s.toEye * depth);
     LightSample first;
     LightSample second;
-    lightsAt(view, sunLight(view, surface, n) * contactAt(view, input.position), surface, first, second);
+    lightsAt(view, sunLight(view, surface, n) * contactAt(view, position), surface, first, second);
     return stored(lightSurface<ShadingModel>(s, first, second, ambientAt(view, s, surface, n), dfg));
+}
+
+// The card's shading where the pre-pass kept it, depth EQUAL: no discard.
+[shader("fragment")]
+float4 impostorFragment(ShadedCard input) : SV_Target
+{
+    MaterialRecord m = materials[input.material];
+    float4 albedo;
+    float4 normalDepth;
+    sampleFrames(
+        framesOf(input.card, input.cardUv, input.eye, input.weights, input.cells01, input.cell2, input.frame0, input.frame1, input.frame2, input.sphere),
+        m, albedo, normalDepth);
+    float3 n = normalOf(normalDepth, input.axisX, input.axisY, input.axisZ);
+    float depth = ((normalDepth.a * 2.0) - 1.0) * input.sphere.w * input.scale;
+    return litCard(m, albedo.rgb * input.tint, n, depth, input.viewPosition, input.position);
+}
+
+// What the plain cards' two draws share (RenderingSettings.PlainImpostors): the card's point in the nearest frame, and the
+// mesh's axes, of which z is x cross y.
+struct PlainCard
+{
+    float4 position;
+    float3 viewPosition;
+    float3 frameUv;
+    float3 cell;
+    float3 axisX;
+    float3 axisY;
+};
+
+PlainCard plainCardOf(CardOut c)
+{
+    float3 d;
+    float2 cell;
+    nearestFrame(c, d, cell);
+    float3 right;
+    float3 up;
+    frameBasis(d, right, up);
+
+    // Where the ray through the card's point meets the frame's plane is a ratio of two sums linear across the card, so the
+    // pixel divides what is interpolated and needs no ray. z is the divisor, about 1.
+    float3 ray = c.card - c.eye;
+    float z = -dot(ray, d) / dot(c.eye, d);
+    float2 at = float2((dot(c.eye, right) * z) + dot(ray, right), -((dot(c.eye, up) * z) + dot(ray, up)));
+    float cellScale = c.sphere.z / c.sphere.y;
+    PlainCard o;
+    o.position = c.position;
+    o.viewPosition = c.viewPosition;
+    o.frameUv = float3((at / (2.0 * c.sphere.w)) + (0.5 * z), z);
+    o.cell = float3(cell * cellScale, cellScale);
+    o.axisX = c.axisX;
+    o.axisY = c.axisY;
+    return o;
+}
+
+// Where a plain card's pixel reads the atlas, with its gradients.
+struct PlainTexel
+{
+    float2 at;
+    float2 dx;
+    float2 dy;
+    bool inside;
+};
+
+PlainTexel plainTexel(float3 frameUv, float3 cell)
+{
+    float2 uv = frameUv.xy / frameUv.z;
+    PlainTexel t;
+    t.at = cell.xy + (saturate(uv) * cell.z);
+    t.dx = ddx(uv) * (cell.z * view->windTime.w);
+    t.dy = ddy(uv) * (cell.z * view->windTime.w);
+    t.inside = all(uv == saturate(uv));
+    return t;
+}
+
+struct PlainPrepassCard
+{
+    float4 position : SV_Position;
+    float3 frameUv : FRAMEUV;
+    centroid float3 now : NOW;                   // clip x, y and w in this Frame and the last, as mesh.slang's
+    centroid float3 before : BEFORE;
+    nointerpolation float3 cell : CELL;
+    nointerpolation float3 axisX : AXISX;
+    nointerpolation float3 axisY : AXISY;
+    nointerpolation uint material : MATERIAL;
+    nointerpolation uint fade : FADE;
+};
+
+struct PlainShadedCard
+{
+    float4 position : SV_Position;
+    float3 viewPosition : POSITION;
+    float3 frameUv : FRAMEUV;
+    nointerpolation float3 cell : CELL;
+    nointerpolation float3 axisX : AXISX;
+    nointerpolation float3 axisY : AXISY;
+    nointerpolation float4 tint : TINT;          // w: the sphere's radius in the View, metres
+    nointerpolation uint material : MATERIAL;
+};
+
+[shader("vertex")]
+PlainPrepassCard impostorPlainPrepassVertex(CardIn input, uint drawn : SV_VulkanInstanceID, uint draw : SV_DrawIndex)
+{
+    CardOut c = placedCard(input, drawn, draw);
+    PlainCard p = plainCardOf(c);
+
+    // impostorPrepassVertex's motion, but of the card's own point: a far tree's relief moves alike to well under a pixel.
+    Visible entry = visible[drawn];
+    Instance instance = instances[entry.instance];
+    float4 q = unpackRotation(instance.rotation);
+    float3 centre = meshes[instance.mesh & IndexMask].impostorSphere.xyz;
+    uint row = entry.group & IndexMask;
+    float3 before = c.viewPosition;
+    float4 projection = view->projection;
+    if (!(poseStill(view, false) && groupStill(groups[row], view->previousGroups[row])))
+    {
+        before = toViewOf(poseBefore(view), placed(instance, view->previousGroups[row], q, centre + c.card));
+        projection = view->previousProjection;
+    }
+
+    PlainPrepassCard o;
+    o.position = p.position;
+    o.frameUv = p.frameUv;
+    o.now = clipWith(view->projection, view->depth, c.viewPosition).xyw;
+    o.before = clipWith(projection, view->depth, before).xyw;
+    o.cell = p.cell;
+    o.axisX = p.axisX;
+    o.axisY = p.axisY;
+    o.material = c.material;
+    o.fade = c.fade;
+    return o;
+}
+
+[shader("vertex")]
+PlainShadedCard impostorPlainVertex(CardIn input, uint drawn : SV_VulkanInstanceID, uint draw : SV_DrawIndex)
+{
+    CardOut c = placedCard(input, drawn, draw);
+    PlainCard p = plainCardOf(c);
+    PlainShadedCard o;
+    o.position = p.position;
+    o.viewPosition = p.viewPosition;
+    o.frameUv = p.frameUv;
+    o.cell = p.cell;
+    o.axisX = p.axisX;
+    o.axisY = p.axisY;
+    o.tint = float4(c.tint, c.sphere.w * c.scale);
+    o.material = c.material;
+    return o;
+}
+
+// impostorPrepass for a plain card: one read of coverage, and the normal only where it shows.
+[shader("fragment")]
+PrepassOut impostorPlainPrepass(PlainPrepassCard input)
+{
+    MaterialRecord m = materials[input.material];
+    PlainTexel t = plainTexel(input.frameUv, input.cell);
+    float4 albedo = sampleAtlas(lowSlot(m.baseColorNormal), t.at, t.dx, t.dy);
+    albedo.a *= t.inside ? 1.0 : 0.0;
+    if (!covers(input.position, input.fade, albedo))
+    {
+        discard;
+    }
+
+    float4 normalDepth = sampleAtlas(highSlot(m.baseColorNormal), t.at, t.dx, t.dy);
+    uint material = Preset | (SurfaceImpostor << 2) | (input.fade != 0 ? FadingBit : 0u);
+    float3 n = normalOf(normalDepth, input.axisX, input.axisY, cross(input.axisX, input.axisY));
+    return prepassOf(n, m.roughness, material, motionOf(input.now, input.before));
+}
+
+[shader("fragment")]
+float4 impostorPlainFragment(PlainShadedCard input) : SV_Target
+{
+    MaterialRecord m = materials[input.material];
+    PlainTexel t = plainTexel(input.frameUv, input.cell);
+    float3 albedo = sampleAtlas(lowSlot(m.baseColorNormal), t.at, t.dx, t.dy).rgb;
+    float4 normalDepth = sampleAtlas(highSlot(m.baseColorNormal), t.at, t.dx, t.dy);
+    float3 n = normalOf(normalDepth, input.axisX, input.axisY, cross(input.axisX, input.axisY));
+    return litCard(m, albedo * input.tint.rgb, n, ((normalDepth.a * 2.0) - 1.0) * input.tint.w, input.viewPosition, input.position);
 }

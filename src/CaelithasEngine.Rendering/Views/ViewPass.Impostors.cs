@@ -22,7 +22,7 @@ internal sealed unsafe partial class ViewPass
     public static readonly ImmutableArray<ShaderRequest> ImpostorShaders = [.. ShadingPreset.All.Select(static preset =>
         new ShaderRequest(
             "engine/shaders/impostor.slang", "impostorVertex", "impostorFragment", "impostorPrepassVertex", "impostorPrepass", "impostorCasterVertex", "impostorShadowFragment",
-            "impostorPlainCasterVertex", "impostorPlainShadowFragment") { Links = [preset.Module], Floats = ShaderFloats.Precise })];
+            "impostorPlainCasterVertex", "impostorPlainShadowFragment", "impostorPlainVertex", "impostorPlainFragment", "impostorPlainPrepassVertex", "impostorPlainPrepass") { Links = [preset.Module], Floats = ShaderFloats.Precise })];
 
     // The buckets of mesh commands, kind * 6 + shading * 2 + doubleSided; the Impostors' bucket follows them, fading
     // and not alike, since its one fragment shader dithers both its coverage and its fade.
@@ -33,6 +33,9 @@ internal sealed unsafe partial class ViewPass
     // Per Shading Preset, by its Index: the cards' shading draws and their pre-pass.
     private readonly VkPipeline[] _impostorPipelines = new VkPipeline[ShadingPreset.All.Length];
     private readonly VkPipeline[] _impostorPrepassPipelines = new VkPipeline[ShadingPreset.All.Length];
+
+    // Whether they show the nearest baked view alone (RenderingSettings.PlainImpostors); PrepareMultisampling follows the setting.
+    private bool _plainImpostors;
     private VkPipelineLayout _impostorLayout;
     private ImpostorBaker? _baker;
     private Mesh _card = null!;
@@ -132,12 +135,15 @@ internal sealed unsafe partial class ViewPass
         }
     }
 
+    private ReadOnlySpan<byte> Entry(bool prepass, ReadOnlySpan<byte> blendedPrepass, ReadOnlySpan<byte> blended, ReadOnlySpan<byte> plainPrepass, ReadOnlySpan<byte> plain) =>
+        _plainImpostors ? (prepass ? plainPrepass : plain) : prepass ? blendedPrepass : blended;
+
     // The card's pipeline: the corner as its one vertex attribute. Its pre-pass tests and writes reversed-Z depth early,
     // as a mesh's, and discards what its frames do not cover; its shading draw tests depth EQUAL and writes neither.
     private VkPipeline CreateImpostorPipeline(VkPipelineCache cache, VkShaderModule module, int preset, bool prepass)
     {
-        fixed (byte* vertex = prepass ? "impostorPrepassVertex\0"u8 : "impostorVertex\0"u8)
-        fixed (byte* fragment = prepass ? "impostorPrepass\0"u8 : "impostorFragment\0"u8)
+        fixed (byte* vertex = Entry(prepass, "impostorPrepassVertex\0"u8, "impostorVertex\0"u8, "impostorPlainPrepassVertex\0"u8, "impostorPlainVertex\0"u8))
+        fixed (byte* fragment = Entry(prepass, "impostorPrepass\0"u8, "impostorFragment\0"u8, "impostorPlainPrepass\0"u8, "impostorPlainFragment\0"u8))
         {
             var presetValue = (uint)preset;
             var entry = new VkSpecializationMapEntry { ConstantID = 0, Offset = (Brutal.ByteSize32)0, Size = (Brutal.ByteSize64)sizeof(uint) };
