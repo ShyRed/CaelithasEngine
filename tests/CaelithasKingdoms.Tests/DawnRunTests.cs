@@ -135,9 +135,11 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
         var coast = folder.Combine("out", "coast.png");
         var edge = folder.Combine("out", "edge.png");
         var inside = folder.Combine("out", "inside.png");
-        var store = new InMemorySettingsStore { Text = Settings.Replace("\"Lavapipe\"", "\"Lavapipe\", \"Density\": 1", StringComparison.Ordinal) };
+        var store = new InMemorySettingsStore { Text = Settings };
         string[] args =
         [
+            // The full density for this run alone (#403): the settings file keeps the Quality's.
+            "--settings", "Density=1",
             "--expect-focus", "Play", "--press", "Key/Enter",
             "--stop", "orbit", "--settle", "--screenshot", orbit,
             "--stop", "coast", "--settle", "--screenshot", coast,
@@ -169,6 +171,7 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
 
         Assert.Equal(ExitCode.Passed, exitCode);
         Assert.Equal(0, renderer.Gpu.ValidationErrorCount);
+        Assert.Equal(Settings, store.Text);
         Keep(orbit, "orbit");
         Keep(coast, "coast");
         Keep(edge, "forest-edge");

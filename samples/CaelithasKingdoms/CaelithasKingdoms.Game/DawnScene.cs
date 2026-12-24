@@ -99,9 +99,10 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private Descent? _descent;
     private Request _request;
 
-    public DawnScene(GameContext game)
+    public DawnScene(GameContext game, RunSettings run)
     {
         _game = game;
+        RunSettings = run;
         _pause = new PauseScreen(game, this);
     }
 
@@ -144,6 +145,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
     // The sample's graphics settings: the Shading Preset and the Graphics Quality.
     public SettingsSection<KingdomsGraphics> Graphics => _graphics ??= _game.Settings.Section(KingdomsGraphicsJson.Default.KingdomsGraphics);
+
+    // The settings the command line names for the whole run (--settings).
+    public RunSettings RunSettings { get; }
 
     // What the forest was placed with.
     public QualityLevel PlacedQuality { get; private set; }
@@ -375,7 +379,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         var preset = graphics.Shading == Shading.Anime ? ShadingPreset.Anime : ShadingPreset.Photoreal;
         renderer.PostEffects = preset.PostEffects;
         var quality = QualityLevel.Of(graphics);
-        var settings = quality.Apply(renderer.Settings);
+        var settings = RunSettings.Over(quality.Apply(renderer.Settings));
         if (settings != renderer.Settings)
         {
             renderer.Settings = settings;

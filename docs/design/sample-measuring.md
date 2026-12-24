@@ -30,6 +30,12 @@ Since the sample's default wind (7 m/s, [sample-game.md](sample-game.md#the-fore
 
 Clips come from `--record <length>:<path>` (seconds or `600f`), never a screen grab: PNGs at a fixed clock step of 1/30 s, then ffmpeg for a `.mp4` or `.webm`, in SDR. It can't share a launch with `--measure`. `--turn <degrees a second>` pans the camera steadily for a clip, as across the clouds (`--turn 6`). A run started with `dotnet run` after a cook finds the Pack: the build copies `artifacts/packs/*.cpack` beside the executable.
 
+## Settings for a whole run
+
+`--settings Quality=Low,Upscaler=fsr` starts the sample with these settings over the player's ([#403](https://github.com/ShyRed/CaelithasEngine/issues/403)), so `--measure 0:`, `--screenshot`, `--record` and `--descend` draw with them from the first Frame. The names and values are a segment's (`--measure-segment`, below), and settings read only at the start work too, though `--device` names a GPU more safely: it fails when none matches. A renderer setting it names holds for the whole run, over the Quality's and over a segment's Quality; a segment that names the same setting wins. One flag names them all. A name the settings file doesn't have or a value it wouldn't take fails before a window opens; what the file takes acts as it does there, so `RenderScale=9` is clamped and an unknown `Upscaler` logs a warning. A `--measure` output lists them as `settings`.
+
+A run with `--settings` never writes, creates or deletes the settings file, not even from the Settings screen. Two choices stay other flags': a Scripted Run draws in SDR unless `--hdr` says otherwise, and a timed `--measure` presents uncapped, whatever `Hdr` and `VSync` say here.
+
 ## Several settings in one launch: segments
 
 Most of a measured run is start-up: launching, loading or generating Assets and streaming the terrain. `--stop <name>` puts the player at a [camera stop](../plans/nature-foundation-sessions.md#visual-checkpoints-with-the-maintainer) at once (`CameraStop`), so no run warps or walks there. A launch per setting repeats all of that, so one launch measures a list of **segments** instead:
@@ -74,7 +80,7 @@ Only then do the walk and Universe Time go on and the window opens. Settling and
 
 ### Limits
 
-- Settings that take effect only at the next start, such as `Device`, cannot be segmented.
+- Settings that take effect only at the next start, such as `Device`, cannot be segmented; `--settings` sets them for a launch.
 - The settle waits for streaming like `--settle`. Segments that place different forests (High against Medium differ in density) place one at every switch, with the Asset Cache warm: 10 to 60 s of settle on the RTX 5090. Segments with the same forest, such as TAAU against FSR or two Render Scales, settle in seconds.
 - One A/B/A/B pair of 20 s walks with a 10 s warm-up took 482 s of wall time on the RTX 5090, 227 s of it start-up. Four launches would take about 990 s, and each further segment or round costs about 20 s plus a settle instead of a launch.
 - Runs on one launch share its heat: a laptop's clocks still drift over the launch, which is why rounds alternate and `gpuSensors` is recorded.

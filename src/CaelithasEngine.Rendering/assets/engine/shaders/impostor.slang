@@ -194,12 +194,11 @@ struct ShadedCard
     nointerpolation float3 axisZ : AXISZ;
     nointerpolation float4 sphere : SPHERE;
     nointerpolation float3 tint : TINT;
-    nointerpolation float scale : SCALE;
     nointerpolation uint material : MATERIAL;
 };
 
 // What the pre-pass reads: the frames, the axes for the normal, the fade, and for its motion the card's point (at the
-// centroid, as mesh.slang's), its scale and how the mesh's placement in view axes moved since the last Frame. 20
+// centroid, as mesh.slang's) and how the mesh's placement in view axes moved since the last Frame. 20
 // locations, past the 16 Vulkan guarantees (maxFragmentInputComponents 64) but within every desktop driver's 32, as
 // ShadedCard already was.
 struct PrepassCard
@@ -209,7 +208,7 @@ struct PrepassCard
     nointerpolation float3 moveX : MOVEX;
     nointerpolation float3 moveY : MOVEY;
     nointerpolation float3 moveZ : MOVEZ;
-    nointerpolation float4 move : MOVE;          // xyz: the centre's move; w: metres in the View per unit of the mesh
+    nointerpolation float3 move : MOVE;          // the centre's move
     float3 card : CARD;
     float2 cardUv : CARDUV;
     nointerpolation float3 eye : EYE;
@@ -268,7 +267,6 @@ ShadedCard impostorVertex(CardIn input, uint drawn : SV_VulkanInstanceID, uint d
     o.axisZ = c.axisZ;
     o.sphere = c.sphere;
     o.tint = c.tint;
-    o.scale = c.scale;
     o.material = c.material;
     return o;
 }
@@ -316,7 +314,7 @@ PrepassCard impostorPrepassVertex(CardIn input, uint drawn : SV_VulkanInstanceID
     o.moveX = still ? float3(0.0) : before.x - now.x;
     o.moveY = still ? float3(0.0) : before.y - now.y;
     o.moveZ = still ? float3(0.0) : before.z - now.z;
-    o.move = float4(still ? float3(0.0) : before.centre - now.centre, c.scale);
+    o.move = still ? float3(0.0) : before.centre - now.centre;
     o.card = c.card;
     o.cardUv = c.cardUv;
     o.eye = c.eye;
@@ -380,10 +378,11 @@ float4 sampleAtlas(uint slot, float2 uv, float2 dx, float2 dy)
 
 // One frame's albedo with coverage and its normal with depth where the view ray meets it: the ray hits the frame's
 // plane through the centre, steps once to the depth stored there, and reads the frame at that point. Outside the
-// frame's square nothing is covered.
+// frame's square nothing is covered. along: how far down the ray the surface read there lies: its depth is stored along
+// the frame's direction, not the ray's.
 void sampleFrame(
     float2 cell, float3 d, float weight, float3 eye, float3 ray, float4 sphere, uint albedoSlot, uint normalSlot,
-    float2 dx, float2 dy, inout float4 albedo, inout float4 normalDepth)
+    float2 dx, float2 dy, inout float4 albedo, inout float4 normalDepth, inout float along)
 {
     float3 right;
     float3 up;
@@ -402,12 +401,15 @@ void sampleFrame(
     float2 at = origin + (saturate(uv) * cellScale);
     float4 a = sampleAtlas(albedoSlot, at, dx, dy);
     a.a *= inside;
+    float4 n = sampleAtlas(normalSlot, at, dx, dy);
     albedo += a * weight;
-    normalDepth += sampleAtlas(normalSlot, at, dx, dy) * weight;
+    normalDepth += n * weight;
+    along += ((((n.a * 2.0) - 1.0) * r) - dot(eye, d)) / denominator * weight;
 }
 
-// The three frames' albedo with coverage and normal with depth at a card's pixel, blended by their weights.
-void sampleFrames(Frames input, MaterialRecord m, out float4 albedo, out float4 normalDepth)
+// The three frames' albedo with coverage and normal with depth at a card's pixel, blended by their weights, and the
+// surface they show there on the pixel's ray, from the sphere's centre in the mesh's axes.
+void sampleFrames(Frames input, MaterialRecord m, out float4 albedo, out float4 normalDepth, out float3 surface)
 {
     uint albedoSlot = lowSlot(m.baseColorNormal);
     uint normalSlot = highSlot(m.baseColorNormal);
@@ -419,9 +421,14 @@ void sampleFrames(Frames input, MaterialRecord m, out float4 albedo, out float4 
     float2 dy = ddy(input.cardUv) * (cellScale * view->windTime.w);
     albedo = float4(0.0);
     normalDepth = float4(0.0);
-    sampleFrame(input.cells01.xy, input.frame0, input.weights.x, input.eye, ray, input.sphere, albedoSlot, normalSlot, dx, dy, albedo, normalDepth);
-    sampleFrame(input.cells01.zw, input.frame1, input.weights.y, input.eye, ray, input.sphere, albedoSlot, normalSlot, dx, dy, albedo, normalDepth);
-    sampleFrame(input.cell2, input.frame2, input.weights.z, input.eye, ray, input.sphere, albedoSlot, normalSlot, dx, dy, albedo, normalDepth);
+    float along = 0.0;
+    sampleFrame(input.cells01.xy, input.frame0, input.weights.x, input.eye, ray, input.sphere, albedoSlot, normalSlot, dx, dy, albedo, normalDepth, along);
+    sampleFrame(input.cells01.zw, input.frame1, input.weights.y, input.eye, ray, input.sphere, albedoSlot, normalSlot, dx, dy, albedo, normalDepth, along);
+    sampleFrame(input.cell2, input.frame2, input.weights.z, input.eye, ray, input.sphere, albedoSlot, normalSlot, dx, dy, albedo, normalDepth, along);
+
+    // Inside the sphere, as the mesh is: a frame seen nearly edge on, from steeply below, says far more.
+    float middle = -dot(input.eye, ray);
+    surface = input.eye + (ray * clamp(along, middle - input.sphere.w, middle + input.sphere.w));
 }
 
 // Whether a card's pixel shows: coverage against one half, sharpened to a pixel and dithered as a masked material's,
@@ -447,9 +454,10 @@ void impostorShadowFragment(CasterCard input)
     MaterialRecord m = materials[input.material];
     float4 albedo;
     float4 normalDepth;
+    float3 surface;
     sampleFrames(
         framesOf(input.card, input.cardUv, input.eye, input.weights, input.cells01, input.cell2, input.frame0, input.frame1, input.frame2, input.sphere),
-        m, albedo, normalDepth);
+        m, albedo, normalDepth, surface);
     if (!covers(input.position, input.fade, albedo))
     {
         discard;
@@ -516,14 +524,18 @@ void impostorPlainShadowFragment(PlainCasterCard input)
     }
 }
 
-// The motion of a card's pixel: of the surface the frames' blended depth puts on the pixel's ray, as the shading draw
-// places it for its shadow, placed by this Frame's pose and by the last one's.
-float2 cardMotion(PrepassCard input, float4 normalDepth)
+// A point on a pixel's ray, given in the mesh's axes, in the View's: the ray runs from the eye through the card's point.
+float3 onRay(float3 viewPosition, float3 card, float3 eye, float3 surface)
 {
-    float depth = ((normalDepth.a * 2.0) - 1.0) * input.sphere.w;
-    float3 now = input.viewPosition + (normalize(-input.viewPosition) * (depth * input.move.w));
-    float3 s = input.card + (normalize(input.eye - input.card) * depth);
-    float3 before = now + ((input.moveX * s.x) + (input.moveY * s.y) + (input.moveZ * s.z) + input.move.xyz);
+    return viewPosition * (length(surface - eye) / length(card - eye));
+}
+
+// The motion of a card's pixel: of the surface its frames show there (sampleFrames), placed by this Frame's pose and by the
+// last one's.
+float2 cardMotion(PrepassCard input, float3 surface)
+{
+    float3 now = onRay(input.viewPosition, input.card, input.eye, surface);
+    float3 before = now + ((input.moveX * surface.x) + (input.moveY * surface.y) + (input.moveZ * surface.z) + input.move);
     return motionOf(clipWith(view->projection, view->depth, now).xyw, clipWith(view->previousProjection, view->depth, before).xyw);
 }
 
@@ -535,20 +547,23 @@ PrepassOut impostorPrepass(PrepassCard input)
     MaterialRecord m = materials[input.material];
     float4 albedo;
     float4 normalDepth;
+    float3 surface;
     sampleFrames(
         framesOf(input.card, input.cardUv, input.eye, input.weights, input.cells01, input.cell2, input.frame0, input.frame1, input.frame2, input.sphere),
-        m, albedo, normalDepth);
+        m, albedo, normalDepth, surface);
     if (!covers(input.position, input.fade, albedo))
     {
         discard;
     }
 
     uint material = Preset | (SurfaceImpostor << 2) | (input.fade != 0 ? FadingBit : 0u);
-    return prepassOf(normalOf(normalDepth, input.axisX, input.axisY, input.axisZ), m.roughness, material, cardMotion(input, normalDepth));
+    return prepassOf(normalOf(normalDepth, input.axisX, input.axisY, input.axisZ), m.roughness, material, cardMotion(input, surface));
 }
 
-// A card's pixel lit by the Shading Preset; depth: how far its stored surface lies in front of the card, metres.
-float4 litCard(MaterialRecord m, float3 baseColor, float3 n, float depth, float3 viewPosition, float4 position)
+// A card's pixel lit by the Shading Preset. surface: the stored surface in the View, where the shadows are read: not the
+// card through the centre, as a tree's own caster card leaves its sunlit half lit, and in its true place, as a trunk
+// put a metre off falls into its own tree's shadow (#417).
+float4 litCard(MaterialRecord m, float3 baseColor, float3 n, float3 surface, float3 viewPosition, float4 position)
 {
     SurfaceData s;
     s.normal = n;
@@ -564,12 +579,11 @@ float4 litCard(MaterialRecord m, float3 baseColor, float3 n, float depth, float3
     s.highlight = 1.0;
     s.transmission = (m.flags & FoliageBit) != 0 ? foliageColor(s.diffuseColor) : float3(0.0);
     s.emitted = float3(0.0);
-    // The shadow at the stored surface, not the card through the centre: its own caster card leaves its sunlit half lit.
-    float3 surface = viewPosition + (s.toEye * depth);
     LightSample first;
     LightSample second;
     lightsAt(view, sunLight(view, surface, n) * contactAt(view, position), surface, first, second);
-    return stored(lightSurface<ShadingModel>(s, first, second, ambientAt(view, s, surface, n), dfg));
+    // The ambient occlusion is the screen's, so its point stays on the pixel's ray, which a plain card's surface may leave.
+    return stored(lightSurface<ShadingModel>(s, first, second, ambientAt(view, s, viewPosition * (length(surface) / length(viewPosition)), n), dfg));
 }
 
 // The card's shading where the pre-pass kept it, depth EQUAL: no discard.
@@ -579,12 +593,12 @@ float4 impostorFragment(ShadedCard input) : SV_Target
     MaterialRecord m = materials[input.material];
     float4 albedo;
     float4 normalDepth;
+    float3 surface;
     sampleFrames(
         framesOf(input.card, input.cardUv, input.eye, input.weights, input.cells01, input.cell2, input.frame0, input.frame1, input.frame2, input.sphere),
-        m, albedo, normalDepth);
+        m, albedo, normalDepth, surface);
     float3 n = normalOf(normalDepth, input.axisX, input.axisY, input.axisZ);
-    float depth = ((normalDepth.a * 2.0) - 1.0) * input.sphere.w * input.scale;
-    return litCard(m, albedo.rgb * input.tint, n, depth, input.viewPosition, input.position);
+    return litCard(m, albedo.rgb * input.tint, n, onRay(input.viewPosition, input.card, input.eye, surface), input.viewPosition, input.position);
 }
 
 // What the plain cards' two draws share (RenderingSettings.PlainImpostors): the card's point in the nearest frame, and the
@@ -597,6 +611,7 @@ struct PlainCard
     float3 cell;
     float3 axisX;
     float3 axisY;
+    float4 frame;                                // xyz: the frame's direction in view axes; w: the camera's distance from its plane, metres
 };
 
 PlainCard plainCardOf(CardOut c)
@@ -621,6 +636,7 @@ PlainCard plainCardOf(CardOut c)
     o.cell = float3(cell * cellScale, cellScale);
     o.axisX = c.axisX;
     o.axisY = c.axisY;
+    o.frame = float4((c.axisX * d.x) + (c.axisY * d.y) + (c.axisZ * d.z), dot(c.eye, d) * c.scale);
     return o;
 }
 
@@ -666,6 +682,7 @@ struct PlainShadedCard
     nointerpolation float3 axisX : AXISX;
     nointerpolation float3 axisY : AXISY;
     nointerpolation float4 tint : TINT;          // w: the sphere's radius in the View, metres
+    nointerpolation float4 frame : FRAME;        // PlainCard's
     nointerpolation uint material : MATERIAL;
 };
 
@@ -715,6 +732,7 @@ PlainShadedCard impostorPlainVertex(CardIn input, uint drawn : SV_VulkanInstance
     o.axisX = p.axisX;
     o.axisY = p.axisY;
     o.tint = float4(c.tint, c.sphere.w * c.scale);
+    o.frame = p.frame;
     o.material = c.material;
     return o;
 }
@@ -746,5 +764,9 @@ float4 impostorPlainFragment(PlainShadedCard input) : SV_Target
     float3 albedo = sampleAtlas(lowSlot(m.baseColorNormal), t.at, t.dx, t.dy).rgb;
     float4 normalDepth = sampleAtlas(highSlot(m.baseColorNormal), t.at, t.dx, t.dy);
     float3 n = normalOf(normalDepth, input.axisX, input.axisY, cross(input.axisX, input.axisY));
-    return litCard(m, albedo * input.tint.rgb, n, ((normalDepth.a * 2.0) - 1.0) * input.tint.w, input.viewPosition, input.position);
+
+    // The surface the texel was baked from: where the pixel's ray meets the frame's plane, and the stored depth from there.
+    float3 surface = (input.viewPosition * (input.frame.w / -dot(input.viewPosition, input.frame.xyz)))
+        + (input.frame.xyz * (((normalDepth.a * 2.0) - 1.0) * input.tint.w));
+    return litCard(m, albedo * input.tint.rgb, n, surface, input.viewPosition, input.position);
 }

@@ -7,7 +7,7 @@ namespace CaelithasKingdoms.Game;
 
 // The morning's Frame System and its Scripted Run steps. Used before UseRendering(), so the morning moves the camera,
 // the light and Universe Time before the renderer draws the Frame.
-internal sealed partial class DawnFeature : Feature
+internal sealed partial class DawnFeature(RunSettings run) : Feature
 {
     private const long Minute = 60_000_000;
 
@@ -17,18 +17,24 @@ internal sealed partial class DawnFeature : Feature
 
     public DawnScene? Scene { get; private set; }
 
-    public override string UseCall => "Use(new DawnFeature())";
+    public override string UseCall => "Use(new DawnFeature(run))";
 
     public override ProcessRoles Roles => ProcessRoles.Client;
 
     protected override void Start(GameContext game)
     {
-        Scene = new DawnScene(game);
+        run.Apply(game.Settings);
+        Scene = new DawnScene(game, run);
         game.Client.Add(Scene);
         _measured = new MeasuredSettings();
         game.Services.Add(_measured);
         var scene = Scene;
         var logger = game.Logging.CreateLogger("CaelithasKingdoms.Dawn");
+        if (run.IsSet)
+        {
+            LogRunSettings(logger, run);
+        }
+
         game.ScriptedRun.AddStep("--settle", () => new SettleStep(game, scene, logger));
         game.ScriptedRun.AddStep("--until", value => new UntilStep(scene, value), example: "moonrise+40m");
         game.ScriptedRun.AddStep("--face", value => new FaceStep(scene, value), example: "255");
@@ -113,6 +119,9 @@ internal sealed partial class DawnFeature : Feature
 
     [LoggerMessage(2, LogLevel.Warning, "The player's rendering settings could not be put back after a measuring segment: {Reason}")]
     internal static partial void LogSettingsNotRestored(ILogger logger, string reason);
+
+    [LoggerMessage(4, LogLevel.Information, "This run draws with --settings {Settings} and saves no settings")]
+    private static partial void LogRunSettings(ILogger logger, RunSettings settings);
 
     private sealed class PlannedStep(MeasurePlan plan) : IScriptedStep
     {
