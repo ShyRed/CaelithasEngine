@@ -11,7 +11,8 @@ namespace CaelithasEngine.Rendering.Post;
 //     negative channels and may pass a soft threshold;
 //   - up: each level enters divided by the level count N, so no stored sum is brighter than the brightest level and an
 //     FP16 sky at the 32,768 cap cannot overflow: the last level is its down texel over N, level k its down texel over
-//     N plus a 3 x 3 tent (1 2 1 / 2 4 2 / 1 2 1 over 16) of bilinear taps of level k + 1, one of its texels apart;
+//     N plus a 3 x 3 tent (1 2 1 / 2 4 2 / 1 2 1 over 16) of bilinear taps of level k + 1, one of its texels apart. The
+//     shader takes it in four taps, and a down step from exactly twice the size shares its taps between texels;
 //   - the bloom is a tent of level 0 at the scene's pixels, so a flat image stays flat and an impulse's energy is
 //     kept: both the 13 taps and the tent are symmetric, so each parity of texels gets the same share.
 // With halfStorage, every level is rounded to FP16 as the pass's rgba16f images store it.

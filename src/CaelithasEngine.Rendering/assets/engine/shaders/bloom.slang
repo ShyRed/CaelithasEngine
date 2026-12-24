@@ -53,6 +53,29 @@ float3 prefilter(float3 c)
     return c * (max(soft, brightest - threshold) / max(brightest, 1e-4));
 }
 
+float3 tapAt(float2 uv)
+{
+    float3 c = source.SampleLevel(uv, 0.0).rgb;
+    return first != 0 ? prefilter(c) : c;
+}
+
+// The 13 taps as five boxes, weighed on level 0 by Karis's average as well.
+float3 combine(float3 taps[13])
+{
+    float3 sum = float3(0.0);
+    float weights = 0.0;
+    for (uint b = 0; b < 5; b++)
+    {
+        uint4 i = Boxes[b];
+        float3 box = (taps[i.x] + taps[i.y] + taps[i.z] + taps[i.w]) * 0.25;
+        float weight = (b == 4 ? 0.5 : 0.125) / (first != 0 ? 1.0 + luminance(box) : 1.0);
+        sum += box * weight;
+        weights += weight;
+    }
+
+    return sum / weights;
+}
+
 [shader("compute")]
 [numthreads(8, 8, 1)]
 void downMain(uint3 id : SV_DispatchThreadID)
@@ -66,22 +89,71 @@ void downMain(uint3 id : SV_DispatchThreadID)
     float3 taps[13];
     for (uint t = 0; t < 13; t++)
     {
-        float3 c = source.SampleLevel(uv + (float2(Taps[t]) * texel), 0.0).rgb;
-        taps[t] = first != 0 ? prefilter(c) : c;
+        taps[t] = tapAt(uv + (float2(Taps[t]) * texel));
     }
 
-    float3 sum = float3(0.0);
-    float weights = 0.0;
-    for (uint b = 0; b < 5; b++)
+    target[id.xy] = float4(combine(taps), 1.0);
+}
+
+// The same, where the level read is exactly twice this one: then the taps at 0 and ±2 are a texel's own and its eight
+// neighbours' middle taps, and those at ±1 lie at the texels' shared corners. So a group of 8 x 8 takes 10 x 10 middle
+// taps and 9 x 9 corner taps once, 181 instead of 832.
+static const uint Middles = 10;
+static const uint Corners = 9;
+static const uint SharedTaps = (Middles * Middles) + (Corners * Corners);
+groupshared float3 sharedTaps[SharedTaps];
+
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void downSharedMain(uint3 id : SV_DispatchThreadID, uint3 group : SV_GroupID, uint3 local : SV_GroupThreadID, uint index : SV_GroupIndex)
+{
+    // In texels of the level read, whose corners between two pairs of texels are at even numbers.
+    int2 origin = int2(group.xy) * 16;
+    for (uint t = index; t < SharedTaps; t += 64)
     {
-        uint4 i = Boxes[b];
-        float3 box = (taps[i.x] + taps[i.y] + taps[i.z] + taps[i.w]) * 0.25;
-        float weight = (b == 4 ? 0.5 : 0.125) / (first != 0 ? 1.0 + luminance(box) : 1.0);
-        sum += box * weight;
-        weights += weight;
+        uint corner = t - (Middles * Middles);
+        int2 at = t < Middles * Middles
+            ? (int2(t % Middles, t / Middles) * 2) - 1
+            : int2(corner % Corners, corner / Corners) * 2;
+        sharedTaps[t] = tapAt(float2(origin + at) * texel);
     }
 
-    target[id.xy] = float4(sum / weights, 1.0);
+    GroupMemoryBarrierWithGroupSync();
+    if (any(id.xy >= size))
+    {
+        return;
+    }
+
+    uint middle = ((local.y + 1) * Middles) + local.x + 1;
+    uint corner = (Middles * Middles) + (local.y * Corners) + local.x;
+    float3 taps[13] = {
+        sharedTaps[middle],
+        sharedTaps[corner], sharedTaps[corner + 1], sharedTaps[corner + Corners], sharedTaps[corner + Corners + 1],
+        sharedTaps[middle - Middles - 1], sharedTaps[middle - Middles], sharedTaps[middle - Middles + 1],
+        sharedTaps[middle - 1], sharedTaps[middle + 1],
+        sharedTaps[middle + Middles - 1], sharedTaps[middle + Middles], sharedTaps[middle + Middles + 1],
+    };
+    target[id.xy] = float4(combine(taps), 1.0);
+}
+
+// The 3 x 3 tent (1 2 1 / 2 4 2 / 1 2 1 over 16) of bilinear taps one texel apart, in four taps instead of nine. Along
+// one axis its three taps read four texels in a row, with weights 1 - f, 2 - f, 1 + f and f over 4, where f is how far
+// the point lies past the second one's centre. Each pair of texels is one bilinear tap between them, at the second's
+// share of the pair: the same sum but for the sampler's rounding.
+float3 tent(float2 uv)
+{
+    float2 at = (uv / texel) - 0.5;
+    float2 f = frac(at);
+    float2 centre = (floor(at) + 0.5) * texel;
+    float2 near = 3.0 - (2.0 * f);
+    float2 far = 1.0 + (2.0 * f);
+    float2 low = centre + ((((2.0 - f) / near) - 1.0) * texel);
+    float2 high = centre + (((f / far) + 1.0) * texel);
+    float3 sum = source.SampleLevel(low, 0.0).rgb * (near.x * near.y);
+    sum += source.SampleLevel(float2(high.x, low.y), 0.0).rgb * (far.x * near.y);
+    sum += source.SampleLevel(float2(low.x, high.y), 0.0).rgb * (near.x * far.y);
+    sum += source.SampleLevel(high, 0.0).rgb * (far.x * far.y);
+    return sum / 16.0;
 }
 
 [shader("compute")]
@@ -99,14 +171,7 @@ void upMain(uint3 id : SV_DispatchThreadID)
     if (first != 0)
     {
         float2 uv = (float2(id.xy) + 0.5) / float2(size);
-        for (int j = -1; j <= 1; j++)
-        {
-            for (int i = -1; i <= 1; i++)
-            {
-                float weight = float((2 - abs(i)) * (2 - abs(j))) / 16.0;
-                sum += source.SampleLevel(uv + (float2(i, j) * texel), 0.0).rgb * weight;
-            }
-        }
+        sum += tent(uv);
     }
 
     target[id.xy] = float4(sum, 1.0);
