@@ -170,7 +170,8 @@ public sealed partial class StreamingScheduler
             return false;
         }
 
-        if (heapAt < 0 || Before(run?.Slot ?? _team[start], _heap[heapAt]))
+        // A sleeper stood aside for a kept lane or a more urgent run only, so it goes ahead of all else.
+        if (heapAt < 0 || Before(run?.Slot ?? _team[start], _heap[heapAt]) || (run is { IsAsleep: true } && !IsKept(_heap[heapAt])))
         {
             return true;
         }
@@ -370,8 +371,8 @@ public sealed partial class StreamingScheduler
         return !IsFullWithoutOne && (IsKept(_heap[0]) || _runningOther - 1 < _active - _kept || (IsFull && _keptQueued > 0));
     }
 
-    // An owner stays for other work, so that a run always goes on, but not for a kept lane's, such as a Surface Chunk, nor
-    // for a more urgent team request.
+    // An owner stays for other work, so that a run always goes on. It leaves for a more urgent team request, and for a kept
+    // lane's, such as a Surface Chunk, when none of those runs at all: never in a pool that keeps threads for them.
     private bool OwnerGivesWay(TeamRun run)
     {
         if (_sleeping >= SpareThreads || _awake != run)
@@ -379,7 +380,7 @@ public sealed partial class StreamingScheduler
             return false;
         }
 
-        if (_keptQueued > 0 && IsFull && !IsFullWithoutOne && _keptBand > _slots[run.Slot].Band && run.Helpers == 0)
+        if (_keptQueued > 0 && _running == _runningOther && IsFull && !IsFullWithoutOne && _keptBand > _slots[run.Slot].Band && run.Helpers == 0)
         {
             return true;
         }
