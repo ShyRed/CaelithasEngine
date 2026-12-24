@@ -64,6 +64,29 @@ public sealed class ImpostorTests : IDisposable
         Allocations.AssertNone(host.Client.RunFrame, runs: 10);
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
 
+        // From near the ground, up at the crowns, the sun lights a trunk as an Impostor as it does the mesh's Level 0: its
+        // shadow is read where the trunk stands, not beside it in the tree's own shadow (#417).
+        CastFar(host, plain: false);
+        var camera = renderer.Views[0].Camera;
+        var (position, orientation, near) = (camera.Position, camera.Orientation, DistanceOf(FixtureContent.Tree()) / 5);
+        camera.Position = new UniversePosition(position.Frame, new double3(0, 1.7, near));
+        camera.Orientation = Rotation.About(double3.UnitX, Math.Atan2(FixtureContent.Tree().Sphere.Y - 1.7, near));
+        renderer.Settings = renderer.Settings with { DetailBias = -2 };
+        var trunks = LitBark(Shoot(host, folder, "trunks-level-0"));
+        Assert.True(trunks > 100, $"Level 0's trunks show only {trunks} sunlit pixels.");
+        foreach (var plainCards in new[] { false, true })
+        {
+            renderer.Settings = renderer.Settings with { DetailBias = 3, PlainImpostors = plainCards };
+            var lit = LitBark(Shoot(host, folder, $"trunks-impostor-{(plainCards ? "plain" : "blended")}"));
+            TestContext.Current.TestOutputHelper?.WriteLine($"Sunlit bark: Level 0 {trunks}, Impostor {lit}, plain {plainCards}");
+            // Within 3 of 162 on an RTX 5090; read beside the trunk, only 69.
+            Assert.InRange(lit, 0.8 * trunks, 1.25 * trunks);
+        }
+
+        renderer.Settings = renderer.Settings with { DetailBias = 0, PlainImpostors = false };
+        (camera.Position, camera.Orientation) = (position, orientation);
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+
         CastFar(host, plain: false);
         using var readback = new ViewTests.ShadowReadback(renderer.Gpu, renderer.ViewPass.ShadowMaps, layer: 2);
         renderer.Graph.AddPass("shadow readback", RenderPhase.Capture, ViewTests.ShadowReadback.Record, readback).KeepAlive();
@@ -150,6 +173,20 @@ public sealed class ImpostorTests : IDisposable
         }
 
         return off / (double)(image.Width * image.Height);
+    }
+
+    // The sunlit pixels of bark in the rows between the crowns and the flare of the trunks: warmer than the sky and not dark.
+    private static int LitBark(string path)
+    {
+        var image = PngImage.Read(path);
+        var lit = 0;
+        for (var i = image.Height * 9 / 16 * image.Width; i < image.Height * 41 / 64 * image.Width; i++)
+        {
+            var (red, blue) = (image.Samples[i * image.Channels], image.Samples[(i * image.Channels) + 2]);
+            lit += red > blue && red * 255 / image.Max >= 80 ? 1 : 0;
+        }
+
+        return lit;
     }
 
     // Shadows of three cascades, drawn whole, with the trees' Impostors cast blended or plain in the third.
