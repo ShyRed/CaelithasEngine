@@ -257,13 +257,13 @@ public sealed class TemporalAaTests : IDisposable
         // At exactly 50% a thread resolves a block of 2 x 2 pixels, which must be the resolve every other Render Scale takes,
         // a thread a pixel: from a cut, with the camera yawing 0.7 px a Frame, the two give the same picture. Not in phases 1
         // and 2, whose jitter of a quarter texel leaves two texels equally near: there the pixels' resolve takes either,
-        // by how the GPU rounds.
+        // by how the GPU rounds. Phases 3 to 11 shift the blocks by every step there is, -1, 0 and 1 pixel along each axis.
         float3[] Turning(bool perPixel)
         {
             renderer.TemporalAaResolve!.PerPixel = perPixel;
             var facing = view.Camera.Orientation;
             view.Cut();
-            for (var f = 3; f < TemporalAa.MostPhases; f++)
+            for (var f = 3; f < 12; f++)
             {
                 views.HeldJitter = f;
                 view.Camera.Orientation = Rotation.Compose(Rotation.About(double3.UnitY, f * 0.0035), facing);
@@ -271,6 +271,7 @@ public sealed class TemporalAaTests : IDisposable
             }
 
             var image = Read();
+            Assert.Equal(!perPixel, renderer.TemporalAaResolve.ByBlocks);
             view.Camera.Orientation = facing;
             views.HeldJitter = null;
             renderer.TemporalAaResolve.PerPixel = false;

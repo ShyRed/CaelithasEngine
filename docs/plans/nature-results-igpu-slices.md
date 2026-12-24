@@ -77,7 +77,7 @@ ms, GPU Frame p50 / p95 / p99 / max, 10 s windows in one launch, two rounds that
 | `close` | 56.0 / 59.8 / 61.8 / 62.2 | **40.5 / 44.0 / 46.2 / 46.4** | 19.8 + 11.6 → 9.7 + 6.2 |
 | `meadow`, one round | 21.3 / 21.6 / 22.0 / 23.5 | 21.3 / 21.6 / 22.2 / 23.4 | none in view |
 
-**`edge` meets the target now,** 33.3 ms p95, standing and walking; `interior` misses it by 8 ms and `close` by 11. `meadow` met it before and is unchanged, and so did `coast`, at 16.0 / 16.2 / 16.5 / 17.0, which was not measured again. What is left of `interior`'s 38.4 ms: foliage 14.8, ground 6.8, shadows 5.3, TAA 4.7, grass 1.1. TAA's cheaper history filter is the next lever by the estimates ([nature-igpu-levers.md](../research/nature-igpu-levers.md#2-the-levers), 7).
+**`edge` meets the target now,** 33.3 ms p95, standing and walking; `interior` misses it by 8 ms and `close` by 11. `meadow` met it before and is unchanged, and so did `coast`, at 16.0 / 16.2 / 16.5 / 17.0, which was not measured again. What is left of `interior`'s 38.4 ms: foliage 14.8, ground 6.8, shadows 5.3, TAA 4.7, grass 1.1. What came next: [nature-results-igpu-savings.md](nature-results-igpu-savings.md).
 
 **What each lever gave** in the probe, p50 against today (33.8 ms at `edge`, 53.2 at `interior`), 6 s windows:
 

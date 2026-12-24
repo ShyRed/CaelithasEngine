@@ -173,6 +173,9 @@ internal sealed unsafe class TemporalAa : IUpscaler
     // For tests: whether a View at exactly 50% takes the resolve every other Render Scale does, a thread a pixel.
     internal bool PerPixel { get; set; }
 
+    // Whether the last View resolved took a thread a block, for tests.
+    internal bool ByBlocks { get; private set; }
+
     // TAA's resolve takes no extra mip bias: log2(render / output) keeps the mips the output would pick.
     public float MipBiasOffset => 0f;
 
@@ -407,6 +410,7 @@ internal sealed unsafe class TemporalAa : IUpscaler
             // At exactly 50% a thread takes a block of 2 x 2 pixels. In a Frame whose jitter shifts the blocks, one more
             // covers the area.
             var half = !PerPixel && size.X == input.Z * 2 && size.Y == input.W * 2;
+            ByBlocks = half;
             var threads = half ? new int2(input.Z + 1, input.W + 1) : size;
             table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, half ? _halfPipeline : _pipeline);
             table.vkCmdPushConstants.Invoke(commands, _layout, VkShaderStageFlags.ComputeBit, 0, sizeof(Push), &push);

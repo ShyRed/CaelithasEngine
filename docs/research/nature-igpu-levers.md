@@ -103,7 +103,7 @@ Savings are ms of that Frame at p50. They overlap: 1, 2 and 3 share the same ver
 2. **Take what nobody can see:** #402's fix first, as every later figure rests on it, then 2 and 3 (tried and dropped).
 3. **Then the terrain grid (1),** the largest single estimate (built).
 4. **Show the maintainer pictures** of 4, 5, 6 and 9, each alone and all together.
-5. **Then 7 and 8;** 11 to 14 only if the target is still missed.
+5. **Then 7 (built, as a thread a block) and 8;** 11 to 14 only if the target is still missed.
 
 [calc] Before any was built: levers 1 to 3 together 9 to 14 ms (measured: 1 alone, 6 to 13), 4 and 5 together 4 to 9, 7 and 8 together 3 to 6, and 9 and 10 about 1: 17 to 30 ms, without 15, so 23 to 36 ms at p50 before grass and the rest of what came since. **Whether p95 holds 33.3 ms is open.**
 
