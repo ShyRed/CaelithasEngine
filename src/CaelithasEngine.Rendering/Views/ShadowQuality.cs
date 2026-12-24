@@ -14,7 +14,7 @@ public enum ShadowQuality
     /// <summary>One 512² cascade to 100 m, 2 × 2 filtering: what a software renderer draws.</summary>
     Minimal,
 
-    /// <summary>Three 1024² cascades to 400 m, 2 × 2 filtering.</summary>
+    /// <summary>Three 1024² cascades to 200 m, 2 × 2 filtering; the farther ones follow the sun in coarser steps.</summary>
     Low,
 
     /// <summary>Four 2048² cascades to 1 km, 3 × 3 filtering.</summary>

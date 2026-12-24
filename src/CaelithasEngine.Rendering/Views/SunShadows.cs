@@ -8,8 +8,10 @@ namespace CaelithasEngine.Rendering.Views;
 
 // A ShadowQuality's numbers (docs/design/rendering-scene.md#lighting): how many cascades, their side in texels, how far the
 // last reaches, the filter's taps per side (1: one 2 x 2 hardware compare; 2: Castaño's 3 x 3 in four taps; 3: his
-// 5 x 5 in nine) and the Detail Level the nearest cascade's casters draw in (the rest draw the mesh's last).
-internal readonly record struct ShadowSettings(int Cascades, int Size, double Far, int Taps, int NearLevel)
+// 5 x 5 in nine), the Detail Level the nearest cascade's casters draw in (the rest draw the mesh's last), and how far
+// the shadow of a caster StepReach up the light may step, in texels of its cached cascade, before that cascade follows
+// the sun (HoldDegrees; 0: every cascade follows it each SunShadows.HoldDegrees).
+internal readonly record struct ShadowSettings(int Cascades, int Size, double Far, int Taps, int NearLevel, double SunStep = 0)
 {
     // Where the first cascade starts, metres from the camera, and the practical split's weight of the logarithmic split.
     public const double Near = 0.5;
@@ -19,6 +21,9 @@ internal readonly record struct ShadowSettings(int Cascades, int Size, double Fa
     public const float Band = 0.1f;
 
     public const int MaxCascades = 4;
+
+    // The caster SunStep speaks of, metres up the light from what it shades: a 20 m tree's top under a sun 30° up.
+    public const double StepReach = 40;
 
     // The Detail Level a caster draws in when nothing nearer is asked for: the mesh's last, clamped in the cull.
     public const int LastLevel = 3;
@@ -30,11 +35,14 @@ internal readonly record struct ShadowSettings(int Cascades, int Size, double Fa
         {
             ShadowQuality.Off => default,
             ShadowQuality.Minimal => new ShadowSettings(1, 512, 100, 1, LastLevel),
-            ShadowQuality.Low => new ShadowSettings(3, 1024, 400, 1, LastLevel),
+            ShadowQuality.Low => new ShadowSettings(3, 1024, 200, 1, LastLevel, SunStep: 0.25),
             ShadowQuality.Medium => new ShadowSettings(4, 2048, 1000, 2, LastLevel),
             _ => new ShadowSettings(4, 2048, 1000, 3, 2),
         };
     }
+
+    // How far the sun turns, in degrees, before a cached cascade with this texel, metres, follows it and redraws whole.
+    public double HoldDegrees(double texel) => Math.Max(SunShadows.HoldDegrees, SunStep * texel / StepReach * (180 / Math.PI));
 }
 
 // A run of shadow texels, half-open, in a cascade's absolute cells: X counts texels along the light's x axis from the
@@ -105,7 +113,8 @@ internal readonly record struct CascadeUpdate(bool Full, int First, int Count);
 // nature-shadow-cache.md): fits each cascade to a split of the first View's frustum with a sphere, so its texel never
 // changes as the camera turns, and snaps its centre to whole texels on a light-space grid through the light frame's
 // origin, in double, so it never moves under the camera's sub-texel motion, however far the origin is. It holds the
-// sun's direction until it turns 0.05°, so the grid stays put meanwhile.
+// sun's direction until it turns 0.05°, so the grid stays put meanwhile; where the settings ask for it (SunStep), a
+// cached cascade with coarse texels keeps the axes it was drawn with for longer.
 //
 // Cascade 0 draws whole every Frame. Every other cascade is cached: its casters are still (the rest pose, caster
 // Levels, Impostors), so its layer keeps what was drawn and the camera's motion only scrolls it, through the wrap. Each
@@ -121,7 +130,8 @@ internal sealed class SunShadows
     // A shadow texel is a whole number of these, metres, so a cell index times it is exact in double.
     public const double TexelStep = 1.0 / 4096;
 
-    // The sun turns this far, in degrees, before the light's axes follow it.
+    // The sun turns this far, in degrees, before the light's axes follow it, and with them every cascade whose texel
+    // asks for no longer hold (ShadowSettings.HoldDegrees).
     public const double HoldDegrees = 0.05;
 
     // A cached cascade's rolling refresh comes round every this many of its Frames, a band of rows at a time, so
@@ -274,14 +284,15 @@ internal sealed class SunShadows
                 continue;
             }
 
-            var cellX = (long)Math.Round(Dot(centre, _axisX) / texel);
-            var cellY = (long)Math.Round(Dot(centre, _axisY) / texel);
-            var cellZ = Math.Round(Dot(centre, _axisZ) / texel);
+            // On the axes it was drawn with, which are the shared ones until those step and this cascade holds longer.
+            var cellX = (long)Math.Round(Dot(centre, cascade.AxisX) / texel);
+            var cellY = (long)Math.Round(Dot(centre, cascade.AxisY) / texel);
+            var cellZ = Math.Round(Dot(centre, cascade.AxisZ) / texel);
             var slack = Math.Max(Extent(texel, size), LeastSlack);
             var anchored = cascade.Anchor - anchor;
-            var stale = !cascade.Drawn || _mustRedraw[c] || cascade.Texel != texel || cascade.Basis != _basis
-                || Math.Abs(Dot(anchored, _axisX)) > AnchorTolerance * texel || Math.Abs(Dot(anchored, _axisY)) > AnchorTolerance * texel
-                || Math.Abs(Dot(anchored, _axisZ)) > AnchorTolerance * texel
+            var stale = !cascade.Drawn || _mustRedraw[c] || cascade.Texel != texel || Turned(cascade, settings, direction)
+                || Math.Abs(Dot(anchored, cascade.AxisX)) > AnchorTolerance * texel || Math.Abs(Dot(anchored, cascade.AxisY)) > AnchorTolerance * texel
+                || Math.Abs(Dot(anchored, cascade.AxisZ)) > AnchorTolerance * texel
                 || Math.Abs(cellX - cascade.CellX) >= size / 2 || Math.Abs(cellY - cascade.CellY) >= size / 2
                 || Math.Abs(cellZ - cascade.CellZ) * texel > cascade.Slack;
             if (stale)
@@ -298,7 +309,7 @@ internal sealed class SunShadows
                 FrameFullRedraws = 1;
                 _nextFull = c % (settings.Cascades - 1);
                 _full[c] = true;
-                Place(ref cascade, centre, anchor, texel, cellZ, slack);
+                Place(ref cascade, centre, anchor, texel, Math.Round(Dot(centre, _axisZ) / texel), slack);
                 cascade.PhaseX = Wrap(-cascade.FirstX(size), size);
                 cascade.PhaseY = Wrap(-cascade.FirstY(size), size);
                 FullRedraws++;
@@ -309,7 +320,7 @@ internal sealed class SunShadows
             var before = cascade.Box(size);
             cascade.CellX = cellX;
             cascade.CellY = cellY;
-            cascade.Centre = cascade.Anchor + (_axisX * (cellX * texel)) + (_axisY * (cellY * texel)) + (_axisZ * (cascade.CellZ * texel));
+            cascade.Centre = cascade.Anchor + (cascade.AxisX * (cellX * texel)) + (cascade.AxisY * (cellY * texel)) + (cascade.AxisZ * (cascade.CellZ * texel));
             var after = cascade.Box(size);
             if (after.X0 > before.X0)
             {
@@ -541,6 +552,19 @@ internal sealed class SunShadows
     }
 
     private static double Extent(double texel, int size) => texel * size * 0.5;
+
+    // Whether the sun, in direction, has left the axes a cached cascade was drawn with: the shared axes stepped, and,
+    // where its texel asks for a longer hold, the sun turned past that too.
+    private bool Turned(in ShadowCascade cascade, in ShadowSettings settings, double3 direction)
+    {
+        if (cascade.Basis == _basis)
+        {
+            return false;
+        }
+
+        var hold = settings.HoldDegrees(cascade.Texel);
+        return hold <= HoldDegrees || Dot(direction, cascade.AxisZ) < Math.Cos(hold * Math.PI / 180);
+    }
 
     private void Place(ref ShadowCascade cascade, double3 centre, double3 anchor, double texel, double cellZ, double slack)
     {

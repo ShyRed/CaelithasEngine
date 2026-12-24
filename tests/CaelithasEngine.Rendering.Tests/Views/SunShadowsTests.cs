@@ -146,15 +146,19 @@ public sealed class SunShadowsTests
     // there, drawn since that cell last changed, and the receivers' taps address that texel, held inside the box at its
     // edges. Scrolls, whole redraws, the rolling band and Invalidate all feed it; a Frame never recorded redraws whole.
     // Each rect is drawn as the shadows pass draws it: its pieces in the layer, each through its quadrant's viewport.
-    [Fact]
-    public void A_cached_cascade_holds_every_cell_where_its_wrap_puts_it_while_the_camera_walks()
+    // With a sun step, a cascade scrolls and redraws rects on axes the nearest one has already left.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(0.25)]
+    public void A_cached_cascade_holds_every_cell_where_its_wrap_puts_it_while_the_camera_walks(double sunStep)
     {
+        var heldAxes = 0;
         var steps = Gen.Select(Gen.Double[-1, 1].Array[3], Gen.Int[0, 99], Gen.Double[0, 1], (step, kind, size) => (Step: new double3(step[0], step[1], step[2]), Kind: kind, Size: size));
         Gen.Select(Poses, steps.Array[40]).Sample(
             sample =>
             {
                 var (pose, walk) = sample;
-                var settings = new ShadowSettings(3, 64, 100, 1, 3);
+                var settings = new ShadowSettings(3, 64, 100, 1, 3, sunStep);
                 var size = settings.Size;
                 var sun = new SunShadows();
                 var layers = new (long X, long Y, int Version)[settings.Cascades, size * size];
@@ -209,6 +213,11 @@ public sealed class SunShadowsTests
 
                         ref readonly var cascade = ref sun[c];
                         var update = sun.Update(c);
+                        if (cascade.Basis != sun[0].Basis)
+                        {
+                            Interlocked.Increment(ref heldAxes);
+                        }
+
                         if (update.Full)
                         {
                             Draw(c, cascade, cascade.Box(size));
@@ -311,20 +320,26 @@ public sealed class SunShadowsTests
                 }
             },
             iter: 300);
+        Assert.Equal(sunStep > 0, heldAxes > 0);
     }
 
     // The sun turning less than SunShadows.HoldDegrees keeps every cached cascade's grid; past it, each redraws whole,
-    // one a Frame, and meanwhile the others wait. Moving away from the sun past a cascade's slack redraws it whole too.
-    [Fact]
-    public void A_cached_cascade_redraws_whole_only_when_the_sun_turns_past_its_threshold_or_its_held_depth_runs_out()
+    // one a Frame, and meanwhile the others wait. On Low only the nearer one does: the far one, whose texels are coarser,
+    // waits until the sun has turned past its own hold. Moving away from the sun past a cascade's slack redraws it whole
+    // too. pastFirst, pastLongest: how many redraw once the sun is past 0.05°, and then past the longest hold.
+    [Theory]
+    [InlineData(ShadowQuality.High, 3, 0)]
+    [InlineData(ShadowQuality.Low, 1, 2)]
+    public void A_cached_cascade_redraws_whole_only_when_the_sun_turns_past_its_threshold_or_its_held_depth_runs_out(ShadowQuality quality, int pastFirst, int pastLongest)
     {
+        var settings = ShadowSettings.Of(quality, software: false);
         Poses.Sample(
             pose =>
             {
                 var sun = new SunShadows();
-                var view = Prepare(sun, pose.Camera, pose.Turn, pose.Sun);
+                var view = Prepare(sun, pose.Camera, pose.Turn, pose.Sun, settings);
                 sun.TakeFullRedraws();
-                var cached = High.Cascades - 1;
+                var cached = settings.Cascades - 1;
 
                 var axis = Normalize(Cross(pose.Sun, Normalize(pose.Step + new double3(0.3, 0.1, 1e-3))));
                 var within = Turn(pose.Sun, axis, (SunShadows.HoldDegrees * 0.8) * Math.PI / 180);
@@ -335,15 +350,9 @@ public sealed class SunShadowsTests
 
                 Assert.Equal(0, sun.TakeFullRedraws());
 
-                var past = Turn(pose.Sun, axis, (SunShadows.HoldDegrees * 1.25) * Math.PI / 180);
-                for (var f = 0; f < cached; f++)
-                {
-                    Step(sun, view, past);
-                    Assert.Equal(1, sun.TakeFullRedraws());
-                }
-
-                Step(sun, view, past);
-                Assert.Equal(0, sun.TakeFullRedraws());
+                Redraws(Turn(pose.Sun, axis, (SunShadows.HoldDegrees * 1.25) * Math.PI / 180), pastFirst);
+                var past = Turn(pose.Sun, axis, (settings.HoldDegrees(sun[cached].Texel) * 1.25) * Math.PI / 180);
+                Redraws(past, pastLongest);
 
                 // Straight away from the sun, so only the held depth moves: by half the least slack, then past it. Each
                 // cascade whose slack that walk passes redraws whole, one a Frame.
@@ -353,7 +362,7 @@ public sealed class SunShadowsTests
                 Assert.Equal(0, sun.TakeFullRedraws());
                 var walk = SunShadows.LeastSlack * 1.6;
                 var expected = 0;
-                for (var c = 1; c < High.Cascades; c++)
+                for (var c = 1; c < settings.Cascades; c++)
                 {
                     Assert.True(sun[c].Slack >= SunShadows.LeastSlack);
                     expected += walk > sun[c].Slack + sun[c].Texel ? 1 : 0;
@@ -372,14 +381,23 @@ public sealed class SunShadowsTests
 
                 Assert.Equal(expected, total);
 
+                void Redraws(double3 toLight, int count)
+                {
+                    for (var f = 0; f < cached + 1; f++)
+                    {
+                        Step(sun, view, toLight);
+                        Assert.Equal(f < count ? 1 : 0, sun.TakeFullRedraws());
+                    }
+                }
+
                 CameraView Moved(double3 by) => new(new Camera { Position = new UniversePosition(Frame, pose.Camera + by), Orientation = pose.Turn }, 16.0 / 9);
             },
             iter: 500);
 
-        static void Step(SunShadows sun, in CameraView view, double3 toLight)
+        void Step(SunShadows sun, in CameraView view, double3 toLight)
         {
             var (tanX, tanY) = Tangents(view);
-            sun.Prepare(High, view, tanX, tanY, toLight, anchor: default);
+            sun.Prepare(settings, view, tanX, tanY, toLight, anchor: default);
             sun.Finish();
             sun.Recorded();
         }
@@ -472,14 +490,16 @@ public sealed class SunShadowsTests
     }
 
     // Every cascade drawn: the cached ones take one whole redraw a Frame, so the same pose is prepared until each has.
-    private static CameraView Prepare(SunShadows sun, double3 position, doubleQuat turn, double3 toLight)
+    private static CameraView Prepare(SunShadows sun, double3 position, doubleQuat turn, double3 toLight) => Prepare(sun, position, turn, toLight, High);
+
+    private static CameraView Prepare(SunShadows sun, double3 position, doubleQuat turn, double3 toLight, in ShadowSettings settings)
     {
         var camera = new Camera { Position = new UniversePosition(Frame, position), Orientation = turn };
         var view = new CameraView(camera, 16.0 / 9);
         var (tanX, tanY) = Tangents(view);
-        for (var f = 0; f < High.Cascades; f++)
+        for (var f = 0; f < settings.Cascades; f++)
         {
-            sun.Prepare(High, view, tanX, tanY, toLight, anchor: default);
+            sun.Prepare(settings, view, tanX, tanY, toLight, anchor: default);
             sun.Finish();
             sun.Recorded();
         }
