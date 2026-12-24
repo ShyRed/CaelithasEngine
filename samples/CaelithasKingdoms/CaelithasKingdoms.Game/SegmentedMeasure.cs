@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Rendering;
 using Microsoft.Extensions.Logging;
@@ -161,10 +162,10 @@ internal sealed class SegmentedMeasure : IScriptedStep
     // starts from a fresh placement, not from what the run before it streamed along the path.
     private bool PlaceDifferentForests()
     {
-        var first = QualityLevel.Of(SegmentSettings.Over(_graphics!, _rendering!, _runs[0].Segment.Settings).Graphics);
+        var first = QualityLevel.Of(SegmentSettings.Over(_graphics!, _rendering!, _runs[0].Segment.Settings, _scene.RunSettings).Graphics);
         foreach (var run in _runs)
         {
-            if (!first.PlacesSameForest(QualityLevel.Of(SegmentSettings.Over(_graphics!, _rendering!, run.Segment.Settings).Graphics)))
+            if (!first.PlacesSameForest(QualityLevel.Of(SegmentSettings.Over(_graphics!, _rendering!, run.Segment.Settings, _scene.RunSettings).Graphics)))
             {
                 return true;
             }
@@ -176,7 +177,7 @@ internal sealed class SegmentedMeasure : IScriptedStep
     // The run's settings over the player's, and back to the mark, held.
     private void Switch(SegmentRun run)
     {
-        var (graphics, rendering) = SegmentSettings.Over(_graphics!, _rendering!, run.Segment.Settings);
+        var (graphics, rendering) = SegmentSettings.Over(_graphics!, _rendering!, run.Segment.Settings, _scene.RunSettings);
         var renderer = _game.Rendering;
         _switched = true;
         _scene.Graphics.Value = graphics;
@@ -409,15 +410,8 @@ internal sealed record MeasureSegment(string Name, KeyValuePair<string, string>[
         MeasureLength? length = null;
         var feet = true;
         double? pace = null;
-        foreach (var pair in colon < 0 ? Array.Empty<string>() : value[(colon + 1)..].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        foreach (var (key, text) in SegmentSettings.Pairs("--measure-segment", colon < 0 ? "" : value[(colon + 1)..], Example))
         {
-            var equals = pair.IndexOf('=', StringComparison.Ordinal);
-            if (equals <= 0 || equals == pair.Length - 1)
-            {
-                throw new ArgumentException($"--measure-segment's settings are Key=Value, such as {Example}, not '{pair}'.", nameof(value));
-            }
-
-            var (key, text) = (pair[..equals], pair[(equals + 1)..]);
             if (key == "Length")
             {
                 length = MeasureLength.Parse("--measure-segment's Length", text);
@@ -563,17 +557,40 @@ internal static class SegmentSettings
     private const string RenderingPrefix = "Rendering.";
 
     // What the game draws with when a segment sets these over the player's settings: its KingdomsGraphics, and the
-    // renderer's settings with the Quality's applied (QualityLevel), except those the segment names for the renderer.
+    // renderer's settings with the Quality's applied (QualityLevel), except those the whole run (--settings) or, over
+    // it, the segment names for the renderer.
     public static (KingdomsGraphics Graphics, RenderingSettings Rendering) Over(
-        KingdomsGraphics graphics, RenderingSettings rendering, KeyValuePair<string, string>[] settings)
+        KingdomsGraphics graphics, RenderingSettings rendering, KeyValuePair<string, string>[] settings, RunSettings? run = null, string flag = "--measure-segment")
     {
-        var (segmentGraphics, segmentRendering) = Apply(graphics, rendering, settings);
+        var (segmentGraphics, segmentRendering) = Named(graphics, rendering, settings, flag);
         var drawn = QualityLevel.Of(segmentGraphics).Apply(segmentRendering);
-        return (segmentGraphics, ReferenceEquals(segmentRendering, rendering) ? drawn : Apply(segmentGraphics, drawn, settings, renderingOnly: true).Rendering);
+        return (segmentGraphics, Named(segmentGraphics, run?.Over(drawn) ?? drawn, settings, flag).Rendering);
     }
 
-    private static (KingdomsGraphics Graphics, RenderingSettings Rendering) Apply(
-        KingdomsGraphics graphics, RenderingSettings rendering, KeyValuePair<string, string>[] settings, bool renderingOnly = false)
+    // The Key=Value pairs of a flag's value, separated by commas.
+    public static List<KeyValuePair<string, string>> Pairs(string flag, string value, string example)
+    {
+        var pairs = new List<KeyValuePair<string, string>>();
+        foreach (var pair in value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var equals = pair.IndexOf('=', StringComparison.Ordinal);
+            if (equals <= 0 || equals == pair.Length - 1)
+            {
+                throw new ArgumentException($"{flag}'s settings are Key=Value, such as {example}, not '{pair}'.", nameof(value));
+            }
+
+            pairs.Add(new(pair[..equals], pair[(equals + 1)..]));
+        }
+
+        return pairs;
+    }
+
+    public static string Text(KeyValuePair<string, string>[] settings) =>
+        string.Join(',', settings.Select(static setting => $"{setting.Key}={setting.Value}"));
+
+    // The settings named, over these records and nothing else: no Quality is applied.
+    public static (KingdomsGraphics Graphics, RenderingSettings Rendering) Named(
+        KingdomsGraphics graphics, RenderingSettings rendering, KeyValuePair<string, string>[] settings, string flag)
     {
         if (settings.Length == 0)
         {
@@ -590,17 +607,12 @@ internal static class SegmentSettings
             if (!target.ContainsKey(key))
             {
                 throw new ArgumentException(
-                    $"--measure-segment's '{name}' is neither a KingdomsGraphics nor a RenderingSettings setting; use the settings file's names, such as Quality or Upscaler.",
+                    $"{flag}'s '{name}' is neither a KingdomsGraphics nor a RenderingSettings setting; use the settings file's names, such as Quality or Upscaler.",
                     nameof(settings));
             }
 
-            if (renderingOnly && target != renderingJson)
-            {
-                continue;
-            }
-
             renderingChanged |= target == renderingJson;
-            target[key] = Value(value);
+            target[key] = Value(value, target == renderingJson ? MeasureJson.Default.RenderingSettings : MeasureJson.Default.KingdomsGraphics, key);
         }
 
         try
@@ -611,19 +623,32 @@ internal static class SegmentSettings
         }
         catch (JsonException exception)
         {
-            throw new ArgumentException($"--measure-segment's settings don't fit the settings file: {exception.Message}", nameof(settings), exception);
+            throw new ArgumentException($"{flag}'s settings {Text(settings)} don't fit the settings file: {exception.Message}", nameof(settings), exception);
         }
     }
 
-    // A number, true, false or null as JSON; anything else as a string, such as High or fsr.
-    private static JsonValue? Value(string text) =>
-        text is "true" or "false" ? JsonValue.Create(text == "true")
-        : text == "null" ? null
-        : double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) ? JsonValue.Create(number)
-        : JsonValue.Create(text);
+    // A number, true, false or null as JSON; anything else as a string, such as High or fsr, and so is every value of a
+    // string or an enum: Device=5090 is part of a name, and Quality=7 no Quality.
+    private static JsonValue? Value(string text, JsonTypeInfo type, string key)
+    {
+        if (text == "null")
+        {
+            return null;
+        }
+
+        var property = type.Properties.First(property => property.Name == key).PropertyType;
+        if (property == typeof(string) || (Nullable.GetUnderlyingType(property) ?? property).IsEnum)
+        {
+            return JsonValue.Create(text);
+        }
+
+        return text is "true" or "false" ? JsonValue.Create(text == "true")
+            : double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) && double.IsFinite(number) ? JsonValue.Create(number)
+            : JsonValue.Create(text);
+    }
 }
 
-// Source-generated JSON for the segments' settings, trim and AOT safe.
+// Source-generated JSON for the segments' and the run's settings, trim and AOT safe.
 [JsonSerializable(typeof(KingdomsGraphics))]
 [JsonSerializable(typeof(RenderingSettings))]
 internal sealed partial class MeasureJson : JsonSerializerContext;

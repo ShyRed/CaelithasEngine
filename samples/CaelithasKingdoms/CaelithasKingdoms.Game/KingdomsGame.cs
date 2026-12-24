@@ -11,7 +11,7 @@ namespace CaelithasKingdoms.Game;
 public static class KingdomsGame
 {
     /// <summary>Builds the game: its window, the engine's game defaults, the morning Play starts and the main menu, which shows after the splash.</summary>
-    /// <param name="args">The command line, which may hold a Scripted Run.</param>
+    /// <param name="args">The command line, which may hold a Scripted Run and, as <c>--settings Quality=Low</c>, settings for this run alone: they win over the settings file's, which is then never written.</param>
     /// <param name="configure">
     /// Runs last before <c>Build()</c>, so it can replace a Feature or the settings file; tests use it for an in-memory
     /// settings store and their own asset folders.
@@ -24,7 +24,8 @@ public static class KingdomsGame
     /// </example>
     public static EngineApp Build(string[] args, Action<EngineAppBuilder>? configure = null)
     {
-        var dawn = new DawnFeature();
+        var run = RunSettings.Parse(args);
+        var dawn = new DawnFeature(run);
         var builder = EngineApp.CreateBuilder(args)
             .SettingsFile(FileSettingsStore.DefaultPath(KingdomsInfo.Title))
             .UseClient(KingdomsActions.OnFoot)
@@ -34,6 +35,11 @@ public static class KingdomsGame
             // FSR 3.1, which RenderingSettings.Upscaler "fsr" picks in place of TAA's own upscale.
             .UseFsr();
         configure?.Invoke(builder);
+        if (run.IsSet && builder.SettingsStore is { } store)
+        {
+            builder.SettingsStore = new ReadOnlySettingsStore(store);
+        }
+
         var app = builder.Build();
         var scene = dawn.Scene!;
         scene.Menu = new MainMenuScreen(app.Context, scene);
