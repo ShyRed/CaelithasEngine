@@ -28,6 +28,9 @@ internal readonly record struct ShadowSettings(
     // The caster SunStep speaks of, metres up the light from what it shades: a 20 m tree's top under a sun 30° up.
     public const double StepReach = 40;
 
+    // The longest hold SunStep asks for, in degrees: the shadow of a ridge 500 m up the light then steps 2.2 m.
+    public const double MostHoldDegrees = 0.25;
+
     // The Detail Level a caster draws in when nothing nearer is asked for: the mesh's last, clamped in the cull.
     public const int LastLevel = 3;
 
@@ -38,7 +41,7 @@ internal readonly record struct ShadowSettings(
         {
             ShadowQuality.Off => default,
             ShadowQuality.Minimal => new ShadowSettings(1, 512, 100, 1, LastLevel),
-            ShadowQuality.Low => new ShadowSettings(3, 1024, 250, 1, LastLevel, SunStep: 0.25, PlainImpostors: true, StillNear: true),
+            ShadowQuality.Low => new ShadowSettings(3, 1024, 250, 1, LastLevel, SunStep: 0.5, PlainImpostors: true, StillNear: true),
             ShadowQuality.Medium => new ShadowSettings(4, 2048, 1000, 2, LastLevel),
             _ => new ShadowSettings(4, 2048, 1000, 3, 2),
         };
@@ -48,7 +51,7 @@ internal readonly record struct ShadowSettings(
     public int FirstCached => StillNear ? 0 : 1;
 
     // How far the sun turns, in degrees, before a cached cascade with this texel, metres, follows it and redraws whole.
-    public double HoldDegrees(double texel) => Math.Max(SunShadows.HoldDegrees, SunStep * texel / StepReach * (180 / Math.PI));
+    public double HoldDegrees(double texel) => Math.Max(SunShadows.HoldDegrees, Math.Min(MostHoldDegrees, SunStep * texel / StepReach * (180 / Math.PI)));
 }
 
 // A run of shadow texels, half-open, in a cascade's absolute cells: X counts texels along the light's x axis from the
@@ -69,8 +72,8 @@ internal readonly record struct CellRect(long X0, long Y0, long X1, long Y1)
 
 // One cascade as it was last drawn: the receivers read it with the matrices it was drawn with, so a cascade that waits
 // a Frame still lines up. Its centre is a whole number of texels along each light axis from its frame's origin.
-// A cached cascade (every one past the first, and with ShadowSettings.StillNear that one too) is stored with wrap: absolute cell (x, y) lives at texel
-// ((x + PhaseX) mod size, (y + PhaseY) mod size) of its layer, so a scroll moves no texel. Its centre's cell along the
+// A cached cascade (every one past the first, and with ShadowSettings.StillNear that one too) is stored with wrap:
+// absolute cell (x, y) lives at texel ((x + PhaseX) mod size, (y + PhaseY) mod size) of its layer, so a scroll moves no texel. Its centre's cell along the
 // light is held, with Slack metres more reach away from the sun, until the camera drifts past that.
 internal struct ShadowCascade
 {
@@ -122,8 +125,8 @@ internal readonly record struct CascadeUpdate(bool Full, int First, int Count);
 // sun's direction until it turns 0.05°, so the grid stays put meanwhile; where the settings ask for it (SunStep), a
 // cached cascade with coarse texels keeps the axes it was drawn with for longer.
 //
-// Cascade 0 draws whole every Frame, unless its casters are still too (ShadowSettings.StillNear). Every other cascade is cached: its casters are still (the rest pose, caster
-// Levels, Impostors), so its layer keeps what was drawn and the camera's motion only scrolls it, through the wrap. Each
+// Cascade 0 draws whole every Frame, unless its casters are still too (ShadowSettings.StillNear). Every other
+// cascade is cached: its casters are still (the rest pose, Caster Levels, Impostors), so its layer keeps what was drawn and the camera's motion only scrolls it, through the wrap. Each
 // Frame it redraws only its dirty rects: the strips a scroll brings in, the bounds of whatever changed (Invalidate), and
 // a band of the rolling refresh. A cascade whose grid changed (the sun, its texel, the anchor, a jump of half its side,
 // its held depth, a reset or a Frame prepared but never recorded) redraws whole, one such a Frame; one waiting for its

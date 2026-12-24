@@ -359,13 +359,13 @@ public sealed class SunShadowsTests
     }
 
     // The sun turning less than SunShadows.HoldDegrees keeps every cached cascade's grid; past it, each redraws whole,
-    // one a Frame, and meanwhile the others wait. On Low, whose nearest cascade is cached too, the two nearer ones do: the far one, whose texels are coarser,
-    // waits until the sun has turned past its own hold. Moving away from the sun past a cascade's slack redraws it whole
+    // one a Frame, and meanwhile the others wait. On Low only the nearest one does, which is cached there too: the others,
+    // whose texels are coarser, wait until the sun has turned past their own holds. Moving away from the sun past a cascade's slack redraws it whole
     // too. pastFirst, pastLongest: how many redraw once the sun is past 0.05°, and then past the longest hold. Under a sun
     // that turns evenly, as the day's does, each cascade redraws once per its own hold.
     [Theory]
     [InlineData(ShadowQuality.High, 3, 0)]
-    [InlineData(ShadowQuality.Low, 2, 3)]
+    [InlineData(ShadowQuality.Low, 1, 3)]
     public void A_cached_cascade_redraws_whole_only_when_the_sun_turns_past_its_threshold_or_its_held_depth_runs_out(ShadowQuality quality, int pastFirst, int pastLongest)
     {
         var settings = ShadowSettings.Of(quality, software: false);
