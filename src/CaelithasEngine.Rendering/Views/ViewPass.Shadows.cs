@@ -16,7 +16,8 @@ namespace CaelithasEngine.Rendering.Views;
 // buckets with no fragment shader, its cut-outs with their coverage, its Impostors as cards turned to the sun, and the
 // terrain's Nodes the first View selected, in view or not (TerrainDraw.PrepareShadows).
 //
-// Cascade 0 draws whole every Frame, in the shadow mode, swaying. Every other cascade is cached (SunShadows): still
+// Cascade 0 draws whole every Frame, in the shadow mode, swaying, unless its casters stand still too
+// (ShadowSettings.StillNear). Every other cascade is cached (SunShadows): still
 // casters (Impostors, Caster Levels, last levels, the rest pose, terrain with its morph pinned) in a layer that wraps,
 // so a scroll moves no texel. It redraws only what InvalidateCasters and the scroll make dirty: the cached mode culls
 // the casters over its dirty rects, from the slices whose bounds reach them, and the pass clears the rects' pieces and
@@ -29,9 +30,6 @@ internal sealed unsafe partial class ViewPass
     private const float CasterSlopeBias = -1.5f;
 
     private readonly SunShadows _sun = new();
-    // Cascade 0 sways its casters with the wind, as the Views do; the cached ones keep the rest pose, and their receivers
-    // look a swaying point up where it rests (shadows.slang's SwayingCascades, docs/design/foliage.md).
-    internal const int SwayingCascades = 1;
 
     // The first cascade whose casters draw their ready Impostor instead of a mesh level.
     private const int ImpostorCascade = 2;
@@ -149,7 +147,7 @@ internal sealed unsafe partial class ViewPass
         var toCamera = _content.ToCamera(light.Frame == default ? camera.Frame : light.Frame, camera.Frame);
         var caster = _content.Atmosphere is { } atmosphere ? atmosphere.Lights(0).Caster : toCamera.ApplyDirection(light.Direction);
         _sun.Prepare(settings, camera, tanY * aspect, tanY, caster, toCamera.Apply(default));
-        if (settings.Cascades > 1)
+        if (settings.Cascades > settings.FirstCached)
         {
             InvalidateCasters(camera.Frame);
             _content.Terrain?.InvalidateShadows(_sun);
@@ -378,7 +376,7 @@ internal sealed unsafe partial class ViewPass
         for (var k = 0; k < _preparedCascades; k++)
         {
             var cascade = _cascadeOf[k];
-            if (!SunShadows.Cached(cascade))
+            if (!_sun.Cached(cascade))
             {
                 _cascadeSlices[k] = new int2(0, _scatterSlice);
                 continue;
@@ -421,7 +419,7 @@ internal sealed unsafe partial class ViewPass
                 continue;
             }
 
-            var mode = SunShadows.Cached(_cascadeOf[k]) ? (int)CullMode.Cached : (int)CullMode.Shadow;
+            var mode = _sun.Cached(_cascadeOf[k]) ? (int)CullMode.Cached : (int)CullMode.Shadow;
             if (mode != bound)
             {
                 bound = mode;
@@ -448,7 +446,7 @@ internal sealed unsafe partial class ViewPass
         var extent = (float)c.Extent(settings.Size);
         var level = cascade == 0 ? settings.NearLevel : ShadowSettings.LastLevel;
         var impostors = cascade >= ImpostorCascade ? 1u << 8 : 0u;
-        var cached = SunShadows.Cached(cascade);
+        var cached = _sun.Cached(cascade);
         return new CullPush
         {
             Instances = _pool.Address,
@@ -484,7 +482,7 @@ internal sealed unsafe partial class ViewPass
         {
             var cascade = _cascadeOf[k];
             _cascadeRectCount[k] = 0;
-            if (!SunShadows.Cached(cascade))
+            if (!_sun.Cached(cascade))
             {
                 continue;
             }
@@ -524,9 +522,9 @@ internal sealed unsafe partial class ViewPass
             Depth = _sun.DepthRow(cascade),
             Origin = new float4((float)offset.X, (float)offset.Y, (float)offset.Z, 0),
 
-            // The nearest cascade sways with the Views; the cached ones keep the rest pose, so the wind never redraws
-            // them, and their receivers undo their own sway.
-            Wind = cascade < SwayingCascades ? WindIn(camera.Frame) : default,
+            // A cascade drawn every Frame sways with the Views; the cached ones keep the rest pose, so the wind never
+            // redraws them, and their receivers undo their own sway (shadows.slang's sunLight, docs/design/foliage.md).
+            Wind = _sun.Cached(cascade) ? default : WindIn(camera.Frame),
             WindTime = _windTime,
         };
     }
@@ -560,7 +558,7 @@ internal sealed unsafe partial class ViewPass
         {
             var cullView = _culledViews + k;
             var cascade = _cascadeOf[k];
-            var whole = !SunShadows.Cached(cascade) || _sun.Update(cascade).Full;
+            var whole = !_sun.Cached(cascade) || _sun.Update(cascade).Full;
             var depth = new VkRenderingAttachmentInfo
             {
                 ImageView = maps.Layer(cascade),
@@ -620,7 +618,7 @@ internal sealed unsafe partial class ViewPass
 
                 // The box drawn where its columns and rows land in the layer: before the wrap from the offset on, past it
                 // a layer's side earlier. Cascade 0 and a whole redraw have offset 0.
-                var (ox, oy) = SunShadows.Cached(cascade) ? (c.OffsetX(size), c.OffsetY(size)) : (0, 0);
+                var (ox, oy) = _sun.Cached(cascade) ? (c.OffsetX(size), c.OffsetY(size)) : (0, 0);
                 var viewport = new VkViewport
                 {
                     X = ox - ((quadrant & 1) * size), Y = oy - ((quadrant >> 1) * size), Width = size, Height = size, MinDepth = 0, MaxDepth = 1,

@@ -13,8 +13,9 @@ struct ShadowCascade
     float4 rowY;
     float4 rowZ;
     float4 scales;       // x: 1 / half the map's side in metres; y: depth per metre; z: depth at the centre; w: the texel in metres
-    float4 offset;       // xy: where the box's first texel lives in its layer, in texels: 0 for cascade 0; a cached
-                         // cascade's layer wraps (SunShadows)
+    float4 offset;       // xy: where the box's first texel lives in its layer, in texels: a cached cascade's layer wraps
+                         // (SunShadows), any other's is 0; z: 1 where its casters sway in the wind, 0 where they keep the
+                         // rest pose
 };
 
 // The sun's shadows as a View's receivers read them (ShadowConstants); shadows.slang samples them.

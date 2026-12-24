@@ -100,9 +100,6 @@ float cascadeLight(ViewConstants* view, uint cascade, float3 p, float3 normal)
     return sum * (1.0 / 144.0);
 }
 
-// The cascades whose casters sway in the wind (ViewPass.SwayingCascades); the rest keep their casters' rest pose.
-static const uint SwayingCascades = 1;
-
 // The sun's light reaching a point in the View's axes, camera-relative, with its surface's geometric normal: 1 lit,
 // 0 in shadow. The first cascade whose box holds the point gives it; across that box's outer band it blends into the
 // next, or into lit where the next does not hold it, so the choice never shows as a seam. Past the last cascade, or
@@ -128,7 +125,7 @@ float sunLight(ViewConstants* view, float3 p, float3 sway, float3 normal)
         float here = 1.0;
         if (inside)
         {
-            here = cascadeLight(view, c, c < SwayingCascades ? p : p - sway, normal);
+            here = cascadeLight(view, c, p - (sway * (1.0 - view->shadow.cascades[c].offset.z)), normal);
         }
 
         if (found)

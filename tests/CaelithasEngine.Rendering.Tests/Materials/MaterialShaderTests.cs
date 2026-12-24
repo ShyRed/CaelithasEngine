@@ -59,8 +59,8 @@ public sealed partial class MaterialShaderTests : IDisposable
         Assert.Equal(Brdf.MinNoV, float.Parse(constants["MinNoV"], CultureInfo.InvariantCulture));
         Assert.Equal(Brdf.DfgSize, int.Parse(constants["DfgSize"], CultureInfo.InvariantCulture));
 
-        // FoliageWind mirrors wind.slang, and the cascades that sway are shadows.slang's.
-        var wind = Constants(Read("engine/shaders/wind.slang")).Concat(Constants(Read("engine/shaders/shadows.slang"))).ToDictionary();
+        // FoliageWind mirrors wind.slang.
+        var wind = Constants(Read("engine/shaders/wind.slang")).ToDictionary();
         float Float(string name) => float.Parse(wind[name], CultureInfo.InvariantCulture);
         Assert.Equal(FoliageWind.Period, Float("WindPeriod"));
         Assert.Equal(FoliageWind.MainBend, Float("WindMainBend"));
@@ -74,7 +74,6 @@ public sealed partial class MaterialShaderTests : IDisposable
         Assert.Equal(FoliageWind.BranchSmall, Float("WindBranchSmall"));
         Assert.Equal(FoliageWind.Bob, Float("WindBob"));
         Assert.Equal(FoliageWind.Leaf, Float("WindLeaf"));
-        Assert.Equal(ViewPass.SwayingCascades, int.Parse(wind["SwayingCascades"], CultureInfo.InvariantCulture));
     }
 
     // Every Shading Preset's model links into mesh.slang, so each preset's pipelines can be built.

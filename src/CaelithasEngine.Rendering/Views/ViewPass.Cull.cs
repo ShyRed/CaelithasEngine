@@ -167,7 +167,7 @@ internal sealed unsafe partial class ViewPass
         _sliceCount = sliceCount;
 
         // The cached cascades' slices follow the table: as many again each, at most.
-        var cached = Math.Max(0, _preparedCascades - 1);
+        var cached = Math.Max(0, _preparedCascades - _sun.Settings.FirstCached);
         if (_slices.Length < sliceCount + (cached * _scatterSlice))
         {
             Array.Resize(ref _slices, (sliceCount + (cached * _scatterSlice)) * 2);

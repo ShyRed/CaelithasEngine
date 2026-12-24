@@ -165,9 +165,10 @@ public sealed class SunShadowsTests
     // Each cascade drawn holds its slice of the frustum, so its centre follows the camera on its own axes. With a sun
     // step, a cascade scrolls and redraws rects on axes the nearest one has already left.
     [Theory]
-    [InlineData(0, 300)]
-    [InlineData(0.25, 60)]
-    public void A_cached_cascade_holds_every_cell_where_its_wrap_puts_it_while_the_camera_walks(double sunStep, int walks)
+    [InlineData(0, false, 300)]
+    [InlineData(0.25, false, 60)]
+    [InlineData(0.25, true, 60)]
+    public void A_cached_cascade_holds_every_cell_where_its_wrap_puts_it_while_the_camera_walks(double sunStep, bool stillNear, int walks)
     {
         var heldAxes = 0;
         var steps = Gen.Select(Gen.Double[-1, 1].Array[3], Gen.Int[0, 99], Gen.Double[0, 1], (step, kind, size) => (Step: new double3(step[0], step[1], step[2]), Kind: kind, Size: size));
@@ -175,13 +176,14 @@ public sealed class SunShadowsTests
             sample =>
             {
                 var (pose, walk) = sample;
-                var settings = new ShadowSettings(3, 64, 100, 1, 3, sunStep);
+                var settings = new ShadowSettings(3, 64, 100, 1, 3, sunStep, StillNear: stillNear);
                 Span<double> ends = stackalloc double[settings.Cascades + 1];
                 SunShadows.Splits(ShadowSettings.Near, settings.Far, ShadowSettings.Lambda, ends);
                 var size = settings.Size;
                 var sun = new SunShadows();
                 var layers = new (long X, long Y, int Version)[settings.Cascades, size * size];
                 var versions = new Dictionary<(int, long, long), int>();
+                var waited = new int[settings.Cascades];
                 var camera = pose.Camera;
                 var toLight = pose.Sun;
                 var (rects, checkedTexels) = (0, 0);
@@ -210,22 +212,27 @@ public sealed class SunShadowsTests
                     sun.Finish();
                     if (kind is >= 40 and < 45)
                     {
-                        // Prepared, never recorded: nothing is drawn, so nothing changes in the layers.
+                        // Prepared, never recorded: nothing is drawn, so nothing changes in the layers, and a turn is lost.
+                        Array.Clear(waited);
                         continue;
                     }
 
-                    for (var c = 1; c < settings.Cascades; c++)
+                    for (var c = settings.FirstCached; c < settings.Cascades; c++)
                     {
                         ref readonly var cascade = ref sun[c];
                         if (changed.Radius > 0 && cascade.Drawn)
                         {
                             Bump(c, cascade, changed.Centre - camera + view.Origin, changed.Radius);
                         }
+
+                        // Waiting for its whole redraw behind the others', it keeps what it drew, changes and all, until its turn.
+                        waited[c] = sun.Waits(c) ? waited[c] + 1 : 0;
+                        Assert.True(waited[c] < settings.Cascades - settings.FirstCached, $"Cascade {c} waited {waited[c]} Frames for its turn.");
                     }
 
                     foreach (var c in sun.Drawn)
                     {
-                        if (!SunShadows.Cached(c))
+                        if (!sun.Cached(c))
                         {
                             continue;
                         }
@@ -260,7 +267,7 @@ public sealed class SunShadowsTests
                         }
                     }
 
-                    for (var c = 1; c < settings.Cascades; c++)
+                    for (var c = settings.FirstCached; c < settings.Cascades; c++)
                     {
                         ref readonly var cascade = ref sun[c];
                         if (!cascade.Drawn)
@@ -276,7 +283,7 @@ public sealed class SunShadowsTests
                                 var (x, y) = (box.X0 + i, box.Y0 + j);
                                 var texel = Texel(cascade, x, y);
                                 var held = layers[c, texel];
-                                var version = versions.GetValueOrDefault((c, x, y));
+                                var version = waited[c] > 0 ? held.Version : versions.GetValueOrDefault((c, x, y));
                                 Assert.True(held == (x, y, version), $"Cascade {c}'s texel for cell ({x}, {y}) holds ({held.X}, {held.Y}) at version {held.Version}, not {version}.");
                                 checkedTexels++;
 
@@ -352,24 +359,25 @@ public sealed class SunShadowsTests
     }
 
     // The sun turning less than SunShadows.HoldDegrees keeps every cached cascade's grid; past it, each redraws whole,
-    // one a Frame, and meanwhile the others wait. On Low only the nearer one does: the far one, whose texels are coarser,
+    // one a Frame, and meanwhile the others wait. On Low, whose nearest cascade is cached too, the two nearer ones do: the far one, whose texels are coarser,
     // waits until the sun has turned past its own hold. Moving away from the sun past a cascade's slack redraws it whole
     // too. pastFirst, pastLongest: how many redraw once the sun is past 0.05°, and then past the longest hold. Under a sun
     // that turns evenly, as the day's does, each cascade redraws once per its own hold.
     [Theory]
     [InlineData(ShadowQuality.High, 3, 0)]
-    [InlineData(ShadowQuality.Low, 1, 2)]
+    [InlineData(ShadowQuality.Low, 2, 3)]
     public void A_cached_cascade_redraws_whole_only_when_the_sun_turns_past_its_threshold_or_its_held_depth_runs_out(ShadowQuality quality, int pastFirst, int pastLongest)
     {
         var settings = ShadowSettings.Of(quality, software: false);
-        Assert.Equal(quality == ShadowQuality.Low, settings.PlainImpostors);
+        Assert.Equal((quality == ShadowQuality.Low, quality == ShadowQuality.Low), (settings.PlainImpostors, settings.StillNear));
+        var (nearest, farthest) = (settings.FirstCached, settings.Cascades - 1);
         Poses.Sample(
             pose =>
             {
                 var sun = new SunShadows();
                 var view = Prepare(sun, pose.Camera, pose.Turn, pose.Sun, settings);
                 sun.TakeFullRedraws();
-                var cached = settings.Cascades - 1;
+                var cached = settings.Cascades - nearest;
 
                 var axis = Normalize(Cross(pose.Sun, Normalize(pose.Step + new double3(0.3, 0.1, 1e-3))));
                 var within = Turn(pose.Sun, axis, (SunShadows.HoldDegrees * 0.8) * Math.PI / 180);
@@ -381,27 +389,27 @@ public sealed class SunShadowsTests
                 Assert.Equal(0, sun.TakeFullRedraws());
 
                 Redraws(Turn(pose.Sun, axis, (SunShadows.HoldDegrees * 1.25) * Math.PI / 180), pastFirst);
-                var past = Turn(pose.Sun, axis, (settings.HoldDegrees(sun[cached].Texel) * 1.25) * Math.PI / 180);
+                var past = Turn(pose.Sun, axis, (settings.HoldDegrees(sun[farthest].Texel) * 1.25) * Math.PI / 180);
                 Redraws(past, pastLongest);
 
-                Assert.Equal(quality == ShadowQuality.Low, settings.HoldDegrees(sun[cached].Texel) > 0.15);
+                Assert.Equal(quality == ShadowQuality.Low, settings.HoldDegrees(sun[farthest].Texel) > 0.15);
                 const double Pace = 0.00275;
                 const int Frames = 300;
-                Span<int> redraws = stackalloc int[cached + 1];
+                Span<int> redraws = stackalloc int[settings.Cascades];
                 redraws.Clear();
-                var turned = settings.HoldDegrees(sun[cached].Texel) * 1.25;
+                var turned = settings.HoldDegrees(sun[farthest].Texel) * 1.25;
                 for (var f = 0; f < Frames; f++)
                 {
                     turned += Pace;
                     past = Turn(pose.Sun, axis, turned * Math.PI / 180);
                     Step(sun, view, past);
-                    for (var c = 1; c <= cached; c++)
+                    for (var c = nearest; c <= farthest; c++)
                     {
                         redraws[c] += sun.Update(c).Full ? 1 : 0;
                     }
                 }
 
-                for (var c = 1; c <= cached; c++)
+                for (var c = nearest; c <= farthest; c++)
                 {
                     // Up to a Frame past the hold, and cached - 1 more waiting for the others' turns.
                     var hold = settings.HoldDegrees(sun[c].Texel);
@@ -424,7 +432,7 @@ public sealed class SunShadowsTests
                 Assert.Equal(0, sun.TakeFullRedraws());
                 var walk = SunShadows.LeastSlack * 1.6;
                 var expected = 0;
-                for (var c = 1; c < settings.Cascades; c++)
+                for (var c = nearest; c < settings.Cascades; c++)
                 {
                     Assert.True(sun[c].Slack >= SunShadows.LeastSlack);
                     expected += walk > sun[c].Slack + sun[c].Texel ? 1 : 0;

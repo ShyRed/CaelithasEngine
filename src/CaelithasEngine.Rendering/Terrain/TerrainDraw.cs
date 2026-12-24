@@ -508,7 +508,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             var c = drawn[k];
             ref readonly var cascade = ref sun[c];
             var extent = cascade.Extent(size);
-            var cached = SunShadows.Cached(c);
+            var cached = sun.Cached(c);
             var whole = !cached || sun.Update(c).Full;
             var dirty = cached && !whole ? sun.Rects(c) : default;
             for (var r = 0; r < dirty.Length; r++)
