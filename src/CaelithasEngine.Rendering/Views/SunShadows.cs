@@ -10,8 +10,9 @@ namespace CaelithasEngine.Rendering.Views;
 // last reaches, the filter's taps per side (1: one 2 x 2 hardware compare; 2: Castaño's 3 x 3 in four taps; 3: his
 // 5 x 5 in nine), the Detail Level the nearest cascade's casters draw in (the rest draw the mesh's last), and how far
 // the shadow of a caster StepReach up the light may step, in texels of its cached cascade, before that cascade follows
-// the sun (HoldDegrees; 0: every cascade follows it each SunShadows.HoldDegrees).
-internal readonly record struct ShadowSettings(int Cascades, int Size, double Far, int Taps, int NearLevel, double SunStep = 0)
+// the sun (HoldDegrees; 0: every cascade follows it each SunShadows.HoldDegrees), and whether the far cascades' Impostors
+// cast by one sample of their nearest frame (impostor.slang's impostorPlainShadowFragment) or by all three, blended.
+internal readonly record struct ShadowSettings(int Cascades, int Size, double Far, int Taps, int NearLevel, double SunStep = 0, bool PlainImpostors = false)
 {
     // Where the first cascade starts, metres from the camera, and the practical split's weight of the logarithmic split.
     public const double Near = 0.5;
@@ -35,7 +36,7 @@ internal readonly record struct ShadowSettings(int Cascades, int Size, double Fa
         {
             ShadowQuality.Off => default,
             ShadowQuality.Minimal => new ShadowSettings(1, 512, 100, 1, LastLevel),
-            ShadowQuality.Low => new ShadowSettings(3, 1024, 200, 1, LastLevel, SunStep: 0.25),
+            ShadowQuality.Low => new ShadowSettings(3, 1024, 250, 1, LastLevel, SunStep: 0.25, PlainImpostors: true),
             ShadowQuality.Medium => new ShadowSettings(4, 2048, 1000, 2, LastLevel),
             _ => new ShadowSettings(4, 2048, 1000, 3, 2),
         };

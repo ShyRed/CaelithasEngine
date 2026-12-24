@@ -67,6 +67,6 @@ The Impostor's metalness and roughness are Level 0's factors weighted by index c
 - The Anime preset draws Impostors without outlines and has no Impostor golden.
 - The `Occlusion` channel is not baked; the request must ask for albedo with coverage and normal with depth.
 - Views: 2 to 255 a side, the atlas a power of two from 64 to 8192 texels, at least 4 texels a frame.
-- The Impostor casts no shadow yet (slice 20) and has no alpha-to-coverage path for MSAA.
+- The Impostor has no alpha-to-coverage path for MSAA. Its shadows are the far cascades' ([sun-shadows.md](sun-shadows.md#casters)).
 - The cull appends instances in no order, so the depth test rejects few hidden Impostor pixels before the fragment shader's nine samples: 100k cost 0.50 to 0.62 ms at 1440p against spike 1a's 0.5 ms bar, and spike 1a's own draw costs 0.58 ms unsorted against 0.30 ms front to back ([results](../plans/m3-results-forest.md#18-impostor-baking-and-drawing)). A coarse front-to-back order or a depth pre-pass is the next lever; the pre-pass is built (N1a), so an Impostor's frames are shaded once a pixel, though its pre-pass still samples them to test coverage.
 - Far proxies (one per Surface Chunk) are not built in M3; the results file gives the measurement behind that.

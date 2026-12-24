@@ -455,6 +455,56 @@ void impostorShadowFragment(CasterCard input)
     }
 }
 
+// What a far tree's plain shadow reads: where the card's point lies in the one frame nearest the sun's direction.
+struct PlainCasterCard
+{
+    float4 position : SV_Position;
+    float2 frameUv : FRAMEUV;                    // the point in the frame, 0 to 1 inside it
+    nointerpolation float3 cell : CELL;          // xy: the frame's corner in the atlas; z: its side there
+    nointerpolation uint material : MATERIAL;
+};
+
+// The card of impostorCasterVertex, with its point put on the nearest frame's plane here: an orthographic View's rays are
+// parallel, so that is linear across the card and a pixel needs no ray of its own.
+[shader("vertex")]
+PlainCasterCard impostorPlainCasterVertex(CardIn input, uint drawn : SV_VulkanInstanceID, uint draw : SV_DrawIndex)
+{
+    CardOut c = placedCard(input, drawn, draw);
+    bool first = c.weights.x >= max(c.weights.y, c.weights.z);
+    bool second = c.weights.y >= c.weights.z;
+    float3 d = first ? c.frame0 : (second ? c.frame1 : c.frame2);
+    float2 cell = first ? c.cells01.xy : (second ? c.cells01.zw : c.cell2);
+    float3 right;
+    float3 up;
+    frameBasis(d, right, up);
+    float3 ray = normalize(c.card - c.eye);
+    float3 p = c.eye - (ray * (dot(c.eye, d) / dot(ray, d)));
+    float cellScale = c.sphere.z / c.sphere.y;
+    PlainCasterCard o;
+    o.position = c.position;
+    o.frameUv = (float2(dot(p, right), -dot(p, up)) / (2.0 * c.sphere.w)) + 0.5;
+    o.cell = float3(cell * cellScale, cellScale);
+    o.material = c.material;
+    return o;
+}
+
+// impostorShadowFragment for a cheap shadow (ShadowSettings.PlainImpostors): one sample of one frame's coverage, cut at
+// one half, where that one blends three frames, each moved to its stored depth. On an AMD integrated GPU those reads
+// were most of what a far cascade's whole redraw cost.
+[shader("fragment")]
+void impostorPlainShadowFragment(PlainCasterCard input)
+{
+    uint slot = lowSlot(materials[input.material].baseColorNormal);
+    float2 at = input.cell.xy + (saturate(input.frameUv) * input.cell.z);
+    float2 dx = ddx(input.frameUv) * input.cell.z;
+    float2 dy = ddy(input.frameUv) * input.cell.z;
+    float coverage = sampleAtlas(slot, at, dx, dy).a;
+    if (coverage < 0.5 || any(input.frameUv != saturate(input.frameUv)))
+    {
+        discard;
+    }
+}
+
 // The motion of a card's pixel: of the surface the frames' blended depth puts on the pixel's ray, as the shading draw
 // places it for its shadow, placed by this Frame's pose and by the last one's.
 float2 cardMotion(PrepassCard input, float4 normalDepth)
