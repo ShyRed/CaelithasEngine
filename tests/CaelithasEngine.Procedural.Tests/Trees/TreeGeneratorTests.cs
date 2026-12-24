@@ -377,7 +377,7 @@ public sealed class TreeGeneratorTests
     [Theory]
     [MemberData(nameof(Species))]
     [InlineData("bush")]
-    public void Species_FixedSeeds_LimbsStartInsideTheirParentsTube(string species)
+    public void Species_FixedSeeds_LimbsStartInsideAnotherTube(string species)
     {
         var scratch = new GenScratch(Scratch);
         for (var seed = 1ul; seed <= 8; seed++)

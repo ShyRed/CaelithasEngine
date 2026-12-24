@@ -471,7 +471,8 @@ internal ref struct TreeMesher
 
     // Where a limb's first ring goes: its first node lies on its parent's axis, but a level that skips the parent's nodes
     // draws a tube that cuts across their bends, so the ring moves by as much as the tube's axis passes that node. A node
-    // the parent has a ring at moves only with that ring, so Level 0, which keeps every node, stays as it is.
+    // the parent has a ring at moves only with that ring, so a level that keeps every node, as Level 0 does unless its budget
+    // is tiny, stays as it is.
     private readonly Vector3 DrawnStart(in SkeletonDraft.Limb limb)
     {
         var start = _nodes[limb.First].Position;
@@ -480,7 +481,8 @@ internal ref struct TreeMesher
         var from = limb.Parent == 0 && _flare.On ? _trunkFrom : 0;
         var rings = _rings[limb.Parent];
 
-        // Under a flare the trunk's foot follows the axis itself.
+        // Below the trunk's own rings, the flare's lie on the axis and it is thick and nearly straight. A trunk of one ring, at a
+        // tiny budget, has no tube above the flare to follow but the one to its tip.
         if (at < from || rings < 2)
         {
             return start;
