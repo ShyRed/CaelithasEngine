@@ -85,7 +85,8 @@ Times are ms, p50 / p95.
 
 - **It fits its share:** the pass takes 0.097 ms p50, against the laptop's bar of about 0.24 ms (the RTX 5090's 0.05 ms share times the laptop's factor of 4.8). That matches the first cut's 0.097 / 0.137: the longer stride costs nothing measurable.
 - **The GPU Frame** grows about 0.3 ms p50 with contact shadows on against off: the pass, plus the shading's extra Load. The rounds are noisy, and main measured 10.82 ms in an earlier launch, so the spread between launches is about 0.2 ms.
-- **Deferred:** the RTX 5090 against its 0.05 ms share, and Low on the AMD integrated GPU, where GTAO is off and the depth window opens for contact shadows alone ([#221](https://github.com/ShyRed/CaelithasEngine/issues/221)).
+- **Deferred:** the RTX 5090 against its 0.05 ms share ([#221](https://github.com/ShyRed/CaelithasEngine/issues/221)).
+- **On the AMD integrated GPU (2026-12-24, e78be0ed):** standing at `edge` at Low, 1280 × 720 output, two rounds of 15 s. The `ContactShadows` part takes 0.27 / 0.27 and 0.37 / 0.39 ms. The GPU Frame is 46.8 / 73.6 and 49.4 / 76.3 ms with contact shadows, 46.2 / 73.2 and 48.8 / 75.6 without: 0.6 ms at p50. At `interior` the part takes 0.5 ms. More: [nature-results-igpu.md](nature-results-igpu.md).
 
 **Approval:**
 

@@ -4,6 +4,8 @@ Date: 2026-12-24. Read at `614f7912`. Question: what takes Low to 33.3 ms p95 at
 
 Tags as in [visual-foundation.md](visual-foundation.md): [V] read at the source or in our code, [S] a secondary source or search summary, [calc] our arithmetic, [A] our assessment. Every saving is an estimate.
 
+**Measured since:** [nature-results-igpu.md](../plans/nature-results-igpu.md) has the starting point and the levers that need no code. Where its figures differ from the estimates here, use those.
+
 ## In short
 
 - **The early draw is mostly terrain, not trees** [V, from the code]. Trees and shrubs are Foliage and draw later. So 12.2 ms at 360p is one terrain grid, and it is the first thing to thin.

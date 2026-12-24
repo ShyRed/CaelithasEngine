@@ -27,4 +27,4 @@ Test machines are the RTX 5090, the AMD integrated GPU (RDNA) and a laptop RTX 3
 
 | Quirk | Seen on | What is known | Guard | Links |
 | --- | --- | --- | --- | --- |
-| Transmittance table at 42 dB against its 80 dB floor | AMD Windows driver 26.11.2, RDNA 2 iGPU | The other four atmosphere tables pass. lavapipe and the RTX 5090 reach about 140 dB, so it is not float noise. It is suspected to be float controls or a precision loss in `exp`/`sqrt` or a large-radius ray-sphere intersection under AMD's compiler. The floor is not loosened. | `AtmosphereTests.The_GPU_tables_match_the_CPU_reference_within_a_PSNR_floor`, on an AMD GPU | #146 |
+| Transmittance table at 42 dB against its 80 dB floor | AMD Windows drivers 26.11.2 and 26.12.1, RDNA 2 iGPU | The other four atmosphere tables pass. lavapipe and the RTX 5090 reach about 140 dB, so it is not float noise. It is suspected to be float controls or a precision loss in `exp`/`sqrt` or a large-radius ray-sphere intersection under AMD's compiler. The floor is not loosened. | `AtmosphereTests.The_GPU_tables_match_the_CPU_reference_within_a_PSNR_floor`, on an AMD GPU | #146 |
