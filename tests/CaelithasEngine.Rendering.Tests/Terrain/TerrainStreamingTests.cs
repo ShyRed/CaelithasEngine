@@ -209,8 +209,10 @@ public sealed class TerrainStreamingTests
         var deepest = int.MaxValue;
         using var trail = new FailureTrail(pool);
 
-        // Two places on opposite sides of the body, visited in turn: each needs most of the pool.
-        foreach (var direction in (double3[])[new(0.3, 0.8, 0.5), new(-0.6, -0.1, 0.7), new(0.3, 0.8, 0.5)])
+        // Three places far apart, visited in turn, then the first again. Each needs about two thirds of the pool, coarse
+        // Nodes that others need too among them: two places need 86 slots together, three 114 (issue 281).
+        var needed = new HashSet<NodeId>();
+        foreach (var direction in (double3[])[new(0.3, 0.8, 0.5), new(-0.6, -0.1, 0.7), new(0.2, -0.7, -0.6), new(0.3, 0.8, 0.5)])
         {
             var eye = Eye(direction, altitude: 800, pitch: -0.3);
             var settled = 0;
@@ -263,6 +265,7 @@ public sealed class TerrainStreamingTests
                         var finest = weigh.FinestLevel(surface);
                         deepest = Math.Min(deepest, finest);
                         Assert.Equal(finest, drawn.Max(n => n.Node.Level));
+                        needed.UnionWith(uploads.Slots.Values.Where(streamer.InUse));
                     }
 
                     return settled == 3;
@@ -270,7 +273,10 @@ public sealed class TerrainStreamingTests
                 "streaming to settle at " + direction);
         }
 
-        Assert.True(streamer.Stats.Evicted > 0, $"Two far apart places should not fit 100 slots: {streamer.Stats}, {frame} Frames.");
+        // All of these were resident at some time, so more of them than slots means evictions, however the builds were
+        // timed. Nodes left over from finer selections evict earlier, but how many of them get built is up to the threads.
+        Assert.True(needed.Count > options.PoolSlots, $"The places need only {needed.Count} Nodes together, which fit the pool.");
+        Assert.True(streamer.Stats.Evicted > 0, $"{needed.Count} Nodes took turns in 100 slots without an eviction: {streamer.Stats}, {frame} Frames.");
         Assert.Equal(streamer.Stats.Evicted, evictions);
         // 100 slots hold only a few levels' rings: most of the scaling, up to eight-fold, goes into shedding levels.
         Assert.InRange(streamer.Stats.PixelError, options.PixelError * 1.05, options.PixelError * 8);
