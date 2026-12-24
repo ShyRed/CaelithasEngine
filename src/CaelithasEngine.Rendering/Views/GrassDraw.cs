@@ -188,6 +188,14 @@ internal sealed unsafe class GrassDraw : IDisposable
     private readonly VkFormat _depthFormat;
     private VkSampleCountFlags _samples = VkSampleCountFlags._1Bit;
     private readonly Buffer _indices;
+
+    // Where in _indices the indices start, so that their device address leaves IndexPlace over a multiple of 256. The
+    // blades' draws reread these few indices for every instance, and an RTX 3070 takes up to a fifth longer over the
+    // pre-pass's at some addresses, whichever other buffers happened to put them there (#366,
+    // docs/design/gpu-workarounds.md).
+    private readonly int _indexStart;
+    private const int IndexPeriod = 256;
+    private const ulong IndexPlace = 176;
     private readonly Slice[] _slices = new Slice[Slots];
     private readonly Stack<Slice> _free = new();
     private readonly List<Slice> _uploading = [];
@@ -275,9 +283,10 @@ internal sealed unsafe class GrassDraw : IDisposable
             CreateDrawPipelines(cache);
 
             ushort[] indices = [.. BladeIndices(7), .. BladeIndices(3), .. CardIndices];
-            _indices = CreateBuffer(indices.Length * sizeof(ushort), host: true, VkBufferUsageFlags.IndexBufferBit);
-            MemoryMarshal.AsBytes(indices.AsSpan()).CopyTo(new Span<byte>(_indices.Mapped, indices.Length * sizeof(ushort)));
-            GpuDevice.Check(gpu.Allocator.FlushAllocation(_indices.Memory, default, (Brutal.ByteSize)(indices.Length * sizeof(ushort))), "vmaFlushAllocation");
+            _indices = CreateBuffer((indices.Length * sizeof(ushort)) + IndexPeriod, host: true, VkBufferUsageFlags.IndexBufferBit);
+            _indexStart = (int)((IndexPlace - _indices.Address) % IndexPeriod);
+            MemoryMarshal.AsBytes(indices.AsSpan()).CopyTo(new Span<byte>(_indices.Mapped + _indexStart, indices.Length * sizeof(ushort)));
+            GpuDevice.Check(gpu.Allocator.FlushAllocation(_indices.Memory, default, (Brutal.ByteSize)_indices.Bytes), "vmaFlushAllocation");
 
             for (var i = Slots - 1; i >= 0; i--)
             {
@@ -654,7 +663,7 @@ internal sealed unsafe class GrassDraw : IDisposable
         table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _pipelines[(preset.Index * 2) + (prepass ? 1 : 0)]);
         table.vkCmdPushConstants.Invoke(commands, _layout, AllStages, 0, sizeof(Push), &push);
 
-        table.vkCmdBindIndexBuffer.Invoke(commands, _indices.Handle, default, VkIndexType.UInt16);
+        table.vkCmdBindIndexBuffer.Invoke(commands, _indices.Handle, (Brutal.ByteSize64)(ulong)_indexStart, VkIndexType.UInt16);
         DrawPair(commands, frame, view, 8, 5);
 
         // The cards: the stemmed heads' command (counts 19 to 23) and the quads' (25 to 29), six words apart, in one
