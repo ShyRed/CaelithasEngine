@@ -75,8 +75,9 @@ ms, GPU Frame p50 / p95 / p99 / max, 10 s windows in one launch, two rounds that
 | `edge`, walking | 35.4 / 37.7 / 39.8 / 50.8 | **28.6 / 30.8 / 33.0 / 40.8** | 9.8 + 1.9 → 3.5 + 1.5 |
 | `interior` | 53.3 / 56.5 / 58.4 / 58.7 | **38.4 / 41.6 / 43.4 / 44.3** | 18.4 + 11.1 → 8.9 + 5.9 |
 | `close` | 56.0 / 59.8 / 61.8 / 62.2 | **40.5 / 44.0 / 46.2 / 46.4** | 19.8 + 11.6 → 9.7 + 6.2 |
+| `meadow`, one round | 21.3 / 21.6 / 22.0 / 23.5 | 21.3 / 21.6 / 22.2 / 23.4 | none in view |
 
-**`edge` meets the target now,** 33.3 ms p95, standing and walking; `interior` misses it by 8 ms and `close` by 11. `coast` and `meadow` met it before this slice, at 16.0 / 16.2 / 16.5 / 17.0 and 21.3 / 21.6 / 22.1 / 23.4, and were not measured again. What is left of `interior`'s 38.4 ms: foliage 14.8, ground 6.8, shadows 5.3, TAA 4.7, grass 1.1. TAA's cheaper history filter is the next lever by the estimates ([nature-igpu-levers.md](../research/nature-igpu-levers.md#2-the-levers), 7).
+**`edge` meets the target now,** 33.3 ms p95, standing and walking; `interior` misses it by 8 ms and `close` by 11. `meadow` met it before and is unchanged, and so did `coast`, at 16.0 / 16.2 / 16.5 / 17.0, which was not measured again. What is left of `interior`'s 38.4 ms: foliage 14.8, ground 6.8, shadows 5.3, TAA 4.7, grass 1.1. TAA's cheaper history filter is the next lever by the estimates ([nature-igpu-levers.md](../research/nature-igpu-levers.md#2-the-levers), 7).
 
 **What each lever gave** in the probe, p50 against today (33.8 ms at `edge`, 53.2 at `interior`), 6 s windows:
 
@@ -97,7 +98,8 @@ ms, GPU Frame p50 / p95 / p99 / max, 10 s windows in one launch, two rounds that
 
 - **Near trees keep Level 0** and look as before. Behind them the leaves are fewer, larger and darker, and the thinnest branches go.
 - **Level 3 takes over a little sooner than in the version chosen,** at 0.28 of the View's height before `DetailBias` instead of 0.25, as one bias moves every switch. At `close` that puts one tree in mid-fade. Bushes and rocks switch sooner too; in the stills no difference was seen.
-- **Turning is rougher at the forest's edge.** The second difference between Frames there has a mean of 11.44 against 10.76 to 10.79 and a 99.9th percentile of 126 against 107 to 109 (four launches of today, two of this). Plain Impostors alone give 10.98 and 108, so the sooner switches do most of it. Nothing jumps: the strongest spots are lone trunks, which as Impostors stand brighter and wider before the dark forest than Level 3's. Walking there is as smooth as before (0.677 against 0.674).
+- **Turning is rougher at the forest's edge.** The second difference between Frames there has a mean of 11.44 against 10.76 to 10.79 and a 99.9th percentile of 126 against 107 to 109 (four launches of today, two of this). Plain Impostors alone give 10.98 and 108, so the sooner switches do most of it. Nothing jumps: the strongest spots are lone sunlit trunks, one of which stands brighter and wider before the dark forest as an Impostor than as Level 3. Walking there is as smooth as before (0.677 against 0.674).
+- **Two shaded trees at `edge` lose the trunk below their crown,** as their Impostors do not show it where Level 3 did. The version chosen had this too. Why is not known ([#417](https://github.com/ShyRed/CaelithasEngine/issues/417)).
 - **Shadows are the same:** Low's cascades cast each mesh's last level, its Caster Level or its Impostor, whatever the switches.
 - **A loose piece of branch** can show on a birch: some limbs start beside their parent in every level but 0 ([#415](https://github.com/ShyRed/CaelithasEngine/issues/415)).
 
