@@ -255,7 +255,7 @@ internal sealed class Crossings
         var longest = 0.0;
         foreach (var entry in entries)
         {
-            for (var k = entry; next[k] == -2; k = toward[k])
+            for (var k = entry; k >= 0 && next[k] == -2; k = toward[k])
             {
                 next[k] = toward[k] < 0 ? -1 : Ground.FineOf(coarse, toward[k] % Ratio, toward[k] / Ratio);
             }
