@@ -173,6 +173,7 @@ public sealed partial class EngineApp : IDisposable
             BoostedThreads = boostedThreads,
             GroundThreads = groundThreads,
             Priority = builder.Workers.Priority,
+            Time = builder.Time,
         });
 
         var loggerFactory = LoggerFactory.Create(logging =>

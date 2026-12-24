@@ -15,7 +15,7 @@ namespace CaelithasEngine.Core.Tests.Generation;
 /// </summary>
 // Serial: holds an allocation test (docs/design/testing-and-ci.md). The cache folder is a real temporary one.
 [Collection(SerialTests.Name)]
-public sealed class GenerationSchedulerTests : IDisposable
+public sealed partial class GenerationSchedulerTests : IDisposable
 {
     private static readonly GenerationOptions OneThread = new() { Threads = 1, Priority = ThreadPriority.Normal, ScratchBytes = 4096 };
 
@@ -442,6 +442,10 @@ public sealed class GenerationSchedulerTests : IDisposable
         public List<int> Seeds { get; } = [];
 
         public List<byte[]> Outputs { get; } = [];
+
+        public List<GenerationRun> Runs { get; } = [];
+
+        public void Ran(UInt128 key, in GenerationRun run) => Runs.Add(run);
 
         public void Integrate(UInt128 key, in BytesRecipe recipe, byte[] output)
         {

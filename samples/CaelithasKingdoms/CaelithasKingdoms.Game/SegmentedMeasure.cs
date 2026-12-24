@@ -195,6 +195,7 @@ internal sealed class SegmentedMeasure : IScriptedStep
         renderer.Timings.MeasureViewParts = true;
 
         _scene.PressesGrass = run.Segment.Feet;
+        _scene.Pace = run.Segment.Pace;
         _scene.ReturnTo(_mark);
         _scene.IsWalkHeld = true;
         _scene.IsHeld = true;
@@ -248,6 +249,7 @@ internal sealed class SegmentedMeasure : IScriptedStep
     {
         _sensors.Stop();
         _scene.PressesGrass = true;
+        _scene.Pace = null;
         _scene.IsWalkHeld = false;
         _scene.IsHeld = false;
         if (!_switched)
@@ -378,9 +380,9 @@ internal readonly record struct MeasureLength(double Seconds, int Frames)
     }
 }
 
-// One segment: a name for its files, the settings it sets over the player's, its own length, if any, and whether the
-// player's feet press the grass.
-internal sealed record MeasureSegment(string Name, KeyValuePair<string, string>[] Settings, MeasureLength? Length, bool Feet = true)
+// One segment: a name for its files, the settings it sets over the player's, its own length, if any, whether the
+// player's feet press the grass, and the walk's pace in m/s, if not the player's.
+internal sealed record MeasureSegment(string Name, KeyValuePair<string, string>[] Settings, MeasureLength? Length, bool Feet = true, double? Pace = null)
 {
     private static readonly System.Buffers.SearchValues<char> NameCharacters =
         System.Buffers.SearchValues.Create("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_");
@@ -389,7 +391,8 @@ internal sealed record MeasureSegment(string Name, KeyValuePair<string, string>[
     public bool NamesVSync => Array.Exists(Settings, static setting => setting.Key is "VSync" or "Rendering.VSync");
 
     // --measure-segment's value: name:Key=Value,Key=Value, with Length=3000f for its own length and Feet=false for a walk
-    // that leaves the grass standing (settle past InteractionField.RiseSeconds after one that did not). A key is a
+    // that leaves the grass standing (settle past InteractionField.RiseSeconds after one that did not), and Pace=40 for one
+    // at 40 m/s. A key is a
     // KingdomsGraphics setting (Quality, Shading, Density, TemporalAa, RenderScale, Sharpness), else a RenderingSettings
     // one (Upscaler, Shadows, AmbientOcclusion, …); Rendering.Key names the renderer's where both have it.
     public static MeasureSegment Parse(string value)
@@ -405,6 +408,7 @@ internal sealed record MeasureSegment(string Name, KeyValuePair<string, string>[
         var settings = new List<KeyValuePair<string, string>>();
         MeasureLength? length = null;
         var feet = true;
+        double? pace = null;
         foreach (var pair in colon < 0 ? Array.Empty<string>() : value[(colon + 1)..].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
             var equals = pair.IndexOf('=', StringComparison.Ordinal);
@@ -428,13 +432,19 @@ internal sealed record MeasureSegment(string Name, KeyValuePair<string, string>[
                     ? presses
                     : throw new ArgumentException($"--measure-segment's Feet is true or false, not '{text}'.", nameof(value));
             }
+            else if (key == "Pace")
+            {
+                pace = double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var metres) && metres > 0 && double.IsFinite(metres)
+                    ? metres
+                    : throw new ArgumentException($"--measure-segment's Pace is metres a second above zero, such as 40, not '{text}'.", nameof(value));
+            }
             else
             {
                 settings.Add(new(key, text));
             }
         }
 
-        var segment = new MeasureSegment(name, [.. settings], length, feet);
+        var segment = new MeasureSegment(name, [.. settings], length, feet, pace);
 
         // Every key and value checked now, over the defaults, so a typo fails the build of the run, not its end.
         SegmentSettings.Over(new KingdomsGraphics(), new RenderingSettings(), segment.Settings);
@@ -535,6 +545,11 @@ internal sealed class SegmentRun(MeasureSegment segment, int round, MeasureLengt
 
         json.WriteEndObject();
         json.WriteBoolean("feet"u8, segment.Feet);
+        if (segment.Pace is { } pace)
+        {
+            json.WriteNumber("paceMetresPerSecond"u8, pace);
+        }
+
         json.WriteNumber("settleSeconds"u8, _settleSeconds);
         json.WriteNumber("settleFrames"u8, _settleFrames);
         json.WriteBoolean("exposureStill"u8, _exposureStill);

@@ -18,6 +18,9 @@ public enum GenerationBand
     /// <summary>Visual Output that waits on nothing but its Recipe: meshes, materials, Impostor inputs.</summary>
     Assets = 100,
 
+    /// <summary>A whole body's Bake: behind the ground and what stands on it where the player is, ahead of materials.</summary>
+    Bodies = 175,
+
     /// <summary>Placements and other Gameplay Output that content stands on, such as a Scatter Node's points.</summary>
     Placement = 200,
 
@@ -43,8 +46,18 @@ public sealed record GenerationPoolOptions
     /// request ahead of the queued Surface Chunks runs next. Default 0; fewer than <see cref="Threads"/>.</summary>
     public int GroundThreads { get; init; }
 
+    /// <summary>The most threads that runs which take several (<see cref="GenerationOptions.Team"/>), such as a body's Bake,
+    /// hold together in play; never the kept ones. Null for half of the threads that aren't kept, 1 to 4.</summary>
+    public int? TeamThreads { get; init; }
+
+    /// <summary>The same while <see cref="GenerationPool.Boosted"/>. Null for all that aren't kept.</summary>
+    public int? BoostedTeamThreads { get; init; }
+
     /// <summary>The threads' priority: below normal in a game, so they never starve the tick; normal in tests.</summary>
     public ThreadPriority Priority { get; init; } = ThreadPriority.BelowNormal;
+
+    /// <summary>Measures <see cref="GenerationPool.BusyTime"/>; it decides nothing.</summary>
+    public TimeProvider Time { get; init; } = TimeProvider.System;
 }
 
 /// <summary>
@@ -106,12 +119,24 @@ public sealed class GenerationPool : IDisposable
             Priority = options.Priority,
             ThreadName = "Generation",
             StartsOnFirstRequest = true,
+            Time = options.Time,
         })
         {
             Active = options.Threads,
         };
         _scheduler.Keep(options.GroundThreads, (int)GenerationBand.Ground);
         GroundThreads = options.GroundThreads;
+        TeamThreads = TeamShare(options.TeamThreads, Math.Clamp((options.Threads - options.GroundThreads) / 2, 1, 4), options.Threads, nameof(options.TeamThreads));
+        BoostedTeamThreads = TeamShare(options.BoostedTeamThreads, boosted - options.GroundThreads, boosted, nameof(options.BoostedTeamThreads));
+        _scheduler.TeamLimit = TeamThreads;
+
+        int TeamShare(int? wanted, int standard, int threads, string name)
+        {
+            var share = wanted ?? standard;
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(share, name);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(share, threads - options.GroundThreads, name);
+            return share;
+        }
     }
 
     /// <summary>Threads that run requests in play.</summary>
@@ -119,6 +144,13 @@ public sealed class GenerationPool : IDisposable
 
     /// <summary>Threads kept for the Ground band's own lanes (<see cref="GenerationPoolOptions.GroundThreads"/>).</summary>
     public int GroundThreads { get; private set; }
+
+    /// <summary>The most threads that runs which take several hold together in play
+    /// (<see cref="GenerationPoolOptions.TeamThreads"/>).</summary>
+    public int TeamThreads { get; }
+
+    /// <summary>The same while <see cref="Boosted"/>.</summary>
+    public int BoostedTeamThreads { get; }
 
     /// <summary>Threads that run requests while <see cref="Boosted"/>: every thread the pool made.</summary>
     public int BoostedThreads => _boostedThreads;
@@ -139,6 +171,7 @@ public sealed class GenerationPool : IDisposable
             {
                 Volatile.Write(ref _boosted, value);
                 _scheduler.Active = value ? _boostedThreads : _threads;
+                _scheduler.TeamLimit = value ? BoostedTeamThreads : TeamThreads;
             }
         }
     }
@@ -149,14 +182,21 @@ public sealed class GenerationPool : IDisposable
     /// <summary>What the pool holds now, over every lane: queued, running, and finished but not yet taken.</summary>
     public StreamingStats Stats => _scheduler.Stats;
 
+    /// <summary>Thread time spent running requests since the pool was made, over every lane. Its growth over a Frame,
+    /// divided by the Frame's length, is how many threads were busy, as a measurement records.</summary>
+    public TimeSpan BusyTime => _scheduler.BusyTime;
+
     internal StreamingScheduler Scheduler => _scheduler;
 
     /// <summary>A lane for one front end, whose requests run in <paramref name="band"/>.</summary>
     /// <exception cref="ObjectDisposedException">The pool is disposed.</exception>
-    public GenerationLane AddLane(GenerationBand band)
+    public GenerationLane AddLane(GenerationBand band) => AddLane(band, team: false);
+
+    // A team lane's work may run on several threads (GenerationOptions.Team); it never takes the kept ones.
+    internal GenerationLane AddLane(GenerationBand band, bool team)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        return new GenerationLane(this, _scheduler.AddLane(kept: band == GenerationBand.Ground), band);
+        return new GenerationLane(this, _scheduler.AddLane(kept: band == GenerationBand.Ground && !team, team), band);
     }
 
     /// <summary>Holds or releases the pool: while held, no thread starts a request, and one running pauses at its next
