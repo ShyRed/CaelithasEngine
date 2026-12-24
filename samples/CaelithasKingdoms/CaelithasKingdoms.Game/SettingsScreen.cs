@@ -24,6 +24,10 @@ internal sealed class SettingsScreen(GameContext game, DawnScene dawn) : IScreen
     private readonly ControlsScreen _controls = new(game);
     private string[]? _skins;
 
+    // "Automatic" with the Quality it picked, then Qualities. Made as the Screen first draws: the pause Screen's is
+    // created before the GPU has picked.
+    private string[]? _qualities;
+
     public void Draw(Ui ui)
     {
         var renderer = game.Rendering;
@@ -80,14 +84,15 @@ internal sealed class SettingsScreen(GameContext game, DawnScene dawn) : IScreen
             dawn.ApplyGraphics();
         }
 
-        var quality = (int)graphics.Value.Quality;
-        if (ui.Dropdown("Graphics quality", ref quality, Qualities))
+        _qualities ??= [$"Automatic ({Qualities[(int)dawn.AutomaticQuality]})", .. Qualities];
+        var quality = graphics.Value.Quality is { } chosen ? (int)chosen + 1 : 0;
+        if (ui.Dropdown("Graphics quality", ref quality, _qualities))
         {
-            graphics.Value = graphics.Value with { Quality = (GraphicsQuality)quality };
+            graphics.Value = graphics.Value with { Quality = quality == 0 ? null : (GraphicsQuality)(quality - 1) };
             dawn.ApplyGraphics();
         }
 
-        ui.Tooltip("How far and how densely the forest draws, and how fine its shadows and detail are.");
+        ui.Tooltip("How far and how densely the forest draws, and how fine its shadows and detail are. Automatic fits your GPU.");
         if (ui.Button("Controls"))
         {
             ui.Show(_controls);

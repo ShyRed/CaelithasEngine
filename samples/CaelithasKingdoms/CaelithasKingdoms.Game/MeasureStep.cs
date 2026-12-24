@@ -402,7 +402,7 @@ internal sealed class MeasureStep : IScriptedStep
 
         var renderer = _game.Rendering;
         var forest = _scene.Forest;
-        var graphics = _scene.Graphics.Value;
+        var graphics = _scene.DrawnGraphics;
         var settings = renderer.Settings;
         using var stream = File.Create(path);
         using var json = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true });
@@ -491,7 +491,7 @@ internal sealed class MeasureStep : IScriptedStep
             && QualityLevel.Of(graphics).Apply(settings) == settings
             && string.IsNullOrEmpty(settings.Upscaler);
         var extent = renderer.OutputExtent;
-        WriteTripwires(json, graphics.Quality, asSet && Tripwire.Apply(renderer.Gpu.Info.Name, extent.X, extent.Y), from, span);
+        WriteTripwires(json, graphics.Quality ?? GraphicsQuality.High, asSet && Tripwire.Apply(renderer.Gpu.Info.Name, extent.X, extent.Y), from, span);
         json.WriteStartObject("terrain"u8);
         json.WriteBoolean("gaveUp"u8, _length is { Seconds: 0, Frames: 0 } && elapsed >= GiveUpSeconds);
         json.WriteNumber("secondsToFirstDrawn"u8, _terrainDrawnAt);

@@ -31,8 +31,9 @@ public sealed class MainMenuRunTests
         var dark = folder.Combine("out", "dark.png");
         var light = folder.Combine("out", "light.png");
         // SDR, as on the nightly's lavapipe: with OS HDR on, Automatic would pick PQ, whose screenshots are 16-bit and
-        // whose calibration Screen opens on its slider. The runs still switch the mode and back.
-        var store = new InMemorySettingsStore { Text = """{ "RenderingSettings": { "Hdr": "Sdr" } }""" };
+        // whose calibration Screen opens on its slider. The runs still switch the mode and back. Their
+        // Quality is a chosen High, one step above the Medium they pick.
+        var store = new InMemorySettingsStore { Text = """{ "RenderingSettings": { "Hdr": "Sdr" }, "KingdomsGraphics": { "Quality": "High" } }""" };
         string[] args = [.. Script(device, dark, light), "--validation", "--timeout", "300"];
         var started = TimeProvider.System.GetTimestamp();
         using var app = KingdomsGame.Build(args, builder =>
