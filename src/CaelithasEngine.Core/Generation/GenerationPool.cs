@@ -98,6 +98,7 @@ public sealed class GenerationPool : IDisposable
         ArgumentOutOfRangeException.ThrowIfNegative(options.GroundThreads, nameof(options.GroundThreads));
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(options.GroundThreads, options.Threads, nameof(options.GroundThreads));
         _threads = options.Threads;
+        Priority = options.Priority;
         _boostedThreads = boosted;
         _scheduler = new StreamingScheduler(new StreamingOptions
         {
@@ -121,6 +122,10 @@ public sealed class GenerationPool : IDisposable
 
     /// <summary>Threads that run requests while <see cref="Boosted"/>: every thread the pool made.</summary>
     public int BoostedThreads => _boostedThreads;
+
+    /// <summary>The threads' priority (<see cref="GenerationPoolOptions.Priority"/>): work that should yield to Generation
+    /// runs below it.</summary>
+    public ThreadPriority Priority { get; }
 
     /// <summary>Whether the pool runs <see cref="BoostedThreads"/> rather than <see cref="Threads"/>: set it in menus and
     /// while the client is paused. A thread past the limit when it is cleared finishes its request first; the Ground

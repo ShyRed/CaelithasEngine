@@ -30,21 +30,37 @@ public static unsafe class BlockEncoder
     /// <param name="parallel">Encode block rows on the thread pool, as Cook does; <c>false</c> on a Generation thread.</param>
     public static byte[] Encode(Ktx2Format format, int width, int height, byte[] rgba, bool parallel = true)
     {
+        if (parallel)
+        {
+            return Encode(format, width, height, rgba, new ParallelOptions());
+        }
+
         Texenc.EnsureReady();
         var (across, down) = ((width + 3) / 4, (height + 3) / 4);
         var output = new byte[across * down * 16];
-        if (parallel)
+        for (var by = 0; by < down; by++)
         {
-            Parallel.For(0, down, by => EncodeRow(format, width, height, rgba, by, across, output));
-        }
-        else
-        {
-            for (var by = 0; by < down; by++)
-            {
-                EncodeRow(format, width, height, rgba, by, across, output);
-            }
+            EncodeRow(format, width, height, rgba, by, across, output);
         }
 
+        return output;
+    }
+
+    /// <summary>Encodes an RGBA8 level as BC7 or BC5 (from R and G), its block rows where <paramref name="options"/> say,
+    /// such as on a game's own low-priority threads while it plays.</summary>
+    /// <param name="format">BC7 (sRGB or unorm: the same blocks) or BC5 unorm.</param>
+    /// <param name="width">Texels across.</param>
+    /// <param name="height">Texels down.</param>
+    /// <param name="rgba">RGBA8 texels, row by row.</param>
+    /// <param name="options">The scheduler, the most block rows at once, and a token that cancels between rows.</param>
+    /// <exception cref="OperationCanceledException"><paramref name="options"/>' token was cancelled.</exception>
+    public static byte[] Encode(Ktx2Format format, int width, int height, byte[] rgba, ParallelOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        Texenc.EnsureReady();
+        var (across, down) = ((width + 3) / 4, (height + 3) / 4);
+        var output = new byte[across * down * 16];
+        Parallel.For(0, down, options, by => EncodeRow(format, width, height, rgba, by, across, output));
         return output;
     }
 

@@ -60,7 +60,7 @@ internal sealed class SegmentedMeasure : IScriptedStep
     {
         _game = game;
         _scene = scene;
-        _recorder = new MeasureStep(game, scene);
+        _recorder = new MeasureStep(game, scene) { WritesFrames = plan.WritesFrames };
         _logger = game.Logging.CreateLogger("CaelithasKingdoms.Measure");
         _sensors = new GpuSensors(_logger);
         var (length, path) = MeasureLength.ParseWithPath(value);
@@ -442,7 +442,7 @@ internal sealed record MeasureSegment(string Name, KeyValuePair<string, string>[
     }
 }
 
-// What --measure-segment, --measure-repeat, --measure-warm-up and --measure-settle set for the next --measure.
+// What --measure-segment, --measure-repeat, --measure-warm-up, --measure-settle and --measure-frames set for the next --measure.
 internal sealed class MeasurePlan
 {
     public List<MeasureSegment> Segments { get; } = [];
@@ -452,6 +452,9 @@ internal sealed class MeasurePlan
     public MeasureLength? WarmUp { get; set; }
 
     public double SettleSeconds { get; set; } = 1;
+
+    // Whether each measured window also writes every Frame's times (MeasureStep.WritesFrames). It alone makes no segments.
+    public bool WritesFrames { get; set; }
 
     public bool IsSet { get; private set; }
 

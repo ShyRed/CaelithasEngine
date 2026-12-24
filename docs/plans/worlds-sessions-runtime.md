@@ -16,7 +16,7 @@ These nine slices build the runtime path first, with simple content: height from
 ## W2b. The Bake on the Generation pool, during play
 
 - **Goal:** a Bake that a playing game does not notice: started at any time, paused, cancelled, resumed at the last finished stage, kept in the cache.
-- **Scope:** `Core/Generation` (chains of stages, pause points inside a stage, a limit on the threads all Bakes hold, priorities that change while queued), `Procedural/Bodies` (a first `BodyRecipe` with Seed and radius, which the stage slices extend as they land; the first stage, height from today's noise), Bench. Docs: `planet-bake.md`, `generator-contract.md`, `threading.md`, `progressive-content-kinds.md`.
+- **Scope:** `Core/Generation` (chains of stages, pause points inside a stage, a limit on the threads all Bakes hold, giving them back when Generation is busy ([#378](https://github.com/ShyRed/CaelithasEngine/issues/378)), priorities that change while queued), `Procedural/Bodies` (a first `BodyRecipe` with Seed and radius, which the stage slices extend as they land; the first stage, height from today's noise), Bench. Docs: `planet-bake.md`, `generator-contract.md`, `threading.md`, `progressive-content-kinds.md`.
 - **Prerequisite:** [#291](https://github.com/ShyRed/CaelithasEngine/issues/291), the same problem.
 - **Keys:** a stage's key includes the full key of the stage before it; a region's includes the coarse map's. It holds only the parameters the stage reads, not the whole Recipe. A Recipe nested in another does not carry the inner Generator's Version, so stale stages would stay in the cache.
 - **Decide first:** each stage a Generator that reads the one before, or one Generator with stages (O1 in [worlds-order.md](worlds-order.md#open-design-decisions)).

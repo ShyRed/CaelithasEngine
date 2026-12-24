@@ -143,6 +143,10 @@ internal sealed class MeasureStep : IScriptedStep
         }
     }
 
+    // Whether the window also writes every measured Frame's times beside its JSON (--measure-frames): walk.frames.csv for
+    // walk.json. A sum of parts, or what one Frame had in common with the next, can't be told from percentiles (#366).
+    public bool WritesFrames { get; init; }
+
     // The window's measured GPU Frame, p50 and p95 in ms, once written.
     public double GpuP50 { get; private set; }
 
@@ -284,6 +288,11 @@ internal sealed class MeasureStep : IScriptedStep
         try
         {
             Write(_path, elapsed);
+            if (WritesFrames)
+            {
+                WriteFrames(Path.ChangeExtension(_path, ".frames.csv"));
+            }
+
             return StepStatus.Done;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
@@ -496,6 +505,56 @@ internal sealed class MeasureStep : IScriptedStep
         json.WriteNumber("groundCoverNodeRedraws"u8, span == 0 ? 0 : _coverNodeRedraws[from + span - 1] - _coverNodeRedraws[from]);
         Summary(json, "visibleInstances", _instances.AsSpan(from, span));
         json.WriteEndObject();
+    }
+
+    // One line a measured Frame, in ms: the GPU Frame, the main thread's time, the Frame interval, then every pass by its
+    // name, the first View's parts as views/<part> and the clouds' as clouds/<part>.
+    private void WriteFrames(string path)
+    {
+        using var csv = new StreamWriter(path);
+        csv.Write("gpuFrame,mainThread,frameInterval");
+        for (var p = 0; p < Passes.Length; p++)
+        {
+            if (p < Optional || _passSeen[p])
+            {
+                csv.Write($",{Passes[p]}");
+            }
+        }
+
+        foreach (var part in Enum.GetNames<ViewPart>())
+        {
+            csv.Write($",views/{part}");
+        }
+
+        foreach (var part in Enum.GetNames<CloudPart>())
+        {
+            csv.Write($",clouds/{part}");
+        }
+
+        csv.WriteLine();
+        for (var f = Math.Min(Skipped, _frames); f < _frames; f++)
+        {
+            csv.Write(string.Create(CultureInfo.InvariantCulture, $"{_gpu[f]:F4},{_cpu[f]:F4},{_interval[f]:F4}"));
+            for (var p = 0; p < Passes.Length; p++)
+            {
+                if (p < Optional || _passSeen[p])
+                {
+                    csv.Write(string.Create(CultureInfo.InvariantCulture, $",{_passes[p][f]:F4}"));
+                }
+            }
+
+            foreach (var part in _parts)
+            {
+                csv.Write(string.Create(CultureInfo.InvariantCulture, $",{part[f]:F4}"));
+            }
+
+            foreach (var part in _cloudParts)
+            {
+                csv.Write(string.Create(CultureInfo.InvariantCulture, $",{part[f]:F4}"));
+            }
+
+            csv.WriteLine();
+        }
     }
 
     // Each pass group's p50 or p95 against its tripwire at the run's Quality, and the groups over theirs. The flags hold

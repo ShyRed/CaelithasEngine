@@ -42,19 +42,21 @@ internal sealed partial class DawnFeature : Feature
         game.ScriptedRun.AddStep("--measure-repeat", value => Plan(repeat => _plan.Repeat = repeat, Rounds(value)), example: "2");
         game.ScriptedRun.AddStep("--measure-warm-up", value => Plan(warmUp => _plan.WarmUp = warmUp, WarmUp(value)), example: "10");
         game.ScriptedRun.AddStep("--measure-settle", value => Plan(settle => _plan.SettleSeconds = settle, SettleSeconds(value)), example: "2");
+        game.ScriptedRun.AddStep("--measure-frames", PlanFrames);
     }
 
     // --measure, segmented when --measure-segment, -repeat, -warm-up or -settle came before it (SegmentedMeasure), which
     // then start a new plan for a later --measure.
     private IScriptedStep Measure(GameContext game, DawnScene scene, string value)
     {
-        if (!_plan.IsSet)
-        {
-            return new MeasureStep(game, scene, value);
-        }
-
         var plan = _plan;
         _plan = new MeasurePlan();
+        if (!plan.IsSet)
+        {
+            plan.Taken = true;
+            return new MeasureStep(game, scene, value) { WritesFrames = plan.WritesFrames };
+        }
+
         var measure = new SegmentedMeasure(game, scene, value, plan);
         _measured!.Add(measure);
         return measure;
@@ -66,6 +68,12 @@ internal sealed partial class DawnFeature : Feature
     {
         set(value);
         return new PlannedStep(_plan.Set());
+    }
+
+    private PlannedStep PlanFrames()
+    {
+        _plan.WritesFrames = true;
+        return new PlannedStep(_plan);
     }
 
     private void AddSegment(MeasureSegment segment)
@@ -110,7 +118,7 @@ internal sealed partial class DawnFeature : Feature
     {
         public StepStatus Advance() => plan.Taken
             ? StepStatus.Done
-            : StepStatus.Failed("--measure-segment, -repeat, -warm-up and -settle set the next --measure: put a --measure after them.");
+            : StepStatus.Failed("--measure-segment, -repeat, -warm-up, -settle and -frames set the next --measure: put a --measure after them.");
     }
 
     // --settle: holds Universe Time while the terrain streams and the ground textures, the model, the stars and the

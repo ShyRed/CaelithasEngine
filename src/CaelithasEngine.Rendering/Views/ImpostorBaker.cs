@@ -4,6 +4,7 @@ using Brutal.VulkanApi;
 using Brutal.VulkanApi.Vma;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Assets;
+using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Procedural.Meshes;
 using CaelithasEngine.Rendering.Devices;
 using CaelithasEngine.Rendering.Materials;
@@ -100,6 +101,7 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
     private readonly GpuStreaming _streaming;
     private readonly AssetCache _cache;
     private readonly ILogger _logger;
+    private readonly ImpostorWorkers _workers;
     private readonly List<Mesh> _pending = [];
     private readonly VkShaderModule _bakeModule;
     private readonly VkShaderModule _resolveModule;
@@ -122,7 +124,7 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
 
     public ImpostorBaker(
         GpuDevice gpu, CompiledShader bake, CompiledShader resolve, VkPipelineCache cache, MaterialTable materials, MeshBuffer meshes,
-        GpuStreaming streaming, AssetCache assetCache, ILogger logger)
+        GpuStreaming streaming, AssetCache assetCache, GenerationPool generation, ILogger logger)
     {
         Check(bake, sizeof(BakePush), "BakePush");
         Check(resolve, sizeof(ResolvePush), "ResolvePush");
@@ -133,6 +135,7 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
         _streaming = streaming;
         _cache = assetCache;
         _logger = logger;
+        _workers = new ImpostorWorkers(generation);
         ref var table = ref _device.PInvoke;
         var handle = _device.Handle;
         try
@@ -376,10 +379,13 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
 
         _disposed = true;
         _gpu.WaitIdle();
+        _workers.Stop();
         foreach (var mesh in _pending)
         {
             mesh.Impostor!.Work?.Wait();
         }
+
+        _workers.Dispose();
 
         DestroyStrip();
         ref var table = ref _device.PInvoke;
@@ -496,22 +502,28 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
         var mapped = (nint)_strip.Mapped;
         var key = impostor.Key;
         var cache = _cache;
-        impostor.Work = Task.Run(() => Finish(mapped, request, key, cache));
+        var options = _workers.Options;
+        impostor.Work = _workers.Run(() => Finish(mapped, request, key, cache, options));
         impostor.State = ImpostorState.Finishing;
         _current = null;
     }
 
-    private static ImpostorProbe Finish(nint mapped, ImpostorRequest request, AssetCacheKey key, AssetCache cache)
+    private static ImpostorProbe Finish(nint mapped, ImpostorRequest request, AssetCacheKey key, AssetCache cache, ParallelOptions options)
     {
         try
         {
             var bytes = request.AtlasSize * request.AtlasSize * 4;
             var albedo = new ReadOnlySpan<byte>((byte*)mapped, bytes).ToArray();
             var normal = new ReadOnlySpan<byte>((byte*)mapped + bytes, bytes).ToArray();
-            var (a, n) = ImpostorAtlas.FinishRgba(albedo, normal, request.AtlasSize, ImpostorFrames.CellSize(request), request.Views);
-            var atlas = ImpostorAtlas.Encode(request.AtlasSize, a, n);
+            var (a, n) = ImpostorAtlas.FinishRgba(albedo, normal, request.AtlasSize, ImpostorFrames.CellSize(request), request.Views, options);
+            var atlas = ImpostorAtlas.Encode(request.AtlasSize, a, n, options);
             cache.Write(key, ImpostorAtlas.Write(atlas));
             return new ImpostorProbe(key, atlas);
+        }
+        catch (OperationCanceledException)
+        {
+            // The baker is being disposed, and nobody takes the atlas.
+            return new ImpostorProbe(key, null);
         }
         catch (InvalidOperationException e)
         {

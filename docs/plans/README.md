@@ -31,6 +31,7 @@ The plan, slices, session briefs and results of each milestone and phase, in bui
 - [nature-results-content.md](nature-results-content.md): what the nature foundation's content sessions (N3 and N5) built and measured.
 - [nature-results-progressive.md](nature-results-progressive.md): what the nature foundation's progressive-content sessions (PC1, PC2) built and measured.
 - [nature-results-startup.md](nature-results-startup.md): what the slices after PC2 built and measured to draw the first trees sooner after Play.
+- [nature-results-settled.md](nature-results-settled.md): why a cold start takes as long as it does to settle, and what changed it.
 - [nature-results-grass.md](nature-results-grass.md): what the nature foundation's grass sessions (N6) built and measured.
 - [nature-results-trees.md](nature-results-trees.md): what the nature foundation's tree sessions (N7) built and measured.
 - [nature-results-shadows.md](nature-results-shadows.md): what the nature foundation's shadow and light sessions (N9) built and measured.
@@ -42,5 +43,6 @@ The plan, slices, session briefs and results of each milestone and phase, in bui
 
 - [worlds.md](worlds.md): the plan for the Worlds phase between the Nature foundation and M4 (worlds generated during play: the Bake, Climate, rivers, Biomes and drawn water), its exit criterion, budgets and slice table; its lanes, laptop queue, decisions and issues in [worlds-order.md](worlds-order.md), its risks and descope order in [worlds-risks.md](worlds-risks.md).
 - [worlds-sessions-base.md](worlds-sessions-base.md), [worlds-sessions-runtime.md](worlds-sessions-runtime.md) and [worlds-sessions-bake.md](worlds-sessions-bake.md): the session briefs of the Worlds phase's first half; [worlds-slices-later.md](worlds-slices-later.md) and [worlds-slices-end.md](worlds-slices-end.md): its second half, one paragraph a slice.
+- [worlds-results-bake.md](worlds-results-bake.md): what the Worlds phase's Bake lane measured and built, from W0a on.
 - [worlds-results-water.md](worlds-results-water.md): what the Worlds phase's water lane built and measured, from W1b on.
 - [worlds-results-orbit.md](worlds-results-orbit.md): what W1c, the home body from orbit, built and measured.
