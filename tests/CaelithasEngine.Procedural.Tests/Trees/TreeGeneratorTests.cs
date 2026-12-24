@@ -371,6 +371,90 @@ public sealed class TreeGeneratorTests
         }, _ => { });
     }
 
+    // In every Detail Level and the Caster Level a limb's tube starts inside another tube, though a coarser level's tubes cut
+    // across the bends of the skeleton: no piece of branch hangs loose (#415). Inside means within the inscribed circle of
+    // the coarsest tube, a triangle, or 5 mm.
+    [Theory]
+    [MemberData(nameof(Species))]
+    [InlineData("bush")]
+    public void Species_FixedSeeds_LimbsStartInsideTheirParentsTube(string species)
+    {
+        var scratch = new GenScratch(Scratch);
+        for (var seed = 1ul; seed <= 8; seed++)
+        {
+            scratch.Reset();
+            var mesh = Grow(species, seed, scratch).Tree.Mesh;
+            for (var l = 0; l <= mesh.Levels.Length; l++)
+            {
+                if ((l < mesh.Levels.Length ? mesh.Levels[l] : mesh.Caster) is not { } level)
+                {
+                    continue;
+                }
+
+                var tubes = Tubes(level);
+                Assert.NotEmpty(tubes);
+                var trunk = tubes.MaxBy(tube => tube.Max(ring => ring.Radius));
+                foreach (var tube in tubes.Where(tube => tube != trunk))
+                {
+                    var clear = tubes.Where(other => other != tube).Min(other => Clear(tube[0].Centre, other));
+                    Assert.True(clear <= 0.005f, $"{species} Seed {seed}: in Level {l} (4: the Caster Level) one of {tubes.Count} tubes starts {clear} m clear of every other.");
+                }
+            }
+        }
+
+        // How far a point lies outside a tube's inscribed circle.
+        static float Clear(System.Numerics.Vector3 p, List<(System.Numerics.Vector3 Centre, float Radius)> tube)
+        {
+            var least = float.MaxValue;
+            for (var r = 1; r < tube.Count; r++)
+            {
+                var axis = tube[r].Centre - tube[r - 1].Centre;
+                var t = Math.Clamp(System.Numerics.Vector3.Dot(p - tube[r - 1].Centre, axis) / Math.Max(axis.LengthSquared(), 1e-12f), 0, 1);
+                var radius = tube[r - 1].Radius + ((tube[r].Radius - tube[r - 1].Radius) * t);
+                least = Math.Min(least, System.Numerics.Vector3.Distance(p, tube[r - 1].Centre + (t * axis)) - (0.5f * radius));
+            }
+
+            return least;
+        }
+    }
+
+    // A welded level's bark tubes as rings, base to tip. A tube is the bark its triangles join; its rings' vertices share
+    // their v, which rises along it. The Caster Level's leaf cards lie in the same slot, with two vertices to a v.
+    private static List<List<(System.Numerics.Vector3 Centre, float Radius)>> Tubes(DetailLevel level)
+    {
+        var bark = level.Submeshes.ToArray().First(s => s.Material == TreeGenerator.BarkSlot);
+        var indices = level.Indices.Slice((int)bark.FirstIndex, (int)bark.IndexCount);
+        var joined = Enumerable.Range(0, level.Vertices.Length).ToArray();
+        for (var i = 0; i < indices.Length; i += 3)
+        {
+            var root = Root((int)indices[i]);
+            (joined[Root((int)indices[i + 1])], joined[Root((int)indices[i + 2])]) = (root, root);
+        }
+
+        var vertices = level.Vertices.ToArray();
+        return
+        [
+            .. indices.ToArray().Distinct().GroupBy(v => Root((int)v))
+                .Select(tube => tube.GroupBy(v => vertices[v].TexCoord0.Y).OrderBy(ring => ring.Key).Select(ring => ring.Select(v => vertices[v].Position).Distinct().ToArray()).ToArray())
+                .Where(tube => tube[0].Length > 2)
+                .Select(tube => tube.Select(ring =>
+                {
+                    var centre = ring.Aggregate((a, b) => a + b) / ring.Length;
+                    return (centre, ring.Min(p => System.Numerics.Vector3.Distance(p, centre)));
+                }).ToList()),
+        ];
+
+        int Root(int v)
+        {
+            while (joined[v] != v)
+            {
+                v = joined[v] = joined[joined[v]];
+            }
+
+            return v;
+        }
+    }
+
     // The branch weight is 0 on the trunk and its roots and rises along every limb from its parent's weight where it grows
     // to 1 at its tip, so a twig moves with its limb; bark never flutters and every leaf card's tip does.
     [Theory]
