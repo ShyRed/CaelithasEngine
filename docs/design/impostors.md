@@ -48,7 +48,7 @@ A full bake waits for its fine materials, then for every bake ahead of it: in th
 - **Swap:** `MeshImpostor.Material` and `Word` name what draws, `Arriving` the atlas on its way. The full one takes over in one Frame once it is whole, and the changed word makes the cached shadow cascades redraw what the quick one cast ([sun-shadows.md](sun-shadows.md)). `Mesh.IsImpostorSettled`, and so Settled, waits for the full one.
 - **Overtaken:** a full atlas from the cache abandons a quick bake still under way, and a late quick one never draws.
 - **If the full bake fails,** the quick one keeps drawing.
-- **Its look:** 42 texels a frame, for trees from 100 pixels tall at 1080p downwards, so just past the switch it is softer than the full one, more so at a higher resolution.
+- **Its look:** 42 texels a frame, for trees from 100 pixels tall at 1080p downwards, so just past the switch it is softer than the full one, more so at a higher resolution: firs lose their tiers, and the thin bare trunk under a tall tree's crown can drop out until the full one arrives.
 - **Memory:** 0.7 MiB a mesh. Nothing frees a texture yet, so it stays, evictable, after the full one took over ([#396](https://github.com/ShyRed/CaelithasEngine/issues/396)).
 
 Measured in [worlds-results-arrival.md](../plans/worlds-results-arrival.md).

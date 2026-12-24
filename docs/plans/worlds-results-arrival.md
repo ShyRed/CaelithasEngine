@@ -47,3 +47,4 @@ Standing at the start with an empty cache, three launches each, alternating:
 - **Settled comes about 0.5 s later.**
 - **Memory:** the quick textures stay loaded, as streaming can't release a texture yet ([#396](https://github.com/ShyRed/CaelithasEngine/issues/396)).
 - **The settled picture doesn't change:** only full atlases are cached, and only they draw once Settled.
+- **The look while loading:** the colours and the shrubs are closer to the settled picture than before, and the far hill no longer brightens when the full atlases arrive. With trees just past the switch, about 100 pixels tall at 1080p, the quick Impostors are softer than the full ones, most visibly at 4K: firs lose their tiers, birch crowns look blotchy, and a few thin trunks are missing under their crowns.
