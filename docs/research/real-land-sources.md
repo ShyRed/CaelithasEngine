@@ -14,20 +14,20 @@ Only numbers worked out from them are in this repository. A repeat gave equal on
 
 ## Method
 
-Plain C#, outside the repository. To repeat it:
+To repeat it:
 
 1. **Cells.** 6 × N² cells with `CubeSphere`'s mapping. Every pixel falls into the cell its centre lies in and counts by its area, so high latitudes don't distort. A cell is land if half of it is; its height is the mean of its land pixels.
-2. **Sea.** Pixels below 0 m joined to the Pacific or, as the straits are narrower than a pixel, to the Black Sea. The model holds the floors of the Caspian, the Great Lakes and Baikal, so these are filled to their level.
-3. **Left out:** Antarctica and Greenland, which leaves 133 million km², and for slope and relief every cell with a filled lake in it or sea among its eight neighbours.
-4. **Slope** as the spike W0b had it: the normal over the four edge neighbours, as a tangent. **Relief** is the span of heights within two cells, the sea counting as 0 m. All shares are by area.
+2. **Sea.** Pixels below 0 m joined to the Pacific or, as the straits are narrower than a pixel, to the Black Sea, Marmara and Azov. The model holds the floors of the Caspian, the Great Lakes and Baikal, so these are filled to their level.
+3. **Left out:** Antarctica and Greenland, which leaves 133 million km², and for slope and relief every cell with a filled lake in it or sea among its eight neighbours. Belts keep the coast cells.
+4. **Slope** as the spike W0b had it: the normal over the four edge neighbours, as a tangent. **Relief** is the span of heights within two cells, the sea counting as 0 m. Shares are by area; the 0.014% counts cells.
 5. **Smoothed coarse map:** W0b's quadratic B-spline over 3 × 3 cells of 39 km.
 6. **Belts:** joined cells with 1,000 m of relief or more (1,500 m at 39 km), from 20,000 km². Width is four times the mean distance to the rim; length is area over width, branches included.
 7. **Shelf:** from every coast cell straight to the nearest sea cell deeper than 200 m. Each cell counts once, so island groups weigh much.
-8. **Coast:** cells holding both land and sea, counted for N of 128 to 1024. D is the slope through their logarithms.
+8. **Coast:** cells holding both land and sea, counted for N of 128 to 1024 and 64 to 256. D is the slope through their logarithms.
 
-**Checks.** The cells' areas sum to the sphere's. On h = A sin(latitude), whose slope is known, the worst error is 1.3% at N = 1024 and 5.3% at 256, at cube edges.
+**Checks.** The cells' areas sum to the sphere's. On h = A sin(latitude), whose slope is known, the worst error is 1.3% of the largest slope at N = 1024 and 5.3% at 256.
 
-**Weak points.** The boxes were drawn by hand; five were redrawn, as they held other land. Many hold mixed ground, and four pairs overlap, such as Ethiopia and its rift.
+**Weak points.** The boxes were drawn by hand. Many hold mixed ground, and four pairs overlap, such as Ethiopia and its rift.
 
 ## Boxes
 
@@ -61,7 +61,7 @@ Mean slope in % at 10 km cells after each.
 
 ## Photographs
 
-36, in the reference library under `scenes/real-land/`; each file name starts with `realland_`. All are public domain (PD) or CC0 by their own file pages. NASA asks to be named as the source. Coasts from the ground: the older `scenes/coast/`. Missing: a natural plain from orbit.
+36, in the reference library under `scenes/real-land/`; each file name starts with `realland_`. All are public domain (PD) or CC0 by their own file pages. NASA asks to be named. Coasts from the ground: the older `scenes/coast/`. Missing: a natural plain from orbit.
 
 | File | Shows | Author | Licence | Source |
 | --- | --- | --- | --- | --- |

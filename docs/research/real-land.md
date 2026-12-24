@@ -9,7 +9,7 @@ Tags: [E] measured here on elevation data, [S] read in the source, [B] read in t
 - **W0b's 0.4 to 0.9% lies within Earth's range, on five of seven bodies below its mean.** Earth's land has a mean slope of 0.85% on the same cells by the same formula, a typical region 0.61% [E]. W0b's middle body has 0.66% [C].
 - **The calmer variant with 40% of the slope is too flat for a whole body.** 43% is what Earth keeps when the cells grow from 10 to 39 km [C], so it had the slope of a coarse map. Single regions that flat are common: a quarter of Earth's have under 0.30%.
 - **One mean says little.** Regions of Earth run from 0.13 to 3.5%, and one kind of land from another by a factor of 25. A world needs that spread more than the right mean.
-- **Dryness alone doesn't make ground kilometres higher.** Desert mountains lie in the range of other mountains of their age: 2.5 to 3.3% where young, 0.7 to 1.3% where old, by box; which is which is [A]. Growth of 3.1 to 7.7 km has no match on Earth, whose most is 2.7 km [E].
+- **Dryness alone doesn't make ground kilometres higher.** By box, desert mountains have mean slopes of 0.7 to 3.3%, between worn and young mountains elsewhere (0.5 to 5.1%) [E]. Growth of 3.1 to 7.7 km has no match on Earth, whose most is 2.7 km [E].
 - **Most land is low and gentle.** Half lies under 374 m, and only 8% has 1,000 m of relief within 2 cells [E].
 
 ## Slope and cell size
@@ -59,7 +59,7 @@ ETOPO 2022, averaged into the engine's own cube-sphere cells. "10 km" is 1024² 
 | W0b's regions, mean of a body, seven bodies | 0.43 to 0.93%, the middle one 0.66% |
 | W0b's single places | 0.1 to 2.3% |
 | Earth, all land | 0.85% |
-| Earth, 88 whole squares of W0b's size: least, a quarter under, half under, three quarters under, most | 0.13, 0.30, 0.61, 1.20, 3.47% |
+| Earth, 88 squares of W0b's size, at least half inland land: least, a quarter under, half under, three quarters under, most | 0.13, 0.30, 0.61, 1.20, 3.47% |
 | W0b with the coarse-slopes rule on | about 40% of the first row |
 
 W0b lies inside Earth's range, and rather low in it. Its five places a body weren't drawn at random: one is the steepest edge, and without it the middle body has about 0.45% [C]. It recorded means only, so whether its slopes spread like Earth's is **open**. On Earth the steepest tenth starts at seven times the middle slope [C]. Hardness stays W5b's choice.
@@ -72,7 +72,7 @@ How far 10 km cells stand above the 39 km map, read through W0b's smoothing [E]:
 
 | Land | 99% of cells under | Highest |
 | --- | --- | --- |
-| All | 575 m | 2,710 m, dry Andes (29.0° S, 67.8° W) |
+| All | 575 m, up or down | 2,710 m, dry Andes (29.0° S, 67.8° W) |
 | Young mountains | 1,013 m | 2,354 m, Himalaya |
 | Desert mountains | 661 m | 1,777 m, western Kunlun |
 | Island arcs | 903 m | 2,009 m |
@@ -84,7 +84,7 @@ How far 10 km cells stand above the 39 km map, read through W0b's smoothing [E]:
 
 ## Continents and ranges from above
 
-- **Two levels.** Land is 29.3% of the surface, and about 5% is sea shallower than 200 m. Between 200 m and 3 km deep lies only 12.3%, from 3 to 6 km 52.8%. In steps of 100 m the peaks are at 0 to 100 m and at −4,400 to −4,300 m [E].
+- **Two levels.** Land is 29.3% of the surface, and about 5% is sea shallower than 200 m. Between 200 m and 3 km deep lies only 12.2%, from 3 to 6 km 52.8%. In steps of 100 m the peaks are at 0 to 100 m and at −4,400 to −4,300 m [E].
 - **Heights of land** without ice sheets: 10% under 60 m, half under 374, 90% under 1,454, 99% under 4,701; mean 651 m [E].
 - **Unequal continents.** Five land masses have over 1 million km²: 80, 39, 14, 7.6 and 2.2. The first holds 54% of the land. 21 have over 100,000 km² and 228 over 1,000. No place is more than 2,509 km from the sea [E].
 - **Unequal plates.** 14 large and 38 small ones. The number above an area A, in steradians, is about 7 A^(−1/3) between 0.002 and 1 [S, Bird 2003]. With 24 plates the smallest would have about 0.025 sr, a hundredth of the Pacific's 2.58 [C].
@@ -118,12 +118,12 @@ How far 10 km cells stand above the 39 km map, read through W0b's smoothing [E]:
 
 ## Targets for W3a
 
-For a body with Earth's settings, over many Seeds. A game sets other worlds, so the last column is what must be reachable. Ranges are [A], around the measured values. All on the coarse map of 256² a face.
+For a body with Earth's settings, over many Seeds. A game sets other worlds, so the last column is what must be reachable. Ranges are [A], around the measured values. Shelves, coasts and relief are measured on the coarse map of 256² a face; the first three rows hardly depend on the grid.
 
 | What | Earth | Target | A game can reach |
 | --- | --- | --- | --- |
 | Peaks of the heights | 0 to 100 m, −4.4 km | land peak −100 to 300 m, sea floor −3.5 to −5 km | one peak: no sea floor or no continents |
-| Sea 200 m to 3 km deep, of the surface | 12.3% | 8 to 18% | any |
+| Sea 200 m to 3 km deep, of the surface | 12.2% | 8 to 18% | any |
 | Largest land mass, of all land | 54% | 25 to 80% | one continent, or islands only |
 | Largest over smallest plate, by area | about 100, if it had 24 plates [C] | 20 or more | equal plates |
 | Shelf, middle width | 88 km | 60 to 150 km | 0 to 400 km |
