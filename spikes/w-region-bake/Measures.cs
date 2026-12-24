@@ -105,6 +105,9 @@ internal static class Measures
 
         public List<double> Difference { get; } = [];
 
+        /// <summary>Rain that runs off, in mm a year, and how far the ground moved.</summary>
+        public List<(double Rain, double Off)> ByRain { get; } = [];
+
         public List<double> Dips { get; } = [];
 
         public List<double> LakeDepths { get; } = [];
@@ -178,9 +181,11 @@ internal static class Measures
             var a = Solve(calm, regions, fine, nine, plan, team, []);
             var b = Solve(rough, regions, fine, nine, plan with { CoarseSlopes = false }, team, []);
             var c = Array.ConvertAll(a, r => r with { Height = Array.ConvertAll(r.Cells, k => whole.Height[k]) });
-            Ground[] maps = [new Ground(a, fine, calm.Body.Radius), new Ground(b, fine, calm.Body.Radius), new Ground(c, fine, calm.Body.Radius)];
-            var sums = new Sums[3];
-            var relief = new double[3];
+            var slopesOnly = Solve(rough, regions, fine, nine, plan, team, []);
+            var detailOnly = Solve(calm, regions, fine, nine, plan with { CoarseSlopes = false }, team, []);
+            Ground[] maps = [.. new[] { a, b, c, slopesOnly, detailOnly }.Select(m => new Ground(m, fine, calm.Body.Radius))];
+            var sums = new Sums[maps.Length];
+            var relief = new double[maps.Length];
             var counted = 0;
             foreach (var r in a)
             {
@@ -192,18 +197,18 @@ internal static class Measures
                     }
 
                     counted++;
-                    for (var m = 0; m < 3; m++)
+                    for (var m = 0; m < maps.Length; m++)
                     {
                         maps[m].Shade(r.Cells[k], out var east, out var north, out var slope);
                         maps[m].Find(r.Cells[k], out var there, out var at);
-                        sums[m].Add(east, north, slope, there.Height[at] - calm.SeaLevel, false);
+                        sums[m].Add(east, north, slope, there.Height[at] - (m == 2 ? whole.SeaLevel : calm.SeaLevel), false);
                         relief[m] += Span(maps[m], r.Cells[k]);
                     }
                 }
             }
 
             string Row(int m) => $"slope {100 * sums[m].Slope / counted:F2}%, relief {relief[m] / counted:F0} m, contrast {100 * sums[m].Contrast:F2}%, height {sums[m].Height / counted:F0} m";
-            Console.WriteLine($"  {name} ({counted} cells)\n    both rules on:  {Row(0)}\n    both rules off: {Row(1)}\n    whole fine map: {Row(2)}");
+            Console.WriteLine($"  {name} ({counted} cells)\n    both rules on:  {Row(0)}\n    both rules off: {Row(1)}\n    coarse slopes only: {Row(3)}\n    calm detail only: {Row(4)}\n    whole fine map: {Row(2)}");
         }
 
         return 0;
@@ -270,6 +275,11 @@ internal static class Measures
         }
 
         Console.WriteLine($"  fine against coarse ground, m: {Spread(report.Difference)}; over 1400 m: {report.Difference.Count(d => d > 1400)}");
+        foreach (var (low, high) in new[] { (0.0, 2.5), (2.5, 20), (20, 100), (100, 1e9) })
+        {
+            var some = report.ByRain.Where(b => b.Rain >= low && b.Rain < high).ToList();
+            Console.WriteLine($"    where {low} to {high} mm run off: {(double)some.Count / report.ByRain.Count:P1} of land, {some.Count(b => b.Off > 1400)} cells over 1400 m, {some.Count(b => b.Off > 500)} over 500 m, most {some.Select(b => b.Off).DefaultIfEmpty(0).Max():F0} m");
+        }
         Console.WriteLine($"  dry dips in the two outer rows, m: {Spread(report.Dips)}");
         Console.WriteLine($"  lakes in the band: {report.LakeDepths.Count} of {report.BandCells} cells, m deep: {Spread(report.LakeDepths)}");
         Console.WriteLine($"  flow at crossings from 30 m wide, fine over coarse: {Spread(report.Flows)}; within 0.8 to 1.25: {Share(report.Flows, f => f is >= 0.8 and <= 1.25):P1}");
@@ -342,6 +352,69 @@ internal static class Measures
         });
         seconds.AddRange(times);
         return results;
+    }
+
+    /// <summary>What makes one edge rough: its ground taken apart, row by row.</summary>
+    public static int Why(Options o)
+    {
+        using var team = new Team(8, ThreadPriority.BelowNormal);
+        var map = EdgeChecks.Coarse(o, team);
+        var fine = new Lattice(map.Lattice.N * 4);
+        var ground = new BaseGround(map, fine);
+        var regions = Regions.Squares(map);
+        var shifted = Regions.Squares(map, shifted: true);
+        var pair = Array.ConvertAll(o.Text("edge", "14,15").Split(','), int.Parse);
+        var plan = new RegionPlan(100, 4, 0, 100) { CoarseSlopes = true };
+        var real = Solve(map, regions, fine, pair, plan, team, []);
+        var control = Solve(map, shifted, fine, [.. pair.SelectMany(r => regions.Cells[r]).Select(c => shifted.Of[c]).Distinct().Order()], plan, team, []);
+        var parts = real.Select(r => r.Cells.Select(ground.Parts).ToArray()).ToArray();
+        RegionResult[] With(Func<int, int, double> height) => [.. real.Select((r, k) => r with { Height = [.. Enumerable.Range(0, r.Cells.Length).Select(c => height(k, c))] })];
+        var maps = new (string Name, Ground Map)[]
+        {
+            ("coarse ground, smoothed", new Ground(With((k, c) => parts[k][c].Coarse), fine, map.Body.Radius)),
+            ("and fine detail", new Ground(With((k, c) => ground.At(real[k].Cells[c]).Height), fine, map.Body.Radius)),
+            ("and rivers with banks", new Ground(With((k, c) => real[k].Base[c]), fine, map.Body.Radius)),
+            ("eroded", new Ground(real, fine, map.Body.Radius)),
+            ("eroded, no edge here", new Ground(control, fine, map.Body.Radius)),
+        };
+        Console.WriteLine($"# seed {o.Body.Seed}, sea {o.Body.OceanShare}, squares {pair[0]} and {pair[1]}: contrast and slope in %, dry cells within eight rows of their edge");
+        foreach (var (from, to) in new[] { (1, 2), (3, 4), (5, 8) })
+        {
+            var sums = new Sums[maps.Length];
+            int banks = 0, cells = 0;
+            double uplift = 0;
+            for (var k = 0; k < 2; k++)
+            {
+                var beside = Beside(regions, fine, ground, real[k]);
+                for (var c = 0; c < beside.Length; c++)
+                {
+                    if (real[k].Row[c] < from || real[k].Row[c] > to || beside[c] != pair[1 - k] || real[k].Outlet[c] || !maps[^1].Map.Find(real[k].Cells[c], out var other, out var at) || other.Row[at] <= 24 || other.Outlet[at])
+                    {
+                        continue;
+                    }
+
+                    cells++;
+                    uplift += ground.At(real[k].Cells[c]).Uplift;
+                    banks += real[k].Base[c] > ground.At(real[k].Cells[c]).Height ? 1 : 0;
+                    for (var m = 0; m < maps.Length; m++)
+                    {
+                        if (maps[m].Map.Shade(real[k].Cells[c], out var east, out var north, out var slope))
+                        {
+                            maps[m].Map.Find(real[k].Cells[c], out var there, out var place);
+                            sums[m].Add(east, north, slope, there.Height[place] - map.SeaLevel, false);
+                        }
+                    }
+                }
+            }
+
+            Console.WriteLine($"  rows {from} to {to}: {cells} cells, {100.0 * banks / Math.Max(1, cells):F0}% raised as banks, uplift {uplift / Math.Max(1, cells):E1} m a year");
+            for (var m = 0; m < maps.Length; m++)
+            {
+                Console.WriteLine($"    {maps[m].Name,-26} contrast {100 * sums[m].Contrast:F3}, slope {100 * sums[m].Slope / Math.Max(1, sums[m].Cells):F3}, height {sums[m].Height / Math.Max(1, sums[m].Cells):F0} m");
+            }
+        }
+
+        return 0;
     }
 
     // Every edge between two of the regions: the same cells once with the edge, once without.
@@ -447,6 +520,8 @@ internal static class Measures
             {
                 LookAtLand(r, c, plan, report);
                 var off = r.Height[c] - r.Base[c];
+                var place = ground.CoarseOf(r.Cells[c]);
+                report.ByRain.Add(((double)ground.WaterOf(place) / map.Area[place] / 1024, Math.Abs(off)));
                 if (Math.Abs(off) > 1000)
                 {
                     var home = ground.CoarseOf(r.Cells[c]);

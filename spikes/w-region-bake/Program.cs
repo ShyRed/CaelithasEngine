@@ -18,6 +18,9 @@ return args is [var verb, ..] ? verb switch
     "cuts" => EdgeChecks.Cuts(new Options(args)),
     "quality" => Measures.Quality(new Options(args)),
     "measure" => Measures.Run(new Options(args)),
+    "draw" => Pictures.Run(new Options(args)),
+    "why" => Measures.Why(new Options(args)),
+    "time" => Timing.Run(new Options(args)),
     "order" => OrderChecks.Run(new Options(args)),
     _ => Commands.Usage(),
 } : Commands.Usage();
@@ -68,6 +71,9 @@ internal static class Commands
             measure --ways B8,A16 --steps S --places N  an edge against the same place without one (hardness 3)
             cuts   --ratio 4|8                       why rivers lie deep under base ground
             order  --ratio 4|8 --steps S --band B    nine regions in several orders, with deliberate faults (hardness 3)
+            why    --edge A,B                         what makes the edge between two squares rough
+            time   --threads 4|1 --load none|idle|busy --ratio 4|8   the eight regions with the most land (hardness 3)
+            draw   --what orbit,fine,dull,rivers,lake,ground --out FOLDER   pictures to judge (hardness 3)
             Common: --seed, --ocean, --years, --sweeps, --flood heap|basins, --split yes|no|auto, --keep-pits yes, --hardness F
             """);
         return 2;
@@ -106,7 +112,7 @@ internal static class Commands
         return 0;
     }
 
-    private static string Percentiles(double[] values)
+    internal static string Percentiles(double[] values)
     {
         if (values.Length == 0)
         {
