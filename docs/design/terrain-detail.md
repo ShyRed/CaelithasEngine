@@ -73,6 +73,21 @@ The probe also walked 60 m in steps of 0.5 m and 0.125 m along the ground, 1.7 m
 
 Jumps did not shrink with the step, so they are pops, not morph. A Node splits while its far vertices are still morphing: with the floor at one side, CDLOD's safe condition fails, as it already did under the spacing rule at 6 px. Each pop is at most the coarser level's deviation, seen from 3/4 of its range: up to the pixel error in the bound's terms (4/3 of it at most), and a tenth to a fifth of that in deviation found. On the sample's ground it is far below a pixel. The probe was not committed; rerun it with this method after a change to the reach or the morph.
 
+**At both grids** ([#410](https://github.com/ShyRed/CaelithasEngine/issues/410)), at Low's 360 rendered lines, with selection as `TerrainStreamer` runs it: only in view, at 16:9, and coarser once the sample's Tile Pool of 2,048 slots runs short. Sixteen walks per ground, points up to 3 km away. The pop is the change of selection alone, in rendered pixels; both step lengths agree within 0.01, except in the last row's right half, whose jump at 3 m reads 3.5 and 3.1.
+
+| Ground | Full | Half |
+| --- | --- | --- |
+| Dawn sample | 0.02 | 0.13 |
+| 16 octaves to 3 m, 1.5 km high | 0.04 | 0.11 |
+| 16 octaves to 3 m, 5 km high | 0.15 | 0.32 |
+| 18 octaves to 0.8 m, 3 km high | 0.09 | 0.24 |
+| 18 octaves to 0.2 m, 3 km high ¹ | 0.55 | 0.45; **3.5** where the pool runs short |
+
+¹ Built from a 25 km first wavelength, since the table above does not record its own. At 1080 lines on the full grid it gives 0.59, where that table has 0.92.
+
+- **The half grid's hand-overs stay under half a pixel** on every ground: about 2 to 3 times the full grid's, but for the dawn sample, whose largest is a hill 2.7 km away.
+- **The one jump past a pixel is the pool's.** On the roughest ground the half grid asks for about 2,600 slots, where the full one asks for 1,240. In 2 of the 16 walks the pool ran short on the way, and `TerrainStreamer` then took the deepest level away in one Frame, 3.5 and 2.1 pixels within 10 m of the eye. With 4,096 slots the largest pop there is 0.18. The sample's ground uses 890 slots, so the game does not show it. A game with such ground at `TerrainGrid.Half` needs about 3,000 slots (`TerrainOptions.PoolSlots`, 0.1 MB each; [#424](https://github.com/ShyRed/CaelithasEngine/issues/424)).
+
 ## GPU
 
 A throwaway test, not committed, drew the dawn sample's ground on an RTX 5090. Setup:
