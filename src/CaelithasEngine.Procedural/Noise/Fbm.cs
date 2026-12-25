@@ -46,6 +46,20 @@ public sealed class Fbm
     /// <exception cref="ArgumentOutOfRangeException">Octaves outside 0 to 32, a frequency or amplitude that is not
     /// a positive finite number, or a period whose finest octave's repeat passes 2^31 cells.</exception>
     public Fbm(Seed seed, int octaves, double frequency, double amplitude, uint period = 0)
+        : this(seed, octaves, frequency, amplitude, period, gain: 0.5, first: 0)
+    {
+    }
+
+    /// <summary>fBm whose octaves fall off by another factor, or that leaves out the first octaves of a longer sum.</summary>
+    /// <param name="seed">Picks the fields and offsets.</param>
+    /// <param name="octaves">Octaves, from 0 to 32.</param>
+    /// <param name="frequency">The first octave's lattice cells per unit of input.</param>
+    /// <param name="amplitude">The first octave's amplitude.</param>
+    /// <param name="period">As in the public constructor.</param>
+    /// <param name="gain">Each octave's amplitude over the one before.</param>
+    /// <param name="first">Which of the Seed's octaves the first one is: two sums of one Seed share the fields of octaves of
+    /// the same number.</param>
+    internal Fbm(Seed seed, int octaves, double frequency, double amplitude, uint period, double gain, int first)
     {
         ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)octaves, 32u, nameof(octaves));
         if (period != 0 && octaves > 0 && ((ulong)period << (octaves - 1)) > (1UL << 31))
@@ -75,11 +89,11 @@ public sealed class Fbm
         var bound = 0.0;
         for (var k = 0; k < octaves; k++)
         {
-            var octave = seed.At((ulong)k);
+            var octave = seed.At((ulong)(first + k));
             _keys[k] = NoiseKey.From(octave);
             _offsets[k] = new double3(octave.At(1).ToUnitDouble(), octave.At(2).ToUnitDouble(), octave.At(3).ToUnitDouble());
             _frequencies[k] = frequency * (1L << k);
-            _amplitudes[k] = amplitude / (1L << k);
+            _amplitudes[k] = k == 0 ? amplitude : _amplitudes[k - 1] * gain;
             _periods[k] = period << k;
             bound += _amplitudes[k] * GradientNoise.MaxValue;
         }
@@ -98,6 +112,9 @@ public sealed class Fbm
 
     /// <summary>The first octave's repeat in its lattice cells, or 0 for none.</summary>
     public uint Period { get; }
+
+    /// <summary>An octave's lattice cells per unit of input, and its amplitude.</summary>
+    internal (double Frequency, double Amplitude) OctaveAt(int k) => (_frequencies[k], _amplitudes[k]);
 
     /// <summary>No value is larger in magnitude.</summary>
     public double Bound { get; }

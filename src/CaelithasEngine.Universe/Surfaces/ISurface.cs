@@ -20,13 +20,20 @@ namespace CaelithasEngine.Universe.Surfaces;
 /// A Surface has no liquid unless it says so: <see cref="SampleLiquid"/> answers none by default, and
 /// <see cref="BuildLiquid"/> asks it for every sample. So a Surface with a sea needs only the first, and may write the
 /// second to be faster. One whose liquid stands at more than one level writes <see cref="LiquidBounds"/> too. A Surface
-/// that wraps another must forward all three, or it answers none.
+/// that wraps another must forward all three, or it answers none. It forwards <see cref="IsForLookingOnly"/> as well.
 /// </para>
 /// </remarks>
 public interface ISurface
 {
     /// <summary>The reference radius in metres, the zero of every height.</summary>
     double Radius { get; }
+
+    /// <summary>Whether this ground is only to be drawn, as finer ground will take its place later: false for a
+    /// body's own ground.</summary>
+    /// <remarks>Whoever keeps a height or stands something on it checks this first and refuses: placing does today
+    /// (<c>ScatterGround.Build</c>), and saving and collision must. A camera may fly over it. Every Surface answers it itself,
+    /// without a default, so that one that wraps another can't lose the answer.</remarks>
+    bool IsForLookingOnly { get; }
 
     /// <summary>Conservative bounds on a Node's heights, cheap enough for every Detail Level selection.</summary>
     /// <remarks>Tighter bounds at finer Nodes refine less. <see cref="CubeSphere.Bounds"/> turns them into a bounding
@@ -66,7 +73,8 @@ public interface ISurface
     /// nothing, and may run on any thread.</remarks>
     void Build(NodeId node, SurfaceChunk chunk);
 
-    /// <summary>The ground below a unit direction: what gameplay, audio and pathfinding read.</summary>
+    /// <summary>The ground below a unit direction: what gameplay, audio and pathfinding read, unless it
+    /// <see cref="IsForLookingOnly"/>.</summary>
     SurfaceSample Sample(double3 direction);
 
     /// <summary>The liquid at a unit direction: its level, what it is and how it flows, or

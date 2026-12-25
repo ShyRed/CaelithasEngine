@@ -26,6 +26,7 @@ Every design doc, by area, then the indexes of decisions, analyzer rules, plans 
 | [design/flora-surfaces.md](design/flora-surfaces.md) | Leaf, Twig and Bark Generators: leaf outlines and veins, twigs baked into the Leaf Cluster atlas, fracture bark |
 | [design/terrain.md](design/terrain.md) | Gradient noise and fBm, the terrain Surface, its bounds and Surface Chunks, Generation and Integration, the selection budget |
 | [design/planet-bake.md](design/planet-bake.md) | The Bake of each Orbital Body: Stamps and Landforms, plates, the Body Map, Climate before drainage, the River Network and lakes, Biomes and Surface Classes, bake timing and tiers; not built |
+| [design/coarse-ground.md](design/coarse-ground.md) | The ground of a generated body before its fine ground: map plus noise by steepness, for looking only, limits |
 | [design/planet-plates.md](design/planet-plates.md) | Plates: continents, ocean basins and belts from one break-up in closed form, its two stages and layers, the sea level, limits |
 | [design/planet-runtime.md](design/planet-runtime.md) | Generating any body while the game runs: the principle, what a player waits for, tiers, many bodies, body types, the Seed corpus; not built |
 | [design/body-recipes.md](design/body-recipes.md) | Bodies made to order: `BodyRecipe` parameters, starting points, checks, own stages, adding and removing bodies during play, `BodyScreen`; not built |

@@ -1,5 +1,6 @@
 using Brutal.Numerics;
 using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Procedural.Bodies;
 using CaelithasEngine.Procedural.Terrain;
 using CaelithasEngine.Universe.Surfaces;
 
@@ -9,10 +10,14 @@ namespace CaelithasEngine.Procedural.Tests.Terrain;
 [Collection(SerialTests.Name)]
 public sealed class TerrainAllocationTests
 {
-    [Fact]
-    public void EveryQuery_AllocatesNothing()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EveryQuery_AllocatesNothing(bool isFromAMap)
     {
-        var surface = new TerrainGenerator().Generate(new TerrainRecipe { Seed = Seed.From(3) }, new GenContext(new GenScratch(0)));
+        ISurface surface = isFromAMap
+            ? CoarseSurfaceTests.Make(new BodyRecipe { Seed = 3 })
+            : new TerrainGenerator().Generate(new TerrainRecipe { Seed = Seed.From(3) }, new GenContext(new GenScratch(0)));
         var chunk = new SurfaceChunk();
         var liquid = new LiquidSample[SurfaceChunk.TileLength];
         var level = 0;

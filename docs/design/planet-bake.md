@@ -57,7 +57,7 @@ Each pass reads a layer's own hashed seed (`hash(seed, layer name)`), so changin
 | Climate | 6 × 256² | Annual temperature and precipitation, storm statistics ([climate-and-weather.md](climate-and-weather.md)) |
 | Biome | As height | Biome and Surface Class id |
 
-Sizes per tier are in [planet-runtime.md](planet-runtime.md#many-bodies). Each stage and region is an entry in the Asset Cache ([research](../research/asset-cache.md)). Exact ground is **not ready** until its region is done. Until then, coarse ground is drawn from the coarse map or the shape tier; it is for looking at only, and is never collided with or saved. Each tier answers `Estimate` for itself.
+Sizes per tier are in [planet-runtime.md](planet-runtime.md#many-bodies). Each stage and region is an entry in the Asset Cache ([research](../research/asset-cache.md)). Exact ground is **not ready** until its region is done. Until then, ground is drawn from the coarse map or the shape tier; it is [for looking only](coarse-ground.md), never collided with or saved. Each tier answers `Estimate` for itself.
 
 **Built** ([results](../plans/worlds-results-runtime.md)): `BodyGrid` (the cells of a body or of a region's window), `BodyLayer`, `BodyMap` and `BodyField`. A stage's output holds only its own layers, so the cache stores each once.
 

@@ -11,12 +11,14 @@ What the runtime lane of the [Worlds phase](worlds.md) built and measured. The b
 - **A region needn't wait for all nine solves.** A Node's ground is given out once the one to four solves it needs are there, and its bits never change after that. Cells that aren't final are NaN. When a solve arrives, a new region object is made.
 - **A finished region holds 8 rows beyond its edge,** so it alone answers for its Nodes, border samples included.
 
-**The read is smooth.** Worst case for any cell values, worked out from the weights at 12,000 places each around corners, along edges and anywhere, at 16, 64 and 1,024 cells a face. The unit is the range of the cells around and the length of a cell at a cube corner, where cells are smallest:
+**The read is smooth.** Worst case for any cell values, worked out from the weights at 12,000 places each around corners, along edges and anywhere, at 16, 64 and 1,024 cells a face. The unit is the range of the cells around and the length of a cell at a cube corner:
 
 | | Worst | The tests allow |
 | --- | --- | --- |
-| Slope | 1.28 a cell | – |
+| Slope | 1.33 a cell, at the middle of a face's edge, where cells are smallest ¹ | – |
 | Change of slope over a small step | 7.4 a cell, per cell of the step | 10 |
+
+¹ Corrected by W2c's review; first given as 1.28.
 
 So the slope has no jump, at edges and corners either: halve the step and its change halves.
 
@@ -110,3 +112,47 @@ So the 5 s bar holds in a settled game and not while a forest arrives ([why that
 **Without a Bake,** the paces were first measured by themselves: with 4, 6 or 10 pool threads, 40 m/s gives the same p95 within 0.9 ms. So a smaller pool would gain nothing.
 
 **Left open:** material runs of 2 s let nothing in ([#397](https://github.com/ShyRed/CaelithasEngine/issues/397)); regions, memory budgets and a run step that asks for a body are later slices.
+
+## W2c. Ground from the coarse map
+
+**Built:** `CoarseSurface`, a generated body's ground from its shape tier or its coarse map, for looking only ([coarse-ground.md](../design/coarse-ground.md)), and the sample's `--body <seed>`, which shows one from space, from orbit and from the ground. Nothing changes without the option: today's bodies keep their golden hashes and cache keys.
+
+**The joint between map and noise.** Ground made from a map of noise with a known falloff, against the same noise without a joint: 0.1 to 0.6 dB apart over distances of a quarter to four cells. The test allows 2 dB. It fails with noise that starts at one cell (3.8 dB), is twice as strong (6.6) or a third as strong (−9.2).
+
+**Against Earth.** 3,000 places of land a body, the coarse map of three Seeds, measured as in [real-land.md](../research/real-land.md):
+
+| | Generated | Earth |
+| --- | --- | --- |
+| Mean slope on 39 km cells | 0.23 to 0.27% | 0.36% |
+| Mean slope on 10 km cells | 0.43 to 0.50% | 0.85% |
+| The second over the first | 1.9 to 2.0 | 2.3 (target 1.8 to 3) |
+| 10 km cells off the coarse map, 99% under | 540 to 651 m | 575 m |
+
+So the noise does what Earth does, on a map about two thirds as steep as Earth. W5b's erosion makes the map steeper, and the noise follows by itself.
+
+**Node counts,** selected over the whole body at 1080 lines, 65° and 8 px, the middle and the most of twelve places, without the view's rule:
+
+| Eye | The home's own ground | From the shape tier | From the coarse map |
+| --- | --- | --- | --- |
+| 1.7 m | 531, 657 | 528, 633 | 696 to 729, 891 |
+| 10 km | 927, 1,014 | 912 to 927, 1,005 | 930 to 945, 1,020 |
+| 400 km | 396, 414 | 390 to 393, 408 | 402 to 411, 426 |
+
+About a third more near the ground: one Level Error holds for the whole body, and its steepest trench sets it. W2h's splits by Node would take that back.
+
+**The sea.** Noise puts 2% of the land under water and lifts 1.5 to 2% of the sea floor out of it, so the share of sea stays within half a point of what the Recipe asks (69.5 to 70.0% for 70%).
+
+**No cube edge shows:** the ground bends 0.8 to 1.4 times as much on a face's edge as six cells inside it, 1.04 on average (four Seeds, two distances).
+
+**Weak spots of the look:**
+
+- Land is soft and the inside of continents almost flat, until erosion.
+- Everything between the shore and the snow is one green, and wide low plains are the shore's brown: colours follow the height alone until W7b.
+- From 7,000 km the coast shows small teeth, a few pixels wide. They come from the drawn grid; twice the reach (`TerrainOptions.HighReach` 4) halves them.
+- From there, one large Node of sea can look lighter than the rest. It moves with the reach, so it comes from how the sea is drawn, not from the ground.
+- Without clouds: the sample's belong to the ground around its start. Far from it they stretch, and mountains reach into them.
+
+**Left:**
+
+- The change from shape to coarse map during play is W2e's and W2f's. The option shows one of the two.
+- The GPU's cost on the laptop ([what it owes](worlds-order.md#the-laptop)).

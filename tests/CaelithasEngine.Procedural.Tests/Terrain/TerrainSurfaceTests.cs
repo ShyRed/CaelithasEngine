@@ -1,6 +1,7 @@
 using System.Globalization;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Procedural.Bodies;
 using CaelithasEngine.Procedural.Terrain;
 using CaelithasEngine.Universe.Surfaces;
 using CsCheck;
@@ -8,7 +9,7 @@ using CsCheck;
 namespace CaelithasEngine.Procedural.Tests.Terrain;
 
 /// <summary>
-/// The terrain Surface: heights and normals are pure functions of direction, so a built Surface Chunk agrees with
+/// The terrain Surfaces, from noise and from a body's map: heights and normals are pure functions of direction, so a built Surface Chunk agrees with
 /// <see cref="ISurface.Sample"/> to the bit at every lattice vertex (and so with every neighbour on shared edges), its
 /// heights stay inside the Node's bounds, its drawn triangles stay within its level's error of the ground, its normals
 /// are the ground's slope, and its output is pinned on every OS. Its liquid shows exactly where the sea level is above
@@ -20,6 +21,12 @@ public sealed class TerrainSurfaceTests
 
     private static readonly TerrainSurface Rugged = Generate(
         new TerrainRecipe { Seed = Seed.From(11), Radius = 600_000, ContinentOctaves = 2, DetailHeight = 6_000, DetailOctaves = 20, BaseHeight = -500 });
+
+    // Generated bodies, whose ground comes from a map and noise: one of Earth's size and one with cells of 5 km.
+    private static readonly ISurface[] Surfaces =
+    [
+        Default, Rugged, CoarseSurfaceTests.Make(new BodyRecipe { Seed = 47 }), CoarseSurfaceTests.Make(new BodyRecipe { Seed = 5, Radius = 200_000 }),
+    ];
 
     private static readonly LiquidKind Methane = new()
     {
@@ -36,12 +43,15 @@ public sealed class TerrainSurfaceTests
     public void Build_AnyNode_AgreesWithSampleStaysInsideTheNodesBoundsAndItsLevelsError()
     {
         var chunk = new ThreadLocal<SurfaceChunk>(() => new SurfaceChunk()); // CsCheck samples on many threads
-        Gen.Select(Gen.Int[0, 5], Gen.Int[0, 24], Gen.Double[0, 1], Gen.Double[0, 1], Gen.Bool, Gen.Int).Sample((face, level, x, y, rugged, seed) =>
+
+        // A third of the Nodes lie at a face's edge and a ninth at a cube corner, where a map is read in another way.
+        var along = Gen.OneOf(Gen.Double[0, 1], Gen.Double[0, 1], Gen.Double[0, 1], Gen.Double[0, 1], Gen.Const(0.0), Gen.Const(1.0));
+        Gen.Select(Gen.Int[0, 5], Gen.Int[0, 24], along, along, Gen.Int[0, Surfaces.Length - 1], Gen.Int).Sample((face, level, x, y, which, seed) =>
         {
             var size = 1L << level;
             var node = new NodeId(face, level, (int)Math.Min(x * size, size - 1), (int)Math.Min(y * size, size - 1));
             var built = chunk.Value!;
-            var surface = rugged ? Rugged : Default;
+            var surface = Surfaces[which];
             surface.Build(node, built);
             var bounds = surface.Bounds(node);
 
@@ -80,7 +90,7 @@ public sealed class TerrainSurfaceTests
 
             // The border continues the lattice: finite, and as high as the ground there.
             Assert.True(float.IsFinite(built.Heights[SurfaceChunk.IndexOf(-1, -1)]) && float.IsFinite(built.Heights[SurfaceChunk.IndexOf(SurfaceChunk.Samples, SurfaceChunk.Samples)]));
-        }, iter: 40);
+        }, iter: 100);
     }
 
     [Theory]
@@ -189,19 +199,22 @@ public sealed class TerrainSurfaceTests
     public void Sample_AnyDirection_NormalIsTheGroundsSlope()
     {
         var component = Gen.Double[-1, 1];
-        Gen.Select(component, component, component).Where((a, b, c) => (a * a) + (b * b) + (c * c) > 1e-3).Sample((a, b, c) =>
+        Gen.Select(component, component, component, Gen.Int[0, Surfaces.Length - 1]).Where((a, b, c, _) => (a * a) + (b * b) + (c * c) > 1e-3).Sample((a, b, c, which) =>
         {
+            var surface = Surfaces[which];
             var direction = Normalise(new double3(a, b, c));
-            var sample = Default.Sample(direction);
+            var sample = surface.Sample(direction);
 
             // The ground's points a millimetre away, in two tangent directions: their cross product is the normal.
             var east = Normalise(Cross(Math.Abs(direction.Z) < 0.9 ? new double3(0, 0, 1) : new double3(1, 0, 0), direction));
             var north = Cross(direction, east);
             const double Step = 1e-3;
-            var angle = Step / Default.Radius;
+            var angle = Step / surface.Radius;
             var dEast = Ground(Normalise(direction + (east * angle))) - Ground(Normalise(direction - (east * angle)));
             var dNorth = Ground(Normalise(direction + (north * angle))) - Ground(Normalise(direction - (north * angle)));
             var numeric = Normalise(Cross(dEast, dNorth));
+
+            double3 Ground(double3 at) => at * (surface.Radius + surface.Sample(at).Height);
 
             Assert.True(Angle(numeric, sample.Normal) < 1e-3, $"normal off by {Angle(numeric, sample.Normal)} rad at slope {Angle(direction, sample.Normal)}");
         });
@@ -252,8 +265,6 @@ public sealed class TerrainSurfaceTests
     }
 
     private static TerrainSurface Generate(in TerrainRecipe recipe) => new TerrainGenerator().Generate(recipe, new GenContext(new GenScratch(0)));
-
-    private static double3 Ground(double3 direction) => direction * (Default.Radius + Default.Sample(direction).Height);
 
     private static double Angle(double3 a, double3 b) => Math.Acos(Math.Clamp(Dot(a, b) / Math.Sqrt(Dot(a, a) * Dot(b, b)), -1, 1));
 

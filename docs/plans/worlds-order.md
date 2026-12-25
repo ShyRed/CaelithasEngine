@@ -59,6 +59,7 @@ A Bake at 256² and the full corpus are heavy jobs: neither runs beside another 
 | Slice | What |
 | --- | --- |
 | W3a | The time of `body-plates` and `body-height` at 64² and 256² with play's threads (Bench, `BodyBake.Shape4` and `BodyBake.Threads4`) |
+| W2c | The GPU Frame at `orbit` and `coast` of `--body 47` against the home's own ground, and its Node counts |
 
 ## How sessions run
 

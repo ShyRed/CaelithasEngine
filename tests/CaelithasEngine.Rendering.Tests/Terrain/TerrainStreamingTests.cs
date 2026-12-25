@@ -518,6 +518,8 @@ public sealed class TerrainStreamingTests
 
         public double Radius => inner.Radius;
 
+        public bool IsForLookingOnly => inner.IsForLookingOnly;
+
         public HeightRange Bounds(NodeId node) => inner.Bounds(node);
 
         public double LevelError(int level) => inner.LevelError(level);
@@ -560,6 +562,8 @@ public sealed class TerrainStreamingTests
         public bool Gated { get; set; }
 
         public double Radius => inner.Radius;
+
+        public bool IsForLookingOnly => inner.IsForLookingOnly;
 
         public void Permit() => _permits.Release();
 
