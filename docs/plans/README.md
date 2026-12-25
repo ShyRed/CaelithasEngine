@@ -30,7 +30,7 @@ The plan, slices, session briefs and results of each milestone and phase, in bui
 - [nature-results-baseline.md](nature-results-baseline.md): N4a's budget baseline: per-pass numbers at High 67% on the RTX 5090 and the laptop, the tripwires, start-up, and Low on the AMD integrated GPU.
 - [nature-results-igpu.md](nature-results-igpu.md): Low on the AMD integrated GPU against 30 fps: every Camera Stop, each lever's saving, and what bounds it.
 - [nature-results-igpu-slices.md](nature-results-igpu-slices.md): what the slices for Low on that GPU saved: the half terrain grid, the cheaper shadows and the cheaper trees.
-- [nature-results-igpu-savings.md](nature-results-igpu-savings.md): what came after them for Low there: TAA by blocks.
+- [nature-results-igpu-savings.md](nature-results-igpu-savings.md): what came after them for Low there: TAA by blocks, the terrain's vertex loads.
 - [nature-results-content.md](nature-results-content.md): what the nature foundation's content sessions (N3 and N5) built and measured.
 - [nature-results-progressive.md](nature-results-progressive.md): what the nature foundation's progressive-content sessions (PC1, PC2) built and measured.
 - [nature-results-startup.md](nature-results-startup.md): what the slices after PC2 built and measured to draw the first trees sooner after Play.
