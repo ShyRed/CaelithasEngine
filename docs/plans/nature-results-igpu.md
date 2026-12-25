@@ -8,6 +8,8 @@ Where Low stands on an AMD integrated GPU (RDNA 2, two compute units), measured 
 
 ## Where Low stands
 
+Measured on 2026-12-24, before the savings; the same places after them are in [nature-results-igpu-final.md](nature-results-igpu-final.md).
+
 ms, p50 / p95. "Over" is the p95's distance from 33.3 ms. The last column leaves the `shadows` pass out of each Frame.
 
 | Place, state | GPU Frame | Over | Main thread | Without `shadows` |
