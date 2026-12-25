@@ -8,7 +8,7 @@ using CaelithasEngine.Rendering.Devices;
 namespace CaelithasEngine.Rendering.Tests.Devices;
 
 // LocalGpu: lavapipe has no markers. Each row prefers one vendor's GPU, and falls back to the best one where it is missing.
-[Trait("Category", "LocalGpu")]
+[Trait("Category", "Gpu")]
 [Collection(SerialTests.Name)]
 public sealed unsafe class GpuMarksTests
 {
@@ -18,6 +18,7 @@ public sealed unsafe class GpuMarksTests
     // The second half of a pass is a submit of its own that waits for the CPU. The GPU is idle meanwhile, so no watchdog
     // runs, and the CPU always lets it go, whatever failed before.
     [Theory]
+    [Trait("Category", "LocalGpu")]
     [InlineData("Radeon")]
     [InlineData("RTX")]
     public void A_pass_the_GPU_has_begun_but_not_finished_is_the_one_it_was_in(string vendor)
