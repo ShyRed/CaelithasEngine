@@ -243,6 +243,27 @@ public sealed partial class RunLogTests : IDisposable
         Assert.Equal(warnings, _console.Entries.Count(entry => entry.Level == LogLevel.Warning));
     }
 
+    // The test's own folder without its drive: Windows would make it on whatever drive the run is on, so Build() refuses
+    // it first. On Linux it is the whole path, and the files go there.
+    [Fact]
+    public void Build_RunLogFolderWithoutItsDrive_IsRefusedOnWindowsBeforeItIsMade()
+    {
+        var folder = _folder.Combine("logs");
+        folder = "/" + Path.GetRelativePath(Path.GetPathRoot(folder)!, folder);
+
+        var failure = Record.Exception(() => Build(["--run-log", folder]).Dispose());
+
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.StartsWith($"--run-log can't write to '{folder}': ", Assert.IsType<ArgumentException>(failure).Message, StringComparison.Ordinal);
+            Assert.False(Directory.Exists(folder));
+            return;
+        }
+
+        Assert.Null(failure);
+        Assert.Single(Directory.GetFiles(folder, "*.log"));
+    }
+
     private void CopyAsDead(TemporaryFolder to)
     {
         foreach (var file in Directory.GetFiles(_folder.Path))

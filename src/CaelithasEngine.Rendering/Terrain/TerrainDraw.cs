@@ -434,7 +434,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         {
             var source = _casterSources[t];
             var toCamera = source.ToBody.Inverse();
-            var body = BodyStamp(toCamera, source.Offset);
+            var body = ViewPass.Mix(0, toCamera, source.Offset);
             _movedBodies[t] = recount || body != _lastBodies[t];
             _lastBodies[t] = body;
             for (var i = source.First; i < source.First + source.Count; i++)
@@ -894,18 +894,6 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         Array.Resize(ref _casterPinned, casters * 2);
         Array.Resize(ref _casterKeys, casters * 2);
         Array.Resize(ref _casterBounds, casters * 2);
-    }
-
-    // A body's placement in the cascades' frame: its centre and the turn of its axes.
-    private static long BodyStamp(in FrameTransform toCamera, double3 offset)
-    {
-        var stamp = 0L;
-        foreach (var v in (ReadOnlySpan<double3>)[toCamera.Apply(offset), toCamera.ApplyDirection(double3.UnitX), toCamera.ApplyDirection(double3.UnitY)])
-        {
-            stamp = (stamp * 1_000_003) ^ BitConverter.DoubleToInt64Bits(v.X) ^ (BitConverter.DoubleToInt64Bits(v.Y) * 31) ^ (BitConverter.DoubleToInt64Bits(v.Z) * 961);
-        }
-
-        return stamp;
     }
 
     private void GrowSorted(int casters)

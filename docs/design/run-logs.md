@@ -46,7 +46,7 @@ game.RunLog.SetFact("Graphics Quality", "High");    // shown in the log and a Cr
 game.RunLog.Frame.Detail("streaming the forest");   // what a Frame System is at, in a Hot Path too
 ```
 
-- **On the command line:** `--run-log <folder>` and `--no-run-log` win over the game's choice, for servers and for Scripted Runs that should not use up the player's ten.
+- **On the command line:** `--run-log <folder>` and `--no-run-log` win over the game's choice, for servers and for Scripted Runs that should not use up the player's ten. On Windows a rooted folder without its drive fails `Build()`, as a Scripted Run's output path does (`ScriptedRun.OutputPath`).
 - **Tests and tools:** the MSBuild item `<RuntimeHostConfigurationOption Include="CaelithasEngine.RunLog" Value="false" />` turns the default off for a program. This repository's tests and tools set it, and a game's tests should.
 - **No folder**, a full disk or no rights: one warning, and the game runs without files. If only the old runs' files can't be deleted, it warns and logs all the same.
 

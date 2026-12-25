@@ -165,6 +165,16 @@ public sealed class TerrainRenderingTests : IDisposable
         host.Client.RunFrame();
         Assert.True(RedrawnAllOver(), "The cached cascade kept casters of the last grid.");
         renderer.Settings = renderer.Settings with { TerrainGrid = TerrainGrid.Full };
+
+        // So does a body that jumps, to its mirror image in two coordinates too, whose signs once cancelled in its stamp.
+        var home = terrain.Centre;
+        terrain.Centre = home with { Offset = home.Offset + new double3(0, 1, 1) };
+        Settle(host, terrain);
+        Assert.False(RedrawnAllOver());
+        terrain.Centre = home with { Offset = home.Offset - new double3(0, 1, 1) };
+        host.Client.RunFrame();
+        Assert.True(RedrawnAllOver(), "The cached cascade kept casters of a body that jumped to its mirror image.");
+        terrain.Centre = home;
         views.ShadowOverride = null;
         Settle(host, terrain);
 

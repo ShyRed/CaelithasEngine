@@ -408,7 +408,7 @@ internal sealed unsafe partial class ViewPass
     };
 
     // A placement: the point and the turn of the frame's axes, as the cascades' frame sees them.
-    private static long Mix(long stamp, in FrameTransform toFrame, double3 offset)
+    internal static long Mix(long stamp, in FrameTransform toFrame, double3 offset)
     {
         stamp = Mix(stamp, toFrame.Apply(offset));
         stamp = Mix(stamp, toFrame.ApplyDirection(double3.UnitX));
