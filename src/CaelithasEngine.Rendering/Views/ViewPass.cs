@@ -661,6 +661,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         }
     }
 
+    [HotPath]
     private GroupView ViewOf(in CameraView camera, MeshInstance instance)
     {
         var position = instance.Position;
@@ -668,6 +669,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         return new GroupView(relative, (float)Math.Abs(instance.Scale));
     }
 
+    [HotPath]
     private GroupView ViewOf(in CameraView camera, InstanceGroup group)
     {
         var origin = group.Origin;

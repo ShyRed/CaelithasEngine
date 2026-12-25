@@ -739,6 +739,7 @@ public sealed unsafe class ViewTests : IDisposable
     // each cascade's box, from well inside to past where the wind still leans them in, and up to 1.5 km towards a
     // low sun, so their shadows alone reach it. The nearest cascade holds them all in the very Frame their upload ends,
     // which comes after Prepare, and as the camera moves the box over them; the cached one, drawn whole, holds them at rest.
+    // MeshInstances jump there from their mirror image in the frame's y axis, which once left their sphere behind.
     private static void AssertCascadesHoldEveryCaster(TestHost host, Camera camera, FrameId frame)
     {
         var renderer = host.Game.Rendering;
@@ -778,6 +779,13 @@ public sealed unsafe class ViewTests : IDisposable
             casters.Add((renderer.AddInstances(origin, records), origin, records));
         }
 
+        var movers = new List<(MeshInstance Instance, double3 Target)>();
+        for (var m = 0; m < 20; m++)
+        {
+            var target = views.Sun[0].Centre + (views.Sun[0].AxisZ * (300 + (50 * m)));
+            movers.Add((renderer.AddMesh(trunk, new UniversePosition(frame, new double3(-target.X, target.Y, -target.Z))), target));
+        }
+
         // Large enough for the tables with the trunks in them, which only the next Frame builds.
         var bytes = (views.CullWork(0, 1).Bytes * 2) + (1 << 20);
         using var nearestReadback = new CullReadback(renderer.Gpu, bytes, views, 1);
@@ -797,9 +805,14 @@ public sealed unsafe class ViewTests : IDisposable
         Assert.True(Compare(cachedReadback, 1, 0).All > 200);
 
         var start = camera.Position.Offset;
-        for (var f = 1; f <= 12; f++)
+        for (var f = 1; f <= 3; f++)
         {
-            camera.Position = new UniversePosition(frame, start + (new double3(0.9, 0.3, -0.7) * f));
+            camera.Position = new UniversePosition(frame, start + (new double3(3.6, 1.2, -2.8) * f));
+            foreach (var (instance, target) in movers)
+            {
+                instance.Position = new UniversePosition(frame, target);
+            }
+
             Frame();
             Compare(nearestReadback, 0, margin);
         }
@@ -833,24 +846,34 @@ public sealed unsafe class ViewTests : IDisposable
                 var placed = new GroupView(view.Relative(FrameTransform.Identity, origin.Offset, doubleQuat.Identity, 1), 1);
                 for (var i = 0; i < records.Length; i++)
                 {
-                    var relative = placed.Place(records[i], new float3(trunk.Sphere.X, trunk.Sphere.Y, trunk.Sphere.Z));
-                    double Along(float3 axis) => (axis.X * relative.X) + (axis.Y * relative.Y) + (axis.Z * relative.Z);
-                    var (x, y, z) = (Math.Abs(Along(view.ViewRow0)), Math.Abs(Along(view.ViewRow1)), Along(view.ViewRow2));
-
-                    // How far inside the box the sphere reaches, at its nearest side; below 0 it casts nothing.
-                    double Inside(double radius) => Math.Min(extent + radius - Math.Max(x, y), Math.Min(z + radius + extent + sun[cascade].Slack, extent + SunShadows.Toward + radius - z));
-                    var inside = Inside((trunk.Sphere.W + sway) * records[i].Scale);
-                    count += inside > 0 ? 1 : 0;
-                    swaying += inside > 0 && Inside(trunk.Sphere.W * records[i].Scale) < 0 ? 1 : 0;
-                    if (Math.Abs(inside) > 1e-3 && inside > 0 != listed.Contains(group.Start + i))
-                    {
-                        wrong.Add($"Cascade {cascade}, slot {group.Start + i}: {(inside > 0 ? "left out" : "drawn")}, its sphere {inside:F3} m inside.");
-                    }
+                    Check(group.Start + i, placed, records[i]);
                 }
+            }
+
+            foreach (var (instance, _) in movers)
+            {
+                Check(instance.Slot, new GroupView(view.Relative(FrameTransform.Identity, instance.Position.Offset, instance.Rotation, instance.Scale), 1), instance.Written);
             }
 
             Assert.Empty(wrong.Take(10));
             return (count, swaying);
+
+            void Check(long slot, in GroupView placed, in InstanceRecord record)
+            {
+                var relative = placed.Place(record, new float3(trunk.Sphere.X, trunk.Sphere.Y, trunk.Sphere.Z));
+                double Along(float3 axis) => (axis.X * relative.X) + (axis.Y * relative.Y) + (axis.Z * relative.Z);
+                var (x, y, z) = (Math.Abs(Along(view.ViewRow0)), Math.Abs(Along(view.ViewRow1)), Along(view.ViewRow2));
+
+                // How far inside the box the sphere reaches, at its nearest side; below 0 it casts nothing.
+                double Inside(double radius) => Math.Min(extent + radius - Math.Max(x, y), Math.Min(z + radius + extent + sun[cascade].Slack, extent + SunShadows.Toward + radius - z));
+                var inside = Inside((trunk.Sphere.W + sway) * record.Scale);
+                count += inside > 0 ? 1 : 0;
+                swaying += inside > 0 && Inside(trunk.Sphere.W * record.Scale) < 0 ? 1 : 0;
+                if (Math.Abs(inside) > 1e-3 && inside > 0 != listed.Contains(slot))
+                {
+                    wrong.Add($"Cascade {cascade}, slot {slot}: {(inside > 0 ? "left out" : "drawn")}, its sphere {inside:F3} m inside.");
+                }
+            }
         }
     }
 
