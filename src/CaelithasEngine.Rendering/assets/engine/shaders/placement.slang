@@ -1,7 +1,7 @@
 // Where one instance stands in one Frame, for every vertex of it: its mesh's axes to a View's, the wind on it and its
 // bounding sphere. Shared by cull.slang, which works it out once for each Foliage instance a View shows
 // (PlacedInstance), and mesh.slang, whose vertices take that, or work it out themselves for an instance without one:
-// a Static mesh's, a cascade's caster, a GPU Scatter's, an arrival's. A tree has thousands of vertices, each placed up
+// a solid one's, a cascade's caster, a GPU Scatter's, an arrival's. A tree has thousands of vertices, each placed up
 // to four times a Frame, and on an integrated GPU that was nearly all it cost (docs/design/gpu-culling.md).
 
 #include "wind.slang"

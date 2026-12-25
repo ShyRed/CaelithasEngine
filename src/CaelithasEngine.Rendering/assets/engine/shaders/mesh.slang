@@ -157,9 +157,11 @@ PlacedInstance* placedRow(Visible entry)
     return view->placements + (entry.instance & ~FlagPlaced);
 }
 
+// By the flag alone: the cull places by the instance's own foliage flag, which a Static mesh's instance may have too,
+// and a placement read as a pool slot lies 64 GiB past the pool.
 bool isPlaced(Visible entry)
 {
-    return Kind == KindFoliage && (entry.instance & FlagPlaced) != 0;
+    return (entry.instance & FlagPlaced) != 0;
 }
 
 // A drawn instance in this Frame, or with last in the last one, whose pose the depth pre-pass places every vertex by
