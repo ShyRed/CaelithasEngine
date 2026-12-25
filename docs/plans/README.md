@@ -29,7 +29,7 @@ The plan, slices, session briefs and results of each milestone and phase, in bui
 - [nature-results-core-2.md](nature-results-core-2.md): the rendering core sessions' results continued, from N2c on.
 - [nature-results-baseline.md](nature-results-baseline.md): N4a's budget baseline: per-pass numbers at High 67% on the RTX 5090 and the laptop, the tripwires, start-up, and Low on the AMD integrated GPU.
 - [nature-results-igpu.md](nature-results-igpu.md): Low on the AMD integrated GPU against 30 fps: every Camera Stop, each lever's saving, and what bounds it.
-- [nature-results-igpu-final.md](nature-results-igpu-final.md): Low on that GPU measured again after all the savings, with and without the still near shadows, and what is left in the forest.
+- [nature-results-igpu-final.md](nature-results-igpu-final.md): the final run of Low on that GPU against 33.3 ms p95: every place, the tightest one round by round, and a start inside the forest.
 - [nature-results-igpu-slices.md](nature-results-igpu-slices.md): what the slices for Low on that GPU saved: the half terrain grid, the cheaper shadows and the cheaper trees.
 - [nature-results-igpu-savings.md](nature-results-igpu-savings.md): what came after them for Low there: TAA by blocks, the terrain's vertex loads, bloom, still and cached near shadows, foliage placed once an instance, and what is left in the forest.
 - [nature-results-content.md](nature-results-content.md): what the nature foundation's content sessions (N3 and N5) built and measured.
@@ -42,7 +42,7 @@ The plan, slices, session briefs and results of each milestone and phase, in bui
 - [nature-results-shadows.md](nature-results-shadows.md): what the nature foundation's shadow and light sessions (N9) built and measured.
 - [nature-results-sky.md](nature-results-sky.md): what the nature foundation's cloud and sky sessions (N10) and the exposure's (#248) built and measured.
 - [nature-results-terrain.md](nature-results-terrain.md): what the nature foundation's terrain look sessions (N8) built and measured.
-- [nature-results-exit.md](nature-results-exit.md): a trial of the exit run (N11) on the RTX 5090: High against 2.3 ms p95, what costs the most, the shadows in the forest, Ultra, and the look at the stops.
+- [nature-results-exit.md](nature-results-exit.md): the final run of High on the RTX 5090 against its 2.3 ms p95 tripwire, the look at the stops, and a trial's detail: what costs the most, the shadows in the forest, and Ultra.
 - [nature-foundation-sessions.md](nature-foundation-sessions.md): how each session of the phase runs (the loop, conventions, the GPU, visual checkpoints and approval artefacts, ADR 0029's acceptance), its spikes and HDR checks in [nature-foundation-sessions-spikes.md](nature-foundation-sessions-spikes.md), with the session briefs in [nature-foundation-sessions-core.md](nature-foundation-sessions-core.md), [nature-foundation-sessions-content.md](nature-foundation-sessions-content.md), [nature-foundation-sessions-grass.md](nature-foundation-sessions-grass.md) and [nature-foundation-sessions-world.md](nature-foundation-sessions-world.md); what each part builds in [nature-foundation-slices.md](nature-foundation-slices.md); its risks in [nature-foundation-risks.md](nature-foundation-risks.md).
 
 ## Worlds
@@ -51,6 +51,7 @@ The plan, slices, session briefs and results of each milestone and phase, in bui
 - [worlds-sessions-base.md](worlds-sessions-base.md), [worlds-sessions-runtime.md](worlds-sessions-runtime.md) and [worlds-sessions-bake.md](worlds-sessions-bake.md): the session briefs of the Worlds phase's first half; [worlds-slices-later.md](worlds-slices-later.md) and [worlds-slices-end.md](worlds-slices-end.md): its second half, one paragraph a slice.
 - [worlds-results-bake.md](worlds-results-bake.md): what the Worlds phase's Bake lane measured and built, from W0a on.
 - [worlds-results-plates.md](worlds-results-plates.md): what W3a, continents and mountain belts from plates, measured against Earth, and its weak spots.
+- [worlds-results-drainage.md](worlds-results-drainage.md): what W5a, routing and lakes, measured, and its rivers' weak spots.
 - [worlds-results-runtime.md](worlds-results-runtime.md): what the Worlds phase's runtime lane built and measured, from W2a on.
 - [worlds-results-regions.md](worlds-results-regions.md): what W0b, fine ground region by region, measured, what it rejected and which limits it misses.
 - [worlds-results-water.md](worlds-results-water.md): what the Worlds phase's water lane built and measured, from W1b on.

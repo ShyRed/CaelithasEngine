@@ -30,11 +30,14 @@ internal sealed record BodyFile(
 /// <summary>
 /// The Bake of a body: one of its layers as a map in Mollweide's projection, on which equal areas are equal. <c>height</c> in
 /// the colours of an atlas with shaded hills, <c>plate</c> each plate in a colour of its own, lighter on land, with white
-/// borders, and <c>uplift</c> what the belts raised, on a grey map.
+/// borders, <c>uplift</c> what the belts raised, on a grey map, and <c>water</c> the heights with lakes and with rivers, wider
+/// the more land they drain.
 /// </summary>
 internal sealed class BodyPreview : PreviewGenerator<BodyFile>
 {
     private static readonly JsonTypeInfo<BodyFile> File = new BodyFileJson(PreviewJson.RecipeOptions()).BodyFile;
+
+    private const string Water = "water";
 
     // Metres, and the colour there: an atlas's.
     private static readonly (float Height, Rgba Colour)[] Atlas =
@@ -47,6 +50,9 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
     private static readonly (float Height, Rgba Colour)[] Raised =
         [(0, new(150, 150, 150)), (300, new(214, 176, 120)), (1_500, new(196, 96, 60)), (4_000, new(120, 24, 40)), (9_000, new(60, 0, 40))];
 
+    private static readonly Rgba LakeColour = new(36, 92, 170);
+    private static readonly Rgba RiverColour = new(24, 70, 150);
+
     public override string Id => "body";
 
     // Any stage's Version moves it.
@@ -55,7 +61,7 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
     // The Bake is Gameplay Output: its picture must match exactly.
     public override bool ExactPictures => true;
 
-    public override string Summary => """a generated body's map: {"layer": "height" | "plate" | "uplift", "width": 512, "size": 64 | 256, "oceanShare": 0.7, "plates": 24, "drift": 0.8, ...} (any number of a BodyRecipe and its Tectonics, and "noPlates": true for noise alone)""";
+    public override string Summary => """a generated body's map: {"layer": "height" | "plate" | "uplift" | "water", "width": 512, "size": 64 | 256, "oceanShare": 0.7, "plates": 24, "drift": 0.8, ...} (any number of a BodyRecipe and its Tectonics, and "noPlates": true for noise alone)""";
 
     protected override JsonTypeInfo<BodyFile> FileType => File;
 
@@ -71,9 +77,9 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
             throw new RecipeException($"A body map has 64 or 256 cells along a cube face's edge, not {file.Size}.");
         }
 
-        if (file.Layer is not (HeightStage.Layer or HeightStage.Uplift or PlateStage.Layer))
+        if (file.Layer is not (HeightStage.Layer or HeightStage.Uplift or PlateStage.Layer or Water))
         {
-            throw new RecipeException($"A body map shows the layer 'height', 'plate' or 'uplift', not '{file.Layer}'.");
+            throw new RecipeException($"A body map shows the layer 'height', 'plate', 'uplift' or 'water', not '{file.Layer}'.");
         }
 
         var recipe = new Recipe(file);
@@ -164,6 +170,7 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
             var ground = new BodyField(map, HeightStage.Layer);
             var uplift = map.Layer<float>(HeightStage.Uplift);
             var plates = map.Layer<byte>(PlateStage.Layer);
+            var lakes = map.Layer<int>(DrainageStage.Lake);
             for (var y = 0; y < lines; y++)
             {
                 var up = 1 - (2 * (y + 0.5) / lines);
@@ -191,13 +198,82 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
                     image.Set(x, y, file.Layer switch
                     {
                         HeightStage.Layer => Lit(Ramp(Atlas, metres), light),
+                        Water when lakes[cell] >= 0 => LakeColour,
+                        Water => Lit(Ramp(Atlas, metres), light),
                         HeightStage.Uplift => Lit(Ramp(Raised, uplift[cell]), metres < 0 ? 0.6 * light : light),
                         _ => IsBorder(map.Grid, plates, cell) ? new Rgba(255, 255, 255) : Lit(OfPlate(plates[cell]), metres < 0 ? 0.55 * light : light),
                     });
                 }
             }
 
+            if (file.Layer == Water)
+            {
+                DrawRivers(map, image);
+            }
+
             return image;
+        }
+
+        // From each cell that drains enough land to the next one, thin rivers first.
+        private static void DrawRivers(BodyMap map, RgbaImage image)
+        {
+            var (grid, drained) = (map.Grid, map.Layer<float>(DrainageStage.Drained));
+            var (downstream, lakes) = (map.Layer<byte>(DrainageStage.Downstream), map.Layer<int>(DrainageStage.Lake));
+
+            // In steradians: on Earth about 60,000 km² for the thinnest, then four times as much for each step.
+            for (var (width, least) = (1, 0.0015f); width <= 4; width++, least *= 4)
+            {
+                for (var cell = 0; cell < grid.Count; cell++)
+                {
+                    if (downstream[cell] != DrainageStage.Ends && lakes[cell] < 0 && drained[cell] >= least && (width == 4 || drained[cell] < least * 4))
+                    {
+                        var (x, y) = OnMap(grid.Direction(cell), image);
+                        var (toX, toY) = OnMap(grid.Direction(grid.Neighbour(cell, downstream[cell])), image);
+
+                        // Not across the map's rim, where the way goes on at the other end.
+                        if (Math.Abs(toX - x) < image.Width / 4)
+                        {
+                            DrawLine(image, x, y, toX, toY, width * image.Width / 2400.0);
+                        }
+                    }
+                }
+            }
+        }
+
+        private static void DrawLine(RgbaImage image, double x, double y, double toX, double toY, double width)
+        {
+            var steps = (int)Math.Ceiling(2 * Math.Max(Math.Abs(toX - x), Math.Abs(toY - y))) + 1;
+            var reach = (int)Math.Ceiling(width / 2);
+            for (var k = 0; k <= steps; k++)
+            {
+                var (atX, atY) = (x + ((toX - x) * k / steps), y + ((toY - y) * k / steps));
+                for (var row = (int)atY - reach; row <= (int)atY + reach; row++)
+                {
+                    for (var column = (int)atX - reach; column <= (int)atX + reach; column++)
+                    {
+                        var (right, down) = (column + 0.5 - atX, row + 0.5 - atY);
+                        var isNear = (right * right) + (down * down) <= Math.Max(0.5, width * width / 4);
+                        if (isNear && column >= 0 && column < image.Width && row >= 0 && row < image.Height)
+                        {
+                            image.Set(column, row, RiverColour);
+                        }
+                    }
+                }
+            }
+        }
+
+        // Mollweide forwards: the angle from the latitude, by Newton's steps.
+        private static (double X, double Y) OnMap(double3 place, RgbaImage image)
+        {
+            var latitude = DetMath.Asin(Math.Clamp(place.Z, -1, 1));
+            var turn = latitude;
+            for (var step = 0; step < 12; step++)
+            {
+                turn -= ((2 * turn) + DetMath.Sin(2 * turn) - (Math.PI * place.Z)) / Math.Max(1e-6, 2 + (2 * DetMath.Cos(2 * turn)));
+            }
+
+            var right = DetMath.Atan2(place.Y, place.X) / Math.PI * DetMath.Cos(turn);
+            return ((right + 1) * image.Width / 2, (1 - DetMath.Sin(turn)) * image.Height / 2);
         }
 
         private static bool IsBorder(BodyGrid grid, BodyLayer<byte> plates, int cell)

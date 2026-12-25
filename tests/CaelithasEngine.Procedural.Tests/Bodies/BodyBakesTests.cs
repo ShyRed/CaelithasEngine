@@ -135,12 +135,12 @@ public sealed class BodyBakesTests : IDisposable
     // A stage adds its checks here. A Seed that once failed joins the fixed ones; the others come from the commit, so nobody
     // picks them.
     [Theory]
-    [InlineData(16, 32, 5)]
+    [InlineData(16, 32, 4)]
     [InlineData(64, 256, 40, Traits = ["Category", "Slow"])]
     public void SeedCorpus_AnyBody_HasSoundGroundWithTheSameBitsOnAnyThreads(int shape, int coarse, int bodies)
     {
         var commit = Seed.From(0).Derive(Environment.GetEnvironmentVariable("GITHUB_SHA") ?? "local");
-        Seed[] seeds = [0, 1, 3, 7, ulong.MaxValue, .. Enumerable.Range(0, bodies - 5).Select(k => commit.At((ulong)k))];
+        Seed[] seeds = [.. ((Seed[])[0, 1, 3, 7, ulong.MaxValue]).Concat(Enumerable.Range(0, bodies).Select(k => commit.At((ulong)k))).Take(bodies)];
         double[] radii = [BodyRecipe.MinRadius, 1_737_000, 6_371_000, BodyRecipe.MaxRadius];
         double?[] oceans = [null, 0, 1, 0.3, 0.95];
         Tectonics[] tectonics =
@@ -171,11 +171,16 @@ public sealed class BodyBakesTests : IDisposable
             Assert.True(body.State == BodyBakeState.Done, $"{recipe}: {body.State} at {body.Stage}");
             Assert.True(Bytes(BodyBakes.BakeNow(recipe, coarse, alone)).AsSpan().SequenceEqual(Bytes(body.Coarse)), $"{recipe}: other bits on one thread");
             var (heights, uplift, plates) = (body.Coarse!.Layer<float>("height"), body.Coarse.Layer<float>("uplift"), body.Coarse.Layer<byte>("plate"));
+            Assert.Equal(1, Arriving(body.Coarse), 0.0001);
             var (low, high) = (float.MaxValue, float.MinValue);
             for (var cell = 0; cell < heights.Values.Length; cell++)
             {
-                Assert.True(float.IsFinite(heights[cell]) && float.IsFinite(uplift[cell]) && uplift[cell] >= 0, $"{recipe}: a height of {heights[cell]}, raised {uplift[cell]}");
-                Assert.True(plates[cell] < (recipe.Tectonics.Plates ?? 30), $"{recipe}: a plate {plates[cell]}");
+                // The message is put together only on a failure: once a cell it would take most of the test's time.
+                if (!float.IsFinite(heights[cell]) || !float.IsFinite(uplift[cell]) || uplift[cell] < 0 || plates[cell] >= (recipe.Tectonics.Plates ?? 30))
+                {
+                    Assert.Fail($"{recipe}: a height of {heights[cell]}, raised {uplift[cell]}, on plate {plates[cell]}");
+                }
+
                 (low, high) = (Math.Min(low, heights[cell]), Math.Max(high, heights[cell]));
             }
 
@@ -278,11 +283,12 @@ public sealed class BodyBakesTests : IDisposable
         }
     }
 
-    // What a game gets, on every machine: the shape from afar, and with the coarse map.
+    // What a game gets, on every machine: the shape from afar, and with the coarse map. One hash for the ground, one for its
+    // water, so a change in the later stage shows that the earlier ones stand.
     [Theory]
-    [InlineData(64, "33d0486a2ab4df99182711857d4ecf82")]
-    [InlineData(256, "3991f0321c7bbf14feba8dbac5d3422b", Traits = ["Category", "Slow"])]
-    public void Request_OnlyASeed_GivesThePinnedMaps(int size, string expected)
+    [InlineData(64, "33d0486a2ab4df99182711857d4ecf82", "61a6c94fca5ad924164a90d5172d99d5")]
+    [InlineData(256, "3991f0321c7bbf14feba8dbac5d3422b", "c12bf656580d6577523cade3cd0813c2", Traits = ["Category", "Slow"])]
+    public void Request_OnlyASeed_GivesThePinnedMaps(int size, string ground, string water)
     {
         using var pool = new GenerationPool();
         using var bakes = new BodyBakes(pool);
@@ -295,16 +301,19 @@ public sealed class BodyBakesTests : IDisposable
             },
             "the map arrives");
 
-        using var hash = new GoldenHash();
-        var map = size == 64 ? body.Shape : body.Coarse;
-        Assert.Equal(size, map?.Grid.Size);
-        hash.Add<byte>(Bytes(body.Shape));
-        if (size == 256)
-        {
-            hash.Add<byte>(Bytes(map));
-        }
+        Assert.Equal(size, (size == 64 ? body.Shape : body.Coarse)?.Grid.Size);
+        Assert.Equal((ground, water), (Hash("plate", "height", "uplift"), Hash("downstream", "drained", "lake")));
 
-        Assert.Equal(expected, hash.ToString());
+        string Hash(params string[] layers)
+        {
+            using var hash = new GoldenHash();
+            foreach (var map in (BodyMap?[])(size == 64 ? [body.Shape] : [body.Shape, body.Coarse]))
+            {
+                hash.Add<byte>(Bytes(new BodyMap(map!.Grid, [.. map.Layers.Where(layer => layers.Contains(layer.Name))])));
+            }
+
+            return hash.ToString();
+        }
     }
 
     public static TheoryData<string, string> Unworkable => new()
@@ -355,6 +364,20 @@ public sealed class BodyBakesTests : IDisposable
         }
 
         return (double)sum / all;
+    }
+
+    // The outlets' own area and all that arrives there, of the whole surface.
+    private static double Arriving(BodyMap map)
+    {
+        var (downstream, drained) = (map.Layer<byte>("downstream"), map.Layer<float>("drained"));
+        var (sum, all) = (0.0, 0L);
+        for (var cell = 0; cell < map.Grid.Count; cell++)
+        {
+            all += map.Grid.Area(cell);
+            sum += downstream[cell] == DrainageStage.Ends ? drained[cell] + (map.Grid.Area(cell) / (double)(1L << 40)) : 0;
+        }
+
+        return sum / (all / (double)(1L << 40));
     }
 
     // Where most of the area between two heights lies, in steps of 100 m.
