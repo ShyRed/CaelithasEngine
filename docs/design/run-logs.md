@@ -45,7 +45,7 @@ game.RunLog.Frame.Detail("streaming the forest");   // what a Frame System is at
 
 - **On the command line:** `--run-log <folder>` and `--no-run-log` win over the game's choice, for servers and for Scripted Runs that should not use up the player's ten.
 - **Tests and tools:** the MSBuild item `<RuntimeHostConfigurationOption Include="CaelithasEngine.RunLog" Value="false" />` turns the default off for a program. This repository's tests and tools set it, and a game's tests should.
-- **No folder**, a full disk or no rights: one warning, and the game runs without files.
+- **No folder**, a full disk or no rights: one warning, and the game runs without files. If only the old runs' files can't be deleted, it warns and logs all the same.
 
 ## How it works
 
@@ -55,6 +55,7 @@ game.RunLog.Frame.Detail("streaming the forest");   // what a Frame System is at
 - **Facts** live in the record too. Rendering adds the GPU, its driver and, when the device is lost, the call that saw it. `Core` knows only names and values, so it stays headless.
 - **A crash the engine sees:** an exception out of a Frame, a Tick or `Build()`, or one that no thread catches (`AppDomain.UnhandledException`). The first one writes the report, whatever else fails after it. Exceptions of forgotten tasks are logged as errors; they end nothing.
 - **How a run ended:** its record says running, reported or ended. `EngineApp.Dispose()` deletes it; `Environment.Exit`, Ctrl+C, SIGTERM and a closed console mark it ended. A next start takes over each record it can lock, and warns once for each that is not marked ended. Of two starts at the same moment, the lock lets one take it over; the other leaves it alone. The warning says "did not end normally", never "crashed", since a debugger's stop looks the same.
+- **Who may read the record's memory:** its writer thread, any thread under the log's lock, and a crash or a signal that holds it (`TryHold`), since those read it for longer than a lock should last. `Close()` lets no new one in, waits up to 2 s for those that hold it and for the writer, and leaves the memory mapped if one is still stuck on the disk. Reading memory that is gone would end a clean stop as a crash.
 
 ## What a Crash Report can't say
 
@@ -66,7 +67,7 @@ game.RunLog.Frame.Detail("streaming the forest");   // what a Frame System is at
 
 ## Tests
 
-`RunLogTests` (Core) covers a clean run, each kind of crash, a run that died, retention and an unusable folder, on real temporary folders. A dead process is a copy of a live run's files. `ClientTests` pins that Frames with a Run Log allocate nothing, `PresentTests` the GPU's facts and a lost device.
+`RunLogTests` (Core) covers a clean run, each kind of crash, a run that died, a log closed while a crash is being written, retention and an unusable folder, on real temporary folders. A dead process is a copy of a live run's files. `ClientTests` pins that Frames with a Run Log allocate nothing, `PresentTests` the GPU's facts and a lost device.
 
 ## Open questions
 

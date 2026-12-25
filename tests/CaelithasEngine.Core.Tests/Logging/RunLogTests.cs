@@ -67,6 +67,35 @@ public sealed partial class RunLogTests : IDisposable
         Assert.Contains(report, told.Message, StringComparison.Ordinal);
     }
 
+    // A crash on a thread of the game's own, or Ctrl+C, reads the run's memory while the main thread may be closing it.
+    [Fact]
+    public void Dispose_WhileAnotherThreadWritesTheCrashReport_WaitsForIt()
+    {
+        using var met = new ManualResetEventSlim();
+        var time = new MeetingTime();
+        var app = Build([], time: time);
+        var closer = new Thread(() =>
+        {
+            app.Dispose();
+            met.Set();
+        });
+        time.CrashReads = () =>
+        {
+            // The report is half done. On until the closing thread waits for it, or, if it does not wait, has closed the log.
+            time.CloserWaits = (closer, met.Set);
+            closer.Start();
+            met.Wait(TestContext.Current.CancellationToken);
+        };
+
+        app.Context.RunLog.Crash(new InvalidOperationException("It broke."));
+        closer.Join();
+
+        var report = Assert.Single(Directory.GetFiles(_folder.Path, "*.crash.txt"));
+        Assert.Contains("The game crashed", File.ReadAllText(Assert.Single(Directory.GetFiles(_folder.Path, "*.log"))), StringComparison.Ordinal);
+        Build([]).Dispose();
+        Assert.Contains(report, Assert.Single(_console.Entries, entry => entry.Level == LogLevel.Warning).Message, StringComparison.Ordinal);
+    }
+
     // What a process that dies in native code leaves is what its files hold at that moment, so a copy of a live run's is it.
     [Fact]
     public void Start_AfterARunDiedWithoutAWord_ReportsItOnceAndLeavesALiveRunAlone()
@@ -166,11 +195,12 @@ public sealed partial class RunLogTests : IDisposable
     [LoggerMessage(1, LogLevel.Information, "{Text}")]
     private static partial void LogText(ILogger logger, string text);
 
-    private EngineApp Build(string[] args, string fault = "", string? folder = null, RunLogOptions? options = null)
+    private EngineApp Build(string[] args, string fault = "", string? folder = null, RunLogOptions? options = null, TimeProvider? time = null)
     {
         var builder = EngineApp.CreateBuilder(args).UseAuthority();
         builder.Workers = new WorkerOptions { ProcessorCount = 2, Priority = ThreadPriority.Normal, GenerationThreads = 1 };
         builder.ConfigureLogging(logging => logging.ClearProviders().AddProvider(_console));
+        builder.Time = time ?? builder.Time;
         builder.RunLog = options ?? new RunLogOptions { Folder = folder ?? _folder.Path };
         if (fault is "Start" or "Frame")
         {
@@ -178,6 +208,39 @@ public sealed partial class RunLogTests : IDisposable
         }
 
         return builder.Use(new FaultFeature(fault)).Build();
+    }
+
+    // The clock tells the test where two threads are: the crashing one asks for the time, the closing one for a timer.
+    private sealed class MeetingTime : TimeProvider
+    {
+        private readonly Thread _crashing = Thread.CurrentThread;
+
+        public Action? CrashReads { get; set; }
+
+        public (Thread Thread, Action Met)? CloserWaits { get; set; }
+
+        public override DateTimeOffset GetUtcNow()
+        {
+            if (Thread.CurrentThread == _crashing && CrashReads is { } reads)
+            {
+                CrashReads = null;
+                reads();
+            }
+
+            return base.GetUtcNow();
+        }
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            if (CloserWaits is { } closer && closer.Thread == Thread.CurrentThread)
+            {
+                // Its limit never comes, so a slow machine can't end the wait.
+                dueTime = Timeout.InfiniteTimeSpan;
+                closer.Met();
+            }
+
+            return base.CreateTimer(callback, state, dueTime, period);
+        }
     }
 
     // Ticks and Frames that do nothing until their second, where the asked one fails.

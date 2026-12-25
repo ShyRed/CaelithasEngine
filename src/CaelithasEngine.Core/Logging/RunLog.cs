@@ -46,6 +46,11 @@ public sealed unsafe partial class RunLog
     private readonly RunStep _app = new(null);
     private ILogger? _logger;
     private Exception? _crash;
+
+    // Under the gate: who reads the record outside it, and how far Close is.
+    private int _holds;
+    private TaskCompletionSource? _released;
+    private bool _closing;
     private bool _closed;
 
     // Files off.
@@ -135,12 +140,15 @@ public sealed unsafe partial class RunLog
             return new RunLog(time);
         }
 
+        RunLogFolder folder;
+        RunLog log;
+        List<CrashReport.DeadRun> deadRuns;
         RunRecord? record = null;
         try
         {
-            var folder = new RunLogFolder(System.IO.Path.GetFullPath(path));
+            folder = new RunLogFolder(System.IO.Path.GetFullPath(path));
             Directory.CreateDirectory(folder.Path);
-            var deadRuns = CrashReport.TakeDeadRuns(folder);
+            deadRuns = CrashReport.TakeDeadRuns(folder);
 
             var started = time.GetLocalNow();
             var stem = RunLogFolder.Stem(started, Environment.ProcessId);
@@ -150,16 +158,14 @@ public sealed unsafe partial class RunLog
                 stem = RunLogFolder.Stem(started, int.Parse($"{Environment.ProcessId}{again}", CultureInfo.InvariantCulture));
             }
 
+            // The log comes last here: its writer reads the record from then on, so nothing after it may delete the record.
+            (string Name, string Value)[] facts = [.. RunFacts.Read(program, args, started)];
             record = RunRecord.Create(folder.RecordFile(stem));
-            var log = new RunLog(time, record, folder, stem, options.MaxBytes);
-            foreach (var (name, value) in RunFacts.Read(program, args, started))
+            log = new RunLog(time, record, folder, stem, options.MaxBytes);
+            foreach (var (name, value) in facts)
             {
                 log.SetFact(name, value);
             }
-
-            folder.Prune(options.Runs, options.CrashedRuns);
-            notice = new Notice(null, deadRuns);
-            return log;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
         {
@@ -167,6 +173,20 @@ public sealed unsafe partial class RunLog
             notice = new Notice(exception.Message, []);
             return new RunLog(time);
         }
+
+        string? unpruned = null;
+        try
+        {
+            folder.Prune(options.Runs, options.CrashedRuns);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // Only told: this run's log works, and the next start tries again.
+            unpruned = exception.Message;
+        }
+
+        notice = new Notice(null, deadRuns, unpruned);
+        return log;
     }
 
     // Once the app's logger factory exists: tells what Open found, and watches for exceptions nothing catches.
@@ -184,6 +204,11 @@ public sealed unsafe partial class RunLog
         }
 
         LogOpened(logger, Path!);
+        if (notice.Unpruned is { } unpruned)
+        {
+            LogNotPruned(logger, unpruned);
+        }
+
         foreach (var run in notice.DeadRuns ?? [])
         {
             if (run.Reported)
@@ -212,7 +237,7 @@ public sealed unsafe partial class RunLog
     [SuppressMessage("Design", "CA1031", Justification = "The process is ending with the exception it is told about; nothing here may replace it.")]
     internal void Crash(Exception exception)
     {
-        if (_record is null || Interlocked.CompareExchange(ref _crash, exception, null) is not null)
+        if (_record is null || Interlocked.CompareExchange(ref _crash, exception, null) is not null || !TryHold())
         {
             return;
         }
@@ -224,11 +249,6 @@ public sealed unsafe partial class RunLog
             string steps;
             lock (_gate)
             {
-                if (_closed)
-                {
-                    return;
-                }
-
                 facts = Lines(_facts);
                 lines = _record.Tail(ReportLogBytes);
                 steps = CrashReport.Steps(_record);
@@ -238,7 +258,11 @@ public sealed unsafe partial class RunLog
             var report = _folder!.ReportFile(_stem);
             CrashReport.Write(
                 report, _time.GetLocalNow(), _time.GetElapsedTime(_started), thread, Scrub(Describe(exception)), steps, facts, lines, System.IO.Path.GetFileName(Path!));
-            _record.State = RunState.Reported;
+            lock (_gate)
+            {
+                _record.State = RunState.Reported;
+            }
+
             if (_logger is { } logger)
             {
                 LogCrashed(logger, report);
@@ -249,6 +273,10 @@ public sealed unsafe partial class RunLog
         catch (Exception)
         {
             // The next start finds the record still running and writes a report from that.
+        }
+        finally
+        {
+            Release();
         }
     }
 
@@ -268,27 +296,44 @@ public sealed unsafe partial class RunLog
             signal.Dispose();
         }
 
+        var released = Task.CompletedTask;
         lock (_gate)
         {
-            if (_closed)
+            if (_closing)
             {
                 return;
             }
 
+            _closing = true;
+            if (_holds > 0)
+            {
+                _released = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                released = _released.Task;
+            }
+        }
+
+        // A crash or a signal on another thread ends first: it still reads the record, and its lines belong in the log.
+        var limit = TimeSpan.FromSeconds(2);
+        var free = WaitFor(released, limit);
+        lock (_gate)
+        {
             _closed = true;
         }
 
         // No Frame or Tick runs any more, so nothing writes their steps while the record goes.
-        var written = _writer!.Close(TimeSpan.FromSeconds(2));
+        free &= _writer!.Close(limit);
         Frame.Close();
         Tick.Close();
-        if (_record.State == RunState.Running)
+        lock (_gate)
         {
-            _record.State = RunState.Ended;
+            if (_record.State == RunState.Running)
+            {
+                _record.State = RunState.Ended;
+            }
         }
 
-        // A writer still stuck on the disk reads the record's memory, so then it stays until the process is gone.
-        if (!written)
+        // Someone still stuck on the disk reads the record's memory, so then it stays until the process is gone.
+        if (!free)
         {
             return;
         }
@@ -319,6 +364,45 @@ public sealed unsafe partial class RunLog
                 _app.Enter(step);
                 _app.Detail(detail);
             }
+        }
+    }
+
+    // Keeps the record's memory for a thread that reads it outside the gate, until Release. False once Close has begun.
+    private bool TryHold()
+    {
+        lock (_gate)
+        {
+            if (_closing)
+            {
+                return false;
+            }
+
+            _holds++;
+            return true;
+        }
+    }
+
+    private void Release()
+    {
+        lock (_gate)
+        {
+            if (--_holds == 0)
+            {
+                _released?.SetResult();
+            }
+        }
+    }
+
+    private bool WaitFor(Task task, TimeSpan limit)
+    {
+        try
+        {
+            task.WaitAsync(limit, _time).GetAwaiter().GetResult();
+            return true;
+        }
+        catch (TimeoutException)
+        {
+            return false;
         }
     }
 
@@ -425,17 +509,30 @@ public sealed unsafe partial class RunLog
     // stop request, and then a crash the engine sees while it stops still gets its report.
     private void OnEnding()
     {
-        lock (_gate)
+        // The game's own stop may close the log on the main thread meanwhile.
+        if (!TryHold())
         {
-            if (_closed || _record!.State != RunState.Running)
-            {
-                return;
-            }
-
-            _record.State = RunState.Ended;
+            return;
         }
 
-        _writer!.Flush();
+        try
+        {
+            lock (_gate)
+            {
+                if (_record!.State != RunState.Running)
+                {
+                    return;
+                }
+
+                _record.State = RunState.Ended;
+            }
+
+            _writer!.Flush();
+        }
+        finally
+        {
+            Release();
+        }
     }
 
     private void OnUnobservedTaskException(object? sender, UnobservedTaskExceptionEventArgs e)
@@ -464,8 +561,11 @@ public sealed unsafe partial class RunLog
     [LoggerMessage(6, LogLevel.Error, "A background task failed and nothing looked at its exception")]
     private static partial void LogUnobserved(ILogger logger, Exception exception);
 
-    /// <summary>What <see cref="Open"/> has to tell once there is a logger: why there are no files, and earlier runs that did not end normally.</summary>
-    internal readonly record struct Notice(string? Problem, List<CrashReport.DeadRun>? DeadRuns);
+    [LoggerMessage(7, LogLevel.Warning, "The files of older runs could not be deleted: {Problem}")]
+    private static partial void LogNotPruned(ILogger logger, string problem);
+
+    /// <summary>What <see cref="Open"/> has to tell once there is a logger: why there are no files, earlier runs that did not end normally, and why old files are still there.</summary>
+    internal readonly record struct Notice(string? Problem, List<CrashReport.DeadRun>? DeadRuns, string? Unpruned = null);
 }
 
 /// <summary>Sends the app's log entries to its <see cref="RunLog"/>.</summary>

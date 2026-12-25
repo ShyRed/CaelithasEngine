@@ -42,7 +42,7 @@ internal sealed class RunLogWriter
     /// <summary>Counts a line the ring had no room for.</summary>
     public void Drop() => Interlocked.Increment(ref _dropped);
 
-    /// <summary>Waits until the file has every line so far, for a second at most: a stuck disk must not hold up a crash. For a process that is ending.</summary>
+    /// <summary>Waits until the file has every line so far, for a second at most: a stuck disk must not hold up a crash. The caller holds the record: it reads its memory.</summary>
     public void Flush()
     {
         var head = Volatile.Read(ref _record.Head);
