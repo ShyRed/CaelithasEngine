@@ -66,7 +66,9 @@ dotnet restore --force-evaluate       # after changing Directory.Packages.props;
 
 - Conventional Commits: `<type>(<scope>): <description>`, with the package or area as scope, such as `feat(universe): add Kepler rails`.
 - One logical change per commit. A `!` marks breaking changes, including Generator output changes.
-- Work left for later becomes a GitHub issue labelled `follow-up` and its area, on a milestone, before the pull request merges. The pull request lists the numbers; docs link issues rather than keeping their own follow-up lists.
+- **Leftovers:** fix a small find in the same pull request when it needs no new design or measurement. File an issue, labelled with its area, only for a fault that a player or a game developer runs into, for a failed exit criterion, or when the maintainer asks. Search for an existing one first. At most one new issue per pull request; a second needs the orchestrator's yes, except for faults players see. Anything else is one line under "Left" in the pull request, or a known limit in the design doc, and nobody owes it.
+- **Weak spots of a look** are one line in their area's collecting issue (`gh issue list --search "collecting issue in:title"`), never an issue of their own.
+- **Milestones:** new issues go to the Backlog. A milestone in its exit run takes only what fails its exit criterion. When a milestone ends, every Backlog issue is picked for the next one or closed; the Backlog holds at most 30.
 
 ## Effort for subagents
 
