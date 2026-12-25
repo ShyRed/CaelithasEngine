@@ -644,7 +644,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         _windTime = new float4((float)(wrapped < 0 ? wrapped + FoliageWind.Period : wrapped), (float)focal, _content.ParallaxSteps, 1);
     }
 
-    // Every MeshInstance's and group's transform relative to a camera, a View's or a shadow cascade's, from first on.
+    // Every MeshInstance's and group's transform relative to a View's camera, from first on.
     [HotPath]
     private void WriteGroupViews(in CameraView camera, int first)
     {
@@ -652,18 +652,29 @@ internal sealed unsafe partial class ViewPass : IDisposable
         var groups = _content.Groups;
         for (var i = 0; i < meshes.Count; i++)
         {
-            var instance = meshes[i];
-            var position = instance.Position;
-            var relative = camera.Relative(_content.ToCamera(position.Frame, camera.Frame), position.Offset, instance.Rotation, instance.Scale);
-            _groupViews[first + i] = new GroupView(relative, (float)Math.Abs(instance.Scale));
+            _groupViews[first + i] = ViewOf(camera, meshes[i]);
         }
 
         for (var g = 0; g < groups.Count; g++)
         {
-            var origin = groups[g].Origin;
-            var relative = camera.Relative(_content.ToCamera(origin.Frame, camera.Frame), origin.Offset, doubleQuat.Identity, 1);
-            _groupViews[first + meshes.Count + g] = new GroupView(relative, 1, groups[g].Arrival);
+            _groupViews[first + meshes.Count + g] = ViewOf(camera, groups[g]);
         }
+    }
+
+    [HotPath]
+    private GroupView ViewOf(in CameraView camera, MeshInstance instance)
+    {
+        var position = instance.Position;
+        var relative = camera.Relative(_content.ToCamera(position.Frame, camera.Frame), position.Offset, instance.Rotation, instance.Scale);
+        return new GroupView(relative, (float)Math.Abs(instance.Scale));
+    }
+
+    [HotPath]
+    private GroupView ViewOf(in CameraView camera, InstanceGroup group)
+    {
+        var origin = group.Origin;
+        var relative = camera.Relative(_content.ToCamera(origin.Frame, camera.Frame), origin.Offset, doubleQuat.Identity, 1);
+        return new GroupView(relative, 1, group.Arrival);
     }
 
     // A mesh drawn this Frame: its glTF materials made Materials once it is resident, and each Material's record and
@@ -1226,6 +1237,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         GrowMotion(_lighting.Length);
         _groupViews = new GroupView[Math.Max((views + ShadowSettings.MaxCascades) * groups * 2, _groupViews.Length)];
         _previousGroupViews = new GroupView[_groupViews.Length];
+        _mayCast = new bool[_groupViews.Length];
     }
 
     private VkShaderModule CreateModule(CompiledShader shader)

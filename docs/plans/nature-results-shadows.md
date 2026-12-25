@@ -42,6 +42,25 @@ What the nature foundation's shadow and light sessions built and measured, from 
 - A single-leaf tree's Caster Level casts as dense as its uncut cards ([#231](https://github.com/ShyRed/CaelithasEngine/issues/231)).
 - Arrivals still swap halfway in the cascades rather than fading ([#213](https://github.com/ShyRed/CaelithasEngine/issues/213)).
 
+## A cascade takes only its own groups
+
+**Built** ([sun-shadows.md](../design/sun-shadows.md#casters)), out of the trial for [#407](https://github.com/ShyRed/CaelithasEngine/issues/407): every cascade drawn in a Frame wrote the transforms of all the forest's 2,600 groups, 0.3 ms each on the main thread. It now writes those of the groups that may cast into what it draws. The picture stays as it was: stills at `edge`, `interior` and `close` under a low sun, with sun, wind and clouds stopped, differ from main's as main's differ from each other, but for a slightly wider scatter at Low (up to 0.24 of 255 levels on the forest floor, against 0.05).
+
+**Measured** on 2026-12-25 against main at 3815a0cb, NativeAOT, ms, p50 / p95. High at 67% to 1920 × 1080 on the RTX 5090, `shadows` over [steady Frames](nature-results-exit.md#what-the-clocks-do-to-these-numbers); Low at 1280 × 720 on an AMD integrated GPU (RDNA 2):
+
+| Case | Main thread before | After | `shadows` before | After |
+| --- | --- | --- | --- | --- |
+| High, `interior` standing | 2.22 / 2.58, 2.21 / 2.59 | 1.64 / 1.86, 1.65 / 1.87 | 0.44 / 0.73, 0.45 / 1.33 | 0.44 / 1.32, 0.53 / 1.41 |
+| High, `interior` walking | 2.23 / 2.71 | 1.65 / 1.92 | 0.48 / 1.33 | 0.48 / 1.37 |
+| High, exit walk | 2.31 / 2.88 | 1.71 / 2.04 | 0.39 / 1.05 | 0.39 / 1.02 |
+| Low, `interior` standing | 0.84 / 1.07, 0.85 / 1.11 | 0.94 / 1.27, 0.77 / 1.04 | 0.38 / 1.40, 0.38 / 1.39 | 0.38 / 1.41, 0.38 / 1.42 |
+| Low, `interior` walking | 0.95 / 1.27, 0.85 / 1.09 | 0.90 / 1.17, 0.79 / 1.07 | 0.39 / 1.69, 0.39 / 1.47 | 0.40 / 1.76, 0.40 / 1.76 |
+| Low, exit walk | 0.98 / 1.30, 0.86 / 1.13 | 0.83 / 1.16, 0.82 / 1.11 | 0.26 / 1.68, 0.27 / 1.95 | 0.28 / 1.98, 0.26 / 1.48 |
+
+- **High saves 0.6 ms of main thread,** 26% at p50 and 28 to 29% at p95. The GPU's time does not change: its cull already dropped those groups.
+- **Low shows no clear change:** five of its six pairs went down, by 0.04 to 0.15 ms, and one up by 0.1, while two runs of one build differ by up to 0.17.
+- **`shadows`' p95 while standing** jumps between 0.7 and 1.4 ms by chance: about 5% of the Frames redraw a cascade whole, 4.8% in the run that read 0.73.
+
 ## N9b. Contact shadows
 
 **Built** ([contact-shadows.md](../design/contact-shadows.md), research [nature-contact-shadows.md](../research/nature-contact-shadows.md)):

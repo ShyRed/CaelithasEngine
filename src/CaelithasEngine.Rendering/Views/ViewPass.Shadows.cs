@@ -34,8 +34,8 @@ internal sealed unsafe partial class ViewPass
     // The first cascade whose casters draw their ready Impostor instead of a mesh level.
     private const int ImpostorCascade = 2;
 
-    // What each MeshInstance last cast into the cached cascades, by index: a stamp of its placement and mesh, and its
-    // bounding sphere in the cascades' frame (radius 0: nothing).
+    // What each MeshInstance last cast, by index: a stamp of its placement and mesh, and its bounding sphere in the
+    // cascades' frame (radius 0: nothing). Every cascade leaves out what its sphere keeps outside (MayCast).
     private long[] _instanceStamps = [];
     private (double3 Centre, double Radius)[] _instanceSpheres = [];
     private int _stampedInstances;
@@ -44,7 +44,15 @@ internal sealed unsafe partial class ViewPass
     private long[] _rowSignatures = [];
     private bool[] _rowChanged = [];
 
-    // Per drawn cascade this Frame: its run of the extended slice table (cached ones).
+    // The most this Frame's wind moves a vertex of any mesh at scale 1, metres: what a swaying cascade's casters reach
+    // past the bounds above, which hold them at rest.
+    private double _mostSway;
+
+    // Per drawn cascade this Frame, then per MeshInstance and group: whether it may cast into what the cascade draws
+    // (MayCast). Decided once, in Prepare, so that the cull reads no transform that was not written.
+    private bool[] _mayCast = [];
+
+    // Per drawn cascade this Frame: its run of the extended slice table.
     private readonly int2[] _cascadeSlices = new int2[ShadowSettings.MaxCascades];
 
     // The maps' image generation the cached cascades were drawn into, and whether the stamps above are current: they
@@ -165,7 +173,7 @@ internal sealed unsafe partial class ViewPass
         for (var k = 0; k < drawn.Length; k++)
         {
             _cascadeOf[k] = drawn[k];
-            WriteGroupViews(_sun.ViewOf(drawn[k]), (views.Count + k) * groupCount);
+            WriteCasterViews(k, (views.Count + k) * groupCount, groupCount);
         }
 
         _preparedCascades = drawn.Length;
@@ -177,11 +185,53 @@ internal sealed unsafe partial class ViewPass
         }
     }
 
+    // The transforms the k-th cascade drawn this Frame culls and draws with, from first on: only of the MeshInstances and
+    // groups that may cast into what it draws. All 2,600 of the sample's forest took 0.3 ms a cascade.
+    [HotPath]
+    private void WriteCasterViews(int k, int first, int groupCount)
+    {
+        var cascade = _cascadeOf[k];
+        var camera = _sun.ViewOf(cascade);
+        var meshes = _content.Meshes;
+        var groups = _content.Groups;
+        var may = _mayCast.AsSpan(k * groupCount, groupCount);
+        for (var i = 0; i < meshes.Count; i++)
+        {
+            may[i] = !_stampsCurrent || MayCast(cascade, _instanceSpheres[i], Math.Abs(meshes[i].Scale));
+            if (may[i])
+            {
+                _groupViews[first + i] = ViewOf(camera, meshes[i]);
+            }
+        }
+
+        for (var g = 0; g < groups.Count; g++)
+        {
+            var group = groups[g];
+            var index = meshes.Count + g;
+            may[index] = !group.Scatter && (!_stampsCurrent || MayCast(cascade, (group.ShadowCentre, group.ShadowRadius), group.MostScale));
+            if (may[index])
+            {
+                _groupViews[first + index] = ViewOf(camera, group);
+            }
+        }
+    }
+
+    // Whether a MeshInstance or group, by the sphere InvalidateCasters keeps for it at rest, may cast into what a cascade
+    // draws this Frame. The test runs across the light and along it, as the cull's does, so a caster outside whose shadow
+    // falls inside is over the box too, however low the sun. A cached cascade draws its rects, casters at rest. One drawn
+    // whole every Frame sways: the sphere grows by the wind. One without a sphere counts there, as a group whose upload
+    // ends in this Frame's cull pass, after Prepare, casts at once.
+    [HotPath]
+    private bool MayCast(int cascade, (double3 Centre, double Radius) sphere, double scale) => _sun.Cached(cascade)
+        ? sphere.Radius > 0 && _sun.Touches(cascade, sphere.Centre, sphere.Radius)
+        : !(sphere.Radius > 0) || _sun.Holds(cascade, sphere.Centre, sphere.Radius + (_mostSway * scale));
+
     // What changed under the cached cascades since last Frame, each change made dirty where it cast before and where it
     // casts now (SunShadows.Invalidate): a MeshInstance's placement, rotation, scale or mesh; a CPU Scatter group's
     // placement, its upload, its arrival's shadow swap, its rows' change or its removal; a mesh row's residency, Impostor,
     // Caster Level, Stand-in target or arrival phase, through every MeshInstance and group drawing it. The GPU Scatter's
-    // groups cast nothing (cull.slang's shadow modes skip them). What this misses, SunShadows' rolling refresh catches.
+    // groups cast nothing (cull.slang's shadow modes skip them). SunShadows' rolling refresh catches what this misses, but
+    // not a wrong sphere: MayCast leaves its caster out of every cascade until the sphere is right.
     [HotPath]
     private void InvalidateCasters(FrameId frame)
     {
@@ -206,11 +256,14 @@ internal sealed unsafe partial class ViewPass
             Array.Resize(ref _rowChanged, _rowSignatures.Length);
         }
 
+        var (strength, gusts) = (_content.Wind.Strength, _content.Wind.GustShare);
+        _mostSway = 0;
         for (var r = 0; r < rows.Count; r++)
         {
             var signature = RowSignature(rows[r]);
             _rowChanged[r] = signature != _rowSignatures[r];
             _rowSignatures[r] = signature;
+            _mostSway = rows[r] is { } mesh ? Math.Max(_mostSway, WindRow(mesh, strength, gusts).Z) : _mostSway;
         }
 
         var departed = _content.DepartedShadows;
@@ -235,9 +288,11 @@ internal sealed unsafe partial class ViewPass
             var toFrame = _content.ToCamera(position.Frame, frame);
             var row = instance.Written.MeshRow;
             var stamp = Mix(Mix((long)row, toFrame, position.Offset), new double3(instance.Rotation.X, instance.Rotation.Y, instance.Rotation.Z));
-            stamp = Mix(stamp, BitConverter.DoubleToInt64Bits(instance.Rotation.W) ^ (BitConverter.DoubleToInt64Bits(instance.Scale) * 31));
+            stamp = Mix(Mix(stamp, BitConverter.DoubleToInt64Bits(instance.Rotation.W)), BitConverter.DoubleToInt64Bits(instance.Scale));
             var sphere = SphereOf(rows[row], toFrame.Apply(position.Offset), Math.Abs(instance.Scale));
-            if (i < _stampedInstances && stamp == _instanceStamps[i] && !_rowChanged[row])
+
+            // The sphere too: a mesh made in the Frame another was disposed may take over its row, which then looks unchanged.
+            if (i < _stampedInstances && stamp == _instanceStamps[i] && !_rowChanged[row] && sphere == _instanceSpheres[i])
             {
                 continue;
             }
@@ -361,33 +416,29 @@ internal sealed unsafe partial class ViewPass
     }
 
     private static long Mix(long stamp, double3 value) =>
-        Mix(stamp, BitConverter.DoubleToInt64Bits(value.X) ^ (BitConverter.DoubleToInt64Bits(value.Y) * 31) ^ (BitConverter.DoubleToInt64Bits(value.Z) * 961));
+        Mix(Mix(Mix(stamp, BitConverter.DoubleToInt64Bits(value.X)), BitConverter.DoubleToInt64Bits(value.Y)), BitConverter.DoubleToInt64Bits(value.Z));
 
-    private static long Mix(long stamp, long value) => (stamp * 1_000_003) ^ value;
+    // The shift carries the top bit down: a product by an odd number keeps a change there alone where it is, so the signs
+    // of two negated coordinates would cancel, and a point and its mirror image would stamp alike.
+    private static long Mix(long stamp, long value)
+    {
+        stamp = (stamp * 1_000_003) ^ value;
+        return stamp ^ (stamp >>> 29);
+    }
 
-    // After the tables are built, in the cull pass: each drawn cached cascade's slices, the MeshInstances' and groups'
-    // whose bounds reach what it redraws, copied after the base table from `from`; returns the table's new end.
+    // After the tables are built, in the cull pass: each drawn cascade's slices, the MeshInstances' and groups' that may
+    // cast into what it draws, copied after the base table from `from`; returns the table's new end.
     [HotPath]
     private int PrepareCascadeSlices(int from)
     {
         var end = from;
-        var meshes = _content.Meshes;
-        var groups = _content.Groups;
         for (var k = 0; k < _preparedCascades; k++)
         {
-            var cascade = _cascadeOf[k];
-            if (!_sun.Cached(cascade))
-            {
-                _cascadeSlices[k] = new int2(0, _scatterSlice);
-                continue;
-            }
-
+            var may = _mayCast.AsSpan(k * _preparedGroups, _preparedGroups);
             var first = end;
             for (var slice = 0; slice < _scatterSlice; slice++)
             {
-                var index = (int)_slices[slice].Group;
-                var (centre, radius) = index < meshes.Count ? _instanceSpheres[index] : (groups[index - meshes.Count].ShadowCentre, groups[index - meshes.Count].ShadowRadius);
-                if (radius > 0 && _sun.Touches(cascade, centre, radius))
+                if (may[(int)_slices[slice].Group])
                 {
                     _slices[end++] = _slices[slice];
                 }
@@ -399,8 +450,8 @@ internal sealed unsafe partial class ViewPass
         return end;
     }
 
-    // The cull pass's part, after the Views' early cull: each cascade drawn this Frame culled in the shadow mode, every
-    // group but the Scatter's. The pyramid's set stays bound from the early cull.
+    // The cull pass's part, after the Views' early cull: each cascade drawn this Frame culled in the shadow mode, the
+    // slices of the groups that may cast into it. The pyramid's set stays bound from the early cull.
     [HotPath]
     private void DispatchCascades(VkCommandBuffer commands, int slot)
     {

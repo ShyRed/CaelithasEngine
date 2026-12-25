@@ -51,12 +51,13 @@ internal sealed class InstanceGroup
     internal bool Removed;
 
     // Its records' positions as a sphere from its origin, in its frame's axes, and their largest scale: with its meshes'
-    // spheres, the bounds a cached shadow cascade redraws when it changes (ViewPass.InvalidateCasters).
+    // spheres, the bounds a cached shadow cascade redraws when it changes (ViewPass.InvalidateCasters), and by which every
+    // cascade picks its casters (ViewPass.MayCast).
     internal float3 BoundsCentre;
     internal float BoundsRadius;
     internal float MostScale;
 
-    // What it last cast into the cached cascades, as ViewPass.InvalidateCasters saw it: a stamp of its placement, rows
+    // What it last cast into the Shadow Cascades, as ViewPass.InvalidateCasters saw it: a stamp of its placement, rows
     // and state, and its bounding sphere in the cascades' frame (radius 0 when it cast nothing).
     internal long ShadowStamp;
     internal double3 ShadowCentre;
