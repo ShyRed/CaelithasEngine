@@ -26,7 +26,7 @@ internal enum RunState
 /// left and that nobody holds open is a run that did not end normally.
 /// </para>
 /// <para>
-/// Layout: a header, three <see cref="RunStep"/> tracks and the facts in the first <see cref="RingStart"/> bytes, then
+/// Layout: a header, three <see cref="RunStep"/> tracks, a fourth that names the program, and the facts in the first <see cref="RingStart"/> bytes, then
 /// the ring of log text. The ring is also the queue of the thread that writes the log file: text between <c>Written</c>
 /// and <c>Head</c> has not reached the file yet. Numbers are in the machine's own byte order: only this computer reads them.
 /// </para>
@@ -36,9 +36,10 @@ internal sealed unsafe class RunRecord : IDisposable
     public const string Extension = ".run";
     public const int RingBytes = 256 * 1024;
 
-    private const long Magic = 0x3130_4E55_5245_4143; // "CAERUN01"
+    private const long Magic = 0x3230_4E55_5245_4143; // "CAERUN02"
     private const int TrackStart = 64;
-    private const int FactsStart = TrackStart + (3 * RunStep.Bytes);
+    private const int FactsStart = TrackStart + (4 * RunStep.Bytes);
+    private const int ProgramTrack = 3;
     private const int RingStart = 4096;
     private const int FactBytes = RingStart - FactsStart;
     private const int TotalBytes = RingStart + RingBytes;
@@ -103,6 +104,24 @@ internal sealed unsafe class RunRecord : IDisposable
     private ref int FactLength => ref Unsafe.AsRef<int>(_base + 32);
 
     public byte* Track(int index) => _base + TrackStart + (index * RunStep.Bytes);
+
+    /// <summary>Notes which program and process this is, to find the system's own report of its crash.</summary>
+    public void SetProgram(string program, uint built, int processId)
+    {
+        var track = new RunStep(Track(ProgramTrack));
+        track.Begin(((long)processId << 32) | built);
+        track.Enter(program);
+    }
+
+    /// <summary>What <see cref="SetProgram"/> noted, for a run last seen at <paramref name="lastSeen"/>; null when it has no name, or one too long to be whole.</summary>
+    public RunTrace? Trace(DateTimeOffset lastSeen)
+    {
+        var program = RunStep.Describe(Track(ProgramTrack));
+        var ids = RunStep.Number(Track(ProgramTrack));
+        return program.Length == 0 || Encoding.UTF8.GetByteCount(program) >= RunStep.NameBytes
+            ? null
+            : new RunTrace(program, (uint)ids, (int)(ids >> 32), lastSeen);
+    }
 
     /// <summary>Makes a run's record, which this process holds until it ends.</summary>
     /// <exception cref="IOException">The file exists, or the disk is full.</exception>
@@ -256,7 +275,7 @@ internal sealed unsafe class RunRecord : IDisposable
 public sealed unsafe class RunStep
 {
     internal const int Bytes = 128;
-    private const int NameBytes = 56;
+    internal const int NameBytes = 56;
 
     // 0: the number; 8 and 12: the lengths of the step and the detail; 16 and 72: their UTF-8 text.
     private byte* _track;

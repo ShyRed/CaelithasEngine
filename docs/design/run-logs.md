@@ -1,6 +1,6 @@
 # Run Logs and Crash Reports
 
-Status: built, for steps 1 and 2 of 4 (log file, Crash Report); a memory snapshot for native faults and the GPU's last pass are not · Packages: `CaelithasEngine.Core` (`CaelithasEngine.Core.Logging`), facts and steps from `CaelithasEngine.Rendering`
+Status: built, but for the GPU's last pass (#440) · Packages: `CaelithasEngine.Core` (`CaelithasEngine.Core.Logging`), facts and steps from `CaelithasEngine.Rendering`
 
 Every run of a game writes a log file, and a run that crashes gets a report that says where it went down. Why it works this way: [ADR 0033](../adr/0033-the-next-start-reports-what-a-crash-could-not.md), [research](../research/crash-reporting.md).
 
@@ -14,6 +14,8 @@ Every run of a game writes a log file, and a run that crashes gets a report that
 | Kept | The newest 10 runs, and the newest 5 with a Crash Report however many clean ones follow, 8 MiB of log each: **at most about 120 MiB** (`Runs`, `CrashedRuns`, `MaxBytes`) | Playing on must not delete the report of a crash |
 | A crash we see | The report is written at once, on the thread that failed | Its stack and steps are still there |
 | A crash we don't | The next start writes the report | No managed code runs at a fault in a driver |
+| Which library | Read at the next start from Windows' own report of the crash, and only when it can be no other run's | Nothing of ours runs in the dying process, so nothing can make its end worse |
+| Memory snapshot | The engine writes none. If Windows kept one, the report names it | It can hold anything the game had in memory, so it is the choice of whoever sets up the computer |
 | Hot paths | A step is a copy of a name into mapped memory: no allocation, no lock, no system call | Every Frame marks a few dozen |
 
 ## The files
@@ -55,19 +57,30 @@ game.RunLog.Frame.Detail("streaming the forest");   // what a Frame System is at
 - **Facts** live in the record too. Rendering adds the GPU, its driver and, when the device is lost, the call that saw it. `Core` knows only names and values, so it stays headless.
 - **A crash the engine sees:** an exception out of a Frame, a Tick or `Build()`, or one that no thread catches (`AppDomain.UnhandledException`). The first one writes the report, whatever else fails after it. Exceptions of forgotten tasks are logged as errors; they end nothing.
 - **How a run ended:** its record says running, reported or ended. `EngineApp.Dispose()` deletes it; `Environment.Exit`, Ctrl+C, SIGTERM and a closed console mark it ended. A next start takes over each record it can lock, and warns once for each that is not marked ended. Of two starts at the same moment, the lock lets one take it over; the other leaves it alone. The warning says "did not end normally", never "crashed", since a debugger's stop looks the same.
+- **The library that faulted** (`SystemCrashes`): when a start finds a run that ended without a word, a thread of its own asks Windows for its crash reports (`WerStoreOpen`, Windows 10 1703 and later, no rights needed) and adds the module, its version, the code and the offset to the Crash Report, which is written by then. It gives up after 5 s. 193 reports took 0.4 s.
+  - **Whose crash it was:** Windows' reports hold no process id. So the program's file name and link time stamp must be the run's, which its record keeps, and the crash must be later than the run's last log line. If two crashes fit, if it could be another dead run's, or if another run has reported a crash since, the report says nothing: a wrong name is worse than none.
+  - **When Windows knows nothing:** its reports can be switched off for the computer, or for one process by what started it, which the run's facts then say. The Crash Report stays as it was.
+  - **Under JIT** Windows names `coreclr.dll` for a fault in a call from C#, as the runtime ends the process itself. The report says so. NativeAOT games get the library.
 - **Who may read the record's memory:** its writer thread, any thread under the log's lock, and a crash or a signal that holds it (`TryHold`), since those read it for longer than a lock should last. `Close()` lets no new one in, waits up to 2 s for those that hold it and for the writer, and leaves the memory mapped if one is still stuck on the disk. Reading memory that is gone would end a clean stop as a crash.
 
 ## What a Crash Report can't say
 
-- For a fault in native code: which module, and its stack. It names the last step only.
+- For a fault in native code: its stack. On Linux also which library, see below. Where a fault showed need not be its cause.
 - Whether a run that ended without a word crashed, was ended by someone, or lost its power.
 - What the GPU was doing when it was lost. The pass named is the one the CPU was recording.
 - For a crash after SIGTERM that no managed code sees: anything, as the run counts as ended.
 - Line numbers, in a NativeAOT game without its symbols: the stack has method names only.
 
+## A memory snapshot, for developers
+
+A debugger can read the stacks of a native crash from a snapshot. The engine never makes one or turns one on; the system can, from outside the dying process:
+
+- **Windows:** an administrator adds the key `HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\<Game>.exe` ([Microsoft](https://learn.microsoft.com/en-us/windows/win32/wer/collecting-user-mode-dumps)). Snapshots then go to `%LOCALAPPDATA%\CrashDumps`, and the Crash Report of the next start names the run's own. A small one of a game is some 50 MB. **Windows keeps 10 in that folder for all programs together and deletes the oldest,** so set `DumpFolder` and `DumpCount` for a game crashed often on purpose; the report finds snapshots in the default folder only.
+- **Linux** with systemd-coredump: `coredumpctl info <process id>` shows the signal and the stack, with each library. The process id is the last number in the run's file names. Reading that into the report is a follow-up (#448).
+
 ## Tests
 
-`RunLogTests` (Core) covers a clean run, each kind of crash, a run that died, a log closed while a crash is being written, retention and an unusable folder, on real temporary folders. A dead process is a copy of a live run's files. `ClientTests` pins that Frames with a Run Log allocate nothing, `PresentTests` the GPU's facts and a lost device.
+`RunLogTests` (Core) covers a clean run, each kind of crash, a run that died, a log closed while a crash is being written, what Windows noted and whose it was, retention and an unusable folder, on real temporary folders. A dead process is a copy of a live run's files, and Windows' reports are made up. Real native crashes are tried by hand, on Windows; on Linux none have been. `ClientTests` pins that Frames with a Run Log allocate nothing, `PresentTests` the GPU's facts and a lost device.
 
 ## Open questions
 

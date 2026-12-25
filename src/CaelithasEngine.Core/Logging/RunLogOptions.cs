@@ -25,6 +25,9 @@ public sealed record RunLogOptions
     /// <summary>The most bytes one run's log takes, 8 MiB by default. A longer log keeps its first quarter and its newest parts.</summary>
     public long MaxBytes { get; init; } = 8L << 20;
 
+    // What the system noted about crashes; a test brings its own.
+    internal SystemCrashes? SystemCrashes { get; init; } = SystemCrashes.Current;
+
     /// <summary>The usual log folder for a game: <c>%LOCALAPPDATA%\Game\logs</c> on Windows, <c>$XDG_STATE_HOME/game/logs</c> on Linux.</summary>
     /// <param name="gameName">The game's folder name, such as its product name.</param>
     /// <returns>The folder, or an empty string where the user has no home folder, as some system services.</returns>

@@ -34,4 +34,5 @@ We write our own rather than use `Ahwoo.BRUTAL.Monitor.Host`: it does not cover 
 - A native crash is told at the next start, not at once. A player who never starts the game again has the log, but no report.
 - The next start can't tell a crash in a driver from a process someone ended or a power cut. The report says so.
 - Steps are cheap enough to mark every Frame System, render pass and driver call, so a report names the last one.
-- A memory snapshot and the GPU's own last pass can join the same report later. Revisit A when the engine moves to .NET 12.
+- For a native fault the next start also reads what Windows reported about it, such as the library, and adds that to the report when it can be no other run's. The engine writes no memory snapshot and installs no handler for one: it only names a snapshot Windows kept.
+- The GPU's own last pass can join the same report later. Revisit A when the engine moves to .NET 12.
