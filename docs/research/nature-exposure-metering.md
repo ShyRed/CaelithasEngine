@@ -101,3 +101,35 @@ No engine found excludes the sky by default. All of them offer a mask for it. Ou
 | G. A brighter sky (atmosphere, cloud albedo) or a punchier tone curve | a look slice | contrast and colour | outside #248; AgX's flat base is deliberate |
 
 **Recommendation** [A]: A first, since every sheet so far has misshown the game, then a fresh SDR comparison before any look change. If the ground still lands dark against the photographs, E gives the most with the least: it exposes by the light, as a photographer exposing for the land does. Alternatively D keeps the reflected meter and drops the sky. C is the smallest change, but it is the weakest effect and moves the dawn goldens. The maintainer decides.
+
+## 6. What was built
+
+2026-12-25, with clouds, their shadows and the forest in, on an RTX 5090 at High, 67% to 1920 × 1080, SDR, sunrise + 150 min. Linear stills, and the exposure pass's own histograms, once with every pixel and once with surfaces only.
+
+**The light holds up; the stops stand in a cloud's shadow** [run]. Ratios within one picture, in EV:
+
+| Pair | Engine | Photographs, sRGB decoded |
+| --- | --- | --- |
+| Shaded meadow against sunlit | −1.7 (0.30) | −2.8 (0.14, [nature-cloud-shadows.md](nature-cloud-shadows.md)) |
+| Cloud against sunlit meadow | +1.7 | +0.9 to +2.3 (4 photographs) |
+| Cloud against shaded meadow | +3.4 | +3.7, +4.5 (2 photographs) |
+| Forest edge's trees against the meadow, both sunlit | −1.5 | −1.1 to −1.8 (3 photographs) |
+
+Sunlit grass reflects 0.20 of the open light and the edge's trees 0.07. Inside the forest a fleck is about 21 times the shade, within Chazdon and Pearcy's 10 to 100. The photographs' tone curves are unknown, so their ratios are guides [A].
+
+**What each stop asks for** [run], EV100 of the metered mean before curve and clamp:
+
+| Metered over | Meadow | Edge | Interior | Sunrise + 8 min |
+| --- | --- | --- | --- | --- |
+| 60–95%, all pixels (before) | 15.90 | 14.17 | 8.89 | 12.50 |
+| 10–90%, all pixels | 14.58 | 12.69 | 8.35 | 11.59 |
+| 10–90%, the sky at 0.25 | 13.69 | 12.03 | 8.39 | 11.03 |
+| **10–90%, the sky at 0.1 (built)** | 13.31 | 11.87 | 8.40 | 10.79 |
+| 10–90%, no sky | 12.99 | 11.76 | 8.41 | 10.58 |
+| The open light (option E) | 13.77 | 13.77 | 13.77 | 8.65 |
+
+- **C and D together.** Unreal moved its default window from 80–98.3% to 10–90% because the old one looked only at the highlights, and its default compensation from 0 to +1 because 0 was "too dark in most cases" ([Epic, 4.27](https://dev.epicgames.com/documentation/en-us/unreal-engine/auto-exposure-eye-adaptation?application_version=4.27)) [V]. That window alone leaves the meadow's near ground 2.5 stops under grey, as 61% of that picture is sky.
+- **Sunrise** gets the rest from the curve, which gives back up to 1.75 stops where the picture is brighter than the open light.
+- **Why not no sky at all:** a view of sky alone would have nothing to meter.
+- **Why not E:** it exposes sunrise 3.8 EV brighter than before, and a cloud's shadow stays dark, since the open light is the clear sky's.
+- HDRP gives pixels above a chosen EV100 no weight (Mask Max Intensity) ([docs](https://docs.unity3d.com/Packages/com.unity.render-pipelines.high-definition@17.0/manual/reference-override-exposure.html)) [V]: it needs a number per hour of the day, where the depth needs none [A].

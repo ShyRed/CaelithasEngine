@@ -65,7 +65,7 @@ Across them [A, by eye]: shaded trunks under beech and spruce read near black, f
 | --- | --- | --- |
 | Full cover's floor light, closed beech | 0.013 of the open sky, unbounced | `AtmosphereTests`, within 0.001 |
 | The sample's mixed stand (45% beech, 30% spruce, 25% birch) | 0.055, the light-weighted mean of 0.013, 0.04 and 0.15 [calc] | the Interior sheet |
-| Forest held below grey; open ground as before, at any hour | the sample's curve holds the exposure at the open ground's while the scene darkens up to 2 EV below the open light; a view of open ground with sky meters within 0.1 EV of before | `ExposureMeterTests`, `ExposureTests`; the Meadow stop's EV, the Edge and Interior sheets |
+| Forest held below grey; open ground at grey, at any hour | since #248 the sample's curve lets the picture darken by three eighths of what the scene does, to 1.5 stops under grey 5 EV below the open light; until then it held the open ground's exposure for 2 EV | `ExposureMeterTests`, `ExposureTests`; the Edge and Interior sheets |
 | Haze | unchanged | §4 |
 
 ## Sources

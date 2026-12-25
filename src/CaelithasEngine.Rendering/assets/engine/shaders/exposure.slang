@@ -15,45 +15,46 @@ static const float MaxLog2 = 6.0;
     float4* openLight;   // the first View's AmbientLight.sh[0], whose w is the luminance a white surface on open level
                          // ground shows, pre-exposed (sky-light.slang); read only while hasOpen is 1
     uint hasOpen;
-    uint pad;
+    uint skyWeight;      // what a sky pixel, one no surface covers, counts, of Weight; Weight without a depth to tell them by
 };
 
 [[vk::binding(0, 0)]] Sampler2D<float4> sceneTarget;
 [[vk::binding(1, 0)]] RWStructuredBuffer<uint> histogram;
+[[vk::binding(2, 0)]] Sampler2D<float> depthTarget;    // nearest, reversed-Z, at the Render Scale: 0 is the sky
 
 static const uint Weight = 256;
 
 groupshared uint bins[Bins];
 
-// Splits a pixel's Weight between the two bins whose centres its log2 luminance lies between: bin i's centre is
-// MinLog2 + (i - 0.5) of a bin. Black, NaN and infinity go to bin 0, which is never metered, and what is outside the
-// range to the end bins. It guards and clamps explicitly, since fast-math may assume no NaN and the mesh and terrain
-// passes do not zero it.
-void count(float luminance)
+// Splits a pixel's weight, Weight or the sky's share of it, between the two bins whose centres its log2 luminance lies
+// between: bin i's centre is MinLog2 + (i - 0.5) of a bin. Black, NaN and infinity go to bin 0, which is never metered,
+// and what is outside the range to the end bins. It guards and clamps explicitly, since fast-math may assume no NaN and
+// the mesh and terrain passes do not zero it.
+void count(float luminance, uint weight)
 {
     uint ignored;
     if (isnan(luminance) || isinf(luminance) || !(luminance > 0.0))
     {
-        InterlockedAdd(bins[0], Weight, ignored);
+        InterlockedAdd(bins[0], weight, ignored);
         return;
     }
 
     float x = ((log2(luminance) - MinLog2) * (float(Bins - 1) / (MaxLog2 - MinLog2))) + 0.5;
     if (x <= 1.0)
     {
-        InterlockedAdd(bins[1], Weight, ignored);
+        InterlockedAdd(bins[1], weight, ignored);
         return;
     }
 
     if (x >= float(Bins - 1))
     {
-        InterlockedAdd(bins[Bins - 1], Weight, ignored);
+        InterlockedAdd(bins[Bins - 1], weight, ignored);
         return;
     }
 
     uint bin = min(uint(floor(x)), Bins - 2);
-    uint upper = min(uint(round((x - float(bin)) * float(Weight))), Weight);
-    InterlockedAdd(bins[bin], Weight - upper, ignored);
+    uint upper = min(uint(round((x - float(bin)) * float(weight))), weight);
+    InterlockedAdd(bins[bin], weight - upper, ignored);
     InterlockedAdd(bins[bin + 1], upper, ignored);
 }
 
@@ -77,7 +78,13 @@ void histogramMain(uint3 id : SV_DispatchThreadID, uint index : SV_GroupIndex)
     if (all(pixel < size))
     {
         float3 colour = sceneTarget.Load(int3(int2(pixel), 0)).rgb;
-        count(dot(colour, float3(0.2126, 0.7152, 0.0722)));
+        uint weight = Weight;
+        if (skyWeight != Weight && depthTarget.SampleLevel((float2(pixel) + 0.5) / float2(size), 0.0) == 0.0)
+        {
+            weight = skyWeight;
+        }
+
+        count(dot(colour, float3(0.2126, 0.7152, 0.0722)), weight);
     }
 
     GroupMemoryBarrierWithGroupSync();

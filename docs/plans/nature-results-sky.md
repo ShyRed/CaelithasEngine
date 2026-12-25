@@ -65,3 +65,24 @@ What the nature foundation's cloud and sky sessions built and measured, from N10
 - **On the RTX 5090 (2026-12-25, 45e576f2)**, High at 67% to 1920 × 1080, the Edge walk, on and off in one launch, two rounds: the `clouds` pass takes 0.36 / 0.50 ms, over its 0.15 ms p50 share. The GPU Frame is 2.48 / 4.87 ms with clouds in both rounds, and 2.19 / 4.51 and 2.20 / 4.46 without: −0.3 / −0.4 ms. More: [nature-results-exit.md](nature-results-exit.md).
 
 **Left:** the per-pixel ground bounce ([#265](https://github.com/ShyRed/CaelithasEngine/issues/265)); the terrain under a raised camera ([#268](https://github.com/ShyRed/CaelithasEngine/issues/268)); the test's placement oracle and length ([#269](https://github.com/ShyRed/CaelithasEngine/issues/269)); Scripted Runs saving the player's settings ([#271](https://github.com/ShyRed/CaelithasEngine/issues/271)); the RTX 5090's numbers ([#221](https://github.com/ShyRed/CaelithasEngine/issues/221)).
+
+## The exposure
+
+**Built** ([#248](https://github.com/ShyRed/CaelithasEngine/issues/248), [exposure.md](../design/exposure.md#metering), research [nature-exposure-metering.md](../research/nature-exposure-metering.md#6-what-was-built)): the meter takes the 10th to 90th percentile instead of the 60th to 95th, counts a sky pixel a tenth, and `AutoExposure.Landscape` keeps a forest up to 1.5 stops under grey, which the maintainer chose over 1 and 0.5 ("Yes with A", 2026-12-25). It was not the light: a cloud's shadow lies over every stop at sunrise + 150 min, and the band exposed for the clouds behind it.
+
+Settled EV100, sunrise + 150 min unless named (lower is brighter):
+
+| Stop | High, RTX 5090, before → after | Low, an AMD integrated GPU (RDNA 2), before → after |
+| --- | --- | --- |
+| Meadow | 15.0 → 13.3 | 14.9 → 14.0 |
+| Edge | 14.2 → 12.2 | 14.1 → 13.5 |
+| Interior | 10.8 → 9.9 | 10.7 → 9.6 |
+| Close | 10.7 → 9.7 | |
+| Sunrise + 8 min | 12.4 → 12.5 | |
+| Sunrise + 45 min | 14.8 → 12.5 | |
+| Night, moonrise | −4, the clamp, in both | |
+
+- Walking from the meadow into the forest, the exposure falls from 11.6 to 9.5 with no swing back above 0.2 EV. A full turn at the edge moves it between 12.1 and 13.3; looking straight up at the sky moves it 2 to 2.5 EV, smoothly.
+- The `exposure` pass at the meadow, p50 / p95 in two rounds, before → after: 0.020 / 0.033 and 0.028 / 0.038 ms → 0.024 / 0.042 and 0.023 / 0.042 ms on the RTX 5090 at High; 0.491 / 0.496 → 0.493 / 0.497 ms in both rounds on the integrated GPU at Low. So reading the depth costs 0.002 ms on the integrated GPU; on the RTX 5090 the p50 stays within what launches differ by, and the p95 is 0.004 to 0.009 ms higher.
+
+**Left:** in a cloud's shadow the forest is flat, as only the sun gives it flecks; Anime's sunlit clouds stand near white ([#447](https://github.com/ShyRed/CaelithasEngine/issues/447)); the approval stops stand in that shadow by chance, and sunlit ones beside them are N11's to decide ([#446](https://github.com/ShyRed/CaelithasEngine/issues/446)); the early morning (sunrise + 45 min) is brighter but has lost its sun star and mood ([#451](https://github.com/ShyRed/CaelithasEngine/issues/451)).

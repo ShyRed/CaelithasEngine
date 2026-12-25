@@ -102,7 +102,7 @@ Stills at the four stops and two clips, 12 s across the meadow and 14 s into the
 | Cumulus clouds | Read as cumulus; soft, with stepped edges while moving ([#261](https://github.com/ShyRed/CaelithasEngine/issues/261)) and a small bright fleck inside one at `meadow` | fair |
 | No visible aliasing or shimmer in motion | Trunks, leaves and grass hold still. Single bright sky pixels in the canopy's gaps come and go from Frame to Frame ([#353](https://github.com/ShyRed/CaelithasEngine/issues/353)) | one weak spot |
 
-Off the list, and the first thing one sees: **it is dark.** The meadow and above all the forest's edge sink towards black under a bright sky, and inside the forest no patches of sunlight show on the ground ([#248](https://github.com/ShyRed/CaelithasEngine/issues/248), [#274](https://github.com/ShyRed/CaelithasEngine/issues/274)). #248's still at +1 EV was not taken, as no run setting changes the exposure. The buttercups read as flat yellow discs from a few metres on.
+Off the list, and the first thing one sees: **it is dark.** The meadow and above all the forest's edge sink towards black under a bright sky, and inside the forest no patches of sunlight show on the ground ([#248](https://github.com/ShyRed/CaelithasEngine/issues/248), [#274](https://github.com/ShyRed/CaelithasEngine/issues/274)). A cloud's shadow over the stops and the exposure were the causes, and the exposure is fixed since: [the exposure](nature-results-sky.md#the-exposure). The buttercups read as flat yellow discs from a few metres on.
 
 ## What this means for the exit
 
