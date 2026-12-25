@@ -29,6 +29,7 @@ public sealed class View
     private Camera _camera;
     private ShadingPreset _shadingPreset = ShadingPreset.Photoreal;
     private bool _cut;
+    private bool _cloudCut;
 
     internal View(Camera camera, ViewArea area)
     {
@@ -60,10 +61,11 @@ public sealed class View
 
     /// <summary>Tells the renderer that the camera cut, so the next Frame shows nothing of the Frames before it.</summary>
     /// <remarks>
-    /// Call it when the game switches cameras or teleports one. The next Frame's motion is 0 and TAA's history for the
-    /// View starts again from that Frame alone. The renderer cuts by itself when the camera changes Reference Frame,
-    /// turns more than 60 degrees in one Frame or jumps (its step in one Frame differs from the last one's by more than
-    /// 64 m, so a fast vehicle does not cut), and when Views are added, removed or reordered.
+    /// Call it when the game switches cameras or teleports one. The next Frame's motion is 0, and TAA's history and the
+    /// clouds' for the View start again from that Frame alone, at the first step of their cycles. The renderer cuts TAA's
+    /// history by itself when the camera changes Reference Frame, turns more than 60 degrees in one Frame or jumps (its
+    /// step in one Frame differs from the last one's by more than 64 m, so a fast vehicle does not cut), and when Views
+    /// are added, removed or reordered.
     /// </remarks>
     /// <example>
     /// <code>
@@ -71,13 +73,22 @@ public sealed class View
     /// view.Cut();
     /// </code>
     /// </example>
-    public void Cut() => _cut = true;
+    public void Cut() => (_cut, _cloudCut) = (true, true);
 
     // Whether Cut was called since the last Frame was prepared; clears it.
     internal bool TakeCut()
     {
         var cut = _cut;
         _cut = false;
+        return cut;
+    }
+
+    // Whether Cut was called since the clouds last recorded; clears it. Apart from TakeCut, as a Frame can be prepared
+    // and never recorded.
+    internal bool TakeCloudCut()
+    {
+        var cut = _cloudCut;
+        _cloudCut = false;
         return cut;
     }
 }

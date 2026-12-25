@@ -30,6 +30,37 @@ Since the sample's default wind (7 m/s, [sample-game.md](sample-game.md#the-fore
 
 Clips come from `--record <length>:<path>` (seconds or `600f`), never a screen grab: PNGs at a fixed clock step of 1/30 s, then ffmpeg for a `.mp4` or `.webm`, in SDR. It can't share a launch with `--measure`. `--turn <degrees a second>` pans the camera steadily for a clip, as across the clouds (`--turn 6`). A run started with `dotnet run` after a cook finds the Pack: the build copies `artifacts/packs/*.cpack` beside the executable.
 
+## The same still twice
+
+Two launches of one build give the same still at a camera stop in still air, but for one level in a few sky pixels: `--wind 0 … --stop edge --settle --screenshot out/edge.png` ([#244](https://github.com/ShyRed/CaelithasEngine/issues/244)). So a before/after sheet shows the change and not the launch. `--settle` sees to it with 288 Frames at its end, about 5 s at 60 fps: the exposure closes in for 96, then it is held on a hundredth of an EV and the camera cuts, and 192 more bring every still to the same step of every cycle.
+
+Pixels that differ between two launches with `--wind 0`, at all and by more than 2 of 255:
+
+| Stop | RTX 5090, High, before | After | AMD integrated GPU, Low, after |
+| --- | --- | --- | --- |
+| `meadow` | 56.7%, 5.3% | 0.14%, none | 24 pixels, none |
+| `edge` | 2.2%, under 0.01% ¹ | 0.04%, none | 53 pixels, none |
+| `interior` | 54.8%, 6.6% | 2 pixels, none | 15 pixels, none |
+
+¹ Both launches happened to stop at the same jitter phase.
+
+**What made them differ,** one cause let loose at a time on the RTX 5090:
+
+| Cause | Differ | By more than 2 |
+| --- | --- | --- |
+| TAA's jitter one or two phases apart, as each launch settles after another number of Frames | 19 to 53% | 1.3 to 8.3% |
+| The clouds at another step of what they refresh a part a Frame | 3 to 7% | under 0.01% |
+| The exposure, still closing in by some 0.00001 EV | 0.2 to 4% | under 0.01% |
+| TAA's history from before the settle | 1.6% (`interior`) | under 0.01% |
+| The clouds' shadow map, which blends some 1,000 Frames, on the sea and far hills | 0.1 to 1% | up to 0.04% |
+| Universe Time in the captured Frame, the cached shadow cascades, the wind's clock in still air | none | none |
+
+**What still differs:**
+- **The sky by one level** (two in single pixels), in the share above. It fades with the held Frames: with 384 instead of 192 none was left at `meadow`, for 3 s more a still.
+- **Wind.** Leaves, grass and clouds move by a clock that runs with the app's, so at `edge` in the default wind 80% of the pixels differ, 55% by more than 2. Take stills to compare with `--wind 0`.
+- **A still without a `--settle` right before it,** and a `--record` after its first Frame: what moves then follows the real clock.
+- **Another GPU, driver or Quality.** Only launches at the same settings on one GPU compare this way.
+
 ## Settings for a whole run
 
 `--settings Quality=Low,Upscaler=fsr` starts the sample with these settings over the player's ([#403](https://github.com/ShyRed/CaelithasEngine/issues/403)), so `--measure 0:`, `--screenshot`, `--record` and `--descend` draw with them from the first Frame. The names and values are a segment's (`--measure-segment`, below), and settings read only at the start work too, though `--device` names a GPU more safely: it fails when none matches. A renderer setting it names holds for the whole run, over the Quality's and over a segment's Quality; a segment that names the same setting wins. One flag names them all. A name the settings file doesn't have or a value it wouldn't take fails before a window opens; what the file takes acts as it does there, so `RenderScale=9` is clamped and an unknown `Upscaler` logs a warning. A `--measure` output lists them as `settings`.

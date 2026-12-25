@@ -56,7 +56,7 @@ A View's history restarts, and its next Frame is that Frame alone, when:
 - the camera turned more than 60 degrees in one Frame, or jumped: its step differs from the last Frame's by more than 64 m, so travelling fast never cuts;
 - its area changed, TAA was off in the last Frame, or the Scene Target was resized.
 
-The same cuts zero that Frame's motion. A cut View restarts its jitter at phase 0, which is how a golden converges from a fixed phase.
+The same cuts zero that Frame's motion. A cut View restarts its jitter at phase 0, which is how a golden converges from a fixed phase, and how `--settle` gives the same still in every launch ([sample-measuring.md](sample-measuring.md#the-same-still-twice)).
 
 ## Known limits
 
