@@ -90,13 +90,13 @@ Measured on 2026-12-25 on 4ea83772 (with everything above) and this change in on
 | `close`, turning | 40.5 / 42.5 / 44.4 / 45.6 | **31.5 / 33.1 / 35.0 / 37.2** | 42.0 → 33.6 |
 | `meadow` | 18.0 / 18.3 / 18.8 / 20.1 | 17.6 / 17.9 / 18.2 / 20.1 | 18.3 → 17.9 |
 
-**The target of 33.3 ms p95 is reached** at every place and motion measured but one that lies on the line: turning at `close`, 33.1 and 33.6. The forest has 0.2 to 2.3 ms to spare, so a slower drift or a denser view can still miss it. Faster turns were not measured ([#431](https://github.com/ShyRed/CaelithasEngine/issues/431)), nor Anime's times.
+**The target of 33.3 ms p95 is reached** at every place and motion measured but one that lies on the line: turning at `close`, 33.1 and 33.6. The other cases in the forest have 0.2 to 2.3 ms to spare, so a slower drift or a denser view can still miss it. Faster turns were not measured ([#431](https://github.com/ShyRed/CaelithasEngine/issues/431)), nor Anime's times.
 
 **What it costs the picture,** in still air: brightness within 1% at `interior` and `close`; fewer and larger flecks of sun on trunks and ground, and one bush is less lit. `edge` and `meadow` look the same. In wind the shadows near the camera stand still while leaves and branches move. In clips the picture is as steady or calmer, standing, walking and turning.
 
 ## What is left in the forest
 
-p50 of each pass at `close`, standing, of 31.3 ms: foliage draw 9.7 and shading 6.4, ground draw 2.8 and shading 4.0, TAA 1.6 and its sharpening 0.8, grass 0.7, output 0.7, bloom 0.6, contact shadows 0.5, atmosphere 0.5, sky objects 0.5, present 0.3, shadows 0.3. `interior` has 8.9 and 6.1 for the foliage and is otherwise alike.
+The largest passes at `close`, standing, p50, of a Frame of 31.3 ms: foliage draw 9.7 and shading 6.4, ground draw 2.8 and shading 4.0, TAA 1.6 and its sharpening 0.8, grass 0.7, output 0.7, bloom 0.6, contact shadows 0.5, atmosphere 0.5, sky objects 0.5, present 0.3, shadows 0.3. `interior` has 8.9 and 6.1 for the foliage and is otherwise alike.
 
 - **Contact shadows off** saves 0.5 ms at `interior` and `close`, 0.3 at `edge`, and takes turning at `close` to 32.5 and 32.7. In the forest hardly a difference shows, but the grass at `edge` turns flat: the dark between its blades goes. Four steps instead of eight save 0.2. Kept as it is.
 - **Sharpening** is the next pass whose cost is known: 0.8 ms everywhere.

@@ -133,11 +133,12 @@ internal readonly record struct CascadeUpdate(bool Full, int First, int Count);
 // cached cascade with coarse texels keeps the axes it was drawn with for longer.
 //
 // Cascade 0 draws whole every Frame, unless its casters are still too (ShadowSettings.StillNear). Every other
-// cascade is cached: its casters are still (the rest pose, Caster Levels, Impostors), so its layer keeps what was drawn and
-// the camera's motion only scrolls it, through the wrap. Each Frame it redraws only its dirty rects: the strips a scroll
-// brings in, the bounds of whatever changed (Invalidate), and a band of the rolling refresh. A cascade whose grid changed (the sun, its texel, the anchor, a jump of half its side,
-// its held depth, a reset or a Frame prepared but never recorded) redraws whole, one such a Frame; one waiting for its
-// turn freezes, and its receivers read it as last drawn. Prepare, Invalidate and Finish allocate nothing.
+// cascade is cached: its casters are still (the rest pose, Caster Levels, Impostors), so its layer keeps what was
+// drawn and the camera's motion only scrolls it, through the wrap. Each Frame it redraws only its dirty rects: the
+// strips a scroll brings in, the bounds of whatever changed (Invalidate), and a band of the rolling refresh. A
+// cascade whose grid changed (the sun, its texel, the anchor, a jump of half its side, its held depth, a reset or a
+// Frame prepared but never recorded) redraws whole, one such a Frame; one waiting for its turn freezes, and its
+// receivers read it as last drawn. Prepare, Invalidate and Finish allocate nothing.
 internal sealed class SunShadows
 {
     // How far past its box towards the sun a cascade still takes casters, metres: hills and trees up-sun cast into it.

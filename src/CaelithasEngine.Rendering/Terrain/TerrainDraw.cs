@@ -182,7 +182,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     // The cascades' grid, and the Views' own with TerrainGrid.Half: every other row and column, so a Node is a quarter of
     // the triangles. Under full Views, the even vertices it keeps are the ones the morph never moves, and the receivers'
     // normal offset covers what the coarser surface misses (M3 slice 23: the terrain cast most of the forest walk's shadow
-    // triangles). Under half Views, cascade 0's casters are the drawn ground itself, morph and all.
+    // triangles). Under half Views, a cascade 0 drawn every Frame casts the drawn ground itself, morph and all.
     internal const int CasterStep = 2;
 
     // Indices in the cascades' and the half Views' grid, which follows the full Views' in the index buffer.
@@ -482,7 +482,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     }
 
     // In Prepare, once the cascades drawn this Frame are known: each one's casters, from every terrain's Nodes the first
-    // View selected, in view or not. Cascade 0 takes those in its box stretched SunShadows.Toward metres to the sun, as
+    // View selected, in view or not. Cascade 0, unless cached, takes those in its box stretched SunShadows.Toward metres to the sun, as
     // the first View morphs them; a cached cascade those over its box when it redraws whole, or over its dirty rects,
     // with their morph pinned. drawn names the cascades, as SunShadows.Drawn.
     [HotPath]

@@ -270,6 +270,8 @@ public sealed class SunShadowsTests
                         Assert.True(!sun.Cached(c) || (sun[c].CellX % scrollStep == 0 && sun[c].CellY % scrollStep == 0), $"Cascade {c} left its steps.");
                         var axial = SunShadows.SliceSphere(tanX, tanY, ends[c], ends[c + 1]).Axial;
                         var (_, edge) = SunShadows.Inside(receiver.Cascades[c], new float3(0, 0, (float)-axial));
+                        var (pick, extent) = (receiver.Cascades[c].Pick, sun[c].Extent(size));
+                        Assert.True(Math.Max(Math.Abs(pick.X), Math.Abs(pick.Y)) + (1 / pick.Z) <= extent * 1.0001, $"Cascade {c} takes points past its box.");
                         Assert.True(edge < (scrollStep > 1 ? 0.001f : 1.1f / size), $"Cascade {c} takes points around a centre {edge:F4} of its half side off its slice's.");
                     }
 
