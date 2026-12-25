@@ -4,7 +4,7 @@ How the sample's forest looks from the meadow, after N7c ([nature-results-trees.
 
 ## Spruce tops
 
-**Result:** Built (#275; [research and Reference Set](../research/nature-spruce-tops.md), [flora-generators.md](../design/flora-generators.md#trees)). From 65 to 265 m the spruces read as dense spires, at High and at Low, in shade and in the sun, instead of tufts on bare poles.
+**Result:** Built (#275; [research and Reference Set](../research/nature-spruce-tops.md), [flora-generators.md](../design/flora-generators.md#trees)). From about 90 to 290 m the spruces read as dense spires, at High and at Low, in shade and in the sun, instead of tufts on bare poles.
 
 - **Cause:** open-grown and edge spruces had no limb left between 75% and 85% of the height. Young whorls shade each other, fall under the shedding threshold and never come back. Stand-grown ones kept their whorls but were too slim. #275 supposed gaps between whorls and short limbs.
 - **Fix:** `KeptTop`, `TopVigour` and `Shoulder` in the `TreeRecipe`, set for the spruce only. Tree Generator Version 7, Look Revision 4. Beech and birch keep their skeletons and pictures.
