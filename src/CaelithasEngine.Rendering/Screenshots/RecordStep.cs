@@ -49,7 +49,7 @@ internal sealed class RecordStep : IScriptedStep
         }
 
         _frames = Frames(value[..colon]);
-        _output = value[(colon + 1)..];
+        _output = ScriptedRun.OutputPath("--record", value[(colon + 1)..]);
         var extension = Path.GetExtension(_output).ToUpperInvariant();
         if (extension is not ("" or ".MP4" or ".WEBM"))
         {

@@ -98,7 +98,8 @@ public interface IScriptedStep
 /// such as streaming, returns <see cref="StepStatus.Waiting"/>: on the real clock its Frames spend the timeout like any
 /// other, so a stuck wait still ends the run, but a test's fake clock that moves a fixed step each Frame stands still
 /// while <see cref="IsWaiting"/>, so the timeout covers deterministic Frames only. Features add their own in
-/// <c>Start</c>, such as Rendering's <c>--screenshot</c>, <c>--record</c> and <c>--gpu-timing</c>. Other arguments are left for the game.
+/// <c>Start</c>, such as Rendering's <c>--screenshot</c>, <c>--record</c> and <c>--gpu-timing</c>; one that writes a file passes its path through <see cref="OutputPath"/>.
+/// Other arguments are left for the game.
 /// </para>
 /// <para>
 /// <see cref="EngineApp.Run"/> returns the <see cref="ExitCode"/>. With steps or a timeout on the command line, an
@@ -183,6 +184,35 @@ public sealed partial class ScriptedRun
     {
         ArgumentNullException.ThrowIfNull(create);
         Add(flag, new StepKind(true, create, example, clock));
+    }
+
+    /// <summary>The path a step writes to, as given; refuses one that Windows would complete with a drive or folder the script does not name.</summary>
+    /// <remarks>
+    /// Call it while the step is created, for every path it writes to, so <c>Build()</c> fails before anything is written.
+    /// On Windows it refuses <c>/x/run.json</c>, <c>\x\run.json</c> and <c>C:run.json</c>, which are rooted but not fully
+    /// qualified: they land wherever the process's current drive or that drive's current folder is. Relative paths, paths
+    /// with their drive and UNC paths pass, and so does every path on Linux.
+    /// </remarks>
+    /// <param name="flag">The step's flag, for the message.</param>
+    /// <param name="path">The path alone, without a length or other prefix the step's value holds.</param>
+    /// <returns><paramref name="path"/>, unchanged.</returns>
+    /// <exception cref="ArgumentException">The path is rooted but not fully qualified.</exception>
+    /// <example>
+    /// <code>
+    /// game.ScriptedRun.AddStep("--save-map", path => new SaveMapStep(ScriptedRun.OutputPath("--save-map", path)), example: "out/map.png");
+    /// </code>
+    /// </example>
+    public static string OutputPath(string flag, string path)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(flag);
+        ArgumentNullException.ThrowIfNull(path);
+
+        // Never both on Linux, where every rooted path is fully qualified.
+        return !Path.IsPathRooted(path) || Path.IsPathFullyQualified(path)
+            ? path
+            : throw new ArgumentException(
+                $"{flag} can't write to '{path}': the path is rooted but not complete, so it would become '{Path.GetFullPath(path)}'. Write it with its drive, such as D:/out/{Path.GetFileName(path)}, or relative, such as out/{Path.GetFileName(path)}.",
+                nameof(path));
     }
 
     // After every Feature started: reads the steps from the command line, creating each.

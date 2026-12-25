@@ -96,6 +96,34 @@ public sealed class ScriptedRunTests
         Assert.StartsWith(message, failure.Message, StringComparison.Ordinal);
     }
 
+    // Windows completes a rooted path that is not fully qualified with a drive or folder nobody wrote; Linux has no such
+    // path, so there every row builds. Build() refuses it, so no step has run.
+    [Theory]
+    [InlineData("/x/results/run.json", true)]
+    [InlineData(@"\x\run.json", true)]
+    [InlineData("C:run.json", true)]
+    [InlineData("out/run.json", false)]
+    [InlineData("D:/out/run.json", false)]
+    [InlineData(@"D:\out\run.json", false)]
+    [InlineData(@"\\server\share\run.json", false)]
+    public void Build_StepOutputPath_IsRefusedOnlyWhereWindowsWouldCompleteIt(string path, bool refusedOnWindows)
+    {
+        var failure = Record.Exception(() => TestHost.Start(
+            builder => builder.UseClient(OnFoot.Map).Use(new FakeRendererFeature([], (FakeTimeProvider)builder.Time)),
+            ["--capture", path]).Dispose());
+
+        if (!refusedOnWindows || !OperatingSystem.IsWindows())
+        {
+            Assert.Null(failure);
+            return;
+        }
+
+        Assert.StartsWith(
+            $"--capture can't write to '{path}': the path is rooted but not complete, so it would become '{Path.GetFullPath(path)}'. Write it with its drive, such as D:/out/run.json, or relative, such as out/run.json.",
+            Assert.IsType<ArgumentException>(failure).Message,
+            StringComparison.Ordinal);
+    }
+
     private sealed class FakeRendererFeature(List<string> log, FakeTimeProvider time) : Feature
     {
         public override string UseCall => "UseFakeRenderer()";
@@ -108,7 +136,7 @@ public sealed class ScriptedRunTests
             var broken = new StrongBox<bool>();
             var stopOnJump = new StrongBox<bool>();
             game.Client.Add(new RecordingSystem(log, time, broken, stopOnJump));
-            game.ScriptedRun.AddStep("--capture", name => new CaptureStep(game.Client, log, name));
+            game.ScriptedRun.AddStep("--capture", name => new CaptureStep(game.Client, log, ScriptedRun.OutputPath("--capture", name)));
             game.ScriptedRun.AddStep("--break", () => new BreakStep(broken));
             game.ScriptedRun.AddStep("--stop-on-jump", () => new BreakStep(stopOnJump));
             game.ScriptedRun.AddStep("--stream", frames => new StreamStep(int.Parse(frames, System.Globalization.CultureInfo.InvariantCulture)));

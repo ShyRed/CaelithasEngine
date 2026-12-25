@@ -329,7 +329,7 @@ public sealed partial class RenderingFeature(RenderingOptions? options) : Featur
         game.Client.Add(new RenderSystem(renderer, game.ScriptedRun));
         game.ScriptedRun.AddStep("--screenshot", path => new ScreenshotStep(renderer, path, hdr, logger), example: "out/menu.png");
         game.ScriptedRun.AddStep("--record", value => new RecordStep(game, renderer, value), example: "20:out/walk.mp4", clock: StepClock.Stepped);
-        game.ScriptedRun.AddStep("--gpu-timing", path => new GpuTimingStep(renderer, path), example: "out/timings.json");
+        game.ScriptedRun.AddStep("--gpu-timing", path => new GpuTimingStep(renderer, ScriptedRun.OutputPath("--gpu-timing", path)), example: "out/timings.json");
         game.ScriptedRun.AddStep("--expect-resident", name => new ExpectResidentStep(game.Assets, renderer.Streaming, name), example: "props/avocado/avocado.mesh");
     }
 
@@ -437,7 +437,7 @@ public sealed partial class RenderingFeature(RenderingOptions? options) : Featur
         public ScreenshotStep(Renderer renderer, string path, CaptureMode? mode, ILogger logger)
         {
             _renderer = renderer;
-            _path = path;
+            _path = ScriptedRun.OutputPath("--screenshot", path);
             _mode = mode;
             _logger = logger;
             _namedHdr = Path.GetFileNameWithoutExtension(path).EndsWith("-hdr", StringComparison.OrdinalIgnoreCase);

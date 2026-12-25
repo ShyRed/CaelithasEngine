@@ -56,6 +56,7 @@ internal sealed partial class DawnFeature(RunSettings run) : Feature
     // then start a new plan for a later --measure.
     private IScriptedStep Measure(GameContext game, DawnScene scene, string value)
     {
+        _ = ScriptedRun.OutputPath("--measure", MeasureLength.ParseWithPath(value).Path);
         var plan = _plan;
         _plan = new MeasurePlan();
         if (!plan.IsSet)
