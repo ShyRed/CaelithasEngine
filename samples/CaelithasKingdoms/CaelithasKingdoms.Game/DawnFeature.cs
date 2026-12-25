@@ -137,16 +137,30 @@ internal sealed partial class DawnFeature(RunSettings run) : Feature
 
     // --settle: holds Universe Time while the terrain streams and the ground textures, the model, the stars and the
     // forest (its Assets, Impostors and every Node in reach) arrive, then while the exposure closes on what it meters
-    // (ExposureSettle: still by the game's clock, at any Frame rate, or given up after 30 s with a log line), and lets it
-    // run again. Screenshots after it see the same Frame on any machine. While streaming or the stars hold it, it is
-    // Waiting: how many Frames that takes depends on the machine (about 13 s of Generation at a 165 Hz panel's Frame
-    // rate on an RTX 3070 laptop), so a test's fixed-step clock stands still and only the exposure's Frames spend the
-    // run's --timeout.
+    // (ExposureSettle: still by the game's clock, at any Frame rate, or given up after 30 s with a log line), then for
+    // the Frames of a still, and lets it run again. While streaming or the stars hold it, it is Waiting: how many Frames
+    // that takes depends on the machine (about 13 s of Generation at a 165 Hz panel's Frame rate on an RTX 3070 laptop),
+    // so a test's fixed-step clock stands still and only the Frames after it spend the run's --timeout.
+    //
+    // Those last Frames make a still after it the same in every launch (#244, docs/design/sample-measuring.md, "The same
+    // still twice"): the exposure closes in and is held, and the camera cuts, so TAA and the clouds start again and the
+    // still lands on the same step of their cycles, however many Frames came before.
     private sealed class SettleStep(GameContext game, DawnScene scene, ILogger logger) : IScriptedStep
     {
+        // The exposure closes on what it meters ever more slowly, so two launches that both call it still are up to a
+        // thousandth of an EV apart. After these Frames they are a hundredth of that apart, and it is held on a hundredth
+        // of an EV, at most a third of a percent of brightness away.
+        private const int ClosingFrames = 96;
+
+        // Whole cycles of TAA's jitter at 67% (24 phases), 50% (32) and 100% (8), and more than the 144 Frames the clouds
+        // average over.
+        private const int HeldFrames = 192;
+
         private int _quiet;
         private long _last;
         private ExposureSettle _exposure;
+        private int _still = -1;
+        private Exposure _held;
 
         public StepStatus Advance()
         {
@@ -156,6 +170,11 @@ internal sealed partial class DawnFeature(RunSettings run) : Feature
             }
 
             scene.IsHeld = true;
+            if (_still >= 0)
+            {
+                return Still();
+            }
+
             _quiet = scene.IsStreamedIn ? _quiet + 1 : 0;
             var now = game.Time.GetTimestamp();
             if (_quiet < 3 || !scene.HasStars)
@@ -175,6 +194,31 @@ internal sealed partial class DawnFeature(RunSettings run) : Feature
             if (stillness == Stillness.GaveUp)
             {
                 LogExposureMoving(logger, "--settle", _exposure.Waited, game.Rendering.Exposure.Ev100);
+            }
+
+            _still = 0;
+            return StepStatus.Running;
+        }
+
+        private StepStatus Still()
+        {
+            _still++;
+            if (_still < ClosingFrames)
+            {
+                return StepStatus.Running;
+            }
+
+            if (_still == ClosingFrames)
+            {
+                _held = new Exposure(Math.Round(game.Rendering.Exposure.Ev100, 2));
+                scene.View!.Cut();
+            }
+
+            // The meter moves it on after every Frame.
+            game.Rendering.Exposure = _held;
+            if (_still < ClosingFrames + HeldFrames)
+            {
+                return StepStatus.Running;
             }
 
             scene.IsHeld = false;
