@@ -1,6 +1,7 @@
 using System.Globalization;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Rendering;
+using CaelithasEngine.Rendering.Devices;
 using Microsoft.Extensions.Logging;
 
 namespace CaelithasKingdoms.Game;
@@ -122,6 +123,9 @@ internal sealed partial class DawnFeature(RunSettings run) : Feature
 
     [LoggerMessage(4, LogLevel.Information, "This run draws with --settings {Settings} and saves no settings")]
     private static partial void LogRunSettings(ILogger logger, RunSettings settings);
+
+    [LoggerMessage(5, LogLevel.Information, "No Graphics Quality chosen: drawing at {Quality} on {Gpu} ({Kind}, {Memory} MiB)")]
+    internal static partial void LogAutomaticQuality(ILogger logger, GraphicsQuality quality, string gpu, DeviceKind kind, ulong memory);
 
     private sealed class PlannedStep(MeasurePlan plan) : IScriptedStep
     {

@@ -7,6 +7,7 @@ using CaelithasEngine.Procedural.Scatter;
 using CaelithasEngine.Procedural.Terrain;
 using CaelithasEngine.Procedural.Trees;
 using CaelithasEngine.Rendering;
+using CaelithasEngine.Rendering.Devices;
 using CaelithasEngine.Rendering.Terrain;
 using CaelithasEngine.Universe;
 using CaelithasEngine.Universe.Rails;
@@ -84,7 +85,7 @@ public sealed class KingdomsTests
         string value, GraphicsQuality quality, bool taa, float scale, string upscaler, ShadowQuality shadows)
     {
         var segment = MeasureSegment.Parse(value);
-        var (graphics, settings) = SegmentSettings.Over(new KingdomsGraphics(), new RenderingSettings(), segment.Settings);
+        var (graphics, settings) = SegmentSettings.Over(new KingdomsGraphics { Quality = GraphicsQuality.High }, new RenderingSettings(), segment.Settings);
         Assert.Equal(
             (quality, taa, scale, upscaler, shadows),
             (graphics.Quality, settings.TemporalAa, settings.RenderScale, settings.Upscaler, settings.Shadows));
@@ -101,6 +102,44 @@ public sealed class KingdomsTests
     [InlineData("high:Quality")]
     public void A_measuring_segment_the_settings_file_would_not_take_fails_when_read(string value) =>
         Assert.Throws<ArgumentException>(() => MeasureSegment.Parse(value));
+
+    // The first start (#400, docs/design/sample-game.md): with no Quality in the settings file the GPU picks it, the lower
+    // one when unsure, and a Scripted Run draws at High on every GPU. The memory is what the RTX 5090 and the AMD
+    // integrated GPU report; the others are by their size.
+    [Theory]
+    [InlineData(DeviceKind.Discrete, 33_750_515_712, GraphicsQuality.Ultra)]
+    [InlineData(DeviceKind.Discrete, 24L << 30, GraphicsQuality.Ultra)]
+    [InlineData(DeviceKind.Discrete, 16L << 30, GraphicsQuality.High)]
+    [InlineData(DeviceKind.Discrete, 8_000L << 20, GraphicsQuality.High)]
+    [InlineData(DeviceKind.Discrete, 6L << 30, GraphicsQuality.Medium)]
+    [InlineData(DeviceKind.Integrated, 55_153_393_664, GraphicsQuality.Low)]
+    [InlineData(DeviceKind.Virtual, 32L << 30, GraphicsQuality.Low)]
+    [InlineData(DeviceKind.Other, 32L << 30, GraphicsQuality.Low)]
+    [InlineData(DeviceKind.Cpu, 32L << 30, GraphicsQuality.Lavapipe)]
+    public void Without_a_chosen_Quality_the_GPU_picks_it(DeviceKind kind, long memory, GraphicsQuality expected)
+    {
+        var gpu = new DeviceInfo("A GPU nobody tested", kind, new Version(1, 4), (ulong)memory, DeviceFeatures.None, CanPresent: true);
+        Assert.Equal(expected, AutomaticQuality.For(gpu, scriptedRun: false));
+        Assert.Equal(GraphicsQuality.High, AutomaticQuality.For(gpu, scriptedRun: true));
+    }
+
+    // A choice is saved and read back, High among them, which was the default and left nothing in the file; without one
+    // the file holds no Quality, so the next start picks again.
+    [Theory]
+    [InlineData(null)]
+    [InlineData(GraphicsQuality.Low)]
+    [InlineData(GraphicsQuality.High)]
+    public void Only_a_Quality_the_player_chose_reaches_the_settings_file(GraphicsQuality? chosen)
+    {
+        var store = new InMemorySettingsStore();
+        var settings = new AppSettings(store, NullLogger.Instance);
+        var graphics = settings.Section(KingdomsGraphicsJson.Default.KingdomsGraphics);
+        graphics.Value = graphics.Value with { Shading = Shading.Anime, Quality = chosen };
+        settings.Save();
+
+        Assert.Equal(chosen is not null, store.Text!.Contains("Quality", StringComparison.Ordinal));
+        Assert.Equal(chosen, new AppSettings(store, NullLogger.Instance).Section(KingdomsGraphicsJson.Default.KingdomsGraphics).Value.Quality);
+    }
 
     // --settings names settings for the whole run (#403), as a segment does: over the settings file's, and a renderer
     // setting it names holds over the Quality's, a later segment's Quality included.
