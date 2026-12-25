@@ -4,7 +4,7 @@ What W3a of the [Worlds phase](worlds.md) built and measured. The design is in [
 
 ## Against the targets
 
-100 Seeds (0 to 99) with the default Recipe, the coarse map of 256² a face, measured the way [real-land.md](../research/real-land.md#targets-for-w3a) measured Earth. Only the spread of D is our own shorter method (54 fixed boxes); by it Earth has 0.44.
+100 Seeds (0 to 99) with the default Recipe, the coarse map of 256² a face, against the targets of [real-land.md](../research/real-land.md#targets-for-w3a). One tool measured Earth and the Seeds alike, on the same grid. It follows that document's methods, with small differences (sea at mid depth 12.5% against its 12.2%, shelf 82 km against 88, ratio 2.8 against 2.5), and a shorter one for D, in 54 fixed boxes.
 
 | What | Earth | Target | Least, middle, most | Seeds that meet it |
 | --- | --- | --- | --- | --- |
@@ -17,7 +17,7 @@ What W3a of the [Worlds phase](worlds.md) built and measured. The design is in [
 | Shelf, middle width | 82 km | 60 to 150 km | 61, 75, 93 km | 100 |
 | Shelf on other coasts over that beside belts | 2.8 | 1.7 or more | 1.7, 2.3, 3.8 | 100 |
 | Spread of D of the coasts | 0.44 | 0.3 or more | 0.22, 0.31, 0.71 | **69** |
-| Shape tier, main machine, 4 threads | – | 1 s | 0.09 s | – |
+| Shape tier, main machine, 4 threads | – | 1 s | 0.08 s | – |
 
 - **Largest land mass:** six Seeds have 19 to 24%, two have 84%.
 - **Spread of D misses on a third of the Seeds.** Making ragged coasts rougher, smooth ones smoother or the stretches longer moved it to 60 to 73% of 48 Seeds, no more than chance, and rougher coasts broke the shelf targets. Fjords and river mouths, which make Earth's roughest coasts, come with erosion, so it should be measured again after W5b.
@@ -35,10 +35,10 @@ On the main machine (the one with the RTX 5090), in the Bench, median of 20:
 
 | What | 4 threads, as in play | 1 thread |
 | --- | --- | --- |
-| First shape, 64² | 0.09 s | – |
-| Whole body, 64² and 256² | 0.54 s | 1.29 s |
+| First shape, 64² | 0.08 s | – |
+| Whole body, 64² and 256² | 0.38 s | 0.97 s |
 
-Another program kept five to six cores busy meanwhile, so these are upper bounds. By stage, on 4 threads, about: `body-plates` 25 ms at 64² and 70 ms at 256², `body-height` 35 ms and 345 ms. **The laptop decides** and has not measured it yet ([what it owes](worlds-order.md#the-laptop)).
+Nothing else was running (noise under 2%). By stage, on 4 threads: `body-plates` 20 ms at 64² and 61 ms at 256², `body-height` 32 ms and 258 ms. **The laptop decides** and has not measured it yet ([what it owes](worlds-order.md#the-laptop)).
 
 **Garbage ([#398](https://github.com/ShyRed/CaelithasEngine/issues/398)):** with lent memory a Bake allocates 6.1 MB, 3.8 MB of it the finished maps, and causes no full collection. The same stages on plain arrays allocate 45.8 MB, with a full collection every third Bake (0.08 ms of pause a Bake in an empty process; a game's larger heap pauses longer). Nothing of this was measured in the running game, which Bakes no body yet.
 

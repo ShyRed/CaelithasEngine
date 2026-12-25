@@ -123,7 +123,7 @@ public sealed record GenerationOptions
 /// </example>
 public sealed partial class GenerationScheduler : IDisposable
 {
-    // A Bake's largest stage works with about 30 MB, so two bodies taking turns fit.
+    // A Bake's largest stage works with about 33 MB, so two bodies taking turns just about fit.
     private const long MostWorkingBytesKept = 64L << 20;
 
     private readonly GenBlockPool _blocks = new(MostWorkingBytesKept);

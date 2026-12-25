@@ -80,7 +80,7 @@ internal sealed class HeightStage : BodyStage<HeightParameters>
         var tectonics = body.Recipe.Tectonics;
 
         // No height reaches this, and it must stay below half the radius.
-        var most = tectonics.Style == TectonicStyle.Plates ? 9_000 + (9_000 * tectonics.Strength) : 9_000;
+        var most = tectonics.Style == TectonicStyle.Plates ? 9_000 + (9_000 * tectonics.Strength) : 16_000;
         return new(
             body.Recipe.Seed, PlateParameters.Of(body), body.Recipe.OceanShare ?? 0.7, tectonics.Strength, tectonics.ShelfWidth, tectonics.CoastRaggedness,
             Math.Min(1, 0.45 * body.Recipe.Radius / most));
@@ -161,7 +161,8 @@ internal sealed class HeightStage : BodyStage<HeightParameters>
                 rise[cell] = edges[cell] is >= 0 and var b ? (float)Ground.Broad(all[b].From(place[cell], plates[cell]), away[cell]) : 0;
             }
         });
-        Blur(grid, broad, context);
+        var spare = context.Rent<float>(grid.Count);
+        Blur(grid, broad, spare, context);
 
         var ground = new Ground(parameters, grid.Size);
         context.For(grid.Count, 512, (from, to) =>
@@ -184,7 +185,7 @@ internal sealed class HeightStage : BodyStage<HeightParameters>
                 uplift[cell] = (float)raised;
             }
         });
-        Shallow(grid, height, context);
+        Shallow(grid, height, spare, context);
 
         int LargeOf(int plate, double3 place) => plate < model.Large ? plate : model.OwnerOf(fields.Edge(place)).Large;
 
@@ -319,10 +320,9 @@ internal sealed class HeightStage : BodyStage<HeightParameters>
 
     // A gap in the coast one cell wide would reach the depth of the trench in front of it, a hole of 2 km in the land. Earth has
     // none over 1 km on such a grid.
-    private static void Shallow(BodyGrid grid, float[] height, GenContext context)
+    private static void Shallow(BodyGrid grid, float[] height, Memory<float> before, GenContext context)
     {
         const float Most = 500;
-        var before = context.Rent<float>(grid.Count);
         height.CopyTo(before);
         context.For(grid.Count, 4096, (from, to) =>
         {
@@ -337,9 +337,8 @@ internal sealed class HeightStage : BodyStage<HeightParameters>
     }
 
     // Means of neighbours, over about 70 km on Earth at any size of map; at 64² a cell is wider than that.
-    private static void Blur(BodyGrid grid, Memory<float> values, GenContext context)
+    private static void Blur(BodyGrid grid, Memory<float> values, Memory<float> next, GenContext context)
     {
-        var next = context.Rent<float>(grid.Count);
         for (var pass = 8 * grid.Size * grid.Size / (256 * 256); pass > 0; pass--)
         {
             context.For(grid.Count, 2048, (from, to) =>

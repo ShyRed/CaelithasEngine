@@ -156,9 +156,10 @@ public sealed class BodyBakesTests : IDisposable
         ];
         var alone = new GenScratch(1 << 20);
         using var four = new Launch(null, BodyBakes.DefaultStages(), 4, shape, coarse);
-        for (var k = 0; k < seeds.Length; k++)
+        for (var k = 0; k <= seeds.Length; k++)
         {
-            var recipe = new BodyRecipe
+            // The last one rose above half its radius once, at 256².
+            var recipe = k == seeds.Length ? new BodyRecipe { Seed = 561, Radius = BodyRecipe.MinRadius, OceanShare = 0, Tectonics = tectonics[1] } : new BodyRecipe
             {
                 Seed = seeds[k],
                 Radius = radii[k % radii.Length],
