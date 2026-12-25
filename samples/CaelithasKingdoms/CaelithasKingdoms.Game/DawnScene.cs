@@ -43,10 +43,10 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
     private const double Degree = Math.PI / 180;
 
-    // The morning's exposure under the trees: held at the open ground's while the scene darkens up to 2 EV below it, as a
-    // forest's shade does, so it reads as shade with bright sunflecks; whatever meters as bright as open ground, at night,
-    // dawn or noon, meters as before (docs/design/exposure.md).
-    private static readonly ImmutableArray<ExposureCompensation> ForestCurve = [new(-2, -2), new(0, 0)];
+    // The morning's exposure in Anime: the Landscape's, but held near the open light's while a cloud's shadow darkens the
+    // land, as Anime's tone curve has almost no shoulder and would show the sunlit clouds as flat white.
+    private static readonly ImmutableArray<ExposureCompensation> AnimeExposure = [new(-5, -1.5), new(-2, -1.9), new(0, -0.3), new(2, -1.75)];
+
     private const double TwilightAltitude = -6 * Degree;
     private const double WalkSpeed = 1.4;
     private const double RunSpeed = 3.0;
@@ -246,7 +246,6 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         _menuBrightness = objects.Brightness;
         objects.Brightness = new SkyBrightness(recipe.Moonlight, Starlight, GalaxyGlow);
         renderer.Exposure = new Exposure(-4);
-        renderer.AutoExposure = new AutoExposure { MinEv100 = -4, MaxEv100 = 15, CompensationCurve = ForestCurve };
 
         // A worker builds the Galaxy's sky and queries it once from the home star into this Play's own StarQuery; the
         // main thread hands it over. Main menu drops the query without waiting, and a later Play starts its own.
@@ -376,8 +375,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         _forest?.Frame(_walker!.Direction);
     }
 
-    // Applies the graphics settings to the morning: the Shading Preset to its View and the post passes, the Graphics
-    // Quality to the rendering settings and, when it changed or placeForest asks, to the forest, which is placed again.
+    // Applies the graphics settings to the morning: the Shading Preset to its View, the post passes and the exposure, the
+    // Graphics Quality to the rendering settings and, when it changed or placeForest asks, to the forest, which is placed
+    // again.
     public void ApplyGraphics(bool placeForest = false)
     {
         var graphics = DrawnGraphics;
@@ -397,6 +397,12 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         }
 
         _view!.ShadingPreset = preset;
+        renderer.AutoExposure = AutoExposure.Landscape with
+        {
+            MinEv100 = -4,
+            MaxEv100 = 15,
+            CompensationCurve = graphics.Shading == Shading.Anime ? AnimeExposure : AutoExposure.Landscape.CompensationCurve,
+        };
         if (_forest is null || placeForest || !PlacedQuality.PlacesSameForest(quality))
         {
             _forest?.Dispose();

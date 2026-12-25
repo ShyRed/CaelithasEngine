@@ -35,6 +35,8 @@ public sealed class ExposureTests : IDisposable
     // curve reads the scene against the Atmosphere's open light from the same readback (N9c): one of slope 1 everywhere
     // exposes by that light alone, as an incident meter does, so a grey card under noon's 60 to 150 klx of sun and sky
     // shows at grey (EV100 13.96 to 15.28 at the meter's 0.18 · 1.2), and turning the camera to the sky moves nothing.
+    // The sky's weight (#248): it moves the exposure of a view of sky and ground, the default lies between the two ends,
+    // and without any a view of nothing but sky keeps the exposure it had, but for the Frames already in flight.
     [Fact]
     public void Auto_exposure_follows_an_eight_stop_light_step_within_a_set_number_of_Frames_and_a_Frame_allocates_nothing()
     {
@@ -75,6 +77,16 @@ public sealed class ExposureTests : IDisposable
         TestContext.Current.TestOutputHelper?.WriteLine($"by the open light alone EV100 {incident:F2}, looking at the sky {skyward:F2}");
         Assert.InRange(incident, 13.96, 15.28);
         Assert.Equal(incident, skyward, 0.1);
+        renderer.AutoExposure = new AutoExposure { SkyWeight = 0 };
+        var skyOnly = Settle(host);
+        camera.Orientation = Rotation.About(double3.UnitX, 0.05);
+        var ground = Settle(host);
+        renderer.AutoExposure = new AutoExposure { SkyWeight = 1 };
+        var both = Settle(host);
+        TestContext.Current.TestOutputHelper?.WriteLine($"by the ground alone EV100 {ground:F2}, by default {day:F2}, alike {both:F2}; nothing but sky keeps {skyOnly:F2}");
+        Assert.Equal(skyward, skyOnly, 0.25);
+        Assert.True(Math.Abs(both - ground) > 0.2, $"The sky's weight moves the exposure by only {both - ground:F2} EV.");
+        Assert.InRange(day, Math.Min(ground, both), Math.Max(ground, both));
 
         Allocations.AssertNone(
             () =>
@@ -91,7 +103,7 @@ public sealed class ExposureTests : IDisposable
     // will rise: the stars and the glow over a black ground. Moonrise is 40 minutes after it, the moon clear of the ridges.
     // Sunrise is 8 minutes after the sun's limb clears the horizon. Night and moonrise start on the EV100 -4 clamp and stay
     // there, so the meter asks for -4 or less: those goldens show the clamp, not a metered value, as the night golden does.
-    // Sunrise meters from 10 to 12.96. "The sun not clipping" is read as: only the sun's splat clips, inside a 17 px box,
+    // Sunrise meters from 10 to 12.98. "The sun not clipping" is read as: only the sun's splat clips, inside a 17 px box,
     // and AgX keeps every other pixel below paper white's clip. Far ridges come out paler than near ones (aerial
     // perspective); only the goldens show that. The Post Effects are Photoreal's, so night is tinted blue and the sun
     // glares; "photopic" is the night without night vision and "anime" the sunrise with Anime's thresholded bloom.
@@ -173,7 +185,7 @@ public sealed class ExposureTests : IDisposable
         walker.Camera.VerticalFieldOfView = 0.8;
         renderer.AddView(walker.Camera);
         renderer.Exposure = new Exposure(scene == "sunrise" ? 10 : -4);
-        renderer.AutoExposure = new AutoExposure { MinEv100 = -4, MaxEv100 = 15 };
+        renderer.AutoExposure = AutoExposure.Landscape with { MinEv100 = -4, MaxEv100 = 15 };
         var quiet = 0;
         Eventually.Until(
             () =>

@@ -31,6 +31,7 @@ internal sealed unsafe class ExposurePass : IDisposable
     private readonly Device _device;
     private readonly TimeProvider _time;
     private readonly GraphResource _scene;
+    private readonly GraphResource _depth;
     private readonly VkShaderModule _module;
     private readonly VkSampler _sampler;
     private readonly VkDescriptorSetLayout _setLayout;
@@ -46,9 +47,10 @@ internal sealed unsafe class ExposurePass : IDisposable
     private readonly bool[] _pending = new bool[Slots];
     private readonly double[] _drawnAt = new double[Slots];
     private long _collected;
+    private bool _hasDepth;
     private bool _disposed;
 
-    public ExposurePass(GpuDevice gpu, CompiledShader shader, VkPipelineCache cache, GraphResource scene, TimeProvider time)
+    public ExposurePass(GpuDevice gpu, CompiledShader shader, VkPipelineCache cache, GraphResource scene, GraphResource depth, TimeProvider time)
     {
         if (!shader.Succeeded)
         {
@@ -65,6 +67,7 @@ internal sealed unsafe class ExposurePass : IDisposable
         _device = gpu.Device;
         _time = time;
         _scene = scene;
+        _depth = depth;
         _collected = time.GetTimestamp();
 
         // A throw part way destroys what was made: Vulkan and VMA ignore the null handles not made yet.
@@ -93,14 +96,15 @@ internal sealed unsafe class ExposurePass : IDisposable
             GpuDevice.Check(table.vkCreateSampler.Invoke(handle, &samplerInfo, null, &sampler), "vkCreateSampler");
             _sampler = sampler;
 
-            // 0: the Scene Target, sampled; 1: the slot's histogram.
-            var bindings = stackalloc VkDescriptorSetLayoutBinding[2];
+            // 0: the Post Target, sampled; 1: the slot's histogram; 2: the depth, sampled.
+            var bindings = stackalloc VkDescriptorSetLayoutBinding[3];
             bindings[0] = new VkDescriptorSetLayoutBinding
             {
                 Binding = 0, DescriptorType = VkDescriptorType.CombinedImageSampler, DescriptorCount = 1, StageFlags = VkShaderStageFlags.ComputeBit,
             };
             bindings[1] = bindings[0] with { Binding = 1, DescriptorType = VkDescriptorType.StorageBuffer };
-            var setInfo = new VkDescriptorSetLayoutCreateInfo { BindingCount = 2, Bindings = bindings };
+            bindings[2] = bindings[0] with { Binding = 2 };
+            var setInfo = new VkDescriptorSetLayoutCreateInfo { BindingCount = 3, Bindings = bindings };
             VkDescriptorSetLayout setLayout;
             GpuDevice.Check(table.vkCreateDescriptorSetLayout.Invoke(handle, &setInfo, null, &setLayout), "vkCreateDescriptorSetLayout");
             _setLayout = setLayout;
@@ -112,7 +116,7 @@ internal sealed unsafe class ExposurePass : IDisposable
             _layout = layout;
 
             var sizes = stackalloc VkDescriptorPoolSize[2];
-            sizes[0] = new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = Slots };
+            sizes[0] = new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 2 * Slots };
             sizes[1] = new VkDescriptorPoolSize { Type = VkDescriptorType.StorageBuffer, DescriptorCount = Slots };
             var poolInfo = new VkDescriptorPoolCreateInfo { MaxSets = Slots, PoolSizeCount = 2, PoolSizes = sizes };
             VkDescriptorPool pool;
@@ -190,17 +194,23 @@ internal sealed unsafe class ExposurePass : IDisposable
     // Records the pass: the PassRecorder the graph calls, with this pass as the state.
     public static void Record(in PassContext pass) => ((ExposurePass)pass.State!).RecordInto(pass);
 
-    // Points both slots' descriptors at the bound Scene Target. The GPU is idle.
-    public void Bind(GraphImages images)
+    // Points both slots' descriptors at the bound Post Target and depth. The GPU is idle. Without a View nothing writes the
+    // depth: every pixel then counts alike, and the Post Target stands in for the unread descriptor.
+    public void Bind(GraphImages images, bool hasDepth)
     {
-        var scene = new VkDescriptorImageInfo { Sampler = _sampler, ImageView = images.View(_scene), ImageLayout = VkImageLayout.ShaderReadOnlyOptimal };
+        _hasDepth = hasDepth;
+        var infos = stackalloc VkDescriptorImageInfo[2];
+        infos[0] = new VkDescriptorImageInfo { Sampler = _sampler, ImageView = images.View(_scene), ImageLayout = VkImageLayout.ShaderReadOnlyOptimal };
+        infos[1] = hasDepth ? infos[0] with { ImageView = images.SampledView(_depth) } : infos[0];
+        var writes = stackalloc VkWriteDescriptorSet[2];
         for (var slot = 0; slot < Slots; slot++)
         {
-            var write = new VkWriteDescriptorSet
+            writes[0] = new VkWriteDescriptorSet
             {
-                DstSet = _sets[slot], DstBinding = 0, DescriptorCount = 1, DescriptorType = VkDescriptorType.CombinedImageSampler, ImageInfo = &scene,
+                DstSet = _sets[slot], DstBinding = 0, DescriptorCount = 1, DescriptorType = VkDescriptorType.CombinedImageSampler, ImageInfo = infos,
             };
-            _device.PInvoke.vkUpdateDescriptorSets.Invoke(_device.Handle, 1, &write, 0, null);
+            writes[1] = writes[0] with { DstBinding = 2, ImageInfo = infos + 1 };
+            _device.PInvoke.vkUpdateDescriptorSets.Invoke(_device.Handle, 2, writes, 0, null);
         }
     }
 
@@ -284,7 +294,11 @@ internal sealed unsafe class ExposurePass : IDisposable
         var set = _sets[slot];
         table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Compute, _layout, 0, 1, &set, 0, null);
         var atmosphere = OpenLight;
-        var push = new Push { Size = size, Open = atmosphere?.AmbientAddress(slot, 0) ?? 0, HasOpen = atmosphere is null ? 0u : 1u };
+        var push = new Push
+        {
+            Size = size, Open = atmosphere?.AmbientAddress(slot, 0) ?? 0, HasOpen = atmosphere is null ? 0u : 1u,
+            SkyWeight = _hasDepth ? (uint)Math.Round(Settings.SkyWeight * ExposureMeter.Weight) : ExposureMeter.Weight,
+        };
         table.vkCmdPushConstants.Invoke(commands, _layout, VkShaderStageFlags.ComputeBit, 0, sizeof(Push), &push);
         table.vkCmdDispatch.Invoke(commands, (size.X + GroupPixels - 1) / GroupPixels, (size.Y + GroupPixels - 1) / GroupPixels, 1);
 
@@ -317,6 +331,6 @@ internal sealed unsafe class ExposurePass : IDisposable
         public int2 Size;
         public ulong Open;
         public uint HasOpen;
-        public uint Pad;
+        public uint SkyWeight;
     }
 }

@@ -8,8 +8,9 @@ namespace CaelithasEngine.Rendering.Tests.Exposures;
 public sealed class ExposureMeterTests
 {
     // A Frame drawn at EV100 10 whose pixels are grey, some of them far brighter or darker. The trimmed mean ignores a
-    // sun disc in the brightest 5% and everything below the brightest quarter, such as unlit ground, and the metered EV
-    // puts the mean at Middle Grey: one stop above it asks for one more EV, and a compensation of +1 one less. The clamp
+    // sun disc in the brightest 10% and a black corner in the darkest 10%, weighs what lies between alike, so bright
+    // clouds over half the picture do not expose for themselves alone (#248), and the metered EV puts the mean at Middle
+    // Grey: one stop above it asks for one more EV, and a compensation of +1 one less. The clamp
     // bounds the result, and a Frame with only black or broken pixels meters nothing. Within 0.12 EV: trimming
     // a pixel split between two bins leans towards one of them, by less than a bin (0.16 EV).
     [Theory]
@@ -17,7 +18,7 @@ public sealed class ExposureMeterTests
     [InlineData(new[] { 100 }, new double[] { 1 }, 0.0, 11.0)]
     [InlineData(new[] { 96, 4 }, new double[] { -2, 14 }, 0.0, 8.0)]
     [InlineData(new[] { 8, 92 }, new double[] { -12, 3 }, 0.0, 13.0)]
-    [InlineData(new[] { 50, 50 }, new double[] { -1, 1 }, 0.0, 11.0)]
+    [InlineData(new[] { 50, 50 }, new double[] { -1, 1 }, 0.0, 10.0)]
     [InlineData(new[] { 100 }, new double[] { 0 }, 1.0, 9.0)]
     [InlineData(new[] { 100 }, new double[] { 25 }, 0.0, 15.0)]
     [InlineData(new[] { 100 }, new double[] { -25 }, 0.0, 5.0)]
