@@ -27,7 +27,7 @@ namespace CaelithasEngine.Platform;
 /// </example>
 public sealed class FakePlatform : IPlatform
 {
-    /// <summary>The display a new window is on.</summary>
+    /// <summary>The display a new window is on, unless <see cref="NewWindowDisplay"/> names another.</summary>
     public static readonly DisplayInfo DefaultDisplay = new()
     {
         Id = 1, Size = new int2(1920, 1080), RefreshRate = 60, ContentScale = 1, PaperWhiteNits = 203, PeakNits = 1000,
@@ -60,6 +60,13 @@ public sealed class FakePlatform : IPlatform
     /// <remarks>Always empty: a fake window has no Vulkan surface.</remarks>
     public IReadOnlyList<string> VulkanInstanceExtensions => [];
 
+    /// <summary>The display the next windows open on: <see cref="DefaultDisplay"/> until a test sets another, such as one at 150 %.</summary>
+    /// <remarks>
+    /// Its scale sizes a <see cref="WindowOptions.IsScaledToDisplay"/> window as on Windows; the whole display is free, as
+    /// a fake has no taskbar and no window borders. <see cref="ChangeDisplay"/> moves a window that is open.
+    /// </remarks>
+    public DisplayInfo NewWindowDisplay { get; set; } = DefaultDisplay;
+
     /// <summary>The windows open now, oldest first.</summary>
     public IReadOnlyList<IWindow> Windows => _windows;
 
@@ -68,7 +75,7 @@ public sealed class FakePlatform : IPlatform
     {
         ArgumentNullException.ThrowIfNull(options);
         ObjectDisposedException.ThrowIf(_disposed, this);
-        var window = new FakeWindow(this, options.Size);
+        var window = new FakeWindow(this, options.SizeOn(NewWindowDisplay.ContentScale, NewWindowDisplay.Size), NewWindowDisplay);
         _windows.Add(window);
         return window;
     }
@@ -309,7 +316,7 @@ public sealed class FakePlatform : IPlatform
         bool Flag = false,
         (Key Key, string Label)[]? Labels = null);
 
-    private sealed class FakeWindow(FakePlatform owner, int2 size) : IWindow
+    private sealed class FakeWindow(FakePlatform owner, int2 size, DisplayInfo display) : IWindow
     {
         private byte[] _text = new byte[64];
         private int _textLength;
@@ -326,7 +333,7 @@ public sealed class FakePlatform : IPlatform
 
         public bool IsMinimized { get; set; }
 
-        public DisplayInfo Display { get; set; } = DefaultDisplay;
+        public DisplayInfo Display { get; set; } = display;
 
         public WindowChanges Changes { get; set; }
 

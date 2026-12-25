@@ -125,11 +125,36 @@ public sealed record WindowOptions
     /// <summary>The drawing area's size in window coordinates. Defaults to 1280 by 720.</summary>
     public int2 Size { get; init; } = new(1280, 720);
 
+    /// <summary>
+    /// Whether <see cref="Size"/> is meant at 100 % display scale, so the window keeps its apparent size on a scaled
+    /// display. Defaults to false: exactly <see cref="Size"/>.
+    /// </summary>
+    /// <remarks>
+    /// It matters on Windows, where window coordinates are pixels: 1280 by 720 opens at 1920 by 1080 on a display at
+    /// 150 %. A window that would not fit the display, less its taskbar and the window's borders, opens at the largest
+    /// size of the same shape that does. It applies once, as the window opens. At 100 %, and on Linux, nothing changes.
+    /// </remarks>
+    public bool IsScaledToDisplay { get; init; }
+
     /// <summary>Whether the player can resize the window. Defaults to true.</summary>
     public bool IsResizable { get; init; } = true;
 
     /// <summary>Whether the window starts hidden, as tests and tools want. Defaults to false.</summary>
     public bool IsHidden { get; init; }
+
+    // The size to open at on a display of this scale with this much room for the drawing area.
+    internal int2 SizeOn(float scale, int2 room)
+    {
+        if (!IsScaledToDisplay || scale is <= 0 or 1)
+        {
+            return Size;
+        }
+
+        var factor = Math.Min(scale, Math.Min(room.X / (double)Size.X, room.Y / (double)Size.Y));
+        return new int2(Pixels(Size.X * factor), Pixels(Size.Y * factor));
+
+        static int Pixels(double length) => Math.Max(1, (int)Math.Round(length, MidpointRounding.AwayFromZero));
+    }
 }
 
 /// <summary>What changed for a window during the last poll.</summary>

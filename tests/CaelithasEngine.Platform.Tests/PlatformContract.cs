@@ -225,6 +225,24 @@ public abstract class PlatformContract
         Assert.All(Enum.GetValues<Key>().Where(key => key != Key.None), key => Assert.False(string.IsNullOrEmpty(driver.Platform.KeyLabel(key)), $"{key}"));
     }
 
+    // On whatever display the test runs on: exact at 100 %, as in CI, and larger but inside the display above it. Linux
+    // keeps the size at any scale.
+    [Fact]
+    public void CreateWindow_ScaledToTheDisplay_OpensLargerOnlyOnAScaledOneAndInsideIt()
+    {
+        using var driver = Start();
+        using var window = driver.Platform.CreateWindow(new WindowOptions { Size = new int2(640, 360), IsScaledToDisplay = true, IsHidden = true });
+
+        var (size, display) = (window.Size, window.Display);
+        if (display.ContentScale == 1 || OperatingSystem.IsLinux())
+        {
+            Assert.Equal(new int2(640, 360), size);
+            return;
+        }
+
+        Assert.True(size.X > 640 && size.Y > 360 && size.X <= display.Size.X && size.Y <= display.Size.Y, $"{size} on {display}");
+    }
+
     [Fact]
     public void Poll_AFrameOfInput_AllocatesNothing()
     {

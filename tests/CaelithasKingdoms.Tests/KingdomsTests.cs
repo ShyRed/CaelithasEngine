@@ -2,6 +2,7 @@ using Arch.Core;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Settings;
+using CaelithasEngine.Platform;
 using CaelithasEngine.Procedural.Rocks;
 using CaelithasEngine.Procedural.Scatter;
 using CaelithasEngine.Procedural.Terrain;
@@ -49,6 +50,31 @@ public sealed class KingdomsTests
         Allocations.AssertNone(() => host.Authority.RunTicks(1));
 
         Assert.Equal(Enumerable.Repeat(host.Authority.TicksRun * 1000, 3), Treasuries(host));
+    }
+
+    // The player's window opens at the display's scale, or as large as fits the display in the same shape; at 100 %, and in
+    // a run that measures, captures or ends by itself, it is 1280 x 720 pixels.
+    [Theory]
+    [InlineData("", 1f, 2560, 1440, 1280, 720)]
+    [InlineData("", 1f, 1024, 768, 1280, 720)]
+    [InlineData("", 1.5f, 2560, 1600, 1920, 1080)]
+    [InlineData("--settings Quality=Low", 1.25f, 1920, 1080, 1600, 900)]
+    [InlineData("", 1.5f, 1600, 1200, 1600, 900)]
+    [InlineData("", 2f, 1920, 1000, 1778, 1000)]
+    [InlineData("--output-size 1920x1080", 1.5f, 2560, 1600, 1280, 720)]
+    [InlineData("--measure 60:out/walk.json", 1.5f, 2560, 1600, 1280, 720)]
+    [InlineData("--screenshot out/menu.png", 1.5f, 2560, 1600, 1280, 720)]
+    [InlineData("--record 20:out/walk.mp4", 1.5f, 2560, 1600, 1280, 720)]
+    [InlineData("--wait 3 --quit", 1.5f, 2560, 1600, 1280, 720)]
+    public void The_window_keeps_its_apparent_size_on_a_scaled_display_except_in_runs_that_need_exact_pixels(
+        string commandLine, float scale, int displayWidth, int displayHeight, int width, int height)
+    {
+        using var platform = new FakePlatform();
+        platform.NewWindowDisplay = FakePlatform.DefaultDisplay with { ContentScale = scale, Size = new int2(displayWidth, displayHeight) };
+
+        using var window = platform.CreateWindow(KingdomsGame.MainWindow(commandLine.Split(' ')));
+
+        Assert.Equal((new int2(width, height), new int2(width, height), scale), (window.Size, window.PixelSize, window.DisplayScale));
     }
 
     // The Quality table (N4a, docs/design/sample-game.md): each Graphics Quality, read from the settings file, sets
