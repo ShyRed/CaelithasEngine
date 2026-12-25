@@ -30,7 +30,7 @@ public static class KingdomsGame
             .SettingsFile(FileSettingsStore.DefaultPath(KingdomsInfo.Title))
             .UseClient(KingdomsActions.OnFoot)
             .Use(dawn)
-            .UseRendering(new RenderingOptions { MainWindow = new WindowOptions { Title = KingdomsInfo.Title } })
+            .UseRendering(new RenderingOptions { MainWindow = MainWindow(args) })
             .UseGameDefaults()
             // FSR 3.1, which RenderingSettings.Upscaler "fsr" picks in place of TAA's own upscale.
             .UseFsr();
@@ -53,6 +53,15 @@ public static class KingdomsGame
         app.Context.Ui.Show(scene.Menu);
         return app;
     }
+
+    // The player's window keeps its apparent size on a scaled display (#237). A run that measures, captures or ends by
+    // itself keeps 1280 x 720 pixels on every machine, so its numbers and pictures compare.
+    internal static WindowOptions MainWindow(string[] args) => new()
+    {
+        Title = KingdomsInfo.Title,
+        IsScaledToDisplay = !Array.Exists(
+            args, static arg => arg is "--output-size" or "--measure" or "--screenshot" or "--record" or "--gpu-timing" or "--quit" or "--timeout"),
+    };
 
     /// <summary>Runs the game until it stops, then saves the settings, so closing the window inside Settings keeps them. A Scripted Run saves nothing here (#271): its steps, a measuring run's segments included, are not the player, and the settings file stays as the player left it. The Settings screen saves when the player returns from it, a Scripted Run's visit included.</summary>
     /// <returns>The exit code for <c>Main</c>.</returns>

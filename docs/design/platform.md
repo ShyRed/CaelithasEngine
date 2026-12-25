@@ -29,6 +29,8 @@ The one seam between the engine and the operating system: windows, displays and 
 
 Windows are created with `SDL_WINDOW_VULKAN` and `SDL_WINDOW_HIGH_PIXEL_DENSITY`. Without the second flag Wayland renders at scale 1 and the compositor stretches the result. The swapchain follows `PixelSize`, and the UI scales by `DisplayScale`, which SDL updates when the window moves or the player changes the OS scale.
 
+A window's `Size` is exact by default, so tests and measuring runs get the pixels they ask for. `WindowOptions.IsScaledToDisplay` reads it as the size at 100% instead, for a player's window: on Windows, where window units are pixels, 1280 × 720 opens at 1920 × 1080 at 150%, or at the largest size of the same shape that fits the display's free area with the window's borders. The adapter applies it once, while the window is still hidden. A higher scale therefore also means more pixels to draw: 2.25 times as many at 150%. Linux keeps the size.
+
 `DisplayInfo` holds size, refresh rate, content scale, HDR state, paper white and peak. The adapter re-reads it only when it may have changed: on a display, scale or HDR event, and on focus gain, because Windows sends no event when the SDR brightness slider moves. `WindowChanges.DisplayChanged` is set only when a value really changed, and that flag is the renderer's trigger to re-read paper white and recreate the swapchain ([hdr-output.md](hdr-output.md#fallback-and-change)).
 
 - **Windows:** paper white, peak and HDR state come from DisplayConfig and DXGI through `LibraryImport`, the sources in [hdr-output.md](hdr-output.md#paper-white-and-peak). They are read from the window's monitor handle.

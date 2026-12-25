@@ -63,7 +63,10 @@ internal sealed unsafe partial class SdlPlatform : IPlatform
         ObjectDisposedException.ThrowIf(_disposed, this);
         var flags = SdlWindowFlags.Vulkan | SdlWindowFlags.HighPixelDensity;
         flags |= options.IsResizable ? SdlWindowFlags.Resizable : 0;
-        flags |= options.IsHidden ? SdlWindowFlags.Hidden : 0;
+
+        // Only a window that is there has a display and borders, so a scaled one opens hidden and shows at its size.
+        var isScaled = options.IsScaledToDisplay && OperatingSystem.IsWindows();
+        flags |= options.IsHidden || isScaled ? SdlWindowFlags.Hidden : 0;
         SdlWindow handle;
         try
         {
@@ -75,9 +78,41 @@ internal sealed unsafe partial class SdlPlatform : IPlatform
                 $"SDL3 could not open a window ({exception.Message}). The engine's windows need a Vulkan loader and driver.", exception);
         }
 
+        if (isScaled)
+        {
+            ScaleToDisplay(handle, options);
+            if (!options.IsHidden)
+            {
+                Sdl.PInvoke.ShowWindow(handle);
+            }
+        }
+
         var window = new SdlPlatformWindow(this, handle, _settings);
         _windows.Add(window);
         return window;
+    }
+
+    // Sizes a hidden window by its display's scale and centres it in the display's free area. A window at 100 % stays
+    // where and as it is, and so does one whose display SDL can't describe.
+    private static void ScaleToDisplay(SdlWindow handle, WindowOptions options)
+    {
+        var display = Sdl.Video.GetDisplayForWindow(handle);
+        SdlRect free;
+        int top, left, bottom, right;
+        if (display == 0 || Sdl.PInvoke.GetDisplayUsableBounds(display, &free) == 0
+            || Sdl.PInvoke.GetWindowBordersSize(handle, &top, &left, &bottom, &right) == 0)
+        {
+            return;
+        }
+
+        var room = new int2(free.w - left - right, free.h - top - bottom);
+        var size = options.SizeOn(Sdl.Video.GetDisplayContentScale(display), room);
+        if (size != options.Size)
+        {
+            // SDL places the drawing area, not the borders.
+            Sdl.PInvoke.SetWindowSize(handle, size.X, size.Y);
+            Sdl.PInvoke.SetWindowPosition(handle, free.x + left + ((room.X - size.X) / 2), free.y + top + ((room.Y - size.Y) / 2));
+        }
     }
 
     private static string[] ReadVulkanExtensions()
