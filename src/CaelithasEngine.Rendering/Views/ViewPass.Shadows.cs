@@ -288,7 +288,7 @@ internal sealed unsafe partial class ViewPass
             var toFrame = _content.ToCamera(position.Frame, frame);
             var row = instance.Written.MeshRow;
             var stamp = Mix(Mix((long)row, toFrame, position.Offset), new double3(instance.Rotation.X, instance.Rotation.Y, instance.Rotation.Z));
-            stamp = Mix(stamp, BitConverter.DoubleToInt64Bits(instance.Rotation.W) ^ (BitConverter.DoubleToInt64Bits(instance.Scale) * 31));
+            stamp = Mix(Mix(stamp, BitConverter.DoubleToInt64Bits(instance.Rotation.W)), BitConverter.DoubleToInt64Bits(instance.Scale));
             var sphere = SphereOf(rows[row], toFrame.Apply(position.Offset), Math.Abs(instance.Scale));
 
             // The sphere too: a mesh made in the Frame another was disposed may take over its row, which then looks unchanged.
