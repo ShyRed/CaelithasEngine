@@ -21,7 +21,7 @@ internal static class CommandLine
             {
                 var folder = i + 1 < args.Count ? args[i + 1] : "";
                 return !string.IsNullOrWhiteSpace(folder) && !folder.StartsWith("--", StringComparison.Ordinal)
-                    ? (options ?? new RunLogOptions()) with { Folder = folder }
+                    ? (options ?? new RunLogOptions()) with { Folder = ScriptedRun.OutputPath("--run-log", folder) }
                     : throw new ArgumentException($"--run-log needs a folder, such as --run-log out/logs, not '{folder}'.", nameof(args));
             }
         }
