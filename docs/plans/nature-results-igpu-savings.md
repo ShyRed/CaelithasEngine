@@ -2,7 +2,7 @@
 
 What the work after the half terrain grid, the cheaper shadows and the cheaper trees ([nature-results-igpu-slices.md](nature-results-igpu-slices.md)) took off Low on an AMD integrated GPU (RDNA 2, two compute units), towards 33.3 ms p95 at 1280 × 720 output ([#205](https://github.com/ShyRed/CaelithasEngine/issues/205)).
 
-**How it was measured:** 2026-12-24, by the settings of [nature-results-igpu.md](nature-results-igpu.md#how-it-was-measured), at 54c03aa2 and the change in one launch of one build, in alternating segments. ms. Each table compares only within itself.
+**How it was measured,** unless a section says otherwise: 2026-12-24, by the settings of [nature-results-igpu.md](nature-results-igpu.md#how-it-was-measured), at 54c03aa2 and the change in one launch of one build, in alternating segments. ms. Each table compares only within itself.
 
 ## TAA
 
@@ -37,3 +37,28 @@ The `taa` pass went from 4.6 to 1.6 ms at every place, whatever is in view. `taa
 So the arithmetic of the moments bounds it, not the texture reads that [lever 7](../research/nature-igpu-levers.md#2-the-levers) blamed. At 50% the four pixels of a block share their nine samples, so a thread a block does that arithmetic once instead of four times, and the full history filter can stay. A cheaper filter on top would save little and soften the picture: not taken.
 
 **The same picture, but for roundings.** `TemporalAaTests` compares the two resolves after Frames of a turning camera before a tree. Over 29 Frames the mean difference was 0.00002 on the RTX 5090 and 0.00004 on the integrated GPU, of a range of 0 to 1, with at most two pixels past 0.01. Clips of `edge` and `close` standing, walking, strafing and turning are as sharp and as steady as before: the mean second difference between Frames moved by at most 0.06 of 255.
+
+## The terrain's vertex loads
+
+While the camera moves, the terrain's pre-pass places each vertex twice, in this Frame and in the last, for its motion. It now reads the vertex's three samples from the Tile Pool once and places it twice from them (`nodeVertexBefore` in `terrain-nodes.slang`, [#409](https://github.com/ShyRed/CaelithasEngine/issues/409)). Shading is as it was. The earlier try shared the loads in every pass and cost 0.4 to 0.5 ms standing ([the half terrain grid](nature-results-igpu-slices.md#the-half-terrain-grid)); this one costs nothing there.
+
+Measured on 2026-12-25 on 4a1260d6 with both pre-passes in one build, switched between alternating segments: 5 s windows, two rounds, one launch a GPU, 1280 × 720 output. ms, p50 / p95, before → after:
+
+| GPU, place | Round | GPU Frame | `EarlyDraw` | `SolidShading` |
+| --- | --- | --- | --- | --- |
+| Integrated, Low, `edge` walking | 1 | 25.81 / 28.03 → **25.19 / 27.01** | 3.74 / 3.86 → **3.13 / 3.22** | 3.23 / 3.38 → 3.25 / 3.38 |
+| | 2 | 25.74 / 27.52 → **25.26 / 27.30** | 3.74 / 3.86 → **3.13 / 3.22** | 3.25 / 3.39 → 3.25 / 3.41 |
+| Integrated, Low, `edge` | 1 | 24.26 / 24.64 → 24.26 / 24.60 | 2.69 / 2.72 → 2.70 / 2.72 | 3.12 / 3.23 → 3.12 / 3.22 |
+| | 2 | 24.37 / 24.76 → 24.26 / 24.59 | 2.69 / 2.72 → 2.70 / 2.73 | 3.12 / 3.22 → 3.11 / 3.22 |
+| Integrated, Low, `meadow` | 1 | 18.37 / 18.65 → 18.40 / 18.69 | 2.03 / 2.05 → 2.03 / 2.05 | 3.20 / 3.31 → 3.21 / 3.30 |
+| | 2 | 18.35 / 18.65 → 18.37 / 18.64 | 2.03 / 2.05 → 2.04 / 2.05 | 3.21 / 3.30 → 3.20 / 3.30 |
+| RTX 5090, High, `edge` walking | 1 | 3.40 / 4.14 → 3.34 / 4.19 | 0.31 / 0.35 → 0.29 / 0.32 | 0.19 / 0.26 → 0.19 / 0.25 |
+| | 2 | 3.33 / 4.01 → 3.35 / 4.21 | 0.30 / 0.32 → 0.29 / 0.32 | 0.18 / 0.24 → 0.17 / 0.24 |
+| RTX 5090, High, `edge` | 1 | 3.31 / 4.11 → 3.33 / 4.17 | 0.30 / 0.32 → 0.30 / 0.33 | 0.18 / 0.23 → 0.17 / 0.23 |
+| | 2 | 3.33 / 4.13 → 3.40 / 4.21 | 0.30 / 0.32 → 0.33 / 0.35 | 0.18 / 0.23 → 0.18 / 0.28 |
+
+- **Walking gains 0.6 ms** of `EarlyDraw` on the integrated GPU, 0.5 to 0.6 of the GPU Frame at p50. Without the `shadows` pass the Frame's p50 goes from 25.05 and 25.08 to 24.47 twice. The p95 of the GPU Frame moves with the shadow redraws, so its fall is not all this change's.
+- **Standing is unchanged:** a still Frame skips the second placement, before as after.
+- **The RTX 5090 is unchanged:** the rounds of one variant differ as much as the two variants do. One segment of each ran 0.07 ms slower over all passes.
+
+**The same picture.** A test-only build walked and turned over rough ground, 7 Frames on each grid, textured and in the stand-in colours, with one pre-pass and then the other over the same poses. The motion, normals, material bytes and depth were the same bits in all 28 pairs of Frames on both GPUs. The Scene Target too, but for at most 3 bytes in some Frames on the half grid, and two walks with the same pre-pass differ there just as much. The shading draws' and the water's shaders, inlined and optimised, are the same SPIR-V instructions as before.
