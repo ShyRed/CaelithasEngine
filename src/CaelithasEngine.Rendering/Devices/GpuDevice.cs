@@ -34,6 +34,9 @@ public sealed record GpuOptions
 
     /// <summary>Whether uploads may use a transfer-only queue when the device has one. False forces the graphics queue, the path a device with one queue family takes.</summary>
     public bool TransferQueue { get; init; } = true;
+
+    /// <summary>Whether the GPU notes which pass it is at and the driver is asked about a device loss, on a device that can (<see cref="DeviceFeatures.BufferMarkers"/>, <see cref="DeviceFeatures.DeviceFault"/>).</summary>
+    public bool TraceDeviceLoss { get; init; } = true;
 }
 
 /// <summary>The Vulkan instance, the chosen device, its graphics queue and its memory allocator.</summary>
@@ -73,7 +76,7 @@ public sealed unsafe partial class GpuDevice : IDisposable
 
     private GpuDevice(
         Instance instance, ValidationLog? validation, VkDebugUtilsMessengerEXT messenger, ILogger logger,
-        PhysicalDevice physical, DeviceInfo info, int queueFamily, IWindow window, VkSurfaceKHR surface, string? swapchainMaintenance, bool transferQueue)
+        PhysicalDevice physical, DeviceInfo info, int queueFamily, IWindow window, VkSurfaceKHR surface, string? swapchainMaintenance, GpuOptions options)
     {
         Instance = instance;
         _validation = validation;
@@ -85,9 +88,17 @@ public sealed unsafe partial class GpuDevice : IDisposable
         _firstSurface = (window, surface);
 
         var optional = info.Features & (DeviceFeatures.HdrMetadata | DeviceFeatures.SwapchainMaintenance1 | DeviceFeatures.TextureCompressionBc | DeviceFeatures.ImageCubeArray | DeviceFeatures.FillModeNonSolid | DeviceFeatures.DepthClamp | DeviceFeatures.SeparateDepthStencilLayouts);
+        if (options.TraceDeviceLoss)
+        {
+            optional |= info.Features & (DeviceFeatures.BufferMarkers | DeviceFeatures.DeviceFault);
+
+            // Only the marks use it: the allocator leaves such memory alone unless it is told of it.
+            optional |= (info.Features & DeviceFeatures.BufferMarkers) != 0 ? info.Features & DeviceFeatures.DeviceCoherentMemory : 0;
+        }
+
         EnabledFeatures = DeviceChoice.Required | optional;
         var granularityHeight = 1;
-        TransferFamily = transferQueue ? DeviceQuery.TransferFamily(physical, queueFamily, out granularityHeight) : -1;
+        TransferFamily = options.TransferQueue ? DeviceQuery.TransferFamily(physical, queueFamily, out granularityHeight) : -1;
         TransferGranularityHeight = granularityHeight;
         var limits = physical.GetProperties().Limits;
         // Vulkan's limits are uint32, which the bindings expose as signed ints: 0xFFFFFFFF ("no limit") would read as -1.
@@ -99,6 +110,11 @@ public sealed unsafe partial class GpuDevice : IDisposable
         {
             Queue = Device.GetQueue(queueFamily, 0);
             TransferQueue = TransferFamily >= 0 ? Device.GetQueue(TransferFamily, 0) : Queue;
+            if ((optional & DeviceFeatures.BufferMarkers) != 0)
+            {
+                Marks = new GpuMarks(Device, physical.GetMemoryProperties(), queueFamily, TransferFamily, (optional & DeviceFeatures.DeviceCoherentMemory) != 0);
+            }
+
             Allocator = Device.CreateVmaAllocator(new VmaAllocatorCreateInfo
             {
                 Flags = VmaAllocatorCreateFlags.ExtMemoryBudgetBit | VmaAllocatorCreateFlags.BufferDeviceAddressBit,
@@ -111,6 +127,7 @@ public sealed unsafe partial class GpuDevice : IDisposable
         catch
         {
             // Create destroys the surface and the instance.
+            Marks?.Dispose();
             Device.Dispose();
             throw;
         }
@@ -177,6 +194,9 @@ public sealed unsafe partial class GpuDevice : IDisposable
     internal int MaxImageArrayLayers { get; }
 
     internal VmaAllocator Allocator { get; }
+
+    // Where the GPU is, for a Crash Report; null on a device without markers, or when the game wants none.
+    internal GpuMarks? Marks { get; }
 
     /// <summary>Creates the instance, makes <paramref name="window"/>'s surface and chooses a device that can present to it.</summary>
     /// <param name="platform">The platform, for the instance extensions its surfaces need.</param>
@@ -308,7 +328,7 @@ public sealed unsafe partial class GpuDevice : IDisposable
                     info = info with { Features = info.Features & ~DeviceFeatures.SwapchainMaintenance1 };
                 }
 
-                var gpu = new GpuDevice(instance, validation, messenger, logger, physical, info, families[chosen], window, surface, maintenance, options.TransferQueue);
+                var gpu = new GpuDevice(instance, validation, messenger, logger, physical, info, families[chosen], window, surface, maintenance, options);
                 var version = info.ApiVersion.ToString(3);
                 var validationState = validation is null ? "off" : syncValidation ? "on, with synchronization validation" : "on, without synchronization validation";
                 var uploads = gpu.HasTransferQueue ? $"transfer queue family {gpu.TransferFamily} (granularity height {gpu.TransferGranularityHeight})" : "the graphics queue";
@@ -399,6 +419,7 @@ public sealed unsafe partial class GpuDevice : IDisposable
             Instance.DestroySurfaceKHR(first.Surface, null);
         }
 
+        Marks?.Dispose();
         Device.DestroyVmaAllocator(Allocator);
         Device.Dispose();
         DestroyInstance(Instance, _messenger, _validation);
@@ -440,14 +461,38 @@ public sealed unsafe partial class GpuDevice : IDisposable
     [HotPath]
     internal void Step(string call) => _runLog?.Frame.Detail(call);
 
-    // Records the loss once, from whichever call saw it first.
-    internal void MarkLost(string call)
+    // Records the loss once, from whichever call saw it first. Then what the GPU left of its way there, and last the
+    // driver's word on it: what is known so far is written by then, should the driver fail at the question. Vulkan allows
+    // the question on a lost device only, not on one that has only stopped answering (hung).
+    internal void MarkLost(string call, bool hung = false)
     {
-        if (!_lost)
+        if (_lost)
         {
-            _lost = true;
-            _runLog?.SetFact("GPU device lost", $"seen by {call}");
-            LogLost(_logger, Info.Name, call);
+            return;
+        }
+
+        _lost = true;
+        _runLog?.SetFact("GPU device lost", $"seen by {call}");
+        LogLost(_logger, Info.Name, call);
+        if (Marks is { } marks)
+        {
+            Tell("GPU at the loss, by its own marks", marks.Describe());
+        }
+
+        if (!hung && (EnabledFeatures & DeviceFeatures.DeviceFault) != 0)
+        {
+            Step("vkGetDeviceFaultInfoEXT");
+            Tell("GPU fault, by its driver", GpuFault.Read(Device));
+        }
+    }
+
+    // SetFact also logs, but only into the Run Log.
+    private void Tell(string name, string value)
+    {
+        if (value.Length > 0)
+        {
+            _runLog?.SetFact(name, value);
+            LogLossDetail(_logger, name, value);
         }
     }
 
@@ -508,7 +553,7 @@ public sealed unsafe partial class GpuDevice : IDisposable
                 MarkLost(call);
                 return false;
             case VkResult.Timeout when bounded:
-                MarkLost($"{call}, which timed out after {TeardownWaitNanoseconds / 1_000_000_000} s");
+                MarkLost($"{call}, which timed out after {TeardownWaitNanoseconds / 1_000_000_000} s", hung: true);
                 return false;
             default:
                 Check(result, call);
@@ -536,6 +581,11 @@ public sealed unsafe partial class GpuDevice : IDisposable
             extensions.Add("VK_EXT_hdr_metadata");
         }
 
+        if ((optional & DeviceFeatures.BufferMarkers) != 0)
+        {
+            extensions.Add("VK_AMD_buffer_marker");
+        }
+
         // KHR and EXT swapchain_maintenance1 share their structure values; only the extension name differs.
         var maintenance = new VkPhysicalDeviceSwapchainMaintenance1FeaturesKHR { SwapchainMaintenance1 = true };
         // Demote to helper invocation is what Slang emits for discard (a Detail Level fade's dither); Vulkan 1.3
@@ -544,7 +594,24 @@ public sealed unsafe partial class GpuDevice : IDisposable
         if ((optional & DeviceFeatures.SwapchainMaintenance1) != 0 && maintenanceExtension is not null)
         {
             extensions.Add(maintenanceExtension);
+            maintenance.Next = v13.Next;
             v13.Next = &maintenance;
+        }
+
+        var fault = new VkPhysicalDeviceFaultFeaturesEXT { DeviceFault = true };
+        if ((optional & DeviceFeatures.DeviceFault) != 0)
+        {
+            extensions.Add("VK_EXT_device_fault");
+            fault.Next = v13.Next;
+            v13.Next = &fault;
+        }
+
+        var uncached = new VkPhysicalDeviceCoherentMemoryFeaturesAMD { DeviceCoherentMemory = true };
+        if ((optional & DeviceFeatures.DeviceCoherentMemory) != 0)
+        {
+            extensions.Add("VK_AMD_device_coherent_memory");
+            uncached.Next = v13.Next;
+            v13.Next = &uncached;
         }
 
         var v12 = new VkPhysicalDeviceVulkan12Features
@@ -680,6 +747,9 @@ public sealed unsafe partial class GpuDevice : IDisposable
 
     [LoggerMessage(Level = LogLevel.Critical, Message = "The GPU device {Device} was lost at {Call}; the run ends, and teardown no longer waits for the GPU")]
     private static partial void LogLost(ILogger logger, string device, string call);
+
+    [LoggerMessage(Level = LogLevel.Critical, Message = "{Name}: {Value}")]
+    private static partial void LogLossDetail(ILogger logger, string name, string value);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The validation layer reported {Count} errors in this run")]
     private static partial void LogValidationTotal(ILogger logger, int count);

@@ -118,4 +118,13 @@ public enum DeviceFeatures : long
 
     /// <summary><c>separateDepthStencilLayouts</c> (Vulkan 1.2): barriers on a depth-stencil target's depth alone, as FSR 3.1's records. Optional: without it, an upscaler plug-in that needs it is unavailable.</summary>
     SeparateDepthStencilLayouts = 1L << 39,
+
+    /// <summary><c>VK_AMD_buffer_marker</c>, which NVIDIA's drivers have too: the GPU notes which pass it is at, for a Crash Report. Optional.</summary>
+    BufferMarkers = 1L << 40,
+
+    /// <summary><c>VK_EXT_device_fault</c>: the driver's own word on a device loss, for a Crash Report. Optional.</summary>
+    DeviceFault = 1L << 41,
+
+    /// <summary><c>VK_AMD_device_coherent_memory</c>: memory the GPU writes past its caches, for <see cref="BufferMarkers"/> alone. Optional: without it, a mark may still be in a cache when the device is lost.</summary>
+    DeviceCoherentMemory = 1L << 42,
 }

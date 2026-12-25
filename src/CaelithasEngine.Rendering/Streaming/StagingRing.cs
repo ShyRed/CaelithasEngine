@@ -90,6 +90,7 @@ internal sealed unsafe class StagingRing : IDisposable
     private long _staged;
     private long _started;
     private VkCommandBuffer _graphics;
+    private long _number;
     private bool _begun;
     private long _maxBytes;
     private long _lastTicks;
@@ -153,13 +154,15 @@ internal sealed unsafe class StagingRing : IDisposable
     /// <summary>Starts a Frame's uploads into <paramref name="slot"/>'s segment, after the slot's fence said its last Frame finished.</summary>
     /// <param name="slot">The Frame's slot.</param>
     /// <param name="graphics">The Frame's command buffer, begun: its first commands take the uploads over.</param>
+    /// <param name="number">The Frame's number, for a Crash Report.</param>
     [HotPath]
-    public void BeginFrame(int slot, VkCommandBuffer graphics)
+    public void BeginFrame(int slot, VkCommandBuffer graphics, long number = 0)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         _slot = slot;
         _open = true;
         _graphics = graphics;
+        _number = number;
         _used = 0;
         _staged = 0;
         _begun = false;
@@ -352,6 +355,7 @@ internal sealed unsafe class StagingRing : IDisposable
 
         ref var table = ref _device.PInvoke;
         var commands = _commands[_slot];
+        _gpu.Marks?.Leave(GpuMarkQueue.Uploads, commands, _slot);
         GpuDevice.Check(table.vkEndCommandBuffer.Invoke(commands), "vkEndCommandBuffer");
         var signal = new VkSemaphoreSubmitInfo { Semaphore = _timeline, Value = (nint)(++_submitted), StageMask = VkPipelineStageFlags2.AllCommandsBit };
         var buffer = new VkCommandBufferSubmitInfo { CommandBuffer = commands };
@@ -439,6 +443,8 @@ internal sealed unsafe class StagingRing : IDisposable
             var begin = new VkCommandBufferBeginInfo { Flags = VkCommandBufferUsageFlags.OneTimeSubmitBit };
             GpuDevice.Check(table.vkBeginCommandBuffer.Invoke(_commands[_slot], &begin), "vkBeginCommandBuffer");
             _begun = true;
+            _gpu.Marks?.Begin(GpuMarkQueue.Uploads, _slot, _number);
+            _gpu.Marks?.Enter(GpuMarkQueue.Uploads, _commands[_slot], _slot, "copies");
         }
 
         return _commands[_slot];

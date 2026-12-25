@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Platform;
+using CaelithasEngine.Rendering.Devices;
 using CaelithasEngine.Rendering.Output;
 using CaelithasEngine.Rendering.Screenshots;
 using CaelithasEngine.Rendering.Streaming;
@@ -210,6 +211,14 @@ public sealed record RenderingOptions
     /// queue, the path GPUs with a single queue family, such as lavapipe, take: tests run both.
     /// </summary>
     public bool TransferQueue { get; init; } = true;
+
+    /// <summary>
+    /// Whether a Crash Report after a device loss says what the GPU was at (the default): the GPU then notes each pass as it
+    /// reaches and finishes it, and the driver is asked what went wrong. False, or <c>--no-loss-trace</c> on the command
+    /// line, leaves both out, for a driver that misbehaves with them. A GPU without the extensions does neither
+    /// (<see cref="DeviceFeatures.BufferMarkers"/>, <see cref="DeviceFeatures.DeviceFault"/>).
+    /// </summary>
+    public bool TraceDeviceLoss { get; init; } = true;
 }
 
 /// <summary>
@@ -276,6 +285,11 @@ public sealed partial class RenderingFeature(RenderingOptions? options) : Featur
         if (!chosen.Validation && game.Args.Contains("--validation"))
         {
             chosen = chosen with { Validation = true };
+        }
+
+        if (game.Args.Contains("--no-loss-trace"))
+        {
+            chosen = chosen with { TraceDeviceLoss = false };
         }
 
         var device = -1;
@@ -405,7 +419,7 @@ public sealed partial class RenderingFeature(RenderingOptions? options) : Featur
                 }
             }
 
-            renderer.RenderFrame();
+            renderer.RenderFrame(frame.Frame);
         }
     }
 

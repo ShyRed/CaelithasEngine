@@ -70,7 +70,7 @@ Folders: logs are per machine, so `%LOCALAPPDATA%`, not the roaming `%APPDATA%` 
 - Windows' own `LocalDumps` needs an administrator [V] https://learn.microsoft.com/en-us/windows/win32/wer/collecting-user-mode-dumps .
 - Even a small dump holds every thread's stack and the modules' paths, so it can hold personal data [V] https://learn.microsoft.com/en-us/windows/win32/api/minidumpapiset/ne-minidumpapiset-minidump_type .
 
-## 6. A lost GPU (for the change after that)
+## 6. A lost GPU
 
 | | NVIDIA | AMD, Windows | AMD, RADV | lavapipe |
 | --- | --- | --- | --- | --- |
@@ -83,9 +83,12 @@ User reports at https://vulkan.gpuinfo.org , so "not seen" is no proof [V]. BRUT
 
 - Device fault gives fault addresses and vendor codes after a loss, never a pass's name [V] https://docs.vulkan.org/features/latest/features/proposals/VK_EXT_device_fault.html .
 - Buffer markers name the pass on all three GPU vendors' main drivers. Passes overlap, so both ends of each pass need one: the passes begun but not finished are the suspects (our inference) [V] https://github.com/KhronosGroup/Vulkan-Docs/blob/main/chapters/copies.adoc .
-- After a loss mapped memory may still be read, but the specification calls its contents undefined, so every marker is a best effort [V] https://github.com/KhronosGroup/Vulkan-Docs/blob/main/chapters/devsandqueues.adoc .
+- After a loss mapped memory may still be read, but the specification calls its contents poison, values without a defined meaning, so every marker is a best effort [V] https://github.com/KhronosGroup/Vulkan-Docs/blob/main/chapters/devsandqueues.adoc .
 - NVIDIA's Aftermath may ship inside a game but not be sublicensed, which makes it doubtful in an engine package [V] https://docs.nvidia.com/nsight-aftermath/CopyrightAndLicenses/index.html . AMD's Radeon GPU Detective is a tool a developer runs, not a library [V] https://gpuopen.com/manuals/rgd_manual/ .
-- Others keep markers to development builds: Godot's are, while its device-fault print is in every build [V] https://github.com/godotengine/godot/blob/master/drivers/vulkan/rendering_device_driver_vulkan.cpp . Nobody publishes their cost, so ours needs measuring.
+- Others keep markers to development builds: Godot's are, while its device-fault print is in every build [V] https://github.com/godotengine/godot/blob/master/drivers/vulkan/rendering_device_driver_vulkan.cpp . One project measured its markers: 0.02 ms a Frame on an RX 9070 XT [V] https://github.com/Gabriel-Barney/Empire-at-war-Vulkan/pull/2113 .
+- The first synchronization scope of a marker is the work before it, its second is the marker alone: nothing after it waits. The specification warns that very many may slow the GPU, as only a limited number can be in flight [V] https://github.com/KhronosGroup/Vulkan-Docs/blob/main/chapters/copies.adoc .
+- AMD's caches may hold a marker back when the GPU stops, so vkd3d-proton puts them in `VK_AMD_device_coherent_memory`'s uncached memory where it is offered [V] https://github.com/HansKristian-Work/vkd3d-proton/blob/master/libs/vkd3d/breadcrumbs.c .
+- `vkGetDeviceFaultInfoEXT` may be called only on a lost device. `VK_KHR_device_fault` may be asked at any time, but returns each report once, and AMD's Windows driver 26.12.1 does not offer it [V] https://github.com/KhronosGroup/Vulkan-Docs/blob/main/chapters/debugging.adoc .
 
 ## Recommendation
 

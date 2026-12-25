@@ -238,7 +238,7 @@ public sealed unsafe partial class Renderer : IDisposable
         try
         {
             Gpu = GpuDevice.Create(
-                platform, MainWindow, new GpuOptions { Validation = options.Validation, PreferredDevice = settings.Device, RequiredDevice = options.RequiredDevice, TransferQueue = options.TransferQueue }, logger);
+                platform, MainWindow, new GpuOptions { Validation = options.Validation, PreferredDevice = settings.Device, RequiredDevice = options.RequiredDevice, TransferQueue = options.TransferQueue, TraceDeviceLoss = options.TraceDeviceLoss }, logger);
             cleanup.Add(Gpu);
             Gpu.ReportTo(runLog);
             MainSwapchain = Gpu.CreateSwapchain(MainWindow, settings.Hdr);
@@ -1678,7 +1678,7 @@ public sealed unsafe partial class Renderer : IDisposable
 
     // Records and presents one Frame through the plan.
     [HotPath]
-    internal void RenderFrame()
+    internal void RenderFrame(long number)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (Graph.Version != _plan.Version)
@@ -1774,8 +1774,11 @@ public sealed unsafe partial class Renderer : IDisposable
 
         _images.Bind(_swapchainImage, frame.Image, frame.View, frame.Extent);
         // Uploads first: the transfers' acquire barriers go ahead of every pass that may read what they wrote.
-        _frameStep.Detail("uploads");
-        _ring.BeginFrame(frame.Slot, frame.Commands);
+        const string Uploads = "uploads";
+        _frameStep.Detail(Uploads);
+        Gpu.Marks?.Begin(GpuMarkQueue.Frame, frame.Slot, number);
+        Gpu.Marks?.Enter(GpuMarkQueue.Frame, frame.Commands, frame.Slot, Uploads);
+        _ring.BeginFrame(frame.Slot, frame.Commands, number);
         Streaming.Update();
         _content.Grass?.Upload(_ring);
         var uploaded = _ring.EndFrame();
@@ -1784,6 +1787,7 @@ public sealed unsafe partial class Renderer : IDisposable
         _meshBuffer.Record(frame.Commands);
         _instances.Record(frame.Commands, frame.Slot);
         _materials.Record(frame.Commands, frame.Slot);
+        Gpu.Marks?.Leave(GpuMarkQueue.Frame, frame.Commands, frame.Slot);
         Timings.BeginFrame(frame.Commands, frame.Slot);
         _output.Settings = Output;
         var bloomStrength = settings.Bloom && _bloomPass is not null ? post.BloomStrength : 0f;
@@ -1811,7 +1815,7 @@ public sealed unsafe partial class Renderer : IDisposable
             post.LocalExposureDetail);
         _output.Pattern = CalibrationPattern;
         CalibrationPattern = null;
-        var recorder = new VulkanRecorder(Gpu.Device, frame.Commands, _images, Timings, frame.Slot, _frameStep);
+        var recorder = new VulkanRecorder(Gpu.Device, frame.Commands, _images, Timings, frame.Slot, _frameStep, Gpu.Marks);
         _plan.Execute(ref recorder);
         var presentStart = TimeProvider.System.GetTimestamp();
         MainSwapchain.EndFrame(frame, _ring.Timeline, uploaded);

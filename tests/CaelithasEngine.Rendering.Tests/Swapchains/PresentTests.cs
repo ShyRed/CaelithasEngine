@@ -139,6 +139,7 @@ public sealed class PresentTests
                     if (lost)
                     {
                         table.vkQueueSubmit2 = new VkQueueSubmit2(&LoseDevice);
+                        table.vkGetDeviceFaultInfoEXT = new VkGetDeviceFaultInfoEXT(&TellFault);
                     }
                     else
                     {
@@ -149,6 +150,12 @@ public sealed class PresentTests
                 var failed = Assert.Throws<InvalidOperationException>(() => host.RunFrame(Step));
                 Assert.Contains(lost ? "ErrorDeviceLost" : "ErrorOutOfDeviceMemory", failed.Message, StringComparison.Ordinal);
                 Assert.Equal(lost, renderer.Gpu.IsLost);
+                if (lost)
+                {
+                    // Asked directly too: lavapipe lacks the extension, so there the run doesn't ask.
+                    Assert.Equal(Fault, GpuFault.Read(renderer.Gpu.Device));
+                }
+
                 host.Dispose();
                 Assert.Equal(lost, renderer.Gpu.IsLost);
 
@@ -156,6 +163,13 @@ public sealed class PresentTests
                 var log = File.ReadAllText(Assert.Single(Directory.GetFiles(cache.Combine("logs"), "*.log")));
                 Assert.Contains($"GPU: {renderer.Gpu.Info.Name}, ", log, StringComparison.Ordinal);
                 Assert.Equal(lost, log.Contains("GPU device lost: seen by vkQueueSubmit2", StringComparison.Ordinal));
+
+                // And, where the GPU has the extensions, how far it got and what its driver says.
+                var features = renderer.Gpu.EnabledFeatures;
+                Assert.Equal(
+                    lost && (features & DeviceFeatures.BufferMarkers) != 0,
+                    log.Contains("GPU at the loss, by its own marks: Frame 0: finished. Frame 1: not begun", StringComparison.Ordinal));
+                Assert.Equal(lost && (features & DeviceFeatures.DeviceFault) != 0, log.Contains($"GPU fault, by its driver: {Fault}", StringComparison.Ordinal));
             },
             TestContext.Current.CancellationToken,
             TaskCreationOptions.LongRunning,
@@ -172,6 +186,28 @@ public sealed class PresentTests
         s_waitIdle.Invoke(queue);
         return VkResult.ErrorDeviceLost;
     }
+
+    // A driver whose text names files in the player's folders and the computer, and which has more to say than fits.
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static unsafe VkResult TellFault(VkDevice device, VkDeviceFaultCountsEXT* counts, VkDeviceFaultInfoEXT* info)
+    {
+        var user = Environment.UserName;
+        var text = $@"Page fault, see C:\Users\{user}\gpu.log or /home/{user}/gpu.log by {Environment.MachineName}";
+        info->Description[System.Text.Encoding.UTF8.GetBytes(text, new Span<byte>(info->Description, 255))] = 0;
+        info->AddressInfos[0] = new VkDeviceFaultAddressInfoKHR
+        {
+            AddressType = VkDeviceFaultAddressTypeKHR.ReadInvalidKHR,
+            ReportedAddress = Unsafe.BitCast<ulong, VkDeviceAddress>(0x12_3456_7000),
+            AddressPrecision = (Brutal.ByteSize64)4096,
+        };
+        new Span<byte>(info->VendorInfos[0].Description, 256).Fill((byte)'x');
+        info->VendorInfos[0].VendorFaultCode = 0x2A;
+        (counts->AddressInfoCount, counts->VendorInfoCount) = (1, 1);
+        return VkResult.Incomplete;
+    }
+
+    private static readonly string Fault =
+        $"Page fault, see … or … by …; invalid read at 0x001234567000, to 4096 bytes; {new string('x', GpuFault.MaxText)}… (code 0x2A, data 0x0)";
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static VkResult RunOutOfMemory(VkCommandBuffer commands) => VkResult.ErrorOutOfDeviceMemory;

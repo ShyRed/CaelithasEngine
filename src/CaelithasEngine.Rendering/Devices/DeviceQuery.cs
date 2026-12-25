@@ -95,6 +95,10 @@ internal static unsafe class DeviceQuery
         // Extension feature structures go in the chain only when the device offers the extension.
         var mesh = new VkPhysicalDeviceMeshShaderFeaturesEXT();
         var present = new VkPhysicalDeviceSwapchainMaintenance1FeaturesKHR();
+        var deviceFault = physical.SupportsExtension("VK_EXT_device_fault"u8);
+        var coherent = physical.SupportsExtension("VK_AMD_device_coherent_memory"u8);
+        var fault = new VkPhysicalDeviceFaultFeaturesEXT();
+        var uncached = new VkPhysicalDeviceCoherentMemoryFeaturesAMD();
         var v13 = new VkPhysicalDeviceVulkan13Features();
         void** tail = &v13.Next;
         if (meshShader)
@@ -106,6 +110,18 @@ internal static unsafe class DeviceQuery
         if (maintenance)
         {
             *tail = &present;
+            tail = &present.Next;
+        }
+
+        if (deviceFault)
+        {
+            *tail = &fault;
+            tail = &fault.Next;
+        }
+
+        if (coherent)
+        {
+            *tail = &uncached;
         }
 
         var v12 = new VkPhysicalDeviceVulkan12Features { Next = &v13 };
@@ -141,6 +157,9 @@ internal static unsafe class DeviceQuery
         Set(ref result, DeviceFeatures.SwapchainMaintenance1, maintenance && present.SwapchainMaintenance1);
         Set(ref result, DeviceFeatures.TextureCompressionBc, all.Features.TextureCompressionBC);
         Set(ref result, DeviceFeatures.ImageCubeArray, all.Features.ImageCubeArray);
+        Set(ref result, DeviceFeatures.BufferMarkers, physical.SupportsExtension("VK_AMD_buffer_marker"u8));
+        Set(ref result, DeviceFeatures.DeviceFault, deviceFault && fault.DeviceFault);
+        Set(ref result, DeviceFeatures.DeviceCoherentMemory, coherent && uncached.DeviceCoherentMemory);
         return result;
     }
 
