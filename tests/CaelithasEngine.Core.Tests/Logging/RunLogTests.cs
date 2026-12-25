@@ -106,13 +106,7 @@ public sealed partial class RunLogTests : IDisposable
             app.Context.RunLog.SetFact("GPU", "A test GPU");
             app.Context.Authority.RunTicks(3);
             Say(app, "The last words");
-            foreach (var file in Directory.GetFiles(_folder.Path))
-            {
-                using var from = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-                using var to = File.Create(after.Combine(Path.GetFileName(file)));
-                from.CopyTo(to);
-            }
-
+            CopyAsDead(after);
             Build([]).Dispose();
             Assert.DoesNotContain(_console.Entries, entry => entry.Level >= LogLevel.Warning);
         }
@@ -137,6 +131,65 @@ public sealed partial class RunLogTests : IDisposable
         Assert.Contains("The last words", text, StringComparison.Ordinal);
         Assert.Contains("The last words", File.ReadAllText(report.Replace(".crash.txt", ".log", StringComparison.Ordinal)), StringComparison.Ordinal);
         Assert.Empty(Directory.GetFiles(after.Path, "*.run"));
+    }
+
+    // Windows' own reports name the module of a fault no code of ours sees. A wrong name is worse than none.
+    [Theory]
+    [InlineData("its crash", "driver.dll 1.2.3.4, code c0000005, offset 16ca6f")]
+    [InlineData("its crash, raised by the runtime", "coreclr.dll is .NET itself")]
+    [InlineData("a crash of another build", null)]
+    [InlineData("a crash of another program", null)]
+    [InlineData("a crash from before it was last seen", null)]
+    [InlineData("two crashes since", null)]
+    [InlineData("a second dead run, one crash", null)]
+    [InlineData("another run reported a crash since", null)]
+    [InlineData("a Windows without such reports", null)]
+    public void Start_AfterARunDiedWithoutAWord_AddsWhatWindowsReportedOnlyWhenItCanBeNoOtherRuns(string windowsHas, string? expected)
+    {
+        using var after = new TemporaryFolder();
+        using (var app = Build([]))
+        {
+            CopyAsDead(after);
+        }
+
+        var log = Assert.Single(Directory.GetFiles(after.Path, "*.log"));
+        var stem = Path.GetFileNameWithoutExtension(log);
+        var program = Path.GetFileName(Environment.ProcessPath)!;
+        var crash = new SystemFault(Guid.NewGuid(), File.GetLastWriteTimeUtc(log), program, RunTrace.BuiltNow(), "driver.dll", "1.2.3.4", "c0000005", "16ca6f");
+        List<SystemFault> faults = windowsHas switch
+        {
+            "its crash, raised by the runtime" => [crash with { Module = "coreclr.dll" }],
+            "a crash of another build" => [crash with { Built = crash.Built + 1 }],
+            "a crash of another program" => [crash with { Program = "Other.exe" }],
+            "a crash from before it was last seen" => [crash with { At = crash.At.AddSeconds(-1) }],
+            "two crashes since" => [crash, crash with { Id = Guid.NewGuid() }],
+            _ => [crash, crash], // one report, seen in Windows' queue and in its archive
+        };
+        if (windowsHas == "a second dead run, one crash")
+        {
+            foreach (var file in Directory.GetFiles(after.Path))
+            {
+                File.Copy(file, after.Combine("2026-01-01_10-00-00_1" + Path.GetExtension(file)));
+            }
+        }
+        else if (windowsHas == "another run reported a crash since")
+        {
+            File.WriteAllText(after.Combine("2026-01-01_10-00-00_1.crash.txt"), "earlier");
+        }
+
+        using var dumps = new TemporaryFolder();
+        File.WriteAllText(dumps.Combine($"{program}.{Environment.ProcessId}.dmp"), "memory");
+        var system = new SystemCrashes(_ => windowsHas == "a Windows without such reports" ? throw new DllNotFoundException() : faults, dumps.Path);
+        Build([], options: new RunLogOptions { Folder = after.Path, SystemCrashes = system }).Dispose();
+
+        var text = File.ReadAllText(after.Combine(stem + ".crash.txt"));
+        Assert.Contains("did not end normally", text, StringComparison.Ordinal);
+        Assert.Equal(expected is not null, text.Contains("Windows reported a fault", StringComparison.Ordinal));
+        Assert.Contains(expected ?? "", text, StringComparison.Ordinal);
+
+        // The snapshot's name says whose it is, so it needs no other proof.
+        Assert.Contains($"{program}.{Environment.ProcessId}.dmp", text, StringComparison.Ordinal);
+        Assert.DoesNotContain(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), text, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -190,6 +243,16 @@ public sealed partial class RunLogTests : IDisposable
         Assert.Equal(warnings, _console.Entries.Count(entry => entry.Level == LogLevel.Warning));
     }
 
+    private void CopyAsDead(TemporaryFolder to)
+    {
+        foreach (var file in Directory.GetFiles(_folder.Path))
+        {
+            using var from = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using var copy = File.Create(to.Combine(Path.GetFileName(file)));
+            from.CopyTo(copy);
+        }
+    }
+
     private static void Say(EngineApp app, string text) => LogText(app.Context.Logging.CreateLogger("Game"), text);
 
     [LoggerMessage(1, LogLevel.Information, "{Text}")]
@@ -201,7 +264,7 @@ public sealed partial class RunLogTests : IDisposable
         builder.Workers = new WorkerOptions { ProcessorCount = 2, Priority = ThreadPriority.Normal, GenerationThreads = 1 };
         builder.ConfigureLogging(logging => logging.ClearProviders().AddProvider(_console));
         builder.Time = time ?? builder.Time;
-        builder.RunLog = options ?? new RunLogOptions { Folder = folder ?? _folder.Path };
+        builder.RunLog = options ?? new RunLogOptions { Folder = folder ?? _folder.Path, SystemCrashes = null };
         if (fault is "Start" or "Frame")
         {
             builder.UseClient();
