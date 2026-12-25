@@ -11,6 +11,7 @@
 
 #include "instances.slang"
 #include "hiz-test.slang"
+#include "placement.slang"
 
 // What the cull tests (CullMode). Early: frustum and Detail Level for solid instances that were visible last Frame,
 // with no occlusion test, so nothing needs last Frame's transforms. Late: every solid instance against the pyramid of
@@ -178,6 +179,31 @@ void append(uint command, uint slot, uint group, uint fade)
     entry.instance = slot;
     entry.group = group | (fade << FadeShift);
     visible[index] = entry;
+}
+
+// Places a Foliage instance for all the vertices of the mesh levels it draws in, and returns what names it in the
+// visible list: its row in the View's placements, or its slot once those are full, when each vertex places it.
+uint placedFor(Instance instance, MeshRow mesh, GroupView group, uint slot, uint groupRow)
+{
+    int left;
+    InterlockedAdd(*view->placementsLeft, -1, left);
+    if (left <= 0)
+    {
+        return slot;
+    }
+
+    GroupView last = view->previousGroups[groupRow];
+    bool still = placedStill(view, mesh, group, last, true);
+    PlacedInstance placed;
+    placed.now = placementOf(view, instance, slot, mesh, group, poseNow(view, groups), true);
+    placed.before = still ? placed.now : placementOf(view, instance, slot, mesh, last, poseBefore(view), true);
+    placed.slot = slot;
+    placed.albedo = instance.albedo | (still ? FlagStill : 0u);
+    placed.radii = mesh.arrival.w;
+    placed.scale = instance.scale * group.row0.w;
+    uint row = uint(left - 1);
+    view->placements[row] = placed;
+    return row | FlagPlaced;
 }
 
 // Shadow mode's flag in levels: meshes with a ready Impostor cast it.
@@ -442,6 +468,13 @@ void cull(uint3 workgroup : SV_GroupID, uint3 thread : SV_GroupThreadID)
             uint level = uint(picked.level);
             uint impostor = mesh.info.x + (meshLevels * submeshes);
 
+            // An arrival draws two meshes, so its vertices place themselves.
+            uint name = slot;
+            if (Mode == ModeFoliage && level < meshLevels && mesh.arrival.x == 0u)
+            {
+                name = placedFor(instance, mesh, group, slot, slice.group);
+            }
+
             // A Node placed less than InstanceCull.ArrivalSeconds ago dissolves in: the level it picks, on the finer side
             // of its threshold, with nothing on the other side.
             uint groupFade = uint(group.row1.w);
@@ -455,7 +488,7 @@ void cull(uint3 workgroup : SV_GroupID, uint3 thread : SV_GroupThreadID)
                 {
                     for (uint submesh = 0; submesh < submeshes; submesh++)
                     {
-                        append(mesh.info.x + (level * submeshes) + submesh, slot, slice.group, groupFade);
+                        append(mesh.info.x + (level * submeshes) + submesh, name, slice.group, groupFade);
                     }
                 }
 
@@ -478,10 +511,10 @@ void cull(uint3 workgroup : SV_GroupID, uint3 thread : SV_GroupThreadID)
             bool fades = picked.fade != 0 && level + 1 < meshLevels + (mesh.info.w != 0 ? 1u : 0u);
             for (uint submesh = 0; submesh < submeshes; submesh++)
             {
-                append(command + submesh, slot, slice.group, picked.fade);
+                append(command + submesh, name, slice.group, picked.fade);
                 if (fades && level + 1 < meshLevels)
                 {
-                    append(command + submeshes + submesh, slot, slice.group, picked.fade | FadeCoarser);
+                    append(command + submeshes + submesh, name, slice.group, picked.fade | FadeCoarser);
                 }
             }
 

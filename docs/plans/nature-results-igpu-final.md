@@ -4,6 +4,8 @@ Where Low stands on an AMD integrated GPU (RDNA 2, two compute units) after ever
 
 **In short:** outside the forest everything meets the target before the still near shadows, Photoreal and Anime, standing, walking, turning and just after Play. Inside it nothing does, and the 60 s walk, which goes through it, misses by 2.4 ms. The still, cached near shadows ([#432](https://github.com/ShyRed/CaelithasEngine/pull/432), merged afterwards) bring Photoreal there while standing and turning slowly. Four cases stay over by 1.2 to 2.6 ms: Anime at both stops, walking, and a fast turn. A slow turn at `close` lies on the line.
 
+**Since then** the cull places each tree once for all its vertices, and the forest's cases meet the target too: 26.5 to 29.8 ms p95, and 32.0 in the fast turn ([measured](nature-results-igpu-savings.md#foliage-placed-once-an-instance)). The table below is from before that.
+
 ## Every place
 
 GPU Frame, ms, p50 / p95, the worse of two rounds by p95. The first column is the first measurement ([nature-results-igpu.md](nature-results-igpu.md#where-low-stands)), at another commit but by the same settings. **Bold** misses the target.

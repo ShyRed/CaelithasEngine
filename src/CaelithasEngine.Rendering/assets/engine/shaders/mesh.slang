@@ -8,7 +8,7 @@
 #include "materials.slang"
 #include "shadows.slang"
 #include "parallax.slang"
-#include "wind.slang"
+#include "placement.slang"
 import shading;
 #include "ambient.slang"
 
@@ -142,113 +142,101 @@ float3 octahedral(uint packed)
     return normalize(v);
 }
 
-// A Foliage vertex moved by the pose's Wind (wind.slang), in the mesh's axes: the wind turned from the frame's axes into
-// the instance's, its phase a hash of the instance, and its strength calmed to none as the instance shrinks on the
-// camera's screen towards its Impostor's switch, so the still Impostor takes over from a still mesh. The last Frame's
-// pose gives where the wind had it then: its clock, its wind and its camera's distance.
-float3 swayed(float3 local, float3 normal, float4 word, Instance instance, GroupView group, float4 q, float3 placed, uint slot, Pose pose)
+// What places every vertex of a drawn instance in one Frame: its Placement, how a GPU Scatter instance widens and
+// shrinks, and its tint.
+struct Subject
 {
-    float3 wind = pose.wind.xyz;
-    if (dot(wind, wind) <= 0.0)
-    {
-        return local;
-    }
+    Placement place;
+    float2 shape;        // scatterShape's; 1 for any other instance
+    uint albedo;         // Instance.albedo
+};
 
-    MeshRow mesh = meshes[instance.mesh & IndexMask];
-    if (mesh.wind.x <= 0.0)
-    {
-        return local;
-    }
-
-    // Frame axes to the group's (the transpose of its turn; its scale drops out with the length) to the mesh's.
-    float3 inGroup = (group.row0.xyz * wind.x) + (group.row1.xyz * wind.y) + (group.row2.xyz * wind.z);
-    float3 inMesh = rotate(float4(-q.xyz, q.w), inGroup);
-    float across = length(inMesh.xz);
-    float calm = 1.0;
-    uint levels = mesh.info.y;
-    if (mesh.info.w != 0 && levels > 0)
-    {
-        // The cull's measure of the mesh on the first View's screen, its sphere's height from its centre (cull.slang's
-        // pick): full wind from twice the Impostor's switch, none from the top of the fade band into it.
-        float3 centre = turn(group, rotate(q, mesh.sphere.xyz * instance.scale));
-        precise float3 relative = (((group.high.xyz + placed) + centre) + group.low.xyz) - view->origin.xyz;
-        float onScreen = pose.windTime.y * mesh.sphere.w * instance.scale * group.row0.w / max(length(relative), 1e-3);
-        calm = saturate(((onScreen / mesh.switchHeight[levels - 1]) - (1.0 + FadeBand)) / (1.0 - FadeBand));
-    }
-
-    WindDrive d;
-    d.direction = across > 0.0 ? float3(inMesh.x, 0.0, inMesh.z) / across : float3(0.0);
-    d.strength = length(wind) * (across / max(length(inMesh), 1e-12)) * calm;
-    d.gusts = pose.wind.w;
-    d.time = pose.windTime.x;
-    d.phase = windPhase(instance, slot);
-    d.response = mesh.wind.x;
-    d.height = mesh.wind.y;
-    return windDisplaced(local, normal, word, d);
+// The instance's row in the View's placements, which has FlagPlaced: the cull placed it for all its vertices.
+PlacedInstance* placedRow(Visible entry)
+{
+    return view->placements + (entry.instance & ~FlagPlaced);
 }
 
-// An instance's own wind phase in [0, 1): its position's hash, which a Scatter instance keeps wherever the camera is,
-// and its slot's, which tells apart MeshInstances, all at their own origin.
-float windPhase(Instance instance, uint slot)
+// By the flag alone: the cull places by the instance's own foliage flag, which a Static mesh's instance may have too,
+// and a placement read as a pool slot lies 64 GiB past the pool.
+bool isPlaced(Visible entry)
 {
-    uint h = slot * 0x9E3779B1u;
-    h ^= h >> 16;
-    h *= 0x85EBCA6Bu;
-    h ^= h >> 13;
-    return frac(scatterRoll(instance) + (float(h >> 8) * (1.0 / 16777216.0)));
+    return (entry.instance & FlagPlaced) != 0;
 }
 
-// A vertex placed by this Frame's pose (placedWith).
-Placed placedVertex(MeshIn input, uint drawn, uint draw)
-{
-    return placedWith(input, drawn, draw, poseNow(view, groups));
-}
-
-// A vertex placed by a pose: the shading draws and the pre-pass place it by this Frame's, the pre-pass again by the
-// last Frame's for its motion. Only the pose differs, so a vertex nothing moved gets the same bits from both.
-Placed placedWith(MeshIn input, uint drawn, uint draw, Pose pose)
+// A drawn instance in this Frame, or with last in the last one, whose pose the depth pre-pass places every vertex by
+// again for its motion.
+Subject subjectOf(uint drawn, bool last)
 {
     Visible entry = visible[drawn];
+    Subject s;
+    s.shape = float2(1.0, 1.0);
+    if (isPlaced(entry))
+    {
+        PlacedInstance* placed = placedRow(entry);
+        s.albedo = placed->albedo;
+        if (last)
+        {
+            s.place = placed->before;
+        }
+        else
+        {
+            s.place = placed->now;
+        }
+
+        return s;
+    }
+
     Instance instance = instances[entry.instance];
-    GroupView group = pose.groups[entry.group & IndexMask];
-    float4 q = unpackRotation(instance.rotation);
-    float3 placed = turn(group, instance.position);
-    float3 local = input.position;
-    float3 rest = local;
+    MeshRow mesh = meshes[instance.mesh & IndexMask];
+    Pose pose = last ? poseBefore(view) : poseNow(view, groups);
+    s.place = placementOf(view, instance, entry.instance, mesh, pose.groups[entry.group & IndexMask], pose, Kind == KindFoliage);
+    s.albedo = instance.albedo;
     if ((instance.mesh & FlagScatter) != 0)
     {
         // A GPU Scatter instance widens as its neighbours thin out and sinks into the ground before the cull drops it.
-        precise float3 root = (group.high.xyz + placed) + group.low.xyz;
-        float2 shape = scatterShape(view->scatter, length(root), scatterRoll(instance));
-        local *= float3(shape.x, shape.y, shape.x);
-        rest = local;
+        s.shape = scatterShape(view->scatter, length(originOf(s.place)), scatterRoll(instance));
     }
 
+    return s;
+}
+
+// A vertex placed by this Frame's pose (placedBy).
+Placed placedVertex(MeshIn input, uint drawn, uint draw)
+{
+    return placedBy(input, subjectOf(drawn, false), drawn, draw, view->projection, view->windTime.x);
+}
+
+// A vertex of a subject, through the projection and at the wind's clock of the subject's Frame: the shading draws and the
+// pre-pass place it in this Frame, the pre-pass again in the last for its motion.
+Placed placedBy(MeshIn input, Subject s, uint drawn, uint draw, float4 projection, float time)
+{
+    float3 rest = input.position * float3(s.shape.x, s.shape.y, s.shape.x);
+    float3 normal = octahedral(input.normal);
+    float3 local = rest;
     if (Kind == KindFoliage)
     {
-        local = swayed(local, octahedral(input.normal), input.color, instance, group, q, placed, entry.instance, pose);
+        local = windMoved(local, normal, input.color, windOf(s.place), time);
     }
 
-    float3 turned = turn(group, rotate(q, local * instance.scale));
-    precise float3 relative = ((group.high.xyz + placed) + turned) + group.low.xyz;
-    float3 viewPosition = toViewOf(pose, relative);
+    precise float3 viewPosition = turnedBy(s.place, local) + originOf(s.place);
 
     Placed output;
-    output.fade = entry.group >> FadeShift;
-    output.position = jittered(view, clipWith(pose.projection, view->depth, viewPosition));
+    output.fade = visible[drawn].group >> FadeShift;
+    output.position = jittered(view, clipWith(projection, view->depth, viewPosition));
     if ((output.fade & FadeCoarser) != 0)
     {
         output.position.z *= CoarserDepth;
     }
 
     output.viewPosition = viewPosition;
-    output.normal = toViewOf(pose, turn(group, rotate(q, octahedral(input.normal))));
-    output.tangent = float4(toViewOf(pose, turn(group, rotate(q, octahedral(input.tangent)))), (input.tangent & 1u) != 0 ? -1.0 : 1.0);
+    output.normal = turnedBy(s.place, normal);
+    output.tangent = float4(turnedBy(s.place, octahedral(input.tangent)), (input.tangent & 1u) != 0 ? -1.0 : 1.0);
     output.uv = input.uv;
     float4 color = Kind == KindStatic ? input.color : float4(1.0, 1.0, 1.0, 1.0);
-    output.color = float4(color.rgb * unpackAlbedo(instance.albedo), color.a);
+    output.color = float4(color.rgb * unpackAlbedo(s.albedo), color.a);
     output.material = drawMaterials[draw];
-    output.sway = Kind == KindFoliage ? toViewOf(pose, turn(group, rotate(q, (local - rest) * instance.scale))) : float3(0.0);
+    output.sway = Kind == KindFoliage ? turnedBy(s.place, local - rest) : float3(0.0);
     return output;
 }
 
@@ -328,14 +316,18 @@ MeshOut meshVertex(MeshIn input, uint drawn : SV_VulkanInstanceID, uint draw : S
 bool stillAt(uint drawn)
 {
     Visible entry = visible[drawn];
+    if (isPlaced(entry))
+    {
+        return (placedRow(entry)->albedo & FlagStill) != 0;
+    }
+
     uint row = entry.group & IndexMask;
-    bool sways = Kind == KindFoliage && meshes[instances[entry.instance].mesh & IndexMask].wind.x > 0.0;
-    return poseStill(view, sways) && groupStill(groups[row], view->previousGroups[row]);
+    return placedStill(view, meshes[instances[entry.instance].mesh & IndexMask], groups[row], view->previousGroups[row], Kind == KindFoliage);
 }
 
 float4 placedBefore(MeshIn input, uint drawn, uint draw, Placed now)
 {
-    return stillAt(drawn) ? now.position : placedWith(input, drawn, draw, poseBefore(view)).position;
+    return stillAt(drawn) ? now.position : placedBy(input, subjectOf(drawn, true), drawn, draw, view->previousProjection, view->previousWindTime.x).position;
 }
 
 [shader("vertex")]
@@ -386,27 +378,39 @@ static const float OutlineShade = 0.15;
 // How wide an instance's outline may be from a pose's camera, in NDC units of the View's height: its bounding sphere's
 // radius on screen times OutlineRadiusShare. y: how far the sphere's nearest point is, in metres. z: the same width by
 // the vertex's own radius and OutlineBranchShare, times its distance along the view.
-float3 outlineLimit(uint drawn, uint vertex, Pose pose)
+float3 outlineLimit(uint drawn, uint vertex, Placement place, float4 projection)
 {
     Visible entry = visible[drawn];
-    Instance instance = instances[entry.instance];
-    GroupView group = pose.groups[entry.group & IndexMask];
-    MeshRow mesh = meshes[instance.mesh & IndexMask];
-    if (mesh.arrival.x != 0 && ((entry.group >> FadeShift) & FadeCoarser) != 0)
+    float away = place.more.z;
+    float radius = place.more.w;
+    float scale;
+    uint radii;
+    if (isPlaced(entry))
     {
-        // The mesh an arrival replaces (cull.slang's arrive), whose own vertices these are: the row's radii are the
-        // arriving mesh's.
-        mesh = meshes[mesh.arrival.y - 1];
+        PlacedInstance* placed = placedRow(entry);
+        scale = placed->scale;
+        radii = placed->radii;
+    }
+    else
+    {
+        Instance instance = instances[entry.instance];
+        MeshRow mesh = meshes[instance.mesh & IndexMask];
+        scale = instance.scale * groups[entry.group & IndexMask].row0.w;
+        if (mesh.arrival.x != 0 && ((entry.group >> FadeShift) & FadeCoarser) != 0)
+        {
+            // The mesh an arrival replaces (cull.slang's arrive), whose own vertices these are: the row's sphere and
+            // radii are the arriving mesh's.
+            mesh = meshes[mesh.arrival.y - 1];
+            away = length(turnedBy(place, mesh.sphere.xyz) + originOf(place));
+            radius = mesh.sphere.w * scale;
+        }
+
+        radii = mesh.arrival.w;
     }
 
-    float4 sphere = mesh.sphere;
-    float3 centre = turn(group, rotate(unpackRotation(instance.rotation), sphere.xyz * instance.scale));
-    precise float3 relative = ((group.high.xyz + turn(group, instance.position)) + centre) + group.low.xyz;
-    float away = max(length(relative), 1e-3);
-    float scale = instance.scale * group.row0.w;
-    float radius = sphere.w * scale;
-    float branch = Kind == KindFoliage ? vertexRadius(mesh.arrival.w, vertex) * scale : NoRadius;
-    return float3(pose.projection.y * radius / away * OutlineRadiusShare, away - radius, pose.projection.y * branch * OutlineBranchShare);
+    away = max(away, 1e-3);
+    float branch = Kind == KindFoliage ? vertexRadius(radii, vertex) * scale : NoRadius;
+    return float3(projection.y * radius / away * OutlineRadiusShare, away - radius, projection.y * branch * OutlineBranchShare);
 }
 
 // A Foliage vertex's radius in mesh units, from its byte in the mesh buffer (VertexRadii, the same scale): how thick
@@ -436,12 +440,10 @@ float outlineWidth(float3 limit, Placed at, float pixel)
 }
 
 // The inverted hull (drawn with front faces culled): the vertex pushed out along its normal's direction on screen by
-// the outline's width, in clip space so the width is the same in pixels everywhere it holds. Placed by a pose, as
-// placedWith.
-Placed outlinedWith(MeshIn input, uint drawn, uint draw, Pose pose, float3 limit)
+// the outline's width, in clip space so the width is the same in pixels everywhere it holds. Placed as placedBy.
+Placed outlinedBy(MeshIn input, Subject s, uint drawn, uint draw, float4 projection, float time, float3 limit)
 {
-    Placed output = placedWith(input, drawn, draw, pose);
-    float4 projection = pose.projection;
+    Placed output = placedBy(input, s, drawn, draw, projection, time);
     float2 direction = float2(output.normal.x, -output.normal.y);
     direction *= rsqrt(max(dot(direction, direction), 1e-12));
     float w = output.position.w;
@@ -453,8 +455,8 @@ Placed outlinedWith(MeshIn input, uint drawn, uint draw, Pose pose, float3 limit
 // This Frame's hull. An instance wholly past the fade has none: every vertex goes to one point outside the View, unplaced.
 Placed outlined(MeshIn input, uint vertex, uint drawn, uint draw)
 {
-    Pose pose = poseNow(view, groups);
-    float3 limit = outlineLimit(drawn, vertex, pose);
+    Subject s = subjectOf(drawn, false);
+    float3 limit = outlineLimit(drawn, vertex, s.place, view->projection);
     if (limit.y >= OutlineFadeEnd)
     {
         Placed none = (Placed)0;
@@ -462,7 +464,7 @@ Placed outlined(MeshIn input, uint vertex, uint drawn, uint draw)
         return none;
     }
 
-    return outlinedWith(input, drawn, draw, pose, limit);
+    return outlinedBy(input, s, drawn, draw, view->projection, view->windTime.x, limit);
 }
 
 [shader("vertex")]
@@ -473,14 +475,15 @@ ColourOut outlineVertex(MeshIn input, uint vertex : SV_VertexID, uint drawn : SV
 
 float4 outlinedBefore(MeshIn input, uint vertex, uint drawn, uint draw, Placed now)
 {
-    // No fragment reads where a hull past its fade was.
-    if (stillAt(drawn) || outlineLimit(drawn, vertex, poseNow(view, groups)).y >= OutlineFadeEnd)
+    // No fragment reads where a hull past its fade was: outlined put it at a depth of 0, which no placed vertex has.
+    if (stillAt(drawn) || now.position.z == 0.0)
     {
         return now.position;
     }
 
-    Pose pose = poseBefore(view);
-    return outlinedWith(input, drawn, draw, pose, outlineLimit(drawn, vertex, pose)).position;
+    Subject s = subjectOf(drawn, true);
+    float3 limit = outlineLimit(drawn, vertex, s.place, view->previousProjection);
+    return outlinedBy(input, s, drawn, draw, view->previousProjection, view->previousWindTime.x, limit).position;
 }
 
 [shader("vertex")]

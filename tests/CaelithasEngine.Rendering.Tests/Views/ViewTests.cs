@@ -534,6 +534,9 @@ public sealed unsafe class ViewTests : IDisposable
             },
             "the Instance Group's upload");
 
+        // The visible list then names pool slots, not placements.
+        renderer.ViewPass!.PlacementLimit = 0;
+
         // A few Frames, so the visibility bits settle, then the one read back.
         for (var f = 0; f < 4; f++)
         {
@@ -732,6 +735,8 @@ public sealed unsafe class ViewTests : IDisposable
     // Two Hi-Z behaviours on the GPU: a solid wall hides the forest behind it, so its instances are culled, while
     // foliage (alpha-tested, animated) never enters the pyramid, so the same forest behind a foliage wall still draws.
     // The left half of the View has the solid wall, the right half the foliage one.
+    // The foliage wall is a Static mesh's instance, which the cull places for its vertices like a tree's: vertices that
+    // took the placement's name for a pool slot read 64 GiB past the pool, which faults on lavapipe only.
     [Fact]
     public void Instances_behind_a_solid_wall_are_culled_and_behind_foliage_are_drawn()
     {
@@ -776,6 +781,8 @@ public sealed unsafe class ViewTests : IDisposable
             },
             "the groups' upload");
 
+        // The visible list then names pool slots, not placements.
+        renderer.ViewPass!.PlacementLimit = 0;
         for (var f = 0; f < 4; f++)
         {
             host.Client.RunFrame();

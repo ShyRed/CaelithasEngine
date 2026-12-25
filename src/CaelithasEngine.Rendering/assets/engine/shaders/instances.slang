@@ -109,6 +109,8 @@ struct ViewConstants
                          // toroidally (GroundCover.MapFrame.Shift); zw: the last anchor's map's
     float4* terrainLooks; // per terrain in this View, eight rows (TerrainLook in terrain.slang); 0 in a cascade
     uint* meshData;      // the mesh buffer, for the radii its Foliage meshes keep in it (MeshRow.arrival.w); 0 in a cascade
+    PlacedInstance* placements; // this View's Foliage instances the cull placed (placement.slang); 0 in a cascade
+    int* placementsLeft; // how many more placements holds, counted down by the cull, below 0 once it is full; 0 in a cascade
 };
 
 // Clip space for a view-space point: x and y as the projection scales them, y flipped; z and w by the depth row.
@@ -250,13 +252,38 @@ struct DrawCommand
     uint firstInstance;
 };
 
+// Where one instance stands in one Frame, for every vertex of it (placementOf in placement.slang).
+struct Placement
+{
+    float4 row0;         // xyz: rows of the turn and scale from the mesh's axes to the View's; w: its origin in the View's
+    float4 row1;         // axes
+    float4 row2;
+    float4 wind;         // WindPose: x, y: direction; z: bend; w: limb
+    float4 more;         // x: flutter; y: phase; z: how far its bounding sphere's centre is; w: the sphere's radius, metres
+};
+
+// One Foliage instance a View shows, 176 bytes, in the View's placements: named by Visible.instance's low bits where
+// that has FlagPlaced.
+struct PlacedInstance
+{
+    Placement now;
+    Placement before;    // in the last Frame; now's bits where nothing it depends on moved
+    uint slot;           // its slot in the instance pool
+    uint albedo;         // Instance.albedo; bit 31 set where nothing moved
+    uint radii;          // MeshRow.arrival.w
+    float scale;         // its scale, its group's included
+};
+
 // One visible instance, 8 bytes: the cull appends it at its command's firstInstance, the vertex shader reads it by
 // gl_InstanceIndex.
 struct Visible
 {
-    uint instance;       // its slot in the instance pool
+    uint instance;       // its slot in the instance pool, or with FlagPlaced its row in the View's placements
     uint group;          // low 24 bits: its group's row in the View's GroupView table; high 8 bits: its fade
 };
+
+// Visible.instance's flag: the cull placed the instance for all its vertices (PlacedInstance in placement.slang).
+static const uint FlagPlaced = 1u << 31;
 
 // The low 24 bits of Instance.mesh and Visible.group.
 static const uint IndexMask = 0xFFFFFF;

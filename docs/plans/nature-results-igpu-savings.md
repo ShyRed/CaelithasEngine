@@ -96,7 +96,54 @@ Measured on 2026-12-25 on 4ea83772 (with everything above) and this change in on
 
 **What it costs the picture,** in still air: brightness within 1% at `interior` and `close`; fewer and larger flecks of sun on trunks and ground, and one bush is less lit. `edge` and `meadow` look the same. In wind the shadows near the camera stand still while leaves and branches move. In clips the picture is as steady or calmer, standing, walking and turning.
 
+## Foliage placed once an instance
+
+The cull now works out once for each tree and bush what all its vertices share: its place, its turn and the wind on it, in this Frame and the last ([gpu-culling.md](../design/gpu-culling.md#placements)). **Every forest case meets 33.3 ms p95 with it,** the tightest with 1.3 ms to spare, and the picture is the same but for rounding.
+
+**Where the time went.** Variants at `close` in Anime, 2 s windows, one launch, p50:
+
+| Variant | GPU Frame | `FoliageDraw` | `FoliageShading` |
+| --- | --- | --- | --- |
+| As it was | 34.4 | 12.0 | 7.1 |
+| Every triangle moved off the screen | 35.0 | 12.8 | 6.8 |
+| No hull ([#433](https://github.com/ShyRed/CaelithasEngine/issues/433)) | 30.4 | 9.4 | 5.9 |
+| No wind | 28.5 | 8.3 | 5.0 |
+| No second placement for motion | 30.5 | 8.3 | 7.1 |
+| The second placement reusing the first one's loads | 33.9 | 11.7 | 7.1 |
+
+So the trees cost vertices, not pixels, and most of a vertex's work was its instance's. The hull costs 4 ms because it does that work again.
+
+**Before → after,** measured on 2026-12-25 on 38fec124 with both vertex shaders in one build, switched between alternating segments: 10 s windows, two rounds, two launches. GPU Frame, ms:
+
+| Place | Round | p50 | p95 | Max |
+| --- | --- | --- | --- | --- |
+| `interior` | 1 | 30.4 → 25.7 | 31.5 → **26.5** | 36.7 → 32.1 |
+| | 2 | 30.4 → 25.8 | 31.7 → **26.9** | 36.6 → 32.1 |
+| `interior`, walking | 1 | 30.8 → 26.0 | 33.5 → **27.7** | 39.3 → 35.9 |
+| | 2 | 30.8 → 26.2 | 33.6 → **28.4** | 37.8 → 35.1 |
+| `interior`, Anime | 1 | 33.5 → 27.1 | 34.6 → **28.1** | 39.5 → 33.1 |
+| | 2 | 33.3 → 27.0 | 34.6 → **28.1** | 39.6 → 33.0 |
+| `close` | 1 | 31.5 → 26.5 | 33.2 → **27.6** | 38.2 → 33.4 |
+| | 2 | 31.5 → 26.6 | 33.1 → **27.7** | 38.3 → 33.4 |
+| `close`, turning 6° a second | 1 | 31.5 → 26.7 | 34.1 → **29.3** | 37.9 → 33.7 |
+| | 2 | 31.2 → 26.8 | 33.5 → **29.8** | 37.9 → 33.0 |
+| `close`, turning 60° a second | 1 | 30.2 → 25.2 | 36.5 → **31.9** | 43.5 → 39.0 |
+| | 2 | 30.5 → 25.4 | 36.8 → **32.0** | 40.6 → 40.0 |
+| `close`, Anime | 1 | 34.9 → 28.1 | 36.4 → **29.2** | 41.8 → 34.7 |
+| | 2 | 34.8 → 28.0 | 36.2 → **29.3** | 41.7 → 34.6 |
+
+- **Passes at `close`,** p50: `FoliageDraw` 9.7 → 6.7 and `FoliageShading` 6.4 → 4.5; in Anime 12.4 → 7.9 and 7.2 → 4.6.
+- **The slow Frames that are left** are the shadows': their p95 is 7 ms in the fast turn, as the cached maps scroll, and 1.4 to 4.2 elsewhere.
+- **Outside the forest** nothing changes: `edge` 24.0 → 24.3 p95, walking there 25.2 → 24.9, `meadow` 17.9 → 18.0, one round of 4 s. Its trees are Impostors, which the cull does not place.
+- **The RTX 5090 is unchanged:** 3.85 to 3.89 → 3.85 to 3.86 ms p50 at `close` on High, 3.70 → 3.68 there in Anime on Ultra. On High the p95 varied by up to 1.7 ms between rounds, either way round, with no pass that moved: about one Frame in 20 redraws shadows.
+
+**The same picture.** The tests' tree, still, in the wind and with outlines, drawn by both vertex shaders: no pixel of 102,400 differs by more than 2 of 255 on the RTX 5090, at most 2 do on the integrated GPU. In the game at `close` in still air, screenshots of the two builds of the same TAA phase differ by a mean of 0.06 of 255 in Anime, and two of `main`'s own by 0.09 at least.
+
+**No look change was needed,** so the hull's fade, the sharpening and the contact shadows stay as they were.
+
 ## What is left in the forest
+
+Before the section above, which takes 5 ms off the foliage:
 
 The largest passes at `close`, standing, p50, of a Frame of 31.3 ms: foliage draw 9.7 and shading 6.4, ground draw 2.8 and shading 4.0, TAA 1.6 and its sharpening 0.8, grass 0.7, output 0.7, bloom 0.6, contact shadows 0.5, atmosphere 0.5, sky objects 0.5, present 0.3, shadows 0.3. `interior` has 8.9 and 6.1 for the foliage and is otherwise alike.
 

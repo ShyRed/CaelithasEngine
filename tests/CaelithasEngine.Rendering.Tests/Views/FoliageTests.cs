@@ -28,7 +28,9 @@ public sealed class FoliageTests : IDisposable
     public void Dispose() => _log.Dispose();
 
     // The tree matches its golden still and, at a held moment, in the wind, which moves it; 4x MSAA, the Anime preset and
-    // 4x MSAA under an Atmosphere match theirs; a swaying, multisampled Frame allocates nothing.
+    // 4x MSAA under an Atmosphere match theirs; a swaying, multisampled Frame allocates nothing. The cull places the tree
+    // once for all its vertices; where it has no room left each vertex places itself, and the pictures are the same, but
+    // under MSAA, whose sample masks turn with the depth's last bits.
     [Fact]
     public void A_backlit_tree_in_a_held_wind_matches_its_goldens_still_and_under_MSAA_Anime_and_a_sky_and_allocates_nothing()
     {
@@ -49,6 +51,10 @@ public sealed class FoliageTests : IDisposable
         renderer.Wind = new Wind(frame, new double3(1, 0, 0.3), 14, 0.5f);
         var windy = Shoot(host, folder, "foliage-wind");
         Assert.True(Differing(still, windy) > 200, "The wind moved fewer than 200 pixels of the tree.");
+        AssertPlacedAlike(windy, "foliage-wind-by-vertex");
+        view.ShadingPreset = ShadingPreset.Anime;
+        AssertPlacedAlike(Shoot(host, folder, "foliage-outlined"), "foliage-outlined-by-vertex");
+        view.ShadingPreset = ShadingPreset.Photoreal;
 
         renderer.Settings = renderer.Settings with { Msaa = Msaa.X4 };
         var msaa = Shoot(host, folder, "foliage-msaa");
@@ -84,6 +90,15 @@ public sealed class FoliageTests : IDisposable
             "the Impostor");
         Allocations.AssertNone(host.Client.RunFrame, runs: 10);
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+
+        void AssertPlacedAlike(string placed, string name)
+        {
+            renderer.ViewPass!.PlacementLimit = 0;
+            var differing = Differing(placed, Shoot(host, folder, name));
+            renderer.ViewPass.PlacementLimit = ViewPass.MaxPlacements;
+            TestContext.Current.TestOutputHelper?.WriteLine($"{name}: {differing} pixels differ");
+            Assert.True(differing < 20, $"{name}: {differing} pixels differ from the tree the cull placed.");
+        }
     }
 
     // A branch 30 cm thick on a mesh 10 m across, once 12 m and once 60 m away, against the sky under Anime, and one of

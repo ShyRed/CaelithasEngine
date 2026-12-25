@@ -39,6 +39,14 @@ Every indirect draw in the Views pass is counted: `vkCmdDrawIndexedIndirectCount
 
 The depth target moves attachment → shader-read → attachment between scopes, so depth targets carry `SAMPLED` usage. The visibility bits are one buffer, one bit per pool slot per View, rebuilt zeroed when the pool or the View count grows. A bit can be wrong for one Frame: zero after a rebuild, or stale when a freed slot is reused or a removed View shifts the indices. A zero bit moves the instance to the late draw, and a stale set bit draws it early without an occlusion test. The late phase retests every instance and rewrites its bit, so either costs one Frame's time, never a wrong pixel.
 
+## Placements
+
+The foliage cull works out once, for each Foliage instance it draws as a mesh, what all its vertices share (`PlacedInstance`, `placement.slang`): the turn, scale and origin from the mesh's axes to the View's, the wind on it, and its sphere for the Anime hull, in this Frame and the last. The visible list then names that placement instead of the pool slot (`FlagPlaced`), and a vertex reads it and adds only its own sway. Each vertex used to work all of it out again, up to four times a Frame with the pre-pass's motion and the shading, and twice that under a hull. On an AMD integrated GPU the forest's draws cost nothing but that: with every triangle moved off the screen they took as long. The placements took 5 ms off a Frame there, 6 to 7 under Anime ([results](../plans/nature-results-igpu-savings.md#foliage-placed-once-an-instance)).
+
+- **One path of maths:** `placementOf` serves the cull and the vertex shader. An instance without a placement has its vertices call it: one not flagged as foliage, a cascade's caster, the GPU Scatter's (many, and small), an arrival's (two meshes on one row), and those past the limit. The flag in the visible list alone tells the vertices which it is, not their mesh's kind: an instance flagged as foliage may draw a Static mesh.
+- **The limit** is 32,768 placements a View, 176 bytes each, and never more than the scene's Foliage instances: at most 5.8 MB a View and frame slot, after the cull views' parts of the work buffer. The cull counts down what is left.
+- **The picture** is the same but for rounding: at most 2 of 102,400 pixels of the tests' tree differ by more than 2 of 255 from the vertex's own sums. Under MSAA more do, as a cut-out's sample mask turns with the last bits of its depth.
+
 ## Pyramid
 
 Level 0 is ceil(area/2) of the View's depth, and each level is ceil(parent/2); a texel takes the min of its 2×2 parents, the second row and column clamped to the parent's last. A pixel maps to level m by `p >> (m+1)`. The image is shared by all Views, its base rounded up to powers of two per axis so Vulkan's round-down mips hold every level: about 8 MB at 1440p. `HiZ` is the CPU mirror.
@@ -55,7 +63,7 @@ A CPU Scatter variant is a row of its own (`CpuScatterLayers`, [progressive-cont
 
 ## Tests
 
-CPU properties: the Detail Level and fade pick from 1 m to 1e9 m, the Hi-Z test against a ray-traced oracle, and the dither's per-pixel exclusivity and block coverage (`InstanceCullTests`). GPU (nightly): the cull matches the mirror and leaves out only what the final depth hides; solid walls hide instances and foliage walls do not (`ViewTests`).
+A tree the cull placed draws as one its vertices place, in the wind and with outlines (`FoliageTests`). CPU properties: the Detail Level and fade pick from 1 m to 1e9 m, the Hi-Z test against a ray-traced oracle, and the dither's per-pixel exclusivity and block coverage (`InstanceCullTests`). GPU (nightly): the cull matches the mirror and leaves out only what the final depth hides; solid walls hide instances and foliage walls do not (`ViewTests`).
 
 ## Measured
 

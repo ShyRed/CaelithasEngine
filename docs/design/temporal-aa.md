@@ -24,7 +24,7 @@ Status: built in N2a of the [nature foundation](../plans/nature-foundation.md); 
 
 ## Jitter and motion
 
-`ViewPass.WriteTemporal` gives each View its phase: the last one plus 1, or 0 when the View has no last Frame. The offset in pixels, `TemporalAa.JitterOf`, becomes NDC units, `2 · offset / size`, in `ViewConstants.jitter`; `jittered()` in `instances.slang` adds `jitter · w` to a clip position. The mesh paths add it in `placedWith`, terrain in both branches of `placedTerrain` and the Impostor card in `placedCard`. The last Frame's placement takes this Frame's jitter too, so the difference of the two, the motion, has none, as [depth-prepass.md](depth-prepass.md#motion) requires. An Impostor's per-pixel motion places its points unjittered on both sides for the same reason. Shadow cascades have a jitter of 0.
+`ViewPass.WriteTemporal` gives each View its phase: the last one plus 1, or 0 when the View has no last Frame. The offset in pixels, `TemporalAa.JitterOf`, becomes NDC units, `2 · offset / size`, in `ViewConstants.jitter`; `jittered()` in `instances.slang` adds `jitter · w` to a clip position. The mesh paths add it in `placedBy`, terrain in both branches of `placedTerrain` and the Impostor card in `placedCard`. The last Frame's placement takes this Frame's jitter too, so the difference of the two, the motion, has none, as [depth-prepass.md](depth-prepass.md#motion) requires. An Impostor's per-pixel motion places its points unjittered on both sides for the same reason. Shadow cascades have a jitter of 0.
 
 ## The two passes
 

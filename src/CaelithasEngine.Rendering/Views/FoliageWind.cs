@@ -46,7 +46,7 @@ internal static class FoliageWind
         return (2 * lean * height) + (response * gust * ((1.05f * BranchSway * strength * height) + (Flutter * strength)));
     }
 
-    // windDisplaced: direction unit and horizontal, word (lever, phase, flutter, size) in [0, 1], time in [0, Period).
+    // windPoseOf and windMoved in one: direction unit and horizontal, word (lever, phase, flutter, size) in [0, 1], time in [0, Period).
     public static float3 Displaced(float3 p, float3 n, float4 word, float3 direction, float strength, float gusts, float time, float phase, float response, float height)
     {
         var drive = strength * response;
