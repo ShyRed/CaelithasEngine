@@ -34,7 +34,7 @@ Slice B of the plan, measured on 2026-12-24 after the tables of [nature-results-
 | 16 detail octaves, 5 km | 0.22 | 0.50 |
 | 18 detail octaves, 3 km | 0.16 | 0.30 |
 
-On the roughest that is 1.1 m at up to 1 km, and 9 cm (0.33 pixels) between 57 and 115 m. Pops were not probed there ([#410](https://github.com/ShyRed/CaelithasEngine/issues/410)).
+On the roughest that is 1.1 m at up to 1 km, and 9 cm (0.33 pixels) between 57 and 115 m. Pops were probed later ([#410](https://github.com/ShyRed/CaelithasEngine/issues/410)): under half a pixel on every ground but where the Tile Pool runs short on the roughest ([terrain-detail.md](../design/terrain-detail.md#node-counts-and-pops)).
 
 **Tried and dropped,** so nobody need try them again:
 
