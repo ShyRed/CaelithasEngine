@@ -3,6 +3,7 @@ using System.Runtime.ExceptionServices;
 using CaelithasEngine.Core.Actions;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Assets;
+using CaelithasEngine.Core.Logging;
 using Microsoft.Extensions.Logging;
 
 namespace CaelithasEngine.Core.Hosting;
@@ -30,6 +31,7 @@ public sealed partial class Client : IDisposable
     private readonly ILogger _logger;
     private readonly List<IDeviceEventSource> _sources = [];
     private readonly List<IFrameSystem> _systems = [];
+    private readonly List<string> _systemNames = [];
     private readonly DeviceEventBuffer _events = new();
     private readonly ManualResetEventSlim _idle = new(initialState: true);
     private readonly long _frameLimit;
@@ -104,6 +106,7 @@ public sealed partial class Client : IDisposable
         ArgumentNullException.ThrowIfNull(system);
         ThrowIfRunning("a Frame System");
         _systems.Add(system);
+        _systemNames.Add(RunStep.NameOf(system));
     }
 
     /// <summary>Runs one Frame now on the calling thread, which becomes the main thread for it.</summary>
@@ -167,6 +170,7 @@ public sealed partial class Client : IDisposable
         }
         catch (Exception exception)
         {
+            _game.RunLog.Crash(exception);
             LogFrameFailed(_logger, exception, FramesRun);
             throw;
         }
@@ -181,6 +185,8 @@ public sealed partial class Client : IDisposable
     [HotPath]
     private void RunFrameCore()
     {
+        var step = _game.RunLog.Frame;
+        step.Begin(FramesRun);
         _game.Clock.BeginFrame();
         if (!_assetsLookedUp)
         {
@@ -193,7 +199,9 @@ public sealed partial class Client : IDisposable
         var delta = FramesRun == 0 ? TimeSpan.Zero : time - _lastTime;
         _lastTime = time;
 
+        step.Enter("Scripted Run");
         _game.ScriptedRun.Advance();
+        step.Enter("input");
         _events.Clear();
         for (var i = 0; i < _sources.Count; i++)
         {
@@ -201,11 +209,13 @@ public sealed partial class Client : IDisposable
         }
 
         Input.Update(_events.Events, time);
+        step.Enter("Asset loads");
         _assets?.Apply();
 
         var frame = new FrameContext(_game, Input, FramesRun, time, delta);
         for (var i = 0; i < _systems.Count; i++)
         {
+            step.Enter(_systemNames[i]);
             _systems[i].Frame(in frame);
         }
 

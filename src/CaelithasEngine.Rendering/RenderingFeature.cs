@@ -305,7 +305,7 @@ public sealed partial class RenderingFeature(RenderingOptions? options) : Featur
 
         var hdr = HdrArgument(game.Args);
         var logger = game.Logging.CreateLogger("CaelithasEngine.Rendering");
-        var renderer = new Renderer(game.Platform, game.Assets, chosen, settings, logger, game.Time, game.Generation);
+        var renderer = new Renderer(game.Platform, game.Assets, chosen, settings, logger, game.Time, game.Generation, game.RunLog);
         if (hdr is { } pinned)
         {
             renderer.PinHdr(pinned == CaptureMode.Sdr ? HdrMode.Sdr : HdrMode.Auto, fromCommandLine: true);

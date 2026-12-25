@@ -385,6 +385,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         var preset = graphics.Shading == Shading.Anime ? ShadingPreset.Anime : ShadingPreset.Photoreal;
         renderer.PostEffects = preset.PostEffects;
         var quality = QualityLevel.Of(graphics);
+        _game.RunLog.SetFact("Graphics Quality", $"{graphics.Quality}, {graphics.Shading}");
         var settings = RunSettings.Over(quality.Apply(renderer.Settings));
         if (settings != renderer.Settings)
         {

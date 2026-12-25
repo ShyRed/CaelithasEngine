@@ -151,6 +151,11 @@ public sealed class PresentTests
                 Assert.Equal(lost, renderer.Gpu.IsLost);
                 host.Dispose();
                 Assert.Equal(lost, renderer.Gpu.IsLost);
+
+                // The Run Log says which GPU it was and which call saw the loss.
+                var log = File.ReadAllText(Assert.Single(Directory.GetFiles(cache.Combine("logs"), "*.log")));
+                Assert.Contains($"GPU: {renderer.Gpu.Info.Name}, ", log, StringComparison.Ordinal);
+                Assert.Equal(lost, log.Contains("GPU device lost: seen by vkQueueSubmit2", StringComparison.Ordinal));
             },
             TestContext.Current.CancellationToken,
             TaskCreationOptions.LongRunning,
@@ -184,7 +189,7 @@ public sealed class PresentTests
                 MainWindow = new WindowOptions { Title = title, Size = new(640, 360) },
                 Validation = true,
             });
-    });
+    }, ["--run-log", cache.Combine("logs")]);
 
     // The platform keeps SDL handles to itself; the test finds its window by its unique title.
     private static SdlWindow FindWindow(string title)

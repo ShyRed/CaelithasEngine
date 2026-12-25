@@ -8,6 +8,7 @@ Every design doc, by area, then the indexes of decisions, analyzer rules, plans 
 | [design/architecture.md](design/architecture.md) | Package layers, worlds, memory, time and logging, testing, repo layout, with summaries of the two below |
 | [design/app-host.md](design/app-host.md) | The builder, Features, service wiring, `GameContext`, `TickContext` and `FrameContext`, the Authority and Tick Systems, the client and Frame Systems, `TestHost`, process roles, the core split |
 | [design/scripted-runs.md](design/scripted-runs.md) | Scripted Runs: steps, exit codes, screenshots (SDR by default, `--hdr` for PQ), timing and goldens |
+| [design/run-logs.md](design/run-logs.md) | The log file of every run, Crash Reports, what they hold and leave out, folders and retention, steps and facts, runs that died without a word |
 | [design/threading.md](design/threading.md) | Owner threads, worker schedulers, the Frame and the Tick |
 | [design/api-guidelines.md](design/api-guidelines.md) | Naming, API shape, docs in code, analyzers, errors, versioning |
 | [design/universe.md](design/universe.md) | Rails, Galaxies, Star Systems, Orbital Bodies, Surfaces |

@@ -54,6 +54,15 @@ internal static unsafe class DeviceQuery
         return -1;
     }
 
+    // The driver's name and version as it gives them, such as "NVIDIA 610.47".
+    public static string Driver(PhysicalDevice physical)
+    {
+        var driver = new VkPhysicalDeviceDriverProperties();
+        var properties = new VkPhysicalDeviceProperties2 { Next = &driver };
+        physical.PInvoke.vkGetPhysicalDeviceProperties2.Invoke(physical.Handle, &properties);
+        return $"{Text(driver.DriverName)} {Text(driver.DriverInfo)}".Trim();
+    }
+
     public static string Text(byte* nullTerminated) => Marshal.PtrToStringUTF8((nint)nullTerminated) ?? "";
 
     // The first queue family with graphics and compute that can present to the surface; -1 when none can. The one queue
