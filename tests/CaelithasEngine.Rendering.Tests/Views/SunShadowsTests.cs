@@ -555,7 +555,7 @@ public sealed class SunShadowsTests
     // A cascade that froze waiting for its whole redraw still takes it when what made it stale goes away first (the
     // camera jumps and jumps back; each cascade is visited once a Frame, so none slips through unfrozen), and one dark
     // Frame (no light) keeps what changed under it for a whole redraw. A Frame never recorded, then a dark one, still
-    // redraws whole.
+    // redraws whole. A Shadow Quality that changes on a dark one lays the layers out afresh.
     [Fact]
     public void A_frozen_or_dark_cached_cascade_keeps_what_changed_for_a_whole_redraw()
     {
@@ -606,6 +606,30 @@ public sealed class SunShadowsTests
         Assert.Single(drawn);
         Assert.True(sun.Update(drawn[0]).Full);
         Assert.Equal(1, sun.TakeFullRedraws());
+
+        // The Shadow Quality changes on a dark Frame, amid spread redraws that swapped layers: its maps hold each cascade
+        // in a layer of its own, and the spare one is nobody's.
+        for (var f = 0; f < 60 || sun.LayerOf(1) == 1; f++)
+        {
+            Assert.True(f < 600, "No next version took over.");
+            toLight = Turn(toLight, new double3(1, 0, 0), 0.0014 * Math.PI / 180);
+            Step(sun, view, toLight);
+        }
+
+        foreach (var settings in (ReadOnlySpan<ShadowSettings>)[ShadowSettings.Of(ShadowQuality.Low, software: false), High])
+        {
+            sun.Prepare(settings, view, tanX, tanY, default, anchor: default);
+            sun.Finish();
+            for (var f = 0; f < settings.Cascades; f++)
+            {
+                sun.Prepare(settings, view, tanX, tanY, toLight, anchor: default);
+                sun.Finish();
+                sun.Recorded();
+                var layers = Enumerable.Range(0, settings.Cascades).Select(sun.LayerOf).Append(sun.LayerOf(SunShadows.Next)).ToArray();
+                Assert.All(layers[..^1], layer => Assert.InRange(layer, 0, settings.Layers - 1));
+                Assert.Equal(layers.Length, layers.Distinct().Count());
+            }
+        }
 
         static void Step(SunShadows sun, in CameraView view, double3 toLight)
         {

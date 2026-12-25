@@ -1019,7 +1019,7 @@ public sealed unsafe class ViewTests : IDisposable
                 camera.Position = new UniversePosition(system, start + (step * (10 - Math.Abs((turn % 40) - 20) + 10)));
                 mover.Position = new UniversePosition(zone, new double3(4 + (3 * Math.Cos(turn * 0.3)), 1, -6 + (3 * Math.Sin(turn * 0.3))));
 
-                // About 0.05 degrees every 11 Frames.
+                // About 0.004 degrees a Frame, so 0.05 every 13.
                 renderer.Light = spread > 1 ? light with { Direction = light.Direction + new double3(9e-5 * turn, 0, 0) } : light;
                 var held = views.Sun.LayerOf(layer);
                 host.Client.RunFrame();

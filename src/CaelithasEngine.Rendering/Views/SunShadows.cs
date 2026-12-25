@@ -304,15 +304,7 @@ internal sealed class SunShadows
             (_layerOf[Next], _built, _building) = (_freed, false, -1);
         }
 
-        var length = Math.Sqrt(Dot(toLight, toLight));
-        if (settings.Cascades == 0 || !(length > 0) || !double.IsFinite(length))
-        {
-            _settings = settings;
-            _building = -1;
-            _frozen.AsSpan().Fill(true);
-            return;
-        }
-
+        // Before a Frame without light leaves: the layers a reset lays out must fit the maps the settings ask for.
         if (settings != _settings || camera.Frame != _frame)
         {
             Array.Clear(_cascades);
@@ -332,6 +324,14 @@ internal sealed class SunShadows
 
             // A cached nearest cascade has the first turn.
             _nextFull = settings.StillNear ? 0 : _nextFull;
+        }
+
+        var length = Math.Sqrt(Dot(toLight, toLight));
+        if (settings.Cascades == 0 || !(length > 0) || !double.IsFinite(length))
+        {
+            _building = -1;
+            _frozen.AsSpan().Fill(true);
+            return;
         }
 
         // A Frame prepared but never recorded moved the caches' grids without drawing them: draw them again whole.
@@ -593,7 +593,8 @@ internal sealed class SunShadows
             }
         }
 
-        if (_building >= 0)
+        // Not beside a whole redraw, which another cascade can still ask for (its held depth ran out).
+        if (_building >= 0 && FrameFullRedraws == 0)
         {
             var box = _cascades[Next].Box(size);
             AddRect(Next, box with { Y0 = Math.Max(box.Y0, _nextRow), Y1 = Math.Min(box.Y1, _nextRow + _nextRows) });
