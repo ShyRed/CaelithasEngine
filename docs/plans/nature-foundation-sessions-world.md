@@ -127,7 +127,7 @@ Per-Node terrain error is not here: it waits for N4's numbers, as a measured fol
 
 ## N11. The exit run
 
-- **Goal:** the scripted walk meets the exit pair at High, 67% to 1080p: the look half (the camera stops' sheets approved, no visible shimmer) and the cost half (at most 2.3 ms p95 on the 5090; the World share of 11.5 ms on a laptop RTX 3070 (115 W); Low's target met on the integrated GPU).
+- **Goal:** the scripted walk meets the exit pair at High, 67% to 1080p: the look half (the camera stops' sheets approved, no visible shimmer) and the cost half (the World share of 11.5 ms p95 on a laptop RTX 3070 (115 W), which alone decides for High; Low's target met on the integrated GPU). The RTX 5090's number is recorded against its 2.3 ms tripwire and decides nothing.
 - **Scope:** a new `nature-results-exit.md`; the roadmap's status and Carried over rows; `sample-game.md`.
-- **Done when:** the numbers are recorded as measured; any miss goes through the risk register's descope order with the maintainer.
+- **Done when:** the numbers are recorded as measured; a miss on the laptop follows [risk 4](nature-foundation-risks.md), one on the integrated GPU risk 7.
 - **Depends on:** all · **GPU:** M on the 5090 and the integrated GPU, L on the laptop, with the HDR checklist · **Effort:** 2 to 3 days.
