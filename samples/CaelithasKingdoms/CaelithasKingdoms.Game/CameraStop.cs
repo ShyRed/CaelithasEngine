@@ -6,7 +6,8 @@ namespace CaelithasKingdoms.Game;
 // heading, towards the moonrise), then go Metres ahead along the ground and face Look if set, at MinutesAfterSunrise of
 // the morning. The eye is Height metres above the ground or the sea there, looking Pitch degrees above the horizon.
 internal readonly record struct CameraStop(
-    string Name, double? Azimuth, double Metres, double? Look = null, double Height = CameraStop.EyeHeight, double Pitch = 8)
+    string Name, double? Azimuth, double Metres, double? Look = null, double Height = CameraStop.EyeHeight, double Pitch = 8,
+    int Minutes = CameraStop.MinutesAfterSunrise)
 {
     // A standing player's.
     public const double EyeHeight = 1.7;
@@ -33,7 +34,13 @@ internal readonly record struct CameraStop(
     // the picture's short side, which keeps the sun's glint, 546 km away, off all but its edge.
     public static readonly CameraStop Orbit = new("orbit", 55, 1_470, 101, 400_000, -90);
 
-    public static CameraStop Parse(string value) => value switch
+    // On a body of a --body run, where BodyPlaces finds the place and the heading, coast and orbit too: the middle of a
+    // continent, low land before the steepest mountain front, and most of a hemisphere, near noon so that it is lit.
+    public static readonly CameraStop Inland = new("inland", null, 0);
+    public static readonly CameraStop Belt = new("belt", null, 0);
+    public static readonly CameraStop Globe = new("globe", null, 0, null, 7_000_000, -90, 6 * 60);
+
+    public static CameraStop Parse(string value, bool isOnBody = false) => isOnBody ? ParseOnBody(value) : value switch
     {
         "meadow" => Meadow,
         "edge" => Edge,
@@ -41,6 +48,16 @@ internal readonly record struct CameraStop(
         "close" => Close,
         "coast" => Coast,
         "orbit" => Orbit,
-        _ => throw new ArgumentException($"--stop needs a camera stop, meadow, edge, interior, close, coast or orbit, not '{value}'.", nameof(value)),
+        _ => throw new ArgumentException($"--stop needs a camera stop, meadow, edge, interior, close, coast or orbit, not '{value}'.{(value is "inland" or "belt" or "globe" ? " That one needs --body." : "")}", nameof(value)),
+    };
+
+    private static CameraStop ParseOnBody(string value) => value switch
+    {
+        "coast" => Coast,
+        "inland" => Inland,
+        "belt" => Belt,
+        "orbit" => Orbit,
+        "globe" => Globe,
+        _ => throw new ArgumentException($"With --body, --stop needs coast, inland, belt, orbit or globe, not '{value}'.", nameof(value)),
     };
 }

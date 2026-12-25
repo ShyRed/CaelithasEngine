@@ -13,6 +13,7 @@ using CaelithasEngine.UI;
 using CaelithasEngine.Universe;
 using CaelithasEngine.Universe.Galaxy;
 using CaelithasEngine.Universe.Rails;
+using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasKingdoms.Game;
 
@@ -66,6 +67,10 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
     private readonly GameContext _game;
     private readonly PauseScreen _pause;
+
+    // The body of a --body run and, once Play asked for it, what became of it: made once, and kept for the next Play.
+    private readonly BodyOption? _bodyOption;
+    private GeneratedBody? _generated;
     private DawnWorld? _world;
     private DirectionalLight _menuLight;
     private Wind _menuWind;
@@ -99,8 +104,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private Descent? _descent;
     private Request _request;
 
-    public DawnScene(GameContext game, RunSettings run)
+    public DawnScene(GameContext game, RunSettings run, BodyOption? body)
     {
+        _bodyOption = body;
         _game = game;
         RunSettings = run;
         _pause = new PauseScreen(game, this);
@@ -111,6 +117,12 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
     // Whether the morning is on: from Play until the pause Screen's Main menu.
     public bool IsActive => _world is not null;
+
+    // Whether Play was asked for and the morning is not on yet: for a Frame, or while a --body run's body is made.
+    public bool IsStarting => _request == Request.Play;
+
+    // Whether the ground is a generated body's, for looking only (--body): nothing is placed on it.
+    public bool IsOnBody => _bodyOption is not null;
 
     public DawnWorld? World => _world;
 
@@ -176,15 +188,26 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     // Main menu, from the pause Screen: the next Frame ends the morning and shows the main menu.
     public void RequestMenu() => _request = Request.Menu;
 
-    // Generates the morning and puts the player there. Closes every Screen.
-    private void Start()
+    // Generates the morning and puts the player there. Closes every Screen. False while a --body run's body is still
+    // made: ask again next Frame.
+    private bool TryStart()
     {
         if (IsActive)
         {
-            return;
+            return true;
+        }
+
+        if (_bodyOption is { } option)
+        {
+            _generated ??= new GeneratedBody(_game, option, DawnWorld.Generate(DawnRecipe.Sample).Sky.Radius);
+            if (!_generated.Advance())
+            {
+                return false;
+            }
         }
 
         var world = DawnWorld.Generate(DawnRecipe.Sample);
+        var ground = (ISurface?)_generated?.Ground ?? world.Ground;
         var renderer = _game.Rendering;
         _menuLight = renderer.Light;
         _menuWind = renderer.Wind;
@@ -202,13 +225,14 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         var centre = new UniversePosition(_body, default);
         _atmosphere = renderer.AddAtmosphere(world.Atmosphere, centre);
         // A summer morning's fair-weather cumulus (docs/research/nature-cumulus.md, "Reference Set").
-        _atmosphere.Clouds = recipe.Clouds;
+        // They are made for the ground around the start: far from it they stretch, and mountains reach into them.
+        _atmosphere.Clouds = IsOnBody ? null : recipe.Clouds;
         // The default 8 px error, or less in short windows: selection stops refining above the eye once the projection
         // scale falls below about 50 per pixel of error (docs/design/terrain-rendering.md, "Level of detail and pool
         // size"), so keep it at 60 or more.
         var scale = Math.Max(1, renderer.OutputExtent.Y) / 2.0 / Math.Tan(FieldOfView / 2);
         var pixelError = Math.Min(8, scale / 60);
-        _terrain = renderer.AddTerrain(world.Ground, centre, new TerrainOptions { PoolSlots = 2048, PixelError = pixelError, HighReach = 2 });
+        _terrain = renderer.AddTerrain(ground, centre, new TerrainOptions { PoolSlots = 2048, PixelError = pixelError, HighReach = 2 });
         _terrain.Material = new TerrainMaterial
         {
             Shore = Layer("terrain/brown-mud/brown_mud"),
@@ -224,23 +248,17 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         var moonrise = world.Sky.At(SkyBody.Moon, world.Point, world.Plan.Moonrise);
         _startDirection = world.Point / world.Point.Length();
         _startHeading = Horizontal(world.Point, 0, moonrise.Azimuth);
-        _walker = new GroundCamera(world.Ground, centre, _startDirection, _startHeading) { Pitch = CameraStop.Meadow.Pitch * Degree };
+        _walker = new GroundCamera(ground, centre, _startDirection, _startHeading) { Pitch = CameraStop.Meadow.Pitch * Degree };
         _eyeHeight = CameraStop.Meadow.Height;
         _walker.Camera.VerticalFieldOfView = FieldOfView;
         _ground = _walker.StandHeight;
         _view = renderer.AddView(_walker.Camera);
         ApplyGraphics();
 
-        // One model from the Pack on the ground ahead: the avocado, scaled up to stand 1.2 m tall, its round foot a
-        // little in the ground so it stands on the slope rather than touching it at one point. It joins the renderer
-        // once its mesh is resident (AddModel): scaled up, the fallback cube a checkout without a cooked Pack shows, or
-        // any View shows until the mesh streams in, would stand 20 m tall and shade the meadow (#212).
-        var up = _walker.Direction;
-        var spot = Normalize(up + (_walker.Heading * (ModelDistance / world.Ground.Radius)));
-        var height = world.Ground.Sample(spot).Height - ModelSink;
-        ModelMesh = _game.Assets.Load<Mesh>("props/avocado/avocado.mesh");
-        _modelPosition = new UniversePosition(_body, spot * (world.Ground.Radius + height));
-        _modelRotation = Turn(new double3(0, 1, 0), spot);
+        if (!IsOnBody)
+        {
+            PlaceModel(world);
+        }
 
         var objects = renderer.SkyObjects;
         _menuBrightness = objects.Brightness;
@@ -265,7 +283,28 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         // The Screens read the devices themselves; the morning's Actions come from the on-foot map while it plays.
         _game.Client.Input.Push(KingdomsActions.OnFoot);
         _game.Ui.Close();
+        if (IsOnBody)
+        {
+            GoTo(CameraStop.Coast);
+        }
+
         UpdateSky();
+        return true;
+    }
+
+    // Loads the model and picks its place.
+    private void PlaceModel(DawnWorld world)
+    {
+        // One model from the Pack on the ground ahead: the avocado, scaled up to stand 1.2 m tall, its round foot a
+        // little in the ground so it stands on the slope rather than touching it at one point. It joins the renderer
+        // once its mesh is resident (AddModel): scaled up, the fallback cube a checkout without a cooked Pack shows, or
+        // any View shows until the mesh streams in, would stand 20 m tall and shade the meadow (#212).
+        var up = _walker!.Direction;
+        var spot = Normalize(up + (_walker.Heading * (ModelDistance / world.Ground.Radius)));
+        var height = world.Ground.Sample(spot).Height - ModelSink;
+        ModelMesh = _game.Assets.Load<Mesh>("props/avocado/avocado.mesh");
+        _modelPosition = new UniversePosition(_body, spot * (world.Ground.Radius + height));
+        _modelRotation = Turn(new double3(0, 1, 0), spot);
     }
 
     // Takes the morning out of the renderer.
@@ -306,7 +345,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         _request = Request.None;
         if (request == Request.Play)
         {
-            Start();
+            _request = TryStart() ? Request.None : Request.Play;
         }
         else if (request == Request.Menu)
         {
@@ -367,7 +406,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
         UpdateSky();
         AddModel();
-        if (PressesGrass)
+        if (PressesGrass && !IsOnBody)
         {
             PressGrass(playing && !IsWalkHeld);
         }
@@ -404,6 +443,11 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             MaxEv100 = 15,
             CompensationCurve = graphics.Shading == Shading.Anime ? AnimeExposure : AutoExposure.Landscape.CompensationCurve,
         };
+        if (IsOnBody)
+        {
+            return;
+        }
+
         if (_forest is null || placeForest || !PlacedQuality.PlacesSameForest(quality))
         {
             _forest?.Dispose();
@@ -489,26 +533,48 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     // Camera: a Scripted Run step's, never a measured Frame's.
     public void GoTo(in CameraStop stop)
     {
-        var walker = new GroundCamera(_walker!.Surface, _walker.Centre, _startDirection, _startHeading) { Pitch = stop.Pitch * Degree };
+        var (direction, heading) = _generated?.Places is { } places ? places.Find(stop, _startDirection) : (_startDirection, _startHeading);
+        var walker = new GroundCamera(_walker!.Surface, _walker.Centre, direction, heading) { Pitch = stop.Pitch * Degree };
         _eyeHeight = stop.Height;
         walker.Camera.VerticalFieldOfView = FieldOfView;
         _walker = walker;
         _view!.Camera = walker.Camera;
         _view.Cut();
-        if (stop.Azimuth is { } azimuth)
+        if (IsOnBody)
         {
-            Face(azimuth);
+            Move(0);
         }
-
-        Move(stop.Metres);
-        if (stop.Look is { } look)
+        else
         {
-            Face(look);
+            if (stop.Azimuth is { } azimuth)
+            {
+                Face(azimuth);
+            }
+
+            Move(stop.Metres);
+            if (stop.Look is { } look)
+            {
+                Face(look);
+            }
         }
 
         (_velocity, _turn, _warp, _fraction, _logRate) = (default, default, false, 0, Math.Log(DefaultRate));
-        _now = _world!.Plan.Sunrise.Microseconds + (CameraStop.MinutesAfterSunrise * Minute);
+        _now = Sunrise(direction).Microseconds + (stop.Minutes * Minute);
         UpdateSky();
+    }
+
+    // The morning's sunrise; on a generated body, whose stops lie anywhere, the first one there after the morning's start.
+    private UniverseTime Sunrise(double3 direction)
+    {
+        var world = _world!;
+        if (!IsOnBody)
+        {
+            return world.Plan.Sunrise;
+        }
+
+        return world.Sky.TryFindRise(SkyBody.Sun, direction * world.Sky.Radius, world.Start, 48 * 60 * Minute, out var rise)
+            ? rise
+            : throw new InvalidOperationException("The sun doesn't rise at this stop within two days.");
     }
 
     // Where the player stands, faces and is going, and Universe Time: what a measurement returns to before each segment.
@@ -580,6 +646,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     {
         _forest?.Dispose();
         _forest = null;
+        _generated?.Dispose();
     }
 
     // Universe Time, eased in log-rate towards its target over a second, and paused under a Screen or a held run.
@@ -592,7 +659,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         }
 
         var target = !_warp ? DefaultRate
-            : _world!.Sky.At(SkyBody.Sun, _world.Point, Now).Altitude > TwilightAltitude ? TwilightWarpRate
+            : _world!.Sky.At(SkyBody.Sun, IsOnBody ? _walker!.Direction * _world.Sky.Radius : _world.Point, Now).Altitude > TwilightAltitude ? TwilightWarpRate
             : WarpRate;
         var step = Math.Log(WarpRate / DefaultRate) * seconds;
         _logRate += Math.Clamp(Math.Log(target) - _logRate, -step, step);
@@ -721,7 +788,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     // failed to load leaves it out for good.
     private void AddModel()
     {
-        if (_model is not null || !ModelMesh.IsReady)
+        if (IsOnBody || _model is not null || !ModelMesh.IsReady)
         {
             return;
         }
@@ -750,7 +817,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         }
 
         var model = ModelMesh;
-        return model.HasFailed || (model.IsReady && model.Value.IsResident);
+        return IsOnBody || model.HasFailed || (model.IsReady && model.Value.IsResident);
     }
 
     private static bool Settled(Handle<Texture> texture) => texture.HasFailed || (texture.IsReady && texture.Value.ResidentLevel == 0);
