@@ -11,7 +11,7 @@ Every run of a game writes a log file, and a run that crashes gets a report that
 | Default | On, in every app the host builds, Dedicated Servers included | A crash nobody prepared for is the one that matters |
 | Privacy | The files stay on the computer. Nothing is sent | The player's data is theirs |
 | Folder | `%LOCALAPPDATA%\<Game>\logs`; `$XDG_STATE_HOME/<game>/logs` (`~/.local/state`) on Linux | Logs belong to one machine, so not the roaming folder the settings use |
-| Kept | The newest 10 runs, 8 MiB of log each | Enough to look back; at most about 80 MiB |
+| Kept | The newest 10 runs, and the newest 5 with a Crash Report however many clean ones follow, 8 MiB of log each: **at most about 120 MiB** (`Runs`, `CrashedRuns`, `MaxBytes`) | Playing on must not delete the report of a crash |
 | A crash we see | The report is written at once, on the thread that failed | Its stack and steps are still there |
 | A crash we don't | The next start writes the report | No managed code runs at a fault in a driver |
 | Hot paths | A step is a copy of a name into mapped memory: no allocation, no lock, no system call | Every Frame marks a few dozen |
@@ -54,7 +54,7 @@ game.RunLog.Frame.Detail("streaming the forest");   // what a Frame System is at
 - **Steps** (`RunStep`): the host's (`starting`, `running`, `disposing` and which Feature or service), the Frame's and the Tick's: number, system, detail. The client and the Authority enter each system. Rendering adds the pass it records and the driver call it makes (`vkQueueSubmit2`), which is what a crash inside a driver leaves to read.
 - **Facts** live in the record too. Rendering adds the GPU, its driver and, when the device is lost, the call that saw it. `Core` knows only names and values, so it stays headless.
 - **A crash the engine sees:** an exception out of a Frame, a Tick or `Build()`, or one that no thread catches (`AppDomain.UnhandledException`). The first one writes the report, whatever else fails after it. Exceptions of forgotten tasks are logged as errors; they end nothing.
-- **How a run ended:** its record says running, reported or ended. `EngineApp.Dispose()` deletes it; `Environment.Exit`, Ctrl+C, SIGTERM and a closed console mark it ended. A next start takes over each record it can lock, and warns once for each that is not marked ended.
+- **How a run ended:** its record says running, reported or ended. `EngineApp.Dispose()` deletes it; `Environment.Exit`, Ctrl+C, SIGTERM and a closed console mark it ended. A next start takes over each record it can lock, and warns once for each that is not marked ended. Of two starts at the same moment, the lock lets one take it over; the other leaves it alone. The warning says "did not end normally", never "crashed", since a debugger's stop looks the same.
 
 ## What a Crash Report can't say
 

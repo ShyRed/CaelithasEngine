@@ -88,6 +88,14 @@ public sealed partial class RunLogTests : IDisposable
             Assert.DoesNotContain(_console.Entries, entry => entry.Level >= LogLevel.Warning);
         }
 
+        // Another start that takes the dead run over at the same moment holds its record: this one leaves it alone.
+        using (new FileStream(Assert.Single(Directory.GetFiles(after.Path, "*.run")), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            Build([], folder: after.Path).Dispose();
+            Assert.Empty(Directory.GetFiles(after.Path, "*.crash.txt"));
+            Assert.DoesNotContain(_console.Entries, entry => entry.Level >= LogLevel.Warning);
+        }
+
         Build([], folder: after.Path).Dispose();
         Build([], folder: after.Path).Dispose();
 
@@ -103,15 +111,18 @@ public sealed partial class RunLogTests : IDisposable
     }
 
     [Fact]
-    public void Start_KeepsTheNewestRunsWithinTheirBytesAndNoOtherFileIsTouched()
+    public void Start_KeepsTheNewestRunsAndCrashesWithinTheirBytesAndNoOtherFileIsTouched()
     {
         var notes = _folder.Combine("2020-01-01 my notes.log");
         File.WriteAllText(notes, "mine");
-        File.WriteAllText(_folder.Combine("2020-01-01_10-00-00_1.log"), "old");
-        File.WriteAllText(_folder.Combine("2020-01-01_10-00-00_1.crash.txt"), "old");
-        File.WriteAllText(_folder.Combine("2020-01-02_10-00-00_1.log"), "newer");
+        string[] old = ["2020-01-01_10-00-00_1.log", "2020-01-01_10-00-00_1.crash.txt", "2020-01-03_10-00-00_1.log"];
+        string[] kept = ["2020-01-02_10-00-00_1.log", "2020-01-02_10-00-00_1.crash.txt", "2020-01-04_10-00-00_1.log"];
+        foreach (var name in (string[])[.. old, .. kept])
+        {
+            File.WriteAllText(_folder.Combine(name), "earlier");
+        }
 
-        using (var app = Build([], options: new RunLogOptions { Folder = _folder.Path, Runs = 2, MaxBytes = 40_000 }))
+        using (var app = Build([], options: new RunLogOptions { Folder = _folder.Path, Runs = 2, CrashedRuns = 1, MaxBytes = 40_000 }))
         {
             for (var i = 0; i < 40; i++)
             {
@@ -120,8 +131,9 @@ public sealed partial class RunLogTests : IDisposable
         }
 
         Assert.Equal("mine", File.ReadAllText(notes));
-        Assert.Empty(Directory.GetFiles(_folder.Path, "2020-01-01_*"));
-        var logs = Directory.GetFiles(_folder.Path, "*.log").Where(file => file != notes && !Path.GetFileName(file).StartsWith("2020-01-02_", StringComparison.Ordinal)).ToArray();
+        Assert.All(old, name => Assert.False(File.Exists(_folder.Combine(name)), name));
+        Assert.All(kept, name => Assert.True(File.Exists(_folder.Combine(name)), name));
+        var logs = Directory.GetFiles(_folder.Path, "*.log").Where(file => !Path.GetFileName(file).StartsWith("2020-01-0", StringComparison.Ordinal)).ToArray();
         var all = string.Concat(logs.Select(File.ReadAllText));
         Assert.Equal(4, logs.Length);
         Assert.Contains("Engine: CaelithasEngine ", all, StringComparison.Ordinal);

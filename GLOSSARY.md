@@ -762,7 +762,7 @@ A launch of a game from the command line that performs listed steps (go here, ru
 _Avoid_: smoke test, automation run
 
 **Run Log**:
-The log file one run of a game writes to the player's own folder: its facts (versions, computer, GPU), then what the engine and the game log. The newest ten runs are kept, and nothing is sent.
+The log file one run of a game writes to the player's own folder: its facts (versions, computer, GPU), then what the engine and the game log. The newest ten runs are kept, and the newest five that crashed; nothing is sent.
 _Avoid_: log (alone, when the file is meant), session log (a Session is multiplayer)
 
 **Crash Report**:

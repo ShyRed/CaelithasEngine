@@ -59,13 +59,18 @@ internal sealed class RunLogFolder(string path)
         return [.. stems];
     }
 
-    /// <summary>Deletes the files of all but the newest <paramref name="keep"/> runs, leaving every run that still goes on.</summary>
-    public void Prune(int keep)
+    /// <summary>
+    /// Deletes the files of all but the newest <paramref name="keep"/> runs and the newest <paramref name="keepCrashed"/>
+    /// with a Crash Report, leaving every run that still goes on.
+    /// </summary>
+    public void Prune(int keep, int keepCrashed)
     {
         var runs = Runs();
-        for (var i = 0; i < runs.Count - Math.Max(1, keep); i++)
+        var crashed = 0;
+        for (var i = runs.Count - 1; i >= 0; i--)
         {
-            if (RunRecord.IsHeld(RecordFile(runs[i])))
+            var keptAsCrashed = File.Exists(ReportFile(runs[i])) && crashed++ < keepCrashed;
+            if (keptAsCrashed || runs.Count - i <= Math.Max(1, keep) || RunRecord.IsHeld(RecordFile(runs[i])))
             {
                 continue;
             }

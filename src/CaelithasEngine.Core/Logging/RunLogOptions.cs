@@ -12,8 +12,15 @@ public sealed record RunLogOptions
     /// <summary>The folder for the files, made when missing; <see langword="null"/> (the default) for <see cref="DefaultFolder"/> with the program's name.</summary>
     public string? Folder { get; init; }
 
-    /// <summary>How many runs' files are kept, this one's included; older ones are deleted at the next start. 10 by default.</summary>
+    /// <summary>How many of the newest runs' files are kept, this one's included; older ones are deleted at the next start. 10 by default.</summary>
     public int Runs { get; init; } = 10;
+
+    /// <summary>
+    /// How many of the newest runs with a Crash Report are kept, however many clean runs came after them, so a player who
+    /// plays on does not lose the report. 5 by default. All files together stay within about
+    /// (<see cref="Runs"/> + <see cref="CrashedRuns"/>) × <see cref="MaxBytes"/>.
+    /// </summary>
+    public int CrashedRuns { get; init; } = 5;
 
     /// <summary>The most bytes one run's log takes, 8 MiB by default. A longer log keeps its first quarter and its newest parts.</summary>
     public long MaxBytes { get; init; } = 8L << 20;

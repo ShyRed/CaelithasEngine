@@ -120,8 +120,9 @@ internal static unsafe class CrashReport
         }
 
         var written = Start("What happened");
-        Indent(written, "The game ended without a word, so this report was written by its next start. Either it crashed outside the engine's own");
-        Indent(written, "code, such as in a graphics driver, or something stopped it, or the computer went off.");
+        Indent(written, "The run did not end normally, and left no word why, so this report was written by the next start. Something may have");
+        Indent(written, "stopped it, such as a debugger or a task manager, the computer may have gone off, or it crashed outside the engine's own");
+        Indent(written, "code, such as in a graphics driver.");
         Heading(written, "Where");
         Indent(written, Steps(record));
         Heading(written, "The run");

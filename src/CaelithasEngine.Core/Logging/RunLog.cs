@@ -157,7 +157,7 @@ public sealed unsafe partial class RunLog
                 log.SetFact(name, value);
             }
 
-            folder.Prune(options.Runs);
+            folder.Prune(options.Runs, options.CrashedRuns);
             notice = new Notice(null, deadRuns);
             return log;
         }
@@ -458,7 +458,7 @@ public sealed unsafe partial class RunLog
     [LoggerMessage(4, LogLevel.Warning, "The run of {Run} crashed. What happened is in {Report}")]
     private static partial void LogLastRunCrashed(ILogger logger, string run, string report);
 
-    [LoggerMessage(5, LogLevel.Warning, "The run of {Run} did not end normally: it crashed outside the engine's code, was stopped, or the computer went off. Its last step was {Step}. What is known is in {Report}")]
+    [LoggerMessage(5, LogLevel.Warning, "The run of {Run} did not end normally. Something may have stopped it, such as a debugger or a task manager, the computer may have gone off, or it crashed outside the engine's code. Its last step was {Step}. What is known is in {Report}")]
     private static partial void LogLastRunDied(ILogger logger, string run, string step, string report);
 
     [LoggerMessage(6, LogLevel.Error, "A background task failed and nothing looked at its exception")]
