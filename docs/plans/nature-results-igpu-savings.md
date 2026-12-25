@@ -90,7 +90,9 @@ Measured on 2026-12-25 on 4ea83772 (with everything above) and this change in on
 | `close`, turning | 40.5 / 42.5 / 44.4 / 45.6 | **31.5 / 33.1 / 35.0 / 37.2** | 42.0 → 33.6 |
 | `meadow` | 18.0 / 18.3 / 18.8 / 20.1 | 17.6 / 17.9 / 18.2 / 20.1 | 18.3 → 17.9 |
 
-**The target of 33.3 ms p95 is reached** at every place and motion measured but one that lies on the line: turning at `close`, 33.1 and 33.6. The other cases in the forest have 0.2 to 2.3 ms to spare, so a slower drift or a denser view can still miss it. Faster turns were not measured ([#431](https://github.com/ShyRed/CaelithasEngine/issues/431)), nor Anime's times.
+**In these windows** every row is under 33.3 ms p95 but turning at `close`, on the line at 33.1 and 33.6. **The target is not reached everywhere in the forest:** the full measurement, with 10 s windows and separate launches (`nature-results-igpu-final.md`, [#434](https://github.com/ShyRed/CaelithasEngine/pull/434)), has these over it with this change, worse of two rounds: walking at `interior` 34.6, turning at `close` 33.7 at 6° a second and 35.9 at 60°, and Anime 34.5 at `interior` and 35.7 at `close`. Standing there in Photoreal meets it, at 31.2 and 32.5, and so does everything outside the forest.
+
+**What it costs just after Play,** from the same measurement: the p95 of the first 20 s goes from 22.0 to 24.3 ms and the slowest Frame from 35 to 43 ms to 46 to 47, as the shadows are redrawn while content arrives.
 
 **What it costs the picture,** in still air: brightness within 1% at `interior` and `close`; fewer and larger flecks of sun on trunks and ground, and one bush is less lit. `edge` and `meadow` look the same. In wind the shadows near the camera stand still while leaves and branches move. In clips the picture is as steady or calmer, standing, walking and turning.
 
