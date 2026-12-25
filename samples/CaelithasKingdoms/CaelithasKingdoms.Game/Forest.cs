@@ -58,7 +58,7 @@ internal sealed class Forest : IDisposable
         _ground = ground;
         _centre = centre;
         _quality = quality;
-        _scatter = new ScatterGenerator().Generate(recipe.Scatter(ground.Radius, quality.Density), new GenContext(new GenScratch(0)));
+        _scatter = new ScatterGenerator().Generate(recipe.Scatter(ground.Radius, quality.Density, quality.Mantle), new GenContext(new GenScratch(0)));
         _fields = new GrassFieldGenerator().Generate(recipe.GrassField, new GenContext(new GenScratch(0)));
         _margin = _scatter.WithMargin(_fields.MarginFor(_scatter));
         _treeScale = _scatter.Recipe.Layers[ForestRecipe.TreeLayer].MaxScale;
@@ -158,7 +158,7 @@ internal sealed class Forest : IDisposable
     }
 
     // The CPU layers' variants, layer by layer: each tree species' individuals, interior and edge, stand in for each other, as do the
-    // shrubs, the boulders and the slabs.
+    // shrubs, the boulders and the slabs; then the mantle's young beech and its shrubs.
     private static ScatterVariant[] Variants(ForestRecipe recipe)
     {
         var variants = new List<ScatterVariant>();
@@ -175,6 +175,12 @@ internal sealed class Forest : IDisposable
         foreach (var rock in recipe.Rocks)
         {
             variants.Add(new ScatterVariant(rock.Shape == RockShape.Slab ? 1 : 0, VertexKind.Static));
+        }
+
+        variants.Add(new ScatterVariant(0, VertexKind.Foliage));
+        foreach (var _ in recipe.Shrubs)
+        {
+            variants.Add(new ScatterVariant(0, VertexKind.Foliage));
         }
 
         return [.. variants];
