@@ -9,7 +9,7 @@ How a terrain's Surface Chunks get into the Tile Pool and leave it: which Nodes 
 | Topic | Decision | Why |
 | --- | --- | --- |
 | Streaming | The streamer is the selector's `IDetailGate`: a Node splits only once its four children are resident | What is drawn is always resident, balanced and crack-free; no fallback draws |
-| Out of view | A Node splits only within two of its radii of the view, so levels ramp down around it | Balancing needs same-level neighbours; nothing behind the camera refines |
+| Out of view | A Node splits only within 2.5 of its radii of the view, so levels ramp down around it | Balancing needs same-level neighbours, whose parents lie up to 1.12 radii on: that asks for at least 2.24 radii ([why 2.5](#out-of-view)) |
 | Integration | At most 8 Surface Chunks a Frame, none while the pool's uploads wait for a recorded Frame | Bounded upload per Frame; a skipped Frame never loses data |
 | Eviction | Among Nodes no View touched this Frame or held: the least wanted in any View, its level's reach over its distance, then the least recently used; never a root | Trades far detail for near; split Nodes stay touched, so merging back never shows a hole |
 | Hold | A Node selected but culled, or a resident child of a Node held whole out of view, stays safe one Frame more | A View turning back or a Node at the frustum's edge does not thrash |
@@ -28,6 +28,25 @@ How a terrain's Surface Chunks get into the Tile Pool and leave it: which Nodes 
 **Order (PC1, risk 12).** New wants wait for `EndFrame` because the cap binds at start-up: the laptop held 64 in flight ([nature-results-baseline.md](../plans/nature-results-baseline.md#start-up)). Requested as selection met them, the cap filled with whatever came first, margin Nodes out of view included. Now Nodes in view go first, nearest first. Surface Chunks build on the host's Generation pool in its Ground band, ahead of every Scatter Node and Generator ([progressive-content.md](progressive-content.md)), on as many threads as the pool runs, where they had two of their own.
 
 A request is refused while the pending and touched Nodes would fill the pool. The budget scaling then raises the pixel error until what the Views keep fits. `TerrainStats.PixelError` reports the error in use.
+
+## Out of view
+
+A Node out of view stays whole, but one in view splits only beside four neighbours of its level. So the Nodes around the view must split a little beyond it. How far follows from the levels: with a margin of `m` radii at one level, the next coarser needs `1.12 + m / 2`, as a neighbour's parent has its centre up to 1.12 of its radii away. That closes at 2.24, and Nodes that aren't square need a little more: at 2.4, 4 of 2,100 views were still held back. **The margin is 2.5.**
+
+**Until then it was two,** and in some directions the ground under the eye stayed at level 5 to 16 where 17 was asked, with triangles up to hundreds of metres wide and walls between levels. Turning round freed it. Counted 1.7 m up, for views in any direction, level, up and down:
+
+| Ground, settings | Views | Coarser in view at 2 | At 2.5 | At 3 | Nodes selected, mean: 2 / 2.5 / 3 |
+| --- | --- | --- | --- | --- | --- |
+| The dawn sample's, High | 12,000 | 2,011 | 0 | 0 | 487 / 553 / 553 |
+| 14 octaves from 25 km, 1.5 km high, High | 2,000 | 391 | 0 | 0 | 547 / 631 / 631 |
+| 16 octaves from 25 km, 3 km high, High | 800 | 194 | 45 | 3 | 894 / 1,097 / 1,156 |
+| The same, Low's half grid | 800 | 226 | 76 | 47 | 1,132 / 1,451 / 1,592 |
+
+- **On the roughest ground some Nodes in view stay coarser even so,** never the one under the eye. There the error decides how far a level reaches, not the Node's side.
+- **It wants more slots there:** about 30% more for hills of 60 m every 200 m on the half grid (1,698 to 2,238). A game with such ground raises `TerrainOptions.PoolSlots`, or a full pool coarsens all of it ([terrain-detail.md](terrain-detail.md#node-counts-and-pops)). The sample's ground stays far below its pool.
+- **Letting Nodes near the eye split instead,** with the margin left at 2, does nothing up to one of their radii: the Nodes that hold others back lie farther off.
+
+**It costs the GPU nothing measurable,** as the added Nodes are out of view. Before and after in alternating launches, p95 of the GPU Frame at Low, 1280 × 720, on an AMD integrated GPU (RDNA 2): 28.7 and 28.6 ms standing at the sample's `close`, 27.0 and 26.6 walking from `edge`, and 32.4 and 31.4 turning at `close` at 60 degrees a second (means of two, two and six windows). That was at 3, which selects the same Nodes there as 2.5. High on an RTX 5090, walking from `edge`: 5.2 and 5.1 ms.
 
 ## Eviction
 

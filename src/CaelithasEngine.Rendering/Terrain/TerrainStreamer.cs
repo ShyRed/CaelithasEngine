@@ -40,8 +40,12 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
 {
     private const int NoSlot = -1;
 
-    // How many of its radii from the view a Node out of view may still split.
-    private const double NearRadii = 2;
+    // How many of its radii from the view a Node out of view may still split. A Node splits only beside its neighbours, so
+    // their parents must split first, whose centres lie up to 1.12 of their radii from its own: with a margin of m radii at
+    // one level the next coarser needs 1.12 + m / 2, which only holds for every level from 2.24 on, and a little more as
+    // Nodes aren't squares. With less, the ground under the eye stayed at levels 5 to 16 in some directions; more costs slots
+    // on rough ground (docs/design/terrain-streaming.md, "Out of view").
+    private const double NearRadii = 2.5;
 
     // Added to the priority of a Node out of view, so every one in view within its level's reach is asked for first.
     private const double OutOfView = 2;

@@ -86,7 +86,7 @@ Jumps did not shrink with the step, so they are pops, not morph. A Node splits w
 ¹ Built from a 25 km first wavelength, since the table above does not record its own. At 1080 lines on the full grid it gives 0.59, where that table has 0.92.
 
 - **The half grid's hand-overs stay under half a pixel** on every ground: about 2 to 3 times the full grid's, but for the dawn sample, whose largest is a hill 2.7 km away.
-- **The one jump past a pixel is the pool's.** On the roughest ground the half grid asks for about 2,600 slots, where the full one asks for 1,240. In 2 of the 16 walks the pool ran short on the way, and `TerrainStreamer` then took the deepest level away in one Frame, 3.5 and 2.1 pixels within 10 m of the eye. With 4,096 slots the largest pop there is 0.18. The sample's ground uses 890 slots, so the game does not show it. A game with such ground at `TerrainGrid.Half` needs about 3,000 slots (`TerrainOptions.PoolSlots`, 0.1 MB each; [#424](https://github.com/ShyRed/CaelithasEngine/issues/424)).
+- **The one jump past a pixel is the pool's.** On the roughest ground the half grid asks for about 2,600 slots, where the full one asks for 1,240. In 2 of the 16 walks the pool ran short on the way, and `TerrainStreamer` then took the deepest level away in one Frame, 3.5 and 2.1 pixels within 10 m of the eye. With 4,096 slots the largest pop there is 0.18. The sample's ground uses 890 slots, so the game does not show it. A game with such ground at `TerrainGrid.Half` needed about 3,000 slots, and some 3,500 [calc] since Nodes split farther out of view ([why](terrain-streaming.md#out-of-view)) (`TerrainOptions.PoolSlots`, 0.1 MB each; [#424](https://github.com/ShyRed/CaelithasEngine/issues/424)).
 
 ## GPU
 
