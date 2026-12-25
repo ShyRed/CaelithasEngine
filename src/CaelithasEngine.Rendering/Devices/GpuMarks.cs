@@ -8,7 +8,8 @@ namespace CaelithasEngine.Rendering.Devices;
 /// <para>
 /// Every step, mostly a pass, writes two numbers into memory the CPU can read (<c>VK_AMD_buffer_marker</c>): one when the
 /// GPU's front end reaches its commands, one once it and everything before it is done. The steps between the two are what
-/// the GPU was at. No barrier goes with either, so passes overlap as they did.
+/// the GPU was at. No barrier goes with either. NVIDIA's front end still takes about a microsecond for one, and may hold the
+/// work after it back that long, so there is a pair per pass and none inside one (docs/design/run-logs.md).
 /// </para>
 /// <para>
 /// Nothing is read while the device lives. After a loss Vulkan promises nothing about memory, so <see cref="Describe"/> is

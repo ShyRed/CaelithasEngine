@@ -31,7 +31,7 @@ internal sealed class GpuTrail
 
     private const int StepMask = (1 << StepBits) - 1;
 
-    // The steps with a name of their own: four Views' and more. Those after them count, but read as one.
+    // The steps with a name of their own, far more than a Frame's passes. Those after them count, but read as one.
     private const int MaxNames = 128;
 
     // The most steps one Frame names as unfinished: passes overlap by a few, so more says nothing.

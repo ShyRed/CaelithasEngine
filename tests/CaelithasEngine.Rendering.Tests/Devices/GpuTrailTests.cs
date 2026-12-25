@@ -31,7 +31,7 @@ public sealed class GpuTrailTests
         marks[GpuTrail.Place(GpuMarkQueue.Uploads, 0) + 1] = trail.Leave(GpuMarkQueue.Uploads, 0);
         Assert.Equal(expected, trail.Describe(marks));
 
-        // More steps than have names, such as many Views': the Frame is not finished before its last one is.
+        // More steps than have names: the Frame is not finished before its last one is.
         trail.Begin(GpuMarkQueue.Frame, 0, 13);
         for (var step = 0; step < 300; step++)
         {

@@ -974,7 +974,7 @@ public sealed unsafe partial class Renderer : IDisposable
         EnsureAmbientParts();
         _views ??= new ViewPass(
             Gpu, _meshShaders, _cullShader, _compactShader, _hizShader, _edgeShader, _occlusionShader, _contactShader, _pipelineCache.Handle, SceneTarget, Graph.Resources[SceneTarget.Index].Format, DepthTarget, GBuffer, _content, Streaming, _fallbackMesh, _meshBuffer, _instances, _materials,
-            new ImpostorParts(_impostorShaders, _bakeShader, _resolveShader, _cardMesh, _cache, _generation, _logger)) { Marks = new ViewMarks(Timings, Gpu.Marks) };
+            new ImpostorParts(_impostorShaders, _bakeShader, _resolveShader, _cardMesh, _cache, _generation, _logger)) { Marks = Timings };
         _content.Views.Add(view);
         UpdateScenePasses();
         return view;
