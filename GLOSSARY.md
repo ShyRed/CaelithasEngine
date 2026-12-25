@@ -86,6 +86,10 @@ _Avoid_: tile, sector, zone (a Zone is a simulation volume)
 A recognisable shape of the ground, such as a crater, volcano, canyon, dune field or glacial valley, made by a Stamp or by a Bake process. A game can pin one by name and position.
 _Avoid_: feature (that is a host Feature), POI
 
+**Plate**:
+One of the pieces an Orbital Body's crust is divided into. Large ones carry the continents. Where two close, a **belt** of mountains or an arc of islands rises, and where they part, a ridge or a rift opens. The Bake makes plates first and moves them once, in closed form.
+_Avoid_: tile, cell, region
+
 **Stamp**:
 A Landform placed as a pure function with a finite reach and known height range, such as a crater or a volcano. Stamps smaller than a Body Map cell are evaluated per Node without the Bake; larger ones go into the Bake before erosion. They combine in (age, id) order, so the order they are found in never matters.
 _Avoid_: decal, brush, splat

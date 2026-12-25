@@ -35,8 +35,8 @@ public readonly struct GenContext(GenScratch scratch, CancellationToken cancella
     /// <remarks>
     /// It goes back by itself when the run ends, also when that throws or is cancelled, and a later run gets it: so it never
     /// belongs in the output, and using it afterwards throws. Read
-    /// <see cref="Memory{T}.Span"/> once a chunk, not once a value. Outside a <see cref="GenerationScheduler"/>, as in a test
-    /// or a tool, it is an array of its own. For small spans on the calling thread, <see cref="Scratch"/> is cheaper.
+    /// <see cref="Memory{T}.Span"/> once a chunk, not once a value. Outside a <see cref="GenerationScheduler"/>'s threads, as in
+    /// a test or a tool, it is an array of its own. For small spans on the calling thread, <see cref="Scratch"/> is cheaper.
     /// </remarks>
     /// <typeparam name="T">A value without references.</typeparam>
     /// <example>

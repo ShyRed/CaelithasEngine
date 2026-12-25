@@ -7,9 +7,10 @@
     <ProjectReference Include="../CaelithasEngine.Physics/CaelithasEngine.Physics.csproj" />
   </ItemGroup>
 
-  <!-- The Body Map's tests drive the Bake Regions, which no game sees. -->
+  <!-- The Body Map's tests drive the Bake Regions, which no game sees, and Preview draws single stages of the Bake. -->
   <ItemGroup>
     <InternalsVisibleTo Include="CaelithasEngine.Procedural.Tests" />
+    <InternalsVisibleTo Include="CaelithasEngine.Preview" />
   </ItemGroup>
 
   <ItemGroup>

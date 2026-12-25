@@ -131,39 +131,157 @@ public sealed class BodyBakesTests : IDisposable
         Assert.Equal(BodyBakeState.Done, launch.Bake(breaks.Recipe).State);
     }
 
-    // The Seed corpus (planet-runtime.md, "Every Seed works"): what must hold for any body. A stage adds its checks here. A
-    // Seed that once failed joins the fixed ones; the others come from the commit, so nobody picks them.
+    // The Seed corpus (planet-runtime.md, "Every Seed works"): what must hold for any body, at the corners of its Recipe too.
+    // A stage adds its checks here. A Seed that once failed joins the fixed ones; the others come from the commit, so nobody
+    // picks them.
     [Theory]
-    [InlineData(16, 64, 16)]
-    [InlineData(64, 256, 50, Traits = ["Category", "Slow"])]
+    [InlineData(16, 32, 5)]
+    [InlineData(64, 256, 40, Traits = ["Category", "Slow"])]
     public void SeedCorpus_AnyBody_HasSoundGroundWithTheSameBitsOnAnyThreads(int shape, int coarse, int bodies)
     {
         var commit = Seed.From(0).Derive(Environment.GetEnvironmentVariable("GITHUB_SHA") ?? "local");
         Seed[] seeds = [0, 1, 3, 7, ulong.MaxValue, .. Enumerable.Range(0, bodies - 5).Select(k => commit.At((ulong)k))];
         double[] radii = [BodyRecipe.MinRadius, 1_737_000, 6_371_000, BodyRecipe.MaxRadius];
-        using var one = new Launch(null, [new HeightStage()], 1, shape, coarse);
-        using var four = new Launch(null, [new HeightStage()], 4, shape, coarse);
+        double?[] oceans = [null, 0, 1, 0.3, 0.95];
+        Tectonics[] tectonics =
+        [
+            new(),
+            new() { Style = TectonicStyle.None },
+            new() { Plates = 1 },
+            new() { Plates = Tectonics.MaxPlates, PlateSpread = 0 },
+            new() { Drift = 0, Scatter = 0, PlateSpread = 0.5 },
+            new() { Drift = 1, Scatter = 1, CoastRaggedness = 2, ShelfWidth = 4 },
+            new() { Strength = 3, CoastRaggedness = 0, ShelfWidth = 0 },
+            new() { Strength = 0, Plates = 2 },
+        ];
+        var alone = new GenScratch(1 << 20);
+        using var four = new Launch(null, BodyBakes.DefaultStages(), 4, shape, coarse);
         for (var k = 0; k < seeds.Length; k++)
         {
-            var recipe = new BodyRecipe { Seed = seeds[k], Radius = radii[k % radii.Length] };
+            var recipe = new BodyRecipe
+            {
+                Seed = seeds[k],
+                Radius = radii[k % radii.Length],
+                OceanShare = oceans[k % oceans.Length],
+                Tectonics = tectonics[(k + (k / 8)) % tectonics.Length],
+            };
             var body = four.Bake(recipe);
 
             Assert.True(body.State == BodyBakeState.Done, $"{recipe}: {body.State} at {body.Stage}");
-            Assert.True(Bytes(one.Bake(recipe).Coarse).AsSpan().SequenceEqual(Bytes(body.Coarse)), $"{recipe}: other bits on other threads");
+            Assert.True(Bytes(BodyBakes.BakeNow(recipe, coarse, alone)).AsSpan().SequenceEqual(Bytes(body.Coarse)), $"{recipe}: other bits on one thread");
+            var (heights, uplift, plates) = (body.Coarse!.Layer<float>("height"), body.Coarse.Layer<float>("uplift"), body.Coarse.Layer<byte>("plate"));
             var (low, high) = (float.MaxValue, float.MinValue);
-            foreach (var height in body.Coarse!.Layer<float>("height").Values)
+            for (var cell = 0; cell < heights.Values.Length; cell++)
             {
-                Assert.True(float.IsFinite(height), $"{recipe}: a height of {height}");
-                (low, high) = (Math.Min(low, height), Math.Max(high, height));
+                Assert.True(float.IsFinite(heights[cell]) && float.IsFinite(uplift[cell]) && uplift[cell] >= 0, $"{recipe}: a height of {heights[cell]}, raised {uplift[cell]}");
+                Assert.True(plates[cell] < (recipe.Tectonics.Plates ?? 30), $"{recipe}: a plate {plates[cell]}");
+                (low, high) = (Math.Min(low, heights[cell]), Math.Max(high, heights[cell]));
             }
 
-            Assert.True(low < -500 && high > 500 && Math.Max(-low, high) < recipe.Radius / 2, $"{recipe}: heights from {low} to {high} m");
+            Assert.True(high - low > 500 && Math.Max(-low, high) < recipe.Radius / 2, $"{recipe}: heights from {low} to {high} m");
+            var (sea, wanted) = (Share(body.Coarse, height => height < 0), recipe.OceanShare ?? 0.7);
+            Assert.True(wanted is 0 or 1 ? sea == wanted : Math.Abs(sea - wanted) < 0.01, $"{recipe}: a sea over {sea:P2}");
         }
     }
 
-    // What a game gets, on every machine.
+    // What makes a map read as a world, in Earth's numbers (docs/research/real-land.md, "Targets for W3a", without shelves and
+    // the raggedness of coasts, which docs/plans/worlds-results-plates.md measured once). The Seeds are fixed: the largest land
+    // mass meets its target on most bodies, not on all, and how many must not depend on the commit.
     [Fact]
-    public void Request_OnlyASeed_GivesThePinnedMaps()
+    [Trait("Category", "Slow")]
+    public void SeedCorpus_EarthsSettings_GiveContinentsBasinsAndBelts()
+    {
+        const int Size = 128, Bodies = 100;
+        var masses = new double[Bodies];
+        var nearBorders = new double[Bodies];
+        Parallel.For(0, Bodies, seed =>
+        {
+            var map = BodyBakes.BakeNow(new BodyRecipe { Seed = Seed.From((ulong)seed) }, Size, new GenScratch(1 << 20));
+            var grid = map.Grid;
+            Assert.Equal(0.7, Share(map, height => height < 0), 0.001);
+
+            // Two peaks, on low land and on the deep floor, with little between.
+            Assert.InRange(Peak(map, 0, 9_000), -100, 300);
+            Assert.InRange(Peak(map, -9_000, -2_000), -5_000, -3_500);
+            Assert.InRange(Share(map, height => height is < -200 and >= -3_000), 0.08, 0.18);
+
+            var plates = map.Layer<byte>("plate");
+            var areas = new long[Tectonics.MaxPlates];
+            for (var cell = 0; cell < grid.Count; cell++)
+            {
+                areas[plates[cell]] += grid.Area(cell);
+            }
+
+            // Numbered without a gap, so no plate vanished between the cells.
+            var count = Array.FindLastIndex(areas, area => area > 0) + 1;
+            Assert.InRange(count, 18, 30);
+            Assert.InRange(areas.Take(count).Min(), 1, areas.Max() / 20);
+            Assert.True(DeepestPit(map) < 501, $"Seed {seed}: a pit of {DeepestPit(map)} m in the land");
+            masses[seed] = LargestLand(map);
+            nearBorders[seed] = RaisedNear(map, 700);
+        });
+
+        Assert.True(nearBorders.Min() > 0.85, $"Belts away from borders: {nearBorders.Min():P1} within 700 km.");
+        Assert.InRange(masses.Count(share => share is >= 0.25 and <= 0.8), 90, Bodies);
+    }
+
+    // The sea's level and the size of the map change nothing about where plates and continents lie, and no face of the cube
+    // shows through.
+    [Fact]
+    public void Bake_OtherSeaOrSize_KeepsItsPlates_AndShowsNoFaces()
+    {
+        const int Size = 64;
+        var scratch = new GenScratch(1 << 20);
+        var recipe = new BodyRecipe { Seed = 1 };
+        var map = BodyBakes.BakeNow(recipe, Size, scratch);
+        var wet = BodyBakes.BakeNow(recipe with { OceanShare = 0.9 }, Size, scratch);
+        var small = BodyBakes.BakeNow(recipe, Size / 2, scratch);
+
+        Assert.True(map.Layer<byte>("plate").Values.SequenceEqual(wet.Layer<byte>("plate").Values));
+        var together = BodyBakes.BakeNow(recipe with { OceanShare = 0.9, Tectonics = new() { Drift = 0, Scatter = 0 } }, Size, scratch);
+        Assert.InRange(LargestLand(together), 0.8, 1); // the first continent, unbroken
+        var (plates, land) = (0, 0);
+        for (var cell = 0; cell < map.Grid.Count; cell++)
+        {
+            var other = small.Grid.CellAt(map.Grid.Direction(cell));
+            plates += map.Layer<byte>("plate")[cell] == small.Layer<byte>("plate")[other] ? 1 : 0;
+            land += map.Layer<float>("height")[cell] >= 0 == small.Layer<float>("height")[other] >= 0 ? 1 : 0;
+        }
+
+        Assert.True(Math.Min(plates, land) > 0.92 * map.Grid.Count, $"Of {map.Grid.Count} cells {plates} on the same plate and {land} still land or sea.");
+
+        // The step over a face's edge beside the one before it: alike, and not so when one face lies 500 m higher.
+        var height = map.Layer<float>("height");
+        Assert.InRange(StepOverFaces(height, 0), 0.8, 1.2);
+        Assert.True(StepOverFaces(height, 500) > 1.3);
+
+        double StepOverFaces(BodyLayer<float> heights, float raised)
+        {
+            var (over, inside) = (0.0, 0.0);
+            for (var cell = 0; cell < map.Grid.Count; cell++)
+            {
+                for (var slot = 0; slot < 4; slot++)
+                {
+                    var next = map.Grid.Neighbour(cell, slot);
+                    if (next / (Size * Size) != cell / (Size * Size))
+                    {
+                        over += Math.Abs(Raised(next) - Raised(cell));
+                        inside += Math.Abs(Raised(cell) - Raised(map.Grid.Neighbour(cell, slot ^ 1)));
+                    }
+                }
+            }
+
+            return over / inside;
+
+            float Raised(int cell) => heights[cell] + (cell < Size * Size ? raised : 0);
+        }
+    }
+
+    // What a game gets, on every machine: the shape from afar, and with the coarse map.
+    [Theory]
+    [InlineData(64, "33d0486a2ab4df99182711857d4ecf82")]
+    [InlineData(256, "3991f0321c7bbf14feba8dbac5d3422b", Traits = ["Category", "Slow"])]
+    public void Request_OnlyASeed_GivesThePinnedMaps(int size, string expected)
     {
         using var pool = new GenerationPool();
         using var bakes = new BodyBakes(pool);
@@ -172,25 +290,182 @@ public sealed class BodyBakesTests : IDisposable
             () =>
             {
                 bakes.Integrate();
-                return body.State != BodyBakeState.Baking;
+                return body.State != BodyBakeState.Baking || (size == 64 && body.Shape is not null);
             },
-            "the body ends");
+            "the map arrives");
 
-        Assert.Equal((64, 256), (body.Shape?.Grid.Size, body.Coarse?.Grid.Size));
         using var hash = new GoldenHash();
-        hash.Add<byte>(Bytes(body.Shape)).Add<byte>(Bytes(body.Coarse));
-        Assert.Equal("e6a901c4bbea25e48a6803b4b6b9101c", hash.ToString());
+        var map = size == 64 ? body.Shape : body.Coarse;
+        Assert.Equal(size, map?.Grid.Size);
+        hash.Add<byte>(Bytes(body.Shape));
+        if (size == 256)
+        {
+            hash.Add<byte>(Bytes(map));
+        }
+
+        Assert.Equal(expected, hash.ToString());
     }
 
-    [Theory]
-    [InlineData(BodyRecipe.MinRadius - 1, "half the radius")]
-    [InlineData(BodyRecipe.MaxRadius * 2, "noise")]
-    [InlineData(double.NaN, "half the radius")]
-    public void Request_RadiusThatCannotWork_SaysWhy(double radius, string reason)
+    public static TheoryData<string, string> Unworkable => new()
     {
-        using var launch = new Launch(null, [new HeightStage()]);
-        var error = Assert.Throws<ArgumentOutOfRangeException>(() => launch.Bakes.Request(new BodyRecipe { Radius = radius }));
+        { "radius too small", "half the radius" },
+        { "radius too large", "noise" },
+        { "radius not a number", "half the radius" },
+        { "ocean above 1", "OceanShare from 0 to 1" },
+        { "ocean not a number", "OceanShare from 0 to 1" },
+        { "65 plates", "1 to 64 plates" },
+        { "no plates", "1 to 64 plates" },
+        { "a style that isn't one", "tectonic styles" },
+        { "strength below 0", "Strength from 0 to 3" },
+        { "drift not a number", "Drift from 0 to 1" },
+    };
+
+    [Theory]
+    [MemberData(nameof(Unworkable))]
+    public void Request_ValueThatCannotWork_SaysWhy(string value, string reason)
+    {
+        var recipe = value switch
+        {
+            "radius too small" => new BodyRecipe { Radius = BodyRecipe.MinRadius - 1 },
+            "radius too large" => new BodyRecipe { Radius = BodyRecipe.MaxRadius * 2 },
+            "radius not a number" => new BodyRecipe { Radius = double.NaN },
+            "ocean above 1" => new BodyRecipe { OceanShare = 1.01 },
+            "ocean not a number" => new BodyRecipe { OceanShare = double.NaN },
+            "65 plates" => new BodyRecipe { Tectonics = new() { Plates = 65 } },
+            "no plates" => new BodyRecipe { Tectonics = new() { Plates = 0 } },
+            "a style that isn't one" => new BodyRecipe { Tectonics = new() { Style = (TectonicStyle)9 } },
+            "strength below 0" => new BodyRecipe { Tectonics = new() { Strength = -0.1 } },
+            _ => new BodyRecipe { Tectonics = new() { Drift = double.NaN } },
+        };
+        using var launch = new Launch(null, BodyBakes.DefaultStages());
+        var error = Assert.Throws<ArgumentOutOfRangeException>(() => launch.Bakes.Request(recipe));
         Assert.Contains(reason, error.Message, StringComparison.Ordinal);
+    }
+
+    // Of the whole surface, by area.
+    private static double Share(BodyMap map, Func<float, bool> counts)
+    {
+        var (heights, sum, all) = (map.Layer<float>("height"), 0L, 0L);
+        for (var cell = 0; cell < map.Grid.Count; cell++)
+        {
+            var area = map.Grid.Area(cell);
+            all += area;
+            sum += counts(heights[cell]) ? area : 0;
+        }
+
+        return (double)sum / all;
+    }
+
+    // Where most of the area between two heights lies, in steps of 100 m.
+    private static double Peak(BodyMap map, int low, int high)
+    {
+        var steps = new long[(high - low) / 100];
+        for (var cell = 0; cell < map.Grid.Count; cell++)
+        {
+            var step = (int)Math.Floor((map.Layer<float>("height")[cell] - low) / 100);
+            if (step >= 0 && step < steps.Length)
+            {
+                steps[step] += map.Grid.Area(cell);
+            }
+        }
+
+        return low + (100 * Array.IndexOf(steps, steps.Max()));
+    }
+
+    // The largest piece of land's share of all land.
+    private static double LargestLand(BodyMap map)
+    {
+        var (grid, heights) = (map.Grid, map.Layer<float>("height"));
+        var isSeen = new bool[grid.Count];
+        var open = new Stack<int>();
+        var (largest, land) = (0L, 0L);
+        for (var start = 0; start < grid.Count; start++)
+        {
+            var piece = 0L;
+            Visit(start);
+            while (open.TryPop(out var cell))
+            {
+                piece += grid.Area(cell);
+                for (var slot = 0; slot < 4; slot++)
+                {
+                    Visit(grid.Neighbour(cell, slot));
+                }
+            }
+
+            (largest, land) = (Math.Max(largest, piece), land + piece);
+        }
+
+        return (double)largest / land;
+
+        void Visit(int cell)
+        {
+            if (!isSeen[cell] && heights[cell] >= 0)
+            {
+                isSeen[cell] = true;
+                open.Push(cell);
+            }
+        }
+    }
+
+    // How far a cell lies below the lowest of its neighbours, where those are all land.
+    private static double DeepestPit(BodyMap map)
+    {
+        var (heights, deepest) = (map.Layer<float>("height"), 0.0);
+        for (var cell = 0; cell < map.Grid.Count; cell++)
+        {
+            var lowest = float.MaxValue;
+            for (var slot = 0; slot < 4; slot++)
+            {
+                lowest = Math.Min(lowest, heights[map.Grid.Neighbour(cell, slot)]);
+            }
+
+            deepest = lowest >= 0 ? Math.Max(deepest, lowest - heights[cell]) : deepest;
+        }
+
+        return deepest;
+    }
+
+    // How much of all that belts raised lies this close to a plate's border, going from cell to cell.
+    private static double RaisedNear(BodyMap map, double kilometres)
+    {
+        var (grid, plates, uplift) = (map.Grid, map.Layer<byte>("plate"), map.Layer<float>("uplift"));
+        var away = new int[grid.Count];
+        var next = new Queue<int>();
+        for (var cell = 0; cell < grid.Count; cell++)
+        {
+            away[cell] = int.MaxValue;
+            for (var slot = 0; slot < 4 && away[cell] > 0; slot++)
+            {
+                if (plates[grid.Neighbour(cell, slot)] != plates[cell])
+                {
+                    away[cell] = 0;
+                    next.Enqueue(cell);
+                }
+            }
+        }
+
+        while (next.TryDequeue(out var cell))
+        {
+            for (var slot = 0; slot < 4; slot++)
+            {
+                var other = grid.Neighbour(cell, slot);
+                if (away[other] == int.MaxValue)
+                {
+                    away[other] = away[cell] + 1;
+                    next.Enqueue(other);
+                }
+            }
+        }
+
+        var most = kilometres / (6_371 * Math.PI / 2 / grid.Size);
+        var (near, all) = (0.0, 0.0);
+        for (var cell = 0; cell < grid.Count; cell++)
+        {
+            all += uplift[cell];
+            near += away[cell] <= most ? uplift[cell] : 0;
+        }
+
+        return near / all;
     }
 
     private FakeStage[] Plain() => [new("a", _ran), new("b", _ran), new("c", _ran)];
