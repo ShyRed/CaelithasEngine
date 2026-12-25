@@ -58,7 +58,10 @@ internal sealed unsafe partial class AtmospherePass
         var basis = _shadowBasis[first];
         var body = _bodyOf[first];
         var atmosphere = _content.Atmospheres[body];
-        var side = Math.Clamp(CloudShadowTexels / 8 * 8, 8, CloudShadowSide);
+        // The flat layer's map reaches as far with a quarter of the side: a sixteenth of the texels to trace.
+        var flat = DrawsFlat;
+        var texel = flat ? FlatShadowTexel : ShadowTexel;
+        var side = Math.Clamp(Math.Min(CloudShadowTexels, flat ? CloudShadowSide / 4 : CloudShadowSide) / 8 * 8, 8, CloudShadowSide);
 
         // The light in the noise's axes, its up part clamped and the whole turned unit again.
         var lights = _lights[first];
@@ -71,20 +74,20 @@ internal sealed unsafe partial class AtmospherePass
         // the base, as a player on the ground does, and at the base from above it, where the ground it sees lies under it.
         // The terrain's height under a raised camera is a follow-up.
         var below = layerBase - Math.Clamp(basis.Altitude, 0, layerBase);
-        var originU = (long)Math.Floor((basis.U + (light.X / light.Z * below)) / ShadowTexel) - (side / 2);
-        var originV = (long)Math.Floor((basis.V + (light.Y / light.Z * below)) / ShadowTexel) - (side / 2);
+        var originU = (long)Math.Floor((basis.U + (light.X / light.Z * below)) / texel) - (side / 2);
+        var originV = (long)Math.Floor((basis.V + (light.Y / light.Z * below)) / texel) - (side / 2);
 
         var last = _shadowWindow;
         var dx = originU - last.OriginU;
         var dy = originV - last.OriginV;
         var fresh = !last.Valid || last.Body != body || last.Atmosphere != atmosphere || last.DescVersion != atmosphere.Version ||
-            last.CloudsVersion != atmosphere.CloudsVersion || last.Side != side || _anchored[body] == _cloudFrame ||
+            last.CloudsVersion != atmosphere.CloudsVersion || last.Side != side || last.Flat != flat || _anchored[body] == _cloudFrame ||
             Dot(light, last.Light) < (CloudsEveryPixel ? 1 - 1e-12 : LightTurn) || Math.Abs(dx) >= side / 2 || Math.Abs(dy) >= side / 2;
 
-        var tileTexels = (int)(WeatherTile / ShadowTexel);
+        var tileTexels = (int)(WeatherTile / texel);
         var ring = new int4(side, (int)Modulo(originU, side), (int)Modulo(originV, side), 0);
         var tile = new int4((int)Modulo(originU, tileTexels), (int)Modulo(originV, tileTexels), tileTexels, 0);
-        var lightRow = Narrow(light, ShadowTexel);
+        var lightRow = Narrow(light, texel);
         var medium = new float4(record.Medium.X, 0, 0, 0);
         if (fresh)
         {
@@ -93,10 +96,11 @@ internal sealed unsafe partial class AtmospherePass
         else
         {
             // One texel of each 8 x 8 block, all 64 in 64 Frames: across by the bit-reversed index, down by it turned
-            // per row, so each row's pass spreads over the block. Goldens skip it, so a still is the same on any Frame.
-            if (!CloudsEveryPixel)
+            // per row, so each row's pass spreads over the block. Goldens skip it, so a still is the same on any Frame. The
+            // flat layer takes one Frame in four.
+            if (!CloudsEveryPixel && (!flat || (_cloudFrame & 3) == 0))
             {
-                var k = (int)(_cloudFrame & 63);
+                var k = (int)((flat ? _cloudFrame >> 2 : _cloudFrame) & 63);
                 var at = new int2(Reversed3((k & 7) ^ (k >> 3)), Reversed3(k >> 3));
                 _jobs[_jobCount++] = new ShadowJob(new int4(0, 0, side / 8, side / 8), new int4(8, at.X, at.Y, 0), ring, tile, lightRow, record.Layer, medium);
             }
@@ -124,7 +128,7 @@ internal sealed unsafe partial class AtmospherePass
             _gpu.Allocator.FlushAllocation(_shadowJobs.Memory, (Brutal.ByteSize)(slot * MostShadowJobs * sizeof(ShadowJob)), (Brutal.ByteSize)(_jobCount * sizeof(ShadowJob))),
             "vmaFlushAllocation");
         _shadowWindow = new ShadowWindow(
-            true, originU, originV, fresh ? light : last.Light, body, atmosphere, atmosphere.Version, atmosphere.CloudsVersion, side);
+            true, originU, originV, fresh ? light : last.Light, body, atmosphere, atmosphere.Version, atmosphere.CloudsVersion, side, flat);
 
         // Each View's rows: a point p (view axes, from its camera) is at the camera's place in the noise plus p along the
         // noise's axes, in texels from the window's origin; its altitude is the camera's plus p up, less the body's curve.
@@ -143,15 +147,15 @@ internal sealed unsafe partial class AtmospherePass
             var east = camera.Direction(FrameTransform.Identity, at.East);
             var north = camera.Direction(FrameTransform.Identity, at.North);
             var up = camera.Direction(FrameTransform.Identity, at.Up);
-            var scale = (float)(1 / ShadowTexel);
+            var scale = (float)(1 / texel);
             var shown = _cloudRecords[v].Medium.W;
             _shadowRows[v] = new CloudShadowRows
             {
-                Cloud0 = new float4(east * scale, (float)((at.U - (originU * ShadowTexel)) / ShadowTexel)),
-                Cloud1 = new float4(north * scale, (float)((at.V - (originV * ShadowTexel)) / ShadowTexel)),
+                Cloud0 = new float4(east * scale, (float)((at.U - (originU * texel)) / texel)),
+                Cloud1 = new float4(north * scale, (float)((at.V - (originV * texel)) / texel)),
                 Cloud2 = new float4(up, (float)at.Altitude),
                 Info = new float4(side, ring.Y, ring.Z, (float)(0.5 / at.Radius)),
-                Sun = new float4((float)(light.X / light.Z / ShadowTexel), (float)(light.Y / light.Z / ShadowTexel), record.Layer.X, (float)(1 / light.Z)),
+                Sun = new float4((float)(light.X / light.Z / texel), (float)(light.Y / light.Z / texel), record.Layer.X, (float)(1 / light.Z)),
                 Fade = _moonCasts ? new float4((float)keep, (float)((1 - keep) * dimmed), 0, shown) : new float4((float)keep, 0, 1, shown),
                 SunThrough = _sunThrough.Address + (ulong)(v * sizeof(float)),
             };
@@ -231,7 +235,7 @@ internal sealed unsafe partial class AtmospherePass
 
     // Where the shadow map's window was last Frame, and what its texels were traced for.
     private readonly record struct ShadowWindow(
-        bool Valid, long OriginU, long OriginV, double3 Light, int Body, AtmosphereInstance? Atmosphere, int DescVersion, int CloudsVersion, int Side);
+        bool Valid, long OriginU, long OriginV, double3 Light, int Body, AtmosphereInstance? Atmosphere, int DescVersion, int CloudsVersion, int Side, bool Flat);
 
     // A View's camera in the noise's axes this Frame: its place along them, never wrapped, the axes and up in its camera
     // frame, its altitude and the body's radius.

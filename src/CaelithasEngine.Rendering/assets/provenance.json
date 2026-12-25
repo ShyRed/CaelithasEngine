@@ -54,6 +54,24 @@
       "modified": false
     },
     {
+      "path": "engine/shaders/clouds-common.slang",
+      "kind": "shader",
+      "title": "Helpers the volumetric and the flat cloud layer share",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "notes": "Moved out of clouds.slang; the same published sources. No code copied.",
+      "modified": false
+    },
+    {
+      "path": "engine/shaders/clouds-flat.slang",
+      "kind": "shader",
+      "title": "Flat cloud layer march and light",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "notes": "Written from published descriptions: relief mapping (GPU Gems 3, chapter 18) and a cloud as a least and a greatest height a column (Nubis³'s envelope). No code copied.",
+      "modified": false
+    },
+    {
       "path": "engine/shaders/clouds-noise.slang",
       "kind": "shader",
       "title": "Cloud noise volume bake shader",

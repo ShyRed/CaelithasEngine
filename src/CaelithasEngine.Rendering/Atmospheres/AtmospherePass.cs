@@ -351,6 +351,7 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
         _preparedViews = views.Count;
         PickCaster(views.Count);
         EnsureCloudTiles(views.Count);
+        EnsureFlatField();
     }
 
     // The altitude whose sun and moon light the surfaces of a View: the camera's while it is near them, sinking to the ground
@@ -666,6 +667,7 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
         var commands = pass.Commands;
         var size = pass.Images.Size(_scene);
         var ring = _rings[pass.Slot];
+        RecordFlatClouds(commands, pass.Slot, ring.Address);
         var color = new VkRenderingAttachmentInfo
         {
             ImageView = pass.Images.View(_scene),

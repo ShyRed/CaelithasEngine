@@ -51,6 +51,9 @@ Unreal's cvar defaults (`r.VolumetricCloud.ShadowMap.MaxResolution` 2,048, `RayS
 - **Unity HDRP Cloud Layer** [V]: one or two flat layers from an RGBA cloud map, wind by uniform distortion or a flow map, an optional 2D self-shadow march baked to a texture when parameters change, and Cast Shadows, which bakes a shadow texture used as the sun's light cookie (multiplier, tint, resolution, size). The clearest shipped low-cost pattern: the same 2D texture draws the sky and shadows the ground. No cost given.
 - **Horizon Zero Dawn** [V, Nubis 2017]: low clouds volumetric, cirrus a 2D texture lookup.
 - **Red Dead Redemption 2** [V]: the clouds' own weather input is a top-down 2D map (512² R16G16, two layers over the world), so a flat source for shadows is the same kind of texture.
+- **How HDRP lights its flat layer** [V, read in its source, 2026-12-25]: the baked march starts inside a slab at the cloud map's opacity, walks at most 500 units towards the sun in 6 steps by default (2 to 32), sums a density where a point lies in a band around the slab's middle whose width is the map's value there, and takes Beer's law through two scattering octaves of a two-lobe phase (0.7 forward, 0.3 back). So the shipped flat layer already treats its 2D map as a thickness, a height field, for the light; only the view ray still meets it as one shell.
+- **Marching a height field per pixel** [V, GPU Gems 3, chapter 18, Policarpo and Oliveira 2007]: relief mapping walks the view ray through a height field in a short linear search, then halves the last step; steps that are too long miss thin structures, and a relaxed cone map needs 15 steps and 6 halvings.
+- **Two heights a column is a shipped cloud model** [S, notes on the Nubis³ slides (Schneider 2023, slide 20), not read at the slides]: Guerrilla's "envelope" holds clouds as 2D fields of least height, greatest height and type, shapes a density between the two and then refines it with 3D noise; 9.4 MB a cloudscape. Theirs is still marched as a volume.
 - **Not found:** a primary source for a shipped low preset that swaps volumetric clouds for a flat layer with its cost, or an official Unreal 2D cloud layer.
 
 ## 4. What this means for N10b [A]
@@ -62,6 +65,12 @@ Unreal's cvar defaults (`r.VolumetricCloud.ShadowMap.MaxResolution` 2,048, `RayS
 - **Consumers:** the sun's colour at every lit surface (meshes, foliage, grass, terrain, Impostors) multiplied by the map's transmittance, after the cascade and contact terms; the sky light dimmed for the clouds, either one scalar per View after the trace or a top-down occlusion like Unreal's.
 - **The flat layer** (Low, Medium): HDRP's pattern, one 2D coverage field drawn in the sky composite and read by the same shadow lookup, so receivers have one path for both presets.
 
+## 5. The flat layer as a height field (#266, 2026-12-25) [A unless tagged]
+
+N10b's prototypes drew one shell with a pattern on it, and three rounds of better patterns and lighting still read as paper scraps. The Reference Set says why: from the ground at 5° to 40° up, where a player looks, a cumulus shows its lit **side** above a dark, flat base, with the base foreshortened and the side not. One shell has no side, whatever its shading.
+
+So #266 keeps HDRP's one 2D map but lets the view ray meet its thickness, as relief mapping does: per column of the layer, the height the cloud starts and ends at. Baked from the volumetric layer's own density, the field also inherits its places, outlines and coverage, and its shadows and sky light can stay the volumetric ones. What two heights a column can't hold is an overhang: a side leans in or stands, never out.
+
 ## References
 
 - Bauer, F. *Creating the Atmospheric World of Red Dead Redemption 2*, SIGGRAPH 2019 Advances: https://advances.realtimerendering.com/s2019/
@@ -72,4 +81,7 @@ Unreal's cvar defaults (`r.VolumetricCloud.ShadowMap.MaxResolution` 2,048, `RayS
 - Schneider, A. *Nubis³*, SIGGRAPH 2023 Advances: https://advances.realtimerendering.com/s2023/
 - Epic Games. Volumetric Cloud component: https://dev.epicgames.com/documentation/en-us/unreal-engine/volumetric-cloud-component-in-unreal-engine
 - Unity. HDRP Cloud Layer: https://docs.unity3d.com/Packages/com.unity.render-pipelines.high-definition@17.0/manual/cloud-layer-volume-override-reference.html
+- Notes on the Nubis slides (third party), pmndrs/clouds: https://github.com/pmndrs/clouds/blob/main/docs/research/nubis-sources.md
+- Unity. HDRP's Cloud Layer bake (read for its numbers; no code taken): https://github.com/Unity-Technologies/Graphics/blob/master/Packages/com.unity.render-pipelines.high-definition/Runtime/Sky/CloudSystem/CloudLayer/BakeCloudTexture.compute
+- Policarpo, F. and Oliveira, M. M. *Relaxed Cone Stepping for Relief Mapping*, GPU Gems 3, chapter 18: https://developer.nvidia.com/gpugems/gpugems3/part-iii-rendering/chapter-18-relaxed-cone-stepping-relief-mapping
 - UE 5.4 cvar wiki (third party): https://indxzero.github.io/ue544cvarwiki/articles/r.volumetriccloud.shadowmap.maxresolution

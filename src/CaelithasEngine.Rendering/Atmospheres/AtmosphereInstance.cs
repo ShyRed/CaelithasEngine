@@ -74,10 +74,14 @@ public sealed class AtmosphereInstance
 
     /// <summary>The body's low cloud layer, or null (the default) for a clear sky.</summary>
     /// <remarks>
-    /// Drawn while <see cref="RenderingSettings.Clouds"/> is not <see cref="CloudQuality.Off"/>: a volumetric layer with
-    /// its own history, behind every surface and inside the Aerial Perspective (docs/design/clouds-and-weather-look.md).
-    /// The noise volumes follow the <see cref="CloudRecipe.Seed"/> of the first View that draws clouds and are baked again on the
-    /// GPU when it changes; any other change shows from the next Frame. A change restarts the clouds' history.
+    /// Drawn as <see cref="RenderingSettings.Clouds"/> says, from the same Recipe: a volumetric layer at
+    /// <see cref="CloudQuality.High"/>, a cheap flat one at <see cref="CloudQuality.Flat"/>, none at
+    /// <see cref="CloudQuality.Off"/>. Either has its own history and lies behind every surface and inside the Aerial
+    /// Perspective (docs/design/clouds-and-weather-look.md). The noise volumes follow the <see cref="CloudRecipe.Seed"/> of
+    /// the first View that draws clouds and are baked again on the GPU when it changes; any other change shows from the next
+    /// Frame. A change restarts the clouds' history. The flat layer also bakes one field from that first View's Recipe,
+    /// again on every change: bodies seen at once share its <see cref="CloudRecipe.Coverage"/> and
+    /// <see cref="CloudRecipe.Type"/>, and a Recipe that changes each Frame pays the bake each Frame.
     /// </remarks>
     public CloudRecipe? Clouds
     {

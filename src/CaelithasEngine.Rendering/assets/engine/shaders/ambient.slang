@@ -41,11 +41,12 @@ static const float OcclusionTolerance = 0.06;
 float4 cloudShadowTexel(float2 at, int side)
 {
     at -= 0.5;
-    int2 i = int2(floor(at));
-    float2 f = at - float2(i);
+    float2 i = floor(at);
+    float2 f = at - i;
     f = f * f * (3.0 - (2.0 * f));
-    int2 a = ((i % side) + side) % side;
-    int2 b = (a + 1) % side;
+    // The wrap in floats: an integer remainder is tens of instructions on a GPU, and every lit pixel takes this.
+    int2 a = clamp(int2(i - (float(side) * floor(i / float(side)))), int2(0), int2(side - 1));
+    int2 b = select(a + 1 == side, int2(0), a + 1);
     float4 low = lerp(cloudShadowMap.Load(int3(a.x, a.y, 0)), cloudShadowMap.Load(int3(b.x, a.y, 0)), f.x);
     float4 high = lerp(cloudShadowMap.Load(int3(a.x, b.y, 0)), cloudShadowMap.Load(int3(b.x, b.y, 0)), f.x);
     return lerp(low, high, f.y);

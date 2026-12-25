@@ -34,7 +34,7 @@ namespace CaelithasEngine.Rendering.Atmospheres;
 // Owned by the main thread; recording allocates nothing.
 internal sealed unsafe partial class AtmospherePass
 {
-    public static readonly ShaderRequest CloudsShader = new("engine/shaders/clouds.slang", "traceMain", "reprojectMain", "edgeMain", "sunMain", "shadowMain", "skyCloudsTraceMain", "skyCloudsMain");
+    public static readonly ShaderRequest CloudsShader = new("engine/shaders/clouds.slang", "traceMain", "reprojectMain", "edgeMain", "sunMain", "shadowMain", "skyCloudsTraceMain", "skyCloudsMain", "flatMain", "flatNearMain", "flatTraceMain", "flatKeepMain");
 
     public static readonly ShaderRequest CloudsNoiseShader = new("engine/shaders/clouds-noise.slang", "shapeMain", "detailMain", "weatherMain")
     {
@@ -42,7 +42,7 @@ internal sealed unsafe partial class AtmospherePass
     };
 
     // The look of the clouds' noise volumes and density (Visual Output, ADR 0029): bump it with any change to either.
-    public const int CloudsLookRevision = 3;
+    public const int CloudsLookRevision = 4;
 
     public const VkFormat CloudFormat = VkFormat.R16G16B16A16SFloat;
     public const VkFormat CloudDistanceFormat = VkFormat.R16SFloat;
@@ -76,7 +76,7 @@ internal sealed unsafe partial class AtmospherePass
     // The wind at the clouds' base against Renderer.Wind's, near the ground.
     private const double WindAloft = 2;
 
-    private const int CloudBindingCount = 18;
+    private const int CloudBindingCount = 20;
 
     // The sky light's lattice of directions over the upper hemisphere (clouds.slang's SkyCloudDirections), and how
     // many Frames refresh every one of them: 16 a Frame.
@@ -91,6 +91,7 @@ internal sealed unsafe partial class AtmospherePass
     // axes, around the point the light casts the first drawing View's camera to on the layer's base.
     public const int CloudShadowSide = 1024;
     private const double ShadowTexel = 20;
+    private const double FlatShadowTexel = 80;
 
     // Its jobs a Frame: a fresh trace, or the refreshed texels plus the bands a moving window uncovers across and down.
     private const int MostShadowJobs = 3;
@@ -146,6 +147,10 @@ internal sealed unsafe partial class AtmospherePass
     private readonly CloudRing[] _cloudRings = new CloudRing[Swapchain.FramesInFlight];
     private CloudRing _sunThrough;
     private int2 _cloudSize = new(1, 1);
+    private int2 _cloudScene = new(1, 1);
+
+    // Scene Target pixels per cloud buffer pixel along each axis, as the buffer is now.
+    private int _cloudDivisor = CloudDivisor;
     private int _cloudTiles = 1;
     private bool _cloudsFresh = true;
     private ulong? _bakedSeed;
@@ -234,6 +239,8 @@ internal sealed unsafe partial class AtmospherePass
         _shadowJobs = CreateCloudRing(Swapchain.FramesInFlight * MostShadowJobs * sizeof(ShadowJob), mapped: true);
         _skySamples = CreateCloudRing(2 * MaxViews * SkyDirections * 16, mapped: false);
         _cloudShadow = CreateImage(CloudFormat, CloudShadowSide, CloudShadowSide);
+        _flatSampler = CreateFlatSampler();
+        CreateFlatField(1);
         CreateCloudBuffers(new int2(1, 1), 1);
     }
 
@@ -255,8 +262,8 @@ internal sealed unsafe partial class AtmospherePass
         _cloudSetLayout = layout;
 
         var sizes = stackalloc VkDescriptorPoolSize[3];
-        sizes[0] = new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 2 * 7 };
-        sizes[1] = new VkDescriptorPoolSize { Type = VkDescriptorType.StorageImage, DescriptorCount = 2 * 8 };
+        sizes[0] = new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 2 * 8 };
+        sizes[1] = new VkDescriptorPoolSize { Type = VkDescriptorType.StorageImage, DescriptorCount = 2 * 9 };
         sizes[2] = new VkDescriptorPoolSize { Type = VkDescriptorType.StorageBuffer, DescriptorCount = 2 * 3 };
         var poolInfo = new VkDescriptorPoolCreateInfo { MaxSets = 2, PoolSizeCount = 3, PoolSizes = sizes };
         VkDescriptorPool pool;
@@ -285,50 +292,63 @@ internal sealed unsafe partial class AtmospherePass
         _cloudShadowTrace = CreateCompute(cache, _cloudsModule, "shadowMain\0"u8);
         _cloudSky = CreateCompute(cache, _cloudsModule, "skyCloudsMain\0"u8);
         _cloudSkyTrace = CreateCompute(cache, _cloudsModule, "skyCloudsTraceMain\0"u8);
+        _cloudFlat = CreateCompute(cache, _cloudsModule, "flatMain\0"u8);
+        _cloudFlatNear = CreateCompute(cache, _cloudsModule, "flatNearMain\0"u8);
+        _cloudFlatTrace = CreateCompute(cache, _cloudsModule, "flatTraceMain\0"u8);
+        _cloudFlatKeep = CreateCompute(cache, _cloudsModule, "flatKeepMain\0"u8);
     }
 
     // 0, 1: this Frame's buffer, sampled; 2 to 4: the volumes as storage; 5 to 7: sampled, repeating; 8, 9: the trace
     // image; 10, 11: the last Frame's buffer, sampled; 12, 13: this Frame's, as storage; 14: the sun's transmittances;
-    // 15: the shadow map, as storage; 16: its jobs; 17: the sky light's kept directions.
+    // 15: the shadow map, as storage; 16: its jobs; 17: the sky light's kept directions; 18: the
+    // flat layer's field, sampled, mipped, repeating; 19: its mip 0, as storage.
     private static VkDescriptorType CloudDescriptor(int binding) => binding switch
     {
         14 or 16 or 17 => VkDescriptorType.StorageBuffer,
-        2 or 3 or 4 or 8 or 9 or 12 or 13 or 15 => VkDescriptorType.StorageImage,
+        2 or 3 or 4 or 8 or 9 or 12 or 13 or 15 or 19 => VkDescriptorType.StorageImage,
         _ => VkDescriptorType.CombinedImageSampler,
     };
 
-    // Sizes the cloud buffer to the bound Scene Target, a third of each axis rounded up: one such tile per View, down
-    // the images, so Views that overlap (an inset) never share pixels or history. The GPU is idle.
+    // Sizes the cloud buffer to the bound Scene Target, a third of each axis rounded up, half for the flat layer: one such
+    // tile per View, down the images, so Views that overlap (an inset) never share pixels or history. The GPU is idle.
     private void BindClouds(GraphImages images)
     {
-        var scene = images.Size(_scene);
-        var size = new int2(Math.Max(1, (scene.X + CloudDivisor - 1) / CloudDivisor), Math.Max(1, (scene.Y + CloudDivisor - 1) / CloudDivisor));
-        if (size != _cloudSize)
-        {
-            DestroyCloudBuffers();
-            CreateCloudBuffers(size, _cloudTiles);
-        }
+        _cloudScene = images.Size(_scene);
+        SizeClouds(_cloudDivisor, _cloudTiles);
     }
 
-    // In Prepare: a tile for every View, so the images grow, with the GPU idle once, only when a View joins past the
-    // most there have been; they never shrink. Throws when the tiles pass the device's largest image.
+    // In Prepare: a tile for every View at the size the layer drawn takes, so the images change, with the GPU idle once,
+    // only when a View joins past the most there have been, for which they never shrink, or the other layer is chosen.
     private void EnsureCloudTiles(int views)
     {
-        if (views <= _cloudTiles)
+        var divisor = _content.Clouds == CloudQuality.Off ? _cloudDivisor : Divisor;
+        if (views <= _cloudTiles && divisor == _cloudDivisor)
         {
             return;
         }
 
-        var height = (long)_cloudSize.Y * views;
+        _gpu.WaitIdle();
+        SizeClouds(divisor, Math.Max(views, _cloudTiles));
+    }
+
+    // Throws, with the buffers as they were, when the tiles pass the device's largest image.
+    private void SizeClouds(int divisor, int tiles)
+    {
+        var size = new int2(Math.Max(1, (_cloudScene.X + divisor - 1) / divisor), Math.Max(1, (_cloudScene.Y + divisor - 1) / divisor));
+        var height = (long)size.Y * tiles;
         if (height > _gpu.MaxImageDimension2D)
         {
             throw new NotSupportedException(
-                $"{views} Views' cloud tiles need an image {height} pixels tall, past this GPU's {_gpu.MaxImageDimension2D}. Use fewer Views or a smaller output, or turn RenderingSettings.Clouds off.");
+                $"{tiles} Views' cloud tiles need an image {height} pixels tall, past this GPU's {_gpu.MaxImageDimension2D}. Use fewer Views or a smaller output, or turn RenderingSettings.Clouds off.");
         }
 
-        _gpu.WaitIdle();
-        DestroyCloudBuffers();
-        CreateCloudBuffers(_cloudSize, views);
+        if (size != _cloudSize || tiles != _cloudTiles)
+        {
+            DestroyCloudBuffers();
+            CreateCloudBuffers(size, tiles);
+        }
+
+        _cloudDivisor = divisor;
     }
 
     private void CreateCloudBuffers(int2 size, int tiles)
@@ -384,6 +404,8 @@ internal sealed unsafe partial class AtmospherePass
         infos[12] = new VkDescriptorImageInfo { ImageView = _cloudColour[p].View, ImageLayout = general };
         infos[13] = new VkDescriptorImageInfo { ImageView = _cloudDistance[p].View, ImageLayout = general };
         infos[15] = new VkDescriptorImageInfo { ImageView = _cloudShadow.View, ImageLayout = general };
+        infos[18] = new VkDescriptorImageInfo { Sampler = _flatSampler, ImageView = _flatSampled, ImageLayout = general };
+        infos[19] = new VkDescriptorImageInfo { ImageView = _flatStorage, ImageLayout = general };
         var buffers = stackalloc VkDescriptorBufferInfo[3];
         buffers[0] = new VkDescriptorBufferInfo { Buffer = _sunThrough.Buffer, Range = (Brutal.ByteSize64)(MaxViews * sizeof(float)) };
         buffers[1] = new VkDescriptorBufferInfo { Buffer = _shadowJobs.Buffer, Range = (Brutal.ByteSize64)(Swapchain.FramesInFlight * MostShadowJobs * sizeof(ShadowJob)) };
@@ -431,6 +453,8 @@ internal sealed unsafe partial class AtmospherePass
         var bayer = (int)(_cloudFrame & 15);
 
         ulong? seed = null;
+        var first = 0;
+        var flat = DrawsFlat;
         var records = (CloudRecord*)_cloudRings[pass.Slot].Mapped;
         for (var v = 0; v < views; v++)
         {
@@ -439,6 +463,7 @@ internal sealed unsafe partial class AtmospherePass
             if (seed is null && records[v].Medium.W > 0 && _content.Atmospheres[_bodyOf[v]].Clouds is { } recipe)
             {
                 seed = recipe.Seed.Value;
+                first = v;
             }
         }
 
@@ -461,6 +486,11 @@ internal sealed unsafe partial class AtmospherePass
             _bakedSeed = null;
         }
 
+        if (_flatFresh)
+        {
+            FreshFlatField(commands);
+        }
+
         // After FreshClouds, which clears the shadow map and forgets its window: the jobs then trace it afresh.
         PrepareShadowMap(views, pass.Slot);
 
@@ -479,20 +509,28 @@ internal sealed unsafe partial class AtmospherePass
             table.vkCmdDispatch.Invoke(commands, WeatherSize / 8, WeatherSize / 8, 1);
             Barrier(commands, VkAccessFlags2.ShaderStorageWriteBit, VkAccessFlags2.ShaderSampledReadBit);
             _bakedSeed = s;
+            _flatBaked = default;
         }
 
         var ring = _rings[pass.Slot].Address;
         var cloudRing = _cloudRings[pass.Slot].Address;
+        if (flat && seed is { } layerSeed)
+        {
+            BakeFlatField(commands, first, layerSeed, ring, cloudRing, stages);
+        }
 
         // Phase 0: the shadow map's jobs, the sky light's directions this Frame refreshes and the trace of every View,
         // which need nothing of one another, so they overlap; then the reprojection, which reads the trace, the pixels it
         // found uncovered and the sun's transmittance; then the sky light's change summed into each View's AmbientLight,
-        // which the phases before read clear.
+        // which the phases before read clear. The flat layer has no buffer to trace or reproject.
         var marks = Marks;
         marks?.MarkCloud(commands, pass.Slot, CloudStep.Start);
         RecordShadowJobs(commands, pass.Slot, ring, cloudRing, stages);
         marks?.MarkCloud(commands, pass.Slot, CloudStep.ShadowMapped);
-        var skyLane = (uint)(_cloudFrame % SkyCycle);
+        // The flat layer's sky light takes a turn every fourth Frame; between turns no direction is this Frame's, so all are
+        // rescaled by the exposure's change.
+        var skyRests = flat && (_cloudFrame & 3) != 2;
+        var skyLane = skyRests ? SkyCycle : (uint)((flat ? _cloudFrame >> 2 : _cloudFrame) % SkyCycle);
         for (var phase = 0; phase < 6; phase++)
         {
             if (phase == 5)
@@ -501,7 +539,7 @@ internal sealed unsafe partial class AtmospherePass
             }
 
             var bound = -1;
-            for (var v = 0; v < views; v++)
+            for (var v = flat && phase is 1 or 2 or 3 ? views : 0; v < views; v++)
             {
                 ref readonly var record = ref _cloudRecords[v];
                 var draws = record.Medium.W > 0;
@@ -510,7 +548,7 @@ internal sealed unsafe partial class AtmospherePass
                     continue;
                 }
 
-                if (phase is 0 or 1 or 5 && !draws)
+                if (phase is 0 or 1 or 5 && (!draws || (phase == 0 && skyRests && !_skyEvery[v])))
                 {
                     continue;
                 }
@@ -570,7 +608,7 @@ internal sealed unsafe partial class AtmospherePass
                 _ => CloudStep.End,
             });
 
-            if (phase is 1 or 2)
+            if (!flat && phase is 1 or 2)
             {
                 Barrier(commands, VkAccessFlags2.ShaderStorageWriteBit, VkAccessFlags2.ShaderStorageReadBit | VkAccessFlags2.ShaderStorageWriteBit);
             }
@@ -599,8 +637,8 @@ internal sealed unsafe partial class AtmospherePass
         var lights = _lights[v];
         var body = _bodyOf[v];
         var atmosphere = _content.Atmospheres[body];
-        var start = new int2(offset.X / CloudDivisor, offset.Y / CloudDivisor);
-        var end = new int2((offset.X + size.X + CloudDivisor - 1) / CloudDivisor, (offset.Y + size.Y + CloudDivisor - 1) / CloudDivisor);
+        var start = new int2(offset.X / _cloudDivisor, offset.Y / _cloudDivisor);
+        var end = new int2((offset.X + size.X + _cloudDivisor - 1) / _cloudDivisor, (offset.Y + size.Y + _cloudDivisor - 1) / _cloudDivisor);
         var tile = v * _cloudSize.Y;
         var area = new int4(start.X, start.Y + tile, Math.Min(end.X, _cloudSize.X) - start.X, Math.Min(end.Y, _cloudSize.Y) - start.Y);
         ref var last = ref _cloudHistory[v];
@@ -611,7 +649,7 @@ internal sealed unsafe partial class AtmospherePass
         var move = camera.Origin - last.Origin;
         var follows = last.Frame == _cloudFrame - 1 && last.CameraFrame == camera.Frame && Length(move) <= JumpMetres &&
             last.Area == area && last.Size == _cloudSize && last.Body == body && last.DescVersion == atmosphere.Version &&
-            last.CloudsVersion == atmosphere.CloudsVersion && last.Drew && draws && last.Atmosphere == atmosphere;
+            last.CloudsVersion == atmosphere.CloudsVersion && last.Drew && draws && last.Atmosphere == atmosphere && last.Quality == _content.Clouds;
 
         // The wind's advance over the Frame, horizontal, in the camera frame's axes.
         var up = lights.Up;
@@ -669,7 +707,7 @@ internal sealed unsafe partial class AtmospherePass
             Last1 = Row(last.AxisY, lights),
             Last2 = Row(last.AxisZ, lights),
             LastProjection = new float4(last.Projection.X, last.Projection.Y, every ? 0 : 1, every ? 1 : 0),
-            Move = Narrow(Local(shift, lights), 1f / CloudDivisor),
+            Move = Narrow(Local(shift, lights), 1f / _cloudDivisor),
             NoiseX = Narrow(Local(anchor.East, lights), (float)u),
             NoiseY = Narrow(Local(anchor.North, lights), (float)w),
             Layer = new float4(
@@ -681,9 +719,23 @@ internal sealed unsafe partial class AtmospherePass
             Scene = new int4(offset.X, offset.Y, size.X, size.Y),
             Tile = new int4(0, tile, SlowTurn(last.AxisZ, camera) ? 1 : 0, Moving(last, camera, move) ? 1 : 0),
         };
+        if (DrawsFlat)
+        {
+            var tallest = record.Layer.X + ((record.Layer.Y - record.Layer.X) * FlatTallest(record.Layer.W));
+            var pixel = _cloudDivisor * 2 * Math.Atan(1 / Math.Max(camera.Projection.Y, 1e-6)) / Math.Max(size.Y, 1);
+            var turns = last.Drew && Dot(last.AxisZ, camera.AxisZ) < Math.Cos(FlatTurn * pixel);
+            record.Flat = new float4((float)tallest, (float)pixel, _flatSide, every ? 1 : 1 + ((turns ? _cloudFrame >> 2 : _cloudFrame >> 4) & 1023));
+            record.Tile.Z = turns ? 2 : 4;
+        }
+
+        if (DrawsFlat && last.Drew)
+        {
+            FlatHistoryRows(ref record, camera, last, shift, offset, size);
+        }
+
         last = new CloudHistory(
             _cloudFrame, camera.Frame, camera.Origin, camera.AxisX, camera.AxisY, camera.AxisZ, new float2(camera.Projection.X, camera.Projection.Y),
-            area, _cloudSize, body, atmosphere.Version, atmosphere.CloudsVersion, draws, atmosphere);
+            area, _cloudSize, body, atmosphere.Version, atmosphere.CloudsVersion, draws, atmosphere, _content.Clouds);
         return record;
     }
 
@@ -700,7 +752,7 @@ internal sealed unsafe partial class AtmospherePass
             return -1;
         }
 
-        var bufferPixel = CloudDivisor * 2 * Math.Atan(1 / Math.Max(camera.Projection.Y, 1e-6)) / Math.Max(sceneHeight, 1);
+        var bufferPixel = _cloudDivisor * 2 * Math.Atan(1 / Math.Max(camera.Projection.Y, 1e-6)) / Math.Max(sceneHeight, 1);
         var drift = Length(advance) * 16 / (ReferenceDistance * bufferPixel);
         if (drift > MostDrift)
         {
@@ -913,6 +965,7 @@ internal sealed unsafe partial class AtmospherePass
             Destroy(_cloudShadow);
         }
 
+        DisposeFlatClouds();
         foreach (var pipeline in (ReadOnlySpan<VkPipeline>)[_cloudShape, _cloudDetail, _cloudWeather, _cloudTrace, _cloudReproject, _cloudEdge, _cloudSun, _cloudShadowTrace, _cloudSky, _cloudSkyTrace])
         {
             table.vkDestroyPipeline.Invoke(handle, pipeline, null);
@@ -939,7 +992,7 @@ internal sealed unsafe partial class AtmospherePass
     // What View v's clouds had in the last Frame they were recorded.
     private readonly record struct CloudHistory(
         long Frame, Universe.FrameId CameraFrame, double3 Origin, double3 AxisX, double3 AxisY, double3 AxisZ, float2 Projection,
-        int4 Area, int2 Size, int Body, int DescVersion, int CloudsVersion, bool Drew, AtmosphereInstance? Atmosphere);
+        int4 Area, int2 Size, int Body, int DescVersion, int CloudsVersion, bool Drew, AtmosphereInstance? Atmosphere, CloudQuality Quality);
 
     // A body's noise anchor: a point in a camera frame and the tangent axes there the noise's u and v run along.
     private readonly record struct CloudAnchor(Universe.FrameId Frame, double3 Point, double3 East, double3 North);
@@ -966,5 +1019,6 @@ internal sealed unsafe partial class AtmospherePass
         public int4 Area;
         public int4 Scene;
         public int4 Tile;
+        public float4 Flat;
     }
 }
