@@ -47,7 +47,7 @@ Nothing else was running (noise under 2%). By stage, on 4 threads: `body-plates`
 Maps of eight Seeds that nobody picked (from a commit's hash) and of the home Seed, beside Earth in the same colours. They read as worlds: continents of different size with matching coasts, belts at the front and wide shelves behind. Weak spots:
 
 - Belts are single walls: Earth's ranges branch and have foothills and basins behind. Where continents meet fast, a short, wide plateau stands like a slab.
-- Coasts that a plate's border cut run straight for some hundred km.
+- Coasts that a plate's border cut run straight for some hundred km. The home Seed shows it most: its large middle continent is nearly a rectangle, straight on the left and the top. Bending the former plates' borders more (three settings, 32 Seeds) didn't change that and met the targets no better, so it needs another idea or another home Seed.
 - Island arcs and their trenches look alike everywhere, and curl around small plates.
 - The inside of continents is flat and soft until erosion (W5b), without worn old ranges (W3b).
 - Most arcs are thin dotted ribbons; there is no Japan, a wide arc with its own mountains.
