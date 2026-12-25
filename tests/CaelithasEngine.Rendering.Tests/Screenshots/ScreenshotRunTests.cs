@@ -72,6 +72,20 @@ public sealed class ScreenshotRunTests
         // Last: a second host shuts the window system down when it fails, which loses the first window's surface.
         var refused = Assert.Throws<ArgumentException>(() => TestHost.Start(Configure, ["--hdr", "hdr", "--screenshot", folder.Combine("out", "pq.png"), "--quit"]));
         Assert.Contains("-hdr", refused.Message, StringComparison.Ordinal);
+
+        // Linux has no path that is rooted but not fully qualified (ScriptedRunTests).
+        if (OperatingSystem.IsWindows())
+        {
+            const string NoDrive = "/caelithas-engine-refused";
+            (string Flag, string Value)[] steps = [("--screenshot", $"{NoDrive}/a.png"), ("--record", $"3f:{NoDrive}/clip"), ("--gpu-timing", $"{NoDrive}/t.json")];
+            foreach (var (flag, value) in steps)
+            {
+                refused = Assert.Throws<ArgumentException>(() => TestHost.Start(Configure, [flag, value, "--quit"]));
+                Assert.StartsWith($"{flag} can't write to '{NoDrive}/", refused.Message, StringComparison.Ordinal);
+            }
+
+            Assert.False(Directory.Exists(NoDrive));
+        }
     }
 
     // --output-size renders into a target of its own size whatever the window's, and the present pass scales it into the
