@@ -22,7 +22,7 @@ dotnet publish samples/CaelithasKingdoms/CaelithasKingdoms.Game -c Release -r wi
 
 ## Wind
 
-Since the sample's default wind (7 m/s, [sample-game.md](sample-game.md#the-forest-m3)), measured walks sway: foliage vertices and shadow cascade 0's casters move, and the wind widens their cull bounds by the most it moves them, while N9a's cached cascades keep the rest pose. The wind's clock is the game's, which a return to the mark doesn't reset, so alternating rounds meet different gusts. Numbers from before it ran in still air, so they are not strictly comparable: compare with `--wind 0` for still air, or re-measure.
+Since the sample's default wind (7 m/s, [sample-game.md](sample-game.md#the-forest-m3)), measured walks sway: foliage vertices and shadow cascade 0's casters (not on Low, where it is cached) move, and the wind widens their cull bounds by the most it moves them, while N9a's cached cascades keep the rest pose. The wind's clock is the game's, which a return to the mark doesn't reset, so alternating rounds meet different gusts. Numbers from before it ran in still air, so they are not strictly comparable: compare with `--wind 0` for still air, or re-measure.
 
 ## Output size and clips
 
