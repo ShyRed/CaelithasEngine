@@ -228,7 +228,7 @@ internal static class SelfOrganisingGrowth
         }
 
         // The last shoots get their light, and shaded branches go until none is left under the threshold, so every
-        // surviving limb is over it; each pass sheds at least one node, so this ends.
+        // surviving limb below the kept top is over it; each pass sheds at least one node, so this ends.
         grid.StandShade(layerShade, stand, top);
         Settle(ref tree, grid, light, layerShade, recipe.ShedThreshold, top * (1 - recipe.KeptTop), int.MaxValue);
 
