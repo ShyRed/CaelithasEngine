@@ -107,7 +107,7 @@ Headless Recipe → PNG, GLB, Contact Sheets and statistics over Seed ranges; an
 
 ### Capture and crashes
 
-A hotkey (default F11) triggers a RenderDoc capture through BRUTAL's in-app API. Crash dumps use Brutal.Monitor, which writes a dump but is not a profiler.
+A hotkey (default F11) triggers a RenderDoc capture through BRUTAL's in-app API. Every run keeps a log file, and a crash gets a report: [run-logs.md](run-logs.md). BRUTAL's monitor package is not used, because it writes no dump at a fault in native code ([research](../research/crash-reporting.md#4-brutals-monitor)).
 
 ## API sketch
 

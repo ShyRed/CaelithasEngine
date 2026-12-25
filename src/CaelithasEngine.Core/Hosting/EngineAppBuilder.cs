@@ -1,3 +1,4 @@
+using CaelithasEngine.Core.Logging;
 using CaelithasEngine.Core.Settings;
 using Microsoft.Extensions.Logging;
 
@@ -30,6 +31,36 @@ public sealed class EngineAppBuilder
 
     /// <summary>Where the settings file lives. <see langword="null"/> (the default) keeps settings in memory, so nothing persists.</summary>
     public ISettingsStore? SettingsStore { get; set; }
+
+    /// <summary>
+    /// Where this run's log and, should it crash, its Crash Report go, and how many runs are kept; <see langword="null"/>
+    /// for no files. On by default, in <see cref="RunLogOptions.DefaultFolder"/> with the program's name.
+    /// </summary>
+    /// <remarks>
+    /// The files stay on this computer. A project turns the default off with a <c>RuntimeHostConfigurationOption</c>
+    /// named <c>CaelithasEngine.RunLog</c> set to <c>false</c>, as a game's tests should; setting this wins over it. On the
+    /// command line, <c>--run-log folder</c> and <c>--no-run-log</c> win over both.
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// builder.RunLog = null; // no files
+    /// </code>
+    /// </example>
+    public RunLogOptions? RunLog { get; set; } =
+        AppContext.TryGetSwitch("CaelithasEngine.RunLog", out var on) && !on ? null : new RunLogOptions();
+
+    /// <summary>Keeps the Run Logs and Crash Reports in <paramref name="folder"/>, made when missing.</summary>
+    /// <example>
+    /// <code>
+    /// builder.RunLogFolder(RunLogOptions.DefaultFolder("Caelithas Kingdoms"));
+    /// </code>
+    /// </example>
+    public EngineAppBuilder RunLogFolder(string folder)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(folder);
+        RunLog = (RunLog ?? new RunLogOptions()) with { Folder = folder };
+        return this;
+    }
 
     /// <summary>Loads settings from, and saves them to, the JSON file at <paramref name="path"/>. A missing file means defaults.</summary>
     /// <example>

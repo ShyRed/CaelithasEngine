@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.ExceptionServices;
+using CaelithasEngine.Core.Logging;
 
 namespace CaelithasEngine.Core.Hosting;
 
@@ -56,13 +57,15 @@ public sealed class EngineServices
         return false;
     }
 
-    // Disposes every disposable service, newest first, and rethrows the first failure after trying them all.
+    // Disposes every disposable service, newest first, naming each to the Run Log, and rethrows the first failure after
+    // trying them all.
     [SuppressMessage("Design", "CA1031", Justification = "Rethrown after every service had its chance to dispose.")]
-    internal void DisposeAll()
+    internal void DisposeAll(RunLog runLog)
     {
         ExceptionDispatchInfo? failure = null;
         for (var i = _added.Count - 1; i >= 0; i--)
         {
+            runLog.EnterApp("disposing", RunStep.NameOf(_added[i]));
             try
             {
                 (_added[i] as IDisposable)?.Dispose();

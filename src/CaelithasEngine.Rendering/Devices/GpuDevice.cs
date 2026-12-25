@@ -4,6 +4,8 @@ using System.Text;
 using Brutal.VulkanApi;
 using Brutal.VulkanApi.Abstractions;
 using Brutal.VulkanApi.Vma;
+using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Core.Logging;
 using CaelithasEngine.Platform;
 using CaelithasEngine.Rendering.Swapchains;
 using CaelithasEngine.Rendering.Views;
@@ -66,6 +68,7 @@ public sealed unsafe partial class GpuDevice : IDisposable
     private readonly int _deviceLocalHeaps;
     private (IWindow Window, VkSurfaceKHR Surface)? _firstSurface;
     private volatile bool _lost;
+    private RunLog? _runLog;
     private bool _disposed;
 
     private GpuDevice(
@@ -425,12 +428,25 @@ public sealed unsafe partial class GpuDevice : IDisposable
         Check(result, call);
     }
 
+    // Tells the run's log which GPU and driver this is, and from now on what the Frame asks of the driver.
+    internal void ReportTo(RunLog log)
+    {
+        _runLog = log;
+        log.SetFact("GPU", $"{Info.Name}, {Info.Kind}, {Info.DeviceLocalBytes >> 20} MiB, Vulkan {Info.ApiVersion}");
+        log.SetFact("GPU driver", DeviceQuery.Driver(Physical));
+    }
+
+    // Names the driver call the main thread makes next, for a crash inside it.
+    [HotPath]
+    internal void Step(string call) => _runLog?.Frame.Detail(call);
+
     // Records the loss once, from whichever call saw it first.
     internal void MarkLost(string call)
     {
         if (!_lost)
         {
             _lost = true;
+            _runLog?.SetFact("GPU device lost", $"seen by {call}");
             LogLost(_logger, Info.Name, call);
         }
     }

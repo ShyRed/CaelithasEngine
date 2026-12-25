@@ -114,8 +114,10 @@ public sealed class ClientTests
     [Fact]
     public void Frame_SteadyStateWithScriptedInputAndFrameSystems_AllocatesNothing()
     {
+        // With a Run Log, which notes each step of each Frame.
+        using var folder = new TemporaryFolder();
         var script = new ScriptedInput();
-        using var host = StartClient(recorded: null, script, [], "A", "B");
+        using var host = StartClient(recorded: null, script, ["--run-log", folder.Path], "A", "B");
         for (var frame = 0; frame < 200; frame++)
         {
             script.Press(Key.W, frame, 1).At(frame, DeviceEvent.PadStickMoved(0, PadStick.Left, new(0, frame % 2)));

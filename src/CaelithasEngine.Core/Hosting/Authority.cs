@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Runtime.ExceptionServices;
 using Arch.Core;
 using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Core.Logging;
 using CaelithasEngine.Core.Time;
 using Microsoft.Extensions.Logging;
 
@@ -36,6 +37,7 @@ public sealed partial class Authority : IDisposable
     private readonly GameContext _game;
     private readonly ILogger _logger;
     private readonly List<ITickSystem> _systems = [];
+    private readonly List<string> _systemNames = [];
     private readonly long _tickLimit;
     private readonly bool _runsSteps;
     private Thread? _thread;
@@ -90,6 +92,7 @@ public sealed partial class Authority : IDisposable
         }
 
         _systems.Add(system);
+        _systemNames.Add(RunStep.NameOf(system));
     }
 
     /// <summary>Runs up to <paramref name="count"/> Ticks now on the calling thread, stopping early on a stop request.</summary>
@@ -172,6 +175,7 @@ public sealed partial class Authority : IDisposable
             }
             catch (Exception exception)
             {
+                _game.RunLog.Crash(exception);
                 LogTickFailed(_logger, exception, TicksRun);
                 _failure = ExceptionDispatchInfo.Capture(exception);
                 _game.RequestStop();
@@ -236,18 +240,22 @@ public sealed partial class Authority : IDisposable
     [HotPath]
     private int RunTicksCore(int count)
     {
+        var step = _game.RunLog.Tick;
         var ran = 0;
         while (ran < count && !_game.Stopping.IsCancellationRequested)
         {
+            step.Begin(TicksRun);
             if (_runsSteps)
             {
                 // Without a client, the Scripted Run's steps run before each Tick.
+                step.Enter("Scripted Run");
                 _game.ScriptedRun.Advance();
             }
 
             var tick = new TickContext(_game, World, TicksRun, TickDuration);
             for (var i = 0; i < _systems.Count; i++)
             {
+                step.Enter(_systemNames[i]);
                 _systems[i].Tick(in tick);
             }
 

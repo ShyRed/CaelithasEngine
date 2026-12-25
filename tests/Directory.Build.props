@@ -28,6 +28,11 @@
     </PackageReference>
   </ItemGroup>
 
+  <!-- Apps the tests build keep no Run Logs unless a test asks for them: they would land in the developer's own folder. -->
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="CaelithasEngine.RunLog" Value="false" />
+  </ItemGroup>
+
   <ItemGroup>
     <AdditionalFiles Include="$(MSBuildThisFileDirectory)BannedSymbols.txt" />
   </ItemGroup>

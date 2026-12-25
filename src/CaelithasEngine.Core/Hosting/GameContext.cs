@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using Brutal.Concurrency.Jobs;
 using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Core.Logging;
 using CaelithasEngine.Core.Settings;
 using Microsoft.Extensions.Logging;
 
@@ -23,6 +24,7 @@ public sealed class GameContext
         IReadOnlyList<string> args,
         TimeProvider time,
         ILoggerFactory logging,
+        RunLog runLog,
         AppSettings settings,
         ProcessRoles roles,
         JobScheduler? simulation,
@@ -33,6 +35,7 @@ public sealed class GameContext
         Clock = new FrameClock(time);
         Time = Clock;
         Logging = logging;
+        RunLog = runLog;
         Settings = settings;
         Roles = roles;
         _simulation = simulation;
@@ -53,6 +56,10 @@ public sealed class GameContext
 
     /// <summary>The app's one logger factory. BRUTAL's own messages arrive in it under <c>Brutal.*</c> categories.</summary>
     public ILoggerFactory Logging { get; }
+
+    /// <summary>This run's log file and Crash Report: tell it facts, such as the Graphics Quality, that help to read them.</summary>
+    /// <remarks>Files or not, it is always there (<see cref="EngineAppBuilder.RunLog"/>).</remarks>
+    public RunLog RunLog { get; }
 
     /// <summary>The app's settings, loaded before any Feature starts. Features take their sections in <c>Start</c>.</summary>
     public AppSettings Settings { get; }
