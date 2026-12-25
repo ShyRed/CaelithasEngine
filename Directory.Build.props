@@ -102,6 +102,10 @@
   <PropertyGroup Condition="$(MSBuildProjectDirectory.Replace('\', '/').Contains('/tools/'))">
     <IsToolProject>true</IsToolProject>
   </PropertyGroup>
+  <!-- Apps a tool builds, as the Bench does, keep no Run Logs (docs/design/run-logs.md). -->
+  <ItemGroup Condition="'$(IsToolProject)' == 'true'">
+    <RuntimeHostConfigurationOption Include="CaelithasEngine.RunLog" Value="false" />
+  </ItemGroup>
 
   <ItemGroup Condition="'$(IsEnginePackage)' == 'true' or '$(IsToolProject)' == 'true' or '$(IsSampleProject)' == 'true'">
     <InternalsVisibleTo Include="$(AssemblyName).Tests" />

@@ -761,6 +761,14 @@ A rendering or overlay of what the engine is doing, such as wireframe, Detail Le
 A launch of a game from the command line that performs listed steps (go here, run this, take a screenshot) and exits with a meaningful code: 0 passed, 1 a step failed, 2 timed out, 3 crashed. People and AI agents use it to check work. Its steps run before each Frame, or before each Tick on a Dedicated Server.
 _Avoid_: smoke test, automation run
 
+**Run Log**:
+The log file one run of a game writes to the player's own folder: its facts (versions, computer, GPU), then what the engine and the game log. The newest ten runs are kept, and nothing is sent.
+_Avoid_: log (alone, when the file is meant), session log (a Session is multiplayer)
+
+**Crash Report**:
+The text file beside a Run Log that says where a run went down: what happened, the last steps, the facts and the last log lines. The run writes it itself, or the next start does when the run died without a word.
+_Avoid_: crash dump, minidump (a snapshot of memory is something else)
+
 **Bench**:
 The benchmark tool (`tools/CaelithasEngine.Bench`). It measures time and allocations with fixed seeds in Release builds and compares a commit with a baseline by alternating runs.
 _Avoid_: perf test (performance is never asserted in a test)

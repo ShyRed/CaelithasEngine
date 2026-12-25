@@ -1,0 +1,73 @@
+# Run Logs and Crash Reports
+
+Status: built, for steps 1 and 2 of 4 (log file, Crash Report); a memory snapshot for native faults and the GPU's last pass are not · Packages: `CaelithasEngine.Core` (`CaelithasEngine.Core.Logging`), facts and steps from `CaelithasEngine.Rendering`
+
+Every run of a game writes a log file, and a run that crashes gets a report that says where it went down. Why it works this way: [ADR 0033](../adr/0033-the-next-start-reports-what-a-crash-could-not.md), [research](../research/crash-reporting.md).
+
+## Decisions at a glance
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| Default | On, in every app the host builds, Dedicated Servers included | A crash nobody prepared for is the one that matters |
+| Privacy | The files stay on the computer. Nothing is sent | The player's data is theirs |
+| Folder | `%LOCALAPPDATA%\<Game>\logs`; `$XDG_STATE_HOME/<game>/logs` (`~/.local/state`) on Linux | Logs belong to one machine, so not the roaming folder the settings use |
+| Kept | The newest 10 runs, 8 MiB of log each | Enough to look back; at most about 80 MiB |
+| A crash we see | The report is written at once, on the thread that failed | Its stack and steps are still there |
+| A crash we don't | The next start writes the report | No managed code runs at a fault in a driver |
+| Hot paths | A step is a copy of a name into mapped memory: no allocation, no lock, no system call | Every Frame marks a few dozen |
+
+## The files
+
+Each file of a run starts with when the run began, in local time, and its process id, such as `2026-12-25_12-03-04_12345`. So the folder sorts by age, and two instances of a game never share a file.
+
+| File | Holds |
+| --- | --- |
+| `….log` | The run's facts, then every line the console gets, at the same levels. Past a quarter of its bytes it goes on in `….2.log` and so on; the first part and the newest three stay |
+| `….crash.txt` | The Crash Report: what happened, where, the run's facts, the last 16 KiB of log |
+| `….run` | The run's record, 260 KiB, only while the run lasts or after it died. The next start deletes it |
+
+Only files named like this are ever deleted.
+
+**What they hold:** versions and commits, the operating system, CPU, memory, GPU and driver, the names of the command line's flags, what the engine and the game log, and exceptions with their stacks. **What they leave out:** the values of flags, since one may be a password; user and computer names; the home folder, which reads `~`. A game's own log lines are its own: it must not log secrets, and an exception's message can hold what the game put in it.
+
+## For a game
+
+Nothing to do. The folder takes the program's name. To choose:
+
+```csharp
+builder.RunLogFolder(RunLogOptions.DefaultFolder("Caelithas Kingdoms")); // or
+builder.RunLog = new RunLogOptions { Runs = 20, MaxBytes = 32 << 20 };   // or
+builder.RunLog = null;                                                   // no files
+
+game.RunLog.SetFact("Graphics Quality", "High");    // shown in the log and a Crash Report
+game.RunLog.Frame.Detail("streaming the forest");   // what a Frame System is at, in a Hot Path too
+```
+
+- **On the command line:** `--run-log <folder>` and `--no-run-log` win over the game's choice, for servers and for Scripted Runs that should not use up the player's ten.
+- **Tests and tools:** the MSBuild item `<RuntimeHostConfigurationOption Include="CaelithasEngine.RunLog" Value="false" />` turns the default off for a program. This repository's tests and tools set it, and a game's tests should.
+- **No folder**, a full disk or no rights: one warning, and the game runs without files.
+
+## How it works
+
+- **Log lines** come through a provider of the app's logger factory (`RunLogProvider`). The logging thread formats the line into the record's ring, 256 KiB of a memory-mapped file, under a short lock. A thread of its own, `Run Log`, copies the ring to the log file with unbuffered writes. No other thread touches the disk; when it falls 256 KiB behind, lines are dropped and counted in the log.
+- **Why mapped memory:** the pages belong to the operating system, so lines not yet in the file survive the process. The next start appends them.
+- **Steps** (`RunStep`): the host's (`starting`, `running`, `disposing` and which Feature or service), the Frame's and the Tick's: number, system, detail. The client and the Authority enter each system. Rendering adds the pass it records and the driver call it makes (`vkQueueSubmit2`), which is what a crash inside a driver leaves to read.
+- **Facts** live in the record too. Rendering adds the GPU, its driver and, when the device is lost, the call that saw it. `Core` knows only names and values, so it stays headless.
+- **A crash the engine sees:** an exception out of a Frame, a Tick or `Build()`, or one that no thread catches (`AppDomain.UnhandledException`). The first one writes the report, whatever else fails after it. Exceptions of forgotten tasks are logged as errors; they end nothing.
+- **How a run ended:** its record says running, reported or ended. `EngineApp.Dispose()` deletes it; `Environment.Exit`, Ctrl+C, SIGTERM and a closed console mark it ended. A next start takes over each record it can lock, and warns once for each that is not marked ended.
+
+## What a Crash Report can't say
+
+- For a fault in native code: which module, and its stack. It names the last step only.
+- Whether a run that ended without a word crashed, was ended by someone, or lost its power.
+- What the GPU was doing when it was lost. The pass named is the one the CPU was recording.
+- For a crash after SIGTERM that no managed code sees: anything, as the run counts as ended.
+- Line numbers, in a NativeAOT game without its symbols: the stack has method names only.
+
+## Tests
+
+`RunLogTests` (Core) covers a clean run, each kind of crash, a run that died, retention and an unusable folder, on real temporary folders. A dead process is a copy of a live run's files. `ClientTests` pins that Frames with a Run Log allocate nothing, `PresentTests` the GPU's facts and a lost device.
+
+## Open questions
+
+- Should a game offer the player a Screen after a crash, with a button that opens the folder?

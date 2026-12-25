@@ -1,0 +1,206 @@
+using CaelithasEngine.Core.Hosting;
+using CaelithasEngine.Core.Logging;
+using Microsoft.Extensions.Logging;
+
+namespace CaelithasEngine.Core.Tests.Logging;
+
+// Serial: a built app routes BRUTAL's process-wide LogSystem. The filesystem is this module's edge, so each test gets its
+// own real temporary folder.
+[Collection(SerialTests.Name)]
+public sealed partial class RunLogTests : IDisposable
+{
+    private readonly TemporaryFolder _folder = new();
+    private readonly RecordingLoggerProvider _console = new();
+
+    public void Dispose() => _folder.Dispose();
+
+    [Fact]
+    public void Run_EndsNormally_LeavesOneLogWithItsFactsAndNothingPersonal()
+    {
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        using (var app = Build(["--ticks", "2", "--password", "hunter2", "--token=abc123"]))
+        {
+            app.Context.RunLog.SetFact("Graphics Quality", "High");
+            Say(app, "Loaded " + Path.Combine(home, "saves", "one.save"));
+            Assert.Equal(0, app.Run());
+        }
+
+        var file = Assert.Single(Directory.GetFiles(_folder.Path));
+        var log = File.ReadAllText(file);
+        Assert.EndsWith(".log", file, StringComparison.Ordinal);
+        Assert.Contains("Engine: CaelithasEngine ", log, StringComparison.Ordinal);
+        Assert.Contains("Flags: --ticks --password --token" + Environment.NewLine, log, StringComparison.Ordinal);
+        Assert.Contains("Graphics Quality: High", log, StringComparison.Ordinal);
+        Assert.Contains($"Game: Loaded {Path.Combine("~", "saves", "one.save")}", log, StringComparison.Ordinal);
+        Assert.Contains("CaelithasEngine.Host: Stopped", log, StringComparison.Ordinal);
+        Assert.DoesNotContain("hunter2", log, StringComparison.Ordinal);
+        Assert.DoesNotContain("abc123", log, StringComparison.Ordinal);
+        Assert.DoesNotContain(home, log, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(_console.Entries, entry => entry.Level >= LogLevel.Warning);
+    }
+
+    [Theory]
+    [InlineData("Start", "App: starting, UseFault()", "main")]
+    [InlineData("Frame", "Frame: 1, RunLogTests+FaultFeature+Fault, on purpose", "main")]
+    [InlineData("Tick", "Tick: 1, RunLogTests+FaultFeature+Fault, on purpose", "Authority")]
+    public void Run_Crashes_WritesOneReportSayingWhereAndTheNextStartNamesItOnce(string where, string step, string thread)
+    {
+        var failure = Record.Exception(() =>
+        {
+            using var app = Build([], where);
+            app.Run();
+        });
+
+        Assert.Equal("It broke.", failure?.Message);
+        var report = Assert.Single(Directory.GetFiles(_folder.Path, "*.crash.txt"));
+        var text = File.ReadAllText(report);
+        Assert.Contains("System.InvalidOperationException: It broke.", text, StringComparison.Ordinal);
+        Assert.Contains(step, text, StringComparison.Ordinal);
+        Assert.Contains("Thread: " + thread, text, StringComparison.Ordinal);
+        Assert.Contains("Engine: CaelithasEngine ", text, StringComparison.Ordinal);
+        Assert.Contains("CaelithasEngine.RunLog: Logging this run", text, StringComparison.Ordinal);
+        Assert.Contains(_console.Entries, entry => entry.Level == LogLevel.Critical && entry.Message.Contains(report, StringComparison.Ordinal));
+
+        Build([]).Dispose();
+        Build([]).Dispose();
+        var told = Assert.Single(_console.Entries, entry => entry.Level == LogLevel.Warning);
+        Assert.Contains(report, told.Message, StringComparison.Ordinal);
+    }
+
+    // What a process that dies in native code leaves is what its files hold at that moment, so a copy of a live run's is it.
+    [Fact]
+    public void Start_AfterARunDiedWithoutAWord_ReportsItOnceAndLeavesALiveRunAlone()
+    {
+        using var after = new TemporaryFolder();
+        using (var app = Build([]))
+        {
+            app.Context.RunLog.SetFact("GPU", "A test GPU");
+            app.Context.Authority.RunTicks(3);
+            Say(app, "The last words");
+            foreach (var file in Directory.GetFiles(_folder.Path))
+            {
+                using var from = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                using var to = File.Create(after.Combine(Path.GetFileName(file)));
+                from.CopyTo(to);
+            }
+
+            Build([]).Dispose();
+            Assert.DoesNotContain(_console.Entries, entry => entry.Level >= LogLevel.Warning);
+        }
+
+        Build([], folder: after.Path).Dispose();
+        Build([], folder: after.Path).Dispose();
+
+        var told = Assert.Single(_console.Entries, entry => entry.Level == LogLevel.Warning);
+        Assert.Contains("did not end normally", told.Message, StringComparison.Ordinal);
+        Assert.Contains("Tick 2, RunLogTests+FaultFeature+Fault", told.Message, StringComparison.Ordinal);
+        var report = Assert.Single(Directory.GetFiles(after.Path, "*.crash.txt"));
+        var text = File.ReadAllText(report);
+        Assert.Contains("GPU: A test GPU", text, StringComparison.Ordinal);
+        Assert.Contains("The last words", text, StringComparison.Ordinal);
+        Assert.Contains("The last words", File.ReadAllText(report.Replace(".crash.txt", ".log", StringComparison.Ordinal)), StringComparison.Ordinal);
+        Assert.Empty(Directory.GetFiles(after.Path, "*.run"));
+    }
+
+    [Fact]
+    public void Start_KeepsTheNewestRunsWithinTheirBytesAndNoOtherFileIsTouched()
+    {
+        var notes = _folder.Combine("2020-01-01 my notes.log");
+        File.WriteAllText(notes, "mine");
+        File.WriteAllText(_folder.Combine("2020-01-01_10-00-00_1.log"), "old");
+        File.WriteAllText(_folder.Combine("2020-01-01_10-00-00_1.crash.txt"), "old");
+        File.WriteAllText(_folder.Combine("2020-01-02_10-00-00_1.log"), "newer");
+
+        using (var app = Build([], options: new RunLogOptions { Folder = _folder.Path, Runs = 2, MaxBytes = 40_000 }))
+        {
+            for (var i = 0; i < 40; i++)
+            {
+                Say(app, $"Entry {i} {new string('x', 4000)}");
+            }
+        }
+
+        Assert.Equal("mine", File.ReadAllText(notes));
+        Assert.Empty(Directory.GetFiles(_folder.Path, "2020-01-01_*"));
+        var logs = Directory.GetFiles(_folder.Path, "*.log").Where(file => file != notes && !Path.GetFileName(file).StartsWith("2020-01-02_", StringComparison.Ordinal)).ToArray();
+        var all = string.Concat(logs.Select(File.ReadAllText));
+        Assert.Equal(4, logs.Length);
+        Assert.Contains("Engine: CaelithasEngine ", all, StringComparison.Ordinal);
+        Assert.Contains("Entry 39 ", all, StringComparison.Ordinal);
+        Assert.DoesNotContain("Entry 15 ", all, StringComparison.Ordinal);
+        Assert.All(logs, file => Assert.InRange(new FileInfo(file).Length, 1, 10_000));
+    }
+
+    [Theory]
+    [InlineData("--run-log", 1)]
+    [InlineData("--no-run-log", 0)]
+    public void Start_FolderCannotBeUsedOrFilesAreOff_RunsWithoutFiles(string flag, int warnings)
+    {
+        var file = _folder.Combine("a-file");
+        File.WriteAllText(file, "");
+
+        using (var app = Build([flag, file, "--ticks", "1"]))
+        {
+            Assert.Null(app.Context.RunLog.Path);
+            app.Context.RunLog.SetFact("Graphics Quality", "High");
+            Assert.Equal(0, app.Run());
+        }
+
+        Assert.Equal([file], Directory.GetFiles(_folder.Path));
+        Assert.Equal(warnings, _console.Entries.Count(entry => entry.Level == LogLevel.Warning));
+    }
+
+    private static void Say(EngineApp app, string text) => LogText(app.Context.Logging.CreateLogger("Game"), text);
+
+    [LoggerMessage(1, LogLevel.Information, "{Text}")]
+    private static partial void LogText(ILogger logger, string text);
+
+    private EngineApp Build(string[] args, string fault = "", string? folder = null, RunLogOptions? options = null)
+    {
+        var builder = EngineApp.CreateBuilder(args).UseAuthority();
+        builder.Workers = new WorkerOptions { ProcessorCount = 2, Priority = ThreadPriority.Normal, GenerationThreads = 1 };
+        builder.ConfigureLogging(logging => logging.ClearProviders().AddProvider(_console));
+        builder.RunLog = options ?? new RunLogOptions { Folder = folder ?? _folder.Path };
+        if (fault is "Start" or "Frame")
+        {
+            builder.UseClient();
+        }
+
+        return builder.Use(new FaultFeature(fault)).Build();
+    }
+
+    // Ticks and Frames that do nothing until their second, where the asked one fails.
+    private sealed class FaultFeature(string fault) : Feature
+    {
+        public override string UseCall => "UseFault()";
+
+        protected internal override void Start(GameContext game)
+        {
+            game.Authority.Add(new Fault(fault == "Tick"));
+            if (fault == "Frame")
+            {
+                game.Client.Add(new Fault(true));
+            }
+
+            if (fault == "Start")
+            {
+                throw new InvalidOperationException("It broke.");
+            }
+        }
+
+        private sealed class Fault(bool fails) : ITickSystem, IFrameSystem
+        {
+            public void Tick(in TickContext tick) => Fail(tick.Game.RunLog.Tick, tick.Tick);
+
+            public void Frame(in FrameContext frame) => Fail(frame.Game.RunLog.Frame, frame.Frame);
+
+            private void Fail(RunStep step, long number)
+            {
+                if (fails && number == 1)
+                {
+                    step.Detail("on purpose");
+                    throw new InvalidOperationException("It broke.");
+                }
+            }
+        }
+    }
+}

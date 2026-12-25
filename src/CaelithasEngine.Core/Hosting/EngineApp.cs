@@ -22,6 +22,10 @@ namespace CaelithasEngine.Core.Hosting;
 /// </example>
 public sealed partial class EngineApp : IDisposable
 {
+    // The host's steps while Frames and Ticks may run, whose own steps then tell more.
+    internal const string BuiltStep = "built";
+    internal const string RunningStep = "running";
+
     private readonly ILoggerFactory _loggerFactory;
     private readonly IDisposable _brutalLogRoute;
     private readonly ILogger _logger;
@@ -81,6 +85,7 @@ public sealed partial class EngineApp : IDisposable
                 "The app has nothing to run: it hosts no Authority and runs no client. Call builder.UseServerDefaults(), builder.UseAuthority() or builder.UseClient(...) before Build().");
         }
 
+        Context.RunLog.EnterApp(RunningStep);
         try
         {
             if (!hasClient)
@@ -95,6 +100,10 @@ public sealed partial class EngineApp : IDisposable
         catch (Exception) when (Context.ScriptedRun.IsActive)
         {
             return Context.ScriptedRun.Crash();
+        }
+        finally
+        {
+            Context.RunLog.EnterApp("stopped");
         }
 
         return Context.ScriptedRun.Finish();
@@ -148,7 +157,7 @@ public sealed partial class EngineApp : IDisposable
                 client.WaitForFrames();
             }
 
-            Context.Services.DisposeAll();
+            Context.Services.DisposeAll(Context.RunLog);
 
             // After every service: they cancel their requests on it when disposed.
             Context.Generation.Dispose();
@@ -158,6 +167,7 @@ public sealed partial class EngineApp : IDisposable
         {
             _brutalLogRoute.Dispose();
             _loggerFactory.Dispose();
+            Context.RunLog.Close();
         }
     }
 
@@ -176,18 +186,26 @@ public sealed partial class EngineApp : IDisposable
             Time = builder.Time,
         });
 
+        var runLog = RunLog.Open(CommandLine.RunLog(builder.Args, builder.RunLog), AppDomain.CurrentDomain.FriendlyName, builder.Args, builder.Time, out var notice);
         var loggerFactory = LoggerFactory.Create(logging =>
         {
             logging.AddConsole();
             configureLogging?.Invoke(logging);
+            if (runLog.Path is not null)
+            {
+                // Last, so a game's ClearProviders() keeps the file; builder.RunLog turns it off.
+                logging.AddProvider(new RunLogProvider(runLog));
+            }
         });
+        runLog.Start(loggerFactory.CreateLogger("CaelithasEngine.RunLog"), notice);
         var settings = new AppSettings(builder.SettingsStore, loggerFactory.CreateLogger("CaelithasEngine.Settings"));
-        var context = new GameContext(builder.Args, builder.Time, loggerFactory, settings, roles, simulation, frame, generation);
+        var context = new GameContext(builder.Args, builder.Time, loggerFactory, runLog, settings, roles, simulation, frame, generation);
         var app = new EngineApp(context, loggerFactory, BrutalLogRouting.RouteTo(loggerFactory));
         try
         {
             foreach (var feature in order)
             {
+                runLog.EnterApp("starting", feature.UseCall);
                 feature.Start(context);
             }
 
@@ -198,12 +216,14 @@ public sealed partial class EngineApp : IDisposable
                 context.Client.AddSource(scripted);
             }
         }
-        catch
+        catch (Exception exception)
         {
+            runLog.Crash(exception);
             app.Dispose();
             throw;
         }
 
+        runLog.EnterApp(BuiltStep);
         LogStarted(app._logger, string.Join(", ", Array.ConvertAll(order, static feature => feature.UseCall)), roles, simulationWorkers, frameWorkers, generationThreads, groundThreads, boostedThreads);
         return app;
     }

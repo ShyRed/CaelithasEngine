@@ -19,6 +19,17 @@
     <IlcArg Include="--substitution:$(MSBuildThisFileDirectory)CaelithasEngine.Core.Substitutions.xml" />
   </ItemGroup>
 
+  <!-- The game's version and commit, for its Run Logs and Crash Reports: AppContext reads it, so nothing needs reflection. -->
+  <Target Name="CaelithasGameVersion"
+          BeforeTargets="GenerateBuildRuntimeConfigurationFiles;GeneratePublishRuntimeConfigurationFile;PrepareForILLink;WriteIlcRspFileForCompilation"
+          DependsOnTargets="AddSourceRevisionToInformationalVersion"
+          Condition="'$(OutputType)' == 'Exe' or '$(OutputType)' == 'WinExe'">
+    <ItemGroup>
+      <RuntimeHostConfigurationOption Remove="CaelithasEngine.GameVersion" />
+      <RuntimeHostConfigurationOption Include="CaelithasEngine.GameVersion" Value="$(InformationalVersion)" />
+    </ItemGroup>
+  </Target>
+
   <!-- Licence and notice files beside the game, for Credits and the BRUTAL License. -->
   <Import Project="$(MSBuildThisFileDirectory)CaelithasEngine.Core.Notices.targets" />
 </Project>
