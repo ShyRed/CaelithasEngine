@@ -24,6 +24,7 @@ How the renderer bakes an octahedral Impostor of a Mesh Bundle and draws it as t
 | Blend | The three frames around the view (Brucks' triangle weights), each shifted by one parallax step from its depth, one mip from the card's own gradients | Spike 1a's quality bars passed with these |
 | Plain | On request (`RenderingSettings.PlainImpostors`, the sample's Low), the nearest of the three alone, without the parallax step ([below](#plain)) | Nine samples a pixel, in the pre-pass and again in the shading, are the largest part of an integrated GPU's cost of a far forest |
 | Depth | Card depth only, early test kept; the fragment shader `discard`s by coverage and fade | Only fading and cut-out draws may `discard`; an Impostor is a cut-out |
+| Shadow | The sun's shadow is read at the point the stored depth stands for: along the baked frame's direction, not towards the camera ([#417](https://github.com/ShyRed/CaelithasEngine/issues/417)) | From the ground a trunk stands far below the sphere's centre, where the two are metres apart: read towards the camera, it lay in its own tree's shadow |
 | Light | Relit from the stored normals by the View's Shading Preset, one roughness and metalness per Impostor | The atlas keeps no roughness; research §5 |
 
 ## Bake

@@ -46,7 +46,7 @@ The far end of the morph band is the coarser level's switch distance, so merging
 `TerrainGrid.Half` draws every terrain at every second row and column, for one GPU's sake: Low on an integrated GPU ([nature-results-igpu.md](../plans/nature-results-igpu.md)). The step (1 or 2) travels in each Node's record, so a switch costs no pipeline and the push constants stay as they are. Every View and terrain of a Frame draws at one step, so no edge joins two. The first Frame after a switch places the last Frame at the new step too, a sub-pixel error in its motion.
 
 - **Morph:** the same scheme one step wider. Vertices whose index is odd in steps slide to the midpoint of their neighbours a step away, so a fully morphed Node is the coarser level's half grid, and edges meet as on the full grid.
-- **Shadows:** cascade 0's casters are the drawn ground itself. The cached cascades pin the morph off, so past a level's 75 % the ground morphs up to four times as far from its caster as on the full grid; the normal offset has to cover it. A switch redraws them.
+- **Shadows:** cascade 0's casters are the drawn ground itself. The cached cascades (on Low cascade 0 too) pin the morph off, so past a level's 75 % the ground morphs up to four times as far from its caster as on the full grid; the normal offset has to cover it. A switch redraws them.
 - **Liquid:** the shore's grid takes the same step, so the shoreline holds. The drowned Nodes' grid (step 8) never morphs under either.
 - **Detail:** one level deeper under the camera, and errors weighed fourfold ([terrain-detail.md](terrain-detail.md#the-half-grid)).
 - **Look:** a normal comes from every second point, so far relief shades softer.

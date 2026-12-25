@@ -39,7 +39,7 @@ On the roughest that is 1.1 m at up to 1 km, and 9 cm (0.33 pixels) between 57 a
 **Tried and dropped,** so nobody need try them again:
 
 - **Strips in the index buffer** ([lever 2](../research/nature-igpu-levers.md#2-the-levers)). The same triangles in strips six quads wide should shade 37 % fewer vertices. The two passes took 9 to 13 % *longer* on the integrated GPU at every place, and as long on the RTX 5090 (0.5 ms). Strips of 16 were about 4 % slower, in 1 s windows only. Row order is also the faster one on the half grid, by 1 to 8 %. Why was not found: this GPU does not reuse vertices as the model of 14 to 32 recent ones says.
-- **Loading a vertex once for both Frames of its motion** (lever 3; transforming the placed point alone is wrong for a morphing Node, as `MotionTests` shows). Against the final build, in separate launches, it took 1.2 ms off the two passes walking and added 0.4 to 0.5 standing with the full grid; with the half grid 0.4 off and 0.1 on. The standing cost is all in `SolidShading`, so sharing in the pre-pass alone might keep the gain: not tried ([#409](https://github.com/ShyRed/CaelithasEngine/issues/409)). Nothing on the RTX 5090. Too small a trade for a change to every preset's shader.
+- **Loading a vertex once for both Frames of its motion** (lever 3; transforming the placed point alone is wrong for a morphing Node, as `MotionTests` shows). Against the final build, in separate launches, it took 1.2 ms off the two passes walking and added 0.4 to 0.5 standing with the full grid; with the half grid 0.4 off and 0.1 on. The standing cost is all in `SolidShading`, so sharing in the pre-pass alone might keep the gain: it does, and was taken since ([#409](https://github.com/ShyRed/CaelithasEngine/issues/409), [measured](nature-results-igpu-savings.md#the-terrains-vertex-loads)). Nothing on the RTX 5090. Too small a trade for a change to every preset's shader.
 
 ## Shadows at Low
 
@@ -77,7 +77,7 @@ ms, GPU Frame p50 / p95 / p99 / max, 10 s windows in one launch, two rounds that
 | `close` | 56.0 / 59.8 / 61.8 / 62.2 | **40.5 / 44.0 / 46.2 / 46.4** | 19.8 + 11.6 → 9.7 + 6.2 |
 | `meadow`, one round | 21.3 / 21.6 / 22.0 / 23.5 | 21.3 / 21.6 / 22.2 / 23.4 | none in view |
 
-**`edge` meets the target now,** 33.3 ms p95, standing and walking; `interior` misses it by 8 ms and `close` by 11. `meadow` met it before and is unchanged, and so did `coast`, at 16.0 / 16.2 / 16.5 / 17.0, which was not measured again. What is left of `interior`'s 38.4 ms: foliage 14.8, ground 6.8, shadows 5.3, TAA 4.7, grass 1.1. TAA's cheaper history filter is the next lever by the estimates ([nature-igpu-levers.md](../research/nature-igpu-levers.md#2-the-levers), 7).
+**`edge` meets the target now,** 33.3 ms p95, standing and walking; `interior` misses it by 8 ms and `close` by 11. `meadow` met it before and is unchanged, and so did `coast`, at 16.0 / 16.2 / 16.5 / 17.0, which was not measured again. What is left of `interior`'s 38.4 ms: foliage 14.8, ground 6.8, shadows 5.3, TAA 4.7, grass 1.1. What came next: [nature-results-igpu-savings.md](nature-results-igpu-savings.md).
 
 **What each lever gave** in the probe, p50 against today (33.8 ms at `edge`, 53.2 at `interior`), 6 s windows:
 
@@ -99,7 +99,7 @@ ms, GPU Frame p50 / p95 / p99 / max, 10 s windows in one launch, two rounds that
 - **Near trees keep Level 0** and look as before. Behind them the leaves are fewer, larger and darker, and the thinnest branches go.
 - **Level 3 takes over a little sooner than in the version chosen,** at 0.28 of the View's height before `DetailBias` instead of 0.25, as one bias moves every switch. At `close` that puts one tree in mid-fade. Bushes and rocks switch sooner too; in the stills no difference was seen.
 - **Turning is rougher at the forest's edge.** The second difference between Frames there has a mean of 11.44 against 10.76 to 10.79 and a 99.9th percentile of 126 against 107 to 109 (four launches of today, two of this). Plain Impostors alone give 10.98 and 108, so the sooner switches do most of it. Nothing jumps: the strongest spots are lone sunlit trunks, one of which stands brighter and wider before the dark forest as an Impostor than as Level 3. Walking there is as smooth as before (0.677 against 0.674).
-- **Two shaded trees at `edge` lose the trunk below their crown,** as their Impostors do not show it where Level 3 did. The version chosen had this too. Why is not known ([#417](https://github.com/ShyRed/CaelithasEngine/issues/417)).
+- **Two shaded trees at `edge` lost the trunk below their crown,** fixed since ([#417](https://github.com/ShyRed/CaelithasEngine/issues/417)). The atlas held the trunks; the card read the sun's shadow beside them, in the tree's own shadow. The blended Impostors did the same. The brighter, wider sunlit trunk was right: with Level 0 drawn at that distance it looks the same, and Level 3's three-sided trunk is the thin, dark one. It costs 0.17 ms of foliage shading at `edge` on the integrated GPU (1.50 to 1.67).
 - **Shadows are the same:** Low's cascades cast each mesh's last level, its Caster Level or its Impostor, whatever the switches.
 - **A loose piece of branch** can show on a birch: some limbs start beside their parent in every level but 0 ([#415](https://github.com/ShyRed/CaelithasEngine/issues/415)).
 

@@ -145,6 +145,37 @@ struct NodeVertex
     TerrainMotion motion; // the last Frame's, where asked for
 };
 
+// The motion of the Node's terrain since the last Frame.
+TerrainMotion motionOfTerrain(NodeRecord node)
+{
+    uint at = uint(node.morph.w) * 3u;
+    TerrainMotion motion;
+    motion.row0 = view->terrainMotion[at];
+    motion.row1 = view->terrainMotion[at + 1u];
+    motion.row2 = view->terrainMotion[at + 2u];
+    return motion;
+}
+
+// The morph factor by the unmorphed vertex's distance, then the edge rules: odd vertices facing a coarser Node snap
+// fully, those facing finer Nodes stay (TerrainMorph.EdgeFactor).
+float morphFactor(NodeRecord node, int i, int j, float3 v)
+{
+    float k = saturate((length(v) - node.morph.x) / (node.morph.y - node.morph.x));
+    uint edge = i == 0 ? 1u : i == int(Quads) ? 2u : j == 0 ? 4u : j == int(Quads) ? 8u : 0u;
+    return (node.info.y & edge) != 0 ? 1.0 : (node.info.z & edge) != 0 ? 0.0 : k;
+}
+
+// Towards the midpoint of the two even vertices the coarser grid joins (TerrainMorph.Position). A vertex that
+// does not move takes v itself, and the two targets are summed in an order fixed by their bits, not by the Node's
+// orientation: a driver may reassociate without NoContraction, so shared vertices must take identical paths.
+float3 morphed(float3 v, float3 ra, float3 rb, int di, int dj, float k)
+{
+    float3 first = before(rb, ra) ? rb : ra;
+    float3 second = before(rb, ra) ? ra : rb;
+    float3 middle = (first + second) * 0.5;
+    return (di | dj) == 0 || k == 0.0 ? v : v + ((middle - v) * k);
+}
+
 // last: placed as the last Frame placed it, for the pre-pass's motion. The samples are where the last Frame's eye saw
 // them, the eye's move added to each, so the morph takes the distance the last Frame's took; then the last Frame's turn
 // into the camera frame's axes and its camera's view. Where nothing moved, the same bits as this Frame's.
@@ -153,10 +184,7 @@ NodeVertex nodeVertex(NodeRecord node, uint vertex, bool last)
     TerrainMotion motion = {};
     if (last)
     {
-        uint at = uint(node.morph.w) * 3u;
-        motion.row0 = view->terrainMotion[at];
-        motion.row1 = view->terrainMotion[at + 1u];
-        motion.row2 = view->terrainMotion[at + 2u];
+        motion = motionOfTerrain(node);
     }
 
     float3 shift = float3(motion.row0.w, motion.row1.w, motion.row2.w);
@@ -186,15 +214,8 @@ NodeVertex nodeVertex(NodeRecord node, uint vertex, bool last)
         v += shift;
     }
 
-    // The morph factor by the unmorphed vertex's distance, then the edge rules: odd vertices facing a coarser Node
-    // snap fully, those facing finer Nodes stay (TerrainMorph.EdgeFactor).
-    float k = saturate((length(v) - node.morph.x) / (node.morph.y - node.morph.x));
-    uint edge = i == 0 ? 1u : i == int(Quads) ? 2u : j == 0 ? 4u : j == int(Quads) ? 8u : 0u;
-    k = (node.info.y & edge) != 0 ? 1.0 : (node.info.z & edge) != 0 ? 0.0 : k;
+    float k = morphFactor(node, i, j, v);
 
-    // Towards the midpoint of the two even vertices the coarser grid joins (TerrainMorph.Position). A vertex that
-    // does not move takes v itself, and the two targets are summed in an order fixed by their bits, not by the Node's
-    // orientation: a driver may reassociate without NoContraction, so shared vertices must take identical paths.
     // Every index drawn is a multiple of the grid's step; those odd in steps morph.
     int di = i & int(node.info.w);
     int dj = j & int(node.info.w);
@@ -208,10 +229,7 @@ NodeVertex nodeVertex(NodeRecord node, uint vertex, bool last)
         rb += shift;
     }
 
-    float3 first = before(rb, ra) ? rb : ra;
-    float3 second = before(rb, ra) ? ra : rb;
-    float3 middle = (first + second) * 0.5;
-    float3 p = (di | dj) == 0 || k == 0.0 ? v : v + ((middle - v) * k);
+    float3 p = morphed(v, ra, rb, di, dj, k);
 
     NodeVertex place;
     place.own = own;
@@ -225,6 +243,19 @@ NodeVertex nodeVertex(NodeRecord node, uint vertex, bool last)
     place.p = p;
     place.skirt = skirt;
     place.motion = motion;
+    return place;
+}
+
+// nodeVertex(node, vertex, true) from the samples now, this Frame's placement, has loaded: the same arithmetic, so the
+// same bits, without reading them again. For the pre-pass alone: a pass that places a vertex once has nothing to share.
+NodeVertex nodeVertexBefore(NodeRecord node, NodeVertex now)
+{
+    NodeVertex place = now;
+    place.motion = motionOfTerrain(node);
+    float3 shift = float3(place.motion.row0.w, place.motion.row1.w, place.motion.row2.w);
+    float3 v = relativeOf(now.own) + shift;
+    place.k = morphFactor(node, now.i, now.j, v);
+    place.p = morphed(v, relativeOf(now.a) + shift, relativeOf(now.b) + shift, now.di, now.dj, place.k);
     return place;
 }
 

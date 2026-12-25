@@ -18,7 +18,7 @@ namespace CaelithasEngine.Rendering.Post;
 // Owned by the main thread.
 internal sealed unsafe class BloomPass : IDisposable
 {
-    public static readonly ShaderRequest Shader = new("engine/shaders/bloom.slang", "downMain", "upMain");
+    public static readonly ShaderRequest Shader = new("engine/shaders/bloom.slang", "downMain", "downSharedMain", "upMain");
 
     public const VkFormat Format = VkFormat.R16G16B16A16SFloat;
 
@@ -33,6 +33,7 @@ internal sealed unsafe class BloomPass : IDisposable
     private readonly VkPipelineLayout _layout;
     private readonly VkDescriptorPool _pool;
     private readonly VkPipeline _down;
+    private readonly VkPipeline _downShared;
     private readonly VkPipeline _up;
     private readonly VkDescriptorSet[] _sets = new VkDescriptorSet[Sets];
     private readonly Level[] _levels = new Level[BloomChain.MaxLevels];
@@ -118,6 +119,7 @@ internal sealed unsafe class BloomPass : IDisposable
             }
 
             _down = CreateCompute(cache, "downMain\0"u8);
+            _downShared = CreateCompute(cache, "downSharedMain\0"u8);
             _up = CreateCompute(cache, "upMain\0"u8);
         }
         catch
@@ -141,6 +143,12 @@ internal sealed unsafe class BloomPass : IDisposable
     public float Threshold { get; set; }
 
     public float Knee { get; set; }
+
+    // For tests: whether every down step takes its 13 taps a texel by itself, as one from an odd size must.
+    internal bool Unshared { get; set; }
+
+    // How many of the last Frame's down steps shared their taps, for tests.
+    internal int SharedSteps { get; private set; }
 
     public static void Record(in PassContext pass) => ((BloomPass)pass.State!).RecordInto(pass);
 
@@ -188,6 +196,7 @@ internal sealed unsafe class BloomPass : IDisposable
         var handle = _device.Handle;
         DestroyLevels();
         table.vkDestroyPipeline.Invoke(handle, _down, null);
+        table.vkDestroyPipeline.Invoke(handle, _downShared, null);
         table.vkDestroyPipeline.Invoke(handle, _up, null);
         table.vkDestroyDescriptorPool.Invoke(handle, _pool, null);
         table.vkDestroyPipelineLayout.Invoke(handle, _layout, null);
@@ -238,9 +247,19 @@ internal sealed unsafe class BloomPass : IDisposable
         var push = new Push { Threshold = Threshold, Knee = Knee, Share = 1f / _count };
         var readSize = _sceneSize;
         var size = BloomChain.Half(_sceneSize);
-        table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _down);
+        bool? bound = null;
+        SharedSteps = 0;
         for (var k = 0; k < _count; k++)
         {
+            // From exactly twice the size, neighbours' taps fall on the same points, and a group takes them once.
+            var shared = !Unshared && readSize.X == size.X * 2 && readSize.Y == size.Y * 2;
+            SharedSteps += shared ? 1 : 0;
+            if (shared != bound)
+            {
+                table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, shared ? _downShared : _down);
+                bound = shared;
+            }
+
             push.Size = size;
             push.Texel = new float2(1f / readSize.X, 1f / readSize.Y);
             push.First = k == 0 ? 1u : 0u;
