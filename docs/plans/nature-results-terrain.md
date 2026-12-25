@@ -49,6 +49,8 @@ Where those +0.23 ms came from, 300°, p50, one timing state:
 
 **Wall time** of the measured holds: 9 minutes for the first on/off runs, 5 for the second, 9 for the first `main` comparison, 13 for the split, 16 for the final comparison with its stills and tests.
 
+**On the RTX 5090 (2026-12-25, 45e576f2):** `SolidShading` with its finish takes 0.11 / 0.38 ms on the Edge walk, 0.13 at p95 on the Frames at speed, inside its 0.20 ms share. The comparison with `main` before N8a was not run there and is proposed to be dropped: the GPU's changing clocks hide a difference this small ([nature-results-exit.md](nature-results-exit.md#how-it-was-measured)).
+
 **Left:** Anime's outlines swallow distant rocks, on `main` too ([#303](https://github.com/ShyRed/CaelithasEngine/issues/303)), since fixed: [shading-presets.md](../design/shading-presets.md); the RTX 5090's numbers ([#221](https://github.com/ShyRed/CaelithasEngine/issues/221)).
 
 ## N8b. Ground texturing and slope-aware sinks

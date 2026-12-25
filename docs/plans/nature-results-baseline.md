@@ -40,6 +40,7 @@ Times are ms, the median of three walks per pass, p50 / p95; factors are from th
 - **Earlier 5090 baselines** (M3's, N0b's, N1a's, N2c's) ran under the same 60 Hz pacing, so their absolute numbers may read high; comparisons within one set of runs stand.
 - **Flags at the baseline:** at High the GPU Frame, shadows, foliage and early draw are over their tripwires, and every Quality's Frame is over its own: the tripwires are the phase's targets, so until its levers land a flag is read against these numbers, not as a regression by itself. They hold only for a Quality as the table sets it (no override, Photoreal, TAA's own upscale).
 - **p50 or p95:** `taa`'s p95 spiked to 0.42 ms in the cold run against its 0.08 p50, as N2c saw; the full-screen groups stay on p50. `shadows`' p95 is 2.3 to 2.7 times its p50 on both GPUs in every run: real redraws, so p95.
+- **Measured again on the RTX 5090 (2026-12-25, 45e576f2):** 2.51 / 4.92 and 2.49 / 4.91 ms, over the 2.3 ms p95. Over their shares are shadows (1.07 to 1.09 ms p95), foliage (1.62 to 1.65), early draw (0.73), grass (0.36), solid shading (0.37 to 0.39) and clouds (0.36 p50). Most of that p95 is low GPU clocks under the 60 fps cap: on the Frames at speed the walk takes 2.45 / 3.0 to 3.1 ms, and only shadows, foliage and clouds are over. The full table: [nature-results-exit.md](nature-results-exit.md).
 
 ### Medium and Low on the 5090 and the laptop
 
