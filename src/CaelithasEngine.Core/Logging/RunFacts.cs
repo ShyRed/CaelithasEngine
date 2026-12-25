@@ -22,6 +22,11 @@ internal static class RunFacts
         yield return ("CPU", string.Create(CultureInfo.InvariantCulture, $"{CpuName()}, {Environment.ProcessorCount} logical cores"));
         yield return ("Memory", string.Create(CultureInfo.InvariantCulture, $"{GC.GetGCMemoryInfo().TotalAvailableMemoryBytes >> 20} MiB"));
         yield return ("Flags", Flags(args));
+        if (OperatingSystem.IsWindows() && WindowsFaults.AreOff)
+        {
+            // Says why a Crash Report then has no word from Windows.
+            yield return ("Windows' crash reports", "off for this process, by what started it");
+        }
     }
 
     // A version such as 1.2.0+45e576f2bb62: twelve digits of the commit are enough to find it.

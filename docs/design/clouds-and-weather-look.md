@@ -40,7 +40,7 @@ Caps inside the shares of [visual-foundation-budget.md](../research/visual-found
 | --- | --- | --- | --- |
 | High, laptop RTX 3070 (115 W) | at most 1.0 ms, shadows included; N10a's low layer 0.35 ms p50 (measured); N10c's in [nature-results-sky.md](../plans/nature-results-sky.md), N10b's shadows measured there before merge | at most 0.7 ms | volumetric low layer and its shadows, 2D high layer, streak rain |
 | Medium | inside the same shares | | flat low layer, built ([#266](https://github.com/ShyRed/CaelithasEngine/issues/266)); high layer later |
-| Low, AMD integrated GPU | all weather together about 0.5 ms; the flat clouds alone take 0.26 to 0.74 ([measured](../plans/nature-results-sky.md#266-the-flat-layer)) | | flat clouds ([#266](https://github.com/ShyRed/CaelithasEngine/issues/266)), image-space rain |
+| Low, AMD integrated GPU | all weather together about 0.5 ms; the flat clouds alone take 0.60 to 0.73 ([measured](../plans/nature-results-sky.md#266-the-flat-layer)) | | flat clouds ([#266](https://github.com/ShyRed/CaelithasEngine/issues/266)), image-space rain |
 
 Ultra may add a half-resolution trace, a second volumetric layer and lens drops.
 

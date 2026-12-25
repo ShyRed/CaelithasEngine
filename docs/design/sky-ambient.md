@@ -26,7 +26,7 @@ Each Frame, after the Sky-View Tables, the Atmosphere pass projects each View's 
 
 The same pass copies each View's table into its layer of `SkyRadiance`, a 192 × 108 RGBA16F array with 8 mips of 2 × 2 averages. Specular reads it in the mirror direction, in the table's own mapping, and blends to the ground colour below the horizon over `0.02 + 0.5 r²` radians. The mips are box filters, not GGX convolutions, and the `n = v = r` assumption is the split sum's: grazing reflections are a little sharp.
 
-**Clouds (N10b).** The Sky-View Table holds no clouds. The clouds pass keeps, per View, 128 directions of the upper hemisphere: each the clouds' change to its clear radiance, their own light less what they hide. It refreshes one direction in 8 a Frame, under the flat layer every fourth Frame, with a short march beside its trace (every direction on a cut, a Recipe change or a turn of the casting light by a degree; the kept ones rescaled with the exposure), and after the trace phases have read the clear sky light it adds the change, projected the same way, to the `AmbientLight`: all nine coefficients, so the terms odd in y may be nonzero. The ground's direct light dims by the clouds' mean transmittance over the sky. `sh[0].w`, the exposure's open light, stays the clear sky's ([#248](https://github.com/ShyRed/CaelithasEngine/issues/248)). The specular sky stays clear. For the sea's reflection the pass also sums the change into three bands of height, each a mean and a turn towards x and y (`AmbientLight.clouds`), with the air in front of the clouds in it. The harmonics leave that air out, so clouds light the ground a little too warm.
+**Clouds (N10b).** The Sky-View Table holds no clouds. The clouds pass keeps, per View, 128 directions of the upper hemisphere: each the clouds' change to its clear radiance, their own light less what they hide. It refreshes one direction in 8 a Frame, under the flat layer every fourth Frame, with a short march beside its trace (every direction on a cut, a Recipe change or a turn of the casting light by a degree; the kept ones rescaled with the exposure), and after the trace phases have read the clear sky light it adds the change, projected the same way, to the `AmbientLight`: all nine coefficients, so the terms odd in y may be nonzero. The ground's direct light dims by the clouds' mean transmittance over the sky. `sh[0].w`, the exposure's open light, stays the clear sky's, so in a cloud's shadow the ground meters 1 to 2 EV under it ([exposure.md](exposure.md#metering)). The specular sky stays clear. For the sea's reflection the pass also sums the change into three bands of height, each a mean and a turn towards x and y (`AmbientLight.clouds`), with the air in front of the clouds in it. The harmonics leave that air out, so clouds light the ground a little too warm.
 
 The moon does not add to the Sky-View Table, which holds the sun's in-scatter only. A moonlit sky's glow is missing; the night floor covers part of it.
 
@@ -52,7 +52,7 @@ Both take `ambient(s, AmbientSample, dfg)`. Photoreal shades both lobes as above
 
 ## Exposure
 
-With the sky lighting the ground, the meter's low percentile drops from 0.75 to 0.6 ([exposure.md](exposure.md)).
+With the sky lighting the ground, the meter no longer has to expose for the bright part of the picture: it takes the 10th to 90th percentile and counts the sky a tenth ([exposure.md](exposure.md#metering)).
 
 ## Costs
 

@@ -11,7 +11,9 @@ internal static unsafe class CrashReport
     /// <param name="Report">Its Crash Report's path.</param>
     /// <param name="LastStep">The last thing it was known to do.</param>
     /// <param name="Reported">Whether the run wrote the report itself.</param>
-    internal readonly record struct DeadRun(string Stem, string Report, string LastStep, bool Reported);
+    /// <param name="Trace">What finds the system's own word on its crash; null when there is no use in asking.</param>
+    /// <param name="Alone">Whether no other run has crashed since this one was last seen, as far as the folder says.</param>
+    internal readonly record struct DeadRun(string Stem, string Report, string LastStep, bool Reported, RunTrace? Trace = null, bool Alone = false);
 
     public static void Write(
         string path, DateTimeOffset now, TimeSpan ran, string thread, string error, string steps, string facts, string lines, string log)
@@ -34,7 +36,11 @@ internal static unsafe class CrashReport
     public static List<DeadRun> TakeDeadRuns(RunLogFolder folder)
     {
         var dead = new List<DeadRun>();
-        foreach (var stem in folder.Runs())
+        var runs = folder.Runs();
+
+        // Before any report is written here: when each earlier crash was reported.
+        var reports = runs.ConvertAll(stem => (Stem: stem, At: File.GetLastWriteTimeUtc(folder.ReportFile(stem))));
+        foreach (var stem in runs)
         {
             if (!File.Exists(folder.RecordFile(stem)) || RunRecord.TryTake(folder.RecordFile(stem)) is not { } record)
             {
@@ -45,7 +51,14 @@ internal static unsafe class CrashReport
             {
                 if (record.State != RunState.Ended)
                 {
-                    dead.Add(Finish(folder, stem, record));
+                    // Before its last lines are added to it.
+                    DateTimeOffset? lastSeen = folder.NewestLogFile(stem) is { } log ? File.GetLastWriteTimeUtc(log) : null;
+                    var run = Finish(folder, stem, record);
+                    dead.Add(run.Reported || lastSeen is not { } seen ? run : run with
+                    {
+                        Trace = record.Trace(seen),
+                        Alone = !reports.Exists(report => report.Stem != stem && report.At >= seen),
+                    });
                 }
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
@@ -60,6 +73,18 @@ internal static unsafe class CrashReport
         }
 
         return dead;
+    }
+
+    /// <summary>Adds lines to the first part of a report that is already written. It is whole at every moment.</summary>
+    public static void Add(string report, string lines)
+    {
+        var text = File.ReadAllText(report);
+        var added = new StringBuilder();
+        Indent(added, lines);
+        var end = text.IndexOf($"{Environment.NewLine}Where{Environment.NewLine}", StringComparison.Ordinal);
+        var next = report + ".new";
+        File.WriteAllText(next, text.Insert(end < 0 ? text.Length : end, added.ToString()));
+        File.Move(next, report, overwrite: true);
     }
 
     /// <summary>The steps the app, its Frame and its Tick were at, one a line; those that never began are left out.</summary>

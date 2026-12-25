@@ -50,10 +50,21 @@ Folders: logs are per machine, so `%LOCALAPPDATA%`, not the roaming `%APPDATA%` 
 - The helper dumps **on request**, and the request comes from the `UnhandledException` event. So it writes no dump at a fault in a driver, the case we lack most. The helper's source is not in that repository, so whether it does more is [M].
 - It adds a 2.6 MB program per platform to every app that gets `Core`, reads the system clock itself, and writes no header, run state or step.
 
-## 5. Memory snapshots (for the next change)
+## 5. Native faults: the module, and memory snapshots
+
+**What Windows keeps by itself** (tried with a small program that crashes on purpose, about ten times):
+
+- Windows Error Reporting files a report of each native crash, which any user's program can read later: `WerStoreOpen`, `WerStoreQueryReportMetadataV2`, from Windows 10 1703 [V] https://learn.microsoft.com/en-us/windows/win32/api/werapi/nf-werapi-werstoreopen , https://learn.microsoft.com/en-us/windows/win32/api/werapi/ns-werapi-wer_report_metadata_v2 . It holds the program, its link time stamp, the module, the code and the offset, but no process id [T].
+- NativeAOT: the right module, for a fault in a call from C# and on a thread of a native library [T]. JIT: right on a native thread, `coreclr.dll` for a call from C# [T].
+- A process started with `SEM_NOGPFAULTERRORBOX` in its error mode gets no report, and it inherits that mode [V, T] https://learn.microsoft.com/en-us/windows/win32/api/errhandlingapi/nf-errhandlingapi-seterrormode . Git Bash starts programs so. Other launchers are [M].
+- `WerRegisterAppLocalDump` is for packaged apps [V] https://learn.microsoft.com/en-us/windows/win32/api/werapi/nf-werapi-werregisterapplocaldump ; in an ordinary one it returned success and no file was found [T].
+- The event log has the process id as well, but one computer's log could not be read [T], so we do not rely on it.
+- `LocalDumps` keeps 10 snapshots in one folder for all programs and deletes the oldest, so crashing on purpose can cost someone theirs [V, T].
+
+**A handler of our own**, which we do without:
 
 - Microsoft advises calling `MiniDumpWriteDump` from another process if at all possible, since the dying one may hold the loader's lock [V] https://learn.microsoft.com/en-us/windows/win32/api/minidumpapiset/nf-minidumpapiset-minidumpwritedump . Crashpad is built that way (Apache-2.0) [V] https://chromium.googlesource.com/crashpad/crashpad/+/HEAD/doc/overview_design.md .
-- On the JIT a native fault ends in `RaiseFailFastException`, which skips an in-process filter. NativeAOT on Windows lets it pass on to the system's unhandled filter, so there a filter should see it; read, not tried [V] https://github.com/dotnet/runtime/blob/v11.0.0/src/coreclr/nativeaot/Runtime/EHHelpers.cpp . Shipped games are NativeAOT.
+- On the JIT a native fault ends in `RaiseFailFastException`, which skips an in-process filter. NativeAOT on Windows lets it pass on to the system's unhandled filter, and there a filter does see it, but not on the JIT for a call from C# [V, T] https://github.com/dotnet/runtime/blob/v11.0.0/src/coreclr/nativeaot/Runtime/EHHelpers.cpp . Shipped games are NativeAOT.
 - On Linux only async-signal-safe calls are allowed in a handler, which rules managed code out [V] https://man7.org/linux/man-pages/man7/signal-safety.7.html .
 - `DOTNET_DbgEnableMiniDump` is read from the environment as the process starts, so a game cannot turn it on for itself; for NativeAOT it works on Linux only and writes full dumps, of gigabytes for a game [V] https://learn.microsoft.com/en-us/dotnet/core/diagnostics/collect-dumps-crash .
 - Windows' own `LocalDumps` needs an administrator [V] https://learn.microsoft.com/en-us/windows/win32/wer/collecting-user-mode-dumps .
@@ -80,4 +91,4 @@ User reports at https://vulkan.gpuinfo.org , so "not seen" is no proof [V]. BRUT
 
 1. Our own small Run Log in `Core`, written by a thread of its own, with the newest lines and the current step in mapped memory.
 2. A report at once where managed code still runs, and by the next start where it does not.
-3. Then, separately, a snapshot for native faults (NativeAOT on Windows first), and buffer markers with device fault for a lost GPU.
+3. Then, separately, the module of a native fault from Windows' own report, with no handler and no snapshot of ours, and buffer markers with device fault for a lost GPU.

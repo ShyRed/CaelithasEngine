@@ -7,9 +7,10 @@ namespace CaelithasEngine.Rendering;
 /// <para>
 /// Each Frame the <c>exposure</c> pass counts the Scene Target's pixels by log2 luminance. Two Frames later, when the
 /// frame slot's fence has signalled, the meter takes the mean of log luminance between <see cref="LowPercentile"/> and
-/// <see cref="HighPercentile"/>, so a sun disc or a black corner does not move it, and asks for the EV100 that puts that
-/// mean at Middle Grey (0.18), less <see cref="Compensation"/> and the <see cref="CompensationCurve"/> at the scene's
-/// level against the open light, within <see cref="MinEv100"/> to <see cref="MaxEv100"/>.
+/// <see cref="HighPercentile"/>, so a sun disc or a black corner does not move it, with a pixel of sky counting only
+/// <see cref="SkyWeight"/>, and asks for the EV100 that puts that mean at Middle Grey (0.18), less
+/// <see cref="Compensation"/> and the <see cref="CompensationCurve"/> at the scene's level against the open light,
+/// within <see cref="MinEv100"/> to <see cref="MaxEv100"/>.
 /// The exposure moves towards it at a steady speed, then exponentially within 1.5 EV, faster towards light than towards
 /// dark, as an eye adapts (docs/design/exposure.md).
 /// </para>
@@ -30,6 +31,21 @@ namespace CaelithasEngine.Rendering;
 /// </example>
 public sealed record AutoExposure
 {
+    /// <summary>For open land under an Atmosphere, from night through sunrise to noon and into a forest: set the clamp for the scene, as in the example.</summary>
+    /// <remarks>
+    /// The defaults with a <see cref="CompensationCurve"/>. Open ground meters at Middle Grey, in the sun or in a cloud's
+    /// shadow. A forest's shade stays darker, up to 1.5 stops where the scene is 5 EV under the open light. At a low sun,
+    /// when the sky is brighter than the light on the ground, the exposure goes up to 1.75 stops darker, so the sky's
+    /// colours hold and only the sun is white. That last part also darkens ground as bright as snow: give such a scene a
+    /// curve that ends at (0, 0).
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// renderer.AutoExposure = AutoExposure.Landscape with { MinEv100 = -4, MaxEv100 = 15 };
+    /// </code>
+    /// </example>
+    public static AutoExposure Landscape { get; } = new() { CompensationCurve = [new(-5, -1.5), new(-1, 0), new(0, 0), new(2, -1.75)] };
+
     /// <summary>The darkest exposure, as the most light it lets in: keeps nights dark. -6 by default, darker than a full moon's -3.</summary>
     public double MinEv100 { get; init; } = -6;
 
@@ -60,14 +76,27 @@ public sealed record AutoExposure
     /// <summary>How fast the exposure follows a darker scene, in EV per second: 1 by default, slower, as an eye adapts to dark.</summary>
     public double DarkAdaptationSpeed { get; init; } = 1;
 
-    /// <summary>The darkest share of pixels the meter ignores, from 0 to 1: 0.6 by default, so the meter exposes for the bright 40%, the sky and the lit ground, not the shadows.</summary>
-    public double LowPercentile { get; init; } = 0.6;
+    /// <summary>The darkest share of the picture the meter ignores, from 0 to 1: 0.1 by default. Raise it to expose for the brighter part, such as 0.6 for the bright 40%.</summary>
+    /// <remarks>
+    /// The middle 80% exposes for the whole picture. 0.6 with a <see cref="HighPercentile"/> of 0.95 and a
+    /// <see cref="SkyWeight"/> of 1 exposes for the highlights: land under a bright, cloudy sky then falls 2 to 3 stops
+    /// under grey.
+    /// </remarks>
+    public double LowPercentile { get; init; } = 0.1;
 
-    /// <summary>The share of pixels below the brightest the meter ignores: 0.95 by default, so the brightest 5% (a sun, a lamp) don't count.</summary>
-    public double HighPercentile { get; init; } = 0.95;
+    /// <summary>The share of the picture below the brightest the meter ignores: 0.9 by default, so the brightest 10% (a sun, a lamp, a sunlit cloud's top) don't count.</summary>
+    public double HighPercentile { get; init; } = 0.9;
+
+    /// <summary>What a pixel of sky counts against one of a surface, from 0 to 1: 0.1 by default, so a bright sky does not darken the land under it.</summary>
+    /// <remarks>
+    /// The sky, clouds included, is every pixel no surface covers. 1 counts it as any other pixel, for a scene that is
+    /// about the sky; 0 leaves it out, so a picture of nothing but sky keeps the exposure it had. Without a View every
+    /// pixel counts alike.
+    /// </remarks>
+    public double SkyWeight { get; init; } = 0.1;
 
     /// <summary>Throws if a value is out of range.</summary>
-    /// <exception cref="ArgumentOutOfRangeException">A value is not finite, the clamp is reversed, the compensation curve's points do not rise or its slope passes ±1 stop per EV, a speed is not positive, or the percentiles are not 0 ≤ low &lt; high ≤ 1.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A value is not finite, the clamp is reversed, the compensation curve's points do not rise or its slope passes ±1 stop per EV, a speed is not positive, the sky's weight is not from 0 to 1, or the percentiles are not 0 ≤ low &lt; high ≤ 1.</exception>
     public void Validate()
     {
         if (!double.IsFinite(MinEv100) || !double.IsFinite(MaxEv100) || MinEv100 > MaxEv100)
@@ -109,7 +138,12 @@ public sealed record AutoExposure
         if (!(LowPercentile >= 0) || !(HighPercentile <= 1) || !(LowPercentile < HighPercentile))
         {
             throw new ArgumentOutOfRangeException(
-                nameof(LowPercentile), LowPercentile, $"The percentiles are shares of pixels with 0 ≤ LowPercentile < HighPercentile ≤ 1, such as 0.6 and 0.95; HighPercentile is {HighPercentile}.");
+                nameof(LowPercentile), LowPercentile, $"The percentiles are shares of pixels with 0 ≤ LowPercentile < HighPercentile ≤ 1, such as 0.1 and 0.9; HighPercentile is {HighPercentile}.");
+        }
+
+        if (!(SkyWeight >= 0) || !(SkyWeight <= 1))
+        {
+            throw new ArgumentOutOfRangeException(nameof(SkyWeight), SkyWeight, "SkyWeight is what a pixel of sky counts against one of a surface, from 0 to 1, such as 0.1.");
         }
     }
 }

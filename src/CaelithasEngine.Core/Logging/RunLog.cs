@@ -44,6 +44,7 @@ public sealed unsafe partial class RunLog
     private readonly int _mainThread = Environment.CurrentManagedThreadId;
     private readonly List<PosixSignalRegistration> _signals = [];
     private readonly RunStep _app = new(null);
+    private Thread? _lookUp;
     private ILogger? _logger;
     private Exception? _crash;
 
@@ -161,6 +162,7 @@ public sealed unsafe partial class RunLog
             // The log comes last here: its writer reads the record from then on, so nothing after it may delete the record.
             (string Name, string Value)[] facts = [.. RunFacts.Read(program, args, started)];
             record = RunRecord.Create(folder.RecordFile(stem));
+            record.SetProgram(System.IO.Path.GetFileName(Environment.ProcessPath) ?? "", RunTrace.BuiltNow(), Environment.ProcessId);
             log = new RunLog(time, record, folder, stem, options.MaxBytes);
             foreach (var (name, value) in facts)
             {
@@ -185,7 +187,7 @@ public sealed unsafe partial class RunLog
             unpruned = exception.Message;
         }
 
-        notice = new Notice(null, deadRuns, unpruned);
+        notice = new Notice(null, deadRuns, unpruned, options.SystemCrashes);
         return log;
     }
 
@@ -230,6 +232,86 @@ public sealed unsafe partial class RunLog
         {
             _signals.Add(PosixSignalRegistration.Create(signal, _ => OnEnding()));
         }
+
+        if (notice.SystemCrashes is { } system && notice.DeadRuns is { } dead && dead.Exists(run => run.Trace is not null))
+        {
+            // Only after a run that ended without a word, and never in the way of the start.
+            var now = _time.GetUtcNow();
+            _lookUp = new Thread(() => LookUp(system, dead, now))
+            {
+                IsBackground = true,
+                Name = "Run Log look-up",
+                Priority = ThreadPriority.BelowNormal,
+            };
+            _lookUp.Start();
+        }
+    }
+
+    // Adds what the system noted about the dead runs to their reports, which are written already and stay as they are when
+    // it knows nothing, is too slow or fails.
+    [SuppressMessage("Design", "CA1031", Justification = "Nothing about an earlier run's crash may end this one.")]
+    private void LookUp(SystemCrashes system, List<CrashReport.DeadRun> dead, DateTimeOffset now)
+    {
+        List<SystemFault> faults = [];
+        try
+        {
+            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(5), _time);
+            faults = system.Read(limit.Token);
+        }
+        catch (Exception)
+        {
+            // It may still have kept a snapshot.
+        }
+
+        foreach (var run in dead)
+        {
+            if (run.Trace is not { } trace)
+            {
+                continue;
+            }
+
+            try
+            {
+                var others = dead.FindAll(other => other.Trace is not null && other.Stem != run.Stem).ConvertAll(other => other.Trace!.Value);
+                var fault = run.Alone ? SystemCrashes.Match(trace, others, faults, now) : null;
+                var dump = system.Dump(trace);
+                if (fault is null && dump is null)
+                {
+                    continue;
+                }
+
+                CrashReport.Add(run.Report, Scrub(Describe(fault, dump)));
+                LogSystemKnows(_logger!, fault is { } it ? "a fault in " + it.Module : "a memory snapshot", run.Stem, run.Report);
+            }
+            catch (Exception)
+            {
+                // The report is there without it.
+            }
+        }
+    }
+
+    private static string Describe(SystemFault? fault, FileInfo? dump)
+    {
+        var text = new StringBuilder();
+        if (fault is { } it)
+        {
+            text.AppendLine();
+            text.AppendLine(CultureInfo.InvariantCulture, $"Windows reported a fault in {it.Module} {it.Version}, code {it.Code}, offset {it.Offset}, at {it.At.ToLocalTime():yyyy-MM-dd HH:mm:ss}.");
+            text.AppendLine("That is where the fault showed, which need not be its cause.");
+            if (it.Module.Equals("coreclr.dll", StringComparison.OrdinalIgnoreCase))
+            {
+                text.AppendLine("coreclr.dll is .NET itself: it can stand for a fault in any library that C# code called.");
+            }
+        }
+
+        if (dump is not null)
+        {
+            text.AppendLine();
+            text.AppendLine(CultureInfo.InvariantCulture, $"Windows kept a memory snapshot of the run, {dump.Length / 1e6:F1} MB: {dump.FullName}");
+            text.AppendLine("It can hold anything the game had in memory, personal data too, so be careful who gets it.");
+        }
+
+        return text.ToString();
     }
 
     // Writes this run's Crash Report, once: the exception that ends a run often passes several places on its way out.
@@ -312,8 +394,11 @@ public sealed unsafe partial class RunLog
             }
         }
 
-        // A crash or a signal on another thread ends first: it still reads the record, and its lines belong in the log.
+        // What the system knew of an earlier crash goes into that report now or never.
         var limit = TimeSpan.FromSeconds(2);
+        _lookUp?.Join(limit);
+
+        // A crash or a signal on another thread ends first: it still reads the record, and its lines belong in the log.
         var free = WaitFor(released, limit);
         lock (_gate)
         {
@@ -564,8 +649,14 @@ public sealed unsafe partial class RunLog
     [LoggerMessage(7, LogLevel.Warning, "The files of older runs could not be deleted: {Problem}")]
     private static partial void LogNotPruned(ILogger logger, string problem);
 
-    /// <summary>What <see cref="Open"/> has to tell once there is a logger: why there are no files, earlier runs that did not end normally, and why old files are still there.</summary>
-    internal readonly record struct Notice(string? Problem, List<CrashReport.DeadRun>? DeadRuns, string? Unpruned = null);
+    [LoggerMessage(8, LogLevel.Information, "Windows noted {What} for the run of {Run}. The details are in {Report}")]
+    private static partial void LogSystemKnows(ILogger logger, string what, string run, string report);
+
+    /// <summary>
+    /// What <see cref="Open"/> has to tell once there is a logger: why there are no files, earlier runs that did not end
+    /// normally, why old files are still there, and whom to ask about those runs.
+    /// </summary>
+    internal readonly record struct Notice(string? Problem, List<CrashReport.DeadRun>? DeadRuns, string? Unpruned = null, SystemCrashes? SystemCrashes = null);
 }
 
 /// <summary>Sends the app's log entries to its <see cref="RunLog"/>.</summary>

@@ -563,7 +563,7 @@ public sealed unsafe partial class Renderer : IDisposable
             }
             else
             {
-                _exposure ??= new ExposurePass(Gpu, _exposureShader, _pipelineCache.Handle, PostTarget, _content.Time);
+                _exposure ??= new ExposurePass(Gpu, _exposureShader, _pipelineCache.Handle, PostTarget, DepthTarget, _content.Time);
                 _exposure.Settings = value;
                 if (_exposurePass is null)
                 {
@@ -571,6 +571,7 @@ public sealed unsafe partial class Renderer : IDisposable
                     _exposure.Reset();
                     _exposurePass = Graph.AddPass("exposure", RenderPhase.PostProcess, ExposurePass.Record, _exposure)
                         .Use(PostTarget, ResourceAccess.Sampled)
+                        .UseIfWritten(DepthTarget, ResourceAccess.Sampled)
                         .KeepAlive();
                 }
             }
@@ -2189,7 +2190,7 @@ public sealed unsafe partial class Renderer : IDisposable
 
         if (_exposurePass is not null)
         {
-            _exposure!.Bind(_images);
+            _exposure!.Bind(_images, _viewsPass is not null);
         }
 
         if (_viewsPass is not null)
