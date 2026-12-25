@@ -30,10 +30,6 @@ internal sealed unsafe partial class AtmospherePass
     // How far the camera turns in a Frame, in buffer pixels, before the blocks a Frame marches a pixel of shrink.
     private const double FlatTurn = 0.5;
 
-    // The longest step of the camera in a Frame, metres, that kept pixels bear: they hold no parallax and no nearer distance,
-    // so on a fall through the clouds they would seem to lie behind the ground. A longer one marches every pixel.
-    private const double FlatStep = 5;
-
     private VkPipeline _cloudFlat;
     private VkPipeline _cloudFlatNear;
     private VkPipeline _cloudFlatTrace;
@@ -62,17 +58,9 @@ internal sealed unsafe partial class AtmospherePass
     // most the type noise gives and the middle of a patch.
     private static double FlatTallest(double type) => 0.3 + (0.7 * Math.Clamp(type * 1.4, 0, 1));
 
-    // In Prepare: the cloud buffer at the size the layer drawn takes, and the field at its full side once a View draws the
-    // flat layer, with the GPU idle for either.
+    // In Prepare: the field at its full side once a View draws the flat layer, with the GPU idle.
     private void EnsureFlatField()
     {
-        if (_content.Clouds != CloudQuality.Off && Divisor != _cloudDivisor)
-        {
-            _cloudDivisor = Divisor;
-            _gpu.WaitIdle();
-            SizeClouds();
-        }
-
         if (!DrawsFlat || _flatSide == FlatFieldSide)
         {
             return;
@@ -89,9 +77,7 @@ internal sealed unsafe partial class AtmospherePass
 
     private void CreateFlatField(int side)
     {
-        _flatSide = side;
         _flatMips = 1 + int.Log2(side);
-        _flatFresh = true;
         var info = new VkImageCreateInfo
         {
             ImageType = VkImageType._2D,
@@ -111,6 +97,10 @@ internal sealed unsafe partial class AtmospherePass
         _flatMemory = memory;
         _flatSampled = FlatView(_flatMips);
         _flatStorage = FlatView(1);
+
+        // Last, so a creation that failed is tried again, and disposal finds only what was made.
+        _flatFresh = true;
+        _flatSide = side;
     }
 
     private VkImageView FlatView(int mips) => _device.CreateImageView(
@@ -123,9 +113,15 @@ internal sealed unsafe partial class AtmospherePass
 
     private void DestroyFlatField()
     {
+        if (_flatField.IsNull())
+        {
+            return;
+        }
+
         _device.DestroyImageView(_flatSampled, null);
         _device.DestroyImageView(_flatStorage, null);
         _gpu.Allocator.DestroyImage(_flatField, _flatMemory);
+        (_flatSampled, _flatStorage, _flatField, _flatMemory, _flatSide) = (default, default, default, default, 0);
     }
 
     private VkSampler CreateFlatSampler()
@@ -226,33 +222,37 @@ internal sealed unsafe partial class AtmospherePass
         }
     }
 
-    // The last Frame's place of the clouds a Scene Target pixel shows, as three rows on (x, y, 1): x and y times the third.
-    // The clouds stand on one plane across the view for it: at theirs, a Frame's step is far under a pixel.
+    // The last Frame's place of the clouds a Scene Target pixel shows, as three rows on (x, y, 1, 1 / their
+    // depth): x and y times the third.
     [HotPath]
     private static void FlatHistoryRows(ref CloudRecord record, in CameraView camera, in CloudHistory last, double3 shift, int2 offset, int2 size)
     {
-        const double Plane = 3000;
         var across = 2 / (size.X * Math.Max(camera.Projection.X, 1e-6));
         var down = -2 / (size.Y * Math.Max(camera.Projection.Y, 1e-6));
         var left = -across * (offset.X + (0.5 * size.X));
         var top = -down * (offset.Y + (0.5 * size.Y));
 
-        // Each last axis's reach along the point: per pixel across, per pixel down, and the rest.
+        // Each last axis's reach along the point at depth 1: per pixel across, per pixel down, and the rest; then the
+        // camera's step along it.
         var x = Reach(last.AxisX, camera);
         var y = Reach(last.AxisY, camera);
         var z = Reach(last.AxisZ, camera) * -1;
+        var stepX = Dot(last.AxisX, shift);
+        var stepY = Dot(last.AxisY, shift);
+        var stepZ = -Dot(last.AxisZ, shift);
         var halfX = 0.5 * size.X * last.Projection.X;
         var halfY = -0.5 * size.Y * last.Projection.Y;
-        record.Last0 = Narrow((x * halfX) + (z * (offset.X + (0.5 * size.X))));
-        record.Last1 = Narrow((y * halfY) + (z * (offset.Y + (0.5 * size.Y))));
-        record.Last2 = Narrow(z);
+        var centreX = offset.X + (0.5 * size.X);
+        var centreY = offset.Y + (0.5 * size.Y);
+        record.Last0 = Narrow((x * halfX) + (z * centreX), (float)((stepX * halfX) + (stepZ * centreX)));
+        record.Last1 = Narrow((y * halfY) + (z * centreY), (float)((stepY * halfY) + (stepZ * centreY)));
+        record.Last2 = Narrow(z, (float)stepZ);
 
         double3 Reach(double3 axis, in CameraView now)
         {
             var alongX = Dot(axis, now.AxisX);
             var alongY = Dot(axis, now.AxisY);
-            return new double3(
-                Plane * alongX * across, Plane * alongY * down, (Plane * ((alongX * left) + (alongY * top) - Dot(axis, now.AxisZ))) + Dot(axis, shift));
+            return new double3(alongX * across, alongY * down, (alongX * left) + (alongY * top) - Dot(axis, now.AxisZ));
         }
     }
 
@@ -324,11 +324,7 @@ internal sealed unsafe partial class AtmospherePass
     {
         ref var table = ref _device.PInvoke;
         var handle = _device.Handle;
-        if (_flatSide > 0)
-        {
-            DestroyFlatField();
-        }
-
+        DestroyFlatField();
         foreach (var pipeline in (ReadOnlySpan<VkPipeline>)[_cloudFlat, _cloudFlatNear, _cloudFlatTrace, _cloudFlatKeep])
         {
             table.vkDestroyPipeline.Invoke(handle, pipeline, null);

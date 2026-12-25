@@ -76,15 +76,18 @@ What the nature foundation's cloud and sky sessions built and measured, from N10
 | --- | --- | --- | --- |
 | `meadow` | 17.68 / 17.93 | 18.39 / 18.65 | +0.70 |
 | `edge` | 23.60 / 24.21 | 24.28 / 24.60 | +0.68 |
-| `edge`, walking | 24.17 / 24.74 | 24.99 / 25.65 | +0.82 |
+| `edge`, walking | 24.31 / 26.81 | 25.05 / 28.55 | +0.74 |
 | `interior`, walking | 26.45 / 28.21 | 27.19 / 29.10 | +0.73 |
 | `close` | 26.44 / 27.34 | 27.03 / 28.32 | +0.60 |
-| `close`, turning 60° a second | 24.30 / 30.29 | 25.18 / 31.69 | +0.89 |
+| `close`, turning 60° a second | 24.79 / 31.70 | 25.05 / 31.82 | +0.26 |
 | `close`, Anime | 27.94 / 28.86 | 28.60 / 29.46 | +0.66 |
 
 - **Over the 0.5 ms aim, under 33.3 ms p95 everywhere.** At `meadow` the `sky` pass takes 0.42 of it, the shadow lookup on every lit surface 0.18, the `clouds` pass 0.09. The march itself is about 0.07 ms: what is left is mostly passes that touch every pixel, so fewer steps would save little.
 - **What made it affordable** (the first version, marched per pixel, cost +2.6 ms at `meadow`): lighting each ray once after the march, not at each hit in it, as a GPU runs rays in groups; the distance to the nearest cloud; one pixel in 16 a Frame; the haze in front of a cloud worked out per ray.
+- **A bake is a hitch there** ([#444](https://github.com/ShyRed/CaelithasEngine/issues/444)): the field takes about 58 ms at `meadow` (one forced every Frame against none), so it must not follow a Recipe that changes a little each Frame. It is baked when a View first draws the flat layer and when the first View's Seed, base, top, coverage or type changes. New cloud buffers, after a resize, a change of layer or a further View, bake it and the noise volumes, together about 151 ms; the volumes' 93 ms High pays too.
 - **High is unchanged:** against the commit before, its stills differ no more than two runs of that commit do, and its GPU Frame on an RTX 5090 is within 0.02 ms.
 - **Coverage** seen from below, for 0.3, 0.6 and 0.85 asked: 0.26, 0.62, 0.84; the volumetric layer's 0.26, 0.60, 0.83.
 
-**Weak spots** ([#443](https://github.com/ShyRed/CaelithasEngine/issues/443); the cost is [#444](https://github.com/ShyRed/CaelithasEngine/issues/444)): some clouds' sides stand up straight, like a wall; a large base overhead is smoother than in photographs; the picture is dark, as with High ([#248](https://github.com/ShyRed/CaelithasEngine/issues/248)); in the first Frames of a fast turn the newest strip of sky is coarser; seen from above, the shadows' edges step with their 80 m texels. A camera that moves more than 5 m a Frame marches every pixel, about 16 times the rays, which no measured place does.
+**Weak spots** ([#443](https://github.com/ShyRed/CaelithasEngine/issues/443); the cost is [#444](https://github.com/ShyRed/CaelithasEngine/issues/444)): some clouds' sides stand up straight, like a wall; a large base overhead is smoother than in photographs; the picture is dark, as with High ([#248](https://github.com/ShyRed/CaelithasEngine/issues/248)); in the first Frames of a fast turn the newest strip of sky is coarser; seen from above, the shadows' edges step with their 80 m texels.
+
+**Kept pixels** go where the clouds at their block's own distance were last Frame, and take that distance along. On one plane 3 km away, with the distance as it was, a fall of 4 m a Frame left the clouds 85 m too far on average after 32 Frames, 6.3 km away; now they are 20 m too near, and falls of 30 and 90 m a Frame differ from a full trace by 0.063 and 0.046 in transmittance, High by 0.100 and 0.046. Texels behind surfaces give no history: they used to push a cloud's distance out and drop it in front of a far hill during a turn.

@@ -81,7 +81,8 @@ struct Sky
 struct CloudView
 {
     float4 last0;           // rows of the turn from this Frame's local axes into the last Frame's view axes; the flat layer's
-                            // take a Scene Target pixel (x, y, 1) to where its clouds were last Frame, times z
+                            // take a Scene Target pixel (x, y, 1, 1 / its clouds' depth) to where they were last Frame,
+                            // times z
     float4 last1;
     float4 last2;
     float4 lastProjection;  // x = f / aspect, y = f of the last Frame; z: 1 while the history holds this View; w: 1 to trace every pixel

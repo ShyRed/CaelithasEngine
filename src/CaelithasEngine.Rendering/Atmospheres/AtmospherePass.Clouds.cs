@@ -309,43 +309,46 @@ internal sealed unsafe partial class AtmospherePass
         _ => VkDescriptorType.CombinedImageSampler,
     };
 
-    // Sizes the cloud buffer to the bound Scene Target, a third of each axis rounded up, half for the flat layer: one such tile per View, down
-    // the images, so Views that overlap (an inset) never share pixels or history. The GPU is idle.
+    // Sizes the cloud buffer to the bound Scene Target, a third of each axis rounded up, half for the flat layer: one such
+    // tile per View, down the images, so Views that overlap (an inset) never share pixels or history. The GPU is idle.
     private void BindClouds(GraphImages images)
     {
         _cloudScene = images.Size(_scene);
-        SizeClouds();
+        SizeClouds(_cloudDivisor, _cloudTiles);
     }
 
-    private void SizeClouds()
-    {
-        var size = new int2(Math.Max(1, (_cloudScene.X + _cloudDivisor - 1) / _cloudDivisor), Math.Max(1, (_cloudScene.Y + _cloudDivisor - 1) / _cloudDivisor));
-        if (size != _cloudSize)
-        {
-            DestroyCloudBuffers();
-            CreateCloudBuffers(size, _cloudTiles);
-        }
-    }
-
-    // In Prepare: a tile for every View, so the images grow, with the GPU idle once, only when a View joins past the
-    // most there have been; they never shrink. Throws when the tiles pass the device's largest image.
+    // In Prepare: a tile for every View at the size the layer drawn takes, so the images change, with the GPU idle once,
+    // only when a View joins past the most there have been, for which they never shrink, or the other layer is chosen.
     private void EnsureCloudTiles(int views)
     {
-        if (views <= _cloudTiles)
+        var divisor = _content.Clouds == CloudQuality.Off ? _cloudDivisor : Divisor;
+        if (views <= _cloudTiles && divisor == _cloudDivisor)
         {
             return;
         }
 
-        var height = (long)_cloudSize.Y * views;
+        _gpu.WaitIdle();
+        SizeClouds(divisor, Math.Max(views, _cloudTiles));
+    }
+
+    // Throws, with the buffers as they were, when the tiles pass the device's largest image.
+    private void SizeClouds(int divisor, int tiles)
+    {
+        var size = new int2(Math.Max(1, (_cloudScene.X + divisor - 1) / divisor), Math.Max(1, (_cloudScene.Y + divisor - 1) / divisor));
+        var height = (long)size.Y * tiles;
         if (height > _gpu.MaxImageDimension2D)
         {
             throw new NotSupportedException(
-                $"{views} Views' cloud tiles need an image {height} pixels tall, past this GPU's {_gpu.MaxImageDimension2D}. Use fewer Views or a smaller output, or turn RenderingSettings.Clouds off.");
+                $"{tiles} Views' cloud tiles need an image {height} pixels tall, past this GPU's {_gpu.MaxImageDimension2D}. Use fewer Views or a smaller output, or turn RenderingSettings.Clouds off.");
         }
 
-        _gpu.WaitIdle();
-        DestroyCloudBuffers();
-        CreateCloudBuffers(_cloudSize, views);
+        if (size != _cloudSize || tiles != _cloudTiles)
+        {
+            DestroyCloudBuffers();
+            CreateCloudBuffers(size, tiles);
+        }
+
+        _cloudDivisor = divisor;
     }
 
     private void CreateCloudBuffers(int2 size, int tiles)
@@ -524,9 +527,10 @@ internal sealed unsafe partial class AtmospherePass
         marks?.MarkCloud(commands, pass.Slot, CloudStep.Start);
         RecordShadowJobs(commands, pass.Slot, ring, cloudRing, stages);
         marks?.MarkCloud(commands, pass.Slot, CloudStep.ShadowMapped);
-        // The flat layer's sky light takes a turn every fourth Frame.
-        var skyLane = (uint)((flat ? _cloudFrame >> 2 : _cloudFrame) % SkyCycle);
+        // The flat layer's sky light takes a turn every fourth Frame; between turns no direction is this Frame's, so all are
+        // rescaled by the exposure's change.
         var skyRests = flat && (_cloudFrame & 3) != 2;
+        var skyLane = skyRests ? SkyCycle : (uint)((flat ? _cloudFrame >> 2 : _cloudFrame) % SkyCycle);
         for (var phase = 0; phase < 6; phase++)
         {
             if (phase == 5)
@@ -664,7 +668,7 @@ internal sealed unsafe partial class AtmospherePass
         var shift = move - advance;
         var anchor = AnchorOf(body, camera, up);
         var every = !follows || CloudsEveryPixel || _anchored[body] == _cloudFrame || Length(advance) > JumpMetres;
-        _cloudEvery[v] = every || (DrawsFlat && Length(move) > FlatStep);
+        _cloudEvery[v] = every;
 
         // The sky light traces every direction again when the history restarts, for goldens, or when the light has
         // turned a degree since it last did; else a Frame refreshes one direction in SkyCycle.

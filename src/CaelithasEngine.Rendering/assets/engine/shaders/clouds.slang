@@ -790,8 +790,30 @@ void flatTraceMain(uint3 id : SV_DispatchThreadID)
     }
 }
 
-// The rest of each block, and what the visited pixel blends into: last Frame's clouds along the same ray, less the wind's advance; where last Frame saw none, as at
-// the edge of a turn or behind a leaf that swayed off, between the four blocks' rays around, those that saw any.
+// Last Frame's flat clouds at a place in its buffer, in pixels, from the texels that saw any, and how far they were. False
+// where none did: a covered texel holds no clouds and FlatCovered, which must not bleed in along a silhouette.
+bool flatHistoryAt(float2 at, float2 size, float2 lo, float2 hi, out float4 cloud, out float distance)
+{
+    float2 centre = floor(at - 0.5) + 0.5;
+    float2 f = at - centre;
+
+    // The four texels around their shared corner, in Gather's order.
+    float4 away = historyDistance.Gather((centre + 0.5) / size);
+    float4 weights = float4((1.0 - f.x) * f.y, f.x * f.y, f.x * (1.0 - f.y), (1.0 - f.x) * (1.0 - f.y));
+    float4 seen = select(away <= FadeEnd, weights, float4(0.0));
+    float total = dot(seen, float4(1.0));
+    distance = dot(seen, away) / max(total, 1e-4);
+    float2 near = clamp(centre, lo, hi);
+    float2 far = clamp(centre + 1.0, lo, hi);
+    cloud = total > 0.999 ? historyAt(at, size, lo, hi)
+        : ((historyTable.SampleLevel(float2(near.x, far.y) / size, 0) * seen.x) + (historyTable.SampleLevel(far / size, 0) * seen.y)
+            + (historyTable.SampleLevel(float2(far.x, near.y) / size, 0) * seen.z) + (historyTable.SampleLevel(near / size, 0) * seen.w)) / max(total, 1e-4);
+    return total > 0.1;
+}
+
+// The rest of each block, and what the visited pixel blends into: last Frame's clouds along the same ray, less the wind's
+// advance; where last Frame saw none, as at the edge of a turn or behind a leaf that swayed off, between the four blocks'
+// rays around, those that saw any.
 [shader("compute")]
 [numthreads(8, 8, 1)]
 void flatKeepMain(uint3 id : SV_DispatchThreadID)
@@ -815,10 +837,13 @@ void flatKeepMain(uint3 id : SV_DispatchThreadID)
         return;
     }
 
-    float3 here = float3((float2(q - c.tile.xy) + 0.5) / c.move.w, 1.0);
-    float3 last = float3(dot(c.last0.xyz, here), dot(c.last1.xyz, here), dot(c.last2.xyz, here));
-    float2 pixel = last.xy / max(last.z, 1.0);
-    bool saw = last.z > 1.0 && all(pixel > float2(c.scene.xy)) && all(pixel < float2(c.scene.xy + c.scene.zw));
+    // Where the clouds at the traced ray's distance were last Frame.
+    float2 centre = (float2(q - c.tile.xy) + 0.5) / c.move.w;
+    float3 ray = viewRay((centre - float2(c.scene.xy)) / float2(c.scene.zw));
+    float4 here = float4(centre, 1.0, length(ray) / max(now, 1.0));
+    float3 last = float3(dot(c.last0, here), dot(c.last1, here), dot(c.last2, here));
+    float2 pixel = last.xy / max(last.z, 1e-3);
+    bool saw = last.z > 1e-3 && all(pixel > float2(c.scene.xy)) && all(pixel < float2(c.scene.xy + c.scene.zw));
     uint width;
     uint height;
     historyTable.GetDimensions(width, height);
@@ -826,13 +851,17 @@ void flatKeepMain(uint3 id : SV_DispatchThreadID)
     float2 lo = float2(c.area.xy) + 0.5;
     float2 hi = float2(c.area.xy + c.area.zw) - 0.5;
     float2 at = clamp((pixel * c.move.w) + float2(c.tile.xy), lo, hi);
-    float distance = historyDistance.SampleLevel(at / size, 0);
-    if (saw && distance <= FadeEnd)
+    float4 history;
+    float distance;
+    if (flatHistoryAt(at, size, lo, hi, history, distance) && saw)
     {
-        float4 history = historyAt(at, size, lo, hi);
         history.rgb *= c.medium.z;
         cloudsOut[q] = visited ? lerp(history, cloudsOut[q], FlatVisit) : history;
-        cloudsDistanceOut[q] = distance;
+
+        // The kept distance is from the last Frame's eye: where this ray is as far from there. The visited pixel's is new.
+        float along = dot(normalize(viewToLocal(ray)), c.move.xyz);
+        float from = sqrt(max((along * along) + (distance * distance) - dot(c.move.xyz, c.move.xyz), 0.0)) - along;
+        cloudsDistanceOut[q] = visited ? now : clamp(from, 0.0, FadeEnd);
         return;
     }
 
@@ -1016,7 +1045,7 @@ void skyCloudsMain(uint3 thread : SV_GroupThreadID)
     uint t = thread.x;
     float3 d = skyCloudDirection(t);
     // A direction this Frame did not refresh was traced pre-exposed for an earlier Frame: rescaled by the exposure's
-    // change, as the clouds' history is, and kept so.
+    // change, as the clouds' history is, and kept so. On a Frame that refreshes none, mip is pad, which no direction has.
     float4 kept = skyCloudSamples[(view * SkyCloudDirections) + t];
     if (pad > 1u && (t % pad) != mip)
     {

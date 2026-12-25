@@ -342,16 +342,17 @@ public sealed unsafe class AtmosphereTests : IDisposable
             shares.Add($"{coverage:F1} -> {share:F3}");
             if (coverage == 0.6)
             {
-                var here = readback.CloudyShare(host);
+                // Every pixel traced with a fixed jitter, so a pixel that differs shows something the other layer left.
+                renderer.AtmospherePass!.CloudsEveryPixel = true;
+                var here = readback.Transmittances(host);
                 renderer.Settings = renderer.Settings with { Clouds = quality == CloudQuality.High ? CloudQuality.Flat : CloudQuality.High };
                 Assert.InRange(readback.CloudyShare(host), 0.01, 1);
                 renderer.Settings = renderer.Settings with { Clouds = quality };
-                Assert.Equal(here, readback.CloudyShare(host), 2);
+                Assert.Equal(here, readback.Transmittances(host));
 
                 // An inset over the View, its camera looking at the ground, leaves the View's clouds as they were: each
-                // View traces into a tile of its own. Both reads trace every pixel through its centre with a fixed
-                // jitter, so they hold no history and only the inset differs: a still camera's history keeps blending.
-                renderer.AtmospherePass!.CloudsEveryPixel = true;
+                // View traces into a tile of its own. Neither read holds history, so only the inset differs: a still
+                // camera's history keeps blending.
                 var alone = readback.CloudyShare(host);
                 var inset = renderer.AddView(new Camera { Position = camera.Position }, new ViewArea(0, 0, 0.5f, 0.5f));
                 var under = readback.CloudyShare(host);
@@ -675,13 +676,16 @@ public sealed unsafe class AtmosphereTests : IDisposable
 
     // An eye that falls 90 m a Frame towards the clouds, as from orbit: the pixels not traced this Frame are as near as a full
     // trace finds them. While they kept the distance of the Frame that traced them, they lay behind the ground at last, and
-    // the clouds showed as a grid of dots.
-    [Fact]
-    public void Reprojected_clouds_come_as_near_as_a_falling_eye_does()
+    // the clouds showed as a grid of dots. The flat layer keeps pixels the same way (#266), on a slower fall too.
+    [Theory]
+    [InlineData(CloudQuality.High, 90)]
+    [InlineData(CloudQuality.Flat, 4)]
+    public void Reprojected_clouds_come_as_near_as_a_falling_eye_does(CloudQuality quality, double step)
     {
         using var folder = new TemporaryFolder();
         using var host = Start(nameof(AtmosphereTests) + " cloud fall", folder, new int2(96, 64));
         var renderer = host.Game.Rendering;
+        renderer.Settings = renderer.Settings with { Clouds = quality };
         var earth = AtmosphereDesc.Earth;
         var root = new ReferenceFrames().Root;
         var atmosphere = renderer.AddAtmosphere(earth, new UniversePosition(root, new double3(0, -earth.GroundRadius, 0)));
@@ -691,11 +695,12 @@ public sealed unsafe class AtmosphereTests : IDisposable
         using var readback = new CloudReadback(renderer);
         for (var i = 0; i <= 32; i++)
         {
-            camera.Position = new UniversePosition(root, new double3(0, 7_000 - (90 * i), 0));
+            camera.Position = new UniversePosition(root, new double3(0, 7_000 - (step * i), 0));
             if (i == 0)
             {
                 renderer.AddView(camera, ViewArea.Full);
                 renderer.ViewPass!.WindSeconds = 0;
+                renderer.AtmospherePass!.FlatFieldSide = FlatFieldSide;
             }
 
             if (i < 32)
@@ -708,7 +713,9 @@ public sealed unsafe class AtmosphereTests : IDisposable
         renderer.AtmospherePass!.CloudsEveryPixel = true;
         var traced = readback.Distances(host);
         var error = kept.Zip(traced, (a, b) => Math.Abs(a - b)).Average();
-        TestContext.Current.TestOutputHelper?.WriteLine($"mean distance {traced.Average():F0} m, mean error {error:F0} m");
+        var behind = kept.Average() - traced.Average();
+        TestContext.Current.TestOutputHelper?.WriteLine($"mean distance {traced.Average():F0} m, mean error {error:F0} m, {behind:F0} m too far");
+        Assert.InRange(behind, -50, 50);
         Assert.True(error < 150, $"The clouds' distance is {error:F0} m from a full trace's on average, with the clouds {traced.Average():F0} m away.");
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
     }
