@@ -133,6 +133,6 @@ The limb point of #177 needed no change: the 0.09 to 0.10 was measured in stands
 
 **Look:** the spruces have full crowns instead of bare poles with tufts, and stand trees have clear boles under high crowns. Two gaps remain against the photographs:
 - **The edge:** a band of bare trunks shows under the canopy along the meadow, where the edge photographs show foliage to the ground: young trees and shrubs, and crowns low on the open side (#274).
-- **Spruce tops at range:** the interior spruces' tops clear the beech canopy as whorled tufts. The upper crown is full by leaf share and radius, so the cause is the spruce's top architecture (#275).
+- **Spruce tops at range:** the interior spruces' tops clear the beech canopy as whorled tufts. The upper crown is full by leaf share and radius, so the cause is the spruce's top architecture (#275, [fixed](nature-results-forest.md#spruce-tops)).
 
 **Follow-ups:** #273, each tree variant's cold Settled cost; #274, the forest-edge mantle; #275, denser spruce tops at range.
