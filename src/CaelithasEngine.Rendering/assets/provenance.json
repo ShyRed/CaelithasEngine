@@ -273,6 +273,15 @@
       "modified": false
     },
     {
+      "path": "engine/shaders/placement.slang",
+      "kind": "shader",
+      "title": "An instance's placement and wind, shared by the cull and the meshes",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "modified": false,
+      "notes": "Split out of mesh.slang."
+    },
+    {
       "path": "engine/shaders/parallax.slang",
       "kind": "shader",
       "title": "Parallax occlusion mapping shared by meshes and terrain",

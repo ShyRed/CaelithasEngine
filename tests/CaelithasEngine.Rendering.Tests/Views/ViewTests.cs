@@ -534,6 +534,9 @@ public sealed unsafe class ViewTests : IDisposable
             },
             "the Instance Group's upload");
 
+        // The visible list then names pool slots, not placements.
+        renderer.ViewPass!.PlacementLimit = 0;
+
         // A few Frames, so the visibility bits settle, then the one read back.
         for (var f = 0; f < 4; f++)
         {
@@ -776,6 +779,8 @@ public sealed unsafe class ViewTests : IDisposable
             },
             "the groups' upload");
 
+        // The visible list then names pool slots, not placements.
+        renderer.ViewPass!.PlacementLimit = 0;
         for (var f = 0; f < 4; f++)
         {
             host.Client.RunFrame();

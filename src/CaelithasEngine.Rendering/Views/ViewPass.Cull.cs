@@ -78,6 +78,20 @@ internal sealed unsafe partial class ViewPass
     private RingLayout _ringLayout;
     private WorkLayout _workLayout;
 
+    // The Foliage instances each View's cull places for all their vertices (placement.slang's PlacedInstance), after every
+    // View's and cascade's part of the work buffer: per View a header that counts down how many are left, then the rows.
+    // A View that shows more than MaxPlacements as meshes places the rest vertex by vertex.
+    internal const int MaxPlacements = 32_768;
+    private const int PlacementBytes = 176;
+    private const int PlacementsHeader = 16;
+    private long _placementsStart;
+    private int _placements;
+
+    // Fewer for tests: with 0 every vertex places itself, and the visible list names pool slots alone.
+    internal int PlacementLimit { get; set; } = MaxPlacements;
+
+    private long PlacementsStride => PlacementsHeader + ((long)_placements * PlacementBytes);
+
     // For tests that read the cull back: the commands this Frame culled into, a mesh row's first command (-1 when it
     // drew none), each command's material row and bucket, each bucket's run, and where a View's part of the slot's work
     // buffer starts and how long it is. The part holds the commands with every phase's instance counts, each phase's
@@ -185,20 +199,23 @@ internal sealed unsafe partial class ViewPass
             ring = CreateRing(Math.Max(_ringLayout.Bytes, ring.Bytes * 2));
         }
 
+        // Every View's and cascade's part, then the Views' placements. Before the ring, whose View constants name them.
+        _placementsStart = cullViews * _workLayout.Stride;
+        _placements = Math.Min(_foliage, PlacementLimit);
+        var workBytes = _placementsStart + (views * PlacementsStride);
+        ref var work = ref _works[pass.Slot];
+        if (commandCount > 0 && work.Bytes < workBytes)
+        {
+            DestroyWork(work);
+            work = CreateWork(Math.Max(workBytes, work.Bytes * 2));
+        }
+
         WriteRing(ring, pass.Slot, _targetSize, rows, tableSlices, commandCount);
         _culledViews = views;
         _culledCascades = _preparedCascades;
         if (commandCount == 0)
         {
             return;
-        }
-
-        var workBytes = cullViews * _workLayout.Stride;
-        ref var work = ref _works[pass.Slot];
-        if (work.Bytes < workBytes)
-        {
-            DestroyWork(work);
-            work = CreateWork(Math.Max(workBytes, work.Bytes * 2));
         }
 
         ref var table = ref _device.PInvoke;
@@ -228,6 +245,11 @@ internal sealed unsafe partial class ViewPass
             };
             table.vkCmdCopyBuffer.Invoke(commands, ring.Buffer, work.Buffer, 1, &copy);
             table.vkCmdFillBuffer.Invoke(commands, work.Buffer, (Brutal.ByteSize64)(start + _workLayout.Base), (Brutal.ByteSize64)(_workLayout.Visible - _workLayout.Base), 0);
+        }
+
+        for (var v = 0; v < views; v++)
+        {
+            table.vkCmdFillBuffer.Invoke(commands, work.Buffer, (Brutal.ByteSize64)(_placementsStart + (v * PlacementsStride)), (Brutal.ByteSize64)PlacementsHeader, _placements);
         }
 
         // Also after the previous Frame's late phases, which wrote the visibility bits this one reads, on this queue.
@@ -734,6 +756,8 @@ internal sealed unsafe partial class ViewPass
             }
 
             constants.MeshData = _meshes.Address;
+            constants.PlacementsLeft = _works[slot].Address + (ulong)(_placementsStart + (v * PlacementsStride));
+            constants.Placements = constants.PlacementsLeft + PlacementsHeader;
             WriteTemporal(v, ref constants, camera, view.Area, offset, size);
             ((ViewConstants*)ring.Mapped)[v] = constants;
             _cullViews[v] = new CullView(camera, _content.DetailScale);

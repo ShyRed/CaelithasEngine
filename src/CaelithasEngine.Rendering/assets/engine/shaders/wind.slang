@@ -52,15 +52,23 @@ float windGust(WindDrive d)
     return 1.0 + (d.gusts * 0.5 * (windWave(WindGustA, d.time, d.phase) + windWave(WindGustB, d.time, 0.37 + (2.0 * d.phase))));
 }
 
-// A vertex at p with normal n and Wind Word word (lever, phase, flutter, size: linear, as baked) moved by the wind:
-// the trunk bends towards the wind by its height squared and keeps each point's distance from the root, a limb sways
-// and bobs by its lever squared and its size, a leaf flutters along its normal.
-float3 windDisplaced(float3 p, float3 n, float4 word, WindDrive d)
+// What the wind does to every vertex of one instance at one time (windPoseOf): all of windMoved but what a vertex's own
+// place and Wind Word decide, so the cull works it out once for an instance and not each vertex again.
+struct WindPose
+{
+    float2 direction;    // the wind's, x and z in the mesh's axes, unit or 0
+    float bend;          // the trunk's lean, over the mesh's height
+    float limb;          // a limb's sway at lever and size 1, mesh units; 0 for an instance nothing moves
+    float flutter;       // a leaf's at flutter 1, mesh units
+    float phase;         // the instance's own, [0, 1)
+};
+
+WindPose windPoseOf(WindDrive d)
 {
     float drive = d.strength * d.response;
     if (drive <= 0.0)
     {
-        return p;
+        return (WindPose)0;
     }
 
     float gust = windGust(d);
@@ -69,23 +77,41 @@ float3 windDisplaced(float3 p, float3 n, float4 word, WindDrive d)
     // Main bend: a lean of 0.75 to 1 times the mean, a fraction of the height at the top.
     float lean = min(WindMainBend * d.response * (d.strength * d.strength) * gust, WindMaxLean)
         * (0.875 + (0.125 * windWave(WindTrunk, d.time, d.phase)));
-    float y = max(p.y, 0.0) / height;
-    float3 bent = p + (d.direction * (lean * y * y * height));
-    float reach = length(p);
-    bent *= reach / max(length(bent), 1e-6);
+    WindPose w;
+    w.direction = d.direction.xz;
+    w.bend = lean / height;
+    w.limb = WindBranchSway * drive * gust * height;
+    w.flutter = WindFlutter * drive * gust;
+    w.phase = d.phase;
+    return w;
+}
+
+// A vertex at p with normal n and Wind Word word (lever, phase, flutter, size: linear, as baked) moved by the wind at a
+// time: the trunk bends towards the wind by its height squared and keeps each point's distance from the root, a limb
+// sways and bobs by its lever squared and its size, a leaf flutters along its normal. FoliageWind.Displaced is the
+// CPU's, in one piece.
+float3 windMoved(float3 p, float3 n, float4 word, WindPose w, float time)
+{
+    if (w.limb <= 0.0)
+    {
+        return p;
+    }
+
+    float3 direction = float3(w.direction.x, 0.0, w.direction.y);
+    float y = max(p.y, 0.0);
+    float3 bent = p + (direction * (w.bend * y * y));
+    bent *= length(p) / max(length(bent), 1e-6);
 
     // Branch sway: downwind and back about a mean push, slower for big limbs, and a smaller bob.
-    float lever = word.x * word.x;
-    float limbPhase = word.y + d.phase;
-    float sway = lerp(windWave(WindBranchSmall, d.time, limbPhase), windWave(WindBranchBig, d.time, limbPhase), word.w);
-    float bob = windWave(WindBob, d.time, (1.3 * word.y) + d.phase);
-    float limb = lever * WindBranchSway * drive * gust * word.w * height;
-    float3 branch = ((d.direction * (0.5 + (0.5 * sway))) + (float3(0.0, 0.3, 0.0) * bob)) * limb;
+    float limbPhase = word.y + w.phase;
+    float sway = lerp(windWave(WindBranchSmall, time, limbPhase), windWave(WindBranchBig, time, limbPhase), word.w);
+    float bob = windWave(WindBob, time, (1.3 * word.y) + w.phase);
+    float limb = word.x * word.x * word.w * w.limb;
+    float3 branch = ((direction * (0.5 + (0.5 * sway))) + (float3(0.0, 0.3, 0.0) * bob)) * limb;
 
     // Flutter: each leaf on its own phase, from where it is on the tree.
-    float leafPhase = (3.0 * word.y) + d.phase + (0.25 * (p.x + p.y + p.z));
-    float3 flutter = n * (word.z * WindFlutter * drive * gust * windWave(WindLeaf, d.time, leafPhase));
-    return bent + branch + flutter;
+    float leafPhase = (3.0 * word.y) + w.phase + (0.25 * (p.x + p.y + p.z));
+    return bent + branch + (n * (word.z * w.flutter * windWave(WindLeaf, time, leafPhase)));
 }
 
 // The most any vertex moves, mesh units: twice the capped lean at the top (keeping the root distance can move a point at most
