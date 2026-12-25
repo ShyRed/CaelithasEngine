@@ -2,6 +2,8 @@
 
 Status: **a trial, not the final exit** · Where High stands on the RTX 5090 against the cost half of the [exit criterion](nature-foundation.md#exit-criterion), measured on 2026-12-25 at 45e576f2 for [#221](https://github.com/ShyRed/CaelithasEngine/issues/221). N11 still owes the laptop RTX 3070 (115 W), the HDR checklist and the maintainer's approval of the stops. Low on the integrated GPU is in [nature-results-igpu-final.md](nature-results-igpu-final.md).
 
+**Since this trial (maintainer, 2026-12-25):** the laptop alone decides whether High is fast enough, and 2.3 ms stays only a tripwire. The miss below is therefore recorded and doesn't hold up the exit.
+
 **In short:** High misses 2.3 ms p95. The exit walk takes 2.5 / 4.9 ms, p50 / p95. Two things make that tail, and neither is the picture's ordinary cost:
 
 1. **The GPU's clocks.** The driver's 60 fps cap leaves the GPU idle for most of a Frame, and in 15 to 18% of the walk's Frames every pass is slow at once. On the other, **steady** Frames the walk takes 2.45 / 3.0 to 3.1 ms: still 30 to 34% over at p95, and 7% at p50.
