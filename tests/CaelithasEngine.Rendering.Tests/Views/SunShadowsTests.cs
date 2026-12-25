@@ -163,29 +163,35 @@ public sealed class SunShadowsTests
     // edges. Scrolls, whole redraws, the rolling band and Invalidate all feed it; a Frame never recorded redraws whole.
     // Each rect is drawn as the shadows pass draws it: its pieces in the layer, each through its quadrant's viewport.
     // Each cascade drawn holds its slice of the frustum, so its centre follows the camera on its own axes. With a sun
-    // step, a cascade scrolls and redraws rects on axes the nearest one has already left.
+    // step, a cascade scrolls and redraws rects on axes the nearest one has already left. With whole redraws spread, under
+    // a sun that turns every Frame, a cascade's next version draws in bands into the spare layer while the old one goes on
+    // as above; what its receivers read is whole on every Frame, the one the two swap on included.
     [Theory]
-    [InlineData(0, false, 1, 300)]
-    [InlineData(0.25, false, 1, 60)]
-    [InlineData(0.25, true, 8, 60)]
-    public void A_cached_cascade_holds_every_cell_where_its_wrap_puts_it_while_the_camera_walks(double sunStep, bool stillNear, int scrollStep, int walks)
+    [InlineData(0, false, 1, 1, 300)]
+    [InlineData(0.25, false, 1, 1, 60)]
+    [InlineData(0.25, true, 8, 1, 60)]
+    [InlineData(0, false, 1, 5, 200)]
+    [InlineData(0, true, 8, 5, 60)]
+    public void A_cached_cascade_holds_every_cell_where_its_wrap_puts_it_while_the_camera_walks(double sunStep, bool stillNear, int scrollStep, int spread, int walks)
     {
-        var heldAxes = 0;
+        var (heldAxes, swaps) = (0, 0);
         var steps = Gen.Select(Gen.Double[-1, 1].Array[3], Gen.Int[0, 99], Gen.Double[0, 1], (step, kind, size) => (Step: new double3(step[0], step[1], step[2]), Kind: kind, Size: size));
         Gen.Select(Poses, steps.Array[40]).Sample(
             sample =>
             {
                 var (pose, walk) = sample;
-                var settings = new ShadowSettings(3, 64, 100, 1, 3, sunStep, StillNear: stillNear, ScrollStep: scrollStep);
+                var settings = new ShadowSettings(3, 64, 100, 1, 3, sunStep, StillNear: stillNear, ScrollStep: scrollStep, SpreadFrames: spread);
                 Span<double> ends = stackalloc double[settings.Cascades + 1];
                 SunShadows.Splits(ShadowSettings.Near, settings.Far, ShadowSettings.Lambda, ends);
                 var size = settings.Size;
                 var sun = new SunShadows();
-                var layers = new (long X, long Y, int Version)[settings.Cascades, size * size];
+                var layers = new (long X, long Y, int Version)[settings.Layers, size * size];
                 var versions = new Dictionary<(int, long, long), int>();
                 var waited = new int[settings.Cascades];
                 var camera = pose.Camera;
                 var toLight = pose.Sun;
+                var axis = Normalize(Cross(pose.Sun, new double3(0.3, 0.1, 0.9)));
+                var holding = Enumerable.Range(0, settings.Cascades).ToArray();
                 var (rects, checkedTexels) = (0, 0);
                 foreach (var (step, kind, amount) in walk)
                 {
@@ -197,6 +203,7 @@ public sealed class SunShadowsTests
                         _ => step * (stride * 10 * amount),
                     };
                     toLight = kind is >= 5 and < 10 ? Normalize(toLight + (step * 0.01 * amount)) : toLight;
+                    toLight = spread > 1 ? Normalize(Turn(toLight, axis, 0.004 * Math.PI / 180)) : toLight;
                     var view = new CameraView(new Camera { Position = new UniversePosition(Frame, camera), Orientation = pose.Turn }, 16.0 / 9);
                     var (tanX, tanY) = Tangents(view);
                     sun.Prepare(settings, view, tanX, tanY, toLight, anchor: default);
@@ -220,14 +227,25 @@ public sealed class SunShadowsTests
                     for (var c = settings.FirstCached; c < settings.Cascades; c++)
                     {
                         ref readonly var cascade = ref sun[c];
-                        if (changed.Radius > 0 && cascade.Drawn)
+                        if (changed.Radius > 0 && cascade.Drawn && !(sun.Builds(c) && sun.LayerOf(c) == sun.LayerOf(SunShadows.Next)))
                         {
                             Bump(c, cascade, changed.Centre - camera + view.Origin, changed.Radius);
                         }
 
                         // Waiting for its whole redraw behind the others', it keeps what it drew, changes and all, until its turn.
+                        if (holding[c] != sun.LayerOf(c))
+                        {
+                            Interlocked.Increment(ref swaps);
+                            holding[c] = sun.LayerOf(c);
+                        }
+
                         waited[c] = sun.Waits(c) ? waited[c] + 1 : 0;
                         Assert.True(waited[c] < settings.Cascades - settings.FirstCached, $"Cascade {c} waited {waited[c]} Frames for its turn.");
+                    }
+
+                    if (changed.Radius > 0 && sun.CascadeOf(SunShadows.Next) >= 0)
+                    {
+                        Bump(SunShadows.Next, sun[SunShadows.Next], changed.Centre - camera + view.Origin, changed.Radius);
                     }
 
                     foreach (var c in sun.Drawn)
@@ -258,8 +276,10 @@ public sealed class SunShadowsTests
 
                     sun.Recorded();
                     var receiver = sun.Receiver(view, FrameTransform.Identity);
-                    foreach (var c in sun.Drawn)
+                    foreach (var drawn in sun.Drawn)
                     {
+                        // A cascade whose next version draws holds its slice too, on the axes it had.
+                        var c = sun.CascadeOf(drawn);
                         foreach (var (d, x, y) in (ReadOnlySpan<(double, int, int)>)[(ends[c], -1, 1), (ends[c + 1], -1, -1), (ends[c + 1], 1, 1)])
                         {
                             var corner = new float3((float)(x * tanX * d), (float)(y * tanY * d), (float)-d);
@@ -283,6 +303,7 @@ public sealed class SunShadowsTests
                             continue;
                         }
 
+                        Assert.Equal(sun.LayerOf(c), (int)receiver.Cascades[c].Offset.W);
                         var box = cascade.Box(size);
                         for (var j = 0; j < size; j++)
                         {
@@ -290,8 +311,8 @@ public sealed class SunShadowsTests
                             {
                                 var (x, y) = (box.X0 + i, box.Y0 + j);
                                 var texel = Texel(cascade, x, y);
-                                var held = layers[c, texel];
-                                var version = waited[c] > 0 ? held.Version : versions.GetValueOrDefault((c, x, y));
+                                var held = layers[sun.LayerOf(c), texel];
+                                var version = waited[c] > 0 ? held.Version : versions.GetValueOrDefault((sun.LayerOf(c), x, y));
                                 Assert.True(held == (x, y, version), $"Cascade {c}'s texel for cell ({x}, {y}) holds ({held.X}, {held.Y}) at version {held.Version}, not {version}.");
                                 checkedTexels++;
 
@@ -330,7 +351,7 @@ public sealed class SunShadowsTests
                             {
                                 var (x, y) = (cascade.FirstX(size) + tx - vx, cascade.FirstY(size) + ty - vy);
                                 Assert.True(x >= rect.X0 && x < rect.X1 && y >= rect.Y0 && y < rect.Y1, $"A piece's texel ({tx}, {ty}) draws cell ({x}, {y}) outside its rect.");
-                                layers[c, (ty * size) + tx] = (x, y, versions.GetValueOrDefault((c, x, y)));
+                                layers[sun.LayerOf(c), (ty * size) + tx] = (x, y, versions.GetValueOrDefault((sun.LayerOf(c), x, y)));
                             }
                         }
                     }
@@ -356,23 +377,26 @@ public sealed class SunShadowsTests
                             var (cx, cy) = (((u + 0.5) * texel) - x, ((v + 0.5) * texel) - y);
                             if ((cx * cx) + (cy * cy) <= radius * radius)
                             {
-                                versions[(c, u, v)] = versions.GetValueOrDefault((c, u, v)) + 1;
+                                versions[(sun.LayerOf(c), u, v)] = versions.GetValueOrDefault((sun.LayerOf(c), u, v)) + 1;
                             }
                         }
                     }
                 }
             },
             iter: walks);
-        Assert.Equal(sunStep > 0, heldAxes > 0);
+        Assert.Equal(sunStep > 0 || spread > 1, heldAxes > 0);
+        Assert.True(spread == 1 ? swaps == 0 : swaps > walks, $"{swaps} next versions took over in {walks} walks.");
     }
 
-    // The sun turning less than SunShadows.HoldDegrees keeps every cached cascade's grid; past it, each redraws whole,
-    // one a Frame, and meanwhile the others wait. On Low only the nearest one does, which is cached there too: the others,
+    // The sun turning less than SunShadows.HoldDegrees keeps every cached cascade's grid; past it, each redraws. On High
+    // that is spread: none redraws whole in one Frame, each in turn takes over its next version once it is drawn, and all
+    // have by the sun's next step. A sun that jumps past SunShadows.MostLagDegrees redraws them whole, one a Frame. On Low
+    // each redraws whole, one a Frame, and meanwhile the others wait, and only the nearest one does, which is cached there too: the others,
     // whose texels are coarser, wait until the sun has turned past their own holds. Moving away from the sun past a
-    // cascade's slack redraws it whole too. pastFirst, pastLongest: how many redraw once the sun is past 0.05°, and then
+    // cascade's slack redraws it whole too. pastFirst, pastLongest: how many redraw whole once the sun is past 0.05°, and then
     // past the longest hold. Under a sun that turns evenly, as the day's does, each cascade redraws once per its own hold.
     [Theory]
-    [InlineData(ShadowQuality.High, 3, 0)]
+    [InlineData(ShadowQuality.High, 0, 0)]
     [InlineData(ShadowQuality.Low, 1, 3)]
     public void A_cached_cascade_redraws_whole_only_when_the_sun_turns_past_its_threshold_or_its_held_depth_runs_out(ShadowQuality quality, int pastFirst, int pastLongest)
     {
@@ -399,6 +423,11 @@ public sealed class SunShadowsTests
                 Redraws(Turn(pose.Sun, axis, (SunShadows.HoldDegrees * 1.25) * Math.PI / 180), pastFirst);
                 var past = Turn(pose.Sun, axis, (settings.HoldDegrees(sun[farthest].Texel) * 1.25) * Math.PI / 180);
                 Redraws(past, pastLongest);
+                Settle();
+                for (var c = nearest; c <= farthest; c++)
+                {
+                    Assert.True(settings.SpreadFrames == 1 || sun[c].Basis == sun[0].Basis, $"Cascade {c} never followed the sun.");
+                }
 
                 Assert.InRange(settings.HoldDegrees(sun[farthest].Texel), quality == ShadowQuality.Low ? 0.15 : 0.05, quality == ShadowQuality.Low ? 0.25 : 0.05);
                 const double Pace = 0.00275;
@@ -410,10 +439,26 @@ public sealed class SunShadowsTests
                 {
                     turned += Pace;
                     past = Turn(pose.Sun, axis, turned * Math.PI / 180);
+                    var held = (sun.LayerOf(1), sun.LayerOf(2), sun.LayerOf(3));
                     Step(sun, view, past);
+                    var now = (sun.LayerOf(1), sun.LayerOf(2), sun.LayerOf(3));
                     for (var c = nearest; c <= farthest; c++)
                     {
-                        redraws[c] += sun.Update(c).Full ? 1 : 0;
+                        // Drawn whole, or its next version took over: never both.
+                        var took = c switch { 1 => held.Item1 != now.Item1, 2 => held.Item2 != now.Item2, 3 => held.Item3 != now.Item3, _ => false };
+                        Assert.False(settings.SpreadFrames > 1 && sun.Update(c).Full, $"Cascade {c} redrew whole in one Frame.");
+                        redraws[c] += took || sun.Update(c).Full ? 1 : 0;
+                        var lag = Math.Acos(Math.Min(1, Dot(sun[c].AxisZ, Normalize(past)))) * 180 / Math.PI;
+                        // Spread: the shared axes step on the first Frame past the hold, so the sun has then turned by up to
+                        // HoldDegrees + Pace since a cascade was drawn. Its next version takes over before they step again,
+                        // which is as much once more: 2 x (0.05 + 0.00275) = 0.1055 degrees. But the sun set off from rest,
+                        // so its first step, up to HoldDegrees / Pace + 1 Frames in, finds redraws still at SpreadFrames each:
+                        // the last of them is done cached x SpreadFrames = 36 Frames later, 0.05275 + 36 x 0.00275 = 0.152.
+                        var slowest = cached * settings.SpreadFrames;
+                        var settled = f > (SunShadows.HoldDegrees / Pace) + 1 + slowest;
+                        var most = settings.SpreadFrames == 1 ? settings.HoldDegrees(sun[c].Texel) + (Pace * (cached + 1))
+                            : SunShadows.HoldDegrees + Pace + (settled ? SunShadows.HoldDegrees + Pace : Pace * slowest);
+                        Assert.True(lag < most, $"Cascade {c} lags the sun by {lag:F3} degrees in Frame {f}, not under {most:F3}.");
                     }
                 }
 
@@ -424,13 +469,11 @@ public sealed class SunShadowsTests
                     Assert.InRange(redraws[c], (int)(Pace * Frames / (hold + (Pace * cached))) - 1, (int)(Pace * Frames / hold) + 1);
                 }
 
-                // Whoever still waited for its turn takes it now.
-                for (var f = 0; f < cached; f++)
-                {
-                    Step(sun, view, past);
-                }
-
+                // Whoever still waited for its turn takes it now. Then the light jumps: every cascade at once, spread or not.
+                Settle();
                 sun.TakeFullRedraws();
+                past = Turn(past, axis, 1 * Math.PI / 180);
+                Redraws(past, cached);
 
                 // Straight away from the sun, so only the held depth moves: by half the least slack, then past it. Each
                 // cascade whose slack that walk passes redraws whole, one a Frame.
@@ -465,6 +508,14 @@ public sealed class SunShadowsTests
                     {
                         Step(sun, view, toLight);
                         Assert.Equal(f < count ? 1 : 0, sun.TakeFullRedraws());
+                    }
+                }
+
+                void Settle()
+                {
+                    for (var f = 0; f <= cached * settings.SpreadFrames; f++)
+                    {
+                        Step(sun, view, past);
                     }
                 }
 

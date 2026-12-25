@@ -95,7 +95,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     private CasterSource[] _casterSources = new CasterSource[8];
     private int _casterCount;
     private NodeRecord[] _shadowRecords = new NodeRecord[256];
-    private int2[] _shadowRuns = new int2[8 * ShadowSettings.MaxCascades];
+    private int2[] _shadowRuns = new int2[8 * ShadowSettings.MaxDrawn];
     private int _shadowCount;
 
     // Each terrain's body as the cascades' frame saw it last Frame (InvalidateShadows): if it moved, every Node of it
@@ -885,7 +885,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     private void GrowSources(int terrains)
     {
         _casterSources = new CasterSource[terrains * 2];
-        _shadowRuns = new int2[terrains * 2 * ShadowSettings.MaxCascades];
+        _shadowRuns = new int2[terrains * 2 * ShadowSettings.MaxDrawn];
     }
 
     private void GrowCasters(int casters)

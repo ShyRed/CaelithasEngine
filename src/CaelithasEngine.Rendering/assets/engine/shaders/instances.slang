@@ -15,7 +15,7 @@ struct ShadowCascade
     float4 scales;       // x: 1 / half the map's side in metres; y: depth per metre; z: depth at the centre; w: the texel in metres
     float4 offset;       // xy: where the box's first texel lives in its layer, in texels: a cached cascade's layer wraps
                          // (SunShadows), any other's is 0; z: 1 where its casters sway in the wind, 0 where they keep the
-                         // rest pose
+                         // rest pose; w: the maps' layer that holds it
     float4 pick;         // the part of the box that takes points, and that the blend into the next cascade runs in: xy: its
                          // centre from the box's, in metres; z: 1 / half its side. The whole box, unless it scrolls by steps
 };

@@ -21,7 +21,8 @@ namespace CaelithasEngine.Rendering.Views;
 // last levels, the rest pose, terrain with its morph pinned) in a layer that wraps, so a scroll moves no texel. It
 // redraws only what InvalidateCasters and the scroll make dirty: the cached mode culls the casters over its dirty
 // rects, from the slices whose bounds reach them, and the pass clears the rects' pieces and draws those casters once
-// per wrap quadrant a piece lies in. Every View's receivers read the maps in set 1.
+// per wrap quadrant a piece lies in. Above Low, a cascade the sun has turned away from draws its next version in bands, one a
+// Frame, into the maps' spare layer, as one more cached cascade. Every View's receivers read the maps in set 1.
 internal sealed unsafe partial class ViewPass
 {
     // The casters' slope-scaled depth bias, in their largest depth slope per texel: away from the sun, as reversed-Z
@@ -45,7 +46,7 @@ internal sealed unsafe partial class ViewPass
     private bool[] _rowChanged = [];
 
     // Per drawn cascade this Frame: its run of the extended slice table (cached ones).
-    private readonly int2[] _cascadeSlices = new int2[ShadowSettings.MaxCascades];
+    private readonly int2[] _cascadeSlices = new int2[ShadowSettings.MaxDrawn];
 
     // The maps' image generation the cached cascades were drawn into, and whether the stamps above are current: they
     // are not kept while no cascade is cached.
@@ -53,9 +54,9 @@ internal sealed unsafe partial class ViewPass
     private bool _stampsCurrent;
 
     // Per frame slot, the passes each drawn cascade made, which ReadDrawStats multiplies its counts by.
-    private readonly int[] _slotPasses = new int[ShadowSettings.MaxCascades * Swapchain.FramesInFlight];
+    private readonly int[] _slotPasses = new int[ShadowSettings.MaxDrawn * Swapchain.FramesInFlight];
 
-    private readonly int[] _cascadeOf = new int[ShadowSettings.MaxCascades];
+    private readonly int[] _cascadeOf = new int[ShadowSettings.MaxDrawn];
     // Per vertex kind, solid then cut-out: kind * 2 + masked.
     private readonly VkPipeline[] _casterPipelines = new VkPipeline[4];
     private VkPipeline _impostorCaster;
@@ -121,7 +122,7 @@ internal sealed unsafe partial class ViewPass
     {
         _preparedCascades = 0;
         var settings = ShadowOverride ?? ShadowSettings.Of(_content.Shadows, _gpu.Info.Kind == DeviceKind.Cpu);
-        _shadowMaps.Update(settings.Size, settings.Cascades);
+        _shadowMaps.Update(settings.Size, settings.Layers);
 
         // A new image holds none of what the cached cascades drew.
         if (_shadowMaps.Generation != _mapsGeneration)
@@ -444,8 +445,11 @@ internal sealed unsafe partial class ViewPass
         var settings = _sun.Settings;
         ref readonly var c = ref _sun[cascade];
         var extent = (float)c.Extent(settings.Size);
-        var level = cascade == 0 ? settings.NearLevel : ShadowSettings.LastLevel;
-        var impostors = cascade >= ImpostorCascade ? 1u << 8 : 0u;
+
+        // A cascade's next version casts what the cascade does.
+        var slice = _sun.CascadeOf(cascade);
+        var level = slice == 0 ? settings.NearLevel : ShadowSettings.LastLevel;
+        var impostors = slice >= ImpostorCascade ? 1u << 8 : 0u;
         var cached = _sun.Cached(cascade);
         return new CullPush
         {
@@ -470,7 +474,7 @@ internal sealed unsafe partial class ViewPass
     internal const int CascadeRects = SunShadows.MaxRects;
 
     // Per drawn cascade this Frame, how many rects WriteCascadeRects wrote.
-    private readonly int[] _cascadeRectCount = new int[ShadowSettings.MaxCascades];
+    private readonly int[] _cascadeRectCount = new int[ShadowSettings.MaxDrawn];
 
     // Each drawn cached cascade's dirty rects in its light axes, metres from its centre, as castCached reads them: the
     // whole box when it redraws whole.
@@ -532,7 +536,7 @@ internal sealed unsafe partial class ViewPass
     // The shadows pass: each cascade culled this Frame drawn into its layer, then every layer back to the receivers.
     // Cascade 0 and a cached cascade redrawn whole clear their layer and draw once; a cached cascade otherwise keeps its
     // layer, clears its dirty rects' pieces and draws their casters once per wrap quadrant a piece lies in, scissored
-    // to that quadrant's pieces.
+    // to that quadrant's pieces. A cascade's next version (SunShadows.Next) draws the same way, into the spare layer.
     [HotPath]
     private void RecordShadowsInto(in PassContext pass)
     {
@@ -561,7 +565,7 @@ internal sealed unsafe partial class ViewPass
             var whole = !_sun.Cached(cascade) || _sun.Update(cascade).Full;
             var depth = new VkRenderingAttachmentInfo
             {
-                ImageView = maps.Layer(cascade),
+                ImageView = maps.Layer(_sun.LayerOf(cascade)),
                 ImageLayout = VkImageLayout.DepthAttachmentOptimal,
                 LoadOp = whole ? VkAttachmentLoadOp.Clear : VkAttachmentLoadOp.Load,
                 StoreOp = VkAttachmentStoreOp.Store,
@@ -635,7 +639,7 @@ internal sealed unsafe partial class ViewPass
                 passes++;
             }
 
-            _slotPasses[(pass.Slot * ShadowSettings.MaxCascades) + k] = passes;
+            _slotPasses[(pass.Slot * ShadowSettings.MaxDrawn) + k] = passes;
             table.vkCmdEndRendering.Invoke(commands);
         }
 

@@ -6,7 +6,8 @@ using CaelithasEngine.Rendering.Swapchains;
 
 namespace CaelithasEngine.Rendering.Views;
 
-// The sun's shadow maps on the GPU (engine/shaders/shadows.slang): one D32_SFLOAT array image, a layer per cascade,
+// The sun's shadow maps on the GPU (engine/shaders/shadows.slang): one D32_SFLOAT array image, a layer per cascade and,
+// where whole redraws are spread, a spare one (ShadowSettings.Layers; SunShadows.LayerOf says which holds what),
 // kept across Frames so a cached cascade keeps its map and redraws only its dirty rects (SunShadows), sampled with
 // wrap as a cached layer is stored; a view per layer to draw into and one of the
 // whole array to sample with a GREATER_OR_EQUAL compare sampler; and one descriptor set per frame slot, set 1 of every
@@ -26,7 +27,7 @@ internal sealed unsafe class ShadowMaps : IDisposable
     private readonly int[] _written = new int[Swapchain.FramesInFlight];
     private readonly ReceiverImages[] _writtenImages = new ReceiverImages[Swapchain.FramesInFlight];
     private ReceiverImages _images;
-    private readonly VkImageView[] _layers = new VkImageView[ShadowSettings.MaxCascades];
+    private readonly VkImageView[] _layers = new VkImageView[ShadowSettings.MaxDrawn];
     private readonly List<(long Frame, Maps Maps)> _retired = [];
     private VkImage _image;
     private VmaAllocation _memory;
@@ -135,7 +136,7 @@ internal sealed unsafe class ShadowMaps : IDisposable
         return _sets[slot];
     }
 
-    // A layer's view, to draw a cascade into.
+    // A layer's view, to draw the cascade into that it holds (SunShadows.LayerOf).
     public VkImageView Layer(int layer) => _layers[layer];
 
     // The receivers' set layout, for any pipeline layout that samples the maps or the ambient's images: nine combined

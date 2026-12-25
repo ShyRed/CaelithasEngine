@@ -366,7 +366,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         var meshes = _content.Meshes;
         var groups = _content.Groups;
         var groupCount = meshes.Count + groups.Count;
-        if (_lighting.Length < views.Count || _groupViews.Length < (views.Count + ShadowSettings.MaxCascades) * groupCount)
+        if (_lighting.Length < views.Count || _groupViews.Length < (views.Count + ShadowSettings.MaxDrawn) * groupCount)
         {
             Grow(views.Count, groupCount);
         }
@@ -1224,7 +1224,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         _cullViews = new CullView[_lighting.Length];
         _receivers = new ShadowConstants[_lighting.Length];
         GrowMotion(_lighting.Length);
-        _groupViews = new GroupView[Math.Max((views + ShadowSettings.MaxCascades) * groups * 2, _groupViews.Length)];
+        _groupViews = new GroupView[Math.Max((views + ShadowSettings.MaxDrawn) * groups * 2, _groupViews.Length)];
         _previousGroupViews = new GroupView[_groupViews.Length];
     }
 

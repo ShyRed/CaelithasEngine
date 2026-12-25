@@ -14,9 +14,10 @@ namespace CaelithasEngine.Rendering.Views;
 // cast by one sample of the nearest of their three frames (impostor.slang's impostorPlainShadowFragment) or by all three, blended,
 // whether the nearest cascade's casters stand still too, so that it is cached like the rest and casts what they cast, and
 // how many texels a cached cascade scrolls by at once: each scroll draws every caster over the strips it brings in,
-// however narrow they are, so a few wide ones cost less than one a texel wide every Frame.
+// however narrow they are, so a few wide ones cost less than one a texel wide every Frame. SpreadFrames: the most Frames
+// a cached cascade's whole redraw for a turned sun is spread over, in a spare layer (1: none, and no spare layer).
 internal readonly record struct ShadowSettings(
-    int Cascades, int Size, double Far, int Taps, int NearLevel, double SunStep = 0, bool PlainImpostors = false, bool StillNear = false, int ScrollStep = 1)
+    int Cascades, int Size, double Far, int Taps, int NearLevel, double SunStep = 0, bool PlainImpostors = false, bool StillNear = false, int ScrollStep = 1, int SpreadFrames = 1)
 {
     // Where the first cascade starts, metres from the camera, and the practical split's weight of the logarithmic split.
     public const double Near = 0.5;
@@ -26,6 +27,13 @@ internal readonly record struct ShadowSettings(
     public const float Band = 0.1f;
 
     public const int MaxCascades = 4;
+
+    // The most cascades a Frame draws: every one, and the next version of a cached one (SunShadows.Next).
+    public const int MaxDrawn = MaxCascades + 1;
+
+    // SpreadFrames above Low: three cached cascades one after another take 36 Frames, and at 60 fps the sample's sun, 20
+    // times as fast as the real one, turns SunShadows.HoldDegrees in 37.
+    public const int MostSpread = 12;
 
     // The caster SunStep speaks of, metres up the light from what it shades: a 20 m tree's top under a sun 30° up.
     public const double StepReach = 40;
@@ -44,10 +52,13 @@ internal readonly record struct ShadowSettings(
             ShadowQuality.Off => default,
             ShadowQuality.Minimal => new ShadowSettings(1, 512, 100, 1, LastLevel),
             ShadowQuality.Low => new ShadowSettings(3, 1024, 250, 1, LastLevel, SunStep: 0.5, PlainImpostors: true, StillNear: true, ScrollStep: 16),
-            ShadowQuality.Medium => new ShadowSettings(4, 2048, 1000, 2, LastLevel),
-            _ => new ShadowSettings(4, 2048, 1000, 3, 2),
+            ShadowQuality.Medium => new ShadowSettings(4, 2048, 1000, 2, LastLevel, SpreadFrames: MostSpread),
+            _ => new ShadowSettings(4, 2048, 1000, 3, 2, SpreadFrames: MostSpread),
         };
     }
+
+    // The maps' layers: one a cascade, and a spare one where whole redraws are spread.
+    public int Layers => Cascades + (SpreadFrames > 1 ? 1 : 0);
 
     // The first cached cascade: every one before it draws whole every Frame, its casters swaying.
     public int FirstCached => StillNear ? 0 : 1;
@@ -139,6 +150,13 @@ internal readonly record struct CascadeUpdate(bool Full, int First, int Count);
 // cascade whose grid changed (the sun, its texel, the anchor, a jump of half its side, its held depth, a reset or a
 // Frame prepared but never recorded) redraws whole, one such a Frame; one waiting for its turn freezes, and its
 // receivers read it as last drawn. Prepare, Invalidate and Finish allocate nothing.
+//
+// Where the settings spread whole redraws (SpreadFrames), a cascade the sun has turned away from is not redrawn in one
+// Frame. Its next version, on the sun's new axes, is one more cached cascade (Next) in the maps' spare layer: it
+// scrolls and takes what changed like the others, and a band of its rows draws each Frame. Meanwhile the old version
+// goes on scrolling and taking changes, and the receivers read it alone. On the Frame the last band draws, the two swap
+// layers, so no receiver reads a layer half drawn, nor two suns in one cascade. One next version is drawn at a time, and
+// faster the faster the sun turns; a sun too fast for that, or that jumped, redraws whole as above.
 internal sealed class SunShadows
 {
     // How far past its box towards the sun a cascade still takes casters, metres: hills and trees up-sun cast into it.
@@ -162,6 +180,15 @@ internal sealed class SunShadows
     // depth redraws it whole.
     public const double LeastSlack = 256;
 
+    // The next version of a cached cascade, while one is drawn a band a Frame, by index: past every cascade.
+    public const int Next = ShadowSettings.MaxCascades;
+
+    // A cascade that lags the sun by more than this, in degrees, redraws whole at once instead of a band a Frame: Time
+    // Warp, or the light passing from the sun to the moon. Spread under a sun that turns evenly, it lags by up to twice
+    // HoldDegrees and a Frame's turn: a hold until the sun asks, and one until the last redraw it asked for is done. Just
+    // after the sun sped up it lags by more, as the redraws still take the Frames of its last pace.
+    public const double MostLagDegrees = 0.2;
+
     // The receivers' normal offset, in texels of the cascade they sample.
     public const float NormalOffsetTexels = 1.5f;
 
@@ -169,20 +196,21 @@ internal sealed class SunShadows
     private const double AnchorTolerance = 1e-3;
 
     private static readonly double HoldCos = Math.Cos(HoldDegrees * Math.PI / 180);
+    private static readonly double LagCos = Math.Cos(MostLagDegrees * Math.PI / 180);
 
-    private readonly ShadowCascade[] _cascades = new ShadowCascade[ShadowSettings.MaxCascades];
-    private readonly int[] _drawn = new int[ShadowSettings.MaxCascades];
-    private readonly bool[] _full = new bool[ShadowSettings.MaxCascades];
-    private readonly bool[] _frozen = new bool[ShadowSettings.MaxCascades];
+    private readonly ShadowCascade[] _cascades = new ShadowCascade[ShadowSettings.MaxDrawn];
+    private readonly int[] _drawn = new int[ShadowSettings.MaxDrawn];
+    private readonly bool[] _full = new bool[ShadowSettings.MaxDrawn];
+    private readonly bool[] _frozen = new bool[ShadowSettings.MaxDrawn];
 
     // A cascade that froze waiting for its whole redraw lost that Frame's invalidations, so it redraws whole even if
     // what made it stale goes away first (a zoom held for a Frame).
     private readonly bool[] _mustRedraw = new bool[ShadowSettings.MaxCascades];
     private readonly int[] _refreshRow = new int[ShadowSettings.MaxCascades];
-    private readonly CellRect[] _pending = new CellRect[ShadowSettings.MaxCascades * MaxRects];
-    private readonly int[] _pendingCount = new int[ShadowSettings.MaxCascades];
-    private readonly CascadeUpdate[] _updates = new CascadeUpdate[ShadowSettings.MaxCascades];
-    private readonly CellRect[] _rects = new CellRect[ShadowSettings.MaxCascades * (MaxRects + 4)];
+    private readonly CellRect[] _pending = new CellRect[ShadowSettings.MaxDrawn * MaxRects];
+    private readonly int[] _pendingCount = new int[ShadowSettings.MaxDrawn];
+    private readonly CascadeUpdate[] _updates = new CascadeUpdate[ShadowSettings.MaxDrawn];
+    private readonly CellRect[] _rects = new CellRect[ShadowSettings.MaxDrawn * (MaxRects + 4)];
     private ShadowSettings _settings;
     private FrameId _frame;
     private double3 _held;
@@ -195,6 +223,22 @@ internal sealed class SunShadows
     private int _nextRefresh;
     private long _frames;
     private bool _awaitingRecord;
+
+    // Which layer of the maps holds each cascade, and in Next's place the spare one.
+    private readonly int[] _layerOf = [0, 1, 2, 3, 4];
+
+    // The cascade whose next version is being drawn (-1: none), whether its last band draws this Frame, and with the layer
+    // it then frees, and which of its rows still wait: [_nextRow, _nextEnd) in absolute cells, _nextRows of them a Frame.
+    private int _building = -1;
+    private bool _built;
+    private int _freed;
+    private long _nextRow;
+    private long _nextEnd;
+    private int _nextRows;
+
+    // Frames since the shared axes last followed the sun, and how many they had held then: how fast the sun turns.
+    private int _sinceTurn;
+    private int _lastHold = int.MaxValue;
 
     public ShadowSettings Settings => _settings;
 
@@ -213,6 +257,15 @@ internal sealed class SunShadows
 
     // Whether a cascade is cached: every one but the first, and that one too where its casters are still.
     public bool Cached(int cascade) => cascade >= _settings.FirstCached;
+
+    // Which cascade a drawn index is or, for Next, will be.
+    public int CascadeOf(int index) => index == Next ? _building : index;
+
+    // The maps' layer an index draws into and, for a cascade, its receivers read.
+    public int LayerOf(int index) => _layerOf[index];
+
+    // Whether a cascade's next version is being drawn, a band a Frame.
+    public bool Builds(int cascade) => _building == cascade;
 
     // Whether a cached cascade waits this Frame for its whole redraw, one a Frame, and shows what it last drew.
     public bool Waits(int cascade) => _frozen[cascade];
@@ -245,10 +298,17 @@ internal sealed class SunShadows
         _frozen.AsSpan().Clear();
         _pendingCount.AsSpan().Clear();
         _updates.AsSpan().Clear();
+        if (_built)
+        {
+            // The last Frame's receivers read the next version already; the layer it replaced is the spare one now.
+            (_layerOf[Next], _built, _building) = (_freed, false, -1);
+        }
+
         var length = Math.Sqrt(Dot(toLight, toLight));
         if (settings.Cascades == 0 || !(length > 0) || !double.IsFinite(length))
         {
             _settings = settings;
+            _building = -1;
             _frozen.AsSpan().Fill(true);
             return;
         }
@@ -261,6 +321,14 @@ internal sealed class SunShadows
             _frame = camera.Frame;
             _held = default;
             _awaitingRecord = false;
+            _building = -1;
+            (_sinceTurn, _lastHold) = (0, int.MaxValue);
+            for (var c = 0; c < _layerOf.Length; c++)
+            {
+                _layerOf[c] = c;
+            }
+
+            _layerOf[Next] = settings.Cascades;
 
             // A cached nearest cascade has the first turn.
             _nextFull = settings.StillNear ? 0 : _nextFull;
@@ -274,12 +342,16 @@ internal sealed class SunShadows
                 _cascades[c].Drawn = false;
             }
 
+            _building = -1;
             _awaitingRecord = false;
         }
 
         var direction = toLight * (1 / length);
+        _sinceTurn++;
         if (Dot(direction, _held) < HoldCos)
         {
+            _lastHold = _held == default ? int.MaxValue : _sinceTurn;
+            _sinceTurn = 0;
             _held = direction;
             (_axisX, _axisY, _axisZ) = Basis(direction);
             _basis++;
@@ -295,6 +367,11 @@ internal sealed class SunShadows
         var start = _nextFull;
         var firstCached = settings.FirstCached;
         var cachedCount = settings.Cascades - firstCached;
+
+        // How many Frames a redraw for a turned sun may take where every cached cascade needs one before the sun asks
+        // again; at 1 it is whole.
+        var spread = Math.Min(settings.SpreadFrames, _lastHold / Math.Max(cachedCount, 1));
+        var (turned, waiting) = (-1, 0);
         for (var k = 0; k < settings.Cascades; k++)
         {
             var c = k < firstCached ? k : firstCached + ((start + k - firstCached) % cachedCount);
@@ -311,18 +388,13 @@ internal sealed class SunShadows
             }
 
             // On the axes it was drawn with, which are not the shared ones where it holds longer.
-            var (x, y) = (Dot(centre, cascade.AxisX) / texel, Dot(centre, cascade.AxisY) / texel);
-            var (cellX, cellY) = (Snap(x, step), Snap(y, step));
-            var cellZ = Math.Round(Dot(centre, cascade.AxisZ) / texel);
             var slack = Math.Max(Extent(texel, size), LeastSlack);
-            var anchored = cascade.Anchor - anchor;
-            var stale = !cascade.Drawn || _mustRedraw[c] || cascade.Texel != texel || Turned(cascade, settings, direction)
-                || Math.Abs(Dot(anchored, cascade.AxisX)) > AnchorTolerance * texel || Math.Abs(Dot(anchored, cascade.AxisY)) > AnchorTolerance * texel
-                || Math.Abs(Dot(anchored, cascade.AxisZ)) > AnchorTolerance * texel
-                || Math.Abs(cellX - cascade.CellX) >= size / 2 || Math.Abs(cellY - cascade.CellY) >= size / 2
-                || Math.Abs(cellZ - cascade.CellZ) * texel > cascade.Slack;
+            var late = cascade.Drawn && Turned(cascade, settings, direction);
+            var stale = !cascade.Drawn || _mustRedraw[c] || Left(cascade, centre, anchor, texel, size, step)
+                || (late && (spread <= 1 || Dot(direction, cascade.AxisZ) < LagCos));
             if (stale)
             {
+                _building = _building == c ? -1 : _building;
                 if (fullTaken)
                 {
                     _frozen[c] = true;
@@ -335,41 +407,113 @@ internal sealed class SunShadows
                 FrameFullRedraws = 1;
                 _nextFull = (c - firstCached + 1) % cachedCount;
                 _full[c] = true;
-                // The shared axes lag the sun by up to 0.05°: one that holds longer takes the sun's own, so its
-                // hold runs from where the sun is.
-                var axes = settings.HoldDegrees(texel) > HoldDegrees ? Basis(direction) : (_axisX, _axisY, _axisZ);
-                Place(ref cascade, centre, anchor, texel, axes, slack, step);
-                cascade.PhaseX = Wrap(-cascade.FirstX(size), size);
-                cascade.PhaseY = Wrap(-cascade.FirstY(size), size);
+                PlaceCached(ref cascade, centre, anchor, texel, slack, step, direction);
                 FullRedraws++;
                 continue;
             }
 
-            // Scrolled: the cells that came into the box are dirty; the rest keep their texels.
-            var before = cascade.Box(size);
-            cascade.CellX = cellX;
-            cascade.CellY = cellY;
-            (cascade.ShiftX, cascade.ShiftY) = (x - cellX, y - cellY);
-            cascade.Centre = cascade.Anchor + (cascade.AxisX * (cellX * texel)) + (cascade.AxisY * (cellY * texel)) + (cascade.AxisZ * (cascade.CellZ * texel));
-            var after = cascade.Box(size);
-            if (after.X0 > before.X0)
+            turned = late && turned < 0 ? c : turned;
+            waiting += late ? 1 : 0;
+            Scroll(c, centre, step);
+        }
+
+        if (_building < 0 && turned >= 0 && !fullTaken)
+        {
+            // The next cascade in turn that the sun left starts its next version, from its first row.
+            var (axial, radius) = SliceSphere(tanX, tanY, ends[turned], ends[turned + 1]);
+            var texel = TexelOf(radius, size, settings.ScrollStep);
+            PlaceCached(ref _cascades[Next], camera.Origin - (camera.AxisZ * axial) - anchor, anchor, texel, Math.Max(Extent(texel, size), LeastSlack), settings.ScrollStep, direction);
+            _building = turned;
+            _nextFull = (turned - firstCached + 1) % cachedCount;
+            var box = _cascades[Next].Box(size);
+
+            // Its share of the Frames left until the sun asks again, so that a sun that sped up is caught up with inside one
+            // hold; but no less than half an even share, which a hold that ran out early would ask for.
+            var frames = Math.Max(Math.Min(settings.SpreadFrames, (_lastHold - _sinceTurn) / waiting), Math.Max(2, spread / 2));
+            (_nextRow, _nextEnd, _nextRows) = (box.Y0, box.Y1, (size + frames - 1) / frames);
+        }
+        else if (_building >= 0)
+        {
+            var (axial, radius) = SliceSphere(tanX, tanY, ends[_building], ends[_building + 1]);
+            var centre = camera.Origin - (camera.AxisZ * axial) - anchor;
+            if (Left(_cascades[Next], centre, anchor, TexelOf(radius, size, settings.ScrollStep), size, settings.ScrollStep))
             {
-                AddRect(c, after with { X0 = Math.Max(before.X1, after.X0) });
-            }
-            else if (after.X0 < before.X0)
-            {
-                AddRect(c, after with { X1 = Math.Min(before.X0, after.X1) });
+                // It starts again on a later Frame, if the sun still asks.
+                _building = -1;
+                return;
             }
 
-            if (after.Y0 > before.Y0)
-            {
-                AddRect(c, after with { Y0 = Math.Max(before.Y1, after.Y0) });
-            }
-            else if (after.Y0 < before.Y0)
-            {
-                AddRect(c, after with { Y1 = Math.Min(before.Y0, after.Y1) });
-            }
+            // Rows the box has left need no drawing; should they come back, they come in as a scroll does.
+            Scroll(Next, centre, settings.ScrollStep);
+            _nextRow = Math.Max(_nextRow, _cascades[Next].FirstY(size));
         }
+    }
+
+    // Whether a cached cascade can't go on scrolling to a centre, whatever the sun does: its texel or its anchor changed,
+    // the box jumped by half its side, or its held depth ran out.
+    private static bool Left(in ShadowCascade cascade, double3 centre, double3 anchor, double texel, int size, int step)
+    {
+        var anchored = cascade.Anchor - anchor;
+        return cascade.Texel != texel
+            || Math.Abs(Dot(anchored, cascade.AxisX)) > AnchorTolerance * texel || Math.Abs(Dot(anchored, cascade.AxisY)) > AnchorTolerance * texel
+            || Math.Abs(Dot(anchored, cascade.AxisZ)) > AnchorTolerance * texel
+            || Math.Abs(Snap(Dot(centre, cascade.AxisX) / texel, step) - cascade.CellX) >= size / 2
+            || Math.Abs(Snap(Dot(centre, cascade.AxisY) / texel, step) - cascade.CellY) >= size / 2
+            || Math.Abs(Math.Round(Dot(centre, cascade.AxisZ) / texel) - cascade.CellZ) * texel > cascade.Slack;
+    }
+
+    // A cached cascade on the sun's axes, its box at the start of its layer. The shared axes lag the sun by up to 0.05°:
+    // one that holds longer takes the sun's own, so its hold runs from where the sun is.
+    private void PlaceCached(ref ShadowCascade cascade, double3 centre, double3 anchor, double texel, double slack, int step, double3 direction)
+    {
+        var axes = _settings.HoldDegrees(texel) > HoldDegrees ? Basis(direction) : (_axisX, _axisY, _axisZ);
+        Place(ref cascade, centre, anchor, texel, axes, slack, step);
+        cascade.PhaseX = Wrap(-cascade.FirstX(_settings.Size), _settings.Size);
+        cascade.PhaseY = Wrap(-cascade.FirstY(_settings.Size), _settings.Size);
+    }
+
+    // A cached cascade follows its slice's centre on the axes it was drawn with: the cells that come into the box are
+    // dirty, the rest keep their texels.
+    private void Scroll(int c, double3 centre, int step)
+    {
+        ref var cascade = ref _cascades[c];
+        var (size, texel) = (_settings.Size, cascade.Texel);
+        var (x, y) = (Dot(centre, cascade.AxisX) / texel, Dot(centre, cascade.AxisY) / texel);
+        var before = cascade.Box(size);
+        (cascade.CellX, cascade.CellY) = (Snap(x, step), Snap(y, step));
+        (cascade.ShiftX, cascade.ShiftY) = (x - cascade.CellX, y - cascade.CellY);
+        cascade.Centre = cascade.Anchor + (cascade.AxisX * (cascade.CellX * texel)) + (cascade.AxisY * (cascade.CellY * texel)) + (cascade.AxisZ * (cascade.CellZ * texel));
+        var after = cascade.Box(size);
+        if (after.X0 > before.X0)
+        {
+            AddDrawn(c, after with { X0 = Math.Max(before.X1, after.X0) });
+        }
+        else if (after.X0 < before.X0)
+        {
+            AddDrawn(c, after with { X1 = Math.Min(before.X0, after.X1) });
+        }
+
+        if (after.Y0 > before.Y0)
+        {
+            AddDrawn(c, after with { Y0 = Math.Max(before.Y1, after.Y0) });
+        }
+        else if (after.Y0 < before.Y0)
+        {
+            AddDrawn(c, after with { Y1 = Math.Min(before.Y0, after.Y1) });
+        }
+    }
+
+    // A dirty rect, less the rows of a next version that still wait for their band, which draws them as they then are.
+    private void AddDrawn(int cascade, CellRect rect)
+    {
+        if (cascade != Next)
+        {
+            AddRect(cascade, rect);
+            return;
+        }
+
+        AddRect(Next, rect with { Y1 = Math.Min(rect.Y1, _nextRow) });
+        AddRect(Next, rect with { Y0 = Math.Max(rect.Y0, _nextEnd) });
     }
 
     // What casts changed inside a sphere, in the camera frame's axes from its origin: every cached cascade it reaches
@@ -380,40 +524,50 @@ internal sealed class SunShadows
     {
         for (var c = _settings.FirstCached; c < _settings.Cascades; c++)
         {
-            ref readonly var cascade = ref _cascades[c];
-            if (_full[c] || !cascade.Drawn)
-            {
-                continue;
-            }
+            Invalidate(c, centre, radius);
+        }
 
-            var p = centre - cascade.Anchor;
-            var texel = cascade.Texel;
-            var z = Dot(p, cascade.AxisZ) - (cascade.CellZ * texel);
-            var extent = cascade.Extent(_settings.Size);
-            if (z + radius < -extent - cascade.Slack || z - radius > extent + Toward)
-            {
-                continue;
-            }
+        if (_building >= 0)
+        {
+            Invalidate(Next, centre, radius);
+        }
+    }
 
-            var x = Dot(p, cascade.AxisX);
-            var y = -Dot(p, cascade.AxisY);
-            var rect = new CellRect(
-                (long)Math.Floor((x - radius) / texel), (long)Math.Floor((y - radius) / texel), (long)Math.Floor((x + radius) / texel) + 1, (long)Math.Floor((y + radius) / texel) + 1);
-            var inside = rect.Intersect(cascade.Box(_settings.Size));
-            if (inside.IsEmpty)
-            {
-                continue;
-            }
+    private void Invalidate(int c, double3 centre, double radius)
+    {
+        ref readonly var cascade = ref _cascades[c];
+        if (_full[c] || !cascade.Drawn)
+        {
+            return;
+        }
 
-            // A frozen cascade draws nothing this Frame, so what changed under it waits for a whole redraw.
-            if (_frozen[c])
-            {
-                _mustRedraw[c] = true;
-            }
-            else
-            {
-                AddRect(c, inside);
-            }
+        var p = centre - cascade.Anchor;
+        var texel = cascade.Texel;
+        var z = Dot(p, cascade.AxisZ) - (cascade.CellZ * texel);
+        var extent = cascade.Extent(_settings.Size);
+        if (z + radius < -extent - cascade.Slack || z - radius > extent + Toward)
+        {
+            return;
+        }
+
+        var x = Dot(p, cascade.AxisX);
+        var y = -Dot(p, cascade.AxisY);
+        var rect = new CellRect(
+            (long)Math.Floor((x - radius) / texel), (long)Math.Floor((y - radius) / texel), (long)Math.Floor((x + radius) / texel) + 1, (long)Math.Floor((y + radius) / texel) + 1);
+        var inside = rect.Intersect(cascade.Box(_settings.Size));
+        if (inside.IsEmpty)
+        {
+            return;
+        }
+
+        // A frozen cascade draws nothing this Frame, so what changed under it waits for a whole redraw.
+        if (_frozen[c])
+        {
+            _mustRedraw[c] = true;
+        }
+        else
+        {
+            AddDrawn(c, inside);
         }
     }
 
@@ -429,7 +583,7 @@ internal sealed class SunShadows
         {
             // One cached cascade a Frame takes its band, in turn, so each comes round every RefreshFrames of its Frames.
             var c = firstCached + (_nextRefresh++ % (cascades - firstCached));
-            if (!_full[c] && !_frozen[c] && _cascades[c].Drawn)
+            if (!_full[c] && !_frozen[c] && _cascades[c].Drawn && c != _building)
             {
                 var rows = Math.Max(1, (size + RefreshFrames - 1) / RefreshFrames);
                 var box = _cascades[c].Box(size);
@@ -439,9 +593,30 @@ internal sealed class SunShadows
             }
         }
 
-        var first = 0;
-        for (var c = firstCached; c < cascades; c++)
+        if (_building >= 0)
         {
+            var box = _cascades[Next].Box(size);
+            AddRect(Next, box with { Y0 = Math.Max(box.Y0, _nextRow), Y1 = Math.Min(box.Y1, _nextRow + _nextRows) });
+            _nextRow += _nextRows;
+            if (_nextRow >= Math.Min(_nextEnd, box.Y1))
+            {
+                // Its last band draws this Frame, before any receiver reads: the cascade is its next version from here on,
+                // and the layer that held it, which draws no more, is the spare one from the next Frame.
+                _built = true;
+                _cascades[_building] = _cascades[Next];
+                (_freed, _layerOf[_building]) = (_layerOf[_building], _layerOf[Next]);
+            }
+        }
+
+        var first = 0;
+        for (var i = firstCached; i <= cascades; i++)
+        {
+            var c = i < cascades ? i : Next;
+            if (c == Next ? _building < 0 : _built && c == _building)
+            {
+                continue;
+            }
+
             if (_full[c])
             {
                 _updates[c] = new CascadeUpdate(true, first, 0);
@@ -491,6 +666,8 @@ internal sealed class SunShadows
         {
             _cascades[c].Drawn = false;
         }
+
+        _building = -1;
     }
 
     // Whether a sphere, in the camera frame's axes from its origin, casts into what a drawn cached cascade redraws this
@@ -713,7 +890,7 @@ internal sealed class SunShadows
                 Row(cascade.AxisY, axisX, axisY, axisZ, offset),
                 Row(cascade.AxisZ, axisX, axisY, axisZ, offset),
                 new float4((float)(1 / extent), (float)cascade.DepthScale(settings.Size), (float)cascade.DepthOffset(settings.Size), (float)cascade.Texel),
-                Cached(c) ? new float4(cascade.OffsetX(settings.Size), cascade.OffsetY(settings.Size), 0, 0) : new float4(0, 0, 1, 0),
+                Cached(c) ? new float4(cascade.OffsetX(settings.Size), cascade.OffsetY(settings.Size), 0, _layerOf[c]) : new float4(0, 0, 1, _layerOf[c]),
                 pick);
         }
 
@@ -837,7 +1014,7 @@ internal sealed class SunShadows
 // instances.slang's ShadowCascade: rows turning a point in the View's axes into the cascade's light axes, each w the
 // View's camera's offset from the cascade's centre along that axis; then 1 / half its side, depth per metre, depth at
 // the centre and its texel in metres; then where the box's first texel lives in its layer, in texels (a cached cascade's
-// layer wraps; 0 for any other), and 1 where its casters sway in the wind, 0 where they keep the rest pose; then the part
+// layer wraps; 0 for any other), 1 where its casters sway in the wind, 0 where they keep the rest pose, and its layer; then the part
 // of the box that takes points: its centre from the box's in metres, and 1 / half its side.
 [StructLayout(LayoutKind.Sequential)]
 internal readonly struct ShadowCascadeConstants(float4 rowX, float4 rowY, float4 rowZ, float4 scales, float4 offset, float4 pick)

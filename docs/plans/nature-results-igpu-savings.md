@@ -69,7 +69,7 @@ The down steps share their taps between texels, and the up steps' tent takes fou
 
 ## Shadows in the forest
 
-**Where 5.3 ms went:** cascade 0 drew every caster whole every Frame, swaying, cut out. At `interior`, without the coverage test it took 1.4 to 1.7 ms, and with the opaque Caster Levels, still every Frame, 1.2 to 1.3. Low now does three things ([sun-shadows.md](../design/sun-shadows.md#refresh)):
+**Where 5.3 ms went:** cascade 0 drew every caster whole every Frame, swaying, cut out. At `interior`, without the coverage test it took 1.4 to 1.7 ms, and with the opaque Caster Levels, still every Frame, 1.2 to 1.3. Low now does three things ([shadow-cache.md](../design/shadow-cache.md#refresh)):
 
 - **The nearest cascade is cached** like the others, its casters at rest: 0.2 to 0.3 ms on most Frames.
 - **The sun steps by half a texel** instead of a quarter. The middle cascade's whole redraws, about 3 ms each, then come in fewer than one Frame of twenty. In a run without this step, the p95 was 33.1 instead of 30.9 at `interior` and 34.3 instead of 32.3 at `close`.

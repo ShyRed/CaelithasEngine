@@ -958,7 +958,7 @@ internal sealed unsafe partial class ViewPass
             else
             {
                 // A cached cascade draws its casters once per wrap quadrant its dirty pieces lie in.
-                var passes = _slotPasses[(slot * ShadowSettings.MaxCascades) + v - stats.Views];
+                var passes = _slotPasses[(slot * ShadowSettings.MaxDrawn) + v - stats.Views];
                 cascades += new DrawStats(counted.Commands * passes, counted.Instances, counted.Triangles * passes, counted.OutlineCommands, counted.OutlineTriangles);
             }
         }

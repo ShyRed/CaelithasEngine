@@ -45,7 +45,8 @@ Every design doc, by area, then the indexes of decisions, analyzer rules, plans 
 | [design/particles.md](design/particles.md) | GPU particles: closed-form rain and snow, the stateful pool, the Gameplay boundary, fixed modules, lighting and order, rain occlusion, budgets, the slice order; not built |
 | [design/depth-prepass.md](design/depth-prepass.md) | The depth pre-pass: the thin G-buffer, `EQUAL` shading, cut-outs and MSAA, position invariance, its known limits (split out of views-and-depth.md) |
 | [design/gpu-culling.md](design/gpu-culling.md) | Instance records and cull phases, the pass order per View, visibility bits, the Hi-Z pyramid and occlusion test, the Fade Band (split out of rendering.md) |
-| [design/sun-shadows.md](design/sun-shadows.md) | The sun's Shadow Cascades: fit and snap, Shadow Quality, casters per cascade, refresh, receivers' filter and bias |
+| [design/sun-shadows.md](design/sun-shadows.md) | The sun's Shadow Cascades: fit and snap, Shadow Quality, casters per cascade, receivers' filter and bias |
+| [design/shadow-cache.md](design/shadow-cache.md) | What a cached Shadow Cascade redraws and when: wrap, dirty rects, whole redraws and redraws spread over several Frames (split out of sun-shadows.md) |
 | [design/contact-shadows.md](design/contact-shadows.md) | The sun's screen-space contact shadows for grass and rocks: a jittered march over this Frame's depth that TAA averages, its reach, thickness and budget |
 | [design/sky-ambient.md](design/sky-ambient.md) | The sky's light on surfaces: L2 harmonics and a mip chain from the Sky-View Table, moonlight and the caster, the night floor, XeGTAO and the canopy map |
 | [design/materials.md](design/materials.md) | The material record and table, bindless textures, Photoreal's BRDF and its energy compensation, vertex kinds, pipeline buckets, cut-outs, parallax (split out of rendering.md) |

@@ -1,20 +1,20 @@
 # Sun shadows
 
-The sun's **Shadow Cascades**: how they are fitted, drawn, cached and read, and the reasons. Built in M3 slice 20; Caster Levels and the cache in N9a. The sources are [forest-shadows.md](../research/forest-shadows.md), [forest-shadows-sources.md](../research/forest-shadows-sources.md) and [nature-shadow-cache.md](../research/nature-shadow-cache.md). The mechanics are in `SunShadows`, `ShadowMaps`, `ViewPass.Shadows`, `shadows.slang` and cull.slang's shadow and cached modes.
+The sun's **Shadow Cascades**: how they are fitted, drawn, cached and read, and the reasons. Built in M3 slice 20; Caster Levels and the cache in N9a. The sources are [forest-shadows.md](../research/forest-shadows.md), [forest-shadows-sources.md](../research/forest-shadows-sources.md) and [nature-shadow-cache.md](../research/nature-shadow-cache.md). What a cached cascade redraws and when is in [shadow-cache.md](shadow-cache.md). The mechanics are in `SunShadows`, `ShadowMaps`, `ViewPass.Shadows`, `shadows.slang` and cull.slang's shadow and cached modes.
 
 ## Cascades
 
 | Decision | Value | Why |
 | --- | --- | --- |
-| Count and map | 4 layers of a 2048² D32_SFLOAT array | Enough reach for a forest at 400+ trees/ha; one image, one descriptor |
+| Count and map | 4 cascades of 2048² in a D32_SFLOAT array, and one spare layer above Low (80 MiB) | Enough reach for a forest at 400+ trees/ha; one image, one descriptor; a turned cascade is redrawn in the spare layer ([spread redraws](shadow-cache.md#spread-redraws)) |
 | Splits | Practical split, λ 0.8, 0.5 m to 1,000 m | Fixed per Shadow Quality, so the sphere fit stays stable |
 | Fit | The smallest sphere around each slice of the first View's frustum | Its size does not change as the camera turns |
 | Texel | 2r / (size − 1), on Low 2r / (size − 16), rounded up to a whole number of 1/4096 m | Exact in double; a centre rounded to the nearest texel, on Low to the nearest 16, keeps the sphere inside |
 | Snap | Centre rounded to whole texels on the light axes through the origin of the light's frame (a Zone's), in double | Shadow edges do not crawl, even 6,400 km from a body's centre, and a scene casts the same shadows wherever its Zone lies |
-| Light axes | z towards the sun; x and y from a fixed reference; held until the sun turns 0.05°, on Low longer in a coarse cached cascade ([Refresh](#refresh)) | The grid depends on the sun alone |
+| Light axes | z towards the sun; x and y from a fixed reference; held until the sun turns 0.05°, on Low longer in a coarse cached cascade ([shadow-cache.md](shadow-cache.md)) | The grid depends on the sun alone |
 | Depth | Orthographic, reversed (the sun's side is 1), reaching 2 km towards the sun | Casters above the slice still cast; one compare convention with the Views |
 | Blend | The outer 10% of each box across the light blends into the next cascade, or into lit past the last. Along the light there is no band: a point past a box's far side changes cascade at once ([below](#receivers)) | No seam where cascades meet across the light, and none seen along it |
-| Cache | Cascade 0 redraws whole every Frame, except on Low; every later cascade is cached in a layer that wraps | Only cascade 0's casters sway; the rest are still, so a Frame redraws only what moved in ([Refresh](#refresh)) |
+| Cache | Cascade 0 redraws whole every Frame, except on Low; every later cascade is cached in a layer that wraps | Only cascade 0's casters sway; the rest are still, so a Frame redraws only what moved in ([shadow-cache.md](shadow-cache.md)) |
 | Held depth | A cached cascade holds its centre's cell along the light, with max(half its side, 256 m) more reach away from the sun | Walking moves the box along the light every Frame; stored depths cannot shift |
 
 The cascades fit the first View and are shared by every View. A second View receives through the same maps; outside them it is lit. That keys them on a View, not on the Zone as [views-and-depth.md](views-and-depth.md) asks for shared work: which View comes first decides where the shadows are sharp. Fitting a Zone's cascades to every View in it is left for split screen and VR.
@@ -46,20 +46,6 @@ Each cascade drawn this Frame is a cull view after the Views. It has its own con
 
 The shadows pass, between the cull and the Views, draws each cascade into its layer. Every indirect draw there is the counted form.
 
-## Refresh
-
-Cascade 0 draws whole every Frame, unless its casters are still too (`StillNear`, on Low). Each later cascade is **cached** (`SunShadows`):
-
-- **Wrap:** absolute cell (x, y) of the light's grid lives at texel ((x + phase) mod size) of its layer, so the snap's whole-texel moves scroll the box over the layer and no texel moves. Receivers add where the box's first texel lives.
-- **Dirty rects**, in absolute cells, up to 16 a Frame, merged by least growth past that: the strips a scroll brings in; the old and new bounds of every MeshInstance whose placement, rotation, scale or mesh changed; the bounds of every CPU Scatter group that arrives, leaves, finishes its upload, crosses its arrival's shadow swap, moves, or draws a mesh row that changed (residency, Impostor, Caster Level, Stand-in target, arrival phase); every terrain Node that entered or left the selection, by Node and edges. The GPU Scatter casts nothing and does not count.
-- **Drawing them:** the cached cull mode takes the instances over a rect, from the slices whose bounds reach one. The pass loads the layer, clears the rects' pieces, and draws their casters once per quadrant of the wrap a piece lies in, scissored to that quadrant's pieces. A caster unchanged outside a rect draws the same depth again, so redrawing it there changes nothing ([nature-shadow-cache.md](../research/nature-shadow-cache.md)).
-- **Whole redraws:** a reset (quality, or the first View's Reference Frame), the sun turning past the cascade's hold, a new texel (field of view or aspect), the anchor moving, a jump of half the side, the held depth running out, or a Frame prepared but never recorded (the swapchain out of date). At most one cached cascade a Frame; the others freeze, and their receivers read them as last drawn. A whole redraw resets the wrap's phase, so it draws once.
-- **The sun's step:** the hold is 0.05°, but on Low `ShadowSettings.SunStep` lengthens it with the texel: the shadow of a caster 40 m up the light (a 20 m tree, the sun 30° up) may step half a texel, but no cascade holds longer than 0.25°. In the sample's View (65°, 16:9) that holds cascade 1 for 0.11° and the far one for 0.25°, so at 20× time they redraw every 1.3 and 3 s instead of 0.6; cascade 0, whose texels are finer, keeps 0.05°. A step of 0.11° moves that tree's shadow by 8 cm. The price: the shadow of a ridge 500 m up the light steps about three far texels at once, and under a low sun a tree's steps more too.
-- **Scrolling by steps, on Low** (`ShadowSettings.ScrollStep`): the box moves by 16 texels at once, not by one, and its texels are 1.5% coarser so that it still holds its slice. A strip draws every caster over it, however narrow it is, so turning in the forest cost that GPU 4.9 ms a Frame by single texels and costs 0.9 by steps. The blend band is laid around the slice's own centre (`ShadowCascadeConstants.Pick`), so it moves smoothly while the box steps.
-- **Rolling refresh:** one cached cascade a Frame redraws a band of rows, so each comes round every 480 of its Frames and heals what the list misses: a cut-out's streamed texture, a change no stamp saw.
-
-A cascade not drawn since a reset holds no point, so its receivers are lit until its turn comes, never shadowed by the layer's old contents. Turning the camera changes the terrain's selection out of view, which dirties those Nodes' ground.
-
 ## Receivers
 
 Each View's constants carry every cascade as its receivers read it: rows from the View's axes into the light's, each with the camera's offset from the cascade's centre, so the GPU sees only small floats, and where the box's first texel lives in its layer. Receivers bind the maps in set 1, with a repeating sampler: each tap is held half a texel inside its cascade's box (less 1/512, so a wrapped neighbour takes no bilinear weight), then moved by that offset (`SunShadows.TapTexel`), which gives ClampToEdge's result in every cascade.
@@ -81,7 +67,6 @@ Each View's constants carry every cascade as its receivers read it: rows from th
 ## Budgets and tests
 
 - GPU: estimated 0.8 ms at 1440p on a high-end GPU and 1.5 ms on a mid-range one; measured on an RTX 5090 in [m3-results-light.md](../plans/m3-results-light.md#20-sun-shadows); with the cache, 1.38 / 2.26 ms (p50 / p95) on a laptop RTX 3070 (115 W) on the forest walk ([nature-results-shadows.md](../plans/nature-results-shadows.md#n9a-caster-levels-and-the-shadow-cache)).
-- `SunShadowsTests`: CsCheck properties on the CPU mirror. They check that a fixed point moves by whole texels under sub-texel camera motion 6,400 km from the frame's origin, that texels are constant under rotation, that every slice corner is in its box, that the cascade pick is continuous in view but where a point leaves a box by its depth, which happens only past that cascade's slice, and that a cascade not yet drawn holds no point. For the cache: a simulated cached layer, followed through walks, jumps, sun turns, invalidations and unrecorded Frames, holds every cell where its wrap puts it, at its latest version, and the receivers' taps address it; a sun turn redraws whole only past each cascade's hold, and the held depth only past its slack.
-- `InstanceCullTests`: the cached mode's choice per instance (`InstanceCull.CastCached`). `ViewTests`: a cached cascade that a walk scrolled and a moving cube dirtied matches the same cascade drawn whole, with no allocation on the way.
+- `SunShadowsTests`: CsCheck properties on the CPU mirror. They check that a fixed point moves by whole texels under sub-texel camera motion 6,400 km from the frame's origin, that texels are constant under rotation, that every slice corner is in its box, that the cascade pick is continuous in view but where a point leaves a box by its depth, which happens only past that cascade's slice, and that a cascade not yet drawn holds no point. The cache's are in [shadow-cache.md](shadow-cache.md#tests).
 - `ViewTests`: two camera poses less than a texel apart draw the same nearest map, bit for bit. The llvmpipe goldens show Minimal's shadows.
 - Not on CI: lavapipe draws Minimal, one cascade, so cascades 1 to 3, the 4- and 9-tap filters, the blend band and Impostor casters run only on a hardware GPU; one Gpu test draws two small cascades there to check the cache. The CPU mirror covers the rest of the maths.

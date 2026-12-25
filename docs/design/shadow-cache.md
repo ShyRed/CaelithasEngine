@@ -1,0 +1,33 @@
+# Shadow cache
+
+What each of the sun's **Shadow Cascades** redraws, and when. How they are fitted, what casts into them and how they are read is in [sun-shadows.md](sun-shadows.md); the research is [nature-shadow-cache.md](../research/nature-shadow-cache.md). The mechanics are in `SunShadows` and cull.slang's cached mode. Built in N9a; redraws spread over several Frames since [#407](https://github.com/ShyRed/CaelithasEngine/issues/407).
+
+## Refresh
+
+Cascade 0 draws whole every Frame, unless its casters are still too (`StillNear`, on Low). Each later cascade is **cached** (`SunShadows`):
+
+- **Wrap:** absolute cell (x, y) of the light's grid lives at texel ((x + phase) mod size) of its layer, so the snap's whole-texel moves scroll the box over the layer and no texel moves. Receivers add where the box's first texel lives.
+- **Dirty rects**, in absolute cells, up to 16 a Frame, merged by least growth past that: the strips a scroll brings in; the old and new bounds of every MeshInstance whose placement, rotation, scale or mesh changed; the bounds of every CPU Scatter group that arrives, leaves, finishes its upload, crosses its arrival's shadow swap, moves, or draws a mesh row that changed (residency, Impostor, Caster Level, Stand-in target, arrival phase); every terrain Node that entered or left the selection, by Node and edges. The GPU Scatter casts nothing and does not count.
+- **Drawing them:** the cached cull mode takes the instances over a rect, from the slices whose bounds reach one. The pass loads the layer, clears the rects' pieces, and draws their casters once per quadrant of the wrap a piece lies in, scissored to that quadrant's pieces. A caster unchanged outside a rect draws the same depth again, so redrawing it there changes nothing ([nature-shadow-cache.md](../research/nature-shadow-cache.md)).
+- **Whole redraws:** a reset (quality, or the first View's Reference Frame), the sun turning past the cascade's hold, a new texel (field of view or aspect), the anchor moving, a jump of half the side, the held depth running out, or a Frame prepared but never recorded (the swapchain out of date). At most one cached cascade a Frame; the others freeze, and their receivers read them as last drawn. A whole redraw resets the wrap's phase, so it draws once.
+- **The sun's step:** the hold is 0.05°, but on Low `ShadowSettings.SunStep` lengthens it with the texel: the shadow of a caster 40 m up the light (a 20 m tree, the sun 30° up) may step half a texel, but no cascade holds longer than 0.25°. In the sample's View (65°, 16:9) that holds cascade 1 for 0.11° and the far one for 0.25°, so at 20× time they redraw every 1.3 and 3 s instead of 0.6; cascade 0, whose texels are finer, keeps 0.05°. A step of 0.11° moves that tree's shadow by 8 cm. The price: the shadow of a ridge 500 m up the light steps about three far texels at once, and under a low sun a tree's steps more too.
+- **Scrolling by steps, on Low** (`ShadowSettings.ScrollStep`): the box moves by 16 texels at once, not by one, and its texels are 1.5% coarser so that it still holds its slice. A strip draws every caster over it, however narrow it is, so turning in the forest cost that GPU 4.9 ms a Frame by single texels and costs 0.9 by steps. The blend band is laid around the slice's own centre (`ShadowCascadeConstants.Pick`), so it moves smoothly while the box steps.
+- **Rolling refresh:** one cached cascade a Frame redraws a band of rows, so each comes round every 480 of its Frames and heals what the list misses: a cut-out's streamed texture, a change no stamp saw.
+
+A cascade not drawn since a reset holds no point, so its receivers are lit until its turn comes, never shadowed by the layer's old contents. Turning the camera changes the terrain's selection out of view, which dirties those Nodes' ground.
+
+## Spread redraws
+
+On Medium, High and Ultra a cascade that the sun turned away from does not redraw in one Frame (`ShadowSettings.SpreadFrames`). Its next version, on the sun's new axes, draws a band of rows a Frame into the maps' one spare layer. On the Frame the last band draws, before any receiver reads, the two swap layers.
+
+- **What receivers see:** the old version alone, whole, until the swap. It goes on scrolling and taking dirty rects, though no rolling refresh, so no receiver reads a half-drawn layer or two suns in one cascade. The next version takes the same dirty rects in the rows already drawn.
+- **Memory:** 16 MiB for the spare layer, 80 in all. One is enough, since one next version is drawn at a time and the freed layer is the next spare. Low has none.
+- **Pace:** each redraw takes its share of the Frames left until the sun's next step, judged by the length of its last hold, and 12 at most, so all are done by then. The sample's sun, 20 times real speed, takes 37 Frames for 0.05° at 60 fps, and three redraws take 36.
+- **Lag:** a cascade trails the sun by up to two holds, 0.1°, instead of one and the Frames it waits for its turn: one until the sun asks, one until its redraw is done. Just after the sun sped up it is more, as the redraws still go at the last pace, until they catch up within one hold; 0.2° is the most. Neighbouring cascades may be one step of 0.05° apart for up to 36 Frames, depending on whose turn comes first, where it used to be two: at their blend, the shadow of a caster 40 m up the light then differs by 3.5 cm, a quarter of cascade 1's texel.
+- **When it still redraws whole:** a cascade more than 0.2° behind (`SunShadows.MostLagDegrees`: Time Warp, or the light passing from sun to moon), a sun too fast for two Frames a redraw, and every cause in the list above but the sun's turn. A next version that its box jumps away from is dropped and starts again.
+- **Not on Low:** its holds are longer already, and its cascades' redraws a few ms on an AMD integrated GPU ([results](../plans/nature-results-igpu-savings.md#shadows-in-the-forest)); casters in more than one band would cost it at p50.
+
+## Tests
+
+- `SunShadowsTests`: a simulated cached layer, followed through walks, jumps, sun turns, invalidations and unrecorded Frames, holds every cell where its wrap puts it, at its latest version, and the receivers' taps address it, with redraws whole and spread. A sun turn redraws whole only past each cascade's hold, and the held depth only past its slack; spread, no cascade redraws whole for an even sun, and each stays within two holds of it.
+- `InstanceCullTests`: the cached mode's choice per instance (`InstanceCull.CastCached`). `ViewTests`: a cached cascade that a walk scrolled, a moving cube dirtied and a turning sun redrew in bands matches the same cascade drawn whole, with no allocation on the way.

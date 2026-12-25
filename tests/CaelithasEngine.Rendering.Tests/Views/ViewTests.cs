@@ -967,11 +967,13 @@ public sealed unsafe class ViewTests : IDisposable
     // N9a's cache: a cached cascade that a walk scrolled and a moving cube dirtied, redrawing only its strips and the
     // cube's old and new bounds, holds the same map, texel for texel through its wrap, as the same cascade drawn whole at
     // the walk's end. The walk allocates nothing. The software renderer draws two 256² cascades here:
-    // the second, cached at every Shadow Quality, and the nearest, where its casters stand still as at Low.
+    // the second, cached at every Shadow Quality, and the nearest, where its casters stand still as at Low. With whole
+    // redraws spread and a sun that turns meanwhile, the map is one drawn in bands into the spare layer.
     [Theory]
-    [InlineData(1, false)]
-    [InlineData(0, true)]
-    public void A_cached_cascade_redrawn_by_its_dirty_rects_matches_the_same_cascade_drawn_whole(int layer, bool stillNear)
+    [InlineData(1, false, 1)]
+    [InlineData(0, true, 1)]
+    [InlineData(1, false, 5)]
+    public void A_cached_cascade_redrawn_by_its_dirty_rects_matches_the_same_cascade_drawn_whole(int layer, bool stillNear, int spread)
     {
         using var folder = new TemporaryFolder();
         using var host = Start(nameof(ViewTests) + " shadow cache", folder, new int2(128, 72));
@@ -982,7 +984,8 @@ public sealed unsafe class ViewTests : IDisposable
         var origin = Away * 6.4e6;
         var zone = frames.Add(FrameKind.Zone, system, FramePlacement.At(origin));
         renderer.Frames = frames;
-        renderer.Light = new DirectionalLight(zone, new double3(0.5, 1, 0.3), new float3(1, 1, 1), 0.2f);
+        var light = new DirectionalLight(zone, new double3(0.5, 1, 0.3), new float3(1, 1, 1), 0.2f);
+        renderer.Light = light;
         var camera = new Camera { Orientation = Rotation.About(double3.UnitX, -0.25), Position = new UniversePosition(system, origin + new double3(0, 2.5, 9)) };
         renderer.AddView(camera);
         AddTestScene(renderer, zone);
@@ -994,7 +997,7 @@ public sealed unsafe class ViewTests : IDisposable
         var slab = renderer.AddMesh(renderer.CreateMesh(vertices, indices), new UniversePosition(zone, new double3(0, -101, 0)));
         slab.Scale = 200;
         var views = renderer.ViewPass!;
-        views.ShadowOverride = new ShadowSettings(2, 256, 60, 1, ShadowSettings.LastLevel, StillNear: stillNear);
+        views.ShadowOverride = new ShadowSettings(2, 256, 60, 1, ShadowSettings.LastLevel, StillNear: stillNear, SpreadFrames: spread);
         var cached = stillNear ? 2 : 1;
         for (var f = 0; f < 4; f++)
         {
@@ -1008,20 +1011,32 @@ public sealed unsafe class ViewTests : IDisposable
         // scrolls both ways and rects, no reset, however many Frames the allocation check runs.
         var start = camera.Position.Offset;
         var step = new double3(0.7, 0, -0.5) * (views.Sun[layer].Texel * 2);
-        var turn = 0;
+        var (turn, swaps) = (0, 0);
         Allocations.AssertNone(
             () =>
             {
                 turn++;
                 camera.Position = new UniversePosition(system, start + (step * (10 - Math.Abs((turn % 40) - 20) + 10)));
                 mover.Position = new UniversePosition(zone, new double3(4 + (3 * Math.Cos(turn * 0.3)), 1, -6 + (3 * Math.Sin(turn * 0.3))));
+
+                // About 0.05 degrees every 11 Frames.
+                renderer.Light = spread > 1 ? light with { Direction = light.Direction + new double3(9e-5 * turn, 0, 0) } : light;
+                var held = views.Sun.LayerOf(layer);
                 host.Client.RunFrame();
+                swaps += held == views.Sun.LayerOf(layer) ? 0 : 1;
             },
             runs: 20);
         Assert.Equal(0, views.Sun.TakeFullRedraws());
+        Assert.Equal(spread > 1, swaps > 0);
 
         // Read back once the walk is over, one Frame at a time, so no two copies are in flight together.
-        using var readback = new ShadowReadback(renderer.Gpu, views.ShadowMaps, layer);
+        // A next version still being drawn takes over first, with the sun at rest.
+        for (var f = 0; f < (spread > 1 ? spread * 2 : 0); f++)
+        {
+            host.Client.RunFrame();
+        }
+
+        using var readback = new ShadowReadback(renderer.Gpu, views.ShadowMaps, views.Sun.LayerOf(layer));
         renderer.Graph.AddPass("shadow readback", RenderPhase.Capture, ShadowReadback.Record, readback).KeepAlive();
         renderer.Gpu.Device.WaitIdle();
         host.Client.RunFrame();

@@ -3,7 +3,7 @@
 // it binds the maps in set 1. SunShadows.Select and Weights are the CPU mirror of the choice of cascade;
 // docs/design/rendering.md#lighting gives the reasons.
 
-// Every cascade's map, a layer each, with a GREATER_OR_EQUAL compare: a receiver is lit where its depth is at least
+// Every cascade's map, a layer each, which its offset.w names, with a GREATER_OR_EQUAL compare: a receiver is lit where its depth is at least
 // the caster's, as reversed-Z puts the side towards the sun at 1. The sampler repeats: a cached cascade's layer wraps,
 // and every tap is held inside its cascade's box first (tapAt), so no tap ever reads past a box's edge.
 [[vk::binding(0, 1)]] Sampler2DArrayShadow shadowMaps;
@@ -57,7 +57,7 @@ float cascadeLight(ViewConstants* view, uint cascade, float3 p, float3 normal)
     float depth = (q.z * c.scales.y) + c.scales.z + (ShadowDepthTexels * texel * c.scales.y);
     float size = view->shadow.params.y;
     float invSize = 1.0 / size;
-    float layer = float(cascade);
+    float layer = c.offset.w;
     float2 uv = (float2(q.x, -q.y) * c.scales.x * 0.5) + 0.5;
     float2 texels = uv * size;
     uint taps = uint(view->shadow.params.z);
