@@ -20,7 +20,7 @@ The app starts sessions only on the maintainer's own turn. On a turn that a sess
 A brief points at the plan section rather than retyping it. It adds only what the plan cannot know:
 
 - **The slice and its plan section,** including the section's "Research first" and "Done when".
-- **Absorbs:** the open `follow-up` issues for this slice or its area (`gh issue list --label follow-up --search "<slice> in:body"`, then by area label). The session closes each in its pull request or says why it stays open.
+- **Absorbs:** the open issues for this slice or its area (`gh issue list --search "<slice> in:body"`, then by area label). The session closes each in its pull request or says why it stays open.
 - **Rules newer than the plan:** CI changes, conventions, and the maintainer's decisions, each with its date.
 - **Reference Set:** for a Generator or look slice, the Reference Set step (`docs/research/README.md`) and the reference library. `CLAUDE.local.md` names the library's folder.
 - **GPU class and the slot rule:** the session asks you before any run on the desktop GPU and tells you when it is done.
@@ -54,7 +54,7 @@ The **gate** is the required checks plus a review. Long optional runs, such as t
 1. **Review** every code pull request adversarially at Opus level. Accept the session's own reported Opus review when it covers the head, checking only that the reviewed, measured and captured commits match the head (the loop's freeze); run your own background review only when they do not, or the change is risky and the session's review was thin. Forward findings to the session, which fixes and pushes. Read docs-only pull requests yourself.
 2. **Check** that `gh pr checks <n>` is green on the final head, watching in the background. Diagnose a red check, and rerun it once if the cause is infrastructure. Take any merge over a red check to the maintainer.
 3. **Approve:** a look slice needs the maintainer's approval, quoted in the pull request.
-4. **Follow-ups filed:** every follow-up the pull request or its results doc names is an open issue, labelled `follow-up` and its area, on a GitHub milestone, and naming the slice meant to absorb it when one fits. The pull request body lists the numbers, and docs link them instead of keeping their own lists. No merge without it.
+4. **Leftovers:** any new issue passes the bar in `AGENTS.md` (Git), and there is at most one. Close what doesn't pass before merging. Weak spots of a look go into their area's collecting issue.
 5. **Merge:**
    - a clean change: `gh pr merge <n> --merge`;
    - a breaking or messy one: `--squash` with a `!` subject and a `BREAKING CHANGE:` footer.
@@ -62,7 +62,9 @@ The **gate** is the required checks plus a review. Long optional runs, such as t
 
 ## Phase close
 
-Before a phase's exit run, triage every open `follow-up` issue on its milestone: done, moved to the next milestone with a one-line reason in the issue, or closed as won't-fix with the maintainer's OK. The exit run starts with none untriaged.
+Name the issues that block the exit criterion, at most five, and move or close all others in one pass with the maintainer's yes. Then start the exit run. Nothing new joins the milestone, unless it fails the exit criterion.
+
+Once a day, put the number of open issues, in total and on the closing milestone, first in the status for the maintainer. If the total rises two evenings in a row, or the milestone's number rises once, the next session only closes issues.
 
 ## Privacy
 
