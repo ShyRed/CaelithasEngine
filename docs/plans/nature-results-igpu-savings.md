@@ -65,11 +65,11 @@ Measured on 2026-12-25 on 4a1260d6 with both pre-passes in one build, switched b
 
 ## Bloom
 
-The down steps share their taps between texels, and the up steps' tent takes four bilinear taps instead of nine ([hdr-output.md](../design/hdr-output.md#post-passes), [#427](https://github.com/ShyRed/CaelithasEngine/pull/427)): 0.99 → 0.59 ms at every quality's settings on this GPU at 1280 × 720, with the same picture but for the sampler's rounding. The shared taps give 0.31 of it, the tent 0.09. Four taps in the final pass's own tent were 0.03 slower.
+The down steps share their taps between texels, and the up steps' tent takes four bilinear taps instead of nine ([hdr-output.md](../design/hdr-output.md#post-passes), [#427](https://github.com/ShyRed/CaelithasEngine/pull/427)): 0.99 → 0.59 ms at every quality's settings on this GPU at 1280 × 720, with the same picture but for the sampler's rounding. The shared taps give 0.31 of it, the tent 0.09. Four taps in the final pass's own tent were 0.04 slower.
 
 ## Shadows in the forest
 
-**Where 5.3 ms went:** cascade 0 drew every caster whole every Frame, swaying, cut out. At `interior`, without the coverage test it took 1.7 ms, and with the opaque Caster Levels, still every Frame, 1.5. Low now does three things ([sun-shadows.md](../design/sun-shadows.md#refresh)):
+**Where 5.3 ms went:** cascade 0 drew every caster whole every Frame, swaying, cut out. At `interior`, without the coverage test it took 1.4 to 1.7 ms, and with the opaque Caster Levels, still every Frame, 1.2 to 1.3. Low now does three things ([sun-shadows.md](../design/sun-shadows.md#refresh)):
 
 - **The nearest cascade is cached** like the others, its casters at rest: 0.2 to 0.3 ms on most Frames.
 - **The sun steps by half a texel** instead of a quarter. The middle cascade's whole redraws, about 3 ms each, then come in fewer than one Frame of twenty. In a run without this step, the p95 was 33.1 instead of 30.9 at `interior` and 34.3 instead of 32.3 at `close`.
