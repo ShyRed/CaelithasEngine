@@ -165,10 +165,10 @@ public sealed class SunShadowsTests
     // Each cascade drawn holds its slice of the frustum, so its centre follows the camera on its own axes. With a sun
     // step, a cascade scrolls and redraws rects on axes the nearest one has already left.
     [Theory]
-    [InlineData(0, false, 300)]
-    [InlineData(0.25, false, 60)]
-    [InlineData(0.25, true, 60)]
-    public void A_cached_cascade_holds_every_cell_where_its_wrap_puts_it_while_the_camera_walks(double sunStep, bool stillNear, int walks)
+    [InlineData(0, false, 1, 300)]
+    [InlineData(0.25, false, 1, 60)]
+    [InlineData(0.25, true, 8, 60)]
+    public void A_cached_cascade_holds_every_cell_where_its_wrap_puts_it_while_the_camera_walks(double sunStep, bool stillNear, int scrollStep, int walks)
     {
         var heldAxes = 0;
         var steps = Gen.Select(Gen.Double[-1, 1].Array[3], Gen.Int[0, 99], Gen.Double[0, 1], (step, kind, size) => (Step: new double3(step[0], step[1], step[2]), Kind: kind, Size: size));
@@ -176,7 +176,7 @@ public sealed class SunShadowsTests
             sample =>
             {
                 var (pose, walk) = sample;
-                var settings = new ShadowSettings(3, 64, 100, 1, 3, sunStep, StillNear: stillNear);
+                var settings = new ShadowSettings(3, 64, 100, 1, 3, sunStep, StillNear: stillNear, ScrollStep: scrollStep);
                 Span<double> ends = stackalloc double[settings.Cascades + 1];
                 SunShadows.Splits(ShadowSettings.Near, settings.Far, ShadowSettings.Lambda, ends);
                 var size = settings.Size;

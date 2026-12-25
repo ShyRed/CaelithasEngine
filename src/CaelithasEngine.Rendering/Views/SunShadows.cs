@@ -12,9 +12,11 @@ namespace CaelithasEngine.Rendering.Views;
 // the shadow of a caster StepReach up the light may step, in texels of its cached cascade, before that cascade follows
 // the sun (HoldDegrees; 0: every cascade follows it each SunShadows.HoldDegrees), and whether the far cascades' Impostors
 // cast by one sample of the nearest of their three frames (impostor.slang's impostorPlainShadowFragment) or by all three, blended,
-// and whether the nearest cascade's casters stand still too, so that it is cached like the rest and casts what they cast.
+// whether the nearest cascade's casters stand still too, so that it is cached like the rest and casts what they cast, and
+// how many texels a cached cascade scrolls by at once: each scroll draws every caster over the strips it brings in,
+// however narrow they are, so a few wide ones cost less than one a texel wide every Frame.
 internal readonly record struct ShadowSettings(
-    int Cascades, int Size, double Far, int Taps, int NearLevel, double SunStep = 0, bool PlainImpostors = false, bool StillNear = false)
+    int Cascades, int Size, double Far, int Taps, int NearLevel, double SunStep = 0, bool PlainImpostors = false, bool StillNear = false, int ScrollStep = 1)
 {
     // Where the first cascade starts, metres from the camera, and the practical split's weight of the logarithmic split.
     public const double Near = 0.5;
@@ -41,7 +43,7 @@ internal readonly record struct ShadowSettings(
         {
             ShadowQuality.Off => default,
             ShadowQuality.Minimal => new ShadowSettings(1, 512, 100, 1, LastLevel),
-            ShadowQuality.Low => new ShadowSettings(3, 1024, 250, 1, LastLevel, SunStep: 0.5, PlainImpostors: true, StillNear: true),
+            ShadowQuality.Low => new ShadowSettings(3, 1024, 250, 1, LastLevel, SunStep: 0.5, PlainImpostors: true, StillNear: true, ScrollStep: 16),
             ShadowQuality.Medium => new ShadowSettings(4, 2048, 1000, 2, LastLevel),
             _ => new ShadowSettings(4, 2048, 1000, 3, 2),
         };
@@ -288,19 +290,20 @@ internal sealed class SunShadows
         {
             var c = k < firstCached ? k : firstCached + ((start + k - firstCached) % cachedCount);
             var (axial, radius) = SliceSphere(tanX, tanY, ends[c], ends[c + 1]);
-            var texel = TexelOf(radius, size);
+            var step = c < firstCached ? 1 : settings.ScrollStep;
+            var texel = TexelOf(radius, size, step);
             var centre = camera.Origin - (camera.AxisZ * axial) - anchor;
             ref var cascade = ref _cascades[c];
             if (c < firstCached)
             {
-                Place(ref cascade, centre, anchor, texel, (_axisX, _axisY, _axisZ), slack: 0);
+                Place(ref cascade, centre, anchor, texel, (_axisX, _axisY, _axisZ), slack: 0, step);
                 _drawn[_drawnCount++] = 0;
                 continue;
             }
 
             // On the axes it was drawn with, which are not the shared ones where it holds longer.
-            var cellX = (long)Math.Round(Dot(centre, cascade.AxisX) / texel);
-            var cellY = (long)Math.Round(Dot(centre, cascade.AxisY) / texel);
+            var cellX = Snap(Dot(centre, cascade.AxisX) / texel, step);
+            var cellY = Snap(Dot(centre, cascade.AxisY) / texel, step);
             var cellZ = Math.Round(Dot(centre, cascade.AxisZ) / texel);
             var slack = Math.Max(Extent(texel, size), LeastSlack);
             var anchored = cascade.Anchor - anchor;
@@ -326,7 +329,7 @@ internal sealed class SunShadows
                 // The shared axes lag the sun by up to 0.05°: one that holds longer takes the sun's own, so its
                 // hold runs from where the sun is.
                 var axes = settings.HoldDegrees(texel) > HoldDegrees ? Basis(direction) : (_axisX, _axisY, _axisZ);
-                Place(ref cascade, centre, anchor, texel, axes, slack);
+                Place(ref cascade, centre, anchor, texel, axes, slack, step);
                 cascade.PhaseX = Wrap(-cascade.FirstX(size), size);
                 cascade.PhaseY = Wrap(-cascade.FirstY(size), size);
                 FullRedraws++;
@@ -569,6 +572,9 @@ internal sealed class SunShadows
         return (int)(m < 0 ? m + size : m);
     }
 
+    // The nearest whole number of steps, in texels.
+    private static long Snap(double cells, int step) => (long)Math.Round(cells / step) * step;
+
     private static double Extent(double texel, int size) => texel * size * 0.5;
 
     // Whether the sun, in direction, has left the axes a cached cascade was drawn with: the shared axes stepped, or,
@@ -579,11 +585,11 @@ internal sealed class SunShadows
         return hold > HoldDegrees ? Dot(direction, cascade.AxisZ) < Math.Cos(hold * Math.PI / 180) : cascade.Basis != _basis;
     }
 
-    private void Place(ref ShadowCascade cascade, double3 centre, double3 anchor, double texel, in (double3 X, double3 Y, double3 Z) axes, double slack)
+    private void Place(ref ShadowCascade cascade, double3 centre, double3 anchor, double texel, in (double3 X, double3 Y, double3 Z) axes, double slack, int step)
     {
         cascade.Drawn = true;
-        cascade.CellX = (long)Math.Round(Dot(centre, axes.X) / texel);
-        cascade.CellY = (long)Math.Round(Dot(centre, axes.Y) / texel);
+        cascade.CellX = Snap(Dot(centre, axes.X) / texel, step);
+        cascade.CellY = Snap(Dot(centre, axes.Y) / texel, step);
         cascade.CellZ = (long)Math.Round(Dot(centre, axes.Z) / texel);
         cascade.Texel = texel;
         cascade.AxisX = axes.X;
@@ -735,9 +741,9 @@ internal sealed class SunShadows
         return (axial, Math.Sqrt((along * along) + (far * far * k2)));
     }
 
-    // A cascade's texel: the sphere's diameter across size - 1 texels, so a centre rounded to the nearest texel keeps
-    // the sphere inside the size-texel map, rounded up to a whole number of TexelSteps.
-    public static double TexelOf(double radius, int size) => Math.Ceiling(2 * radius / (size - 1) / TexelStep) * TexelStep;
+    // A cascade's texel: the sphere's diameter across size - step texels, so a centre rounded to the nearest step of
+    // texels keeps the sphere inside the size-texel map, rounded up to a whole number of TexelSteps.
+    public static double TexelOf(double radius, int size, int step) => Math.Ceiling(2 * radius / (size - step) / TexelStep) * TexelStep;
 
     // The light's axes in the frame's axes: z towards the sun, x and y across it from a fixed reference, so they depend
     // on the sun alone.
