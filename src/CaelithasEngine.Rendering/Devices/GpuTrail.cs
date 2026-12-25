@@ -29,8 +29,10 @@ internal sealed class GpuTrail
     private const int Queues = 2;
     private const int StepBits = 12;
 
-    // Far more than a Frame has. A step past it goes unnamed: the one before it then seems to last until the Frame's end.
-    private const int MaxSteps = 128;
+    private const int StepMask = (1 << StepBits) - 1;
+
+    // The steps with a name of their own: four Views' and more. Those after them count, but read as one.
+    private const int MaxNames = 128;
 
     // The most steps one Frame names as unfinished: passes overlap by a few, so more says nothing.
     private const int MaxNamed = 6;
@@ -41,7 +43,7 @@ internal sealed class GpuTrail
     {
         for (var i = 0; i < _tracks.Length; i++)
         {
-            _tracks[i].Names = new string[MaxSteps];
+            _tracks[i].Names = new string[MaxNames];
         }
     }
 
@@ -65,11 +67,12 @@ internal sealed class GpuTrail
     public int Enter(GpuMarkQueue queue, int slot, string name)
     {
         ref var track = ref _tracks[Place(queue, slot) / 2];
-        if (track.Count < MaxSteps)
+        if (track.Count < MaxNames)
         {
-            track.Names[track.Count++] = name;
+            track.Names[track.Count] = name;
         }
 
+        track.Count = Math.Min(track.Count + 1, StepMask);
         return Mark(track.Frame, track.Count);
     }
 
@@ -131,22 +134,29 @@ internal sealed class GpuTrail
 
         if (finished > 0)
         {
-            text.Append("finished ").Append(track.Names[finished - 1]).Append(", ");
+            text.Append("finished ").Append(Name(track, finished - 1)).Append(", ");
         }
 
         if (reached == finished)
         {
-            text.Append("had not begun ").Append(track.Names[finished]);
+            text.Append("had not begun ").Append(Name(track, finished));
             return;
         }
 
         // Every step in between had begun, and none is known to be done: passes overlap.
-        text.Append("was in ").AppendJoin(", ", track.Names.AsSpan(finished, Math.Min(reached - finished, MaxNamed))!);
+        text.Append("was in ").Append(Name(track, finished));
+        for (var step = finished + 1; step < Math.Min(reached, finished + MaxNamed); step++)
+        {
+            text.Append(", ").Append(Name(track, step));
+        }
+
         if (reached - finished > MaxNamed)
         {
             text.Append(CultureInfo.InvariantCulture, $" and {reached - finished - MaxNamed} more");
         }
     }
+
+    private static string Name(in Track track, int step) => step < MaxNames ? track.Names[step] : "a later step";
 
     [HotPath]
     private static int Mark(long frame, int step) => (int)(frame << StepBits) | step;
@@ -154,7 +164,7 @@ internal sealed class GpuTrail
     // The step a mark names, 0 for a mark this Frame did not write.
     private static int Step(in Track track, int mark)
     {
-        var step = mark & ((1 << StepBits) - 1);
+        var step = mark & StepMask;
         return step <= track.Count && mark == Mark(track.Frame, step) ? step : 0;
     }
 
