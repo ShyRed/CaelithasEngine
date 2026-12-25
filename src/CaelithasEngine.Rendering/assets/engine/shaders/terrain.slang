@@ -59,7 +59,8 @@ struct TerrainOut
 // give it the same bits, which depth EQUAL needs; each passes on only what its fragment shader reads.
 TerrainOut placedTerrain(uint vertex, uint instance)
 {
-    return placedTerrainWith(vertex, instance, false);
+    NodeRecord node = nodes[instance];
+    return placedTerrainOf(node, nodeVertex(node, vertex, false), false);
 }
 
 // A stored normal is the ground's at one point. For an eye high up the points stand a kilometre and more apart, and the
@@ -75,13 +76,9 @@ float3 normalFromHigh(float3 normal, float3 up)
     return height <= FlatterFrom ? normal : normalize(lerp(normal, up, FlatterShare * smoothstep(FlatterFrom, FlatterTo, height)));
 }
 
-// last: placed as the last Frame placed it, for the pre-pass's motion. The samples are where the last Frame's eye saw
-// them, the eye's move added to each, so the morph takes the distance the last Frame's took; then the last Frame's turn
-// into the camera frame's axes and its camera's view. Where nothing moved, the same bits as this Frame's.
-TerrainOut placedTerrainWith(uint vertex, uint instance, bool last)
+// last: place is the last Frame's (nodeVertexBefore), and the position is where that Frame's camera saw it.
+TerrainOut placedTerrainOf(NodeRecord node, NodeVertex place, bool last)
 {
-    NodeRecord node = nodes[instance];
-    NodeVertex place = nodeVertex(node, vertex, last);
     TileSample own = place.own;
     TileSample a = place.a;
     TileSample b = place.b;
@@ -173,16 +170,18 @@ struct GroundOut
 };
 
 // A Node's vertex in the last Frame: this Frame's where nothing moved (terrainStill), so a still pixel's motion is
-// exactly 0; otherwise placed again as the last Frame placed it.
-float3 terrainBefore(uint vertex, uint instance, float4 now)
+// exactly 0; otherwise placed again as the last Frame placed it, from the samples place holds.
+float3 terrainBefore(NodeRecord node, NodeVertex place, float4 now)
 {
-    return terrainStill(nodes[instance]) ? now.xyw : placedTerrainWith(vertex, instance, true).position.xyw;
+    return terrainStill(node) ? now.xyw : placedTerrainOf(node, nodeVertexBefore(node, place), true).position.xyw;
 }
 
 [shader("vertex")]
 GroundOut prepassVertex(uint vertex : SV_VertexID, uint instance : SV_InstanceID)
 {
-    TerrainOut p = placedTerrain(vertex, instance);
+    NodeRecord node = nodes[instance];
+    NodeVertex place = nodeVertex(node, vertex, false);
+    TerrainOut p = placedTerrainOf(node, place, false);
     GroundOut o;
     o.position = p.position;
     o.normal = toView(turned(p.bodyNormal));
@@ -190,7 +189,7 @@ GroundOut prepassVertex(uint vertex : SV_VertexID, uint instance : SV_InstanceID
     o.slope = p.slope;
     o.layers = p.layers;
     o.now = p.position.xyw;
-    o.before = terrainBefore(vertex, instance, p.position);
+    o.before = terrainBefore(node, place, p.position);
     return o;
 }
 
@@ -205,12 +204,14 @@ struct PlainOut
 [shader("vertex")]
 PlainOut standInPrepassVertex(uint vertex : SV_VertexID, uint instance : SV_InstanceID)
 {
-    TerrainOut p = placedTerrain(vertex, instance);
+    NodeRecord node = nodes[instance];
+    NodeVertex place = nodeVertex(node, vertex, false);
+    TerrainOut p = placedTerrainOf(node, place, false);
     PlainOut o;
     o.position = p.position;
     o.normal = toView(turned(p.bodyNormal));
     o.now = p.position.xyw;
-    o.before = terrainBefore(vertex, instance, p.position);
+    o.before = terrainBefore(node, place, p.position);
     return o;
 }
 
