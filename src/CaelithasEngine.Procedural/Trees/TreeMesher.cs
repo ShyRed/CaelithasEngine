@@ -49,6 +49,7 @@ internal ref struct TreeMesher
     private readonly Span<ulong> _thickestFirst;
     private readonly Span<bool> _included;
     private readonly Span<int> _rings;
+    private readonly Span<Vector3> _starts;
     private readonly TreeRecipe _recipe;
     private readonly Vector3 _crownCentre;
     private readonly TreeRoots.Flare _flare;
@@ -74,6 +75,7 @@ internal ref struct TreeMesher
         _thickestFirst = scratch.Take<ulong>(_limbs.Length);
         _included = scratch.Take<bool>(_limbs.Length);
         _rings = scratch.Take<int>(_limbs.Length);
+        _starts = scratch.Take<Vector3>(_limbs.Length);
         _cover = scratch.Take<bool>(3 * CoverCells * CoverCells);
         _barkCover = scratch.Take<bool>(3 * CoverCells * CoverCells);
         _firstRoot = Math.Min(skeleton.FirstRoot, _limbs.Length);
@@ -406,12 +408,14 @@ internal ref struct TreeMesher
 
             if (l == 0 && (_flare.On || _skirt))
             {
+                _starts[0] = _nodes[limb.First].Position;
                 AddTrunk(ref mesh, cos[..sides], sin[..sides]);
                 continue;
             }
 
             var repeat = Math.Max(1, (int)((2 * MathF.PI * _nodes[limb.First].Radius / _recipe.BarkTileMetres) + 0.5f));
             var rings = _rings[l];
+            _starts[l] = l == 0 ? _nodes[limb.First].Position : DrawnStart(limb);
 
             // Carry the frame along every node by double reflection, and lay a ring at each chosen node.
             var tangent = TangentAt(limb, 0);
@@ -442,7 +446,7 @@ internal ref struct TreeMesher
                     var around = new Vector3((c * side.X) - (s * reference.X), (c * side.Y) - (s * reference.Y), (c * side.Z) - (s * reference.Z));
                     mesh.AddVertex(new MeshFileVertex
                     {
-                        Position = TreeMaths.AddScaled(node.Position, normal, node.Radius),
+                        Position = TreeMaths.AddScaled(ring == 0 ? _starts[l] : node.Position, normal, node.Radius),
                         Normal = normal,
                         Tangent = new Vector4(around, 1),
                         TexCoord0 = new Vector2((float)repeat * j / sides, node.Distance / _recipe.BarkTileMetres),
@@ -463,6 +467,50 @@ internal ref struct TreeMesher
                 ring++;
             }
         }
+    }
+
+    // Where a limb's first ring goes: its first node lies on its parent's axis, but a level that skips the parent's nodes
+    // draws a tube that cuts across their bends, so the ring moves by as much as the tube's axis passes that node. A node
+    // the parent has a ring at moves only with that ring, so a level that keeps every node, as Level 0 does unless its budget
+    // is tiny, stays as it is.
+    private readonly Vector3 DrawnStart(in SkeletonDraft.Limb limb)
+    {
+        var start = _nodes[limb.First].Position;
+        var parent = _limbs[limb.Parent];
+        var at = limb.ParentNode - parent.First;
+        var from = limb.Parent == 0 && _flare.On ? _trunkFrom : 0;
+        var rings = _rings[limb.Parent];
+
+        // Below the trunk's own rings, the flare's lie on the axis and it is thick and nearly straight. A trunk of one ring, at a
+        // tiny budget, has no tube above the flare to follow but the one to its tip.
+        if (at < from || rings < 2)
+        {
+            return start;
+        }
+
+        var ring = 0;
+        while (RingNode(ring + 1, rings, from, parent.Count) < at)
+        {
+            ring++;
+        }
+
+        var (below, above) = (RingNode(ring, rings, from, parent.Count), RingNode(ring + 1, rings, from, parent.Count));
+        if (above == at)
+        {
+            return start;
+        }
+
+        var a = below == 0 ? _starts[limb.Parent] : _nodes[parent.First + below].Position;
+        var node = _nodes[parent.First + at].Position;
+        if (below == at)
+        {
+            return TreeMaths.Add(start, TreeMaths.Sub(a, node));
+        }
+
+        var axis = TreeMaths.Sub(_nodes[parent.First + above].Position, a);
+        var length2 = TreeMaths.Dot(axis, axis);
+        var t = length2 > 0 ? Math.Clamp(TreeMaths.Dot(TreeMaths.Sub(node, a), axis) / length2, 0, 1) : 0;
+        return TreeMaths.Add(start, TreeMaths.Sub(TreeMaths.AddScaled(a, axis, t), node));
     }
 
     // The trunk with its foot: the skirt below the ground and the flare's steps, each placed on the segment it falls in

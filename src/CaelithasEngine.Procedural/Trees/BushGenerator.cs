@@ -45,6 +45,9 @@ public sealed class BushGenerator : Generator<BushRecipe, TreeBundle>
     public override int Version => 1;
 
     /// <inheritdoc />
+    public override int LookRevision => 1;
+
+    /// <inheritdoc />
     /// <exception cref="ArgumentOutOfRangeException">A Recipe field is out of its range; the message names it.</exception>
     public override TreeBundle Generate(in BushRecipe recipe, in GenContext context)
     {
