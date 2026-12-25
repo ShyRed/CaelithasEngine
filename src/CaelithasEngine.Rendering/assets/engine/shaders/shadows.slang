@@ -21,11 +21,12 @@ float3 inCascade(ShadowCascade c, float3 p)
     return float3(dot(c.rowX.xyz, p) + c.rowX.w, dot(c.rowY.xyz, p) + c.rowY.w, dot(c.rowZ.xyz, p) + c.rowZ.w);
 }
 
-// Whether a cascade's box holds a point in light axes, and the larger of its two coordinates across the box, 0 at
-// the centre and 1 at the edge (SunShadows.Inside).
+// Whether a cascade takes a point in light axes, and the larger of its two coordinates across the part of its box that
+// takes points, 0 at the centre and 1 at the edge (SunShadows.Inside). That part follows the camera smoothly where the
+// box moves by steps, so the blend does not jump.
 bool insideCascade(ShadowCascade c, float3 q, out float edge)
 {
-    edge = max(abs(q.x), abs(q.y)) * c.scales.x;
+    edge = max(abs(q.x - c.pick.x), abs(q.y - c.pick.y)) * c.pick.z;
     float depth = (q.z * c.scales.y) + c.scales.z;
     return edge < 1.0 && depth >= 0.0 && depth <= 1.0;
 }

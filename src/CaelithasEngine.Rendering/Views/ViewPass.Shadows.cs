@@ -17,9 +17,8 @@ namespace CaelithasEngine.Rendering.Views;
 // terrain's Nodes the first View selected, in view or not (TerrainDraw.PrepareShadows).
 //
 // Cascade 0 draws whole every Frame, in the shadow mode, swaying, unless its casters stand still too
-// (ShadowSettings.StillNear). Every other cascade is cached (SunShadows): still
-// casters (Impostors, Caster Levels, last levels, the rest pose, terrain with its morph pinned) in a layer that wraps,
-// so a scroll moves no texel. It redraws only what InvalidateCasters and the scroll make dirty: the cached mode culls
+// (ShadowSettings.StillNear). Every other cascade is cached (SunShadows): still casters (Impostors, Caster Levels, last
+// levels, the rest pose, terrain with its morph pinned) in a layer that wraps, so a scroll moves no texel. It redraws only what InvalidateCasters and the scroll make dirty: the cached mode culls
 // the casters over its dirty rects, from the slices whose bounds reach them, and the pass clears the rects' pieces and
 // draws those casters once per wrap quadrant a piece lies in. Every View's receivers read the maps in set 1.
 internal sealed unsafe partial class ViewPass

@@ -103,8 +103,8 @@ public readonly record struct QualityLevel(
     /// <remarks>
     /// No Quality sets the sharpness: the Render Scale's own rule applies (RenderingSettings.Sharpness), 0.5 from 67% down
     /// and 0.25 at 100%, so a Render Scale from the settings file sharpens as its scale asks. Cascades
-    /// stay the Shadow Quality's: fewer than the budget's 2 at Low and 3 at Medium would move Level 3 casters into the
-    /// cascades drawn every Frame, which costs more here (docs/plans/nature-results-baseline.md).
+    /// stay the Shadow Quality's: fewer than the budget's 3 at Medium would move more casters into the cascade drawn every
+    /// Frame, which costs more here (docs/plans/nature-results-baseline.md).
     /// </remarks>
     public static QualityLevel Of(GraphicsQuality quality) => quality switch
     {

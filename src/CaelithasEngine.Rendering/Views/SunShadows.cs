@@ -75,8 +75,9 @@ internal readonly record struct CellRect(long X0, long Y0, long X1, long Y1)
 // One cascade as it was last drawn: the receivers read it with the matrices it was drawn with, so a cascade that waits
 // a Frame still lines up. Its centre is a whole number of texels along each light axis from its frame's origin.
 // A cached cascade (every one past the first, and with ShadowSettings.StillNear that one too) is stored with wrap:
-// absolute cell (x, y) lives at texel ((x + PhaseX) mod size, (y + PhaseY) mod size) of its layer, so a scroll moves no texel. Its centre's cell along the
-// light is held, with Slack metres more reach away from the sun, until the camera drifts past that.
+// absolute cell (x, y) lives at texel ((x + PhaseX) mod size, (y + PhaseY) mod size) of its layer, so a scroll moves no
+// texel. Its centre's cell along the light is held, with Slack metres more reach away from the sun, until the camera
+// drifts past that.
 internal struct ShadowCascade
 {
     public bool Drawn;
@@ -93,6 +94,10 @@ internal struct ShadowCascade
     public long PhaseX;
     public long PhaseY;
     public double Slack;
+
+    // How far the slice's sphere lies off the box's centre along the light's x and y, in texels: up to half a scroll's step.
+    public double ShiftX;
+    public double ShiftY;
 
     // Half the map's side in metres: size texels of Texel.
     public readonly double Extent(int size) => Texel * size * 0.5;
@@ -128,9 +133,9 @@ internal readonly record struct CascadeUpdate(bool Full, int First, int Count);
 // cached cascade with coarse texels keeps the axes it was drawn with for longer.
 //
 // Cascade 0 draws whole every Frame, unless its casters are still too (ShadowSettings.StillNear). Every other
-// cascade is cached: its casters are still (the rest pose, Caster Levels, Impostors), so its layer keeps what was drawn and the camera's motion only scrolls it, through the wrap. Each
-// Frame it redraws only its dirty rects: the strips a scroll brings in, the bounds of whatever changed (Invalidate), and
-// a band of the rolling refresh. A cascade whose grid changed (the sun, its texel, the anchor, a jump of half its side,
+// cascade is cached: its casters are still (the rest pose, Caster Levels, Impostors), so its layer keeps what was drawn and
+// the camera's motion only scrolls it, through the wrap. Each Frame it redraws only its dirty rects: the strips a scroll
+// brings in, the bounds of whatever changed (Invalidate), and a band of the rolling refresh. A cascade whose grid changed (the sun, its texel, the anchor, a jump of half its side,
 // its held depth, a reset or a Frame prepared but never recorded) redraws whole, one such a Frame; one waiting for its
 // turn freezes, and its receivers read it as last drawn. Prepare, Invalidate and Finish allocate nothing.
 internal sealed class SunShadows
@@ -255,6 +260,9 @@ internal sealed class SunShadows
             _frame = camera.Frame;
             _held = default;
             _awaitingRecord = false;
+
+            // A cached nearest cascade has the first turn.
+            _nextFull = settings.StillNear ? 0 : _nextFull;
         }
 
         // A Frame prepared but never recorded moved the caches' grids without drawing them: draw them again whole.
@@ -302,8 +310,8 @@ internal sealed class SunShadows
             }
 
             // On the axes it was drawn with, which are not the shared ones where it holds longer.
-            var cellX = Snap(Dot(centre, cascade.AxisX) / texel, step);
-            var cellY = Snap(Dot(centre, cascade.AxisY) / texel, step);
+            var (x, y) = (Dot(centre, cascade.AxisX) / texel, Dot(centre, cascade.AxisY) / texel);
+            var (cellX, cellY) = (Snap(x, step), Snap(y, step));
             var cellZ = Math.Round(Dot(centre, cascade.AxisZ) / texel);
             var slack = Math.Max(Extent(texel, size), LeastSlack);
             var anchored = cascade.Anchor - anchor;
@@ -340,6 +348,7 @@ internal sealed class SunShadows
             var before = cascade.Box(size);
             cascade.CellX = cellX;
             cascade.CellY = cellY;
+            (cascade.ShiftX, cascade.ShiftY) = (x - cellX, y - cellY);
             cascade.Centre = cascade.Anchor + (cascade.AxisX * (cellX * texel)) + (cascade.AxisY * (cellY * texel)) + (cascade.AxisZ * (cascade.CellZ * texel));
             var after = cascade.Box(size);
             if (after.X0 > before.X0)
@@ -477,7 +486,7 @@ internal sealed class SunShadows
     // made anew, and for tests.
     internal void RedrawCached()
     {
-        for (var c = _settings.FirstCached; c < _settings.Cascades; c++)
+        for (var c = 0; c < _settings.Cascades; c++)
         {
             _cascades[c].Drawn = false;
         }
@@ -588,8 +597,9 @@ internal sealed class SunShadows
     private void Place(ref ShadowCascade cascade, double3 centre, double3 anchor, double texel, in (double3 X, double3 Y, double3 Z) axes, double slack, int step)
     {
         cascade.Drawn = true;
-        cascade.CellX = Snap(Dot(centre, axes.X) / texel, step);
-        cascade.CellY = Snap(Dot(centre, axes.Y) / texel, step);
+        var (x, y) = (Dot(centre, axes.X) / texel, Dot(centre, axes.Y) / texel);
+        (cascade.CellX, cascade.CellY) = (Snap(x, step), Snap(y, step));
+        (cascade.ShiftX, cascade.ShiftY) = (x - cascade.CellX, y - cascade.CellY);
         cascade.CellZ = (long)Math.Round(Dot(centre, axes.Z) / texel);
         cascade.Texel = texel;
         cascade.AxisX = axes.X;
@@ -684,17 +694,26 @@ internal sealed class SunShadows
             ref readonly var cascade = ref _cascades[c];
             if (!cascade.Drawn)
             {
-                constants.Cascades[c] = new ShadowCascadeConstants(default, default, default, new float4(0, 0, -1, 0), default);
+                constants.Cascades[c] = new ShadowCascadeConstants(default, default, default, new float4(0, 0, -1, 0), default, default);
                 continue;
             }
 
             var offset = origin - cascade.Centre;
+            var extent = cascade.Extent(settings.Size);
+
+            // Scrolling by steps, the box lies up to half a step off its slice's sphere: points are taken around the
+            // sphere's own centre, in the part of the box that always holds it, so the blend runs on smoothly.
+            var step = Cached(c) ? settings.ScrollStep : 1;
+            var pick = step > 1
+                ? new float4((float)(cascade.ShiftX * cascade.Texel), (float)(cascade.ShiftY * cascade.Texel), (float)(1 / (extent * (1 - (step / (double)settings.Size)))), 0)
+                : new float4(0, 0, (float)(1 / extent), 0);
             constants.Cascades[c] = new ShadowCascadeConstants(
                 Row(cascade.AxisX, axisX, axisY, axisZ, offset),
                 Row(cascade.AxisY, axisX, axisY, axisZ, offset),
                 Row(cascade.AxisZ, axisX, axisY, axisZ, offset),
-                new float4((float)(1 / cascade.Extent(settings.Size)), (float)cascade.DepthScale(settings.Size), (float)cascade.DepthOffset(settings.Size), (float)cascade.Texel),
-                Cached(c) ? new float4(cascade.OffsetX(settings.Size), cascade.OffsetY(settings.Size), 0, 0) : new float4(0, 0, 1, 0));
+                new float4((float)(1 / extent), (float)cascade.DepthScale(settings.Size), (float)cascade.DepthOffset(settings.Size), (float)cascade.Texel),
+                Cached(c) ? new float4(cascade.OffsetX(settings.Size), cascade.OffsetY(settings.Size), 0, 0) : new float4(0, 0, 1, 0),
+                pick);
         }
 
         return constants;
@@ -791,14 +810,14 @@ internal sealed class SunShadows
         }
     }
 
-    // Whether a cascade's box holds a point, and the larger of its two coordinates across the box, 0 at the centre and
-    // 1 at the edge, as shadows.slang works them out in float.
+    // Whether a cascade takes a point, and the larger of its two coordinates across the part of its box that takes points,
+    // 0 at the centre and 1 at the edge, as shadows.slang works them out in float.
     public static (bool Inside, float Edge) Inside(in ShadowCascadeConstants cascade, float3 p)
     {
-        var x = Dot(cascade.RowX, p) + cascade.RowX.W;
-        var y = Dot(cascade.RowY, p) + cascade.RowY.W;
+        var x = Dot(cascade.RowX, p) + cascade.RowX.W - cascade.Pick.X;
+        var y = Dot(cascade.RowY, p) + cascade.RowY.W - cascade.Pick.Y;
         var z = Dot(cascade.RowZ, p) + cascade.RowZ.W;
-        var edge = MathF.Max(MathF.Abs(x), MathF.Abs(y)) * cascade.Scales.X;
+        var edge = MathF.Max(MathF.Abs(x), MathF.Abs(y)) * cascade.Pick.Z;
         var depth = (z * cascade.Scales.Y) + cascade.Scales.Z;
         return (edge < 1 && depth >= 0 && depth <= 1, edge);
     }
@@ -817,15 +836,17 @@ internal sealed class SunShadows
 // instances.slang's ShadowCascade: rows turning a point in the View's axes into the cascade's light axes, each w the
 // View's camera's offset from the cascade's centre along that axis; then 1 / half its side, depth per metre, depth at
 // the centre and its texel in metres; then where the box's first texel lives in its layer, in texels (a cached cascade's
-// layer wraps; 0 for any other), and 1 where its casters sway in the wind, 0 where they keep the rest pose.
+// layer wraps; 0 for any other), and 1 where its casters sway in the wind, 0 where they keep the rest pose; then the part
+// of the box that takes points: its centre from the box's in metres, and 1 / half its side.
 [StructLayout(LayoutKind.Sequential)]
-internal readonly struct ShadowCascadeConstants(float4 rowX, float4 rowY, float4 rowZ, float4 scales, float4 offset)
+internal readonly struct ShadowCascadeConstants(float4 rowX, float4 rowY, float4 rowZ, float4 scales, float4 offset, float4 pick)
 {
     public readonly float4 RowX = rowX;
     public readonly float4 RowY = rowY;
     public readonly float4 RowZ = rowZ;
     public readonly float4 Scales = scales;
     public readonly float4 Offset = offset;
+    public readonly float4 Pick = pick;
 }
 
 [InlineArray(ShadowSettings.MaxCascades)]

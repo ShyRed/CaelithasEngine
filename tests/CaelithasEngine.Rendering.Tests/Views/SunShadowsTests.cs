@@ -265,6 +265,12 @@ public sealed class SunShadowsTests
                             var corner = new float3((float)(x * tanX * d), (float)(y * tanY * d), (float)-d);
                             Assert.True(SunShadows.Inside(receiver.Cascades[c], corner).Inside, $"Cascade {c} misses its slice's corner {d:F2} m away.");
                         }
+
+                        // It moves by whole steps, but the blend into the next runs from its slice's own centre, so it never jumps.
+                        Assert.True(!sun.Cached(c) || (sun[c].CellX % scrollStep == 0 && sun[c].CellY % scrollStep == 0), $"Cascade {c} left its steps.");
+                        var axial = SunShadows.SliceSphere(tanX, tanY, ends[c], ends[c + 1]).Axial;
+                        var (_, edge) = SunShadows.Inside(receiver.Cascades[c], new float3(0, 0, (float)-axial));
+                        Assert.True(edge < (scrollStep > 1 ? 0.001f : 1.1f / size), $"Cascade {c} takes points around a centre {edge:F4} of its half side off its slice's.");
                     }
 
                     for (var c = settings.FirstCached; c < settings.Cascades; c++)
@@ -392,7 +398,7 @@ public sealed class SunShadowsTests
                 var past = Turn(pose.Sun, axis, (settings.HoldDegrees(sun[farthest].Texel) * 1.25) * Math.PI / 180);
                 Redraws(past, pastLongest);
 
-                Assert.Equal(quality == ShadowQuality.Low, settings.HoldDegrees(sun[farthest].Texel) > 0.15);
+                Assert.InRange(settings.HoldDegrees(sun[farthest].Texel), quality == ShadowQuality.Low ? 0.15 : 0.05, quality == ShadowQuality.Low ? 0.25 : 0.05);
                 const double Pace = 0.00275;
                 const int Frames = 300;
                 Span<int> redraws = stackalloc int[settings.Cascades];
