@@ -1,13 +1,13 @@
-# Nature foundation results: a trial of the exit run
+# Nature foundation results: High on the RTX 5090, the final run
 
-Status: **a trial, not the final exit** · Where High stands on the RTX 5090 against the cost half of the [exit criterion](nature-foundation.md#exit-criterion), measured on 2026-12-25 at 45e576f2 for [#221](https://github.com/ShyRed/CaelithasEngine/issues/221). N11 still owes the laptop RTX 3070 (115 W), the HDR checklist and the maintainer's approval of the stops. Low on the integrated GPU is in [nature-results-igpu-final.md](nature-results-igpu-final.md).
+Where High stands on the RTX 5090, and how the four stops look, measured on 2026-12-25 at afc26d08 for [#221](https://github.com/ShyRed/CaelithasEngine/issues/221). **It decides nothing:** the laptop RTX 3070 (115 W) alone says whether High is fast enough for the [exit criterion](nature-foundation.md#exit-criterion), and 2.3 ms p95 here is a tripwire against regressions (maintainer, 2026-12-25). Still owed: the laptop's run, the HDR checklist and the maintainer's approval of the stops. Low on the integrated GPU is in [nature-results-igpu-final.md](nature-results-igpu-final.md).
 
-**Since this trial (maintainer, 2026-12-25):** the laptop alone decides whether High is fast enough, and 2.3 ms stays only a tripwire. The miss below is therefore recorded and doesn't hold up the exit.
+A trial at 45e576f2, earlier the same day, measured more: what each part costs, the forest, Ultra and the shadows. Those sections name it and were not measured again.
 
-**In short:** High misses 2.3 ms p95. The exit walk takes 2.5 / 4.9 ms, p50 / p95. Two things make that tail, and neither is the picture's ordinary cost:
+**In short:** the exit walk takes 2.6 / 4.9 ms, p50 / p95, against 2.5 / 4.9 in the trial, so it stays over the tripwire. Two things make that tail, and neither is the picture's ordinary cost:
 
-1. **The GPU's clocks.** The driver's 60 fps cap leaves the GPU idle for most of a Frame, and in 15 to 18% of the walk's Frames every pass is slow at once. On the other, **steady** Frames the walk takes 2.45 / 3.0 to 3.1 ms: still 30 to 34% over at p95, and 7% at p50.
-2. **Whole redraws of the shadow cascades.** The sample's sun runs at 20 times real speed, so three Frames of every 37 redraw a cascade whole. Without their extra time the steady p95 would be 2.63 ms (worked out from the recorded Frames).
+1. **The GPU's clocks.** The driver's 60 fps cap leaves the GPU idle for most of a Frame, and in 13% of the walk's Frames every pass is slow at once (15 to 18% in the trial). On the other, **steady** Frames the walk takes 2.6 / 3.0 to 3.2 ms.
+2. **Whole redraws of the shadow cascades.** The sample's sun runs at 20 times real speed, so three Frames of every 37 redraw a cascade whole. In the trial the steady p95 would have been 2.63 ms without their extra time (worked out from the recorded Frames).
 
 ## The exit walk
 
@@ -15,33 +15,33 @@ Status: **a trial, not the final exit** · Where High stands on the RTX 5090 aga
 
 | Group | Share | All Frames | Steady Frames |
 | --- | --- | --- | --- |
-| **GPU Frame** | 2.3 p95 | 2.51 / **4.92**, 2.49 / **4.91** | 2.46 / **3.09**, 2.45 / **2.98** |
-| shadows | 0.45 p95 | 0.41 / **1.07**, 0.40 / **1.09** | 0.39 / **1.08**, 0.39 / **1.04** |
-| foliage | 0.70 p95 | 1.04 / **1.65**, 1.03 / **1.62** | 1.02 / **1.06** |
-| clouds | 0.15 p50 | **0.36** / 0.50 | **0.34** / 0.40 |
-| grass | 0.30 p95 | 0.22 / **0.36** | 0.19 / 0.30 |
-| early draw | 0.20 p95 | 0.17 / **0.73** | 0.16 / 0.20 |
-| solid shading | 0.20 p95 | 0.11 / **0.38** | 0.10 / 0.13 |
-| sky | 0.12 p50 | 0.10 / 0.23 | 0.10 / 0.11 |
-| TAA | 0.20 p50 | 0.09 / 0.45 | 0.09 / 0.09 |
-| post | 0.10 p50 | 0.07 / 0.16 | 0.07 / 0.07 |
+| **GPU Frame** | 2.3 p95 | 2.60 / **4.90**, 2.59 / **4.91** | 2.57 / **3.17**, 2.56 / **3.04** |
+| shadows | 0.45 p95 | 0.46 / **1.06**, 0.45 / **1.08** | 0.45 / **1.09**, 0.44 / **1.05** |
+| foliage | 0.70 p95 | 1.05 / **1.64**, 1.05 / **1.62** | 1.05 / **1.21**, 1.04 / **1.20** |
+| clouds | 0.15 p50 | **0.36** / 0.49 | **0.35** / 0.40 |
+| grass | 0.30 p95 | 0.19 / **0.35** | 0.17 / 0.30, 0.16 / 0.30 |
+| early draw | 0.20 p95 | 0.17 / **0.74**, 0.17 / **0.73** | 0.16 / 0.20 |
+| solid shading | 0.20 p95 | 0.11 / **0.35** | 0.10 / 0.14, 0.10 / 0.13 |
+| sky | 0.12 p50 | 0.10 / 0.21 | 0.10 / 0.10 |
+| TAA | 0.20 p50 | 0.09 / 0.44, 0.09 / 0.45 | 0.09 / 0.09 |
+| post | 0.10 p50 | 0.08 / 0.16 | 0.08 / 0.08 |
 | GTAO | 0.03 p50 | 0.02 / 0.04 | 0.02 / 0.02 |
 | contact shadows | 0.05 p50 | 0.01 / 0.01 | 0.01 / 0.01 |
-| main thread | – | 2.3 / 2.8 to 2.9 | |
+| main thread | – | 1.7 / 2.0 | |
 
-It repeats: three launches gave 2.48 to 2.51 ms p50 and 4.82 to 4.92 p95 over all Frames.
+Against the trial, foliage's steady p95 is 0.15 ms higher and the shadows' p50 0.05, after the forest's edge was closed and the spruces' tops filled ([nature-results-forest.md](nature-results-forest.md)); the main thread is 0.6 ms faster at p50. This run didn't split the causes.
 
 ## What the clocks do to these numbers
 
-- **Slow bursts.** About every 40 Frames, some 11 in a row run slow in every pass. TAA, the same work every Frame, takes 0.07 to 0.09 ms, then 0.34 to 0.45. More than 5% of the Frames are slow, so the p95 over all Frames measures the slow state.
-- **It goes with the memory clock.** `nvidia-smi`, once a second, saw 810 to 7,001 MHz on the walk, seldom the full 14,001. At `meadow`, both windows with everything on stayed at 810 MHz and every Frame was slow.
+- **Slow bursts,** in the trial: about every 40 Frames, some 11 in a row run slow in every pass. TAA, the same work every Frame, takes 0.07 to 0.09 ms, then 0.34 to 0.45. More than 5% of the Frames are slow, so the p95 over all Frames measures the slow state.
+- **It goes with the memory clock.** `nvidia-smi`, once a second, saw 810 to 7,001 MHz on the walk, seldom the full 14,001, in both runs. In the trial's `meadow`, both windows with everything on stayed at 810 MHz and every Frame was slow.
 - **A lighter view can measure slower.** `meadow` takes 2.74 / 3.10 ms in the slow state; the few steady Frames with grass or clouds left out took 1.05 and 0.90.
 - **Steady Frames** here are those whose `taa` pass took under 0.15 ms. Even they ran at about 1.7 GHz and half the memory clock, so they are an upper bound of the GPU's cost at full clocks.
 - **Nothing was changed** on the driver or the GPU, and nothing in a run lifts the cap ([nature-results-baseline.md](nature-results-baseline.md#high-at-67)). The laptop, which is GPU-bound, is the place for a precise p95.
 
 ## Every case
 
-GPU Frame, ms, p50 / p95, High unless named. Two rounds, the worse by steady p95; Ultra one round.
+The trial at 45e576f2. GPU Frame, ms, p50 / p95, High unless named. Two rounds, the worse by steady p95; Ultra one round.
 
 | Case | All Frames | Steady Frames | Steady p95 against 2.3 ms |
 | --- | --- | --- | --- |
@@ -59,7 +59,7 @@ Ultra keeps the GPU busier, and 1% of its Frames were slow. Its foliage takes 2.
 
 ## What costs the most
 
-The walk with one thing left out, against the same launch with everything on. Steady Frames, ms; two rounds where they differ.
+The trial at 45e576f2: the walk with one thing left out, against the same launch with everything on. Steady Frames, ms; two rounds where they differ.
 
 | Left out | GPU p50 | GPU p95 | Main thread p50 |
 | --- | --- | --- | --- |
@@ -76,7 +76,7 @@ The walk with one thing left out, against the same launch with everything on. St
 
 ## Shadows
 
-The `shadows` pass, steady Frames, ms, p50 / p95, two rounds:
+The trial at 45e576f2. The `shadows` pass, steady Frames, ms, p50 / p95, two rounds:
 
 | | `interior` | `close` |
 | --- | --- | --- |
@@ -93,36 +93,27 @@ The `shadows` pass, steady Frames, ms, p50 / p95, two rounds:
 
 ## The look
 
-Stills at the four stops and two clips, 12 s across the meadow and 14 s into the forest, from the engine's own readback, judged by the session against the exit criterion's list. The maintainer has not judged them.
+Stills at the four stops at High and Low, the same places in sunlight at High, and a 14 s walk into the forest, all from the engine's own readback, judged by the session against the exit criterion's list. **The maintainer has not judged them.**
 
 | On the list | Seen | Verdict |
 | --- | --- | --- |
-| A dense meadow with flowers to 100 m, its colour continuing to the horizon | Dense and full of flowers near the walk; at `meadow` the heads end where the grass does, well short of 100 m, and plain green and brown ground follows | weak |
-| Full crowns, branching that reads as the species | Trunks, bark and birch branching hold up close. Spruce tops look like stacked lumps on a pole ([#275](https://github.com/ShyRed/CaelithasEngine/issues/275)), and spruce twigs on the trunks like dark smudges | weak on spruce |
-| Distant forest as continuous canopy | Continuous on the far slope, and even | good |
-| Contact shadows | Present under grass and roots, hard to see in so dark a picture | fair |
-| Cumulus clouds | Read as cumulus; soft, with stepped edges while moving ([#261](https://github.com/ShyRed/CaelithasEngine/issues/261)) and a small bright fleck inside one at `meadow` | fair |
-| No visible aliasing or shimmer in motion | Trunks, leaves and grass hold still. Single bright sky pixels in the canopy's gaps come and go from Frame to Frame ([#353](https://github.com/ShyRed/CaelithasEngine/issues/353)) | one weak spot |
+| A dense meadow with flowers to 100 m, its colour continuing to the horizon | Dense and full of flowers near the walk. At `meadow` grass and flowers end well short of 100 m, on a line, and smooth green and brown ground follows | weak |
+| Full crowns, branching that reads as the species | Trunks, bark and birch branching hold up close, and the forest's edge is closed now. Spruce tops still read as stacked lumps, and leaf clusters stick to spruce trunks like dark scraps | weak on spruce |
+| Distant forest as continuous canopy | Continuous on the far slope | good |
+| Contact shadows | Present under grass and roots | fair |
+| Cumulus clouds | Read as cumulus; soft, with slightly stepped edges while moving ([#261](https://github.com/ShyRed/CaelithasEngine/issues/261)) | fair |
+| No visible aliasing or shimmer in motion | Trunks, leaves and grass hold still. Small bright specks between the leaves change from Frame to Frame ([#353](https://github.com/ShyRed/CaelithasEngine/issues/353)) | one weak spot |
 
-Off the list, and the first thing one sees: **it is dark.** The meadow and above all the forest's edge sink towards black under a bright sky, and inside the forest no patches of sunlight show on the ground ([#248](https://github.com/ShyRed/CaelithasEngine/issues/248), [#274](https://github.com/ShyRed/CaelithasEngine/issues/274)). A cloud's shadow over the stops and the exposure were the causes, and the exposure is fixed since: [the exposure](nature-results-sky.md#the-exposure). The buttercups read as flat yellow discs from a few metres on.
-
-## What this means for the exit
-
-Risk 4 ([nature-foundation-risks.md](nature-foundation-risks.md)) asks for a descope with the maintainer when p95 is over by more than 15%, and it is on either count. Its order starts with the clouds, and ends with contact shadows and grass. These numbers suggest another one:
-
-1. **The cascades' whole redraws**, by a longer hold at High or by #407: about 0.4 ms of p95 on the walk, 0.8 in the forest.
-2. **The trees past 1 km** (#304): 0.3 ms in every Frame, and 1.4 ms of main thread. It needs the maintainer's eye on the seam.
-3. **The clouds' trace:** 0.3 ms with the flat layer in its place at most, at a visible cost.
-4. **Not worth a descope:** contact shadows and the grass's reach, which save next to nothing here.
-
-The first two together come to about 2.3 ms on steady Frames: at the bar, with no room. The bar also needs a rule for the clocks: over all Frames, nothing left out here brought the walk's p95 under 4.3 ms while the cap holds, as the slow state sets it.
+- **Sunlight changes the picture most.** The stops stand in a cloud's shadow by chance ([#446](https://github.com/ShyRed/CaelithasEngine/issues/446)), and there the forest is dim and flat. In the sun the same places show lit patches on the ground, bright trunks and leaves lit through: `edge` 50 minutes later, `interior` 40, `close` 150 and part of `meadow` 60. The clouds drift by the run's own clock, so another run at the same minute can be in shade: `interior` was in one of two.
+- **Other weak spots:** buttercups are flat yellow discs; a flower patch on the walk ends on a straight line; the tall shrubs' stems bend into loops, with large leaves close up; a dark, slab-like object stands in the grass at `meadow`.
+- **Low** reads as the same meadow and forest. Its clouds are flatter with straight sides, more sky shows through the crowns, and there are fewer shrubs at the forest's edge.
 
 ## How it was measured
 
 - **Build:** the NativeAOT player's build, Release, with its cooked Pack. Earlier RTX 5090 baselines ran the JIT build, so main-thread times don't compare; GPU times do.
 - **Settings:** Photoreal, TAA, SDR, the default wind, `--output-size 1920x1080`, presents uncapped (`ImmediateKHR`) but held to 60 fps by the driver. NVIDIA driver 617.14.
-- **Windows:** a 600-Frame warm-up, then 3,000 Frames a segment on the walks (300 before the 1 km pair), 1,800 at `meadow` and 900 in the forest, rounds alternating.
-- **N8a's far field was not measured.** It needs builds of two old commits, and `SolidShading` is inside its share on steady Frames (0.13 of 0.20 ms p95); it is over on all Frames only through the clocks, like every pass. The slow state also hides a difference of 0.02 to 0.09 ms. Proposed: drop that row of #221.
-- **Holds:** five, 32 minutes in all: 1 for the stills, 2 for the exit walk, 10 for the parts left out, 11 for `meadow`, Ultra and the 1 km reach, 8 for the shadows.
+- **The final run:** a 600-Frame warm-up, then two rounds of 3,000 Frames in one launch, 2.4 minutes. `nvidia-smi` saw a memory clock of 7,001 MHz at the median, from 810 to 14,001.
+- **The trial's windows:** the same on the walks (a 300-Frame warm-up before the 1 km pair), 1,800 Frames at `meadow` and 900 in the forest, rounds alternating.
+- **N8a's far field was not measured,** and its row of #221 is dropped: `SolidShading` is inside its share on steady Frames.
 
-Earlier RTX 5090 numbers for the same walk: 2.57 / 3.76 ms at N4a ([nature-results-baseline.md](nature-results-baseline.md#high-at-67)), before grass blades, clouds, contact shadows and the later trees.
+Earlier RTX 5090 numbers for the same walk: 2.51 / 4.92 ms in the trial, and 2.57 / 3.76 at N4a ([nature-results-baseline.md](nature-results-baseline.md#high-at-67)), before grass blades, clouds, contact shadows and the later trees.
