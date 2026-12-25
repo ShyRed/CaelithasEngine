@@ -314,8 +314,9 @@ public sealed class KingdomsTests
 
     // The sample's forest (slice 23): the morning starts on a treeless meadow, and 150 m uphill to the west-south-west,
     // where Play walks, the forest stands at over 400 trees a hectare (M3's exit criterion) of all three species, most
-    // of them grown inside a stand; the trees nearest the meadow are grown at an edge and face it (N7c). Slow:
-    // generating the world and the Nodes' ground takes about 2 s.
+    // of them grown inside a stand; the trees nearest the meadow are grown at an edge and face it (N7c), and a mantle of
+    // young beeches, 5 to 9 m, and tall shrubs stands before and between them, none inside the forest or on the meadow
+    // (#274). Slow: generating the world and the Nodes' ground takes about 2 s.
     [Fact]
     [Trait("Category", "Slow")]
     public void The_sample_forest_stands_over_400_trees_a_hectare_uphill_of_a_treeless_start()
@@ -347,6 +348,21 @@ public sealed class KingdomsTests
         Assert.Equal(10, edge.Count);
         Assert.True(edge.Count(t => ForestRecipe.Sample.LightOf(t.Variant) == TreeLight.Edge) >= 8, "The trees nearest the meadow are grown at an edge.");
         Assert.True(edge.Count(t => ForestRecipe.Sample.LightOf(t.Variant) == TreeLight.Edge && Dot(t.Facing, (startPoint - t.Point) / (startPoint - t.Point).Length()) > Math.Cos(Math.PI / 3)) >= 7, "Edge trees face the meadow.");
+
+        // The mantle, in a disc on the edge, 90 m along that line, which crosses about 60 m of it.
+        var line = start + (along * (90 / world.Ground.Radius));
+        line /= line.Length();
+        var young = Trees(world.Ground, scatter, line, Radius, ForestRecipe.YoungLayer);
+        var mantle = Trees(world.Ground, scatter, line, Radius, ForestRecipe.MantleLayer);
+        var beech = ForestRecipe.Sample.Trees[ForestRecipe.Sample.YoungTree].Height;
+        Assert.InRange(young.Count, 6, 25);
+        Assert.InRange(mantle.Count, 40, 120);
+        Assert.All(young, t => Assert.InRange(t.Scale * beech, 5, 9));
+        foreach (var layer in (int[])[ForestRecipe.YoungLayer, ForestRecipe.MantleLayer])
+        {
+            Assert.Empty(Trees(world.Ground, scatter, start, Radius, layer));
+            Assert.Empty(Trees(world.Ground, scatter, inside, Radius, layer));
+        }
     }
 
     // Whichever way a rock is turned, its underside, the lowest 15% of its mesh, is in the ground (N8b): a boulder's on the
@@ -392,11 +408,12 @@ public sealed class KingdomsTests
         }
 
         // A shrub's stems rise from one root at its point, so the root's rim is all it stands on.
-        var shrubs = recipe.Scatter(6_371_000).Layers[ForestRecipe.ShrubLayer];
+        var layers = recipe.Scatter(6_371_000).Layers;
         for (var variant = 0; variant < recipe.Shrubs.Length; variant++)
         {
             var root = new BushGenerator().Generate(recipe.Shrubs[variant], context).Skeleton.Nodes[0];
-            Assert.True(root.Position.Length() + root.Radius <= shrubs.Footprints[variant], $"Shrub {variant}'s root is {root.Radius:0.000} m wide, past its footprint.");
+            var footprint = Math.Min(layers[ForestRecipe.ShrubLayer].Footprints[variant], layers[ForestRecipe.MantleLayer].Footprints[variant]);
+            Assert.True(root.Position.Length() + root.Radius <= footprint, $"Shrub {variant}'s root is {root.Radius:0.000} m wide, past its footprint.");
         }
     }
 
@@ -481,16 +498,17 @@ public sealed class KingdomsTests
     // The disc the forest test counts trees in, in metres.
     private const double Radius = 30;
 
-    // The trees within a radius of a direction's ground point, placed as the game places them: every Node of the
+    // A layer's instances, trees unless named, within a radius of a direction's ground point, placed as the game places them: every Node of the
     // Scatter's level around it, each with its own ground. Each with its variant and the way its +X faces, which the
     // renderer turns towards East · cos(turn) + North · sin(turn).
-    private static List<(double3 Point, int Variant, double3 Facing)> Trees(TerrainSurface ground, SurfaceScatter scatter, double3 direction, double radius)
+    private static List<(double3 Point, int Variant, double3 Facing, float Scale)> Trees(
+        TerrainSurface ground, SurfaceScatter scatter, double3 direction, double radius, int layer = ForestRecipe.TreeLayer)
     {
         var centre = direction * (ground.Radius + ground.Sample(direction).Height);
         var node = CubeSphere.NodeAt(direction, scatter.Level);
         var chunk = new ScatterChunk(scatter);
         var heights = new ScatterGround();
-        var trees = new List<(double3, int, double3)>();
+        var trees = new List<(double3, int, double3, float)>();
         for (var dy = -1; dy <= 1; dy++)
         {
             for (var dx = -1; dx <= 1; dx++)
@@ -506,13 +524,13 @@ public sealed class KingdomsTests
                 var up = chunk.Up;
                 var east = chunk.East;
                 var north = new double3((up.Y * east.Z) - (up.Z * east.Y), (up.Z * east.X) - (up.X * east.Z), (up.X * east.Y) - (up.Y * east.X));
-                foreach (var tree in chunk.Layer(ForestRecipe.TreeLayer))
+                foreach (var tree in chunk.Layer(layer))
                 {
                     var point = chunk.Origin + new double3(tree.Position.X, tree.Position.Y, tree.Position.Z);
                     if ((point - centre).Length() <= radius)
                     {
                         var angle = tree.Turn * 2 * Math.PI;
-                        trees.Add((point, tree.Variant, (east * Math.Cos(angle)) + (north * Math.Sin(angle))));
+                        trees.Add((point, tree.Variant, (east * Math.Cos(angle)) + (north * Math.Sin(angle)), tree.Scale));
                     }
                 }
             }

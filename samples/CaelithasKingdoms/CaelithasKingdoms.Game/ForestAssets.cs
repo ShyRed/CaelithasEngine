@@ -164,8 +164,17 @@ internal sealed class ForestAssets : IDisposable
             Ask(_rockRequests, rock, variant, NearPriority);
         }
 
+        // The last two layers have no meshes of their own: young beeches draw an edge beech's and the mantle the shrubs',
+        // at other scales.
+        var slot = variants.Count;
+        variants[recipe.YoungTree].Slots.Add(slot++);
+        for (var i = 0; i < recipe.Shrubs.Length; i++)
+        {
+            variants[trees.Length + i].Slots.Add(slot++);
+        }
+
         _variants = [.. variants];
-        _wanted = new float[_variants.Length];
+        _wanted = new float[slot];
         AskCoarse();
 
         // The canopy's shape from the tree Recipes, so it never waits for a mesh: their crowns' mean radius and height.
@@ -176,7 +185,7 @@ internal sealed class ForestAssets : IDisposable
         }
 
         crown /= trees.Length;
-        Canopy = [new CanopyShape(crown.X * 0.8f, crown.Y, mixedStand), default, default];
+        Canopy = [new CanopyShape(crown.X * 0.8f, crown.Y, mixedStand), default, default, default, default];
     }
 
     // When generating started, as a TimeProvider timestamp.
@@ -273,7 +282,7 @@ internal sealed class ForestAssets : IDisposable
                     asked = true;
                 }
 
-                if (_wanted[v] > 0)
+                if (Wanted(_variants[v]) > 0)
                 {
                     return false;
                 }
@@ -347,8 +356,9 @@ internal sealed class ForestAssets : IDisposable
 
             // Its nearest instance's distance, about its largest scale (about 1) over its projected size. Its mesh and
             // coarse rungs run no later than NearPriority until its mesh exists, unless the near forest is Placed without it.
-            var held = _wanted[v] > 0;
-            var size = held ? Math.Max(FarPriority, -(float)(1 / (_wanted[v] * _nearReach))) : FarPriority;
+            var wanted = Wanted(variant);
+            var held = wanted > 0;
+            var size = held ? Math.Max(FarPriority, -(float)(1 / (wanted * _nearReach))) : FarPriority;
             var coarse = variant.Mesh is null && (held || !_nearPlaced) ? Math.Max(size, NearPriority) : size;
             if (variant.Output is null)
             {
@@ -485,7 +495,11 @@ internal sealed class ForestAssets : IDisposable
                 MeshBundle rock => _renderer.CreateMesh(rock.Recolour(v => Paint(v.Color, variant.Slab ? Sandstone : Granite)), [Stone]),
                 _ => throw new InvalidOperationException("A forest variant is a tree, a shrub or a rock."),
             });
-            _layers.SetVariant(variant.Index, variant.Mesh);
+            foreach (var at in variant.Slots)
+            {
+                _layers.SetVariant(at, variant.Mesh);
+            }
+
             _built++;
             break;
         }
@@ -507,6 +521,18 @@ internal sealed class ForestAssets : IDisposable
         {
             Swap(variant, slot);
         }
+    }
+
+    // The largest projected size of any layer's instance that draws a mesh, 0 when no placed Node holds one.
+    private float Wanted(Variant variant)
+    {
+        var wanted = 0f;
+        foreach (var at in variant.Slots)
+        {
+            wanted = Math.Max(wanted, _wanted[at]);
+        }
+
+        return wanted;
     }
 
     private void Swap(Variant variant, Slot slot)
@@ -773,10 +799,13 @@ internal sealed class ForestAssets : IDisposable
         }
     }
 
-    // One mesh to make: a CPU layer's variant (its index), its materials, its request and its output.
+    // One mesh to make: its index, the CPU layers' variants that draw it, its materials, its request and its output.
     private sealed class Variant(int index, Slot? first, Slot? second)
     {
         public int Index { get; } = index;
+
+        // Layer by layer, as CpuScatterLayers counts variants: its own first.
+        public List<int> Slots { get; } = [index];
 
         public Slot?[] Materials { get; } = [first, second];
 

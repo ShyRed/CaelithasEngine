@@ -82,6 +82,7 @@ public sealed record KingdomsGraphics
 /// <param name="TerrainGrid">How finely the ground's Nodes are drawn: half at Low alone, for an integrated GPU.</param>
 /// <param name="PlainImpostors">Whether far trees show the nearest of their baked views alone: at Low alone, for the same GPU.</param>
 /// <param name="FarDetailBias">How much sooner still they switch past Detail Level 0, which near trees keep: at Low alone.</param>
+/// <param name="Mantle">Whether tall shrubs and young beeches close the forest's edge: not at Low, whose GPU has no time left for them, nor on lavapipe.</param>
 public readonly record struct QualityLevel(
     ShadowQuality Shadows,
     ScatterQuality Grass,
@@ -97,7 +98,8 @@ public readonly record struct QualityLevel(
     CloudQuality Clouds = CloudQuality.High,
     TerrainGrid TerrainGrid = TerrainGrid.Full,
     bool PlainImpostors = false,
-    float FarDetailBias = 0)
+    float FarDetailBias = 0,
+    bool Mantle = true)
 {
     /// <summary>The settings of <paramref name="quality"/>.</summary>
     /// <remarks>
@@ -108,8 +110,8 @@ public readonly record struct QualityLevel(
     /// </remarks>
     public static QualityLevel Of(GraphicsQuality quality) => quality switch
     {
-        GraphicsQuality.Lavapipe => new(ShadowQuality.Minimal, ScatterQuality.Low, OcclusionQuality.Low, false, 1f, null, Msaa.Off, 0, 1f, 0.35, 400, CloudQuality.Off),
-        GraphicsQuality.Low => new(ShadowQuality.Low, ScatterQuality.Low, OcclusionQuality.Off, true, 0.5f, null, Msaa.Off, 8, 1f, 0.6, 1_000, CloudQuality.Flat, TerrainGrid.Half, PlainImpostors: true, FarDetailBias: 1),
+        GraphicsQuality.Lavapipe => new(ShadowQuality.Minimal, ScatterQuality.Low, OcclusionQuality.Low, false, 1f, null, Msaa.Off, 0, 1f, 0.35, 400, CloudQuality.Off, Mantle: false),
+        GraphicsQuality.Low => new(ShadowQuality.Low, ScatterQuality.Low, OcclusionQuality.Off, true, 0.5f, null, Msaa.Off, 8, 1f, 0.6, 1_000, CloudQuality.Flat, TerrainGrid.Half, PlainImpostors: true, FarDetailBias: 1, Mantle: false),
         GraphicsQuality.Medium => new(ShadowQuality.Medium, ScatterQuality.Medium, OcclusionQuality.Medium, true, 0.67f, null, Msaa.Off, 16, 0.5f, 0.8, 1_500, CloudQuality.Flat),
         GraphicsQuality.Ultra => new(ShadowQuality.High, ScatterQuality.Ultra, OcclusionQuality.High, true, 1f, null, Msaa.X4, 32, -0.5f, 1, 3_000),
         _ => new(ShadowQuality.High, ScatterQuality.High, OcclusionQuality.High, true, 0.67f, null, Msaa.Off, 32, 0f, 1, 2_000),
@@ -126,8 +128,9 @@ public readonly record struct QualityLevel(
         return graphics.TemporalAa is { } taa ? level with { TemporalAa = taa } : level;
     }
 
-    /// <summary>Whether <paramref name="other"/> places the same forest: the same grass reach, density and reach.</summary>
-    public bool PlacesSameForest(in QualityLevel other) => Grass == other.Grass && Density == other.Density && Reach == other.Reach;
+    /// <summary>Whether <paramref name="other"/> places the same forest: the same grass reach, density, reach and mantle.</summary>
+    public bool PlacesSameForest(in QualityLevel other) =>
+        Grass == other.Grass && Density == other.Density && Reach == other.Reach && Mantle == other.Mantle;
 
     /// <summary>These settings applied over <paramref name="settings"/>.</summary>
     public RenderingSettings Apply(RenderingSettings settings) => settings with

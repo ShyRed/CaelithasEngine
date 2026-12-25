@@ -16,7 +16,8 @@ namespace CaelithasKingdoms;
 /// The Scatter's masks are height, slope and altitude, so the forest's edge is a contour: trees grow above
 /// <see cref="TreeLine"/>, a little above the dawn start, which stands in an open meadow on an east-facing slope with
 /// the forested hill rising about 100 m to its west. Shrubs fringe the edge from a few metres lower, rocks lie
-/// everywhere, and grass covers the ground, keeping clear of trunks and rocks.
+/// everywhere, and grass covers the ground, keeping clear of trunks and rocks. A mantle closes the edge down to the
+/// meadow: tall shrubs and young beeches, the shrubs' and an edge beech's mesh at other scales, so it adds no variant.
 /// </para>
 /// <para>
 /// Trees are one layer with three species as variants, so Matérn thinning spaces trunks of every species alike: a 2 m
@@ -69,6 +70,26 @@ public sealed record ForestRecipe
     /// <summary>How far below <see cref="TreeLine"/> shrubs grow, in metres of altitude: the fringe before the forest.</summary>
     public double ShrubFringe { get; init; } = 4;
 
+    /// <summary>
+    /// Where an edge beech's crown starts, as a share of its height: its open side keeps limbs down to the meadow
+    /// (docs/research/nature-forest-edge.md). The spruce's starts lower by itself, and the birch keeps its own: a longer
+    /// crown leaves too few leaves at its top.
+    /// </summary>
+    public float EdgeBeechCrownBase { get; init; } = 0.1f;
+
+    /// <summary>How far below <see cref="TreeLine"/> the mantle's tall shrubs start, in metres of altitude: about 5 m
+    /// before the first trunks where the sample's hill rises 0.15 m a metre.</summary>
+    public double MantleFringe { get; init; } = 0.8;
+
+    /// <summary>How far above <see cref="TreeLine"/> the mantle's tall shrubs end, in metres of altitude.</summary>
+    public double MantleDepth { get; init; } = 1;
+
+    /// <summary>How far below <see cref="TreeLine"/> young beeches start, in metres of altitude.</summary>
+    public double YoungFringe { get; init; } = 0.6;
+
+    /// <summary>How far above <see cref="TreeLine"/> young beeches end, in metres of altitude.</summary>
+    public double YoungDepth { get; init; } = 1.2;
+
     /// <summary>The trees' share by species inside the stand, broadleaf, conifer and birch, in hundredths.</summary>
     public ImmutableArray<int> SpeciesShares { get; init; } = [45, 30, 25];
 
@@ -79,7 +100,7 @@ public sealed record ForestRecipe
     public ImmutableArray<int> EdgeShares { get; init; } = [35, 25, 40];
 
     /// <summary>The layers' order in <see cref="Scatter"/>.</summary>
-    public const int TreeLayer = 0, ShrubLayer = 1, RockLayer = 2;
+    public const int TreeLayer = 0, ShrubLayer = 1, RockLayer = 2, YoungLayer = 3, MantleLayer = 4;
 
     /// <summary>
     /// The tree variants' Recipes: broadleaf, conifer and birch, each species' <see cref="TreesPerSpecies"/> together,
@@ -106,7 +127,7 @@ public sealed record ForestRecipe
                         1 => TreeSpecies.Conifer(seed),
                         _ => TreeSpecies.Birch(seed),
                     };
-                    trees.Add(tree with { Light = LightOf(i) });
+                    trees.Add(tree with { Light = LightOf(i), CrownBase = species == 0 && LightOf(i) == TreeLight.Edge ? EdgeBeechCrownBase : tree.CrownBase });
                 }
             }
 
@@ -125,6 +146,10 @@ public sealed record ForestRecipe
     /// <param name="variant">From 0 to three times <see cref="TreesPerSpecies"/>, less one.</param>
     /// <returns><see cref="TreeLight.Interior"/> or <see cref="TreeLight.Edge"/>.</returns>
     public TreeLight LightOf(int variant) => variant % TreesPerSpecies < InteriorIndividuals ? TreeLight.Interior : TreeLight.Edge;
+
+    /// <summary>The tree variant a young beech draws, an index into <see cref="Trees"/>: the first edge beech. A spruce's
+    /// mesh at that scale is a bare pole with a tip, so young spruces need a Recipe of their own.</summary>
+    public int YoungTree => InteriorIndividuals;
 
     /// <summary>The shrub's individuals.</summary>
     public ImmutableArray<BushRecipe> Shrubs => [.. Enumerable.Range(0, Individuals).Select(i => BushSpecies.Shrub(Seed.From((ulong)i)))];
@@ -147,7 +172,7 @@ public sealed record ForestRecipe
     public GrassFieldRecipe GrassField => new()
     {
         Seed = Seed.Derive("grass-field"),
-        Layers = [new(Footprint: 0.3f, Fade: 0.5f, Crown: 4, Opacity: 0.65f), new(0.2f, 0.3f, 1, 0.5f), new(0.6f, 0.4f, 0, 0)],
+        Layers = [new(Footprint: 0.3f, Fade: 0.5f, Crown: 4, Opacity: 0.65f), new(0.2f, 0.3f, 1, 0.5f), new(0.6f, 0.4f, 0, 0), new(0.2f, 0.3f, 2, 0.6f), new(0.2f, 0.3f, 1, 0.5f)],
         FlowerKinds = [2, 6, 1, 2],
         ScatteredFlowers = 0.15f,
         ScatteredKind = 1,
@@ -161,8 +186,9 @@ public sealed record ForestRecipe
     /// <summary>The Scatter Recipe for a body of <paramref name="radius"/>.</summary>
     /// <param name="radius">The home body's radius in metres.</param>
     /// <param name="density">The share of trees, shrubs and rocks to keep, from 0 to 1: lower for a Quality that draws fewer.</param>
+    /// <param name="mantle">Whether the edge's tall shrubs and young beeches stand. Their layers exist either way, empty without.</param>
     /// <returns>Trees, shrubs and rocks on the CPU; grass and flowers grow on the GPU from the Grass Field.</returns>
-    public ScatterRecipe Scatter(double radius, double density = 1)
+    public ScatterRecipe Scatter(double radius, double density = 1, bool mantle = true)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(density);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(density, 1);
@@ -218,6 +244,32 @@ public sealed record ForestRecipe
                 // less and a corner may stand a few centimetres clear past 20 (#315). A test holds both against the meshes.
                 Sink = 0.08,
                 Footprints = [.. Enumerable.Repeat(0.3, Individuals), .. Enumerable.Repeat(0.3, Individuals)],
+            },
+            // The edge's mantle, after the rocks so that the layers before it stand where they did. So dense a layer's
+            // count follows its spacing, not its density, so a lower density spaces it wider too.
+            new ScatterLayer("young-trees", 3.2 / Math.Sqrt(density))
+            {
+                Density = mantle ? density : 0,
+                MinAltitude = TreeLine - YoungFringe,
+                MaxAltitude = TreeLine + YoungDepth,
+                MaxSlope = TreeMaxSlope,
+                Clearance = 1.2,
+                Weights = [1],
+                MinScale = 0.45f,
+                MaxScale = 0.7f,
+            },
+            new ScatterLayer("mantle", 1.4 / Math.Sqrt(density))
+            {
+                Density = mantle ? 0.9 * density : 0,
+                MinAltitude = TreeLine - MantleFringe,
+                MaxAltitude = TreeLine + MantleDepth,
+                MaxSlope = 35,
+                Clearance = 0.8,
+                Weights = [.. Enumerable.Repeat(1, Individuals)],
+                MinScale = 1.3f,
+                MaxScale = 2.4f,
+                Sink = 0.1,
+                Footprints = [.. Enumerable.Repeat(0.15, Individuals)],
             },
         ]);
     }
