@@ -146,6 +146,12 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     // The sample's graphics settings: the Shading Preset and the Graphics Quality.
     public SettingsSection<KingdomsGraphics> Graphics => _graphics ??= _game.Settings.Section(KingdomsGraphicsJson.Default.KingdomsGraphics);
 
+    // The Quality while the player has chosen none (AutomaticQuality), set as the game is built.
+    public GraphicsQuality AutomaticQuality { get; set; } = GraphicsQuality.High;
+
+    // The graphics settings the morning draws with: the player's, with the automatic Quality where they chose none.
+    public KingdomsGraphics DrawnGraphics => Graphics.Value.Quality is null ? Graphics.Value with { Quality = AutomaticQuality } : Graphics.Value;
+
     // The settings the command line names for the whole run (--settings).
     public RunSettings RunSettings { get; }
 
@@ -374,7 +380,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     // Quality to the rendering settings and, when it changed or placeForest asks, to the forest, which is placed again.
     public void ApplyGraphics(bool placeForest = false)
     {
-        var graphics = Graphics.Value;
+        var graphics = DrawnGraphics;
         var renderer = _game.Rendering;
         var preset = graphics.Shading == Shading.Anime ? ShadingPreset.Anime : ShadingPreset.Photoreal;
         renderer.PostEffects = preset.PostEffects;

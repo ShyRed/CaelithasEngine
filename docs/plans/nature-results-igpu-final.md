@@ -2,13 +2,13 @@
 
 Where Low stands on an AMD integrated GPU (RDNA 2, two compute units) after every saving in [nature-results-igpu-slices.md](nature-results-igpu-slices.md) and [nature-results-igpu-savings.md](nature-results-igpu-savings.md), against 33.3 ms p95 at 1280 × 720 output ([#205](https://github.com/ShyRed/CaelithasEngine/issues/205)). Measured on 2026-12-25.
 
-**In short:** outside the forest everything meets the target on `main`, Photoreal and Anime, standing, walking, turning and just after Play. Inside it nothing does, and the 60 s walk, which goes through it, misses by 2.4 ms. The still, cached near shadows ([#432](https://github.com/ShyRed/CaelithasEngine/pull/432), a look change that waits for the maintainer) bring Photoreal there while standing and turning slowly. Four cases stay over by 1.2 to 2.6 ms: Anime at both stops, walking, and a fast turn. A slow turn at `close` lies on the line.
+**In short:** outside the forest everything meets the target before the still near shadows, Photoreal and Anime, standing, walking, turning and just after Play. Inside it nothing does, and the 60 s walk, which goes through it, misses by 2.4 ms. The still, cached near shadows ([#432](https://github.com/ShyRed/CaelithasEngine/pull/432), merged afterwards) bring Photoreal there while standing and turning slowly. Four cases stay over by 1.2 to 2.6 ms: Anime at both stops, walking, and a fast turn. A slow turn at `close` lies on the line.
 
 ## Every place
 
 GPU Frame, ms, p50 / p95, the worse of two rounds by p95. The first column is the first measurement ([nature-results-igpu.md](nature-results-igpu.md#where-low-stands)), at another commit but by the same settings. **Bold** misses the target.
 
-| Place, state | First, 2026-12-24 | `main`, 4ea83772 | With #432 |
+| Place, state | First, 2026-12-24 | Without #432 (4ea83772) | With #432 |
 | --- | --- | --- | --- |
 | `coast` | 23.5 / 23.8 | 13.0 / 13.5 | 12.8 / 13.3 |
 | `orbit` | 32.9 / 33.1 | 17.5 / 17.8 | 17.4 / 17.7 |

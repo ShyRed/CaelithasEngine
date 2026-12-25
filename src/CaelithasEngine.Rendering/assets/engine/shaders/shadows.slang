@@ -21,11 +21,12 @@ float3 inCascade(ShadowCascade c, float3 p)
     return float3(dot(c.rowX.xyz, p) + c.rowX.w, dot(c.rowY.xyz, p) + c.rowY.w, dot(c.rowZ.xyz, p) + c.rowZ.w);
 }
 
-// Whether a cascade's box holds a point in light axes, and the larger of its two coordinates across the box, 0 at
-// the centre and 1 at the edge (SunShadows.Inside).
+// Whether a cascade takes a point in light axes, and the larger of its two coordinates across the part of its box that
+// takes points, 0 at the centre and 1 at the edge (SunShadows.Inside). That part follows the camera smoothly where the
+// box moves by steps, so the blend does not jump.
 bool insideCascade(ShadowCascade c, float3 q, out float edge)
 {
-    edge = max(abs(q.x), abs(q.y)) * c.scales.x;
+    edge = max(abs(q.x - c.pick.x), abs(q.y - c.pick.y)) * c.pick.z;
     float depth = (q.z * c.scales.y) + c.scales.z;
     return edge < 1.0 && depth >= 0.0 && depth <= 1.0;
 }
@@ -100,9 +101,6 @@ float cascadeLight(ViewConstants* view, uint cascade, float3 p, float3 normal)
     return sum * (1.0 / 144.0);
 }
 
-// The cascades whose casters sway in the wind (ViewPass.SwayingCascades); the rest keep their casters' rest pose.
-static const uint SwayingCascades = 1;
-
 // The sun's light reaching a point in the View's axes, camera-relative, with its surface's geometric normal: 1 lit,
 // 0 in shadow. The first cascade whose box holds the point gives it; across that box's outer band it blends into the
 // next, or into lit where the next does not hold it, so the choice never shows as a seam. Past the last cascade, or
@@ -128,7 +126,7 @@ float sunLight(ViewConstants* view, float3 p, float3 sway, float3 normal)
         float here = 1.0;
         if (inside)
         {
-            here = cascadeLight(view, c, c < SwayingCascades ? p : p - sway, normal);
+            here = cascadeLight(view, c, p - (sway * (1.0 - view->shadow.cascades[c].offset.z)), normal);
         }
 
         if (found)

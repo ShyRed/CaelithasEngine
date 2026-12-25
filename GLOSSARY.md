@@ -445,7 +445,7 @@ The Anime preset's dark line around a mesh: an inverted hull drawn behind each s
 _Avoid_: stroke, ink, edge highlight
 
 **Shadow Cascade**:
-One of the sun's shadow maps, a layer of one array: an orthographic box around a slice of the first View's frustum, fitted by a sphere and snapped to whole texels, that the Views' receivers read. Up to four, nearest first. Every one after the first is cached: it keeps what it drew, scrolls as the camera moves and redraws only what changed.
+One of the sun's shadow maps, a layer of one array: an orthographic box around a slice of the first View's frustum, fitted by a sphere and snapped to whole texels, that the Views' receivers read. Up to four, nearest first. Every one after the first is cached, and at Shadow Quality Low the first too: it keeps what it drew, scrolls as the camera moves and redraws only what changed.
 _Avoid_: shadow map (the image; a cascade is its fit and its layer), CSM split, shadow level
 
 **Caster Level**:

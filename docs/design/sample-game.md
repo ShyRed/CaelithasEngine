@@ -70,12 +70,25 @@ The Settings Screen picks the Shading Preset (Photoreal or Anime) and the Graphi
 | Lavapipe (CI) | 100% (TAA off) | – | Minimal | Low, 40 m | Low | Off | 0 | 1 | 35% | 400 m | Full |
 | Low | 50% | 0.5 | Low, 3 cascades | Low, 40 m | Off | Off | 8 | 1 | 60% | 1 km | Half |
 | Medium | 67% | 0.5 | Medium, 4 cascades | Medium, 60 m | Medium | Off | 16 | 0.5 | 80% | 1.5 km | Full |
-| High (default) | 67% | 0.5 | High, 4 cascades | High, 100 m | High | Off | 32 | 0 | 100% | 2 km | Full |
+| High | 67% | 0.5 | High, 4 cascades | High, 100 m | High | Off | 32 | 0 | 100% | 2 km | Full |
 | Ultra | 100% | 0.25 | High, 4 cascades | Ultra, 130 m | High | 4× | 32 | −0.5 | 100% | 3 km | Full |
 
-At Low alone, trees and bushes also draw plain Impostors ([impostors.md](impostors.md#plain)), and they and the rocks switch at half the distance past Detail Level 0 (`FarDetailBias` 1, [gpu-culling.md](gpu-culling.md#pass-order)), for the AMD integrated GPU: "Take B, keep the near trees" (the maintainer, 2026-12-24). A bias of 2 for every switch was a little cheaper, but thinned the trees beside the camera ([results](../plans/nature-results-igpu-slices.md#trees-at-low)).
+**The first start** (#400): while the player has chosen no Quality, `AutomaticQuality` picks one from the GPU the renderer runs on. The setting is then null and is never saved, so the rule runs again at every start and follows a new GPU or `RenderingSettings.Device`. A Quality the player picks in Settings is saved and wins for good; "Automatic" there, which names the Quality it picked, goes back.
 
-N4a took the budget's Quality table ([visual-foundation-budget.md](../research/visual-foundation-budget.md#proposed-visual-target-and-budget-per-preset)): every Quality but Lavapipe draws under TAA at its Render Scale, which TAA upscales to the output, sharpened as the Render Scale's own rule asks. The upscaler is the player's choice (`RenderingSettings.Upscaler`, FSR 3.1 by `"fsr"`), not the Quality's. `KingdomsGraphics.RenderScale` and `Sharpness` override the Quality's, and changing them leaves the forest placed. Two columns differ from the budget's, with reasons in [nature-results-baseline.md](../plans/nature-results-baseline.md): cascades stay the Shadow Quality's, since fewer would move Level 3 casters into the cascades drawn every Frame; clouds join when N10 draws them.
+| GPU | Quality |
+| --- | --- |
+| Integrated, whatever memory it reports (the AMD integrated GPU reports 51 GiB, the system's) | Low |
+| Discrete under 8 GB | Medium |
+| Discrete, 8 GB or more (a laptop RTX 3070) | High |
+| Discrete, 24 GB or more (the RTX 5090) | Ultra |
+| Virtual, or of no known kind | Low |
+| Software renderer | Lavapipe |
+
+Any GPU falls in a row, so none has to be known by name. The limits ([research](../research/nature-first-start-quality.md)): memory is size and not speed, so a slow card with much memory starts too high; a strong integrated GPU starts lower than it could; and the output's size doesn't count, though 4K costs far more than 1080p. High was the default before and left nothing in the file, so a player who had picked it starts with the automatic one until they pick it again. A Scripted Run with no Quality draws at High on every GPU, so it depends on its command line alone. The rule is the sample's: the engine only reports the GPU (`DeviceInfo`).
+
+At Low alone, near trees cast still shadows ([sun-shadows.md](sun-shadows.md#casters)). Trees and bushes there also draw plain Impostors ([impostors.md](impostors.md#plain)), and they and the rocks switch at half the distance past Detail Level 0 (`FarDetailBias` 1, [gpu-culling.md](gpu-culling.md#pass-order)), for the AMD integrated GPU: "Take B, keep the near trees" (the maintainer, 2026-12-24). A bias of 2 for every switch was a little cheaper, but thinned the trees beside the camera ([results](../plans/nature-results-igpu-slices.md#trees-at-low)).
+
+N4a took the budget's Quality table ([visual-foundation-budget.md](../research/visual-foundation-budget.md#proposed-visual-target-and-budget-per-preset)): every Quality but Lavapipe draws under TAA at its Render Scale, which TAA upscales to the output, sharpened as the Render Scale's own rule asks. The upscaler is the player's choice (`RenderingSettings.Upscaler`, FSR 3.1 by `"fsr"`), not the Quality's. `KingdomsGraphics.RenderScale` and `Sharpness` override the Quality's, and changing them leaves the forest placed. Two columns differ from the budget's, with reasons in [nature-results-baseline.md](../plans/nature-results-baseline.md): cascades stay the Shadow Quality's, since fewer at Medium would move more casters into the cascade drawn every Frame; clouds join when N10 draws them.
 
 MSAA is off while TAA is on, so Ultra's 4× is the budget's optional MSAA, waiting for MSAA under TAA. Before TAA, on the forest walk MSAA cost about 1.1 ms of a 4.4 ms Frame on the local GPU and did nothing for cut-out leaves' shimmer in motion. The grass is blades and Grass Cards from each Node's Grass Field ([grass-blades.md](grass-blades.md)); M3's Clumps are gone (N6c-2).
 

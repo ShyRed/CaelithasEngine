@@ -228,6 +228,25 @@ public sealed class UiKitTests : IDisposable
             (MathF.Round(_menu.Volume, 3), _menu.Quality, _menu.Tab, MathF.Round(_menu.Gamma, 3)));
     }
 
+    // A dropdown low on the screen opens its options over its row, or as low as they fit, so the mouse reaches them all (#400).
+    [Theory]
+    [InlineData(800)]
+    [InlineData(560)]
+    [InlineData(300)]
+    public void Dropdown_opens_with_every_option_on_the_screen(int height)
+    {
+        _host.Platform.Resize(_host.Window, new int2(1280, height));
+        _host.RunFrames(2);
+        _host.Ui.FocusForTest(_host.Control(ControlKind.Dropdown).Id);
+        _host.RunFrames(2);
+        _host.Tap(PadButton.South);
+
+        var options = _host.Ui.Controls.ToArray().Where(control => control.InPopup).ToArray();
+
+        Assert.NotEmpty(options);
+        Assert.All(options, option => Assert.True(option.Min.Y >= 0 && option.Max.Y <= height, $"An option spans {option.Min.Y} to {option.Max.Y} of {height}."));
+    }
+
     // Rule 10: a menu Frame with every control, a tooltip, a cached prompt, a rebinding row and an open dropdown allocates nothing.
     [Fact]
     public void MenuFrame_AllocatesNothing()

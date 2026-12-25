@@ -62,3 +62,44 @@ Measured on 2026-12-25 on 4a1260d6 with both pre-passes in one build, switched b
 - **The RTX 5090 is unchanged:** the rounds of one variant differ as much as the two variants do. One segment of each ran 0.07 ms slower over all passes.
 
 **The same picture.** A test-only build walked and turned over rough ground, 7 Frames on each grid, textured and in the stand-in colours, with one pre-pass and then the other over the same poses. The motion, normals, material bytes and depth were the same bits in all 28 pairs of Frames on both GPUs. The Scene Target too, but for at most 3 bytes in some Frames on the half grid, and two walks with the same pre-pass differ there just as much. The shading draws' and the water's shaders, inlined and optimised, are the same SPIR-V instructions as before.
+
+## Bloom
+
+The down steps share their taps between texels, and the up steps' tent takes four bilinear taps instead of nine ([hdr-output.md](../design/hdr-output.md#post-passes), [#427](https://github.com/ShyRed/CaelithasEngine/pull/427)): 0.99 → 0.59 ms at every quality's settings on this GPU at 1280 × 720, with the same picture but for the sampler's rounding. The shared taps give 0.31 of it, the tent 0.09. Four taps in the final pass's own tent were 0.04 slower.
+
+## Shadows in the forest
+
+**Where 5.3 ms went:** cascade 0 drew every caster whole every Frame, swaying, cut out. At `interior`, without the coverage test it took 1.4 to 1.7 ms, and with the opaque Caster Levels, still every Frame, 1.2 to 1.3. Low now does three things ([sun-shadows.md](../design/sun-shadows.md#refresh)):
+
+- **The nearest cascade is cached** like the others, its casters at rest: 0.2 to 0.3 ms on most Frames.
+- **The sun steps by half a texel** instead of a quarter. The middle cascade's whole redraws, about 3 ms each, then come in fewer than one Frame of twenty. In a run without this step, the p95 was 33.1 instead of 30.9 at `interior` and 34.3 instead of 32.3 at `close`.
+- **The cached maps scroll by 16 texels at once.** Turning at `close`, `shadows` took 4.9 ms by single texels, 0.9 by 16, and 0.6 by 32 or 64.
+
+Measured on 2026-12-25 on 4ea83772 (with everything above) and this change in one launch, 6 s windows. GPU Frame, p50 / p95 / p99 / max, round 1, and round 2's p95. Turning is 6° a second.
+
+| Place | Before | After | p95, round 2 |
+| --- | --- | --- | --- |
+| `edge` | 24.0 / 24.5 / 25.8 / 29.1 | 23.5 / 23.9 / 25.3 / 28.5 | 24.4 → 23.9 |
+| `edge`, walking | 24.8 / 27.2 / 29.2 / 32.7 | 24.2 / 25.0 / 29.1 / 30.5 | 26.9 → 25.0 |
+| `edge`, turning | 25.9 / 27.2 / 27.8 / 29.2 | 23.9 / 24.9 / 26.0 / 28.5 | 27.1 → 25.0 |
+| `interior` | 35.3 / 38.1 / 40.3 / 40.9 | **30.2 / 31.2 / 33.9 / 36.1** | 38.1 → 31.0 |
+| `interior`, walking | 36.5 / 39.7 / 41.6 / 42.2 | **30.9 / 32.8 / 35.2 / 37.5** | 39.7 → 33.1 |
+| `interior`, turning | 39.0 / 40.2 / 42.2 / 42.6 | **30.9 / 32.7 / 34.4 / 36.1** | 39.8 → 32.8 |
+| `close` | 37.3 / 40.4 / 42.4 / 43.2 | **31.4 / 32.3 / 35.2 / 36.8** | 40.7 → 32.3 |
+| `close`, walking | 36.8 / 40.1 / 41.3 / 42.9 | **30.2 / 32.4 / 35.8 / 36.1** | 40.5 → 32.7 |
+| `close`, turning | 40.5 / 42.5 / 44.4 / 45.6 | **31.5 / 33.1 / 35.0 / 37.2** | 42.0 → 33.6 |
+| `meadow` | 18.0 / 18.3 / 18.8 / 20.1 | 17.6 / 17.9 / 18.2 / 20.1 | 18.3 → 17.9 |
+
+**In these windows** every row is under 33.3 ms p95 but turning at `close`, on the line at 33.1 and 33.6. **The target is not reached everywhere in the forest:** the full measurement, with 10 s windows and separate launches (`nature-results-igpu-final.md`, [#434](https://github.com/ShyRed/CaelithasEngine/pull/434)), has these over it with this change, worse of two rounds: walking at `interior` 34.6, turning at `close` 33.7 at 6° a second and 35.9 at 60°, and Anime 34.5 at `interior` and 35.7 at `close`. Standing there in Photoreal meets it, at 31.2 and 32.5, and so does everything outside the forest.
+
+**What it costs just after Play,** from the same measurement: the p95 of the first 20 s goes from 22.0 to 24.3 ms and the slowest Frame from 35 to 43 ms to 46 to 47, as the shadows are redrawn while content arrives.
+
+**What it costs the picture,** in still air: brightness within 1% at `interior` and `close`; fewer and larger flecks of sun on trunks and ground, and one bush is less lit. `edge` and `meadow` look the same. In wind the shadows near the camera stand still while leaves and branches move. In clips the picture is as steady or calmer, standing, walking and turning.
+
+## What is left in the forest
+
+The largest passes at `close`, standing, p50, of a Frame of 31.3 ms: foliage draw 9.7 and shading 6.4, ground draw 2.8 and shading 4.0, TAA 1.6 and its sharpening 0.8, grass 0.7, output 0.7, bloom 0.6, contact shadows 0.5, atmosphere 0.5, sky objects 0.5, present 0.3, shadows 0.3. `interior` has 8.9 and 6.1 for the foliage and is otherwise alike.
+
+- **Contact shadows off** saves 0.5 ms at `interior` and `close`, 0.3 at `edge`, and takes turning at `close` to 32.5 and 32.7. In the forest hardly a difference shows, but the grass at `edge` turns flat: the dark between its blades goes. Four steps instead of eight save 0.2. Kept as it is.
+- **Sharpening** is the next pass whose cost is known: 0.8 ms everywhere.
+- **Foliage** is half the Frame. [Trees at Low](nature-results-igpu-slices.md#trees-at-low) has what each of its levers gives.

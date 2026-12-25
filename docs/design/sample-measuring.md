@@ -22,7 +22,7 @@ dotnet publish samples/CaelithasKingdoms/CaelithasKingdoms.Game -c Release -r wi
 
 ## Wind
 
-Since the sample's default wind (7 m/s, [sample-game.md](sample-game.md#the-forest-m3)), measured walks sway: foliage vertices and shadow cascade 0's casters move, and the wind widens their cull bounds by the most it moves them, while N9a's cached cascades keep the rest pose. The wind's clock is the game's, which a return to the mark doesn't reset, so alternating rounds meet different gusts. Numbers from before it ran in still air, so they are not strictly comparable: compare with `--wind 0` for still air, or re-measure.
+Since the sample's default wind (7 m/s, [sample-game.md](sample-game.md#the-forest-m3)), measured walks sway: foliage vertices and shadow cascade 0's casters (not on Low, where it is cached) move, and the wind widens their cull bounds by the most it moves them, while N9a's cached cascades keep the rest pose. The wind's clock is the game's, which a return to the mark doesn't reset, so alternating rounds meet different gusts. Numbers from before it ran in still air, so they are not strictly comparable: compare with `--wind 0` for still air, or re-measure.
 
 ## Output size and clips
 
@@ -33,6 +33,8 @@ Clips come from `--record <length>:<path>` (seconds or `600f`), never a screen g
 ## Settings for a whole run
 
 `--settings Quality=Low,Upscaler=fsr` starts the sample with these settings over the player's ([#403](https://github.com/ShyRed/CaelithasEngine/issues/403)), so `--measure 0:`, `--screenshot`, `--record` and `--descend` draw with them from the first Frame. The names and values are a segment's (`--measure-segment`, below), and settings read only at the start work too, though `--device` names a GPU more safely: it fails when none matches. A renderer setting it names holds for the whole run, over the Quality's and over a segment's Quality; a segment that names the same setting wins. One flag names them all. A name the settings file doesn't have or a value it wouldn't take fails before a window opens; what the file takes acts as it does there, so `RenderScale=9` is clamped and an unknown `Upscaler` logs a warning. A `--measure` output lists them as `settings`.
+
+A Scripted Run that names no Quality, over a settings file that holds none, draws at High on every GPU, not at the one the first start would pick ([sample-game.md](sample-game.md#the-forest-m3)).
 
 A run with `--settings` never writes, creates or deletes the settings file, not even from the Settings screen. Two choices stay other flags': a Scripted Run draws in SDR unless `--hdr` says otherwise, and a timed `--measure` presents uncapped, whatever `Hdr` and `VSync` say here.
 

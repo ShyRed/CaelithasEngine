@@ -29,7 +29,7 @@ public enum GraphicsQuality
     /// <summary>A mid-range GPU: drawn at 67% of the output's size, grass to 60 m.</summary>
     Medium,
 
-    /// <summary>The default, and the one the exit criterion is measured on: drawn at 67% of the output's size, grass to 100 m.</summary>
+    /// <summary>The one the exit criterion is measured on: drawn at 67% of the output's size, grass to 100 m.</summary>
     High,
 
     /// <summary>A fast GPU: drawn at the output's size, the forest out to 3 km.</summary>
@@ -43,9 +43,9 @@ public sealed record KingdomsGraphics
     [JsonConverter(typeof(JsonStringEnumConverter<Shading>))]
     public Shading Shading { get; init; } = Shading.Photoreal;
 
-    /// <summary>The Graphics Quality.</summary>
+    /// <summary>The Graphics Quality the player chose; null, the default, for the one that fits their GPU, picked at every start and never saved.</summary>
     [JsonConverter(typeof(JsonStringEnumConverter<GraphicsQuality>))]
-    public GraphicsQuality Quality { get; init; } = GraphicsQuality.High;
+    public GraphicsQuality? Quality { get; init; }
 
     /// <summary>
     /// The share of trees, shrubs and rocks the forest keeps, from 0 to 1, in place of the Quality's; null keeps the
@@ -103,8 +103,8 @@ public readonly record struct QualityLevel(
     /// <remarks>
     /// No Quality sets the sharpness: the Render Scale's own rule applies (RenderingSettings.Sharpness), 0.5 from 67% down
     /// and 0.25 at 100%, so a Render Scale from the settings file sharpens as its scale asks. Cascades
-    /// stay the Shadow Quality's: fewer than the budget's 2 at Low and 3 at Medium would move Level 3 casters into the
-    /// cascades drawn every Frame, which costs more here (docs/plans/nature-results-baseline.md).
+    /// stay the Shadow Quality's: fewer than the budget's 3 at Medium would move more casters into the cascade drawn every
+    /// Frame, which costs more here (docs/plans/nature-results-baseline.md).
     /// </remarks>
     public static QualityLevel Of(GraphicsQuality quality) => quality switch
     {
@@ -115,11 +115,11 @@ public readonly record struct QualityLevel(
         _ => new(ShadowQuality.High, ScatterQuality.High, OcclusionQuality.High, true, 0.67f, null, Msaa.Off, 32, 0f, 1, 2_000),
     };
 
-    /// <summary>The settings of <paramref name="graphics"/>'s Quality, with its density, TAA, Render Scale and sharpness if it sets them.</summary>
+    /// <summary>The settings of <paramref name="graphics"/>'s Quality, with its density, TAA, Render Scale and sharpness if it sets them; High's where it names no Quality.</summary>
     public static QualityLevel Of(KingdomsGraphics graphics)
     {
         ArgumentNullException.ThrowIfNull(graphics);
-        var level = Of(graphics.Quality);
+        var level = Of(graphics.Quality ?? GraphicsQuality.High);
         level = graphics.Density is { } density ? level with { Density = Math.Clamp(density, 0.01, 1) } : level;
         level = graphics.RenderScale is { } scale ? level with { RenderScale = Math.Clamp(scale, 0.5f, 1f) } : level;
         level = graphics.Sharpness is { } sharpness ? level with { Sharpness = Math.Clamp(sharpness, 0f, 1f) } : level;

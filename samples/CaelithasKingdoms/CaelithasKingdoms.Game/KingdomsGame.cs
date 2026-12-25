@@ -42,6 +42,13 @@ public static class KingdomsGame
 
         var app = builder.Build();
         var scene = dawn.Scene!;
+        var gpu = app.Context.Rendering.Gpu.Info;
+        scene.AutomaticQuality = AutomaticQuality.For(gpu, app.Context.ScriptedRun.IsActive);
+        if (scene.Graphics.Value.Quality is null)
+        {
+            DawnFeature.LogAutomaticQuality(app.Context.Logging.CreateLogger("CaelithasKingdoms.Dawn"), scene.AutomaticQuality, gpu.Name, gpu.Kind, gpu.DeviceLocalBytes >> 20);
+        }
+
         scene.Menu = new MainMenuScreen(app.Context, scene);
         app.Context.Ui.Show(scene.Menu);
         return app;

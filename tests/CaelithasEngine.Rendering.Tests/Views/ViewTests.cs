@@ -959,9 +959,12 @@ public sealed unsafe class ViewTests : IDisposable
 
     // N9a's cache: a cached cascade that a walk scrolled and a moving cube dirtied, redrawing only its strips and the
     // cube's old and new bounds, holds the same map, texel for texel through its wrap, as the same cascade drawn whole at
-    // the walk's end. The walk allocates nothing. The software renderer draws two 256² cascades here.
-    [Fact]
-    public void A_cached_cascade_redrawn_by_its_dirty_rects_matches_the_same_cascade_drawn_whole()
+    // the walk's end. The walk allocates nothing. The software renderer draws two 256² cascades here:
+    // the second, cached at every Shadow Quality, and the nearest, where its casters stand still as at Low.
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(0, true)]
+    public void A_cached_cascade_redrawn_by_its_dirty_rects_matches_the_same_cascade_drawn_whole(int layer, bool stillNear)
     {
         using var folder = new TemporaryFolder();
         using var host = Start(nameof(ViewTests) + " shadow cache", folder, new int2(128, 72));
@@ -984,7 +987,8 @@ public sealed unsafe class ViewTests : IDisposable
         var slab = renderer.AddMesh(renderer.CreateMesh(vertices, indices), new UniversePosition(zone, new double3(0, -101, 0)));
         slab.Scale = 200;
         var views = renderer.ViewPass!;
-        views.ShadowOverride = new ShadowSettings(2, 256, 60, 1, ShadowSettings.LastLevel);
+        views.ShadowOverride = new ShadowSettings(2, 256, 60, 1, ShadowSettings.LastLevel, StillNear: stillNear);
+        var cached = stillNear ? 2 : 1;
         for (var f = 0; f < 4; f++)
         {
             host.Client.RunFrame();
@@ -996,7 +1000,7 @@ public sealed unsafe class ViewTests : IDisposable
         // Diagonally back and forth, about 1.7 texels of the cached cascade a Frame over up to 20, the cube circling:
         // scrolls both ways and rects, no reset, however many Frames the allocation check runs.
         var start = camera.Position.Offset;
-        var step = new double3(0.7, 0, -0.5) * (views.Sun[1].Texel * 2);
+        var step = new double3(0.7, 0, -0.5) * (views.Sun[layer].Texel * 2);
         var turn = 0;
         Allocations.AssertNone(
             () =>
@@ -1010,23 +1014,27 @@ public sealed unsafe class ViewTests : IDisposable
         Assert.Equal(0, views.Sun.TakeFullRedraws());
 
         // Read back once the walk is over, one Frame at a time, so no two copies are in flight together.
-        using var readback = new ShadowReadback(renderer.Gpu, views.ShadowMaps, layer: 1);
+        using var readback = new ShadowReadback(renderer.Gpu, views.ShadowMaps, layer);
         renderer.Graph.AddPass("shadow readback", RenderPhase.Capture, ShadowReadback.Record, readback).KeepAlive();
         renderer.Gpu.Device.WaitIdle();
         host.Client.RunFrame();
         renderer.Gpu.Device.WaitIdle();
         var scrolled = readback.Read();
-        var (ox, oy) = (views.Sun[1].OffsetX(size), views.Sun[1].OffsetY(size));
-        var box = views.Sun[1].Box(size);
-        var scrolledCascade = views.Sun[1];
+        var (ox, oy) = (views.Sun[layer].OffsetX(size), views.Sun[layer].OffsetY(size));
+        var box = views.Sun[layer].Box(size);
+        var scrolledCascade = views.Sun[layer];
 
         views.Sun.RedrawCached();
-        host.Client.RunFrame();
-        renderer.Gpu.Device.WaitIdle();
+        for (var f = 0; f < cached; f++)
+        {
+            host.Client.RunFrame();
+            renderer.Gpu.Device.WaitIdle();
+        }
+
         var whole = readback.Read();
-        Assert.Equal(1, views.Sun.TakeFullRedraws());
-        Assert.Equal(box, views.Sun[1].Box(size));
-        var (wx, wy) = (views.Sun[1].OffsetX(size), views.Sun[1].OffsetY(size));
+        Assert.Equal(cached, views.Sun.TakeFullRedraws());
+        Assert.Equal(box, views.Sun[layer].Box(size));
+        var (wx, wy) = (views.Sun[layer].OffsetX(size), views.Sun[layer].OffsetY(size));
 
         Assert.True(ox != 0 || oy != 0, "The walk never scrolled the cached cascade.");
         Assert.Contains(whole, depth => depth > 0);
@@ -1040,7 +1048,7 @@ public sealed unsafe class ViewTests : IDisposable
             {
                 var a = scrolled[(((j + oy) % size) * size) + ((i + ox) % size)];
                 var b = whole[(((j + wy) % size) * size) + ((i + wx) % size)];
-                var same = a == 0 || b == 0 ? a == b : Math.Abs(Height(scrolledCascade, a) - Height(views.Sun[1], b)) < 2e-3;
+                var same = a == 0 || b == 0 ? a == b : Math.Abs(Height(scrolledCascade, a) - Height(views.Sun[layer], b)) < 2e-3;
                 differ += same ? 0 : 1;
             }
         }
