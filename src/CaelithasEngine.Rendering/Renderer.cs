@@ -4,6 +4,7 @@ using Brutal.VulkanApi;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Core.Logging;
 using CaelithasEngine.Core.Settings;
 using CaelithasEngine.Platform;
 using CaelithasEngine.Procedural.Meshes;
@@ -178,13 +179,15 @@ public sealed unsafe partial class Renderer : IDisposable
     private int _preparedVersion = -1;
     private int _preparedGeneration;
     private readonly GenerationPool _generation;
+    private readonly RunStep _frameStep;
     private int2 _preparedRenderSize;
     private bool _disposed;
 
-    internal Renderer(IPlatform platform, AssetLibrary assets, RenderingOptions options, SettingsSection<RenderingSettings> section, ILogger logger, TimeProvider time, GenerationPool generation)
+    internal Renderer(IPlatform platform, AssetLibrary assets, RenderingOptions options, SettingsSection<RenderingSettings> section, ILogger logger, TimeProvider time, GenerationPool generation, RunLog runLog)
     {
         _logger = logger;
         _generation = generation;
+        _frameStep = runLog.Frame;
         _content.Time = time;
         _viewList = _content.Views.AsReadOnly();
         _atmosphereList = _content.Atmospheres.AsReadOnly();
@@ -237,6 +240,7 @@ public sealed unsafe partial class Renderer : IDisposable
             Gpu = GpuDevice.Create(
                 platform, MainWindow, new GpuOptions { Validation = options.Validation, PreferredDevice = settings.Device, RequiredDevice = options.RequiredDevice, TransferQueue = options.TransferQueue }, logger);
             cleanup.Add(Gpu);
+            Gpu.ReportTo(runLog);
             MainSwapchain = Gpu.CreateSwapchain(MainWindow, settings.Hdr);
             MainSwapchain.VSync = settings.VSync;
             cleanup.Add(MainSwapchain);
@@ -1769,6 +1773,7 @@ public sealed unsafe partial class Renderer : IDisposable
 
         _images.Bind(_swapchainImage, frame.Image, frame.View, frame.Extent);
         // Uploads first: the transfers' acquire barriers go ahead of every pass that may read what they wrote.
+        _frameStep.Detail("uploads");
         _ring.BeginFrame(frame.Slot, frame.Commands);
         Streaming.Update();
         _content.Grass?.Upload(_ring);
@@ -1805,7 +1810,7 @@ public sealed unsafe partial class Renderer : IDisposable
             post.LocalExposureDetail);
         _output.Pattern = CalibrationPattern;
         CalibrationPattern = null;
-        var recorder = new VulkanRecorder(Gpu.Device, frame.Commands, _images, Timings, frame.Slot);
+        var recorder = new VulkanRecorder(Gpu.Device, frame.Commands, _images, Timings, frame.Slot, _frameStep);
         _plan.Execute(ref recorder);
         var presentStart = TimeProvider.System.GetTimestamp();
         MainSwapchain.EndFrame(frame, _ring.Timeline, uploaded);
@@ -2119,11 +2124,7 @@ public sealed unsafe partial class Renderer : IDisposable
         Span<VkQueueFamilyProperties> families = stackalloc VkQueueFamilyProperties[count];
         families.Clear();
         gpu.Physical.GetQueueFamilyProperties_Write(families);
-        var driver = new VkPhysicalDeviceDriverProperties();
-        var properties = new VkPhysicalDeviceProperties2 { Next = &driver };
-        gpu.Physical.PInvoke.vkGetPhysicalDeviceProperties2.Invoke(gpu.Physical.Handle, &properties);
-        var name = $"{DeviceQuery.Text(driver.DriverName)} {DeviceQuery.Text(driver.DriverInfo)}".Trim();
-        return new GpuTimings(gpu, families[gpu.QueueFamily].TimestampValidBits, properties.Properties.Limits.TimestampPeriod, name);
+        return new GpuTimings(gpu, families[gpu.QueueFamily].TimestampValidBits, gpu.Physical.GetProperties().Limits.TimestampPeriod, DeviceQuery.Driver(gpu.Physical));
     }
 
     // A new plan: the GPU goes idle so no Frame in flight still uses the old one's targets or timestamps.

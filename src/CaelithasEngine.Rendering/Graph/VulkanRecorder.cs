@@ -1,12 +1,13 @@
 using Brutal.VulkanApi;
 using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Core.Logging;
 using CaelithasEngine.Rendering.Timings;
 
 namespace CaelithasEngine.Rendering.Graph;
 
 // Records a plan into a Vulkan command buffer: each batch of barriers is one vkCmdPipelineBarrier2, timestamps go to
 // the frame slot's query pool. A struct, so RenderPlan.Execute calls it without boxing or virtual calls.
-internal readonly unsafe struct VulkanRecorder(Device device, VkCommandBuffer commands, GraphImages images, GpuTimings timings, int slot)
+internal readonly unsafe struct VulkanRecorder(Device device, VkCommandBuffer commands, GraphImages images, GpuTimings timings, int slot, RunStep? step = null)
     : IGraphRecorder
 {
     [HotPath]
@@ -61,7 +62,11 @@ internal readonly unsafe struct VulkanRecorder(Device device, VkCommandBuffer co
     }
 
     [HotPath]
-    public PassContext BeginPass(in PlannedPass pass) => new(commands, device, images, pass, slot);
+    public PassContext BeginPass(in PlannedPass pass)
+    {
+        step?.Detail(pass.Pass.StepName);
+        return new(commands, device, images, pass, slot);
+    }
 
     [HotPath]
     public void EndPass(in PlannedPass pass)

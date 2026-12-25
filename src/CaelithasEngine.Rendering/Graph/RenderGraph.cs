@@ -143,6 +143,7 @@ public sealed class GraphPass
     {
         _graph = graph;
         Name = name;
+        StepName = "pass " + name;
         Phase = phase;
         Record = record;
         State = state;
@@ -151,6 +152,9 @@ public sealed class GraphPass
 
     /// <summary>The pass's name, unique in its graph, as plan dumps and timings show it.</summary>
     public string Name { get; }
+
+    // What the Run Log calls the pass while the CPU records it.
+    internal string StepName { get; }
 
     /// <summary>When the pass runs.</summary>
     public RenderPhase Phase { get; }

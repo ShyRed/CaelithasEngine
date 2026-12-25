@@ -175,6 +175,11 @@ public sealed unsafe partial class Swapchain : IDisposable
             return false;
         }
 
+        if (_stale)
+        {
+            _gpu.Step("recreating the swapchain");
+        }
+
         if (_stale && !Recreate())
         {
             return false;
@@ -183,12 +188,14 @@ public sealed unsafe partial class Swapchain : IDisposable
         var slot = _slot;
         var device = _device.Handle;
         ref var table = ref _device.PInvoke;
+        _gpu.Step("vkWaitForFences");
         if (!_gpu.WaitForFences(_inFlight.AsSpan(slot, 1), bounded: false, "vkWaitForFences") || !WaitForPresent(slot, bounded: false))
         {
             _gpu.ThrowIfLost();
         }
 
         int index;
+        _gpu.Step("vkAcquireNextImageKHR");
         var result = table.vkAcquireNextImageKHR.Invoke(device, _handle, -1, _acquired[slot], default, &index);
         if (result == VkResult.ErrorOutOfDateKHR)
         {
@@ -248,6 +255,7 @@ public sealed unsafe partial class Swapchain : IDisposable
         // fence signalled, so no later wait waits for a signal that was never queued (#142).
         var fence = _inFlight[slot];
         _gpu.CheckDevice(table.vkResetFences.Invoke(_device.Handle, 1, &fence), "vkResetFences");
+        _gpu.Step("vkQueueSubmit2");
         _gpu.CheckDevice(table.vkQueueSubmit2.Invoke(_gpu.Queue.Handle, 1, &submit, fence), "vkQueueSubmit2");
 
         var swapchain = _handle;
@@ -260,6 +268,7 @@ public sealed unsafe partial class Swapchain : IDisposable
             WaitSemaphoreCount = 1, WaitSemaphores = &rendered,
             SwapchainCount = 1, Swapchains = &swapchain, ImageIndices = &index,
         };
+        _gpu.Step("vkQueuePresentKHR");
         var result = table.vkQueuePresentKHR.Invoke(_gpu.Queue.Handle, &present);
         _slot = (slot + 1) % FramesInFlight;
 
