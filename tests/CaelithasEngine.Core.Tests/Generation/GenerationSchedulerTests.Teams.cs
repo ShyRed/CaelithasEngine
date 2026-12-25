@@ -49,6 +49,27 @@ public sealed partial class GenerationSchedulerTests
         }
     }
 
+    // A Bake's working arrays are megabytes: made anew for each run, their collection stops the game (#398).
+    [Fact]
+    public void Rent_RunAfterRun_ReusesTheMemoryAndTakesItFromTheRunBefore()
+    {
+        const int Count = 1 << 20;
+        var generator = new RentingGenerator(Count);
+        using var pool = Pool(1, kept: 0, team: 1);
+        using var scheduler = Team(pool);
+        var sink = new RecordingSink();
+        var queue = scheduler.Add(generator, sink);
+        for (var run = 1; run <= 3; run++)
+        {
+            queue.Request(Recipe(run), 1f, out _);
+            Eventually.Until(() => Drain(scheduler, sink) == run, "the run integrates");
+        }
+
+        Assert.InRange(generator.Allocated[0], Count, 2 * Count);
+        Assert.All(generator.Allocated.Skip(1), bytes => Assert.InRange(bytes, 0, 4_096));
+        Assert.Throws<ObjectDisposedException>(() => generator.Rented.Span[0]);
+    }
+
     // Waiting work that ranks ahead starts once every chunk that runs has ended; the thread comes back after it. In the
     // first row two threads stand idle, kept, while the waiting request may not take them. Without kept threads the run's
     // own thread gives way to the ground.
@@ -507,6 +528,27 @@ public sealed partial class GenerationSchedulerTests
         }
     }
 
+    /// <summary>Rents, notes what that allocated, and leaves the memory full.</summary>
+    private sealed class RentingGenerator(int count) : Generator<BytesRecipe, byte[]>
+    {
+        public override string Id => "renting";
+
+        public override int Version => 1;
+
+        public List<long> Allocated { get; } = [];
+
+        public Memory<byte> Rented { get; private set; }
+
+        public override byte[] Generate(in BytesRecipe recipe, in GenContext context)
+        {
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            Rented = context.Rent<byte>(count);
+            Allocated.Add(GC.GetAllocatedBytesForCurrentThread() - before);
+            Rented.Span.Fill(255);
+            return [1];
+        }
+    }
+
     /// <summary>Several loops, each reading what the one before wrote. Stepped, a chunk ends only at the test's next
     /// step.</summary>
     private sealed class LoopGenerator : Generator<BytesRecipe, byte[]>
@@ -565,8 +607,14 @@ public sealed partial class GenerationSchedulerTests
         {
             var seed = (int)recipe.Seed.Value;
             var owner = Environment.CurrentManagedThreadId;
-            var (before, after) = (new ulong[Cells], new ulong[Cells]);
-            Array.Fill(before, recipe.Seed.Value);
+
+            // Rented, so every test here also sees that no run gets memory another one still writes, or left unclean.
+            var (before, after) = (context.Rent<ulong>(Cells), context.Rent<ulong>(Cells));
+            before.Span.Fill(recipe.Seed.Value);
+            foreach (var value in after.Span)
+            {
+                before.Span[0] += value;
+            }
             try
             {
                 for (var loop = 0; loop < Loops; loop++)
@@ -575,9 +623,11 @@ public sealed partial class GenerationSchedulerTests
                     context.For(Cells, 16, (from, to) =>
                     {
                         Wait(seed, Environment.CurrentManagedThreadId == owner);
+                        var source = read.Span;
+                        var target = write.Span;
                         for (var i = from; i < to; i++)
                         {
-                            write[i] = ((read[i] * 31) ^ (read[(i + 97) % Cells] >> 3)) + (ulong)i + add;
+                            target[i] = ((source[i] * 31) ^ (source[(i + 97) % Cells] >> 3)) + (ulong)i + add;
                         }
                     });
                     (before, after) = (after, before);
@@ -589,7 +639,7 @@ public sealed partial class GenerationSchedulerTests
                 Interlocked.Increment(ref _left);
             }
 
-            return System.Runtime.InteropServices.MemoryMarshal.AsBytes<ulong>(before).ToArray();
+            return System.Runtime.InteropServices.MemoryMarshal.AsBytes(before.Span).ToArray();
         }
 
         private void Wait(int seed, bool isOwner)

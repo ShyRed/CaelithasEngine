@@ -616,7 +616,15 @@ public sealed class GeneratorRequests<TRecipe, TOutput> : GenerationJob.IRequest
                 {
                     workspace.Scratch.Reset();
                     Team?.Begin();
-                    Output = owner.Generator.Generate(Recipe, new GenContext(workspace.Scratch, Team, _cancellation.Token));
+                    try
+                    {
+                        Output = owner.Generator.Generate(Recipe, new GenContext(workspace.Scratch, Team, workspace.Memory, _cancellation.Token));
+                    }
+                    finally
+                    {
+                        workspace.Memory.EndRun();
+                    }
+
                     _run = new GenerationRun(false, owner._scheduler.Time.GetElapsedTime(_started), Team?.LongestStretch ?? TimeSpan.Zero);
 
                     // Only finished output of a run nobody withdrew; the cache's rename means no reader sees half of it.

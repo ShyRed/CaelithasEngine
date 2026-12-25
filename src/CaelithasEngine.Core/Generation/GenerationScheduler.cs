@@ -123,6 +123,10 @@ public sealed record GenerationOptions
 /// </example>
 public sealed partial class GenerationScheduler : IDisposable
 {
+    // What a Bake's largest stage works with fits several times over (docs/design/planet-bake.md).
+    private const long MostWorkingBytesKept = 64L << 20;
+
+    private readonly GenBlockPool _blocks = new(MostWorkingBytesKept);
     private readonly GenerationPool? _ownPool;
     private readonly GenerationLane _lane;
     private readonly TimeProvider _time;
@@ -305,7 +309,7 @@ public sealed partial class GenerationScheduler : IDisposable
             }
         }
 
-        return new GenWorkspace(new GenScratch(_scratchBytes), new ArrayBufferWriter<byte>());
+        return new GenWorkspace(new GenScratch(_scratchBytes), new ArrayBufferWriter<byte>(), new GenWorkingMemory(_blocks));
     }
 
     internal void ReturnWorkspace(GenWorkspace workspace)
@@ -346,8 +350,9 @@ public sealed partial class GenerationScheduler : IDisposable
     }
 }
 
-/// <summary>What one Generation thread uses for a run: scratch memory and the buffer a cache entry is encoded into.</summary>
-internal sealed record GenWorkspace(GenScratch Scratch, ArrayBufferWriter<byte> Bytes);
+/// <summary>What one Generation thread uses for a run: scratch memory, the buffer a cache entry is encoded into, and what the
+/// run holds of the scheduler's working memory.</summary>
+internal sealed record GenWorkspace(GenScratch Scratch, ArrayBufferWriter<byte> Bytes, GenWorkingMemory Memory);
 
 /// <summary>One request's run, owned by its Generator's requests and reused once it ends.</summary>
 internal abstract class GenerationJob : ITeamWork
