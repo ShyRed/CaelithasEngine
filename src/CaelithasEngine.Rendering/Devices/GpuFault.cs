@@ -77,7 +77,10 @@ internal static unsafe class GpuFault
         var bytes = new ReadOnlySpan<byte>(description, 256);
         var end = bytes.IndexOf((byte)0);
         var words = Encoding.UTF8.GetString(end < 0 ? bytes : bytes[..end]);
-        foreach (var name in (ReadOnlySpan<string>)[Environment.UserName, Environment.MachineName])
+        var (user, machine) = (Environment.UserName, Environment.MachineName);
+
+        // The longer first: one may hold the other, and what is left of it would still tell.
+        foreach (var name in (ReadOnlySpan<string>)(user.Length > machine.Length ? [user, machine] : [machine, user]))
         {
             if (name.Length > 0)
             {
