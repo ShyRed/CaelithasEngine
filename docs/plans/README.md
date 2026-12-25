@@ -51,6 +51,7 @@ The plan, slices, session briefs and results of each milestone and phase, in bui
 - [worlds-sessions-base.md](worlds-sessions-base.md), [worlds-sessions-runtime.md](worlds-sessions-runtime.md) and [worlds-sessions-bake.md](worlds-sessions-bake.md): the session briefs of the Worlds phase's first half; [worlds-slices-later.md](worlds-slices-later.md) and [worlds-slices-end.md](worlds-slices-end.md): its second half, one paragraph a slice.
 - [worlds-results-bake.md](worlds-results-bake.md): what the Worlds phase's Bake lane measured and built, from W0a on.
 - [worlds-results-plates.md](worlds-results-plates.md): what W3a, continents and mountain belts from plates, measured against Earth, and its weak spots.
+- [worlds-results-drainage.md](worlds-results-drainage.md): what W5a, routing and lakes, measured, and its rivers' weak spots.
 - [worlds-results-runtime.md](worlds-results-runtime.md): what the Worlds phase's runtime lane built and measured, from W2a on.
 - [worlds-results-regions.md](worlds-results-regions.md): what W0b, fine ground region by region, measured, what it rejected and which limits it misses.
 - [worlds-results-water.md](worlds-results-water.md): what the Worlds phase's water lane built and measured, from W1b on.
