@@ -18,6 +18,7 @@ What the nature foundation's cloud and sky sessions built and measured, from N10
 | Clouds off (2 rounds) | — | 10.94 / 13.46, 11.00 / 13.72 ms |
 
 - Clouds add 0.47 to 0.48 ms p50 to the GPU Frame (on against off in one launch): the pass itself 0.35 ms p50, the sky composite and sky objects 0.03 ms more, the rest spread over the Frame. That fits the plan's 1.0 ms cap at High, and the `clouds` tripwire share of 0.15 ms p50 on the RTX 5090 scaled by the laptop's factor of about 4.8 (0.72 ms). The RTX 5090 number is a row of [#221](https://github.com/ShyRed/CaelithasEngine/issues/221).
+- **On the RTX 5090 (2026-12-25, 45e576f2)**, with N10c and N10b in: 2.4 times the 0.15 ms share. The numbers are [N10b's](#n10b-cloud-shadows).
 - The first freeze, with a quarter-resolution buffer and softer detail, measured 0.30 and 0.31 ms p50 for the pass and +0.27 ms on the Frame, and against `main` before N10a its Frame moved within launch-to-launch noise; the third-resolution buffer and the 10 m cone sample cost the difference.
 
 **Left:** a faint comb of holes at a cloud's top edge in the top rows during a turn, whose seed the Gpu test does not reproduce ([#245](https://github.com/ShyRed/CaelithasEngine/issues/245)); the exposure lands clouds and ground darker than photographs ([#248](https://github.com/ShyRed/CaelithasEngine/issues/248)); the look is soft, approved to ship as it is, and the cauliflower is N10c ([#249](https://github.com/ShyRed/CaelithasEngine/issues/249)); cloud shadows and the flat layer are N10b.
@@ -61,5 +62,6 @@ What the nature foundation's cloud and sky sessions built and measured, from N10
 
 - On−off +0.53 ms p50 walking, +0.40 still, inside the clouds' 0.72 ms share; the pass under the 1.0 ms cap at p95.
 - The pass's parts (`cloudPartsMs`), walking p50: shadow map 0.029, sky-light trace 0.043, trace 0.30 to 0.33, reprojection 0.02 to 0.05, edges under 0.01, sun 0.02, sky-light sum 0.007 ms. The first three overlap on the GPU: their sum is exact, the split approximate.
+- **On the RTX 5090 (2026-12-25, 45e576f2)**, High at 67% to 1920 × 1080, the Edge walk, on and off in one launch, two rounds: the `clouds` pass takes 0.36 / 0.50 ms, over its 0.15 ms p50 share. The GPU Frame is 2.48 / 4.87 ms with clouds in both rounds, and 2.19 / 4.51 and 2.20 / 4.46 without: −0.3 / −0.4 ms. More: [nature-results-exit.md](nature-results-exit.md).
 
 **Left:** the per-pixel ground bounce ([#265](https://github.com/ShyRed/CaelithasEngine/issues/265)); the terrain under a raised camera ([#268](https://github.com/ShyRed/CaelithasEngine/issues/268)); the test's placement oracle and length ([#269](https://github.com/ShyRed/CaelithasEngine/issues/269)); Scripted Runs saving the player's settings ([#271](https://github.com/ShyRed/CaelithasEngine/issues/271)); the RTX 5090's numbers ([#221](https://github.com/ShyRed/CaelithasEngine/issues/221)).

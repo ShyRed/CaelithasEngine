@@ -32,6 +32,7 @@ What the nature foundation's shadow and light sessions built and measured, from 
 - **`views` grew 0.7 ms at p50,** in the foliage draw and shading (0.3 ms each), passes N9a changes only by four clamps per shadow tap. Its triangles fell. The GPU Frame, which sums every pass, is the net number.
 - **The main thread pays 0.55 ms** for stamping every MeshInstance and CPU Scatter group each Frame (`InvalidateCasters`). The walk stays GPU-bound (7.3 ms against 2.8).
 - **Deferred:** the RTX 5090 and the AMD integrated GPU ([#221](https://github.com/ShyRed/CaelithasEngine/issues/221)). The desktop was off limits (maintainer, 2026-12-19), so the plan's 1.4 ms bar on the 5090 and #205's 45 ms p95 on the iGPU wait.
+- **On the RTX 5090 (2026-12-25, 45e576f2)**, High at 67% to 1920 × 1080, two rounds of 3,000 Frames on the Edge walk: `shadows` 0.41 / 1.07 and 0.40 / 1.09 ms, inside slice 23's 1.4 ms p95 and over the 0.45 ms tripwire. The GPU Frame is 2.51 / 4.92 and 2.49 / 4.91 ms. Its p95 is made by low GPU clocks under the driver's 60 fps cap; on the Frames at speed it is 3.0 to 3.1. More: [nature-results-exit.md](nature-results-exit.md).
 
 **Approval:** before and after sheets at the four stops beside the Reference Set, from the engine's `--stop … --screenshot`, with no visible caster mismatch at any stop, in `artifacts/approvals/n9a/`. The maintainer's verdict is quoted in the PR. The Edge capture with wind waits for the capture slice that adds `--record` (maintainer, 2026-12-19).
 
@@ -86,6 +87,7 @@ Times are ms, p50 / p95.
 - **It fits its share:** the pass takes 0.097 ms p50, against the laptop's bar of about 0.24 ms (the RTX 5090's 0.05 ms share times the laptop's factor of 4.8). That matches the first cut's 0.097 / 0.137: the longer stride costs nothing measurable.
 - **The GPU Frame** grows about 0.3 ms p50 with contact shadows on against off: the pass, plus the shading's extra Load. The rounds are noisy, and main measured 10.82 ms in an earlier launch, so the spread between launches is about 0.2 ms.
 - **Deferred:** the RTX 5090 against its 0.05 ms share ([#221](https://github.com/ShyRed/CaelithasEngine/issues/221)).
+- **On the RTX 5090 (2026-12-25, 45e576f2)**, High at 67% to 1920 × 1080, the Edge walk, on and off in one launch, two rounds: the `ContactShadows` part takes 0.013 / 0.014 ms, a quarter of its share. The GPU Frame is 2.48 / 4.87 ms with them in both rounds, and 2.49 / 4.87 and 2.49 / 4.84 without: no difference. More: [nature-results-exit.md](nature-results-exit.md).
 - **On the AMD integrated GPU (2026-12-24, e78be0ed):** standing at `edge` at Low, 1280 × 720 output, two rounds of 15 s. The `ContactShadows` part takes 0.27 / 0.27 and 0.37 / 0.39 ms. The GPU Frame is 46.8 / 73.6 and 49.4 / 76.3 ms with contact shadows, 46.2 / 73.2 and 48.8 / 75.6 without: 0.6 ms at p50. At `interior` the part takes 0.5 ms. More: [nature-results-igpu.md](nature-results-igpu.md).
 
 **Approval:**
