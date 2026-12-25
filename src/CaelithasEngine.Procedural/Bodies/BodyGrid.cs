@@ -145,6 +145,29 @@ public sealed class BodyGrid : IEquatable<BodyGrid>
         return CubeSphere.Direction(face, (x + 0.5) * _scale, (y + 0.5) * _scale);
     }
 
+    /// <summary>The cell's area on the unit sphere, in units of 2⁻⁴⁰ sr: whole numbers, so that a sum over cells has the same
+    /// bits in any order.</summary>
+    /// <exception cref="ArgumentException">There is no cell at that place, past a cube corner.</exception>
+    internal long Area(int cell)
+    {
+        var body = BodyCell(cell);
+        if (body < 0)
+        {
+            throw new ArgumentException($"Place {cell} of this window lies past a cube corner, where no cell is. Skip it when BodyCell gives −1.", nameof(cell));
+        }
+
+        // The cube's square du · dv seen from the middle, at the cell's own middle; u is CubeSphere's projection.
+        var (_, x, y) = Place(body);
+        var (u, across) = Project((x + 0.5) * _scale);
+        var (v, along) = Project((y + 0.5) * _scale);
+        var square = 1 + (u * u) + (v * v);
+        return (long)(across * along * _scale * _scale / (square * Math.Sqrt(square)) * (1L << 40));
+
+        static (double Value, double Slope) Project(double s) => s >= 0.5
+            ? (((4 * s * s) - 1) / 3, 8 * s / 3)
+            : ((1 - (4 * (1 - s) * (1 - s))) / 3, 8 * (1 - s) / 3);
+    }
+
     /// <summary>The cell that holds a direction; −1 when a window doesn't reach there.</summary>
     /// <param name="direction">A unit direction in the body-fixed frame. On a face's edge <see cref="CubeSphere.FaceOf"/>
     /// picks the face.</param>

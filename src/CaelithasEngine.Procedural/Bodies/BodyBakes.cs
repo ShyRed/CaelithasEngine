@@ -55,7 +55,7 @@ public sealed class BodyBakes : IDisposable
     /// <param name="logger">Hears of a stage that throws; nobody when null.</param>
     /// <param name="time">Measures <see cref="BodyBake.Runs"/>; the system clock when null. It decides nothing.</param>
     public BodyBakes(GenerationPool pool, AssetCache? cache = null, ILogger? logger = null, TimeProvider? time = null)
-        : this(pool, cache, logger, time, [new HeightStage()], shapeSize: 64, coarseSize: 256)
+        : this(pool, cache, logger, time, DefaultStages(), shapeSize: 64, coarseSize: 256)
     {
     }
 
@@ -72,11 +72,30 @@ public sealed class BodyBakes : IDisposable
         _requests = Array.ConvertAll(stages, stage => _scheduler.Add(new BodyStageGenerator(stage), sink, BodyMap.Codec));
     }
 
+    /// <summary>Every stage of the Bake, in order.</summary>
+    internal static BodyStage[] DefaultStages() => [new PlateStage(), new HeightStage()];
+
+    /// <summary>Makes one map of a body on the calling thread, for a tool or a test: the same bits as in the background.</summary>
+    internal static BodyMap BakeNow(in BodyRecipe recipe, int size, GenScratch scratch)
+    {
+        recipe.Check(nameof(recipe));
+        var input = new BodyInput(recipe);
+        BodyMap? map = null;
+        foreach (var stage in DefaultStages())
+        {
+            var made = new BodyStageGenerator(stage).Generate(
+                new BodyStageRecipe { Work = stage.For(input), Size = size, BeforeKey = 0, CoarserKey = 0, Before = map }, new GenContext(scratch));
+            map = map is null ? made : map.Overlay(made);
+        }
+
+        return map!;
+    }
+
     /// <summary>Asks for a body. Returns at once; its maps arrive in <see cref="Integrate"/>.</summary>
     /// <param name="recipe">What to make it from.</param>
     /// <param name="priority">Higher runs sooner, among bodies only.</param>
-    /// <exception cref="ArgumentOutOfRangeException">A radius outside <see cref="BodyRecipe.MinRadius"/> to
-    /// <see cref="BodyRecipe.MaxRadius"/>, or a priority that isn't a finite number.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A value of the Recipe outside the range its docs give, or a priority that
+    /// isn't a finite number.</exception>
     /// <exception cref="ObjectDisposedException">The bakes are disposed.</exception>
     public BodyBake Request(in BodyRecipe recipe, float priority = 0)
     {

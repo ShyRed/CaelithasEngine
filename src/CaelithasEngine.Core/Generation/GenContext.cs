@@ -4,7 +4,8 @@ using CaelithasEngine.Core.Assets;
 
 namespace CaelithasEngine.Core.Generation;
 
-/// <summary>What one Generator call may use besides its Recipe: cancellation and scratch memory within a budget.</summary>
+/// <summary>What one Generator call may use besides its Recipe: cancellation, scratch memory within a budget, and working
+/// memory that all threads of the run share.</summary>
 /// <remarks>
 /// It carries no clock, no random source and no global state, so it cannot change the output (ADR 0006). A
 /// cancelled call stops at its next <see cref="ThrowIfCancelled"/>, at a stage boundary, and publishes nothing.
@@ -14,9 +15,10 @@ namespace CaelithasEngine.Core.Generation;
 public readonly struct GenContext(GenScratch scratch, CancellationToken cancellation = default)
 {
     private readonly TeamRun? _team;
+    private readonly GenWorkingMemory? _memory;
 
-    internal GenContext(GenScratch scratch, TeamRun? team, CancellationToken cancellation)
-        : this(scratch, cancellation) => _team = team;
+    internal GenContext(GenScratch scratch, TeamRun? team, GenWorkingMemory memory, CancellationToken cancellation)
+        : this(scratch, cancellation) => (_team, _memory) = (team, memory);
 
     /// <summary>Scratch memory for this call; its size is the call's memory budget.</summary>
     public GenScratch Scratch { get; } = scratch ?? throw new ArgumentNullException(nameof(scratch));
@@ -27,6 +29,32 @@ public readonly struct GenContext(GenScratch scratch, CancellationToken cancella
     /// <summary>Stops the call if it was cancelled. Call it between stages.</summary>
     /// <exception cref="OperationCanceledException">The content is no longer needed.</exception>
     public void ThrowIfCancelled() => Cancellation.ThrowIfCancellationRequested();
+
+    /// <summary>Takes zeroed memory for <paramref name="count"/> values that a loop's body (<see cref="For"/>) can capture,
+    /// such as a large working array that all threads of the run write.</summary>
+    /// <remarks>
+    /// It goes back by itself when the run ends, also when that throws or is cancelled, and a later run gets it: so it never
+    /// belongs in the output, and using it afterwards throws. Read
+    /// <see cref="Memory{T}.Span"/> once a chunk, not once a value. Outside a <see cref="GenerationScheduler"/>'s threads, as in
+    /// a test or a tool, it is an array of its own. For small spans on the calling thread, <see cref="Scratch"/> is cheaper.
+    /// </remarks>
+    /// <typeparam name="T">A value without references.</typeparam>
+    /// <example>
+    /// <code>
+    /// var distance = context.Rent&lt;float&gt;(grid.Count);
+    /// context.For(grid.Count, 4096, (from, to) =>
+    /// {
+    ///     var values = distance.Span;
+    ///     for (var cell = from; cell &lt; to; cell++) { values[cell] = Measure(cell); }
+    /// });
+    /// </code>
+    /// </example>
+    public Memory<T> Rent<T>(int count)
+        where T : unmanaged
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(count);
+        return _memory is { } memory ? memory.Take<T>(count) : new T[count];
+    }
 
     /// <summary>Runs <paramref name="body"/> over 0 to <paramref name="count"/> in chunks, on as many threads as the pool can
     /// spare just now, this one among them.</summary>

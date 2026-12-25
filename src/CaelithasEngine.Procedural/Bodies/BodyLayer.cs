@@ -69,6 +69,9 @@ public sealed class BodyLayer<T> : BodyLayer
     /// <summary>All values, by cell.</summary>
     public ReadOnlySpan<T> Values => _values;
 
+    /// <summary>All values, for a loop's body, which can't capture a span.</summary>
+    public ReadOnlyMemory<T> Memory => _values;
+
     /// <summary>One cell's value.</summary>
     /// <exception cref="IndexOutOfRangeException">No such cell.</exception>
     public T this[int cell] => _values[cell];

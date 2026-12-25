@@ -48,11 +48,17 @@ Arrows that others already imply are left out. The dotted slices may be left out
 
 ## The laptop
 
-One laptop RTX 3070 (115 W) does everything, so its hold is the bottleneck. The long holds, in order: W0a (B) → W0b (B) → W1b (M) → W1c (M) → W2b (B) → W2c (B, C) → W2d (B) → W2e (M) → W2f (M) → W2g (B) → W2h (M) → W5b (B, C) → W5c (B, C) → W3b (B) → W5e (B, C) → W5f (C) → W7b (M) → W6a (M) → W7c (M) → W6b (C) → W6c (C) → W7d (M) → W8a (B) → W8b (M) → W9 (M) → W8c (M). Neighbours may swap. The stage slices W3a, W4a, W4b, W5a, W5d, W5g and W7a take one short hold each before they merge, for their stage time and, once W2f exists, its walk. W1a, W2a and W2i need none.
+One laptop RTX 3070 (115 W) does everything, so its hold is the bottleneck. The long holds, in order: W0a (B) → W0b (B) → W1b (M) → W1c (M) → W2b (B) → W2c (B, C) → W2d (B) → W2e (M) → W2f (M) → W2g (B) → W2h (M) → W5b (B, C) → W5c (B, C) → W3b (B) → W5e (B, C) → W5f (C) → W7b (M) → W6a (M) → W7c (M) → W6b (C) → W6c (C) → W7d (M) → W8a (B) → W8b (M) → W9 (M) → W8c (M). Neighbours may swap. The stage slices W3a, W4a, W4b, W5a, W5d, W5g and W7a need a short hold each, for their stage time and, once W2f exists, its walk; these are collected (below). W1a, W2a and W2i need none.
 
 A Bake at 256² and the full corpus are heavy jobs: neither runs beside another session's measured run. Sessions work at 64² and bake 256² at the end.
 
-**The desktop** stays off limits. The roadmap put the spike there; it runs on the laptop instead, and that machine decides everything: whether the coarse map and the regions are fast enough for play is a question for the slower one. A desktop number would only add how much a faster CPU gains, and goes to [#221](https://github.com/ShyRed/CaelithasEngine/issues/221).
+**The main machine** (with the RTX 5090) builds and tests, since 2026-12-25; before, it was off limits. A stage slice times its stage there in the Bench, with play's threads, and gives the number as that machine's. The laptop still decides whether a Bake is fast enough for play, as that is a question for the slower one: its timings wait for one collected visit, so a slice merges without its short hold.
+
+**The laptop still owes:**
+
+| Slice | What |
+| --- | --- |
+| W3a | The time of `body-plates` and `body-height` at 64² and 256² with play's threads (Bench, `BodyBake.Shape4` and `BodyBake.Threads4`) |
 
 ## How sessions run
 

@@ -30,8 +30,10 @@ public sealed class BodyMapTests
     {
         var grid = BodyGrid.Whole(size);
         var missing = 0;
+        var area = 0L;
         for (var cell = 0; cell < grid.Count; cell++)
         {
+            area += grid.Area(cell);
             Assert.Equal(cell, grid.CellAt(grid.Direction(cell)));
             Assert.Equal(cell, grid.BodyCell(cell));
             var seen = new HashSet<int>();
@@ -52,6 +54,7 @@ public sealed class BodyMapTests
         }
 
         Assert.Equal(24, missing); // three faces, eight corners
+        Assert.Equal(1, area / (4 * Math.PI * (1L << 40)), 1.0 / (size * size)); // the whole sphere
 
         // Windows at two cube corners, at an edge and inside a face have the whole body's neighbours in the same slots.
         var fine = BodyGrid.Whole(4 * Side);

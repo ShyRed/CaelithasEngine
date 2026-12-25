@@ -1,6 +1,6 @@
 # Planet Bake and Landforms
 
-Status: designed; built are the [Body Map](#body-map) (W2a) and [how stages run](#how-the-stages-run), with height from noise as the only stage (W2b). The Worlds phase builds the rest ([roadmap.md](roadmap.md)) · Package: `CaelithasEngine.Procedural` (headless, so a Dedicated Server runs it)
+Status: designed; built are the [Body Map](#body-map) (W2a), [how stages run](#how-the-stages-run) (W2b) and [plates](planet-plates.md) (W3a). The Worlds phase builds the rest ([roadmap.md](roadmap.md)) · Package: `CaelithasEngine.Procedural` (headless, so a Dedicated Server runs it)
 
 **A body is generated from its Recipe while the game runs.** That is the main path, and any Seed must work on it. Cooking one before the game ships is an optional shortcut, and nothing may depend on it. Waits, tiers, many bodies and body types: [planet-runtime.md](planet-runtime.md).
 
@@ -36,7 +36,7 @@ flowchart LR
 
 **Gameplay Output** (in the golden hashes): heights above the 5 m relief threshold, the Body Map, the River Network and lakes, Biome and Surface Class ids. **Visual Output** (a Look Revision, never in the hashes): relief under 5 m, GPU erosion detail, foam, wet shores. Visual detail never feeds heights, collision or the liquid.
 
-Each pass reads a layer's own hashed seed (`hash(seed, layer name)`), so changing the ocean fraction does not move the plates. Dependent layers still change by design: rivers follow height.
+Each pass reads a layer's own hashed seed (`hash(seed, layer name)`), so changing the ocean share does not move the plates. Dependent layers still change by design: rivers follow height.
 
 ## How the stages run
 
@@ -53,6 +53,7 @@ Each pass reads a layer's own hashed seed (`hash(seed, layer name)`), so changin
 | Layer | Resolution | Holds |
 | --- | --- | --- |
 | Height and drainage | 6 × 256² for the whole body (cells about 39 km on an Earth-size body); regions at about 10 km or finer | Height, flow direction, accumulation, lake ids |
+| Plates and uplift | 6 × 256² | The plate of each cell, and what belts raised ([planet-plates.md](planet-plates.md#stages-and-layers)) |
 | Climate | 6 × 256² | Annual temperature and precipitation, storm statistics ([climate-and-weather.md](climate-and-weather.md)) |
 | Biome | As height | Biome and Surface Class id |
 
@@ -65,14 +66,14 @@ Sizes per tier are in [planet-runtime.md](planet-runtime.md#many-bodies). Each s
 - A quadratic spline over 3 × 3 cells, smooth in value and slope, the same bits for every Node and region that share a point.
 - **At a cube face's edge** the rows of cells bend by up to 60°. The read bends its coordinate back within one cell of the edge. Nothing is blurred, so no stripe shows along an edge.
 - **At the eight cube corners** it is a mean of the cells around, within about two cells.
-- **What is placed by direction stands where the ground has it.** A river's course, a lake's shore or a Stamp and the ground read there agree within 0.03 cells everywhere, and within 0.12 cells near the eight corners: about 4 km on the coarse map and 1 km in a region at Earth size [calc]. So W2c, W5d and W5e need no correction, as long as they read through `BodyField` and take a cell's place from `BodyGrid.Direction`. Folding cells over an edge without the bend would be off by a quarter of a cell.
+- **What is placed by direction stands where the ground has it.** A river's course, a lake's shore or a Stamp and the ground read there agree within 0.03 cells everywhere, and within 0.12 cells near the eight corners: about 4 km on the coarse map and 1 km in a region at Earth size [calc]. So W2c, W5d and W5e need no correction, as long as they read through `BodyField` and take a cell's place from `BodyGrid.Direction`.
 - **It smooths.** A read at a cell's middle isn't the cell's own value, so what must hold exactly, such as a river's level, comes from its own record.
 
 ## Landforms
 
 A **Landform** is a named feature, such as a crater, a volcano, an orogen or a canyon. Its **Stamp** is a profile with finite support and a known height range, combined into the height by its operator ([planet-landforms.md](../research/planet-landforms.md) section 8).
 
-- **Tectonics (v1).** Voronoi plates by direction, each continental or oceanic, plus Stamps for hotspot chains and old orogens. The interface also allows stagnant lid and contraction, and a later Cortial-style simulation, without changing callers.
+- **Tectonics (v1).** One break-up of a first continent in closed form, on plates of very different size ([planet-plates.md](planet-plates.md)), plus Stamps for hotspot chains and old orogens. `TectonicStyle` leaves room for stagnant lid, contraction and a simulation without changing callers.
 - **Placement.** Each kind places from `hash(seed, kind, grid cell)`: presence, centre, size and age. Every Node and the Bake apply the same rule, so no state is shared and the order of work cannot matter.
 - **Order.** Stamps apply sorted by `(age, id)`. Each operator has a **Bounds rule** (a conservative height range from its support and amplitude), so `Bounds(node)` stays conservative with Stamps in it.
 - **Craters.** Above about 40 to 60 km on an Earth-size body they are rasterised into the Body Map before erosion, so drainage and lakes see them. Smaller ones are Stamps per Node. Erosion skips young Stamps.
@@ -131,6 +132,7 @@ Bars [A] on a laptop RTX 3070 (115 W), with the threads play has ([what a player
 - **Hand edits** are painted masks and splines in the Recipe, keyed by place, so a regeneration keeps them.
 - **Stored form:** a Recipe stores the sparse overlay, not the merged result. [ADR 0028](../adr/0028-persisted-recipes-carry-a-format.md)'s Format applies to body Recipes.
 - **Preview tier.** The Editor's Preview rebuilds the coarse map on a parameter change.
+- **Preview** draws a layer as a map: `body` with `layer`.
 - **Bake Debug Views:** Biome, temperature, precipitation, wind vectors, drainage, plates, crater age.
 - **Reference Sets.** NASA/JPL and other "any use" images may serve as references, with the source recorded and nothing committed. ESA images (CC BY-SA IGO) stay excluded ([research README](../research/README.md#reference-sets)). First sets: Moon craters; Earth rivers, lakes and waterfalls; cloud types; rain on surfaces and snow cover.
 
@@ -144,7 +146,7 @@ Bars [A] on a laptop RTX 3070 (115 W), with the threads play has ([what a player
 
 ## Open questions
 
-- How steep should ground be at 10 km cells? It depends on the cell size, and no source was found. W5b's Reference Set decides, and hardness with it ([#389](https://github.com/ShyRed/CaelithasEngine/issues/389)).
+- How steep should ground be at 10 km cells? W5b's Reference Set decides, and hardness with it ([#389](https://github.com/ShyRed/CaelithasEngine/issues/389)).
 - How many Stamp classes can `Bounds` carry before selection (about 5,000 `Bounds` per Frame) goes over budget?
 - Do glacial valleys and coastal shelves need their own pass, or do parametric terms near the snow line and sea level do?
 
