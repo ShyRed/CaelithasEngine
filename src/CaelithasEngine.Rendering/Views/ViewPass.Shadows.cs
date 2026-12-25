@@ -166,7 +166,7 @@ internal sealed unsafe partial class ViewPass
         for (var k = 0; k < drawn.Length; k++)
         {
             _cascadeOf[k] = drawn[k];
-            WriteGroupViews(_sun.ViewOf(drawn[k]), (views.Count + k) * groupCount);
+            WriteGroupViews(_sun.ViewOf(drawn[k]), (views.Count + k) * groupCount, _sun.Cached(drawn[k]) ? drawn[k] : -1);
         }
 
         _preparedCascades = drawn.Length;
@@ -366,6 +366,10 @@ internal sealed unsafe partial class ViewPass
 
     private static long Mix(long stamp, long value) => (stamp * 1_000_003) ^ value;
 
+    // Whether a MeshInstance or group, by the sphere it was last stamped with (none: it casts nothing), casts into what a
+    // cached cascade redraws this Frame.
+    private bool CastsInto(int cascade, (double3 Centre, double Radius) sphere) => sphere.Radius > 0 && _sun.Touches(cascade, sphere.Centre, sphere.Radius);
+
     // After the tables are built, in the cull pass: each drawn cached cascade's slices, the MeshInstances' and groups'
     // whose bounds reach what it redraws, copied after the base table from `from`; returns the table's new end.
     [HotPath]
@@ -387,8 +391,7 @@ internal sealed unsafe partial class ViewPass
             for (var slice = 0; slice < _scatterSlice; slice++)
             {
                 var index = (int)_slices[slice].Group;
-                var (centre, radius) = index < meshes.Count ? _instanceSpheres[index] : (groups[index - meshes.Count].ShadowCentre, groups[index - meshes.Count].ShadowRadius);
-                if (radius > 0 && _sun.Touches(cascade, centre, radius))
+                if (CastsInto(cascade, index < meshes.Count ? _instanceSpheres[index] : (groups[index - meshes.Count].ShadowCentre, groups[index - meshes.Count].ShadowRadius)))
                 {
                     _slices[end++] = _slices[slice];
                 }

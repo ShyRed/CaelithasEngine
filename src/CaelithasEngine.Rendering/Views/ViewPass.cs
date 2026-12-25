@@ -644,14 +644,21 @@ internal sealed unsafe partial class ViewPass : IDisposable
         _windTime = new float4((float)(wrapped < 0 ? wrapped + FoliageWind.Period : wrapped), (float)focal, _content.ParallaxSteps, 1);
     }
 
-    // Every MeshInstance's and group's transform relative to a camera, a View's or a shadow cascade's, from first on.
+    // Every MeshInstance's and group's transform relative to a camera, a View's or a shadow cascade's, from first on. For a
+    // cached cascade only of those that cast into what it redraws, whose slices are all its cull reads (PrepareCascadeSlices):
+    // the others' keep what an earlier Frame left there. All 2,600 of the sample's forest took 0.3 ms a cascade.
     [HotPath]
-    private void WriteGroupViews(in CameraView camera, int first)
+    private void WriteGroupViews(in CameraView camera, int first, int cached = -1)
     {
         var meshes = _content.Meshes;
         var groups = _content.Groups;
         for (var i = 0; i < meshes.Count; i++)
         {
+            if (cached >= 0 && !CastsInto(cached, _instanceSpheres[i]))
+            {
+                continue;
+            }
+
             var instance = meshes[i];
             var position = instance.Position;
             var relative = camera.Relative(_content.ToCamera(position.Frame, camera.Frame), position.Offset, instance.Rotation, instance.Scale);
@@ -660,6 +667,11 @@ internal sealed unsafe partial class ViewPass : IDisposable
 
         for (var g = 0; g < groups.Count; g++)
         {
+            if (cached >= 0 && !CastsInto(cached, (groups[g].ShadowCentre, groups[g].ShadowRadius)))
+            {
+                continue;
+            }
+
             var origin = groups[g].Origin;
             var relative = camera.Relative(_content.ToCamera(origin.Frame, camera.Frame), origin.Offset, doubleQuat.Identity, 1);
             _groupViews[first + meshes.Count + g] = new GroupView(relative, 1, groups[g].Arrival);

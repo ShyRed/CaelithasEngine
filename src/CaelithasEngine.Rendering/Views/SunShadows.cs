@@ -579,11 +579,12 @@ internal sealed class SunShadows
         var cascades = _settings.Cascades;
         var size = _settings.Size;
         var firstCached = _settings.FirstCached;
-        if (cascades > firstCached)
+        if (cascades > firstCached && _building < 0)
         {
-            // One cached cascade a Frame takes its band, in turn, so each comes round every RefreshFrames of its Frames.
+            // One cached cascade a Frame takes its band, in turn, so each comes round every RefreshFrames of its Frames. None
+            // while a next version draws: the sun's step redraws every one of them anyway.
             var c = firstCached + (_nextRefresh++ % (cascades - firstCached));
-            if (!_full[c] && !_frozen[c] && _cascades[c].Drawn && c != _building)
+            if (!_full[c] && !_frozen[c] && _cascades[c].Drawn)
             {
                 var rows = Math.Max(1, (size + RefreshFrames - 1) / RefreshFrames);
                 var box = _cascades[c].Box(size);
