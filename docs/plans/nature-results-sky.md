@@ -68,7 +68,7 @@ What the nature foundation's cloud and sky sessions built and measured, from N10
 
 ## The exposure
 
-**Built** ([#248](https://github.com/ShyRed/CaelithasEngine/issues/248), [exposure.md](../design/exposure.md#metering), research [nature-exposure-metering.md](../research/nature-exposure-metering.md#6-what-was-built)): the meter takes the 10th to 90th percentile instead of the 60th to 95th, counts a sky pixel a tenth, and `AutoExposure.Landscape` keeps a forest up to 1.5 stops under grey. It was not the light: a cloud's shadow lies over every stop at sunrise + 150 min, and the band exposed for the clouds behind it.
+**Built** ([#248](https://github.com/ShyRed/CaelithasEngine/issues/248), [exposure.md](../design/exposure.md#metering), research [nature-exposure-metering.md](../research/nature-exposure-metering.md#6-what-was-built)): the meter takes the 10th to 90th percentile instead of the 60th to 95th, counts a sky pixel a tenth, and `AutoExposure.Landscape` keeps a forest up to 1.5 stops under grey, which the maintainer chose over 1 and 0.5 ("Yes with A", 2026-12-25). It was not the light: a cloud's shadow lies over every stop at sunrise + 150 min, and the band exposed for the clouds behind it.
 
 Settled EV100, sunrise + 150 min unless named (lower is brighter):
 
@@ -85,4 +85,4 @@ Settled EV100, sunrise + 150 min unless named (lower is brighter):
 - Walking from the meadow into the forest, the exposure falls from 11.6 to 9.5 with no swing back above 0.2 EV. A full turn at the edge moves it between 12.1 and 13.3; looking straight up at the sky moves it 2 to 2.5 EV, smoothly.
 - The `exposure` pass at the meadow, p50 / p95 in two rounds, before → after: 0.020 / 0.033 and 0.028 / 0.038 ms → 0.024 / 0.042 and 0.023 / 0.042 ms on the RTX 5090 at High; 0.491 / 0.496 → 0.493 / 0.497 ms in both rounds on the integrated GPU at Low. So reading the depth costs 0.002 ms on the integrated GPU; on the RTX 5090 the p50 stays within what launches differ by, and the p95 is 0.004 to 0.009 ms higher.
 
-**Left:** in a cloud's shadow the forest is flat, as only the sun gives it flecks; Anime's sunlit clouds stand near white ([#447](https://github.com/ShyRed/CaelithasEngine/issues/447)); the approval stops stand in that shadow by chance ([#446](https://github.com/ShyRed/CaelithasEngine/issues/446)).
+**Left:** in a cloud's shadow the forest is flat, as only the sun gives it flecks; Anime's sunlit clouds stand near white ([#447](https://github.com/ShyRed/CaelithasEngine/issues/447)); the approval stops stand in that shadow by chance, and sunlit ones beside them are N11's to decide ([#446](https://github.com/ShyRed/CaelithasEngine/issues/446)); the early morning (sunrise + 45 min) is brighter but has lost its sun star and mood ([#451](https://github.com/ShyRed/CaelithasEngine/issues/451)).
