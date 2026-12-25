@@ -80,7 +80,8 @@ struct Sky
 // Positions are in the View's local axes (atmosphere->localX/Y/Z: z up), relative to its camera, in metres.
 struct CloudView
 {
-    float4 last0;           // rows of the turn from this Frame's local axes into the last Frame's view axes
+    float4 last0;           // rows of the turn from this Frame's local axes into the last Frame's view axes; the flat layer's
+                            // take a Scene Target pixel (x, y, 1) to where its clouds were last Frame, times z
     float4 last1;
     float4 last2;
     float4 lastProjection;  // x = f / aspect, y = f of the last Frame; z: 1 while the history holds this View; w: 1 to trace every pixel
@@ -95,8 +96,11 @@ struct CloudView
     int4 area;              // the View's area of the cloud buffer, inside its tile: offset xy, size zw, in buffer pixels
     int4 scene;             // the View's area of the Scene Target the buffer follows: offset xy, size zw, in pixels
     int4 tile;              // xy: where the View's tile starts in the cloud images (each View has its own, down them);
-                            // z: 1 to trace the pixels a slow turn uncovers, 0 on a fast one; w: 1 while the camera
-                            // turns or moves, when the history is clamped to the Frame's traced pixels
+                            // z: 1 to trace the pixels a slow turn uncovers, 0 on a fast one, for the
+                            // flat layer its blocks' side in pixels, 2 on a turn, else 4; w: 1 while the camera turns or moves, when the history is clamped to the Frame's traced pixels
+    float4 flat;            // the flat layer's (clouds-flat.slang), 0 without it: x: its tallest top's altitude, metres; y: the
+                            // angle a buffer pixel spans, radians; z: the field's side in texels; w: 1 plus the
+                            // visits so far, 0 to 1023, which move the rays in their pixels and the march's steps
 };
 
 [[vk::push_constant]] cbuffer Push
@@ -131,8 +135,8 @@ struct CloudView
 [[vk::binding(1, 1)]] Sampler2D<float> cloudsDistance;  // the transmittance-weighted distance to the clouds, metres
 
 // Where the Scene Target's pixel falls in the cloud buffer, in buffer pixels: buffer pixel q covers Scene Target pixels
-// 3q to 3q + 2, its centre at 3q + 1.5. Clamped into the View's area, lo to hi (texel centres), so no tap reads the
-// next View's tile.
+// 3q to 3q + 2, its centre at 3q + 1.5; the flat layer's 2q and 2q + 1. Clamped into the View's area, lo to hi
+// (texel centres), so no tap reads the next View's tile.
 float2 cloudsPoint(CloudView c, float2 pixel, out float2 lo, out float2 hi)
 {
     lo = float2(c.area.xy) + 0.5;
@@ -173,6 +177,12 @@ float4 cloudsSharpAt(float2 pixel, out float distance)
     {
         distance = 0.0;
         return float4(0.0, 0.0, 0.0, 1.0);
+    }
+
+    if (c.flat.w > 0.0)
+    {
+        // The flat layer's buffer holds outlines blended over its visits, which one tap magnifies without steps.
+        return cloudsAt(pixel, distance);
     }
 
     uint width;
@@ -295,6 +305,21 @@ float3 viewToLocal(float3 v)
     Atmosphere a = *atmosphere;
     float3 frame = (v.x * a.view0.xyz) + (v.y * a.view1.xyz) + (v.z * a.view2.xyz);
     return float3(dot(frame, a.localX.xyz), dot(frame, a.localY.xyz), dot(frame, a.localZ.xyz));
+}
+
+// The Aerial Perspective from the camera to a distance along the View's ray through uv: in-scattered light, pre-exposed,
+// and the mean transmittance.
+float4 aerialAt(float2 uv, float distance)
+{
+    float w = sqrt(distance / AerialDistance);
+    float first = 0.5 / AerialSlices;
+    // Linear in distance, as the light a short path adds is: the first slice's centre is 128 km / 32² / 4 = 31 m.
+    float fade = saturate(distance / (AerialDistance * first * first));
+    float3 froxel = float3((view + clamp(uv.x, first, 1.0 - first)) / MaxViews, uv.y, max(w, first));
+    float4 aerial = aerialTable.SampleLevel(froxel, 0);
+
+    // Nearer than the first slice's centre, fade from clear air at the camera to that slice's value.
+    return float4(aerial.rgb * fade, 1.0 - ((1.0 - aerial.a) * fade));
 }
 
 bool coveredByLaterView(float2 pixel)

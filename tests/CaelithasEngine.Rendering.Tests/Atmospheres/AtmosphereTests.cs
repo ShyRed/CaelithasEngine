@@ -302,13 +302,18 @@ public sealed unsafe class AtmosphereTests : IDisposable
     // The clouds cover the share of the sky their Recipe asks for, seen from below: a View looking straight up, its
     // history restarted at each of 16 places on a 4 x 4 grid across one weather tile (every cloud pixel traced), the
     // share of the cloud buffer at transmittance under one half, averaged. Flat clouds (Type 0), so their sides add little.
-    // N10c tuned the coverage's widening on this Seed at 0.3 and 0.6, so 0.85 is the coverage it was not tuned on.
-    [Fact]
-    public void Clouds_cover_the_share_of_the_sky_their_Recipe_asks_for_and_a_Frame_allocates_nothing()
+    // N10c tuned the coverage's widening on this Seed at 0.3 and 0.6, so 0.85 is the coverage it was not tuned on. The
+    // flat layer (#266) holds to the same. Turning the other layer on and back leaves the clouds as they were, so neither
+    // draws from what the other left.
+    [Theory]
+    [InlineData(CloudQuality.High)]
+    [InlineData(CloudQuality.Flat)]
+    public void Clouds_cover_the_share_of_the_sky_their_Recipe_asks_for_and_a_Frame_allocates_nothing(CloudQuality quality)
     {
         using var folder = new TemporaryFolder();
         using var host = Start(nameof(AtmosphereTests) + " clouds", folder, new int2(64, 64));
         var renderer = host.Game.Rendering;
+        renderer.Settings = renderer.Settings with { Clouds = quality };
         var earth = AtmosphereDesc.Earth;
         var frames = new ReferenceFrames();
         var galaxy = frames.Add(FrameKind.Galaxy, frames.Root, FramePlacement.InSector(default, default));
@@ -319,6 +324,7 @@ public sealed unsafe class AtmosphereTests : IDisposable
         renderer.Light = new DirectionalLight(zone, new double3(0.5, 0.8, 0.3), new float3(1), 0.05f);
         var camera = new Camera { Orientation = Rotation.About(double3.UnitX, Math.PI / 2), VerticalFieldOfView = Math.PI / 2, Position = new UniversePosition(zone, new double3(0, 2, 0)) };
         renderer.AddView(camera, ViewArea.Full);
+        renderer.AtmospherePass!.FlatFieldSide = FlatFieldSide;
         using var readback = new CloudReadback(renderer);
 
         var shares = new List<string>();
@@ -336,6 +342,12 @@ public sealed unsafe class AtmosphereTests : IDisposable
             shares.Add($"{coverage:F1} -> {share:F3}");
             if (coverage == 0.6)
             {
+                var here = readback.CloudyShare(host);
+                renderer.Settings = renderer.Settings with { Clouds = quality == CloudQuality.High ? CloudQuality.Flat : CloudQuality.High };
+                Assert.InRange(readback.CloudyShare(host), 0.01, 1);
+                renderer.Settings = renderer.Settings with { Clouds = quality };
+                Assert.Equal(here, readback.CloudyShare(host), 2);
+
                 // An inset over the View, its camera looking at the ground, leaves the View's clouds as they were: each
                 // View traces into a tile of its own. Both reads trace every pixel through its centre with a fixed
                 // jitter, so they hold no history and only the inset differs: a still camera's history keeps blending.
@@ -362,7 +374,7 @@ public sealed unsafe class AtmosphereTests : IDisposable
             }
         }
 
-        TestContext.Current.TestOutputHelper?.WriteLine("coverage -> cloudy share: " + string.Join(", ", shares));
+        TestContext.Current.TestOutputHelper?.WriteLine($"{quality}: coverage -> cloudy share: " + string.Join(", ", shares));
         Allocations.AssertNone(host.Client.RunFrame, runs: 20);
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
     }
@@ -379,17 +391,21 @@ public sealed unsafe class AtmosphereTests : IDisposable
     // coverage 0), a sun-facing wall is lit as with no clouds, within 5%, and a block's shadow on it shows; hidden behind
     // full cover, the wall takes no direct light, so the block's shadow is gone, within 5% (the coverage dimming this
     // replaced kept a quarter of the direct light there). A small map keeps lavapipe's full traces short, and a
-    // Recipe's change traces it afresh, so each capture settles one Frame.
-    [Fact]
-    public void Clouds_shade_the_share_of_the_ground_they_cover_their_shadows_travel_with_the_wind_and_a_low_sun_shows_with_its_disc()
+    // Recipe's change traces it afresh, so each capture settles one Frame. The flat layer (#266) holds to the same, its
+    // map's texels four times as wide.
+    [Theory]
+    [InlineData(CloudQuality.High)]
+    [InlineData(CloudQuality.Flat)]
+    public void Clouds_shade_the_share_of_the_ground_they_cover_their_shadows_travel_with_the_wind_and_a_low_sun_shows_with_its_disc(CloudQuality quality)
     {
         using var folder = new TemporaryFolder();
         var size = new int2(64, 64);
         using var host = Start(nameof(AtmosphereTests) + " cloud shadows", folder, size);
         var renderer = host.Game.Rendering;
-        renderer.Settings = renderer.Settings with { AmbientOcclusion = OcclusionQuality.Off };
+        renderer.Settings = renderer.Settings with { AmbientOcclusion = OcclusionQuality.Off, Clouds = quality };
         var (zone, atmosphere) = EarthZone(renderer, AtmosphereDesc.Earth);
         renderer.AtmospherePass!.CloudShadowTexels = 128;
+        renderer.AtmospherePass.FlatFieldSide = FlatFieldSide;
         renderer.Light = new DirectionalLight(zone, new double3(0.25, 0.94, 0.2), new float3(1), 0.05f);
         renderer.Exposure = new Exposure(12);
         var (vertices, indices) = ViewTests.Cube();
@@ -465,7 +481,7 @@ public sealed unsafe class AtmosphereTests : IDisposable
         var traced = Luminances();
         var bands = banded.Zip(traced, (a, b) => Math.Abs(a - b)).Sum() / traced.Sum();
         TestContext.Current.TestOutputHelper?.WriteLine(
-            $"shaded share {share:P1}, median shade {depth:F3} of the sunlit, after the wind {shift:F3} four pixels downwind and {Moved(0):F3} in place, "
+            $"{quality}: shaded share {share:P1}, median shade {depth:F3} of the sunlit, after the wind {shift:F3} four pixels downwind and {Moved(0):F3} in place, "
             + $"a moved window's bands {bands:P2} from a fresh trace");
         Assert.True(Math.Abs(share - 0.3) <= 0.1, $"Coverage 0.3 shades {share:P1} of the ground.");
         Assert.InRange(depth, 0.08, 0.35);
@@ -1073,6 +1089,9 @@ public sealed unsafe class AtmosphereTests : IDisposable
     private string ValidationErrors => string.Join('\n', _log.Entries.Where(e => e.Level == LogLevel.Error).Select(e => e.Message));
 
     public void Dispose() => _log.Dispose();
+
+    // The flat cloud layer's field in tests: 75 m a texel, a sixteenth of the texels, so lavapipe's bakes stay short.
+    private const int FlatFieldSide = 512;
 
     private TestHost Start(string title, TemporaryFolder folder, int2 size) => TestHost.Start(builder => builder
         .ConfigureLogging(logging => logging.AddProvider(_log))

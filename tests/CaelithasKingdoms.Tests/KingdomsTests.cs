@@ -52,25 +52,25 @@ public sealed class KingdomsTests
     }
 
     // The Quality table (N4a, docs/design/sample-game.md): each Graphics Quality, read from the settings file, sets
-    // the budget research's Render Scale, the Shadow Quality, grass reach and GTAO, and leaves the sharpness to the
+    // the budget research's Render Scale, the Shadow Quality, grass reach, GTAO and the clouds, and leaves the sharpness to the
     // Render Scale's own rule; the file's own values win.
     [Theory]
-    [InlineData("""{ "Quality": "Lavapipe" }""", false, 1f, null, ShadowQuality.Minimal, ScatterQuality.Low, OcclusionQuality.Low)]
-    [InlineData("""{ "Quality": "Low" }""", true, 0.5f, null, ShadowQuality.Low, ScatterQuality.Low, OcclusionQuality.Off)]
-    [InlineData("""{ "Quality": "Medium" }""", true, 0.67f, null, ShadowQuality.Medium, ScatterQuality.Medium, OcclusionQuality.Medium)]
-    [InlineData("""{ }""", true, 0.67f, null, ShadowQuality.High, ScatterQuality.High, OcclusionQuality.High)]
-    [InlineData("""{ "Quality": "Ultra" }""", true, 1f, null, ShadowQuality.High, ScatterQuality.Ultra, OcclusionQuality.High)]
-    [InlineData("""{ "Quality": "High", "RenderScale": 0.2, "Sharpness": 0.1, "TemporalAa": false }""", false, 0.5f, 0.1f, ShadowQuality.High, ScatterQuality.High, OcclusionQuality.High)]
+    [InlineData("""{ "Quality": "Lavapipe" }""", false, 1f, null, ShadowQuality.Minimal, ScatterQuality.Low, OcclusionQuality.Low, CloudQuality.Off)]
+    [InlineData("""{ "Quality": "Low" }""", true, 0.5f, null, ShadowQuality.Low, ScatterQuality.Low, OcclusionQuality.Off, CloudQuality.Flat)]
+    [InlineData("""{ "Quality": "Medium" }""", true, 0.67f, null, ShadowQuality.Medium, ScatterQuality.Medium, OcclusionQuality.Medium, CloudQuality.Flat)]
+    [InlineData("""{ }""", true, 0.67f, null, ShadowQuality.High, ScatterQuality.High, OcclusionQuality.High, CloudQuality.High)]
+    [InlineData("""{ "Quality": "Ultra" }""", true, 1f, null, ShadowQuality.High, ScatterQuality.Ultra, OcclusionQuality.High, CloudQuality.High)]
+    [InlineData("""{ "Quality": "High", "RenderScale": 0.2, "Sharpness": 0.1, "TemporalAa": false }""", false, 0.5f, 0.1f, ShadowQuality.High, ScatterQuality.High, OcclusionQuality.High, CloudQuality.High)]
     public void Each_Graphics_Quality_sets_its_row_of_the_Quality_table(
-        string json, bool taa, float scale, float? sharpness, ShadowQuality shadows, ScatterQuality grass, OcclusionQuality occlusion)
+        string json, bool taa, float scale, float? sharpness, ShadowQuality shadows, ScatterQuality grass, OcclusionQuality occlusion, CloudQuality clouds)
     {
         var graphics = System.Text.Json.JsonSerializer.Deserialize(json, CaelithasKingdoms.Game.KingdomsGraphicsJson.Default.KingdomsGraphics)!;
         var settings = CaelithasKingdoms.Game.QualityLevel.Of(graphics).Apply(new RenderingSettings());
         var low = graphics.Quality == CaelithasKingdoms.Game.GraphicsQuality.Low;
         Assert.Equal((low ? TerrainGrid.Half : TerrainGrid.Full, low, low ? 1f : 0f), (settings.TerrainGrid, settings.PlainImpostors, settings.FarDetailBias));
         Assert.Equal(
-            (taa, scale, sharpness, shadows, grass, occlusion),
-            (settings.TemporalAa, settings.RenderScale, settings.Sharpness, settings.Shadows, settings.Scatter, settings.AmbientOcclusion));
+            (taa, scale, sharpness, shadows, grass, occlusion, clouds),
+            (settings.TemporalAa, settings.RenderScale, settings.Sharpness, settings.Shadows, settings.Scatter, settings.AmbientOcclusion, settings.Clouds));
     }
 
     // A measuring segment (--measure-segment) sets what the settings file would, by the file's names: KingdomsGraphics'

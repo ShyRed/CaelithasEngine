@@ -16,6 +16,7 @@
 // Units: metres; luminance pre-exposed, as the sky's.
 
 #include "atmosphere-common.slang"
+#include "clouds-common.slang"
 
 [[vk::binding(5, 1)]] Sampler3D<float> shapeTable;      // linear, repeat
 [[vk::binding(6, 1)]] Sampler3D<float> detailTable;     // linear, repeat
@@ -51,26 +52,20 @@ struct ShadowJob
 
 [[vk::binding(16, 1)]] StructuredBuffer<ShadowJob> shadowJobs;
 
+// The flat layer's field, its columns over one weather tile: trilinear, repeat; and its mip 0, which flatMain writes.
+[[vk::binding(18, 1)]] Sampler2D<float4> flatTable;
+[[vk::binding(19, 1)]] [format("rgba8")] RWTexture2D<float4> flatOut;
+
+#include "clouds-flat.slang"
+
+
 static const float ShapeTile = 4800.0;      // metres per repeat of the 128³ shape volume
-static const float DetailTile = 400.0;      // of the 32³ detail volume
-static const float WeatherTile = 38400.0;   // of the 256² weather noise: a multiple of both, the noise origin's wrap
-static const float FadeStart = 30000.0;     // clouds fade out between these distances, where the march is coarse and
-static const float FadeEnd = 60000.0;       // the Aerial Perspective hides them
 static const uint MostSteps = 64;           // at the horizon
 static const uint FewestSteps = 24;         // at the zenith
 static const float Opaque = 0.02;           // the march stops below this transmittance
-static const float Erosion = 0.5;           // how deep the detail volume erodes a cloud's edge (Schneider 2015: 0.2 to 0.5)
-static const float Core = 3.0;              // density scale: the shape's remap peaks near a third
 static const float FineStep = 50.0;         // metres between samples inside a cloud
 static const uint EmptyRun = 6;             // clear fine samples before the march steps coarsely again
 static const uint MostIterations = 160;     // samples a ray may take, coarse and fine
-static const float ForwardG = 0.8;
-static const float BackG = -0.3;
-static const float ForwardShare = 0.7;
-static const uint Octaves = 4;              // multiple scattering (Hillaire 2016): each octave scales the extinction
-static const float OctaveExtinction = 0.25; // by a, the light by b and the phase's g by c, a <= b; without them the
-static const float OctaveLight = 0.75;      // inside of a cumulus goes black, where the real one is lit by its many
-static const float OctavePhase = 0.5;       // orders of scattering
 
 // The cauliflower (docs/research/nature-cumulus-cauliflower.md, #249).
 static const float MaskBelow = 0.05;        // the weather patch's mask grades from 1 - coverage - MaskBelow ...
@@ -78,8 +73,6 @@ static const float MaskAbove = 0.35;        // ... to 1 - coverage + MaskAbove, 
 static const float ProfileCap = 0.85;       // the most of the shape the profile keeps below overcast: at 1 clouds were boxes
 static const float CoverageWidening = 1.3;  // widens the threshold where the coverage is partial; tuned to the Gpu coverage test
 static const float VerticalStretch = 2.0;   // how much faster the shape varies with height than across
-static const float Shaper = 0.4;            // the eroded density's power above the wisp band, for a thin dense skin (Nubis³)
-static const float FoldShare = 0.5;         // how much of the billowy erosion is the folded detail (Nubis³'s ridge fold)
 
 static const uint Bayer[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
 
@@ -142,39 +135,6 @@ float remap(float v, float low, float high, float toLow, float toHigh)
     return toLow + (saturate((v - low) / max(high - low, 1e-5)) * (toHigh - toLow));
 }
 
-// Where a ray from the View's altitude h, zenith cosine mu, meets the sphere at altitude alt: the near root in x and
-// the far one in y, both -1 when it misses. In altitude form, as atmosphere.slang, for float radii.
-float2 shellHits(float h, float mu, float alt)
-{
-    float r = ground() + h;
-    float b = r * mu;
-    float c = (h - alt) * ((2.0 * ground()) + h + alt);
-    float discriminant = (b * b) - c;
-    if (discriminant < 0.0)
-    {
-        return float2(-1.0);
-    }
-
-    float s = sqrt(discriminant);
-    return float2(-b - s, -b + s);
-}
-
-// The stretch of the ray inside the layer: start in x, end in y; x >= y for none.
-float2 layerSpan(CloudView c, float3 direction)
-{
-    // Selects, not early returns: llvmpipe crashed on this shader with divergent returns before the march (#250).
-    float h = atmosphere->radii.z;
-    float mu = direction.z;
-    float2 lower = shellHits(h, mu, c.layer.x);
-    float2 upper = shellHits(h, mu, c.layer.y);
-    bool below = h < c.layer.x;
-    bool inside = !below && h <= c.layer.y;
-    bool missed = below ? distanceToGround(h, mu) >= 0.0 : (!inside && upper.x < 0.0);
-    float start = below ? lower.y : (inside ? 0.0 : upper.x);
-    float end = below ? upper.y : (lower.x > 0.0 ? lower.x : upper.y);
-    return missed ? float2(1.0, 0.0) : float2(start, min(end, FadeEnd));
-}
-
 // Where the ray meets the layer's middle altitude, within its span: the distance a clear pixel reprojects at, so the
 // wind carries clouds into it.
 float middleDistance(CloudView c, float3 direction, float2 span)
@@ -182,16 +142,6 @@ float middleDistance(CloudView c, float3 direction, float2 span)
     float2 hits = shellHits(atmosphere->radii.z, direction.z, 0.5 * (c.layer.x + c.layer.y));
     float t = hits.y > 0.0 ? (hits.x > 0.0 ? hits.x : hits.y) : span.x;
     return clamp(t, span.x, span.y);
-}
-
-// The altitude a distance t along the ray, and its radius.
-float altitudeAlong(float mu, float t, out float radius)
-{
-    float h = atmosphere->radii.z;
-    float r = ground() + h;
-    float grown = t * (t + (2.0 * r * mu));
-    radius = sqrt(max(0.0, (r * r) + grown));
-    return ((h * ((2.0 * ground()) + h)) + grown) / (radius + ground());
 }
 
 // The base density at noise point n (the noise's two horizontal axes in metres, then the altitude) of a layer
@@ -267,18 +217,6 @@ float coarseDensity(CloudView c, float3 p, float alt)
     return saturate(baseDensity(c, p, alt, n, y) * Core);
 }
 
-float henyeyGreenstein(float g, float cosTheta)
-{
-    float g2 = g * g;
-    float denominator = 1.0 + g2 - (2.0 * g * cosTheta);
-    return (1.0 - g2) / (4.0 * Pi * denominator * sqrt(denominator));
-}
-
-float phase(float cosTheta, float scale)
-{
-    return lerp(henyeyGreenstein(BackG * scale, cosTheta), henyeyGreenstein(ForwardG * scale, cosTheta), ForwardShare);
-}
-
 // The optical depth towards the sun from p: six cone samples, the first 10 m out so a billow shades its neighbour, then
 // one far one (Schneider 2015), without erosion.
 float sunDepth(CloudView c, float3 p, float3 sun, float mu, float t)
@@ -299,25 +237,11 @@ float sunDepth(CloudView c, float3 p, float3 sun, float mu, float t)
     return depth;
 }
 
-// Interleaved gradient noise (Jimenez 2014), stepped by the Frame counter.
-float gradientNoiseAt(float2 pixel, float frame)
-{
-    float2 at = pixel + (5.588238 * frame);
-    return frac(52.9829189 * frac((0.06711056 * at.x) + (0.00583715 * at.y)));
-}
-
-// A ray's clouds, faded out for an eye high above the layer (CloudRecord.Medium.W), where the march ends short of it.
-float4 seenFromHigh(CloudView c, float4 cloud)
-{
-    // Whole to the bit where it does not fade.
-    return c.medium.w >= 1.0 ? cloud : float4(cloud.rgb * c.medium.w, lerp(1.0, cloud.a, c.medium.w));
-}
-
 // One ray through the layer: pre-exposed luminance and transmittance, and the transmittance-weighted distance (the
 // layer's entry where it is clear, 0 where the ray misses the layer).
 float4 trace(CloudView c, float3 direction, float jitter, out float distance)
 {
-    float2 span = layerSpan(c, direction);
+    float2 span = layerSpan(c.layer.x, c.layer.y, direction);
     distance = span.x < span.y ? middleDistance(c, direction, span) : 0.0;
     // No early return on an empty span: the march runs no step there, and llvmpipe crashed on the return (#250).
 
@@ -528,7 +452,7 @@ void reprojectMain(uint3 id : SV_DispatchThreadID)
     // The clouds' point along this pixel's ray: at the block's traced distance where it found cloud, else where the
     // ray enters the layer. No layer, no clouds.
     float3 direction = rayOf(c, q);
-    float2 span = layerSpan(c, direction);
+    float2 span = layerSpan(c.layer.x, c.layer.y, direction);
     if (span.x >= span.y)
     {
         cloudsOut[q] = float4(0.0, 0.0, 0.0, 1.0);
@@ -621,7 +545,10 @@ void sunMain(uint3 id : SV_DispatchThreadID)
     if (c.medium.w > 0.0)
     {
         float distance;
-        through = trace(c, sunAt(atmosphere->sun.x), 0.5, distance).a;
+        // The flat layer's own, so the glare goes where the drawn cloud covers the disc.
+        through = c.flat.w > 0.0
+            ? flatClouds(c, sunAt(atmosphere->sun.x), 0.0, 0.5, FadeEnd, false, distance).a
+            : trace(c, sunAt(atmosphere->sun.x), 0.5, distance).a;
     }
 
     sunThroughOut[view] = through;
@@ -712,6 +639,228 @@ void shadowMain(uint3 id : SV_DispatchThreadID)
     }
 }
 
+static const uint FlatSlices = 40;          // heights of a column flatMain reads
+static const float FlatSolid = 0.03;        // the density before erosion a column's cloud starts and ends at
+static const float FlatNone = 0.02;         // both heights of a clear column: near the base, so a cloud's rim tapers to it
+static const float FlatFuller = 1.25;       // the march's few steps miss lobes that the volumetric one meets: tuned to the Gpu coverage test
+static const float FlatWarp = 260.0;        // metres a rim is pushed about at most, so outlines are ragged, not the density's curves
+static const float FlatWarpTile = 960.0;    // over this many metres a repeat of the detail volume: the weather tile is a multiple
+static const float FlatBase = 0.35;         // how much of the noise in a cloud's bottom it keeps: bases are flat
+
+// The flat layer's field (clouds-flat.slang), when the Seed's noise volumes or the Recipe change: per texel of one weather
+// tile, the heights between which the volumetric layer's column there holds cloud, and its densest point, before the
+// detail volume's erosion, which the draw cuts itself. So the flat clouds stand where the volumetric ones do. The skin
+// lies between two slices where the density crosses FlatSolid, so tops do not step by a slice. The detail volume, at a few
+// times its size, pushes whole columns about: varied with height, a ray up through a rim would meet the outermost lobe of
+// many, and the outline would be smooth again. The mips follow by blits
+// (AtmospherePass.BakeFlatField).
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void flatMain(uint3 id : SV_DispatchThreadID)
+{
+    CloudView c = clouds[view];
+    float2 at = (float2(id.xy) + 0.5) * (WeatherTile / c.flat.z);
+    float2 push = float2(detailTable.SampleLevel(float3(at / FlatWarpTile, 0.13), 0), detailTable.SampleLevel(float3(at / FlatWarpTile, 0.63), 0));
+    at += (push - 0.5) * (2.0 * FlatWarp);
+    float rise = (c.flat.x - c.layer.x) / float(FlatSlices);
+    float depth = max(c.layer.y - c.layer.x, 1.0);
+    float bottom = -1.0;
+    float top = -1.0;
+    float last = 0.0;
+    float most = 0.0;
+    for (uint i = 0; i <= FlatSlices; i++)
+    {
+        float y;
+        float density = i < FlatSlices ? densityAt(c.layer, float3(at, c.layer.x + (float(i) * rise)), y) : 0.0;
+        float cross = float(i) - 1.0 + ((FlatSolid - last) / (abs(density - last) < 1e-4 ? 1.0 : density - last));
+        bool enters = last < FlatSolid && density >= FlatSolid;
+        bool leaves = last >= FlatSolid && density < FlatSolid;
+        bottom = enters && bottom < 0.0 ? max(cross, 0.0) : bottom;
+        top = leaves ? cross : top;
+        last = density;
+        most = max(most, density);
+    }
+
+    float2 column = bottom < 0.0 ? float2(FlatNone) : float2(bottom * FlatBase, top) * (rise / depth);
+    flatOut[int2(id.xy)] = float4(saturate(column), bottom < 0.0 ? 0.0 : saturate(most * FlatFuller), bottom < 0.0 ? 1.0 : 0.0);
+}
+
+static const uint FlatLine = 1024;          // the field's most texels a side: a line of it fits a workgroup's memory
+
+groupshared float flatLine[FlatLine];
+
+// How far each column's nearest cloud is, over FlatNear texels, into the field's w after flatMain: first along each row
+// (pad 0), then the least of the rows' along each column (pad 1). A workgroup owns a line, so none reads what another
+// writes. The tile repeats.
+[shader("compute")]
+[numthreads(128, 1, 1)]
+void flatNearMain(uint3 id : SV_DispatchThreadID, uint3 group : SV_GroupID, uint3 thread : SV_GroupThreadID)
+{
+    uint side;
+    uint height;
+    flatOut.GetDimensions(side, height);
+    bool rows = pad == 0;
+    for (uint i = thread.x; i < side; i += 128)
+    {
+        flatLine[i] = flatOut[rows ? int2(i, group.y) : int2(group.y, i)].w;
+    }
+
+    GroupMemoryBarrierWithGroupSync();
+    for (uint i = thread.x; i < side; i += 128)
+    {
+        float least = 1.0;
+        for (int k = -int(FlatNear); k <= int(FlatNear); k++)
+        {
+            float other = flatLine[uint(int(i) + k + int(side)) % side];
+            float along = float(abs(k)) / FlatNear;
+            least = min(least, rows ? (other == 0.0 ? along : 1.0) : sqrt((other * other) + (along * along)));
+        }
+
+        int2 texel = rows ? int2(i, group.y) : int2(group.y, i);
+        flatOut[texel] = float4(flatOut[texel].xyz, least);
+    }
+}
+
+// The buffer pixel of a block that this Frame's flat ray passes through, inside the View's area: one of 16, or of 4 on a
+// turn, the diagonals first.
+int2 flatPixel(CloudView c, int2 block)
+{
+    int turn = int(c.medium.y) & 3;
+    int2 local = c.tile.z == 2 ? (block * 2) + int2(turn & 1, (turn & 1) ^ (turn >> 1)) : (block * 4) + bayerPixel(uint(c.medium.y));
+    return c.area.xy + min(local, c.area.zw - 1);
+}
+
+// The flat layer's rays, in the sky pass once the surfaces are drawn, per View over its area of the cloud buffer: one pixel
+// of each block a Frame; every pixel (pad 1) when the history restarts. A block has 4 x 4 pixels, or 2 x 2 while the camera
+// turns, so the sky a turn uncovers is whole in 4 Frames and is carried over from Frame to Frame less often. A ray
+// marches where its block, a pixel wider, shows sky or a surface behind the clouds; a texel behind nearer surfaces holds
+// FlatCovered, no history. flatKeepMain then fills the rest of each block.
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void flatTraceMain(uint3 id : SV_DispatchThreadID)
+{
+    CloudView c = clouds[view];
+    bool every = pad > 0;
+    int2 local = int2(id.xy);
+    int2 block = every ? local : local * c.tile.z;
+    bool within = all(block < c.area.zw);
+    int2 q = every ? c.area.xy + local : flatPixel(c, local);
+    Atmosphere a = *atmosphere;
+
+    // The farthest surface over the block's Scene Target pixels and two more all around, which the upsample's near taps
+    // reach.
+    uint width;
+    uint height;
+    depthTarget.GetDimensions(width, height);
+    float2 size = float2(width, height);
+    float2 lo = a.area.xy + 1.0;
+    float2 hi = a.area.xy + a.area.zw - 1.0;
+    float2 corner = (float2(c.area.xy + block - c.tile.xy) / c.move.w) - 1.0;
+    int across = every ? 3 : c.tile.z + 2;
+    float farthest = 1.0;
+    for (int y = 0; y < across; y++)
+    {
+        for (int x = 0; x < across; x++)
+        {
+            float4 four = depthTarget.Gather(clamp(corner + (2.0 * float2(x, y)), lo, hi) / size);
+            farthest = min(farthest, min(min(four.x, four.y), min(four.z, four.w)));
+        }
+    }
+
+    // A visit's ray passes through its own point of the pixel, in the plastic ratio's order, and its steps start elsewhere, in
+    // the golden ratio's: blended over the visits, outlines and steps smooth out.
+    float visit = c.flat.w - 1.0;
+    float2 point = frac(0.5 + (visit * float2(0.7548776662, 0.5698402910)));
+    float2 pixel = (float2(q - c.tile.xy) + point) / c.move.w;
+    float3 ray = viewRay((pixel - a.area.xy) / a.area.zw);
+    float3 direction = normalize(viewToLocal(ray));
+    float surface = farthest > 0.0 ? (a.projection.z / farthest) * length(ray) : FadeEnd;
+    bool covered = farthest > 0.0 && surface <= layerSpan(c.layer.x, c.flat.x, direction).x;
+    float jitter = frac(gradientNoiseAt(float2(q), 0.0) + (visit * 0.618034));
+    float distance;
+    float4 cloud = flatClouds(c, direction, c.flat.y, jitter, within ? surface : 0.0, true, distance);
+
+    // The air in front of the clouds hides them and adds its light, once a ray here rather than once a pixel drawn.
+    float4 air = aerialAt((pixel - a.area.xy) / a.area.zw, distance);
+    cloud.rgb = safe((air.rgb * (1.0 - cloud.a)) + (cloud.rgb * air.a));
+    if (within)
+    {
+        cloudsOut[q] = cloud;
+        cloudsDistanceOut[q] = covered ? FlatCovered : min(distance, FadeEnd);
+    }
+}
+
+// The rest of each block, and what the visited pixel blends into: last Frame's clouds along the same ray, less the wind's advance; where last Frame saw none, as at
+// the edge of a turn or behind a leaf that swayed off, between the four blocks' rays around, those that saw any.
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void flatKeepMain(uint3 id : SV_DispatchThreadID)
+{
+    CloudView c = clouds[view];
+    int2 local = int2(id.xy);
+    int2 q = c.area.xy + local;
+    int2 traced = flatPixel(c, local / c.tile.z);
+    bool visited = all(q == traced);
+    float now = cloudsDistanceOut[traced];
+    if (any(local >= c.area.zw) || (visited && now > FadeEnd))
+    {
+        return;
+    }
+
+    if (now > FadeEnd)
+    {
+        // No pixel of the block shows sky.
+        cloudsOut[q] = float4(0.0, 0.0, 0.0, 1.0);
+        cloudsDistanceOut[q] = FlatCovered;
+        return;
+    }
+
+    float3 here = float3((float2(q - c.tile.xy) + 0.5) / c.move.w, 1.0);
+    float3 last = float3(dot(c.last0.xyz, here), dot(c.last1.xyz, here), dot(c.last2.xyz, here));
+    float2 pixel = last.xy / max(last.z, 1.0);
+    bool saw = last.z > 1.0 && all(pixel > float2(c.scene.xy)) && all(pixel < float2(c.scene.xy + c.scene.zw));
+    uint width;
+    uint height;
+    historyTable.GetDimensions(width, height);
+    float2 size = float2(width, height);
+    float2 lo = float2(c.area.xy) + 0.5;
+    float2 hi = float2(c.area.xy + c.area.zw) - 0.5;
+    float2 at = clamp((pixel * c.move.w) + float2(c.tile.xy), lo, hi);
+    float distance = historyDistance.SampleLevel(at / size, 0);
+    if (saw && distance <= FadeEnd)
+    {
+        float4 history = historyAt(at, size, lo, hi);
+        history.rgb *= c.medium.z;
+        cloudsOut[q] = visited ? lerp(history, cloudsOut[q], FlatVisit) : history;
+        cloudsDistanceOut[q] = distance;
+        return;
+    }
+
+    if (visited)
+    {
+        return;
+    }
+
+    float2 grid = float2(q - flatPixel(c, int2(0))) / float(c.tile.z);
+    int2 corner = int2(floor(grid));
+    float2 f = grid - float2(corner);
+    int2 blocks = (c.area.zw + c.tile.z - 1) / c.tile.z;
+    float4 sum = float4(0.0);
+    float2 far = float2(0.0);
+    for (int i = 0; i < 4; i++)
+    {
+        int2 step = int2(i & 1, i >> 1);
+        int2 texel = flatPixel(c, clamp(corner + step, int2(0), blocks - 1));
+        float away = cloudsDistanceOut[texel];
+        float weight = away <= FadeEnd ? (step.x > 0 ? f.x : 1.0 - f.x) * (step.y > 0 ? f.y : 1.0 - f.y) + 1e-3 : 0.0;
+        sum += cloudsOut[texel] * weight;
+        far += float2(away, 1.0) * weight;
+    }
+
+    cloudsOut[q] = far.y > 0.0 ? sum / far.y : float4(0.0, 0.0, 0.0, 1.0);
+    cloudsDistanceOut[q] = far.y > 0.0 ? far.x / far.y : FlatCovered;
+}
+
 static const uint SkyCloudDirections = 128;
 
 groupshared float3 skyCloudSums[SkyCloudDirections][9];
@@ -730,7 +879,7 @@ static const float SkyReach[3] = { 40.0, 200.0, 1000.0 }; // and three cone samp
 // View shows. Fixed steps and selects, no early exit (#250).
 float4 traceSky(CloudView c, float3 direction, out float distance)
 {
-    float2 span = layerSpan(c, direction);
+    float2 span = layerSpan(c.layer.x, c.layer.y, direction);
     float2 seen = float2(0.0, 0.0);
     Atmosphere a = *atmosphere;
     AmbientLight light = ambientOut[view];

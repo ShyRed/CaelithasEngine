@@ -343,21 +343,6 @@ void aerialMain(uint3 id : SV_DispatchThreadID)
     }
 }
 
-// The Aerial Perspective from the camera to a distance along the View's ray through uv: in-scattered light, pre-exposed,
-// and the mean transmittance.
-float4 aerialAt(float2 uv, float distance)
-{
-    float w = sqrt(distance / AerialDistance);
-    float first = 0.5 / AerialSlices;
-    // Linear in distance, as the light a short path adds is: the first slice's centre is 128 km / 32² / 4 = 31 m.
-    float fade = saturate(distance / (AerialDistance * first * first));
-    float3 froxel = float3((view + clamp(uv.x, first, 1.0 - first)) / MaxViews, uv.y, max(w, first));
-    float4 aerial = aerialTable.SampleLevel(froxel, 0);
-
-    // Nearer than the first slice's centre, fade from clear air at the camera to that slice's value.
-    return float4(aerial.rgb * fade, 1.0 - ((1.0 - aerial.a) * fade));
-}
-
 // The haze over a surface a distance along a local direction, for an eye high up: the sky-view table's light, which is the
 // whole way down to the ground, less what the surface's own height cuts off, by its share of the way's extinction (as
 // clouds.slang's behindAir), and the mean transmittance from the surface to the eye.
@@ -420,20 +405,36 @@ float4 compositeFragment(float4 position : SV_Position) : SV_Target
         aerial = lerp(aerial, hazeFromHigh(normalize(viewToLocal(ray)), distance), high);
     }
 
-    float cloudDistance;
-    float4 clouds = cloudsAt(position.xy, cloudDistance);
-    if (clouds.a >= 1.0 || cloudDistance >= distance)
+    // From under the flat layer, only a surface that rises above its base can have a cloud in front: the others read no
+    // buffer, and no cloud just above the skyline spreads onto far land.
+    CloudView c = clouds[view];
+    float3 p = viewToLocal(ray) * (a.projection.z / depth);
+    float altitude = a.radii.z + p.z + (0.5 * dot(p.xy, p.xy) / a.radii.x);
+    if (c.flat.w > 0.0 && max(altitude, a.radii.z) < c.layer.x)
     {
         return aerial;
     }
 
+    float cloudDistance;
+    float4 cloud = cloudsAt(position.xy, cloudDistance);
+    if (cloud.a >= 1.0 || cloudDistance >= distance)
+    {
+        return aerial;
+    }
+
+    if (c.flat.w > 0.0)
+    {
+        // The flat layer's buffer holds its light with the air in front of it (flatTraceMain).
+        return float4(safe((aerial.rgb * cloud.a) + cloud.rgb), aerial.a * cloud.a);
+    }
+
     // Only where clouds hide the surface: the sharp upsample's nine taps on cloud edges over far terrain alone.
-    clouds = cloudsSharpAt(position.xy, cloudDistance);
+    cloud = cloudsSharpAt(position.xy, cloudDistance);
 
     // Clouds nearer than the surface, as on a far ridge: they hide it and the air behind them, and the air in front of
     // them adds its light and dims theirs.
     float4 front = aerialAt(uv, cloudDistance);
-    return float4(safe((aerial.rgb * clouds.a) + (front.rgb * (1.0 - clouds.a)) + (clouds.rgb * front.a)), aerial.a * clouds.a);
+    return float4(safe((aerial.rgb * cloud.a) + (front.rgb * (1.0 - cloud.a)) + (cloud.rgb * front.a)), aerial.a * cloud.a);
 }
 
 [shader("fragment")]
@@ -448,15 +449,20 @@ float4 compositeSkyFragment(float4 position : SV_Position) : SV_Target
     float2 uv = (position.xy - a.area.xy) / a.area.zw;
     float3 sky = skyViewAt(normalize(viewToLocal(viewRay(uv))));
     float distance;
-    float4 clouds = cloudsSharpAt(position.xy, distance);
-    if (clouds.a >= 1.0)
+    float4 cloud = cloudsSharpAt(position.xy, distance);
+    if (cloud.a >= 1.0)
     {
         return float4(sky, 1.0);
     }
 
+    if (clouds[view].flat.w > 0.0)
+    {
+        return float4(safe((sky * cloud.a) + cloud.rgb), 1.0);
+    }
+
     // The clouds hide the sky behind them, not the air in front: its light still adds, and it dims theirs.
     float4 aerial = aerialAt(uv, distance);
-    return float4(safe((sky * clouds.a) + (aerial.rgb * (1.0 - clouds.a)) + (clouds.rgb * aerial.a)), 1.0);
+    return float4(safe((sky * cloud.a) + (aerial.rgb * (1.0 - cloud.a)) + (cloud.rgb * aerial.a)), 1.0);
 }
 
 // The sky's light on surfaces (docs/design/sky-ambient.md), after every View's sky-view table: SkyIrradiance is the
