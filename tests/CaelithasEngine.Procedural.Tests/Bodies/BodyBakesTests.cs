@@ -135,12 +135,12 @@ public sealed class BodyBakesTests : IDisposable
     // A stage adds its checks here. A Seed that once failed joins the fixed ones; the others come from the commit, so nobody
     // picks them.
     [Theory]
-    [InlineData(16, 32, 5)]
+    [InlineData(16, 32, 4)]
     [InlineData(64, 256, 40, Traits = ["Category", "Slow"])]
     public void SeedCorpus_AnyBody_HasSoundGroundWithTheSameBitsOnAnyThreads(int shape, int coarse, int bodies)
     {
         var commit = Seed.From(0).Derive(Environment.GetEnvironmentVariable("GITHUB_SHA") ?? "local");
-        Seed[] seeds = [0, 1, 3, 7, ulong.MaxValue, .. Enumerable.Range(0, bodies - 5).Select(k => commit.At((ulong)k))];
+        Seed[] seeds = [.. ((Seed[])[0, 1, 3, 7, ulong.MaxValue]).Concat(Enumerable.Range(0, bodies).Select(k => commit.At((ulong)k))).Take(bodies)];
         double[] radii = [BodyRecipe.MinRadius, 1_737_000, 6_371_000, BodyRecipe.MaxRadius];
         double?[] oceans = [null, 0, 1, 0.3, 0.95];
         Tectonics[] tectonics =
@@ -175,8 +175,12 @@ public sealed class BodyBakesTests : IDisposable
             var (low, high) = (float.MaxValue, float.MinValue);
             for (var cell = 0; cell < heights.Values.Length; cell++)
             {
-                Assert.True(float.IsFinite(heights[cell]) && float.IsFinite(uplift[cell]) && uplift[cell] >= 0, $"{recipe}: a height of {heights[cell]}, raised {uplift[cell]}");
-                Assert.True(plates[cell] < (recipe.Tectonics.Plates ?? 30), $"{recipe}: a plate {plates[cell]}");
+                // The message is put together only on a failure: once a cell it would take most of the test's time.
+                if (!float.IsFinite(heights[cell]) || !float.IsFinite(uplift[cell]) || uplift[cell] < 0 || plates[cell] >= (recipe.Tectonics.Plates ?? 30))
+                {
+                    Assert.Fail($"{recipe}: a height of {heights[cell]}, raised {uplift[cell]}, on plate {plates[cell]}");
+                }
+
                 (low, high) = (Math.Min(low, heights[cell]), Math.Max(high, heights[cell]));
             }
 

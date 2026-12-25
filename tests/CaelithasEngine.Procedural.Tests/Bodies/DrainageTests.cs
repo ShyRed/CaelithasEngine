@@ -43,9 +43,9 @@ public sealed class DrainageTests
             var flood = Flood(grid, heights, [.. outlets], new Random((int)seed));
             for (var cell = 0; cell < grid.Count; cell++)
             {
-                Assert.True(water[cell] == flood[cell], $"{name}, cell {cell}: water at {water[cell]} m, a flood stands at {flood[cell]} m.");
-                Assert.True(lake[cell] < 0 || heights[cell] < water[cell], $"{name}, cell {cell}: a lake without water.");
-                Assert.Equal(outlets.Contains(cell), downstream[cell] == DrainageStage.Ends);
+                Expect(water[cell] == flood[cell], cell, "water as high as a flood stands");
+                Expect(lake[cell] < 0 || heights[cell] < water[cell], cell, "water in the lake");
+                Expect(outlets.Contains(cell) == (downstream[cell] == DrainageStage.Ends), cell, "water ends at outlets only");
             }
 
             // Dry ground looks at the water beside it, not at the floor beneath: it goes about where the surface falls most. The
@@ -57,7 +57,16 @@ public sealed class DrainageTests
                 if (lake[cell] < 0 && !outlets.Contains(cell))
                 {
                     var steepest = Around(grid, cell).Max(other => Slope(cell, other));
-                    Assert.True(Slope(cell, grid.Neighbour(cell, downstream[cell])) >= 0.45 * steepest, $"{name}, cell {cell}: past a slope twice as steep.");
+                    Expect(Slope(cell, grid.Neighbour(cell, downstream[cell])) >= 0.45 * steepest, cell, "no slope beside it twice as steep");
+                }
+            }
+
+            // The message is put together only on a failure: once a cell it would take most of the test's time.
+            void Expect(bool holds, int cell, string what)
+            {
+                if (!holds)
+                {
+                    Assert.Fail($"{name}, cell {cell} at {heights[cell]} m: expected {what}.");
                 }
             }
 
@@ -70,7 +79,7 @@ public sealed class DrainageTests
                 for (; downstream[cell] != DrainageStage.Ends; left--)
                 {
                     var next = grid.Neighbour(cell, downstream[cell]);
-                    Assert.True(next >= 0 && surface[next] <= surface[cell] && left > 0, $"{name}: from cell {start} no way down past {cell}.");
+                    Expect(next >= 0 && surface[next] <= surface[cell] && left > 0, cell, "a way down");
                     cell = next;
                 }
             }

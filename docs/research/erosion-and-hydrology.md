@@ -35,19 +35,16 @@ Methods compared in the companion. Findings that decide the design:
 | Routing without changing heights | Cordonnier, Bovy and Braun 2019: a minimum spanning tree of basin passes reroutes receivers; linear time (proven for planar graphs, shown for 8-connected grids); carving or filling | [V] [ESurf 2019](https://esurf.copernicus.org/articles/7/549/2019/) |
 | More | FastFlow GPU routing, Fill-Spill-Merge lake levels, D8 vs D-infinity | companion |
 
-**Recommendations.** [A]
-- Single-receiver (D8) routing on slightly perturbed heights for channels and stream power; accumulation from the same tree. D-infinity only for visual wetness.
-- Fill lakes with Priority-Flood+ε and the insertion counter. Keep the **original** heights in the map; store each lake as a record (level, spill cell, outlet, bounds), so `Liquid` can say "level plus extent".
-- Endorheic basins: a lake reaches its spill only if inflow beats evaporation. With annual runoff and an evaporation rate, a closed basin stops below its spill, or dries to a salt flat. Fill-Spill-Merge fits.
-- The sea is the base level: cells below sea level are outlets and are not eroded.
+**Built since (W5a):** single receivers, a flood over basins instead of over cells, lakes crossed by carving, and a total order without an insertion counter, which would depend on the order cells are listed in ([planet-drainage.md](../design/planet-drainage.md)).
+
+**Still a recommendation** [A]: in an endorheic basin a lake reaches its spill only if inflow beats evaporation. With annual runoff and an evaporation rate, a closed basin stops below its spill, or dries to a salt flat. Fill-Spill-Merge fits.
 
 ## 4. Doing this on a cube-sphere
 
-[A]
-- **No edges.** Seed Priority-Flood from ocean cells. A body with no ocean needs a rule (its lowest cell is the outlet, or all is endorheic).
-- **Neighbour table** for all 6 × 1024² cells, crossing faces, built once; the 8 cube corners have 3 neighbours (4-connected) or a missing diagonal (8-connected). Bilinear lookups at face edges use a one-cell halo, copied deterministically.
-- **Distances and areas.** S2 quadratic mapping, area ratio about 2.1 ([cube-sphere-terrain.md](cube-sphere-terrain.md)): slope from true 3D distance, discharge with a per-cell area weight. Accumulate an **integer** sum of area units: integer addition is associative, so even a parallel sum matches on Windows and Linux.
-- **Order.** Receivers in topological order; ties by cell index, never thread or hash order.
+[A], built since ([planet-drainage.md](../design/planet-drainage.md)):
+- **Neighbours** cross faces; the 8 cube corners have a missing diagonal.
+- **Distances and areas.** S2 quadratic mapping, area ratio about 2.1 ([cube-sphere-terrain.md](cube-sphere-terrain.md)): slope from true 3D distance, discharge with a per-cell area weight. Areas add as **integers**: integer addition is associative, so even a parallel sum matches on Windows and Linux.
+- **Order.** Ties by cell index, never thread or hash order.
 
 ## 5. Rivers: size, shape, profile
 
@@ -123,13 +120,13 @@ Cost levers [A]: large implicit steps; 512² for far bodies; bake once per Recip
 | River misses the sea | Coast from fine noise, mouth from a coarse cell | Extend the last vertex below sea level; flatten a coastal ramp at mouths |
 | Parallel straight rivers | D8 bias on planar slopes | Weigh drops by random factors fixed per cell, which leaves heights alone ([built](../design/planet-drainage.md#routing)); splines; meanders |
 | Plate borders break rivers | Per-plate river sets cannot cross borders (Davis 2026 works per plate) [V] | Route on the whole body map |
-| Different result on Linux | Float atomics, unordered queues, `pow` | Integer accumulation; counter tie-break; m = 0.5, n = 1 |
+| Different result on Linux | Float atomics, unordered queues, `pow` | Integer accumulation; ties by cell index; m = 0.5, n = 1 |
 | Lake chain spills the wrong way | Equal-height sills | Total-order tie-break [V] |
 
 ## 12. What this means for CaelithasEngine
 
 [A]
-- **Bake** gets four steps: uplift + stream power (layout), Priority-Flood+ε with lake records, a vector river network with a monotone profile, parametric glacial and coastal terms. All CPU, deterministic, Gameplay Output. No thermal pass at 10 km cells.
+- **Bake** gets four steps: uplift + stream power (layout), routing with lake records, a vector river network with a monotone profile, parametric glacial and coastal terms. All CPU, deterministic, Gameplay Output. No thermal pass at 10 km cells.
 - **Climate** is needed twice: an **annual** precipitation and temperature map as a Bake input (discharge, endorheic lakes, snow line), and a **seasonal** factor as a pure function moving river and lake levels. Weather stays out of hydrology.
 - **Local visual**: GPU erosion detail, foam, wet shores, puddles; none feeds `Liquid`, which answers from lake records and `RiverField`.
 - **ADR 0029**: river and lake geometry are Gameplay Output (buoyancy, collision, saves); flow maps and foam are Visual Output.
@@ -138,15 +135,10 @@ Cost levers [A]: large implicit steps; 512² for far bodies; bake once per Recip
 
 ## 13. Open questions for the maintainer
 
-1. **Map resolution.** 1024² plus option B (recommended), 2048² (4× a step), or finer near a landing site?
-2. **Bake time.** First visit with a loading state (recommended), pre-baked at cook time, or a fast low-quality mode? Depends on your tolerance for a wait per body.
-3. **Estimate before bake.** Not ready until baked (recommended); a two-tier bake (128² far as a deterministic downsample, 1024² near); or noise only.
-4. **Climate before hydrology.** Split Climate into an annual input and a seasonal function? Recommended: yes.
-5. **Endorheic lakes.** Shrink or dry in arid basins (needs evaporation; recommended) or always fill to the spill?
-6. **Rivers as Gameplay.** If boats, fords and swimming matter, rivers are DetMath end to end (recommended), at the cost of a spatial index and tests.
-7. **Seasonal level and floods.** Pure function only (recommended), or a later local sim for canals and dams?
-8. **Waterfalls and deltas.** Waterfalls at hard-rock steps first (recommended); deltas later.
-9. **Tributary depth.** Which orders get `Liquid` (recommended: down to about 10 m wide) and which are only valleys?
-10. **Runoff.** Earth-like by default (about 0.27 m a year), derived by physics for other bodies (ADR 0023), with a Recipe override?
-11. **Thermal erosion.** Drop it from the body map (recommended) and keep it for chunk detail, changing terrain.md?
-12. **Glacial and Reference Set.** Parametric U valleys now (recommended)? Which rivers, deltas and lakes form the target table?
+Answered since: resolution ([ADR 0032](../adr/0032-fine-ground-is-made-region-by-region.md)), waits and what is seen before the Bake ends ([planet-runtime.md](../design/planet-runtime.md)), Climate before hydrology ([planet-bake.md](../design/planet-bake.md)), rivers as Gameplay Output, waterfalls and deltas ([planet-drainage.md](../design/planet-drainage.md)). Open:
+
+1. **Endorheic lakes.** Shrink or dry in arid basins (needs evaporation; recommended) or always fill to the spill?
+2. **Seasonal level and floods.** Pure function only (recommended), or a later local sim for canals and dams?
+3. **Tributary depth.** Which orders get `Liquid` (recommended: down to about 10 m wide) and which are only valleys?
+4. **Runoff.** Earth-like by default (about 0.27 m a year), derived by physics for other bodies (ADR 0023), with a Recipe override?
+5. **Glacial and Reference Set.** Parametric U valleys now (recommended)? Which rivers, deltas and lakes form the target table?
