@@ -1,6 +1,6 @@
 # Planet Bake and Landforms
 
-Status: designed; built are the [Body Map](#body-map) (W2a), [how stages run](#how-the-stages-run) (W2b) and [plates](planet-plates.md) (W3a). The Worlds phase builds the rest ([roadmap.md](roadmap.md)) · Package: `CaelithasEngine.Procedural` (headless, so a Dedicated Server runs it)
+Status: designed; built are the [Body Map](#body-map) (W2a), [how stages run](#how-the-stages-run) (W2b), [plates](planet-plates.md) (W3a) and [routing with lakes](planet-drainage.md) (W5a). The Worlds phase builds the rest ([roadmap.md](roadmap.md)) · Package: `CaelithasEngine.Procedural` (headless, so a Dedicated Server runs it)
 
 **A body is generated from its Recipe while the game runs.** That is the main path, and any Seed must work on it. Cooking one before the game ships is an optional shortcut, and nothing may depend on it. Waits, tiers, many bodies and body types: [planet-runtime.md](planet-runtime.md).
 
@@ -52,7 +52,8 @@ Each pass reads a layer's own hashed seed (`hash(seed, layer name)`), so changin
 
 | Layer | Resolution | Holds |
 | --- | --- | --- |
-| Height and drainage | 6 × 256² for the whole body (cells about 39 km on an Earth-size body); regions at about 10 km or finer | Height, flow direction, accumulation, lake ids |
+| Height | 6 × 256² for the whole body (cells about 39 km on an Earth-size body); regions at about 10 km or finer | Metres above the sea |
+| Drainage | As height | Where water goes, the area above, lake ids ([planet-drainage.md](planet-drainage.md#stage-and-layers)) |
 | Plates and uplift | 6 × 256² | The plate of each cell, and what belts raised ([planet-plates.md](planet-plates.md#stages-and-layers)) |
 | Climate | 6 × 256² | Annual temperature and precipitation, storm statistics ([climate-and-weather.md](climate-and-weather.md)) |
 | Biome | As height | Biome and Surface Class id |
@@ -84,14 +85,7 @@ A **Landform** is a named feature, such as a crater, a volcano, an orogen or a c
 
 ## Drainage, River Network and lakes
 
-- **Drainage.** Stream-power incision on the Body Map in fixed order, with a flood and a total order on ties (cell index), so equal-height sills always pick the same outlet ([Barnes et al. 2014](https://arxiv.org/abs/1511.04463)). Neighbours cross face edges; `BodyGrid` works them out and stores nothing, and a stage that needs a table fills its own.
-- **The flood goes over basins, not cells:** find each hollow's basin, then flood the graph of basins. A Priority-Flood with a heap over every cell gives the same bits, but is serial and takes 8 times as long at 4 threads, 15 times under play's load.
-- **Large catchments are cut** into a trunk and its side branches, so that accumulation and erosion run in parallel also where one catchment holds most of the land. The bits stay equal.
-- **River Network.** Vector, from the drainage: smoothed splines with discharge and a monotone water-surface profile that drops downstream, not one level. The Body Map's cells give the layout, large rivers from the coarse map alone; the network gives valleys and widths.
-- **`RiverField`.** One pure function. It carves Surface Chunks and feeds heights, collision and `ISurface.SampleLiquid` ([water.md](water.md)). Rivers are Gameplay Output end to end, so boats, fords and swimming agree on every machine.
-- **Smallest river.** A Recipe value, about 10 m wide by default. Smaller streams are valleys only.
-- **Lakes.** Each filled depression is a record (level, spill cell, outlet, bounds); the original heights stay in the map. **Endorheic basins** get an evaporation-limited level, so an arid basin shrinks to a lake or a salt flat.
-- **Waterfalls** appear at flagged hard-rock steps in v1. **Deltas** are deferred.
+Routing and lake records are built (W5a), the rest is designed: [planet-drainage.md](planet-drainage.md).
 
 ## Biomes and Surface Classes
 
@@ -140,7 +134,7 @@ Bars [A] on a laptop RTX 3070 (115 W), with the threads play has ([what a player
 
 - Golden hashes of each Bake stage per tier (64², 256² and a set of regions), equal on Windows and Linux, and for any order of regions.
 - The [Seed corpus](planet-runtime.md#every-seed-works): what must hold for every Seed and the whole range of Recipes.
-- Property tests: river heights never rise downstream; every river reaches a sea or a lake; `Bounds` with Stamps contain every sampled height; shuffling the Stamp order gives equal output.
+- Property tests: water never rises downstream and reaches a sea; `Bounds` with Stamps contain every sampled height; shuffling the Stamp order gives equal output.
 - A Preview-tier test that a Pin or a mask survives a re-bake.
 - `Sample`, `Bounds` and `RiverField` allocate nothing.
 

@@ -52,4 +52,4 @@ Maps of eight Seeds that nobody picked (from a commit's hash) and of the home Se
 - The inside of continents is flat and soft until erosion (W5b), without worn old ranges (W3b).
 - Most arcs are thin dotted ribbons; there is no Japan, a wide arc with its own mountains.
 
-**The maintainer's yes:** open.
+**The maintainer's yes:** "Yes, approved" (2026-12-25), on the eight Seeds, the home Seed and the sheet beside Earth.

@@ -59,6 +59,7 @@ A Bake at 256² and the full corpus are heavy jobs: neither runs beside another 
 | Slice | What |
 | --- | --- |
 | W3a | The time of `body-plates` and `body-height` at 64² and 256² with play's threads (Bench, `BodyBake.Shape4` and `BodyBake.Threads4`) |
+| W5a | The time of `body-drainage` at 64² and 256², with 70% sea and without (same Bench) |
 
 ## How sessions run
 

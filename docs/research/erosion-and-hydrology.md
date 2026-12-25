@@ -121,7 +121,7 @@ Cost levers [A]: large implicit steps; 512² for far bodies; bake once per Recip
 | --- | --- | --- |
 | Rivers run uphill after a Detail Level change | Bed read from terrain that differs per level | Bed and surface from the network profile, monotone by construction |
 | River misses the sea | Coast from fine noise, mouth from a coarse cell | Extend the last vertex below sea level; flatten a coastal ramp at mouths |
-| Parallel straight rivers | D8 bias on planar slopes | Perturb heights before routing; splines; meanders |
+| Parallel straight rivers | D8 bias on planar slopes | Weigh drops by random factors fixed per cell, which leaves heights alone ([built](../design/planet-drainage.md#routing)); splines; meanders |
 | Plate borders break rivers | Per-plate river sets cannot cross borders (Davis 2026 works per plate) [V] | Route on the whole body map |
 | Different result on Linux | Float atomics, unordered queues, `pow` | Integer accumulation; counter tie-break; m = 0.5, n = 1 |
 | Lake chain spills the wrong way | Equal-height sills | Total-order tie-break [V] |
