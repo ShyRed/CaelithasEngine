@@ -727,7 +727,7 @@ internal ref struct TreeMesher
         {
             for (var k = 1; k < limb.Count; k++)
             {
-                total += Leafy(limb, k, tipRadius) ? (_nodes[limb.First + k].Distance - _nodes[limb.First + k - 1].Distance) * Math.Min(limb.Light, 1) : 0;
+                total += Leafy(limb, k, tipRadius) ? (_nodes[limb.First + k].Distance - _nodes[limb.First + k - 1].Distance) * Needled(limb, k) : 0;
             }
         }
 
@@ -753,7 +753,7 @@ internal ref struct TreeMesher
 
                 var a = _nodes[limb.First + k - 1];
                 var b = _nodes[limb.First + k];
-                var length = (b.Distance - a.Distance) * (trunkOnly ? 1 : Math.Min(limb.Light, 1));
+                var length = (b.Distance - a.Distance) * (trunkOnly ? 1 : Needled(limb, k));
                 while (j < count)
                 {
                     // Sites sit at even steps of leafy length, jittered within their step; the last segment takes any
@@ -803,6 +803,11 @@ internal ref struct TreeMesher
 
         _siteOrder.Sort();
     }
+
+    // The share of its leafy length that node k's segment carries leaves for: the limb's light, up to full sky, and all of
+    // it in the top a Recipe keeps, whose young limbs hold their needles in each other's shade.
+    private readonly float Needled(in SkeletonDraft.Limb limb, int k) =>
+        _recipe.KeptTop > 0 && _nodes[limb.First + k].Position.Y > _recipe.Height * (1 - _recipe.KeptTop) ? 1 : Math.Min(limb.Light, 1);
 
     // Weber–Penn trees carry needles on their twigs and the outer 80% of their limbs; space-colonised trees on limbs
     // up to LeafLimbRadius times the finest twig's radius, where a limb holds no more than about that to the pipe
