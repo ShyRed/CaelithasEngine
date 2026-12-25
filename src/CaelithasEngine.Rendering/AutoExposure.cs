@@ -77,6 +77,11 @@ public sealed record AutoExposure
     public double DarkAdaptationSpeed { get; init; } = 1;
 
     /// <summary>The darkest share of the picture the meter ignores, from 0 to 1: 0.1 by default. Raise it to expose for the brighter part, such as 0.6 for the bright 40%.</summary>
+    /// <remarks>
+    /// The middle 80% exposes for the whole picture. 0.6 with a <see cref="HighPercentile"/> of 0.95 and a
+    /// <see cref="SkyWeight"/> of 1 exposes for the highlights: land under a bright, cloudy sky then falls 2 to 3 stops
+    /// under grey.
+    /// </remarks>
     public double LowPercentile { get; init; } = 0.1;
 
     /// <summary>The share of the picture below the brightest the meter ignores: 0.9 by default, so the brightest 10% (a sun, a lamp, a sunlit cloud's top) don't count.</summary>

@@ -109,13 +109,76 @@ public sealed class ExposureMeterTests
         Assert.InRange(taken, frames - 10, frames);
     }
 
+    // Looking up from the land to a bright sky moves the exposure by over 2 EV (#248), most of it in the last tenth of the
+    // tilt, as a sky pixel counts a tenth. The whole loop at 60 Frames a second, the histogram three Frames old: over a
+    // slow tilt up and down again the exposure never swings back, and held at any tilt, a horizon through the middle
+    // among them, it settles on one value instead of hunting between the land's and the sky's. The land and the sky are
+    // two flat tones each, the hardest case for bins: a real picture spreads over many.
+    [Fact]
+    public void A_slow_tilt_from_the_land_to_the_sky_never_makes_the_exposure_hunt()
+    {
+        const double Seconds = 1.0 / 60;
+        const int Steps = 40;
+        var settings = AutoExposure.Landscape;
+        var histogram = new uint[ExposureMeter.Bins];
+        var drawnAt = new Queue<(double Ev, double Sky)>();
+        var ev = 12.0;
+        var (lowest, highest, back, restless) = (double.MaxValue, double.MinValue, 0.0, 0.0);
+        for (var step = 0; step <= 2 * Steps; step++)
+        {
+            var up = step <= Steps;
+            var sky = (up ? step : (2 * Steps) - step) / (double)Steps;
+            var (furthest, settledLow, settledHigh) = (ev, double.MaxValue, double.MinValue);
+            for (var frame = 0; frame < 900; frame++)
+            {
+                drawnAt.Enqueue((ev, sky));
+                if (drawnAt.Count <= 3)
+                {
+                    continue;
+                }
+
+                // Scene levels as the EV100 that puts each at Middle Grey: shaded grass and trees, blue sky and sunlit
+                // cloud, under an open light of 13.8, as measured at the sample's Meadow.
+                var (frameEv, frameSky) = drawnAt.Dequeue();
+                histogram.AsSpan().Clear();
+                var skyWeight = (uint)Math.Round(settings.SkyWeight * ExposureMeter.Weight);
+                Count(histogram, Exposed(12.9, frameEv), (uint)(7_000 * (1 - frameSky)));
+                Count(histogram, Exposed(11.3, frameEv), (uint)(3_000 * (1 - frameSky)));
+                Count(histogram, Exposed(14.0, frameEv), (uint)(6_000 * frameSky), skyWeight);
+                Count(histogram, Exposed(16.4, frameEv), (uint)(4_000 * frameSky), skyWeight);
+                Assert.True(ExposureMeter.TryMeter(histogram, frameEv, settings, Exposed(13.8, frameEv) / ExposureMeter.MiddleGrey, out var target));
+                ev = ExposureMeter.Adapt(ev, target, Seconds, settings);
+                if (step is not 0)
+                {
+                    furthest = up ? Math.Max(furthest, ev) : Math.Min(furthest, ev);
+                    back = Math.Max(back, Math.Abs(furthest - ev));
+                }
+
+                if (frame >= 780)
+                {
+                    (settledLow, settledHigh) = (Math.Min(settledLow, ev), Math.Max(settledHigh, ev));
+                }
+            }
+
+            restless = Math.Max(restless, settledHigh - settledLow);
+            (lowest, highest) = (Math.Min(lowest, ev), Math.Max(highest, ev));
+        }
+
+        TestContext.Current.TestOutputHelper?.WriteLine($"EV100 {lowest:F2} to {highest:F2}, swings back {back:F3} EV, moves {restless:F4} EV in a tilt's last 2 s");
+        Assert.True(highest - lowest > 2, $"The tilt moves the exposure by only {highest - lowest:F2} EV.");
+        Assert.InRange(back, 0, 0.12);
+        Assert.InRange(restless, 0, 0.01);
+
+        static double Exposed(double level, double frameEv) => ExposureMeter.MiddleGrey * Math.Pow(2, level - frameEv);
+    }
+
     // Counts pixels of a pre-exposed luminance into the histogram as exposure.slang's count does, so the meter can be
     // fed scenes headless. The GPU tests check the shader end to end through the metered exposure.
-    private static void Count(Span<uint> histogram, double luminance, uint pixels)
+    private static void Count(Span<uint> histogram, double luminance, uint pixels, uint weight = ExposureMeter.Weight)
     {
         if (!double.IsFinite(luminance) || !(luminance > 0))
         {
-            histogram[0] += pixels * ExposureMeter.Weight;
+            histogram[0] += pixels * weight;
             return;
         }
 
@@ -124,19 +187,19 @@ public sealed class ExposureMeterTests
         var x = ((Math.Log2(luminance) - ExposureMeter.MinLog2) / BinWidth) + 0.5;
         if (x <= 1)
         {
-            histogram[1] += pixels * ExposureMeter.Weight;
+            histogram[1] += pixels * weight;
             return;
         }
 
         if (x >= ExposureMeter.Bins - 1)
         {
-            histogram[ExposureMeter.Bins - 1] += pixels * ExposureMeter.Weight;
+            histogram[ExposureMeter.Bins - 1] += pixels * weight;
             return;
         }
 
         var bin = (int)Math.Floor(x);
-        var upper = (uint)Math.Round((x - bin) * ExposureMeter.Weight);
-        histogram[bin] += pixels * (ExposureMeter.Weight - upper);
+        var upper = (uint)Math.Round((x - bin) * weight);
+        histogram[bin] += pixels * (weight - upper);
         histogram[bin + 1] += pixels * upper;
     }
 }
