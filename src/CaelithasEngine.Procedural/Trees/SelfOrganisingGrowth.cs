@@ -114,7 +114,7 @@ internal static class SelfOrganisingGrowth
         for (var cycle = 0; cycle < MaxCycles && !full && top < recipe.Height; cycle++)
         {
             grid.StandShade(layerShade, stand, top);
-            Settle(ref tree, grid, light, layerShade, recipe.ShedThreshold, MaxSettle);
+            Settle(ref tree, grid, light, layerShade, recipe.ShedThreshold, top * (1 - recipe.KeptTop), MaxSettle);
 
             // Shed nodes are dropped once they crowd the arrays, keeping the order, so children still follow parents.
             if (tree.Count > MaxNodes - (MaxNodes / 4))
@@ -228,9 +228,9 @@ internal static class SelfOrganisingGrowth
         }
 
         // The last shoots get their light, and shaded branches go until none is left under the threshold, so every
-        // surviving limb is over it; each pass sheds at least one node, so this ends.
+        // surviving limb below the kept top is over it; each pass sheds at least one node, so this ends.
         grid.StandShade(layerShade, stand, top);
-        Settle(ref tree, grid, light, layerShade, recipe.ShedThreshold, int.MaxValue);
+        Settle(ref tree, grid, light, layerShade, recipe.ShedThreshold, top * (1 - recipe.KeptTop), int.MaxValue);
 
         // The tallest living node goes to the Recipe's height.
         top = 0;
@@ -245,7 +245,7 @@ internal static class SelfOrganisingGrowth
 
     // Reads every bud's light, sums it down the tree, and sheds branches under the threshold until none is or the
     // passes run out; the sums always come from the last pass's living nodes.
-    private static void Settle(ref Tree tree, scoped in ShadowGrid grid, Span<float> light, ReadOnlySpan<float> layerShade, float threshold, int passes)
+    private static void Settle(ref Tree tree, scoped in ShadowGrid grid, Span<float> light, ReadOnlySpan<float> layerShade, float threshold, float kept, int passes)
     {
         for (var pass = 0; ; pass++)
         {
@@ -275,12 +275,14 @@ internal static class SelfOrganisingGrowth
                 return;
             }
 
-            // A lateral branch whose light per internode is under the threshold is shed whole.
+            // A lateral branch whose light per internode is under the threshold is shed whole, but a limb on the trunk
+            // above `kept` stays.
             var shed = false;
             for (var n = 0; n < count; n++)
             {
                 var lateral = tree.Lateral[n];
-                if (tree.Alive[n] && lateral >= 0 && tree.Q[lateral] < threshold * tree.Internodes[lateral] / FullWeight)
+                if (tree.Alive[n] && lateral >= 0 && tree.Q[lateral] < threshold * tree.Internodes[lateral] / FullWeight
+                    && (tree.Order[n] > 0 || tree.Position[n].Y <= kept))
                 {
                     tree.Lateral[n] = -1;
                     tree.Alive[lateral] = false;
@@ -322,7 +324,9 @@ internal static class SelfOrganisingGrowth
         var axis = growth.Of(order, reiterated);
         var whole = (int)resource;
         var internodes = Math.Min(whole, MaxShoot);
-        var length = growth.Step * axis.Internode * resource / whole;
+        var vigour = order > 0 ? growth.VigourAt(tree.Position[from].Y) : 1;
+        var length = growth.Step * axis.Internode * vigour * resource / whole;
+        var weight = (int)MathF.Round(axis.Weight * vigour);
         var tip = from;
         var buds = growth.Of(order + 1, reiterated: false);
         var gravitropism = axis.Gravitropism + ((axis.LateGravitropism - axis.Gravitropism) * age);
@@ -353,7 +357,7 @@ internal static class SelfOrganisingGrowth
             step++;
             var whorl = k == internodes - 1;
             var bud = Growth.LateralDirection(direction, axis, buds, step, 0, phase);
-            var node = tree.Add(position, direction, tip, order, step, phase, bud, position.Y < growth.CrownBase, bud: axis.Whorl == 0 || whorl, spacer: false, axis.Weight);
+            var node = tree.Add(position, direction, tip, order, step, phase, bud, position.Y < growth.CrownBase, bud: axis.Whorl == 0 || whorl, spacer: false, weight);
             Link(ref tree, from, tip, node, lateral);
             tip = node;
         }
@@ -476,6 +480,11 @@ internal static class SelfOrganisingGrowth
         public readonly float Phototropism;
         public readonly float LatePhototropism;
         public readonly float CrownBase;
+
+        // The kept top starts at this height, in metres, and is this deep.
+        private readonly float _keptFrom;
+        private readonly float _keptDepth;
+        private readonly float _topVigour;
         private readonly Axis _trunk;
         private readonly Axis _limb;
         private readonly Axis _twig;
@@ -487,6 +496,9 @@ internal static class SelfOrganisingGrowth
             Phototropism = recipe.Phototropism;
             LatePhototropism = recipe.LatePhototropism;
             CrownBase = recipe.CrownBase * recipe.Height;
+            _keptDepth = recipe.Height * recipe.KeptTop;
+            _keptFrom = recipe.Height - _keptDepth;
+            _topVigour = recipe.TopVigour;
             _trunk = new Axis(recipe.TrunkAxis, flat: false);
             _limb = new Axis(recipe.LimbAxis, flat: true);
             _twig = new Axis(recipe.TwigAxis, flat: true);
@@ -495,6 +507,10 @@ internal static class SelfOrganisingGrowth
         // An axis of an order: the trunk, a limb on it, or any finer twig. Once the tree reiterates, its limbs grow as
         // the trunk does.
         public Axis Of(int order, bool reiterated) => order == 0 || (order == 1 && reiterated) ? _trunk : order == 1 ? _limb : _twig;
+
+        // How much longer a limb's or twig's internode is at a height: the Recipe's TopVigour in the kept top, falling to 1
+        // over as much height below it, so the crown swells towards its spire without a step.
+        public float VigourAt(float y) => _keptDepth > 0 ? 1 + ((_topVigour - 1) * Math.Clamp(1 - ((_keptFrom - y) / _keptDepth), 0, 1)) : 1;
 
         // Bud w of a whorl (0 for continuous branching) at an axis's step-th node: the lateral order's angle off the
         // axis, turned about it by the bearing axis's divergence per node and evenly round a whorl. A limb or twig
@@ -742,7 +758,9 @@ internal static class SelfOrganisingGrowth
                         var c = Centre(x, y, z);
                         var (ex, ez) = (c.X / radiusX, c.Z / radiusZ);
                         var ey = c.Y > centreY ? (c.Y - centreY) / halfY : 0;
-                        var cone = Math.Max(Math.Clamp((apex - c.Y) / (apex - crownBase), 0, 1), coneTip);
+                        var down = Math.Clamp((apex - c.Y) / (apex - crownBase), 0, 1);
+                        var half = Math.Max(1 - (2 * down), 0);
+                        var cone = Math.Max(down * (1 + (recipe.Shoulder * half * half)), coneTip);
                         _outside[Index(x, y, z)] = c.Y < 0 || (conical
                             ? (ex * ex) + (ez * ez) > cone * cone
                             : (ex * ex) + (ey * ey) + (ez * ez) > 1);

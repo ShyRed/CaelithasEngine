@@ -493,6 +493,19 @@ internal sealed class SunShadows
         }
     }
 
+    // Whether a sphere, in the camera frame's axes from its origin, casts into a cascade's box: cull.slang's castShadow, a
+    // centimetre wider for the GPU's rounding.
+    [HotPath]
+    public bool Holds(int cascade, double3 centre, double radius)
+    {
+        ref readonly var c = ref _cascades[cascade];
+        var extent = c.Extent(_settings.Size);
+        var p = centre - c.Centre;
+        var z = Dot(p, c.AxisZ);
+        radius += 0.01;
+        return z + radius >= -extent - c.Slack && z - radius <= extent + Toward && Math.Abs(Dot(p, c.AxisX)) - radius <= extent && Math.Abs(Dot(p, c.AxisY)) - radius <= extent;
+    }
+
     // Whether a sphere, in the camera frame's axes from its origin, casts into what a drawn cached cascade redraws this
     // Frame: inside its depth, and over its box when it redraws whole or one of its rects otherwise.
     [HotPath]

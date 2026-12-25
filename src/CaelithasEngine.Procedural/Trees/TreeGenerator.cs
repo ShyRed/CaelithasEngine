@@ -46,10 +46,10 @@ public sealed class TreeGenerator : Generator<TreeRecipe, TreeBundle>
     public override string Id => "tree";
 
     /// <inheritdoc />
-    public override int Version => 6;
+    public override int Version => 7;
 
     /// <inheritdoc />
-    public override int LookRevision => 3;
+    public override int LookRevision => 4;
 
     /// <inheritdoc />
     /// <exception cref="ArgumentOutOfRangeException">A Recipe field is out of its range; the message names it.</exception>
@@ -126,6 +126,13 @@ public sealed class TreeGenerator : Generator<TreeRecipe, TreeBundle>
         Axis(recipe.TrunkAxis, nameof(TreeRecipe.TrunkAxis));
         Axis(recipe.LimbAxis, nameof(TreeRecipe.LimbAxis));
         Axis(recipe.TwigAxis, nameof(TreeRecipe.TwigAxis));
+        Range(recipe.KeptTop, 0, 1, nameof(TreeRecipe.KeptTop));
+        Range(recipe.Shoulder, 0, 4, nameof(TreeRecipe.Shoulder));
+        Range(recipe.TopVigour, 1, 4, nameof(TreeRecipe.TopVigour));
+        if (recipe.TopVigour > 1 && recipe.TopVigour * MathF.Max(recipe.LimbAxis.Internode, recipe.TwigAxis.Internode) > 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(recipe), recipe.TopVigour, "TreeRecipe.TopVigour must keep the limbs' and twigs' Internode within one step.");
+        }
         if (!Enum.IsDefined(recipe.Growth))
         {
             throw new ArgumentOutOfRangeException(nameof(recipe), recipe.Growth, "TreeRecipe.Growth must be a TreeGrowth.");

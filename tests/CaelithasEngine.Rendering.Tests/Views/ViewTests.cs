@@ -479,7 +479,8 @@ public sealed unsafe class ViewTests : IDisposable
     // everywhere than the pyramid the late phase tested against; and the phases' compacted commands must split each
     // command's instances among them, each in its pipeline bucket's run with its material's row. A third of the group
     // draws the cube with a cut-out, double-sided material, so its commands compact into a bucket of their own. An instance whose pick changes when its scale moves by 1e-4 is on a boundary,
-    // where the GPU's rounding may differ, and is not compared.
+    // where the GPU's rounding may differ, and is not compared. Then the shadow cascades' cull against theirs
+    // (AssertCascadesHoldEveryCaster).
     [Fact]
     public void The_GPU_cull_draws_each_instance_in_the_Detail_Level_and_fade_the_CPU_mirror_picks_unless_the_depth_hides_it()
     {
@@ -714,6 +715,7 @@ public sealed unsafe class ViewTests : IDisposable
         Assert.Equal([0u, 2u, 5u], buckets.Order());
         Assert.True(boundary < count / 200, $"{boundary} of {count + single} instances sit on a boundary.");
         Assert.True(drawn > 1000 && hidden > 10 && commands[..views.CommandCount].ToArray().Count(c => c.InstanceCount > 0) == meshes.Length * levels.Length, $"Only {drawn} instances in all levels are drawn and {hidden} hidden: the scene tests too little.");
+        AssertCascadesHoldEveryCaster(host, camera, frame);
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
 
         static Expected Pick(in CullView cull, in GroupView group, in InstanceRecord record, in MeshRow row, uint index)
@@ -730,6 +732,149 @@ public sealed unsafe class ViewTests : IDisposable
             new(record.Position, Quat(record.Rotation()), record.Scale * factor, record.MeshRow, default);
 
         static doubleQuat Quat(float4 q) => new(q.X, q.Y, q.Z, q.W);
+    }
+
+    // Prepare leaves out the groups that cast into nothing a cascade draws, by a sphere around each, and the cull must
+    // still list every instance that casts, by its own sphere. Swaying trunks 8 m tall, in groups of two, stand around
+    // each cascade's box, from well inside to past where the wind still leans them in, and up to 1.5 km towards a
+    // low sun, so their shadows alone reach it. The nearest cascade holds them all in the very Frame their upload ends,
+    // which comes after Prepare, and as the camera moves the box over them; the cached one, drawn whole, holds them at rest.
+    // MeshInstances jump there from their mirror image in the frame's y axis, which once left their sphere behind.
+    private static void AssertCascadesHoldEveryCaster(TestHost host, Camera camera, FrameId frame)
+    {
+        var renderer = host.Game.Rendering;
+        var views = renderer.ViewPass!;
+        renderer.Light = new DirectionalLight(frame, new double3(1, 0.15, 0.2), new float3(1), 0.2f);
+        renderer.Wind = new Wind(frame, new double3(0.2, 0, 1), 25, 0.5f);
+        views.ShadowOverride = new ShadowSettings(2, 256, 60, 1, ShadowSettings.LastLevel);
+        Frame();
+
+        var (vertices, indices) = FoliageTests.Branch(radius: 0.2f, length: 8, lean: 0);
+        var trunk = renderer.CreateMesh(vertices, indices, [], new Material(), VertexKind.Foliage);
+        Eventually.Until(
+            () =>
+            {
+                Frame();
+                return trunk.IsResident;
+            },
+            "the trunk's upload");
+        var margin = FoliageWind.Margin(renderer.Wind.Strength, renderer.Wind.GustShare, FoliageWind.Response(trunk.WindStiffness), trunk.WindHeight);
+        var reach = trunk.Sphere.W + margin;
+        var random = new Random(7);
+        var casters = new List<(InstanceGroup Group, UniversePosition Origin, InstanceRecord[] Records)>();
+        for (var g = 0; g < 600; g++)
+        {
+            var box = views.Sun[g % 2];
+            var side = box.Extent(256);
+            var edge = side + (((random.NextDouble() * 2) - 1) * reach * 1.3);
+            var (across, up) = g % 4 < 2 ? (edge, ((random.NextDouble() * 2) - 1) * side) : (((random.NextDouble() * 2) - 1) * side, edge);
+            var sign = g % 8 < 4 ? 1 : -1;
+            var centre = box.Centre + (box.AxisX * (across * sign)) + (box.AxisY * (up * sign)) + (box.AxisZ * (random.NextDouble() * 1500));
+            InstanceRecord[] records =
+            [
+                new(new float3(0, -4, 0), doubleQuat.Identity, 1, trunk.Row, new float3(0.5f), foliage: true),
+                new(new float3(0.5f, -4, 0.5f), Rotation.About(double3.UnitY, random.NextDouble() * 6.3), 0.7f, trunk.Row, new float3(0.5f), foliage: true),
+            ];
+            var origin = new UniversePosition(frame, centre);
+            casters.Add((renderer.AddInstances(origin, records), origin, records));
+        }
+
+        var movers = new List<(MeshInstance Instance, double3 Target)>();
+        for (var m = 0; m < 20; m++)
+        {
+            var target = views.Sun[0].Centre + (views.Sun[0].AxisZ * (300 + (50 * m)));
+            movers.Add((renderer.AddMesh(trunk, new UniversePosition(frame, new double3(-target.X, target.Y, -target.Z))), target));
+        }
+
+        // Large enough for the tables with the trunks in them, which only the next Frame builds.
+        var bytes = (views.CullWork(0, 1).Bytes * 2) + (1 << 20);
+        using var nearestReadback = new CullReadback(renderer.Gpu, bytes, views, 1);
+        using var cachedReadback = new CullReadback(renderer.Gpu, bytes, views, 2);
+        renderer.Graph.AddPass("cascade 0 readback", RenderPhase.Capture, CullReadback.Record, nearestReadback).KeepAlive();
+        renderer.Graph.AddPass("cascade 1 readback", RenderPhase.Capture, CullReadback.Record, cachedReadback).KeepAlive();
+        Assert.All(casters, c => Assert.False(c.Group.Uploaded));
+        Frame();
+        Assert.All(casters, c => Assert.True(c.Group.Uploaded));
+        var (all, onlySwaying) = Compare(nearestReadback, 0, margin);
+        Assert.True(all > 100 && onlySwaying > 20, $"{all} trunks cast into the nearest cascade, {onlySwaying} only by the wind: the scene tests too little.");
+
+        views.Sun.RedrawCached();
+        Frame();
+        Assert.True(views.Sun.Update(1).Full);
+        Compare(nearestReadback, 0, margin);
+        Assert.True(Compare(cachedReadback, 1, 0).All > 200);
+
+        var start = camera.Position.Offset;
+        for (var f = 1; f <= 3; f++)
+        {
+            camera.Position = new UniversePosition(frame, start + (new double3(3.6, 1.2, -2.8) * f));
+            foreach (var (instance, target) in movers)
+            {
+                instance.Position = new UniversePosition(frame, target);
+            }
+
+            Frame();
+            Compare(nearestReadback, 0, margin);
+        }
+
+        // One Frame at a time: the readbacks above stay in the graph, and no two copies into one buffer may be in flight.
+        void Frame()
+        {
+            renderer.Gpu.Device.WaitIdle();
+            host.Client.RunFrame();
+        }
+
+        // The trunks whose sphere, grown by the wind, meets the cascade's box, by the cull's own test (cull.slang's
+        // castShadow, castCached), against the slots in the GPU's lists. A millimetre from the edge either may be right.
+        (int All, int OnlySwaying) Compare(CullReadback readback, int cascade, float sway)
+        {
+            renderer.Gpu.Device.WaitIdle();
+            var read = readback.Read();
+            var work = views.CullWork(0, 1 + cascade);
+            Assert.True(work.Bytes <= bytes, "The readback is too small.");
+            var commands = MemoryMarshal.Cast<byte, DrawCommand>(read.AsSpan(0, (views.CommandCount + 1) * sizeof(DrawCommand))).ToArray();
+            var faded = MemoryMarshal.Cast<byte, uint>(read.AsSpan((int)work.Faded, views.CommandCount * sizeof(uint))).ToArray();
+            var visible = MemoryMarshal.Cast<byte, uint>(read.AsSpan((int)work.Visible)).ToArray();
+            var listed = Enumerable.Range(0, views.CommandCount).SelectMany(c => Entries(commands, faded, c)).Select(at => (long)visible[(int)at * 2]).ToHashSet();
+            var sun = views.Sun;
+            var view = sun.ViewOf(cascade);
+            var extent = sun[cascade].Extent(256);
+            var (count, swaying) = (0, 0);
+            var wrong = new List<string>();
+            foreach (var (group, origin, records) in casters)
+            {
+                var placed = new GroupView(view.Relative(FrameTransform.Identity, origin.Offset, doubleQuat.Identity, 1), 1);
+                for (var i = 0; i < records.Length; i++)
+                {
+                    Check(group.Start + i, placed, records[i]);
+                }
+            }
+
+            foreach (var (instance, _) in movers)
+            {
+                Check(instance.Slot, new GroupView(view.Relative(FrameTransform.Identity, instance.Position.Offset, instance.Rotation, instance.Scale), 1), instance.Written);
+            }
+
+            Assert.Empty(wrong.Take(10));
+            return (count, swaying);
+
+            void Check(long slot, in GroupView placed, in InstanceRecord record)
+            {
+                var relative = placed.Place(record, new float3(trunk.Sphere.X, trunk.Sphere.Y, trunk.Sphere.Z));
+                double Along(float3 axis) => (axis.X * relative.X) + (axis.Y * relative.Y) + (axis.Z * relative.Z);
+                var (x, y, z) = (Math.Abs(Along(view.ViewRow0)), Math.Abs(Along(view.ViewRow1)), Along(view.ViewRow2));
+
+                // How far inside the box the sphere reaches, at its nearest side; below 0 it casts nothing.
+                double Inside(double radius) => Math.Min(extent + radius - Math.Max(x, y), Math.Min(z + radius + extent + sun[cascade].Slack, extent + SunShadows.Toward + radius - z));
+                var inside = Inside((trunk.Sphere.W + sway) * record.Scale);
+                count += inside > 0 ? 1 : 0;
+                swaying += inside > 0 && Inside(trunk.Sphere.W * record.Scale) < 0 ? 1 : 0;
+                if (Math.Abs(inside) > 1e-3 && inside > 0 != listed.Contains(slot))
+                {
+                    wrong.Add($"Cascade {cascade}, slot {slot}: {(inside > 0 ? "left out" : "drawn")}, its sphere {inside:F3} m inside.");
+                }
+            }
+        }
     }
 
     // Two Hi-Z behaviours on the GPU: a solid wall hides the forest behind it, so its instances are culled, while
@@ -1165,9 +1310,12 @@ public sealed unsafe class ViewTests : IDisposable
         private readonly VmaAllocation _memory;
         private readonly byte* _mapped;
         private readonly ViewPass _views;
+        private readonly int _view;
 
-        public CullReadback(GpuDevice gpu, long bytes, ViewPass views)
+        // view: a View, or past them the k-th cascade drawn.
+        public CullReadback(GpuDevice gpu, long bytes, ViewPass views, int view = 0)
         {
+            _view = view;
             _gpu = gpu;
             _bytes = bytes;
             _views = views;
@@ -1184,7 +1332,7 @@ public sealed unsafe class ViewTests : IDisposable
         public static void Record(in PassContext pass)
         {
             var readback = (CullReadback)pass.State!;
-            var work = readback._views.CullWork(pass.Slot, 0);
+            var work = readback._views.CullWork(pass.Slot, readback._view);
             ref var table = ref pass.Device!.PInvoke;
             var before = new VkMemoryBarrier2
             {

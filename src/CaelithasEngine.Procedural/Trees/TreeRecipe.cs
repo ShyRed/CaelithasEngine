@@ -235,6 +235,26 @@ public readonly record struct TreeRecipe : IRecipe
     public float ShedThreshold { get; init; } = 0.2f;
 
     /// <summary>
+    /// Self-organising growth: the top share of the height, from 0 to 1, in which no limb on the trunk is shed, however
+    /// dark. Whorls stand close under the leader and shade each other while they are young; without this a spruce loses
+    /// whole whorls there and shows a bare pole under its tip.
+    /// </summary>
+    public float KeptTop { get; init; }
+
+    /// <summary>
+    /// Self-organising growth: how much longer the limbs' and twigs' internodes are in the <see cref="KeptTop"/> than
+    /// their <see cref="TreeOrder.Internode"/>, from 1 to 4 and at most a whole step; it fades to 1 over as much height
+    /// again below. A spruce's youngest whorls reach out fast, so its spire is broad and dense at once.
+    /// </summary>
+    public float TopVigour { get; init; } = 1;
+
+    /// <summary>
+    /// Self-organising growth, a conical crown: how much fuller than a straight cone the envelope's top half is, from 0
+    /// to 4. 0 is a straight cone; 2.3 is about 2.5 times as wide as one a tenth of the way down, as a Norway spruce's spire is.
+    /// </summary>
+    public float Shoulder { get; init; }
+
+    /// <summary>
     /// Self-organising growth: how much shade each internode's leaves cast on the buds below, from 0.1 to 2, 1 for a
     /// beech's. Below 1 suits sparse, small-leaved crowns such as a birch's, whose lower limbs then keep their light. A
     /// stand (<see cref="Light"/>) is of the tree's own kind, so it darkens the stand's shade too, unless
@@ -417,6 +437,9 @@ public readonly record struct TreeRecipe : IRecipe
         writer.Write(ReiterationAge);
         writer.Write((int)Crown);
         writer.Write(LeafClusterFootprint);
+        writer.Write(KeptTop);
+        writer.Write(TopVigour);
+        writer.Write(Shoulder);
     }
 }
 
@@ -508,7 +531,7 @@ public static class TreeSpecies
     /// <summary>
     /// A Norway spruce grown in the open, about 18 m tall: between Rauh's and Massart's models, a monopodial leader with
     /// a whorl of six near-horizontal limbs each growth unit, their laterals in sloping pairs that hang as they age,
-    /// and a conical crown to the ground.
+    /// and a conical crown to the ground under a dense spire.
     /// </summary>
     /// <param name="seed">Picks the individual.</param>
     /// <returns>The Recipe.</returns>
@@ -522,6 +545,9 @@ public static class TreeSpecies
         Crown = TreeCrown.Conical,
         ApicalControl = 0.7f,
         ShedThreshold = 0.1f,
+        KeptTop = 0.4f,
+        TopVigour = 1.6f,
+        Shoulder = 2.3f,
         LeafShade = 1.4f,
         StandShade = 0.8f,
         PipeExponent = 2,

@@ -28,7 +28,7 @@ public sealed class TreeGeneratorTests
     [InlineData("broadleaf", "level3", null)]
     [InlineData("broadleaf", "wind", null)]
     [InlineData("broadleaf", "caster", null)]
-    [InlineData("conifer", "skeleton", "7e9c20302dd61a0d8fa0757459065cc9")]
+    [InlineData("conifer", "skeleton", "72637e26a5a3134534fe4c82bf533c27")]
     [InlineData("conifer", "level0", null)]
     [InlineData("conifer", "level1", null)]
     [InlineData("conifer", "level2", null)]
@@ -44,8 +44,8 @@ public sealed class TreeGeneratorTests
     [InlineData("birch", "caster", null)]
     [InlineData("broadleaf-low-poly", "level1", null)]
     [InlineData("broadleaf-interior", "skeleton", "d0f9c6e8629934c44b40299af79da6f4")]
-    [InlineData("conifer-edge", "skeleton", "97a6f0d09aa364d56127ffd09c5f80a4")]
-    [InlineData("conifer-interior", "skeleton", "9af31ba3be92b10b374f1b9bd38edb13")]
+    [InlineData("conifer-edge", "skeleton", "196befddb3aa0f9e9866a25d917be630")]
+    [InlineData("conifer-interior", "skeleton", "27d9a1e03874485ef6afcb5a5472a7b8")]
     public void Species_FixedSeed_SkeletonIsPinnedAndEveryStageIsPure(string species, string stage, string? hash)
     {
         Action<TreeBundle, GoldenHash> write = (tree, golden) =>
@@ -76,7 +76,7 @@ public sealed class TreeGeneratorTests
         }
         else
         {
-            GoldenTest.Check(new TreeGenerator(), Recipe(species, 7), version: 6, hash, write, Scratch);
+            GoldenTest.Check(new TreeGenerator(), Recipe(species, 7), version: 7, hash, write, Scratch);
         }
     }
 
@@ -84,7 +84,8 @@ public sealed class TreeGeneratorTests
     // its node budget, so its top is at the Recipe's height and no internode is stretched past the two steps a shoot's
     // internode may take (a step is SegmentLength, or a fiftieth of the height); every node keeps the pipe rule, a
     // limb's radius to the pipe exponent being the sum of its next node's and its laterals'; and every limb but the
-    // trunk gathers at least the shedding threshold's light per internode, the rest having been shed.
+    // trunk gathers at least the shedding threshold's light per internode, the rest having been shed, except the
+    // trunk's own limbs in the kept top, which stay however dark (#275).
     [Theory]
     [Trait("Category", "Slow")]
     [InlineData("broadleaf")]
@@ -111,7 +112,8 @@ public sealed class TreeGeneratorTests
                     continue; // a root
                 }
 
-                Assert.True(l == 0 || light[l] >= recipe.ShedThreshold * (1 - 1e-6f), $"{species} Seed {seed}: limb {l} gathers {light[l]} light per internode, under the threshold {recipe.ShedThreshold}.");
+                var kept = limb.Parent == 0 && nodes[limb.FirstNode].Position.Y > recipe.Height * (1 - recipe.KeptTop) * (1 - 1e-4f);
+                Assert.True(l == 0 || kept || light[l] >= recipe.ShedThreshold * (1 - 1e-6f), $"{species} Seed {seed}: limb {l} gathers {light[l]} light per internode, under the threshold {recipe.ShedThreshold}.");
                 Assert.True(float.IsFinite(light[l]) && light[l] <= 1 / Math.Min(Math.Min(recipe.LimbAxis.Internode, recipe.TwigAxis.Internode), recipe.TrunkAxis.Internode) * 8, $"{species} Seed {seed}: limb {l} gathers {light[l]} light per internode.");
                 for (var k = 1; k < limb.NodeCount; k++)
                 {
@@ -159,16 +161,19 @@ public sealed class TreeGeneratorTests
     // height, and its crown at its widest at least the row's share of the height from the trunk; and an edge tree's
     // leaves lean towards the open side, +X, by over 4% of its height. A stand-grown spruce's live crown is 0.62 to 0.75
     // of its height, and its crown at least 0.08 of it wide in radius (N7c, docs/research/nature-forest-context.md),
-    // not the narrow tuft N7b grew (#177).
+    // not the narrow tuft N7b grew (#177). Whatever its light, each twentieth of a spruce's height from 10% to 30%
+    // below the tip has leaves spanning at least the row's share of the height: a spire, not a tuft on a bare pole
+    // (#275, docs/research/nature-spruce-tops.md).
     [Theory]
     [Trait("Category", "Slow")]
-    [InlineData("broadleaf", 0.35, 0.75, 1.0, 0.4, 0.55, 0.15, 0.15)]
-    [InlineData("birch", 0.45, 0.7, 1.0, 0.45, 0.65, 0.08, 0.15)]
-    [InlineData("conifer", double.PositiveInfinity, 0.85, 1.0, 0.62, 0.75, 0.15, 0.08)]
-    public void SelfOrganised_FixedSeeds_CrownThinsInsideAndLightShapesIt(string species, double thinned, double openLeast, double openMost, double interiorLeast, double interiorMost, double raise, double interiorWidest)
+    [InlineData("broadleaf", 0.35, 0.75, 1.0, 0.4, 0.55, 0.15, 0.15, 0)]
+    [InlineData("birch", 0.45, 0.7, 1.0, 0.45, 0.65, 0.08, 0.15, 0)]
+    [InlineData("conifer", double.PositiveInfinity, 0.85, 1.0, 0.62, 0.75, 0.15, 0.08, 0.09)]
+    public void SelfOrganised_FixedSeeds_CrownThinsInsideAndLightShapesIt(string species, double thinned, double openLeast, double openMost, double interiorLeast, double interiorMost, double raise, double interiorWidest, double spire)
     {
         var (thinning, openBase, interiorBase, lean, widest) = (0.0, 0.0, 0.0, 0.0, 0.0);
         const int seeds = 32;
+        var spans = new double[3, 4];
         for (var seed = 0UL; seed < seeds; seed++)
         {
             var open = Leaves(Recipe(species, seed));
@@ -179,6 +184,12 @@ public sealed class TreeGeneratorTests
             widest += interior.Max(c => MathF.Sqrt((c.X * c.X) + (c.Z * c.Z))) / interior.Max(c => c.Y) / seeds;
             var edge = Leaves(Recipe(species + "-edge", seed));
             lean += edge.Average(c => c.X) / edge.Max(c => c.Y) / seeds;
+            for (var band = 0; band < spans.GetLength(1); band++)
+            {
+                spans[0, band] += Span(open, band) / seeds;
+                spans[1, band] += Span(interior, band) / seeds;
+                spans[2, band] += Span(edge, band) / seeds;
+            }
         }
 
         Assert.True(thinning < thinned, $"{species}: leaves inside the crown are {thinning:F2} times as dense as outside.");
@@ -187,6 +198,16 @@ public sealed class TreeGeneratorTests
         Assert.True(interiorBase >= openBase + raise, $"{species}: the crown starts at {openBase:P0} of the height in the open and {interiorBase:P0} inside a stand.");
         Assert.True(widest >= interiorWidest, $"{species}: a stand-grown crown reaches {widest:P1} of the height from the trunk.");
         Assert.True(lean > 0.04, $"{species}: an edge tree's leaves lean {lean:P1} of its height towards the open side.");
+        var narrowest = spans.Cast<double>().Min();
+        Assert.True(narrowest >= spire, $"{species}: 10% to 30% below the tip the leaves span only {narrowest:P1} of the height: {string.Join(", ", spans.Cast<double>().Select(s => $"{s:P1}"))} (open, interior, edge).");
+
+        // How far the leaves in a twentieth of the height spread across, over the height; the first starts 10% down.
+        static double Span(System.Numerics.Vector3[] leaves, int band)
+        {
+            var height = leaves.Max(c => c.Y);
+            var across = leaves.Where(c => (int)MathF.Floor((height - c.Y) / height * 20) == band + 2).Select(c => c.Z).ToArray();
+            return across.Length == 0 ? 0 : (across.Max() - across.Min()) / height;
+        }
 
         static System.Numerics.Vector3[] Leaves(TreeRecipe recipe)
         {
