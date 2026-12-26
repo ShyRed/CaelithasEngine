@@ -15,6 +15,22 @@ namespace CaelithasEngine.Procedural.Bodies;
 /// <param name="Before">The layers the stages before this one made on the same cells.</param>
 internal sealed record RegionStageInput(BodyGrid Grid, int Region, BodyMap Coarse, MapShape Shape, BodyMap Before);
 
+/// <summary>How far a stage moves heights at most, in metres.</summary>
+/// <param name="Near">How much the change differs at most between cells up to <see cref="Cells"/> apart, along either
+/// axis.</param>
+/// <param name="Most">How large it is at most, up or down.</param>
+internal readonly record struct ChangeLimit(double Near, double Most)
+{
+    /// <summary>As far apart as the cells one read uses, and a triangle's.</summary>
+    public const int Cells = 4;
+
+    public static ChangeLimit operator +(ChangeLimit a, ChangeLimit b) => new(a.Near + b.Near, a.Most + b.Most);
+
+    /// <summary>What still holds where several solves are mixed, or one with none beside it. Over four rows a solve's share
+    /// changes by up to 0.19 along each axis, and that moves the mean by as much of what the solves differ by.</summary>
+    public ChangeLimit Mixed => new(Near + (0.375 * 2 * Most), Most);
+}
+
 /// <summary>One step of a Bake Region's solve. Derive from <see cref="RegionStage{TParameters}"/>.</summary>
 internal abstract class RegionStage
 {
@@ -43,10 +59,10 @@ internal abstract class RegionStage
 /// stage's. Both follow from the same inputs, so every machine gets the same ground.
 /// </para>
 /// <para>
-/// <b>Heights far from the first stage's</b> need a limit of their own: the Level Error is one for the body and worked out
-/// from the coarse map alone (<see cref="MapShape.LevelErrors"/>). A stage that moves heights, such as erosion, has to say
-/// by how much at most within <see cref="BakeRegions.FinishedRows"/> cells, and be held to it, and the Level Error adds
-/// that.
+/// <b>A solve keeps only how much its height differs from the first stage's,</b> which is coarse ground at these cells: exact
+/// ground is coarse ground and that change on top. The Level Error is one for the body and known before anything is solved,
+/// so a stage that moves heights says by how much at most (<see cref="Limit"/>), and a solve that goes beyond counts as
+/// failed.
 /// </para>
 /// </remarks>
 /// <typeparam name="TParameters">What it reads of the body, as for a <see cref="BodyStage{TParameters}"/>.</typeparam>
@@ -56,6 +72,10 @@ internal abstract class RegionStage<TParameters> : RegionStage
     /// <summary>Picks the parameters: what this returns is what the key holds and all that <see cref="Run"/> gets.</summary>
     protected abstract TParameters Read(BodyInput body);
 
+    /// <summary>How far it moves heights at most for these parameters. The Level Error of all the body's exact ground grows
+    /// with it, so be as tight as the stage can promise.</summary>
+    protected abstract ChangeLimit Limit(TParameters parameters);
+
     /// <summary>Makes the new layers, on Generation threads. Long parts go through <see cref="GenContext.For"/>.</summary>
     protected abstract BodyMap Run(TParameters parameters, RegionStageInput input, GenContext context);
 
@@ -63,6 +83,8 @@ internal abstract class RegionStage<TParameters> : RegionStage
 
     private sealed class Work(RegionStage<TParameters> stage, TParameters parameters) : RegionStageWork(stage)
     {
+        public override ChangeLimit Limit { get; } = stage.Limit(parameters);
+
         public override void Write(ref RecipeWriter writer) => parameters.Write(ref writer);
 
         public override BodyMap Run(RegionStageInput input, GenContext context) => stage.Run(parameters, input, context);
@@ -73,6 +95,8 @@ internal abstract class RegionStage<TParameters> : RegionStage
 internal abstract class RegionStageWork(RegionStage stage)
 {
     public RegionStage Stage => stage;
+
+    public abstract ChangeLimit Limit { get; }
 
     public abstract void Write(ref RecipeWriter writer);
 
@@ -87,8 +111,8 @@ internal readonly record struct NoParameters : IRecipe
     }
 }
 
-/// <summary>A solve's first stage, and all of it until erosion comes: the coarse ground at each fine cell, with the noise the
-/// finer cells can hold.</summary>
+/// <summary>A solve's first stage, and all of it until erosion comes: coarse ground at each fine cell, with the noise the
+/// finer cells can hold. What the later stages make of it is the solve's change.</summary>
 /// <remarks>Every solve gives the same height for the same cell.</remarks>
 [Deterministic]
 internal sealed class RegionHeightStage : RegionStage<NoParameters>
@@ -102,6 +126,9 @@ internal sealed class RegionHeightStage : RegionStage<NoParameters>
     public override int Version => 1;
 
     protected override NoParameters Read(BodyInput body) => default;
+
+    // Changes count from here.
+    protected override ChangeLimit Limit(NoParameters parameters) => default;
 
     protected override BodyMap Run(NoParameters parameters, RegionStageInput input, GenContext context)
     {
@@ -141,9 +168,13 @@ internal readonly struct RegionSolveRecipe : IRecipe
 
 /// <summary>Runs a region's stages one after another as one Generator, which gives them the cache, priorities, cancelling and
 /// shared runs.</summary>
+/// <remarks>Its output is one layer, <see cref="Layer"/>: the last stage's height less the first's.</remarks>
 [Deterministic]
 internal sealed partial class RegionSolveGenerator(ILogger logger) : Generator<RegionSolveRecipe, BodyMap>
 {
+    /// <summary>The layer of a solve: metres on top of coarse ground.</summary>
+    public const string Layer = "change";
+
     public override string Id => "body-region";
 
     // What changes a solve is in the key: BodyRegions.Version and each stage's own.
@@ -156,26 +187,33 @@ internal sealed partial class RegionSolveGenerator(ILogger logger) : Generator<R
         var shape = ground.Shape ?? throw new InvalidOperationException("A region is solved once its body's shape is there.");
         var first = Run(ground.Stages[0], new RegionStageInput(grid, region, ground.Coarse, shape, new BodyMap(grid)), context);
         var map = first;
+        var change = new float[grid.Count];
+        var limit = ground.Stages[0].Limit;
         for (var k = 1; k < ground.Stages.Length; k++)
         {
             var stage = ground.Stages[k];
-            if (TryRun(stage, new RegionStageInput(grid, region, ground.Coarse, shape, map), context) is not { } next)
+            limit += stage.Limit;
+            if (TryRun(stage, new RegionStageInput(grid, region, ground.Coarse, shape, map), first, limit, change, context) is not { } next)
             {
-                return first;
+                Array.Clear(change);
+                break;
             }
 
             map = next;
         }
 
-        return map;
+        return new BodyMap(grid, [new BodyLayer<float>(Layer, change)]);
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A broken stage must not leave a hole that somebody waits for: the plain ground takes its place, on every machine alike.")]
-    private BodyMap? TryRun(RegionStageWork stage, RegionStageInput input, in GenContext context)
+    private BodyMap? TryRun(RegionStageWork stage, RegionStageInput input, BodyMap first, ChangeLimit limit, float[] change, in GenContext context)
     {
         try
         {
-            return Run(stage, input, context);
+            var map = Run(stage, input, context);
+            Subtract(input.Grid, map.Layer<float>(HeightStage.Layer).Values, first.Layer<float>(HeightStage.Layer).Values, change);
+            Check(stage, input, limit, map.Layer<float>(HeightStage.Layer).Values, change);
+            return map;
         }
         catch (Exception e) when (e is not (OperationCanceledException or OutOfMemoryException))
         {
@@ -183,6 +221,62 @@ internal sealed partial class RegionSolveGenerator(ILogger logger) : Generator<R
             LogStageFailed(logger, e, stage.Stage.Id, input.Region);
             return null;
         }
+    }
+
+    private static void Subtract(BodyGrid grid, ReadOnlySpan<float> height, ReadOnlySpan<float> first, float[] change)
+    {
+        for (var cell = 0; cell < change.Length; cell++)
+        {
+            change[cell] = grid.BodyCell(cell) < 0 ? 0 : (float)((double)height[cell] - first[cell]);
+        }
+    }
+
+    // Holds a stage to its Limit. Places past a cube corner aren't read and don't count.
+    private static void Check(RegionStageWork stage, RegionStageInput input, ChangeLimit limit, ReadOnlySpan<float> height, float[] change)
+    {
+        // Heights are floats, so one that keeps to the limit comes out up to half a step of them beyond.
+        var highest = 0f;
+        foreach (var value in height)
+        {
+            highest = Math.Max(highest, Math.Abs(value));
+        }
+
+        var rounding = (highest + limit.Most) * (1.0 / (1 << 23));
+        var side = input.Grid.Side;
+        var (low, high) = (new float[change.Length], new float[change.Length]);
+        for (var cell = 0; cell < change.Length; cell++)
+        {
+            (low[cell], high[cell]) = input.Grid.BodyCell(cell) < 0 ? (float.PositiveInfinity, float.NegativeInfinity) : (change[cell], change[cell]);
+            if (!(Math.Abs(change[cell]) <= limit.Most + rounding))
+            {
+                throw Beyond($"{change[cell]:G4} m at cell {cell}, over {limit.Most:G4} m");
+            }
+        }
+
+        // Each cell's square of five by five: the range along rows first, then over the rows. Later cells still hold their own.
+        for (var cell = 0; cell < change.Length; cell++)
+        {
+            for (var next = cell + 1; next <= cell + ChangeLimit.Cells && next / side == cell / side; next++)
+            {
+                (low[cell], high[cell]) = (Math.Min(low[cell], low[next]), Math.Max(high[cell], high[next]));
+            }
+        }
+
+        for (var cell = 0; cell < change.Length; cell++)
+        {
+            var (least, most) = (low[cell], high[cell]);
+            for (var row = 1; row <= ChangeLimit.Cells && cell + (row * side) < change.Length; row++)
+            {
+                (least, most) = (Math.Min(least, low[cell + (row * side)]), Math.Max(most, high[cell + (row * side)]));
+            }
+
+            if (!((double)most - least <= limit.Near + (2 * rounding)))
+            {
+                throw Beyond($"{(double)most - least:G4} m within {ChangeLimit.Cells} cells of cell {cell}, over {limit.Near:G4} m");
+            }
+        }
+
+        InvalidOperationException Beyond(string what) => new($"Stage '{stage.Stage.Id}' moved heights of region {input.Region} farther than it said: {what}. The Level Error counts on its Limit.");
     }
 
     private static BodyMap Run(RegionStageWork stage, RegionStageInput input, in GenContext context)

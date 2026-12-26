@@ -28,6 +28,6 @@ A Body Map has a coarse map of the whole body, 256² cells a face, and finer **B
 ## Consequences
 
 - A finished region needs its neighbours' solves too: nine for a whole square, 25 for nine squares [calc]. A solve is cached by itself, so neighbours share it.
-- Finished ground doesn't meet the coarse map's height at an edge. While a neighbour is missing, the rim must fade, and nobody may stand, build or save in it.
+- Finished ground doesn't meet the coarse map's height at an edge. While a neighbour is missing, nobody may stand, build or save in the mixed rows. Amended on 2026-12-26: the rim needs no fade of its own. A solve gives its *change* to coarse ground, a missing one counts as none, and the weights sum to one, so the drawn ground is smooth beside it ([exact-ground.md](../design/exact-ground.md#what-is-drawn-meanwhile)).
 - Later changes to size, margin, weights or the 100 m limit move the ground under saved places. They bump the Generator Version ([ADR 0028](0028-persisted-recipes-carry-a-format.md)).
 - Rivers under 100 m have no shared course. Where solves are mixed, the River Network must settle them, and close or drain the few hollows the mixing makes.

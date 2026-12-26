@@ -51,8 +51,8 @@ public sealed class CoarseSurface : ISurface
     {
         recipe.ThrowIfOutOfRange(nameof(recipe));
         var shape = new MapShape(recipe, map);
-        _ground = new MapGround(shape, shape.Map, held: 0);
-        _errors = shape.LevelErrors(held: 0);
+        _ground = new MapGround(shape);
+        _errors = shape.LevelErrors();
         Relief = shape.Relief;
         _sea = BodyNature.Of(recipe).OceanShare is 0 ? LiquidSample.None : new LiquidSample(LiquidKind.Water, 0);
         Radius = recipe.Radius;

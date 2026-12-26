@@ -1,6 +1,6 @@
 # Exact ground, region by region
 
-Status: built headless (W2d); drawing it comes next (W2e) · Packages: `CaelithasEngine.Procedural` (`BodyRegions`, `BodyGround`), `CaelithasEngine.Universe` (`IExactGround`, `GroundAhead`) · Extends [planet-runtime.md](planet-runtime.md) and [coarse-ground.md](coarse-ground.md)
+Status: built headless (W2d, and W2e's first part); drawing it comes next · Packages: `CaelithasEngine.Procedural` (`BodyRegions`, `BodyGround`), `CaelithasEngine.Universe` (`IExactGround`, `GroundAhead`, `IGroundStep`) · Extends [planet-runtime.md](planet-runtime.md) and [coarse-ground.md](coarse-ground.md)
 
 Exact ground is what a generated body may be stood on, built on and saved with. It is made a Bake Region at a time from the coarse map, where somebody needs it ([ADR 0032](../adr/0032-fine-ground-is-made-region-by-region.md)).
 
@@ -10,11 +10,17 @@ Exact ground is what a generated body may be stood on, built on and saved with. 
 
 ## How a region is made
 
-1. **A solve** runs the region's stages one after another, over the region and its margin. It reads the coarse map and nothing of its neighbours. Until erosion (W5c) the only stage, `region-height`, is the coarse ground itself: the map with the two broadest octaves of its noise, which the fine cells can hold.
-2. **The region is mixed** from its own solve and its neighbours' by fixed weights.
-3. **Its Surface adds the rest of the same noise,** at the coarse map's strength. So hills smaller than about 20 km on an Earth-size body are the same hills on coarse and exact ground, and stay where they are when one replaces the other.
+1. **A solve** runs the region's stages one after another, over the region and its margin. It reads the coarse map and nothing of its neighbours. The first stage, `region-height`, is coarse ground itself on the finer cells; until erosion (W5c) there is no other. **What the solve keeps is its change:** the last stage's height less the first's.
+2. **The changes are mixed** from the region's own solve and its neighbours' by fixed weights.
+3. **Exact ground is coarse ground with the mixed change on top.** So where the stages change nothing it is coarse ground to the bit, asks for no more Nodes, and its hills stay where they are.
 
-**Level Error.** One table for the whole body, worked out from the coarse map alone, so no region has to be looked at first and neighbours choose their Nodes alike. **A stage that moves heights must say by how much at most** within 8 fine cells, and be held to it; the table then adds that. Erosion is the first.
+**Why the change and not the height** (since `BodyRegions.Version` 2; before, a region held heights). A solve that isn't there counts as no change, and so the ground can be drawn while it is made ([below](#what-is-drawn-meanwhile)). Three things follow for later stages:
+
+- Slopes, hollows and shores are measured on the Surface, not on a solve's cells: where a stage flattens the ground, coarse hills less their spline leave about 9% of the two broadest octaves [calc].
+- The level of a river or a lake lies over the sum. It can't be put into the change.
+- A stage says how far it moves heights at most (`ChangeLimit`): at all, and between cells up to four apart. A solve that goes beyond counts as failed.
+
+**Level Error.** One table for the whole body, from the coarse map and the stages' limits, so no region has to be looked at first and neighbours choose their Nodes alike.
 
 **What everybody must agree on.** Each stage has a version. `BodyRegions.Version` covers what no stage holds: the noise added live, how regions are cut and how they are mixed. A server and its clients need the same, and saved places depend on it.
 
@@ -36,6 +42,16 @@ A solve that fails must not leave somebody waiting for ever, and must not make t
 - **Placed means the near reach is exact** ([Readiness](progressive-content.md)). It comes late when solves are slow, never too early, and nothing in the game waits for it. `StateIn` tells `Failed` from not yet.
 - **The game decides who asks.** Somebody far too high to land needs no exact ground; the terrain draws coarse ground there.
 
+## What is drawn meanwhile
+
+Built headless (W2e, first part): `BodyRegions.IsDrawn`, `BodyGround.Drawn` and `TryStep`, and `IGroundStep` in Universe. The terrain that follows the steps comes next.
+
+- **The drawn ground is coarse ground with the changes of the solves there are.** It is made from a set of solves and nothing else. Every place's weights add up to one, the missing solves' too, so the ground is smooth everywhere: beside a missing neighbour a region's change runs out over the 32 rows in which the two would be mixed. No rim has to fade ([#388](https://github.com/ShyRed/CaelithasEngine/issues/388)).
+- **It is for looking only,** and it is a mixture on purpose. That a Node is exact or it isn't holds for exact ground alone. It answers for Nodes larger than a region too, so they and their children don't differ.
+- **It goes in steps.** A step leads from one set of solves to the next, with all that came in between. It says which Nodes may change and by how much. One weight for the whole terrain can take the old ground to the new one, and neighbours stay together at any weight.
+- **What is final stays.** Once every solve a Node needs is in the drawn ground, no later step changes it, to the bit, as long as somebody wants it, and it is the exact ground (`BodyGround.IsDrawnExact`). So for ground **Placed** means that the exact ground is there, and **Visible** that a step with it has ended. **A server lets bodies stand and players land at Placed, a client at Visible.** The reason: Physics has exact ground at once, while the drawn one may still move by tens of metres. From Visible on both are the same, so nobody sinks in or floats, and no later change can lift somebody who stands there.
+- **A region let go** takes its solve out in a step like any other. One that somebody wants never goes, and when it is wanted again before the terrain took that step, the step is dropped.
+
 ## Order, cache and memory
 
 - **On the pool** a solve goes ahead of the bodies' Bakes, whatever priorities a game gives, and behind Surface Chunks. It runs on several threads, the first ahead of placements and the others behind ([threading.md](threading.md#runs-that-take-several-threads)). Reading the cache and mixing take milliseconds and go with the Surface Chunks.
@@ -43,11 +59,13 @@ A solve that fails must not leave somebody waiting for ever, and must not make t
 - **The Asset Cache keeps solves, not regions.** A region is always mixed, from fresh solves or from read ones, so there is one way to read it. An entry's key names the coarse map, the region, every stage with its version and parameters, and `BodyRegions.Version`.
 - **What isn't asked for during 5 s is no longer made** [A]. So pacing over a border throws nothing away. During those seconds it comes after everything still named.
 - **Solves go first.** They are held only while a wanted region still lacks one. Mixing a region again needs all its solves again, so a server without a cache makes some twice: give it one. Regions stay, up to 64 a body [A], and then the longest unwanted goes. A wanted one never does.
+- **Where the ground is drawn,** the solves of all regions there are stay, 0.2 MB each: their change is all that drawing needs.
 
 | Held [calc] | Now | With erosion's layers, 20 bytes a cell |
 | --- | --- | --- |
 | 9 regions, as around one player | 0.8 MB | 4 MB |
 | 64 regions | 6 MB | 27 MB |
 | One solve | 0.2 MB | 1 MB |
+| Drawn as well: 25 solves and the changes of 49 regions around one player | 9 MB | 9 MB |
 
 The sample's Tile Pool takes 221 MB beside it. A budget over all bodies is W2g's.

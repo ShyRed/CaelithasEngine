@@ -23,9 +23,8 @@ namespace CaelithasEngine.Procedural.Terrain;
 /// spline's change of slope jumps.
 /// </para>
 /// <para>
-/// <b>Octaves have the same number, and so the same field, at every map size,</b> and ground that holds the first ones in
-/// its cells goes on with the rest of the same list. So hills finer than both maps' cells stay where they are when a finer
-/// map takes over.
+/// <b>Octaves have the same number, and so the same field, at every map size.</b> So hills finer than both maps' cells
+/// stay where they are when a finer map takes over.
 /// </para>
 /// </remarks>
 [Deterministic]
@@ -55,11 +54,6 @@ internal sealed class MapShape
     private const double FieldSlope = 1.5;
     private const double FieldBend = 10;
     private const double CornerCell = 1.257;
-
-    // How much more a finer map of this ground bends than the ground itself, at most. A spline of samples bends along either
-    // axis no more than what was sampled, and twists no more, but at different places: together twice as much between the
-    // axes. The bends of its reads at a face's edge and corner are smaller than what the limits above leave room for.
-    private const double Resampled = 2;
 
     private readonly Seed _seed;
     private readonly double _frequency;
@@ -151,15 +145,32 @@ internal sealed class MapShape
             : new Fbm(_seed, 0, 1, 1);
     }
 
-    /// <summary><see cref="ISurface.LevelError"/> for every level, of ground whose map holds the first octaves already.</summary>
-    /// <param name="held">How many the map holds in its cells: 0 for the coarse map.</param>
-    public double[] LevelErrors(int held)
+    /// <summary><see cref="ISurface.LevelError"/> for every level.</summary>
+    public double[] LevelErrors()
     {
         var (broad, fine) = Noise(0, _amplitudes.Length);
         var errors = new double[NodeId.MaxLevel + 1];
         for (var level = 0; level < errors.Length; level++)
         {
-            errors[level] = BoundError(level, held, broad, fine);
+            errors[level] = BoundError(level, broad, fine);
+        }
+
+        return errors;
+    }
+
+    /// <summary>The same for this ground with a change on top, held in cells of its own.</summary>
+    /// <param name="size">Cells along a face of the change's map.</param>
+    /// <param name="near">The most its cells differ where a read uses them together.</param>
+    /// <param name="most">The most it is, up or down.</param>
+    public double[] LevelErrors(int size, double near, double most)
+    {
+        var errors = LevelErrors();
+        var perCell = size / CornerCell;
+        var bend = OfDirection(FieldSlope * near * perCell, FieldBend * near * perCell * perCell);
+        for (var level = 0; level < errors.Length; level++)
+        {
+            var half = RockyGround.TaylorFactor(level);
+            errors[level] += (half * CubeSphere.FaceBend * most) + Math.Min(half * bend, 2 * most);
         }
 
         return errors;
@@ -209,7 +220,7 @@ internal sealed class MapShape
             var strength = Math.Min(most, StrengthPerStep * Math.Sqrt(sum / count));
 
             // A body without land gets none: reads weigh heights and strengths alike, so what holds in every cell holds
-            // everywhere. A Bake Region's finer cells smooth a little less alike, which the rest leaves room for.
+            // everywhere.
             strengths[cell] = (float)(isAllSea ? Math.Min(strength, 0.95 * Math.Max(0, -heights[cell]) / noise) : strength);
         }
 
@@ -250,22 +261,19 @@ internal sealed class MapShape
 
     // Taylor's bound for what is drawn of (R + map + strength · noise) · d against the same on the ground, part by part, each
     // no more than the range of its values (TerrainSurface.LevelError has the reasoning). Per radian a part f has f, f' and
-    // f''; along a line in face coordinates (f · d)'' is at most f'' J² + f' (B + 2 J²) + f B. What a finer map holds in its
-    // cells is the same ground sampled and joined again.
-    private double BoundError(int level, int held, Fbm broad, Fbm fine)
+    // f''; along a line in face coordinates (f · d)'' is at most f'' J² + f' (B + 2 J²) + f B.
+    private double BoundError(int level, Fbm broad, Fbm fine)
     {
         var half = RockyGround.TaylorFactor(level);
         var sag = half * CubeSphere.FaceBend;
-        var again = held > 0 ? Resampled : 1;
-        var error = (sag * (_radius + _mapReach)) + Math.Min(half * again * OfDirection(_mapLimits.Slope, _mapLimits.Bend), _mapLimits.Most);
+        var error = (sag * (_radius + _mapReach)) + Math.Min(half * OfDirection(_mapLimits.Slope, _mapLimits.Bend), _mapLimits.Most);
         for (var k = 0; k < _amplitudes.Length; k++)
         {
             var (cells, amplitude) = k < broad.Octaves ? broad.OctaveAt(k) : fine.OctaveAt(k - broad.Octaves);
             var (value, slope, bend) = (GradientNoise.MaxValue, GradientNoise.MaxSlope * cells, GradientNoise.MaxCurvature * cells * cells);
             var productSlope = (_strengthLimits.Most * slope) + (_strengthLimits.Slope * value);
             var productBend = (_strengthLimits.Most * bend) + (2 * _strengthLimits.Slope * slope) + (_strengthLimits.Bend * value);
-            var joined = k < held ? Resampled : 1;
-            error += amplitude * ((sag * _strengthLimits.Most * value) + Math.Min(half * joined * OfDirection(productSlope, productBend), 2 * _strengthLimits.Most * value));
+            error += amplitude * ((sag * _strengthLimits.Most * value) + Math.Min(half * OfDirection(productSlope, productBend), 2 * _strengthLimits.Most * value));
         }
 
         return error;

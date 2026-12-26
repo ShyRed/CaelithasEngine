@@ -161,15 +161,9 @@ About a third more near the ground: one Level Error holds for the whole body, an
 
 **Built:** a region's exact ground, headless ([exact-ground.md](../design/exact-ground.md)). `BodyRegions` makes it on the pool, `BodyGround` gives it out, and `IExactGround` in Universe is what others will ask. There is one way to read a region, fresh or from the cache ([#393](https://github.com/ShyRed/CaelithasEngine/issues/393)). `GroundAhead`, also in Universe, says which Nodes somebody needs, early enough, and whether the ground around them is Placed.
 
-**The same ground in every order.** Seven regions around a cube corner, visited in four orders, one by one and all at once, on one thread and on four: one golden hash. The solves differ on purpose there, so a wrong mixture would show. Every point, height and normal that two regions share is equal to the bit, over cube edges and corners too.
+**The same ground in every order.** Seven regions around a cube corner, visited in several orders, one by one and all at once, on one thread and on four: one golden hash. The solves differ on purpose there, so a wrong mixture would show. Every point, height and normal that two regions share is equal to the bit, over cube edges and corners too.
 
-**Level Error,** from the coarse map alone, against 200 points on each of 600 drawn Nodes a body, in one longer run of the test, which draws 100. It holds everywhere. On small bodies the bound on the fine map is loose, which costs Nodes:
-
-| Radius | Largest error found, of the Level Error | Nodes at 1.7 m, against coarse ground |
-| --- | --- | --- |
-| 6,371 km | 22% | 1.0 times |
-| 200 km | 15% | 1.3 times |
-| 20 km | 2% | 1.7 times |
+**Level Error,** from the coarse map and what stages may change, against 200 points on each of 100 drawn Nodes a body. It holds everywhere: the largest error found is 21% of it on Earth's size, 17% at 200 km and 3% at 20 km, also with changes as rough as a stage may say. Since W2e, exact ground without changes asks for exactly the Nodes of coarse ground; as W2d built it, it took 1.3 times as many at 200 km and 1.7 times at 20 km.
 
 **In time.** Walks from the middle of a region over an edge, a region's corner, a cube edge and a cube corner, with solves of 10 s one after another, on the regions' real cut but with a stand-in for the solving:
 
@@ -186,3 +180,11 @@ W5c promises 6 s for a corner's four, so low orbit has room to spare. A game wit
 **Not timed:** the stand-in for erosion is too light for its time to decide anything. A landing's time is W5c's to measure.
 
 **Left:** nothing draws exact ground yet (W2e).
+
+## W2e. Fine ground replaces coarse, drawn
+
+**Built, first part, headless:** exact ground is now coarse ground and what the stages changed (`BodyRegions.Version` 2, new golden hash), and a body's drawn ground goes in steps from one set of solves to the next ([exact-ground.md](../design/exact-ground.md#what-is-drawn-meanwhile)).
+
+**One ground at every step.** Four regions, three of them around a cube corner, one after another, with solves that differ on purpose. At each step the Nodes of the regions around that corner, from whole faces down to 14 levels under a region, have the same bits wherever two of them meet. Nodes a step calls final are the exact ground to the bit, and no later step touches them. Asked for all at once, the ground ends the same.
+
+**Next:** the terrain follows the steps, first at once and asked for from orbit, then with a fade for ground that comes late.

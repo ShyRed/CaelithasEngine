@@ -1,0 +1,43 @@
+namespace CaelithasEngine.Universe.Surfaces;
+
+/// <summary>One change of the ground that is drawn: from what a terrain shows now to the same ground with more of it
+/// made.</summary>
+/// <remarks>
+/// <para>
+/// Ground that is made a part at a time is drawn whole from the start and gets better in steps. Both Surfaces answer for
+/// every Node and have the same <see cref="ISurface.LevelError"/>, so Nodes are judged by the same error, and at every point
+/// the ground between the two is <c>before + weight · (after − before)</c> along the way up. With one weight for the whole
+/// terrain neighbours never come apart, whatever Nodes they are.
+/// </para>
+/// <para>
+/// Immutable: any thread may use it. Implemented for a <c>BodyGround</c> in <c>CaelithasEngine.Procedural</c>.
+/// </para>
+/// </remarks>
+public interface IGroundStep
+{
+    /// <summary>The ground as it is drawn until now.</summary>
+    ISurface Before { get; }
+
+    /// <summary>The ground it turns into.</summary>
+    ISurface After { get; }
+
+    /// <summary>The most any height changes, up or down, in metres. 0 when the step only makes ground final that already
+    /// looked so.</summary>
+    double Largest { get; }
+
+    /// <summary>Whether anything in a Node's Surface Chunk may change. The others can stay as they are.</summary>
+    bool Differs(NodeId node);
+
+    /// <summary>Whether a Node's exact ground is all in <see cref="After"/>: no later step changes it as long as somebody wants
+    /// that ground. So once the step has ended, what stands there stands on what is seen.</summary>
+    bool IsFinal(NodeId node);
+
+    /// <summary>Builds a Node of <see cref="After"/>, and how much higher each of its points is than in
+    /// <see cref="Before"/>. Costs hardly more than <see cref="ISurface.Build"/>.</summary>
+    /// <param name="node">The Node.</param>
+    /// <param name="chunk">Gets the ground after the step.</param>
+    /// <param name="higher">Gets the metres by <see cref="SurfaceChunk.IndexOf"/>, border included.</param>
+    /// <exception cref="ArgumentException"><paramref name="higher"/> isn't <see cref="SurfaceChunk.TileLength"/>
+    /// long.</exception>
+    void Build(NodeId node, SurfaceChunk chunk, Span<float> higher);
+}

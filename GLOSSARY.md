@@ -396,7 +396,7 @@ What draws in place of a generated Asset that is not ready yet: a ready sibling 
 _Avoid_: placeholder, fallback mesh
 
 **Readiness**:
-How far one kind of generated content has arrived in a region, on one scale for every kind, in three steps. **Placed:** its Gameplay Output in its near reach exists, such as ground points, placements, colliders or a Body Map. **Visible:** everything placed in that near reach shows or plays itself or a Stand-in. **Settled:** everything in its whole reach is at the rung and Detail Level its Views want. Each kind names its near reach: a forest's is where its trees draw as meshes before their Impostors take over. Tests wait on the step they need; the Frame never waits.
+How far one kind of generated content has arrived in a region, on one scale for every kind, in three steps. **Placed:** its Gameplay Output in its near reach exists, such as ground points, placements, colliders or a Body Map. **Visible:** everything placed in that near reach shows or plays itself or a Stand-in; for ground, that what is drawn there is its exact ground and no longer changes. **Settled:** everything in its whole reach is at the rung and Detail Level its Views want. Each kind names its near reach: a forest's is where its trees draw as meshes before their Impostors take over. Tests wait on the step they need; the Frame never waits.
 _Avoid_: loaded, done
 
 **Pack**:

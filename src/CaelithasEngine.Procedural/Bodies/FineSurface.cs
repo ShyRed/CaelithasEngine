@@ -8,8 +8,8 @@ namespace CaelithasEngine.Procedural.Bodies;
 /// <summary>A Bake Region's exact ground: what something may stand on, collide with and be saved on.</summary>
 /// <remarks>
 /// <para>
-/// The region's heights give the form, and the coarse map's strength and the rest of its noise what is finer, so hills
-/// smaller than two of the region's cells are the same ones as on coarse ground. Every answer has the same bits whichever
+/// It is coarse ground and what the region's stages changed, on top. So where they change nothing it is coarse ground to the
+/// bit, and its hills stay where they are when it takes that one's place. Every answer has the same bits whichever
 /// regions were made before and from whichever region a shared point is asked.
 /// </para>
 /// <para>
@@ -22,19 +22,19 @@ namespace CaelithasEngine.Procedural.Bodies;
 internal sealed class FineSurface : ISurface
 {
     private readonly BakedRegion _region;
-    private readonly MapGround _ground;
+    private readonly Changed _ground;
     private readonly LiquidSample _sea;
     private readonly double[] _errors;
 
-    /// <param name="region">The region.</param>
-    /// <param name="shape">What the body's coarse map gives.</param>
+    /// <param name="region">The region's change.</param>
+    /// <param name="coarse">The body's coarse ground.</param>
     /// <param name="errors">The body's Level Errors for exact ground.</param>
     /// <param name="sea">Its sea.</param>
     /// <param name="radius">Its radius, in metres.</param>
-    public FineSurface(BakedRegion region, MapShape shape, double[] errors, in LiquidSample sea, double radius)
+    public FineSurface(BakedRegion region, MapGround coarse, double[] errors, in LiquidSample sea, double radius)
     {
         _region = region;
-        _ground = new MapGround(shape, region.Field, RegionHeightStage.Held);
+        _ground = new Changed(coarse, region.Field);
         _errors = errors;
         _sea = sea;
         Radius = radius;
@@ -105,4 +105,23 @@ internal sealed class FineSurface : ISurface
 
     private InvalidOperationException NoGround(string place, Exception? cause = null) =>
         new($"{place} has no exact ground here: this Surface answers for Bake Region {_region.Region} as far as it is made. Ask IExactGround.TryGround for each Node.", cause);
+
+    private sealed class Changed(MapGround coarse, BodyField change) : IHeightField
+    {
+        public double Height(double3 direction) => coarse.Height(direction) + change.Sample(direction);
+
+        public double Height(double3 direction, out double3 gradient)
+        {
+            var height = coarse.Height(direction, out gradient);
+            var more = change.Sample(direction, out var changeGradient);
+            gradient += changeGradient;
+            return height + more;
+        }
+
+        public HeightRange Bounds(NodeId node)
+        {
+            var (min, max) = change.Range(node);
+            return coarse.Bounds(node, min, max);
+        }
+    }
 }

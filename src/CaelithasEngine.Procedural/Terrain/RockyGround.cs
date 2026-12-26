@@ -77,6 +77,13 @@ internal static class RockyGround
         }
     }
 
+    /// <summary>The direction <see cref="Build"/> puts a sample at, to the bit, border included.</summary>
+    public static double3 Direction(NodeId node, int i, int j)
+    {
+        var scale = 1.0 / ((long)SurfaceChunk.Quads << node.Level);
+        return CubeSphere.Direction(node.Face, (((long)node.X * SurfaceChunk.Quads) + i) * scale, (((long)node.Y * SurfaceChunk.Quads) + j) * scale);
+    }
+
     /// <summary>The mean of a 3 by 3 grid over the Node: heights, the share under the sea, and albedo by that share.</summary>
     public static SurfaceEstimate Estimate(IHeightField field, NodeId node, double seaLevel)
     {
