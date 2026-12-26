@@ -31,8 +31,10 @@ internal sealed class FineSurface : ISurface
     /// <param name="errors">The body's Level Errors for exact ground.</param>
     /// <param name="sea">Its sea.</param>
     /// <param name="radius">Its radius, in metres.</param>
-    public FineSurface(BakedRegion region, MapGround coarse, double[] errors, in LiquidSample sea, double radius)
+    /// <param name="rivers">The region's rivers and small lakes; null on a map made without erosion.</param>
+    public FineSurface(BakedRegion region, MapGround coarse, double[] errors, in LiquidSample sea, double radius, RegionRivers? rivers)
     {
+        Rivers = rivers;
         _region = region;
         _ground = new Changed(coarse, region.Field);
         _errors = errors;
@@ -41,6 +43,9 @@ internal sealed class FineSurface : ISurface
     }
 
     public double Radius { get; }
+
+    /// <summary>The region's rivers and small lakes, beside those of the whole body. Nothing carves them into the ground yet (W5e).</summary>
+    public RegionRivers? Rivers { get; }
 
     public bool IsForLookingOnly => false;
 

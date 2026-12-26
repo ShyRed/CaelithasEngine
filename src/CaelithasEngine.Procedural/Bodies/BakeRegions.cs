@@ -84,6 +84,14 @@ internal sealed class BakeRegions
         return finer < 0 ? -1 : BodyGrid.Number(node.Face, node.X >> finer, node.Y >> finer, Across);
     }
 
+    /// <summary>The region a fine cell lies in, by the cell's number on the body.</summary>
+    [HotPath]
+    public int RegionOf(int bodyCell)
+    {
+        var line = bodyCell / FineSize;
+        return BodyGrid.Number(line / FineSize, (bodyCell - (line * FineSize)) / Side, line % FineSize / Side, Across);
+    }
+
     /// <summary>The regions in a Node larger than one, or the one it lies in.</summary>
     public RegionsUnder Under(NodeId node)
     {

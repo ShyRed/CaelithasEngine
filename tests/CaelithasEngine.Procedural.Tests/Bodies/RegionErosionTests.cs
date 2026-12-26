@@ -33,7 +33,7 @@ public sealed class RegionErosionTests
         var first = cut.SolveGrid(0);
         cut.Shares(first.BodyCell(((BakeRegions.MarginRows + 40) * first.Side) + BakeRegions.MarginRows - 1), regions, shares);
         var solves = Array.ConvertAll([0, world == "the smallest" ? regions[0] : 1], region => (Region: region, Grid: cut.SolveGrid(region), Ground: Solve(recipe, region)));
-        foreach (var (region, grid, (before, after)) in solves)
+        foreach (var (region, grid, (before, after, _)) in solves)
         {
             var (moved, land) = (0.0, 0);
             for (var cell = 0; cell < grid.Count; cell++)
@@ -82,6 +82,65 @@ public sealed class RegionErosionTests
         apart.Sort();
         Assert.True(apart.Count > 500, $"Only {apart.Count} cells of land are mixed between {one.Region} and {two.Region}.");
         Assert.True(apart[(int)(0.99 * apart.Count)] < 10 * limit, $"One cell in a hundred lies over {apart[(int)(0.99 * apart.Count)]:F1} m apart.");
+        RiversAreTheSame(cut, wear, new MapShape(recipe, SharedBodies.Bake(recipe)), (one.Region, one.Ground.Kept), (two.Region, two.Ground.Kept));
+    }
+
+    // Two regions made from these two solves alone hold the same rivers to the bit where they meet, bends and all, and each river runs on
+    // to water, to another river or out of the region.
+    private static void RiversAreTheSame(BakeRegions cut, CoarseWear wear, MapShape shape, params (int Region, BodyMap Solve)[] solves)
+    {
+        var made = Array.ConvertAll(solves, own =>
+        {
+            var given = Array.ConvertAll(cut.Needs(own.Region), need => Array.Find(solves, solve => solve.Region == need).Solve);
+            var ground = cut.Finish(own.Region, RegionSolveGenerator.Layer, given);
+            return (Grid: cut.FinishedGrid(own.Region), Ground: ground.Cells, RegionRivers.Of(cut, own.Region, ground.Cells, given, shape, wear.BodyWaters, least: 0.01).Rivers);
+        });
+        var (one, two) = (made[0], made[1]);
+        var others = Enumerable.Range(0, two.Rivers.Nodes).Where(node => two.Rivers.DownOf(node) >= 0).GroupBy(two.Rivers.CellOf).ToDictionary(cell => cell.Key, cell => cell.First());
+        var (same, rises) = (0, 0);
+        foreach (var river in one.Rivers.Rivers)
+        {
+            Assert.True(river.End != RiverEnd.DryGround, $"A river ends on dry ground at cell {one.Rivers.CellOf(river.First)}.");
+        }
+
+        for (var node = 0; node < one.Rivers.Nodes; node++)
+        {
+            var cell = one.Rivers.CellOf(node);
+            if (one.Rivers.DownOf(node) is not (>= 0 and var down) || !IsWellInside(one, cell) || !IsWellInside(two, cell))
+            {
+                continue;
+            }
+
+            Assert.True(others.TryGetValue(cell, out var other), $"One region has a river at cell {cell} and the other none.");
+            rises += one.Rivers.LevelOf(down) > one.Rivers.LevelOf(node) ? 1 : 0;
+            foreach (var t in (double[])[0, 0.3, 1])
+            {
+                Assert.Equal(one.Rivers.Reach(node).At(t), two.Rivers.Reach(other).At(t));
+            }
+
+            same++;
+        }
+
+        Assert.True(same > 100 && rises <= 0.01 * same, $"{same} reaches are the same, and {rises} rise.");
+
+        // As far from the rows' rim, and from cells that wait for other solves, as a reach looks.
+        static bool IsWellInside((BodyGrid Grid, BodyLayer<float> Ground, RiverNetwork Rivers) region, int cell)
+        {
+            var (at, side) = (region.Grid.IndexOfBody(cell), region.Grid.Side);
+            for (var y = -6; y <= 6 && at >= 0; y++)
+            {
+                for (var x = -6; x <= 6; x++)
+                {
+                    var (column, row) = ((at % side) + x, (at / side) + y);
+                    if (column < 0 || row < 0 || column >= side || row >= side || float.IsNaN(region.Ground[(row * side) + column]))
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            return at >= 0;
+        }
     }
 
     [Theory]
@@ -95,7 +154,7 @@ public sealed class RegionErosionTests
             "no rain" => new BodyRecipe { Rainfall = 0 },
             _ => new BodyRecipe { Relief = 0, OceanShare = world.EndsWith("sea", StringComparison.Ordinal) ? 1 : 0 },
         } with { Seed = 1 };
-        var (before, after) = Solve(recipe, 1);
+        var (before, after, _) = Solve(recipe, 1);
         Assert.Equal(before, after);
     }
 
@@ -112,11 +171,29 @@ public sealed class RegionErosionTests
             launch.Until(() => seen.Ground.ContainsKey(0) || ground.StateOf(node) == GroundState.Exact, "the region is solved", ground, node);
         }
 
-        var alone = Solve(recipe, 0).After;
+        var (_, alone, kept) = Solve(recipe, 0);
         Assert.True(seen.Ground.TryGetValue(0, out var solved), "The stage failed, so the game got plain ground.");
         Assert.Equal(alone, solved);
         using var hash = new GoldenHash();
         Assert.Equal("c117880c2a93e3f026eac63e4f641155", hash.Add<float>(alone).ToString());
+
+        // And its rivers, as far as this solve alone gives them.
+        var (cut, wear) = (new BakeRegions(64), Wear(recipe));
+        BodyMap?[] given = [.. cut.Needs(0).Select(need => need == 0 ? kept : null)];
+        var made = RegionRivers.Of(cut, 0, cut.Finish(0, RegionSolveGenerator.Layer, given).Cells, given, new MapShape(recipe, SharedBodies.Bake(recipe)), wear.BodyWaters, least: 10);
+        using var rivers = new GoldenHash();
+        for (var node = 0; node < made.Rivers.Nodes; node++)
+        {
+            rivers.Add(made.Rivers.CellOf(node)).Add(made.Rivers.WaterOf(node)).Add(made.Rivers.LevelOf(node));
+        }
+
+        foreach (var lake in made.Lakes)
+        {
+            rivers.Add(lake.Id).Add(lake.Level).Add(lake.Cells);
+        }
+
+        Assert.True(made.Rivers.Nodes > 1_000, $"{made.Rivers.Nodes} nodes.");
+        Assert.Equal("88fc03ab4351ac9ae52ce3bbee6e294d", rivers.ToString());
     }
 
     private static CoarseWear Wear(BodyRecipe recipe)
@@ -131,14 +208,22 @@ public sealed class RegionErosionTests
         return wear;
     }
 
-    private static (float[] Before, float[] After) Solve(BodyRecipe recipe, int region)
+    // The ground before and after, and what a game keeps of the solve.
+    private static (float[] Before, float[] After, BodyMap Kept) Solve(BodyRecipe recipe, int region)
     {
         var map = SharedBodies.Bake(recipe);
         var (grid, body, context) = (new BakeRegions(64).SolveGrid(region), new BodyInput(recipe), new GenContext(new GenScratch(1 << 20)));
         var input = new RegionStageInput(grid, region, map, new MapShape(recipe, map), Wear(recipe), new BodyMap(grid));
         var before = new RegionHeightStage().For(body).Run(input, context);
         var after = new RegionErosionStage().For(body).Run(input with { Before = before }, context);
-        return (before.Layer<float>("height").Values.ToArray(), after.Layer<float>("height").Values.ToArray());
+        var (was, isNow) = (before.Layer<float>("height").Values.ToArray(), after.Layer<float>("height").Values.ToArray());
+        var change = new float[was.Length];
+        for (var cell = 0; cell < change.Length; cell++)
+        {
+            change[cell] = grid.BodyCell(cell) < 0 ? 0 : (float)((double)isNow[cell] - was[cell]);
+        }
+
+        return (was, isNow, new BodyMap(grid, [new BodyLayer<float>(RegionSolveGenerator.Layer, change), after.Layer<int>(RegionRivers.Ways), after.Layer<float>(RegionRivers.Flow)]));
     }
 
     // A last stage that changes nothing and keeps what it was given.

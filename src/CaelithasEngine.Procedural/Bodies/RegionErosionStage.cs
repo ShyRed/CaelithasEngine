@@ -51,7 +51,7 @@ internal sealed class RegionErosionStage : RegionStage<RegionErosionParameters>
 
     public override string Id => "region-erosion";
 
-    public override int Version => 2;
+    public override int Version => 3;
 
     protected override RegionErosionParameters Read(BodyInput body) => new(body.Recipe.Seed, HeightLimits.Of(body), ErosionStage.Low * HeightStage.ScaleOf(body));
 
@@ -61,12 +61,16 @@ internal sealed class RegionErosionStage : RegionStage<RegionErosionParameters>
     {
         var before = input.Before.Layer<float>(HeightStage.Layer);
         var height = before.Values.ToArray();
+        var (ways, flow) = (new int[height.Length], new float[height.Length]);
+        Array.Fill(ways, RegionRivers.Ends);
         if (input.Wear is { } wear && parameters.Limits.Scale > 0)
         {
-            new Solve(parameters, input.Grid, wear, input.Shape.Strength, before.Memory, context).Wear(height);
+            var solve = new Solve(parameters, input.Grid, wear, input.Shape.Strength, before.Memory, context);
+            solve.Wear(height);
+            solve.Drain(height, ways, flow);
         }
 
-        return new BodyMap(input.Grid, [new BodyLayer<float>(HeightStage.Layer, height)]);
+        return new BodyMap(input.Grid, [new BodyLayer<float>(HeightStage.Layer, height), new BodyLayer<int>(RegionRivers.Ways, ways), new BodyLayer<float>(RegionRivers.Flow, flow)]);
     }
 
     /// <summary>One region in the making.</summary>
@@ -130,6 +134,50 @@ internal sealed class RegionErosionStage : RegionStage<RegionErosionParameters>
             }
 
             OpenGorges(height);
+        }
+
+        // Where water goes on the finished ground, and how much: what rivers are made from.
+        public void Drain(float[] height, int[] ways, float[] flow)
+        {
+            _drainage.Route(height);
+            _drainage.Accumulate(_water);
+            var lakes = _drainage.Lakes(height);
+            var firsts = FirstOnTheBody(lakes);
+            _context.For(ways.Length, Grain, (from, to) =>
+            {
+                var receiver = _drainage.Receiver.Span;
+                for (var cell = from; cell < to; cell++)
+                {
+                    if (receiver[cell] < 0)
+                    {
+                        continue;
+                    }
+
+                    var slot = 0;
+                    while (_grid.Neighbour(cell, slot) != receiver[cell])
+                    {
+                        slot++;
+                    }
+
+                    ways[cell] = slot | (lakes[cell] < 0 ? 0 : (firsts[lakes[cell]] + 1) << 4);
+                    flow[cell] = _drainage.Drained.Span[cell];
+                }
+            });
+        }
+
+        // A lake's cell with the lowest number on the body, by its lowest one here: over a face's edge these differ.
+        private Dictionary<int, int> FirstOnTheBody(int[] lakes)
+        {
+            var firsts = new Dictionary<int, int>();
+            for (var cell = 0; cell < lakes.Length; cell++)
+            {
+                if (lakes[cell] >= 0 && (!firsts.TryGetValue(lakes[cell], out var first) || _grid.BodyCell(cell) < _grid.BodyCell(first)))
+                {
+                    firsts[lakes[cell]] = cell;
+                }
+            }
+
+            return firsts;
         }
 
         private void Read(Seed own, int from, int to)

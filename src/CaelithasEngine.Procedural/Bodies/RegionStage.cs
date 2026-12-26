@@ -168,7 +168,8 @@ internal readonly struct RegionSolveRecipe : IRecipe
 
 /// <summary>Runs a region's stages one after another as one Generator, which gives them the cache, priorities, cancelling and
 /// shared runs.</summary>
-/// <remarks>Its output is one layer, <see cref="Layer"/>: the last stage's height less the first's.</remarks>
+/// <remarks>Its output is <see cref="Layer"/>, the last stage's height less the first's, and what a region's rivers are made from
+/// (<see cref="RegionRivers.Ways"/>, <see cref="RegionRivers.Flow"/>) if a stage gave it.</remarks>
 [Deterministic]
 internal sealed partial class RegionSolveGenerator(ILogger logger) : Generator<RegionSolveRecipe, BodyMap>
 {
@@ -196,13 +197,17 @@ internal sealed partial class RegionSolveGenerator(ILogger logger) : Generator<R
             if (TryRun(stage, new RegionStageInput(grid, region, ground.Coarse, shape, ground.Wear, map), first, limit, change, context) is not { } next)
             {
                 Array.Clear(change);
+                map = first;
                 break;
             }
 
             map = next;
         }
 
-        return new BodyMap(grid, [new BodyLayer<float>(Layer, change)]);
+        // Where the stages gave plain ground, no water has a way.
+        return map.Layers.Any(layer => layer.Name == RegionRivers.Ways)
+            ? new BodyMap(grid, [new BodyLayer<float>(Layer, change), map.Layer<int>(RegionRivers.Ways), map.Layer<float>(RegionRivers.Flow)])
+            : new BodyMap(grid, [new BodyLayer<float>(Layer, change)]);
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A broken stage must not leave a hole that somebody waits for: the plain ground takes its place, on every machine alike.")]

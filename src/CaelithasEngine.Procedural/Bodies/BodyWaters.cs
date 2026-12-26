@@ -12,7 +12,7 @@ namespace CaelithasEngine.Procedural.Bodies;
 [GameplayOutput]
 internal sealed class BodyWaters
 {
-    private readonly HeldWaters _held;
+    private readonly Dictionary<int, int> _nodes = [];
     private readonly BodyGrid _grid;
     private readonly MapShape _shape;
     private readonly (Fbm Broad, Fbm Fine) _noise;
@@ -23,12 +23,27 @@ internal sealed class BodyWaters
     /// <param name="held">Its waters on fine cells.</param>
     public BodyWaters(in BodyRecipe recipe, BodyGrid grid, MapShape shape, HeldWaters held)
     {
-        (_held, _grid, _shape, _noise) = (held, grid, shape, shape.Noise(0, RegionHeightStage.Held));
-        Rivers = LargeRivers.Of(held, new FineGround(shape, _grid), _grid, new RiverShape(recipe.Seed, recipe.Radius, _grid.Size, HeightLimits.Of(new BodyInput(recipe)).Scale), recipe.SmallestRiver);
+        (Held, _grid, _shape, _noise) = (held, grid, shape, shape.Noise(0, RegionHeightStage.Held));
+        Shape = new RiverShape(recipe.Seed, recipe.Radius, _grid.Size, HeightLimits.Of(new BodyInput(recipe)).Scale);
+        Rivers = LargeRivers.Of(held, new FineGround(shape, _grid), _grid, Shape, recipe.SmallestRiver);
+        for (var node = 0; node < Rivers.Nodes; node++)
+        {
+            // A lake's cell may be the mouth of several.
+            _nodes.TryAdd(Rivers.CellOf(node), node);
+        }
     }
+
+    /// <summary>The waters on fine cells.</summary>
+    public HeldWaters Held { get; }
+
+    /// <summary>How all the body's rivers look.</summary>
+    public RiverShape Shape { get; }
 
     /// <summary>The large rivers, those of them that are as wide as the Recipe's smallest.</summary>
     public RiverNetwork Rivers { get; }
+
+    /// <summary>The node of <see cref="Rivers"/> in a fine cell; −1 for none.</summary>
+    public int NodeIn(int cell) => _nodes.TryGetValue(cell, out var node) ? node : -1;
 
     /// <summary>Whether a large river, a lake or the sea is in a place's fine cell or in one beside it, so that on dry ground a shore is
     /// near. What would change the ground there has to stay away or let the water through.</summary>
@@ -55,6 +70,6 @@ internal sealed class BodyWaters
     private Water At(int cell)
     {
         var height = FineGround.At(_shape, _grid.Direction(cell), _noise.Broad, _noise.Fine);
-        return _held.At(cell, height, out _) is not Water.None and var water ? water : height < 0 ? Water.Lake : Water.None;
+        return Held.At(cell, height, out _) is not Water.None and var water ? water : height < 0 ? Water.Lake : Water.None;
     }
 }

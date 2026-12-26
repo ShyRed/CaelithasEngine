@@ -1,26 +1,52 @@
 # River Network
 
-Status: the large rivers built (W5d, [results](../plans/worlds-results-rivers.md)); a region's smaller rivers next (W5d), `RiverField` designed (W5e) · Package: `CaelithasEngine.Procedural` (`RiverNetwork`, `RiverReach`, `BodyWaters`, `LargeRivers`, `RiverShape`) · Extends [planet-drainage.md](planet-drainage.md)
+Status: built (W5d, [results](../plans/worlds-results-rivers.md)), `RiverField` designed (W5e) · Package: `CaelithasEngine.Procedural` (`RiverNetwork`, `RiverReach`, `BodyWaters`, `LargeRivers`, `RegionRivers`, `RiverShape`) · Extends [planet-drainage.md](planet-drainage.md)
 
-Rivers as curves, with their water, width, depth and level (`RiverNetwork`, `RiverReach`, `BodyWaters`). Nothing is drawn and no ground is carved by it: that is `RiverField`'s, below.
+Rivers as curves, with their water, width, depth and level (`RiverNetwork`, `RiverReach`, `BodyWaters`). Nothing is drawn and no ground is carved by it: that is `RiverField`'s, below. Its shapes are fitted to [591,000 half bends of real rivers](../research/river-shapes.md).
 
-Its shapes are fitted to [591,000 half bends of real rivers](../research/river-shapes.md).
+**Two parts:** a body's [large rivers](#large-rivers), once for the body, from [the waters every region holds](planet-drainage.md#waters-every-region-holds), and the smaller ones and small lakes of [each Bake Region](#a-regions-rivers). Both are the same kind of curves.
 
-**Built: a body's large rivers,** once for the body, from [the waters every region holds](planet-drainage.md#waters-every-region-holds). The smaller ones of each region come next.
+## The curves
 
 | Decision | Why |
 | --- | --- |
 | **A river is a run of nodes from its mouth up,** one a fine cell. At a confluence the branch with more water goes on, the other ends there | From mouth to source without a search, and 20 bytes a node: no node needs to name its neighbours |
-| **A large river's water is the coarse map's, everywhere.** It grows evenly from where the river enters a coarse cell to where it leaves | Fine ground sends one river of 100 to 300 m in ten another way, so what is routed there can't say what a large river carries. Width and level agree at every region's edge by construction ([#385](https://github.com/ShyRed/CaelithasEngine/issues/385)) |
-| **A small river that joins a large one adds nothing,** as the coarse map has counted its water. A large one that finds no way but into a river that isn't its own ends there as well, and the other carries at least as much from there on | Else that water would be counted twice. Some 30 to 50 of 11,000 steps a body end in another's river, and none may shrink there |
-| **The level `HeldWaters` holds is the water's surface;** the bed lies below it by the depth | Ground beside it is kept above that level and no higher, and the heights it is fitted to come from satellites, which see water and not beds |
-| **The surface never rises on the way down:** where a lake at the end stands higher, the river is raised to it | Needed only beside a lake that stands higher than its banks can be raised |
+| **A branch comes in at an acute angle, downstream,** and not at a node but somewhere along the river's next stretch, by a hash; the more water it brings, the nearer to the node. At its source it may set out to either side | Branches from the middle of one cell to the middle of the next were straight sticks in eight directions, and met in stars |
 | Width `7.2 · √Q` metres, depth `0.27 · Q^0.4` | [Why not the published 0.30](../research/river-shapes.md#depth) |
 | **A cubic B-spline over the nodes,** each up to a fifth of a cell beside its cell's middle | Hides the grid. Moved farther, rivers would cut through more hills |
 | **Bends aren't stored.** Between two nodes a river makes a whole number of them, some 12 widths long, each half with a size and length of its own by a hash; they lean, and strong ones close into loops | A reach needs only its own few numbers, so any Node gets the same bits, and a river of 10 m has 90 bends between two nodes |
 | **How much a river winds changes slowly over the body,** by noise, and less on steep ground and in wide rivers | Real rivers have straight and winding parts tens of kilometres long |
 | **A river too wide for a bend in one cell winds only by its course:** on Earth bends fade out from 0.8 to 1.6 km of width | Such rivers wind 1.04 times there. The limit is in cells, 12.5 widths against one: on a body with a radius of 30 km it lies at 4 to 7 m, so there no river of the default width has bends of its own |
 | **The smallest river is a Recipe value** (`BodyRecipe.SmallestRiver`, 10 m). No map or solve depends on it, so none is made anew for it | A body with a radius of some 30 km has next to none as wide as that, and an empty network is right where there is none. A game may ask for narrower ones, or for none |
+
+## Large rivers
+
+| Decision | Why |
+| --- | --- |
+| **A large river's water is the coarse map's, everywhere.** It grows evenly from where the river enters a coarse cell to where it leaves | Fine ground sends one river of 100 to 300 m in ten another way, so what is routed there can't say what a large river carries. Width and level agree at every region's edge by construction ([#385](https://github.com/ShyRed/CaelithasEngine/issues/385)) |
+| **A small river that joins a large one adds nothing,** as the coarse map has counted its water. A large one that finds no way but into a river that isn't its own ends there as well, and the other carries at least as much from there on | Else that water would be counted twice. Some 30 to 50 of 11,000 steps a body end in another's river, and none may shrink there |
+| **The level `HeldWaters` holds is the water's surface;** the bed lies below it by the depth | Ground beside it is kept above that level and no higher, and the heights it is fitted to come from satellites, which see water and not beds |
+| **The surface never rises on the way down:** where water ahead is held higher, the river is raised to it | Where rough mountains can't be cut deep enough, a river is dammed ([how much](../plans/worlds-results-rivers.md#rivers-above-their-ground), mended by W5e) |
+
+## A region's rivers
+
+`RegionRivers`, made with a region's finished ground from the solves it needs. A solve keeps two more layers for it, `ways` and `flow`, 8 bytes a cell.
+
+**What a cell holds follows from the cell alone,** whichever region asks. So neighbours read one river where it goes from one into the other, to the bit, without telling each other anything.
+
+| Of a cell | Rule | Why |
+| --- | --- | --- |
+| **Water** | The mean of the solves that share in it, as for its ground | Both see all of a small river's land in their margins and nearly agree |
+| **Way** | Where the solve of the cell's own region sends it. If finished ground doesn't fall that way, the steepest way down | Every step goes down on ground that is the same for all, so no circle closes over an edge |
+| **Level** | The finished ground's own height, or its lake's | That falls along the way by itself. A pass along whole rivers would need ground far outside the region |
+| **Lake** | A hollow of four cells and 5 m of depth or more. Its level is the one it has in the solve of the region that holds its lowest-numbered cell. Beside a held river or lake that stands higher than the ground, it is that water's | One lake has one level on both sides |
+| **Smaller hollow** | A river runs through it at the level of its sill | |
+
+- **A river ends** in the sea, in a lake or in a river, and begins in the lake it leaves. One that reaches a large river ends on that one's curve and adds nothing, as the coarse map has counted its water.
+- **A region looks at eight rows around itself.** Within two rows of an edge both sides hold equal reaches; farther out a piece is cut (`RiverEnd.Cut`).
+- **Until a needed solve is there,** the cells that need it have no rivers, as they have no exact ground.
+
+## What others ask
 
 **For what is put on the ground later,** such as Stamps: `BodyWaters.Near` says in some microseconds whether a held river, however narrow, a lake or a shore is at a place or in a cell beside it.
 

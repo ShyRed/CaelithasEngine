@@ -116,7 +116,7 @@ One slice is one session and one pull request, run by the loop of [nature-founda
 | W5a | Drainage: routing and lakes (**done**, [results](worlds-results-drainage.md)) | Procedural | 4 | W2b | B | – |
 | W5b | Erosion of the whole body, coarse (**done**, [results](worlds-results-erosion.md)) | Procedural | 4 | W1c, W2c, W3a, W4b, W5a | B, C | Ref, OK |
 | W5c | Erosion of a region, fine (**done**, [results](worlds-results-region-erosion.md)) | Procedural | 4 | W2f, W5b | B, C | OK |
-| W5d | The River Network (large rivers **done**, [results](worlds-results-rivers.md)) | Procedural | 4 | W5c | B | Ref |
+| W5d | The River Network (**done**, [results](worlds-results-rivers.md)) | Procedural | 4 | W5c | B | Ref |
 | W3b | Stamps: volcanoes, island chains, old ranges | Procedural, UI, sample | 4 | W2f, W5d | B | Ref, OK |
 | W5e | `RiverField`: rivers carve the ground | Procedural | 4 | W2h, W5d | B, C | – |
 | W5f | Places: the exit river, and a landing place on any body | Procedural, sample | 3 | W2f, W5d | C | OK |

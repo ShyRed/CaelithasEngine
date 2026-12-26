@@ -115,8 +115,8 @@ public sealed class RiverNetworkTests
 
             // A branch ends on the river it joins; a river goes on the way it came.
             var next = rivers.Reach(down);
-            var start = next.At(0);
-            Assert.True((start.Direction - end.Direction).Length() < 1e-12 && start.Level == end.Level, $"A gap below node {node}.");
+            var start = next.At(down == node - 1 ? 0 : rivers.PlaceOfJoint(down, rivers.CellOf(node), rivers.DischargeOf(node)));
+            Assert.True((start.Direction - end.Direction).Length() < 1e-12 && Math.Abs(start.Level - end.Level) < 1e-6, $"A gap below node {node}.");
             if (down == node - 1)
             {
                 var (before, after) = (end.Direction - reach.At(1 - 1e-6).Direction, next.At(1e-6).Direction - start.Direction);
@@ -131,7 +131,7 @@ public sealed class RiverNetworkTests
         Assert.True(joints > 500 && jumps <= 0.002 * joints, $"At {jumps} of {joints} nodes more or less water goes on than came.");
         Assert.InRange(narrow.Winding, 1.2, 1.7);
         Assert.InRange(wide.Winding, 1, 1.1);
-        Assert.Equal("8e85ed30b93e7d70fa9384d99a702fa9", hash.ToString());
+        Assert.Equal("410dddd2ade876cb6477549dba2f5398", hash.ToString());
     }
 
     // How long rivers are over the straight way of their reaches.
