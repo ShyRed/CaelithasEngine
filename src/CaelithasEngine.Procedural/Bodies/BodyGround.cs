@@ -775,8 +775,7 @@ public sealed class BodyGround : IExactGround
         protected override void Work()
         {
             var baked = _ground.Cut.Finish(_region.Number, RegionSolveGenerator.Layer, _solves);
-            var rivers = _ground.Wear is { } wear ? RegionRivers.Of(_ground.Cut, _region.Number, baked.Cells, _solves, _ground.Shape!, wear.BodyWaters, _ground.Recipe.SmallestRiver) : null;
-            _surface = new FineSurface(baked, _ground._coarseGround!, _ground._errors, _ground._sea, _ground.Recipe.Radius, rivers);
+            _surface = new FineSurface(baked, _ground._coarseGround!, _ground._errors, _ground._sea, _ground.Recipe.Radius);
         }
     }
 

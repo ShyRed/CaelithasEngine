@@ -91,7 +91,7 @@ Estimates [calc], from about 20 bytes a cell and 122 bytes a river segment ([ero
 
 | | Shape | Coarse map | One region | Player on a body: coarse map and 9 regions | Every region of a body |
 | --- | --- | --- | --- | --- | --- |
-| Size | 0.5 MB | 8 MB, rivers of 100 m and more up to 5 MB more | 0.3 MB, and its rivers up to 0.6 MB ([measured](../plans/worlds-results-rivers.md#third-part-a-regions-rivers-and-small-lakes)); its solve, which neighbours need, 0.6 MB more | About 27 MB | About 180 MB with 70% sea, 330 MB without |
+| Size | 0.5 MB | 8 MB, rivers of 100 m and more up to 5 MB more | 0.3 MB, and its rivers up to 0.7 MB ([measured](../plans/worlds-results-rivers.md#third-part-a-regions-rivers-and-small-lakes)); its solve, which neighbours need, 0.6 MB more once rivers carve the ground | About 27 MB | About 180 MB with 70% sea, 330 MB without |
 | 200 bodies | 100 MB | Up to 3 GB | – | – | Far too much: never held |
 
 - **Memory.** A budget for all bodies together, 256 MB on a client and 1 GB on a Dedicated Server [A]. At 27 MB each that is about 37 players each alone on a body [calc]; players near each other share. W2g tests both cases, and M5 decides for its hundreds of players. Regions far from every player go first, then the coarse maps of bodies nobody is near. The shape stays.

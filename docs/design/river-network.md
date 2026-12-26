@@ -1,6 +1,6 @@
 # River Network
 
-Status: built (W5d, [results](../plans/worlds-results-rivers.md)), `RiverField` designed (W5e) · Package: `CaelithasEngine.Procedural` (`RiverNetwork`, `RiverReach`, `BodyWaters`, `LargeRivers`, `RegionRivers`, `RiverShape`) · Extends [planet-drainage.md](planet-drainage.md)
+Status: built (W5d, [results](../plans/worlds-results-rivers.md)), a region's rivers without a reader yet; `RiverField` designed (W5e) · Package: `CaelithasEngine.Procedural` (`RiverNetwork`, `RiverReach`, `BodyWaters`, `LargeRivers`, `RegionRivers`, `RiverShape`) · Extends [planet-drainage.md](planet-drainage.md)
 
 Rivers as curves, with their water, width, depth and level (`RiverNetwork`, `RiverReach`, `BodyWaters`). Nothing is drawn and no ground is carved by it: that is `RiverField`'s, below. Its shapes are fitted to [591,000 half bends of real rivers](../research/river-shapes.md).
 
@@ -30,21 +30,22 @@ Rivers as curves, with their water, width, depth and level (`RiverNetwork`, `Riv
 
 ## A region's rivers
 
-`RegionRivers`, made with a region's finished ground from the solves it needs. A solve keeps two more layers for it, `ways` and `flow`, 8 bytes a cell.
+`RegionRivers` makes them from a region's finished ground and the solves it needs, with two more layers of each: `ways` and `flow`, 8 bytes a cell. The erosion gives those layers, **but the game doesn't keep them or make the rivers before something reads them:** that is W5e's first use, and it raises `region-erosion`'s version once. Till then no solve is larger and no region slower.
 
 **What a cell holds follows from the cell alone,** whichever region asks. So neighbours read one river where it goes from one into the other, to the bit, without telling each other anything.
 
 | Of a cell | Rule | Why |
 | --- | --- | --- |
 | **Water** | The mean of the solves that share in it, as for its ground | Both see all of a small river's land in their margins and nearly agree |
-| **Way** | Where the solve of the cell's own region sends it. If finished ground doesn't fall that way, the steepest way down | Every step goes down on ground that is the same for all, so no circle closes over an edge |
-| **Level** | The finished ground's own height, or its lake's | That falls along the way by itself. A pass along whole rivers would need ground far outside the region |
-| **Lake** | A hollow of four cells and 5 m of depth or more. Its level is the one it has in the solve of the region that holds its lowest-numbered cell. Beside a held river or lake that stands higher than the ground, it is that water's | One lake has one level on both sides |
+| **Way** | Where the solve of the cell's own region sends it. If finished ground doesn't fall that way, the steepest way down | Every step goes down on ground that is the same for all. Only where the mean of two solves leaves a pit can a circle close; it is cut open at its lowest-numbered cell, and that river ends on dry ground |
+| **Level** | The finished ground's own height, or its lake's, and at least the next cell's | That falls along the way by itself. A pass along whole rivers would need ground far outside the region |
+| **Lake** | A hollow of four cells and 5 m of depth or more. Its level is the one it has in the solve of the region that holds its lowest-numbered cell, or in the cell's own solve if that one has no such hollow. Beside a held river or lake that stands higher than the ground, it is that water's | A lake that both solves see has one level on both sides |
 | **Smaller hollow** | A river runs through it at the level of its sill | |
 
 - **A river ends** in the sea, in a lake or in a river, and begins in the lake it leaves. One that reaches a large river ends on that one's curve and adds nothing, as the coarse map has counted its water.
 - **A region looks at eight rows around itself.** Within two rows of an edge both sides hold equal reaches; farther out a piece is cut (`RiverEnd.Cut`).
-- **Until a needed solve is there,** the cells that need it have no rivers, as they have no exact ground.
+- **Until a needed solve is there,** the cells that need it have no rivers, and those of up to six cells around may still change. `RegionRivers.IsFinal` says where they won't. That is farther than a Node's exact ground looks, so W5e has to ask for the solves of a Node with six rows around it.
+- **A river can run dry:** in the mixed rows, or where a way was changed, less water may go on than came, and below the smallest width it ends on dry ground (`RiverEnd.DryGround`, [how often](../plans/worlds-results-rivers.md#third-part-a-regions-rivers-and-small-lakes)).
 
 ## What others ask
 

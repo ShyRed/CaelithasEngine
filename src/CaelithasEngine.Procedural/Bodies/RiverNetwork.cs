@@ -138,7 +138,7 @@ internal sealed class RiverNetwork
     public int Nodes => _cells.Length;
 
     /// <summary>What it keeps in memory.</summary>
-    public long Bytes => (_cells.Length * (long)((2 * sizeof(int)) + sizeof(long) + sizeof(float))) + (_rivers.Length * (long)Unsafe.SizeOf<River>());
+    public long Bytes => (_cells.Length * (long)((2 * sizeof(int)) + sizeof(long) + sizeof(float))) + (_rivers.Length * (long)Unsafe.SizeOf<River>()) + (_onOthers.Count * (long)(sizeof(int) + Unsafe.SizeOf<Joint>()));
 
     /// <summary>The fine cell a node stands in, by its number on the body.</summary>
     public int CellOf(int node) => _cells[node];

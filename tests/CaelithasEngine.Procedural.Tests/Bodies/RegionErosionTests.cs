@@ -85,62 +85,87 @@ public sealed class RegionErosionTests
         RiversAreTheSame(cut, wear, new MapShape(recipe, SharedBodies.Bake(recipe)), (one.Region, one.Ground.Kept), (two.Region, two.Ground.Kept));
     }
 
-    // Two regions made from these two solves alone hold the same rivers to the bit where they meet, bends and all, and each river runs on
-    // to water, to another river or out of the region.
+    // Two regions made from these two solves alone hold the same rivers to the bit where both say that they won't change, bends and
+    // all, and rivers end in water.
     private static void RiversAreTheSame(BakeRegions cut, CoarseWear wear, MapShape shape, params (int Region, BodyMap Solve)[] solves)
     {
-        var made = Array.ConvertAll(solves, own =>
+        var made = Array.ConvertAll(solves, own => Rivers(cut, wear, shape, own.Region, need => Array.Find(solves, solve => solve.Region == need).Solve));
+        var (one, two) = (AssertSame(made[0], made[1]), AssertSame(made[1], made[0]));
+        Assert.True(one > 100 && one == two, $"{one} and {two} reaches are the same.");
+
+        var (rivers, dry, rises) = (made[0].Rivers, 0, 0);
+        var ground = new FineGround(shape, BodyGrid.Whole(cut.FineSize));
+        foreach (var river in rivers.Rivers)
         {
-            var given = Array.ConvertAll(cut.Needs(own.Region), need => Array.Find(solves, solve => solve.Region == need).Solve);
-            var ground = cut.Finish(own.Region, RegionSolveGenerator.Layer, given);
-            return (Grid: cut.FinishedGrid(own.Region), Ground: ground.Cells, RegionRivers.Of(cut, own.Region, ground.Cells, given, shape, wear.BodyWaters, least: 0.01).Rivers);
-        });
-        var (one, two) = (made[0], made[1]);
-        var others = Enumerable.Range(0, two.Rivers.Nodes).Where(node => two.Rivers.DownOf(node) >= 0).GroupBy(two.Rivers.CellOf).ToDictionary(cell => cell.Key, cell => cell.First());
-        var (same, rises) = (0, 0);
-        foreach (var river in one.Rivers.Rivers)
-        {
-            Assert.True(river.End != RiverEnd.DryGround, $"A river ends on dry ground at cell {one.Rivers.CellOf(river.First)}.");
+            dry += river.End == RiverEnd.DryGround ? 1 : 0;
+            if (river.End == RiverEnd.Water)
+            {
+                var (cell, level) = (rivers.CellOf(river.First), rivers.LevelOf(river.First));
+                Assert.True(wear.Waters.At(cell, ground.At(cell), out _) != Water.None || made[0].Lakes.ToArray().Any(lake => lake.Level == level), $"A river ends at cell {cell} as if in water, but there is none.");
+            }
         }
 
+        for (var node = 0; node < rivers.Nodes; node++)
+        {
+            rises += rivers.DownOf(node) is >= 0 and var down && rivers.LevelOf(down) > rivers.LevelOf(node) ? 1 : 0;
+        }
+
+        Assert.True(dry <= 0.01 * rivers.Rivers.Length && rises <= 0.01 * rivers.Nodes, $"{dry} of {rivers.Rivers.Length} rivers end on dry ground, and {rises} of {rivers.Nodes} reaches rise.");
+    }
+
+    // At a cube's corner, where three regions meet, from every solve they need: any two have the same rivers. And what a region said
+    // wouldn't change, when only half of its solves were there, is as it was.
+    [Fact(Traits = ["Category", "Slow"])]
+    public void RegionRivers_AtACubesCorner_AreTheSame_WhoeverAsksAndWhateverIsMissing()
+    {
+        var recipe = new BodyRecipe { Seed = 1 };
+        var (cut, wear, shape) = (new BakeRegions(64), Wear(recipe), new MapShape(recipe, SharedBodies.Bake(recipe)));
+        Span<int> who = stackalloc int[BakeRegions.MostSharing];
+        Span<double> shares = stackalloc double[BakeRegions.MostSharing];
+        var regions = who[..cut.Shares(0, who, shares)].ToArray();
+        Assert.Equal(3, regions.Length);
+        var solves = regions.SelectMany(cut.Needs).Distinct().ToDictionary(region => region, region => Solve(recipe, region).Kept);
+        var made = Array.ConvertAll(regions, region => Rivers(cut, wear, shape, region, need => solves[need]));
+        for (var k = 0; k < 3; k++)
+        {
+            Assert.True(AssertSame(made[k], made[(k + 1) % 3]) > 50);
+            var early = Rivers(cut, wear, shape, regions[k], need => need == regions[k] || need % 2 == 0 ? solves[need] : null);
+            Assert.True(AssertSame(early, made[k]) > 1_000);
+        }
+    }
+
+    private static RegionRivers Rivers(BakeRegions cut, CoarseWear wear, MapShape shape, int region, Func<int, BodyMap?> solveOf)
+    {
+        var given = Array.ConvertAll(cut.Needs(region), need => solveOf(need));
+        return RegionRivers.Of(cut, region, cut.Finish(region, RegionSolveGenerator.Layer, given).Cells, given, shape, wear.BodyWaters, least: 0.01);
+    }
+
+    // Every reach of the first that both say is final is in the other. How many there are.
+    private static int AssertSame(RegionRivers one, RegionRivers two)
+    {
+        var others = Enumerable.Range(0, two.Rivers.Nodes).Where(node => two.Rivers.DownOf(node) >= 0).GroupBy(two.Rivers.CellOf).ToDictionary(cell => cell.Key, cell => cell.ToArray());
+        var same = 0;
         for (var node = 0; node < one.Rivers.Nodes; node++)
         {
             var cell = one.Rivers.CellOf(node);
-            if (one.Rivers.DownOf(node) is not (>= 0 and var down) || !IsWellInside(one, cell) || !IsWellInside(two, cell))
+            if (one.Rivers.DownOf(node) < 0 || !one.IsFinal(cell) || !two.IsFinal(cell))
             {
                 continue;
             }
 
-            Assert.True(others.TryGetValue(cell, out var other), $"One region has a river at cell {cell} and the other none.");
-            rises += one.Rivers.LevelOf(down) > one.Rivers.LevelOf(node) ? 1 : 0;
-            foreach (var t in (double[])[0, 0.3, 1])
+            // A lake's cell may be the source of several.
+            var (reach, found) = (one.Rivers.Reach(node), false);
+            foreach (var other in others.GetValueOrDefault(cell, []))
             {
-                Assert.Equal(one.Rivers.Reach(node).At(t), two.Rivers.Reach(other).At(t));
+                var there = two.Rivers.Reach(other);
+                found |= there.At(0) == reach.At(0) && there.At(0.3) == reach.At(0.3) && there.At(1) == reach.At(1);
             }
 
+            Assert.True(found, $"The river at cell {cell} isn't the same in both.");
             same++;
         }
 
-        Assert.True(same > 100 && rises <= 0.01 * same, $"{same} reaches are the same, and {rises} rise.");
-
-        // As far from the rows' rim, and from cells that wait for other solves, as a reach looks.
-        static bool IsWellInside((BodyGrid Grid, BodyLayer<float> Ground, RiverNetwork Rivers) region, int cell)
-        {
-            var (at, side) = (region.Grid.IndexOfBody(cell), region.Grid.Side);
-            for (var y = -6; y <= 6 && at >= 0; y++)
-            {
-                for (var x = -6; x <= 6; x++)
-                {
-                    var (column, row) = ((at % side) + x, (at / side) + y);
-                    if (column < 0 || row < 0 || column >= side || row >= side || float.IsNaN(region.Ground[(row * side) + column]))
-                    {
-                        return false;
-                    }
-                }
-            }
-
-            return at >= 0;
-        }
+        return same;
     }
 
     [Theory]

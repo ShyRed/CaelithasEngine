@@ -12,7 +12,8 @@ namespace CaelithasEngine.Procedural.Bodies;
 [GameplayOutput]
 internal sealed class BodyWaters
 {
-    private readonly Dictionary<int, int> _nodes = [];
+    // By HeldWaters.IndexOf.
+    private readonly int[] _nodes;
     private readonly BodyGrid _grid;
     private readonly MapShape _shape;
     private readonly (Fbm Broad, Fbm Fine) _noise;
@@ -26,10 +27,14 @@ internal sealed class BodyWaters
         (Held, _grid, _shape, _noise) = (held, grid, shape, shape.Noise(0, RegionHeightStage.Held));
         Shape = new RiverShape(recipe.Seed, recipe.Radius, _grid.Size, HeightLimits.Of(new BodyInput(recipe)).Scale);
         Rivers = LargeRivers.Of(held, new FineGround(shape, _grid), _grid, Shape, recipe.SmallestRiver);
+        _nodes = new int[held.RiverCells];
+        Array.Fill(_nodes, -1);
         for (var node = 0; node < Rivers.Nodes; node++)
         {
-            // A lake's cell may be the mouth of several.
-            _nodes.TryAdd(Rivers.CellOf(node), node);
+            if (held.IndexOf(Rivers.CellOf(node)) is >= 0 and var index)
+            {
+                _nodes[index] = node;
+            }
         }
     }
 
@@ -42,8 +47,8 @@ internal sealed class BodyWaters
     /// <summary>The large rivers, those of them that are as wide as the Recipe's smallest.</summary>
     public RiverNetwork Rivers { get; }
 
-    /// <summary>The node of <see cref="Rivers"/> in a fine cell; −1 for none.</summary>
-    public int NodeIn(int cell) => _nodes.TryGetValue(cell, out var node) ? node : -1;
+    /// <summary>The node of <see cref="Rivers"/> in a fine cell of a large river; −1 for none.</summary>
+    public int NodeIn(int cell) => Held.IndexOf(cell) is >= 0 and var index ? _nodes[index] : -1;
 
     /// <summary>Whether a large river, a lake or the sea is in a place's fine cell or in one beside it, so that on dry ground a shore is
     /// near. What would change the ground there has to stay away or let the water through.</summary>

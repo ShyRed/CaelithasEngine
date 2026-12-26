@@ -10,7 +10,7 @@ Exact ground is what a generated body may be stood on, built on and saved with. 
 
 ## How a region is made
 
-1. **A solve** runs the region's stages one after another, over the region and its margin. It reads the coarse map and nothing of its neighbours. The first stage, `region-height`, is coarse ground itself on the finer cells; the second is [erosion](planet-drainage.md#erosion-of-a-region). What all solves of a body share, its held waters above all, is worked out once, before the first of them. **What the solve keeps is its change:** the last stage's height less the first's; and where water goes on it, for [the region's rivers](river-network.md#a-regions-rivers).
+1. **A solve** runs the region's stages one after another, over the region and its margin. It reads the coarse map and nothing of its neighbours. The first stage, `region-height`, is coarse ground itself on the finer cells; the second is [erosion](planet-drainage.md#erosion-of-a-region). What all solves of a body share, its held waters above all, is worked out once, before the first of them. **What the solve keeps is its change:** the last stage's height less the first's.
 2. **The changes are mixed** from the region's own solve and its neighbours' by fixed weights.
 3. **Exact ground is coarse ground with the mixed change on top.** So where the stages change nothing it is coarse ground to the bit, asks for no more Nodes, and its hills stay where they are.
 

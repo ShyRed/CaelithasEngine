@@ -86,11 +86,11 @@ All regions with land of Seeds 1 and 47 with Earth's settings, rivers of 10 m an
 
 | Done when | Result |
 | --- | --- |
-| Every river reaches a sea or a lake | Every one ends in water or in another river; none on dry ground |
-| Discharge adds up at each junction | Inside a region in whole units. In the mixed rows it is a mean, and at 95 to 328 of 425,000 to 615,000 confluences less goes on than comes, on half of them by under 2% |
+| Every river reaches a sea or a lake | @DRY3@ |
+| Discharge adds up at each junction | Inside a region to seven digits, as solves hold it. In the mixed rows it is a mean, and at 95 to 328 of 425,000 to 615,000 confluences less goes on than comes, on half of them by under 2% |
 | Equal across a region's edge | 90,122 reaches within two rows of an edge, asked from both sides: all equal to the bit |
 | The level never rises | It rises on 14 to 51 of 572,000 to 866,000 reaches a body, by up to 165 m: small lakes at an edge whose level two solves don't agree on |
-| Sizes | Half of the regions under 0.05 to 0.08 MB, at most 0.63 MB, of 1.3 MB. A solve keeps 0.4 MB more |
+| Sizes | Half of the regions under 0.05 to 0.08 MB, at most 0.63 MB, of 1.3 MB. A solve needs 0.4 MB more for it, once W5e reads the rivers |
 | Time | 4 to 27 ms a region, beside its ground |
 
 - **653,000 to 1,002,000 cells of rivers a body,** in 228,000 to 387,000 rivers, most of them one or two cells long.
@@ -105,6 +105,8 @@ All regions with land of Seeds 1 and 47 with Earth's settings, rivers of 10 m an
 | Every branch from the middle of one cell to the middle of the next, as planned | Straight sticks in eight directions, five of them meeting in one point like a star. Branches now come in along the river's next stretch, bending downstream |
 | A hollow's level read from the ground of its sill | Beside a held river the sill is that river, and its ground may lie far below its level: rivers rose by up to 1,400 m |
 | A level held up by four cells ahead | A reach then looked past the rows a region knows, and 1.5% of the reaches within five rows of an edge differed. One cell is enough, and two rows are promised |
+
+**The review changed three things.** A region's rivers were made with every new solve and could still change afterwards: now nothing makes them before W5e reads them, and they say themselves where they are final. A river too narrow to go on ended on land as if in water, and circles took all rivers above them out of the map: both end on dry ground now and are counted. A lake's level could depend on which cell came first.
 
 ### Rivers above their ground
 
