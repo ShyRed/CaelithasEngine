@@ -23,6 +23,9 @@ internal sealed class OtherWorld(WorldChoice choice, Body body)
     // The ground of its map, for standing the camera on until the terrain is there. Made by the search, as it takes some tens
     // of milliseconds.
     public CoarseSurface? Coarse { get; set; }
+
+    // Its ground's colour, found with the landing place.
+    public WorldTint Tint { get; set; }
 }
 
 // The other worlds of one morning, in the home's frames: the last few asked for stay, so that a second visit makes nothing.
@@ -131,7 +134,8 @@ internal sealed class OtherWorlds(GameContext game, DawnWorld home, ReferenceFra
             return false;
         }
 
-        (landing, world.Landing, world.Coarse, world.Search) = (world.Search.Result, world.Search.Result, world.Search.Ground, null);
+        (landing, world.Landing, world.Coarse) = (world.Search.Result, world.Search.Result, world.Search.Ground);
+        (world.Tint, world.Search) = (world.Search.Tint, null);
         return true;
     }
 
@@ -178,6 +182,8 @@ internal sealed class LandingWork
 
     public CoarseSurface? Ground { get; private set; }
 
+    public WorldTint Tint { get; private set; }
+
     public bool IsDone => _done;
 
     public Landing Result => _failure is null ? _result : throw new InvalidOperationException("No landing place could be looked for on this world.", _failure);
@@ -186,17 +192,18 @@ internal sealed class LandingWork
     {
         var work = new LandingWork();
         var bake = world.Body.Bake!;
-        var (map, recipe, ground) = (bake.Coarse!, bake.Recipe, world.Coarse);
-        new Thread(() => work.Run(map, recipe, ground, sun)) { IsBackground = true, Name = "Landing search", Priority = ThreadPriority.BelowNormal }.Start();
+        var (map, recipe, ground, pressure) = (bake.Coarse!, bake.Recipe, world.Coarse, world.Body.Pressure);
+        new Thread(() => work.Run(map, recipe, ground, pressure, sun)) { IsBackground = true, Name = "Landing search", Priority = ThreadPriority.BelowNormal }.Start();
         return work;
     }
 
-    private void Run(BodyMap map, BodyRecipe recipe, CoarseSurface? ground, double3 sun)
+    private void Run(BodyMap map, BodyRecipe recipe, CoarseSurface? ground, double pressure, double3 sun)
     {
         try
         {
             Ground = ground ?? new CoarseSurface(recipe, map);
             _result = LandingSearch.Find(map, Ground, sun);
+            Tint = WorldTint.Of(map, recipe, pressure, DawnScene.Meadow);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {

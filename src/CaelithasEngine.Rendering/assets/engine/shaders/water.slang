@@ -33,7 +33,7 @@ struct TerrainWater
                          // stand-in colours
     float slope;         // each wave's steepest slope, before its lean takes from it
     float4 foam;         // xyz: the eye in cells of the foam's noise, less whole periods, body axes; w: cells per metre
-    float4 sward;        // rgb: the ground's colour above the shore; w: 1 with one
+    float4 sward;        // rgb: the ground's colour; w: 0 for none, 1 for one above the shore, 2 for one of all of it
     float4 swash;        // x: the shoreline's slow in and out, -1 to 1; yzw: how far the fine ripples have drifted, cells
     float4 waves[WaveCount]; // xyz: the wave's vector in body axes, radians per metre; w: its phase at the eye
 };
@@ -202,7 +202,7 @@ float3 floorColour(TerrainWater* w, float height, float steepness)
 
     MaterialRecord shore = ((MaterialRecord*)view->materials)[w->shoreRow];
     float3 colour = shore.baseColor.rgb * sampleSlotLevel(shore.baseColorNormal & 0xFFFFu, float2(0.5, 0.5), 16.0, 1.0).rgb;
-    colour = lerp(colour, w->sward.rgb, smoothstep(4.0, 40.0, height) * w->sward.w);
+    colour = lerp(colour, w->sward.rgb, w->sward.w > 1.5 ? 1.0 : smoothstep(4.0, 40.0, height) * w->sward.w);
     return lerp(float3(0.10, 0.11, 0.10), colour, smoothstep(-30.0, 0.0, height));
 }
 

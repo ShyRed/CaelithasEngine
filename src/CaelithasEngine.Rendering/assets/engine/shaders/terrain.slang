@@ -393,6 +393,10 @@ static const float3 HerbTip = float3(0.85, 0.95, 0.55);
 static const float SwardDetailLow = 0.3;
 static const float SwardDetailHigh = 2.5;
 
+// In m: from where to where ground of one colour (TerrainMaterial.Tint) loses the layers' detail. Past it their colours and
+// normals aren't sampled, and what repeats every few metres draws no grid.
+static const float2 TintPlain = float2(200.0, 800.0);
+
 // The two layers with the largest rule weights blend by height (Mishkinis 2013). Both weights less the third largest,
 // renormalised, so the second and third swap at weight 0. Each scores its weight plus its height times
 // HeightBlendInfluence and shows where its score is within HeightBlendDepth of the best. With the two weights summing
@@ -650,9 +654,12 @@ float landNow(float height, float3 before)
     return HasStep == 0u ? land : lerp(land, smoothstep(-30.0, 0.0, before.x), before.z);
 }
 
+// How level ground is where snow begins to lie, and where it lies whole.
+static const float2 SnowLean = float2(0.70, 0.85);
+
 float snowOf(float height, float slope)
 {
-    return smoothstep(2200.0, 2600.0, height) * smoothstep(0.70, 0.85, slope);
+    return smoothstep(2200.0, 2600.0, height) * smoothstep(SnowLean.x, SnowLean.y, slope);
 }
 
 // Where ground that moves in a step reads its textures. By its place in between they would slide under an eye that rides
@@ -768,7 +775,9 @@ float4 texturedFragment(TerrainOut input) : SV_Target
     bool far = HasFarField != 0u;
     float eyeDistance = length(input.viewPosition);
     float facing = saturate(dot(normalize(viewNormal), -input.viewPosition / max(eyeDistance, 1e-3)));
-    float swardRule = (weightOf(rules, 1u) + weightOf(rules, 2u)) * input.sward.w;
+    uint overall = uint(input.sward.w + 0.5);
+    float swardRule = (weightOf(rules, 1u) + weightOf(rules, 2u)) * ((overall & 3u) == 1u ? 1.0 : 0.0);
+    float plain = (overall & 3u) == 2u ? smoothstep(TintPlain.x, TintPlain.y, eyeDistance) : 0.0;
     float patches = !far ? 0.0 : smoothstep(look->patches.x, max(look->patches.y, look->patches.x + 1.0), eyeDistance) * look->patches.w * (swardRule > 0.0 ? 1.0 : 0.0);
     // The forest past the drawn trees, under the last of them: over every layer, as trees grow on ground the Steep layer
     // already holds most of, but not over the sea floor.
@@ -788,12 +797,12 @@ float4 texturedFragment(TerrainOut input) : SV_Target
     float occlusion = 1.0;
     float3 tint = float3(1.0, 1.0, 1.0);
     float3 meanColour = float3(1.0, 1.0, 1.0);
-    if (patches > 0.0 && forest < 1.0)
+    if ((patches > 0.0 && forest < 1.0) || plain > 0.0)
     {
         occlusion = (meanOcclusion(firstLayer) * firstWeight) + (meanOcclusion(secondLayer) * secondWeight);
     }
 
-    bool covered = forest >= 1.0 || (patches >= 1.0 && swardRule >= 0.999 && field.known <= 0.0);
+    bool covered = forest >= 1.0 || plain >= 1.0 || (patches >= 1.0 && swardRule >= 0.999 && field.known <= 0.0);
     if (!covered)
     {
         // Parallax on the dominant plane, by the first layer's height map, in that layer's repeats.
@@ -887,7 +896,7 @@ float4 texturedFragment(TerrainOut input) : SV_Target
         colour = (fadedColour(a, firstLayer, along) * blendA) + (fadedColour(b, secondLayer, along) * blendB);
         bent = normalize((a.normal * blendA) + (b.normal * blendB));
         roughness = (a.roughness * blendA) + (b.roughness * blendB);
-        occlusion = lerp((a.occlusion * blendA) + (b.occlusion * blendB), occlusion, patches * swardRule);
+        occlusion = lerp((a.occlusion * blendA) + (b.occlusion * blendB), occlusion, max(patches * swardRule, plain));
         tint = (a.tint * blendA) + (b.tint * blendB);
         meanColour = (a.mean * blendA) + (b.mean * blendB);
     }
@@ -905,6 +914,22 @@ float4 texturedFragment(TerrainOut input) : SV_Target
         farTint = exp((look->tint.rgb * kind) + (look->tint.w * light));
         // Wet grass has a little sheen.
         farRoughness = 1.0 - (0.15 * saturate(-kind));
+    }
+
+    float3 snow = float3(0.80, 0.82, 0.86);
+
+    // One colour over all of the ground (TerrainMaterial.Tint), a stand-in until the layers go by Surface Class (W7b): near by,
+    // the layers' fine detail and their tint over tens of metres show on it, and a fifth of that on the snow over it, which has
+    // little of its own.
+    if ((overall & 3u) == 2u)
+    {
+        float relief = clamp(dot(colour, float3(0.2126, 0.7152, 0.0722)) / max(dot(meanColour, float3(0.2126, 0.7152, 0.0722)), 1e-4), SwardDetailLow, SwardDetailHigh);
+        float broad = pow(max(dot(tint, float3(0.2126, 0.7152, 0.0722)), 0.05), SwardTintPower);
+        float detail = lerp(relief * broad, 1.0, plain);
+        colour = min(input.sward.rgb * detail, 1.0);
+        snow = min(snow * lerp(1.0, detail, 0.2), 1.0);
+        bent = normalize(lerp(bent, n, plain));
+        roughness = lerp(roughness, 1.0, plain);
     }
 
     // The sward (TerrainMaterial.Sward) where Flat and Slope lie: grass-coloured ground, so neither the gaps between the
@@ -959,7 +984,6 @@ float4 texturedFragment(TerrainOut input) : SV_Target
         occlusion = lerp(occlusion, 1.0, forest);
     }
 
-    float3 snow = float3(0.80, 0.82, 0.86);
     float3 seabed = float3(0.10, 0.11, 0.10);
     float snowy = snowOf(input.height, input.slope);
     if (HasStep != 0u)
@@ -967,6 +991,8 @@ float4 texturedFragment(TerrainOut input) : SV_Target
         snowy = lerp(snowy, snowOf(input.ruledBefore.x, input.ruledBefore.y), input.ruledBefore.z);
     }
 
+    // TerrainMaterial.Snow.
+    snowy = (overall & 4u) != 0u ? 0.0 : (overall & 8u) != 0u ? smoothstep(SnowLean.x, SnowLean.y, input.slope) : snowy;
     colour = lerp(colour, snow, snowy);
     colour = lerp(seabed, colour, dry);
     bent = normalize(lerp(bent, n, snowy));
