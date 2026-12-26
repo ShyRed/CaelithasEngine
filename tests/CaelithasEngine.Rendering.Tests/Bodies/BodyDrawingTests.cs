@@ -11,6 +11,7 @@ using CaelithasEngine.Rendering.Terrain;
 using CaelithasEngine.Rendering.Tests.Screenshots;
 using CaelithasEngine.Rendering.Views;
 using CaelithasEngine.Universe;
+using CaelithasEngine.Universe.Atmospheres;
 using CaelithasEngine.Universe.Rails;
 using Microsoft.Extensions.Logging;
 
@@ -38,7 +39,7 @@ public sealed class BodyDrawingTests : IDisposable
         var (renderer, bodies, drawing) = (host.Game.Rendering, host.Game.Bodies, host.Game.BodyDrawing);
         var frames = renderer.Frames = new ReferenceFrames();
         var system = System(frames);
-        drawing.Look = body => BodyLook.Of(body) with { Terrain = new TerrainOptions { PixelError = 24, ContactLevel = 0, PoolSlots = 512, MaxIntegrations = 32, ChangeSeconds = 0.2 } };
+        drawing.Look = body => BodyLook.Of(body) with { SunIlluminance = 90_000, Air = body.Pressure > 0 ? BodyLook.Of(body).Air : null, Terrain = new TerrainOptions { PixelError = 24, ContactLevel = 0, PoolSlots = 512, MaxIntegrations = 32, ChangeSeconds = 0.2 } };
         renderer.Settings = renderer.Settings with { Shadows = ShadowQuality.Off, AmbientOcclusion = OcclusionQuality.Off, ContactShadows = false };
         renderer.PostEffects = PostEffects.None;
 
@@ -104,7 +105,11 @@ public sealed class BodyDrawingTests : IDisposable
         view.Cut();
         host.Client.RunFrame();
         Assert.Equal((airy, 1, 1), (drawing.Body, renderer.Terrains.Count, renderer.Atmospheres.Count));
-        Assert.Equal(Radius, drawing.Atmosphere!.Description.GroundRadius);
+        Assert.Equal((Radius, 90_000), (drawing.Atmosphere!.Description.GroundRadius, drawing.Atmosphere.SunIlluminance));
+
+        // The usual look: air, or an empty Atmosphere, never none.
+        Assert.Equal((AtmosphereDesc.Empty(Radius), AtmosphereDesc.Earth.Thickness), (BodyLook.Of(next).Air, BodyLook.Of(airy).Air!.Thickness));
+        Assert.NotEqual(AtmosphereDesc.Empty(Radius), BodyLook.Of(airy).Air);
         terrain = drawing.Terrain!;
 
         // Removed, with the rest of the renderer still drawing; and off.

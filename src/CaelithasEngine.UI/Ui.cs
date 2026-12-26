@@ -154,6 +154,17 @@ public sealed unsafe partial class Ui
         }
     }
 
+    /// <summary>How much of the scene black covers, from 0, the default, to 1: for a cut to another place, which needs some Frames
+    /// to stream in. Screens are drawn over it.</summary>
+    /// <remarks>The game moves it, such as down over a quarter of a second, and up again once the place is there. It stays at
+    /// <see cref="ReducedMotion"/> too, as fades do.</remarks>
+    /// <exception cref="ArgumentOutOfRangeException">The value is outside 0 to 1.</exception>
+    public float Curtain
+    {
+        get;
+        set => field = value is >= 0f and <= 1f ? value : throw new ArgumentOutOfRangeException(nameof(value), value, "The curtain goes from 0 (open) to 1 (black).");
+    }
+
     /// <summary>Whether moving past the last control of a Screen's column goes to the first, and back. Default: true.</summary>
     public bool WrapsFocus { get; set; } = true;
 

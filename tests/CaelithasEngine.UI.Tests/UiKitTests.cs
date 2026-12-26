@@ -56,6 +56,27 @@ public sealed class UiKitTests : IDisposable
         TabsRight,
     }
 
+    // The curtain of a cut covers the scene, with and without a Screen, which is drawn over it: it adds one quad behind the rest.
+    [Fact]
+    public void The_curtain_is_drawn_behind_every_Screen_and_not_at_all_while_open()
+    {
+        var menu = Vertices();
+        _host.Ui.Curtain = 0.5f;
+        Assert.Equal(menu + 4, Vertices());
+        _host.Ui.Close();
+        Assert.Equal(4, Vertices());
+        _host.Ui.Curtain = 0;
+        Assert.Equal(0, Vertices());
+        Assert.Throws<ArgumentOutOfRangeException>(() => _host.Ui.Curtain = 1.1f);
+        Assert.Empty(_host.Recorder.Problems);
+
+        int Vertices()
+        {
+            _host.RunFrames(2);
+            return _host.Recorder.VerticesThisFrame;
+        }
+    }
+
     // Rule 1: every control is reachable with each device alone. Pad and keys walk the focus graph from the
     // default focus, one direction at a time; the mouse hovers every control.
     [Theory]

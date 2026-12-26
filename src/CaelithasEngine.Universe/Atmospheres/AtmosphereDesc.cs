@@ -97,6 +97,23 @@ public sealed record AtmosphereDesc
         SpeedOfSound = 340.29,
     };
 
+    /// <summary>An Atmosphere with nothing in it, for a body without air: a black sky, and light from the sun and the ground
+    /// alone.</summary>
+    /// <remarks>Its ground gives back 0.12 of the light, as the Moon's does [Moon's geometric albedo, 0.12]. Its top is as far up
+    /// as Earth's, where nothing changes.</remarks>
+    /// <param name="radius">The body's radius, in metres.</param>
+    public static AtmosphereDesc Empty(double radius) => Earth with
+    {
+        GroundRadius = radius,
+        TopRadius = radius + Earth.Thickness,
+        RayleighScattering = default,
+        MieScattering = default,
+        MieAbsorption = default,
+        AbsorberAbsorption = default,
+        GroundAlbedo = new double3(0.12),
+        SeaLevelDensity = 0,
+    };
+
     /// <summary>Air density at <paramref name="altitude"/> metres above the ground, in kg/m³.</summary>
     /// <remarks>An isothermal column: <see cref="SeaLevelDensity"/> falling over <see cref="RayleighScaleHeight"/>. The same bits on every machine.</remarks>
     [Deterministic]

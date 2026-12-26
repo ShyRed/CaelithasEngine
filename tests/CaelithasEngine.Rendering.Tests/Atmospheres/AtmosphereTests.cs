@@ -249,7 +249,7 @@ public sealed unsafe class AtmosphereTests : IDisposable
         var system = frames.Add(FrameKind.StarSystem, galaxy, FramePlacement.InSector(new long3(3343, 0, 10), default, tilt));
         var zone = frames.Add(FrameKind.Zone, system, FramePlacement.At(new double3(0, earth.GroundRadius, 0)));
         renderer.Frames = frames;
-        renderer.AddAtmosphere(earth, new UniversePosition(system, default));
+        var atmosphere = renderer.AddAtmosphere(earth, new UniversePosition(system, default));
         renderer.Light = new DirectionalLight(zone, InZone(sun, moon.Azimuth), new float3(1), 0.05f);
         renderer.Exposure = new Exposure(-4);
 
@@ -319,6 +319,32 @@ public sealed unsafe class AtmosphereTests : IDisposable
         }
 
         Assert.True(bright > 50, $"Only {bright} bright pixels in the top quarter.");
+
+        // By day on a body without air: the sky is black, what the sun reaches is lit, and in the shade is what the ground gives
+        // back, some hundredths of that.
+        atmosphere.Description = AtmosphereDesc.Empty(earth.GroundRadius);
+        renderer.Light = new DirectionalLight(zone, new double3(0.4, 0.7, 0.5), new float3(1), 0.05f);
+        renderer.Exposure = new Exposure(14);
+        skyObjects.ClearStars();
+        skyObjects.Moon = null;
+        camera.Position = new UniversePosition(zone, new double3(0, 2.5, 9));
+        camera.Orientation = Rotation.About(double3.UnitX, -0.1);
+        path = folder.Combine("out", "sky-airless.png");
+        var airless = renderer.TakeScreenshot(path);
+        Eventually.Until(
+            () =>
+            {
+                host.Client.RunFrame();
+                return airless.IsFinished;
+            },
+            "the screenshot without air");
+        Assert.True(airless.IsWritten, airless.Failure);
+        picture = PngImage.Read(path);
+        var greens = Enumerable.Range(0, picture.Width * picture.Height).Select(n => picture.Sample(n % picture.Width, n / picture.Width, 1) * 255 / picture.Max).ToArray();
+        var ground = greens.Skip(greens.Length * 3 / 4).ToArray();
+        TestContext.Current.TestOutputHelper?.WriteLine($"Without air: sky up to {greens.Take(greens.Length / 8).Max()}, ground {ground.Min()} to {ground.Max()} of 255.");
+        Assert.Equal(0, greens.Take(greens.Length / 8).Max());
+        Assert.True(ground.Max() > 60 && ground.Min() is > 0 and < 40);
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
     }
 
