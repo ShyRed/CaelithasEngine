@@ -32,6 +32,7 @@ Every design doc, by area, then the indexes of decisions, analyzer rules, plans 
 | [design/planet-drainage.md](design/planet-drainage.md) | Where water goes on a body: outlets, the flood over basins, lakes, the factors against the grid's eight directions, the erosion of the whole body, the River Network and `RiverField` (designed) |
 | [design/planet-runtime.md](design/planet-runtime.md) | Generating any body while the game runs: the principle, what a player waits for, tiers, many bodies, body types, the Seed corpus |
 | [design/body-recipes.md](design/body-recipes.md) | Bodies made to order: `BodyRecipe` parameters, starting points, checks, adding, replacing and removing bodies during play, how they are drawn, `BodyScreen` |
+| [design/body-screen.md](design/body-screen.md) | `BodyScreen`: picking a planet, changing it by rows, having it made and going there |
 | [design/body-landforms.md](design/body-landforms.md) | Landforms as optional building blocks: rules, kinds and their order; no Stamp built |
 | [design/climate-and-weather.md](design/climate-and-weather.md) | Climate from star flux, tilt and spin; Weather Systems and Weather Kinds as pure functions of Universe Time; wind; the Gameplay weather fields, wetness and snow; Weather Overrides, lightning and forecasts; not built |
 | [design/terrain-rendering.md](design/terrain-rendering.md) | Drawing terrain: the shared grid mesh, the Tile Pool, the morph and skirts, the Ground Camera |

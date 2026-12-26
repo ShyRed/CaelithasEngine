@@ -128,11 +128,7 @@ Built (W2i), in `CaelithasEngine.Rendering`: `UseBodyDrawing()` adds `game.BodyD
 
 ## In the game: `BodyScreen`
 
-A Screen in `CaelithasEngine.UI`, beside `CreditsScreen` and `HdrCalibrationScreen`: `game.Ui.Show(new BodyScreen(game.Bodies, orbit))`, where the game says on which orbit new bodies appear. It is engine code so that any game can offer it, to its developer or to its players, and it uses only the public calls above.
-
-- **It does:** choose a starting point, change parameters and the Seed, take a random one, show the checks in words, create, replace or remove the body, all while the game runs behind it. A game may give it fewer parameters to show.
-- **It doesn't:** edit other Recipes, compare before and after, draw maps, paint masks, pin Landforms, save JSON or copy C#. That is the Editor's Recipe editor ([editor-and-tools.md](editor-and-tools.md), M8), which may open this Screen's parameters as one of its pages.
-- **Never required:** a game that doesn't open it has nothing of it, and trimming removes it.
+A Screen in `CaelithasEngine.UI` in which a player or a developer picks a body, changes it and goes there, while the game runs on. Any game may offer it, none has to. It has a page of its own: [body-screen.md](body-screen.md).
 
 ## Standing on a body without land
 

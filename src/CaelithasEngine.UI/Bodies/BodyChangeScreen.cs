@@ -1,0 +1,177 @@
+using System.Globalization;
+using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Procedural.Bodies;
+
+namespace CaelithasEngine.UI.Bodies;
+
+// Every value of one planet, by pages. Nothing is made before the player says so.
+internal sealed class BodyChangeScreen : IScreen
+{
+    // Each up to here can be reached with left and right, and told to somebody else.
+    public const float MostSeed = 999;
+
+    // As many as fit a window 720 px high with everything else on the Screen.
+    private const int PageRows = 6;
+
+    private const string Changed = ", changed";
+
+    private readonly BodyScreen _planets;
+    private readonly BodyChecks _checks = new();
+    private readonly IReadOnlyList<BodyRow> _rows;
+    private readonly OpenValue[] _values;
+    private readonly string[] _texts;
+    private readonly string[] _helps;
+    private readonly string[] _pages;
+    private readonly string[] _starts;
+    private readonly string _title;
+    private BodyChoice _from;
+    private BodyRecipe _recipe;
+    private BodyWords? _words;
+    private int _page;
+    private int _start;
+
+    public BodyChangeScreen(BodyScreen planets, BodyChoice choice, int start)
+    {
+        (_planets, _rows, _start, _from) = (planets, planets.Options.Rows, start, choice);
+        _title = $"Change {choice.Name}";
+        _values = new OpenValue[_rows.Count];
+        _texts = new string[_rows.Count];
+        _helps = new string[_rows.Count];
+        _starts = new string[planets.Starts.Count];
+        for (var i = 0; i < _starts.Length; i++)
+        {
+            _starts[i] = planets.Starts[i].Name;
+        }
+
+        var pages = new List<string> { "Start" };
+        foreach (var row in _rows)
+        {
+            if (!pages.Contains(row.Page))
+            {
+                pages.Add(row.Page);
+            }
+        }
+
+        _pages = [.. pages];
+        Load(choice.Recipe);
+    }
+
+    // What is said about the planet as it is now; null until that is worked out.
+    public BodyWords? Words => _checks.IsAtRest ? _words : null;
+
+    public void Draw(Ui ui)
+    {
+        ui.Title(_title);
+        ui.Tabs(ref _page, _pages);
+        using (ui.Rows(_pages[_page], PageRows))
+        {
+            if (_page == 0)
+            {
+                DrawStart(ui);
+            }
+            else
+            {
+                DrawPage(ui, _pages[_page]);
+            }
+        }
+
+        var words = _checks.For(_recipe, _planets.Options.Orbit);
+        if (!ReferenceEquals(words, _words))
+        {
+            _words = words;
+            for (var i = 0; i < _rows.Count; i++)
+            {
+                Say(i);
+            }
+        }
+
+        ui.Text(words?.Kind, lines: 1);
+        ui.Text(words?.Unusual, lines: 1);
+        if (ui.Button("Make this planet"))
+        {
+            _planets.Take(_recipe == _from.Recipe ? _from : new BodyChoice(_from.Name.EndsWith(Changed, StringComparison.Ordinal) ? _from.Name : _from.Name + Changed, _recipe), _start);
+            ui.Back();
+        }
+
+        if (ui.Button("Back"))
+        {
+            ui.Back();
+        }
+    }
+
+    private void DrawStart(Ui ui)
+    {
+        if (ui.Dropdown("Start from", ref _start, _starts))
+        {
+            _from = _planets.Starts[_start];
+            Load(_from.Recipe);
+        }
+
+        ui.Tooltip("Sets every value to those of another planet.");
+        var seed = (float)_recipe.Seed.Value;
+        if (ui.Slider("Seed", ref seed, 1, Math.Max(MostSeed, seed), 1))
+        {
+            _recipe = _recipe with { Seed = Seed.From((ulong)seed) };
+        }
+
+        ui.Tooltip("Picks all that isn't set. The same Seed gives the same planet.");
+        if (ui.Button("Another Seed"))
+        {
+            _recipe = _recipe with { Seed = Seed.From(_planets.AnotherSeed()) };
+        }
+
+        if (ui.Button("Everything as it comes"))
+        {
+            Load(new BodyRecipe { Seed = _recipe.Seed });
+        }
+
+        ui.Tooltip("Lets go of every value: light, size and Seed decide.");
+    }
+
+    private void DrawPage(Ui ui, string page)
+    {
+        for (var i = 0; i < _rows.Count; i++)
+        {
+            var row = _rows[i];
+            if (row.Page != page)
+            {
+                continue;
+            }
+
+            if (ui.Slider(row.Label, ref _values[i], row.Range, _texts[i]))
+            {
+                _recipe = row.Put(_recipe, _values[i]);
+                Say(i);
+            }
+
+            ui.Tooltip(_helps[i]);
+        }
+    }
+
+    private void Load(in BodyRecipe recipe)
+    {
+        _recipe = recipe;
+        for (var i = 0; i < _rows.Count; i++)
+        {
+            _values[i] = new OpenValue((float)(_rows[i].Typical ?? (_rows[i].Range.Min + _rows[i].Range.Max) / 2)) { Set = (float?)_rows[i].Get(recipe) };
+            Say(i);
+        }
+    }
+
+    // The texts of a row, after its value or what is known of the planet has changed.
+    private void Say(int i)
+    {
+        var row = _rows[i];
+        var own = _words is { } words ? row.Own(words.Report) : null;
+        if (own is { } known && !_values[i].IsSet)
+        {
+            _values[i] = _values[i] with { Own = (float)known };
+        }
+
+        var value = _values[i];
+        _texts[i] = row.TextOf(value, own.HasValue);
+        _helps[i] = value.IsSet ? $"{row.Help} Confirm lets go of it."
+            : value.Last is { } last ? string.Create(CultureInfo.InvariantCulture, $"{row.Help} Confirm brings your {row.Shown(last)} back.")
+            : row.Help;
+    }
+}
