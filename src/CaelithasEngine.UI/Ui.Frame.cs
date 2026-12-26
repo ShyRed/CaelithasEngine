@@ -115,6 +115,7 @@ public sealed unsafe partial class Ui
         _detailsLength = 0;
         HoveredControl = 0;
         FocusRingDrawn = false;
+        _hasRows = false;
 
         var position = viewport.Pos;
         var size = viewport.Size;
@@ -137,6 +138,7 @@ public sealed unsafe partial class Ui
         finally
         {
             _drawing = false;
+            EndRows(_columnX, _columnWidth);
             ImGui.PopID();
         }
 
@@ -193,16 +195,35 @@ public sealed unsafe partial class Ui
         if (index >= 0)
         {
             _focus = _controls[index].ImGuiId;
+            if (_focus != focused && _controls[index].Window.Ptr != _screenWindow.Ptr)
+            {
+                // It took the place of a control that is gone, and may be out of its area's view: again next Frame, which scrolls.
+                _wantFocus = _focus;
+            }
         }
     }
 
     // Single-column Screens wrap from the last control to the first and back (XAG 112). Popups wrap on their own.
     private void Wrap()
     {
-        var navWindow = ImGui.GetCurrentContext().NavWindow;
-        if (WrapsFocus && !navWindow.IsNull() && navWindow.RootWindow.Ptr == _screenWindow.Ptr)
+        var context = ImGui.GetCurrentContext();
+        var navWindow = context.NavWindow;
+        if (!WrapsFocus || navWindow.IsNull() || navWindow.RootWindow.Ptr != _screenWindow.Ptr)
+        {
+            return;
+        }
+
+        if (!_hasRows)
         {
             ImGui.Internal.NavMoveRequestTryWrapping(navWindow, ImGuiNavMoveFlags.LoopY);
+        }
+        else if (context.NavMoveDir is ImGuiDir.Up or ImGuiDir.Down && ImGui.Internal.NavMoveRequestButNoResultYet())
+        {
+            // Nothing lies that way. ImGui would wrap to the area's own other end, or to the row in view there: go to the
+            // Screen's first or last control, which scrolls into view.
+            var target = context.NavMoveDir == ImGuiDir.Up ? Last() : First();
+            ImGui.Internal.NavMoveRequestCancel();
+            _wantFocus = target < 0 ? default : _controls[target].ImGuiId;
         }
     }
 
@@ -367,6 +388,12 @@ public sealed unsafe partial class Ui
             ImGui.Internal.SetFocusID(id, window);
             ImGui.Internal.SetNavCursorVisibleAfterMove();
 
+            if (_inRows)
+            {
+                // The area may have scrolled away from it.
+                ImGui.Internal.ScrollToItem(default);
+            }
+
             // A popup that appears runs ImGui's own nav init next Frame, which would pick its first item instead.
             ImGui.SetItemDefaultFocus();
             _takeFocus = false;
@@ -418,6 +445,19 @@ public sealed unsafe partial class Ui
     private int First()
     {
         for (var i = 0; i < _controlCount; i++)
+        {
+            if (!_controls[i].InPopup)
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    private int Last()
+    {
+        for (var i = _controlCount - 1; i >= 0; i--)
         {
             if (!_controls[i].InPopup)
             {

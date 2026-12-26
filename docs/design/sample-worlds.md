@@ -61,6 +61,8 @@ The slowest Frame of each cut, and the GPU's memory, 1280 × 720, two ways there
 
 The most is waiting for the GPU to go idle before a terrain's memory is freed, 45 ms at worst.
 
+**The first trip after a new driver or shader** is as quick, 30 ms on the AMD GPU: the pipelines for ground that changes are made while the world is, and the player goes once both are there. Made at the cut, they left the picture dark for 2.3 s. The walk at home doesn't slow down meanwhile.
+
 ## A generated body in the home's place
 
 `--body <seed>` puts the morning on a generated body of that Seed, for looking only: no forest, no grass, no clouds, nothing placed ([coarse-ground.md](coarse-ground.md)). Play waits until its coarse map is made.
