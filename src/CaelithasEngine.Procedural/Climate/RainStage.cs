@@ -46,8 +46,8 @@ internal readonly record struct RainParameters(WindInput Wind, double Gravity, d
 /// <para>
 /// Eight times a year <see cref="AirMoisture"/> finds how much water stands in the air over each cell when as much comes in as
 /// goes: from the sea, with the <see cref="Winds"/>, out as rain. Air over cold and high ground holds less, so it rains out
-/// where the wind climbs, and what sinks behind a ridge is dry. The same air rains more where it rises: where the trades meet,
-/// and on its way to a pole; less where it sinks.
+/// where the wind climbs, and what sinks behind a ridge is dry. The same air rains more on its way to a pole, less on its way to
+/// the equator, and hardly at all over cool sea (<see cref="CoolSeas"/>).
 /// </para>
 /// <para>
 /// <b><c>runoff</c> is worked out for every cell as if it were land,</b> also at sea: fine ground moves coasts a little, and new land needs
@@ -77,22 +77,25 @@ internal sealed class RainStage : BodyStage<RainParameters>
     private const double Holds = 50;
 
     // A second: what the sea adds of what is missing, and what rains of what is there.
-    private const double Evaporates = 0.27 / 86_400;
-    private const double Rains = 1.0 / (8 * 86_400);
+    private const double Evaporates = 0.24 / 86_400;
+    private const double Rains = 0.345 / 86_400;
 
-    // More where the belts' air rises, and with each m/s towards the pole.
-    private const double WithRise = 0.4;
-    private const double WithPoleward = 0.37;
+    // More with each m/s towards the pole.
+    private const double WithPoleward = 0.15;
+
+    // What cool sea takes of what rises from it and of what rains over it: air above it is held down.
+    private const double CoolKeeps = 0.35;
+    private const double CoolHoldsDown = 0.95;
 
     // Metres that the ground has to climb to wring the air out, and how fast it falls, m/s, to halve the rain.
-    private const double Climb = 10_000;
-    private const double Fall = 0.002;
+    private const double Climb = 6_000;
+    private const double Fall = 0.012;
 
     private const int Grain = 2048;
 
     public override string Id => "body-rain";
 
-    public override int Version => 1;
+    public override int Version => 2;
 
     /// <summary>Metres a year that ground of a temperature in °C can give back at most.</summary>
     public static double DryingAt(double celsius) => DryingPerDegree * Math.Clamp(celsius, 0, WarmestAir);
@@ -131,11 +134,14 @@ internal sealed class RainStage : BodyStage<RainParameters>
         private readonly int _count;
 
         // Of each cell: the height that the air meets, how much less it holds up there than at sea level, where its latitude
-        // lies in the tables, and how the seas' waves change to the east.
+        // lies in the tables, how the seas' waves change to the east, and how cool the sea can be, under trades and along the
+        // equator.
         private readonly Memory<float> _smooth;
         private readonly Memory<float> _thins;
         private readonly Memory<float> _latitude;
         private readonly Memory<float> _eastward;
+        private readonly Memory<float> _cool;
+        private readonly Memory<float> _coolAlong;
 
         // Of each side: how much of a wind to the east and to the north goes out over it, and its latitude.
         private readonly Memory<Side> _sides;
@@ -157,7 +163,7 @@ internal sealed class RainStage : BodyStage<RainParameters>
             _winds = new Winds(parameters.Wind, map, context);
             _air = new AirMoisture(grid, context);
             _weights = AirMoisture.MixingWeights(grid, _air.Neighbours, context);
-            (_thins, _latitude, _eastward) = (context.Rent<float>(_count), context.Rent<float>(_count), context.Rent<float>(_count));
+            (_thins, _latitude, _eastward, _cool, _coolAlong) = (context.Rent<float>(_count), context.Rent<float>(_count), context.Rent<float>(_count), context.Rent<float>(_count), context.Rent<float>(_count));
             (_cells, _mixing, _sides) = (context.Rent<CellAir>(_count), context.Rent<float>(_count), context.Rent<Side>(4 * _count));
             var corners = 6 * (grid.Size + 1) * (grid.Size + 1);
             (_waves, _cornerLatitude, _stream) = (context.Rent<float>(corners), context.Rent<float>(corners), context.Rent<float>(corners));
@@ -300,10 +306,14 @@ internal sealed class RainStage : BodyStage<RainParameters>
                     var northward = WindBelts.Read(belts.Northward, at) + (WindBelts.Read(belts.Swirl, at) * eastward[cell] / belts.Metres);
                     var poleward = Math.Clamp(northward, -6, 6) * Math.Clamp((at - (WindBelts.Steps / 2)) * (180.0 / WindBelts.Steps / 15), -1, 1);
                     var ice = Math.Clamp((-1 - celsius) / 6, 0, 1);
+                    var cool = wet && !isWetEverywhere ? 1 - ((1 - (_cool.Span[cell] * WindBelts.Read(belts.Trades, at))) * (1 - (_coolAlong.Span[cell] * WindBelts.Read(belts.Equator, at)))) : 0;
+
+                    // Under ice no wind moves the water.
+                    cool *= 1 - ice;
                     _cells.Span[cell] = new CellAir(
                         (float)(Holds * DetMath.Exp(HoldsMore * (celsius - 25)) / _parameters.Gravity),
-                        wet ? (float)(Evaporates * (1 - (0.9 * ice))) : 0,
-                        (float)(Rains * (1 + (WithRise * WindBelts.Read(belts.Rise, at))) * DetMath.Exp(WithPoleward * poleward)),
+                        wet ? (float)(Evaporates * (1 - (0.9 * ice)) * (1 - (CoolKeeps * cool))) : 0,
+                        (float)(Rains * DetMath.Exp(WithPoleward * poleward) * (1 - (CoolHoldsDown * cool))),
                         0,
                         (float)(DryingAt(ground) * (1_000 / Year)),
                         !wet);
@@ -430,6 +440,8 @@ internal sealed class RainStage : BodyStage<RainParameters>
                     _thins.Span[cell] = (float)DetMath.Exp(-HoldsMore * _parameters.Lapse * _smooth.Span[cell]);
                     _latitude.Span[cell] = (float)WindBelts.Position(_winds.Latitude.Span[cell]);
                     _winds.Waves.Sample(place, out var eastward);
+                    _cool.Span[cell] = (float)_winds.Cool.At(place, out var along);
+                    _coolAlong.Span[cell] = (float)along;
                     _eastward.Span[cell] = (float)(eastward / Math.Sqrt((place.X * place.X) + (place.Y * place.Y)));
                     for (var slot = 0; slot < 4; slot++)
                     {

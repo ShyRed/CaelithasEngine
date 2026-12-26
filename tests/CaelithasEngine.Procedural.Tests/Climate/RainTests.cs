@@ -11,7 +11,7 @@ namespace CaelithasEngine.Procedural.Tests.Climate;
 /// A body's rain: Earth's belts on bodies like Earth, wet slopes and dry lees where the wind says so, no drop made or lost on
 /// the way, what a game asks for, and nothing of the cube.
 /// </summary>
-/// <remarks>Six methods, as wind, transport and Recipe are parts of their own and each breaks in its own way.</remarks>
+/// <remarks>Eight methods, as belts, their lean, slopes, coasts, cool seas, transport and Recipe are parts of their own and each breaks in its own way.</remarks>
 public sealed class RainTests
 {
     private const double Degree = Math.PI / 180;
@@ -109,24 +109,55 @@ public sealed class RainTests
         var map = RainOver(64, new BodyRecipe(), place => Math.Abs(Angles(place).East - 20) < 25 && Math.Abs(place.Z) < 0.8 ? 100 : -4_000);
         foreach (var side in (int[])[-1, 1])
         {
-            var (east, west) = (Mean(side, 40, 45), Mean(side, -5, 0));
+            var (east, west) = (Mean(map, side * 30, 40, 45), Mean(map, side * 30, -5, 0));
             Assert.True(east > 1.6 * west, $"{east:F2} m on the east coast and {west:F2} m on the west coast, at {30 * side} degrees.");
         }
+    }
 
-        double Mean(int side, double from, double to)
+    // Trades push a wide sea's warm water off to the west, so before a long coast to its east the sea is cool, and hardly any
+    // rain falls there. An island is too short for that, and a sea within a continent too narrow: around both, rain is as it is
+    // out at sea or more.
+    [Fact]
+    public void Rain_OverASea_FailsTowardsALongCoastToItsEast()
+    {
+        var map = RainOver(64, new BodyRecipe(), place =>
         {
-            var (sum, count) = (0.0, 0);
-            for (var cell = 0; cell < map.Grid.Count; cell++)
-            {
-                var (north, east) = Angles(map.Grid.Direction(cell));
-                if (Math.Abs((north * side) - 30) < 4 && east > from && east < to)
-                {
-                    (sum, count) = (sum + map.Layer<float>(RainStage.Rain)[cell], count + 1);
-                }
-            }
-
-            return sum / count;
+            var (north, east) = Angles(place);
+            var continent = Math.Abs(north) < 40 && east is > 0 and < 70 && !(Math.Abs(north) < 20 && east is > 30 and < 45);
+            var island = (Math.Abs(Math.Abs(north) - 12) < 2 && east is > -90 and < -84) || (Math.Abs(north) < 2.5 && east is > -150 and < -144);
+            return continent || island ? 100 : -4_000;
+        });
+        foreach (var north in (int[])[-12, 12])
+        {
+            var (coast, island, open, inland) = (Mean(map, north, -15, -5), Mean(map, north, -100, -92), Mean(map, north, -140, -120), Mean(map, north, 33, 42));
+            Assert.True(coast < 0.3 * open && island > 0.8 * open && inland > 2 * coast, $"At {north} degrees {coast:F2} m before the coast, {island:F2} m west of the island, {inland:F2} m on the sea within and {open:F2} m far out.");
         }
+
+        // The trades of both sides pull the sea apart along the equator, which cools it far beyond the coast.
+        // An island does nothing there either.
+        var (near, beside, far) = (Mean(map, 0, -35, -20), Mean(map, 0, -165, -155), Mean(map, 0, -140, -120));
+        Assert.True(near < 0.75 * far && beside > 0.95 * far, $"On the equator {near:F2} m in the east, {beside:F2} m west of the island and {far:F2} m in the west.");
+    }
+
+    // Where the trades meet it rains most, and they meet in the half with more land. A body on a circle has the same rain when its
+    // halves are swapped and it is turned half round, so that the land lies across the longitude of 180 degrees.
+    [Fact]
+    public void Rain_WithMoreLandInOneHalf_IsMostInThatHalf()
+    {
+        var (up, down) = (Over(1), Over(-1));
+        for (var cell = 0; cell < up.Grid.Count; cell++)
+        {
+            var place = up.Grid.Direction(cell);
+            var rain = up.Layer<float>(RainStage.Rain)[cell];
+            Assert.Equal(rain, down.Layer<float>(RainStage.Rain)[up.Grid.CellAt(-place)], 0.02 * Math.Max(1, rain));
+        }
+
+        var (more, less) = (Mean(up, 7, -180, 180), Mean(up, -7, -180, 180));
+        Assert.True(more > 1.1 * less, $"{more:F2} m at 7 degrees on the side with more land and {less:F2} m on the other.");
+
+        static BodyMap Over(int side) => RainOver(32, new BodyRecipe { Orbit = new BodyOrbit { Eccentricity = 0 } }, place => Height(place * side));
+
+        static double Height(double3 place) => Angles(place) is { North: > 20 and < 60, East: > -120 and < 120 } ? 100 : -4_000;
     }
 
     // The air holds the same water at a season's start and end, so what rains is what rose into it. And it is settled: twenty
@@ -260,11 +291,32 @@ public sealed class RainTests
         Assert.Equal(CheckOutcome.Held, (BodyRecipe.Temperate with { Rainfall = 1.5 }).Check().Checks[3].Outcome);
 
         // A warm lake loses a metre or two a year, more in low country, and ice none.
-        var climate = new BodyClimate(BodyBakes.BakeNow(BodyRecipe.Temperate, 16, new GenScratch(1 << 20)), BodyRecipe.Temperate);
+        var body = BodyBakes.BakeNow(BodyRecipe.Temperate, 16, new GenScratch(1 << 20));
+        var climate = new BodyClimate(body, BodyRecipe.Temperate);
         Assert.InRange(climate.EvaporationAt(new double3(1, 0, 0), 0), 1.2, 2);
         Assert.True(climate.EvaporationAt(new double3(1, 0, 0), 2_000) < climate.EvaporationAt(new double3(1, 0, 0), 0) - 0.5);
         Assert.Equal(0, climate.EvaporationAt(new double3(0, 0, 1), 3_000));
-        Assert.InRange(climate.RunoffAt(new double3(1, 0, 0)), 0.2, climate.RainAt(new double3(1, 0, 0)) - 0.5);
+
+        // And what falls on the wettest place runs off but for what the warmth takes: no more than a lake there would lose.
+        var fallen = body.Layer<float>(RainStage.Rain).Values;
+        var wettest = body.Grid.Direction(fallen.IndexOf(fallen.ToArray().Max()));
+        Assert.InRange(climate.RainAt(wettest) - climate.RunoffAt(wettest), 0.5, climate.EvaporationAt(wettest, 0));
+    }
+
+    // A body's mean rain within 4 degrees of a latitude and between two longitudes.
+    private static double Mean(BodyMap map, double latitude, double from, double to)
+    {
+        var (sum, count) = (0.0, 0);
+        for (var cell = 0; cell < map.Grid.Count; cell++)
+        {
+            var (north, east) = Angles(map.Grid.Direction(cell));
+            if (Math.Abs(north - latitude) < 4 && east > from && east < to)
+            {
+                (sum, count) = (sum + map.Layer<float>(RainStage.Rain)[cell], count + 1);
+            }
+        }
+
+        return sum / count;
     }
 
     // The Climate over ground of our own.

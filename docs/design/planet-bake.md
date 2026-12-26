@@ -117,7 +117,7 @@ Bars [A] on a laptop RTX 3070 (115 W), with the threads play has ([what a player
 
 - **The spike stood in for stages that exist now.** What a Bake takes with them, up to erosion and rain, on the main machine in the running, settled game: **1.3 to 1.9 s** with 70% sea and **2.6 to 3.4 s** with 2% sea, the slowest kind ([W5b](../plans/worlds-results-erosion.md#time)). The laptop, which decides, hasn't measured it. The River Network, lake levels, Biomes and Stamps are still missing.
 - **Beside a busy pool play comes first,** and the 5 s bar doesn't hold.
-- **Erosion takes 30 rounds** on either map, each from its own ground, without a number of years ([how](planet-drainage.md#erosion)). Their rivers differ: large ones lie some 15 to 30 km apart.
+- **Erosion takes 30 rounds** on either map, each from its own ground, without a number of years ([how](planet-drainage.md#erosion)). Their rivers differ: large ones lie some 15 to 20 km apart.
 - **Levers when it gets too slow:** 20 rounds of erosion, coarser rain for tiny seas, then 128² a face. Cooking is not one.
 - **The whole body at 1024²** takes 25 s at 4 threads with 70% sea, so it can't replace the regions.
 - **A landing's erosion** takes 1.53 s in the middle of a region and 1.87 s at a corner, on 4 threads beside a busy synthetic load ([W0b](../plans/worlds-results-regions.md#what-a-landing-needs)).

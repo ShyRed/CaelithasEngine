@@ -306,10 +306,43 @@ public sealed class BodyBakesTests : IDisposable
         Assert.InRange(StepOverFaces(height, 0), 0.8, 1.2);
         Assert.True(StepOverFaces(height, 500) > 1.3);
 
-        // Rain on a body without land, where nothing else hides it.
+        // Rain on a body without land, where nothing else hides it. It goes by latitude alone there, and its crests may lie along
+        // faces' edges, so what counts are its steps against those of each latitude's mean.
         var rain = BodyBakes.BakeNow(recipe with { OceanShare = 1 }, Size, scratch).Layer<float>("rain");
-        Assert.InRange(StepOverFaces(rain, 0), 0.8, 1.2);
-        Assert.True(StepOverFaces(rain, 0.2f) > 1.3);
+        var alone = StepOverFaces(MeanOfLatitudes(rain), 0);
+        Assert.InRange(StepOverFaces(rain, 0) / alone, 0.8, 1.2);
+        Assert.True(StepOverFaces(rain, 0.2f) / alone > 1.3);
+
+        BodyLayer<float> MeanOfLatitudes(BodyLayer<float> layer)
+        {
+            const int Bands = 120;
+            var (sums, places, counts) = (new double[Bands], new double[Bands], new int[Bands]);
+            for (var cell = 0; cell < map.Grid.Count; cell++)
+            {
+                var at = Latitude(cell);
+                sums[(int)at] += layer[cell];
+                places[(int)at] += at;
+                counts[(int)at]++;
+            }
+
+            var means = new float[map.Grid.Count];
+            for (var cell = 0; cell < means.Length; cell++)
+            {
+                var at = Latitude(cell);
+                var above = 1;
+                while (above < Bands - 1 && places[above] / counts[above] < at)
+                {
+                    above++;
+                }
+
+                var (low, high) = (places[above - 1] / counts[above - 1], places[above] / counts[above]);
+                means[cell] = (float)double.Lerp(sums[above - 1] / counts[above - 1], sums[above] / counts[above], (at - low) / (high - low));
+            }
+
+            return new BodyLayer<float>("mean", means);
+
+            double Latitude(int cell) => Math.Min(Bands - 0.001, (Math.Asin(map.Grid.Direction(cell).Z) + (Math.PI / 2)) * (Bands / Math.PI));
+        }
 
         double StepOverFaces(BodyLayer<float> heights, float raised)
         {
@@ -336,8 +369,8 @@ public sealed class BodyBakesTests : IDisposable
     // What a game gets, on every machine: the shape from afar, and with the coarse map. One hash for the ground, one for its
     // water, one for its temperatures and one for its rain, so a change in one shows that the others stand.
     [Theory]
-    [InlineData(64, "d64dc81e18635f567a1bca58790262f0", "81fce281ef6f7334b20af0933568fdc1", "e7850c07cb252aeaf270fe7a9ae7cf99", "e874617076e43c61104b97819ea47306")]
-    [InlineData(256, "bd297c298cd5ca7ba4d084c0263da1ec", "96ff359c4bb067b7df5cdcff87db311f", "b535e146144129fc2f3cbea4a5adf33b", "4e2869345ceca85cb30e1ba72700d938", Traits = ["Category", "Slow"])]
+    [InlineData(64, "a3ff40e41788e5e131e05786e745d210", "8206e448e25034f85fc49367fbe27b21", "3d94b223d3bd8095932af3a02e23929c", "57c2714d23ee6374899e1e0a14648d76")]
+    [InlineData(256, "a266435819b69831b04b776f0bfe84b8", "4418e6b050cb7b6257bbb75889370122", "6b4ad333a8f2c32d22d3b5fea3f9ac05", "a97415c05fbbb240c00789212709610c", Traits = ["Category", "Slow"])]
     public void Request_OnlyASeed_GivesThePinnedMaps(int size, string ground, string water, string climate, string rain)
     {
         using var pool = new GenerationPool();

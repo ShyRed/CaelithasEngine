@@ -15,10 +15,11 @@ namespace CaelithasEngine.Procedural.Climate;
 /// <param name="Land">Whether rain falls on ground that gives some of it back.</param>
 internal readonly record struct CellAir(float Full, float Source, float Rate, float Lift, float Drying, bool Land)
 {
-    // The rate's part that doesn't go with humidity, the humidity it is given for, and how much more it can get.
-    private const double Dry = 0.3;
+    // Drier air rains only where the ground climbs: elsewhere what falls from it is gone before it lands. From there the rate
+    // grows evenly, over the humidity it is given for, and up to so many times as much.
+    private const double Dry = 0.37;
     private const double Middling = 0.75;
-    private const double AtMost = 1.6;
+    private const double AtMost = 1.8;
 
     // Above this humidity it pours: so much of what lies above it goes in a second.
     private const double Soaked = 0.77;
@@ -30,10 +31,10 @@ internal readonly record struct CellAir(float Full, float Source, float Rate, fl
     /// <param name="steepness">How fast <paramref name="kept"/> grows with the humidity.</param>
     public double Rain(double humidity, out double kept, out double steepness)
     {
-        var wetness = humidity / Middling;
-        var rate = (Rate * (Dry + ((1 - Dry) * Math.Min(wetness, AtMost)))) + Lift + (Math.Max(0, humidity - Soaked) * Pours);
+        var wetness = Math.Max(0, (humidity - Dry) / (Middling - Dry));
+        var rate = (Rate * Math.Min(wetness, AtMost)) + Lift + (Math.Max(0, humidity - Soaked) * Pours);
         var rain = rate * humidity * Full;
-        var grows = Full * (rate + (humidity * ((wetness < AtMost ? Rate * ((1 - Dry) / Middling) : 0) + (humidity > Soaked ? Pours : 0))));
+        var grows = Full * (rate + (humidity * ((wetness > 0 && wetness < AtMost ? Rate / (Middling - Dry) : 0) + (humidity > Soaked ? Pours : 0))));
         if (Land && Drying > 0)
         {
             // Turc and Pike: ground gives back nearly all of a little rain, and of much no more than the warmth allows.

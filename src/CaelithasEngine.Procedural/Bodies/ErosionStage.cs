@@ -74,7 +74,7 @@ internal sealed class ErosionStage : BodyStage<ErosionParameters>
 
     public override string Id => "body-erosion";
 
-    public override int Version => 1;
+    public override int Version => 2;
 
     /// <summary>How many times faster than middling rock this one wears.</summary>
     public static double WearOf(byte hardness) => DetMath.Exp((Middling - hardness) * (0.693_147_180_559_945_3 / Doubling));

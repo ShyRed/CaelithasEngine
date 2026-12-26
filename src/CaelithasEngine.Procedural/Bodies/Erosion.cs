@@ -32,9 +32,9 @@ internal sealed class Erosion
     // So often routed and cut. Ways that still change afterwards, on one cell in a thousand, flip to and fro for ever.
     private const int Rounds = 30;
 
-    // Cutting against push for middling rock: 1e-6 a year against 5 million years, with the water of Earth's land, in metres a
+    // Cutting against push for middling rock: 1e-6 a year against 4 million years, with the water of Earth's land, in metres a
     // year.
-    private const double Cutting = 5;
+    private const double Cutting = 4;
     private const double EarthRunoff = 0.27;
 
     // How far the crust rises for each metre worn off the land around, and how much of a round's news it takes in: all at once

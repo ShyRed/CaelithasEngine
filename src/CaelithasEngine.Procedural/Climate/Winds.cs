@@ -25,7 +25,8 @@ internal readonly record struct WindInput(double Radius, double Belts)
 /// <summary>A body's prevailing winds near the ground, for any time of year: belts by latitude, and highs over the sea.</summary>
 /// <remarks>
 /// <para>
-/// <b>Belts</b> are counted from where the trades meet, on the warm side of the equator. Air flows there along the ground from
+/// <b>Belts</b> are counted from where the trades meet: near the equator, a little to its warm side and towards the half with
+/// more land. Air flows there along the ground from
 /// both sides and lags behind the spin, so it comes from the east; the next belt has westerlies towards the pole, and so on
 /// by turns. From the equator to a pole there are 1, 3, 5 or 7 of them, more on a large body and with a fast
 /// spin; a body between two of these has some of each.
@@ -47,22 +48,35 @@ internal sealed class Winds
     // Stronger flow beyond the westerlies meets theirs in a line that shows in the rain round the whole body.
     private const double Easterlies = 5.5;
     private const double Westerlies = 8;
-    private const double TradesInward = 1.2;
-    private const double WesterliesOutward = 2;
+    private const double TradesInward = 1.75;
+    private const double WesterliesOutward = 1;
     private const double BeyondInward = 0.6;
 
     // The trades meet this share of the way from the equator to the warmest places, which are those within a few degrees of the
     // very warmest.
-    private const double Follows = 0.7;
+    private const double Follows = 0.3;
     private const double WarmestWithin = 3;
 
+    // And they lean to the half of the body with more land: by so many belts' widths for each part of its surface that is land
+    // more than in the other half, up to so many degrees, or a quarter of a belt where that is less. That stands in for the warmer half, where
+    // Earth's trades meet, and is fitted to Earth alone.
+    private const double Leans = 0.5;
+    private const double LeansAtMost = 8;
+
     // m²/s: air round the highs, on a body of Earth's radius, and up to which latitude.
-    private const double Round = 2e7;
+    private const double Round = 1.6e7;
     private const double RoundUpTo = 65;
 
-    // m²/s: what storms mix, everywhere and at its most two belts from where the trades meet.
-    private const double Mixed = 7e5;
-    private const double MixedByStorms = 4e6;
+    // m²/s: what storms mix, everywhere and at its most. In belts from half way between the equator
+    // and where the trades meet: where that is, and how far to
+    // either side it has fallen to 1/e.
+    private const double Mixed = 8e5;
+    private const double MixedByStorms = 1e7;
+    private const double StormsAt = 1.6;
+    private const double StormsReach = 1.4;
+
+    // Belts to either side of the equator over which its cool water fades to 1/e.
+    private const double EquatorWidth = 0.22;
 
     // A radian of latitude to look at how the highs change northwards.
     private const double Beside = 0.002;
@@ -90,6 +104,7 @@ internal sealed class Winds
             }
         });
         Waves = WavesOf(grid, Sea, context);
+        Cool = new CoolSeas(grid, Sea, context);
 
         // A row at a time, so the sums have the same bits on any threads.
         var (mean, cosine, sine) = (map.Layer<float>(ClimateStage.Temperature).Memory, map.Layer<float>(ClimateStage.Cosine).Memory, map.Layer<float>(ClimateStage.Sine).Memory);
@@ -101,6 +116,13 @@ internal sealed class Winds
             second[row] += area;
         });
         SeaShare = first.Sum() / second.Sum();
+        Array.Clear(first);
+        EachRow((cell, row, area) => first[row] += (1 - Sea.Span[cell]) * area * Math.Sign(Latitude.Span[cell]));
+
+        // Each half is 2 pi of the unit sphere.
+        var lean = first.Sum() / (2 * Math.PI) * Leans * (90 / _input.Belts);
+        var most = Math.Min(LeansAtMost, 90 / _input.Belts / 4);
+        lean /= Math.Sqrt(1 + (lean / most * (lean / most)));
         Array.Clear(second);
         Array.Clear(first);
         EachRow((cell, row, area) =>
@@ -124,7 +146,7 @@ internal sealed class Winds
                 first[row] += weight;
                 second[row] += weight * Latitude.Span[cell];
             });
-            _meeting[season] = second.Sum() / first.Sum() * (180 / Math.PI) * Follows;
+            _meeting[season] = (second.Sum() / first.Sum() * (180 / Math.PI) * Follows) + lean;
 
             double At(int cell) => mean.Span[cell] + (cosine.Span[cell] * cos) + (sine.Span[cell] * sin);
         }
@@ -149,6 +171,9 @@ internal sealed class Winds
 
     /// <summary>Each cell's latitude, in radians.</summary>
     public Memory<float> Latitude { get; }
+
+    /// <summary>Where the sea is cool, under trades at their strongest.</summary>
+    public CoolSeas Cool { get; }
 
     /// <summary>The seas' outline, smoothed.</summary>
     public SphereWaves Waves { get; }
@@ -236,13 +261,17 @@ internal sealed class Winds
         var outwards = isSummer ? summer : -summer;
         to.Eastward[k] -= share * (belt % 2 == 1 ? Westerlies : Easterlies) * wave;
         to.Northward[k] -= share * (belt == 0 ? TradesInward : belt == 1 ? WesterliesOutward : BeyondInward) * wave * outwards;
-        to.Rise[k] += share * DetMath.Cos(Math.PI * away / width);
         to.Mixing[k] += share * Mixed;
+
+        // A body with one belt turns too slowly for all of this.
         if (count > 1)
         {
+            to.Trades[k] += belt == 0 ? share * wave : 0;
+            var equator = latitude / (width * EquatorWidth);
+            to.Equator[k] += share * DetMath.Exp(-equator * equator);
             var ring = DetMath.Sin(Math.PI * Math.Min(1, Math.Abs(latitude) / RoundUpTo));
             to.Swirl[k] += share * Round * _input.Radius * Math.Sign(latitude) * ring * ring;
-            var storms = (Math.Abs(latitude - (meeting / 2)) - (2 * width)) / width;
+            var storms = ((Math.Abs(latitude - (meeting / 2)) / width) - StormsAt) / StormsReach;
             to.Mixing[k] += share * MixedByStorms * DetMath.Exp(-storms * storms);
         }
     }
@@ -264,8 +293,11 @@ internal sealed class WindBelts(double radius)
     /// <summary>The belts' wind to the north, m/s.</summary>
     public double[] Northward { get; } = new double[Steps + 1];
 
-    /// <summary>1 where the belts' air rises, −1 where it sinks.</summary>
-    public double[] Rise { get; } = new double[Steps + 1];
+    /// <summary>How strong the trades are, from 0 to 1.</summary>
+    public double[] Trades { get; } = new double[Steps + 1];
+
+    /// <summary>How cool the sea can be along the equator, where the trades of both sides pull it apart.</summary>
+    public double[] Equator { get; } = new double[Steps + 1];
 
     /// <summary>What storms mix, m²/s.</summary>
     public double[] Mixing { get; } = new double[Steps + 1];
