@@ -520,7 +520,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
                 SetExposure();
             }
         }
-        else if (_going is { } next && _worlds!.TryLand(next, out var landing))
+        else if (_going is { } next && _worlds!.TryLand(next, out var landing) && _game.BodyDrawing.IsReady)
         {
             Depart(next, landing.Value);
         }

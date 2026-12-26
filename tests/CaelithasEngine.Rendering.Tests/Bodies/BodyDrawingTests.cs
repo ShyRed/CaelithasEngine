@@ -50,6 +50,11 @@ public sealed class BodyDrawingTests : IDisposable
         var view = renderer.AddView(Above(frames, system, body));
         renderer.Light = new DirectionalLight(system, new double3(0.9, 0.3, 0.3), new float3(1), 0.05f);
         Made(() => body.Bake!.Shape is not null, "the first shape");
+
+        // Its pipelines come from a thread of their own. No Frame until then, or the coarse map would come first.
+        host.Client.RunFrame();
+        Assert.Null(drawing.Body);
+        Ready(renderer);
         Until(() => drawing.Body is not null, "the body");
         var terrain = drawing.Terrain!;
         Assert.Equal((body, null, false, 1), (drawing.Body, drawing.Atmosphere, drawing.IsSettled, renderer.Terrains.Count));
@@ -169,7 +174,43 @@ public sealed class BodyDrawingTests : IDisposable
         }
     }
 
+    // The pipelines for ground that changes are made on a thread, which has to end when the samples per pixel change, as those it
+    // is making fit no more, and when the renderer closes. Off, as in a game that shows its bodies later.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Pipelines_being_made_make_way_for_new_samples_and_for_the_end(bool isClosed)
+    {
+        using var folder = new TemporaryFolder();
+        using (var host = Start(isClosed ? "closed" : "samples", folder))
+        {
+            var (renderer, bodies, drawing) = (host.Game.Rendering, host.Game.Bodies, host.Game.BodyDrawing);
+            var frames = renderer.Frames = new ReferenceFrames();
+            (renderer.PostEffects, drawing.IsOn) = (PostEffects.None, false);
+            renderer.AddView(new Camera());
+            host.Client.RunFrame();
+            Assert.False(drawing.IsReady);
+            bodies.Add(new BodyRecipe { Seed = 5, Radius = Radius }, Place(frames, System(frames), 0));
+            host.Client.RunFrame();
+            if (!isClosed)
+            {
+                renderer.Settings = renderer.Settings with { Msaa = Msaa.X4 };
+                host.Client.RunFrame();
+                host.Client.RunFrame();
+                Ready(renderer);
+                host.Client.RunFrame();
+                Assert.True(drawing.IsReady);
+            }
+
+            Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
+        }
+
+        Assert.Equal("", Errors);
+    }
+
     public void Dispose() => _log.Dispose();
+
+    private static void Ready(Renderer renderer) => Eventually.Until(renderer.PrepareChangingTerrain, "the pipelines for ground that changes");
 
     private string Errors => string.Join('\n', _log.Entries.Where(e => e.Level == LogLevel.Error).Select(e => e.Message));
 

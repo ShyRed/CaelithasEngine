@@ -85,10 +85,10 @@ internal sealed unsafe partial class TerrainDraw
 
     private void CreateAllWaterPipelines(VkPipelineCache cache)
     {
-        CreateWaterPipelines(cache);
+        CreateWaterPipelines(cache, _waterModules, _waterPipelines);
         if (_hasSteps)
         {
-            CreateWaterPipelines(cache, step: true);
+            CreateWaterPipelines(cache, _waterModules, _waterPipelines.AsSpan(_waterPipelines.Length / 2), step: true);
         }
     }
 
@@ -210,13 +210,13 @@ internal sealed unsafe partial class TerrainDraw
         }
     }
 
-    private void CreateWaterPipelines(VkPipelineCache cache, bool step = false)
+    // Fills one half of _waterPipelines. Stops early once work is stopped.
+    private void CreateWaterPipelines(VkPipelineCache cache, VkShaderModule[] modules, Span<VkPipeline> into, bool step = false, StepWork? work = null)
     {
-        for (var preset = 0; preset < _waterModules.Length; preset++)
+        for (var preset = 0; preset < modules.Length && work is not { IsStopped: true }; preset++)
         {
-            var first = (preset + (step ? _waterModules.Length : 0)) * 2;
-            _waterPipelines[first] = CreatePipeline(cache, _waterModules[preset], preset, "waterVertex\0"u8, "waterFragment\0"u8, TerrainPipeline.Shading, step: step);
-            _waterPipelines[first + 1] = CreatePipeline(cache, _waterModules[preset], preset, "waterPrepassVertex\0"u8, "waterPrepass\0"u8, TerrainPipeline.Prepass, step: step);
+            into[preset * 2] = CreatePipeline(cache, modules[preset], preset, "waterVertex\0"u8, "waterFragment\0"u8, TerrainPipeline.Shading, step: step);
+            into[(preset * 2) + 1] = CreatePipeline(cache, modules[preset], preset, "waterPrepassVertex\0"u8, "waterPrepass\0"u8, TerrainPipeline.Prepass, step: step);
         }
     }
 
