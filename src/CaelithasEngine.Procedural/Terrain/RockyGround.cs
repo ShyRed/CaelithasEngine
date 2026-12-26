@@ -124,7 +124,7 @@ internal static class RockyGround
     }
 
     // Only the gradient along the ground tilts the normal.
-    private static double3 Normal(double3 direction, double3 gradient, double distance)
+    public static double3 Normal(double3 direction, double3 gradient, double distance)
     {
         var along = (gradient.X * direction.X) + (gradient.Y * direction.Y) + (gradient.Z * direction.Z);
         var tilt = (gradient - (direction * along)) * (1 / distance);

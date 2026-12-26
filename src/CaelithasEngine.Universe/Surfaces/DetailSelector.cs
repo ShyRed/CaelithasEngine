@@ -69,6 +69,35 @@ public sealed class DetailSelector
     /// <summary>Whether the last selection stopped refining because it reached <see cref="Capacity"/>.</summary>
     public bool Truncated { get; private set; }
 
+    /// <summary>Gets ready for a step of the Surface, so that selecting from the ground after it costs no more than before:
+    /// spheres of Nodes the step doesn't change stay, and <see cref="Warm"/> works out the others ahead of time.</summary>
+    public void Expect(IGroundStep step)
+    {
+        ArgumentNullException.ThrowIfNull(step);
+        _spheres.Expect(step);
+    }
+
+    /// <summary>Works out a Node's bounding sphere for the ground after the expected step. About as much work as one sample
+    /// of it. Does nothing without one.</summary>
+    [HotPath]
+    public void Warm(NodeId node)
+    {
+        if (_spheres.Expected is not { } surface)
+        {
+            return;
+        }
+
+        ref var sphere = ref _spheres.FindExpected(node, out var found);
+        if (!found)
+        {
+            var heights = SeenHeights(surface, node, surface.Radius);
+            (sphere.Centre, sphere.RadiusSquared) = CubeSphere.Sphere(
+                CubeSphere.Lattice(node, 0, 0, 1), CubeSphere.Lattice(node, 1, 0, 1), CubeSphere.Lattice(node, 0, 1, 1), CubeSphere.Lattice(node, 1, 1, 1),
+                surface.Radius + heights.Min, surface.Radius + heights.Max);
+            _spheres.KeepExpected(ref sphere);
+        }
+    }
+
     /// <summary>The Nodes to draw for a view, coarsest level first. Valid until the next call.</summary>
     /// <param name="surface">The Surface whose Nodes to select.</param>
     /// <param name="view">The camera and the error it accepts.</param>
@@ -187,18 +216,7 @@ public sealed class DetailSelector
         ref var sphere = ref _spheres.Find(node, out var found);
         if (!found)
         {
-            var heights = surface.Bounds(node);
-            CubeSphere.CheckHeights(heights, radius);
-
-            // What is seen of a Node is the higher of its ground and its liquid, or the ground alone from under the liquid.
-            // Over a deep sea that is a thin sphere at its level, not one on the sea floor that the view's edge misses.
-            if (!_spheres.GroundOnly)
-            {
-                var liquid = surface.LiquidBounds(node);
-                heights = new HeightRange(Math.Max(heights.Min, liquid.Min), Math.Max(heights.Max, liquid.Max));
-                CubeSphere.CheckHeights(heights, radius);
-            }
-
+            var heights = SeenHeights(surface, node, radius);
             var corners = _level.Corners.AsSpan(i * 4, 4);
             (sphere.Centre, sphere.RadiusSquared) = CubeSphere.Sphere(
                 corners[0], corners[1], corners[2], corners[3], radius + heights.Min, radius + heights.Max);
@@ -208,6 +226,22 @@ public sealed class DetailSelector
         within = sphere;
         var beyond = double3.Distance(camera, sphere.Centre) - reach;
         return beyond <= 0 || beyond * beyond < sphere.RadiusSquared;
+    }
+
+    // What is seen of a Node is the higher of its ground and its liquid, or the ground alone from under the liquid. Over a
+    // deep sea that is a thin sphere at its level, not one on the sea floor that the view's edge misses.
+    private HeightRange SeenHeights(ISurface surface, NodeId node, double radius)
+    {
+        var heights = surface.Bounds(node);
+        CubeSphere.CheckHeights(heights, radius);
+        if (!_spheres.GroundOnly)
+        {
+            var liquid = surface.LiquidBounds(node);
+            heights = new HeightRange(Math.Max(heights.Min, liquid.Min), Math.Max(heights.Max, liquid.Max));
+            CubeSphere.CheckHeights(heights, radius);
+        }
+
+        return heights;
     }
 
     private SelectedNode Leaf(int i)
@@ -291,6 +325,13 @@ public sealed class DetailSelector
         private readonly int _mask;
         private ISurface? _surface;
         private uint _epoch;
+
+        // A step ahead: its spheres have an epoch of their own, which becomes this one's when the Surface after it is
+        // selected from. Then what it doesn't change is taken over from the epoch before.
+        private IGroundStep? _step;
+        private uint _stepEpoch;
+        private uint _epochBefore;
+        private uint _lastEpoch;
         private uint _selection;
 
         public SphereCache(int capacity)
@@ -310,20 +351,67 @@ public sealed class DetailSelector
             GroundOnly = groundOnly;
             if (!ReferenceEquals(surface, _surface))
             {
-                // Epoch 0 marks entries never kept. When the count wraps, entries of old epochs are cleared.
+                var isStep = _step is not null && ReferenceEquals(surface, _step.After) && ReferenceEquals(_surface, _step.Before);
+                _epochBefore = isStep ? _epoch : 0;
+                _epoch = isStep ? _stepEpoch : NextEpoch();
                 _surface = surface;
-                if (++_epoch == 0)
+                _stepEpoch = 0;
+                if (!isStep)
                 {
-                    Array.Clear(_entries);
-                    _epoch = 1;
+                    _step = null;
                 }
             }
 
             _selection++;
         }
 
+        /// <summary>The Surface after the step ahead, null without one.</summary>
+        public ISurface? Expected => _stepEpoch != 0 ? _step!.After : null;
+
+        /// <summary>Takes the spheres of a step's Surface after it from now on.</summary>
+        public void Expect(IGroundStep step)
+        {
+            _stepEpoch = NextEpoch();
+            (_step, _epochBefore) = (step, 0);
+        }
+
+        /// <summary><see cref="Find(NodeId, out bool)"/> among the spheres of the Surface after the step ahead.</summary>
+        public ref Entry FindExpected(NodeId node, out bool found) => ref Find(node, _stepEpoch, out found);
+
+        /// <summary><see cref="Keep"/> for an entry of <see cref="FindExpected"/>.</summary>
+        public void KeepExpected(ref Entry entry) => entry.Epoch = _stepEpoch;
+
+        // Epoch 0 marks entries never kept. When the count wraps, entries of old epochs are cleared.
+        private uint NextEpoch()
+        {
+            if (++_lastEpoch == 0)
+            {
+                Array.Clear(_entries);
+                (_epoch, _stepEpoch, _lastEpoch) = (0, 0, 1);
+            }
+
+            return _lastEpoch;
+        }
+
         /// <summary>The Node's entry: its sphere if <paramref name="found"/>, otherwise a slot to write it into.</summary>
         public ref Entry Find(NodeId node, out bool found)
+        {
+            ref var entry = ref Find(node, _epoch, out found);
+            if (!found && _epochBefore != 0 && !_step!.Differs(node))
+            {
+                // Of the Surface before the step, which is the same here. The slot found for it is another one, so both last.
+                ref var before = ref Find(node, _epochBefore, out found);
+                if (found)
+                {
+                    before.Epoch = _epoch;
+                    return ref before;
+                }
+            }
+
+            return ref entry;
+        }
+
+        private ref Entry Find(NodeId node, uint epoch, out bool found)
         {
             var hash = ((ulong)(uint)node.X * 0x9E3779B97F4A7C15UL) ^ ((ulong)(uint)node.Y * 0xC2B2AE3D27D4EB4FUL)
                 ^ ((ulong)((node.Face << 5) | node.Level) * 0x165667B19E3779F9UL);
@@ -332,7 +420,7 @@ public sealed class DetailSelector
             for (var way = set; way < set + Ways; way++)
             {
                 ref var entry = ref _entries[way];
-                if (entry.Holds(node, _epoch, GroundOnly))
+                if (entry.Holds(node, epoch, GroundOnly))
                 {
                     entry.Used = _selection;
                     found = true;
@@ -341,7 +429,7 @@ public sealed class DetailSelector
 
                 // Replace a stale entry, else the one used least recently.
                 ref var worst = ref _entries[victim];
-                if (worst.Epoch == _epoch && (entry.Epoch != _epoch || entry.Used < worst.Used))
+                if (IsLive(worst) && (!IsLive(entry) || entry.Used < worst.Used))
                 {
                     victim = way;
                 }
@@ -357,7 +445,9 @@ public sealed class DetailSelector
             return ref slot;
         }
 
-        /// <summary>Marks an entry <see cref="Find"/> did not find as written.</summary>
+        private bool IsLive(in Entry entry) => entry.Epoch != 0 && (entry.Epoch == _epoch || entry.Epoch == _stepEpoch);
+
+        /// <summary>Marks an entry <see cref="Find(NodeId, out bool)"/> did not find as written.</summary>
         public void Keep(ref Entry entry) => entry.Epoch = _epoch;
     }
 

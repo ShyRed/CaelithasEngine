@@ -177,7 +177,6 @@ public sealed class BodyRegionsTests : IDisposable
         var nodes = Around(ground);
         AssertSame(coarse, drawn);
 
-        var higher = nodes.Select(_ => new float[SurfaceChunk.TileLength]).ToArray();
         var final = new HashSet<NodeId>();
         var (steps, compared, changed) = (0, 0, 0);
         int[] order = [0, 13, 1, 5];
@@ -192,7 +191,8 @@ public sealed class BodyRegionsTests : IDisposable
                 Assert.True(step.After.IsForLookingOnly);
                 drawn = step.After;
                 var seen = new Dictionary<double3, double3>();
-                var after = BuildAll(nodes, (node, chunk, k) => step.Build(node, chunk, higher[k]));
+                var after = BuildAll(nodes, (node, chunk, _) => chunk.BuildStep(step, node));
+                var plain = BuildAll(nodes, (node, chunk, _) => step.After.Build(node, chunk));
                 var befores = BuildAll(nodes, (node, chunk, _) => step.Before.Build(node, chunk));
                 var exacts = BuildAll(nodes, (node, chunk, _) =>
                 {
@@ -208,11 +208,13 @@ public sealed class BodyRegionsTests : IDisposable
                     var most = 0f;
                     for (var n = 0; n < SurfaceChunk.TileLength; n++)
                     {
-                        most = Math.Max(most, Math.Abs(chunk.Heights[n] - before.Heights[n] - higher[at][n]));
-                        Assert.True(Math.Abs(higher[at][n]) <= step.Largest);
+                        most = Math.Max(most, Math.Abs(chunk.Heights[n] - before.Heights[n] - chunk.Higher[n]));
+                        Assert.True(Math.Abs(chunk.Higher[n]) <= step.Largest);
                     }
 
                     Assert.InRange(most, 0, 0.01);
+                    Assert.True(chunk.Points.SequenceEqual(plain[at].Points) && chunk.Normals.SequenceEqual(plain[at].Normals) && chunk.Heights.SequenceEqual(plain[at].Heights));
+                    Assert.True(chunk.NormalsBefore.SequenceEqual(before.Normals));
 
                     var differs = !chunk.Points.SequenceEqual(before.Points) || !chunk.Normals.SequenceEqual(before.Normals);
                     changed += differs ? 1 : 0;

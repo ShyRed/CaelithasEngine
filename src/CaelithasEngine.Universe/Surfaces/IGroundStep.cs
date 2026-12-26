@@ -32,12 +32,13 @@ public interface IGroundStep
     /// that ground. So once the step has ended, what stands there stands on what is seen.</summary>
     bool IsFinal(NodeId node);
 
-    /// <summary>Builds a Node of <see cref="After"/>, and how much higher each of its points is than in
-    /// <see cref="Before"/>. Costs hardly more than <see cref="ISurface.Build"/>.</summary>
+    /// <summary>Builds a Node of <see cref="After"/>, and how it was in <see cref="Before"/>. Costs hardly more than
+    /// <see cref="ISurface.Build"/>. <see cref="SurfaceChunk.BuildStep"/> calls it.</summary>
     /// <param name="node">The Node.</param>
     /// <param name="chunk">Gets the ground after the step.</param>
-    /// <param name="higher">Gets the metres by <see cref="SurfaceChunk.IndexOf"/>, border included.</param>
-    /// <exception cref="ArgumentException"><paramref name="higher"/> isn't <see cref="SurfaceChunk.TileLength"/>
-    /// long.</exception>
-    void Build(NodeId node, SurfaceChunk chunk, Span<float> higher);
+    /// <param name="higher">Gets by how many metres each point is higher than before, by <see cref="SurfaceChunk.IndexOf"/>,
+    /// border included.</param>
+    /// <param name="normalsBefore">Gets the normals before, packed and in the same order.</param>
+    /// <exception cref="ArgumentException">One of them isn't <see cref="SurfaceChunk.TileLength"/> long.</exception>
+    void Build(NodeId node, SurfaceChunk chunk, Span<float> higher, Span<uint> normalsBefore);
 }

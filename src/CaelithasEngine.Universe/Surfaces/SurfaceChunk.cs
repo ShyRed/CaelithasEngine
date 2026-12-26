@@ -47,6 +47,8 @@ public sealed class SurfaceChunk
     private readonly uint[] _normals = new uint[TileLength];
     private readonly double3[] _points = new double3[TileLength];
     private float[] _depths = [];
+    private float[] _higher = [];
+    private uint[] _normalsBefore = [];
 
     // One Node's liquid on its way into the depths, once per thread that builds any: 180 KB, too much beside each buffer.
     [ThreadStatic]
@@ -54,6 +56,17 @@ public sealed class SurfaceChunk
 
     /// <summary>The Node this buffer holds.</summary>
     public NodeId Node { get; set; }
+
+    /// <summary>Whether it holds a Node of an <see cref="IGroundStep"/>, with how it was before: set by
+    /// <see cref="BuildStep"/>.</summary>
+    public bool IsStep { get; private set; }
+
+    /// <summary>How much higher each point is than before the step, in metres, border included; empty unless
+    /// <see cref="IsStep"/>.</summary>
+    public ReadOnlySpan<float> Higher => IsStep ? _higher : [];
+
+    /// <summary>The normals before the step, as <see cref="Normals"/>; empty unless <see cref="IsStep"/>.</summary>
+    public ReadOnlySpan<uint> NormalsBefore => IsStep ? _normalsBefore : [];
 
     /// <summary>What the Node's liquid is made of, where it stands above the ground; null for a dry Node. Set by
     /// <see cref="BuildLiquid"/>.</summary>
@@ -78,10 +91,33 @@ public sealed class SurfaceChunk
     public void BuildLiquid(ISurface surface)
     {
         ArgumentNullException.ThrowIfNull(surface);
+        IsStep = false;
+        FindLiquid(surface, surface.Bounds(Node).Min);
+    }
+
+    /// <summary>Builds a Node of a step: the ground after it, how it was before, and its liquid.</summary>
+    /// <remarks>Its liquid is there if the Node is wet before or after, and it is drowned only if it is both times, so it
+    /// serves at every moment between the two. A buffer's first step allocates.</remarks>
+    public void BuildStep(IGroundStep step, NodeId node)
+    {
+        ArgumentNullException.ThrowIfNull(step);
+        if (_higher.Length == 0)
+        {
+            (_higher, _normalsBefore) = (new float[TileLength], new uint[TileLength]);
+        }
+
+        step.Build(node, this, _higher, _normalsBefore);
+        Node = node;
+        IsStep = true;
+        FindLiquid(step.After, Math.Min(step.Before.Bounds(node).Min, step.After.Bounds(node).Min));
+    }
+
+    private void FindLiquid(ISurface surface, double lowest)
+    {
         Liquid = null;
         LiquidLevel = double.NegativeInfinity;
         Drowned = false;
-        if (!(surface.LiquidBounds(Node).Max > surface.Bounds(Node).Min))
+        if (!(surface.LiquidBounds(Node).Max > lowest))
         {
             return;
         }
@@ -93,24 +129,23 @@ public sealed class SurfaceChunk
             _depths = new float[TileLength];
         }
 
-        var wet = 0;
+        var drowned = 0;
         for (var j = 0; j < Samples; j++)
         {
             for (var i = 0; i < Samples; i++)
             {
                 ref readonly var sample = ref liquid[IndexOf(i, j)];
-                if (sample.Level > _heights[IndexOf(i, j)])
+                var after = _heights[IndexOf(i, j)];
+                var before = IsStep ? after - _higher[IndexOf(i, j)] : after;
+                drowned += sample.Level > Math.Max(before, after) ? 1 : 0;
+                if (Liquid is null && sample.Level > Math.Min(before, after))
                 {
-                    wet++;
-                    if (Liquid is null)
-                    {
-                        (Liquid, LiquidLevel) = (sample.Kind, sample.Level);
-                    }
+                    (Liquid, LiquidLevel) = (sample.Kind, sample.Level);
                 }
             }
         }
 
-        Drowned = wet == Samples * Samples;
+        Drowned = drowned == Samples * Samples;
         for (var i = 0; i < TileLength; i++)
         {
             _depths[i] = (float)(liquid[i].Level - _heights[i]);
