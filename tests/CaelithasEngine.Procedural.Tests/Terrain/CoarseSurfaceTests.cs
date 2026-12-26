@@ -4,6 +4,7 @@ using CaelithasEngine.Procedural.Bodies;
 using CaelithasEngine.Procedural.Climate;
 using CaelithasEngine.Procedural.Noise;
 using CaelithasEngine.Procedural.Terrain;
+using CaelithasEngine.Procedural.Tests.Bodies;
 using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasEngine.Procedural.Tests.Terrain;
@@ -114,7 +115,7 @@ public sealed class CoarseSurfaceTests
         // The Bake leaves an all-ocean body deep water everywhere, which noise hardly ever fills. Later stages may not, so
         // this sea is shallow and rugged.
         var shallow = new Fbm(Seed.From(8), 4, 64 / Math.PI / 8, Math.Min(4_000, 0.1 * radius));
-        var map = ocean == 1 ? Of(64, shallow, -0.3 * shallow.Amplitude, -0.01 * shallow.Amplitude) : BodyBakes.BakeNow(recipe, 64, new GenScratch(1 << 20));
+        var map = ocean == 1 ? Of(64, shallow, -0.3 * shallow.Amplitude, -0.01 * shallow.Amplitude) : SharedBodies.Bake(recipe);
         var surface = new CoarseSurface(recipe, map);
         var random = new Random(2);
 
@@ -138,7 +139,7 @@ public sealed class CoarseSurfaceTests
     public void Ground_InLowValleys_HasNoPonds()
     {
         var recipe = new BodyRecipe { Seed = 2 };
-        var map = BodyBakes.BakeNow(recipe, 64, new GenScratch(1 << 20));
+        var map = SharedBodies.Bake(recipe);
         var (surface, height, random) = (new CoarseSurface(recipe, map), map.Layer<float>("height"), new Random(5));
         var (inland, wet) = (0, 0);
         for (var n = 0; n < 40_000; n++)
@@ -173,7 +174,7 @@ public sealed class CoarseSurfaceTests
         Assert.Equal("7d8fb15cf6a23292fcc48ae269a62310", hash.ToString());
     }
 
-    internal static CoarseSurface Make(in BodyRecipe recipe) => new(recipe, BodyBakes.BakeNow(recipe, 64, new GenScratch(1 << 20)));
+    internal static CoarseSurface Make(in BodyRecipe recipe) => new(recipe, SharedBodies.Bake(recipe));
 
     // An Earth-size body whose map holds this noise, 3 km up so that all of it is land.
     private static CoarseSurface Of(int size, Fbm noise) => new(new BodyRecipe { Seed = 47 }, Of(size, noise, 3_000, double.MaxValue));
