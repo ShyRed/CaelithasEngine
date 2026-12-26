@@ -1,7 +1,9 @@
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Core.Settings;
 using CaelithasEngine.Platform;
+using CaelithasEngine.Procedural.Bodies;
 using CaelithasEngine.Rendering;
+using CaelithasEngine.Rendering.Bodies;
 using CaelithasEngine.Rendering.Fsr;
 using CaelithasEngine.UI;
 
@@ -25,12 +27,15 @@ public static class KingdomsGame
     public static EngineApp Build(string[] args, Action<EngineAppBuilder>? configure = null)
     {
         var run = RunSettings.Parse(args);
-        var dawn = new DawnFeature(run, BodyOption.Parse(args));
+        var body = BodyOption.Parse(args);
+        var dawn = new DawnFeature(run, body);
         var builder = EngineApp.CreateBuilder(args)
             .SettingsFile(FileSettingsStore.DefaultPath(KingdomsInfo.Title))
             .UseClient(KingdomsActions.OnFoot)
+            .UseBodies(new BodiesOptions { HasErosionStandIn = body is { IsTrial: true } })
             .Use(dawn)
             .UseRendering(new RenderingOptions { MainWindow = MainWindow(args) })
+            .UseBodyDrawing()
             .UseGameDefaults()
             // FSR 3.1, which RenderingSettings.Upscaler "fsr" picks in place of TAA's own upscale.
             .UseFsr();

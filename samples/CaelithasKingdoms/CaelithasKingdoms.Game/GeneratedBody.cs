@@ -1,18 +1,16 @@
 using System.Globalization;
-using CaelithasEngine.Core.Analysis;
-using CaelithasEngine.Core.Assets;
+using Brutal.Numerics;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Procedural.Bodies;
 using CaelithasEngine.Procedural.Terrain;
-using CaelithasEngine.Rendering.Terrain;
-using CaelithasEngine.Universe.Surfaces;
+using CaelithasEngine.Universe;
 
 namespace CaelithasKingdoms.Game;
 
 // --body 47: the morning on a body made from plates while the game runs, in place of the home's own ground, for looking
-// only: no forest, no grass, no clouds, nothing standing on it. --body 47:shape stays at the first, small map. --body 47:trial
-// puts a stand-in for erosion on it, for looking at how ground changes while it is made: it isn't erosion and looks like
+// only: no forest, no grass, no clouds, nothing standing on it. --body 47:shape begins as soon as the first, small map is
+// there, in orbit, and shows how the coarse map takes its place. --body 47:trial puts a stand-in for erosion on it, for looking at how ground changes while it is made: it isn't erosion and looks like
 // none. The home keeps its sky, radius and air.
 internal readonly record struct BodyOption(Seed Seed, bool IsShape, bool IsTrial = false)
 {
@@ -48,144 +46,60 @@ internal readonly record struct BodyOption(Seed Seed, bool IsShape, bool IsTrial
     }
 }
 
-// The body of a --body run: baked on the game's Generation pool, then its ground, which gets better in steps around the
-// player, and the places its camera stops are at. Owned by the main thread.
-internal sealed class GeneratedBody : IDisposable
+// The body of a --body run: one of game.Bodies in the home's place, which the renderer draws by itself, and the places its
+// camera stops are at. Kept from one Play to the next, with its frames. Owned by the main thread.
+internal sealed class GeneratedBody
 {
-    // Higher up nobody lands soon.
-    private const double AskingHeight = 1_000_000;
-
     private readonly BodyOption _option;
-    private readonly BodyBakes _bakes;
-    private readonly BodyBake _bake;
-    private readonly BodyRegions _regions;
-    private readonly GroundWant[] _wants = new GroundWant[GroundAhead.MostWants];
-    private CoarseSurface? _shape;
-    private BodyGround? _fine;
-    private int _wanted;
-    private bool _isThere;
 
-    public GeneratedBody(GameContext game, BodyOption option, double radius)
+    // The map Places were found on.
+    private BodyMap? _map;
+    private BodyPlaces? _places;
+
+    public GeneratedBody(GameContext game, BodyOption option, BodyPlace place, double radius, FrameId galaxy)
     {
-        _option = option;
-        var logger = game.Logging.CreateLogger("CaelithasKingdoms.Body");
-        _bakes = new BodyBakes(game.Generation, game.Assets.Cache, logger);
-        _bake = _bakes.Request(new BodyRecipe { Seed = option.Seed, Radius = radius });
-
-        // A trial shows how long the ground takes to come, so it never has it from an earlier run.
-        _regions = new BodyRegions(game.Generation, option.IsTrial ? null : game.Assets.Cache, logger, game.Time) { IsDrawn = true, HasErosionStandIn = option.IsTrial };
-        game.RunLog.SetFact("Body", $"Seed {option.Seed.Value.ToString(CultureInfo.InvariantCulture)}, {(option.IsShape ? "shape tier" : option.IsTrial ? "coarse map with a stand-in for erosion" : "coarse map")}, for looking only");
+        (_option, Galaxy) = (option, galaxy);
+        Body = game.Bodies.Add(new BodyRecipe { Seed = option.Seed, Radius = radius }, place);
+        game.RunLog.SetFact("Body", $"Seed {option.Seed.Value.ToString(CultureInfo.InvariantCulture)}, {(option.IsShape ? "from its first shape on" : option.IsTrial ? "coarse map with a stand-in for erosion" : "coarse map")}, for looking only");
     }
 
-    // As it is drawn now, which changes with every step; null until the map is there.
-    public ISurface? Ground => _fine is { } fine ? fine.Drawn : _shape;
+    public Body Body { get; }
 
-    // Whether it gets better while it is drawn; the shape tier's stays.
-    public bool CanChange => _fine is not null;
+    // The Galaxy's frame above the body's.
+    public FrameId Galaxy { get; }
 
-    public BodyPlaces? Places { get; private set; }
-
-    // The step the terrain goes through, and the last it has ended, until a trial has logged it.
-    private IGroundStep? _step;
-
-    public IGroundStep? EndedStep { get; set; }
-
-    // Whether no ground is asked for, so that a clip can start with coarse ground and show it change (--ground hold).
-    public bool IsHeld { get; set; }
-
-    // Whether the ground where the player is asked for is there and drawn, so that it changes no more.
-    public bool IsSettled => _fine is null || _isThere || IsHeld;
-
-    // Takes in finished stages; true once the ground can be drawn. Making it takes some tens of milliseconds, behind the
-    // main menu.
-    public bool Advance()
+    // Whether Play can begin: with the first shape, or once the coarse map is ready to be drawn.
+    public bool IsThere
     {
-        if (Places is not null)
+        get
         {
-            return true;
-        }
-
-        _bakes.Integrate();
-        if ((_option.IsShape ? _bake.Shape : _bake.Coarse) is not { } map)
-        {
-            return _bake.State == BodyBakeState.Baking
-                ? false
-                : throw new InvalidOperationException($"The body of Seed {_option.Seed.Value} could not be made: it ended {_bake.State} at stage {_bake.Stage}. The log says why.");
-        }
-
-        if (_option.IsShape)
-        {
-            _shape = new CoarseSurface(_bake.Recipe, map);
-        }
-        else
-        {
-            _fine ??= _regions.Of(_bake);
-            _regions.Integrate();
-        }
-
-        if (Ground is null)
-        {
-            return false;
-        }
-
-        Places = new BodyPlaces(map, new CoarseSurface(_bake.Recipe, map));
-        _bakes.Dispose();
-        return true;
-    }
-
-    // Once a Frame, before the camera is placed: asks for exact ground around somebody and where they are going, and has the
-    // terrain take the next step of what is drawn.
-    [HotPath]
-    public void Frame(TerrainInstance terrain, in GroundAhead who)
-    {
-        if (_fine is not { } ground)
-        {
-            return;
-        }
-
-        var isLow = who.Position.Length() - ground.Radius < AskingHeight && !IsHeld;
-        if (isLow)
-        {
-            _wanted = who.Wants(ground, _wants);
-            ground.Want(_wants.AsSpan(0, _wanted));
-        }
-
-        _regions.Integrate();
-        if (!terrain.IsChanging)
-        {
-            if (_option.IsTrial && _step is { } ended)
+            var bake = Body.Bake!;
+            if (_option.IsShape ? bake.Shape is not null : Body.Ground?.Drawn is not null)
             {
-                EndedStep = ended;
+                return true;
             }
 
-            _step = null;
-            if (ground.TryStep(out var step))
-            {
-                terrain.ChangeTo(step);
-                _step = step;
-            }
+            return bake.State is BodyBakeState.Failed or BodyBakeState.Cancelled
+                ? throw new InvalidOperationException($"The body of Seed {_option.Seed.Value} could not be made: it ended {bake.State} at stage {bake.Stage}. The log says why.")
+                : false;
         }
-
-        _isThere = !isLow || (!terrain.IsChanging && IsDrawnExact(ground));
     }
 
-    // Every Node somebody asks for is what is drawn; one that can't be made won't come.
-    private bool IsDrawnExact(BodyGround ground)
+    // The ground of the best map there is, for standing the camera on until the terrain is there.
+    public CoarseSurface Coarse() => new(Body.Bake!.Recipe, Map);
+
+    private BodyMap Map => Body.Bake is { } bake ? bake.Coarse ?? bake.Shape! : throw new InvalidOperationException("The run's body was removed.");
+
+    // Where a camera stop is, and which way it faces. Looks for it on the map there is, some tens of milliseconds when that is
+    // a new one.
+    public (double3 Direction, double3 Heading) Find(in CameraStop stop, double3 near)
     {
-        foreach (var want in _wants.AsSpan(0, _wanted))
+        if (!ReferenceEquals(_map, Map))
         {
-            if (!ground.IsDrawnExact(want.Node) && ground.StateOf(want.Node) != GroundState.Failed)
-            {
-                return false;
-            }
+            _map = Map;
+            _places = new BodyPlaces(_map, Coarse());
         }
 
-        return true;
-    }
-
-    public void Dispose()
-    {
-        _regions.Dispose();
-        _bakes.Dispose();
+        return _places!.Find(stop, near);
     }
 }

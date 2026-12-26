@@ -4,8 +4,10 @@ using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Core.Settings;
+using CaelithasEngine.Procedural.Bodies;
 using CaelithasEngine.Rendering;
 using CaelithasEngine.Rendering.Atmospheres;
+using CaelithasEngine.Rendering.Bodies;
 using CaelithasEngine.Rendering.Streaming;
 using CaelithasEngine.Rendering.Terrain;
 using CaelithasEngine.Rendering.Views;
@@ -104,6 +106,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
     // What trees and grass stand on: the ground as generated, never the drawn one, which may be on its way elsewhere.
     private ISurface? _placedOn;
+
+    // A trial's ground when it last stood still.
+    private ISurface? _rested;
     private double _eyeHeight = CameraStop.EyeHeight;
     private Descent? _descent;
     private Request _request;
@@ -138,7 +143,10 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         set
         {
             field = value;
-            _generated?.IsHeld = value;
+            if (IsOnBody)
+            {
+                _game.BodyDrawing.AsksForGround = !value;
+            }
         }
     }
 
@@ -164,13 +172,14 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     public bool PressesGrass { get; set; } = true;
 
     // Whether the ground is still to come only because it fades: a wait on the game's clock.
-    public bool IsGroundFading => _terrain is { IsChanging: true, Stats.Requested: 0 };
+    public bool IsGroundFading => Terrain is { IsChanging: true, Stats.Requested: 0 };
 
     // Whether streaming is quiet: no Surface Chunk requested or integrated, the ground textures and the model resident,
     // the ground at rest and the forest, if any, settled. --settle and a measurement's settle wait for a few such Frames in a row.
-    public bool IsStreamedIn => _terrain is { } terrain && terrain.Stats is { Requested: 0, Integrated: 0 } && !terrain.IsChanging && (_generated?.IsSettled ?? true) && IsResident() && _forest is null or { Readiness: Readiness.Settled };
+    public bool IsStreamedIn => Terrain is { } terrain && terrain.Stats is { Requested: 0, Integrated: 0 } && !terrain.IsChanging && (!IsOnBody || _game.BodyDrawing.IsSettled) && IsResident() && _forest is null or { Readiness: Readiness.Settled };
 
-    public TerrainInstance? Terrain => _terrain;
+    // A generated body's comes a Frame after Play, when the renderer first draws the body.
+    public TerrainInstance? Terrain => IsOnBody ? _game.BodyDrawing.Terrain : _terrain;
 
     public Forest? Forest => _forest;
 
@@ -220,42 +229,44 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
         if (_bodyOption is { } option)
         {
-            _generated ??= new GeneratedBody(_game, option, DawnWorld.Generate(DawnRecipe.Sample).Sky.Radius) { IsHeld = IsGroundHeld };
-            if (!_generated.Advance())
+            _generated ??= AddBody(option);
+            if (!_generated.IsThere)
             {
                 return false;
             }
         }
 
         var world = DawnWorld.Generate(DawnRecipe.Sample);
-        var ground = (ISurface?)_generated?.Ground ?? world.Ground;
+        var ground = (ISurface?)_generated?.Coarse() ?? world.Ground;
         _placedOn = world.Ground;
         var renderer = _game.Rendering;
         _menuLight = renderer.Light;
         _menuWind = renderer.Wind;
         var recipe = world.Recipe;
-        var frames = new ReferenceFrames();
-        _galaxy = frames.Add(FrameKind.Galaxy, frames.Root, FramePlacement.InSector(default, default));
-        var system = frames.Add(FrameKind.StarSystem, _galaxy, FramePlacement.InSector(world.Star.Id.Sector, world.Star.Offset, Rotation.Normalize(recipe.SystemTilt)));
-        var orbit = world.Sky.Orbit.PositionAt(world.Start);
-        var inertial = frames.Add(FrameKind.BodyInertial, system, FramePlacement.At(orbit));
-        _body = frames.AddBodyFixed(inertial, world.Sky.Spin);
+        ReferenceFrames frames;
+        if (_generated is { } there)
+        {
+            (frames, _galaxy, _body) = (there.Body.Place!.Frames, there.Galaxy, there.Body.Frame);
+        }
+        else
+        {
+            frames = new ReferenceFrames();
+            var system = AddSystem(frames, world, out _galaxy);
+            _body = frames.AddBodyFixed(frames.Add(FrameKind.BodyInertial, system, FramePlacement.At(world.Sky.Orbit.PositionAt(world.Start))), world.Sky.Spin);
+        }
+
         frames.Update(world.Start);
         renderer.Frames = frames;
         _frames = frames;
 
         var centre = new UniversePosition(_body, default);
-        _atmosphere = renderer.AddAtmosphere(world.Atmosphere, centre);
-        // A summer morning's fair-weather cumulus (docs/research/nature-cumulus.md, "Reference Set").
-        // They are made for the ground around the start: far from it they stretch, and mountains reach into them.
-        _atmosphere.Clouds = IsOnBody ? null : recipe.Clouds;
         // The default 8 px error, or less in short windows: selection stops refining above the eye once the projection
         // scale falls below about 50 per pixel of error (docs/design/terrain-rendering.md, "Level of detail and pool
         // size"), so keep it at 60 or more.
         var scale = Math.Max(1, renderer.OutputExtent.Y) / 2.0 / Math.Tan(FieldOfView / 2);
         var pixelError = Math.Min(8, scale / 60);
-        _terrain = renderer.AddTerrain(ground, centre, new TerrainOptions { PoolSlots = 2048, PixelError = pixelError, HighReach = 2, CanChange = _generated?.CanChange ?? SwingSeconds is not null, ChangeSeconds = SwingSeconds ?? 2 });
-        _terrain.Material = new TerrainMaterial
+        var options = new TerrainOptions { PoolSlots = 2048, PixelError = pixelError, HighReach = 2, CanChange = SwingSeconds is not null, ChangeSeconds = SwingSeconds ?? 2 };
+        var material = new TerrainMaterial
         {
             Shore = Layer("terrain/brown-mud/brown_mud"),
             Flat = Layer("terrain/aerial-grass-rock/aerial_grass_rock"),
@@ -265,6 +276,21 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             // ground under and past the blades, and to the horizon past the Grass Fields (N6c).
             Sward = new float3(0.105f, 0.185f, 0.033f),
         };
+        if (IsOnBody)
+        {
+            // The renderer draws it once the View is there. No clouds: they are made for the ground around the start, and
+            // mountains reach into them.
+            _game.BodyDrawing.Look = _ => new BodyLook { Terrain = options, Material = material, Air = world.Atmosphere };
+        }
+        else
+        {
+            _terrain = renderer.AddTerrain(ground, centre, options);
+            _terrain.Material = material;
+            _atmosphere = renderer.AddAtmosphere(world.Atmosphere, centre);
+
+            // A summer morning's fair-weather cumulus (docs/research/nature-cumulus.md, "Reference Set").
+            _atmosphere.Clouds = recipe.Clouds;
+        }
 
         // Facing where the moon will rise.
         var moonrise = world.Sky.At(SkyBody.Moon, world.Point, world.Plan.Moonrise);
@@ -308,11 +334,27 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         _game.Ui.Close();
         if (IsOnBody)
         {
-            GoTo(CameraStop.Coast);
+            GoTo(_bodyOption is { IsShape: true } ? CameraStop.Orbit : CameraStop.Coast);
         }
 
         UpdateSky();
         return true;
+    }
+
+    // Asks for the --body run's body, in the home's place.
+    private GeneratedBody AddBody(BodyOption option)
+    {
+        var world = DawnWorld.Generate(DawnRecipe.Sample);
+        var frames = new ReferenceFrames();
+        var system = AddSystem(frames, world, out var galaxy);
+        _game.Bodies.MoveTo(world.Start);
+        return new GeneratedBody(_game, option, new BodyPlace { Frames = frames, Around = system, Orbit = world.Sky.Orbit, Spin = world.Sky.Spin }, world.Sky.Radius, galaxy);
+    }
+
+    private static FrameId AddSystem(ReferenceFrames frames, DawnWorld world, out FrameId galaxy)
+    {
+        galaxy = frames.Add(FrameKind.Galaxy, frames.Root, FramePlacement.InSector(default, default));
+        return frames.Add(FrameKind.StarSystem, galaxy, FramePlacement.InSector(world.Star.Id.Sector, world.Star.Offset, Rotation.Normalize(world.Recipe.SystemTilt)));
     }
 
     // Loads the model and picks its place.
@@ -342,8 +384,12 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
         var renderer = _game.Rendering;
         renderer.RemoveView(_view!);
-        renderer.RemoveTerrain(_terrain!);
-        renderer.RemoveAtmosphere(_atmosphere!);
+        if (_terrain is not null)
+        {
+            renderer.RemoveTerrain(_terrain);
+            renderer.RemoveAtmosphere(_atmosphere!);
+        }
+
         if (_model is not null)
         {
             renderer.RemoveMesh(_model);
@@ -359,7 +405,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         renderer.Light = _menuLight;
         renderer.Wind = _menuWind;
         renderer.Frames = null;
-        (_world, _frames, _walker, _view, _terrain, _atmosphere, _model, _starQuery) = (null, null, null, null, null, null, null, null);
+        (_world, _frames, _walker, _view, _terrain, _atmosphere, _model, _starQuery, _rested) = (null, null, null, null, null, null, null, null, null);
     }
 
     public void Frame(in FrameContext frame)
@@ -558,7 +604,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     // Camera: a Scripted Run step's, never a measured Frame's.
     public void GoTo(in CameraStop stop)
     {
-        var (direction, heading) = _generated?.Places is { } places ? places.Find(stop, _startDirection) : (_startDirection, _startHeading);
+        var (direction, heading) = _generated is { } body ? body.Find(stop, _startDirection) : (_startDirection, _startHeading);
         var walker = new GroundCamera(_walker!.Surface, _walker.Centre, direction, heading) { Pitch = stop.Pitch * Degree };
         _eyeHeight = stop.Height;
         walker.Camera.VerticalFieldOfView = FieldOfView;
@@ -652,7 +698,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             Elapsed = descent.Elapsed + delta,
             Frames = descent.Frames + 1,
             Longest = Math.Max(descent.Longest, delta),
-            Waiting = descent.Waiting + (_terrain!.Stats.Requested > 0 ? 1 : 0),
+            Waiting = descent.Waiting + (Terrain is { Stats.Requested: > 0 } ? 1 : 0),
         };
         _eyeHeight = from.Height * Math.Pow(to.Height / from.Height, descent.Part);
         var tip = Math.Clamp(Math.Log(_eyeHeight / TipHeight) / Math.Log(to.Height / TipHeight), 0, 1);
@@ -676,7 +722,6 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     {
         _forest?.Dispose();
         _forest = null;
-        _generated?.Dispose();
     }
 
     // Universe Time, eased in log-rate towards its target over a second, and paused under a Screen or a held run.
@@ -704,23 +749,16 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         _fraction -= whole;
     }
 
-    // A generated body's ground gets better around the player while they go: asks for it, and rides along while what is under
-    // them changes, every Frame of a fade, so the feet neither sink in nor float.
+    // Ground that changes takes the eye along, every Frame of a fade, so the feet neither sink in nor float.
     private void FollowGround()
     {
-        var (walker, terrain) = (_walker!, _terrain!);
-        if (_generated is { } body)
+        var walker = _walker!;
+        if (Terrain is not { } terrain)
         {
-            var eye = walker.Direction * (walker.Surface.Radius + walker.StandHeight + walker.EyeHeight);
-            var velocity = (walker.Heading * _velocity.Y) + (Cross(walker.Heading, walker.Direction) * _velocity.X);
-            body.Frame(terrain, new GroundAhead(eye) { Velocity = velocity });
-            if (_bodyOption is { IsTrial: true } && body.EndedStep is { } ended)
-            {
-                body.EndedStep = null;
-                LogMotion(ended);
-            }
+            return;
         }
-        else if (_swing is { } swing && !IsHeld)
+
+        if (_swing is { } swing && !IsHeld)
         {
             // Not while a run settles, which holds Universe Time and waits for the ground to rest.
             swing.Frame(terrain);
@@ -734,14 +772,23 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         var stood = walker.StandHeight;
         walker.Surface = terrain.Surface;
         _ground += walker.StandHeight - stood;
+        if (_bodyOption is { IsTrial: true } && !terrain.IsChanging)
+        {
+            if (_rested is { } before)
+            {
+                LogMotion(before, terrain.Surface);
+            }
+
+            _rested = terrain.Surface;
+        }
     }
 
     // How far a step that is over moved the ground in the picture, as if at once.
-    private void LogMotion(IGroundStep step)
+    private void LogMotion(ISurface before, ISurface after)
     {
         var walker = _walker!;
         var perRadian = Math.Max(1, _game.Rendering.OutputExtent.Y) / 2.0 / Math.Tan(FieldOfView / 2);
-        var motion = GroundMotion.Of(step.Before, step.After, Eye(step.Before), Eye(step.After), perRadian);
+        var motion = GroundMotion.Of(before, after, Eye(before), Eye(after), perRadian);
         DawnFeature.LogGroundChanged(_game.Logging.CreateLogger("CaelithasKingdoms.Dawn"), walker.EyeHeight / 1000, motion.Metres, motion.Middle, motion.Most95, motion.Most);
 
         double3 Eye(ISurface ground) =>
@@ -881,7 +928,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
     private bool IsResident()
     {
-        var material = _terrain!.Material!;
+        var material = Terrain!.Material!;
         foreach (var layer in (ReadOnlySpan<TerrainLayer>)[material.Shore, material.Flat, material.Steep])
         {
             if (!Settled(layer.Colour) || !Settled(layer.Normal))
