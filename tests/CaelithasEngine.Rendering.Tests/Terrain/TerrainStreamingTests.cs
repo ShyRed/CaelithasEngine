@@ -430,7 +430,7 @@ public sealed class TerrainStreamingTests
         using var pool = Pool();
         using var streamer = new TerrainStreamer(ground, new TerrainOptions { PixelError = 4, PoolSlots = slots, CanChange = true, ChangeSeconds = seconds }, uploads, pool, new FakeTimeProvider());
         var place = Normalize(new double3(0.3, 0.8, 0.5));
-        using var first = new RaisedStep(ground, place, 0.02, 120);
+        using var first = new RaisedStep(ground, place, 0.02, 120, coarser: 1.3);
         using var second = new RaisedStep(first.After, Normalize(place + new double3(0.03, 0, 0)), 0.02, -80);
         var frame = 0;
         var fading = 0;
@@ -508,6 +508,9 @@ public sealed class TerrainStreamingTests
                 between ??= streamer.Surface;
                 Assert.Same(between, streamer.Surface);
                 Assert.True(between.IsForLookingOnly && between != before && between != after);
+
+                // Its Nodes were selected by the ground before, so the morph has to go by that too.
+                Assert.Equal(before.LevelError(5), between.LevelError(5));
             }
 
             if (after is not null)

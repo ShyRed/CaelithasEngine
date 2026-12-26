@@ -1,0 +1,232 @@
+using Brutal.Numerics;
+using Brutal.VulkanApi.Vma;
+using CaelithasEngine.Core.Assets;
+using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Core.Hosting;
+using CaelithasEngine.Platform;
+using CaelithasEngine.Procedural.Bodies;
+using CaelithasEngine.Procedural.Terrain;
+using CaelithasEngine.Rendering.Bodies;
+using CaelithasEngine.Rendering.Terrain;
+using CaelithasEngine.Rendering.Tests.Screenshots;
+using CaelithasEngine.Rendering.Views;
+using CaelithasEngine.Universe;
+using CaelithasEngine.Universe.Rails;
+using Microsoft.Extensions.Logging;
+
+namespace CaelithasEngine.Rendering.Tests.Bodies;
+
+// Gpu: generated bodies drawn by themselves while they are made, replaced and removed, on the real device under validation.
+// Small bodies and a small window, as a software renderer in CI draws every Frame of it.
+[Trait("Category", "Gpu")]
+[Collection(SerialTests.Name)]
+public sealed class BodyDrawingTests : IDisposable
+{
+    private const double Radius = 100_000;
+
+    private static readonly double3 Up = new double3(0.4, 0.7, 0.6) / new double3(0.4, 0.7, 0.6).Length();
+
+    private readonly RecordingLoggerProvider _log = new();
+
+    // From the first shape to exact ground in one terrain, then to the body that replaces it, and away: the ground at the end is
+    // what a terrain made from it shows, a Frame at rest allocates nothing, and the GPU has its memory back.
+    [Fact]
+    public void A_body_appears_with_its_first_shape_gets_better_is_replaced_and_leaves_nothing_behind()
+    {
+        using var folder = new TemporaryFolder();
+        using var host = Start("body", folder);
+        var (renderer, bodies, drawing) = (host.Game.Rendering, host.Game.Bodies, host.Game.BodyDrawing);
+        var frames = renderer.Frames = new ReferenceFrames();
+        var system = System(frames);
+        drawing.Look = body => BodyLook.Of(body) with { Terrain = new TerrainOptions { PixelError = 12, ContactLevel = 0, PoolSlots = 512, MaxIntegrations = 32, ChangeSeconds = 0.5 } };
+        var recipe = new BodyRecipe { Seed = 5, Radius = Radius, OceanShare = 0.5 };
+        var body = bodies.Add(recipe, Place(frames, system, 0));
+        frames.Update(default);
+        var view = renderer.AddView(Above(frames, system, body));
+        renderer.Light = new DirectionalLight(system, new double3(0.9, 0.3, 0.3), new float3(1), 0.05f);
+        Made(() => body.Bake!.Shape is not null, "the first shape");
+        Until(() => drawing.Body is not null, "the body");
+        var terrain = drawing.Terrain!;
+        Assert.Equal((body, false, 1), (drawing.Body, drawing.IsSettled, renderer.Terrains.Count));
+        Assert.Equal(Radius, drawing.Atmosphere!.Description.GroundRadius);
+        var first = Assert.IsType<CoarseSurface>(terrain.Surface);
+        Until(() => terrain.Stats.Drawn > 6, "the first shape to be drawn");
+        Made(() => body.Ground?.Drawn is not null, "the coarse map");
+        host.Client.RunFrame();
+        Assert.Equal((true, first), (terrain.IsChanging, terrain.Surface));
+        Until(() => drawing.IsSettled && IsStill(terrain), "its exact ground");
+        Assert.Same(terrain, drawing.Terrain);
+        Assert.Same(body.Ground!.Drawn, terrain.Surface);
+        Assert.True(first.Sample(Up).Height != terrain.Surface.Sample(Up).Height);
+        Allocations.AssertNone(host.Client.RunFrame);
+        AssertLooksLikeNew("first");
+
+        // Another one in its place, which never gets farther than its first shape.
+        var next = bodies.Replace(body, recipe with { Seed = 6 });
+        Made(() => next.Bake!.Shape is not null, "the next body's first shape");
+        next.Bake!.Cancel();
+        Until(() => drawing.Body == next && drawing.IsSettled && IsStill(terrain), "the next body");
+        Assert.Equal((terrain, true), (drawing.Terrain, body.IsRemoved));
+        Assert.NotEqual(first.Sample(Up).Height, Assert.IsType<CoarseSurface>(terrain.Surface).Sample(Up).Height);
+        AssertLooksLikeNew("next");
+
+        // Back to the first, all of which the Asset Cache has: its map comes with its shape. There is ground all the time, also
+        // when another replaces it while it still fades in.
+        next = bodies.Replace(next, recipe);
+        Until(() => drawing.Body == next && terrain.IsChanging, "the first body to fade in");
+        next = bodies.Replace(next, recipe);
+        Until(
+            () =>
+            {
+                Assert.Same(terrain, drawing.Terrain);
+                return drawing.Body == next && drawing.IsSettled;
+            },
+            "the first body again");
+        Assert.Same(next.Ground!.Drawn, terrain.Surface);
+
+        // A second body, 500 km off and without air: one of the two is drawn, the one that looks larger.
+        var bare = bodies.Add(recipe with { Seed = 7, Pressure = 0, OceanShare = null }, Place(frames, system, 500_000));
+        frames.Update(default);
+        Made(() => bare.Bake!.Shape is not null, "the second body's first shape");
+        host.Client.RunFrame();
+        Assert.Equal((next, 1), (drawing.Body, renderer.Terrains.Count));
+        view.Camera = Above(frames, system, bare);
+        view.Cut();
+        host.Client.RunFrame();
+        Assert.Equal((bare, null, 1, 0), (drawing.Body, drawing.Atmosphere, renderer.Terrains.Count, renderer.Atmospheres.Count));
+        terrain = drawing.Terrain!;
+        Until(() => terrain.Stats.Drawn > 6, "the second body");
+
+        // Removed, with the rest of the renderer still drawing; and off.
+        var used = Used(renderer);
+        bodies.Remove(bare);
+        host.Client.RunFrame();
+        Assert.Equal((next, 1), (drawing.Body, renderer.Terrains.Count));
+
+        // A View that has nothing to do with the frames, and one at the very centre.
+        var light = renderer.Light;
+        (view.Camera, renderer.Light) = (new Camera(), light with { Frame = default });
+        host.Client.RunFrame();
+        Assert.Null(drawing.Body);
+        renderer.Light = light;
+        view.Camera = new Camera { Position = new UniversePosition(next.Frame, default) };
+        host.Client.RunFrame();
+        Assert.Equal((next, 1), (drawing.Body, renderer.Terrains.Count));
+        drawing.IsOn = false;
+        host.Client.RunFrame();
+        Assert.Equal((null, null, null, 0, 0), (drawing.Body, drawing.Terrain, drawing.Atmosphere, renderer.Terrains.Count, renderer.Atmospheres.Count));
+        var freed = used - Used(renderer);
+        TestContext.Current.TestOutputHelper?.WriteLine($"{host.Client.FramesRun} Frames; freed {freed >> 20} MiB of {used >> 20}");
+        Assert.InRange(freed, terrain.Pool.Bytes, used);
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
+
+        // Stages take seconds, in which a software renderer would draw for nothing.
+        void Made(Func<bool> condition, string what) => Eventually.Until(
+            () =>
+            {
+                bodies.Integrate();
+                return condition();
+            },
+            what);
+
+        void Until(Func<bool> condition, string what) => Eventually.Until(
+            () =>
+            {
+                host.Time.Advance(TimeSpan.FromSeconds(0.1));
+                host.Client.RunFrame();
+                return condition();
+            },
+            what);
+
+        void AssertLooksLikeNew(string name)
+        {
+            var seen = Picture(name);
+            terrain.Visible = false;
+            var fresh = renderer.AddTerrain(terrain.Surface, terrain.Centre, terrain.Options with { CanChange = false });
+            Until(() => IsStill(fresh), "a terrain of its own");
+            var expected = Picture(name + "-expected");
+            renderer.RemoveTerrain(fresh);
+            terrain.Visible = true;
+            Assert.InRange(Off(seen, expected), 0, 0.15);
+            Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
+        }
+
+        PngImage Picture(string name)
+        {
+            var file = folder.Combine("out", name + ".png");
+            var shot = renderer.TakeScreenshot(file);
+            Until(() => shot.IsFinished, "a screenshot");
+            Assert.True(shot.IsWritten, shot.Failure);
+            return PngImage.Read(file);
+        }
+    }
+
+    public void Dispose() => _log.Dispose();
+
+    private string Errors => string.Join('\n', _log.Entries.Where(e => e.Level == LogLevel.Error).Select(e => e.Message));
+
+    private static bool IsStill(TerrainInstance terrain) =>
+        terrain.Stats is { Requested: 0, Integrated: 0 } && terrain.Pool.PendingCount == 0;
+
+    private static FrameId System(ReferenceFrames frames) =>
+        frames.Add(FrameKind.StarSystem, frames.Add(FrameKind.Galaxy, frames.Root, FramePlacement.InSector(default, default)), FramePlacement.InSector(default, default));
+
+    private static BodyPlace Place(ReferenceFrames frames, FrameId system, double away) => new()
+    {
+        Frames = frames,
+        Around = system,
+        Orbit = Orbit.Physical(1e30, 1e20, 1.5e9 + away, default),
+        Spin = new Spin(doubleQuat.Identity, 86_400_000_000, default, 0),
+    };
+
+    // From 20 km up in the Star System's frame, with the horizon in view.
+    private static Camera Above(ReferenceFrames frames, FrameId system, Body body)
+    {
+        var ball = new TerrainGenerator().Generate(new TerrainRecipe { Radius = body.Recipe.Radius }, new GenContext(new GenScratch(0)));
+        var centre = frames.Convert(new UniversePosition(body.Frame, default), system);
+        return new GroundCamera(ball, centre, Up, new double3(0, 0, 1)) { EyeHeight = 20_000, Pitch = -0.7 }.Camera;
+    }
+
+    // Bytes of all that the renderer holds on the GPU.
+    private static long Used(Renderer renderer)
+    {
+        Span<VmaBudget> budgets = stackalloc VmaBudget[16];
+        budgets.Clear();
+        renderer.Gpu.Allocator.GetHeapBudgets(budgets);
+        var used = 0L;
+        foreach (var heap in budgets)
+        {
+            used += (long)heap.Statistics.AllocationBytes;
+        }
+
+        return used;
+    }
+
+    // How far two pictures are apart on average, of 255.
+    private static double Off(PngImage a, PngImage b)
+    {
+        var sum = 0.0;
+        for (var n = 0; n < a.Samples.Length; n++)
+        {
+            sum += Math.Abs(a.Samples[n] - b.Samples[n]);
+        }
+
+        return sum / a.Samples.Length * 255 / a.Max;
+    }
+
+    private TestHost Start(string title, TemporaryFolder folder) => TestHost.Start(
+        builder => builder
+            .ConfigureLogging(logging => logging.AddProvider(_log))
+            .UseClient()
+            .UsePlatform()
+            .UseAssets(new AssetOptions { AssetsDirectory = folder.Combine("assets"), CacheDirectory = folder.GpuCache() })
+            .UseBodies()
+            .UseRendering(new RenderingOptions
+            {
+                NoBrutalSplash = "Engine test, not distributed",
+                MainWindow = new WindowOptions { Title = nameof(BodyDrawingTests) + " " + title, Size = new int2(128, 72) },
+                Validation = true,
+            })
+            .UseBodyDrawing(),
+        []);
+}

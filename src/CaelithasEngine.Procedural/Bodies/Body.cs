@@ -17,6 +17,7 @@ public sealed class Body
     {
         (Bake, Recipe, Place) = (bake, recipe, place);
         (_inertial, _frame) = (inertial, frame);
+        Pressure = BodyNature.Of(bake.Recipe).Pressure;
     }
 
     /// <summary>What it is made from: what was asked for, or the nearest there is (<see cref="BodyReport.Made"/>). Light, days
@@ -26,6 +27,9 @@ public sealed class Body
 
     /// <summary>Where it is; null for a body that was given no place.</summary>
     public BodyPlace? Place { get; }
+
+    /// <summary>Its air's pressure at the ground, in bar: the Recipe's, or what follows from its mass, light and Seed.</summary>
+    public double Pressure { get; }
 
     /// <summary>Its maps as they arrive, and how far they are. Null once it was removed.</summary>
     public BodyBake? Bake { get; private set; }
