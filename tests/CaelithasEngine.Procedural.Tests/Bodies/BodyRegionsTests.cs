@@ -10,6 +10,7 @@ using CaelithasEngine.Procedural.Terrain;
 using CaelithasEngine.Universe.Surfaces;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
+using static CaelithasEngine.Procedural.Tests.Bodies.BodyRegionsTests;
 
 namespace CaelithasEngine.Procedural.Tests.Bodies;
 
@@ -18,13 +19,12 @@ namespace CaelithasEngine.Procedural.Tests.Bodies;
 /// any number of threads, neighbours equal to the bit where they meet, sound for drawing and standing on, back from the
 /// Asset Cache without a run, never a hole when something fails, and nothing made that nobody wants any more.
 /// </summary>
-[Collection(SerialTests.Name)]
 public sealed class BodyRegionsTests : IDisposable
 {
     // Two regions along a face's edge: each lies at a cube corner and has eight neighbours or seven, over two cube edges.
     private const int Coarse = 64;
 
-    private static readonly BodyRecipe Earth = new() { Seed = 47 };
+    internal static readonly BodyRecipe Earth = new() { Seed = 47 };
 
     private readonly TemporaryFolder _folder = new();
 
@@ -518,14 +518,24 @@ public sealed class BodyRegionsTests : IDisposable
         var ground = launch.Regions.Of(Earth, Map(Earth), 1);
         var here = Middle(ground.Cut.NodeOf(3));
         GroundWant[] both = [new(Corner(ground.Cut.NodeOf(3), 0, 5), 1), new(here, 100)];
-        Eventually.Until(
-            () =>
-            {
-                ground.Want(both);
-                launch.Regions.Integrate();
-                return !stage.Ran.IsEmpty;
-            },
-            "a solve runs");
+        launch.Until(() => launch.Pool.Stats is { Queued: 0, Running: 0, Finished: 0 }, "the coarse map is laid out");
+
+        // The only worker is held until all solves are queued: a free one takes the first that is, whatever comes after.
+        using var lane = launch.Pool.AddLane(GenerationBand.Ground);
+        using var queued = new ManualResetEventSlim();
+        var holding = lane.Enqueue(new Holding(queued), 0);
+        try
+        {
+            Eventually.Until(() => launch.Pool.Stats.Running == 1, "the worker is held");
+            launch.Until(() => launch.Pool.Stats.Queued > 1, "the solves are queued", ground, both);
+        }
+        finally
+        {
+            lane.Cancel(holding);
+            queued.Set();
+        }
+
+        launch.Until(() => !stage.Ran.IsEmpty, "a solve runs", ground, both);
         time.Advance(TimeSpan.FromSeconds(6));
         ground.Want([new(here, 100)]);
         launch.Regions.Integrate();
@@ -547,12 +557,14 @@ public sealed class BodyRegionsTests : IDisposable
         for (var steps = 0; steps < 4; steps++)
         {
             using var folder = new TemporaryFolder();
-            var stage = new FakeStage();
+            using var mayEnd = new ManualResetEventSlim(); // Or a quick solve is started and taken in by one Integrate: a step less.
+            var stage = new FakeStage { Before = context => WaitFor(mayEnd, context) };
             using var launch = new Launch(folder.Path, stages: [new RegionHeightStage(), stage], isDrawn: true);
             var ground = launch.Regions.Of(Earth, map, 1);
             WaitForStep();
             for (var step = 0; step < steps; step++)
             {
+                mayEnd.Reset();
                 ground.Want([new(Middle(ground.Cut.NodeOf(0)), 1)]);
                 launch.Regions.Integrate();
                 WaitForStep();
@@ -574,7 +586,11 @@ public sealed class BodyRegionsTests : IDisposable
             Assert.Throws<ObjectDisposedException>(() => ground.Want([]));
             Assert.False(ground.TryStep(out _));
 
-            void WaitForStep() => Eventually.Until(() => launch.Pool.Stats is { Queued: 0, Running: 0, Finished: > 0 }, $"step {steps} is done");
+            void WaitForStep()
+            {
+                mayEnd.Set();
+                Eventually.Until(() => launch.Pool.Stats is { Queued: 0, Running: 0, Finished: > 0 }, $"step {steps} is done");
+            }
         }
     }
 
@@ -599,40 +615,6 @@ public sealed class BodyRegionsTests : IDisposable
             var place = CubeSphere.Direction(0, 0.5 * random.NextDouble(), 0.5 * random.NextDouble());
             Assert.Equal(ocean > 0, surface.SampleLiquid(place).DepthAt(surface.Sample(place).Height) > 0);
         }
-    }
-
-    [Fact]
-    public void Reading_Wanting_AndIntegratingWithNothingNew_AllocateNothing()
-    {
-        using var launch = new Launch(isDrawn: true);
-        var ground = launch.Regions.Of(Earth, Map(Earth), 1);
-        GroundWant[] wants = [new(Middle(ground.Cut.NodeOf(0)), 1), new(Corner(ground.Cut.NodeOf(1), 2, 4), 2)];
-        launch.UntilExact(ground, [.. wants.Select(want => want.Node)]);
-        var chunk = new SurfaceChunk();
-        var ahead = new GroundWant[GroundAhead.MostWants];
-        var who = new GroundAhead(CubeSphere.LatticeDirection(wants[0].Node, 1, 1, 2) * Earth.Radius) { Velocity = new double3(0, 40, 0) };
-        launch.Until(() => { ground.Want(ahead.AsSpan(0, who.Wants(ground, ahead))); return launch.Pool.Stats is { Queued: 0, Running: 0, Finished: 0 }; }, "all ahead is made");
-        var sum = 0.0;
-
-        Allocations.AssertNone(() =>
-        {
-            ground.Want(wants);
-            ground.Want(ahead.AsSpan(0, who.Wants(ground, ahead)));
-            launch.Regions.Integrate();
-            sum += ground.TryStep(out _) ? 1 : 0;
-            sum += (int)who.ReadinessIn(ground);
-            foreach (var want in wants)
-            {
-                sum += (int)ground.StateOf(want.Node);
-                if (ground.TryGround(want.Node, out var surface))
-                {
-                    surface.Build(want.Node, chunk);
-                    sum += surface.Bounds(want.Node).Max + surface.Estimate(want.Node).MeanHeight + surface.Sample(CubeSphere.LatticeDirection(want.Node, 1, 1, 2)).Height;
-                }
-            }
-        }, runs: 10);
-
-        Assert.True(double.IsFinite(sum));
     }
 
     // Asked for ground it doesn't have, a Surface says so: it never gives a height that isn't final.
@@ -674,12 +656,12 @@ public sealed class BodyRegionsTests : IDisposable
         return side switch { 0 => (at, 0), 1 => (SurfaceChunk.Quads, at), 2 => (SurfaceChunk.Quads - at, SurfaceChunk.Quads), _ => (0, SurfaceChunk.Quads - at) };
     }
 
-    private static BodyMap Map(in BodyRecipe recipe) => BodyBakes.BakeNow(recipe, Coarse, new GenScratch(1 << 20));
+    internal static BodyMap Map(in BodyRecipe recipe) => SharedBodies.Bake(recipe, Coarse);
 
     // A small Node in the middle of a region, which needs that region's solve alone.
-    private static NodeId Middle(NodeId top) => top.Child(0).Child(3).Child(3).Child(0);
+    internal static NodeId Middle(NodeId top) => top.Child(0).Child(3).Child(3).Child(0);
 
-    private static NodeId Corner(NodeId top, int corner, int depth)
+    internal static NodeId Corner(NodeId top, int corner, int depth)
     {
         for (var k = 0; k < depth; k++)
         {
@@ -698,7 +680,7 @@ public sealed class BodyRegionsTests : IDisposable
         }
     }
 
-    private sealed class Launch : IDisposable
+    internal sealed class Launch : IDisposable
     {
         private readonly TimeProvider _time;
 
@@ -717,9 +699,11 @@ public sealed class BodyRegionsTests : IDisposable
         public void UntilExact(BodyGround ground, params NodeId[] nodes) =>
             Until(() => nodes.All(node => ground.StateOf(node) == GroundState.Exact), "the ground is made", ground, nodes);
 
-        public void Until(Func<bool> condition, string what, BodyGround? ground = null, params NodeId[] nodes)
+        public void Until(Func<bool> condition, string what, BodyGround? ground = null, params NodeId[] nodes) =>
+            Until(condition, what, ground, Array.ConvertAll(nodes, node => new GroundWant(node, 1)));
+
+        public void Until(Func<bool> condition, string what, BodyGround? ground, GroundWant[] wants)
         {
-            var wants = Array.ConvertAll(nodes, node => new GroundWant(node, 1));
             Eventually.Until(
                 () =>
                 {
@@ -734,6 +718,26 @@ public sealed class BodyRegionsTests : IDisposable
         {
             Regions.Dispose();
             Pool.Dispose();
+        }
+    }
+
+    // Keeps a worker busy until the gate opens.
+    private sealed class Holding(ManualResetEventSlim gate) : IStreamingWork
+    {
+        public void Read()
+        {
+            while (!gate.IsSet)
+            {
+                Thread.Yield();
+            }
+        }
+
+        public void Decode()
+        {
+        }
+
+        public void Cancelled()
+        {
         }
     }
 
@@ -794,5 +798,44 @@ public sealed class BodyRegionsTests : IDisposable
             WaitFor(mayEnd, context);
             return new BodyMap(input.Grid, [new BodyLayer<float>("height", new float[input.Grid.Count])]);
         }
+    }
+}
+
+/// <summary>Exact ground is read and wanted without allocating, measured alone so other tests' allocations do not count.</summary>
+[Collection(SerialTests.Name)]
+public sealed class BodyRegionsAllocationTests
+{
+    [Fact]
+    public void Reading_Wanting_AndIntegratingWithNothingNew_AllocateNothing()
+    {
+        using var launch = new Launch(isDrawn: true);
+        var ground = launch.Regions.Of(Earth, Map(Earth), 1);
+        GroundWant[] wants = [new(Middle(ground.Cut.NodeOf(0)), 1), new(Corner(ground.Cut.NodeOf(1), 2, 4), 2)];
+        launch.UntilExact(ground, [.. wants.Select(want => want.Node)]);
+        var chunk = new SurfaceChunk();
+        var ahead = new GroundWant[GroundAhead.MostWants];
+        var who = new GroundAhead(CubeSphere.LatticeDirection(wants[0].Node, 1, 1, 2) * Earth.Radius) { Velocity = new double3(0, 40, 0) };
+        launch.Until(() => { ground.Want(ahead.AsSpan(0, who.Wants(ground, ahead))); return launch.Pool.Stats is { Queued: 0, Running: 0, Finished: 0 }; }, "all ahead is made");
+        var sum = 0.0;
+
+        Allocations.AssertNone(() =>
+        {
+            ground.Want(wants);
+            ground.Want(ahead.AsSpan(0, who.Wants(ground, ahead)));
+            launch.Regions.Integrate();
+            sum += ground.TryStep(out _) ? 1 : 0;
+            sum += (int)who.ReadinessIn(ground);
+            foreach (var want in wants)
+            {
+                sum += (int)ground.StateOf(want.Node);
+                if (ground.TryGround(want.Node, out var surface))
+                {
+                    surface.Build(want.Node, chunk);
+                    sum += surface.Bounds(want.Node).Max + surface.Estimate(want.Node).MeanHeight + surface.Sample(CubeSphere.LatticeDirection(want.Node, 1, 1, 2)).Height;
+                }
+            }
+        }, runs: 10);
+
+        Assert.True(double.IsFinite(sum));
     }
 }

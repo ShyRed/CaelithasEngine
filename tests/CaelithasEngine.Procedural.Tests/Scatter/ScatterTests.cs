@@ -6,16 +6,16 @@ using CaelithasEngine.Procedural.Scatter;
 using CaelithasEngine.Procedural.Terrain;
 using CaelithasEngine.Procedural.Tests.Terrain;
 using CaelithasEngine.Universe.Surfaces;
+using static CaelithasEngine.Procedural.Tests.Scatter.ScatterTests;
 
 namespace CaelithasEngine.Procedural.Tests.Scatter;
 
 /// <summary>CPU Scatter placed per Node: pinned, spaced and cleared everywhere, independent of order, allocation-free, and lit by
 /// its stand.</summary>
-[Collection(SerialTests.Name)]
 public sealed class ScatterTests
 {
     // A small hilly body, so a Surface Chunk builds quickly: level 12, 77 m Nodes.
-    private static readonly TerrainSurface Ground = new TerrainGenerator().Generate(
+    internal static readonly TerrainSurface Ground = new TerrainGenerator().Generate(
         new TerrainRecipe { Seed = Seed.From(5), Radius = 200_000, BaseHeight = 400, ContinentWavelength = 200_000, DetailWavelength = 3_000, DetailHeight = 200, DetailOctaves = 8 },
         new GenContext(new GenScratch(0)));
 
@@ -35,7 +35,7 @@ public sealed class ScatterTests
     ]);
 
     // The forest with grass around it, which the renderer's GPU Scatter places and PlaceMirror mirrors.
-    private static readonly ScatterRecipe Meadow = Forest with
+    internal static readonly ScatterRecipe Meadow = Forest with
     {
         Layers = [.. Forest.Layers, new ScatterLayer("grass", 1.2) { Clearance = 0.6, MaxSlope = 45, Weights = [3, 1], Gpu = true }],
     };
@@ -331,53 +331,12 @@ public sealed class ScatterTests
         });
     }
 
-    // Also the GPU layer's mirror and its input for the renderer, written for every Node a camera passes.
-    [Fact]
-    public void Place_BuiltGround_AllocatesNothing()
-    {
-        var scatter = new ScatterGenerator().Generate(Meadow, new GenContext(new GenScratch(0)));
-        var ground = new ScatterGround();
-        ground.Build(Ground, Centre("corner"));
-        var chunk = new ScatterChunk(scatter);
-        var mirror = new ScatterChunk(scatter);
-        var wide = new ScatterChunk(scatter.WithMargin(8));
-        var input = new ScatterGpuInput();
-        var crowns = new CanopyCrown[4_096];
-        var count = 0;
-        var grass = 0;
-        var crowned = 0;
-
-        Allocations.AssertNone(() =>
-        {
-            scatter.Place(ground, chunk);
-            scatter.WriteGpuInput(ground, chunk, 3, input);
-            scatter.PlaceMirror(ground, mirror);
-            wide.Scatter.Place(ground, wide);
-            crowned = ScatterCanopy.Crowns(chunk, Canopy, crowns);
-            count += chunk.Instances.Length;
-            grass += mirror.Layer(3).Length;
-        }, runs: 20);
-
-        Assert.True(count > 0);
-        Assert.True(grass > 0);
-        Assert.True(wide.Around(0).Length > 0);
-        Assert.True(input.Capacity >= mirror.Layer(3).Length);
-
-        // The canopy: a crown per tree and bush, none for rocks, each its shape scaled with the instance and raised along Up,
-        // with its layer's transmittance, reaching down half its height.
-        Assert.Equal(chunk.Layer(0).Length + chunk.Layer(1).Length, crowned);
-        var tree = chunk.Layer(0)[0];
-        var rise = Canopy[0].Height * tree.Scale;
-        var up = new float3((float)chunk.Up.X, (float)chunk.Up.Y, (float)chunk.Up.Z);
-        Assert.Equal(new CanopyCrown(tree.Position + (up * rise), Canopy[0].Radius * tree.Scale, Canopy[0].Transmittance, rise * CanopyShape.CrownRatio), crowns[0]);
-    }
-
     // Crowns for the forest's trees, a beech stand's, and bushes; rocks and grass cast no canopy.
-    private static readonly CanopyShape[] Canopy = [new(3.5f, 18, 0.013f), new(1, 1.5f)];
+    internal static readonly CanopyShape[] Canopy = [new(3.5f, 18, 0.013f), new(1, 1.5f)];
 
     private static SurfaceScatter Generate() => new ScatterGenerator().Generate(Forest, new GenContext(new GenScratch(0)));
 
-    private static NodeId Centre(string patch)
+    internal static NodeId Centre(string patch)
     {
         var last = (1 << 12) - 1;
         return patch switch
@@ -514,4 +473,50 @@ public sealed class ScatterTests
     private static double Dot(double3 a, double3 b) => (a.X * b.X) + (a.Y * b.Y) + (a.Z * b.Z);
 
     private static double3 Cross(double3 a, double3 b) => new((a.Y * b.Z) - (a.Z * b.Y), (a.Z * b.X) - (a.X * b.Z), (a.X * b.Y) - (a.Y * b.X));
+}
+
+/// <summary>A Node's Scatter is placed without allocating, measured alone so other tests' allocations do not count.</summary>
+[Collection(SerialTests.Name)]
+public sealed class ScatterAllocationTests
+{
+    // Also the GPU layer's mirror and its input for the renderer, written for every Node a camera passes.
+    [Fact]
+    public void Place_BuiltGround_AllocatesNothing()
+    {
+        var scatter = new ScatterGenerator().Generate(Meadow, new GenContext(new GenScratch(0)));
+        var ground = new ScatterGround();
+        ground.Build(Ground, Centre("corner"));
+        var chunk = new ScatterChunk(scatter);
+        var mirror = new ScatterChunk(scatter);
+        var wide = new ScatterChunk(scatter.WithMargin(8));
+        var input = new ScatterGpuInput();
+        var crowns = new CanopyCrown[4_096];
+        var count = 0;
+        var grass = 0;
+        var crowned = 0;
+
+        Allocations.AssertNone(() =>
+        {
+            scatter.Place(ground, chunk);
+            scatter.WriteGpuInput(ground, chunk, 3, input);
+            scatter.PlaceMirror(ground, mirror);
+            wide.Scatter.Place(ground, wide);
+            crowned = ScatterCanopy.Crowns(chunk, Canopy, crowns);
+            count += chunk.Instances.Length;
+            grass += mirror.Layer(3).Length;
+        }, runs: 20);
+
+        Assert.True(count > 0);
+        Assert.True(grass > 0);
+        Assert.True(wide.Around(0).Length > 0);
+        Assert.True(input.Capacity >= mirror.Layer(3).Length);
+
+        // The canopy: a crown per tree and bush, none for rocks, each its shape scaled with the instance and raised along Up,
+        // with its layer's transmittance, reaching down half its height.
+        Assert.Equal(chunk.Layer(0).Length + chunk.Layer(1).Length, crowned);
+        var tree = chunk.Layer(0)[0];
+        var rise = Canopy[0].Height * tree.Scale;
+        var up = new float3((float)chunk.Up.X, (float)chunk.Up.Y, (float)chunk.Up.Z);
+        Assert.Equal(new CanopyCrown(tree.Position + (up * rise), Canopy[0].Radius * tree.Scale, Canopy[0].Transmittance, rise * CanopyShape.CrownRatio), crowns[0]);
+    }
 }
