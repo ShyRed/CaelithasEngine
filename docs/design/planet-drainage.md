@@ -63,7 +63,23 @@ Where water goes on a generated body, and what it leaves. Part of the [Bake](pla
 
 - Rivers carry the `runoff` of the finished ground, and `drained` holds areas alone. What cut the valleys, the 64² rain, isn't kept.
 - `Drainage` routes `height` anew with the same factors. On a cell in some hundred the way then differs from the last round's, where two ways are nearly equal.
-- `Erosion` takes any whole body's grid. A region needs its edges held, which W5c adds.
+- `Erosion` takes any whole body's grid. A region has its own stage and shares the balance (`Erosion.Balance`) and the waters below.
+
+## Waters every region holds
+
+`HeldWaters` lays a body's large rivers, lakes and seas out on fine cells, once for the body and from the coarse map alone. Solves of Bake Regions only look cells up, so they can't disagree ([ADR 0032](../adr/0032-fine-ground-is-made-region-by-region.md)).
+
+| Decision | Why |
+| --- | --- |
+| A river is **large by the land it drains, seen from the body's centre:** 5.6 · 10⁻⁴ sr with Earth's runoff, which is a river 100 m wide on Earth, and at least eight coarse cells | In metres hardly any river of a small moon would count, and its regions wouldn't fit together: neighbours' ground lay up to 125 m apart for one cell in a hundred on a body of 30 km, with this up to 25 m |
+| Each step from coarse cell to coarse cell is the cheapest way over the fine cells of both, laid from the mouth upwards to the first cell of its own river | Two rivers never share a bed before they meet, and none crosses a lake it doesn't belong to |
+| **A river lies 2.2 · relief^¾ metres below its coarse cell's mean,** with relief how far the eight cells around stand above it on average | Fitted to Earth's 17,925 coarse cells with a river of 100 m: 17 m where relief is 10 to 20 m, 361 m where it is over 640 m |
+| It cuts through what stands higher ahead of it, and then never rises on the way down: one pass along each river, one back | A river that was only ever raised lay above its own ground on a third of its cells in bumpy land |
+| Lakes keep the coarse map's level, and rivers end at it | The level of a lake that spans regions is the same in each |
+
+It takes 0.25 to 0.37 s once a body, on one thread. Beside a lake noise can leave ground far below the lake's level. There a river stays below the lake, as ground may be raised only so far: 24 to 63 of some 50,000 cells of rivers lie over 100 m above their ground (four bodies).
+
+`Drainage` routes a window of a body too, once it is told where water stands at the rim and in held cells (`HoldOutlets`). Each cell has the factors it has on the whole body, so inside both route alike.
 
 ## River Network and `RiverField`
 
