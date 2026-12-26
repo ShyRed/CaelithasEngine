@@ -219,6 +219,11 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
 
     public ISurface Surface => _surface;
 
+    // Points of a Node closer together than this, in pixels, are close enough whatever the level's error: triangles of a pixel
+    // show no more, and an AMD integrated GPU at Low took 33 ms from orbit over a small rugged moon, and 25 with this. Under the half
+    // grid, which draws every second point, the triangles are twice as large.
+    private const double LeastSpacing = 2;
+
     // How far above a level the eye must be, in metres, before the ground under it is left out.
     private const double ClearOfLevel = 1;
 
@@ -455,7 +460,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         // At half the points a level draws the triangles of the one above it, so the contact level's own take one level more.
         var deeper = Step - 1;
         var contact = _contactLevel == 0 ? 0 : _contactLevel + deeper;
-        var view = eye.Detail(LevelPixelError, Math.Min(_options.MaxLevel + deeper, NodeId.MaxLevel), contact, MinReach(high)) with { IgnoresLiquid = !LiquidVisible };
+        var view = eye.Detail(LevelPixelError, Math.Min(_options.MaxLevel + deeper, NodeId.MaxLevel), contact, MinReach(high)) with { IgnoresLiquid = !LiquidVisible, LeastSpacing = LeastSpacing };
         // Levels shed: the Coarsen steps past the floor's least, rounded down; a small margin keeps 1.1 to the n at n.
         var shed = Math.Max((int)((Math.Log(_scale * LeastMinReach / high) / Math.Log(Coarsen)) + 1e-9), 0);
         return shed == 0 ? view : view with { MaxLevel = Math.Max(view.FinestLevel(_surface) - shed, 0) };
@@ -1085,7 +1090,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         for (var i = 0; i < eyes.Length; i++)
         {
             ref readonly var eye = ref eyes[i];
-            var reach = eye.Detail(pixelError, NodeId.MaxLevel, 0, minReach[i]).Reach(surface, level);
+            var reach = (eye.Detail(pixelError, NodeId.MaxLevel, 0, minReach[i]) with { LeastSpacing = LeastSpacing }).Reach(surface, level);
             most = Math.Max(most, reach / Math.Max(bounds.DistanceTo(eye.Position), 1e-3));
         }
 

@@ -47,7 +47,8 @@ public interface ISurface
     /// </summary>
     /// <remarks>
     /// <para>
-    /// Selection splits a Node while this shows more than the pixel error (<see cref="DetailView.Reach"/>), so a smaller
+    /// Selection splits a Node while this shows more than the pixel error, as long as its points aren't close together on
+    /// screen anyway (<see cref="DetailView.Reach"/>), so a smaller
     /// bound draws coarser Nodes. It is one value per level, not per Node: Nodes of one level must morph alike, or the
     /// vertices two of them share would part. It must not grow with the level.
     /// </para>

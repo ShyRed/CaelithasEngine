@@ -35,6 +35,16 @@ public sealed class DetailSelectorTests
 
                 var camera = new double3(a, b, c) * ((Radius + Math.Pow(10, altitudeLog)) / length);
                 var view = DetailView.Perspective(camera, viewportHeight: 1080, verticalFov: Math.PI / 3, pixelError, maxLevel, contactLevel);
+
+                // Some samples keep Nodes whole whose points are close enough together. This ground's error is the way between its
+                // points, so that is the same as accepting as large an error.
+                var kept = view;
+                if (pick is 2 or 6)
+                {
+                    pixelError *= 2;
+                    (kept, view) = (view with { LeastSpacing = pixelError }, view with { PixelError = pixelError });
+                }
+
                 var selector = new DetailSelector(capacity: pick == 0 ? 64 : 8192); // CsCheck samples on many threads
 
                 // Half the samples put a spike a few kilometres from the point below the camera.
@@ -50,6 +60,12 @@ public sealed class DetailSelectorTests
                 selector.Select(smooth, view with { Camera = camera * 1.01 });
                 var selected = selector.Select(surface, view, gate).ToArray();
                 Assert.Equal(new DetailSelector(selector.Capacity).Select(surface, view, gate).ToArray(), selected);
+
+                Assert.Equal(selected, new DetailSelector(selector.Capacity).Select(surface, kept, gate).ToArray());
+                Assert.Equal(view.FinestLevel(surface), kept.FinestLevel(surface));
+
+                // Where the error asks for less anyway, the points' spacing changes nothing.
+                Assert.Equal(selected, new DetailSelector(selector.Capacity).Select(surface, view with { LeastSpacing = pixelError / 2 }, gate).ToArray());
 
                 var leaves = new Dictionary<NodeId, SelectedNode>();
                 var area = 0.0;
