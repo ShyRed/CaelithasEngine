@@ -35,16 +35,6 @@ public sealed class DetailSelectorTests
 
                 var camera = new double3(a, b, c) * ((Radius + Math.Pow(10, altitudeLog)) / length);
                 var view = DetailView.Perspective(camera, viewportHeight: 1080, verticalFov: Math.PI / 3, pixelError, maxLevel, contactLevel);
-
-                // Some samples keep Nodes whole whose points are close enough together. This ground's error is the way between its
-                // points, so that is the same as accepting as large an error.
-                var kept = view;
-                if (pick is 2 or 6)
-                {
-                    pixelError *= 2;
-                    (kept, view) = (view with { LeastSpacing = pixelError }, view with { PixelError = pixelError });
-                }
-
                 var selector = new DetailSelector(capacity: pick == 0 ? 64 : 8192); // CsCheck samples on many threads
 
                 // Half the samples put a spike a few kilometres from the point below the camera.
@@ -55,17 +45,26 @@ public sealed class DetailSelectorTests
                 // Some samples refuse a quarter of the splits, as a renderer does for Nodes out of view or not resident.
                 var gate = pick is 1 or 5 ? new RefusingGate(surface) : null;
 
+                // This ground's error is the way between its points, so keeping Nodes whole whose points are close enough together
+                // is the same as accepting as large an error, up to where the floor of a Node's side goes before it. Where the
+                // error asks for less anyway, it changes nothing. The rest holds with it too, in some samples.
+                var spaced = view with { LeastSpacing = 2 * pixelError };
+                var coarse = view with { PixelError = Math.Clamp(view.ProjectionScale / (view.MinReach * SurfaceChunk.Quads), pixelError, 2 * pixelError) };
+                Assert.Equal(coarse.FinestLevel(surface), spaced.FinestLevel(surface));
+                Assert.Equal(Fresh(coarse), Fresh(spaced));
+                Assert.Equal(Fresh(view), Fresh(view with { LeastSpacing = pixelError / 2 }));
+                if (pick is 2 or 6)
+                {
+                    (view, pixelError) = (spaced, 2 * pixelError);
+                }
+
+                SelectedNode[] Fresh(DetailView from) => new DetailSelector(selector.Capacity).Select(surface, from, gate).ToArray();
+
                 // A selector keeps what it learnt of a Surface between selections. After a selection from elsewhere,
                 // on the smooth Surface, it still selects exactly what a fresh selector does, Surface swapped or not.
                 selector.Select(smooth, view with { Camera = camera * 1.01 });
                 var selected = selector.Select(surface, view, gate).ToArray();
-                Assert.Equal(new DetailSelector(selector.Capacity).Select(surface, view, gate).ToArray(), selected);
-
-                Assert.Equal(selected, new DetailSelector(selector.Capacity).Select(surface, kept, gate).ToArray());
-                Assert.Equal(view.FinestLevel(surface), kept.FinestLevel(surface));
-
-                // Where the error asks for less anyway, the points' spacing changes nothing.
-                Assert.Equal(selected, new DetailSelector(selector.Capacity).Select(surface, view with { LeastSpacing = pixelError / 2 }, gate).ToArray());
+                Assert.Equal(Fresh(view), selected);
 
                 var leaves = new Dictionary<NodeId, SelectedNode>();
                 var area = 0.0;
@@ -112,7 +111,8 @@ public sealed class DetailSelectorTests
                         $"{node.Node} lies {bounds.DistanceTo(camera):f1} m away, within its level's reach of {reach:f1} m.");
                 }
             },
-            iter: 150);
+            iter: 150,
+            seed: "8fs2D7dXHcV4"); // The first sample: the floor of a Node's side decides there.
     }
 
     /// <summary>Refuses a fixed quarter of the Nodes it is asked about, by a hash of the Node, and checks their bounds.</summary>
