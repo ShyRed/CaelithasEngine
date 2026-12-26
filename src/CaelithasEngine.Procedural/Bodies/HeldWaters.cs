@@ -417,7 +417,7 @@ internal sealed class HeldWaters
                 continue;
             }
 
-            if (cell != start && IsEnd(cell, next, goal, mayJoin))
+            if (cell != start && IsEnd(cell, BlockOf(start), next, goal, mayJoin))
             {
                 var way = new List<int>();
                 for (var back = cell; back >= 0; back = costs[back].Before)
@@ -432,7 +432,7 @@ internal sealed class HeldWaters
             for (var slot = 0; slot < BodyGrid.Slots; slot++)
             {
                 var other = _fine.Neighbour(cell, slot);
-                if (other < 0 || !open.Contains(BlockOf(other)) || (slot >= 4 && CrossesARiver(cell, slot)) || (IsOthers(other, BlockOf(start)) && !IsEnd(other, next, goal, mayJoin)))
+                if (other < 0 || !open.Contains(BlockOf(other)) || (slot >= 4 && CrossesARiver(cell, slot)) || (IsOthers(other, BlockOf(start)) && !IsEnd(other, BlockOf(start), next, goal, mayJoin)))
                 {
                     continue;
                 }
@@ -492,8 +492,8 @@ internal sealed class HeldWaters
         return false;
     }
 
-    private bool IsEnd(int cell, int next, int goal, bool mayJoin) =>
-        cell == goal || IsWaterOf(cell, next) || (IsSea(next) && At(cell, _ground.At(cell), out _) == Water.Sea) || (mayJoin && At(cell, _ground.At(cell), out _) != Water.None);
+    private bool IsEnd(int cell, int start, int next, int goal, bool mayJoin) =>
+        cell == goal || IsWaterOf(cell, next) || (IsSea(next) && At(cell, _ground.At(cell), out _) == Water.Sea) || (mayJoin && (IsOthers(cell, start) || At(cell, _ground.At(cell), out _) == Water.Sea));
 
     // A river, or a lake other than the one the way starts in.
     private bool IsOthers(int cell, int start)

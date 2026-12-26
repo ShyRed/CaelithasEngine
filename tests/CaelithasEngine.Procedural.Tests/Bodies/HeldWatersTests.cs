@@ -62,17 +62,42 @@ public sealed class HeldWatersTests
         Assert.True(dry <= (recipe.OceanShare == 0 ? 1 : 0) + (rivers.Length / 10_000) && rises < 0.01 * rivers.Length, $"{dry} rivers end on dry ground, {rises} cells rise, of {rivers.Length}.");
         Assert.True(raised < 0.1 * rivers.Length, $"{raised} of {rivers.Length} cells of rivers lie high above their ground.");
 
-        // Every large river is there, and every lake it leaves lets it out.
+        // Every large river is there, and every lake it leaves lets it out, if noise hasn't lifted all of the lake's end.
         var large = Enumerable.Range(0, coarse.Count).Where(block => downstream[block] != DrainageStage.Ends && waters.WaterOf(block) >= Erosion.LargeRiver(coarse.Count)).ToArray();
         var kept = large.Count(block => waters.IsHeld(block) && CellsOf(block).Any(cell => At(cell, out _) is Water.River or Water.Lake));
-        var outflows = large.Where(block => lakes[block] >= 0 && lakes[coarse.Neighbour(block, downstream[block])] < 0).ToArray();
-        var open = outflows.Count(block => CellsOf(block).Concat(CellsOf(coarse.Neighbour(block, downstream[block]))).Any(cell => At(cell, out _) == Water.River));
+        var outflows = large.Where(block => lakes[block] >= 0 && lakes[coarse.Neighbour(block, downstream[block])] < 0 && CellsOf(block).Any(cell => At(cell, out _) == Water.Lake)).ToArray();
+        var open = outflows.Count(block => CellsOf(block).Any(cell => At(cell, out _) == Water.Lake && LetsOut(cell, lakes[block])));
         Assert.True(large.Length > 200 && kept > 0.98 * large.Length, $"{kept} of {large.Length} coarse cells keep their river.");
 
-        // One or two lie right at the next water.
-        Assert.True(open >= 0.97 * outflows.Length, $"{open} of {outflows.Length} lakes let their river out.");
+        Assert.True(open == outflows.Length, $"{open} of {outflows.Length} lakes let their river out.");
 
         IEnumerable<int> CellsOf(int block) => Enumerable.Range(0, 16).Select(k => waters.FirstCellOf(block) + (k % 4) + (k / 4 * fine.Size));
+
+        // From one of a lake's cells over the lake and over ponds, which a river passes without a bed, to other water.
+        bool LetsOut(int start, int lake)
+        {
+            var (seen, waiting) = (new HashSet<int> { start }, new Stack<int>([start]));
+            while (waiting.TryPop(out var cell) && seen.Count < 2_000)
+            {
+                foreach (var next in Around(fine, cell).Where(seen.Add))
+                {
+                    var kind = At(next, out _);
+                    var isOwn = kind == Water.Lake && lakes[waters.BlockOf(next)] == lake;
+                    var runsIn = kind == Water.River && waters.DownOf(next) is >= 0 and var down && At(down, out _) == Water.Lake && lakes[waters.BlockOf(down)] == lake;
+                    if ((kind == Water.River && !runsIn) || kind == Water.Sea || (kind == Water.Lake && !isOwn))
+                    {
+                        return true;
+                    }
+
+                    if (isOwn || (kind == Water.None && ground.At(next) < 0))
+                    {
+                        waiting.Push(next);
+                    }
+                }
+            }
+
+            return false;
+        }
 
         Water At(int cell, out float level) => waters.At(cell, ground.At(cell), out level);
     }
