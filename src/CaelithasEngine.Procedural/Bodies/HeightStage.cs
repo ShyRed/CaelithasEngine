@@ -82,7 +82,7 @@ internal sealed class HeightStage : BodyStage<HeightParameters>
         // No height reaches this, and it must stay below half the radius.
         var most = tectonics.Style == TectonicStyle.Plates ? 9_000 + (9_000 * tectonics.Strength) : 16_000;
         return new(
-            body.Recipe.Seed, PlateParameters.Of(body), body.Recipe.OceanShare ?? 0.7, tectonics.Strength, tectonics.ShelfWidth, tectonics.CoastRaggedness,
+            body.Recipe.Seed, PlateParameters.Of(body), body.Nature.OceanShare, tectonics.Strength, tectonics.ShelfWidth, tectonics.CoastRaggedness,
             Math.Min(1, 0.45 * body.Recipe.Radius / most));
     }
 

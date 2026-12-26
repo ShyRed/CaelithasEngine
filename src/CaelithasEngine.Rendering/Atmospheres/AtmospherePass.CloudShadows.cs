@@ -20,7 +20,7 @@ namespace CaelithasEngine.Rendering.Atmospheres;
 //   of the window's side), and the image is a ring: window texel r lives at (r + origin) mod the side. A window that
 //   moves traces only the bands it uncovers, written whole.
 // - Every Frame one texel in each 8 x 8 block is traced again and blended in at 1 / min(k + 1, 16) of its visits, so
-//   each march's jitter averages out and the light's slow turn is followed. A new anchor, a change of body,
+//   each march's jitter averages out and the light's slow turn is followed. A cut, a new anchor, a change of body,
 //   description, Recipe or window size, a light turned half a degree since the last fresh trace, or a jump of half the
 //   window traces it afresh. Goldens (CloudsEveryPixel) trace it afresh whenever the light moves at all and skip the
 //   refresh, so a still does not depend on the Frame it is taken on.
@@ -98,9 +98,9 @@ internal sealed unsafe partial class AtmospherePass
             // One texel of each 8 x 8 block, all 64 in 64 Frames: across by the bit-reversed index, down by it turned
             // per row, so each row's pass spreads over the block. Goldens skip it, so a still is the same on any Frame. The
             // flat layer takes one Frame in four.
-            if (!CloudsEveryPixel && (!flat || (_cloudFrame & 3) == 0))
+            if (!CloudsEveryPixel && (!flat || (_cloudCycle & 3) == 0))
             {
-                var k = (int)((flat ? _cloudFrame >> 2 : _cloudFrame) & 63);
+                var k = (int)((flat ? _cloudCycle >> 2 : _cloudCycle) & 63);
                 var at = new int2(Reversed3((k & 7) ^ (k >> 3)), Reversed3(k >> 3));
                 _jobs[_jobCount++] = new ShadowJob(new int4(0, 0, side / 8, side / 8), new int4(8, at.X, at.Y, 0), ring, tile, lightRow, record.Layer, medium);
             }

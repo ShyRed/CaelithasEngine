@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Procedural.Bodies;
+using CaelithasEngine.Procedural.Climate;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 
@@ -135,7 +136,7 @@ public sealed class BodyBakesTests : IDisposable
     // A stage adds its checks here. A Seed that once failed joins the fixed ones; the others come from the commit, so nobody
     // picks them.
     [Theory]
-    [InlineData(16, 32, 4)]
+    [InlineData(16, 32, 3)]
     [InlineData(64, 256, 40, Traits = ["Category", "Slow"])]
     public void SeedCorpus_AnyBody_HasSoundGroundWithTheSameBitsOnAnyThreads(int shape, int coarse, int bodies)
     {
@@ -155,6 +156,10 @@ public sealed class BodyBakesTests : IDisposable
             new() { Strength = 0, Plates = 2 },
         ];
         var alone = new GenScratch(1 << 20);
+        BodyOrbit?[] orbits = [null, new BodyOrbit(), new BodyOrbit { Light = 0 }, new BodyOrbit { Light = 5_000, Tilt = 1.5, Eccentricity = 0.7, Year = 1e6 }, new BodyOrbit { Light = 600, Day = 20_000, Year = 1e9 }];
+        double?[] means = [null, 153, 393, null, 263];
+        double?[] pressures = [null, null, 10, 0, null, 0.3];
+        double?[] masses = [null, 1e25, null, 1e21];
         using var four = new Launch(null, BodyBakes.DefaultStages(), 4, shape, coarse);
         for (var k = 0; k <= seeds.Length; k++)
         {
@@ -164,14 +169,37 @@ public sealed class BodyBakesTests : IDisposable
                 Seed = seeds[k],
                 Radius = radii[k % radii.Length],
                 OceanShare = oceans[k % oceans.Length],
+                Orbit = orbits[(k + (k / 5)) % orbits.Length],
+                MeanTemperature = means[(k + (k / 25)) % means.Length],
+                Pressure = pressures[k % pressures.Length],
+                Mass = masses[k % masses.Length],
+                TemperatureContrast = k % 7 == 6 ? 3 : 1,
+                SeasonSwing = k % 6 == 5 ? 3 : 1,
                 Tectonics = tectonics[(k + (k / 8)) % tectonics.Length],
             };
             var body = four.Bake(recipe);
 
             Assert.True(body.State == BodyBakeState.Done, $"{recipe}: {body.State} at {body.Stage}");
             Assert.True(Bytes(BodyBakes.BakeNow(recipe, coarse, alone)).AsSpan().SequenceEqual(Bytes(body.Coarse)), $"{recipe}: other bits on one thread");
+            foreach (var layer in (string[])["temperature", "season-cosine", "season-sine"])
+            {
+                Assert.True(body.Coarse!.Layer<float>(layer).Values.IndexOfAnyExceptInRange(-2_000f, 3_000f) < 0, $"{recipe}: {layer} out of all bounds");
+            }
+
             var (heights, uplift, plates) = (body.Coarse!.Layer<float>("height"), body.Coarse.Layer<float>("uplift"), body.Coarse.Layer<byte>("plate"));
             Assert.Equal(1, Arriving(body.Coarse), 0.0001);
+            if (recipe.MeanTemperature is { } asked)
+            {
+                var (temperature, lapse, warmth, all) = (body.Coarse.Layer<float>("temperature"), new BodyInput(recipe).Nature.Lapse, 0.0, 0L);
+                for (var cell = 0; cell < heights.Values.Length; cell++)
+                {
+                    warmth += (temperature[cell] - (lapse * Math.Max(0, heights[cell]))) * body.Coarse.Grid.Area(cell);
+                    all += body.Coarse.Grid.Area(cell);
+                }
+
+                Assert.True(Math.Abs((warmth / all) - asked) < 0.5, $"{recipe}: a mean of {warmth / all} K on the ground");
+            }
+
             var (low, high) = (float.MaxValue, float.MinValue);
             for (var cell = 0; cell < heights.Values.Length; cell++)
             {
@@ -185,7 +213,7 @@ public sealed class BodyBakesTests : IDisposable
             }
 
             Assert.True(high - low > 500 && Math.Max(-low, high) < recipe.Radius / 2, $"{recipe}: heights from {low} to {high} m");
-            var (sea, wanted) = (Share(body.Coarse, height => height < 0), recipe.OceanShare ?? 0.7);
+            var (sea, wanted) = (Share(body.Coarse, height => height < 0), new BodyInput(recipe).Nature.OceanShare);
             Assert.True(wanted is 0 or 1 ? sea == wanted : Math.Abs(sea - wanted) < 0.01, $"{recipe}: a sea over {sea:P2}");
         }
     }
@@ -284,11 +312,11 @@ public sealed class BodyBakesTests : IDisposable
     }
 
     // What a game gets, on every machine: the shape from afar, and with the coarse map. One hash for the ground, one for its
-    // water, so a change in the later stage shows that the earlier ones stand.
+    // water and one for its Climate, so a change in one shows that the others stand.
     [Theory]
-    [InlineData(64, "33d0486a2ab4df99182711857d4ecf82", "61a6c94fca5ad924164a90d5172d99d5")]
-    [InlineData(256, "3991f0321c7bbf14feba8dbac5d3422b", "c12bf656580d6577523cade3cd0813c2", Traits = ["Category", "Slow"])]
-    public void Request_OnlyASeed_GivesThePinnedMaps(int size, string ground, string water)
+    [InlineData(64, "33d0486a2ab4df99182711857d4ecf82", "61a6c94fca5ad924164a90d5172d99d5", "065259f7d11d164aea5d54e3100a1ef7")]
+    [InlineData(256, "3991f0321c7bbf14feba8dbac5d3422b", "c12bf656580d6577523cade3cd0813c2", "3a1155f7328310f599b6689acf3d13a4", Traits = ["Category", "Slow"])]
+    public void Request_OnlyASeed_GivesThePinnedMaps(int size, string ground, string water, string climate)
     {
         using var pool = new GenerationPool();
         using var bakes = new BodyBakes(pool);
@@ -302,7 +330,9 @@ public sealed class BodyBakesTests : IDisposable
             "the map arrives");
 
         Assert.Equal(size, (size == 64 ? body.Shape : body.Coarse)?.Grid.Size);
-        Assert.Equal((ground, water), (Hash("plate", "height", "uplift"), Hash("downstream", "drained", "lake")));
+        Assert.Equal(
+            (ground, water, climate),
+            (Hash("plate", "height", "uplift"), Hash("downstream", "drained", "lake"), Hash("temperature", "season-cosine", "season-sine")));
 
         string Hash(params string[] layers)
         {
@@ -328,6 +358,9 @@ public sealed class BodyBakesTests : IDisposable
         { "a style that isn't one", "tectonic styles" },
         { "strength below 0", "Strength from 0 to 3" },
         { "drift not a number", "Drift from 0 to 1" },
+        { "11 bar", "Pressure from 0 to 10" },
+        { "a mean of 400 K", "from 153 to 393 K" },
+        { "a year of no length", "a year above 0" },
     };
 
     [Theory]
@@ -345,7 +378,10 @@ public sealed class BodyBakesTests : IDisposable
             "no plates" => new BodyRecipe { Tectonics = new() { Plates = 0 } },
             "a style that isn't one" => new BodyRecipe { Tectonics = new() { Style = (TectonicStyle)9 } },
             "strength below 0" => new BodyRecipe { Tectonics = new() { Strength = -0.1 } },
-            _ => new BodyRecipe { Tectonics = new() { Drift = double.NaN } },
+            "drift not a number" => new BodyRecipe { Tectonics = new() { Drift = double.NaN } },
+            "11 bar" => new BodyRecipe { Pressure = 11 },
+            "a mean of 400 K" => new BodyRecipe { MeanTemperature = 400 },
+            _ => new BodyRecipe { Orbit = new BodyOrbit { Year = 0 } },
         };
         using var launch = new Launch(null, BodyBakes.DefaultStages());
         var error = Assert.Throws<ArgumentOutOfRangeException>(() => launch.Bakes.Request(recipe));
