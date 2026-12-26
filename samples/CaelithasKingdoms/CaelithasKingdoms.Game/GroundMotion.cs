@@ -3,7 +3,7 @@ using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasKingdoms.Game;
 
-// How far the ground moves in the picture when a generated body's ground changes, for the log of a trial (--body 47:trial): in
+// How far the ground moves in the picture when a generated body's ground changes, for the log of --body 47:fresh: in
 // pixels at the output's height, over places all around the eye from ten metres off to the horizon, wherever it looks.
 internal readonly record struct GroundMotion(double Metres, double Middle, double Most95, double Most)
 {

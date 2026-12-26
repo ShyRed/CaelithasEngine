@@ -107,7 +107,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     // What trees and grass stand on: the ground as generated, never the drawn one, which may be on its way elsewhere.
     private ISurface? _placedOn;
 
-    // A trial's ground when it last stood still.
+    // The ground when it last stood still, for the log of a run that makes it anew.
     private ISurface? _rested;
     private double _eyeHeight = CameraStop.EyeHeight;
     private Descent? _descent;
@@ -772,7 +772,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         var stood = walker.StandHeight;
         walker.Surface = terrain.Surface;
         _ground += walker.StandHeight - stood;
-        if (_bodyOption is { IsTrial: true } && !terrain.IsChanging)
+        if (_bodyOption is { IsFresh: true } && !terrain.IsChanging)
         {
             if (_rested is { } before)
             {
