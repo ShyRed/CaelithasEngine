@@ -28,6 +28,7 @@ On the dawn sample's ground at 8 px and 1080p, the floor sets every level's reac
 - **The bound.** `ρ²/2 · max |S''|` along a line, where `ρ` is half a quad's diagonal in face coordinates and `S = (R + h) · d`.
 - **Its parts.** `S` is a sum: `(R + BaseHeight) · d` plus one `hₖ · d` per noise octave. Each octave adds its Taylor term or `2 · MaxValue · Aₖ`, its values' range, whichever is smaller. Octaves finer than the grid add their whole range. Coarse ones fall fourfold per level.
 - **The projection's derivatives.** `CubeSphere.FaceStretch` (1.73) and `FaceBend` (3.4) bound them.
+- **Coarse ground** (`CoarseSurface`) adds the map's own term, and the noise's terms in their product with its strength ([coarse-ground.md](../research/coarse-ground.md#how-far-a-drawn-grid-lies-from-it)). Its steepest place sets the error of the whole body: about a third more Nodes near the ground than on the dawn sample's ([counts](../plans/worlds-results-runtime.md#w2c-ground-from-the-coarse-map)).
 - **Its inputs are estimates.** Taylor's step is exact, but the noise's `MaxSlope` and `MaxCurvature` come from a hill-climb, and the two projection bounds from finite differences. The property test below is what shows the bound holds.
 
 A CPU probe near the dawn sample's start compared the bound with the largest deviation of 27,000 random points on each level's triangles:

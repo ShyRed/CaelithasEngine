@@ -12,6 +12,8 @@ internal sealed class SmoothSurface(double radius, double3? spike = null) : ISur
 {
     public double Radius => radius;
 
+    public bool IsForLookingOnly => false;
+
     public HeightRange Bounds(NodeId node)
     {
         var relief = 0.02 * DetailView.Spacing(radius, node.Level) * SurfaceChunk.Quads;

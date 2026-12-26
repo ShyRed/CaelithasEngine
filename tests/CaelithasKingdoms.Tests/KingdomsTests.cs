@@ -3,6 +3,7 @@ using Brutal.Numerics;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Settings;
 using CaelithasEngine.Platform;
+using CaelithasEngine.Procedural.Bodies;
 using CaelithasEngine.Procedural.Rocks;
 using CaelithasEngine.Procedural.Scatter;
 using CaelithasEngine.Procedural.Terrain;
@@ -203,6 +204,66 @@ public sealed class KingdomsTests
         var message = Assert.Throws<ArgumentException>(() => RunSettings.Parse(args)).Message;
         Assert.Contains("--settings", message, StringComparison.Ordinal);
         Assert.Contains(names, message, StringComparison.Ordinal);
+    }
+
+    // A generated body has camera stops of its own, and the home's names mean nothing there.
+    [Theory]
+    [InlineData("47", false, "belt", null)]
+    [InlineData("47:shape", true, "globe", null)]
+    [InlineData("47", false, "edge", "coast, inland, belt, orbit or globe")]
+    [InlineData(null, false, "belt", "needs --body")]
+    [InlineData("home", false, "coast", "a body's Seed")]
+    [InlineData("--quit", false, "coast", "a body's Seed")]
+    public void A_run_on_a_generated_body_names_its_Seed_and_that_body_s_stops(string? body, bool isShape, string stop, string? wrong)
+    {
+        string[] args = body is null ? ["--quit"] : ["--body", body, "--quit"];
+        CameraStop Read(out BodyOption? option) => CameraStop.Parse(stop, isOnBody: (option = BodyOption.Parse(args)) is not null);
+
+        if (wrong is not null)
+        {
+            Assert.Contains(wrong, Assert.Throws<ArgumentException>(() => Read(out _)).Message, StringComparison.Ordinal);
+            return;
+        }
+
+        Assert.Equal(stop, Read(out var read).Name);
+        Assert.Equal(new BodyOption(47, isShape), read);
+    }
+
+    // Any Seed has every stop, on dry land where the sun rises each day, the coast with the sea ahead.
+    [Theory]
+    [InlineData(47)]
+    [InlineData(2)]
+    public void A_generated_body_s_stops_stand_on_dry_land_at_the_sea_inland_and_before_mountains(ulong seed)
+    {
+        var recipe = new BodyRecipe { Seed = seed };
+        using var pool = new GenerationPool();
+        using var bakes = new BodyBakes(pool);
+        var bake = bakes.Request(recipe);
+        Eventually.Until(
+            () =>
+            {
+                bakes.Integrate();
+                return bake.Shape is not null;
+            },
+            "the shape is made");
+        var ground = new CoarseSurface(recipe, bake.Shape!);
+        var places = new BodyPlaces(bake.Shape!, ground);
+
+        foreach (var stop in (ReadOnlySpan<CameraStop>)[CameraStop.Coast, CameraStop.Inland, CameraStop.Belt])
+        {
+            var (place, heading) = places.Find(stop, new double3(1, 0, 0));
+            Assert.InRange(ground.Sample(place).Height, 0.1, 9_000);
+            Assert.InRange(Math.Abs(place.Z), 0, 0.78);
+            Assert.Equal(0, double3.Dot(place, heading), 1e-9);
+            var ahead = ground.Sample(Ahead(place, heading, stop.Name == "belt" ? 50_000 : 10_000)).Height;
+            Assert.True(stop.Name switch { "coast" => ahead < 0, "belt" => ahead > ground.Sample(place).Height, _ => ahead > 0 }, $"{stop.Name}: {ahead} m ahead");
+        }
+
+        double3 Ahead(double3 place, double3 heading, double metres)
+        {
+            var at = place + (heading * (metres / ground.Radius));
+            return at / at.Length();
+        }
     }
 
     // --settle and a measuring segment's settle wait for the exposure by the game's clock: adapting (1.5 s time constant)

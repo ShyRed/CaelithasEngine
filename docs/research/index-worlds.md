@@ -6,6 +6,7 @@ Landforms, climate, weather, water and particles on Orbital Bodies. Each note ha
 
 | Write-up | Covers |
 | --- | --- |
+| [coarse-ground.md](coarse-ground.md) | What noise continues a coarse map without a smooth or doubled band, its strength from the map's steepness checked against Earth, the bound on a drawn grid's error |
 | [erosion-and-hydrology.md](erosion-and-hydrology.md) | Stream power at body-map scale (layout only at 10 km), Priority-Flood with a total order, drainage on the cube-sphere, a vector River Network narrower than a cell, lakes and spill points, waterfalls, bake cost, runtime hydrology |
 | [orbit-views.md](orbit-views.md) | The Reference Set of coasts and rivers from orbit: measured reflectances of forest, meadow, desert, snow and sea, haze and glint from 400 km, widths in pixels |
 | [particle-systems.md](particle-systems.md) | GPU particle stages (Thomas 2014, Niagara, Frostbite), closed-form weather particles, rain occlusion, the Gameplay and Visual split, fixed modules under NativeAOT, budgets, what the renderer lacks first |

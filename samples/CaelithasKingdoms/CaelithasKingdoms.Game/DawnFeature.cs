@@ -8,7 +8,7 @@ namespace CaelithasKingdoms.Game;
 
 // The morning's Frame System and its Scripted Run steps. Used before UseRendering(), so the morning moves the camera,
 // the light and Universe Time before the renderer draws the Frame.
-internal sealed partial class DawnFeature(RunSettings run) : Feature
+internal sealed partial class DawnFeature(RunSettings run, BodyOption? body) : Feature
 {
     private const long Minute = 60_000_000;
 
@@ -25,7 +25,7 @@ internal sealed partial class DawnFeature(RunSettings run) : Feature
     protected override void Start(GameContext game)
     {
         run.Apply(game.Settings);
-        Scene = new DawnScene(game, run);
+        Scene = new DawnScene(game, run, body);
         game.Client.Add(Scene);
         _measured = new MeasuredSettings();
         game.Services.Add(_measured);
@@ -40,7 +40,7 @@ internal sealed partial class DawnFeature(RunSettings run) : Feature
         game.ScriptedRun.AddStep("--until", value => new UntilStep(scene, value), example: "moonrise+40m");
         game.ScriptedRun.AddStep("--face", value => new FaceStep(scene, value), example: "255");
         game.ScriptedRun.AddStep("--advance", value => new AdvanceStep(scene, value), example: "150");
-        game.ScriptedRun.AddStep("--stop", value => new StopStep(scene, CameraStop.Parse(value)), example: "edge");
+        game.ScriptedRun.AddStep("--stop", value => new StopStep(scene, CameraStop.Parse(value, isOnBody: body is not null)), example: "edge");
         game.ScriptedRun.AddStep("--descend", value => new DescendStep(scene, DescendSeconds(value)), example: "20");
         game.ScriptedRun.AddStep("--wind", value => new WindStep(scene, WindSpeed(value)), example: "7");
         game.ScriptedRun.AddStep("--turn", value => new TurnStep(scene, TurnDegrees(value)), example: "6");
@@ -54,7 +54,7 @@ internal sealed partial class DawnFeature(RunSettings run) : Feature
 
     // --measure, segmented when --measure-segment, -repeat, -warm-up or -settle came before it (SegmentedMeasure), which
     // then start a new plan for a later --measure.
-    private IScriptedStep Measure(GameContext game, DawnScene scene, string value)
+    private OnceStarted Measure(GameContext game, DawnScene scene, string value)
     {
         _ = ScriptedRun.OutputPath("--measure", MeasureLength.ParseWithPath(value).Path);
         var plan = _plan;
@@ -62,12 +62,12 @@ internal sealed partial class DawnFeature(RunSettings run) : Feature
         if (!plan.IsSet)
         {
             plan.Taken = true;
-            return new MeasureStep(game, scene, value) { WritesFrames = plan.WritesFrames };
+            return new OnceStarted(scene, new MeasureStep(game, scene, value) { WritesFrames = plan.WritesFrames });
         }
 
         var measure = new SegmentedMeasure(game, scene, value, plan);
         _measured!.Add(measure);
-        return measure;
+        return new OnceStarted(scene, measure);
     }
 
     // A step that sets the next --measure's plan while the command line is read. When run it does nothing, or fails the
@@ -128,6 +128,20 @@ internal sealed partial class DawnFeature(RunSettings run) : Feature
     [LoggerMessage(5, LogLevel.Information, "No Graphics Quality chosen: drawing at {Quality} on {Gpu} ({Kind}, {Memory} MiB)")]
     internal static partial void LogAutomaticQuality(ILogger logger, GraphicsQuality quality, string gpu, DeviceKind kind, ulong memory);
 
+    // What a step that needs the morning returns without it: it waits while Play still makes the body of a --body run.
+    private static StepStatus? NotPlaying(DawnScene scene, string flag) => scene switch
+    {
+        { IsActive: true } => null,
+        { IsStarting: true } => StepStatus.Waiting,
+        _ => StepStatus.Failed($"{flag} needs the morning: Play first, as in --press Key/Enter."),
+    };
+
+    // A measurement begins once a --body run's body is made, as the other steps do.
+    private sealed class OnceStarted(DawnScene scene, IScriptedStep step) : IScriptedStep
+    {
+        public StepStatus Advance() => scene is { IsActive: false, IsStarting: true } ? StepStatus.Waiting : step.Advance();
+    }
+
     private sealed class PlannedStep(MeasurePlan plan) : IScriptedStep
     {
         public StepStatus Advance() => plan.Taken
@@ -164,9 +178,9 @@ internal sealed partial class DawnFeature(RunSettings run) : Feature
 
         public StepStatus Advance()
         {
-            if (!scene.IsActive)
+            if (NotPlaying(scene, "--settle") is { } status)
             {
-                return StepStatus.Failed("--settle needs the morning: Play first, as in --press Key/Enter.");
+                return status;
             }
 
             scene.IsHeld = true;
@@ -243,9 +257,9 @@ internal sealed partial class DawnFeature(RunSettings run) : Feature
 
         public StepStatus Advance()
         {
-            if (!_scene.IsActive)
+            if (NotPlaying(_scene, "--face") is { } status)
             {
-                return StepStatus.Failed("--face needs the morning: Play first, as in --press Key/Enter.");
+                return status;
             }
 
             _scene.Face(_azimuth);
@@ -271,9 +285,9 @@ internal sealed partial class DawnFeature(RunSettings run) : Feature
 
         public StepStatus Advance()
         {
-            if (!_scene.IsActive)
+            if (NotPlaying(_scene, "--advance") is { } status)
             {
-                return StepStatus.Failed("--advance needs the morning: Play first, as in --press Key/Enter.");
+                return status;
             }
 
             _scene.Move(_metres);
@@ -319,9 +333,9 @@ internal sealed partial class DawnFeature(RunSettings run) : Feature
     {
         public StepStatus Advance()
         {
-            if (!scene.IsActive)
+            if (NotPlaying(scene, "--stop") is { } status)
             {
-                return StepStatus.Failed("--stop needs the morning: Play first, as in --press Key/Enter.");
+                return status;
             }
 
             scene.GoTo(stop);
@@ -343,9 +357,14 @@ internal sealed partial class DawnFeature(RunSettings run) : Feature
     {
         public StepStatus Advance()
         {
-            if (!scene.IsActive)
+            if (NotPlaying(scene, "--descend") is { } status)
             {
-                return StepStatus.Failed("--descend needs the morning: Play first, as in --press Key/Enter.");
+                return status;
+            }
+
+            if (scene.IsOnBody)
+            {
+                return StepStatus.Failed("--descend goes from the home's orbit stop to its coast: run it without --body.");
             }
 
             scene.Descend(seconds);
@@ -379,11 +398,17 @@ internal sealed partial class DawnFeature(RunSettings run) : Feature
 
         public StepStatus Advance()
         {
-            if (_scene.World is not { } world)
+            if (NotPlaying(_scene, "--until") is { } status)
             {
-                return StepStatus.Failed("--until needs the morning: Play first, as in --press Key/Enter.");
+                return status;
             }
 
+            if (_scene.IsOnBody)
+            {
+                return StepStatus.Failed("--until counts from the moonrise and sunrise of the home's start: run it without --body.");
+            }
+
+            var world = _scene.World!;
             var target = (_sunrise ? world.Plan.Sunrise : world.Plan.Moonrise).Microseconds + _offset;
             return _scene.Now.Microseconds >= target ? StepStatus.Done : StepStatus.Running;
         }

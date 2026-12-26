@@ -50,6 +50,8 @@ internal sealed class SurfaceSelect20Levels(bool terrain) : Benchmark
     {
         public double Radius => SurfaceSelect20Levels.Radius;
 
+        public bool IsForLookingOnly => false;
+
         public HeightRange Bounds(NodeId node)
         {
             var relief = 0.02 * DetailView.Spacing(Radius, node.Level) * SurfaceChunk.Quads;

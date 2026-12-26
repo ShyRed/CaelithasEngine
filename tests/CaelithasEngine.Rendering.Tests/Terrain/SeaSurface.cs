@@ -11,6 +11,8 @@ internal sealed class SeaSurface(ISurface ground, double level, double3 lowest =
 
     public double Radius => ground.Radius;
 
+    public bool IsForLookingOnly => ground.IsForLookingOnly;
+
     public HeightRange Bounds(NodeId node) => ground.Bounds(node);
 
     public double LevelError(int nodeLevel) => ground.LevelError(nodeLevel);

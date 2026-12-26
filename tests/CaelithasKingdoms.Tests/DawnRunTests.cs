@@ -217,6 +217,49 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
         Assert.Equal(0, renderer.Gpu.ValidationErrorCount);
     }
 
+    // The home's sky over a generated body (docs/plans/worlds-sessions-runtime.md, W2c): Play waits until its map is made,
+    // and its orbit and coast stops draw without a validation error. A launch of its own, as --body holds for a whole run.
+    // It needs no forest, so it takes seconds.
+    [Fact]
+    public void A_generated_body_is_drawn_from_orbit_and_from_its_coast()
+    {
+        var pack = Path.Combine(Artifacts(), "packs", "caelithaskingdoms.cpack");
+        Assert.True(File.Exists(pack), $"The ground needs the sample's cooked Pack at {pack}, as the morning does.");
+
+        using var folder = new TemporaryFolder();
+        var orbit = folder.Combine("out", "orbit.png");
+        var coast = folder.Combine("out", "coast.png");
+        string[] args =
+        [
+            "--body", "47",
+            "--expect-focus", "Play", "--press", "Key/Enter",
+            "--stop", "orbit", "--settle", "--screenshot", orbit,
+            "--stop", "coast", "--settle", "--screenshot", coast,
+            "--quit",
+            "--validation", "--timeout", "840",
+        ];
+        var time = new FakeTimeProvider();
+        using var app = KingdomsGame.Build(args, builder =>
+        {
+            builder.Time = time;
+            builder.SettingsStore = new InMemorySettingsStore { Text = Settings };
+            builder.UseRendering(new RenderingOptions { MainWindow = new WindowOptions { Title = "Body", Size = new int2(192, 108) } });
+            builder.UseAssets(new AssetOptions
+            {
+                AssetsDirectory = folder.Combine("assets"),
+                PacksDirectory = Path.GetDirectoryName(pack)!,
+                CacheDirectory = cache.Directory,
+            });
+            builder.Use(new FixedStep(time));
+        });
+
+        Assert.Equal(ExitCode.Passed, (ExitCode)KingdomsGame.Run(app));
+
+        Assert.Equal(0, app.Context.Rendering.Gpu.ValidationErrorCount);
+        Keep(orbit, "body-orbit");
+        Keep(coast, "body-coast");
+    }
+
     // One launch measures two segments in alternating rounds after a warm-up (docs/design/sample-measuring.md):
     // Photoreal, then Anime with fewer parallax steps, each round walking from the same mark after a settle the measurement
     // leaves out.

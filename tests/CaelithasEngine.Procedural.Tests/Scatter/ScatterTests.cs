@@ -1,8 +1,10 @@
 using System.Runtime.InteropServices;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Procedural.Bodies;
 using CaelithasEngine.Procedural.Scatter;
 using CaelithasEngine.Procedural.Terrain;
+using CaelithasEngine.Procedural.Tests.Terrain;
 using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasEngine.Procedural.Tests.Scatter;
@@ -40,6 +42,17 @@ public sealed class ScatterTests
 
     // Patches of 3 × 3 Nodes: inside a face, across a face edge, and around a cube corner, where three faces meet.
     public static TheoryData<string> Patches => ["interior", "edge", "corner"];
+
+    // Everything that is placed reads its ground here, so nothing can stand on ground that finer ground will replace.
+    [Fact]
+    public void Build_GroundForLookingOnly_IsRefused()
+    {
+        var coarse = CoarseSurfaceTests.Make(new BodyRecipe { Seed = 1 });
+
+        var refusal = Assert.Throws<ArgumentException>(() => new ScatterGround().Build(coarse, new NodeId(0, 12, 0, 0)));
+
+        Assert.Contains("for looking only", refusal.Message, StringComparison.Ordinal);
+    }
 
     // PlaceMirror places the GPU layer too, as the renderer does; Place leaves it empty and the CPU layers the same.
     [Theory]

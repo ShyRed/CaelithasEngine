@@ -71,6 +71,8 @@ public sealed class SurfaceLiquidTests
     {
         public double Radius => 1_000_000;
 
+        public bool IsForLookingOnly => false;
+
         public HeightRange Bounds(NodeId node) => new(0, 0);
 
         public SurfaceEstimate Estimate(NodeId node) => new(0, 0.3f, 0);

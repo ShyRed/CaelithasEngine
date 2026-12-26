@@ -65,12 +65,19 @@ public sealed class ScatterGround
 
     /// <summary>Builds the ground around <paramref name="node"/> from <paramref name="surface"/>.</summary>
     /// <exception cref="ArgumentNullException"><paramref name="surface"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="surface"/> is for looking only
+    /// (<see cref="ISurface.IsForLookingOnly"/>).</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="node"/> is at level 0, where a face has no
     /// neighbours of its own size around it.</exception>
     public void Build(ISurface surface, NodeId node)
     {
         ArgumentNullException.ThrowIfNull(surface);
         ArgumentOutOfRangeException.ThrowIfZero(node.Level, nameof(node));
+        if (surface.IsForLookingOnly)
+        {
+            throw new ArgumentException("This ground is for looking only: finer ground will take its place, and what stood on it would float or sink. Place on the body's exact ground.", nameof(surface));
+        }
+
         if (!ReferenceEquals(surface, Surface))
         {
             Array.Clear(_built);

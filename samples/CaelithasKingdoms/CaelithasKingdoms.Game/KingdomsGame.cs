@@ -11,7 +11,7 @@ namespace CaelithasKingdoms.Game;
 public static class KingdomsGame
 {
     /// <summary>Builds the game: its window, the engine's game defaults, the morning Play starts and the main menu, which shows after the splash.</summary>
-    /// <param name="args">The command line, which may hold a Scripted Run and, as <c>--settings Quality=Low</c>, settings for this run alone: they win over the settings file's, which is then never written.</param>
+    /// <param name="args">The command line, which may hold a Scripted Run and, as <c>--settings Quality=Low</c>, settings for this run alone: they win over the settings file's, which is then never written. <c>--body 47</c> shows a generated body of that Seed, for looking only.</param>
     /// <param name="configure">
     /// Runs last before <c>Build()</c>, so it can replace a Feature or the settings file; tests use it for an in-memory
     /// settings store and their own asset folders.
@@ -25,7 +25,7 @@ public static class KingdomsGame
     public static EngineApp Build(string[] args, Action<EngineAppBuilder>? configure = null)
     {
         var run = RunSettings.Parse(args);
-        var dawn = new DawnFeature(run);
+        var dawn = new DawnFeature(run, BodyOption.Parse(args));
         var builder = EngineApp.CreateBuilder(args)
             .SettingsFile(FileSettingsStore.DefaultPath(KingdomsInfo.Title))
             .UseClient(KingdomsActions.OnFoot)

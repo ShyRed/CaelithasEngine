@@ -298,6 +298,8 @@ public sealed class SurfaceChunkSchedulerTests
 
         public double Radius => 1e6;
 
+        public bool IsForLookingOnly => false;
+
         public HeightRange Bounds(NodeId node) => new(0, 0);
 
         public SurfaceEstimate Estimate(NodeId node) => default;
