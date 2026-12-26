@@ -466,6 +466,13 @@ public sealed class TerrainStreamingTests
             Eventually.Until(
                 () =>
                 {
+                    // Every Frame takes a build in. A busy machine ran Frames faster than its threads built what came into view,
+                    // and the step went on for good.
+                    if (pool.Stats is { Queued: > 0, Finished: 0 })
+                    {
+                        return false;
+                    }
+
                     Frame(step.Before, step.After);
                     Assert.True(frame < most, $"The step goes on after 5,000 Frames: {streamer.Stats}");
                     return !streamer.IsChanging;
