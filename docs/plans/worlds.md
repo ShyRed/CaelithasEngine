@@ -1,6 +1,6 @@
 # Worlds: the phase between the Nature foundation and M4
 
-Status: **proposed**, W0a, W0b, W1a, W1b, W1c, W3a, W4a and W5a done · The executable plan of the phase in the [roadmap](../design/roadmap.md#worlds). Design: [planet-runtime.md](../design/planet-runtime.md) and [body-recipes.md](../design/body-recipes.md) (the two principles), [planet-bake.md](../design/planet-bake.md), [climate-and-weather.md](../design/climate-and-weather.md), [water.md](../design/water.md). Research: [index-worlds.md](../research/index-worlds.md). [A] marks proposals and estimates, [calc] computed numbers; none is measured.
+Status: **proposed**, W0a, W0b, W1a, W1b, W1c, W3a, W4a, W4b and W5a done · The executable plan of the phase in the [roadmap](../design/roadmap.md#worlds). Design: [planet-runtime.md](../design/planet-runtime.md) and [body-recipes.md](../design/body-recipes.md) (the two principles), [planet-bake.md](../design/planet-bake.md), [climate-and-weather.md](../design/climate-and-weather.md), [water.md](../design/water.md). Research: [index-worlds.md](../research/index-worlds.md). [A] marks proposals and estimates, [calc] computed numbers; none is measured.
 
 ## Goal
 
@@ -108,7 +108,7 @@ One slice is one session and one pull request, run by the loop of [nature-founda
 | W2h | Per-Node splits, so a river refines only its own Nodes | Universe, Rendering | 3 | W2e | M | – |
 | W3a | Plates (**done**, [results](worlds-results-plates.md)) | Procedural | 4 | W2b | B | Ref, OK |
 | W4a | Climate: a body's air and sea, temperature, seasons (**done**, [results](worlds-results-climate.md)) | Procedural | 4 | W2b | B | – |
-| W4b | Climate: wind and rain | Procedural | 3 | W3a, W4a | B | – |
+| W4b | Climate: wind and rain (**done**, [results](worlds-results-rain.md)) | Procedural | 3 | W3a, W4a | B | – |
 | W5a | Drainage: routing and lakes (**done**, [results](worlds-results-drainage.md)) | Procedural | 4 | W2b | B | – |
 | W5b | Erosion of the whole body, coarse | Procedural | 4 | W1c, W2c, W3a, W4b, W5a | B, C | Ref, OK |
 | W5c | Erosion of a region, fine | Procedural | 4 | W2f, W5b | B, C | OK |

@@ -160,6 +160,7 @@ public sealed class BodyBakesTests : IDisposable
         double?[] means = [null, 153, 393, null, 263];
         double?[] pressures = [null, null, 10, 0, null, 0.3];
         double?[] masses = [null, 1e25, null, 1e21];
+        double?[] rains = [null, null, 0.4, null, 5, null, 0];
         using var four = new Launch(null, BodyBakes.DefaultStages(), 4, shape, coarse);
         for (var k = 0; k <= seeds.Length; k++)
         {
@@ -173,6 +174,7 @@ public sealed class BodyBakesTests : IDisposable
                 MeanTemperature = means[(k + (k / 25)) % means.Length],
                 Pressure = pressures[k % pressures.Length],
                 Mass = masses[k % masses.Length],
+                Rainfall = rains[k % rains.Length],
                 TemperatureContrast = k % 7 == 6 ? 3 : 1,
                 SeasonSwing = k % 6 == 5 ? 3 : 1,
                 Tectonics = tectonics[(k + (k / 8)) % tectonics.Length],
@@ -184,6 +186,11 @@ public sealed class BodyBakesTests : IDisposable
             foreach (var layer in (string[])["temperature", "season-cosine", "season-sine"])
             {
                 Assert.True(body.Coarse!.Layer<float>(layer).Values.IndexOfAnyExceptInRange(-2_000f, 3_000f) < 0, $"{recipe}: {layer} out of all bounds");
+            }
+
+            foreach (var layer in (string[])["rain", "runoff"])
+            {
+                Assert.True(body.Coarse!.Layer<float>(layer).Values.IndexOfAnyExceptInRange(0f, 200f) < 0, $"{recipe}: {layer} out of all bounds");
             }
 
             var (heights, uplift, plates) = (body.Coarse!.Layer<float>("height"), body.Coarse.Layer<float>("uplift"), body.Coarse.Layer<byte>("plate"));
@@ -289,6 +296,11 @@ public sealed class BodyBakesTests : IDisposable
         Assert.InRange(StepOverFaces(height, 0), 0.8, 1.2);
         Assert.True(StepOverFaces(height, 500) > 1.3);
 
+        // Rain on a body without land, where nothing else hides it.
+        var rain = BodyBakes.BakeNow(recipe with { OceanShare = 1 }, Size, scratch).Layer<float>("rain");
+        Assert.InRange(StepOverFaces(rain, 0), 0.8, 1.2);
+        Assert.True(StepOverFaces(rain, 0.2f) > 1.3);
+
         double StepOverFaces(BodyLayer<float> heights, float raised)
         {
             var (over, inside) = (0.0, 0.0);
@@ -312,11 +324,11 @@ public sealed class BodyBakesTests : IDisposable
     }
 
     // What a game gets, on every machine: the shape from afar, and with the coarse map. One hash for the ground, one for its
-    // water and one for its Climate, so a change in one shows that the others stand.
+    // water, one for its temperatures and one for its rain, so a change in one shows that the others stand.
     [Theory]
-    [InlineData(64, "33d0486a2ab4df99182711857d4ecf82", "61a6c94fca5ad924164a90d5172d99d5", "065259f7d11d164aea5d54e3100a1ef7")]
-    [InlineData(256, "3991f0321c7bbf14feba8dbac5d3422b", "c12bf656580d6577523cade3cd0813c2", "3a1155f7328310f599b6689acf3d13a4", Traits = ["Category", "Slow"])]
-    public void Request_OnlyASeed_GivesThePinnedMaps(int size, string ground, string water, string climate)
+    [InlineData(64, "33d0486a2ab4df99182711857d4ecf82", "61a6c94fca5ad924164a90d5172d99d5", "065259f7d11d164aea5d54e3100a1ef7", "81109d5706ef700549825db75e995bbc")]
+    [InlineData(256, "3991f0321c7bbf14feba8dbac5d3422b", "c12bf656580d6577523cade3cd0813c2", "3a1155f7328310f599b6689acf3d13a4", "bb36ab9430331af9a318c1d77f17faea", Traits = ["Category", "Slow"])]
+    public void Request_OnlyASeed_GivesThePinnedMaps(int size, string ground, string water, string climate, string rain)
     {
         using var pool = new GenerationPool();
         using var bakes = new BodyBakes(pool);
@@ -331,8 +343,8 @@ public sealed class BodyBakesTests : IDisposable
 
         Assert.Equal(size, (size == 64 ? body.Shape : body.Coarse)?.Grid.Size);
         Assert.Equal(
-            (ground, water, climate),
-            (Hash("plate", "height", "uplift"), Hash("downstream", "drained", "lake"), Hash("temperature", "season-cosine", "season-sine")));
+            (ground, water, climate, rain),
+            (Hash("plate", "height", "uplift"), Hash("downstream", "drained", "lake"), Hash("temperature", "season-cosine", "season-sine"), Hash("rain", "runoff")));
 
         string Hash(params string[] layers)
         {

@@ -1,6 +1,6 @@
 # Worlds sessions: plates, Climate, drainage and erosion
 
-Status: **proposed**, W3a ([results](worlds-results-plates.md)), W4a ([results](worlds-results-climate.md)) and W5a ([results](worlds-results-drainage.md)) done · Session briefs W3a to W5c, then W3b, of the [Worlds phase](worlds.md). Rules every session follows: [worlds-order.md](worlds-order.md#how-sessions-run).
+Status: **proposed**, W3a ([results](worlds-results-plates.md)), W4a ([results](worlds-results-climate.md)), W4b ([results](worlds-results-rain.md)) and W5a ([results](worlds-results-drainage.md)) done · Session briefs W3a to W5c, then W3b, of the [Worlds phase](worlds.md). Rules every session follows: [worlds-order.md](worlds-order.md#how-sessions-run).
 
 Every slice here adds one stage to the Bake, headless, in `Procedural`, and inherits seven rules:
 
@@ -39,7 +39,7 @@ Order: height, Climate from the uneroded height, erosion, Biomes ([planet-climat
 ### W4b. Wind and rain
 
 - **Goal:** rain falls where wind brings it: wet windward slopes, rain shadows, dry belts near 15 to 35°, wet storm tracks.
-- **Scope:** `Procedural/Climate`: prevailing winds from the rule table by spin; moisture picked up over sea and carried over the 256² grid in a fixed order, lifted by hills; annual rain, evaporation, and the runoff left for rivers; the `Rainfall` parameter. Debug pictures through Preview: temperature, rain, wind. Docs: `climate-and-weather.md`.
+- **Scope:** `Procedural/Climate`: prevailing winds from the rule table by spin; moisture picked up over sea and carried over the 256² grid (without an order of cells, unlike planned), lifted by hills; annual rain, evaporation, and the runoff left for rivers; the `Rainfall` parameter. Debug pictures through Preview: temperature, rain, wind. Docs: `climate-and-weather.md`.
 - **Research first:** the sweep's order across cube-face edges, so no face border shows; an evaporation formula from W4a's fields for W5g's dry basins.
 - **Done when:** on `Temperate`, zonal mean rain has its peak near the equator, lows in the subtropics and a second peak in the middle latitudes; the lee of a test ridge gets less rain than its windward side; mean land runoff lies within a factor of two of the 0.27 m a year behind the research's river widths [A]; no cube edge shows in the picture.
 - **Tests:** the ridge as a fixture; water is conserved: rain plus what stays in the air equals what evaporated; a lower `Rainfall` never adds rain in total.

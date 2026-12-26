@@ -1,0 +1,282 @@
+using Brutal.Numerics;
+using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Core.Maths;
+using CaelithasEngine.Procedural.Bodies;
+using CaelithasEngine.Procedural.Climate;
+using CaelithasEngine.Universe.Systems;
+
+namespace CaelithasEngine.Procedural.Tests.Climate;
+
+/// <summary>
+/// A body's rain: Earth's belts on bodies like Earth, wet slopes and dry lees where the wind says so, no drop made or lost on
+/// the way, what a game asks for, and nothing of the cube.
+/// </summary>
+/// <remarks>Six methods, as wind, transport and Recipe are parts of their own and each breaks in its own way.</remarks>
+public sealed class RainTests
+{
+    private const double Degree = Math.PI / 180;
+
+    // docs/plans/worlds-sessions-bake.md, W4b, "Done when".
+    [Theory]
+    [InlineData(47, 32)]
+    [InlineData(1, 32)]
+    [InlineData(47, 256, Traits = ["Category", "Slow"])]
+    [InlineData(338112, 256, Traits = ["Category", "Slow"])]
+    public void Rain_OnABodyLikeEarth_FallsInEarthsBelts(ulong seed, int size)
+    {
+        var map = BodyBakes.BakeNow(BodyRecipe.Temperate with { Seed = seed }, size, new GenScratch(1 << 20));
+        var (grid, rain, runoff, height) = (map.Grid, map.Layer<float>(RainStage.Rain), map.Layer<float>(RainStage.Runoff), map.Layer<float>("height"));
+        var (sums, areas) = (new double[36], new double[36]);
+        var (left, land) = (0.0, 0.0);
+        for (var cell = 0; cell < grid.Count; cell++)
+        {
+            var band = Math.Min(35, (int)((DetMath.Asin(grid.Direction(cell).Z) / Degree + 90) / 5));
+            sums[band] += rain[cell] * (double)grid.Area(cell);
+            areas[band] += grid.Area(cell);
+            left += height[cell] >= 0 ? runoff[cell] * (double)grid.Area(cell) : 0;
+            land += height[cell] >= 0 ? grid.Area(cell) : 0;
+        }
+
+        var bands = Array.ConvertAll(Enumerable.Range(0, 36).ToArray(), band => sums[band] / areas[band]);
+        var peak = bands.Max();
+        Assert.InRange(Middle(Array.IndexOf(bands, peak)), -13, 13);
+        foreach (var side in (int[])[-1, 1])
+        {
+            var (dry, wet) = (Extreme(side, 15, 40, lowest: true), Extreme(side, 40, 65, lowest: false));
+            Assert.True(dry < 0.45 * peak && wet > 1.15 * dry && wet < 0.8 * peak, $"The {(side < 0 ? "south" : "north")} has {dry:F2} m in its dry belt, {wet:F2} m beyond and {peak:F2} m at the equator.");
+            Assert.True(Extreme(side, 80, 90, lowest: false) < 0.5 * dry, "The poles are not dry.");
+        }
+
+        Assert.InRange(left / land, 0.27 / 2, 0.27 * 2);
+
+        double Extreme(int side, double from, double to, bool lowest)
+        {
+            var some = bands.Where((_, band) => Middle(band) * side > from && Middle(band) * side < to);
+            return lowest ? some.Min() : some.Max();
+        }
+
+        static double Middle(int band) => (band * 5) - 87.5;
+    }
+
+    // Rings of twelve islands round the body, each with hills from north to south: two under the trades, which come from the east,
+    // and two under the westerlies. So many alike leave no large highs between them. The same islands without hills say what
+    // hills do.
+    [Fact]
+    public void Rain_OverHills_FallsOnTheSideTheWindComesFrom()
+    {
+        var (hills, flat) = (Rain(600), Rain(0));
+        foreach (var (latitude, windward) in ((double, int)[])[(13, 1), (-13, 1), (47, -1), (-47, -1)])
+        {
+            var (wet, dry) = (Mean(hills, latitude, windward * 2.5), Mean(hills, latitude, windward * -4));
+            var (before, behind) = (Mean(flat, latitude, windward * 2.5), Mean(flat, latitude, windward * -4));
+            Assert.True(wet > 1.3 * before && dry < 0.8 * behind && wet > 2 * dry, $"At {latitude} degrees {wet:F2} m before the hills and {dry:F2} m behind them; without them {before:F2} and {behind:F2}.");
+        }
+
+        static BodyMap Rain(double height) => RainOver(64, new BodyRecipe(), place =>
+        {
+            var (north, east) = OnIsland(place);
+            return Math.Abs(Math.Abs(Math.Abs(north) - 30) - 17) < 10 && Math.Abs(east) < 6.5 ? 200 + (height * Math.Exp(-east * east / 4)) : -4_000;
+        });
+
+        static double Mean(BodyMap map, double latitude, double degreesEast)
+        {
+            var (sum, count) = (0.0, 0);
+            for (var cell = 0; cell < map.Grid.Count; cell++)
+            {
+                var (north, east) = OnIsland(map.Grid.Direction(cell));
+                if (Math.Abs(north - latitude) < 6 && Math.Abs(east - degreesEast) < 1.5)
+                {
+                    (sum, count) = (sum + map.Layer<float>(RainStage.Rain)[cell], count + 1);
+                }
+            }
+
+            return sum / count;
+        }
+
+        // Degrees of latitude, and as many to the east of the nearest island's middle.
+        static (double North, double East) OnIsland(double3 place)
+        {
+            var (north, east) = Angles(place);
+            return (north, (((east + 375) % 30) - 15) * Math.Cos(north * Degree));
+        }
+    }
+
+    // At 30 degrees the belts stand still: what makes one coast of a continent wet and the other a desert is the air round the
+    // highs at sea.
+    [Fact]
+    public void Rain_OnAContinentAt30Degrees_WetsTheEastCoast()
+    {
+        var map = RainOver(64, new BodyRecipe(), place => Math.Abs(Angles(place).East - 20) < 25 && Math.Abs(place.Z) < 0.8 ? 100 : -4_000);
+        foreach (var side in (int[])[-1, 1])
+        {
+            var (east, west) = (Mean(side, 40, 45), Mean(side, -5, 0));
+            Assert.True(east > 1.6 * west, $"{east:F2} m on the east coast and {west:F2} m on the west coast, at {30 * side} degrees.");
+        }
+
+        double Mean(int side, double from, double to)
+        {
+            var (sum, count) = (0.0, 0);
+            for (var cell = 0; cell < map.Grid.Count; cell++)
+            {
+                var (north, east) = Angles(map.Grid.Direction(cell));
+                if (Math.Abs((north * side) - 30) < 4 && east > from && east < to)
+                {
+                    (sum, count) = (sum + map.Layer<float>(RainStage.Rain)[cell], count + 1);
+                }
+            }
+
+            return sum / count;
+        }
+    }
+
+    // The air holds the same water at a season's start and end, so what rains is what rose into it. And it is settled: twenty
+    // times as strict changes nothing, also where rain differs a thousandfold between places and seasons, or a puddle is all the sea.
+    [Theory]
+    [InlineData("Earth's size", 32)]
+    [InlineData("a small body", 32)]
+    [InlineData("a large body", 32)]
+    [InlineData("a puddle for a sea", 32)]
+    [InlineData("hot summers", 32)]
+    [InlineData("without a star", 32)]
+    [InlineData("Earth's size", 256, Traits = ["Category", "Slow"])]
+    [InlineData("a small body", 256, Traits = ["Category", "Slow"])]
+    [InlineData("a puddle for a sea", 256, Traits = ["Category", "Slow"])]
+    public void Air_InAnySeason_RainsWhatRoseIntoIt(string world, int size)
+    {
+        var temperate = BodyRecipe.Temperate with { Seed = 47 };
+        var recipe = world switch
+        {
+            "a small body" => temperate with { Radius = 560_000, OceanShare = 0.5 },
+            "a large body" => temperate with { Radius = 30_000_000 },
+            "a puddle for a sea" => temperate with { OceanShare = 0.01 },
+            "hot summers" => temperate with { OceanShare = 0.3, MeanTemperature = 360, TemperatureContrast = 2.4, SeasonSwing = 2.6, Orbit = new BodyOrbit { Light = 5_000, Day = 4e6, Tilt = 60 * Degree } },
+            "without a star" => new BodyRecipe { Seed = 47, Orbit = new BodyOrbit { Light = 0 } },
+            _ => temperate,
+        };
+        var (parameters, map) = (RainParameters.Of(recipe, BodyNature.Of(recipe)), BodyBakes.BakeNow(recipe, size, new GenScratch(1 << 20)));
+        var context = new GenContext(new GenScratch(1 << 20));
+        var (sky, settled) = (new RainStage.Sky(parameters, map, context), new RainStage.Sky(parameters, map, context));
+        var (falls, better) = (new float[map.Grid.Count], new float[map.Grid.Count]);
+        var (off, all) = (0.0, 0.0);
+        for (var season = 0; season < Winds.Seasons; season++)
+        {
+            var (rain, evaporation, _) = sky.Solve(season, isWetEverywhere: false, falls);
+            settled.Solve(season, isWetEverywhere: false, better, AirMoisture.Exact / 20);
+            Assert.True(rain > 0 && Math.Abs(evaporation - rain) < (0.002 * rain) + 0.000_02, $"Season {season}: {rain} m rain and {evaporation} m rise.");
+            off += falls.Zip(better, (one, other) => (double)Math.Abs(one - other)).Sum();
+            all += better.Sum(value => (double)value);
+        }
+
+        Assert.True(off < 0.005 * all, $"Off by {off / all:P1}.");
+
+        // Earth's wettest places have some 12 m a year. Slopes are far steeper on a small body, as mountains are as high there.
+        Assert.True(world == "hot summers" || map.Layer<float>(RainStage.Rain).Values.ToArray().Max() < 18, "A cell drowns.");
+    }
+
+    // What mixes over the sides and corners of the cube's skewed cells mixes as over a sphere: a wave of degree 3 fades to the
+    // share that theory gives, everywhere, at the cube's corners too.
+    [Fact]
+    public void Mixing_OfAWave_IsTheSpheres()
+    {
+        const double Fades = 1 / (0.14 * 0.14);
+        var (grid, context) = (BodyGrid.Whole(32), new GenContext(new GenScratch(1 << 20)));
+        var air = new AirMoisture(grid, context);
+        var (weights, neighbours) = (AirMoisture.MixingWeights(grid, air.Neighbours, context), air.Neighbours);
+        var wave = Array.ConvertAll(Enumerable.Range(0, grid.Count).ToArray(), cell => Wave(grid.Direction(cell)));
+        var (now, next) = ((double[])wave.Clone(), new double[grid.Count]);
+        for (var round = 0; round < 300; round++)
+        {
+            for (var cell = 0; cell < grid.Count; cell++)
+            {
+                var (sum, all) = (0.0, 0.0);
+                for (var k = 8 * cell; k < (8 * cell) + 8; k++)
+                {
+                    Assert.True(weights.Span[k] >= 0);
+                    (sum, all) = (sum + (weights.Span[k] * now[neighbours.Span[k]]), all + weights.Span[k]);
+                }
+
+                next[cell] = (sum + ((Fades + 12) * wave[cell] * air.Areas.Span[cell])) / (all + (Fades * air.Areas.Span[cell]));
+            }
+
+            (now, next) = (next, now);
+        }
+
+        var worst = Enumerable.Range(0, grid.Count).Max(cell => Math.Abs(now[cell] - wave[cell]));
+        Assert.True(worst < 0.01 * wave.Max(), $"Off by up to {worst / wave.Max():P1} of the wave's height.");
+
+        // x (5 z² − 1), turned so that no axis of the cube is its own.
+        static double Wave(double3 place)
+        {
+            var (x, z) = (double3.Dot(place, new double3(0.6, 0.64, -0.48)), double3.Dot(place, new double3(0, 0.6, 0.8)));
+            return x * ((5 * z * z) - 1);
+        }
+    }
+
+    // What a game sets is what falls, whatever the body has by itself, and a report names what is odd about it.
+    [Fact]
+    public void Rainfall_AskedFor_IsMet_AndReported()
+    {
+        BodyRecipe[] worlds = [BodyRecipe.Temperate, BodyRecipe.Desert, BodyRecipe.Frozen, new() { OceanShare = 0.04 }, new() { OceanShare = 0, Orbit = new BodyOrbit { Light = 0 } }, new() { Mass = 1e300 }];
+        foreach (var world in worlds)
+        {
+            var recipe = world with { Seed = 47 };
+            var before = BodyBakes.BakeNow(recipe with { Rainfall = 0 }, 16, new GenScratch(1 << 20));
+            var (free, last) = (Means(recipe), (Rain: 0.0, Runoff: 0.0));
+            foreach (var asked in (double[])[0.1, 5])
+            {
+                var means = Means(recipe with { Rainfall = asked });
+                Assert.Equal(asked, means.Rain, 0.001);
+                Assert.True(means.Runoff >= last.Runoff, $"{recipe}: {asked} m of rain leave {means.Runoff} m, less leave {last.Runoff} m.");
+                last = means;
+            }
+
+            Assert.Equal(1.5 * free.Rain, Means(recipe with { RainFactor = 1.5 }).Rain, 0.001);
+            Assert.Equal(0, Means(recipe with { RainFactor = 0 }).Rain);
+            Assert.True(recipe.OceanShare == 0 == (free.Rain == 0), $"{recipe}: {free}");
+
+            (double Rain, double Runoff) Means(in BodyRecipe changed)
+            {
+                var map = Run(new RainStage(), before, changed);
+                var (rain, runoff) = (map.Layer<float>(RainStage.Rain), map.Layer<float>(RainStage.Runoff));
+                var (fallen, left, all) = (0.0, 0.0, 0L);
+                for (var cell = 0; cell < map.Grid.Count; cell++)
+                {
+                    Assert.True(runoff[cell] >= 0 && runoff[cell] <= rain[cell] && float.IsFinite(rain[cell]));
+                    fallen += rain[cell] * (double)map.Grid.Area(cell);
+                    left += runoff[cell] * (double)map.Grid.Area(cell);
+                    all += map.Grid.Area(cell);
+                }
+
+                return (fallen / all, left / all);
+            }
+        }
+
+        // Never without air. What is odd is named, and only what can't be is Unmet.
+        var airless = new BodyRecipe { Pressure = 0, OceanShare = 0.5, Rainfall = 1 };
+        Assert.Equal(0, new BodyClimate(BodyBakes.BakeNow(airless, 16, new GenScratch(1 << 20)), airless).RainAt(new double3(1, 0, 0)));
+        Assert.Equal(CheckOutcome.Unmet, airless.Check().Checks[3].Outcome);
+        Assert.Equal(new BodyCheck(BodyConstraint.Rain, CheckOutcome.BrokenByPin, BodyPin.Rainfall), (BodyRecipe.Desert with { Rainfall = 0.5 }).Check().Checks[3]);
+        Assert.Equal(new BodyCheck(BodyConstraint.Rain, CheckOutcome.BrokenByPin, BodyPin.Rainfall), (BodyRecipe.Temperate with { Rainfall = 5 }).Check().Checks[3]);
+        Assert.Equal(CheckOutcome.Held, (BodyRecipe.Temperate with { Rainfall = 1.5 }).Check().Checks[3].Outcome);
+
+        // A warm lake loses a metre or two a year, more in low country, and ice none.
+        var climate = new BodyClimate(BodyBakes.BakeNow(BodyRecipe.Temperate, 16, new GenScratch(1 << 20)), BodyRecipe.Temperate);
+        Assert.InRange(climate.EvaporationAt(new double3(1, 0, 0), 0), 1.2, 2);
+        Assert.True(climate.EvaporationAt(new double3(1, 0, 0), 2_000) < climate.EvaporationAt(new double3(1, 0, 0), 0) - 0.5);
+        Assert.Equal(0, climate.EvaporationAt(new double3(0, 0, 1), 3_000));
+        Assert.InRange(climate.RunoffAt(new double3(1, 0, 0)), 0.2, climate.RainAt(new double3(1, 0, 0)) - 0.5);
+    }
+
+    // The Climate over ground of our own.
+    private static BodyMap RainOver(int size, BodyRecipe recipe, Func<double3, double> ground)
+    {
+        var grid = BodyGrid.Whole(size);
+        var map = new BodyMap(grid, [new BodyLayer<float>("height", Array.ConvertAll(Enumerable.Range(0, grid.Count).ToArray(), cell => (float)ground(grid.Direction(cell))))]);
+        return Run(new RainStage(), Run(new ClimateStage(), map, recipe), recipe);
+    }
+
+    private static BodyMap Run(BodyStage stage, BodyMap before, in BodyRecipe recipe) => before.Overlay(new BodyStageGenerator(stage).Generate(
+        new BodyStageRecipe { Work = stage.For(new BodyInput(recipe)), Size = before.Grid.Size, BeforeKey = 0, CoarserKey = 0, Before = before }, new GenContext(new GenScratch(1 << 20))));
+
+    private static (double North, double East) Angles(double3 place) => (Math.Asin(place.Z) / Degree, Math.Atan2(place.Y, place.X) / Degree);
+}

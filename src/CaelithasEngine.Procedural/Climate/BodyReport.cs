@@ -37,6 +37,10 @@ public enum BodyConstraint : byte
     /// <summary>The Climate can describe the body by latitude and one wave a year: its sky turns many times a year, and
     /// neither its tilt nor its orbit's eccentricity is so large that a year has more than one summer.</summary>
     ClimateModel,
+
+    /// <summary>The <see cref="BodyRecipe.Rainfall"/> asked for can fall: there is air for it, some sea, and light enough to
+    /// lift so much water. A small sea is enough, though its body has little rain by itself.</summary>
+    Rain,
 }
 
 /// <summary>The values of a <see cref="BodyRecipe"/> a check can name.</summary>
@@ -53,6 +57,9 @@ public enum BodyPin : byte
 
     /// <summary><see cref="BodyRecipe.OceanShare"/>.</summary>
     OceanShare,
+
+    /// <summary><see cref="BodyRecipe.Rainfall"/>.</summary>
+    Rainfall,
 }
 
 /// <summary>One check's result. None stops a Bake: a body is what was asked for, as far as it can be.</summary>
@@ -100,11 +107,14 @@ public sealed class BodyReport
         var orbit = nature.Orbit;
         var tilt = Math.Min(orbit.Tilt, Math.PI - orbit.Tilt) * 180 / Math.PI;
         var isModelled = orbit.DayOfYear < 0.1 && orbit.Eccentricity <= 0.3 && tilt <= 60;
+        var rain = (recipe.Rainfall ?? 0) * recipe.RainFactor;
+        var hasAir = nature.Pressure >= BodyNature.TriplePoint;
         _checks =
         [
             Result(BodyConstraint.MeanTemperature, Math.Abs(MeanTemperature - derived) <= 15, BodyPin.MeanTemperature),
             Result(BodyConstraint.Sea, hasSea, recipe.OceanShare.HasValue ? BodyPin.OceanShare : recipe.MeanTemperature.HasValue ? BodyPin.MeanTemperature : recipe.Pressure.HasValue ? BodyPin.Pressure : BodyPin.None),
             new(BodyConstraint.ClimateModel, isModelled ? CheckOutcome.Held : CheckOutcome.Unmet, BodyPin.None),
+            Result(BodyConstraint.Rain, rain == 0 || (hasAir && OceanShare > 0 && rain <= RainParameters.MostUnder(RainParameters.LightOf(nature))), hasAir ? BodyPin.Rainfall : BodyPin.None),
         ];
 
         static BodyCheck Result(BodyConstraint kind, bool holds, BodyPin pin) =>

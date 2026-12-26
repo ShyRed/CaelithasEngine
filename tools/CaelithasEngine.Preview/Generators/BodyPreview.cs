@@ -35,6 +35,8 @@ internal sealed record BodyFile(
     double? MeanTemperature = null,
     double? TemperatureContrast = null,
     double? SeasonSwing = null,
+    double? Rainfall = null,
+    double? RainFactor = null,
     double? Light = null,
     double? Tilt = null,
     double? Eccentricity = null,
@@ -47,7 +49,8 @@ internal sealed record BodyFile(
 /// the colours of an atlas with shaded hills, <c>plate</c> each plate in a colour of its own, lighter on land, with white
 /// borders, <c>uplift</c> what the belts raised, on a grey map, and <c>water</c> the heights with lakes and with rivers, wider
 /// the more land they drain. <c>temperature</c> is the yearly mean on the ground and <c>season</c> how far summer lies above it,
-/// each with the coasts.
+/// each with the coasts. <c>rain</c> is the year's rain and snow and <c>runoff</c> what rivers get of it, both with arrows for the
+/// year's mean wind, longer the stronger it is.
 /// </summary>
 internal sealed class BodyPreview : PreviewGenerator<BodyFile>
 {
@@ -66,6 +69,15 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
     // Kelvin above the mean.
     private static readonly (float Height, Rgba Colour)[] Swing =
         [(0, new(28, 30, 62)), (5, new(48, 84, 130)), (10, new(60, 140, 140)), (20, new(150, 196, 110)), (30, new(246, 214, 92)), (45, new(250, 250, 220))];
+
+    // Metres of water a year, sand to blue as rain maps have it.
+    private static readonly (float Height, Rgba Colour)[] Wetness =
+    [
+        (0, new(236, 220, 180)), (0.1f, new(226, 196, 130)), (0.25f, new(214, 206, 120)), (0.5f, new(150, 196, 110)), (1, new(60, 160, 120)), (1.5f, new(30, 120, 170)),
+        (2.2f, new(30, 60, 150)), (4, new(60, 10, 90)), (8, new(220, 40, 160)), (16, new(255, 220, 250)),
+    ];
+
+    private static readonly Rgba ArrowColour = new(20, 20, 26);
 
     // Metres, and the colour there: an atlas's.
     private static readonly (float Height, Rgba Colour)[] Atlas =
@@ -89,7 +101,7 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
     // The Bake is Gameplay Output: its picture must match exactly.
     public override bool ExactPictures => true;
 
-    public override string Summary => """a generated body's map: {"layer": "height" | "plate" | "uplift" | "water" | "temperature" | "season", "width": 512, "size": 64 | 256, "oceanShare": 0.7, "plates": 24, "drift": 0.8, ...} (any number of a BodyRecipe and its Tectonics; "noPlates": true for noise alone; "world": "temperate" | "desert" | "ocean" | "frozen" to start from; "light", "tilt", "eccentricity", "midsummer", "day", "year" for an orbit)""";
+    public override string Summary => """a generated body's map: {"layer": "height" | "plate" | "uplift" | "water" | "temperature" | "season" | "rain" | "runoff", "width": 512, "size": 64 | 256, "oceanShare": 0.7, "plates": 24, "drift": 0.8, ...} (any number of a BodyRecipe and its Tectonics; "noPlates": true for noise alone; "world": "temperate" | "desert" | "ocean" | "frozen" to start from; "light", "tilt", "eccentricity", "midsummer", "day", "year" for an orbit)""";
 
     protected override JsonTypeInfo<BodyFile> FileType => File;
 
@@ -105,9 +117,9 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
             throw new RecipeException($"A body map has 64 or 256 cells along a cube face's edge, not {file.Size}.");
         }
 
-        if (file.Layer is not (HeightStage.Layer or HeightStage.Uplift or PlateStage.Layer or Water or ClimateStage.Temperature or Season))
+        if (file.Layer is not (HeightStage.Layer or HeightStage.Uplift or PlateStage.Layer or Water or ClimateStage.Temperature or Season or RainStage.Rain or RainStage.Runoff))
         {
-            throw new RecipeException($"A body map shows the layer 'height', 'plate', 'uplift', 'water', 'temperature' or 'season', not '{file.Layer}'.");
+            throw new RecipeException($"A body map shows the layer 'height', 'plate', 'uplift', 'water', 'temperature', 'season', 'rain' or 'runoff', not '{file.Layer}'.");
         }
 
         if (file.World is not (null or "temperate" or "desert" or "ocean" or "frozen"))
@@ -155,15 +167,18 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
         {
             var map = BodyBakes.BakeNow(For(seed), file.Size, scratch);
             var climate = new BodyClimate(map, For(seed));
-            var image = Draw(map, climate);
+            var image = Draw(map, climate, WindInput.Of(For(seed), BodyNature.Of(For(seed))), new GenContext(scratch));
+            var (rain, runoff) = (map.Layer<float>(RainStage.Rain), map.Layer<float>(RainStage.Runoff));
             var height = map.Layer<float>(HeightStage.Layer).Values;
             var (land, all, low, high) = (0L, 0L, float.MaxValue, float.MinValue);
-            var warmth = 0.0;
+            var (warmth, fallen, left) = (0.0, 0.0, 0.0);
             for (var cell = 0; cell < height.Length; cell++)
             {
                 var area = map.Grid.Area(cell);
                 all += area;
                 land += height[cell] >= 0 ? area : 0;
+                fallen += rain[cell] * (double)area;
+                left += height[cell] >= 0 ? runoff[cell] * (double)area : 0;
                 warmth += climate.MeanAt(map.Grid.Direction(cell), Math.Max(0, height[cell])) * area;
                 (low, high) = (Math.Min(low, height[cell]), Math.Max(high, height[cell]));
             }
@@ -172,7 +187,7 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
             {
                 Image = image,
                 Hash = ContentHash.Of(image),
-                Metrics = [new("landPercent", Math.Round(land * 100.0 / all, 2)), new("highest", Math.Round(high)), new("lowest", Math.Round(low)), new("meanCelsius", Math.Round((warmth / all) - 273.15, 2))],
+                Metrics = [new("landPercent", Math.Round(land * 100.0 / all, 2)), new("highest", Math.Round(high)), new("lowest", Math.Round(low)), new("meanCelsius", Math.Round((warmth / all) - 273.15, 2)), new("meanRain", Math.Round(fallen / all, 3)), new("landRunoff", Math.Round(left / Math.Max(1, land), 3))],
             };
         }
 
@@ -199,6 +214,8 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
                 MeanTemperature = file.MeanTemperature ?? recipe.MeanTemperature,
                 TemperatureContrast = file.TemperatureContrast ?? recipe.TemperatureContrast,
                 SeasonSwing = file.SeasonSwing ?? recipe.SeasonSwing,
+                Rainfall = file.Rainfall ?? recipe.Rainfall,
+                RainFactor = file.RainFactor ?? recipe.RainFactor,
                 Orbit = !hasOrbit ? null : earth with
                 {
                     Light = file.Light ?? earth.Light,
@@ -222,7 +239,7 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
             };
         }
 
-        private RgbaImage Draw(BodyMap map, BodyClimate climate)
+        private RgbaImage Draw(BodyMap map, BodyClimate climate, WindInput wind, GenContext context)
         {
             var (width, lines) = (file.Width, file.Width / 2);
             var image = new RgbaImage(width, lines);
@@ -232,6 +249,7 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
             var plates = map.Layer<byte>(PlateStage.Layer);
             var lakes = map.Layer<int>(DrainageStage.Lake);
             var heights = map.Layer<float>(HeightStage.Layer);
+            var water = file.Layer is RainStage.Rain or RainStage.Runoff ? new BodyField(map, file.Layer) : null;
             for (var y = 0; y < lines; y++)
             {
                 var up = 1 - (2 * (y + 0.5) / lines);
@@ -262,6 +280,7 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
                         Water when lakes[cell] >= 0 => LakeColour,
                         ClimateStage.Temperature => Outlined(Ramp(Warmth, climate.MeanAt(place, Math.Max(0, metres)) - 273.15), IsCoast(map.Grid, heights, cell)),
                         Season => Outlined(Ramp(Swing, climate.SwingAt(place)), IsCoast(map.Grid, heights, cell)),
+                        RainStage.Rain or RainStage.Runoff => Outlined(Ramp(Wetness, water!.Sample(place, out _)), IsCoast(map.Grid, heights, cell)),
                         Water => Lit(Ramp(Atlas, metres), light),
                         HeightStage.Uplift => Lit(Ramp(Raised, uplift[cell]), metres < 0 ? 0.6 * light : light),
                         _ => IsBorder(map.Grid, plates, cell) ? new Rgba(255, 255, 255) : Lit(OfPlate(plates[cell]), metres < 0 ? 0.55 * light : light),
@@ -272,6 +291,10 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
             if (file.Layer == Water)
             {
                 DrawRivers(map, image);
+            }
+            else if (water is not null)
+            {
+                DrawWind(new Winds(wind, map, context), image);
             }
 
             return image;
@@ -296,14 +319,55 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
                         // Not across the map's rim, where the way goes on at the other end.
                         if (Math.Abs(toX - x) < image.Width / 4)
                         {
-                            DrawLine(image, x, y, toX, toY, width * image.Width / 2400.0);
+                            DrawLine(image, x, y, toX, toY, width * image.Width / 2400.0, RiverColour);
                         }
                     }
                 }
             }
         }
 
-        private static void DrawLine(RgbaImage image, double x, double y, double toX, double toY, double width)
+        // An arrow every five degrees or so, for the mean of the year's winds there.
+        private static void DrawWind(Winds winds, RgbaImage image)
+        {
+            const int Rows = 34;
+            var belts = Array.ConvertAll(Enumerable.Range(0, Winds.Seasons).ToArray(), winds.Belts);
+            for (var row = 1; row < Rows - 1; row++)
+            {
+                var latitude = (((row + 0.5) / Rows) - 0.5) * Math.PI;
+                var (z, across) = (DetMath.Sin(latitude), DetMath.Cos(latitude));
+                var columns = (int)(1.6 * Rows * across);
+                for (var column = 0; column < columns; column++)
+                {
+                    var longitude = ((((column + (row % 2 * 0.5) + 0.25) / columns) * 2) - 1) * Math.PI;
+                    var (cos, sin) = (DetMath.Cos(longitude), DetMath.Sin(longitude));
+                    var place = new double3(across * cos, across * sin, z);
+                    var (east, north) = (0.0, 0.0);
+                    foreach (var season in belts)
+                    {
+                        var (eastward, northward) = winds.At(season, place);
+                        (east, north) = (east + (eastward / belts.Length), north + (northward / belts.Length));
+                    }
+
+                    // 10 m/s are 0.1 of a radian long.
+                    var way = new double3((-sin * east) - (z * cos * north), (cos * east) - (z * sin * north), across * north) * 0.005;
+                    var (from, to) = (place - way, place + way);
+                    var (x, y) = OnMap(from * (1 / Math.Sqrt(double3.Dot(from, from))), image);
+                    var (toX, toY) = OnMap(to * (1 / Math.Sqrt(double3.Dot(to, to))), image);
+                    var (right, down) = (toX - x, toY - y);
+                    if (Math.Abs(right) > image.Width / 4)
+                    {
+                        continue;
+                    }
+
+                    var width = image.Width / 1100.0;
+                    DrawLine(image, x, y, toX, toY, width, ArrowColour);
+                    DrawLine(image, toX, toY, toX - (0.35 * right) + (0.2 * down), toY - (0.35 * down) - (0.2 * right), width, ArrowColour);
+                    DrawLine(image, toX, toY, toX - (0.35 * right) - (0.2 * down), toY - (0.35 * down) + (0.2 * right), width, ArrowColour);
+                }
+            }
+        }
+
+        private static void DrawLine(RgbaImage image, double x, double y, double toX, double toY, double width, Rgba colour)
         {
             var steps = (int)Math.Ceiling(2 * Math.Max(Math.Abs(toX - x), Math.Abs(toY - y))) + 1;
             var reach = (int)Math.Ceiling(width / 2);
@@ -318,7 +382,7 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
                         var isNear = (right * right) + (down * down) <= Math.Max(0.5, width * width / 4);
                         if (isNear && column >= 0 && column < image.Width && row >= 0 && row < image.Height)
                         {
-                            image.Set(column, row, RiverColour);
+                            image.Set(column, row, colour);
                         }
                     }
                 }
