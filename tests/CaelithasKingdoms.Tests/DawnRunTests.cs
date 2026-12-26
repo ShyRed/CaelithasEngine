@@ -234,7 +234,7 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
         var coast = folder.Combine("out", "coast.png");
         string[] args =
         [
-            "--body", "47:trial",
+            "--body", "47:fresh",
             "--expect-focus", "Play", "--press", "Key/Enter",
             "--stop", "orbit", "--settle", "--screenshot", orbit,
             "--press", "Key/Escape", "--expect-focus", "Resume", "--press", "Key/Down", "--press", "Key/Down",

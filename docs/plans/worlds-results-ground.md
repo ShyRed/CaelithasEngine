@@ -10,7 +10,7 @@ What the slices that shape and change the ground built and measured. The plan: [
 
 **Built, second part:** the terrain follows the steps ([terrain-change.md](../design/terrain-change.md)), and the sample's `--body` runs ask for the ground around the player. All of it changes from one Frame to the next, once every Node in use has been built again.
 
-**To look at it before there is erosion,** `--body 47:trial` puts a stand-in on the regions. It changes land by about as much as the spike W0b measured: 14 to 21 m in the middle, up to 318 to 501 m for 95% of the places, with a tail cut off at 2.5 km. It is no erosion and looks like none.
+**To look at it before there was erosion,** a stand-in on the regions changed land by about as much as the spike W0b measured: 14 to 21 m in the middle, up to 318 to 501 m for 95% of the places, with a tail cut off at 2.5 km. It went with W5c.
 
 **On the GPU,** in a scene of hills and a shallow sea of 256 × 144 pixels: while some Nodes are built again, the picture is on average 0.001 of 255 steps from the one before; afterwards 0.000 from that of a terrain made from the new ground. The two grounds are 16 apart.
 
@@ -27,13 +27,13 @@ What the slices that shape and change the ground built and measured. The plan: [
 
 So a descent that is asked for in time keeps the 2 pixels for the ground itself. Ground that comes late needs the fade.
 
-**The coast moves more, and it is what one sees from space.** With a first stand-in that let low land sink under the sea, a tenth of the coast seen from `orbit` moved by more than 35 pixels. Water wears land down to the sea and no farther, so the stand-in now keeps every cell of land as land. Then half of the coast stays where it is and 90% within 4 pixels, but single bays and ponds change by up to 59, as noise dips under the sea in low land. W5c has to hold the coast at least as well; asking from farther out (W2f) makes the rest smaller.
+**The coast moves more, and it is what one sees from space.** With a first stand-in that let low land sink under the sea, a tenth of the coast seen from `orbit` moved by more than 35 pixels. Water wears land down to the sea and no farther, so the stand-in now keeps every cell of land as land. Then half of the coast stays where it is and 90% within 4 pixels, but single bays and ponds change by up to 59, as noise dips under the sea in low land. [W5c](worlds-results-region-erosion.md) leaves the coast where it is.
 
 **Built, third part, the fade:** once every Node in use holds both grounds, all go from the old to the new over 2 s, heights, normals and colours by one weight, and whoever stands there rides along ([terrain-change.md](../design/terrain-change.md)). The worst case above, 126 px, then takes 2 s instead of one Frame. The snow line doesn't climb the slope: grass turns to snow where it stands.
 
 **The same scene on the GPU:** half way, the picture is on average 0.70 of 255 steps from that of a hill half as high, 15.1 and 10.9 from those before and after. The motion the pre-pass writes is within 1.3% of a value worked out by hand, and 0 once the fade is over.
 
-**It nearly missed 30 fps.** The first version redrew every cached shadow cascade in every Frame: 42 ms at p95 on an integrated GPU at Low. Now they take turns, one a Frame, and a real fade takes 30.8 ms at p95 ([measured](../design/terrain-change.md#what-it-costs)).
+**It nearly missed 30 fps.** The first version redrew every cached shadow cascade in every Frame: 42 ms at p95 on an integrated GPU at Low. Now they take turns, one a Frame, and a real fade takes 30.3 ms at p95 for somebody who stands, 34.7 while turning ([measured](../design/terrain-change.md#what-it-costs)).
 
 **What the clips showed:** on flat land the fade was worse than no fade. The ground rose by 4 m with the eye on it, its textures slid past underneath, and TAA smeared them. They stay on the ground now ([terrain-change.md](../design/terrain-change.md#what-the-weight-moves)).
 

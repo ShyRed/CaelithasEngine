@@ -41,7 +41,7 @@ public sealed partial class BodyRegions : IDisposable
     /// <summary>The version of everything about exact ground that no stage holds: coarse ground under the changes, how
     /// regions are cut and how they are mixed. A server and its clients must have the same.</summary>
     /// <remarks>Bump it with any change to those: it is in every solve's key, and every saved place depends on it.</remarks>
-    public const int Version = 3;
+    public const int Version = 4;
 
     // Between a body's Bake and placements: a landing goes before another body's map, whatever priorities a game gives.
     private const GenerationBand Band = (GenerationBand)180;
@@ -73,7 +73,7 @@ public sealed partial class BodyRegions : IDisposable
         _scheduler = new GenerationScheduler(new GenerationOptions { Band = Band, Team = true }, Cache, Time, logger, pool);
 
         // Reading a solve and mixing take some milliseconds and mustn't queue behind runs of seconds, so they may take the
-        // threads kept for ground. Laying out a body's noise and a step of its drawn ground take some tens and may not.
+        // threads kept for ground. Laying out a body takes some hundreds and a step of its drawn ground some tens, and they may not.
         Short = pool.AddLane(GenerationBand.Ground);
         Layouts = pool.AddLane(GenerationBand.Bodies);
         Solves = _scheduler.Add(new RegionSolveGenerator(logger), new Sink(this), BodyMap.Codec);
@@ -83,10 +83,6 @@ public sealed partial class BodyRegions : IDisposable
     /// <see cref="BodyGround.TryStep"/> follow what is made. A Dedicated Server leaves it off.</summary>
     /// <remarks>It keeps the solves of the regions a body holds and of their neighbours, 0.2 MB each.</remarks>
     public bool IsDrawn { get; init; }
-
-    /// <summary>For trials of how ground changes, until regions have erosion: a stand-in moves heights by as much as erosion
-    /// will. It isn't erosion and looks like none. Never offer it in a game's settings; it goes when erosion comes.</summary>
-    public bool HasErosionStandIn { get; init; }
 
     internal AssetCache? Cache { get; }
 
@@ -108,7 +104,7 @@ public sealed partial class BodyRegions : IDisposable
     internal int Kept { get; init; } = 64;
 
     /// <summary>Every stage of a solve, in order.</summary>
-    internal static RegionStage[] DefaultStages() => [new RegionHeightStage()];
+    internal static RegionStage[] DefaultStages() => [new RegionHeightStage(), new RegionErosionStage()];
 
     /// <summary>The exact ground of a body, empty at first: ask for Nodes with <see cref="BodyGround.Want"/>. The same object
     /// for the same body.</summary>
@@ -144,8 +140,7 @@ public sealed partial class BodyRegions : IDisposable
     private BodyGround New(in BodyRecipe recipe, BodyMap coarse, UInt128 key)
     {
         var input = new BodyInput(recipe);
-        RegionStage[] stages = HasErosionStandIn ? [.. _stages, new ErosionStandIn()] : _stages;
-        var ground = new BodyGround(this, recipe, coarse, key, Array.ConvertAll(stages, stage => stage.For(input)));
+        var ground = new BodyGround(this, recipe, coarse, key, Array.ConvertAll(_stages, stage => stage.For(input)));
         _grounds.Add(ground);
         return ground;
     }
@@ -213,6 +208,9 @@ public sealed partial class BodyRegions : IDisposable
 
     [LoggerMessage(1, LogLevel.Error, "A body's coarse map can't give exact ground: none of the body's ground will be made")]
     internal static partial void LogLayoutFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(4, LogLevel.Error, "A body's coarse map can't give its regions rivers and ridges: all of them get plain ground, on every machine")]
+    internal static partial void LogNoErosion(ILogger logger, Exception exception);
 
     [LoggerMessage(3, LogLevel.Error, "The next step of a body's drawn ground can't be made: it stays as it is drawn now until other ground is made")]
     internal static partial void LogStepFailed(ILogger logger, Exception exception);

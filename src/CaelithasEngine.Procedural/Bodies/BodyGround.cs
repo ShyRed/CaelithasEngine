@@ -76,7 +76,7 @@ public sealed class BodyGround : IExactGround
     public int CoarsestLevel => Cut.NodeOf(0).Level;
 
     /// <summary>The ground to draw now: all of the body, coarse where nothing better is made yet. Null until a worker has laid
-    /// it out, which takes some tens of milliseconds, where <see cref="BodyRegions.IsDrawn"/> is off, and once the ground is
+    /// it out, which takes some tenths of a second, where <see cref="BodyRegions.IsDrawn"/> is off, and once the ground is
     /// forgotten.</summary>
     /// <remarks>For looking only. It is what the last step of <see cref="TryStep"/> leads to.</remarks>
     public ISurface? Drawn => _drawn;
@@ -91,6 +91,10 @@ public sealed class BodyGround : IExactGround
 
     /// <summary>What the coarse map gives to all ground; null until a worker has laid it out.</summary>
     internal MapShape? Shape { get; private set; }
+
+    /// <summary>What the coarse map says of the erosion of regions; null before <see cref="Shape"/> is there and for a map made
+    /// without erosion.</summary>
+    internal CoarseWear? Wear { get; private set; }
 
     /// <summary>Solves held for mixing just now, for tests and reports; those kept for drawing aren't counted.</summary>
     internal int SolvesHeld
@@ -365,17 +369,23 @@ public sealed class BodyGround : IExactGround
             return;
         }
 
-        // Those its ground holds already are needed again to mix it anew.
+        // Those its ground holds already are needed again to mix it anew. The most urgent is asked for first, as a thread that waits
+        // for work takes the first it sees.
         var there = 0;
-        for (var k = 0; k < region.Needs.Length; k++)
+        for (var left = open | region.Mixed; left != 0;)
         {
-            var bit = 1 << k;
-            if (((open | region.Mixed) & bit) == 0)
+            var (k, urgent) = (-1, float.NegativeInfinity);
+            for (var other = 0; other < region.Needs.Length; other++)
             {
-                continue;
+                if ((left & (1 << other)) != 0 && UrgencyOf(other) is var urgency && (k < 0 || urgency > urgent))
+                {
+                    (k, urgent) = (other, urgency);
+                }
             }
 
-            var solve = Need(region.Needs[k], (open & bit) != 0 ? PriorityOf(region.Wants[k]) : highest);
+            var bit = 1 << k;
+            left &= ~bit;
+            var solve = Need(region.Needs[k], urgent);
             there |= solve.State == SolveState.There ? bit : 0;
             if (solve.State == SolveState.Failed && (region.Mixed & bit) != 0)
             {
@@ -396,6 +406,8 @@ public sealed class BodyGround : IExactGround
             region.Mixing = new MixWork(this, region, maps, there);
             region.Mixing.Request = _regions.Short.Enqueue(region.Mixing, 0);
         }
+
+        float UrgencyOf(int k) => (open & (1 << k)) != 0 ? PriorityOf(region.Wants[k]) : highest;
     }
 
     // Lets go of solves no region has any more, and makes the next step once the solves there are aren't those drawn.
@@ -435,7 +447,7 @@ public sealed class BodyGround : IExactGround
 
         if (!isSame && _step is null && _stepping is null && !_keptSet.AsSpan().SequenceEqual(_failedStep))
         {
-            // Some tens of milliseconds where many regions change, as laying out the body is.
+            // Some tens of milliseconds where many regions change.
             _stepping = new StepWork(this, _drawn!, _kept.AsSpan().ToArray(), _keptSet.AsSpan().ToArray());
             _stepping.Request = _regions.Layouts.Enqueue(_stepping, 0, GenerationBand.Ground);
         }
@@ -598,12 +610,14 @@ public sealed class BodyGround : IExactGround
         public float Priority;
     }
 
-    /// <summary>Lays out what the coarse map gives: some tens of milliseconds.</summary>
+    /// <summary>Lays out what the coarse map gives, some tens of milliseconds, and the rivers and lakes all its regions share, some
+    /// tenths of a second.</summary>
     private sealed class ShapeWork(BodyGround ground) : ShortWork
     {
         private BodyGround _ground = ground;
         private MapShape? _shape;
         private MapGround? _coarse;
+        private CoarseWear? _wear;
         private double[] _errors = [];
 
         public override void Land()
@@ -619,16 +633,17 @@ public sealed class BodyGround : IExactGround
                 return;
             }
 
-            (_ground._errors, _ground._coarseGround, _ground.Shape) = (_errors, _coarse, _shape);
+            (_ground._errors, _ground._coarseGround, _ground.Wear, _ground.Shape) = (_errors, _coarse, _wear, _shape);
             _ground._drawn = _ground._kept.Length > 0 ? new DrawnGround(_ground.Cut, _coarse!, _errors, _ground._sea, _ground.Recipe.Radius) : null;
         }
 
-        public override void LetGo() => (_ground, _shape, _coarse) = (null!, null, null);
+        public override void LetGo() => (_ground, _shape, _coarse, _wear) = (null!, null, null, null);
 
         protected override void Work()
         {
             _shape = new MapShape(_ground.Recipe, _ground.Coarse);
             _coarse = new MapGround(_shape);
+            _wear = Wear();
             var limit = default(ChangeLimit);
             foreach (var stage in _ground.Stages)
             {
@@ -636,6 +651,21 @@ public sealed class BodyGround : IExactGround
             }
 
             _errors = _shape.LevelErrors(_ground.Cut.FineSize, limit.Mixed.Near, limit.Most);
+        }
+
+        // As with a stage that fails, plain ground is better than none, and every machine gets the same.
+        [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Whatever is wrong with a map's rivers, its ground can still be made.")]
+        private CoarseWear? Wear()
+        {
+            try
+            {
+                return CoarseWear.Of(_ground.Recipe, _ground.Coarse, _shape!);
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                BodyRegions.LogNoErosion(_ground._regions.Logger, e);
+                return null;
+            }
         }
     }
 

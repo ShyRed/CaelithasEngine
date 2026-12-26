@@ -51,6 +51,7 @@ internal sealed class HeldWaters
     private readonly float[] _surface;
     private readonly bool[] _isLake;
     private readonly bool[] _isLarge;
+    private readonly bool[] _leavesSmall;
 
     // The rivers' cells, each after the one its water goes to, and where each stands in that list.
     private readonly List<Bed> _beds = [];
@@ -64,7 +65,7 @@ internal sealed class HeldWaters
         (_coarse, _ground, _limits) = (map.Grid, ground, limits);
         _fine = BodyGrid.Whole(_coarse.Size * Fineness);
         (_next, _water, _surface) = (new int[_coarse.Count], new long[_coarse.Count], new float[_coarse.Count]);
-        (_isLake, _isLarge) = (new bool[_coarse.Count], new bool[_coarse.Count]);
+        (_isLake, _isLarge, _leavesSmall) = (new bool[_coarse.Count], new bool[_coarse.Count], new bool[_coarse.Count]);
         var (height, downstream) = (map.Layer<float>(HeightStage.Layer), map.Layer<byte>(DrainageStage.Downstream));
         var runoff = map.Layer<float>(RainStage.Runoff);
         for (var cell = 0; cell < _next.Length; cell++)
@@ -107,11 +108,16 @@ internal sealed class HeldWaters
             var cell = order[k];
             var next = _next[cell];
             _isLarge[cell] = _water[cell] >= large && next >= 0;
-            bed[cell] = next < 0 || _isLake[cell] || isSill[cell] ? _surface[cell] : height[cell] - Depth(Relief(height, cell));
+            bed[cell] = next < 0 || _isLake[cell] || isSill[cell] ? _surface[cell] : BedOf(height, cell);
             if (_isLarge[cell] && !(_isLake[cell] && _isLake[next] && HasWater(cell) && HasWater(next)))
             {
                 _isLarge[cell] = TryLay(cell, bed[cell], bed[next]);
             }
+        }
+
+        for (var cell = 0; cell < _leavesSmall.Length; cell++)
+        {
+            _leavesSmall[cell] = _isLake[cell] && !_isLarge[cell] && _next[cell] >= 0 && !_isLake[_next[cell]] && HasWater(cell);
         }
 
         Level();
@@ -165,6 +171,10 @@ internal sealed class HeldWaters
     /// <summary>Whether a coarse cell has a large river that is held.</summary>
     public bool IsHeld(int block) => _isLarge[block];
 
+    /// <summary>Whether a river too small to be held leaves a coarse cell's lake. The lake is held, so on fine cells all water ends in
+    /// it, and what goes on has to be added below.</summary>
+    public bool LeavesALake(int block) => _leavesSmall[block];
+
     /// <summary>The coarse cell a fine cell lies in.</summary>
     public int BlockOf(int cell)
     {
@@ -187,6 +197,11 @@ internal sealed class HeldWaters
 
         return sum / count;
     }
+
+    /// <summary>How high a large river lies in a coarse cell, or would if there were one, in metres above the sea.</summary>
+    /// <param name="height">The coarse map's heights.</param>
+    /// <param name="cell">The coarse cell.</param>
+    public double BedOf(BodyLayer<float> height, int cell) => height[cell] - Depth(Relief(height, cell));
 
     private double Depth(double relief)
     {
@@ -551,7 +566,7 @@ internal readonly record struct HeightLimits(double Scale)
 {
     /// <summary>Metres up at most, on ground of Earth's heights. With it, as many cells stand far above the coarse map as on
     /// Earth, to which it is fitted.</summary>
-    public const double Up = 550;
+    public const double Up = 375;
 
     /// <summary>Metres down at most. On Earth no 10 km cell lies more than 1,729 m below the coarse map.</summary>
     public const double Down = 2_000;
@@ -565,14 +580,14 @@ internal readonly record struct HeightLimits(double Scale)
     /// <summary>The limits of a body.</summary>
     public static HeightLimits Of(BodyInput body) => new(Math.Min(HeightStage.ScaleOf(body), body.Recipe.Radius / LeastRadius));
 
-    /// <summary>Where a cell is pushed to: up by what it lacks, less the more that is, and never to more than <see cref="Up"/>.</summary>
+    /// <summary>Ground that rises: the less of it the farther, and never by more than <see cref="Up"/>.</summary>
     /// <param name="ground">Coarse ground there.</param>
     /// <param name="rise">Metres it would rise without a ceiling.</param>
-    public double Goal(double ground, double rise)
+    public double Raised(double ground, double rise)
     {
-        // The hyperbolic tangent.
+        // The hyperbolic tangent. On a smooth ball nothing rises.
         var most = Up * Scale;
-        return ground + (most * (1 - (2 / (DetMath.Exp(2 * rise / most) + 1))));
+        return most > 0 ? ground + (most * (1 - (2 / (DetMath.Exp(2 * rise / most) + 1)))) : ground;
     }
 
     /// <summary>The highest a cell may stand.</summary>

@@ -86,8 +86,8 @@ A solve allocates 20 MB in the spike. River Network, lakes and Surface Classes c
 | What | Measured | Limit | Who |
 | --- | --- | --- | --- |
 | Flow of rivers of 100 to 300 m at an edge | 61 to 83% within 0.8 to 1.25 of the coarse map's; from 300 m up 94 to 100% | 90% | W5d, [#385](https://github.com/ShyRed/CaelithasEngine/issues/385) |
-| Peaks in deserts above the coarse map | 3.1 to 7.7 km at most | 1.4 km ([Earth](../research/real-land.md#peaks-above-the-coarse-map-386), measured a little differently: 2.7 km at most) | W5c, [#386](https://github.com/ShyRed/CaelithasEngine/issues/386) |
-| Hollows that the mixing makes | On three of nine bodies 95% are under 62, 119 and 147 m; at most 0.18% of the mixed cells | 50 m | W5c and W5d, [#387](https://github.com/ShyRed/CaelithasEngine/issues/387) |
+| Peaks in deserts above the coarse map | 3.1 to 7.7 km at most | 1.4 km ([Earth](../research/real-land.md#peaks-above-the-coarse-map-386), measured a little differently: 2.7 km at most) | [Mended by W5c](worlds-results-region-erosion.md#slopes-and-peaks) |
+| Hollows that the mixing makes | On three of nine bodies 95% are under 62, 119 and 147 m; at most 0.18% of the mixed cells | 50 m | [Mended by W5c](worlds-results-region-erosion.md#slopes-and-peaks) |
 | Step across an edge, Seed 2 | 31.8% (90% of edges) | 30% | Nobody: chance alone gives 46.5% there |
 
 **Not a missed limit, but open:** finished ground no longer meets the coarse map's height at an edge ([#388](https://github.com/ShyRed/CaelithasEngine/issues/388), W2e).

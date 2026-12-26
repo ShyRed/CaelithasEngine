@@ -51,6 +51,6 @@ The most is waiting for the GPU to go idle before a terrain's memory is freed, 4
 `--body <seed>` puts the morning on a generated body of that Seed, for looking only: no forest, no grass, no clouds, nothing placed ([coarse-ground.md](coarse-ground.md)). Play waits until its coarse map is made.
 
 - **`--body 47:shape`** begins in orbit with the first shape, and shows how the map takes its place.
-- **`--body 47:fresh`** makes its exact ground anew in every run, and logs how far each change moved it in the picture. `:trial` does that with a stand-in for erosion.
+- **`--body 47:fresh`** makes its exact ground anew in every run, and logs how far each change moved it in the picture.
 - **`--ground hold` and `--ground go`** hold exact ground back and let it come.
 - **Its stops** are `coast`, `inland`, `belt` (low land before the steepest mountain front), `orbit` and `globe` (from 7,000 km), found on the map by fixed rules (`BodyPlaces`) at 150 minutes after sunrise there, `globe` near noon.

@@ -120,7 +120,7 @@ Bars [A] on a laptop RTX 3070 (115 W), with the threads play has ([what a player
 - **Erosion takes 30 rounds** on either map, each from its own ground, without a number of years ([how](planet-drainage.md#erosion)). Their rivers differ: large ones lie some 15 to 20 km apart.
 - **Levers when it gets too slow:** 20 rounds of erosion, coarser rain for tiny seas, then 128² a face. Cooking is not one.
 - **The whole body at 1024²** takes 25 s at 4 threads with 70% sea, so it can't replace the regions.
-- **A landing's erosion** takes 1.53 s in the middle of a region and 1.87 s at a corner, on 4 threads beside a busy synthetic load ([W0b](../plans/worlds-results-regions.md#what-a-landing-needs)).
+- **A landing's erosion** is that of one to four regions ([W5c](../plans/worlds-results-region-erosion.md#time)).
 
 ## Authoring
 
