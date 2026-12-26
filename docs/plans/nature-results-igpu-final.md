@@ -1,6 +1,6 @@
 # Nature foundation results: Low on the integrated GPU, the final run
 
-Where Low stands on an AMD integrated GPU (RDNA 2, two compute units) at afc26d08, against 33.3 ms p95 at 1280 × 720 output ([#205](https://github.com/ShyRed/CaelithasEngine/issues/205)). Measured on 2026-12-25 with the NativeAOT player's build. Whether Low counts as reached is the maintainer's decision.
+Where Low stands on an AMD integrated GPU (RDNA 2, two compute units) at afc26d08, against 33.3 ms p95 at 1280 × 720 output ([#205](https://github.com/ShyRed/CaelithasEngine/issues/205)). Measured on 2026-12-25 with the NativeAOT player's build. **Low counts as reached** (the maintainer, 2026-12-26), a start inside the forest left out.
 
 **In short:** every place in the final list meets the target at p95, Photoreal and Anime, with one on the line: a fast turn at `close` has nine of ten rounds under it, at a median of 32.6, and one over it by 0.04 ms. The 60 s walk through the forest, the number #205 began with, went from 96.4 ms p95 to 30.0. A start inside the forest misses for its first five seconds, as known; the game itself starts at the meadow.
 

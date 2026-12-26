@@ -15,13 +15,13 @@ The engine's focus stays on generated content: every look slice improves the Gen
 
 The scripted walk from the meadow into the forest, Photoreal, **High at a 67% Render Scale to 1080p output**, meets both halves of one pair ([visual-foundation-budget.md](../research/visual-foundation-budget.md)):
 
-- **Look:** a dense meadow with flowers to 100 m and its colour continuing to the horizon; full crowns of generated leaves with venation, margins, translucency and twig structure, and branching that reads as the species; distant forest as continuous canopy; contact shadows; cumulus clouds; no visible aliasing or shimmer in motion. The look at the walk's camera stops is approved by the maintainer, on real-GPU sheets.
+- **Look** (approved 2026-12-26, [what was seen](nature-results-exit.md#the-look)): a dense meadow with flowers as far as its grass (the maintainer, 2026-12-26; it was 100 m) and its colour continuing to the horizon; full crowns of generated leaves with venation, margins, translucency and twig structure, and branching that reads as the species; distant forest as continuous canopy; contact shadows; cumulus clouds; no visible aliasing or shimmer in motion. The look at the walk's camera stops is approved by the maintainer, on real-GPU sheets.
 - **Cost:** on a 3060-class GPU, measured on a laptop RTX 3070 (115 W), the walk's GPU Frame meets the World share of 11.5 ms p95. **The laptop alone decides** (maintainer, 2026-12-25). The RTX 5090's 2.3 ms p95 was only worked out from that share, so it is no condition: it stays a tripwire against regressions, and its number is recorded. If the laptop misses, [risk 4](nature-foundation-risks.md) says what follows.
 
 A second pair holds the low end, on **an AMD integrated GPU (RDNA)**, a real measurement and a second vendor:
 
 - **Look:** Low's target from the budget research: grass to 40 m then ground colour, early Impostors, 2 cascades, no GTAO, a flat cloud layer. It reads as a meadow and a forest, not a photo.
-- **Cost:** the Low preset, 50% Render Scale, holds 30 fps (33.3 ms p95) at 720p output. N0b checks this against the iGPU's measured class; the maintainer kept 30 fps at N4a (2026-12-18), against 96.4 ms p95 measured there ([nature-results-baseline.md](nature-results-baseline.md#lows-target)). Its numbers carry the iGPU's caveats: shared memory, CPU and power limits.
+- **Cost:** the Low preset, 50% Render Scale, holds 30 fps (33.3 ms p95) at 720p output. N0b checks this against the iGPU's measured class; the maintainer kept 30 fps at N4a (2026-12-18), against 96.4 ms p95 measured there ([nature-results-baseline.md](nature-results-baseline.md#lows-target)). Its numbers carry the iGPU's caveats: shared memory, CPU and power limits. **Reached** (the maintainer, 2026-12-26, on [the final run](nature-results-igpu-final.md)); a start inside the forest, which misses for its first five seconds, is left out. New work at Low still has to stay within it.
 
 ## Sessions
 

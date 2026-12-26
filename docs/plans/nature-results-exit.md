@@ -1,6 +1,6 @@
 # Nature foundation results: High on the RTX 5090, the final run
 
-Where High stands on the RTX 5090, and how the four stops look, measured on 2026-12-25 at afc26d08 for [#221](https://github.com/ShyRed/CaelithasEngine/issues/221). **It decides nothing:** the laptop RTX 3070 (115 W) alone says whether High is fast enough for the [exit criterion](nature-foundation.md#exit-criterion), and 2.3 ms p95 here is a tripwire against regressions (maintainer, 2026-12-25). Still owed: the laptop's run, the HDR checklist and the maintainer's approval of the stops. Low on the integrated GPU is in [nature-results-igpu-final.md](nature-results-igpu-final.md).
+Where High stands on the RTX 5090, and how the four stops look, measured on 2026-12-25 at afc26d08 for [#221](https://github.com/ShyRed/CaelithasEngine/issues/221). **It decides nothing:** the laptop RTX 3070 (115 W) alone says whether High is fast enough for the [exit criterion](nature-foundation.md#exit-criterion), and 2.3 ms p95 here is a tripwire against regressions (maintainer, 2026-12-25). Still owed: the laptop's run and the HDR checklist. Low on the integrated GPU is in [nature-results-igpu-final.md](nature-results-igpu-final.md).
 
 A trial at 45e576f2, earlier the same day, measured more: what each part costs, the forest, Ultra and the shadows. Those sections name it and were not measured again.
 
@@ -93,11 +93,11 @@ The trial at 45e576f2. The `shadows` pass, steady Frames, ms, p50 / p95, two rou
 
 ## The look
 
-Stills at the four stops at High and Low, the same places in sunlight at High, and a 14 s walk into the forest, all from the engine's own readback, judged by the session against the exit criterion's list. **The maintainer has not judged them.**
+Stills at the four stops at High and Low, the same places in sunlight at High, and a 14 s walk into the forest, all from the engine's own readback, judged by the session against the exit criterion's list. **The maintainer approved them on 2026-12-26,** with the weak spots below named; those are lines in the collecting issues [#247](https://github.com/ShyRed/CaelithasEngine/issues/247) and [#456](https://github.com/ShyRed/CaelithasEngine/issues/456).
 
 | On the list | Seen | Verdict |
 | --- | --- | --- |
-| A dense meadow with flowers to 100 m, its colour continuing to the horizon | Dense and full of flowers near the walk. At `meadow` grass and flowers end well short of 100 m, on a line, and smooth green and brown ground follows | weak |
+| A dense meadow with flowers as far as its grass, its colour continuing to the horizon | Dense and full of flowers near the walk. At `meadow` grass and flowers end well short of 100 m, on a line, and smooth green and brown ground follows; the maintainer found that enough | fair |
 | Full crowns, branching that reads as the species | Trunks, bark and birch branching hold up close, and the forest's edge is closed now. Spruce tops still read as stacked lumps, and leaf clusters stick to spruce trunks like dark scraps | weak on spruce |
 | Distant forest as continuous canopy | Continuous on the far slope | good |
 | Contact shadows | Present under grass and roots | fair |
