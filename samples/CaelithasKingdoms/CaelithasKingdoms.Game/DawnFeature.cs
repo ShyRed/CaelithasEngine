@@ -42,7 +42,7 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body) : F
         game.ScriptedRun.AddStep("--advance", value => new AdvanceStep(scene, value), example: "150");
         game.ScriptedRun.AddStep("--stop", value => new StopStep(scene, CameraStop.Parse(value, isOnBody: body is not null)), example: "edge");
         game.ScriptedRun.AddStep("--descend", value => new DescendStep(scene, DescendSeconds(value)), example: "20");
-        game.ScriptedRun.AddStep("--ground", value => new GroundStep(scene, GroundStep.Parse(value)), example: "hold");
+        game.ScriptedRun.AddStep("--ground", value => new GroundStep(scene, value), example: "hold");
         game.ScriptedRun.AddStep("--wind", value => new WindStep(scene, WindSpeed(value)), example: "7");
         game.ScriptedRun.AddStep("--turn", value => new TurnStep(scene, TurnDegrees(value)), example: "6");
         game.ScriptedRun.AddStep("--measure", value => Measure(game, scene, value), example: "60:out/forest-walk.json", clock: StepClock.Timed);
@@ -356,23 +356,42 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body) : F
 
     // --ground hold: asks for no exact ground of a --body run from here on, so that a stop settles on coarse ground; before
     // Play for all of a run. --ground go: asks again, so that a --record after it shows the ground change.
-    private sealed class GroundStep(DawnScene scene, bool isHeld) : IScriptedStep
+    // --ground swing:2: before Play, the home's ground rises and sinks for as long as it lasts, each step fading that many
+    // seconds, 0 for at once (SwingingGround).
+    private sealed class GroundStep : IScriptedStep
     {
-        public static bool Parse(string value) => value switch
+        private readonly DawnScene _scene;
+        private readonly bool _isHeld;
+        private readonly double? _swing;
+
+        public GroundStep(DawnScene scene, string value)
         {
-            "hold" => true,
-            "go" => false,
-            _ => throw new ArgumentException($"--ground needs hold or go, not '{value}'.", nameof(value)),
-        };
+            const string Swing = "swing:";
+            _scene = scene;
+            _isHeld = value == "hold";
+            _swing = value.StartsWith(Swing, StringComparison.Ordinal) && double.TryParse(value[Swing.Length..], NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds) && seconds is >= 0 and <= 60
+                ? seconds
+                : null;
+            if (!_isHeld && _swing is null && value != "go")
+            {
+                throw new ArgumentException($"--ground needs hold, go or swing with the seconds of a step, 0 to 60, such as --ground swing:2, not '{value}'.", nameof(value));
+            }
+        }
 
         public StepStatus Advance()
         {
-            if (!scene.IsOnBody)
+            if (_swing is not null == _scene.IsOnBody)
             {
-                return StepStatus.Failed("--ground holds back a generated body's ground: it needs --body.");
+                return StepStatus.Failed("--ground hold and go need --body, whose ground they hold back; swing moves the home's and needs none.");
             }
 
-            scene.IsGroundHeld = isHeld;
+            if (_swing is not null)
+            {
+                _scene.SwingSeconds = _swing;
+                return _scene.IsActive ? StepStatus.Failed("--ground swing comes before Play, as the terrain is made for it.") : StepStatus.Done;
+            }
+
+            _scene.IsGroundHeld = _isHeld;
             return StepStatus.Done;
         }
     }

@@ -52,7 +52,7 @@ struct TerrainOut
     float2 farGround : FARGROUND;     // height and slope, morphed as the point is, so each is one value on a Node's edge;
                                       // 0 without HasFarField
     nointerpolation uint terrain : TERRAIN; // its terrain's index among the View's, which names its TerrainLook
-    float3 ruledBefore : RULED;       // in a step: height and slope before it, and how much of it is still to come (ruledBy);
+    float3 ruledBefore : RULED;       // in a step: height and slope before it, and how much of it is still to come (rulesNow);
                                       // 0 without HasStep
 };
 
@@ -86,14 +86,6 @@ float3 morphedNormal(NodeRecord node, NodeVertex place, bool isBefore, float3 up
     float3 b;
     normalsOfOne(node, place, isBefore, own, a, b);
     return normalFromHigh(normalize(own + ((normalize(a + b) - own) * place.k)), up);
-}
-
-// The height and slope that a pixel's ground is coloured by. In a step not those in between: ground that rises by more
-// than a rule's range would cross it in an instant, as grass turning to snow. Each pixel takes those before or after the
-// step, by its threshold this Frame, which TAA makes an even dissolve over the whole step.
-float2 ruledBy(float2 after, float3 before, float2 pixel)
-{
-    return HasStep != 0u && before.z > 0.0 && cutoutThreshold(view, pixel) < before.z ? before.xy : after;
 }
 
 // last: place is the last Frame's (nodeVertexBefore), and the position is where that Frame's camera saw it.
@@ -292,8 +284,13 @@ float4 lit(float3 viewPosition, float3 normal, SurfaceData s, float visibility)
 float4 terrainFragment(StandInOut input) : SV_Target
 {
     float3 normal = normalize(input.normal);
-    float2 ruled = ruledBy(float2(input.height, input.slope), input.ruledBefore, input.position.xy);
-    SurfaceData s = groundSurface(input.viewPosition, input.normal, normal, groundAlbedo(ruled.x, ruled.y), 1.0, 1.0);
+    float3 albedo = groundAlbedo(input.height, input.slope);
+    if (HasStep != 0u)
+    {
+        albedo = lerp(albedo, groundAlbedo(input.ruledBefore.x, input.ruledBefore.y), input.ruledBefore.z);
+    }
+
+    SurfaceData s = groundSurface(input.viewPosition, input.normal, normal, albedo, 1.0, 1.0);
     return lit(input.viewPosition, input.normal, s, sunLight(view, input.viewPosition, normal) * contactAt(view, input.position));
 }
 
@@ -588,15 +585,32 @@ float crownsAt(uint3 key, float3 p, float3 climb)
     return level;
 }
 
+// The rule weights of ground in a step: on their way from those before it to those after it (ruledBefore), not those of a
+// height in between. Ground that rises by more than a rule's range would cross it in an instant, as grass turning to snow.
+float4 rulesNow(float height, float slope, float3 before)
+{
+    float4 rules = rulesOf(height, slope);
+    return HasStep == 0u ? rules : lerp(rules, rulesOf(before.x, before.y), before.z);
+}
+
+// 1 on land, 0 on the sea floor from 30 m down.
+float landNow(float height, float3 before)
+{
+    float land = smoothstep(-30.0, 0.0, height);
+    return HasStep == 0u ? land : lerp(land, smoothstep(-30.0, 0.0, before.x), before.z);
+}
+
+float snowOf(float height, float slope)
+{
+    return smoothstep(2200.0, 2600.0, height) * smoothstep(0.70, 0.85, slope);
+}
+
 // The ground with a TerrainMaterial, triplanar in body-fixed axes. Rule weights: Steep where the ground leans more than
 // about 22 to 37 degrees, Shore up to about 40 m above the radius, Slope (Flat's own textures when the material has
 // none) on gentle slopes of about 10 to 18 degrees, Flat elsewhere; snow and the sea floor keep their stand-in colours.
 [shader("fragment")]
 float4 texturedFragment(TerrainOut input) : SV_Target
 {
-    float2 ruled = ruledBy(float2(input.height, input.slope), input.ruledBefore, input.position.xy);
-    input.height = ruled.x;
-    input.slope = ruled.y;
     float3 n = normalize(input.bodyNormal);
     // Turned here, not interpolated too: each vertex output costs every pixel of ground, near ones as well.
     float3 viewNormal = toView(turned(input.bodyNormal));
@@ -613,7 +627,8 @@ float4 texturedFragment(TerrainOut input) : SV_Target
     planes /= max(planes.x + planes.y + planes.z, 1e-12);
     uint dominant = planes.x >= planes.y && planes.x >= planes.z ? 0u : planes.y >= planes.z ? 1u : 2u;
 
-    float4 rules = rulesOf(input.height, input.slope);
+    float4 rules = rulesNow(input.height, input.slope, input.ruledBefore);
+    float dry = landNow(input.height, input.ruledBefore);
 
     // The two largest, less the third largest, normalised.
     uint first = 0;
@@ -657,7 +672,7 @@ float4 texturedFragment(TerrainOut input) : SV_Target
         * smoothstep(look->forestRange.x - TreeLineBand, look->forestRange.x + TreeLineBand, input.farGround.x)
         * (1.0 - smoothstep(look->forestRange.y - (10.0 * TreeLineBand), look->forestRange.y + (10.0 * TreeLineBand), input.farGround.x))
         * smoothstep(look->forestRange.z - TreeSlopeBand, look->forestRange.z + TreeSlopeBand, input.farGround.y)
-        * smoothstep(-30.0, 0.0, input.height);
+        * dry;
 
     // Where the far field covers the ground whole and no Ground Cover map reaches (another View's may), nothing of the
     // layers shows but their mean occlusion, to which theirs fades with the patches: their textures are not sampled,
@@ -831,9 +846,14 @@ float4 texturedFragment(TerrainOut input) : SV_Target
 
     float3 snow = float3(0.80, 0.82, 0.86);
     float3 seabed = float3(0.10, 0.11, 0.10);
-    float snowy = smoothstep(2200.0, 2600.0, input.height) * smoothstep(0.70, 0.85, input.slope);
+    float snowy = snowOf(input.height, input.slope);
+    if (HasStep != 0u)
+    {
+        snowy = lerp(snowy, snowOf(input.ruledBefore.x, input.ruledBefore.y), input.ruledBefore.z);
+    }
+
     colour = lerp(colour, snow, snowy);
-    colour = lerp(seabed, colour, smoothstep(-30.0, 0.0, input.height));
+    colour = lerp(seabed, colour, dry);
     bent = normalize(lerp(bent, n, snowy));
 
     float3 normal = normalize(viewNormal);
@@ -848,8 +868,7 @@ float4 texturedFragment(TerrainOut input) : SV_Target
 [shader("fragment")]
 PrepassOut texturedPrepass(GroundOut input)
 {
-    float2 ruled = ruledBy(float2(input.height, input.slope), input.ruledBefore, input.position.xy);
-    float4 rules = rulesOf(ruled.x, ruled.y);
+    float4 rules = rulesNow(input.height, input.slope, input.ruledBefore);
     float roughness = 0.0;
     for (uint i = 0; i < 4; i++)
     {
