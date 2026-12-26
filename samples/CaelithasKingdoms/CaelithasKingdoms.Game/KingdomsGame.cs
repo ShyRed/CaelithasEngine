@@ -32,7 +32,7 @@ public static class KingdomsGame
         var builder = EngineApp.CreateBuilder(args)
             .SettingsFile(FileSettingsStore.DefaultPath(KingdomsInfo.Title))
             .UseClient(KingdomsActions.OnFoot)
-            .UseBodies(new BodiesOptions { HasErosionStandIn = body is { IsTrial: true } })
+            .UseBodies(new BodiesOptions { IsGroundCached = body is not { IsFresh: true }, HasErosionStandIn = body is { IsTrial: true } })
             .Use(dawn)
             .UseRendering(new RenderingOptions { MainWindow = MainWindow(args) })
             .UseBodyDrawing()

@@ -6,8 +6,11 @@ namespace CaelithasEngine.Procedural.Bodies;
 /// <summary>How generated bodies are made: <see cref="BodyFeatures.UseBodies"/>.</summary>
 public sealed record BodiesOptions
 {
-    /// <summary>As <see cref="BodyRegions.HasErosionStandIn"/>, and exact ground is then made anew in every run, to look at how
-    /// it arrives.</summary>
+    /// <summary>Whether exact ground is kept in the Asset Cache, if the app has one: true unless set. Without, it is made anew in
+    /// every run, to look at how it arrives or to measure it. The maps of whole bodies are kept all the same.</summary>
+    public bool IsGroundCached { get; init; } = true;
+
+    /// <summary>As <see cref="BodyRegions.HasErosionStandIn"/>.</summary>
     public bool HasErosionStandIn { get; init; }
 }
 
@@ -51,10 +54,10 @@ public sealed class BodiesFeature(BodiesOptions? options) : Feature
         ArgumentNullException.ThrowIfNull(game);
         var cache = game.Services.TryGet<AssetLibrary>(out var assets) ? assets.Cache : null;
         var isDrawn = game.Services.TryGet<Client>(out var client);
-        var (logger, isTrial) = (game.Logging.CreateLogger("CaelithasEngine.Bodies"), options?.HasErosionStandIn ?? false);
+        var (logger, chosen) = (game.Logging.CreateLogger("CaelithasEngine.Bodies"), options ?? new BodiesOptions());
         var bodies = new BodyList(
             new BodyBakes(game.Generation, cache, logger, game.Time),
-            new BodyRegions(game.Generation, isTrial ? null : cache, logger, game.Time) { IsDrawn = isDrawn, HasErosionStandIn = isTrial });
+            new BodyRegions(game.Generation, chosen.IsGroundCached ? cache : null, logger, game.Time) { IsDrawn = isDrawn, HasErosionStandIn = chosen.HasErosionStandIn });
         game.Services.Add(bodies);
         if (client is not null)
         {

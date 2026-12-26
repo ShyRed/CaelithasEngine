@@ -10,12 +10,14 @@ namespace CaelithasKingdoms.Game;
 
 // --body 47: the morning on a body made from plates while the game runs, in place of the home's own ground, for looking
 // only: no forest, no grass, no clouds, nothing standing on it. --body 47:shape begins as soon as the first, small map is
-// there, in orbit, and shows how the coarse map takes its place. --body 47:trial puts a stand-in for erosion on it, for looking at how ground changes while it is made: it isn't erosion and looks like
-// none. The home keeps its sky, radius and air.
-internal readonly record struct BodyOption(Seed Seed, bool IsShape, bool IsTrial = false)
+// there, in orbit, and shows how the coarse map takes its place. --body 47:fresh makes its exact ground anew in every run, as
+// if nobody had been there, and logs how far each change moved the ground in the picture. --body 47:trial is that with a
+// stand-in for erosion: it isn't erosion and looks like none. The home keeps its sky, radius and air.
+internal readonly record struct BodyOption(Seed Seed, bool IsShape, bool IsFresh = false, bool IsTrial = false)
 {
     private const string Flag = "--body";
     private const string Shape = ":shape";
+    private const string Fresh = ":fresh";
     private const string Trial = ":trial";
 
     // Read before anything starts, so a wrong value opens no window. Null without the flag.
@@ -37,9 +39,10 @@ internal readonly record struct BodyOption(Seed Seed, bool IsShape, bool IsTrial
             var value = i + 1 < args.Count ? args[i + 1] : "";
             var isShape = value.EndsWith(Shape, StringComparison.Ordinal);
             var isTrial = value.EndsWith(Trial, StringComparison.Ordinal);
-            option = ulong.TryParse(isShape || isTrial ? value[..value.LastIndexOf(':')] : value, NumberStyles.None, CultureInfo.InvariantCulture, out var seed)
-                ? new BodyOption(new Seed(seed), isShape, isTrial)
-                : throw new ArgumentException($"{Flag} needs a body's Seed, such as {Flag} 47, {Flag} 47{Shape} for its first, small map or {Flag} 47{Trial} for a stand-in for erosion, not '{value}'.", nameof(args));
+            var isFresh = isTrial || value.EndsWith(Fresh, StringComparison.Ordinal);
+            option = ulong.TryParse(isShape || isFresh ? value[..value.LastIndexOf(':')] : value, NumberStyles.None, CultureInfo.InvariantCulture, out var seed)
+                ? new BodyOption(new Seed(seed), isShape, isFresh, isTrial)
+                : throw new ArgumentException($"{Flag} needs a body's Seed, such as {Flag} 47, {Flag} 47{Shape} to begin with its first, small map, {Flag} 47{Fresh} for exact ground made anew or {Flag} 47{Trial} for a stand-in for erosion, not '{value}'.", nameof(args));
         }
 
         return option;
@@ -60,7 +63,7 @@ internal sealed class GeneratedBody
     {
         (_option, Galaxy) = (option, galaxy);
         Body = game.Bodies.Add(new BodyRecipe { Seed = option.Seed, Radius = radius }, place);
-        game.RunLog.SetFact("Body", $"Seed {option.Seed.Value.ToString(CultureInfo.InvariantCulture)}, {(option.IsShape ? "from its first shape on" : option.IsTrial ? "coarse map with a stand-in for erosion" : "coarse map")}, for looking only");
+        game.RunLog.SetFact("Body", $"Seed {option.Seed.Value.ToString(CultureInfo.InvariantCulture)}, {(option.IsShape ? "from its first shape on" : option.IsTrial ? "coarse map with a stand-in for erosion" : option.IsFresh ? "coarse map, exact ground made anew" : "coarse map")}, for looking only");
     }
 
     public Body Body { get; }
