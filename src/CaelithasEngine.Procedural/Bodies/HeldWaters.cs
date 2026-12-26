@@ -42,8 +42,10 @@ internal sealed class HeldWaters
 
     private readonly BodyGrid _coarse;
     private readonly BodyGrid _fine;
-    private readonly FineGround _ground;
     private readonly HeightLimits _limits;
+
+    // Only while ways are laid: it remembers all it was asked for.
+    private readonly FineGround _ground;
     private readonly int[] _next;
     private readonly long[] _water;
     private readonly float[] _surface;
@@ -108,15 +110,13 @@ internal sealed class HeldWaters
             bed[cell] = next < 0 || _isLake[cell] || isSill[cell] ? _surface[cell] : height[cell] - Depth(Relief(height, cell));
             if (_isLarge[cell] && !(_isLake[cell] && _isLake[next] && HasWater(cell) && HasWater(next)))
             {
-                Lay(cell, bed[cell], bed[next]);
+                _isLarge[cell] = TryLay(cell, bed[cell], bed[next]);
             }
         }
 
         Level();
+        _ground = null!;
     }
-
-    /// <summary>The noise's strength at a fine cell, as <see cref="HeightLimits.Lowest"/> needs it.</summary>
-    public double StrengthAt(int cell) => _ground.StrengthAt(cell);
 
     /// <summary>The neighbour of a coarse cell that sends its water there; −1 where that one doesn't.</summary>
     public int DonorOver(int block, int slot) => _coarse.Neighbour(block, slot) is >= 0 and var other && _next[other] == block ? other : -1;
@@ -155,13 +155,14 @@ internal sealed class HeldWaters
         return height < 0 && IsAtTheSea(block) ? Water.Sea : Water.None;
     }
 
-    /// <summary>The coarse cell that a coarse cell's water goes to; <see cref="Drainage.Outlet"/> where it ends.</summary>
-    public int NextOf(int block) => _next[block];
-
     /// <summary>The runoff of a coarse cell and all above it, in the units of <see cref="Erosion.Wear"/>.</summary>
     public long WaterOf(int block) => _water[block];
 
-    /// <summary>Whether a coarse cell has a large river, which is held.</summary>
+    /// <summary>The fine cell a river's water goes to from another: a river's again, a lake's or the sea's; −1 where it ends on dry
+    /// ground and for a cell without a river. It lies beside the first but for ponds in between.</summary>
+    public int DownOf(int cell) => _rivers.TryGetValue(cell, out var river) ? _beds[river].Down : -1;
+
+    /// <summary>Whether a coarse cell has a large river that is held.</summary>
     public bool IsHeld(int block) => _isLarge[block];
 
     /// <summary>The coarse cell a fine cell lies in.</summary>
@@ -169,24 +170,6 @@ internal sealed class HeldWaters
     {
         var (face, x, y) = _fine.Place(cell);
         return BodyGrid.Number(face, x / Fineness, y / Fineness, _coarse.Size);
-    }
-
-    /// <summary>The lowest fine cell of a coarse one that isn't below the sea and no river's yet; −1 where there is none.</summary>
-    public int LowestOf(int block)
-    {
-        Span<int> cells = stackalloc int[BlockCells];
-        CellsOf(block, cells);
-        var (best, least) = (-1, float.PositiveInfinity);
-        foreach (var cell in cells)
-        {
-            var height = _ground.At(cell);
-            if (height >= 0 && height < least && !_rivers.ContainsKey(cell))
-            {
-                (best, least) = (cell, height);
-            }
-        }
-
-        return best;
     }
 
     // How far the cells around one stand above it, on average.
@@ -280,23 +263,53 @@ internal sealed class HeldWaters
         }
     }
 
+    // The lowest fine cell of a coarse one that a river can start from or end at; −1 where there is none. In a lake that is one under
+    // its surface, elsewhere one that isn't below the sea and no river's yet.
+    private int LowestOf(int block)
+    {
+        Span<int> cells = stackalloc int[BlockCells];
+        CellsOf(block, cells);
+        var (best, least, isBestWet) = (-1, float.PositiveInfinity, false);
+        foreach (var cell in cells)
+        {
+            var height = _ground.At(cell);
+            var isWet = _isLake[block] && height < _surface[block];
+            if ((height >= 0 || isWet) && !_rivers.ContainsKey(cell) && ((isWet && !isBestWet) || (isWet == isBestWet && height < least)))
+            {
+                (best, least, isBestWet) = (cell, height, isWet);
+            }
+        }
+
+        return best;
+    }
+
     // One step of a river, from a coarse cell's lowest ground to where the next one's river, lake or sea begins.
-    private void Lay(int block, double bed, double nextBed)
+    // Whether there was a way.
+    private bool TryLay(int block, double bed, double nextBed)
     {
         var next = _next[block];
         var start = LowestOf(block);
         if (start < 0)
         {
-            return;
+            return false;
         }
 
-        Span<int> open = stackalloc int[4];
+        Span<int> open = stackalloc int[4 + BodyGrid.Slots];
         var blocks = 0;
         (open[blocks++], open[blocks++]) = (block, next);
         for (var slot = 0; slot < 4; slot++)
         {
             // A step over a corner may also go round it, on either side.
-            if (_coarse.Neighbour(block, slot) is var beside && beside != next && blocks < open.Length && IsBeside(beside, next))
+            if (_coarse.Neighbour(block, slot) is var beside && beside != next && IsBeside(beside, next))
+            {
+                open[blocks++] = beside;
+            }
+        }
+
+        // Where noise lifts all of a narrow inlet above the sea, the river goes on to the next water of it.
+        for (var slot = 0; slot < BodyGrid.Slots && IsSea(next) && !HasWater(next); slot++)
+        {
+            if (_coarse.Neighbour(next, slot) is >= 0 and var beside && IsSea(beside))
             {
                 open[blocks++] = beside;
             }
@@ -305,7 +318,7 @@ internal sealed class HeldWaters
         open = open[..blocks];
         if ((Way(start, next, open, mayJoin: false) ?? Way(start, next, open, mayJoin: true)) is not { } way)
         {
-            return;
+            return false;
         }
 
         var end = way[^1];
@@ -324,6 +337,8 @@ internal sealed class HeldWaters
                 down = way[k];
             }
         }
+
+        return true;
 
         void Add(int cell, int owner, int down, double wanted)
         {
@@ -349,7 +364,10 @@ internal sealed class HeldWaters
         foreach (ref var bed in beds)
         {
             var ground = _ground.At(bed.Cell);
-            var level = Math.Max(bed.Level, _limits.Lowest(ground, _ground.StrengthAt(bed.Cell)));
+
+            // On steep coasts the noise is far stronger than the land is high, and a river has to come down all the same.
+            var strength = Math.Min(_ground.StrengthAt(bed.Cell), _ground.MeanAt(bed.Cell));
+            var level = Math.Max(bed.Level, _limits.Lowest(ground, strength));
             if (bed.Down >= 0 && At(bed.Down, _ground.At(bed.Down), out var below) != Water.None)
             {
                 level = Math.Max(level, below);
@@ -387,7 +405,7 @@ internal sealed class HeldWaters
             }
         }
 
-        var goal = GoalIn(next);
+        var goal = GoalIn(next, open);
         var climb = Climb * Math.Max(_limits.Scale, 1e-3);
         var costs = new Dictionary<int, (double Cost, int Before)> { [start] = (0, -1) };
         var waiting = new PriorityQueue<int, (double Cost, int Cell)>();
@@ -414,7 +432,7 @@ internal sealed class HeldWaters
             for (var slot = 0; slot < BodyGrid.Slots; slot++)
             {
                 var other = _fine.Neighbour(cell, slot);
-                if (other < 0 || !open.Contains(BlockOf(other)) || (IsOthers(other, BlockOf(start)) && !IsEnd(other, next, goal, mayJoin)))
+                if (other < 0 || !open.Contains(BlockOf(other)) || (slot >= 4 && CrossesARiver(cell, slot)) || (IsOthers(other, BlockOf(start)) && !IsEnd(other, next, goal, mayJoin)))
                 {
                     continue;
                 }
@@ -431,8 +449,32 @@ internal sealed class HeldWaters
         return null;
     }
 
-    // Where the next coarse cell has no water of its own on any fine cell, the way ends at its lowest ground.
-    private int GoalIn(int next) => HasWater(next) ? -1 : LowestOf(next);
+    // Where the next coarse cell has no water of its own on any fine cell, the way ends at its lowest ground; or in the sea around,
+    // if there is some.
+    private int GoalIn(int next, ReadOnlySpan<int> open)
+    {
+        if (HasWater(next))
+        {
+            return -1;
+        }
+
+        foreach (var block in open)
+        {
+            if (IsSea(next) && IsSea(block) && HasWater(block))
+            {
+                return -1;
+            }
+        }
+
+        return LowestOf(next);
+    }
+
+    // Whether a step over a cell's corner goes between two cells of a river that are linked over that corner as well.
+    private bool CrossesARiver(int cell, int slot)
+    {
+        var (one, other) = (_fine.Neighbour(cell, (slot & 1) == 0 ? 0 : 1), _fine.Neighbour(cell, slot < 6 ? 2 : 3));
+        return one >= 0 && other >= 0 && (DownOf(one) == other || DownOf(other) == one);
+    }
 
     // Whether a coarse cell's river, lake or sea is on any of its fine cells.
     private bool HasWater(int block)
@@ -451,7 +493,7 @@ internal sealed class HeldWaters
     }
 
     private bool IsEnd(int cell, int next, int goal, bool mayJoin) =>
-        cell == goal || IsWaterOf(cell, next) || (mayJoin && At(cell, _ground.At(cell), out _) != Water.None);
+        cell == goal || IsWaterOf(cell, next) || (IsSea(next) && At(cell, _ground.At(cell), out _) == Water.Sea) || (mayJoin && At(cell, _ground.At(cell), out _) != Water.None);
 
     // A river, or a lake other than the one the way starts in.
     private bool IsOthers(int cell, int start)
@@ -571,12 +613,11 @@ internal sealed class FineGround(MapShape shape, BodyGrid grid)
     public static float At(MapShape shape, double3 direction, in Noise.Fbm broad, in Noise.Fbm fine) =>
         (float)(shape.Map.Sample(direction) + (shape.Strength.Sample(direction) * (broad.Sample(direction) + fine.Sample(direction))));
 
-    /// <summary>The noise's strength, in metres, held back by the height as inland: at the sea it isn't, and a river's last cells
-    /// would have to stand as high as a trench beside them is deep.</summary>
+    /// <summary>The ground without noise, in metres above the sea.</summary>
     /// <param name="cell">The fine cell's number on the body.</param>
-    public double StrengthAt(int cell)
-    {
-        var direction = grid.Direction(cell);
-        return Math.Min(shape.Strength.Sample(direction), MapShape.StrengthPerHeight * Math.Max(0, shape.Map.Sample(direction)));
-    }
+    public double MeanAt(int cell) => Math.Max(0, shape.Map.Sample(grid.Direction(cell)));
+
+    /// <summary>The noise's strength, in metres.</summary>
+    /// <param name="cell">The fine cell's number on the body.</param>
+    public double StrengthAt(int cell) => shape.Strength.Sample(grid.Direction(cell));
 }

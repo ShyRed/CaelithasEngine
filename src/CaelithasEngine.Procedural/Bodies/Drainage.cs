@@ -100,16 +100,15 @@ internal sealed class Drainage
         context.For(grid.Count, 512, (from, to) => Join(directions.Span, seed, from, to));
     }
 
-    /// <summary>The cell each cell's water goes to; <see cref="Outlet"/> in the sea, or in the lowest cell of a body without
-    /// one.</summary>
+    /// <summary>The cell each cell's water goes to; <see cref="Outlet"/> where it ends.</summary>
     public ReadOnlyMemory<int> Receiver => _receiver;
 
     /// <summary>What the last <see cref="Accumulate"/> gave: a cell's own amount and all from above it. At an outlet, all that
     /// arrives there.</summary>
     public ReadOnlyMemory<long> Drained => _drained;
 
-    /// <summary>The water's surface after the last <see cref="Route"/>: the ground, a lake's level, or 0 at sea. It never rises
-    /// on the way down.</summary>
+    /// <summary>The water's surface after the last <see cref="Route"/>: the ground, a lake's level, or an outlet's, which is 0 at
+    /// sea. It never rises on the way down.</summary>
     public ReadOnlyMemory<float> Water => _water;
 
     /// <summary>The cells of land, in rising order.</summary>
@@ -127,9 +126,17 @@ internal sealed class Drainage
 
     /// <summary>Says where water ends, instead of <see cref="FindOutlets"/>, as a window has no sea of its own to look for: each
     /// cell with a level is an outlet whose water stands there.</summary>
-    /// <param name="level">Metres above the sea, NaN for land. A place without a cell counts as an outlet, whatever it says.</param>
+    /// <param name="level">Metres above the sea, NaN for land. A place without a cell counts as an outlet, whatever it says. All
+    /// land must have a way to an outlet.</param>
+    /// <exception cref="ArgumentException">Not one level a cell, or land and nowhere for its water to end.</exception>
     public void HoldOutlets(ReadOnlySpan<float> level)
     {
+        if (level.Length != _grid.Count)
+        {
+            throw new ArgumentException($"Expected a level for each of {_grid.Count} cells, NaN for land, but got {level.Length}.", nameof(level));
+        }
+
+        var held = 0;
         _land = 0;
         for (var cell = 0; cell < level.Length; cell++)
         {
@@ -144,6 +151,13 @@ internal sealed class Drainage
             {
                 _landCells.Span[_land++] = cell;
             }
+
+            held += isOutlet && !isMissing ? 1 : 0;
+        }
+
+        if (held == 0 && _land > 0)
+        {
+            throw new ArgumentException("No cell has a level, so water would have nowhere to end. Give at least the window's rim its water's.", nameof(level));
         }
     }
 
@@ -216,7 +230,7 @@ internal sealed class Drainage
     /// <summary>Finds every cell's receiver. The outlets stay those of <see cref="FindOutlets"/> or
     /// <see cref="HoldOutlets"/>.</summary>
     /// <param name="height">Metres above the sea. What it says of outlets isn't read: their water stands where
-    /// <see cref="FindOutlets"/> saw it, at 0 or on the dry body's lowest ground.</param>
+    /// <see cref="FindOutlets"/> saw it, at 0 or on the dry body's lowest ground, or where <see cref="HoldOutlets"/> put it.</param>
     public void Route(ReadOnlyMemory<float> height)
     {
         // Until the lakes are known the water's surface is the ground.
