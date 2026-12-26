@@ -63,7 +63,7 @@ Where water goes on a generated body, and what it leaves. Part of the [Bake](pla
 
 - Rivers carry the `runoff` of the finished ground, and `drained` holds areas alone. What cut the valleys, the 64² rain, isn't kept.
 - `Drainage` routes `height` anew with the same factors. On a cell in some hundred the way then differs from the last round's, where two ways are nearly equal.
-- `Erosion` takes any whole body's grid. A region has its own stage and shares the balance (`Erosion.Balance`) and the waters below.
+- `Erosion` takes any whole body's grid. The stage for regions (W5c) shares its balance (`Erosion.Balance`) and goes around the waters below.
 
 ## Waters every region holds
 
