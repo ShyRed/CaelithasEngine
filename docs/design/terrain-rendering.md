@@ -41,6 +41,10 @@ Positions come first. `terrain.slang`'s `relativeOf` (mirrored by `TerrainPositi
 
 The far end of the morph band is the coarser level's switch distance, so merging never pops. Splitting may: where a level's reach is its one-side floor, a Node splits while its far vertices are still morphing, a pop of at most the coarser level's error at 3/4 of its range ([terrain-detail.md](terrain-detail.md#node-counts-and-pops)). The morph alone also pops where a coarser Node meets nothing coarser: the sphere's far side and the horizon. There the Atmosphere's Aerial Perspective covers the ground (not measured yet). The gate pops too: a Node whose children arrive after its range was reached, or one held whole out of view that turns into view, splits to full detail in one Frame once its children are resident. Streaming fast enough keeps that rare; it is not morphed. Until [ADR 0025](../adr/0025-surface-chunks-hold-exact-ground-points.md), Chunks stored floats relative to each Node's Origin, and neighbours drew a shared point up to |v| 2^-24 apart per Node (0.5 mm measured at level 8).
 
+## Ground that changes
+
+A Node built again for a step (`TerrainInstance.ChangeTo`) is drawn as it was until the step ends: `terrain-nodes.slang` takes each sample's change off along the way up, before the morph, and reads the normals from before ([terrain-streaming.md](terrain-streaming.md#ground-that-changes)). Its record says where in the pool they lie; for every other Node that is 0, and nothing more is read.
+
 ## The half grid
 
 `TerrainGrid.Half` draws every terrain at every second row and column, for one GPU's sake: Low on an integrated GPU ([nature-results-igpu.md](../plans/nature-results-igpu.md)). The step (1 or 2) travels in each Node's record, so a switch costs no pipeline and the push constants stay as they are. Every View and terrain of a Frame draws at one step, so no edge joins two. The first Frame after a switch places the last Frame at the new step too, a sub-pixel error in its motion.

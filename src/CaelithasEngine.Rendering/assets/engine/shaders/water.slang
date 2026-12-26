@@ -80,15 +80,10 @@ float depthAt(float* depths, uint tile, int i, int j)
     return depths[tile + uint((j + 1) * int(Stride) + i + 1)];
 }
 
-float3 upOf(TileSample s)
-{
-    return normalize(s.high + lowOf(s) * model1.w);
-}
-
 // The floor's steepness at a sample: the tangent of the angle between its normal and the way up.
-float steepnessOf(TileSample s, float3 up)
+float steepnessOf(float3 normal, float3 up)
 {
-    float c = clamp(dot(decodeNormal(s.normal), up), 0.05, 1.0);
+    float c = clamp(dot(normal, up), 0.05, 1.0);
     return sqrt(max(1.0 - (c * c), 0.0)) / c;
 }
 
@@ -100,21 +95,26 @@ WaterVertex placedWater(uint vertex, uint instance, bool last)
     NodeVertex place = nodeVertex(node, vertex, last);
     float* depths = waterOf(node)->depths;
     uint tile = node.info.x * Stride * Stride;
-    float own = depthAt(depths, tile, place.i, place.j);
-    float a = depthAt(depths, tile, place.i - place.di, place.j - place.dj);
-    float b = depthAt(depths, tile, place.i + place.di, place.j + place.dj);
+    // Ground drawn lower than it stands has as much more water over it, so the level holds through a step.
+    float own = depthAt(depths, tile, place.i, place.j) + place.higher.x;
+    float a = depthAt(depths, tile, place.i - place.di, place.j - place.dj) + place.higher.y;
+    float b = depthAt(depths, tile, place.i + place.di, place.j + place.dj) + place.higher.z;
+    float3 normal;
+    float3 normalA;
+    float3 normalB;
+    normalsOf(node, place, normal, normalA, normalB);
     float3 up = upOf(place.own);
     float3 upA = upOf(place.a);
     float3 upB = upOf(place.b);
     float3 lift = up * own;
     WaterVertex o;
     o.depth = own;
-    o.slope = steepnessOf(place.own, up);
+    o.slope = steepnessOf(normal, up);
     if ((place.di | place.dj) != 0 && place.k != 0.0)
     {
         lift += (((upA * a) + (upB * b)) * 0.5 - lift) * place.k;
         o.depth += (((a + b) * 0.5) - own) * place.k;
-        o.slope += (((steepnessOf(place.a, upA) + steepnessOf(place.b, upB)) * 0.5) - o.slope) * place.k;
+        o.slope += (((steepnessOf(normalA, upA) + steepnessOf(normalB, upB)) * 0.5) - o.slope) * place.k;
     }
 
     float3 p = place.p + lift;

@@ -42,6 +42,7 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body) : F
         game.ScriptedRun.AddStep("--advance", value => new AdvanceStep(scene, value), example: "150");
         game.ScriptedRun.AddStep("--stop", value => new StopStep(scene, CameraStop.Parse(value, isOnBody: body is not null)), example: "edge");
         game.ScriptedRun.AddStep("--descend", value => new DescendStep(scene, DescendSeconds(value)), example: "20");
+        game.ScriptedRun.AddStep("--ground", value => new GroundStep(scene, GroundStep.Parse(value)), example: "hold");
         game.ScriptedRun.AddStep("--wind", value => new WindStep(scene, WindSpeed(value)), example: "7");
         game.ScriptedRun.AddStep("--turn", value => new TurnStep(scene, TurnDegrees(value)), example: "6");
         game.ScriptedRun.AddStep("--measure", value => Measure(game, scene, value), example: "60:out/forest-walk.json", clock: StepClock.Timed);
@@ -353,6 +354,32 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body) : F
     [LoggerMessage(3, LogLevel.Information, "Descended in {Seconds:F1} s and {Frames} Frames: the longest took {Longest:F1} ms, and {Waiting} had Surface Chunks still to come")]
     internal static partial void LogDescent(ILogger logger, double seconds, int frames, double longest, int waiting);
 
+    // --ground hold: asks for no exact ground of a --body run from here on, so that a stop settles on coarse ground; before
+    // Play for all of a run. --ground go: asks again, so that a --record after it shows the ground change.
+    private sealed class GroundStep(DawnScene scene, bool isHeld) : IScriptedStep
+    {
+        public static bool Parse(string value) => value switch
+        {
+            "hold" => true,
+            "go" => false,
+            _ => throw new ArgumentException($"--ground needs hold or go, not '{value}'.", nameof(value)),
+        };
+
+        public StepStatus Advance()
+        {
+            if (!scene.IsOnBody)
+            {
+                return StepStatus.Failed("--ground holds back a generated body's ground: it needs --body.");
+            }
+
+            scene.IsGroundHeld = isHeld;
+            return StepStatus.Done;
+        }
+    }
+
+    [LoggerMessage(6, LogLevel.Information, "The ground changed with the eye {Height:F1} km up, by up to {Metres:F0} m: places in view move by {Middle:F2} pixels in the middle, 95% under {Most95:F1}, all under {Most:F1}")]
+    internal static partial void LogGroundChanged(ILogger logger, double height, double metres, double middle, double most95, double most);
+
     private sealed class DescendStep(DawnScene scene, double seconds) : IScriptedStep
     {
         public StepStatus Advance()
@@ -360,11 +387,6 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body) : F
             if (NotPlaying(scene, "--descend") is { } status)
             {
                 return status;
-            }
-
-            if (scene.IsOnBody)
-            {
-                return StepStatus.Failed("--descend goes from the home's orbit stop to its coast: run it without --body.");
             }
 
             scene.Descend(seconds);

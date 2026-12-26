@@ -124,6 +124,17 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     // Whether the ground is a generated body's, for looking only (--body): nothing is placed on it.
     public bool IsOnBody => _bodyOption is not null;
 
+    // Whether a generated body's exact ground is held back (--ground); before Play too, which asks for the coast's.
+    public bool IsGroundHeld
+    {
+        get;
+        set
+        {
+            field = value;
+            _generated?.IsHeld = value;
+        }
+    }
+
     public DawnWorld? World => _world;
 
     // Universe Time now.
@@ -147,7 +158,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
     // Whether streaming is quiet: no Surface Chunk requested or integrated, the ground textures and the model resident
     // and the forest, if any, settled. --settle and a measurement's settle wait for a few such Frames in a row.
-    public bool IsStreamedIn => _terrain is { } terrain && terrain.Stats is { Requested: 0, Integrated: 0 } && IsResident() && _forest is null or { Readiness: Readiness.Settled };
+    public bool IsStreamedIn => _terrain is { } terrain && terrain.Stats is { Requested: 0, Integrated: 0 } && (_generated?.IsSettled ?? true) && IsResident() && _forest is null or { Readiness: Readiness.Settled };
 
     public TerrainInstance? Terrain => _terrain;
 
@@ -199,7 +210,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
         if (_bodyOption is { } option)
         {
-            _generated ??= new GeneratedBody(_game, option, DawnWorld.Generate(DawnRecipe.Sample).Sky.Radius);
+            _generated ??= new GeneratedBody(_game, option, DawnWorld.Generate(DawnRecipe.Sample).Sky.Radius) { IsHeld = IsGroundHeld };
             if (!_generated.Advance())
             {
                 return false;
@@ -232,7 +243,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         // size"), so keep it at 60 or more.
         var scale = Math.Max(1, renderer.OutputExtent.Y) / 2.0 / Math.Tan(FieldOfView / 2);
         var pixelError = Math.Min(8, scale / 60);
-        _terrain = renderer.AddTerrain(ground, centre, new TerrainOptions { PoolSlots = 2048, PixelError = pixelError, HighReach = 2 });
+        _terrain = renderer.AddTerrain(ground, centre, new TerrainOptions { PoolSlots = 2048, PixelError = pixelError, HighReach = 2, CanChange = _generated?.CanChange ?? false });
         _terrain.Material = new TerrainMaterial
         {
             Shore = Layer("terrain/brown-mud/brown_mud"),
@@ -384,6 +395,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         // Any Screen over the morning (the pause Screen, Settings) pauses it: the pool takes every core but the owners'.
         _game.Generation.Boosted = !playing;
 
+        // Under a Screen too: the ground goes on changing there, and the eye must stay over it.
+        FollowGround();
         if (playing)
         {
             if (input.Pressed(KingdomsActions.TimeWarp))
@@ -632,7 +645,12 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         _eyeHeight = from.Height * Math.Pow(to.Height / from.Height, descent.Part);
         var tip = Math.Clamp(Math.Log(_eyeHeight / TipHeight) / Math.Log(to.Height / TipHeight), 0, 1);
         tip = tip * tip * (3 - (2 * tip));
-        Face(double.Lerp(from.Look!.Value, to.Look!.Value, tip));
+        if (!IsOnBody)
+        {
+            // A body's stops face where its places do, both the same way.
+            Face(double.Lerp(from.Look!.Value, to.Look!.Value, tip));
+        }
+
         _walker!.Pitch = double.Lerp(from.Pitch, to.Pitch, tip) * Degree;
         Move(0);
         if (descent.Part >= 1)
@@ -672,6 +690,34 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         var whole = Math.Floor(_fraction);
         _now += (long)whole;
         _fraction -= whole;
+    }
+
+    // A generated body's ground gets better around the player while they go: asks for it, and rides along when what is under
+    // them changes.
+    private void FollowGround()
+    {
+        if (_generated is not { } body)
+        {
+            return;
+        }
+
+        var (walker, terrain) = (_walker!, _terrain!);
+        var eye = walker.Direction * (walker.Surface.Radius + walker.StandHeight + walker.EyeHeight);
+        var velocity = (walker.Heading * _velocity.Y) + (Cross(walker.Heading, walker.Direction) * _velocity.X);
+        body.Frame(terrain, new GroundAhead(eye) { Velocity = velocity });
+        if (!ReferenceEquals(walker.Surface, terrain.Surface))
+        {
+            var (stood, before) = (walker.StandHeight, walker.Surface);
+            walker.Surface = terrain.Surface;
+            _ground += walker.StandHeight - stood;
+            if (_bodyOption is { IsTrial: true })
+            {
+                var perRadian = Math.Max(1, _game.Rendering.OutputExtent.Y) / 2.0 / Math.Tan(FieldOfView / 2);
+                var after = walker.Direction * (walker.Surface.Radius + walker.StandHeight + walker.EyeHeight);
+                var motion = GroundMotion.Of(before, walker.Surface, eye, after, perRadian);
+                DawnFeature.LogGroundChanged(_game.Logging.CreateLogger("CaelithasKingdoms.Dawn"), walker.EyeHeight / 1000, motion.Metres, motion.Middle, motion.Most95, motion.Most);
+            }
+        }
     }
 
     // Walks and turns the Ground Camera, eased, and follows the ground's height.

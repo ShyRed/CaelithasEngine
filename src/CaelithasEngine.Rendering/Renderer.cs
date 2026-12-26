@@ -1087,13 +1087,18 @@ public sealed unsafe partial class Renderer : IDisposable
         options.Validate();
         _content.Terrain ??= new TerrainDraw(
             Gpu, _terrainShaders, _terrainCullShader, _pipelineCache.Handle, Graph.Resources[SceneTarget.Index].Format, ViewPass.DepthFormat, _content, _materials);
-        var wet = TerrainStreamer.MayBeWet(surface);
+        var wet = TerrainStreamer.MayBeWet(surface, options.CanChange);
         if (wet)
         {
             _content.Terrain.AddWater(_waterShaders, _pipelineCache.Handle);
         }
 
-        var pool = new TilePool(Gpu, options.PoolSlots, options.MaxIntegrations, surface.Radius, wet);
+        if (options.CanChange)
+        {
+            _content.Terrain.AddSteps(_pipelineCache.Handle);
+        }
+
+        var pool = new TilePool(Gpu, options.PoolSlots, options.MaxIntegrations, surface.Radius, wet, options.CanChange);
         TerrainStreamer streamer;
         try
         {
@@ -1105,7 +1110,7 @@ public sealed unsafe partial class Renderer : IDisposable
             throw;
         }
 
-        var instance = new TerrainInstance(surface, centre, options, streamer, pool);
+        var instance = new TerrainInstance(centre, options, streamer, pool);
         _content.Terrains.Add(instance);
         return instance;
     }

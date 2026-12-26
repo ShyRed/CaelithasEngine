@@ -74,7 +74,8 @@ public sealed record SurfaceChunkOptions
 /// </example>
 public sealed partial class SurfaceChunkScheduler : IDisposable
 {
-    private readonly ISurface _surface;
+    private ISurface _surface;
+    private IGroundStep? _step;
     private readonly GenerationPool? _ownPool;
     private readonly GenerationLane _streaming;
     private readonly TimeProvider _time;
@@ -115,7 +116,7 @@ public sealed partial class SurfaceChunkScheduler : IDisposable
         _ending = new Build[options.Chunks];
         for (var i = 0; i < options.Chunks; i++)
         {
-            _free[_freeCount++] = new Build(surface);
+            _free[_freeCount++] = new Build();
         }
 
         if (pool is null)
@@ -129,6 +130,22 @@ public sealed partial class SurfaceChunkScheduler : IDisposable
 
     /// <summary>The Surface whose Chunks this scheduler builds.</summary>
     public ISurface Surface => _surface;
+
+    /// <summary>Builds another Surface from now on. What is requested already is still built from the last one: cancel the
+    /// Nodes that differ.</summary>
+    /// <param name="surface">The Surface.</param>
+    /// <param name="step">The step that leads to it, while that isn't over: the Nodes that differ are then built with how they
+    /// were before (<see cref="SurfaceChunk.IsStep"/>).</param>
+    public void Follow(ISurface surface, IGroundStep? step = null)
+    {
+        ArgumentNullException.ThrowIfNull(surface);
+        (_surface, _step) = (surface, step);
+        if (step is not null)
+        {
+            // Other ground: what failed may be built now.
+            _failed.Clear();
+        }
+    }
 
     /// <summary>Nodes requested and not yet integrated or cancelled.</summary>
     public int Requested => _requested.Count;
@@ -172,7 +189,7 @@ public sealed partial class SurfaceChunkScheduler : IDisposable
         }
 
         var build = _free[--_freeCount];
-        build.Start(node);
+        build.Start(node, _surface, _step);
         build.Request = _streaming.Enqueue(build, priority);
         _requested.Add(node, build);
         return true;
@@ -288,8 +305,10 @@ public sealed partial class SurfaceChunkScheduler : IDisposable
     private static partial void LogBuildFailed(ILogger logger, Exception exception, NodeId node);
 
     /// <summary>One buffer and the Node being built into it.</summary>
-    private sealed class Build(ISurface surface) : IStreamingWork
+    private sealed class Build : IStreamingWork
     {
+        private ISurface? _surface;
+        private IGroundStep? _step;
         private int _ended;
 
         public SurfaceChunk Chunk { get; } = new();
@@ -304,9 +323,10 @@ public sealed partial class SurfaceChunkScheduler : IDisposable
         /// <summary>A cancelled build has ended, and no thread touches it any more.</summary>
         public bool HasEnded => Volatile.Read(ref _ended) != 0;
 
-        public void Start(NodeId node)
+        public void Start(NodeId node, ISurface surface, IGroundStep? step)
         {
             Node = node;
+            (_surface, _step) = (surface, step);
             Failure = null;
             Volatile.Write(ref _ended, 0);
         }
@@ -320,8 +340,15 @@ public sealed partial class SurfaceChunkScheduler : IDisposable
         {
             try
             {
-                surface.Build(Node, Chunk);
-                Chunk.BuildLiquid(surface);
+                if (_step is { } step && step.Differs(Node))
+                {
+                    Chunk.BuildStep(step, Node);
+                }
+                else
+                {
+                    _surface!.Build(Node, Chunk);
+                    Chunk.BuildLiquid(_surface);
+                }
             }
             catch (Exception exception)
             {

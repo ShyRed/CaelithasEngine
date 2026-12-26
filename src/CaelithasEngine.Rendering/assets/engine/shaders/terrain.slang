@@ -87,8 +87,12 @@ TerrainOut placedTerrainOf(NodeRecord node, NodeVertex place, bool last)
     float k = place.k;
     float3 p = place.p;
 
-    float3 normal = decodeNormal(own.normal);
-    float3 coarseNormal = normalize(decodeNormal(a.normal) + decodeNormal(b.normal));
+    float3 normal;
+    float3 normalA;
+    float3 normalB;
+    normalsOf(node, place, normal, normalA, normalB);
+    float3 ownNormal = normal;
+    float3 coarseNormal = normalize(normalA + normalB);
     normal = normalize(normal + ((coarseNormal - normal) * k));
 
     // The point from the body's centre, to about half a metre: enough for the way up and the height's colours.
@@ -107,7 +111,7 @@ TerrainOut placedTerrainOf(NodeRecord node, NodeVertex place, bool last)
     output.viewPosition = viewPosition;
     output.relative = p;
     output.bodyNormal = normal;
-    output.height = length(body) - model0.w;
+    output.height = length(body) - model0.w - place.higher.x;
     output.slope = dot(normal, up);
     output.layers = node.layers;
     output.sward = node.sward;
@@ -116,9 +120,9 @@ TerrainOut placedTerrainOf(NodeRecord node, NodeVertex place, bool last)
     output.farGround = float2(0.0, 0.0);
     if (HasFarField != 0u)
     {
-        float middleHeight = ((length(a.high + lowOf(a) * model1.w) + length(b.high + lowOf(b) * model1.w)) * 0.5) - model0.w;
-        float middleSlope = dot(decodeNormal(a.normal) + decodeNormal(b.normal), up) * 0.5;
-        float2 ground = float2(output.height, dot(decodeNormal(own.normal), up));
+        float middleHeight = ((length(a.high + lowOf(a) * model1.w) + length(b.high + lowOf(b) * model1.w)) * 0.5) - model0.w - ((place.higher.y + place.higher.z) * 0.5);
+        float middleSlope = dot(normalA + normalB, up) * 0.5;
+        float2 ground = float2(output.height, dot(ownNormal, up));
         output.farGround = (di | dj) == 0 ? ground : lerp(ground, float2(middleHeight, middleSlope), k);
     }
 

@@ -27,17 +27,55 @@ public sealed class TerrainInstance
     private readonly Dictionary<(Handle<Texture> Colour, Handle<Texture> Normal), Material> _made = [];
     private TerrainMaterial? _material;
 
-    internal TerrainInstance(ISurface surface, UniversePosition centre, TerrainOptions options, TerrainStreamer streamer, TilePool pool)
+    internal TerrainInstance(UniversePosition centre, TerrainOptions options, TerrainStreamer streamer, TilePool pool)
     {
-        Surface = surface;
         Centre = centre;
         Options = options;
         Streamer = streamer;
         Pool = pool;
     }
 
-    /// <summary>The Surface it draws.</summary>
-    public ISurface Surface { get; }
+    /// <summary>The Surface it draws: while a step goes on (<see cref="ChangeTo"/>), the one before it.</summary>
+    public ISurface Surface => Streamer.Surface;
+
+    /// <summary>Whether a step goes on: ask for the next one once it is over.</summary>
+    public bool IsChanging => Streamer.IsChanging;
+
+    /// <summary>Goes over to the ground after a step, such as a <c>BodyGround</c>'s next one. The Nodes in use that differ are
+    /// built again on Generation threads while the old ground is drawn, which takes a second or a few; then all change from
+    /// one Frame to the next.</summary>
+    /// <remarks>Terrain that isn't drawn changes at once, and builds what differs when it is drawn again. What is placed by the ground doesn't move with it.</remarks>
+    /// <param name="step">A step from <see cref="Surface"/>.</param>
+    /// <exception cref="InvalidOperationException">Another step goes on, or the terrain was made without
+    /// <see cref="TerrainOptions.CanChange"/>.</exception>
+    /// <exception cref="ArgumentException">The step doesn't start from this terrain's Surface.</exception>
+    /// <example>
+    /// <code>
+    /// // Once a Frame, before the camera is placed:
+    /// if (!terrain.IsChanging &amp;&amp; ground.TryStep(out var step)) { terrain.ChangeTo(step); }
+    /// walker.Surface = terrain.Surface;
+    /// </code>
+    /// </example>
+    public void ChangeTo(IGroundStep step)
+    {
+        ArgumentNullException.ThrowIfNull(step);
+        if (!Options.CanChange)
+        {
+            throw new InvalidOperationException("This terrain has no room for steps: add it with TerrainOptions.CanChange.");
+        }
+
+        if (IsChanging)
+        {
+            throw new InvalidOperationException("The terrain is still going through a step: wait until IsChanging is false.");
+        }
+
+        if (!ReferenceEquals(step.Before, Surface))
+        {
+            throw new ArgumentException("The step starts from another Surface than the one this terrain draws. Take steps one after another, from the first.", nameof(step));
+        }
+
+        Streamer.ChangeTo(step);
+    }
 
     /// <summary>The body's centre, in the body-fixed frame whose axes the Surface uses.</summary>
     public UniversePosition Centre { get; set; }

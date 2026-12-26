@@ -177,7 +177,6 @@ public sealed class BodyRegionsTests : IDisposable
         var nodes = Around(ground);
         AssertSame(coarse, drawn);
 
-        var higher = nodes.Select(_ => new float[SurfaceChunk.TileLength]).ToArray();
         var final = new HashSet<NodeId>();
         var (steps, compared, changed) = (0, 0, 0);
         int[] order = [0, 13, 1, 5];
@@ -192,7 +191,8 @@ public sealed class BodyRegionsTests : IDisposable
                 Assert.True(step.After.IsForLookingOnly);
                 drawn = step.After;
                 var seen = new Dictionary<double3, double3>();
-                var after = BuildAll(nodes, (node, chunk, k) => step.Build(node, chunk, higher[k]));
+                var after = BuildAll(nodes, (node, chunk, _) => chunk.BuildStep(step, node));
+                var plain = BuildAll(nodes, (node, chunk, _) => step.After.Build(node, chunk));
                 var befores = BuildAll(nodes, (node, chunk, _) => step.Before.Build(node, chunk));
                 var exacts = BuildAll(nodes, (node, chunk, _) =>
                 {
@@ -208,11 +208,13 @@ public sealed class BodyRegionsTests : IDisposable
                     var most = 0f;
                     for (var n = 0; n < SurfaceChunk.TileLength; n++)
                     {
-                        most = Math.Max(most, Math.Abs(chunk.Heights[n] - before.Heights[n] - higher[at][n]));
-                        Assert.True(Math.Abs(higher[at][n]) <= step.Largest);
+                        most = Math.Max(most, Math.Abs(chunk.Heights[n] - before.Heights[n] - chunk.Higher[n]));
+                        Assert.True(Math.Abs(chunk.Higher[n]) <= step.Largest);
                     }
 
                     Assert.InRange(most, 0, 0.01);
+                    Assert.True(chunk.Points.SequenceEqual(plain[at].Points) && chunk.Normals.SequenceEqual(plain[at].Normals) && chunk.Heights.SequenceEqual(plain[at].Heights));
+                    Assert.True(chunk.NormalsBefore.SequenceEqual(before.Normals));
 
                     var differs = !chunk.Points.SequenceEqual(before.Points) || !chunk.Normals.SequenceEqual(before.Normals);
                     changed += differs ? 1 : 0;
@@ -324,7 +326,29 @@ public sealed class BodyRegionsTests : IDisposable
         static double3 Unit(NodeId node) => CubeSphere.LatticeDirection(node, 1, 1, 2);
     }
 
-    // With the stand-in nothing changes, so a step has nothing to rebuild and only says what is final. A game that draws
+    // The stand-in for erosion that trials turn on moves land by hundreds of metres and keeps to what it says of itself, or its
+    // regions would be plain ground.
+    [Fact]
+    public void Drawn_WithTheStandInForErosion_ChangesTheLand()
+    {
+        using var pool = new GenerationPool(new GenerationPoolOptions { Threads = 4, TeamThreads = 4, Priority = ThreadPriority.Normal });
+        using var regions = new BodyRegions(pool) { IsDrawn = true, HasErosionStandIn = true };
+        var map = Map(Earth);
+        var ground = regions.Of(Earth, map, 1);
+        var land = Enumerable.Range(0, ground.Cut.Count).Select(ground.Cut.NodeOf).First(top => new CoarseSurface(Earth, map).Estimate(Middle(top)).MeanHeight > 1_000);
+        IGroundStep? step = null;
+        Eventually.Until(
+            () =>
+            {
+                ground.Want([new(Middle(land), 1)]);
+                regions.Integrate();
+                return ground.TryStep(out step);
+            },
+            "the land to change");
+        Assert.InRange(step!.Largest, 100, 2_500);
+    }
+
+    // With the first stage alone nothing changes, so a step has nothing to rebuild and only says what is final. A game that draws
     // nothing gets no steps.
     [Theory]
     [InlineData(true)]

@@ -444,6 +444,94 @@ public sealed class TerrainRenderingTests : IDisposable
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
     }
 
+    // Ground that changes, a hill that rises out of a shallow sea: while Nodes are built again, some of them done and drawn
+    // from their new slots, the picture is the one from before, hills, colours, shading, sea and shore; afterwards it is the
+    // one a terrain made from the new ground gives.
+    [Fact]
+    public void Ground_that_changes_looks_as_it_did_until_all_of_it_looks_as_it_does_now()
+    {
+        using var folder = new TemporaryFolder();
+        using var host = Start(nameof(TerrainRenderingTests) + " step", folder, new int2(256, 144), null, []);
+        var renderer = host.Game.Rendering;
+        renderer.Hdr = HdrMode.Sdr;
+        var hills = Hills();
+        var root = new UniversePosition(new ReferenceFrames().Root, default);
+        var walker = new GroundCamera(hills, root, Place, North) { EyeHeight = 60, Pitch = -0.25 };
+        var middle = new GroundCamera(hills, root, Place, North);
+        middle.Walk(250, 0);
+        renderer.Light = new DirectionalLight(default, (walker.Direction * 0.45) + (walker.Heading * 0.9), new float3(1.3f), 0.15f);
+        renderer.AddView(walker.Camera).SkyColor = new float3(0.25f, 0.4f, 0.7f);
+        var sea = new SeaSurface(hills, walker.GroundHeight + 4);
+        using var step = new RaisedStep(sea, middle.Direction, 200 / hills.Radius, 35) { Free = 24 };
+        step.Gate.Reset();
+        var options = new TerrainOptions { PixelError = 3, PoolSlots = 1024 };
+        var terrain = renderer.AddTerrain(sea, root, options with { CanChange = true });
+        Settle(host, terrain);
+        var before = Shoot("before");
+
+        terrain.ChangeTo(step);
+        Eventually.Until(
+            () =>
+            {
+                host.Client.RunFrame();
+                return terrain.Streamer.BuiltAgain >= 20;
+            },
+            "some Nodes to be built again");
+        var meanwhile = Shoot("meanwhile");
+        Assert.True(terrain.IsChanging);
+        Assert.Same(sea, terrain.Surface);
+
+        step.Gate.Set();
+        Eventually.Until(
+            () =>
+            {
+                host.Client.RunFrame();
+                return !terrain.IsChanging;
+            },
+            "the step to end");
+        Settle(host, terrain);
+        var after = Shoot("after");
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
+        Allocations.AssertNone(host.Client.RunFrame, runs: 10);
+        terrain.Visible = false;
+        var fresh = renderer.AddTerrain(step.After, root, options);
+        Settle(host, fresh);
+        var expected = Shoot("expected");
+
+        TestContext.Current.TestOutputHelper?.WriteLine($"meanwhile {Off(before, meanwhile):F3}, after {Off(expected, after):F3}, between {Off(before, after):F3}; {terrain.Stats}");
+        Assert.InRange(Off(before, meanwhile), 0, 0.15);
+        Assert.InRange(Off(expected, after), 0, 0.15);
+        Assert.InRange(Off(before, after), 5, 255);
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
+
+        PngImage Shoot(string name)
+        {
+            var file = folder.Combine("out", name + ".png");
+            var shot = renderer.TakeScreenshot(file);
+            Eventually.Until(
+                () =>
+                {
+                    host.Client.RunFrame();
+                    return shot.IsFinished;
+                },
+                "a screenshot");
+            Assert.True(shot.IsWritten, shot.Failure);
+            return PngImage.Read(file);
+        }
+
+        // How far two pictures are apart on average, of 255.
+        static double Off(PngImage a, PngImage b)
+        {
+            var sum = 0.0;
+            for (var n = 0; n < a.Width * a.Height * 3; n++)
+            {
+                sum += Math.Abs(a.Sample(n / 3 % a.Width, n / 3 / a.Width, n % 3) - (double)b.Sample(n / 3 % a.Width, n / 3 / a.Width, n % 3));
+            }
+
+            return sum / (a.Width * a.Height * 3) * 255 / a.Max;
+        }
+    }
+
     // Anime draws no lines on ground: the hills' brows within the lines' 60 m drew dark strokes across the screen.
     // A mesh standing on it keeps its silhouette, which lies on the mesh's own pixels. The cube is a cut-out, so it has
     // no hull, and the sun is behind the camera, so every face the camera sees is lit. A line leaves a fifth of the light,

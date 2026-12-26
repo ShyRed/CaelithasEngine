@@ -170,22 +170,21 @@ internal sealed class DrawnGround : ISurface
 
         public BodyField?[] Changes { get; }
 
-        public double Height(double3 direction) => Coarse.Height(direction) + Change(direction);
+        public double Height(double3 direction) => Coarse.Height(direction) + (Changes[RegionOf(direction)]?.Sample(direction) ?? 0);
 
         public double Height(double3 direction, out double3 gradient)
         {
             var height = Coarse.Height(direction, out gradient);
-            if (Changes[RegionOf(direction)] is not { } change)
-            {
-                return height + 0;
-            }
-
-            var more = change.Sample(direction, out var changeGradient);
+            var more = Change(direction, out var changeGradient);
             gradient += changeGradient;
             return height + more;
         }
 
-        public double Change(double3 direction) => Changes[RegionOf(direction)]?.Sample(direction) ?? 0;
+        public double Change(double3 direction, out double3 gradient)
+        {
+            gradient = default;
+            return Changes[RegionOf(direction)]?.Sample(direction, out gradient) ?? 0;
+        }
 
         public HeightRange Bounds(NodeId node)
         {
@@ -240,26 +239,41 @@ internal sealed class DrawnGround : ISurface
         public bool IsFinal(NodeId node) => after.IsFinal(node);
 
         [HotPath]
-        public void Build(NodeId node, SurfaceChunk chunk, Span<float> higher)
+        public void Build(NodeId node, SurfaceChunk chunk, Span<float> higher, Span<uint> normalsBefore)
         {
-            if (higher.Length != SurfaceChunk.TileLength)
+            ArgumentNullException.ThrowIfNull(chunk);
+            if (higher.Length != SurfaceChunk.TileLength || normalsBefore.Length != SurfaceChunk.TileLength)
             {
-                throw new ArgumentException($"A Node has {SurfaceChunk.TileLength} samples, but the buffer holds {higher.Length}. Make it SurfaceChunk.TileLength long.", nameof(higher));
+                throw new ArgumentException($"A Node has {SurfaceChunk.TileLength} samples, but the buffers hold {higher.Length} and {normalsBefore.Length}. Make them SurfaceChunk.TileLength long.", nameof(higher));
             }
 
-            after.Build(node, chunk);
             if (!Differs(node))
             {
+                after.Build(node, chunk);
+                chunk.Normals.CopyTo(normalsBefore);
                 higher.Clear();
                 return;
             }
 
+            // As RockyGround.Build, to the bit, with coarse ground and its noise worked out once for both.
+            chunk.Node = node;
+            var heights = chunk.Heights;
+            var normals = chunk.Normals;
+            var points = chunk.Points;
             for (var j = -SurfaceChunk.Border; j < SurfaceChunk.Samples + SurfaceChunk.Border; j++)
             {
                 for (var i = -SurfaceChunk.Border; i < SurfaceChunk.Samples + SurfaceChunk.Border; i++)
                 {
                     var direction = RockyGround.Direction(node, i, j);
-                    higher[SurfaceChunk.IndexOf(i, j)] = (float)(after._field.Change(direction) - before._field.Change(direction));
+                    var coarse = after._field.Coarse.Height(direction, out var gradient);
+                    var (now, was) = (after._field.Change(direction, out var nowGradient), before._field.Change(direction, out var wasGradient));
+                    var (height, heightBefore) = (coarse + now, coarse + was);
+                    var index = SurfaceChunk.IndexOf(i, j);
+                    heights[index] = (float)height;
+                    normals[index] = SurfaceChunk.EncodeNormal(RockyGround.Normal(direction, gradient + nowGradient, after.Radius + height));
+                    points[index] = direction * (after.Radius + height);
+                    higher[index] = (float)(now - was);
+                    normalsBefore[index] = SurfaceChunk.EncodeNormal(RockyGround.Normal(direction, gradient + wasGradient, after.Radius + heightBefore));
                 }
             }
         }

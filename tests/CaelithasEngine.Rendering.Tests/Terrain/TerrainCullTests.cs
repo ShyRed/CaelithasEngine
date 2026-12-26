@@ -92,7 +92,7 @@ public sealed class TerrainCullTests
         var level = (heights.Min() + heights.Max()) / 2;
         chunk.BuildLiquid(new SeaSurface(surface, level));
         var depths = chunk.LiquidDepths.ToArray();
-        var bounds = TerrainStreamer.LiquidBoundsOf(chunk, skirt);
+        var bounds = TerrainStreamer.LiquidBoundsOf(chunk, skirt, out _);
         var past = eye.PastHorizon(bounds.Centre, bounds.Radius, Radius + level, Radius + level);
         var shown = 0;
         foreach (var factor in (double[])[0, 0.5, 1])
