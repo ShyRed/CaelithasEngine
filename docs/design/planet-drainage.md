@@ -1,8 +1,8 @@
 # Drainage, rivers and lakes of a body
 
-Status: routing and lake records (W5a, [results](../plans/worlds-results-drainage.md)) and erosion, of the whole body (W5b, [results](../plans/worlds-results-erosion.md)) and of a region (W5c, [results](../plans/worlds-results-region-erosion.md)), built; the River Network and `RiverField` designed (W5d to W5g) · Package: `CaelithasEngine.Procedural` (`Drainage`, `DrainageStage`, `Lake`, `Erosion`, `ErosionStage`, `HeldWaters`, `RegionErosionStage`)
+Status: routing and lake records (W5a, [results](../plans/worlds-results-drainage.md)) and erosion, of the whole body (W5b, [results](../plans/worlds-results-erosion.md)) and of a region (W5c, [results](../plans/worlds-results-region-erosion.md)), built; lakes in dry basins designed (W5g) · Package: `CaelithasEngine.Procedural` (`Drainage`, `DrainageStage`, `Lake`, `Erosion`, `ErosionStage`, `HeldWaters`, `RegionErosionStage`)
 
-Where water goes on a generated body, and what it leaves. Part of the [Bake](planet-bake.md); the liquid itself is in [water.md](water.md). All of it is Gameplay Output.
+Where water goes on a generated body, and what it leaves. The rivers it becomes are in [river-network.md](river-network.md). Part of the [Bake](planet-bake.md); the liquid itself is in [water.md](water.md). All of it is Gameplay Output.
 
 ## Routing
 
@@ -76,6 +76,7 @@ Where water goes on a generated body, and what it leaves. Part of the [Bake](pla
 | **A river lies 2.2 · relief^¾ metres below its coarse cell's mean,** with relief how far the eight cells around stand above it on average | Fitted to Earth's 17,925 coarse cells with a river of 100 m: 17 m where relief is 10 to 20 m, 361 m where it is over 640 m |
 | It cuts through what stands higher ahead of it, and then never rises on the way down: one pass along each river, one back | A river that was only ever raised lay above its own ground on a third of its cells in bumpy land |
 | Lakes keep the coarse map's level, and rivers end at it | The level of a lake that spans regions is the same in each |
+| **Every level is the water's surface:** a river's as well as a lake's and the sea's, which stands at 0. A river's bed lies below its level by [its depth](river-network.md) | The heights the rivers are fitted to come from satellites, which see water. Ground beside a river is kept above its level (below), so water at bed plus depth would stand over the banks |
 
 It takes 0.25 to 0.37 s once a body, on one thread, and some 11 MB as long as the body's regions are made. **A very wet body** has four times as many large rivers: with 5 m of rain 217,000 fine cells instead of 47,000 (Seed 1), 1.0 to 1.1 s and some 19 MB. That is one piece of work without a pause. Beside a lake noise can leave ground far below the lake's level. There a river stays below the lake, as ground may be raised only so far: 24 to 63 of some 50,000 cells of rivers lie over 100 m above their ground (four bodies).
 
@@ -102,14 +103,11 @@ It takes 0.25 to 0.37 s once a body, on one thread, and some 11 MB as long as th
 
 A body without water keeps its ground to the bit, and so does one without heights. On a coarse map made without erosion, rain or drainage exact ground is coarse ground. The same holds when the waters can't be laid out, and then the log says so.
 
-## River Network and `RiverField`
+## Rivers as curves
 
-- **River Network.** Vector, from the drainage: smoothed splines with discharge and a monotone water-surface profile that drops downstream, not one level. The Body Map's cells give the layout, large rivers from the coarse map alone; the network gives valleys and widths.
-- **`RiverField`.** One pure function. It carves Surface Chunks and feeds heights, collision and `ISurface.SampleLiquid` ([water.md](water.md)). Rivers are Gameplay Output end to end, so boats, fords and swimming agree on every machine.
-- **Smallest river.** A Recipe value, about 10 m wide by default. Smaller streams are valleys only.
-- **Endorheic basins** get an evaporation-limited level, so an arid basin shrinks to a lake or a salt flat. On a body without a sea the one outlet is such a basin's floor, without a lake record.
-- **To test there (W5d):** a river's height never rises downstream, and every river reaches a sea or a lake.
-- **Waterfalls** appear at flagged hard-rock steps in v1. **Deltas** are deferred.
+The River Network and `RiverField` have a page of their own: [river-network.md](river-network.md).
+
+- **Endorheic basins** get an evaporation-limited level (W5g), so an arid basin shrinks to a lake or a salt flat. On a body without a sea the one outlet is such a basin's floor, without a lake record.
 
 ## Sources
 
