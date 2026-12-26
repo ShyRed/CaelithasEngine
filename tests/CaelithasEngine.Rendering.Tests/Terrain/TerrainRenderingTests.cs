@@ -444,6 +444,56 @@ public sealed class TerrainRenderingTests : IDisposable
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
     }
 
+    // Ground that rises by 5 m with the eye on it hardly changes the picture, but for its textures, which are fixed to the
+    // body: early in the fade it still carries those of its place before, instead of sliding over them.
+    [Theory]
+    [InlineData(TerrainGrid.Full)]
+    [InlineData(TerrainGrid.Half)]
+    public void Textures_stay_on_ground_that_rises_with_the_eye(TerrainGrid grid)
+    {
+        using var folder = new TemporaryFolder();
+        using var host = Start(nameof(TerrainRenderingTests) + " held textures", folder, new int2(256, 144), null, []);
+        var renderer = host.Game.Rendering;
+        renderer.Hdr = HdrMode.Sdr;
+        renderer.Light = Sun;
+        renderer.Settings = renderer.Settings with { TerrainGrid = grid };
+        var hills = Hills();
+        var walker = new GroundCamera(hills, new UniversePosition(new ReferenceFrames().Root, default), Place, North) { EyeHeight = 2, Pitch = -0.6 };
+        renderer.AddView(walker.Camera);
+        var terrain = renderer.AddTerrain(hills, walker.Centre, new TerrainOptions { PixelError = 8, PoolSlots = 2048, CanChange = true, ChangeSeconds = 1 });
+        var grass = new TerrainLayer(renderer.CreateMaterial(new MaterialTextureGenerator().Generate(
+            MaterialRecipe.From(MaterialTemplate.Grass, Seed.From(16), 64), new GenContext(new GenScratch(0)))));
+        terrain.Material = new TerrainMaterial { Shore = grass, Flat = grass, Steep = grass };
+        Settle(host, terrain);
+        Settle(host, terrain);
+        var before = Shoot("before");
+
+        using var step = new RaisedStep(hills, walker.Direction, 5_000 / hills.Radius, 5.3);
+        terrain.ChangeTo(step);
+        Ride(() => terrain.Streamer.ToCome < 0.85);
+        Assert.InRange(terrain.Streamer.ToCome, 0.8, 0.85);
+        var early = Shoot("early");
+        Ride(() => !terrain.IsChanging);
+        Settle(host, terrain);
+        var after = Shoot("after");
+        TestContext.Current.TestOutputHelper?.WriteLine($"early {Off(before, early):F2}, after {Off(before, after):F2}");
+        Assert.InRange(Off(before, after), 2, 255);
+        Assert.InRange(Off(before, early), 0, 0.4 * Off(before, after));
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
+
+        void Ride(Func<bool> until) => Eventually.Until(
+            () =>
+            {
+                host.Time.Advance(TimeSpan.FromSeconds(0.01));
+                host.Client.RunFrame();
+                walker.Surface = terrain.Surface;
+                return until();
+            },
+            "the fade");
+
+        PngImage Shoot(string name) => Picture(host, folder.Combine("out", name + ".png"));
+    }
+
     // Ground that changes, a hill that rises out of a shallow sea: while Nodes are built again, some of them done and drawn
     // from their new slots, the picture is the one from before, hills, colours, shading, sea and shore; half way through the
     // fade it is nearly that of a hill half as high, whose colours are half way between those from before and after; and
@@ -562,20 +612,7 @@ public sealed class TerrainRenderingTests : IDisposable
             },
             "the fade to be so far");
 
-        PngImage Shoot(string name)
-        {
-            var file = folder.Combine("out", name + ".png");
-            var shot = renderer.TakeScreenshot(file);
-            Eventually.Until(
-                () =>
-                {
-                    host.Client.RunFrame();
-                    return shot.IsFinished;
-                },
-                "a screenshot");
-            Assert.True(shot.IsWritten, shot.Failure);
-            return PngImage.Read(file);
-        }
+        PngImage Shoot(string name) => Picture(host, folder.Combine("out", name + ".png"));
 
         // The mean green of the sunk hill's left flank, land in both pictures of the way down, of 255.
         static double Slope(PngImage picture)
@@ -590,18 +627,6 @@ public sealed class TerrainRenderingTests : IDisposable
             }
 
             return sum / (18 * 35) * 255 / picture.Max;
-        }
-
-        // How far two pictures are apart on average, of 255.
-        static double Off(PngImage a, PngImage b)
-        {
-            var sum = 0.0;
-            for (var n = 0; n < a.Width * a.Height * 3; n++)
-            {
-                sum += Math.Abs(a.Sample(n / 3 % a.Width, n / 3 / a.Width, n % 3) - (double)b.Sample(n / 3 % a.Width, n / 3 / a.Width, n % 3));
-            }
-
-            return sum / (a.Width * a.Height * 3) * 255 / a.Max;
         }
     }
 
@@ -730,6 +755,32 @@ public sealed class TerrainRenderingTests : IDisposable
     }
 
     public void Dispose() => _log.Dispose();
+
+    private static PngImage Picture(TestHost host, string file)
+    {
+        var shot = host.Game.Rendering.TakeScreenshot(file);
+        Eventually.Until(
+            () =>
+            {
+                host.Client.RunFrame();
+                return shot.IsFinished;
+            },
+            "a screenshot");
+        Assert.True(shot.IsWritten, shot.Failure);
+        return PngImage.Read(file);
+    }
+
+    // How far two pictures are apart on average, of 255.
+    private static double Off(PngImage a, PngImage b)
+    {
+        var sum = 0.0;
+        for (var n = 0; n < a.Width * a.Height * 3; n++)
+        {
+            sum += Math.Abs(a.Sample(n / 3 % a.Width, n / 3 / a.Width, n % 3) - (double)b.Sample(n / 3 % a.Width, n / 3 / a.Width, n % 3));
+        }
+
+        return sum / (a.Width * a.Height * 3) * 255 / a.Max;
+    }
 
     private string Errors => string.Join('\n', _log.Entries.Where(e => e.Level == LogLevel.Error).Select(e => e.Message));
 

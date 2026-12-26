@@ -33,6 +33,8 @@ So a descent that is asked for in time keeps the 2 pixels for the ground itself.
 
 **The same scene on the GPU:** half way, the picture is on average 0.50 of 255 steps from that of a hill half as high, 11.9 and 11.2 from those before and after. The motion the pre-pass writes is within 1.3% of a value worked out by hand, and 0 once the fade is over.
 
-**It nearly missed 30 fps.** The first version redrew every cached shadow cascade in every Frame: 42 ms at p95 on an integrated GPU at Low. Now they take turns, one a Frame, and a real fade stays under 32.1 ms ([measured](../design/terrain-change.md#what-it-costs)).
+**It nearly missed 30 fps.** The first version redrew every cached shadow cascade in every Frame: 42 ms at p95 on an integrated GPU at Low. Now they take turns, one a Frame, and a real fade takes 31.9 ms at p95 ([measured](../design/terrain-change.md#what-it-costs)).
+
+**What the clips showed:** on flat land the fade was worse than no fade. The ground rose by 4 m with the eye on it, its textures slid past underneath, and TAA smeared them. They stay on the ground now ([terrain-change.md](../design/terrain-change.md#what-the-weight-moves)).
 
 **What a new test found:** the finest level under the camera went by the ground before the step, so rising ground would have gone coarse under the player for the whole fade.
