@@ -29,6 +29,8 @@ public readonly record struct BodyRecipe : IRecipe
     /// with cells of 3 m would run out of digits.</summary>
     public const double MaxRadius = TerrainGenerator.MaxRadius;
 
+    private const double DefaultSmallestRiver = 10;
+
     /// <summary>Creates the default Recipe, an Earth-sized body; change it with <c>with</c>.</summary>
     public BodyRecipe()
     {
@@ -79,6 +81,10 @@ public readonly record struct BodyRecipe : IRecipe
     /// <summary>Times the rain the body has otherwise, 0 to 3: 0 for none.</summary>
     public double RainFactor { get; init; } = 1;
 
+    /// <summary>The narrowest river, in metres, 1 to 100,000: what is narrower is only a valley. A small body may have no river as wide as
+    /// the default, and above the widest it has, a body has none.</summary>
+    public double SmallestRiver { get; init; } = DefaultSmallestRiver;
+
     /// <summary>The body's plates.</summary>
     public Tectonics Tectonics { get; init; } = new();
 
@@ -99,6 +105,12 @@ public readonly record struct BodyRecipe : IRecipe
         writer.Write(Rainfall);
         writer.Write(RainFactor);
         Tectonics.Write(ref writer);
+
+        // Only what is asked for, so that bodies made before there was a choice keep their keys.
+        if (SmallestRiver != DefaultSmallestRiver)
+        {
+            writer.Write(SmallestRiver);
+        }
     }
 
     /// <summary>A world like Earth: 15 °C and 70% sea.</summary>
@@ -150,6 +162,7 @@ public readonly record struct BodyRecipe : IRecipe
             SeasonSwing = Within(name, nameof(SeasonSwing), SeasonSwing, 0, 3),
             Rainfall = Within(name, nameof(Rainfall), Rainfall, 0, 5),
             RainFactor = Within(name, nameof(RainFactor), RainFactor, 0, 3),
+            SmallestRiver = Within(name, nameof(SmallestRiver), SmallestRiver, 1, 100_000),
             Tectonics = Tectonics.Nearest(name),
         };
         if (made.Relief == 0 && BodyNature.Of(made).OceanShare is > 0 and < 1 and var share)
