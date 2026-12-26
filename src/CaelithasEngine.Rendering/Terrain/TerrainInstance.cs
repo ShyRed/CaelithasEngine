@@ -51,8 +51,9 @@ public sealed class TerrainInstance
     /// <exception cref="ArgumentException">The step doesn't start from this terrain's Surface.</exception>
     /// <example>
     /// <code>
-    /// // Once a Frame:
+    /// // Once a Frame, before the camera is placed:
     /// if (!terrain.IsChanging &amp;&amp; ground.TryStep(out var step)) { terrain.ChangeTo(step); }
+    /// walker.Surface = terrain.Surface;
     /// </code>
     /// </example>
     public void ChangeTo(IGroundStep step)

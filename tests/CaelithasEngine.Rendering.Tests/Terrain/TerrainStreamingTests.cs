@@ -510,11 +510,11 @@ public sealed class TerrainStreamingTests
         else
         {
             Eventually.Until(() => { Frame(); return !streamer.IsChanging; }, "the step to end");
-            Assert.DoesNotContain(failing, drawn.Select(node => node.Node));
         }
 
         Settle();
         Assert.NotEmpty(drawn);
+        Assert.True(isHidden || drawn.All(node => node.Node != failing));
         foreach (var node in drawn)
         {
             var middle = CubeSphere.LatticeDirection(node.Node, 1, 1, 2);

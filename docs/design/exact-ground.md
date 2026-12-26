@@ -1,6 +1,6 @@
 # Exact ground, region by region
 
-Status: built headless (W2d, and W2e's first part); drawing it comes next · Packages: `CaelithasEngine.Procedural` (`BodyRegions`, `BodyGround`), `CaelithasEngine.Universe` (`IExactGround`, `GroundAhead`, `IGroundStep`) · Extends [planet-runtime.md](planet-runtime.md) and [coarse-ground.md](coarse-ground.md)
+Status: built (W2d, W2e), except for a fade when it changes in view · Packages: `CaelithasEngine.Procedural` (`BodyRegions`, `BodyGround`), `CaelithasEngine.Universe` (`IExactGround`, `GroundAhead`, `IGroundStep`) · Extends [planet-runtime.md](planet-runtime.md) and [coarse-ground.md](coarse-ground.md)
 
 Exact ground is what a generated body may be stood on, built on and saved with. It is made a Bake Region at a time from the coarse map, where somebody needs it ([ADR 0032](../adr/0032-fine-ground-is-made-region-by-region.md)).
 
@@ -44,7 +44,7 @@ A solve that fails must not leave somebody waiting for ever, and must not make t
 
 ## What is drawn meanwhile
 
-Built headless (W2e, first part): `BodyRegions.IsDrawn`, `BodyGround.Drawn` and `TryStep`, and `IGroundStep` in Universe. The terrain that follows the steps comes next.
+Built headless (W2e, first part): `BodyRegions.IsDrawn`, `BodyGround.Drawn` and `TryStep`, and `IGroundStep` in Universe. The terrain follows the steps ([terrain-streaming.md](terrain-streaming.md#ground-that-changes)), for now from one Frame to the next; a fade for ground that comes late is W2e's last part.
 
 - **The drawn ground is coarse ground with the changes of the solves there are.** It is made from a set of solves and nothing else. Every place's weights add up to one, the missing solves' too, so the ground is smooth everywhere: beside a missing neighbour a region's change runs out over the 32 rows in which the two would be mixed. No rim has to fade ([#388](https://github.com/ShyRed/CaelithasEngine/issues/388)).
 - **It is for looking only,** and it is a mixture on purpose. That a Node is exact or it isn't holds for exact ground alone. It answers for Nodes larger than a region too, so they and their children don't differ.

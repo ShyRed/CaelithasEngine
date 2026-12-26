@@ -22,7 +22,7 @@ namespace CaelithasEngine.Rendering.Terrain;
 /// </remarks>
 public sealed class GroundCamera
 {
-    private readonly ISurface _surface;
+    private ISurface _surface;
     private UniversePosition _centre;
     private double3 _direction;
     private double3 _heading;
@@ -50,8 +50,19 @@ public sealed class GroundCamera
     /// <summary>The camera it moves. Add it to a View with <see cref="Renderer.AddView"/>.</summary>
     public Camera Camera { get; } = new();
 
-    /// <summary>The ground it walks.</summary>
-    public ISurface Surface => _surface;
+    /// <summary>The ground it walks. Set it when a terrain's ground has changed (<see cref="TerrainInstance.ChangeTo"/>): the
+    /// eye keeps its height over it.</summary>
+    /// <exception cref="ArgumentNullException">The value is null.</exception>
+    public ISurface Surface
+    {
+        get => _surface;
+        set
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            _surface = value;
+            Update();
+        }
+    }
 
     /// <summary>The body's centre in its body-fixed frame.</summary>
     public UniversePosition Centre

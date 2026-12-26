@@ -31,7 +31,7 @@ internal sealed unsafe partial class TerrainDraw
     private const int BatchKinds = 3;
 
     // Per preset, the shading and then the pre-pass.
-    private readonly VkPipeline[] _waterPipelines = new VkPipeline[ShadingPreset.All.Length * 2];
+    private readonly VkPipeline[] _waterPipelines = new VkPipeline[2 * ShadingPreset.All.Length * 2];
     private VkShaderModule[] _waterModules = [];
     private TerrainWater[] _waters = new TerrainWater[8];
     private double _seconds;
@@ -80,7 +80,16 @@ internal sealed unsafe partial class TerrainDraw
         }
 
         _waterModules = modules;
+        CreateAllWaterPipelines(cache);
+    }
+
+    private void CreateAllWaterPipelines(VkPipelineCache cache)
+    {
         CreateWaterPipelines(cache);
+        if (_hasSteps)
+        {
+            CreateWaterPipelines(cache, step: true);
+        }
     }
 
     // As Draw, for the terrains' liquid in one phase.
@@ -107,9 +116,13 @@ internal sealed unsafe partial class TerrainDraw
                     sets[0] = _materialTable.Set(slot);
                     sets[1] = shadows;
                     table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Graphics, _layout, 0, 2, sets, 0, null);
-                    table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _waterPipelines[(preset.Index * 2) + (prepass ? 1 : 0)]);
                     table.vkCmdBindIndexBuffer.Invoke(commands, _indices, default, VkIndexType.UInt16);
                 }
+
+                table.vkCmdBindPipeline.Invoke(
+                    commands,
+                    VkPipelineBindPoint.Graphics,
+                    _waterPipelines[((preset.Index + (_batches[b].Changing ? ShadingPreset.All.Length : 0)) * 2) + (prepass ? 1 : 0)]);
 
                 DrawPhase(commands, _batches[b], b, late ? 1 : 0, viewConstants, _works[slot], visible);
             }
@@ -197,12 +210,13 @@ internal sealed unsafe partial class TerrainDraw
         }
     }
 
-    private void CreateWaterPipelines(VkPipelineCache cache)
+    private void CreateWaterPipelines(VkPipelineCache cache, bool step = false)
     {
         for (var preset = 0; preset < _waterModules.Length; preset++)
         {
-            _waterPipelines[preset * 2] = CreatePipeline(cache, _waterModules[preset], preset, "waterVertex\0"u8, "waterFragment\0"u8, TerrainPipeline.Shading);
-            _waterPipelines[(preset * 2) + 1] = CreatePipeline(cache, _waterModules[preset], preset, "waterPrepassVertex\0"u8, "waterPrepass\0"u8, TerrainPipeline.Prepass);
+            var first = (preset + (step ? _waterModules.Length : 0)) * 2;
+            _waterPipelines[first] = CreatePipeline(cache, _waterModules[preset], preset, "waterVertex\0"u8, "waterFragment\0"u8, TerrainPipeline.Shading, step: step);
+            _waterPipelines[first + 1] = CreatePipeline(cache, _waterModules[preset], preset, "waterPrepassVertex\0"u8, "waterPrepass\0"u8, TerrainPipeline.Prepass, step: step);
         }
     }
 

@@ -356,12 +356,6 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
             _free[_freeCount++] = _leaving[--_leavingCount];
         }
 
-        // Every View of the last Frame has said what it uses, and none of it is still as it was.
-        if (_step is not null && _hasSelected && _oldInUse == 0)
-        {
-            EndStep();
-        }
-
         _hasSelected = false;
         _oldInUse = 0;
         _touchedBefore = _touched;
@@ -486,6 +480,14 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         else if (used < _options.PoolSlots * LowShare)
         {
             _scale = Math.Max(_scale * Refine, 1);
+        }
+
+        // Every View has said what it uses, and none of it is still as it was: the next Frame draws the ground after the step.
+        // Ended here, so that whatever stands on the ground finds the new one before that Frame is drawn. What goes now was
+        // in no draw of this Frame.
+        if (_step is not null && _hasSelected && _oldInUse == 0)
+        {
+            EndStep();
         }
     }
 

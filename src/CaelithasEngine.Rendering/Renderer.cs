@@ -1093,6 +1093,11 @@ public sealed unsafe partial class Renderer : IDisposable
             _content.Terrain.AddWater(_waterShaders, _pipelineCache.Handle);
         }
 
+        if (options.CanChange)
+        {
+            _content.Terrain.AddSteps(_pipelineCache.Handle);
+        }
+
         var pool = new TilePool(Gpu, options.PoolSlots, options.MaxIntegrations, surface.Radius, wet, options.CanChange);
         TerrainStreamer streamer;
         try

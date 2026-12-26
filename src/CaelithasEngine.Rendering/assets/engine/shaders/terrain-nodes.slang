@@ -107,6 +107,16 @@ TileSample sampleAt(uint tile, int i, int j)
     return s;
 }
 
+// 1 for a terrain that goes through a step; 0 leaves the code out, as even its test per vertex takes an integrated GPU
+// over a millisecond (docs/design/terrain-streaming.md, "Ground that changes").
+[[vk::constant_id(2)]] const uint HasStep = 0;
+
+// Whether a Node is drawn as it was before the step.
+bool isAsBefore(NodeRecord node)
+{
+    return HasStep != 0u && node.info.z != 0u;
+}
+
 // A sample's change in a step, of a Node with info.z: x: by how many metres the point is higher than before it, float
 // bits; y: the normal before, packed.
 uint2 changeAt(NodeRecord node, int i, int j)
@@ -226,7 +236,7 @@ NodeVertex nodeVertex(NodeRecord node, uint vertex, bool last)
     TileSample own = sampleAt(tile, i, j);
     float3 v = relativeOf(own);
     float3 higher = float3(0.0, 0.0, 0.0);
-    if (node.info.z != 0)
+    if (isAsBefore(node))
     {
         higher.x = asfloat(changeAt(node, i, j).x);
         v -= upOf(own) * higher.x;
@@ -246,7 +256,7 @@ NodeVertex nodeVertex(NodeRecord node, uint vertex, bool last)
     TileSample b = sampleAt(tile, i + di, j + dj);
     float3 ra = relativeOf(a);
     float3 rb = relativeOf(b);
-    if (node.info.z != 0)
+    if (isAsBefore(node))
     {
         higher.y = asfloat(changeAt(node, i - di, j - dj).x);
         higher.z = asfloat(changeAt(node, i + di, j + dj).x);
@@ -288,7 +298,7 @@ NodeVertex nodeVertexBefore(NodeRecord node, NodeVertex now)
     float3 v = relativeOf(now.own);
     float3 ra = relativeOf(now.a);
     float3 rb = relativeOf(now.b);
-    if (node.info.z != 0)
+    if (isAsBefore(node))
     {
         v -= upOf(now.own) * now.higher.x;
         ra -= upOf(now.a) * now.higher.y;
@@ -305,7 +315,7 @@ NodeVertex nodeVertexBefore(NodeRecord node, NodeVertex now)
 void normalsOf(NodeRecord node, NodeVertex place, out float3 own, out float3 a, out float3 b)
 {
     uint3 packed = uint3(place.own.normal, place.a.normal, place.b.normal);
-    if (node.info.z != 0)
+    if (isAsBefore(node))
     {
         packed.x = changeAt(node, place.i, place.j).y;
         packed.y = changeAt(node, place.i - place.di, place.j - place.dj).y;
