@@ -25,7 +25,8 @@ public sealed class HeldWatersTests
         var map = SharedBodies.Bake(recipe, size);
         var (coarse, fine, limits) = (map.Grid, BodyGrid.Whole(4 * size), HeightLimits.Of(new BodyInput(recipe)));
         var ground = new FineGround(new MapShape(recipe, map), fine);
-        var waters = new HeldWaters(map, ground, limits);
+        var waters = new HeldWaters(map, ground, limits, 7);
+        Assert.True(waters.Lay(int.MaxValue));
         var (downstream, lakes) = (map.Layer<byte>("downstream"), map.Layer<int>("lake"));
         var blocks = Enumerable.Range(0, coarse.Count).Where(block => waters.IsHeld(block) || Around(coarse, block).Any(waters.IsHeld)).ToArray();
         var rivers = blocks.SelectMany(CellsOf).Where(cell => At(cell, out _) == Water.River).ToArray();
@@ -33,7 +34,7 @@ public sealed class HeldWatersTests
         // A few reach further out to sea.
         Assert.InRange(rivers.Length, 0.99 * waters.RiverCells, waters.RiverCells);
 
-        var (raised, dry, rises) = (0, 0, 0);
+        var (raised, dry, rises, straight) = (0, 0, 0, 0);
         foreach (var cell in rivers)
         {
             var (height, down) = (ground.At(cell), waters.DownOf(cell));
@@ -41,6 +42,7 @@ public sealed class HeldWatersTests
             Assert.InRange(level, height - (HeightLimits.Down * limits.Scale) - 0.01, height + (HeightLimits.Up * limits.Scale) + 0.01);
             raised += level > height + (100 * limits.Scale) ? 1 : 0;
             dry += down < 0 ? 1 : 0;
+            straight += RunsStraight(cell) ? 1 : 0;
             if (down >= 0)
             {
                 // A lake may stand higher than its banks can be raised.
@@ -62,6 +64,9 @@ public sealed class HeldWatersTests
         Assert.True(dry <= (recipe.OceanShare == 0 ? 1 : 0) + (rivers.Length / 10_000) && rises < 0.01 * rivers.Length, $"{dry} rivers end on dry ground, {rises} cells rise, of {rivers.Length}.");
         Assert.True(raised < 0.1 * rivers.Length, $"{raised} of {rivers.Length} cells of rivers lie high above their ground.");
 
+        // About a tenth, as on Earth's ground. It is a fifth to a quarter where every cell costs a river the same.
+        Assert.True(straight < 0.15 * rivers.Length, $"{straight} of {rivers.Length} cells of rivers lie on a way straight for five cells.");
+
         // Every large river is there, and every lake it leaves lets it out, if noise hasn't lifted all of the lake's end.
         var large = Enumerable.Range(0, coarse.Count).Where(block => downstream[block] != DrainageStage.Ends && waters.WaterOf(block) >= Erosion.LargeRiver(coarse.Count)).ToArray();
         var kept = large.Count(block => waters.IsHeld(block) && CellsOf(block).Any(cell => At(cell, out _) is Water.River or Water.Lake));
@@ -70,6 +75,18 @@ public sealed class HeldWatersTests
         Assert.True(large.Length > 200 && kept > 0.98 * large.Length, $"{kept} of {large.Length} coarse cells keep their river.");
 
         Assert.True(open == outflows.Length, $"{open} of {outflows.Length} lakes let their river out.");
+
+        // Whether the river runs on from here the same way for four steps.
+        bool RunsStraight(int cell)
+        {
+            var slot = Enumerable.Range(0, BodyGrid.Slots).FirstOrDefault(slot => fine.Neighbour(cell, slot) == waters.DownOf(cell), -1);
+            for (var steps = 0; steps < 4 && slot >= 0; steps++)
+            {
+                (cell, slot) = (waters.DownOf(cell), fine.Neighbour(cell, slot) == waters.DownOf(cell) ? slot : -1);
+            }
+
+            return slot >= 0;
+        }
 
         IEnumerable<int> CellsOf(int block) => Enumerable.Range(0, 16).Select(k => waters.FirstCellOf(block) + (k % 4) + (k / 4 * fine.Size));
 

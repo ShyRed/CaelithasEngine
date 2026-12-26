@@ -30,7 +30,10 @@ public sealed class BodyGround : IExactGround
     // By region, for as long as this object lives: what fails would fail again, except when memory ran out.
     private readonly int[] _failed;
     private readonly LiquidSample _sea;
-    private readonly ShapeWork _shaping;
+
+    // What solves need of the coarse map: laid out piece by piece, and whether all of it is there.
+    private ShortWork _shaping = null!;
+    private bool _isWorn;
 
     // For drawing (BodyRegions.IsDrawn): the solves of all regions held, by region, and as a bit each; the ground as it is
     // drawn, and its next step, being made or ready.
@@ -61,8 +64,7 @@ public sealed class BodyGround : IExactGround
         _kept = new BodyMap?[regions.IsDrawn ? Cut.Count : 0];
         _keptSet = new ulong[(_kept.Length + 63) / 64];
         _sea = BodyNature.Of(recipe).OceanShare is 0 ? LiquidSample.None : new LiquidSample(LiquidKind.Water, 0);
-        _shaping = new ShapeWork(this);
-        _shaping.Request = regions.Layouts.Enqueue(_shaping, 0, GenerationBand.Ground);
+        LayOut(new ShapeWork(this), 0);
     }
 
     /// <summary>What the body is made from.</summary>
@@ -76,7 +78,7 @@ public sealed class BodyGround : IExactGround
     public int CoarsestLevel => Cut.NodeOf(0).Level;
 
     /// <summary>The ground to draw now: all of the body, coarse where nothing better is made yet. Null until a worker has laid
-    /// it out, which takes some tenths of a second, where <see cref="BodyRegions.IsDrawn"/> is off, and once the ground is
+    /// it out, which takes some tens of milliseconds, where <see cref="BodyRegions.IsDrawn"/> is off, and once the ground is
     /// forgotten.</summary>
     /// <remarks>For looking only. It is what the last step of <see cref="TryStep"/> leads to.</remarks>
     public ISurface? Drawn => _drawn;
@@ -92,8 +94,8 @@ public sealed class BodyGround : IExactGround
     /// <summary>What the coarse map gives to all ground; null until a worker has laid it out.</summary>
     internal MapShape? Shape { get; private set; }
 
-    /// <summary>What the coarse map says of the erosion of regions; null before <see cref="Shape"/> is there and for a map made
-    /// without erosion.</summary>
+    /// <summary>What the coarse map says of the erosion of regions; null until its rivers are laid out, which comes after
+    /// <see cref="Shape"/>, and for a map made without erosion.</summary>
     internal CoarseWear? Wear { get; private set; }
 
     /// <summary>Solves held for mixing just now, for tests and reports; those kept for drawing aren't counted.</summary>
@@ -257,7 +259,7 @@ public sealed class BodyGround : IExactGround
     /// <summary>Starts what is wanted, mixes what has arrived, and lets go of the rest.</summary>
     internal void Advance(long now)
     {
-        if (Shape is null)
+        if (!_isWorn)
         {
             return;
         }
@@ -610,40 +612,56 @@ public sealed class BodyGround : IExactGround
         public float Priority;
     }
 
-    /// <summary>Lays out what the coarse map gives, some tens of milliseconds, and the rivers and lakes all its regions share, some
-    /// tenths of a second.</summary>
+    // A body whose laying has begun goes before those that wait, or many would all end late.
+    private void LayOut(ShortWork work, float priority)
+    {
+        if (_stopped)
+        {
+            return;
+        }
+
+        _shaping = work;
+        work.Request = _regions.Layouts.Enqueue(work, priority, GenerationBand.Ground);
+    }
+
+    // Nothing is drawn then either: callers tell by that that the body can't be had.
+    private void FailLayout(Exception failure)
+    {
+        BodyRegions.LogLayoutFailed(_regions.Logger, failure);
+        _drawn = null;
+        for (var number = 0; number < Cut.Count; number++)
+        {
+            Fail(number, NoSolve);
+        }
+    }
+
+    /// <summary>Lays out what the coarse map gives: some tens of milliseconds.</summary>
     private sealed class ShapeWork(BodyGround ground) : ShortWork
     {
         private BodyGround _ground = ground;
         private MapShape? _shape;
         private MapGround? _coarse;
-        private CoarseWear? _wear;
         private double[] _errors = [];
 
         public override void Land()
         {
             if (Failure is { } failure)
             {
-                BodyRegions.LogLayoutFailed(_ground._regions.Logger, failure);
-                for (var number = 0; number < _ground.Cut.Count; number++)
-                {
-                    _ground.Fail(number, NoSolve);
-                }
-
+                _ground.FailLayout(failure);
                 return;
             }
 
-            (_ground._errors, _ground._coarseGround, _ground.Wear, _ground.Shape) = (_errors, _coarse, _wear, _shape);
+            (_ground._errors, _ground._coarseGround, _ground.Shape) = (_errors, _coarse, _shape);
             _ground._drawn = _ground._kept.Length > 0 ? new DrawnGround(_ground.Cut, _coarse!, _errors, _ground._sea, _ground.Recipe.Radius) : null;
+            _ground.LayOut(new WearWork(_ground, null), 1);
         }
 
-        public override void LetGo() => (_ground, _shape, _coarse, _wear) = (null!, null, null, null);
+        public override void LetGo() => (_ground, _shape, _coarse) = (null!, null, null);
 
         protected override void Work()
         {
             _shape = new MapShape(_ground.Recipe, _ground.Coarse);
             _coarse = new MapGround(_shape);
-            _wear = Wear();
             var limit = default(ChangeLimit);
             foreach (var stage in _ground.Stages)
             {
@@ -652,20 +670,44 @@ public sealed class BodyGround : IExactGround
 
             _errors = _shape.LevelErrors(_ground.Cut.FineSize, limit.Mixed.Near, limit.Most);
         }
+    }
 
-        // As with a stage that fails, plain ground is better than none, and every machine gets the same.
-        [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Whatever is wrong with a map's rivers, its ground can still be made.")]
-        private CoarseWear? Wear()
+    /// <summary>Lays out the rivers and lakes all regions share, a piece at a time, so that no Generation thread is held for long: a
+    /// very wet body takes a second.</summary>
+    private sealed class WearWork(BodyGround ground, CoarseWear? wear) : ShortWork
+    {
+        private BodyGround _ground = ground;
+        private CoarseWear? _wear = wear;
+        private bool _isDone;
+
+        public override void Land()
         {
-            try
+            if (Failure is OutOfMemoryException failure)
             {
-                return CoarseWear.Of(_ground.Recipe, _ground.Coarse, _shape!);
+                _ground.FailLayout(failure);
             }
-            catch (Exception e) when (e is not OutOfMemoryException)
+            else if (Failure is not null)
             {
-                BodyRegions.LogNoErosion(_ground._regions.Logger, e);
-                return null;
+                // As with a stage that fails, plain ground is better than none, and every machine gets the same.
+                BodyRegions.LogNoErosion(_ground._regions.Logger, Failure);
+                _ground._isWorn = true;
             }
+            else if (_isDone)
+            {
+                (_ground.Wear, _ground._isWorn) = (_wear, true);
+            }
+            else
+            {
+                _ground.LayOut(new WearWork(_ground, _wear), 1);
+            }
+        }
+
+        public override void LetGo() => (_ground, _wear) = (null!, null);
+
+        protected override void Work()
+        {
+            _wear ??= CoarseWear.Of(_ground.Recipe, _ground.Coarse, _ground.Shape!);
+            _isDone = _wear is null || _wear.Lay(_ground._regions.WaysAtOnce);
         }
     }
 
