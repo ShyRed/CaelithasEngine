@@ -185,6 +185,6 @@ W5c promises 6 s for a corner's four, so low orbit has room to spare. A game wit
 
 **Built, first part, headless:** exact ground is now coarse ground and what the stages changed (`BodyRegions.Version` 2, new golden hash), and a body's drawn ground goes in steps from one set of solves to the next ([exact-ground.md](../design/exact-ground.md#what-is-drawn-meanwhile)).
 
-**One ground at every step.** Seven regions around a cube corner, one after another, with solves that differ on purpose. At each step the Nodes from whole faces down to six levels under a region have the same bits wherever two of them meet. Nodes a step calls final are the exact ground to the bit, and no later step touches them. Asked for all at once, the ground ends the same.
+**One ground at every step.** Four regions, three of them around a cube corner, one after another, with solves that differ on purpose. At each step the Nodes of the regions around that corner, from whole faces down to 14 levels under a region, have the same bits wherever two of them meet. Nodes a step calls final are the exact ground to the bit, and no later step touches them. Asked for all at once, the ground ends the same.
 
 **Next:** the terrain follows the steps, first at once and asked for from orbit, then with a fade for ground that comes late.

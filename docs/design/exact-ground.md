@@ -49,8 +49,8 @@ Built headless (W2e, first part): `BodyRegions.IsDrawn`, `BodyGround.Drawn` and 
 - **The drawn ground is coarse ground with the changes of the solves there are.** It is made from a set of solves and nothing else. Every place's weights add up to one, the missing solves' too, so the ground is smooth everywhere: beside a missing neighbour a region's change runs out over the 32 rows in which the two would be mixed. No rim has to fade ([#388](https://github.com/ShyRed/CaelithasEngine/issues/388)).
 - **It is for looking only,** and it is a mixture on purpose. That a Node is exact or it isn't holds for exact ground alone. It answers for Nodes larger than a region too, so they and their children don't differ.
 - **It goes in steps.** A step leads from one set of solves to the next, with all that came in between. It says which Nodes may change and by how much. One weight for the whole terrain can take the old ground to the new one, and neighbours stay together at any weight.
-- **What is final stays.** Once every solve a Node needs is in the drawn ground, no later step changes it, to the bit, and it is the exact ground (`IGroundStep.IsFinal`). So **Placed** means that exact ground is there, for a server, and **Visible** that a step with it has ended, for whoever sees it. A client lets things stand from then on: what they stand on is what is drawn.
-- **A region let go** takes its solve out in a step like any other. One that somebody wants never goes.
+- **What is final stays.** Once every solve a Node needs is in the drawn ground, no later step changes it, to the bit, as long as somebody wants it, and it is the exact ground (`BodyGround.IsDrawnExact`). So for ground **Placed** means that the exact ground is there, and **Visible** that a step with it has ended. **A server lets bodies stand and players land at Placed, a client at Visible.** The reason: Physics has exact ground at once, while the drawn one may still move by tens of metres. From Visible on both are the same, so nobody sinks in or floats, and no later change can lift somebody who stands there.
+- **A region let go** takes its solve out in a step like any other. One that somebody wants never goes, and when it is wanted again before the terrain took that step, the step is dropped.
 
 ## Order, cache and memory
 
@@ -66,5 +66,6 @@ Built headless (W2e, first part): `BodyRegions.IsDrawn`, `BodyGround.Drawn` and 
 | 9 regions, as around one player | 0.8 MB | 4 MB |
 | 64 regions | 6 MB | 27 MB |
 | One solve | 0.2 MB | 1 MB |
+| Drawn as well: 25 solves and the changes of 49 regions around one player | 9 MB | 9 MB |
 
 The sample's Tile Pool takes 221 MB beside it. A budget over all bodies is W2g's.

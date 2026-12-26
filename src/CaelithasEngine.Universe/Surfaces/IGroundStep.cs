@@ -5,8 +5,8 @@ namespace CaelithasEngine.Universe.Surfaces;
 /// <remarks>
 /// <para>
 /// Ground that is made a part at a time is drawn whole from the start and gets better in steps. Both Surfaces answer for
-/// every Node and have the same <see cref="ISurface.LevelError"/>, so the same Nodes are selected, and at every point the
-/// ground between the two is <c>before + weight · (after − before)</c> along the way up. With one weight for the whole
+/// every Node and have the same <see cref="ISurface.LevelError"/>, so Nodes are judged by the same error, and at every point
+/// the ground between the two is <c>before + weight · (after − before)</c> along the way up. With one weight for the whole
 /// terrain neighbours never come apart, whatever Nodes they are.
 /// </para>
 /// <para>
@@ -28,8 +28,8 @@ public interface IGroundStep
     /// <summary>Whether anything in a Node's Surface Chunk may change. The others can stay as they are.</summary>
     bool Differs(NodeId node);
 
-    /// <summary>Whether no later step changes this Node: its exact ground is all in <see cref="After"/>. So once the step has
-    /// ended, what stands there stands on what is seen.</summary>
+    /// <summary>Whether a Node's exact ground is all in <see cref="After"/>: no later step changes it as long as somebody wants
+    /// that ground. So once the step has ended, what stands there stands on what is seen.</summary>
     bool IsFinal(NodeId node);
 
     /// <summary>Builds a Node of <see cref="After"/>, and how much higher each of its points is than in

@@ -32,14 +32,16 @@ public sealed class BodyGround : IExactGround
     private readonly LiquidSample _sea;
     private readonly ShapeWork _shaping;
 
-    // For drawing (BodyRegions.IsDrawn): the solves of all regions there are, by region; the ground as it is drawn, and its
-    // next step, being made or ready.
+    // For drawing (BodyRegions.IsDrawn): the solves of all regions held, by region, and as a bit each; the ground as it is
+    // drawn, and its next step, being made or ready.
     private readonly BodyMap?[] _kept;
-    private readonly ulong[] _used;
+    private readonly ulong[] _keptSet;
     private DrawnGround? _drawn;
     private StepWork? _stepping;
     private IGroundStep? _step;
-    private bool _hasStepFailed;
+
+    // The solves of a step that couldn't be made: only other ones are tried.
+    private ulong[]? _failedStep;
 
     private MapGround? _coarseGround;
     private double[] _errors = [];
@@ -57,7 +59,7 @@ public sealed class BodyGround : IExactGround
         _surfaces = new FineSurface?[Cut.Count];
         _failed = new int[Cut.Count];
         _kept = new BodyMap?[regions.IsDrawn ? Cut.Count : 0];
-        _used = new ulong[(_kept.Length + 63) / 64];
+        _keptSet = new ulong[(_kept.Length + 63) / 64];
         _sea = BodyNature.Of(recipe).OceanShare is 0 ? LiquidSample.None : new LiquidSample(LiquidKind.Water, 0);
         _shaping = new ShapeWork(this);
         _shaping.Request = regions.Layouts.Enqueue(_shaping, 0, GenerationBand.Ground);
@@ -74,7 +76,8 @@ public sealed class BodyGround : IExactGround
     public int CoarsestLevel => Cut.NodeOf(0).Level;
 
     /// <summary>The ground to draw now: all of the body, coarse where nothing better is made yet. Null until a worker has laid
-    /// it out, which takes some tens of milliseconds, and where <see cref="BodyRegions.IsDrawn"/> is off.</summary>
+    /// it out, which takes some tens of milliseconds, where <see cref="BodyRegions.IsDrawn"/> is off, and once the ground is
+    /// forgotten.</summary>
     /// <remarks>For looking only. It is what the last step of <see cref="TryStep"/> leads to.</remarks>
     public ISurface? Drawn => _drawn;
 
@@ -89,7 +92,7 @@ public sealed class BodyGround : IExactGround
     /// <summary>What the coarse map gives to all ground; null until a worker has laid it out.</summary>
     internal MapShape? Shape { get; private set; }
 
-    /// <summary>Solves whose maps are held just now, for tests and reports.</summary>
+    /// <summary>Solves held for mixing just now, for tests and reports; those kept for drawing aren't counted.</summary>
     internal int SolvesHeld
     {
         get
@@ -147,8 +150,9 @@ public sealed class BodyGround : IExactGround
     /// terrain has taken it.</summary>
     /// <param name="step">From what was drawn to what is drawn now.</param>
     /// <returns>False while nothing new is there.</returns>
-    /// <remarks>Belongs to the thread that calls <see cref="BodyRegions.Integrate"/>. Ground that is let go because nobody
-    /// has wanted it for long goes back to coarse in the same way.</remarks>
+    /// <remarks>Belongs to the thread that calls <see cref="BodyRegions.Integrate"/>, and to one terrain: each step is given
+    /// once. Ground that is let go because nobody has wanted it for long goes back to coarse in the same way. When a step
+    /// can't be made, the log says so, and the next set of solves is tried.</remarks>
     [HotPath]
     public bool TryStep([NotNullWhen(true)] out IGroundStep? step)
     {
@@ -162,6 +166,12 @@ public sealed class BodyGround : IExactGround
         _step = null;
         return true;
     }
+
+    /// <summary>Whether a Node of <see cref="Drawn"/> is its exact ground and stays so as long as somebody wants it. Once the
+    /// terrain has ended the last step it was given, things that stand on exact ground there stand on what is seen.</summary>
+    /// <remarks>Belongs to the thread that calls <see cref="BodyRegions.Integrate"/>.</remarks>
+    [HotPath]
+    public bool IsDrawnExact(NodeId node) => _drawn is not null && _drawn.IsFinal(node);
 
     /// <inheritdoc/>
     [HotPath]
@@ -216,6 +226,8 @@ public sealed class BodyGround : IExactGround
         {
             writer.Write(stage.Stage.Id);
             writer.Write(stage.Stage.Version);
+            writer.Write(stage.Limit.Near);
+            writer.Write(stage.Limit.Most);
             stage.Write(ref writer);
         }
     }
@@ -291,8 +303,11 @@ public sealed class BodyGround : IExactGround
         _stopped = true;
         if (_stepping is { } stepping)
         {
-            _regions.Short.Cancel(stepping.Request);
+            _regions.Layouts.Cancel(stepping.Request);
         }
+
+        (_drawn, _step) = (null, null);
+        _kept.AsSpan().Clear();
 
         _regions.Layouts.Cancel(_shaping.Request);
         foreach (var region in _wanted.Values)
@@ -386,33 +401,43 @@ public sealed class BodyGround : IExactGround
     // Lets go of solves no region has any more, and makes the next step once the solves there are aren't those drawn.
     private void Step()
     {
-        _used.AsSpan().Clear();
+        _keptSet.AsSpan().Clear();
         foreach (var region in _wanted.Values)
         {
             for (var k = 0; k < region.Needs.Length; k++)
             {
-                if (((region.Mask | region.Mixed) & (1 << k)) != 0)
+                if (((region.Mask | region.Mixed) & (1 << k)) != 0 && _kept[region.Needs[k]] is not null)
                 {
-                    _used[region.Needs[k] / 64] |= 1UL << (region.Needs[k] % 64);
+                    _keptSet[region.Needs[k] / 64] |= 1UL << (region.Needs[k] % 64);
                 }
             }
         }
 
-        var isSame = true;
+        var (isSame, isStale) = (true, false);
         for (var number = 0; number < _kept.Length; number++)
         {
-            if ((_used[number / 64] >> (number % 64) & 1) == 0)
+            var isKept = ((_keptSet[number / 64] >> (number % 64)) & 1) != 0;
+            if (!isKept)
             {
                 _kept[number] = null;
             }
 
-            isSame &= _drawn!.Holds(number) == _kept[number] is not null;
+            var isDrawn = _drawn!.Holds(number);
+            isSame &= isDrawn == isKept;
+            isStale |= isDrawn && isKept && _step is not null && !((DrawnGround)_step.After).Holds(number);
         }
 
-        if (!isSame && _step is null && _stepping is null && !_hasStepFailed)
+        if (isStale)
         {
-            _stepping = new StepWork(this, _drawn!, _kept.AsSpan().ToArray());
-            _stepping.Request = _regions.Short.Enqueue(_stepping, 0);
+            // Its region was let go and is wanted again: the step would take ground away that somebody may stand on.
+            _step = null;
+        }
+
+        if (!isSame && _step is null && _stepping is null && !_keptSet.AsSpan().SequenceEqual(_failedStep))
+        {
+            // Some tens of milliseconds where many regions change, as laying out the body is.
+            _stepping = new StepWork(this, _drawn!, _kept.AsSpan().ToArray(), _keptSet.AsSpan().ToArray());
+            _stepping.Request = _regions.Layouts.Enqueue(_stepping, 0, GenerationBand.Ground);
         }
     }
 
@@ -667,7 +692,7 @@ public sealed class BodyGround : IExactGround
     }
 
     /// <summary>Makes the drawn ground's next step.</summary>
-    private sealed class StepWork(BodyGround ground, DrawnGround drawn, BodyMap?[] solves) : ShortWork
+    private sealed class StepWork(BodyGround ground, DrawnGround drawn, BodyMap?[] solves, ulong[] set) : ShortWork
     {
         private IGroundStep? _step;
 
@@ -677,9 +702,8 @@ public sealed class BodyGround : IExactGround
             ground._step = _step;
             if (Failure is { } failure)
             {
-                // Trying again each Frame would fail again; what is drawn stays.
                 BodyRegions.LogStepFailed(ground._regions.Logger, failure);
-                ground._hasStepFailed = true;
+                ground._failedStep = set;
             }
         }
 

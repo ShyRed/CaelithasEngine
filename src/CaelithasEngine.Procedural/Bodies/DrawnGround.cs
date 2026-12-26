@@ -107,6 +107,27 @@ internal sealed class DrawnGround : ISurface
         return largest;
     }
 
+    /// <summary>Whether it is a Node's exact ground: it holds every solve the Node needs.</summary>
+    [HotPath]
+    public bool IsFinal(NodeId node)
+    {
+        if (_cut.RegionOf(node) < 0)
+        {
+            return false;
+        }
+
+        Span<int> needs = stackalloc int[BakeRegions.MostNeeded];
+        foreach (var need in needs[.._cut.Needs(node, needs)])
+        {
+            if (!Holds(need))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     public HeightRange Bounds(NodeId node) => _field.Bounds(node);
 
     public double LevelError(int level)
@@ -216,25 +237,7 @@ internal sealed class DrawnGround : ISurface
             return false;
         }
 
-        [HotPath]
-        public bool IsFinal(NodeId node)
-        {
-            if (before._cut.RegionOf(node) < 0)
-            {
-                return false;
-            }
-
-            Span<int> needs = stackalloc int[BakeRegions.MostNeeded];
-            foreach (var need in needs[..before._cut.Needs(node, needs)])
-            {
-                if (!after.Holds(need))
-                {
-                    return false;
-                }
-            }
-
-            return true;
-        }
+        public bool IsFinal(NodeId node) => after.IsFinal(node);
 
         [HotPath]
         public void Build(NodeId node, SurfaceChunk chunk, Span<float> higher)

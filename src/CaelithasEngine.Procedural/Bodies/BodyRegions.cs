@@ -73,7 +73,7 @@ public sealed partial class BodyRegions : IDisposable
         _scheduler = new GenerationScheduler(new GenerationOptions { Band = Band, Team = true }, Cache, Time, logger, pool);
 
         // Reading a solve and mixing take some milliseconds and mustn't queue behind runs of seconds, so they may take the
-        // threads kept for ground. Laying out a body's noise takes some tens and may not.
+        // threads kept for ground. Laying out a body's noise and a step of its drawn ground take some tens and may not.
         Short = pool.AddLane(GenerationBand.Ground);
         Layouts = pool.AddLane(GenerationBand.Bodies);
         Solves = _scheduler.Add(new RegionSolveGenerator(logger), new Sink(), BodyMap.Codec);
@@ -81,7 +81,7 @@ public sealed partial class BodyRegions : IDisposable
 
     /// <summary>Whether the ground is drawn here, not only stood on: then <see cref="BodyGround.Drawn"/> and
     /// <see cref="BodyGround.TryStep"/> follow what is made. A Dedicated Server leaves it off.</summary>
-    /// <remarks>It keeps the solves of all regions a body has, 0.2 MB each.</remarks>
+    /// <remarks>It keeps the solves of the regions a body holds and of their neighbours, 0.2 MB each.</remarks>
     public bool IsDrawn { get; init; }
 
     internal AssetCache? Cache { get; }
@@ -198,7 +198,7 @@ public sealed partial class BodyRegions : IDisposable
     [LoggerMessage(1, LogLevel.Error, "A body's coarse map can't give exact ground: none of the body's ground will be made")]
     internal static partial void LogLayoutFailed(ILogger logger, Exception exception);
 
-    [LoggerMessage(3, LogLevel.Error, "The next step of a body's drawn ground can't be made: it stays as it is drawn now")]
+    [LoggerMessage(3, LogLevel.Error, "The next step of a body's drawn ground can't be made: it stays as it is drawn now until other ground is made")]
     internal static partial void LogStepFailed(ILogger logger, Exception exception);
 
     [LoggerMessage(2, LogLevel.Error, "Bake Region {Region} can't be mixed from its solves: it gets no more ground")]

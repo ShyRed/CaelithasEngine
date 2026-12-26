@@ -137,7 +137,9 @@ public sealed class BodyRegionsTests : IDisposable
             Assert.True(ground.TryGround(node, out var surface));
             surface.Build(node, chunk);
             coarse.Build(node, plain);
-            Assert.Equal(!changes, chunk.Heights.SequenceEqual(plain.Heights) && chunk.Normals.SequenceEqual(plain.Normals) && chunk.Points.SequenceEqual(plain.Points) && surface.LevelError(node.Level) == coarse.LevelError(node.Level));
+            Assert.Equal(!changes, chunk.Points.SequenceEqual(plain.Points));
+            Assert.Equal(!changes, chunk.Normals.SequenceEqual(plain.Normals));
+            Assert.Equal(!changes, surface.LevelError(node.Level) == coarse.LevelError(node.Level));
             var bounds = surface.Bounds(node);
             var points = chunk.Points;
             var scale = 1.0 / ((long)SurfaceChunk.Quads << node.Level);
@@ -177,7 +179,7 @@ public sealed class BodyRegionsTests : IDisposable
 
         var higher = nodes.Select(_ => new float[SurfaceChunk.TileLength]).ToArray();
         var final = new HashSet<NodeId>();
-        var (steps, compared) = (0, 0);
+        var (steps, compared, changed) = (0, 0, 0);
         int[] order = [0, 13, 1, 5];
         for (var k = 0; k < order.Length; k++)
         {
@@ -213,6 +215,7 @@ public sealed class BodyRegionsTests : IDisposable
                     Assert.InRange(most, 0, 0.01);
 
                     var differs = !chunk.Points.SequenceEqual(before.Points) || !chunk.Normals.SequenceEqual(before.Normals);
+                    changed += differs ? 1 : 0;
                     Assert.True(step.Differs(node) || !differs, $"{node} changes, though step {steps} says it doesn't");
                     Assert.False(final.Contains(node) && step.Differs(node), $"{node} was final and changes in step {steps}");
                     for (var n = 0; n < 4 * SurfaceChunk.Quads; n++)
@@ -224,6 +227,7 @@ public sealed class BodyRegionsTests : IDisposable
                         Assert.True(seen.TryAdd(direction, chunk.Points[index]) || seen[direction] == chunk.Points[index], $"{node} parts from its neighbour in step {steps}");
                     }
 
+                    Assert.Equal(step.IsFinal(node), ground.IsDrawnExact(node));
                     if (step.IsFinal(node))
                     {
                         // Nobody may have asked for the region it lies in: then there is no exact ground to ask yet.
@@ -243,6 +247,7 @@ public sealed class BodyRegionsTests : IDisposable
         Assert.InRange(steps, 2, 30);
         Assert.InRange(final.Count, nodes.Length / 4, nodes.Length - 1);
         Assert.InRange(compared, nodes.Length / 4, int.MaxValue);
+        Assert.InRange(changed, nodes.Length / 4, int.MaxValue);
         Assert.False(ground.TryStep(out _));
 
         // In one step, the same ground.
@@ -298,11 +303,23 @@ public sealed class BodyRegionsTests : IDisposable
             step = next;
         }
 
-        Assert.Equal((1, false, true), (ground.RegionsHeld, step.IsFinal(first), step.IsFinal(second)));
+        Assert.Equal((1, false, true), (ground.RegionsHeld, ground.IsDrawnExact(first), ground.IsDrawnExact(second)));
         var coarse = new CoarseSurface(Earth, map);
         var there = Unit(second);
         Assert.Equal(coarse.Sample(here).Height, ground.Drawn.Sample(here).Height);
         Assert.Equal(coarse.Sample(there).Height + 20_000, ground.Drawn.Sample(there).Height, 0.001);
+
+        // Let go, and wanted again before the terrain took that step: the step is dropped, not the ground.
+        time.Advance(TimeSpan.FromSeconds(6));
+        launch.UntilExact(ground, first);
+        launch.Until(() => launch.Pool.Stats is { Queued: 0, Running: 0, Finished: 0 }, "the step without the second is ready", ground, first);
+        launch.UntilExact(ground, second);
+        while (TryStep(launch, ground, out var next))
+        {
+            Assert.False(next.Differs(second));
+        }
+
+        Assert.True(ground.IsDrawnExact(second));
 
         static double3 Unit(NodeId node) => CubeSphere.LatticeDirection(node, 1, 1, 2);
     }
@@ -495,7 +512,8 @@ public sealed class BodyRegionsTests : IDisposable
     }
 
     // At whatever step a body is forgotten or all are, with that step done and not yet taken in: the coarse map laid out,
-    // the cache looked through, a solve made, a region mixed. Nothing of it stays in the pool, and nothing goes on.
+    // the cache looked through, a solve made, a region mixed and the drawn ground's step beside it. Nothing of it stays in
+    // the pool, and nothing goes on.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -506,7 +524,7 @@ public sealed class BodyRegionsTests : IDisposable
         {
             using var folder = new TemporaryFolder();
             var stage = new FakeStage();
-            using var launch = new Launch(folder.Path, stages: [new RegionHeightStage(), stage]);
+            using var launch = new Launch(folder.Path, stages: [new RegionHeightStage(), stage], isDrawn: true);
             var ground = launch.Regions.Of(Earth, map, 1);
             WaitForStep();
             for (var step = 0; step < steps; step++)
@@ -530,8 +548,9 @@ public sealed class BodyRegionsTests : IDisposable
 
             Assert.True(launch.Pool.Stats is { Queued: 0, Running: 0, Finished: 0 }, $"{steps} steps: {launch.Pool.Stats}");
             Assert.Throws<ObjectDisposedException>(() => ground.Want([]));
+            Assert.False(ground.TryStep(out _));
 
-            void WaitForStep() => Eventually.Until(() => launch.Pool.Stats is { Queued: 0, Running: 0, Finished: 1 }, $"step {steps} is done");
+            void WaitForStep() => Eventually.Until(() => launch.Pool.Stats is { Queued: 0, Running: 0, Finished: > 0 }, $"step {steps} is done");
         }
     }
 

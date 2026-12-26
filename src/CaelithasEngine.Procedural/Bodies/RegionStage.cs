@@ -212,7 +212,7 @@ internal sealed partial class RegionSolveGenerator(ILogger logger) : Generator<R
         {
             var map = Run(stage, input, context);
             Subtract(input.Grid, map.Layer<float>(HeightStage.Layer).Values, first.Layer<float>(HeightStage.Layer).Values, change);
-            Check(stage, input, limit, change);
+            Check(stage, input, limit, map.Layer<float>(HeightStage.Layer).Values, change);
             return map;
         }
         catch (Exception e) when (e is not (OperationCanceledException or OutOfMemoryException))
@@ -232,14 +232,22 @@ internal sealed partial class RegionSolveGenerator(ILogger logger) : Generator<R
     }
 
     // Holds a stage to its Limit. Places past a cube corner aren't read and don't count.
-    private static void Check(RegionStageWork stage, RegionStageInput input, ChangeLimit limit, float[] change)
+    private static void Check(RegionStageWork stage, RegionStageInput input, ChangeLimit limit, ReadOnlySpan<float> height, float[] change)
     {
+        // Heights are floats, so one that keeps to the limit comes out up to half a step of them beyond.
+        var highest = 0f;
+        foreach (var value in height)
+        {
+            highest = Math.Max(highest, Math.Abs(value));
+        }
+
+        var rounding = (highest + limit.Most) * (1.0 / (1 << 23));
         var side = input.Grid.Side;
         var (low, high) = (new float[change.Length], new float[change.Length]);
         for (var cell = 0; cell < change.Length; cell++)
         {
             (low[cell], high[cell]) = input.Grid.BodyCell(cell) < 0 ? (float.PositiveInfinity, float.NegativeInfinity) : (change[cell], change[cell]);
-            if (!(Math.Abs(change[cell]) <= limit.Most))
+            if (!(Math.Abs(change[cell]) <= limit.Most + rounding))
             {
                 throw Beyond($"{change[cell]:G4} m at cell {cell}, over {limit.Most:G4} m");
             }
@@ -262,7 +270,7 @@ internal sealed partial class RegionSolveGenerator(ILogger logger) : Generator<R
                 (least, most) = (Math.Min(least, low[cell + (row * side)]), Math.Max(most, high[cell + (row * side)]));
             }
 
-            if (!((double)most - least <= limit.Near))
+            if (!((double)most - least <= limit.Near + (2 * rounding)))
             {
                 throw Beyond($"{(double)most - least:G4} m within {ChangeLimit.Cells} cells of cell {cell}, over {limit.Near:G4} m");
             }
