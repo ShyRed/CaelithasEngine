@@ -2,7 +2,7 @@
 
 What W5c of the [Worlds phase](worlds.md) built and measured. The design is in [planet-drainage.md](../design/planet-drainage.md#erosion-of-a-region), the brief in [worlds-sessions-bake.md](worlds-sessions-bake.md#w5c-erosion-of-a-region-fine).
 
-**The maintainer hasn't said yes to the pictures yet.**
+**The maintainer on six sheets and a clip of the way down, 2026-12-26:** "Yes, approved".
 
 ## Against the brief
 
@@ -14,7 +14,7 @@ What W5c of the [Worlds phase](worlds.md) built and measured. The design is in [
 | Landing within 15 s in the running game | 8.5 and 11.9 s from asking for a new world to all of its landing place being there, empty cache, RTX 5090. **The laptop, which decides, hasn't measured it** |
 | The descent clip shows no outline moving over 2 pixels | At most 1.0 pixel on the way down, and 1.7 at `orbit` when the ground changes there |
 | A walk across a region's edge shows no line in slope, drainage or colour | No edge measures anything ([below](#edges)); held rivers, lakes and seas are the same in every solve (test) |
-| The maintainer approves the ground and `orbit` | Open |
+| The maintainer approves the ground and `orbit` | Yes, on 2026-12-26 |
 
 ## Slopes and peaks
 

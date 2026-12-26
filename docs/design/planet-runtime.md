@@ -17,7 +17,7 @@ What follows:
 
 ## What a player waits for
 
-Three different waits, so three numbers. All on a laptop RTX 3070 (115 W) machine with **the threads play has** (10 Generation threads on 16 logical cores, 2 of them kept for Surface Chunks, [app-host.md](app-host.md)), the forest running, and an empty cache. The coarse map's 5 s are measured, on 4 threads and without the stages still to come: 3.10 s at worst while the rest of the pool is idle ([W0a](../plans/worlds-results-bake.md)). A landing's erosion takes 1.87 s at worst beside a busy pool ([W0b](../plans/worlds-results-regions.md#what-a-landing-needs)). The rest are proposals [A].
+Three different waits, so three numbers. All on a laptop RTX 3070 (115 W) machine with **the threads play has** (10 Generation threads on 16 logical cores, 2 of them kept for Surface Chunks, [app-host.md](app-host.md)), the forest running, and an empty cache. The coarse map's 5 s are measured, on 4 threads and without the stages still to come: 3.10 s at worst while the rest of the pool is idle ([W0a](../plans/worlds-results-bake.md)). A landing's erosion takes under 0.9 s even at a corner and on one thread [calc], and once a body 0.25 to 0.37 s, on the main machine ([W5c](../plans/worlds-results-region-erosion.md#against-the-brief)). The rest are proposals [A].
 
 | Wait | From | Bar | From the cache |
 | --- | --- | --- | --- |
@@ -74,7 +74,7 @@ Measured by W0b ([results](../plans/worlds-results-regions.md)).
 
 Coarse ground is for looking at. Nobody stands on it, collides with it or saves it, so [ADR 0031](../adr/0031-nothing-waits-for-a-whole-set.md)'s rule holds: only Gameplay Output may be waited for, and the Frame never waits. The Nodes of a region change together, with a fade. A region is requested early enough that the change happens while its difference is still small on screen.
 
-**How early to ask.** The two grounds differ by up to 174 to 210 m for 90% of the cells and 373 m for 99% ([W5c](../plans/worlds-results-region-erosion.md)), which is 2 pixels from about 120 km away [calc]. So a landing's regions are asked for from orbit, before the descent. In low orbit a body turns 13 km under the player in the 1.87 s a corner needs [calc].
+**How early to ask.** The two grounds differ by up to 174 to 210 m for 90% of the cells and 373 m for 99% ([W5c](../plans/worlds-results-region-erosion.md)), which is 2 pixels from about 120 km away [calc]. So a landing's regions are asked for from orbit, before the descent. In low orbit a body turns some 9 km under the player in the 1.3 s a corner needs with that [calc].
 
 ### Finished ground beside a region that isn't ready
 
