@@ -107,7 +107,7 @@ struct ViewConstants
                          // z: the blades' far distance; w: the fallen leaves' (GrassDraw.Cards), 0 with no grass
     float4 groundCoverShift; // xy: the map's centre in texels from its anchor's, which places its texels in the images,
                          // toroidally (GroundCover.MapFrame.Shift); zw: the last anchor's map's
-    float4* terrainLooks; // per terrain in this View, nine rows (TerrainLook in terrain.slang); 0 in a cascade
+    float4* terrainLooks; // per terrain in this View, ten rows (TerrainLook in terrain.slang); 0 in a cascade
     uint* meshData;      // the mesh buffer, for the radii its Foliage meshes keep in it (MeshRow.arrival.w); 0 in a cascade
     PlacedInstance* placements; // this View's Foliage instances the cull placed (placement.slang); 0 in a cascade
     int* placementsLeft; // how many more placements holds, counted down by the cull, below 0 once it is full; 0 in a cascade

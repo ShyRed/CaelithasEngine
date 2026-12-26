@@ -830,7 +830,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         var offset = TerrainPosition.Eye(eye.Position, terrain.Pool.Unit);
         var repeatsPerMetre = 1 / (terrain.Material?.TileSize ?? 4);
         var origin = TextureOrigin(eye.Position, repeatsPerMetre);
-        _looks[batch] = textured ? TerrainLook.Of(terrain.Material?.FarField, eye.Position) : default;
+        _looks[batch] = textured ? TerrainLook.Of(terrain.Material?.FarField, eye.Position) with { Textures = new float4(_step > 1 ? 1 : 0, 0, 0, 0) } : default;
         _motion[batch] = MotionOf(terrain, batch / _terrains, axes, eye.Position, follows, last);
         var prepared = new Batch(
             new DrawConstants

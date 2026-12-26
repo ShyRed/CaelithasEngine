@@ -38,6 +38,7 @@ struct TerrainLook
     uint4 lightKey;
     uint4 forestKey;
     float4 shadowsToCome; // how much of a step's change was still to come when each cascade drew its casters
+    float4 textures;     // x: 1 where a step swaps the ground's textures out of focus rather than dissolve them (heldTexture)
 };
 
 struct TerrainOut
@@ -646,6 +647,46 @@ float snowOf(float height, float slope)
     return smoothstep(2200.0, 2600.0, height) * smoothstep(0.70, 0.85, slope);
 }
 
+// Where ground that moves in a step reads its textures. By its place in between they would slide under an eye that rides
+// along, and TAA smears that. So it keeps those of its place before, and those of its place after come in over them. Under
+// the half grid (TerrainGrid.Half, Low) it reads one set at a time, as two take an integrated GPU too long: they lose their detail, are swapped half way and get it back. Ground that hardly moves hardly blurs.
+struct HeldTexture
+{
+    float3 before;       // what takes the coordinates to its place before, and after, in repeats
+    float3 after;
+    float share;         // how much of the set before shows
+    float blur;          // how wide a pixel reads them at least, in repeats
+};
+
+static const float LeastBlur = 1.0 / 1024.0;
+static const float MostBlur = 16.0;
+
+HeldTexture heldTexture(TerrainOut input)
+{
+    HeldTexture held;
+    held.before = float3(0.0, 0.0, 0.0);
+    held.after = float3(0.0, 0.0, 0.0);
+    held.share = 1.0;
+    held.blur = 0.0;
+    if (HasStep != 0u)
+    {
+        float moves = (input.height - input.ruledBefore.x) * eyeRest.w;
+        float left = input.ruledBefore.z;
+        float3 whole = normalize(eyeHigh.xyz + input.relative) * moves;
+        held.before = whole * (left - 1.0);
+        held.after = whole * left;
+        held.share = left;
+        if (lookOf(input.terrain)->textures.x > 0.0)
+        {
+            float hidden = smoothstep(0.0, 1.0, 1.0 - abs((2.0 * left) - 1.0));
+            held.blur = exp2(lerp(log2(LeastBlur), log2(clamp(2.0 * abs(moves), LeastBlur, MostBlur)), hidden));
+            held.share = left > 0.5 ? 1.0 : 0.0;
+        }
+    }
+
+    return held;
+}
+
 // The ground with a TerrainMaterial, triplanar in body-fixed axes. Rule weights: Steep where the ground leans more than
 // about 22 to 37 degrees, Shore up to about 40 m above the radius, Slope (Flat's own textures when the material has
 // none) on gentle slopes of about 10 to 18 degrees, Flat elsewhere; snow and the sea floor keep their stand-in colours.
@@ -655,10 +696,24 @@ float4 texturedFragment(TerrainOut input) : SV_Target
     float3 n = normalize(input.bodyNormal);
     // Turned here, not interpolated too: each vertex output costs every pixel of ground, near ones as well.
     float3 viewNormal = toView(turned(input.bodyNormal));
-    float3 t = float3(model2.w, eyeHigh.w, eyeLow.w) + (input.relative * eyeRest.w);
+    float3 origin = float3(model2.w, eyeHigh.w, eyeLow.w) + (input.relative * eyeRest.w);
+    float3 t = origin;
+    HeldTexture held = heldTexture(input);
+    if (HasStep != 0u)
+    {
+        t += held.share > 0.5 ? held.before : held.after;
+    }
+
     // Scaled by the Render Scale's mip bias, as mesh.slang's coordsOf.
     float3 tdx = ddx(t) * view->windTime.w;
     float3 tdy = ddy(t) * view->windTime.w;
+    if (HasStep != 0u)
+    {
+        float wider = max(1.0, held.blur / max(max(length(tdx), length(tdy)), 1e-6));
+        tdx *= wider;
+        tdy *= wider;
+    }
+
     float3 side = select(n >= 0.0, float3(1.0, 1.0, 1.0), float3(-1.0, -1.0, -1.0));
 
     float3 planes = max(abs(n) - PlaneTighten, 0.0);
@@ -751,6 +806,7 @@ float4 texturedFragment(TerrainOut input) : SV_Target
             float fade = off ? 0.0 : parallaxFade(float2(float(width), float(height)), dx, dy, length(input.viewPosition));
             fade *= saturate((planes[dominant] - PlaneParallaxNone) / (PlaneParallaxFull - PlaneParallaxNone));
             fade *= saturate((firstWeight - secondWeight) / LayerParallaxGap);
+            fade *= abs((2.0 * held.share) - 1.0);
             float3 e = planeVector(normalize(-input.relative), dominant, s);
             float2 move = (float2(-e.x, e.y) / max(e.z, ParallaxMinNoV)) * (depth * fade);
             float2 shifted = parallaxShifted(safe, uv, dx, dy, move, fade > 0.0 ? parallaxSteps(e.z, view->windTime.z) : 0.0);
@@ -776,13 +832,23 @@ float4 texturedFragment(TerrainOut input) : SV_Target
                 continue;
             }
 
-            float2 uv = planeOf(t, p, side[p]) + (p == dominant ? shift : float2(0.0, 0.0));
             float2 dx = planeOf(tdx, p, side[p]);
             float2 dy = planeOf(tdy, p, side[p]);
-            accumulate(planeA[p], firstLayer, uv, dx, dy, p, side[p], n, 1.0);
-            if (secondWeight >= LayerSkip)
+            for (uint h = 0; h < (HasStep != 0u ? 2u : 1u); h++)
             {
-                accumulate(planeB[p], secondLayer, uv, dx, dy, p, side[p], n, 1.0);
+                float share = h == 0u ? held.share : 1.0 - held.share;
+                if (share <= 0.0)
+                {
+                    continue;
+                }
+
+                float3 place = origin + (h == 0u ? held.before : held.after);
+                float2 uv = planeOf(place, p, side[p]) + (p == dominant ? shift : float2(0.0, 0.0));
+                accumulate(planeA[p], firstLayer, uv, dx, dy, p, side[p], n, share);
+                if (secondWeight >= LayerSkip)
+                {
+                    accumulate(planeB[p], secondLayer, uv, dx, dy, p, side[p], n, share);
+                }
             }
 
             float height = lerp(planeA[p].height, planeB[p].height, secondMix);

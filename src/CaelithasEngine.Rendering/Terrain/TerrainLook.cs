@@ -5,7 +5,7 @@ using CaelithasEngine.Procedural.Noise;
 
 namespace CaelithasEngine.Rendering.Terrain;
 
-// terrain.slang's TerrainLook, 144 bytes: one terrain's far field (TerrainFarField) in one View, all 0 for none, and how much
+// terrain.slang's TerrainLook, 160 bytes: one terrain's far field (TerrainFarField) in one View, all 0 for none, and how much
 // of a step was still to come when each cascade drew its casters (TerrainDraw.KeepShadowSteps). The
 // static members mirror the shader's farPoint, farField and farTint for the CPU tests.
 [StructLayout(LayoutKind.Sequential)]
@@ -39,6 +39,8 @@ internal readonly record struct TerrainLook
     public uint4 ForestKey { get; private init; }
 
     public float4 ShadowsToCome { get; init; }
+
+    public float4 Textures { get; init; } // x: 1 where a step swaps its ground's textures out of focus rather than dissolve them
 
     [HotPath]
     public static TerrainLook Of(TerrainFarField? far, double3 eye)

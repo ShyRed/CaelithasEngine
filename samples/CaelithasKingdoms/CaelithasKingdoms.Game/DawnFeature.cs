@@ -196,7 +196,7 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body) : F
             {
                 _exposure.Reset();
                 _last = now;
-                return StepStatus.Waiting;
+                return scene.IsGroundFading ? StepStatus.Running : StepStatus.Waiting;
             }
 
             var stillness = _exposure.Step(game.Rendering.Exposure.Ev100, game.Time.GetElapsedTime(_last, now).TotalSeconds);

@@ -165,6 +165,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
     // Whether streaming is quiet: no Surface Chunk requested or integrated, the ground textures and the model resident
     // and the forest, if any, settled. --settle and a measurement's settle wait for a few such Frames in a row.
+    // Whether the ground is still to come only because it fades: a wait on the game's clock.
+    public bool IsGroundFading => _generated?.IsFading ?? false;
+
     public bool IsStreamedIn => _terrain is { } terrain && terrain.Stats is { Requested: 0, Integrated: 0 } && (_generated?.IsSettled ?? true) && IsResident() && _forest is null or { Readiness: Readiness.Settled };
 
     public TerrainInstance? Terrain => _terrain;
