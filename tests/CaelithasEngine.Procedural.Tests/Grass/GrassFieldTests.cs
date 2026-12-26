@@ -4,15 +4,15 @@ using CaelithasEngine.Procedural.Grass;
 using CaelithasEngine.Procedural.Scatter;
 using CaelithasEngine.Procedural.Terrain;
 using CaelithasEngine.Universe.Surfaces;
+using static CaelithasEngine.Procedural.Tests.Grass.GrassFieldTests;
 
 namespace CaelithasEngine.Procedural.Tests.Grass;
 
 /// <summary>The Grass Field of a Node: thinner under crowns, bare at trunks and rocks, seamless between Nodes, allocation-free.</summary>
-[Collection(SerialTests.Name)]
 public sealed class GrassFieldTests
 {
     // The Scatter tests' small hilly body: level 12, 77 m Nodes.
-    private static readonly TerrainSurface Ground = new TerrainGenerator().Generate(
+    internal static readonly TerrainSurface Ground = new TerrainGenerator().Generate(
         new TerrainRecipe { Seed = Seed.From(5), Radius = 200_000, BaseHeight = 400, ContinentWavelength = 200_000, DetailWavelength = 3_000, DetailHeight = 200, DetailOctaves = 8 },
         new GenContext(new GenScratch(0)));
 
@@ -239,27 +239,10 @@ public sealed class GrassFieldTests
         Assert.True(bare > 0, "No footprint, and so no ragged rim, crosses a shared edge.");
     }
 
-    // Built for every Node a camera passes, on a Generation thread.
-    [Fact]
-    public void Build_PlacedNode_AllocatesNothing()
-    {
-        var scatter = Scatter(5, out var grass);
-        var ground = new ScatterGround();
-        ground.Build(Ground, Centre("corner"));
-        var placed = new ScatterChunk(scatter);
-        var field = new GrassField();
-        scatter.Place(ground, placed);
-
-        Allocations.AssertNone(() => grass.Build(ground, placed, field), runs: 5);
-
-        Assert.Equal(Centre("corner"), field.Node);
-        Assert.Contains(field.Texels.ToArray(), texel => texel.DensityByte > 0);
-    }
-
     private static readonly GenContext Context = new(new GenScratch(0));
 
     // Trees with gaps between them, bushes and rocks; the field's layers shade and bare them.
-    private static SurfaceScatter Scatter(int seed, out SurfaceGrass grass, TerrainSurface? body = null, float crown = 3.5f)
+    internal static SurfaceScatter Scatter(int seed, out SurfaceGrass grass, TerrainSurface? body = null, float crown = 3.5f)
     {
         var forest = new ScatterRecipe(Seed.From((ulong)seed), (body ?? Ground).Radius,
         [
@@ -330,7 +313,7 @@ public sealed class GrassFieldTests
 
     private static double Length(double3 v) => Math.Sqrt((v.X * v.X) + (v.Y * v.Y) + (v.Z * v.Z));
 
-    private static NodeId Centre(string patch)
+    internal static NodeId Centre(string patch)
     {
         var last = (1 << 12) - 1;
         return patch switch
@@ -357,5 +340,27 @@ public sealed class GrassFieldTests
         }
 
         return nodes;
+    }
+}
+
+/// <summary>A Grass Field is built without allocating, measured alone so other tests' allocations do not count.</summary>
+[Collection(SerialTests.Name)]
+public sealed class GrassFieldAllocationTests
+{
+    // Built for every Node a camera passes, on a Generation thread.
+    [Fact]
+    public void Build_PlacedNode_AllocatesNothing()
+    {
+        var scatter = GrassFieldTests.Scatter(5, out var grass);
+        var ground = new ScatterGround();
+        ground.Build(Ground, Centre("corner"));
+        var placed = new ScatterChunk(scatter);
+        var field = new GrassField();
+        scatter.Place(ground, placed);
+
+        Allocations.AssertNone(() => grass.Build(ground, placed, field), runs: 5);
+
+        Assert.Equal(Centre("corner"), field.Node);
+        Assert.Contains(field.Texels.ToArray(), texel => texel.DensityByte > 0);
     }
 }

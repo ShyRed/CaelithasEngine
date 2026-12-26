@@ -253,7 +253,7 @@ public sealed class GroundAheadTests
         protected override void Start(GameContext game)
         {
             _regions = new BodyRegions(game.Generation, cache: null, logger: null, game.Time, [new RegionHeightStage(), _stage]);
-            _ground = _regions.Of(_recipe, BodyBakes.BakeNow(_recipe, 64, new GenScratch(1 << 20)), 1);
+            _ground = _regions.Of(_recipe, SharedBodies.Bake(_recipe), 1);
             game.Authority.Add(this);
         }
     }

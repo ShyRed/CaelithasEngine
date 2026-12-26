@@ -3,6 +3,7 @@ using Brutal.Numerics;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Procedural.Bodies;
 using CaelithasEngine.Universe.Surfaces;
+using static CaelithasEngine.Procedural.Tests.Bodies.BodyMapTests;
 
 namespace CaelithasEngine.Procedural.Tests.Bodies;
 
@@ -12,7 +13,6 @@ namespace CaelithasEngine.Procedural.Tests.Bodies;
 /// whatever arrived first, and the bytes for the Asset Cache give the same map back. Every place is sampled where it is
 /// hardest: at face edges and cube corners.
 /// </summary>
-[Collection(SerialTests.Name)]
 public sealed class BodyMapTests
 {
     // The length of a cell at a cube corner, where cells are smallest, times the cells along a face: 8√2/9.
@@ -379,33 +379,11 @@ public sealed class BodyMapTests
         Assert.Equal("9bb5c2ae55227c4e112768170d9f4999", hash.ToString());
     }
 
-    [Fact]
-    public void SampleAndRange_AllocateNothing()
-    {
-        var grid = BodyGrid.Whole(64);
-        var field = Field(grid, Noise(grid, 9));
-        var regions = new BakeRegions(64);
-        var places = Enumerable.Range(0, 64).Select(n => Place(new Random(n), 64, n % 4)).ToArray();
-        var sum = 0.0;
-        Allocations.AssertNone(() =>
-        {
-            Span<int> who = stackalloc int[BakeRegions.MostSharing];
-            Span<double> share = stackalloc double[BakeRegions.MostSharing];
-            for (var n = 0; n < places.Length; n++)
-            {
-                sum += field.Sample(places[n]) + field.Sample(places[n], out var gradient) + gradient.X;
-                sum += field.Range(CubeSphere.NodeAt(places[n], n % 20)).Max + grid.Neighbour(grid.CellAt(places[n]), n % 8);
-                sum += regions.Shares(n, who, share);
-            }
-        }, runs: 5);
-        Assert.True(double.IsFinite(sum));
-    }
-
-    private static BodyField Field(BodyGrid grid, float[] values) => new(new BodyMap(grid, [new BodyLayer<float>("height", values)]), "height");
+    internal static BodyField Field(BodyGrid grid, float[] values) => new(new BodyMap(grid, [new BodyLayer<float>("height", values)]), "height");
 
     private static BodyField Field(BodyGrid grid, Func<double3, double> of) => Field(grid, [.. Enumerable.Range(0, grid.Count).Select(cell => (float)of(grid.Direction(cell)))]);
 
-    private static float[] Noise(BodyGrid grid, int seed) => Fill(grid, cell => Hash(cell, seed));
+    internal static float[] Noise(BodyGrid grid, int seed) => Fill(grid, cell => Hash(cell, seed));
 
     // Values by a cell's number on the body, so two windows agree or differ as the caller likes; 0 where no cell is.
     private static float[] Fill(BodyGrid grid, Func<int, float> of)
@@ -430,7 +408,7 @@ public sealed class BodyMapTests
     }
 
     // 0: anywhere; 1: on or beside a face edge; 2: around a cube corner; 3: on an edge, near a corner.
-    private static double3 Place(Random random, int size, int kind)
+    internal static double3 Place(Random random, int size, int kind)
     {
         var face = random.Next(6);
         double Near(double cells) => random.Next(2) == 0 ? random.NextDouble() * cells / size : 1 - (random.NextDouble() * cells / size);
@@ -486,4 +464,31 @@ public sealed class BodyMapTests
     private static double Length(double3 a) => Math.Sqrt(Dot(a, a));
 
     private static double3 Normalise(double3 a) => a / Length(a);
+}
+
+/// <summary>A Body Map is read without allocating, measured alone so other tests' allocations do not count.</summary>
+[Collection(SerialTests.Name)]
+public sealed class BodyMapAllocationTests
+{
+    [Fact]
+    public void SampleAndRange_AllocateNothing()
+    {
+        var grid = BodyGrid.Whole(64);
+        var field = Field(grid, BodyMapTests.Noise(grid, 9));
+        var regions = new BakeRegions(64);
+        var places = Enumerable.Range(0, 64).Select(n => Place(new Random(n), 64, n % 4)).ToArray();
+        var sum = 0.0;
+        Allocations.AssertNone(() =>
+        {
+            Span<int> who = stackalloc int[BakeRegions.MostSharing];
+            Span<double> share = stackalloc double[BakeRegions.MostSharing];
+            for (var n = 0; n < places.Length; n++)
+            {
+                sum += field.Sample(places[n]) + field.Sample(places[n], out var gradient) + gradient.X;
+                sum += field.Range(CubeSphere.NodeAt(places[n], n % 20)).Max + grid.Neighbour(grid.CellAt(places[n]), n % 8);
+                sum += regions.Shares(n, who, share);
+            }
+        }, runs: 5);
+        Assert.True(double.IsFinite(sum));
+    }
 }
