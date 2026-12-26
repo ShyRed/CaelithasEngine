@@ -40,6 +40,13 @@ internal readonly record struct CameraStop(
     public static readonly CameraStop Belt = new("belt", null, 0);
     public static readonly CameraStop Globe = new("globe", null, 0, null, 7_000_000, -90, 6 * 60);
 
+    // Where the player lands on another world (--world, --go). Orbit and globe are over that place there, and none of the three
+    // moves Universe Time.
+    public static readonly CameraStop Land = new("land", null, 0);
+
+    // Whether a run without --body has it on another world, and at home.
+    public (bool World, bool Home) Is => (Name is "land" or "orbit" or "globe", Name is not ("land" or "globe"));
+
     public static CameraStop Parse(string value, bool isOnBody = false) => isOnBody ? ParseOnBody(value) : value switch
     {
         "meadow" => Meadow,
@@ -48,7 +55,9 @@ internal readonly record struct CameraStop(
         "close" => Close,
         "coast" => Coast,
         "orbit" => Orbit,
-        _ => throw new ArgumentException($"--stop needs a camera stop, meadow, edge, interior, close, coast or orbit, not '{value}'.{(value is "inland" or "belt" or "globe" ? " That one needs --body." : "")}", nameof(value)),
+        "land" => Land,
+        "globe" => Globe,
+        _ => throw new ArgumentException($"--stop needs a camera stop, meadow, edge, interior, close, coast or orbit, or on another world land, orbit or globe, not '{value}'.{(value is "inland" or "belt" ? " That one needs --body." : "")}", nameof(value)),
     };
 
     private static CameraStop ParseOnBody(string value) => value switch

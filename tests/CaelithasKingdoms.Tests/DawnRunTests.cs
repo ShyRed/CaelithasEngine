@@ -7,6 +7,7 @@ using CaelithasEngine.Rendering;
 using CaelithasEngine.Rendering.Tests.Screenshots;
 using CaelithasEngine.UI;
 using CaelithasKingdoms.Game;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 
 namespace CaelithasKingdoms.Tests;
@@ -263,6 +264,65 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
         Assert.Equal(0, app.Context.Rendering.Gpu.ValidationErrorCount);
         Keep(orbit, "body-orbit");
         Keep(coast, "body-coast");
+    }
+
+    // Another world while the home goes on (docs/design/sample-worlds.md): asked for from the forest's edge, landed on, left for a
+    // second one, and the home looks as it did, to the still. A second visit makes nothing. The main menu ends it from another
+    // world; the next Play is at home, and from a way down there the player comes back to the place they stood at.
+    [Fact]
+    public void The_player_goes_to_another_world_and_back_and_there_again()
+    {
+        var pack = Path.Combine(Artifacts(), "packs", "caelithaskingdoms.cpack");
+        Assert.True(File.Exists(pack), $"The ground needs the sample's cooked Pack at {pack}, as the morning does.");
+
+        using var folder = new TemporaryFolder();
+        var land = folder.Combine("out", "land.png");
+        var (before, after) = (folder.Combine("out", "before.png"), folder.Combine("out", "after.png"));
+        string[] args =
+        [
+            "--expect-focus", "Play", "--press", "Key/Enter",
+            "--stop", "edge", "--settle", "--screenshot", before,
+            "--world", "12", "--world", "5", "--go", "--descend", "2", "--wait", "130", "--settle", "--screenshot", land,
+            "--world", "12", "--go", "--stop", "land", "--wait", "3",
+            "--home", "--stop", "edge", "--settle", "--screenshot", after,
+            "--world", "5", "--go", "--stop", "globe", "--settle",
+            "--press", "Key/Escape", "--expect-focus", "Resume", "--press", "Key/Down", "--press", "Key/Down",
+            "--expect-focus", "Main menu", "--press", "Key/Enter", "--expect-focus", "Play", "--press", "Key/Enter",
+            "--world", "5", "--go", "--descend", "10", "--wait", "20", "--home", "--wait", "3", "--quit",
+            "--validation", "--timeout", "840",
+        ];
+        var time = new FakeTimeProvider();
+        using var log = new RecordingLoggerProvider();
+        using var app = KingdomsGame.Build(args, builder =>
+        {
+            builder.Time = time;
+            builder.ConfigureLogging(logging => logging.AddProvider(log));
+            builder.SettingsStore = new InMemorySettingsStore { Text = Settings };
+            builder.UseRendering(new RenderingOptions { MainWindow = new WindowOptions { Title = "World", Size = new int2(192, 108) } });
+            builder.UseAssets(new AssetOptions
+            {
+                AssetsDirectory = folder.Combine("assets"),
+                PacksDirectory = Path.GetDirectoryName(pack)!,
+                CacheDirectory = cache.Directory,
+            });
+            builder.Use(new FixedStep(time));
+        });
+
+        Assert.Equal(ExitCode.Passed, (ExitCode)KingdomsGame.Run(app));
+
+        Assert.Equal(0, app.Context.Rendering.Gpu.ValidationErrorCount);
+        var asked = log.Entries.Where(entry => entry.Message.StartsWith("Asked for world 5", StringComparison.Ordinal)).Select(entry => entry.Message).ToArray();
+        Assert.Equal(["Asked for world 5: Baking", "Asked for world 5: Done", "Asked for world 5: Baking"], asked);
+        Keep(land, "world-land");
+        Keep(after, "world-home");
+        var (one, other) = (PngImage.Read(before).Samples, PngImage.Read(after).Samples);
+        var differ = one.Zip(other).Count(pair => pair.First != pair.Second);
+        Assert.True(differ < one.Length / 100, $"{differ} of {one.Length} samples differ between the home before and after.");
+
+        Assert.True(app.Context.Services.TryGet<DawnScene>(out var scene));
+        var (place, start) = (scene.MarkWalk(), scene.World!.Point);
+        Assert.True(scene.IsAtHome && !scene.IsHeld);
+        Assert.Equal((CameraStop.EyeHeight, 1.0), (place.EyeHeight, Math.Round(double3.Dot(place.Direction, start / start.Length()), 12)));
     }
 
     // One launch measures two segments in alternating rounds after a warm-up (docs/design/sample-measuring.md):

@@ -82,7 +82,7 @@ internal sealed class GeneratedBody
                 return true;
             }
 
-            return bake.State is BodyBakeState.Failed or BodyBakeState.Cancelled
+            return bake.State is BodyBakeState.Failed or BodyBakeState.Cancelled || OtherWorlds.CantBeLaidOut(Body)
                 ? throw new InvalidOperationException($"The body of Seed {_option.Seed.Value} could not be made: it ended {bake.State} at stage {bake.Stage}. The log says why.")
                 : false;
         }
