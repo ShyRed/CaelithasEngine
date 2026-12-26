@@ -4,6 +4,7 @@ using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Platform;
 using CaelithasEngine.Rendering;
+using CaelithasEngine.Rendering.Tests.Screenshots;
 using CaelithasEngine.UI;
 using CaelithasKingdoms.Game;
 using Microsoft.Extensions.Time.Testing;
@@ -53,6 +54,8 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
         var night = folder.Combine("out", "night.png");
         var moonrise = folder.Combine("out", "moonrise.png");
         var sunrise = folder.Combine("out", "sunrise.png");
+        var first = folder.Combine("out", "edge-1.png");
+        var second = folder.Combine("out", "edge-2.png");
 
         // With TAA on, as the shipped Qualities above Lavapipe draw: each --settle still ends (#192).
         var store = new InMemorySettingsStore { Text = Settings.Replace("\"Lavapipe\"", "\"Lavapipe\", \"TemporalAa\": true", StringComparison.Ordinal) };
@@ -68,6 +71,10 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
             "--press", "Key/T", "--until", "moonrise+40m", "--press", "Key/T", "--settle", "--screenshot", moonrise,
             "--press", "Key/T", "--until", "sunrise+8m", "--press", "Key/T",
             "--hold", "Key/W", "--wait", "12", "--release", "Key/W", "--settle", "--screenshot", sunrise,
+
+            // The same stop twice, a few Frames apart.
+            "--stop", "edge", "--settle", "--screenshot", first,
+            "--wait", "7", "--stop", "edge", "--settle", "--screenshot", second,
 
             // Pause and resume, then quit on the ground.
             "--press", "Key/Escape", "--expect-focus", "Resume", "--press", "Key/Enter",
@@ -106,6 +113,13 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
         Keep(night, "morning-night");
         Keep(moonrise, "morning-moonrise");
         Keep(sunrise, "morning-sunrise");
+
+        // A settled still is the same however many Frames came before it (#244): a fifth of the samples and more differed
+        // while TAA's jitter stood at another phase. A few may, by one level (docs/design/sample-measuring.md, "The same
+        // still twice").
+        var (one, other) = (PngImage.Read(first).Samples, PngImage.Read(second).Samples);
+        var differ = one.Zip(other).Count(pair => pair.First != pair.Second);
+        Assert.True(one.Length == other.Length && differ < one.Length / 100, $"{differ} of {one.Length} samples differ between two stills of the edge stop.");
 
         // On the ground, Universe Time running: a Frame allocates nothing.
         app.Context.Client.RunFrame();

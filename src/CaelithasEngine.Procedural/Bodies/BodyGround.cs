@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Procedural.Climate;
 using CaelithasEngine.Procedural.Terrain;
 using CaelithasEngine.Universe.Surfaces;
 
@@ -37,7 +38,7 @@ public sealed class BodyGround : IExactGround
         Cut = new BakeRegions(coarse.Grid.Size);
         _surfaces = new FineSurface?[Cut.Count];
         _failed = new int[Cut.Count];
-        _sea = recipe.OceanShare is 0 ? LiquidSample.None : new LiquidSample(LiquidKind.Water, 0);
+        _sea = BodyNature.Of(recipe).OceanShare is 0 ? LiquidSample.None : new LiquidSample(LiquidKind.Water, 0);
         _shaping = new ShapeWork(this);
         _shaping.Request = regions.Short.Enqueue(_shaping, 0);
     }
@@ -154,7 +155,7 @@ public sealed class BodyGround : IExactGround
         writer.Write(CoarseKey);
         writer.Write(Recipe.Seed);
         writer.Write(Recipe.Radius);
-        writer.Write(Recipe.OceanShare);
+        writer.Write(BodyNature.Of(Recipe).OceanShare);
         foreach (var stage in Stages)
         {
             writer.Write(stage.Stage.Id);

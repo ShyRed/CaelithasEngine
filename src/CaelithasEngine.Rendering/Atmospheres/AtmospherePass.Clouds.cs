@@ -156,6 +156,10 @@ internal sealed unsafe partial class AtmospherePass
     private ulong? _bakedSeed;
     private int _cloudParity;
     private long _cloudFrame;
+
+    // Frames since a View last cut, which the cycles of what refreshes a part a Frame run on: from a cut on, the same
+    // Frames refresh the same parts, whatever drew before it.
+    private long _cloudCycle;
     private long _windStarted = -1;
     private double _lastSeconds = double.NaN;
     private double _lastExposure;
@@ -446,11 +450,23 @@ internal sealed unsafe partial class AtmospherePass
         var views = _preparedViews;
         var scene = pass.Images.Size(_scene);
         _cloudFrame++;
+        _cloudCycle++;
+        for (var v = 0; v < views; v++)
+        {
+            if (_content.Views[v].TakeCloudCut())
+            {
+                // The shadow map too: it blends each texel's last 16 visits, a thousand Frames.
+                _cloudHistory[v] = default;
+                _shadowWindow = default;
+                _cloudCycle = 0;
+            }
+        }
+
         var parity = _cloudParity ^ 1;
         var seconds = WindClock();
         var exposure = _content.Exposure.Scale;
         var ratio = _lastExposure > 0 ? exposure / _lastExposure : 1;
-        var bayer = (int)(_cloudFrame & 15);
+        var bayer = (int)(_cloudCycle & 15);
 
         ulong? seed = null;
         var first = 0;
@@ -529,8 +545,8 @@ internal sealed unsafe partial class AtmospherePass
         marks?.MarkCloud(commands, pass.Slot, CloudStep.ShadowMapped);
         // The flat layer's sky light takes a turn every fourth Frame; between turns no direction is this Frame's, so all are
         // rescaled by the exposure's change.
-        var skyRests = flat && (_cloudFrame & 3) != 2;
-        var skyLane = skyRests ? SkyCycle : (uint)((flat ? _cloudFrame >> 2 : _cloudFrame) % SkyCycle);
+        var skyRests = flat && (_cloudCycle & 3) != 2;
+        var skyLane = skyRests ? SkyCycle : (uint)((flat ? _cloudCycle >> 2 : _cloudCycle) % SkyCycle);
         for (var phase = 0; phase < 6; phase++)
         {
             if (phase == 5)
@@ -724,7 +740,7 @@ internal sealed unsafe partial class AtmospherePass
             var tallest = record.Layer.X + ((record.Layer.Y - record.Layer.X) * FlatTallest(record.Layer.W));
             var pixel = _cloudDivisor * 2 * Math.Atan(1 / Math.Max(camera.Projection.Y, 1e-6)) / Math.Max(size.Y, 1);
             var turns = last.Drew && Dot(last.AxisZ, camera.AxisZ) < Math.Cos(FlatTurn * pixel);
-            record.Flat = new float4((float)tallest, (float)pixel, _flatSide, every ? 1 : 1 + ((turns ? _cloudFrame >> 2 : _cloudFrame >> 4) & 1023));
+            record.Flat = new float4((float)tallest, (float)pixel, _flatSide, every ? 1 : 1 + ((turns ? _cloudCycle >> 2 : _cloudCycle >> 4) & 1023));
             record.Tile.Z = turns ? 2 : 4;
         }
 

@@ -4,13 +4,16 @@ using Brutal.Numerics;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Maths;
 using CaelithasEngine.Procedural.Bodies;
+using CaelithasEngine.Procedural.Climate;
 
 namespace CaelithasEngine.Preview.Generators;
 
 /// <summary>
 /// A body Recipe file: any field of <see cref="BodyRecipe"/> and <see cref="Tectonics"/> left out keeps its default.
 /// <c>Layer</c> is what the map shows, <c>Width</c> its width in pixels, an even number from 16 to 4096, and <c>Size</c> the
-/// cells along a cube face's edge, 64 for the shape and 256 for the coarse map.
+/// cells along a cube face's edge, 64 for the shape and 256 for the coarse map. <c>World</c> is a starting point:
+/// <c>temperate</c>, <c>desert</c>, <c>ocean</c> or <c>frozen</c>. Any of <c>Light</c> to <c>Year</c> gives the body an orbit,
+/// Earth's but for what is said: watts per square metre, degrees, hours and Earth's days.
 /// </summary>
 internal sealed record BodyFile(
     string Layer = "height",
@@ -25,19 +28,44 @@ internal sealed record BodyFile(
     double? Drift = null,
     double? Scatter = null,
     double? ShelfWidth = null,
-    double? CoastRaggedness = null);
+    double? CoastRaggedness = null,
+    string? World = null,
+    double? Mass = null,
+    double? Pressure = null,
+    double? MeanTemperature = null,
+    double? TemperatureContrast = null,
+    double? SeasonSwing = null,
+    double? Light = null,
+    double? Tilt = null,
+    double? Eccentricity = null,
+    double? Midsummer = null,
+    double? Day = null,
+    double? Year = null);
 
 /// <summary>
 /// The Bake of a body: one of its layers as a map in Mollweide's projection, on which equal areas are equal. <c>height</c> in
 /// the colours of an atlas with shaded hills, <c>plate</c> each plate in a colour of its own, lighter on land, with white
 /// borders, <c>uplift</c> what the belts raised, on a grey map, and <c>water</c> the heights with lakes and with rivers, wider
-/// the more land they drain.
+/// the more land they drain. <c>temperature</c> is the yearly mean on the ground and <c>season</c> how far summer lies above it,
+/// each with the coasts.
 /// </summary>
 internal sealed class BodyPreview : PreviewGenerator<BodyFile>
 {
     private static readonly JsonTypeInfo<BodyFile> File = new BodyFileJson(PreviewJson.RecipeOptions()).BodyFile;
 
     private const string Water = "water";
+    private const string Season = "season";
+
+    // Degrees Celsius: white at freezing, so blue is ice and yellow to red is warm.
+    private static readonly (float Height, Rgba Colour)[] Warmth =
+    [
+        (-90, new(48, 18, 84)), (-60, new(74, 56, 150)), (-30, new(56, 112, 196)), (-10, new(140, 190, 230)), (0, new(244, 246, 248)), (10, new(214, 226, 150)),
+        (20, new(246, 208, 92)), (30, new(238, 130, 52)), (45, new(190, 40, 40)), (65, new(96, 12, 40)),
+    ];
+
+    // Kelvin above the mean.
+    private static readonly (float Height, Rgba Colour)[] Swing =
+        [(0, new(28, 30, 62)), (5, new(48, 84, 130)), (10, new(60, 140, 140)), (20, new(150, 196, 110)), (30, new(246, 214, 92)), (45, new(250, 250, 220))];
 
     // Metres, and the colour there: an atlas's.
     private static readonly (float Height, Rgba Colour)[] Atlas =
@@ -61,7 +89,7 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
     // The Bake is Gameplay Output: its picture must match exactly.
     public override bool ExactPictures => true;
 
-    public override string Summary => """a generated body's map: {"layer": "height" | "plate" | "uplift" | "water", "width": 512, "size": 64 | 256, "oceanShare": 0.7, "plates": 24, "drift": 0.8, ...} (any number of a BodyRecipe and its Tectonics, and "noPlates": true for noise alone)""";
+    public override string Summary => """a generated body's map: {"layer": "height" | "plate" | "uplift" | "water" | "temperature" | "season", "width": 512, "size": 64 | 256, "oceanShare": 0.7, "plates": 24, "drift": 0.8, ...} (any number of a BodyRecipe and its Tectonics; "noPlates": true for noise alone; "world": "temperate" | "desert" | "ocean" | "frozen" to start from; "light", "tilt", "eccentricity", "midsummer", "day", "year" for an orbit)""";
 
     protected override JsonTypeInfo<BodyFile> FileType => File;
 
@@ -77,15 +105,20 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
             throw new RecipeException($"A body map has 64 or 256 cells along a cube face's edge, not {file.Size}.");
         }
 
-        if (file.Layer is not (HeightStage.Layer or HeightStage.Uplift or PlateStage.Layer or Water))
+        if (file.Layer is not (HeightStage.Layer or HeightStage.Uplift or PlateStage.Layer or Water or ClimateStage.Temperature or Season))
         {
-            throw new RecipeException($"A body map shows the layer 'height', 'plate', 'uplift' or 'water', not '{file.Layer}'.");
+            throw new RecipeException($"A body map shows the layer 'height', 'plate', 'uplift', 'water', 'temperature' or 'season', not '{file.Layer}'.");
+        }
+
+        if (file.World is not (null or "temperate" or "desert" or "ocean" or "frozen"))
+        {
+            throw new RecipeException($"A body's world is 'temperate', 'desert', 'ocean' or 'frozen', not '{file.World}'.");
         }
 
         var recipe = new Recipe(file);
         try
         {
-            recipe.For(0).Check(nameof(file));
+            recipe.For(0).ThrowIfOutOfRange(nameof(file));
         }
         catch (ArgumentOutOfRangeException exception)
         {
@@ -121,14 +154,17 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
         public override PreviewOutput Generate(ulong seed, GenScratch scratch)
         {
             var map = BodyBakes.BakeNow(For(seed), file.Size, scratch);
-            var image = Draw(map);
+            var climate = new BodyClimate(map, For(seed));
+            var image = Draw(map, climate);
             var height = map.Layer<float>(HeightStage.Layer).Values;
             var (land, all, low, high) = (0L, 0L, float.MaxValue, float.MinValue);
+            var warmth = 0.0;
             for (var cell = 0; cell < height.Length; cell++)
             {
                 var area = map.Grid.Area(cell);
                 all += area;
                 land += height[cell] >= 0 ? area : 0;
+                warmth += climate.MeanAt(map.Grid.Direction(cell), Math.Max(0, height[cell])) * area;
                 (low, high) = (Math.Min(low, height[cell]), Math.Max(high, height[cell]));
             }
 
@@ -136,18 +172,42 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
             {
                 Image = image,
                 Hash = ContentHash.Of(image),
-                Metrics = [new("landPercent", Math.Round(land * 100.0 / all, 2)), new("highest", Math.Round(high)), new("lowest", Math.Round(low))],
+                Metrics = [new("landPercent", Math.Round(land * 100.0 / all, 2)), new("highest", Math.Round(high)), new("lowest", Math.Round(low)), new("meanCelsius", Math.Round((warmth / all) - 273.15, 2))],
             };
         }
 
         public BodyRecipe For(ulong seed)
         {
-            var recipe = new BodyRecipe { Seed = Seed.From(seed) };
+            var recipe = file.World switch
+            {
+                "temperate" => BodyRecipe.Temperate,
+                "desert" => BodyRecipe.Desert,
+                "ocean" => BodyRecipe.Ocean,
+                "frozen" => BodyRecipe.Frozen,
+                _ => new BodyRecipe(),
+            } with { Seed = Seed.From(seed) };
+            const double Degree = Math.PI / 180;
+            var earth = new BodyOrbit();
+            var hasOrbit = file.Light.HasValue || file.Tilt.HasValue || file.Eccentricity.HasValue || file.Midsummer.HasValue || file.Day.HasValue || file.Year.HasValue;
             var tectonics = recipe.Tectonics;
             return recipe with
             {
                 Radius = file.Radius ?? recipe.Radius,
-                OceanShare = file.OceanShare,
+                OceanShare = file.OceanShare ?? recipe.OceanShare,
+                Mass = file.Mass,
+                Pressure = file.Pressure ?? recipe.Pressure,
+                MeanTemperature = file.MeanTemperature ?? recipe.MeanTemperature,
+                TemperatureContrast = file.TemperatureContrast ?? recipe.TemperatureContrast,
+                SeasonSwing = file.SeasonSwing ?? recipe.SeasonSwing,
+                Orbit = !hasOrbit ? null : earth with
+                {
+                    Light = file.Light ?? earth.Light,
+                    Tilt = file.Tilt * Degree ?? earth.Tilt,
+                    Eccentricity = file.Eccentricity ?? earth.Eccentricity,
+                    Midsummer = file.Midsummer * Degree ?? earth.Midsummer,
+                    Day = file.Day * 3_600 ?? earth.Day,
+                    Year = file.Year * 86_400 ?? earth.Year,
+                },
                 Tectonics = tectonics with
                 {
                     Style = file.NoPlates ? TectonicStyle.None : TectonicStyle.Plates,
@@ -162,7 +222,7 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
             };
         }
 
-        private RgbaImage Draw(BodyMap map)
+        private RgbaImage Draw(BodyMap map, BodyClimate climate)
         {
             var (width, lines) = (file.Width, file.Width / 2);
             var image = new RgbaImage(width, lines);
@@ -171,6 +231,7 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
             var uplift = map.Layer<float>(HeightStage.Uplift);
             var plates = map.Layer<byte>(PlateStage.Layer);
             var lakes = map.Layer<int>(DrainageStage.Lake);
+            var heights = map.Layer<float>(HeightStage.Layer);
             for (var y = 0; y < lines; y++)
             {
                 var up = 1 - (2 * (y + 0.5) / lines);
@@ -199,6 +260,8 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
                     {
                         HeightStage.Layer => Lit(Ramp(Atlas, metres), light),
                         Water when lakes[cell] >= 0 => LakeColour,
+                        ClimateStage.Temperature => Outlined(Ramp(Warmth, climate.MeanAt(place, Math.Max(0, metres)) - 273.15), IsCoast(map.Grid, heights, cell)),
+                        Season => Outlined(Ramp(Swing, climate.SwingAt(place)), IsCoast(map.Grid, heights, cell)),
                         Water => Lit(Ramp(Atlas, metres), light),
                         HeightStage.Uplift => Lit(Ramp(Raised, uplift[cell]), metres < 0 ? 0.6 * light : light),
                         _ => IsBorder(map.Grid, plates, cell) ? new Rgba(255, 255, 255) : Lit(OfPlate(plates[cell]), metres < 0 ? 0.55 * light : light),
@@ -288,6 +351,22 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
 
             return false;
         }
+
+        private static bool IsCoast(BodyGrid grid, BodyLayer<float> heights, int cell)
+        {
+            for (var slot = 0; slot < 4 && heights[cell] >= 0; slot++)
+            {
+                if (heights[grid.Neighbour(cell, slot)] < 0)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static Rgba Outlined(Rgba colour, bool isLine) =>
+            isLine ? new((byte)(colour.R * 0.45), (byte)(colour.G * 0.45), (byte)(colour.B * 0.45)) : colour;
 
         // Neighbouring numbers get far apart colours.
         private static Rgba OfPlate(int plate)

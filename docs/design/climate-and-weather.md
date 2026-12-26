@@ -1,6 +1,6 @@
 # Climate and weather
 
-Status: designed, not built. The Worlds phase builds Climate; M4 builds the weather core and wind; a later Weather look phase builds the drawing ([roadmap.md](roadmap.md)) · Package: `CaelithasEngine.Procedural` (folders `Climate` and `Weather`, headless, runs on the Dedicated Server), with seams in `Universe`
+Status: temperature and seasons built (W4a, [results](../plans/worlds-results-climate.md)), the rest designed. The Worlds phase builds Climate; M4 builds the weather core and wind; a later Weather look phase builds the drawing ([roadmap.md](roadmap.md)) · Package: `CaelithasEngine.Procedural` (folders `Climate` and `Weather`, headless, runs on the Dedicated Server), with seams in `Universe`
 
 **Climate** is a body's long-run weather, computed once in the Bake. **Weather** is what happens on top of it at a moment, a pure function of Seed, position and Universe Time ([ADR 0030](../adr/0030-weather-is-a-pure-function-of-time.md)). The Bake pipeline is in [planet-bake.md](planet-bake.md); drawing is in [atmosphere-and-sky.md](atmosphere-and-sky.md). Particles are in [particles.md](particles.md).
 
@@ -9,7 +9,7 @@ Status: designed, not built. The Worlds phase builds Climate; M4 builds the weat
 | Topic | Decision | Why |
 | --- | --- | --- |
 | Climate | Zonal seasonal energy-balance model, a rule table and wind-advected moisture on a 256² grid per cube face | Cheap: at 256² the balance takes about 10 ms and the moisture 0.2 to 0.35 s on 4 threads ([W0a](../plans/worlds-results-bake.md#time-per-stage)), and enough for biomes and storm statistics ([planet-climate.md](../research/planet-climate.md)) |
-| Seasons | A pure function of time: first harmonic, plus a second for high tilt or eccentricity | No per-season Bake |
+| Seasons | A pure function of time: one wave a year. A second for high tilt or eccentricity was dropped in W4a: a check reports such bodies instead | No per-season Bake, and two layers less for bodies few games have |
 | Weather | Closed-form Weather Systems on a seeded lattice, reading a statistics map. No Markov chains | Bounded cost at any time; a save at day 9000 costs the same ([procedural-weather.md](../research/procedural-weather.md)) |
 | Gameplay fields | Wind, temperature, precipitation kind and rate, lightning, fog visibility, wetness, snow depth | Gameplay and the Authority read them; Gameplay Output (ADR 0029) |
 | Clock | Universe Time only; warp for faster days | One clock ([gameplay.md](gameplay.md)) |
@@ -20,12 +20,33 @@ Status: designed, not built. The Worlds phase builds Climate; M4 builds the weat
 
 ## Climate
 
-- **Annual Bake pass.** The Bake runs the model once for the year and stores per cell: mean and range of temperature, precipitation, wind and storm statistics. These fields set Biomes and Weather, so they are Gameplay Output with golden hashes.
-- **Energy balance.** Insolation comes from Rails (star direction, tilt, eccentricity), so the sky and the climate share one clock. Zonal bands exchange heat by diffusion. The Recipe names the ice-albedo branch; the default is derived from the flux.
+- **Annual Bake pass.** The Bake runs the model once for the year and stores per cell: mean and yearly wave of temperature, then precipitation, wind and storm statistics. These fields set Biomes and Weather, so they are Gameplay Output with golden hashes.
+- **Temperature** (built): see [below](#temperature-and-seasons).
 - **Moisture.** Prevailing wind from a rule table (circulation cells by spin and pressure) advects moisture over the 256² grid. Hills lift it (orographic uplift). The result is corrected for height at full resolution.
-- **Seasonal function.** Annual means plus the first harmonic of the year; a second harmonic when tilt or eccentricity is high. Time of day is a separate cheap term from Rails.
+- **Time of day** is a separate cheap term from Rails.
 - **Statistics map.** Weather reads storm-track bands, system frequency, wet-day odds and convective potential. Biomes read temperature and precipitation, not latitude.
 - **Not in v1.** No ocean currents, no monsoon. Tidally locked bodies fit the table shape but are not built.
+
+## Temperature and seasons
+
+Built in `CaelithasEngine.Procedural.Climate`; formulas and constants are in the types' docs.
+
+| Part | What it does |
+| --- | --- |
+| `BodyOrbit` | What the body's place means: light, eccentricity, tilt, when midsummer falls, day and year. `BodyOrbit.Of` reads it from a Star System's Rails; a moon has its planet's light and year |
+| `BodyNature` | Mass, air and sea: what the Recipe sets, the rest derived from mass, light and Seed |
+| `EnergyBalance` | A year's temperatures in 90 bands of latitude, over land and over sea |
+| `ClimateStage`, `body-climate` | From bands to cells: layers `temperature`, `season-cosine`, `season-sine` |
+| `BodyClimate` | The reader: temperature at a place, height and time of year |
+
+- **The balance** follows North and Coakley 1979: little heat stored on land, much at sea, exchange between the two and between latitudes. What is lost to space goes with the fourth power of the temperature, through grey air, where North has a straight line: the Recipe's range from −120 to 120 °C, and airless rock, lie far outside the line's.
+- **A mean that is asked for is met by the greenhouse:** the air gets whatever it takes. So the two states that ice allows under the same light, warm and frozen, don't compete, as each has its own mean. Ice is settled before the seasons and then stays, or over a long year it would grow or melt past any correction. Without a mean asked for the balance starts warm.
+- **Heights:** the layers hold for height 0. A reader takes off 6.5 K for each km, more or less with gravity, and nothing without air. So fine ground, and ground that erosion lowers, is right without a new Climate. The mean is the ground's: height 0 is warmer by what the land stands above it, some 30 K on a body that is nearly all land. **After erosion (W5b)** the land is lower, so the shift has to be made again for the mean to hold.
+- **Land and sea in a cell** are mixed by how much sea lies within about 0.14 radii, 900 km on Earth. Continents get hot summers and cold winters, coasts don't.
+- **The season comes from Universe Time** through the Rails (`BodyClimate.SeasonAt`), 0 when the body is nearest to its star.
+- **Air and sea without a Recipe's word.** With an orbit: light against the fourth power of the escape speed says whether air stays (Zahnle and Catling 2017), the mass and the Seed how much; the Seed picks a temperate, dry or ocean world, or none if the light would boil it. In the Habitable Zone such a body has the greenhouse that keeps its sea open, as the zone's own outer limit assumes, and one Seed in eight is frozen all the same. **Without an orbit** nothing is known of the place, so light, air and sea are Earth's.
+
+**Limits.** By latitude and distance to the sea only: no currents, no monsoon, no cold east coasts. No clouds that answer to the climate, and no runaway greenhouse: a body with too much light is just hot. Bodies that keep one face to their star, or turn less than ten times a year, tilt beyond 60° or have an eccentricity over 0.3 get temperatures, and `BodyRecipe.Check` calls them `Unmet`. Most rocky bodies of red dwarfs keep one face to them, and red dwarfs are the most common stars.
 
 ## Weather Systems and Weather Kinds
 

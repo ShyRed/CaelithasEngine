@@ -87,7 +87,7 @@ Proposed, not tried; W2e builds and judges it ([#388](https://github.com/ShyRed/
 
 ## Many bodies
 
-Estimates [calc], from about 20 bytes a cell and 122 bytes a river segment ([erosion-and-hydrology.md](../research/erosion-and-hydrology.md)), before any compression. The coarse map's rivers come from [W0a's count](../plans/worlds-results-bake.md#river-cells); [W2a](../plans/worlds-results-runtime.md#sizes) measured one layer; W2g replaces the rest.
+Estimates [calc], from about 20 bytes a cell and 122 bytes a river segment ([erosion-and-hydrology.md](../research/erosion-and-hydrology.md)), before any compression. The coarse map's rivers come from [W0a's count](../plans/worlds-results-bake.md#river-cells); [W2a](../plans/worlds-results-runtime.md#sizes) measured one layer; W2g replaces the rest. **The first built layers take more than estimated:** plates, heights, Climate's temperatures and drainage are 30 bytes a cell, 12 MB for the coarse map, before rain and Biomes. W2g decides which a game keeps: `uplift` and `drained` serve only the Bake.
 
 | | Shape | Coarse map | One region | Player on a body: coarse map and 9 regions | Every region of a body |
 | --- | --- | --- | --- | --- | --- |
@@ -104,7 +104,7 @@ Estimates [calc], from about 20 bytes a cell and 122 bytes a river segment ([ero
 | Family | In the Worlds phase |
 | --- | --- |
 | **Earthlike:** rocky, 0.5 to 2 Earth masses, with an Atmosphere; temperate, ocean, dry and frozen | Covered: every Seed generates within the bars, and the look is approved on samples of each |
-| **Other rocky bodies:** airless, heavier or lighter, without liquid | Always generate valid, walkable ground: noise relief, bare rock, no rivers. No approval of the look; craters come with their own Reference Set |
+| **Other rocky bodies:** airless, heavier or lighter, without liquid (`BodyReport.Family` names what a Recipe gives) | Always generate valid, walkable ground: noise relief, bare rock, no rivers. No approval of the look; craters come with their own Reference Set |
 | **Tidally locked, very slow or very tilted** | Generate as asked; where the Climate's model no longer holds, the report says so ([ADR 0023](../adr/0023-physics-derives-defaults-overrides-win.md)) |
 | **Gas giants, methane and lava worlds** | Not covered |
 

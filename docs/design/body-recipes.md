@@ -1,6 +1,6 @@
 # Bodies made to order
 
-Status: principle **decided** by the maintainer (2026-12-23); the design is proposed (the Worlds phase builds it, [plan](../plans/worlds.md)). Built: `BodyRecipe` with Seed and radius, asked for through `BodyBakes` (W2b), and with the share of ocean and `Tectonics` (W3a) · Packages: `CaelithasEngine.Procedural` (`BodyRecipe`, the list of bodies), `CaelithasEngine.Rendering` (draws them), `CaelithasEngine.UI` (the optional Screen)
+Status: principle **decided** by the maintainer (2026-12-23); the design is proposed (the Worlds phase builds it, [plan](../plans/worlds.md)). Built: `BodyRecipe` with Seed and radius, asked for through `BodyBakes` (W2b), with the share of ocean and `Tectonics` (W3a), and with orbit, mass, air, temperature, starting points and `Check` (W4a) · Packages: `CaelithasEngine.Procedural` (`BodyRecipe`, the list of bodies), `CaelithasEngine.Rendering` (draws them), `CaelithasEngine.UI` (the optional Screen)
 
 How a game says what world it wants. How that world is then made during play is in [planet-runtime.md](planet-runtime.md), and what the stages do in [planet-bake.md](planet-bake.md).
 
@@ -31,28 +31,29 @@ Ranges are proposals [A]; each slice settles its own. Everything not set is deri
 | Parameter | Range | Set to the end of its range | Slice |
 | --- | --- | --- | --- |
 | Seed; radius | 20 to 1,000,000 km (built): below, heights kept under half the radius would leave little of Earth's; above, noise can't resolve a few metres. Until W2i makes it `Unmet`, a value outside any built range throws | – | W2b |
-| Star's light, tilt, spin | Any | From the body's Rails unless set | W2i, read by W4a |
+| Orbit: star's light, eccentricity, tilt, midsummer, day, year | Any (built, `BodyOrbit`); Earth's unless given | No light; no seasons | W4a |
+| Mass | Any above 0 (built); a rocky body's of that radius unless set | – | W4a |
 | Relief | 0 to 3 times the derived height | A smooth ball, all land or all sea; giant mountains | W2i |
-| Ocean share | 0 to 100% of the area (built; 70% unless set, until W4a derives it) | No sea at all; no land at all | W3a |
+| Ocean share | 0 to 100% of the area (built); from light, air and Seed unless set, 70% without an orbit | No sea at all; no land at all | W3a |
 | Tectonics: style | Plates, or none (built) | Heights from noise | W3a |
 | Number of plates; how unlike in size | 1 to 64, 18 to 30 from the Seed unless set; 0 to 1 (built) | One plate, no belts; equal plates | W3a |
 | Strength of belts and trenches | 0 to 3 times Earth's (built) | No mountains | W3a |
 | Drift; scatter | 0 to 1 each, from the Seed unless set (built) | One continent; islands all over | W3a |
 | Width of shelves; raggedness of coasts | 0 to 4 times Earth's; 0 to 2 times (built) | No shelf; smooth coasts | W3a |
-| Mean temperature | −120 to 120 °C | Cold or hot on average | W4a |
-| Contrast from equator to pole; swing of the seasons | 0 to 3 times the derived | 0: the same everywhere, or all year | W4a |
-| Air pressure | 0 to 10 bar | Airless | W4a |
+| Mean temperature | −120 to 120 °C (built), of the ground, its heights counted | Cold or hot on average | W4a |
+| Contrast between places; swing of the seasons | 0 to 3 times the derived (built) | 0: the same everywhere, or all year | W4a |
+| Air pressure | 0 to 10 bar (built); from mass, light and Seed unless set, 1 without an orbit | Airless | W4a |
 | Rainfall | Mean rain in metres a year, 0 to 5, or a factor on the derived rain | 0: no rain, rivers or lakes. Rain on a body without a sea needs the first form | W4b |
 | Smallest river | 10 m and up | – | W5d |
 | Surface Class table | C# rows | One row: one kind of ground everywhere | W7a |
 
 Surface gravity (M4), Storminess (M4, WL) and Resurfacing Age (with craters) join when something reads them.
 
-A pinned mean is solved for, not hoped for: the Climate shifts its balance until the mean is the one asked. Sea level is set by counting cells until the share is right, once before erosion and again on the finished coarse map; it then holds within one percentage point [A], since fine ground moves the coast a little. At 0% and 100% there is no tolerance: the level lies outside the `Bounds` of every tier, so no fine hill becomes an island.
+A pinned mean is solved for, not hoped for: the Climate gives the air the greenhouse it takes, and the finished ground has the mean asked. Sea level is set by counting cells until the share is right, once before erosion and again on the finished coarse map; it then holds within one percentage point [A], since fine ground moves the coast a little. At 0% and 100% there is no tolerance: the level lies outside the `Bounds` of every tier, so no fine hill becomes an island.
 
-**Frozen** means that the warmest month is below the liquid's freezing point everywhere. A low mean alone doesn't promise that, so the starting point `Frozen` sets the contrast as well, and a check says so when a game's own values leave a warm belt.
+**Frozen** means that the warmest month is below the liquid's freezing point everywhere. A low mean alone doesn't promise that, so the starting point `Frozen` sets contrast and swing as well, and the report's `Warmest` tells whether a game's own values leave a warm belt, on ground of the mean height: deep valleys, and the sea of a body that is nearly all land, are warmer.
 
-**Starting points** are ordinary Recipes a game can change: `Temperate`, `Desert`, `Ocean`, `Frozen`, and `Rocky` for an airless one. They hold Pins only, so they work with any Seed. They replace the name `BodyPresets` of earlier designs, since a preset is a Shading Preset here.
+**Starting points** are ordinary Recipes a game can change: `Temperate`, `Desert`, `Ocean`, `Frozen` (built), and `Rocky` for an airless one. They hold Pins only, so they work with any Seed. They replace the name `BodyPresets` of earlier designs, since a preset is a Shading Preset here.
 
 ## In code
 
@@ -64,7 +65,7 @@ var body = game.Bodies.Add(new BodyRecipe { Seed = Seed.From(42) }, orbit);
 
 // Made to order: what is set wins.
 var recipe = BodyRecipe.Desert with { Seed = Seed.From(7), MeanTemperature = 328, OceanShare = 0, Rainfall = 0 };
-foreach (var check in recipe.Check(orbit))
+foreach (var check in recipe.Check().Checks)
     log.BodyCheck(check.Kind, check.Outcome, check.BrokenBy);
 var dune = game.Bodies.Add(recipe, orbit);
 
@@ -77,6 +78,7 @@ var custom = BodyRecipe.Temperate with
 game.Bodies.Remove(dune);
 ```
 
+- **A home that must not change pins what it has.** Giving a body an orbit derives its air and sea anew. So the sample pins the ocean share, the pressure and the mean when W2f gives its home one.
 - **The orbit counts.** Light, tilt and spin come from the body's Rails, so the same Recipe on two orbits gives two bodies. `Add` works them out first; they are part of what is generated and of its key.
 - **`Add` returns at once** with the body's handle. Generation starts in the background, and the handle tells how far it is ([Readiness](progressive-content.md)). Works on a Dedicated Server as well; on a client `Rendering` draws every body in the list, Atmosphere included.
 - **A body never changes.** To change a parameter, add the new Recipe in its place with `Replace`: the old body stays until the new one has its first shape. A stage's key holds the parameters it reads and the key of the stage before it, not the whole Recipe, so a wetter body keeps its plates from the cache.

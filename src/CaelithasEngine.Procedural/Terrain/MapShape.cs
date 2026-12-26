@@ -1,6 +1,7 @@
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Procedural.Bodies;
+using CaelithasEngine.Procedural.Climate;
 using CaelithasEngine.Procedural.Noise;
 using CaelithasEngine.Universe.Surfaces;
 
@@ -190,6 +191,7 @@ internal sealed class MapShape
 
         // The Bake cuts heights down on small bodies, to 0.45 of the radius at most; so does this, or noise would outgrow them.
         most = Math.Min(most, 0.01 * recipe.Radius);
+        var isAllSea = BodyNature.Of(recipe).OceanShare >= 1;
         var strengths = new float[squares.Length];
         for (var cell = 0; cell < strengths.Length; cell++)
         {
@@ -208,7 +210,7 @@ internal sealed class MapShape
 
             // A body without land gets none: reads weigh heights and strengths alike, so what holds in every cell holds
             // everywhere. A Bake Region's finer cells smooth a little less alike, which the rest leaves room for.
-            strengths[cell] = (float)(recipe.OceanShare >= 1 ? Math.Min(strength, 0.95 * Math.Max(0, -heights[cell]) / noise) : strength);
+            strengths[cell] = (float)(isAllSea ? Math.Min(strength, 0.95 * Math.Max(0, -heights[cell]) / noise) : strength);
         }
 
         return strengths;
