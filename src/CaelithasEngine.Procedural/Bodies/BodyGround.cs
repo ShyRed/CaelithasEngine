@@ -54,6 +54,9 @@ public sealed class BodyGround : IExactGround
     public BodyRecipe Recipe { get; }
 
     /// <inheritdoc/>
+    public double Radius => Recipe.Radius;
+
+    /// <inheritdoc/>
     /// <remarks>A Bake Region's: a sixty-fourth of a cube face.</remarks>
     public int CoarsestLevel => Cut.NodeOf(0).Level;
 

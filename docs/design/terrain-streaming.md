@@ -29,6 +29,8 @@ How a terrain's Surface Chunks get into the Tile Pool and leave it: which Nodes 
 
 A request is refused while the pending and touched Nodes would fill the pool. The budget scaling then raises the pixel error until what the Views keep fits. `TerrainStats.PixelError` reports the error in use.
 
+**Exact ground of a generated body isn't asked for here.** The streamer wants what the Views see, and a Dedicated Server has none. Who stands or lands somewhere asks through `GroundAhead`, with the time until they get there as priority ([exact-ground.md](exact-ground.md#asking-in-time)). W2e makes the streamer draw it once it is there.
+
 ## Out of view
 
 A Node out of view stays whole, but one in view splits only beside four neighbours of its level. So the Nodes around the view must split a little beyond it. How far follows from the levels: with a margin of `m` radii at one level, the next coarser needs `1.12 + m / 2`, as a neighbour's parent has its centre up to 1.12 of its radii away. That closes at 2.24, and Nodes that aren't square need a little more: at 2.4, 4 of 2,100 views were still held back. **The margin is 2.5.**

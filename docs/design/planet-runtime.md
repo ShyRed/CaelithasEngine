@@ -83,7 +83,7 @@ Proposed, not tried; W2e builds and judges it ([#388](https://github.com/ShyRed/
 - **A place is ready only when every solve that shares in it is done** ([built](exact-ground.md)).
 - **While a neighbour is missing, the rim fades:** the outer 16 rows, about 160 km, are drawn from the region's own solve, going over to the coarse heights at the edge. So neither side has a step. That solve must be read itself: `BakedRegion` gives NaN where ground isn't final.
 - **Nobody stands, builds or saves in a fading rim,** because its ground still changes, and saved places must never move.
-- **So a neighbour is asked for early:** when a player is within 320 km of its edge, 160 km before the rim. That is over an hour in a glider at 40 m/s, and 22 s from low orbit [calc]. If the neighbour is late all the same, the player waits at the rim as at any ground that isn't Placed.
+- **So a neighbour is asked for early:** some 330 to 420 km before its edge, or 480 to 570 km in low orbit ([built](exact-ground.md#asking-in-time)). To the rim, 160 km before the edge, that leaves over an hour in a glider at 40 m/s, and some 40 s in low orbit [calc]. If the neighbour is late all the same, the player waits at the rim as at any ground that isn't Placed.
 
 ## Many bodies
 

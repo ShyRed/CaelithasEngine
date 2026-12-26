@@ -418,12 +418,17 @@ public sealed class BodyRegionsTests : IDisposable
         GroundWant[] wants = [new(Middle(ground.Cut.NodeOf(0)), 1), new(Corner(ground.Cut.NodeOf(1), 2, 4), 2)];
         launch.UntilExact(ground, [.. wants.Select(want => want.Node)]);
         var chunk = new SurfaceChunk();
+        var ahead = new GroundWant[GroundAhead.MostWants];
+        var who = new GroundAhead(CubeSphere.LatticeDirection(wants[0].Node, 1, 1, 2) * Earth.Radius) { Velocity = new double3(0, 40, 0) };
+        launch.Until(() => { ground.Want(ahead.AsSpan(0, who.Wants(ground, ahead))); return launch.Pool.Stats is { Queued: 0, Running: 0, Finished: 0 }; }, "all ahead is made");
         var sum = 0.0;
 
         Allocations.AssertNone(() =>
         {
             ground.Want(wants);
+            ground.Want(ahead.AsSpan(0, who.Wants(ground, ahead)));
             launch.Regions.Integrate();
+            sum += (int)who.ReadinessIn(ground);
             foreach (var want in wants)
             {
                 sum += (int)ground.StateOf(want.Node);
