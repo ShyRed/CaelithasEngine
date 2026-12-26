@@ -211,8 +211,7 @@ public sealed class KingdomsTests
     [InlineData("47", false, "belt", null)]
     [InlineData("47:shape", true, "globe", null)]
     [InlineData("47:fresh", false, "coast", null)]
-    [InlineData("47:trial", false, "orbit", null)]
-    [InlineData("47:erosion", false, "orbit", "stand-in for erosion")]
+    [InlineData("47:erosion", false, "orbit", "exact ground made anew")]
     [InlineData("47", false, "edge", "coast, inland, belt, orbit or globe")]
     [InlineData(null, false, "belt", "needs --body")]
     [InlineData("home", false, "coast", "a body's Seed")]
@@ -229,8 +228,7 @@ public sealed class KingdomsTests
         }
 
         Assert.Equal(stop, Read(out var read).Name);
-        var isTrial = body!.EndsWith(":trial", StringComparison.Ordinal);
-        Assert.Equal(new BodyOption(47, isShape, isTrial || body.EndsWith(":fresh", StringComparison.Ordinal), isTrial), read);
+        Assert.Equal(new BodyOption(47, isShape, body!.EndsWith(":fresh", StringComparison.Ordinal)), read);
     }
 
     // Any Seed has every stop, on dry land where the sun rises each day, the coast with the sea ahead.

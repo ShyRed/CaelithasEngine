@@ -12,8 +12,9 @@ namespace CaelithasEngine.Procedural.Bodies;
 /// <param name="Region">The region's number.</param>
 /// <param name="Coarse">The body's whole coarse map, with every layer.</param>
 /// <param name="Shape">What the coarse map gives to all ground.</param>
+/// <param name="Wear">What the coarse map says of erosion; null for a map made without it.</param>
 /// <param name="Before">The layers the stages before this one made on the same cells.</param>
-internal sealed record RegionStageInput(BodyGrid Grid, int Region, BodyMap Coarse, MapShape Shape, BodyMap Before);
+internal sealed record RegionStageInput(BodyGrid Grid, int Region, BodyMap Coarse, MapShape Shape, CoarseWear? Wear, BodyMap Before);
 
 /// <summary>How far a stage moves heights at most, in metres.</summary>
 /// <param name="Near">How much the change differs at most between cells up to <see cref="Cells"/> apart, along either
@@ -111,7 +112,7 @@ internal readonly record struct NoParameters : IRecipe
     }
 }
 
-/// <summary>A solve's first stage, and all of it until erosion comes: coarse ground at each fine cell, with the noise the
+/// <summary>A solve's first stage: coarse ground at each fine cell, with the noise the
 /// finer cells can hold. What the later stages make of it is the solve's change.</summary>
 /// <remarks>Every solve gives the same height for the same cell.</remarks>
 [Deterministic]
@@ -184,7 +185,7 @@ internal sealed partial class RegionSolveGenerator(ILogger logger) : Generator<R
         var (ground, region) = (recipe.Ground, recipe.Region);
         var grid = ground.Cut.SolveGrid(region);
         var shape = ground.Shape ?? throw new InvalidOperationException("A region is solved once its body's shape is there.");
-        var first = Run(ground.Stages[0], new RegionStageInput(grid, region, ground.Coarse, shape, new BodyMap(grid)), context);
+        var first = Run(ground.Stages[0], new RegionStageInput(grid, region, ground.Coarse, shape, ground.Wear, new BodyMap(grid)), context);
         var map = first;
         var change = new float[grid.Count];
         var limit = ground.Stages[0].Limit;
@@ -192,7 +193,7 @@ internal sealed partial class RegionSolveGenerator(ILogger logger) : Generator<R
         {
             var stage = ground.Stages[k];
             limit += stage.Limit;
-            if (TryRun(stage, new RegionStageInput(grid, region, ground.Coarse, shape, map), first, limit, change, context) is not { } next)
+            if (TryRun(stage, new RegionStageInput(grid, region, ground.Coarse, shape, ground.Wear, map), first, limit, change, context) is not { } next)
             {
                 Array.Clear(change);
                 break;

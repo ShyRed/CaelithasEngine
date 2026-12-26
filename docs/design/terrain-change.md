@@ -37,15 +37,17 @@ A generated body's ground gets better while it is drawn ([exact-ground.md](exact
 
 ## What it costs
 
-The GPU Frame in ms on an AMD integrated GPU (RDNA 2) at Low, 1280 × 720, in the 2 s of a real fade (`--body 47:trial`), three launches each. The goal is 30 fps, so 33.3 ms at p95.
+The GPU Frame in ms on an AMD integrated GPU (RDNA 2) at Low, 1280 × 720, in the 2 s of a real fade (`--body 47:fresh`, with [erosion](planet-drainage.md#erosion-of-a-region)), the worst of three launches. The goal is 30 fps, so 33.3 ms at p95.
 
-| | At rest | p50 | p95 | Longest |
+| Before mountains (`belt`) | At rest | p50 | p95 | Longest |
 | --- | --- | --- | --- | --- |
-| Standing before mountains (`belt`) | 21.4 | 27.5 | 29.4 | 30.0 |
-| The same, a second step after it | 21.4 | 29.1 | 30.8 | 32.2 |
-| Turning there, 60° a second | 21.2 | 25.1 | 29.0 | 31.6 |
-| On flat land (`inland`) | 17.6 | 22.7 | 24.1 | 24.8 |
+| Standing, the first step | 20.7 | 26.1 | 28.3 | 29.0 |
+| Standing, a second step after it | 20.7 | 28.2 | 30.3 | 30.9 |
+| Turning there, 60° a second, the first step | 23.7 | 30.0 | 33.2 | 33.9 |
+| Turning, a second step | 23.8 | 30.4 | **34.7** | 35.1 |
 
+- **Turning misses 30 fps by 1.4 ms** for a second, while the most ground is in view. It isn't the erosion: a stand-in for it, measured the same way, took 35.4 ms. The 29.0 ms noted here before had missed the dearest direction. "At rest" is that direction without a fade.
+- **On flat land** (`inland`) a fade took 24.1 ms at p95, with the stand-in.
 - **The pre-pass takes most of it,** some 4 ms: two heights for each of a vertex's three samples, and last Frame's place. It grows from the moment Nodes are built again, over 2 to 4 s before the fade. Holding the textures takes 1 ms, shadows 0.7 ms and 1.6 at p95.
 - **When a body's first shape turns into its coarse map, everything fades,** and it costs less than that: p95 is 24.5 ms from orbit and 24.8 at a coast, one launch each on that GPU.
 - **Trees would cost more.** With all the home's ground swinging by 60 m under its forest (`--ground swing:2`), a stress test, p95 at `close` is 37.6 ms, as each cascade redraws the trees in it. No real fade does that: trees stand on exact ground only, which no step moves.

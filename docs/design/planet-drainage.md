@@ -1,6 +1,6 @@
 # Drainage, rivers and lakes of a body
 
-Status: routing and lake records (W5a, [results](../plans/worlds-results-drainage.md)) and the erosion of the whole body (W5b, [results](../plans/worlds-results-erosion.md)) built; the River Network and `RiverField` designed (W5d to W5g) · Package: `CaelithasEngine.Procedural` (`Drainage`, `DrainageStage`, `Lake`, `Erosion`, `ErosionStage`)
+Status: routing and lake records (W5a, [results](../plans/worlds-results-drainage.md)) and erosion, of the whole body (W5b, [results](../plans/worlds-results-erosion.md)) and of a region (W5c, [results](../plans/worlds-results-region-erosion.md)), built; the River Network and `RiverField` designed (W5d to W5g) · Package: `CaelithasEngine.Procedural` (`Drainage`, `DrainageStage`, `Lake`, `Erosion`, `ErosionStage`, `HeldWaters`, `RegionErosionStage`)
 
 Where water goes on a generated body, and what it leaves. Part of the [Bake](planet-bake.md); the liquid itself is in [water.md](water.md). All of it is Gameplay Output.
 
@@ -54,7 +54,7 @@ Where water goes on a generated body, and what it leaves. Part of the [Bake](pla
 
 | Layer | Type | Holds |
 | --- | --- | --- |
-| `goal` | float | The height each cell is pushed towards. Finer erosion starts from it (W5c), as `height` has been worn already |
+| `goal` | float | The height each cell is pushed towards. The erosion of regions reads from it how far ground may still rise |
 | `hardness` | byte | 128 is middling rock, 64 more wears half as fast. W5d finds waterfalls by it |
 
 **Hollows** go where a river cuts their sill; what is left are lakes in dry or hard country. On ground that is frozen, or gets no rain, they all stay.
@@ -63,7 +63,7 @@ Where water goes on a generated body, and what it leaves. Part of the [Bake](pla
 
 - Rivers carry the `runoff` of the finished ground, and `drained` holds areas alone. What cut the valleys, the 64² rain, isn't kept.
 - `Drainage` routes `height` anew with the same factors. On a cell in some hundred the way then differs from the last round's, where two ways are nearly equal.
-- `Erosion` takes any whole body's grid. The stage for regions (W5c) shares its balance (`Erosion.Balance`) and goes around the waters below.
+- `Erosion` takes any whole body's grid. The erosion of regions shares its balance (`Erosion.Balance`).
 
 ## Waters every region holds
 
@@ -80,6 +80,27 @@ Where water goes on a generated body, and what it leaves. Part of the [Bake](pla
 It takes 0.25 to 0.37 s once a body, on one thread, and some 9 MB as long as the body's regions are made. **A very wet body** has four times as many large rivers: with 5 m of rain 217,000 fine cells instead of 47,000 (Seed 1). Beside a lake noise can leave ground far below the lake's level. There a river stays below the lake, as ground may be raised only so far: 24 to 63 of some 50,000 cells of rivers lie over 100 m above their ground (four bodies).
 
 `Drainage` routes a window of a body too, once it is told where water stands at the rim and in held cells (`HoldOutlets`). Each cell has the factors it has on the whole body, so inside both route alike.
+
+## Erosion of a region
+
+`region-erosion` is a solve's second stage ([exact-ground.md](exact-ground.md)): the same balance, with rivers as strong, on cells of 10 km. It gives the ridges and side valleys the coarse map is too coarse for.
+
+| Decision | Why |
+| --- | --- |
+| The goal is the one coarse ground had itself | A region then needs nothing from afar |
+| **No stream cuts deeper than a large river would lie there,** by the depth of [held rivers](#waters-every-region-holds) | Without it streams beside a held river cut into a lower valley: the river ran up to 1.8 km above its bank, wet basins sank by 300 m and more, and neighbours' solves disagreed |
+| **What rises over coarse ground has a soft ceiling:** `C · tanh(rise / C)`, with `C` = 375 m | Without one too much land becomes peak ([#386](https://github.com/ShyRed/CaelithasEngine/issues/386)). A ceiling on the goal instead takes from high, wet mountains what rivers would have left them, and they sink |
+| No cell is cut over 2,000 m below coarse ground | Fine noise makes single peaks of 3 to 4 km over a coarse map of 1 km |
+| **Frost goes by the fine cell's own height,** and frozen ground hardly rises either | By the coarse map's, one line on the map divided ground cut in full from ground lifted as a whole |
+| Rock differs 1.5 times as much as the coarse map says | Else steep and gentle land are more alike than on Earth |
+| A gorge one cell wide is at most 500 m deep | On Earth 63 of 1.8 million cells are deeper |
+| Large rivers, lakes and the sea are held, and land beside the sea keeps its height | Neighbours' solves fit together, and the shore stays where it is |
+| Ground beside a held river or lake isn't cut below its level | Water doesn't stand above its banks |
+| Smaller rivers come into a solve where the coarse map lets them in, and leave a lake there, with all their water | A valley doesn't start anew at the solve's rim or below a lake |
+
+**Fitted to Earth, not derived:** 375 m, 2,000 m, 1.5 and 500 m here, and 2.2 and ¾ of the rivers' depth. All heights among them follow the body: they grow with its `Relief`, and shrink on bodies under 200 km in radius, where the finest noise does too (`HeightLimits`).
+
+A body without water keeps its ground to the bit, and so does one without heights. On a coarse map made without erosion, rain or drainage exact ground is coarse ground. The same holds when the waters can't be laid out, and then the log says so.
 
 ## River Network and `RiverField`
 

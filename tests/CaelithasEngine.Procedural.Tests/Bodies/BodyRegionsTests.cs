@@ -118,7 +118,7 @@ public sealed class BodyRegionsTests : IDisposable
         var map = Map(recipe);
         var most = (float)(radius * 3e-5);
         var rough = new FakeStage { Moves = new(2 * most, most), Adds = (region, cell) => ((((region * 7) + (cell * 13)) % 5) - 2) * most / 2 };
-        using var launch = new Launch(stages: changes ? [new RegionHeightStage(), rough] : null);
+        using var launch = new Launch(stages: changes ? [new RegionHeightStage(), rough] : [new RegionHeightStage()]);
         var ground = launch.Regions.Of(recipe, map, 1);
         launch.UntilExact(ground, ground.Cut.NodeOf(0), ground.Cut.NodeOf(13));
         var coarse = new CoarseSurface(recipe, map);
@@ -326,28 +326,6 @@ public sealed class BodyRegionsTests : IDisposable
         static double3 Unit(NodeId node) => CubeSphere.LatticeDirection(node, 1, 1, 2);
     }
 
-    // The stand-in for erosion that trials turn on moves land by hundreds of metres and keeps to what it says of itself, or its
-    // regions would be plain ground.
-    [Fact]
-    public void Drawn_WithTheStandInForErosion_ChangesTheLand()
-    {
-        using var pool = new GenerationPool(new GenerationPoolOptions { Threads = 4, TeamThreads = 4, Priority = ThreadPriority.Normal });
-        using var regions = new BodyRegions(pool) { IsDrawn = true, HasErosionStandIn = true };
-        var map = Map(Earth);
-        var ground = regions.Of(Earth, map, 1);
-        var land = Enumerable.Range(0, ground.Cut.Count).Select(ground.Cut.NodeOf).First(top => new CoarseSurface(Earth, map).Estimate(Middle(top)).MeanHeight > 1_000);
-        IGroundStep? step = null;
-        Eventually.Until(
-            () =>
-            {
-                ground.Want([new(Middle(land), 1)]);
-                regions.Integrate();
-                return ground.TryStep(out step);
-            },
-            "the land to change");
-        Assert.InRange(step!.Largest, 100, 2_500);
-    }
-
     // With the first stage alone nothing changes, so a step has nothing to rebuild and only says what is final. A game that draws
     // nothing gets no steps.
     [Theory]
@@ -355,7 +333,7 @@ public sealed class BodyRegionsTests : IDisposable
     [InlineData(false)]
     public void Drawn_WhereNothingChanges_RebuildsNothing(bool isDrawn)
     {
-        using var launch = new Launch(isDrawn: isDrawn);
+        using var launch = new Launch(stages: [new RegionHeightStage()], isDrawn: isDrawn);
         var ground = launch.Regions.Of(Earth, Map(Earth), 1);
         var node = Middle(ground.Cut.NodeOf(0));
         launch.UntilExact(ground, node);
@@ -407,7 +385,7 @@ public sealed class BodyRegionsTests : IDisposable
     public void Ground_WhoseSolveFails_IsPlainGround_OrSaysThatItCantBeMade()
     {
         var map = Map(Earth);
-        using var plain = new Launch();
+        using var plain = new Launch(stages: [new RegionHeightStage()]);
         using var broken = new Launch(stages: [new RegionHeightStage(), new FakeStage { Fails = _ => true, Adds = (_, _) => 400 }]);
         using var tooFar = new Launch(stages: [new RegionHeightStage(), new FakeStage { Moves = new(500, 300), Adds = (_, _) => 301 }]);
         using var tooSteep = new Launch(stages: [new RegionHeightStage(), new FakeStage { Moves = new(100, 300), Adds = (_, cell) => cell % 200 < 4 ? 101 : 0 }]);
