@@ -47,9 +47,8 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     private readonly VkPipelineLayout _layout;
     private readonly VkPipeline _caster;
 
-    // Every pipeline has a second one for a terrain that goes through a step (terrain-nodes.slang's HasStep), made once a
-    // terrain can: the other draw pipelines in the second half of their arrays.
-    private bool _hasSteps;
+    // Every pipeline has a second one for a terrain that goes through a step (TerrainDraw.Steps.cs): the other draw pipelines in
+    // the second half of their arrays.
     private VkPipeline _stepCaster;
     private VkPipeline _stepWire;
     private readonly VkDescriptorSetLayout _shadowSetLayout;
@@ -171,7 +170,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         _layout = layout;
         _sceneFormat = sceneFormat;
         _depthFormat = depthFormat;
-        CreateDrawPipelines(cache);
+        _wire = CreateDrawPipelines(cache, _pipelines);
         _caster = CreateCaster(cache);
 
         // The Views' grid, then the cascades' coarser one after it in the same buffer, then the drowned Nodes' liquid's.
@@ -740,6 +739,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
 
         _gpu.Allocator.DestroyBuffer(_indices, _indexMemory);
         ref var table = ref _device.PInvoke;
+        StopSteps();
         DestroyDrawPipelines();
         foreach (var module in _waterModules)
         {
@@ -1089,35 +1089,18 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             return;
         }
 
+        StopSteps();
         DestroyDrawPipelines();
         _samples = samples;
-        CreateDrawPipelines(cache);
+        _wire = CreateDrawPipelines(cache, _pipelines);
         if (_hasSteps)
         {
-            CreateDrawPipelines(cache, step: true);
+            _stepWire = CreateDrawPipelines(cache, _pipelines.AsSpan(_pipelines.Length / 2), step: true);
         }
 
         if (HasWater)
         {
             CreateAllWaterPipelines(cache);
-        }
-    }
-
-    // The pipelines for terrains that can change; before the first of them is drawn. The caller waited for nothing: none of
-    // these exists yet.
-    public void AddSteps(VkPipelineCache cache)
-    {
-        if (_hasSteps)
-        {
-            return;
-        }
-
-        _hasSteps = true;
-        _stepCaster = CreateCaster(cache, step: true);
-        CreateDrawPipelines(cache, step: true);
-        if (HasWater)
-        {
-            CreateWaterPipelines(cache, step: true);
         }
     }
 
@@ -1132,23 +1115,31 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         return first + (batch.FarField ? 4 : batch.Textured ? 1 : 0);
     }
 
-    private void CreateDrawPipelines(VkPipelineCache cache, bool step = false)
+    // Fills one half of _pipelines and returns the wireframe's, null where the GPU has no lines. Stops early once work is
+    // stopped.
+    private VkPipeline CreateDrawPipelines(VkPipelineCache cache, Span<VkPipeline> into, bool step = false, StepWork? work = null)
     {
-        for (var preset = 0; preset < _modules.Length; preset++)
+        for (var i = 0; i < ShadingPreset.All.Length * PresetPipelines; i++)
         {
-            var first = (preset + (step ? _modules.Length : 0)) * PresetPipelines;
-            _pipelines[first] = CreatePipeline(cache, _modules[preset], preset, "standInVertex\0"u8, "terrainFragment\0"u8, TerrainPipeline.Shading, step: step);
-            _pipelines[first + 1] = CreatePipeline(cache, _modules[preset], preset, "terrainVertex\0"u8, "texturedFragment\0"u8, TerrainPipeline.Shading, step: step);
-            _pipelines[first + 2] = CreatePipeline(cache, _modules[preset], preset, "standInPrepassVertex\0"u8, "standInPrepass\0"u8, TerrainPipeline.Prepass, step: step);
-            _pipelines[first + 3] = CreatePipeline(cache, _modules[preset], preset, "prepassVertex\0"u8, "texturedPrepass\0"u8, TerrainPipeline.Prepass, step: step);
-            _pipelines[first + 4] = CreatePipeline(cache, _modules[preset], preset, "terrainVertex\0"u8, "texturedFragment\0"u8, TerrainPipeline.Shading, farField: true, step: step);
+            if (work is { IsStopped: true })
+            {
+                return default;
+            }
+
+            var preset = i / PresetPipelines;
+            into[i] = (i % PresetPipelines) switch
+            {
+                0 => CreatePipeline(cache, _modules[preset], preset, "standInVertex\0"u8, "terrainFragment\0"u8, TerrainPipeline.Shading, step: step),
+                1 => CreatePipeline(cache, _modules[preset], preset, "terrainVertex\0"u8, "texturedFragment\0"u8, TerrainPipeline.Shading, step: step),
+                2 => CreatePipeline(cache, _modules[preset], preset, "standInPrepassVertex\0"u8, "standInPrepass\0"u8, TerrainPipeline.Prepass, step: step),
+                3 => CreatePipeline(cache, _modules[preset], preset, "prepassVertex\0"u8, "texturedPrepass\0"u8, TerrainPipeline.Prepass, step: step),
+                _ => CreatePipeline(cache, _modules[preset], preset, "terrainVertex\0"u8, "texturedFragment\0"u8, TerrainPipeline.Shading, farField: true, step: step),
+            };
         }
 
-        if ((_gpu.EnabledFeatures & DeviceFeatures.FillModeNonSolid) != 0)
-        {
-            var wire = CreatePipeline(cache, _modules[0], 0, "wireVertex\0"u8, "wireFragment\0"u8, TerrainPipeline.Wire, step: step);
-            (_wire, _stepWire) = step ? (_wire, wire) : (wire, _stepWire);
-        }
+        return (_gpu.EnabledFeatures & DeviceFeatures.FillModeNonSolid) != 0
+            ? CreatePipeline(cache, _modules[0], 0, "wireVertex\0"u8, "wireFragment\0"u8, TerrainPipeline.Wire, step: step)
+            : default;
     }
 
     private void DestroyDrawPipelines()

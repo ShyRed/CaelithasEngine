@@ -25,6 +25,12 @@ namespace CaelithasEngine.Rendering.Bodies;
 /// goes beyond 125. Going from one body to another frees the one and adds the other, for which the GPU goes idle.
 /// </para>
 /// <para>
+/// It gets ready as soon as a body with a place is in the list, also while it is off: a graphics driver that hasn't seen the
+/// shaders before takes seconds. What only changing ground needs is made on a thread of its own, and no body is drawn before
+/// that (<see cref="IsReady"/>). What every terrain needs is made in that Frame, unless the renderer has drawn one before: a
+/// game without any other terrain adds its first body behind a loading Screen.
+/// </para>
+/// <para>
 /// It draws bodies whose <see cref="BodyPlace.Frames"/> are <see cref="Renderer.Frames"/>, at the start of each rendered
 /// Frame, after all other Frame Systems that run before the renderer. All members belong to the main thread.
 /// </para>
@@ -71,6 +77,11 @@ public sealed class BodyDrawing
     /// was drawn is taken away, its memory too.</summary>
     public bool IsOn { get; set; } = true;
 
+    /// <summary>Whether it can draw a body as soon as one is near. False at first, and for some seconds more after a body with a
+    /// place joined the list where the graphics driver has to compile the shaders. Wait for it before cutting to a body, or
+    /// there is no ground until then.</summary>
+    public bool IsReady { get; private set; }
+
     /// <summary>Whether it asks for the body's exact ground where the first View is and where it is going
     /// (<see cref="GroundAhead"/>), once it is lower than 1,000 km. Turn it off where the game asks itself
     /// (<see cref="BodyGround.Want"/>), such as for a player who isn't at the camera: only one of the two may.</summary>
@@ -99,10 +110,11 @@ public sealed class BodyDrawing
     [HotPath]
     internal void Advance(TimeProvider time)
     {
+        IsReady = IsReady || (HasPlacedBody() && _renderer.PrepareChangingTerrain());
         var view = _renderer.FirstView;
         var frames = _renderer.Frames;
         var eye = default(double3);
-        var body = IsOn && view is not null && frames is not null ? Find(view.Camera.Position, frames, out eye) : null;
+        var body = IsOn && IsReady && view is not null && frames is not null ? Find(view.Camera.Position, frames, out eye) : null;
         if (!ReferenceEquals(body, Body) || (body is null && Terrain is not null))
         {
             GoTo(body);
@@ -131,6 +143,19 @@ public sealed class BodyDrawing
         {
             GoToMap(terrain, map);
         }
+    }
+
+    private bool HasPlacedBody()
+    {
+        foreach (var body in _bodies)
+        {
+            if (body.Place is not null)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private Body? Find(in UniversePosition camera, ReferenceFrames frames, out double3 eye)

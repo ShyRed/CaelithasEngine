@@ -1091,17 +1091,16 @@ public sealed unsafe partial class Renderer : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         options ??= new TerrainOptions();
         options.Validate();
-        _content.Terrain ??= new TerrainDraw(
-            Gpu, _terrainShaders, _terrainCullShader, _pipelineCache.Handle, Graph.Resources[SceneTarget.Index].Format, ViewPass.DepthFormat, _content, _materials);
+        var draw = GetTerrainDraw();
         var wet = TerrainStreamer.MayBeWet(surface, options.CanChange);
         if (wet)
         {
-            _content.Terrain.AddWater(_waterShaders, _pipelineCache.Handle);
+            draw.AddWater(_waterShaders, _pipelineCache.Handle);
         }
 
         if (options.CanChange)
         {
-            _content.Terrain.AddSteps(_pipelineCache.Handle);
+            draw.AddSteps(_pipelineCache.Handle);
         }
 
         var pool = new TilePool(Gpu, options.PoolSlots, options.MaxIntegrations, surface.Radius, wet, options.CanChange);
@@ -1120,6 +1119,19 @@ public sealed unsafe partial class Renderer : IDisposable
         _content.Terrains.Add(instance);
         return instance;
     }
+
+    // Gets ready for terrains that can change: their pipelines are made on a thread of its own, as they would hold a Frame up
+    // for seconds while the driver compiles. Those every terrain needs are made here, unless one was drawn before. Returns
+    // whether all is done. Allocates nothing once it is.
+    internal bool PrepareChangingTerrain()
+    {
+        var draw = GetTerrainDraw();
+        draw.AddWater(_waterShaders, _pipelineCache.Handle);
+        return draw.PrepareSteps(_pipelineCache.Handle);
+    }
+
+    private TerrainDraw GetTerrainDraw() => _content.Terrain ??= new TerrainDraw(
+        Gpu, _terrainShaders, _terrainCullShader, _pipelineCache.Handle, Graph.Resources[SceneTarget.Index].Format, ViewPass.DepthFormat, _content, _materials);
 
     /// <summary>Stops drawing <paramref name="terrain"/>, cancels its Surface Chunks still building and frees its Tile Pool; the GPU goes idle first.</summary>
     /// <returns>Whether it was drawn.</returns>
@@ -1636,6 +1648,7 @@ public sealed unsafe partial class Renderer : IDisposable
 
         _disposed = true;
         Gpu.WaitIdle();
+        _content.Terrain?.StopSteps();
         _pipelineCache.Save();
         _screenshots.Dispose();
         _output.Dispose();
