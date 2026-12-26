@@ -17,7 +17,7 @@ internal readonly record struct CellAir(float Full, float Source, float Rate, fl
 {
     // Drier air rains only where the ground climbs: elsewhere what falls from it is gone before it lands. From there the rate
     // grows evenly, over the humidity it is given for, and up to so many times as much.
-    private const double Dry = 0.37;
+    private const double Dry = 0.38;
     private const double Middling = 0.75;
     private const double AtMost = 1.8;
 
