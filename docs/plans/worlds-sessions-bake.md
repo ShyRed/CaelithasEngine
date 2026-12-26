@@ -1,6 +1,6 @@
 # Worlds sessions: plates, Climate, drainage and erosion
 
-Status: **proposed**, W3a ([results](worlds-results-plates.md)) and W5a ([results](worlds-results-drainage.md)) done · Session briefs W3a to W5c, then W3b, of the [Worlds phase](worlds.md). Rules every session follows: [worlds-order.md](worlds-order.md#how-sessions-run).
+Status: **proposed**, W3a ([results](worlds-results-plates.md)), W4a ([results](worlds-results-climate.md)) and W5a ([results](worlds-results-drainage.md)) done · Session briefs W3a to W5c, then W3b, of the [Worlds phase](worlds.md). Rules every session follows: [worlds-order.md](worlds-order.md#how-sessions-run).
 
 Every slice here adds one stage to the Bake, headless, in `Procedural`, and inherits seven rules:
 

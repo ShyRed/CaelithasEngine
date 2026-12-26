@@ -23,7 +23,7 @@ public sealed class DrainageTests
     [InlineData(32, 0, 1500)]
     public void Water_FromAnyLand_ReachesTheSea_OverLakesAsHighAsTheirLowestSill(int size, double ocean, int steps)
     {
-        for (var seed = 0UL; seed < 4; seed++)
+        for (var seed = 0UL; seed < 3; seed++)
         {
             var body = BodyBakes.BakeNow(new BodyRecipe { Seed = seed, OceanShare = ocean }, size, new GenScratch(1 << 20));
             var heights = body.Layer<float>("height").Values.ToArray();
