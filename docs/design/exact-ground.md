@@ -1,6 +1,6 @@
 # Exact ground, region by region
 
-Status: built headless (W2d, first part); asking for it ahead of a player and drawing it come next · Packages: `CaelithasEngine.Procedural` (`BodyRegions`, `BodyGround`), `CaelithasEngine.Universe` (`IExactGround`) · Extends [planet-runtime.md](planet-runtime.md) and [coarse-ground.md](coarse-ground.md)
+Status: built headless (W2d); drawing it comes next (W2e) · Packages: `CaelithasEngine.Procedural` (`BodyRegions`, `BodyGround`), `CaelithasEngine.Universe` (`IExactGround`, `GroundAhead`) · Extends [planet-runtime.md](planet-runtime.md) and [coarse-ground.md](coarse-ground.md)
 
 Exact ground is what a generated body may be stood on, built on and saved with. It is made a Bake Region at a time from the coarse map, where somebody needs it ([ADR 0032](../adr/0032-fine-ground-is-made-region-by-region.md)).
 
@@ -25,6 +25,16 @@ A solve that fails must not leave somebody waiting for ever, and must not make t
 - **A later stage fails or gives a height that isn't finite:** that whole solve is `region-height`'s plain ground, and the log says so whenever that solve is made. Read back from the cache, it is silent.
 - **That is the same on every machine only if the failure is.** A stage may read nothing but its inputs, so it fails for the same regions everywhere, and a stage that fails on one machine alone is a fault to fix, as a wrong height would be. Running out of memory is not such a failure: it is never answered with plain ground, only with `Failed`, until the game forgets that ground and asks anew.
 - **`region-height` itself fails:** the Nodes that need that solve are `Failed`, and the log says why. Nobody waits for them; the others are not touched. The same holds when a coarse map can't be laid out or solves can't be mixed.
+
+## Asking in time
+
+`GroundAhead` is somebody who needs ground: a player, a Zone that simulates, or a landing place once it is chosen, which stands still. It turns a position and a velocity into the Nodes to ask for.
+
+- **First the near reach,** 2 km around them [A], in small Nodes, so that a border farther off asks for nothing urgent. A landing in the middle of a region needs one solve, near an edge two, at a corner up to four.
+- **Then what comes:** all ground within an eighth of a region's side, 16 fine rows, of the way they make in 20 s. On an Earth-size body that is 156 km, and twice that in low orbit. As a region needs its neighbour's solve from 16 rows before the edge, that solve is asked for some 310 to 390 km before the edge: over two hours in a glider, 40 to 50 s in low orbit [calc]. The way counts at most one region's side, so a fast ship doesn't ask for half the body.
+- **The priority is the time until somebody could be there,** so several people's Nodes compare.
+- **Placed means the near reach is exact** ([Readiness](progressive-content.md)). It comes late when solves are slow, never too early, and nothing in the game waits for it. `StateIn` tells `Failed` from not yet.
+- **The game decides who asks.** Somebody far too high to land needs no exact ground; the terrain draws coarse ground there.
 
 ## Order, cache and memory
 

@@ -24,7 +24,7 @@ public readonly record struct GroundWant(NodeId Node, float Priority);
 /// with or be saved on.</summary>
 /// <remarks>
 /// Ground is made a part of the body at a time, where someone goes. A Node is exact or it isn't, never a mixture, and what
-/// was once exact keeps its bits whatever is made later. Both members may be called from any thread at once and allocate
+/// was once exact keeps its bits whatever is made later. All members may be called from any thread at once and allocate
 /// nothing. Implemented by <c>BodyGround</c> in <c>CaelithasEngine.Procedural</c>.
 /// </remarks>
 /// <example>
@@ -35,6 +35,9 @@ public readonly record struct GroundWant(NodeId Node, float Priority);
 /// </example>
 public interface IExactGround
 {
+    /// <summary>The body's radius, in metres.</summary>
+    double Radius { get; }
+
     /// <summary>The level of the largest Nodes that can be exact. Larger ones never are.</summary>
     int CoarsestLevel { get; }
 
