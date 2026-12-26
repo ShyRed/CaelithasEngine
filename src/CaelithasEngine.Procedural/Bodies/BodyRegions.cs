@@ -41,7 +41,7 @@ public sealed partial class BodyRegions : IDisposable
     /// <summary>The version of everything about exact ground that no stage holds: coarse ground under the changes, how
     /// regions are cut and how they are mixed. A server and its clients must have the same.</summary>
     /// <remarks>Bump it with any change to those: it is in every solve's key, and every saved place depends on it.</remarks>
-    public const int Version = 2;
+    public const int Version = 3;
 
     // Between a body's Bake and placements: a landing goes before another body's map, whatever priorities a game gives.
     private const GenerationBand Band = (GenerationBand)180;

@@ -1,6 +1,6 @@
 # Worlds sessions: plates, Climate, drainage and erosion
 
-Status: **proposed**, W3a ([results](worlds-results-plates.md)), W4a ([results](worlds-results-climate.md)), W4b ([results](worlds-results-rain.md)) and W5a ([results](worlds-results-drainage.md)) done · Session briefs W3a to W5c, then W3b, of the [Worlds phase](worlds.md). Rules every session follows: [worlds-order.md](worlds-order.md#how-sessions-run).
+Status: **proposed**, W3a ([results](worlds-results-plates.md)), W4a ([results](worlds-results-climate.md)), W4b ([results](worlds-results-rain.md)), W5a ([results](worlds-results-drainage.md)) and W5b ([results](worlds-results-erosion.md)) done · Session briefs W3a to W5c, then W3b, of the [Worlds phase](worlds.md). Rules every session follows: [worlds-order.md](worlds-order.md#how-sessions-run).
 
 Every slice here adds one stage to the Bake, headless, in `Procedural`, and inherits seven rules:
 
@@ -70,6 +70,7 @@ Order: height, Climate from the uneroded height, erosion, Biomes ([planet-climat
 ### W5c. Erosion of a region, fine
 
 - **Goal:** the ground where someone lands has the ridges and side valleys the coarse map is too coarse for.
+- **From W5b:** start from layer `goal`, not from `height`, which is worn already; balance push and cutting as `Erosion` does, which needs no number of steps in years and lets no dry peak grow; cut no fine cell below the sea and leave those beside it alone, so the shore stays one line; rivers carry the finished ground's `runoff`.
 - **Scope:** the same erosion on a region's grid, with the rules for an edge, and for a large river's course, that W0b settled; the water entering from outside comes from the coarse map; lakes that span regions keep the coarse map's level; W2d's chain gets the stage after its simple one, which stays as the ground a failed solve falls back to; the stage states the most it changes heights, at all and between cells up to four apart (`ChangeLimit`), is held to it, and the Level Error adds that. Exact ground is coarse ground and that change ([exact-ground.md](../design/exact-ground.md#how-a-region-is-made)): measure slopes, hollows and shores on the Surface, not on the solve's cells. **Land stays land and sea stays sea,** or the coast jumps when a region arrives: a tenth of it by over 35 pixels at `orbit` with a stand-in that let low land sink, by over 4 with one that didn't ([results](worlds-results-runtime.md#w2e-fine-ground-replaces-coarse-drawn)). Docs: `planet-bake.md`, `planet-runtime.md`.
 - **Research first:** how to hold back peaks in very dry mountains, which rise up to 7.7 km too high in W0b, without flattening wet ground ([#386](https://github.com/ShyRed/CaelithasEngine/issues/386)); what closes or drains the hollows that mixing makes ([#387](https://github.com/ShyRed/CaelithasEngine/issues/387)). On Earth the most is 2.7 km, and 0.014% of cells pass 1.4 km; measure [as there](../research/real-land.md#peaks-above-the-coarse-map-386), not as W0b did.
 - **Measure edges as W0b did:** contrast, roughness by row and the step across, against a control with shifted regions, each with a fault it must catch ([results](worlds-results-regions.md#edges)).

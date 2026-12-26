@@ -37,8 +37,8 @@ internal readonly record struct HeightParameters(
 /// lies <see cref="Clear"/> below the lowest ground or above the highest.
 /// </para>
 /// <para>
-/// Height without uplift is the ground as it would be without mountains: a later stage that raises the belts itself, such as
-/// erosion, starts from the difference. All lengths are shares of the radius, so heights depend on the radius only where a
+/// Height without uplift is the ground as it would be without mountains: erosion takes the land's own level from it. All
+/// lengths are shares of the radius, so heights depend on the radius only where a
 /// small body couldn't bear them.
 /// </para>
 /// </remarks>
@@ -78,12 +78,17 @@ internal sealed class HeightStage : BodyStage<HeightParameters>
     protected override HeightParameters Read(BodyInput body)
     {
         var tectonics = body.Recipe.Tectonics;
-
-        // No height reaches this, and it must stay below half the radius.
-        var most = tectonics.Style == TectonicStyle.Plates ? 9_000 + (9_000 * tectonics.Strength) : 16_000;
         return new(
-            body.Recipe.Seed, PlateParameters.Of(body), body.Nature.OceanShare, tectonics.Strength, tectonics.ShelfWidth, tectonics.CoastRaggedness,
-            Math.Min(1, 0.45 * body.Recipe.Radius / most));
+            body.Recipe.Seed, PlateParameters.Of(body), body.Nature.OceanShare, tectonics.Strength, tectonics.ShelfWidth, tectonics.CoastRaggedness, ScaleOf(body));
+    }
+
+    /// <summary>What heights are multiplied by on this body: below 1 where a small one couldn't bear them.</summary>
+    internal static double ScaleOf(BodyInput body)
+    {
+        // No height reaches this, and it must stay below half the radius.
+        var tectonics = body.Recipe.Tectonics;
+        var most = tectonics.Style == TectonicStyle.Plates ? 9_000 + (9_000 * tectonics.Strength) : 16_000;
+        return Math.Min(1, 0.45 * body.Recipe.Radius / most);
     }
 
     protected override BodyMap Run(HeightParameters parameters, BodyStageInput input, GenContext context)

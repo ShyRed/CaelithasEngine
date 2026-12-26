@@ -74,7 +74,7 @@ public sealed class BodyBakes : IDisposable
     }
 
     /// <summary>Every stage of the Bake, in order.</summary>
-    internal static BodyStage[] DefaultStages() => [new PlateStage(), new HeightStage(), new ClimateStage(), new RainStage(), new DrainageStage()];
+    internal static BodyStage[] DefaultStages() => [new PlateStage(), new HeightStage(), new ClimateStage(), new ErosionStage(), new RainStage(), new DrainageStage()];
 
     /// <summary>Makes one map of a body on the calling thread, for a tool or a test: the same bits as in the background.</summary>
     internal static BodyMap BakeNow(in BodyRecipe recipe, int size, GenScratch scratch)

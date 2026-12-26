@@ -12,7 +12,7 @@ How a rocky body gets its continents, mountains, craters, rivers, lakes and Biom
 | --- | --- | --- |
 | Scope | Earthlike bodies first, from any Seed and done properly. Data shapes are general (Surface Class table, `LiquidKind`, Weather Kinds). Alien presets come later, each with its own Reference Set | A bad Earth teaches nothing about Mars |
 | Two kinds of work | A **Stamp** is smaller than a Body Map cell and is pure per Node, with no Bake. The **Bake** runs when a body is approached, in tiers, and is cached | Small things need no map; big things need drainage to see them ([planet-landforms.md](../research/planet-landforms.md) section 10) |
-| Order | Plates and large Stamps, then annual Climate, then drainage with stream-power erosion, then Biomes | Erosion needs rain; Biomes need temperature from Climate, not from latitude |
+| Order | Plates and large Stamps, then temperatures, erosion, rain, drainage, then Biomes | Rain follows the slopes erosion leaves; what erosion needs of it, it works out coarsely by itself. Biomes need temperature from Climate, not from latitude |
 | No thermal erosion | Dropped on the Body Map | A cell is about 10 km, so talus relaxation changes nothing visible ([erosion-and-hydrology.md](../research/erosion-and-hydrology.md) section 1) |
 | Body Map | A coarse map of the whole body at 256² per face, then finer **Bake Regions** (about 1024² density) where someone goes, mixed where they meet. *Decided in [ADR 0032](../adr/0032-fine-ground-is-made-region-by-region.md). The first design had one global 1024² map* | A global fine map costs a long wait and far too much memory for hundreds of bodies |
 | Rivers | A vector River Network on top of the map, read through one pure `RiverField` | Rivers narrower than a cell cannot live in the map |
@@ -25,8 +25,10 @@ How a rocky body gets its continents, mountains, craters, rivers, lakes and Biom
 ```mermaid
 flowchart LR
     R[Recipe and Seed] --> P[Plates and large Stamps]
-    P --> C[Annual Climate]
-    C --> D[Drainage and erosion]
+    P --> C[Temperatures]
+    C --> E[Erosion]
+    E --> W[Rain]
+    W --> D[Drainage]
     D --> B[Biomes and Surface Classes]
     D --> N[River Network and lakes]
     B --> M[(Body Map in the Asset Cache)]
@@ -54,6 +56,7 @@ Each pass reads a layer's own hashed seed (`hash(seed, layer name)`), so changin
 | --- | --- | --- |
 | Height | 6 × 256² for the whole body (cells about 39 km on an Earth-size body); regions at about 10 km or finer | Metres above the sea |
 | Drainage | As height | Where water goes, the area above, lake ids ([planet-drainage.md](planet-drainage.md#stage-and-layers)) |
+| Goal and hardness | As height | Where the ground would stand without rivers, and how well rock withstands them ([planet-drainage.md](planet-drainage.md#erosion)) |
 | Plates and uplift | 6 × 256² | The plate of each cell, and what belts raised ([planet-plates.md](planet-plates.md#stages-and-layers)) |
 | Climate | 6 × 256² | Yearly mean of temperature and its yearly wave, rain and runoff (built), then storm statistics ([climate-and-weather.md](climate-and-weather.md)) |
 | Biome | As height | Biome and Surface Class id |
@@ -112,12 +115,11 @@ Bars [A] on a laptop RTX 3070 (115 W), with the threads play has ([what a player
 | Busy, the Bake keeps its threads | 4.90 s | **Not met** |
 | Busy, the Bake gives way ([W2b](../plans/worlds-results-runtime.md#w2b-the-bake-during-play)) | 11.6 s | Met |
 
-- **The 5 s bar is met only while the rest of the pool is idle;** otherwise play comes first. All of it is without the River Network, lake levels, Biomes and Stamps. With 70% sea a Bake takes under 2 s.
-- **Steps: 50 at 64², then 100 at 256², of 1 Myr each.** The 256² map starts from the 64² heights and moisture. With 70% sea, 0.3% of the runoff (0.8% on the worst Seed) then still reaches the sea at another cell than after 400 steps; without a sea, 0.8% of the cells of rivers of 100 m and more still drain elsewhere. The start fixes the map: without the 64² one about half the water reaches another cell of the coast, so it can't change later.
-- **Levers when it gets too slow:** 50 steps at 256² (3.14 s at worst, no sea), then 128² a face (about 1 s). Cooking is not one.
-- **Hollows kept through erosion** cost up to four times as much. W5b decides what happens to them.
+- **The spike stood in for stages that exist now.** What a Bake takes with them, up to erosion and rain, on the main machine in the running, settled game: **1.3 to 1.9 s** with 70% sea and **2.6 to 3.4 s** with 2% sea, the slowest kind ([W5b](../plans/worlds-results-erosion.md#time)). The laptop, which decides, hasn't measured it. The River Network, lake levels, Biomes and Stamps are still missing.
+- **Beside a busy pool play comes first,** and the 5 s bar doesn't hold.
+- **Erosion takes 30 rounds** on either map, each from its own ground, without a number of years ([how](planet-drainage.md#erosion)). Their rivers differ: large ones lie some 15 to 30 km apart.
+- **Levers when it gets too slow:** 20 rounds of erosion, coarser rain for tiny seas, then 128² a face. Cooking is not one.
 - **The whole body at 1024²** takes 25 s at 4 threads with 70% sea, so it can't replace the regions.
-- **Shape tier:** 64² with its 50 steps takes 0.06 s at 4 threads with 70% sea, 0.13 s without a sea.
 - **A landing's erosion** takes 1.53 s in the middle of a region and 1.87 s at a corner, on 4 threads beside a busy synthetic load ([W0b](../plans/worlds-results-regions.md#what-a-landing-needs)).
 
 ## Authoring
@@ -140,7 +142,6 @@ Bars [A] on a laptop RTX 3070 (115 W), with the threads play has ([what a player
 
 ## Open questions
 
-- How steep should ground be at 10 km cells? W5b's Reference Set decides, and hardness with it ([#389](https://github.com/ShyRed/CaelithasEngine/issues/389)).
 - How many Stamp classes can `Bounds` carry before selection (about 5,000 `Bounds` per Frame) goes over budget?
 - Do glacial valleys and coastal shelves need their own pass, or do parametric terms near the snow line and sea level do?
 
