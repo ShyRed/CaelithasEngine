@@ -1,6 +1,7 @@
 using Brutal.Numerics;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Procedural.Bodies;
+using CaelithasEngine.Procedural.Climate;
 using CaelithasEngine.Procedural.Noise;
 using CaelithasEngine.Procedural.Terrain;
 using CaelithasEngine.Universe.Surfaces;
@@ -97,16 +98,18 @@ public sealed class CoarseSurfaceTests
         Assert.InRange(slopes[3_600], 0, steepest);
     }
 
-    // A share of the sea at either end is a promise, and the noise must not break it. Heights stay below half the radius, as
+    // A share of the sea at either end is a promise, and the noise must not break it; so is a sea that the body's orbit
+    // boils away. Heights stay below half the radius, as
     // a Surface needs, also where mountains are as high as a Recipe allows on the smallest body.
     [Theory]
     [InlineData(1.0, 6_371_000)]
     [InlineData(1.0, BodyRecipe.MinRadius)]
     [InlineData(0.0, BodyRecipe.MinRadius)]
     [InlineData(0.0, BodyRecipe.MaxRadius)]
-    public void Ground_AtTheEndsOfTheRecipe_IsAllSeaOrHasNone_AndStaysBelowHalfTheRadius(double ocean, double radius)
+    [InlineData(null, 6_371_000)]
+    public void Ground_AtTheEndsOfTheRecipe_IsAllSeaOrHasNone_AndStaysBelowHalfTheRadius(double? ocean, double radius)
     {
-        var recipe = new BodyRecipe { Seed = 3, Radius = radius, OceanShare = ocean, Tectonics = new() { Strength = 3 } };
+        var recipe = new BodyRecipe { Seed = 3, Radius = radius, OceanShare = ocean, Orbit = ocean is null ? new BodyOrbit { Light = 5_000 } : null, Tectonics = new() { Strength = 3 } };
 
         // The Bake leaves an all-ocean body deep water everywhere, which noise hardly ever fills. Later stages may not, so
         // this sea is shallow and rugged.
@@ -121,8 +124,8 @@ public sealed class CoarseSurfaceTests
         for (var n = 0; n < 6_000; n++)
         {
             var place = n < 2_000 ? Direction(random) : Unit(map.Grid.Direction(highest[n % highest.Length]) + (Direction(random) * (random.NextDouble() * 0.03)));
-            var wet = surface.SampleLiquid(place).DepthAt(surface.Sample(place).Height) > 0;
-            Assert.Equal(ocean > 0, wet);
+            var liquid = surface.SampleLiquid(place);
+            Assert.Equal((ocean > 0, ocean > 0), (liquid.Kind is not null, liquid.DepthAt(surface.Sample(place).Height) > 0));
         }
 
         Assert.InRange(surface.Relief.Min, -radius / 2, radius / 2);

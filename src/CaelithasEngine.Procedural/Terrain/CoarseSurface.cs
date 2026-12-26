@@ -1,6 +1,7 @@
 using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Procedural.Bodies;
+using CaelithasEngine.Procedural.Climate;
 using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasEngine.Procedural.Terrain;
@@ -19,9 +20,10 @@ namespace CaelithasEngine.Procedural.Terrain;
 /// refuses it. It is Visual Output (ADR 0029), though it holds heights, because nothing may decide by them.
 /// </para>
 /// <para>
-/// The sea stands at 0 where the body has one: everywhere for any <see cref="BodyRecipe.OceanShare"/> above 0. The same
-/// Recipe and map give the same bits on every machine. Making one takes some tens of milliseconds for the coarse map, so do it on a
-/// worker where a Frame counts. Immutable: every member may run on any thread at once, and none allocates.
+/// The sea stands at 0 where the body has one: everywhere for any share of ocean above 0, whether
+/// <see cref="BodyRecipe.OceanShare"/> sets it or the orbit gives it. The same Recipe and map give the same bits on every
+/// machine. Making one takes some tens of milliseconds for the coarse map, so do it on a worker where a Frame counts.
+/// Immutable: every member may run on any thread at once, and none allocates.
 /// </para>
 /// </remarks>
 /// <example>
@@ -46,9 +48,9 @@ public sealed class CoarseSurface : ISurface
     /// <exception cref="ArgumentException">The map is a part of a body, is smaller or has no layer <c>height</c>.</exception>
     public CoarseSurface(in BodyRecipe recipe, BodyMap map)
     {
-        recipe.Check(nameof(recipe));
+        recipe.ThrowIfOutOfRange(nameof(recipe));
         _ground = new MapGround(recipe, map);
-        _sea = recipe.OceanShare is 0 ? LiquidSample.None : new LiquidSample(LiquidKind.Water, 0);
+        _sea = BodyNature.Of(recipe).OceanShare is 0 ? LiquidSample.None : new LiquidSample(LiquidKind.Water, 0);
         Radius = recipe.Radius;
     }
 
