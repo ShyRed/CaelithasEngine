@@ -97,6 +97,7 @@ Weak spots:
 
 - Rows of short rivers on some steep coasts.
 - **Mountains lose height and snow.** The highest percent of land starts at 2.6 to 4.5 km, before at 3.6 to 4.7 km and on Earth at 4.6 km; in very wet ranges whole highlands fall below the height at which the sample draws snow. Letting the crust rise more brought 7 to 12% back, but then rivers settled half as well and dry bodies kept more hollows.
+- **Snow can end along a straight line,** some 35 km long, seen from 200 km up (Seeds 379137 and 338112). It is the border between two rows of the map's 39 km cells: where they differ by 1.7 to 2.6 km the ground is steepest just there, and passes the 2,200 to 2,600 m from which the sample draws snow. Finer ground breaks it up (W5c).
 - Belts at the sea keep a steep front, as cells beside the sea stay.
 - The plates' deep holes inside continents stay as they are.
 - From `orbit` mountains still look flat until finer ground or shadows come ([#374](https://github.com/ShyRed/CaelithasEngine/issues/374)).
