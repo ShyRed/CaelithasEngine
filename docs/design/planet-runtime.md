@@ -87,7 +87,7 @@ Proposed, not tried; W2e builds and judges it ([#388](https://github.com/ShyRed/
 
 ## Many bodies
 
-Estimates [calc], from about 20 bytes a cell and 122 bytes a river segment ([erosion-and-hydrology.md](../research/erosion-and-hydrology.md)), before any compression. The coarse map's rivers come from [W0a's count](../plans/worlds-results-bake.md#river-cells); [W2a](../plans/worlds-results-runtime.md#sizes) measured one layer; W2g replaces the rest. **The first built layers take more than estimated:** plates, heights, Climate's temperatures and drainage are 30 bytes a cell, 12 MB for the coarse map, before rain and Biomes. W2g decides which a game keeps: `uplift` and `drained` serve only the Bake.
+Estimates [calc], from about 20 bytes a cell and 122 bytes a river segment ([erosion-and-hydrology.md](../research/erosion-and-hydrology.md)), before any compression. The coarse map's rivers come from [W0a's count](../plans/worlds-results-bake.md#river-cells); [W2a](../plans/worlds-results-runtime.md#sizes) measured one layer; W2g replaces the rest. **The first built layers take more than estimated:** plates, heights, Climate and drainage are 38 bytes a cell, 15 MB for the coarse map, before Biomes. W2g decides which a game keeps: `uplift` and `drained` serve only the Bake.
 
 | | Shape | Coarse map | One region | Player on a body: coarse map and 9 regions | Every region of a body |
 | --- | --- | --- | --- | --- | --- |

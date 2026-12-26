@@ -1,6 +1,6 @@
 # Climate and weather
 
-Status: temperature and seasons built (W4a, [results](../plans/worlds-results-climate.md)), the rest designed. The Worlds phase builds Climate; M4 builds the weather core and wind; a later Weather look phase builds the drawing ([roadmap.md](roadmap.md)) · Package: `CaelithasEngine.Procedural` (folders `Climate` and `Weather`, headless, runs on the Dedicated Server), with seams in `Universe`
+Status: temperature and seasons (W4a, [results](../plans/worlds-results-climate.md)), wind and rain (W4b, [results](../plans/worlds-results-rain.md)) built, the rest designed. The Worlds phase builds Climate; M4 builds the weather core and wind; a later Weather look phase builds the drawing ([roadmap.md](roadmap.md)) · Package: `CaelithasEngine.Procedural` (folders `Climate` and `Weather`, headless, runs on the Dedicated Server), with seams in `Universe`
 
 **Climate** is a body's long-run weather, computed once in the Bake. **Weather** is what happens on top of it at a moment, a pure function of Seed, position and Universe Time ([ADR 0030](../adr/0030-weather-is-a-pure-function-of-time.md)). The Bake pipeline is in [planet-bake.md](planet-bake.md); drawing is in [atmosphere-and-sky.md](atmosphere-and-sky.md). Particles are in [particles.md](particles.md).
 
@@ -8,7 +8,7 @@ Status: temperature and seasons built (W4a, [results](../plans/worlds-results-cl
 
 | Topic | Decision | Why |
 | --- | --- | --- |
-| Climate | Zonal seasonal energy-balance model, a rule table and wind-advected moisture on a 256² grid per cube face | Cheap: at 256² the balance takes about 10 ms and the moisture 0.2 to 0.35 s on 4 threads ([W0a](../plans/worlds-results-bake.md#time-per-stage)), and enough for biomes and storm statistics ([planet-climate.md](../research/planet-climate.md)) |
+| Climate | Zonal seasonal energy-balance model, winds by rule and wind-advected moisture on a 256² grid per cube face | Cheap: at 256² temperatures take 24 ms and rain 0.4 s on 4 threads, and enough for biomes and storm statistics ([planet-climate.md](../research/planet-climate.md)) |
 | Seasons | A pure function of time: one wave a year. A second for high tilt or eccentricity was dropped in W4a: a check reports such bodies instead | No per-season Bake, and two layers less for bodies few games have |
 | Weather | Closed-form Weather Systems on a seeded lattice, reading a statistics map. No Markov chains | Bounded cost at any time; a save at day 9000 costs the same ([procedural-weather.md](../research/procedural-weather.md)) |
 | Gameplay fields | Wind, temperature, precipitation kind and rate, lightning, fog visibility, wetness, snow depth | Gameplay and the Authority read them; Gameplay Output (ADR 0029) |
@@ -20,12 +20,12 @@ Status: temperature and seasons built (W4a, [results](../plans/worlds-results-cl
 
 ## Climate
 
-- **Annual Bake pass.** The Bake runs the model once for the year and stores per cell: mean and yearly wave of temperature, then precipitation, wind and storm statistics. These fields set Biomes and Weather, so they are Gameplay Output with golden hashes.
+- **Annual Bake pass.** The Bake runs the model once for the year and stores per cell: mean and yearly wave of temperature, rain and runoff (built), then storm statistics. These fields set Biomes and Weather, so they are Gameplay Output with golden hashes.
 - **Temperature** (built): see [below](#temperature-and-seasons).
-- **Moisture.** Prevailing wind from a rule table (circulation cells by spin and pressure) advects moisture over the 256² grid. Hills lift it (orographic uplift). The result is corrected for height at full resolution.
+- **Wind and rain** (built): see [below](#wind-and-rain).
 - **Time of day** is a separate cheap term from Rails.
 - **Statistics map.** Weather reads storm-track bands, system frequency, wet-day odds and convective potential. Biomes read temperature and precipitation, not latitude.
-- **Not in v1.** No ocean currents, no monsoon. Tidally locked bodies fit the table shape but are not built.
+- **Not in v1.** No ocean currents, no monsoon, no flow from day to night on tidally locked bodies.
 
 ## Temperature and seasons
 
@@ -48,6 +48,26 @@ Built in `CaelithasEngine.Procedural.Climate`; formulas and constants are in the
 
 **Limits.** By latitude and distance to the sea only: no currents, no monsoon, no cold east coasts. No clouds that answer to the climate, and no runaway greenhouse: a body with too much light is just hot. Bodies that keep one face to their star, or turn less than ten times a year, tilt beyond 60° or have an eccentricity over 0.3 get temperatures, and `BodyRecipe.Check` calls them `Unmet`. Most rocky bodies of red dwarfs keep one face to them, and red dwarfs are the most common stars.
 
+## Wind and rain
+
+| Part | What it does |
+| --- | --- |
+| `Winds` | Prevailing wind near the ground, eight times a year; rebuilt from the map in some ms, so it is not a layer |
+| `SphereWaves` | The seas' outline as smooth waves over the sphere, which the highs follow |
+| `AirMoisture` | Carries water with the wind until what rises over each cell is what falls or leaves |
+| `RainStage`, `body-rain` | Layers `rain` and `runoff`, metres of water a year of 365.25 days |
+| `BodyClimate` | The reader: `RainAt`, `RunoffAt`, and `EvaporationAt`, what a lake or wet ground loses in a year, for dry basins (W5g) |
+
+- **Belts.** Easterlies, westerlies and polar easterlies by the distance from where the trades meet, which follows the warmest latitude. Their number goes with the root of spin × radius over the root of gravity: 3 to a pole on Earth, 1 to 7 elsewhere, blended in between.
+- **Highs over the sea, lows over land.** Belts alone make every coast on one latitude alike. The flow round the highs brings warm wet air to east coasts and dry air to west coasts near 30°. It follows spherical harmonics of the seas' outline up to degree 12, which know nothing of the cube; means of neighbouring cells bent the wind along the faces' edges.
+- **Water in the air.** The sea fills it, land gives back what it can (Turc and Pike, from the degrees above freezing after Holdridge), and it rains the more the wetter the air is. Cold and high air holds less, so slopes that face the wind are wet and what lies behind is dry. It sees the ground as means over 80 km, not over cells: a small body has Earth's heights on far shorter slopes. Rising belts and flow towards a pole rain more, sinking ones less.
+- **No order of cells.** The plan had a fixed sweep with a rule for the faces' edges. Instead every round reads only the last round's values, and coarser maps settle what would take many rounds (multigrid). So there is no edge rule that could show. It goes on until what rises and what falls agree within 0.1%: 5 to 8 rounds a season on a body like Earth, up to 40 on odd ones. Mixing also crosses the cells' corners: with four sides alone it is a third too weak in one direction near the cube's corners.
+- **The light on the sea sets a limit:** it could lift 3.1 m a year on Earth, where 1.3 rise. Without it a hot sea, or a puddle under dry air, would water a whole body.
+- **`Rainfall` is met exactly.** Up to twice what the sea gives by itself the pattern stays the sea's. More than that, and any rain without a sea, falls as if all ground were wet, or a small sea's few coasts would drown. The report calls rain without a sea, or more than the light could lift from all of the body, `BrokenByPin`; without air none falls, and that is `Unmet`.
+- **`runoff` counts every cell as land,** the sea's too: erosion moves coasts. On frozen ground all snow is runoff. After erosion the ground is lower and the layers are those of before; W5b decides whether that matters.
+
+**Limits.** No monsoon, so a coast like India's gets a third of its rain and Arabia's too much; no currents. Over a sea without land rain depends on the latitude alone. Bodies that keep one face to their star get one belt with trades to the warmest latitude, not a wind from night to day; `ClimateModel` is `Unmet` for them already.
+
 ## Weather Systems and Weather Kinds
 
 - A **Weather Kind** is an entry in the body's list: how a kind of system spawns, moves, grows and fades. Earthlike has fronts and lows, and convective cells. Cyclones, dust storms and ash are later entries through the same hook.
@@ -58,7 +78,7 @@ Built in `CaelithasEngine.Procedural.Climate`; formulas and constants are in the
 
 ## Wind
 
-- **Layers.** Climate's prevailing table, plus Weather Systems, plus terrain effects, plus turbulence (a cheap spectral sum), scaled by height with a roughness profile.
+- **Layers.** Climate's prevailing wind (`Winds`), plus Weather Systems, plus terrain effects, plus turbulence (a cheap spectral sum), scaled by height with a roughness profile.
 - **Gameplay wind** is `IAtmosphere.Wind`: exact, `DetMath`, read by the glider's thermals, boats, projectiles and audio. Particles read only the GPU wind map ([particles.md](particles.md)).
 - **GPU wind map** is derived from it each frame near the camera and is Visual Output. Foliage ([foliage.md](foliage.md)), clouds and particles read it. `Renderer.Wind` stays only as an override for tests and fixed scenes.
 - **Water** receives smoothed wind, fetch and storm age from the same Weather Systems ([water.md](water.md)). Swell comes from the storm list.

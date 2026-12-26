@@ -36,6 +36,7 @@ Where water goes on a generated body, and what it leaves. Part of the [Bake](pla
 
 ## For erosion (W5b)
 
+- **Layer `runoff`** (`body-rain`, W4b) is in metres of water a year, for every cell as if it were land. Times `BodyGrid.Area` it is what `Accumulate` takes; it may be 0. On frozen ground it counts all snow, which there is ice and no river: W5b decides what that erodes.
 - `Drainage` is made once and used in every step; its tables and memory stay. `FindOutlets` once, then `Route` and `Accumulate` with the runoff of each cell.
 - An outlet's water stays where `FindOutlets` saw it: 0 at sea, the lowest ground on a body without one. Erosion must not move that cell.
 - The base level at sea is 0, and a cell's step reads its receiver's `Water`, not its ground: inside a lake the ground may be higher.

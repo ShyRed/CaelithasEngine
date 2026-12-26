@@ -61,6 +61,14 @@ public readonly record struct BodyRecipe : IRecipe
     /// <summary>How far summer and winter lie apart, 0 to 3 times what the body has by itself: 0 for no seasons.</summary>
     public double SeasonSwing { get; init; } = 1;
 
+    /// <summary>The mean rain over the whole body and the year, sea and land, in metres of water a year of 365.25 days, 0 to 5:
+    /// Earth has about 1. Null for what sea, warmth and light give. On a body without a sea, this alone brings rain; without
+    /// air nothing does.</summary>
+    public double? Rainfall { get; init; }
+
+    /// <summary>Times the rain the body has otherwise, 0 to 3: 0 for none.</summary>
+    public double RainFactor { get; init; } = 1;
+
     /// <summary>The body's plates.</summary>
     public Tectonics Tectonics { get; init; } = new();
 
@@ -77,6 +85,8 @@ public readonly record struct BodyRecipe : IRecipe
         writer.Write(MeanTemperature);
         writer.Write(TemperatureContrast);
         writer.Write(SeasonSwing);
+        writer.Write(Rainfall);
+        writer.Write(RainFactor);
         Tectonics.Write(ref writer);
     }
 
@@ -134,6 +144,8 @@ public readonly record struct BodyRecipe : IRecipe
         CheckRange(name, nameof(OceanShare), OceanShare ?? 0, 1);
         CheckRange(name, nameof(TemperatureContrast), TemperatureContrast, 3);
         CheckRange(name, nameof(SeasonSwing), SeasonSwing, 3);
+        CheckRange(name, nameof(Rainfall), Rainfall ?? 0, 5);
+        CheckRange(name, nameof(RainFactor), RainFactor, 3);
         Tectonics.Check(name);
     }
 
