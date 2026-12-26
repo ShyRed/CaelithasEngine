@@ -2,6 +2,7 @@ using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Procedural.Scatter;
+using CaelithasEngine.Rendering.Views;
 using CaelithasEngine.Universe.Surfaces;
 using Microsoft.Extensions.Logging;
 
@@ -115,6 +116,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     private readonly SlotStep[] _slotStep;
     private readonly NodeBounds[] _slotAfter;
     private readonly float[] _slotMoves;
+    private readonly int[] _slotMoved;
     private readonly int[] _slotChanges;
     private readonly int[] _leaving;
     private int _leavingCount;
@@ -125,6 +127,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     // The fade once every Node in use holds both grounds: how far it is, 0 to 1, and the clock's last reading.
     private FadingGround? _fading;
     private double _faded;
+    private int _rested;
     private double _lastClock;
     private int _again;
 
@@ -176,6 +179,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         _slotAfter = new NodeBounds[options.CanChange ? slots : 0];
         _slotMoves = new float[options.CanChange ? slots : 0];
         _slotChanges = new int[slots];
+        _slotMoved = new int[slots];
         _leaving = new int[options.MaxIntegrations];
         _free = new int[slots];
         for (var i = slots - 1; i >= 0; i--)
@@ -262,7 +266,8 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         LetGoOfOld();
         _step = null;
         _fading = null;
-        (_faded, ToCome, ToComeBefore) = (0, 0, 0);
+        var isDrawn = ToCome == 0;
+        (_faded, _rested, ToCome, ToComeBefore) = (0, 0, 0, 0);
         _surface = _judged = step.After;
         _selector.Weight = 0;
         _scheduler.Follow(_surface);
@@ -274,7 +279,16 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
             if (was == SlotStep.New)
             {
                 _slotBounds[slot] = _slotAfter[slot];
-                _slotChanges[slot]++;
+                if (isDrawn)
+                {
+                    // Its shadows are there already.
+                    _slotMoved[slot] = Moves(slot, 1);
+                }
+                else
+                {
+                    _slotChanges[slot]++;
+                }
+
                 if (_slotLiquid.Length > 0 && !_slotLiquid[slot].WetAfter)
                 {
                     _slotLiquid[slot] = default;
@@ -327,8 +341,14 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
 
         if (ToCome == 0)
         {
-            // The last Frame drew the ground after the step, still with the way it came as its motion.
-            EndStep();
+            // The ground is as it is after the step, but its last move's motion has only just been drawn, and the cascades,
+            // redrawn one a Frame, still hold it a little back: only Nodes with both grounds can be looked up there.
+            ToComeBefore = 0;
+            if (++_rested >= ShadowSettings.MaxCascades)
+            {
+                EndStep();
+            }
+
             return;
         }
 
@@ -362,9 +382,15 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     }
 
     private int ChangesOf(int slot) =>
-        (_slotChanges[slot] << 16) ^ (_fading is { } fading && _slotStep[slot] == SlotStep.New ? (int)(_slotMoves[slot] * fading.Weight / ShadowMove) : 0);
+        (_slotChanges[slot] << 16) ^ (_fading is { } fading && _slotStep[slot] == SlotStep.New ? Moves(slot, fading.Weight) : _slotMoved[slot]);
+
+    // How often a slot's cached shadow was drawn again on its way so far.
+    private int Moves(int slot, double weight) => (int)(_slotMoves[slot] * weight / ShadowMove);
 
     public bool IsChanging => _step is not null;
+
+    // Whether the step's ground is on its way, or just there with its shadows still following.
+    public bool IsFading => _fading is not null;
 
     // Nodes built again since the step began, for tests.
     public int BuiltAgain { get; private set; }
@@ -695,6 +721,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         // One still building when the last step ended, and the same in this one, holds that step's change: it is over.
         var isStep = _step is { } step && chunk.IsStep && step.Differs(node);
         _slotStep[slot] = isStep ? SlotStep.New : SlotStep.Same;
+        _slotMoved[slot] = 0;
         _slotBounds[slot] = BoundsOf(chunk, spacing, before: isStep);
         if (isStep)
         {

@@ -101,12 +101,29 @@ float cascadeLight(ViewConstants* view, uint cascade, float3 p, float3 normal)
     return sum * (1.0 / 144.0);
 }
 
+// Where a receiver was when a cascade drew its casters.
+interface IReceiver
+{
+    float3 at(ViewConstants* view, uint cascade, float3 p);
+};
+
+// A swaying point rests in a cascade whose casters keep the rest pose.
+struct SwayingPoint : IReceiver
+{
+    float3 sway;
+
+    float3 at(ViewConstants* view, uint cascade, float3 p)
+    {
+        return p - (sway * (1.0 - view->shadow.cascades[cascade].offset.z));
+    }
+};
+
 // The sun's light reaching a point in the View's axes, camera-relative, with its surface's geometric normal: 1 lit,
 // 0 in shadow. The first cascade whose box holds the point gives it; across that box's outer band it blends into the
 // next, or into lit where the next does not hold it, so the choice never shows as a seam. Past the last cascade, or
 // with no shadows, everything is lit. A swaying Foliage point gives its move in the wind too: a cascade whose casters
 // keep the rest pose looks the point up where it rests, so its shadow sways with it instead of flickering over it.
-float sunLight(ViewConstants* view, float3 p, float3 sway, float3 normal)
+float sunLight<Receiver : IReceiver>(ViewConstants* view, float3 p, Receiver receiver, float3 normal)
 {
     // One call of cascadeLight in the loop, for the cascade and for the one it blends into: each call inlines its 14 taps.
     // With two of them, an AMD integrated GPU lost the device in the grass blades' pass (#402).
@@ -126,7 +143,7 @@ float sunLight(ViewConstants* view, float3 p, float3 sway, float3 normal)
         float here = 1.0;
         if (inside)
         {
-            here = cascadeLight(view, c, p - (sway * (1.0 - view->shadow.cascades[c].offset.z)), normal);
+            here = cascadeLight(view, c, receiver.at(view, c, p), normal);
         }
 
         if (found)
@@ -148,7 +165,14 @@ float sunLight(ViewConstants* view, float3 p, float3 sway, float3 normal)
     return found ? lerp(light, 1.0, blend) : 1.0;
 }
 
-// A point that does not sway.
+// A point that sways by so much, or not at all.
+float sunLight(ViewConstants* view, float3 p, float3 sway, float3 normal)
+{
+    SwayingPoint point;
+    point.sway = sway;
+    return sunLight<SwayingPoint>(view, p, point, normal);
+}
+
 float sunLight(ViewConstants* view, float3 p, float3 normal)
 {
     return sunLight(view, p, float3(0.0), normal);

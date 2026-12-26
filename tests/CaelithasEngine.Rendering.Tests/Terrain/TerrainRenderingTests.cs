@@ -460,8 +460,11 @@ public sealed class TerrainRenderingTests : IDisposable
         var walker = new GroundCamera(hills, root, Place, North) { EyeHeight = 60, Pitch = -0.25 };
         var middle = new GroundCamera(hills, root, Place, North);
         middle.Walk(250, 0);
-        renderer.Light = new DirectionalLight(default, (walker.Direction * 0.45) + (walker.Heading * 0.9), new float3(1.3f), 0.15f);
+        renderer.Light = new DirectionalLight(default, (walker.Direction * 0.2) + (walker.Heading * 0.9), new float3(1.3f), 0.15f);
         renderer.AddView(walker.Camera).SkyColor = new float3(0.25f, 0.4f, 0.7f);
+
+        // Every cascade cached, as on Low.
+        renderer.ViewPass!.ShadowOverride = new ShadowSettings(3, 512, 600, 1, ShadowSettings.LastLevel, StillNear: true);
         var sea = new SeaSurface(hills, walker.GroundHeight + 4);
         using var step = new RaisedStep(sea, middle.Direction, 200 / hills.Radius, 35) { Free = 24 };
         step.Gate.Reset();
@@ -483,17 +486,25 @@ public sealed class TerrainRenderingTests : IDisposable
         Assert.Same(sea, terrain.Surface);
 
         step.Gate.Set();
-        Eventually.Until(
-            () =>
-            {
-                // Its clock runs once all is built, by a hundredth of the fade a Frame.
-                host.Time.Advance(TimeSpan.FromSeconds(0.005));
-                host.Client.RunFrame();
-                return terrain.Streamer.ToCome <= 0.5;
-            },
-            "the fade to be half way");
+        FadeTo(0.5);
         var halfway = Shoot("halfway");
-        Assert.InRange(terrain.Streamer.ToCome, 0.48, 0.5);
+        Assert.Equal(0.5, terrain.Streamer.ToCome, 0.001);
+
+        // On the way no other step may begin.
+        using var next = new RaisedStep(step.After, middle.Direction, 200 / hills.Radius, 5);
+        Assert.Throws<InvalidOperationException>(() => terrain.ChangeTo(next));
+        // Frames that move the ground allocate nothing. Counted around the Frame alone, as the clock the test sets allocates.
+        var allocated = 0L;
+        for (var n = 0; n < 20; n++)
+        {
+            host.Time.Advance(TimeSpan.FromSeconds(0.001));
+            var bytes = GC.GetAllocatedBytesForCurrentThread();
+            host.Client.RunFrame();
+            allocated += n < 10 ? 0 : GC.GetAllocatedBytesForCurrentThread() - bytes;
+        }
+
+        Assert.Equal(0, allocated);
+        Assert.InRange(terrain.Streamer.ToCome, 0.001, 1);
         Eventually.Until(
             () =>
             {
@@ -515,14 +526,41 @@ public sealed class TerrainRenderingTests : IDisposable
         var lower = renderer.AddTerrain(half.After, root, options);
         Settle(host, lower);
         var expectedHalfway = Shoot("expected-halfway");
+        lower.Visible = false;
 
-        TestContext.Current.TestOutputHelper?.WriteLine($"meanwhile {Off(before, meanwhile):F3}, half way {Off(expectedHalfway, halfway):F3} (from before {Off(before, halfway):F3}, from after {Off(after, halfway):F3}), after {Off(expected, after):F3}, between {Off(before, after):F3}; {terrain.Stats}");
+        // And back down. Ten metres in one Frame, for which only one cascade was drawn: looked up where it was, the ground
+        // doesn't lie in the shadow of what the others still hold.
+        terrain.Visible = true;
+        Settle(host, terrain);
+        using var down = new RaisedStep(step.After, middle.Direction, 200 / hills.Radius, -35);
+        terrain.ChangeTo(down);
+        FadeTo(0.5);
+        host.Time.Advance(TimeSpan.FromSeconds(0.1));
+        host.Client.RunFrame();
+        Assert.InRange(terrain.Streamer.ToCome, 0.01, 0.3);
+        var shadowsLate = Slope(Shoot("shadows-late"));
+        host.Client.RunFrame();
+        host.Client.RunFrame();
+        var shadowsThere = Slope(Shoot("shadows-there"));
+
+        TestContext.Current.TestOutputHelper?.WriteLine($"meanwhile {Off(before, meanwhile):F3}, half way {Off(expectedHalfway, halfway):F3} (from before {Off(before, halfway):F3}, from after {Off(after, halfway):F3}), after {Off(expected, after):F3}, slope {shadowsLate:F1} then {shadowsThere:F1}, between {Off(before, after):F3}; {terrain.Stats}");
         Assert.InRange(Off(before, meanwhile), 0, 0.15);
         Assert.InRange(Off(expected, after), 0, 0.15);
+        Assert.InRange(shadowsLate / shadowsThere, 0.9, 1.1);
         Assert.InRange(Off(before, after), 5, 255);
         Assert.InRange(Off(expectedHalfway, halfway), 0, 3);
         Assert.InRange(Math.Min(Off(before, halfway), Off(after, halfway)), 5, 255);
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
+
+        void FadeTo(double toCome) => Eventually.Until(
+            () =>
+            {
+                // Its clock runs once all is built, by a hundredth of the fade a Frame.
+                host.Time.Advance(TimeSpan.FromSeconds(0.005));
+                host.Client.RunFrame();
+                return terrain.Streamer.ToCome < toCome + 0.001;
+            },
+            "the fade to be so far");
 
         PngImage Shoot(string name)
         {
@@ -537,6 +575,21 @@ public sealed class TerrainRenderingTests : IDisposable
                 "a screenshot");
             Assert.True(shot.IsWritten, shot.Failure);
             return PngImage.Read(file);
+        }
+
+        // The mean green of the sunk hill's left flank, land in both pictures of the way down, of 255.
+        static double Slope(PngImage picture)
+        {
+            var sum = 0.0;
+            for (var y = 92; y < 110; y++)
+            {
+                for (var x = 90; x < 125; x++)
+                {
+                    sum += picture.Sample(x, y, 1);
+                }
+            }
+
+            return sum / (18 * 35) * 255 / picture.Max;
         }
 
         // How far two pictures are apart on average, of 255.

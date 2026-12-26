@@ -24,7 +24,7 @@ extern struct ShadingModel : IShadingModel;
 // 1 for the shading of a textured ground with a far field (TerrainMaterial.FarField); 0 leaves its code out.
 [[vk::constant_id(1)]] const uint HasFarField = 0;
 
-// One terrain's far field in one View (TerrainLook), all 0 for none: past the Ground Cover map the sward
+// One terrain's far field in one View (TerrainLook), all 0 for none, and its shadows in a step: past the Ground Cover map the sward
 // varies in patches by gradient noise in the body's axes, and past the drawn trees their crowns' colour lies on the
 // ground they grow on. TerrainLook's static members are the CPU mirror.
 struct TerrainLook
@@ -37,6 +37,7 @@ struct TerrainLook
     uint4 kindKey;       // the noise fields: the kind, the brightness, the forest's stands and crowns
     uint4 lightKey;
     uint4 forestKey;
+    float4 shadowsToCome; // how much of a step's change was still to come when each cascade drew its casters
 };
 
 struct TerrainOut
@@ -52,6 +53,7 @@ struct TerrainOut
     float2 farGround : FARGROUND;     // height and slope, morphed as the point is, so each is one value on a Node's edge;
                                       // 0 without HasFarField
     nointerpolation uint terrain : TERRAIN; // its terrain's index among the View's, which names its TerrainLook
+    float3 moves : MOVES;             // in a step: by how much it moves the point, in view axes, metres; 0 outside one
     float3 ruledBefore : RULED;       // in a step: height and slope before it, and how much of it is still to come (rulesNow);
                                       // 0 without HasStep
 };
@@ -125,9 +127,12 @@ TerrainOut placedTerrainOf(NodeRecord node, NodeVertex place, bool last)
     output.bodyNormal = normal;
     output.height = length(body) - model0.w;
     output.slope = dot(normal, up);
+    output.moves = float3(0.0, 0.0, 0.0);
     output.ruledBefore = float3(0.0, 0.0, 0.0);
     if (changes(node))
     {
+        output.moves = toView(turned(up * place.higher.x));
+
         // The rules' slopes before and after the step, each morphed as the drawn one is.
         output.slope = dot(morphedNormal(node, place, false, up), up);
         output.ruledBefore = float3(output.height - place.higher.x, dot(morphedNormal(node, place, true, up), up), place.left);
@@ -165,7 +170,9 @@ struct StandInOut
     float3 normal : NORMAL;
     float height : HEIGHT;
     float slope : SLOPE;
-    float3 ruledBefore : RULED;       // as TerrainOut's
+    float3 moves : MOVES;             // as TerrainOut's, and the two below
+    float3 ruledBefore : RULED;
+    nointerpolation uint terrain : TERRAIN;
 };
 
 [shader("vertex")]
@@ -178,7 +185,9 @@ StandInOut standInVertex(uint vertex : SV_VertexID, uint instance : SV_InstanceI
     o.normal = toView(turned(p.bodyNormal));
     o.height = p.height;
     o.slope = p.slope;
+    o.moves = p.moves;
     o.ruledBefore = p.ruledBefore;
+    o.terrain = p.terrain;
     return o;
 }
 
@@ -280,6 +289,32 @@ float4 lit(float3 viewPosition, float3 normal, SurfaceData s, float visibility)
     return stored(lightSurface<ShadingModel>(s, first, second, ambientAt(view, s, viewPosition, normalize(normal)), view->materials));
 }
 
+// Ground on its way through a step looks its shadow up where it was when that cascade was drawn: cached cascades take
+// turns, one a Frame (SunShadows.Invalidate), so each holds the ground a few Frames back.
+struct MovingGround : IReceiver
+{
+    float3 moves;
+    float4 since;        // per cascade, the share of the move made since
+
+    float3 at(ViewConstants* view, uint cascade, float3 p)
+    {
+        return HasStep != 0u ? p - (moves * since[cascade]) : p;
+    }
+};
+
+float groundSun(float3 viewPosition, float3 normal, float3 moves, float toCome, uint terrain)
+{
+    MovingGround ground;
+    ground.moves = moves;
+    ground.since = float4(0.0, 0.0, 0.0, 0.0);
+    if (HasStep != 0u)
+    {
+        ground.since = ((TerrainLook*)view->terrainLooks + terrain)->shadowsToCome - toCome;
+    }
+
+    return sunLight<MovingGround>(view, viewPosition, ground, normal);
+}
+
 [shader("fragment")]
 float4 terrainFragment(StandInOut input) : SV_Target
 {
@@ -291,7 +326,7 @@ float4 terrainFragment(StandInOut input) : SV_Target
     }
 
     SurfaceData s = groundSurface(input.viewPosition, input.normal, normal, albedo, 1.0, 1.0);
-    return lit(input.viewPosition, input.normal, s, sunLight(view, input.viewPosition, normal) * contactAt(view, input.position));
+    return lit(input.viewPosition, input.normal, s, groundSun(input.viewPosition, normal, input.moves, input.ruledBefore.z, input.terrain) * contactAt(view, input.position));
 }
 
 // The pre-pass's material byte for terrain.
@@ -858,7 +893,8 @@ float4 texturedFragment(TerrainOut input) : SV_Target
 
     float3 normal = normalize(viewNormal);
     float3 shading = normalize(toView(turned(bent)));
-    float visibility = smoothstep(-0.05, 0.05, dot(normal, view->toLight.xyz)) * sunLight(view, input.viewPosition, normal)
+    float visibility = smoothstep(-0.05, 0.05, dot(normal, view->toLight.xyz))
+        * groundSun(input.viewPosition, normal, input.moves, input.ruledBefore.z, input.terrain)
         * contactAt(view, input.position);
     return lit(input.viewPosition, viewNormal, groundSurface(input.viewPosition, viewNormal, shading, colour, lerp(roughness, 1.0, snowy), occlusion), visibility);
 }

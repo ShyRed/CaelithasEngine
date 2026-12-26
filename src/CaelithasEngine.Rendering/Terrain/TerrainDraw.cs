@@ -116,6 +116,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     private const int TerrainBits = 8;
     private const int MostTerrains = 1 << TerrainBits;
     private long[] _lastBodies = new long[8];
+    private float4[] _shadowsToCome = new float4[4];
     private bool[] _movedBodies = new bool[8];
     private int _lastTerrains;
     private int _lastStep = 1;
@@ -480,12 +481,12 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         {
             if (b >= count || (a < _lastCount && _lastKeys[a] < _sortedKeys[b]))
             {
-                sun.Invalidate(_lastSpheres[a].Centre, _lastSpheres[a].Radius);
+                sun.Invalidate(_lastSpheres[a].Centre, _lastSpheres[a].Radius, IsFading(_lastKeys[a]));
                 a++;
             }
             else if (a >= _lastCount || _sortedKeys[b] < _lastKeys[a])
             {
-                sun.Invalidate(_sortedSpheres[b].Centre, _sortedSpheres[b].Radius);
+                sun.Invalidate(_sortedSpheres[b].Centre, _sortedSpheres[b].Radius, IsFading(_sortedKeys[b]));
                 b++;
             }
             else
@@ -505,6 +506,49 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         (_lastKeys, _sortedKeys) = (_sortedKeys, _lastKeys);
         (_lastSpheres, _sortedSpheres) = (_sortedSpheres, _lastSpheres);
         _lastCount = count;
+
+        // Whether a caster's terrain is on its way through a step: next Frame its Nodes will have moved again.
+        bool IsFading(long key)
+        {
+            var terrain = (int)((ulong)key >> (64 - TerrainBits));
+            return terrain < _terrains && _casterSources[terrain].Fading;
+        }
+    }
+
+    // In PrepareShadows: how much of each terrain's step was still to come in what each cascade now holds, which its ground
+    // looks its shadow up by.
+    [HotPath]
+    private void KeepShadowSteps(SunShadows sun, ReadOnlySpan<int> drawn)
+    {
+        if (_shadowsToCome.Length < _terrains)
+        {
+            Array.Resize(ref _shadowsToCome, _terrains * 2);
+        }
+
+        for (var t = 0; t < _terrains; t++)
+        {
+            var toCome = (float)_casterSources[t].ToCome;
+            ref var kept = ref _shadowsToCome[t];
+            if (!_casterSources[t].Fading)
+            {
+                kept = new float4(toCome);
+            }
+            else
+            {
+                foreach (var c in drawn)
+                {
+                    if (!sun.Cached(c) || sun.Update(c).Full)
+                    {
+                        kept[c] = toCome;
+                    }
+                }
+            }
+
+            for (var batch = t; batch < _placed; batch += _terrains)
+            {
+                _looks[batch] = _looks[batch] with { ShadowsToCome = kept };
+            }
+        }
     }
 
     // In Prepare, once the cascades drawn this Frame are known: each one's casters, from every terrain's Nodes the first
@@ -516,6 +560,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     {
         _shadowCount = 0;
         ResetShadowCounts();
+        KeepShadowSteps(sun, drawn);
         if (_casterCount == 0 || drawn.Length == 0)
         {
             _shadowRuns.AsSpan(0, Math.Min(_shadowRuns.Length, drawn.Length * _terrains)).Clear();
@@ -766,7 +811,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                 GrowCasters(_casterCount + selected.Length);
             }
 
-            _casterSources[batch] = new CasterSource(_casterCount, selected.Length, toBody, centre.Offset, terrain.IsChanging);
+            _casterSources[batch] = new CasterSource(_casterCount, selected.Length, toBody, centre.Offset, terrain.IsChanging, streamer.IsFading, streamer.ToCome);
             foreach (var node in selected)
             {
                 var id = node.Node;
@@ -1253,7 +1298,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
 
     // One terrain's casters among _casterRecords, and how to bring the cascades into its body's axes: toBody from the
     // first View's camera frame, then less offset, the body's centre.
-    private readonly record struct CasterSource(int First, int Count, FrameTransform ToBody, double3 Offset, bool Changing);
+    private readonly record struct CasterSource(int First, int Count, FrameTransform ToBody, double3 Offset, bool Changing, bool Fading, double ToCome);
 
     // Textured: whether it draws its TerrainMaterial rather than the stand-in colours. FarField: whether that material has
     // a far field, so its shading takes the pipeline with that code. Projection, Area and Levels: the View's, for the late

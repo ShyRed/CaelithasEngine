@@ -375,8 +375,10 @@ internal sealed class SunShadows
     // What casts changed inside a sphere, in the camera frame's axes from its origin: every cached cascade it reaches
     // redraws its cells this Frame. A cascade drawn whole this Frame needs nothing; one frozen this Frame (or every one,
     // on a Frame with no light) redraws whole when its turn comes.
+    // inTurn: whatever moves goes on moving, so the cascades it reaches redraw whole instead, one a Frame, and are read as
+    // last drawn until then. They all hold it as it was in their own Frame, never in part.
     [HotPath]
-    public void Invalidate(double3 centre, double radius)
+    public void Invalidate(double3 centre, double radius, bool inTurn = false)
     {
         for (var c = _settings.FirstCached; c < _settings.Cascades; c++)
         {
@@ -406,7 +408,7 @@ internal sealed class SunShadows
             }
 
             // A frozen cascade draws nothing this Frame, so what changed under it waits for a whole redraw.
-            if (_frozen[c])
+            if (_frozen[c] || inTurn)
             {
                 _mustRedraw[c] = true;
             }
