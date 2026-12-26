@@ -349,6 +349,11 @@ public sealed class TerrainRenderingTests : IDisposable
             Assert.InRange(Middle(far, channel) / Middle(plain, channel), 0.95, 1.05);
         }
 
+        // One colour over all of it, the sward too.
+        terrain.Material = terrain.Material with { Tint = new float3(0.5f, 0.05f, 0.05f), HasSnow = false };
+        var red = PngImage.Read(Shoot("bare-red"));
+        Assert.True(Middle(plain, 1) > Middle(plain, 0) && Middle(red, 0) > 2 * Middle(red, 1), $"{Middle(red, 0):F0} red to {Middle(red, 1):F0} green.");
+
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
 
         string Shoot(string name)

@@ -134,6 +134,29 @@ public sealed class OtherWorldTests
         Assert.Equal(steps, Tour.Parse(value).Steps.Length);
     }
 
+    // The ground's colour, a stand-in until W7b: by the warmth and rain of the land alone, not of the sea beside it, and without air by
+    // neither. Red and blue against green say which one it is.
+    [Theory]
+    [InlineData(1, 288, 0.9, null, null, true)]
+    [InlineData(1, 288, 0.05, 1.45, 0.59, false)]
+    [InlineData(1, 305, 2.0, null, null, false)]
+    [InlineData(1, 220, 0.05, 0.98, 1.05, true)]
+    [InlineData(0, 220, 0.05, 1.27, 0.84, false)]
+    public void A_world_without_the_homes_warmth_and_rain_has_a_ground_colour_of_its_own(double pressure, float kelvin, float rain, double? red, double? blue, bool hasSnow)
+    {
+        var grid = BodyGrid.Whole(BodyGrid.MinSize);
+        BodyLayer<float> Layer(string name, float land, float sea) => new(name, [.. Enumerable.Range(0, grid.Count).Select(cell => cell % 3 == 0 ? land : sea)]);
+        var map = new BodyMap(grid, Layer("height", 200, -3_000), Layer("temperature", kelvin, 290), Layer("rain", rain, 1));
+
+        var tint = WorldTint.Of(map, pressure, DawnScene.Meadow);
+        Assert.Equal((red is null, hasSnow), (tint.Colour is null, tint.HasSnow));
+        if (tint.Colour is { } colour)
+        {
+            Assert.Equal(red!.Value, colour.X / colour.Y, 0.01);
+            Assert.Equal(blue!.Value, colour.Z / colour.Y, 0.01);
+        }
+    }
+
     // Wherever the sun stands, the player lands by day, on the shore facing open water where there is one, on low land where
     // there is no sea, and on the sea where there is no land.
     [Theory]

@@ -118,6 +118,17 @@ public sealed record TerrainMaterial
     /// </remarks>
     public float3? Sward { get; init; }
 
+    /// <summary>One colour for all of the ground but its snow and the sea floor, linear, each part from 0 to 1, in place of
+    /// <see cref="Sward"/> and the layers' own; their fine detail stays, but fades out from 1 to 3 km away. Null, the default, for
+    /// none.</summary>
+    /// <remarks>A stand-in for bodies whose ground isn't what the layers show, such as bare rock or sand, until the layers go by
+    /// Surface Class (W7b of the Worlds phase), which takes this away again.</remarks>
+    public float3? Tint { get; init; }
+
+    /// <summary>Whether level ground from about 2,400 m up is white: true by default. A stand-in as <see cref="Tint"/> is, for bodies too
+    /// hot or too dry for snow.</summary>
+    public bool HasSnow { get; init; } = true;
+
     /// <summary>How the ground looks past the drawn grass and trees: patches in the meadow's colour and forest where the
     /// trees no longer draw; null, the default, for neither.</summary>
     public TerrainFarField? FarField { get; init; }
@@ -139,7 +150,19 @@ public sealed record TerrainMaterial
             throw new ArgumentOutOfRangeException(nameof(Sward), sward, "The sward's colour is linear, each part from 0 to 1.");
         }
 
+        if (Tint is { } tint && !(tint.X >= 0 && tint.X <= 1 && tint.Y >= 0 && tint.Y <= 1 && tint.Z >= 0 && tint.Z <= 1))
+        {
+            throw new ArgumentOutOfRangeException(nameof(Tint), tint, "The tint's colour is linear, each part from 0 to 1.");
+        }
+
         FarField?.Validate();
+    }
+
+    // terrain-nodes.slang's NodeRecord.sward: the ground's one colour, and what it is.
+    internal float4 Overall()
+    {
+        var snowless = HasSnow ? 0f : 4f;
+        return Tint is { } tint ? new float4(tint, 2 + snowless) : Sward is { } sward ? new float4(sward, 1 + snowless) : new float4(0, 0, 0, snowless);
     }
 
     // The layers' Materials in the shader's order, Shore, Flat, Slope, Steep. made: the terrain's Materials for layers

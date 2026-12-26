@@ -53,7 +53,8 @@ internal struct TerrainWater
             ShoreRow = shoreRow,
             Slope = (float)Math.Sqrt(2 * (SlopeVariance - FinestVariance) / (WaveCount * (8.0 / 15))),
             Foam = new float4((float)Wrap(eye.X * cells, FoamPeriod), (float)Wrap(eye.Y * cells, FoamPeriod), (float)Wrap(eye.Z * cells, FoamPeriod), (float)cells),
-            Sward = sward,
+            // Whether there is one colour, not which kind (TerrainMaterial.Overall).
+            Sward = new float4(sward.X, sward.Y, sward.Z, (int)sward.W % 4 > 0 ? 1 : 0),
             Swash = new float4(
                 (float)Math.Sin(Wrap(seconds, SwashPeriod) * (Math.Tau / SwashPeriod)),
                 (float)Wrap(seconds * RippleDrift * 0.48, RipplePeriod),

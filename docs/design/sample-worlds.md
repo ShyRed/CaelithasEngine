@@ -28,6 +28,19 @@ Run steps for looking at generated bodies and measuring them. The player's menu 
 - **The exposure may go higher** than at home, up to EV 16, and as much more as the sun is brighter than Earth's.
 - **No moon, planet or other world stands in the sky** there yet.
 
+### Its ground's colour
+
+A stand-in until ground layers go by Surface Class (W7b), which deletes it: one colour for all of the ground (`WorldTint`, `TerrainMaterial.Tint`), over which the layers' fine detail stays up to 3 km away. Without it bare rock and desert were as green as the home. The colours are [measured](../research/orbit-views.md#reflectances).
+
+| World | Colour | Snow on high ground |
+| --- | --- | --- |
+| No air, under 0.02 bar | the Moon's grey | none |
+| Land colder than 263 K in the mean | snow | all white |
+| Dry: land with less rain than Köppen's border for its warmth | from the meadow's green to a desert's sand and rock, which it is at half that rain | none on a full desert |
+| Any other | the home's layers | as at home, none from 300 K on |
+
+It takes the mean of all land, so a world has no belts of desert and forest yet.
+
 ### Where the player lands
 
 `LandingSearch` looks on the map by fixed rules, on a thread of its own:
