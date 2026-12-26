@@ -88,6 +88,13 @@ public sealed unsafe partial class Ui
             return;
         }
 
+        if (Curtain > 0f)
+        {
+            var screen = ImGui.GetMainViewport();
+            var (low, high) = (screen.Pos, screen.Pos + screen.Size);
+            ImGui.GetBackgroundDrawList(screen).AddRectFilled(in low, in high, new ImColor8(0, 0, 0, (byte)MathF.Round(Curtain * 255f)), 0f, ImDrawFlags.None);
+        }
+
         if (_screens.Count == 0)
         {
             _lastControlCount = 0;

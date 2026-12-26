@@ -1,4 +1,5 @@
 using CaelithasEngine.Procedural.Bodies;
+using CaelithasEngine.Rendering.Atmospheres;
 using CaelithasEngine.Rendering.Terrain;
 using CaelithasEngine.Universe.Atmospheres;
 
@@ -20,15 +21,20 @@ public sealed record BodyLook
     /// <summary>The ground's textures; null for the stand-in colours by height and slope.</summary>
     public TerrainMaterial? Material { get; init; }
 
-    /// <summary>Its Atmosphere; null for a body without one.</summary>
+    /// <summary>Its Atmosphere. A body without air has an empty one (<see cref="AtmosphereDesc.Empty"/>), as the sun, the stars and
+    /// physical light are drawn with an Atmosphere only; null for none of those.</summary>
     public AtmosphereDesc? Air { get; init; }
 
+    /// <summary>The sun's light above its air in the first Frame, in lux; 128,000 as at Earth unless set. After that set
+    /// <see cref="AtmosphereInstance.SunIlluminance"/> on <see cref="BodyDrawing.Atmosphere"/>.</summary>
+    public double SunIlluminance { get; init; } = 128_000;
+
     /// <summary>The look a body has unless the game gives it another: stand-in colours, and Earth's air on the body's radius,
-    /// or none where its pressure is under 0.02 bar.</summary>
+    /// or an empty Atmosphere where its pressure is under 0.02 bar.</summary>
     public static BodyLook Of(Body body)
     {
         ArgumentNullException.ThrowIfNull(body);
         var (earth, radius) = (AtmosphereDesc.Earth, body.Recipe.Radius);
-        return new BodyLook { Air = body.Pressure < LeastAir ? null : earth with { GroundRadius = radius, TopRadius = radius + earth.Thickness } };
+        return new BodyLook { Air = body.Pressure < LeastAir ? AtmosphereDesc.Empty(radius) : earth with { GroundRadius = radius, TopRadius = radius + earth.Thickness } };
     }
 }

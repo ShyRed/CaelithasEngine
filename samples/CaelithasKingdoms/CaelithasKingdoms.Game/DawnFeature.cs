@@ -44,7 +44,9 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body) : F
         game.ScriptedRun.AddStep("--stop", value => new StopStep(scene, CameraStop.Parse(value, isOnBody: body is not null)), example: "edge");
         game.ScriptedRun.AddStep("--descend", value => new DescendStep(scene, DescendSeconds(value)), example: "20");
         game.ScriptedRun.AddStep("--world", value => new WorldStep(scene, WorldChoice.Parse(value)), example: "5:frozen");
+        game.ScriptedRun.AddStep("--time", value => new TimeStep(scene, value), example: "hold");
         game.ScriptedRun.AddStep("--go", () => new GoStep(scene));
+        game.ScriptedRun.AddStep("--tour", value => new TourStep(scene, Tour.Parse(value)), example: "3:go,7:down:15,26:home");
         game.ScriptedRun.AddStep("--home", () => new HomeStep(scene));
         game.ScriptedRun.AddStep("--ground", value => new GroundStep(scene, value), example: "hold");
         game.ScriptedRun.AddStep("--wind", value => new WindStep(scene, WindSpeed(value)), example: "7");
@@ -348,6 +350,18 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body) : F
         }
     }
 
+    // --time hold: Universe Time stands still from here on, before Play for all of a run; --time go lets it run.
+    private sealed class TimeStep(DawnScene scene, string value) : IScriptedStep
+    {
+        private readonly bool _isHeld = value == "hold" || (value == "go" ? false : throw new ArgumentException($"--time needs hold or go, not '{value}'.", nameof(value)));
+
+        public StepStatus Advance()
+        {
+            scene.IsTimeHeld = _isHeld;
+            return StepStatus.Done;
+        }
+    }
+
     // --world 5:frozen: asks for another world, which is made while the run goes on.
     private sealed class WorldStep(DawnScene scene, WorldChoice choice) : IScriptedStep
     {
@@ -376,19 +390,38 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body) : F
                 return status;
             }
 
-            if (!_asked)
+            // Not while a tour is on the way: one of the two would be forgotten.
+            if (!_asked && !scene.IsGoing)
             {
                 _asked = true;
                 scene.Go();
             }
 
-            return scene.IsGoing ? StepStatus.Waiting : StepStatus.Done;
+            return scene.IsWaitingForWorld ? StepStatus.Waiting : scene.IsGoing ? StepStatus.Running : StepStatus.Done;
+        }
+    }
+
+    // --tour 3:go,7:down:15,26:home: does these at their times and goes on to the next step, so a --record or --measure after it
+    // takes them in.
+    private sealed class TourStep(DawnScene scene, Tour tour) : IScriptedStep
+    {
+        public StepStatus Advance()
+        {
+            if (NotPlaying(scene, "--tour") is { } status)
+            {
+                return status;
+            }
+
+            scene.Start(tour);
+            return StepStatus.Done;
         }
     }
 
     // --home: back to where the player stood, at once.
     private sealed class HomeStep(DawnScene scene) : IScriptedStep
     {
+        private bool _asked;
+
         public StepStatus Advance()
         {
             if (NotPlaying(scene, "--home") is { } status)
@@ -396,8 +429,13 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body) : F
                 return status;
             }
 
-            scene.GoHome();
-            return StepStatus.Done;
+            if (!_asked && !scene.IsGoing)
+            {
+                _asked = true;
+                scene.GoHome();
+            }
+
+            return scene.IsWaitingForWorld ? StepStatus.Waiting : scene.IsGoing ? StepStatus.Running : StepStatus.Done;
         }
     }
 
@@ -407,8 +445,8 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body) : F
     [LoggerMessage(8, LogLevel.Information, "Arrived over world {World}, to land on {Ground}")]
     internal static partial void LogArrived(ILogger logger, WorldChoice world, LandingGround ground);
 
-    [LoggerMessage(9, LogLevel.Information, "The way to {Place}: its slowest Frame took {Slowest:F0} ms, all of it was there after {Seconds:F1} s, GPU memory went from {Before} to {After} MiB")]
-    internal static partial void LogTrip(ILogger logger, string place, double slowest, double seconds, ulong before, ulong after);
+    [LoggerMessage(9, LogLevel.Information, "The way to {Place}: its slowest Frame took {Slowest:F0} ms, all of it was there after {Seconds:F1} s, GPU memory went from {Before} to {After} MiB of the {Budget} it may use")]
+    internal static partial void LogTrip(ILogger logger, string place, double slowest, double seconds, ulong before, ulong after, ulong budget);
 
     // --descend 20: starts the way down from the orbit stop to the coast stop, that many seconds long, and goes on to the
     // next step, so a --record or --measure after it takes it in (DawnScene.Descend).
@@ -517,7 +555,9 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body) : F
 
             var world = _scene.World!;
             var target = (_sunrise ? world.Plan.Sunrise : world.Plan.Moonrise).Microseconds + _offset;
-            return _scene.Now.Microseconds >= target ? StepStatus.Done : StepStatus.Running;
+            return _scene.Now.Microseconds >= target ? StepStatus.Done
+                : _scene.IsTimeHeld ? StepStatus.Failed("--until never comes while --time hold stops Universe Time.")
+                : StepStatus.Running;
         }
     }
 }

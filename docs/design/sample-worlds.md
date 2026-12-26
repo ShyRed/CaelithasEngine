@@ -9,6 +9,8 @@ Run steps for looking at generated bodies and measuring them. The player's menu 
 - **`--world 5`** asks for a rocky body of the home's Star System by its index there. `--world 5:frozen` makes a starting point of [`BodyRecipe`](body-recipes.md#parameters) in its place, and `--world 5:frozen:7` another Seed of it. Mass and size stay the body's own. It is made from then on, whatever the player does.
 - **`--go`** cuts to the orbit of the one asked for last, once its map is laid out and a landing place is found. There, `--stop` takes `land`, `orbit` and `globe`, and `--descend` goes down.
 - **`--home`** cuts back to where the player stood.
+- **`--tour 4:go,9:down:15,31:home`** does these at their seconds while a `--record` or a `--measure` without segments after it runs. `land` cuts to the ground.
+- **`--time hold`** stops Universe Time, so that two runs show a place under the same sun.
 
 **Why the home's own Star System:** it has rocky worlds from 6,592 W/m² down to 27, with days of 20.5 hours to locked ones, and they share its sun and stars. Worlds of other stars need a second sun and sky first.
 
@@ -16,7 +18,15 @@ Run steps for looking at generated bodies and measuring them. The player's menu 
 - **Universe Time goes on** for both, and no stop on another world moves it.
 - **The last four worlds stay,** so a second visit makes nothing. Two can't be in one place. The main menu gives all up.
 - **At home none of them is drawn:** from there the moon is a disc in the sky.
-- **The sky is still the home's,** but for the sun's direction and the missing moon. Each world's own comes next.
+- **A cut goes through black:** the picture falls dark in a quarter of a second, the change is made, and it opens over 0.4 s once the ground is whole, after 2 s at the latest (`Curtain`). In the dark the exposure goes straight to where it belongs, as two worlds may lie 8 EV apart. Without it one saw three empty Frames, then coarse ground for 20, and after a cut to the ground two Frames without its light.
+
+### Its own sky
+
+- **The sun** has the direction, brightness and size its orbit gives it now. Its colour is the home's.
+- **The home's stays as it is:** as bright as ours at Earth, though its orbit would give it less than half. So world 5, nearer to the star, has the dimmer sun.
+- **Air is the home's,** or none under 0.02 bar. Then the sky is black by day, and in the shade is only what the ground gives back ([an empty Atmosphere](atmosphere-and-sky.md#a-body-without-air)).
+- **The exposure may go higher** than at home, up to EV 16, and as much more as the sun is brighter than Earth's.
+- **No moon, planet or other world stands in the sky** there yet.
 
 ### Where the player lands
 

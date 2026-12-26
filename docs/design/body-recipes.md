@@ -120,7 +120,7 @@ Built (W2i), in `CaelithasEngine.Rendering`: `UseBodyDrawing()` adds `game.BodyD
 - **One body at a time:** the one that looks largest from the first View's camera. A terrain that can change takes some 295 MB on the GPU, 331 with a sea, so two don't fit an integrated one. Another body has to look a quarter larger to take over, so the way between two switches once. A body appears within 100 radii and goes beyond 125; dots in the sky are M9's.
 - **It appears with its first shape,** goes to its coarse map as soon as that is laid out, and to exact ground where the first View is and is going. All three by the same fade ([terrain-change.md](terrain-change.md)). A body from the Asset Cache starts with its map at once.
 - **A replacement grows out of the old body** where both have the same radius and the same sea level, or none. Otherwise the terrain is made anew, and for some Frames there is none.
-- **The game says how it looks:** `BodyDrawing.Look` gives a body's ground textures, terrain options and air. Unless set: stand-in colours, and Earth's air on the body's radius, none under 0.02 bar.
+- **The game says how it looks:** `BodyDrawing.Look` gives a body's ground textures, terrain options and air. Unless set: stand-in colours, and Earth's air on the body's radius, or an [empty Atmosphere](atmosphere-and-sky.md#a-body-without-air) under 0.02 bar.
 - **It asks for exact ground itself** below 1,000 km. A game that asks for its players' ground turns that off (`AsksForGround`), as a body takes one list of wishes a Frame.
 - **It runs at the start of the rendered Frame,** after the game's own systems. So a body removed in a Frame is gone in that Frame.
 

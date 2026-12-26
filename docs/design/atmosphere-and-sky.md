@@ -21,6 +21,10 @@ Every Orbital Body may have an **Atmosphere**: a pure description that rendering
 
 The Atmosphere Generator (`AtmosphereGenerator`, Procedural) turns an `AtmosphereRecipe` (gravity, sea-level pressure and temperature, molar mass, adiabatic index, scattering factor, haze, absorber amount, Mie g, ground albedo) into an `AtmosphereDesc`. Every value is Earth's times a physical ratio: an isothermal ideal gas sets the heights, the number density sets Rayleigh scattering, and haze and absorber keep their vertical optical depth relative to Earth's. Any derived value can be pinned. Clamps follow the [research](../research/atmosphere.md#2-parameters) and report each value they changed in `GeneratedAtmosphere.Clamped`; they apply to Pins too, listed in `ClampedPins`. The optical-depth clamp exists because the multi-scattering approximation breaks down in dense media, and it scales pinned coefficients as well. The limits are constants on `AtmosphereGenerator`.
 
+### A body without air
+
+`AtmosphereDesc.Empty` is an Atmosphere with nothing in it. The sun's disc, the stars and physical light come with an Atmosphere only, so a body without air has one too instead of a path of its own: the sky is black, the sun reaches the ground undimmed, and the sky light holds only what the ground gives back (0.12 of the light, as the Moon). It costs what a sky with air does, 1.2 ms on an AMD integrated GPU (RDNA 2) at Low, 1280 × 720. `BodyLook.Of` gives it to generated bodies under 0.02 bar.
+
 ## Tables: per body and per View
 
 | Table | Size, GPU format | Depends on | Shared |

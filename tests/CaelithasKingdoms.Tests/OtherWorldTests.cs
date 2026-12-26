@@ -1,6 +1,7 @@
 using Brutal.Numerics;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Procedural.Bodies;
+using CaelithasEngine.Procedural.Climate;
 using CaelithasEngine.Procedural.Terrain;
 using CaelithasEngine.Universe;
 using CaelithasKingdoms.Game;
@@ -76,8 +77,61 @@ public sealed class OtherWorldTests
         var (planet, own) = (World.System.Bodies[World.System.Bodies[11].Parent].Orbit, World.System.Bodies[11].Orbit);
         var sun = frames.Between(far.Body.InertialFrame, far.Body.Frame).ApplyDirection((planet.PositionAt(time) + own.PositionAt(time)) * -1);
         Assert.Equal(1, double3.Dot(worlds.SunFrom(far.Body), sun / sun.Length()), 1e-9);
+
+        // As bright as its light says against Earth's 1,361 W/m², give or take where it is on its way round, and as large as its star.
+        var (lux, radius) = worlds.SunAt(far.Body);
+        Assert.InRange(lux / 128_000 / (BodyOrbit.Of(World.System, 11).Light / 1_361), 0.8, 1.25);
+        Assert.Equal(World.System.Star.Radius, Math.Sin(radius) * sun.Length(), 1);
         worlds.Clear();
         Assert.Empty(host.Game.Bodies);
+    }
+
+    // A cut: the change is made after a black Frame; it opens once the place is there, but not before the exposure and the shadows
+    // had their Frames, and after two seconds at the latest.
+    [Theory]
+    [InlineData(1, 8)]
+    [InlineData(30, 30)]
+    [InlineData(int.MaxValue, 60)]
+    public void A_cut_is_made_in_the_dark_which_ends_once_the_place_is_there(int thereAfter, int dark)
+    {
+        const double Frame = 1 / 30.0;
+        var changed = 0;
+        var curtain = Curtain.Before(() => changed++);
+        for (var last = 0f; changed == 0; last = curtain.Black)
+        {
+            Assert.InRange(curtain.Black, last, 1);
+            var wasBlack = curtain.Black == 1;
+            curtain.Advance(Frame, isThere: false);
+            Assert.Equal(wasBlack, changed == 1);
+        }
+
+        var frames = 0;
+        for (; curtain.IsDown; frames++)
+        {
+            Assert.Equal(1, curtain.Black);
+            curtain.Advance(Frame, isThere: frames + 1 >= thereAfter);
+        }
+
+        Assert.InRange(frames, dark, dark + 1);
+        Eventually.Until(() => { curtain.Advance(Frame, isThere: false); return curtain.IsOpen; }, "it to open", maxSpins: 14);
+        Assert.Equal((0f, 1), (curtain.Black, changed));
+    }
+
+    [Theory]
+    [InlineData("4:go,9:down:15,31:home", 3)]
+    [InlineData("0:go", 1)]
+    [InlineData("4:go,3:home", 0)]
+    [InlineData("4:down", 0)]
+    [InlineData("go", 0)]
+    public void A_tour_names_what_happens_and_when(string value, int steps)
+    {
+        if (steps == 0)
+        {
+            Assert.Contains("--tour 3:go,7:down:15,26:home", Assert.Throws<ArgumentException>(() => Tour.Parse(value)).Message, StringComparison.Ordinal);
+            return;
+        }
+
+        Assert.Equal(steps, Tour.Parse(value).Steps.Length);
     }
 
     // Wherever the sun stands, the player lands by day, on the shore facing open water where there is one, on low land where

@@ -82,7 +82,8 @@ public sealed class BodyDrawing
     /// <summary>Its ground and sea.</summary>
     public TerrainInstance? Terrain { get; private set; }
 
-    /// <summary>Its air; null for a body without any.</summary>
+    /// <summary>Its Atmosphere, an empty one for a body without air; null only where its look has no
+    /// <see cref="BodyLook.Air"/>.</summary>
     public AtmosphereInstance? Atmosphere { get; private set; }
 
     /// <summary>Whether the body's ground is as good as it gets here: made from its coarse map, exact where
@@ -226,6 +227,7 @@ public sealed class BodyDrawing
         else if (look.Air is { } added)
         {
             Atmosphere = _renderer.AddAtmosphere(added, centre);
+            Atmosphere.SunIlluminance = look.SunIlluminance;
         }
         else if (Atmosphere is { } gone)
         {

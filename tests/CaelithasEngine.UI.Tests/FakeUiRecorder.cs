@@ -39,6 +39,8 @@ internal sealed class FakeUiRecorder : IUiRecorder
 
     public int DrawsThisFrame { get; private set; }
 
+    public int VerticesThisFrame { get; private set; }
+
     public HashSet<int> TexturesDrawnThisFrame { get; } = [];
 
     public int CreateTexture(int width, int height)
@@ -124,6 +126,7 @@ internal sealed class FakeUiRecorder : IUiRecorder
         _vertices = 0;
         _indices = 0;
         DrawsThisFrame = 0;
+        VerticesThisFrame = 0;
         TexturesDrawnThisFrame.Clear();
     }
 
@@ -137,6 +140,7 @@ internal sealed class FakeUiRecorder : IUiRecorder
         _listVertices = vertices.Length;
         _listIndices = indices.Length;
         _vertices += vertices.Length;
+        VerticesThisFrame += vertices.Length;
         _indices += indices.Length;
         if (_indexCopy.Length < indices.Length)
         {

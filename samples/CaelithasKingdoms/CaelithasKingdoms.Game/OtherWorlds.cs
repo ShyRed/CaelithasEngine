@@ -98,6 +98,15 @@ internal sealed class OtherWorlds(GameContext game, DawnWorld home, ReferenceFra
         return sun / sun.Length();
     }
 
+    // How bright the sun is there now, in lux: Earth's for as many watts. And its angular radius.
+    public (double Lux, double Radius) SunAt(Body body)
+    {
+        const double EarthLux = 128_000;
+        const double EarthLight = 1_361;
+        var (star, distance) = (home.System.Star, frames.Between(system, body.Frame).Apply(default).Length());
+        return (EarthLux / EarthLight * star.Luminosity / (4 * Math.PI * distance * distance), Math.Asin(star.Radius / distance));
+    }
+
     // Whether the player can go there: its map is laid out and a landing place found, for which it starts to look.
     public bool TryLand(OtherWorld world, [NotNullWhen(true)] out Landing? landing)
     {
