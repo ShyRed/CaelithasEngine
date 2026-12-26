@@ -31,7 +31,7 @@ So a descent that is asked for in time keeps the 2 pixels for the ground itself.
 
 **Built, third part, the fade:** once every Node in use holds both grounds, all go from the old to the new over 2 s, heights, normals and colours by one weight, and whoever stands there rides along ([terrain-change.md](../design/terrain-change.md)). The worst case above, 126 px, then takes 2 s instead of one Frame. The snow line doesn't climb the slope: grass turns to snow where it stands.
 
-**The same scene on the GPU:** half way, the picture is on average 0.37 of 255 steps from that of a hill half as high, 12.1 and 11.6 from those before and after. The motion the pre-pass writes is within 1.3% of a value worked out by hand, and 0 once the fade is over.
+**The same scene on the GPU:** half way, the picture is on average 0.70 of 255 steps from that of a hill half as high, 15.1 and 10.9 from those before and after. The motion the pre-pass writes is within 1.3% of a value worked out by hand, and 0 once the fade is over.
 
 **It nearly missed 30 fps.** The first version redrew every cached shadow cascade in every Frame: 42 ms at p95 on an integrated GPU at Low. Now they take turns, one a Frame, and a real fade takes 30.8 ms at p95 ([measured](../design/terrain-change.md#what-it-costs)).
 
