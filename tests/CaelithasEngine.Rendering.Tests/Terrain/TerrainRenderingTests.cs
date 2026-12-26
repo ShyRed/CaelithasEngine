@@ -350,9 +350,25 @@ public sealed class TerrainRenderingTests : IDisposable
         }
 
         // One colour over all of it, the sward too.
-        terrain.Material = terrain.Material with { Tint = new float3(0.5f, 0.05f, 0.05f), HasSnow = false };
+        terrain.Material = terrain.Material with { Tint = new float3(0.5f, 0.05f, 0.05f) };
         var red = PngImage.Read(Shoot("bare-red"));
         Assert.True(Middle(plain, 1) > Middle(plain, 0) && Middle(red, 0) > 2 * Middle(red, 1), $"{Middle(red, 0):F0} red to {Middle(red, 1):F0} green.");
+
+        // And over a high plain from so far off that the layers no longer show, but for its snow, unless it has none.
+        var tinted = terrain.Material;
+        renderer.RemoveTerrain(terrain);
+        terrain = renderer.AddTerrain(
+            new TerrainGenerator().Generate(new TerrainRecipe { Radius = 6_371_000, BaseHeight = 3_000, ContinentOctaves = 1, ContinentHeight = 1, DetailOctaves = 1, DetailHeight = 1 }, context),
+            terrain.Centre,
+            new TerrainOptions { PoolSlots = 2048 });
+        terrain.Material = tinted;
+        walker.EyeHeight = 8_000;
+        Settle(host, terrain);
+        var white = PngImage.Read(Shoot("high-white"));
+        terrain.Material = tinted with { HasSnow = false };
+        red = PngImage.Read(Shoot("high-red"));
+        Assert.InRange(Middle(white, 0) / Middle(white, 1), 0.8, 1.2);
+        Assert.True(Middle(red, 0) > 2 * Middle(red, 1), $"{Middle(red, 0):F0} red to {Middle(red, 1):F0} green.");
 
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
 

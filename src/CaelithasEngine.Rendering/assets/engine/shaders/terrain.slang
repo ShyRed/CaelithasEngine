@@ -393,8 +393,8 @@ static const float3 HerbTip = float3(0.85, 0.95, 0.55);
 static const float SwardDetailLow = 0.3;
 static const float SwardDetailHigh = 2.5;
 
-// In m: from where to where ground of one colour (TerrainMaterial.Tint) loses the layers' detail. Past it no texture is sampled,
-// and what repeats every few metres draws no grid.
+// In m: from where to where ground of one colour (TerrainMaterial.Tint) loses the layers' detail. Past it their colours and
+// normals aren't sampled, and what repeats every few metres draws no grid.
 static const float2 TintPlain = float2(1000.0, 3000.0);
 
 // The two layers with the largest rule weights blend by height (Mishkinis 2013). Both weights less the third largest,
@@ -914,12 +914,14 @@ float4 texturedFragment(TerrainOut input) : SV_Target
     }
 
     // One colour over all of the ground (TerrainMaterial.Tint), a stand-in until the layers go by Surface Class (W7b): near by,
-    // the layers' fine detail and their tint over tens of metres show on it.
+    // the layers' fine detail and their tint over tens of metres show on it, the less the brighter it is, as snow has little of its own
+    // and can't give back more light than it gets.
     if ((overall & 3u) == 2u)
     {
         float relief = clamp(dot(colour, float3(0.2126, 0.7152, 0.0722)) / max(dot(meanColour, float3(0.2126, 0.7152, 0.0722)), 1e-4), SwardDetailLow, SwardDetailHigh);
         float broad = pow(max(dot(tint, float3(0.2126, 0.7152, 0.0722)), 0.05), SwardTintPower);
-        colour = input.sward.rgb * lerp(relief * broad, 1.0, plain);
+        float even = max(plain, saturate(dot(input.sward.rgb, float3(0.2126, 0.7152, 0.0722))));
+        colour = min(input.sward.rgb * lerp(relief * broad, 1.0, even), 1.0);
         bent = normalize(lerp(bent, n, plain));
         roughness = lerp(roughness, 1.0, plain);
     }

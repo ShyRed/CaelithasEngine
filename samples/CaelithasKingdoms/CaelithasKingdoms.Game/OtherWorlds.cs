@@ -203,7 +203,7 @@ internal sealed class LandingWork
         {
             Ground = ground ?? new CoarseSurface(recipe, map);
             _result = LandingSearch.Find(map, Ground, sun);
-            Tint = WorldTint.Of(map, pressure, DawnScene.Meadow);
+            Tint = WorldTint.Of(map, recipe, pressure, DawnScene.Meadow);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {

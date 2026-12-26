@@ -122,10 +122,10 @@ public sealed record TerrainMaterial
     /// <see cref="Sward"/> and the layers' own; their fine detail stays, but fades out from 1 to 3 km away. Null, the default, for
     /// none.</summary>
     /// <remarks>A stand-in for bodies whose ground isn't what the layers show, such as bare rock or sand, until the layers go by
-    /// Surface Class (W7b of the Worlds phase), which takes this away again.</remarks>
+    /// Surface Class (W7b of the Worlds phase), which takes this away again. The forest of a <see cref="FarField"/> still covers it.</remarks>
     public float3? Tint { get; init; }
 
-    /// <summary>Whether level ground from about 2,400 m up is white: true by default. A stand-in as <see cref="Tint"/> is, for bodies too
+    /// <summary>Whether level ground from about 2,400 m up, where snow has half of it, is white: true by default. A stand-in as <see cref="Tint"/> is, for bodies too
     /// hot or too dry for snow.</summary>
     public bool HasSnow { get; init; } = true;
 
