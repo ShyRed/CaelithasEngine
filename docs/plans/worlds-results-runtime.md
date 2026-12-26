@@ -182,3 +182,42 @@ W5c promises 6 s for a corner's four, so low orbit has room to spare. A game wit
 **Left:** nothing draws exact ground yet (W2e).
 
 **W2e** has its own page: [worlds-results-ground.md](worlds-results-ground.md).
+
+## W2h. Per-Node splits
+
+**Built:** `ISurface.NodeError`, a Node's own reach and morph range in the selection, and one shared range along edges whose Nodes differ ([design](../design/terrain-detail.md#per-node-splits)). No Surface reports rough Nodes yet, so today's ground is selected and drawn as before; W5e's channels come first.
+
+**A net of rivers,** 71 of 600 m by 25 m and 160 of 120 m by 6 m within 400 km, on the dawn sample's ground, in Nodes selected over the whole body (calculated on the CPU, the sample's reach from high up):
+
+| Height | No rivers | Rivers | 24 canyons, 500 m deep and 2 km wide |
+| --- | --- | --- | --- |
+| 1.7 m | 552 | 573 | 675 |
+| 300 m | 516 | 531 | 639 |
+| 5 km | 780 | 780 | 921 |
+| 50 km | 654 | 654 | 759 |
+| 400 km | 390 | 390 | 390 |
+
+At 1080p on the full grid; at Low (360 lines, half grid) rivers add up to 5 % and canyons up to 28 %. While every river counted, however shallow, the same net added up to 41 %.
+
+**Towards a canyon,** from 60 km to 1.5 km in 3,000 steps at 1080p, 300 points of its ground, drawn as the shader does: how far each lies from the ground, and its largest jump from one step to the next, in pixels (CPU).
+
+| Canyon | One error per level: off, jump | Per Node: off, jump |
+| --- | --- | --- |
+| 500 m deep, 2 km wide | 1.5, 1.0 | 1.0, 0.8 |
+| 100 m deep, 300 m wide | 3.3, 2.9 | 1.8, 0.9 |
+| 200 m deep, 100 m wide | 38.6, 37.4 | 5.2, 3.1 |
+
+**The picture is unchanged:** at the home's five stops and two of the body of Seed 47, at High and at Low, it differs from `main` by no more than `main` from itself.
+
+**Terrain's pixel error under the Render Scale** ([#204](https://github.com/ShyRed/CaelithasEngine/issues/204)). A CPU probe compared counting rendered pixels, as built, with counting output pixels: 12 places a ground, at 1.7 m, 300 m and 5 km, 4,000 points each on the drawn triangles, and how far each lies from the ground, in output pixels at 1080p.
+
+| Ground | Scale, grid | Nodes selected | 99 % within | Largest | Nodes by output pixels | 99 % within | Largest |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Dawn sample | 50 %, full | 485 | 0.46 | 0.97 | 485 | 0.46 | 0.97 |
+| | 50 %, half | 667 | 0.75 | 1.5 | 1,555 | 0.47 | 1.1 |
+| Body of Seed 47, coarse | 67 %, full | 528 | 0.16 | 0.72 | 739 | 0.14 | 0.36 |
+| | 50 %, half | 1,748 | 0.18 | 0.54 | 5,366 | 0.11 | 0.29 |
+| A rugged moon, 1,700 km | 67 %, full | 621 | 0.19 | 0.90 | 1,028 | 0.16 | 0.64 |
+| | 50 %, half | 1,765 | 0.21 | 0.70 | 5,068 | 0.11 | 0.36 |
+
+At 2160p the largest was 2.2 output pixels, on the dawn sample's half grid.
