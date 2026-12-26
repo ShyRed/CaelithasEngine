@@ -362,11 +362,6 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body) : F
                 return status;
             }
 
-            if (scene.IsOnBody)
-            {
-                return StepStatus.Failed("--descend goes from the home's orbit stop to its coast: run it without --body.");
-            }
-
             scene.Descend(seconds);
             return StepStatus.Done;
         }

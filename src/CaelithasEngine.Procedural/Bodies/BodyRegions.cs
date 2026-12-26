@@ -84,6 +84,10 @@ public sealed partial class BodyRegions : IDisposable
     /// <remarks>It keeps the solves of the regions a body holds and of their neighbours, 0.2 MB each.</remarks>
     public bool IsDrawn { get; init; }
 
+    /// <summary>For trials of how ground changes, until regions have erosion: a stand-in moves heights by as much as erosion
+    /// will. It isn't erosion and looks like none. Never offer it in a game's settings; it goes when erosion comes.</summary>
+    public bool HasErosionStandIn { get; init; }
+
     internal AssetCache? Cache { get; }
 
     internal TimeProvider Time { get; }
@@ -131,7 +135,8 @@ public sealed partial class BodyRegions : IDisposable
         }
 
         var input = new BodyInput(recipe);
-        var ground = new BodyGround(this, recipe, coarse, key, Array.ConvertAll(_stages, stage => stage.For(input)));
+        RegionStage[] stages = HasErosionStandIn ? [.. _stages, new ErosionStandIn()] : _stages;
+        var ground = new BodyGround(this, recipe, coarse, key, Array.ConvertAll(stages, stage => stage.For(input)));
         _grounds.Add(ground);
         return ground;
     }

@@ -326,7 +326,29 @@ public sealed class BodyRegionsTests : IDisposable
         static double3 Unit(NodeId node) => CubeSphere.LatticeDirection(node, 1, 1, 2);
     }
 
-    // With the stand-in nothing changes, so a step has nothing to rebuild and only says what is final. A game that draws
+    // The stand-in for erosion that trials turn on moves land by hundreds of metres and keeps to what it says of itself, or its
+    // regions would be plain ground.
+    [Fact]
+    public void Drawn_WithTheStandInForErosion_ChangesTheLand()
+    {
+        using var pool = new GenerationPool(new GenerationPoolOptions { Threads = 4, TeamThreads = 4, Priority = ThreadPriority.Normal });
+        using var regions = new BodyRegions(pool) { IsDrawn = true, HasErosionStandIn = true };
+        var map = Map(Earth);
+        var ground = regions.Of(Earth, map, 1);
+        var land = Enumerable.Range(0, ground.Cut.Count).Select(ground.Cut.NodeOf).First(top => new CoarseSurface(Earth, map).Estimate(Middle(top)).MeanHeight > 1_000);
+        IGroundStep? step = null;
+        Eventually.Until(
+            () =>
+            {
+                ground.Want([new(Middle(land), 1)]);
+                regions.Integrate();
+                return ground.TryStep(out step);
+            },
+            "the land to change");
+        Assert.InRange(step!.Largest, 100, 2_500);
+    }
+
+    // With the first stage alone nothing changes, so a step has nothing to rebuild and only says what is final. A game that draws
     // nothing gets no steps.
     [Theory]
     [InlineData(true)]

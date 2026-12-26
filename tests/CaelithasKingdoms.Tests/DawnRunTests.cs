@@ -218,8 +218,9 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
     }
 
     // The home's sky over a generated body (docs/plans/worlds-sessions-runtime.md, W2c): Play waits until its map is made,
-    // and its orbit and coast stops draw without a validation error. A launch of its own, as --body holds for a whole run.
-    // It needs no forest, so it takes seconds.
+    // and its orbit and coast stops draw without a validation error, the way down between them too, while its ground changes
+    // step by step as it is made (W2e). A launch of its own, as --body holds for a whole run. It needs no forest, so it takes
+    // seconds.
     [Fact]
     public void A_generated_body_is_drawn_from_orbit_and_from_its_coast()
     {
@@ -231,10 +232,10 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
         var coast = folder.Combine("out", "coast.png");
         string[] args =
         [
-            "--body", "47",
+            "--body", "47:trial",
             "--expect-focus", "Play", "--press", "Key/Enter",
             "--stop", "orbit", "--settle", "--screenshot", orbit,
-            "--stop", "coast", "--settle", "--screenshot", coast,
+            "--descend", "3", "--wait", "190", "--settle", "--screenshot", coast,
             "--quit",
             "--validation", "--timeout", "840",
         ];
