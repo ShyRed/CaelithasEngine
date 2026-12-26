@@ -45,17 +45,17 @@ public sealed class CoarseSurface : ISurface
     /// <param name="recipe">What the map was made from, such as <see cref="BodyBake.Recipe"/>.</param>
     /// <param name="map">The whole body's map, at least 64 cells along a face.</param>
     /// <exception cref="ArgumentNullException"><paramref name="map"/> is null.</exception>
-    /// <exception cref="ArgumentOutOfRangeException">A value of the Recipe outside the range its docs give.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A value of the Recipe without a nearest one, such as NaN.</exception>
     /// <exception cref="ArgumentException">The map is a part of a body, is smaller or has no layer <c>height</c>.</exception>
     public CoarseSurface(in BodyRecipe recipe, BodyMap map)
     {
-        recipe.ThrowIfOutOfRange(nameof(recipe));
-        var shape = new MapShape(recipe, map);
+        var made = recipe.Nearest(nameof(recipe));
+        var shape = new MapShape(made, map);
         _ground = new MapGround(shape);
         _errors = shape.LevelErrors();
         Relief = shape.Relief;
-        _sea = BodyNature.Of(recipe).OceanShare is 0 ? LiquidSample.None : new LiquidSample(LiquidKind.Water, 0);
-        Radius = recipe.Radius;
+        _sea = BodyNature.Of(made).OceanShare is 0 ? LiquidSample.None : new LiquidSample(LiquidKind.Water, 0);
+        Radius = made.Radius;
     }
 
     /// <inheritdoc/>

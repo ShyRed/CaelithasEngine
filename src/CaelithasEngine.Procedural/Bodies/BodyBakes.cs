@@ -79,8 +79,7 @@ public sealed class BodyBakes : IDisposable
     /// <summary>Makes one map of a body on the calling thread, for a tool or a test: the same bits as in the background.</summary>
     internal static BodyMap BakeNow(in BodyRecipe recipe, int size, GenScratch scratch)
     {
-        recipe.ThrowIfOutOfRange(nameof(recipe));
-        var input = new BodyInput(recipe);
+        var input = new BodyInput(recipe.Nearest(nameof(recipe)));
         BodyMap? map = null;
         foreach (var stage in DefaultStages())
         {
@@ -93,17 +92,18 @@ public sealed class BodyBakes : IDisposable
     }
 
     /// <summary>Asks for a body. Returns at once; its maps arrive in <see cref="Integrate"/>.</summary>
-    /// <param name="recipe">What to make it from.</param>
+    /// <param name="recipe">What to make it from. Values outside their ranges are moved to the nearest end, and
+    /// <see cref="BodyBake.Recipe"/> then holds those.</param>
     /// <param name="priority">Higher runs sooner, among bodies only.</param>
-    /// <exception cref="ArgumentOutOfRangeException">A value of the Recipe outside the range its docs give, or a priority that
+    /// <exception cref="ArgumentOutOfRangeException">A value of the Recipe without a nearest one, such as NaN, or a priority that
     /// isn't a finite number.</exception>
     /// <exception cref="ObjectDisposedException">The bakes are disposed.</exception>
     public BodyBake Request(in BodyRecipe recipe, float priority = 0)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ThrowIfNotFinite(priority);
-        recipe.ThrowIfOutOfRange(nameof(recipe));
-        var bake = new BodyBake(this, recipe, Steps(recipe), priority);
+        var made = recipe.Nearest(nameof(recipe));
+        var bake = new BodyBake(this, made, Steps(made), priority);
         _baking.Add(bake);
         if (_cache is null)
         {
@@ -135,6 +135,8 @@ public sealed class BodyBakes : IDisposable
             {
                 read.Bake.Land(map, run);
             }
+
+            read.LetGo();
         }
 
         _scheduler.Integrate();
@@ -305,7 +307,9 @@ public sealed class BodyBakes : IDisposable
 /// arrives at once and not one stage a Frame.</summary>
 internal sealed class BodyBakeRead(BodyBake bake, AssetCache cache, TimeProvider time, AssetCacheKey[] keys) : IStreamingWork
 {
-    public BodyBake Bake => bake;
+    private BodyBake? _bake = bake;
+
+    public BodyBake Bake => _bake!;
 
     public StreamingRequest Request { get; set; }
 
@@ -338,7 +342,12 @@ internal sealed class BodyBakeRead(BodyBake bake, AssetCache cache, TimeProvider
     {
     }
 
-    public void Cancelled()
+    public void Cancelled() => LetGo();
+
+    /// <summary>As <see cref="ShortWork.LetGo"/>.</summary>
+    public void LetGo()
     {
+        _bake = null;
+        Found.Clear();
     }
 }

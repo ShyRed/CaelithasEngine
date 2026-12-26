@@ -78,6 +78,10 @@ _Avoid_: world generation, simulation (it runs once, not over time)
 An Orbital Body's cube-sphere maps that the Bake writes: height, drainage, Climate and Biomes. It comes in tiers, coarsest first: the whole body coarsely, then a Bake Region at a time finely. Surface Chunks add finer detail on top.
 _Avoid_: world map, heightmap (it holds more than height), planet texture
 
+**Relief**:
+How high an Orbital Body's ground rises and falls, as a parameter of its Recipe: times the heights it has otherwise. 0 is a smooth ball.
+_Avoid_: height scale, amplitude, bumpiness
+
 **Coarse ground**:
 An Orbital Body's Surface before its exact ground exists: the coarse tiers of its Body Map with noise finer than their cells. It is for looking only: nothing stands on it, is placed on it, collides with it or is saved with its height.
 _Avoid_: preview terrain, low-detail terrain (a far Detail Level of exact ground is coarse too), placeholder

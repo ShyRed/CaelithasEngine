@@ -41,6 +41,14 @@ public enum BodyConstraint : byte
     /// <summary>The <see cref="BodyRecipe.Rainfall"/> asked for can fall: there is air for it, some sea, and light enough to
     /// lift so much water. A small sea is enough, though its body has little rain by itself.</summary>
     Rain,
+
+    /// <summary>Every value lies in the range its docs give. If not, the body is made with the nearest
+    /// (<see cref="BodyReport.Made"/>).</summary>
+    InRange,
+
+    /// <summary>The <see cref="BodyRecipe.OceanShare"/> asked for has heights that part land and sea: on a smooth ball
+    /// (<see cref="BodyRecipe.Relief"/> 0) there is only all or nothing.</summary>
+    Shore,
 }
 
 /// <summary>The values of a <see cref="BodyRecipe"/> a check can name.</summary>
@@ -77,8 +85,9 @@ public sealed class BodyReport
 {
     private readonly BodyCheck[] _checks;
 
-    internal BodyReport(in BodyRecipe recipe)
+    internal BodyReport(in BodyRecipe asked, in BodyRecipe recipe)
     {
+        Made = recipe;
         var nature = BodyNature.Of(recipe);
         (Mass, Gravity, Pressure, OceanShare) = (nature.Mass, nature.Gravity * 9.806_65, nature.Pressure, nature.OceanShare);
         Span<double> land = stackalloc double[EnergyBalance.Bands];
@@ -115,11 +124,16 @@ public sealed class BodyReport
             Result(BodyConstraint.Sea, hasSea, recipe.OceanShare.HasValue ? BodyPin.OceanShare : recipe.MeanTemperature.HasValue ? BodyPin.MeanTemperature : recipe.Pressure.HasValue ? BodyPin.Pressure : BodyPin.None),
             new(BodyConstraint.ClimateModel, isModelled ? CheckOutcome.Held : CheckOutcome.Unmet, BodyPin.None),
             Result(BodyConstraint.Rain, rain == 0 || (hasAir && OceanShare > 0 && rain <= RainParameters.MostUnder(RainParameters.LightOf(nature))), hasAir ? BodyPin.Rainfall : BodyPin.None),
+            Result(BodyConstraint.InRange, asked with { OceanShare = null } == recipe with { OceanShare = null } && asked.OceanShare is null or (>= 0 and <= 1), BodyPin.None),
+            Result(BodyConstraint.Shore, recipe.Relief > 0 || asked.OceanShare is null or <= 0 or >= 1, BodyPin.None),
         ];
 
         static BodyCheck Result(BodyConstraint kind, bool holds, BodyPin pin) =>
             new(kind, holds ? CheckOutcome.Held : pin == BodyPin.None ? CheckOutcome.Unmet : CheckOutcome.BrokenByPin, holds ? BodyPin.None : pin);
     }
+
+    /// <summary>What the body is made from: the Recipe asked about, or the nearest one there is.</summary>
+    public BodyRecipe Made { get; }
 
     /// <summary>The warmest month anywhere, in kelvin, for ground of the mean height. Valleys are warmer, and so is
     /// the sea of a body that is mostly land, as it lies far below that.</summary>

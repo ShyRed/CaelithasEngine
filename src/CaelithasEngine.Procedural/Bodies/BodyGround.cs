@@ -233,9 +233,9 @@ public sealed class BodyGround : IExactGround
     }
 
     /// <summary>A solve arrived.</summary>
-    internal void Land(int region, BodyMap map)
+    internal void Land(int region, UInt128 key, BodyMap map)
     {
-        if (_solves.TryGetValue(region, out var solve))
+        if (_solves.TryGetValue(region, out var solve) && solve.State == SolveState.Making && solve.Request.Key == key)
         {
             Arrive(solve, map);
         }
@@ -601,6 +601,7 @@ public sealed class BodyGround : IExactGround
     /// <summary>Lays out what the coarse map gives: some tens of milliseconds.</summary>
     private sealed class ShapeWork(BodyGround ground) : ShortWork
     {
+        private BodyGround _ground = ground;
         private MapShape? _shape;
         private MapGround? _coarse;
         private double[] _errors = [];
@@ -609,56 +610,62 @@ public sealed class BodyGround : IExactGround
         {
             if (Failure is { } failure)
             {
-                BodyRegions.LogLayoutFailed(ground._regions.Logger, failure);
-                for (var number = 0; number < ground.Cut.Count; number++)
+                BodyRegions.LogLayoutFailed(_ground._regions.Logger, failure);
+                for (var number = 0; number < _ground.Cut.Count; number++)
                 {
-                    ground.Fail(number, NoSolve);
+                    _ground.Fail(number, NoSolve);
                 }
 
                 return;
             }
 
-            (ground._errors, ground._coarseGround, ground.Shape) = (_errors, _coarse, _shape);
-            ground._drawn = ground._kept.Length > 0 ? new DrawnGround(ground.Cut, _coarse!, _errors, ground._sea, ground.Recipe.Radius) : null;
+            (_ground._errors, _ground._coarseGround, _ground.Shape) = (_errors, _coarse, _shape);
+            _ground._drawn = _ground._kept.Length > 0 ? new DrawnGround(_ground.Cut, _coarse!, _errors, _ground._sea, _ground.Recipe.Radius) : null;
         }
+
+        public override void LetGo() => (_ground, _shape, _coarse) = (null!, null, null);
 
         protected override void Work()
         {
-            _shape = new MapShape(ground.Recipe, ground.Coarse);
+            _shape = new MapShape(_ground.Recipe, _ground.Coarse);
             _coarse = new MapGround(_shape);
             var limit = default(ChangeLimit);
-            foreach (var stage in ground.Stages)
+            foreach (var stage in _ground.Stages)
             {
                 limit += stage.Limit;
             }
 
-            _errors = _shape.LevelErrors(ground.Cut.FineSize, limit.Mixed.Near, limit.Most);
+            _errors = _shape.LevelErrors(_ground.Cut.FineSize, limit.Mixed.Near, limit.Most);
         }
     }
 
     /// <summary>Looks for a solve in the Asset Cache.</summary>
     private sealed class ReadWork(BodyGround ground, Solve solve) : ShortWork
     {
+        private BodyGround _ground = ground;
+        private Solve _solve = solve;
         private BodyMap? _found;
 
         public override void Land()
         {
             // An entry that doesn't decode is made again.
-            if (_found is { } map && map.Grid.Equals(ground.Cut.SolveGrid(solve.Region)))
+            if (_found is { } map && map.Grid.Equals(_ground.Cut.SolveGrid(_solve.Region)))
             {
-                ground.Arrive(solve, map);
+                _ground.Arrive(_solve, map);
             }
             else
             {
-                ground.Make(solve);
+                _ground.Make(_solve);
             }
         }
 
+        public override void LetGo() => (_ground, _solve, _found) = (null!, null!, null);
+
         protected override void Work()
         {
-            var solves = ground._regions.Solves;
-            var key = solves.Generator.Key(new RegionSolveRecipe { Ground = ground, Region = solve.Region });
-            if (ground._regions.Cache!.TryRead(GenerationScheduler.CacheKey(solves.Generator, key), out var bytes))
+            var solves = _ground._regions.Solves;
+            var key = solves.Generator.Key(new RegionSolveRecipe { Ground = _ground, Region = _solve.Region });
+            if (_ground._regions.Cache!.TryRead(GenerationScheduler.CacheKey(solves.Generator, key), out var bytes))
             {
                 _found = BodyMap.Codec.Read(bytes);
             }
@@ -668,45 +675,55 @@ public sealed class BodyGround : IExactGround
     /// <summary>Mixes a region from the solves there are, and makes its Surface.</summary>
     private sealed class MixWork(BodyGround ground, Region region, BodyMap?[] solves, int mask) : ShortWork
     {
+        private BodyGround _ground = ground;
+        private Region _region = region;
+        private BodyMap?[] _solves = solves;
         private FineSurface? _surface;
 
         public override void Land()
         {
-            region.Mixing = null;
+            _region.Mixing = null;
             if (Failure is { } failure)
             {
-                BodyRegions.LogMixFailed(ground._regions.Logger, failure, region.Number);
-                ground.Fail(region.Number, NoGround);
+                BodyRegions.LogMixFailed(_ground._regions.Logger, failure, _region.Number);
+                _ground.Fail(_region.Number, NoGround);
                 return;
             }
 
-            region.Mixed = mask;
-            Volatile.Write(ref ground._surfaces[region.Number], _surface);
+            _region.Mixed = mask;
+            Volatile.Write(ref _ground._surfaces[_region.Number], _surface);
         }
+
+        public override void LetGo() => (_ground, _region, _solves, _surface) = (null!, null!, [], null);
 
         protected override void Work()
         {
-            var baked = ground.Cut.Finish(region.Number, RegionSolveGenerator.Layer, solves);
-            _surface = new FineSurface(baked, ground._coarseGround!, ground._errors, ground._sea, ground.Recipe.Radius);
+            var baked = _ground.Cut.Finish(_region.Number, RegionSolveGenerator.Layer, _solves);
+            _surface = new FineSurface(baked, _ground._coarseGround!, _ground._errors, _ground._sea, _ground.Recipe.Radius);
         }
     }
 
     /// <summary>Makes the drawn ground's next step.</summary>
     private sealed class StepWork(BodyGround ground, DrawnGround drawn, BodyMap?[] solves, ulong[] set) : ShortWork
     {
+        private BodyGround _ground = ground;
+        private DrawnGround _drawn = drawn;
+        private BodyMap?[] _solves = solves;
         private IGroundStep? _step;
 
         public override void Land()
         {
-            ground._stepping = null;
-            ground._step = _step;
+            _ground._stepping = null;
+            _ground._step = _step;
             if (Failure is { } failure)
             {
-                BodyRegions.LogStepFailed(ground._regions.Logger, failure);
-                ground._failedStep = set;
+                BodyRegions.LogStepFailed(_ground._regions.Logger, failure);
+                _ground._failedStep = set;
             }
         }
 
-        protected override void Work() => _step = drawn.To(solves);
+        public override void LetGo() => (_ground, _drawn, _solves, _step) = (null!, null!, [], null);
+
+        protected override void Work() => _step = _drawn.To(_solves);
     }
 }

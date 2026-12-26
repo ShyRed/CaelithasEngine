@@ -1,4 +1,5 @@
 using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Procedural.Climate;
 
 namespace CaelithasEngine.Procedural.Bodies;
 
@@ -44,7 +45,7 @@ public sealed class BodyBake
         Runs = _runs.AsReadOnly();
     }
 
-    /// <summary>What the body is made from.</summary>
+    /// <summary>What the body is made from: what was asked for, or the nearest there is (<see cref="BodyReport.Made"/>).</summary>
     public BodyRecipe Recipe { get; }
 
     /// <summary>The first look, 64 cells along each cube face's edge; null until its last stage is done.</summary>

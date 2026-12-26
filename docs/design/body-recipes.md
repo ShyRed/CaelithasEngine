@@ -1,6 +1,6 @@
 # Bodies made to order
 
-Status: principle **decided** by the maintainer (2026-12-23); the design is proposed (the Worlds phase builds it, [plan](../plans/worlds.md)). Built: `BodyRecipe` with Seed and radius, asked for through `BodyBakes` (W2b), with the share of ocean and `Tectonics` (W3a), and with orbit, mass, air, temperature, starting points and `Check` (W4a), and rain (W4b) · Packages: `CaelithasEngine.Procedural` (`BodyRecipe`, the list of bodies), `CaelithasEngine.Rendering` (draws them), `CaelithasEngine.UI` (the optional Screen)
+Status: principle **decided** by the maintainer (2026-12-23); the design is proposed (the Worlds phase builds it, [plan](../plans/worlds.md)). Built: `BodyRecipe` with Seed and radius, asked for through `BodyBakes` (W2b), with the share of ocean and `Tectonics` (W3a), and with orbit, mass, air, temperature, starting points and `Check` (W4a), and rain (W4b); the list of bodies with relief and places (W2i) · Packages: `CaelithasEngine.Procedural` (`BodyRecipe`, the list of bodies), `CaelithasEngine.Rendering` (draws them), `CaelithasEngine.UI` (the optional Screen)
 
 How a game says what world it wants. How that world is then made during play is in [planet-runtime.md](planet-runtime.md), and what the stages do in [planet-bake.md](planet-bake.md).
 
@@ -20,9 +20,9 @@ The outcomes are those Star Systems already use (`CheckOutcome`). None of them r
 | --- | --- | --- | --- |
 | `Held` | Physics agrees | Ocean share 0.7 at 15 °C | As asked |
 | `BrokenByPin` | Physically unusual, and asked for | A hot desert far outside the Habitable Zone; rain on a body without a sea | **As asked.** The report names the Pin |
-| `Unmet` | The generator truly can't do it | A radius the grids can't hold; a liquid without a `LiquidKind`; half an ocean on a perfectly smooth ball | The nearest it can do. The report names what was asked and what was made |
+| `Unmet` | The generator truly can't do it | A radius the grids can't hold, or any value outside its range; a liquid without a `LiquidKind`; half an ocean on a perfectly smooth ball | The nearest it can do. `BodyReport.Made` is the Recipe that was made |
 
-So "unusual" is never `Unmet`, and nothing is changed silently. A slice may find another impossible case; it then joins this list by name. A game decides which outcomes it treats as errors.
+So "unusual" is never `Unmet`, and nothing is changed silently. Only a value with no nearest one throws: NaN, or a mass, day or year that isn't above 0. A slice may find another impossible case; it then joins this list by name. A game decides which outcomes it treats as errors.
 
 ## Parameters
 
@@ -30,10 +30,10 @@ Ranges are proposals [A]; each slice settles its own. Everything not set is deri
 
 | Parameter | Range | Set to the end of its range | Slice |
 | --- | --- | --- | --- |
-| Seed; radius | 20 to 1,000,000 km (built): below, heights kept under half the radius would leave little of Earth's; above, noise can't resolve a few metres. Until W2i makes it `Unmet`, a value outside any built range throws | – | W2b |
+| Seed; radius | 20 to 1,000,000 km (built): below, heights kept under half the radius would leave little of Earth's; above, noise can't resolve a few metres | – | W2b |
 | Orbit: star's light, eccentricity, tilt, midsummer, day, year | Any (built, `BodyOrbit`); Earth's unless given | No light; no seasons | W4a |
 | Mass | Any above 0 (built); a rocky body's of that radius unless set | – | W4a |
-| Relief | 0 to 3 times the derived height | A smooth ball, all land or all sea; giant mountains | W2i |
+| Relief | 0 to 3 times the heights the body has otherwise (built) | A smooth ball, all land or all sea; giant mountains | W2i |
 | Ocean share | 0 to 100% of the area (built); from light, air and Seed unless set, 70% without an orbit | No sea at all; no land at all | W3a |
 | Tectonics: style | Plates, or none (built) | Heights from noise | W3a |
 | Number of plates; how unlike in size | 1 to 64, 18 to 30 from the Seed unless set; 0 to 1 (built) | One plate, no belts; equal plates | W3a |
@@ -51,40 +51,61 @@ Surface gravity (M4), Storminess (M4, WL) and Resurfacing Age (with craters) joi
 
 A pinned mean is solved for, not hoped for: the Climate gives the air the greenhouse it takes, and the finished ground has the mean asked. Sea level is set by counting cells until the share is right. Erosion moves no cell over it, so it holds on the finished coarse map; on the ground it holds within one percentage point [A], since fine ground moves the coast a little. At 0% and 100% there is no tolerance: the level lies outside the `Bounds` of every tier, so no fine hill becomes an island.
 
+**Relief** multiplies the Bake's heights, and the finer ground follows, as its noise takes its strength from the slopes. On a small body it is capped, as heights stay below half the radius. It isn't derived from gravity: the Moon's heights are about as large as Earth's, so real numbers would have to come first.
+
 **Frozen** means that the warmest month is below the liquid's freezing point everywhere. A low mean alone doesn't promise that, so the starting point `Frozen` sets contrast and swing as well, and the report's `Warmest` tells whether a game's own values leave a warm belt, on ground of the mean height: deep valleys, and the sea of a body that is nearly all land, are warmer.
 
-**Starting points** are ordinary Recipes a game can change: `Temperate`, `Desert`, `Ocean`, `Frozen` (built), and `Rocky` for an airless one. They hold Pins only, so they work with any Seed. They replace the name `BodyPresets` of earlier designs, since a preset is a Shading Preset here.
+**Starting points** are ordinary Recipes a game can change: `Temperate`, `Desert`, `Ocean`, `Frozen`, and `Rocky` for an airless one (built). They hold Pins only, so they work with any Seed. They replace the name `BodyPresets` of earlier designs, since a preset is a Shading Preset here.
 
 ## In code
 
-A sketch; W2i settles the names.
+Built (W2i): `game.Bodies`, from `UseBodies()`. The two calls on stages are still a sketch.
 
 ```csharp
-// A Seed is enough.
-var body = game.Bodies.Add(new BodyRecipe { Seed = Seed.From(42) }, orbit);
+// A Seed is enough. The place gives light, days and seasons.
+var place = BodyPlace.Of(system, 1, frames, systemFrame);
+var world = game.Bodies.Add(new BodyRecipe { Seed = Seed.From(42) }, place);
 
 // Made to order: what is set wins.
-var recipe = BodyRecipe.Desert with { Seed = Seed.From(7), MeanTemperature = 328, OceanShare = 0, Rainfall = 0 };
+var recipe = BodyRecipe.Desert with { Seed = Seed.From(7), MeanTemperature = 328, Relief = 1.5 };
 foreach (var check in recipe.Check().Checks)
     log.BodyCheck(check.Kind, check.Outcome, check.BrokenBy);
-var dune = game.Bodies.Add(recipe, orbit);
+var dune = game.Bodies.Add(recipe, place);
 
-// Without rivers, and with the game's own plates.
+if (dune.Ground is { } ground) { /* ask for Nodes, stand on them */ }
+dune = game.Bodies.Replace(dune, dune.Recipe with { Rainfall = 1 });   // the dry one stays until this can be seen
+game.Bodies.Remove(dune);                                              // before that, only calls the change off
+
+// Without rivers, and with the game's own plates: not built yet.
 var custom = BodyRecipe.Temperate with
 {
     Stages = BodyStages.Default.Without(BodyStage.Rivers).With(BodyStage.Plates, new MyPlates()),
 };
-
-game.Bodies.Remove(dune);
 ```
 
-- **A home that must not change pins what it has.** Giving a body an orbit derives its air and sea anew. So the sample pins the ocean share, the pressure and the mean when W2f gives its home one.
-- **The orbit counts.** Light, tilt and spin come from the body's Rails, so the same Recipe on two orbits gives two bodies. `Add` works them out first; they are part of what is generated and of its key.
-- **`Add` returns at once** with the body's handle. Generation starts in the background, and the handle tells how far it is ([Readiness](progressive-content.md)). Works on a Dedicated Server as well; on a client `Rendering` draws every body in the list, Atmosphere included.
-- **A body never changes.** To change a parameter, add the new Recipe in its place with `Replace`: the old body stays until the new one has its first shape. A stage's key holds the parameters it reads and the key of the stage before it, not the whole Recipe, so a wetter body keeps its plates from the cache.
-- **`Remove`** cancels the Bake and frees the memory; the cache keeps what is finished. While a Zone or a moon hangs on the body it fails and says which. Where players go is the game's choice. `Replace` keeps the body's frame, so moons stay; Zones have to leave first, as the ground under them changes.
+- **The handle lives in `Procedural`,** as a `Body` in a `BodyList`. `StarSystem` is immutable and Universe can't see Recipes, and a Dedicated Server needs bodies as well, so it can't be `Rendering`'s.
+- **`Add` returns at once.** Generation starts in the background, and the handle tells how far it is. Finished work comes in once a Frame, or once a Tick where there is no client, and prepares the ground of one body at most each time. `Rendering` will draw the list.
+- **The place counts.** Light, tilt and spin come from `BodyPlace`, unless the Recipe sets an `Orbit`. They are part of what is made and of its key, so one Recipe in two places gives two bodies. `BodyPlace.Of` takes them from a generated Star System.
+- **The list owns a body's two frames,** the inertial one and the one that turns with the ground, and moves them along the orbit (`MoveTo`). It belongs to one thread, and so do the frames given to it: on a client the main thread's own, never those an Authority in the same process moves its Zones in.
+- **Each body has its own ground,** also where two are alike. Their stages and solves run once for both.
+- **A body never changes.** `Replace` makes the new Recipe in its place: the old body stays until the new one has its first shape, or for good if it fails before that. The new one takes over the frames, so moons stay; Zones have to leave first, as the ground under them changes.
+- **`Remove`** cancels what is being made and frees the memory; the cache keeps what is finished. While a Zone or a moon lies in one of the body's frames it fails and says which. Where players go is the game's choice.
 - **Rails** of other bodies don't react to an added one, and the generated Star System stays as it is.
 - **In a Session** only the Authority adds and removes. Sending that to clients is M5's; the Recipe and the orbit are all that has to be sent.
+
+### What a change makes anew
+
+A stage's key holds the values it reads and the key of the stage before, not who set them. So a Pin with the value the body has anyway changes no key, and a change remakes only the stages from the first that reads it:
+
+| Changed | First stage made anew |
+| --- | --- |
+| Seed, plates, drift | Plates |
+| Relief, ocean share, belts, coasts | Height |
+| Mean temperature, contrast, seasons, pressure, mass, place | Climate |
+| Rain | Erosion, which wears ground by its rain |
+
+- **The sea is the exception, where it isn't pinned.** Air and light decide whether there is one. A body that loses its air loses its sea, and then every height is new. Without a place it has 70%; with one the Seed picks. Whoever wants the same land pins the ocean share.
+- **A home that must not change pins what it has.** Giving a body a place derives its air and sea anew. So the sample pins the ocean share, the pressure and the mean when W2f gives its home one.
 
 ### Own stages
 
