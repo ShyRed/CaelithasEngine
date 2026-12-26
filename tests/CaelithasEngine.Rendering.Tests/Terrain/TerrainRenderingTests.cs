@@ -451,10 +451,11 @@ public sealed class TerrainRenderingTests : IDisposable
     public void Ground_that_changes_looks_as_it_did_until_all_of_it_looks_as_it_does_now()
     {
         using var folder = new TemporaryFolder();
-        using var host = Start(nameof(TerrainRenderingTests) + " step", folder, new int2(256, 144), null, []);
+        using var host = Start(nameof(TerrainRenderingTests) + " step", folder, new int2(128, 72), null, []);
         var renderer = host.Game.Rendering;
         renderer.Hdr = HdrMode.Sdr;
-        var hills = Hills();
+        renderer.PostEffects = PostEffects.None;
+        var hills = Hills(radius: 100_000);
         var root = new UniversePosition(new ReferenceFrames().Root, default);
         var walker = new GroundCamera(hills, root, Place, North) { EyeHeight = 60, Pitch = -0.25 };
         var middle = new GroundCamera(hills, root, Place, North);
@@ -464,7 +465,7 @@ public sealed class TerrainRenderingTests : IDisposable
         var sea = new SeaSurface(hills, walker.GroundHeight + 4);
         using var step = new RaisedStep(sea, middle.Direction, 200 / hills.Radius, 35) { Free = 24 };
         step.Gate.Reset();
-        var options = new TerrainOptions { PixelError = 3, PoolSlots = 1024 };
+        var options = new TerrainOptions { PixelError = 6, ContactLevel = 0, PoolSlots = 1024 };
         var terrain = renderer.AddTerrain(sea, root, options with { CanChange = true });
         Settle(host, terrain);
         var before = Shoot("before");
@@ -713,11 +714,12 @@ public sealed class TerrainRenderingTests : IDisposable
         new TerrainRecipe { Seed = new Seed(15), Radius = 6_371_000, ContinentOctaves = 3, DetailOctaves = 10, DetailHeight = 5_000 },
         new GenContext(new GenScratch(0)));
 
-    // Hills 200 m across and about 20 m high, so brows and creases lie inside the Anime lines' 60 m.
-    private static TerrainSurface Hills() => new TerrainGenerator().Generate(
+    // Hills 200 m across and about 20 m high, so brows and creases lie inside the Anime lines' 60 m. A
+    // smaller body has as many Nodes near the eye, but fewer levels above them to stream and draw.
+    private static TerrainSurface Hills(double radius = 6_371_000) => new TerrainGenerator().Generate(
         new TerrainRecipe
         {
-            Seed = new Seed(15), Radius = 6_371_000, BaseHeight = 100, ContinentOctaves = 1, ContinentHeight = 1, DetailWavelength = 200, DetailOctaves = 6, DetailHeight = 20,
+            Seed = new Seed(15), Radius = radius, BaseHeight = 100, ContinentOctaves = 1, ContinentHeight = 1, DetailWavelength = 200, DetailOctaves = 6, DetailHeight = 20,
         },
         new GenContext(new GenScratch(0)));
 
