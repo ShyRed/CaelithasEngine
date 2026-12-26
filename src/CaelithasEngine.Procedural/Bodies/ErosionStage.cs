@@ -59,11 +59,11 @@ internal sealed class ErosionStage : BodyStage<ErosionParameters>
 
     // On top of that each cell by itself, by up to 2 to the power of this: a river that finds the next cell harder turns, where it
     // would go on along the grid's lines with others beside it. More breaks ridges into dots.
-    private const double OfItsOwn = 0.7;
+    public const double OfItsOwn = 0.7;
 
     // How far above the land's mean without mountains crust may rise, and what is low country, in metres before the body's scale.
     private const double Highest = 6_300;
-    private const double Low = 100;
+    public const double Low = 100;
 
     // Degrees below freezing, in the warmest time of year, that slow the wear by e: ice frozen to its bed hardly moves
     // (Koppes et al. 2015).
@@ -77,7 +77,11 @@ internal sealed class ErosionStage : BodyStage<ErosionParameters>
     public override int Version => 2;
 
     /// <summary>How many times faster than middling rock this one wears.</summary>
-    public static double WearOf(byte hardness) => DetMath.Exp((Middling - hardness) * (0.693_147_180_559_945_3 / Doubling));
+    public static double WearOf(double hardness) => DetMath.Exp((Middling - hardness) * (0.693_147_180_559_945_3 / Doubling));
+
+    /// <summary>How many times faster than thawed ground this one wears.</summary>
+    /// <param name="warmest">°C in the warmest time of year.</param>
+    public static double ThawOf(double warmest) => DetMath.Exp(Math.Min(0, warmest) / Frost);
 
     protected override ErosionParameters Read(BodyInput body) => new(
         body.Recipe.Seed, RainParameters.Of(body.Recipe, body.Nature), HeightStage.ScaleOf(body));
@@ -171,7 +175,7 @@ internal sealed class ErosionStage : BodyStage<ErosionParameters>
             {
                 double c = cosine.Span[cell], s = sine.Span[cell];
                 var warmest = mean.Span[cell] - (lapse * Math.Max(0, height.Span[cell])) + Math.Sqrt((c * c) + (s * s)) - BodyClimate.Freezing;
-                wear.Span[cell] = (float)(WearOf(hardness[cell]) * DetMath.Exp(Math.Min(0, warmest) / Frost));
+                wear.Span[cell] = (float)(WearOf(hardness[cell]) * ThawOf(warmest));
             }
         });
         return wear;

@@ -4,7 +4,8 @@ using CaelithasEngine.Core.Generation;
 
 namespace CaelithasEngine.Procedural.Bodies;
 
-/// <summary>Where the water of a whole body goes: for each cell of land the next one, and how much comes together there.</summary>
+/// <summary>Where the water of a body or of a window of it goes: for each cell of land the next one, and how much comes together
+/// there.</summary>
 /// <remarks>
 /// <para>
 /// Water goes to a lower neighbour. A cell without one is a pit, and all that runs to it is the pit's basin. Basins fill
@@ -24,7 +25,11 @@ namespace CaelithasEngine.Procedural.Bodies;
 /// the Seed and the cell's number fix, and the mean direction is the slope's (Fairfield and Leymarie 1991, here for cells that
 /// aren't square). Water never runs uphill for it.
 /// </para>
-/// <para>Made once for a grid, then used for any number of heights, as erosion does. Its memory is the run's.</para>
+/// <para>
+/// Made once for a grid, then used for any number of heights, as erosion does. Its memory is the run's. In a window the caller
+/// says where water ends (<see cref="HoldOutlets"/>), and a cell has the factor it has on the whole body, so inside both route
+/// alike. Only of equal heights another may go first where a window reaches over a face's edge.
+/// </para>
 /// </remarks>
 [Deterministic]
 internal sealed class Drainage
@@ -68,16 +73,11 @@ internal sealed class Drainage
     private int _basins;
     private int _land;
 
-    /// <param name="grid">A whole body's cells, not a window.</param>
+    /// <param name="grid">A whole body's cells or a window of them.</param>
     /// <param name="seed">Picks each cell's factor.</param>
     /// <param name="context">The run whose threads and memory it uses.</param>
     public Drainage(BodyGrid grid, Seed seed, GenContext context)
     {
-        if (!grid.IsWhole)
-        {
-            throw new ArgumentException($"Water is routed over a whole body, and this grid is {grid}: a window has no sea of its own to end in.", nameof(grid));
-        }
-
         (_grid, _context) = (grid, context);
         _neighbour = context.Rent<int>(grid.Count * BodyGrid.Slots);
         _weight = context.Rent<float>(grid.Count * BodyGrid.Slots);
@@ -94,7 +94,7 @@ internal sealed class Drainage
             var place = directions.Span;
             for (var cell = from; cell < to; cell++)
             {
-                place[cell] = grid.Direction(cell);
+                place[cell] = grid.BodyCell(cell) < 0 ? default : grid.Direction(cell);
             }
         });
         context.For(grid.Count, 512, (from, to) => Join(directions.Span, seed, from, to));
@@ -123,6 +123,28 @@ internal sealed class Drainage
     {
         var step = _place.Span[other] - _place.Span[cell];
         return Math.Sqrt(Dot(step, step));
+    }
+
+    /// <summary>Says where water ends, instead of <see cref="FindOutlets"/>, as a window has no sea of its own to look for: each
+    /// cell with a level is an outlet whose water stands there.</summary>
+    /// <param name="level">Metres above the sea, NaN for land. A place without a cell counts as an outlet, whatever it says.</param>
+    public void HoldOutlets(ReadOnlySpan<float> level)
+    {
+        _land = 0;
+        for (var cell = 0; cell < level.Length; cell++)
+        {
+            var isMissing = _grid.BodyCell(cell) < 0;
+            var isOutlet = isMissing || !float.IsNaN(level[cell]);
+            _isOutlet.Span[cell] = isOutlet ? (byte)1 : (byte)0;
+            if (isOutlet)
+            {
+                (_receiver.Span[cell], _basin.Span[cell], _water.Span[cell]) = (Outlet, 0, isMissing ? 0 : level[cell]);
+            }
+            else
+            {
+                _landCells.Span[_land++] = cell;
+            }
+        }
     }
 
     /// <summary>Decides where water ends, before the first <see cref="Route"/>: in the largest sea and in every other of some
@@ -191,7 +213,8 @@ internal sealed class Drainage
         }
     }
 
-    /// <summary>Finds every cell's receiver. The outlets stay those of <see cref="FindOutlets"/>.</summary>
+    /// <summary>Finds every cell's receiver. The outlets stay those of <see cref="FindOutlets"/> or
+    /// <see cref="HoldOutlets"/>.</summary>
     /// <param name="height">Metres above the sea. What it says of outlets isn't read: their water stands where
     /// <see cref="FindOutlets"/> saw it, at 0 or on the dry body's lowest ground.</param>
     public void Route(ReadOnlyMemory<float> height)
@@ -488,7 +511,13 @@ internal sealed class Drainage
             // Round the cell from step to step, each weighed against the one before as their sector asks for. The way round must
             // end where it began, so each of the eight gives up an equal share of what is left over: nothing on cells that are
             // rectangles or rhombi. Where a cube's corner has no diagonal cell the edges beside the gap weigh alike.
-            var u = seed.At((ulong)cell).ToUnitDouble();
+            var number = _grid.BodyCell(cell);
+            if (number < 0)
+            {
+                continue;
+            }
+
+            var u = seed.At((ulong)number).ToUnitDouble();
             var whole = 1.0;
             for (var k = 0; k < round.Length; k++)
             {

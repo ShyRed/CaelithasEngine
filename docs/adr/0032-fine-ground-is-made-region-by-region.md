@@ -16,6 +16,8 @@ A Body Map has a coarse map of the whole body, 256² cells a face, and finer **B
 
 **What a game may set.** All of the above is fixed for every body and belongs to the Generator Version, since every saved place depends on it. The numbers count cells, so on a smaller body a region is smaller in kilometres; only Earth-size bodies were measured. A Recipe sets the body, its sea and its hardness, and which rivers are carved or drawn, but not where regions meet or which rivers they share.
 
+**Amended on 2026-12-26: a river counts as large by the land it drains, seen from the body's centre** (`Erosion.LargeRiver`): 5.6 · 10⁻⁴ sr with Earth's runoff, which is 100 m on Earth, so nothing changes there, and small bodies have large rivers for their size ([planet-drainage.md](../design/planet-drainage.md#waters-every-region-holds)). What follows is the state before that.
+
 **The 100 m limit isn't settled for other sizes.** It is in metres, while all else counts cells, and it was only measured on Earth-size bodies. On a small moon hardly any river is that wide, so none would share a course; on a large or very wet body nearly all would. W5d decides whether it becomes a drained area in coarse cells ([#385](https://github.com/ShyRed/CaelithasEngine/issues/385)). The smallest river a Recipe asks for is a separate value.
 
 ## Considered options

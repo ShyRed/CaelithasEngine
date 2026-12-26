@@ -141,8 +141,7 @@ internal sealed class RegionHeightStage : RegionStage<NoParameters>
             {
                 if (grid.BodyCell(cell) >= 0)
                 {
-                    var direction = grid.Direction(cell);
-                    height[cell] = (float)(shape.Map.Sample(direction) + (shape.Strength.Sample(direction) * (broad.Sample(direction) + fine.Sample(direction))));
+                    height[cell] = FineGround.At(shape, grid.Direction(cell), broad, fine);
                 }
             }
         });
