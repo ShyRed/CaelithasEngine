@@ -53,7 +53,6 @@ struct TerrainOut
     float2 farGround : FARGROUND;     // height and slope, morphed as the point is, so each is one value on a Node's edge;
                                       // 0 without HasFarField
     nointerpolation uint terrain : TERRAIN; // its terrain's index among the View's, which names its TerrainLook
-    float3 moves : MOVES;             // in a step: by how much it moves the point, in view axes, metres; 0 outside one
     float3 ruledBefore : RULED;       // in a step: height and slope before it, and how much of it is still to come (rulesNow);
                                       // 0 without HasStep
 };
@@ -127,12 +126,9 @@ TerrainOut placedTerrainOf(NodeRecord node, NodeVertex place, bool last)
     output.bodyNormal = normal;
     output.height = length(body) - model0.w;
     output.slope = dot(normal, up);
-    output.moves = float3(0.0, 0.0, 0.0);
     output.ruledBefore = float3(0.0, 0.0, 0.0);
     if (changes(node))
     {
-        output.moves = toView(turned(up * place.higher.x));
-
         // The rules' slopes before and after the step, each morphed as the drawn one is.
         output.slope = dot(morphedNormal(node, place, false, up), up);
         output.ruledBefore = float3(output.height - place.higher.x, dot(morphedNormal(node, place, true, up), up), place.left);
@@ -170,8 +166,7 @@ struct StandInOut
     float3 normal : NORMAL;
     float height : HEIGHT;
     float slope : SLOPE;
-    float3 moves : MOVES;             // as TerrainOut's, and the two below
-    float3 ruledBefore : RULED;
+    float3 ruledBefore : RULED;       // as TerrainOut's
     nointerpolation uint terrain : TERRAIN;
 };
 
@@ -185,7 +180,6 @@ StandInOut standInVertex(uint vertex : SV_VertexID, uint instance : SV_InstanceI
     o.normal = toView(turned(p.bodyNormal));
     o.height = p.height;
     o.slope = p.slope;
-    o.moves = p.moves;
     o.ruledBefore = p.ruledBefore;
     o.terrain = p.terrain;
     return o;
@@ -294,24 +288,36 @@ float4 lit(float3 viewPosition, float3 normal, SurfaceData s, float visibility)
 struct MovingGround : IReceiver
 {
     float3 moves;
-    float4 since;        // per cascade, the share of the move made since
+    float toCome;
+    uint terrain;
 
+    // The cascade's share is read through the pointer, as a local vector indexed by cascade is an array of its own.
     float3 at(ViewConstants* view, uint cascade, float3 p)
     {
-        return HasStep != 0u ? p - (moves * since[cascade]) : p;
+        if (HasStep == 0u)
+        {
+            return p;
+        }
+
+        float* shares = (float*)&((TerrainLook*)view->terrainLooks + terrain)->shadowsToCome;
+        return p - (moves * (shares[cascade] - toCome));
     }
 };
 
-float groundSun(float3 viewPosition, float3 normal, float3 moves, float toCome, uint terrain)
+// ruledBefore as TerrainOut's: with the height after the step it gives the whole move, along the way up, here in the
+// View's axes. Worked out here, as one more output of the vertex shader for it lost an AMD integrated GPU the device, even
+// with HasStep 0 (#402).
+float groundSun(float3 viewPosition, float3 normal, float height, float3 ruledBefore, uint terrain)
 {
     MovingGround ground;
-    ground.moves = moves;
-    ground.since = float4(0.0, 0.0, 0.0, 0.0);
+    ground.moves = float3(0.0, 0.0, 0.0);
     if (HasStep != 0u)
     {
-        ground.since = ((TerrainLook*)view->terrainLooks + terrain)->shadowsToCome - toCome;
+        ground.moves = normalize(toView(turned(eyeHigh.xyz)) + viewPosition) * (height - ruledBefore.x);
     }
 
+    ground.toCome = ruledBefore.z;
+    ground.terrain = terrain;
     return sunLight<MovingGround>(view, viewPosition, ground, normal);
 }
 
@@ -326,7 +332,7 @@ float4 terrainFragment(StandInOut input) : SV_Target
     }
 
     SurfaceData s = groundSurface(input.viewPosition, input.normal, normal, albedo, 1.0, 1.0);
-    return lit(input.viewPosition, input.normal, s, groundSun(input.viewPosition, normal, input.moves, input.ruledBefore.z, input.terrain) * contactAt(view, input.position));
+    return lit(input.viewPosition, input.normal, s, groundSun(input.viewPosition, normal, input.height, input.ruledBefore, input.terrain) * contactAt(view, input.position));
 }
 
 // The pre-pass's material byte for terrain.
@@ -894,7 +900,7 @@ float4 texturedFragment(TerrainOut input) : SV_Target
     float3 normal = normalize(viewNormal);
     float3 shading = normalize(toView(turned(bent)));
     float visibility = smoothstep(-0.05, 0.05, dot(normal, view->toLight.xyz))
-        * groundSun(input.viewPosition, normal, input.moves, input.ruledBefore.z, input.terrain)
+        * groundSun(input.viewPosition, normal, input.height, input.ruledBefore, input.terrain)
         * contactAt(view, input.position);
     return lit(input.viewPosition, viewNormal, groundSurface(input.viewPosition, viewNormal, shading, colour, lerp(roughness, 1.0, snowy), occlusion), visibility);
 }

@@ -29,4 +29,10 @@ So a descent that is asked for in time keeps the 2 pixels for the ground itself.
 
 **The coast moves more, and it is what one sees from space.** With a first stand-in that let low land sink under the sea, a tenth of the coast seen from `orbit` moved by more than 35 pixels. Water wears land down to the sea and no farther, so the stand-in now keeps every cell of land as land. Then half of the coast stays where it is and 90% within 4 pixels, but single bays and ponds change by up to 59, as noise dips under the sea in low land. W5c has to hold the coast at least as well; asking from farther out (W2f) makes the rest smaller.
 
-@@FADE@@
+**Built, third part, the fade:** once every Node in use holds both grounds, all go from the old to the new over 2 s, heights, normals and colours by one weight, and whoever stands there rides along ([terrain-change.md](../design/terrain-change.md)). The worst case above, 126 px, then takes 2 s instead of one Frame. The snow line doesn't climb the slope: grass turns to snow where it stands.
+
+**The same scene on the GPU:** half way, the picture is on average 0.50 of 255 steps from that of a hill half as high, 11.9 and 11.2 from those before and after. The motion the pre-pass writes is within 1.3% of a value worked out by hand, and 0 once the fade is over.
+
+**It nearly missed 30 fps.** The first version redrew every cached shadow cascade in every Frame: 42 ms at p95 on an integrated GPU at Low. Now they take turns, one a Frame, and a real fade stays under 32.1 ms ([measured](../design/terrain-change.md#what-it-costs)).
+
+**What a new test found:** the finest level under the camera went by the ground before the step, so rising ground would have gone coarse under the player for the whole fade.
