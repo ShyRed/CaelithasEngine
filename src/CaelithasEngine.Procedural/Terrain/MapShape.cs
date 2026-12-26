@@ -37,6 +37,11 @@ internal sealed class MapShape
     /// <summary>The most the noise's first amplitude gets, in metres.</summary>
     public const double MaxStrength = 2_000;
 
+    /// <summary>Inland no more than this for each metre the cell stands above the sea's level: all ground below it is drawn as
+    /// sea, and valley floors beside high ground would be full of ponds. At the sea nothing holds it back, or coasts would lose
+    /// their inlets and islets.</summary>
+    public const double StrengthPerHeight = 0.7;
+
     // The size whose first octave has number 0: the smallest map ground is made from.
     private const int LeastSize = 64;
 
@@ -207,13 +212,22 @@ internal sealed class MapShape
         for (var cell = 0; cell < strengths.Length; cell++)
         {
             // A crest and a valley's floor are level, but as rugged as the slopes beside them.
-            var (sum, count) = (squares[cell], 1);
+            var (sum, count, isAtTheSea) = (squares[cell], 1, false);
             for (var slot = 0; slot < BodyGrid.Slots; slot++)
             {
-                if (grid.Neighbour(cell, slot) is >= 0 and var near && heights[near] >= 0 == heights[cell] >= 0)
+                if (grid.Neighbour(cell, slot) is not (>= 0 and var near))
+                {
+                    continue;
+                }
+
+                if (heights[near] >= 0 == heights[cell] >= 0)
                 {
                     sum += squares[near];
                     count++;
+                }
+                else
+                {
+                    isAtTheSea = true;
                 }
             }
 
@@ -221,7 +235,9 @@ internal sealed class MapShape
 
             // A body without land gets none: reads weigh heights and strengths alike, so what holds in every cell holds
             // everywhere.
-            strengths[cell] = (float)(isAllSea ? Math.Min(strength, 0.95 * Math.Max(0, -heights[cell]) / noise) : strength);
+            strengths[cell] = (float)(isAllSea ? Math.Min(strength, 0.95 * Math.Max(0, -heights[cell]) / noise)
+                : heights[cell] >= 0 && !isAtTheSea ? Math.Min(strength, StrengthPerHeight * heights[cell])
+                : strength);
         }
 
         return strengths;

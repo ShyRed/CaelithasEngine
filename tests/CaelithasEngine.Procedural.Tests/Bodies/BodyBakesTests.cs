@@ -204,7 +204,7 @@ public sealed class BodyBakesTests : IDisposable
                     all += body.Coarse.Grid.Area(cell);
                 }
 
-                Assert.True(Math.Abs((warmth / all) - asked) < 0.5, $"{recipe}: a mean of {warmth / all} K on the ground");
+                Assert.True(Math.Abs((warmth / all) - asked) < 0.05, $"{recipe}: a mean of {warmth / all} K on the ground");
             }
 
             var (low, high) = (float.MaxValue, float.MinValue);
@@ -226,7 +226,7 @@ public sealed class BodyBakesTests : IDisposable
     }
 
     // What makes a map read as a world, in Earth's numbers (docs/research/real-land.md, "Targets for W3a", without shelves and
-    // the raggedness of coasts, which docs/plans/worlds-results-plates.md measured once). The Seeds are fixed: the largest land
+    // the raggedness of coasts, which docs/plans/worlds-results-plates.md measured once, and "Slope and cell size"). The Seeds are fixed: the largest land
     // mass meets its target on most bodies, not on all, and how many must not depend on the commit.
     [Fact]
     [Trait("Category", "Slow")]
@@ -235,6 +235,8 @@ public sealed class BodyBakesTests : IDisposable
         const int Size = 128, Bodies = 100;
         var masses = new double[Bodies];
         var nearBorders = new double[Bodies];
+        var slopes = new double[Bodies];
+        var lows = new double[Bodies];
         Parallel.For(0, Bodies, seed =>
         {
             var map = BodyBakes.BakeNow(new BodyRecipe { Seed = Seed.From((ulong)seed) }, Size, new GenScratch(1 << 20));
@@ -260,10 +262,18 @@ public sealed class BodyBakesTests : IDisposable
             Assert.True(DeepestPit(map) < 501, $"Seed {seed}: a pit of {DeepestPit(map)} m in the land");
             masses[seed] = LargestLand(map);
             nearBorders[seed] = RaisedNear(map, 700);
+            (slopes[seed], lows[seed]) = Inland(map);
         });
 
         Assert.True(nearBorders.Min() > 0.85, $"Belts away from borders: {nearBorders.Min():P1} within 700 km.");
         Assert.InRange(masses.Count(share => share is >= 0.25 and <= 0.8), 90, Bodies);
+
+        // Earth's land has a mean slope of 0.24% on cells of this size, and a tenth of it inland lies under some 90 m. Without
+        // rivers it would be too soft, and with too much of them low country would be a plain at the sea's level.
+        Array.Sort(slopes);
+        Array.Sort(lows);
+        Assert.InRange(slopes[Bodies / 2], 0.0017, 0.0033);
+        Assert.InRange(lows[Bodies / 2], 50, 150);
     }
 
     // The sea's level and the size of the map change nothing about where plates and continents lie, and no face of the cube
@@ -326,8 +336,8 @@ public sealed class BodyBakesTests : IDisposable
     // What a game gets, on every machine: the shape from afar, and with the coarse map. One hash for the ground, one for its
     // water, one for its temperatures and one for its rain, so a change in one shows that the others stand.
     [Theory]
-    [InlineData(64, "33d0486a2ab4df99182711857d4ecf82", "61a6c94fca5ad924164a90d5172d99d5", "065259f7d11d164aea5d54e3100a1ef7", "81109d5706ef700549825db75e995bbc")]
-    [InlineData(256, "3991f0321c7bbf14feba8dbac5d3422b", "c12bf656580d6577523cade3cd0813c2", "3a1155f7328310f599b6689acf3d13a4", "bb36ab9430331af9a318c1d77f17faea", Traits = ["Category", "Slow"])]
+    [InlineData(64, "d64dc81e18635f567a1bca58790262f0", "81fce281ef6f7334b20af0933568fdc1", "e7850c07cb252aeaf270fe7a9ae7cf99", "e874617076e43c61104b97819ea47306")]
+    [InlineData(256, "bd297c298cd5ca7ba4d084c0263da1ec", "96ff359c4bb067b7df5cdcff87db311f", "b535e146144129fc2f3cbea4a5adf33b", "4e2869345ceca85cb30e1ba72700d938", Traits = ["Category", "Slow"])]
     public void Request_OnlyASeed_GivesThePinnedMaps(int size, string ground, string water, string climate, string rain)
     {
         using var pool = new GenerationPool();
@@ -344,7 +354,7 @@ public sealed class BodyBakesTests : IDisposable
         Assert.Equal(size, (size == 64 ? body.Shape : body.Coarse)?.Grid.Size);
         Assert.Equal(
             (ground, water, climate, rain),
-            (Hash("plate", "height", "uplift"), Hash("downstream", "drained", "lake"), Hash("temperature", "season-cosine", "season-sine"), Hash("rain", "runoff")));
+            (Hash("plate", "height", "uplift", "goal", "hardness"), Hash("downstream", "drained", "lake"), Hash("temperature", "season-cosine", "season-sine"), Hash("rain", "runoff")));
 
         string Hash(params string[] layers)
         {
@@ -477,6 +487,31 @@ public sealed class BodyBakesTests : IDisposable
                 open.Push(cell);
             }
         }
+    }
+
+    // Of land without sea beside it: the mean slope, and the height that a tenth of it lies under.
+    private static (double Slope, double Low) Inland(BodyMap map)
+    {
+        var (grid, heights) = (map.Grid, map.Layer<float>("height"));
+        var (sum, all, inland) = (0.0, 0.0, new List<float>());
+        for (var cell = 0; cell < grid.Count; cell++)
+        {
+            var around = Array.ConvertAll(Enumerable.Range(0, 4).ToArray(), slot => grid.Neighbour(cell, slot));
+            if (heights[cell] < 0 || around.Any(near => heights[near] < 0))
+            {
+                continue;
+            }
+
+            var (one, other) = (Fall(around[0], around[1]), Fall(around[2], around[3]));
+            sum += Math.Sqrt((one * one) + (other * other)) * grid.Area(cell);
+            all += grid.Area(cell);
+            inland.Add(heights[cell]);
+        }
+
+        inland.Sort();
+        return (sum / all, inland[inland.Count / 10]);
+
+        double Fall(int from, int to) => (heights[from] - heights[to]) / (6_371_000 * (grid.Direction(from) - grid.Direction(to)).Length());
     }
 
     // How far a cell lies below the lowest of its neighbours, where those are all land.

@@ -62,6 +62,7 @@ A Bake at 256² and the full corpus are heavy jobs: neither runs beside another 
 | W4a | The time of `body-climate` at 64² and 256² (same Bench) |
 | W4b | The time of `body-rain` at 64² and 256² (same Bench) |
 | W5a | The time of `body-drainage` at 64² and 256², with 70% sea and without (same Bench) |
+| W5b | The time of `body-erosion` at 64² and 256² (same Bench), and of a whole Bake in the running game with 70% and with 2% sea: does the slowest kind of body keep to 5 s? |
 | W2c | The GPU Frame at `orbit` and `coast` of `--body 47` against the home's own ground, and its Node counts |
 
 ## How sessions run

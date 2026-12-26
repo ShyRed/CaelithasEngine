@@ -57,4 +57,4 @@ Rivers and lakes of the same eight Seeds and the home Seed as for W3a. Rivers br
 ## For W5b
 
 - 100 steps were enough for W0a's plain steepest neighbour. With fixed factors, a model at 64² still changed 0.2 to 0.3% of the receivers a step after 100, against none. So W5b has to measure its number of steps again.
-- What else it needs of the class is in [planet-drainage.md](../design/planet-drainage.md#for-erosion-w5b).
+- What else it needs of the class is in [planet-drainage.md](../design/planet-drainage.md#erosion).
