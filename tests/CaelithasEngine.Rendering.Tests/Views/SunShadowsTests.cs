@@ -292,12 +292,22 @@ public sealed class SunShadowsTests
                                 var texel = Texel(cascade, x, y);
                                 var held = layers[c, texel];
                                 var version = waited[c] > 0 ? held.Version : versions.GetValueOrDefault((c, x, y));
-                                Assert.True(held == (x, y, version), $"Cascade {c}'s texel for cell ({x}, {y}) holds ({held.X}, {held.Y}) at version {held.Version}, not {version}.");
+
+                                // The message only where it fails: some hundred million texels are checked.
+                                if (held.X != x || held.Y != y || held.Version != version)
+                                {
+                                    Assert.Fail($"Cascade {c}'s texel for cell ({x}, {y}) holds ({held.X}, {held.Y}) at version {held.Version}, not {version}.");
+                                }
+
                                 checkedTexels++;
 
                                 // The receivers' tap at the texel's centre reads that texel.
                                 var tap = SunShadows.TapTexel(receiver.Cascades[c], i + 0.5f, j + 0.5f, size);
-                                Assert.Equal(texel, (SunShadows.Wrap((long)MathF.Floor(tap.Y), size) * size) + SunShadows.Wrap((long)MathF.Floor(tap.X), size));
+                                var read = (SunShadows.Wrap((long)MathF.Floor(tap.Y), size) * size) + SunShadows.Wrap((long)MathF.Floor(tap.X), size);
+                                if (read != texel)
+                                {
+                                    Assert.Fail($"Cascade {c}'s tap at cell ({x}, {y}) reads texel {read}, not {texel}.");
+                                }
                             }
                         }
 
@@ -329,7 +339,11 @@ public sealed class SunShadowsTests
                             for (var tx = piece.X; tx < piece.X + piece.Z; tx++)
                             {
                                 var (x, y) = (cascade.FirstX(size) + tx - vx, cascade.FirstY(size) + ty - vy);
-                                Assert.True(x >= rect.X0 && x < rect.X1 && y >= rect.Y0 && y < rect.Y1, $"A piece's texel ({tx}, {ty}) draws cell ({x}, {y}) outside its rect.");
+                                if (x < rect.X0 || x >= rect.X1 || y < rect.Y0 || y >= rect.Y1)
+                                {
+                                    Assert.Fail($"A piece's texel ({tx}, {ty}) draws cell ({x}, {y}) outside its rect.");
+                                }
+
                                 layers[c, (ty * size) + tx] = (x, y, versions.GetValueOrDefault((c, x, y)));
                             }
                         }
