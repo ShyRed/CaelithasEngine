@@ -10,9 +10,10 @@ namespace CaelithasEngine.Universe.Surfaces;
 /// </summary>
 /// <remarks>
 /// <para>
-/// The result is a pure function of the <see cref="ISurface"/> and the <see cref="DetailView"/>: the selector owns only
-/// scratch and a cache of bounds (below), sized once by its capacity, so <see cref="Select"/> allocates nothing. It
-/// belongs to one thread.
+/// The result is a pure function of the <see cref="ISurface"/>, the <see cref="DetailView"/> and, on the way through a step
+/// (<see cref="Expect"/>), of <see cref="Weight"/>: the
+/// selector owns only scratch and a cache of bounds (below), sized once by its capacity, so <see cref="Select"/>
+/// allocates nothing. It belongs to one thread.
 /// </para>
 /// <para>
 /// Selection walks the six face quadtrees level by level, so the selected Nodes come out coarsest first. A Node splits
@@ -77,9 +78,14 @@ public sealed class DetailSelector
         _spheres.Expect(step);
     }
 
-    /// <summary>How far the ground is on its way to the one after the expected step, 0 to 1: Nodes are then judged by where
-    /// they are, between their spheres before and after it. Select from the ground before the step meanwhile.</summary>
-    public double Weight { get; set; }
+    /// <summary>How far the ground is on its way to the one after the expected step, 0 to 1: Nodes and the ground under the
+    /// camera are then judged by where they are, between before and after it. Select from the ground before the step meanwhile.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">The value is not between 0 and 1.</exception>
+    public double Weight
+    {
+        get;
+        set => field = value is >= 0 and <= 1 ? value : throw new ArgumentOutOfRangeException(nameof(value), value, "Expected a share between 0 and 1.");
+    }
 
     /// <summary>Works out a Node's bounding sphere for the ground after the expected step. About as much work as one sample
     /// of it. Does nothing without one.</summary>
@@ -94,12 +100,17 @@ public sealed class DetailSelector
         ref var sphere = ref _spheres.FindExpected(node, out var found);
         if (!found)
         {
-            var heights = SeenHeights(surface, node, surface.Radius);
-            (sphere.Centre, sphere.RadiusSquared) = CubeSphere.Sphere(
-                CubeSphere.Lattice(node, 0, 0, 1), CubeSphere.Lattice(node, 1, 0, 1), CubeSphere.Lattice(node, 0, 1, 1), CubeSphere.Lattice(node, 1, 1, 1),
-                surface.Radius + heights.Min, surface.Radius + heights.Max);
-            _spheres.KeepExpected(ref sphere);
+            WorkOut(surface, node, ref sphere);
         }
+    }
+
+    private void WorkOut(ISurface surface, NodeId node, ref Entry sphere)
+    {
+        var heights = SeenHeights(surface, node, surface.Radius);
+        (sphere.Centre, sphere.RadiusSquared) = CubeSphere.Sphere(
+            CubeSphere.Lattice(node, 0, 0, 1), CubeSphere.Lattice(node, 1, 0, 1), CubeSphere.Lattice(node, 0, 1, 1), CubeSphere.Lattice(node, 1, 1, 1),
+            surface.Radius + heights.Min, surface.Radius + heights.Max);
+        _spheres.KeepExpected(ref sphere);
     }
 
     /// <summary>The Nodes to draw for a view, coarsest level first. Valid until the next call.</summary>
@@ -137,7 +148,7 @@ public sealed class DetailSelector
 
         var selected = 0;
         var radius = surface.Radius;
-        var finest = view.FinestLevel(surface);
+        var finest = view.FinestLevelBetween(surface, Weight > 0 ? _spheres.Expected : null, Weight);
         for (var level = 0; count > 0; level++)
         {
             var splits = DecideSplits(surface, view, gate, level, level < finest, count, radius);
@@ -228,8 +239,23 @@ public sealed class DetailSelector
         }
 
         within = sphere;
-        if (Weight > 0 && _spheres.Expected is not null && _spheres.TryGetExpected(node, out var after))
+        if (Weight > 0 && _spheres.Expected is { } next)
         {
+            ref var after = ref _spheres.FindExpected(node, out var isThere);
+            if (!isThere)
+            {
+                // Not warmed, as the step doesn't change it, or gone from the cache since.
+                if (_spheres.DiffersAhead(node))
+                {
+                    WorkOut(next, node, ref after);
+                }
+                else
+                {
+                    (after.Centre, after.RadiusSquared) = (within.Centre, within.RadiusSquared);
+                    _spheres.KeepExpected(ref after);
+                }
+            }
+
             // Every point lies between its two places by the same share, and so does a sphere around all of them.
             var radiusBetween = double.Lerp(Math.Sqrt(within.RadiusSquared), Math.Sqrt(after.RadiusSquared), Weight);
             within.Centre += (after.Centre - within.Centre) * Weight;
@@ -406,24 +432,8 @@ public sealed class DetailSelector
         /// <summary><see cref="Find(NodeId, out bool)"/> among the spheres of the Surface after the step ahead.</summary>
         public ref Entry FindExpected(NodeId node, out bool found) => ref Claim(node, _aheadEpoch, out found);
 
-        /// <summary>The sphere of a Node after the step ahead, if it was worked out: those that arrived were.</summary>
-        public bool TryGetExpected(NodeId node, out Entry sphere)
-        {
-            var set = SetOf(node);
-            for (var way = set; way < set + Ways; way++)
-            {
-                ref var entry = ref _entries[way];
-                if (entry.Holds(node, _aheadEpoch, GroundOnly))
-                {
-                    entry.Used = _selection;
-                    sphere = entry;
-                    return true;
-                }
-            }
-
-            sphere = default;
-            return false;
-        }
+        /// <summary>Whether the step ahead changes a Node.</summary>
+        public bool DiffersAhead(NodeId node) => _ahead!.Differs(node);
 
         /// <summary><see cref="Keep"/> for an entry of <see cref="FindExpected"/>.</summary>
         public void KeepExpected(ref Entry entry) => entry.Epoch = _aheadEpoch;

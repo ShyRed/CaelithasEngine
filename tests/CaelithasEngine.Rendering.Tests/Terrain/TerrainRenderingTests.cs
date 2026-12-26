@@ -446,7 +446,7 @@ public sealed class TerrainRenderingTests : IDisposable
 
     // Ground that changes, a hill that rises out of a shallow sea: while Nodes are built again, some of them done and drawn
     // from their new slots, the picture is the one from before, hills, colours, shading, sea and shore; half way through the
-    // fade it is nearly that of a hill half as high, whose colours differ as each pixel has those from before or after; and
+    // fade it is nearly that of a hill half as high, whose colours are half way between those from before and after; and
     // afterwards it is the one a terrain made from the new ground gives.
     [Fact]
     public void Ground_that_changes_looks_as_it_did_until_all_of_it_looks_as_it_does_now()

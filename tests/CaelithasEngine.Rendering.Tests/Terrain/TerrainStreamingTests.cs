@@ -56,7 +56,8 @@ public sealed class TerrainStreamingTests
         using var streamer = new TerrainStreamer(surface, new TerrainOptions { HighReach = 4, PoolSlots = 2048 }, new RecordingUploads(), pool, new FakeTimeProvider());
         using var plain = new TerrainStreamer(surface, new TerrainOptions { PoolSlots = 2048 }, new RecordingUploads(), pool, new FakeTimeProvider());
         var direction = new double3(0.3, 0.8, 0.5);
-        var selector = new DetailSelector(8192);
+        // Room for the spheres of all the grounds it is asked about.
+        var selector = new DetailSelector(65_536);
         var finest = 0;
         for (var altitude = 400_000.0; altitude > 1.7; altitude /= 1.3)
         {
@@ -434,6 +435,9 @@ public sealed class TerrainStreamingTests
         var frame = 0;
         var fading = 0;
         TerrainNode[] last = [];
+        var shadows = new Dictionary<(NodeId, int), (int Changes, double Height)>();
+        var from = new Dictionary<NodeId, double3>();
+        ISurface? between = null;
         // The first step finds Nodes under way, or a small pool settled.
         Eventually.Until(() => { Frame(ground); return streamer.Stats is { Drawn: > 30, Requested: > 8 } || (slots < 200 && streamer.Stats is { Requested: 0, Drawn: > 6 }); }, "ground to be drawn");
         // One new Node that only the first step changes is built when the second is under way.
@@ -443,6 +447,7 @@ public sealed class TerrainStreamingTests
         foreach (var step in (RaisedStep[])[first, second])
         {
             step.Gate.Reset();
+            from.Clear();
             streamer.ChangeTo(step);
             for (var n = 0; n < 40; n++)
             {
@@ -467,6 +472,7 @@ public sealed class TerrainStreamingTests
                 },
                 "the step to end");
             Assert.Same(step.After, streamer.Surface);
+            between = null;
             Assert.True(held == 1 || slots < 200, "No new Node came into use during the first step.");
         }
 
@@ -488,7 +494,15 @@ public sealed class TerrainStreamingTests
             streamer.BeginFrame();
             var drawn = streamer.Select(eye).ToArray();
             var toCome = streamer.IsChanging ? streamer.ToCome : 0;
-            fading += toCome is > 0 and < 1 ? 1 : 0;
+            if (toCome is > 0 and < 1)
+            {
+                // One Surface for the whole fade, neither of the two, and never one to place on.
+                fading++;
+                between ??= streamer.Surface;
+                Assert.Same(between, streamer.Surface);
+                Assert.True(between.IsForLookingOnly && between != before && between != after);
+            }
+
             if (after is not null)
             {
                 // Nothing that was in use went when the fade began or the step ended.
@@ -501,17 +515,44 @@ public sealed class TerrainStreamingTests
                 Assert.Equal(node.Node, uploads.Slots[node.Slot]);
                 var (distance, higher) = uploads.Middles[node.Slot];
                 var middle = CubeSphere.LatticeDirection(node.Node, 1, 1, 2);
-                var expected = double.Lerp((after ?? before).Sample(middle).Height, before.Sample(middle).Height, toCome);
+                var expected = Height(node.Node);
                 Assert.Equal(Radius + expected, distance - (node.IsStep ? higher * toCome : 0), 0.01);
                 Assert.Equal(expected, streamer.Surface.Sample(middle).Height, 0.001);
                 Assert.Equal(0, node.Bounds.DistanceTo(middle * (Radius + expected)));
+                if (node.IsStep && toCome == 1)
+                {
+                    from[node.Node] = node.Bounds.Centre;
+                }
+                else if (node.IsStep && from.TryGetValue(node.Node, out var centre))
+                {
+                    // Its bounds go the same way as its ground.
+                    Assert.Equal(0, double3.Distance(uploads.Bounds[node.Node].Centre + ((centre - uploads.Bounds[node.Node].Centre) * toCome), node.Bounds.Centre), 0.001);
+                }
+
                 if (!streamer.IsChanging)
                 {
                     Assert.Equal(uploads.Bounds[node.Node], node.Bounds);
                 }
             }
 
+            // A cached shadow is drawn again before the ground is a hand's width from where it was.
+            var shadowsNow = new Dictionary<(NodeId, int), (int Changes, double Height)>();
+            foreach (var node in streamer.Selected)
+            {
+                var height = Height(node.Node);
+                var isKept = shadows.TryGetValue((node.Node, node.Slot), out var shadow) && shadow.Changes == node.Changes;
+                Assert.True(!isKept || Math.Abs(height - shadow.Height) < 0.12, $"{node.Node}'s shadow is from {shadow.Height} m, its ground at {height} m");
+                shadowsNow.Add((node.Node, node.Slot), isKept ? shadow : (node.Changes, height));
+            }
+
+            shadows = shadowsNow;
             streamer.EndFrame();
+
+            double Height(NodeId node)
+            {
+                var middle = CubeSphere.LatticeDirection(node, 1, 1, 2);
+                return double.Lerp((after ?? before).Sample(middle).Height, before.Sample(middle).Height, toCome);
+            }
         }
     }
 
@@ -612,7 +653,7 @@ public sealed class TerrainStreamingTests
     // Going over to the ground after a step costs selection nothing: the bounds of the Nodes the step changes were worked out
     // as they arrived, and the others' stay. So for the next step at once, too.
     [Fact]
-    public void Selecting_from_the_ground_after_a_step_works_out_no_bounds_again()
+    public void Selecting_on_the_way_through_a_step_goes_by_where_the_ground_is_and_after_it_works_out_no_bounds_again()
     {
         var ground = Surface();
         var place = Normalize(new double3(0.3, 0.8, 0.5));
@@ -628,6 +669,20 @@ public sealed class TerrainStreamingTests
         Assert.Equal(0, Select(second.After));
         Warm(third);
         Assert.Equal(0, Select(third.After));
+
+        // Half way up a hill that rises past the eye, with nothing worked out ahead: as fine as on one half as high, by
+        // spheres a little larger.
+        using var high = new RaisedStep(ground, place, 0.01, 4_000);
+        var between = new DetailSelector(65_536);
+        between.Select(ground, view);
+        between.Expect(high);
+        between.Weight = 0.5;
+        var levels = Levels(between.Select(ground, view));
+        var expectedLevels = Levels(new DetailSelector(65_536).Select(new RaisedGround(ground, place, 0.01, 2_000), view));
+        Assert.Equal(expectedLevels.Finest, levels.Finest);
+        Assert.InRange(levels.Count, expectedLevels.Count, 1.1 * expectedLevels.Count);
+
+        static (int Count, int Finest) Levels(ReadOnlySpan<SelectedNode> nodes) => (nodes.Length, nodes[^1].Node.Level);
 
         // What the selection asks for: the selected Nodes and all above them, near enough.
         void Warm(RaisedStep step)

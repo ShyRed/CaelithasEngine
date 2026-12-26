@@ -101,6 +101,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private double2 _velocity;
     private double2 _turn;
     private double _ground;
+
+    // What trees and grass stand on: the ground as generated, never the drawn one, which may be on its way elsewhere.
+    private ISurface? _placedOn;
     private double _eyeHeight = CameraStop.EyeHeight;
     private Descent? _descent;
     private Request _request;
@@ -223,6 +226,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
         var world = DawnWorld.Generate(DawnRecipe.Sample);
         var ground = (ISurface?)_generated?.Ground ?? world.Ground;
+        _placedOn = world.Ground;
         var renderer = _game.Rendering;
         _menuLight = renderer.Light;
         _menuWind = renderer.Wind;
@@ -471,7 +475,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             _forest?.Dispose();
             var centre = new UniversePosition(_body, default);
             _forest = new Forest(
-                renderer, _game.Assets.Cache, _game.Generation, _walker!.Surface, centre, ForestRecipe.Sample, quality, FieldOfView, _game.Time,
+                renderer, _game.Assets.Cache, _game.Generation, _placedOn!, centre, ForestRecipe.Sample, quality, FieldOfView, _game.Time,
                 _game.Logging.CreateLogger("CaelithasKingdoms.Forest"));
             PlacedQuality = quality;
             if (_terrain is { Material: { } material } terrain)
@@ -599,7 +603,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     public WalkMark MarkWalk()
     {
         var walker = _walker!;
-        return new WalkMark(walker.Direction, walker.Heading, walker.Pitch, _velocity, _turn, _ground, _eyeHeight, _now, _fraction, _logRate, _warp);
+        return new WalkMark(walker.Direction, walker.Heading, walker.Pitch, _velocity, _turn, _ground - walker.StandHeight, _eyeHeight, _now, _fraction, _logRate, _warp);
     }
 
     // Puts the player and Universe Time back where MarkWalk found them, with the same pace, so a walk from here repeats
@@ -612,7 +616,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         _walker = walker;
         _view!.Camera = walker.Camera;
         _view.Cut();
-        (_velocity, _turn, _ground, _eyeHeight, _now, _fraction, _logRate, _warp) = (mark.Velocity, mark.Turn, mark.Ground, mark.EyeHeight, mark.Now, mark.Fraction, mark.LogRate, mark.Warp);
+        (_velocity, _turn, _ground, _eyeHeight, _now, _fraction, _logRate, _warp) = (mark.Velocity, mark.Turn, walker.StandHeight + mark.Lag, mark.EyeHeight, mark.Now, mark.Fraction, mark.LogRate, mark.Warp);
         walker.EyeHeight = Math.Max(0.5, _eyeHeight + _ground - walker.StandHeight);
         UpdateSky();
     }
@@ -713,8 +717,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
                 LogMotion(ended);
             }
         }
-        else if (_swing is { } swing)
+        else if (_swing is { } swing && !IsHeld)
         {
+            // Not while a run settles, which holds Universe Time and waits for the ground to rest.
             swing.Frame(terrain);
         }
 
@@ -923,6 +928,7 @@ internal readonly record struct Descent(double Seconds, double Elapsed = 0, int 
     public double Part => Math.Min(1, Elapsed / Seconds);
 }
 
-// Where a walk stood, faced and was going, with Universe Time and its rate: DawnScene.MarkWalk and ReturnTo.
+// Where a walk stood, faced and was going, with Universe Time and its rate: DawnScene.MarkWalk and ReturnTo. Lag is how far
+// the eased height was above the ground, which may have moved since.
 internal readonly record struct WalkMark(
-    double3 Direction, double3 Heading, double Pitch, double2 Velocity, double2 Turn, double Ground, double EyeHeight, long Now, double Fraction, double LogRate, bool Warp);
+    double3 Direction, double3 Heading, double Pitch, double2 Velocity, double2 Turn, double Lag, double EyeHeight, long Now, double Fraction, double LogRate, bool Warp);

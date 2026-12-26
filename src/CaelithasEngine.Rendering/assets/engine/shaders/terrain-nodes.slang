@@ -109,7 +109,7 @@ TileSample sampleAt(uint tile, int i, int j)
 }
 
 // 1 for a terrain that goes through a step; 0 leaves the code out, as even its test per vertex takes an integrated GPU
-// over a millisecond (docs/design/terrain-streaming.md, "Ground that changes").
+// over a millisecond (docs/design/terrain-change.md).
 [[vk::constant_id(2)]] const uint HasStep = 0;
 
 // Whether a Node holds the ground before the step too.

@@ -4,9 +4,9 @@ using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasKingdoms.Game;
 
-// --ground swing:2: the home's ground around the start rises into a low hill and sinks back, step after step of that many
-// seconds, for measuring what changing ground costs where everything else is drawn too. Only a trial: trees and grass stay
-// where they are.
+// --ground swing:2: the home's ground around the start, all that is in view, rises by 60 m and sinks back, step after step of
+// that many seconds, for measuring what changing ground costs. Only a trial: trees and grass stay where they are, so high
+// ground hides them. It rests while a run settles (DawnScene.IsHeld).
 internal sealed class SwingingGround(ISurface home, double3 middle)
 {
     private readonly Hill _hill = new(home, middle);
@@ -23,8 +23,8 @@ internal sealed class SwingingGround(ISurface home, double3 middle)
     // The ground with the hill on it.
     private sealed class Hill(ISurface ground, double3 middle) : ISurface
     {
-        private const double Metres = 30;
-        private const double Reach = 3_000;
+        public const double Metres = 60;
+        private const double Reach = 20_000;
 
         private readonly double _cos = Math.Cos(Reach / ground.Radius);
 
@@ -98,7 +98,7 @@ internal sealed class SwingingGround(ISurface home, double3 middle)
 
         public ISurface After => after;
 
-        public double Largest => 30;
+        public double Largest => Hill.Metres;
 
         public bool Differs(NodeId node) => hill.IsNear(node);
 

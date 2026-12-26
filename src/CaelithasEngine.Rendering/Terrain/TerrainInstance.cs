@@ -37,6 +37,9 @@ public sealed class TerrainInstance
 
     /// <summary>The ground it draws. While a step goes on (<see cref="ChangeTo"/>) that is first the one before it, then one
     /// between the two that moves from Frame to Frame: sample it, build nothing from it.</summary>
+    /// <remarks>The one between is a single Surface for the whole of a step's way, for looking only even where both ends are
+    /// final. Once <see cref="IsChanging"/> is false this is the step's <c>After</c> itself, which the next step starts
+    /// from.</remarks>
     public ISurface Surface => Streamer.Surface;
 
     /// <summary>Whether a step goes on: ask for the next one once it is over.</summary>

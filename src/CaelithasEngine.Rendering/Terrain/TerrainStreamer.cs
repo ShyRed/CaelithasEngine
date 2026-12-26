@@ -77,9 +77,13 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     // Added to the priority of a Node built again for a step, so all that is missing is asked for first.
     private const double Again = 4;
 
-    // How far a Node's ground moves in a step before its cached shadow is drawn again, in metres: about a texel of the nearest
-    // cached cascade.
-    private const double ShadowMove = 0.25;
+    // How far a Node's ground moves in a step before its cached shadow is drawn again, in metres: less than what hides a
+    // texel's error in the nearest cascade, some 0.15 m where that one is cached too (ShadowSettings.StillNear).
+    private const double ShadowMove = 0.1;
+
+    // The shader reads the weight in as many parts (TerrainDraw.Share), and all else goes by the same rounded one, so that the
+    // eye, the bounds and the drawn ground agree.
+    private const double WeightParts = 65_535;
 
     // The most of a fade one Frame takes, in seconds.
     private const double LongestStride = 0.1;
@@ -116,6 +120,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     private int _leavingCount;
     private int _oldInUse;
     private bool _hasSelected;
+    private bool _isUnseen;
 
     // The fade once every Node in use holds both grounds: how far it is, 0 to 1, and the clock's last reading.
     private FadingGround? _fading;
@@ -215,7 +220,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
 
     // Goes over to a Surface that differs in some Nodes. Until every Node in use that differs has been built again, all are
     // drawn as they were; then all go to how they are together, over TerrainOptions.ChangeSeconds
-    // (docs/design/terrain-streaming.md, "Ground that changes"). Nodes asked for meanwhile are built for both, so the Nodes in
+    // (docs/design/terrain-change.md). Nodes asked for meanwhile are built for both, so the Nodes in
     // the way only become fewer and the step always ends.
     public void ChangeTo(IGroundStep step)
     {
@@ -224,6 +229,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         (ToCome, ToComeBefore) = (1, 1);
         BuiltAgain = 0;
         _hasSelected = false;
+        _isUnseen = _resident.Count == 0;
         for (var i = _pendingCount - 1; i >= 0; i--)
         {
             if (step.Differs(_pending[i]))
@@ -308,7 +314,8 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
                 return;
             }
 
-            if (_options.ChangeSeconds <= 0 || step.Largest == 0)
+            // Nothing of the ground before was ever drawn, or nothing moves.
+            if (_options.ChangeSeconds <= 0 || step.Largest == 0 || _isUnseen)
             {
                 EndStep();
                 return;
@@ -318,17 +325,18 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
             _surface = _fading = new FadingGround(step);
         }
 
-        ToComeBefore = ToCome;
-        // A long Frame, or a terrain hidden for a while, must not swallow the fade.
-        _faded += Math.Clamp(Clock - _lastClock, 0, LongestStride) / _options.ChangeSeconds;
-        if (_faded >= 1)
+        if (ToCome == 0)
         {
+            // The last Frame drew the ground after the step, still with the way it came as its motion.
             EndStep();
             return;
         }
 
-        _fading.Weight = _selector.Weight = _faded * _faded * (3 - (2 * _faded));
-        ToCome = 1 - _fading.Weight;
+        ToComeBefore = ToCome;
+        // A long Frame, or a terrain hidden for a while, must not swallow the fade.
+        _faded = Math.Min(_faded + (Math.Clamp(Clock - _lastClock, 0, LongestStride) / _options.ChangeSeconds), 1);
+        ToCome = Math.Round((1 - (_faded * _faded * (3 - (2 * _faded)))) * WeightParts) / WeightParts;
+        _fading.Weight = _selector.Weight = 1 - ToCome;
     }
 
     // Seconds by the clock the renderer's own motion runs by: set before BeginFrame.

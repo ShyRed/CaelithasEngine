@@ -153,7 +153,12 @@ internal sealed class GeneratedBody : IDisposable
         _regions.Integrate();
         if (!terrain.IsChanging)
         {
-            (EndedStep, _step) = (_step ?? EndedStep, null);
+            if (_option.IsTrial && _step is { } ended)
+            {
+                EndedStep = ended;
+            }
+
+            _step = null;
             if (ground.TryStep(out var step))
             {
                 terrain.ChangeTo(step);
