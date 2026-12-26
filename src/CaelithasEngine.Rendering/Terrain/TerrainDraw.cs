@@ -299,7 +299,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
 
             var layers = default(uint4);
             var textured = draw && Layers(terrain, frame, out layers);
-            var sward = textured && terrain.Material?.Sward is { } colour ? new float4(colour, 1) : default;
+            var sward = textured && terrain.Material is { } material ? material.Overall() : default;
 
             _casterSources[t] = default;
             for (var v = 0; v < views.Count; v++)
@@ -936,8 +936,8 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     }
 
     // A Node's record: its morph range at this View's detail, its slot and edges, its terrain's index among the Views'
-    // (its TerrainMotion), the grid's step, its terrain's layers' material rows, and its sward's colour (w 1, or all 0 for
-    // none).
+    // (its TerrainMotion), the grid's step, its terrain's layers' material rows, and its one colour
+    // (TerrainMaterial.Overall).
     private static NodeRecord RecordOf(in TerrainNode node, in DetailView detail, TerrainInstance terrain, uint4 layers, float4 sward, int index, int step)
     {
         var level = node.Node.Level;
