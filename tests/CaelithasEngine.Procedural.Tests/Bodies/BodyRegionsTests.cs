@@ -3,6 +3,8 @@ using Brutal.Numerics;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Procedural.Bodies;
+using CaelithasEngine.Procedural.Climate;
+using CaelithasEngine.Procedural.Noise;
 using CaelithasEngine.Procedural.Terrain;
 using CaelithasEngine.Universe.Surfaces;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -27,7 +29,8 @@ public sealed class BodyRegionsTests : IDisposable
 
     public void Dispose() => _folder.Dispose();
 
-    // Three regions around a cube corner and those beside them, in several orders, on one thread and on four.
+    // Three regions around a cube corner and those beside them, in several orders, on one thread and on four. Their solves
+    // differ, as erosion's will, or a wrong mixture would go unseen.
     [Fact]
     public void Ground_InAnyOrderOfVisits_OnAnyThreads_HasThePinnedBits()
     {
@@ -36,7 +39,7 @@ public sealed class BodyRegionsTests : IDisposable
         var hashes = new List<string>();
         for (var order = 0; order < 4; order++)
         {
-            using var launch = new Launch(threads: order % 2 == 0 ? 4 : 1);
+            using var launch = new Launch(threads: order % 2 == 0 ? 4 : 1, stages: [new RegionHeightStage(), new FakeStage { Adds = (region, cell) => (region * 37 % 101) + (cell % 5) }]);
             var ground = launch.Regions.Of(Earth, map, 1);
             var shuffled = regions.OrderBy(region => Seed.From((ulong)order).At((ulong)region).Value).ToArray();
             foreach (var part in order < 2 ? shuffled.Chunk(1) : [shuffled])
@@ -62,7 +65,7 @@ public sealed class BodyRegionsTests : IDisposable
             hashes.Add(hash.ToString());
         }
 
-        Assert.All(hashes, hash => Assert.Equal("789045b63b7f4474d98cb1441465a0e2", hash));
+        Assert.All(hashes, hash => Assert.Equal("68e27e0a1c4768f1d021bae106198498", hash));
     }
 
     // Solves that differ, as erosion's will: a Surface Chunk on one side of a region's edge has its neighbour's points,
@@ -89,6 +92,7 @@ public sealed class BodyRegionsTests : IDisposable
                 var index = SurfaceChunk.IndexOf(i, j);
                 var here = (chunk.Heights[index], chunk.Normals[index], chunk.Points[index]);
                 var direction = CubeSphere.LatticeDirection(node, i, j, SurfaceChunk.Quads);
+                Assert.Equal(here.Item1, (float)surface.Sample(direction).Height);
                 if (!seen.TryAdd(direction, here))
                 {
                     shared++;
@@ -180,9 +184,9 @@ public sealed class BodyRegionsTests : IDisposable
     // A later launch reads all solves back; a changed stage makes them again; and either way the ground is the same or new
     // as it should be.
     [Theory]
-    [InlineData(1, 0)]
-    [InlineData(2, 9)]
-    public void Want_InALaterLaunch_ReadsTheSolvesBack_UnlessAStageChanged(int version, int expected)
+    [InlineData(1, false)]
+    [InlineData(2, true)]
+    public void Want_InALaterLaunch_ReadsTheSolvesBack_UnlessAStageChanged(int version, bool anew)
     {
         var map = Map(Earth);
         var first = new FakeStage();
@@ -196,7 +200,7 @@ public sealed class BodyRegionsTests : IDisposable
         var again = new FakeStage(version);
         using var later = new Launch(_folder.Path, stages: [new RegionHeightStage(), again]);
         Assert.Equal(heights, Heights(later, map));
-        Assert.Equal(expected == 0 ? 0 : first.Ran.Count, again.Ran.Count);
+        Assert.Equal(anew ? first.Ran.Count : 0, again.Ran.Count);
 
         static float[] Heights(Launch launch, BodyMap map)
         {
@@ -311,6 +315,76 @@ public sealed class BodyRegionsTests : IDisposable
         launch.UntilExact(ground, here);
         Assert.True(launch.Regions.Forget(ground));
         Assert.False(launch.Regions.Forget(ground));
+    }
+
+    // Under a landing the ground comes first, though Nodes beside it that also need the neighbours are named with it. When
+    // those are no longer named, the neighbours aren't made, though the region still is.
+    [Fact]
+    public void Want_OfSeveralNodesInARegion_MakesTheMostUrgentFirst_AndOnlyWhatIsStillNamed()
+    {
+        var time = new FakeTimeProvider();
+        using var gate = new ManualResetEventSlim();
+        var stage = new FakeStage { Before = context => WaitFor(gate, context) };
+        using var launch = new Launch(threads: 1, stages: [new RegionHeightStage(), stage], time: time);
+        var ground = launch.Regions.Of(Earth, Map(Earth), 1);
+        var here = Middle(ground.Cut.NodeOf(3));
+        GroundWant[] both = [new(Corner(ground.Cut.NodeOf(3), 0, 5), 1), new(here, 100)];
+        Eventually.Until(
+            () =>
+            {
+                ground.Want(both);
+                launch.Regions.Integrate();
+                return !stage.Ran.IsEmpty;
+            },
+            "a solve runs");
+        time.Advance(TimeSpan.FromSeconds(6));
+        gate.Set();
+        launch.UntilExact(ground, here);
+        launch.Until(() => launch.Pool.Stats is { Queued: 0, Running: 0, Finished: 0 }, "nothing more is made", ground, here);
+        Assert.Equal([3], stage.Ran);
+    }
+
+    // Also with a region mixed and not yet taken in.
+    [Fact]
+    public void Dispose_WhileARegionIsMade_LeavesNothingInThePool()
+    {
+        using var gate = new ManualResetEventSlim();
+        var stage = new FakeStage { Before = context => WaitFor(gate, context) };
+        using var launch = new Launch(threads: 1, stages: [new RegionHeightStage(), stage]);
+        var ground = launch.Regions.Of(Earth, Map(Earth), 1);
+        launch.Until(() => !stage.Ran.IsEmpty, "the solve runs", ground, Middle(ground.Cut.NodeOf(0)));
+        gate.Set();
+        Eventually.Until(() => launch.Pool.Stats is { Queued: 0, Running: 0, Finished: 1 }, "the solve is done");
+        launch.Regions.Integrate();
+        Eventually.Until(() => launch.Pool.Stats is { Queued: 0, Running: 0, Finished: 1 }, "the region is mixed");
+
+        launch.Regions.Dispose();
+
+        Assert.Equal(0, launch.Pool.Stats.Finished);
+        Assert.Throws<ObjectDisposedException>(() => ground.Want([]));
+    }
+
+    // A share of the sea at either end is a promise on exact ground too, also when the body's orbit gives it. The sea is
+    // shallow and rugged here: the Bake's own is deep everywhere, and noise would hardly ever fill it.
+    [Theory]
+    [InlineData(1.0)]
+    [InlineData(null)]
+    public void Ground_OfABodyThatIsAllSeaOrHasNone_StaysSo(double? ocean)
+    {
+        var recipe = Earth with { OceanShare = ocean, Orbit = ocean is null ? new BodyOrbit { Light = 5_000 } : null };
+        var shallow = new Fbm(Seed.From(8), 4, Coarse / Math.PI / 8, 4_000);
+        var grid = BodyGrid.Whole(Coarse);
+        var heights = Enumerable.Range(0, grid.Count).Select(cell => (float)Math.Min((-0.3 * shallow.Amplitude) + shallow.Sample(grid.Direction(cell)), -0.01 * shallow.Amplitude)).ToArray();
+        using var launch = new Launch();
+        var ground = launch.Regions.Of(recipe, new BodyMap(grid, new BodyLayer<float>("height", heights)), 1);
+        launch.UntilExact(ground, ground.Cut.NodeOf(0));
+        Assert.True(ground.TryGround(ground.Cut.NodeOf(0), out var surface));
+        var random = new Random(4);
+        for (var n = 0; n < 20_000; n++)
+        {
+            var place = CubeSphere.Direction(0, 0.5 * random.NextDouble(), 0.5 * random.NextDouble());
+            Assert.Equal(ocean > 0, surface.SampleLiquid(place).DepthAt(surface.Sample(place).Height) > 0);
+        }
     }
 
     [Fact]

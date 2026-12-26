@@ -15,12 +15,19 @@ namespace CaelithasEngine.Procedural.Bodies;
 /// </remarks>
 public sealed class BodyGround : IExactGround
 {
+    // In _failed: a region's solve can't be made; or its solves are there and can't be mixed.
+    private const int NoSolve = 1;
+    private const int NoGround = 2;
+
+    // Behind everything that is named now; the pool wants a finite number.
+    private const float Lingering = float.MinValue;
+
     private readonly BodyRegions _regions;
     private readonly Dictionary<int, Solve> _solves = [];
     private readonly Dictionary<int, Region> _wanted = [];
     private readonly FineSurface?[] _surfaces;
 
-    // By region: 1 once its solve can't be made.
+    // By region, for as long as this object lives: what fails would fail again, except when memory ran out.
     private readonly int[] _failed;
     private readonly LiquidSample _sea;
     private readonly ShapeWork _shaping;
@@ -40,7 +47,7 @@ public sealed class BodyGround : IExactGround
         _failed = new int[Cut.Count];
         _sea = BodyNature.Of(recipe).OceanShare is 0 ? LiquidSample.None : new LiquidSample(LiquidKind.Water, 0);
         _shaping = new ShapeWork(this);
-        _shaping.Request = regions.Short.Enqueue(_shaping, 0);
+        _shaping.Request = regions.Layouts.Enqueue(_shaping, 0, GenerationBand.Ground);
     }
 
     /// <summary>What the body is made from.</summary>
@@ -81,7 +88,8 @@ public sealed class BodyGround : IExactGround
 
     /// <summary>Says which Nodes are needed. Call it each Frame or Tick with all of them: what isn't named for some seconds
     /// is no longer made, and what is there already costs nothing.</summary>
-    /// <param name="nodes">The Nodes with their priorities, higher first; Nodes larger than <see cref="CoarsestLevel"/>'s are
+    /// <param name="nodes">The Nodes with their priorities, higher first, in any order. What a Node lacks is made at its own
+    /// priority, and at the highest where Nodes share it. What was named before and isn't now comes last. Nodes larger than <see cref="CoarsestLevel"/>'s are
     /// passed over, as they are never exact.</param>
     /// <exception cref="ArgumentOutOfRangeException">A priority isn't a finite number.</exception>
     [HotPath]
@@ -102,12 +110,14 @@ public sealed class BodyGround : IExactGround
 
             var region = RegionOf(number);
             region.WantedAt = now;
-            region.Priority = region.Call == _call ? Math.Max(region.Priority, priority) : priority;
-            region.Call = _call;
             var count = Cut.Needs(node, needed);
             for (var k = 0; k < count; k++)
             {
-                region.Mask |= 1 << region.Needs.AsSpan().IndexOf(needed[k]);
+                var index = region.Needs.AsSpan().IndexOf(needed[k]);
+                ref var want = ref region.Wants[index];
+                want.Priority = want.Call == _call ? Math.Max(want.Priority, priority) : priority;
+                (want.At, want.Call) = (now, _call);
+                region.Mask |= 1 << index;
             }
         }
     }
@@ -127,11 +137,16 @@ public sealed class BodyGround : IExactGround
             return GroundState.Exact;
         }
 
+        if (Volatile.Read(ref _failed[number]) != 0)
+        {
+            return GroundState.Failed;
+        }
+
         Span<int> needed = stackalloc int[BakeRegions.MostNeeded];
         var count = Cut.Needs(node, needed);
         for (var k = 0; k < count; k++)
         {
-            if (Volatile.Read(ref _failed[needed[k]]) != 0)
+            if ((Volatile.Read(ref _failed[needed[k]]) & NoSolve) != 0)
             {
                 return GroundState.Failed;
             }
@@ -149,7 +164,7 @@ public sealed class BodyGround : IExactGround
         return ground is not null;
     }
 
-    // What names a solve besides its region (RegionSolveRecipe): the coarse map, what MapShape reads of the Recipe, the stages.
+    // What names a solve besides its region (RegionSolveRecipe): the coarse map, what MapShape reads of the body, the stages.
     internal void Write(ref RecipeWriter writer)
     {
         writer.Write(CoarseKey);
@@ -188,11 +203,11 @@ public sealed class BodyGround : IExactGround
 
         foreach (var region in _wanted.Values)
         {
-            if (_regions.Time.GetElapsedTime(region.WantedAt, now) <= _regions.Linger && !region.IsMixing)
+            if (region.Mixing is null)
             {
-                Advance(region);
+                Advance(region, now);
             }
-            else if (region.IsMixing)
+            else
             {
                 Keep(region);
             }
@@ -207,10 +222,10 @@ public sealed class BodyGround : IExactGround
             }
             else if (solve.State == SolveState.Making && _regions.Solves.HasFailed(solve.Request.Key))
             {
-                // Taking the request back forgets the failure there; here it is kept, as the same would fail again.
+                // Taking the request back forgets the failure there; here it is kept.
                 _regions.Solves.Withdraw(solve.Request);
                 solve.State = SolveState.Failed;
-                Volatile.Write(ref _failed[number], 1);
+                Fail(number, NoSolve);
             }
         }
 
@@ -220,7 +235,15 @@ public sealed class BodyGround : IExactGround
     internal void Stop()
     {
         _stopped = true;
-        _regions.Short.Cancel(_shaping.Request);
+        _regions.Layouts.Cancel(_shaping.Request);
+        foreach (var region in _wanted.Values)
+        {
+            if (region.Mixing is { } mixing)
+            {
+                _regions.Short.Cancel(mixing.Request);
+            }
+        }
+
         foreach (var solve in _solves.Values)
         {
             Drop(solve);
@@ -240,36 +263,51 @@ public sealed class BodyGround : IExactGround
         return region;
     }
 
-    // One wanted region: asks for the solves it lacks, and mixes once more of them are there than in its ground.
-    private void Advance(Region region)
+    // One region: asks for the solves it lacks, and mixes once more of them are there than in its ground.
+    private void Advance(Region region, long now)
     {
-        var (there, open) = (0, false);
+        var (open, highest) = (0, Lingering);
         for (var k = 0; k < region.Needs.Length; k++)
         {
             var bit = 1 << k;
-            if ((region.Mask & bit) == 0 || Volatile.Read(ref _failed[region.Needs[k]]) != 0)
+            if ((region.Mask & bit) == 0)
             {
                 continue;
             }
 
-            open |= (region.Mixed & bit) == 0;
+            if (_regions.Time.GetElapsedTime(region.Wants[k].At, now) > _regions.Linger)
+            {
+                region.Mask &= ~bit;
+            }
+            else if ((region.Mixed & bit) == 0 && (_failed[region.Needs[k]] & NoSolve) == 0)
+            {
+                open |= bit;
+                highest = Math.Max(highest, PriorityOf(region.Wants[k]));
+            }
         }
 
-        if (!open)
+        if (open == 0 || _failed[region.Number] != 0)
         {
             return;
         }
 
+        // Those its ground holds already are needed again to mix it anew.
+        var there = 0;
         for (var k = 0; k < region.Needs.Length; k++)
         {
             var bit = 1 << k;
-            if ((region.Mask & bit) == 0 || Volatile.Read(ref _failed[region.Needs[k]]) != 0)
+            if (((open | region.Mixed) & bit) == 0)
             {
                 continue;
             }
 
-            var solve = Need(region.Needs[k], region.Priority);
+            var solve = Need(region.Needs[k], (open & bit) != 0 ? PriorityOf(region.Wants[k]) : highest);
             there |= solve.State == SolveState.There ? bit : 0;
+            if (solve.State == SolveState.Failed && (region.Mixed & bit) != 0)
+            {
+                // It was made once and can't be now, so what else is wanted here won't come.
+                Fail(region.Number, NoGround);
+            }
         }
 
         if (there != region.Mixed && (there & region.Mixed) == region.Mixed)
@@ -280,11 +318,16 @@ public sealed class BodyGround : IExactGround
                 maps[k] = (there & (1 << k)) != 0 ? _solves[region.Needs[k]].Map : null;
             }
 
-            region.IsMixing = true;
-            var mixing = new MixWork(this, region, maps, there);
-            mixing.Request = _regions.Short.Enqueue(mixing, region.Priority);
+            // The ground's own scale, on which 0 is the best place: the game's priorities don't belong there.
+            region.Mixing = new MixWork(this, region, maps, there);
+            region.Mixing.Request = _regions.Short.Enqueue(region.Mixing, 0);
         }
     }
+
+    private float PriorityOf(in Wanted want) => want.Call == _call ? want.Priority : Lingering;
+
+    // Only the owner thread writes; the others see it when they next ask.
+    private void Fail(int number, int what) => Volatile.Write(ref _failed[number], _failed[number] | what);
 
     // While a region is mixed, its solves stay for what it still lacks.
     private void Keep(Region region)
@@ -313,7 +356,7 @@ public sealed class BodyGround : IExactGround
             {
                 solve.State = SolveState.Reading;
                 solve.Read = new ReadWork(this, solve);
-                solve.Read.Request = _regions.Short.Enqueue(solve.Read, priority);
+                solve.Read.Request = _regions.Short.Enqueue(solve.Read, 0);
             }
 
             return solve;
@@ -341,7 +384,7 @@ public sealed class BodyGround : IExactGround
         solve.Request = request;
         if (solve.State == SolveState.Failed)
         {
-            Volatile.Write(ref _failed[solve.Region], 1);
+            Fail(solve.Region, NoSolve);
         }
     }
 
@@ -365,7 +408,7 @@ public sealed class BodyGround : IExactGround
             Region? oldest = null;
             foreach (var region in _wanted.Values)
             {
-                if (!region.IsMixing && _regions.Time.GetElapsedTime(region.WantedAt, now) > _regions.Linger && (oldest is null || region.WantedAt < oldest.WantedAt))
+                if (region.Mixing is null && _regions.Time.GetElapsedTime(region.WantedAt, now) > _regions.Linger && (oldest is null || region.WantedAt < oldest.WantedAt))
                 {
                     oldest = region;
                 }
@@ -412,19 +455,26 @@ public sealed class BodyGround : IExactGround
 
         public int[] Needs => needs;
 
-        /// <summary>Which of its needs somebody's Nodes read, a bit each.</summary>
+        /// <summary>By need: who wants it, and how much.</summary>
+        public Wanted[] Wants { get; } = new Wanted[needs.Length];
+
+        /// <summary>Which of its needs somebody's Nodes read, now or some seconds ago, a bit each.</summary>
         public int Mask { get; set; }
 
         /// <summary>Which of them its ground holds.</summary>
         public int Mixed { get; set; }
 
-        public bool IsMixing { get; set; }
-
-        public float Priority { get; set; }
+        /// <summary>Its next ground, while that is being mixed.</summary>
+        public MixWork? Mixing { get; set; }
 
         public long WantedAt { get; set; }
+    }
 
-        public long Call { get; set; }
+    private struct Wanted
+    {
+        public long At;
+        public long Call;
+        public float Priority;
     }
 
     /// <summary>Lays out what the coarse map gives: some tens of milliseconds.</summary>
@@ -437,7 +487,13 @@ public sealed class BodyGround : IExactGround
         {
             if (Failure is { } failure)
             {
-                throw new InvalidOperationException("A body's coarse map can't give ground.", failure);
+                BodyRegions.LogLayoutFailed(ground._regions.Logger, failure);
+                for (var number = 0; number < ground.Cut.Count; number++)
+                {
+                    ground.Fail(number, NoSolve);
+                }
+
+                return;
             }
 
             (ground._errors, ground.Shape) = (_errors, _shape);
@@ -486,14 +542,11 @@ public sealed class BodyGround : IExactGround
 
         public override void Land()
         {
-            region.IsMixing = false;
+            region.Mixing = null;
             if (Failure is { } failure)
             {
-                throw new InvalidOperationException($"Bake Region {region.Number} can't be mixed from its solves.", failure);
-            }
-
-            if (ground._stopped)
-            {
+                BodyRegions.LogMixFailed(ground._regions.Logger, failure, region.Number);
+                ground.Fail(region.Number, NoGround);
                 return;
             }
 

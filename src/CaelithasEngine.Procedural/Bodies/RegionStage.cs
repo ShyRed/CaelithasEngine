@@ -179,6 +179,7 @@ internal sealed partial class RegionSolveGenerator(ILogger logger) : Generator<R
         }
         catch (Exception e) when (e is not (OperationCanceledException or OutOfMemoryException))
         {
+            // Memory runs out on one machine and not on another, so plain ground would differ: then there is none.
             LogStageFailed(logger, e, stage.Stage.Id, input.Region);
             return null;
         }

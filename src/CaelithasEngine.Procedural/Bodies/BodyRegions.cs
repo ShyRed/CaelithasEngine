@@ -17,7 +17,8 @@ namespace CaelithasEngine.Procedural.Bodies;
 /// kept in the Asset Cache.
 /// </para>
 /// <para>
-/// A solve goes ahead of any body's Bake and behind the Surface Chunks, on several of the pool's threads. Regions nobody
+/// A solve goes ahead of the bodies' Bakes, whatever priorities a game gives, and behind the Surface Chunks. It runs on
+/// several of the pool's threads, the first ahead of placements and the others behind. Regions nobody
 /// wants any more are dropped once there are more than a few dozen, the longest unwanted first.
 /// </para>
 /// <para>
@@ -35,7 +36,7 @@ namespace CaelithasEngine.Procedural.Bodies;
 /// if (ground.TryGround(node, out var surface)) { surface.Build(node, chunk); }
 /// </code>
 /// </example>
-public sealed class BodyRegions : IDisposable
+public sealed partial class BodyRegions : IDisposable
 {
     /// <summary>The version of everything about exact ground that no stage holds: the noise finer than a region's cells, how
     /// regions are cut and how they are mixed. A server and its clients must have the same.</summary>
@@ -52,8 +53,9 @@ public sealed class BodyRegions : IDisposable
 
     /// <summary>Makes ground on <paramref name="pool"/>.</summary>
     /// <param name="pool">The threads to use, such as <c>game.Generation</c>.</param>
-    /// <param name="cache">Keeps finished solves, such as <c>game.Assets.Cache</c>. Without one, ground asked for again long
-    /// after is made again, with the same bits.</param>
+    /// <param name="cache">Keeps finished solves, such as <c>game.Assets.Cache</c>. Without one they are made again, with the
+    /// same bits, when a region let go is wanted again, and when Nodes nearer to a neighbour are wanted later than the
+    /// rest: give a server one too.</param>
     /// <param name="logger">Hears of what fails; nobody when null.</param>
     /// <param name="time">Measures how long ground was unwanted; the system clock when null.</param>
     public BodyRegions(GenerationPool pool, AssetCache? cache = null, ILogger? logger = null, TimeProvider? time = null)
@@ -67,11 +69,13 @@ public sealed class BodyRegions : IDisposable
         _stages = stages;
         Cache = cache is { IsEnabled: true } ? cache : null;
         Time = time ?? TimeProvider.System;
-        logger ??= NullLogger.Instance;
+        Logger = logger ??= NullLogger.Instance;
         _scheduler = new GenerationScheduler(new GenerationOptions { Band = Band, Team = true }, Cache, Time, logger, pool);
 
-        // Reading a solve, mixing and laying out noise take milliseconds and mustn't queue behind a solve of seconds.
+        // Reading a solve and mixing take some milliseconds and mustn't queue behind runs of seconds, so they may take the
+        // threads kept for ground. Laying out a body's noise takes some tens and may not.
         Short = pool.AddLane(GenerationBand.Ground);
+        Layouts = pool.AddLane(GenerationBand.Bodies);
         Solves = _scheduler.Add(new RegionSolveGenerator(logger), new Sink(), BodyMap.Codec);
     }
 
@@ -79,7 +83,11 @@ public sealed class BodyRegions : IDisposable
 
     internal TimeProvider Time { get; }
 
+    internal ILogger Logger { get; }
+
     internal GenerationLane Short { get; }
+
+    internal GenerationLane Layouts { get; }
 
     internal GeneratorRequests<RegionSolveRecipe, BodyMap> Solves { get; }
 
@@ -129,12 +137,8 @@ public sealed class BodyRegions : IDisposable
     public void Integrate()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        while (Short.TryTakeFinished(out var request, out var work))
-        {
-            Short.Release(request);
-            ((ShortWork)work).Land();
-        }
-
+        TakeIn(Layouts);
+        TakeIn(Short);
         _scheduler.Integrate();
         var now = Time.GetTimestamp();
         foreach (var ground in _grounds)
@@ -173,8 +177,24 @@ public sealed class BodyRegions : IDisposable
         _grounds.Clear();
         _disposed = true;
         Short.Dispose();
+        Layouts.Dispose();
         _scheduler.Dispose();
     }
+
+    private static void TakeIn(GenerationLane lane)
+    {
+        while (lane.TryTakeFinished(out var request, out var work))
+        {
+            lane.Release(request);
+            ((ShortWork)work).Land();
+        }
+    }
+
+    [LoggerMessage(1, LogLevel.Error, "A body's coarse map can't give exact ground: none of the body's ground will be made")]
+    internal static partial void LogLayoutFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(2, LogLevel.Error, "Bake Region {Region} can't be mixed from its solves: it gets no more ground")]
+    internal static partial void LogMixFailed(ILogger logger, Exception exception, int region);
 
     private sealed class Sink : IGenerationSink<RegionSolveRecipe, BodyMap>
     {

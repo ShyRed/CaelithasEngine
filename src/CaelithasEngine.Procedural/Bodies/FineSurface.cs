@@ -21,9 +21,6 @@ namespace CaelithasEngine.Procedural.Bodies;
 [GameplayOutput]
 internal sealed class FineSurface : ISurface
 {
-    // Deep enough that a Node there asks for no more cells than a point does.
-    private const int PointLevel = 20;
-
     private readonly BakedRegion _region;
     private readonly MapGround _ground;
     private readonly LiquidSample _sea;
@@ -77,8 +74,19 @@ internal sealed class FineSurface : ISurface
 
     public SurfaceSample Sample(double3 direction)
     {
-        Check(CubeSphere.NodeAt(direction, PointLevel));
-        return RockyGround.Sample(_ground, Radius, direction);
+        // Not by the Node it lies in: a Node this holds may end where the next one, not held, begins, and every place whose
+        // cells are final is exact, whichever region is asked.
+        SurfaceSample sample;
+        try
+        {
+            sample = RockyGround.Sample(_ground, Radius, direction);
+        }
+        catch (ArgumentException outside)
+        {
+            throw NoGround($"{direction}", outside);
+        }
+
+        return double.IsNaN(sample.Height) ? throw NoGround($"{direction}") : sample;
     }
 
     public LiquidSample SampleLiquid(double3 direction) => _sea;
@@ -91,7 +99,10 @@ internal sealed class FineSurface : ISurface
     {
         if (!Holds(node))
         {
-            throw new InvalidOperationException($"{node} has no exact ground here: this Surface answers for Bake Region {_region.Region} as far as it is made. Ask IExactGround.TryGround for each Node.");
+            throw NoGround($"{node}");
         }
     }
+
+    private InvalidOperationException NoGround(string place, Exception? cause = null) =>
+        new($"{place} has no exact ground here: this Surface answers for Bake Region {_region.Region} as far as it is made. Ask IExactGround.TryGround for each Node.", cause);
 }

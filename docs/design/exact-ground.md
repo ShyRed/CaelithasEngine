@@ -4,7 +4,7 @@ Status: built headless (W2d, first part); asking for it ahead of a player and dr
 
 Exact ground is what a generated body may be stood on, built on and saved with. It is made a Bake Region at a time from the coarse map, where somebody needs it ([ADR 0032](../adr/0032-fine-ground-is-made-region-by-region.md)).
 
-- **One object for all bodies.** A game makes one `BodyRegions` beside its `BodyBakes`. Each body's `BodyGround` is told every Tick which Nodes are needed (`Want`), and says of each Node whether it is `Missing`, `Exact` or `Failed`. Any thread may read; one thread asks.
+- **One object for all bodies.** A game makes one `BodyRegions` beside its `BodyBakes`. Each body's `BodyGround` is told every Tick which Nodes are needed and how much (`Want`), and says of each Node whether it is `Missing`, `Exact` or `Failed`. Any thread may read; one thread asks.
 - **Others see `IExactGround`,** which lives in Universe. So Physics can ask for ground without knowing Procedural.
 - **A Node is exact or it isn't.** It is exact when every solve that shares in it is done, and its bits never change after that. A Node larger than a region is never exact. Asked for ground it doesn't have, a Surface throws.
 
@@ -22,16 +22,17 @@ Exact ground is what a generated body may be stood on, built on and saved with. 
 
 A solve that fails must not leave somebody waiting for ever, and must not make two machines disagree.
 
-- **A later stage fails or gives a height that isn't finite:** that whole solve is `region-height`'s plain ground, and the log says so once.
-- **That is the same on every machine only if the failure is.** A stage may read nothing but its inputs, so it fails for the same regions everywhere, and a stage that fails on one machine alone is a fault to fix, as a wrong height would be. Running out of memory is not such a failure: it is never answered with plain ground, only with `Failed`.
-- **`region-height` itself fails:** the Nodes that need that solve are `Failed`, and the log says why. Nobody waits for them; the others are not touched.
+- **A later stage fails or gives a height that isn't finite:** that whole solve is `region-height`'s plain ground, and the log says so whenever that solve is made. Read back from the cache, it is silent.
+- **That is the same on every machine only if the failure is.** A stage may read nothing but its inputs, so it fails for the same regions everywhere, and a stage that fails on one machine alone is a fault to fix, as a wrong height would be. Running out of memory is not such a failure: it is never answered with plain ground, only with `Failed`, until the game forgets that ground and asks anew.
+- **`region-height` itself fails:** the Nodes that need that solve are `Failed`, and the log says why. Nobody waits for them; the others are not touched. The same holds when a coarse map can't be laid out or solves can't be mixed.
 
 ## Order, cache and memory
 
-- **On the pool** a solve goes ahead of every body's Bake, whatever priorities a game gives, and behind placements and Surface Chunks. It runs on several threads. Reading the cache and mixing take milliseconds and go with the Surface Chunks.
+- **On the pool** a solve goes ahead of the bodies' Bakes, whatever priorities a game gives, and behind Surface Chunks. It runs on several threads, the first ahead of placements and the others behind ([threading.md](threading.md#runs-that-take-several-threads)). Reading the cache and mixing take milliseconds and go with the Surface Chunks.
+- **Each solve has the priority of the most urgent Node that needs it,** so the ground under a landing comes before its neighbours' solves.
 - **The Asset Cache keeps solves, not regions.** A region is always mixed, from fresh solves or from read ones, so there is one way to read it. An entry's key names the coarse map, the region, every stage with its version and parameters, and `BodyRegions.Version`.
-- **What isn't asked for during 5 s is no longer made** [A]. So pacing over a border throws nothing away.
-- **Solves go first.** They are held only while a wanted region still lacks one. Regions stay, up to 64 a body [A], and then the longest unwanted goes. A wanted one never does.
+- **What isn't asked for during 5 s is no longer made** [A]. So pacing over a border throws nothing away. During those seconds it comes after everything still named.
+- **Solves go first.** They are held only while a wanted region still lacks one. Mixing a region again needs all its solves again, so a server without a cache makes some twice: give it one. Regions stay, up to 64 a body [A], and then the longest unwanted goes. A wanted one never does.
 
 | Held [calc] | Now | With erosion's layers, 20 bytes a cell |
 | --- | --- | --- |
