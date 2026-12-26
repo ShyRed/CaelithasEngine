@@ -4,13 +4,15 @@ What W5b of the [Worlds phase](worlds.md) built and measured. The design is in [
 
 **The maintainer on the maps and pictures, 2026-12-26:** "Erosion looks fine."
 
+**The rain changed after that,** on the same day ([what](worlds-results-rain.md)), and puts more water in the rivers. At the same strength mountains would have been 5% lower, so rivers now cut a fifth less for the same water. Slopes, heights, lakes, rivers and coasts below are measured again; time and the other sections are those of the first version.
+
 ## Against the brief
 
 | Done when | Result |
 | --- | --- |
 | The coarse map within 5 s in the running game, with play's threads | 1.3 to 1.9 s with 70% sea, 2.3 s without, 2.6 to 3.4 s with 2% sea, the slowest kind, on the main machine ([below](#time)). **The laptop, which decides, hasn't measured it** |
 | Slope falls with the water by the exponent the model predicts | −0.5 within 0.05, on settled rivers with an even push (test) |
-| Few hollows left, lakes and not noise | 160 to 310 a body on 1.1 to 3.8% of the land; before 710 to 890 on 8 to 13%. Earth's lakes cover about 2% [A] |
+| Few hollows left, lakes and not noise | 150 to 250 a body on 0.9 to 2.9% of the land; before 710 to 890 on 8 to 13%. Earth's lakes cover about 2% [A] |
 | Slopes and the relief of belts meet the targets with Earth's settings | The middle of twelve Seeds meets each. Two Seeds with few belts have too gentle a mean slope, one keeps a peak of 7.6 km that the plates gave it |
 | The maintainer approves maps and `orbit` | Yes, on 2026-12-26 |
 
@@ -22,15 +24,15 @@ Twelve Seeds with Earth's settings, cells of 39 km, inland, measured [as Earth w
 
 | | Earth | Target | Before | After: least, middle, most |
 | --- | --- | --- | --- | --- |
-| Mean slope | 0.37% | 0.25 to 0.5% | 0.16 to 0.25% | 0.21, 0.27, 0.33% |
+| Mean slope | 0.37% | 0.25 to 0.5% | 0.16 to 0.25% | 0.21, 0.28, 0.33% |
 | Half of the land under | 0.18% | 0.1 to 0.25% | 0.06 to 0.11% | 0.09, 0.12, 0.16% |
-| 90% over half | 4.9 | 4 to 8 | 3.8 to 7.4 | 4.5, 5.3, 6.8 |
+| 90% over half | 4.9 | 4 to 8 | 3.8 to 7.4 | 4.5, 5.3, 6.7 |
 | Belts, mean | 0.6 to 2.2% | the same | 0.9 to 1.3% | 1.2, 1.3, 1.5% |
-| Flat land, mean | 0.04 to 0.19% | under 0.2% | 0.09 to 0.11% | 0.14, 0.16, 0.20% |
-| Land with 1,500 m of relief | 9.6% | 4 to 15% | 4.5 to 8.6% | 4.8, 7.6, 10.3% |
+| Flat land, mean | 0.04 to 0.19% | under 0.2% | 0.09 to 0.11% | 0.15, 0.17, 0.19% |
+| Land with 1,500 m of relief | 9.6% | 4 to 15% | 4.5 to 8.6% | 4.7, 7.7, 10.3% |
 | Highest cell | 6.0 km | under 7 km | 5.8 to 7.7 km | 5.1, 6.0, 7.6 km |
 
-**Low country.** Four Seeds: a tenth of the land away from the sea lies under 71 to 112 m, on Earth under 94 m. The first version cut low country as hard as mountains; then it was 24 to 66 m, and a strip of hundreds of kilometres behind the coast was drawn as beach.
+**Low country.** Four Seeds: a tenth of the land away from the sea lies under 73 to 116 m, on Earth under 94 m. The first version cut low country as hard as mountains; then it was 24 to 66 m, and a strip of hundreds of kilometres behind the coast was drawn as beach.
 
 **Gorges.** Rivers that leave cells over their corners left some 200 cells a body over 300 m below all four sides, one by 1.9 km. Earth has 24, the deepest 630 m. Now such a gorge takes a flank down with it, and none that erosion made is deeper than 300 m.
 
@@ -43,7 +45,7 @@ Rivers of 100 m and more (7.2 √discharge) in stretches of eight cells; rows ar
 | By chance | 17.8% | 17.8% | – |
 | Earth's ground | 16.7% | 17.7% | 3.0% |
 | Twelve Seeds, before (the first two columns six) | 15.9% | 17.7% | 5.4% |
-| Twelve Seeds, after | 15.7% | 17.9% | 1.4% |
+| Twelve Seeds, after | 15.7% | 17.9% | 1.6% |
 
 - **On the whole rivers don't follow the grid,** before or after. What the eye caught in the first trial were rows of valleys on even flanks: a river goes straight on until something turns it.
 - **What helped is rock that differs from cell to cell** by up to 1.6 times either way, on top of the patches. Without it 2.8% lie in rows. With four times either way it is 0.5%, but ridges break into dots.
@@ -51,13 +53,13 @@ Rivers of 100 m and more (7.2 √discharge) in stretches of eight cells; rows ar
 
 ## Coasts
 
-- **No cell changes between land and sea.** The drawn shore moves by 0.6 to 0.8 km on average (four Seeds), as the ground behind it is lower. Were the cells beside the sea cut like others, it would be 4.6 km.
+- **No cell changes between land and sea.** The drawn shore moves by 0.7 to 0.9 km on average (four Seeds), as the ground behind it is lower. Were the cells beside the sea cut like others, it would be 4.6 km.
 - **Ponds.** Noise pushed low valley floors below 0, where all ground is drawn as sea: with erosion 0.9 to 1.2% of the land inland, 0.2 to 0.3% before (two Seeds). Held back to 0.7 m for each metre a cell stands above the sea, it is 0.04 to 0.06% (four Seeds).
 - **That rule holds inland only.** Applied at the shore as well, it straightened coasts: inlets and islets went. The first pictures showed it.
 
 ## The small map and the large one
 
-Both wear their own ground. Large rivers of the 256² map lie 16 to 31 km from those of the 64² map on average, which is less than half a cell of the small one; before erosion 10 to 26 km. Of their cells 68 to 79% end within 300 km of where the small map ends them, before 77 to 85%. Heights differ by 36 to 55 m for half of the land and 390 to 490 m for 90%, before 24 to 29 m and 350 to 410 m. So W2f has a little more to hide than without erosion, and some rivers will jump to another valley.
+Both wear their own ground. Large rivers of the 256² map lie 13 to 21 km from those of the 64² map on average, which is less than half a cell of the small one; before erosion 10 to 19 km. Of their cells 69 to 79% end within 300 km of where the small map ends them, before 77 to 83%. Heights differ by 37 to 54 m for half of the land and 390 to 490 m for 90%, before 24 to 29 m and 350 to 410 m. So W2f has a little more to hide than without erosion, and some rivers will jump to another valley.
 
 A start from the 64² result makes them no more alike.
 
@@ -97,7 +99,7 @@ Weak spots:
 
 - Rows of short rivers on some steep coasts.
 - **Mountains lose height and snow.** The highest percent of land starts at 2.6 to 4.5 km, before at 3.6 to 4.7 km and on Earth at 4.6 km; in very wet ranges whole highlands fall below the height at which the sample draws snow. Letting the crust rise more brought 7 to 12% back, but then rivers settled half as well and dry bodies kept more hollows.
-- **Snow can end along a straight line,** some 35 km long, seen from 200 km up (Seeds 379137 and 338112). It is the border between two rows of the map's 39 km cells: where they differ by 1.7 to 2.6 km the ground is steepest just there, and passes the 2,200 to 2,600 m from which the sample draws snow. Finer ground breaks it up (W5c).
+- **Snow can end along a straight line,** some 35 km long, seen from 200 km up (Seeds 379137 and 338112). It stays with the revised rain. It is the border between two rows of the map's 39 km cells: where they differ by 1.7 to 2.6 km the ground is steepest just there, and passes the 2,200 to 2,600 m from which the sample draws snow. Finer ground breaks it up (W5c).
 - Belts at the sea keep a steep front, as cells beside the sea stay.
 - The plates' deep holes inside continents stay as they are.
 - From `orbit` mountains still look flat until finer ground or shadows come ([#374](https://github.com/ShyRed/CaelithasEngine/issues/374)).
