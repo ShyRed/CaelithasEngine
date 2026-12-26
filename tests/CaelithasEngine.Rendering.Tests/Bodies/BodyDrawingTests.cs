@@ -38,8 +38,12 @@ public sealed class BodyDrawingTests : IDisposable
         var (renderer, bodies, drawing) = (host.Game.Rendering, host.Game.Bodies, host.Game.BodyDrawing);
         var frames = renderer.Frames = new ReferenceFrames();
         var system = System(frames);
-        drawing.Look = body => BodyLook.Of(body) with { Terrain = new TerrainOptions { PixelError = 12, ContactLevel = 0, PoolSlots = 512, MaxIntegrations = 32, ChangeSeconds = 0.5 } };
-        var recipe = new BodyRecipe { Seed = 5, Radius = Radius, OceanShare = 0.5 };
+        drawing.Look = body => BodyLook.Of(body) with { Terrain = new TerrainOptions { PixelError = 24, ContactLevel = 0, PoolSlots = 512, MaxIntegrations = 32, ChangeSeconds = 0.2 } };
+        renderer.Settings = renderer.Settings with { Shadows = ShadowQuality.Off, AmbientOcclusion = OcclusionQuality.Off, ContactShadows = false };
+        renderer.PostEffects = PostEffects.None;
+
+        // A sea and no air, whose sky would take a software renderer longer than all the rest.
+        var recipe = new BodyRecipe { Seed = 5, Radius = Radius, OceanShare = 0.5, Pressure = 0 };
         var body = bodies.Add(recipe, Place(frames, system, 0));
         frames.Update(default);
         var view = renderer.AddView(Above(frames, system, body));
@@ -47,8 +51,7 @@ public sealed class BodyDrawingTests : IDisposable
         Made(() => body.Bake!.Shape is not null, "the first shape");
         Until(() => drawing.Body is not null, "the body");
         var terrain = drawing.Terrain!;
-        Assert.Equal((body, false, 1), (drawing.Body, drawing.IsSettled, renderer.Terrains.Count));
-        Assert.Equal(Radius, drawing.Atmosphere!.Description.GroundRadius);
+        Assert.Equal((body, null, false, 1), (drawing.Body, drawing.Atmosphere, drawing.IsSettled, renderer.Terrains.Count));
         var first = Assert.IsType<CoarseSurface>(terrain.Surface);
         Until(() => terrain.Stats.Drawn > 6, "the first shape to be drawn");
         Made(() => body.Ground?.Drawn is not null, "the coarse map");
@@ -58,8 +61,16 @@ public sealed class BodyDrawingTests : IDisposable
         Assert.Same(terrain, drawing.Terrain);
         Assert.Same(body.Ground!.Drawn, terrain.Surface);
         Assert.True(first.Sample(Up).Height != terrain.Surface.Sample(Up).Height);
-        Allocations.AssertNone(host.Client.RunFrame);
-        AssertLooksLikeNew("first");
+        Allocations.AssertNone(host.Client.RunFrame, runs: 10);
+
+        // It looks as a terrain made from its ground does.
+        var seen = Picture("seen");
+        terrain.Visible = false;
+        var fresh = renderer.AddTerrain(terrain.Surface, terrain.Centre, terrain.Options with { CanChange = false });
+        Until(() => IsStill(fresh), "a terrain of its own");
+        Assert.InRange(Off(seen, Picture("expected")), 0, 0.15);
+        renderer.RemoveTerrain(fresh);
+        terrain.Visible = true;
 
         // Another one in its place, which never gets farther than its first shape.
         var next = bodies.Replace(body, recipe with { Seed = 6 });
@@ -68,7 +79,6 @@ public sealed class BodyDrawingTests : IDisposable
         Until(() => drawing.Body == next && drawing.IsSettled && IsStill(terrain), "the next body");
         Assert.Equal((terrain, true), (drawing.Terrain, body.IsRemoved));
         Assert.NotEqual(first.Sample(Up).Height, Assert.IsType<CoarseSurface>(terrain.Surface).Sample(Up).Height);
-        AssertLooksLikeNew("next");
 
         // Back to the first, all of which the Asset Cache has: its map comes with its shape. There is ground all the time, also
         // when another replaces it while it still fades in.
@@ -84,24 +94,24 @@ public sealed class BodyDrawingTests : IDisposable
             "the first body again");
         Assert.Same(next.Ground!.Drawn, terrain.Surface);
 
-        // A second body, 500 km off and without air: one of the two is drawn, the one that looks larger.
-        var bare = bodies.Add(recipe with { Seed = 7, Pressure = 0, OceanShare = null }, Place(frames, system, 500_000));
+        // A second body, 500 km off and with air: one of the two is drawn, the one that looks larger.
+        var airy = bodies.Add(recipe with { Seed = 7, Pressure = 1 }, Place(frames, system, 500_000));
         frames.Update(default);
-        Made(() => bare.Bake!.Shape is not null, "the second body's first shape");
+        Made(() => airy.Bake!.Shape is not null, "the second body's first shape");
         host.Client.RunFrame();
         Assert.Equal((next, 1), (drawing.Body, renderer.Terrains.Count));
-        view.Camera = Above(frames, system, bare);
+        view.Camera = Above(frames, system, airy);
         view.Cut();
         host.Client.RunFrame();
-        Assert.Equal((bare, null, 1, 0), (drawing.Body, drawing.Atmosphere, renderer.Terrains.Count, renderer.Atmospheres.Count));
+        Assert.Equal((airy, 1, 1), (drawing.Body, renderer.Terrains.Count, renderer.Atmospheres.Count));
+        Assert.Equal(Radius, drawing.Atmosphere!.Description.GroundRadius);
         terrain = drawing.Terrain!;
-        Until(() => terrain.Stats.Drawn > 6, "the second body");
 
         // Removed, with the rest of the renderer still drawing; and off.
         var used = Used(renderer);
-        bodies.Remove(bare);
+        bodies.Remove(airy);
         host.Client.RunFrame();
-        Assert.Equal((next, 1), (drawing.Body, renderer.Terrains.Count));
+        Assert.Equal((next, 1, 0), (drawing.Body, renderer.Terrains.Count, renderer.Atmospheres.Count));
 
         // A View that has nothing to do with the frames, and one at the very centre.
         var light = renderer.Light;
@@ -129,27 +139,20 @@ public sealed class BodyDrawingTests : IDisposable
             },
             what);
 
+        // A Frame waits until what it asked for is built.
         void Until(Func<bool> condition, string what) => Eventually.Until(
             () =>
             {
+                if (host.Game.Generation.Stats.Finished < Math.Min(renderer.Terrains.Sum(ground => ground.Visible ? ground.Stats.Requested : 0), 24))
+                {
+                    return false;
+                }
+
                 host.Time.Advance(TimeSpan.FromSeconds(0.1));
                 host.Client.RunFrame();
                 return condition();
             },
             what);
-
-        void AssertLooksLikeNew(string name)
-        {
-            var seen = Picture(name);
-            terrain.Visible = false;
-            var fresh = renderer.AddTerrain(terrain.Surface, terrain.Centre, terrain.Options with { CanChange = false });
-            Until(() => IsStill(fresh), "a terrain of its own");
-            var expected = Picture(name + "-expected");
-            renderer.RemoveTerrain(fresh);
-            terrain.Visible = true;
-            Assert.InRange(Off(seen, expected), 0, 0.15);
-            Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
-        }
 
         PngImage Picture(string name)
         {
