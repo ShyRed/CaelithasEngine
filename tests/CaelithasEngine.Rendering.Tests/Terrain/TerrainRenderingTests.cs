@@ -354,6 +354,12 @@ public sealed class TerrainRenderingTests : IDisposable
         var red = PngImage.Read(Shoot("bare-red"));
         Assert.True(Middle(plain, 1) > Middle(plain, 0) && Middle(red, 0) > 2 * Middle(red, 1), $"{Middle(red, 0):F0} red to {Middle(red, 1):F0} green.");
 
+        // Snow at every height lies over it.
+        terrain.Material = terrain.Material with { Snow = TerrainSnow.Everywhere };
+        var white = PngImage.Read(Shoot("bare-white"));
+        Assert.InRange(Middle(white, 0) / Middle(white, 1), 0.8, 1.2);
+        terrain.Material = terrain.Material with { Snow = TerrainSnow.High };
+
         // And over a high plain from so far off that the layers no longer show, but for its snow, unless it has none.
         var tinted = terrain.Material;
         renderer.RemoveTerrain(terrain);
@@ -364,8 +370,8 @@ public sealed class TerrainRenderingTests : IDisposable
         terrain.Material = tinted;
         walker.EyeHeight = 8_000;
         Settle(host, terrain);
-        var white = PngImage.Read(Shoot("high-white"));
-        terrain.Material = tinted with { HasSnow = false };
+        white = PngImage.Read(Shoot("high-white"));
+        terrain.Material = tinted with { Snow = TerrainSnow.None };
         red = PngImage.Read(Shoot("high-red"));
         Assert.InRange(Middle(white, 0) / Middle(white, 1), 0.8, 1.2);
         Assert.True(Middle(red, 0) > 2 * Middle(red, 1), $"{Middle(red, 0):F0} red to {Middle(red, 1):F0} green.");

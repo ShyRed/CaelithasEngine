@@ -30,14 +30,14 @@ Run steps for looking at generated bodies and measuring them. The player's menu 
 
 ### Its ground's colour
 
-A stand-in until ground layers go by Surface Class (W7b), which deletes it: one colour for all of the ground (`WorldTint`, `TerrainMaterial.Tint`), over which the layers' fine detail stays up to 3 km away. Without it bare rock and desert were as green as the home. The colours are from [measured reflectances](../research/orbit-views.md#reflectances), but for the snow, which is the one high ground has at home.
+A stand-in until ground layers go by Surface Class (W7b), which deletes it: one colour for all of the ground (`WorldTint`, `TerrainMaterial.Tint`), over which the layers' fine detail fades out from 200 to 800 m away. Without it bare rock and desert were as green as the home. The colours are from [measured reflectances](../research/orbit-views.md#reflectances).
 
-| World | Colour | Snow on high ground |
+| World | Colour | Snow |
 | --- | --- | --- |
 | No air, under 0.02 bar | the Moon's grey | none |
-| Land colder than 263 K in the mean, at its own height | snow | all white |
-| Dry: under three quarters of the rain at Köppen's border of dry climates | from between meadow and desert to a desert's sand and rock, which it is at half that rain | none on a full desert |
-| Any other | the home's layers | as at home |
+| Land colder than 263 K in the mean, at its own height | the Moon's grey | on all that isn't steep |
+| Dry: under three quarters of the rain at Köppen's border of dry climates | from between meadow and desert to a desert's sand and rock, which it is at half that rain | as at home, none on a full desert |
+| Any other | the home's layers | as at home: high up |
 
 Land warmer than 295 K has no snow either.
 

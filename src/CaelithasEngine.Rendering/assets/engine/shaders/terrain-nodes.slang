@@ -15,7 +15,7 @@ struct NodeRecord
                          // change is still to come, of 65,535, in this Frame and in the last
     uint4 layers;        // the TerrainMaterial's layers' material rows: Shore, Flat, Slope, Steep
     float4 sward;        // rgb: TerrainMaterial.Sward or Tint, linear; w: 0 for neither, 1 for the sward, 2 for the tint,
-                         // and 4 more without snow
+                         // and 4 more without snow or 8 more with snow at every height
 };
 
 // One Tile Pool sample, TerrainPosition.Sample: a ground point in the body-fixed frame as whole units (floats) plus
