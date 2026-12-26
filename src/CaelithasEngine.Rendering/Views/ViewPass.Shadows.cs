@@ -154,6 +154,7 @@ internal sealed unsafe partial class ViewPass
         var light = _content.Light;
         var toCamera = _content.ToCamera(light.Frame == default ? camera.Frame : light.Frame, camera.Frame);
         var caster = _content.Atmosphere is { } atmosphere ? atmosphere.Lights(0).Caster : toCamera.ApplyDirection(light.Direction);
+        _content.Terrain?.RedrawMovingShadows(_sun);
         _sun.Prepare(settings, camera, tanY * aspect, tanY, caster, toCamera.Apply(default));
         if (settings.Cascades > settings.FirstCached)
         {

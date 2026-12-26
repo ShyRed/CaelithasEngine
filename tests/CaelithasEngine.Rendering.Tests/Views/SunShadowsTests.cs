@@ -504,7 +504,8 @@ public sealed class SunShadowsTests
     // A cascade that froze waiting for its whole redraw still takes it when what made it stale goes away first (the
     // camera jumps and jumps back; each cascade is visited once a Frame, so none slips through unfrozen), and one dark
     // Frame (no light) keeps what changed under it for a whole redraw. A Frame never recorded, then a dark one, still
-    // redraws whole.
+    // redraws whole. While something under them moves on every Frame and the camera walks, they take turns, each drawn whole
+    // or not at all, so none holds two moments.
     [Fact]
     public void A_frozen_or_dark_cached_cascade_keeps_what_changed_for_a_whole_redraw()
     {
@@ -555,6 +556,19 @@ public sealed class SunShadowsTests
         Assert.Single(drawn);
         Assert.True(sun.Update(drawn[0]).Full);
         Assert.Equal(1, sun.TakeFullRedraws());
+
+        sun.Recorded();
+        List<int> turns = [];
+        for (var f = 0; f < 4 * cached; f++)
+        {
+            sun.RedrawInTurn(view.Origin - (view.AxisZ * 30), 1_000);
+            Step(sun, Moved(new double3(f, 0, 0)), toLight);
+            turns.Add(Assert.Single(Enumerable.Range(1, cached), c => sun.Update(c).Full));
+            Assert.All(Enumerable.Range(1, cached), c => Assert.Equal(0, sun.Update(c).Count));
+        }
+
+        Assert.All(Enumerable.Range(cached, turns.Count - cached), f => Assert.Equal(turns[f - cached], turns[f]));
+        Assert.Equal(cached, turns.Distinct().Count());
 
         static void Step(SunShadows sun, in CameraView view, double3 toLight)
         {

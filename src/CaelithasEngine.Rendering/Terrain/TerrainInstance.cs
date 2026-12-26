@@ -1,3 +1,4 @@
+using Brutal.Numerics;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Rendering.Materials;
 using CaelithasEngine.Rendering.Streaming;
@@ -130,4 +131,7 @@ public sealed class TerrainInstance
 
     // Where each View's eye stood over it in a Frame, for the pre-pass's motion (TerrainDraw.MotionOf).
     internal SeenEye[] Seen = new SeenEye[4];
+
+    // How much of its step was still to come in what each shadow cascade holds of it (TerrainDraw.KeepShadowSteps).
+    internal float4 ShadowsToCome;
 }

@@ -26,6 +26,9 @@ internal readonly record struct TerrainNode(NodeId Node, int Slot, NodeEdges Coa
 
     // Another number whenever the ground in its slot changed in place by enough for a shadow, so its cached shadow is drawn again (TerrainDraw's keys).
     public int Changes { get; init; }
+
+    // Whether it did in this Frame of a fade.
+    public bool Moved { get; init; }
 }
 
 // A resident Node's liquid: what it is, null for a dry Node, and its level; whether it covers all the Node's ground;
@@ -384,6 +387,9 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     private int ChangesOf(int slot) =>
         (_slotChanges[slot] << 16) ^ (_fading is { } fading && _slotStep[slot] == SlotStep.New ? Moves(slot, fading.Weight) : _slotMoved[slot]);
 
+    private bool HasMoved(int slot) =>
+        _fading is not null && _slotStep[slot] == SlotStep.New && Moves(slot, 1 - ToCome) != Moves(slot, 1 - ToComeBefore);
+
     // How often a slot's cached shadow was drawn again on its way so far.
     private int Moves(int slot, double weight) => (int)(_slotMoves[slot] * weight / ShadowMove);
 
@@ -558,7 +564,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
 
             if (ground)
             {
-                _casters[_casterCount++] = new TerrainNode(node.Node, slot, node.CoarserEdges, node.FinerEdges, bounds) { IsStep = _slotStep[slot] == SlotStep.New, Changes = ChangesOf(slot) };
+                _casters[_casterCount++] = new TerrainNode(node.Node, slot, node.CoarserEdges, node.FinerEdges, bounds) { IsStep = _slotStep[slot] == SlotStep.New, Changes = ChangesOf(slot), Moved = HasMoved(slot) };
                 ground = InSight(eye, bounds);
             }
 

@@ -96,9 +96,6 @@ internal sealed class GeneratedBody : IDisposable
     // Whether the ground where the player is asked for is there and drawn, so that it changes no more.
     public bool IsSettled => _fine is null || _isThere || IsHeld;
 
-    // Whether the drawn ground is on its way from one step to the next, which takes the game's time, not a worker's.
-    public bool IsFading { get; private set; }
-
     // Takes in finished stages; true once the ground can be drawn. Making it takes some tens of milliseconds, behind the
     // main menu.
     public bool Advance()
@@ -169,7 +166,6 @@ internal sealed class GeneratedBody : IDisposable
             }
         }
 
-        IsFading = terrain.IsChanging && _step is { } going && !ReferenceEquals(terrain.Surface, going.Before);
         _isThere = !isLow || (!terrain.IsChanging && IsDrawnExact(ground));
     }
 

@@ -132,7 +132,9 @@ TerrainOut placedTerrainOf(NodeRecord node, NodeVertex place, bool last)
     {
         // The rules' slopes before and after the step, each morphed as the drawn one is.
         output.slope = dot(morphedNormal(node, place, false, up), up);
-        output.ruledBefore = float3(output.height - place.higher.x, dot(morphedNormal(node, place, true, up), up), place.left);
+        // By how much the drawn point moves, between its neighbours' moves as it is between them.
+        float higher = (di | dj) == 0 ? place.higher.x : lerp(place.higher.x, (place.higher.y + place.higher.z) * 0.5, k);
+        output.ruledBefore = float3(output.height - higher, dot(morphedNormal(node, place, true, up), up), place.left);
     }
 
     output.layers = node.layers;
@@ -302,6 +304,12 @@ struct MovingGround : IReceiver
 
         float* shares = (float*)&((TerrainLook*)view->terrainLooks + terrain)->shadowsToCome;
         return p - (moves * (shares[cascade] - toCome));
+    }
+
+    // The eye rides along with ground that moves far in a Frame, and a cascade waiting for its turn stays where it was.
+    float3 picks(ViewConstants* view, uint cascade, float3 p)
+    {
+        return at(view, cascade, p);
     }
 };
 

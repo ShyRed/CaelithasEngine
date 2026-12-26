@@ -163,12 +163,12 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     // Whether the player's feet press the grass: a measurement's segment compares the walk without (Feet=false).
     public bool PressesGrass { get; set; } = true;
 
-    // Whether streaming is quiet: no Surface Chunk requested or integrated, the ground textures and the model resident
-    // and the forest, if any, settled. --settle and a measurement's settle wait for a few such Frames in a row.
     // Whether the ground is still to come only because it fades: a wait on the game's clock.
-    public bool IsGroundFading => _generated?.IsFading ?? false;
+    public bool IsGroundFading => _terrain is { IsChanging: true, Stats.Requested: 0 };
 
-    public bool IsStreamedIn => _terrain is { } terrain && terrain.Stats is { Requested: 0, Integrated: 0 } && (_generated?.IsSettled ?? true) && IsResident() && _forest is null or { Readiness: Readiness.Settled };
+    // Whether streaming is quiet: no Surface Chunk requested or integrated, the ground textures and the model resident,
+    // the ground at rest and the forest, if any, settled. --settle and a measurement's settle wait for a few such Frames in a row.
+    public bool IsStreamedIn => _terrain is { } terrain && terrain.Stats is { Requested: 0, Integrated: 0 } && !terrain.IsChanging && (_generated?.IsSettled ?? true) && IsResident() && _forest is null or { Readiness: Readiness.Settled };
 
     public TerrainInstance? Terrain => _terrain;
 

@@ -97,6 +97,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     private NodeRecord[] _casterPinned = new NodeRecord[256];
     private long[] _casterKeys = new long[256];
     private NodeBounds[] _casterBounds = new NodeBounds[256];
+    private bool[] _casterMoved = new bool[256];
 
     // InvalidateShadows' diff: last Frame's caster keys, sorted, with their spheres in the cascades' frame, and this
     // Frame's being sorted.
@@ -116,7 +117,6 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     private const int TerrainBits = 8;
     private const int MostTerrains = 1 << TerrainBits;
     private long[] _lastBodies = new long[8];
-    private float4[] _shadowsToCome = new float4[4];
     private bool[] _movedBodies = new bool[8];
     private int _lastTerrains;
     private int _lastStep = 1;
@@ -433,6 +433,29 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
 
     private int GroundOf(int n, int view) => (view * _terrains) + (n < _terrains ? n : (_stepKind * _placed) + n - _terrains);
 
+    // In Prepare, before SunShadows.Prepare: the cached cascades that ground on its way through a step moved in take turns.
+    [HotPath]
+    public void RedrawMovingShadows(SunShadows sun)
+    {
+        for (var t = 0; t < _terrains; t++)
+        {
+            var source = _casterSources[t];
+            if (!source.Fading)
+            {
+                continue;
+            }
+
+            var toCamera = source.ToBody.Inverse();
+            for (var i = source.First; i < source.First + source.Count; i++)
+            {
+                if (_casterMoved[i])
+                {
+                    sun.RedrawInTurn(toCamera.Apply(_casterBounds[i].Centre + source.Offset), _casterBounds[i].Radius);
+                }
+            }
+        }
+    }
+
     // In Prepare, after SunShadows.Prepare: the casting Nodes that came or went since last Frame, by Node, edges and
     // terrain, each made dirty in the cached cascades where it casts (SunShadows.Invalidate), so a split, merge or
     // edge change redraws only its own ground. A Node's morph is pinned there, so a Node that stays never changes.
@@ -520,15 +543,16 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     [HotPath]
     private void KeepShadowSteps(SunShadows sun, ReadOnlySpan<int> drawn)
     {
-        if (_shadowsToCome.Length < _terrains)
-        {
-            Array.Resize(ref _shadowsToCome, _terrains * 2);
-        }
-
         for (var t = 0; t < _terrains; t++)
         {
+            // A terrain that isn't drawn has none.
+            if (_casterSources[t].Terrain is not { } terrain)
+            {
+                continue;
+            }
+
             var toCome = (float)_casterSources[t].ToCome;
-            ref var kept = ref _shadowsToCome[t];
+            ref var kept = ref terrain.ShadowsToCome;
             if (!_casterSources[t].Fading)
             {
                 kept = new float4(toCome);
@@ -811,11 +835,12 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                 GrowCasters(_casterCount + selected.Length);
             }
 
-            _casterSources[batch] = new CasterSource(_casterCount, selected.Length, toBody, centre.Offset, terrain.IsChanging, streamer.IsFading, streamer.ToCome);
+            _casterSources[batch] = new CasterSource(_casterCount, selected.Length, toBody, centre.Offset, terrain.IsChanging, streamer.IsFading, streamer.ToCome, terrain);
             foreach (var node in selected)
             {
                 var id = node.Node;
                 _casterBounds[_casterCount] = node.Bounds;
+                _casterMoved[_casterCount] = node.Moved;
                 var record = RecordOf(node, detail, terrain, layers, sward, batch % _terrains, _step);
                 _casterRecords[_casterCount] = record;
                 _casterPinned[_casterCount] = record with { Morph = record.Morph with { X = float.MaxValue * 0.5f, Y = float.MaxValue } };
@@ -1011,6 +1036,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         Array.Resize(ref _casterPinned, casters * 2);
         Array.Resize(ref _casterKeys, casters * 2);
         Array.Resize(ref _casterBounds, casters * 2);
+        Array.Resize(ref _casterMoved, casters * 2);
     }
 
     private void GrowSorted(int casters)
@@ -1298,7 +1324,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
 
     // One terrain's casters among _casterRecords, and how to bring the cascades into its body's axes: toBody from the
     // first View's camera frame, then less offset, the body's centre.
-    private readonly record struct CasterSource(int First, int Count, FrameTransform ToBody, double3 Offset, bool Changing, bool Fading, double ToCome);
+    private readonly record struct CasterSource(int First, int Count, FrameTransform ToBody, double3 Offset, bool Changing, bool Fading, double ToCome, TerrainInstance? Terrain);
 
     // Textured: whether it draws its TerrainMaterial rather than the stand-in colours. FarField: whether that material has
     // a far field, so its shading takes the pipeline with that code. Projection, Area and Levels: the View's, for the late

@@ -101,10 +101,12 @@ float cascadeLight(ViewConstants* view, uint cascade, float3 p, float3 normal)
     return sum * (1.0 / 144.0);
 }
 
-// Where a receiver was when a cascade drew its casters.
+// Where a receiver was when a cascade drew its casters, and the point that picks the cascade.
 interface IReceiver
 {
     float3 at(ViewConstants* view, uint cascade, float3 p);
+
+    float3 picks(ViewConstants* view, uint cascade, float3 p);
 };
 
 // A swaying point rests in a cascade whose casters keep the rest pose.
@@ -115,6 +117,11 @@ struct SwayingPoint : IReceiver
     float3 at(ViewConstants* view, uint cascade, float3 p)
     {
         return p - (sway * (1.0 - view->shadow.cascades[cascade].offset.z));
+    }
+
+    float3 picks(ViewConstants* view, uint cascade, float3 p)
+    {
+        return p;
     }
 };
 
@@ -134,7 +141,7 @@ float sunLight<Receiver : IReceiver>(ViewConstants* view, float3 p, Receiver rec
     for (uint c = 0; c < count; c++)
     {
         float edge;
-        bool inside = insideCascade(view->shadow.cascades[c], inCascade(view->shadow.cascades[c], p), edge);
+        bool inside = insideCascade(view->shadow.cascades[c], inCascade(view->shadow.cascades[c], receiver.picks(view, c, p)), edge);
         if (!inside && !found)
         {
             continue;

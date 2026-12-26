@@ -372,37 +372,29 @@ internal sealed class SunShadows
         }
     }
 
+    // Before Prepare: what casts inside a sphere goes on moving from Frame to Frame. Every cached cascade it reached redraws
+    // whole, one a Frame, and is read as last drawn until its turn, so each holds it as it was in one Frame. A cascade that
+    // scrolled first would draw its strips and its refresh band at another.
+    [HotPath]
+    public void RedrawInTurn(double3 centre, double radius)
+    {
+        for (var c = _settings.FirstCached; c < _settings.Cascades; c++)
+        {
+            _mustRedraw[c] |= _cascades[c].Drawn && Reaches(_cascades[c], centre, radius, out _);
+        }
+    }
+
     // What casts changed inside a sphere, in the camera frame's axes from its origin: every cached cascade it reaches
     // redraws its cells this Frame. A cascade drawn whole this Frame needs nothing; one frozen this Frame (or every one,
     // on a Frame with no light) redraws whole when its turn comes.
-    // inTurn: whatever moves goes on moving, so the cascades it reaches redraw whole instead, one a Frame, and are read as
-    // last drawn until then. They all hold it as it was in their own Frame, never in part.
+    // inTurn: for what moves on (RedrawInTurn), a cascade that has scrolled to it only now waits for its turn too.
     [HotPath]
     public void Invalidate(double3 centre, double radius, bool inTurn = false)
     {
         for (var c = _settings.FirstCached; c < _settings.Cascades; c++)
         {
             ref readonly var cascade = ref _cascades[c];
-            if (_full[c] || !cascade.Drawn)
-            {
-                continue;
-            }
-
-            var p = centre - cascade.Anchor;
-            var texel = cascade.Texel;
-            var z = Dot(p, cascade.AxisZ) - (cascade.CellZ * texel);
-            var extent = cascade.Extent(_settings.Size);
-            if (z + radius < -extent - cascade.Slack || z - radius > extent + Toward)
-            {
-                continue;
-            }
-
-            var x = Dot(p, cascade.AxisX);
-            var y = -Dot(p, cascade.AxisY);
-            var rect = new CellRect(
-                (long)Math.Floor((x - radius) / texel), (long)Math.Floor((y - radius) / texel), (long)Math.Floor((x + radius) / texel) + 1, (long)Math.Floor((y + radius) / texel) + 1);
-            var inside = rect.Intersect(cascade.Box(_settings.Size));
-            if (inside.IsEmpty)
+            if (_full[c] || !cascade.Drawn || !Reaches(cascade, centre, radius, out var inside))
             {
                 continue;
             }
@@ -417,6 +409,27 @@ internal sealed class SunShadows
                 AddRect(c, inside);
             }
         }
+    }
+
+    // Whether a sphere casts into a cascade, and its cells there.
+    private bool Reaches(in ShadowCascade cascade, double3 centre, double radius, out CellRect inside)
+    {
+        inside = default;
+        var p = centre - cascade.Anchor;
+        var texel = cascade.Texel;
+        var z = Dot(p, cascade.AxisZ) - (cascade.CellZ * texel);
+        var extent = cascade.Extent(_settings.Size);
+        if (z + radius < -extent - cascade.Slack || z - radius > extent + Toward)
+        {
+            return false;
+        }
+
+        var x = Dot(p, cascade.AxisX);
+        var y = -Dot(p, cascade.AxisY);
+        var rect = new CellRect(
+            (long)Math.Floor((x - radius) / texel), (long)Math.Floor((y - radius) / texel), (long)Math.Floor((x + radius) / texel) + 1, (long)Math.Floor((y + radius) / texel) + 1);
+        inside = rect.Intersect(cascade.Box(_settings.Size));
+        return !inside.IsEmpty;
     }
 
     // Completes the Frame: the rolling refresh's band for one cached cascade, each cascade's rects clipped to its box,
