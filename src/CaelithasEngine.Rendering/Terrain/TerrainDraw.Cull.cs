@@ -165,6 +165,7 @@ internal sealed unsafe partial class TerrainDraw
         ref var read = ref _readbacks[slot];
         read.Batches = _batchCount;
         read.Placed = _placed;
+        read.StepFrom = _stepKind * _placed;
         if (read.Terrains.Length < _batchCount)
         {
             GrowReadback(ref read, _batchCount);
@@ -198,7 +199,7 @@ internal sealed unsafe partial class TerrainDraw
             var early = counts[2 * b].InstanceCount;
             var late = counts[(2 * b) + 1].InstanceCount;
             var triangles = (early + late) * (long)counts[2 * b].IndexCount / 3;
-            if (b < read.Placed)
+            if (b < read.Placed || b >= read.StepFrom)
             {
                 LastGroundTriangles += triangles;
             }
@@ -554,6 +555,7 @@ internal sealed unsafe partial class TerrainDraw
         public long Bytes;
         public int Batches;
         public int Placed;
+        public int StepFrom;
         public TerrainInstance?[] Terrains;
         public int[] Counts;
     }

@@ -445,8 +445,9 @@ public sealed class TerrainRenderingTests : IDisposable
     }
 
     // Ground that changes, a hill that rises out of a shallow sea: while Nodes are built again, some of them done and drawn
-    // from their new slots, the picture is the one from before, hills, colours, shading, sea and shore; afterwards it is the
-    // one a terrain made from the new ground gives.
+    // from their new slots, the picture is the one from before, hills, colours, shading, sea and shore; half way through the
+    // fade it is nearly that of a hill half as high, whose colours differ as each pixel has those from before or after; and
+    // afterwards it is the one a terrain made from the new ground gives.
     [Fact]
     public void Ground_that_changes_looks_as_it_did_until_all_of_it_looks_as_it_does_now()
     {
@@ -465,7 +466,7 @@ public sealed class TerrainRenderingTests : IDisposable
         using var step = new RaisedStep(sea, middle.Direction, 200 / hills.Radius, 35) { Free = 24 };
         step.Gate.Reset();
         var options = new TerrainOptions { PixelError = 3, PoolSlots = 1024 };
-        var terrain = renderer.AddTerrain(sea, root, options with { CanChange = true });
+        var terrain = renderer.AddTerrain(sea, root, options with { CanChange = true, ChangeSeconds = 0.5 });
         Settle(host, terrain);
         var before = Shoot("before");
 
@@ -485,6 +486,18 @@ public sealed class TerrainRenderingTests : IDisposable
         Eventually.Until(
             () =>
             {
+                // Its clock runs once all is built, by a hundredth of the fade a Frame.
+                host.Time.Advance(TimeSpan.FromSeconds(0.005));
+                host.Client.RunFrame();
+                return terrain.Streamer.ToCome <= 0.5;
+            },
+            "the fade to be half way");
+        var halfway = Shoot("halfway");
+        Assert.InRange(terrain.Streamer.ToCome, 0.48, 0.5);
+        Eventually.Until(
+            () =>
+            {
+                host.Time.Advance(TimeSpan.FromSeconds(0.05));
                 host.Client.RunFrame();
                 return !terrain.IsChanging;
             },
@@ -497,11 +510,18 @@ public sealed class TerrainRenderingTests : IDisposable
         var fresh = renderer.AddTerrain(step.After, root, options);
         Settle(host, fresh);
         var expected = Shoot("expected");
+        fresh.Visible = false;
+        using var half = new RaisedStep(sea, middle.Direction, 200 / hills.Radius, 17.5);
+        var lower = renderer.AddTerrain(half.After, root, options);
+        Settle(host, lower);
+        var expectedHalfway = Shoot("expected-halfway");
 
-        TestContext.Current.TestOutputHelper?.WriteLine($"meanwhile {Off(before, meanwhile):F3}, after {Off(expected, after):F3}, between {Off(before, after):F3}; {terrain.Stats}");
+        TestContext.Current.TestOutputHelper?.WriteLine($"meanwhile {Off(before, meanwhile):F3}, half way {Off(expectedHalfway, halfway):F3} (from before {Off(before, halfway):F3}, from after {Off(after, halfway):F3}), after {Off(expected, after):F3}, between {Off(before, after):F3}; {terrain.Stats}");
         Assert.InRange(Off(before, meanwhile), 0, 0.15);
         Assert.InRange(Off(expected, after), 0, 0.15);
         Assert.InRange(Off(before, after), 5, 255);
+        Assert.InRange(Off(expectedHalfway, halfway), 0, 3);
+        Assert.InRange(Math.Min(Off(before, halfway), Off(after, halfway)), 5, 255);
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
 
         PngImage Shoot(string name)

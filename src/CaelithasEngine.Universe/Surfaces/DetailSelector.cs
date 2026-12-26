@@ -77,6 +77,10 @@ public sealed class DetailSelector
         _spheres.Expect(step);
     }
 
+    /// <summary>How far the ground is on its way to the one after the expected step, 0 to 1: Nodes are then judged by where
+    /// they are, between their spheres before and after it. Select from the ground before the step meanwhile.</summary>
+    public double Weight { get; set; }
+
     /// <summary>Works out a Node's bounding sphere for the ground after the expected step. About as much work as one sample
     /// of it. Does nothing without one.</summary>
     [HotPath]
@@ -224,8 +228,16 @@ public sealed class DetailSelector
         }
 
         within = sphere;
-        var beyond = double3.Distance(camera, sphere.Centre) - reach;
-        return beyond <= 0 || beyond * beyond < sphere.RadiusSquared;
+        if (Weight > 0 && _spheres.Expected is not null && _spheres.TryGetExpected(node, out var after))
+        {
+            // Every point lies between its two places by the same share, and so does a sphere around all of them.
+            var radiusBetween = double.Lerp(Math.Sqrt(within.RadiusSquared), Math.Sqrt(after.RadiusSquared), Weight);
+            within.Centre += (after.Centre - within.Centre) * Weight;
+            within.RadiusSquared = radiusBetween * radiusBetween;
+        }
+
+        var beyond = double3.Distance(camera, within.Centre) - reach;
+        return beyond <= 0 || beyond * beyond < within.RadiusSquared;
     }
 
     // What is seen of a Node is the higher of its ground and its liquid, or the ground alone from under the liquid. Over a
@@ -393,6 +405,25 @@ public sealed class DetailSelector
 
         /// <summary><see cref="Find(NodeId, out bool)"/> among the spheres of the Surface after the step ahead.</summary>
         public ref Entry FindExpected(NodeId node, out bool found) => ref Claim(node, _aheadEpoch, out found);
+
+        /// <summary>The sphere of a Node after the step ahead, if it was worked out: those that arrived were.</summary>
+        public bool TryGetExpected(NodeId node, out Entry sphere)
+        {
+            var set = SetOf(node);
+            for (var way = set; way < set + Ways; way++)
+            {
+                ref var entry = ref _entries[way];
+                if (entry.Holds(node, _aheadEpoch, GroundOnly))
+                {
+                    entry.Used = _selection;
+                    sphere = entry;
+                    return true;
+                }
+            }
+
+            sphere = default;
+            return false;
+        }
 
         /// <summary><see cref="Keep"/> for an entry of <see cref="FindExpected"/>.</summary>
         public void KeepExpected(ref Entry entry) => entry.Epoch = _aheadEpoch;

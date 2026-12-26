@@ -96,9 +96,9 @@ WaterVertex placedWater(uint vertex, uint instance, bool last)
     float* depths = waterOf(node)->depths;
     uint tile = node.info.x * Stride * Stride;
     // Ground drawn lower than it stands has as much more water over it, so the level holds through a step.
-    float own = depthAt(depths, tile, place.i, place.j) + place.higher.x;
-    float a = depthAt(depths, tile, place.i - place.di, place.j - place.dj) + place.higher.y;
-    float b = depthAt(depths, tile, place.i + place.di, place.j + place.dj) + place.higher.z;
+    float own = depthAt(depths, tile, place.i, place.j) + (place.higher.x * place.left);
+    float a = depthAt(depths, tile, place.i - place.di, place.j - place.dj) + (place.higher.y * place.left);
+    float b = depthAt(depths, tile, place.i + place.di, place.j + place.dj) + (place.higher.z * place.left);
     float3 normal;
     float3 normalA;
     float3 normalB;

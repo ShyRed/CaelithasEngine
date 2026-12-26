@@ -100,7 +100,7 @@ internal sealed unsafe partial class TerrainDraw
         var bound = false;
         var sets = stackalloc VkDescriptorSet[2];
         var visible = new WorkLayout(_batchCount, _recordCount).Visible;
-        for (var first = _placed; first < _batchCount; first += _placed)
+        for (var first = _placed; first < _stepKind * _placed; first += _placed)
         {
             for (var t = 0; t < _terrains; t++)
             {
@@ -206,7 +206,7 @@ internal sealed unsafe partial class TerrainDraw
                     _step);
             }
 
-            _batches[batch] = ground with { First = first, Count = _recordCount - first, Wireframe = false, Terrain = null };
+            _batches[batch] = ground with { First = first, Count = _recordCount - first, Wireframe = false, Terrain = null, Changing = terrain.IsChanging };
         }
     }
 

@@ -52,6 +52,8 @@ struct TerrainOut
     float2 farGround : FARGROUND;     // height and slope, morphed as the point is, so each is one value on a Node's edge;
                                       // 0 without HasFarField
     nointerpolation uint terrain : TERRAIN; // its terrain's index among the View's, which names its TerrainLook
+    float3 ruledBefore : RULED;       // in a step: height and slope before it, and how much of it is still to come (ruledBy);
+                                      // 0 without HasStep
 };
 
 // Vertex ids below GridVertices are the grid, row by row; the next 4 x 65 are skirts, one per edge vertex, by edge
@@ -74,6 +76,24 @@ float3 normalFromHigh(float3 normal, float3 up)
 {
     float height = length(eyeHigh.xyz) - model0.w;
     return height <= FlatterFrom ? normal : normalize(lerp(normal, up, FlatterShare * smoothstep(FlatterFrom, FlatterTo, height)));
+}
+
+// A vertex's normal after the step or before it, as placedTerrainOf works out the drawn one.
+float3 morphedNormal(NodeRecord node, NodeVertex place, bool isBefore, float3 up)
+{
+    float3 own;
+    float3 a;
+    float3 b;
+    normalsOfOne(node, place, isBefore, own, a, b);
+    return normalFromHigh(normalize(own + ((normalize(a + b) - own) * place.k)), up);
+}
+
+// The height and slope that a pixel's ground is coloured by. In a step not those in between: ground that rises by more
+// than a rule's range would cross it in an instant, as grass turning to snow. Each pixel takes those before or after the
+// step, by its threshold this Frame, which TAA makes an even dissolve over the whole step.
+float2 ruledBy(float2 after, float3 before, float2 pixel)
+{
+    return HasStep != 0u && before.z > 0.0 && cutoutThreshold(view, pixel) < before.z ? before.xy : after;
 }
 
 // last: place is the last Frame's (nodeVertexBefore), and the position is where that Frame's camera saw it.
@@ -111,8 +131,16 @@ TerrainOut placedTerrainOf(NodeRecord node, NodeVertex place, bool last)
     output.viewPosition = viewPosition;
     output.relative = p;
     output.bodyNormal = normal;
-    output.height = length(body) - model0.w - place.higher.x;
+    output.height = length(body) - model0.w;
     output.slope = dot(normal, up);
+    output.ruledBefore = float3(0.0, 0.0, 0.0);
+    if (changes(node))
+    {
+        // The rules' slopes before and after the step, each morphed as the drawn one is.
+        output.slope = dot(morphedNormal(node, place, false, up), up);
+        output.ruledBefore = float3(output.height - place.higher.x, dot(morphedNormal(node, place, true, up), up), place.left);
+    }
+
     output.layers = node.layers;
     output.sward = node.sward;
     // The heights and slopes of the two even vertices the point morphs between: the point's own would step where a finer
@@ -120,9 +148,9 @@ TerrainOut placedTerrainOf(NodeRecord node, NodeVertex place, bool last)
     output.farGround = float2(0.0, 0.0);
     if (HasFarField != 0u)
     {
-        float middleHeight = ((length(a.high + lowOf(a) * model1.w) + length(b.high + lowOf(b) * model1.w)) * 0.5) - model0.w - ((place.higher.y + place.higher.z) * 0.5);
+        float middleHeight = ((length(a.high + lowOf(a) * model1.w) + length(b.high + lowOf(b) * model1.w)) * 0.5) - model0.w - ((place.higher.y + place.higher.z) * (0.5 * place.left));
         float middleSlope = dot(normalA + normalB, up) * 0.5;
-        float2 ground = float2(output.height, dot(ownNormal, up));
+        float2 ground = float2(output.height - (place.higher.x * place.left), dot(ownNormal, up));
         output.farGround = (di | dj) == 0 ? ground : lerp(ground, float2(middleHeight, middleSlope), k);
     }
 
@@ -145,6 +173,7 @@ struct StandInOut
     float3 normal : NORMAL;
     float height : HEIGHT;
     float slope : SLOPE;
+    float3 ruledBefore : RULED;       // as TerrainOut's
 };
 
 [shader("vertex")]
@@ -157,6 +186,7 @@ StandInOut standInVertex(uint vertex : SV_VertexID, uint instance : SV_InstanceI
     o.normal = toView(turned(p.bodyNormal));
     o.height = p.height;
     o.slope = p.slope;
+    o.ruledBefore = p.ruledBefore;
     return o;
 }
 
@@ -168,6 +198,7 @@ struct GroundOut
     float3 normal : NORMAL;
     float height : HEIGHT;
     float slope : SLOPE;
+    float3 ruledBefore : RULED;       // as TerrainOut's
     nointerpolation uint4 layers : LAYERS;
     centroid float3 now : NOW;
     centroid float3 before : BEFORE;
@@ -191,6 +222,7 @@ GroundOut prepassVertex(uint vertex : SV_VertexID, uint instance : SV_InstanceID
     o.normal = toView(turned(p.bodyNormal));
     o.height = p.height;
     o.slope = p.slope;
+    o.ruledBefore = p.ruledBefore;
     o.layers = p.layers;
     o.now = p.position.xyw;
     o.before = terrainBefore(node, place, p.position);
@@ -260,7 +292,8 @@ float4 lit(float3 viewPosition, float3 normal, SurfaceData s, float visibility)
 float4 terrainFragment(StandInOut input) : SV_Target
 {
     float3 normal = normalize(input.normal);
-    SurfaceData s = groundSurface(input.viewPosition, input.normal, normal, groundAlbedo(input.height, input.slope), 1.0, 1.0);
+    float2 ruled = ruledBy(float2(input.height, input.slope), input.ruledBefore, input.position.xy);
+    SurfaceData s = groundSurface(input.viewPosition, input.normal, normal, groundAlbedo(ruled.x, ruled.y), 1.0, 1.0);
     return lit(input.viewPosition, input.normal, s, sunLight(view, input.viewPosition, normal) * contactAt(view, input.position));
 }
 
@@ -561,6 +594,9 @@ float crownsAt(uint3 key, float3 p, float3 climb)
 [shader("fragment")]
 float4 texturedFragment(TerrainOut input) : SV_Target
 {
+    float2 ruled = ruledBy(float2(input.height, input.slope), input.ruledBefore, input.position.xy);
+    input.height = ruled.x;
+    input.slope = ruled.y;
     float3 n = normalize(input.bodyNormal);
     // Turned here, not interpolated too: each vertex output costs every pixel of ground, near ones as well.
     float3 viewNormal = toView(turned(input.bodyNormal));
@@ -812,7 +848,8 @@ float4 texturedFragment(TerrainOut input) : SV_Target
 [shader("fragment")]
 PrepassOut texturedPrepass(GroundOut input)
 {
-    float4 rules = rulesOf(input.height, input.slope);
+    float2 ruled = ruledBy(float2(input.height, input.slope), input.ruledBefore, input.position.xy);
+    float4 rules = rulesOf(ruled.x, ruled.y);
     float roughness = 0.0;
     for (uint i = 0; i < 4; i++)
     {

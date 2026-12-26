@@ -413,23 +413,26 @@ public sealed class TerrainStreamingTests
 
     // Out of view Nodes stay whole, and a Node splits only beside its neighbours: those behind the eye must not hold back
     // what it sees. Standing on one spot and turning round, the ground in view is as fine as it is without the view's rule.
-    // Ground that changes while somebody walks and turns: at every Frame all that is drawn is the ground before the step, or
-    // all of it the ground after, never some of each, and the step ends although new Nodes come into use all the time. So do
+    // Ground that changes while somebody walks and turns: at every Frame all that is drawn is the ground before the step, all of
+    // it the ground after, or in a fade all of it between the two by one share, never some of each, and the step ends although new Nodes come into use all the time. So do
     // two steps in a row, where the second leaves the first one's hill alone and starts the Frame after the first ends, while
     // Nodes of the first are still being built. With a pool that has no room to spare too.
     [Theory]
-    [InlineData(2048)]
-    [InlineData(150)]
-    public void Ground_that_changes_is_drawn_all_as_it_was_and_then_all_as_it_is(int slots)
+    [InlineData(2048, 0)]
+    [InlineData(150, 0)]
+    [InlineData(2048, 0.5)]
+    [InlineData(150, 0.5)]
+    public void Ground_that_changes_is_drawn_all_as_it_was_and_then_all_as_it_is(int slots, double seconds)
     {
         var uploads = new RecordingUploads();
         var ground = Surface();
         using var pool = Pool();
-        using var streamer = new TerrainStreamer(ground, new TerrainOptions { PixelError = 4, PoolSlots = slots, CanChange = true }, uploads, pool, new FakeTimeProvider());
+        using var streamer = new TerrainStreamer(ground, new TerrainOptions { PixelError = 4, PoolSlots = slots, CanChange = true, ChangeSeconds = seconds }, uploads, pool, new FakeTimeProvider());
         var place = Normalize(new double3(0.3, 0.8, 0.5));
         using var first = new RaisedStep(ground, place, 0.02, 120);
         using var second = new RaisedStep(first.After, Normalize(place + new double3(0.03, 0, 0)), 0.02, -80);
         var frame = 0;
+        var fading = 0;
         TerrainNode[] last = [];
         // The first step finds Nodes under way, or a small pool settled.
         Eventually.Until(() => { Frame(ground); return streamer.Stats is { Drawn: > 30, Requested: > 8 } || (slots < 200 && streamer.Stats is { Requested: 0, Drawn: > 6 }); }, "ground to be drawn");
@@ -472,6 +475,8 @@ public sealed class TerrainStreamingTests
             Frame(second.After);
         }
 
+        // Two fades of 60 Frames a second; the last of each ends it.
+        Assert.Equal(seconds == 0 ? 0 : 2 * ((int)(seconds * 60) - 1), fading);
         TestContext.Current.TestOutputHelper?.WriteLine($"{frame} Frames, {streamer.Stats}");
 
         // One Frame farther on, turned a little more, showing the ground before or, once the step is over, after it.
@@ -479,12 +484,14 @@ public sealed class TerrainStreamingTests
         {
             frame++;
             var eye = Eye(Normalize(place + new double3(0, 0, frame * 1e-5)), altitude: 300, pitch: -0.3, turned: frame * 0.004);
+            streamer.Clock = frame / 60.0;
             streamer.BeginFrame();
             var drawn = streamer.Select(eye).ToArray();
-            var expected = streamer.IsChanging ? before : after ?? before;
-            if (after is not null && !streamer.IsChanging)
+            var toCome = streamer.IsChanging ? streamer.ToCome : 0;
+            fading += toCome is > 0 and < 1 ? 1 : 0;
+            if (after is not null)
             {
-                // Nothing that was in use went when the step ended.
+                // Nothing that was in use went when the fade began or the step ended.
                 Assert.All(last, node => Assert.True(streamer.IsResident(node.Node, out _), $"{node.Node} went with the step"));
             }
 
@@ -494,8 +501,10 @@ public sealed class TerrainStreamingTests
                 Assert.Equal(node.Node, uploads.Slots[node.Slot]);
                 var (distance, higher) = uploads.Middles[node.Slot];
                 var middle = CubeSphere.LatticeDirection(node.Node, 1, 1, 2);
-                Assert.Equal(Radius + expected.Sample(middle).Height, distance - (node.IsStep ? higher : 0), 0.01);
-                Assert.Equal(0, node.Bounds.DistanceTo(middle * (Radius + expected.Sample(middle).Height)));
+                var expected = double.Lerp((after ?? before).Sample(middle).Height, before.Sample(middle).Height, toCome);
+                Assert.Equal(Radius + expected, distance - (node.IsStep ? higher * toCome : 0), 0.01);
+                Assert.Equal(expected, streamer.Surface.Sample(middle).Height, 0.001);
+                Assert.Equal(0, node.Bounds.DistanceTo(middle * (Radius + expected)));
                 if (!streamer.IsChanging)
                 {
                     Assert.Equal(uploads.Bounds[node.Node], node.Bounds);
@@ -515,7 +524,7 @@ public sealed class TerrainStreamingTests
         var uploads = new RecordingUploads();
         using var ground = new PermitSurface(Surface());
         using var pool = Pool();
-        using var streamer = new TerrainStreamer(ground, new TerrainOptions { PixelError = 4, CanChange = true }, uploads, pool, new FakeTimeProvider());
+        using var streamer = new TerrainStreamer(ground, new TerrainOptions { PixelError = 4, CanChange = true, ChangeSeconds = 0 }, uploads, pool, new FakeTimeProvider());
         var place = Normalize(new double3(0.3, 0.8, 0.5));
         TerrainNode[] drawn = [];
         var moved = 0;
@@ -661,7 +670,7 @@ public sealed class TerrainStreamingTests
         var uploads = new RecordingUploads();
         var ground = Surface();
         using var pool = Pool();
-        using var streamer = new TerrainStreamer(ground, new TerrainOptions { PixelError = 4, CanChange = true }, uploads, pool, new FakeTimeProvider());
+        using var streamer = new TerrainStreamer(ground, new TerrainOptions { PixelError = 4, CanChange = true, ChangeSeconds = 0 }, uploads, pool, new FakeTimeProvider());
         var place = Normalize(new double3(0.3, 0.8, 0.5));
         var eye = Eye(place, altitude: 300, pitch: -0.3);
         TerrainNode[] drawn = [];
