@@ -187,19 +187,31 @@ public sealed class BodyDrawingTests : IDisposable
             var (renderer, bodies, drawing) = (host.Game.Rendering, host.Game.Bodies, host.Game.BodyDrawing);
             var frames = renderer.Frames = new ReferenceFrames();
             (renderer.PostEffects, drawing.IsOn) = (PostEffects.None, false);
-            renderer.AddView(new Camera());
+            var view = renderer.AddView(new Camera());
             host.Client.RunFrame();
             Assert.False(drawing.IsReady);
-            bodies.Add(new BodyRecipe { Seed = 5, Radius = Radius }, Place(frames, System(frames), 0));
+            var system = System(frames);
+            var body = bodies.Add(new BodyRecipe { Seed = 5, Radius = Radius, Pressure = 0 }, Place(frames, system, 0));
+            frames.Update(default);
             host.Client.RunFrame();
             if (!isClosed)
             {
-                renderer.Settings = renderer.Settings with { Msaa = Msaa.X4 };
+                renderer.Settings = renderer.Settings with { Msaa = Msaa.X4, Shadows = ShadowQuality.Off, AmbientOcclusion = OcclusionQuality.Off, ContactShadows = false };
                 host.Client.RunFrame();
                 host.Client.RunFrame();
                 Ready(renderer);
+
+                // Drawn with them: validation would name any made for the samples there were.
+                (view.Camera, drawing.IsOn) = (Above(frames, system, body), true);
+                Eventually.Until(
+                    () =>
+                    {
+                        host.Time.Advance(TimeSpan.FromSeconds(0.1));
+                        host.Client.RunFrame();
+                        return drawing.Terrain is { IsChanging: true, Stats.Drawn: > 0 };
+                    },
+                    "ground that changes");
                 host.Client.RunFrame();
-                Assert.True(drawing.IsReady);
             }
 
             Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);

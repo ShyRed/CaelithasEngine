@@ -25,8 +25,10 @@ namespace CaelithasEngine.Rendering.Bodies;
 /// goes beyond 125. Going from one body to another frees the one and adds the other, for which the GPU goes idle.
 /// </para>
 /// <para>
-/// It gets ready as soon as a body with a place is in the list, also while it is off, on a thread of its own: a graphics
-/// driver that hasn't seen the shaders before takes seconds. No body is drawn before that (<see cref="IsReady"/>).
+/// It gets ready as soon as a body with a place is in the list, also while it is off: a graphics driver that hasn't seen the
+/// shaders before takes seconds. What only changing ground needs is made on a thread of its own, and no body is drawn before
+/// that (<see cref="IsReady"/>). What every terrain needs is made in that Frame, unless the renderer has drawn one before: a
+/// game without any other terrain adds its first body behind a loading Screen.
 /// </para>
 /// <para>
 /// It draws bodies whose <see cref="BodyPlace.Frames"/> are <see cref="Renderer.Frames"/>, at the start of each rendered

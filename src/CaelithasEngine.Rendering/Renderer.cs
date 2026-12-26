@@ -1120,8 +1120,9 @@ public sealed unsafe partial class Renderer : IDisposable
         return instance;
     }
 
-    // Gets ready for terrains that can change, on a thread of its own: without it the first of them holds a Frame up for
-    // seconds while the driver compiles. Returns whether that is done. Allocates nothing once it is.
+    // Gets ready for terrains that can change: their pipelines are made on a thread of its own, as they would hold a Frame up
+    // for seconds while the driver compiles. Those every terrain needs are made here, unless one was drawn before. Returns
+    // whether all is done. Allocates nothing once it is.
     internal bool PrepareChangingTerrain()
     {
         var draw = GetTerrainDraw();

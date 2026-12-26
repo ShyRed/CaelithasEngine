@@ -26,6 +26,7 @@ internal sealed unsafe partial class TerrainDraw
         if (_stepWork is null)
         {
             _stepWork = new StepWork(this, cache);
+            _stepWork.Start();
         }
         else if (_stepWork.IsDone)
         {
@@ -35,13 +36,21 @@ internal sealed unsafe partial class TerrainDraw
         return _hasSteps;
     }
 
-    // The same, but it waits for them: before the first terrain that can change is drawn.
+    // The same at once: before the first terrain that can change is drawn. Waits for the thread, or makes them itself.
     public void AddSteps(VkPipelineCache cache)
     {
-        if (!PrepareSteps(cache))
+        if (_hasSteps)
         {
-            TakeSteps(cache);
+            return;
         }
+
+        if (_stepWork is null)
+        {
+            _stepWork = new StepWork(this, cache);
+            _stepWork.Run();
+        }
+
+        TakeSteps(cache);
     }
 
     // Ends the thread after the pipeline it is at, and lets go of what it made. PrepareSteps starts again.
@@ -94,7 +103,7 @@ internal sealed unsafe partial class TerrainDraw
         private readonly TerrainDraw _draw;
         private readonly VkPipelineCache _cache;
         private readonly VkShaderModule[] _water;
-        private readonly Thread _thread;
+        private Thread? _thread;
         private volatile bool _done;
         private volatile bool _stopped;
 
@@ -103,8 +112,6 @@ internal sealed unsafe partial class TerrainDraw
             (_draw, _cache, _water) = (draw, cache, draw._waterModules);
             Draws = new VkPipeline[draw._pipelines.Length / 2];
             Waters = new VkPipeline[draw._waterPipelines.Length / 2];
-            _thread = new Thread(Run, StepStackBytes) { IsBackground = true, Name = "Terrain pipelines", Priority = ThreadPriority.BelowNormal };
-            _thread.Start();
         }
 
         public bool IsDone => _done;
@@ -124,7 +131,14 @@ internal sealed unsafe partial class TerrainDraw
 
         public ExceptionDispatchInfo? Failure { get; private set; }
 
-        public void Wait() => _thread.Join();
+        // On a thread of its own; Run makes them on the caller's.
+        public void Start()
+        {
+            _thread = new Thread(Run, StepStackBytes) { IsBackground = true, Name = "Terrain pipelines", Priority = ThreadPriority.BelowNormal };
+            _thread.Start();
+        }
+
+        public void Wait() => _thread?.Join();
 
         public void Stop()
         {
@@ -132,7 +146,7 @@ internal sealed unsafe partial class TerrainDraw
             Wait();
         }
 
-        private void Run()
+        public void Run()
         {
             try
             {
