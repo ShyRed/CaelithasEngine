@@ -1,6 +1,6 @@
 # Planet Bake and Landforms
 
-Status: designed; built are the [Body Map](#body-map) (W2a), [how stages run](#how-the-stages-run) (W2b), [plates](planet-plates.md) (W3a), [temperature and seasons](climate-and-weather.md#temperature-and-seasons) (W4a) and [routing with lakes](planet-drainage.md) (W5a). The Worlds phase builds the rest ([roadmap.md](roadmap.md)) · Package: `CaelithasEngine.Procedural` (headless, so a Dedicated Server runs it)
+Status: designed; built are the [Body Map](#body-map) (W2a), [how stages run](#how-the-stages-run) (W2b), [plates](planet-plates.md) (W3a), [temperature and seasons](climate-and-weather.md#temperature-and-seasons) (W4a), [rain](climate-and-weather.md#wind-and-rain) (W4b) and [routing with lakes](planet-drainage.md) (W5a). The Worlds phase builds the rest ([roadmap.md](roadmap.md)) · Package: `CaelithasEngine.Procedural` (headless, so a Dedicated Server runs it)
 
 **A body is generated from its Recipe while the game runs.** That is the main path, and any Seed must work on it. Cooking one before the game ships is an optional shortcut, and nothing may depend on it. Waits, tiers, many bodies and body types: [planet-runtime.md](planet-runtime.md).
 
@@ -55,7 +55,7 @@ Each pass reads a layer's own hashed seed (`hash(seed, layer name)`), so changin
 | Height | 6 × 256² for the whole body (cells about 39 km on an Earth-size body); regions at about 10 km or finer | Metres above the sea |
 | Drainage | As height | Where water goes, the area above, lake ids ([planet-drainage.md](planet-drainage.md#stage-and-layers)) |
 | Plates and uplift | 6 × 256² | The plate of each cell, and what belts raised ([planet-plates.md](planet-plates.md#stages-and-layers)) |
-| Climate | 6 × 256² | Yearly mean of temperature and its yearly wave (built), then precipitation and storm statistics ([climate-and-weather.md](climate-and-weather.md)) |
+| Climate | 6 × 256² | Yearly mean of temperature and its yearly wave, rain and runoff (built), then storm statistics ([climate-and-weather.md](climate-and-weather.md)) |
 | Biome | As height | Biome and Surface Class id |
 
 Sizes per tier are in [planet-runtime.md](planet-runtime.md#many-bodies). Each stage and region is an entry in the Asset Cache ([research](../research/asset-cache.md)). Exact ground is **not ready** until its region is done. Until then, ground is drawn from the coarse map or the shape tier; it is [for looking only](coarse-ground.md), never collided with or saved. Each tier answers `Estimate` for itself.

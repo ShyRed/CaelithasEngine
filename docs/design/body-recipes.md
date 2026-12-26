@@ -1,6 +1,6 @@
 # Bodies made to order
 
-Status: principle **decided** by the maintainer (2026-12-23); the design is proposed (the Worlds phase builds it, [plan](../plans/worlds.md)). Built: `BodyRecipe` with Seed and radius, asked for through `BodyBakes` (W2b), with the share of ocean and `Tectonics` (W3a), and with orbit, mass, air, temperature, starting points and `Check` (W4a) · Packages: `CaelithasEngine.Procedural` (`BodyRecipe`, the list of bodies), `CaelithasEngine.Rendering` (draws them), `CaelithasEngine.UI` (the optional Screen)
+Status: principle **decided** by the maintainer (2026-12-23); the design is proposed (the Worlds phase builds it, [plan](../plans/worlds.md)). Built: `BodyRecipe` with Seed and radius, asked for through `BodyBakes` (W2b), with the share of ocean and `Tectonics` (W3a), and with orbit, mass, air, temperature, starting points and `Check` (W4a), and rain (W4b) · Packages: `CaelithasEngine.Procedural` (`BodyRecipe`, the list of bodies), `CaelithasEngine.Rendering` (draws them), `CaelithasEngine.UI` (the optional Screen)
 
 How a game says what world it wants. How that world is then made during play is in [planet-runtime.md](planet-runtime.md), and what the stages do in [planet-bake.md](planet-bake.md).
 
@@ -43,7 +43,7 @@ Ranges are proposals [A]; each slice settles its own. Everything not set is deri
 | Mean temperature | −120 to 120 °C (built), of the ground, its heights counted | Cold or hot on average | W4a |
 | Contrast between places; swing of the seasons | 0 to 3 times the derived (built) | 0: the same everywhere, or all year | W4a |
 | Air pressure | 0 to 10 bar (built); from mass, light and Seed unless set, 1 without an orbit | Airless | W4a |
-| Rainfall | Mean rain in metres a year, 0 to 5, or a factor on the derived rain | 0: no rain, rivers or lakes. Rain on a body without a sea needs the first form | W4b |
+| Rainfall | Mean rain over sea and land in metres a year, 0 to 5 (`Rainfall`), and 0 to 3 times it or the derived (`RainFactor`) (built) | 0: no rain, rivers or lakes. Rain on a body without a sea needs the first form; without air there is none | W4b |
 | Smallest river | 10 m and up | – | W5d |
 | Surface Class table | C# rows | One row: one kind of ground everywhere | W7a |
 
