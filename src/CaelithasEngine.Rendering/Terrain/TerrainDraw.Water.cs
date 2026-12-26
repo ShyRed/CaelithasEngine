@@ -5,7 +5,6 @@ using Brutal.VulkanApi;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Rendering.Devices;
 using CaelithasEngine.Rendering.Shaders;
-using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasEngine.Rendering.Terrain;
 
@@ -156,7 +155,7 @@ internal sealed unsafe partial class TerrainDraw
     // firstBit: where its visibility bits start, a run of its own.
     [HotPath]
     private void PrepareWater(
-        TerrainInstance terrain, in Batch ground, ReadOnlySpan<TerrainNode> drawn, in TerrainEye eye, in DetailView detail, uint4 layers, float4 sward, int index, uint firstBit)
+        TerrainInstance terrain, in Batch ground, ReadOnlySpan<TerrainNode> drawn, in TerrainEye eye, uint4 layers, float4 sward, int index, uint firstBit)
     {
         var streamer = terrain.Streamer;
         _waters[index] = TerrainWater.Of(terrain.Pool.DepthAddress, ground.Textured ? layers.X : TerrainWater.NoRow, sward, eye.Position, _seconds);
@@ -199,7 +198,6 @@ internal sealed unsafe partial class TerrainDraw
                 var (absorption, backscatter) = (liquid.Kind!.Absorption, liquid.Kind.Backscatter);
                 _records[_recordCount++] = RecordOf(
                     node,
-                    detail,
                     terrain,
                     Unsafe.BitCast<float4, uint4>(new float4((float)absorption.X, (float)absorption.Y, (float)absorption.Z, (float)liquid.Kind.RefractiveIndex)),
                     new float4((float)backscatter.X, (float)backscatter.Y, (float)backscatter.Z, (float)liquid.Level),

@@ -46,6 +46,8 @@ internal sealed class SwingingGround(ISurface home, double3 middle)
 
         public double LevelError(int level) => ground.LevelError(level);
 
+        public double NodeError(NodeId area, int level) => ground.NodeError(area, level);
+
         public SurfaceEstimate Estimate(NodeId node) => ground.Estimate(node);
 
         public LiquidSample SampleLiquid(double3 direction) => ground.SampleLiquid(direction);

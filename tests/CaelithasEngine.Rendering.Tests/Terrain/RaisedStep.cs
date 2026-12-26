@@ -28,6 +28,11 @@ internal sealed class RaisedGround(ISurface ground, double3 middle, double angle
 
     public double LevelError(int level) => Coarser * ground.LevelError(level);
 
+    // How often its level's error a Node's is where the hill lies.
+    public double Rougher { get; init; } = 1;
+
+    public double NodeError(NodeId area, int level) => (IsNear(area) ? Rougher : 1) * LevelError(level);
+
     public SurfaceEstimate Estimate(NodeId node) => ground.Estimate(node);
 
     public LiquidSample SampleLiquid(double3 direction) => ground.SampleLiquid(direction);
@@ -86,9 +91,9 @@ internal sealed class RaisedGround(ISurface ground, double3 middle, double angle
 }
 
 // A step that adds the hill. Its builds may wait for a gate, and may fail.
-internal sealed class RaisedStep(ISurface before, double3 middle, double angle, double metres, double coarser = 1) : IGroundStep, IDisposable
+internal sealed class RaisedStep(ISurface before, double3 middle, double angle, double metres, double coarser = 1, double rougher = 1) : IGroundStep, IDisposable
 {
-    private readonly RaisedGround _after = new(before, middle, angle, metres) { Coarser = coarser };
+    private readonly RaisedGround _after = new(before, middle, angle, metres) { Coarser = coarser, Rougher = rougher };
     private int _started;
 
     public ManualResetEventSlim Gate { get; } = new(initialState: true);
