@@ -65,9 +65,8 @@ public sealed unsafe partial class GpuDevice : IDisposable
     // How long teardown waits for the GPU to finish: longer than Windows' 2 s TDR delay, which loses a hung device.
     private const long TeardownWaitNanoseconds = 5_000_000_000;
 
-    // The process's first instance, and its first with the validation layer: DestroyInstance keeps them.
-    private static Instance? s_kept;
-    private static Instance? s_keptValidating;
+    // The empty instances that keep the layers loaded, without and with the validation layer (KeepLayersLoaded).
+    private static readonly Instance?[] Kept = new Instance?[2];
 
     private readonly ILogger _logger;
     private readonly ValidationLog? _validation;
@@ -409,7 +408,7 @@ public sealed unsafe partial class GpuDevice : IDisposable
     }
 
     /// <summary>Waits for the GPU, unless the device is lost, then destroys the allocator, the device and the instance.</summary>
-    /// <remarks>The process's first instance, and its first with validation, stay until the process ends: an overlay can crash the next device otherwise.</remarks>
+    /// <remarks>The process's first device leaves an empty instance behind until the process ends, and so does the first with validation: an overlay can crash the next device otherwise.</remarks>
     public void Dispose()
     {
         if (_disposed)
@@ -702,19 +701,42 @@ public sealed unsafe partial class GpuDevice : IDisposable
             instance.PInvoke.vkDestroyDebugUtilsMessengerEXT.Invoke(instance.Handle, messenger, null);
         }
 
-        // The process's first instance stays until the process ends, and so does the first that validates (#429). With the
-        // last instance the Vulkan loader unloads every layer's library, and the next one may load it at another address.
-        // RTSS (the overlay that comes with MSI Afterburner) patches those libraries and jumps to the old address then, so
-        // the process's second renderer crashed at random. The kept instance keeps them loaded.
-        ref var kept = ref validation is null ? ref s_kept : ref s_keptValidating;
-        if (Interlocked.CompareExchange(ref kept, instance, null) is not null)
-        {
-            instance.Dispose();
-        }
-
+        KeepLayersLoaded(validation is not null);
+        instance.Dispose();
         if (validation?.Handle is { IsAllocated: true } handle)
         {
             handle.Free();
+        }
+    }
+
+    // Makes an empty instance, once a process for each set of layers, that lives until the process ends (#429). With the
+    // last instance the Vulkan loader unloads every layer's library, and the next one may load it at another address. RTSS
+    // (the overlay that comes with MSI Afterburner) patches those libraries and jumps to the old address then, so the
+    // process's second renderer crashed at random. An instance of its own, so the renderer's is destroyed as always and the
+    // validation layer still reports what was left alive.
+    private static void KeepLayersLoaded(bool validating)
+    {
+        lock (Kept)
+        {
+            ref var kept = ref Kept[validating ? 1 : 0];
+            if (kept is not null)
+            {
+                return;
+            }
+
+            try
+            {
+                kept = Vulkan.CreateInstance(new Instance.CreateInfo
+                {
+                    AppInfo = new VkApplicationInfo { ApiVersion = (int)VulkanHelpers.Api.VERSION_1_3 },
+                    EnabledExtensions = [],
+                    EnabledLayers = validating ? [ValidationLayer] : [],
+                });
+            }
+            catch (VkResultError)
+            {
+                // Without it the next renderer runs as it would have anyway; this runs in a Dispose, or beside another failure.
+            }
         }
     }
 
