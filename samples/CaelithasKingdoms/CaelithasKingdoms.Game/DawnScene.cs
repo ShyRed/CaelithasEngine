@@ -64,6 +64,12 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private const double FieldOfView = 65 * Degree;
     private const long Minute = 60_000_000;
 
+    // The sun at the home, as an Atmosphere has it unless set.
+    private const double EarthLux = 128_000;
+
+    // In bar: below it a world counts as airless, as for its look (BodyLook.Of).
+    private const double LeastAir = 0.02;
+
     // A Frame moves the walk, the warp's ease and Universe Time by at most this, so a hitch is a short jump.
     private const double MaxFrameTime = 0.25;
 
@@ -110,6 +116,13 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private StarQuery? _starQuery;
     private bool _starsSet;
     private SkyBrightness _menuBrightness;
+    private double _homeSun;
+
+    // Down for a moment at each cut to another place.
+    private Curtain _curtain;
+
+    // What runs in a tour (--tour), by the seconds since it began.
+    private Tour? _tour;
     private long _now;
     private double _fraction;
     private double _logRate;
@@ -150,8 +163,12 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     // Whether the player is at home, with its forest, grass and clouds: not on another world, nor on a --body run's body.
     public bool IsAtHome => !IsOnBody && _away is null;
 
-    // Whether the player waits for the world they go to.
-    public bool IsGoing => _going is not null;
+    // Whether the player waits for the world they go to, or the curtain of a cut is still down.
+    public bool IsGoing => _going is not null || !_curtain.IsOpen;
+
+    // Whether what they wait for is the making of the world, which takes as long as the machine needs, and not the curtain, which
+    // goes by the game's clock.
+    public bool IsWaitingForWorld => _going is not null && _curtain.IsOpen;
 
     // The seconds each step of the home's swinging ground fades (--ground swing:2), before Play; null for ground that stays.
     public double? SwingSeconds { get; set; }
@@ -180,6 +197,10 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
     // Whether a Scripted Run holds Universe Time still (--settle).
     public bool IsHeld { get; set; }
+
+    // Whether Universe Time stands still for good (--time hold), so that two runs show a place at the same sun however long a
+    // world takes to be made.
+    public bool IsTimeHeld { get; set; }
 
     // Whether a Scripted Run holds the player still, whatever the Actions say: a measurement settles at its Walk Mark.
     public bool IsWalkHeld { get; set; }
@@ -341,6 +362,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
         var objects = renderer.SkyObjects;
         _menuBrightness = objects.Brightness;
+        _homeSun = objects.SunAngularRadius;
         objects.Brightness = new SkyBrightness(recipe.Moonlight, Starlight, GalaxyGlow);
         renderer.Exposure = new Exposure(-4);
 
@@ -430,13 +452,15 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         renderer.SkyObjects.ClearStars();
         renderer.SkyObjects.Moon = null;
         renderer.SkyObjects.Brightness = _menuBrightness;
+        renderer.SkyObjects.SunAngularRadius = _homeSun;
         renderer.AutoExposure = null;
         renderer.Exposure = Exposure.Daylight;
         renderer.Light = _menuLight;
         renderer.Wind = _menuWind;
         renderer.Frames = null;
         _worlds?.Clear();
-        (_worlds, _away, _going, _trip, _descent, IsHeld) = (null, null, null, null, null, false);
+        (_worlds, _away, _going, _trip, _tour, _descent, IsHeld) = (null, null, null, null, null, null, false);
+        (_curtain, _game.Ui.Curtain) = (default, 0);
         (_world, _frames, _walker, _view, _terrain, _atmosphere, _model, _starQuery, _rested) = (null, null, null, null, null, null, null, null, null);
     }
 
@@ -482,10 +506,20 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             }
         }
 
-        if (_going is { } next && _worlds!.TryLand(next, out var landing))
+        _tour = _tour?.Advance(this, frame.Delta.TotalSeconds);
+        if (!_curtain.IsOpen)
         {
-            _going = null;
-            Arrive(next, landing.Value);
+            var wasDown = _curtain.IsDown;
+            _curtain.Advance(frame.Delta.TotalSeconds, IsShown);
+            ui.Curtain = _curtain.Black;
+            if (wasDown != _curtain.IsDown)
+            {
+                SetExposure();
+            }
+        }
+        else if (_going is { } next && _worlds!.TryLand(next, out var landing))
+        {
+            Depart(next, landing.Value);
         }
 
         // Any Screen over the morning (the pause Screen, Settings) pauses it: the pool takes every core but the owners'.
@@ -550,12 +584,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         }
 
         _view!.ShadingPreset = preset;
-        renderer.AutoExposure = AutoExposure.Landscape with
-        {
-            MinEv100 = -4,
-            MaxEv100 = 15,
-            CompensationCurve = graphics.Shading == Shading.Anime ? AnimeExposure : AutoExposure.Landscape.CompensationCurve,
-        };
+        SetExposure();
         if (!IsAtHome)
         {
             return;
@@ -576,6 +605,26 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             }
         }
     }
+
+    // How the exposure follows the light where the player is.
+    private void SetExposure()
+    {
+        _game.Rendering.AutoExposure = AutoExposure.Landscape with
+        {
+            MinEv100 = -4,
+
+            // Other worlds may be all snow or pale rock, and nearer to their sun: as much more as it is brighter.
+            MaxEv100 = _away is { } away ? 16 + Math.Max(0, Math.Log2(_worlds!.SunAt(away.Body).Lux / EarthLux)) : 15,
+
+            // Behind the curtain it goes where it belongs at once.
+            LightAdaptationSpeed = _curtain.IsDown ? 1_000 : AutoExposure.Landscape.LightAdaptationSpeed,
+            DarkAdaptationSpeed = _curtain.IsDown ? 1_000 : AutoExposure.Landscape.DarkAdaptationSpeed,
+            CompensationCurve = DrawnGraphics.Shading == Shading.Anime ? AnimeExposure : AutoExposure.Landscape.CompensationCurve,
+        };
+    }
+
+    // Whether the place after a cut can be shown: its ground is streamed in and whole.
+    private bool IsShown => Terrain is { Stats: { Requested: 0, Integrated: 0, Drawn: > 0 }, IsChanging: false };
 
     // The meadow and the forest past the drawn grass and trees: the forest by the trees' own Scatter masks (ForestRecipe).
     private static TerrainFarField FarField(in QualityLevel quality) => new()
@@ -730,6 +779,13 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         }
     }
 
+    // A method of its own, as its closure would be made in every Frame otherwise.
+    private void Depart(OtherWorld world, Landing landing) => _curtain = Curtain.Before(() =>
+    {
+        _going = null;
+        Arrive(world, landing);
+    });
+
     // The cut there. What the home has stays as it is, hidden, so that the way back is one too.
     private void Arrive(OtherWorld world, in Landing landing)
     {
@@ -756,14 +812,18 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             _model = null;
         }
 
-        var radius = world.Body.Recipe.Radius;
-        var air = _world!.Atmosphere with { GroundRadius = radius, TopRadius = radius + _world.Atmosphere.Thickness };
-        _game.BodyDrawing.Look = _ => new BodyLook { Terrain = _groundOptions!, Material = _groundMaterial, Air = air };
+        var lux = _worlds!.SunAt(world.Body).Lux;
+        _game.BodyDrawing.Look = body => BodyLook.Of(body) with { Terrain = _groundOptions!, Material = _groundMaterial, SunIlluminance = lux };
         _game.BodyDrawing.IsOn = true;
         _walker = new GroundCamera(world.Coarse!, new UniversePosition(_body, default), landing.Direction, landing.Heading);
+        ApplyGraphics();
         DawnFeature.LogArrived(_game.Logging.CreateLogger("CaelithasKingdoms.Dawn"), world.Choice, landing.Ground);
         GoTo(CameraStop.Orbit);
     }
+
+
+    // Starts a tour and goes on, so that a --record or --measure after it takes it in.
+    public void Start(Tour tour) => _tour = tour;
 
     // What a trip costs, for the log: its slowest Frame in the first second, the GPU's memory before and after, and how long
     // until all of the place is there. The Frame that makes the change is counted by the next one's delta.
@@ -779,22 +839,44 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         }
 
         DawnFeature.LogTrip(
-            _game.Logging.CreateLogger("CaelithasKingdoms.Dawn"), next.To, next.Slowest * 1000, next.Seconds, next.Memory >> 20, _game.Rendering.Gpu.MemoryBudget().UsedBytes >> 20);
+            _game.Logging.CreateLogger("CaelithasKingdoms.Dawn"), next.To, next.Slowest * 1000, next.Seconds, next.Memory >> 20, _game.Rendering.Gpu.MemoryBudget().UsedBytes >> 20, _game.Rendering.Gpu.MemoryBudget().BudgetBytes >> 20);
         return null;
     }
 
     private readonly record struct Trip(string To, double Seconds, double Slowest, ulong Memory);
 
-    // Back to where the player stood at home, at once. Universe Time has gone on.
+    // Back to where the player stood at home. Universe Time has gone on.
     public void GoHome()
     {
         _going = null;
+        if (_away is not null && _curtain.IsOpen)
+        {
+            _curtain = Curtain.Before(ComeHome);
+        }
+    }
+
+    // To the ground of the world the player is on, at once.
+    public void Land()
+    {
         if (_away is null)
         {
-            return;
+            throw new InvalidOperationException("There is nowhere to land: --world and --go first.");
         }
 
+        if (_curtain.IsOpen)
+        {
+            _curtain = Curtain.Before(() =>
+            {
+                (_descent, IsHeld) = (null, false);
+                GoTo(CameraStop.Land);
+            });
+        }
+    }
+
+    private void ComeHome()
+    {
         StartTrip("home");
+        _game.Rendering.SkyObjects.SunAngularRadius = _homeSun;
         (_away, _descent) = (null, null);
         _body = _home;
         _game.BodyDrawing.IsOn = false;
@@ -897,7 +979,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             : WarpRate;
         var step = Math.Log(WarpRate / DefaultRate) * seconds;
         _logRate += Math.Clamp(Math.Log(target) - _logRate, -step, step);
-        if (IsHeld)
+        if (IsHeld || IsTimeHeld)
         {
             return;
         }
@@ -1010,8 +1092,20 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         _game.Rendering.SkyObjects.Twinkle = _game.Ui.ReducedMotion ? 0 : SkyObjectLight.DefaultTwinkle;
         if (_away is { } away)
         {
-            // Its own sun by direction only; how bright and large it is there comes with each world's own sky.
-            _game.Rendering.Light = new DirectionalLight(_body, _worlds!.SunFrom(away.Body), new float3(1), 0.05f);
+            // The sun as its orbit has it: from where, how bright and how large. Stars don't twinkle without air.
+            var (lux, radius) = _worlds!.SunAt(away.Body);
+            _game.Rendering.Light = new DirectionalLight(_body, _worlds.SunFrom(away.Body), new float3(1), 0.05f);
+            _game.Rendering.SkyObjects.SunAngularRadius = radius;
+            if (ReferenceEquals(_game.BodyDrawing.Body, away.Body))
+            {
+                _game.BodyDrawing.Atmosphere!.SunIlluminance = lux;
+            }
+
+            if (away.Body.Pressure < LeastAir)
+            {
+                _game.Rendering.SkyObjects.Twinkle = 0;
+            }
+
             _game.Rendering.SkyObjects.Moon = null;
             _game.Rendering.Wind = Wind.Still;
             return;
