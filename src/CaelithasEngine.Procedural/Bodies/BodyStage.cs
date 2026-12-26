@@ -1,11 +1,16 @@
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Procedural.Climate;
 
 namespace CaelithasEngine.Procedural.Bodies;
 
 /// <summary>What a stage may take its parameters from: the whole body, asked for once, before anything runs.</summary>
 /// <param name="Recipe">What the body is made from.</param>
-internal readonly record struct BodyInput(BodyRecipe Recipe);
+internal readonly record struct BodyInput(BodyRecipe Recipe)
+{
+    /// <summary>What the Recipe leaves open of mass, air and sea, derived.</summary>
+    public BodyNature Nature { get; } = BodyNature.Of(Recipe);
+}
 
 /// <summary>What a stage's run reads besides its parameters: the maps made before it.</summary>
 /// <remarks>Everything in it is part of the stage's key, so a stage can't read what its key lacks.</remarks>

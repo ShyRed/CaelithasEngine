@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Procedural.Climate;
 using Microsoft.Extensions.Logging;
 
 namespace CaelithasEngine.Procedural.Bodies;
@@ -73,12 +74,12 @@ public sealed class BodyBakes : IDisposable
     }
 
     /// <summary>Every stage of the Bake, in order.</summary>
-    internal static BodyStage[] DefaultStages() => [new PlateStage(), new HeightStage(), new DrainageStage()];
+    internal static BodyStage[] DefaultStages() => [new PlateStage(), new HeightStage(), new ClimateStage(), new DrainageStage()];
 
     /// <summary>Makes one map of a body on the calling thread, for a tool or a test: the same bits as in the background.</summary>
     internal static BodyMap BakeNow(in BodyRecipe recipe, int size, GenScratch scratch)
     {
-        recipe.Check(nameof(recipe));
+        recipe.ThrowIfOutOfRange(nameof(recipe));
         var input = new BodyInput(recipe);
         BodyMap? map = null;
         foreach (var stage in DefaultStages())
@@ -101,7 +102,7 @@ public sealed class BodyBakes : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ThrowIfNotFinite(priority);
-        recipe.Check(nameof(recipe));
+        recipe.ThrowIfOutOfRange(nameof(recipe));
         var bake = new BodyBake(this, recipe, Steps(recipe), priority);
         _baking.Add(bake);
         if (_cache is null)

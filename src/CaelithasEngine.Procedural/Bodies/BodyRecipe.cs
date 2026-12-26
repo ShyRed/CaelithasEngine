@@ -1,4 +1,5 @@
 using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Procedural.Climate;
 using CaelithasEngine.Procedural.Terrain;
 
 namespace CaelithasEngine.Procedural.Bodies;
@@ -34,9 +35,31 @@ public readonly record struct BodyRecipe : IRecipe
     /// <see cref="MaxRadius"/>.</summary>
     public double Radius { get; init; } = 6_371_000;
 
-    /// <summary>How much of the surface lies below the sea, 0 to 1: 0 for no sea at all, 1 for no land. Null for 0.7, about
-    /// Earth's, until a body's Climate gives it. It moves no plate.</summary>
+    /// <summary>The body's place in its Star System, which gives it light, days and seasons, and with the mass its air and
+    /// sea. Null when nothing is known of it: then all of these are Earth's.</summary>
+    public BodyOrbit? Orbit { get; init; }
+
+    /// <summary>In kilograms. Null for what a rocky body of this <see cref="Radius"/> has.</summary>
+    public double? Mass { get; init; }
+
+    /// <summary>The air's pressure at sea level, in bar, 0 to 10: 0 for none. Null for what the mass, the light and the Seed
+    /// give; without an <see cref="Orbit"/> 1.</summary>
+    public double? Pressure { get; init; }
+
+    /// <summary>How much of the surface lies below the sea, 0 to 1: 0 for no sea at all, 1 for no land. Null for what the
+    /// light, the air and the Seed give; without an <see cref="Orbit"/> 0.7, about Earth's. It moves no plate.</summary>
     public double? OceanShare { get; init; }
+
+    /// <summary>The mean temperature of the ground over the body and the year, in kelvin, 153 to 393. Null for what the light
+    /// and the air give. The air gets whatever greenhouse this takes.</summary>
+    public double? MeanTemperature { get; init; }
+
+    /// <summary>How far places lie from the mean, 0 to 3 times what the body has by itself: 0 for the same temperature
+    /// everywhere at one height.</summary>
+    public double TemperatureContrast { get; init; } = 1;
+
+    /// <summary>How far summer and winter lie apart, 0 to 3 times what the body has by itself: 0 for no seasons.</summary>
+    public double SeasonSwing { get; init; } = 1;
 
     /// <summary>The body's plates.</summary>
     public Tectonics Tectonics { get; init; } = new();
@@ -46,11 +69,45 @@ public readonly record struct BodyRecipe : IRecipe
     {
         writer.Write(Seed);
         writer.Write(Radius);
+        writer.Write(Orbit.HasValue);
+        Orbit?.Write(ref writer);
+        writer.Write(Mass);
+        writer.Write(Pressure);
         writer.Write(OceanShare);
+        writer.Write(MeanTemperature);
+        writer.Write(TemperatureContrast);
+        writer.Write(SeasonSwing);
         Tectonics.Write(ref writer);
     }
 
-    internal void Check(string name)
+    /// <summary>A world like Earth: 15 °C and 70% sea.</summary>
+    public static BodyRecipe Temperate { get; } = new() { MeanTemperature = 288, OceanShare = 0.7, Pressure = 1 };
+
+    /// <summary>Hot, dry and without any sea: 40 °C in the mean, and warm up to the poles.</summary>
+    public static BodyRecipe Desert { get; } = new() { MeanTemperature = 313, OceanShare = 0, Pressure = 1, TemperatureContrast = 0.6, SeasonSwing = 0.6 };
+
+    /// <summary>All sea.</summary>
+    public static BodyRecipe Ocean { get; } = new() { MeanTemperature = 290, OceanShare = 1, Pressure = 1 };
+
+    /// <summary>Ice from pole to pole in every month: −60 °C in the mean, and never far from it.</summary>
+    public static BodyRecipe Frozen { get; } = new() { MeanTemperature = 213, OceanShare = 0.7, Pressure = 1, TemperatureContrast = 0.5, SeasonSwing = 0.3 };
+
+    /// <summary>Works out what this Recipe comes to, before anything is baked, and what is unusual about it. It refuses
+    /// nothing.</summary>
+    /// <example>
+    /// <code>
+    /// var report = recipe.Check();
+    /// foreach (var check in report.Checks) { log.BodyCheck(check.Kind, check.Outcome, check.BrokenBy); }
+    /// </code>
+    /// </example>
+    /// <exception cref="ArgumentOutOfRangeException">A value outside the range its docs give.</exception>
+    public BodyReport Check()
+    {
+        ThrowIfOutOfRange(nameof(BodyRecipe));
+        return new BodyReport(this);
+    }
+
+    internal void ThrowIfOutOfRange(string name)
     {
         if (!(Radius >= MinRadius))
         {
@@ -62,7 +119,21 @@ public readonly record struct BodyRecipe : IRecipe
             throw new ArgumentOutOfRangeException(name, Radius, $"Expected a radius of at most {MaxRadius} m: on larger bodies the noise can't resolve ground of a few metres.");
         }
 
+        Orbit?.Check(name);
+        if (Mass is { } mass && !(mass > 0 && double.IsFinite(mass)))
+        {
+            throw new ArgumentOutOfRangeException(name, mass, "Expected a mass above 0 kg.");
+        }
+
+        if (MeanTemperature is { } mean && !(mean >= 153 && mean <= 393))
+        {
+            throw new ArgumentOutOfRangeException(name, mean, "Expected MeanTemperature from 153 to 393 K.");
+        }
+
+        CheckRange(name, nameof(Pressure), Pressure ?? 0, 10);
         CheckRange(name, nameof(OceanShare), OceanShare ?? 0, 1);
+        CheckRange(name, nameof(TemperatureContrast), TemperatureContrast, 3);
+        CheckRange(name, nameof(SeasonSwing), SeasonSwing, 3);
         Tectonics.Check(name);
     }
 

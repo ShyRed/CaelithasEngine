@@ -1,0 +1,152 @@
+using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Core.Maths;
+using CaelithasEngine.Procedural.Bodies;
+using CaelithasEngine.Universe.Systems;
+
+namespace CaelithasEngine.Procedural.Climate;
+
+/// <summary>What kind of world a body is, in a word.</summary>
+public enum BodyFamily : byte
+{
+    /// <summary>With sea and land, and warm enough for water.</summary>
+    Temperate,
+
+    /// <summary>Hardly any land.</summary>
+    Ocean,
+
+    /// <summary>Air, but little sea or none.</summary>
+    Dry,
+
+    /// <summary>Its mean lies below −10 °C.</summary>
+    Frozen,
+
+    /// <summary>Without air to speak of.</summary>
+    Bare,
+}
+
+/// <summary>What a check of a body looks at.</summary>
+public enum BodyConstraint : byte
+{
+    /// <summary>The mean temperature asked for lies within 15 K of what light and air give.</summary>
+    MeanTemperature,
+
+    /// <summary>The sea can be there: some air, and not so hot that it boils.</summary>
+    Sea,
+
+    /// <summary>The Climate can describe the body by latitude and one wave a year: its sky turns many times a year, and
+    /// neither its tilt nor its orbit's eccentricity is so large that a year has more than one summer.</summary>
+    ClimateModel,
+}
+
+/// <summary>The values of a <see cref="BodyRecipe"/> a check can name.</summary>
+public enum BodyPin : byte
+{
+    /// <summary>No Pin: the value was derived.</summary>
+    None,
+
+    /// <summary><see cref="BodyRecipe.MeanTemperature"/>.</summary>
+    MeanTemperature,
+
+    /// <summary><see cref="BodyRecipe.Pressure"/>.</summary>
+    Pressure,
+
+    /// <summary><see cref="BodyRecipe.OceanShare"/>.</summary>
+    OceanShare,
+}
+
+/// <summary>One check's result. None stops a Bake: a body is what was asked for, as far as it can be.</summary>
+/// <param name="Kind">What was looked at.</param>
+/// <param name="Outcome">Whether it holds, a Pin broke it, or the engine can't do it.</param>
+/// <param name="BrokenBy">The Pin, when <paramref name="Outcome"/> is <see cref="CheckOutcome.BrokenByPin"/>.</param>
+public readonly record struct BodyCheck(BodyConstraint Kind, CheckOutcome Outcome, BodyPin BrokenBy);
+
+/// <summary>What a <see cref="BodyRecipe"/> comes to before anything is baked: the values it leaves open, derived, and what is
+/// unusual about it.</summary>
+/// <remarks>Made by <see cref="BodyRecipe.Check"/> in some 10 to 20 ms.</remarks>
+[Deterministic]
+[GameplayOutput]
+public sealed class BodyReport
+{
+    private readonly BodyCheck[] _checks;
+
+    internal BodyReport(in BodyRecipe recipe)
+    {
+        var nature = BodyNature.Of(recipe);
+        (Mass, Gravity, Pressure, OceanShare) = (nature.Mass, nature.Gravity * 9.806_65, nature.Pressure, nature.OceanShare);
+        Span<double> land = stackalloc double[EnergyBalance.Bands];
+        land.Fill(1 - OceanShare);
+        var context = new GenContext(new GenScratch(1024));
+        var free = EnergyBalance.Solve(ClimateParameters.Of(recipe with { MeanTemperature = null }, nature).Balance, land, context);
+        var balance = recipe.MeanTemperature is null ? free : EnergyBalance.Solve(ClimateParameters.Of(recipe, nature).Balance, land, context);
+        var derived = free.Mean;
+        MeanTemperature = recipe.MeanTemperature ?? derived;
+        (Coldest, Warmest) = (double.MaxValue, double.MinValue);
+        for (var band = 0; band < EnergyBalance.Bands; band++)
+        {
+            Take(OceanShare < 1, balance.Land[band] - balance.Mean, balance.LandCosine[band], balance.LandSine[band], recipe);
+            Take(OceanShare > 0, balance.Sea[band] - balance.Mean, balance.SeaCosine[band], balance.SeaSine[band], recipe);
+        }
+
+        Family = Pressure < 0.02 ? BodyFamily.Bare
+            : MeanTemperature < 263 ? BodyFamily.Frozen
+            : OceanShare < 0.4 ? BodyFamily.Dry
+            : OceanShare > 0.88 ? BodyFamily.Ocean
+            : BodyFamily.Temperate;
+
+        // Water boils at 373 K under a bar, and at the pressure of its vapour elsewhere (Clausius and Clapeyron).
+        var boils = Pressure < BodyNature.TriplePoint ? 0 : 1 / ((1 / 373.15) - (DetMath.Log(Pressure) * 8.314_46 / 40_660));
+        var hasSea = OceanShare == 0 || MeanTemperature < boils;
+        var orbit = nature.Orbit;
+        var tilt = Math.Min(orbit.Tilt, Math.PI - orbit.Tilt) * 180 / Math.PI;
+        var isModelled = orbit.DayOfYear < 0.1 && orbit.Eccentricity <= 0.3 && tilt <= 60;
+        _checks =
+        [
+            Result(BodyConstraint.MeanTemperature, Math.Abs(MeanTemperature - derived) <= 15, BodyPin.MeanTemperature),
+            Result(BodyConstraint.Sea, hasSea, recipe.OceanShare.HasValue ? BodyPin.OceanShare : recipe.MeanTemperature.HasValue ? BodyPin.MeanTemperature : recipe.Pressure.HasValue ? BodyPin.Pressure : BodyPin.None),
+            new(BodyConstraint.ClimateModel, isModelled ? CheckOutcome.Held : CheckOutcome.Unmet, BodyPin.None),
+        ];
+
+        static BodyCheck Result(BodyConstraint kind, bool holds, BodyPin pin) =>
+            new(kind, holds ? CheckOutcome.Held : pin == BodyPin.None ? CheckOutcome.Unmet : CheckOutcome.BrokenByPin, holds ? BodyPin.None : pin);
+    }
+
+    /// <summary>The warmest month anywhere, in kelvin, for ground of the mean height. Valleys are warmer, and so is
+    /// the sea of a body that is mostly land, as it lies far below that.</summary>
+    public double Warmest { get; private set; }
+
+    /// <summary>The coldest month anywhere, in kelvin, for ground of the mean height: mountains are colder.</summary>
+    public double Coldest { get; private set; }
+
+    /// <summary>What kind of world it is.</summary>
+    public BodyFamily Family { get; }
+
+    /// <summary>In kilograms.</summary>
+    public double Mass { get; }
+
+    /// <summary>At the surface, in m/s².</summary>
+    public double Gravity { get; }
+
+    /// <summary>The air's pressure, in bar.</summary>
+    public double Pressure { get; }
+
+    /// <summary>How much of the surface lies below the sea.</summary>
+    public double OceanShare { get; }
+
+    /// <summary>The ground's mean over the body and the year, in kelvin. Not asked for, the finished body's may differ by a few
+    /// kelvin, as it depends on where its land lies.</summary>
+    public double MeanTemperature { get; }
+
+    /// <summary>One result for each <see cref="BodyConstraint"/>, in that order.</summary>
+    public ReadOnlySpan<BodyCheck> Checks => _checks;
+
+    private void Take(bool isThere, double away, double cosine, double sine, in BodyRecipe recipe)
+    {
+        if (isThere)
+        {
+            var at = MeanTemperature + (away * recipe.TemperatureContrast);
+            var swing = Math.Sqrt((cosine * cosine) + (sine * sine)) * recipe.SeasonSwing;
+            (Coldest, Warmest) = (Math.Max(BodyClimate.Least, Math.Min(Coldest, at - swing)), Math.Max(Warmest, at + swing));
+        }
+    }
+}
