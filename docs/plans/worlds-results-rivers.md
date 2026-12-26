@@ -86,17 +86,17 @@ All regions with land of Seeds 1 and 47 with Earth's settings, rivers of 10 m an
 
 | Done when | Result |
 | --- | --- |
-| Every river reaches a sea or a lake | @DRY3@ |
-| Discharge adds up at each junction | Inside a region to seven digits, as solves hold it. In the mixed rows it is a mean, and at 95 to 328 of 425,000 to 615,000 confluences less goes on than comes, on half of them by under 2% |
-| Equal across a region's edge | 90,122 reaches within two rows of an edge, asked from both sides: all equal to the bit |
-| The level never rises | It rises on 14 to 51 of 572,000 to 866,000 reaches a body, by up to 165 m: small lakes at an edge whose level two solves don't agree on |
-| Sizes | Half of the regions under 0.05 to 0.08 MB, at most 0.63 MB, of 1.3 MB. A solve needs 0.4 MB more for it, once W5e reads the rivers |
-| Time | 4 to 27 ms a region, beside its ground |
+| Every river reaches a sea or a lake | All but 4 and 1 a body, 7 to 77 m wide where they end: there two solves disagree, and the water goes on elsewhere |
+| Discharge adds up at each junction | Inside a region to seven digits, as solves hold it. In the mixed rows it is a mean, and at 96 to 348 of 425,000 to 615,000 confluences less goes on than comes, on half of them by under 2% |
+| Equal across a region's edge | 90,134 reaches within two rows of an edge, asked from both sides: all equal to the bit |
+| The level never rises | It rises on 14 to 54 of 572,000 to 866,000 reaches a body, by up to 165 m: small lakes at an edge whose level two solves don't agree on |
+| Sizes | Half of the regions under 0.05 to 0.09 MB, at most 0.81 MB, of 1.3 MB. A solve needs 0.4 MB more for it, once W5e reads the rivers |
+| Time | Half of the regions 5 to 12 ms, nine in ten under 8 to 22 ms, single ones 44 ms, with eight at once |
 
 - **653,000 to 1,002,000 cells of rivers a body,** in 228,000 to 387,000 rivers, most of them one or two cells long.
 - **1,667 and 874 small lakes** of four cells and more, on 22,000 and 10,000 cells.
 - **Winding** in the middle: 1.20 to 1.22 for rivers of 10 to 30 m, 1.24 for those of 30 to 90 m, which lie on steeper ground than large ones. For these there are no numbers of Earth's to hold them to.
-- **With 5 m of rain** (Seed 1) a body has 2.1 million cells of rivers from 10 m width. A region then takes at most 0.69 MB and 33 ms, and 100,628 reaches at edges are equal, none different.
+- **With 5 m of rain** (Seed 1) a body has 2.1 million cells of rivers from 10 m width. A region then took at most 33 ms, and 100,628 reaches at edges are equal, none different.
 
 ### What the first tries got wrong
 

@@ -304,7 +304,7 @@ internal sealed class RegionRivers
             _held[cell] = _waters.Held.At(number, ground, out var level);
             if (_held[cell] != Water.None)
             {
-                // The curve may stand a little higher, beside a lake.
+                // The curve may stand higher, where water ahead is held up.
                 _level[cell] = _held[cell] == Water.River && _waters.NodeIn(number) is >= 0 and var node ? _waters.Rivers.LevelOf(node) : level;
                 return;
             }
@@ -330,6 +330,7 @@ internal sealed class RegionRivers
             if (way >> 4 is > 0 and var first)
             {
                 var id = own.Grid.BodyCell(first - 1);
+
                 // As the solve of the region it belongs to has it, or as the cell's own if that one has no such hollow. Until the first is there
                 // nobody can say.
                 var region = _cut.RegionOf(id);
@@ -343,8 +344,8 @@ internal sealed class RegionRivers
                 region = isHome ? region : _cut.RegionOf(number);
                 if (!_hollows.TryGetValue((id, region), out var hollow))
                 {
-                    var (level, cells, deep) = isHome ? home.HollowAt(home.Grid.IndexOfBody(id)) : own.HollowAt(first - 1);
-                    hollow = (new RegionLake(id, level, cells), cells >= LeastLake && deep >= ShallowestLake * _scale);
+                    var (surface, cells, deep) = isHome ? home.HollowAt(home.Grid.IndexOfBody(id)) : own.HollowAt(first - 1);
+                    hollow = (new RegionLake(id, surface, cells), cells >= LeastLake && deep >= ShallowestLake * _scale);
                     _hollows.Add((id, region), hollow);
                 }
 
