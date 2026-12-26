@@ -22,8 +22,9 @@ Exact ground is what a generated body may be stood on, built on and saved with. 
 
 A solve that fails must not leave somebody waiting for ever, and must not make two machines disagree.
 
-- **A later stage fails or gives a height that isn't finite:** that whole solve is `region-height`'s plain ground, and the log says so once. The failure follows from the inputs, so every machine replaces the same ones.
-- **`region-height` itself fails:** the Nodes that need that solve are `Failed`. Nobody waits for them; the others are not touched.
+- **A later stage fails or gives a height that isn't finite:** that whole solve is `region-height`'s plain ground, and the log says so once.
+- **That is the same on every machine only if the failure is.** A stage may read nothing but its inputs, so it fails for the same regions everywhere, and a stage that fails on one machine alone is a fault to fix, as a wrong height would be. Running out of memory is not such a failure: it is never answered with plain ground, only with `Failed`.
+- **`region-height` itself fails:** the Nodes that need that solve are `Failed`, and the log says why. Nobody waits for them; the others are not touched.
 
 ## Order, cache and memory
 
