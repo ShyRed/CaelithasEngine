@@ -32,7 +32,8 @@ internal sealed class BodyWaters
 
     /// <summary>Whether a large river, a lake or the sea is in a place's fine cell or in one beside it, so that on dry ground a shore is
     /// near. What would change the ground there has to stay away or let the water through.</summary>
-    /// <remarks>Some microseconds. It knows no smaller rivers and lakes: those are each Bake Region's.</remarks>
+    /// <remarks>Some microseconds. It knows no smaller rivers and lakes: those are each Bake Region's. A river the ground holds counts, even one
+    /// narrower than the Recipe's smallest.</remarks>
     /// <param name="direction">A unit direction.</param>
     /// <returns>The first of river, lake and sea that is there, <see cref="Water.None"/> where all is land.</returns>
     public Water Near(double3 direction)

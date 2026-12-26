@@ -33,7 +33,7 @@ Other factors on Seed 47: up to 2 times 25%, 2.5 times 21%, 3 times 18%, 4 times
 | Every river reaches a sea or a lake | All but 0 to 3 of some 3,000 to 4,700 a body, which end on dry ground where noise leaves the next cell none |
 | Discharge adds up at each junction | In whole units, and where a river leaves a coarse cell it carries what the coarse map says, to the unit (test). The exception: 29 to 49 steps a body run into a river that isn't their own |
 | Widths and bends lie in the Reference Set's range | Yes, [below](#winding) |
-| Each tier stays within the sizes | 1.0 to 1.4 MB a body, @WET@ MB with 5 m of rain, of 5 MB |
+| Each tier stays within the sizes | 1.1 to 1.5 MB a body, of 5 MB. With 5 m of rain 5.2 MB, a little over |
 | The level never rises | At any place of any reach (test) |
 
 ### Winding
@@ -54,8 +54,8 @@ By slope, rivers of 90 to 300 m: up to 10 cm/km 1.59 (Earth 1.51), 10 to 50 1.38
 
 | | |
 | --- | --- |
-| Once a body, after its waters are laid out | 7 to 10 ms on one thread, in the last of the pieces that lay the waters out |
-| With 5 m of rain | 21 ms |
+| Once a body, after its waters are laid out | 6 to 22 ms on one thread, in the last of the pieces that lay the waters out |
+| With 5 m of rain | 21 to 23 ms |
 | A reach and one place on it | some 450 ns |
 
 ### What the first tries got wrong
@@ -70,9 +70,12 @@ By slope, rivers of 90 to 300 m: up to 10 cm/km 1.59 (Earth 1.51), 10 to 50 1.38
 
 ### Limits
 
-- **Beside a lake that stands higher than its banks** the river is raised to the lake's level: 15 to 216 of some 60,000 nodes a body, by up to 23 to 400 m. The water stands above the ground there, until W5g gives lakes their shores or W5e the river its banks.
+- **Beside a lake that stands higher than its banks** the river is raised to the lake's level: 15 to 216 of some 50,000 to 69,000 nodes a body, by up to 23 to 400 m. The water stands above the ground there, until W5g gives lakes their shores or W5e the river its banks.
 - **Hairpins:** where a river turns back over the cell beside it, at most one or two places a body, its curve has a sharp tip.
-- **No river has arms,** and rivers over 1.2 km have no bends of their own.
+- **Waterfalls** are 7 to 30 reaches a body, those that fall by 400 m and more.
+- **No river has arms,** and over some 0.8 to 1.6 km of width bends of their own fade out.
+- **A river can stand higher than the lake it leaves:** of 57 to 86 sources in lakes a body, 1 to 7 by over 10 m, at most by 127 m, where the ground below may not be cut deep enough.
+- **Memory:** nothing raises the smallest river when a body has too many: with the most rain a Recipe allows, 15 m a year, they take 10.4 MB and 47 ms.
 - **Under 90 m there are no numbers.** Such rivers wind as those of 90 to 150 m.
 
 ## For later slices

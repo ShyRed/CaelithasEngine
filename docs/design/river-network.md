@@ -4,7 +4,7 @@ Status: the large rivers built (W5d, [results](../plans/worlds-results-rivers.md
 
 Rivers as curves, with their water, width, depth and level (`RiverNetwork`, `RiverReach`, `BodyWaters`). Nothing is drawn and no ground is carved by it: that is `RiverField`'s, below.
 
-Its shapes are fitted to [591,000 bends of real rivers](../research/river-shapes.md).
+Its shapes are fitted to [591,000 half bends of real rivers](../research/river-shapes.md).
 
 **Built: a body's large rivers,** once for the body, from [the waters every region holds](planet-drainage.md#waters-every-region-holds). The smaller ones of each region come next.
 
@@ -19,12 +19,12 @@ Its shapes are fitted to [591,000 bends of real rivers](../research/river-shapes
 | **A cubic B-spline over the nodes,** each up to a fifth of a cell beside its cell's middle | Hides the grid. Moved farther, rivers would cut through more hills |
 | **Bends aren't stored.** Between two nodes a river makes a whole number of them, some 12 widths long, each half with a size and length of its own by a hash; they lean, and strong ones close into loops | A reach needs only its own few numbers, so any Node gets the same bits, and a river of 10 m has 90 bends between two nodes |
 | **How much a river winds changes slowly over the body,** by noise, and less on steep ground and in wide rivers | Real rivers have straight and winding parts tens of kilometres long |
-| A river too wide for a bend in one cell, from some 1.2 km on, winds only by its course | Such rivers wind 1.04 times on Earth |
-| **The smallest river is a Recipe value** (`BodyRecipe.SmallestRiver`, 10 m); it enters the key only when it is set | A body with a radius of some 30 km has next to none as wide as that, and an empty network is right where there is none. A game may ask for narrower ones, or for none |
+| **A river too wide for a bend in one cell winds only by its course:** on Earth bends fade out from 0.8 to 1.6 km of width | Such rivers wind 1.04 times there. The limit is in cells, 12.5 widths against one: on a body with a radius of 30 km it lies at 4 to 7 m, so there no river of the default width has bends of its own |
+| **The smallest river is a Recipe value** (`BodyRecipe.SmallestRiver`, 10 m). No map or solve depends on it, so none is made anew for it | A body with a radius of some 30 km has next to none as wide as that, and an empty network is right where there is none. A game may ask for narrower ones, or for none |
 
-**For what is put on the ground later,** such as Stamps: `BodyWaters.Near` says in some microseconds whether a held river, a lake or a shore is at a place or in a cell beside it.
+**For what is put on the ground later,** such as Stamps: `BodyWaters.Near` says in some microseconds whether a held river, however narrow, a lake or a shore is at a place or in a cell beside it.
 
-**Waterfalls** are reaches that fall by 400 m and more on ground of Earth's heights, about one in a hundred (`RiverReach.IsWaterfall`, with `Fall`). They stand where hard rock or a steep coast left a step. W6c draws them, and says where in the reach the water falls.
+**Waterfalls** are reaches that fall by 400 m and more on ground of Earth's heights, 7 to 30 of some 55,000 a body (`RiverReach.IsWaterfall`, with `Fall`). They stand where hard rock or a steep coast left a step. W6c draws them, and says where in the reach the water falls.
 
 **Deltas and rivers with many arms** are deferred.
 

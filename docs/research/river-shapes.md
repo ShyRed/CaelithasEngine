@@ -75,7 +75,7 @@ Width over `√Q`, in metres and m³/s, 10 / **50** / 90% under [E]: 1,000 to 3,
 | 200 | 102 m | 1.3 m, 1.5 m/s | 2.2 m, 0.9 m/s |
 | 2,000 | 322 m | 2.6 m, 2.4 m/s | 5.6 m, 1.1 m/s |
 | 20,000 | 1,020 m | 5.3 m, 3.7 m/s | 14 m, 1.4 m/s |
-| 172,000 | 2,990 m | 10 m, 5.7 m/s | 33 m, 1.7 m/s |
+| 172,000 | 2,990 m | 10 m, 5.7 m/s | 34 m, 1.7 m/s |
 
 The last row is the Amazon at Óbidos: it is typically 40 to 50 m deep there, in a narrows 2.3 km wide [B], which gives about 1.7 m/s [C]. Leopold and Maddock 1953 found exponents of 0.5 for width, 0.4 for depth and 0.1 for speed downstream, which add up to one as they must [B].
 

@@ -71,14 +71,16 @@ public sealed class RiverNetworkTests
         Assert.Equal(0, rivers(100_000).Rivers.Nodes);
     }
 
+    // Earth's rivers of 90 to 300 m wind 1.3 to 1.4 times in the middle and those over a kilometre 1.04 times.
     [Fact]
-    public void Reaches_MeetWithoutAGapOrACorner_AndHaveThePinnedBits()
+    public void Reaches_MeetWithoutAGapOrACorner_WindAsOnEarth_AndHaveThePinnedBits()
     {
         var lay = Lay(new BodyRecipe { Seed = 1 }).Body;
         var (rivers, again) = (lay(10).Rivers, lay(10).Rivers);
         using var hash = new GoldenHash();
         Span<double> bits = stackalloc double[4];
-        var joints = 0;
+        var (joints, jumps) = (0, 0);
+        var (narrow, wide) = (new Way(), new Way());
         for (var node = rivers.Nodes - 1; node >= 0; node--)
         {
             if (rivers.DownOf(node) is not (>= 0 and var down))
@@ -97,6 +99,15 @@ public sealed class RiverNetworkTests
                 hash.Add<double>(bits);
             }
 
+            if (reach.At(0.5).Width is > 90 and < 300 && node % 8 == 0)
+            {
+                narrow.Add(reach);
+            }
+            else if (reach.At(0.5).Width > 1_000)
+            {
+                wide.Add(reach);
+            }
+
             if (rivers.DownOf(down) < 0)
             {
                 continue;
@@ -109,13 +120,40 @@ public sealed class RiverNetworkTests
             if (down == node - 1)
             {
                 var (before, after) = (end.Direction - reach.At(1 - 1e-6).Direction, next.At(1e-6).Direction - start.Direction);
+                // Only what joins there comes in at once, and at the few places where a river isn't its own.
+                var brought = Enumerable.Range(0, rivers.Rivers.Length).Where(k => rivers.Rivers[k].Joins == down && rivers.Rivers[k].Adds).Sum(k => rivers.DischargeOf(rivers.Rivers[k].First));
+                jumps += Math.Abs(end.Discharge + brought - start.Discharge) > 1e-6 * start.Discharge ? 1 : 0;
                 Assert.True((before - after).Length() < 0.01 * before.Length(), $"A corner below node {node}: {before} and then {after}.");
                 joints++;
             }
         }
 
-        Assert.True(joints > 500);
-        Assert.Equal("", hash.ToString());
+        Assert.True(joints > 500 && jumps <= 0.002 * joints, $"At {jumps} of {joints} nodes more or less water goes on than came.");
+        Assert.InRange(narrow.Winding, 1.2, 1.7);
+        Assert.InRange(wide.Winding, 1, 1.1);
+        Assert.Equal("8e85ed30b93e7d70fa9384d99a702fa9", hash.ToString());
+    }
+
+    // How long rivers are over the straight way of their reaches.
+    private sealed class Way
+    {
+        private double _length;
+        private double _straight;
+
+        public double Winding => _length / _straight;
+
+        public void Add(RiverReach reach)
+        {
+            var (start, steps) = (reach.At(0).Direction, 16 * reach.Bends);
+            var last = start;
+            for (var step = 1; step <= steps; step++)
+            {
+                var next = reach.At((double)step / steps).Direction;
+                (_length, last) = (_length + (next - last).Length(), next);
+            }
+
+            _straight += (last - start).Length();
+        }
     }
 
     // The body's waters, and its rivers from some width up.

@@ -25,7 +25,7 @@ internal sealed class RiverShape
     private const double NearShare = 1.8;
     private const double OwnShare = 1.4;
 
-    // Metres on ground of Earth's heights by which a reach falls that has a waterfall: one in a hundred does.
+    // Metres on ground of Earth's heights by which a reach falls that has a waterfall.
     private const double Falls = 400;
 
     private readonly NoiseKey _broad;
@@ -137,7 +137,7 @@ internal readonly struct RiverReach
         (_shape, _seed, _a, _b, _c, _d) = (shape, seed, a, b, c, d);
         (_level, _discharge, _swing) = (level, discharge, swing);
         var width = RiverShape.WidthOf((discharge.From + discharge.To) / 2);
-        var length = RiverShape.BendWidths * DetMath.Exp(BendSpread * ((2 * seed.At(1).ToUnitDouble()) - 1)) * Math.Max(width, 1e-3);
+        var length = RiverShape.BendWidths * DetMath.Exp(BendSpread * ((2 * seed.At(3).ToUnitDouble()) - 1)) * Math.Max(width, 1e-3);
         Bends = Math.Max(1, (int)Math.Round((d - a).Length() * shape.Radius / length));
     }
 

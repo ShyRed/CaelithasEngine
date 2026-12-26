@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Procedural.Climate;
@@ -94,8 +95,9 @@ internal sealed class RiverNetwork
             {
                 var cell = cells[at];
                 nodeOf[at] = count;
-                Add(cell.Cell, cell.Water, Math.Max(0, cell.Water - brought[at]), cell.Level);
-                if (main[at] < 0 && cell.Source >= 0)
+                var isFromLake = main[at] < 0 && cell.Source >= 0;
+                Add(cell.Cell, cell.Water, isFromLake ? 0 : Math.Max(0, cell.Water - brought[at]), cell.Level);
+                if (isFromLake)
                 {
                     Add(cell.Source, cell.Water, 0, cell.SourceLevel);
                 }
@@ -121,7 +123,7 @@ internal sealed class RiverNetwork
     public int Nodes => _cells.Length;
 
     /// <summary>What it keeps in memory.</summary>
-    public long Bytes => (_cells.Length * (long)((2 * sizeof(int)) + sizeof(long) + sizeof(float))) + (_rivers.Length * 16L);
+    public long Bytes => (_cells.Length * (long)((2 * sizeof(int)) + sizeof(long) + sizeof(float))) + (_rivers.Length * (long)Unsafe.SizeOf<River>());
 
     /// <summary>The fine cell a node stands in, by its number on the body.</summary>
     public int CellOf(int node) => _cells[node];
