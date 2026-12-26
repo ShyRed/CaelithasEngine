@@ -17,7 +17,7 @@ What follows:
 
 ## What a player waits for
 
-Three different waits, so three numbers. All on a laptop RTX 3070 (115 W) machine with **the threads play has** (10 Generation threads on 16 logical cores, 2 of them kept for Surface Chunks, [app-host.md](app-host.md)), the forest running, and an empty cache. The coarse map's 5 s are measured, on 4 threads and without the stages still to come: 3.10 s at worst while the rest of the pool is idle ([W0a](../plans/worlds-results-bake.md)). A landing's erosion takes 1.87 s at worst beside a busy pool ([W0b](../plans/worlds-results-regions.md#what-a-landing-needs)). The rest are proposals [A].
+Three different waits, so three numbers. All on a laptop RTX 3070 (115 W) machine with **the threads play has** (10 Generation threads on 16 logical cores, 2 of them kept for Surface Chunks, [app-host.md](app-host.md)), the forest running, and an empty cache. The coarse map's 5 s are measured, on 4 threads and without the stages still to come: 3.10 s at worst while the rest of the pool is idle ([W0a](../plans/worlds-results-bake.md)). A landing's erosion takes under 0.9 s even at a corner and on one thread [calc], and once a body 0.25 to 0.37 s, on the main machine ([W5c](../plans/worlds-results-region-erosion.md#against-the-brief)). The rest are proposals [A].
 
 | Wait | From | Bar | From the cache |
 | --- | --- | --- | --- |
@@ -63,7 +63,7 @@ Measured by W0b ([results](../plans/worlds-results-regions.md)).
 3. **Large rivers** follow the coarse map's course, cut into the region before it is solved. Rivers of 100 to 300 m still change their flow, and so their width, at an edge. The River Network should take the coarse map's flow there and pass over to its own within the 16 rows ([#385](https://github.com/ShyRed/CaelithasEngine/issues/385)).
 4. **No mixtures of tiers.** Each tier is an immutable Surface with its own `Bounds`, Level Error and `Estimate`. A Node is exact when all solves that share in it are done, otherwise coarse. A Node larger than a region is always coarse. So what a Node holds never depends on what else was visited. What is *drawn* meanwhile is a mixture, on purpose, and for looking only ([exact-ground.md](exact-ground.md#what-is-drawn-meanwhile)).
 
-**What a player would see of it.** The mean of two valley floors can close a valley. That leaves a dry basin 10 to 30 km across with slopes of about a degree [calc], on at most 0.18% of the mixed ground. Dry, it looks like any plain; but water would stand in it, so the River Network drains it or makes it a lake ([#387](https://github.com/ShyRed/CaelithasEngine/issues/387)).
+**Mixing leaves no hollows.** The mean of two valley floors could close a valley. With [streams that cut no deeper than large rivers](planet-drainage.md#erosion-of-a-region) two solves agree so well that no such basin is left ([W5c](../plans/worlds-results-region-erosion.md#slopes-and-peaks)).
 
 **If regions fail** (visible edges, or too slow), the order of fallbacks keeps runtime generation in each case:
 
@@ -74,7 +74,7 @@ Measured by W0b ([results](../plans/worlds-results-regions.md)).
 
 Coarse ground is for looking at. Nobody stands on it, collides with it or saves it, so [ADR 0031](../adr/0031-nothing-waits-for-a-whole-set.md)'s rule holds: only Gameplay Output may be waited for, and the Frame never waits. The Nodes of a region change together, with a fade. A region is requested early enough that the change happens while its difference is still small on screen.
 
-**How early to ask.** The two grounds differ by up to 204 to 431 m for 95% of the cells, which is 2 pixels from about 135 km away at worst [calc]. So a landing's regions are asked for from orbit, before the descent. In low orbit a body turns 13 km under the player in the 1.87 s a corner needs [calc]. Peaks in deserts differ by kilometres and would be seen to change from any orbit; W5c mends them ([#386](https://github.com/ShyRed/CaelithasEngine/issues/386)).
+**How early to ask.** The two grounds differ by up to 174 to 210 m for 90% of the cells and 373 m for 99% ([W5c](../plans/worlds-results-region-erosion.md)), which is 2 pixels from about 120 km away [calc]. So a landing's regions are asked for from orbit, before the descent. In low orbit a body turns some 9 km under the player in the 1.3 s a corner needs with that [calc].
 
 ### Finished ground beside a region that isn't ready
 
@@ -104,7 +104,7 @@ Estimates [calc], from about 20 bytes a cell and 122 bytes a river segment ([ero
 | Family | In the Worlds phase |
 | --- | --- |
 | **Earthlike:** rocky, 0.5 to 2 Earth masses, with an Atmosphere; temperate, ocean, dry and frozen | Covered: every Seed generates within the bars, and the look is approved on samples of each |
-| **Other rocky bodies:** airless, heavier or lighter, without liquid (`BodyReport.Family` names what a Recipe gives) | Always generate valid, walkable ground: noise relief, bare rock, no rivers. No approval of the look; craters come with their own Reference Set |
+| **Other rocky bodies:** airless, heavier or lighter, without liquid (`BodyReport.Family` names what a Recipe gives) | Always generate valid, walkable ground: noise relief, bare rock, no rivers. No approval of the look until craters come (W3c, W3d, [body-landforms.md](body-landforms.md)) |
 | **Tidally locked, very slow or very tilted** | Generate as asked; where the Climate's model no longer holds, the report says so ([ADR 0023](../adr/0023-physics-derives-defaults-overrides-win.md)) |
 | **Gas giants, methane and lava worlds** | Not covered |
 

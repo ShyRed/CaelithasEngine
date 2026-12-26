@@ -26,7 +26,7 @@ Checked on 2026-12-23:
 
 ## Exit criterion
 
-Four parts, all on a laptop RTX 3070 (115 W). None uses a cooked body.
+Five parts, all on a laptop RTX 3070 (115 W). None uses a cooked body.
 
 ### 1. A world nobody picked, made during play
 
@@ -59,9 +59,13 @@ One river of the home body, the **exit river**, picked by W5f:
 - **GPU cost** at p95: a walk along the river stays within the World share of 11.5 ms without its water passes, or N11's accepted number if that is higher. The water passes cost at most 1.0 ms [A], from the part of the Frame the [budget](../research/visual-foundation-budget.md) keeps for M4 to M7.
 - **Start-up,** NativeAOT build: with the home body in the Asset Cache, the bars of [progressive-content.md](../design/progressive-content.md#how-it-is-measured) hold. On the very first start its Bake begins in the menu; if Play is pressed at once, ground to stand on is there within 15 s [A], and the forest's bars count from then.
 
+### 5. Every building block can be seen
+
+Each [kind of Landform](../design/body-landforms.md) this phase builds is a row in `BodyScreen` and stands on an example body the player can pick: at least a **volcanic world** and a **cratered moon**. A body that asks for none has the same hashes as before the kind existed.
+
 ## Scope
 
-In: the Bake in tiers, made at runtime, paused, cancelled, cached and evicted; plates, Climate, drainage, River Network, lakes, Biomes; Stamps if time allows; the liquid layer; opaque water; ground, Scatter and grass by Biome; bodies added, changed and removed during play, in code or in `BodyScreen`; the sample's home on new ground; cooking a body, last and optional. Which bodies: [planet-runtime.md](../design/planet-runtime.md#which-bodies).
+In: the Bake in tiers, made at runtime, paused, cancelled, cached and evicted; plates, Climate, drainage, River Network, lakes, Biomes; volcanoes, old ranges and craters as [optional building blocks](../design/body-landforms.md); the liquid layer; opaque water; ground, Scatter and grass by Biome; bodies added, changed and removed during play, in code or in `BodyScreen`; the sample's home on new ground; cooking a body, last and optional. Which bodies: [planet-runtime.md](../design/planet-runtime.md#which-bodies).
 
 **Not in this phase:**
 
@@ -71,9 +75,9 @@ In: the Bake in tiers, made at runtime, paused, cancelled, cached and evicted; p
 | See-through water, underwater, reflections beyond the sky's, waves boats feel | M4 | They need the transparent pass, or something that floats |
 | Collision from the Surface, walkable ice, friction per Surface Class, storm statistics | M4 | Their first readers come there |
 | Landform queries, footstep sounds, Bake Debug Views | M6 to M8 | Same |
-| Craters and other alien looks, gas and lava worlds | Later | Each needs a Reference Set |
+| Dunes, canyons, ice caps and other Landforms; gas and lava worlds | [After the phase](../design/body-landforms.md#the-kinds) | Each needs a Reference Set |
 | Painted masks, river courses drawn by hand, the full Recipe editor | M8 | They need the Editor. `BodyScreen` [stops before that](../design/body-recipes.md#in-the-game-bodyscreen) |
-| Deltas, glacial valleys, currents, tides, new species per Biome | Later | Deferred in the design |
+| Currents, tides, new species per Biome | Later | Deferred in the design |
 
 ## Budgets
 
@@ -111,9 +115,9 @@ One slice is one session and one pull request, run by the loop of [nature-founda
 | W4b | Climate: wind and rain (**done**, [results](worlds-results-rain.md)) | Procedural | 3 | W3a, W4a | B | – |
 | W5a | Drainage: routing and lakes (**done**, [results](worlds-results-drainage.md)) | Procedural | 4 | W2b | B | – |
 | W5b | Erosion of the whole body, coarse (**done**, [results](worlds-results-erosion.md)) | Procedural | 4 | W1c, W2c, W3a, W4b, W5a | B, C | Ref, OK |
-| W5c | Erosion of a region, fine | Procedural | 4 | W2f, W5b | B, C | OK |
-| W3b | Stamps. Built here or not at all | Procedural | 4 | W3a, W5c | B | Ref |
-| W5d | The River Network | Procedural | 4 | W5c, after W3b if built | B | Ref |
+| W5c | Erosion of a region, fine (**done**, [results](worlds-results-region-erosion.md)) | Procedural | 4 | W2f, W5b | B, C | OK |
+| W5d | The River Network | Procedural | 4 | W5c | B | Ref |
+| W3b | Stamps: volcanoes, island chains, old ranges | Procedural, UI, sample | 4 | W2f, W5d | B | Ref, OK |
 | W5e | `RiverField`: rivers carve the ground | Procedural | 4 | W2h, W5d | B, C | – |
 | W5f | Places: the exit river, and a landing place on any body | Procedural, sample | 3 | W2f, W5d | C | OK |
 | W5g | Lakes and endorheic basins in the liquid layer | Procedural | 3 | W5e, W5f | B | – |
@@ -121,6 +125,8 @@ One slice is one session and one pull request, run by the loop of [nature-founda
 | W6b | Rivers from orbit | Rendering | 3 | W1c, W6a | C | OK |
 | W7a | Biomes and Surface Classes | Universe, Procedural | 3 | W5c | B | – |
 | W7b | Ground layers by Surface Class | Rendering, Procedural | 3 | W7a | M | – |
+| W3c | Craters | Procedural, UI, sample | 4 | W3b, W7b | B | Ref, OK |
+| W3d | The look of airless ground | Rendering, Procedural | 3 | W3c | M | Ref, OK |
 | W7c | The ground of each Biome | Rendering, Procedural | 4 | W1c, W7b | M | Ref, OK |
 | W6c | Ice, then waterfalls, drawn | Rendering | 3 | W6a, W7c | C | Ref, OK |
 | W7d | Scatter and grass by Biome | Procedural, sample | 4 | W5f, W7c | M | OK |
@@ -129,11 +135,11 @@ One slice is one session and one pull request, run by the loop of [nature-founda
 | W8c | Optional: cook a body into a Pack | Cook, Core | 3 | W8b | M | – |
 | W9 | The exit run | Docs, sample | 3 | all but W8c | M | OK |
 
-36 slices, about 123 nominal days; without the two that may be left out (W3b, W8c), 34 and about 116 [calc]. The Nature foundation's table has about 110.
+38 slices, about 130 nominal days; without W8c, which may be left out, 37 and about 127 [calc]. The Nature foundation's table has about 110.
 
 All generation is headless. No slice adds a package.
 
 ## Where the rest is
 
-- Briefs, first half: [spikes and sea](worlds-sessions-base.md) (W0, W1), [runtime](worlds-sessions-runtime.md) (W2), [the Bake's stages](worlds-sessions-bake.md) (W3 to W5c). Second half, one paragraph each: [W5d to W7d](worlds-slices-later.md) and [W8 and W9](worlds-slices-end.md).
+- Briefs, first half: [spikes and sea](worlds-sessions-base.md) (W0, W1), [runtime](worlds-sessions-runtime.md) (W2), [the Bake's stages](worlds-sessions-bake.md) (W3 to W5c). Second half, one paragraph each: [W5d to W7d, W3c and W3d](worlds-slices-later.md) and [W8 and W9](worlds-slices-end.md).
 - Order, laptop queue, decisions, issues: [worlds-order.md](worlds-order.md). Risks and the descope order: [worlds-risks.md](worlds-risks.md).

@@ -81,11 +81,11 @@ Order: height, Climate from the uneroded height, erosion, Biomes ([planet-climat
 
 ## W3b. Stamps
 
-Its place is between W5c and W5d. Large Stamps change the height before Climate and erosion, so every river, rain map and Biome moves with them. Once W5d and W5f have placed rivers, that would void approvals, so the slice is built here or dropped for the phase.
+The first [Landforms as building blocks](../design/body-landforms.md), after W5d. Large Stamps change the height before Climate and erosion, so every river, rain map and Biome of a body that asks for them moves. A body that asks for none keeps every bit, the home among them, so no approval is void and the slice can move in the order.
 
 - **Goal:** hotspot chains and old orogens in the Bake, and one small kind, a volcanic cone, placed per Node, to prove the path the Moon's craters will need.
-- **Scope:** placement from a hash of kind and grid cell; operators in (age, id) order, each with its `Bounds` rule; a Recipe can pin a Landform by name and place. Large Stamps go into the shape tier and the coarse map, so a region sees them through the coarse map alone. Docs: `planet-bake.md`.
+- **Scope:** placement from a hash of kind and grid cell; operators in (age, id) order, each with its `Bounds` rule; a Recipe says how much there is of each kind, none unless asked, and can pin a Landform by name and place; how a random world asks for them; where small Stamps may not lie (held rivers, lakes, shores); a row per kind in `BodyScreen` and a volcanic example body in the sample. Large Stamps go into the shape tier and the coarse map, so a region sees them through the coarse map alone. Docs: `body-landforms.md`, `planet-bake.md`.
 - **Research first:** a Reference Set in numbers for the three kinds ([planet-landforms.md](../research/planet-landforms.md)).
-- **Done when:** a pin survives a new Bake; the cone is seen on the ground; `Bounds` for 5,000 Nodes, about one selection's worth, are timed with and without Stamps; W5b's and W5c's sheets are shown again, as their ground has moved.
+- **Done when:** a pin survives a new Bake; the cone is seen on the ground; `Bounds` for 5,000 Nodes, about one selection's worth, are timed with and without Stamps; every golden hash of bodies without Stamps is unchanged; the maintainer approves the volcanic world from orbit and on the ground.
 - **Tests:** shuffled Stamps give equal output; `Bounds` hold every sample with Stamps in it.
-- **Depends on:** W3a, W5c · **Laptop:** B · **Look:** Ref · **Days:** 4.
+- **Depends on:** W2f, W5d · **Laptop:** B · **Look:** Ref, OK · **Days:** 4.

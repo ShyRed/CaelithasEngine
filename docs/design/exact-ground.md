@@ -10,7 +10,7 @@ Exact ground is what a generated body may be stood on, built on and saved with. 
 
 ## How a region is made
 
-1. **A solve** runs the region's stages one after another, over the region and its margin. It reads the coarse map and nothing of its neighbours. The first stage, `region-height`, is coarse ground itself on the finer cells; until erosion (W5c) there is no other. **What the solve keeps is its change:** the last stage's height less the first's.
+1. **A solve** runs the region's stages one after another, over the region and its margin. It reads the coarse map and nothing of its neighbours. The first stage, `region-height`, is coarse ground itself on the finer cells; the second is [erosion](planet-drainage.md#erosion-of-a-region). What all solves of a body share, its held waters above all, is worked out once, by the first of them. **What the solve keeps is its change:** the last stage's height less the first's.
 2. **The changes are mixed** from the region's own solve and its neighbours' by fixed weights.
 3. **Exact ground is coarse ground with the mixed change on top.** So where the stages change nothing it is coarse ground to the bit, asks for no more Nodes, and its hills stay where they are.
 
@@ -30,7 +30,7 @@ A solve that fails must not leave somebody waiting for ever, and must not make t
 
 - **A later stage fails or gives a height that isn't finite:** that whole solve is `region-height`'s plain ground, and the log says so whenever that solve is made. Read back from the cache, it is silent.
 - **That is the same on every machine only if the failure is.** A stage may read nothing but its inputs, so it fails for the same regions everywhere, and a stage that fails on one machine alone is a fault to fix, as a wrong height would be. Running out of memory is not such a failure: it is never answered with plain ground, only with `Failed`, until the game forgets that ground and asks anew.
-- **`region-height` itself fails:** the Nodes that need that solve are `Failed`, and the log says why. Nobody waits for them; the others are not touched. The same holds when a coarse map can't be laid out or solves can't be mixed.
+- **`region-height` itself fails:** the Nodes that need that solve are `Failed`, and the log says why. Nobody waits for them; the others are not touched. The same holds when a coarse map can't be laid out or solves can't be mixed. If only what erosion shares can't be made, the whole body's ground is plain, and the log says so once.
 
 ## Asking in time
 

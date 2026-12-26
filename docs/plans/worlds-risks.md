@@ -26,7 +26,7 @@ Status: **proposed** · The top risks of the [Worlds phase](worlds.md). Each has
 When time or cost runs out, cut in this order. After every step, any Seed still becomes a world during play.
 
 1. **W8c, cooking.** Optional by principle, so it goes first.
-2. **W3b, Stamps.** Decided when W5c lands, not later.
+2. **Craters, then volcanoes** (W3d, W3c, W3b). They move behind W9 and are never dropped ([rule 4](../design/body-landforms.md#the-rules)).
 3. **Waterfalls** (part of W6c). The flags stay in the network. Ice stays: a frozen body needs it.
 4. **Riders in W7d,** such as #274's edge mantle.
 5. **Endorheic basins:** every lake fills to its spill (part of W5g).

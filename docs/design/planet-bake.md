@@ -75,7 +75,7 @@ Sizes per tier are in [planet-runtime.md](planet-runtime.md#many-bodies). Each s
 
 ## Landforms
 
-A **Landform** is a named feature, such as a crater, a volcano, an orogen or a canyon. Its **Stamp** is a profile with finite support and a known height range, combined into the height by its operator ([planet-landforms.md](../research/planet-landforms.md) section 8).
+A **Landform** is a named feature, such as a crater, a volcano, an orogen or a canyon. Which kinds there are and when each comes: [body-landforms.md](body-landforms.md). Its **Stamp** is a profile with finite support and a known height range, combined into the height by its operator ([planet-landforms.md](../research/planet-landforms.md) section 8).
 
 - **Tectonics (v1).** One break-up of a first continent in closed form, on plates of very different size ([planet-plates.md](planet-plates.md)), plus Stamps for hotspot chains and old orogens. `TectonicStyle` leaves room for stagnant lid, contraction and a simulation without changing callers.
 - **Placement.** Each kind places from `hash(seed, kind, grid cell)`: presence, centre, size and age. Every Node and the Bake apply the same rule, so no state is shared and the order of work cannot matter.
@@ -120,7 +120,7 @@ Bars [A] on a laptop RTX 3070 (115 W), with the threads play has ([what a player
 - **Erosion takes 30 rounds** on either map, each from its own ground, without a number of years ([how](planet-drainage.md#erosion)). Their rivers differ: large ones lie some 15 to 20 km apart.
 - **Levers when it gets too slow:** 20 rounds of erosion, coarser rain for tiny seas, then 128² a face. Cooking is not one.
 - **The whole body at 1024²** takes 25 s at 4 threads with 70% sea, so it can't replace the regions.
-- **A landing's erosion** takes 1.53 s in the middle of a region and 1.87 s at a corner, on 4 threads beside a busy synthetic load ([W0b](../plans/worlds-results-regions.md#what-a-landing-needs)).
+- **A landing's erosion** is that of one to four regions ([W5c](../plans/worlds-results-region-erosion.md#against-the-brief)).
 
 ## Authoring
 
