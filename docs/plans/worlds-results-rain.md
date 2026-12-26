@@ -4,6 +4,8 @@ What W4b of the [Worlds phase](worlds.md) built and measured. The design is in [
 
 **Revised on 2026-12-26,** between W5b and W5c, when our rain was set beside measured rain and the maintainer said yes to better rules. Numbers here are the revised rules'; "first" are those of W4b.
 
+**The maintainer on the before and after pictures of the revised rules, 2026-12-26:** "Yes, approved."
+
 ## Against the brief
 
 | Done when | Result |
