@@ -116,13 +116,19 @@ public sealed class RegionErosionTests
         Assert.True(seen.Ground.TryGetValue(0, out var solved), "The stage failed, so the game got plain ground.");
         Assert.Equal(alone, solved);
         using var hash = new GoldenHash();
-        Assert.Equal("ceb60ef81aaded023f6626742af4a54d", hash.Add<float>(alone).ToString());
+        Assert.Equal("c117880c2a93e3f026eac63e4f641155", hash.Add<float>(alone).ToString());
     }
 
     private static CoarseWear Wear(BodyRecipe recipe)
     {
         var map = SharedBodies.Bake(recipe);
-        return CoarseWear.Of(recipe, map, new MapShape(recipe, map))!;
+        var wear = CoarseWear.Of(recipe, map, new MapShape(recipe, map))!;
+        while (!wear.Lay(10))
+        {
+            // A game lays more at once and gets the same.
+        }
+
+        return wear;
     }
 
     private static (float[] Before, float[] After) Solve(BodyRecipe recipe, int region)

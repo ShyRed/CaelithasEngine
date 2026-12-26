@@ -21,7 +21,7 @@ internal sealed class CoarseWear
         Limits = HeightLimits.Of(body);
         _lapse = body.Nature.Lapse;
         var grid = map.Grid;
-        Waters = new HeldWaters(map, new FineGround(shape, BodyGrid.Whole(grid.Size * BakeRegions.Fineness)), Limits);
+        Waters = new HeldWaters(map, new FineGround(shape, BodyGrid.Whole(grid.Size * BakeRegions.Fineness)), Limits, recipe.Seed.Derive("river-ways"));
         var (height, goal) = (map.Layer<float>(HeightStage.Layer), map.Layer<float>(ErosionStage.Goal));
         var (hardness, runoff) = (map.Layer<byte>(ErosionStage.Hardness), map.Layer<float>(RainStage.Runoff));
         var (mean, cosine, sine) = (map.Layer<float>(ClimateStage.Temperature), map.Layer<float>(ClimateStage.Cosine), map.Layer<float>(ClimateStage.Sine));
@@ -69,7 +69,10 @@ internal sealed class CoarseWear
     /// <param name="ground">Metres above the sea there, by which it is colder.</param>
     public double ThawOf(double3 direction, double ground) => ErosionStage.ThawOf(_warmest.Sample(direction, out _) - (_lapse * Math.Max(0, ground)));
 
-    /// <summary>That of a body; null for a map made without erosion, rain or drainage.</summary>
+    /// <summary>Lays more of the rivers out, as <see cref="HeldWaters.Lay"/> does. No solve may read this before all are.</summary>
+    public bool Lay(int most) => Waters.Lay(most);
+
+    /// <summary>That of a body, its rivers still to be laid out; null for a map made without erosion, rain or drainage.</summary>
     public static CoarseWear? Of(in BodyRecipe recipe, BodyMap map, MapShape shape)
     {
         string[] needed = [ErosionStage.Goal, ErosionStage.Hardness, RainStage.Runoff, DrainageStage.Downstream, DrainageStage.Lake, ClimateStage.Temperature];
