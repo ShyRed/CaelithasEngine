@@ -5,6 +5,7 @@ using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Maths;
 using CaelithasEngine.Procedural.Bodies;
 using CaelithasEngine.Procedural.Climate;
+using CaelithasEngine.Universe.Systems;
 
 namespace CaelithasEngine.Preview.Generators;
 
@@ -20,6 +21,7 @@ internal sealed record BodyFile(
     int Width = 512,
     int Size = 256,
     double? Radius = null,
+    double? Relief = null,
     double? OceanShare = null,
     bool NoPlates = false,
     int? Plates = null,
@@ -101,7 +103,7 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
     // The Bake is Gameplay Output: its picture must match exactly.
     public override bool ExactPictures => true;
 
-    public override string Summary => """a generated body's map: {"layer": "height" | "plate" | "uplift" | "water" | "temperature" | "season" | "rain" | "runoff" | "hardness", "width": 512, "size": 64 | 256, "oceanShare": 0.7, "plates": 24, "drift": 0.8, ...} (any number of a BodyRecipe and its Tectonics; "noPlates": true for noise alone; "world": "temperate" | "desert" | "ocean" | "frozen" to start from; "light", "tilt", "eccentricity", "midsummer", "day", "year" for an orbit)""";
+    public override string Summary => """a generated body's map: {"layer": "height" | "plate" | "uplift" | "water" | "temperature" | "season" | "rain" | "runoff" | "hardness", "width": 512, "size": 64 | 256, "relief": 1, "oceanShare": 0.7, "plates": 24, "drift": 0.8, ...} (any number of a BodyRecipe and its Tectonics; "noPlates": true for noise alone; "world": "temperate" | "desert" | "ocean" | "frozen" | "rocky" to start from; "light", "tilt", "eccentricity", "midsummer", "day", "year" for an orbit)""";
 
     protected override JsonTypeInfo<BodyFile> FileType => File;
 
@@ -122,15 +124,20 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
             throw new RecipeException($"A body map shows the layer 'height', 'plate', 'uplift', 'water', 'temperature', 'season', 'rain', 'runoff' or 'hardness', not '{file.Layer}'.");
         }
 
-        if (file.World is not (null or "temperate" or "desert" or "ocean" or "frozen"))
+        if (file.World is not (null or "temperate" or "desert" or "ocean" or "frozen" or "rocky"))
         {
-            throw new RecipeException($"A body's world is 'temperate', 'desert', 'ocean' or 'frozen', not '{file.World}'.");
+            throw new RecipeException($"A body's world is 'temperate', 'desert', 'ocean', 'frozen' or 'rocky', not '{file.World}'.");
         }
 
         var recipe = new Recipe(file);
         try
         {
-            recipe.For(0).ThrowIfOutOfRange(nameof(file));
+            // The Bake would take the nearest value; in a file one outside its range is most likely a mistake.
+            var report = recipe.For(0).Check();
+            if (report.Checks[(int)BodyConstraint.InRange].Outcome != CheckOutcome.Held)
+            {
+                throw new RecipeException($"A value lies outside its range. The nearest body is {report.Made}.");
+            }
         }
         catch (ArgumentOutOfRangeException exception)
         {
@@ -198,6 +205,7 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
                 "temperate" => BodyRecipe.Temperate,
                 "desert" => BodyRecipe.Desert,
                 "ocean" => BodyRecipe.Ocean,
+                "rocky" => BodyRecipe.Rocky,
                 "frozen" => BodyRecipe.Frozen,
                 _ => new BodyRecipe(),
             } with { Seed = Seed.From(seed) };
@@ -208,6 +216,7 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
             return recipe with
             {
                 Radius = file.Radius ?? recipe.Radius,
+                Relief = file.Relief ?? recipe.Relief,
                 OceanShare = file.OceanShare ?? recipe.OceanShare,
                 Mass = file.Mass,
                 Pressure = file.Pressure ?? recipe.Pressure,

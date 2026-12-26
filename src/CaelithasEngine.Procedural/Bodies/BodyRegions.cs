@@ -76,7 +76,7 @@ public sealed partial class BodyRegions : IDisposable
         // threads kept for ground. Laying out a body's noise and a step of its drawn ground take some tens and may not.
         Short = pool.AddLane(GenerationBand.Ground);
         Layouts = pool.AddLane(GenerationBand.Bodies);
-        Solves = _scheduler.Add(new RegionSolveGenerator(logger), new Sink(), BodyMap.Codec);
+        Solves = _scheduler.Add(new RegionSolveGenerator(logger), new Sink(this), BodyMap.Codec);
     }
 
     /// <summary>Whether the ground is drawn here, not only stood on: then <see cref="BodyGround.Drawn"/> and
@@ -124,6 +124,10 @@ public sealed partial class BodyRegions : IDisposable
             : throw new ArgumentException("This body has no coarse map yet, from which its exact ground is made: wait until BodyBake.Coarse is there.", nameof(bake));
     }
 
+    /// <summary>A ground of its own for a body, whatever others there are like it: steps, wants and forgetting are each
+    /// body's. What two bodies need alike is solved once.</summary>
+    internal BodyGround New(BodyBake bake) => New(bake.Recipe, bake.Coarse!, bake.Steps[^1].Key);
+
     internal BodyGround Of(in BodyRecipe recipe, BodyMap coarse, UInt128 key)
     {
         foreach (var known in _grounds)
@@ -134,6 +138,11 @@ public sealed partial class BodyRegions : IDisposable
             }
         }
 
+        return New(recipe, coarse, key);
+    }
+
+    private BodyGround New(in BodyRecipe recipe, BodyMap coarse, UInt128 key)
+    {
         var input = new BodyInput(recipe);
         RegionStage[] stages = HasErosionStandIn ? [.. _stages, new ErosionStandIn()] : _stages;
         var ground = new BodyGround(this, recipe, coarse, key, Array.ConvertAll(stages, stage => stage.For(input)));
@@ -196,7 +205,9 @@ public sealed partial class BodyRegions : IDisposable
         while (lane.TryTakeFinished(out var request, out var work))
         {
             lane.Release(request);
-            ((ShortWork)work).Land();
+            var landed = (ShortWork)work;
+            landed.Land();
+            landed.LetGo();
         }
     }
 
@@ -209,9 +220,16 @@ public sealed partial class BodyRegions : IDisposable
     [LoggerMessage(2, LogLevel.Error, "Bake Region {Region} can't be mixed from its solves: it gets no more ground")]
     internal static partial void LogMixFailed(ILogger logger, Exception exception, int region);
 
-    private sealed class Sink : IGenerationSink<RegionSolveRecipe, BodyMap>
+    // One run serves every ground that asked for the same solve: the Recipe names only the first.
+    private sealed class Sink(BodyRegions regions) : IGenerationSink<RegionSolveRecipe, BodyMap>
     {
-        public void Integrate(UInt128 key, in RegionSolveRecipe recipe, BodyMap output) => recipe.Ground.Land(recipe.Region, output);
+        public void Integrate(UInt128 key, in RegionSolveRecipe recipe, BodyMap output)
+        {
+            foreach (var ground in regions._grounds)
+            {
+                ground.Land(recipe.Region, key, output);
+            }
+        }
     }
 }
 
@@ -239,12 +257,14 @@ internal abstract class ShortWork : IStreamingWork
     {
     }
 
-    public void Cancelled()
-    {
-    }
+    public void Cancelled() => LetGo();
 
     /// <summary>On the owner thread, once it is done.</summary>
     public abstract void Land();
+
+    /// <summary>Drops what it points to, once it has landed or was cancelled: an idle Generation thread may keep its last work
+    /// for long, and with it a whole body.</summary>
+    public abstract void LetGo();
 
     protected abstract void Work();
 }

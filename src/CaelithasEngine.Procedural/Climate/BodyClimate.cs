@@ -49,7 +49,7 @@ public sealed class BodyClimate
 
     /// <summary>The Climate of a body.</summary>
     /// <param name="map">A map of it.</param>
-    /// <param name="recipe">What it was made from.</param>
+    /// <param name="recipe">What it was made from, or what was asked for.</param>
     public BodyClimate(BodyMap map, in BodyRecipe recipe)
     {
         ArgumentNullException.ThrowIfNull(map);
@@ -58,7 +58,7 @@ public sealed class BodyClimate
         _sine = new BodyField(map, ClimateStage.Sine);
         _rain = new BodyField(map, RainStage.Rain);
         _runoff = new BodyField(map, RainStage.Runoff);
-        _lapse = BodyNature.Of(recipe).Lapse;
+        _lapse = BodyNature.Of(recipe.Nearest(nameof(recipe))).Lapse;
     }
 
     /// <summary>The time of year, as an angle in radians: 0 when the body is nearest to its star.</summary>

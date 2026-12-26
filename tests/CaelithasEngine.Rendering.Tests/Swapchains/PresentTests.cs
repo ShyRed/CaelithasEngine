@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Brutal.SdlApi;
@@ -56,6 +57,13 @@ public sealed class PresentTests
             first.RunFrame(Step);
             Assert.False(first.Game.Rendering.PipelineCacheLoaded);
             Report(first.Game.Rendering); // A cold start, whichever tests ran before.
+        }
+
+        // Issue #429: a layer that is unloaded between two renderers may come back at another address, where an overlay's
+        // patch crashes the second one. So the first renderer's layers stay.
+        using (var process = Process.GetCurrentProcess())
+        {
+            Assert.Contains(process.Modules.Cast<ProcessModule>(), module => module.ModuleName.Contains("VkLayer_khronos_validation", StringComparison.OrdinalIgnoreCase));
         }
 
         using var second = Start(title, cache, ownCache: true);

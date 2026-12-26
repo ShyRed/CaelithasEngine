@@ -4,6 +4,7 @@ using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Procedural.Bodies;
 using CaelithasEngine.Procedural.Climate;
+using CaelithasEngine.Universe.Systems;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 
@@ -403,44 +404,59 @@ public sealed class BodyBakesTests : IDisposable
 
     public static TheoryData<string, string> Unworkable => new()
     {
-        { "radius too small", "half the radius" },
-        { "radius too large", "noise" },
-        { "radius not a number", "half the radius" },
-        { "ocean above 1", "OceanShare from 0 to 1" },
-        { "ocean not a number", "OceanShare from 0 to 1" },
-        { "65 plates", "1 to 64 plates" },
-        { "no plates", "1 to 64 plates" },
+        { "radius not a number", "Radius is NaN" },
+        { "ocean not a number", "OceanShare is NaN" },
+        { "drift not a number", "Drift is NaN" },
         { "a style that isn't one", "tectonic styles" },
-        { "strength below 0", "Strength from 0 to 3" },
-        { "drift not a number", "Drift from 0 to 1" },
-        { "11 bar", "Pressure from 0 to 10" },
-        { "a mean of 400 K", "from 153 to 393 K" },
+        { "no mass", "a mass above 0" },
         { "a year of no length", "a year above 0" },
     };
 
     [Theory]
     [MemberData(nameof(Unworkable))]
-    public void Request_ValueThatCannotWork_SaysWhy(string value, string reason)
+    public void Request_ValueWithoutANearestOne_SaysWhy(string value, string reason)
     {
         var recipe = value switch
         {
-            "radius too small" => new BodyRecipe { Radius = BodyRecipe.MinRadius - 1 },
-            "radius too large" => new BodyRecipe { Radius = BodyRecipe.MaxRadius * 2 },
             "radius not a number" => new BodyRecipe { Radius = double.NaN },
-            "ocean above 1" => new BodyRecipe { OceanShare = 1.01 },
             "ocean not a number" => new BodyRecipe { OceanShare = double.NaN },
-            "65 plates" => new BodyRecipe { Tectonics = new() { Plates = 65 } },
-            "no plates" => new BodyRecipe { Tectonics = new() { Plates = 0 } },
-            "a style that isn't one" => new BodyRecipe { Tectonics = new() { Style = (TectonicStyle)9 } },
-            "strength below 0" => new BodyRecipe { Tectonics = new() { Strength = -0.1 } },
             "drift not a number" => new BodyRecipe { Tectonics = new() { Drift = double.NaN } },
-            "11 bar" => new BodyRecipe { Pressure = 11 },
-            "a mean of 400 K" => new BodyRecipe { MeanTemperature = 400 },
+            "a style that isn't one" => new BodyRecipe { Tectonics = new() { Style = (TectonicStyle)9 } },
+            "no mass" => new BodyRecipe { Mass = 0 },
             _ => new BodyRecipe { Orbit = new BodyOrbit { Year = 0 } },
         };
         using var launch = new Launch(null, BodyBakes.DefaultStages());
         var error = Assert.Throws<ArgumentOutOfRangeException>(() => launch.Bakes.Request(recipe));
         Assert.Contains(reason, error.Message, StringComparison.Ordinal);
+    }
+
+    // Nothing is refused for being too much: the nearest body is made, and the report says so.
+    [Fact]
+    public void Request_ValuesOutsideTheirRange_MakesTheNearestBody_AndTheReportSaysSo()
+    {
+        var most = new BodyRecipe
+        {
+            Radius = BodyRecipe.MaxRadius * 2, Relief = 4, OceanShare = 1.01, Pressure = 11, MeanTemperature = 400, Rainfall = double.PositiveInfinity,
+            Orbit = new BodyOrbit { Tilt = 9 }, Tectonics = new() { Plates = 65, Strength = 3.5 },
+        };
+        var least = new BodyRecipe { Radius = 1, Relief = -1, OceanShare = -0.2, RainFactor = -1, Tectonics = new() { Plates = 0, Drift = -3 } };
+        using var launch = new Launch(null, Plain());
+        foreach (var (asked, made) in ((BodyRecipe, BodyRecipe)[])
+            [
+                (most, new BodyRecipe
+                {
+                    Radius = BodyRecipe.MaxRadius, Relief = 3, OceanShare = 1, Pressure = 10, MeanTemperature = 393, Rainfall = 5,
+                    Orbit = new BodyOrbit { Tilt = Math.PI }, Tectonics = new() { Plates = 64, Strength = 3 },
+                }),
+                (least, new BodyRecipe { Radius = BodyRecipe.MinRadius, Relief = 0, OceanShare = 0, RainFactor = 0, Tectonics = new() { Plates = 1, Drift = 0 } }),
+                (new BodyRecipe { OceanShare = 1.01 }, new BodyRecipe { OceanShare = 1 }),
+            ])
+        {
+            var report = asked.Check();
+            Assert.Equal((made, CheckOutcome.Unmet), (report.Made, report.Checks[(int)BodyConstraint.InRange].Outcome));
+            Assert.Equal(CheckOutcome.Held, made.Check().Checks[(int)BodyConstraint.InRange].Outcome);
+            Assert.Equal(made, launch.Bakes.Request(asked).Recipe);
+        }
     }
 
     // Of the whole surface, by area.

@@ -134,26 +134,43 @@ public sealed class ReferenceFrames
 
     /// <summary>Removes a frame with no frames left in it. Its id stays invalid.</summary>
     /// <exception cref="ArgumentException">The frame is gone, is the root, or still has frames in it.</exception>
-    public void Remove(FrameId frame)
-    {
-        var index = Resolve(frame, nameof(frame));
-        if (index == 0)
-        {
-            throw new ArgumentException("The Universe root cannot be removed.", nameof(frame));
-        }
+    public void Remove(FrameId frame) => Remove([frame]);
 
-        for (var i = 0; i < _used; i++)
+    /// <summary>Removes several frames that may lie in each other, such as a body's two: all of them, or none if another
+    /// frame still lies in one. Their ids stay invalid.</summary>
+    /// <exception cref="ArgumentException">One of them is gone, is the root, or still has a frame in it that isn't named
+    /// here.</exception>
+    public void Remove(params ReadOnlySpan<FrameId> frames)
+    {
+        foreach (var frame in frames)
         {
-            if (_slots[i].Generation > 0 && _slots[i].Parent == index)
+            var index = Resolve(frame, nameof(frames));
+            if (index == 0)
             {
-                throw new ArgumentException($"{frame} still holds Frame {i}.{_slots[i].Generation}; remove the frames in it first.", nameof(frame));
+                throw new ArgumentException("The Universe root cannot be removed.", nameof(frames));
+            }
+
+            for (var i = 0; i < _used; i++)
+            {
+                if (_slots[i].Generation > 0 && _slots[i].Parent == index && !frames.Contains(new FrameId(i, _slots[i].Generation)))
+                {
+                    throw new ArgumentException($"{frame} still holds Frame {i}.{_slots[i].Generation}; remove the frames in it first.", nameof(frames));
+                }
             }
         }
 
-        ref var slot = ref _slots[index];
-        slot.Generation = -(slot.Generation + 1); // negative while free; the next frame here gets a new generation
-        slot.Parent = _free;
-        _free = index;
+        foreach (var frame in frames)
+        {
+            // Named twice, it is gone already.
+            ref var slot = ref _slots[frame.Index];
+            if (slot.Generation == frame.Generation)
+            {
+                slot.Generation = -(slot.Generation + 1); // negative while free; the next frame here gets a new generation
+                slot.Parent = _free;
+                _free = frame.Index;
+            }
+        }
+
         _version++;
     }
 

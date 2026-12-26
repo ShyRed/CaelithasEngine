@@ -16,6 +16,7 @@ How the renderer picks a GPU, opens the main window and presents into its swapch
 | Present fences | `swapchain_maintenance1` (KHR, else EXT) when the device has it; otherwise a queue wait before recreating | Tells when a present's semaphore and the old swapchain are free |
 | Recreate | On `WindowChanges.Resized` or `DisplayChanged`, out-of-date or suboptimal, and a change of `Renderer.Hdr` | One path for every reason |
 | Device loss | Any `VK_ERROR_DEVICE_LOST` marks `GpuDevice.IsLost`; the Frame throws and every later wait is skipped. A slot's fence is reset only at the submit that signals it, and `Swapchain.Dispose` bounds its fence waits (5 s) | A Frame that failed before its submit left a reset fence nothing would signal, and dispose hung on it (#142): a crashed run must end, not hang. The [Run Log](run-logs.md) gets the GPU, its driver and the call that saw the loss |
+| Instance | One per `GpuDevice`. The first one to end leaves an empty instance behind until the process ends, and so does the first with validation | The Vulkan loader unloads the layers with the last instance, and an overlay that patched them crashes the next renderer ([gpu-workarounds.md](gpu-workarounds.md), #429) |
 | Validation | `RenderingOptions.Validation` or `--validation`: the Khronos layer with synchronization validation, errors counted by our messenger | The layer cannot fail a process; tests assert the count is zero |
 
 ## Device

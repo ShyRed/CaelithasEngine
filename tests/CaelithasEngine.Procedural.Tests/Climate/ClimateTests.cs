@@ -257,6 +257,7 @@ public sealed class ClimateTests
         Assert.All(homes, home => Assert.InRange(home.Pressure, 0.1, 10));
         Assert.InRange(homes.Count(home => home.MeanTemperature > Freezing), 28, 38);
         Assert.Contains(homes, home => home.Family == BodyFamily.Frozen);
+        Assert.Equal(BodyFamily.Bare, (BodyRecipe.Rocky with { Orbit = new BodyOrbit() }).Check().Family);
         Assert.Contains(homes, home => home.Family == BodyFamily.Dry);
 
         // What a Pin breaks is named, and so is what the Climate can't show; the body is made all the same.

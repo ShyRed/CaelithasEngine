@@ -5,12 +5,18 @@ using CaelithasEngine.Procedural.Terrain;
 namespace CaelithasEngine.Procedural.Bodies;
 
 /// <summary>What a rocky Orbital Body is made from, for a <see cref="BodyBakes"/>. A Seed alone is enough.</summary>
-/// <remarks>Later stages bring their own parameters. Each has a default, so a Recipe written today keeps working.</remarks>
+/// <remarks>
+/// <para>Later stages bring their own parameters. Each has a default, so a Recipe written today keeps working.</para>
+/// <para>
+/// A value outside its range refuses nothing: the body is made with the nearest one, and <see cref="Check"/> says so
+/// (<see cref="BodyConstraint.InRange"/>). Only what has no nearest value throws, such as NaN.
+/// </para>
+/// </remarks>
 /// <example>
 /// <code>
 /// var home = new BodyRecipe { Seed = Seed.From(42) };
 /// var moon = new BodyRecipe { Seed = Seed.From(9), Radius = 1_737_000 };
-/// var wet = new BodyRecipe { Seed = Seed.From(42), OceanShare = 0.9, Tectonics = new Tectonics { Plates = 12 } };
+/// var wet = new BodyRecipe { Seed = Seed.From(42), OceanShare = 0.9, Relief = 0.5, Tectonics = new Tectonics { Plates = 12 } };
 /// </code>
 /// </example>
 public readonly record struct BodyRecipe : IRecipe
@@ -34,6 +40,10 @@ public readonly record struct BodyRecipe : IRecipe
     /// <summary>The body's reference radius, the zero of every height, in metres: <see cref="MinRadius"/> to
     /// <see cref="MaxRadius"/>.</summary>
     public double Radius { get; init; } = 6_371_000;
+
+    /// <summary>Times the heights the body has otherwise, 0 to 3: 0 for a smooth ball, which is all land or all sea. On a small
+    /// body the most is less, as heights stay below half the radius.</summary>
+    public double Relief { get; init; } = 1;
 
     /// <summary>The body's place in its Star System, which gives it light, days and seasons, and with the mass its air and
     /// sea. Null when nothing is known of it: then all of these are Earth's.</summary>
@@ -77,6 +87,7 @@ public readonly record struct BodyRecipe : IRecipe
     {
         writer.Write(Seed);
         writer.Write(Radius);
+        writer.Write(Relief);
         writer.Write(Orbit.HasValue);
         Orbit?.Write(ref writer);
         writer.Write(Mass);
@@ -102,6 +113,9 @@ public readonly record struct BodyRecipe : IRecipe
     /// <summary>Ice from pole to pole in every month: −60 °C in the mean, and never far from it.</summary>
     public static BodyRecipe Frozen { get; } = new() { MeanTemperature = 213, OceanShare = 0.7, Pressure = 1, TemperatureContrast = 0.5, SeasonSwing = 0.3 };
 
+    /// <summary>Bare rock, without air or sea.</summary>
+    public static BodyRecipe Rocky { get; } = new() { OceanShare = 0, Pressure = 0 };
+
     /// <summary>Works out what this Recipe comes to, before anything is baked, and what is unusual about it. It refuses
     /// nothing.</summary>
     /// <example>
@@ -110,51 +124,46 @@ public readonly record struct BodyRecipe : IRecipe
     /// foreach (var check in report.Checks) { log.BodyCheck(check.Kind, check.Outcome, check.BrokenBy); }
     /// </code>
     /// </example>
-    /// <exception cref="ArgumentOutOfRangeException">A value outside the range its docs give.</exception>
-    public BodyReport Check()
+    /// <exception cref="ArgumentOutOfRangeException">A value is NaN, or a mass, day or year isn't above 0 and finite.</exception>
+    public BodyReport Check() => new(this, Nearest(nameof(BodyRecipe)));
+
+    /// <summary>The Recipe a body can be made from: this one, with values outside their ranges moved to the nearest end, and
+    /// all sea or all land where no height parts the two.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">A value with no nearest one: NaN, or a mass, day or year that isn't above
+    /// 0 and finite.</exception>
+    internal BodyRecipe Nearest(string name)
     {
-        ThrowIfOutOfRange(nameof(BodyRecipe));
-        return new BodyReport(this);
-    }
-
-    internal void ThrowIfOutOfRange(string name)
-    {
-        if (!(Radius >= MinRadius))
-        {
-            throw new ArgumentOutOfRangeException(name, Radius, $"Expected a radius of at least {MinRadius} m: heights must stay below half the radius, which on smaller bodies would leave little of them.");
-        }
-
-        if (!(Radius <= MaxRadius))
-        {
-            throw new ArgumentOutOfRangeException(name, Radius, $"Expected a radius of at most {MaxRadius} m: on larger bodies the noise can't resolve ground of a few metres.");
-        }
-
-        Orbit?.Check(name);
         if (Mass is { } mass && !(mass > 0 && double.IsFinite(mass)))
         {
             throw new ArgumentOutOfRangeException(name, mass, "Expected a mass above 0 kg.");
         }
 
-        if (MeanTemperature is { } mean && !(mean >= 153 && mean <= 393))
+        var made = this with
         {
-            throw new ArgumentOutOfRangeException(name, mean, "Expected MeanTemperature from 153 to 393 K.");
+            Radius = Within(name, nameof(Radius), Radius, MinRadius, MaxRadius),
+            Relief = Within(name, nameof(Relief), Relief, 0, 3),
+            Orbit = Orbit?.Nearest(name),
+            Pressure = Within(name, nameof(Pressure), Pressure, 0, 10),
+            OceanShare = Within(name, nameof(OceanShare), OceanShare, 0, 1),
+            MeanTemperature = Within(name, nameof(MeanTemperature), MeanTemperature, 153, 393),
+            TemperatureContrast = Within(name, nameof(TemperatureContrast), TemperatureContrast, 0, 3),
+            SeasonSwing = Within(name, nameof(SeasonSwing), SeasonSwing, 0, 3),
+            Rainfall = Within(name, nameof(Rainfall), Rainfall, 0, 5),
+            RainFactor = Within(name, nameof(RainFactor), RainFactor, 0, 3),
+            Tectonics = Tectonics.Nearest(name),
+        };
+        if (made.Relief == 0 && BodyNature.Of(made).OceanShare is > 0 and < 1 and var share)
+        {
+            made = made with { OceanShare = share < 0.5 ? 0 : 1 };
         }
 
-        CheckRange(name, nameof(Pressure), Pressure ?? 0, 10);
-        CheckRange(name, nameof(OceanShare), OceanShare ?? 0, 1);
-        CheckRange(name, nameof(TemperatureContrast), TemperatureContrast, 3);
-        CheckRange(name, nameof(SeasonSwing), SeasonSwing, 3);
-        CheckRange(name, nameof(Rainfall), Rainfall ?? 0, 5);
-        CheckRange(name, nameof(RainFactor), RainFactor, 3);
-        Tectonics.Check(name);
+        return made;
     }
 
-    // Written so that a NaN fails too.
-    internal static void CheckRange(string name, string value, double given, double most)
-    {
-        if (!(given >= 0 && given <= most))
-        {
-            throw new ArgumentOutOfRangeException(name, given, $"Expected {value} from 0 to {most}.");
-        }
-    }
+    internal static double Within(string name, string value, double given, double least, double most) => double.IsNaN(given)
+        ? throw new ArgumentOutOfRangeException(name, given, $"{value} is NaN: give it a number.")
+        : Math.Clamp(given, least, most);
+
+    internal static double? Within(string name, string value, double? given, double least, double most) =>
+        given is { } number ? Within(name, value, number, least, most) : null;
 }

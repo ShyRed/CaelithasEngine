@@ -13,10 +13,14 @@ namespace CaelithasEngine.Procedural.Bodies;
 /// <param name="Strength">Of belts and trenches.</param>
 /// <param name="ShelfWidth">Of quiet coasts.</param>
 /// <param name="CoastRaggedness">Of the coasts.</param>
-/// <param name="Scale">What every height is multiplied by: below 1 on a body too small for them.</param>
+/// <param name="Scale">What every height is multiplied by: the body's relief, and less on a body too small for it.</param>
 internal readonly record struct HeightParameters(
     Seed Seed, PlateParameters Plates, double OceanShare, double Strength, double ShelfWidth, double CoastRaggedness, double Scale) : IRecipe
 {
+    /// <summary>What all heights are raised by afterwards, in metres: on a body without a sea or without land, so that little
+    /// relief brings no ground nearer to the sea's level.</summary>
+    public double Lift { get; init; }
+
     public void Write(ref RecipeWriter writer)
     {
         writer.Write(Seed);
@@ -26,6 +30,12 @@ internal readonly record struct HeightParameters(
         writer.Write(ShelfWidth);
         writer.Write(CoastRaggedness);
         writer.Write(Scale);
+
+        // Only where there is one, so that bodies of the usual relief keep the keys they had before there was another.
+        if (Lift != 0)
+        {
+            writer.Write(Lift);
+        }
     }
 }
 
@@ -79,16 +89,28 @@ internal sealed class HeightStage : BodyStage<HeightParameters>
     {
         var tectonics = body.Recipe.Tectonics;
         return new(
-            body.Recipe.Seed, PlateParameters.Of(body), body.Nature.OceanShare, tectonics.Strength, tectonics.ShelfWidth, tectonics.CoastRaggedness, ScaleOf(body));
+            body.Recipe.Seed, PlateParameters.Of(body), body.Nature.OceanShare, tectonics.Strength, tectonics.ShelfWidth, tectonics.CoastRaggedness, ScaleOf(body))
+        {
+            Lift = LiftOf(body),
+        };
     }
 
-    /// <summary>What heights are multiplied by on this body: below 1 where a small one couldn't bear them.</summary>
-    internal static double ScaleOf(BodyInput body)
+    private static double LiftOf(BodyInput body)
+    {
+        var usual = MostScale(body);
+        var side = body.Nature.OceanShare switch { <= 0 => 1, >= 1 => -1, _ => 0 };
+        return side * Clear * Math.Max(0, Math.Min(1, usual) - ScaleOf(body));
+    }
+
+    /// <summary>What heights are multiplied by on this body: its relief, and less where a small one couldn't bear it.</summary>
+    internal static double ScaleOf(BodyInput body) => Math.Min(body.Recipe.Relief, MostScale(body));
+
+    private static double MostScale(BodyInput body)
     {
         // No height reaches this, and it must stay below half the radius.
         var tectonics = body.Recipe.Tectonics;
         var most = tectonics.Style == TectonicStyle.Plates ? 9_000 + (9_000 * tectonics.Strength) : 16_000;
-        return Math.Min(1, 0.45 * body.Recipe.Radius / most);
+        return 0.45 * body.Recipe.Radius / most;
     }
 
     protected override BodyMap Run(HeightParameters parameters, BodyStageInput input, GenContext context)
@@ -118,7 +140,7 @@ internal sealed class HeightStage : BodyStage<HeightParameters>
         {
             for (var cell = from; cell < to; cell++)
             {
-                height[cell] = (float)((height[cell] - sea) * parameters.Scale);
+                height[cell] = (float)(((height[cell] - sea) * parameters.Scale) + parameters.Lift);
                 uplift[cell] = (float)(uplift[cell] * parameters.Scale);
             }
         });
