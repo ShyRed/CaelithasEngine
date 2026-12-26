@@ -338,30 +338,53 @@ public sealed class BodyRegionsTests : IDisposable
             },
             "a solve runs");
         time.Advance(TimeSpan.FromSeconds(6));
+        ground.Want([new(here, 100)]);
+        launch.Regions.Integrate();
         gate.Set();
         launch.UntilExact(ground, here);
         launch.Until(() => launch.Pool.Stats is { Queued: 0, Running: 0, Finished: 0 }, "nothing more is made", ground, here);
         Assert.Equal([3], stage.Ran);
     }
 
-    // Also with a region mixed and not yet taken in.
-    [Fact]
-    public void Dispose_WhileARegionIsMade_LeavesNothingInThePool()
+    // At whatever step a body is forgotten or all are, with that step done and not yet taken in: the coarse map laid out,
+    // the cache looked through, a solve made, a region mixed. Nothing of it stays in the pool, and nothing goes on.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Stopping_WhileARegionIsMade_LeavesNothingInThePool(bool forgets)
     {
-        using var gate = new ManualResetEventSlim();
-        var stage = new FakeStage { Before = context => WaitFor(gate, context) };
-        using var launch = new Launch(threads: 1, stages: [new RegionHeightStage(), stage]);
-        var ground = launch.Regions.Of(Earth, Map(Earth), 1);
-        launch.Until(() => !stage.Ran.IsEmpty, "the solve runs", ground, Middle(ground.Cut.NodeOf(0)));
-        gate.Set();
-        Eventually.Until(() => launch.Pool.Stats is { Queued: 0, Running: 0, Finished: 1 }, "the solve is done");
-        launch.Regions.Integrate();
-        Eventually.Until(() => launch.Pool.Stats is { Queued: 0, Running: 0, Finished: 1 }, "the region is mixed");
+        var map = Map(Earth);
+        for (var steps = 0; steps < 4; steps++)
+        {
+            using var folder = new TemporaryFolder();
+            var stage = new FakeStage();
+            using var launch = new Launch(folder.Path, stages: [new RegionHeightStage(), stage]);
+            var ground = launch.Regions.Of(Earth, map, 1);
+            WaitForStep();
+            for (var step = 0; step < steps; step++)
+            {
+                ground.Want([new(Middle(ground.Cut.NodeOf(0)), 1)]);
+                launch.Regions.Integrate();
+                WaitForStep();
+            }
 
-        launch.Regions.Dispose();
+            Assert.Equal(steps < 2 ? 0 : 1, stage.Ran.Count);
+            if (forgets)
+            {
+                launch.Regions.Forget(ground);
+                Assert.Equal(0, launch.Pool.Stats.Finished);
+                launch.Regions.Integrate();
+            }
+            else
+            {
+                launch.Regions.Dispose();
+            }
 
-        Assert.Equal(0, launch.Pool.Stats.Finished);
-        Assert.Throws<ObjectDisposedException>(() => ground.Want([]));
+            Assert.True(launch.Pool.Stats is { Queued: 0, Running: 0, Finished: 0 }, $"{steps} steps: {launch.Pool.Stats}");
+            Assert.Throws<ObjectDisposedException>(() => ground.Want([]));
+
+            void WaitForStep() => Eventually.Until(() => launch.Pool.Stats is { Queued: 0, Running: 0, Finished: 1 }, $"step {steps} is done");
+        }
     }
 
     // A share of the sea at either end is a promise on exact ground too, also when the body's orbit gives it. The sea is
