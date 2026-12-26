@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Maths;
 using CaelithasEngine.Procedural.Climate;
 using CaelithasEngine.Procedural.Terrain;
@@ -34,6 +35,11 @@ internal sealed class HeldWaters
     // Metres of climb, on ground of Earth's heights, that cost a river as much as going one more cell.
     private const double Climb = 300;
 
+    // A fine cell costs a river up to so many times more than its way alone, by a number of its own. Where ground is even the
+    // cheapest way would be a straight line, and a third of all large rivers ran straight for 50 km and more. With this it is as
+    // much as on Earth, a sixth.
+    private const double Winding = 2.5;
+
     // A step over a cell's corner, against one over its edge.
     private const double Diagonal = 1.414_213_562_373_095_1;
 
@@ -43,9 +49,11 @@ internal sealed class HeldWaters
     private readonly BodyGrid _coarse;
     private readonly BodyGrid _fine;
     private readonly HeightLimits _limits;
+    private readonly Seed _seed;
 
     // Only while ways are laid: it remembers all it was asked for.
-    private readonly FineGround _ground;
+    private FineGround _ground;
+    private Laying? _laying;
     private readonly int[] _next;
     private readonly long[] _water;
     private readonly float[] _surface;
@@ -60,9 +68,11 @@ internal sealed class HeldWaters
     /// <param name="map">The body's coarse map, with every layer of its Bake.</param>
     /// <param name="ground">Coarse ground on fine cells.</param>
     /// <param name="limits">How far a river may lie off it.</param>
-    public HeldWaters(BodyMap map, FineGround ground, HeightLimits limits)
+    /// <param name="seed">Bends the rivers' ways where the ground is even.</param>
+    /// <remarks>Rivers have no way yet: <see cref="Lay"/>.</remarks>
+    public HeldWaters(BodyMap map, FineGround ground, HeightLimits limits, Seed seed)
     {
-        (_coarse, _ground, _limits) = (map.Grid, ground, limits);
+        (_coarse, _ground, _limits, _seed) = (map.Grid, ground, limits, seed);
         _fine = BodyGrid.Whole(_coarse.Size * Fineness);
         (_next, _water, _surface) = (new int[_coarse.Count], new long[_coarse.Count], new float[_coarse.Count]);
         (_isLake, _isLarge, _leavesSmall) = (new bool[_coarse.Count], new bool[_coarse.Count], new bool[_coarse.Count]);
@@ -100,19 +110,40 @@ internal sealed class HeldWaters
             }
         }
 
-        // Ways from the mouths upwards.
-        var large = Erosion.LargeRiver(_coarse.Count);
-        var bed = new double[_coarse.Count];
-        for (var k = order.Length - 1; k >= 0; k--)
+        _laying = new Laying(order, height, isSill);
+    }
+
+    /// <summary>Whether every river has its way. Before, nothing may be asked for but <see cref="BedOf"/>.</summary>
+    public bool IsLaid => _laying is null;
+
+    /// <summary>Lays more rivers out, from the mouths upwards.</summary>
+    /// <param name="most">How many coarse cells' ways at most, one or more.</param>
+    /// <returns><see cref="IsLaid"/>.</returns>
+    public bool Lay(int most)
+    {
+        if (_laying is not { } laying)
         {
-            var cell = order[k];
+            return true;
+        }
+
+        var (bed, isSill) = (laying.Bed, laying.IsSill);
+        var large = Erosion.LargeRiver(_coarse.Count);
+        for (; laying.Left > 0 && most > 0; laying.Left--)
+        {
+            var cell = laying.Order[laying.Left - 1];
             var next = _next[cell];
             _isLarge[cell] = _water[cell] >= large && next >= 0;
-            bed[cell] = next < 0 || _isLake[cell] || isSill[cell] ? _surface[cell] : BedOf(height, cell);
+            bed[cell] = next < 0 || _isLake[cell] || isSill[cell] ? _surface[cell] : BedOf(laying.Height, cell);
             if (_isLarge[cell] && !(_isLake[cell] && _isLake[next] && HasWater(cell) && HasWater(next)))
             {
                 _isLarge[cell] = TryLay(cell, bed[cell], bed[next]);
+                most--;
             }
+        }
+
+        if (laying.Left > 0)
+        {
+            return false;
         }
 
         for (var cell = 0; cell < _leavesSmall.Length; cell++)
@@ -121,7 +152,8 @@ internal sealed class HeldWaters
         }
 
         Level();
-        _ground = null!;
+        (_ground, _laying) = (null!, null);
+        return true;
     }
 
     /// <summary>The neighbour of a coarse cell that sends its water there; −1 where that one doesn't.</summary>
@@ -418,8 +450,8 @@ internal sealed class HeldWaters
         return false;
     }
 
-    // The cheapest way over open cells to the first one where the next coarse cell's water stands: climbing costs, and of equal
-    // ways the one over lower numbers goes first. Other waters are closed unless it may join them.
+    // The cheapest way over open cells to the first one where the next coarse cell's water stands: climbing costs, and some cells
+    // more than others. Of equal ways the one over lower numbers goes first. Other waters are closed unless it may join them.
     private List<int>? Way(int start, int next, ReadOnlySpan<int> open, bool mayJoin)
     {
         var least = float.PositiveInfinity;
@@ -465,7 +497,8 @@ internal sealed class HeldWaters
                     continue;
                 }
 
-                var cost = at.Cost + ((slot < 4 ? 1 : Diagonal) * (1 + (Math.Max(0, (double)_ground.At(other) - least) / climb)));
+                var ground = 1 + (Math.Max(0, (double)_ground.At(other) - least) / climb);
+                var cost = at.Cost + ((slot < 4 ? 1 : Diagonal) * ground * (1 + (Winding * _seed.At((ulong)other).ToUnitDouble())));
                 if (!costs.TryGetValue(other, out var known) || cost < known.Cost)
                 {
                     costs[other] = (cost, cell);
@@ -543,6 +576,20 @@ internal sealed class HeldWaters
         }
 
         return BlockOf(cell) == block && At(cell, _ground.At(cell), out _) != Water.None;
+    }
+
+    // How far the laying has come: the cells before Left in Order, sources first, are still to do.
+    private sealed class Laying(int[] order, BodyLayer<float> height, bool[] isSill)
+    {
+        public int[] Order => order;
+
+        public BodyLayer<float> Height => height;
+
+        public bool[] IsSill => isSill;
+
+        public double[] Bed { get; } = new double[order.Length];
+
+        public int Left { get; set; } = order.Length;
     }
 
     /// <summary>A river on one fine cell: the coarse cell whose river it is, and the fine cell its water goes to, −1 where it

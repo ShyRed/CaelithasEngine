@@ -380,7 +380,8 @@ public sealed class BodyRegionsTests : IDisposable
 
     // A stage that fails for one region, or moves heights farther than it said, leaves the plain ground there, the same on
     // every machine, and nobody waits. When even
-    // the plain ground can't be made, the places that need it say so, and the others don't suffer.
+    // the plain ground can't be made, the places that need it say so, and the others don't suffer. A map whose rivers can't be laid
+    // out gives plain ground everywhere.
     [Fact]
     public void Ground_WhoseSolveFails_IsPlainGround_OrSaysThatItCantBeMade()
     {
@@ -390,10 +391,12 @@ public sealed class BodyRegionsTests : IDisposable
         using var tooFar = new Launch(stages: [new RegionHeightStage(), new FakeStage { Moves = new(500, 300), Adds = (_, _) => 301 }]);
         using var tooSteep = new Launch(stages: [new RegionHeightStage(), new FakeStage { Moves = new(100, 300), Adds = (_, cell) => cell % 200 < 4 ? 101 : 0 }]);
         using var hopeless = new Launch(stages: [new FakeStage { Fails = region => region == 1, IsFirst = true }]);
-        var chunks = Enumerable.Range(0, 4).Select(_ => new SurfaceChunk()).ToArray();
-        foreach (var (launch, k) in ((Launch, int)[])[(plain, 0), (broken, 1), (tooFar, 2), (tooSteep, 3)])
+        using var riverless = new Launch();
+        var noLakes = new BodyMap(map.Grid, [.. map.Layers.Where(layer => layer.Name != "lake"), new BodyLayer<float>("lake", new float[map.Grid.Count])]);
+        var chunks = Enumerable.Range(0, 5).Select(_ => new SurfaceChunk()).ToArray();
+        foreach (var (launch, k) in ((Launch, int)[])[(plain, 0), (broken, 1), (tooFar, 2), (tooSteep, 3), (riverless, 4)])
         {
-            var ground = launch.Regions.Of(Earth, map, 1);
+            var ground = launch.Regions.Of(Earth, k == 4 ? noLakes : map, 1);
             var node = ground.Cut.NodeOf(0);
             launch.UntilExact(ground, node);
             Assert.True(ground.TryGround(node, out var surface));
@@ -524,7 +527,7 @@ public sealed class BodyRegionsTests : IDisposable
     }
 
     // At whatever step a body is forgotten or all are, with that step done and not yet taken in: the coarse map laid out,
-    // the cache looked through, a solve made, a region mixed and the drawn ground's step beside it. Nothing of it stays in
+    // then its rivers piece by piece, the cache looked through, a solve made, a region mixed and the drawn ground's step beside it. Nothing of it stays in
     // the pool, and nothing goes on.
     [Theory]
     [InlineData(false)]
@@ -532,12 +535,19 @@ public sealed class BodyRegionsTests : IDisposable
     public void Stopping_WhileARegionIsMade_LeavesNothingInThePool(bool forgets)
     {
         var map = Map(Earth);
-        for (var steps = 0; steps < 4; steps++)
+        var (rivers, pieces) = (CoarseWear.Of(Earth, map, new MapShape(Earth, map))!, 1);
+        while (!rivers.Lay(400))
+        {
+            pieces++;
+        }
+
+        Assert.InRange(pieces, 2, 20);
+        for (var steps = 0; steps < pieces + 4; steps++)
         {
             using var folder = new TemporaryFolder();
             using var mayEnd = new ManualResetEventSlim(); // Or a quick solve is started and taken in by one Integrate: a step less.
             var stage = new FakeStage { Before = context => WaitFor(mayEnd, context) };
-            using var launch = new Launch(folder.Path, stages: [new RegionHeightStage(), stage], isDrawn: true);
+            using var launch = new Launch(folder.Path, stages: [new RegionHeightStage(), stage], isDrawn: true, waysAtOnce: 400);
             var ground = launch.Regions.Of(Earth, map, 1);
             WaitForStep();
             for (var step = 0; step < steps; step++)
@@ -548,7 +558,8 @@ public sealed class BodyRegionsTests : IDisposable
                 WaitForStep();
             }
 
-            Assert.Equal(steps < 2 ? 0 : 1, stage.Ran.Count);
+            Assert.Equal(steps < pieces + 2 ? 0 : 1, stage.Ran.Count);
+            Assert.Equal(steps > 0, ground.Drawn is not null);
             if (forgets)
             {
                 launch.Regions.Forget(ground);
@@ -662,12 +673,12 @@ public sealed class BodyRegionsTests : IDisposable
     {
         private readonly TimeProvider _time;
 
-        public Launch(string? folder = null, int threads = 3, RegionStage[]? stages = null, TimeProvider? time = null, int kept = 64, bool isDrawn = false)
+        public Launch(string? folder = null, int threads = 3, RegionStage[]? stages = null, TimeProvider? time = null, int kept = 64, bool isDrawn = false, int waysAtOnce = 5_000)
         {
             Pool = new GenerationPool(new GenerationPoolOptions { Threads = threads, TeamThreads = threads, Priority = ThreadPriority.Normal });
             var cache = folder is null ? null : new AssetCache(new AssetCacheOptions { Directory = folder }, NullLogger.Instance, new FakeTimeProvider());
             _time = time ?? TimeProvider.System;
-            Regions = new BodyRegions(Pool, cache, NullLogger.Instance, _time, stages ?? BodyRegions.DefaultStages()) { Kept = kept, IsDrawn = isDrawn };
+            Regions = new BodyRegions(Pool, cache, NullLogger.Instance, _time, stages ?? BodyRegions.DefaultStages()) { Kept = kept, IsDrawn = isDrawn, WaysAtOnce = waysAtOnce };
         }
 
         public GenerationPool Pool { get; }

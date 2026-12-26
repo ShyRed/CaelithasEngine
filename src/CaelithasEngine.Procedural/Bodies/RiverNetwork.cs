@@ -56,12 +56,19 @@ internal sealed class RiverNetwork
                 continue;
             }
 
-            nodes += 1 + (cell.Down < 0 && cell.Mouth >= 0 ? 1 : 0) + (cell.Source >= 0 ? 1 : 0);
             if (cell.Down >= 0 && cell.Adds)
             {
                 ref var best = ref main[cell.Down];
                 best = best < 0 || cell.Water > cells[best].Water || (cell.Water == cells[best].Water && cell.Cell < cells[best].Cell) ? k : best;
                 brought[cell.Down] += cell.Water;
+            }
+        }
+
+        for (var k = 0; k < cells.Count; k++)
+        {
+            if (cells[k].Water >= enough)
+            {
+                nodes += 1 + (cells[k].Down < 0 && cells[k].Mouth >= 0 ? 1 : 0) + (main[k] < 0 && cells[k].Source >= 0 ? 1 : 0);
             }
         }
 

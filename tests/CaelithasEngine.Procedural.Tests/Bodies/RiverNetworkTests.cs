@@ -19,7 +19,8 @@ public sealed class RiverNetworkTests
             "the smallest" => new BodyRecipe { Radius = BodyRecipe.MinRadius },
             _ => new BodyRecipe(),
         } with { Seed = 1 };
-        var (waters, body) = Lay(recipe, least: 0);
+        var (waters, rivers) = Lay(recipe);
+        var body = rivers(0);
         var all = body.Rivers;
         Assert.True(all.Rivers.Length > 50 && all.Nodes >= waters.RiverCells, $"{all.Rivers.Length} rivers over {all.Nodes} nodes for {waters.RiverCells} cells.");
 
@@ -63,17 +64,18 @@ public sealed class RiverNetworkTests
         Assert.True(misses < 0.02 * looks, $"{misses} of {looks} places on rivers have no water near them.");
 
         // A Recipe's smallest river, and one no body has.
-        var wide = Lay(recipe, least: 10).Body.Rivers;
+        var wide = rivers(10).Rivers;
         var narrow = Enumerable.Range(0, wide.Nodes).Count(node => RiverShape.WidthOf(wide.DischargeOf(node)) < 9.99);
         var enough = Enumerable.Range(0, all.Nodes).Count(node => RiverShape.WidthOf(all.DischargeOf(node)) >= 10);
         Assert.True(narrow == 0 && Math.Abs(enough - wide.Nodes) <= 1, $"{narrow} of {wide.Nodes} nodes are too narrow, and {enough} are wide enough.");
-        Assert.Equal(0, Lay(recipe, least: 100_000).Body.Rivers.Nodes);
+        Assert.Equal(0, rivers(100_000).Rivers.Nodes);
     }
 
     [Fact]
     public void Reaches_MeetWithoutAGapOrACorner_AndHaveThePinnedBits()
     {
-        var (rivers, again) = (Lay(new BodyRecipe { Seed = 1 }, least: 10).Body.Rivers, Lay(new BodyRecipe { Seed = 1 }, least: 10).Body.Rivers);
+        var lay = Lay(new BodyRecipe { Seed = 1 }).Body;
+        var (rivers, again) = (lay(10).Rivers, lay(10).Rivers);
         using var hash = new GoldenHash();
         Span<double> bits = stackalloc double[4];
         var joints = 0;
@@ -116,12 +118,13 @@ public sealed class RiverNetworkTests
         Assert.Equal("", hash.ToString());
     }
 
-    private static (HeldWaters Waters, BodyWaters Body) Lay(BodyRecipe recipe, double least)
+    // The body's waters, and its rivers from some width up.
+    private static (HeldWaters Waters, Func<double, BodyWaters> Body) Lay(BodyRecipe recipe)
     {
         var map = SharedBodies.Bake(recipe);
-        var fine = BodyGrid.Whole(BakeRegions.Fineness * map.Grid.Size);
         var shape = new MapShape(recipe, map);
-        var waters = new HeldWaters(map, new FineGround(shape, fine), HeightLimits.Of(new BodyInput(recipe)));
-        return (waters, new BodyWaters(recipe with { SmallestRiver = least }, fine, shape, waters));
+        var wear = CoarseWear.Of(recipe, map, shape)!;
+        Assert.True(wear.Lay(int.MaxValue));
+        return (wear.Waters, least => new BodyWaters(recipe with { SmallestRiver = least }, BodyGrid.Whole(BakeRegions.Fineness * map.Grid.Size), shape, wear.Waters));
     }
 }

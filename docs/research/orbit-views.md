@@ -23,6 +23,11 @@ MODIS MOD09A1, 8-day surface reflectance, medians of 81 pixels of 500 m, summer 
 | Snow, Greenland (72.58 N, 38.46 W) | 0.951 | 0.964 | 0.975 |
 | Baltic Sea (57.0 N, 19.5 E) | 0.002 | 0.009 | 0.006 |
 | Mediterranean (38.0 N, 6.0 E) | about 0 | about 0 | 0.013 |
+| The Moon's disk, 7 degrees from full, at 665, 554 and 466 nm | 0.124 | 0.098 | 0.082 |
+
+The Moon is from the ROLO model, [Kieffer and Stone 2005](https://iopscience.iop.org/article/10.1086/430185/pdf), table 4 [S]. That near to full it is brighter than its ground under a slanting sun.
+
+A desert as a whole is 0.263, 0.182, 0.108: one part of the sand above to four of the rock [C]. About a fifth of Earth's deserts is sand ([National Geographic](https://education.nationalgeographic.org/resource/deserts-explained/)) [W].
 
 `LiquidKind.Water`'s deep water is 0.006, 0.033, 0.075 as drawn [C]: a coast's, about four times the Baltic's brightness. No sourced value was found for fair-weather cumulus. On the Volga photograph cloud is about 25 times and steppe about 9 times the open sea [P].
 

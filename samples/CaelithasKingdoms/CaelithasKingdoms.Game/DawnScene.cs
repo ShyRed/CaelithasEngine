@@ -68,7 +68,10 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private const double EarthLux = 128_000;
 
     // In bar: below it a world counts as airless, as for its look (BodyLook.Of).
-    private const double LeastAir = 0.02;
+    public const double LeastAir = 0.02;
+
+    // The meadow grass's colour seen from far.
+    public static readonly float3 Meadow = new(0.105f, 0.185f, 0.033f);
 
     // A Frame moves the walk, the warp's ease and Universe Time by at most this, so a hitch is a short jump.
     private const double MaxFrameTime = 0.25;
@@ -321,7 +324,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
             // The meadow grass's colour seen from far, the Grass Field's meadow kind (grass.slang's KindColors): the
             // ground under and past the blades, and to the horizon past the Grass Fields (N6c).
-            Sward = new float3(0.105f, 0.185f, 0.033f),
+            Sward = Meadow,
         };
         (_groundOptions, _groundMaterial) = (options, material);
 
@@ -812,8 +815,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             _model = null;
         }
 
-        var lux = _worlds!.SunAt(world.Body).Lux;
-        _game.BodyDrawing.Look = body => BodyLook.Of(body) with { Terrain = _groundOptions!, Material = _groundMaterial, SunIlluminance = lux };
+        var (lux, material) = (_worlds!.SunAt(world.Body).Lux, world.Tint.On(_groundMaterial!));
+        _game.BodyDrawing.Look = body => BodyLook.Of(body) with { Terrain = _groundOptions!, Material = material, SunIlluminance = lux };
         _game.BodyDrawing.IsOn = true;
         _walker = new GroundCamera(world.Coarse!, new UniversePosition(_body, default), landing.Direction, landing.Heading);
         ApplyGraphics();

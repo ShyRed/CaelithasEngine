@@ -73,7 +73,7 @@ public sealed partial class BodyRegions : IDisposable
         _scheduler = new GenerationScheduler(new GenerationOptions { Band = Band, Team = true }, Cache, Time, logger, pool);
 
         // Reading a solve and mixing take some milliseconds and mustn't queue behind runs of seconds, so they may take the
-        // threads kept for ground. Laying out a body takes some hundreds and a step of its drawn ground some tens, and they may not.
+        // threads kept for ground. Laying out a body and its rivers, piece by piece, and a step of its drawn ground take some tens to a hundred and more, and they may not.
         Short = pool.AddLane(GenerationBand.Ground);
         Layouts = pool.AddLane(GenerationBand.Bodies);
         Solves = _scheduler.Add(new RegionSolveGenerator(logger), new Sink(this), BodyMap.Codec);
@@ -99,6 +99,9 @@ public sealed partial class BodyRegions : IDisposable
     /// <summary>How long ground is still made after somebody last wanted it, so that pacing over a border throws nothing
     /// away.</summary>
     internal TimeSpan Linger { get; init; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>How many coarse cells' rivers are laid out in one go: these take 0.05 to 0.15 s.</summary>
+    internal int WaysAtOnce { get; init; } = 5_000;
 
     /// <summary>Regions a body keeps though nobody wants them.</summary>
     internal int Kept { get; init; } = 64;

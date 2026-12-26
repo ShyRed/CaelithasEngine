@@ -77,7 +77,7 @@ Seeds 1 and 47. All stay within their limits, and 99% of the mixed places lie wi
 | No rain | 0, to the bit | – |
 | Frozen, 200 K | 0 | – |
 
-**A very wet body** (5 m of rain) has four times as many cells of large rivers. A solve gets no slower, 0.17 to 0.18 s. What all its solves share takes 1.0 to 1.1 s once, against 0.3 to 0.35 s, and some 27 MB instead of 19 as long as its regions are made. On its way it allocates 350 to 380 MB, mostly for the ground it looks at. It is one piece of work that can't pause for longer than the 0.5 s the [plan](worlds.md#budgets) allows; it takes none of the threads kept for Surface Chunks.
+**A very wet body** (5 m of rain) has four times as many cells of large rivers. A solve gets no slower, 0.17 to 0.18 s. What all its solves share takes 1.0 to 1.1 s once, against 0.3 to 0.35 s, and some 27 MB instead of 19 as long as its regions are made. On its way it allocates 350 to 380 MB, mostly for the ground it looks at. It was one piece of work, longer than the 0.5 s the [plan](worlds.md#budgets) allows between pauses; W5d [split it](worlds-results-rivers.md).
 
 ## Waits in the running game
 
@@ -90,7 +90,7 @@ Measured, with the landing above, just before the review's last fixes, which add
 ## Weak spots
 
 - **At eye height little changes.** A cell is 10 km wide, so its valleys and ridges are seen on maps, from orbit and as far mountains. Nearer ground is still noise, until rivers carve it (W5e).
-- **On flat land rivers can run dead straight** along the grid for some hundred kilometres, as on the coarse map. The River Network gives them curves (W5d).
+- **On flat land rivers can run dead straight** along the grid for some hundred kilometres, as on the coarse map. W5d [mended it in part](worlds-results-rivers.md).
 - **Side valleys on some fronts stand like the teeth of a comb,** one cell apart.
 - **Steep, warm, wet fronts lose their highest peaks.** Where the coarse map is under 1 km high beside deep sea, its noise builds cells of 3 to 4 km, and rivers take them down. The `belt` stop looks for just such a place: a white range there is smaller now on Seed 338112 and green on 379137. On 338112 the coarse map has 23 °C there in summer. At `orbit` Seed 47 loses a patch of snow the same way.
 - **Snow can still end along a straight line** where two cells of the coarse map differ by 3 km and more. Smaller steps are broken up.
