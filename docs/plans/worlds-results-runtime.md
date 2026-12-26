@@ -176,9 +176,12 @@ About a third more near the ground: one Level Error holds for the whole body, an
 | | 40 m/s | Low orbit, 7.7 km/s, or 240 m/s on a moon of 200 km |
 | --- | --- | --- |
 | Solves of 10 s | Always Placed | Always Placed |
+| Solves of 2 s, on a body of 20 km, whose regions are 4 km wide | Always Placed | – |
 | Solves of 40 s | – | Late at a corner, and never called Placed before it was |
 
-W5c promises 6 s for a corner's four, so low orbit has room to spare. A game with a solve that doesn't end keeps every Tick for 30 s of game time and reports None, then Placed once it ends. At most 186 Nodes are asked for at once, over 2,000 random places, speeds and bodies.
+W5c promises 6 s for a corner's four, so low orbit has room to spare. A game with a solve that doesn't end keeps every Tick for 30 s of game time and reports None, then Placed once it ends. At most 179 Nodes are asked for at once, over 2,000 random places, speeds and bodies.
+
+**What the review found:** somebody going straight up or down had no Nodes under them, as rounding gave them a direction, and was told Placed. Every third random place now moves like that.
 
 **Not timed:** the stand-in for erosion is too light for its time to decide anything. A landing's time is W5c's to measure.
 

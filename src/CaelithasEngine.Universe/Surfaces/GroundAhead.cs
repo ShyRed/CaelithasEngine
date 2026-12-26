@@ -8,9 +8,11 @@ namespace CaelithasEngine.Universe.Surfaces;
 /// enough that nobody waits at a border, and whether the ground around them is there.</summary>
 /// <remarks>
 /// <para>
-/// It asks for the near reach first, then for what comes: everything within an eighth of the largest exact Node's side of
-/// the way that <see cref="Lead"/> takes at the present speed. On an Earth-size body that is 156 km, over an hour in a
-/// glider, and as much again in low orbit. The way is never longer than one side, so a fast ship asks for little more.
+/// It asks for the near reach first, then for what comes: everything within the near reach and an eighth of the largest
+/// exact Node's side of the way that <see cref="Lead"/> takes at the present speed. On an Earth-size body that is 158 km,
+/// over an hour in a glider, and as much again in low orbit. The way is never longer than one side, so a fast ship asks
+/// for little more. On a body of a few tens of kilometres the near reach spans several such Nodes: give a smaller
+/// <see cref="NearReach"/> there if landing takes too long.
 /// </para>
 /// <para>
 /// Everybody who needs ground is one of these: each player, each Zone that simulates, and a landing place once it is chosen,
@@ -42,8 +44,11 @@ public readonly record struct GroundAhead
     /// <summary>How long ahead ground is asked for at the present speed.</summary>
     public static readonly TimeSpan Lead = TimeSpan.FromSeconds(20);
 
-    // Nodes asked for ahead: a sixteenth of the largest exact Node's side, so that little is asked for beside the way.
-    private const int LevelsBelow = 4;
+    // Nodes asked for ahead are at least the reach over this wide: few, and little is asked for beside the way.
+    private const double NodesAReach = 2.1;
+
+    // A smaller part of the speed is rounding: somebody goes straight up or down.
+    private const double LeastPart = 1e-9;
 
     // Who stands still may start to walk.
     private const double WalkingPace = 1.4;
@@ -87,8 +92,8 @@ public readonly record struct GroundAhead
         init => _nearReach = value > 0 && double.IsFinite(value) ? value : throw new ArgumentOutOfRangeException(nameof(value), value, "Expected a finite distance above 0.");
     }
 
-    /// <summary>The Nodes to ask for now. The near reach has priority 0 and the rest minus the seconds until somebody could
-    /// be there, so that several people's Nodes compare.</summary>
+    /// <summary>The Nodes to ask for now. The near reach has priority 0 and the rest minus the seconds until it could get
+    /// there at the present speed, or at a walk, so that several people's Nodes compare.</summary>
     /// <param name="ground">The body's ground.</param>
     /// <param name="wants">Room for them, such as <see cref="MostWants"/>.</param>
     /// <returns>How many were written.</returns>
@@ -107,26 +112,28 @@ public readonly record struct GroundAhead
         }
 
         var pace = Math.Max(way.Speed, WalkingPace);
-        var ahead = new Walk(way, way.End, way.Side / 8, Math.Min(ground.CoarsestLevel + LevelsBelow, NodeId.MaxLevel), open);
+        var reach = _nearReach + (way.Side / 8);
+        var ahead = new Walk(way, way.End, reach, way.LevelOf(reach / NodesAReach), open);
         while (ahead.Next(out var node, out var distance))
         {
-            Add(wants, ref count, new GroundWant(node, (float)(-(_nearReach + distance) / pace)));
+            Add(wants, ref count, new GroundWant(node, (float)(-Math.Max(distance - _nearReach, 1) / pace)));
         }
 
         return count;
     }
 
-    /// <summary>Whether the ground of the near reach is there: <see cref="GroundState.Failed"/> if a part of it can't be
-    /// made, so that waiting won't help.</summary>
+    /// <summary>Whether the ground of the near reach is there: <see cref="GroundState.Failed"/> if a part of it, or of
+    /// the Nodes it touches, can't be made, so that waiting won't help.</summary>
     [HotPath]
     public GroundState StateIn(IExactGround ground)
     {
         ArgumentNullException.ThrowIfNull(ground);
         Span<NodeId> open = stackalloc NodeId[Walk.Room];
         var near = Near(new Way(this, ground), open);
-        var all = GroundState.Exact;
+        var (all, count) = (GroundState.Exact, 0);
         while (near.Next(out var node, out _))
         {
+            count++;
             var state = ground.StateOf(node);
             if (state == GroundState.Failed)
             {
@@ -136,7 +143,8 @@ public readonly record struct GroundAhead
             all = state == GroundState.Missing ? state : all;
         }
 
-        return all;
+        // There is always a Node below somebody; none at all must not count as ground.
+        return count > 0 ? all : GroundState.Missing;
     }
 
     /// <summary><see cref="Readiness.Placed"/> once all ground of the near reach is exact, else
@@ -155,22 +163,18 @@ public readonly record struct GroundAhead
     }
 
     // In Nodes about as large as the reach, so that a border just outside it asks for nothing.
-    private Walk Near(in Way way, Span<NodeId> open)
-    {
-        var level = way.CoarsestLevel;
-        for (var side = way.Side; side > 2 * _nearReach && level < NodeId.MaxLevel; side /= 2)
-        {
-            level++;
-        }
-
-        return new Walk(way, way.Up, _nearReach, level, open);
-    }
+    private Walk Near(in Way way, Span<NodeId> open) => new(way, way.Up, _nearReach, way.LevelOf(_nearReach), open);
 
     /// <summary>The way along the ground from below somebody to where they will be.</summary>
     private readonly struct Way
     {
         public Way(in GroundAhead who, IExactGround ground)
         {
+            if (!(who._nearReach > 0))
+            {
+                throw new InvalidOperationException("This GroundAhead has no place: make it with new GroundAhead(position).");
+            }
+
             Radius = ground.Radius;
             CoarsestLevel = ground.CoarsestLevel;
             Side = Radius * (Math.PI / 2) / (1L << CoarsestLevel);
@@ -178,6 +182,11 @@ public readonly record struct GroundAhead
             Up = who._position / height;
             var along = who._velocity - (Up * CubeSphere.Dot(who._velocity, Up));
             var pace = along.Length();
+            if (pace <= LeastPart * who._velocity.Length())
+            {
+                (along, pace) = (default, 0);
+            }
+
             Speed = pace / height * Radius;
             Forward = pace > 0 ? along / pace : default;
             var (sin, cos) = Math.SinCos(Math.Min(Speed * Lead.TotalSeconds, Side) / Radius);
@@ -199,6 +208,18 @@ public readonly record struct GroundAhead
         public double3 Forward { get; }
 
         public double3 End { get; }
+
+        /// <summary>The finest level whose Nodes are at least this wide, on average; the coarsest exact one if none is.</summary>
+        public int LevelOf(double width)
+        {
+            var level = CoarsestLevel;
+            for (var side = Side / 2; side >= width && level < NodeId.MaxLevel; side /= 2)
+            {
+                level++;
+            }
+
+            return level;
+        }
     }
 
     /// <summary>The Nodes of a level that come within a distance of the way or of its start, by splitting the six faces.

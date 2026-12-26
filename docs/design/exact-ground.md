@@ -30,9 +30,9 @@ A solve that fails must not leave somebody waiting for ever, and must not make t
 
 `GroundAhead` is somebody who needs ground: a player, a Zone that simulates, or a landing place once it is chosen, which stands still. It turns a position and a velocity into the Nodes to ask for.
 
-- **First the near reach,** 2 km around them [A], in small Nodes, so that a border farther off asks for nothing urgent. A landing in the middle of a region needs one solve, near an edge two, at a corner up to four.
-- **Then what comes:** all ground within an eighth of a region's side, 16 fine rows, of the way they make in 20 s. On an Earth-size body that is 156 km, and twice that in low orbit. As a region needs its neighbour's solve from 16 rows before the edge, that solve is asked for some 310 to 390 km before the edge: over two hours in a glider, 40 to 50 s in low orbit [calc]. The way counts at most one region's side, so a fast ship doesn't ask for half the body.
-- **The priority is the time until somebody could be there,** so several people's Nodes compare.
+- **First the near reach,** 2 km around them [A], in small Nodes, so that a border farther off asks for nothing urgent. A landing in the middle of a region needs one solve, near an edge two, at a corner up to four. On a body of a few tens of kilometres the near reach itself spans several regions: at 20 km radius a landing needs some 20 solves, unless the game sets a smaller reach.
+- **Then what comes:** all ground within the near reach and an eighth of a region's side, 16 fine rows, of the way they make in 20 s. On an Earth-size body that is 158 km, and twice that in low orbit. A region needs its neighbour's solve from 16 rows before the edge, so that solve is asked for some 330 to 420 km before the edge in a glider, over two hours, and 480 to 570 km before it in low orbit, 60 to 75 s [calc]. The way counts at most one region's side, so a fast ship doesn't ask for half the body.
+- **The priority is the time until somebody's near reach could get there,** at their speed or at a walk, so several people's Nodes compare.
 - **Placed means the near reach is exact** ([Readiness](progressive-content.md)). It comes late when solves are slow, never too early, and nothing in the game waits for it. `StateIn` tells `Failed` from not yet.
 - **The game decides who asks.** Somebody far too high to land needs no exact ground; the terrain draws coarse ground there.
 

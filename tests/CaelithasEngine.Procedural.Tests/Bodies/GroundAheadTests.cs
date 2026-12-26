@@ -15,8 +15,8 @@ namespace CaelithasEngine.Procedural.Tests.Bodies;
 public sealed class GroundAheadTests
 {
     // From the middle of a region over a border inside a face, a region's corner, a cube edge and a cube corner, at a
-    // glider's speed and in low orbit, on Earth's size and a small moon's. W5c gives the solves at a corner 6 s; here they
-    // get 10 s each, one after another. With 40 s each, low orbit is too fast: the ground comes late, and until then
+    // glider's speed and in low orbit, on Earth's size and on small moons'. W5c gives the solves at a corner 6 s; here they
+    // get 10 s each, one after another, and 2 s where the regions are only 4 km wide. With 40 s each, low orbit is too fast: the ground comes late, and until then
     // nobody is told that it is there.
     [Theory]
     [InlineData(6_371_000, 40, 10, false)]
@@ -24,6 +24,7 @@ public sealed class GroundAheadTests
     [InlineData(6_371_000, 7_700, 40, true)]
     [InlineData(200_000, 40, 10, false)]
     [InlineData(200_000, 240, 10, false)]
+    [InlineData(BodyRecipe.MinRadius, 40, 2, false)]
     public void Wants_OnTheWayOverABorder_HaveTheGroundMadeInTime_OrItIsntPlaced(double radius, double speed, double seconds, bool isLate)
     {
         var late = 0;
@@ -74,26 +75,36 @@ public sealed class GroundAheadTests
             var radius = BodyRecipe.MinRadius * Math.Pow(BodyRecipe.MaxRadius / BodyRecipe.MinRadius, random.NextDouble());
             var ground = new SlowGround(radius, 1);
             var up = Unit(Direction(random));
-            var velocity = Direction(random) * Math.Pow(10, (random.NextDouble() * 7) - 1);
+            // Every third goes straight up or down, where rounding leaves a direction that means nothing.
+            var velocity = (n % 3) switch { 0 => up, 1 => -up, _ => Direction(random) } * Math.Pow(10, (random.NextDouble() * 7) - 1);
             var height = 1 + random.NextDouble();
-            var who = new GroundAhead(up * (radius * height)) { Velocity = velocity };
+            var side = radius * Math.PI / 2 / (1 << ground.CoarsestLevel);
+            var near = n % 2 == 0 ? Math.Min(2_000, side) : side * random.NextDouble();
+            var who = new GroundAhead(up * (radius * height)) { Velocity = velocity, NearReach = near };
             var named = wants.AsSpan(0, who.Wants(ground, wants)).ToArray();
             most = Math.Max(most, named.Length);
 
             Assert.Equal(named.Length, named.Select(want => (want.Node, want.Priority == 0)).Distinct().Count());
-            foreach (var place in Around(up, 2_000 / radius))
+            foreach (var place in Around(up, near / radius))
             {
                 Assert.Contains(named, want => want.Priority == 0 && CubeSphere.NodeAt(place, want.Node.Level) == want.Node);
             }
 
-            var side = radius * Math.PI / 2 / (1 << ground.CoarsestLevel);
             var along = velocity - (up * double3.Dot(velocity, up));
             var angle = Math.Min(along.Length() / height * 20, side) / radius * random.NextDouble();
-            var later = (up * Math.Cos(angle)) + (Unit(along) * Math.Sin(angle));
-            foreach (var place in Around(later, side / 8 / radius))
+            var later = along.Length() > 1e-6 * velocity.Length() ? (up * Math.Cos(angle)) + (Unit(along) * Math.Sin(angle)) : up;
+            foreach (var place in Around(later, (near + (side / 8)) / radius))
             {
                 Assert.Contains(named, want => want.Priority < 0 && CubeSphere.NodeAt(place, want.Node.Level) == want.Node);
             }
+
+            // What is farther off is less urgent, and more so for whoever is faster.
+            var ahead = named.Where(want => want.Priority < 0).OrderBy(want => CubeSphere.Bounds(want.Node, radius, default).DistanceTo(up * radius)).ToArray();
+            Assert.Equal(ahead.OrderByDescending(want => want.Priority).Select(want => want.Priority), ahead.Select(want => want.Priority));
+            Assert.True(CubeSphere.Bounds(ahead[^1].Node, radius, default).DistanceTo(up * radius) < near + 2 || ahead[0].Priority > ahead[^1].Priority);
+            var fast = wants.AsSpan(0, (who with { Velocity = along * 1e6 }).Wants(ground, wants)).ToArray().ToDictionary(want => (want.Node, want.Priority == 0), want => want.Priority);
+            Assert.True(!fast.TryGetValue((ahead[^1].Node, false), out var sooner) || sooner >= ahead[^1].Priority);
+            Assert.Equal(GroundState.Missing, who.StateIn(ground));
         }
 
         TestContext.Current.TestOutputHelper?.WriteLine($"{most} Nodes at most");
@@ -134,7 +145,8 @@ public sealed class GroundAheadTests
     public void Ahead_OutsideItsRange_ThrowsNamingIt()
     {
         var place = new double3(1, 0, 0);
-        Assert.Throws<ArgumentOutOfRangeException>(() => new GroundAhead(default));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new GroundAhead(default(double3)));
+        Assert.Contains("no place", Assert.Throws<InvalidOperationException>(() => default(GroundAhead).StateIn(new SlowGround(6_371_000, 1))).Message, StringComparison.Ordinal);
         Assert.Throws<ArgumentOutOfRangeException>(() => new GroundAhead(place) { Velocity = new double3(double.NaN, 0, 0) });
         Assert.Throws<ArgumentOutOfRangeException>(() => new GroundAhead(place) { NearReach = 0 });
         Assert.Contains("MostWants", Assert.Throws<ArgumentException>(() => new GroundAhead(place).Wants(new SlowGround(6_371_000, 1), new GroundWant[3])).Message, StringComparison.Ordinal);
