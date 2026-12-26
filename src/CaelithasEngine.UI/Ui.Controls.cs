@@ -12,6 +12,7 @@ public sealed unsafe partial class Ui
     private Dialog? _dialog;
     private bool _dialogOpening;
     private ImGuiID _dialogReturn;
+    private bool _dragsTrack;
 
     /// <summary>A heading in the title size.</summary>
     [HotPath]
@@ -101,46 +102,138 @@ public sealed unsafe partial class Ui
             throw new ArgumentOutOfRangeException(nameof(max), max, $"A slider's max must be above its min ({min}).");
         }
 
-        step = step > 0f ? step : (max - min) / 20f;
         var before = value;
         Row(label, VisibleText(label), ControlKind.Slider, selected: false, out var rowMin, out var rowMax);
-        var focused = ImGui.IsItemFocused();
-        var padding = Px(_skin.Metrics.Padding);
-        var height = (rowMax.Y - rowMin.Y) * 0.2f;
-        var trackMin = new float2(rowMin.X + ((rowMax.X - rowMin.X) * 0.55f), ((rowMin.Y + rowMax.Y) / 2f) - (height / 2f));
-        var trackMax = new float2(rowMax.X - padding, trackMin.Y + height);
+        var track = TrackOf(rowMin, rowMax);
+        MoveSlider(ref value, min, max, step, track, isDragged: ImGui.IsItemActive() && ActiveDevice == ActiveDevice.Mouse);
+        DrawTrack(track, (value - min) / (max - min), isSet: true);
+        Span<char> number = stackalloc char[24];
+        var written = value.TryFormat(number, out var length, "0.##", CultureInfo.InvariantCulture) ? length : 0;
+        DrawBeside(track, number[..written]);
+        return value != before;
+    }
 
-        if (ImGui.IsItemActive() && ActiveDevice == ActiveDevice.Mouse)
+    /// <summary>A value the player may set or leave open, when something else decides it.</summary>
+    /// <remarks>
+    /// Set, it looks like any slider; open, a ring marks <see cref="OpenValue.Own"/>. Left, right and a drag on the track set it,
+    /// starting from what shows. Confirm, or a click on the row's name, opens a set value, and brings it back when pressed
+    /// again, so a press too many costs nothing. A value that was never set, it sets to <see cref="OpenValue.Own"/>.
+    /// </remarks>
+    /// <param name="label">What the value is.</param>
+    /// <param name="value">The value, set or open.</param>
+    /// <param name="range">How far it goes, and by which steps.</param>
+    /// <param name="text">Stands beside the track: the value with its unit, and in words whether it is set, as the mark alone is easy to miss.</param>
+    /// <returns>Whether the value changed this Frame, was opened or was set.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="range"/>'s max isn't above its min.</exception>
+    /// <example>
+    /// <code>
+    /// if (ui.Slider("Sea", ref _sea, new SliderRange(0, 100, 5), _seaText)) { _seaText = _sea.IsSet ? $"{_sea.Value} %, set" : $"{_sea.Value} %"; }
+    /// </code>
+    /// </example>
+    [HotPath]
+    public bool Slider(ReadOnlySpan<char> label, ref OpenValue value, in SliderRange range, ReadOnlySpan<char> text)
+    {
+        UseWhileDrawing();
+        var (min, max, step) = range;
+        if (!(max > min))
+        {
+            throw new ArgumentOutOfRangeException(nameof(range), max, $"A slider's max must be above its min ({min}).");
+        }
+
+        // What isn't known yet stands at the start.
+        value = float.IsNaN(value.Own) ? value with { Own = min } : value;
+        var before = value;
+        var pressed = Row(label, VisibleText(label), ControlKind.Slider, selected: false, out var rowMin, out var rowMax);
+        var track = TrackOf(rowMin, rowMax);
+        var byMouse = ActiveDevice == ActiveDevice.Mouse;
+        if (ImGui.IsItemActivated())
+        {
+            // A drag that began on the track goes on wherever the pointer is.
+            _dragsTrack = byMouse && ImGui.GetIO().MousePos.X >= track.Min.X - Px(_skin.Metrics.Padding);
+        }
+
+        if (pressed && !(byMouse && _dragsTrack))
+        {
+            value = value.IsSet ? value.Open() : value.SetTo(Math.Clamp(value.Last ?? value.Own, min, max));
+        }
+        else
+        {
+            var shown = value.Value;
+            if (MoveSlider(ref shown, min, max, step, track, isDragged: byMouse && _dragsTrack && ImGui.IsItemActive()))
+            {
+                value = value.SetTo(shown);
+            }
+        }
+
+        DrawTrack(track, Math.Clamp((value.Value - min) / (max - min), 0f, 1f), value.IsSet);
+        DrawBeside(track, text);
+        return value != before;
+    }
+
+    // The right part of a slider's row.
+    private (float2 Min, float2 Max) TrackOf(float2 rowMin, float2 rowMax)
+    {
+        var height = (rowMax.Y - rowMin.Y) * 0.2f;
+        var min = new float2(rowMin.X + ((rowMax.X - rowMin.X) * 0.55f), ((rowMin.Y + rowMax.Y) / 2f) - (height / 2f));
+        return (min, new float2(rowMax.X - Px(_skin.Metrics.Padding), min.Y + height));
+    }
+
+    // Moves a slider's value by the pointer, or by left and right while its row, drawn just before, has focus. Returns whether
+    // that was asked for, also where the value is at its end.
+    [HotPath]
+    private static bool MoveSlider(ref float value, float min, float max, float step, (float2 Min, float2 Max) track, bool isDragged)
+    {
+        step = step > 0f ? step : (max - min) / 20f;
+        if (isDragged)
         {
             // The nearest step to the pointer, or max when that is nearer: the range need not be whole steps.
-            var t = Math.Clamp((ImGui.GetIO().MousePos.X - trackMin.X) / (trackMax.X - trackMin.X), 0f, 1f);
+            var t = Math.Clamp((ImGui.GetIO().MousePos.X - track.Min.X) / (track.Max.X - track.Min.X), 0f, 1f);
             var raw = min + (t * (max - min));
             var snapped = Math.Clamp(min + (MathF.Round((raw - min) / step) * step), min, max);
             value = max - raw < MathF.Abs(snapped - raw) ? max : snapped;
-        }
-        else if (focused && Side() is var side && side != 0)
-        {
-            // To the next step in that direction; from an off-step value, the nearest step beyond it. Clamping makes
-            // the ends reachable.
-            const float Slack = 1e-4f;
-            var steps = (value - min) / step;
-            var next = side > 0 ? MathF.Floor(steps + Slack) + 1f : MathF.Ceiling(steps - Slack) - 1f;
-            value = Math.Clamp(min + (next * step), min, max);
+            return true;
         }
 
+        if (!ImGui.IsItemFocused() || Side() is not (var side and not 0))
+        {
+            return false;
+        }
+
+        // To the next step in that direction; from an off-step value, the nearest step beyond it. Clamping makes
+        // the ends reachable.
+        const float Slack = 1e-4f;
+        var steps = (value - min) / step;
+        var next = side > 0 ? MathF.Floor(steps + Slack) + 1f : MathF.Ceiling(steps - Slack) - 1f;
+        value = Math.Clamp(min + (next * step), min, max);
+        return true;
+    }
+
+    // Filled up to a value that is set; a ring at one that isn't.
+    [HotPath]
+    private void DrawTrack((float2 Min, float2 Max) track, float part, bool isSet)
+    {
         var palette = _skin.Palette;
         var drawList = ImGui.GetWindowDrawList();
-        drawList.AddRectFilled(in trackMin, in trackMax, Color(palette.Background), height / 2f, ImDrawFlags.None);
-        var fillMax = new float2(trackMin.X + ((trackMax.X - trackMin.X) * ((value - min) / (max - min))), trackMax.Y);
-        drawList.AddRectFilled(in trackMin, in fillMax, Color(palette.Accent), height / 2f, ImDrawFlags.None);
+        var height = track.Max.Y - track.Min.Y;
+        drawList.AddRectFilled(in track.Min, in track.Max, Color(palette.Background), height / 2f, ImDrawFlags.None);
+        var at = track.Min.X + ((track.Max.X - track.Min.X) * part);
+        if (isSet)
+        {
+            var fillMax = new float2(at, track.Max.Y);
+            drawList.AddRectFilled(in track.Min, in fillMax, Color(palette.Accent), height / 2f, ImDrawFlags.None);
+            return;
+        }
 
-        Span<char> number = stackalloc char[24];
-        var written = value.TryFormat(number, out var length, "0.##", CultureInfo.InvariantCulture) ? length : 0;
-        var text = number[..written];
-        var textWidth = ImGui.CalcTextSize(text, false, -1f).X;
-        var at = new float2(trackMin.X - padding - textWidth, (rowMin.Y + rowMax.Y - _bodySize) / 2f);
-        drawList.AddText(in at, Color(palette.Text), text);
-        return value != before;
+        var middle = new float2(at, (track.Min.Y + track.Max.Y) / 2f);
+        drawList.AddCircleFilled(in middle, height * 0.85f, Color(palette.Background), 0);
+        drawList.AddCircle(in middle, height * 0.85f, Color(palette.Accent), 0, Px(2.5f));
+    }
+
+    private void DrawBeside((float2 Min, float2 Max) track, ReadOnlySpan<char> text)
+    {
+        var width = ImGui.CalcTextSize(text, false, -1f).X;
+        var at = new float2(track.Min.X - Px(_skin.Metrics.Padding) - width, (track.Min.Y + track.Max.Y - _bodySize) / 2f);
+        ImGui.GetWindowDrawList().AddText(in at, Color(_skin.Palette.Text), text);
     }
 
     /// <summary>One choice of <paramref name="options"/>. Confirm opens the list; left and right step through it while focused.</summary>
@@ -221,25 +314,14 @@ public sealed unsafe partial class Ui
 
     /// <summary>A list of <paramref name="items"/> with one selected, <paramref name="rows"/> tall; Confirm or a click selects.</summary>
     /// <returns>Whether <paramref name="selected"/> changed this Frame.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="rows"/> isn't above 0.</exception>
+    /// <exception cref="InvalidOperationException">It lies in <see cref="Rows"/>: a list scrolls by itself.</exception>
     [HotPath]
     public bool List(ReadOnlySpan<char> label, ref int selected, ReadOnlySpan<string> items, int rows = 5)
     {
-        UseWhileDrawing();
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(rows);
         var before = selected;
-        var row = Px(_skin.Metrics.RowHeight);
-        var spacing = Px(_skin.Metrics.Spacing);
-        var padding = Px(_skin.Metrics.FocusWidth) * 2f;
-        ImGui.SetCursorPosX(_columnX);
-        var size = new float2(_columnWidth, (rows * row) + ((rows - 1) * spacing) + (2f * padding));
-        var (columnX, columnWidth) = (_columnX, _columnWidth);
-        var windowPadding = new float2(padding, padding);
-        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, in windowPadding);
-        var size2 = (float2?)size;
-        if (ImGui.BeginChild(label, in size2, ImGuiChildFlags.NavFlattened | ImGuiChildFlags.AlwaysUseWindowPadding, ImGuiWindowFlags.None))
+        using (Rows(label, rows))
         {
-            _columnX = padding;
-            _columnWidth = ImGui.GetContentRegionAvail().X;
             for (var i = 0; i < items.Length; i++)
             {
                 ImGui.PushID(i);
@@ -252,9 +334,6 @@ public sealed unsafe partial class Ui
             }
         }
 
-        ImGui.EndChild();
-        ImGui.PopStyleVar(1);
-        (_columnX, _columnWidth) = (columnX, columnWidth);
         return selected != before;
     }
 
