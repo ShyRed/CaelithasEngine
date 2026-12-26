@@ -270,6 +270,8 @@ public sealed class GroundAheadTests
 
         protected override NoParameters Read(BodyInput body) => default;
 
+        protected override ChangeLimit Limit(NoParameters parameters) => default;
+
         protected override BodyMap Run(NoParameters parameters, RegionStageInput input, GenContext context)
         {
             _hasStarted = true;

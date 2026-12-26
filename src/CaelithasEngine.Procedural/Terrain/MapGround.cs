@@ -6,9 +6,9 @@ using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasEngine.Procedural.Terrain;
 
-/// <summary>Heights from a Body Map: its smooth ground, and noise for all that is finer than its cells.</summary>
-/// <remarks>A height is <c>map + strength · noise</c>. The map is the coarse one or a Bake Region's; strength and noise come
-/// from the coarse map in both cases (<see cref="MapShape"/>).</remarks>
+/// <summary>Heights from a body's coarse map: its smooth ground, and noise for all that is finer than its cells.</summary>
+/// <remarks>A height is <c>map + strength · noise</c> (<see cref="MapShape"/>). It is all of coarse ground, and what exact
+/// ground's changes are added to.</remarks>
 [Deterministic]
 internal sealed class MapGround : IHeightField
 {
@@ -18,13 +18,11 @@ internal sealed class MapGround : IHeightField
     private readonly Fbm _fine;
 
     /// <param name="shape">What the body's coarse map gives.</param>
-    /// <param name="map">The heights to read: the coarse map's, or finer ones made from it.</param>
-    /// <param name="held">How many of the noise's first octaves those heights hold already.</param>
-    public MapGround(MapShape shape, BodyField map, int held)
+    public MapGround(MapShape shape)
     {
-        _map = map;
+        _map = shape.Map;
         _strength = shape.Strength;
-        (_broad, _fine) = shape.Noise(held, int.MaxValue);
+        (_broad, _fine) = shape.Noise(0, int.MaxValue);
     }
 
     /// <inheritdoc/>
@@ -42,7 +40,10 @@ internal sealed class MapGround : IHeightField
     }
 
     /// <summary>As <see cref="ISurface.Bounds"/>.</summary>
-    public HeightRange Bounds(NodeId node)
+    public HeightRange Bounds(NodeId node) => Bounds(node, 0, 0);
+
+    /// <summary>Bounds on this ground with a change on top that lies in a range of its own.</summary>
+    public HeightRange Bounds(NodeId node, double least, double most)
     {
         var centre = RockyGround.Centre(node, out var reach);
         var (mapMin, mapMax) = _map.Range(node);
@@ -50,6 +51,6 @@ internal sealed class MapGround : IHeightField
         var (broadMin, broadMax) = _broad.Range(centre, reach);
         var (fineMin, fineMax) = _fine.Range(centre, reach);
         var (low, high) = (broadMin + fineMin, broadMax + fineMax);
-        return RockyGround.Padded(mapMin + (low * (low < 0 ? strongest : weakest)), mapMax + (high * (high > 0 ? strongest : weakest)));
+        return RockyGround.Padded(mapMin + (low * (low < 0 ? strongest : weakest)) + least, mapMax + (high * (high > 0 ? strongest : weakest)) + most);
     }
 }

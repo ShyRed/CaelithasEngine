@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Generation;
@@ -37,7 +38,7 @@ public sealed class BodyRegionsTests : IDisposable
         var map = Map(Earth);
         int[] regions = [0, 1, 2, 3, 5, 9, 17];
         var hashes = new List<string>();
-        for (var order = 0; order < 4; order++)
+        for (var order = 0; order < 3; order++)
         {
             using var launch = new Launch(threads: order % 2 == 0 ? 4 : 1, stages: [new RegionHeightStage(), new FakeStage { Adds = (region, cell) => (region * 37 % 101) + (cell % 5) }]);
             var ground = launch.Regions.Of(Earth, map, 1);
@@ -48,24 +49,22 @@ public sealed class BodyRegionsTests : IDisposable
             }
 
             using var hash = new GoldenHash();
-            var chunk = new SurfaceChunk();
-            foreach (var region in regions)
+            var nodes = regions.Select(ground.Cut.NodeOf).SelectMany(top => (NodeId[])[top, top.Child(0).Child(0).Child(0), top.Child(3).Child(3), top.Child(1).Child(2).Child(1).Child(2).Child(0)]).ToArray();
+            var chunks = BuildAll(nodes, (node, chunk, _) => Exact(node).Build(node, chunk));
+            foreach (var (node, chunk) in nodes.Zip(chunks))
             {
-                var top = ground.Cut.NodeOf(region);
-                foreach (var node in (NodeId[])[top, top.Child(0).Child(0).Child(0), top.Child(3).Child(3), top.Child(1).Child(2).Child(1).Child(2).Child(0)])
-                {
-                    Assert.True(ground.TryGround(node, out var surface));
-                    surface.Build(node, chunk);
-                    var (bounds, estimate) = (surface.Bounds(node), surface.Estimate(node));
-                    hash.Add<float>(chunk.Heights).Add<uint>(chunk.Normals).Add<double3>(chunk.Points)
-                        .Add(bounds.Min).Add(bounds.Max).Add(estimate.MeanHeight).Add(estimate.WaterFraction).Add(surface.LevelError(node.Level));
-                }
+                var surface = Exact(node);
+                var (bounds, estimate) = (surface.Bounds(node), surface.Estimate(node));
+                hash.Add<float>(chunk.Heights).Add<uint>(chunk.Normals).Add<double3>(chunk.Points)
+                    .Add(bounds.Min).Add(bounds.Max).Add(estimate.MeanHeight).Add(estimate.WaterFraction).Add(surface.LevelError(node.Level));
             }
 
             hashes.Add(hash.ToString());
+
+            ISurface Exact(NodeId node) => ground.TryGround(node, out var surface) ? surface : throw new InvalidOperationException($"{node} isn't there");
         }
 
-        Assert.All(hashes, hash => Assert.Equal("68e27e0a1c4768f1d021bae106198498", hash));
+        Assert.All(hashes, hash => Assert.Equal("9b151b680b5eb9abbe5802b08574b7de", hash));
     }
 
     // Solves that differ, as erosion's will: a Surface Chunk on one side of a region's edge has its neighbour's points,
@@ -87,8 +86,7 @@ public sealed class BodyRegionsTests : IDisposable
             surface.Build(node, chunk);
             for (var n = 0; n < 4 * SurfaceChunk.Quads; n++)
             {
-                var (side, at) = (n / SurfaceChunk.Quads, n % SurfaceChunk.Quads);
-                var (i, j) = side switch { 0 => (at, 0), 1 => (SurfaceChunk.Quads, at), 2 => (SurfaceChunk.Quads - at, SurfaceChunk.Quads), _ => (0, SurfaceChunk.Quads - at) };
+                var (i, j) = OnEdge(n);
                 var index = SurfaceChunk.IndexOf(i, j);
                 var here = (chunk.Heights[index], chunk.Normals[index], chunk.Points[index]);
                 var direction = CubeSphere.LatticeDirection(node, i, j, SurfaceChunk.Quads);
@@ -105,20 +103,27 @@ public sealed class BodyRegionsTests : IDisposable
     }
 
     // What drawing and collision rely on, for Nodes of a region down to the finest: samples in the Node's bounds, drawn
-    // triangles within the level's error, which is the same for every region. On bodies whose noise ends early too.
+    // triangles within the level's error, which is the same for every region. Also where stages change heights as much, and
+    // as differently from cell to cell and region to region, as they said they might. Where they change nothing, exact ground
+    // is coarse ground to the bit, so it asks for the same Nodes and its hills stay where they are.
     [Theory]
-    [InlineData(6_371_000, 1.1)]
-    [InlineData(200_000, 1.4)]
-    [InlineData(BodyRecipe.MinRadius, 1.8)]
-    public void Ground_OfAnyRegion_LiesInItsBounds_AndItsTrianglesWithinTheLevelsError(double radius, double mostNodes)
+    [InlineData(6_371_000, false)]
+    [InlineData(6_371_000, true)]
+    [InlineData(200_000, true)]
+    [InlineData(BodyRecipe.MinRadius, false)]
+    [InlineData(BodyRecipe.MinRadius, true)]
+    public void Ground_OfAnyRegion_LiesInItsBounds_AndItsTrianglesWithinTheLevelsError(double radius, bool changes)
     {
         var recipe = Earth with { Radius = radius };
         var map = Map(recipe);
-        using var launch = new Launch();
+        var most = (float)(radius * 3e-5);
+        var rough = new FakeStage { Moves = new(2 * most, most), Adds = (region, cell) => ((((region * 7) + (cell * 13)) % 5) - 2) * most / 2 };
+        using var launch = new Launch(stages: changes ? [new RegionHeightStage(), rough] : null);
         var ground = launch.Regions.Of(recipe, map, 1);
         launch.UntilExact(ground, ground.Cut.NodeOf(0), ground.Cut.NodeOf(13));
+        var coarse = new CoarseSurface(recipe, map);
         var random = new Random(5);
-        var chunk = new SurfaceChunk();
+        var (chunk, plain) = (new SurfaceChunk(), new SurfaceChunk());
         var closest = 0.0;
         for (var n = 0; n < 100; n++)
         {
@@ -131,6 +136,8 @@ public sealed class BodyRegionsTests : IDisposable
 
             Assert.True(ground.TryGround(node, out var surface));
             surface.Build(node, chunk);
+            coarse.Build(node, plain);
+            Assert.Equal(!changes, chunk.Heights.SequenceEqual(plain.Heights) && chunk.Normals.SequenceEqual(plain.Normals) && chunk.Points.SequenceEqual(plain.Points) && surface.LevelError(node.Level) == coarse.LevelError(node.Level));
             var bounds = surface.Bounds(node);
             var points = chunk.Points;
             var scale = 1.0 / ((long)SurfaceChunk.Quads << node.Level);
@@ -148,37 +155,175 @@ public sealed class BodyRegionsTests : IDisposable
             }
         }
 
-        // Its small hills are coarse ground's, so they stay where they are when it takes that one's place.
-        var coarse = new CoarseSurface(recipe, map);
-        Assert.True(ground.TryGround(ground.Cut.NodeOf(0), out var exact));
-        var (both, first, second) = (0.0, 0.0, 0.0);
-        for (var n = 0; n < 2_000; n++)
+        TestContext.Current.TestOutputHelper?.WriteLine($"A drawn point came to {closest:P0} of the error");
+    }
+
+    // What is drawn while ground is made, around a cube corner, whose regions come one after another: always one ground over
+    // the whole body, at every Detail Level and over every border; each step leads from the last to the next as it says; and
+    // where all solves of a Node are in it, it is the exact ground to the bit and no later step changes it.
+    [Fact]
+    public void Drawn_StepByStep_IsOneGroundEverywhere_AndExactWhereItIsFinal()
+    {
+        var map = Map(Earth);
+        var sizes = new ChangeLimit(300, 300);
+        RegionStage[] Stages() => [new RegionHeightStage(), new FakeStage { Moves = sizes, Adds = (region, cell) => ((region * 37 % 7) - 3) * 40 + (cell % 3 * 50) }];
+        using var launch = new Launch(stages: Stages(), isDrawn: true);
+        var ground = launch.Regions.Of(Earth, map, 1);
+        launch.Until(() => ground.Drawn is not null, "coarse ground is laid out");
+        var drawn = ground.Drawn!;
+        var coarse = new CoarseSurface(Earth, map);
+        var nodes = Around(ground);
+        AssertSame(coarse, drawn);
+
+        var higher = nodes.Select(_ => new float[SurfaceChunk.TileLength]).ToArray();
+        var final = new HashSet<NodeId>();
+        var (steps, compared) = (0, 0);
+        int[] order = [0, 13, 1, 5];
+        for (var k = 0; k < order.Length; k++)
         {
-            var place = CubeSphere.Direction(0, 0.05 + (0.4 * random.NextDouble()), 0.05 + (0.4 * random.NextDouble()));
-            var step = new double3(0, 1, 0) * (150 / radius);
-            var (a, b) = (Bend(coarse, place, step), Bend(exact, place, step));
-            (both, first, second) = (both + (a * b), first + (a * a), second + (b * b));
+            launch.UntilExact(ground, [.. order[..(k + 1)].Select(region => ground.Cut.NodeOf(region))]);
+            while (TryStep(launch, ground, out var step))
+            {
+                steps++;
+                Assert.Same(drawn, step.Before);
+                Assert.Same(ground.Drawn, step.After);
+                Assert.True(step.After.IsForLookingOnly);
+                drawn = step.After;
+                var seen = new Dictionary<double3, double3>();
+                var after = BuildAll(nodes, (node, chunk, k) => step.Build(node, chunk, higher[k]));
+                var befores = BuildAll(nodes, (node, chunk, _) => step.Before.Build(node, chunk));
+                var exacts = BuildAll(nodes, (node, chunk, _) =>
+                {
+                    if (ground.TryGround(node, out var exact))
+                    {
+                        exact.Build(node, chunk);
+                    }
+                });
+                for (var at = 0; at < nodes.Length; at++)
+                {
+                    var (node, chunk, before) = (nodes[at], after[at], befores[at]);
+                    var bounds = drawn.Bounds(node);
+                    var most = 0f;
+                    for (var n = 0; n < SurfaceChunk.TileLength; n++)
+                    {
+                        most = Math.Max(most, Math.Abs(chunk.Heights[n] - before.Heights[n] - higher[at][n]));
+                        Assert.True(Math.Abs(higher[at][n]) <= step.Largest);
+                    }
+
+                    Assert.InRange(most, 0, 0.01);
+
+                    var differs = !chunk.Points.SequenceEqual(before.Points) || !chunk.Normals.SequenceEqual(before.Normals);
+                    Assert.True(step.Differs(node) || !differs, $"{node} changes, though step {steps} says it doesn't");
+                    Assert.False(final.Contains(node) && step.Differs(node), $"{node} was final and changes in step {steps}");
+                    for (var n = 0; n < 4 * SurfaceChunk.Quads; n++)
+                    {
+                        var (i, j) = OnEdge(n);
+                        var index = SurfaceChunk.IndexOf(i, j);
+                        Assert.InRange(chunk.Heights[index], bounds.Min, bounds.Max);
+                        var direction = CubeSphere.LatticeDirection(node, i, j, SurfaceChunk.Quads);
+                        Assert.True(seen.TryAdd(direction, chunk.Points[index]) || seen[direction] == chunk.Points[index], $"{node} parts from its neighbour in step {steps}");
+                    }
+
+                    if (step.IsFinal(node))
+                    {
+                        // Nobody may have asked for the region it lies in: then there is no exact ground to ask yet.
+                        final.Add(node);
+                        if (!ground.TryGround(node, out _))
+                        {
+                            continue;
+                        }
+
+                        compared++;
+                        Assert.True(chunk.Points.SequenceEqual(exacts[at].Points) && chunk.Normals.SequenceEqual(exacts[at].Normals), $"{node} isn't exact ground, though step {steps} says it is final");
+                    }
+                }
+            }
         }
 
-        Assert.InRange(both / Math.Sqrt(first * second), 0.98, 1);
+        Assert.InRange(steps, 2, 30);
+        Assert.InRange(final.Count, nodes.Length / 4, nodes.Length - 1);
+        Assert.InRange(compared, nodes.Length / 4, int.MaxValue);
+        Assert.False(ground.TryStep(out _));
 
-        // On Earth's size it asks for as many Nodes as coarse ground, whose noise decides there. Small bodies are steep beside
-        // their size, so there the map decides, and joining it from finer cells is given room.
-        var (few, many) = (0, 0);
-        for (var n = 0; n < 8; n++)
+        // In one step, the same ground.
+        using var other = new Launch(stages: Stages(), isDrawn: true);
+        var again = other.Regions.Of(Earth, map, 1);
+        other.UntilExact(again, [.. order.Reverse().Select(region => again.Cut.NodeOf(region))]);
+        while (TryStep(other, again, out _))
         {
-            var up = CubeSphere.Direction(n % 6, random.NextDouble(), random.NextDouble());
-            var view = DetailView.Perspective(up * (radius + coarse.Sample(up).Height + 1.7), 1080, 1.13, 8, 20, 17);
-            few += new DetailSelector(16_384).Select(coarse, view).Length;
-            many += new DetailSelector(16_384).Select(new WithErrors(coarse, exact), view).Length;
         }
 
-        TestContext.Current.TestOutputHelper?.WriteLine($"Nodes: {many / 8} with exact ground's errors, {few / 8} with coarse ground's; a drawn point came to {closest:P0} of the error");
-        Assert.InRange((double)many / few, 1, mostNodes);
+        AssertSame(drawn, again.Drawn!);
 
-        static double Bend(ISurface surface, double3 place, double3 step) => surface.Sample(Unit(place - step)).Height - (2 * surface.Sample(place).Height) + surface.Sample(Unit(place + step)).Height;
+        void AssertSame(ISurface one, ISurface other)
+        {
+            var (these, those) = (BuildAll(nodes, (node, chunk, _) => one.Build(node, chunk)), BuildAll(nodes, (node, chunk, _) => other.Build(node, chunk)));
+            Assert.All(these.Zip(those), pair => Assert.True(pair.First.Points.SequenceEqual(pair.Second.Points)));
+        }
 
-        static double3 Unit(double3 v) => v / v.Length();
+        // The large Nodes, the regions around the cube corner, and small Nodes at their corners and edges.
+        static NodeId[] Around(BodyGround ground)
+        {
+            var regions = ground.Cut.Needs(0).Select(ground.Cut.NodeOf).ToArray();
+            return [.. Enumerable.Range(0, 6).Select(face => new NodeId(face, 0, 0, 0)), .. regions, .. regions.SelectMany(top => Enumerable.Range(0, 4).SelectMany(k => (NodeId[])[Corner(top, k, k % 2 == 0 ? 2 : 6), Corner(top, k, 14)]))];
+        }
+    }
+
+    // A region let go goes back to coarse ground, in a step, and ground that stays isn't touched. The change is far larger
+    // than all relief, so bounds that forget it show.
+    [Fact]
+    public void Drawn_OfARegionLetGo_IsCoarseAgain()
+    {
+        var time = new FakeTimeProvider();
+        var map = Map(Earth);
+        using var launch = new Launch(stages: [new RegionHeightStage(), new FakeStage { Moves = new(20_000, 20_000), Adds = (_, _) => 20_000 }], time: time, kept: 1, isDrawn: true);
+        var ground = launch.Regions.Of(Earth, map, 1);
+        var (first, second) = (Middle(ground.Cut.NodeOf(0)), Middle(ground.Cut.NodeOf(17)));
+        IGroundStep? step = null;
+        launch.UntilExact(ground, first);
+        while (TryStep(launch, ground, out var next))
+        {
+            step = next;
+        }
+
+        Assert.True(step!.IsFinal(first));
+        var here = Unit(first);
+        var height = ground.Drawn!.Sample(here).Height;
+        Assert.All((NodeId[])[new(0, 0, 0, 0), first.Parent.Parent.Parent.Parent.Parent, first], node => Assert.InRange(height, ground.Drawn.Bounds(node).Min, ground.Drawn.Bounds(node).Max));
+        Assert.Equal(height, ground.Drawn.Estimate(first).MeanHeight, 5_000.0);
+        time.Advance(TimeSpan.FromSeconds(6));
+        launch.UntilExact(ground, second);
+        while (TryStep(launch, ground, out var next))
+        {
+            step = next;
+        }
+
+        Assert.Equal((1, false, true), (ground.RegionsHeld, step.IsFinal(first), step.IsFinal(second)));
+        var coarse = new CoarseSurface(Earth, map);
+        var there = Unit(second);
+        Assert.Equal(coarse.Sample(here).Height, ground.Drawn.Sample(here).Height);
+        Assert.Equal(coarse.Sample(there).Height + 20_000, ground.Drawn.Sample(there).Height, 0.001);
+
+        static double3 Unit(NodeId node) => CubeSphere.LatticeDirection(node, 1, 1, 2);
+    }
+
+    // With the stand-in nothing changes, so a step has nothing to rebuild and only says what is final. A game that draws
+    // nothing gets no steps.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Drawn_WhereNothingChanges_RebuildsNothing(bool isDrawn)
+    {
+        using var launch = new Launch(isDrawn: isDrawn);
+        var ground = launch.Regions.Of(Earth, Map(Earth), 1);
+        var node = Middle(ground.Cut.NodeOf(0));
+        launch.UntilExact(ground, node);
+        Assert.Equal(isDrawn, TryStep(launch, ground, out var step));
+        Assert.Equal(isDrawn, ground.Drawn is not null);
+        if (step is not null)
+        {
+            Assert.Equal((0.0, false, false, true), (step.Largest, step.Differs(node), step.Differs(new NodeId(0, 0, 0, 0)), step.IsFinal(node)));
+        }
     }
 
     // A later launch reads all solves back; a changed stage makes them again; and either way the ground is the same or new
@@ -214,17 +359,20 @@ public sealed class BodyRegionsTests : IDisposable
         }
     }
 
-    // A stage that fails for one region leaves the plain ground there, the same on every machine, and nobody waits. When even
+    // A stage that fails for one region, or moves heights farther than it said, leaves the plain ground there, the same on
+    // every machine, and nobody waits. When even
     // the plain ground can't be made, the places that need it say so, and the others don't suffer.
     [Fact]
     public void Ground_WhoseSolveFails_IsPlainGround_OrSaysThatItCantBeMade()
     {
         var map = Map(Earth);
         using var plain = new Launch();
-        using var broken = new Launch(stages: [new RegionHeightStage(), new FakeStage { Fails = _ => true, Adds = (_, _) => 1_000 }]);
+        using var broken = new Launch(stages: [new RegionHeightStage(), new FakeStage { Fails = _ => true, Adds = (_, _) => 400 }]);
+        using var tooFar = new Launch(stages: [new RegionHeightStage(), new FakeStage { Moves = new(500, 300), Adds = (_, _) => 301 }]);
+        using var tooSteep = new Launch(stages: [new RegionHeightStage(), new FakeStage { Moves = new(100, 300), Adds = (_, cell) => cell % 200 < 4 ? 101 : 0 }]);
         using var hopeless = new Launch(stages: [new FakeStage { Fails = region => region == 1, IsFirst = true }]);
-        var chunks = new[] { new SurfaceChunk(), new SurfaceChunk() };
-        foreach (var (launch, k) in ((Launch, int)[])[(plain, 0), (broken, 1)])
+        var chunks = Enumerable.Range(0, 4).Select(_ => new SurfaceChunk()).ToArray();
+        foreach (var (launch, k) in ((Launch, int)[])[(plain, 0), (broken, 1), (tooFar, 2), (tooSteep, 3)])
         {
             var ground = launch.Regions.Of(Earth, map, 1);
             var node = ground.Cut.NodeOf(0);
@@ -233,7 +381,7 @@ public sealed class BodyRegionsTests : IDisposable
             surface.Build(node, chunks[k]);
         }
 
-        Assert.Equal(chunks[0].Heights.ToArray(), chunks[1].Heights.ToArray());
+        Assert.All(chunks, chunk => Assert.Equal(chunks[0].Heights.ToArray(), chunk.Heights.ToArray()));
 
         var stuck = hopeless.Regions.Of(Earth, map, 1);
         var top = stuck.Cut.NodeOf(0);
@@ -413,7 +561,7 @@ public sealed class BodyRegionsTests : IDisposable
     [Fact]
     public void Reading_Wanting_AndIntegratingWithNothingNew_AllocateNothing()
     {
-        using var launch = new Launch();
+        using var launch = new Launch(isDrawn: true);
         var ground = launch.Regions.Of(Earth, Map(Earth), 1);
         GroundWant[] wants = [new(Middle(ground.Cut.NodeOf(0)), 1), new(Corner(ground.Cut.NodeOf(1), 2, 4), 2)];
         launch.UntilExact(ground, [.. wants.Select(want => want.Node)]);
@@ -428,6 +576,7 @@ public sealed class BodyRegionsTests : IDisposable
             ground.Want(wants);
             ground.Want(ahead.AsSpan(0, who.Wants(ground, ahead)));
             launch.Regions.Integrate();
+            sum += ground.TryStep(out _) ? 1 : 0;
             sum += (int)who.ReadinessIn(ground);
             foreach (var want in wants)
             {
@@ -460,6 +609,28 @@ public sealed class BodyRegionsTests : IDisposable
         }
     }
 
+    // On all cores: a Surface answers any number of threads at once.
+    private static SurfaceChunk[] BuildAll(NodeId[] nodes, Action<NodeId, SurfaceChunk, int> build)
+    {
+        var chunks = new SurfaceChunk[nodes.Length];
+        Parallel.For(0, nodes.Length, k => build(nodes[k], chunks[k] = new SurfaceChunk(), k));
+        return chunks;
+    }
+
+    // The next step, once all that is being made is taken in.
+    private static bool TryStep(Launch launch, BodyGround ground, [NotNullWhen(true)] out IGroundStep? step)
+    {
+        launch.Until(() => launch.Pool.Stats is { Queued: 0, Running: 0, Finished: 0 }, "all is taken in");
+        return ground.TryStep(out step);
+    }
+
+    // The points around a Node, one after another.
+    private static (int I, int J) OnEdge(int n)
+    {
+        var (side, at) = (n / SurfaceChunk.Quads, n % SurfaceChunk.Quads);
+        return side switch { 0 => (at, 0), 1 => (SurfaceChunk.Quads, at), 2 => (SurfaceChunk.Quads - at, SurfaceChunk.Quads), _ => (0, SurfaceChunk.Quads - at) };
+    }
+
     private static BodyMap Map(in BodyRecipe recipe) => BodyBakes.BakeNow(recipe, Coarse, new GenScratch(1 << 20));
 
     // A small Node in the middle of a region, which needs that region's solve alone.
@@ -488,12 +659,12 @@ public sealed class BodyRegionsTests : IDisposable
     {
         private readonly TimeProvider _time;
 
-        public Launch(string? folder = null, int threads = 3, RegionStage[]? stages = null, TimeProvider? time = null, int kept = 64)
+        public Launch(string? folder = null, int threads = 3, RegionStage[]? stages = null, TimeProvider? time = null, int kept = 64, bool isDrawn = false)
         {
             Pool = new GenerationPool(new GenerationPoolOptions { Threads = threads, TeamThreads = threads, Priority = ThreadPriority.Normal });
             var cache = folder is null ? null : new AssetCache(new AssetCacheOptions { Directory = folder }, NullLogger.Instance, new FakeTimeProvider());
             _time = time ?? TimeProvider.System;
-            Regions = new BodyRegions(Pool, cache, NullLogger.Instance, _time, stages ?? BodyRegions.DefaultStages()) { Kept = kept };
+            Regions = new BodyRegions(Pool, cache, NullLogger.Instance, _time, stages ?? BodyRegions.DefaultStages()) { Kept = kept, IsDrawn = isDrawn };
         }
 
         public GenerationPool Pool { get; }
@@ -540,7 +711,11 @@ public sealed class BodyRegionsTests : IDisposable
 
         public Action<GenContext>? Before { get; init; }
 
+        public ChangeLimit Moves { get; init; } = new(500, 500);
+
         protected override NoParameters Read(BodyInput body) => default;
+
+        protected override ChangeLimit Limit(NoParameters parameters) => Moves;
 
         protected override BodyMap Run(NoParameters parameters, RegionStageInput input, GenContext context)
         {
@@ -576,26 +751,5 @@ public sealed class BodyRegionsTests : IDisposable
             WaitFor(mayEnd, context);
             return new BodyMap(input.Grid, [new BodyLayer<float>("height", new float[input.Grid.Count])]);
         }
-    }
-
-    private sealed class WithErrors(ISurface ground, ISurface errors) : ISurface
-    {
-        public double Radius => ground.Radius;
-
-        public bool IsForLookingOnly => ground.IsForLookingOnly;
-
-        public HeightRange Bounds(NodeId node) => ground.Bounds(node);
-
-        public double LevelError(int level) => errors.LevelError(level);
-
-        public SurfaceEstimate Estimate(NodeId node) => ground.Estimate(node);
-
-        public void Build(NodeId node, SurfaceChunk chunk) => ground.Build(node, chunk);
-
-        public SurfaceSample Sample(double3 direction) => ground.Sample(direction);
-
-        public LiquidSample SampleLiquid(double3 direction) => ground.SampleLiquid(direction);
-
-        public HeightRange LiquidBounds(NodeId node) => ground.LiquidBounds(node);
     }
 }

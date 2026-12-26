@@ -38,10 +38,10 @@ namespace CaelithasEngine.Procedural.Bodies;
 /// </example>
 public sealed partial class BodyRegions : IDisposable
 {
-    /// <summary>The version of everything about exact ground that no stage holds: the noise finer than a region's cells, how
+    /// <summary>The version of everything about exact ground that no stage holds: coarse ground under the changes, how
     /// regions are cut and how they are mixed. A server and its clients must have the same.</summary>
     /// <remarks>Bump it with any change to those: it is in every solve's key, and every saved place depends on it.</remarks>
-    public const int Version = 1;
+    public const int Version = 2;
 
     // Between a body's Bake and placements: a landing goes before another body's map, whatever priorities a game gives.
     private const GenerationBand Band = (GenerationBand)180;
@@ -78,6 +78,11 @@ public sealed partial class BodyRegions : IDisposable
         Layouts = pool.AddLane(GenerationBand.Bodies);
         Solves = _scheduler.Add(new RegionSolveGenerator(logger), new Sink(), BodyMap.Codec);
     }
+
+    /// <summary>Whether the ground is drawn here, not only stood on: then <see cref="BodyGround.Drawn"/> and
+    /// <see cref="BodyGround.TryStep"/> follow what is made. A Dedicated Server leaves it off.</summary>
+    /// <remarks>It keeps the solves of all regions a body has, 0.2 MB each.</remarks>
+    public bool IsDrawn { get; init; }
 
     internal AssetCache? Cache { get; }
 
@@ -192,6 +197,9 @@ public sealed partial class BodyRegions : IDisposable
 
     [LoggerMessage(1, LogLevel.Error, "A body's coarse map can't give exact ground: none of the body's ground will be made")]
     internal static partial void LogLayoutFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(3, LogLevel.Error, "The next step of a body's drawn ground can't be made: it stays as it is drawn now")]
+    internal static partial void LogStepFailed(ILogger logger, Exception exception);
 
     [LoggerMessage(2, LogLevel.Error, "Bake Region {Region} can't be mixed from its solves: it gets no more ground")]
     internal static partial void LogMixFailed(ILogger logger, Exception exception, int region);

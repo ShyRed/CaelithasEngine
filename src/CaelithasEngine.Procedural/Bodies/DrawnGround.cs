@@ -1,0 +1,277 @@
+using Brutal.Numerics;
+using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Procedural.Terrain;
+using CaelithasEngine.Universe.Surfaces;
+
+namespace CaelithasEngine.Procedural.Bodies;
+
+/// <summary>A body's ground as it is drawn: coarse ground with the changes of some solves on top, one of the steps it goes
+/// through while more of it is made.</summary>
+/// <remarks>
+/// <para>
+/// It is made from a set of solves and nothing else, so what was drawn before doesn't matter. A solve that isn't in the set
+/// counts as no change. Every place's shares add up to one all the same, so the ground is smooth everywhere: where a
+/// neighbour is missing, a region's change runs out over the rows in which the two would be mixed, half of them on the
+/// neighbour's side.
+/// </para>
+/// <para>
+/// Where all solves with a share are in it, it is exact ground to the bit. Everywhere else it is for looking only, and so it
+/// says of all of it. It answers for Nodes larger than a region too, by what is there at each point.
+/// </para>
+/// </remarks>
+[VisualOutput]
+internal sealed class DrawnGround : ISurface
+{
+    private readonly BakeRegions _cut;
+    private readonly Field _field;
+    private readonly LiquidSample _sea;
+    private readonly double[] _errors;
+
+    // The solves in it, a bit each by region, and how much each changes at most.
+    private readonly ulong[] _solves;
+    private readonly float[] _sizes;
+
+    /// <summary>Coarse ground alone.</summary>
+    public DrawnGround(BakeRegions cut, MapGround coarse, double[] errors, in LiquidSample sea, double radius)
+        : this(cut, new Field(cut, coarse, new BodyField?[cut.Count]), new ulong[(cut.Count + 63) / 64], new float[cut.Count], errors, sea, radius)
+    {
+    }
+
+    private DrawnGround(BakeRegions cut, Field field, ulong[] solves, float[] sizes, double[] errors, in LiquidSample sea, double radius)
+    {
+        (_cut, _field, _solves, _sizes, _errors, _sea, Radius) = (cut, field, solves, sizes, errors, sea, radius);
+    }
+
+    public double Radius { get; }
+
+    public bool IsForLookingOnly => true;
+
+    /// <summary>Whether it holds a region's solve.</summary>
+    public bool Holds(int region) => ((_solves[region / 64] >> (region % 64)) & 1) != 0;
+
+    /// <summary>The step from here to another set of solves. Some milliseconds for each region it changes.</summary>
+    /// <param name="solves">By region, null where it isn't in the set.</param>
+    public IGroundStep To(ReadOnlySpan<BodyMap?> solves)
+    {
+        var (set, sizes, isChanged, largest) = (new ulong[_solves.Length], new float[_cut.Count], new bool[_cut.Count], 0f);
+        for (var number = 0; number < solves.Length; number++)
+        {
+            if (solves[number] is { } solve)
+            {
+                set[number / 64] |= 1UL << (number % 64);
+                sizes[number] = Holds(number) ? _sizes[number] : Largest(solve.Layer<float>(RegionSolveGenerator.Layer).Values);
+            }
+
+            // One that changes nothing comes and goes unseen.
+            if (Holds(number) != solves[number] is not null)
+            {
+                var size = Math.Max(sizes[number], _sizes[number]);
+                isChanged[number] = size > 0;
+                largest = Math.Max(largest, size);
+            }
+        }
+
+        var changes = new BodyField?[_cut.Count];
+        for (var region = 0; region < changes.Length; region++)
+        {
+            var needs = _cut.Needs(region);
+            if (!Array.Exists(needs, need => isChanged[need]))
+            {
+                changes[region] = _field.Changes[region];
+                continue;
+            }
+
+            var maps = new BodyMap?[needs.Length];
+            var isLevel = true;
+            for (var k = 0; k < needs.Length; k++)
+            {
+                maps[k] = solves[needs[k]];
+                isLevel &= sizes[needs[k]] == 0;
+            }
+
+            changes[region] = isLevel ? null : _cut.Finish(region, RegionSolveGenerator.Layer, maps, isMissingZero: true).Field;
+        }
+
+        var field = new Field(_cut, _field.Coarse, changes);
+        return new Step(this, new DrawnGround(_cut, field, set, sizes, _errors, _sea, Radius), isChanged, largest);
+    }
+
+    private static float Largest(ReadOnlySpan<float> change)
+    {
+        var largest = 0f;
+        foreach (var value in change)
+        {
+            largest = Math.Max(largest, Math.Abs(value));
+        }
+
+        return largest;
+    }
+
+    public HeightRange Bounds(NodeId node) => _field.Bounds(node);
+
+    public double LevelError(int level)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)level, (uint)NodeId.MaxLevel, nameof(level));
+        return _errors[level];
+    }
+
+    public SurfaceEstimate Estimate(NodeId node) => RockyGround.Estimate(_field, node, _sea.Level);
+
+    public void Build(NodeId node, SurfaceChunk chunk) => RockyGround.Build(_field, Radius, node, chunk);
+
+    public SurfaceSample Sample(double3 direction) => RockyGround.Sample(_field, Radius, direction);
+
+    public LiquidSample SampleLiquid(double3 direction) => _sea;
+
+    public HeightRange LiquidBounds(NodeId node) => new(_sea.Level, _sea.Level);
+
+    public void BuildLiquid(NodeId node, Span<LiquidSample> samples) => RockyGround.FillLiquid(_sea, samples);
+
+    /// <summary>Coarse ground and, by the region a direction lies in, the change on top. Regions beside each other have the
+    /// same cells where they meet, so either gives a shared point the same bits.</summary>
+    private sealed class Field : IHeightField
+    {
+        private readonly BakeRegions _cut;
+        private readonly int _level;
+        private readonly (double Min, double Max)[] _ranges;
+
+        public Field(BakeRegions cut, MapGround coarse, BodyField?[] changes)
+        {
+            (_cut, Coarse, Changes, _level) = (cut, coarse, changes, cut.NodeOf(0).Level);
+            _ranges = new (double, double)[changes.Length];
+            for (var region = 0; region < changes.Length; region++)
+            {
+                _ranges[region] = changes[region]?.Range(cut.NodeOf(region)) ?? (0, 0);
+            }
+        }
+
+        public MapGround Coarse { get; }
+
+        public BodyField?[] Changes { get; }
+
+        public double Height(double3 direction) => Coarse.Height(direction) + Change(direction);
+
+        public double Height(double3 direction, out double3 gradient)
+        {
+            var height = Coarse.Height(direction, out gradient);
+            if (Changes[RegionOf(direction)] is not { } change)
+            {
+                return height + 0;
+            }
+
+            var more = change.Sample(direction, out var changeGradient);
+            gradient += changeGradient;
+            return height + more;
+        }
+
+        public double Change(double3 direction) => Changes[RegionOf(direction)]?.Sample(direction) ?? 0;
+
+        public HeightRange Bounds(NodeId node)
+        {
+            var region = _cut.RegionOf(node);
+            if (region >= 0)
+            {
+                var (min, max) = Changes[region]?.Range(node) ?? (0, 0);
+                return Coarse.Bounds(node, min, max);
+            }
+
+            var (least, most) = (double.PositiveInfinity, double.NegativeInfinity);
+            foreach (var under in _cut.Under(node))
+            {
+                var (min, max) = _ranges[under];
+                (least, most) = (Math.Min(least, min), Math.Max(most, max));
+            }
+
+            return Coarse.Bounds(node, least, most);
+        }
+
+        private int RegionOf(double3 direction) => _cut.RegionOf(CubeSphere.NodeAt(direction, _level));
+    }
+
+    private sealed class Step(DrawnGround before, DrawnGround after, bool[] isChanged, double largest) : IGroundStep
+    {
+        public ISurface Before => before;
+
+        public ISurface After => after;
+
+        public double Largest => largest;
+
+        [HotPath]
+        public bool Differs(NodeId node)
+        {
+            Span<int> needs = stackalloc int[BakeRegions.MostNeeded];
+            if (before._cut.RegionOf(node) >= 0)
+            {
+                return AnyChanged(needs[..before._cut.Needs(node, needs)]);
+            }
+
+            foreach (var region in before._cut.Under(node))
+            {
+                if (AnyChanged(needs[..before._cut.Needs(before._cut.NodeOf(region), needs)]))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        [HotPath]
+        public bool IsFinal(NodeId node)
+        {
+            if (before._cut.RegionOf(node) < 0)
+            {
+                return false;
+            }
+
+            Span<int> needs = stackalloc int[BakeRegions.MostNeeded];
+            foreach (var need in needs[..before._cut.Needs(node, needs)])
+            {
+                if (!after.Holds(need))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        [HotPath]
+        public void Build(NodeId node, SurfaceChunk chunk, Span<float> higher)
+        {
+            if (higher.Length != SurfaceChunk.TileLength)
+            {
+                throw new ArgumentException($"A Node has {SurfaceChunk.TileLength} samples, but the buffer holds {higher.Length}. Make it SurfaceChunk.TileLength long.", nameof(higher));
+            }
+
+            after.Build(node, chunk);
+            if (!Differs(node))
+            {
+                higher.Clear();
+                return;
+            }
+
+            for (var j = -SurfaceChunk.Border; j < SurfaceChunk.Samples + SurfaceChunk.Border; j++)
+            {
+                for (var i = -SurfaceChunk.Border; i < SurfaceChunk.Samples + SurfaceChunk.Border; i++)
+                {
+                    var direction = RockyGround.Direction(node, i, j);
+                    higher[SurfaceChunk.IndexOf(i, j)] = (float)(after._field.Change(direction) - before._field.Change(direction));
+                }
+            }
+        }
+
+        private bool AnyChanged(ReadOnlySpan<int> regions)
+        {
+            foreach (var region in regions)
+            {
+                if (isChanged[region])
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+}

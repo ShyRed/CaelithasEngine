@@ -61,7 +61,7 @@ Measured by W0b ([results](../plans/worlds-results-regions.md)).
 1. **Neighbours are mixed.** A region is solved with a margin of 12 coarse cells (48 fine rows). Within 16 rows of an edge the ground is the weighted mean of all solves that cover it. The weights come from where regions lie and sum to one, at corners too. Fading to the coarse map's ground instead was tried first and dropped: it left a smooth cross about 40 km wide, seen from orbit.
 2. **Water that is shared stays put.** Rivers from 100 m wide, lakes that span regions and the sea keep the coarse map's course and level in every solve, so mixing can't move them. No other lake is kept in the mixed band.
 3. **Large rivers** follow the coarse map's course, cut into the region before it is solved. Rivers of 100 to 300 m still change their flow, and so their width, at an edge. The River Network should take the coarse map's flow there and pass over to its own within the 16 rows ([#385](https://github.com/ShyRed/CaelithasEngine/issues/385)).
-4. **No mixtures of tiers.** Each tier is an immutable Surface with its own `Bounds`, Level Error and `Estimate`. A Node is exact when all solves that share in it are done, otherwise coarse. A Node larger than a region is always coarse. So what a Node holds never depends on what else was visited.
+4. **No mixtures of tiers.** Each tier is an immutable Surface with its own `Bounds`, Level Error and `Estimate`. A Node is exact when all solves that share in it are done, otherwise coarse. A Node larger than a region is always coarse. So what a Node holds never depends on what else was visited. What is *drawn* meanwhile is a mixture, on purpose, and for looking only ([exact-ground.md](exact-ground.md#what-is-drawn-meanwhile)).
 
 **What a player would see of it.** The mean of two valley floors can close a valley. That leaves a dry basin 10 to 30 km across with slopes of about a degree [calc], on at most 0.18% of the mixed ground. Dry, it looks like any plain; but water would stand in it, so the River Network drains it or makes it a lake ([#387](https://github.com/ShyRed/CaelithasEngine/issues/387)).
 
@@ -78,12 +78,12 @@ Coarse ground is for looking at. Nobody stands on it, collides with it or saves 
 
 ### Finished ground beside a region that isn't ready
 
-Proposed, not tried; W2e builds and judges it ([#388](https://github.com/ShyRed/CaelithasEngine/issues/388)).
+[Built](exact-ground.md#what-is-drawn-meanwhile) headless; the drawing of it is next.
 
-- **A place is ready only when every solve that shares in it is done** ([built](exact-ground.md)).
-- **While a neighbour is missing, the rim fades:** the outer 16 rows, about 160 km, are drawn from the region's own solve, going over to the coarse heights at the edge. So neither side has a step. That solve must be read itself: `BakedRegion` gives NaN where ground isn't final.
-- **Nobody stands, builds or saves in a fading rim,** because its ground still changes, and saved places must never move.
-- **So a neighbour is asked for early:** some 330 to 420 km before its edge, or 480 to 570 km in low orbit ([built](exact-ground.md#asking-in-time)). To the rim, 160 km before the edge, that leaves over an hour in a glider at 40 m/s, and some 40 s in low orbit [calc]. If the neighbour is late all the same, the player waits at the rim as at any ground that isn't Placed.
+- **A place is ready only when every solve that shares in it is done.**
+- **A missing neighbour counts as no change,** so a region's change runs out smoothly over the edge and neither side has a step ([#388](https://github.com/ShyRed/CaelithasEngine/issues/388)).
+- **Nobody stands, builds or saves where a solve is missing,** because that ground still changes, and saved places must never move.
+- **So a neighbour is asked for early:** some 330 to 420 km before its edge, or 480 to 570 km in low orbit ([built](exact-ground.md#asking-in-time)). To the mixed rows, 160 km before the edge, that leaves over an hour in a glider at 40 m/s, and some 40 s in low orbit [calc]. If the neighbour is late all the same, the player waits there as at any ground that isn't Placed.
 
 ## Many bodies
 

@@ -84,6 +84,15 @@ internal sealed class BakeRegions
         return finer < 0 ? -1 : BodyGrid.Number(node.Face, node.X >> finer, node.Y >> finer, Across);
     }
 
+    /// <summary>The regions in a Node larger than one, or the one it lies in.</summary>
+    public RegionsUnder Under(NodeId node)
+    {
+        var finer = _regionLevel - node.Level;
+        return finer < 0
+            ? new RegionsUnder(node.Face, node.X >> -finer, node.Y >> -finer, 1, Across)
+            : new RegionsUnder(node.Face, node.X << finer, node.Y << finer, 1 << finer, Across);
+    }
+
     /// <summary>The cells a region is solved on: its own and the margin.</summary>
     public BodyGrid SolveGrid(int region) => Window(region, MarginRows);
 
@@ -191,10 +200,12 @@ internal sealed class BakeRegions
     /// <param name="layer">The name of the <see langword="float"/> layer to mix.</param>
     /// <param name="solves">The solves of <see cref="Needs(int)"/>, in that order, each on its <see cref="SolveGrid"/>;
     /// null where one is still missing.</param>
+    /// <param name="isMissingZero">Whether a missing solve counts as 0 everywhere instead of leaving its cells not final:
+    /// for ground that is only drawn.</param>
     /// <returns>A new region. When more solves arrive, make another one.</returns>
     /// <exception cref="ArgumentException">Not one entry a needed region, a solve of another region, or a solve with a value
     /// that isn't finite: it would pass for ground that isn't final.</exception>
-    public BakedRegion Finish(int region, string layer, ReadOnlySpan<BodyMap?> solves)
+    public BakedRegion Finish(int region, string layer, ReadOnlySpan<BodyMap?> solves, bool isMissingZero = false)
     {
         var needs = Needs(region);
         if (solves.Length != needs.Length)
@@ -239,12 +250,13 @@ internal sealed class BakeRegions
             for (var k = 0; k < count; k++)
             {
                 var solve = needs.AsSpan().IndexOf(who[k]);
-                if (values[solve] is not { } ground)
+                var ground = values[solve];
+                if (ground is null && !isMissingZero)
                 {
                     return float.NaN;
                 }
 
-                var value = ground[grids[solve].IndexOfBody(body)];
+                var value = ground is null ? 0 : ground[grids[solve].IndexOfBody(body)];
                 if (!float.IsFinite(value))
                 {
                     throw new ArgumentException($"The solve of region {who[k]} holds {value} in layer '{layer}' at cell {body} of the body: a stage must give finite values.", nameof(solves));
@@ -312,4 +324,16 @@ internal sealed class BakeRegions
         var (face, column, row) = Place(region);
         return BodyGrid.Window(FineSize, face, column * Side, row * Side, Side, rows);
     }
+}
+
+/// <summary>The numbers of a square of Bake Regions, row by row, for <c>foreach</c>.</summary>
+internal ref struct RegionsUnder(int face, int left, int bottom, int side, int across)
+{
+    private int _at = -1;
+
+    public readonly int Current => BodyGrid.Number(face, left + (_at % side), bottom + (_at / side), across);
+
+    public readonly RegionsUnder GetEnumerator() => this;
+
+    public bool MoveNext() => ++_at < side * side;
 }
