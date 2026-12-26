@@ -74,12 +74,26 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private readonly BodyOption? _bodyOption;
     private GeneratedBody? _generated;
     private DawnWorld? _world;
+
+    // The other worlds of this morning, the one the player is on, the one they go to as soon as it is ready, and where they
+    // stood at home.
+    private OtherWorlds? _worlds;
+    private OtherWorld? _away;
+    private OtherWorld? _going;
+    private WalkMark _athome;
+    private Trip? _trip;
+    private TerrainOptions? _groundOptions;
+    private TerrainMaterial? _groundMaterial;
     private DirectionalLight _menuLight;
     private Wind _menuWind;
     private Wind _wind;
     private double? _windSpeed;
     private ReferenceFrames? _frames;
+
+    // Of the body the player is on; the home's own.
     private FrameId _body;
+    private FrameId _home;
+    private FrameId _system;
     private FrameId _galaxy;
     private GroundCamera? _walker;
     private View? _view;
@@ -133,6 +147,12 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     // Whether the ground is a generated body's, for looking only (--body): nothing is placed on it.
     public bool IsOnBody => _bodyOption is not null;
 
+    // Whether the player is at home, with its forest, grass and clouds: not on another world, nor on a --body run's body.
+    public bool IsAtHome => !IsOnBody && _away is null;
+
+    // Whether the player waits for the world they go to.
+    public bool IsGoing => _going is not null;
+
     // The seconds each step of the home's swinging ground fades (--ground swing:2), before Play; null for ground that stays.
     public double? SwingSeconds { get; set; }
 
@@ -176,12 +196,16 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
     // Whether streaming is quiet: no Surface Chunk requested or integrated, the ground textures and the model resident,
     // the ground at rest and the forest, if any, settled. --settle and a measurement's settle wait for a few such Frames in a row.
-    public bool IsStreamedIn => Terrain is { } terrain && terrain.Stats is { Requested: 0, Integrated: 0 } && !terrain.IsChanging && (!IsOnBody || _game.BodyDrawing.IsSettled) && IsResident() && _forest is null or { Readiness: Readiness.Settled };
+    public bool IsStreamedIn => Terrain is { } terrain && terrain.Stats is { Requested: 0, Integrated: 0 } && !terrain.IsChanging && (IsAtHome || _game.BodyDrawing.IsSettled) && IsResident() && Forest is null or { Readiness: Readiness.Settled };
 
     // A generated body's comes a Frame after Play, when the renderer first draws the body.
-    public TerrainInstance? Terrain => IsOnBody ? _game.BodyDrawing.Terrain : _terrain;
+    public TerrainInstance? Terrain =>
+        IsAtHome ? _terrain
+        : _away is null || ReferenceEquals(_game.BodyDrawing.Body, _away.Body) ? _game.BodyDrawing.Terrain
+        : null; // still the world's the player has just left
 
-    public Forest? Forest => _forest;
+    // The home's, while the player is there.
+    public Forest? Forest => IsAtHome ? _forest : null;
 
     public View? View => _view;
 
@@ -251,8 +275,10 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         else
         {
             frames = new ReferenceFrames();
-            var system = AddSystem(frames, world, out _galaxy);
-            _body = frames.AddBodyFixed(frames.Add(FrameKind.BodyInertial, system, FramePlacement.At(world.Sky.Orbit.PositionAt(world.Start))), world.Sky.Spin);
+            _system = AddSystem(frames, world, out _galaxy);
+            var inertial = frames.Add(FrameKind.BodyInertial, _system, FramePlacement.At(world.Sky.Orbit.PositionAt(world.Start)));
+            _body = _home = frames.AddBodyFixed(inertial, world.Sky.Spin);
+            _worlds = new OtherWorlds(_game, world, frames, _system, inertial);
         }
 
         frames.Update(world.Start);
@@ -276,6 +302,10 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             // ground under and past the blades, and to the horizon past the Grass Fields (N6c).
             Sward = new float3(0.105f, 0.185f, 0.033f),
         };
+        (_groundOptions, _groundMaterial) = (options, material);
+
+        // At home nothing of the other worlds is drawn: from there the moon is a disc in the sky.
+        _game.BodyDrawing.IsOn = IsOnBody;
         if (IsOnBody)
         {
             // The renderer draws it once the View is there. No clouds: they are made for the ground around the start, and
@@ -405,6 +435,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         renderer.Light = _menuLight;
         renderer.Wind = _menuWind;
         renderer.Frames = null;
+        _worlds?.Clear();
+        (_worlds, _away, _going, _trip, _descent, IsHeld) = (null, null, null, null, null, false);
         (_world, _frames, _walker, _view, _terrain, _atmosphere, _model, _starQuery, _rested) = (null, null, null, null, null, null, null, null, null);
     }
 
@@ -450,6 +482,12 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             }
         }
 
+        if (_going is { } next && _worlds!.TryLand(next, out var landing))
+        {
+            _going = null;
+            Arrive(next, landing.Value);
+        }
+
         // Any Screen over the morning (the pause Screen, Settings) pauses it: the pool takes every core but the owners'.
         _game.Generation.Boosted = !playing;
 
@@ -477,12 +515,16 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
         UpdateSky();
         AddModel();
-        if (PressesGrass && !IsOnBody)
+        if (PressesGrass && IsAtHome)
         {
             PressGrass(playing && !IsWalkHeld);
         }
 
-        _forest?.Frame(_walker!.Direction);
+        Forest?.Frame(_walker!.Direction);
+        if (_trip is { } trip)
+        {
+            _trip = Watch(trip, frame.Delta.TotalSeconds);
+        }
     }
 
     // Applies the graphics settings to the morning: the Shading Preset to its View, the post passes and the exposure, the
@@ -514,7 +556,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             MaxEv100 = 15,
             CompensationCurve = graphics.Shading == Shading.Anime ? AnimeExposure : AutoExposure.Landscape.CompensationCurve,
         };
-        if (IsOnBody)
+        if (!IsAtHome)
         {
             return;
         }
@@ -522,7 +564,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         if (_forest is null || placeForest || !PlacedQuality.PlacesSameForest(quality))
         {
             _forest?.Dispose();
-            var centre = new UniversePosition(_body, default);
+            var centre = new UniversePosition(_home, default);
             _forest = new Forest(
                 renderer, _game.Assets.Cache, _game.Generation, _placedOn!, centre, ForestRecipe.Sample, quality, FieldOfView, _game.Time,
                 _game.Logging.CreateLogger("CaelithasKingdoms.Forest"));
@@ -581,7 +623,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     // The renderer's wind follows in UpdateSky, still under the player's reduced motion.
     private void ApplyWind()
     {
-        _wind = MorningWind(_world!.Recipe, _world.Point, _body, _windSpeed);
+        _wind = MorningWind(_world!.Recipe, _world.Point, IsOnBody ? _body : _home, _windSpeed);
         _game.Rendering.Wind = _game.Ui.ReducedMotion ? Wind.Still : _wind;
     }
 
@@ -604,14 +646,21 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     // Camera: a Scripted Run step's, never a measured Frame's.
     public void GoTo(in CameraStop stop)
     {
-        var (direction, heading) = _generated is { } body ? body.Find(stop, _startDirection) : (_startDirection, _startHeading);
+        if (!IsOnBody && !(_away is null ? stop.Is.Home : stop.Is.World))
+        {
+            throw new InvalidOperationException(_away is null ? $"The stop {stop.Name} needs another world: --world and --go first." : $"On another world there are the stops land, orbit and globe, not {stop.Name}: --home first.");
+        }
+
+        var (direction, heading) = _away is { Landing: { } landing } ? (landing.Direction, landing.Heading)
+            : _generated is { } body ? body.Find(stop, _startDirection)
+            : (_startDirection, _startHeading);
         var walker = new GroundCamera(_walker!.Surface, _walker.Centre, direction, heading) { Pitch = stop.Pitch * Degree };
-        _eyeHeight = stop.Height;
+        _eyeHeight = HeightOf(stop);
         walker.Camera.VerticalFieldOfView = FieldOfView;
         _walker = walker;
         _view!.Camera = walker.Camera;
         _view.Cut();
-        if (IsOnBody)
+        if (!IsAtHome)
         {
             Move(0);
         }
@@ -630,9 +679,20 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         }
 
         (_velocity, _turn, _warp, _fraction, _logRate) = (default, default, false, 0, Math.Log(DefaultRate));
-        _now = Sunrise(direction).Microseconds + (stop.Minutes * Minute);
+
+        // On another world Universe Time goes on: the home's does too.
+        if (_away is null)
+        {
+            _now = Sunrise(direction).Microseconds + (stop.Minutes * Minute);
+        }
+
         UpdateSky();
     }
+
+    // From a small world the same height would show nothing but sky around a ball.
+    private double HeightOf(in CameraStop stop) => _away is { Body.Recipe.Radius: var radius }
+        ? Math.Min(stop.Height, stop.Name == "globe" ? 1.1 * radius : 0.3 * radius)
+        : stop.Height;
 
     // The morning's sunrise; on a generated body, whose stops lie anywhere, the first one there after the morning's start.
     private UniverseTime Sunrise(double3 direction)
@@ -646,6 +706,104 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         return world.Sky.TryFindRise(SkyBody.Sun, direction * world.Sky.Radius, world.Start, 48 * 60 * Minute, out var rise)
             ? rise
             : throw new InvalidOperationException("The sun doesn't rise at this stop within two days.");
+    }
+
+    // Asks for another world of the home's Star System (--world), which is made from now on while the player walks on.
+    public void Ask(WorldChoice choice)
+    {
+        if (_worlds is null)
+        {
+            throw new InvalidOperationException("--world needs the home: run it without --body.");
+        }
+
+        var world = _worlds.Ask(choice, _away, _going);
+        DawnFeature.LogAsked(_game.Logging.CreateLogger("CaelithasKingdoms.Dawn"), choice, world.Body.Bake!.State);
+    }
+
+    // Goes to the world asked for last, as soon as it is ready: a cut to its orbit, over where the player will land.
+    public void Go()
+    {
+        _going = _worlds?.Last ?? throw new InvalidOperationException("--go needs a world: --world 5 first.");
+        if (_going == _away)
+        {
+            _going = null;
+        }
+    }
+
+    // The cut there. What the home has stays as it is, hidden, so that the way back is one too.
+    private void Arrive(OtherWorld world, in Landing landing)
+    {
+        if (_descent is not null)
+        {
+            // The way down ends here, and whoever comes home stands on the ground again.
+            (_descent, IsHeld, _eyeHeight) = (null, false, CameraStop.EyeHeight);
+            _walker!.Pitch = CameraStop.Coast.Pitch * Degree;
+        }
+
+        if (_away is null)
+        {
+            _athome = MarkWalk();
+        }
+
+        StartTrip($"world {world.Choice}");
+        var renderer = _game.Rendering;
+        (_away, _body) = (world, world.Body.Frame);
+        _terrain!.Visible = false;
+        if (_model is not null)
+        {
+            // It joins again on the way back (AddModel).
+            renderer.RemoveMesh(_model);
+            _model = null;
+        }
+
+        var radius = world.Body.Recipe.Radius;
+        var air = _world!.Atmosphere with { GroundRadius = radius, TopRadius = radius + _world.Atmosphere.Thickness };
+        _game.BodyDrawing.Look = _ => new BodyLook { Terrain = _groundOptions!, Material = _groundMaterial, Air = air };
+        _game.BodyDrawing.IsOn = true;
+        _walker = new GroundCamera(world.Coarse!, new UniversePosition(_body, default), landing.Direction, landing.Heading);
+        DawnFeature.LogArrived(_game.Logging.CreateLogger("CaelithasKingdoms.Dawn"), world.Choice, landing.Ground);
+        GoTo(CameraStop.Orbit);
+    }
+
+    // What a trip costs, for the log: its slowest Frame in the first second, the GPU's memory before and after, and how long
+    // until all of the place is there. The Frame that makes the change is counted by the next one's delta.
+    private void StartTrip(string to) => _trip = new Trip(to, 0, 0, _game.Rendering.Gpu.MemoryBudget().UsedBytes);
+
+    private Trip? Watch(in Trip trip, double delta)
+    {
+        const double Longest = 60;
+        var next = trip with { Seconds = trip.Seconds + delta, Slowest = trip.Seconds < 1 ? Math.Max(trip.Slowest, delta) : trip.Slowest };
+        if (next.Seconds < 1 || (!IsStreamedIn && next.Seconds < Longest))
+        {
+            return next;
+        }
+
+        DawnFeature.LogTrip(
+            _game.Logging.CreateLogger("CaelithasKingdoms.Dawn"), next.To, next.Slowest * 1000, next.Seconds, next.Memory >> 20, _game.Rendering.Gpu.MemoryBudget().UsedBytes >> 20);
+        return null;
+    }
+
+    private readonly record struct Trip(string To, double Seconds, double Slowest, ulong Memory);
+
+    // Back to where the player stood at home, at once. Universe Time has gone on.
+    public void GoHome()
+    {
+        _going = null;
+        if (_away is null)
+        {
+            return;
+        }
+
+        StartTrip("home");
+        (_away, _descent) = (null, null);
+        _body = _home;
+        _game.BodyDrawing.IsOn = false;
+        _terrain!.Visible = true;
+        IsHeld = false;
+        var (now, fraction) = (_now, _fraction);
+        _walker = new GroundCamera(_terrain.Surface, new UniversePosition(_home, default), _athome.Direction, _athome.Heading);
+        ReturnTo(_athome with { Velocity = default, Turn = default, Now = now, Fraction = fraction });
+        ApplyGraphics();
     }
 
     // Where the player stands, faces and is going, and Universe Time: what a measurement returns to before each segment.
@@ -692,7 +850,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private void Descend(ref Descent descent, double delta)
     {
         const double TipHeight = 2_000;
-        var (from, to) = (CameraStop.Orbit, CameraStop.Coast);
+        var (from, to) = (CameraStop.Orbit with { Height = HeightOf(CameraStop.Orbit) }, CameraStop.Coast);
         descent = descent with
         {
             Elapsed = descent.Elapsed + delta,
@@ -703,7 +861,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         _eyeHeight = from.Height * Math.Pow(to.Height / from.Height, descent.Part);
         var tip = Math.Clamp(Math.Log(_eyeHeight / TipHeight) / Math.Log(to.Height / TipHeight), 0, 1);
         tip = tip * tip * (3 - (2 * tip));
-        if (!IsOnBody)
+        if (IsAtHome)
         {
             // A body's stops face where its places do, both the same way.
             Face(double.Lerp(from.Look!.Value, to.Look!.Value, tip));
@@ -734,6 +892,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         }
 
         var target = !_warp ? DefaultRate
+            : _away is not null ? WarpRate
             : _world!.Sky.At(SkyBody.Sun, IsOnBody ? _walker!.Direction * _world.Sky.Radius : _world.Point, Now).Altitude > TwilightAltitude ? TwilightWarpRate
             : WarpRate;
         var step = Math.Log(WarpRate / DefaultRate) * seconds;
@@ -758,7 +917,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             return;
         }
 
-        if (_swing is { } swing && !IsHeld)
+        if (IsAtHome && _swing is { } swing && !IsHeld)
         {
             // Not while a run settles, which holds Universe Time and waits for the ground to rest.
             swing.Frame(terrain);
@@ -845,7 +1004,19 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     {
         var world = _world!;
         var now = Now;
+        _worlds?.MoveTo(now);
         _frames!.Update(now);
+        TakeStars();
+        _game.Rendering.SkyObjects.Twinkle = _game.Ui.ReducedMotion ? 0 : SkyObjectLight.DefaultTwinkle;
+        if (_away is { } away)
+        {
+            // Its own sun by direction only; how bright and large it is there comes with each world's own sky.
+            _game.Rendering.Light = new DirectionalLight(_body, _worlds!.SunFrom(away.Body), new float3(1), 0.05f);
+            _game.Rendering.SkyObjects.Moon = null;
+            _game.Rendering.Wind = Wind.Still;
+            return;
+        }
+
         var point = _walker!.Direction * world.Sky.Radius;
         var sun = world.Sky.At(SkyBody.Sun, point, now);
         var moon = world.Sky.At(SkyBody.Moon, point, now);
@@ -856,10 +1027,14 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         {
             HomeAngularRadius = Math.Asin(world.Sky.Radius / world.Sky.MoonOrbit.PositionAt(now).Length()),
         };
-        objects.Twinkle = _game.Ui.ReducedMotion ? 0 : SkyObjectLight.DefaultTwinkle;
 
         // Swaying foliage fills the screen: reduced motion stills it, as it stills the stars.
         renderer.Wind = _game.Ui.ReducedMotion ? Wind.Still : _wind;
+    }
+
+    // The stars once their worker has them, wherever the player is.
+    private void TakeStars()
+    {
         if (!_starsSet && _starQuery is { IsDone: true } query)
         {
             if (query.Failure is { } failure)
@@ -867,7 +1042,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
                 throw new InvalidOperationException("The morning's stars could not be queried from the Galaxy's sky.", failure);
             }
 
-            objects.SetStars(query.Objects.AsSpan(0, query.Count), _galaxy);
+            _game.Rendering.SkyObjects.SetStars(query.Objects.AsSpan(0, query.Count), _galaxy);
             _starsSet = true;
         }
     }
@@ -909,7 +1084,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     // failed to load leaves it out for good.
     private void AddModel()
     {
-        if (IsOnBody || _model is not null || !ModelMesh.IsReady)
+        if (!IsAtHome || _model is not null || !ModelMesh.IsReady)
         {
             return;
         }
@@ -938,7 +1113,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         }
 
         var model = ModelMesh;
-        return IsOnBody || model.HasFailed || (model.IsReady && model.Value.IsResident);
+        return !IsAtHome || model.HasFailed || (model.IsReady && model.Value.IsResident);
     }
 
     private static bool Settled(Handle<Texture> texture) => texture.HasFailed || (texture.IsReady && texture.Value.ResidentLevel == 0);

@@ -1,0 +1,46 @@
+# Generated bodies and other worlds in the sample
+
+Status: built (W2c, W2e, W2i, first part of W2f) · Sample: `CaelithasKingdoms.Game` (`OtherWorlds`, `WorldChoice`, `LandingSearch`, `GeneratedBody`, `BodyPlaces`) · Extends [sample-game.md](sample-game.md) and [body-recipes.md](body-recipes.md)
+
+Run steps for looking at generated bodies and measuring them. The player's menu offers none of this yet.
+
+## To another world and back
+
+- **`--world 5`** asks for a rocky body of the home's Star System by its index there. `--world 5:frozen` makes a starting point of [`BodyRecipe`](body-recipes.md#parameters) in its place, and `--world 5:frozen:7` another Seed of it. Mass and size stay the body's own. It is made from then on, whatever the player does.
+- **`--go`** cuts to the orbit of the one asked for last, once its map is laid out and a landing place is found. There, `--stop` takes `land`, `orbit` and `globe`, and `--descend` goes down.
+- **`--home`** cuts back to where the player stood.
+
+**Why the home's own Star System:** it has rocky worlds from 6,592 W/m² down to 27, with days of 20.5 hours to locked ones, and they share its sun and stars. Worlds of other stars need a second sun and sky first.
+
+- **The home stays as it is, hidden.** So coming back takes no time: all of it is there in the first second. It costs 316 MB more on the GPU while away. The home's own Frame is the same before and after.
+- **Universe Time goes on** for both, and no stop on another world moves it.
+- **The last four worlds stay,** so a second visit makes nothing. Two can't be in one place. The main menu gives all up.
+- **At home none of them is drawn:** from there the moon is a disc in the sky.
+- **The sky is still the home's,** but for the sun's direction and the missing moon. Each world's own comes next.
+
+### Where the player lands
+
+`LandingSearch` looks on the map by fixed rules, on a thread of its own:
+
+1. **Always by day,** with the sun 15 to 60° up, as near to 35° as there is. That works on a locked world too.
+2. **A shore** with open water ahead; else **low, flat land**; else **the shallowest sea**, on whose surface the player stands ([why](body-recipes.md#standing-on-a-body-without-land)).
+
+### What a change costs
+
+The slowest Frame of each cut, and the GPU's memory, 1280 × 720, two ways there and back in one launch each. The log has the same numbers for every trip.
+
+| | There | Back | Memory at home, away |
+| --- | --- | --- | --- |
+| AMD integrated GPU (RDNA 2), Low | 30, 29 ms | 34, 49 ms | 763, 1,079 MiB |
+| RTX 5090, High | 29, 17 ms | 17, 17 ms | 1,487, 1,803 MiB |
+
+The most is waiting for the GPU to go idle before a terrain's memory is freed, 45 ms at worst.
+
+## A generated body in the home's place
+
+`--body <seed>` puts the morning on a generated body of that Seed, for looking only: no forest, no grass, no clouds, nothing placed ([coarse-ground.md](coarse-ground.md)). Play waits until its coarse map is made.
+
+- **`--body 47:shape`** begins in orbit with the first shape, and shows how the map takes its place.
+- **`--body 47:fresh`** makes its exact ground anew in every run, and logs how far each change moved it in the picture. `:trial` does that with a stand-in for erosion.
+- **`--ground hold` and `--ground go`** hold exact ground back and let it come.
+- **Its stops** are `coast`, `inland`, `belt` (low land before the steepest mountain front), `orbit` and `globe` (from 7,000 km), found on the map by fixed rules (`BodyPlaces`) at 150 minutes after sunrise there, `globe` near noon.
