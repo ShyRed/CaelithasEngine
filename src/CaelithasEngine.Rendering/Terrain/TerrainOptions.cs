@@ -12,7 +12,8 @@ public sealed record TerrainOptions
     /// default 8 needs about 900 slots at 1080p on the ground. With fewer, selection coarsens until what the Views keep
     /// fits: the error and the floor first, the floor down to 0.85 sides, then by shedding the deepest levels, up to
     /// eight times this (<see cref="TerrainStats.PixelError"/>). Under <see cref="TerrainGrid.Half"/> a level lies four times
-    /// as far off, so its measured error may show a quarter of this.</remarks>
+    /// as far off, so its measured error may show a quarter of this. A Node whose points lie under 2 pixels apart stays whole
+    /// whatever its error, as triangles of a pixel show no more.</remarks>
     public double PixelError { get; init; } = 8;
 
     /// <summary>How much farther each level reaches from high above the ground, in Node sides: 1 by default, as on the

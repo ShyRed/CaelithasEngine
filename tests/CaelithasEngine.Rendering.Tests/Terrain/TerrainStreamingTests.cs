@@ -226,6 +226,11 @@ public sealed class TerrainStreamingTests
 
             Assert.Equal(streamer.Stats.PixelError, 4 * streamer.Detail(eye).PixelError);
             Assert.Equal(contact == 0 ? 0 : contact + 1, streamer.Detail(eye).ContactLevel);
+
+            // Ground however rough splits no Node whose points are within 2 pixels, on either grid.
+            var rough = new RaisedGround(surface, Normalize(new double3(0.3, 0.8, 0.5)), 0.01, 0) { Coarser = 1e6 };
+            var view = streamer.Detail(eye) with { MinReach = 0 };
+            Assert.Equal(DetailView.Spacing(Radius, 9) * view.ProjectionScale / 2, view.Reach(rough, 9), 1e-6);
         }
     }
 

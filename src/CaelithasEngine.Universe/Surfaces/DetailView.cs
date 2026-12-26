@@ -12,7 +12,8 @@ namespace CaelithasEngine.Universe.Surfaces;
 /// A level's geometric error is <see cref="ISurface.LevelError"/>: how far its drawn grid can lie from the ground. Seen from
 /// distance <c>d</c> it covers <c>error · ProjectionScale / d</c> pixels (Ulrich, Cesium). A Node splits while the
 /// camera is nearer its bounds than its level's <see cref="Reach"/>: where that error shows more than
-/// <see cref="PixelError"/>, but never less than <see cref="MinReach"/> of the Node's own side. That floor keeps every
+/// <see cref="PixelError"/>, but no longer than its points lie <see cref="LeastSpacing"/> apart, and never less than
+/// <see cref="MinReach"/> of the Node's own side. That floor keeps every
 /// level's range wider than its Nodes, CDLOD's condition, so balancing lets selection refine under the camera however
 /// flat the ground. The ground under the camera then decides how deep selection goes: <see cref="FinestLevel"/>.
 /// </para>
@@ -48,6 +49,13 @@ public readonly record struct DetailView(
     /// default: by the higher of ground and liquid, unless the camera is under the liquid.</summary>
     public bool IgnoresLiquid { get; init; }
 
+    /// <summary>How far apart, in pixels, a level's vertices may be at most for its Nodes to stay whole whatever the level's error:
+    /// 0 by default, for none.</summary>
+    /// <remarks>A level has one error for the whole body, from its steepest place. On a small rugged body that asks for
+    /// triangles of a pixel, which show no more than larger ones and which a GPU shades several times over.
+    /// <see cref="MinReach"/> goes before it.</remarks>
+    public double LeastSpacing { get; init; }
+
     /// <summary>A perspective camera's view.</summary>
     /// <param name="camera">The camera in the body-fixed frame, in metres from the body's centre.</param>
     /// <param name="viewportHeight">The viewport's height in pixels.</param>
@@ -75,12 +83,19 @@ public readonly record struct DetailView(
         Math.PI * 0.5 * radius / ((double)SurfaceChunk.Quads * (1L << level));
 
     /// <summary>The distance from a Node's bounds within which a Node of this level splits: where the level's error
-    /// shows more than <see cref="PixelError"/>, and at least <see cref="MinReach"/> of its Node side.</summary>
+    /// shows more than <see cref="PixelError"/> and its points lie over <see cref="LeastSpacing"/> apart, and at least
+    /// <see cref="MinReach"/> of its Node side.</summary>
     public double Reach(ISurface surface, int level)
     {
         ArgumentNullException.ThrowIfNull(surface);
         var spacing = Spacing(surface.Radius, level);
-        return Math.Max(MinReach * SurfaceChunk.Quads * spacing, surface.LevelError(level) * ProjectionScale / PixelError);
+        var reach = surface.LevelError(level) * ProjectionScale / PixelError;
+        if (LeastSpacing > 0)
+        {
+            reach = Math.Min(reach, spacing * ProjectionScale / LeastSpacing);
+        }
+
+        return Math.Max(MinReach * SurfaceChunk.Quads * spacing, reach);
     }
 
     /// <summary>The distance at which a level hands over to the next coarser one, fully morphed; infinite for level 0.</summary>
@@ -92,7 +107,8 @@ public readonly record struct DetailView(
 
     /// <summary>
     /// The finest level selection splits Nodes into: the coarsest whose error shows no more than
-    /// <see cref="PixelError"/> at the camera's height over the ground below it, but at least <see cref="ContactLevel"/>
+    /// <see cref="PixelError"/>, or whose points lie under <see cref="LeastSpacing"/> apart, at the camera's height over the
+    /// ground below it, but at least <see cref="ContactLevel"/>
     /// and at most <see cref="MaxLevel"/>.
     /// </summary>
     /// <remarks>The height is measured along the ground's normal there, so a slope under the camera counts as nearer;
@@ -131,7 +147,8 @@ public readonly record struct DetailView(
         }
 
         var level = Math.Clamp(ContactLevel, 0, MaxLevel);
-        while (level < MaxLevel && !(surface.LevelError(level) * ProjectionScale <= PixelError * clearance))
+        while (level < MaxLevel && !(surface.LevelError(level) * ProjectionScale <= PixelError * clearance)
+            && !(LeastSpacing > 0 && Spacing(surface.Radius, level) * Math.Max(ProjectionScale / LeastSpacing, MinReach * SurfaceChunk.Quads) <= clearance))
         {
             level++;
         }
