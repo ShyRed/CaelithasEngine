@@ -413,6 +413,125 @@ public sealed class TerrainStreamingTests
 
     // Out of view Nodes stay whole, and a Node splits only beside its neighbours: those behind the eye must not hold back
     // what it sees. Standing on one spot and turning round, the ground in view is as fine as it is without the view's rule.
+    // Ground that changes while somebody walks and turns: at every Frame all that is drawn is the ground before the step, or
+    // all of it the ground after, never some of each, and the step ends although new Nodes come into use all the time. So do
+    // two steps in a row, where the second leaves the first one's hill alone. With a pool that has no room to spare too.
+    [Theory]
+    [InlineData(2048)]
+    [InlineData(150)]
+    public void Ground_that_changes_is_drawn_all_as_it_was_and_then_all_as_it_is(int slots)
+    {
+        var uploads = new RecordingUploads();
+        var ground = Surface();
+        using var pool = Pool();
+        using var streamer = new TerrainStreamer(ground, new TerrainOptions { PixelError = 4, PoolSlots = slots, CanChange = true }, uploads, pool, new FakeTimeProvider());
+        var place = Normalize(new double3(0.3, 0.8, 0.5));
+        using var first = new RaisedStep(ground, place, 0.02, 120);
+        using var second = new RaisedStep(first.After, Normalize(place + new double3(0.03, 0, 0)), 0.02, -80);
+        var frame = 0;
+        Eventually.Until(() => { Frame(ground); return streamer.Stats is { Requested: 0, Integrated: 0, Drawn: > 6 }; }, "streaming to settle");
+        foreach (var step in (RaisedStep[])[first, second])
+        {
+            step.Gate.Reset();
+            streamer.ChangeTo(step);
+            for (var n = 0; n < 40; n++)
+            {
+                Assert.True(streamer.IsChanging);
+                Frame(step.Before);
+            }
+
+            // Nothing is asked for that could keep the ground in view from being built.
+            Assert.InRange(streamer.Stats.Requested, 1, new TerrainOptions().Chunks);
+            step.Gate.Set();
+            var most = frame + 5_000;
+            Eventually.Until(
+                () =>
+                {
+                    Frame(step.Before, step.After);
+                    Assert.True(frame < most, $"The step goes on after 5,000 Frames: {streamer.Stats}");
+                    return !streamer.IsChanging;
+                },
+                "the step to end");
+            for (var n = 0; n < 40; n++)
+            {
+                Frame(step.After);
+            }
+
+            Assert.Same(step.After, streamer.Surface);
+        }
+
+        TestContext.Current.TestOutputHelper?.WriteLine($"{frame} Frames, {streamer.Stats}");
+
+        // One Frame farther on, turned a little more, showing the ground before or, once the step is over, after it.
+        void Frame(ISurface before, ISurface? after = null)
+        {
+            frame++;
+            var eye = Eye(Normalize(place + new double3(0, 0, frame * 1e-5)), altitude: 300, pitch: -0.3, turned: frame * 0.02);
+            streamer.BeginFrame();
+            var drawn = streamer.Select(eye).ToArray();
+            var expected = streamer.IsChanging ? before : after ?? before;
+            foreach (var node in drawn)
+            {
+                Assert.Equal(node.Node, uploads.Slots[node.Slot]);
+                var (distance, higher) = uploads.Middles[node.Slot];
+                var middle = CubeSphere.LatticeDirection(node.Node, 1, 1, 2);
+                Assert.Equal(Radius + expected.Sample(middle).Height, distance - (node.IsStep ? higher : 0), 0.01);
+                Assert.Equal(0, node.Bounds.DistanceTo(middle * (Radius + expected.Sample(middle).Height)));
+            }
+
+            streamer.EndFrame();
+        }
+    }
+
+    // A Node that can't be built again is let go, as its old ground would stand out, and its parent is drawn. Ground nobody
+    // sees changes at once.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_step_ends_without_the_Nodes_that_fail_and_at_once_where_nobody_looks(bool isHidden)
+    {
+        var uploads = new RecordingUploads();
+        var ground = Surface();
+        using var pool = Pool();
+        using var streamer = new TerrainStreamer(ground, new TerrainOptions { PixelError = 4, CanChange = true }, uploads, pool, new FakeTimeProvider());
+        var place = Normalize(new double3(0.3, 0.8, 0.5));
+        var eye = Eye(place, altitude: 300, pitch: -0.3);
+        TerrainNode[] drawn = [];
+        Settle();
+        var failing = drawn.MaxBy(node => node.Node.Level).Node;
+        using var step = new RaisedStep(ground, place, 0.05, 120) { Fails = node => node == failing };
+        streamer.ChangeTo(step);
+        if (isHidden)
+        {
+            streamer.EndStep();
+            Assert.False(streamer.IsChanging);
+            Frame();
+        }
+        else
+        {
+            Eventually.Until(() => { Frame(); return !streamer.IsChanging; }, "the step to end");
+            Assert.DoesNotContain(failing, drawn.Select(node => node.Node));
+        }
+
+        Settle();
+        Assert.NotEmpty(drawn);
+        foreach (var node in drawn)
+        {
+            var middle = CubeSphere.LatticeDirection(node.Node, 1, 1, 2);
+            Assert.False(node.IsStep);
+            Assert.Equal(Radius + step.After.Sample(middle).Height, uploads.Middles[node.Slot].Distance, 0.01);
+        }
+
+        void Settle() => Eventually.Until(() => { Frame(); return streamer.Stats is { Requested: 0, Integrated: 0 } && drawn.Length > 6; }, "streaming to settle");
+
+        void Frame()
+        {
+            streamer.BeginFrame();
+            drawn = streamer.Select(eye).ToArray();
+            streamer.EndFrame();
+        }
+    }
+
     [Fact]
     public void Turning_round_on_one_spot_the_ground_in_view_is_as_fine_as_its_error_asks()
     {
@@ -607,6 +726,9 @@ public sealed class TerrainStreamingTests
 
         public Dictionary<NodeId, NodeBounds> Bounds { get; } = [];
 
+        // By slot, how far its Node's middle lies from the body's centre, and by how much farther than before a step.
+        public Dictionary<int, (double Distance, double Higher)> Middles { get; } = [];
+
         public void Write(int slot, SurfaceChunk chunk)
         {
             Bounds[chunk.Node] = TerrainStreamer.BoundsOf(chunk, DetailView.Spacing(Radius, chunk.Node.Level));
@@ -616,6 +738,8 @@ public sealed class TerrainStreamingTests
             }
 
             Slots[slot] = chunk.Node;
+            var middle = SurfaceChunk.IndexOf(SurfaceChunk.Quads / 2, SurfaceChunk.Quads / 2);
+            Middles[slot] = (chunk.Points[middle].Length(), chunk.IsStep ? chunk.Higher[middle] : 0);
         }
     }
 }

@@ -48,6 +48,10 @@ public sealed record TerrainOptions
     /// (<c>game.Generation</c>), ahead of every other kind of content, nearest and in view first.</summary>
     public int Chunks { get; init; } = 64;
 
+    /// <summary>Whether its ground can change while it is drawn (<see cref="TerrainInstance.ChangeTo"/>), as a generated
+    /// body's does while its exact ground is made. A third more memory for each slot. False by default.</summary>
+    public bool CanChange { get; init; }
+
     // Checks the values once, when the terrain is added.
     internal void Validate()
     {

@@ -8,8 +8,10 @@ struct NodeRecord
 {
     float4 morph;        // x: where the morph starts, metres; y: where it ends; z: skirt depth; w: its terrain's index
                          // among the View's, a whole number, which names its TerrainMotion
-    uint4 info;          // x: Tile Pool slot; y: edges facing a coarser Node; z: edges facing finer Nodes; w: the
-                         // step between the rows and columns drawn, 1 or 2 (TerrainGrid)
+    uint4 info;          // x: Tile Pool slot; y: edges facing a coarser Node, and from bit 4 those facing finer Nodes; z:
+                         // 0, or where its slot's changes start in poolLow: it is then drawn as it was before the step its
+                         // terrain goes through (TerrainInstance.ChangeTo); w: the step between the rows and columns drawn,
+                         // 1 or 2 (TerrainGrid)
     uint4 layers;        // the TerrainMaterial's layers' material rows: Shore, Flat, Slope, Steep
     float4 sward;        // rgb: TerrainMaterial.Sward, linear; w: 1 with one, all 0 without
 };
@@ -105,6 +107,13 @@ TileSample sampleAt(uint tile, int i, int j)
     return s;
 }
 
+// A sample's change in a step, of a Node with info.z: x: by how many metres the point is higher than before it, float
+// bits; y: the normal before, packed.
+uint2 changeAt(NodeRecord node, int i, int j)
+{
+    return poolLow[node.info.z + uint((j + 1) * int(Stride) + i + 1)];
+}
+
 float3 lowOf(TileSample s)
 {
     return float3(float(s.lowXY & 0xFFFFu), float(s.lowXY >> 16), float(s.lowZ & 0xFFFFu));
@@ -117,6 +126,12 @@ float3 lowOf(TileSample s)
 float3 relativeOf(TileSample s)
 {
     return ((s.high - eyeHigh.xyz) + (lowOf(s) - eyeLow.xyz) * model1.w) - eyeRest.xyz;
+}
+
+// The way up at a sample, from the body's centre: enough for the height's colours, and for a height to go along.
+float3 upOf(TileSample s)
+{
+    return normalize(s.high + lowOf(s) * model1.w);
 }
 
 // Whether x orders before y by their bits, x first: the same answer from every Node holding both.
@@ -142,6 +157,7 @@ struct NodeVertex
     float k;
     float3 p;
     bool skirt;
+    float3 higher;       // by how much own, a and b stand higher than they are drawn, metres: 0 outside a step
     TerrainMotion motion; // the last Frame's, where asked for
 };
 
@@ -162,7 +178,7 @@ float morphFactor(NodeRecord node, int i, int j, float3 v)
 {
     float k = saturate((length(v) - node.morph.x) / (node.morph.y - node.morph.x));
     uint edge = i == 0 ? 1u : i == int(Quads) ? 2u : j == 0 ? 4u : j == int(Quads) ? 8u : 0u;
-    return (node.info.y & edge) != 0 ? 1.0 : (node.info.z & edge) != 0 ? 0.0 : k;
+    return (node.info.y & edge) != 0 ? 1.0 : (node.info.y & (edge << 4)) != 0 ? 0.0 : k;
 }
 
 // Towards the midpoint of the two even vertices the coarser grid joins (TerrainMorph.Position). A vertex that
@@ -209,6 +225,13 @@ NodeVertex nodeVertex(NodeRecord node, uint vertex, bool last)
 
     TileSample own = sampleAt(tile, i, j);
     float3 v = relativeOf(own);
+    float3 higher = float3(0.0, 0.0, 0.0);
+    if (node.info.z != 0)
+    {
+        higher.x = asfloat(changeAt(node, i, j).x);
+        v -= upOf(own) * higher.x;
+    }
+
     if (last)
     {
         v += shift;
@@ -223,6 +246,14 @@ NodeVertex nodeVertex(NodeRecord node, uint vertex, bool last)
     TileSample b = sampleAt(tile, i + di, j + dj);
     float3 ra = relativeOf(a);
     float3 rb = relativeOf(b);
+    if (node.info.z != 0)
+    {
+        higher.y = asfloat(changeAt(node, i - di, j - dj).x);
+        higher.z = asfloat(changeAt(node, i + di, j + dj).x);
+        ra -= upOf(a) * higher.y;
+        rb -= upOf(b) * higher.z;
+    }
+
     if (last)
     {
         ra += shift;
@@ -242,6 +273,7 @@ NodeVertex nodeVertex(NodeRecord node, uint vertex, bool last)
     place.k = k;
     place.p = p;
     place.skirt = skirt;
+    place.higher = higher;
     place.motion = motion;
     return place;
 }
@@ -253,10 +285,36 @@ NodeVertex nodeVertexBefore(NodeRecord node, NodeVertex now)
     NodeVertex place = now;
     place.motion = motionOfTerrain(node);
     float3 shift = float3(place.motion.row0.w, place.motion.row1.w, place.motion.row2.w);
-    float3 v = relativeOf(now.own) + shift;
+    float3 v = relativeOf(now.own);
+    float3 ra = relativeOf(now.a);
+    float3 rb = relativeOf(now.b);
+    if (node.info.z != 0)
+    {
+        v -= upOf(now.own) * now.higher.x;
+        ra -= upOf(now.a) * now.higher.y;
+        rb -= upOf(now.b) * now.higher.z;
+    }
+
+    v += shift;
     place.k = morphFactor(node, now.i, now.j, v);
-    place.p = morphed(v, relativeOf(now.a) + shift, relativeOf(now.b) + shift, now.di, now.dj, place.k);
+    place.p = morphed(v, ra + shift, rb + shift, now.di, now.dj, place.k);
     return place;
+}
+
+// The normals at own, a and b, as they are drawn.
+void normalsOf(NodeRecord node, NodeVertex place, out float3 own, out float3 a, out float3 b)
+{
+    uint3 packed = uint3(place.own.normal, place.a.normal, place.b.normal);
+    if (node.info.z != 0)
+    {
+        packed.x = changeAt(node, place.i, place.j).y;
+        packed.y = changeAt(node, place.i - place.di, place.j - place.dj).y;
+        packed.z = changeAt(node, place.i + place.di, place.j + place.dj).y;
+    }
+
+    own = decodeNormal(packed.x);
+    a = decodeNormal(packed.y);
+    b = decodeNormal(packed.z);
 }
 
 // A placed point's clip position, in this Frame or as the last saw it, and the point in view axes. A cascade's origin

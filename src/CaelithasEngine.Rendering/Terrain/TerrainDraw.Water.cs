@@ -186,7 +186,7 @@ internal sealed unsafe partial class TerrainDraw
                 _records[_recordCount++] = RecordOf(
                     node,
                     detail,
-                    terrain.Surface,
+                    terrain,
                     Unsafe.BitCast<float4, uint4>(new float4((float)absorption.X, (float)absorption.Y, (float)absorption.Z, (float)liquid.Kind.RefractiveIndex)),
                     new float4((float)backscatter.X, (float)backscatter.Y, (float)backscatter.Z, (float)liquid.Level),
                     index % _terrains,

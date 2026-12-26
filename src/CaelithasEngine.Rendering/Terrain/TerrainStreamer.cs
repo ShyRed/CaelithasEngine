@@ -17,7 +17,15 @@ internal interface ITileUploads
 
 // One Node to draw: its Tile Pool slot, the edges that face another level, the sphere the GPU culls its ground by, and
 // which of its two surfaces are in view: a drowned Node's ground is hidden, a dry Node has no liquid.
-internal readonly record struct TerrainNode(NodeId Node, int Slot, NodeEdges CoarserEdges, NodeEdges FinerEdges, NodeBounds Bounds, bool Ground = true, bool Liquid = false);
+internal readonly record struct TerrainNode(NodeId Node, int Slot, NodeEdges CoarserEdges, NodeEdges FinerEdges, NodeBounds Bounds, bool Ground = true, bool Liquid = false)
+{
+    // Whether its slot also holds how it was before the step its terrain goes through (TerrainInstance.ChangeTo), as which it
+    // is drawn until all Nodes in use do.
+    public bool IsStep { get; init; }
+
+    // Counts the times the ground in its slot changed in place, so its cached shadow is drawn again (TerrainDraw's keys).
+    public int Changes { get; init; }
+}
 
 // A resident Node's liquid: what it is, null for a dry Node, and its level; whether it covers all the Node's ground;
 // whether so few triangles draw it that no pixel shows (TerrainDraw.DrownedStep); the sphere it is culled by; and how high
@@ -65,13 +73,16 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     private const double MaxScale = 8;
     private const double LeastMinReach = 0.85;
 
-    private readonly ISurface _surface;
+    // Added to the priority of a Node built again for a step, so all that is missing is asked for first.
+    private const double Again = 4;
+
+    private ISurface _surface;
     private readonly TerrainOptions _options;
     private readonly ITileUploads _uploads;
     private readonly DetailSelector _selector;
     private readonly SurfaceChunkScheduler _scheduler;
-    private readonly double _ground;
-    private readonly double _opaque;
+    private double _ground;
+    private double _opaque;
     private readonly int _contactLevel;
 
     private readonly Dictionary<NodeId, int> _resident;
@@ -83,9 +94,22 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     private readonly int[] _free;
     private int _freeCount;
 
+    // The step the terrain goes through, and what each slot holds of it. A Node built again takes a new slot, as this
+    // Frame's draws still read the old one, which is free from the next Frame on (_leaving).
+    private IGroundStep? _step;
+    private readonly SlotStep[] _slotStep;
+    private readonly NodeBounds[] _slotAfter;
+    private readonly int[] _slotChanges;
+    private readonly int[] _leaving;
+    private int _leavingCount;
+    private int _oldInUse;
+    private bool _hasSelected;
+    private int _again;
+
     private readonly NodeId[] _pending;
     private readonly long[] _pendingWanted;
     private readonly double[] _pendingPriority;
+    private readonly bool[] _pendingAgain;
     private int _pendingCount;
 
     private readonly Candidate[] _candidates = new Candidate[Candidates];
@@ -124,7 +148,11 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         _slotUsed = new long[slots];
         _slotHeld = new long[slots];
         _slotBounds = new NodeBounds[slots];
-        _slotLiquid = new SlotLiquid[MayBeWet(surface) ? slots : 0];
+        _slotLiquid = new SlotLiquid[MayBeWet(surface, options.CanChange) ? slots : 0];
+        _slotStep = new SlotStep[slots];
+        _slotAfter = new NodeBounds[options.CanChange ? slots : 0];
+        _slotChanges = new int[slots];
+        _leaving = new int[options.MaxIntegrations];
         _free = new int[slots];
         for (var i = slots - 1; i >= 0; i--)
         {
@@ -135,6 +163,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         _pending = new NodeId[options.Chunks];
         _pendingWanted = new long[options.Chunks];
         _pendingPriority = new double[options.Chunks];
+        _pendingAgain = new bool[options.Chunks];
 
         // Room for a whole-sphere selection at the finest error: four times the pool, as the selector's bounds cache keeps
         // four times its capacity.
@@ -142,15 +171,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
 
         // The horizon is that of the lowest ground any root admits: conservative wherever the ground is higher.
         // Liquid is opaque from above too, so where it has a lowest level, nothing shows through under that.
-        _ground = double.PositiveInfinity;
-        _opaque = double.PositiveInfinity;
-        for (var face = 0; face < 6; face++)
-        {
-            var root = new NodeId(face, 0, 0, 0);
-            var lowest = surface.Bounds(root).Min;
-            _ground = Math.Min(_ground, surface.Radius + lowest);
-            _opaque = Math.Min(_opaque, surface.Radius + Math.Max(lowest, surface.LiquidBounds(root).Min));
-        }
+        (_ground, _opaque) = LowestOf(surface);
 
         _scheduler = new SurfaceChunkScheduler(
             surface,
@@ -173,13 +194,94 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     // Whether liquid is drawn (TerrainInstance.LiquidVisible): then the ground wholly under it is not.
     public bool LiquidVisible { get; set; } = true;
 
-    // Whether any root's bounds let liquid stand above its ground: a terrain where none does pays nothing for liquid.
-    public static bool MayBeWet(ISurface surface)
+    // Goes over to a Surface that differs in some Nodes. Until every Node in use that differs has been built again, all are
+    // drawn as they were; then all are drawn as they are, from one Frame to the next (docs/design/terrain-streaming.md,
+    // "Ground that changes"). Nodes asked for meanwhile are built for both, so the Nodes in the way only become fewer and the
+    // step always ends.
+    public void ChangeTo(IGroundStep step)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        _step = step;
+        BuiltAgain = 0;
+        _hasSelected = false;
+        for (var i = _pendingCount - 1; i >= 0; i--)
+        {
+            if (step.Differs(_pending[i]))
+            {
+                _scheduler.Cancel(_pending[i]);
+                RemovePending(i);
+            }
+        }
+
+        _scheduler.Follow(step.After, step);
+        _selector.Expect(step);
+        foreach (var (node, slot) in _resident)
+        {
+            _slotStep[slot] = step.Differs(node) ? SlotStep.Old : SlotStep.Same;
+        }
+
+        var (ground, opaque) = LowestOf(step.After);
+        (_ground, _opaque) = (Math.Min(_ground, ground), Math.Min(_opaque, opaque));
+    }
+
+    // The step's end: what was built again is drawn as it is now, and what wasn't goes: its parent is drawn. A root whose
+    // build failed has none, so it stays as it was.
+    public void EndStep()
+    {
+        if (_step is not { } step)
+        {
+            return;
+        }
+
+        _step = null;
+        _surface = step.After;
+        _scheduler.Follow(_surface);
+        (_ground, _opaque) = LowestOf(_surface);
+        for (var slot = 0; slot < _slotStep.Length; slot++)
+        {
+            var was = _slotStep[slot];
+            _slotStep[slot] = SlotStep.Same;
+            if (was == SlotStep.New)
+            {
+                _slotBounds[slot] = _slotAfter[slot];
+                _slotChanges[slot]++;
+            }
+            else if (was == SlotStep.Old && !(_slotNode[slot].Level == 0 && _scheduler.HasFailed(_slotNode[slot])))
+            {
+                _resident.Remove(_slotNode[slot]);
+                _free[_freeCount++] = slot;
+            }
+        }
+    }
+
+    public bool IsChanging => _step is not null;
+
+    // Nodes built again since the step began, for tests.
+    public int BuiltAgain { get; private set; }
+
+    private static (double Ground, double Opaque) LowestOf(ISurface surface)
+    {
+        var (ground, opaque) = (double.PositiveInfinity, double.PositiveInfinity);
+        for (var face = 0; face < 6; face++)
+        {
+            var root = new NodeId(face, 0, 0, 0);
+            var lowest = surface.Bounds(root).Min;
+            ground = Math.Min(ground, surface.Radius + lowest);
+            opaque = Math.Min(opaque, surface.Radius + Math.Max(lowest, surface.LiquidBounds(root).Min));
+        }
+
+        return (ground, opaque);
+    }
+
+    // Whether any root's bounds let liquid stand above its ground: a terrain where none does pays nothing for liquid. Ground
+    // that can change may sink under a liquid that is lower everywhere now.
+    public static bool MayBeWet(ISurface surface, bool canChange = false)
     {
         for (var face = 0; face < 6; face++)
         {
             var root = new NodeId(face, 0, 0, 0);
-            if (surface.LiquidBounds(root).Max > surface.Bounds(root).Min)
+            var liquid = surface.LiquidBounds(root).Max;
+            if (liquid > surface.Bounds(root).Min || (canChange && double.IsFinite(liquid)))
             {
                 return true;
             }
@@ -249,6 +351,19 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         _frame++;
+        while (_leavingCount > 0)
+        {
+            _free[_freeCount++] = _leaving[--_leavingCount];
+        }
+
+        // Every View of the last Frame has said what it uses, and none of it is still as it was.
+        if (_step is not null && _hasSelected && _oldInUse == 0)
+        {
+            EndStep();
+        }
+
+        _hasSelected = false;
+        _oldInUse = 0;
         _touchedBefore = _touched;
         _touched = 0;
         _selected = 0;
@@ -266,6 +381,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     public ReadOnlySpan<TerrainNode> Select(in TerrainEye eye)
     {
         _eye = eye;
+        _hasSelected = true;
         if (_eyeCount == _eyes.Length)
         {
             GrowEyes();
@@ -312,13 +428,13 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
 
             if (ground)
             {
-                _casters[_casterCount++] = new TerrainNode(node.Node, slot, node.CoarserEdges, node.FinerEdges, bounds);
+                _casters[_casterCount++] = new TerrainNode(node.Node, slot, node.CoarserEdges, node.FinerEdges, bounds) { IsStep = _slotStep[slot] == SlotStep.New, Changes = _slotChanges[slot] };
                 ground = InSight(eye, bounds);
             }
 
             if (ground || liquid)
             {
-                _drawn[count++] = new TerrainNode(node.Node, slot, node.CoarserEdges, node.FinerEdges, bounds, ground, liquid);
+                _drawn[count++] = new TerrainNode(node.Node, slot, node.CoarserEdges, node.FinerEdges, bounds, ground, liquid) { IsStep = _slotStep[slot] == SlotStep.New };
             }
             else
             {
@@ -361,7 +477,8 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         _integrated = integrate ? _scheduler.Integrate(this) : 0;
 
         // What the Views keep and want against the pool: coarsen while it runs short, refine back once it has room.
-        var used = _touched + _pendingCount;
+        // Nodes built again take the place of what is there.
+        var used = _touched + _pendingCount - _again;
         if (used > _options.PoolSlots * HighShare)
         {
             _scale = Math.Min(_scale * Coarsen, MaxScale);
@@ -453,11 +570,33 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
             return;
         }
 
+        var (used, held) = (_frame, 0L);
+        if (_resident.Remove(node, out var old))
+        {
+            // Built again: whatever this Frame draws still reads the old slot.
+            (used, held) = (_slotUsed[old], _slotHeld[old]);
+            _slotStep[old] = SlotStep.Same;
+            _leaving[_leavingCount++] = old;
+            BuiltAgain++;
+        }
+
         _resident.Add(node, slot);
         _slotNode[slot] = node;
-        _slotUsed[slot] = _frame;
+        (_slotUsed[slot], _slotHeld[slot]) = (used, held);
         var spacing = DetailView.Spacing(_surface.Radius, node.Level);
-        _slotBounds[slot] = BoundsOf(chunk, spacing);
+        var isStep = _step is not null && chunk.IsStep;
+        _slotStep[slot] = isStep ? SlotStep.New : SlotStep.Same;
+        _slotBounds[slot] = BoundsOf(chunk, spacing, before: isStep);
+        if (isStep)
+        {
+            _slotAfter[slot] = BoundsOf(chunk, spacing);
+        }
+
+        if (_step is not null)
+        {
+            _selector.Warm(node);
+        }
+
         if (_slotLiquid.Length > 0)
         {
             _slotLiquid[slot] = LiquidOf(chunk, spacing);
@@ -480,16 +619,24 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     // The tightest sphere around the box of the chunk's own points, widened by the skirt's depth. Every vertex
     // terrain.slang draws lies inside: a morphed vertex moves towards the midpoint of two of the points, inside their
     // box, and a skirt vertex hangs `skirt` below one of them.
-    internal static NodeBounds BoundsOf(SurfaceChunk chunk, double skirt)
+    // before: of the points as they were before the step the chunk was built for.
+    internal static NodeBounds BoundsOf(SurfaceChunk chunk, double skirt, bool before = false)
     {
         var points = chunk.Points;
+        var higher = before ? chunk.Higher : [];
         var min = new double3(double.MaxValue);
         var max = new double3(double.MinValue);
         for (var j = 0; j < SurfaceChunk.Samples; j++)
         {
-            var row = points.Slice(SurfaceChunk.IndexOf(0, j), SurfaceChunk.Samples);
-            foreach (var p in row)
+            var first = SurfaceChunk.IndexOf(0, j);
+            for (var i = first; i < first + SurfaceChunk.Samples; i++)
             {
+                var p = points[i];
+                if (before)
+                {
+                    p *= 1 - (higher[i] / Math.Sqrt(double3.Dot(p, p)));
+                }
+
                 min = new double3(Math.Min(min.X, p.X), Math.Min(min.Y, p.Y), Math.Min(min.Z, p.Z));
                 max = new double3(Math.Max(max.X, p.X), Math.Max(max.Y, p.Y), Math.Max(max.Z, p.Z));
             }
@@ -595,6 +742,11 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         {
             _slotUsed[slot] = _frame;
             _touched++;
+            if (_slotStep[slot] == SlotStep.Old && !_scheduler.HasFailed(_slotNode[slot]))
+            {
+                _oldInUse++;
+                Want(_slotNode[slot], Again);
+            }
         }
     }
 
@@ -668,6 +820,13 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
                 break;
             }
 
+            // Half the buffers at most, or ground that is missing would wait for ground that is only getting better.
+            var isAgain = candidate.Priority == Again;
+            if (isAgain && _again >= Math.Max(_pending.Length / 2, 1))
+            {
+                break;
+            }
+
             // Refused only when every buffer is taken: Want already skips failed Nodes.
             if (!_scheduler.Request(candidate.Node, candidate.Priority))
             {
@@ -677,6 +836,8 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
             _pending[_pendingCount] = candidate.Node;
             _pendingWanted[_pendingCount] = _frame;
             _pendingPriority[_pendingCount] = candidate.Priority;
+            _pendingAgain[_pendingCount] = isAgain;
+            _again += isAgain ? 1 : 0;
             _pendingCount++;
         }
 
@@ -686,9 +847,20 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     private void RemovePending(int i)
     {
         _pendingCount--;
+        _again -= _pendingAgain[i] ? 1 : 0;
+        _pendingAgain[i] = _pendingAgain[_pendingCount];
         _pending[i] = _pending[_pendingCount];
         _pendingWanted[i] = _pendingWanted[_pendingCount];
         _pendingPriority[i] = _pendingPriority[_pendingCount];
+    }
+
+    // What a slot holds of the step the terrain goes through: a Node that is the same before and after, or there is no step;
+    // one as it was, to be built again; or one with both.
+    private enum SlotStep : byte
+    {
+        Same,
+        Old,
+        New,
     }
 
     // A Node wanted this Frame and not yet requested, and its priority: lower is sooner.

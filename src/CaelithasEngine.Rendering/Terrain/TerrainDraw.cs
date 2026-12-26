@@ -304,6 +304,11 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                 // A Frame that recorded nothing left its uploads pending: integrate more only once they are on the GPU.
                 streamer.EndFrame(integrate: terrain.Pool.PendingCount == 0);
             }
+            else
+            {
+                // Nobody sees it, so nothing has to be built first.
+                streamer.EndStep();
+            }
         }
     }
 
@@ -704,7 +709,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                 Bit = firstBit + (uint)node.Slot,
                 Run = (uint)first,
             };
-            _records[_recordCount++] = RecordOf(node, detail, surface, layers, sward, batch % _terrains, _step);
+            _records[_recordCount++] = RecordOf(node, detail, terrain, layers, sward, batch % _terrains, _step);
         }
 
         var ground = _recordCount - first;
@@ -723,10 +728,10 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             {
                 var id = node.Node;
                 _casterBounds[_casterCount] = node.Bounds;
-                var record = RecordOf(node, detail, surface, layers, sward, batch % _terrains, _step);
+                var record = RecordOf(node, detail, terrain, layers, sward, batch % _terrains, _step);
                 _casterRecords[_casterCount] = record;
                 _casterPinned[_casterCount] = record with { Morph = record.Morph with { X = float.MaxValue * 0.5f, Y = float.MaxValue } };
-                var nodeKey = ((((long)id.Face << 58) ^ ((long)id.Level << 52) ^ ((long)id.X << 26) ^ id.Y) * 1_000_003) ^ ((long)node.CoarserEdges << 8) ^ (long)node.FinerEdges;
+                var nodeKey = ((((long)id.Face << 58) ^ ((long)id.Level << 52) ^ ((long)id.X << 26) ^ id.Y) * 1_000_003) ^ ((long)node.CoarserEdges << 8) ^ (long)node.FinerEdges ^ ((long)node.Changes << 16);
                 var mixed = ((ulong)nodeKey * 0x9E3779B97F4A7C15UL) >> TerrainBits;
                 _casterKeys[_casterCount++] = (long)(mixed | ((ulong)(batch % MostTerrains) << (64 - TerrainBits)));
             }
@@ -814,15 +819,16 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     // A Node's record: its morph range at this View's detail, its slot and edges, its terrain's index among the Views'
     // (its TerrainMotion), the grid's step, its terrain's layers' material rows, and its sward's colour (w 1, or all 0 for
     // none).
-    private static NodeRecord RecordOf(in TerrainNode node, in DetailView detail, ISurface surface, uint4 layers, float4 sward, int terrain, int step)
+    private static NodeRecord RecordOf(in TerrainNode node, in DetailView detail, TerrainInstance terrain, uint4 layers, float4 sward, int index, int step)
     {
         var level = node.Node.Level;
+        var surface = terrain.Surface;
         var range = TerrainMorph.Range(detail, surface, level);
         return new NodeRecord
         {
             // The Skirt hangs one vertex spacing down, whatever the level's error.
-            Morph = new float4(range.X, range.Y, (float)DetailView.Spacing(surface.Radius, level), terrain),
-            Info = new uint4((uint)node.Slot, (uint)node.CoarserEdges, (uint)node.FinerEdges, (uint)step),
+            Morph = new float4(range.X, range.Y, (float)DetailView.Spacing(surface.Radius, level), index),
+            Info = new uint4((uint)node.Slot, (uint)node.CoarserEdges | ((uint)node.FinerEdges << 4), node.IsStep ? terrain.Pool.ChangeIndex(node.Slot) : 0, (uint)step),
             Layers = layers,
             Sward = sward,
         };

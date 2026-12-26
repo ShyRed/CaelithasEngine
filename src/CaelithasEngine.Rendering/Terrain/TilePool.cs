@@ -26,6 +26,10 @@ internal sealed unsafe class TilePool : ITileUploads, IDisposable
     public const int LowBytes = Samples * 8;
     public const int SlotBytes = HighBytes + LowBytes;
 
+    // More a slot of a terrain that can change (TerrainOptions.CanChange): by how many metres each point is higher than before
+    // the step, and its normal before, a uint2 each.
+    public const int ChangeBytes = Samples * 8;
+
     // More a slot of a terrain that may have liquid.
     public const int DepthBytes = Samples * sizeof(float);
 
@@ -38,12 +42,16 @@ internal sealed unsafe class TilePool : ITileUploads, IDisposable
     private readonly High[] _pendingHigh;
     private readonly ulong[] _pendingLow;
     private readonly float[] _pendingDepths;
+    private readonly ulong[] _pendingChanges;
+    private readonly bool[] _pendingStep;
+    private readonly bool _canChange;
+    private readonly int _slotBytes;
     private readonly int[] _pendingSlots;
     private readonly bool[] _pendingWet;
     private int _pendingCount;
     private bool _disposed;
 
-    public TilePool(GpuDevice gpu, int slots, int maxIntegrations, double radius, bool liquid)
+    public TilePool(GpuDevice gpu, int slots, int maxIntegrations, double radius, bool liquid, bool canChange = false)
     {
         _gpu = gpu;
         _slots = slots;
@@ -51,9 +59,13 @@ internal sealed unsafe class TilePool : ITileUploads, IDisposable
         _pendingHigh = new High[maxIntegrations * Samples];
         _pendingLow = new ulong[maxIntegrations * Samples];
         _pendingDepths = new float[liquid ? maxIntegrations * Samples : 0];
+        _pendingChanges = new ulong[canChange ? maxIntegrations * Samples : 0];
+        _pendingStep = new bool[maxIntegrations];
+        _canChange = canChange;
+        _slotBytes = SlotBytes + (canChange ? ChangeBytes : 0);
         _pendingSlots = new int[maxIntegrations];
         _pendingWet = new bool[maxIntegrations];
-        Bytes = (long)slots * (SlotBytes + (liquid ? DepthBytes : 0));
+        Bytes = (long)slots * (_slotBytes + (liquid ? DepthBytes : 0));
         var info = new VkBufferCreateInfo
         {
             Size = (Brutal.ByteSize64)Bytes,
@@ -63,12 +75,12 @@ internal sealed unsafe class TilePool : ITileUploads, IDisposable
         GpuDevice.Check(gpu.Allocator.CreateBuffer(info, new VmaAllocationCreateInfo { Usage = VmaMemoryUsage.Auto }, out _pool, out _poolMemory, out _), "vmaCreateBuffer");
         Address = Unsafe(gpu.Device.GetBufferDeviceAddress(new VkBufferDeviceAddressInfo { Buffer = _pool }));
         LowAddress = Address + ((ulong)slots * HighBytes);
-        DepthAddress = liquid ? Address + ((ulong)slots * SlotBytes) : 0;
+        DepthAddress = liquid ? Address + ((ulong)slots * (ulong)_slotBytes) : 0;
         try
         {
             for (var i = 0; i < _staging.Length; i++)
             {
-                _staging[i] = CreateStaging(maxIntegrations * (SlotBytes + (liquid ? DepthBytes : 0)));
+                _staging[i] = CreateStaging(maxIntegrations * (_slotBytes + (liquid ? DepthBytes : 0)));
             }
         }
         catch
@@ -83,6 +95,9 @@ internal sealed unsafe class TilePool : ITileUploads, IDisposable
 
     // Where the slots' fractions start.
     public ulong LowAddress { get; }
+
+    // Where a slot's changes start, in samples from LowAddress, for terrain-nodes.slang; never 0.
+    public uint ChangeIndex(int slot) => (uint)((_slots + slot) * Samples);
 
     // Where the slots' liquid depths start; 0 for a terrain that can have none.
     public ulong DepthAddress { get; }
@@ -114,6 +129,18 @@ internal sealed unsafe class TilePool : ITileUploads, IDisposable
             low[i] = sample.LowXY | ((ulong)sample.LowZ << 32);
         }
 
+        _pendingStep[_pendingCount] = _canChange && chunk.IsStep;
+        if (_pendingStep[_pendingCount])
+        {
+            var changes = _pendingChanges.AsSpan(_pendingCount * Samples, Samples);
+            var higher = chunk.Higher;
+            var before = chunk.NormalsBefore;
+            for (var i = 0; i < changes.Length; i++)
+            {
+                changes[i] = BitConverter.SingleToUInt32Bits(higher[i]) | ((ulong)before[i] << 32);
+            }
+        }
+
         var depths = DepthAddress == 0 ? [] : chunk.LiquidDepths;
         depths.CopyTo(_pendingDepths.AsSpan(DepthAddress == 0 ? 0 : _pendingCount * Samples));
         _pendingWet[_pendingCount] = depths.Length > 0;
@@ -135,13 +162,19 @@ internal sealed unsafe class TilePool : ITileUploads, IDisposable
         var lows = _pendingSlots.Length * HighBytes;
         MemoryMarshal.AsBytes(_pendingHigh.AsSpan(0, _pendingCount * Samples)).CopyTo(new Span<byte>(staging.Mapped, _pendingCount * HighBytes));
         MemoryMarshal.AsBytes(_pendingLow.AsSpan(0, _pendingCount * Samples)).CopyTo(new Span<byte>(staging.Mapped + lows, _pendingCount * LowBytes));
-        var depths = _pendingSlots.Length * SlotBytes;
+        var changes = _pendingSlots.Length * SlotBytes;
+        if (_canChange)
+        {
+            MemoryMarshal.AsBytes(_pendingChanges.AsSpan(0, _pendingCount * Samples)).CopyTo(new Span<byte>(staging.Mapped + changes, _pendingCount * ChangeBytes));
+        }
+
+        var depths = _pendingSlots.Length * _slotBytes;
         if (DepthAddress != 0)
         {
             MemoryMarshal.AsBytes(_pendingDepths.AsSpan(0, _pendingCount * Samples)).CopyTo(new Span<byte>(staging.Mapped + depths, _pendingCount * DepthBytes));
         }
 
-        var end = DepthAddress != 0 ? depths + (_pendingCount * DepthBytes) : lows + (_pendingCount * LowBytes);
+        var end = DepthAddress != 0 ? depths + (_pendingCount * DepthBytes) : _canChange ? changes + (_pendingCount * ChangeBytes) : lows + (_pendingCount * LowBytes);
         GpuDevice.Check(_gpu.Allocator.FlushAllocation(staging.Memory, default, (Brutal.ByteSize)end), "vmaFlushAllocation");
 
         // Write after read: earlier Frames may still draw the slots being rewritten.
@@ -158,7 +191,7 @@ internal sealed unsafe class TilePool : ITileUploads, IDisposable
         };
         Barrier(commands, barrier);
 
-        var regions = stackalloc VkBufferCopy[3 * _pendingCount];
+        var regions = stackalloc VkBufferCopy[4 * _pendingCount];
         var count = 2 * _pendingCount;
         var highs = (long)_slots * HighBytes;
         for (var i = 0; i < _pendingCount; i++)
@@ -176,12 +209,22 @@ internal sealed unsafe class TilePool : ITileUploads, IDisposable
                 DstOffset = (Brutal.ByteSize64)(highs + (slot * LowBytes)),
                 Size = (Brutal.ByteSize64)LowBytes,
             };
+            if (_pendingStep[i])
+            {
+                regions[count++] = new VkBufferCopy
+                {
+                    SrcOffset = (Brutal.ByteSize64)(changes + ((long)i * ChangeBytes)),
+                    DstOffset = (Brutal.ByteSize64)(((long)_slots * SlotBytes) + (slot * ChangeBytes)),
+                    Size = (Brutal.ByteSize64)ChangeBytes,
+                };
+            }
+
             if (_pendingWet[i])
             {
                 regions[count++] = new VkBufferCopy
                 {
                     SrcOffset = (Brutal.ByteSize64)(depths + ((long)i * DepthBytes)),
-                    DstOffset = (Brutal.ByteSize64)(((long)_slots * SlotBytes) + (slot * DepthBytes)),
+                    DstOffset = (Brutal.ByteSize64)(((long)_slots * _slotBytes) + (slot * DepthBytes)),
                     Size = (Brutal.ByteSize64)DepthBytes,
                 };
             }
