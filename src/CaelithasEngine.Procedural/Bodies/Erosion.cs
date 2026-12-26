@@ -32,10 +32,11 @@ internal sealed class Erosion
     // So often routed and cut. Ways that still change afterwards, on one cell in a thousand, flip to and fro for ever.
     private const int Rounds = 30;
 
-    // Cutting against push for middling rock: 1e-6 a year against 4 million years, with the water of Earth's land, in metres a
-    // year.
+    /// <summary>Metres of water a year that run off Earth's land.</summary>
+    public const double EarthRunoff = 0.27;
+
+    // Cutting against push for middling rock: 1e-6 a year against 4 million years, with the water of Earth's land.
     private const double Cutting = 4;
-    private const double EarthRunoff = 0.27;
 
     // How far the crust rises for each metre worn off the land around, and how much of a round's news it takes in: all at once
     // it would swing.
@@ -85,7 +86,7 @@ internal sealed class Erosion
         _drainage.FindOutlets(before);
         (_surface, _lift, _isShore) = (context.Rent<float>(grid.Count), context.Rent<float>(grid.Count), context.Rent<byte>(grid.Count));
         _goal = context.Rent<float>(grid.Count);
-        _large = Math.Max(Large, LargeCells * 4 * Math.PI / grid.Count) * EarthRunoff * UnitsPerMetre * (1L << 40);
+        _large = LargeRiver(grid.Count);
         _drainage.Water.CopyTo(_surface);
         before.CopyTo(_goal);
         MarkShore();
@@ -99,6 +100,15 @@ internal sealed class Erosion
         }
     }
 
+    /// <summary>Cutting against push for middling rock over a step of length 1, for the root of water in the units of
+    /// <see cref="Wear"/>.</summary>
+    public static double CuttingByWater => Cutting * Math.Sqrt(1 / (EarthRunoff * UnitsPerMetre * (1L << 40)));
+
+    /// <summary>The runoff of a large river, in the units of <see cref="Wear"/>. It counts land seen from the body's centre, so a
+    /// small body has large rivers too, for its size.</summary>
+    /// <param name="cells">Of the whole body's map.</param>
+    public static double LargeRiver(int cells) => Math.Max(Large, LargeCells * 4 * Math.PI / cells) * EarthRunoff * UnitsPerMetre * (1L << 40);
+
     /// <summary>The height each cell is pushed towards, after <see cref="Wear"/>: where it would stand without water.</summary>
     public ReadOnlyMemory<float> Goal => _goal;
 
@@ -108,7 +118,7 @@ internal sealed class Erosion
     /// <param name="height">Starts as the ground before and ends as the ground after.</param>
     public void Wear(ReadOnlyMemory<long> water, ReadOnlyMemory<float> wear, Memory<float> height)
     {
-        var cutting = Cutting * Math.Sqrt(1 / (EarthRunoff * UnitsPerMetre * (1L << 40)));
+        var cutting = CuttingByWater;
         Action<int> cut = cell => Cut(cell, cutting * wear.Span[cell], height.Span);
         for (var round = 0; round < Rounds; round++)
         {
@@ -186,13 +196,23 @@ internal sealed class Erosion
             return;
         }
 
+        height[cell] = surface[cell] = (float)Balance(goal, below, cutting * Math.Sqrt(water) / _drainage.Distance(cell, next), _before.Span[cell], _low);
+    }
+
+    /// <summary>Where a cell stands between its goal and the water below it.</summary>
+    /// <param name="goal">Metres above the sea, higher than <paramref name="below"/>.</param>
+    /// <param name="below">The surface of the water it runs to.</param>
+    /// <param name="against">Cutting against push.</param>
+    /// <param name="before">The height it had, which says whether it is low country.</param>
+    /// <param name="low">As for the constructor.</param>
+    public static double Balance(double goal, double below, double against, double before, double low)
+    {
         // In low country a river lays down nearly as much as it takes: without that a tenth of all land would be a plain at the
         // sea's level.
-        double before = _before.Span[cell];
-        var against = cutting * Math.Sqrt(water) / _drainage.Distance(cell, next) * before * before / ((before * before) + (4 * _low * _low));
+        against = against * before * before / ((before * before) + (4 * low * low));
 
         // A mean of the two, which rounding may put under the lower one.
-        height[cell] = surface[cell] = (float)Math.Max(below, (goal + (against * below)) / (1 + against));
+        return Math.Max(below, (goal + (against * below)) / (1 + against));
     }
 
     private double GoalOf(double before, double lift)

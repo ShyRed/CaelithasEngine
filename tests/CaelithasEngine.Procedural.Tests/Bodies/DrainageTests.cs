@@ -192,6 +192,42 @@ public sealed class DrainageTests
         Assert.InRange(filled.Min(one => one.Area) / filled.Max(one => one.Area), 0.85, 1);
     }
 
+    // A window that is told where water stands at its rim routes its inside as the whole body does, over a corner of the cube too.
+    [Fact]
+    public void Window_WithTheBodysWaterAtItsRim_RoutesLikeTheBody()
+    {
+        var body = SharedBodies.Bake(new BodyRecipe { Seed = 3 });
+        var (grid, ground, context) = (body.Grid, body.Layer<float>("height"), new GenContext(new GenScratch(1 << 20)));
+        var whole = new Drainage(grid, 5, context);
+        whole.FindOutlets(ground.Memory);
+        whole.Route(ground.Memory);
+        var (inside, alike) = (0, 0);
+        for (var face = 0; face < 6; face++)
+        {
+            var window = BodyGrid.Window(64, face, 0, 0, 32, 12);
+            var (height, level) = (new float[window.Count], new float[window.Count]);
+            for (var cell = 0; cell < height.Length; cell++)
+            {
+                var number = window.BodyCell(cell);
+                height[cell] = number < 0 ? 0 : ground[number];
+                var isRim = cell % window.Side is 0 or 55 || cell / window.Side is 0 or 55;
+                level[cell] = number < 0 || (!isRim && !whole.IsOutlet(number)) ? float.NaN : whole.Water.Span[number];
+            }
+
+            var part = new Drainage(window, 5, context);
+            part.HoldOutlets(level);
+            part.Route(height);
+            foreach (var cell in part.LandCells.Span)
+            {
+                var number = window.BodyCell(cell);
+                (inside, alike) = (inside + 1, alike + (whole.Receiver.Span[number] == window.BodyCell(part.Receiver.Span[cell]) && whole.Water.Span[number] == part.Water.Span[cell] ? 1 : 0));
+            }
+        }
+
+        // Not in a lake that the rim cuts through: there water ends at the rim.
+        Assert.True(inside > 3_000 && alike > 0.99 * inside, $"{alike} of {inside} cells alike.");
+    }
+
     // Smooth ground that falls one way: over a patch the water runs that way too, on faces, at edges and near corners. The
     // plain steepest neighbour is off by up to half of the 45 degrees between two of them, and more where cells are skewed.
     [Fact]
