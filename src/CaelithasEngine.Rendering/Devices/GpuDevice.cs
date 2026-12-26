@@ -65,6 +65,10 @@ public sealed unsafe partial class GpuDevice : IDisposable
     // How long teardown waits for the GPU to finish: longer than Windows' 2 s TDR delay, which loses a hung device.
     private const long TeardownWaitNanoseconds = 5_000_000_000;
 
+    // The process's first instance, and its first with the validation layer: DestroyInstance keeps them.
+    private static Instance? s_kept;
+    private static Instance? s_keptValidating;
+
     private readonly ILogger _logger;
     private readonly ValidationLog? _validation;
     private readonly VkDebugUtilsMessengerEXT _messenger;
@@ -405,6 +409,7 @@ public sealed unsafe partial class GpuDevice : IDisposable
     }
 
     /// <summary>Waits for the GPU, unless the device is lost, then destroys the allocator, the device and the instance.</summary>
+    /// <remarks>The process's first instance, and its first with validation, stay until the process ends: an overlay can crash the next device otherwise.</remarks>
     public void Dispose()
     {
         if (_disposed)
@@ -697,7 +702,16 @@ public sealed unsafe partial class GpuDevice : IDisposable
             instance.PInvoke.vkDestroyDebugUtilsMessengerEXT.Invoke(instance.Handle, messenger, null);
         }
 
-        instance.Dispose();
+        // The process's first instance stays until the process ends, and so does the first that validates (#429). With the
+        // last instance the Vulkan loader unloads every layer's library, and the next one may load it at another address.
+        // RTSS (the overlay that comes with MSI Afterburner) patches those libraries and jumps to the old address then, so
+        // the process's second renderer crashed at random. The kept instance keeps them loaded.
+        ref var kept = ref validation is null ? ref s_kept : ref s_keptValidating;
+        if (Interlocked.CompareExchange(ref kept, instance, null) is not null)
+        {
+            instance.Dispose();
+        }
+
         if (validation?.Handle is { IsAllocated: true } handle)
         {
             handle.Free();
