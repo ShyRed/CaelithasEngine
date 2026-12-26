@@ -56,7 +56,7 @@ jobs:
           CLASSES: ${{ inputs.classes }}
         run: |
           if [ -z "$CLASSES" ]; then
-            echo 'shards=["views","motion","impostors","terrain","ground","change","exposures","rest"]' >> "$GITHUB_OUTPUT"
+            echo 'shards=["views","motion","impostors","terrain","ground","change","exposures","skies","rest"]' >> "$GITHUB_OUTPUT"
           elif [[ "$CLASSES" =~ ^[A-Za-z0-9_\ ]+$ ]]; then
             echo 'shards=["selected"]' >> "$GITHUB_OUTPUT"
           else
@@ -127,8 +127,10 @@ jobs:
             ground)    args=(--project tests/$ns --filter-method "$far" --filter-method "$layers") ;;
             change)    args=(--project tests/$ns --filter-method "$sea" --filter-method "$changes" --filter-method "$textures") ;;
             exposures) args=(--project tests/$ns --filter-namespace $ns.Exposures --filter-namespace $ns.Noise --filter-namespace $ns.Materials) ;;
+            skies)     args=(--project tests/$ns --filter-namespace $ns.Atmospheres) ;;
             rest)      args=(--filter-not-namespace $ns.Views --filter-not-namespace $ns.Terrain --filter-not-namespace $ns.Bodies
-                             --filter-not-namespace $ns.Exposures --filter-not-namespace $ns.Noise --filter-not-namespace $ns.Materials) ;;
+                             --filter-not-namespace $ns.Exposures --filter-not-namespace $ns.Noise --filter-not-namespace $ns.Materials
+                             --filter-not-namespace $ns.Atmospheres) ;;
             selected)  args=(); for class in $CLASSES; do args+=(--filter-class "*.$class"); done ;;
           esac
           xvfb-run -a dotnet test --no-build -c Release $RESULTS --filter-trait Category=Gpu --filter-not-trait Category=LocalGpu --ignore-exit-code 8 --max-parallel-test-modules 1 "${args[@]}"
