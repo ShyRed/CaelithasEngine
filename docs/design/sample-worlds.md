@@ -18,7 +18,7 @@ Run steps for looking at generated bodies and measuring them. The player's menu 
 - **Universe Time goes on** for both, and no stop on another world moves it.
 - **The last four worlds stay,** so a second visit makes nothing. Two can't be in one place. The main menu gives all up.
 - **At home none of them is drawn:** from there the moon is a disc in the sky.
-- **A cut goes through black:** the picture falls dark in a quarter of a second, the change is made, and it opens over 0.4 s once the ground is whole, after 2 s at the latest (`Curtain`). In the dark the exposure goes straight to where it belongs, as two worlds may lie 8 EV apart. Without it one saw three empty Frames, then coarse ground for 20, and after a cut to the ground two Frames without its light.
+- **A cut goes through black:** the picture falls dark in a quarter of a second, the change is made, and it opens over 0.4 s once the ground is whole, after 2 s at the latest (`Curtain`). In the dark the exposure goes straight to where it belongs, as two worlds may lie 8 EV apart. A click meanwhile isn't lost: there is one wish, a newer one takes its place, and it is read when the picture is black or open again (`Cuts`). Without it one saw three empty Frames, then coarse ground for 20, and after a cut to the ground two Frames without its light.
 
 ### Its own sky
 

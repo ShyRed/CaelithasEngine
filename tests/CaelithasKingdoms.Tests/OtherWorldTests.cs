@@ -118,6 +118,49 @@ public sealed class OtherWorldTests
         Assert.Equal((0f, 1), (curtain.Black, changed));
     }
 
+    // No click is lost, whenever it comes: while the picture falls dark, is dark or opens again, the last wish is where the player ends
+    // up. What isn't ready is waited for in the open, and a wish given up leaves them where they are.
+    [Fact]
+    public void The_last_wish_counts_whenever_it_is_made()
+    {
+        const double Frame = 1 / 60.0;
+        Wish away = new(WishKind.World), home = new(WishKind.Home), later = new(WishKind.Land);
+        for (var after = 0; after < 80; after++)
+        {
+            var (place, isReady) = (home, false);
+            var cuts = new Cuts(wish => wish != later || isReady, wish => place = wish);
+            foreach (var last in (Wish?[])[home, null, later])
+            {
+                (place, isReady) = (home, false);
+                cuts.Want(away);
+                Run(after);
+                var left = place;
+                if (last is { } wish)
+                {
+                    cuts.Want(wish);
+                }
+                else
+                {
+                    cuts.Forget();
+                }
+
+                Run(120);
+                Assert.True(cuts.IsOpen, $"The picture is still dark after a click {after} Frames on.");
+                isReady = true;
+                Run(120);
+                Assert.Equal((last ?? left, null, 0f), (place, cuts.Wish, cuts.Black));
+            }
+
+            void Run(int frames)
+            {
+                for (var n = 0; n < frames; n++)
+                {
+                    cuts.Advance(Frame, isThere: true);
+                }
+            }
+        }
+    }
+
     [Theory]
     [InlineData("4:go,9:down:15,31:home", 3)]
     [InlineData("0:go", 1)]
