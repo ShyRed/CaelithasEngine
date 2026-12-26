@@ -35,7 +35,7 @@ On the dawn sample's ground at 8 px and 1080p, the floor sets every level's reac
 
 A CPU probe near the dawn sample's start compared the bound with the largest deviation of 27,000 random points on each level's triangles. Found over bound was 0.17 at level 12 (0.64 of 3.9 m), 0.16 at 14, 0.17 at 16, 0.10 at 17 (0.39 of 3.8 mm) and 0.08 at 20.
 
-Rougher Recipes gave 0.13 to 0.19. The bound is 5 to 14 times what was found, because the noise rarely reaches its worst slope and curvature together. A chunk's own second differences (`max |Δ²| / 8`) tracked the found deviation within 20 %, so a measured per-level table could cut it further.
+Rougher Recipes: 0.13 to 0.19. The bound is 5 to 14 times what was found, because the noise rarely reaches its worst slope and curvature together. A chunk's own second differences (`max |Δ²| / 8`) tracked it within 20 %, so a measured table could cut it further.
 
 ## The half grid
 
@@ -64,7 +64,7 @@ The probe also walked 60 m along the ground in steps of 0.5 m and 0.125 m, 1.7 m
 
 Jumps did not shrink with the step, so they are pops, not morph. A Node splits while its far vertices are still morphing: with the floor at one side, CDLOD's safe condition fails, as it already did under the spacing rule at 6 px. Each pop is at most the coarser level's deviation, seen from 3/4 of its range: up to the pixel error in the bound's terms (4/3 of it at most), and a tenth to a fifth of that in deviation found. On the sample's ground it is far below a pixel. The probe was not committed; rerun it with this method after a change to the reach or the morph.
 
-**At both grids** ([#410](https://github.com/ShyRed/CaelithasEngine/issues/410)), at Low's 360 rendered lines, selected as `TerrainStreamer` does it, over sixteen walks a ground: the half grid's largest hand-over is 0.11 to 0.45 rendered pixels, mostly 2 to 3 times the full grid's (0.02 to 0.55; six times on the dawn sample, whose largest is a hill 2.7 km away, and no more on the roughest ground).
+**At both grids** ([#410](https://github.com/ShyRed/CaelithasEngine/issues/410)), at Low's 360 rendered lines, selected as `TerrainStreamer` does it, over sixteen walks a ground: the half grid's largest hand-over is 0.11 to 0.45 rendered pixels, mostly 2 to 3 times the full grid's (0.02 to 0.55).
 
 - **The one jump past a pixel is the pool's.** On the roughest ground, 18 octaves to 0.2 m and 3 km high, the half grid asks for about 2,600 slots, where the full one asks for 1,240. In 2 of the 16 walks the sample's pool of 2,048 ran short on the way, and `TerrainStreamer` then took the deepest level away in one Frame: 3.5 and 2.1 pixels within 10 m of the eye. With 4,096 slots the largest pop there is 0.18.
 - **The sample's ground uses 890 slots,** so the game does not show it. A game with such ground at `TerrainGrid.Half` needs some 3,500 [calc], since Nodes split farther out of view too ([why](terrain-streaming.md#out-of-view)) (`TerrainOptions.PoolSlots`, 0.1 MB each; [#424](https://github.com/ShyRed/CaelithasEngine/issues/424)).
@@ -93,12 +93,12 @@ Measured error against the spacing rule before it, on the dawn sample's ground (
 Something deep and narrow, such as a river's channel, is far rougher than the ground around it. `ISurface.NodeError(area, level)` is the error of a level's grid within one Node. It comes from the Recipe alone and is the level's own unless a Surface says otherwise. **No Surface does yet,** so nothing changed on today's ground; a body's river channels will be the first.
 
 - **A rough Node reaches as far as its own error shows** (`DetailView.NodeReach`), and may go deeper than `FinestLevel`.
-- **The Nodes around it split a level less deep.** A Node splits only beside four Nodes of its level, so alone it would be held back, however large its error. So a Node also asks its eight neighbours how rough their ground is one and two levels finer, and reaches a Node side farther than they need. In some 4,400 random views of a trench 7 Nodes were still held back, none nearer than 0.67 of their reach.
+- **The Nodes around it split a level less deep.** A Node splits only beside four Nodes of its level, so alone it would be held back. So a Node also asks its eight neighbours how rough their ground is one and two levels finer, and reaches a Node side farther than they need. In some 4,400 random views of a trench 7 still held a Node back, none nearer than 0.67 of its reach.
 - **The deepest Nodes lie in the channel or right beside it.** Around them the levels ramp down one by one.
 - **Morph ranges are per Node:** each morphs by the reach of the Node it was split from (`SelectedNode.MorphEnd`).
 - **No Node splits half morphed.** All levels too coarse for a channel are off by the same, its depth, so one reaches only a Node's side farther than the next. With the usual band, the last quarter of the range, a Node would be up to 0.64 morphed when it splits, and the channel would jump. So its band starts where its children can split no more (`SelectedNode.MorphStart`) ([measured](../plans/worlds-results-runtime.md#w2h-per-node-splits)).
 - **An edge between two Nodes of a level that differ takes one range, the smaller** (`MixedEdges`, `EdgeEnds`), so the vertices they share stay identical ([ADR 0025](../adr/0025-surface-chunks-hold-exact-ground-points.md)). The smaller, as the edge has to be morphed when the less rough Node hands over, and that one's error holds on it too.
-- **The record stays at 64 bytes:** siblings share their range, so a Node has at most two such edges, and their ranges fit a byte each, rounded down by up to an eighth.
+- **Ordinary Nodes pay nothing in the shader.** Those with such an edge are drawn by the pipelines for changing ground (`HasStep`); in the others the test alone cost an AMD integrated GPU 0.1 ms. The record stays at 64 bytes: siblings share their range, so a Node has at most two such edges, a byte each, rounded down by up to an eighth.
 - **During a step of the ground** the larger error of before and after counts, so a new channel is fine enough before it shows.
 
 **A Node counts as rough from twice its level's error on.** Without that, a dense net of rivers cost up to 40 % more Nodes, as every river, however shallow, made the Nodes around it reach a side farther; with it, up to 5 % ([measured](../plans/worlds-results-runtime.md#w2h-per-node-splits)). What stays under that limit may show up to twice the pixel error: a channel narrower than the grid's quads is missed by its whole depth, so there the bound is no overestimate as it is for noise.

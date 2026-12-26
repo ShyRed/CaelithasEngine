@@ -205,7 +205,7 @@ internal sealed unsafe partial class TerrainDraw
                     _step);
             }
 
-            _batches[batch] = ground with { First = first, Count = _recordCount - first, Wireframe = false, Terrain = null, Changing = terrain.IsChanging };
+            _batches[batch] = ground with { First = first, Count = _recordCount - first, Wireframe = false, Terrain = null, Changing = IsInSteps(terrain) };
         }
     }
 

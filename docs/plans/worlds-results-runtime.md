@@ -207,6 +207,8 @@ At 1080p on the full grid; at Low (360 lines, half grid) rivers add up to 5 % an
 | 100 m deep, 300 m wide | 3.3, 2.9 | 1.8, 0.9 |
 | 200 m deep, 100 m wide | 38.6, 37.4 | 5.2, 3.1 |
 
+**Today's ground costs what it did.** On an AMD integrated GPU (RDNA 2) at Low, 1280 × 720, world 12 from orbit, which draws the most terrain, alternating launches in the GPU's faster state: a Frame takes 15.74 and 15.75 ms against 15.74 and 15.75 on `main`, the depth pre-pass 1.45 ms in all. The first version cost 0.1 ms there, as every vertex carried the path for mixed edges, even behind a branch. So only the pipelines for changing ground have it.
+
 **The picture is unchanged:** at the home's five stops and two of the body of Seed 47, at High and at Low, it differs from `main` by no more than `main` from itself.
 
 **Terrain's pixel error under the Render Scale** ([#204](https://github.com/ShyRed/CaelithasEngine/issues/204)). A CPU probe compared counting rendered pixels, as built, with counting output pixels: 12 places a ground, at 1.7 m, 300 m and 5 km, 4,000 points each on the drawn triangles, and how far each lies from the ground, in output pixels at 1080p.
