@@ -82,6 +82,10 @@ _Avoid_: world map, heightmap (it holds more than height), planet texture
 An Orbital Body's Surface before its exact ground exists: the coarse tiers of its Body Map with noise finer than their cells. It is for looking only: nothing stands on it, is placed on it, collides with it or is saved with its height.
 _Avoid_: preview terrain, low-detail terrain (a far Detail Level of exact ground is coarse too), placeholder
 
+**Exact ground**:
+An Orbital Body's Surface as it stays: what things stand on, are placed on, collide with and are saved on. A generated body gets it a Bake Region at a time, in place of its coarse ground.
+_Avoid_: fine terrain, final terrain, high-detail terrain
+
 **Bake Region**:
 A square part of an Orbital Body whose Body Map is refined at once, where someone goes. It is made from the coarse map alone and mixed with its neighbours where they meet. It is not a Surface Chunk, which is far smaller.
 _Avoid_: tile, sector, zone (a Zone is a simulation volume)
