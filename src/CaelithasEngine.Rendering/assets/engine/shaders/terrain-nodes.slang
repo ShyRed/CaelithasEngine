@@ -9,9 +9,10 @@ struct NodeRecord
     float4 morph;        // x: where the morph starts, metres; y: where it ends; z: skirt depth; w: its terrain's index
                          // among the View's, a whole number, which names its TerrainMotion
     uint4 info;          // x: Tile Pool slot; y: edges facing a coarser Node, and from bit 4 those facing finer Nodes; z:
-                         // 0, or where its slot's changes start in poolLow: it is then drawn as it was before the step its
-                         // terrain goes through (TerrainInstance.ChangeTo); w: the step between the rows and columns drawn,
-                         // 1 or 2 (TerrainGrid)
+                         // 0, or where its slot's changes start in poolLow, for a Node that holds the ground before and
+                         // after the step its terrain goes through (TerrainInstance.ChangeTo); w: the step between the
+                         // rows and columns drawn, 1 or 2 (TerrainGrid). The upper halves of w and y: how much of that
+                         // change is still to come, of 65,535, in this Frame and in the last
     uint4 layers;        // the TerrainMaterial's layers' material rows: Shore, Flat, Slope, Steep
     float4 sward;        // rgb: TerrainMaterial.Sward, linear; w: 1 with one, all 0 without
 };
@@ -108,13 +109,19 @@ TileSample sampleAt(uint tile, int i, int j)
 }
 
 // 1 for a terrain that goes through a step; 0 leaves the code out, as even its test per vertex takes an integrated GPU
-// over a millisecond (docs/design/terrain-streaming.md, "Ground that changes").
+// over a millisecond (docs/design/terrain-change.md).
 [[vk::constant_id(2)]] const uint HasStep = 0;
 
-// Whether a Node is drawn as it was before the step.
-bool isAsBefore(NodeRecord node)
+// Whether a Node holds the ground before the step too.
+bool changes(NodeRecord node)
 {
     return HasStep != 0u && node.info.z != 0u;
+}
+
+// How much of the change is still to come, 1 to 0: in this Frame, or the last.
+float toCome(NodeRecord node, bool last)
+{
+    return float((last ? node.info.y : node.info.w) >> 16) * (1.0 / 65535.0);
 }
 
 // A sample's change in a step, of a Node with info.z: x: by how many metres the point is higher than before it, float
@@ -167,7 +174,8 @@ struct NodeVertex
     float k;
     float3 p;
     bool skirt;
-    float3 higher;       // by how much own, a and b stand higher than they are drawn, metres: 0 outside a step
+    float3 higher;       // by how much own, a and b are higher after the step than before, metres: 0 outside one
+    float left;          // how much of that is still to come
     TerrainMotion motion; // the last Frame's, where asked for
 };
 
@@ -236,10 +244,12 @@ NodeVertex nodeVertex(NodeRecord node, uint vertex, bool last)
     TileSample own = sampleAt(tile, i, j);
     float3 v = relativeOf(own);
     float3 higher = float3(0.0, 0.0, 0.0);
-    if (isAsBefore(node))
+    float left = 0.0;
+    if (changes(node))
     {
+        left = toCome(node, last);
         higher.x = asfloat(changeAt(node, i, j).x);
-        v -= upOf(own) * higher.x;
+        v -= upOf(own) * (higher.x * left);
     }
 
     if (last)
@@ -249,19 +259,19 @@ NodeVertex nodeVertex(NodeRecord node, uint vertex, bool last)
 
     float k = morphFactor(node, i, j, v);
 
-    // Every index drawn is a multiple of the grid's step; those odd in steps morph.
+    // Every index drawn is a multiple of the grid's step; those odd in steps morph. The upper half of info.w meets no index.
     int di = i & int(node.info.w);
     int dj = j & int(node.info.w);
     TileSample a = sampleAt(tile, i - di, j - dj);
     TileSample b = sampleAt(tile, i + di, j + dj);
     float3 ra = relativeOf(a);
     float3 rb = relativeOf(b);
-    if (isAsBefore(node))
+    if (changes(node))
     {
         higher.y = asfloat(changeAt(node, i - di, j - dj).x);
         higher.z = asfloat(changeAt(node, i + di, j + dj).x);
-        ra -= upOf(a) * higher.y;
-        rb -= upOf(b) * higher.z;
+        ra -= upOf(a) * (higher.y * left);
+        rb -= upOf(b) * (higher.z * left);
     }
 
     if (last)
@@ -284,6 +294,7 @@ NodeVertex nodeVertex(NodeRecord node, uint vertex, bool last)
     place.p = p;
     place.skirt = skirt;
     place.higher = higher;
+    place.left = left;
     place.motion = motion;
     return place;
 }
@@ -298,11 +309,12 @@ NodeVertex nodeVertexBefore(NodeRecord node, NodeVertex now)
     float3 v = relativeOf(now.own);
     float3 ra = relativeOf(now.a);
     float3 rb = relativeOf(now.b);
-    if (isAsBefore(node))
+    if (changes(node))
     {
-        v -= upOf(now.own) * now.higher.x;
-        ra -= upOf(now.a) * now.higher.y;
-        rb -= upOf(now.b) * now.higher.z;
+        place.left = toCome(node, true);
+        v -= upOf(now.own) * (now.higher.x * place.left);
+        ra -= upOf(now.a) * (now.higher.y * place.left);
+        rb -= upOf(now.b) * (now.higher.z * place.left);
     }
 
     v += shift;
@@ -311,11 +323,27 @@ NodeVertex nodeVertexBefore(NodeRecord node, NodeVertex now)
     return place;
 }
 
-// The normals at own, a and b, as they are drawn.
+// The normals at own, a and b, as they are drawn: in a step on their way from those before it.
 void normalsOf(NodeRecord node, NodeVertex place, out float3 own, out float3 a, out float3 b)
 {
+    normalsOfOne(node, place, false, own, a, b);
+    if (changes(node))
+    {
+        float3 ownBefore;
+        float3 aBefore;
+        float3 bBefore;
+        normalsOfOne(node, place, true, ownBefore, aBefore, bBefore);
+        own = normalize(lerp(own, ownBefore, place.left));
+        a = normalize(lerp(a, aBefore, place.left));
+        b = normalize(lerp(b, bBefore, place.left));
+    }
+}
+
+// The same of the ground after the step, or before it.
+void normalsOfOne(NodeRecord node, NodeVertex place, bool isBefore, out float3 own, out float3 a, out float3 b)
+{
     uint3 packed = uint3(place.own.normal, place.a.normal, place.b.normal);
-    if (isAsBefore(node))
+    if (isBefore)
     {
         packed.x = changeAt(node, place.i, place.j).y;
         packed.y = changeAt(node, place.i - place.di, place.j - place.dj).y;
@@ -342,7 +370,7 @@ float4 placedClip(TerrainMotion motion, float3 p, bool last, out float3 viewPosi
     return jittered(view, clipOf(viewPosition));
 }
 
-// Whether the camera, the eye and the body's turn are the same bits as in the last Frame (sameBits).
+// Whether the camera, the eye, the body's turn and the ground itself are the same bits as in the last Frame (sameBits).
 bool terrainStill(NodeRecord node)
 {
     uint at = uint(node.morph.w) * 3u;
@@ -351,7 +379,7 @@ bool terrainStill(NodeRecord node)
     float4 row2 = view->terrainMotion[at + 2u];
     return poseStill(view, false) && sameBits(float4(row0.xyz, 0.0), float4(model0.xyz, 0.0))
         && sameBits(float4(row1.xyz, 0.0), float4(model1.xyz, 0.0)) && sameBits(float4(row2.xyz, 0.0), float4(model2.xyz, 0.0))
-        && all(asuint(float3(row0.w, row1.w, row2.w)) == 0u);
+        && all(asuint(float3(row0.w, row1.w, row2.w)) == 0u) && (!changes(node) || node.info.y >> 16 == node.info.w >> 16);
 }
 
 // A stand-in for M3's materials: sand by the sea, grass, rock on steep ground, snow up high, a dark sea floor.

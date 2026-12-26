@@ -98,7 +98,10 @@ public readonly record struct DetailView(
     /// <remarks>The height is measured along the ground's normal there, so a slope under the camera counts as nearer;
     /// over liquid it is measured to the liquid's surface, unless the view <see cref="IgnoresLiquid"/>. One
     /// <see cref="ISurface.Sample"/> and one <see cref="ISurface.SampleLiquid"/>.</remarks>
-    public int FinestLevel(ISurface surface)
+    public int FinestLevel(ISurface surface) => FinestLevelBetween(surface, null, 0);
+
+    // The same over ground on its way to another by a weight (DetailSelector.Weight).
+    internal int FinestLevelBetween(ISurface surface, ISurface? after, double weight)
     {
         ArgumentNullException.ThrowIfNull(surface);
         var length = Math.Sqrt((Camera.X * Camera.X) + (Camera.Y * Camera.Y) + (Camera.Z * Camera.Z));
@@ -109,6 +112,13 @@ public readonly record struct DetailView(
 
         var up = Camera * (1 / length);
         var ground = surface.Sample(up);
+        if (after is not null)
+        {
+            var there = after.Sample(up);
+            var normal = ground.Normal + ((there.Normal - ground.Normal) * weight);
+            ground = new SurfaceSample(double.Lerp(ground.Height, there.Height, weight), normal * (1 / Math.Sqrt(double3.Dot(normal, normal))));
+        }
+
         var lean = (ground.Normal.X * up.X) + (ground.Normal.Y * up.Y) + (ground.Normal.Z * up.Z);
         var height = length - surface.Radius;
         var clearance = (height - ground.Height) * lean;

@@ -80,6 +80,13 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     // The Views times the terrains: one batch each of ground, then of liquid once any terrain may have some.
     private int _placed;
 
+    // The kind of batch after ground and liquid that holds the Nodes with both grounds of a step, which take pipelines of
+    // their own; only in a Frame in which a terrain changes.
+    private int _stepKind = 1;
+
+    // What the steps of changing terrains count their seconds from.
+    private readonly long _started;
+
     // The sun's casters: each terrain's resident Nodes the first View selected, in view or not, with their bounds in
     // body axes; then the records each cascade drawn this Frame keeps, a run per cascade and terrain, after the ring's
     // own contents.
@@ -90,6 +97,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     private NodeRecord[] _casterPinned = new NodeRecord[256];
     private long[] _casterKeys = new long[256];
     private NodeBounds[] _casterBounds = new NodeBounds[256];
+    private bool[] _casterMoved = new bool[256];
 
     // InvalidateShadows' diff: last Frame's caster keys, sorted, with their spheres in the cascades' frame, and this
     // Frame's being sorted.
@@ -135,6 +143,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         _gpu = gpu;
         _device = gpu.Device;
         _content = content;
+        _started = content.Time.GetTimestamp();
         _materialTable = materials;
         ref var vk = ref _device.PInvoke;
         var handle = _device.Handle;
@@ -259,7 +268,8 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         _casterCount = 0;
         _shadowCount = 0;
         _placed = views.Count * terrains.Count;
-        _batchCount = _placed * (AnyWet(terrains) ? BatchKinds : 1);
+        _stepKind = AnyWet(terrains) ? BatchKinds : 1;
+        _batchCount = _placed * (_stepKind + (AnyChanging(terrains) ? 1 : 0));
         _frame = frame;
         _seconds = seconds;
         if (_batches.Length < _batchCount)
@@ -283,6 +293,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             if (draw)
             {
                 streamer.Step = _step;
+                streamer.Clock = _content.Time.GetElapsedTime(_started).TotalSeconds;
                 streamer.BeginFrame();
             }
 
@@ -353,7 +364,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
 
         _commandTemplate.AsSpan(0, _batchCount * 2).Fill(
             _step == 1 ? new DrawCommand { IndexCount = (uint)IndexCount } : new DrawCommand { IndexCount = (uint)CasterIndexCount, FirstIndex = (uint)IndexCount });
-        if (_batchCount > _placed)
+        if (_stepKind > 1)
         {
             _commandTemplate.AsSpan(4 * _placed, 2 * _placed).Fill(new DrawCommand { IndexCount = (uint)DrownedIndexCount, FirstIndex = (uint)(IndexCount + CasterIndexCount) });
         }
@@ -383,9 +394,9 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         var work = _works[slot];
         var visible = new WorkLayout(_batchCount, _recordCount).Visible;
         var wire = false;
-        for (var t = 0; t < _terrains; t++)
+        for (var n = 0; n < Grounds; n++)
         {
-            var b = (view * _terrains) + t;
+            var b = GroundOf(n, view);
             var batch = _batches[b];
             if (batch.Count == 0)
             {
@@ -404,15 +415,43 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             return;
         }
 
-        for (var t = 0; t < _terrains; t++)
+        for (var n = 0; n < Grounds; n++)
         {
-            var b = (view * _terrains) + t;
+            var b = GroundOf(n, view);
             var batch = _batches[b];
             if (batch.Count > 0 && batch.Wireframe)
             {
                 table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, batch.Changing ? _stepWire : _wire);
                 DrawPhase(commands, batch, b, 0, viewConstants, work, visible);
                 DrawPhase(commands, batch, b, 1, viewConstants, work, visible);
+            }
+        }
+    }
+
+    // A View's batches of ground: every terrain's, then those of the terrains' Nodes that hold both grounds of a step.
+    private int Grounds => _batchCount > _stepKind * _placed ? 2 * _terrains : _terrains;
+
+    private int GroundOf(int n, int view) => (view * _terrains) + (n < _terrains ? n : (_stepKind * _placed) + n - _terrains);
+
+    // In Prepare, before SunShadows.Prepare: the cached cascades that ground on its way through a step moved in take turns.
+    [HotPath]
+    public void RedrawMovingShadows(SunShadows sun)
+    {
+        for (var t = 0; t < _terrains; t++)
+        {
+            var source = _casterSources[t];
+            if (!source.Fading)
+            {
+                continue;
+            }
+
+            var toCamera = source.ToBody.Inverse();
+            for (var i = source.First; i < source.First + source.Count; i++)
+            {
+                if (_casterMoved[i])
+                {
+                    sun.RedrawInTurn(toCamera.Apply(_casterBounds[i].Centre + source.Offset), _casterBounds[i].Radius);
+                }
             }
         }
     }
@@ -465,12 +504,12 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         {
             if (b >= count || (a < _lastCount && _lastKeys[a] < _sortedKeys[b]))
             {
-                sun.Invalidate(_lastSpheres[a].Centre, _lastSpheres[a].Radius);
+                sun.Invalidate(_lastSpheres[a].Centre, _lastSpheres[a].Radius, IsFading(_lastKeys[a]));
                 a++;
             }
             else if (a >= _lastCount || _sortedKeys[b] < _lastKeys[a])
             {
-                sun.Invalidate(_sortedSpheres[b].Centre, _sortedSpheres[b].Radius);
+                sun.Invalidate(_sortedSpheres[b].Centre, _sortedSpheres[b].Radius, IsFading(_sortedKeys[b]));
                 b++;
             }
             else
@@ -490,6 +529,50 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         (_lastKeys, _sortedKeys) = (_sortedKeys, _lastKeys);
         (_lastSpheres, _sortedSpheres) = (_sortedSpheres, _lastSpheres);
         _lastCount = count;
+
+        // Whether a caster's terrain is on its way through a step: next Frame its Nodes will have moved again.
+        bool IsFading(long key)
+        {
+            var terrain = (int)((ulong)key >> (64 - TerrainBits));
+            return terrain < _terrains && _casterSources[terrain].Fading;
+        }
+    }
+
+    // In PrepareShadows: how much of each terrain's step was still to come in what each cascade now holds, which its ground
+    // looks its shadow up by.
+    [HotPath]
+    private void KeepShadowSteps(SunShadows sun, ReadOnlySpan<int> drawn)
+    {
+        for (var t = 0; t < _terrains; t++)
+        {
+            // A terrain that isn't drawn has none.
+            if (_casterSources[t].Terrain is not { } terrain)
+            {
+                continue;
+            }
+
+            var toCome = (float)_casterSources[t].ToCome;
+            ref var kept = ref terrain.ShadowsToCome;
+            if (!_casterSources[t].Fading)
+            {
+                kept = new float4(toCome);
+            }
+            else
+            {
+                foreach (var c in drawn)
+                {
+                    if (!sun.Cached(c) || sun.Update(c).Full)
+                    {
+                        kept[c] = toCome;
+                    }
+                }
+            }
+
+            for (var batch = t; batch < _placed; batch += _terrains)
+            {
+                _looks[batch] = _looks[batch] with { ShadowsToCome = kept };
+            }
+        }
     }
 
     // In Prepare, once the cascades drawn this Frame are known: each one's casters, from every terrain's Nodes the first
@@ -501,6 +584,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     {
         _shadowCount = 0;
         ResetShadowCounts();
+        KeepShadowSteps(sun, drawn);
         if (_casterCount == 0 || drawn.Length == 0)
         {
             _shadowRuns.AsSpan(0, Math.Min(_shadowRuns.Length, drawn.Length * _terrains)).Clear();
@@ -595,9 +679,9 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                 continue;
             }
 
-            if (_batches[t].Changing != bound)
+            if (_casterSources[t].Changing != bound)
             {
-                bound = _batches[t].Changing;
+                bound = _casterSources[t].Changing;
                 table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, bound.Value ? _stepCaster : _caster);
             }
 
@@ -712,24 +796,35 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         var detail = streamer.Detail(eye);
         var surface = terrain.Surface;
         var first = _recordCount;
-        foreach (var node in drawn)
+        AddGround(drawn, isStep: false, batch, first);
+        var ground = _recordCount - first;
+        var firstStep = _recordCount;
+        if (terrain.IsChanging)
         {
-            if (!node.Ground)
-            {
-                continue;
-            }
-
-            _culls[_recordCount] = new NodeCull
-            {
-                Sphere = eye.Cull(node.Bounds),
-                Command = (uint)(2 * batch),
-                Bit = firstBit + (uint)node.Slot,
-                Run = (uint)first,
-            };
-            _records[_recordCount++] = RecordOf(node, detail, terrain, layers, sward, batch % _terrains, _step);
+            AddGround(drawn, isStep: true, batch + (_stepKind * _placed), firstStep);
         }
 
-        var ground = _recordCount - first;
+        var changing = _recordCount - firstStep;
+
+        void AddGround(ReadOnlySpan<TerrainNode> nodes, bool isStep, int command, int run)
+        {
+            foreach (var node in nodes)
+            {
+                if (!node.Ground || node.IsStep != isStep)
+                {
+                    continue;
+                }
+
+                _culls[_recordCount] = new NodeCull
+                {
+                    Sphere = eye.Cull(node.Bounds),
+                    Command = (uint)(2 * command),
+                    Bit = firstBit + (uint)node.Slot,
+                    Run = (uint)run,
+                };
+                _records[_recordCount++] = RecordOf(node, detail, terrain, layers, sward, batch % _terrains, _step);
+            }
+        }
 
         // The first View's batches come first: its whole selection casts the sun's shadows, culled per cascade later.
         if (batch < _terrains)
@@ -740,11 +835,12 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                 GrowCasters(_casterCount + selected.Length);
             }
 
-            _casterSources[batch] = new CasterSource(_casterCount, selected.Length, toBody, centre.Offset);
+            _casterSources[batch] = new CasterSource(_casterCount, selected.Length, toBody, centre.Offset, terrain.IsChanging, streamer.IsFading, streamer.ToCome, terrain);
             foreach (var node in selected)
             {
                 var id = node.Node;
                 _casterBounds[_casterCount] = node.Bounds;
+                _casterMoved[_casterCount] = node.Moved;
                 var record = RecordOf(node, detail, terrain, layers, sward, batch % _terrains, _step);
                 _casterRecords[_casterCount] = record;
                 _casterPinned[_casterCount] = record with { Morph = record.Morph with { X = float.MaxValue * 0.5f, Y = float.MaxValue } };
@@ -759,7 +855,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         var offset = TerrainPosition.Eye(eye.Position, terrain.Pool.Unit);
         var repeatsPerMetre = 1 / (terrain.Material?.TileSize ?? 4);
         var origin = TextureOrigin(eye.Position, repeatsPerMetre);
-        _looks[batch] = textured ? TerrainLook.Of(terrain.Material?.FarField, eye.Position) : default;
+        _looks[batch] = textured ? TerrainLook.Of(terrain.Material?.FarField, eye.Position) with { Textures = new float4(_step > 1 ? 1 : 0, 0, 0, 0) } : default;
         _motion[batch] = MotionOf(terrain, batch / _terrains, axes, eye.Position, follows, last);
         var prepared = new Batch(
             new DrawConstants
@@ -782,7 +878,12 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             size,
             HiZ.Levels(size),
             terrain,
-            terrain.IsChanging);
+            Changing: false);
+        if (terrain.IsChanging)
+        {
+            _batches[batch + (_stepKind * _placed)] = prepared with { First = firstStep, Count = changing, Changing = true };
+        }
+
         if (terrain.Pool.DepthAddress != 0 && terrain.LiquidVisible)
         {
             PrepareWater(terrain, prepared, drawn, eye, detail, layers, sward, batch, firstBit + (uint)(((terrain.Options.PoolSlots + 31) / 32) * 32));
@@ -842,15 +943,19 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         var level = node.Node.Level;
         var surface = terrain.Surface;
         var range = TerrainMorph.Range(detail, surface, level);
+        var (toCome, toComeBefore) = node.IsStep ? (Share(terrain.Streamer.ToCome), Share(terrain.Streamer.ToComeBefore)) : (0, 0);
         return new NodeRecord
         {
             // The Skirt hangs one vertex spacing down, whatever the level's error.
             Morph = new float4(range.X, range.Y, (float)DetailView.Spacing(surface.Radius, level), index),
-            Info = new uint4((uint)node.Slot, (uint)node.CoarserEdges | ((uint)node.FinerEdges << 4), node.IsStep ? terrain.Pool.ChangeIndex(node.Slot) : 0, (uint)step),
+            Info = new uint4((uint)node.Slot, (uint)node.CoarserEdges | ((uint)node.FinerEdges << 4) | toComeBefore, node.IsStep ? terrain.Pool.ChangeIndex(node.Slot) : 0, (uint)step | toCome),
             Layers = layers,
             Sward = sward,
         };
     }
+
+    // A share of 0 to 1 in the upper half of a word, as terrain-nodes.slang's toCome reads it.
+    private static uint Share(double share) => (uint)Math.Round(share * 65535) << 16;
 
     // How many repeats the shader's second, larger sample of a ground colour spans (terrain.slang's MacroRepeats).
     public const int MacroRepeats = 7;
@@ -869,6 +974,19 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     // A point's texture coordinates as terrain.slang works them out: the origin plus the point's position from the eye,
     // in body axes, in repeats, in float.
     public static float3 TextureCoordinates(float3 origin, float3 relative, float repeatsPerMetre) => origin + (relative * repeatsPerMetre);
+
+    private static bool AnyChanging(List<TerrainInstance> terrains)
+    {
+        foreach (var terrain in terrains)
+        {
+            if (terrain.IsChanging)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     // A terrain's layers this Frame: each layer's Material up to date in the material table and its textures wanted at
     // full detail, and whether every texture of every layer has at least its tail on the GPU, so a half-loaded material
@@ -918,6 +1036,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         Array.Resize(ref _casterPinned, casters * 2);
         Array.Resize(ref _casterKeys, casters * 2);
         Array.Resize(ref _casterBounds, casters * 2);
+        Array.Resize(ref _casterMoved, casters * 2);
     }
 
     private void GrowSorted(int casters)
@@ -1205,7 +1324,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
 
     // One terrain's casters among _casterRecords, and how to bring the cascades into its body's axes: toBody from the
     // first View's camera frame, then less offset, the body's centre.
-    private readonly record struct CasterSource(int First, int Count, FrameTransform ToBody, double3 Offset);
+    private readonly record struct CasterSource(int First, int Count, FrameTransform ToBody, double3 Offset, bool Changing, bool Fading, double ToCome, TerrainInstance? Terrain);
 
     // Textured: whether it draws its TerrainMaterial rather than the stand-in colours. FarField: whether that material has
     // a far field, so its shading takes the pipeline with that code. Projection, Area and Levels: the View's, for the late

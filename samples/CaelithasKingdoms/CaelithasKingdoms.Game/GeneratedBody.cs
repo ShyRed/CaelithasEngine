@@ -85,6 +85,11 @@ internal sealed class GeneratedBody : IDisposable
 
     public BodyPlaces? Places { get; private set; }
 
+    // The step the terrain goes through, and the last it has ended, until a trial has logged it.
+    private IGroundStep? _step;
+
+    public IGroundStep? EndedStep { get; set; }
+
     // Whether no ground is asked for, so that a clip can start with coarse ground and show it change (--ground hold).
     public bool IsHeld { get; set; }
 
@@ -146,9 +151,19 @@ internal sealed class GeneratedBody : IDisposable
         }
 
         _regions.Integrate();
-        if (!terrain.IsChanging && ground.TryStep(out var step))
+        if (!terrain.IsChanging)
         {
-            terrain.ChangeTo(step);
+            if (_option.IsTrial && _step is { } ended)
+            {
+                EndedStep = ended;
+            }
+
+            _step = null;
+            if (ground.TryStep(out var step))
+            {
+                terrain.ChangeTo(step);
+                _step = step;
+            }
         }
 
         _isThere = !isLow || (!terrain.IsChanging && IsDrawnExact(ground));

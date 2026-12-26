@@ -1,3 +1,4 @@
+using Brutal.Numerics;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Rendering.Materials;
 using CaelithasEngine.Rendering.Streaming;
@@ -35,15 +36,19 @@ public sealed class TerrainInstance
         Pool = pool;
     }
 
-    /// <summary>The Surface it draws: while a step goes on (<see cref="ChangeTo"/>), the one before it.</summary>
+    /// <summary>The ground it draws. While a step goes on (<see cref="ChangeTo"/>) that is first the one before it, then one
+    /// between the two that moves from Frame to Frame: sample it, build nothing from it.</summary>
+    /// <remarks>The one between is a single Surface for the whole of a step's way, for looking only even where both ends are
+    /// final. Once <see cref="IsChanging"/> is false this is the step's <c>After</c> itself, which the next step starts
+    /// from.</remarks>
     public ISurface Surface => Streamer.Surface;
 
     /// <summary>Whether a step goes on: ask for the next one once it is over.</summary>
     public bool IsChanging => Streamer.IsChanging;
 
     /// <summary>Goes over to the ground after a step, such as a <c>BodyGround</c>'s next one. The Nodes in use that differ are
-    /// built again on Generation threads while the old ground is drawn, which takes a second or a few; then all change from
-    /// one Frame to the next.</summary>
+    /// built again on Generation threads while the old ground is drawn, which takes a second or a few; then all go to
+    /// the new ground together, over <see cref="TerrainOptions.ChangeSeconds"/>.</summary>
     /// <remarks>Terrain that isn't drawn changes at once, and builds what differs when it is drawn again. What is placed by the ground doesn't move with it.</remarks>
     /// <param name="step">A step from <see cref="Surface"/>.</param>
     /// <exception cref="InvalidOperationException">Another step goes on, or the terrain was made without
@@ -51,7 +56,7 @@ public sealed class TerrainInstance
     /// <exception cref="ArgumentException">The step doesn't start from this terrain's Surface.</exception>
     /// <example>
     /// <code>
-    /// // Once a Frame, before the camera is placed:
+    /// // Once a Frame, before the camera is placed; setting the Surface moves the eye with the ground:
     /// if (!terrain.IsChanging &amp;&amp; ground.TryStep(out var step)) { terrain.ChangeTo(step); }
     /// walker.Surface = terrain.Surface;
     /// </code>
@@ -126,4 +131,7 @@ public sealed class TerrainInstance
 
     // Where each View's eye stood over it in a Frame, for the pre-pass's motion (TerrainDraw.MotionOf).
     internal SeenEye[] Seen = new SeenEye[4];
+
+    // How much of its step was still to come in what each shadow cascade holds of it (TerrainDraw.KeepShadowSteps).
+    internal float4 ShadowsToCome;
 }

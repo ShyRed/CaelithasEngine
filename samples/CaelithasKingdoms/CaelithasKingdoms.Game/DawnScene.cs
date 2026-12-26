@@ -82,6 +82,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private GroundCamera? _walker;
     private View? _view;
     private TerrainInstance? _terrain;
+    private SwingingGround? _swing;
     private AtmosphereInstance? _atmosphere;
     private MeshInstance? _model;
     private UniversePosition _modelPosition;
@@ -100,6 +101,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private double2 _velocity;
     private double2 _turn;
     private double _ground;
+
+    // What trees and grass stand on: the ground as generated, never the drawn one, which may be on its way elsewhere.
+    private ISurface? _placedOn;
     private double _eyeHeight = CameraStop.EyeHeight;
     private Descent? _descent;
     private Request _request;
@@ -123,6 +127,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
     // Whether the ground is a generated body's, for looking only (--body): nothing is placed on it.
     public bool IsOnBody => _bodyOption is not null;
+
+    // The seconds each step of the home's swinging ground fades (--ground swing:2), before Play; null for ground that stays.
+    public double? SwingSeconds { get; set; }
 
     // Whether a generated body's exact ground is held back (--ground); before Play too, which asks for the coast's.
     public bool IsGroundHeld
@@ -156,9 +163,12 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     // Whether the player's feet press the grass: a measurement's segment compares the walk without (Feet=false).
     public bool PressesGrass { get; set; } = true;
 
-    // Whether streaming is quiet: no Surface Chunk requested or integrated, the ground textures and the model resident
-    // and the forest, if any, settled. --settle and a measurement's settle wait for a few such Frames in a row.
-    public bool IsStreamedIn => _terrain is { } terrain && terrain.Stats is { Requested: 0, Integrated: 0 } && (_generated?.IsSettled ?? true) && IsResident() && _forest is null or { Readiness: Readiness.Settled };
+    // Whether the ground is still to come only because it fades: a wait on the game's clock.
+    public bool IsGroundFading => _terrain is { IsChanging: true, Stats.Requested: 0 };
+
+    // Whether streaming is quiet: no Surface Chunk requested or integrated, the ground textures and the model resident,
+    // the ground at rest and the forest, if any, settled. --settle and a measurement's settle wait for a few such Frames in a row.
+    public bool IsStreamedIn => _terrain is { } terrain && terrain.Stats is { Requested: 0, Integrated: 0 } && !terrain.IsChanging && (_generated?.IsSettled ?? true) && IsResident() && _forest is null or { Readiness: Readiness.Settled };
 
     public TerrainInstance? Terrain => _terrain;
 
@@ -219,6 +229,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
         var world = DawnWorld.Generate(DawnRecipe.Sample);
         var ground = (ISurface?)_generated?.Ground ?? world.Ground;
+        _placedOn = world.Ground;
         var renderer = _game.Rendering;
         _menuLight = renderer.Light;
         _menuWind = renderer.Wind;
@@ -243,7 +254,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         // size"), so keep it at 60 or more.
         var scale = Math.Max(1, renderer.OutputExtent.Y) / 2.0 / Math.Tan(FieldOfView / 2);
         var pixelError = Math.Min(8, scale / 60);
-        _terrain = renderer.AddTerrain(ground, centre, new TerrainOptions { PoolSlots = 2048, PixelError = pixelError, HighReach = 2, CanChange = _generated?.CanChange ?? false });
+        _terrain = renderer.AddTerrain(ground, centre, new TerrainOptions { PoolSlots = 2048, PixelError = pixelError, HighReach = 2, CanChange = _generated?.CanChange ?? SwingSeconds is not null, ChangeSeconds = SwingSeconds ?? 2 });
         _terrain.Material = new TerrainMaterial
         {
             Shore = Layer("terrain/brown-mud/brown_mud"),
@@ -259,6 +270,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         var moonrise = world.Sky.At(SkyBody.Moon, world.Point, world.Plan.Moonrise);
         _startDirection = world.Point / world.Point.Length();
         _startHeading = Horizontal(world.Point, 0, moonrise.Azimuth);
+        _swing = _generated is null && SwingSeconds is not null ? new SwingingGround(ground, _startDirection) : null;
         _walker = new GroundCamera(ground, centre, _startDirection, _startHeading) { Pitch = CameraStop.Meadow.Pitch * Degree };
         _eyeHeight = CameraStop.Meadow.Height;
         _walker.Camera.VerticalFieldOfView = FieldOfView;
@@ -466,7 +478,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             _forest?.Dispose();
             var centre = new UniversePosition(_body, default);
             _forest = new Forest(
-                renderer, _game.Assets.Cache, _game.Generation, _walker!.Surface, centre, ForestRecipe.Sample, quality, FieldOfView, _game.Time,
+                renderer, _game.Assets.Cache, _game.Generation, _placedOn!, centre, ForestRecipe.Sample, quality, FieldOfView, _game.Time,
                 _game.Logging.CreateLogger("CaelithasKingdoms.Forest"));
             PlacedQuality = quality;
             if (_terrain is { Material: { } material } terrain)
@@ -594,7 +606,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     public WalkMark MarkWalk()
     {
         var walker = _walker!;
-        return new WalkMark(walker.Direction, walker.Heading, walker.Pitch, _velocity, _turn, _ground, _eyeHeight, _now, _fraction, _logRate, _warp);
+        return new WalkMark(walker.Direction, walker.Heading, walker.Pitch, _velocity, _turn, _ground - walker.StandHeight, _eyeHeight, _now, _fraction, _logRate, _warp);
     }
 
     // Puts the player and Universe Time back where MarkWalk found them, with the same pace, so a walk from here repeats
@@ -607,7 +619,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         _walker = walker;
         _view!.Camera = walker.Camera;
         _view.Cut();
-        (_velocity, _turn, _ground, _eyeHeight, _now, _fraction, _logRate, _warp) = (mark.Velocity, mark.Turn, mark.Ground, mark.EyeHeight, mark.Now, mark.Fraction, mark.LogRate, mark.Warp);
+        (_velocity, _turn, _ground, _eyeHeight, _now, _fraction, _logRate, _warp) = (mark.Velocity, mark.Turn, walker.StandHeight + mark.Lag, mark.EyeHeight, mark.Now, mark.Fraction, mark.LogRate, mark.Warp);
         walker.EyeHeight = Math.Max(0.5, _eyeHeight + _ground - walker.StandHeight);
         UpdateSky();
     }
@@ -692,32 +704,48 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         _fraction -= whole;
     }
 
-    // A generated body's ground gets better around the player while they go: asks for it, and rides along when what is under
-    // them changes.
+    // A generated body's ground gets better around the player while they go: asks for it, and rides along while what is under
+    // them changes, every Frame of a fade, so the feet neither sink in nor float.
     private void FollowGround()
     {
-        if (_generated is not { } body)
+        var (walker, terrain) = (_walker!, _terrain!);
+        if (_generated is { } body)
+        {
+            var eye = walker.Direction * (walker.Surface.Radius + walker.StandHeight + walker.EyeHeight);
+            var velocity = (walker.Heading * _velocity.Y) + (Cross(walker.Heading, walker.Direction) * _velocity.X);
+            body.Frame(terrain, new GroundAhead(eye) { Velocity = velocity });
+            if (_bodyOption is { IsTrial: true } && body.EndedStep is { } ended)
+            {
+                body.EndedStep = null;
+                LogMotion(ended);
+            }
+        }
+        else if (_swing is { } swing && !IsHeld)
+        {
+            // Not while a run settles, which holds Universe Time and waits for the ground to rest.
+            swing.Frame(terrain);
+        }
+
+        if (!terrain.IsChanging && ReferenceEquals(walker.Surface, terrain.Surface))
         {
             return;
         }
 
-        var (walker, terrain) = (_walker!, _terrain!);
-        var eye = walker.Direction * (walker.Surface.Radius + walker.StandHeight + walker.EyeHeight);
-        var velocity = (walker.Heading * _velocity.Y) + (Cross(walker.Heading, walker.Direction) * _velocity.X);
-        body.Frame(terrain, new GroundAhead(eye) { Velocity = velocity });
-        if (!ReferenceEquals(walker.Surface, terrain.Surface))
-        {
-            var (stood, before) = (walker.StandHeight, walker.Surface);
-            walker.Surface = terrain.Surface;
-            _ground += walker.StandHeight - stood;
-            if (_bodyOption is { IsTrial: true })
-            {
-                var perRadian = Math.Max(1, _game.Rendering.OutputExtent.Y) / 2.0 / Math.Tan(FieldOfView / 2);
-                var after = walker.Direction * (walker.Surface.Radius + walker.StandHeight + walker.EyeHeight);
-                var motion = GroundMotion.Of(before, walker.Surface, eye, after, perRadian);
-                DawnFeature.LogGroundChanged(_game.Logging.CreateLogger("CaelithasKingdoms.Dawn"), walker.EyeHeight / 1000, motion.Metres, motion.Middle, motion.Most95, motion.Most);
-            }
-        }
+        var stood = walker.StandHeight;
+        walker.Surface = terrain.Surface;
+        _ground += walker.StandHeight - stood;
+    }
+
+    // How far a step that is over moved the ground in the picture, as if at once.
+    private void LogMotion(IGroundStep step)
+    {
+        var walker = _walker!;
+        var perRadian = Math.Max(1, _game.Rendering.OutputExtent.Y) / 2.0 / Math.Tan(FieldOfView / 2);
+        var motion = GroundMotion.Of(step.Before, step.After, Eye(step.Before), Eye(step.After), perRadian);
+        DawnFeature.LogGroundChanged(_game.Logging.CreateLogger("CaelithasKingdoms.Dawn"), walker.EyeHeight / 1000, motion.Metres, motion.Middle, motion.Most95, motion.Most);
+
+        double3 Eye(ISurface ground) =>
+            walker.Direction * (ground.Radius + Math.Max(ground.Sample(walker.Direction).Height, ground.SampleLiquid(walker.Direction).Level) + walker.EyeHeight);
     }
 
     // Walks and turns the Ground Camera, eased, and follows the ground's height.
@@ -903,6 +931,7 @@ internal readonly record struct Descent(double Seconds, double Elapsed = 0, int 
     public double Part => Math.Min(1, Elapsed / Seconds);
 }
 
-// Where a walk stood, faced and was going, with Universe Time and its rate: DawnScene.MarkWalk and ReturnTo.
+// Where a walk stood, faced and was going, with Universe Time and its rate: DawnScene.MarkWalk and ReturnTo. Lag is how far
+// the eased height was above the ground, which may have moved since.
 internal readonly record struct WalkMark(
-    double3 Direction, double3 Heading, double Pitch, double2 Velocity, double2 Turn, double Ground, double EyeHeight, long Now, double Fraction, double LogRate, bool Warp);
+    double3 Direction, double3 Heading, double Pitch, double2 Velocity, double2 Turn, double Lag, double EyeHeight, long Now, double Fraction, double LogRate, bool Warp);

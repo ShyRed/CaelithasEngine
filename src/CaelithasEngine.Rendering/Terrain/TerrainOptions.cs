@@ -52,6 +52,10 @@ public sealed record TerrainOptions
     /// body's does while its exact ground is made. A third more memory for each slot. False by default.</summary>
     public bool CanChange { get; init; }
 
+    /// <summary>How long changing ground takes from where it was to where it is, once all of it in use has been built again;
+    /// 0 for at once. 2 s by default.</summary>
+    public double ChangeSeconds { get; init; } = 2;
+
     // Checks the values once, when the terrain is added.
     internal void Validate()
     {
@@ -78,6 +82,10 @@ public sealed record TerrainOptions
         // The Tile Pool records one copy region per integrated Surface Chunk on the stack.
         ArgumentOutOfRangeException.ThrowIfGreaterThan(MaxIntegrations, 64, nameof(MaxIntegrations));
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(Chunks, nameof(Chunks));
+        if (!(ChangeSeconds >= 0 && double.IsFinite(ChangeSeconds)))
+        {
+            throw new ArgumentOutOfRangeException(nameof(ChangeSeconds), ChangeSeconds, "A change takes 0 seconds or more, such as 2.");
+        }
     }
 }
 

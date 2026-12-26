@@ -57,6 +57,7 @@ The plan, slices, session briefs and results of each milestone and phase, in bui
 - [worlds-results-drainage.md](worlds-results-drainage.md): what W5a, routing and lakes, measured, and its rivers' weak spots.
 - [worlds-results-runtime.md](worlds-results-runtime.md): what the Worlds phase's runtime lane built and measured, from W2a on.
 - [worlds-results-regions.md](worlds-results-regions.md): what W0b, fine ground region by region, measured, what it rejected and which limits it misses.
+- [worlds-results-ground.md](worlds-results-ground.md): what the slices that shape and change the ground built and measured, from W2e on.
 - [worlds-results-water.md](worlds-results-water.md): what the Worlds phase's water lane built and measured, from W1b on.
 - [worlds-results-orbit.md](worlds-results-orbit.md): what W1c, the home body from orbit, built and measured.
 - [worlds-results-arrival.md](worlds-results-arrival.md): why reaching a forest with an empty cache dropped Frames, and what the quick Impostor gained and cost.

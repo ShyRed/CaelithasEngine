@@ -56,7 +56,7 @@ jobs:
           CLASSES: ${{ inputs.classes }}
         run: |
           if [ -z "$CLASSES" ]; then
-            echo 'shards=["views","motion","impostors","terrain","ground","exposures","rest"]' >> "$GITHUB_OUTPUT"
+            echo 'shards=["views","motion","impostors","terrain","ground","change","exposures","rest"]' >> "$GITHUB_OUTPUT"
           elif [[ "$CLASSES" =~ ^[A-Za-z0-9_\ ]+$ ]]; then
             echo 'shards=["selected"]' >> "$GITHUB_OUTPUT"
           else
@@ -110,17 +110,22 @@ jobs:
           CAELITHAS_GOLDENS_CAPTURE: ${{ inputs.capture && '1' || '' }}
         run: |
           ns=CaelithasEngine.Rendering.Tests
-          # The slowest tests of one class, in both shards' filters, so a renamed one falls back to terrain.
+          # The slowest tests of one class, in terrain's filters and another shard's, so a renamed one falls back to terrain.
           far="$ns.Terrain.TerrainRenderingTests.Far_hills_*"
           layers="$ns.Terrain.TerrainRenderingTests.Generated_ground_layers_*"
+          sea="$ns.Terrain.TerrainRenderingTests.A_sea_meets_*"
+          changes="$ns.Terrain.TerrainRenderingTests.Ground_that_changes_*"
+          textures="$ns.Terrain.TerrainRenderingTests.Textures_stay_*"
           case "$SHARD" in
             views)     args=(--project tests/$ns --filter-namespace $ns.Views --filter-not-class $ns.Views.ImpostorTests
                              --filter-not-class $ns.Views.GpuScatterTests --filter-not-class $ns.Views.MotionTests
                              --filter-not-class $ns.Views.TemporalAaTests) ;;
             motion)    args=(--project tests/$ns --filter-class $ns.Views.MotionTests --filter-class $ns.Views.TemporalAaTests) ;;
             impostors) args=(--project tests/$ns --filter-class $ns.Views.ImpostorTests --filter-class $ns.Views.GpuScatterTests) ;;
-            terrain)   args=(--project tests/$ns --filter-namespace $ns.Terrain --filter-not-method "$far" --filter-not-method "$layers") ;;
+            terrain)   args=(--project tests/$ns --filter-namespace $ns.Terrain --filter-not-method "$far" --filter-not-method "$layers"
+                             --filter-not-method "$sea" --filter-not-method "$changes" --filter-not-method "$textures") ;;
             ground)    args=(--project tests/$ns --filter-method "$far" --filter-method "$layers") ;;
+            change)    args=(--project tests/$ns --filter-method "$sea" --filter-method "$changes" --filter-method "$textures") ;;
             exposures) args=(--project tests/$ns --filter-namespace $ns.Exposures --filter-namespace $ns.Noise --filter-namespace $ns.Materials) ;;
             rest)      args=(--filter-not-namespace $ns.Views --filter-not-namespace $ns.Terrain
                              --filter-not-namespace $ns.Exposures --filter-not-namespace $ns.Noise --filter-not-namespace $ns.Materials) ;;

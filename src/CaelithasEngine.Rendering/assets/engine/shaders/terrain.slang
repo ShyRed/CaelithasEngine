@@ -24,7 +24,7 @@ extern struct ShadingModel : IShadingModel;
 // 1 for the shading of a textured ground with a far field (TerrainMaterial.FarField); 0 leaves its code out.
 [[vk::constant_id(1)]] const uint HasFarField = 0;
 
-// One terrain's far field in one View (TerrainLook), all 0 for none: past the Ground Cover map the sward
+// One terrain's far field in one View (TerrainLook), all 0 for none, and its shadows in a step: past the Ground Cover map the sward
 // varies in patches by gradient noise in the body's axes, and past the drawn trees their crowns' colour lies on the
 // ground they grow on. TerrainLook's static members are the CPU mirror.
 struct TerrainLook
@@ -37,6 +37,8 @@ struct TerrainLook
     uint4 kindKey;       // the noise fields: the kind, the brightness, the forest's stands and crowns
     uint4 lightKey;
     uint4 forestKey;
+    float4 shadowsToCome; // how much of a step's change was still to come when each cascade drew its casters
+    float4 textures;     // x: 1 where a step swaps the ground's textures out of focus rather than dissolve them (heldTexture)
 };
 
 struct TerrainOut
@@ -52,6 +54,8 @@ struct TerrainOut
     float2 farGround : FARGROUND;     // height and slope, morphed as the point is, so each is one value on a Node's edge;
                                       // 0 without HasFarField
     nointerpolation uint terrain : TERRAIN; // its terrain's index among the View's, which names its TerrainLook
+    float3 ruledBefore : RULED;       // in a step: height and slope before it, and how much of it is still to come (rulesNow);
+                                      // 0 without HasStep
 };
 
 // Vertex ids below GridVertices are the grid, row by row; the next 4 x 65 are skirts, one per edge vertex, by edge
@@ -74,6 +78,16 @@ float3 normalFromHigh(float3 normal, float3 up)
 {
     float height = length(eyeHigh.xyz) - model0.w;
     return height <= FlatterFrom ? normal : normalize(lerp(normal, up, FlatterShare * smoothstep(FlatterFrom, FlatterTo, height)));
+}
+
+// A vertex's normal after the step or before it, as placedTerrainOf works out the drawn one.
+float3 morphedNormal(NodeRecord node, NodeVertex place, bool isBefore, float3 up)
+{
+    float3 own;
+    float3 a;
+    float3 b;
+    normalsOfOne(node, place, isBefore, own, a, b);
+    return normalFromHigh(normalize(own + ((normalize(a + b) - own) * place.k)), up);
 }
 
 // last: place is the last Frame's (nodeVertexBefore), and the position is where that Frame's camera saw it.
@@ -111,8 +125,18 @@ TerrainOut placedTerrainOf(NodeRecord node, NodeVertex place, bool last)
     output.viewPosition = viewPosition;
     output.relative = p;
     output.bodyNormal = normal;
-    output.height = length(body) - model0.w - place.higher.x;
+    output.height = length(body) - model0.w;
     output.slope = dot(normal, up);
+    output.ruledBefore = float3(0.0, 0.0, 0.0);
+    if (changes(node))
+    {
+        // The rules' slopes before and after the step, each morphed as the drawn one is.
+        output.slope = dot(morphedNormal(node, place, false, up), up);
+        // By how much the drawn point moves, between its neighbours' moves as it is between them.
+        float higher = (di | dj) == 0 ? place.higher.x : lerp(place.higher.x, (place.higher.y + place.higher.z) * 0.5, k);
+        output.ruledBefore = float3(output.height - higher, dot(morphedNormal(node, place, true, up), up), place.left);
+    }
+
     output.layers = node.layers;
     output.sward = node.sward;
     // The heights and slopes of the two even vertices the point morphs between: the point's own would step where a finer
@@ -120,9 +144,9 @@ TerrainOut placedTerrainOf(NodeRecord node, NodeVertex place, bool last)
     output.farGround = float2(0.0, 0.0);
     if (HasFarField != 0u)
     {
-        float middleHeight = ((length(a.high + lowOf(a) * model1.w) + length(b.high + lowOf(b) * model1.w)) * 0.5) - model0.w - ((place.higher.y + place.higher.z) * 0.5);
+        float middleHeight = ((length(a.high + lowOf(a) * model1.w) + length(b.high + lowOf(b) * model1.w)) * 0.5) - model0.w - ((place.higher.y + place.higher.z) * (0.5 * place.left));
         float middleSlope = dot(normalA + normalB, up) * 0.5;
-        float2 ground = float2(output.height, dot(ownNormal, up));
+        float2 ground = float2(output.height - (place.higher.x * place.left), dot(ownNormal, up));
         output.farGround = (di | dj) == 0 ? ground : lerp(ground, float2(middleHeight, middleSlope), k);
     }
 
@@ -145,6 +169,8 @@ struct StandInOut
     float3 normal : NORMAL;
     float height : HEIGHT;
     float slope : SLOPE;
+    float3 ruledBefore : RULED;       // as TerrainOut's
+    nointerpolation uint terrain : TERRAIN;
 };
 
 [shader("vertex")]
@@ -157,6 +183,8 @@ StandInOut standInVertex(uint vertex : SV_VertexID, uint instance : SV_InstanceI
     o.normal = toView(turned(p.bodyNormal));
     o.height = p.height;
     o.slope = p.slope;
+    o.ruledBefore = p.ruledBefore;
+    o.terrain = p.terrain;
     return o;
 }
 
@@ -168,6 +196,7 @@ struct GroundOut
     float3 normal : NORMAL;
     float height : HEIGHT;
     float slope : SLOPE;
+    float3 ruledBefore : RULED;       // as TerrainOut's
     nointerpolation uint4 layers : LAYERS;
     centroid float3 now : NOW;
     centroid float3 before : BEFORE;
@@ -191,6 +220,7 @@ GroundOut prepassVertex(uint vertex : SV_VertexID, uint instance : SV_InstanceID
     o.normal = toView(turned(p.bodyNormal));
     o.height = p.height;
     o.slope = p.slope;
+    o.ruledBefore = p.ruledBefore;
     o.layers = p.layers;
     o.now = p.position.xyw;
     o.before = terrainBefore(node, place, p.position);
@@ -256,12 +286,62 @@ float4 lit(float3 viewPosition, float3 normal, SurfaceData s, float visibility)
     return stored(lightSurface<ShadingModel>(s, first, second, ambientAt(view, s, viewPosition, normalize(normal)), view->materials));
 }
 
+// Ground on its way through a step looks its shadow up where it was when that cascade was drawn: cached cascades take
+// turns, one a Frame (SunShadows.Invalidate), so each holds the ground a few Frames back.
+struct MovingGround : IReceiver
+{
+    float3 moves;
+    float toCome;
+    uint terrain;
+
+    // The cascade's share is read through the pointer, as a local vector indexed by cascade is an array of its own.
+    float3 at(ViewConstants* view, uint cascade, float3 p)
+    {
+        if (HasStep == 0u)
+        {
+            return p;
+        }
+
+        float* shares = (float*)&((TerrainLook*)view->terrainLooks + terrain)->shadowsToCome;
+        return p - (moves * (shares[cascade] - toCome));
+    }
+
+    // The eye rides along with ground that moves far in a Frame, and a cascade waiting for its turn stays where it was.
+    float3 picks(ViewConstants* view, uint cascade, float3 p)
+    {
+        return at(view, cascade, p);
+    }
+};
+
+// ruledBefore as TerrainOut's: with the height after the step it gives the whole move, along the way up, here in the
+// View's axes. Worked out here, as one more output of the vertex shader for it lost an AMD integrated GPU the device, even
+// with HasStep 0 (#402).
+float groundSun(float3 viewPosition, float3 normal, float height, float3 ruledBefore, uint terrain)
+{
+    MovingGround ground;
+    ground.moves = float3(0.0, 0.0, 0.0);
+    if (HasStep != 0u)
+    {
+        ground.moves = normalize(toView(turned(eyeHigh.xyz)) + viewPosition) * (height - ruledBefore.x);
+    }
+
+    ground.toCome = ruledBefore.z;
+    ground.terrain = terrain;
+    return sunLight<MovingGround>(view, viewPosition, ground, normal);
+}
+
 [shader("fragment")]
 float4 terrainFragment(StandInOut input) : SV_Target
 {
     float3 normal = normalize(input.normal);
-    SurfaceData s = groundSurface(input.viewPosition, input.normal, normal, groundAlbedo(input.height, input.slope), 1.0, 1.0);
-    return lit(input.viewPosition, input.normal, s, sunLight(view, input.viewPosition, normal) * contactAt(view, input.position));
+    float3 albedo = groundAlbedo(input.height, input.slope);
+    if (HasStep != 0u)
+    {
+        albedo = lerp(albedo, groundAlbedo(input.ruledBefore.x, input.ruledBefore.y), input.ruledBefore.z);
+    }
+
+    SurfaceData s = groundSurface(input.viewPosition, input.normal, normal, albedo, 1.0, 1.0);
+    return lit(input.viewPosition, input.normal, s, groundSun(input.viewPosition, normal, input.height, input.ruledBefore, input.terrain) * contactAt(view, input.position));
 }
 
 // The pre-pass's material byte for terrain.
@@ -555,6 +635,66 @@ float crownsAt(uint3 key, float3 p, float3 climb)
     return level;
 }
 
+// The rule weights of ground in a step: on their way from those before it to those after it (ruledBefore), not those of a
+// height in between. Ground that rises by more than a rule's range would cross it in an instant, as grass turning to snow.
+float4 rulesNow(float height, float slope, float3 before)
+{
+    float4 rules = rulesOf(height, slope);
+    return HasStep == 0u ? rules : lerp(rules, rulesOf(before.x, before.y), before.z);
+}
+
+// 1 on land, 0 on the sea floor from 30 m down.
+float landNow(float height, float3 before)
+{
+    float land = smoothstep(-30.0, 0.0, height);
+    return HasStep == 0u ? land : lerp(land, smoothstep(-30.0, 0.0, before.x), before.z);
+}
+
+float snowOf(float height, float slope)
+{
+    return smoothstep(2200.0, 2600.0, height) * smoothstep(0.70, 0.85, slope);
+}
+
+// Where ground that moves in a step reads its textures. By its place in between they would slide under an eye that rides
+// along, and TAA smears that. So it keeps those of its place before, and those of its place after come in over them. Under
+// the half grid (TerrainGrid.Half, Low) it reads one set at a time, as two take an integrated GPU too long: they lose their detail, are swapped half way and get it back. Ground that hardly moves hardly blurs.
+struct HeldTexture
+{
+    float3 before;       // what takes the coordinates to its place before, and after, in repeats
+    float3 after;
+    float share;         // how much of the set before shows
+    float blur;          // how wide a pixel reads them at least, in repeats
+};
+
+static const float LeastBlur = 1.0 / 1024.0;
+static const float MostBlur = 16.0;
+
+HeldTexture heldTexture(TerrainOut input)
+{
+    HeldTexture held;
+    held.before = float3(0.0, 0.0, 0.0);
+    held.after = float3(0.0, 0.0, 0.0);
+    held.share = 1.0;
+    held.blur = 0.0;
+    if (HasStep != 0u)
+    {
+        float moves = (input.height - input.ruledBefore.x) * eyeRest.w;
+        float left = input.ruledBefore.z;
+        float3 whole = normalize(eyeHigh.xyz + input.relative) * moves;
+        held.before = whole * (left - 1.0);
+        held.after = whole * left;
+        held.share = left;
+        if (lookOf(input.terrain)->textures.x > 0.0)
+        {
+            float hidden = smoothstep(0.0, 1.0, 1.0 - abs((2.0 * left) - 1.0));
+            held.blur = exp2(lerp(log2(LeastBlur), log2(clamp(2.0 * abs(moves), LeastBlur, MostBlur)), hidden));
+            held.share = left > 0.5 ? 1.0 : 0.0;
+        }
+    }
+
+    return held;
+}
+
 // The ground with a TerrainMaterial, triplanar in body-fixed axes. Rule weights: Steep where the ground leans more than
 // about 22 to 37 degrees, Shore up to about 40 m above the radius, Slope (Flat's own textures when the material has
 // none) on gentle slopes of about 10 to 18 degrees, Flat elsewhere; snow and the sea floor keep their stand-in colours.
@@ -564,10 +704,24 @@ float4 texturedFragment(TerrainOut input) : SV_Target
     float3 n = normalize(input.bodyNormal);
     // Turned here, not interpolated too: each vertex output costs every pixel of ground, near ones as well.
     float3 viewNormal = toView(turned(input.bodyNormal));
-    float3 t = float3(model2.w, eyeHigh.w, eyeLow.w) + (input.relative * eyeRest.w);
+    float3 origin = float3(model2.w, eyeHigh.w, eyeLow.w) + (input.relative * eyeRest.w);
+    float3 t = origin;
+    HeldTexture held = heldTexture(input);
+    if (HasStep != 0u)
+    {
+        t += held.share > 0.5 ? held.before : held.after;
+    }
+
     // Scaled by the Render Scale's mip bias, as mesh.slang's coordsOf.
     float3 tdx = ddx(t) * view->windTime.w;
     float3 tdy = ddy(t) * view->windTime.w;
+    if (HasStep != 0u)
+    {
+        float wider = max(1.0, held.blur / max(max(length(tdx), length(tdy)), 1e-6));
+        tdx *= wider;
+        tdy *= wider;
+    }
+
     float3 side = select(n >= 0.0, float3(1.0, 1.0, 1.0), float3(-1.0, -1.0, -1.0));
 
     float3 planes = max(abs(n) - PlaneTighten, 0.0);
@@ -577,7 +731,8 @@ float4 texturedFragment(TerrainOut input) : SV_Target
     planes /= max(planes.x + planes.y + planes.z, 1e-12);
     uint dominant = planes.x >= planes.y && planes.x >= planes.z ? 0u : planes.y >= planes.z ? 1u : 2u;
 
-    float4 rules = rulesOf(input.height, input.slope);
+    float4 rules = rulesNow(input.height, input.slope, input.ruledBefore);
+    float dry = landNow(input.height, input.ruledBefore);
 
     // The two largest, less the third largest, normalised.
     uint first = 0;
@@ -621,7 +776,7 @@ float4 texturedFragment(TerrainOut input) : SV_Target
         * smoothstep(look->forestRange.x - TreeLineBand, look->forestRange.x + TreeLineBand, input.farGround.x)
         * (1.0 - smoothstep(look->forestRange.y - (10.0 * TreeLineBand), look->forestRange.y + (10.0 * TreeLineBand), input.farGround.x))
         * smoothstep(look->forestRange.z - TreeSlopeBand, look->forestRange.z + TreeSlopeBand, input.farGround.y)
-        * smoothstep(-30.0, 0.0, input.height);
+        * dry;
 
     // Where the far field covers the ground whole and no Ground Cover map reaches (another View's may), nothing of the
     // layers shows but their mean occlusion, to which theirs fades with the patches: their textures are not sampled,
@@ -659,6 +814,7 @@ float4 texturedFragment(TerrainOut input) : SV_Target
             float fade = off ? 0.0 : parallaxFade(float2(float(width), float(height)), dx, dy, length(input.viewPosition));
             fade *= saturate((planes[dominant] - PlaneParallaxNone) / (PlaneParallaxFull - PlaneParallaxNone));
             fade *= saturate((firstWeight - secondWeight) / LayerParallaxGap);
+            fade *= abs((2.0 * held.share) - 1.0);
             float3 e = planeVector(normalize(-input.relative), dominant, s);
             float2 move = (float2(-e.x, e.y) / max(e.z, ParallaxMinNoV)) * (depth * fade);
             float2 shifted = parallaxShifted(safe, uv, dx, dy, move, fade > 0.0 ? parallaxSteps(e.z, view->windTime.z) : 0.0);
@@ -684,13 +840,23 @@ float4 texturedFragment(TerrainOut input) : SV_Target
                 continue;
             }
 
-            float2 uv = planeOf(t, p, side[p]) + (p == dominant ? shift : float2(0.0, 0.0));
             float2 dx = planeOf(tdx, p, side[p]);
             float2 dy = planeOf(tdy, p, side[p]);
-            accumulate(planeA[p], firstLayer, uv, dx, dy, p, side[p], n, 1.0);
-            if (secondWeight >= LayerSkip)
+            for (uint h = 0; h < (HasStep != 0u ? 2u : 1u); h++)
             {
-                accumulate(planeB[p], secondLayer, uv, dx, dy, p, side[p], n, 1.0);
+                float share = h == 0u ? held.share : 1.0 - held.share;
+                if (share <= 0.0)
+                {
+                    continue;
+                }
+
+                float3 place = origin + (h == 0u ? held.before : held.after);
+                float2 uv = planeOf(place, p, side[p]) + (p == dominant ? shift : float2(0.0, 0.0));
+                accumulate(planeA[p], firstLayer, uv, dx, dy, p, side[p], n, share);
+                if (secondWeight >= LayerSkip)
+                {
+                    accumulate(planeB[p], secondLayer, uv, dx, dy, p, side[p], n, share);
+                }
             }
 
             float height = lerp(planeA[p].height, planeB[p].height, secondMix);
@@ -795,14 +961,20 @@ float4 texturedFragment(TerrainOut input) : SV_Target
 
     float3 snow = float3(0.80, 0.82, 0.86);
     float3 seabed = float3(0.10, 0.11, 0.10);
-    float snowy = smoothstep(2200.0, 2600.0, input.height) * smoothstep(0.70, 0.85, input.slope);
+    float snowy = snowOf(input.height, input.slope);
+    if (HasStep != 0u)
+    {
+        snowy = lerp(snowy, snowOf(input.ruledBefore.x, input.ruledBefore.y), input.ruledBefore.z);
+    }
+
     colour = lerp(colour, snow, snowy);
-    colour = lerp(seabed, colour, smoothstep(-30.0, 0.0, input.height));
+    colour = lerp(seabed, colour, dry);
     bent = normalize(lerp(bent, n, snowy));
 
     float3 normal = normalize(viewNormal);
     float3 shading = normalize(toView(turned(bent)));
-    float visibility = smoothstep(-0.05, 0.05, dot(normal, view->toLight.xyz)) * sunLight(view, input.viewPosition, normal)
+    float visibility = smoothstep(-0.05, 0.05, dot(normal, view->toLight.xyz))
+        * groundSun(input.viewPosition, normal, input.height, input.ruledBefore, input.terrain)
         * contactAt(view, input.position);
     return lit(input.viewPosition, viewNormal, groundSurface(input.viewPosition, viewNormal, shading, colour, lerp(roughness, 1.0, snowy), occlusion), visibility);
 }
@@ -812,7 +984,7 @@ float4 texturedFragment(TerrainOut input) : SV_Target
 [shader("fragment")]
 PrepassOut texturedPrepass(GroundOut input)
 {
-    float4 rules = rulesOf(input.height, input.slope);
+    float4 rules = rulesNow(input.height, input.slope, input.ruledBefore);
     float roughness = 0.0;
     for (uint i = 0; i < 4; i++)
     {

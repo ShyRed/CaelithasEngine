@@ -64,7 +64,12 @@ internal sealed class RaisedGround(ISurface ground, double3 middle, double angle
     public bool IsNear(NodeId node)
     {
         var centre = CubeSphere.LatticeDirection(node, 1, 1, 2);
-        var reach = 1.1 * Enumerable.Range(0, 4).Max(k => (CubeSphere.LatticeDirection(node, k & 1, k >> 1, 1) - centre).Length());
+        var reach = 0.0;
+        for (var k = 0; k < 4; k++)
+        {
+            reach = Math.Max(reach, 1.1 * (CubeSphere.LatticeDirection(node, k & 1, k >> 1, 1) - centre).Length());
+        }
+
         return metres != 0 && Math.Acos(Math.Clamp(double3.Dot(centre, middle), -1, 1)) < angle + (1.1 * reach);
     }
 

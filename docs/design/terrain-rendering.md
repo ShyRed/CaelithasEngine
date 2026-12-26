@@ -43,7 +43,7 @@ The far end of the morph band is the coarser level's switch distance, so merging
 
 ## Ground that changes
 
-A Node built again for a step (`TerrainInstance.ChangeTo`) is drawn as it was until the step ends: `terrain-nodes.slang` takes each sample's change off along the way up, before the morph, and reads the normals from before ([terrain-streaming.md](terrain-streaming.md#ground-that-changes)). Its record says where in the pool they lie; for every other Node that is 0, and nothing more is read.
+A Node built again for a step (`TerrainInstance.ChangeTo`) is drawn as it was until the step ends: `terrain-nodes.slang` takes each sample's change off along the way up, before the morph, and reads the normals from before ([terrain-change.md](terrain-change.md)). Its record says where in the pool they lie; for every other Node that is 0, and nothing more is read.
 
 ## The half grid
 

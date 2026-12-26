@@ -2,6 +2,7 @@ using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Procedural.Scatter;
+using CaelithasEngine.Rendering.Views;
 using CaelithasEngine.Universe.Surfaces;
 using Microsoft.Extensions.Logging;
 
@@ -19,12 +20,15 @@ internal interface ITileUploads
 // which of its two surfaces are in view: a drowned Node's ground is hidden, a dry Node has no liquid.
 internal readonly record struct TerrainNode(NodeId Node, int Slot, NodeEdges CoarserEdges, NodeEdges FinerEdges, NodeBounds Bounds, bool Ground = true, bool Liquid = false)
 {
-    // Whether its slot also holds how it was before the step its terrain goes through (TerrainInstance.ChangeTo), as which it
-    // is drawn until all Nodes in use do.
+    // Whether its slot also holds how it was before the step its terrain goes through (TerrainInstance.ChangeTo). It is drawn
+    // so until all Nodes in use do, and then on its way from there (TerrainStreamer.ToCome).
     public bool IsStep { get; init; }
 
-    // Counts the times the ground in its slot changed in place, so its cached shadow is drawn again (TerrainDraw's keys).
+    // Another number whenever the ground in its slot changed in place by enough for a shadow, so its cached shadow is drawn again (TerrainDraw's keys).
     public int Changes { get; init; }
+
+    // Whether it did in this Frame of a fade.
+    public bool Moved { get; init; }
 }
 
 // A resident Node's liquid: what it is, null for a dry Node, and its level; whether it covers all the Node's ground;
@@ -77,7 +81,21 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     // Added to the priority of a Node built again for a step, so all that is missing is asked for first.
     private const double Again = 4;
 
+    // How far a Node's ground moves in a step before its cached shadow is drawn again, in metres: less than what hides a
+    // texel's error in the nearest cascade, some 0.15 m where that one is cached too (ShadowSettings.StillNear).
+    private const double ShadowMove = 0.1;
+
+    // The shader reads the weight in as many parts (TerrainDraw.Share), and all else goes by the same rounded one, so that the
+    // eye, the bounds and the drawn ground agree.
+    private const double WeightParts = 65_535;
+
+    // The most of a fade one Frame takes, in seconds.
+    private const double LongestStride = 0.1;
+
+    // What is drawn, and what Nodes are selected by: the same but while a step fades, when the first is between two grounds and
+    // the second the one before it, whose spheres the selector mixes with those of the one after.
     private ISurface _surface;
+    private ISurface _judged;
     private readonly TerrainOptions _options;
     private readonly ITileUploads _uploads;
     private readonly DetailSelector _selector;
@@ -100,11 +118,20 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     private IGroundStep? _step;
     private readonly SlotStep[] _slotStep;
     private readonly NodeBounds[] _slotAfter;
+    private readonly float[] _slotMoves;
+    private readonly int[] _slotMoved;
     private readonly int[] _slotChanges;
     private readonly int[] _leaving;
     private int _leavingCount;
     private int _oldInUse;
     private bool _hasSelected;
+    private bool _isUnseen;
+
+    // The fade once every Node in use holds both grounds: how far it is, 0 to 1, and the clock's last reading.
+    private FadingGround? _fading;
+    private double _faded;
+    private int _rested;
+    private double _lastClock;
     private int _again;
 
     private readonly NodeId[] _pending;
@@ -141,6 +168,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     public TerrainStreamer(ISurface surface, TerrainOptions options, ITileUploads uploads, GenerationPool pool, TimeProvider? time = null, ILogger? logger = null)
     {
         _surface = surface;
+        _judged = surface;
         _options = options;
         _uploads = uploads;
         var slots = options.PoolSlots;
@@ -152,7 +180,9 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         _slotLiquid = new SlotLiquid[MayBeWet(surface, options.CanChange) ? slots : 0];
         _slotStep = new SlotStep[slots];
         _slotAfter = new NodeBounds[options.CanChange ? slots : 0];
+        _slotMoves = new float[options.CanChange ? slots : 0];
         _slotChanges = new int[slots];
+        _slotMoved = new int[slots];
         _leaving = new int[options.MaxIntegrations];
         _free = new int[slots];
         for (var i = slots - 1; i >= 0; i--)
@@ -196,15 +226,17 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     public bool LiquidVisible { get; set; } = true;
 
     // Goes over to a Surface that differs in some Nodes. Until every Node in use that differs has been built again, all are
-    // drawn as they were; then all are drawn as they are, from one Frame to the next (docs/design/terrain-streaming.md,
-    // "Ground that changes"). Nodes asked for meanwhile are built for both, so the Nodes in the way only become fewer and the
-    // step always ends.
+    // drawn as they were; then all go to how they are together, over TerrainOptions.ChangeSeconds
+    // (docs/design/terrain-change.md). Nodes asked for meanwhile are built for both, so the Nodes in
+    // the way only become fewer and the step always ends.
     public void ChangeTo(IGroundStep step)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         _step = step;
+        (ToCome, ToComeBefore) = (1, 1);
         BuiltAgain = 0;
         _hasSelected = false;
+        _isUnseen = _resident.Count == 0;
         for (var i = _pendingCount - 1; i >= 0; i--)
         {
             if (step.Differs(_pending[i]))
@@ -234,8 +266,13 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
             return;
         }
 
+        LetGoOfOld();
         _step = null;
-        _surface = step.After;
+        _fading = null;
+        var isDrawn = ToCome == 0;
+        (_faded, _rested, ToCome, ToComeBefore) = (0, 0, 0, 0);
+        _surface = _judged = step.After;
+        _selector.Weight = 0;
         _scheduler.Follow(_surface);
         (_ground, _opaque) = LowestOf(_surface);
         for (var slot = 0; slot < _slotStep.Length; slot++)
@@ -245,21 +282,121 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
             if (was == SlotStep.New)
             {
                 _slotBounds[slot] = _slotAfter[slot];
-                _slotChanges[slot]++;
+                if (isDrawn)
+                {
+                    // Its shadows are there already.
+                    _slotMoved[slot] = Moves(slot, 1);
+                }
+                else
+                {
+                    _slotChanges[slot]++;
+                }
+
                 if (_slotLiquid.Length > 0 && !_slotLiquid[slot].WetAfter)
                 {
                     _slotLiquid[slot] = default;
                 }
             }
-            else if (was == SlotStep.Old && !(_slotNode[slot].Level == 0 && _scheduler.HasFailed(_slotNode[slot])))
+        }
+    }
+
+    // The Nodes nobody uses that hold the ground before the step alone: beside ground on its way they would stand out. A root
+    // whose build failed has no parent to be drawn instead, so it stays.
+    private void LetGoOfOld()
+    {
+        for (var slot = 0; slot < _slotStep.Length; slot++)
+        {
+            if (_slotStep[slot] == SlotStep.Old && !(_slotNode[slot].Level == 0 && _scheduler.HasFailed(_slotNode[slot])))
             {
+                _slotStep[slot] = SlotStep.Same;
                 _resident.Remove(_slotNode[slot]);
                 _free[_freeCount++] = slot;
             }
         }
     }
 
+    // Once a Frame in a step: begins the fade when no Node in use is still only as it was, takes it further, and ends the step.
+    // At the Frame's end, so that whatever stands on the ground finds it where the next Frame draws it.
+    private void AdvanceStep()
+    {
+        if (_step is not { } step || !_hasSelected)
+        {
+            return;
+        }
+
+        if (_fading is null)
+        {
+            if (_oldInUse > 0)
+            {
+                return;
+            }
+
+            // Nothing of the ground before was ever drawn, or nothing moves.
+            if (_options.ChangeSeconds <= 0 || step.Largest == 0 || _isUnseen)
+            {
+                EndStep();
+                return;
+            }
+
+            LetGoOfOld();
+            _surface = _fading = new FadingGround(step);
+        }
+
+        if (ToCome == 0)
+        {
+            // The ground is as it is after the step, but its last move's motion has only just been drawn, and the cascades,
+            // redrawn one a Frame, still hold it a little back: only Nodes with both grounds can be looked up there.
+            ToComeBefore = 0;
+            if (++_rested >= ShadowSettings.MaxCascades)
+            {
+                EndStep();
+            }
+
+            return;
+        }
+
+        ToComeBefore = ToCome;
+        // A long Frame, or a terrain hidden for a while, must not swallow the fade.
+        _faded = Math.Min(_faded + (Math.Clamp(Clock - _lastClock, 0, LongestStride) / _options.ChangeSeconds), 1);
+        ToCome = Math.Round((1 - (_faded * _faded * (3 - (2 * _faded)))) * WeightParts) / WeightParts;
+        _fading.Weight = _selector.Weight = 1 - ToCome;
+    }
+
+    // Seconds by the clock the renderer's own motion runs by: set before BeginFrame.
+    public double Clock { get; set; }
+
+    // How much of the step is still to come for the Nodes that hold both grounds, 1 to 0: in this Frame, and in the last.
+    public double ToCome { get; private set; }
+
+    public double ToComeBefore { get; private set; }
+
+    // Where a slot's ground is drawn now.
+    private NodeBounds BoundsOf(int slot)
+    {
+        ref readonly var before = ref _slotBounds[slot];
+        if (_fading is not { } fading || _slotStep[slot] != SlotStep.New)
+        {
+            return before;
+        }
+
+        // Every point is between its two places by the same share, and so is a sphere around it.
+        ref readonly var after = ref _slotAfter[slot];
+        return new NodeBounds(before.Centre + ((after.Centre - before.Centre) * fading.Weight), double.Lerp(before.Radius, after.Radius, fading.Weight));
+    }
+
+    private int ChangesOf(int slot) =>
+        (_slotChanges[slot] << 16) ^ (_fading is { } fading && _slotStep[slot] == SlotStep.New ? Moves(slot, fading.Weight) : _slotMoved[slot]);
+
+    private bool HasMoved(int slot) =>
+        _fading is not null && _slotStep[slot] == SlotStep.New && Moves(slot, 1 - ToCome) != Moves(slot, 1 - ToComeBefore);
+
+    // How often a slot's cached shadow was drawn again on its way so far.
+    private int Moves(int slot, double weight) => (int)(_slotMoves[slot] * weight / ShadowMove);
+
     public bool IsChanging => _step is not null;
+
+    // Whether the step's ground is on its way, or just there with its shadows still following.
+    public bool IsFading => _fading is not null;
 
     // Nodes built again since the step began, for tests.
     public int BuiltAgain { get; private set; }
@@ -389,7 +526,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         _eyes[_eyeCount++] = eye;
         _detail = Detail(eye);
         _eyeReach[_eyeCount - 1] = _detail.MinReach;
-        var selected = _selector.Select(_surface, _detail, this);
+        var selected = _selector.Select(_judged, _detail, this);
         if (_drawn.Length < selected.Length)
         {
             Grow(selected.Length);
@@ -412,7 +549,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
             }
 
             Touch(slot);
-            var bounds = _slotBounds[slot];
+            var bounds = BoundsOf(slot);
             var (ground, liquid) = (true, false);
             if (LiquidVisible && _slotLiquid.Length > 0 && _slotLiquid[slot].Kind is not null)
             {
@@ -427,7 +564,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
 
             if (ground)
             {
-                _casters[_casterCount++] = new TerrainNode(node.Node, slot, node.CoarserEdges, node.FinerEdges, bounds) { IsStep = _slotStep[slot] == SlotStep.New, Changes = _slotChanges[slot] };
+                _casters[_casterCount++] = new TerrainNode(node.Node, slot, node.CoarserEdges, node.FinerEdges, bounds) { IsStep = _slotStep[slot] == SlotStep.New, Changes = ChangesOf(slot), Moved = HasMoved(slot) };
                 ground = InSight(eye, bounds);
             }
 
@@ -487,13 +624,9 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
             _scale = Math.Max(_scale * Refine, 1);
         }
 
-        // Every View has said what it uses, and none of it is still as it was: the next Frame draws the ground after the step.
-        // Ended here, so that whatever stands on the ground finds the new one before that Frame is drawn. What goes now was
-        // in no draw of this Frame.
-        if (_step is not null && _hasSelected && _oldInUse == 0)
-        {
-            EndStep();
-        }
+        // What goes now was in no draw of this Frame.
+        AdvanceStep();
+        _lastClock = Clock;
     }
 
     // The selector's gate: split only Nodes in view whose four children are resident; ask for the missing ones.
@@ -594,10 +727,18 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         // One still building when the last step ended, and the same in this one, holds that step's change: it is over.
         var isStep = _step is { } step && chunk.IsStep && step.Differs(node);
         _slotStep[slot] = isStep ? SlotStep.New : SlotStep.Same;
+        _slotMoved[slot] = 0;
         _slotBounds[slot] = BoundsOf(chunk, spacing, before: isStep);
         if (isStep)
         {
             _slotAfter[slot] = BoundsOf(chunk, spacing);
+            var most = 0f;
+            foreach (var higher in chunk.Higher)
+            {
+                most = Math.Max(most, Math.Abs(higher));
+            }
+
+            _slotMoves[slot] = most;
         }
 
         if (_step is not null)
@@ -924,7 +1065,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         var node = _slotNode[slot].Level;
         if (!LiquidVisible || _slotLiquid.Length == 0 || !_slotLiquid[slot].Drowned)
         {
-            return Priority(_surface, LevelPixelError, _eyeReach, node, _slotBounds[slot], eyes);
+            return Priority(_surface, LevelPixelError, _eyeReach, node, BoundsOf(slot), eyes);
         }
 
         ref readonly var water = ref _slotLiquid[slot];
@@ -932,7 +1073,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         for (var i = 0; i < eyes.Length; i++)
         {
             var above = Math.Sqrt(double3.Dot(eyes[i].Position, eyes[i].Position)) - _surface.Radius >= water.Level;
-            most = Math.Max(most, Priority(_surface, LevelPixelError, _eyeReach.AsSpan(i, 1), node, above ? water.Bounds : _slotBounds[slot], eyes.Slice(i, 1)));
+            most = Math.Max(most, Priority(_surface, LevelPixelError, _eyeReach.AsSpan(i, 1), node, above ? water.Bounds : BoundsOf(slot), eyes.Slice(i, 1)));
         }
 
         return most;
