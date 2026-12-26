@@ -264,14 +264,29 @@ public sealed partial class RunLogTests : IDisposable
         Assert.Single(Directory.GetFiles(folder, "*.log"));
     }
 
-    private void CopyAsDead(TemporaryFolder to)
-    {
-        foreach (var file in Directory.GetFiles(_folder.Path))
+    // A process that dies leaves both files as they are at one moment. The log's writer may run between two copies, so they
+    // count only if the record is the same before and after.
+    private void CopyAsDead(TemporaryFolder to) => Eventually.Until(
+        () =>
         {
-            using var from = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-            using var copy = File.Create(to.Combine(Path.GetFileName(file)));
-            from.CopyTo(copy);
-        }
+            var before = Read(LiveRecord());
+            foreach (var file in Directory.GetFiles(_folder.Path))
+            {
+                File.WriteAllBytes(to.Combine(Path.GetFileName(file)), Read(file));
+            }
+
+            return Read(LiveRecord()).AsSpan().SequenceEqual(before);
+        },
+        "the log's writer to be still for a moment");
+
+    private string LiveRecord() => Assert.Single(Directory.GetFiles(_folder.Path, "*.run"));
+
+    private static byte[] Read(string file)
+    {
+        using var from = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        using var copy = new MemoryStream();
+        from.CopyTo(copy);
+        return copy.ToArray();
     }
 
     private static void Say(EngineApp app, string text) => LogText(app.Context.Logging.CreateLogger("Game"), text);
