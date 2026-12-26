@@ -18,6 +18,8 @@ A generated body's ground gets better while it is drawn ([exact-ground.md](exact
 - **Whoever stands on the ground moves with it.** The weight moves at a Frame's end, and during a fade `TerrainInstance.Surface` is the ground in between, so the game finds the ground where the next Frame draws it. A camera set on it each Frame rides along. Placed content doesn't move: place on exact ground, once `BodyGround.IsDrawnExact` holds.
 - **The next step waits** until the fade is over, and takes along what was made meanwhile.
 
+- **All of the ground may differ.** A body's first shape turns into its coarse map, or one body into the one that replaces it, by a step between any two Surfaces of the same radius and liquid (`WholeStep`). Their Level Errors may differ: Nodes go by the ground's before until the step is over.
+
 ## What the weight moves
 
 - **Heights, before the morph.** Two Nodes that share a vertex hold the same two heights for it, so it has the same bits from both at any weight. Normals go between the two stored ones.
@@ -45,4 +47,5 @@ The GPU Frame in ms on an AMD integrated GPU (RDNA 2) at Low, 1280 × 720, in th
 | On flat land (`inland`) | 17.6 | 22.7 | 24.1 | 24.8 |
 
 - **The pre-pass takes most of it,** some 4 ms: two heights for each of a vertex's three samples, and last Frame's place. It grows from the moment Nodes are built again, over 2 to 4 s before the fade. Holding the textures takes 1 ms, shadows 0.7 ms and 1.6 at p95.
+- **When a body's first shape turns into its coarse map, everything fades,** and it costs less than that: p95 is 24.5 ms from orbit and 24.8 at a coast, one launch each on that GPU.
 - **Trees would cost more.** With all the home's ground swinging by 60 m under its forest (`--ground swing:2`), a stress test, p95 at `close` is 37.6 ms, as each cascade redraws the trees in it. No real fade does that: trees stand on exact ground only, which no step moves.

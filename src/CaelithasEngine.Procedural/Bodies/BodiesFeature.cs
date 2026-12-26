@@ -3,12 +3,20 @@ using CaelithasEngine.Core.Hosting;
 
 namespace CaelithasEngine.Procedural.Bodies;
 
+/// <summary>How generated bodies are made: <see cref="BodyFeatures.UseBodies"/>.</summary>
+public sealed record BodiesOptions
+{
+    /// <summary>As <see cref="BodyRegions.HasErosionStandIn"/>, and exact ground is then made anew in every run, to look at how
+    /// it arrives.</summary>
+    public bool HasErosionStandIn { get; init; }
+}
+
 /// <summary>Gives the app <c>game.Bodies</c>. Added by <see cref="BodyFeatures.UseBodies"/>.</summary>
 /// <remarks>Finished work comes in at the start of each Frame where the app runs a client, and of each Tick where it only hosts
 /// an Authority. So with both in one process the list belongs to the main thread, and so do the frames its bodies are placed
 /// in (<see cref="BodyPlace.Frames"/>). It reads and writes the Asset Cache where
 /// the app has one; without, a body added again is made again.</remarks>
-public sealed class BodiesFeature : Feature
+public sealed class BodiesFeature(BodiesOptions? options) : Feature
 {
     /// <inheritdoc/>
     public override string UseCall => "UseBodies()";
@@ -43,7 +51,10 @@ public sealed class BodiesFeature : Feature
         ArgumentNullException.ThrowIfNull(game);
         var cache = game.Services.TryGet<AssetLibrary>(out var assets) ? assets.Cache : null;
         var isDrawn = game.Services.TryGet<Client>(out var client);
-        var bodies = new BodyList(game.Generation, cache, game.Logging.CreateLogger("CaelithasEngine.Bodies"), game.Time, isDrawn);
+        var (logger, isTrial) = (game.Logging.CreateLogger("CaelithasEngine.Bodies"), options?.HasErosionStandIn ?? false);
+        var bodies = new BodyList(
+            new BodyBakes(game.Generation, cache, logger, game.Time),
+            new BodyRegions(game.Generation, isTrial ? null : cache, logger, game.Time) { IsDrawn = isDrawn, HasErosionStandIn = isTrial });
         game.Services.Add(bodies);
         if (client is not null)
         {
@@ -76,10 +87,10 @@ public static class BodyFeatures
     /// var world = app.Context.Bodies.Add(new BodyRecipe { Seed = Seed.From(42) });
     /// </code>
     /// </example>
-    public static EngineAppBuilder UseBodies(this EngineAppBuilder builder)
+    public static EngineAppBuilder UseBodies(this EngineAppBuilder builder, BodiesOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        return builder.Use(new BodiesFeature());
+        return builder.Use(new BodiesFeature(options));
     }
 }
 

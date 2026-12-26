@@ -1,0 +1,34 @@
+using CaelithasEngine.Procedural.Bodies;
+using CaelithasEngine.Rendering.Terrain;
+using CaelithasEngine.Universe.Atmospheres;
+
+namespace CaelithasEngine.Rendering.Bodies;
+
+/// <summary>What a generated body looks like, besides its ground's form: <see cref="BodyDrawing.Look"/>.</summary>
+/// <remarks>Read once, when the body begins to be drawn. After that <see cref="BodyDrawing.Terrain"/> and
+/// <see cref="BodyDrawing.Atmosphere"/> can be changed as any others.</remarks>
+public sealed record BodyLook
+{
+    // Below this pressure, in bar, air counts as gone, as in what a body's Recipe derives.
+    private const double LeastAir = 0.02;
+
+    /// <summary>How its ground streams and is drawn. <see cref="TerrainOptions.CanChange"/> is always taken as on.</summary>
+    /// <remarks>A Tile Pool of 2,048 slots unless set, enough for an Earth-size body close up: some 295 MB on the GPU, 331 with
+    /// a sea.</remarks>
+    public TerrainOptions Terrain { get; init; } = new() { PoolSlots = 2048 };
+
+    /// <summary>The ground's textures; null for the stand-in colours by height and slope.</summary>
+    public TerrainMaterial? Material { get; init; }
+
+    /// <summary>Its Atmosphere; null for a body without one.</summary>
+    public AtmosphereDesc? Air { get; init; }
+
+    /// <summary>The look a body has unless the game gives it another: stand-in colours, and Earth's air on the body's radius,
+    /// or none where its pressure is under 0.02 bar.</summary>
+    public static BodyLook Of(Body body)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        var (earth, radius) = (AtmosphereDesc.Earth, body.Recipe.Radius);
+        return new BodyLook { Air = body.Pressure < LeastAir ? null : earth with { GroundRadius = radius, TopRadius = radius + earth.Thickness } };
+    }
+}

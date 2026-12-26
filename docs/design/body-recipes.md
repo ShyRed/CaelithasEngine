@@ -1,6 +1,6 @@
 # Bodies made to order
 
-Status: principle **decided** by the maintainer (2026-12-23); the design is proposed (the Worlds phase builds it, [plan](../plans/worlds.md)). Built: `BodyRecipe` with Seed and radius, asked for through `BodyBakes` (W2b), with the share of ocean and `Tectonics` (W3a), and with orbit, mass, air, temperature, starting points and `Check` (W4a), and rain (W4b); the list of bodies with relief and places (W2i) · Packages: `CaelithasEngine.Procedural` (`BodyRecipe`, the list of bodies), `CaelithasEngine.Rendering` (draws them), `CaelithasEngine.UI` (the optional Screen)
+Status: principle **decided** by the maintainer (2026-12-23); the design is proposed (the Worlds phase builds it, [plan](../plans/worlds.md)). Built: `BodyRecipe` with Seed and radius, asked for through `BodyBakes` (W2b), with the share of ocean and `Tectonics` (W3a), and with orbit, mass, air, temperature, starting points and `Check` (W4a), and rain (W4b); the list of bodies with relief and places, and their drawing (W2i) · Packages: `CaelithasEngine.Procedural` (`BodyRecipe`, the list of bodies), `CaelithasEngine.Rendering` (draws them), `CaelithasEngine.UI` (the optional Screen)
 
 How a game says what world it wants. How that world is then made during play is in [planet-runtime.md](planet-runtime.md), and what the stages do in [planet-bake.md](planet-bake.md).
 
@@ -84,7 +84,7 @@ var custom = BodyRecipe.Temperate with
 ```
 
 - **The handle lives in `Procedural`,** as a `Body` in a `BodyList`. `StarSystem` is immutable and Universe can't see Recipes, and a Dedicated Server needs bodies as well, so it can't be `Rendering`'s.
-- **`Add` returns at once.** Generation starts in the background, and the handle tells how far it is. Finished work comes in once a Frame, or once a Tick where there is no client, and prepares the ground of one body at most each time. `Rendering` will draw the list.
+- **`Add` returns at once.** Generation starts in the background, and the handle tells how far it is. Finished work comes in once a Frame, or once a Tick where there is no client, and prepares the ground of one body at most each time. `Rendering` [draws the list](#how-they-are-drawn).
 - **The place counts.** Light, tilt and spin come from `BodyPlace`, unless the Recipe sets an `Orbit`. They are part of what is made and of its key, so one Recipe in two places gives two bodies. `BodyPlace.Of` takes them from a generated Star System.
 - **The list owns a body's two frames,** the inertial one and the one that turns with the ground, and moves them along the orbit (`MoveTo`). It belongs to one thread, and so do the frames given to it: on a client the main thread's own, never those an Authority in the same process moves its Zones in.
 - **Each body has its own ground,** also where two are alike. Their stages and solves run once for both.
@@ -112,6 +112,17 @@ A stage's key holds the values it reads and the key of the stage before, not who
 - A stage that is left out has a stated stand-in for the stages after it: no Climate means even rain and one temperature, no plates means today's noise, no drainage means no rivers or lakes.
 - A replacement is a Generator with the same output. Its id, Version and Recipe become part of the cache key, and two Recipes are equal when those are, not when they hold the same object.
 - It is Gameplay Output, so it keeps the rules of [ADR 0029](../adr/0029-exact-determinism-covers-gameplay-output.md), and server and clients need the same one. The engine can't prove that; its tests offer the same checks to a game's stage.
+
+## How they are drawn
+
+Built (W2i), in `CaelithasEngine.Rendering`: `UseBodyDrawing()` adds `game.BodyDrawing`, which draws the list by itself. It is a call of its own, so a game that shows bodies its own way pays nothing.
+
+- **One body at a time:** the one that looks largest from the first View's camera. A terrain that can change takes some 295 MB on the GPU, 331 with a sea, so two don't fit an integrated one. Another body has to look a quarter larger to take over, so the way between two switches once. A body appears within 100 radii and goes beyond 125; dots in the sky are M9's.
+- **It appears with its first shape,** goes to its coarse map as soon as that is laid out, and to exact ground where the first View is and is going. All three by the same fade ([terrain-change.md](terrain-change.md)). A body from the Asset Cache starts with its map at once.
+- **A replacement grows out of the old body** where both have the same radius and the same sea level, or none. Otherwise the terrain is made anew, and for some Frames there is none.
+- **The game says how it looks:** `BodyDrawing.Look` gives a body's ground textures, terrain options and air. Unless set: stand-in colours, and Earth's air on the body's radius, none under 0.02 bar.
+- **It asks for exact ground itself** below 1,000 km. A game that asks for its players' ground turns that off (`AsksForGround`), as a body takes one list of wishes a Frame.
+- **It runs at the start of the rendered Frame,** after the game's own systems. So a body removed in a Frame is gone in that Frame.
 
 ## In the game: `BodyScreen`
 

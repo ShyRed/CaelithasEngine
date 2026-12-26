@@ -13,6 +13,7 @@ using CaelithasEngine.Procedural.Scatter;
 using CaelithasEngine.Procedural.Textures;
 using CaelithasEngine.Procedural.Trees;
 using CaelithasEngine.Rendering.Atmospheres;
+using CaelithasEngine.Rendering.Bodies;
 using CaelithasEngine.Rendering.Devices;
 using CaelithasEngine.Rendering.Exposures;
 using CaelithasEngine.Rendering.Graph;
@@ -405,6 +406,11 @@ public sealed unsafe partial class Renderer : IDisposable
             };
         }
     }
+
+    // Draws the generated bodies, where the app uses that (BodyDrawingFeature).
+    internal BodyDrawing? Bodies { get; set; }
+
+    internal View? FirstView => _content.Views.Count > 0 ? _content.Views[0] : null;
 
     // The Atmosphere pass once an Atmosphere was added, for tests that read its sky light back.
     internal AtmospherePass? AtmospherePass => _atmosphere;
@@ -1686,6 +1692,9 @@ public sealed unsafe partial class Renderer : IDisposable
     internal void RenderFrame(long number)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+
+        // First, as it adds and takes away what the rest prepares.
+        Bodies?.Advance(_content.Time);
         if (Graph.Version != _plan.Version)
         {
             // Before acquiring: a graph that fails to compile must not leave an acquired image behind.

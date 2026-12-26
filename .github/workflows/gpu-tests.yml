@@ -122,12 +122,12 @@ jobs:
                              --filter-not-class $ns.Views.TemporalAaTests) ;;
             motion)    args=(--project tests/$ns --filter-class $ns.Views.MotionTests --filter-class $ns.Views.TemporalAaTests) ;;
             impostors) args=(--project tests/$ns --filter-class $ns.Views.ImpostorTests --filter-class $ns.Views.GpuScatterTests) ;;
-            terrain)   args=(--project tests/$ns --filter-namespace $ns.Terrain --filter-not-method "$far" --filter-not-method "$layers"
+            terrain)   args=(--project tests/$ns --filter-namespace $ns.Terrain --filter-namespace $ns.Bodies --filter-not-method "$far" --filter-not-method "$layers"
                              --filter-not-method "$sea" --filter-not-method "$changes" --filter-not-method "$textures") ;;
             ground)    args=(--project tests/$ns --filter-method "$far" --filter-method "$layers") ;;
             change)    args=(--project tests/$ns --filter-method "$sea" --filter-method "$changes" --filter-method "$textures") ;;
             exposures) args=(--project tests/$ns --filter-namespace $ns.Exposures --filter-namespace $ns.Noise --filter-namespace $ns.Materials) ;;
-            rest)      args=(--filter-not-namespace $ns.Views --filter-not-namespace $ns.Terrain
+            rest)      args=(--filter-not-namespace $ns.Views --filter-not-namespace $ns.Terrain --filter-not-namespace $ns.Bodies
                              --filter-not-namespace $ns.Exposures --filter-not-namespace $ns.Noise --filter-not-namespace $ns.Materials) ;;
             selected)  args=(); for class in $CLASSES; do args+=(--filter-class "*.$class"); done ;;
           esac

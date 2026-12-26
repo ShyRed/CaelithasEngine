@@ -75,7 +75,10 @@ public sealed class View
     /// </example>
     public void Cut() => (_cut, _cloudCut) = (true, true);
 
-    // Whether Cut was called since the last Frame was prepared; clears it.
+    // Whether Cut was called since the last Frame was prepared.
+    internal bool IsCut => _cut;
+
+    // The same, and clears it.
     internal bool TakeCut()
     {
         var cut = _cut;
