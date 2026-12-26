@@ -370,8 +370,8 @@ public sealed class BodyBakesTests : IDisposable
     // What a game gets, on every machine: the shape from afar, and with the coarse map. One hash for the ground, one for its
     // water, one for its temperatures and one for its rain, so a change in one shows that the others stand.
     [Theory]
-    [InlineData(64, "828b7b52c9dc906da6b50a96f5755ef8", "b59d6eae605bc1515a47ad7a6c7ded1c", "41c44a0b7907b204d3ce225287881c91", "9e496c98d674ef3c79aeda49c934ff71")]
-    [InlineData(256, "0daed86d8d1607011ee4ee82098ef358", "50525c2a5cef794b44e50103f3a8a837", "440084e9a1f538f072874ec19b3da60d", "28818317b084e1508b1d72bc54b92bfa", Traits = ["Category", "Slow"])]
+    [InlineData(64, "a3ff40e41788e5e131e05786e745d210", "8206e448e25034f85fc49367fbe27b21", "3d94b223d3bd8095932af3a02e23929c", "57c2714d23ee6374899e1e0a14648d76")]
+    [InlineData(256, "a266435819b69831b04b776f0bfe84b8", "4418e6b050cb7b6257bbb75889370122", "6b4ad333a8f2c32d22d3b5fea3f9ac05", "a97415c05fbbb240c00789212709610c", Traits = ["Category", "Slow"])]
     public void Request_OnlyASeed_GivesThePinnedMaps(int size, string ground, string water, string climate, string rain)
     {
         using var pool = new GenerationPool();

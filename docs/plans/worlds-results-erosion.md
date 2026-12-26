@@ -12,7 +12,7 @@ What W5b of the [Worlds phase](worlds.md) built and measured. The design is in [
 | --- | --- |
 | The coarse map within 5 s in the running game, with play's threads | 1.3 to 1.9 s with 70% sea, 2.3 s without, 2.6 to 3.4 s with 2% sea, the slowest kind, on the main machine ([below](#time)). **The laptop, which decides, hasn't measured it** |
 | Slope falls with the water by the exponent the model predicts | −0.5 within 0.05, on settled rivers with an even push (test) |
-| Few hollows left, lakes and not noise | 150 to 260 a body on 0.9 to 3.0% of the land; before 710 to 890 on 8 to 13%. Earth's lakes cover about 2% [A] |
+| Few hollows left, lakes and not noise | 150 to 250 a body on 0.9 to 2.9% of the land; before 710 to 890 on 8 to 13%. Earth's lakes cover about 2% [A] |
 | Slopes and the relief of belts meet the targets with Earth's settings | The middle of twelve Seeds meets each. Two Seeds with few belts have too gentle a mean slope, one keeps a peak of 7.6 km that the plates gave it |
 | The maintainer approves maps and `orbit` | Yes, on 2026-12-26 |
 
@@ -26,9 +26,9 @@ Twelve Seeds with Earth's settings, cells of 39 km, inland, measured [as Earth w
 | --- | --- | --- | --- | --- |
 | Mean slope | 0.37% | 0.25 to 0.5% | 0.16 to 0.25% | 0.21, 0.28, 0.33% |
 | Half of the land under | 0.18% | 0.1 to 0.25% | 0.06 to 0.11% | 0.09, 0.12, 0.16% |
-| 90% over half | 4.9 | 4 to 8 | 3.8 to 7.4 | 4.5, 5.4, 6.8 |
+| 90% over half | 4.9 | 4 to 8 | 3.8 to 7.4 | 4.5, 5.3, 6.7 |
 | Belts, mean | 0.6 to 2.2% | the same | 0.9 to 1.3% | 1.2, 1.3, 1.5% |
-| Flat land, mean | 0.04 to 0.19% | under 0.2% | 0.09 to 0.11% | 0.14, 0.17, 0.19% |
+| Flat land, mean | 0.04 to 0.19% | under 0.2% | 0.09 to 0.11% | 0.15, 0.17, 0.19% |
 | Land with 1,500 m of relief | 9.6% | 4 to 15% | 4.5 to 8.6% | 4.7, 7.7, 10.3% |
 | Highest cell | 6.0 km | under 7 km | 5.8 to 7.7 km | 5.1, 6.0, 7.6 km |
 
@@ -59,7 +59,7 @@ Rivers of 100 m and more (7.2 √discharge) in stretches of eight cells; rows ar
 
 ## The small map and the large one
 
-Both wear their own ground. Large rivers of the 256² map lie 13 to 21 km from those of the 64² map on average, which is less than half a cell of the small one; before erosion 10 to 19 km. Of their cells 67 to 80% end within 300 km of where the small map ends them, before 77 to 83%. Heights differ by 37 to 54 m for half of the land and 390 to 490 m for 90%, before 24 to 29 m and 350 to 410 m. So W2f has a little more to hide than without erosion, and some rivers will jump to another valley.
+Both wear their own ground. Large rivers of the 256² map lie 13 to 21 km from those of the 64² map on average, which is less than half a cell of the small one; before erosion 10 to 19 km. Of their cells 69 to 79% end within 300 km of where the small map ends them, before 77 to 83%. Heights differ by 37 to 54 m for half of the land and 390 to 490 m for 90%, before 24 to 29 m and 350 to 410 m. So W2f has a little more to hide than without erosion, and some rivers will jump to another valley.
 
 A start from the 64² result makes them no more alike.
 

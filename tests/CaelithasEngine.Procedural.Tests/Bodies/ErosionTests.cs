@@ -27,7 +27,7 @@ public sealed class ErosionTests
         {
             "hardly any sea" => new BodyRecipe { OceanShare = 0.01 },
             "no sea" => new BodyRecipe { OceanShare = 0, Rainfall = 1 },
-            "the smallest" => new BodyRecipe { Radius = BodyRecipe.MinRadius, Rainfall = 1 },
+            "the smallest" => new BodyRecipe { Radius = BodyRecipe.MinRadius },
             "the highest mountains" => new BodyRecipe { Tectonics = new() { Strength = 3 } },
             _ => new BodyRecipe(),
         } with { Seed = 1 };
@@ -58,9 +58,8 @@ public sealed class ErosionTests
             }
         }
 
-        // Only where large rivers come out: those with the water of eight cells and Earth's runoff. The smallest body by itself has
-        // five times that runoff, so two of its cells make one, and is given Earth's rain. Without a sea it is the ground round one cell.
-        Assert.True(world == "no sea" || mouths < 0.15 * shore, $"{mouths} of {shore} cells at the shore were cut.");
+        // Only where large rivers come out: more of them on a wet, small body. Without a sea it is the ground round one cell.
+        Assert.True(world == "no sea" || mouths < 0.35 * shore, $"{mouths} of {shore} cells at the shore were cut.");
         Assert.True(Highest(now) <= Math.Max(Highest(was), 9_000 * HeightStage.ScaleOf(new BodyInput(recipe))), $"Up to {Highest(now)} m, before {Highest(was)} m.");
         Assert.Equal(MeanOnTheGround(before), MeanOnTheGround(after), 0.01);
         Assert.True(UnderLakes(after) < 0.5 * UnderLakes(before), $"{UnderLakes(after):P1} of the land under lakes, before {UnderLakes(before):P1}.");

@@ -81,7 +81,7 @@ internal sealed class RainStage : BodyStage<RainParameters>
     private const double Rains = 0.345 / 86_400;
 
     // More with each m/s towards the pole.
-    private const double WithPoleward = 0.2;
+    private const double WithPoleward = 0.15;
 
     // What cool sea takes of what rises from it and of what rains over it: air above it is held down.
     private const double CoolKeeps = 0.35;
