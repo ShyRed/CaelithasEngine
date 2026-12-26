@@ -414,6 +414,80 @@ public sealed class MotionTests : IDisposable
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
     }
 
+    // Ground that rises in a fade under a camera that stands still: each pixel's motion is from where its point was a Frame ago,
+    // or TAA would smear it.
+    [Fact]
+    public void Ground_that_fades_from_step_to_step_moves_for_a_camera_that_stands_still()
+    {
+        using var folder = new TemporaryFolder();
+        using var host = Start(nameof(MotionTests) + " step", folder, new int2(128, 96));
+        var renderer = host.Game.Rendering;
+        host.Client.RunFrame();
+        var size = renderer.MainSwapchain.Extent;
+        var frame = new ReferenceFrames().Root;
+        using var readbacks = new Readbacks(renderer, size);
+        var land = new TerrainGenerator().Generate(
+            new TerrainRecipe { Seed = new Seed(15), Radius = 20_000, BaseHeight = 100, ContinentOctaves = 1, ContinentHeight = 0.01, DetailOctaves = 1, DetailWavelength = 200, DetailHeight = 0.01 },
+            new GenContext(new GenScratch(0)));
+        const double Rise = 4;
+        using var step = new RaisedStep(land, double3.UnitY, 0.02, Rise);
+        var top = land.Radius + land.Sample(double3.UnitY).Height;
+        var terrain = renderer.AddTerrain(land, new UniversePosition(frame, new double3(0, -top, 0)), new TerrainOptions { PixelError = 2, CanChange = true, ChangeSeconds = 1 });
+        var camera = new Camera { Position = new UniversePosition(frame, new double3(0, 40, 0)), Orientation = Rotation.About(double3.UnitX, -0.9) };
+        renderer.AddView(camera);
+        Settle(host, terrain);
+        terrain.ChangeTo(step);
+        Eventually.Until(
+            () =>
+            {
+                host.Time.Advance(TimeSpan.FromSeconds(0.02));
+                host.Client.RunFrame();
+                return terrain.Streamer.ToCome < 0.6;
+            },
+            "the fade to be on its way");
+        var (toCome, before) = (terrain.Streamer.ToCome, terrain.Streamer.ToComeBefore);
+        readbacks.Run(host);
+
+        // By hand: the pixel's ray to level ground at its height now, and that point as much lower as it was.
+        Assert.InRange(before - toCome, 0.01, 0.05);
+        var motion = readbacks.Motion.Read<uint>();
+        var view = new CameraView(camera, size.X / (double)size.Y);
+        var tan = Math.Tan(camera.VerticalFieldOfView / 2);
+        var worst = 0.0;
+        for (var y = 8; y < size.Y - 8; y += 4)
+        {
+            for (var x = 8; x < size.X - 8; x += 4)
+            {
+                var (right, up) = ((((x + 0.5) / size.X * 2) - 1) * tan * size.X / size.Y, (1 - ((y + 0.5) / size.Y * 2)) * tan);
+                var ray = Rotate(camera.Orientation, new double3(right, up, -1));
+                var point = ray * ((40 - (Rise * (1 - toCome))) / -ray.Y);
+                var want = ThinGBuffer.MotionOf(Clip(view, ToSingle(point)), Clip(view, ToSingle(point - new double3(0, Rise * (before - toCome), 0))));
+                var gpu = Decode(motion[(y * size.X) + x]);
+                Assert.True(Length(new float3(want.X, want.Y, 0)) > 1e-4f);
+                worst = Math.Max(worst, Length(new float3(gpu.X - want.X, gpu.Y - want.Y, 0)) / Length(new float3(want.X, want.Y, 0)));
+            }
+        }
+
+        TestContext.Current.TestOutputHelper?.WriteLine($"{worst:P1} off at worst, {before - toCome:F3} of the rise in the Frame");
+        Assert.InRange(worst, 0, 0.05);
+
+        // Nothing moves any more once it is over.
+        Eventually.Until(
+            () =>
+            {
+                host.Time.Advance(TimeSpan.FromSeconds(0.05));
+                host.Client.RunFrame();
+                return !terrain.IsChanging;
+            },
+            "the step to end");
+        Settle(host, terrain);
+        readbacks.Run(host);
+        Assert.All(readbacks.Motion.Read<uint>().ToArray(), texel => Assert.Equal(0u, texel));
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+
+        static float3 ToSingle(double3 v) => new((float)v.X, (float)v.Y, (float)v.Z);
+    }
+
     // A cube turned off every axis seen by a camera turned too, as the pre-pass test's: between A and B the camera steps
     // 16 cm and turns by 1.7 and 0.6 degrees, the cube moves 5 cm and turns 1.1 degrees about another axis.
     private static Twin MovingCube(TestHost host, Readbacks readbacks, int2 size, FrameId frame)
