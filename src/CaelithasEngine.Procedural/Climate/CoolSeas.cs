@@ -31,8 +31,8 @@ internal sealed class CoolSeas
     private const double Reach = 0.94;
     private const double Wide = 0.094;
 
-    // How often each row takes in the ones beside it: over some 6 degrees, so that a coast 5 degrees long leaves nothing and one
-    // of 11 degrees all.
+    // How often each row takes in the ones beside it: over some 6 degrees, so that under the trades a coast 5 degrees long
+    // leaves nothing and one of 11 degrees all.
     private const int Long = 20;
 
     // The share at which the water starts to be cool, and at which it is as cool as it gets.

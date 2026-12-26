@@ -26,10 +26,9 @@ internal readonly record struct WindInput(double Radius, double Belts)
 /// <remarks>
 /// <para>
 /// <b>Belts</b> are counted from where the trades meet: near the equator, a little to its warm side and towards the half with
-/// more land. Air flows there along the ground from
-/// both sides and lags behind the spin, so it comes from the east; the next belt has westerlies towards the pole, and so on
-/// by turns. From the equator to a pole there are 1, 3, 5 or 7 of them, more on a large body and with a fast
-/// spin; a body between two of these has some of each.
+/// more land. Air flows there along the ground from both sides and lags behind the spin, so it comes from the east; the next
+/// belt has westerlies towards the pole, and so on by turns. From the equator to a pole there are 1, 3, 5 or 7 of them, more on
+/// a large body and with a fast spin; a body between two of these has some of each.
 /// </para>
 /// <para>
 /// <b>Highs</b> lie over the seas of the lower latitudes and lows over the land: air runs round them, to the poles along the
@@ -58,8 +57,8 @@ internal sealed class Winds
     private const double WarmestWithin = 3;
 
     // And they lean to the half of the body with more land: by so many belts' widths for each part of its surface that is land
-    // more than in the other half, up to so many degrees, or a quarter of a belt where that is less. That stands in for the warmer half, where
-    // Earth's trades meet, and is fitted to Earth alone.
+    // more than in the other half, up to so many degrees, or a quarter of a belt where that is less. That stands in for the
+    // warmer half, where Earth's trades meet, and is fitted to Earth alone.
     private const double Leans = 0.5;
     private const double LeansAtMost = 8;
 
@@ -67,9 +66,8 @@ internal sealed class Winds
     private const double Round = 1.6e7;
     private const double RoundUpTo = 65;
 
-    // m²/s: what storms mix, everywhere and at its most. In belts from half way between the equator
-    // and where the trades meet: where that is, and how far to
-    // either side it has fallen to 1/e.
+    // m²/s: what storms mix, everywhere and at its most. In belts from half way between the equator and where the trades meet:
+    // where that is, and how far to either side it has fallen to 1/e.
     private const double Mixed = 8e5;
     private const double MixedByStorms = 1e7;
     private const double StormsAt = 1.6;

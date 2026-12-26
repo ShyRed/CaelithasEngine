@@ -75,7 +75,7 @@ The revised rules take 9% longer at 64² (101 instead of 93 ms on one thread, Se
 
 Deserts reach out over the seas west of continents. The wet belt narrows and splits before them, and is one belt in the west of a sea. The far north and south are wetter. Weak spots:
 
-- **No monsoon:** Arabia gets eight times its rain, and coasts within 15° of the equator are wetter in the east, where Earth's are wetter in the west.
+- **No monsoon:** Arabia gets nearly nine times its rain, and coasts within 15° of the equator are wetter in the east, where Earth's are wetter in the west.
 - **Rainforests inside continents** get some two thirds of their rain.
 - **Lee sides** are drier than Earth's.
 - **The wettest cell** of a Seed has 7 m a year, first 12 m; Earth's wettest places have about 12.
