@@ -104,7 +104,7 @@ Estimates [calc], from about 20 bytes a cell and 122 bytes a river segment ([ero
 | Family | In the Worlds phase |
 | --- | --- |
 | **Earthlike:** rocky, 0.5 to 2 Earth masses, with an Atmosphere; temperate, ocean, dry and frozen | Covered: every Seed generates within the bars, and the look is approved on samples of each |
-| **Other rocky bodies:** airless, heavier or lighter, without liquid (`BodyReport.Family` names what a Recipe gives) | Always generate valid, walkable ground: noise relief, bare rock, no rivers. No approval of the look; craters come with their own Reference Set |
+| **Other rocky bodies:** airless, heavier or lighter, without liquid (`BodyReport.Family` names what a Recipe gives) | Always generate valid, walkable ground: noise relief, bare rock, no rivers. No approval of the look until craters come (W3c, W3d, [body-landforms.md](body-landforms.md)) |
 | **Tidally locked, very slow or very tilted** | Generate as asked; where the Climate's model no longer holds, the report says so ([ADR 0023](../adr/0023-physics-derives-defaults-overrides-win.md)) |
 | **Gas giants, methane and lava worlds** | Not covered |
 
