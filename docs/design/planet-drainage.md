@@ -106,7 +106,7 @@ A body without water keeps its ground to the bit, and so does one without height
 
 - **River Network.** Vector, from the drainage: smoothed splines with discharge and a monotone water-surface profile that drops downstream, not one level. The Body Map's cells give the layout, large rivers from the coarse map alone; the network gives valleys and widths.
 - **`RiverField`.** One pure function. It carves Surface Chunks and feeds heights, collision and `ISurface.SampleLiquid` ([water.md](water.md)). Rivers are Gameplay Output end to end, so boats, fords and swimming agree on every machine.
-- **Smallest river.** A Recipe value, about 10 m wide by default. Smaller streams are valleys only.
+- **Smallest river.** A Recipe value, about 10 m wide by default. Smaller streams are valleys only. On a body of 30 km in radius no river gets that wide, so it has valleys and no rivers unless its Recipe asks for smaller ones.
 - **Endorheic basins** get an evaporation-limited level, so an arid basin shrinks to a lake or a salt flat. On a body without a sea the one outlet is such a basin's floor, without a lake record.
 - **To test there (W5d):** a river's height never rises downstream, and every river reaches a sea or a lake.
 - **Waterfalls** appear at flagged hard-rock steps in v1. **Deltas** are deferred.

@@ -18,8 +18,21 @@ Rivers of 100 m and more on cells of 10 km, whole bodies, routed over the finish
 
 Other factors on Seed 47: up to 2 times 25%, 2.5 times 21%, 3 times 18%, 4 times 16%, 9 times 12%.
 
-**What else moved** (four bodies): slopes, peaks, heights, low country and hollows are the same to the last digit but one. Cells over 300 m below all four sides are rarer, 400 to 700 a body instead of 490 to 870; on Earth 378. Rivers have 6% more cells.
+**What else moved** (four bodies): slopes, peaks, heights and hollows are the same to the last digit but one, and [edges between regions](worlds-results-region-erosion.md#edges) still measure 0.0% for 90% of them. Cells over 300 m below all four sides are rarer, 400 to 700 a body instead of 490 to 870; on Earth 378. Rivers have 6% more cells.
 
 **What all solves of a body share is made in pieces** now: first the coarse ground, some tens of milliseconds, then rivers and lakes, 5,000 ways at a time. A piece takes 30 to 142 ms on the main machine; before it was 0.3 s in one go, and 1.0 to 1.1 s on a body with 5 m of rain, which now has 14 to 16 pieces. So no Generation thread is held longer than the [plan](worlds.md#budgets) allows, and the coarse ground can be drawn some tenths of a second sooner.
 
 **What stays straight:** a river keeps to the row of coarse cells the coarse map gives it, some 40 km wide. Where that row runs straight for hundreds of kilometres, so does the river on the whole, and single pieces of up to 24 cells still have no turn. The network's curves come next and round the corners.
+
+## For later slices
+
+- **W5e:** the ground between two cells of a river is often higher than the river, as a cell's height is the mean of 10 km. The share of its way on which a river lies that deep, on a smooth curve through its cells:
+
+| Ground above the river by more than | 50 m | 100 m | 200 m | 500 m |
+| --- | --- | --- | --- | --- |
+| Rivers from 100 m, four bodies | 13 to 21% | 5 to 8% | 1.0 to 2.1% | under 0.1% |
+| Earth's ground, routed the same way | 17% | 10% | 4.2% | 0.6% |
+| Rivers of 10 to 100 m, four bodies | 4 to 8% | 0.9 to 1.7% | 0.1 to 0.2% | 0.0% |
+| Earth | 8.7% | 3.4% | 0.8% | 0.0% |
+
+Straight lines from cell to cell give the same within 0.3 points, so it isn't the curve.
