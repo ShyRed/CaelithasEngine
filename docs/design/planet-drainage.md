@@ -1,6 +1,6 @@
 # Drainage, rivers and lakes of a body
 
-Status: routing and lake records built (W5a, [results](../plans/worlds-results-drainage.md)); erosion, the River Network and `RiverField` designed (W5b to W5g) · Package: `CaelithasEngine.Procedural` (`Drainage`, `DrainageStage`, `Lake`)
+Status: routing and lake records (W5a, [results](../plans/worlds-results-drainage.md)) and the erosion of the whole body (W5b, [results](../plans/worlds-results-erosion.md)) built; the River Network and `RiverField` designed (W5d to W5g) · Package: `CaelithasEngine.Procedural` (`Drainage`, `DrainageStage`, `Lake`, `Erosion`, `ErosionStage`)
 
 Where water goes on a generated body, and what it leaves. Part of the [Bake](planet-bake.md); the liquid itself is in [water.md](water.md). All of it is Gameplay Output.
 
@@ -34,14 +34,36 @@ Where water goes on a generated body, and what it leaves. Part of the [Bake](pla
 - **In memory after the Bake:** 9 bytes a cell, 3.5 MB for the coarse map. A game needs `downstream` and `lake`; `drained` can be made again in a few ms, so W2g may drop it.
 - **`SampleLiquid`** will have to ask for the lake before it says that ground below 0 is sea (W5g).
 
-## For erosion (W5b)
+## Erosion
 
-- **Layer `runoff`** (`body-rain`, W4b) is in metres of water a year, for every cell as if it were land. Times `BodyGrid.Area` it is what `Accumulate` takes; it may be 0. On frozen ground it counts all snow, which there is ice and no river: W5b decides what that erodes.
-- `Drainage` is made once and used in every step; its tables and memory stay. `FindOutlets` once, then `Route` and `Accumulate` with the runoff of each cell.
-- An outlet's water stays where `FindOutlets` saw it: 0 at sea, the lowest ground on a body without one. Erosion must not move that cell.
-- The base level at sea is 0, and a cell's step reads its receiver's `Water`, not its ground: inside a lake the ground may be higher.
-- The implicit step needs cells downstream first. Cells with at least so many others above them form a trunk, closed downstream; what hangs from it runs in parallel. Count cells for that, not runoff, which may be 0 in a desert.
-- The fixed factors settle more slowly than the plain steepest neighbour. W0a's 100 steps were measured without them, so W5b has to repeat that check.
+`body-erosion` comes after the temperatures and before the rain. It gives `height` once more, `temperature`, which goes with it, and two layers of its own.
+
+**Rivers cut, and the crust pushes back.** A river cuts faster the more water it carries and the steeper it falls (stream power, with the root of the discharge). The crust pushes ground towards a goal, the faster the farther it lies below. Where both are equal a cell stands at `(goal + F · water below) / (1 + F)`, with `F` the cutting against the push. The goal is the height the plates gave, and more where the land around was worn down, as a lighter crust rises.
+
+| Decision | Why |
+| --- | --- |
+| A balance, not a number of years with belts that rise | With real rain the years wear wet continents down to the sea, and any rise that prevents it lifts dry inland to 3 km and more |
+| A body without water keeps its ground to the bit, dry land beside worn land rises with it, and the goal has a highest value | Nothing grows without limit, so deserts get no needles ([#386](https://github.com/ShyRed/CaelithasEngine/issues/386)) |
+| 30 rounds of routing and cutting, from the ground the plates gave | Then the rivers' ways are settled. A start from the 64² map saves three rounds and makes the two maps no more alike |
+| Cutting weakens in low country | Rivers there lay down nearly as much as they take. Without it a tenth of all land would lie at the sea's level |
+| **Coasts stay.** No cell changes between land and sea, and land beside a sea of any size keeps its height, except where a large river comes out or a gorge has shore on all sides | The shore is drawn between cells, so it would move with them |
+| A gorge one cell wide that erosion made is at most 300 m deep, less on small bodies: the lowest flank comes down with it, one at the sea only where there is no other | A cell is 39 km wide, so its height is a valley's and not a river bed's. Deeper ones were drawn as strings of holes; Earth has hardly any |
+| Rock of different hardness, in patches and cell by cell, from the Seed and not from the plates | In even rock valleys lie side by side. A step along a plate's border would show as a straight line |
+| Ground that never thaws wears more slowly the colder it is | Ice frozen to its bed hardly moves ([Koppes et al. 2015](https://www.nature.com/articles/nature15385)) |
+| The rain for the rivers is worked out on 64² cells over the ground before; the finished ground gets its own rain afterwards | Rain follows slopes that erosion moves: read from the ground before, it is off by a quarter |
+
+| Layer | Type | Holds |
+| --- | --- | --- |
+| `goal` | float | The height each cell is pushed towards. Finer erosion starts from it (W5c), as `height` has been worn already |
+| `hardness` | byte | 128 is middling rock, 64 more wears half as fast. W5d finds waterfalls by it |
+
+**Hollows** go where a river cuts their sill; what is left are lakes in dry or hard country. On ground that is frozen, or gets no rain, they all stay.
+
+**What later slices have to know:**
+
+- Rivers carry the `runoff` of the finished ground, and `drained` holds areas alone. What cut the valleys, the 64² rain, isn't kept.
+- `Drainage` routes `height` anew with the same factors. On a cell in some hundred the way then differs from the last round's, where two ways are nearly equal.
+- `Erosion` takes any whole body's grid. A region needs its edges held, which W5c adds.
 
 ## River Network and `RiverField`
 

@@ -32,7 +32,7 @@ Everything is a formula of a direction and the Seed: no step in time and no stat
 | | `uplift` | The metres of it that belts and arcs raised |
 
 - **Two stages, so that a wetter body keeps its plates** from the Asset Cache: `body-plates` reads the plates' own Seed, their number, `PlateSpread`, `Drift` and `Scatter`, and neither the radius nor the share of ocean.
-- **`height` without `uplift` is the ground without mountains.** W5b starts from there and raises the belts itself.
+- **`height` without `uplift` is the ground without mountains.** Erosion starts from the whole height, and takes from the difference only where the land's own level lies.
 - **The sea level** is found by halving over whole-number cell areas, so threads can't change it. With a share of 0 or 1 it lies 1 km below the lowest cell or above the highest (less on a small body, as all heights there).
 - **Single cells are tidied:** a cell that three of its four neighbours disagree with joins their plate, and none lies more than 500 m below all four. Borders and trenches are finer than a cell, which would leave crumbs and deep holes.
 - **What a border does:** land against sea floor gives a belt some way inland and a trench; land against land a broad high belt, wider on one side; sea floor against sea floor an arc of islands and a trench. Where plates part under the sea lies a ridge, and the floor sinks with the distance from it; where they part under land, a rift valley.
@@ -43,7 +43,7 @@ Everything is a formula of a direction and the Seed: no step in time and no stat
 
 - **Belts are too steep on small bodies:** they get narrower with the radius but not lower, until W2i derives a body's relief from its gravity.
 - **One break-up only.** No worn-down old ranges inside continents, no hotspot chains: W3b, if it is built.
-- **Belts are smooth** until erosion (W5b), and so is the inside of a continent. A short, fast collision looks like a slab.
+- **Belts are smooth** here; erosion gives them ridges ([planet-drainage.md](planet-drainage.md#erosion)). The inside of a continent stays gentle. A short, fast collision looks like a slab.
 - **Coasts cut by a plate's border** can run straight for some hundred km.
 - **Some Seeds miss** one of two targets that depend on where continents happen to drift: the largest land mass and the spread of the coasts' raggedness ([how many](../plans/worlds-results-plates.md)). They are worlds a game can have, so nothing redraws them.
 

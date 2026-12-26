@@ -132,6 +132,28 @@ public sealed class CoarseSurfaceTests
         Assert.InRange(surface.Relief.Max, -radius / 2, radius / 2);
     }
 
+    // All ground below the sea's level is drawn as sea, so noise must not push the floors of valleys there. Rivers wear them low,
+    // beside high ground that makes the noise strong.
+    [Fact]
+    public void Ground_InLowValleys_HasNoPonds()
+    {
+        var recipe = new BodyRecipe { Seed = 2 };
+        var map = BodyBakes.BakeNow(recipe, 64, new GenScratch(1 << 20));
+        var (surface, height, random) = (new CoarseSurface(recipe, map), map.Layer<float>("height"), new Random(5));
+        var (inland, wet) = (0, 0);
+        for (var n = 0; n < 40_000; n++)
+        {
+            var place = Direction(random);
+            var cell = map.Grid.CellAt(place);
+            if (Enumerable.Range(0, BodyGrid.Slots).Select(slot => map.Grid.Neighbour(cell, slot)).Append(cell).All(near => near < 0 || height[near] >= 0))
+            {
+                (inland, wet) = (inland + 1, wet + (surface.Sample(place).Height < 0 ? 1 : 0));
+            }
+        }
+
+        Assert.True(inland > 5_000 && wet < 0.005 * inland, $"{wet} of {inland} places inland lie below the sea.");
+    }
+
     // It has no Generator, so no Version: the map's stages carry theirs, and the exact ground that will use this noise its own.
     [Fact]
     public void Build_AFixedBody_GivesPinnedSurfaceChunks()
@@ -148,7 +170,7 @@ public sealed class CoarseSurfaceTests
             hash.Add(bounds.Min).Add(bounds.Max).Add(estimate.MeanHeight).Add(estimate.Albedo).Add(estimate.WaterFraction);
         }
 
-        Assert.Equal("11af6ca52f592754fd63443956b89f6c", hash.ToString());
+        Assert.Equal("cbbd5e62d3a5564a1492f9d8748b20a5", hash.ToString());
     }
 
     internal static CoarseSurface Make(in BodyRecipe recipe) => new(recipe, BodyBakes.BakeNow(recipe, 64, new GenScratch(1 << 20)));

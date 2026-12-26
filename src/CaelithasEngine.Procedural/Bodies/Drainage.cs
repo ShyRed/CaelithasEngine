@@ -35,6 +35,9 @@ internal sealed class Drainage
     private const int Pit = -2;
     private const int Grain = 2048;
 
+    // A cell with at least so many above it belongs to a trunk, and the branches beside the trunks are visited in parallel.
+    private const int Trunk = 512;
+
     // The Caspian's share of Earth: an enclosed sea smaller than this is a lake, which may stand higher or dry up.
     private const long LeastSea = (long)(0.01 * (1L << 40));
 
@@ -50,6 +53,9 @@ internal sealed class Drainage
     private readonly Memory<int> _basin;
     private readonly Memory<int> _donors;
     private readonly Memory<long> _drained;
+    private readonly Memory<double3> _place;
+    private readonly Memory<int> _above;
+    private readonly Memory<int> _trunk;
     private Memory<float> _level;
     private Memory<Link> _exit;
     private Memory<int> _reached;
@@ -81,7 +87,8 @@ internal sealed class Drainage
         _donors = context.Rent<int>(grid.Count);
         _landCells = context.Rent<int>(grid.Count);
         _drained = context.Rent<long>(grid.Count);
-        var directions = context.Rent<double3>(grid.Count);
+        (_above, _trunk) = (context.Rent<int>(grid.Count), context.Rent<int>(grid.Count));
+        var directions = _place = context.Rent<double3>(grid.Count);
         context.For(grid.Count, Grain, (from, to) =>
         {
             var place = directions.Span;
@@ -104,6 +111,19 @@ internal sealed class Drainage
     /// <summary>The water's surface after the last <see cref="Route"/>: the ground, a lake's level, or 0 at sea. It never rises
     /// on the way down.</summary>
     public ReadOnlyMemory<float> Water => _water;
+
+    /// <summary>The cells of land, in rising order.</summary>
+    public ReadOnlyMemory<int> LandCells => _landCells[.._land];
+
+    /// <summary>Whether water ends in a cell.</summary>
+    public bool IsOutlet(int cell) => _isOutlet.Span[cell] != 0;
+
+    /// <summary>The way between two cells' middles, straight, on a body of radius 1.</summary>
+    public double Distance(int cell, int other)
+    {
+        var step = _place.Span[other] - _place.Span[cell];
+        return Math.Sqrt(Dot(step, step));
+    }
 
     /// <summary>Decides where water ends, before the first <see cref="Route"/>: in the largest sea and in every other of some
     /// size. A smaller hole below 0 is a hollow like any other. Without a sea the lowest cell takes all water.</summary>
@@ -246,10 +266,11 @@ internal sealed class Drainage
         {
             var receiver = _receiver.Span;
             var drained = _drained.Span;
+            var above = _above.Span;
             _donors.Span[from..to].Clear();
             for (var cell = from; cell < to; cell++)
             {
-                drained[cell] = receiver[cell] == Outlet ? 0 : amount.Span[cell];
+                (drained[cell], above[cell]) = receiver[cell] == Outlet ? (0, 0) : (amount.Span[cell], 1);
             }
         });
         _context.For(_land, Grain, (from, to) =>
@@ -279,6 +300,7 @@ internal sealed class Drainage
             var receiver = _receiver.Span;
             var donors = _donors.Span;
             var drained = _drained.Span;
+            var above = _above.Span;
             foreach (var source in Land(from, to))
             {
                 if (donors[source] != Source)
@@ -289,9 +311,64 @@ internal sealed class Drainage
                 for (var cell = source; receiver[cell] is var next && next != Outlet; cell = next)
                 {
                     Interlocked.Add(ref drained[next], drained[cell]);
+                    Interlocked.Add(ref above[next], above[cell]);
                     if (Interlocked.Decrement(ref donors[next]) != 0)
                     {
                         break;
+                    }
+                }
+            }
+        });
+    }
+
+    /// <summary>Visits every cell of land after the one its water goes to, by the ways of the last
+    /// <see cref="Accumulate"/>.</summary>
+    /// <remarks>A cell has fewer cells above it than its receiver. So the few with many go one after the other, in the order of
+    /// that number, and each branch beside them on whatever thread comes by.</remarks>
+    /// <param name="visit">Gets a cell. It may write what is the cell's own and read what is its receiver's.</param>
+    public void DownstreamFirst(Action<int> visit)
+    {
+        var count = 0;
+        foreach (var cell in Land(0, _land))
+        {
+            if (_above.Span[cell] >= Trunk)
+            {
+                _trunk.Span[count++] = cell;
+            }
+        }
+
+        var trunk = _trunk.Span[..count];
+        trunk.Sort(new MostAboveFirst(_above));
+        foreach (var cell in trunk)
+        {
+            visit(cell);
+        }
+
+        _context.For(_land, Grain, (from, to) =>
+        {
+            var above = _above.Span;
+            var receiver = _receiver.Span;
+            var neighbours = _neighbour.Span;
+            Span<int> open = stackalloc int[Trunk];
+            foreach (var root in Land(from, to))
+            {
+                if (above[root] >= Trunk || (receiver[root] is >= 0 and var next && _isOutlet.Span[next] == 0 && above[next] < Trunk))
+                {
+                    continue;
+                }
+
+                // All that waits is above the root, so it fits.
+                (open[0], var waiting) = (root, 1);
+                while (waiting > 0)
+                {
+                    var cell = open[--waiting];
+                    visit(cell);
+                    foreach (var other in neighbours.Slice(cell * BodyGrid.Slots, BodyGrid.Slots))
+                    {
+                        if (other >= 0 && receiver[other] == cell)
+                        {
+                            open[waiting++] = other;
+                        }
                     }
                 }
             }
@@ -635,6 +712,15 @@ internal sealed class Drainage
         }
 
         return kept.Span[..count];
+    }
+
+    private readonly struct MostAboveFirst(ReadOnlyMemory<int> above) : IComparer<int>
+    {
+        public int Compare(int x, int y)
+        {
+            var counts = above.Span;
+            return counts[x] != counts[y] ? counts[y].CompareTo(counts[x]) : x.CompareTo(y);
+        }
     }
 
     /// <summary>A step by which water can leave basin <see cref="To"/> for <see cref="From"/>, from where the flood comes.</summary>

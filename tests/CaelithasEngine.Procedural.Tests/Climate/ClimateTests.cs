@@ -171,7 +171,8 @@ public sealed class ClimateTests
     [Fact]
     public void Map_TakesItsFactors()
     {
-        var recipe = new BodyRecipe { Seed = 47, MeanTemperature = 288 };
+        // Without rain, as contrast changes rain, that the rivers, and those the ground whose mean is asked for.
+        var recipe = new BodyRecipe { Seed = 47, MeanTemperature = 288, Rainfall = 0 };
         var (map, climate) = Bake(recipe, 32);
         var (tripled, still) = (Bake(recipe with { TemperatureContrast = 3, SeasonSwing = 3 }, 32).Climate, Bake(recipe with { TemperatureContrast = 0, SeasonSwing = 0 }, 32).Climate);
         var bare = Bake(recipe with { Pressure = 0 }, 16).Climate;

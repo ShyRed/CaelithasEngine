@@ -257,8 +257,12 @@ public sealed class KingdomsTests
             Assert.InRange(ground.Sample(place).Height, 0.1, 9_000);
             Assert.InRange(Math.Abs(place.Z), 0, 0.78);
             Assert.Equal(0, double3.Dot(place, heading), 1e-9);
-            var ahead = ground.Sample(Ahead(place, heading, stop.Name == "belt" ? 50_000 : 10_000)).Height;
-            Assert.True(stop.Name switch { "coast" => ahead < 0, "belt" => ahead > ground.Sample(place).Height, _ => ahead > 0 }, $"{stop.Name}: {ahead} m ahead");
+
+            // The mountains stand one or two of this map's cells of 156 km away, and a valley may lie before them.
+            var ahead = stop.Name == "belt"
+                ? Enumerable.Range(1, 32).Max(k => ground.Sample(Ahead(place, heading, k * 10_000)).Height)
+                : ground.Sample(Ahead(place, heading, 10_000)).Height;
+            Assert.True(stop.Name switch { "coast" => ahead < 0, "belt" => ahead > ground.Sample(place).Height + 1_000, _ => ahead > 0 }, $"{stop.Name}: {ahead} m ahead");
         }
 
         double3 Ahead(double3 place, double3 heading, double metres)

@@ -1,6 +1,6 @@
 # Worlds: the phase between the Nature foundation and M4
 
-Status: **proposed**, W0a, W0b, W1a, W1b, W1c, W3a, W4a, W4b and W5a done · The executable plan of the phase in the [roadmap](../design/roadmap.md#worlds). Design: [planet-runtime.md](../design/planet-runtime.md) and [body-recipes.md](../design/body-recipes.md) (the two principles), [planet-bake.md](../design/planet-bake.md), [climate-and-weather.md](../design/climate-and-weather.md), [water.md](../design/water.md). Research: [index-worlds.md](../research/index-worlds.md). [A] marks proposals and estimates, [calc] computed numbers; none is measured.
+Status: **proposed**, W0a, W0b, W1a, W1b, W1c, W3a, W4a, W4b, W5a and W5b done · The executable plan of the phase in the [roadmap](../design/roadmap.md#worlds). Design: [planet-runtime.md](../design/planet-runtime.md) and [body-recipes.md](../design/body-recipes.md) (the two principles), [planet-bake.md](../design/planet-bake.md), [climate-and-weather.md](../design/climate-and-weather.md), [water.md](../design/water.md). Research: [index-worlds.md](../research/index-worlds.md). [A] marks proposals and estimates, [calc] computed numbers; none is measured.
 
 ## Goal
 
@@ -110,7 +110,7 @@ One slice is one session and one pull request, run by the loop of [nature-founda
 | W4a | Climate: a body's air and sea, temperature, seasons (**done**, [results](worlds-results-climate.md)) | Procedural | 4 | W2b | B | – |
 | W4b | Climate: wind and rain (**done**, [results](worlds-results-rain.md)) | Procedural | 3 | W3a, W4a | B | – |
 | W5a | Drainage: routing and lakes (**done**, [results](worlds-results-drainage.md)) | Procedural | 4 | W2b | B | – |
-| W5b | Erosion of the whole body, coarse | Procedural | 4 | W1c, W2c, W3a, W4b, W5a | B, C | Ref, OK |
+| W5b | Erosion of the whole body, coarse (**done**, [results](worlds-results-erosion.md)) | Procedural | 4 | W1c, W2c, W3a, W4b, W5a | B, C | Ref, OK |
 | W5c | Erosion of a region, fine | Procedural | 4 | W2f, W5b | B, C | OK |
 | W3b | Stamps. Built here or not at all | Procedural | 4 | W3a, W5c | B | Ref |
 | W5d | The River Network | Procedural | 4 | W5c, after W3b if built | B | Ref |

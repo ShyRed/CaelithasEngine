@@ -50,7 +50,7 @@ internal readonly record struct RainParameters(WindInput Wind, double Gravity, d
 /// and on its way to a pole; less where it sinks.
 /// </para>
 /// <para>
-/// <b><c>runoff</c> is worked out for every cell as if it were land,</b> also at sea: erosion moves coasts, and new land needs
+/// <b><c>runoff</c> is worked out for every cell as if it were land,</b> also at sea: fine ground moves coasts a little, and new land needs
 /// its value. Frozen ground gives nothing back, so there all snow is runoff.
 /// </para>
 /// </remarks>
@@ -101,13 +101,23 @@ internal sealed class RainStage : BodyStage<RainParameters>
 
     protected override BodyMap Run(RainParameters parameters, BodyStageInput input, GenContext context)
     {
-        var (rain, runoff) = (new float[input.Grid.Count], new float[input.Grid.Count]);
+        var (rain, runoff) = Over(parameters, input.Before, context);
+        return new BodyMap(input.Grid, [new BodyLayer<float>(Rain, rain), new BodyLayer<float>(Runoff, runoff)]);
+    }
+
+    /// <summary>The year's rain and runoff over some ground.</summary>
+    /// <param name="parameters">The body.</param>
+    /// <param name="map">Its heights and temperatures.</param>
+    /// <param name="context">The run whose threads and memory it uses.</param>
+    internal static (float[] Rain, float[] Runoff) Over(RainParameters parameters, BodyMap map, GenContext context)
+    {
+        var (rain, runoff) = (new float[map.Grid.Count], new float[map.Grid.Count]);
         if (parameters.HasAir && parameters.Mean != 0 && parameters.Factor > 0)
         {
-            new Sky(parameters, input.Before, context).Fill(rain, runoff);
+            new Sky(parameters, map, context).Fill(rain, runoff);
         }
 
-        return new BodyMap(input.Grid, [new BodyLayer<float>(Rain, rain), new BodyLayer<float>(Runoff, runoff)]);
+        return (rain, runoff);
     }
 
     /// <summary>The year's rain of one body in the making.</summary>
