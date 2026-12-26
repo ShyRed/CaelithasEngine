@@ -26,7 +26,6 @@ namespace CaelithasEngine.Procedural.Bodies;
 /// </para>
 /// </remarks>
 [Deterministic]
-[GameplayOutput]
 internal sealed class HeldWaters
 {
     // Metres below the mean for a metre of relief, on ground of Earth's heights.
@@ -505,6 +504,7 @@ internal enum Water
 
 /// <summary>How far a Bake Region's ground may lie off coarse ground, for a body's heights.</summary>
 /// <param name="Scale">Against ground of Earth's heights.</param>
+[Deterministic]
 internal readonly record struct HeightLimits(double Scale)
 {
     /// <summary>Metres up at most, on ground of Earth's heights. With it, as many cells stand far above the coarse map as on
@@ -545,6 +545,7 @@ internal readonly record struct HeightLimits(double Scale)
 
 /// <summary>Coarse ground at the middle of fine cells, with the noise these can hold: what a Bake Region starts from.</summary>
 /// <remarks>Remembers what it was asked for, so it belongs to one thread.</remarks>
+[Deterministic]
 internal sealed class FineGround(MapShape shape, BodyGrid grid)
 {
     private readonly (Noise.Fbm Broad, Noise.Fbm Fine) _noise = shape.Noise(0, RegionHeightStage.Held);
