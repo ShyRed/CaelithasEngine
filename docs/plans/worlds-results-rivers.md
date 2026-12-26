@@ -4,7 +4,7 @@ What W5d of the [Worlds phase](worlds.md) built and measured, part by part. The 
 
 ## First part: large rivers that wind
 
-**The maintainer hasn't said yes to the pictures yet.**
+**The maintainer on two sheets, 2026-12-26:** "Yes, approved".
 
 [W5c](worlds-results-region-erosion.md) laid each large river the cheapest way from coarse cell to coarse cell. On even ground that is a straight line, and rivers ran dead straight for hundreds of kilometres. Now each fine cell costs a river 1 to 3.5 times its way, by a fixed number of its own. **Exact ground changes a little** on every body with large rivers (`region-erosion` version 2).
 
