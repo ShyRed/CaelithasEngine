@@ -41,7 +41,7 @@ Everything is a formula of a direction and the Seed: no step in time and no stat
 
 ## Limits
 
-- **Belts are too steep on small bodies:** they get narrower with the radius but not lower, until W2i derives a body's relief from its gravity.
+- **Belts are too steep on small bodies:** they get narrower with the radius but not lower. A game can lower them with [`Relief`](body-recipes.md#parameters).
 - **One break-up only.** No worn-down old ranges inside continents, no hotspot chains: W3b, if it is built.
 - **Belts are smooth** here; erosion gives them ridges ([planet-drainage.md](planet-drainage.md#erosion)). The inside of a continent stays gentle. A short, fast collision looks like a slab.
 - **Coasts cut by a plate's border** can run straight for some hundred km.

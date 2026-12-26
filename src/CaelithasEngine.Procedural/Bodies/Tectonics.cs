@@ -69,23 +69,16 @@ public readonly record struct Tectonics : IRecipe
         writer.Write(CoastRaggedness);
     }
 
-    internal void Check(string name)
-    {
-        if (Style is not (TectonicStyle.Plates or TectonicStyle.None))
+    internal Tectonics Nearest(string name) => Style is TectonicStyle.Plates or TectonicStyle.None
+        ? this with
         {
-            throw new ArgumentOutOfRangeException(name, Style, "Expected one of the tectonic styles: Plates or None.");
+            Plates = Plates is { } plates ? Math.Clamp(plates, 1, MaxPlates) : null,
+            PlateSpread = BodyRecipe.Within(name, nameof(PlateSpread), PlateSpread, 0, 1),
+            Strength = BodyRecipe.Within(name, nameof(Strength), Strength, 0, 3),
+            Drift = BodyRecipe.Within(name, nameof(Drift), Drift, 0, 1),
+            Scatter = BodyRecipe.Within(name, nameof(Scatter), Scatter, 0, 1),
+            ShelfWidth = BodyRecipe.Within(name, nameof(ShelfWidth), ShelfWidth, 0, 4),
+            CoastRaggedness = BodyRecipe.Within(name, nameof(CoastRaggedness), CoastRaggedness, 0, 2),
         }
-
-        if (Plates is < 1 or > MaxPlates)
-        {
-            throw new ArgumentOutOfRangeException(name, Plates, $"Expected 1 to {MaxPlates} plates, or null for a number from the Seed.");
-        }
-
-        BodyRecipe.CheckRange(name, nameof(PlateSpread), PlateSpread, 1);
-        BodyRecipe.CheckRange(name, nameof(Strength), Strength, 3);
-        BodyRecipe.CheckRange(name, nameof(Drift), Drift ?? 0, 1);
-        BodyRecipe.CheckRange(name, nameof(Scatter), Scatter ?? 0, 1);
-        BodyRecipe.CheckRange(name, nameof(ShelfWidth), ShelfWidth, 4);
-        BodyRecipe.CheckRange(name, nameof(CoastRaggedness), CoastRaggedness, 2);
-    }
+        : throw new ArgumentOutOfRangeException(name, Style, "Expected one of the tectonic styles: Plates or None.");
 }

@@ -122,18 +122,17 @@ public readonly record struct BodyOrbit : IRecipe
         writer.Write(Year);
     }
 
-    internal void Check(string name)
-    {
-        BodyRecipe.CheckRange(name, nameof(Light), Light, 1e9);
-        BodyRecipe.CheckRange(name, nameof(MostLight), MostLight, 1e9);
-        BodyRecipe.CheckRange(name, nameof(LeastLight), LeastLight, 1e9);
-        BodyRecipe.CheckRange(name, nameof(Eccentricity), Eccentricity, KeplerSolver.MaxBoundEccentricity);
-        BodyRecipe.CheckRange(name, nameof(Tilt), Tilt, Math.PI);
-        if (!double.IsFinite(Midsummer) || !(Day > 0 && double.IsFinite(Day)) || !(Year > 0 && double.IsFinite(Year)))
-        {
-            throw new ArgumentOutOfRangeException(name, this, "Expected a day and a year above 0 seconds, and a finite angle for midsummer.");
-        }
-    }
+    internal BodyOrbit Nearest(string name) =>
+        double.IsFinite(Midsummer) && Day > 0 && double.IsFinite(Day) && Year > 0 && double.IsFinite(Year)
+            ? this with
+            {
+                Light = BodyRecipe.Within(name, nameof(Light), Light, 0, 1e9),
+                MostLight = BodyRecipe.Within(name, nameof(MostLight), MostLight, 0, 1e9),
+                LeastLight = BodyRecipe.Within(name, nameof(LeastLight), LeastLight, 0, 1e9),
+                Eccentricity = BodyRecipe.Within(name, nameof(Eccentricity), Eccentricity, 0, KeplerSolver.MaxBoundEccentricity),
+                Tilt = BodyRecipe.Within(name, nameof(Tilt), Tilt, 0, Math.PI),
+            }
+            : throw new ArgumentOutOfRangeException(name, this, "Expected a day and a year above 0 seconds, and a finite angle for midsummer.");
 
     // A star that burnt out gives no light, and has no Habitable Zone to be at the edge of.
     private static double LightAt(in Star star, double distance) =>
