@@ -1,0 +1,237 @@
+using System.Diagnostics.CodeAnalysis;
+using CaelithasEngine.Core.Assets;
+using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Universe.Surfaces;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace CaelithasEngine.Procedural.Bodies;
+
+/// <summary>Makes the exact ground of baked bodies in the background while the game runs, a Bake Region at a time, where
+/// somebody needs it.</summary>
+/// <remarks>
+/// <para>
+/// One for all bodies, as <see cref="BodyBakes"/> is: <see cref="Of(BodyBake)"/> gives a body's ground, and
+/// <see cref="BodyGround.Want"/> says which Nodes are needed. Each region is solved by itself from the coarse map, and
+/// neighbours are mixed where they meet, so the ground has the same bits whatever was visited before (ADR 0032). Solves are
+/// kept in the Asset Cache.
+/// </para>
+/// <para>
+/// A solve goes ahead of the bodies' Bakes, whatever priorities a game gives, and behind the Surface Chunks. It runs on
+/// several of the pool's threads, the first ahead of placements and the others behind. Regions nobody
+/// wants any more are dropped once there are more than a few dozen, the longest unwanted first.
+/// </para>
+/// <para>
+/// Works in any game and on a Dedicated Server. All members belong to one thread, the one that calls
+/// <see cref="Integrate"/>; reading ground (<see cref="IExactGround"/>) is open to every thread.
+/// </para>
+/// </remarks>
+/// <example>
+/// <code>
+/// using var regions = new BodyRegions(game.Generation, game.Assets.Cache, logger);
+/// if (bake.Coarse is not null) { ground = regions.Of(bake); }
+///
+/// ground.Want([new GroundWant(CubeSphere.NodeAt(landingPlace, 10), Priority: 1)]);   // each Tick, as long as it is needed
+/// regions.Integrate();                                                             // once a Frame or Tick
+/// if (ground.TryGround(node, out var surface)) { surface.Build(node, chunk); }
+/// </code>
+/// </example>
+public sealed partial class BodyRegions : IDisposable
+{
+    /// <summary>The version of everything about exact ground that no stage holds: the noise finer than a region's cells, how
+    /// regions are cut and how they are mixed. A server and its clients must have the same.</summary>
+    /// <remarks>Bump it with any change to those: it is in every solve's key, and every saved place depends on it.</remarks>
+    public const int Version = 1;
+
+    // Between a body's Bake and placements: a landing goes before another body's map, whatever priorities a game gives.
+    private const GenerationBand Band = (GenerationBand)180;
+
+    private readonly RegionStage[] _stages;
+    private readonly GenerationScheduler _scheduler;
+    private readonly List<BodyGround> _grounds = [];
+    private bool _disposed;
+
+    /// <summary>Makes ground on <paramref name="pool"/>.</summary>
+    /// <param name="pool">The threads to use, such as <c>game.Generation</c>.</param>
+    /// <param name="cache">Keeps finished solves, such as <c>game.Assets.Cache</c>. Without one they are made again, with the
+    /// same bits, when a region let go is wanted again, and when Nodes nearer to a neighbour are wanted later than the
+    /// rest: give a server one too.</param>
+    /// <param name="logger">Hears of what fails; nobody when null.</param>
+    /// <param name="time">Measures how long ground was unwanted; the system clock when null.</param>
+    public BodyRegions(GenerationPool pool, AssetCache? cache = null, ILogger? logger = null, TimeProvider? time = null)
+        : this(pool, cache, logger, time, DefaultStages())
+    {
+    }
+
+    internal BodyRegions(GenerationPool pool, AssetCache? cache, ILogger? logger, TimeProvider? time, RegionStage[] stages)
+    {
+        ArgumentNullException.ThrowIfNull(pool);
+        _stages = stages;
+        Cache = cache is { IsEnabled: true } ? cache : null;
+        Time = time ?? TimeProvider.System;
+        Logger = logger ??= NullLogger.Instance;
+        _scheduler = new GenerationScheduler(new GenerationOptions { Band = Band, Team = true }, Cache, Time, logger, pool);
+
+        // Reading a solve and mixing take some milliseconds and mustn't queue behind runs of seconds, so they may take the
+        // threads kept for ground. Laying out a body's noise takes some tens and may not.
+        Short = pool.AddLane(GenerationBand.Ground);
+        Layouts = pool.AddLane(GenerationBand.Bodies);
+        Solves = _scheduler.Add(new RegionSolveGenerator(logger), new Sink(), BodyMap.Codec);
+    }
+
+    internal AssetCache? Cache { get; }
+
+    internal TimeProvider Time { get; }
+
+    internal ILogger Logger { get; }
+
+    internal GenerationLane Short { get; }
+
+    internal GenerationLane Layouts { get; }
+
+    internal GeneratorRequests<RegionSolveRecipe, BodyMap> Solves { get; }
+
+    /// <summary>How long ground is still made after somebody last wanted it, so that pacing over a border throws nothing
+    /// away.</summary>
+    internal TimeSpan Linger { get; init; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>Regions a body keeps though nobody wants them.</summary>
+    internal int Kept { get; init; } = 64;
+
+    /// <summary>Every stage of a solve, in order.</summary>
+    internal static RegionStage[] DefaultStages() => [new RegionHeightStage()];
+
+    /// <summary>The exact ground of a body, empty at first: ask for Nodes with <see cref="BodyGround.Want"/>. The same object
+    /// for the same body.</summary>
+    /// <param name="bake">The body; its <see cref="BodyBake.Coarse"/> map must be there.</param>
+    /// <exception cref="ArgumentException">The body has no coarse map yet.</exception>
+    /// <exception cref="ObjectDisposedException">The regions are disposed.</exception>
+    public BodyGround Of(BodyBake bake)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(bake);
+        return bake.Coarse is { } coarse
+            ? Of(bake.Recipe, coarse, bake.Steps[^1].Key)
+            : throw new ArgumentException("This body has no coarse map yet, from which its exact ground is made: wait until BodyBake.Coarse is there.", nameof(bake));
+    }
+
+    internal BodyGround Of(in BodyRecipe recipe, BodyMap coarse, UInt128 key)
+    {
+        foreach (var known in _grounds)
+        {
+            if (known.CoarseKey == key && known.Recipe == recipe)
+            {
+                return known;
+            }
+        }
+
+        var input = new BodyInput(recipe);
+        var ground = new BodyGround(this, recipe, coarse, key, Array.ConvertAll(_stages, stage => stage.For(input)));
+        _grounds.Add(ground);
+        return ground;
+    }
+
+    /// <summary>Takes in what was finished and asks for what comes next. Call it once a Frame or Tick. Allocates nothing when
+    /// nothing changed.</summary>
+    /// <exception cref="ObjectDisposedException">The regions are disposed.</exception>
+    public void Integrate()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        TakeIn(Layouts);
+        TakeIn(Short);
+        _scheduler.Integrate();
+        var now = Time.GetTimestamp();
+        foreach (var ground in _grounds)
+        {
+            ground.Advance(now);
+        }
+    }
+
+    /// <summary>Forgets a body's ground: what is being made for it stops. Ground already given out stays as it is.</summary>
+    /// <returns>Whether it was known.</returns>
+    public bool Forget(BodyGround ground)
+    {
+        ArgumentNullException.ThrowIfNull(ground);
+        if (!_grounds.Remove(ground))
+        {
+            return false;
+        }
+
+        ground.Stop();
+        return true;
+    }
+
+    /// <summary>Stops everything being made and gives the pool's lanes back.</summary>
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        foreach (var ground in _grounds)
+        {
+            ground.Stop();
+        }
+
+        _grounds.Clear();
+        _disposed = true;
+        Short.Dispose();
+        Layouts.Dispose();
+        _scheduler.Dispose();
+    }
+
+    private static void TakeIn(GenerationLane lane)
+    {
+        while (lane.TryTakeFinished(out var request, out var work))
+        {
+            lane.Release(request);
+            ((ShortWork)work).Land();
+        }
+    }
+
+    [LoggerMessage(1, LogLevel.Error, "A body's coarse map can't give exact ground: none of the body's ground will be made")]
+    internal static partial void LogLayoutFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(2, LogLevel.Error, "Bake Region {Region} can't be mixed from its solves: it gets no more ground")]
+    internal static partial void LogMixFailed(ILogger logger, Exception exception, int region);
+
+    private sealed class Sink : IGenerationSink<RegionSolveRecipe, BodyMap>
+    {
+        public void Integrate(UInt128 key, in RegionSolveRecipe recipe, BodyMap output) => recipe.Ground.Land(recipe.Region, output);
+    }
+}
+
+/// <summary>Some milliseconds of work on a Generation thread, then back on the owner's.</summary>
+internal abstract class ShortWork : IStreamingWork
+{
+    public StreamingRequest Request { get; set; }
+
+    public Exception? Failure { get; private set; }
+
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "An exception escaping a Generation thread ends the process; Land decides what it means.")]
+    public void Read()
+    {
+        try
+        {
+            Work();
+        }
+        catch (Exception e)
+        {
+            Failure = e;
+        }
+    }
+
+    public void Decode()
+    {
+    }
+
+    public void Cancelled()
+    {
+    }
+
+    /// <summary>On the owner thread, once it is done.</summary>
+    public abstract void Land();
+
+    protected abstract void Work();
+}

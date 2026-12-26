@@ -156,3 +156,21 @@ About a third more near the ground: one Level Error holds for the whole body, an
 
 - The change from shape to coarse map during play is W2e's and W2f's. The option shows one of the two.
 - The GPU's cost on the laptop ([what it owes](worlds-order.md#the-laptop)).
+
+## W2d. Fine ground, region by region
+
+**Built, first part:** a region's exact ground, headless ([exact-ground.md](../design/exact-ground.md)). `BodyRegions` makes it on the pool, `BodyGround` gives it out, and `IExactGround` in Universe is what others will ask. There is one way to read a region, fresh or from the cache ([#393](https://github.com/ShyRed/CaelithasEngine/issues/393)). The second part asks for it ahead of a player and reports Placed.
+
+**The same ground in every order.** Seven regions around a cube corner, visited in four orders, one by one and all at once, on one thread and on four: one golden hash. The solves differ on purpose there, so a wrong mixture would show. Every point, height and normal that two regions share is equal to the bit, over cube edges and corners too.
+
+**Level Error,** from the coarse map alone, against 200 points on each of 600 drawn Nodes a body, in one longer run of the test, which draws 100. It holds everywhere. On small bodies the bound on the fine map is loose, which costs Nodes:
+
+| Radius | Largest error found, of the Level Error | Nodes at 1.7 m, against coarse ground |
+| --- | --- | --- |
+| 6,371 km | 22% | 1.0 times |
+| 200 km | 15% | 1.3 times |
+| 20 km | 2% | 1.7 times |
+
+**Not timed:** the stand-in for erosion is too light for its time to decide anything. A landing's time is W5c's to measure.
+
+**Left:** nothing draws exact ground yet (W2e).

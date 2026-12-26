@@ -22,6 +22,7 @@ public sealed class OutputSplitTests
         "CaelithasEngine.Procedural.Bodies.BodyLayer",
         "CaelithasEngine.Procedural.Bodies.BodyLayer`1",
         "CaelithasEngine.Procedural.Bodies.BodyMap",
+        "CaelithasEngine.Procedural.Bodies.FineSurface",
         "CaelithasEngine.Procedural.Climate.BodyClimate",
         "CaelithasEngine.Procedural.Climate.BodyReport",
         "CaelithasEngine.Procedural.Terrain.TerrainSurface",

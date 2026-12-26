@@ -40,14 +40,14 @@ internal sealed class BakedRegion
     /// <summary>The region's number.</summary>
     public int Region { get; }
 
-    /// <summary>The ground of a Node in this region, if every solve that shares in it was there.</summary>
-    /// <param name="node">A Node of the region.</param>
-    /// <param name="ground">Exact ground for this Node and its border samples. Ask again for another Node.</param>
-    /// <returns>False while a solve is missing, and for a Node outside the region or larger than one.</returns>
+    /// <summary>All of its ground, final or not: only read where <see cref="IsFinal"/>.</summary>
+    public BodyField Field => _field;
+
+    /// <summary>Whether every solve that shares in a Node was there. False for a Node outside the region or larger than
+    /// one.</summary>
     [HotPath]
-    public bool TryGround(NodeId node, [NotNullWhen(true)] out BodyField? ground)
+    public bool IsFinal(NodeId node)
     {
-        ground = null;
         if (_regions.RegionOf(node) != Region)
         {
             return false;
@@ -63,8 +63,18 @@ internal sealed class BakedRegion
             }
         }
 
-        ground = _field;
         return true;
+    }
+
+    /// <summary>The ground of a Node in this region, if every solve that shares in it was there.</summary>
+    /// <param name="node">A Node of the region.</param>
+    /// <param name="ground">Exact ground for this Node and its border samples. Ask again for another Node.</param>
+    /// <returns>False while a solve is missing, and for a Node outside the region or larger than one.</returns>
+    [HotPath]
+    public bool TryGround(NodeId node, [NotNullWhen(true)] out BodyField? ground)
+    {
+        ground = IsFinal(node) ? _field : null;
+        return ground is not null;
     }
 
     /// <summary>The whole region with its finished rows, for the Asset Cache, if no solve was missing.</summary>

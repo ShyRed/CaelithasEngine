@@ -1,6 +1,6 @@
 # Bodies generated while the game runs
 
-Status: principle **decided** by the maintainer (2026-12-23); its tiers are **decided** too ([ADR 0032](../adr/0032-fine-ground-is-made-region-by-region.md), 2026-12-24); the rest of the design below is proposed, and only the Body Map's grids and the running of stages are built ([plan](../plans/worlds.md)) · Packages: `CaelithasEngine.Core` (Generation pool, Asset Cache), `CaelithasEngine.Procedural` (the Bake), `CaelithasEngine.Universe` (seams) · Extends [planet-bake.md](planet-bake.md)
+Status: principle **decided** by the maintainer (2026-12-23); its tiers are **decided** too ([ADR 0032](../adr/0032-fine-ground-is-made-region-by-region.md), 2026-12-24); the rest of the design below is proposed, and only the Body Map's grids, the running of stages and [exact ground by regions](exact-ground.md) are built ([plan](../plans/worlds.md)) · Packages: `CaelithasEngine.Core` (Generation pool, Asset Cache), `CaelithasEngine.Procedural` (the Bake), `CaelithasEngine.Universe` (seams) · Extends [planet-bake.md](planet-bake.md)
 
 ## The principle
 
@@ -80,7 +80,7 @@ Coarse ground is for looking at. Nobody stands on it, collides with it or saves 
 
 Proposed, not tried; W2e builds and judges it ([#388](https://github.com/ShyRed/CaelithasEngine/issues/388)).
 
-- **A place is ready only when every solve that shares in it is done** (`BakedRegion`: it gives out a Node's ground only then).
+- **A place is ready only when every solve that shares in it is done** ([built](exact-ground.md)).
 - **While a neighbour is missing, the rim fades:** the outer 16 rows, about 160 km, are drawn from the region's own solve, going over to the coarse heights at the edge. So neither side has a step. That solve must be read itself: `BakedRegion` gives NaN where ground isn't final.
 - **Nobody stands, builds or saves in a fading rim,** because its ground still changes, and saved places must never move.
 - **So a neighbour is asked for early:** when a player is within 320 km of its edge, 160 km before the rim. That is over an hour in a glider at 40 m/s, and 22 s from low orbit [calc]. If the neighbour is late all the same, the player waits at the rim as at any ground that isn't Placed.
@@ -95,7 +95,7 @@ Estimates [calc], from about 20 bytes a cell and 122 bytes a river segment ([ero
 | 200 bodies | 100 MB | Up to 3 GB | – | – | Far too much: never held |
 
 - **Memory.** A budget for all bodies together, 256 MB on a client and 1 GB on a Dedicated Server [A]. At 27 MB each that is about 37 players each alone on a body [calc]; players near each other share. W2g tests both cases, and M5 decides for its hundreds of players. Regions far from every player go first, then the coarse maps of bodies nobody is near. The shape stays.
-- **Cache.** The Asset Cache has 2 GiB for everything ([assets.md](assets.md)) and evicts by last use. Bodies get a share of it, 512 MB [A], so that a tour of many bodies cannot push out materials and shaders. Each stage and region is an entry of its own. Anything evicted is generated again, with the same bits.
+- **Cache.** The Asset Cache has 2 GiB for everything ([assets.md](assets.md)) and evicts by last use. Bodies get a share of it, 512 MB [A], so that a tour of many bodies cannot push out materials and shaders. Each stage of a body and each region's solve is an entry of its own. Anything evicted is generated again, with the same bits.
 - **Several requests.** Ordered by need: the region under a player or landing place, the next regions along the way, the coarse map of the target, shapes, then guesses. A Bake never holds all the pool's threads. A request nobody needs any more is cancelled at its next pause point, and what is finished stays in the cache.
 - **Server and clients.** Only the Recipe and the Generator Version cross the network, and the Session already pins the Version ([networking.md](networking.md)). A Dedicated Server bakes the coarse map of each body with a player on it and the regions around each player, about 27 MB for one player on one body. It draws nothing, so it needs no Visual Output, and the shape tier only if the coarse map starts from it. A client bakes what it sees and where it stands. Whoever is later waits: an entity on ground the Authority has not finished stays pending, as [physics.md](physics.md) plans for collision.
 

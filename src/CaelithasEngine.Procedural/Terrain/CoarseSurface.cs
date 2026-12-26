@@ -39,6 +39,7 @@ public sealed class CoarseSurface : ISurface
 {
     private readonly MapGround _ground;
     private readonly LiquidSample _sea;
+    private readonly double[] _errors;
 
     /// <summary>The ground of one of a body's maps.</summary>
     /// <param name="recipe">What the map was made from, such as <see cref="BodyBake.Recipe"/>.</param>
@@ -49,7 +50,10 @@ public sealed class CoarseSurface : ISurface
     public CoarseSurface(in BodyRecipe recipe, BodyMap map)
     {
         recipe.ThrowIfOutOfRange(nameof(recipe));
-        _ground = new MapGround(recipe, map);
+        var shape = new MapShape(recipe, map);
+        _ground = new MapGround(shape, shape.Map, held: 0);
+        _errors = shape.LevelErrors(held: 0);
+        Relief = shape.Relief;
         _sea = BodyNature.Of(recipe).OceanShare is 0 ? LiquidSample.None : new LiquidSample(LiquidKind.Water, 0);
         Radius = recipe.Radius;
     }
@@ -58,7 +62,7 @@ public sealed class CoarseSurface : ISurface
     public double Radius { get; }
 
     /// <summary>Bounds on every height of the body.</summary>
-    public HeightRange Relief => _ground.Relief;
+    public HeightRange Relief { get; }
 
     /// <inheritdoc/>
     /// <remarks>Always true.</remarks>
@@ -69,7 +73,11 @@ public sealed class CoarseSurface : ISurface
 
     /// <inheritdoc/>
     /// <remarks>From the map's steepest place and its noise there, the same for every Node of a level.</remarks>
-    public double LevelError(int level) => _ground.LevelError(level);
+    public double LevelError(int level)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)level, (uint)NodeId.MaxLevel, nameof(level));
+        return _errors[level];
+    }
 
     /// <inheritdoc/>
     public SurfaceEstimate Estimate(NodeId node) => RockyGround.Estimate(_ground, node, _sea.Level);
