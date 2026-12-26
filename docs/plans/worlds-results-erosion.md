@@ -2,7 +2,7 @@
 
 What W5b of the [Worlds phase](worlds.md) built and measured. The design is in [planet-drainage.md](../design/planet-drainage.md#erosion), the brief in [worlds-sessions-bake.md](worlds-sessions-bake.md#w5b-erosion-of-the-whole-body-coarse).
 
-**The maintainer's yes on the look is not recorded here yet.**
+**The maintainer on the maps and pictures, 2026-12-26:** "Erosion looks fine."
 
 ## Against the brief
 
@@ -12,7 +12,7 @@ What W5b of the [Worlds phase](worlds.md) built and measured. The design is in [
 | Slope falls with the water by the exponent the model predicts | −0.5 within 0.05, on settled rivers with an even push (test) |
 | Few hollows left, lakes and not noise | 160 to 310 a body on 1.1 to 3.8% of the land; before 710 to 890 on 8 to 13%. Earth's lakes cover about 2% [A] |
 | Slopes and the relief of belts meet the targets with Earth's settings | The middle of twelve Seeds meets each. Two Seeds with few belts have too gentle a mean slope, one keeps a peak of 7.6 km that the plates gave it |
-| The maintainer approves maps and `orbit` | Open |
+| The maintainer approves maps and `orbit` | Yes, on 2026-12-26 |
 
 **Two of the brief's sentences changed.** Rain that doubles makes valleys lower, but not always deeper against their ridges, as those wear too. And it holds where the crust doesn't rise: a dry valley in wet land rises with the land. The test says so. Hardness isn't taken from the plates, as their borders would show.
 
