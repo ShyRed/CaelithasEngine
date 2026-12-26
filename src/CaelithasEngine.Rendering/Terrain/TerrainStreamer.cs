@@ -29,8 +29,9 @@ internal readonly record struct TerrainNode(NodeId Node, int Slot, NodeEdges Coa
 
 // A resident Node's liquid: what it is, null for a dry Node, and its level; whether it covers all the Node's ground;
 // whether so few triangles draw it that no pixel shows (TerrainDraw.DrownedStep); the sphere it is culled by; and how high
-// it reaches at most, and how far its flat triangles may sink under that, in metres.
-internal readonly record struct SlotLiquid(LiquidKind? Kind, double Level, bool Drowned, bool Coarse, NodeBounds Bounds, double Highest, double Sag);
+// it reaches at most, and how far its flat triangles may sink under that, in metres; and whether any is left once the
+// step its Node was built for has ended.
+internal readonly record struct SlotLiquid(LiquidKind? Kind, double Level, bool Drowned, bool Coarse, NodeBounds Bounds, double Highest, double Sag, bool WetAfter = true);
 
 // Streams one terrain Surface's Chunks into the Tile Pool by screen-space error, on the owner (main) thread
 // (docs/design/terrain-streaming.md).
@@ -245,6 +246,10 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
             {
                 _slotBounds[slot] = _slotAfter[slot];
                 _slotChanges[slot]++;
+                if (_slotLiquid.Length > 0 && !_slotLiquid[slot].WetAfter)
+                {
+                    _slotLiquid[slot] = default;
+                }
             }
             else if (was == SlotStep.Old && !(_slotNode[slot].Level == 0 && _scheduler.HasFailed(_slotNode[slot])))
             {
@@ -586,7 +591,8 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         _slotNode[slot] = node;
         (_slotUsed[slot], _slotHeld[slot]) = (used, held);
         var spacing = DetailView.Spacing(_surface.Radius, node.Level);
-        var isStep = _step is not null && chunk.IsStep;
+        // One still building when the last step ended, and the same in this one, holds that step's change: it is over.
+        var isStep = _step is { } step && chunk.IsStep && step.Differs(node);
         _slotStep[slot] = isStep ? SlotStep.New : SlotStep.Same;
         _slotBounds[slot] = BoundsOf(chunk, spacing, before: isStep);
         if (isStep)
@@ -601,7 +607,8 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
 
         if (_slotLiquid.Length > 0)
         {
-            _slotLiquid[slot] = LiquidOf(chunk, spacing);
+            var liquid = LiquidOf(chunk, spacing);
+            _slotLiquid[slot] = isStep || liquid.WetAfter ? liquid : default;
         }
 
         _uploads.Write(slot, chunk);
@@ -662,7 +669,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         var sag = span * span / (8 * _surface.Radius);
         var coarse = chunk.Drowned && sag <= _surface.LevelError(chunk.Node.Level);
         var highest = _surface.LiquidBounds(chunk.Node).Max;
-        return new SlotLiquid(kind, chunk.LiquidLevel, chunk.Drowned, coarse, LiquidBoundsOf(chunk, spacing), highest, sag);
+        return new SlotLiquid(kind, chunk.LiquidLevel, chunk.Drowned, coarse, LiquidBoundsOf(chunk, spacing, out var wetAfter), highest, sag, wetAfter);
     }
 
     // Only around what can show: the liquid goes on under dry land, and a sphere around that too stands inside the hills,
@@ -670,19 +677,24 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     // its triangle's others lie one further and take theirs from one more, so liquid shows within three samples of a wet
     // one. Kept by blocks of 8 x 8 quads, one bit each. At every second row and column (TerrainGrid) a triangle and all the
     // samples it takes lie in one cell of 4 x 4 quads, which a block holds whole, with any wet sample of it.
-    internal static NodeBounds LiquidBoundsOf(SurfaceChunk chunk, double skirt)
+    // Of a Node built for a step, around what shows before it or after; wetAfter: whether any does after.
+    internal static NodeBounds LiquidBoundsOf(SurfaceChunk chunk, double skirt, out bool wetAfter)
     {
         const int Block = 8;
         const int Blocks = SurfaceChunk.Quads / Block;
         const int Near = 3;
         var points = chunk.Points;
         var depths = chunk.LiquidDepths;
+        var higher = chunk.Higher;
         var shown = 0UL;
+        wetAfter = false;
         for (var j = 0; j < SurfaceChunk.Samples; j++)
         {
             for (var i = 0; i < SurfaceChunk.Samples; i++)
             {
-                if (depths[SurfaceChunk.IndexOf(i, j)] >= 0)
+                var sample = SurfaceChunk.IndexOf(i, j);
+                wetAfter |= depths[sample] >= 0;
+                if (depths[sample] + (higher.IsEmpty ? 0 : Math.Max(higher[sample], 0)) >= 0)
                 {
                     for (var y = Math.Max((j - Near - 1) >> 3, 0); y <= Math.Min((j + Near) >> 3, Blocks - 1); y++)
                     {

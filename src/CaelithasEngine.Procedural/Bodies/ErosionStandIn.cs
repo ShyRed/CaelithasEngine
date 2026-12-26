@@ -21,9 +21,10 @@ internal readonly record struct ErosionStandInParameters(Seed Seed, double Radiu
 /// <para>
 /// The sizes are near those the spike W0b measured between a region's erosion and coarse ground
 /// (<c>docs/plans/worlds-results-regions.md</c>): there 16 to 39 m in the middle of all places and 204 to 431 m for 95% of
-/// them, here 14 to 21 m and 318 to 501 m on land (two bodies, 23 regions each), both with a tail of kilometres, cut off here at 2.5. More where
-/// the ground is steep, down to single cells, a little differently in each region's solve, as neighbours' erosion is; the sea
-/// floor stays, and coasts move.
+/// them, here 14 to 21 m and 318 to 501 m on land (two bodies, 23 regions each), both with a tail of kilometres, cut off
+/// here at 2.5. More where the ground is steep, down to single cells, a little differently in each region's solve, as
+/// neighbours' erosion is. Water wears land down to the sea and no farther, so land stays land, the sea floor stays, and with
+/// them the coast.
 /// </para>
 /// <para>
 /// Only <see cref="BodyRegions.HasErosionStandIn"/> turns it on. Its entries in the Asset Cache have a name of their own.
@@ -66,7 +67,7 @@ internal sealed class ErosionStandIn : RegionStage<ErosionStandInParameters>
             for (var cell = from; cell < to; cell++)
             {
                 height[cell] = before[cell];
-                if (grid.BodyCell(cell) < 0 || before[cell] <= -200)
+                if (grid.BodyCell(cell) < 0 || before[cell] <= 0)
                 {
                     continue;
                 }
@@ -96,9 +97,9 @@ internal sealed class ErosionStandIn : RegionStage<ErosionStandInParameters>
                 }
 
                 var neighbour = GradientNoise.Sample(own, direction * 80);
-                var land = Math.Clamp((before[cell] + 200) / 300, 0, 1);
+                var land = Math.Min(before[cell] / 200, 1);
                 var change = (high - low) * land * land * (3 - (2 * land)) * ((1.7 * sum / Math.Sqrt(weights)) + (0.3 * neighbour));
-                height[cell] = (float)(before[cell] + Math.Clamp(change, -0.999 * most, 0.999 * most));
+                height[cell] = (float)(before[cell] + Math.Clamp(change, Math.Max(-0.999 * most, -0.9 * before[cell]), 0.999 * most));
             }
         });
         return new BodyMap(grid, [new BodyLayer<float>(HeightStage.Layer, height)]);

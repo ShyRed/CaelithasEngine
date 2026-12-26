@@ -140,6 +140,11 @@ public sealed partial class SurfaceChunkScheduler : IDisposable
     {
         ArgumentNullException.ThrowIfNull(surface);
         (_surface, _step) = (surface, step);
+        if (step is not null)
+        {
+            // Other ground: what failed may be built now.
+            _failed.Clear();
+        }
     }
 
     /// <summary>Nodes requested and not yet integrated or cancelled.</summary>

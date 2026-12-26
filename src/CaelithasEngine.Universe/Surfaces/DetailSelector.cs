@@ -326,11 +326,14 @@ public sealed class DetailSelector
         private ISurface? _surface;
         private uint _epoch;
 
-        // A step ahead: its spheres have an epoch of their own, which becomes this one's when the Surface after it is
-        // selected from. Then what it doesn't change is taken over from the epoch before.
-        private IGroundStep? _step;
-        private uint _stepEpoch;
-        private uint _epochBefore;
+        // The step ahead: spheres of the Surface after it have an epoch of their own, which becomes this one's when that
+        // Surface is selected from.
+        private IGroundStep? _ahead;
+        private uint _aheadEpoch;
+
+        // The step behind: what it didn't change is taken over from the epoch before it as it is asked for.
+        private IGroundStep? _behind;
+        private uint _behindEpoch;
         private uint _lastEpoch;
         private uint _selection;
 
@@ -351,14 +354,11 @@ public sealed class DetailSelector
             GroundOnly = groundOnly;
             if (!ReferenceEquals(surface, _surface))
             {
-                var isStep = _step is not null && ReferenceEquals(surface, _step.After) && ReferenceEquals(_surface, _step.Before);
-                _epochBefore = isStep ? _epoch : 0;
-                _epoch = isStep ? _stepEpoch : NextEpoch();
-                _surface = surface;
-                _stepEpoch = 0;
-                if (!isStep)
+                if (!TryPassStep(surface))
                 {
-                    _step = null;
+                    (_ahead, _behind, _aheadEpoch, _behindEpoch) = (null, null, 0, 0);
+                    _epoch = NextEpoch();
+                    _surface = surface;
                 }
             }
 
@@ -366,20 +366,36 @@ public sealed class DetailSelector
         }
 
         /// <summary>The Surface after the step ahead, null without one.</summary>
-        public ISurface? Expected => _stepEpoch != 0 ? _step!.After : null;
+        public ISurface? Expected => _ahead?.After;
 
-        /// <summary>Takes the spheres of a step's Surface after it from now on.</summary>
+        /// <summary>Keeps spheres of the Surface after a step from now on, beside those of the one before.</summary>
         public void Expect(IGroundStep step)
         {
-            _stepEpoch = NextEpoch();
-            (_step, _epochBefore) = (step, 0);
+            // The last step may have ended without a selection since.
+            TryPassStep(step.Before);
+            _aheadEpoch = NextEpoch();
+            _ahead = step;
+        }
+
+        // Goes over to the Surface after the step ahead, if this is it.
+        private bool TryPassStep(ISurface surface)
+        {
+            if (_ahead is null || !ReferenceEquals(surface, _ahead.After) || !ReferenceEquals(_surface, _ahead.Before))
+            {
+                return false;
+            }
+
+            (_behind, _behindEpoch) = (_ahead, _epoch);
+            (_epoch, _surface) = (_aheadEpoch, surface);
+            (_ahead, _aheadEpoch) = (null, 0);
+            return true;
         }
 
         /// <summary><see cref="Find(NodeId, out bool)"/> among the spheres of the Surface after the step ahead.</summary>
-        public ref Entry FindExpected(NodeId node, out bool found) => ref Find(node, _stepEpoch, out found);
+        public ref Entry FindExpected(NodeId node, out bool found) => ref Claim(node, _aheadEpoch, out found);
 
         /// <summary><see cref="Keep"/> for an entry of <see cref="FindExpected"/>.</summary>
-        public void KeepExpected(ref Entry entry) => entry.Epoch = _stepEpoch;
+        public void KeepExpected(ref Entry entry) => entry.Epoch = _aheadEpoch;
 
         // Epoch 0 marks entries never kept. When the count wraps, entries of old epochs are cleared.
         private uint NextEpoch()
@@ -387,7 +403,7 @@ public sealed class DetailSelector
             if (++_lastEpoch == 0)
             {
                 Array.Clear(_entries);
-                (_epoch, _stepEpoch, _lastEpoch) = (0, 0, 1);
+                (_epoch, _aheadEpoch, _behindEpoch, _lastEpoch) = (0, 0, 0, 1);
             }
 
             return _lastEpoch;
@@ -396,26 +412,44 @@ public sealed class DetailSelector
         /// <summary>The Node's entry: its sphere if <paramref name="found"/>, otherwise a slot to write it into.</summary>
         public ref Entry Find(NodeId node, out bool found)
         {
-            ref var entry = ref Find(node, _epoch, out found);
-            if (!found && _epochBefore != 0 && !_step!.Differs(node))
+            if (_behindEpoch != 0)
             {
-                // Of the Surface before the step, which is the same here. The slot found for it is another one, so both last.
-                ref var before = ref Find(node, _epochBefore, out found);
-                if (found)
+                // Looked for first, as claiming a slot could take the very entry.
+                var set = SetOf(node);
+                for (var way = set; way < set + Ways; way++)
                 {
-                    before.Epoch = _epoch;
-                    return ref before;
+                    ref var entry = ref _entries[way];
+                    if (entry.Holds(node, _epoch, GroundOnly))
+                    {
+                        break;
+                    }
+
+                    if (entry.Holds(node, _behindEpoch, GroundOnly))
+                    {
+                        if (!_behind!.Differs(node))
+                        {
+                            entry.Epoch = _epoch;
+                        }
+
+                        break;
+                    }
                 }
             }
 
-            return ref entry;
+            return ref Claim(node, _epoch, out found);
         }
 
-        private ref Entry Find(NodeId node, uint epoch, out bool found)
+        private int SetOf(NodeId node)
         {
             var hash = ((ulong)(uint)node.X * 0x9E3779B97F4A7C15UL) ^ ((ulong)(uint)node.Y * 0xC2B2AE3D27D4EB4FUL)
                 ^ ((ulong)((node.Face << 5) | node.Level) * 0x165667B19E3779F9UL);
-            var set = (int)((hash >> 32) & (uint)_mask) * Ways;
+            return (int)((hash >> 32) & (uint)_mask) * Ways;
+        }
+
+        // The Node's entry of an epoch, or one that may go for it.
+        private ref Entry Claim(NodeId node, uint epoch, out bool found)
+        {
+            var set = SetOf(node);
             var victim = set;
             for (var way = set; way < set + Ways; way++)
             {
@@ -445,7 +479,7 @@ public sealed class DetailSelector
             return ref slot;
         }
 
-        private bool IsLive(in Entry entry) => entry.Epoch != 0 && (entry.Epoch == _epoch || entry.Epoch == _stepEpoch);
+        private bool IsLive(in Entry entry) => entry.Epoch != 0 && (entry.Epoch == _epoch || entry.Epoch == _aheadEpoch || entry.Epoch == _behindEpoch);
 
         /// <summary>Marks an entry <see cref="Find(NodeId, out bool)"/> did not find as written.</summary>
         public void Keep(ref Entry entry) => entry.Epoch = _epoch;

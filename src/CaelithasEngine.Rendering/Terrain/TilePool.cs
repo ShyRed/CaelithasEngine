@@ -163,7 +163,7 @@ internal sealed unsafe class TilePool : ITileUploads, IDisposable
         MemoryMarshal.AsBytes(_pendingHigh.AsSpan(0, _pendingCount * Samples)).CopyTo(new Span<byte>(staging.Mapped, _pendingCount * HighBytes));
         MemoryMarshal.AsBytes(_pendingLow.AsSpan(0, _pendingCount * Samples)).CopyTo(new Span<byte>(staging.Mapped + lows, _pendingCount * LowBytes));
         var changes = _pendingSlots.Length * SlotBytes;
-        if (_canChange)
+        if (_pendingStep.AsSpan(0, _pendingCount).Contains(true))
         {
             MemoryMarshal.AsBytes(_pendingChanges.AsSpan(0, _pendingCount * Samples)).CopyTo(new Span<byte>(staging.Mapped + changes, _pendingCount * ChangeBytes));
         }

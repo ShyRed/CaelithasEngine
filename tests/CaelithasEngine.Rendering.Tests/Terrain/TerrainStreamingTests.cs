@@ -415,7 +415,8 @@ public sealed class TerrainStreamingTests
     // what it sees. Standing on one spot and turning round, the ground in view is as fine as it is without the view's rule.
     // Ground that changes while somebody walks and turns: at every Frame all that is drawn is the ground before the step, or
     // all of it the ground after, never some of each, and the step ends although new Nodes come into use all the time. So do
-    // two steps in a row, where the second leaves the first one's hill alone. With a pool that has no room to spare too.
+    // two steps in a row, where the second leaves the first one's hill alone and starts the Frame after the first ends, while
+    // Nodes of the first are still being built. With a pool that has no room to spare too.
     [Theory]
     [InlineData(2048)]
     [InlineData(150)]
@@ -429,7 +430,13 @@ public sealed class TerrainStreamingTests
         using var first = new RaisedStep(ground, place, 0.02, 120);
         using var second = new RaisedStep(first.After, Normalize(place + new double3(0.03, 0, 0)), 0.02, -80);
         var frame = 0;
-        Eventually.Until(() => { Frame(ground); return streamer.Stats is { Requested: 0, Integrated: 0, Drawn: > 6 }; }, "streaming to settle");
+        TerrainNode[] last = [];
+        // The first step finds Nodes under way, or a small pool settled.
+        Eventually.Until(() => { Frame(ground); return streamer.Stats is { Drawn: > 30, Requested: > 8 } || (slots < 200 && streamer.Stats is { Requested: 0, Drawn: > 6 }); }, "ground to be drawn");
+        // One new Node that only the first step changes is built when the second is under way.
+        var there = uploads.Slots.Values.ToHashSet();
+        var held = 0;
+        first.Holds = node => !there.Contains(node) && !second.Differs(node) && Interlocked.Exchange(ref held, 1) == 0;
         foreach (var step in (RaisedStep[])[first, second])
         {
             step.Gate.Reset();
@@ -438,6 +445,10 @@ public sealed class TerrainStreamingTests
             {
                 Assert.True(streamer.IsChanging);
                 Frame(step.Before);
+                if (n == 5 && step == second)
+                {
+                    first.HeldGate.Set();
+                }
             }
 
             // Nothing is asked for that could keep the ground in view from being built.
@@ -452,12 +463,13 @@ public sealed class TerrainStreamingTests
                     return !streamer.IsChanging;
                 },
                 "the step to end");
-            for (var n = 0; n < 40; n++)
-            {
-                Frame(step.After);
-            }
-
             Assert.Same(step.After, streamer.Surface);
+            Assert.True(held == 1 || slots < 200, "No new Node came into use during the first step.");
+        }
+
+        for (var n = 0; n < 40; n++)
+        {
+            Frame(second.After);
         }
 
         TestContext.Current.TestOutputHelper?.WriteLine($"{frame} Frames, {streamer.Stats}");
@@ -466,10 +478,17 @@ public sealed class TerrainStreamingTests
         void Frame(ISurface before, ISurface? after = null)
         {
             frame++;
-            var eye = Eye(Normalize(place + new double3(0, 0, frame * 1e-5)), altitude: 300, pitch: -0.3, turned: frame * 0.02);
+            var eye = Eye(Normalize(place + new double3(0, 0, frame * 1e-5)), altitude: 300, pitch: -0.3, turned: frame * 0.004);
             streamer.BeginFrame();
             var drawn = streamer.Select(eye).ToArray();
             var expected = streamer.IsChanging ? before : after ?? before;
+            if (after is not null && !streamer.IsChanging)
+            {
+                // Nothing that was in use went when the step ended.
+                Assert.All(last, node => Assert.True(streamer.IsResident(node.Node, out _), $"{node.Node} went with the step"));
+            }
+
+            last = drawn;
             foreach (var node in drawn)
             {
                 Assert.Equal(node.Node, uploads.Slots[node.Slot]);
@@ -477,9 +496,158 @@ public sealed class TerrainStreamingTests
                 var middle = CubeSphere.LatticeDirection(node.Node, 1, 1, 2);
                 Assert.Equal(Radius + expected.Sample(middle).Height, distance - (node.IsStep ? higher : 0), 0.01);
                 Assert.Equal(0, node.Bounds.DistanceTo(middle * (Radius + expected.Sample(middle).Height)));
+                if (!streamer.IsChanging)
+                {
+                    Assert.Equal(uploads.Bounds[node.Node], node.Bounds);
+                }
             }
 
             streamer.EndFrame();
+        }
+    }
+
+    // Builds that end at the worst moment. One of the old ground, under way when the step begins: it never gets in. The last
+    // Node in use to be built again: the step waits for it. One of a new Node, still under way when the step has ended and the
+    // next has begun, which leaves it alone: it shows the ground after the first step, as its neighbours do.
+    [Fact]
+    public void Ground_built_for_another_moment_of_a_step_is_never_drawn()
+    {
+        var uploads = new RecordingUploads();
+        using var ground = new PermitSurface(Surface());
+        using var pool = Pool();
+        using var streamer = new TerrainStreamer(ground, new TerrainOptions { PixelError = 4, CanChange = true }, uploads, pool, new FakeTimeProvider());
+        var place = Normalize(new double3(0.3, 0.8, 0.5));
+        TerrainNode[] drawn = [];
+        var moved = 0;
+        Settle();
+
+        // Always in use: the face; and the finest Node under the eye once it has moved on twice.
+        var last = CubeSphere.NodeAt(place, 0);
+        var late = CubeSphere.NodeAt(At(2), drawn.Max(node => node.Node.Level));
+
+        // Moved on: what comes into view waits, built from the old ground, as the step begins.
+        ground.Gated = true;
+        moved = 1;
+        Eventually.Until(() => { Frame(ground); return !ground.Order.IsEmpty; }, "new Nodes to be built");
+        using var first = new RaisedStep(ground, place, 0.02, 120) { Holds = node => node == last };
+        using var second = new RaisedStep(first.After, Normalize(place + new double3(0.3, 0, 0)), 0.02, 120) { Holds = node => node == last };
+        streamer.ChangeTo(first);
+        ground.Gated = false;
+        for (var n = 0; n < 64; n++)
+        {
+            ground.Permit();
+        }
+
+        // All but one are built again; then for a while nothing happens.
+        var quiet = 0;
+        var built = 0;
+        Eventually.Until(
+            () =>
+            {
+                Frame(ground);
+                (quiet, built) = (streamer.BuiltAgain == built && streamer.Stats is { Requested: 1, Integrated: 0 } ? quiet + 1 : 0, streamer.BuiltAgain);
+                return quiet == 20;
+            },
+            "all but one Node to be built again");
+        Assert.True(streamer.IsChanging);
+
+        // Moved on again: a new Node is under way when the last one comes, and the step ends without it.
+        using var isUnderWay = new ManualResetEventSlim();
+        first.Holds = node =>
+        {
+            if (node == late)
+            {
+                isUnderWay.Set();
+                first.LateGate.Wait();
+            }
+
+            return false;
+        };
+        moved = 2;
+        Eventually.Until(() => { Frame(ground); return isUnderWay.IsSet; }, "the new Node to be under way");
+        first.HeldGate.Set();
+        Eventually.Until(() => { Frame(ground, first.After); return !streamer.IsChanging; }, "the first step to end");
+        Assert.False(streamer.IsResident(late, out _));
+        Assert.True(first.Differs(late) && !second.Differs(late));
+        streamer.ChangeTo(second);
+        Frame(first.After);
+        first.LateGate.Set();
+        Eventually.Until(() => { Frame(first.After); return drawn.Any(node => node.Node == late); }, "the new Node to be drawn");
+        Assert.True(streamer.IsChanging);
+        second.HeldGate.Set();
+        Eventually.Until(() => { Frame(first.After, second.After); return !streamer.IsChanging; }, "the second step to end");
+        Settle(second.After);
+
+        double3 At(int moves) => Normalize(place + new double3(0, 0, moves * 4e-4));
+
+        void Settle(ISurface? shown = null) =>
+            Eventually.Until(() => { Frame(shown ?? ground); return streamer.Stats is { Requested: 0, Integrated: 0 } && drawn.Length > 6; }, "streaming to settle");
+
+        void Frame(ISurface before, ISurface? after = null)
+        {
+            streamer.BeginFrame();
+            // In view or not, as all of it casts shadows.
+            streamer.Select(Eye(At(moved), altitude: 300, pitch: -0.3));
+            drawn = streamer.Selected.ToArray();
+            var expected = streamer.IsChanging ? before : after ?? before;
+            foreach (var node in drawn)
+            {
+                var (distance, higher) = uploads.Middles[node.Slot];
+                Assert.Equal(Radius + expected.Sample(CubeSphere.LatticeDirection(node.Node, 1, 1, 2)).Height, distance - (node.IsStep ? higher : 0), 0.01);
+            }
+
+            streamer.EndFrame();
+        }
+    }
+
+    // Going over to the ground after a step costs selection nothing: the bounds of the Nodes the step changes were worked out
+    // as they arrived, and the others' stay. So for the next step at once, too.
+    [Fact]
+    public void Selecting_from_the_ground_after_a_step_works_out_no_bounds_again()
+    {
+        var ground = Surface();
+        var place = Normalize(new double3(0.3, 0.8, 0.5));
+        using var first = new RaisedStep(ground, place, 0.01, 50);
+        using var second = new RaisedStep(first.After, Normalize(place + new double3(0.02, 0, 0)), 0.01, 50);
+        using var third = new RaisedStep(second.After, place, 0.01, 50);
+        var view = Eye(place, altitude: 300, pitch: -0.3).Detail(4, 20);
+        var selector = new DetailSelector(8192);
+        Select(second.Before);
+        selector.Expect(second);
+        Warm(second);
+        selector.Expect(third);
+        Assert.Equal(0, Select(second.After));
+        Warm(third);
+        Assert.Equal(0, Select(third.After));
+
+        // What the selection asks for: the selected Nodes and all above them, near enough.
+        void Warm(RaisedStep step)
+        {
+            foreach (var node in new DetailSelector(8192).Select(step.After, view).ToArray())
+            {
+                for (var at = node.Node; ; at = at.Parent)
+                {
+                    if (step.Differs(at))
+                    {
+                        selector.Warm(at);
+                    }
+
+                    if (at.Level == 0)
+                    {
+                        break;
+                    }
+                }
+            }
+        }
+
+        int Select(ISurface surface)
+        {
+            var before = ((RaisedGround)surface).BoundsAsked;
+            var expected = new DetailSelector(8192).Select(surface, view).ToArray();
+            var asked = ((RaisedGround)surface).BoundsAsked;
+            Assert.Equal(expected, selector.Select(surface, view).ToArray());
+            Assert.InRange(asked - before, 1, int.MaxValue);
+            return ((RaisedGround)surface).BoundsAsked - asked;
         }
     }
 

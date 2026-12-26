@@ -44,7 +44,7 @@ public sealed class TerrainInstance
     /// <summary>Goes over to the ground after a step, such as a <c>BodyGround</c>'s next one. The Nodes in use that differ are
     /// built again on Generation threads while the old ground is drawn, which takes a second or a few; then all change from
     /// one Frame to the next.</summary>
-    /// <remarks>Terrain that isn't drawn changes at once. What is placed by the ground doesn't move with it.</remarks>
+    /// <remarks>Terrain that isn't drawn changes at once, and builds what differs when it is drawn again. What is placed by the ground doesn't move with it.</remarks>
     /// <param name="step">A step from <see cref="Surface"/>.</param>
     /// <exception cref="InvalidOperationException">Another step goes on, or the terrain was made without
     /// <see cref="TerrainOptions.CanChange"/>.</exception>

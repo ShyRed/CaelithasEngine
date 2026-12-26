@@ -9,12 +9,16 @@ internal sealed class RaisedGround(ISurface ground, double3 middle, double angle
 {
     private readonly double _cos = Math.Cos(angle);
 
+    // How often bounds were worked out.
+    public int BoundsAsked { get; private set; }
+
     public double Radius => ground.Radius;
 
     public bool IsForLookingOnly => true;
 
     public HeightRange Bounds(NodeId node)
     {
+        BoundsAsked++;
         var bounds = ground.Bounds(node);
         return IsNear(node) ? new HeightRange(bounds.Min + Math.Min(metres, 0), bounds.Max + Math.Max(metres, 0)) : bounds;
     }
@@ -86,6 +90,14 @@ internal sealed class RaisedStep(ISurface before, double3 middle, double angle, 
 
     public Func<NodeId, bool>? Fails { get; init; }
 
+    // Nodes whose builds wait for a gate of their own.
+    public Func<NodeId, bool>? Holds { get; set; }
+
+    public ManualResetEventSlim HeldGate { get; } = new();
+
+    // For a test's own waiting in Holds: opened at the end, so that no build outlives a test that fails.
+    public ManualResetEventSlim LateGate { get; } = new();
+
     public ISurface Before => before;
 
     public ISurface After => _after;
@@ -101,6 +113,11 @@ internal sealed class RaisedStep(ISurface before, double3 middle, double angle, 
         if (Interlocked.Increment(ref _started) > Free)
         {
             Gate.Wait();
+        }
+
+        if (Holds?.Invoke(node) == true)
+        {
+            HeldGate.Wait();
         }
 
         if (Fails?.Invoke(node) == true)
@@ -119,5 +136,10 @@ internal sealed class RaisedStep(ISurface before, double3 middle, double angle, 
     }
 
     // Not disposed: builds may still wait for it, and must end before their pool does.
-    public void Dispose() => Gate.Set();
+    public void Dispose()
+    {
+        Gate.Set();
+        HeldGate.Set();
+        LateGate.Set();
+    }
 }

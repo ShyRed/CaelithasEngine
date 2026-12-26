@@ -60,6 +60,7 @@ internal sealed class GeneratedBody : IDisposable
     private readonly BodyBake _bake;
     private readonly BodyRegions _regions;
     private readonly GroundWant[] _wants = new GroundWant[GroundAhead.MostWants];
+    private CoarseSurface? _shape;
     private BodyGround? _fine;
     private int _wanted;
     private bool _isThere;
@@ -76,8 +77,11 @@ internal sealed class GeneratedBody : IDisposable
         game.RunLog.SetFact("Body", $"Seed {option.Seed.Value.ToString(CultureInfo.InvariantCulture)}, {(option.IsShape ? "shape tier" : option.IsTrial ? "coarse map with a stand-in for erosion" : "coarse map")}, for looking only");
     }
 
-    // Null until the map is there.
-    public ISurface? Ground { get; private set; }
+    // As it is drawn now, which changes with every step; null until the map is there.
+    public ISurface? Ground => _fine is { } fine ? fine.Drawn : _shape;
+
+    // Whether it gets better while it is drawn; the shape tier's stays.
+    public bool CanChange => _fine is not null;
 
     public BodyPlaces? Places { get; private set; }
 
@@ -88,7 +92,7 @@ internal sealed class GeneratedBody : IDisposable
     // main menu.
     public bool Advance()
     {
-        if (Ground is not null)
+        if (Places is not null)
         {
             return true;
         }
@@ -103,13 +107,12 @@ internal sealed class GeneratedBody : IDisposable
 
         if (_option.IsShape)
         {
-            Ground = new CoarseSurface(_bake.Recipe, map);
+            _shape = new CoarseSurface(_bake.Recipe, map);
         }
         else
         {
             _fine ??= _regions.Of(_bake);
             _regions.Integrate();
-            Ground = _fine.Drawn;
         }
 
         if (Ground is null)

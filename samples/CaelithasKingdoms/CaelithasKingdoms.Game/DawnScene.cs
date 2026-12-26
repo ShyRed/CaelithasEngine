@@ -232,7 +232,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         // size"), so keep it at 60 or more.
         var scale = Math.Max(1, renderer.OutputExtent.Y) / 2.0 / Math.Tan(FieldOfView / 2);
         var pixelError = Math.Min(8, scale / 60);
-        _terrain = renderer.AddTerrain(ground, centre, new TerrainOptions { PoolSlots = 2048, PixelError = pixelError, HighReach = 2, CanChange = _generated is not null });
+        _terrain = renderer.AddTerrain(ground, centre, new TerrainOptions { PoolSlots = 2048, PixelError = pixelError, HighReach = 2, CanChange = _generated?.CanChange ?? false });
         _terrain.Material = new TerrainMaterial
         {
             Shore = Layer("terrain/brown-mud/brown_mud"),
@@ -384,6 +384,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         // Any Screen over the morning (the pause Screen, Settings) pauses it: the pool takes every core but the owners'.
         _game.Generation.Boosted = !playing;
 
+        // Under a Screen too: the ground goes on changing there, and the eye must stay over it.
+        FollowGround();
         if (playing)
         {
             if (input.Pressed(KingdomsActions.TimeWarp))
@@ -391,7 +393,6 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
                 _warp = !_warp;
             }
 
-            FollowGround();
             if (_descent is { } descent)
             {
                 Descend(ref descent, frame.Delta.TotalSeconds);
