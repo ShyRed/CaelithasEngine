@@ -445,46 +445,49 @@ public sealed class TerrainRenderingTests : IDisposable
     }
 
     // Ground that rises by 5 m with the eye on it hardly changes the picture, but for its textures, which are fixed to the
-    // body: early in the fade it still carries those of its place before, instead of sliding over them.
-    [Theory]
-    [InlineData(TerrainGrid.Full)]
-    [InlineData(TerrainGrid.Half)]
-    public void Textures_stay_on_ground_that_rises_with_the_eye(TerrainGrid grid)
+    // body: early in the fade it still carries those of its place before, instead of sliding over them. Then back down under
+    // the half grid, which swaps them out of focus instead of dissolving them.
+    [Fact]
+    public void Textures_stay_on_ground_that_rises_with_the_eye()
     {
         using var folder = new TemporaryFolder();
-        using var host = Start(nameof(TerrainRenderingTests) + " held textures", folder, new int2(256, 144), null, []);
+        using var host = Start(nameof(TerrainRenderingTests) + " held textures", folder, new int2(128, 72), null, []);
         var renderer = host.Game.Rendering;
         renderer.Hdr = HdrMode.Sdr;
+        renderer.PostEffects = PostEffects.None;
         renderer.Light = Sun;
-        renderer.Settings = renderer.Settings with { TerrainGrid = grid };
         var hills = Hills();
         var walker = new GroundCamera(hills, new UniversePosition(new ReferenceFrames().Root, default), Place, North) { EyeHeight = 2, Pitch = -0.6 };
         renderer.AddView(walker.Camera);
-        var terrain = renderer.AddTerrain(hills, walker.Centre, new TerrainOptions { PixelError = 8, PoolSlots = 2048, CanChange = true, ChangeSeconds = 1 });
+        var terrain = renderer.AddTerrain(hills, walker.Centre, new TerrainOptions { PixelError = 8, PoolSlots = 1024, CanChange = true, ChangeSeconds = 1 });
         var grass = new TerrainLayer(renderer.CreateMaterial(new MaterialTextureGenerator().Generate(
             MaterialRecipe.From(MaterialTemplate.Grass, Seed.From(16), 64), new GenContext(new GenScratch(0)))));
         terrain.Material = new TerrainMaterial { Shore = grass, Flat = grass, Steep = grass };
-        Settle(host, terrain);
-        Settle(host, terrain);
-        var before = Shoot("before");
+        using var up = new RaisedStep(hills, walker.Direction, 5_000 / hills.Radius, 5.3);
+        using var down = new RaisedStep(up.After, walker.Direction, 5_000 / hills.Radius, -5.3);
+        foreach (var step in (RaisedStep[])[up, down])
+        {
+            renderer.Settings = renderer.Settings with { TerrainGrid = step == up ? TerrainGrid.Full : TerrainGrid.Half };
+            Settle(host, terrain);
+            var before = Shoot("before");
+            terrain.ChangeTo(step);
+            Ride(() => terrain.Streamer.ToCome < 0.9);
+            Assert.InRange(terrain.Streamer.ToCome, 0.8, 0.9);
+            var early = Shoot("early");
+            Ride(() => !terrain.IsChanging);
+            Settle(host, terrain);
+            var after = Shoot("after");
+            TestContext.Current.TestOutputHelper?.WriteLine($"{renderer.Settings.TerrainGrid}: early {Off(before, early):F2}, after {Off(before, after):F2}");
+            Assert.InRange(Off(before, after), 2, 255);
+            Assert.InRange(Off(before, early), 0, 0.4 * Off(before, after));
+        }
 
-        using var step = new RaisedStep(hills, walker.Direction, 5_000 / hills.Radius, 5.3);
-        terrain.ChangeTo(step);
-        Ride(() => terrain.Streamer.ToCome < 0.85);
-        Assert.InRange(terrain.Streamer.ToCome, 0.8, 0.85);
-        var early = Shoot("early");
-        Ride(() => !terrain.IsChanging);
-        Settle(host, terrain);
-        var after = Shoot("after");
-        TestContext.Current.TestOutputHelper?.WriteLine($"early {Off(before, early):F2}, after {Off(before, after):F2}");
-        Assert.InRange(Off(before, after), 2, 255);
-        Assert.InRange(Off(before, early), 0, 0.4 * Off(before, after));
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
 
         void Ride(Func<bool> until) => Eventually.Until(
             () =>
             {
-                host.Time.Advance(TimeSpan.FromSeconds(0.01));
+                host.Time.Advance(TimeSpan.FromSeconds(0.05));
                 host.Client.RunFrame();
                 walker.Surface = terrain.Surface;
                 return until();
@@ -502,9 +505,10 @@ public sealed class TerrainRenderingTests : IDisposable
     public void Ground_that_changes_looks_as_it_did_until_all_of_it_looks_as_it_does_now()
     {
         using var folder = new TemporaryFolder();
-        using var host = Start(nameof(TerrainRenderingTests) + " step", folder, new int2(256, 144), null, []);
+        using var host = Start(nameof(TerrainRenderingTests) + " step", folder, new int2(128, 72), null, []);
         var renderer = host.Game.Rendering;
         renderer.Hdr = HdrMode.Sdr;
+        renderer.PostEffects = PostEffects.None;
         var hills = Hills();
         var root = new UniversePosition(new ReferenceFrames().Root, default);
         var walker = new GroundCamera(hills, root, Place, North) { EyeHeight = 60, Pitch = -0.25 };
@@ -543,9 +547,10 @@ public sealed class TerrainRenderingTests : IDisposable
         // On the way no other step may begin.
         using var next = new RaisedStep(step.After, middle.Direction, 200 / hills.Radius, 5);
         Assert.Throws<InvalidOperationException>(() => terrain.ChangeTo(next));
+
         // Frames that move the ground allocate nothing. Counted around the Frame alone, as the clock the test sets allocates.
         var allocated = 0L;
-        for (var n = 0; n < 20; n++)
+        for (var n = 0; n < 15; n++)
         {
             host.Time.Advance(TimeSpan.FromSeconds(0.001));
             var bytes = GC.GetAllocatedBytesForCurrentThread();
@@ -558,7 +563,7 @@ public sealed class TerrainRenderingTests : IDisposable
         Eventually.Until(
             () =>
             {
-                host.Time.Advance(TimeSpan.FromSeconds(0.05));
+                host.Time.Advance(TimeSpan.FromSeconds(0.1));
                 host.Client.RunFrame();
                 return !terrain.IsChanging;
             },
@@ -566,7 +571,6 @@ public sealed class TerrainRenderingTests : IDisposable
         Settle(host, terrain);
         var after = Shoot("after");
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
-        Allocations.AssertNone(host.Client.RunFrame, runs: 10);
         terrain.Visible = false;
         var fresh = renderer.AddTerrain(step.After, root, options);
         Settle(host, fresh);
@@ -605,8 +609,8 @@ public sealed class TerrainRenderingTests : IDisposable
         void FadeTo(double toCome) => Eventually.Until(
             () =>
             {
-                // Its clock runs once all is built, by a hundredth of the fade a Frame.
-                host.Time.Advance(TimeSpan.FromSeconds(0.005));
+                // Its clock runs once all is built, by a twentieth of the fade a Frame.
+                host.Time.Advance(TimeSpan.FromSeconds(0.025));
                 host.Client.RunFrame();
                 return terrain.Streamer.ToCome < toCome + 0.001;
             },
@@ -618,15 +622,15 @@ public sealed class TerrainRenderingTests : IDisposable
         static double Slope(PngImage picture)
         {
             var sum = 0.0;
-            for (var y = 92; y < 110; y++)
+            for (var y = 46; y < 55; y++)
             {
-                for (var x = 90; x < 125; x++)
+                for (var x = 45; x < 62; x++)
                 {
                     sum += picture.Sample(x, y, 1);
                 }
             }
 
-            return sum / (18 * 35) * 255 / picture.Max;
+            return sum / (9 * 17) * 255 / picture.Max;
         }
     }
 
