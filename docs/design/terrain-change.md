@@ -46,7 +46,7 @@ The GPU Frame in ms on an AMD integrated GPU (RDNA 2) at Low, 1280 × 720, in th
 | Turning there, 60° a second, the first step | 23.7 | 30.0 | 33.2 | 33.9 |
 | Turning, a second step | 23.8 | 30.4 | **34.7** | 35.1 |
 
-- **Turning misses 30 fps by 1.4 ms** for a second, while the most ground is in view. It isn't the erosion: a stand-in for it, measured the same way, took 35.4 ms. The 29.0 ms noted here before had missed the dearest direction. "At rest" is that direction without a fade.
+- **Turning misses 30 fps by 1.4 ms** for a second, when a fade falls together with the direction that shows the most ground. "At rest" is that direction without a fade. The stand-in there was before erosion faded while the eye looked elsewhere, so 29.0 ms was noted here; but its dearest two seconds, with both grounds held just before the fade and in that direction, took 35.4 ms.
 - **On flat land** (`inland`) a fade took 24.1 ms at p95, with the stand-in.
 - **The pre-pass takes most of it,** some 4 ms: two heights for each of a vertex's three samples, and last Frame's place. It grows from the moment Nodes are built again, over 2 to 4 s before the fade. Holding the textures takes 1 ms, shadows 0.7 ms and 1.6 at p95.
 - **When a body's first shape turns into its coarse map, everything fades,** and it costs less than that: p95 is 24.5 ms from orbit and 24.8 at a coast, one launch each on that GPU.

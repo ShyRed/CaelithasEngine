@@ -58,7 +58,8 @@ A hard cut isn't seen because nothing is left to see: 99% of the places in the m
 | The same with ridges raised by how rough the coarse map is, or with weaker rivers | The average is right, single wet basins still sink by 300 m and more |
 | Frost by the coarse map's height | One line on the map divided ground cut by 2 km from ground lifted as a whole |
 | Streams that cut as deep as they like | Large rivers ran up to 1.8 km above their banks |
-| **A ceiling on the ground itself, frost by the fine cell's height, no stream deeper than a large river** | All targets met, and neighbours' solves agree |
+| The ceiling as built, but 1 km instead of 375 m | 0.074 to 0.139% of the cells over 1.4 km, up to 2.8 km; the highest cells stay (6.1 to 7.3 km), 90% over half is 5.5 to 7.2, and land stands 43 to 55 m higher |
+| **A ceiling of 375 m on the ground itself, frost by the fine cell's height, no stream deeper than a large river** | All targets met, and neighbours' solves agree |
 
 The averages had hidden the last three faults; a relief map of one region showed them at once.
 
@@ -72,15 +73,18 @@ Seeds 1 and 47. All stay within their limits, and 99% of the mixed places lie wi
 | Radius 30 km | +10, +11 m | 3.8, 3.6 |
 | `Relief` 0.3 | +12, +12 m | 5.6, 6.9 |
 | `Relief` 3 | +58, +55 m | 4.6, 5.0 |
+| 5 m of rain | +18, +23 m | 5.1, 4.5 |
 | No rain | 0, to the bit | – |
 | Frozen, 200 K | 0 | – |
+
+**A very wet body** (5 m of rain) has four times as many cells of large rivers. A solve gets no slower, 0.17 to 0.18 s. What all its solves share takes 1.0 to 1.1 s once, against 0.3 to 0.35 s, and some 27 MB instead of 19 as long as its regions are made. On its way it allocates 350 to 380 MB, mostly for the ground it looks at. It is one piece of work that can't pause for longer than the 0.5 s the [plan](worlds.md#budgets) allows; it takes none of the threads kept for Surface Chunks.
 
 ## Waits in the running game
 
 Measured, with the landing above, just before the review's last fixes, which add 0.04 s to a solve and hardly move the ground.
 
 - **Standing at `belt`** with a fresh cache, all of the ground there has changed 9.7 s after it is asked for on Seed 47 and 8.3 s on 338112, in three steps, the first after 3.7 to 3.9 s. Solves are the smallest part: with the light stand-in the first step took 3.9 s too.
-- **The fade on an AMD integrated GPU at Low** takes 30.3 ms at p95 standing and 34.7 ms turning, against 33.3 ([measured](../design/terrain-change.md#what-it-costs)).
+- **The fade on an AMD integrated GPU at Low** takes 30.3 ms at p95 standing and 34.7 ms while turning over the most ground, against 33.3 ([measured](../design/terrain-change.md#what-it-costs)).
 - **At rest** the same view takes 1.4 ms more there than without erosion (23.8 against 22.4 ms, one launch each): ground that may change by 2 km has a larger Level Error, so more Nodes are drawn.
 
 ## Weak spots

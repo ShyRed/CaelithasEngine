@@ -585,9 +585,9 @@ internal readonly record struct HeightLimits(double Scale)
     /// <param name="rise">Metres it would rise without a ceiling.</param>
     public double Raised(double ground, double rise)
     {
-        // The hyperbolic tangent.
+        // The hyperbolic tangent. On a smooth ball nothing rises.
         var most = Up * Scale;
-        return ground + (most * (1 - (2 / (DetMath.Exp(2 * rise / most) + 1))));
+        return most > 0 ? ground + (most * (1 - (2 / (DetMath.Exp(2 * rise / most) + 1)))) : ground;
     }
 
     /// <summary>The highest a cell may stand.</summary>

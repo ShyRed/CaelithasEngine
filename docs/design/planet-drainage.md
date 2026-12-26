@@ -77,7 +77,7 @@ Where water goes on a generated body, and what it leaves. Part of the [Bake](pla
 | It cuts through what stands higher ahead of it, and then never rises on the way down: one pass along each river, one back | A river that was only ever raised lay above its own ground on a third of its cells in bumpy land |
 | Lakes keep the coarse map's level, and rivers end at it | The level of a lake that spans regions is the same in each |
 
-It takes 0.25 to 0.37 s once a body, on one thread, and some 9 MB as long as the body's regions are made. **A very wet body** has four times as many large rivers: with 5 m of rain 217,000 fine cells instead of 47,000 (Seed 1). Beside a lake noise can leave ground far below the lake's level. There a river stays below the lake, as ground may be raised only so far: 24 to 63 of some 50,000 cells of rivers lie over 100 m above their ground (four bodies).
+It takes 0.25 to 0.37 s once a body, on one thread, and some 11 MB as long as the body's regions are made. **A very wet body** has four times as many large rivers: with 5 m of rain 217,000 fine cells instead of 47,000 (Seed 1), 1.0 to 1.1 s and some 19 MB. That is one piece of work without a pause. Beside a lake noise can leave ground far below the lake's level. There a river stays below the lake, as ground may be raised only so far: 24 to 63 of some 50,000 cells of rivers lie over 100 m above their ground (four bodies).
 
 `Drainage` routes a window of a body too, once it is told where water stands at the rim and in held cells (`HoldOutlets`). Each cell has the factors it has on the whole body, so inside both route alike.
 

@@ -86,13 +86,14 @@ public sealed class RegionErosionTests
 
     [Theory]
     [InlineData("no rain")]
-    [InlineData("no relief")]
+    [InlineData("no relief, all land")]
+    [InlineData("no relief, all sea")]
     public void Ground_WithoutWaterOrHeights_StaysToTheBit(string world)
     {
         var recipe = world switch
         {
             "no rain" => new BodyRecipe { Rainfall = 0 },
-            _ => new BodyRecipe { Relief = 0, OceanShare = 0 },
+            _ => new BodyRecipe { Relief = 0, OceanShare = world.EndsWith("sea", StringComparison.Ordinal) ? 1 : 0 },
         } with { Seed = 1 };
         var (before, after) = Solve(recipe, 1);
         Assert.Equal(before, after);
