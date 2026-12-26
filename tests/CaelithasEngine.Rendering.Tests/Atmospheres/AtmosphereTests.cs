@@ -296,6 +296,29 @@ public sealed unsafe class AtmosphereTests : IDisposable
         var report = renderer.Timings.Report();
         TestContext.Current.TestOutputHelper?.WriteLine(
             $"{counts.Stars} stars. {report.Gpu} ({report.Driver}), {report.Frames} Frames: " + string.Join(", ", report.Passes.Select(p => $"{p.Pass} {p.Mean:F3} ms")));
+
+        // From 5,000 km up, looking past the body: the stars are there. An AMD integrated GPU lost the device
+        // at the first star seen from above the air (#494).
+        camera.Position = new UniversePosition(zone, new double3(0, 5_000_000, 0));
+        camera.Orientation = Rotation.About(double3.UnitX, -0.6);
+        path = folder.Combine("out", "sky-space.png");
+        var space = renderer.TakeScreenshot(path);
+        Eventually.Until(
+            () =>
+            {
+                host.Client.RunFrame();
+                return space.IsFinished;
+            },
+            "the screenshot from space");
+        Assert.True(space.IsWritten, space.Failure);
+        var picture = PngImage.Read(path);
+        var bright = 0;
+        for (var n = 0; n < picture.Width * picture.Height / 4; n++)
+        {
+            bright += picture.Sample(n % picture.Width, n / picture.Width, 1) > picture.Max / 4 ? 1 : 0;
+        }
+
+        Assert.True(bright > 50, $"Only {bright} bright pixels in the top quarter.");
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
     }
 

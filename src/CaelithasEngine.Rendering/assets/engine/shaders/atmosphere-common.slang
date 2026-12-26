@@ -138,20 +138,21 @@ struct CloudView
 // Where the Scene Target's pixel falls in the cloud buffer, in buffer pixels: buffer pixel q covers Scene Target pixels
 // 3q to 3q + 2, its centre at 3q + 1.5; the flat layer's 2q and 2q + 1. Clamped into the View's area, lo to hi
 // (texel centres), so no tap reads the next View's tile.
-float2 cloudsPoint(CloudView c, float2 pixel, out float2 lo, out float2 hi)
+float2 cloudsPoint(CloudView* c, float2 pixel, out float2 lo, out float2 hi)
 {
-    lo = float2(c.area.xy) + 0.5;
-    hi = float2(c.area.xy + c.area.zw) - 0.5;
-    return clamp((pixel * c.move.w) + float2(c.tile.xy), lo, hi);
+    lo = float2(c->area.xy) + 0.5;
+    hi = float2(c->area.xy + c->area.zw) - 0.5;
+    return clamp((pixel * c->move.w) + float2(c->tile.xy), lo, hi);
 }
 
 // The clouds over the Scene Target's pixel, one bilinear tap of the cloud buffer, and their distance; transmittance 1
 // and no light where the View draws none. For the sky objects, which read the transmittance at a point, and to decide
-// whether a surface pixel needs cloudsSharpAt.
+// whether a surface pixel needs cloudsSharpAt. It reads the record through its pointer: with a copy, an AMD integrated GPU
+// lost the device at the first star seen from above the air (#494).
 float4 cloudsAt(float2 pixel, out float distance)
 {
-    CloudView c = clouds[view];
-    if (c.medium.w == 0.0)
+    CloudView* c = &clouds[view];
+    if (c->medium.w == 0.0)
     {
         distance = 0.0;
         return float4(0.0, 0.0, 0.0, 1.0);
@@ -173,14 +174,14 @@ float4 cloudsAt(float2 pixel, out float distance)
 // into stair-steps (#249). The distance stays one bilinear tap.
 float4 cloudsSharpAt(float2 pixel, out float distance)
 {
-    CloudView c = clouds[view];
-    if (c.medium.w == 0.0)
+    CloudView* c = &clouds[view];
+    if (c->medium.w == 0.0)
     {
         distance = 0.0;
         return float4(0.0, 0.0, 0.0, 1.0);
     }
 
-    if (c.flat.w > 0.0)
+    if (c->flat.w > 0.0)
     {
         // The flat layer's buffer holds outlines blended over its visits, which one tap magnifies without steps.
         return cloudsAt(pixel, distance);
