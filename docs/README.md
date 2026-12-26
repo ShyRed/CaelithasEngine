@@ -37,6 +37,7 @@ Every design doc, by area, then the indexes of decisions, analyzer rules, plans 
 | [design/terrain-culling.md](design/terrain-culling.md) | Which selected terrain Nodes each View draws: frustum and horizon on the CPU, two Hi-Z phases on the GPU (split out of terrain-rendering.md) |
 | [design/terrain-detail.md](design/terrain-detail.md) | How near a terrain Node must be to split: each level's measured error, the one-side floor balancing needs, the finest level under the camera, the contact level, counts and pops |
 | [design/terrain-materials.md](design/terrain-materials.md) | Ground layers by height and slope with height blending, Body-fixed Triplanar coordinates without a seam, whiteout normals, parallax on the dominant plane, preset lighting (split out of terrain-rendering.md) |
+| [design/terrain-change.md](design/terrain-change.md) | A terrain's ground going from coarse to exact while it is drawn: Nodes built again, one fade for all, what the weight moves, cost |
 | [design/terrain-streaming.md](design/terrain-streaming.md) | Streaming terrain: the selector's gate, integration, eviction by priority, budget scaling, pool sizes, the force-split trial |
 | [design/assets.md](design/assets.md) | Names, handles, sources, the Asset Cache, Provenance |
 | [design/asset-cook.md](design/asset-cook.md) | `Cook`: importers, import keys, `cook.lock.json`, `--check`, source formats |
