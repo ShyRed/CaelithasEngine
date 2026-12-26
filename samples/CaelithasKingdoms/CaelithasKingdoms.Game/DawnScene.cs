@@ -267,7 +267,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     public void RequestMenu() => _request = Request.Menu;
 
     // Generates the morning and puts the player there. Closes every Screen. False while a --body run's body is still
-    // made: ask again next Frame.
+    // made, or the renderer isn't ready for it: ask again next Frame.
     private bool TryStart()
     {
         if (IsActive)
@@ -278,7 +278,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         if (_bodyOption is { } option)
         {
             _generated ??= AddBody(option);
-            if (!_generated.IsThere)
+            if (!_generated.IsThere || !_game.BodyDrawing.IsReady)
             {
                 return false;
             }
@@ -520,7 +520,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
                 SetExposure();
             }
         }
-        else if (_going is { } next && _worlds!.TryLand(next, out var landing))
+        else if (_going is { } next && _worlds!.TryLand(next, out var landing) && _game.BodyDrawing.IsReady)
         {
             Depart(next, landing.Value);
         }

@@ -98,6 +98,10 @@ public sealed class BodyGround : IExactGround
     /// <see cref="Shape"/>, and for a map made without erosion.</summary>
     internal CoarseWear? Wear { get; private set; }
 
+    /// <summary>Whether all that solves share is laid out. Before, a piece of it may arrive with any <see cref="BodyRegions.Integrate"/>;
+    /// after, only what somebody wants does.</summary>
+    internal bool IsLaidOut => _isWorn;
+
     /// <summary>Solves held for mixing just now, for tests and reports; those kept for drawing aren't counted.</summary>
     internal int SolvesHeld
     {
