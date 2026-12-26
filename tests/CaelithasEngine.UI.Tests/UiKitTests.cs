@@ -249,6 +249,108 @@ public sealed class UiKitTests : IDisposable
             (MathF.Round(_menu.Volume, 3), _menu.Quality, _menu.Tab, MathF.Round(_menu.Gamma, 3)));
     }
 
+    // An area at the top of a Screen shows two of its four rows. Up from the first wraps to the Screen's last control, never to
+    // a row out of sight, and Down from there comes back; every row is in view once it has focus, by a move or because its
+    // Screen comes back, and the wheel brings up the rest for the mouse.
+    [Fact]
+    public void Rows_that_do_not_fit_scroll_to_the_focus_and_wrap_with_the_Screen()
+    {
+        // The pad first: its couch text size makes the rows taller.
+        _host.Tap(PadButton.DPadDown);
+        _host.Ui.Show(new Planet());
+        _host.RunFrames(2);
+        var rows = Rows();
+        var (top, bottom) = (rows[0].Min.Y, rows[1].Max.Y);
+        Assert.Equal(rows[0].Id, _host.Ui.FocusedControl);
+        Assert.True(rows[3].Min.Y > bottom);
+
+        _host.Tap(PadButton.DPadUp);
+        _host.RunFrame();
+        Assert.Equal(_host.Control(ControlKind.Button).Id, _host.Ui.FocusedControl);
+        _host.Tap(PadButton.DPadDown);
+        _host.RunFrame();
+        Assert.Equal(rows[0].Id, _host.Ui.FocusedControl);
+        foreach (var row in rows)
+        {
+            Assert.Equal(row.Id, _host.Ui.FocusedControl);
+            AssertInView(row.Id);
+            _host.Tap(PadButton.DPadDown);
+        }
+
+        Assert.Equal(_host.Control(ControlKind.Button).Id, _host.Ui.FocusedControl);
+        // The area shows its end now, and its first row takes the focus all the same.
+        _host.Tap(PadButton.DPadDown);
+        _host.RunFrame();
+        Assert.Equal(rows[0].Id, _host.Ui.FocusedControl);
+        AssertInView(rows[0].Id);
+
+        _host.Platform.MoveMouse(_host.Window, new float2((rows[0].Min.X + rows[0].Max.X) / 2f, (top + bottom) / 2f));
+        _host.Platform.Wheel(new float2(0, -20));
+        _host.RunFrames(3);
+        AssertInView(rows[3].Id);
+
+        // The focus is still on the first row, out of sight: another Screen comes and goes.
+        _host.Ui.Show(new Text());
+        _host.Tap(PadButton.DPadUp);
+        _host.Ui.Back();
+        _host.RunFrames(3);
+        Assert.Equal(rows[0].Id, _host.Ui.FocusedControl);
+        AssertInView(rows[0].Id);
+        Assert.Equal(_host.Control(ControlKind.Button).Min, Assert.Single(_host.Ui.Controls.ToArray(), control => control.Kind == ControlKind.Button).Min);
+        Assert.Empty(_host.Recorder.Problems);
+
+        UiControl[] Rows() => _host.Ui.Controls.ToArray().Where(control => control.Kind == ControlKind.Slider).ToArray();
+
+        void AssertInView(uint id)
+        {
+            var row = Assert.Single(Rows(), control => control.Id == id);
+            // Within the area's margin, which holds the focus ring.
+            Assert.True(row.Min.Y >= top - 3 && row.Max.Y <= bottom + 3, $"The row spans {row.Min.Y} to {row.Max.Y}, the area {top} to {bottom}.");
+        }
+    }
+
+    // A slider that can be left open: a side input sets it from its own value; Confirm lets go and brings back, by pad, keys and a
+    // click on its name; and only the track is dragged.
+    [Theory]
+    [InlineData(Device.Gamepad)]
+    [InlineData(Device.Keyboard)]
+    [InlineData(Device.Mouse)]
+    public void Slider_that_can_be_open_is_set_let_go_and_brought_back(Device device)
+    {
+        var planet = new Planet();
+        _host.Ui.Show(planet);
+        _host.RunFrames(2);
+        var row = _host.Control(ControlKind.Slider);
+        Assert.Equal(new OpenValue(63), planet.Sea);
+        if (device == Device.Mouse)
+        {
+            _host.Click(new float2(row.Max.X - 20, (row.Min.Y + row.Max.Y) / 2f));
+        }
+        else
+        {
+            Press(device == Device.Gamepad ? PadButton.DPadRight : Key.Right);
+        }
+
+        var set = device == Device.Mouse ? 100f : 65f;
+        Assert.Equal(new OpenValue(63) { Set = set }, planet.Sea);
+        Confirm();
+        Assert.Equal((63f, false, set), (planet.Sea.Value, planet.Sea.IsSet, planet.Sea.Last));
+        Confirm();
+        Assert.Equal(set, planet.Sea.Set);
+
+        void Confirm()
+        {
+            if (device == Device.Mouse)
+            {
+                _host.Click(new float2(row.Min.X + 30, (row.Min.Y + row.Max.Y) / 2f));
+            }
+            else
+            {
+                Press(device == Device.Gamepad ? PadButton.South : Key.Enter);
+            }
+        }
+    }
+
     // A dropdown low on the screen opens its options over its row, or as low as they fit, so the mouse reaches them all (#400).
     [Theory]
     [InlineData(800)]
@@ -268,7 +370,8 @@ public sealed class UiKitTests : IDisposable
         Assert.All(options, option => Assert.True(option.Min.Y >= 0 && option.Max.Y <= height, $"An option spans {option.Min.Y} to {option.Max.Y} of {height}."));
     }
 
-    // Rule 10: a menu Frame with every control, a tooltip, a cached prompt, a rebinding row and an open dropdown allocates nothing.
+    // Rule 10: a menu Frame with every control, a tooltip, a cached prompt, a rebinding row and an open dropdown allocates nothing,
+    // nor does one with an area that scrolls and sliders left open.
     [Fact]
     public void MenuFrame_AllocatesNothing()
     {
@@ -280,6 +383,9 @@ public sealed class UiKitTests : IDisposable
         Allocations.AssertNone(_host.RunFrame);
 
         Assert.Contains(_host.Ui.Controls.ToArray(), control => control.InPopup);
+        _host.Ui.Show(new Planet());
+        _host.RunFrames(2);
+        Allocations.AssertNone(_host.RunFrame);
         Assert.Empty(_host.Recorder.Problems);
     }
 
@@ -553,6 +659,40 @@ public sealed class UiKitTests : IDisposable
             if (answer != DialogAnswer.None)
             {
                 Answers.Add(answer);
+            }
+        }
+    }
+
+    // An area with more rows than it shows, first on the Screen.
+    private sealed class Planet : IScreen
+    {
+        private static readonly string[] Names = ["Sea", "Air", "Rain", "Heights"];
+        private readonly OpenValue[] _values = [new(63), new(1), new(1), new(1)];
+
+        public OpenValue Sea => _values[0];
+
+        public void Draw(Ui ui)
+        {
+            using (ui.Rows("water", 2))
+            {
+                for (var i = 0; i < Names.Length; i++)
+                {
+                    ui.Slider(Names[i], ref _values[i], new SliderRange(0, 100, 5), "63 %");
+                }
+            }
+
+            ui.Button("Back");
+        }
+    }
+
+    // An area with nothing to focus: up and down have nowhere to go.
+    private sealed class Text : IScreen
+    {
+        public void Draw(Ui ui)
+        {
+            using (ui.Rows("text", 1))
+            {
+                ui.Text("Nothing here yet.");
             }
         }
     }
