@@ -426,11 +426,8 @@ public sealed class DetailSelector
 
                     if (entry.Holds(node, _behindEpoch, GroundOnly))
                     {
-                        if (!_behind!.Differs(node))
-                        {
-                            entry.Epoch = _epoch;
-                        }
-
+                        // Of no use if it differs: then it is never looked at again.
+                        entry.Epoch = _behind!.Differs(node) ? 0 : _epoch;
                         break;
                     }
                 }

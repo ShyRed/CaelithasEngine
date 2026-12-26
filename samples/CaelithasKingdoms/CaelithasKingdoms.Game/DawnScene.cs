@@ -124,6 +124,17 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     // Whether the ground is a generated body's, for looking only (--body): nothing is placed on it.
     public bool IsOnBody => _bodyOption is not null;
 
+    // Whether a generated body's exact ground is held back (--ground); before Play too, which asks for the coast's.
+    public bool IsGroundHeld
+    {
+        get;
+        set
+        {
+            field = value;
+            _generated?.IsHeld = value;
+        }
+    }
+
     public DawnWorld? World => _world;
 
     // Universe Time now.
@@ -199,7 +210,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
         if (_bodyOption is { } option)
         {
-            _generated ??= new GeneratedBody(_game, option, DawnWorld.Generate(DawnRecipe.Sample).Sky.Radius);
+            _generated ??= new GeneratedBody(_game, option, DawnWorld.Generate(DawnRecipe.Sample).Sky.Radius) { IsHeld = IsGroundHeld };
             if (!_generated.Advance())
             {
                 return false;
@@ -696,9 +707,16 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         body.Frame(terrain, new GroundAhead(eye) { Velocity = velocity });
         if (!ReferenceEquals(walker.Surface, terrain.Surface))
         {
-            var stood = walker.StandHeight;
+            var (stood, before) = (walker.StandHeight, walker.Surface);
             walker.Surface = terrain.Surface;
             _ground += walker.StandHeight - stood;
+            if (_bodyOption is { IsTrial: true })
+            {
+                var perRadian = Math.Max(1, _game.Rendering.OutputExtent.Y) / 2.0 / Math.Tan(FieldOfView / 2);
+                var after = walker.Direction * (walker.Surface.Radius + walker.StandHeight + walker.EyeHeight);
+                var motion = GroundMotion.Of(before, walker.Surface, eye, after, perRadian);
+                DawnFeature.LogGroundChanged(_game.Logging.CreateLogger("CaelithasKingdoms.Dawn"), walker.EyeHeight / 1000, motion.Metres, motion.Middle, motion.Most95, motion.Most);
+            }
         }
     }
 

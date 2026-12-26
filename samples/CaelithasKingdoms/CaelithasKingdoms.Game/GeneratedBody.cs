@@ -85,8 +85,11 @@ internal sealed class GeneratedBody : IDisposable
 
     public BodyPlaces? Places { get; private set; }
 
+    // Whether no ground is asked for, so that a clip can start with coarse ground and show it change (--ground hold).
+    public bool IsHeld { get; set; }
+
     // Whether the ground where the player is asked for is there and drawn, so that it changes no more.
-    public bool IsSettled => _fine is null || _isThere;
+    public bool IsSettled => _fine is null || _isThere || IsHeld;
 
     // Takes in finished stages; true once the ground can be drawn. Making it takes some tens of milliseconds, behind the
     // main menu.
@@ -135,7 +138,7 @@ internal sealed class GeneratedBody : IDisposable
             return;
         }
 
-        var isLow = who.Position.Length() - ground.Radius < AskingHeight;
+        var isLow = who.Position.Length() - ground.Radius < AskingHeight && !IsHeld;
         if (isLow)
         {
             _wanted = who.Wants(ground, _wants);

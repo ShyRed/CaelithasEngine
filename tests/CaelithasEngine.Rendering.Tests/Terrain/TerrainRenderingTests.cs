@@ -491,6 +491,7 @@ public sealed class TerrainRenderingTests : IDisposable
             "the step to end");
         Settle(host, terrain);
         var after = Shoot("after");
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
         Allocations.AssertNone(host.Client.RunFrame, runs: 10);
         terrain.Visible = false;
         var fresh = renderer.AddTerrain(step.After, root, options);
