@@ -411,6 +411,43 @@ public sealed class TerrainStreamingTests
         Assert.All(drawn, node => Assert.Equal(0, node.Node.Level));
     }
 
+    // Out of view Nodes stay whole, and a Node splits only beside its neighbours: those behind the eye must not hold back
+    // what it sees. Standing on one spot and turning round, the ground in view is as fine as it is without the view's rule.
+    [Fact]
+    public void Turning_round_on_one_spot_the_ground_in_view_is_as_fine_as_its_error_asks()
+    {
+        var surface = new SeaSurface(Surface(), double.NegativeInfinity);
+        using var pool = Pool();
+        using var streamer = new TerrainStreamer(surface, new TerrainOptions(), new RecordingUploads(), pool, new FakeTimeProvider());
+        var direction = new double3(0.3, 0.8, 0.5);
+        for (var degrees = 0; degrees < 360; degrees += 10)
+        {
+            var eye = Eye(direction, altitude: 1.7, pitch: 0.14, turned: degrees * Math.PI / 180);
+            var quiet = 0;
+            Eventually.Until(
+                () =>
+                {
+                    streamer.BeginFrame();
+                    streamer.Select(eye);
+                    streamer.EndFrame();
+                    quiet = streamer.Stats is { Requested: 0, Integrated: 0 } ? quiet + 1 : 0;
+                    return quiet == 3;
+                },
+                "streaming to settle");
+            streamer.BeginFrame();
+            streamer.Select(eye);
+            var selected = streamer.Selected.ToArray().Select(node => node.Node).ToHashSet();
+            streamer.EndFrame();
+
+            foreach (var node in new DetailSelector(8192).Select(surface, streamer.Detail(eye)))
+            {
+                Assert.True(
+                    selected.Contains(node.Node) || !InView(eye, CubeSphere.Bounds(node.Node, Radius, surface.Bounds(node.Node))),
+                    $"Turned by {degrees} degrees, {node.Node} is in view and drawn coarser.");
+            }
+        }
+    }
+
     // Four threads at normal priority, as a test's own Generation pool.
     internal static GenerationPool Pool() => new(new GenerationPoolOptions { Threads = 4, Priority = ThreadPriority.Normal });
 
@@ -419,8 +456,8 @@ public sealed class TerrainStreamingTests
         new GenContext(new GenScratch(0)));
 
     // A 60 degree, 16:9 camera at 180 px high, `altitude` above the ground, looking along the ground towards
-    // the body's +Y side, pitched down by `pitch` radians.
-    internal static TerrainEye Eye(double3 direction, double altitude, double pitch)
+    // the body's +Y side, turned right from there by `turned` radians and pitched up by `pitch`.
+    internal static TerrainEye Eye(double3 direction, double altitude, double pitch, double turned = 0)
     {
         var up = Normalize(direction);
         var east = Normalize(Cross(double3.UnitY, up));
@@ -430,6 +467,7 @@ public sealed class TerrainStreamingTests
         }
 
         var north = Cross(up, east);
+        (north, east) = ((north * Math.Cos(turned)) + (east * Math.Sin(turned)), (east * Math.Cos(turned)) - (north * Math.Sin(turned)));
         var forward = (north * Math.Cos(pitch)) + (up * Math.Sin(pitch));
         var cameraUp = (up * Math.Cos(pitch)) - (north * Math.Sin(pitch));
         var tanHalfHeight = Math.Tan(Math.PI / 6);

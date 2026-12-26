@@ -576,7 +576,9 @@ public sealed class MotionTests : IDisposable
         var renderer = host.Game.Rendering;
         renderer.Settings = renderer.Settings with { TerrainGrid = grid };
         var step = grid == TerrainGrid.Half ? 2 : 1;
-        var (terrain, _) = AddGround(renderer, frame, radius: 6_371_000, detailHeight: 60, detailOctaves: 6, sea);
+
+        // On the half grid each level shows a quarter of the error, so these hills want more Nodes than 2,048 slots hold.
+        var (terrain, _) = AddGround(renderer, frame, radius: 6_371_000, detailHeight: 60, detailOctaves: 6, sea, slots: 2048 * step);
         var camera = new Camera { Position = new UniversePosition(frame, new double3(0, 40, 0)), Orientation = Rotation.About(double3.UnitX, -0.7), VerticalFieldOfView = 1.0 };
         renderer.AddView(camera);
         Settle(host, terrain);
@@ -722,7 +724,7 @@ public sealed class MotionTests : IDisposable
     // on its +Y cube face, lies at about y = 0; and the ground's height there at x, z. Streaming splits a level only once
     // the one above is in, so a small body, with few levels down to the ground's detail, settles in fewer Frames. `sea`,
     // when there is one, is its level above the ground under the origin.
-    private static (TerrainInstance Terrain, Func<double, double, double> GroundAt) AddGround(Renderer renderer, FrameId frame, double radius, double detailHeight, int detailOctaves, double? sea = null)
+    private static (TerrainInstance Terrain, Func<double, double, double> GroundAt) AddGround(Renderer renderer, FrameId frame, double radius, double detailHeight, int detailOctaves, double? sea = null, int slots = 2048)
     {
         var land = new TerrainGenerator().Generate(
             new TerrainRecipe
@@ -736,7 +738,7 @@ public sealed class MotionTests : IDisposable
         var terrain = renderer.AddTerrain(
             surface, new UniversePosition(frame, new double3(0, -top, 0)), new TerrainOptions
             {
-                PixelError = 2, PoolSlots = 2048, MaxIntegrations = 64, Chunks = 128,
+                PixelError = 2, PoolSlots = slots, MaxIntegrations = 64, Chunks = 128,
             });
         return (terrain, (x, z) =>
         {
