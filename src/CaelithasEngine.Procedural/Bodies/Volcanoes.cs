@@ -4,6 +4,7 @@ using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Maths;
 using CaelithasEngine.Procedural.Noise;
+using static CaelithasEngine.Procedural.Bodies.SphereWays;
 
 namespace CaelithasEngine.Procedural.Bodies;
 
@@ -14,6 +15,9 @@ namespace CaelithasEngine.Procedural.Bodies;
 /// <param name="Radius">The body's, as pins are given in metres.</param>
 internal readonly record struct LandformParameters(double Chains, double Height, LandformPins Pins, double Radius) : IRecipe
 {
+    /// <summary>Old ranges, in times Earth's.</summary>
+    public double Ranges { get; init; }
+
     // The smallest body that is warm enough inside, in Earth's masses.
     private const double LeastMass = 0.1;
 
@@ -24,7 +28,12 @@ internal readonly record struct LandformParameters(double Chains, double Height,
         var chains = asked.VolcanoChains ?? (body.Nature.Mass < LeastMass * Climate.BodyNature.EarthMass ? 0
             : 0.3 + (1.7 * body.Recipe.Seed.Derive("volcano-chains").Derive("amount").ToUnitDouble()));
         chains = asked.VolcanoHeight == 0 ? 0 : chains;
-        return chains == 0 && asked.Pins.Count == 0 ? null : new LandformParameters(chains, asked.VolcanoHeight, asked.Pins, body.Recipe.Radius);
+
+        // Where plates met long ago: without plates nothing did.
+        var ranges = asked.OldRanges ?? (body.Recipe.Tectonics.Style == TectonicStyle.None ? 0
+            : 0.3 + (1.7 * body.Recipe.Seed.Derive("old-ranges").Derive("amount").ToUnitDouble()));
+        return chains == 0 && ranges == 0 && asked.Pins.Count == 0 ? null
+            : new LandformParameters(chains, asked.VolcanoHeight, asked.Pins, body.Recipe.Radius) { Ranges = ranges };
     }
 
     public void Write(ref RecipeWriter writer)
@@ -39,6 +48,30 @@ internal readonly record struct LandformParameters(double Chains, double Height,
         }
 
         writer.Write(Radius);
+        if (Ranges != 0)
+        {
+            writer.Write("old-ranges");
+            writer.Write(Ranges);
+        }
+    }
+
+    /// <summary>Whether there may be volcanoes.</summary>
+    public bool HasVolcanoes => Chains > 0 || HasPin(LandformKind.Volcano) || HasPin(LandformKind.VolcanoChain);
+
+    /// <summary>Whether there may be old ranges.</summary>
+    public bool HasRanges => Ranges > 0 || HasPin(LandformKind.OldRange);
+
+    private bool HasPin(LandformKind kind)
+    {
+        foreach (var pin in Pins)
+        {
+            if (pin.Kind == kind)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>The most a pinned one asks for, in metres of the finished body.</summary>
@@ -81,8 +114,6 @@ internal sealed class Volcanoes
 
     /// <summary>The same without plates, where a volcano stays over its hotspot.</summary>
     public const double MostAlone = 1.5 * AloneHeight;
-
-    private const double Km = 1 / 6_371.0;
 
     // So many hotspots are Earth's: fewer than the 44 to 49 of the lists, as many of those are too small for the map.
     private const int Hotspots = 20;
@@ -144,10 +175,7 @@ internal sealed class Volcanoes
         for (var k = 0; k < count; k++)
         {
             var own = seed.At((ulong)k);
-            var z = (2 * own.At(0).ToUnitDouble()) - 1;
-            var angle = 2 * Math.PI * own.At(1).ToUnitDouble();
-            var across = Math.Sqrt(Math.Max(0, 1 - (z * z)));
-            var place = new double3(across * DetMath.Cos(angle), across * DetMath.Sin(angle), z);
+            var place = Anywhere(own);
             var vigour = 0.45 + (0.55 * own.At(2).ToUnitDouble());
             if (plates is null)
             {
@@ -163,9 +191,7 @@ internal sealed class Volcanoes
 
         foreach (var pin in _parameters.Pins)
         {
-            var (latitude, longitude) = (pin.LatitudeDegrees * Math.PI / 180, pin.LongitudeDegrees * Math.PI / 180);
-            var across = DetMath.Cos(latitude);
-            var place = new double3(across * DetMath.Cos(longitude), across * DetMath.Sin(longitude), DetMath.Sin(latitude));
+            var place = PlaceAt(pin.LatitudeDegrees, pin.LongitudeDegrees);
             double? height = pin.Height is { } asked && _scale > 0 ? asked / _scale : null;
             double? reach = pin.Width / (2 * _parameters.Radius);
             if (pin.Kind == LandformKind.VolcanoChain)
@@ -173,7 +199,7 @@ internal sealed class Volcanoes
                 double? heading = pin.HeadingDegrees * Math.PI / 180;
                 Chain(site, Seed.From(0).Derive(pin.Name), place, 1, height, reach, heading, 40, pin.Length / _parameters.Radius);
             }
-            else
+            else if (pin.Kind == LandformKind.Volcano)
             {
                 var wide = reach ?? (90 * Km);
                 Add(site, place, height, wide, pin.Age, Math.Clamp((wide - (150 * Km)) / (150 * Km), 0, 1), hasSwell: false, lasts: 4, Seed.From(0).Derive(pin.Name).ToUnitDouble());
@@ -319,9 +345,9 @@ internal sealed class Volcanoes
     private void Chain(in Site site, Seed seed, double3 place, double vigour, double? height, double? reach, double? heading, double life, double? length)
     {
         var plate = site.OwnerOf(place);
-        var axis = heading is { } way ? Around(place, way) : site.Plates is { } plates ? plates.SpinOf(plate) : Around(place, 0);
+        var axis = heading is { } way ? AxisTowards(place, way) : site.Plates is { } plates ? plates.SpinOf(plate) : AxisTowards(place, 0);
         var turning = Math.Sqrt(Square(axis));
-        axis = turning > 1e-9 ? axis * (1 / turning) : Around(place, 0);
+        axis = turning > 1e-9 ? axis * (1 / turning) : AxisTowards(place, 0);
         var arm = Math.Sqrt(Math.Max(1e-4, Square(double3.Cross(axis, place))));
         var speed = Speed * (heading is null ? Math.Clamp(turning * arm, 0.2, 1.4) : 1);
         var side = seed.Derive("side").Value & 1;
@@ -345,7 +371,7 @@ internal sealed class Volcanoes
             // They stand on two uneven lines, by turns.
             var aside = k == 0 ? 0 : (((ulong)k + side) % 2 == 0 ? 1 : -1) * 55 * Km * own.At(0).ToUnitDouble();
             var at = middle + (axis * aside);
-            at *= 1 / Math.Sqrt(Square(at));
+            at = Unit(at);
 
             // Few are large, and now and then hardly anything came up.
             var share = k == 0 ? 1 : 0.35 + (0.65 * own.At(1).ToUnitDouble());
@@ -389,7 +415,7 @@ internal sealed class Volcanoes
         _all.Add(new Volcano(
             place, reach, rise + cut, rise, breadth, Math.Clamp(1 - (age / lasts), 0, 1),
             !hasSwell ? 0 : Swell * (0.3 + (0.7 * deep)) * Math.Min(1, usual) * DetMath.Exp(-age / 25), top + site.Sea, before ?? place,
-            before is null ? 0 : deep * Math.Max(0, Math.Min(Ridge * usual, 0.8 * rise)), double3.Cross(Around(place, 2 * Math.PI * turn), place)));
+            before is null ? 0 : deep * Math.Max(0, Math.Min(Ridge * usual, 0.8 * rise)), double3.Cross(AxisTowards(place, 2 * Math.PI * turn), place)));
     }
 
     // Those whose ground reaches a run of cells of one row, and those that only lift the floor there.
@@ -498,24 +524,6 @@ internal sealed class Volcanoes
 
     // What distances to a summit are multiplied by at a place, so that no foot is a circle.
     private double BendAt(double3 place) => 1 + Math.Clamp(_bend.Sample(place), -0.3, 0.3);
-
-    private static double Square(double3 v) => (v.X * v.X) + (v.Y * v.Y) + (v.Z * v.Z);
-
-    // The axis about which a place turns towards a heading, from north over east.
-    private static double3 Around(double3 place, double heading)
-    {
-        var east = new double3(-place.Y, place.X, 0);
-        var length = Math.Sqrt(Square(east));
-        east = length > 1e-9 ? east * (1 / length) : new double3(0, 1, 0);
-        var north = double3.Cross(place, east);
-        return double3.Cross(place, (north * DetMath.Cos(heading)) + (east * DetMath.Sin(heading)));
-    }
-
-    private static double3 Turned(double3 axis, double angle, double3 place)
-    {
-        var (sine, cosine) = (DetMath.Sin(angle), DetMath.Cos(angle));
-        return (place * cosine) + (double3.Cross(axis, place) * sine) + (axis * (double3.Dot(axis, place) * (1 - cosine)));
-    }
 
     /// <summary>What is known of the ground they are placed on.</summary>
     private readonly record struct Site(PlateModel? Plates, Func<double3, int> OwnerOf, Func<double3, double> Ground, double Sea, double Highest);

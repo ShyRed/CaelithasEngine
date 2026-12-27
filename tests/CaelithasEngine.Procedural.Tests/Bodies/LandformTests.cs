@@ -37,13 +37,19 @@ public sealed class LandformTests
         }
     }
 
-    // The ground of one body with volcanoes, the same bits on every machine: Version and hash change together.
+    // The ground of one body with each kind, the same bits on every machine: Version and hash change together.
     [Theory]
-    [InlineData(64, "82e94edb0bc885b5c229f857bdfb40e1")]
-    [InlineData(256, "ce011bcecb21cd36d2230550e1b2da6f", Traits = ["Category", "Slow"])]
-    public void Ground_WithVolcanoes_IsPinnedByAGoldenHash(int size, string expected)
+    [InlineData(LandformKind.VolcanoChain, 64, "82e94edb0bc885b5c229f857bdfb40e1")]
+    [InlineData(LandformKind.VolcanoChain, 256, "ce011bcecb21cd36d2230550e1b2da6f", Traits = ["Category", "Slow"])]
+    [InlineData(LandformKind.OldRange, 64, "51bf6453e9a5bf38f6a1cebd5f1917b8")]
+    [InlineData(LandformKind.OldRange, 256, "b85fdd8890a2efb40c663e8f84b51f2d", Traits = ["Category", "Slow"])]
+    public void Ground_WithLandforms_IsPinnedByAGoldenHash(LandformKind kind, int size, string expected)
     {
-        var recipe = new BodyRecipe
+        var recipe = kind == LandformKind.OldRange ? new BodyRecipe
+        {
+            Seed = 1,
+            Landforms = new Landforms { OldRanges = 1, Pins = [new LandformPin("worn", LandformKind.OldRange, 30, 60) { HeadingDegrees = 20 }] },
+        } : new BodyRecipe
         {
             Seed = 1,
             Landforms = new Landforms { VolcanoChains = 2, Pins = [new LandformPin("one", LandformKind.Volcano, 30, 60) { Height = 5_000 }, new LandformPin("row", LandformKind.VolcanoChain, -10, -150) { HeadingDegrees = 45, Length = 2e6 }] },
@@ -131,6 +137,34 @@ public sealed class LandformTests
         }
 
         Assert.True(islands[1] > 20 && islands[2] > islands[1], $"{islands[1]} and {islands[2]} cells of deep sea are islands now.");
+    }
+
+    // Old ranges lie on land without young mountains and are as high after erosion as real ones, whose crests stand 390 to 890 m over the
+    // land around (docs/research/volcanoes-and-old-ranges.md). Twice as many leave the first ones as they are.
+    [Fact]
+    [Trait("Category", "Slow")]
+    public void OldRanges_StandOnQuietLand_AsHighAsRealOnes()
+    {
+        var plain = new BodyRecipe { Seed = 5 };
+        var bodies = Array.ConvertAll([0.0, 1, 2], amount => plain with { Landforms = new Landforms { OldRanges = amount } });
+        var before = Array.ConvertAll(bodies, body => SharedBodies.Through<HeightStage>(body, Size));
+        var (height, uplift) = (before[0].Layer<float>("height"), before[0].Layer<float>("uplift"));
+        var (after, bare) = (SharedBodies.Ground(bodies[1], Size).Layer<float>("height"), SharedBodies.Ground(plain, Size).Layer<float>("height"));
+        var crests = new List<float>();
+        for (var cell = 0; cell < height.Count; cell++)
+        {
+            var (raised, twice) = (before[1].Layer<float>("uplift")[cell] - uplift[cell], before[2].Layer<float>("uplift")[cell] - uplift[cell]);
+            Assert.True(raised >= 0 && twice >= raised, $"Cell {cell} was raised by {raised} m, and by {twice} with twice as many.");
+            if (raised > 900)
+            {
+                Assert.True(height[cell] > -300 && uplift[cell] < 1_500, $"A crest at cell {cell}, on ground at {height[cell]} m with a belt of {uplift[cell]} m.");
+                crests.Add(after[cell] - bare[cell]);
+            }
+        }
+
+        crests.Sort();
+        Assert.True(crests.Count > 100, $"{crests.Count} cells of crest.");
+        Assert.InRange(crests[crests.Count / 2], 390, 1_100);
     }
 
     // Rivers have only begun on a young volcano, so on rainy land it still stands after erosion, where an old one is worn down.

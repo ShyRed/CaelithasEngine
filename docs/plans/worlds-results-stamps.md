@@ -75,3 +75,28 @@ The most at any one place is 1,740 instead of 1,569 at Low and 843 instead of 72
 - From orbit a young volcano is a rather even shape with a large cap of snow.
 - Seen from the shore a shield is a long, low line, as real ones are. Who expects a steep cone won't find one yet.
 - On a map of the whole body chains look like strings of dots, since the ridge between them lies under water.
+
+## Second part: old ranges
+
+Worn mountain ranges inside continents: `Landforms.OldRanges`, pins of kind `OldRange`, one row more on the menu's page, and `oldRanges` in Preview's body files. The [rules](../design/body-landforms.md#old-ranges).
+
+**Bodies without them keep every bit,** and those with volcanoes alone too: the pinned hashes of both stand, and the 440 bodies of the first part are the same as on `main` at 3f0d156b.
+
+**Measured as real ones were,** on the finished coarse map of `Temperate` with `OldRanges` 1, Seeds 1 to 12, 95 ranges of 96 asked for:
+
+| | Earth, six ranges | 80% of these | Half under |
+| --- | --- | --- | --- |
+| Crest over foot, in the middle | 393 to 892 m | 501 to 1,078 m | 783 m |
+| Width at half height | 100 to 254 km | 133 to 238 km | 175 km |
+| Length | 1,400 km of the Urals measured | 840 to 2,160 km | 1,440 km |
+| Highest tenth of the crest over the lowest | 1.6 to 2.5 times | 1.4 to 2.8 times | 1.9 |
+
+**Rivers cut them into clumps at first:** the crest's highest tenth was 3.0 times its lowest in the middle, up to 5.9. Before erosion it was 1.3, so it was no matter of how they are raised. Real ones still stand because their rock is hard. So layer `core`, only in bodies that have ranges, makes the rock along the crest harder. With 0.7 of the way to the hardest they looked like welts, 1.4 times; 0.4 it is.
+
+**They come with the coarse map, not in the first shape.** They look for their places on the ground, and the shape's differs a little: of 95 ranges 20 lay elsewhere there and would have wandered when the coarse map came.
+
+**Corners:** the same 80 bodies as above, now also with 10 times all old ranges, and a pinned one across them: finite, below half the radius, the sea's share as asked.
+
+**Cost:** `HeightStage` takes 19 to 45 ms more on one thread with `OldRanges` 1 and 63 to 132 with 5, on three Seeds. Nodes at the same places grow by at most 0.3%, at the places above and on the ranges themselves, and only below 50 km; they were counted before the crests became even and not again.
+
+**Weak spots:** on a map of the whole body they are hard to see beside uplands from the plates' noise, which are as high; and those uplands have no direction, so a worn range is the only long line inland. From the ground one is rolling country and no more, as 700 m over 80 km are.

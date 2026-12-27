@@ -21,7 +21,7 @@ internal readonly record struct HeightParameters(
     /// relief brings no ground nearer to the sea's level.</summary>
     public double Lift { get; init; }
 
-    /// <summary>The volcanoes asked for; null for none.</summary>
+    /// <summary>The volcanoes and old ranges asked for; null for none.</summary>
     public LandformParameters? Landforms { get; init; }
 
     public void Write(ref RecipeWriter writer)
@@ -123,7 +123,8 @@ internal sealed class HeightStage : BodyStage<HeightParameters>
         }
 
         // Those with a height of their own keep it on a body of any scale, so they take their part of the room first.
-        most += (hasPlates ? Volcanoes.Most : Volcanoes.MostAlone) * landforms.Height;
+        most += landforms.HasVolcanoes ? (hasPlates ? Volcanoes.Most : Volcanoes.MostAlone) * landforms.Height : 0;
+        most += landforms.HasRanges ? OldRanges.Most : 0;
         return ((0.45 * body.Recipe.Radius) - (1.5 * landforms.MostPinned)) / most;
     }
 
@@ -152,17 +153,31 @@ internal sealed class HeightStage : BodyStage<HeightParameters>
 
         var sea = LevelAbove(height, areas, parameters.OceanShare, Clear, context);
         byte[]? young = null;
+        byte[]? core = null;
         if (parameters.Landforms is { } landforms)
         {
-            // Its share stays as asked, so the sea rises for what they take of it: by a few metres, and by hundreds for the giants of a
-            // body without plates. Islands stand by the sea as it is then, so they are placed twice. Without any land the sea lies over the
-            // highest ground as before, and none rises above that.
             var isAllSea = parameters.OceanShare >= 1;
+            var plain = height.AsSpan().ToArray();
+            if (landforms.HasRanges)
+            {
+                var before = new BodyField(new BodyMap(grid, new BodyLayer<float>(Layer, plain)), Layer, unfinished: false, isForSamples: true);
+                var (level, belts) = (sea, uplift.AsSpan().ToArray());
+                // They look for their places on the ground, and the shape's is a little different, so they would lie elsewhere there and
+                // wander when the coarse map comes. They are low and come with it. Pinned ones are where they are.
+                var hasPlaces = grid.Size >= 256;
+                var ranges = new OldRanges(parameters.Seed);
+                ranges.Place(hasPlaces ? landforms.Ranges : 0, landforms.Pins, landforms.Radius, parameters.Scale, parameters.Seed, place => before.Sample(place) - level, place => belts[grid.CellAt(place)], MeanLand(grid, plain, level));
+                core = ranges.Raise(grid, height, uplift, context);
+                sea = Settle(uplift.AsSpan().ToArray());
+            }
+
+            // The share of sea stays as asked, so it rises for what volcanoes take of it: by a few metres, and by hundreds for the giants
+            // of a body without plates. Islands stand by the sea as it is then, so they are placed twice.
             var volcanoes = new Volcanoes(landforms, parameters.Scale, parameters.Seed);
             var fields = new PlateModel.Fields(parameters.Plates.Seed, raggedness: 0, 256);
             var (bare, raised) = (height.AsSpan().ToArray(), uplift.AsSpan().ToArray());
             var ground = new BodyField(new BodyMap(grid, new BodyLayer<float>(Layer, bare)), Layer, unfinished: false, isForSamples: true);
-            var rounds = isAllSea ? 1 : 2;
+            var rounds = !landforms.HasVolcanoes ? 0 : isAllSea ? 1 : 2;
             for (var round = 1; round <= rounds; round++)
             {
                 bare.CopyTo(height, 0);
@@ -171,13 +186,19 @@ internal sealed class HeightStage : BodyStage<HeightParameters>
                     parameters.Seed, model, place => model?.OwnerOf(fields.Edge(place)).Plate ?? 0, ground.Sample, sea,
                     isAllSea ? -Clear : double.PositiveInfinity);
                 young = volcanoes.Raise(grid, height, uplift, isExact: round == rounds, context);
+                sea = Settle(raised);
+            }
+
+            // Without any land the sea lies over the highest ground as before, and nothing rises above that.
+            double Settle(float[] least)
+            {
                 for (var cell = 0; cell < height.Length && isAllSea; cell++)
                 {
-                    var over = (float)Math.Max(0, height[cell] - Math.Max(bare[cell], sea - Clear));
-                    (height[cell], uplift[cell]) = (height[cell] - over, Math.Max(raised[cell], uplift[cell] - over));
+                    var over = (float)Math.Max(0, height[cell] - Math.Max(plain[cell], sea - Clear));
+                    (height[cell], uplift[cell]) = (height[cell] - over, Math.Max(least[cell], uplift[cell] - over));
                 }
 
-                sea = LevelAbove(height, areas, parameters.OceanShare, Clear, context);
+                return LevelAbove(height, areas, parameters.OceanShare, Clear, context);
             }
         }
 
@@ -190,7 +211,8 @@ internal sealed class HeightStage : BodyStage<HeightParameters>
             }
         });
         var map = new BodyMap(grid, [new BodyLayer<float>(Layer, height), new BodyLayer<float>(Uplift, uplift)]);
-        return young is null ? map : map.With(new BodyLayer<byte>(Volcanoes.Young, young));
+        map = young is null ? map : map.With(new BodyLayer<byte>(Volcanoes.Young, young));
+        return core is null ? map : map.With(new BodyLayer<byte>(OldRanges.Core, core));
     }
 
     private static PlateModel FromPlates(HeightParameters parameters, BodyStageInput input, ReadOnlyMemory<long> areas, float[] height, float[] uplift, GenContext context)
@@ -427,6 +449,21 @@ internal sealed class HeightStage : BodyStage<HeightParameters>
             });
             next.CopyTo(values);
         }
+    }
+
+    // How high land lies over the sea.
+    private static double MeanLand(BodyGrid grid, float[] height, double sea)
+    {
+        var (sum, all) = (0.0, 0L);
+        for (var cell = 0; cell < height.Length; cell++)
+        {
+            if (height[cell] >= sea)
+            {
+                (sum, all) = (sum + ((height[cell] - sea) * grid.Area(cell)), all + grid.Area(cell));
+            }
+        }
+
+        return all == 0 ? 0 : sum / all;
     }
 
     // From 0 to 1, level at both ends.

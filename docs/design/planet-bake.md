@@ -1,6 +1,6 @@
 # Planet Bake and Landforms
 
-Status: designed; built are the [Body Map](#body-map) (W2a), [how stages run](#how-the-stages-run) (W2b), [plates](planet-plates.md) (W3a), [temperature and seasons](climate-and-weather.md#temperature-and-seasons) (W4a), [rain](climate-and-weather.md#wind-and-rain) (W4b), [routing with lakes](planet-drainage.md) (W5a) and [volcano chains](body-landforms.md#volcanoes) (W3b). The Worlds phase builds the rest ([roadmap.md](roadmap.md)) · Package: `CaelithasEngine.Procedural` (headless, so a Dedicated Server runs it)
+Status: designed; built are the [Body Map](#body-map) (W2a), [how stages run](#how-the-stages-run) (W2b), [plates](planet-plates.md) (W3a), [temperature and seasons](climate-and-weather.md#temperature-and-seasons) (W4a), [rain](climate-and-weather.md#wind-and-rain) (W4b), [routing with lakes](planet-drainage.md) (W5a) and [volcano chains and old ranges](body-landforms.md#volcanoes) (W3b). The Worlds phase builds the rest ([roadmap.md](roadmap.md)) · Package: `CaelithasEngine.Procedural` (headless, so a Dedicated Server runs it)
 
 **A body is generated from its Recipe while the game runs.** That is the main path, and any Seed must work on it. Cooking one before the game ships is an optional shortcut, and nothing may depend on it. Waits, tiers, many bodies and body types: [planet-runtime.md](planet-runtime.md).
 
@@ -56,6 +56,7 @@ Each pass reads a layer's own hashed seed (`hash(seed, layer name)`), so changin
 | --- | --- | --- |
 | Height | 6 × 256² for the whole body (cells about 39 km on an Earth-size body); regions at about 10 km or finer | Metres above the sea |
 | Drainage | As height | Where water goes, the area above, lake ids ([planet-drainage.md](planet-drainage.md#stage-and-layers)) |
+| `young` and `core` | As height, only in bodies with volcanoes or old ranges | Where a volcano still grows, and how hard old ranges' rock is ([body-landforms.md](body-landforms.md#volcanoes)) |
 | Goal and hardness | As height | Where the ground would stand without rivers, and how well rock withstands them ([planet-drainage.md](planet-drainage.md#erosion)) |
 | Plates and uplift | 6 × 256² | The plate of each cell, and what belts raised ([planet-plates.md](planet-plates.md#stages-and-layers)) |
 | Climate | 6 × 256² | Yearly mean of temperature and its yearly wave, rain and runoff (built), then storm statistics ([climate-and-weather.md](climate-and-weather.md)) |

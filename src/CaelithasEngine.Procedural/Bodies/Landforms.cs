@@ -40,12 +40,16 @@ public readonly record struct Landforms : IRecipe
     }
 
     /// <summary>As much of every kind as the body would have by itself, from its Seed and mass.</summary>
-    public static Landforms Natural { get; } = new() { VolcanoChains = null };
+    public static Landforms Natural { get; } = new() { VolcanoChains = null, OldRanges = null };
 
     /// <summary>How many hotspots under the crust build volcanoes, 0 to <see cref="MostAmount"/> times Earth's. A plate that
     /// moves over one carries each volcano away, so they stand in a row: the youngest is the highest, older ones sink until the
     /// sea covers them. Without plates there is one large volcano over each.</summary>
     public double? VolcanoChains { get; init; } = 0;
+
+    /// <summary>How many worn mountain ranges lie inside continents, 0 to <see cref="MostAmount"/> times Earth's: long, broad and low, where
+    /// plates met long ago. A body with little land has room for few.</summary>
+    public double? OldRanges { get; init; } = 0;
 
     /// <summary>How high volcanoes are, 0 to 3 times the usual. Pinned ones with a height of their own keep that.</summary>
     public double VolcanoHeight { get; init; } = 1;
@@ -60,9 +64,6 @@ public readonly record struct Landforms : IRecipe
         init => _pins = value is { Count: > 0 } ? value : null;
     }
 
-    /// <summary>Whether none was asked for.</summary>
-    internal bool IsNone => VolcanoChains is 0 && Pins.Count == 0;
-
     /// <inheritdoc/>
     public void Write(ref RecipeWriter writer)
     {
@@ -71,6 +72,12 @@ public readonly record struct Landforms : IRecipe
         {
             writer.Write("volcano-chains");
             writer.Write(VolcanoChains);
+        }
+
+        if (OldRanges is not 0)
+        {
+            writer.Write("old-ranges");
+            writer.Write(OldRanges);
         }
 
         if (VolcanoHeight != 1)
@@ -89,6 +96,7 @@ public readonly record struct Landforms : IRecipe
     internal Landforms Nearest(string name, double radius) => this with
     {
         VolcanoChains = BodyRecipe.Within(name, nameof(VolcanoChains), VolcanoChains, 0, MostAmount),
+        OldRanges = BodyRecipe.Within(name, nameof(OldRanges), OldRanges, 0, MostAmount),
         VolcanoHeight = BodyRecipe.Within(name, nameof(VolcanoHeight), VolcanoHeight, 0, 3),
         Pins = Pins.Nearest(name, radius),
     };
@@ -102,6 +110,9 @@ public enum LandformKind
 
     /// <summary>A hotspot with all the volcanoes it built.</summary>
     VolcanoChain,
+
+    /// <summary>A worn mountain range, wherever it is put: in the sea it is a ridge.</summary>
+    OldRange,
 }
 
 /// <summary>A Landform placed by hand. What it leaves open is as usual for its kind.</summary>
@@ -114,27 +125,30 @@ public readonly record struct LandformPin(string Name, LandformKind Kind, double
     // As shares of the radius. The coarse map can't hold a narrower one: at three of its cells little more than half is left.
     private const double LeastWidth = 120.0 / 6_371;
     private const double MostWidth = 0.5;
+    private const double LeastLength = 0.05;
     private const double MostShare = 0.15;
 
     // Olympus Mons, the highest known, has some 22 to 26 km. The Climate's air gets colder with height without an end.
     private const double MostHeight = 30_000;
 
     /// <summary>How far its highest summit stood over the sea, or over the ground around it where that is higher, when it was young, in
-    /// metres, up to 30 km and to 15% of the radius. With its <see cref="Age"/> it sinks and rivers wear it down.</summary>
+    /// metres, up to 30 km and to 15% of the radius. With its <see cref="Age"/> it sinks and rivers wear it down.
+    /// Of an old range it is about the crest's height over the land around before rivers, which take a third or so.</summary>
     public double? Height { get; init; }
 
-    /// <summary>From foot to foot of a volcano, in metres: 2% to half of the radius.</summary>
+    /// <summary>From foot to foot of a volcano, or across a range, in metres: 2% to half of the radius.</summary>
     public double? Width { get; init; }
 
     /// <summary>A single volcano's age in millions of years, 0 to 200. Up to 1 it has its full height. From 4 on rivers cut it like any
     /// other mountain, and on wet land they leave little of it after 40.</summary>
     public double Age { get; init; }
 
-    /// <summary>How long a chain is, in metres, up to the radius. Null for what the plate's speed gives.</summary>
+    /// <summary>How long a chain or a range is, in metres, up to the radius, a range at least 5% of it. Null for what the plate's speed gives, or 1,500 km on a body
+    /// like Earth.</summary>
     public double? Length { get; init; }
 
-    /// <summary>Where the older volcanoes of a chain lie, in degrees from north over east. Null for the way the plate
-    /// moves.</summary>
+    /// <summary>Where the older volcanoes of a chain lie, or which way a range runs, in degrees from north over east. Null for the way
+    /// the plate moves, and for any way.</summary>
     public double? HeadingDegrees { get; init; }
 
     /// <inheritdoc/>
@@ -158,9 +172,9 @@ public readonly record struct LandformPin(string Name, LandformKind Kind, double
             throw new ArgumentOutOfRangeException(name, Name, "A pinned Landform needs a name.");
         }
 
-        if (Kind is not (LandformKind.Volcano or LandformKind.VolcanoChain))
+        if (Kind is not (LandformKind.Volcano or LandformKind.VolcanoChain or LandformKind.OldRange))
         {
-            throw new ArgumentOutOfRangeException(name, Kind, $"The pinned Landform '{Name}' is of no kind there is: expected Volcano or VolcanoChain.");
+            throw new ArgumentOutOfRangeException(name, Kind, $"The pinned Landform '{Name}' is of no kind there is: expected Volcano, VolcanoChain or OldRange.");
         }
 
         return this with
@@ -170,7 +184,7 @@ public readonly record struct LandformPin(string Name, LandformKind Kind, double
             Height = BodyRecipe.Within(name, nameof(Height), Height, 0, Math.Min(MostHeight, MostShare * radius)),
             Width = BodyRecipe.Within(name, nameof(Width), Width, LeastWidth * radius, MostWidth * radius),
             Age = BodyRecipe.Within(name, nameof(Age), Age, 0, 200),
-            Length = BodyRecipe.Within(name, nameof(Length), Length, 0, radius),
+            Length = BodyRecipe.Within(name, nameof(Length), Length, Kind == LandformKind.OldRange ? LeastLength * radius : 0, radius),
             HeadingDegrees = BodyRecipe.Within(name, nameof(HeadingDegrees), HeadingDegrees, -360, 360),
         };
     }
