@@ -53,6 +53,30 @@ public readonly record struct DetailView(
     /// accepted.</remarks>
     public const double Rougher = 2;
 
+    /// <summary>Whether any Node of a Surface may split farther away for ground rougher than its level's. Where none may, a selection
+    /// asks for no Node's error.</summary>
+    /// <remarks>No Node is rougher than the one above it (<see cref="ISurface.NodeError"/>), so the six roots tell.</remarks>
+    /// <param name="surface">The Surface.</param>
+    /// <param name="before">The Surface it follows, for the one after a step (<see cref="IGroundStep"/>): until the step is over, that
+    /// one's level errors count.</param>
+    public static bool IsRoughAnywhere(ISurface surface, ISurface? before = null)
+    {
+        ArgumentNullException.ThrowIfNull(surface);
+        var ordinary = before ?? surface;
+        for (var face = 0; face < 6; face++)
+        {
+            for (var level = 0; level <= NodeId.MaxLevel; level++)
+            {
+                if (surface.NodeError(new NodeId(face, 0, 0, 0), level) > Rougher * ordinary.LevelError(level))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>The default <see cref="MinReach"/>: one Node side.</summary>
     public const double DefaultMinReach = 1;
 

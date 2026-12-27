@@ -212,7 +212,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         // The horizon is that of the lowest ground any root admits: conservative wherever the ground is higher.
         // Liquid is opaque from above too, so where it has a lowest level, nothing shows through under that.
         (_ground, _opaque) = LowestOf(surface);
-        MayBeRough = IsRoughAnywhere(surface);
+        MayBeRough = DetailView.IsRoughAnywhere(surface);
 
         _scheduler = new SurfaceChunkScheduler(
             surface,
@@ -268,7 +268,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
             _slotStep[slot] = step.Differs(node) ? SlotStep.Old : SlotStep.Same;
         }
 
-        MayBeRough |= IsRoughAnywhere(step.After);
+        MayBeRough |= DetailView.IsRoughAnywhere(step.After, step.Before);
         var (ground, opaque) = LowestOf(step.After);
         (_ground, _opaque) = (Math.Min(_ground, ground), Math.Min(_opaque, opaque));
     }
@@ -291,7 +291,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         _selector.Weight = 0;
         _scheduler.Follow(_surface);
         (_ground, _opaque) = LowestOf(_surface);
-        MayBeRough = IsRoughAnywhere(_surface);
+        MayBeRough = DetailView.IsRoughAnywhere(_surface);
         for (var slot = 0; slot < _slotStep.Length; slot++)
         {
             var was = _slotStep[slot];
@@ -412,25 +412,8 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
 
     public bool IsChanging => _step is not null;
 
-    // Whether any Node may split for ground rougher than its level's, so that edges may be mixed (SelectedNode.MixedEdges). No Node
-    // is rougher than the one above it, so the roots tell.
+    // Whether any Node may split for ground rougher than its level's, so that edges may be mixed (SelectedNode.MixedEdges).
     public bool MayBeRough { get; private set; }
-
-    public static bool IsRoughAnywhere(ISurface surface)
-    {
-        for (var face = 0; face < 6; face++)
-        {
-            for (var level = 0; level <= NodeId.MaxLevel; level++)
-            {
-                if (surface.NodeError(new NodeId(face, 0, 0, 0), level) > DetailView.Rougher * surface.LevelError(level))
-                {
-                    return true;
-                }
-            }
-        }
-
-        return false;
-    }
 
     // Whether the step's ground is on its way, or just there with its shadows still following.
     public bool IsFading => _fading is not null;
