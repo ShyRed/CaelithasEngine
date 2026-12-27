@@ -25,6 +25,7 @@ internal static class LandingSearch
     private const double LowestSun = 15 * Degree;
     private const double HighestSun = 60 * Degree;
     private const double BestSun = 35 * Degree;
+    private const double Leeway = 5 * Degree;
 
     // Metres above the sea on the shore, so the eye stands on dry ground.
     private const double Beach = 2;
@@ -33,6 +34,10 @@ internal static class LandingSearch
     private const int MostShores = 400;
 
     public static bool IsDay(double3 place, double3 sun) => Math.Asin(Math.Clamp(double3.Dot(place, sun), -1, 1)) is >= LowestSun and <= HighestSun;
+
+    // Whether a place found before still will do. A little wider, so that one found at the edge doesn't fall out again while the
+    // picture goes dark.
+    public static bool IsStillDay(double3 place, double3 sun) => Math.Asin(Math.Clamp(double3.Dot(place, sun), -1, 1)) is >= LowestSun - Leeway and <= HighestSun + Leeway;
 
     // sun: the direction to it from the body's centre, in the body's axes.
     public static Landing Find(BodyMap map, ISurface ground, double3 sun)
