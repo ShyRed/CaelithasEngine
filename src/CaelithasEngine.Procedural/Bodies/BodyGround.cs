@@ -20,8 +20,10 @@ public sealed class BodyGround : IExactGround
     private const int NoSolve = 1;
     private const int NoGround = 2;
 
-    // What is laid out of the coarse map takes, a cell of it; a region's ground; and a solve kept for its neighbours or for drawing.
-    internal const int LaidOutBytes = 57;
+    // What is laid out of the coarse map takes, a cell of it, and with large rivers so many times their network's size more, as each of
+    // their cells is held by place too; a region's ground; and a solve kept for its neighbours or for drawing.
+    internal const int LaidOutBytes = 48;
+    internal const double RiversTimes = 3.5;
     internal const int RegionBytes = 110_000;
     internal const int SolveBytes = 200_000;
 
@@ -151,7 +153,8 @@ public sealed class BodyGround : IExactGround
                 solves += solve.Map is not null && (_kept.Length == 0 || _kept[solve.Region] is null) ? 1 : 0;
             }
 
-            return ((long)Coarse.Grid.Count * LaidOutBytes) + (held * (long)RegionBytes) + (solves * SolveBytes);
+            var rivers = (long)((Wear?.BodyWaters.Rivers.Bytes ?? 0) * RiversTimes);
+            return ((long)Coarse.Grid.Count * LaidOutBytes) + rivers + (held * (long)RegionBytes) + (solves * SolveBytes);
         }
     }
 

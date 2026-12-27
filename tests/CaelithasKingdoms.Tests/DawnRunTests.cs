@@ -30,6 +30,20 @@ namespace CaelithasKingdoms.Tests;
 [Collection(SerialTests.Name)]
 public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture<DawnRunTests.SharedCache>
 {
+    // By keys: the pause Screen, Planets, the first one picked, as the list names it, and focus on the button to go there, past the end
+    // of the list.
+    private static string[] ToPlanet(string first) =>
+    [
+        "--press", "Key/Escape", "--expect-focus", "Resume", "--press", "Key/Down", "--expect-focus", "Planets", "--press", "Key/Enter",
+        "--expect-focus", first, "--press", "Key/Enter", "--press", "Key/Up", "--expect-focus", "Back",
+        "--press", "Key/Up", "--press", "Key/Up", "--press", "Key/Up", "--expect-focus", "Go there",
+    ];
+
+    private static readonly string[] ByPauseHome =
+    [
+        "--press", "Key/Escape", "--expect-focus", "Resume", "--press", "Key/Down", "--press", "Key/Down", "--expect-focus", "Go home", "--press", "Key/Enter", "--home",
+    ];
+
     private static readonly TimeSpan Step = TimeSpan.FromSeconds(0.25);
 
     // SDR, reduced motion, which stills the stars' twinkle, so the screenshots repeat, and the forest at the software
@@ -64,7 +78,7 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
         [
             // Play, pause, back to the main menu, and Play again: the morning stops and starts clean.
             "--expect-focus", "Play", "--press", "Key/Enter",
-            "--press", "Key/Escape", "--expect-focus", "Resume", "--press", "Key/Down", "--press", "Key/Down",
+            "--press", "Key/Escape", "--expect-focus", "Resume", "--press", "Key/Up",
             "--expect-focus", "Main menu", "--press", "Key/Enter", "--expect-focus", "Play", "--press", "Key/Enter",
 
             // Night, half an hour before moonrise; the moon up; the sun up, then a walk towards the moonrise.
@@ -237,7 +251,7 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
             "--body", "47:fresh",
             "--expect-focus", "Play", "--press", "Key/Enter",
             "--stop", "orbit", "--settle", "--screenshot", orbit,
-            "--press", "Key/Escape", "--expect-focus", "Resume", "--press", "Key/Down", "--press", "Key/Down",
+            "--press", "Key/Escape", "--expect-focus", "Resume", "--press", "Key/Up",
             "--expect-focus", "Main menu", "--press", "Key/Enter", "--expect-focus", "Play", "--press", "Key/Enter",
             "--stop", "inland", "--settle",
             "--descend", "3", "--wait", "190", "--settle", "--screenshot", coast,
@@ -285,8 +299,13 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
             "--world", "12", "--world", "5", "--go", "--descend", "2", "--wait", "130", "--settle", "--screenshot", land,
             "--world", "12", "--go", "--stop", "land", "--wait", "3",
             "--home", "--stop", "edge", "--settle", "--screenshot", after,
+
+            // The same as a player does it: pick a planet, go, call that off, go all the same, come home, and once more. --go and
+            // --home only wait there until the player has arrived.
+            .. ToPlanet("Thousand Islands"), "--press", "Key/Enter", "--expect-focus", "Stay here", "--press", "Key/Enter", "--expect-focus", "Go there", "--press", "Key/Enter", "--go", .. ByPauseHome,
+            .. ToPlanet("Thousand Islands (ready)"), "--press", "Key/Enter", "--go", .. ByPauseHome,
             "--world", "5", "--go", "--stop", "globe", "--settle",
-            "--press", "Key/Escape", "--expect-focus", "Resume", "--press", "Key/Down", "--press", "Key/Down",
+            "--press", "Key/Escape", "--expect-focus", "Resume", "--press", "Key/Up",
             "--expect-focus", "Main menu", "--press", "Key/Enter", "--expect-focus", "Play", "--press", "Key/Enter",
             "--world", "5", "--go", "--descend", "10", "--wait", "20", "--home", "--wait", "3", "--quit",
             "--validation", "--timeout", "840",
@@ -298,7 +317,7 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
             builder.Time = time;
             builder.ConfigureLogging(logging => logging.AddProvider(log));
             builder.SettingsStore = new InMemorySettingsStore { Text = Settings };
-            builder.UseRendering(new RenderingOptions { MainWindow = new WindowOptions { Title = "World", Size = new int2(192, 108) } });
+            builder.UseRendering(new RenderingOptions { MainWindow = new WindowOptions { Title = "World", Size = new int2(640, 720) } });
             builder.UseAssets(new AssetOptions
             {
                 AssetsDirectory = folder.Combine("assets"),
@@ -313,6 +332,10 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
         Assert.Equal(0, app.Context.Rendering.Gpu.ValidationErrorCount);
         var asked = log.Entries.Where(entry => entry.Message.StartsWith("Asked for world 5", StringComparison.Ordinal)).Select(entry => entry.Message).ToArray();
         Assert.Equal(["Asked for world 5: Baking", "Asked for world 5: Done", "Asked for world 5: Baking"], asked);
+
+        // The second visit by the menu made nothing.
+        var planet = log.Entries.Where(entry => entry.Message.StartsWith("Asked for world Thousand Islands", StringComparison.Ordinal)).Select(entry => entry.Message[^4..]).ToArray();
+        Assert.Equal(("king", "Done", "Done"), (planet[0], planet[^2], planet[^1]));
         Keep(land, "world-land");
         Keep(after, "world-home");
         var (one, other) = (PngImage.Read(before).Samples, PngImage.Read(after).Samples);

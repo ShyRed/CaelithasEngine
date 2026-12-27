@@ -35,10 +35,14 @@ internal sealed class BakedRegion
         _there = there;
         _map = map;
         _field = new BodyField(map, layer, unfinished: true);
+        Cells = map.Layer<float>(layer);
     }
 
     /// <summary>The region's number.</summary>
     public int Region { get; }
+
+    /// <summary>The same cell by cell, on <see cref="BakeRegions.FinishedGrid"/>; NaN where a solve is missing.</summary>
+    public BodyLayer<float> Cells { get; }
 
     /// <summary>All of its ground, final or not: only read where <see cref="IsFinal"/>.</summary>
     public BodyField Field => _field;

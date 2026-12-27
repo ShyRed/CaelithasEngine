@@ -70,13 +70,67 @@ By slope, rivers of 90 to 300 m: up to 10 cm/km 1.59 (Earth 1.51), 10 to 50 1.38
 
 ### Limits
 
-- **Beside a lake that stands higher than its banks** the river is raised to the lake's level: 15 to 216 of some 50,000 to 69,000 nodes a body, by up to 23 to 400 m. The water stands above the ground there, until W5g gives lakes their shores or W5e the river its banks.
+- **Some rivers stand high above their ground:** [below](#rivers-above-their-ground).
 - **Hairpins:** where a river turns back over the cell beside it, at most one or two places a body, its curve has a sharp tip.
 - **Waterfalls** are 7 to 30 reaches a body, those that fall by 400 m and more.
 - **No river has arms,** and over some 0.8 to 1.6 km of width bends of their own fade out.
 - **A river can stand higher than the lake it leaves:** of 57 to 86 sources in lakes a body, 1 to 7 by over 10 m, at most by 127 m, where the ground below may not be cut deep enough.
-- **Memory:** nothing raises the smallest river when a body has too many: with the most rain a Recipe allows, 15 m a year, they take 10.4 MB and 47 ms.
+- **Memory:** nothing raises the smallest river when a body has too many: with the most rain a Recipe allows, 15 m a year, they take 10.4 MB and 47 ms. On the heap all that belongs to large rivers is 3 to 4 times their network, and the memory budget counts it so.
 - **Under 90 m there are no numbers.** Such rivers wind as those of 90 to 150 m.
+
+## Third part: a region's rivers and small lakes
+
+### Against the brief
+
+All regions with land of Seeds 1 and 47 with Earth's settings, rivers of 10 m and more:
+
+| Done when | Result |
+| --- | --- |
+| Every river reaches a sea or a lake | All but 4 and 1 a body, 7 to 77 m wide where they end: there two solves disagree, and the water goes on elsewhere |
+| Discharge adds up at each junction | Inside a region to seven digits, as solves hold it. In the mixed rows it is a mean, and at 96 to 348 of 425,000 to 615,000 confluences less goes on than comes, on half of them by under 2% |
+| Equal across a region's edge | 90,134 reaches within two rows of an edge, asked from both sides: all equal to the bit |
+| The level never rises | It rises on 14 to 54 of 572,000 to 866,000 reaches a body, by up to 165 m: small lakes at an edge whose level two solves don't agree on |
+| Sizes | Half of the regions under 0.05 to 0.09 MB, at most 0.81 MB, of 1.3 MB. A solve needs 0.4 MB more for it, once W5e reads the rivers. With lakes 0.12 MB on the heap in the mean over all 384 regions; nothing is held yet, and W5e adds it to `BodyGround.Bytes` |
+| Time | Half of the regions 5 to 12 ms, nine in ten under 8 to 22 ms, single ones 44 ms, with eight at once |
+
+- **653,000 to 1,002,000 cells of rivers a body,** in 228,000 to 387,000 rivers, most of them one or two cells long.
+- **1,667 and 874 small lakes** of four cells and more, on 22,000 and 10,000 cells.
+- **Winding** in the middle: 1.20 to 1.22 for rivers of 10 to 30 m, 1.24 for those of 30 to 90 m, which lie on steeper ground than large ones. For these there are no numbers of Earth's to hold them to.
+- **With 5 m of rain** (Seed 1) a body has 2.1 million cells of rivers from 10 m width. A region then took at most 33 ms, and 100,628 reaches at edges are equal, none different.
+
+### What the first tries got wrong
+
+| | |
+| --- | --- |
+| Every branch from the middle of one cell to the middle of the next, as planned | Straight sticks in eight directions, five of them meeting in one point like a star. Branches now come in along the river's next stretch, bending downstream |
+| A hollow's level read from the ground of its sill | Beside a held river the sill is that river, and its ground may lie far below its level: rivers rose by up to 1,400 m |
+| A level held up by four cells ahead | A reach then looked past the rows a region knows, and 1.5% of the reaches within five rows of an edge differed. One cell is enough, and two rows are promised |
+
+**The review changed three things.** A region's rivers were made with every new solve and could still change afterwards: now nothing makes them before W5e reads them, and they say themselves where they are final. A river too narrow to go on ended on land as if in water, and circles took all rivers above them out of the map: both end on dry ground now and are counted. A lake's level could depend on which cell came first.
+
+### Rivers above their ground
+
+On each of four bodies 23 to 161 of some 50,000 to 67,000 cells of large rivers stand over 100 m above coarse ground, up to 400 m and more. **On three of the four it is one river that crosses very rough mountains.** No ground is cut below half the noise's strength there, or finer noise would draw ponds. So the river can't get lower than some 500 to 960 m, and all of it above that place, 1,300 to 2,200 km, is lifted. On the fourth it is a lake.
+
+Tried, not built: river cells that may be cut as deep as they need, up to the 2,000 m that hold for all ground.
+
+| Seed | Over 50 / 100 m above the ground, today | With it | Cut over 300 m into the ground, today and with it |
+| --- | --- | --- | --- |
+| 1 | 281 / 161 cells | 37 / 2 | 2,955 and 3,376 |
+| 7 | 272 / 160 | 17 / 1 | 2,062 and 2,422 |
+| 47 | 235 / 117 | 20 / 0 | 2,468 and 2,873 |
+| 338112 | 92 / 23 | 29 / 10 | 1,307 and 1,504 |
+
+It moves the ground, and ponds could come up beside such rivers until the noise fades out near water. So W5e does both at once, as its first step.
+
+**Lakes with low banks are another matter:** beside 20 to 44 of 134 to 173 large lakes a body dry ground lies over 100 m below the water, always in a coarse cell that stands higher than the lake. Smooth ground and noise dip there. W5g mends it: it holds the ground just outside a lake above its level.
+
+### Weak spots of the maps
+
+- **Small rivers in plains run side by side** like the teeth of a comb, on a grid's scale. It is the routing of W5c, and rarer than on Earth's own ground at 10 km, but one sees it.
+- **Bends are smaller and more even than the Red River's** beside which one stretch was laid, and there are no cut-off loops, no bars and no old courses.
+- **Small lakes are squares of 10 km** until W5g gives them shores.
+- **Some rivers in rough mountains still lie above their ground** (above).
 
 ## For later slices
 

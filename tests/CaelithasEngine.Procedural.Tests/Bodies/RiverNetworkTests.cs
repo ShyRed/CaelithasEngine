@@ -75,8 +75,10 @@ public sealed class RiverNetworkTests
     [Fact]
     public void Reaches_MeetWithoutAGapOrACorner_WindAsOnEarth_AndHaveThePinnedBits()
     {
-        var lay = Lay(new BodyRecipe { Seed = 1 }).Body;
-        var (rivers, again) = (lay(10).Rivers, lay(10).Rivers);
+        // Again as for a body whose maps rested: from the map the Asset Cache gives back.
+        var recipe = new BodyRecipe { Seed = 1 };
+        var (rivers, again) = (Lay(recipe).Body(10).Rivers, Lay(recipe, BodyMap.Codec.Read(BodyMapTests.Write(SharedBodies.Bake(recipe)))).Body(10).Rivers);
+        Assert.Equal(rivers.Nodes, again.Nodes);
         using var hash = new GoldenHash();
         Span<double> bits = stackalloc double[4];
         var (joints, jumps) = (0, 0);
@@ -115,8 +117,8 @@ public sealed class RiverNetworkTests
 
             // A branch ends on the river it joins; a river goes on the way it came.
             var next = rivers.Reach(down);
-            var start = next.At(0);
-            Assert.True((start.Direction - end.Direction).Length() < 1e-12 && start.Level == end.Level, $"A gap below node {node}.");
+            var start = next.At(down == node - 1 ? 0 : rivers.PlaceOfJoint(down, rivers.CellOf(node), rivers.DischargeOf(node)));
+            Assert.True((start.Direction - end.Direction).Length() < 1e-12 && Math.Abs(start.Level - end.Level) < 1e-6, $"A gap below node {node}.");
             if (down == node - 1)
             {
                 var (before, after) = (end.Direction - reach.At(1 - 1e-6).Direction, next.At(1e-6).Direction - start.Direction);
@@ -131,7 +133,7 @@ public sealed class RiverNetworkTests
         Assert.True(joints > 500 && jumps <= 0.002 * joints, $"At {jumps} of {joints} nodes more or less water goes on than came.");
         Assert.InRange(narrow.Winding, 1.2, 1.7);
         Assert.InRange(wide.Winding, 1, 1.1);
-        Assert.Equal("8e85ed30b93e7d70fa9384d99a702fa9", hash.ToString());
+        Assert.Equal("410dddd2ade876cb6477549dba2f5398", hash.ToString());
     }
 
     // How long rivers are over the straight way of their reaches.
@@ -157,9 +159,9 @@ public sealed class RiverNetworkTests
     }
 
     // The body's waters, and its rivers from some width up.
-    private static (HeldWaters Waters, Func<double, BodyWaters> Body) Lay(BodyRecipe recipe)
+    private static (HeldWaters Waters, Func<double, BodyWaters> Body) Lay(BodyRecipe recipe, BodyMap? rested = null)
     {
-        var map = SharedBodies.Bake(recipe);
+        var map = rested ?? SharedBodies.Bake(recipe);
         var shape = new MapShape(recipe, map);
         var wear = CoarseWear.Of(recipe, map, shape)!;
         Assert.True(wear.Lay(int.MaxValue));

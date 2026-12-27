@@ -91,7 +91,7 @@ Built by W2g ([sizes and times](../plans/worlds-results-many-bodies.md)).
 
 | | First shape | Coarse map | Laid out from it | One region | A player on a body: maps and 9 regions |
 | --- | --- | --- | --- | --- | --- |
-| In memory | 1.1 MB, 0.1 MB at rest | 17 MB | 22 MB | 0.15 MB, its solve 0.2 MB | About 41 MB on a server, 47 MB where it is drawn |
+| In memory | 1.1 MB, 0.1 MB at rest | 17 MB | 23 MB; 19 MB without rivers, up to 90 MB without a sea in 5 m of rain a year | 0.15 MB, its solve 0.2 MB | About 41 MB on a server, 47 MB where it is drawn |
 | In the Asset Cache | 0.5 MB | 5 to 7 MB | – | 0.03 MB | – |
 
 - **One memory budget for all bodies** (`BodyList.MemoryBytes`, `BodiesOptions`): 256 MiB with a client, 1.5 GiB on a server without one [A]. At some 40 MB a body, 256 MiB hold five or six in use or lately left, and 1.5 GiB 32 players each on their own. Once it is exceeded, what nobody has wanted for longest goes, one a Frame or Tick: regions of exact ground first, over all bodies, then whole coarse maps with all that is laid out from them. What was wanted within the last 5 seconds never goes, even if it takes more than the budget.

@@ -410,7 +410,7 @@ public sealed class BodyMapTests
     // −1 to 1, unrelated from cell to cell: the roughest map there is.
     private static float Hash(int cell, int seed) => (float)((Seed.From((ulong)seed).At((ulong)cell).ToUnitDouble() * 2) - 1);
 
-    private static byte[] Write(BodyMap map)
+    internal static byte[] Write(BodyMap map)
     {
         var writer = new ArrayBufferWriter<byte>();
         BodyMap.Codec.Write(map, writer);

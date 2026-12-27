@@ -169,7 +169,8 @@ internal readonly struct RegionSolveRecipe : IRecipe
 
 /// <summary>Runs a region's stages one after another as one Generator, which gives them the cache, priorities, cancelling and
 /// shared runs.</summary>
-/// <remarks>Its output is one layer, <see cref="Layer"/>: the last stage's height less the first's.</remarks>
+/// <remarks>Its output is one layer, <see cref="Layer"/>: the last stage's height less the first's. What a region's rivers are made from
+/// (<see cref="RegionRivers.Ways"/>, <see cref="RegionRivers.Flow"/>) isn't kept before something reads them (W5e).</remarks>
 [Deterministic]
 internal sealed partial class RegionSolveGenerator(ILogger logger) : Generator<RegionSolveRecipe, BodyMap>
 {

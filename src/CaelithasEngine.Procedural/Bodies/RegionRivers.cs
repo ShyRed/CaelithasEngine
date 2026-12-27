@@ -1,0 +1,427 @@
+using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Procedural.Terrain;
+
+namespace CaelithasEngine.Procedural.Bodies;
+
+/// <summary>A Bake Region's rivers and small lakes, on its finished ground, with some rows around it.</summary>
+/// <remarks>
+/// <para>
+/// <b>What a cell holds follows from the cell alone,</b> whichever region asks: its water is the mean of the solves that share in it, as
+/// its ground is; its way is the one its own region's solve gives, or the steepest where finished ground doesn't fall that way; a
+/// lake has the level it has in the solve of the region that holds the lowest-numbered of its cells. So neighbours read one river
+/// where it goes from one into the other: within two rows of their edge every reach has the same bits.
+/// </para>
+/// <para>
+/// <b>While a solve is missing,</b> rivers near the cells that need it may still change: <see cref="IsFinal"/> says where they won't.
+/// </para>
+/// <para>Large rivers, their lakes and the sea are the body's (<see cref="BodyWaters"/>). A river that reaches them ends there.</para>
+/// </remarks>
+[Deterministic]
+[GameplayOutput]
+internal sealed class RegionRivers
+{
+    /// <summary>The layer of a solve that says where water goes: the slot of <see cref="BodyGrid.Neighbour"/> in the lowest four bits,
+    /// <see cref="Ends"/> where it ends, and above them the solve's own number of the lake's first cell, plus one; 0 for none.</summary>
+    public const string Ways = "ways";
+
+    /// <summary>The layer of what flows out of a cell, in the units of <see cref="HeldWaters.WaterOf"/>.</summary>
+    public const string Flow = "flow";
+
+    /// <summary>In <see cref="Ways"/>: water ends here.</summary>
+    public const int Ends = 8;
+
+    /// <summary>Rows looked at around the region.</summary>
+    public const int Rows = BakeRegions.FinishedRows;
+
+    /// <summary>A hollow of fewer cells isn't a lake: a river runs through it at the level of its sill.</summary>
+    public const int LeastLake = 4;
+
+    /// <summary>Nor is one that is less deep, in metres on ground of Earth's heights.</summary>
+    public const double ShallowestLake = 5;
+
+    // How many cells down its way a cell's level is held up by what lies ahead. A reach looks three nodes ahead, and all of them have
+    // to lie in the rows looked at.
+    private const int Ahead = 1;
+
+    // Rows a reach depends on: three nodes down, the branches there, a level one farther and the ground around it.
+    private const int Looks = 6;
+
+    private readonly BodyGrid _grid;
+    private readonly RegionLake[] _lakes;
+    private readonly bool[] _isFinal;
+
+    private RegionRivers(BodyGrid grid, RiverNetwork rivers, RegionLake[] lakes, bool[] isFinal) => (_grid, Rivers, _lakes, _isFinal) = (grid, rivers, lakes, isFinal);
+
+    /// <summary>The rivers, also those cells of them that lie in the rows around. At the outermost they are cut.</summary>
+    public RiverNetwork Rivers { get; }
+
+    /// <summary>The lakes with a cell in the region or the rows around, by <see cref="RegionLake.Id"/>.</summary>
+    public ReadOnlySpan<RegionLake> Lakes => _lakes;
+
+    /// <summary>Whether the reaches that begin in a cell are as they will always be, and as every other region that says so has them: all
+    /// they depend on is in the rows looked at, and every solve that shares in it was there.</summary>
+    /// <param name="cell">The cell's number on the body.</param>
+    public bool IsFinal(int cell) => _grid.IndexOfBody(cell) is >= 0 and var at && _isFinal[at];
+
+    /// <summary>A region's rivers from the solves there are.</summary>
+    /// <param name="cut">How the body is cut.</param>
+    /// <param name="region">The region.</param>
+    /// <param name="change">Its finished change on <see cref="BakeRegions.FinishedGrid"/>, NaN where a solve is missing.</param>
+    /// <param name="solves">As for <see cref="BakeRegions.Finish"/>, with the layers <see cref="Ways"/> and <see cref="Flow"/>.</param>
+    /// <param name="shape">What the coarse map gives to all ground.</param>
+    /// <param name="waters">The body's waters.</param>
+    /// <param name="least">Narrower rivers are left out, in metres.</param>
+    public static RegionRivers Of(BakeRegions cut, int region, BodyLayer<float> change, ReadOnlySpan<BodyMap?> solves, MapShape shape, BodyWaters waters, double least)
+    {
+        var cells = new Cells(cut, region, change, solves, shape, waters);
+        return new RegionRivers(cut.FinishedGrid(region), cells.Rivers(least), cells.Lakes(), cells.Final());
+    }
+
+    private sealed class Cells
+    {
+        private readonly BakeRegions _cut;
+        private readonly BodyGrid _grid;
+        private readonly BodyWaters _waters;
+        private readonly Solve?[] _solves;
+        private readonly int[] _needs;
+        private readonly double _scale;
+
+        // Of each cell: how high its water or its ground stands (NaN where a solve is missing), what flows out of it, and where to, −1
+        // where the water ends or leaves the rows looked at; which hollow it is in, by the lowest cell's number on the body, whether its water
+        // ends there, and whether water is held there.
+        private readonly float[] _level;
+        private readonly long[] _flow;
+        private readonly int[] _down;
+        private readonly int[] _hollow;
+        private readonly bool[] _isEnd;
+        private readonly Water[] _held;
+        private readonly SortedDictionary<(int Id, int Region), (RegionLake Lake, bool IsLake)> _hollows = [];
+
+        // The region whose solve gave a hollow its level.
+        private readonly int[] _home;
+
+        public Cells(BakeRegions cut, int region, BodyLayer<float> change, ReadOnlySpan<BodyMap?> solves, MapShape shape, BodyWaters waters)
+        {
+            (_cut, _grid, _waters, _needs, _scale) = (cut, cut.FinishedGrid(region), waters, cut.Needs(region), waters.Shape.Scale);
+            var ground = new FineGround(shape, BodyGrid.Whole(cut.FineSize));
+            _solves = new Solve?[solves.Length];
+            for (var k = 0; k < solves.Length; k++)
+            {
+                _solves[k] = solves[k] is { } solve ? new Solve(solve, ground, waters.Held) : null;
+            }
+
+            var count = _grid.Count;
+            (_level, _flow, _down) = (new float[count], new long[count], new int[count]);
+            (_hollow, _home, _isEnd, _held) = (new int[count], new int[count], new bool[count], new Water[count]);
+            Span<int> who = stackalloc int[BakeRegions.MostSharing];
+            Span<double> shares = stackalloc double[BakeRegions.MostSharing];
+            for (var cell = 0; cell < count; cell++)
+            {
+                (_level[cell], _hollow[cell], _down[cell]) = (float.NaN, -1, -1);
+                if (_grid.BodyCell(cell) is >= 0 and var number)
+                {
+                    Read(cell, number, change[cell], ground.At(number), who, shares);
+                }
+            }
+
+            for (var cell = 0; cell < count; cell++)
+            {
+                // Where a solve is missing nobody knows yet whether the ground falls.
+                if (_down[cell] >= 0 && _hollow[cell] < 0 && _level[_down[cell]] >= _level[cell])
+                {
+                    _down[cell] = Steepest(cell) is >= 0 and var lower ? lower : _down[cell];
+                }
+            }
+
+            // Two solves may differ a little in what a cell stands at.
+            var held = _level.AsSpan().ToArray();
+            for (var cell = 0; cell < count; cell++)
+            {
+                for (var (next, k) = (IsInLake(cell) ? -1 : _down[cell], 0); next >= 0 && k < Ahead; (next, k) = (_down[next], k + 1))
+                {
+                    _level[cell] = held[next] > _level[cell] ? held[next] : _level[cell];
+                }
+            }
+        }
+
+        // As far from cells nobody knows, and from the last row, as a reach looks.
+        public bool[] Final()
+        {
+            var (side, isFinal) = (_grid.Side, new bool[_grid.Count]);
+            var run = new int[_grid.Count];
+            for (var cell = 0; cell < run.Length; cell++)
+            {
+                // The largest square of known cells that ends here. A place past a cube corner has no cell and never will.
+                var isKnown = _grid.BodyCell(cell) < 0 || !float.IsNaN(_level[cell]);
+                run[cell] = !isKnown ? 0 : cell < side || cell % side == 0 ? 1 : 1 + Math.Min(run[cell - 1], Math.Min(run[cell - side], run[cell - side - 1]));
+                if (run[cell] > 2 * Looks)
+                {
+                    isFinal[cell - (Looks * (side + 1))] = true;
+                }
+            }
+
+            return isFinal;
+        }
+
+        public RegionLake[] Lakes() => [.. _hollows.Values.Where(hollow => hollow.IsLake).Select(hollow => hollow.Lake)];
+
+        public RiverNetwork Rivers(double least)
+        {
+            // Wide enough, or what one that is runs to: that takes no look farther than one cell.
+            var enough = RiverShape.DischargeOf(least) / _waters.Shape.CubicMetres;
+            var isRiver = new bool[_grid.Count];
+            for (var cell = 0; cell < isRiver.Length; cell++)
+            {
+                if (IsStream(cell) && _flow[cell] >= enough)
+                {
+                    isRiver[cell] = true;
+                    if (_down[cell] is >= 0 and var next && IsStream(next))
+                    {
+                        isRiver[next] = true;
+                    }
+                }
+            }
+
+            // From the ends up, so each comes after the one its water goes to. A circle, should two solves ever make one, has no end.
+            var rivers = new List<RiverCell>();
+            var place = new int[_grid.Count];
+            Array.Fill(place, -1);
+            var order = new List<int>();
+            for (var (end, done) = (0, 0); end < isRiver.Length; end++)
+            {
+                if (isRiver[end] && place[end] < 0 && !(_down[end] >= 0 && isRiver[_down[end]]))
+                {
+                    order.Add(end);
+                }
+
+                for (; done < order.Count; done++)
+                {
+                    var cell = order[done];
+                    place[cell] = done;
+                    rivers.Add(Made(cell, isRiver, place, enough));
+                    for (var slot = 0; slot < BodyGrid.Slots; slot++)
+                    {
+                        if (_grid.Neighbour(cell, slot) is >= 0 and var above && isRiver[above] && _down[above] == cell)
+                        {
+                            order.Add(above);
+                        }
+                    }
+                }
+
+                // Two solves may have made a circle, over ground that their mean leaves without a way out. It ends at the lowest number.
+                if (end == isRiver.Length - 1 && NextCircle(isRiver, place, order.Count) is >= 0 and var circle)
+                {
+                    (_down[circle], _isEnd[circle], end) = (-1, true, circle - 1);
+                }
+            }
+
+            return new RiverNetwork(BodyGrid.Whole(_cut.FineSize), _waters.Shape, 0, rivers, isPiece: true);
+        }
+
+        private RiverCell Made(int cell, bool[] isRiver, int[] place, double enough)
+        {
+            var next = _down[cell];
+            var made = new RiverCell(_grid.BodyCell(cell), next >= 0 && isRiver[next] ? place[next] : -1, _flow[cell], _level[cell]);
+            if (next >= 0 && (_held[next] != Water.None || IsInLake(next)))
+            {
+                var node = _held[next] == Water.River ? _waters.NodeIn(_grid.BodyCell(next)) : -1;
+                made = made with { Mouth = _grid.BodyCell(next), MouthLevel = _level[next] };
+                if (node >= 0)
+                {
+                    var joint = _waters.Rivers.JointAt(node, _grid.BodyCell(cell), _flow[cell] * _waters.Shape.CubicMetres);
+                    made = made with { MouthLevel = (float)joint.Level, Joint = joint };
+                }
+            }
+            else if (made.Down < 0)
+            {
+                made = made with { IsCut = next < 0 ? !_isEnd[cell] : float.IsNaN(_level[next]) };
+            }
+
+            // Out of a lake of the region's own, or out of one every region holds: that has no way into the solve's drainage, which takes its
+            // water in beside it.
+            for (var slot = 0; slot < BodyGrid.Slots; slot++)
+            {
+                if (_grid.Neighbour(cell, slot) is >= 0 and var beside
+                    && ((_down[beside] == cell && IsInLake(beside) && _flow[beside] >= enough) || (_held[beside] == Water.Lake && _level[beside] >= _level[cell] && IsLetOut(cell, _level[beside]))))
+                {
+                    made = made with { Source = _grid.BodyCell(beside), SourceLevel = _level[beside] };
+                }
+            }
+
+            return made;
+        }
+
+        // Whether a small river comes to a cell's coarse cell from the held lake that stands at a level.
+        private bool IsLetOut(int cell, float level)
+        {
+            var (held, block) = (_waters.Held, _waters.Held.BlockOf(_grid.BodyCell(cell)));
+            for (var slot = 0; slot < BodyGrid.Slots; slot++)
+            {
+                if (held.DonorOver(block, slot) is >= 0 and var donor && held.LeavesALake(donor) && held.LakeIn(donor) == level)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        // The lowest number on the body in a circle of river cells that have no place yet; −1 when all have one.
+        private int NextCircle(bool[] isRiver, int[] place, int placed)
+        {
+            for (var start = 0; start < isRiver.Length; start++)
+            {
+                if (!isRiver[start] || place[start] >= 0)
+                {
+                    continue;
+                }
+
+                // However long the way to it is, after as many steps as there are cells one is in it.
+                var cell = start;
+                for (var k = 0; k <= isRiver.Length - placed; k++)
+                {
+                    cell = _down[cell];
+                }
+
+                var lowest = cell;
+                for (var next = _down[cell]; next != cell; next = _down[next])
+                {
+                    lowest = _grid.BodyCell(next) < _grid.BodyCell(lowest) ? next : lowest;
+                }
+
+                return lowest;
+            }
+
+            return -1;
+        }
+
+        private bool IsStream(int cell) => !float.IsNaN(_level[cell]) && _held[cell] == Water.None && !IsInLake(cell);
+
+        private bool IsInLake(int cell) => _hollow[cell] >= 0 && _hollows[(_hollow[cell], _home[cell])].IsLake;
+
+        private void Read(int cell, int number, float change, float ground, Span<int> who, Span<double> shares)
+        {
+            _held[cell] = _waters.Held.At(number, ground, out var level);
+            if (_held[cell] != Water.None)
+            {
+                // The curve may stand higher, where water ahead is held up.
+                _level[cell] = _held[cell] == Water.River && _waters.NodeIn(number) is >= 0 and var node ? _waters.Rivers.LevelOf(node) : level;
+                return;
+            }
+
+            var flow = 0.0;
+            var count = _cut.Shares(number, who, shares);
+            for (var k = 0; k < count; k++)
+            {
+                if (SolveOf(who[k]) is not { } sharing)
+                {
+                    return;
+                }
+
+                flow += shares[k] * sharing.FlowOf(sharing.Grid.IndexOfBody(number));
+            }
+
+            var own = SolveOf(_cut.RegionOf(number))!;
+            var way = own.WayOf(own.Grid.IndexOfBody(number));
+            _flow[cell] = (long)flow;
+            _down[cell] = (way & 15) == Ends ? -1 : _grid.Neighbour(cell, way & 15);
+            _isEnd[cell] = (way & 15) == Ends;
+            _level[cell] = (float)((double)ground + change);
+            if (way >> 4 is > 0 and var first)
+            {
+                var id = own.Grid.BodyCell(first - 1);
+
+                // As the solve of the region it belongs to has it, or as the cell's own if that one has no such hollow. Until the first is there
+                // nobody can say.
+                var region = _cut.RegionOf(id);
+                if (SolveOf(region) is not { } home)
+                {
+                    (_level[cell], _down[cell], _isEnd[cell]) = (float.NaN, -1, false);
+                    return;
+                }
+
+                var isHome = home.BeginsAt(home.Grid.IndexOfBody(id));
+                region = isHome ? region : _cut.RegionOf(number);
+                if (!_hollows.TryGetValue((id, region), out var hollow))
+                {
+                    var (surface, cells, deep) = isHome ? home.HollowAt(home.Grid.IndexOfBody(id)) : own.HollowAt(first - 1);
+                    hollow = (new RegionLake(id, surface, cells), cells >= LeastLake && deep >= ShallowestLake * _scale);
+                    _hollows.Add((id, region), hollow);
+                }
+
+                (_hollow[cell], _home[cell], _level[cell]) = (id, region, hollow.Lake.Level);
+            }
+        }
+
+        private Solve? SolveOf(int region) => _needs.AsSpan().IndexOf(region) is >= 0 and var at ? _solves[at] : null;
+
+        private int Steepest(int cell)
+        {
+            var (best, most) = (-1, 0.0);
+            for (var slot = 0; slot < BodyGrid.Slots; slot++)
+            {
+                if (_grid.Neighbour(cell, slot) is >= 0 and var other && (_level[cell] - (double)_level[other]) / (slot < 4 ? 1 : 1.414_213_562_373_095_1) is var fall && fall > most)
+                {
+                    (best, most) = (other, fall);
+                }
+            }
+
+            return best;
+        }
+    }
+
+    /// <summary>One solve's layers, and its hollows once they are asked for.</summary>
+    private sealed class Solve(BodyMap map, FineGround ground, HeldWaters held)
+    {
+        private readonly BodyLayer<float> _change = map.Layer<float>(RegionSolveGenerator.Layer);
+        private readonly BodyLayer<int>? _ways = map.Layers.Any(layer => layer.Name == RegionRivers.Ways) ? map.Layer<int>(RegionRivers.Ways) : null;
+        private readonly BodyLayer<float>? _flow = map.Layers.Any(layer => layer.Name == RegionRivers.Flow) ? map.Layer<float>(RegionRivers.Flow) : null;
+        private int[]? _wet;
+
+        public BodyGrid Grid => map.Grid;
+
+        /// <summary>A cell's value in layer <see cref="RegionRivers.Ways"/>. A solve that failed has no such layer, as its ground is plain, and then
+        /// no water has a way.</summary>
+        public int WayOf(int cell) => _ways is null ? Ends : _ways[cell];
+
+        /// <summary>The same for <see cref="RegionRivers.Flow"/>.</summary>
+        public float FlowOf(int cell) => _flow is null ? 0 : _flow[cell];
+
+        /// <summary>Whether a cell is the first of a hollow.</summary>
+        public bool BeginsAt(int cell) => cell >= 0 && WayOf(cell) >> 4 == cell + 1;
+
+        /// <summary>The hollow whose first cell this is: its level, how many cells it has and how deep it is.</summary>
+        public (float Level, int Cells, double Deep) HollowAt(int first)
+        {
+            // The first cell on the way out that isn't in it stands at the level. Beside held water that is higher than the ground it is that
+            // water's own.
+            var spill = first;
+            while (WayOf(spill) >> 4 == first + 1)
+            {
+                spill = Grid.Neighbour(spill, WayOf(spill) & 15);
+            }
+
+            _wet ??= [.. Enumerable.Range(0, Grid.Count).Where(cell => WayOf(cell) >> 4 != 0)];
+            var isHeld = held.At(Grid.BodyCell(spill), ground.At(Grid.BodyCell(spill)), out var level) != Water.None;
+            level = isHeld ? level : Math.Max(HeightAt(spill), (WayOf(spill) & 15) == Ends ? 0 : float.NegativeInfinity);
+            var (count, lowest) = (0, float.PositiveInfinity);
+            foreach (var cell in _wet)
+            {
+                if (WayOf(cell) >> 4 == first + 1)
+                {
+                    (count, lowest) = (count + 1, Math.Min(lowest, HeightAt(cell)));
+                }
+            }
+
+            return (level, count, (double)level - lowest);
+        }
+
+        private float HeightAt(int cell) => (float)((double)ground.At(Grid.BodyCell(cell)) + _change[cell]);
+    }
+}
+
+/// <summary>A small lake of a Bake Region.</summary>
+/// <param name="Id">The lowest number its cells have on the body.</param>
+/// <param name="Level">Metres above the sea.</param>
+/// <param name="Cells">How many cells are under water.</param>
+internal readonly record struct RegionLake(int Id, float Level, int Cells);
