@@ -175,6 +175,18 @@ internal sealed class OtherWorlds(GameContext game, DawnWorld home, ReferenceFra
         return (EarthLux / EarthLight * star.Luminosity / (4 * Math.PI * distance * distance), Math.Asin(star.Radius / distance));
     }
 
+    // Once a Frame: the worlds the player is on, goes to and asked for last keep their maps, or get them back. Allocates nothing.
+    public void Want(OtherWorld? on, OtherWorld? going)
+    {
+        foreach (var world in _worlds)
+        {
+            if (world == on || world == going || world == Last)
+            {
+                game.Bodies.Want(world.Body);
+            }
+        }
+    }
+
     // Looks for the landing places of the menu's planets that have none yet. Allocates only where a search begins.
     public void FindLandings()
     {
@@ -195,7 +207,8 @@ internal sealed class OtherWorlds(GameContext game, DawnWorld home, ReferenceFra
         landing = world.Landing is { } there && LandingSearch.IsStillDay(there.Direction, SunFrom(world.Body)) ? there : null;
         if (landing is not null)
         {
-            return true;
+            // Not before its ground is back, if its maps were let go.
+            return IsLaidOut(world);
         }
 
         if (world.Failure is not null)
@@ -230,6 +243,8 @@ internal sealed class OtherWorlds(GameContext game, DawnWorld home, ReferenceFra
         (world.Tint, world.Search) = (world.Search.Tint, null);
         return true;
     }
+
+    public static bool IsLaidOut(OtherWorld world) => world.Body.Ground?.Drawn is not null;
 
     // Whether a body's map is there and no ground can be made from it, as when memory ran out: then no Node of it can.
     public static bool CantBeLaidOut(Body body) =>

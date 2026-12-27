@@ -523,6 +523,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         }
 
         _tour = _tour?.Advance(this, frame.Delta.TotalSeconds);
+        _worlds?.Want(_away, Going);
+
         // The planets of the menu get their landing places at once, so that they are ready when the player says go.
         _worlds?.FindLandings();
 
@@ -827,7 +829,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         var state = world.Failure is not null ? BodyTripState.Failed
             : world == Going ? BodyTripState.Leaving
             : world == _away ? BodyTripState.Here
-            : world.Landing is not null && _game.BodyDrawing.IsReady ? BodyTripState.Ready
+            : world.Landing is not null && OtherWorlds.IsLaidOut(world) && _game.BodyDrawing.IsReady ? BodyTripState.Ready
             : BodyTripState.Making;
         return state == BodyTripState.Making ? new BodyTrip(state, bake.StagesDone, bake.Stages) : new BodyTrip(state);
     }
