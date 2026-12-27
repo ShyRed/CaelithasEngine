@@ -97,6 +97,6 @@ Worn mountain ranges inside continents: `Landforms.OldRanges`, pins of kind `Old
 
 **Corners:** the same 80 bodies as above, now also with 10 times all old ranges, and a pinned one across them: finite, below half the radius, the sea's share as asked.
 
-**Cost:** `HeightStage` takes 27 to 30 ms more on one thread with `OldRanges` 1 and 88 to 93 with 5. Nodes at the same places grow by at most 0.3%, at the places above and on the ranges themselves, and only below 50 km.
+**Cost:** `HeightStage` takes 19 to 45 ms more on one thread with `OldRanges` 1 and 63 to 132 with 5, on three Seeds. Nodes at the same places grow by at most 0.3%, at the places above and on the ranges themselves, and only below 50 km; they were counted before the crests became even and not again.
 
 **Weak spots:** on a map of the whole body they are hard to see beside uplands from the plates' noise, which are as high; and those uplands have no direction, so a worn range is the only long line inland. From the ground one is rolling country and no more, as 700 m over 80 km are.
