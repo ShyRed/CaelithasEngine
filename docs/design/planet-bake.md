@@ -1,6 +1,6 @@
 # Planet Bake and Landforms
 
-Status: designed; built are the [Body Map](#body-map) (W2a), [how stages run](#how-the-stages-run) (W2b), [plates](planet-plates.md) (W3a), [temperature and seasons](climate-and-weather.md#temperature-and-seasons) (W4a), [rain](climate-and-weather.md#wind-and-rain) (W4b) and [routing with lakes](planet-drainage.md) (W5a). The Worlds phase builds the rest ([roadmap.md](roadmap.md)) · Package: `CaelithasEngine.Procedural` (headless, so a Dedicated Server runs it)
+Status: designed; built are the [Body Map](#body-map) (W2a), [how stages run](#how-the-stages-run) (W2b), [plates](planet-plates.md) (W3a), [temperature and seasons](climate-and-weather.md#temperature-and-seasons) (W4a), [rain](climate-and-weather.md#wind-and-rain) (W4b) [routing with lakes](planet-drainage.md) (W5a) and [volcano chains](body-landforms.md#volcanoes) (W3b). The Worlds phase builds the rest ([roadmap.md](roadmap.md)) · Package: `CaelithasEngine.Procedural` (headless, so a Dedicated Server runs it)
 
 **A body is generated from its Recipe while the game runs.** That is the main path, and any Seed must work on it. Cooking one before the game ships is an optional shortcut, and nothing may depend on it. Waits, tiers, many bodies and body types: [planet-runtime.md](planet-runtime.md).
 
@@ -78,8 +78,8 @@ Sizes per tier are in [planet-runtime.md](planet-runtime.md#many-bodies). Each s
 A **Landform** is a named feature, such as a crater, a volcano, an orogen or a canyon. Which kinds there are and when each comes: [body-landforms.md](body-landforms.md). Its **Stamp** is a profile with finite support and a known height range, combined into the height by its operator ([planet-landforms.md](../research/planet-landforms.md) section 8).
 
 - **Tectonics (v1).** One break-up of a first continent in closed form, on plates of very different size ([planet-plates.md](planet-plates.md)), plus Stamps for hotspot chains and old orogens. `TectonicStyle` leaves room for stagnant lid, contraction and a simulation without changing callers.
-- **Placement.** Each kind places from `hash(seed, kind, grid cell)`: presence, centre, size and age. Every Node and the Bake apply the same rule, so no state is shared and the order of work cannot matter.
-- **Order.** Stamps apply sorted by `(age, id)`. Each operator has a **Bounds rule** (a conservative height range from its support and amplitude), so `Bounds(node)` stays conservative with Stamps in it.
+- **Placement.** Small kinds place from `hash(seed, kind, grid cell)`: presence, centre, size and age. Large ones, a few dozen a body, place from `hash(seed, kind, number)`, so that more of them only add. Every Node and the Bake apply the same rule, so no state is shared and the order of work cannot matter.
+- **Order.** Kinds that replace the ground, such as craters, apply sorted by `(age, id)`. Where the highest counts, as among volcanoes, no order is needed. Each operator has a **Bounds rule** (a conservative height range from its support and amplitude), so `Bounds(node)` stays conservative with Stamps in it.
 - **Craters.** Above about 40 to 60 km on an Earth-size body they are rasterised into the Body Map before erosion, so drainage and lakes see them. Smaller ones are Stamps per Node. Erosion skips young Stamps.
 - **Gameplay threshold.** A Stamp with 5 m of relief or more is Gameplay Output; below that it is Visual.
 - **Resurfacing Age.** One number per body sets crater density. It is derived (young for an active, wet body; old for a dead one) and can be overridden ([ADR 0023](../adr/0023-physics-derives-defaults-overrides-win.md)).

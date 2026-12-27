@@ -43,7 +43,7 @@ internal sealed class MapShape
     public const double StrengthPerHeight = 0.7;
 
     // The share of the noise that ground on a volcano which still grows lacks.
-    private const float Smooth = 0.8f;
+    private const float Smooth = 0.6f;
 
     // The size whose first octave has number 0: the smallest map ground is made from.
     private const int LeastSize = 64;

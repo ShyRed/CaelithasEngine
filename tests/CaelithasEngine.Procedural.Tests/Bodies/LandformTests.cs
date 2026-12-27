@@ -37,6 +37,22 @@ public sealed class LandformTests
         }
     }
 
+    // The ground of one body with volcanoes, the same bits on every machine: Version and hash change together.
+    [Theory]
+    [InlineData(64, "82e94edb0bc885b5c229f857bdfb40e1")]
+    [InlineData(256, "ea0ba7ba327f32563e9bef5231503a04", Traits = ["Category", "Slow"])]
+    public void Ground_WithVolcanoes_IsPinnedByAGoldenHash(int size, string expected)
+    {
+        var recipe = new BodyRecipe
+        {
+            Seed = 1,
+            Landforms = new Landforms { VolcanoChains = 2, Pins = [new LandformPin("one", LandformKind.Volcano, 30, 60) { Height = 5_000 }, new LandformPin("row", LandformKind.VolcanoChain, -10, -150) { HeadingDegrees = 45, Length = 2e6 }] },
+        };
+        using var hash = new GoldenHash();
+        hash.Add<byte>(SharedBodies.Plain(SharedBodies.Ground(recipe, size)));
+        Assert.Equal(expected, hash.ToString());
+    }
+
     // On another Seed, with chains around it and with the pins in another order: each keeps its place and height, on land and in the sea,
     // and what else is asked holds. Ground from noise alone is quick to make.
     [Theory]

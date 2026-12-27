@@ -158,7 +158,7 @@ internal sealed class HeightStage : BodyStage<HeightParameters>
             // body without plates. Islands stand by the sea as it is then, so they are placed twice. Without any land the sea lies over the
             // highest ground as before, and none rises above that.
             var isAllSea = parameters.OceanShare >= 1;
-            var volcanoes = new Volcanoes(landforms, parameters.Scale);
+            var volcanoes = new Volcanoes(landforms, parameters.Scale, parameters.Seed);
             var fields = new PlateModel.Fields(parameters.Plates.Seed, raggedness: 0, 256);
             var (bare, raised) = (height.AsSpan().ToArray(), uplift.AsSpan().ToArray());
             var ground = new BodyField(new BodyMap(grid, new BodyLayer<float>(Layer, bare)), Layer);
