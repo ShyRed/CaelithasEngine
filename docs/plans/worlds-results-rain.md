@@ -76,7 +76,7 @@ A long test in the night of 2026-12-26 to 27 baked 11,128 bodies: a third from a
 | Middle; 99 of 100 below; highest | 7.5; 17; 21.5 m | 9.3; 231; 1,760 m |
 | Over 12 times the mean | 3% | 31% |
 
-**Now no cell gets more than 12 times the mean, or 30 m where that is more** (`RainStage.CeilingAt`). 12 times is what Earth's wettest places have. The 30 m are for dry bodies, whose few wet coasts lie far above 12 times next to nothing, and to leave bodies from a Seed alone as they are.
+**Now no cell gets more than 12 times the mean, or 30 m where that is more** (`RainStage.CeilingAt`). 12 times is what Earth's wettest places have. The 30 m are for dry bodies, whose few wet coasts lie far above 12 times next to nothing, and to leave bodies from a Seed alone as they are. It is a guard against runaway cells, not a claim about real climates: with 15 m asked a cell may still get 180.
 
 - **None of the 1,905 changed by a bit,** any layer, shape and coarse map. The closest is the rain that erosion works with, on ground not yet worn: 27.7 m.
 - **397 drawn bodies go over it.** The mean stayed on each of them, and the highest is 180 m, for 15 m asked. What is taken off hardly shows elsewhere: with 25 m, which was tried first, the other cells got 1.0006 times their rain in the middle and 2.5 times at most.
