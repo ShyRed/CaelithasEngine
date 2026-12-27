@@ -168,11 +168,7 @@ public sealed class ErosionTests
         Assert.Equal(-0.5, ((n * xy) - (x * y)) / ((n * xx) - (x * x)), 0.05);
     }
 
-    private static BodyMap Before(in BodyRecipe recipe, int size)
-    {
-        var none = new BodyMap(BodyGrid.Whole(size));
-        return Run(new ClimateStage(), Run(new HeightStage(), Run(new PlateStage(), none, recipe), recipe), recipe);
-    }
+    private static BodyMap Before(in BodyRecipe recipe, int size) => SharedBodies.Through<ClimateStage>(recipe, size);
 
     private static BodyMap Run(BodyStage stage, BodyMap before, in BodyRecipe recipe) => before.Overlay(new BodyStageGenerator(stage).Generate(
         new BodyStageRecipe { Work = stage.For(new BodyInput(recipe)), Size = before.Grid.Size, BeforeKey = 0, CoarserKey = 0, Before = before }, new GenContext(new GenScratch(1 << 20))));

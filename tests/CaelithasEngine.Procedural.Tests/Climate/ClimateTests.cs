@@ -3,6 +3,7 @@ using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Maths;
 using CaelithasEngine.Procedural.Bodies;
 using CaelithasEngine.Procedural.Climate;
+using CaelithasEngine.Procedural.Tests.Bodies;
 using CaelithasEngine.Universe;
 using CaelithasEngine.Universe.Stars;
 using CaelithasEngine.Universe.Systems;
@@ -125,7 +126,7 @@ public sealed class ClimateTests
             "Ocean" => BodyRecipe.Ocean,
             _ => BodyRecipe.Frozen,
         } with { Seed = 47 };
-        var map = BodyBakes.BakeNow(recipe, 32, new GenScratch(1 << 20));
+        var map = SharedBodies.Bake(recipe, 32);
         var (climate, height) = (new BodyClimate(map, recipe), map.Layer<float>("height"));
         var (sum, area, warmest) = (0.0, 0L, 0.0);
         for (var cell = 0; cell < map.Grid.Count; cell++)
@@ -214,7 +215,7 @@ public sealed class ClimateTests
 
                 tried++;
                 var recipe = new BodyRecipe { Seed = 1, Orbit = orbit };
-                var climate = new BodyClimate(BodyBakes.BakeNow(recipe, 16, new GenScratch(1 << 20)), recipe);
+                var climate = new BodyClimate(SharedBodies.Bake(recipe, 16), recipe);
                 var turn = Rotation.Normalize(system.Bodies[index].Spin.Pole);
                 var pole = new double3(2 * ((turn.X * turn.Z) + (turn.W * turn.Y)), 2 * ((turn.Y * turn.Z) - (turn.W * turn.X)), 1 - (2 * ((turn.X * turn.X) + (turn.Y * turn.Y))));
                 UniverseTime Day(int day) => new((long)(around.PeriodMicroseconds * (7 + (day / 360.0))));
@@ -271,7 +272,7 @@ public sealed class ClimateTests
 
     private static (BodyMap Map, BodyClimate Climate) Bake(BodyRecipe recipe, int size)
     {
-        var map = BodyBakes.BakeNow(recipe, size, new GenScratch(1 << 20));
+        var map = SharedBodies.Bake(recipe, size);
         return (map, new BodyClimate(map, recipe));
     }
 

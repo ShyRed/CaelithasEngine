@@ -102,7 +102,7 @@ public sealed class BodyListTests
         var made = share is > 0 and < 1 && relief == 0 ? 0 : share;
         Assert.Equal((made, made == share ? CheckOutcome.Held : CheckOutcome.Unmet), (report.Made.OceanShare, report.Checks[(int)BodyConstraint.Shore].Outcome));
 
-        var map = BodyBakes.BakeNow(recipe, Size, new GenScratch(1 << 20));
+        var map = SharedBodies.Ground(recipe, Size);
         var (low, high, sea) = Measure(map);
         Assert.Equal(made, sea, 0.02);
 
@@ -111,7 +111,7 @@ public sealed class BodyListTests
         var times = Math.Min(relief, bears) / Math.Min(1, bears);
         var usual = relief == 0 ? 1 : UsualHeights.GetOrAdd((share, radius), _ =>
         {
-            var (usualLow, usualHigh, _) = Measure(BodyBakes.BakeNow(recipe with { Relief = 1 }, Size, new GenScratch(1 << 20)));
+            var (usualLow, usualHigh, _) = Measure(SharedBodies.Ground(recipe with { Relief = 1 }, Size));
             return usualHigh - usualLow;
         });
         Assert.InRange((high - low) / usual, 0.8 * times, (1.2 * times) + 1e-9);
