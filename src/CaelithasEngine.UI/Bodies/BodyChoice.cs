@@ -16,6 +16,9 @@ public sealed record BodyChoice(string Name, BodyRecipe Recipe)
     /// <summary>One line on what is special about it; empty for what its <see cref="BodyRecipe.Check"/> says.</summary>
     public string About { get; init; } = "";
 
+    /// <summary>What the game wants to keep with it, such as where to land. A planet the player makes from it has it too.</summary>
+    public object? Tag { get; init; }
+
     /// <summary>The engine's starting points as they are, each with the Seed 1.</summary>
     public static IReadOnlyList<BodyChoice> StartingPoints { get; } =
     [

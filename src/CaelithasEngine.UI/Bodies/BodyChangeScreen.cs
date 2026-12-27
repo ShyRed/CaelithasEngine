@@ -85,11 +85,10 @@ internal sealed class BodyChangeScreen : IScreen
             }
         }
 
-        ui.Text(words?.Kind, lines: 1);
-        ui.Text(words?.Unusual, lines: 1);
+        ui.Text(words?.Both, lines: 2);
         if (ui.Button("Make this planet"))
         {
-            _planets.Take(_recipe == _from.Recipe ? _from : new BodyChoice(_from.Name.EndsWith(Changed, StringComparison.Ordinal) ? _from.Name : _from.Name + Changed, _recipe), _start);
+            _planets.Take(_recipe == _from.Recipe ? _from : _from with { Name = _from.Name.EndsWith(Changed, StringComparison.Ordinal) ? _from.Name : _from.Name + Changed, Recipe = _recipe, About = "" }, _start);
             ui.Back();
         }
 
@@ -171,7 +170,7 @@ internal sealed class BodyChangeScreen : IScreen
         var value = _values[i];
         _texts[i] = row.TextOf(value, own.HasValue);
         _helps[i] = value.IsSet ? $"{row.Help} Confirm lets go of it."
-            : value.Last is { } last ? string.Create(CultureInfo.InvariantCulture, $"{row.Help} Confirm brings your {row.Shown(last)} back.")
+            : value.Last is { } last ? string.Create(CultureInfo.InvariantCulture, $"{row.Help} Confirm brings {row.Shown(last)} back.")
             : row.Help;
     }
 }

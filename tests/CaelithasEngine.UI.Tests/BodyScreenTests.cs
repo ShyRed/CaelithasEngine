@@ -13,7 +13,7 @@ namespace CaelithasEngine.UI.Tests;
 public sealed class BodyScreenTests : IDisposable
 {
     private static readonly BodyChoice Islands = new("Islands", BodyRecipe.Temperate with { Seed = 11, OceanShare = 0.88 });
-    private static readonly BodyChoice Desert = new("High Desert", BodyRecipe.Desert with { Seed = 5, Relief = 1.8 }) { About = "Hot and dry." };
+    private static readonly BodyChoice Desert = new("High Desert", BodyRecipe.Desert with { Seed = 5, Relief = 1.8 }) { About = "Hot and dry.", Tag = "mountains" };
 
     private readonly UiTestHost _host = new(new int2(1280, 720));
     private readonly Trips _trips = new();
@@ -42,7 +42,7 @@ public sealed class BodyScreenTests : IDisposable
         Activate("Make this planet");
 
         Assert.Same(planets, _host.Ui.Current);
-        Assert.Equal(new BodyChoice("High Desert, changed", Desert.Recipe with { Relief = device == Device.Mouse ? 3 : 1.9 }), _trips.Asked);
+        Assert.Equal(new BodyChoice("High Desert, changed", Desert.Recipe with { Relief = device == Device.Mouse ? 3 : 1.9 }) { Tag = "mountains" }, _trips.Asked);
         Assert.Equal(_trips.Asked, planets.Selected);
 
         // Away, there is a way home here too; and on the planet's name it says so.
@@ -136,6 +136,18 @@ public sealed class BodyScreenTests : IDisposable
             {
                 _host.Tap(PadButton.RightShoulder);
                 ends.AddRange([Find("Make this planet").Min.Y, Find("Back").Max.Y]);
+
+                // The help of each row, at its longest: with a value to bring back.
+                for (var row = 0; row < rows.Count(row => row.Page == page); row++)
+                {
+                    _host.Tap(PadButton.DPadDown);
+                    _host.Tap(PadButton.DPadRight);
+                    _host.Tap(PadButton.South);
+                    Assert.True(_host.Ui.DetailsTop >= Find("Back").Max.Y, $"The help of {_host.Ui.FocusedText} covers Back.");
+                }
+
+                _host.Ui.FocusForTest(_host.Control(ControlKind.Tab).Id);
+                _host.RunFrames(2);
             }
 
             return [.. ends.Distinct()];

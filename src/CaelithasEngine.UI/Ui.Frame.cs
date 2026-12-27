@@ -63,6 +63,9 @@ public sealed unsafe partial class Ui
     // The control under the mouse in the last Frame, or 0.
     internal uint HoveredControl { get; private set; }
 
+    // The top of the details strip in the last Frame; the window's height without one.
+    internal float DetailsTop { get; private set; }
+
     // Whether the last Frame drew a focus ring.
     internal bool FocusRingDrawn { get; private set; }
 
@@ -230,6 +233,7 @@ public sealed unsafe partial class Ui
     // Rule 5: the focused control's tooltip also shows in a fixed area at the bottom, because pads cannot hover.
     private void DrawDetails(float2 size)
     {
+        DetailsTop = size.Y;
         if (_detailsLength == 0)
         {
             return;
@@ -242,6 +246,7 @@ public sealed unsafe partial class Ui
         var origin = _screenWindow.Pos;
         var max = origin + new float2(_columnX + _columnWidth, size.Y - padding);
         var min = new float2(origin.X + _columnX, max.Y - textSize.Y - (2f * padding));
+        DetailsTop = min.Y;
         var drawList = ImGui.GetWindowDrawList();
         drawList.AddRectFilled(in min, in max, Color(_skin.Palette.Panel), Px(_skin.Metrics.Rounding), ImDrawFlags.None);
         var at = min + new float2(padding, padding);
@@ -355,8 +360,9 @@ public sealed unsafe partial class Ui
         colors[(int)ImGuiCol.Border] = Float(palette.Control);
         colors[(int)ImGuiCol.ModalWindowDimBg] = Float(palette.Dim);
         colors[(int)ImGuiCol.ScrollbarBg] = default;
-        colors[(int)ImGuiCol.ScrollbarGrab] = Float(palette.Control);
-        colors[(int)ImGuiCol.ScrollbarGrabHovered] = Float(palette.ControlFocused);
+        // The only sign that more follows, so it has a mark's contrast.
+        colors[(int)ImGuiCol.ScrollbarGrab] = Float(palette.Accent);
+        colors[(int)ImGuiCol.ScrollbarGrabHovered] = Float(palette.Accent);
         colors[(int)ImGuiCol.ScrollbarGrabActive] = Float(palette.Accent);
 
         // The kit draws its own focus ring from the Skin.

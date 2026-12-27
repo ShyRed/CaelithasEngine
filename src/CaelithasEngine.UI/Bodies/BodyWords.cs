@@ -8,6 +8,8 @@ namespace CaelithasEngine.UI.Bodies;
 // What a check of a Recipe says, in two lines for the player: what kind of world it is, and what is unusual about it.
 internal sealed record BodyWords(string Kind, string Unusual, BodyReport Report)
 {
+    public string Both { get; } = $"{Kind}\n{Unusual}";
+
     // Checks take 10 to 20 ms each, so this runs on a worker.
     public static BodyWords Of(in BodyRecipe recipe)
     {

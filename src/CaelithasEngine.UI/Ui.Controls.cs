@@ -232,7 +232,8 @@ public sealed unsafe partial class Ui
         var at = track.Min.X + ((track.Max.X - track.Min.X) * part);
         if (isSet)
         {
-            var fillMax = new float2(at, track.Max.Y);
+            // At least a dot, so that the smallest value shows as one too.
+            var fillMax = new float2(MathF.Max(at, track.Min.X + height), track.Max.Y);
             drawList.AddRectFilled(in track.Min, in fillMax, Color(palette.Accent), height / 2f, ImDrawFlags.None);
             return;
         }

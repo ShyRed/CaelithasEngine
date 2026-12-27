@@ -53,7 +53,7 @@ public sealed class BodyScreen : IScreen
     private int _ownStart;
 
     private int _selected;
-    private (BodyChoice? Choice, BodyTrip Trip) _said;
+    private (BodyChoice? Choice, BodyTrip Trip, string? About) _said;
     private string _state = "";
 
     /// <summary>A Screen for a game that takes the player to its planets.</summary>
@@ -116,9 +116,8 @@ public sealed class BodyScreen : IScreen
         }
 
         var trip = _trips.TripTo(Selected);
-        ui.Text(Selected.About.Length > 0 ? Selected.About : _checks.For(Selected.Recipe, _options.Orbit)?.Kind, lines: 1);
-        ui.Text(StateOf(trip), lines: 1);
-        if (_trips.CanTravel && ui.Button(trip.State == BodyTripState.Leaving ? "Stay here###go" : "Go there###go"))
+        ui.Text(StateOf(trip, Selected.About.Length > 0 ? Selected.About : _checks.For(Selected.Recipe, _options.Orbit)?.Kind), lines: 2);
+        if (_trips.CanTravel && trip.State != BodyTripState.Here && ui.Button(trip.State == BodyTripState.Leaving ? "Stay here###go" : "Go there###go"))
         {
             if (trip.State == BodyTripState.Leaving)
             {
@@ -220,12 +219,13 @@ public sealed class BodyScreen : IScreen
         };
     }
 
-    private string StateOf(in BodyTrip trip)
+    // What it is, and how far.
+    private string StateOf(in BodyTrip trip, string? about)
     {
-        if (_said != (Selected, trip))
+        if (_said != (Selected, trip, about))
         {
-            _said = (Selected, trip);
-            _state = trip.State switch
+            _said = (Selected, trip, about);
+            var state = trip.State switch
             {
                 BodyTripState.Making => string.Create(CultureInfo.InvariantCulture, $"Being made: step {Math.Min(trip.StepsDone + 1, trip.Steps)} of {trip.Steps}."),
                 BodyTripState.Ready => "Ready.",
@@ -234,6 +234,7 @@ public sealed class BodyScreen : IScreen
                 BodyTripState.Failed => $"{Selected.Name} could not be made. The log says why.",
                 _ => "Not made yet.",
             };
+            _state = $"{about}\n{state}";
         }
 
         return _state;
