@@ -31,6 +31,9 @@ public sealed unsafe partial class Ui
     private int _lastControlCount;
     private ImGuiID _focus;
     private ImGuiID _wantFocus;
+
+    // Whether the control that takes the focus is to be scrolled into view: a press starts from what is in view.
+    private bool _reveals;
     private bool _focusFirst;
     private bool _takeFocus;
     private ImGuiWindowPtr _screenWindow;
@@ -62,6 +65,9 @@ public sealed unsafe partial class Ui
 
     // The control under the mouse in the last Frame, or 0.
     internal uint HoveredControl { get; private set; }
+
+    // The top of the details strip in the last Frame; the window's height without one.
+    internal float DetailsTop { get; private set; }
 
     // Whether the last Frame drew a focus ring.
     internal bool FocusRingDrawn { get; private set; }
@@ -219,17 +225,20 @@ public sealed unsafe partial class Ui
         }
         else if (context.NavMoveDir is ImGuiDir.Up or ImGuiDir.Down && ImGui.Internal.NavMoveRequestButNoResultYet())
         {
-            // Nothing lies that way. ImGui would wrap to the area's own other end, or to the row in view there: go to the
-            // Screen's first or last control, which scrolls into view.
-            var target = context.NavMoveDir == ImGuiDir.Up ? Last() : First();
+            // Nothing lies that way, or only an area that a low window doesn't show. ImGui would wrap to the area's own other end,
+            // or to the row in view there: go on into the area, or to the Screen's first or last control, which scrolls into view.
+            var isUp = context.NavMoveDir == ImGuiDir.Up;
+            var beyond = InNextArea(Find(_focus), isUp ? -1 : 1);
+            var target = beyond >= 0 ? beyond : isUp ? Last() : First();
             ImGui.Internal.NavMoveRequestCancel();
-            _wantFocus = target < 0 ? default : _controls[target].ImGuiId;
+            (_wantFocus, _reveals) = (target < 0 ? default : _controls[target].ImGuiId, true);
         }
     }
 
     // Rule 5: the focused control's tooltip also shows in a fixed area at the bottom, because pads cannot hover.
     private void DrawDetails(float2 size)
     {
+        DetailsTop = size.Y;
         if (_detailsLength == 0)
         {
             return;
@@ -242,6 +251,7 @@ public sealed unsafe partial class Ui
         var origin = _screenWindow.Pos;
         var max = origin + new float2(_columnX + _columnWidth, size.Y - padding);
         var min = new float2(origin.X + _columnX, max.Y - textSize.Y - (2f * padding));
+        DetailsTop = min.Y;
         var drawList = ImGui.GetWindowDrawList();
         drawList.AddRectFilled(in min, in max, Color(_skin.Palette.Panel), Px(_skin.Metrics.Rounding), ImDrawFlags.None);
         var at = min + new float2(padding, padding);
@@ -355,8 +365,9 @@ public sealed unsafe partial class Ui
         colors[(int)ImGuiCol.Border] = Float(palette.Control);
         colors[(int)ImGuiCol.ModalWindowDimBg] = Float(palette.Dim);
         colors[(int)ImGuiCol.ScrollbarBg] = default;
-        colors[(int)ImGuiCol.ScrollbarGrab] = Float(palette.Control);
-        colors[(int)ImGuiCol.ScrollbarGrabHovered] = Float(palette.ControlFocused);
+        // The only sign that more follows, so it has a mark's contrast.
+        colors[(int)ImGuiCol.ScrollbarGrab] = Float(palette.Accent);
+        colors[(int)ImGuiCol.ScrollbarGrabHovered] = Float(palette.Accent);
         colors[(int)ImGuiCol.ScrollbarGrabActive] = Float(palette.Accent);
 
         // The kit draws its own focus ring from the Skin.
@@ -388,9 +399,10 @@ public sealed unsafe partial class Ui
             ImGui.Internal.SetFocusID(id, window);
             ImGui.Internal.SetNavCursorVisibleAfterMove();
 
-            if (_inRows)
+            if (_inRows || _reveals)
             {
-                // The area may have scrolled away from it.
+                // The area may have scrolled away from it, or the Screen of a low window.
+                _reveals = false;
                 ImGui.Internal.ScrollToItem(default);
             }
 
@@ -447,6 +459,39 @@ public sealed unsafe partial class Ui
         for (var i = 0; i < _controlCount; i++)
         {
             if (!_controls[i].InPopup)
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    // The nearest control before or after one that lies in another window, an area's, where that has it in view; -1 if the next one
+    // is in the same window.
+    private int InNextArea(int from, int step)
+    {
+        if (from < 0)
+        {
+            return -1;
+        }
+
+        for (var i = from + step; i >= 0 && i < _controlCount; i += step)
+        {
+            ref readonly var control = ref _controls[i];
+            if (control.InPopup)
+            {
+                continue;
+            }
+
+            if (control.Window.Ptr == _controls[from].Window.Ptr)
+            {
+                return -1;
+            }
+
+            var middle = (control.Min.Y + control.Max.Y) / 2f;
+            var view = control.Window.InnerRect;
+            if (middle > view.Min.Y && middle < view.Max.Y)
             {
                 return i;
             }

@@ -44,9 +44,10 @@ public sealed unsafe partial class Ui
         (_inRows, _hasRows) = (true, true);
         var row = Px(_skin.Metrics.RowHeight);
         var spacing = Px(_skin.Metrics.Spacing);
+        // Room for the focus ring; less below, or a line of the next row shows there.
         var padding = Px(_skin.Metrics.FocusWidth) * 2f;
         ImGui.SetCursorPosX(_columnX);
-        var size = (float2?)new float2(_columnWidth, (rows * row) + ((rows - 1) * spacing) + (2f * padding));
+        var size = (float2?)new float2(_columnWidth, (rows * row) + ((rows - 1) * spacing) + (1.6f * padding));
         var area = new RowsArea(this, _columnX, _columnWidth);
         var windowPadding = new float2(padding, padding);
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, in windowPadding);

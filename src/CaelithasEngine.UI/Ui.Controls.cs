@@ -36,6 +36,19 @@ public sealed unsafe partial class Ui
         ImGui.PopTextWrapPos();
     }
 
+    // Body text in room for so many lines, however many it takes, so that nothing below moves when it changes.
+    [HotPath]
+    internal void Text(ReadOnlySpan<char> text, int lines)
+    {
+        UseWhileDrawing();
+        ImGui.SetCursorPosX(_columnX);
+        var at = ImGui.GetCursorScreenPos();
+        float4? clip = null;
+        ImGui.GetWindowDrawList().AddText(_font, _bodySize, in at, Color(_skin.Palette.Text), text, _columnWidth, in clip);
+        var size = new float2(_columnWidth, lines * _bodySize);
+        ImGui.Dummy(in size);
+    }
+
     // An empty block the width of the column and height (a Skin metric, scaled) tall, for something the renderer draws
     // there, such as a calibration pattern. Returns it as (left, top, right, bottom) fractions of the window.
     [HotPath]
@@ -219,7 +232,8 @@ public sealed unsafe partial class Ui
         var at = track.Min.X + ((track.Max.X - track.Min.X) * part);
         if (isSet)
         {
-            var fillMax = new float2(at, track.Max.Y);
+            // At least a dot, so that the smallest value shows as one too.
+            var fillMax = new float2(MathF.Max(at, track.Min.X + height), track.Max.Y);
             drawList.AddRectFilled(in track.Min, in fillMax, Color(palette.Accent), height / 2f, ImDrawFlags.None);
             return;
         }
@@ -324,17 +338,25 @@ public sealed unsafe partial class Ui
         {
             for (var i = 0; i < items.Length; i++)
             {
-                ImGui.PushID(i);
-                if (Row("##item", items[i], ControlKind.ListItem, selected: i == selected, out _, out _))
+                if (Item(i, items[i], i == selected))
                 {
                     selected = i;
                 }
-
-                ImGui.PopID();
             }
         }
 
         return selected != before;
+    }
+
+    // One item of a list, by itself. Unlike List it says so when the selected one is confirmed again.
+    [HotPath]
+    internal bool Item(int index, ReadOnlySpan<char> text, bool isSelected)
+    {
+        UseWhileDrawing();
+        ImGui.PushID(index);
+        var pressed = Row("##item", text, ControlKind.ListItem, isSelected, out _, out _);
+        ImGui.PopID();
+        return pressed;
     }
 
     /// <summary>A row of tabs with one selected. The bumpers (or Ctrl+Page Up and Page Down) page between them from anywhere on the Screen.</summary>

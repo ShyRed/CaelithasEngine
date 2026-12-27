@@ -237,7 +237,7 @@ public sealed unsafe partial class Ui
 
     private void EnterScreen(ImGuiID focus)
     {
-        _wantFocus = focus;
+        (_wantFocus, _reveals) = (focus, true);
         _focusFirst = true;
         _focus = default;
         _dialog = null;
