@@ -65,7 +65,7 @@ Each [kind of Landform](../design/body-landforms.md) this phase builds is a row 
 
 ## Scope
 
-In: the Bake in tiers, made at runtime, paused, cancelled, cached and evicted; plates, Climate, drainage, River Network, lakes, Biomes; volcanoes, old ranges and craters as [optional building blocks](../design/body-landforms.md); the liquid layer; opaque water; ground, Scatter and grass by Biome; bodies added, changed and removed during play, in code or in `BodyScreen`; the sample's home on new ground; cooking a body, last and optional. Which bodies: [planet-runtime.md](../design/planet-runtime.md#which-bodies).
+In: the Bake in tiers, made at runtime, paused, cancelled, cached and evicted; plates, Climate, drainage, River Network, lakes, Biomes; volcanoes, old ranges and craters as [optional building blocks](../design/body-landforms.md); rock, ledges and stones on steep ground; the liquid layer; opaque water; ground, Scatter and grass by Biome; bodies added, changed and removed during play, in code or in `BodyScreen`; the sample's home on new ground; cooking a body, last and optional. Which bodies: [planet-runtime.md](../design/planet-runtime.md#which-bodies).
 
 **Not in this phase:**
 
@@ -121,6 +121,7 @@ One slice is one session and one pull request, run by the loop of [nature-founda
 | W5e | `RiverField`: rivers carve the ground | Procedural | 4 | W2h, W5d | B, C | – |
 | W5f | Places: the exit river, and a landing place on any body | Procedural, sample | 3 | W2f, W5d | C | OK |
 | W5g | Lakes and endorheic basins in the liquid layer | Procedural | 3 | W5e, W5f | B | – |
+| W5h | Rocky ground: detail from 2 km down to a grain, rock walls, stones | Procedural, Rendering, sample | 5 | W5e | B, C | Ref, OK |
 | W6a | Rivers and lakes, drawn | Rendering, sample | 4 | W1b, W5g | M | Ref, OK |
 | W6b | Rivers from orbit | Rendering | 3 | W1c, W6a | C | OK |
 | W7a | Biomes and Surface Classes | Universe, Procedural | 3 | W5c | B | – |
@@ -135,7 +136,7 @@ One slice is one session and one pull request, run by the loop of [nature-founda
 | W8c | Optional: cook a body into a Pack | Cook, Core | 3 | W8b | M | – |
 | W9 | The exit run | Docs, sample | 3 | all but W8c | M | OK |
 
-38 slices, about 130 nominal days; without W8c, which may be left out, 37 and about 127 [calc]. The Nature foundation's table has about 110.
+39 slices, about 135 nominal days; without W8c, which may be left out, 38 and about 132 [calc]. The Nature foundation's table has about 110.
 
 All generation is headless. No slice adds a package.
 
