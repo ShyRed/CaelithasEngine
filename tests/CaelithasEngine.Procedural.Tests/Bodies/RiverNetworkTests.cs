@@ -145,11 +145,16 @@ public sealed class RiverNetworkTests
     [Fact]
     public void SideRivers_EndWhereTheyFirstTouch_AtThatRiversHeight_AndHardlyAnyRiversCross()
     {
-        var rivers = Lay(new BodyRecipe { Seed = 1 }).Body(0).Rivers;
+        var body = Lay(new BodyRecipe { Seed = 1 }).Body(0);
+        var (rivers, reaches) = (body.Rivers, body.Ends);
+        while (!reaches.Go(20))
+        {
+            // As a game does it.
+        }
 
         // Two of the body's faces are enough, and what lies across their edges is laid out when it is asked for.
         var laid = new Dictionary<int, Piece>();
-        Piece Of(int node) => laid.TryGetValue(node, out var piece) ? piece : laid[node] = new Piece(rivers, node);
+        Piece Of(int node) => laid.TryGetValue(node, out var piece) ? piece : laid[node] = new Piece(reaches, node);
         var nodes = Enumerable.Range(0, rivers.Nodes).Where(node => rivers.DownOf(node) >= 0 && rivers.CellOf(node) < 2 * 256 * 256).ToArray();
         var (sides, ends, early, lower) = (0, 0, 0, 0);
         foreach (var node in nodes)
@@ -157,7 +162,7 @@ public sealed class RiverNetworkTests
             var down = rivers.DownOf(node);
             if (down == node - 1)
             {
-                Assert.True(rivers.Ended(node).End == 1 || down == rivers.Rivers[rivers.RiverOf(node)].First, $"The river from node {node} to node {down} ends on its way.");
+                Assert.True(reaches.Reach(node).End == 1 || down == rivers.Rivers[rivers.RiverOf(node)].First, $"The river from node {node} to node {down} ends on its way.");
                 continue;
             }
 
@@ -190,7 +195,7 @@ public sealed class RiverNetworkTests
             return joined - 1 <= other.First && other.Joins >= 0 ? own.Concat(Beside(other.Joins)) : own;
         }
 
-        var across = Crossings([.. nodes.Select(node => new Piece(rivers, node, 0.4))]);
+        var across = Crossings([.. nodes.Select(node => new Piece(reaches, node, 0.4))]);
         Assert.True(sides > 40 && ends > 0.7 * sides && early > 0 && lower <= 0.05 * sides, $"{ends} of {sides} side rivers end where they touch, {early} long before their joint, {lower} below the other's water.");
         Assert.True(across <= 0.001 * nodes.Length, $"{across} of {nodes.Length} reaches lie across another river.");
     }
@@ -271,9 +276,9 @@ public sealed class RiverNetworkTests
         private readonly (double3 Middle, double Radius)[] _balls;
         private const int Block = 8;
 
-        public Piece(RiverNetwork rivers, int node, double fineness = 1.3)
+        public Piece(RiverEnds ends, int node, double fineness = 1.3)
         {
-            (_node, _down, Reach) = (node, rivers.DownOf(node), rivers.Ended(node));
+            (_node, _down, Reach) = (node, ends.Rivers.DownOf(node), ends.Reach(node));
             var steps = (int)(fineness * Reach.Steps);
             Places = new double3[steps + 1];
             _edges = new double[steps + 1];

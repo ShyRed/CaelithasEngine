@@ -43,10 +43,7 @@ internal sealed class RiverNetwork
 
     // Mouths that lie on a river of another network, and where its curve passes there; by node.
     private readonly Dictionary<int, Joint> _onOthers = [];
-    private readonly RiverNetwork? _others;
 
-    // The last nodes of side rivers by the node they join, of this network or of the other one, and those of rivers that end in a lake or
-    // the sea by the cell of it, in order.
     private readonly (int Joined, int Last)[] _branches;
     private readonly (int Joined, int Last)[] _branchesOnOthers;
     private readonly (int Joined, int Last)[] _mouths;
@@ -60,7 +57,7 @@ internal sealed class RiverNetwork
     /// <param name="others">The network a <see cref="RiverCell.Joint"/> lies in.</param>
     public RiverNetwork(BodyGrid grid, RiverShape shape, double least, IReadOnlyList<RiverCell> cells, bool isPiece = false, RiverNetwork? others = null)
     {
-        (_grid, _shape, _others) = (grid, shape, others);
+        (_grid, _shape, Others) = (grid, shape, others);
         _cubicMetres = shape.CubicMetres;
         var enough = RiverShape.DischargeOf(least) / _cubicMetres;
 
@@ -147,6 +144,18 @@ internal sealed class RiverNetwork
     /// <summary>All rivers, each after the one it ends in.</summary>
     public ReadOnlySpan<River> Rivers => _rivers;
 
+    /// <summary>The network its rivers may join; null for none.</summary>
+    public RiverNetwork? Others { get; }
+
+    /// <summary>The side rivers' last nodes (<see cref="LastOf"/>) by the node they join, in order.</summary>
+    public ReadOnlyMemory<(int Joined, int Last)> Branches => _branches;
+
+    /// <summary>The same of those that join a river of <see cref="Others"/>, by its node.</summary>
+    public ReadOnlyMemory<(int Joined, int Last)> BranchesOnOthers => _branchesOnOthers;
+
+    /// <summary>The same of rivers that end in a lake or the sea, by the cell of it.</summary>
+    public ReadOnlyMemory<(int Joined, int Last)> Mouths => _mouths;
+
     /// <summary>How many nodes all rivers have.</summary>
     public int Nodes => _cells.Length;
 
@@ -190,7 +199,7 @@ internal sealed class RiverNetwork
     }
 
     /// <summary>The piece of river from a node to the one its water goes to. A side river's may touch the river it joins before it gets
-    /// there: <see cref="Ended"/>.</summary>
+    /// there: <see cref="RiverEnds"/>.</summary>
     /// <param name="node">A node that isn't a mouth.</param>
     /// <exception cref="ArgumentException">The node is a mouth: no water leaves it.</exception>
     [HotPath]
@@ -231,83 +240,12 @@ internal sealed class RiverNetwork
             (from.Bent, end.Bent));
     }
 
-    /// <summary>The same as <see cref="Reach"/>, but a side river's water ends where it first touches the river it joins, or a larger side
-    /// river on its way there, at the height that has there. So does one that touches a larger river on its way into the same cell of a
-    /// lake or the sea.</summary>
-    /// <remarks>All of them wind, so nearly each touches somewhat before the place it was going to, and a few long before. This works out
-    /// their bends, so keep what it gives. It reads the nodes beside the one that is joined.</remarks>
-    /// <param name="node">A node that isn't a mouth.</param>
-    /// <exception cref="ArgumentException">As for <see cref="Reach"/>.</exception>
-    public RiverReach Ended(int node)
-    {
-        var courses = new List<RiverContact>();
-        return TakeJoined(node, courses) ? EndedAmong(node, courses) : Reach(node);
-    }
+    /// <summary>The node from which a river's last reach goes: into the river it joins, or into the water it ends in.</summary>
+    /// <param name="river">Its place in <see cref="Rivers"/>.</param>
+    public int LastOf(int river) => _rivers[river].Joins >= 0 ? _rivers[river].First : _rivers[river].First + 1;
 
-    // What a side river may touch: the river it joins, a node up and down from there, and where that ends itself, what it may touch in
-    // turn; then the side rivers that come in at the same node before this one. False if it is none.
-    private bool TakeJoined(int node, List<RiverContact> courses)
-    {
-        var to = DownOf(node);
-        var isOnOther = _onOthers.TryGetValue(to, out var on);
-        if (!isOnOther && (to < 0 || to == node - 1))
-        {
-            var own = to < 0 ? default : _rivers[RiverOf(to)];
-            if (to < 0 || to != own.First || own.End != RiverEnd.Water)
-            {
-                return false;
-            }
-
-            TakeBranches(_mouths, _cells[to], node, courses);
-            return courses.Count > 0;
-        }
-
-        var (network, joined) = isOnOther ? (_others!, on.Node) : (this, to);
-        var river = network._rivers[network.RiverOf(joined)];
-        for (var near = Math.Max(river.First, joined - 1); near <= Math.Min(river.First + river.Count - 1, joined + 1); near++)
-        {
-            if (network.DownOf(near) >= 0)
-            {
-                courses.Add(new RiverContact(network.TakeJoined(near, courses) ? network.EndedAmong(near, courses) : network.Reach(near), _shape.Radius));
-            }
-        }
-
-        // The other network's own side rivers know nothing of this one's, so they come first.
-        if (isOnOther)
-        {
-            network.TakeBranches(network._branches, joined, before: -1, courses);
-        }
-
-        TakeBranches(isOnOther ? _branchesOnOthers : _branches, joined, node, courses);
-        return true;
-    }
-
-    // Side rivers that come in at a node, the ones with more water first, up to one of them. Each ends in what came before it.
-    private void TakeBranches((int Joined, int Last)[] all, int joined, int before, List<RiverContact> courses)
-    {
-        var branches = new List<int>();
-        for (var k = ~Array.BinarySearch(all, (joined, -1)); k < all.Length && all[k].Joined == joined; k++)
-        {
-            branches.Add(all[k].Last);
-        }
-
-        branches.Sort((one, two) => (_water[two], _cells[one]).CompareTo((_water[one], _cells[two])));
-        foreach (var branch in branches)
-        {
-            if (branch == before)
-            {
-                return;
-            }
-
-            courses.Add(new RiverContact(EndedAmong(branch, courses), _shape.Radius));
-        }
-    }
-
-    private RiverReach EndedAmong(int node, List<RiverContact> courses)
-    {
-        var reach = Reach(node);
-        return RiverContact.TryFind(new RiverContact(reach, _shape.Radius), courses, out var end, out var level) ? reach.EndedAt(end, level) : reach;
-    }
+    /// <summary>Where a node stands on a river of <see cref="Others"/>, if it does.</summary>
+    public bool TryGetJoint(int node, out Joint joint) => _onOthers.TryGetValue(node, out joint);
 
     /// <summary>Where along the reach below it a node's river takes in a branch: 0 at the node to 1 at the next one. Many branches at one
     /// node would make a star, so small ones come in farther down.</summary>

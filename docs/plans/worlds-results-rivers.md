@@ -161,5 +161,14 @@ Now each ends at first contact. Six regions of Seeds 47 and 338112, the large ri
 
 - **A side river may begin lower than the other river stands where they touch,** as that is farther up: 1 of 50 in the test, on cells four times as wide. It then comes in level, below the other's water.
 - **What is left:** a large river and a small one that run into the same cell of the sea don't know of each other; and single glancing contacts.
-- **It isn't free:** one end takes 0.03 to 0.2 ms and laying one reach out 0.01 to 0.1, on one thread of the main machine, eight places at a time. One place at a time it was three to five times that.
+- **It isn't free,** so ends are found once and kept (`RiverEnds`), at most 65 KB a region. On one thread of the main machine, eight places at a time:
+
+  | | Seed 47 | Seed 338112 |
+  | --- | --- | --- |
+  | A region's ends, median and nine in ten, with twelve at once | 57 and 280 ms | 46 and 204 ms |
+  | The dearest region, alone | 519 ms | 441 ms |
+  | The large rivers' ends, once a body | 441 ms | 202 ms |
+  | For comparison, one solve | 114 ms | 103 ms |
+
+- **A new body's first exact ground comes 0 to 5% later,** on four Seeds, one region each: 3.7 to 4.1 s, of which the coarse ground is 3.2. The large rivers' ends run beside the solves, in pieces of 100 side rivers that take 14 ms at most, and only the region's own come after. With the dearest region it would be some 14%.
 - **Space must not fold,** or rivers cross again. Bent all at once it did, at some places a million, and squeezed one place in fifty to less than a fifth of its area. In four smaller steps none of 300 million places folded, on four Seeds. That is found, not proven; a test tries 40,000.

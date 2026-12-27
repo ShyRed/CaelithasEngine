@@ -179,7 +179,7 @@ internal readonly struct RiverReach
     public int Steps => Math.Max(StepsABend * Bends, (int)Math.Ceiling((_d - _a).Length() * _shape.Radius / _shape.Bending.Step));
 
     /// <summary>How far along it has water, as for <see cref="At"/>: 1 but for a side river that touches the other one before
-    /// (<see cref="RiverNetwork.Ended"/>). Beyond there is no river.</summary>
+    /// (<see cref="RiverEnds"/>). Beyond there is no river.</summary>
     public double End { get; private init; }
 
     /// <summary>How far the water falls, in metres.</summary>

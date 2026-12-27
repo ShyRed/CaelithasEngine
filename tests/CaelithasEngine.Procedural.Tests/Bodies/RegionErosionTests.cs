@@ -146,7 +146,13 @@ public sealed class RegionErosionTests
     private static RegionRivers Rivers(BakeRegions cut, CoarseWear wear, MapShape shape, int region, Func<int, BodyMap?> solveOf)
     {
         var given = Array.ConvertAll(cut.Needs(region), need => solveOf(need));
-        return RegionRivers.Of(cut, region, cut.Finish(region, RegionSolveGenerator.Layer, given).Cells, given, shape, wear.BodyWaters, least: 0.01);
+        var made = RegionRivers.Of(cut, region, cut.Finish(region, RegionSolveGenerator.Layer, given).Cells, given, shape, wear.BodyWaters, least: 0.01);
+        while (!made.RiverEnds.Go(1_000 + region))
+        {
+            // Pieces of any size give the same.
+        }
+
+        return made;
     }
 
     // Every reach of the first that both say is final is in the other. How many there are.
@@ -167,7 +173,7 @@ public sealed class RegionErosionTests
             foreach (var other in others.GetValueOrDefault(cell, []))
             {
                 var there = two.Rivers.Reach(other);
-                found |= there.At(0) == reach.At(0) && there.At(0.3) == reach.At(0.3) && there.At(1) == reach.At(1) && two.Rivers.Ended(other).End == one.Rivers.Ended(node).End;
+                found |= there.At(0) == reach.At(0) && there.At(0.3) == reach.At(0.3) && there.At(1) == reach.At(1) && two.RiverEnds.Reach(other).End == one.RiverEnds.Reach(node).End;
             }
 
             Assert.True(found, $"The river at cell {cell} isn't the same in both.");
@@ -235,7 +241,7 @@ public sealed class RegionErosionTests
     {
         var map = SharedBodies.Bake(asked);
         var wear = CoarseWear.Of(asked, map, new MapShape(asked, map))!;
-        while (!wear.Lay(10))
+        while (!wear.Lay(10) || !wear.BodyWaters.Ends.Go(10))
         {
         }
 
