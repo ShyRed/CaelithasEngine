@@ -20,7 +20,9 @@
   </ItemGroup>
 
   <!-- The game's version and commit, for its Run Logs and Crash Reports: AppContext reads it, so nothing needs reflection. It comes
-       before the SDK's list of what the configuration file was made from, or a build after a new commit would keep the old one. -->
+       before the SDK's list of what the configuration file was made from, or a build after a new commit would keep the old one. That
+       target (_Generate…InputCache) is the SDK's own, and MSBuild says nothing if an update renames it: look here first when a Run Log
+       names an old commit. -->
   <Target Name="CaelithasGameVersion"
           BeforeTargets="_GenerateRuntimeConfigurationFilesInputCache;GenerateBuildRuntimeConfigurationFiles;GeneratePublishRuntimeConfigurationFile;PrepareForILLink;WriteIlcRspFileForCompilation"
           DependsOnTargets="AddSourceRevisionToInformationalVersion"
