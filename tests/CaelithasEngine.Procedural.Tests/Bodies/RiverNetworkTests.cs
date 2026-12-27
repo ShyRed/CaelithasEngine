@@ -124,12 +124,16 @@ public sealed class RiverNetworkTests
             Assert.True((start.Direction - end.Direction).Length() < 1e-10 && Math.Abs(start.Level - end.Level) < 1e-6, $"A gap below node {node}.");
             if (down == node - 1)
             {
-                // Over some decimetres, as places are good to tenths of a millimetre.
-                var (before, after) = (end.Direction - reach.At(1 - 1e-5).Direction, next.At(1e-5).Direction - start.Direction);
+                // A corner shows over any length. Over some decimetres places round to one as well, over some metres a tight bend looks like one.
+                var turns = Enumerable.Range(0, 2).Select(k => k == 0 ? 1e-5 : 5e-5).Min(way =>
+                {
+                    var (before, after) = (end.Direction - reach.At(1 - way).Direction, next.At(way).Direction - start.Direction);
+                    return (before - after).Length() / before.Length();
+                });
                 // Only what joins there comes in at once, and at the few places where a river isn't its own.
                 var brought = Enumerable.Range(0, rivers.Rivers.Length).Where(k => rivers.Rivers[k].Joins == down && rivers.Rivers[k].Adds).Sum(k => rivers.DischargeOf(rivers.Rivers[k].First));
                 jumps += Math.Abs(end.Discharge + brought - start.Discharge) > 1e-6 * start.Discharge ? 1 : 0;
-                Assert.True((before - after).Length() < 0.01 * before.Length(), $"A corner below node {node}: {before} and then {after}.");
+                Assert.True(turns < 0.01, $"A corner below node {node}: the way turns by {turns:P1}.");
                 joints++;
             }
         }
@@ -137,7 +141,7 @@ public sealed class RiverNetworkTests
         Assert.True(joints > 500 && jumps <= 0.002 * joints, $"At {jumps} of {joints} nodes more or less water goes on than came.");
         Assert.InRange(narrow.Winding, 1.2, 1.7);
         Assert.InRange(wide.Winding, 1, 1.1);
-        Assert.Equal("90dc24ba29348938ce0cd35cefd53018", hash.ToString());
+        Assert.Equal("6daee829dc27f42b9ae7d7410330e98f", hash.ToString());
     }
 
     // Rivers wind, so a side river's bends come to the other's water before its course does. That is where it ends: at the edge of the

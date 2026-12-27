@@ -300,7 +300,8 @@ internal sealed class RiverNetwork
         var fall = _levels[up >= 0 ? up : node] - _levels[down >= 0 ? down : node];
         var share = up >= 0 && down >= 0 ? 1 : 0.5;
         var slope = way > 0 ? fall / (way * share * _shape.Radius) : 0;
-        return new Knot(place, (above + (4 * place) + below) * (1.0 / 6), _shape.SwingOf(place, (ulong)_cells[node], RiverShape.WidthOf(DischargeOf(node)), slope), _shape.BentAt(place));
+        var width = RiverShape.WidthOf(DischargeOf(node));
+        return new Knot(place, (above + (4 * place) + below) * (1.0 / 6), _shape.SwingOf(place, (ulong)_cells[node], width, slope), _shape.BentAt(place, width));
     }
 
     private double3 PlaceOf(int node)
