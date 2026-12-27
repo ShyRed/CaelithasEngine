@@ -1,6 +1,6 @@
 # Landforms as building blocks of a body
 
-Status: the rules are **decided** by the maintainer (2026-12-26); volcano chains and pinned volcanoes are built (W3b, [results](../plans/worlds-results-stamps.md)) · Packages: `CaelithasEngine.Procedural` (Recipe, stages), `CaelithasEngine.UI` (`BodyScreen`), the sample
+Status: the rules are **decided** by the maintainer (2026-12-26); volcano chains, old ranges and pins of both are built (W3b, [results](../plans/worlds-results-stamps.md)) · Packages: `CaelithasEngine.Procedural` (Recipe, stages), `CaelithasEngine.UI` (`BodyScreen`), the sample
 
 What a developer can put on a generated body, how a new kind joins without moving anything that is there, and when each comes. How a Stamp works is in [planet-bake.md](planet-bake.md#landforms), what a Recipe can set in [body-recipes.md](body-recipes.md).
 
@@ -26,7 +26,7 @@ The maintainer: "I want all features available as building blocks / recipies for
 | Rivers, waterfalls | River Network | W5d, W5e, drawn in W6 |
 | Lakes, salt flats | Drainage | W5g |
 | **Volcanoes, island chains** | Stamps | Built (W3b) |
-| **Old worn ranges** | Stamps | **W3b**, next |
+| **Old worn ranges** | Stamps | Built (W3b) |
 | **Small volcanic cones, calderas** | Stamps per Node | **W3b**, after W5e's first part |
 | **Steep single cones** such as Fuji, 6 to 21 km in radius | Open: too small for the coarse map, too large to lie between rivers | **W3b** tries them with the small cones |
 | **Craters,** from large basins to small bowls | Stamps | **W3c**, after W7b: bare ground needs its own layers to look right |
@@ -67,3 +67,16 @@ The maintainer: "I want all features available as building blocks / recipies for
 - **No caldera** yet: it is narrower than a cell and comes with the cones.
 - **An old pinned volcano on wet land is worn down** like any mountain: of 4 km little is left after 40 million years.
 - **A pin's height can't always be met:** not on a body without land and not on a smooth ball. The report says so (`BodyConstraint.Landforms`).
+
+## Old ranges
+
+`Landforms.OldRanges`, in times Earth's, and pins of kind `OldRange`: long, broad, low ranges inside continents, where plates met long ago.
+
+| Decision | Why |
+| --- | --- |
+| They are raised before rivers, as volcanoes are, and volcanoes stand on them | Erosion wears them down and makes the valleys. What is left has the height and width of real ones |
+| Each looks for the longest way over low, quiet land: no young belt, no high upland | On an upland nobody would see one |
+| Each keeps 550 km from those before it, which never move for it | Two that cross look like a mistake, and more still only add |
+| Folds of 135 km run along them, and the crest swells and thins | Worn ranges such as the Appalachians lie in long, even ridges |
+
+**Limits:** a body with little land gets fewer than asked, or none, and the report doesn't say so. A pinned one goes where it is put, across a belt or through the sea. Folds finer than three cells of the coarse map can't be shown.

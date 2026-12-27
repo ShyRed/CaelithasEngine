@@ -1,6 +1,6 @@
 # Volcanoes, island chains and old ranges in numbers
 
-Researched 2026-12-27 for W3b ([body-landforms.md](../design/body-landforms.md)). Volcano chains are built from it, old ranges and small cones come next. It adds numbers to [planet-landforms.md](planet-landforms.md) section 3 and to the worn mountains of [real-land.md](real-land.md).
+Researched 2026-12-27 for W3b ([body-landforms.md](../design/body-landforms.md)). Volcano chains and old ranges are built from it, small cones come next. It adds numbers to [planet-landforms.md](planet-landforms.md) section 3 and to the worn mountains of [real-land.md](real-land.md).
 
 Tags: [E] measured here on elevation data, [S] read in the source, [B] an abstract, or quoted by others, [W] Wikipedia, [C] worked out from these, [A] our judgement.
 
@@ -80,6 +80,17 @@ All [E]. Along one range the highest tenth of the crest is 1.6 to 2.5 times as h
 | From 7 to 28 million years | At the sea's level | Large ones the same, small ones below | Maps |
 | Nearest other summit | 30 to 41 km | 35 to 145 km along the chain: the map holds no closer ones | Maps |
 | Radius | 33 km in the middle, 92 at most | 60 to 110 km for the first of a chain, for the same reason | Maps |
+
+## Targets for old ranges
+
+On the finished coarse map, measured as the real ones above.
+
+| What | Earth | Target | Checked by |
+| --- | --- | --- | --- |
+| Crest over foot, in the middle | 393 to 892 m | 300 to 1,000 m for most | Test on one body, measured on twelve |
+| Width at half height | 100 to 254 km | 120 to 260 km for most | Measured on twelve |
+| Length | 1,400 km of the Urals measured; whole ranges some 2,400 | 700 to 2,500 km | Measured on twelve |
+| Highest tenth of the crest over the lowest | 1.6 to 2.5 times | 1.5 or more | Measured on twelve |
 
 ## Reference Set: photographs
 

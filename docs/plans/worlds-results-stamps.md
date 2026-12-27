@@ -75,3 +75,26 @@ The most at any one place is 1,740 instead of 1,569 at Low and 843 instead of 72
 - From orbit a young volcano is a rather even shape with a large cap of snow.
 - Seen from the shore a shield is a long, low line, as real ones are. Who expects a steep cone won't find one yet.
 - On a map of the whole body chains look like strings of dots, since the ridge between them lies under water.
+
+## Second part: old ranges
+
+Worn mountain ranges inside continents: `Landforms.OldRanges`, pins of kind `OldRange`, one row more on the menu's page, and `oldRanges` in Preview's body files. The [rules](../design/body-landforms.md#old-ranges).
+
+**Bodies without them keep every bit,** and those with volcanoes alone too: the pinned hashes of both stand, and the 440 bodies of the first part are the same as on `main` at 3f0d156b.
+
+**Measured as real ones were,** on the finished coarse map of `Temperate` with `OldRanges` 1, Seeds 1 to 12, 95 ranges of 96 asked for:
+
+| | Earth, six ranges | 80% of these | Half under |
+| --- | --- | --- | --- |
+| Crest over foot, in the middle | 393 to 892 m | 382 to 1,003 m | 687 m |
+| Width at half height | 100 to 254 km | 147 to 322 km | 196 km |
+| Length | 1,400 km of the Urals measured | 840 to 2,160 km | 1,440 km |
+| Highest tenth of the crest over the lowest | 1.6 to 2.5 times | 1.8 to 5.9 times | 3.0 |
+
+So height and width fit, and the crests are more uneven than real ones: gaps and high groups instead of an even wall. A few have a foot on other mountains, which makes them look up to 2.0 km high or 550 km wide by this measure.
+
+**Corners:** the same 80 bodies as above, now also with 10 times all old ranges, and a pinned one across them: finite, below half the radius, the sea's share as asked.
+
+**Cost:** `HeightStage` takes 27 to 30 ms more on one thread with `OldRanges` 1 and 88 to 93 with 5. Nodes at the same places grow by at most 0.3%, at the places above and on the ranges themselves, and only below 50 km.
+
+**Weak spots:** on a map of the whole body they are hard to see beside uplands from the plates' noise, which are as high; and those uplands have no direction, so a worn range is the only long line inland. They haven't been looked at from the ground yet.
