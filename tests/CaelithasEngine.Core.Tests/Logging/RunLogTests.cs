@@ -180,7 +180,13 @@ public sealed partial class RunLogTests : IDisposable
         using var dumps = new TemporaryFolder();
         File.WriteAllText(dumps.Combine($"{program}.{Environment.ProcessId}.dmp"), "memory");
         var system = new SystemCrashes(_ => windowsHas == "a Windows without such reports" ? throw new DllNotFoundException() : faults, dumps.Path);
-        Build([], options: new RunLogOptions { Folder = after.Path, SystemCrashes = system }).Dispose();
+        using (Build([], options: new RunLogOptions { Folder = after.Path, SystemCrashes = system }))
+        {
+            // The look-up has its own thread, and an app that closes waits for it for two seconds only. It says so when it is done.
+            Eventually.Until(
+                () => _console.Entries.Any(entry => entry.Message.StartsWith("Windows noted ", StringComparison.Ordinal) && entry.Message.Contains(stem, StringComparison.Ordinal)),
+                "what Windows knew to be in the report");
+        }
 
         var text = File.ReadAllText(after.Combine(stem + ".crash.txt"));
         Assert.Contains("did not end normally", text, StringComparison.Ordinal);
