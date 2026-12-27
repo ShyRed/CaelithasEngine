@@ -308,7 +308,7 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
             // --home only wait there until the player has arrived.
             .. ToPlanet("Thousand Islands"), "--press", "Key/Enter", "--expect-focus", "Stay here", "--press", "Key/Enter", "--expect-focus", "Go there", "--press", "Key/Enter", "--go", .. ByPauseHome,
             .. ToPlanet("Thousand Islands (ready)"), "--press", "Key/Enter", "--go", .. ByPauseHome,
-            "--world", "5", "--go", "--stop", "globe", "--settle", "--measure", "8f:" + again,
+            "--world", "5", "--go", "--stop", "globe", "--home", "--world", "5", "--go", "--stop", "globe", "--settle", "--measure", "8f:" + again,
             "--press", "Key/Escape", "--expect-focus", "Resume", "--press", "Key/Up",
             "--expect-focus", "Main menu", "--press", "Key/Enter", "--expect-focus", "Play", "--press", "Key/Enter",
             "--world", "5", "--go", "--descend", "10", "--wait", "20", "--home", "--wait", "3", "--quit",
@@ -335,7 +335,7 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
 
         Assert.Equal(0, app.Context.Rendering.Gpu.ValidationErrorCount);
         var asked = log.Entries.Where(entry => entry.Message.StartsWith("Asked for world 5", StringComparison.Ordinal)).Select(entry => entry.Message).ToArray();
-        Assert.Equal(["Asked for world 5: Baking", "Asked for world 5: Done", "Asked for world 5: Baking"], asked);
+        Assert.Equal(["Asked for world 5: Baking", "Asked for world 5: Done", "Asked for world 5: Done", "Asked for world 5: Baking"], asked);
 
         // --measure says how long each world took, step by step; nobody went to the first one yet.
         using (var measured = JsonDocument.Parse(File.ReadAllText(waits)))
@@ -347,14 +347,16 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
             Assert.Equal((12, -1.0), (worlds[1].GetProperty("stages"u8).GetArrayLength(), worlds[0].GetProperty("arrivedSeconds"u8).GetDouble()));
         }
 
-        // The second visit ran no stage, over half a second of it was the picture closing and opening, and from up there nobody
-        // has landed.
+        // Each later visit is a wait of its own, though the one before ended up there, without exact ground. It ran no stage, over
+        // half a second of it was the picture closing and opening, and nobody has landed.
         using (var measured = JsonDocument.Parse(File.ReadAllText(again)))
         {
-            var world = measured.RootElement.GetProperty("worlds"u8).EnumerateArray().Last();
-            Assert.Equal(("5", true, 0), (world.GetProperty("name"u8).GetString(), world.GetProperty("again"u8).GetBoolean(), world.GetProperty("stages"u8).GetArrayLength()));
-            Assert.InRange(world.GetProperty("curtainSeconds"u8).GetDouble(), 0.6, Math.Min(0.8, world.GetProperty("arrivedSeconds"u8).GetDouble()));
-            Assert.True(world.GetProperty("landedSeconds"u8).GetDouble() < 0);
+            foreach (var world in measured.RootElement.GetProperty("worlds"u8).EnumerateArray().TakeLast(2))
+            {
+                Assert.Equal(("5", true, 0), (world.GetProperty("name"u8).GetString(), world.GetProperty("again"u8).GetBoolean(), world.GetProperty("stages"u8).GetArrayLength()));
+                Assert.InRange(world.GetProperty("curtainSeconds"u8).GetDouble(), 0.6, Math.Min(0.8, world.GetProperty("arrivedSeconds"u8).GetDouble()));
+                Assert.True(world.GetProperty("landedSeconds"u8).GetDouble() < 0);
+            }
         }
 
         // The second visit by the menu made nothing.

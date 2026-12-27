@@ -165,12 +165,18 @@ internal sealed class OtherWorlds(GameContext game, DawnWorld home, ReferenceFra
         return world;
     }
 
-    // Asked twice, as the menu does to pick one and to go there, it is one wait.
+    // Asked twice before the player is there, as the menu does to pick one and to go there, it is one wait. One they have been to and
+    // left before its ground was exact is a new one, or the time away would count.
     private void Await(OtherWorld world, bool isAgain)
     {
-        if (_waits.Exists(wait => wait.World == world))
+        if (_waits.Find(wait => wait.World == world) is { } open)
         {
-            return;
+            if (open.Arrived < 0)
+            {
+                return;
+            }
+
+            open.End();
         }
 
         if (_waits.Count == MostWaits)
