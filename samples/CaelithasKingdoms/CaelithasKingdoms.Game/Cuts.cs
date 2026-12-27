@@ -31,6 +31,9 @@ internal sealed class Cuts(Func<Wish, bool> isReady, Action<Wish> carryOut)
 
     public bool IsDown => _curtain.IsDown;
 
+    // The world the picture closes or opens for right now; null while it is still, open or black, and for a cut to anywhere else.
+    public OtherWorld? Moving => IsOpen || IsDown ? null : (_done ?? Wish)?.World;
+
     // 0 open to 1 black.
     public float Black => _curtain.Black;
 

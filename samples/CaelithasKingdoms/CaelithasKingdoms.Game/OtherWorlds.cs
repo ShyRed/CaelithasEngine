@@ -48,10 +48,17 @@ internal sealed class OtherWorlds(GameContext game, DawnWorld home, ReferenceFra
     // Each holds some tens of megabytes of maps.
     public const int Most = 4;
 
+    // The waits kept, the last ones: a player may ask all day.
+    private const int MostWaits = 64;
+
     private readonly List<OtherWorld> _worlds = [];
+    private readonly List<WorldWait> _waits = [];
 
     // The planets of moons that were asked for: a frame each, which moves with the planet.
     private readonly Dictionary<int, FrameId> _planets = [];
+
+    // How long each world asked for took, in the order they were asked for.
+    public IReadOnlyList<WorldWait> Waits => _waits;
 
     // The one asked for last.
     public OtherWorld? Last => _worlds.Count > 0 ? _worlds[^1] : null;
@@ -61,7 +68,7 @@ internal sealed class OtherWorlds(GameContext game, DawnWorld home, ReferenceFra
     {
         if (_worlds.Find(world => world.Choice == choice) is { } there)
         {
-            return ToFront(there);
+            return ToFront(there, on);
         }
 
         var recipe = choice.Recipe(home.System, home.Recipe.Galaxy.Seed);
@@ -91,7 +98,7 @@ internal sealed class OtherWorlds(GameContext game, DawnWorld home, ReferenceFra
         {
             if (there.Failure is null || there == on || there == going)
             {
-                return ToFront(there);
+                return ToFront(there, on);
             }
 
             Remove(there);
@@ -123,17 +130,59 @@ internal sealed class OtherWorlds(GameContext game, DawnWorld home, ReferenceFra
         return null;
     }
 
-    private OtherWorld ToFront(OtherWorld world)
+    // Once a Frame: what has come of the worlds waited for. seen: the one the player is on and sees; moving: the one the picture
+    // closes or opens for. Allocates only where a stage has ended.
+    public void Watch(OtherWorld? seen, OtherWorld? moving, bool hasLanded, bool isExact)
+    {
+        var now = game.Time.GetTimestamp();
+        foreach (var wait in _waits)
+        {
+            if (wait.World is { } world)
+            {
+                wait.Watch(game.Time.GetElapsedTime(wait.Asked, now).TotalSeconds, IsLaidOut(world) && IsLandingLit(world), world == moving, world == seen, hasLanded, isExact);
+            }
+        }
+    }
+
+    private OtherWorld ToFront(OtherWorld world, OtherWorld? on)
     {
         _worlds.Remove(world);
-        return Add(world);
+        _worlds.Add(world);
+
+        // Nobody waits for the one they are on.
+        if (world != on)
+        {
+            Await(world, isAgain: true);
+        }
+
+        return world;
     }
 
     private OtherWorld Add(OtherWorld world)
     {
         _worlds.Add(world);
+        Await(world, isAgain: false);
         return world;
     }
+
+    // Asked twice, as the menu does to pick one and to go there, it is one wait.
+    private void Await(OtherWorld world, bool isAgain)
+    {
+        if (_waits.Exists(wait => wait.World == world))
+        {
+            return;
+        }
+
+        if (_waits.Count == MostWaits)
+        {
+            _waits.RemoveAt(0);
+        }
+
+        _waits.Add(new WorldWait(world, game.Time.GetTimestamp(), isAgain));
+    }
+
+    // Whether it has a landing place, and by day still.
+    private bool IsLandingLit(OtherWorld world) => world.Landing is { } landing && LandingSearch.IsStillDay(landing.Direction, SunFrom(world.Body));
 
     private void MakeRoom(OtherWorld? on, OtherWorld? going)
     {
@@ -204,7 +253,7 @@ internal sealed class OtherWorlds(GameContext game, DawnWorld home, ReferenceFra
     public bool TryLand(OtherWorld world, [NotNullWhen(true)] out Landing? landing)
     {
         // One from an earlier visit may lie in the night by now.
-        landing = world.Landing is { } there && LandingSearch.IsStillDay(there.Direction, SunFrom(world.Body)) ? there : null;
+        landing = IsLandingLit(world) ? world.Landing : null;
         if (landing is not null)
         {
             // Not before its ground is back, if its maps were let go.
@@ -264,6 +313,7 @@ internal sealed class OtherWorlds(GameContext game, DawnWorld home, ReferenceFra
 
     private void Remove(OtherWorld world)
     {
+        _waits.Find(wait => wait.World == world)?.End();
         game.Bodies.Remove(world.Body);
         _worlds.Remove(world);
     }

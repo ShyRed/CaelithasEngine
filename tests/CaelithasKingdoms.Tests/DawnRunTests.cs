@@ -39,6 +39,9 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
         "--press", "Key/Up", "--press", "Key/Up", "--press", "Key/Up", "--expect-focus", "Go there",
     ];
 
+    // In the order they come.
+    private static readonly string[] Waits = ["shapeSeconds", "coarseMapSeconds", "landingPlaceSeconds", "arrivedSeconds", "landedSeconds", "groundSeconds"];
+
     private static readonly string[] ByPauseHome =
     [
         "--press", "Key/Escape", "--expect-focus", "Resume", "--press", "Key/Down", "--press", "Key/Down", "--expect-focus", "Go home", "--press", "Key/Enter", "--home",
@@ -292,11 +295,12 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
         using var folder = new TemporaryFolder();
         var land = folder.Combine("out", "land.png");
         var (before, after) = (folder.Combine("out", "before.png"), folder.Combine("out", "after.png"));
+        var (waits, again) = (folder.Combine("out", "waits.json"), folder.Combine("out", "again.json"));
         string[] args =
         [
             "--expect-focus", "Play", "--press", "Key/Enter",
             "--stop", "edge", "--settle", "--screenshot", before,
-            "--world", "12", "--world", "5", "--go", "--descend", "2", "--wait", "130", "--settle", "--screenshot", land,
+            "--world", "12", "--world", "5", "--go", "--descend", "2", "--wait", "130", "--settle", "--screenshot", land, "--measure", "8f:" + waits,
             "--world", "12", "--go", "--stop", "land", "--wait", "3",
             "--home", "--stop", "edge", "--settle", "--screenshot", after,
 
@@ -304,7 +308,7 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
             // --home only wait there until the player has arrived.
             .. ToPlanet("Thousand Islands"), "--press", "Key/Enter", "--expect-focus", "Stay here", "--press", "Key/Enter", "--expect-focus", "Go there", "--press", "Key/Enter", "--go", .. ByPauseHome,
             .. ToPlanet("Thousand Islands (ready)"), "--press", "Key/Enter", "--go", .. ByPauseHome,
-            "--world", "5", "--go", "--stop", "globe", "--settle",
+            "--world", "5", "--go", "--stop", "globe", "--settle", "--measure", "8f:" + again,
             "--press", "Key/Escape", "--expect-focus", "Resume", "--press", "Key/Up",
             "--expect-focus", "Main menu", "--press", "Key/Enter", "--expect-focus", "Play", "--press", "Key/Enter",
             "--world", "5", "--go", "--descend", "10", "--wait", "20", "--home", "--wait", "3", "--quit",
@@ -332,6 +336,26 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
         Assert.Equal(0, app.Context.Rendering.Gpu.ValidationErrorCount);
         var asked = log.Entries.Where(entry => entry.Message.StartsWith("Asked for world 5", StringComparison.Ordinal)).Select(entry => entry.Message).ToArray();
         Assert.Equal(["Asked for world 5: Baking", "Asked for world 5: Done", "Asked for world 5: Baking"], asked);
+
+        // --measure says how long each world took, step by step; nobody went to the first one yet.
+        using (var measured = JsonDocument.Parse(File.ReadAllText(waits)))
+        {
+            var worlds = measured.RootElement.GetProperty("worlds"u8).EnumerateArray().ToArray();
+            Assert.Equal(["12", "5"], worlds.Select(world => world.GetProperty("name"u8).GetString()));
+            double[] steps = [.. Waits.Select(wait => worlds[1].GetProperty(wait).GetDouble())];
+            Assert.True(steps[0] >= 0 && steps.SequenceEqual(steps.Order()), $"The waits for world 5 are {string.Join(", ", steps)} s.");
+            Assert.Equal((12, -1.0), (worlds[1].GetProperty("stages"u8).GetArrayLength(), worlds[0].GetProperty("arrivedSeconds"u8).GetDouble()));
+        }
+
+        // The second visit ran no stage, over half a second of it was the picture closing and opening, and from up there nobody
+        // has landed.
+        using (var measured = JsonDocument.Parse(File.ReadAllText(again)))
+        {
+            var world = measured.RootElement.GetProperty("worlds"u8).EnumerateArray().Last();
+            Assert.Equal(("5", true, 0), (world.GetProperty("name"u8).GetString(), world.GetProperty("again"u8).GetBoolean(), world.GetProperty("stages"u8).GetArrayLength()));
+            Assert.InRange(world.GetProperty("curtainSeconds"u8).GetDouble(), 0.6, Math.Min(0.8, world.GetProperty("arrivedSeconds"u8).GetDouble()));
+            Assert.True(world.GetProperty("landedSeconds"u8).GetDouble() < 0);
+        }
 
         // The second visit by the menu made nothing.
         var planet = log.Entries.Where(entry => entry.Message.StartsWith("Asked for world Thousand Islands", StringComparison.Ordinal)).Select(entry => entry.Message[^4..]).ToArray();

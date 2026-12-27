@@ -2,6 +2,7 @@ using System.Globalization;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Rendering;
 using CaelithasEngine.Rendering.Devices;
+using CaelithasEngine.UI.Bodies;
 using Microsoft.Extensions.Logging;
 
 namespace CaelithasKingdoms.Game;
@@ -43,7 +44,7 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body) : F
         game.ScriptedRun.AddStep("--advance", value => new AdvanceStep(scene, value), example: "150");
         game.ScriptedRun.AddStep("--stop", value => new StopStep(scene, CameraStop.Parse(value, isOnBody: body is not null)), example: "edge");
         game.ScriptedRun.AddStep("--descend", value => new DescendStep(scene, DescendSeconds(value)), example: "20");
-        game.ScriptedRun.AddStep("--world", value => new WorldStep(scene, WorldChoice.Parse(value)), example: "5:frozen");
+        game.ScriptedRun.AddStep("--world", value => HashedWorldStep.Reads(value) ? new HashedWorldStep(scene, value, logger) : new WorldStep(scene, WorldChoice.Parse(value)), example: "5:frozen");
         game.ScriptedRun.AddStep("--time", value => new TimeStep(scene, value), example: "hold");
         game.ScriptedRun.AddStep("--go", () => new GoStep(scene));
         game.ScriptedRun.AddStep("--tour", value => new TourStep(scene, Tour.Parse(value)), example: "3:go,7:down:15,26:home");
@@ -377,6 +378,38 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body) : F
         }
     }
 
+    // --world hash:3: the third of the six worlds the build's commit picks (HashedWorlds). The log says which that is.
+    private sealed class HashedWorldStep : IScriptedStep
+    {
+        private const string Prefix = "hash:";
+        private readonly DawnScene _scene;
+        private readonly BodyChoice _world;
+
+        public HashedWorldStep(DawnScene scene, string value, ILogger logger)
+        {
+            if (!int.TryParse(value.AsSpan(Prefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var number) || number is < 1 or > HashedWorlds.Count)
+            {
+                throw new ArgumentException($"--world hash: takes 1 to {HashedWorlds.Count}, such as --world hash:1, not '{value}'. The commit picks the worlds.", nameof(value));
+            }
+
+            (_scene, _world) = (scene, HashedWorlds.OfThisBuild(number));
+            LogHashed(logger, HashedWorlds.Commit(), _world.Name, _world.Recipe.Seed, _world.Recipe.Radius / 1000);
+        }
+
+        public static bool Reads(string value) => value.StartsWith(Prefix, StringComparison.Ordinal);
+
+        public StepStatus Advance()
+        {
+            if (NotPlaying(_scene, "--world") is { } status)
+            {
+                return status;
+            }
+
+            _scene.Ask(_world);
+            return StepStatus.Done;
+        }
+    }
+
     // --go: to the world asked for last, a cut to its orbit, and done once the player is there. --stop land, orbit and globe
     // and --descend work there.
     private sealed class GoStep(DawnScene scene) : IScriptedStep
@@ -447,6 +480,9 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body) : F
 
     [LoggerMessage(9, LogLevel.Information, "The way to {Place}: its slowest Frame took {Slowest:F0} ms, all of it was there after {Seconds:F1} s, GPU memory went from {Before} to {After} MiB of the {Budget} it may use")]
     internal static partial void LogTrip(ILogger logger, string place, double slowest, double seconds, ulong before, ulong after, ulong budget);
+
+    [LoggerMessage(11, LogLevel.Information, "Commit {Commit} picks {World}: Seed {Seed}, radius {Radius:F0} km")]
+    internal static partial void LogHashed(ILogger logger, string commit, string world, CaelithasEngine.Core.Generation.Seed seed, double radius);
 
     [LoggerMessage(10, LogLevel.Error, "{Failure}")]
     internal static partial void LogFailed(ILogger logger, string failure);
