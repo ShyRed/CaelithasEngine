@@ -91,11 +91,26 @@ internal sealed class RainStage : BodyStage<RainParameters>
     private const double Climb = 6_000;
     private const double Fall = 0.012;
 
+    // The most that one cell gets: so many times the body's mean, and never less than so many metres.
+    private const double MostOverMean = 12;
+    private const double LeastCeiling = 30;
+
+    // Of Expected: cells along a face, and corrections a season. More change nothing that is asked of it, and some bodies never settle.
+    private const int ExpectedSize = 16;
+    private const int ExpectedCycles = 8;
+
     private const int Grain = 2048;
 
     public override string Id => "body-rain";
 
-    public override int Version => 2;
+    public override int Version => 3;
+
+    /// <summary>The most rain that one cell gets, in metres a year: 12 times the body's mean, as Earth's wettest places have, and at least
+    /// 30 m. What falls beyond it goes to the other cells, so the mean stays.</summary>
+    /// <remarks>Up to a mean of 2.5 m the 30 m hold: a dry body's few wet coasts may lie far above 12 times next to nothing. No body
+    /// made from a Seed alone was found to reach the ceiling.</remarks>
+    /// <param name="mean">The body's, in metres a year.</param>
+    public static double CeilingAt(double mean) => Math.Max(LeastCeiling, MostOverMean * mean);
 
     /// <summary>Metres a year that ground of a temperature in °C can give back at most.</summary>
     public static double DryingAt(double celsius) => DryingPerDegree * Math.Clamp(celsius, 0, WarmestAir);
@@ -121,6 +136,21 @@ internal sealed class RainStage : BodyStage<RainParameters>
         }
 
         return (rain, runoff);
+    }
+
+    /// <summary>About the mean rain a body has by itself, in metres a year, before anything is baked: from a map of 16 cells along a
+    /// face, not worn. The finished body's lies within some 5%.</summary>
+    internal static double Expected(BodyInput body, GenContext context)
+    {
+        BodyMap? map = null;
+        foreach (var stage in (BodyStage[])[new PlateStage(), new HeightStage(), new ClimateStage()])
+        {
+            var recipe = new BodyStageRecipe { Work = stage.For(body), Size = ExpectedSize, BeforeKey = 0, CoarserKey = 0, Before = map };
+            var made = new BodyStageGenerator(stage).Generate(recipe, context);
+            map = map is null ? made : map.Overlay(made);
+        }
+
+        return new Sky(RainParameters.Of(body.Recipe, body.Nature), map!, context).Derived(ExpectedCycles);
     }
 
     /// <summary>The year's rain of one body in the making.</summary>
@@ -182,11 +212,12 @@ internal sealed class RainStage : BodyStage<RainParameters>
         /// <param name="isWetEverywhere">Whether all ground is as wet as the sea.</param>
         /// <param name="rain">Takes the rain, in metres a year.</param>
         /// <param name="exact">As <see cref="AirMoisture.Solve"/> has it.</param>
+        /// <param name="most">As <see cref="AirMoisture.Solve"/> has it.</param>
         /// <returns>Rain, what rises from sea and land, and what of it from the sea, as means over the body in metres a year.</returns>
-        public (double Rain, double Evaporation, double FromSea) Solve(int season, bool isWetEverywhere, Memory<float> rain, double exact = AirMoisture.Exact)
+        public (double Rain, double Evaporation, double FromSea) Solve(int season, bool isWetEverywhere, Memory<float> rain, double exact = AirMoisture.Exact, int most = AirMoisture.MostCycles)
         {
             Blow(season, isWetEverywhere);
-            Corrections += _air.Solve(_cells, exact);
+            Corrections += _air.Solve(_cells, exact, most);
             var rows = 6 * _map.Grid.Size;
             var (fallen, returned, sea, all) = (new double[rows], new double[rows], new double[rows], new double[rows]);
             _context.For(rows, Math.Max(1, Grain / _map.Grid.Size), (from, to) =>
@@ -212,17 +243,16 @@ internal sealed class RainStage : BodyStage<RainParameters>
             return (fallen.Sum() * each, (returned.Sum() + sea.Sum()) * each, sea.Sum() * each);
         }
 
+        /// <summary>The mean rain that the sea and the light give, before anything is asked for, in metres a year.</summary>
+        /// <param name="most">As <see cref="AirMoisture.Solve"/> has it.</param>
+        public double Derived(int most) => Derive(_context.Rent<float>(Winds.Seasons * _count), most).Derived;
+
         /// <summary>Writes the year's rain and runoff.</summary>
         public void Fill(float[] rain, float[] runoff)
         {
             // By season, as the ground gives back a dry season's rain and lets a wet one's go.
             var falls = _context.Rent<float>(Winds.Seasons * _count);
-            var (mean, fromSea) = _winds.SeaShare > 0 ? Pattern(falls, isWetEverywhere: false) : (0, 0);
-
-            // The model knows no light, and a hot sea, or a small one under dry air, would give more water than the light on it can
-            // lift. Far below that nothing changes: Earth's rain loses one percent.
-            var over = mean > 0 ? fromSea / _winds.SeaShare / Math.Max(1e-9, RainParameters.MostUnder(_parameters.Light)) : 0;
-            var derived = mean / Math.Sqrt(Math.Sqrt(1 + (over * over * over * over)));
+            var (mean, derived) = Derive(falls);
             var wanted = (_parameters.Mean ?? derived) * _parameters.Factor;
 
             // A little sea's rain falls on a few coasts. What is asked for beyond twice of it falls as if the ground were wet.
@@ -235,42 +265,102 @@ internal sealed class RainStage : BodyStage<RainParameters>
                 more = (wanted - bySea) / Pattern(fromGround, isWetEverywhere: true).Rain;
             }
 
-            var (warmth, cosines, sines) = Temperatures();
-            var height = _map.Layer<float>(HeightStage.Layer).Memory;
-            _context.For(_count, Grain, (from, to) =>
+            Write(1, double.PositiveInfinity);
+            var ceiling = CeilingAt(wanted);
+            if (rain.AsSpan().ContainsAnyExceptInRange(0, (float)ceiling))
             {
-                Span<double> cos = stackalloc double[Winds.Seasons];
-                Span<double> sin = stackalloc double[Winds.Seasons];
-                for (var season = 0; season < Winds.Seasons; season++)
-                {
-                    (cos[season], sin[season]) = (DetMath.Cos(_winds.PhaseOf(season)), DetMath.Sin(_winds.PhaseOf(season)));
-                }
+                Write(Shared(rain, ceiling), ceiling);
+            }
 
-                for (var cell = from; cell < to; cell++)
+            // The year of every cell: so many times what the winds bring, up to a ceiling, by which every season is cut alike.
+            void Write(double times, double ceiling)
+            {
+                var (warmth, cosines, sines) = Temperatures();
+                var height = _map.Layer<float>(HeightStage.Layer).Memory;
+                _context.For(_count, Grain, (from, to) =>
                 {
-                    var (year, left) = (0.0, 0.0);
-                    var ground = warmth.Span[cell] - BodyClimate.Freezing - (_parameters.Lapse * Math.Max(0, height.Span[cell]));
+                    Span<double> cos = stackalloc double[Winds.Seasons];
+                    Span<double> sin = stackalloc double[Winds.Seasons];
                     for (var season = 0; season < Winds.Seasons; season++)
                     {
-                        var at = (season * _count) + cell;
-                        var fall = (falls.Span[at] * share) + (more > 0 ? fromGround.Span[at] * more : 0);
-                        var drying = DryingAt(ground + (cosines.Span[cell] * cos[season]) + (sines.Span[cell] * sin[season]));
-                        year += fall;
-                        left += fall - (drying > 0 ? fall / Math.Sqrt(1 + (fall / drying * (fall / drying))) : 0);
+                        (cos[season], sin[season]) = (DetMath.Cos(_winds.PhaseOf(season)), DetMath.Sin(_winds.PhaseOf(season)));
                     }
 
-                    (rain[cell], runoff[cell]) = ((float)(year / Winds.Seasons), (float)(left / Winds.Seasons));
+                    for (var cell = from; cell < to; cell++)
+                    {
+                        var (year, left) = (0.0, 0.0);
+                        var own = rain[cell] * times > ceiling ? ceiling / rain[cell] : times;
+                        var ground = warmth.Span[cell] - BodyClimate.Freezing - (_parameters.Lapse * Math.Max(0, height.Span[cell]));
+                        for (var season = 0; season < Winds.Seasons; season++)
+                        {
+                            var at = (season * _count) + cell;
+                            var fall = ((falls.Span[at] * share) + (more > 0 ? fromGround.Span[at] * more : 0)) * own;
+                            var drying = DryingAt(ground + (cosines.Span[cell] * cos[season]) + (sines.Span[cell] * sin[season]));
+                            year += fall;
+                            left += fall - (drying > 0 ? fall / Math.Sqrt(1 + (fall / drying * (fall / drying))) : 0);
+                        }
+
+                        (rain[cell], runoff[cell]) = ((float)(year / Winds.Seasons), (float)(left / Winds.Seasons));
+                    }
+                });
+            }
+        }
+
+        // How many times its rain every cell below the ceiling gets, so that the body's mean stays when none gets more than that.
+        // Each round finds the cells that reach it by the last one's, and ends when they are the same.
+        private double Shared(ReadOnlySpan<float> rain, double ceiling)
+        {
+            var areas = _air.Areas.Span;
+            var (all, times) = (0.0, 1.0);
+            for (var cell = 0; cell < rain.Length; cell++)
+            {
+                all += rain[cell] * areas[cell];
+            }
+
+            while (true)
+            {
+                var (below, full) = (0.0, 0.0);
+                for (var cell = 0; cell < rain.Length; cell++)
+                {
+                    if (rain[cell] * times > ceiling)
+                    {
+                        full += areas[cell];
+                    }
+                    else
+                    {
+                        below += rain[cell] * areas[cell];
+                    }
                 }
-            });
+
+                // Where rain falls on too little ground, all of it gets the most there is, and the mean falls short.
+                var next = full == 0 || below == 0 ? times : (all - (ceiling * full)) / below;
+                if (!(next > times))
+                {
+                    return times;
+                }
+
+                times = next;
+            }
+        }
+
+        // The rain of every season as the sea gives it. Its mean over the body and the year, and what the light leaves of that.
+        private (double Mean, double Derived) Derive(Memory<float> falls, int most = AirMoisture.MostCycles)
+        {
+            var (mean, fromSea) = _winds.SeaShare > 0 ? Pattern(falls, isWetEverywhere: false, most) : (0, 0);
+
+            // The model knows no light, and a hot sea, or a small one under dry air, would give more water than the light on it can
+            // lift. Far below that nothing changes: Earth's rain loses one percent.
+            var over = mean > 0 ? fromSea / _winds.SeaShare / Math.Max(1e-9, RainParameters.MostUnder(_parameters.Light)) : 0;
+            return (mean, mean / Math.Sqrt(Math.Sqrt(1 + (over * over * over * over))));
         }
 
         // The rain of every season. Its mean over the body and the year, and that of what rises from the sea.
-        private (double Rain, double FromSea) Pattern(Memory<float> falls, bool isWetEverywhere)
+        private (double Rain, double FromSea) Pattern(Memory<float> falls, bool isWetEverywhere, int most = AirMoisture.MostCycles)
         {
             var (sum, sea) = (0.0, 0.0);
             for (var season = 0; season < Winds.Seasons; season++)
             {
-                var (rain, _, fromSea) = Solve(season, isWetEverywhere, falls.Slice(season * _count, _count));
+                var (rain, _, fromSea) = Solve(season, isWetEverywhere, falls.Slice(season * _count, _count), most: most);
                 (sum, sea) = (sum + rain, sea + fromSea);
             }
 

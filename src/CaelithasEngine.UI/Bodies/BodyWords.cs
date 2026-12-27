@@ -13,7 +13,7 @@ internal sealed record BodyWords(string Kind, string Unusual, BodyReport Report)
 
     public string Both { get; } = $"{Kind}\n{Unusual}";
 
-    // Checks take 10 to 20 ms each, so this runs on a worker.
+    // Checks take 10 to 20 ms each, and 60 and more with a rain factor over 1, so this runs on a worker.
     public static BodyWords Of(in BodyRecipe recipe)
     {
         var report = recipe.Check();

@@ -75,7 +75,7 @@ internal sealed class AirMoisture
     private const int Coarsest = 16;
     private const double Damping = 0.8;
     private const int Grain = 2048;
-    private const int MostCycles = 40;
+    public const int MostCycles = 40;
     private const int MostRounds = 1_000;
 
     // In a season whose sea is frozen solid next to nothing rises, and there is no point in settling that to the last flake: this
@@ -202,8 +202,9 @@ internal sealed class AirMoisture
     /// takes several times as many: rain goes with a high power of the humidity there.</remarks>
     /// <param name="air">Each cell's.</param>
     /// <param name="exact">What all cells together may still gain or lose, as a share of what rises from the sea.</param>
+    /// <param name="most">How often it is corrected at most.</param>
     /// <returns>How often it was corrected.</returns>
-    public int Solve(ReadOnlyMemory<CellAir> air, double exact = Exact)
+    public int Solve(ReadOnlyMemory<CellAir> air, double exact = Exact, int most = MostCycles)
     {
         for (var k = 0; k < _levels.Length; k++)
         {
@@ -215,7 +216,7 @@ internal sealed class AirMoisture
             SumOutflow(_levels[k]);
         }
 
-        for (var cycle = 0; cycle < MostCycles; cycle++)
+        for (var cycle = 0; cycle < most; cycle++)
         {
             if (Look(air) <= exact)
             {
@@ -236,7 +237,7 @@ internal sealed class AirMoisture
             });
         }
 
-        return MostCycles;
+        return most;
     }
 
     // What each cell gains or loses, and all together as a share of what rises. A row at a time, so the sums have the same bits on
