@@ -14,7 +14,7 @@ The maintainer: "I want all features available as building blocks / recipies for
 4. **None is dropped for good.** One that doesn't fit now gets a named place in the table below.
 5. **Nothing is final before a game depends on it.** The sample's home is a Recipe and a place found by rules, so both can be chosen again ([W5f](../plans/worlds-slices-later.md#rivers-and-lakes)). Until a game saves places on generated ground, a Generator Version may still move that ground.
 
-**A body from a Seed alone** has none of them for now: giving it volcanoes would move every golden hash and every approved picture. `Landforms.Natural` asks for every kind "as the body would have it", from its Seed and mass. **Open:** whether the menu's random planets use it, which the maintainer decides, as each number then gives another planet than before; and when, before the first release, it becomes the default.
+**A body from a Seed alone** has none of them for now: giving it volcanoes would move every golden hash and every approved picture. `Landforms.Natural` asks for every kind "as the body would have it", from its Seed and mass, and `BodyReport.Landforms` says how much that is. The menu's random planets use it (the maintainer, 2026-12-27: "I go with your recommendations"), so each number gives another planet than before. **Open:** when, before the first release, it becomes the default.
 
 ## The kinds
 
