@@ -1,3 +1,6 @@
+using System.Runtime.Intrinsics;
+using Brutal.Numerics;
+using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Procedural.Bodies;
 using CaelithasEngine.Procedural.Terrain;
 
@@ -115,13 +118,14 @@ public sealed class RiverNetworkTests
                 continue;
             }
 
-            // A branch ends on the river it joins; a river goes on the way it came.
+            // A branch ends on the river it joins, to half a millimetre; a river goes on the way it came.
             var next = rivers.Reach(down);
             var start = next.At(down == node - 1 ? 0 : rivers.PlaceOfJoint(down, rivers.CellOf(node), rivers.DischargeOf(node)));
-            Assert.True((start.Direction - end.Direction).Length() < 1e-12 && Math.Abs(start.Level - end.Level) < 1e-6, $"A gap below node {node}.");
+            Assert.True((start.Direction - end.Direction).Length() < 1e-10 && Math.Abs(start.Level - end.Level) < 1e-6, $"A gap below node {node}.");
             if (down == node - 1)
             {
-                var (before, after) = (end.Direction - reach.At(1 - 1e-6).Direction, next.At(1e-6).Direction - start.Direction);
+                // Over some decimetres, as places are good to tenths of a millimetre.
+                var (before, after) = (end.Direction - reach.At(1 - 1e-5).Direction, next.At(1e-5).Direction - start.Direction);
                 // Only what joins there comes in at once, and at the few places where a river isn't its own.
                 var brought = Enumerable.Range(0, rivers.Rivers.Length).Where(k => rivers.Rivers[k].Joins == down && rivers.Rivers[k].Adds).Sum(k => rivers.DischargeOf(rivers.Rivers[k].First));
                 jumps += Math.Abs(end.Discharge + brought - start.Discharge) > 1e-6 * start.Discharge ? 1 : 0;
@@ -133,7 +137,213 @@ public sealed class RiverNetworkTests
         Assert.True(joints > 500 && jumps <= 0.002 * joints, $"At {jumps} of {joints} nodes more or less water goes on than came.");
         Assert.InRange(narrow.Winding, 1.2, 1.7);
         Assert.InRange(wide.Winding, 1, 1.1);
-        Assert.Equal("df33a38a54f4ccccf68a785cef71822c", hash.ToString());
+        Assert.Equal("90dc24ba29348938ce0cd35cefd53018", hash.ToString());
+    }
+
+    // Rivers wind, so a side river's bends come to the other's water before its course does. That is where it ends: at the edge of the
+    // water, at its height, and not once before. Then hardly any two rivers lie across each other.
+    [Fact]
+    public void SideRivers_EndWhereTheyFirstTouch_AtThatRiversHeight_AndHardlyAnyRiversCross()
+    {
+        var rivers = Lay(new BodyRecipe { Seed = 1 }).Body(0).Rivers;
+
+        // Two of the body's faces are enough, and what lies across their edges is laid out when it is asked for.
+        var laid = new Dictionary<int, Piece>();
+        Piece Of(int node) => laid.TryGetValue(node, out var piece) ? piece : laid[node] = new Piece(rivers, node);
+        var nodes = Enumerable.Range(0, rivers.Nodes).Where(node => rivers.DownOf(node) >= 0 && rivers.CellOf(node) < 2 * 256 * 256).ToArray();
+        var (sides, ends, early, lower) = (0, 0, 0, 0);
+        foreach (var node in nodes)
+        {
+            var down = rivers.DownOf(node);
+            if (down == node - 1)
+            {
+                Assert.True(rivers.Ended(node).End == 1 || down == rivers.Rivers[rivers.RiverOf(node)].First, $"The river from node {node} to node {down} ends on its way.");
+                continue;
+            }
+
+            sides++;
+            var piece = Of(node);
+            var beside = Beside(down).Concat(rivers.Rivers.ToArray().Where(side => side.Joins == down && side.First != node && rivers.WaterOf(side.First) >= rivers.WaterOf(node)).Select(side => Of(side.First))).ToArray();
+
+            // Straight steps miss a wide river's edge by a few hundredths of its width.
+            var miss = 2 + (0.03 * beside.Max(water => RiverShape.WidthOf(water.Reach.DischargeAt(1))));
+            foreach (var place in piece.Places[1..^1])
+            {
+                Assert.True(beside.All(water => water.Beyond(place, out _) > -miss), $"The side river from node {node} flows on in the other's water.");
+            }
+
+            if (piece.Reach.End < 1)
+            {
+                var (metres, level) = beside.Select(water => (Metres: water.Beyond(piece.Places[^1], out var there), Level: there)).MinBy(water => water.Metres);
+                Assert.True(Math.Abs(metres) < miss, $"The side river from node {node} ends {metres:F1} m from the other's water.");
+                var own = piece.Reach.LevelAt(1);
+                Assert.True(Math.Abs(own - level) < 0.1 || (own < level && own == piece.Reach.LevelAt(0)), $"The side river from node {node} comes in at {own:F2} m, where the other stands at {level:F2} m.");
+                (ends, early, lower) = (ends + 1, early + (piece.Reach.End < 0.8 ? 1 : 0), lower + (own < level - 0.1 ? 1 : 0));
+            }
+        }
+
+        // What it may touch besides larger side rivers there: the other river around the joint, and where that ends itself, the one after it.
+        IEnumerable<Piece> Beside(int joined)
+        {
+            var other = rivers.Rivers[rivers.RiverOf(joined)];
+            var own = Enumerable.Range(joined - 1, 3).Where(near => near >= other.First && near < other.First + other.Count && rivers.DownOf(near) >= 0).Select(Of);
+            return joined - 1 <= other.First && other.Joins >= 0 ? own.Concat(Beside(other.Joins)) : own;
+        }
+
+        var across = Crossings([.. nodes.Select(node => new Piece(rivers, node, 0.4))]);
+        Assert.True(sides > 40 && ends > 0.7 * sides && early > 0 && lower <= 0.05 * sides, $"{ends} of {sides} side rivers end where they touch, {early} long before their joint, {lower} below the other's water.");
+        Assert.True(across <= 0.001 * nodes.Length, $"{across} of {nodes.Length} reaches lie across another river.");
+    }
+
+    // All rivers are taken along as space is bent, so they can only stay apart if it nowhere turns over: what lies left of a way does so
+    // afterwards.
+    [Fact]
+    public void BentSpace_NowhereTurnsOver()
+    {
+        const double Radius = 6_371_000;
+        const double Near = 15 / Radius;
+        var (bending, random) = (new SpaceBending(new Seed(1), Radius, 9_773), new Random(1));
+        var least = double.PositiveInfinity;
+        for (var k = 0; k < 20_000; k++)
+        {
+            // Two places and what lies a few metres east and north of each.
+            var places = new double3[8];
+            for (var place = 0; place < 8; place += 4)
+            {
+                var at = new double3(random.NextDouble() - 0.5, random.NextDouble() - 0.5, random.NextDouble() - 0.5);
+                at *= 1 / at.Length();
+                var east = double3.Cross(at, new double3(0.3, 0.5, 0.8));
+                east *= 1 / east.Length();
+                (places[place], places[place + 1], places[place + 2], places[place + 3]) = (at, at + (east * Near), at + (double3.Cross(at, east) * Near), at);
+            }
+
+            var (x, y, z) = (Row(place => place.X), Row(place => place.Y), Row(place => place.Z));
+            bending.Bend(ref x, ref y, ref z, Vector256<float>.One);
+            for (var place = 0; place < 8; place += 4)
+            {
+                var (at, east, north) = (To(place), To(place + 1), To(place + 2));
+                least = Math.Min(least, double3.Dot(double3.Cross(east - at, north - at), at) / (Near * Near));
+                Assert.True((at - places[place]).Length() * Radius < 2_000 && at == To(place + 3), "A place was led too far, or its lane mattered.");
+            }
+
+            Vector512<double> Row(Func<double3, double> axis) => Vector512.Create<double>(Array.ConvertAll(places, place => axis(place)));
+            double3 To(int lane) => new(x[lane], y[lane], z[lane]);
+        }
+
+        Assert.True(least > 0, $"An area of 1 became {least}.");
+    }
+
+    // Reaches that cut through one another, of all that share a cell or lie in cells side by side.
+    private static int Crossings(Piece[] pieces)
+    {
+        var grid = BodyGrid.Whole(256);
+        var near = new Dictionary<int, List<int>>();
+        for (var k = 0; k < pieces.Length; k++)
+        {
+            foreach (var cell in pieces[k].Places.Select(grid.CellAt).Distinct())
+            {
+                (near.TryGetValue(cell, out var there) ? there : near[cell] = []).Add(k);
+            }
+        }
+
+        var (seen, crossings) = (new HashSet<(int, int)>(), 0);
+        foreach (var all in near.Values)
+        {
+            foreach (var one in all)
+            {
+                foreach (var two in all)
+                {
+                    crossings += one < two && seen.Add((one, two)) && !pieces[one].Follows(pieces[two]) && pieces[one].Crosses(pieces[two]) ? 1 : 0;
+                }
+            }
+        }
+
+        return crossings;
+    }
+
+    // One reach as far as it has water, in short steps.
+    private sealed class Piece
+    {
+        private const double Radius = 6_371_000;
+        private readonly int _node;
+        private readonly int _down;
+        private readonly double[] _edges;
+        private readonly (double3 Middle, double Radius)[] _balls;
+        private const int Block = 8;
+
+        public Piece(RiverNetwork rivers, int node, double fineness = 1.3)
+        {
+            (_node, _down, Reach) = (node, rivers.DownOf(node), rivers.Ended(node));
+            var steps = (int)(fineness * Reach.Steps);
+            Places = new double3[steps + 1];
+            _edges = new double[steps + 1];
+            for (var step = 0; step <= steps; step++)
+            {
+                var point = Reach.At(Reach.End * step / steps);
+                (Places[step], _edges[step]) = (point.Direction, point.Width / 2);
+            }
+
+            // Balls around every eight steps, to tell at once what lies far apart.
+            _balls = new (double3 Middle, double Radius)[(steps + Block - 1) / Block];
+            for (var ball = 0; ball < _balls.Length; ball++)
+            {
+                var (first, last) = (ball * Block, Math.Min(steps, (ball + 1) * Block));
+                var middle = (Places[first] + Places[last]) * 0.5;
+                _balls[ball] = (middle, Places[first..(last + 1)].Max(place => (place - middle).Length()));
+            }
+        }
+
+        public RiverReach Reach { get; }
+
+        public double3[] Places { get; }
+
+        public bool Follows(Piece other) => _down == other._node || other._down == _node;
+
+        // Metres beyond the water's edge, and how high it stands at the nearest place.
+        public double Beyond(double3 place, out double level)
+        {
+            var (nearest, at) = (double.PositiveInfinity, 0.0);
+            for (var step = 0; step < Places.Length - 1; step++)
+            {
+                var (way, off) = (Places[step + 1] - Places[step], place - Places[step]);
+                var along = Math.Clamp(double3.Dot(off, way) / double3.Dot(way, way), 0, 1);
+                var metres = ((off - (way * along)).Length() * Radius) - _edges[step];
+                (nearest, at) = metres < nearest ? (metres, step + along) : (nearest, at);
+            }
+
+            level = Reach.LevelAt(Reach.End * at / (Places.Length - 1));
+            return nearest;
+        }
+
+        public bool Crosses(Piece other)
+        {
+            for (var one = 0; one < _balls.Length; one++)
+            {
+                for (var two = 0; two < other._balls.Length; two++)
+                {
+                    if ((_balls[one].Middle - other._balls[two].Middle).Length() > _balls[one].Radius + other._balls[two].Radius)
+                    {
+                        continue;
+                    }
+
+                    for (var k = one * Block; k < Math.Min(Places.Length - 1, (one + 1) * Block); k++)
+                    {
+                        for (var j = two * Block; j < Math.Min(other.Places.Length - 1, (two + 1) * Block); j++)
+                        {
+                            var (a, b, c, d) = (Places[k], Places[k + 1], other.Places[j], other.Places[j + 1]);
+                            if (Side(a, b, c) * Side(a, b, d) < 0 && Side(c, d, a) * Side(c, d, b) < 0)
+                            {
+                                return true;
+                            }
+                        }
+                    }
+                }
+            }
+
+            return false;
+
+            static double Side(double3 from, double3 to, double3 place) => double3.Dot(double3.Cross(from, to), place);
+        }
     }
 
     // How long rivers are over the straight way of their reaches.

@@ -25,7 +25,7 @@ internal sealed class BodyWaters
     public BodyWaters(in BodyRecipe recipe, BodyGrid grid, MapShape shape, HeldWaters held)
     {
         (Held, _grid, _shape, _noise) = (held, grid, shape, shape.Noise(0, RegionHeightStage.Held));
-        Shape = new RiverShape(recipe.Seed, recipe.Radius, _grid.Size, HeightLimits.Of(new BodyInput(recipe)).Scale);
+        Shape = new RiverShape(recipe.Seed, recipe.Radius, _grid.Size, HeightLimits.Of(new BodyInput(recipe)).Scale, shape.Strength);
         Rivers = LargeRivers.Of(held, new FineGround(shape, _grid), _grid, Shape, recipe.SmallestRiver);
         _nodes = new int[held.RiverCells];
         Array.Fill(_nodes, -1);

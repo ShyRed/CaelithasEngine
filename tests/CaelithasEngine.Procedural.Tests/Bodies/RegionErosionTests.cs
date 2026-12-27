@@ -167,7 +167,7 @@ public sealed class RegionErosionTests
             foreach (var other in others.GetValueOrDefault(cell, []))
             {
                 var there = two.Rivers.Reach(other);
-                found |= there.At(0) == reach.At(0) && there.At(0.3) == reach.At(0.3) && there.At(1) == reach.At(1);
+                found |= there.At(0) == reach.At(0) && there.At(0.3) == reach.At(0.3) && there.At(1) == reach.At(1) && two.Rivers.Ended(other).End == one.Rivers.Ended(node).End;
             }
 
             Assert.True(found, $"The river at cell {cell} isn't the same in both.");

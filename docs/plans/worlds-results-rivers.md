@@ -144,3 +144,22 @@ It moves the ground, and ponds could come up beside such rivers until the noise 
 | Earth | 8.7% | 3.4% | 0.8% | 0.0% |
 
 Straight lines from cell to cell give the same within 0.3 points, so it isn't the curve.
+
+## Where side rivers end
+
+W5e's second step. The curves of W5d let rivers run into each other: on three bodies, ten regions each, 13 to 16% of all reaches touched or crossed another river, over 99% of them side rivers just before their meeting point, at heights up to 440 m apart. Nothing drew them, and no test had asked.
+
+Now each ends at first contact. Six regions of Seeds 47 and 338112, the large rivers in them and the small ones of three regions each:
+
+| | Seed 47 | Seed 338112 |
+| --- | --- | --- |
+| Side rivers that end where they touch | 12,852 of 12,852 | 1,748 of 1,748 |
+| Of them before four fifths of their way | 973 | 83 |
+| Pairs of reaches that still cross | 14 of 30,849: 0.45 in 1,000 | 5 of 9,611: 0.52 |
+| Of them true crossings, of rivers that don't meet | 13 | 1 |
+| Side rivers that begin lower than the place they were going to join | None | None |
+
+- **A side river may begin lower than the other river stands where they touch,** as that is farther up: 1 of 50 in the test, on cells four times as wide. It then comes in level, below the other's water.
+- **What is left:** a large river and a small one that run into the same cell of the sea don't know of each other; and single glancing contacts.
+- **It isn't free:** one end takes 0.03 to 0.2 ms and laying one reach out 0.01 to 0.1, on one thread of the main machine, eight places at a time. One place at a time it was three to five times that.
+- **Space must not fold,** or rivers cross again. Bent all at once it did, at some places a million, and squeezed one place in fifty to less than a fifth of its area. In four smaller steps none of 300 million places folded, on four Seeds. That is found, not proven; a test tries 40,000.

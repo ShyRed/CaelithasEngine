@@ -1,6 +1,6 @@
 # River Network
 
-Status: built (W5d, [results](../plans/worlds-results-rivers.md)), a region's rivers without a reader yet; `RiverField` designed (W5e) · Package: `CaelithasEngine.Procedural` (`RiverNetwork`, `RiverReach`, `BodyWaters`, `LargeRivers`, `RegionRivers`, `RiverShape`) · Extends [planet-drainage.md](planet-drainage.md)
+Status: built (W5d, with W5e's first steps, [results](../plans/worlds-results-rivers.md)), a region's rivers without a reader yet; `RiverField` designed (W5e) · Package: `CaelithasEngine.Procedural` (`RiverNetwork`, `RiverReach`, `RiverContact`, `SpaceBending`, `BodyWaters`, `LargeRivers`, `RegionRivers`, `RiverShape`) · Extends [planet-drainage.md](planet-drainage.md)
 
 Rivers as curves, with their water, width, depth and level (`RiverNetwork`, `RiverReach`, `BodyWaters`). Nothing is drawn and no ground is carved by it: that is `RiverField`'s, below. Its shapes are fitted to [591,000 half bends of real rivers](../research/river-shapes.md).
 
@@ -14,8 +14,11 @@ Rivers as curves, with their water, width, depth and level (`RiverNetwork`, `Riv
 | **A branch comes in at an acute angle, downstream,** and not at a node but somewhere along the river's next stretch, by a hash; the more water it brings, the nearer to the node. At its source it may set out to either side | Branches from the middle of one cell to the middle of the next were straight sticks in eight directions, and met in stars |
 | Width `7.2 · √Q` metres, depth `0.27 · Q^0.4` | [Why not the published 0.30](../research/river-shapes.md#depth) |
 | **A cubic B-spline over the nodes,** each up to a fifth of a cell beside its cell's middle | Hides the grid. Moved farther, rivers would cut through more hills |
-| **Bends aren't stored.** Between two nodes a river makes a whole number of them, some 12 widths long, each half with a size and length of its own by a hash; they lean, and strong ones close into loops | A reach needs only its own few numbers, so any Node gets the same bits, and a river of 10 m has 90 bends between two nodes |
+| **Bends aren't stored.** Between two nodes a river makes a whole number of them, some 12 widths long, each half with a size and length of its own by a hash; they lean, and strong ones close into loops | A reach needs only its own few numbers, so any Node gets the same bits, and a river of 10 m has 90 bends between two nodes. Stored they would take 19 MB a region in the middle and up to 139 |
 | **How much a river winds changes slowly over the body,** by noise, and less on steep ground and in wide rivers | Real rivers have straight and winding parts tens of kilometres long |
+| **Space itself is bent,** by noise of 3.1 and 1.3 km and up to about 1 km where the ground is rugged, a tenth of that where it is even, and every river is taken along (`SpaceBending`), in four steps so that it doesn't fold | Valleys wind over some kilometres. When each river was bent by a rule of its own, rivers crossed; one bending for all keeps apart what is apart and together what meets |
+| **A side river ends where its bends first touch the river it joins,** or a larger side river on its way there, at the height that has there (`RiverNetwork.Ended`). So does one that touches a larger river on its way into the same cell of a lake or the sea | Rivers run side by side before they meet, so their bends touch before their courses do: in nature that is the confluence. Without it 43 pairs in 1,000 reaches crossed, now about 0.5 [(measured)](../plans/worlds-results-rivers.md#where-side-rivers-end) |
+| **A side river falls steeply first and flatly last** | Real ones do, and else it comes in on a dam over the other's valley floor |
 | **A river too wide for a bend in one cell winds only by its course:** on Earth bends fade out from 0.8 to 1.6 km of width | Such rivers wind 1.04 times there. The limit is in cells, 12.5 widths against one: on a body with a radius of 30 km it lies at 4 to 7 m, so there no river of the default width has bends of its own |
 | **The smallest river is a Recipe value** (`BodyRecipe.SmallestRiver`, 10 m). No map or solve depends on it, so none is made anew for it | A body with a radius of some 30 km has next to none as wide as that, and an empty network is right where there is none. A game may ask for narrower ones, or for none |
 
@@ -44,7 +47,7 @@ Rivers as curves, with their water, width, depth and level (`RiverNetwork`, `Riv
 
 - **A river ends** in the sea, in a lake or in a river, and begins in the lake it leaves. One that reaches a large river ends on that one's curve and adds nothing, as the coarse map has counted its water.
 - **A region looks at eight rows around itself.** Within two rows of an edge both sides hold equal reaches; farther out a piece is cut (`RiverEnd.Cut`).
-- **Until a needed solve is there,** the cells that need it have no rivers, and those of up to six cells around may still change. `RegionRivers.IsFinal` says where they won't. That is farther than a Node's exact ground looks, so W5e has to ask for the solves of a Node with six rows around it.
+- **Until a needed solve is there,** the cells that need it have no rivers, and those of up to seven cells around may still change. `RegionRivers.IsFinal` says where they won't. That is farther than a Node's exact ground looks, so W5e has to ask for the solves of a Node with seven rows around it.
 - **A river can run dry:** in the mixed rows, or where a way was changed, less water may go on than came, and below the smallest width it ends on dry ground (`RiverEnd.DryGround`, [how often](../plans/worlds-results-rivers.md#third-part-a-regions-rivers-and-small-lakes)).
 
 ## What others ask

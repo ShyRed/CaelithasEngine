@@ -43,8 +43,9 @@ internal sealed class RegionRivers
     // to lie in the rows looked at.
     private const int Ahead = 1;
 
-    // Rows a reach depends on: three nodes down, the branches there, a level one farther and the ground around it.
-    private const int Looks = 6;
+    // Rows a reach depends on: three nodes down, the branches there, a level one farther and the ground around it. And one more, as a side
+    // river ends where it touches the next one.
+    private const int Looks = 7;
 
     private readonly BodyGrid _grid;
     private readonly RegionLake[] _lakes;
@@ -215,7 +216,7 @@ internal sealed class RegionRivers
                 }
             }
 
-            return new RiverNetwork(BodyGrid.Whole(_cut.FineSize), _waters.Shape, 0, rivers, isPiece: true);
+            return new RiverNetwork(BodyGrid.Whole(_cut.FineSize), _waters.Shape, 0, rivers, isPiece: true, _waters.Rivers);
         }
 
         private RiverCell Made(int cell, bool[] isRiver, int[] place, double enough)
