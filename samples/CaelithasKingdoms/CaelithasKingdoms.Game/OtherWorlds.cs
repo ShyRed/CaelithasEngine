@@ -114,7 +114,7 @@ internal sealed class OtherWorlds(GameContext game, DawnWorld home, ReferenceFra
     public bool TryLand(OtherWorld world, [NotNullWhen(true)] out Landing? landing)
     {
         // One from an earlier visit may lie in the night by now.
-        landing = world.Landing is { } there && LandingSearch.IsDay(there.Direction, SunFrom(world.Body)) ? there : null;
+        landing = world.Landing is { } there && LandingSearch.IsStillDay(there.Direction, SunFrom(world.Body)) ? there : null;
         if (landing is not null)
         {
             return true;

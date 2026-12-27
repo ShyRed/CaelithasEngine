@@ -84,11 +84,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private GeneratedBody? _generated;
     private DawnWorld? _world;
 
-    // The other worlds of this morning, the one the player is on, the one they go to as soon as it is ready, and where they
-    // stood at home.
+    // The other worlds of this morning, the one the player is on, and where they stood at home.
     private OtherWorlds? _worlds;
     private OtherWorld? _away;
-    private OtherWorld? _going;
     private WalkMark _athome;
     private Trip? _trip;
     private TerrainOptions? _groundOptions;
@@ -121,8 +119,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private SkyBrightness _menuBrightness;
     private double _homeSun;
 
-    // Down for a moment at each cut to another place.
-    private Curtain _curtain;
+    // Where the player wants to go, and the curtain that is down for a moment at each cut there.
+    private readonly Cuts _cuts;
 
     // What runs in a tour (--tour), by the seconds since it began.
     private Tour? _tour;
@@ -149,6 +147,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         _game = game;
         RunSettings = run;
         _pause = new PauseScreen(game, this);
+        _cuts = new Cuts(CanCut, Cut);
     }
 
     // The Screen the pause Screen's Main menu returns to.
@@ -167,11 +166,11 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     public bool IsAtHome => !IsOnBody && _away is null;
 
     // Whether the player waits for the world they go to, or the curtain of a cut is still down.
-    public bool IsGoing => _going is not null || !_curtain.IsOpen;
+    public bool IsGoing => _cuts.Wish is not null || !_cuts.IsOpen;
 
     // Whether what they wait for is the making of the world, which takes as long as the machine needs, and not the curtain, which
     // goes by the game's clock.
-    public bool IsWaitingForWorld => _going is not null && _curtain.IsOpen;
+    public bool IsWaitingForWorld => _cuts is { Wish.Kind: WishKind.World, IsOpen: true };
 
     // The seconds each step of the home's swinging ground fades (--ground swing:2), before Play; null for ground that stays.
     public double? SwingSeconds { get; set; }
@@ -462,8 +461,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         renderer.Wind = _menuWind;
         renderer.Frames = null;
         _worlds?.Clear();
-        (_worlds, _away, _going, _trip, _tour, _descent, IsHeld) = (null, null, null, null, null, null, false);
-        (_curtain, _game.Ui.Curtain) = (default, 0);
+        (_worlds, _away, _trip, _tour, _descent, IsHeld) = (null, null, null, null, null, false);
+        _cuts.Clear();
+        _game.Ui.Curtain = 0;
         (_world, _frames, _walker, _view, _terrain, _atmosphere, _model, _starQuery, _rested) = (null, null, null, null, null, null, null, null, null);
     }
 
@@ -510,19 +510,12 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         }
 
         _tour = _tour?.Advance(this, frame.Delta.TotalSeconds);
-        if (!_curtain.IsOpen)
+        var wasDown = _cuts.IsDown;
+        _cuts.Advance(frame.Delta.TotalSeconds, IsShown);
+        ui.Curtain = _cuts.Black;
+        if (wasDown != _cuts.IsDown)
         {
-            var wasDown = _curtain.IsDown;
-            _curtain.Advance(frame.Delta.TotalSeconds, IsShown);
-            ui.Curtain = _curtain.Black;
-            if (wasDown != _curtain.IsDown)
-            {
-                SetExposure();
-            }
-        }
-        else if (_going is { } next && _worlds!.TryLand(next, out var landing) && _game.BodyDrawing.IsReady)
-        {
-            Depart(next, landing.Value);
+            SetExposure();
         }
 
         // Any Screen over the morning (the pause Screen, Settings) pauses it: the pool takes every core but the owners'.
@@ -620,8 +613,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             MaxEv100 = _away is { } away ? 16 + Math.Max(0, Math.Log2(_worlds!.SunAt(away.Body).Lux / EarthLux)) : 15,
 
             // Behind the curtain it goes where it belongs at once.
-            LightAdaptationSpeed = _curtain.IsDown ? 1_000 : AutoExposure.Landscape.LightAdaptationSpeed,
-            DarkAdaptationSpeed = _curtain.IsDown ? 1_000 : AutoExposure.Landscape.DarkAdaptationSpeed,
+            LightAdaptationSpeed = _cuts.IsDown ? 1_000 : AutoExposure.Landscape.LightAdaptationSpeed,
+            DarkAdaptationSpeed = _cuts.IsDown ? 1_000 : AutoExposure.Landscape.DarkAdaptationSpeed,
             CompensationCurve = DrawnGraphics.Shading == Shading.Anime ? AnimeExposure : AutoExposure.Landscape.CompensationCurve,
         };
     }
@@ -768,26 +761,51 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             throw new InvalidOperationException("--world needs the home: run it without --body.");
         }
 
-        var world = _worlds.Ask(choice, _away, _going);
+        var world = _worlds.Ask(choice, _away, _cuts.Wish?.World);
         DawnFeature.LogAsked(_game.Logging.CreateLogger("CaelithasKingdoms.Dawn"), choice, world.Body.Bake!.State);
     }
 
     // Goes to the world asked for last, as soon as it is ready: a cut to its orbit, over where the player will land.
     public void Go()
     {
-        _going = _worlds?.Last ?? throw new InvalidOperationException("--go needs a world: --world 5 first.");
-        if (_going == _away)
+        var world = _worlds?.Last ?? throw new InvalidOperationException("--go needs a world: --world 5 first.");
+        Want(new Wish(WishKind.World, world), isThere: world == _away);
+    }
+
+    // A wish to be where the player is calls off what they wanted before. While a cut is on its way it is kept all the same, as that
+    // may take them elsewhere first.
+    private void Want(Wish wish, bool isThere)
+    {
+        if (isThere && _cuts.IsOpen)
         {
-            _going = null;
+            _cuts.Forget();
+        }
+        else
+        {
+            _cuts.Want(wish);
         }
     }
 
-    // A method of its own, as its closure would be made in every Frame otherwise.
-    private void Depart(OtherWorld world, Landing landing) => _curtain = Curtain.Before(() =>
+    // Whether a wish can be carried out now.
+    private bool CanCut(Wish wish) => wish is not { Kind: WishKind.World, World: { } world } || (_worlds!.TryLand(world, out _) && _game.BodyDrawing.IsReady);
+
+    // The cut itself, in the dark.
+    private void Cut(Wish wish)
     {
-        _going = null;
-        Arrive(world, landing);
-    });
+        switch (wish)
+        {
+            case { Kind: WishKind.World, World: { } world } when world != _away && _worlds!.TryLand(world, out var landing):
+                Arrive(world, landing.Value);
+                break;
+            case { Kind: WishKind.Home } when _away is not null:
+                ComeHome();
+                break;
+            case { Kind: WishKind.Land } when _away is not null:
+                (_descent, IsHeld) = (null, false);
+                GoTo(CameraStop.Land);
+                break;
+        }
+    }
 
     // The cut there. What the home has stays as it is, hidden, so that the way back is one too.
     private void Arrive(OtherWorld world, in Landing landing)
@@ -851,11 +869,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     // Back to where the player stood at home. Universe Time has gone on.
     public void GoHome()
     {
-        _going = null;
-        if (_away is not null && _curtain.IsOpen)
-        {
-            _curtain = Curtain.Before(ComeHome);
-        }
+        Want(new Wish(WishKind.Home), isThere: _away is null);
     }
 
     // To the ground of the world the player is on, at once.
@@ -866,14 +880,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             throw new InvalidOperationException("There is nowhere to land: --world and --go first.");
         }
 
-        if (_curtain.IsOpen)
-        {
-            _curtain = Curtain.Before(() =>
-            {
-                (_descent, IsHeld) = (null, false);
-                GoTo(CameraStop.Land);
-            });
-        }
+        _cuts.Want(new Wish(WishKind.Land));
     }
 
     private void ComeHome()
