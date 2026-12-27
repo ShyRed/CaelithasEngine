@@ -11,7 +11,8 @@ namespace CaelithasEngine.Procedural.Bodies;
 /// <remarks>
 /// <see cref="Want"/> belongs to the thread that calls <see cref="BodyRegions.Integrate"/>. <see cref="TryGround"/> and
 /// <see cref="StateOf"/> may be called from any thread: a region's ground is published whole, and a Surface once given out
-/// never changes.
+/// never changes: whoever holds one may go on using it after its region or the whole body was let go, and it keeps its memory
+/// for as long. Reading ground counts as wanting it, so what somebody stands on stays though they ask for nothing new.
 /// </remarks>
 public sealed class BodyGround : IExactGround
 {
@@ -34,6 +35,9 @@ public sealed class BodyGround : IExactGround
 
     // By region, for as long as this object lives: what fails would fail again, except when memory ran out.
     private readonly int[] _failed;
+
+    // By region, whether any thread has read its ground since the last call of Advance.
+    private readonly bool[] _isRead;
     private readonly LiquidSample _sea;
 
     // What solves need of the coarse map: laid out piece by piece, and whether all of it is there.
@@ -67,6 +71,7 @@ public sealed class BodyGround : IExactGround
         Cut = new BakeRegions(coarse.Grid.Size);
         _surfaces = new FineSurface?[Cut.Count];
         _failed = new int[Cut.Count];
+        _isRead = new bool[Cut.Count];
         _kept = new BodyMap?[regions.IsDrawn ? Cut.Count : 0];
         _keptSet = new ulong[(_kept.Length + 63) / 64];
         _sea = BodyNature.Of(recipe).OceanShare is 0 ? LiquidSample.None : new LiquidSample(LiquidKind.Water, 0);
@@ -256,7 +261,18 @@ public sealed class BodyGround : IExactGround
     {
         var number = Cut.RegionOf(node);
         ground = number >= 0 && Volatile.Read(ref _surfaces[number]) is { } surface && surface.Holds(node) ? surface : null;
-        return ground is not null;
+        if (ground is null)
+        {
+            return false;
+        }
+
+        // Looked at first, as many threads may read one region: they would take its cache line from each other.
+        if (!Volatile.Read(ref _isRead[number]))
+        {
+            Volatile.Write(ref _isRead[number], true);
+        }
+
+        return true;
     }
 
     // What names a solve besides its region (RegionSolveRecipe): the coarse map, what MapShape reads of the body, the stages.
@@ -310,6 +326,12 @@ public sealed class BodyGround : IExactGround
 
         foreach (var region in _wanted.Values)
         {
+            if (Volatile.Read(ref _isRead[region.Number]))
+            {
+                Volatile.Write(ref _isRead[region.Number], false);
+                region.LastWant = LastWant = (now, _regions.Calls);
+            }
+
             if (region.Mixing is null)
             {
                 Advance(region, now);

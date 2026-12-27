@@ -32,6 +32,7 @@ Of 200 Seeds and 1,500 to 9,460 km radius, one after the other: each made, one p
 | In the cache, at most | 535 MB, the share of 512 MiB |
 | Resting at the end | 195 |
 | A body left lately, wanted again | Exact ground after 0.34 s, all from the cache |
+| The same in a new launch with one worker thread, 14 other threads busy | Maps read after 35 to 58 ms, laid out after 51 to 74 ms, exact ground after 0.64 to 0.76 s |
 | The first body, gone from the cache | After 2.2 s, all made again, with the same bits |
 | A second launch that adds 60 of them at once | 8.2 s, at most 265 MB counted, 54 rest; **up to 1.8 GB on the heap with garbage,** as 60 maps are read in a row and most let go at once |
 

@@ -351,10 +351,23 @@ public sealed class BodyListTests
             Assert.InRange(bodies.Count(body => body.Bake!.State == BodyBakeState.Resting), 1, 29);
             Assert.Equal(BodyBakeState.Done, bodies[3].Bake!.State);
             Assert.Equal(isSecond, bodies[3].Bake!.Runs.All(run => run.Run.IsFromCache));
+
+            // Room for one body alone: another that somebody waits for arrives and stays all the same.
+            launch.List.MemoryBytes = 1_600_000;
+            launch.Until(
+                () =>
+                {
+                    launch.List.Want(bodies[3]);
+                    launch.List.Want(bodies[20]);
+                    return bodies[20].Ground?.Drawn is not null;
+                },
+                "the second body");
+            Assert.Equal((BodyBakeState.Done, BodyBakeState.Done), (bodies[3].Bake!.State, bodies[20].Bake!.State));
         }
     }
 
-    // Everybody's body is wanted: nothing of it goes, whatever the budget. Once they leave, only what fits stays.
+    // Everybody's body is wanted: nothing of it goes, whatever the budget, for those too who only read the ground they have. Once
+    // they leave, only what fits stays.
     [Theory]
     [InlineData(32, 32)]
     [InlineData(1, 100)]
@@ -377,7 +390,15 @@ public sealed class BodyListTests
         for (var n = 0; n < 100; n++)
         {
             time.Advance(TimeSpan.FromSeconds(1));
-            Stand();
+            if (n < 50)
+            {
+                Stand();
+            }
+            else
+            {
+                Assert.All(places, place => Assert.True(place.Body.Ground!.TryGround(place.Node, out _)));
+            }
+
             launch.List.Integrate();
         }
 

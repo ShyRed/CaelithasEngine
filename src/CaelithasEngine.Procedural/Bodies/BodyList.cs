@@ -106,6 +106,9 @@ public sealed class BodyList : IReadOnlyList<Body>, IDisposable
     public Body this[int index] => _bodies[index];
 
     /// <summary>Adds a body. Returns at once.</summary>
+    /// <remarks>Whoever waits for it calls <see cref="Want"/> each Frame or Tick until it is there. Once all bodies pass
+    /// <see cref="MemoryBytes"/>, one that nobody ever wanted rests as soon as its maps are made, before anybody has seen
+    /// them.</remarks>
     /// <param name="recipe">What to make it from. Values outside their ranges are moved to the nearest end;
     /// <see cref="BodyRecipe.Check"/> tells beforehand.</param>
     /// <param name="place">Where it is. Null for a body that is only made: it has no frames, and nothing draws it.</param>
@@ -171,7 +174,9 @@ public sealed class BodyList : IReadOnlyList<Body>, IDisposable
 
     /// <summary>Says that a body matters now: somebody is on it, looks at it from near or goes there. Its maps stay for some seconds
     /// after, and if they rest they come back. Call it each Frame or Tick as long as it is so; it costs nothing.</summary>
-    /// <remarks>Asking for its ground (<see cref="BodyGround.Want"/>) counts as well, and what draws a body calls this itself. How soon a
+    /// <remarks>Call it for a body somebody only waits for too: over the budget it may otherwise rest again and again and never get
+    /// ready. Asking for its ground (<see cref="BodyGround.Want"/>) or reading it (<see cref="BodyGround.TryGround"/>) counts as
+    /// well, and what draws a body calls this itself. How soon a
     /// resting body is back goes by its <see cref="BodyBake.Priority"/>: its maps from the Asset Cache within a tenth of a second, anew
     /// within some seconds, and its ground some tenths later. A removed body isn't wanted any more: nothing happens.</remarks>
     [HotPath]

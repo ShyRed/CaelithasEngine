@@ -36,7 +36,7 @@ public sealed class Body
 
     /// <summary>Its exact ground, to be asked for Node by Node. Null until the coarse map is there, once it was
     /// removed, and while its maps rest (<see cref="BodyBakeState.Resting"/>): then <see cref="BodyList.Want"/> brings another one.
-    /// Look it up anew each Frame or Tick.</summary>
+    /// Look it up anew each Frame or Tick. A Surface it gave out before stays as it is, with the same bits as the new one's.</summary>
     public BodyGround? Ground { get; internal set; }
 
     /// <summary>How far it is for looking at; exact ground has an answer for each Node (<see cref="BodyGround.StateOf"/>).</summary>
