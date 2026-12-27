@@ -26,6 +26,9 @@ public sealed record AssetCacheSettings
 {
     /// <summary>The size the cache is trimmed to, at start and every 10 minutes. Defaults to 2 GiB.</summary>
     public long BudgetBytes { get; init; } = 2L << 30;
+
+    /// <summary>The most of it that generated Orbital Bodies may take. Defaults to 512 MiB.</summary>
+    public long BodyBytes { get; init; } = 512L << 20;
 }
 
 /// <summary>Gives the app an <see cref="AssetLibrary"/>, <c>game.Assets</c>, over the loose folder, the shipped Packs and an <see cref="AssetCache"/>.</summary>
@@ -54,12 +57,20 @@ public sealed partial class AssetsFeature(AssetOptions options) : Feature
             settings = settings with { BudgetBytes = budget };
         }
 
+        if (settings.BodyBytes <= 0)
+        {
+            var share = new AssetCacheSettings().BodyBytes;
+            LogBadShare(logger, settings.BodyBytes, share);
+            settings = settings with { BodyBytes = share };
+        }
+
         var cache = new AssetCache(
             new AssetCacheOptions
             {
                 Directory = options.CacheDirectory ?? AssetCache.DefaultDirectory(options.GameName),
                 Mode = AssetCache.ModeFromArgs(game.Args),
                 BudgetBytes = settings.BudgetBytes,
+                BodyBytes = settings.BodyBytes,
             },
             game.Logging.CreateLogger("CaelithasEngine.AssetCache"),
             game.Time);
@@ -96,6 +107,9 @@ public sealed partial class AssetsFeature(AssetOptions options) : Feature
             LogPack(logger, path, pack.Count);
         }
     }
+
+    [LoggerMessage(3, LogLevel.Warning, "AssetCacheSettings.BodyBytes is {Value}, but must be above zero; using {Default}")]
+    private static partial void LogBadShare(ILogger logger, long value, long @default);
 
     [LoggerMessage(2, LogLevel.Information, "Reading Assets from the Pack {Path} ({Count} Assets)")]
     private static partial void LogPack(ILogger logger, string path, int count);

@@ -25,7 +25,8 @@ public sealed class DrainageTests
     {
         for (var seed = 0UL; seed < 3; seed++)
         {
-            var body = BodyBakes.BakeNow(new BodyRecipe { Seed = seed, OceanShare = ocean }, size, new GenScratch(1 << 20));
+            // Before rivers wear it: with far more lakes.
+            var body = SharedBodies.Through<HeightStage>(new BodyRecipe { Seed = seed, OceanShare = ocean }, size);
             var heights = body.Layer<float>("height").Values.ToArray();
             if (steps > 0)
             {
@@ -104,7 +105,7 @@ public sealed class DrainageTests
     [InlineData(0)]
     public void Areas_AtTheOutlets_AreAllTheLand(double ocean)
     {
-        var body = BodyBakes.BakeNow(new BodyRecipe { Seed = 3, OceanShare = ocean }, 64, new GenScratch(1 << 20));
+        var body = SharedBodies.Ground(new BodyRecipe { Seed = 3, OceanShare = ocean });
         var grid = body.Grid;
         var areas = Array.ConvertAll(Enumerable.Range(0, grid.Count).ToArray(), grid.Area);
         var drainage = new Drainage(grid, 3, new GenContext(new GenScratch(1 << 20)));

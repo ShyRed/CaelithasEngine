@@ -55,11 +55,13 @@ The plan, slices, session briefs and results of each milestone and phase, in bui
 - [worlds-results-rain.md](worlds-results-rain.md): what W4b, wind and rain, measured against Earth, on other bodies, and its weak spots.
 - [worlds-results-erosion.md](worlds-results-erosion.md): what W5b, the erosion of the whole body, measured: slopes, lakes, coasts, rivers against the grid, time.
 - [worlds-results-region-erosion.md](worlds-results-region-erosion.md): what W5c, the erosion of a region, measured: slopes and peaks at 10 km cells, edges, what was tried, waits, and its weak spots.
+- [worlds-results-many-bodies.md](worlds-results-many-bodies.md): what W2g built and measured: sizes of a body, memory and cache budgets.
 - [worlds-results-rivers.md](worlds-results-rivers.md): what W5d, the River Network, built and measured, part by part.
 - [worlds-results-drainage.md](worlds-results-drainage.md): what W5a, routing and lakes, measured, and its rivers' weak spots.
 - [worlds-results-runtime.md](worlds-results-runtime.md): what the Worlds phase's runtime lane built and measured, from W2a on.
 - [worlds-results-regions.md](worlds-results-regions.md): what W0b, fine ground region by region, measured, what it rejected and which limits it misses.
 - [worlds-results-ground.md](worlds-results-ground.md): what the slices that shape and change the ground built and measured, from W2e on.
 - [worlds-results-water.md](worlds-results-water.md): what the Worlds phase's water lane built and measured, from W1b on.
+- [worlds-results-node-splits.md](worlds-results-node-splits.md): what W2h, per-Node splits, built and measured, in Nodes, processor time and GPU time.
 - [worlds-results-orbit.md](worlds-results-orbit.md): what W1c, the home body from orbit, built and measured.
 - [worlds-results-arrival.md](worlds-results-arrival.md): why reaching a forest with an empty cache dropped Frames, and what the quick Impostor gained and cost.

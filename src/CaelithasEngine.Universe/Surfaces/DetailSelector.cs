@@ -149,7 +149,6 @@ public sealed class DetailSelector
         {
             var node = new NodeId(face, 0, 0, 0);
             _level.Nodes[face] = node;
-            _level.MorphEnds[face] = _level.MorphStarts[face] = double.PositiveInfinity;
             for (var k = 0; k < 4; k++)
             {
                 _level.Neighbours[(face * 4) + k] = node.Neighbour(Edge(k)).Face;
@@ -161,9 +160,20 @@ public sealed class DetailSelector
         var radius = surface.Radius;
         var clearance = view.Clearance(surface, Weight > 0 ? _spheres.Expected : null, Weight);
         var finest = view.FinestLevelAt(surface, clearance);
+
+        // From where to where all Nodes of a level morph, where none is rough: by the reach of the level above.
+        var (start, end) = (double.PositiveInfinity, double.PositiveInfinity);
+        var isRough = _spheres.IsRough;
+        if (isRough)
+        {
+            _level.MorphStarts.AsSpan(0, count).Fill(start);
+            _level.MorphEnds.AsSpan(0, count).Fill(end);
+        }
+
         for (var level = 0; count > 0; level++)
         {
-            var splits = DecideSplits(surface, view, gate, level, level < finest, clearance, count, radius);
+            var reach = level < finest ? view.Reach(surface, level) : 0;
+            var splits = DecideSplits(surface, view, gate, isRough ? level < view.MaxLevel : reach > 0, reach, clearance, count, radius);
             if (selected + count + (3 * splits) > Capacity)
             {
                 _firstChild.AsSpan(0, count).Fill(NoNode);
@@ -185,16 +195,17 @@ public sealed class DetailSelector
             {
                 if (_firstChild[i] == NoNode)
                 {
-                    _selected[selected++] = Leaf(i);
+                    _selected[selected++] = isRough ? MixedLeaf(i) : Leaf(i, start, end);
                 }
                 else
                 {
-                    AddChildren(i);
+                    AddChildren(i, isRough);
                 }
             }
 
             (_level, _next) = (_next, _level);
             count = children;
+            (start, end) = (DetailView.MorphStartOf(reach), reach);
         }
 
         return _selected.AsSpan(0, selected);
@@ -212,15 +223,16 @@ public sealed class DetailSelector
     private static int ChildIndex(NodeId node) => (node.X & 1) | ((node.Y & 1) << 1);
 
     /// <summary>Marks the Nodes of this level that split, in <see cref="_firstChild"/>, and counts them.</summary>
-    private int DecideSplits(ISurface surface, in DetailView view, IDetailGate? gate, int level, bool deeper, double clearance, int count, double radius)
+    private int DecideSplits(ISurface surface, in DetailView view, IDetailGate? gate, bool deeper, double ordinary, double clearance, int count, double radius)
     {
         var splits = 0;
-        var ordinary = deeper ? view.Reach(surface, level) : 0;
+        var ordinaryStart = DetailView.MorphStartOf(ordinary);
+        var isRough = _spheres.IsRough;
         var neighbours = _level.Neighbours;
         for (var i = 0; i < count; i++)
         {
-            var (reach, start) = (ordinary, DetailView.MorphStartOf(ordinary));
-            var split = level < view.MaxLevel
+            var (reach, start) = (ordinary, ordinaryStart);
+            var split = deeper
                 && neighbours[i * 4] != NoNode
                 && neighbours[(i * 4) + 1] != NoNode
                 && neighbours[(i * 4) + 2] != NoNode
@@ -228,7 +240,11 @@ public sealed class DetailSelector
                 && Within(surface, i, radius, view, clearance, ref reach, ref start, out var sphere)
                 && (gate is null || gate.MaySplit(_level.Nodes[i], new NodeBounds(sphere.Centre, Math.Sqrt(sphere.RadiusSquared)), reach));
             _firstChild[i] = split ? 0 : NoNode;
-            (_reach[i], _start[i]) = (reach, start);
+            if (isRough)
+            {
+                (_reach[i], _start[i]) = (reach, start);
+            }
+
             splits += split ? 1 : 0;
         }
 
@@ -239,7 +255,7 @@ public sealed class DetailSelector
     // Node's cached directions, compared without its square root.
     // reach: its level's, 0 where that splits no Node; then the Node's own, if its ground or that around it is rougher. start: from
     // where its children morph then.
-    private bool Within(ISurface surface, int i, double radius, in DetailView view, double clearance, ref double reach, ref double start, out Entry within)
+    private bool Within(ISurface surface, int i, double radius, in DetailView view, double clearance, ref double reach, ref double start, out (double3 Centre, double RadiusSquared) within)
     {
         var node = _level.Nodes[i];
         ref var sphere = ref _spheres.Find(node, out var found);
@@ -250,18 +266,21 @@ public sealed class DetailSelector
             _spheres.Keep(ref sphere);
         }
 
-        if (sphere.Stage != _spheres.Stage)
+        if (_spheres.IsRough)
         {
-            sphere.Rough = RoughGround.Of(surface, _spheres.Expected, node);
-            sphere.Stage = _spheres.Stage;
-        }
-
-        if (sphere.Rough.IsAny)
-        {
-            var (farther, later) = view.RoughReach(radius, node.Level, sphere.Rough, clearance);
-            if (farther > reach)
+            if (sphere.Stage != _spheres.Stage)
             {
-                (reach, start) = (farther, later);
+                sphere.Rough = RoughGround.Of(surface, _spheres.Expected, node);
+                sphere.Stage = _spheres.Stage;
+            }
+
+            if (sphere.Rough.IsAny)
+            {
+                var (farther, later) = view.RoughReach(radius, node.Level, sphere.Rough, clearance);
+                if (farther > reach)
+                {
+                    (reach, start) = (farther, later);
+                }
             }
         }
 
@@ -279,7 +298,7 @@ public sealed class DetailSelector
                 corners[0], corners[1], corners[2], corners[3], radius + heights.Min, radius + heights.Max);
         }
 
-        within = sphere;
+        within = (sphere.Centre, sphere.RadiusSquared);
         if (Weight > 0 && _spheres.Expected is { } next)
         {
             ref var after = ref _spheres.FindExpected(node, out var isThere);
@@ -292,7 +311,7 @@ public sealed class DetailSelector
                 }
                 else
                 {
-                    (after.Centre, after.RadiusSquared) = (within.Centre, within.RadiusSquared);
+                    (after.Centre, after.RadiusSquared) = within;
                     _spheres.KeepExpected(ref after);
                 }
             }
@@ -323,7 +342,28 @@ public sealed class DetailSelector
         return heights;
     }
 
-    private SelectedNode Leaf(int i)
+    private SelectedNode Leaf(int i, double start, double end)
+    {
+        var coarser = NodeEdges.None;
+        var finer = NodeEdges.None;
+        for (var edge = 0; edge < 4; edge++)
+        {
+            var neighbour = _level.Neighbours[(i * 4) + edge];
+            if (neighbour == NoNode)
+            {
+                coarser |= Edge(edge);
+            }
+            else if (_firstChild[neighbour] != NoNode)
+            {
+                finer |= Edge(edge);
+            }
+        }
+
+        return new SelectedNode(_level.Nodes[i], coarser, finer, start, end, NodeEdges.None, new double4(end));
+    }
+
+    // Where Nodes may be rough, each has its own range.
+    private SelectedNode MixedLeaf(int i)
     {
         var coarser = NodeEdges.None;
         var finer = NodeEdges.None;
@@ -352,7 +392,7 @@ public sealed class DetailSelector
     }
 
     /// <summary>Adds a split Node's children to the next level, with their directions and same-level neighbours.</summary>
-    private void AddChildren(int i)
+    private void AddChildren(int i, bool isRough)
     {
         var node = _level.Nodes[i];
 
@@ -375,8 +415,11 @@ public sealed class DetailSelector
             var k = _firstChild[i] + c;
             var origin = ((c >> 1) * 3) + (c & 1);
             _next.Nodes[k] = child;
-            _next.MorphStarts[k] = _start[i];
-            _next.MorphEnds[k] = _reach[i];
+            if (isRough)
+            {
+                (_next.MorphStarts[k], _next.MorphEnds[k]) = (_start[i], _reach[i]);
+            }
+
             _next.Corners[k * 4] = grid[origin];
             _next.Corners[(k * 4) + 1] = grid[origin + 1];
             _next.Corners[(k * 4) + 2] = grid[origin + 3];
@@ -437,6 +480,10 @@ public sealed class DetailSelector
         /// stage or worked out again.</summary>
         public uint Stage { get; private set; } = 1;
 
+        /// <summary>Whether any Node of the Surface or of the one after the step ahead may be rougher than its level
+        /// (<see cref="DetailView.IsRoughAnywhere"/>). Without, nothing is asked of any Node.</summary>
+        public bool IsRough { get; private set; }
+
         /// <summary>Whether this selection's spheres hold the ground alone. Both kinds stay cached side by side, as Views
         /// above and under the liquid may take turns.</summary>
         public bool GroundOnly { get; private set; }
@@ -452,6 +499,7 @@ public sealed class DetailSelector
                     (_ahead, _behind, _aheadEpoch, _behindEpoch) = (null, null, 0, 0);
                     _epoch = NextEpoch();
                     _surface = surface;
+                    IsRough = DetailView.IsRoughAnywhere(surface);
                     Stage++;
                 }
             }
@@ -469,6 +517,7 @@ public sealed class DetailSelector
             TryPassStep(step.Before);
             _aheadEpoch = NextEpoch();
             _ahead = step;
+            IsRough |= DetailView.IsRoughAnywhere(step.After, step.Before);
             Stage++;
         }
 
@@ -483,6 +532,7 @@ public sealed class DetailSelector
             (_behind, _behindEpoch) = (_ahead, _epoch);
             (_epoch, _surface) = (_aheadEpoch, surface);
             (_ahead, _aheadEpoch) = (null, 0);
+            IsRough = DetailView.IsRoughAnywhere(surface);
             Stage++;
             return true;
         }

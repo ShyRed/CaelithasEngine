@@ -299,6 +299,11 @@ public sealed class BodyMapTests
         Assert.Equal(coarse == 32 ? 3 : 4, most);
     }
 
+    private const string Stored =
+        "AgAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAAGAAAAaGVpZ2h0BAAAAKsAAAAotS/9YAAXDQUAdAP/AP8APz8/P39/f3//gICAgEBAQECgICALMjIy"
+        + "MjlkZKAJwmb2lmRkNDIyMjIcGRl3AQD7AAQANiDwdeY7KzwJT8J+NSgdJUZJKB0lRklYOkqMklA6SoySUDpKjJJQOkqMJaF0lBgloXSUGCWhdJQYJaF0LDFK"
+        + "QukoMUpC6SgxSsKnjhKjJCwdJUZJKB0lRiRJB5OgL6ugf1DBJDxJYwEEAAAAbGFrZQIAAAAXAAAAKLUv/WAAF20AABgBAgACAPwBerHfD7A=";
+
     [Fact]
     public void Map_KeepsItsLayers_ThroughBytesAndJoins_AndNamesWhatIsWrong()
     {
@@ -321,6 +326,11 @@ public sealed class BodyMapTests
                 Assert.Throws<InvalidDataException>(() => BodyMap.Codec.Read(cut));
             }
         }
+
+        // A map as it was once stored: entries of an earlier build have to be read right, or not at all.
+        var small = new BodyMap(grid, [new BodyLayer<float>("height", [.. Enumerable.Range(0, grid.Count).Select(cell => (cell / 64 * 100.5f) - 1_000)]), new BodyLayer<int>("lake", [.. Enumerable.Range(-1, grid.Count)])]);
+        var stored = BodyMap.Codec.Read(Convert.FromBase64String(Stored));
+        Assert.True(small.Layer<float>("height").Values.SequenceEqual(stored.Layer<float>("height").Values) && small.Layer<int>("lake").Values.SequenceEqual(stored.Layer<int>("lake").Values));
 
         // A whole body has no rows around it.
         var strayRows = Write(map);
@@ -351,12 +361,12 @@ public sealed class BodyMapTests
     }
 
     [Fact]
-    public void Generate_FixedCells_PinsReadsRangesBytesAndAMixedRegion()
+    public void Generate_FixedCells_PinsReadsRangesAndAMixedRegion()
     {
         using var hash = new GoldenHash();
         var grid = BodyGrid.Whole(64);
         var map = new BodyMap(grid, [new BodyLayer<float>("height", Noise(grid, 7))]);
-        hash.Add<byte>(Write(map));
+        hash.Add<byte>(SharedBodies.Plain(map));
         var random = new Random(4);
         var regions = new BakeRegions(64);
         var needs = regions.Needs(3);

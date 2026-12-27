@@ -17,6 +17,10 @@ public enum BodyBakeState
 
     /// <summary><see cref="BodyBake.Cancel"/> ended it, or the <see cref="BodyBakes"/> was disposed.</summary>
     Cancelled,
+
+    /// <summary>All maps were there and were let go but for the first shape's heights, as memory ran short and nobody wanted the body
+    /// (<see cref="BodyList.Want"/>). It comes back with the same bits.</summary>
+    Resting,
 }
 
 /// <summary>How one finished stage of a body went, for reports.</summary>
@@ -34,6 +38,7 @@ public sealed class BodyBake
     private readonly BodyBakes _bakes;
     private readonly List<BodyStageRun> _runs;
     private float _priority;
+    private bool _hasRested;
 
     internal BodyBake(BodyBakes bakes, in BodyRecipe recipe, BodyBakeStep[] steps, float priority)
     {
@@ -48,10 +53,12 @@ public sealed class BodyBake
     /// <summary>What the body is made from: what was asked for, or the nearest there is (<see cref="BodyReport.Made"/>).</summary>
     public BodyRecipe Recipe { get; }
 
-    /// <summary>The first look, 64 cells along each cube face's edge; null until its last stage is done.</summary>
+    /// <summary>The first look, 64 cells along each cube face's edge; null until its last stage is done. While the body is
+    /// <see cref="BodyBakeState.Resting"/> it has layer <c>height</c> alone, which is all that is needed to see it.</summary>
     public BodyMap? Shape { get; private set; }
 
-    /// <summary>The coarse map, 256 cells along each cube face's edge; null until its last stage is done.</summary>
+    /// <summary>The coarse map, 256 cells along each cube face's edge; null until its last stage is done, and while the body is
+    /// <see cref="BodyBakeState.Resting"/>.</summary>
     public BodyMap? Coarse { get; private set; }
 
     /// <summary>Whether it still bakes, and if not, why.</summary>
@@ -92,6 +99,9 @@ public sealed class BodyBake
 
     internal BodyBakeStep[] Steps { get; }
 
+    /// <summary>What its maps take in memory.</summary>
+    internal long Bytes { get; private set; }
+
     /// <summary>The layers of the tier in work, so far.</summary>
     internal BodyMap? Before { get; private set; }
 
@@ -120,13 +130,40 @@ public sealed class BodyBake
         Before = Before is null ? made : Before.Overlay(made);
         if (step.EndsTier)
         {
-            (Shape, Coarse) = Shape is null ? (Before, null) : (Shape, Before);
+            // A resting body has a shape already, of heights alone.
+            (Shape, Coarse) = StagesDone <= Steps.Length / 2 ? (Before, null) : (Shape, Before);
+            Bytes = Shape!.Bytes + (Coarse?.Bytes ?? 0);
             Before = null;
         }
 
         if (StagesDone == Steps.Length)
         {
             End(BodyBakeState.Done);
+        }
+    }
+
+    /// <summary>Lets go of all but the shape's heights: it stands where it was before the first stage.</summary>
+    internal void Rest()
+    {
+        Shape = new BodyMap(Shape!.Grid, Shape.Layer<float>(HeightStage.Layer));
+        (Coarse, Bytes) = (null, Shape.Bytes);
+        _runs.Clear();
+        State = BodyBakeState.Resting;
+    }
+
+    /// <summary>Whether a stage of it ever couldn't be made.</summary>
+    internal bool HasFailed { get; private set; }
+
+    internal void Resume() => (State, _hasRested) = (BodyBakeState.Baking, true);
+
+    /// <summary>A stage can't be made. A body that was there once rests again, as what failed was most likely memory.</summary>
+    internal void Fail()
+    {
+        HasFailed = true;
+        End(BodyBakeState.Failed);
+        if (_hasRested)
+        {
+            Rest();
         }
     }
 

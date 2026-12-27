@@ -15,49 +15,27 @@ public sealed class RockGeneratorTests
     // drawn levels are Visual Output: each comes out the same twice, and the closed-surface, hull and budget properties
     // below hold them, with the Preview drift bound on the rock sheets; no hash pins them.
     [Theory]
-    [InlineData(RockShape.Boulder, "level0", null)]
-    [InlineData(RockShape.Boulder, "level1", null)]
-    [InlineData(RockShape.Boulder, "level2", null)]
-    [InlineData(RockShape.Boulder, "level3", null)]
-    [InlineData(RockShape.Boulder, "physics", "0133c62e39c0a1b2d416a8736af7c459")]
-    [InlineData(RockShape.Slab, "level0", null)]
-    [InlineData(RockShape.Slab, "level1", null)]
-    [InlineData(RockShape.Slab, "level2", null)]
-    [InlineData(RockShape.Slab, "level3", null)]
-    [InlineData(RockShape.Slab, "physics", "9b0a4f07fd830d9734cd921b23e82a07")]
-    [InlineData(RockShape.Pebble, "level0", null)]
-    [InlineData(RockShape.Pebble, "level1", null)]
-    [InlineData(RockShape.Pebble, "level2", null)]
-    [InlineData(RockShape.Pebble, "level3", null)]
-    [InlineData(RockShape.Pebble, "physics", "18189e4087dc743d3edaa4f9208cc04e")]
-    [InlineData(RockShape.CliffChunk, "level0", null)]
-    [InlineData(RockShape.CliffChunk, "level1", null)]
-    [InlineData(RockShape.CliffChunk, "level2", null)]
-    [InlineData(RockShape.CliffChunk, "level3", null)]
-    [InlineData(RockShape.CliffChunk, "physics", "159464108cdbc57f2e62e4f15234fbe7")]
-    public void Shape_FixedSeed_PhysicsIsPinnedAndEveryLevelIsPure(RockShape shape, string part, string? hash)
+    [InlineData(RockShape.Boulder, "0133c62e39c0a1b2d416a8736af7c459")]
+    [InlineData(RockShape.Slab, "9b0a4f07fd830d9734cd921b23e82a07")]
+    [InlineData(RockShape.Pebble, "18189e4087dc743d3edaa4f9208cc04e")]
+    [InlineData(RockShape.CliffChunk, "159464108cdbc57f2e62e4f15234fbe7")]
+    public void Shape_FixedSeed_PhysicsIsPinnedAndEveryLevelIsPure(RockShape shape, string hash)
     {
-        Action<MeshBundle, GoldenHash> write = (bundle, golden) =>
+        // Both rocks that the check makes, level by level.
+        var levels = new List<(int Level, string Hash)>();
+        GoldenTest.Check(new RockGenerator(), RockRecipe.From(shape, Seed.From(7)), version: 2, hash, (bundle, golden) =>
         {
-            if (part == "physics")
+            golden.Add(bundle.Physics.Mass).Add<Vector3>([bundle.Physics.CentreOfMass]).Add(bundle.Physics.Hulls[0].Points);
+            for (var n = 0; n < MeshBundle.LevelCount; n++)
             {
-                golden.Add(bundle.Physics.Mass).Add<Vector3>([bundle.Physics.CentreOfMass]).Add(bundle.Physics.Hulls[0].Points);
+                var level = bundle.Levels[n];
+                using var one = new GoldenHash();
+                levels.Add((n, one.Add(level.Vertices).Add(level.Indices).Add(level.Error).Add(level.SwitchScreenHeight).ToString()));
             }
-            else
-            {
-                var level = bundle.Levels[part[^1] - '0'];
-                golden.Add(level.Vertices).Add(level.Indices).Add(level.Error).Add(level.SwitchScreenHeight);
-            }
-        };
+        }, Scratch);
 
-        if (hash is null)
-        {
-            GoldenTest.CheckPure(new RockGenerator(), RockRecipe.From(shape, Seed.From(7)), write, Scratch);
-        }
-        else
-        {
-            GoldenTest.Check(new RockGenerator(), RockRecipe.From(shape, Seed.From(7)), version: 2, hash, write, Scratch);
-        }
+        Assert.Equal(2 * MeshBundle.LevelCount, levels.Count);
+        Assert.Equal(levels.Take(MeshBundle.LevelCount), levels.Skip(MeshBundle.LevelCount));
     }
 
     // Every level of any rock is one closed, oriented, manifold surface: each edge has exactly two triangles, in opposite

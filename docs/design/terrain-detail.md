@@ -46,7 +46,7 @@ At every second row and column (`TerrainGrid.Half`) a Node draws the triangles o
 
 ## Under the Render Scale
 
-The pixel error and the least spacing count **rendered** pixels, so at a 50 % Render Scale they are twice as large in the output ([#204](https://github.com/ShyRed/CaelithasEngine/issues/204)). Measured, the drawn ground still lies at most 1.5 output pixels off at 1080p and 2.2 at 2160p, 99 % of it within one ([W2h](../plans/worlds-results-runtime.md#w2h-per-node-splits)). Counting output pixels would cost up to three times the Nodes on the setting for the weakest GPUs, for less than a pixel. So the rule stays.
+The pixel error and the least spacing count **rendered** pixels, so at a 50 % Render Scale they are twice as large in the output ([#204](https://github.com/ShyRed/CaelithasEngine/issues/204)). Measured, the drawn ground still lies at most 1.5 output pixels off at 1080p and 2.2 at 2160p, 99 % of it within one ([W2h](../plans/worlds-results-node-splits.md)). Counting output pixels would cost up to three times the Nodes on the setting for the weakest GPUs, for less than a pixel. So the rule stays.
 
 ## Node counts and pops
 
@@ -90,18 +90,18 @@ Measured error against the spacing rule before it, on the dawn sample's ground (
 
 ## Per-Node splits
 
-Something deep and narrow, such as a river's channel, is far rougher than the ground around it. `ISurface.NodeError(area, level)` is the error of a level's grid within one Node. It comes from the Recipe alone and is the level's own unless a Surface says otherwise. **No Surface does yet,** so nothing changed on today's ground; a body's river channels will be the first.
+Something deep and narrow, such as a river's channel, is far rougher than the ground around it. `ISurface.NodeError(area, level)` is the error of a level's grid within one Node. It comes from the Recipe alone and is the level's own unless a Surface says otherwise. **No Surface does yet;** a body's river channels will be the first. While no root is rough (`DetailView.IsRoughAnywhere`), selection asks no other Node.
 
 - **A rough Node reaches as far as its own error shows** (`DetailView.NodeReach`), and may go deeper than `FinestLevel`.
 - **The Nodes around it split a level less deep.** A Node splits only beside four Nodes of its level, so alone it would be held back. So a Node also asks its eight neighbours how rough their ground is one and two levels finer, and reaches a Node side farther than they need. In some 4,400 random views of a trench 7 still held a Node back, none nearer than 0.67 of its reach.
 - **The deepest Nodes lie in the channel or right beside it.** Around them the levels ramp down one by one.
 - **Morph ranges are per Node:** each morphs by the reach of the Node it was split from (`SelectedNode.MorphEnd`).
-- **No Node splits half morphed.** All levels too coarse for a channel are off by the same, its depth, so one reaches only a Node's side farther than the next. With the usual band, the last quarter of the range, a Node would be up to 0.64 morphed when it splits, and the channel would jump. So its band starts where its children can split no more (`SelectedNode.MorphStart`) ([measured](../plans/worlds-results-runtime.md#w2h-per-node-splits)).
+- **No Node splits half morphed.** All levels too coarse for a channel are off by the same, its depth, so one reaches only a Node's side farther than the next. With the usual band, the last quarter of the range, a Node would be up to 0.64 morphed when it splits, and the channel would jump. So its band starts where its children can split no more (`SelectedNode.MorphStart`) ([measured](../plans/worlds-results-node-splits.md)).
 - **An edge between two Nodes of a level that differ takes one range, the smaller** (`MixedEdges`, `EdgeEnds`), so the vertices they share stay identical ([ADR 0025](../adr/0025-surface-chunks-hold-exact-ground-points.md)). The smaller, as the edge has to be morphed when the less rough Node hands over, and that one's error holds on it too.
 - **Ordinary Nodes pay nothing in the shader.** Those with such an edge are drawn by the pipelines for changing ground (`HasStep`); in the others the test alone cost an AMD integrated GPU 0.1 ms. The record stays at 64 bytes: siblings share their range, so a Node has at most two such edges, a byte each, rounded down by up to an eighth.
 - **During a step of the ground** the larger error of before and after counts, so a new channel is fine enough before it shows.
 
-**A Node counts as rough from twice its level's error on.** Without that, a dense net of rivers cost up to 40 % more Nodes, as every river, however shallow, made the Nodes around it reach a side farther; with it, up to 5 % ([measured](../plans/worlds-results-runtime.md#w2h-per-node-splits)). What stays under that limit may show up to twice the pixel error: a channel narrower than the grid's quads is missed by its whole depth, so there the bound is no overestimate as it is for noise.
+**A Node counts as rough from twice its level's error on.** Without that, a net of rivers cost up to 40 % more Nodes, as each, however shallow, made the Nodes around it reach a side farther; with it, up to 5 % ([measured](../plans/worlds-results-node-splits.md)). What stays under that limit may show up to twice the pixel error: a channel narrower than the grid's quads is missed by its whole depth, so there the bound is no overestimate as it is for noise.
 
 ## Open questions
 

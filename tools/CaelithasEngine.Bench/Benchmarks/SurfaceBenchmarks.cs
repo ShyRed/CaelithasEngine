@@ -166,6 +166,69 @@ internal sealed class SurfaceSelectMoving : Benchmark
     private static double3 Unit(double3 v) => v / Math.Sqrt((v.X * v.X) + (v.Y * v.Y) + (v.Z * v.Z));
 }
 
+/// <summary>
+/// The Detail Level selection of the Frame in which a step of the ground is over (<see cref="IGroundStep"/>): each invoke expects
+/// a step that changes nothing and selects from the ground after it, so all bounds stay cached and what the selector asks
+/// anew for a step shows. Same view as <see cref="SurfaceSelect20Levels"/>, on one place.
+/// </summary>
+internal sealed class SurfaceSelectAfterStep : Benchmark
+{
+    private const double Radius = 6.0e6;
+
+    private readonly DetailSelector _selector = new(capacity: 8192);
+    private readonly Step[] _steps;
+    private double3 _camera;
+    private int _step;
+
+    public SurfaceSelectAfterStep()
+    {
+        var (one, other) = (SurfaceSelect20Levels.Terrain(Radius), SurfaceSelect20Levels.Terrain(Radius));
+        _steps = [new Step(one, other), new Step(other, one)];
+    }
+
+    public override string Name => "Surface.SelectAfterStep";
+
+    public int Selected { get; private set; }
+
+    public override void Setup(BenchContext context)
+    {
+        var random = context.Random();
+        var direction = new double3(random.NextDouble() - 0.5, random.NextDouble() - 0.5, random.NextDouble() - 0.5);
+        direction /= Math.Sqrt((direction.X * direction.X) + (direction.Y * direction.Y) + (direction.Z * direction.Z));
+        _camera = direction * (Radius + _steps[0].Before.Sample(direction).Height + 2);
+        Select(_steps[0].Before);
+    }
+
+    public override void Invoke()
+    {
+        var step = _steps[_step++ & 1];
+        _selector.Expect(step);
+        Select(step.After);
+    }
+
+    private void Select(ISurface surface)
+    {
+        var view = DetailView.Perspective(_camera, viewportHeight: 1080, verticalFov: Math.PI / 3, pixelError: 4, maxLevel: 20);
+        Selected = _selector.Select(surface, view).Length;
+    }
+
+    /// <summary>A step between two Surfaces with the same ground.</summary>
+    private sealed class Step(ISurface before, ISurface after) : IGroundStep
+    {
+        public ISurface Before => before;
+
+        public ISurface After => after;
+
+        public double Largest => 0;
+
+        public bool Differs(NodeId node) => false;
+
+        public bool IsFinal(NodeId node) => true;
+
+        public void Build(NodeId node, SurfaceChunk chunk, Span<float> higher, Span<uint> normalsBefore) => throw new NotSupportedException();
+    }
+}
+
 /// <summary>One terrain <see cref="ISurface.Bounds"/> query on a level-16 Node, as selection makes thousands of.</summary>
 internal sealed class SurfaceTerrainBounds : Benchmark
 {

@@ -697,14 +697,25 @@ public sealed class TerrainStreamingTests
         Assert.Equal(expectedLevels.Finest, levels.Finest);
         Assert.InRange(levels.Count, expectedLevels.Count, 1.1 * expectedLevels.Count);
 
-        // Ground that gets rougher is as fine as it needs to be from the step's start on, before any of it shows.
-        using var rough = new RaisedStep(ground, place, 0.002, 1e-3, rougher: 1_000);
-        var ahead = new DetailSelector(8192);
-        var smooth = ahead.Select(ground, view).ToArray();
-        ahead.Expect(rough);
-        var refined = ahead.Select(ground, view).ToArray();
-        Assert.True(refined.Length > smooth.Length, $"{refined.Length} Nodes after {smooth.Length}");
-        Assert.Equal(new DetailSelector(8192).Select(rough.After, view).ToArray(), refined);
+        // Ground that gets rougher is as fine as it needs to be from the step's start on, before any of it shows: one place of it, or
+        // all. Errors on the way are held against those of the ground before, so the last is rough only once the step is over.
+        foreach (var (coarser, rougher) in new[] { (1.0, 1_000.0), (3, 1), (0.5, 3) })
+        {
+            using var rough = new RaisedStep(ground, place, 0.002, 1e-3, coarser, rougher);
+            var ahead = new DetailSelector(8192);
+            var smooth = ahead.Select(ground, view).ToArray();
+            ahead.Expect(rough);
+            var refined = ahead.Select(ground, view).ToArray();
+            Assert.True(refined.Length > smooth.Length == coarser * rougher > DetailView.Rougher, $"{refined.Length} Nodes after {smooth.Length}");
+            var after = new DetailSelector(8192).Select(rough.After, view).ToArray();
+            if (coarser == 1)
+            {
+                Assert.Equal(after, refined);
+            }
+
+            Assert.Equal(after, ahead.Select(rough.After, view).ToArray());
+            Assert.Equal(smooth, ahead.Select(ground, view).ToArray());
+        }
 
         static (int Count, int Finest) Levels(ReadOnlySpan<SelectedNode> nodes) => (nodes.Length, nodes[^1].Node.Level);
 

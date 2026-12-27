@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using Brutal.Numerics;
+using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Procedural.Bodies;
@@ -11,6 +12,7 @@ using CaelithasEngine.Universe.Rails;
 using CaelithasEngine.Universe.Surfaces;
 using CaelithasEngine.Universe.Systems;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 
 namespace CaelithasEngine.Procedural.Tests.Bodies;
 
@@ -100,7 +102,7 @@ public sealed class BodyListTests
         var made = share is > 0 and < 1 && relief == 0 ? 0 : share;
         Assert.Equal((made, made == share ? CheckOutcome.Held : CheckOutcome.Unmet), (report.Made.OceanShare, report.Checks[(int)BodyConstraint.Shore].Outcome));
 
-        var map = BodyBakes.BakeNow(recipe, Size, new GenScratch(1 << 20));
+        var map = SharedBodies.Ground(recipe, Size);
         var (low, high, sea) = Measure(map);
         Assert.Equal(made, sea, 0.02);
 
@@ -109,7 +111,7 @@ public sealed class BodyListTests
         var times = Math.Min(relief, bears) / Math.Min(1, bears);
         var usual = relief == 0 ? 1 : UsualHeights.GetOrAdd((share, radius), _ =>
         {
-            var (usualLow, usualHigh, _) = Measure(BodyBakes.BakeNow(recipe with { Relief = 1 }, Size, new GenScratch(1 << 20)));
+            var (usualLow, usualHigh, _) = Measure(SharedBodies.Ground(recipe with { Relief = 1 }, Size));
             return usualHigh - usualLow;
         });
         Assert.InRange((high - low) / usual, 0.8 * times, (1.2 * times) + 1e-9);
@@ -276,6 +278,190 @@ public sealed class BodyListTests
         return [.. seen.Select(what => new WeakReference<object>(what))];
     }
 
+    // A tour: each body is landed on, then left. The memory of all together stays under the budget, their share of the Asset Cache
+    // too, and those left come back with the bits they had: the last of them from the cache if there is one, the first made again
+    // as its entries have gone. A server that only stands on the ground and a client that draws it too get the same.
+    [Theory]
+    [InlineData(16, true)]
+    [InlineData(16, false)]
+    [InlineData(200, true, Traits = ["Category", "Slow"])]
+    public void ATourOfManyBodies_StaysInItsBudgets_AndThoseLeftComeBackWithTheSameBits(int count, bool isCached)
+    {
+        var hashes = new List<string>();
+        foreach (var isDrawn in new[] { true, false })
+        {
+            using var folder = new TemporaryFolder();
+            var time = new FakeTimeProvider();
+            var cache = isCached ? new AssetCache(new AssetCacheOptions { Directory = folder.Path, BodyBytes = 1_500_000 }, NullLogger.Instance, time) : null;
+            using var launch = new Launch(cache, time, isDrawn);
+            launch.List.MemoryBytes = 6_000_000;
+            var bodies = new List<Body>();
+            for (var k = 0; k < count; k++)
+            {
+                bodies.Add(launch.List.Add(new BodyRecipe { Seed = Seed.From(1_000 + (ulong)k) }));
+                hashes.Add(Land(launch, bodies[k]));
+                time.Advance(TimeSpan.FromSeconds(6));
+                launch.Until(() => launch.List.UsedBytes <= launch.List.MemoryBytes, "what nobody wants to go");
+                Assert.True(cache is null || new DirectoryInfo(folder.Combine("bodies")).EnumerateFiles("*", SearchOption.AllDirectories).Sum(file => file.Length) <= 1_500_000);
+            }
+
+            // Those left keep the heights of their first shape, and the last one all it had.
+            Assert.All(bodies, body => Assert.NotNull(body.Bake!.Shape));
+            Assert.Equal((BodyBakeState.Resting, null, BodyBakeState.Done), (bodies[0].Bake!.State, bodies[0].Ground, bodies[^1].Bake!.State));
+            Assert.Equal(["height"], Layers(bodies[0].Bake!.Shape));
+            Assert.Equal(["height", "other"], Layers(bodies[^1].Bake!.Shape));
+
+            var last = bodies.FindLastIndex(body => body.Bake!.State == BodyBakeState.Resting);
+            Assert.Equal(hashes[^(count - last)], Land(launch, bodies[last]));
+            Assert.All(bodies[last].Bake!.Runs, run => Assert.Equal(isCached, run.Run.IsFromCache));
+            Assert.Equal(hashes[^count], Land(launch, bodies[0]));
+            Assert.All(bodies[0].Bake!.Runs, run => Assert.False(run.Run.IsFromCache));
+            Assert.Equal(["height", "other"], Layers(bodies[0].Bake!.Coarse));
+        }
+
+        // By body, for whom it draws and for whom it doesn't.
+        Assert.Equal(hashes[..count], hashes[count..]);
+        Assert.Equal(count, hashes.Distinct().Count());
+
+        static string[] Layers(BodyMap? map) => [.. map!.Layers.Select(layer => layer.Name)];
+    }
+
+    // A second launch, whose cache holds every body of the first: they come all at once, and nobody wants any of them. So all but
+    // what fits goes at once, and the one that is wanted stays.
+    [Fact]
+    public void ManyBodiesFromTheCacheAtOnce_StayInTheMemoryBudget()
+    {
+        using var folder = new TemporaryFolder();
+        var time = new FakeTimeProvider();
+        var recipes = Enumerable.Range(0, 30).Select(k => new BodyRecipe { Seed = Seed.From(4_000 + (ulong)k) }).ToArray();
+        foreach (var isSecond in new[] { false, true })
+        {
+            var cache = new AssetCache(new AssetCacheOptions { Directory = folder.Path }, NullLogger.Instance, time);
+            using var launch = new Launch(cache, time);
+            launch.List.MemoryBytes = 6_000_000;
+            var bodies = Array.ConvertAll(recipes, recipe => launch.List.Add(recipe));
+            launch.Until(
+                () =>
+                {
+                    launch.List.Want(bodies[3]);
+                    Assert.InRange(launch.List.UsedBytes, 0, launch.List.MemoryBytes);
+                    return bodies.All(body => body.Bake!.State is BodyBakeState.Done or BodyBakeState.Resting) && bodies[3].Ground is not null;
+                },
+                "every body to be made or read");
+            Assert.InRange(bodies.Count(body => body.Bake!.State == BodyBakeState.Resting), 1, 29);
+            Assert.Equal(BodyBakeState.Done, bodies[3].Bake!.State);
+            Assert.Equal(isSecond, bodies[3].Bake!.Runs.All(run => run.Run.IsFromCache));
+
+            // Room for one body alone: another that somebody waits for arrives and stays all the same.
+            launch.List.MemoryBytes = 1_600_000;
+            launch.Until(
+                () =>
+                {
+                    launch.List.Want(bodies[3]);
+                    launch.List.Want(bodies[20]);
+                    return bodies[20].Ground?.Drawn is not null;
+                },
+                "the second body");
+            Assert.Equal((BodyBakeState.Done, BodyBakeState.Done), (bodies[3].Bake!.State, bodies[20].Bake!.State));
+        }
+    }
+
+    // Everybody's body is wanted: nothing of it goes, whatever the budget, for those too who only read the ground they have. Once
+    // they leave, only what fits stays.
+    [Theory]
+    [InlineData(32, 32)]
+    [InlineData(1, 100)]
+    public void WhatPlayersStandOn_Stays_UntilTheyLeave(int count, int players)
+    {
+        var time = new FakeTimeProvider();
+        using var launch = new Launch(cache: null, time, isDrawn: false);
+        launch.List.MemoryBytes = 5_000_000;
+        var bodies = Enumerable.Range(0, count).Select(k => launch.List.Add(new BodyRecipe { Seed = Seed.From(2_000 + (ulong)k) })).ToArray();
+        launch.Until(
+            () =>
+            {
+                Array.ForEach(bodies, launch.List.Want);
+                return bodies.All(body => body.Ground is not null);
+            },
+            "every body's ground");
+        var level = bodies[0].Ground!.CoarsestLevel + 1;
+        var places = Enumerable.Range(0, players).Select(k => (Body: bodies[k % count], Node: CubeSphere.NodeAt(new double3(Math.Sin(k * 2.4), Math.Cos(k * 2.4), ((2 * k) + 1.0) / players - 1), level))).ToArray();
+        launch.Until(() => Stand() && places.All(place => place.Body.Ground!.StateOf(place.Node) == GroundState.Exact), "ground under every player");
+        for (var n = 0; n < 100; n++)
+        {
+            time.Advance(TimeSpan.FromSeconds(1));
+            if (n < 50)
+            {
+                Stand();
+            }
+            else
+            {
+                Assert.All(places, place => Assert.True(place.Body.Ground!.TryGround(place.Node, out _)));
+            }
+
+            launch.List.Integrate();
+        }
+
+        Assert.All(places, place => Assert.Equal(GroundState.Exact, place.Body.Ground!.StateOf(place.Node)));
+        time.Advance(TimeSpan.FromSeconds(6));
+        launch.Until(() => launch.List.UsedBytes <= launch.List.MemoryBytes, "the bodies they left to go");
+
+        bool Stand()
+        {
+            foreach (var body in places.GroupBy(place => place.Body))
+            {
+                body.Key.Ground!.Want([.. body.Select(place => new GroundWant(place.Node, 1))]);
+            }
+
+            return true;
+        }
+    }
+
+    // Twenty guesses wait for their Bakes when somebody lands on another body: its first stage is the next that begins.
+    [Fact]
+    public void ALanding_OvertakesTwentyGuesses()
+    {
+        using var launch = new Launch();
+        using var hold = launch.Hold();
+        for (var k = 0; k < 20; k++)
+        {
+            launch.List.Add(new BodyRecipe { Seed = Seed.From(3_000 + (ulong)k) });
+        }
+
+        launch.Until(() => launch.IsHeld, "a guess to be made");
+        var begun = launch.Begun.Count;
+        var landing = launch.List.Add(new BodyRecipe { Seed = 7 }, priority: 10);
+        launch.Release();
+        launch.Until(() => landing.Bake!.State == BodyBakeState.Done, "the map to land on");
+        Assert.InRange(begun, 1, 3);
+        Assert.Equal(landing.Bake!.Recipe.Seed, launch.Begun.ElementAt(begun));
+    }
+
+    // Brings a body back if it rests, waits for exact ground in one place of it, and gives what stands for its bits.
+    private static string Land(Launch launch, Body body)
+    {
+        ISurface? ground = null;
+        var node = default(NodeId);
+        launch.Until(
+            () =>
+            {
+                launch.List.Want(body);
+                if (body.Ground is not { } exact)
+                {
+                    return false;
+                }
+
+                node = CubeSphere.NodeAt(new double3(0.2, 0.3, 1), exact.CoarsestLevel + 2);
+                exact.Want([new GroundWant(node, 1)]);
+                return exact.TryGround(node, out ground);
+            },
+            "exact ground");
+        var chunk = new SurfaceChunk();
+        ground!.Build(node, chunk);
+        using var hash = new GoldenHash();
+        return hash.Add<double3>(chunk.Points).ToString();
+    }
+
     // The app takes finished bodies in by itself, on a server at each Tick, and on a body of a generated Star System the light is
     // the star's.
     [Fact]
@@ -315,15 +501,18 @@ public sealed class BodyListTests
         private readonly Holder _solve = new();
         private Holder? _holds;
 
-        public Launch() => List = new BodyList(
-            new BodyBakes(_pool, null, NullLogger.Instance, time: null, [new Ground(_stage)], 16, 64),
-            new BodyRegions(_pool, null, NullLogger.Instance, time: null, [new RegionGround(_solve)]) { IsDrawn = true });
+        public Launch(AssetCache? cache = null, TimeProvider? time = null, bool isDrawn = true) => List = new BodyList(
+            new BodyBakes(_pool, cache, NullLogger.Instance, time, [new Ground(_stage)], 16, 64),
+            new BodyRegions(_pool, cache, NullLogger.Instance, time, [new RegionGround(_solve)]) { IsDrawn = isDrawn }, time);
 
         public static ulong Broken => 404;
 
         public BodyList List { get; }
 
         public bool IsHeld => _holds!.IsHeld;
+
+        // The Seeds of the bodies whose stages began, in order.
+        public ConcurrentQueue<Seed> Begun => _stage.Begun;
 
         // Whatever begins from now on waits, at a pause point.
         public Opens Hold(bool inARegion = false)
@@ -365,6 +554,8 @@ public sealed class BodyListTests
 
         public bool IsHeld => Volatile.Read(ref _held) > 0;
 
+        public ConcurrentQueue<Seed> Begun { get; } = new();
+
         public void Wait(GenContext context)
         {
             if (Gate.IsSet)
@@ -403,6 +594,7 @@ public sealed class BodyListTests
 
         protected override BodyMap Run(Reads parameters, BodyStageInput input, GenContext context)
         {
+            holder.Begun.Enqueue(parameters.Seed);
             holder.Wait(context);
             if (parameters.Seed == new Seed(Launch.Broken))
             {
@@ -415,7 +607,7 @@ public sealed class BodyListTests
                 height[cell] = (float)(parameters.Seed.At((ulong)cell).ToUnitDouble() * 1_000) - 700;
             }
 
-            return new BodyMap(input.Grid, [new BodyLayer<float>("height", height)]);
+            return new BodyMap(input.Grid, [new BodyLayer<float>("height", height), new BodyLayer<byte>("other", new byte[height.Length])]);
         }
     }
 

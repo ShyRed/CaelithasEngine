@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Collections.Concurrent;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Generation;
@@ -283,14 +282,13 @@ public sealed class BodyBakesTests : IDisposable
     public void Bake_OtherSeaOrSize_KeepsItsPlates_AndShowsNoFaces()
     {
         const int Size = 64;
-        var scratch = new GenScratch(1 << 20);
         var recipe = new BodyRecipe { Seed = 1 };
-        var map = BodyBakes.BakeNow(recipe, Size, scratch);
-        var wet = BodyBakes.BakeNow(recipe with { OceanShare = 0.9 }, Size, scratch);
-        var small = BodyBakes.BakeNow(recipe, Size / 2, scratch);
+        var map = SharedBodies.Ground(recipe, Size);
+        var wet = SharedBodies.Through<HeightStage>(recipe with { OceanShare = 0.9 }, Size);
+        var small = SharedBodies.Through<HeightStage>(recipe, Size / 2); // rivers turn no land into sea (ErosionTests)
 
         Assert.True(map.Layer<byte>("plate").Values.SequenceEqual(wet.Layer<byte>("plate").Values));
-        var together = BodyBakes.BakeNow(recipe with { OceanShare = 0.9, Tectonics = new() { Drift = 0, Scatter = 0 } }, Size, scratch);
+        var together = SharedBodies.Through<HeightStage>(recipe with { OceanShare = 0.9, Tectonics = new() { Drift = 0, Scatter = 0 } }, Size);
         Assert.InRange(LargestLand(together), 0.8, 1); // the first continent, unbroken
         var (plates, land) = (0, 0);
         for (var cell = 0; cell < map.Grid.Count; cell++)
@@ -309,7 +307,7 @@ public sealed class BodyBakesTests : IDisposable
 
         // Rain on a body without land, where nothing else hides it. It goes by latitude alone there, and its crests may lie along
         // faces' edges, so what counts are its steps against those of each latitude's mean.
-        var rain = BodyBakes.BakeNow(recipe with { OceanShare = 1 }, Size, scratch).Layer<float>("rain");
+        var rain = SharedBodies.Bake(recipe with { OceanShare = 1 }, Size).Layer<float>("rain");
         var alone = StepOverFaces(MeanOfLatitudes(rain), 0);
         Assert.InRange(StepOverFaces(rain, 0) / alone, 0.8, 1.2);
         Assert.True(StepOverFaces(rain, 0.2f) / alone > 1.3);
@@ -626,12 +624,7 @@ public sealed class BodyBakesTests : IDisposable
 
     private FakeStage[] Plain() => [new("a", _ran), new("b", _ran), new("c", _ran)];
 
-    private static byte[] Bytes(BodyMap? map)
-    {
-        var writer = new ArrayBufferWriter<byte>();
-        BodyMap.Codec.Write(map!, writer);
-        return writer.WrittenSpan.ToArray();
-    }
+    private static byte[] Bytes(BodyMap? map) => SharedBodies.Plain(map!);
 
     /// <summary>One start of a game: its pool, its cache in a folder that outlives it, and its bodies.</summary>
     private sealed class Launch : IDisposable

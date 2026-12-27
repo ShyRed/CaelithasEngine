@@ -3,6 +3,7 @@ using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Maths;
 using CaelithasEngine.Procedural.Bodies;
 using CaelithasEngine.Procedural.Climate;
+using CaelithasEngine.Procedural.Tests.Bodies;
 using CaelithasEngine.Universe.Systems;
 
 namespace CaelithasEngine.Procedural.Tests.Climate;
@@ -24,7 +25,7 @@ public sealed class RainTests
     [InlineData(338112, 256, Traits = ["Category", "Slow"])]
     public void Rain_OnABodyLikeEarth_FallsInEarthsBelts(ulong seed, int size)
     {
-        var map = BodyBakes.BakeNow(BodyRecipe.Temperate with { Seed = seed }, size, new GenScratch(1 << 20));
+        var map = SharedBodies.Bake(BodyRecipe.Temperate with { Seed = seed }, size);
         var (grid, rain, runoff, height) = (map.Grid, map.Layer<float>(RainStage.Rain), map.Layer<float>(RainStage.Runoff), map.Layer<float>("height"));
         var (sums, areas) = (new double[36], new double[36]);
         var (left, land) = (0.0, 0.0);
@@ -184,7 +185,7 @@ public sealed class RainTests
             "without a star" => new BodyRecipe { Seed = 47, Orbit = new BodyOrbit { Light = 0 } },
             _ => temperate,
         };
-        var (parameters, map) = (RainParameters.Of(recipe, BodyNature.Of(recipe)), BodyBakes.BakeNow(recipe, size, new GenScratch(1 << 20)));
+        var (parameters, map) = (RainParameters.Of(recipe, BodyNature.Of(recipe)), SharedBodies.Bake(recipe, size));
         var context = new GenContext(new GenScratch(1 << 20));
         var (sky, settled) = (new RainStage.Sky(parameters, map, context), new RainStage.Sky(parameters, map, context));
         var (falls, better) = (new float[map.Grid.Count], new float[map.Grid.Count]);
@@ -251,7 +252,7 @@ public sealed class RainTests
         foreach (var world in worlds)
         {
             var recipe = world with { Seed = 47 };
-            var before = BodyBakes.BakeNow(recipe with { Rainfall = 0 }, 16, new GenScratch(1 << 20));
+            var before = SharedBodies.Ground(recipe with { Rainfall = 0 }, 16);
             var (free, last) = (Means(recipe), (Rain: 0.0, Runoff: 0.0));
             foreach (var asked in (double[])[0.1, 5])
             {

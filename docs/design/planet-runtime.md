@@ -1,6 +1,6 @@
 # Bodies generated while the game runs
 
-Status: principle **decided** by the maintainer (2026-12-23); its tiers are **decided** too ([ADR 0032](../adr/0032-fine-ground-is-made-region-by-region.md), 2026-12-24); the rest of the design below is proposed, and only the Body Map's grids, the running of stages and [exact ground by regions](exact-ground.md) are built ([plan](../plans/worlds.md)) · Packages: `CaelithasEngine.Core` (Generation pool, Asset Cache), `CaelithasEngine.Procedural` (the Bake), `CaelithasEngine.Universe` (seams) · Extends [planet-bake.md](planet-bake.md)
+Status: principle **decided** by the maintainer (2026-12-23); its tiers are **decided** too ([ADR 0032](../adr/0032-fine-ground-is-made-region-by-region.md), 2026-12-24); the rest of the design below is proposed, and only the Body Map's grids, the running of stages, [exact ground by regions](exact-ground.md) and the budgets for [many bodies](#many-bodies) are built ([plan](../plans/worlds.md)) · Packages: `CaelithasEngine.Core` (Generation pool, Asset Cache), `CaelithasEngine.Procedural` (the Bake), `CaelithasEngine.Universe` (seams) · Extends [planet-bake.md](planet-bake.md)
 
 ## The principle
 
@@ -87,17 +87,20 @@ Coarse ground is for looking at. Nobody stands on it, collides with it or saves 
 
 ## Many bodies
 
-Estimates [calc], from about 20 bytes a cell and 122 bytes a river segment ([erosion-and-hydrology.md](../research/erosion-and-hydrology.md)), before any compression. The coarse map's rivers come from [W0a's count](../plans/worlds-results-bake.md#river-cells); [W2a](../plans/worlds-results-runtime.md#sizes) measured one layer; W2g replaces the rest. **The first built layers take more than estimated:** plates, heights, Climate and drainage are 38 bytes a cell, 15 MB for the coarse map, before Biomes. W2g decides which a game keeps: `uplift` and `drained` serve only the Bake.
+Built by W2g ([sizes and times](../plans/worlds-results-many-bodies.md)).
 
-| | Shape | Coarse map | One region | Player on a body: coarse map and 9 regions | Every region of a body |
+| | First shape | Coarse map | Laid out from it | One region | A player on a body: maps and 9 regions |
 | --- | --- | --- | --- | --- | --- |
-| Size | 0.5 MB | 8 MB, rivers of 100 m and more up to 5 MB more | 0.3 MB, and its rivers up to 0.8 MB ([measured](../plans/worlds-results-rivers.md#third-part-a-regions-rivers-and-small-lakes)); its solve, which neighbours need, 0.6 MB more once rivers carve the ground | About 27 MB | About 180 MB with 70% sea, 330 MB without |
-| 200 bodies | 100 MB | Up to 3 GB | – | – | Far too much: never held |
+| In memory | 1.1 MB, 0.1 MB at rest | 17 MB | 23 MB; 19 MB without rivers, up to 90 MB without a sea in 5 m of rain a year | 0.15 MB, its solve 0.2 MB | About 41 MB on a server, 47 MB where it is drawn |
+| In the Asset Cache | 0.5 MB | 5 to 7 MB | – | 0.03 MB | – |
 
-- **Memory.** A budget for all bodies together, 256 MB on a client and 1 GB on a Dedicated Server [A]. At 27 MB each that is about 37 players each alone on a body [calc]; players near each other share. W2g tests both cases, and M5 decides for its hundreds of players. Regions far from every player go first, then the coarse maps of bodies nobody is near. The shape stays.
-- **Cache.** The Asset Cache has 2 GiB for everything ([assets.md](assets.md)) and evicts by last use. Bodies get a share of it, 512 MB [A], so that a tour of many bodies cannot push out materials and shaders. Each stage of a body and each region's solve is an entry of its own. Anything evicted is generated again, with the same bits.
+- **One memory budget for all bodies** (`BodyList.MemoryBytes`, `BodiesOptions`): 256 MiB with a client, 1.5 GiB on a server without one [A]. At some 40 MB a body, 256 MiB hold five or six in use or lately left, and 1.5 GiB 32 players each on their own. Once it is exceeded, what nobody has wanted for longest goes, one a Frame or Tick: regions of exact ground first, over all bodies, then whole coarse maps with all that is laid out from them. What was wanted within the last 5 seconds never goes, even if it takes more than the budget.
+- **"Wanted" stands for near.** `BodyList.Want(body)` says each Frame or Tick that somebody is on a body or goes there; asking for its ground or reading it does too, and the body drawing says it for the body it draws. So last use orders by distance as well, without the list knowing where anybody is. Say it for a body somebody only waits for too, or it may rest before it is ready. A Surface given out before stays valid for whoever holds it.
+- **The first shape's heights always stay,** 0.1 MB, so every body can be seen from far away. The whole shape would take 1 MB, 210 MB for 200 bodies. A body whose maps went is `Resting`. Wanted again, it reads them from the Asset Cache, or makes them anew, with the same bits.
+- **A share of the Asset Cache:** bodies have a section of their own with 512 MiB of the 2 GiB [A] ([assets.md](assets.md#asset-cache)). It is kept during a run too, by last use, so a tour of many bodies pushes out older bodies and never materials or shaders. Each stage of a body and each region's solve is an entry of its own, packed without loss. Anything gone is generated again, with the same bits.
 - **Several requests.** Ordered by need: the region under a player or landing place, the next regions along the way, the coarse map of the target, shapes, then guesses. A Bake never holds all the pool's threads. A request nobody needs any more is cancelled at its next pause point, and what is finished stays in the cache.
-- **Server and clients.** Only the Recipe and the Generator Version cross the network, and the Session already pins the Version ([networking.md](networking.md)). A Dedicated Server bakes the coarse map of each body with a player on it and the regions around each player, about 27 MB for one player on one body. It draws nothing, so it needs no Visual Output, and the shape tier only if the coarse map starts from it. A client bakes what it sees and where it stands. Whoever is later waits: an entity on ground the Authority has not finished stays pending, as [physics.md](physics.md) plans for collision.
+- **Server and clients.** Only the Recipe and the Generator Version cross the network, and the Session already pins the Version ([networking.md](networking.md)). A Dedicated Server bakes the coarse map of each body with a player on it and the regions around each player. It draws nothing, so it needs no Visual Output, and the shape only because the coarse map starts from it. A client bakes what it sees and where it stands. Whoever is later waits: an entity on ground the Authority has not finished stays pending, as [physics.md](physics.md) plans for collision.
+- **Not kept smaller:** after its Bake a body needs 9 of its map's 43 bytes a cell no more (`plate`, `uplift`, `drained`). They stay, as games may read any layer, and a map that rests frees all of it.
 
 ## Which bodies
 

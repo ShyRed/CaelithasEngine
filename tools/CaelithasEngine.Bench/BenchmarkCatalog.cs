@@ -32,6 +32,7 @@ internal static class BenchmarkCatalog
         new SurfaceSelect20Levels(terrain: false),
         new SurfaceSelectMoving(),
         new SurfaceSelectAfterTeleport(),
+        new SurfaceSelectAfterStep(),
         new SurfaceBuildChunk(),
         new SurfaceTerrainBounds(),
         .. BodyMapReads.All(),

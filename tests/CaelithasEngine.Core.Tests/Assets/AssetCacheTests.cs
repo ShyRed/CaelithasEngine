@@ -184,12 +184,56 @@ public sealed class AssetCacheTests : IDisposable
         Assert.Equal(2, cache.Stats.Evicted);
     }
 
-    private AssetCache Open(AssetCacheMode mode = AssetCacheMode.Normal, long budget = 1L << 30, ILogger? logger = null) =>
-        new(new AssetCacheOptions { Directory = _folder.Path, Mode = mode, BudgetBytes = budget }, logger ?? NullLogger.Instance, _time);
-
-    private static AssetCacheKey Key(string input)
+    // A tour of many bodies in one run: their share holds while it goes on, the one visited again and again stays, and nothing
+    // else pays for them.
+    [Fact]
+    public async Task Write_ManyBodiesInOneRun_KeepsToTheirShareByLastUseAndLeavesTheRestAlone()
     {
-        using var builder = new AssetCacheKeyBuilder(AssetCacheSection.Generated, "test", producerVersion: 1);
+        var cache = Open(bodies: 5_000);
+        cache.Write(Key("material"), new byte[9000]);
+        for (var body = 0; body < 40; body++)
+        {
+            cache.Write(Key($"{body}", AssetCacheSection.Bodies), new byte[900]);
+            _time.Advance(TimeSpan.FromSeconds(1));
+            Assert.True(cache.TryRead(Key("0", AssetCacheSection.Bodies), out _));
+            var files = new DirectoryInfo(_folder.Combine("bodies")).EnumerateFiles("*", SearchOption.AllDirectories).ToArray();
+            Assert.InRange(files.Sum(file => file.Length), 1, 5_000);
+        }
+
+        Assert.True(cache.TryRead(Key("39", AssetCacheSection.Bodies), out _));
+        Assert.False(cache.TryRead(Key("20", AssetCacheSection.Bodies), out _));
+        Assert.True(cache.TryRead(Key("material"), out _));
+
+        // A smaller share in a later run is kept from its first sweep on. What it deletes is an ordinary miss to a process that has
+        // the same folder open, also while that reads: the right bytes or none, and no warning.
+        var recorded = new RecordingLoggerProvider();
+        var reader = Open(logger: recorded.CreateLogger("Cache"));
+        using var stop = new CancellationTokenSource();
+        var reading = Task.Run(
+            () =>
+            {
+                for (var n = 0; !stop.IsCancellationRequested; n++)
+                {
+                    Assert.True(!reader.TryRead(Key($"{n % 40}", AssetCacheSection.Bodies), out var read) || read.AsSpan().SequenceEqual(new byte[900]));
+                }
+            },
+            TestContext.Current.CancellationToken);
+        Eventually.Until(() => reader.Stats.Hits > 20, "the other process to read");
+        Open(bodies: 2_000).Sweep();
+        var misses = reader.Stats.Misses;
+        Eventually.Until(() => reader.Stats.Misses > misses + 40, "it to miss what went");
+        stop.Cancel();
+        await reading;
+        Assert.DoesNotContain(recorded.Entries, entry => entry.Level >= LogLevel.Warning);
+        Assert.InRange(Directory.GetFiles(_folder.Combine("bodies"), "*", SearchOption.AllDirectories).Length, 1, 2);
+    }
+
+    private AssetCache Open(AssetCacheMode mode = AssetCacheMode.Normal, long budget = 1L << 30, ILogger? logger = null, long bodies = 1L << 30) =>
+        new(new AssetCacheOptions { Directory = _folder.Path, Mode = mode, BudgetBytes = budget, BodyBytes = bodies }, logger ?? NullLogger.Instance, _time);
+
+    private static AssetCacheKey Key(string input, AssetCacheSection section = AssetCacheSection.Generated)
+    {
+        using var builder = new AssetCacheKeyBuilder(section, "test", producerVersion: 1);
         return builder.Add(input).Build();
     }
 
