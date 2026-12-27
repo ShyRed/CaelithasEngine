@@ -12,6 +12,7 @@ using CaelithasEngine.Rendering.Streaming;
 using CaelithasEngine.Rendering.Terrain;
 using CaelithasEngine.Rendering.Views;
 using CaelithasEngine.UI;
+using CaelithasEngine.UI.Bodies;
 using CaelithasEngine.Universe;
 using CaelithasEngine.Universe.Galaxy;
 using CaelithasEngine.Universe.Rails;
@@ -72,6 +73,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
     // The meadow grass's colour seen from far.
     public static readonly float3 Meadow = new(0.105f, 0.185f, 0.033f);
+
+    // The way down to a planet of the menu.
+    private const double DescentSeconds = 20;
 
     // A Frame moves the walk, the warp's ease and Universe Time by at most this, so a hitch is a short jump.
     private const double MaxFrameTime = 0.25;
@@ -149,6 +153,15 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         _pause = new PauseScreen(game, this);
         _cuts = new Cuts(CanCut, Cut);
     }
+
+    // The world the player is on; null at home.
+    public OtherWorld? Away => _away;
+
+    // The planet of the menu that was asked for last; null once a run asked for another world.
+    public OtherWorld? LastPlanet => _worlds?.Last is { Planet: not null } last ? last : null;
+
+    // The one they go to as soon as it is ready.
+    public OtherWorld? Going => _cuts.Wish?.World;
 
     // The Screen the pause Screen's Main menu returns to.
     public IScreen? Menu { get; set; }
@@ -510,9 +523,32 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         }
 
         _tour = _tour?.Advance(this, frame.Delta.TotalSeconds);
-        var wasDown = _cuts.IsDown;
+        // A planet of the menu gets its landing place at once, so that it is ready when the player says go.
+        if (_worlds?.Last is { Planet: not null, Landing: null, Failure: null } asked)
+        {
+            _worlds.TryLand(asked, out _);
+        }
+
+        if (_cuts.Wish is { World.Failure: { } failure } failed)
+        {
+            _cuts.Forget();
+            if (failed.IsRun)
+            {
+                throw new InvalidOperationException(failure);
+            }
+
+            DawnFeature.LogFailed(_game.Logging.CreateLogger("CaelithasKingdoms.Dawn"), failure);
+        }
+
+        var (wasOpen, wasDown) = (_cuts.IsOpen, _cuts.IsDown);
         _cuts.Advance(frame.Delta.TotalSeconds, IsShown);
         ui.Curtain = _cuts.Black;
+        if (wasOpen && !_cuts.IsOpen && !playing)
+        {
+            // The player leaves: a Screen would stay over the black.
+            ui.Close();
+        }
+
         if (wasDown != _cuts.IsDown)
         {
             SetExposure();
@@ -762,14 +798,48 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         }
 
         var world = _worlds.Ask(choice, _away, _cuts.Wish?.World);
-        DawnFeature.LogAsked(_game.Logging.CreateLogger("CaelithasKingdoms.Dawn"), choice, world.Body.Bake!.State);
+        DawnFeature.LogAsked(_game.Logging.CreateLogger("CaelithasKingdoms.Dawn"), world.Name, world.Body.Bake!.State);
     }
+
+    // The same for a planet of the player's menu.
+    public OtherWorld Ask(BodyChoice planet)
+    {
+        var world = _worlds!.Ask(planet, _away, Going);
+        DawnFeature.LogAsked(_game.Logging.CreateLogger("CaelithasKingdoms.Dawn"), world.Name, world.Body.Bake!.State);
+        return world;
+    }
+
+    // How far it is. Allocates nothing.
+    public BodyTrip TripTo(BodyChoice planet)
+    {
+        if (_worlds?.Find(planet) is not { Body.Bake: { } bake } world)
+        {
+            return default;
+        }
+
+        var state = world.Failure is not null ? BodyTripState.Failed
+            : world == Going ? BodyTripState.Leaving
+            : world == _away ? BodyTripState.Here
+            : world.Landing is not null && _game.BodyDrawing.IsReady ? BodyTripState.Ready
+            : BodyTripState.Making;
+        return state == BodyTripState.Making ? new BodyTrip(state, bake.StagesDone, bake.Stages) : new BodyTrip(state);
+    }
+
+    // Goes to a planet of the menu, and down to its ground.
+    public void Go(BodyChoice planet)
+    {
+        var world = Ask(planet);
+        Want(new Wish(WishKind.World, world), isThere: world == _away);
+    }
+
+    // Calls off what the player wanted.
+    public void Stay() => _cuts.Forget();
 
     // Goes to the world asked for last, as soon as it is ready: a cut to its orbit, over where the player will land.
     public void Go()
     {
         var world = _worlds?.Last ?? throw new InvalidOperationException("--go needs a world: --world 5 first.");
-        Want(new Wish(WishKind.World, world), isThere: world == _away);
+        Want(new Wish(WishKind.World, world, IsRun: true), isThere: world == _away);
     }
 
     // A wish to be where the player is calls off what they wanted before. While a cut is on its way it is kept all the same, as that
@@ -796,6 +866,11 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         {
             case { Kind: WishKind.World, World: { } world } when world != _away && _worlds!.TryLand(world, out var landing):
                 Arrive(world, landing.Value);
+                if (!wish.IsRun)
+                {
+                    Descend(DescentSeconds);
+                }
+
                 break;
             case { Kind: WishKind.Home } when _away is not null:
                 ComeHome();
@@ -822,7 +897,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             _athome = MarkWalk();
         }
 
-        StartTrip($"world {world.Choice}");
+        StartTrip($"world {world.Name}");
         var renderer = _game.Rendering;
         (_away, _body) = (world, world.Body.Frame);
         _terrain!.Visible = false;
@@ -838,7 +913,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         _game.BodyDrawing.IsOn = true;
         _walker = new GroundCamera(world.Coarse!, new UniversePosition(_body, default), landing.Direction, landing.Heading);
         ApplyGraphics();
-        DawnFeature.LogArrived(_game.Logging.CreateLogger("CaelithasKingdoms.Dawn"), world.Choice, landing.Ground);
+        DawnFeature.LogArrived(_game.Logging.CreateLogger("CaelithasKingdoms.Dawn"), world.Name, landing.Ground);
         GoTo(CameraStop.Orbit);
     }
 

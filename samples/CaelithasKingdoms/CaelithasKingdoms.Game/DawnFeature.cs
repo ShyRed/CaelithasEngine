@@ -440,13 +440,16 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body) : F
     }
 
     [LoggerMessage(7, LogLevel.Information, "Asked for world {World}: {State}")]
-    internal static partial void LogAsked(ILogger logger, WorldChoice world, CaelithasEngine.Procedural.Bodies.BodyBakeState state);
+    internal static partial void LogAsked(ILogger logger, string world, CaelithasEngine.Procedural.Bodies.BodyBakeState state);
 
     [LoggerMessage(8, LogLevel.Information, "Arrived over world {World}, to land on {Ground}")]
-    internal static partial void LogArrived(ILogger logger, WorldChoice world, LandingGround ground);
+    internal static partial void LogArrived(ILogger logger, string world, LandingGround ground);
 
     [LoggerMessage(9, LogLevel.Information, "The way to {Place}: its slowest Frame took {Slowest:F0} ms, all of it was there after {Seconds:F1} s, GPU memory went from {Before} to {After} MiB of the {Budget} it may use")]
     internal static partial void LogTrip(ILogger logger, string place, double slowest, double seconds, ulong before, ulong after, ulong budget);
+
+    [LoggerMessage(10, LogLevel.Error, "{Failure}")]
+    internal static partial void LogFailed(ILogger logger, string failure);
 
     // --descend 20: starts the way down from the orbit stop to the coast stop, that many seconds long, and goes on to the
     // next step, so a --record or --measure after it takes it in (DawnScene.Descend).

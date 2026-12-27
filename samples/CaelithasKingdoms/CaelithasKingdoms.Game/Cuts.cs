@@ -12,8 +12,8 @@ internal enum WishKind
     Land,
 }
 
-// Where the player wants to be.
-internal readonly record struct Wish(WishKind Kind, OtherWorld? World = null);
+// Where the player wants to be. A run's wish must work: if it can't, the run fails, where a player reads a line instead.
+internal readonly record struct Wish(WishKind Kind, OtherWorld? World = null, bool IsRun = false);
 
 // The cuts between places. There is one wish, and a newer one takes the place of an older at any time: it is read only when the
 // picture is black, or when it is open again, so no click is lost while the curtain moves. Owned by the main thread.

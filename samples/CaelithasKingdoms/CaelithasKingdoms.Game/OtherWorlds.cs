@@ -3,17 +3,30 @@ using Brutal.Numerics;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Procedural.Bodies;
 using CaelithasEngine.Procedural.Terrain;
+using CaelithasEngine.UI.Bodies;
 using CaelithasEngine.Universe;
 using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasKingdoms.Game;
 
 // A world the player has asked for. It is made from then on, whatever the player does meanwhile.
-internal sealed class OtherWorld(WorldChoice choice, Body body)
+internal sealed class OtherWorld(string name, int place, Body body)
 {
-    public WorldChoice Choice => choice;
+    // For the log and the player.
+    public string Name => name;
+
+    // Where it is: the index of a body of the Star System, or beyond those a place on the orbit of the menu's planets.
+    public int Place => place;
 
     public Body Body => body;
+
+    // What it was asked for by: a run's choice, or one of the player's menu.
+    public WorldChoice? Choice { get; init; }
+
+    public BodyChoice? Planet { get; init; }
+
+    // Why nobody can go there; null while somebody may.
+    public string? Failure { get; set; }
 
     // Where the player lands or landed; null until somebody goes there.
     public Landing? Landing { get; set; }
@@ -48,34 +61,86 @@ internal sealed class OtherWorlds(GameContext game, DawnWorld home, ReferenceFra
     {
         if (_worlds.Find(world => world.Choice == choice) is { } there)
         {
-            _worlds.Remove(there);
-            _worlds.Add(there);
-            return there;
+            return ToFront(there);
         }
 
         var recipe = choice.Recipe(home.System, home.Recipe.Galaxy.Seed);
 
         // Two worlds can't be in one place.
-        if (_worlds.Find(world => world.Choice.Body == choice.Body) is { } old)
+        if (_worlds.Find(world => world.Place == choice.Body) is { } old)
         {
             if (old == on || old == going)
             {
-                throw new InvalidOperationException($"The player is on world {old.Choice} or on the way there, in whose place {choice} would be. Go home first.");
+                throw new InvalidOperationException($"The player is on world {old.Name} or on the way there, in whose place {choice} would be. Go home first.");
             }
 
             Remove(old);
         }
 
+        MakeRoom(on, going);
+        var parent = home.System.Bodies[choice.Body].Parent;
+        var place = BodyPlace.Of(home.System, choice.Body, frames, parent < 0 ? system : parent == home.System.Home ? homeInertial : PlanetOf(parent));
+        return Add(new OtherWorld(choice.ToString(), choice.Body, game.Bodies.Add(recipe, place)) { Choice = choice });
+    }
+
+    // The same for a planet of the player's menu, which has a place of its own along one orbit (Planets). One that failed is made
+    // again.
+    public OtherWorld Ask(BodyChoice planet, OtherWorld? on = null, OtherWorld? going = null)
+    {
+        if (Find(planet) is { } there)
+        {
+            if (there.Failure is null || there == on || there == going)
+            {
+                return ToFront(there);
+            }
+
+            Remove(there);
+        }
+
+        MakeRoom(on, going);
+        var along = 1;
+        while (_worlds.Exists(world => world.Place == home.System.Bodies.Length + along))
+        {
+            along++;
+        }
+
+        var place = BodyPlace.Of(home.System, Planets.OrbitOf, frames, system);
+        place = place with { Orbit = Planets.Along(place.Orbit, along) };
+        return Add(new OtherWorld(planet.Name, home.System.Bodies.Length + along, game.Bodies.Add(planet.Recipe, place)) { Planet = planet });
+    }
+
+    // The one made for a planet of the menu. Allocates nothing.
+    public OtherWorld? Find(BodyChoice planet)
+    {
+        foreach (var world in _worlds)
+        {
+            if (world.Planet == planet)
+            {
+                return world;
+            }
+        }
+
+        return null;
+    }
+
+    private OtherWorld ToFront(OtherWorld world)
+    {
+        _worlds.Remove(world);
+        return Add(world);
+    }
+
+    private OtherWorld Add(OtherWorld world)
+    {
+        _worlds.Add(world);
+        return world;
+    }
+
+    private void MakeRoom(OtherWorld? on, OtherWorld? going)
+    {
         while (_worlds.Count >= Most && _worlds.Find(world => world != on && world != going) is { } oldest)
         {
             Remove(oldest);
         }
-
-        var parent = home.System.Bodies[choice.Body].Parent;
-        var place = BodyPlace.Of(home.System, choice.Body, frames, parent < 0 ? system : parent == home.System.Home ? homeInertial : PlanetOf(parent));
-        var world = new OtherWorld(choice, game.Bodies.Add(recipe, place));
-        _worlds.Add(world);
-        return world;
     }
 
     // Once a Frame, before the frames are updated. Allocates nothing.
@@ -110,7 +175,8 @@ internal sealed class OtherWorlds(GameContext game, DawnWorld home, ReferenceFra
         return (EarthLux / EarthLight * star.Luminosity / (4 * Math.PI * distance * distance), Math.Asin(star.Radius / distance));
     }
 
-    // Whether the player can go there: its map is laid out and a landing place found, for which it starts to look.
+    // Whether the player can go there: its map is laid out and a landing place found, for which it starts to look. If that will never
+    // be, its Failure says why.
     public bool TryLand(OtherWorld world, [NotNullWhen(true)] out Landing? landing)
     {
         // One from an earlier visit may lie in the night by now.
@@ -120,17 +186,31 @@ internal sealed class OtherWorlds(GameContext game, DawnWorld home, ReferenceFra
             return true;
         }
 
+        if (world.Failure is not null)
+        {
+            return false;
+        }
+
         var bake = world.Body.Bake!;
         if (world.Body.Ground?.Drawn is null)
         {
-            return bake.State is BodyBakeState.Failed or BodyBakeState.Cancelled || CantBeLaidOut(world.Body)
-                ? throw new InvalidOperationException($"World {world.Choice} could not be made: it ended {bake.State} at stage {bake.Stage}. The log says why.")
-                : false;
+            if (bake.State is BodyBakeState.Failed or BodyBakeState.Cancelled || CantBeLaidOut(world.Body))
+            {
+                world.Failure = $"World {world.Name} could not be made: it ended {bake.State} at stage {bake.Stage}. The log says why.";
+            }
+
+            return false;
         }
 
         world.Search ??= LandingWork.Start(world, SunFrom(world.Body));
         if (!world.Search.IsDone)
         {
+            return false;
+        }
+
+        if (world.Search.Failure is { } failure)
+        {
+            (world.Failure, world.Search) = ($"No landing place could be looked for on world {world.Name}: {failure.Message}", null);
             return false;
         }
 
@@ -177,8 +257,6 @@ internal sealed class OtherWorlds(GameContext game, DawnWorld home, ReferenceFra
 internal sealed class LandingWork
 {
     private volatile bool _done;
-    private Landing _result;
-    private Exception? _failure;
 
     public CoarseSurface? Ground { get; private set; }
 
@@ -186,28 +264,31 @@ internal sealed class LandingWork
 
     public bool IsDone => _done;
 
-    public Landing Result => _failure is null ? _result : throw new InvalidOperationException("No landing place could be looked for on this world.", _failure);
+    public Landing Result { get; private set; }
+
+    public Exception? Failure { get; private set; }
 
     public static LandingWork Start(OtherWorld world, double3 sun)
     {
         var work = new LandingWork();
         var bake = world.Body.Bake!;
         var (map, recipe, ground, pressure) = (bake.Coarse!, bake.Recipe, world.Coarse, world.Body.Pressure);
-        new Thread(() => work.Run(map, recipe, ground, pressure, sun)) { IsBackground = true, Name = "Landing search", Priority = ThreadPriority.BelowNormal }.Start();
+        var hint = world.Planet?.Tag is LandingHint wanted ? wanted : LandingHint.None;
+        new Thread(() => work.Run(map, recipe, ground, pressure, sun, hint)) { IsBackground = true, Name = "Landing search", Priority = ThreadPriority.BelowNormal }.Start();
         return work;
     }
 
-    private void Run(BodyMap map, BodyRecipe recipe, CoarseSurface? ground, double pressure, double3 sun)
+    private void Run(BodyMap map, BodyRecipe recipe, CoarseSurface? ground, double pressure, double3 sun, LandingHint hint)
     {
         try
         {
             Ground = ground ?? new CoarseSurface(recipe, map);
-            _result = LandingSearch.Find(map, Ground, sun);
+            Result = LandingSearch.Find(map, Ground, sun, hint);
             Tint = WorldTint.Of(map, recipe, pressure, DawnScene.Meadow);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            _failure = exception;
+            Failure = exception;
         }
         finally
         {
