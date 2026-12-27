@@ -125,6 +125,7 @@ public readonly record struct LandformPin(string Name, LandformKind Kind, double
     // As shares of the radius. The coarse map can't hold a narrower one: at three of its cells little more than half is left.
     private const double LeastWidth = 120.0 / 6_371;
     private const double MostWidth = 0.5;
+    private const double LeastLength = 0.05;
     private const double MostShare = 0.15;
 
     // Olympus Mons, the highest known, has some 22 to 26 km. The Climate's air gets colder with height without an end.
@@ -142,7 +143,7 @@ public readonly record struct LandformPin(string Name, LandformKind Kind, double
     /// other mountain, and on wet land they leave little of it after 40.</summary>
     public double Age { get; init; }
 
-    /// <summary>How long a chain or a range is, in metres, up to the radius. Null for what the plate's speed gives, or 1,500 km on a body
+    /// <summary>How long a chain or a range is, in metres, up to the radius, a range at least 5% of it. Null for what the plate's speed gives, or 1,500 km on a body
     /// like Earth.</summary>
     public double? Length { get; init; }
 
@@ -183,7 +184,7 @@ public readonly record struct LandformPin(string Name, LandformKind Kind, double
             Height = BodyRecipe.Within(name, nameof(Height), Height, 0, Math.Min(MostHeight, MostShare * radius)),
             Width = BodyRecipe.Within(name, nameof(Width), Width, LeastWidth * radius, MostWidth * radius),
             Age = BodyRecipe.Within(name, nameof(Age), Age, 0, 200),
-            Length = BodyRecipe.Within(name, nameof(Length), Length, 0, radius),
+            Length = BodyRecipe.Within(name, nameof(Length), Length, Kind == LandformKind.OldRange ? LeastLength * radius : 0, radius),
             HeadingDegrees = BodyRecipe.Within(name, nameof(HeadingDegrees), HeadingDegrees, -360, 360),
         };
     }

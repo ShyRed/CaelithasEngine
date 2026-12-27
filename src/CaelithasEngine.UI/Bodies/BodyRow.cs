@@ -86,11 +86,11 @@ public sealed record BodyRow(string Page, string Label, SliderRange Range, Func<
         {
             Own = report => report.Landforms.VolcanoChains, Format = "{0:0.##} ×", Help = "Rows of islands. Earth has 1, 0 is none.",
         },
+        Times(Features, "Volcano heights", 3, r => r.Landforms.VolcanoHeight, (r, v) => r with { Landforms = r.Landforms with { VolcanoHeight = v } }, "Of volcano chains. 3 is giant volcanoes."),
         new(Features, "Old mountains", new(0, 5, 0.25f), r => r.Landforms.OldRanges, (r, v) => r with { Landforms = r.Landforms with { OldRanges = v } })
         {
             Own = report => report.Landforms.OldRanges, Format = "{0:0.##} ×", Help = "Worn ranges inland. Earth has 1, 0 is none.",
         },
-        Times(Features, "Volcano heights", 3, r => r.Landforms.VolcanoHeight, (r, v) => r with { Landforms = r.Landforms with { VolcanoHeight = v } }, "Of volcano chains. 3 is giant volcanoes."),
     ];
 
     private const double Freezing = 273.15;

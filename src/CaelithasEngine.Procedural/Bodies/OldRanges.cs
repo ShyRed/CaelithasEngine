@@ -22,23 +22,38 @@ namespace CaelithasEngine.Procedural.Bodies;
 [Deterministic]
 internal sealed class OldRanges
 {
+    /// <summary>The layer of the hard rock that old ranges still stand for: 0 on all other ground. Only a body with ranges has it.</summary>
+    public const string Core = "core";
+
     /// <summary>The most they add to a body's highest ground, in metres before its scale.</summary>
-    public const double Most = 1.3 * MostPush;
+    public const double Most = 1.2 * (1 + MostLift) * MostPush;
 
     // So many are Earth's, the clear ones: Urals, Appalachians, Scandinavia, the Great Divide and their like.
     private const int Earths = 8;
 
     // Metres the crust is pushed up along the crest.
-    private const double LeastPush = 1_000;
-    private const double MostPush = 1_900;
+    private const double LeastPush = 800;
+    private const double MostPush = 1_650;
+
+    // How hard their rock is along the crest, from as elsewhere to the hardest. Without it rivers cut them into separate hills.
+    private const double Hard = 0.4;
 
     private const double Step = 60 * Km;
-    private const int MostPoints = 64;
+
+    // Enough for a pinned one as long as the radius.
+    private const int MostPoints = 108;
+
     private const double LeastLength = 700 * Km;
     private const double MostLength = 2_500 * Km;
 
     // Ground that plates raise more than this is a young belt, in metres.
     private const double YoungBelt = 250;
+
+    // The land under a range rises and falls along its way. So much of that is made even, by no more than these shares of its push up and
+    // down: or its crest would lie in clumps.
+    private const double Even = 0.85;
+    private const double MostLift = 0.6;
+    private const double LeastLift = -0.4;
 
     // From one range's crest to another's.
     private const double Apart = 550 * Km;
@@ -95,7 +110,7 @@ internal sealed class OldRanges
 
             if ((longest.Count - 1) * Step >= LeastLength)
             {
-                Add(longest, push, half);
+                Add(longest, push, half, land);
             }
         }
 
@@ -105,7 +120,7 @@ internal sealed class OldRanges
             {
                 var own = Seed.From(0).Derive(pin.Name);
                 var points = Way(PlaceAt(pin.LatitudeDegrees, pin.LongitudeDegrees), (pin.HeadingDegrees ?? (360 * own.At(0).ToUnitDouble())) * Math.PI / 180, (own.At(1).ToUnitDouble() - 0.5) * 0.8, pin.Length / radius ?? (1_500 * Km), static _ => true);
-                Add(points, pin.Height / scale ?? 1_200, pin.Width / (2 * radius) ?? (190 * Km));
+                Add(points, pin.Height / scale ?? 1_200, pin.Width / (2 * radius) ?? (190 * Km), static _ => 0);
             }
         }
 
@@ -135,29 +150,34 @@ internal sealed class OldRanges
     }
 
     /// <summary>Raises the ground by them.</summary>
-    public void Raise(BodyGrid grid, float[] height, float[] uplift, GenContext context)
+    /// <returns>Layer <see cref="Core"/>.</returns>
+    public byte[] Raise(BodyGrid grid, float[] height, float[] uplift, GenContext context)
     {
         var parts = Math.Max(1, 256 / grid.Size);
         var reach = 2.0 / grid.Size;
+        var core = new byte[grid.Count];
         context.For(grid.Count, 512, (from, to) =>
         {
             for (var cell = from; cell < to; cell++)
             {
                 var place = grid.Direction(cell);
-                var rise = 0.0;
+                var (rise, hard) = (0.0, 0.0);
                 foreach (var range in _all)
                 {
                     var far = range.Around + reach;
                     if (Square(place - range.Middle) < far * far)
                     {
-                        rise = Math.Max(rise, parts == 1 ? RiseAt(range, place) : MeanOver(range, grid, cell, parts));
+                        var own = parts == 1 ? RiseAt(range, place) : MeanOver(range, grid, cell, parts);
+                        (rise, hard) = (Math.Max(rise, own), Math.Max(hard, Math.Min(1, 1.6 * own / range.Push)));
                     }
                 }
 
                 height[cell] += (float)rise;
                 uplift[cell] += (float)rise;
+                core[cell] = (byte)Math.Round(255 * Hard * hard);
             }
         });
+        return core;
     }
 
     // From the middle both ways, as far as the ground allows, bent like a bow.
@@ -191,7 +211,7 @@ internal sealed class OldRanges
         return points;
     }
 
-    private void Add(List<double3> points, double push, double half)
+    private void Add(List<double3> points, double push, double half, Func<double3, double> land)
     {
         if (points.Count < 2)
         {
@@ -204,7 +224,19 @@ internal sealed class OldRanges
             around = Math.Max(around, Math.Sqrt(Square(point - middle)));
         }
 
-        _all.Add(new Range([.. points], push, half, middle, around + (1.4 * half)));
+        var (lift, mean) = (new double[points.Count], 0.0);
+        for (var k = 0; k < lift.Length; k++)
+        {
+            lift[k] = land(points[k]);
+            mean += lift[k] / lift.Length;
+        }
+
+        for (var k = 0; k < lift.Length; k++)
+        {
+            lift[k] = Math.Clamp(Even * (mean - lift[k]), LeastLift * push, MostLift * push);
+        }
+
+        _all.Add(new Range([.. points], lift, push, half, middle, around + (1.4 * half)));
     }
 
     private double MeanOver(in Range range, BodyGrid grid, int cell, int parts)
@@ -246,17 +278,20 @@ internal sealed class OldRanges
         // It ends in low hills, swells and thins along its way, and lies in long folds.
         var end = Math.Clamp(Math.Min(along, points.Length - 1 - along) * Step / (220 * Km), 0, 1);
         var crest = (end * (2 - end) * 0.85) + 0.15;
-        crest *= Math.Clamp(0.85 + (1.1 * _swell.Sample(place)), 0.45, 1.3);
+        crest *= Math.Clamp(0.92 + (0.9 * _swell.Sample(place)), 0.6, 1.2);
         var across = (side < 0 ? -1 : 1) * Math.Sqrt(nearest);
         var folds = 1 - (0.3 * (0.5 - (0.5 * DetMath.Cos(2 * Math.PI * ((across / Fold) + (0.8 * _bend.Sample(place)))))));
         var shape = (1 - (away * away)) * (1 - (away * away));
-        return range.Push * crest * folds * shape;
+        var before = Math.Min((int)along, points.Length - 2);
+        var push = range.Push + range.Lift[before] + ((along - before) * (range.Lift[before + 1] - range.Lift[before]));
+        return push * crest * folds * shape;
     }
 
     /// <param name="Points">Along the crest, <see cref="Step"/> apart.</param>
+    /// <param name="Lift">Metres more or less than its push at each of them.</param>
     /// <param name="Push">Metres along the crest at most, but where it swells.</param>
     /// <param name="Half">From the crest to the foot, as a chord.</param>
     /// <param name="Middle">Of its way.</param>
     /// <param name="Around">From there to the farthest ground it raises.</param>
-    private readonly record struct Range(double3[] Points, double Push, double Half, double3 Middle, double Around);
+    private readonly record struct Range(double3[] Points, double[] Lift, double Push, double Half, double3 Middle, double Around);
 }

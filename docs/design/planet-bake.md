@@ -56,6 +56,7 @@ Each pass reads a layer's own hashed seed (`hash(seed, layer name)`), so changin
 | --- | --- | --- |
 | Height | 6 × 256² for the whole body (cells about 39 km on an Earth-size body); regions at about 10 km or finer | Metres above the sea |
 | Drainage | As height | Where water goes, the area above, lake ids ([planet-drainage.md](planet-drainage.md#stage-and-layers)) |
+| `young` and `core` | As height, only in bodies with volcanoes or old ranges | Where a volcano still grows, and how hard old ranges' rock is ([body-landforms.md](body-landforms.md#volcanoes)) |
 | Goal and hardness | As height | Where the ground would stand without rivers, and how well rock withstands them ([planet-drainage.md](planet-drainage.md#erosion)) |
 | Plates and uplift | 6 × 256² | The plate of each cell, and what belts raised ([planet-plates.md](planet-plates.md#stages-and-layers)) |
 | Climate | 6 × 256² | Yearly mean of temperature and its yearly wave, rain and runoff (built), then storm statistics ([climate-and-weather.md](climate-and-weather.md)) |
