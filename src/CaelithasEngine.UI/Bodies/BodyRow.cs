@@ -82,13 +82,13 @@ public sealed record BodyRow(string Page, string Label, SliderRange Range, Func<
         },
         Times(Ground, "Shelves", 4, r => r.Tectonics.ShelfWidth, (r, v) => r with { Tectonics = r.Tectonics with { ShelfWidth = v } }, "The shallow sea along the coasts."),
         Times(Ground, "Ragged coasts", 2, r => r.Tectonics.CoastRaggedness, (r, v) => r with { Tectonics = r.Tectonics with { CoastRaggedness = v } }, "0 is smooth coasts."),
-        new(Features, "Volcano chains", new(0, 5, 0.25f), r => r.Landforms.VolcanoChains is 0 ? null : r.Landforms.VolcanoChains, (r, v) => r with { Landforms = r.Landforms with { VolcanoChains = v ?? 0 } })
+        new(Features, "Volcano chains", new(0, 5, 0.25f), r => r.Landforms.VolcanoChains, (r, v) => r with { Landforms = r.Landforms with { VolcanoChains = v } })
         {
-            Own = report => report.Made.Landforms.VolcanoChains, Typical = 0, Format = "{0:0.##} ×", Help = "Rows of islands. Earth has 1, 0 is none.",
+            Own = report => report.Landforms.VolcanoChains, Format = "{0:0.##} ×", Help = "Rows of islands. Earth has 1, 0 is none.",
         },
-        new(Features, "Old mountains", new(0, 5, 0.25f), r => r.Landforms.OldRanges is 0 ? null : r.Landforms.OldRanges, (r, v) => r with { Landforms = r.Landforms with { OldRanges = v ?? 0 } })
+        new(Features, "Old mountains", new(0, 5, 0.25f), r => r.Landforms.OldRanges, (r, v) => r with { Landforms = r.Landforms with { OldRanges = v } })
         {
-            Own = report => report.Made.Landforms.OldRanges, Typical = 0, Format = "{0:0.##} ×", Help = "Worn ranges inland. Earth has 1, 0 is none.",
+            Own = report => report.Landforms.OldRanges, Format = "{0:0.##} ×", Help = "Worn ranges inland. Earth has 1, 0 is none.",
         },
         Times(Features, "Volcano heights", 3, r => r.Landforms.VolcanoHeight, (r, v) => r with { Landforms = r.Landforms with { VolcanoHeight = v } }, "Of volcano chains. 3 is giant volcanoes."),
     ];

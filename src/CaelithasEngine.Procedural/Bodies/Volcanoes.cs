@@ -24,16 +24,24 @@ internal readonly record struct LandformParameters(double Chains, double Height,
     /// <summary>Those of a body; null when it has none, and then it has the ground and the keys it had before there were any.</summary>
     public static LandformParameters? Of(BodyInput body)
     {
+        var asked = AmountsOf(body);
+        var chains = asked.VolcanoHeight == 0 ? 0 : asked.VolcanoChains!.Value;
+        var ranges = asked.OldRanges!.Value;
+        return chains == 0 && ranges == 0 && asked.Pins.Count == 0 ? null
+            : new LandformParameters(chains, asked.VolcanoHeight, asked.Pins, body.Recipe.Radius) { Ranges = ranges };
+    }
+
+    /// <summary>What a body's Recipe asks for, with the amounts it leaves to the body worked out.</summary>
+    public static Landforms AmountsOf(BodyInput body)
+    {
         var asked = body.Recipe.Landforms;
         var chains = asked.VolcanoChains ?? (body.Nature.Mass < LeastMass * Climate.BodyNature.EarthMass ? 0
             : 0.3 + (1.7 * body.Recipe.Seed.Derive("volcano-chains").Derive("amount").ToUnitDouble()));
-        chains = asked.VolcanoHeight == 0 ? 0 : chains;
 
         // Where plates met long ago: without plates nothing did.
         var ranges = asked.OldRanges ?? (body.Recipe.Tectonics.Style == TectonicStyle.None ? 0
             : 0.3 + (1.7 * body.Recipe.Seed.Derive("old-ranges").Derive("amount").ToUnitDouble()));
-        return chains == 0 && ranges == 0 && asked.Pins.Count == 0 ? null
-            : new LandformParameters(chains, asked.VolcanoHeight, asked.Pins, body.Recipe.Radius) { Ranges = ranges };
+        return asked with { VolcanoChains = chains, OldRanges = ranges };
     }
 
     public void Write(ref RecipeWriter writer)

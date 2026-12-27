@@ -197,7 +197,8 @@ public sealed class BodyScreen : IScreen
         _trips.Ask(choice);
     }
 
-    // Mild enough to walk on, and different each time: a Seed alone gives much the same warmth and sea in one place.
+    // Mild enough to walk on, and different each time: a Seed alone gives much the same warmth and sea in one place. With as many
+    // volcanoes and old ranges as it would have.
     private BodyChoice RandomChoice()
     {
         var seed = AnotherSeed();
@@ -207,6 +208,7 @@ public sealed class BodyScreen : IScreen
             OceanShare = _random.Next(4, 19) * 5 / 100.0,
             MeanTemperature = Math.Round(273.15 + (_random.Next(-1, 8) * 5), 2),
             Relief = _random.Next(6, 21) / 10.0,
+            Landforms = Landforms.Natural,
         });
     }
 

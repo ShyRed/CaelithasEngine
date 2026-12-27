@@ -102,6 +102,7 @@ public sealed class BodyReport
     internal BodyReport(in BodyRecipe asked, in BodyRecipe recipe)
     {
         Made = recipe;
+        Landforms = LandformParameters.AmountsOf(new BodyInput(recipe));
         var nature = BodyNature.Of(recipe);
         (Mass, Gravity, Pressure, OceanShare) = (nature.Mass, nature.Gravity * 9.806_65, nature.Pressure, nature.OceanShare);
         Span<double> land = stackalloc double[EnergyBalance.Bands];
@@ -166,6 +167,9 @@ public sealed class BodyReport
 
     /// <summary>What the body is made from: the Recipe asked about, or the nearest one there is.</summary>
     public BodyRecipe Made { get; }
+
+    /// <summary>The body's volcanoes and old ranges, with a number also where the Recipe leaves the amount to the body.</summary>
+    public Landforms Landforms { get; }
 
     /// <summary>The warmest month anywhere, in kelvin, for ground of the mean height. Valleys are warmer, and so is
     /// the sea of a body that is mostly land, as it lies far below that.</summary>
