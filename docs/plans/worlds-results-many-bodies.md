@@ -20,6 +20,21 @@ Worked out from the fields and checked against the heap after a full collection,
 
 **A body somebody is on takes about 41 MB on a server and 47 MB where it is drawn,** with 9 regions [calc], not the 27 MB estimated before.
 
+## 200 real bodies
+
+Of 200 Seeds and 1,500 to 9,460 km radius, one after the other: each made, one place of it asked for until it had exact ground, then left. On the main machine, 12 threads a Bake, budgets as a client has them, drawn ground included.
+
+| | |
+| --- | --- |
+| Time | 5.6 minutes, 3.9 s for the slowest body |
+| Memory counted, at most | 268 MB, the budget of 256 MiB |
+| On the heap once a body was left, at most | 455 MB, with the working memory of 14 threads |
+| In the cache, at most | 535 MB, the share of 512 MiB |
+| Resting at the end | 195 |
+| A body left lately, wanted again | Exact ground after 0.34 s, all from the cache |
+| The first body, gone from the cache | After 2.2 s, all made again, with the same bits |
+| A second launch that adds 60 of them at once | 8.2 s, at most 265 MB counted, 54 rest; **up to 1.8 GB on the heap with garbage,** as 60 maps are read in a row and most let go at once |
+
 ## Which layers a game still needs
 
 After the Bake a ground reads `height`, `goal`, `hardness`, `runoff`, `temperature` with both seasons (once, when it is laid out) and `downstream`, `lake` and `runoff` (rivers). Nothing reads `plate`, `uplift` and `drained` any more, 9 of 43 bytes, and `rain` waits for Biomes. They stay in memory: a game may read any layer of a map, a map that rests frees all of it, and leaving them out would save 9 % of what a body in use takes.
@@ -43,7 +58,7 @@ On a dry moon all layers come to 28 %. Quality 9 gains 1 % over quality 3, quali
 
 | Asked | Result |
 | --- | --- |
-| 200 bodies in turn, then the first again, inside the memory and cache budgets | BIGTOUR A test does it with small bodies and budgets, 16 in every pull request and 200 among the `Slow` ones, and checks both budgets after each |
+| 200 bodies in turn, then the first again, inside the memory and cache budgets | Yes, [measured](#200-real-bodies). A test does it with small bodies and budgets, 16 in every pull request and 200 among the `Slow` ones, and checks both budgets after each |
 | A server with 32 players on 32 bodies, and 100 on one, inside its own | Yes, with 1.5 GiB instead of the 1 GB first assumed: 32 bodies take 1.3 GB [calc], and what somebody stands on is never let go. One body with 100 players takes at most 100 MB [calc], all its 384 regions |
 | An evicted region comes back with the same bits | Yes, from the cache and made again |
 | A landing overtakes twenty guesses | Yes: its first stage is the next to begin, and its later ones go ahead of theirs as soon as they are asked for |
@@ -53,4 +68,5 @@ On a dry moon all layers come to 28 %. Quality 9 gains 1 % over quality 3, quali
 **Known limits**
 
 - A budget is for what nobody wants. Bodies in use may take more.
-- A body that lost its maps shows its first shape until they are back, and can be stood on 0.7 s after it is wanted, from the cache, or after some 4 s without one.
+- A body that lost its maps shows its first shape until they are back, and can be stood on 0.3 to 0.7 s after it is wanted, from the cache, or after 2 to 4 s made again.
+- Many bodies read at once leave garbage far above the budget until the collector runs. A game that adds hundreds in one go may spread that over some seconds.
