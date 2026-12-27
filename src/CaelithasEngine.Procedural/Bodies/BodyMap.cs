@@ -124,6 +124,10 @@ public sealed class BodyMap
         return new BodyMap(Grid, [.. _layers, .. map._layers]);
     }
 
+    /// <summary>The layer of this name, or null where only some bodies have it.</summary>
+    internal BodyLayer<T>? Find<T>(string name)
+        where T : unmanaged => Array.Exists(_layers, layer => layer.Name == name) ? Layer<T>(name) : null;
+
     /// <summary>This map with all layers of the next stage's output; one with the name of an earlier layer takes its
     /// place.</summary>
     internal BodyMap Overlay(BodyMap next)

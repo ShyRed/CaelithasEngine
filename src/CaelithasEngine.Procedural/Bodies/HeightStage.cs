@@ -21,6 +21,9 @@ internal readonly record struct HeightParameters(
     /// relief brings no ground nearer to the sea's level.</summary>
     public double Lift { get; init; }
 
+    /// <summary>The volcanoes asked for; null for none.</summary>
+    public LandformParameters? Landforms { get; init; }
+
     public void Write(ref RecipeWriter writer)
     {
         writer.Write(Seed);
@@ -36,6 +39,8 @@ internal readonly record struct HeightParameters(
         {
             writer.Write(Lift);
         }
+
+        Landforms?.Write(ref writer);
     }
 }
 
@@ -92,6 +97,7 @@ internal sealed class HeightStage : BodyStage<HeightParameters>
             body.Recipe.Seed, PlateParameters.Of(body), body.Nature.OceanShare, tectonics.Strength, tectonics.ShelfWidth, tectonics.CoastRaggedness, ScaleOf(body))
         {
             Lift = LiftOf(body),
+            Landforms = LandformParameters.Of(body),
         };
     }
 
@@ -109,8 +115,16 @@ internal sealed class HeightStage : BodyStage<HeightParameters>
     {
         // No height reaches this, and it must stay below half the radius.
         var tectonics = body.Recipe.Tectonics;
-        var most = tectonics.Style == TectonicStyle.Plates ? 9_000 + (9_000 * tectonics.Strength) : 16_000;
-        return 0.45 * body.Recipe.Radius / most;
+        var hasPlates = tectonics.Style == TectonicStyle.Plates;
+        var most = hasPlates ? 9_000 + (9_000 * tectonics.Strength) : 16_000;
+        if (LandformParameters.Of(body) is not { } landforms)
+        {
+            return 0.45 * body.Recipe.Radius / most;
+        }
+
+        // Those with a height of their own keep it on a body of any scale, so they take their part of the room first.
+        most += (hasPlates ? Volcanoes.Most : Volcanoes.MostAlone) * landforms.Height;
+        return ((0.45 * body.Recipe.Radius) - (1.5 * landforms.MostPinned)) / most;
     }
 
     protected override BodyMap Run(HeightParameters parameters, BodyStageInput input, GenContext context)
@@ -126,9 +140,10 @@ internal sealed class HeightStage : BodyStage<HeightParameters>
                 area[cell] = grid.Area(cell);
             }
         });
+        PlateModel? model = null;
         if (parameters.Plates.Style == TectonicStyle.Plates)
         {
-            FromPlates(parameters, input, areas, height, uplift, context);
+            model = FromPlates(parameters, input, areas, height, uplift, context);
         }
         else
         {
@@ -136,6 +151,36 @@ internal sealed class HeightStage : BodyStage<HeightParameters>
         }
 
         var sea = LevelAbove(height, areas, parameters.OceanShare, Clear, context);
+        byte[]? young = null;
+        if (parameters.Landforms is { } landforms)
+        {
+            // Its share stays as asked, so the sea rises for what they take of it: by a few metres, and by hundreds for the giants of a
+            // body without plates. Islands stand by the sea as it is then, so they are placed twice. Without any land the sea lies over the
+            // highest ground as before, and none rises above that.
+            var isAllSea = parameters.OceanShare >= 1;
+            var volcanoes = new Volcanoes(landforms, parameters.Scale, parameters.Seed);
+            var fields = new PlateModel.Fields(parameters.Plates.Seed, raggedness: 0, 256);
+            var (bare, raised) = (height.AsSpan().ToArray(), uplift.AsSpan().ToArray());
+            var ground = new BodyField(new BodyMap(grid, new BodyLayer<float>(Layer, bare)), Layer, unfinished: false, isForSamples: true);
+            var rounds = isAllSea ? 1 : 2;
+            for (var round = 1; round <= rounds; round++)
+            {
+                bare.CopyTo(height, 0);
+                raised.CopyTo(uplift, 0);
+                volcanoes.Place(
+                    parameters.Seed, model, place => model?.OwnerOf(fields.Edge(place)).Plate ?? 0, ground.Sample, sea,
+                    isAllSea ? -Clear : double.PositiveInfinity);
+                young = volcanoes.Raise(grid, height, uplift, isExact: round == rounds, context);
+                for (var cell = 0; cell < height.Length && isAllSea; cell++)
+                {
+                    var over = (float)Math.Max(0, height[cell] - Math.Max(bare[cell], sea - Clear));
+                    (height[cell], uplift[cell]) = (height[cell] - over, Math.Max(raised[cell], uplift[cell] - over));
+                }
+
+                sea = LevelAbove(height, areas, parameters.OceanShare, Clear, context);
+            }
+        }
+
         context.For(grid.Count, 4096, (from, to) =>
         {
             for (var cell = from; cell < to; cell++)
@@ -144,10 +189,11 @@ internal sealed class HeightStage : BodyStage<HeightParameters>
                 uplift[cell] = (float)(uplift[cell] * parameters.Scale);
             }
         });
-        return new BodyMap(grid, [new BodyLayer<float>(Layer, height), new BodyLayer<float>(Uplift, uplift)]);
+        var map = new BodyMap(grid, [new BodyLayer<float>(Layer, height), new BodyLayer<float>(Uplift, uplift)]);
+        return young is null ? map : map.With(new BodyLayer<byte>(Volcanoes.Young, young));
     }
 
-    private static void FromPlates(HeightParameters parameters, BodyStageInput input, ReadOnlyMemory<long> areas, float[] height, float[] uplift, GenContext context)
+    private static PlateModel FromPlates(HeightParameters parameters, BodyStageInput input, ReadOnlyMemory<long> areas, float[] height, float[] uplift, GenContext context)
     {
         var grid = input.Grid;
         var plates = input.Before.Layer<byte>(PlateStage.Layer);
@@ -213,6 +259,7 @@ internal sealed class HeightStage : BodyStage<HeightParameters>
             }
         });
         Shallow(grid, height, spare, context);
+        return model;
 
         int LargeOf(int plate, double3 place) => plate < model.Large ? plate : model.OwnerOf(fields.Edge(place)).Large;
 

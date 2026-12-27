@@ -163,6 +163,10 @@ internal sealed class PlateModel
     /// <summary>How many of them, the first ones, are large and carry crust.</summary>
     public int Large => _large;
 
+    /// <summary>The axis a plate turns about, as long as it is fast: across a place it moves by the cross product of the two, about 1
+    /// for fast plates.</summary>
+    public double3 SpinOf(int plate) => _spin[plate];
+
     /// <summary>The large plate a plate is or lies on at a place.</summary>
     public int LargeOf(int plate, double3 edge) => plate < _large ? plate : OwnerOf(edge).Large;
 

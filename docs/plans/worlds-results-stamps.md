@@ -1,0 +1,77 @@
+# Worlds results: Stamps
+
+What W3b of the [Worlds phase](worlds.md) built and measured, part by part. The design is in [body-landforms.md](../design/body-landforms.md#volcanoes), the brief in [worlds-sessions-bake.md](worlds-sessions-bake.md#w3b-stamps), the Reference Set in [volcanoes-and-old-ranges.md](../research/volcanoes-and-old-ranges.md).
+
+## First part: volcano chains and pinned volcanoes
+
+The first [building block](../design/body-landforms.md) a body has only when it is asked for: `BodyRecipe.Landforms`, two rows on a new page of `BodyScreen`, and a `volcanoChains` in Preview's body files.
+
+### Bodies without them
+
+**Nothing moved.** Against `main` at 3f0d156b, 400 bodies at 64² and 40 at 256², drawn over the Recipe's range: the same Recipe keys, the same keys of all stages and the same bits in every layer. The pinned hashes stand, and a test holds the key of a Recipe without Landforms.
+
+### Heights
+
+Whole bodies at 256², `Temperate`, Seeds 7, 11 and 47, ground read as a game reads it, before erosion unless said.
+
+| | Without sharpening [trial] | Built |
+| --- | --- | --- |
+| A young summit in deep sea, asked for at 4,000 m | 920 to 1,990 m | As asked, by test within 2% |
+| The highest island of all chains | – | Up to 4.5 km |
+
+**Young volcanoes on land keep their height.** Pinned at 4,000 m over the ground with a width of 220 km, on the wettest and the driest place inland, summits over the sea:
+
+| | Asked for | Coarse map before erosion | After | A region, after its fine erosion |
+| --- | --- | --- | --- | --- |
+| Wet, 1.0 to 1.75 m of runoff a year | 4,141 to 5,206 m | 4,180 to 5,191 | 3,997 to 5,165 | 4,185 to 5,009 |
+| Dry | 4,322 to 4,623 m | 4,264 to 4,409 | 4,164 to 4,238 | 4,127 to 4,507 |
+| Wet, 40 million years old | 4,189 to 4,216 m | 1,601 to 1,909 | 317 to 458 | 384 to 621 |
+
+**A region's fine erosion** needed no change: it reads hardness, and young ground is the hardest. It cuts gullies up to 395 to 672 m deep into the young ones' flanks.
+
+**No ring, no false lakes.** The lowest change anywhere is the sea's rise. Within 330 km of the nine pins no cell of sea was added or lost. Lake cells went from 0 to 5 at one pin and from 31 to 7 at another, both in dry land, and stayed 0 at the other seven.
+
+**The sea rises** by 3 to 6 m with `VolcanoChains` 1 and by some 10 m with 3, as its share stays as asked. So about 1,000 of 393,216 cells of coast go under, about as many as the volcanoes make.
+
+### Corners
+
+80 bodies from the Seed corpus's table, half of them with a relief of 3, among them 10 times all chains at 3 times the height with the highest pin, on the smallest and the largest body, without a sea and with only sea: finite, below half the radius, the sea's share as asked. Two faults were found this way: a pin could be 955 km high, so its summit was colder than nothing and the rain not a number (now 30 km at most), and on a small body that is all sea, volcanoes and sea level drove each other up.
+
+### Cost
+
+| | |
+| --- | --- |
+| `HeightStage` on one thread at 256², 660 ms without volcanoes | 39 to 48 ms more with `VolcanoChains` 1, 81 to 91 with 3, 134 to 137 with 5. A Bake takes some 4 to 5 s |
+| Memory | One byte a cell of the coarse map, 0.4 MB, in bodies that have volcanoes; the memory budget counts it with the map |
+| Level Error of coarse ground | At most 11% more on levels 0 to 2 on one of three bodies, 4% on levels 3 to 5 on another, else the same |
+| `Bounds` of 5,000 Nodes on young volcanoes | 1.7 to 1.8 ms with 5 times the chains and without any |
+
+**Nodes at the same places** on one planet with 80% sea, Seed 7, selected over the whole body before culling, coarse ground (calculated on the CPU; Seed 47 is alike). First 16 places anywhere on land, then 16 on what are young volcanoes with 5 times the chains:
+
+| Height | Low, 720p at 50%, land: 0, 1, 5 times | Low, volcanoes | High, 1080p at 67%, land | High, volcanoes |
+| --- | --- | --- | --- | --- |
+| 2 m | 1,370, 1,370, 1,370 | 1,374, 1,375, 1,392 | 661, 661, 661 | 653, 653, 667 |
+| 300 m | 1,274, 1,274, 1,274 | 1,277, 1,280, 1,293 | 603, 603, 603 | 594, 597, 608 |
+| 5 km | 1,155, 1,155, 1,155 | 1,155, 1,156, 1,164 | 728, 728, 729 | 724, 725, 735 |
+| 50 km | 885, 885, 886 | 888, 889, 890 | 662, 662, 662 | 667, 667, 668 |
+| 400 km | 534, 534, 534 | 527, 527, 527 | 392, 392, 393 | 393, 393, 393 |
+
+The most at any one place is 1,740 instead of 1,569 at Low and 843 instead of 723 at High.
+
+**Frames on the AMD integrated GPU (RDNA 2) at Low,** 1280 × 720, one launch, GPU p50 and p95 in ms; 33.3 is the goal. Each planet lands where its own shores are best, so the places differ and only the ceiling compares:
+
+| Chains | From orbit | On the way down | On the shore |
+| --- | --- | --- | --- |
+| 0, at the start and again at the end | 18.3, 18.5; 18.7, 18.9 | 17.9, 21.5; 18.2, 21.9 | 13.6, 14.0; 13.8, 14.4 |
+| 1 | 20.3, 20.5 | 19.6, 24.6 | 15.1, 15.8 |
+| 5 | 20.5, 20.7 | 19.4, 24.7 | 20.9, 21.2 |
+| 1, on a shore below a volcano | 11.2, 11.4 | 15.9, 18.1 | 12.4, 12.9 |
+| 5, on a shore below a volcano | 12.6, 13.0 | 16.0, 19.9 | 13.6, 13.9 |
+
+**Not measured yet:** the Bake with play's threads.
+
+### Weak spots
+
+- From orbit a young volcano is a rather even shape with a large cap of snow.
+- Seen from the shore a shield is a long, low line, as real ones are. Who expects a steep cone won't find one yet.
+- On a map of the whole body chains look like strings of dots, since the ridge between them lies under water.

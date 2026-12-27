@@ -88,6 +88,9 @@ public readonly record struct BodyRecipe : IRecipe
     /// <summary>The body's plates.</summary>
     public Tectonics Tectonics { get; init; } = new();
 
+    /// <summary>The body's volcanoes: none unless asked for.</summary>
+    public Landforms Landforms { get; init; } = new();
+
     /// <inheritdoc/>
     public void Write(ref RecipeWriter writer)
     {
@@ -111,6 +114,8 @@ public readonly record struct BodyRecipe : IRecipe
         {
             writer.Write(SmallestRiver);
         }
+
+        Landforms.Write(ref writer);
     }
 
     /// <summary>A world like Earth: 15 °C and 70% sea.</summary>
@@ -164,6 +169,7 @@ public readonly record struct BodyRecipe : IRecipe
             RainFactor = Within(name, nameof(RainFactor), RainFactor, 0, 3),
             SmallestRiver = Within(name, nameof(SmallestRiver), SmallestRiver, 1, 100_000),
             Tectonics = Tectonics.Nearest(name),
+            Landforms = Landforms.Nearest(name, Within(name, nameof(Radius), Radius, MinRadius, MaxRadius)),
         };
         if (made.Relief == 0 && BodyNature.Of(made).OceanShare is > 0 and < 1 and var share)
         {

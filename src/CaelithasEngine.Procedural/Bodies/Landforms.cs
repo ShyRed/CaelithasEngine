@@ -1,0 +1,247 @@
+using System.Collections;
+using System.Runtime.CompilerServices;
+using CaelithasEngine.Core.Generation;
+
+namespace CaelithasEngine.Procedural.Bodies;
+
+/// <summary>Which named features a body has beyond what its plates and rivers make: how much of each kind, and single ones by
+/// hand. None unless asked for.</summary>
+/// <remarks>
+/// <para>
+/// An amount is 0 for none, which is the default, a number for so many times what Earth has, or null for as much as the body
+/// would have by itself. More of a kind only adds: those there were before stay where they are.
+/// </para>
+/// <para>
+/// They stand in the ground before rain and rivers are worked out, so valleys, rain shadows and shores follow them. Lengths grow
+/// and shrink with the body, as <see cref="Tectonics"/>' do.
+/// </para>
+/// </remarks>
+/// <example>
+/// <code>
+/// var fire = new BodyRecipe { Seed = 12, Landforms = new Landforms { VolcanoChains = 3 } };
+/// var natural = new BodyRecipe { Seed = 12, Landforms = Landforms.Natural };
+/// var smoky = new BodyRecipe
+/// {
+///     Seed = 12,
+///     Landforms = new Landforms { Pins = [new LandformPin("Old Smoky", LandformKind.Volcano, 12, -40) { Height = 5_000 }] },
+/// };
+/// </code>
+/// </example>
+public readonly record struct Landforms : IRecipe
+{
+    /// <summary>The most of a kind, in times Earth's.</summary>
+    public const double MostAmount = 10;
+
+    private readonly LandformPins? _pins;
+
+    /// <summary>Creates none of any kind; change it with <c>with</c>.</summary>
+    public Landforms()
+    {
+    }
+
+    /// <summary>As much of every kind as the body would have by itself, from its Seed and mass.</summary>
+    public static Landforms Natural { get; } = new() { VolcanoChains = null };
+
+    /// <summary>How many hotspots under the crust build volcanoes, 0 to <see cref="MostAmount"/> times Earth's. A plate that
+    /// moves over one carries each volcano away, so they stand in a row: the youngest is the highest, older ones sink until the
+    /// sea covers them. Without plates there is one large volcano over each.</summary>
+    public double? VolcanoChains { get; init; } = 0;
+
+    /// <summary>How high volcanoes are, 0 to 3 times the usual. Pinned ones with a height of their own keep that.</summary>
+    public double VolcanoHeight { get; init; } = 1;
+
+    /// <summary>Single ones placed by hand, besides those there are, up to <see cref="LandformPins.Most"/>. Another Seed leaves
+    /// them where they are.</summary>
+    public LandformPins Pins
+    {
+        get => _pins ?? LandformPins.None;
+
+        // No pins are written in one way only, as two Recipes are compared by their fields.
+        init => _pins = value is { Count: > 0 } ? value : null;
+    }
+
+    /// <summary>Whether none was asked for.</summary>
+    internal bool IsNone => VolcanoChains is 0 && Pins.Count == 0;
+
+    /// <inheritdoc/>
+    public void Write(ref RecipeWriter writer)
+    {
+        // Only what is asked for, each under its name: so a kind that joins later moves no body made before.
+        if (VolcanoChains is not 0)
+        {
+            writer.Write("volcano-chains");
+            writer.Write(VolcanoChains);
+        }
+
+        if (VolcanoHeight != 1)
+        {
+            writer.Write("volcano-height");
+            writer.Write(VolcanoHeight);
+        }
+
+        foreach (var pin in Pins)
+        {
+            writer.Write("pin");
+            pin.Write(ref writer);
+        }
+    }
+
+    internal Landforms Nearest(string name, double radius) => this with
+    {
+        VolcanoChains = BodyRecipe.Within(name, nameof(VolcanoChains), VolcanoChains, 0, MostAmount),
+        VolcanoHeight = BodyRecipe.Within(name, nameof(VolcanoHeight), VolcanoHeight, 0, 3),
+        Pins = Pins.Nearest(name, radius),
+    };
+}
+
+/// <summary>What a <see cref="LandformPin"/> places.</summary>
+public enum LandformKind
+{
+    /// <summary>One volcano.</summary>
+    Volcano,
+
+    /// <summary>A hotspot with all the volcanoes it built.</summary>
+    VolcanoChain,
+}
+
+/// <summary>A Landform placed by hand. What it leaves open is as usual for its kind.</summary>
+/// <param name="Name">What the game calls it. Small differences between volcanoes of a chain come from it.</param>
+/// <param name="Kind">What it is.</param>
+/// <param name="LatitudeDegrees">−90 (south) to 90 (north).</param>
+/// <param name="LongitudeDegrees">East of the body's own zero.</param>
+public readonly record struct LandformPin(string Name, LandformKind Kind, double LatitudeDegrees, double LongitudeDegrees) : IRecipe
+{
+    // As shares of the radius. The coarse map can't hold a narrower one: at three of its cells little more than half is left.
+    private const double LeastWidth = 120.0 / 6_371;
+    private const double MostWidth = 0.5;
+    private const double MostShare = 0.15;
+
+    // Olympus Mons, the highest known, has some 22 to 26 km. The Climate's air gets colder with height without an end.
+    private const double MostHeight = 30_000;
+
+    /// <summary>How far its highest summit stood over the sea, or over the ground around it where that is higher, when it was young, in
+    /// metres, up to 30 km and to 15% of the radius. With its <see cref="Age"/> it sinks and rivers wear it down.</summary>
+    public double? Height { get; init; }
+
+    /// <summary>From foot to foot of a volcano, in metres: 2% to half of the radius.</summary>
+    public double? Width { get; init; }
+
+    /// <summary>A single volcano's age in millions of years, 0 to 200. Up to 1 it has its full height. From 4 on rivers cut it like any
+    /// other mountain, and on wet land they leave little of it after 40.</summary>
+    public double Age { get; init; }
+
+    /// <summary>How long a chain is, in metres, up to the radius. Null for what the plate's speed gives.</summary>
+    public double? Length { get; init; }
+
+    /// <summary>Where the older volcanoes of a chain lie, in degrees from north over east. Null for the way the plate
+    /// moves.</summary>
+    public double? HeadingDegrees { get; init; }
+
+    /// <inheritdoc/>
+    public void Write(ref RecipeWriter writer)
+    {
+        writer.Write(Name);
+        writer.Write((int)Kind);
+        writer.Write(LatitudeDegrees);
+        writer.Write(LongitudeDegrees);
+        writer.Write(Height);
+        writer.Write(Width);
+        writer.Write(Age);
+        writer.Write(Length);
+        writer.Write(HeadingDegrees);
+    }
+
+    internal LandformPin Nearest(string name, double radius)
+    {
+        if (string.IsNullOrWhiteSpace(Name))
+        {
+            throw new ArgumentOutOfRangeException(name, Name, "A pinned Landform needs a name.");
+        }
+
+        if (Kind is not (LandformKind.Volcano or LandformKind.VolcanoChain))
+        {
+            throw new ArgumentOutOfRangeException(name, Kind, $"The pinned Landform '{Name}' is of no kind there is: expected Volcano or VolcanoChain.");
+        }
+
+        return this with
+        {
+            LatitudeDegrees = BodyRecipe.Within(name, nameof(LatitudeDegrees), LatitudeDegrees, -90, 90),
+            LongitudeDegrees = BodyRecipe.Within(name, nameof(LongitudeDegrees), LongitudeDegrees, -360, 360),
+            Height = BodyRecipe.Within(name, nameof(Height), Height, 0, Math.Min(MostHeight, MostShare * radius)),
+            Width = BodyRecipe.Within(name, nameof(Width), Width, LeastWidth * radius, MostWidth * radius),
+            Age = BodyRecipe.Within(name, nameof(Age), Age, 0, 200),
+            Length = BodyRecipe.Within(name, nameof(Length), Length, 0, radius),
+            HeadingDegrees = BodyRecipe.Within(name, nameof(HeadingDegrees), HeadingDegrees, -360, 360),
+        };
+    }
+}
+
+/// <summary>The pinned Landforms of a body, equal to others that hold the same ones in the same order.</summary>
+[CollectionBuilder(typeof(LandformPins), nameof(Of))]
+public sealed class LandformPins : IReadOnlyList<LandformPin>, IEquatable<LandformPins>
+{
+    /// <summary>The most a body takes.</summary>
+    public const int Most = 64;
+
+    private readonly LandformPin[] _pins;
+
+    private LandformPins(LandformPin[] pins) => _pins = pins;
+
+    /// <summary>No pins.</summary>
+    public static LandformPins None { get; } = new([]);
+
+    /// <inheritdoc/>
+    public int Count => _pins.Length;
+
+    /// <inheritdoc/>
+    public LandformPin this[int index] => _pins[index];
+
+    /// <summary>These ones; <c>[one, two]</c> does the same.</summary>
+    /// <exception cref="ArgumentException">There are more than <see cref="Most"/>, or two share a name.</exception>
+    public static LandformPins Of(ReadOnlySpan<LandformPin> pins)
+    {
+        if (pins.Length > Most)
+        {
+            throw new ArgumentException($"A body takes {Most} pinned Landforms, not {pins.Length}.", nameof(pins));
+        }
+
+        for (var k = 1; k < pins.Length; k++)
+        {
+            foreach (ref readonly var other in pins[..k])
+            {
+                if (other.Name == pins[k].Name)
+                {
+                    throw new ArgumentException($"Two pinned Landforms are called '{other.Name}': give each a name of its own.", nameof(pins));
+                }
+            }
+        }
+
+        return pins.IsEmpty ? None : new LandformPins(pins.ToArray());
+    }
+
+    /// <inheritdoc/>
+    public bool Equals(LandformPins? other) => other is not null && _pins.AsSpan().SequenceEqual(other._pins);
+
+    /// <inheritdoc/>
+    public override bool Equals(object? obj) => Equals(obj as LandformPins);
+
+    /// <inheritdoc/>
+    public override int GetHashCode()
+    {
+        var hash = default(HashCode);
+        foreach (var pin in _pins)
+        {
+            hash.Add(pin);
+        }
+
+        return hash.ToHashCode();
+    }
+
+    /// <inheritdoc/>
+    public IEnumerator<LandformPin> GetEnumerator() => ((IEnumerable<LandformPin>)_pins).GetEnumerator();
+
+    IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+
+    internal LandformPins Nearest(string name, double radius) =>
+        _pins.Length == 0 ? this : new LandformPins(Array.ConvertAll(_pins, pin => pin.Nearest(name, radius)));
+}
