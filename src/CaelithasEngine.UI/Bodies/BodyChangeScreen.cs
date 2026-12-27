@@ -13,6 +13,8 @@ internal sealed class BodyChangeScreen : IScreen
     // As many as fit a window 720 px high with everything else on the Screen.
     private const int PageRows = 6;
 
+    public const string StartPage = "Start";
+
     private const string Changed = ", changed";
 
     private readonly BodyScreen _planets;
@@ -43,7 +45,7 @@ internal sealed class BodyChangeScreen : IScreen
             _starts[i] = planets.Starts[i].Name;
         }
 
-        var pages = new List<string> { "Start" };
+        var pages = new List<string> { StartPage };
         foreach (var row in _rows)
         {
             if (!pages.Contains(row.Page))
@@ -107,13 +109,22 @@ internal sealed class BodyChangeScreen : IScreen
         }
 
         ui.Tooltip("Sets every value to those of another planet.");
-        var seed = (float)_recipe.Seed.Value;
-        if (ui.Slider("Seed", ref seed, 1, Math.Max(MostSeed, seed), 1))
+        if (_recipe.Seed.Value <= MostSeed)
         {
-            _recipe = _recipe with { Seed = Seed.From((ulong)seed) };
+            var seed = (float)_recipe.Seed.Value;
+            if (ui.Slider("Seed", ref seed, 1, MostSeed, 1))
+            {
+                _recipe = _recipe with { Seed = Seed.From((ulong)seed) };
+            }
+
+            ui.Tooltip("Picks all that isn't set. The same Seed gives the same planet.");
+        }
+        else
+        {
+            // One from code: a slider can't show it.
+            ui.Text("Its Seed is beyond the 999 there are here.");
         }
 
-        ui.Tooltip("Picks all that isn't set. The same Seed gives the same planet.");
         if (ui.Button("Another Seed"))
         {
             _recipe = _recipe with { Seed = Seed.From(_planets.AnotherSeed()) };
@@ -121,10 +132,20 @@ internal sealed class BodyChangeScreen : IScreen
 
         if (ui.Button("Everything as it comes"))
         {
-            Load(new BodyRecipe { Seed = _recipe.Seed });
+            var open = _recipe;
+            foreach (var row in _rows)
+            {
+                open = row.Put(open, new OpenValue(row.Middle));
+            }
+
+            Load(open);
         }
 
-        ui.Tooltip("Lets go of every value: light, size and Seed decide.");
+        ui.Tooltip("Lets go of every value: light and Seed decide.");
+        if (ui.Button("Undo all changes"))
+        {
+            Load(_from.Recipe);
+        }
     }
 
     private void DrawPage(Ui ui, string page)
@@ -152,7 +173,7 @@ internal sealed class BodyChangeScreen : IScreen
         _recipe = recipe;
         for (var i = 0; i < _rows.Count; i++)
         {
-            _values[i] = new OpenValue((float)(_rows[i].Typical ?? (_rows[i].Range.Min + _rows[i].Range.Max) / 2)) { Set = (float?)_rows[i].Get(recipe) };
+            _values[i] = new OpenValue(_rows[i].Middle) { Set = (float?)_rows[i].Get(recipe) };
             Say(i);
         }
     }
@@ -162,15 +183,15 @@ internal sealed class BodyChangeScreen : IScreen
     {
         var row = _rows[i];
         var own = _words is { } words ? row.Own(words.Report) : null;
-        if (own is { } known && !_values[i].IsSet)
+        if (!_values[i].IsSet)
         {
-            _values[i] = _values[i] with { Own = (float)known };
+            _values[i] = _values[i] with { Own = own is { } known ? (float)known : row.Middle };
         }
 
         var value = _values[i];
         _texts[i] = row.TextOf(value, own.HasValue);
         _helps[i] = value.IsSet ? $"{row.Help} Confirm lets go of it."
-            : value.Last is { } last ? string.Create(CultureInfo.InvariantCulture, $"{row.Help} Confirm brings {row.Shown(last)} back.")
+            : value.Last is { } last ? string.Create(CultureInfo.InvariantCulture, $"{row.Help} Confirm brings {row.Shown(Math.Clamp(last, row.Range.Min, row.Range.Max))} back.")
             : row.Help;
     }
 }

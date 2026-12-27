@@ -31,6 +31,12 @@ public readonly record struct BodyTrip(BodyTripState State, int StepsDone = 0, i
 /// <summary>What the <see cref="BodyScreen"/> asks of a game: to make planets, and to take the player there and home.</summary>
 /// <remarks>All members are called on the main thread while the Screen is drawn. None may throw on a player's choice: what
 /// can't be done is <see cref="BodyTripState.Failed"/>.</remarks>
+/// <example>
+/// <code>
+/// public void Ask(BodyChoice choice) => _body ??= game.Bodies.Add(choice.Recipe, _place);
+/// public BodyTrip TripTo(BodyChoice choice) => _body?.Bake is { } bake ? new(BodyTripState.Making, bake.StagesDone, bake.Stages) : default;
+/// </code>
+/// </example>
 public interface IBodyTrips
 {
     /// <summary>Whether the player can travel. If not, the Screen only makes planets and has no buttons to go.</summary>

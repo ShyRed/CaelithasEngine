@@ -86,6 +86,14 @@ public sealed class BodyScreen : IScreen
             throw new ArgumentException("A BodyScreen needs a planet to start from: give it an example or keep the starting points.", nameof(options));
         }
 
+        foreach (var row in _options.Rows)
+        {
+            if (row.Page == BodyChangeScreen.StartPage)
+            {
+                throw new ArgumentException($"The row '{row.Label}' can't be on the page '{row.Page}', which is the Screen's own: name another.", nameof(options));
+            }
+        }
+
         _choices = [.. _starts];
         foreach (var choice in _choices)
         {
@@ -160,8 +168,16 @@ public sealed class BodyScreen : IScreen
     internal ulong AnotherSeed() => (ulong)_random.Next(1, (int)BodyChangeScreen.MostSeed + 1);
 
     // What the player made: the first of the list from now on, picked and asked for.
+    // One that is in the list already, unchanged, is only picked.
     internal void Take(BodyChoice choice, int start)
     {
+        if (_choices.IndexOf(choice) is var there and >= 0)
+        {
+            _selected = there;
+            _trips.Ask(choice);
+            return;
+        }
+
         if (!_hasOwn)
         {
             _hasOwn = true;
@@ -183,7 +199,7 @@ public sealed class BodyScreen : IScreen
         {
             Seed = Seed.From(seed),
             OceanShare = _random.Next(4, 19) * 5 / 100.0,
-            MeanTemperature = 273.15 + (_random.Next(-6, 10) * 5),
+            MeanTemperature = Math.Round(273.15 + (_random.Next(-1, 8) * 5), 2),
             Relief = _random.Next(6, 21) / 10.0,
         });
     }
@@ -227,6 +243,7 @@ public sealed class BodyScreen : IScreen
             _said = (Selected, trip, about);
             var state = trip.State switch
             {
+                BodyTripState.Making when trip.Steps == 0 => "Being made.",
                 BodyTripState.Making => string.Create(CultureInfo.InvariantCulture, $"Being made: step {Math.Min(trip.StepsDone + 1, trip.Steps)} of {trip.Steps}."),
                 BodyTripState.Ready => "Ready.",
                 BodyTripState.Leaving => $"You leave for {Selected.Name} as soon as it is ready.",

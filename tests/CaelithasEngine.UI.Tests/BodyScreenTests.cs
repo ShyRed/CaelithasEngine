@@ -1,5 +1,6 @@
 using Brutal.Numerics;
 using CaelithasEngine.Core.Actions;
+using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Procedural.Bodies;
 using CaelithasEngine.Procedural.Climate;
 using CaelithasEngine.UI.Bodies;
@@ -112,6 +113,29 @@ public sealed class BodyScreenTests : IDisposable
         }
     }
 
+    // Up from the first planet to the last button and on through all of them, into the list's last row in view: also in a window so
+    // low that the list isn't on the screen then, and never to a planet the list has scrolled past.
+    [Theory]
+    [InlineData(720)]
+    [InlineData(480)]
+    [InlineData(200)]
+    public void Up_goes_through_the_buttons_and_into_the_list_where_it_is_in_view(int height)
+    {
+        _host.Platform.Resize(_host.Window, new int2(1280, height));
+        _host.Tap(PadButton.DPadDown);
+        Show();
+        foreach (var next in (string[])["Back", "Random planet", "Change this planet", "Go there"])
+        {
+            _host.Tap(PadButton.DPadUp);
+            _host.RunFrame();
+            Assert.Equal(next, _host.Ui.FocusedText.ToString());
+        }
+
+        _host.Tap(PadButton.DPadUp);
+        _host.RunFrame();
+        Assert.Equal(BodyChoice.StartingPoints[2].Name, _host.Ui.FocusedText.ToString());
+    }
+
     // Later slices add rows: on a page of their own or on one there is. Nothing outside the area moves, and all of it is on the
     // smallest window, with a pad's larger text too.
     [Fact]
@@ -171,15 +195,29 @@ public sealed class BodyScreenTests : IDisposable
             }
         }
 
-        var heights = Assert.Single(BodyRow.All, row => row.Label == "Heights");
+        // To the last bit as somebody writes it, for the units that need sums, and for a step that a float can't hold.
+        var (heights, warmth, sea) = (Row("Heights"), Row("Mean temperature"), Row("Sea"));
         Assert.Equal(Desert.Recipe, heights.Put(Desert.Recipe with { Relief = 1 }, new OpenValue(1) { Set = 0.1f * 18 }));
+        for (var celsius = -120; celsius <= 115; celsius++)
+        {
+            Assert.Equal((double)(celsius + 273.15m), warmth.Put(plain, new OpenValue(0) { Set = celsius }).MeanTemperature);
+        }
+
+        for (var percent = 0; percent <= 100; percent++)
+        {
+            Assert.Equal((double)(percent / 100m), sea.Put(plain, new OpenValue(0) { Set = percent }).OceanShare);
+        }
+
+        Assert.Equal(BodyRecipe.Frozen, warmth.Put(BodyRecipe.Frozen, new OpenValue(0) { Set = (float)warmth.Get(BodyRecipe.Frozen)! }));
+
+        static BodyRow Row(string label) => Assert.Single(BodyRow.All, row => row.Label == label);
     }
 
     // What is unusual is said, and why; a planet as it comes has nothing.
     [Theory]
     [InlineData(288.0, 0.7, 1.0, null, 1.0, "Mild, 15 °C on average, 70 % sea.", "Nothing unusual.")]
     [InlineData(330.0, 0.0, 1.0, null, 1.0, "Dry, 57 °C on average, no sea.", "Unusual, but made so: warmer than its star's light would make it.")]
-    [InlineData(213.0, 0.7, 1.0, null, 0.0, "Frozen", "Unusual, but made so: colder than its star's light would make it. 1 more.")]
+    [InlineData(213.0, 0.7, 1.0, null, 0.0, "Frozen", "Not as asked: a smooth ball is all land or all sea. 1 more.")]
     [InlineData(null, 0.0, 0.0, 1.0, 1.0, "Bare rock without air", "rain without air")]
     public void What_is_unusual_is_said_in_words(double? mean, double sea, double pressure, double? rain, double relief, string kind, string unusual)
     {
@@ -187,6 +225,59 @@ public sealed class BodyScreenTests : IDisposable
 
         Assert.StartsWith(kind, words.Kind, StringComparison.Ordinal);
         Assert.Contains(unusual, words.Unusual, StringComparison.Ordinal);
+    }
+
+    // Made and nothing changed, a planet is only picked; with all let go of, only the Seed and what has no row stay; and undone, it is
+    // what it was.
+    [Fact]
+    public void What_was_not_changed_stays_as_it_is()
+    {
+        var planets = Show();
+        Change("Make this planet");
+        Assert.Equal((Desert, Desert), (_trips.Asked, planets.Selected));
+        Change("Everything as it comes", "Undo all changes", "Make this planet");
+        Assert.Equal(Desert, planets.Selected);
+        Change("Everything as it comes", "Make this planet");
+        Assert.Equal(new BodyRecipe { Seed = 5 }, planets.Selected.Recipe);
+
+        void Change(params string[] buttons)
+        {
+            var at = Find("High Desert");
+            _host.Click((at.Min + at.Max) / 2f);
+            foreach (var button in (string[])["Change this planet", .. buttons])
+            {
+                var control = Find(button);
+                _host.Click((control.Min + control.Max) / 2f);
+            }
+        }
+    }
+
+    // A game without travel: one planet at a time in one place. One that can't be made leaves the last there, says so, and can be
+    // asked for again.
+    [Fact]
+    public void Without_travel_one_planet_takes_the_place_of_the_last()
+    {
+        using var pool = new GenerationPool();
+        using var bodies = new BodyList(pool);
+        var trips = new ListedBody(bodies, place: null);
+        trips.Ask(Islands);
+        Until(() => bodies[0].Bake!.Shape is not null);
+        trips.Ask(Desert);
+        Assert.Equal(BodyTripState.Making, trips.TripTo(Desert).State);
+        bodies[0].Replacement!.Bake!.Cancel();
+        bodies.Integrate();
+        Assert.Equal((BodyTripState.Failed, BodyTripState.None, 1), (trips.TripTo(Desert).State, trips.TripTo(Islands).State, bodies.Count));
+        trips.Ask(Desert);
+        Until(() => Assert.Single(bodies).Recipe == Desert.Recipe);
+        Assert.Equal(BodyTripState.Making, trips.TripTo(Desert).State);
+
+        void Until(Func<bool> condition) => Eventually.Until(
+            () =>
+            {
+                bodies.Integrate();
+                return condition();
+            },
+            "the planet's shape");
     }
 
     // A menu Frame allocates nothing, also while a planet is made.

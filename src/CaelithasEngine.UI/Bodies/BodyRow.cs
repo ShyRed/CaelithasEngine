@@ -7,11 +7,18 @@ namespace CaelithasEngine.UI.Bodies;
 /// <summary>One value of a <see cref="BodyRecipe"/> as a row of the <see cref="BodyScreen"/>.</summary>
 /// <remarks>The Screen shows whatever rows it is given, on a page for each <see cref="Page"/>, in an area that scrolls. So a new
 /// kind of Landform is one more row in <see cref="All"/> and nothing else.</remarks>
-/// <param name="Page">The page it is on; rows of one page follow each other.</param>
+/// <param name="Page">The page it is on, any but <c>Start</c>, which is the Screen's own.</param>
 /// <param name="Label">What the player reads.</param>
 /// <param name="Range">How far it goes in the player's unit, and by which steps.</param>
 /// <param name="Get">Its value in the player's unit; null where the Recipe leaves it open.</param>
 /// <param name="Set">The Recipe with this value, or with it left open for null. Its value is rounded to three decimals.</param>
+/// <example>
+/// <code>
+/// // A game's own row, after the engine's:
+/// var belts = new BodyRow("Ground", "Belts", new SliderRange(0, 3, 0.1f), r => r.Tectonics.Strength, (r, v) => r with { Tectonics = r.Tectonics with { Strength = v ?? 1 } });
+/// var options = new BodyScreenOptions { Rows = [.. BodyRow.All, belts] };
+/// </code>
+/// </example>
 public sealed record BodyRow(string Page, string Label, SliderRange Range, Func<BodyRecipe, double?> Get, Func<BodyRecipe, double?, BodyRecipe> Set)
 {
     private const string Water = "Water and air";
@@ -36,7 +43,7 @@ public sealed record BodyRow(string Page, string Label, SliderRange Range, Func<
         {
             Own = report => report.OceanShare * 100, Format = "{0:0} %", Help = "How much of it lies under the sea.",
         },
-        new(Water, "Mean temperature", new(-120, 115, 5), r => r.MeanTemperature - Freezing, (r, v) => r with { MeanTemperature = v + Freezing })
+        new(Water, "Mean temperature", new(-120, 115, 5), r => r.MeanTemperature - Freezing, (r, v) => r with { MeanTemperature = v is { } celsius ? Math.Round(celsius + Freezing, 2) : null })
         {
             Own = report => report.MeanTemperature - Freezing, Format = "{0:0} °C", Help = "Of the ground, over the whole year.",
         },
@@ -78,6 +85,9 @@ public sealed record BodyRow(string Page, string Label, SliderRange Range, Func<
 
     private const double Freezing = 273.15;
     private const double EarthRadius = 6_371_000;
+
+    // Where the slider stands while nobody knows better.
+    internal float Middle => (float)(Typical ?? (Range.Min + Range.Max) / 2);
 
     // What stands beside the slider.
     internal string TextOf(in OpenValue value, bool isKnown) =>

@@ -6,7 +6,10 @@ namespace CaelithasEngine.UI.Bodies;
 internal sealed class ListedBody(BodyList bodies, BodyPlace? place) : IBodyTrips
 {
     private BodyChoice? _choice;
+
+    // The one in the list, and the one that is to take its place once it has a shape. The list drops that if it fails before.
     private Body? _body;
+    private Body? _next;
 
     public bool CanTravel => false;
 
@@ -14,26 +17,47 @@ internal sealed class ListedBody(BodyList bodies, BodyPlace? place) : IBodyTrips
 
     public void Ask(BodyChoice choice)
     {
-        if (choice == _choice && _body is { IsRemoved: false })
+        if (TripTo(choice).State is not (BodyTripState.None or BodyTripState.Failed))
         {
             return;
         }
 
-        _body = _body is { IsRemoved: false } ? bodies.Replace(_body, choice.Recipe) : bodies.Add(choice.Recipe, place);
+        if (_body is { IsRemoved: false })
+        {
+            _next = bodies.Replace(_body, choice.Recipe);
+        }
+        else
+        {
+            (_body, _next) = (bodies.Add(choice.Recipe, place), null);
+        }
+
         _choice = choice;
     }
 
-    public BodyTrip TripTo(BodyChoice choice) => choice != _choice || _body?.Bake is not { } bake
-        ? default
-        : new BodyTrip(
-            bake.State switch
-            {
-                BodyBakeState.Baking => BodyTripState.Making,
-                BodyBakeState.Done => BodyTripState.Ready,
-                _ => BodyTripState.Failed,
-            },
-            bake.StagesDone,
-            bake.Stages);
+    public BodyTrip TripTo(BodyChoice choice)
+    {
+        if (_next is not null && _body is { IsRemoved: true })
+        {
+            (_body, _next) = (_next, null);
+        }
+
+        if (choice != _choice || _body is null)
+        {
+            return default;
+        }
+
+        return (_next ?? _body).Bake is not { } bake
+            ? new BodyTrip(_next is null ? BodyTripState.None : BodyTripState.Failed)
+            : new BodyTrip(
+                bake.State switch
+                {
+                    BodyBakeState.Baking => BodyTripState.Making,
+                    BodyBakeState.Done => BodyTripState.Ready,
+                    _ => BodyTripState.Failed,
+                },
+                bake.StagesDone,
+                bake.Stages);
+    }
 
     public void Go(BodyChoice choice) => throw new NotSupportedException("This game has no travel: give BodyScreen an IBodyTrips.");
 

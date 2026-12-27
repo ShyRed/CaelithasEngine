@@ -29,4 +29,4 @@ Edit other Recipes, compare before and after, draw maps, paint masks, place sing
 
 ## Tests
 
-`BodyScreenTests`, headless on the kit: the whole way by pad, keys and mouse, ending with the Recipe a developer would write; a row more moves nothing, and all fits 1280 × 720 with a pad's text; every row sets its value within the range the engine takes and lets go of it; the words for each kind of check; zero bytes a Frame at rest.
+`BodyScreenTests`, headless on the kit: the whole way by pad, keys and mouse, ending with the Recipe a developer would write; a row more moves nothing, and all fits 1280 × 720 with a pad's text; the focus stays in view in lower windows; every row sets its value within the range the engine takes, to the bit, and lets go of it; what wasn't changed stays; a game without travel; the words for each kind of check; zero bytes a Frame at rest.
