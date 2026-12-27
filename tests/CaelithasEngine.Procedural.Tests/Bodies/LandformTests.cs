@@ -41,8 +41,8 @@ public sealed class LandformTests
     [Theory]
     [InlineData(LandformKind.VolcanoChain, 64, "82e94edb0bc885b5c229f857bdfb40e1")]
     [InlineData(LandformKind.VolcanoChain, 256, "ce011bcecb21cd36d2230550e1b2da6f", Traits = ["Category", "Slow"])]
-    [InlineData(LandformKind.OldRange, 64, "6f22ee83e9fb41997797dd935c288589")]
-    [InlineData(LandformKind.OldRange, 256, "8415e3cb23bf69b5792257290de4f1d5", Traits = ["Category", "Slow"])]
+    [InlineData(LandformKind.OldRange, 64, "51bf6453e9a5bf38f6a1cebd5f1917b8")]
+    [InlineData(LandformKind.OldRange, 256, "b85fdd8890a2efb40c663e8f84b51f2d", Traits = ["Category", "Slow"])]
     public void Ground_WithLandforms_IsPinnedByAGoldenHash(LandformKind kind, int size, string expected)
     {
         var recipe = kind == LandformKind.OldRange ? new BodyRecipe

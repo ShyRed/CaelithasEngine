@@ -100,6 +100,11 @@ internal sealed class ErosionStage : BodyStage<ErosionParameters>
             Harden(hardness, young.Memory, context);
         }
 
+        if (input.Before.Find<byte>(OldRanges.Core) is { } core)
+        {
+            Harden(hardness, core.Memory, context);
+        }
+
         var (height, temperature) = (new float[grid.Count], new float[grid.Count]);
         before.CopyTo(height);
         var datum = Datum(grid, before.Span, input.Before.Layer<float>(HeightStage.Uplift).Values);
@@ -156,12 +161,12 @@ internal sealed class ErosionStage : BodyStage<ErosionParameters>
         return hardness;
     }
 
-    // Finer erosion reads hardness alone, so a volcano that still grows is as hard as any rock there.
-    private static void Harden(byte[] hardness, ReadOnlyMemory<byte> young, GenContext context) => context.For(hardness.Length, 4096, (from, to) =>
+    // Towards the hardest there is. Finer erosion reads hardness alone, so a volcano that still grows is as hard as any rock.
+    private static void Harden(byte[] hardness, ReadOnlyMemory<byte> much, GenContext context) => context.For(hardness.Length, 4096, (from, to) =>
     {
         for (var cell = from; cell < to; cell++)
         {
-            hardness[cell] = (byte)(hardness[cell] + ((255 - hardness[cell]) * young.Span[cell] / 255));
+            hardness[cell] = (byte)(hardness[cell] + ((255 - hardness[cell]) * much.Span[cell] / 255));
         }
     });
 

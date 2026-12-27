@@ -52,8 +52,8 @@ public enum BodyConstraint : byte
     /// (<see cref="BodyRecipe.Relief"/> 0) there is only all or nothing.</summary>
     Shore,
 
-    /// <summary>Every pinned volcano can have the <see cref="LandformPin.Height"/> asked for: on a body without land none stands above
-    /// the sea, and on a smooth ball there is none.</summary>
+    /// <summary>Every pinned volcano and range can have the <see cref="LandformPin.Height"/> asked for: on a body without land none stands
+    /// above the sea, and on a smooth ball there is none.</summary>
     Landforms,
 }
 

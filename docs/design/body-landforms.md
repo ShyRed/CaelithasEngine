@@ -77,6 +77,7 @@ The maintainer: "I want all features available as building blocks / recipies for
 | They are raised before rivers, as volcanoes are, and volcanoes stand on them | Erosion wears them down and makes the valleys. What is left has the height and width of real ones |
 | Each looks for the longest way over low, quiet land: no young belt, no high upland | On an upland nobody would see one |
 | Each keeps 550 km from those before it, which never move for it | Two that cross look like a mistake, and more still only add |
+| Layer `core` makes the rock along their crests harder, only in bodies that have them | Without it rivers cut each into separate hills |
 | Folds of 135 km run along them, and the crest swells and thins | Worn ranges such as the Appalachians lie in long, even ridges |
 
-**Limits:** a body with little land gets fewer than asked, or none, and the report doesn't say so. A pinned one goes where it is put, across a belt or through the sea. Folds finer than three cells of the coarse map can't be shown.
+**Limits:** a body with little land gets fewer than asked, or none, and the report doesn't say so. A pinned one goes where it is put, across a belt or through the sea. Folds finer than three cells of the coarse map can't be shown. They come with the coarse map, not in the first shape: they look for their places on the ground, and the shape's is a little different, so they would wander.

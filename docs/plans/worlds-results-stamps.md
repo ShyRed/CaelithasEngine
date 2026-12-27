@@ -86,15 +86,17 @@ Worn mountain ranges inside continents: `Landforms.OldRanges`, pins of kind `Old
 
 | | Earth, six ranges | 80% of these | Half under |
 | --- | --- | --- | --- |
-| Crest over foot, in the middle | 393 to 892 m | 382 to 1,003 m | 687 m |
-| Width at half height | 100 to 254 km | 147 to 322 km | 196 km |
+| Crest over foot, in the middle | 393 to 892 m | 501 to 1,078 m | 783 m |
+| Width at half height | 100 to 254 km | 133 to 238 km | 175 km |
 | Length | 1,400 km of the Urals measured | 840 to 2,160 km | 1,440 km |
-| Highest tenth of the crest over the lowest | 1.6 to 2.5 times | 1.8 to 5.9 times | 3.0 |
+| Highest tenth of the crest over the lowest | 1.6 to 2.5 times | 1.4 to 2.8 times | 1.9 |
 
-So height and width fit, and the crests are more uneven than real ones: gaps and high groups instead of an even wall. A few have a foot on other mountains, which makes them look up to 2.0 km high or 550 km wide by this measure.
+**Rivers cut them into clumps at first:** the crest's highest tenth was 3.0 times its lowest in the middle, up to 5.9. Before erosion it was 1.3, so it was no matter of how they are raised. Real ones still stand because their rock is hard. So layer `core`, only in bodies that have ranges, makes the rock along the crest harder. With 0.7 of the way to the hardest they looked like welts, 1.4 times; 0.4 it is.
+
+**They come with the coarse map, not in the first shape.** They look for their places on the ground, and the shape's differs a little: of 95 ranges 20 lay elsewhere there and would have wandered when the coarse map came.
 
 **Corners:** the same 80 bodies as above, now also with 10 times all old ranges, and a pinned one across them: finite, below half the radius, the sea's share as asked.
 
 **Cost:** `HeightStage` takes 27 to 30 ms more on one thread with `OldRanges` 1 and 88 to 93 with 5. Nodes at the same places grow by at most 0.3%, at the places above and on the ranges themselves, and only below 50 km.
 
-**Weak spots:** on a map of the whole body they are hard to see beside uplands from the plates' noise, which are as high; and those uplands have no direction, so a worn range is the only long line inland. They haven't been looked at from the ground yet.
+**Weak spots:** on a map of the whole body they are hard to see beside uplands from the plates' noise, which are as high; and those uplands have no direction, so a worn range is the only long line inland. From the ground one is rolling country and no more, as 700 m over 80 km are.

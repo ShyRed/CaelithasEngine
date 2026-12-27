@@ -90,7 +90,7 @@ On the finished coarse map, measured as the real ones above.
 | Crest over foot, in the middle | 393 to 892 m | 300 to 1,000 m for most | Test on one body, measured on twelve |
 | Width at half height | 100 to 254 km | 120 to 260 km for most | Measured on twelve |
 | Length | 1,400 km of the Urals measured; whole ranges some 2,400 | 700 to 2,500 km | Measured on twelve |
-| Highest tenth of the crest over the lowest | 1.6 to 2.5 times | 1.5 or more | Measured on twelve |
+| Highest tenth of the crest over the lowest | 1.6 to 2.5 times | 1.5 to 3 times for most | Measured on twelve |
 
 ## Reference Set: photographs
 

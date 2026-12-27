@@ -153,6 +153,7 @@ internal sealed class HeightStage : BodyStage<HeightParameters>
 
         var sea = LevelAbove(height, areas, parameters.OceanShare, Clear, context);
         byte[]? young = null;
+        byte[]? core = null;
         if (parameters.Landforms is { } landforms)
         {
             var isAllSea = parameters.OceanShare >= 1;
@@ -161,9 +162,12 @@ internal sealed class HeightStage : BodyStage<HeightParameters>
             {
                 var before = new BodyField(new BodyMap(grid, new BodyLayer<float>(Layer, plain)), Layer, unfinished: false, isForSamples: true);
                 var (level, belts) = (sea, uplift.AsSpan().ToArray());
+                // They look for their places on the ground, and the shape's is a little different, so they would lie elsewhere there and
+                // wander when the coarse map comes. They are low and come with it. Pinned ones are where they are.
+                var hasPlaces = grid.Size >= 256;
                 var ranges = new OldRanges(parameters.Seed);
-                ranges.Place(landforms.Ranges, landforms.Pins, landforms.Radius, parameters.Scale, parameters.Seed, place => before.Sample(place) - level, place => belts[grid.CellAt(place)], MeanLand(grid, plain, level));
-                ranges.Raise(grid, height, uplift, context);
+                ranges.Place(hasPlaces ? landforms.Ranges : 0, landforms.Pins, landforms.Radius, parameters.Scale, parameters.Seed, place => before.Sample(place) - level, place => belts[grid.CellAt(place)], MeanLand(grid, plain, level));
+                core = ranges.Raise(grid, height, uplift, context);
                 sea = Settle(uplift.AsSpan().ToArray());
             }
 
@@ -207,7 +211,8 @@ internal sealed class HeightStage : BodyStage<HeightParameters>
             }
         });
         var map = new BodyMap(grid, [new BodyLayer<float>(Layer, height), new BodyLayer<float>(Uplift, uplift)]);
-        return young is null ? map : map.With(new BodyLayer<byte>(Volcanoes.Young, young));
+        map = young is null ? map : map.With(new BodyLayer<byte>(Volcanoes.Young, young));
+        return core is null ? map : map.With(new BodyLayer<byte>(OldRanges.Core, core));
     }
 
     private static PlateModel FromPlates(HeightParameters parameters, BodyStageInput input, ReadOnlyMemory<long> areas, float[] height, float[] uplift, GenContext context)
