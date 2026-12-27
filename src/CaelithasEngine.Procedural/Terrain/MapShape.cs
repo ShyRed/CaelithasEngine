@@ -42,6 +42,9 @@ internal sealed class MapShape
     /// their inlets and islets.</summary>
     public const double StrengthPerHeight = 0.7;
 
+    // The share of the noise that ground on a volcano which still grows lacks.
+    private const float Smooth = 0.8f;
+
     // The size whose first octave has number 0: the smallest map ground is made from.
     private const int LeastSize = 64;
 
@@ -114,6 +117,15 @@ internal sealed class MapShape
         var (broad, fine) = Noise(0, octaves);
         var bound = broad.Bound + fine.Bound;
         var strengths = Strengths(recipe, map.Grid, map.Layer<float>(HeightStage.Layer), bound);
+        if (map.Find<byte>(Volcanoes.Young) is { } young)
+        {
+            // Lava that has just run is smooth, however steep it lies.
+            for (var cell = 0; cell < strengths.Length; cell++)
+            {
+                strengths[cell] *= 1 - (Smooth * (young[cell] / 255f));
+            }
+        }
+
         Strength = new BodyField(new BodyMap(map.Grid, new BodyLayer<float>("strength", strengths)), "strength");
         var (lowest, highest) = Extremes(Map);
         var (_, strongest) = Extremes(Strength);

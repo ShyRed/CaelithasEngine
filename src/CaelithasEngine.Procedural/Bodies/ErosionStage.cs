@@ -69,6 +69,9 @@ internal sealed class ErosionStage : BodyStage<ErosionParameters>
     // (Koppes et al. 2015).
     private const double Frost = 10;
 
+    // The share of a river's work that a volcano which still grows makes up for.
+    private const float Lasting = 0.6f;
+
     // The rain for the rivers is worked out on so many cells along a face.
     private const int RainSize = 64;
 
@@ -91,11 +94,17 @@ internal sealed class ErosionStage : BodyStage<ErosionParameters>
         var grid = input.Grid;
         var before = input.Before.Layer<float>(HeightStage.Layer).Memory;
         var hardness = Rock(parameters.Seed, grid, context);
+        var young = input.Before.Find<byte>(Volcanoes.Young);
+        if (young is not null)
+        {
+            Harden(hardness, young.Memory, context);
+        }
+
         var (height, temperature) = (new float[grid.Count], new float[grid.Count]);
         before.CopyTo(height);
         var datum = Datum(grid, before.Span, input.Before.Layer<float>(HeightStage.Uplift).Values);
         var erosion = new Erosion(grid, parameters.Seed.Derive("routing"), before, datum + (Highest * parameters.Scale), Low * parameters.Scale, context);
-        erosion.Wear(Water(parameters.Rain, input.Before, context), Wearing(parameters.Rain.Lapse, input.Before, hardness, context), height);
+        erosion.Wear(Water(parameters.Rain, input.Before, context), Wearing(parameters.Rain.Lapse, input.Before, hardness, young?.Memory ?? default, context), height);
 
         // The Climate's mean is the ground's, and that lies lower now. So at height 0 it is colder.
         var shift = parameters.Rain.Lapse * (MeanSurface(grid, height) - MeanSurface(grid, before.Span));
@@ -147,6 +156,15 @@ internal sealed class ErosionStage : BodyStage<ErosionParameters>
         return hardness;
     }
 
+    // Finer erosion reads hardness alone, so a volcano that still grows is as hard as any rock there.
+    private static void Harden(byte[] hardness, ReadOnlyMemory<byte> young, GenContext context) => context.For(hardness.Length, 4096, (from, to) =>
+    {
+        for (var cell = from; cell < to; cell++)
+        {
+            hardness[cell] = (byte)(hardness[cell] + ((255 - hardness[cell]) * young.Span[cell] / 255));
+        }
+    });
+
     // Each cell's runoff, as Erosion counts it.
     private static Memory<long> Water(RainParameters rain, BodyMap map, GenContext context)
     {
@@ -164,7 +182,7 @@ internal sealed class ErosionStage : BodyStage<ErosionParameters>
     }
 
     // How many times faster than middling, thawed rock each cell wears.
-    private static Memory<float> Wearing(double lapse, BodyMap map, byte[] hardness, GenContext context)
+    private static Memory<float> Wearing(double lapse, BodyMap map, byte[] hardness, ReadOnlyMemory<byte> young, GenContext context)
     {
         var (height, mean) = (map.Layer<float>(HeightStage.Layer).Memory, map.Layer<float>(ClimateStage.Temperature).Memory);
         var (cosine, sine) = (map.Layer<float>(ClimateStage.Cosine).Memory, map.Layer<float>(ClimateStage.Sine).Memory);
@@ -176,6 +194,11 @@ internal sealed class ErosionStage : BodyStage<ErosionParameters>
                 double c = cosine.Span[cell], s = sine.Span[cell];
                 var warmest = mean.Span[cell] - (lapse * Math.Max(0, height.Span[cell])) + Math.Sqrt((c * c) + (s * s)) - BodyClimate.Freezing;
                 wear.Span[cell] = (float)(WearOf(hardness[cell]) * ThawOf(warmest));
+                if (!young.IsEmpty)
+                {
+                    // Rivers have only just begun there.
+                    wear.Span[cell] *= 1 - (Lasting * (young.Span[cell] / 255f));
+                }
             }
         });
         return wear;

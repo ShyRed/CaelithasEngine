@@ -51,6 +51,10 @@ public enum BodyConstraint : byte
     /// <summary>The <see cref="BodyRecipe.OceanShare"/> asked for has heights that part land and sea: on a smooth ball
     /// (<see cref="BodyRecipe.Relief"/> 0) there is only all or nothing.</summary>
     Shore,
+
+    /// <summary>Every pinned volcano can have the <see cref="LandformPin.Height"/> asked for: on a body without land none stands above
+    /// the sea, and on a smooth ball there is none.</summary>
+    Landforms,
 }
 
 /// <summary>The values of a <see cref="BodyRecipe"/> a check can name.</summary>
@@ -140,7 +144,21 @@ public sealed class BodyReport
             Result(BodyConstraint.Rain, rain == 0 || (hasAir && OceanShare > 0 && rain <= RainParameters.MostUnder(RainParameters.LightOf(nature)) + LeastRain), !hasAir ? BodyPin.None : isRaised ? BodyPin.RainFactor : BodyPin.Rainfall),
             Result(BodyConstraint.InRange, asked with { OceanShare = null } == recipe with { OceanShare = null } && asked.OceanShare is null or (>= 0 and <= 1), BodyPin.None),
             Result(BodyConstraint.Shore, recipe.Relief > 0 || asked.OceanShare is null or <= 0 or >= 1, BodyPin.None),
+            Result(BodyConstraint.Landforms, (OceanShare < 1 && recipe.Relief > 0) || !HasPinnedHeight(recipe.Landforms), BodyPin.None),
         ];
+
+        static bool HasPinnedHeight(in Landforms landforms)
+        {
+            foreach (var pin in landforms.Pins)
+            {
+                if (pin.Height > 0)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
 
         static BodyCheck Result(BodyConstraint kind, bool holds, BodyPin pin) =>
             new(kind, holds ? CheckOutcome.Held : pin == BodyPin.None ? CheckOutcome.Unmet : CheckOutcome.BrokenByPin, holds ? BodyPin.None : pin);
