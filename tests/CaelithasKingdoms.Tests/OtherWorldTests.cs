@@ -119,7 +119,8 @@ public sealed class OtherWorldTests
     }
 
     // No click is lost, whenever it comes: while the picture falls dark, is dark or opens again, the last wish is where the player ends
-    // up. What isn't ready is waited for in the open, and a wish given up leaves them where they are.
+    // up. What isn't ready is waited for in the open, a wish given up leaves them where they are, and the same click twice makes one
+    // cut.
     [Fact]
     public void The_last_wish_counts_whenever_it_is_made()
     {
@@ -127,11 +128,10 @@ public sealed class OtherWorldTests
         Wish away = new(WishKind.World), home = new(WishKind.Home), later = new(WishKind.Land);
         for (var after = 0; after < 80; after++)
         {
-            var (place, isReady) = (home, false);
-            var cuts = new Cuts(wish => wish != later || isReady, wish => place = wish);
-            foreach (var last in (Wish?[])[home, null, later])
+            foreach (var last in (Wish?[])[away, home, null, later])
             {
-                (place, isReady) = (home, false);
+                var (place, isReady, made) = (home, false, 0);
+                var cuts = new Cuts(wish => wish != later || isReady, wish => (place, made) = (wish, made + 1));
                 cuts.Want(away);
                 Run(after);
                 var left = place;
@@ -144,18 +144,20 @@ public sealed class OtherWorldTests
                     cuts.Forget();
                 }
 
-                Run(120);
+                Run(150);
                 Assert.True(cuts.IsOpen, $"The picture is still dark after a click {after} Frames on.");
+                Assert.Equal(last == later ? left : last ?? left, place);
+                Assert.InRange(made, 0, last == away && after < 45 ? 1 : 2);
                 isReady = true;
-                Run(120);
+                Run(150);
                 Assert.Equal((last ?? left, null, 0f), (place, cuts.Wish, cuts.Black));
-            }
 
-            void Run(int frames)
-            {
-                for (var n = 0; n < frames; n++)
+                void Run(int frames)
                 {
-                    cuts.Advance(Frame, isThere: true);
+                    for (var n = 0; n < frames; n++)
+                    {
+                        cuts.Advance(Frame, isThere: true);
+                    }
                 }
             }
         }

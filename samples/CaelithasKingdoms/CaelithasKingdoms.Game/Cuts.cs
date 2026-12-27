@@ -21,6 +21,9 @@ internal sealed class Cuts(Func<Wish, bool> isReady, Action<Wish> carryOut)
 {
     private Curtain _curtain;
 
+    // What the cut that is on its way has done; null before it is made.
+    private Wish? _done;
+
     // What the player still waits for; null for nothing.
     public Wish? Wish { get; private set; }
 
@@ -31,12 +34,13 @@ internal sealed class Cuts(Func<Wish, bool> isReady, Action<Wish> carryOut)
     // 0 open to 1 black.
     public float Black => _curtain.Black;
 
-    public void Want(Wish wish) => Wish = wish;
+    // The same click again, while the picture is still dark from the first, asks for nothing more.
+    public void Want(Wish wish) => Wish = wish == _done ? null : wish;
 
     public void Forget() => Wish = null;
 
     // The morning ends: nothing is wanted, and the curtain is open.
-    public void Clear() => (Wish, _curtain) = (null, default);
+    public void Clear() => (Wish, _done, _curtain) = (null, null, default);
 
     // Once a Frame. isThere: whether what the last cut showed is there. Allocates only when a cut begins.
     public void Advance(double delta, bool isThere)
@@ -44,6 +48,10 @@ internal sealed class Cuts(Func<Wish, bool> isReady, Action<Wish> carryOut)
         if (!_curtain.IsOpen)
         {
             _curtain.Advance(delta, isThere);
+            if (_curtain.IsOpen)
+            {
+                _done = null;
+            }
         }
         else if (Wish is { } wish && isReady(wish))
         {
@@ -57,7 +65,7 @@ internal sealed class Cuts(Func<Wish, bool> isReady, Action<Wish> carryOut)
     {
         if (Wish is { } wish && isReady(wish))
         {
-            Wish = null;
+            (Wish, _done) = (null, wish);
             carryOut(wish);
         }
     }
