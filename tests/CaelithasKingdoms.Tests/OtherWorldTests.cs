@@ -4,6 +4,7 @@ using CaelithasEngine.Procedural.Bodies;
 using CaelithasEngine.Procedural.Climate;
 using CaelithasEngine.Procedural.Terrain;
 using CaelithasEngine.Rendering.Terrain;
+using CaelithasEngine.UI.Bodies;
 using CaelithasEngine.Universe;
 using CaelithasKingdoms.Game;
 
@@ -127,6 +128,14 @@ public sealed class OtherWorldTests
         Assert.InRange(frames, dark, dark + 1);
         Eventually.Until(() => { curtain.Advance(Frame, isThere: false); return curtain.IsOpen; }, "it to open", maxSpins: 14);
         Assert.Equal((0f, 1), (curtain.Black, changed));
+    }
+
+    // Who has asked to go is taken from the game, the pause Screen and the planets, and not out of the middle of their settings.
+    [Fact]
+    public void A_trip_waits_until_the_player_has_left_the_settings()
+    {
+        Assert.True(DawnScene.MayLeave(null) && DawnScene.MayLeave(new PauseScreen(null!, null!)) && DawnScene.MayLeave(new BodyScreen(new PlanetTrips(null!))));
+        Assert.False(DawnScene.MayLeave(new SettingsScreen(null!, null!)) || DawnScene.MayLeave(new ControlsScreen(null!)));
     }
 
     // No click is lost, whenever it comes: while the picture falls dark, is dark or opens again, the last wish is where the player ends

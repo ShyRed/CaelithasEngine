@@ -12,6 +12,7 @@ The player's way to other planets, and the run steps for looking at generated bo
 - **One orbit for all:** they and what the player makes go round where world 5 does, spread along it, with 858 W/m² and days of 25.1 hours. So no two are in one place, all are bright, and any can be asked for from any other.
 - **Going there** ends with the way down, 20 s, as a player has no other.
 - **Who waits for a planet and picks another** no longer waits for the first.
+- **Who is in Settings** isn't taken away from there: the trip begins once they are back on the pause Screen.
 - **What can't be made** is a line for the player to read, on the pause Screen too. A run step fails instead.
 - **An example may say where to land** (`LandingHint`): High Desert and Giant Mountains start before a mountain front. A planet made from one keeps that.
 

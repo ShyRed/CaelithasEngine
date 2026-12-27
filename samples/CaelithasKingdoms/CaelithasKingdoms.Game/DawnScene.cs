@@ -865,8 +865,14 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         }
     }
 
+    // Whether a cut may close what shows. Not Settings or what is opened from there: the player would lose what they are at, and
+    // their settings are saved only once they are back on the pause Screen.
+    internal static bool MayLeave(IScreen? shown) => shown is null or PauseScreen or BodyScreen;
+
     // Whether a wish can be carried out now.
-    private bool CanCut(Wish wish) => wish is not { Kind: WishKind.World, World: { } world } || (_worlds!.TryLand(world, out _) && _game.BodyDrawing.IsReady);
+    private bool CanCut(Wish wish) => MayLeave(_game.Ui.Current) && CanDo(wish);
+
+    private bool CanDo(Wish wish) => wish is not { Kind: WishKind.World, World: { } world } || (_worlds!.TryLand(world, out _) && _game.BodyDrawing.IsReady);
 
     // The cut itself, in the dark.
     private void Cut(Wish wish)
