@@ -20,6 +20,11 @@ namespace CaelithasEngine.Procedural.Bodies;
 /// Cache, so the same body comes back quickly.
 /// </para>
 /// <para>
+/// <b>Hundreds of bodies fit.</b> A body's maps and ground take some 40 MB. Once all of them pass
+/// <see cref="MemoryBytes"/>, what nobody has wanted for longest goes: regions of exact ground first, then whole maps. Each
+/// body keeps the heights of its first shape, 0.1 MB. Say which bodies matter with <see cref="Want"/>.
+/// </para>
+/// <para>
 /// A generated Star System stays as it is: a body added to it is the game's, and pulls at nothing.
 /// </para>
 /// </remarks>
@@ -31,13 +36,20 @@ namespace CaelithasEngine.Procedural.Bodies;
 /// desert = game.Bodies.Replace(desert, desert.Recipe with { Rainfall = 1 });   // the dry one stays until this can be seen
 /// game.Bodies.Remove(desert);                                                  // before that, only calls the change off
 ///
+/// game.Bodies.Want(desert);      // each Frame or Tick that somebody is on it or on the way: brings its map back if it rests
 /// game.Bodies.MoveTo(now);       // once a Frame or Tick, before frames.Update(now)
 /// </code>
 /// </example>
 public sealed class BodyList : IReadOnlyList<Body>, IDisposable
 {
+    internal const long ClientMemory = 256L << 20;
+
+    // Room for 32 players each on a body of their own.
+    internal const long ServerMemory = 3L << 29;
+
     private readonly BodyBakes _bakes;
     private readonly BodyRegions _regions;
+    private readonly TimeProvider _time;
     private readonly List<Body> _bodies = [];
 
     // Bodies in _bodies whose Replacement is being made.
@@ -53,11 +65,39 @@ public sealed class BodyList : IReadOnlyList<Body>, IDisposable
     /// <param name="time">Measures how long ground was unwanted; the system clock when null.</param>
     /// <param name="isDrawn">Whether the ground is drawn here, not only stood on (<see cref="BodyRegions.IsDrawn"/>).</param>
     public BodyList(GenerationPool pool, AssetCache? cache = null, ILogger? logger = null, TimeProvider? time = null, bool isDrawn = false)
-        : this(new BodyBakes(pool, cache, logger, time), new BodyRegions(pool, cache, logger, time) { IsDrawn = isDrawn })
+        : this(new BodyBakes(pool, cache, logger, time), new BodyRegions(pool, cache, logger, time) { IsDrawn = isDrawn }, time)
     {
     }
 
-    internal BodyList(BodyBakes bakes, BodyRegions regions) => (_bakes, _regions) = (bakes, regions);
+    internal BodyList(BodyBakes bakes, BodyRegions regions, TimeProvider? time) => (_bakes, _regions, _time) = (bakes, regions, time ?? TimeProvider.System);
+
+    /// <summary>How much memory all bodies together may take before what nobody wants is let go: 256 MiB at first. What is wanted
+    /// stays, even if that takes more.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">Below 0.</exception>
+    public long MemoryBytes
+    {
+        get;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(value);
+            field = value;
+        }
+    } = ClientMemory;
+
+    /// <summary>The memory the bodies' maps and ground take now, near enough to plan by.</summary>
+    public long UsedBytes
+    {
+        get
+        {
+            var bytes = 0L;
+            foreach (var body in _bodies)
+            {
+                bytes += BytesOf(body) + (body.Replacement is { } replacement ? BytesOf(replacement) : 0);
+            }
+
+            return bytes;
+        }
+    }
 
     /// <summary>Bodies in the list. One that is to replace another counts once it does.</summary>
     public int Count => _bodies.Count;
@@ -127,6 +167,27 @@ public sealed class BodyList : IReadOnlyList<Body>, IDisposable
         body.Replacement = body.Place is null ? new Body(bake, made, null, default, default) : new Body(bake, made, body.Place, body.InertialFrame, body.Frame);
         _replaced.Add(body);
         return body.Replacement;
+    }
+
+    /// <summary>Says that a body matters now: somebody is on it, looks at it from near or goes there. Its maps stay for some seconds
+    /// after, and if they rest they come back. Call it each Frame or Tick as long as it is so; it costs nothing.</summary>
+    /// <remarks>Asking for its ground (<see cref="BodyGround.Want"/>) counts as well, and what draws a body calls this itself. How soon a
+    /// resting body is back goes by its <see cref="BodyBake.Priority"/>: its maps from the Asset Cache within a tenth of a second, anew
+    /// within some seconds, and its ground some tenths later. A removed body isn't wanted any more: nothing happens.</remarks>
+    [HotPath]
+    public void Want(Body body)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(body);
+        var now = _time.GetTimestamp();
+        body.LastWant = (now, _regions.Calls);
+
+        // One that failed on its way back is tried again, but not each Frame.
+        if (body.Bake is { State: BodyBakeState.Resting } bake && (!bake.HasFailed || _time.GetElapsedTime(body.ResumedAt, now) > _regions.Linger))
+        {
+            body.ResumedAt = now;
+            _bakes.Resume(bake);
+        }
     }
 
     /// <summary>Removes a body, and what was to replace it. What is being made for it stops at its next pause point. Its handle
@@ -201,6 +262,11 @@ public sealed class BodyList : IReadOnlyList<Body>, IDisposable
             }
         }
 
+        // Before their ground is laid out: many bodies nobody wants may come from the cache at once.
+        while (UsedBytes > MemoryBytes && RestOldest(isWantedOnce: false))
+        {
+        }
+
         foreach (var body in _bodies)
         {
             if (body.Ground is null && body.Bake is { Coarse: not null } bake)
@@ -211,6 +277,12 @@ public sealed class BodyList : IReadOnlyList<Body>, IDisposable
         }
 
         _regions.Integrate();
+        if (UsedBytes > MemoryBytes && !_regions.EvictOldest())
+        {
+            while (UsedBytes > MemoryBytes && RestOldest(isWantedOnce: true))
+            {
+            }
+        }
     }
 
     /// <summary>The bodies, in the order they were added; a replacement stands where the old one stood.</summary>
@@ -239,6 +311,37 @@ public sealed class BodyList : IReadOnlyList<Body>, IDisposable
         _bodies.Clear();
         _regions.Dispose();
         _bakes.Dispose();
+    }
+
+    private static long BytesOf(Body body) => (body.Bake?.Bytes ?? 0) + (body.Ground?.Bytes ?? 0);
+
+    // The maps of the body nobody has wanted for longest, if any may go: one that nobody ever wanted at once, and any other some
+    // seconds after.
+    private bool RestOldest(bool isWantedOnce)
+    {
+        var (oldest, at) = ((Body?)null, long.MaxValue);
+        foreach (var body in _bodies)
+        {
+            var wanted = body.Ground is { } ground && ground.LastWant.At > body.LastWant.At ? ground.LastWant : body.LastWant;
+            if (body.Bake is { State: BodyBakeState.Done } && wanted.At < at && (wanted.At == 0 || (isWantedOnce && _regions.IsLeft(wanted))))
+            {
+                (oldest, at) = (body, wanted.At);
+            }
+        }
+
+        if (oldest is null)
+        {
+            return false;
+        }
+
+        if (oldest.Ground is { } left)
+        {
+            _regions.Forget(left);
+            oldest.Ground = null;
+        }
+
+        oldest.Bake!.Rest();
+        return true;
     }
 
     IEnumerator<Body> IEnumerable<Body>.GetEnumerator() => GetEnumerator();

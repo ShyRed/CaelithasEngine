@@ -1,4 +1,5 @@
 using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Procedural.Climate;
 
@@ -159,6 +160,8 @@ internal sealed class BodyStageGenerator(BodyStage stage) : Generator<BodyStageR
     public override string Id => stage.Id;
 
     public override int Version => stage.Version;
+
+    public override AssetCacheSection CacheSection => AssetCacheSection.Bodies;
 
     public override BodyMap Generate(in BodyStageRecipe recipe, in GenContext context)
     {

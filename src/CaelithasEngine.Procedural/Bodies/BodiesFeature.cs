@@ -9,6 +9,10 @@ public sealed record BodiesOptions
     /// <summary>Whether exact ground is kept in the Asset Cache, if the app has one: true unless set. Without, it is made anew in
     /// every run, to look at how it arrives or to measure it. The maps of whole bodies are kept all the same.</summary>
     public bool IsGroundCached { get; init; } = true;
+
+    /// <summary>The memory all bodies together may keep that nobody wants (<see cref="BodyList.MemoryBytes"/>). Null, the default,
+    /// for 256 MiB where the app runs a client and 1.5 GiB where it only hosts an Authority.</summary>
+    public long? MemoryBytes { get; init; }
 }
 
 /// <summary>Gives the app <c>game.Bodies</c>. Added by <see cref="BodyFeatures.UseBodies"/>.</summary>
@@ -54,7 +58,11 @@ public sealed class BodiesFeature(BodiesOptions? options) : Feature
         var (logger, chosen) = (game.Logging.CreateLogger("CaelithasEngine.Bodies"), options ?? new BodiesOptions());
         var bodies = new BodyList(
             new BodyBakes(game.Generation, cache, logger, game.Time),
-            new BodyRegions(game.Generation, chosen.IsGroundCached ? cache : null, logger, game.Time) { IsDrawn = isDrawn });
+            new BodyRegions(game.Generation, chosen.IsGroundCached ? cache : null, logger, game.Time) { IsDrawn = isDrawn },
+            game.Time)
+        {
+            MemoryBytes = chosen.MemoryBytes ?? (isDrawn ? BodyList.ClientMemory : BodyList.ServerMemory),
+        };
         game.Services.Add(bodies);
         if (client is not null)
         {

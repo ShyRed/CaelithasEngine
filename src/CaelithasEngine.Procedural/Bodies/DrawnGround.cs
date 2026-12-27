@@ -46,6 +46,9 @@ internal sealed class DrawnGround : ISurface
 
     public bool IsForLookingOnly => true;
 
+    /// <summary>In how many regions it differs from coarse ground.</summary>
+    public int Changes => _field.Changed;
+
     /// <summary>Whether it holds a region's solve.</summary>
     public bool Holds(int region) => ((_solves[region / 64] >> (region % 64)) & 1) != 0;
 
@@ -163,12 +166,15 @@ internal sealed class DrawnGround : ISurface
             for (var region = 0; region < changes.Length; region++)
             {
                 _ranges[region] = changes[region]?.Range(cut.NodeOf(region)) ?? (0, 0);
+                Changed += changes[region] is null ? 0 : 1;
             }
         }
 
         public MapGround Coarse { get; }
 
         public BodyField?[] Changes { get; }
+
+        public int Changed { get; }
 
         public double Height(double3 direction) => Coarse.Height(direction) + (Changes[RegionOf(direction)]?.Sample(direction) ?? 0);
 
