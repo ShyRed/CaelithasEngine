@@ -17,6 +17,8 @@ internal sealed class SeaSurface(ISurface ground, double level, double3 lowest =
 
     public double LevelError(int nodeLevel) => ground.LevelError(nodeLevel);
 
+    public double NodeError(NodeId area, int nodeLevel) => ground.NodeError(area, nodeLevel);
+
     public SurfaceEstimate Estimate(NodeId node) => ground.Estimate(node);
 
     public void Build(NodeId node, SurfaceChunk chunk) => ground.Build(node, chunk);

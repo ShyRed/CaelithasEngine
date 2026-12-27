@@ -23,8 +23,11 @@ internal sealed class FadingGround(IGroundStep step) : ISurface
         return new HeightRange(double.Lerp(before.Min, after.Min, Weight), double.Lerp(before.Max, after.Max, Weight));
     }
 
-    // The ground before's until the step ends, as Nodes are selected by it (TerrainStreamer._judged) and the morph has to agree.
+    // The ground before's until the step ends, as Nodes are selected by it (TerrainStreamer._judged).
     public double LevelError(int level) => step.Before.LevelError(level);
+
+    // The larger, as they are judged: ground that gets rougher is fine enough before any of that shows.
+    public double NodeError(NodeId area, int level) => Math.Max(step.Before.NodeError(area, level), step.After.NodeError(area, level));
 
     public SurfaceEstimate Estimate(NodeId node) => (Weight < 0.5 ? step.Before : step.After).Estimate(node);
 

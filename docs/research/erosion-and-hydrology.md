@@ -135,7 +135,7 @@ Cost levers [A]: large implicit steps; 512² for far bodies; bake once per Recip
 
 ## 13. Open questions for the maintainer
 
-Answered since: resolution ([ADR 0032](../adr/0032-fine-ground-is-made-region-by-region.md)), waits and what is seen before the Bake ends ([planet-runtime.md](../design/planet-runtime.md)), Climate before hydrology ([planet-bake.md](../design/planet-bake.md)), rivers as Gameplay Output, waterfalls and deltas ([planet-drainage.md](../design/planet-drainage.md)). Open:
+Answered since: resolution ([ADR 0032](../adr/0032-fine-ground-is-made-region-by-region.md)), waits and what is seen before the Bake ends ([planet-runtime.md](../design/planet-runtime.md)), Climate before hydrology ([planet-bake.md](../design/planet-bake.md)), rivers as Gameplay Output, waterfalls and deltas ([river-network.md](../design/river-network.md)). Open:
 
 1. **Endorheic lakes.** Shrink or dry in arid basins (needs evaporation; recommended) or always fill to the spill?
 2. **Seasonal level and floods.** Pure function only (recommended), or a later local sim for canals and dams?

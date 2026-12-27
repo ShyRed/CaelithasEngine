@@ -44,7 +44,7 @@ Ranges are proposals [A]; each slice settles its own. Everything not set is deri
 | Contrast between places; swing of the seasons | 0 to 3 times the derived (built) | 0: the same everywhere, or all year | W4a |
 | Air pressure | 0 to 10 bar (built); from mass, light and Seed unless set, 1 without an orbit | Airless | W4a |
 | Rainfall | Mean rain over sea and land in metres a year, 0 to 5 (`Rainfall`), and 0 to 3 times it or the derived (`RainFactor`) (built) | 0: no rain, rivers or lakes. Rain on a body without a sea needs the first form; without air there is none | W4b |
-| Smallest river | 10 m and up | – | W5d |
+| Smallest river | 1 m to 100 km wide (`SmallestRiver`), 10 m unless set (built for large rivers) | Wider than any: no river, only valleys | W5d |
 | Landforms, by kind: how much, and single ones by hand | None unless asked ([rules](body-landforms.md)) | No volcano, no crater | W3b, W3c |
 | Surface Class table | C# rows | One row: one kind of ground everywhere | W7a |
 

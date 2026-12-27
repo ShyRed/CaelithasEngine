@@ -64,8 +64,12 @@ One square of a body's cube-sphere quadtree: a cube face, a Detail Level and a p
 _Avoid_: cell (S2's word), quad, patch, tile
 
 **Level Error**:
-A bound, in metres, on how far a Detail Level's drawn Surface lies from the true ground, one value per level from the Surface's Recipe. Selection splits a Node where its Level Error shows more than the pixel error, unless its points are close together on screen anyway. The nominal vertex spacing is not it.
-_Avoid_: node error (it was the spacing), geometric error (in prose), screen-space error (that is the Level Error seen from a distance)
+A bound, in metres, on how far a Detail Level's drawn Surface lies from the true ground, one value per level from the Surface's Recipe, for the body's ordinary ground. Selection splits a Node where its Level Error shows more than the pixel error, unless its points are close together on screen anyway. The nominal vertex spacing is not it.
+_Avoid_: geometric error (in prose), screen-space error (that is the Level Error seen from a distance)
+
+**Node Error**:
+The same bound within one Node, where something deep and narrow such as a river's channel makes its ground rougher than the body's. It comes from the Recipe too. From twice the Level Error on, that Node splits farther away than others of its level, and those around it as far as balancing needs.
+_Avoid_: local error, vertex spacing (what "node error" once meant)
 
 **Atmosphere**:
 The air around an Orbital Body that scatters light, carries sound, causes drag and holds weather.

@@ -1,3 +1,4 @@
+using System.Numerics;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Universe.Surfaces;
@@ -16,18 +17,16 @@ internal static class TerrainMorph
     // coarser level takes over.
     private const double EarlyEnd = 0.01;
 
-    // A level's morph band in metres from the camera: from where its vertices start to slide to where they reach the
-    // coarser grid. Level 0 has nothing coarser, so it never morphs.
-    public static float2 Range(in DetailView view, ISurface surface, int level)
+    // A Node's morph band in metres from the camera, as selection gave it (SelectedNode.MorphStart, MorphEnd): from where its vertices start
+    // to slide to where they reach the coarser grid. Level 0 has nothing coarser, so it never morphs.
+    public static float2 Range(double start, double end)
     {
-        if (level == 0)
+        if (double.IsInfinity(end))
         {
             // Never reached, and finite with a width, so the shader's division stays defined.
             return new float2(float.MaxValue * 0.5f, float.MaxValue);
         }
 
-        var start = view.MorphStart(surface, level);
-        var end = view.MorphEnd(surface, level);
         return new float2((float)start, (float)(end - ((end - start) * EarlyEnd)));
     }
 
@@ -43,6 +42,33 @@ internal static class TerrainMorph
         var edge = Edge(i, j);
         return (coarser & edge) != 0 ? 1f : (finer & edge) != 0 ? 0f : factor;
     }
+
+    // The same where some edges end their morph elsewhere (SelectedNode.MixedEdges): both Nodes beside such an edge work its
+    // band out from the one end they share, in the same steps, as the shader does. That end is rounded down by up to an
+    // eighth (up to 1 m under that), to fit a byte: earlier is safe, as the coarser of the two then finds the edge morphed when it takes over.
+    [HotPath]
+    public static float EdgeFactor(int i, int j, NodeEdges coarser, NodeEdges finer, NodeEdges mixed, in double4 ends, float2 range, float distance)
+    {
+        var edge = Edge(i, j);
+        if ((mixed & edge) == 0)
+        {
+            return EdgeFactor(i, j, coarser, finer, Factor(distance, range));
+        }
+
+        var end = EdgeEnd(EdgeCode(ends[BitOperations.TrailingZeroCount((uint)edge)]));
+        return Math.Clamp(((distance / end) - EdgeStart) / EdgeWidth, 0f, 1f);
+    }
+
+    // Where an edge's morph ends, as a byte: 5 bits of exponent and 3 of fraction, from 1 m on.
+    public static uint EdgeCode(double end) =>
+        Math.Min((BitConverter.SingleToUInt32Bits((float)Math.Clamp(end, 1, 1e12)) - One) >> 20, 255);
+
+    public static float EdgeEnd(uint code) => BitConverter.UInt32BitsToSingle((code << 20) + One);
+
+    // The bits of 1f, and an edge's band in shares of where it ends, as Range has it.
+    private const uint One = 0x3F80_0000;
+    private const float EdgeStart = 0.75f;
+    private const float EdgeWidth = 0.2475f;
 
     // The two vertices a vertex slides between the midpoint of: itself twice when both indices are even in steps. i and j
     // are multiples of step, 1 or 2.
