@@ -41,7 +41,7 @@ Policy and reasons: `docs/design/testing-and-ci.md`. In short:
 - Tests are small: no GPU, window, audio device, microphone, network or sleeps, and nothing over 1 s without the `Slow` trait. Never wait on the clock: use `Eventually.Until` and fake time.
 - **Run only what your change can affect, locally:** its test projects or classes, in Release (`docs/design/running-tests.md`). `Slow` ones too, as the PR tier leaves them out. Never the whole suite: CI covers the rest. Quote the summary lines in the PR and name what CI covers.
 - CI tiers (`docs/design/ci-pipeline.md`): merge on a green `ci-gate`, the PR tier, which runs `Gpu` tests too. Don't dispatch the nightly before a merge.
-- CI `Gpu` tests on lavapipe render single-digit Frames of fixed scenes. Whole-game Scripted Runs are `LocalGpu`, real GPUs only. A PR that changes rendering or the sample game reports one local smoke run in its body: `dotnet test -c Release --project tests/CaelithasKingdoms.Tests --filter-trait Category=LocalGpu`, after cooking the sample's Pack (`docs/design/ci-pipeline.md`, "Local real-GPU runs"), with its summary line or a screenshot.
+- CI `Gpu` tests on lavapipe render single-digit Frames of fixed scenes. Whole-game Scripted Runs are `LocalGpu`, real GPUs only. A PR that changes rendering or the sample game reports one local smoke run in its body: `dotnet test -c Release --project tests/CaelithasKingdoms.Tests --filter-trait Category=LocalGpu`, after cooking the sample's Pack (`docs/design/gpu-tests.md`, "Local real-GPU runs"), with its summary line or a screenshot.
 
 ## Commands
 

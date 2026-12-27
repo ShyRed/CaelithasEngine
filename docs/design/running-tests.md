@@ -9,7 +9,7 @@ What a session runs on its own machine, and what keeps the suite fast. Split out
 The maintainer's rule of 2026-12-23, for people and agents:
 
 - **Run what the change can affect,** in Release: the changed package's test project, or only the classes that cover the changed code (`--filter-class "*.ImpostorTests"`), and the projects of the packages that use what changed. After a wide change, such as one in `Core`'s public behaviour, pick the classes closest to it and leave the breadth to CI.
-- **Rendering or sample changes add the `LocalGpu` smoke run** ([command](ci-pipeline.md#local-real-gpu-runs)).
+- **Rendering or sample changes add the `LocalGpu` smoke run** ([command](gpu-tests.md#local-real-gpu-runs)).
 - **CI covers the rest.** Before every merge the PR tier runs every small test, and the `Gpu` tests on lavapipe when the change can reach them. `Slow` tests and Windows wait for the nightly, so run the `Slow` tests your change can affect ([which tier](testing-and-ci.md#which-tier-a-test-runs-in)). No session runs the whole suite locally, not even once at the end.
 - **The PR says both:** the summary line of each local run, and what was left to CI.
 
@@ -48,7 +48,7 @@ Each CI test job has a budget for the wall time of its tests, checked by [test-b
 | `build-test`, Linux | 2.5 min | 1.5 min |
 | `build-test`, Windows | 5 min | 1.6 min |
 | `lfs-assets` | 1 min | a few seconds |
-| Nightly `full-tests` | 15 min | 13.9 min, on Windows |
+| Nightly `full-tests`, each [part](ci-pipeline.md#ci-and-cd) | 15 min | 8.7 min (`procedural`, on Windows) |
 
 Seven minutes is what fits: with about 2.5 min of setup before the tests, a shard at its budget still ends within the PR tier's 10 min. GitHub's CPUs differ by up to 1.8 times, and one model by about 1.35 times between runs. So the headroom, 1.5 times, is counted from the slowest run seen, not from an ordinary one: a slow runner alone warns at most.
 
