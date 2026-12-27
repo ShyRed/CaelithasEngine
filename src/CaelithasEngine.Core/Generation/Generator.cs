@@ -1,4 +1,5 @@
 using System.Globalization;
+using CaelithasEngine.Core.Assets;
 
 namespace CaelithasEngine.Core.Generation;
 
@@ -61,6 +62,9 @@ public abstract class Generator<TRecipe, TOutput>
     /// <see cref="Version"/> bump does not reset it. Never negative.
     /// </remarks>
     public virtual int LookRevision => 0;
+
+    /// <summary>The section of the Asset Cache its output is kept in. Only a body's stages need another than the default.</summary>
+    public virtual AssetCacheSection CacheSection => AssetCacheSection.Generated;
 
     /// <summary>Produces the content for <paramref name="recipe"/>.</summary>
     /// <param name="recipe">The full input.</param>

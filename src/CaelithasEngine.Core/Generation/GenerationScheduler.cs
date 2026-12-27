@@ -189,13 +189,13 @@ public sealed partial class GenerationScheduler : IDisposable
     internal int CoarseBand { get; }
 
     /// <summary>The Asset Cache key a Generator's output for the Recipe with <paramref name="key"/> is stored under.</summary>
-    /// <remarks>Section <see cref="AssetCacheSection.Generated"/>, the Generator's id and version as producer, and
+    /// <remarks>The Generator's <see cref="Generator{TRecipe,TOutput}.CacheSection"/>, its id and version as producer, and
     /// <paramref name="key"/> as the hash.</remarks>
     public static AssetCacheKey CacheKey<TRecipe, TOutput>(Generator<TRecipe, TOutput> generator, UInt128 key)
         where TRecipe : IRecipe
     {
         ArgumentNullException.ThrowIfNull(generator);
-        return new AssetCacheKey(AssetCacheSection.Generated, generator.Id, generator.Version, key);
+        return new AssetCacheKey(generator.CacheSection, generator.Id, generator.Version, key);
     }
 
     /// <summary>Takes requests for <paramref name="generator"/>, whose output goes to <paramref name="sink"/>.</summary>
