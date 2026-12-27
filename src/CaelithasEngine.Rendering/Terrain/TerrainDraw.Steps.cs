@@ -3,7 +3,8 @@ using Brutal.VulkanApi;
 
 namespace CaelithasEngine.Rendering.Terrain;
 
-// The second set of pipelines, for terrains whose ground can change (terrain-nodes.slang's HasStep). A driver that hasn't seen
+// The second set of pipelines, for terrains whose ground can change, and for Nodes with an edge that ends its morph elsewhere
+// (terrain-nodes.slang's HasStep). A driver that hasn't seen
 // their shaders before takes seconds over them, so they can be made on a thread of their own before the first such terrain is
 // there.
 internal sealed unsafe partial class TerrainDraw

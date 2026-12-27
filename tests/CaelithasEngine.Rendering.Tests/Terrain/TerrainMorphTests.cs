@@ -1,7 +1,8 @@
+using System.Runtime.CompilerServices;
 using Brutal.Numerics;
-using CaelithasEngine.Procedural.Terrain;
 using CaelithasEngine.Rendering.Terrain;
 using CaelithasEngine.Universe.Surfaces;
+using CaelithasEngine.Universe.Tests;
 using CsCheck;
 
 namespace CaelithasEngine.Rendering.Tests.Terrain;
@@ -20,17 +21,22 @@ public sealed class TerrainMorphTests
     private const string NearAWideNode = "deSgoltUvDE1";
 
     // The PR suite checks the pinned camera, about 0.2 s; the Slow variant sweeps 200 random ones nightly.
-    // step: the full grid's, and TerrainGrid.Half's.
+    // step: the full grid's, and TerrainGrid.Half's. hasTrench: with a deep, narrow trench ahead of the camera, whose Nodes
+    // are finer than the others and end their morph farther away.
     [Theory]
-    [InlineData(1)]
-    [InlineData(2)]
-    public void Morphed_Nodes_meet_every_neighbour_along_their_shared_edges(int step) => MeetAlongSharedEdges(NearAWideNode, iter: 1, step);
+    [InlineData(1, false)]
+    [InlineData(2, false)]
+    [InlineData(1, true)]
+    [InlineData(2, true)]
+    public void Morphed_Nodes_meet_every_neighbour_along_their_shared_edges(int step, bool hasTrench) => MeetAlongSharedEdges(NearAWideNode, iter: 1, step, hasTrench);
 
     [Theory]
-    [InlineData(1)]
-    [InlineData(2)]
+    [InlineData(1, false)]
+    [InlineData(2, false)]
+    [InlineData(1, true)]
+    [InlineData(2, true)]
     [Trait("Category", "Slow")]
-    public void Morphed_Nodes_meet_every_neighbour_along_their_shared_edges_for_many_cameras(int step) => MeetAlongSharedEdges(seed: null, iter: 200, step);
+    public void Morphed_Nodes_meet_every_neighbour_along_their_shared_edges_for_many_cameras(int step, bool hasTrench) => MeetAlongSharedEdges(seed: null, iter: 200, step, hasTrench);
 
     // Points a hair below a whole metre, whose rest rounds up to the full metre, still land within a step of 2^-16 m
     // relative to an eye nearby, as ordinary points do.
@@ -108,10 +114,11 @@ public sealed class TerrainMorphTests
             });
     }
 
-    private static void MeetAlongSharedEdges(string? seed, long iter, int step)
+    private static void MeetAlongSharedEdges(string? seed, long iter, int step, bool hasTrench)
     {
-        var surface = TerrainStreamingTests.Surface();
-        var radius = surface.Radius;
+        var ground = TerrainStreamingTests.Surface();
+        var radius = ground.Radius;
+        var between = new StrongBox<int>();
         var component = Gen.Double[-1, 1];
         Gen.Select(component, component, component, Gen.Double[1.5, 5]).Sample(
             (a, b, c, altitudeLog) =>
@@ -123,15 +130,21 @@ public sealed class TerrainMorphTests
                 }
 
                 var up = new double3(a, b, c) * (1 / length);
-                var camera = up * (radius + surface.Sample(up).Height + Math.Pow(10, altitudeLog));
+                var altitude = Math.Pow(10, altitudeLog);
+                var camera = up * (radius + ground.Sample(up).Height + altitude);
+
+                // As far ahead as the camera is high, and a third as deep and wide.
+                ISurface surface = hasTrench ? new TrenchSurface(ground, up + (new double3(b, c, a) * (altitude / radius)), new double3(c, a, -b), altitude / 3, altitude / 3, 10 * altitude) : ground;
                 var view = DetailView.Perspective(camera, viewportHeight: 240, verticalFov: Math.PI / 3, pixelError: 4);
                 var selected = new DetailSelector(8192).Select(surface, view).ToArray();
 
-                // The Nodes nearest the camera, where levels change most: their drawn edges, camera-relative.
+                // The Nodes nearest the camera, where levels change most, or those that end their morph elsewhere than one beside
+                // them: their drawn edges, camera-relative.
                 var nearest = selected
-                    .OrderBy(n => CubeSphere.Bounds(n.Node, radius, surface.Bounds(n.Node)).DistanceTo(camera))
+                    .OrderBy(n => hasTrench && n.MixedEdges == NodeEdges.None)
+                    .ThenBy(n => CubeSphere.Bounds(n.Node, radius, surface.Bounds(n.Node)).DistanceTo(camera))
                     .Take(Built)
-                    .ToDictionary(n => n.Node, n => Edges(surface, n, view, camera, step));
+                    .ToDictionary(n => n.Node, n => Edges(surface, n, camera, step, between));
                 var shared = 0;
                 foreach (var (node, edges) in nearest)
                 {
@@ -177,11 +190,12 @@ public sealed class TerrainMorphTests
             },
             seed: seed,
             iter: iter);
+        Assert.True(!hasTrench || between.Value > 0, "No vertex between two Nodes that end their morph elsewhere is on its way.");
     }
 
     // A Node's four edges as drawn: each lattice vertex on it encoded for the Tile Pool, made camera-relative and morphed
     // by the vertex shader's rule, keyed by the exact ground point it stands for.
-    private static Dictionary<NodeEdges, (double3 Ground, float3 Drawn)[]> Edges(TerrainSurface surface, SelectedNode selected, in DetailView view, double3 camera, int step)
+    private static Dictionary<NodeEdges, (double3 Ground, float3 Drawn)[]> Edges(ISurface surface, SelectedNode selected, double3 camera, int step, StrongBox<int> between)
     {
         var chunk = new SurfaceChunk();
         surface.Build(selected.Node, chunk);
@@ -198,14 +212,20 @@ public sealed class TerrainMorphTests
             Assert.True(error <= 3e-5 + (1e-7 * Length(exact)), $"A point {Length(exact):F0} m away is drawn {error:G3} m off.");
         }
 
-        var range = TerrainMorph.Range(view, surface, selected.Node.Level);
+        var range = TerrainMorph.Range(selected.MorphStart, selected.MorphEnd);
         var points = chunk.Points.ToArray();
 
         (double3, float3) Drawn(int i, int j)
         {
             var index = SurfaceChunk.IndexOf(i, j);
-            var distance = Length(Wide(relative[index]));
-            var factor = TerrainMorph.EdgeFactor(i, j, selected.CoarserEdges, selected.FinerEdges, TerrainMorph.Factor((float)distance, range));
+            var distance = (float)Length(Wide(relative[index]));
+            var factor = TerrainMorph.EdgeFactor(i, j, selected.CoarserEdges, selected.FinerEdges, selected.MixedEdges, selected.EdgeEnds, range, distance);
+            var edge = i == 0 ? NodeEdges.MinX : i == SurfaceChunk.Quads ? NodeEdges.MaxX : j == 0 ? NodeEdges.MinY : NodeEdges.MaxY;
+            if (selected.MixedEdges.HasFlag(edge) && ((i | j) & step) != 0 && factor is > 0 and < 1)
+            {
+                Interlocked.Increment(ref between.Value);
+            }
+
             return (points[index], TerrainMorph.Position(relative, i, j, step, factor));
         }
 

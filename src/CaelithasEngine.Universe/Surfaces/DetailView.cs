@@ -18,6 +18,10 @@ namespace CaelithasEngine.Universe.Surfaces;
 /// flat the ground. The ground under the camera then decides how deep selection goes: <see cref="FinestLevel"/>.
 /// </para>
 /// <para>
+/// Where a Node's ground is rougher than its level's error (<see cref="ISurface.NodeError"/>), it reaches as
+/// far as that shows, and the Nodes around it far enough for balancing to let it: <see cref="NodeReach"/>.
+/// </para>
+/// <para>
 /// The renderer morphs each vertex towards the next coarser grid over the last <see cref="MorphFraction"/> of its
 /// level's range, between <see cref="MorphStart"/> and <see cref="MorphEnd"/>, by its 3D distance to the camera
 /// (Strugar's CDLOD).
@@ -41,6 +45,13 @@ public readonly record struct DetailView(
 {
     /// <summary>The share of each level's range over which vertices morph to the coarser grid.</summary>
     public const double MorphFraction = 0.25;
+
+    /// <summary>From how many times its level's error on a Node's own (<see cref="ISurface.NodeError"/>) makes it split farther
+    /// away.</summary>
+    /// <remarks>The Nodes around such a one reach a side farther, so something shallow that lies in most Nodes would refine them all: a
+    /// net of rivers cost up to 41 % more Nodes, and 5 with this. What stays below it may lie off by up to twice what is
+    /// accepted.</remarks>
+    public const double Rougher = 2;
 
     /// <summary>The default <see cref="MinReach"/>: one Node side.</summary>
     public const double DefaultMinReach = 1;
@@ -98,32 +109,95 @@ public readonly record struct DetailView(
         return Math.Max(MinReach * SurfaceChunk.Quads * spacing, reach);
     }
 
-    /// <summary>The distance at which a level hands over to the next coarser one, fully morphed; infinite for level 0.</summary>
+    /// <summary>The distance from a Node's bounds within which it splits: its level's, or farther where its own ground
+    /// or that of a Node beside it is rougher; 0 if it never does.</summary>
+    /// <remarks>
+    /// <para>
+    /// A Node splits only beside four Nodes of its level, so one that must split far from the camera needs those around it
+    /// split a level before. So a Node also reaches as far as the ground in it and in the eight Nodes around it asks for a
+    /// level deeper, and a Node's side more. Below <see cref="FinestLevel"/> only what is rougher counts.
+    /// </para>
+    /// <para>
+    /// It works out all of it anew, with two samples of the ground: a selection (<see cref="DetailSelector.Select"/>) keeps
+    /// it for each Node.
+    /// </para>
+    /// </remarks>
+    public double NodeReach(ISurface surface, NodeId node)
+    {
+        ArgumentNullException.ThrowIfNull(surface);
+        if (node.Level >= MaxLevel)
+        {
+            return 0;
+        }
+
+        var clearance = Clearance(surface, null, 0);
+        var reach = node.Level < FinestLevelAt(surface, clearance) ? Reach(surface, node.Level) : 0;
+        var rough = RoughGround.Of(surface, null, node);
+        return rough.IsAny ? Math.Max(reach, RoughReach(surface.Radius, node.Level, rough, clearance).Reach) : reach;
+    }
+
+    // How far a Node reaches for ground rougher than its level's, 0 where that doesn't show at the camera's clearance, and from where
+    // its children morph. All levels too coarse for a channel are off by the same, so the reach of one is only a Node's side more
+    // than the next one's, less than the usual share of it: they would split half morphed. So they start once they can split no more.
+    internal (double Reach, double MorphStart) RoughReach(double radius, int level, in RoughGround rough, double clearance)
+    {
+        var own = Shown(rough.Own, Spacing(radius, level));
+        var (reach, split) = (own > clearance ? own : 0, 0.0);
+        if (level + 1 < MaxLevel)
+        {
+            var deeper = Shown(rough.Deeper, Spacing(radius, level + 1));
+            if (deeper > clearance)
+            {
+                // A child splits for its own ground within deeper, and for the Nodes around it half of this Node's side farther.
+                var side = MinReach * SurfaceChunk.Quads * Spacing(radius, level);
+                (reach, split) = (Math.Max(reach, deeper + side), deeper + (side / 2));
+            }
+        }
+
+        return (reach, Math.Max(MorphStartOf(reach), split));
+    }
+
+    // From how far an error still shows, where points lie this far apart.
+    private double Shown(double error, double spacing)
+    {
+        var reach = error * ProjectionScale / PixelError;
+        return LeastSpacing > 0 ? Math.Min(reach, spacing * ProjectionScale / LeastSpacing) : reach;
+    }
+
+    /// <summary>On ordinary ground, the distance at which a level hands over to the next coarser one, fully morphed; infinite for level 0.</summary>
     public double MorphEnd(ISurface surface, int level) =>
         level == 0 ? double.PositiveInfinity : Reach(surface, level - 1);
 
-    /// <summary>The distance at which a level's vertices start to morph towards the next coarser grid.</summary>
-    public double MorphStart(ISurface surface, int level) => MorphEnd(surface, level) * (1 - MorphFraction);
+    /// <summary>The distance at which vertices that end their morph at <paramref name="end"/> start it.</summary>
+    public static double MorphStartOf(double end) => end * (1 - MorphFraction);
+
+    /// <summary>On ordinary ground, the distance at which a level's vertices start to morph towards the next coarser grid.</summary>
+    public double MorphStart(ISurface surface, int level) => MorphStartOf(MorphEnd(surface, level));
 
     /// <summary>
     /// The finest level selection splits Nodes into: the coarsest whose error shows no more than
     /// <see cref="PixelError"/>, or whose points lie under <see cref="LeastSpacing"/> apart, at the camera's height over the
     /// ground below it, but at least <see cref="ContactLevel"/>
-    /// and at most <see cref="MaxLevel"/>.
+    /// and at most <see cref="MaxLevel"/>. Nodes with rougher ground than their level's go deeper
+    /// (<see cref="NodeReach"/>).
     /// </summary>
     /// <remarks>The height is measured along the ground's normal there, so a slope under the camera counts as nearer;
     /// over liquid it is measured to the liquid's surface, unless the view <see cref="IgnoresLiquid"/>. One
     /// <see cref="ISurface.Sample"/> and one <see cref="ISurface.SampleLiquid"/>.</remarks>
-    public int FinestLevel(ISurface surface) => FinestLevelBetween(surface, null, 0);
-
-    // The same over ground on its way to another by a weight (DetailSelector.Weight).
-    internal int FinestLevelBetween(ISurface surface, ISurface? after, double weight)
+    public int FinestLevel(ISurface surface)
     {
         ArgumentNullException.ThrowIfNull(surface);
+        return FinestLevelAt(surface, Clearance(surface, null, 0));
+    }
+
+    // The camera's height over what it sees below it, along the ground's normal; over ground on its way to another by a weight
+    // (DetailSelector.Weight). Below anything at the body's centre.
+    internal double Clearance(ISurface surface, ISurface? after, double weight)
+    {
         var length = Math.Sqrt((Camera.X * Camera.X) + (Camera.Y * Camera.Y) + (Camera.Z * Camera.Z));
         if (!(length > 0))
         {
-            return MaxLevel;
+            return double.NegativeInfinity;
         }
 
         var up = Camera * (1 / length);
@@ -146,6 +220,11 @@ public readonly record struct DetailView(
             clearance = height - liquid;
         }
 
+        return clearance;
+    }
+
+    internal int FinestLevelAt(ISurface surface, double clearance)
+    {
         var level = Math.Clamp(ContactLevel, 0, MaxLevel);
         while (level < MaxLevel && !(surface.LevelError(level) * ProjectionScale <= PixelError * clearance)
             && !(LeastSpacing > 0 && Spacing(surface.Radius, level) * Math.Max(ProjectionScale / LeastSpacing, MinReach * SurfaceChunk.Quads) <= clearance))

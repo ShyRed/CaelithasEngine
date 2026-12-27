@@ -85,7 +85,7 @@ These nine slices build the runtime path first, with simple content: height from
 ## W2h. Per-Node splits
 
 - **Goal:** a deep, narrow channel refines the Nodes it lies in and no others.
-- **Scope:** `Universe/Surfaces` (the selector reads an error per Node beside the one per level), `Rendering/Terrain` (per-level morph ranges), as [terrain-detail.md](../design/terrain-detail.md#next-step-per-node-splits) sketches. With [#204](https://github.com/ShyRed/CaelithasEngine/issues/204), since both decide Node counts.
+- **Scope:** `Universe/Surfaces` (the selector reads an error per Node beside the one per level), `Rendering/Terrain` (per-level morph ranges; built with one per Node), as [terrain-detail.md](../design/terrain-detail.md#per-node-splits) describes. With [#204](https://github.com/ShyRed/CaelithasEngine/issues/204), since both decide Node counts.
 - **Why:** Level Error is one value per level for the whole body, so a river's depth in it would refine the whole planet.
 - **Done when:** on fixture ground with one trench, only Nodes that touch it split deeper; Node counts and terrain cost on today's ground stay within the spread; a clip shows no crack where depths differ.
 - **Tests:** the existing selection and crack properties gain the trench as a row.

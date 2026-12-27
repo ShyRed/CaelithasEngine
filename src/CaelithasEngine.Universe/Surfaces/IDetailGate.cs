@@ -21,5 +21,6 @@ public interface IDetailGate
     /// <summary>Whether <paramref name="node"/> may split.</summary>
     /// <param name="node">A Node that screen-space error would split.</param>
     /// <param name="bounds">Its bounding sphere, as <see cref="CubeSphere.Bounds"/> gives it.</param>
-    bool MaySplit(NodeId node, in NodeBounds bounds);
+    /// <param name="reach">Its reach: how near the camera must be to it for it to split, in metres.</param>
+    bool MaySplit(NodeId node, in NodeBounds bounds, double reach);
 }

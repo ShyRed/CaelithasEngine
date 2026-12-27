@@ -16,6 +16,7 @@ using CaelithasEngine.Rendering.Tests.Terrain;
 using CaelithasEngine.Rendering.Views;
 using CaelithasEngine.Universe;
 using CaelithasEngine.Universe.Surfaces;
+using CaelithasEngine.Universe.Tests;
 using Microsoft.Extensions.Logging;
 using TargetReadback = CaelithasEngine.Rendering.Tests.Views.ViewTests.TargetReadback;
 
@@ -294,6 +295,7 @@ public sealed class MotionTests : IDisposable
     public const string SwayingTree = "a swaying tree";
     public const string MorphingTerrain = "morphing terrain Nodes";
 
+    public const string MorphingTrench = "morphing terrain Nodes around a trench";
     public const string MorphingWater = "a sea over morphing terrain Nodes";
     public const string MorphingHalfTerrain = "morphing terrain Nodes on the half grid";
     public const string MorphingHalfWater = "a sea over morphing terrain Nodes on the half grid";
@@ -311,6 +313,7 @@ public sealed class MotionTests : IDisposable
     [InlineData(MovingCamera)]
     [InlineData(SwayingTree)]
     [InlineData(MorphingTerrain)]
+    [InlineData(MorphingTrench)]
     [InlineData(MorphingWater)]
     [InlineData(MorphingHalfTerrain)]
     [InlineData(MorphingHalfWater)]
@@ -330,6 +333,7 @@ public sealed class MotionTests : IDisposable
             MovingCamera => (MovingCube(host, readbacks, size, frame), 1500, default(float2?)),
             SwayingTree => (Swaying(host, readbacks, size, frame), 300, null),
             MorphingTerrain => (Morphing(host, readbacks, size, frame, sea: null), 6000, null),
+            MorphingTrench => (Morphing(host, readbacks, size, frame, sea: null, hasTrench: true), 6000, null),
             MorphingWater => (Morphing(host, readbacks, size, frame, sea: 2), 4000, null),
             MorphingHalfTerrain => (Morphing(host, readbacks, size, frame, sea: null, TerrainGrid.Half), 6000, null),
             MorphingHalfWater => (Morphing(host, readbacks, size, frame, sea: 2, TerrainGrid.Half), 4000, null),
@@ -645,14 +649,15 @@ public sealed class MotionTests : IDisposable
     // triangulates each quad along its (i, j) to (i + 1, j + 1) diagonal. Skirts hang under the edges and never show here.
     // With a sea, `sea` metres above the ground under the origin, the same grid is drawn again at its level, lifted and
     // morphed as water.slang does; the drowned Nodes' coarser grid is the same surface to well under a pixel.
-    private static Twin Morphing(TestHost host, Readbacks readbacks, int2 size, FrameId frame, double? sea, TerrainGrid grid = TerrainGrid.Full)
+    // With a trench, its Nodes are finer than those beside them, and edges between Nodes of a level take the range both share.
+    private static Twin Morphing(TestHost host, Readbacks readbacks, int2 size, FrameId frame, double? sea, TerrainGrid grid = TerrainGrid.Full, bool hasTrench = false)
     {
         var renderer = host.Game.Rendering;
         renderer.Settings = renderer.Settings with { TerrainGrid = grid };
         var step = grid == TerrainGrid.Half ? 2 : 1;
 
         // On the half grid each level shows a quarter of the error, so these hills want more Nodes than 2,048 slots hold.
-        var (terrain, _) = AddGround(renderer, frame, radius: 6_371_000, detailHeight: 60, detailOctaves: 6, sea, slots: 2048 * step);
+        var (terrain, _) = AddGround(renderer, frame, radius: 6_371_000, detailHeight: 60, detailOctaves: hasTrench ? 1 : 6, sea, slots: 2048 * step, hasTrench);
         var camera = new Camera { Position = new UniversePosition(frame, new double3(0, 40, 0)), Orientation = Rotation.About(double3.UnitX, -0.7), VerticalFieldOfView = 1.0 };
         renderer.AddView(camera);
         Settle(host, terrain);
@@ -670,7 +675,6 @@ public sealed class MotionTests : IDisposable
         var tanHalfHeight = Math.Tan(camera.VerticalFieldOfView * 0.5);
         var eyeNow = now.Origin - centre;
         var eye = new TerrainEye(eyeNow, now.AxisX, now.AxisY, now.AxisZ, tanHalfHeight * aspect, tanHalfHeight, size.Y);
-        var detail = terrain.Streamer.Detail(eye);
         var unit = terrain.Pool.Unit;
         var offset = TerrainPosition.Eye(eyeNow, unit);
         var move = eyeNow - (before.Origin - centre);
@@ -686,6 +690,7 @@ public sealed class MotionTests : IDisposable
         var levelBefore = new float3[relativeNow.Length];
         var corners = new Corner[SurfaceChunk.Samples * SurfaceChunk.Samples];
         var drawn = terrain.Streamer.Select(eye).ToArray(); // the View's own selection again: settled, so the same
+        var between = 0;
         foreach (var node in drawn)
         {
             surface.Build(node.Node, chunk);
@@ -703,7 +708,7 @@ public sealed class MotionTests : IDisposable
                 }
             }
 
-            var range = TerrainMorph.Range(detail, surface, node.Node.Level);
+            var range = TerrainMorph.Range(node.MorphStart, node.MorphEnd);
             DrawGrid(node, range, relativeNow, relativeBefore, 1);
             if (chunk.Liquid is not null)
             {
@@ -711,7 +716,8 @@ public sealed class MotionTests : IDisposable
             }
         }
 
-        TestContext.Current.TestOutputHelper?.WriteLine($"Terrain: {drawn.Length} Nodes in view of {terrain.Streamer.Selected.Length} selected, {terrain.Stats}");
+        TestContext.Current.TestOutputHelper?.WriteLine($"Terrain: {drawn.Length} Nodes in view of {terrain.Streamer.Selected.Length} selected, {terrain.Stats}, {between} vertices morphing by an edge's own range");
+        Assert.Equal(hasTrench, between > 0);
         return twin;
 
         // The morph goes by the ground's distance, for the ground's own grid and for the liquid's above it.
@@ -722,8 +728,11 @@ public sealed class MotionTests : IDisposable
                 for (var i = 0; i < SurfaceChunk.Samples; i += step)
                 {
                     var index = SurfaceChunk.IndexOf(i, j);
-                    var factorNow = TerrainMorph.EdgeFactor(i, j, node.CoarserEdges, node.FinerEdges, TerrainMorph.Factor(Length(relativeNow[index]), range));
-                    var factorBefore = TerrainMorph.EdgeFactor(i, j, node.CoarserEdges, node.FinerEdges, TerrainMorph.Factor(Length(relativeBefore[index]), range));
+                    var factorNow = TerrainMorph.EdgeFactor(i, j, node.CoarserEdges, node.FinerEdges, node.MixedEdges, node.EdgeEnds, range, Length(relativeNow[index]));
+                    var factorBefore = TerrainMorph.EdgeFactor(i, j, node.CoarserEdges, node.FinerEdges, node.MixedEdges, node.EdgeEnds, range, Length(relativeBefore[index]));
+                    var isEdge = (i == 0 && node.MixedEdges.HasFlag(NodeEdges.MinX)) || (i == SurfaceChunk.Quads && node.MixedEdges.HasFlag(NodeEdges.MaxX))
+                        || (j == 0 && node.MixedEdges.HasFlag(NodeEdges.MinY)) || (j == SurfaceChunk.Quads && node.MixedEdges.HasFlag(NodeEdges.MaxY));
+                    between += isEdge && ((i | j) & step) != 0 && factorNow is > 0 and < 1 ? 1 : 0;
                     corners[(j * SurfaceChunk.Samples) + i] = new Corner(
                         Clip(now, Turn(turnNow, TerrainMorph.Position(placedNow, i, j, step, factorNow))),
                         Clip(before, Turn(turnBefore, TerrainMorph.Position(placedBefore, i, j, step, factorBefore))),
@@ -798,7 +807,7 @@ public sealed class MotionTests : IDisposable
     // on its +Y cube face, lies at about y = 0; and the ground's height there at x, z. Streaming splits a level only once
     // the one above is in, so a small body, with few levels down to the ground's detail, settles in fewer Frames. `sea`,
     // when there is one, is its level above the ground under the origin.
-    private static (TerrainInstance Terrain, Func<double, double, double> GroundAt) AddGround(Renderer renderer, FrameId frame, double radius, double detailHeight, int detailOctaves, double? sea = null, int slots = 2048)
+    private static (TerrainInstance Terrain, Func<double, double, double> GroundAt) AddGround(Renderer renderer, FrameId frame, double radius, double detailHeight, int detailOctaves, double? sea = null, int slots = 2048, bool hasTrench = false)
     {
         var land = new TerrainGenerator().Generate(
             new TerrainRecipe
@@ -807,7 +816,14 @@ public sealed class MotionTests : IDisposable
             },
             new GenContext(new GenScratch(0)));
         var height = land.Sample(double3.UnitY).Height;
-        var surface = new SeaSurface(land, sea is { } above ? height + above : double.NegativeInfinity);
+        ISurface surface = new SeaSurface(land, sea is { } above ? height + above : double.NegativeInfinity);
+        if (hasTrench)
+        {
+            // Across the way ahead, far enough for the edges between its Nodes and the others to be in view, on their way to the
+            // coarser grid.
+            surface = new TrenchSurface(surface, new double3(0, radius, -350), double3.UnitX, depth: 60, width: 30, length: 6_000);
+        }
+
         var top = surface.Radius + height;
         var terrain = renderer.AddTerrain(
             surface, new UniversePosition(frame, new double3(0, -top, 0)), new TerrainOptions
