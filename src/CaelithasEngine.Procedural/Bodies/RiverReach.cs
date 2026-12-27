@@ -2,6 +2,7 @@ using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Maths;
+using CaelithasEngine.Procedural.Climate;
 using CaelithasEngine.Procedural.Noise;
 
 namespace CaelithasEngine.Procedural.Bodies;
@@ -38,7 +39,7 @@ internal sealed class RiverShape
     /// <param name="scale">Its heights against Earth's (<see cref="HeightLimits.Scale"/>).</param>
     public RiverShape(Seed seed, double radius, int size, double scale)
     {
-        Waterfall = Falls * scale;
+        (Scale, Waterfall) = (scale, Falls * scale);
         (Seed, Radius) = (seed.Derive("rivers"), radius);
         (_broad, _near) = (NoiseKey.From(Seed.Derive("winding-broad")), NoiseKey.From(Seed.Derive("winding")));
         _cells = size * (2 / Math.PI);
@@ -49,6 +50,12 @@ internal sealed class RiverShape
 
     /// <summary>The body's radius, in metres.</summary>
     public double Radius { get; }
+
+    /// <summary>The body's heights against Earth's (<see cref="HeightLimits.Scale"/>).</summary>
+    public double Scale { get; }
+
+    /// <summary>Cubic metres a second for one unit of <see cref="HeldWaters.WaterOf"/>.</summary>
+    public double CubicMetres => Radius * Radius / (Erosion.UnitsPerMetre * (1L << 40) * RainStage.Year);
 
     /// <summary>How far a reach with a waterfall falls at least, in metres.</summary>
     public double Waterfall { get; }
@@ -150,6 +157,14 @@ internal readonly struct RiverReach
     /// <summary>Whether it falls so far that some of it is a waterfall.</summary>
     public bool IsWaterfall => Fall > 0 && Fall >= _shape.Waterfall;
 
+    /// <summary>The way the river takes at a place, without its bends, as a unit vector.</summary>
+    /// <param name="t">As for <see cref="At"/>.</param>
+    public double3 AlongAt(double t)
+    {
+        var along = Speed(t);
+        return along.Length() is > 0 and var length ? along * (1 / length) : default;
+    }
+
     /// <summary>A place on the river.</summary>
     /// <param name="t">0 at the upper node to 1 at the lower one. Even steps are not quite even lengths.</param>
     public RiverPoint At(double t)
@@ -157,7 +172,7 @@ internal readonly struct RiverReach
         t = Math.Clamp(t, 0, 1);
         var s = 1 - t;
         var curve = (s * s * s * _a) + (3 * s * s * t * _b) + (3 * s * t * t * _c) + (t * t * t * _d);
-        var along = 3 * ((s * s * (_b - _a)) + (2 * s * t * (_c - _b)) + (t * t * (_d - _c)));
+        var along = Speed(t);
         var speed = along.Length();
         if (speed > 0)
         {
@@ -177,6 +192,8 @@ internal readonly struct RiverReach
 
         return new RiverPoint(curve * (1 / curve.Length()), _level.From - ((_level.From - _level.To) * t), (_discharge.From * s) + (_discharge.To * t));
     }
+
+    private double3 Speed(double t) => 3 * (((1 - t) * (1 - t) * (_b - _a)) + (2 * (1 - t) * t * (_c - _b)) + (t * t * (_d - _c)));
 
     // From one half's number to the next one's, each between −1 and 1 and 0 at the reach's ends.
     private double Between(int half, int what, double ease)
