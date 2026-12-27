@@ -5,15 +5,34 @@ using CaelithasEngine.Procedural.Bodies;
 
 namespace CaelithasEngine.Procedural.Tests.Bodies;
 
-/// <summary>Body Maps that several tests read, each baked once a process: a bake is most of such a test's time.</summary>
-/// <remarks>A map never changes once made, so any number of tests read one at once. Tests of the Bake itself make their own.</remarks>
+/// <summary>Body Maps that several tests read, each stage of each body made once a process: a bake is most of such a test's
+/// time.</summary>
+/// <remarks>A map never changes once made, so any number of tests read one at once. A test asks for no more stages than it reads: rain
+/// and drainage are a third of a bake and leave the ground as it is.</remarks>
 internal static class SharedBodies
 {
-    private static readonly ConcurrentDictionary<(BodyRecipe Recipe, int Size), Lazy<BodyMap>> Baked = new();
+    private static readonly BodyStage[] Stages = BodyBakes.DefaultStages();
+    private static readonly ConcurrentDictionary<(BodyRecipe Recipe, int Size, int Stages), Lazy<BodyMap>> Made = new();
 
-    /// <summary>The map of <paramref name="recipe"/>'s body with <paramref name="size"/> cells along a face.</summary>
-    public static BodyMap Bake(in BodyRecipe recipe, int size = 64) => Baked.GetOrAdd(
-        (recipe, size), static asked => new Lazy<BodyMap>(() => BodyBakes.BakeNow(asked.Recipe, asked.Size, new GenScratch(1 << 20)))).Value;
+    /// <summary>The whole map of <paramref name="recipe"/>'s body with <paramref name="size"/> cells along a face, as
+    /// <see cref="BodyBakes.BakeNow"/> gives it.</summary>
+    public static BodyMap Bake(in BodyRecipe recipe, int size = 64) => Of(recipe, size, Stages.Length);
+
+    /// <summary>The same as far as its ground is finished: worn, without the rain and the drainage that come after.</summary>
+    public static BodyMap Ground(in BodyRecipe recipe, int size = 64) => Through<ErosionStage>(recipe, size);
+
+    /// <summary>The same up to one of its stages.</summary>
+    public static BodyMap Through<TStage>(in BodyRecipe recipe, int size = 64)
+        where TStage : BodyStage => Of(recipe, size, Array.FindIndex(Stages, stage => stage is TStage) + 1);
+
+    private static BodyMap Of(BodyRecipe recipe, int size, int stages) => stages == 0 ? new BodyMap(BodyGrid.Whole(size)) : Made.GetOrAdd(
+        (recipe, size, stages),
+        static asked => new Lazy<BodyMap>(() =>
+        {
+            var before = Of(asked.Recipe, asked.Size, asked.Stages - 1);
+            var stage = new BodyStageRecipe { Work = Stages[asked.Stages - 1].For(new BodyInput(asked.Recipe.Nearest("recipe"))), Size = asked.Size, BeforeKey = 0, CoarserKey = 0, Before = asked.Stages == 1 ? null : before };
+            return before.Overlay(new BodyStageGenerator(Stages[asked.Stages - 1]).Generate(stage, new GenContext(new GenScratch(1 << 20))));
+        })).Value;
 
     /// <summary>A map's cells, names and plain values in the order that golden hashes were taken in. Not the bytes of the Asset Cache:
     /// those are packed, and may change with the packer.</summary>

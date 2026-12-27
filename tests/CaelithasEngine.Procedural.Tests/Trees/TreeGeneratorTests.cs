@@ -21,53 +21,34 @@ public sealed class TreeGeneratorTests
     // words are Visual Output: each must come out the same twice, and the budget, silhouette, wind and root properties
     // below hold them, with the Preview drift bound on the flora sheets; no hash pins them.
     [Theory]
-    [InlineData("broadleaf", "skeleton", "3e4f6c3c8e2b12d9b0e57f8df840990a")]
-    [InlineData("broadleaf", "level0", null)]
-    [InlineData("broadleaf", "level1", null)]
-    [InlineData("broadleaf", "level2", null)]
-    [InlineData("broadleaf", "level3", null)]
-    [InlineData("broadleaf", "wind", null)]
-    [InlineData("broadleaf", "caster", null)]
-    [InlineData("conifer", "skeleton", "72637e26a5a3134534fe4c82bf533c27")]
-    [InlineData("conifer", "level0", null)]
-    [InlineData("conifer", "level1", null)]
-    [InlineData("conifer", "level2", null)]
-    [InlineData("conifer", "level3", null)]
-    [InlineData("conifer", "wind", null)]
-    [InlineData("conifer", "caster", null)]
-    [InlineData("birch", "skeleton", "41c19e26f3f180f5798ec9db9e111d29")]
-    [InlineData("birch", "level0", null)]
-    [InlineData("birch", "level1", null)]
-    [InlineData("birch", "level2", null)]
-    [InlineData("birch", "level3", null)]
-    [InlineData("birch", "wind", null)]
-    [InlineData("birch", "caster", null)]
-    [InlineData("broadleaf-low-poly", "level1", null)]
-    [InlineData("broadleaf-interior", "skeleton", "d0f9c6e8629934c44b40299af79da6f4")]
-    [InlineData("conifer-edge", "skeleton", "196befddb3aa0f9e9866a25d917be630")]
-    [InlineData("conifer-interior", "skeleton", "27d9a1e03874485ef6afcb5a5472a7b8")]
-    public void Species_FixedSeed_SkeletonIsPinnedAndEveryStageIsPure(string species, string stage, string? hash)
+    [InlineData("broadleaf", "3e4f6c3c8e2b12d9b0e57f8df840990a")]
+    [InlineData("conifer", "72637e26a5a3134534fe4c82bf533c27")]
+    [InlineData("birch", "41c19e26f3f180f5798ec9db9e111d29")]
+    [InlineData("broadleaf-low-poly", null)]
+    [InlineData("broadleaf-interior", "d0f9c6e8629934c44b40299af79da6f4")]
+    [InlineData("conifer-edge", "196befddb3aa0f9e9866a25d917be630")]
+    [InlineData("conifer-interior", "27d9a1e03874485ef6afcb5a5472a7b8")]
+    public void Species_FixedSeed_SkeletonIsPinnedAndEveryStageIsPure(string species, string? hash)
     {
+        // Both trees that the check grows, stage by stage.
+        var stages = new List<(string Stage, string Hash)>();
         Action<TreeBundle, GoldenHash> write = (tree, golden) =>
         {
-            switch (stage)
+            golden.Add<TreeNode>(tree.Skeleton.Nodes).Add<TreeLimb>(tree.Skeleton.Limbs).Add<float>(tree.Skeleton.Light);
+            golden.Add(tree.Mesh.Physics.Mass).Add<CapsuleCollider>(tree.Mesh.Physics.Capsules);
+            for (var level = 0; level <= MeshBundle.LevelCount; level++)
             {
-                case "skeleton":
-                    golden.Add<TreeNode>(tree.Skeleton.Nodes).Add<TreeLimb>(tree.Skeleton.Limbs).Add<float>(tree.Skeleton.Light);
-                    golden.Add(tree.Mesh.Physics.Mass).Add<CapsuleCollider>(tree.Mesh.Physics.Capsules);
-                    break;
-                case "wind":
-                    foreach (var level in tree.Mesh.Levels)
-                    {
-                        golden.Add<uint>(level.Vertices.ToArray().Select(v => v.Color).ToArray());
-                    }
-
-                    break;
-                default:
-                    var detail = stage == "caster" ? tree.Mesh.Caster! : tree.Mesh.Levels[stage[^1] - '0'];
-                    golden.Add<MeshFileVertex>(detail.Vertices).Add<uint>(detail.Indices).Add<MeshFileSubmesh>(detail.Submeshes);
-                    break;
+                var detail = level < MeshBundle.LevelCount ? tree.Mesh.Levels[level] : tree.Mesh.Caster!;
+                Note(level < MeshBundle.LevelCount ? $"level {level}" : "caster", one => one.Add<MeshFileVertex>(detail.Vertices).Add<uint>(detail.Indices).Add<MeshFileSubmesh>(detail.Submeshes));
             }
+
+            Note("wind", one =>
+            {
+                foreach (var level in tree.Mesh.Levels)
+                {
+                    one.Add<uint>(level.Vertices.ToArray().Select(v => v.Color).ToArray());
+                }
+            });
         };
 
         if (hash is null)
@@ -77,6 +58,16 @@ public sealed class TreeGeneratorTests
         else
         {
             GoldenTest.Check(new TreeGenerator(), Recipe(species, 7), version: 7, hash, write, Scratch);
+        }
+
+        Assert.Equal(2 * (MeshBundle.LevelCount + 2), stages.Count);
+        Assert.Equal(stages.Take(stages.Count / 2), stages.Skip(stages.Count / 2));
+
+        void Note(string stage, Action<GoldenHash> add)
+        {
+            using var one = new GoldenHash();
+            add(one);
+            stages.Add((stage, one.ToString()));
         }
     }
 

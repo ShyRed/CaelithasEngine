@@ -10,6 +10,8 @@ namespace CaelithasEngine.Procedural.Tests.Bodies;
 /// neighbours' solves hold the same waters and fit together.</summary>
 public sealed class RegionErosionTests
 {
+    private static readonly ConcurrentDictionary<BodyRecipe, Lazy<CoarseWear>> Worn = new();
+
     // Heights and radii at the ends of what a Recipe allows. Two regions side by side, the first at a corner of the cube; on one
     // body they lie on two of its faces.
     [Theory]
@@ -46,11 +48,14 @@ public sealed class RegionErosionTests
                 var change = after[cell] - before[cell];
                 Assert.InRange(change, (-HeightLimits.Down * limit) - 0.01, (HeightLimits.Up * limit) + 0.01);
                 Assert.True(before[cell] >= 0 == after[cell] >= 0, $"Region {region}: cell {cell} went from {before[cell]} m to {after[cell]} m.");
-                var isShore = before[cell] < 0 || Enumerable.Range(0, BodyGrid.Slots).Any(slot => grid.Neighbour(cell, slot) is >= 0 and var next && before[next] < 0);
-                var isRiver = waters.At(grid.BodyCell(cell), before[cell], out _) == Water.River;
-                Assert.True(!isShore || change == 0 || isRiver, $"Region {region}: the shore moved at cell {cell}.");
-                var bed = wear.Bed.Sample(grid.Direction(cell), out _);
-                Assert.True(isRiver || after[cell] >= Math.Min(before[cell], bed) - 0.01, $"Region {region}: a stream at cell {cell} lies at {after[cell]} m, deeper than a large river would at {bed:F0} m.");
+                if (change != 0 && waters.At(grid.BodyCell(cell), before[cell], out _) != Water.River)
+                {
+                    var isShore = before[cell] < 0 || Enumerable.Range(0, BodyGrid.Slots).Any(slot => grid.Neighbour(cell, slot) is >= 0 and var next && before[next] < 0);
+                    Assert.False(isShore, $"Region {region}: the shore moved at cell {cell}.");
+                    var bed = change < 0 ? wear.Bed.Sample(grid.Direction(cell), out _) : double.MinValue;
+                    Assert.True(after[cell] >= Math.Min(before[cell], bed) - 0.01, $"Region {region}: a stream at cell {cell} lies at {after[cell]} m, deeper than a large river would at {bed:F0} m.");
+                }
+
                 (moved, land) = before[cell] >= 0 ? (moved + Math.Abs(change), land + 1) : (moved, land);
             }
 
@@ -119,17 +124,17 @@ public sealed class RegionErosionTests
         Assert.Equal("c117880c2a93e3f026eac63e4f641155", hash.Add<float>(alone).ToString());
     }
 
-    private static CoarseWear Wear(BodyRecipe recipe)
+    // Laid out once a body, as in a game, though more slowly: a game lays more at once and gets the same.
+    private static CoarseWear Wear(BodyRecipe recipe) => Worn.GetOrAdd(recipe, static asked => new Lazy<CoarseWear>(() =>
     {
-        var map = SharedBodies.Bake(recipe);
-        var wear = CoarseWear.Of(recipe, map, new MapShape(recipe, map))!;
+        var map = SharedBodies.Bake(asked);
+        var wear = CoarseWear.Of(asked, map, new MapShape(asked, map))!;
         while (!wear.Lay(10))
         {
-            // A game lays more at once and gets the same.
         }
 
         return wear;
-    }
+    })).Value;
 
     private static (float[] Before, float[] After) Solve(BodyRecipe recipe, int region)
     {
