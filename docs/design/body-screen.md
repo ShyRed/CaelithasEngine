@@ -7,7 +7,7 @@ Two Screens in which a player or a developer picks a planet, has it made and goe
 ## The flow
 
 1. **Pick one** from a list: the game's examples, then the engine's five starting points. Confirming one starts making it. Two lines say what it is and how far it is.
-2. **Go there.** If it isn't ready the player leaves as soon as it is, and the button calls that off meanwhile. While away there is a way home on this Screen too.
+2. **Go there.** If it isn't ready the player leaves as soon as it is, and the button calls that off meanwhile. So does picking another planet, or changing this one. While away there is a way home on this Screen too.
 3. **Change it:** a second Screen with every value, by pages. Nothing is made before the player says so. What they made is first in the list from then on.
 4. **Random planet:** a Seed, and sea, warmth and heights drawn with it, mild enough to walk on. A Seed alone gives much the same climate each time, as light and orbit are the same.
 

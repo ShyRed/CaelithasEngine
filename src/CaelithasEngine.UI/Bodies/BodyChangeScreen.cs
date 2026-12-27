@@ -25,7 +25,10 @@ internal sealed class BodyChangeScreen : IScreen
     private readonly string[] _helps;
     private readonly string[] _pages;
     private readonly string[] _starts;
-    private readonly string _title;
+    // The planet the player came with, and the start it was made from; undoing leads back to it.
+    private readonly BodyChoice _opened;
+    private readonly int _openedStart;
+    private string _title = "";
     private BodyChoice _from;
     private BodyRecipe _recipe;
     private BodyWords? _words;
@@ -34,8 +37,7 @@ internal sealed class BodyChangeScreen : IScreen
 
     public BodyChangeScreen(BodyScreen planets, BodyChoice choice, int start)
     {
-        (_planets, _rows, _start, _from) = (planets, planets.Options.Rows, start, choice);
-        _title = $"Change {choice.Name}";
+        (_planets, _rows, _opened, _openedStart, _from) = (planets, planets.Options.Rows, choice, start, choice);
         _values = new OpenValue[_rows.Count];
         _texts = new string[_rows.Count];
         _helps = new string[_rows.Count];
@@ -55,7 +57,7 @@ internal sealed class BodyChangeScreen : IScreen
         }
 
         _pages = [.. pages];
-        Load(choice.Recipe);
+        StartFrom(choice, start);
     }
 
     // What is said about the planet as it is now; null until that is worked out.
@@ -104,8 +106,7 @@ internal sealed class BodyChangeScreen : IScreen
     {
         if (ui.Dropdown("Start from", ref _start, _starts))
         {
-            _from = _planets.Starts[_start];
-            Load(_from.Recipe);
+            StartFrom(_planets.Starts[_start], _start);
         }
 
         ui.Tooltip("Sets every value to those of another planet.");
@@ -144,7 +145,7 @@ internal sealed class BodyChangeScreen : IScreen
         ui.Tooltip("Lets go of every value: light and Seed decide.");
         if (ui.Button("Undo all changes"))
         {
-            Load(_from.Recipe);
+            StartFrom(_opened, _openedStart);
         }
     }
 
@@ -166,6 +167,12 @@ internal sealed class BodyChangeScreen : IScreen
 
             ui.Tooltip(_helps[i]);
         }
+    }
+
+    private void StartFrom(BodyChoice choice, int start)
+    {
+        (_from, _start, _title) = (choice, start, $"Change {choice.Name}");
+        Load(choice.Recipe);
     }
 
     private void Load(in BodyRecipe recipe)
