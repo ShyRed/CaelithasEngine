@@ -1,6 +1,6 @@
 # `BodyScreen`: planets to pick and change
 
-Status: the flow is **decided** by the maintainer (2026-12-26); the Screens are built, the sample doesn't show them yet · Package: `CaelithasEngine.UI` (`BodyScreen`, `BodyRow`, `BodyChoice`, `IBodyTrips`) · Extends [body-recipes.md](body-recipes.md) and [ui-kit.md](ui-kit.md)
+Status: the flow is **decided** by the maintainer (2026-12-26); built, and shown by [the sample](sample-worlds.md#planets-in-the-players-menu) · Package: `CaelithasEngine.UI` (`BodyScreen`, `BodyRow`, `BodyChoice`, `IBodyTrips`) · Extends [body-recipes.md](body-recipes.md) and [ui-kit.md](ui-kit.md)
 
 Two Screens in which a player or a developer picks a planet, has it made and goes there, while the game runs on. It is where every feature of a body is shown ([body-landforms.md](body-landforms.md#the-rules)). A game that never opens it has nothing of it, and trimming removes it.
 

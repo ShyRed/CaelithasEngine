@@ -4,6 +4,7 @@ using CaelithasEngine.Procedural.Bodies;
 using CaelithasEngine.Procedural.Climate;
 using CaelithasEngine.Procedural.Terrain;
 using CaelithasEngine.Rendering.Terrain;
+using CaelithasEngine.UI.Bodies;
 using CaelithasEngine.Universe;
 using CaelithasKingdoms.Game;
 
@@ -83,6 +84,17 @@ public sealed class OtherWorldTests
         var (lux, radius) = worlds.SunAt(far.Body);
         Assert.InRange(lux / 128_000 / (BodyOrbit.Of(World.System, 11).Light / 1_361), 0.8, 1.25);
         Assert.Equal(World.System.Star.Radius, Math.Sin(radius) * sun.Length(), 1);
+
+        // The menu's planets have places of their own on one orbit, so any of them can be asked for from any other.
+        var (ice, desert) = (Planets.Examples[4], Planets.Examples[3]);
+        var there = worlds.Ask(ice);
+        var second = worlds.Ask(desert, on: there);
+        Assert.Equal((there, second, there), (worlds.Find(ice), worlds.Find(desert), worlds.Ask(ice)));
+        Assert.NotEqual(there.Place, second.Place);
+        frames.Update(time);
+        var apart = frames.Between(there.Body.InertialFrame, second.Body.InertialFrame).Apply(default).Length();
+        Assert.InRange(apart / World.System.Bodies[Planets.OrbitOf].Orbit.SemiMajorAxis, 0.5, 2.1);
+        Assert.Equal(BodyOrbit.Of(World.System, Planets.OrbitOf), second.Body.Place!.Seasons);
         worlds.Clear();
         Assert.Empty(host.Game.Bodies);
     }
@@ -116,6 +128,14 @@ public sealed class OtherWorldTests
         Assert.InRange(frames, dark, dark + 1);
         Eventually.Until(() => { curtain.Advance(Frame, isThere: false); return curtain.IsOpen; }, "it to open", maxSpins: 14);
         Assert.Equal((0f, 1), (curtain.Black, changed));
+    }
+
+    // Who has asked to go is taken from the game, the pause Screen and the planets, and not out of the middle of their settings.
+    [Fact]
+    public void A_trip_waits_until_the_player_has_left_the_settings()
+    {
+        Assert.True(DawnScene.MayLeave(null) && DawnScene.MayLeave(new PauseScreen(null!, null!)) && DawnScene.MayLeave(new BodyScreen(new PlanetTrips(null!))));
+        Assert.False(DawnScene.MayLeave(new SettingsScreen(null!, null!)) || DawnScene.MayLeave(new ControlsScreen(null!)));
     }
 
     // No click is lost, whenever it comes: while the picture falls dark, is dark or opens again, the last wish is where the player ends
@@ -209,8 +229,9 @@ public sealed class OtherWorldTests
         }
     }
 
-    // Wherever the sun stands, the player lands by day, on the shore facing open water where there is one, on low land where
-    // there is no sea, and on the sea where there is no land.
+    // Wherever the sun stands, the player lands by day, on a shore with open water beside it where there is one, on low land where
+    // there is no sea, and on the sea where there is no land. A planet that promises mountains has them before the player, unless it
+    // has none.
     [Theory]
     [InlineData(0.6, 1, 6_371_000, LandingGround.Shore)]
     [InlineData(0, 1, 6_371_000, LandingGround.Land)]
@@ -218,7 +239,11 @@ public sealed class OtherWorldTests
     [InlineData(0.6, 3, 1_048_000, LandingGround.Shore)]
     [InlineData(0, 0, 100_000, LandingGround.Land)]
     [InlineData(1, 0, 100_000, LandingGround.Sea)]
-    public void The_player_lands_by_day_on_the_best_ground_there_is(double sea, double relief, double radius, object expected)
+    [InlineData(0.5, 3, 6_371_000, LandingGround.Front, true)]
+    [InlineData(0, 3, 6_371_000, LandingGround.Front, true)]
+    [InlineData(0, 0, 100_000, LandingGround.Land, true)]
+    [InlineData(1, 1, 6_371_000, LandingGround.Sea, true)]
+    public void The_player_lands_by_day_on_the_best_ground_there_is(double sea, double relief, double radius, object expected, bool wantsMountains = false)
     {
         var recipe = new BodyRecipe { Seed = 11, OceanShare = sea, Relief = relief, Radius = radius };
         using var pool = new GenerationPool();
@@ -234,7 +259,7 @@ public sealed class OtherWorldTests
         var ground = new CoarseSurface(bake.Recipe, bake.Shape!);
         foreach (var sun in (ReadOnlySpan<double3>)[new(1, 0, 0), new(0, 0, 1), new(-0.6, 0.64, -0.48)])
         {
-            var landing = LandingSearch.Find(bake.Shape!, ground, sun);
+            var landing = LandingSearch.Find(bake.Shape!, ground, sun, wantsMountains ? LandingHint.Mountains : LandingHint.None);
             Assert.Equal(expected, landing.Ground);
             Assert.InRange(double3.Dot(landing.Direction, sun), 0.24, 0.88);
             Assert.True(LandingSearch.IsDay(landing.Direction, sun) && !LandingSearch.IsDay(landing.Direction, sun * -1));
@@ -247,8 +272,22 @@ public sealed class OtherWorldTests
             }
 
             Assert.True(landing.Ground == LandingGround.Shore ? height is > 1 and < 3 : height > 0, $"{landing.Ground} at {height} m");
-            var ahead = landing.Direction + (landing.Heading * 0.004);
-            Assert.True(landing.Ground == LandingGround.Land || ground.Sample(ahead / ahead.Length()).Height < 0);
+            if (landing.Ground == LandingGround.Shore)
+            {
+                // Along the coast: the open water lies to one side, in view.
+                Assert.Contains((double[])[-55, 55], turn => Ahead(landing, 25_000, turn) < 0);
+            }
+            else if (landing.Ground == LandingGround.Front)
+            {
+                Assert.Contains(Enumerable.Range(1, 40), step => Ahead(landing, step * 2_000, 0) > height + 1_000);
+            }
+
+            double Ahead(in Landing from, double metres, double degrees)
+            {
+                var (turn, side) = (degrees * Math.PI / 180, double3.Cross(from.Direction, from.Heading));
+                var there = from.Direction + (((from.Heading * Math.Cos(turn)) + (side * Math.Sin(turn))) * (Math.Min(metres, 0.25 * radius) / radius));
+                return ground.Sample(there / there.Length()).Height;
+            }
         }
     }
 }
