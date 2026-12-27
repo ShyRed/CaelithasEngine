@@ -523,11 +523,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         }
 
         _tour = _tour?.Advance(this, frame.Delta.TotalSeconds);
-        // A planet of the menu gets its landing place at once, so that it is ready when the player says go.
-        if (_worlds?.Last is { Planet: not null, Landing: null, Failure: null } asked)
-        {
-            _worlds.TryLand(asked, out _);
-        }
+        // The planets of the menu get their landing places at once, so that they are ready when the player says go.
+        _worlds?.FindLandings();
 
         if (_cuts.Wish is { World.Failure: { } failure } failed)
         {
@@ -568,8 +565,12 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
             if (_descent is { } descent)
             {
-                Descend(ref descent, frame.Delta.TotalSeconds);
-                _descent = descent.Part < 1 ? descent : null;
+                // Not behind the black: the player sees all of the way.
+                if (!_cuts.IsDown)
+                {
+                    Descend(ref descent, frame.Delta.TotalSeconds);
+                    _descent = descent.Part < 1 ? descent : null;
+                }
             }
             else if (!IsWalkHeld)
             {
@@ -801,9 +802,15 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         DawnFeature.LogAsked(_game.Logging.CreateLogger("CaelithasKingdoms.Dawn"), world.Name, world.Body.Bake!.State);
     }
 
-    // The same for a planet of the player's menu.
+    // The same for a planet of the player's menu. Whoever picks another no longer waits for the one they wanted to go to: it may not
+    // even be in the menu's list any more.
     public OtherWorld Ask(BodyChoice planet)
     {
+        if (Going is { } going && going.Planet != planet)
+        {
+            Stay();
+        }
+
         var world = _worlds!.Ask(planet, _away, Going);
         DawnFeature.LogAsked(_game.Logging.CreateLogger("CaelithasKingdoms.Dawn"), world.Name, world.Body.Bake!.State);
         return world;

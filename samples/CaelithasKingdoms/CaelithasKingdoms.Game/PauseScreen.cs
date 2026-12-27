@@ -73,6 +73,7 @@ internal sealed class PauseScreen(GameContext game, DawnScene dawn) : IScreen
                 (_, { } next, BodyTripState.Leaving) => $"You leave for {next.Name} as soon as it is ready.",
                 (_, { } next, BodyTripState.Ready) => $"{next.Name} is ready: you can go there.",
                 (_, { } next, BodyTripState.Making) => $"{next.Name} is being made.",
+                (_, { } next, BodyTripState.Failed) => $"{next.Name} could not be made.",
                 ({ } away, _, _) => $"You are on {away.Name}.",
                 _ => "You are at home.",
             };

@@ -188,7 +188,7 @@ internal static class LandingSearch
         return best;
     }
 
-    // Low land before a steep mountain front, with the sun not behind the mountains: by the map first, then on the ground, where the
+    // Low land before a steep mountain front, rather not with the sun behind the mountains: by the map first, then on the ground, where the
     // player stands as near to it as the front looks highest.
     private static bool TryFront(BodyGrid grid, BodyLayer<float> height, ISurface ground, double3 sun, out Landing landing)
     {

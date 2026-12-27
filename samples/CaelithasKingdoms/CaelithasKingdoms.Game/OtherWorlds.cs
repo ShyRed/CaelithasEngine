@@ -175,6 +175,18 @@ internal sealed class OtherWorlds(GameContext game, DawnWorld home, ReferenceFra
         return (EarthLux / EarthLight * star.Luminosity / (4 * Math.PI * distance * distance), Math.Asin(star.Radius / distance));
     }
 
+    // Looks for the landing places of the menu's planets that have none yet. Allocates only where a search begins.
+    public void FindLandings()
+    {
+        foreach (var world in _worlds)
+        {
+            if (world is { Planet: not null, Landing: null, Failure: null })
+            {
+                TryLand(world, out _);
+            }
+        }
+    }
+
     // Whether the player can go there: its map is laid out and a landing place found, for which it starts to look. If that will never
     // be, its Failure says why.
     public bool TryLand(OtherWorld world, [NotNullWhen(true)] out Landing? landing)

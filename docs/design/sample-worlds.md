@@ -11,7 +11,8 @@ The player's way to other planets, and the run steps for looking at generated bo
 - **Examples (`Planets.Examples`):** Thousand Islands, One Continent, Giant Mountains, High Desert, Ice World. Each feature the engine gives a body is to stand on one of them, so a later slice adds its own here. An airless one waits for craters (W3c), as bare rock has nothing to show.
 - **One orbit for all:** they and what the player makes go round where world 5 does, spread along it, with 858 W/m² and days of 25.1 hours. So no two are in one place, all are bright, and any can be asked for from any other.
 - **Going there** ends with the way down, 20 s, as a player has no other.
-- **What can't be made** is a line for the player to read. A run step fails instead.
+- **Who waits for a planet and picks another** no longer waits for the first.
+- **What can't be made** is a line for the player to read, on the pause Screen too. A run step fails instead.
 - **An example may say where to land** (`LandingHint`): High Desert and Giant Mountains start before a mountain front. A planet made from one keeps that.
 
 ## To another world and back
@@ -59,7 +60,7 @@ It takes the mean of all land, so a world has no belts of desert and forest yet.
 `LandingSearch` looks on the map by fixed rules, on a thread of its own:
 
 1. **Always by day,** with the sun 15 to 60° up, as near to 35° as there is. That works on a locked world too.
-2. **Before a mountain front,** where the planet asks for it: low land, no hill in the way, the sun not over the mountains.
+2. **Before a mountain front,** where the planet asks for it: low land, no hill in the way, and rather not with the sun over the mountains. Any height of the sun in that range will do here.
 3. **A shore** with open water beside it, looking along the coast, so that land and sea are in view; else **low, flat land**; else **the shallowest sea**, on whose surface the player stands ([why](body-recipes.md#standing-on-a-body-without-land)).
 
 ### What a change costs
