@@ -172,9 +172,10 @@ internal sealed class Volcanoes
     /// <param name="grid">The cells.</param>
     /// <param name="height">Their ground, on the zero of <see cref="Place"/>.</param>
     /// <param name="uplift">What mountains raised of it.</param>
+    /// <param name="isExact">Whether each summit is brought to its height, which takes most of the time.</param>
     /// <param name="context">The stage's threads.</param>
     /// <returns>Layer <see cref="Young"/>.</returns>
-    public byte[] Raise(BodyGrid grid, float[] height, float[] uplift, GenContext context)
+    public byte[] Raise(BodyGrid grid, float[] height, float[] uplift, bool isExact, GenContext context)
     {
         // On the shape's wide cells the mean over each, or a volcano would stand as high as its summit over all of one.
         var parts = Math.Max(1, 256 / grid.Size);
@@ -195,7 +196,7 @@ internal sealed class Volcanoes
                 }
             }
         });
-        if (parts == 1)
+        if (parts == 1 && isExact)
         {
             Fit(grid, height, uplift, bare);
         }

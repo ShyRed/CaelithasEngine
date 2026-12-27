@@ -162,14 +162,15 @@ internal sealed class HeightStage : BodyStage<HeightParameters>
             var fields = new PlateModel.Fields(parameters.Plates.Seed, raggedness: 0, 256);
             var (bare, raised) = (height.AsSpan().ToArray(), uplift.AsSpan().ToArray());
             var ground = new BodyField(new BodyMap(grid, new BodyLayer<float>(Layer, bare)), Layer);
-            for (var round = 0; round < (isAllSea ? 1 : 2); round++)
+            var rounds = isAllSea ? 1 : 2;
+            for (var round = 1; round <= rounds; round++)
             {
                 bare.CopyTo(height, 0);
                 raised.CopyTo(uplift, 0);
                 volcanoes.Place(
                     parameters.Seed, model, place => model?.OwnerOf(fields.Edge(place)).Plate ?? 0, ground.Sample, sea,
                     isAllSea ? -Clear : double.PositiveInfinity);
-                young = volcanoes.Raise(grid, height, uplift, context);
+                young = volcanoes.Raise(grid, height, uplift, isExact: round == rounds, context);
                 for (var cell = 0; cell < height.Length && isAllSea; cell++)
                 {
                     var over = (float)Math.Max(0, height[cell] - Math.Max(bare[cell], sea - Clear));

@@ -111,7 +111,7 @@ One of the pieces an Orbital Body's crust is divided into. Large ones carry the 
 _Avoid_: tile, cell, region
 
 **Stamp**:
-A Landform placed as a pure function with a finite reach and known height range, such as a crater or a volcano. Stamps smaller than a Body Map cell are evaluated per Node without the Bake; larger ones go into the Bake before erosion. They combine in (age, id) order, so the order they are found in never matters.
+A Landform placed as a pure function with a finite reach and known height range, such as a crater or a volcano. Stamps smaller than a Body Map cell are evaluated per Node without the Bake; larger ones go into the Bake before erosion. Each kind combines by a rule whose result doesn't depend on the order they are found in: the highest volcano counts, a newer crater replaces an older one.
 _Avoid_: decal, brush, splat
 
 **Resurfacing Age**:
