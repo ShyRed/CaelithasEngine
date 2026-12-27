@@ -244,7 +244,7 @@ public sealed class RegionErosionTests
         var (grid, body, context) = (new BakeRegions(64).SolveGrid(region), new BodyInput(recipe), new GenContext(new GenScratch(1 << 20)));
         var input = new RegionStageInput(grid, region, map, new MapShape(recipe, map), Wear(recipe), new BodyMap(grid));
         var before = new RegionHeightStage().For(body).Run(input, context);
-        var after = new RegionErosionStage().For(body).Run(input with { Before = before }, context);
+        var after = new RegionErosionStage { GivesWays = true }.For(body).Run(input with { Before = before }, context);
         var (was, isNow) = (before.Layer<float>("height").Values.ToArray(), after.Layer<float>("height").Values.ToArray());
         var change = new float[was.Length];
         for (var cell = 0; cell < change.Length; cell++)

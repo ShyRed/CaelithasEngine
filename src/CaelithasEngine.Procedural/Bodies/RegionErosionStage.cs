@@ -49,6 +49,10 @@ internal sealed class RegionErosionStage : RegionStage<RegionErosionParameters>
 
     private const int Grain = 1024;
 
+    /// <summary>Whether it also gives <see cref="RegionRivers.Ways"/> and <see cref="RegionRivers.Flow"/>, which takes one more routing. Off
+    /// until a solve keeps them (W5e): the key doesn't hold it, so <see cref="Version"/> goes up with that.</summary>
+    public bool GivesWays { get; init; }
+
     public override string Id => "region-erosion";
 
     public override int Version => 2;
@@ -61,16 +65,22 @@ internal sealed class RegionErosionStage : RegionStage<RegionErosionParameters>
     {
         var before = input.Before.Layer<float>(HeightStage.Layer);
         var height = before.Values.ToArray();
-        var (ways, flow) = (new int[height.Length], new float[height.Length]);
+        var (ways, flow) = GivesWays ? (new int[height.Length], new float[height.Length]) : ([], []);
         Array.Fill(ways, RegionRivers.Ends);
         if (input.Wear is { } wear && parameters.Limits.Scale > 0)
         {
             var solve = new Solve(parameters, input.Grid, wear, input.Shape.Strength, before.Memory, context);
             solve.Wear(height);
-            solve.Drain(height, ways, flow);
+            if (GivesWays)
+            {
+                solve.Drain(height, ways, flow);
+            }
         }
 
-        return new BodyMap(input.Grid, [new BodyLayer<float>(HeightStage.Layer, height), new BodyLayer<int>(RegionRivers.Ways, ways), new BodyLayer<float>(RegionRivers.Flow, flow)]);
+        var ground = new BodyLayer<float>(HeightStage.Layer, height);
+        return GivesWays
+            ? new BodyMap(input.Grid, [ground, new BodyLayer<int>(RegionRivers.Ways, ways), new BodyLayer<float>(RegionRivers.Flow, flow)])
+            : new BodyMap(input.Grid, [ground]);
     }
 
     /// <summary>One region in the making.</summary>

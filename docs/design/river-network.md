@@ -30,7 +30,7 @@ Rivers as curves, with their water, width, depth and level (`RiverNetwork`, `Riv
 
 ## A region's rivers
 
-`RegionRivers` makes them from a region's finished ground and the solves it needs, with two more layers of each: `ways` and `flow`, 8 bytes a cell. The erosion gives those layers, **but the game doesn't keep them or make the rivers before something reads them:** that is W5e's first use, and it raises `region-erosion`'s version once. Till then no solve is larger and no region slower.
+`RegionRivers` makes them from a region's finished ground and the solves it needs, with two more layers of each: `ways` and `flow`, 8 bytes a cell. **The game doesn't ask the erosion for those layers or make the rivers before something reads them** (`RegionErosionStage.GivesWays`): that is W5e's first use, and it raises `region-erosion`'s version once. Till then no solve is larger and no region slower.
 
 **What a cell holds follows from the cell alone,** whichever region asks. So neighbours read one river where it goes from one into the other, to the bit, without telling each other anything.
 
