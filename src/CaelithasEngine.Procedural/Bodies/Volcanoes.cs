@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Generation;
@@ -105,6 +106,9 @@ internal sealed class Volcanoes
 
     private const int MostInAChain = 60;
 
+    // How far a volcano's foot can lie from its middle, in times its reach: along the rift, where the ground is bent the most.
+    private const double MostReach = 1.7;
+
     // Cells looked at together.
     private const int Run = 32;
 
@@ -187,7 +191,8 @@ internal sealed class Volcanoes
     /// <param name="grid">The cells.</param>
     /// <param name="height">Their ground, on the zero of <see cref="Place"/>.</param>
     /// <param name="uplift">What mountains raised of it.</param>
-    /// <param name="isExact">Whether each summit is brought to its height, which takes most of the time.</param>
+    /// <param name="isExact">Whether each is made steeper and its summit brought to its height. Without, only the sea's level can be
+    /// worked out from the ground.</param>
     /// <param name="context">The stage's threads.</param>
     /// <returns>Layer <see cref="Young"/>.</returns>
     public byte[] Raise(BodyGrid grid, float[] height, float[] uplift, bool isExact, GenContext context)
@@ -196,28 +201,59 @@ internal sealed class Volcanoes
         var parts = Math.Max(1, 256 / grid.Size);
         var young = new byte[grid.Count];
         var bare = uplift.AsSpan().ToArray();
+        var isSharp = parts == 1 && isExact;
+        var bends = context.Rent<double>(isSharp ? grid.Count : 0);
+        if (isSharp)
+        {
+            Bend(grid, bends, context);
+        }
+
         context.For(grid.Count / Run, 64, (from, to) =>
         {
-            var near = new List<Volcano>();
+            var (near, far) = (new List<Volcano>(), new List<Volcano>());
             for (var run = from; run < to; run++)
             {
-                Near(grid, run * Run, near);
-                for (var cell = run * Run; cell < (run + 1) * Run && near.Count > 0; cell++)
+                Near(grid, run * Run, near, far);
+                for (var cell = run * Run; cell < (run + 1) * Run && near.Count + far.Count > 0; cell++)
                 {
-                    var (rise, swell, fresh) = parts == 1 ? Sharp(near, grid, cell) : MeanOver(near, grid, cell, parts);
+                    var (rise, swell, fresh) = isSharp ? Sharp(near, far, grid, cell, bends.Span) : parts == 1 ? At(near, far, grid.Direction(cell)) : MeanOver(near, far, grid, cell, parts);
                     height[cell] += (float)(rise + swell);
                     uplift[cell] += (float)rise;
                     young[cell] = (byte)Math.Round(255 * fresh);
                 }
             }
         });
-        if (parts == 1 && isExact)
+        if (isSharp)
         {
             Fit(grid, height, uplift, bare);
         }
 
         return young;
     }
+
+    // What distances are multiplied by, once for each cell that a volcano or one beside it can reach: every cell is asked for by its
+    // neighbours too, and noise is most of the work. 1 elsewhere, where it can't matter.
+    private void Bend(BodyGrid grid, Memory<double> bends, GenContext context) => context.For(grid.Count / Run, 64, (from, to) =>
+    {
+        var (near, far) = (new List<Volcano>(), new List<Volcano>());
+        for (var run = from; run < to; run++)
+        {
+            bends.Span.Slice(run * Run, Run).Fill(1);
+            Near(grid, run * Run, near, far);
+            for (var cell = run * Run; cell < (run + 1) * Run && near.Count > 0; cell++)
+            {
+                var place = grid.Direction(cell);
+                foreach (ref readonly var volcano in CollectionsMarshal.AsSpan(near))
+                {
+                    if (volcano.MayReach(place))
+                    {
+                        bends.Span[cell] = BendAt(place);
+                        break;
+                    }
+                }
+            }
+        }
+    });
 
     // A few cells around each summit take what it lacks or has too much. Each round reads all of them first.
     private void Fit(BodyGrid grid, float[] height, float[] uplift, float[] bare)
@@ -240,7 +276,7 @@ internal sealed class Volcanoes
 
         for (var round = 0; round < Rounds; round++)
         {
-            var field = new BodyField(new BodyMap(grid, new BodyLayer<float>("height", height)), "height");
+            var field = new BodyField(new BodyMap(grid, new BodyLayer<float>("height", height)), "height", unfinished: false, isForSamples: true);
             for (var k = 0; k < lacks.Length; k++)
             {
                 lacks[k] = _all[k].Summit - field.Sample(_all[k].Place);
@@ -356,35 +392,45 @@ internal sealed class Volcanoes
             before is null ? 0 : deep * Math.Max(0, Math.Min(Ridge * usual, 0.8 * rise)), double3.Cross(Around(place, 2 * Math.PI * turn), place)));
     }
 
-    // Those that reach a run of cells of one row.
-    private void Near(BodyGrid grid, int first, List<Volcano> near)
+    // Those whose ground reaches a run of cells of one row, and those that only lift the floor there.
+    private void Near(BodyGrid grid, int first, List<Volcano> near, List<Volcano> far)
     {
         near.Clear();
+        far.Clear();
         var middle = grid.Direction(first + (Run / 2));
         var half = Math.Sqrt(Math.Max(Square(grid.Direction(first) - middle), Square(grid.Direction(first + Run - 1) - middle))) + (2.0 / grid.Size);
-        foreach (var volcano in _all)
+        foreach (ref readonly var volcano in CollectionsMarshal.AsSpan(_all))
         {
-            // The ridge to the one before lies within its swell.
-            var reach = half + Math.Max(1.7 * volcano.Reach, volcano.Swell > 0 ? SwellReach : 0);
-            if (Square(volcano.Place - middle) < reach * reach)
+            var away = Square(volcano.Place - middle);
+            var (ground, floor) = (half + volcano.GroundReach, half + SwellReach);
+            if (away < ground * ground)
             {
                 near.Add(volcano);
+            }
+            else if (volcano.Swell > 0 && away < floor * floor)
+            {
+                far.Add(volcano);
             }
         }
     }
 
     // The map is read smoothly, which takes a third of such a summit. So each gets steeper than it should look, by itself, or a
     // neighbour would take from it. The ground never sinks for it.
-    private (double Rise, double Swell, double Young) Sharp(List<Volcano> near, BodyGrid grid, int cell)
+    private (double Rise, double Swell, double Young) Sharp(List<Volcano> near, List<Volcano> far, BodyGrid grid, int cell, ReadOnlySpan<double> bent)
     {
         const double Sharper = 1;
         var place = grid.Direction(cell);
         var (rise, swell, young) = (0.0, 0.0, 0.0);
         Span<double3> beside = stackalloc double3[BodyGrid.Slots];
         Span<double> bends = stackalloc double[BodyGrid.Slots];
-        var bend = BendAt(place);
+        var bend = bent[cell];
         var isKnown = false;
-        foreach (var volcano in near)
+        foreach (ref readonly var volcano in CollectionsMarshal.AsSpan(far))
+        {
+            swell = Math.Max(swell, volcano.SwellAt(place));
+        }
+
+        foreach (ref readonly var volcano in CollectionsMarshal.AsSpan(near))
         {
             (swell, young) = (Math.Max(swell, volcano.SwellAt(place)), Math.Max(young, volcano.YoungAt(place, bend)));
             var own = volcano.RiseAt(place, bend);
@@ -396,8 +442,7 @@ internal sealed class Volcanoes
             for (var slot = 0; slot < beside.Length && !isKnown; slot++)
             {
                 // At a cube corner one is missing.
-                beside[slot] = grid.Neighbour(cell, slot) is >= 0 and var other ? grid.Direction(other) : place;
-                bends[slot] = BendAt(beside[slot]);
+                (beside[slot], bends[slot]) = grid.Neighbour(cell, slot) is >= 0 and var other ? (grid.Direction(other), bent[other]) : (place, bend);
             }
 
             isKnown = true;
@@ -415,26 +460,35 @@ internal sealed class Volcanoes
         return (Math.Max(0, rise - swell), swell, young);
     }
 
-    private (double Rise, double Swell, double Young) At(List<Volcano> near, double3 place)
+    private (double Rise, double Swell, double Young) At(List<Volcano> near, List<Volcano> far, double3 place)
     {
-        var (rise, swell, young) = (0.0, 0.0, 0.0);
-        var bend = BendAt(place);
-        foreach (var volcano in near)
+        var (rise, swell, young, bend, isBent) = (0.0, 0.0, 0.0, 1.0, false);
+        foreach (ref readonly var volcano in CollectionsMarshal.AsSpan(far))
         {
+            swell = Math.Max(swell, volcano.SwellAt(place));
+        }
+
+        foreach (ref readonly var volcano in CollectionsMarshal.AsSpan(near))
+        {
+            if (!isBent && volcano.MayReach(place))
+            {
+                (bend, isBent) = (BendAt(place), true);
+            }
+
             (rise, swell, young) = (Math.Max(rise, volcano.RiseAt(place, bend)), Math.Max(swell, volcano.SwellAt(place)), Math.Max(young, volcano.YoungAt(place, bend)));
         }
 
         return (Math.Max(0, rise - swell), swell, young);
     }
 
-    private (double Rise, double Swell, double Young) MeanOver(List<Volcano> near, BodyGrid grid, int cell, int parts)
+    private (double Rise, double Swell, double Young) MeanOver(List<Volcano> near, List<Volcano> far, BodyGrid grid, int cell, int parts)
     {
         var (face, x, y) = grid.Place(cell);
         var step = 1.0 / (grid.Size * parts);
         var (rise, swell, young) = (0.0, 0.0, 0.0);
         for (var k = 0; k < parts * parts; k++)
         {
-            var part = At(near, Universe.Surfaces.CubeSphere.Direction(face, ((x * parts) + (k % parts) + 0.5) * step, ((y * parts) + (k / parts) + 0.5) * step));
+            var part = At(near, far, Universe.Surfaces.CubeSphere.Direction(face, ((x * parts) + (k % parts) + 0.5) * step, ((y * parts) + (k / parts) + 0.5) * step));
             (rise, swell, young) = (rise + part.Rise, swell + part.Swell, young + part.Young);
         }
 
@@ -479,6 +533,12 @@ internal sealed class Volcanoes
     /// <param name="Rift">The way along which it splits and grows longer.</param>
     private readonly record struct Volcano(double3 Place, double Reach, double Full, double Top, double Breadth, double Young, double Swell, double Summit, double3 Before, double Ridge, double3 Rift)
     {
+        /// <summary>From its middle to the farthest ground it or its ridge can raise.</summary>
+        public double GroundReach { get; } = Math.Max(MostReach * Reach, Ridge > 0 ? RidgeReach + Math.Sqrt(Square(Before - Place)) : 0);
+
+        /// <summary>Whether its foot may lie so far out, however the ground is bent there.</summary>
+        public bool MayReach(double3 place) => Square(place - Place) < MostReach * MostReach * Reach * Reach;
+
         /// <summary>Metres from its foot to its ground, and to the ridge that leads to it.</summary>
         public double RiseAt(double3 place, double bend)
         {

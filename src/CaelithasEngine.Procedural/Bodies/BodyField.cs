@@ -96,7 +96,8 @@ public sealed class BodyField
     /// <param name="map">The map.</param>
     /// <param name="layer">The layer's name.</param>
     /// <param name="unfinished">Whether cells may be NaN, for "not final": a read or range that uses one is NaN too.</param>
-    internal BodyField(BodyMap map, string layer, bool unfinished)
+    /// <param name="isForSamples">Whether only samples will be read: without the tables of ranges it takes a tenth of the time.</param>
+    internal BodyField(BodyMap map, string layer, bool unfinished, bool isForSamples = false)
     {
         ArgumentNullException.ThrowIfNull(map);
         _grid = map.Grid;
@@ -126,7 +127,8 @@ public sealed class BodyField
             _corners[corner] = CornerCells.Find(_grid, _values, corner);
         }
 
-        _tables = MakeTables();
+        // Nearly all of the time.
+        _tables = isForSamples ? [] : MakeTables();
     }
 
     /// <summary>The layer's value at a direction.</summary>

@@ -40,7 +40,7 @@ public sealed class LandformTests
     // The ground of one body with volcanoes, the same bits on every machine: Version and hash change together.
     [Theory]
     [InlineData(64, "82e94edb0bc885b5c229f857bdfb40e1")]
-    [InlineData(256, "af08335552604714ce5917382d1d8b75", Traits = ["Category", "Slow"])]
+    [InlineData(256, "ce011bcecb21cd36d2230550e1b2da6f", Traits = ["Category", "Slow"])]
     public void Ground_WithVolcanoes_IsPinnedByAGoldenHash(int size, string expected)
     {
         var recipe = new BodyRecipe

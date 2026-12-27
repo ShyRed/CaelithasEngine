@@ -161,7 +161,7 @@ internal sealed class HeightStage : BodyStage<HeightParameters>
             var volcanoes = new Volcanoes(landforms, parameters.Scale, parameters.Seed);
             var fields = new PlateModel.Fields(parameters.Plates.Seed, raggedness: 0, 256);
             var (bare, raised) = (height.AsSpan().ToArray(), uplift.AsSpan().ToArray());
-            var ground = new BodyField(new BodyMap(grid, new BodyLayer<float>(Layer, bare)), Layer);
+            var ground = new BodyField(new BodyMap(grid, new BodyLayer<float>(Layer, bare)), Layer, unfinished: false, isForSamples: true);
             var rounds = isAllSea ? 1 : 2;
             for (var round = 1; round <= rounds; round++)
             {
