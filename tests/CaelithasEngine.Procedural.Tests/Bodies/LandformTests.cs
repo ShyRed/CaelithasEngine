@@ -40,7 +40,7 @@ public sealed class LandformTests
     // The ground of one body with volcanoes, the same bits on every machine: Version and hash change together.
     [Theory]
     [InlineData(64, "82e94edb0bc885b5c229f857bdfb40e1")]
-    [InlineData(256, "ea0ba7ba327f32563e9bef5231503a04", Traits = ["Category", "Slow"])]
+    [InlineData(256, "af08335552604714ce5917382d1d8b75", Traits = ["Category", "Slow"])]
     public void Ground_WithVolcanoes_IsPinnedByAGoldenHash(int size, string expected)
     {
         var recipe = new BodyRecipe
@@ -64,6 +64,9 @@ public sealed class LandformTests
         [
             new("one", LandformKind.Volcano, 12, -40) { Height = 5_000, Width = 240_000 },
             new("two", LandformKind.Volcano, -35, 100) { Height = 3_000 },
+
+            // So near that both summits share cells.
+            new("beside two", LandformKind.Volcano, -35, 100.7) { Height = 2_500 },
             new("three", LandformKind.Volcano, 60, 10) { Height = 4_000, Width = 500_000 },
         ];
         foreach (var seed in (ulong[])[3, 4])

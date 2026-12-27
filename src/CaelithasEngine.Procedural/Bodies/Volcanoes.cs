@@ -175,6 +175,12 @@ internal sealed class Volcanoes
                 Add(site, place, height, wide, pin.Age, Math.Clamp((wide - (150 * Km)) / (150 * Km), 0, 1), hasSwell: false, lasts: 4, Seed.From(0).Derive(pin.Name).ToUnitDouble());
             }
         }
+
+        // Summits that share cells are fitted one after the other, so by a rule of their own and not as they were named.
+        _all.Sort(static (a, b) => a.Summit != b.Summit ? a.Summit.CompareTo(b.Summit)
+            : a.Place.X != b.Place.X ? a.Place.X.CompareTo(b.Place.X)
+            : a.Place.Y != b.Place.Y ? a.Place.Y.CompareTo(b.Place.Y)
+            : a.Place.Z != b.Place.Z ? a.Place.Z.CompareTo(b.Place.Z) : a.Reach.CompareTo(b.Reach));
     }
 
     /// <summary>Raises the ground by them.</summary>
@@ -213,8 +219,7 @@ internal sealed class Volcanoes
         return young;
     }
 
-    // A few cells around each summit take what it lacks or has too much. Each round reads all of them first, so their order can't
-    // matter.
+    // A few cells around each summit take what it lacks or has too much. Each round reads all of them first.
     private void Fit(BodyGrid grid, float[] height, float[] uplift, float[] bare)
     {
         const int Rounds = 5;
