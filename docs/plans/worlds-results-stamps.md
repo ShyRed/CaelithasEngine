@@ -41,11 +41,34 @@ Whole bodies at 256², `Temperate`, Seeds 7, 11 and 47, ground read as a game re
 
 | | |
 | --- | --- |
-| `HeightStage` on one thread at 256² | 95 to 140 ms more with `VolcanoChains` 1, of a Bake of some 4 to 5 s; 220 to 240 ms with 3 |
-| Memory | One byte a cell of the coarse map, 0.4 MB, in bodies that have volcanoes |
+| `HeightStage` on one thread at 256², 660 ms without volcanoes | 39 to 48 ms more with `VolcanoChains` 1, 81 to 91 with 3, 134 to 137 with 5. A Bake takes some 4 to 5 s |
+| Memory | One byte a cell of the coarse map, 0.4 MB, in bodies that have volcanoes; the memory budget counts it with the map |
 | Level Error of coarse ground | At most 11% more on levels 0 to 2 on one of three bodies, 4% on levels 3 to 5 on another, else the same |
+| `Bounds` of 5,000 Nodes on young volcanoes | 1.7 to 1.8 ms with 5 times the chains and without any |
 
-**Not measured yet:** Nodes in view, Frame times, and the Bake with play's threads. They come with the volcanic planet.
+**Nodes at the same places** on one planet with 80% sea, Seed 7, selected over the whole body before culling, coarse ground (calculated on the CPU; Seed 47 is alike). First 16 places anywhere on land, then 16 on what are young volcanoes with 5 times the chains:
+
+| Height | Low, 720p at 50%, land: 0, 1, 5 times | Low, volcanoes | High, 1080p at 67%, land | High, volcanoes |
+| --- | --- | --- | --- | --- |
+| 2 m | 1,370, 1,370, 1,370 | 1,374, 1,375, 1,392 | 661, 661, 661 | 653, 653, 667 |
+| 300 m | 1,274, 1,274, 1,274 | 1,277, 1,280, 1,293 | 603, 603, 603 | 594, 597, 608 |
+| 5 km | 1,155, 1,155, 1,155 | 1,155, 1,156, 1,164 | 728, 728, 729 | 724, 725, 735 |
+| 50 km | 885, 885, 886 | 888, 889, 890 | 662, 662, 662 | 667, 667, 668 |
+| 400 km | 534, 534, 534 | 527, 527, 527 | 392, 392, 393 | 393, 393, 393 |
+
+The most at any one place is 1,740 instead of 1,569 at Low and 843 instead of 723 at High.
+
+**Frames on the AMD integrated GPU (RDNA 2) at Low,** 1280 × 720, one launch, GPU p50 and p95 in ms; 33.3 is the goal. Each planet lands where its own shores are best, so the places differ and only the ceiling compares:
+
+| Chains | From orbit | On the way down | On the shore |
+| --- | --- | --- | --- |
+| 0, at the start and again at the end | 18.3, 18.5; 18.7, 18.9 | 17.9, 21.5; 18.2, 21.9 | 13.6, 14.0; 13.8, 14.4 |
+| 1 | 20.3, 20.5 | 19.6, 24.6 | 15.1, 15.8 |
+| 5 | 20.5, 20.7 | 19.4, 24.7 | 20.9, 21.2 |
+| 1, on a shore below a volcano | 11.2, 11.4 | 15.9, 18.1 | 12.4, 12.9 |
+| 5, on a shore below a volcano | 12.6, 13.0 | 16.0, 19.9 | 13.6, 13.9 |
+
+**Not measured yet:** the Bake with play's threads.
 
 ### Weak spots
 
