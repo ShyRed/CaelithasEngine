@@ -437,7 +437,7 @@ public sealed class BodyBakesTests : IDisposable
         var most = new BodyRecipe
         {
             Radius = BodyRecipe.MaxRadius * 2, Relief = 4, OceanShare = 1.01, Pressure = 11, MeanTemperature = 400, Rainfall = double.PositiveInfinity,
-            Orbit = new BodyOrbit { Tilt = 9 }, Tectonics = new() { Plates = 65, Strength = 3.5 },
+            SmallestRiver = 1e6, Orbit = new BodyOrbit { Tilt = 9 }, Tectonics = new() { Plates = 65, Strength = 3.5 },
         };
         var least = new BodyRecipe { Radius = 1, Relief = -1, OceanShare = -0.2, RainFactor = -1, Tectonics = new() { Plates = 0, Drift = -3 } };
         using var launch = new Launch(null, Plain());
@@ -446,7 +446,7 @@ public sealed class BodyBakesTests : IDisposable
                 (most, new BodyRecipe
                 {
                     Radius = BodyRecipe.MaxRadius, Relief = 3, OceanShare = 1, Pressure = 10, MeanTemperature = 393, Rainfall = 5,
-                    Orbit = new BodyOrbit { Tilt = Math.PI }, Tectonics = new() { Plates = 64, Strength = 3 },
+                    SmallestRiver = 100_000, Orbit = new BodyOrbit { Tilt = Math.PI }, Tectonics = new() { Plates = 64, Strength = 3 },
                 }),
                 (least, new BodyRecipe { Radius = BodyRecipe.MinRadius, Relief = 0, OceanShare = 0, RainFactor = 0, Tectonics = new() { Plates = 1, Drift = 0 } }),
                 (new BodyRecipe { OceanShare = 1.01 }, new BodyRecipe { OceanShare = 1 }),

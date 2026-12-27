@@ -16,6 +16,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Ground with one trench, for the selection there and the shared edges here. -->
+    <Compile Include="../CaelithasEngine.Universe.Tests/TrenchSurface.cs" Link="Terrain/TrenchSurface.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="../../src/CaelithasEngine.Rendering/CaelithasEngine.Rendering.csproj" />
     <!-- FSR's Gpu test at the upscaler seam (Views/TemporalAaTests.cs), with its native library beside the tests. -->
     <ProjectReference Include="../../src/CaelithasEngine.Rendering.Fsr/CaelithasEngine.Rendering.Fsr.csproj" />

@@ -39,6 +39,7 @@ internal sealed record BodyFile(
     double? SeasonSwing = null,
     double? Rainfall = null,
     double? RainFactor = null,
+    double? SmallestRiver = null,
     double? Light = null,
     double? Tilt = null,
     double? Eccentricity = null,
@@ -225,6 +226,7 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
                 SeasonSwing = file.SeasonSwing ?? recipe.SeasonSwing,
                 Rainfall = file.Rainfall ?? recipe.Rainfall,
                 RainFactor = file.RainFactor ?? recipe.RainFactor,
+                SmallestRiver = file.SmallestRiver ?? recipe.SmallestRiver,
                 Orbit = !hasOrbit ? null : earth with
                 {
                     Light = file.Light ?? earth.Light,

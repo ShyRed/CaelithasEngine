@@ -1098,7 +1098,7 @@ public sealed unsafe partial class Renderer : IDisposable
             draw.AddWater(_waterShaders, _pipelineCache.Handle);
         }
 
-        if (options.CanChange)
+        if (options.CanChange || TerrainStreamer.IsRoughAnywhere(surface))
         {
             draw.AddSteps(_pipelineCache.Handle);
         }

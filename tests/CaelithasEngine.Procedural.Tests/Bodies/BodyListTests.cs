@@ -227,7 +227,7 @@ public sealed class BodyListTests
     {
         using var launch = new Launch();
         var stays = launch.List.Add(new BodyRecipe { Seed = 5 });
-        launch.Until(() => stays.Ground is not null, "the body that stays");
+        launch.Until(() => stays.Ground is { IsLaidOut: true }, "the body that stays, with nothing left to lay out");
         using var hold = launch.Hold(inARegion);
         var gone = Remove(launch, inARegion);
         launch.Until(() => !launch.IsHeld, "the work to stop");

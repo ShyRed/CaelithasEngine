@@ -103,7 +103,7 @@ Not decided here, because each touches an ADR or a design doc:
 
 - **O1, stages in the Generator contract** (W2b). [planet-bake.md](../design/planet-bake.md) calls the Bake "a stage of the terrain Generator", but the contract has no stages. A chain of Generators needs no ADR; changing the contract does.
 - **O2, body Recipes and [ADR 0028](../adr/0028-persisted-recipes-carry-a-format.md).** The design relies on its Format, but the ADR is only proposed. The phase saves no body. The first game that saves a place on a generated one needs it accepted, or a later Generator Version moves the ground under the save.
-- **O3, Level Error with rivers** (W2h). One error per level was chosen so shared vertices morph alike. Per-Node splits keep that; `terrain-detail.md` changes with them.
+- **O3, Level Error with rivers** (W2h). One error per level was chosen so shared vertices morph alike. Settled: Nodes morph by their own ranges, and an edge between two that differ takes one ([terrain-detail.md](../design/terrain-detail.md#per-node-splits)).
 - **O4, far rivers wider than their liquid** (W6b, after D4). `water.md` wants drawing and buoyancy to read one source. A widened river must stay past the distance at which anything can touch it, and the doc must say so.
 - **O5, the tiers** (W0b, W2a). "A region is a pure function of the coarse map, and large rivers are fixed there" is [ADR 0032](../adr/0032-fine-ground-is-made-region-by-region.md), accepted. It contradicts none: [ADR 0006](../adr/0006-pure-deterministic-generators.md), [0029](../adr/0029-exact-determinism-covers-gameplay-output.md) and [0031](../adr/0031-nothing-waits-for-a-whole-set.md) hold. It replaces the design's global 1024² Body Map. The glossary's term is Bake Region.
 

@@ -169,7 +169,20 @@ internal sealed class HeldWaters
     /// <summary>How many fine cells rivers hold.</summary>
     public int RiverCells => _rivers.Count;
 
-    /// <summary>The level at which a fine cell is held: a river's bed, a lake's or the sea's surface.</summary>
+    /// <summary>One of the <see cref="RiverCells"/>, each after the one its water goes to: the fine cell, the coarse one whose river it is,
+    /// and the water's surface.</summary>
+    public (int Cell, int Block, float Level) RiverAt(int index) => (_beds[index].Cell, _beds[index].Block, _beds[index].Level);
+
+    /// <summary>Where <see cref="RiverAt"/> has a fine cell; −1 for one without a river.</summary>
+    public int IndexOf(int cell) => _rivers.TryGetValue(cell, out var river) ? river : -1;
+
+    /// <summary>The coarse cell another one's water goes to; −1 where it ends.</summary>
+    public int NextOf(int block) => _next[block];
+
+    /// <summary>The level of the lake in a coarse cell; NaN for one without a lake.</summary>
+    public float LakeIn(int block) => _isLake[block] ? _surface[block] : float.NaN;
+
+    /// <summary>The level at which a fine cell is held: the water's surface, of a river as of a lake and the sea.</summary>
     /// <param name="cell">The fine cell's number on the body.</param>
     /// <param name="height">Coarse ground there.</param>
     /// <param name="level">Metres above the sea.</param>
