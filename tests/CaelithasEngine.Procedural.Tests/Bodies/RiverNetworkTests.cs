@@ -75,8 +75,10 @@ public sealed class RiverNetworkTests
     [Fact]
     public void Reaches_MeetWithoutAGapOrACorner_WindAsOnEarth_AndHaveThePinnedBits()
     {
-        var lay = Lay(new BodyRecipe { Seed = 1 }).Body;
-        var (rivers, again) = (lay(10).Rivers, lay(10).Rivers);
+        // Again as for a body whose maps rested: from the map the Asset Cache gives back.
+        var recipe = new BodyRecipe { Seed = 1 };
+        var (rivers, again) = (Lay(recipe).Body(10).Rivers, Lay(recipe, BodyMap.Codec.Read(BodyMapTests.Write(SharedBodies.Bake(recipe)))).Body(10).Rivers);
+        Assert.Equal(rivers.Nodes, again.Nodes);
         using var hash = new GoldenHash();
         Span<double> bits = stackalloc double[4];
         var (joints, jumps) = (0, 0);
@@ -157,9 +159,9 @@ public sealed class RiverNetworkTests
     }
 
     // The body's waters, and its rivers from some width up.
-    private static (HeldWaters Waters, Func<double, BodyWaters> Body) Lay(BodyRecipe recipe)
+    private static (HeldWaters Waters, Func<double, BodyWaters> Body) Lay(BodyRecipe recipe, BodyMap? rested = null)
     {
-        var map = SharedBodies.Bake(recipe);
+        var map = rested ?? SharedBodies.Bake(recipe);
         var shape = new MapShape(recipe, map);
         var wear = CoarseWear.Of(recipe, map, shape)!;
         Assert.True(wear.Lay(int.MaxValue));

@@ -75,7 +75,7 @@ By slope, rivers of 90 to 300 m: up to 10 cm/km 1.59 (Earth 1.51), 10 to 50 1.38
 - **Waterfalls** are 7 to 30 reaches a body, those that fall by 400 m and more.
 - **No river has arms,** and over some 0.8 to 1.6 km of width bends of their own fade out.
 - **A river can stand higher than the lake it leaves:** of 57 to 86 sources in lakes a body, 1 to 7 by over 10 m, at most by 127 m, where the ground below may not be cut deep enough.
-- **Memory:** nothing raises the smallest river when a body has too many: with the most rain a Recipe allows, 15 m a year, they take 10.4 MB and 47 ms.
+- **Memory:** nothing raises the smallest river when a body has too many: with the most rain a Recipe allows, 15 m a year, they take 10.4 MB and 47 ms. On the heap all that belongs to large rivers is 3 to 4 times their network, and the memory budget counts it so.
 - **Under 90 m there are no numbers.** Such rivers wind as those of 90 to 150 m.
 
 ## Third part: a region's rivers and small lakes
@@ -90,7 +90,7 @@ All regions with land of Seeds 1 and 47 with Earth's settings, rivers of 10 m an
 | Discharge adds up at each junction | Inside a region to seven digits, as solves hold it. In the mixed rows it is a mean, and at 96 to 348 of 425,000 to 615,000 confluences less goes on than comes, on half of them by under 2% |
 | Equal across a region's edge | 90,134 reaches within two rows of an edge, asked from both sides: all equal to the bit |
 | The level never rises | It rises on 14 to 54 of 572,000 to 866,000 reaches a body, by up to 165 m: small lakes at an edge whose level two solves don't agree on |
-| Sizes | Half of the regions under 0.05 to 0.09 MB, at most 0.81 MB, of 1.3 MB. A solve needs 0.4 MB more for it, once W5e reads the rivers |
+| Sizes | Half of the regions under 0.05 to 0.09 MB, at most 0.81 MB, of 1.3 MB. A solve needs 0.4 MB more for it, once W5e reads the rivers. With lakes 0.12 MB on the heap in the mean over all 384 regions; nothing is held yet, and W5e adds it to `BodyGround.Bytes` |
 | Time | Half of the regions 5 to 12 ms, nine in ten under 8 to 22 ms, single ones 44 ms, with eight at once |
 
 - **653,000 to 1,002,000 cells of rivers a body,** in 228,000 to 387,000 rivers, most of them one or two cells long.

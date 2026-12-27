@@ -14,7 +14,7 @@ Worked out from the fields and checked against the heap after a full collection,
 | --- | --- | --- |
 | First shape, 6 × 64² | 1.06 MB; 0.1 MB while a body rests | 0.3 to 0.5 MB [calc] |
 | Coarse map, 6 × 256², 43 bytes a cell | 16.9 MB | 4.7 MB (a dry moon) to 7.3 MB |
-| What is laid out from it: strength of the noise, rivers, wear, 55 to 57 bytes a cell | 22 MB | – |
+| What is laid out from it: strength of the noise, rivers, wear, 58 to 62 bytes a cell; 48 without rivers, 225 without a sea in 5 m of rain a year, so rivers are counted by their number | 23 MB, up to 88 MB | – |
 | A region's exact ground | 0.11 to 0.15 MB; twice where it is drawn too | – |
 | A region's solve, kept for its neighbours or for drawing | 0.2 MB | 0.03 MB, at most 0.15 |
 
