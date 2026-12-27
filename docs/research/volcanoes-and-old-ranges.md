@@ -80,3 +80,23 @@ All [E]. Along one range the highest tenth of the crest is 1.6 to 2.5 times as h
 | From 7 to 28 million years | At the sea's level | Large ones the same, small ones below | Maps |
 | Nearest other summit | 30 to 41 km | 35 to 145 km along the chain: the map holds no closer ones | Maps |
 | Radius | 33 km in the middle, 92 at most | 60 to 110 km for the first of a chain, for the same reason | Maps |
+
+## Reference Set: photographs
+
+In the reference library under `worlds/volcanoes/`, fetched 2026-12-27, all public domain by their pages on Wikimedia Commons. Worn mountains and island arcs are in [real-land-sources.md](real-land-sources.md).
+
+| Shows | Author | Source |
+| --- | --- | --- |
+| From orbit: the island of Hawai'i, Mauna Kea reddish above, Mauna Loa with dark lava flows along its rifts below, green wet side to the right | Earth Sciences and Image Analysis, NASA-Johnson Space Center | [Hawai%27i.jpg](https://commons.wikimedia.org/wiki/File:Hawai%27i.jpg) |
+| From orbit: Fernandina's caldera with a lake, bare flanks with fresh dark flows | unnamed NASA astronaut | [La_Cumbre_-_ISS.JPG](https://commons.wikimedia.org/wiki/File:La_Cumbre_-_ISS.JPG) |
+| No photograph: radar picture laid over heights, Alcedo, a low shield with a wide flat caldera | NASA (Space Shuttle Endeavour) | [Volcan_Alcedo_(Galapagos).jpg](https://commons.wikimedia.org/wiki/File:Volcan_Alcedo_%28Galapagos%29.jpg) |
+| From the air, 1949: cinder cones with gullies on Mauna Kea's snowy summit | Unknown, US National Archives | [Hawaii_-_Mauna_Kea_and_Mauna_Loa_-_NARA_](https://commons.wikimedia.org/wiki/File:Hawaii_-_Mauna_Kea_and_Mauna_Loa_-_NARA_-_23937777.jpg) |
+| Straight down, infrared: Olympus Mons on Mars, nested calderas and a cliff around its foot | NASA / JPL-Caltech / Arizona State University | [Olympus_Mons_THEMIS_0.5.jpg](https://commons.wikimedia.org/wiki/File:Olympus_Mons_THEMIS_0.5.jpg) |
+| Straight down, wide: the Hawaiian islands, the youngest the largest, in the sun's glint | Jacques Descloitres | [Hawaje.jpg](https://commons.wikimedia.org/wiki/File:Hawaje.jpg) |
+| From the air: cinder cones on Mauna Kea's snowy summit, bare streaks on their flanks | USGS | [Mauna_Kea_Summit_in_Winter.jpg](https://commons.wikimedia.org/wiki/File:Mauna_Kea_Summit_in_Winter.jpg) |
+| From the ground: Sunset Crater, a red cinder cone over pines | NPS photo | [SUCR2262.jpg](https://commons.wikimedia.org/wiki/File:SUCR2262.jpg) |
+| From the ground: dark cones with flat tops at some kilometres, desert before them | NPS | [Scenic_view_of_Cinder_Cone_volcanic_fiel](https://commons.wikimedia.org/wiki/File:Scenic_view_of_Cinder_Cone_volcanic_field_%28295bce04-0351-4da5-b108-1672f483d551%29.JPG) |
+| From a summit, wide: a field of wooded and bare cones around Sunset Crater | Coconino National Forest | [Panorama_of_Cinder_Hills_OHV_Area_%26_Su](https://commons.wikimedia.org/wiki/File:Panorama_of_Cinder_Hills_OHV_Area_%26_Sunset_Crater_%2814844543222%29.jpg) |
+| Straight down: four steep volcanoes with straight gullies from crater to foot, El Salvador | NASA Expedition 23 crew | [Volcanoes_near_Usulut%C3%A1n,_El_Salvado](https://commons.wikimedia.org/wiki/File:Volcanoes_near_Usulut%C3%A1n,_El_Salvador.jpg) |
+
+**What they show of shape:** a young shield is longer along its rifts than across and has lava flows, not valleys; the island of Hawai'i has five volcanoes grown together; steep cones have straight gullies from crater to foot. For small cones three tiles of the Copernicus DEM at 30 m are in `worlds/volcanoes-copernicus-dem/`, for measuring only.
