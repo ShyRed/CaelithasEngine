@@ -19,6 +19,10 @@ public enum AssetCacheSection
 
     /// <summary>Data only one GPU and driver can use, such as pipeline-cache blobs. Key it on the GPU's identity.</summary>
     Gpu,
+
+    /// <summary>Generated Orbital Bodies: the maps of whole bodies and the ground of their regions. A game may make hundreds, so this
+    /// section has a share of the budget of its own (<see cref="AssetCacheOptions.BodyBytes"/>).</summary>
+    Bodies,
 }
 
 /// <summary>Names one <see cref="AssetCache"/> entry: its section, its producer and a hash of everything that produced it.</summary>
@@ -57,6 +61,7 @@ public readonly record struct AssetCacheKey
         AssetCacheSection.Shaders => "shaders",
         AssetCacheSection.Generated => "generated",
         AssetCacheSection.Imported => "imported",
+        AssetCacheSection.Bodies => "bodies",
         AssetCacheSection.Gpu => "gpu",
         _ => throw new ArgumentOutOfRangeException(nameof(section), section, "Not an AssetCacheSection."),
     };

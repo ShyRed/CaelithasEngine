@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Buffers.Binary;
 using System.Collections.ObjectModel;
+using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Text;
 using CaelithasEngine.Core.Analysis;
@@ -65,6 +66,21 @@ public sealed class BodyMap
 
     /// <summary>The cells the layers have values for.</summary>
     public BodyGrid Grid { get; }
+
+    /// <summary>What the layers' values take in memory.</summary>
+    internal long Bytes
+    {
+        get
+        {
+            var bytes = 0L;
+            foreach (var layer in _layers)
+            {
+                bytes += layer.Bytes;
+            }
+
+            return bytes;
+        }
+    }
 
     /// <summary>The layers, in the order they were added.</summary>
     public IReadOnlyList<BodyLayer> Layers => _list;
@@ -141,10 +157,14 @@ public sealed class BodyMap
         return text.ToString();
     }
 
-    /// <summary>Format, grid, then each layer's name, type and values as they lie in memory, little-endian.</summary>
+    /// <summary>Format, grid, then each layer's name, type and packed values, little-endian.</summary>
+    /// <remarks>Cells beside each other differ little, so a value of four bytes is kept as its bits less those of the cell before,
+    /// and their first bytes stand together, then the second ones: that packs best, and loses nothing
+    /// (docs/design/planet-runtime.md, "Many bodies").</remarks>
     private sealed class BodyMapCodec : IOutputCodec<BodyMap>
     {
-        private const int Format = 1;
+        private const int Format = 2;
+        private const int Quality = 3;
         private const long MostBytes = 2_000_000_000;
 
         public void Write(BodyMap output, IBufferWriter<byte> writer)
@@ -172,7 +192,82 @@ public sealed class BodyMap
                 WriteInt(writer, name.Length);
                 writer.Write(name);
                 WriteInt(writer, layer.TypeCode);
-                layer.WriteValues(writer);
+                Pack(layer, writer);
+            }
+        }
+
+        private static void Pack(BodyLayer layer, IBufferWriter<byte> writer)
+        {
+            var raw = layer.Raw;
+            var spread = ArrayPool<byte>.Shared.Rent(raw.Length);
+            var packed = ArrayPool<byte>.Shared.Rent((int)ZstandardEncoder.GetMaxCompressedLength(raw.Length));
+            try
+            {
+                Spread(raw, spread, raw.Length / layer.Count);
+                if (!ZstandardEncoder.TryCompress(spread.AsSpan(0, raw.Length), packed, out var length, Quality, 0))
+                {
+                    throw new InvalidOperationException($"Layer '{layer.Name}' didn't fit the most its packed bytes can take.");
+                }
+
+                WriteInt(writer, length);
+                writer.Write(packed.AsSpan(0, length));
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(spread);
+                ArrayPool<byte>.Shared.Return(packed);
+            }
+        }
+
+        // The values' first bytes, then all second ones, and so on; of four bytes each, a value less the one before it, with the sign
+        // in the lowest bit.
+        private static void Spread(ReadOnlySpan<byte> raw, Span<byte> spread, int width)
+        {
+            if (width != 4)
+            {
+                for (var k = 0; k < raw.Length; k++)
+                {
+                    spread[(k % width * (raw.Length / width)) + (k / width)] = raw[k];
+                }
+
+                return;
+            }
+
+            var values = MemoryMarshal.Cast<byte, int>(raw);
+            var count = values.Length;
+            var last = 0;
+            for (var k = 0; k < count; k++)
+            {
+                var step = unchecked(values[k] - last);
+                last = values[k];
+                var bits = (uint)((step << 1) ^ (step >> 31));
+                spread[k] = (byte)bits;
+                spread[count + k] = (byte)(bits >> 8);
+                spread[(2 * count) + k] = (byte)(bits >> 16);
+                spread[(3 * count) + k] = (byte)(bits >> 24);
+            }
+        }
+
+        private static void Gather(ReadOnlySpan<byte> spread, Span<byte> raw, int width)
+        {
+            if (width != 4)
+            {
+                for (var k = 0; k < raw.Length; k++)
+                {
+                    raw[k] = spread[(k % width * (raw.Length / width)) + (k / width)];
+                }
+
+                return;
+            }
+
+            var values = MemoryMarshal.Cast<byte, int>(raw);
+            var count = values.Length;
+            var last = 0;
+            for (var k = 0; k < count; k++)
+            {
+                var bits = spread[k] | ((uint)spread[count + k] << 8) | ((uint)spread[(2 * count) + k] << 16) | ((uint)spread[(3 * count) + k] << 24);
+                last = unchecked(last + ((int)(bits >> 1) ^ -(int)(bits & 1)));
+                values[k] = last;
             }
         }
 
@@ -221,8 +316,35 @@ public sealed class BodyMap
         }
 
         private static T[] ReadValues<T>(ref ReadOnlySpan<byte> bytes, int count)
-            where T : unmanaged =>
-            MemoryMarshal.Cast<byte, T>(Take(ref bytes, (long)count * Marshal.SizeOf<T>())).ToArray();
+            where T : unmanaged
+        {
+            var packed = Take(ref bytes, ReadInt(ref bytes));
+            var size = (long)count * Marshal.SizeOf<T>();
+
+            // Before anything is made room for: damaged bytes may ask for any size.
+            if (size > MostBytes || !ZstandardDecoder.TryGetMaxDecompressedLength(packed, out var most) || most < size)
+            {
+                throw new InvalidDataException($"A Body Map's layer of {count} values needs {size} bytes, and its packed bytes can't hold them.");
+            }
+
+            var values = new T[count];
+            var raw = MemoryMarshal.AsBytes(values.AsSpan());
+            var spread = ArrayPool<byte>.Shared.Rent(raw.Length);
+            try
+            {
+                if (!ZstandardDecoder.TryDecompress(packed, spread.AsSpan(0, raw.Length), out var length) || length != raw.Length)
+                {
+                    throw new InvalidDataException($"A Body Map's layer doesn't unpack to its {count} values.");
+                }
+
+                Gather(spread, raw, raw.Length / count);
+                return values;
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(spread);
+            }
+        }
 
         private static ReadOnlySpan<byte> Take(ref ReadOnlySpan<byte> bytes, long length)
         {

@@ -104,6 +104,20 @@ public sealed class BodyBakes : IDisposable
         ThrowIfNotFinite(priority);
         var made = recipe.Nearest(nameof(recipe));
         var bake = new BodyBake(this, made, Steps(made), priority);
+        Begin(bake);
+        return bake;
+    }
+
+    /// <summary>Makes the maps of a resting body again, or reads them.</summary>
+    internal void Resume(BodyBake bake)
+    {
+        bake.Resume();
+        Begin(bake);
+    }
+
+    // From its first stage that isn't there.
+    private void Begin(BodyBake bake)
+    {
         _baking.Add(bake);
         if (_cache is null)
         {
@@ -111,14 +125,12 @@ public sealed class BodyBakes : IDisposable
         }
         else
         {
-            var read = new BodyBakeRead(bake, _cache, _time, Array.ConvertAll(bake.Steps, step => GenerationScheduler.CacheKey(_requests[step.Requests].Generator, step.Key)));
+            var read = new BodyBakeRead(bake, _cache, _time, Array.ConvertAll(bake.Steps[bake.StagesDone..], step => GenerationScheduler.CacheKey(_requests[step.Requests].Generator, step.Key)));
 
             // Some 25 ms, before anything can be seen of the body: not behind a whole forest. 0 is that band's best place.
             read.Request = _reads.Enqueue(read, 0, GenerationBand.Ground);
             bake.Read = read;
         }
-
-        return bake;
     }
 
     /// <summary>Takes in finished stages and asks for the next ones. Call it once a Frame or Tick.</summary>
@@ -153,7 +165,7 @@ public sealed class BodyBakes : IDisposable
                 {
                     // Taking the request back forgets the failure, so the body may be asked for again.
                     Requests(bake).Withdraw(request);
-                    bake.End(BodyBakeState.Failed);
+                    bake.Fail();
                 }
             }
 
@@ -237,7 +249,9 @@ public sealed class BodyBakes : IDisposable
         var recipe = bake.Steps[bake.StagesDone].Recipe with
         {
             Before = bake.Before,
-            Coarser = bake.Steps[bake.StagesDone].Stage.ReadsCoarser ? bake.Shape : null,
+
+            // A body that rested has a shape of heights alone while its first map is made again.
+            Coarser = bake.StagesDone >= bake.Steps.Length / 2 && bake.Steps[bake.StagesDone].Stage.ReadsCoarser ? bake.Shape : null,
         };
         if (Requests(bake).Request(recipe, bake.Priority, out var request))
         {
@@ -245,7 +259,7 @@ public sealed class BodyBakes : IDisposable
         }
         else
         {
-            bake.End(BodyBakeState.Failed);
+            bake.Fail();
         }
     }
 

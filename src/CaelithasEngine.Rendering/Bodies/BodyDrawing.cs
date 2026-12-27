@@ -103,7 +103,7 @@ public sealed class BodyDrawing
     /// <remarks>Its Surface Chunks may still stream in (<see cref="TerrainInstance.Stats"/>).</remarks>
     public bool IsSettled =>
         Body is { Bake: { } bake, Ground: var ground } && Terrain is { IsChanging: false }
-        && (_isMapped ? !AsksForGround || !_isLow || IsDrawnExact(ground!) : bake.State is BodyBakeState.Failed or BodyBakeState.Cancelled || HasNoMap(Body));
+        && (_isMapped ? !AsksForGround || !_isLow || (ground is not null && IsDrawnExact(ground)) : bake.State is BodyBakeState.Failed or BodyBakeState.Cancelled || HasNoMap(Body));
 
     // At the start of a rendered Frame, before anything of it is prepared. Allocates nothing while the body stays and its ground
     // doesn't change.
@@ -125,6 +125,9 @@ public sealed class BodyDrawing
             return;
         }
 
+        // Its maps stay, or come back if they rest. After a Frame of many seconds they may have gone: what is drawn stays until then.
+        _bodies.Want(body);
+        _isMapped &= body.Ground is not null;
         Follow(view!, eye, time);
         Want(body);
         if (terrain.IsChanging)

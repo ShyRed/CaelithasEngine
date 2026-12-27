@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Procedural.Terrain;
 using Microsoft.Extensions.Logging;
@@ -179,6 +180,8 @@ internal sealed partial class RegionSolveGenerator(ILogger logger) : Generator<R
 
     // What changes a solve is in the key: BodyRegions.Version and each stage's own.
     public override int Version => 1;
+
+    public override AssetCacheSection CacheSection => AssetCacheSection.Bodies;
 
     public override BodyMap Generate(in RegionSolveRecipe recipe, in GenContext context)
     {

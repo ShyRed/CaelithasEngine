@@ -11,13 +11,19 @@ namespace CaelithasEngine.Procedural.Bodies;
 /// <remarks>
 /// <see cref="Want"/> belongs to the thread that calls <see cref="BodyRegions.Integrate"/>. <see cref="TryGround"/> and
 /// <see cref="StateOf"/> may be called from any thread: a region's ground is published whole, and a Surface once given out
-/// never changes.
+/// never changes: whoever holds one may go on using it after its region or the whole body was let go, and it keeps its memory
+/// for as long. Reading ground counts as wanting it, so what somebody stands on stays though they ask for nothing new.
 /// </remarks>
 public sealed class BodyGround : IExactGround
 {
     // In _failed: a region's solve can't be made; or its solves are there and can't be mixed.
     private const int NoSolve = 1;
     private const int NoGround = 2;
+
+    // What is laid out of the coarse map takes, a cell of it; a region's ground; and a solve kept for its neighbours or for drawing.
+    internal const int LaidOutBytes = 57;
+    internal const int RegionBytes = 110_000;
+    internal const int SolveBytes = 200_000;
 
     // Behind everything that is named now; the pool wants a finite number.
     private const float Lingering = float.MinValue;
@@ -29,6 +35,9 @@ public sealed class BodyGround : IExactGround
 
     // By region, for as long as this object lives: what fails would fail again, except when memory ran out.
     private readonly int[] _failed;
+
+    // By region, whether any thread has read its ground since the last call of Advance.
+    private readonly bool[] _isRead;
     private readonly LiquidSample _sea;
 
     // What solves need of the coarse map: laid out piece by piece, and whether all of it is there.
@@ -38,6 +47,7 @@ public sealed class BodyGround : IExactGround
     // For drawing (BodyRegions.IsDrawn): the solves of all regions held, by region, and as a bit each; the ground as it is
     // drawn, and its next step, being made or ready.
     private readonly BodyMap?[] _kept;
+    private int _keptCount;
     private readonly ulong[] _keptSet;
     private DrawnGround? _drawn;
     private StepWork? _stepping;
@@ -61,6 +71,7 @@ public sealed class BodyGround : IExactGround
         Cut = new BakeRegions(coarse.Grid.Size);
         _surfaces = new FineSurface?[Cut.Count];
         _failed = new int[Cut.Count];
+        _isRead = new bool[Cut.Count];
         _kept = new BodyMap?[regions.IsDrawn ? Cut.Count : 0];
         _keptSet = new ulong[(_kept.Length + 63) / 64];
         _sea = BodyNature.Of(recipe).OceanShare is 0 ? LiquidSample.None : new LiquidSample(LiquidKind.Water, 0);
@@ -117,6 +128,33 @@ public sealed class BodyGround : IExactGround
         }
     }
 
+    /// <summary>When somebody last wanted any of it, by <see cref="BodyRegions.Time"/> and by its count of calls; 0 for never.</summary>
+    internal (long At, long Call) LastWant { get; private set; }
+
+    /// <summary>What it takes in memory besides the coarse map: what is laid out of that, and the regions and solves held.</summary>
+    internal long Bytes
+    {
+        get
+        {
+            var held = 0;
+            foreach (var region in _wanted.Values)
+            {
+                held += region.Mixed != 0 ? 1 : 0;
+            }
+
+            // What is drawn has its own, until its terrain has taken the step that leads away from them.
+            held += (_drawn?.Changes ?? 0) + ((_step?.After as DrawnGround)?.Changes ?? 0);
+
+            var solves = _keptCount;
+            foreach (var solve in _solves.Values)
+            {
+                solves += solve.Map is not null && (_kept.Length == 0 || _kept[solve.Region] is null) ? 1 : 0;
+            }
+
+            return ((long)Coarse.Grid.Count * LaidOutBytes) + (held * (long)RegionBytes) + (solves * SolveBytes);
+        }
+    }
+
     /// <summary>Regions with ground, for tests and reports.</summary>
     internal int RegionsHeld => _surfaces.Count(surface => surface is not null);
 
@@ -131,6 +169,7 @@ public sealed class BodyGround : IExactGround
     {
         ObjectDisposedException.ThrowIf(_stopped, this);
         var now = _regions.Time.GetTimestamp();
+        LastWant = (now, _regions.Calls);
         _call++;
         Span<int> needed = stackalloc int[BakeRegions.MostNeeded];
         foreach (var (node, priority) in nodes)
@@ -143,7 +182,7 @@ public sealed class BodyGround : IExactGround
             }
 
             var region = RegionOf(number);
-            region.WantedAt = now;
+            region.LastWant = LastWant;
             var count = Cut.Needs(node, needed);
             for (var k = 0; k < count; k++)
             {
@@ -222,7 +261,18 @@ public sealed class BodyGround : IExactGround
     {
         var number = Cut.RegionOf(node);
         ground = number >= 0 && Volatile.Read(ref _surfaces[number]) is { } surface && surface.Holds(node) ? surface : null;
-        return ground is not null;
+        if (ground is null)
+        {
+            return false;
+        }
+
+        // Looked at first, as many threads may read one region: they would take its cache line from each other.
+        if (!Volatile.Read(ref _isRead[number]))
+        {
+            Volatile.Write(ref _isRead[number], true);
+        }
+
+        return true;
     }
 
     // What names a solve besides its region (RegionSolveRecipe): the coarse map, what MapShape reads of the body, the stages.
@@ -256,6 +306,7 @@ public sealed class BodyGround : IExactGround
         (solve.Map, solve.State) = (map, SolveState.There);
         if (_kept.Length > 0)
         {
+            _keptCount += _kept[solve.Region] is null ? 1 : 0;
             _kept[solve.Region] = map;
         }
     }
@@ -275,6 +326,12 @@ public sealed class BodyGround : IExactGround
 
         foreach (var region in _wanted.Values)
         {
+            if (Volatile.Read(ref _isRead[region.Number]))
+            {
+                Volatile.Write(ref _isRead[region.Number], false);
+                region.LastWant = LastWant = (now, _regions.Calls);
+            }
+
             if (region.Mixing is null)
             {
                 Advance(region, now);
@@ -301,7 +358,7 @@ public sealed class BodyGround : IExactGround
             }
         }
 
-        Evict(now);
+        Evict();
         if (_kept.Length > 0)
         {
             Step();
@@ -318,6 +375,7 @@ public sealed class BodyGround : IExactGround
 
         (_drawn, _step) = (null, null);
         _kept.AsSpan().Clear();
+        _keptCount = 0;
 
         _regions.Layouts.Cancel(_shaping.Request);
         foreach (var region in _wanted.Values)
@@ -437,6 +495,7 @@ public sealed class BodyGround : IExactGround
             var isKept = ((_keptSet[number / 64] >> (number % 64)) & 1) != 0;
             if (!isKept)
             {
+                _keptCount -= _kept[number] is null ? 0 : 1;
                 _kept[number] = null;
             }
 
@@ -540,27 +599,42 @@ public sealed class BodyGround : IExactGround
     }
 
     // Beyond the regions kept, those unwanted for longest go. A wanted one never does.
-    private void Evict(long now)
+    private void Evict()
     {
-        while (_wanted.Count > _regions.Kept)
+        while (_wanted.Count > _regions.Kept && EvictOldest())
         {
-            Region? oldest = null;
-            foreach (var region in _wanted.Values)
-            {
-                if (region.Mixing is null && _regions.Time.GetElapsedTime(region.WantedAt, now) > _regions.Linger && (oldest is null || region.WantedAt < oldest.WantedAt))
-                {
-                    oldest = region;
-                }
-            }
-
-            if (oldest is null)
-            {
-                return;
-            }
-
-            _wanted.Remove(oldest.Number);
-            Volatile.Write(ref _surfaces[oldest.Number], null);
         }
+    }
+
+    /// <summary>When the region was last wanted that nobody has for longest; null if none may go.</summary>
+    internal long? OldestUnwanted() => FindOldest()?.LastWant.At;
+
+    /// <summary>Lets go of that region.</summary>
+    /// <returns>Whether there was one.</returns>
+    internal bool EvictOldest()
+    {
+        if (FindOldest() is not { } oldest)
+        {
+            return false;
+        }
+
+        _wanted.Remove(oldest.Number);
+        Volatile.Write(ref _surfaces[oldest.Number], null);
+        return true;
+    }
+
+    private Region? FindOldest()
+    {
+        Region? oldest = null;
+        foreach (var region in _wanted.Values)
+        {
+            if (region.Mixing is null && _regions.IsLeft(region.LastWant) && (oldest is null || region.LastWant.At < oldest.LastWant.At))
+            {
+                oldest = region;
+            }
+        }
+
+        return oldest;
     }
 
     private enum SolveState
@@ -606,7 +680,7 @@ public sealed class BodyGround : IExactGround
         /// <summary>Its next ground, while that is being mixed.</summary>
         public MixWork? Mixing { get; set; }
 
-        public long WantedAt { get; set; }
+        public (long At, long Call) LastWant { get; set; }
     }
 
     private struct Wanted
