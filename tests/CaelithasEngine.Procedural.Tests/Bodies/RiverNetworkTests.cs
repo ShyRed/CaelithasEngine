@@ -133,7 +133,7 @@ public sealed class RiverNetworkTests
         Assert.True(joints > 500 && jumps <= 0.002 * joints, $"At {jumps} of {joints} nodes more or less water goes on than came.");
         Assert.InRange(narrow.Winding, 1.2, 1.7);
         Assert.InRange(wide.Winding, 1, 1.1);
-        Assert.Equal("410dddd2ade876cb6477549dba2f5398", hash.ToString());
+        Assert.Equal("df33a38a54f4ccccf68a785cef71822c", hash.ToString());
     }
 
     // How long rivers are over the straight way of their reaches.

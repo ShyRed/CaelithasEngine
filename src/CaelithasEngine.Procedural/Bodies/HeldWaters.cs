@@ -425,9 +425,9 @@ internal sealed class HeldWaters
         {
             var ground = _ground.At(bed.Cell);
 
-            // On steep coasts the noise is far stronger than the land is high, and a river has to come down all the same.
-            var strength = Math.Min(_ground.StrengthAt(bed.Cell), _ground.MeanAt(bed.Cell));
-            var level = Math.Max(bed.Level, _limits.Lowest(ground, strength));
+            // As deep as it needs, not only as deep as the noise lets it: near a river the finer noise fades out (RiverField), so none
+            // of it dips below the water.
+            var level = Math.Max(bed.Level, _limits.Lowest(ground, 0));
             if (bed.Down >= 0 && At(bed.Down, _ground.At(bed.Down), out var below) != Water.None)
             {
                 level = Math.Max(level, below);
@@ -687,12 +687,4 @@ internal sealed class FineGround(MapShape shape, BodyGrid grid)
     /// <param name="fine">As <paramref name="broad"/>.</param>
     public static float At(MapShape shape, double3 direction, in Noise.Fbm broad, in Noise.Fbm fine) =>
         (float)(shape.Map.Sample(direction) + (shape.Strength.Sample(direction) * (broad.Sample(direction) + fine.Sample(direction))));
-
-    /// <summary>The ground without noise, in metres above the sea.</summary>
-    /// <param name="cell">The fine cell's number on the body.</param>
-    public double MeanAt(int cell) => Math.Max(0, shape.Map.Sample(grid.Direction(cell)));
-
-    /// <summary>The noise's strength, in metres.</summary>
-    /// <param name="cell">The fine cell's number on the body.</param>
-    public double StrengthAt(int cell) => shape.Strength.Sample(grid.Direction(cell));
 }

@@ -209,7 +209,7 @@ public sealed class RegionErosionTests
         Assert.True(seen.Ground.TryGetValue(0, out var solved), "The stage failed, so the game got plain ground.");
         Assert.Equal(alone, solved);
         using var hash = new GoldenHash();
-        Assert.Equal("c117880c2a93e3f026eac63e4f641155", hash.Add<float>(alone).ToString());
+        Assert.Equal("fa4118fe6a3523a9406072f13d7cf66a", hash.Add<float>(alone).ToString());
 
         // And its rivers, as far as this solve alone gives them.
         var (cut, wear) = (new BakeRegions(64), Wear(recipe));
@@ -227,7 +227,7 @@ public sealed class RegionErosionTests
         }
 
         Assert.True(made.Rivers.Nodes > 1_000, $"{made.Rivers.Nodes} nodes.");
-        Assert.Equal("ef567b592ce40bcd34b146f8dc12b7d2", rivers.ToString());
+        Assert.Equal("355795af469a369e15fb837759f5f240", rivers.ToString());
     }
 
     // Laid out once a body, as in a game, though more slowly: a game lays more at once and gets the same.
@@ -249,7 +249,7 @@ public sealed class RegionErosionTests
         var (grid, body, context) = (new BakeRegions(64).SolveGrid(region), new BodyInput(recipe), new GenContext(new GenScratch(1 << 20)));
         var input = new RegionStageInput(grid, region, map, new MapShape(recipe, map), Wear(recipe), new BodyMap(grid));
         var before = new RegionHeightStage().For(body).Run(input, context);
-        var after = new RegionErosionStage { GivesWays = true }.For(body).Run(input with { Before = before }, context);
+        var after = new RegionErosionStage().For(body).Run(input with { Before = before }, context);
         var (was, isNow) = (before.Layer<float>("height").Values.ToArray(), after.Layer<float>("height").Values.ToArray());
         var change = new float[was.Length];
         for (var cell = 0; cell < change.Length; cell++)
