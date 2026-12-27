@@ -139,6 +139,12 @@ public sealed class BodyScreen : IScreen
 
         if (ui.Button("Change this planet"))
         {
+            if (trip.State == BodyTripState.Leaving)
+            {
+                // Or the player would be taken away in the middle of it, and what they changed lost.
+                _trips.Stay();
+            }
+
             ui.Show(new BodyChangeScreen(this, Selected, _hasOwn ? _selected == 0 ? _ownStart : _selected - 1 : _selected));
         }
 

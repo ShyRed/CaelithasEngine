@@ -37,7 +37,10 @@ public sealed class BodyScreenTests : IDisposable
         Activate("Stay here");
         Assert.Equal(BodyTripState.Making, _trips.TripTo(Desert).State);
 
+        // To change it calls off the trip there too.
+        Activate("Go there");
         Activate("Change this planet");
+        Assert.Equal(BodyTripState.Making, _trips.TripTo(Desert).State);
         Activate("Ground");
         Side("Heights");
         Activate("Make this planet");
@@ -113,27 +116,31 @@ public sealed class BodyScreenTests : IDisposable
         }
     }
 
-    // Up from the first planet to the last button and on through all of them, into the list's last row in view: also in a window so
-    // low that the list isn't on the screen then, and never to a planet the list has scrolled past.
+    // Down through every planet and button and round to the first again, then up to the last button and through all of them into the
+    // list's last row in view: also in a window so low that the list isn't on the screen then, and never to a planet the list has
+    // scrolled past.
     [Theory]
     [InlineData(720)]
     [InlineData(480)]
     [InlineData(200)]
-    public void Up_goes_through_the_buttons_and_into_the_list_where_it_is_in_view(int height)
+    public void Down_and_up_go_through_all_there_is_at_any_height(int height)
     {
         _host.Platform.Resize(_host.Window, new int2(1280, height));
         _host.Tap(PadButton.DPadDown);
         Show();
-        foreach (var next in (string[])["Back", "Random planet", "Change this planet", "Go there"])
-        {
-            _host.Tap(PadButton.DPadUp);
-            _host.RunFrame();
-            Assert.Equal(next, _host.Ui.FocusedText.ToString());
-        }
+        string[] buttons = ["Go there", "Change this planet", "Random planet", "Back"];
+        Go(PadButton.DPadDown, ["High Desert", .. BodyChoice.StartingPoints.Select(start => start.Name), .. buttons, "Islands"]);
+        Go(PadButton.DPadUp, [.. buttons.Reverse(), BodyChoice.StartingPoints[2].Name]);
 
-        _host.Tap(PadButton.DPadUp);
-        _host.RunFrame();
-        Assert.Equal(BodyChoice.StartingPoints[2].Name, _host.Ui.FocusedText.ToString());
+        void Go(PadButton button, string[] way)
+        {
+            foreach (var next in way)
+            {
+                _host.Tap(button);
+                _host.RunFrame();
+                Assert.Equal(next, _host.Ui.FocusedText.ToString());
+            }
+        }
     }
 
     // Later slices add rows: on a page of their own or on one there is. Nothing outside the area moves, and all of it is on the
@@ -228,7 +235,7 @@ public sealed class BodyScreenTests : IDisposable
     }
 
     // Made and nothing changed, a planet is only picked; with all let go of, only the Seed and what has no row stay; and undone, it is
-    // what it was.
+    // what it was, also after another start.
     [Fact]
     public void What_was_not_changed_stays_as_it_is()
     {
@@ -236,6 +243,8 @@ public sealed class BodyScreenTests : IDisposable
         Change("Make this planet");
         Assert.Equal((Desert, Desert), (_trips.Asked, planets.Selected));
         Change("Everything as it comes", "Undo all changes", "Make this planet");
+        Assert.Equal(Desert, planets.Selected);
+        Change("Start from", "Islands", "Undo all changes", "Make this planet");
         Assert.Equal(Desert, planets.Selected);
         Change("Everything as it comes", "Make this planet");
         Assert.Equal(new BodyRecipe { Seed = 5 }, planets.Selected.Recipe);

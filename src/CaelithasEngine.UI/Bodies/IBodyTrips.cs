@@ -45,7 +45,8 @@ public interface IBodyTrips
     /// <summary>Whether the player is on one of these planets, so that there is a way home.</summary>
     bool IsAway { get; }
 
-    /// <summary>Starts making a planet, unless it is there. The game may give up others for it.</summary>
+    /// <summary>Starts making a planet, unless it is there. The game may give up others for it, and calls off a trip to another: that
+    /// one may no longer be in the list.</summary>
     void Ask(BodyChoice choice);
 
     /// <summary>How far a planet is. Asked every Frame, so it allocates nothing.</summary>
