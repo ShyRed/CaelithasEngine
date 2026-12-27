@@ -37,6 +37,19 @@ public sealed class LandformTests
         }
     }
 
+    // A player who sees "as many as it would have" is told how many, and asking for that many makes the same ground.
+    [Fact]
+    public void Report_WhereTheAmountIsLeftToTheBody_SaysTheOneItIsMadeWith()
+    {
+        var open = new BodyRecipe { Seed = 5, Landforms = Landforms.Natural };
+        var told = open.Check().Landforms;
+        Assert.InRange(told.VolcanoChains!.Value, 0.3, 2);
+        Assert.InRange(told.OldRanges!.Value, 0.3, 2);
+        Assert.Equal(SharedBodies.Plain(SharedBodies.Ground(open with { Landforms = told }, 64)), SharedBodies.Plain(SharedBodies.Ground(open, 64)));
+        Assert.Equal(0, (open with { Tectonics = new Tectonics { Style = TectonicStyle.None } }).Check().Landforms.OldRanges);
+        Assert.Equal(0, (open with { Radius = 1_000_000 }).Check().Landforms.VolcanoChains);
+    }
+
     // The ground of one body with each kind, the same bits on every machine: Version and hash change together.
     [Theory]
     [InlineData(LandformKind.VolcanoChain, 64, "82e94edb0bc885b5c229f857bdfb40e1")]

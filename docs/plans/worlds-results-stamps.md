@@ -100,3 +100,11 @@ Worn mountain ranges inside continents: `Landforms.OldRanges`, pins of kind `Old
 **Cost:** `HeightStage` takes 19 to 45 ms more on one thread with `OldRanges` 1 and 63 to 132 with 5, on three Seeds. Nodes at the same places grow by at most 0.3%, at the places above and on the ranges themselves, and only below 50 km; they were counted before the crests became even and not again.
 
 **Weak spots:** on a map of the whole body they are hard to see beside uplands from the plates' noise, which are as high; and those uplands have no direction, so a worn range is the only long line inland. From the ground one is rolling country and no more, as 700 m over 80 km are.
+
+## Third part: rows that can be let go of, and random planets
+
+The rows "Volcano chains" and "Old mountains" now have the same three states as every other row: none (0), an amount, or as many as the planet would have. `BodyReport.Landforms` says how many that is, by test the amount the ground is made with. The menu's **random planets** have them (the maintainer: "I go with your recommendations"), each kind between 0.3 and 2 times Earth's by its Seed.
+
+**What changes for players:** a random planet's number gives another planet than before. "Everything as it comes" lets go of all rows, so it adds volcanoes and old ranges, and its help says so. The game's examples, the starting points and planets made in code without `Landforms` keep every bit, and their rows show 0 as set.
+
+**Preview:** `"natural": true` in a body's file.
