@@ -46,12 +46,14 @@ internal sealed class ListedBody(BodyList bodies, BodyPlace? place) : IBodyTrips
             return default;
         }
 
+        // Asked each Frame that the Screen shows: so its maps stay, or come back if they were let go.
+        bodies.Want(_next ?? _body);
         return (_next ?? _body).Bake is not { } bake
             ? new BodyTrip(_next is null ? BodyTripState.None : BodyTripState.Failed)
             : new BodyTrip(
                 bake.State switch
                 {
-                    BodyBakeState.Baking => BodyTripState.Making,
+                    BodyBakeState.Baking or BodyBakeState.Resting => BodyTripState.Making,
                     BodyBakeState.Done => BodyTripState.Ready,
                     _ => BodyTripState.Failed,
                 },
