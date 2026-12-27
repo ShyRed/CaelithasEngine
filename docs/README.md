@@ -91,6 +91,7 @@ Every design doc, by area, then the indexes of decisions, analyzer rules, plans 
 | [design/testing-and-ci.md](design/testing-and-ci.md) | What to test and never test, test budgets, rules for every change |
 | [design/running-tests.md](design/running-tests.md) | What to run locally and what CI runs, keeping the suite fast |
 | [design/ci-pipeline.md](design/ci-pipeline.md) | CI, nightly and release workflows, pipeline rules, answered and open questions |
+| [design/gpu-tests.md](design/gpu-tests.md) | `Gpu` tests in CI and their shards, capturing goldens, local runs on a real GPU |
 | [design/native-code.md](design/native-code.md) | Our C/C++ shims: thin-shim and pinned-upstream rules, the native quality gates, CodeQL for C/C++, every third-party native library with its commit and licence |
 | [design/sample-game.md](design/sample-game.md) | CaelithasKingdoms, the showcase |
 | [design/sample-worlds.md](design/sample-worlds.md) | Generated bodies and other worlds in the sample: going there and back, landing by day, `--body` |

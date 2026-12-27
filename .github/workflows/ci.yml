@@ -173,7 +173,7 @@ jobs:
         run: git diff --name-only -z HEAD^ HEAD | xargs -0 python3 .github/scripts/lint-docs.py
 
   # The PR tier's Gpu tests on lavapipe under validation: fixed scenes over a few Frames, sharded. Whole-game walks
-  # (LocalGpu) run on real GPUs only; goldens are captured by dispatching gpu-tests.yml (docs/design/ci-pipeline.md).
+  # (LocalGpu) run on real GPUs only; goldens are captured by dispatching gpu-tests.yml (docs/design/gpu-tests.md).
   gpu:
     needs: changes
     if: needs.changes.outputs.gpu == 'true'

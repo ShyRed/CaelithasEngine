@@ -1,4 +1,4 @@
-# Gpu tests and Scripted Runs on Mesa lavapipe, sharded (docs/design/ci-pipeline.md, "Gpu tests and goldens").
+# Gpu tests and Scripted Runs on Mesa lavapipe, sharded (docs/design/gpu-tests.md).
 # ci.yml calls it on pull requests that can change a picture (the PR tier), the nightly calls it as a safety net, and a
 # person dispatches it to capture goldens. LocalGpu tests (whole-game Scripted Runs) never run here, only on real GPUs:
 #   gh workflow run gpu-tests.yml --ref <branch> -f classes="FoliageTests" -f capture=true
@@ -44,7 +44,7 @@ env:
 
 jobs:
   # The shards to run: every Gpu test but the LocalGpu ones, split by namespace, class and method into jobs of two to five
-  # minutes of tests, so the PR tier stays within 10 (docs/design/ci-pipeline.md). Or one job for the classes asked for.
+  # minutes of tests, so the PR tier stays within 10 (docs/design/gpu-tests.md). Or one job for the classes asked for.
   plan:
     runs-on: ubuntu-latest
     timeout-minutes: 2

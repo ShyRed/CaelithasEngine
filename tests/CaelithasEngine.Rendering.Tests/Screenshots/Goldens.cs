@@ -8,7 +8,7 @@ internal static class Goldens
     // The renderers CI must have goldens for.
     private static readonly string[] Required = ["llvmpipe"];
 
-    // CAELITHAS_GOLDENS_CAPTURE=1, set by the gpu-tests workflow's capture mode only (docs/design/ci-pipeline.md,
+    // CAELITHAS_GOLDENS_CAPTURE=1, set by the gpu-tests workflow's capture mode only (docs/design/gpu-tests.md,
     // "Capturing goldens"): a missing or differing golden is saved and logged instead of failing, so one run captures
     // every golden of a test. Never set for a run that verifies goldens.
     private static readonly bool Capture = Environment.GetEnvironmentVariable("CAELITHAS_GOLDENS_CAPTURE") == "1";

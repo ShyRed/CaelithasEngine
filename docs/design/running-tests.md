@@ -9,7 +9,7 @@ What a session runs on its own machine, and what keeps the suite fast. Split out
 The maintainer's rule of 2026-12-23, for people and agents:
 
 - **Run what the change can affect,** in Release: the changed package's test project, or only the classes that cover the changed code (`--filter-class "*.ImpostorTests"`), and the projects of the packages that use what changed. After a wide change, such as one in `Core`'s public behaviour, pick the classes closest to it and leave the breadth to CI.
-- **Rendering or sample changes add the `LocalGpu` smoke run** ([command](ci-pipeline.md#local-real-gpu-runs)).
+- **Rendering or sample changes add the `LocalGpu` smoke run** ([command](gpu-tests.md#local-real-gpu-runs)).
 - **CI covers the rest.** Before every merge the PR tier runs every small test, and the `Gpu` tests on lavapipe when the change can reach them. `Slow` tests and Windows wait for the nightly, so run the `Slow` tests your change can affect ([which tier](testing-and-ci.md#which-tier-a-test-runs-in)). No session runs the whole suite locally, not even once at the end.
 - **The PR says both:** the summary line of each local run, and what was left to CI.
 
