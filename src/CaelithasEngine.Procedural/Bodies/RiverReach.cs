@@ -206,6 +206,18 @@ internal readonly struct RiverReach
     /// <summary>Whether it falls so far that some of it is a waterfall.</summary>
     public bool IsWaterfall => Fall > 0 && Fall >= _shape.Waterfall;
 
+    /// <summary>A ball all of it lies in, bends included: its middle, close to the ground, and its radius in metres.</summary>
+    public (double3 Middle, double Radius) Ball
+    {
+        get
+        {
+            // The curve lies among its four guiding points. The bends and the bending of space lead it off by no more than so much.
+            var middle = (_a + _d) * 0.5;
+            var most = Math.Max(Math.Max((_a - middle).Length(), (_b - middle).Length()), Math.Max((_c - middle).Length(), (_d - middle).Length()));
+            return (middle, (most * _shape.Radius) + Swings + _shape.Bending.Farthest);
+        }
+    }
+
     /// <summary>The way the river takes at a place, without its bends, as a unit vector.</summary>
     /// <param name="t">As for <see cref="At"/>.</param>
     public double3 AlongAt(double t)

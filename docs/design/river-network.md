@@ -1,6 +1,6 @@
 # River Network
 
-Status: built (W5d, with W5e's first steps, [results](../plans/worlds-results-rivers.md)), a region's rivers without a reader yet; `RiverField` designed (W5e) · Package: `CaelithasEngine.Procedural` (`RiverNetwork`, `RiverReach`, `RiverContact`, `RiverEnds`, `SpaceBending`, `BodyWaters`, `LargeRivers`, `RegionRivers`, `RiverShape`) · Extends [planet-drainage.md](planet-drainage.md)
+Status: built (W5d, with W5e's first steps, [results](../plans/worlds-results-rivers.md)), a region's rivers without a reader yet; `RiverField` built, not yet read by the ground (W5e) · Package: `CaelithasEngine.Procedural` (`RiverNetwork`, `RiverReach`, `RiverContact`, `RiverEnds`, `RiverField`, `RiverStretches`, `ValleyShape`, `HillNoise`, `SpaceBending`, `BodyWaters`, `LargeRivers`, `RegionRivers`, `RiverShape`) · Extends [planet-drainage.md](planet-drainage.md)
 
 Rivers as curves, with their water, width, depth and level (`RiverNetwork`, `RiverReach`, `BodyWaters`). Nothing is drawn and no ground is carved by it: that is `RiverField`'s, below. Its shapes are fitted to [591,000 half bends of real rivers](../research/river-shapes.md).
 
@@ -61,6 +61,15 @@ Rivers as curves, with their water, width, depth and level (`RiverNetwork`, `Riv
 ## `RiverField`
 
 One pure function (W5e). It carves Surface Chunks and feeds heights, collision and `ISurface.SampleLiquid` ([water.md](water.md)). Rivers are Gameplay Output end to end, so boats, fords and swimming agree on every machine.
+
+| Decision | Why |
+| --- | --- |
+| **Rivers make the small hills,** not noise: they rise with the distance to the rivers near by, and gullies run down them | Noise has hollows and no valleys, so a river in it looks laid on |
+| **All near rivers count, nearer ones more,** also for banks. Nothing is picked | A picked one leaps where two are equally near, by up to 3 m in the first trials |
+| **Floors, slopes and how both vary along a river are fitted** to 46,000 profiles across real rivers, all in `ValleyShape` | [Copernicus heights](https://registry.opendata.aws/copernicus-dem) of eight places. They say little of land with under 60 m of relief, as trees count as ground, and of floors under 100 m |
+| **Nothing is kept:** what is near a place is laid out in a room each thread has of its own (`RiverStretches`) | A body's bends would take over 100 MB, a list of what is near where 4 MB and more than a second |
+| **The place and the ground are apart** (`Look`, `Height`) | A drawn step works out two states of the ground, and the rivers only once |
+| **How far bends lie off a stretch is found, not proven:** 0.77 of what is allowed at most, of two million on four Seeds. So are no leaps of over 2 cm in 90 million ways of 3 m | Space bends them, and that has no useful bound |
 
 ## Sources
 

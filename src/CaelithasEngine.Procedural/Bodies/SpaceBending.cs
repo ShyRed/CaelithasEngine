@@ -46,10 +46,16 @@ internal sealed class SpaceBending
         (_longWay, _shortWay) = ((float)(LongWay * size / radius), (float)(ShortWay * size / radius));
         (_longKey, _shortKey) = ((uint)seed.At(0).Value, (uint)seed.At(1).Value);
         Step = Short * size / 16;
+
+        // Each of the noise's three values stays under 1.8: gradients of three numbers up to 1, half a cell away on each axis.
+        Farthest = 1.8 * Math.Sqrt(3) * (LongWay + ShortWay) * size;
     }
 
     /// <summary>Metres that are short against it.</summary>
     public double Step { get; }
+
+    /// <summary>It leads no place farther, in metres.</summary>
+    public double Farthest { get; }
 
     /// <summary>Takes eight places along, and leaves them unit directions.</summary>
     /// <param name="x">Nearly unit directions, as are the others.</param>
