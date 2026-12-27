@@ -266,7 +266,7 @@ public sealed class BodyScreenTests : IDisposable
     [Fact]
     public void Without_travel_one_planet_takes_the_place_of_the_last()
     {
-        using var pool = new GenerationPool();
+        using var pool = new GenerationPool(new GenerationPoolOptions { Threads = 4, TeamThreads = 4, Priority = ThreadPriority.Normal });
         using var bodies = new BodyList(pool);
         var trips = new ListedBody(bodies, place: null);
         trips.Ask(Islands);

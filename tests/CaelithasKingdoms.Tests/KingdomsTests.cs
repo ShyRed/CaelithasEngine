@@ -238,7 +238,7 @@ public sealed class KingdomsTests
     public void A_generated_body_s_stops_stand_on_dry_land_at_the_sea_inland_and_before_mountains(ulong seed)
     {
         var recipe = new BodyRecipe { Seed = seed };
-        using var pool = new GenerationPool();
+        using var pool = new GenerationPool(new GenerationPoolOptions { Threads = 4, TeamThreads = 4, Priority = ThreadPriority.Normal });
         using var bakes = new BodyBakes(pool);
         var bake = bakes.Request(recipe);
         Eventually.Until(

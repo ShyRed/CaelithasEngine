@@ -381,7 +381,7 @@ public sealed class BodyBakesTests : IDisposable
     [InlineData(256, "a266435819b69831b04b776f0bfe84b8", "4418e6b050cb7b6257bbb75889370122", "6b4ad333a8f2c32d22d3b5fea3f9ac05", "a97415c05fbbb240c00789212709610c", Traits = ["Category", "Slow"])]
     public void Request_OnlyASeed_GivesThePinnedMaps(int size, string ground, string water, string climate, string rain)
     {
-        using var pool = new GenerationPool();
+        using var pool = new GenerationPool(new GenerationPoolOptions { Threads = 4, TeamThreads = 4, Priority = ThreadPriority.Normal });
         using var bakes = new BodyBakes(pool);
         var body = bakes.Request(new BodyRecipe { Seed = 1 });
         Eventually.Until(
