@@ -257,7 +257,7 @@ public sealed class OtherWorldTests
     public void The_player_lands_by_day_on_the_best_ground_there_is(double sea, double relief, double radius, object expected, bool wantsMountains = false)
     {
         var recipe = new BodyRecipe { Seed = 11, OceanShare = sea, Relief = relief, Radius = radius };
-        using var pool = new GenerationPool();
+        using var pool = new GenerationPool(new GenerationPoolOptions { Threads = 4, TeamThreads = 4, Priority = ThreadPriority.Normal });
         using var bakes = new BodyBakes(pool);
         var bake = bakes.Request(recipe);
         Eventually.Until(

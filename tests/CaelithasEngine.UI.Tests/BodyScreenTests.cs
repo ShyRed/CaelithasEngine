@@ -270,11 +270,12 @@ public sealed class BodyScreenTests : IDisposable
     [Fact]
     public void Without_travel_one_planet_takes_the_place_of_the_last()
     {
-        using var pool = new GenerationPool();
+        using var pool = new GenerationPool(new GenerationPoolOptions { Threads = 4, TeamThreads = 4, Priority = ThreadPriority.Normal });
         using var bodies = new BodyList(pool);
         var trips = new ListedBody(bodies, place: null);
         trips.Ask(Islands);
         Until(() => bodies[0].Bake!.Shape is not null);
+        bodies[0].Bake!.Cancel(); // its finer map, many times the work of a shape, which the next planet's shape would wait for
         trips.Ask(Desert);
         Assert.Equal(BodyTripState.Making, trips.TripTo(Desert).State);
         bodies[0].Replacement!.Bake!.Cancel();
