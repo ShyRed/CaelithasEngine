@@ -49,8 +49,9 @@ public interface ISurface
     /// <para>
     /// Selection splits a Node while this shows more than the pixel error, as long as its points aren't close together on
     /// screen anyway (<see cref="DetailView.Reach"/>), so a smaller
-    /// bound draws coarser Nodes. It is one value per level, not per Node: Nodes of one level must morph alike, or the
-    /// vertices two of them share would part. It must not grow with the level.
+    /// bound draws coarser Nodes. It is the ordinary one, for the body as a whole: where a part of the ground is much
+    /// rougher, such as a deep, narrow channel, <see cref="NodeError"/> says so for the Nodes it lies in, and
+    /// this need not hold there. It must not grow with the level.
     /// </para>
     /// <para>
     /// The default is the level's nominal vertex spacing, <see cref="DetailView.Spacing"/>: a proxy, exact for no
@@ -64,6 +65,30 @@ public interface ISurface
         ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)level, (uint)NodeId.MaxLevel, nameof(level));
         return DetailView.Spacing(Radius, level);
     }
+
+    /// <summary><see cref="LevelError"/> within one Node, edges included: a bound on how far a level's drawn grid lies from
+    /// the ground there.</summary>
+    /// <remarks>
+    /// <para>
+    /// The default is the level's own, for ground that is about as rough everywhere. A Surface with something deep and narrow in
+    /// it says so here, and only the Nodes it lies in are refined for it, and those around them level by level down to the rest. It counts
+    /// from <see cref="DetailView.Rougher"/> times the level's error on.
+    /// </para>
+    /// <para>
+    /// Never less than <see cref="LevelError"/>. It must not grow with the level, nor from a Node to one inside it. It
+    /// comes from the Recipe alone, never from what was built so far. Selection keeps the answers for the Nodes it sees, but
+    /// asks up to some twenty times for each new one, and for all of them when the ground changes: keep it as cheap as
+    /// <see cref="Bounds"/>.
+    /// </para>
+    /// <para>
+    /// A Surface that wraps another must forward it, or what is deep and narrow is drawn coarse.
+    /// </para>
+    /// </remarks>
+    /// <param name="area">The Node, of any level.</param>
+    /// <param name="level">The level of the grid, the Node's or a finer one.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="level"/> is outside 0 to
+    /// <see cref="NodeId.MaxLevel"/>.</exception>
+    double NodeError(NodeId area, int level) => LevelError(level);
 
     /// <summary>What a far Detail Level shows of a Node, without generating it.</summary>
     SurfaceEstimate Estimate(NodeId node);

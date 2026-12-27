@@ -17,16 +17,21 @@ namespace CaelithasEngine.Universe.Surfaces;
 /// </para>
 /// <para>
 /// Selection walks the six face quadtrees level by level, so the selected Nodes come out coarsest first. A Node splits
-/// while the camera is within its level's <see cref="DetailView.Reach"/> of its bounding sphere
+/// while the camera is within its <see cref="DetailView.NodeReach"/>, its level's on ordinary ground, of its bounding sphere
 /// (<see cref="CubeSphere.Bounds"/> of the higher of <see cref="ISurface.Bounds"/> and
 /// <see cref="ISurface.LiquidBounds"/>, or of the ground alone for a camera under the liquid or a view that
 /// <see cref="DetailView.IgnoresLiquid"/>), its level is coarser than
-/// <see cref="DetailView.FinestLevel"/>, and all four Nodes of its level beside it exist. That
+/// <see cref="DetailView.FinestLevel"/> unless its ground is rougher, and all four Nodes of its level beside it exist. That
 /// one rule is the balancing pass: a split Node's children then border Nodes at most one level coarser, and a Node held
 /// back by it shows up with a coarser edge. An <see cref="IDetailGate"/> may refuse a split too, such as a renderer's
 /// for a Node out of view or whose children are not resident; balancing then works as for any Node that does not split.
 /// Each Node knows its same-level neighbours from its parent's, and its corner
 /// directions from its parent's, so balancing needs no search and a split costs five new directions.
+/// </para>
+/// <para>
+/// Each selected Node says how far it is on its way to the coarser grid: it morphs by the reach of the Node whose split drew
+/// it (<see cref="SelectedNode.MorphEnd"/>), so it is there when that Node takes over. Where two of a level differ in that,
+/// their shared edge takes the smaller, by which both are held to their errors.
 /// </para>
 /// <para>
 /// The selected Nodes always cover the sphere exactly once. Selection does not cull by frustum or horizon; the
@@ -37,7 +42,7 @@ namespace CaelithasEngine.Universe.Surfaces;
 /// A real Surface's bounds cost about as much as one sample of its ground, and selection asks for thousands. So the
 /// selector keeps each Node's bounding sphere between selections, in a four-way set-associative cache of four times its
 /// capacity, keyed by Node and dropped when the Surface changes. A camera that moves a little between Frames then pays
-/// only for the Nodes it has not seen. Because <see cref="ISurface"/> is pure, the cache never changes what is selected.
+/// only for the Nodes it has not seen. What a Node knows of rougher ground around it is kept beside its sphere. Because <see cref="ISurface"/> is pure, the cache never changes what is selected.
 /// </para>
 /// </remarks>
 [Deterministic]
@@ -47,6 +52,8 @@ public sealed class DetailSelector
 
     private readonly SelectedNode[] _selected;
     private readonly int[] _firstChild;
+    private readonly double[] _reach;
+    private readonly double[] _start;
     private readonly SphereCache _spheres;
     private Level _level;
     private Level _next;
@@ -59,6 +66,8 @@ public sealed class DetailSelector
         Capacity = capacity;
         _selected = new SelectedNode[capacity];
         _firstChild = new int[capacity];
+        _reach = new double[capacity];
+        _start = new double[capacity];
         _level = new Level(capacity);
         _next = new Level(capacity);
         _spheres = new SphereCache(capacity);
@@ -70,8 +79,9 @@ public sealed class DetailSelector
     /// <summary>Whether the last selection stopped refining because it reached <see cref="Capacity"/>.</summary>
     public bool Truncated { get; private set; }
 
-    /// <summary>Gets ready for a step of the Surface, so that selecting from the ground after it costs no more than before:
-    /// spheres of Nodes the step doesn't change stay, and <see cref="Warm"/> works out the others ahead of time.</summary>
+    /// <summary>Gets ready for a step of the Surface, so that selecting from the ground after it costs hardly more than before:
+    /// spheres of Nodes the step doesn't change stay, and <see cref="Warm"/> works out the others ahead of time.
+    /// What Nodes know of rougher ground (<see cref="ISurface.NodeError"/>) is asked for anew, now and once the step is over.</summary>
     public void Expect(IGroundStep step)
     {
         ArgumentNullException.ThrowIfNull(step);
@@ -139,6 +149,7 @@ public sealed class DetailSelector
         {
             var node = new NodeId(face, 0, 0, 0);
             _level.Nodes[face] = node;
+            _level.MorphEnds[face] = _level.MorphStarts[face] = double.PositiveInfinity;
             for (var k = 0; k < 4; k++)
             {
                 _level.Neighbours[(face * 4) + k] = node.Neighbour(Edge(k)).Face;
@@ -148,10 +159,11 @@ public sealed class DetailSelector
 
         var selected = 0;
         var radius = surface.Radius;
-        var finest = view.FinestLevelBetween(surface, Weight > 0 ? _spheres.Expected : null, Weight);
+        var clearance = view.Clearance(surface, Weight > 0 ? _spheres.Expected : null, Weight);
+        var finest = view.FinestLevelAt(surface, clearance);
         for (var level = 0; count > 0; level++)
         {
-            var splits = DecideSplits(surface, view, gate, level, level < finest, count, radius);
+            var splits = DecideSplits(surface, view, gate, level, level < finest, clearance, count, radius);
             if (selected + count + (3 * splits) > Capacity)
             {
                 _firstChild.AsSpan(0, count).Fill(NoNode);
@@ -200,42 +212,71 @@ public sealed class DetailSelector
     private static int ChildIndex(NodeId node) => (node.X & 1) | ((node.Y & 1) << 1);
 
     /// <summary>Marks the Nodes of this level that split, in <see cref="_firstChild"/>, and counts them.</summary>
-    private int DecideSplits(ISurface surface, in DetailView view, IDetailGate? gate, int level, bool deeper, int count, double radius)
+    private int DecideSplits(ISurface surface, in DetailView view, IDetailGate? gate, int level, bool deeper, double clearance, int count, double radius)
     {
         var splits = 0;
-        var reach = view.Reach(surface, level);
+        var ordinary = deeper ? view.Reach(surface, level) : 0;
         var neighbours = _level.Neighbours;
         for (var i = 0; i < count; i++)
         {
-            var split = deeper
+            var (reach, start) = (ordinary, DetailView.MorphStartOf(ordinary));
+            var split = level < view.MaxLevel
                 && neighbours[i * 4] != NoNode
                 && neighbours[(i * 4) + 1] != NoNode
                 && neighbours[(i * 4) + 2] != NoNode
                 && neighbours[(i * 4) + 3] != NoNode
-                && Within(surface, i, radius, view.Camera, reach, out var sphere)
-                && (gate is null || gate.MaySplit(_level.Nodes[i], new NodeBounds(sphere.Centre, Math.Sqrt(sphere.RadiusSquared))));
+                && Within(surface, i, radius, view, clearance, ref reach, ref start, out var sphere)
+                && (gate is null || gate.MaySplit(_level.Nodes[i], new NodeBounds(sphere.Centre, Math.Sqrt(sphere.RadiusSquared)), reach));
             _firstChild[i] = split ? 0 : NoNode;
+            (_reach[i], _start[i]) = (reach, start);
             splits += split ? 1 : 0;
         }
 
         return splits;
     }
 
-    /// <summary>
-    /// Whether <paramref name="camera"/> is nearer than <paramref name="reach"/> to the Node's bounding sphere: the same
-    /// sphere as <see cref="CubeSphere.Bounds"/>, from the Node's cached directions, compared without its square root.
-    /// </summary>
-    private bool Within(ISurface surface, int i, double radius, double3 camera, double reach, out Entry within)
+    // Whether the camera is nearer than its reach to the Node's bounding sphere: the same sphere as CubeSphere.Bounds, from the
+    // Node's cached directions, compared without its square root.
+    // reach: its level's, 0 where that splits no Node; then the Node's own, if its ground or that around it is rougher. start: from
+    // where its children morph then.
+    private bool Within(ISurface surface, int i, double radius, in DetailView view, double clearance, ref double reach, ref double start, out Entry within)
     {
         var node = _level.Nodes[i];
         ref var sphere = ref _spheres.Find(node, out var found);
         if (!found)
         {
+            // Its sphere waits until it is needed: what doesn't split anyway never needs one.
+            sphere.RadiusSquared = double.NaN;
+            _spheres.Keep(ref sphere);
+        }
+
+        if (sphere.Stage != _spheres.Stage)
+        {
+            sphere.Rough = RoughGround.Of(surface, _spheres.Expected, node);
+            sphere.Stage = _spheres.Stage;
+        }
+
+        if (sphere.Rough.IsAny)
+        {
+            var (farther, later) = view.RoughReach(radius, node.Level, sphere.Rough, clearance);
+            if (farther > reach)
+            {
+                (reach, start) = (farther, later);
+            }
+        }
+
+        if (reach == 0)
+        {
+            within = default;
+            return false;
+        }
+
+        if (double.IsNaN(sphere.RadiusSquared))
+        {
             var heights = SeenHeights(surface, node, radius);
             var corners = _level.Corners.AsSpan(i * 4, 4);
             (sphere.Centre, sphere.RadiusSquared) = CubeSphere.Sphere(
                 corners[0], corners[1], corners[2], corners[3], radius + heights.Min, radius + heights.Max);
-            _spheres.Keep(ref sphere);
         }
 
         within = sphere;
@@ -262,7 +303,7 @@ public sealed class DetailSelector
             within.RadiusSquared = radiusBetween * radiusBetween;
         }
 
-        var beyond = double3.Distance(camera, within.Centre) - reach;
+        var beyond = double3.Distance(view.Camera, within.Centre) - reach;
         return beyond <= 0 || beyond * beyond < within.RadiusSquared;
     }
 
@@ -286,6 +327,9 @@ public sealed class DetailSelector
     {
         var coarser = NodeEdges.None;
         var finer = NodeEdges.None;
+        var mixed = NodeEdges.None;
+        var (start, end) = (_level.MorphStarts[i], _level.MorphEnds[i]);
+        var ends = new double4(end);
         for (var edge = 0; edge < 4; edge++)
         {
             var neighbour = _level.Neighbours[(i * 4) + edge];
@@ -297,9 +341,14 @@ public sealed class DetailSelector
             {
                 finer |= Edge(edge);
             }
+            else if (_level.MorphEnds[neighbour] != end || _level.MorphStarts[neighbour] != start)
+            {
+                mixed |= Edge(edge);
+                ends[edge] = Math.Min(end, _level.MorphEnds[neighbour]);
+            }
         }
 
-        return new SelectedNode(_level.Nodes[i], coarser, finer);
+        return new SelectedNode(_level.Nodes[i], coarser, finer, start, end, mixed, ends);
     }
 
     /// <summary>Adds a split Node's children to the next level, with their directions and same-level neighbours.</summary>
@@ -326,6 +375,8 @@ public sealed class DetailSelector
             var k = _firstChild[i] + c;
             var origin = ((c >> 1) * 3) + (c & 1);
             _next.Nodes[k] = child;
+            _next.MorphStarts[k] = _start[i];
+            _next.MorphEnds[k] = _reach[i];
             _next.Corners[k * 4] = grid[origin];
             _next.Corners[(k * 4) + 1] = grid[origin + 1];
             _next.Corners[(k * 4) + 2] = grid[origin + 3];
@@ -382,6 +433,10 @@ public sealed class DetailSelector
             _mask = sets - 1;
         }
 
+        /// <summary>Another number for every Surface and every step ahead of it: what entries know of rougher ground is of this
+        /// stage or worked out again.</summary>
+        public uint Stage { get; private set; } = 1;
+
         /// <summary>Whether this selection's spheres hold the ground alone. Both kinds stay cached side by side, as Views
         /// above and under the liquid may take turns.</summary>
         public bool GroundOnly { get; private set; }
@@ -397,6 +452,7 @@ public sealed class DetailSelector
                     (_ahead, _behind, _aheadEpoch, _behindEpoch) = (null, null, 0, 0);
                     _epoch = NextEpoch();
                     _surface = surface;
+                    Stage++;
                 }
             }
 
@@ -413,6 +469,7 @@ public sealed class DetailSelector
             TryPassStep(step.Before);
             _aheadEpoch = NextEpoch();
             _ahead = step;
+            Stage++;
         }
 
         // Goes over to the Surface after the step ahead, if this is it.
@@ -426,6 +483,7 @@ public sealed class DetailSelector
             (_behind, _behindEpoch) = (_ahead, _epoch);
             (_epoch, _surface) = (_aheadEpoch, surface);
             (_ahead, _aheadEpoch) = (null, 0);
+            Stage++;
             return true;
         }
 
@@ -512,6 +570,7 @@ public sealed class DetailSelector
             slot.Node = node;
             slot.GroundOnly = GroundOnly;
             slot.Epoch = 0;
+            slot.Stage = 0;
             slot.Used = _selection;
             found = false;
             return ref slot;
@@ -531,7 +590,11 @@ public sealed class DetailSelector
         public uint Used;
         public bool GroundOnly;
         public double3 Centre;
+
+        /// <summary>NaN until the sphere is worked out.</summary>
         public double RadiusSquared;
+        public RoughGround Rough;
+        public uint Stage;
 
         public readonly bool Holds(NodeId node, uint epoch, bool groundOnly) =>
             Epoch == epoch && GroundOnly == groundOnly && Node.X == node.X && Node.Y == node.Y && Node.Face == node.Face && Node.Level == node.Level;
@@ -541,6 +604,12 @@ public sealed class DetailSelector
     private sealed class Level(int capacity)
     {
         public NodeId[] Nodes { get; } = new NodeId[capacity];
+
+        /// <summary>Where each Node's morph starts.</summary>
+        public double[] MorphStarts { get; } = new double[capacity];
+
+        /// <summary>Where each Node's morph ends: the reach of the Node it was split from.</summary>
+        public double[] MorphEnds { get; } = new double[capacity];
 
         /// <summary>Four per Node, by <c>(j &lt;&lt; 1) | i</c> for lattice corner <c>(i, j)</c>.</summary>
         public double3[] Corners { get; } = new double3[capacity * 4];

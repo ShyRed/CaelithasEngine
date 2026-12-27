@@ -24,6 +24,15 @@ internal readonly record struct TerrainNode(NodeId Node, int Slot, NodeEdges Coa
     // so until all Nodes in use do, and then on its way from there (TerrainStreamer.ToCome).
     public bool IsStep { get; init; }
 
+    // Where its morph starts and ends, and the edges that end theirs elsewhere (SelectedNode).
+    public double MorphStart { get; init; }
+
+    public double MorphEnd { get; init; }
+
+    public NodeEdges MixedEdges { get; init; }
+
+    public double4 EdgeEnds { get; init; }
+
     // Another number whenever the ground in its slot changed in place by enough for a shadow, so its cached shadow is drawn again (TerrainDraw's keys).
     public int Changes { get; init; }
 
@@ -203,6 +212,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         // The horizon is that of the lowest ground any root admits: conservative wherever the ground is higher.
         // Liquid is opaque from above too, so where it has a lowest level, nothing shows through under that.
         (_ground, _opaque) = LowestOf(surface);
+        MayBeRough = IsRoughAnywhere(surface);
 
         _scheduler = new SurfaceChunkScheduler(
             surface,
@@ -258,6 +268,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
             _slotStep[slot] = step.Differs(node) ? SlotStep.Old : SlotStep.Same;
         }
 
+        MayBeRough |= IsRoughAnywhere(step.After);
         var (ground, opaque) = LowestOf(step.After);
         (_ground, _opaque) = (Math.Min(_ground, ground), Math.Min(_opaque, opaque));
     }
@@ -280,6 +291,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         _selector.Weight = 0;
         _scheduler.Follow(_surface);
         (_ground, _opaque) = LowestOf(_surface);
+        MayBeRough = IsRoughAnywhere(_surface);
         for (var slot = 0; slot < _slotStep.Length; slot++)
         {
             var was = _slotStep[slot];
@@ -400,6 +412,26 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
 
     public bool IsChanging => _step is not null;
 
+    // Whether any Node may split for ground rougher than its level's, so that edges may be mixed (SelectedNode.MixedEdges). No Node
+    // is rougher than the one above it, so the roots tell.
+    public bool MayBeRough { get; private set; }
+
+    public static bool IsRoughAnywhere(ISurface surface)
+    {
+        for (var face = 0; face < 6; face++)
+        {
+            for (var level = 0; level <= NodeId.MaxLevel; level++)
+            {
+                if (surface.NodeError(new NodeId(face, 0, 0, 0), level) > DetailView.Rougher * surface.LevelError(level))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
     // Whether the step's ground is on its way, or just there with its shadows still following.
     public bool IsFading => _fading is not null;
 
@@ -452,7 +484,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     // lies four times as far from the ground as its level says, so its level must show a quarter of the error.
     private double LevelPixelError => PixelError / (Step * Step);
 
-    // What selection sees of a View this Frame; the morph ranges the draw sends must come from the same. A short pool
+    // What selection sees of a View this Frame, and so what the morph ranges it gives come from. A short pool
     // coarsens the error, the reach's floor down to LeastMinReach, then the deepest level, one Sample more.
     public DetailView Detail(in TerrainEye eye)
     {
@@ -569,13 +601,13 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
 
             if (ground)
             {
-                _casters[_casterCount++] = new TerrainNode(node.Node, slot, node.CoarserEdges, node.FinerEdges, bounds) { IsStep = _slotStep[slot] == SlotStep.New, Changes = ChangesOf(slot), Moved = HasMoved(slot) };
+                _casters[_casterCount++] = Drawn(node, slot, bounds) with { Changes = ChangesOf(slot), Moved = HasMoved(slot) };
                 ground = InSight(eye, bounds);
             }
 
             if (ground || liquid)
             {
-                _drawn[count++] = new TerrainNode(node.Node, slot, node.CoarserEdges, node.FinerEdges, bounds, ground, liquid) { IsStep = _slotStep[slot] == SlotStep.New };
+                _drawn[count++] = Drawn(node, slot, bounds) with { Ground = ground, Liquid = liquid };
             }
             else
             {
@@ -590,6 +622,15 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         RequestCandidates();
         return _drawn.AsSpan(0, count);
     }
+
+    private TerrainNode Drawn(in SelectedNode node, int slot, in NodeBounds bounds) => new(node.Node, slot, node.CoarserEdges, node.FinerEdges, bounds)
+    {
+        IsStep = _slotStep[slot] == SlotStep.New,
+        MorphStart = node.MorphStart,
+        MorphEnd = node.MorphEnd,
+        MixedEdges = node.MixedEdges,
+        EdgeEnds = node.EdgeEnds,
+    };
 
     private bool InSight(in TerrainEye eye, in NodeBounds bounds) =>
         eye.InFrustum(bounds.Centre, bounds.Radius) && !eye.BelowHorizon(bounds.Centre, bounds.Radius, _ground);
@@ -636,7 +677,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
 
     // The selector's gate: split only Nodes in view whose four children are resident; ask for the missing ones.
     [HotPath]
-    public bool MaySplit(NodeId node, in NodeBounds bounds)
+    public bool MaySplit(NodeId node, in NodeBounds bounds, double reach)
     {
         // Out of view, a Node stays whole, unless it is within its own size of the view: balancing lets a Node split
         // only beside same-level Nodes, so the levels must ramp down around what is in view.
@@ -655,9 +696,9 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
             return false;
         }
 
-        // Nearer and coarser first: the distance in units of the level's reach, where the split happens; in view before
+        // Nearer and coarser first: the distance in units of the Node's reach, where the split happens; in view before
         // the margin around it.
-        var priority = bounds.DistanceTo(_eye.Position) / _detail.Reach(_surface, node.Level);
+        var priority = bounds.DistanceTo(_eye.Position) / reach;
         if (!_eye.InFrustum(bounds.Centre, bounds.Radius) || _eye.BelowHorizon(bounds.Centre, bounds.Radius, _ground))
         {
             priority += OutOfView;
@@ -1061,13 +1102,13 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         return victim;
     }
 
-    // How much any of this Frame's Views wants a resident Node split: its level's reach over its distance, the most any
+    // How much any of this Frame's Views wants a resident Node split: its reach over its distance, the most any
     // View gives. Selection splits it above 1. With no View this Frame, all are equal and eviction is by age alone.
     // A drowned Node shows its liquid to a View above the level and its ground to one below.
     private double Priority(int slot)
     {
         var eyes = _eyes.AsSpan(0, _eyeCount);
-        var node = _slotNode[slot].Level;
+        var node = _slotNode[slot];
         if (!LiquidVisible || _slotLiquid.Length == 0 || !_slotLiquid[slot].Drowned)
         {
             return Priority(_surface, LevelPixelError, _eyeReach, node, BoundsOf(slot), eyes);
@@ -1084,13 +1125,22 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         return most;
     }
 
-    internal static double Priority(ISurface surface, double pixelError, ReadOnlySpan<double> minReach, int level, in NodeBounds bounds, ReadOnlySpan<TerrainEye> eyes)
+    internal static double Priority(ISurface surface, double pixelError, ReadOnlySpan<double> minReach, NodeId node, in NodeBounds bounds, ReadOnlySpan<TerrainEye> eyes)
     {
+        // Its own ground's error where that is rougher. What the Nodes around it ask of it is left out: that only matters in use.
+        var error = surface.NodeError(node, node.Level);
+        var isRough = error > DetailView.Rougher * surface.LevelError(node.Level);
         var most = 0.0;
         for (var i = 0; i < eyes.Length; i++)
         {
             ref readonly var eye = ref eyes[i];
-            var reach = (eye.Detail(pixelError, NodeId.MaxLevel, 0, minReach[i]) with { LeastSpacing = LeastSpacing }).Reach(surface, level);
+            var view = eye.Detail(pixelError, NodeId.MaxLevel, 0, minReach[i]) with { LeastSpacing = LeastSpacing };
+            var reach = view.Reach(surface, node.Level);
+            if (isRough)
+            {
+                reach = Math.Max(reach, view.ProjectionScale * Math.Min(error / pixelError, DetailView.Spacing(surface.Radius, node.Level) / LeastSpacing));
+            }
+
             most = Math.Max(most, reach / Math.Max(bounds.DistanceTo(eye.Position), 1e-3));
         }
 

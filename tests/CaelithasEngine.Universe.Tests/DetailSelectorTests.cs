@@ -1,3 +1,4 @@
+using System.Numerics;
 using Brutal.Numerics;
 using CaelithasEngine.Universe.Surfaces;
 using CsCheck;
@@ -11,7 +12,9 @@ namespace CaelithasEngine.Universe.Tests;
 /// once the fine side drops its odd vertices on coarser edges, and at up to 4 px of error stay clear of the coarser
 /// level's morph range. A spike in a Surface's bounds makes selection by error alone unbalanced, so it tests the
 /// balancing rule. What a selector caches between selections never changes what it selects. A gate that refuses splits
-/// keeps all of that but the error target.
+/// keeps all of that but the error target. On ground with one trench, whose depth only the Nodes it lies in report, only those
+/// and the ones right beside them split deepest, no Node it lies in is held back but in the outer part of its reach, and two of a level that end their morph
+/// at different distances agree on the edge between them.
 /// </summary>
 public sealed class DetailSelectorTests
 {
@@ -40,7 +43,15 @@ public sealed class DetailSelectorTests
                 // Half the samples put a spike a few kilometres from the point below the camera.
                 var spiky = pick >= 4;
                 var below = new double3(a, b, c) / length;
-                var surface = spiky ? new SmoothSurface(Radius, below + new double3(1e-3, -5e-4, 2e-4)) : smooth;
+                var ground = spiky ? new SmoothSurface(Radius, below + new double3(1e-3, -5e-4, 2e-4)) : smooth;
+
+                // Some have a trench instead, 20 m to 2 km deep and as wide or up to eight times, up to about its height away from
+                // the camera and running any way.
+                var trench = pick is 3 or 7
+                    ? new TrenchSurface(smooth, below + (new double3(b, c, a) * Math.Pow(10, altitudeLog) / Radius), new double3(c, a, -b), 20 * Math.Pow(10, 2 * Math.Abs(a)), 20 * Math.Pow(10, 2 * Math.Abs(a)) * (1 + (7 * Math.Abs(b))), 200_000)
+                    : null;
+                spiky &= trench is null;
+                ISurface surface = trench is null ? ground : trench;
 
                 // Some samples refuse a quarter of the splits, as a renderer does for Nodes out of view or not resident.
                 var gate = pick is 1 or 5 ? new RefusingGate(surface) : null;
@@ -50,9 +61,13 @@ public sealed class DetailSelectorTests
                 // error asks for less anyway, it changes nothing. The rest holds with it too, in some samples.
                 var spaced = view with { LeastSpacing = 2 * pixelError };
                 var coarse = view with { PixelError = Math.Clamp(view.ProjectionScale / (view.MinReach * SurfaceChunk.Quads), pixelError, 2 * pixelError) };
-                Assert.Equal(coarse.FinestLevel(surface), spaced.FinestLevel(surface));
-                Assert.Equal(Fresh(coarse), Fresh(spaced));
-                Assert.Equal(Fresh(view), Fresh(view with { LeastSpacing = pixelError / 2 }));
+                if (trench is null)
+                {
+                    Assert.Equal(coarse.FinestLevel(surface), spaced.FinestLevel(surface));
+                    Assert.Equal(Fresh(coarse), Fresh(spaced));
+                    Assert.Equal(Fresh(view), Fresh(view with { LeastSpacing = pixelError / 2 }));
+                }
+
                 if (pick is 2 or 6)
                 {
                     (view, pixelError) = (spaced, 2 * pixelError);
@@ -87,7 +102,7 @@ public sealed class DetailSelectorTests
                     var under = CoveringLeaf(leaves, CubeSphere.NodeAt(below, NodeId.MaxLevel), includeSelf: true)!.Value.Node;
                     var distance = CubeSphere.Bounds(under, Radius, surface.Bounds(under)).DistanceTo(camera);
                     Assert.True(
-                        under.Level == finest || distance >= view.Reach(surface, under.Level),
+                        under.Level == finest || distance >= view.NodeReach(surface, under),
                         $"{under}, under the camera, {distance:f1} m away, stopped short of level {finest}.");
                 }
 
@@ -97,18 +112,32 @@ public sealed class DetailSelectorTests
                     CheckEdges(leaves, node);
 
                     var bounds = CubeSphere.Bounds(node.Node, Radius, surface.Bounds(node.Node));
-                    if (!spiky && pixelError <= 4 && node.Node.Level > 0)
+                    Assert.Equal(node.Node.Level == 0 ? double.PositiveInfinity : view.NodeReach(surface, node.Node.Parent), node.MorphEnd);
+                    if (!spiky && trench is null && pixelError <= 4 && node.Node.Level > 0)
                     {
                         // CDLOD's safe condition: the coarser level next door has not started to morph anywhere here.
                         var farthest = double3.Distance(camera, bounds.Centre) + bounds.Radius;
                         Assert.True(farthest <= view.MorphStart(surface, node.Node.Level - 1), $"{node.Node} reaches into level {node.Node.Level - 1}'s morph range.");
                     }
 
-                    var reach = view.Reach(surface, node.Node.Level);
-                    var heldBack = node.CoarserEdges != NodeEdges.None || selector.Truncated || gate is not null;
+                    var reach = view.NodeReach(surface, node.Node);
+                    if (trench?.Touches(node.Node) == true && node.Node.Level > 0 && surface.NodeError(node.Node, node.Node.Level) > DetailView.Rougher * surface.LevelError(node.Node.Level))
+                    {
+                        // It splits for the trench before it morphs, or the trench would jump.
+                        Assert.True(node.MorphStart >= Math.Min(reach, node.MorphEnd) - 1e-6 || reach <= view.Reach(surface, node.Node.Level), $"{node.Node} splits at {reach:f1} m, and morphs from {node.MorphStart:f1} to {node.MorphEnd:f1} m.");
+                    }
+
+                    Assert.True(node.Node.Level >= finest || reach >= view.Reach(surface, node.Node.Level));
+                    var heldBack = (node.CoarserEdges != NodeEdges.None && !(trench?.Touches(node.Node) == true && reach > view.Reach(surface, node.Node.Level) && bounds.DistanceTo(camera) < 0.6 * reach)) || selector.Truncated || gate is not null;
                     Assert.True(
-                        node.Node.Level == finest || bounds.DistanceTo(camera) >= reach || heldBack,
-                        $"{node.Node} lies {bounds.DistanceTo(camera):f1} m away, within its level's reach of {reach:f1} m.");
+                        bounds.DistanceTo(camera) >= reach || heldBack,
+                        $"{node.Node} lies {bounds.DistanceTo(camera):f1} m away, within its reach of {reach:f1} m.");
+                }
+
+                if (trench is not null && !selector.Truncated)
+                {
+                    var deepest = selected.Max(node => node.Node.Level);
+                    Assert.All(selected.Where(node => node.Node.Level == deepest && deepest > finest), node => Assert.True(IsBeside(trench, node.Node.Parent), $"{node.Node} is as deep as any, but neither in the trench nor beside it."));
                 }
             },
             iter: 150,
@@ -118,13 +147,25 @@ public sealed class DetailSelectorTests
     /// <summary>Refuses a fixed quarter of the Nodes it is asked about, by a hash of the Node, and checks their bounds.</summary>
     private sealed class RefusingGate(ISurface surface) : IDetailGate
     {
-        public bool MaySplit(NodeId node, in NodeBounds bounds)
+        public bool MaySplit(NodeId node, in NodeBounds bounds, double reach)
         {
             var expected = CubeSphere.Bounds(node, Radius, surface.Bounds(node));
             Assert.Equal(expected.Centre, bounds.Centre);
             Assert.Equal(expected.Radius, bounds.Radius, 1e-9 * expected.Radius);
             return ((uint)(node.X * 31 + node.Y * 17 + node.Level) & 3) != 0;
         }
+    }
+
+    private static bool IsBeside(TrenchSurface trench, NodeId node)
+    {
+        Span<NodeId> around = stackalloc NodeId[8];
+        var isBeside = trench.Touches(node);
+        foreach (var beside in around[..node.Around(around)])
+        {
+            isBeside |= trench.Touches(beside);
+        }
+
+        return isBeside;
     }
 
     /// <summary>Checks each edge of one selected Node against what lies across it.</summary>
@@ -140,6 +181,13 @@ public sealed class DetailSelectorTests
                 Assert.InRange(coarse.Node.Level, node.Level - 1, node.Level);
                 Assert.Equal(coarse.Node.Level < node.Level, selected.CoarserEdges.HasFlag(edge));
                 Assert.False(selected.FinerEdges.HasFlag(edge));
+                var isMixed = coarse.Node.Level == node.Level && coarse.MorphEnd != selected.MorphEnd;
+                Assert.Equal(isMixed, selected.MixedEdges.HasFlag(edge));
+                if (isMixed)
+                {
+                    Assert.Equal(Math.Min(coarse.MorphEnd, selected.MorphEnd), selected.EdgeEnds[BitOperations.TrailingZeroCount((uint)edge)]);
+                }
+
                 others.Add(coarse);
             }
             else

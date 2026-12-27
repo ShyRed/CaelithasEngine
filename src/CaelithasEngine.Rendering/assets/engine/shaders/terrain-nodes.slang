@@ -8,10 +8,12 @@ struct NodeRecord
 {
     float4 morph;        // x: where the morph starts, metres; y: where it ends; z: skirt depth; w: its terrain's index
                          // among the View's, a whole number, which names its TerrainMotion
-    uint4 info;          // x: Tile Pool slot; y: edges facing a coarser Node, and from bit 4 those facing finer Nodes; z:
+    uint4 info;          // x: Tile Pool slot; y: edges facing a coarser Node, from bit 4 those facing finer Nodes, its mixed
+                         // edges (SelectedNode.MixedEdges) in both, and from bit 8 where the mixed one along x ends its
+                         // morph (TerrainMorph.EdgeCode); z:
                          // 0, or where its slot's changes start in poolLow, for a Node that holds the ground before and
                          // after the step its terrain goes through (TerrainInstance.ChangeTo); w: the step between the
-                         // rows and columns drawn, 1 or 2 (TerrainGrid). The upper halves of w and y: how much of that
+                         // rows and columns drawn, 1 or 2 (TerrainGrid), and from bit 8 where the mixed one along y ends. The upper halves of w and y: how much of that
                          // change is still to come, of 65,535, in this Frame and in the last
     uint4 layers;        // the TerrainMaterial's layers' material rows: Shore, Flat, Slope, Steep
     float4 sward;        // rgb: TerrainMaterial.Sward or Tint, linear; w: 0 for neither, 1 for the sward, 2 for the tint,
@@ -192,11 +194,21 @@ TerrainMotion motionOfTerrain(NodeRecord node)
 }
 
 // The morph factor by the unmorphed vertex's distance, then the edge rules: odd vertices facing a coarser Node snap
-// fully, those facing finer Nodes stay (TerrainMorph.EdgeFactor).
+// fully, those facing finer Nodes stay (TerrainMorph.EdgeFactor). An edge facing a Node of the same level that ends its
+// morph elsewhere takes the one end both Nodes were given, on both sides, so the two draw it with the same bits.
 float morphFactor(NodeRecord node, int i, int j, float3 v)
 {
     float k = saturate((length(v) - node.morph.x) / (node.morph.y - node.morph.x));
     uint edge = i == 0 ? 1u : i == int(Quads) ? 2u : j == 0 ? 4u : j == int(Quads) ? 8u : 0u;
+
+    // Both at once is a mixed edge. Only the pipelines with HasStep draw Nodes with one: in the others this alone, though never
+    // true, cost an AMD integrated GPU 0.1 ms a Frame.
+    if (HasStep != 0u && (node.info.y & edge) != 0 && (node.info.y & (edge << 4)) != 0)
+    {
+        uint code = ((edge < 4u ? node.info.y : node.info.w) >> 8) & 255u;
+        return saturate(((length(v) / asfloat((code << 20) + 0x3F800000u)) - 0.75) / 0.2475);
+    }
+
     return (node.info.y & edge) != 0 ? 1.0 : (node.info.y & (edge << 4)) != 0 ? 0.0 : k;
 }
 
@@ -260,7 +272,7 @@ NodeVertex nodeVertex(NodeRecord node, uint vertex, bool last)
 
     float k = morphFactor(node, i, j, v);
 
-    // Every index drawn is a multiple of the grid's step; those odd in steps morph. The upper half of info.w meets no index.
+    // Every index drawn is a multiple of the grid's step; those odd in steps morph. The bits of info.w from 8 on meet no index.
     int di = i & int(node.info.w);
     int dj = j & int(node.info.w);
     TileSample a = sampleAt(tile, i - di, j - dj);

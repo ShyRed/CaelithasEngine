@@ -124,6 +124,42 @@ public readonly record struct NodeId
         return new NodeId((byte)newFace, _level, (int)((u + size - 1) >> 1), (int)((v + size - 1) >> 1));
     }
 
+    /// <summary>The Nodes of the same level around this one, those across a corner included: eight, or seven at a cube
+    /// corner, where three faces meet.</summary>
+    /// <returns>How many it wrote.</returns>
+    internal int Around(Span<NodeId> nodes)
+    {
+        if (_level == 0)
+        {
+            // Every other face but the one opposite.
+            for (var k = 0; k < 4; k++)
+            {
+                nodes[k] = Neighbour((NodeEdges)(1 << k));
+            }
+
+            return 4;
+        }
+
+        var last = (1 << _level) - 1;
+        var count = 0;
+        for (var k = 0; k < 9; k++)
+        {
+            var (x, y) = (X + (k % 3) - 1, Y + (k / 3) - 1);
+            var (isInX, isInY) = (x >= 0 && x <= last, y >= 0 && y <= last);
+            if (k == 4 || !(isInX || isInY))
+            {
+                continue;
+            }
+
+            // Along the face's edge first, then over it.
+            nodes[count++] = isInX && isInY ? new NodeId(_face, _level, x, y)
+                : isInY ? new NodeId(_face, _level, X, y).Neighbour(x < 0 ? NodeEdges.MinX : NodeEdges.MaxX)
+                : new NodeId(_face, _level, x, Y).Neighbour(y < 0 ? NodeEdges.MinY : NodeEdges.MaxY);
+        }
+
+        return count;
+    }
+
     /// <inheritdoc/>
     public override string ToString() => $"Node {Face}/{Level}/{X},{Y}";
 
