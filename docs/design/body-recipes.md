@@ -54,6 +54,8 @@ A pinned mean is solved for, not hoped for: the Climate gives the air the greenh
 
 **Relief** multiplies the Bake's heights, and the finer ground follows, as its noise takes its strength from the slopes. On a small body it is capped, as heights stay below half the radius. It isn't derived from gravity: the Moon's heights are about as large as Earth's, so real numbers would have to come first.
 
+**Known limit: land that is all river.** On level land (relief 0) nothing brings the water together, and in some 15 m of rain a year there is enough of it everywhere. Nearly every coarse cell then counts as a large river. Laying them out takes about 5 s once a body, and such a body takes some 170 MB instead of 45. So the 256 MiB of a client hold one of them and about two ordinary bodies, the 1.5 GiB of a server eight or nine; beyond that others rest sooner, and what is in use stays.
+
 **Frozen** means that the warmest month is below the liquid's freezing point everywhere. A low mean alone doesn't promise that, so the starting point `Frozen` sets contrast and swing as well, and the report's `Warmest` tells whether a game's own values leave a warm belt, on ground of the mean height: deep valleys, and the sea of a body that is nearly all land, are warmer.
 
 **Starting points** are ordinary Recipes a game can change: `Temperate`, `Desert`, `Ocean`, `Frozen`, and `Rocky` for an airless one (built). They hold Pins only, so they work with any Seed. They replace the name `BodyPresets` of earlier designs, since a preset is a Shading Preset here.
