@@ -103,6 +103,13 @@ public sealed partial class BodyRegions : IDisposable
     /// <summary>How many coarse cells' rivers are laid out in one go: these take 0.05 to 0.15 s.</summary>
     internal int WaysAtOnce { get; init; } = 5_000;
 
+    /// <summary>How often <see cref="Integrate"/> was called.</summary>
+    internal long Calls { get; private set; }
+
+    /// <summary>Whether nobody wants any more what was last wanted then: some seconds ago, and for a few calls, or a Frame of many
+    /// seconds would take the ground from under a player.</summary>
+    internal bool IsLeft((long At, long Call) wanted) => Calls - wanted.Call > 2 && Time.GetElapsedTime(wanted.At) > Linger;
+
     /// <summary>Regions a body keeps though nobody wants them.</summary>
     internal int Kept { get; init; } = 64;
 
@@ -154,6 +161,7 @@ public sealed partial class BodyRegions : IDisposable
     public void Integrate()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        Calls++;
         TakeIn(Layouts);
         TakeIn(Short);
         _scheduler.Integrate();
@@ -162,6 +170,22 @@ public sealed partial class BodyRegions : IDisposable
         {
             ground.Advance(now);
         }
+    }
+
+    /// <summary>Lets go of the region nobody has wanted for longest, over all bodies.</summary>
+    /// <returns>False if all there are are wanted, or were some seconds ago.</returns>
+    internal bool EvictOldest()
+    {
+        var (oldest, at) = ((BodyGround?)null, long.MaxValue);
+        foreach (var ground in _grounds)
+        {
+            if (ground.OldestUnwanted() is { } wanted && wanted < at)
+            {
+                (oldest, at) = (ground, wanted);
+            }
+        }
+
+        return oldest?.EvictOldest() == true;
     }
 
     /// <summary>Forgets a body's ground: what is being made for it stops. Ground already given out stays as it is.</summary>

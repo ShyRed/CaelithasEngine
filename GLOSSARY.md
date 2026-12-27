@@ -94,6 +94,10 @@ _Avoid_: preview terrain, low-detail terrain (a far Detail Level of exact ground
 An Orbital Body's Surface as it stays: what things stand on, are placed on, collide with and are saved on. A generated body gets it a Bake Region at a time, in place of its coarse ground.
 _Avoid_: fine terrain, final terrain, high-detail terrain
 
+**Resting**:
+What a generated Orbital Body does while nobody wants it and memory is short: it has let go of its Body Map and ground, and keeps only the heights of its first shape, to be seen by. Wanted again, it gets them back with the same bits.
+_Avoid_: unloaded, evicted (a region or a cache entry is), asleep
+
 **Bake Region**:
 A square part of an Orbital Body whose Body Map is refined at once, where someone goes. It is made from the coarse map alone and mixed with its neighbours where they meet. It is not a Surface Chunk, which is far smaller.
 _Avoid_: tile, sector, zone (a Zone is a simulation volume)

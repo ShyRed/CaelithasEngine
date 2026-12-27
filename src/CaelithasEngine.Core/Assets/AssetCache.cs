@@ -31,8 +31,12 @@ public sealed record AssetCacheOptions
     /// <summary>Normal, rebuild or off. <see cref="AssetCache.ModeFromArgs"/> reads it from the command line.</summary>
     public AssetCacheMode Mode { get; init; } = AssetCacheMode.Normal;
 
-    /// <summary>The size <see cref="AssetCache.Sweep"/> trims the cache to. Defaults to 2 GiB.</summary>
+    /// <summary>The size <see cref="AssetCache.Sweep()"/> trims the cache to. Defaults to 2 GiB.</summary>
     public long BudgetBytes { get; init; } = 2L << 30;
+
+    /// <summary>The most <see cref="AssetCacheSection.Bodies"/> may take of it, kept during a run too, so that a tour of many
+    /// bodies pushes out older bodies and costs shaders and materials no more than this. Defaults to 512 MiB.</summary>
+    public long BodyBytes { get; init; } = 512L << 20;
 }
 
 /// <summary>Counts of what the <see cref="AssetCache"/> did since it opened, for a Debug View and tests.</summary>
@@ -50,7 +54,7 @@ public readonly record struct AssetCacheStats
     /// <summary>Damaged or foreign entries found by a read and deleted.</summary>
     public long Discarded { get; init; }
 
-    /// <summary>Entries <see cref="AssetCache.Sweep"/> deleted to keep within the budget.</summary>
+    /// <summary>Entries deleted to keep within the budget, and generated bodies to keep within their share.</summary>
     public long Evicted { get; init; }
 }
 
@@ -88,13 +92,19 @@ public sealed partial class AssetCache
 
     private readonly string _root;
     private readonly long _budgetBytes;
+    private readonly long _bodyBudget;
     private readonly AssetCacheMode _mode;
     private readonly ILogger _logger;
     private readonly TimeProvider _time;
-    private readonly ConcurrentDictionary<UInt128, byte> _usedThisRun = new();
+
+    // When this run used each entry last.
+    private readonly ConcurrentDictionary<UInt128, DateTime> _usedThisRun = new();
     private readonly Lock _entryGate = new();
     private int _warned;
     private int _sweeping;
+
+    // What the bodies take, by the last count and what was written since.
+    private long _bodyBytes;
     private long _hits;
     private long _misses;
     private long _writes;
@@ -112,8 +122,10 @@ public sealed partial class AssetCache
         ArgumentNullException.ThrowIfNull(time);
         ArgumentException.ThrowIfNullOrEmpty(options.Directory);
         ArgumentOutOfRangeException.ThrowIfNegative(options.BudgetBytes);
+        ArgumentOutOfRangeException.ThrowIfNegative(options.BodyBytes);
         _root = Path.GetFullPath(options.Directory);
         _budgetBytes = options.BudgetBytes;
+        _bodyBudget = Math.Min(options.BodyBytes, options.BudgetBytes);
         _mode = options.Mode;
         _logger = logger;
         _time = time;
@@ -277,6 +289,10 @@ public sealed partial class AssetCache
             }
 
             Interlocked.Increment(ref _writes);
+            if (key.Section == AssetCacheSection.Bodies && Interlocked.Add(ref _bodyBytes, headerLength + content.Length) > _bodyBudget)
+            {
+                Sweep(TrimBodies);
+            }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -296,19 +312,30 @@ public sealed partial class AssetCache
 
     private bool MarkUsed(UInt128 hash)
     {
+        var now = _time.GetUtcNow().UtcDateTime;
         lock (_entryGate)
         {
-            return _usedThisRun.TryAdd(hash, 0);
+            var isFirst = !_usedThisRun.ContainsKey(hash);
+            _usedThisRun[hash] = now;
+            return isFirst;
         }
     }
 
     /// <summary>Deletes least-recently-used entries until the cache fits its budget, and temporary files a crash left.</summary>
     /// <remarks>
-    /// Never deletes an entry this cache read or wrote, nor a temporary file under an hour old, which may belong to a
+    /// Never deletes an entry this cache read or wrote, except a generated body's to keep to
+    /// <see cref="AssetCacheOptions.BodyBytes"/>, which writing one does by itself too. Nor does it delete a temporary file under an hour old, which may belong to a
     /// writer in another process, nor any file outside the entry layout, such as a game's own files in the same folder.
     /// Slow: it lists every entry, so call it on a worker. A second call while one runs returns.
     /// </remarks>
-    public void Sweep()
+    public void Sweep() => Sweep(() =>
+    {
+        // Bodies first, so that they cost the others no more than their share.
+        TrimBodies();
+        SweepFiles();
+    });
+
+    private void Sweep(Action sweep)
     {
         if (!IsEnabled || Interlocked.Exchange(ref _sweeping, 1) == 1)
         {
@@ -317,7 +344,7 @@ public sealed partial class AssetCache
 
         try
         {
-            SweepFiles();
+            sweep();
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -333,39 +360,11 @@ public sealed partial class AssetCache
     // at a folder holding other files, such as saves, never loses them to a sweep.
     private void SweepFiles()
     {
-        var now = _time.GetUtcNow().UtcDateTime;
         var entries = new List<(FileInfo File, UInt128 Hash)>();
         long total = 0;
         foreach (var section in Enum.GetValues<AssetCacheSection>())
         {
-            var sectionFolder = new DirectoryInfo(Path.Combine(_root, AssetCacheKey.SectionFolder(section)));
-            if (!sectionFolder.Exists)
-            {
-                continue;
-            }
-
-            foreach (var folder in sectionFolder.EnumerateDirectories("??"))
-            {
-                foreach (var file in folder.EnumerateFiles())
-                {
-                    if (!IsHash(file.Name.AsSpan(0, Math.Min(HashDigits, file.Name.Length)), out var hash)
-                        || !file.Name.StartsWith(folder.Name, StringComparison.Ordinal))
-                    {
-                        continue;
-                    }
-
-                    if (file.Name.Length == HashDigits)
-                    {
-                        entries.Add((file, hash));
-                        total += file.Length;
-                    }
-                    else if (file.Name[HashDigits] == '.' && file.Name.EndsWith(TemporarySuffix, StringComparison.Ordinal)
-                        && now - file.LastWriteTimeUtc > TemporaryFileAge)
-                    {
-                        TryDelete(file.FullName);
-                    }
-                }
-            }
+            total += List(section, entries);
         }
 
         if (total <= _budgetBytes)
@@ -394,6 +393,79 @@ public sealed partial class AssetCache
             total -= file.Length;
             Interlocked.Increment(ref _evicted);
         }
+    }
+
+    // Down to nine tenths of the bodies' share, so that not every write after it trims again. What this run used goes too,
+    // by when it did last: the maps in use are in memory, and any other is made again with the same bits.
+    private void TrimBodies()
+    {
+        var entries = new List<(FileInfo File, UInt128 Hash)>();
+        var total = List(AssetCacheSection.Bodies, entries);
+        if (total > _bodyBudget)
+        {
+            // Noted first: other threads read and write entries meanwhile, and a sort needs times that stand still.
+            var byUse = entries.ConvertAll(entry => (entry.File, entry.Hash, UsedAt: _usedThisRun.TryGetValue(entry.Hash, out var used) ? used : entry.File.LastWriteTimeUtc));
+            byUse.Sort((a, b) => a.UsedAt.CompareTo(b.UsedAt));
+            foreach (var (file, hash, _) in byUse)
+            {
+                if (total <= _bodyBudget / 10 * 9)
+                {
+                    break;
+                }
+
+                lock (_entryGate)
+                {
+                    if (!TryDelete(file.FullName))
+                    {
+                        continue;
+                    }
+
+                    _usedThisRun.TryRemove(hash, out _);
+                }
+
+                total -= file.Length;
+                Interlocked.Increment(ref _evicted);
+            }
+        }
+
+        Interlocked.Exchange(ref _bodyBytes, total);
+    }
+
+    // A section's entries and their size together; deletes temporary files a crash left.
+    private long List(AssetCacheSection section, List<(FileInfo File, UInt128 Hash)> entries)
+    {
+        var sectionFolder = new DirectoryInfo(Path.Combine(_root, AssetCacheKey.SectionFolder(section)));
+        if (!sectionFolder.Exists)
+        {
+            return 0;
+        }
+
+        var now = _time.GetUtcNow().UtcDateTime;
+        long total = 0;
+        foreach (var folder in sectionFolder.EnumerateDirectories("??"))
+        {
+            foreach (var file in folder.EnumerateFiles())
+            {
+                if (!IsHash(file.Name.AsSpan(0, Math.Min(HashDigits, file.Name.Length)), out var hash)
+                    || !file.Name.StartsWith(folder.Name, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                if (file.Name.Length == HashDigits)
+                {
+                    entries.Add((file, hash));
+                    total += file.Length;
+                }
+                else if (file.Name[HashDigits] == '.' && file.Name.EndsWith(TemporarySuffix, StringComparison.Ordinal)
+                    && now - file.LastWriteTimeUtc > TemporaryFileAge)
+                {
+                    TryDelete(file.FullName);
+                }
+            }
+        }
+
+        return total;
     }
 
     // 32 lower-case hex digits, as AssetCacheKey.HashText writes them.
