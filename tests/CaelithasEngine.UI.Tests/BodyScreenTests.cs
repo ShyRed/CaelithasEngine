@@ -271,6 +271,7 @@ public sealed class BodyScreenTests : IDisposable
         var trips = new ListedBody(bodies, place: null);
         trips.Ask(Islands);
         Until(() => bodies[0].Bake!.Shape is not null);
+        bodies[0].Bake!.Cancel(); // its finer map, many times the work of a shape, which the next planet's shape would wait for
         trips.Ask(Desert);
         Assert.Equal(BodyTripState.Making, trips.TripTo(Desert).State);
         bodies[0].Replacement!.Bake!.Cancel();

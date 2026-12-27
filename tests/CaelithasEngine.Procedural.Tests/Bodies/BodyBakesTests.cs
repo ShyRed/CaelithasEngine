@@ -138,7 +138,7 @@ public sealed class BodyBakesTests : IDisposable
     [Theory]
     [InlineData(16, 32, 3)]
     [InlineData(64, 256, 40, Traits = ["Category", "Slow"])]
-    public void SeedCorpus_AnyBody_HasSoundGroundWithTheSameBitsOnAnyThreads(int shape, int coarse, int bodies)
+    public async Task SeedCorpus_AnyBody_HasSoundGroundWithTheSameBitsOnAnyThreads(int shape, int coarse, int bodies)
     {
         var commit = Seed.From(0).Derive(Environment.GetEnvironmentVariable("GITHUB_SHA") ?? "local");
         Seed[] seeds = [.. ((Seed[])[0, 1, 3, 7, ulong.MaxValue]).Concat(Enumerable.Range(0, bodies).Select(k => commit.At((ulong)k))).Take(bodies)];
@@ -155,7 +155,6 @@ public sealed class BodyBakesTests : IDisposable
             new() { Strength = 3, CoastRaggedness = 0, ShelfWidth = 0 },
             new() { Strength = 0, Plates = 2 },
         ];
-        var alone = new GenScratch(1 << 20);
         BodyOrbit?[] orbits = [null, new BodyOrbit(), new BodyOrbit { Light = 0 }, new BodyOrbit { Light = 5_000, Tilt = 1.5, Eccentricity = 0.7, Year = 1e6 }, new BodyOrbit { Light = 600, Day = 20_000, Year = 1e9 }];
         double?[] means = [null, 153, 393, null, 263];
         double?[] pressures = [null, null, 10, 0, null, 0.3];
@@ -170,6 +169,9 @@ public sealed class BodyBakesTests : IDisposable
             new() { Pins = [new LandformPin("row", LandformKind.VolcanoChain, -20, 200) { Length = 3e6, HeadingDegrees = 300 }, new LandformPin("old", LandformKind.Volcano, 45, 45) { Age = 200, Width = 1 }] },
         ];
         using var four = new Launch(null, BodyBakes.DefaultStages(), 4, shape, coarse);
+
+        // One thread takes several times as long as four, so the next bodies are baked meanwhile; a few at once, as each holds two maps.
+        var checks = new Queue<Task>();
         for (var k = 0; k <= seeds.Length; k++)
         {
             // The last one rose above half its radius once, at 256².
@@ -189,9 +191,19 @@ public sealed class BodyBakesTests : IDisposable
                 Landforms = landforms[(k + (k / 5)) % landforms.Length],
             };
             var body = four.Bake(recipe);
+            checks.Enqueue(Task.Run(() => Check(recipe, body), TestContext.Current.CancellationToken));
+            if (checks.Count == 3)
+            {
+                await checks.Dequeue();
+            }
+        }
 
+        await Task.WhenAll(checks);
+
+        void Check(BodyRecipe recipe, BodyBake body)
+        {
             Assert.True(body.State == BodyBakeState.Done, $"{recipe}: {body.State} at {body.Stage}");
-            Assert.True(Bytes(BodyBakes.BakeNow(recipe, coarse, alone)).AsSpan().SequenceEqual(Bytes(body.Coarse)), $"{recipe}: other bits on one thread");
+            Assert.True(Bytes(BodyBakes.BakeNow(recipe, coarse, new GenScratch(1 << 20))).AsSpan().SequenceEqual(Bytes(body.Coarse)), $"{recipe}: other bits on one thread");
             foreach (var layer in (string[])["temperature", "season-cosine", "season-sine"])
             {
                 Assert.True(body.Coarse!.Layer<float>(layer).Values.IndexOfAnyExceptInRange(-2_000f, 3_000f) < 0, $"{recipe}: {layer} out of all bounds");
@@ -248,7 +260,7 @@ public sealed class BodyBakesTests : IDisposable
         var lows = new double[Bodies];
         Parallel.For(0, Bodies, seed =>
         {
-            var map = BodyBakes.BakeNow(new BodyRecipe { Seed = Seed.From((ulong)seed) }, Size, new GenScratch(1 << 20));
+            var map = SharedBodies.GroundOnce(new BodyRecipe { Seed = Seed.From((ulong)seed) }, Size, new GenScratch(1 << 20));
             var grid = map.Grid;
             Assert.Equal(0.7, Share(map, height => height < 0), 0.001);
 
