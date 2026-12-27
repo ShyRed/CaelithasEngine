@@ -502,6 +502,18 @@ internal sealed class MeasureStep : IScriptedStep
         json.WriteNumber("framesIntegrating"u8, _framesIntegrating);
         json.WriteNumber("chunksPerIntegratingFrame"u8, _framesIntegrating == 0 ? 0 : (double)_integrated / _framesIntegrating);
         json.WriteEndObject();
+        // Every world asked for since Play, not only in this window: a run asks for one, goes there, and measures.
+        if (_scene.Waits.Count > 0)
+        {
+            json.WriteStartArray("worlds"u8);
+            foreach (var wait in _scene.Waits)
+            {
+                wait.Write(json);
+            }
+
+            json.WriteEndArray();
+        }
+
         json.WriteStartArray("slowFrames"u8);
         for (var i = 0; i < Math.Min(_slow, SlowKept); i++)
         {
