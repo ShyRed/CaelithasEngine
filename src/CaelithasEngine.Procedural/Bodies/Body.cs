@@ -34,8 +34,9 @@ public sealed class Body
     /// <summary>Its maps as they arrive, and how far they are. Null once it was removed.</summary>
     public BodyBake? Bake { get; private set; }
 
-    /// <summary>Its exact ground, to be asked for Node by Node. Null until the coarse map is there, and once it was
-    /// removed.</summary>
+    /// <summary>Its exact ground, to be asked for Node by Node. Null until the coarse map is there, once it was
+    /// removed, and while its maps rest (<see cref="BodyBakeState.Resting"/>): then <see cref="BodyList.Want"/> brings another one.
+    /// Look it up anew each Frame or Tick. A Surface it gave out before stays as it is, with the same bits as the new one's.</summary>
     public BodyGround? Ground { get; internal set; }
 
     /// <summary>How far it is for looking at; exact ground has an answer for each Node (<see cref="BodyGround.StateOf"/>).</summary>
@@ -54,6 +55,12 @@ public sealed class Body
     /// <summary>The frame that moves with it and doesn't turn, for a moon's orbit or a ship's.</summary>
     /// <exception cref="InvalidOperationException">It has no place.</exception>
     public FrameId InertialFrame => Place is null ? throw NoPlace() : _inertial;
+
+    /// <summary>When somebody last wanted it, by the list's clock and by its count of calls; 0 for never.</summary>
+    internal (long At, long Call) LastWant { get; set; }
+
+    /// <summary>When its maps were last asked for after a rest.</summary>
+    internal long ResumedAt { get; set; }
 
     /// <summary>Lets go of everything large, in case the game keeps the handle.</summary>
     internal void Clear() => (Bake, Ground, Replacement) = (null, null, null);

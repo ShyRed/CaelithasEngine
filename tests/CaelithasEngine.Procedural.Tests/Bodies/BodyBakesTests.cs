@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Collections.Concurrent;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Generation;
@@ -626,12 +625,7 @@ public sealed class BodyBakesTests : IDisposable
 
     private FakeStage[] Plain() => [new("a", _ran), new("b", _ran), new("c", _ran)];
 
-    private static byte[] Bytes(BodyMap? map)
-    {
-        var writer = new ArrayBufferWriter<byte>();
-        BodyMap.Codec.Write(map!, writer);
-        return writer.WrittenSpan.ToArray();
-    }
+    private static byte[] Bytes(BodyMap? map) => SharedBodies.Plain(map!);
 
     /// <summary>One start of a game: its pool, its cache in a folder that outlives it, and its bodies.</summary>
     private sealed class Launch : IDisposable

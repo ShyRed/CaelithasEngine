@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Runtime.InteropServices;
 using CaelithasEngine.Core.Analysis;
 
@@ -28,10 +27,11 @@ public abstract class BodyLayer
     /// <summary>The value's type in the bytes for the Asset Cache.</summary>
     internal abstract byte TypeCode { get; }
 
-    /// <summary>What the values take in memory and in the Asset Cache.</summary>
+    /// <summary>What the values take in memory.</summary>
     internal abstract long Bytes { get; }
 
-    internal abstract void WriteValues(IBufferWriter<byte> writer);
+    /// <summary>The values as they lie in memory: little-endian on both platforms the engine runs on.</summary>
+    internal abstract ReadOnlySpan<byte> Raw { get; }
 }
 
 /// <summary>A layer with one <typeparamref name="T"/> a cell, in the order of its <see cref="BodyGrid"/>.</summary>
@@ -91,6 +91,5 @@ public sealed class BodyLayer<T> : BodyLayer
         : typeof(T) == typeof(double) ? "double"
         : typeof(T).Name;
 
-    // Both platforms the engine runs on are little-endian.
-    internal override void WriteValues(IBufferWriter<byte> writer) => writer.Write(MemoryMarshal.AsBytes<T>(_values));
+    internal override ReadOnlySpan<byte> Raw => MemoryMarshal.AsBytes<T>(_values);
 }
