@@ -49,7 +49,8 @@ Days are nominal [A]. **Look:** Ref needs a Reference Set, OK the maintainer's a
 | B10 | The second half: weather core and wind, Gameplay waves, the transparent pass and clear water, boat, glider, cart | several; cut into slices when it starts | about 26 | B3, W6a | Ref, OK |
 
 - **Two lanes:** structures (B1, B7) and bodies (B2 to B6, B8, B9). Each session merges by the loop of [nature-foundation-sessions.md](nature-foundation-sessions.md).
-- **A house to go into** stays in M7: it needs local lights, indoor light and level ground.
+- **Torch and campfire** come beside B7 and before B8 (maintainer, 2026-12-28), in a lane of their own, L1 to L5: light on ground and plants, the flame, its shadows, mist, Low's path. So B7 leaves a place for a campfire and is judged in its light too, and B8's figure has a place for the torch at its hand. L3 (the fire's shadows) and B4 both change `ViewPass.Shadows.cs`: their sessions agree who goes first.
+- **A house to go into** stays in M7: it needs indoor light and level ground.
 - **Files shared with Worlds,** one at a time: the sample's `DawnScene.cs` (B1, B2, B3); `Procedural/Grass` (B1, before W7b to W7d); `Procedural/Rocks` (B1, W5h); the Scatter (B7 and W7d, in one Version if they meet).
 
 ### B1. A dry stone wall
