@@ -275,6 +275,7 @@ public sealed unsafe partial class Renderer : IDisposable
             cleanup.Add(Streaming);
             _materials = new MaterialTable(Gpu, Streaming, assets);
             cleanup.Add(_materials);
+            _meshBuffer.Materials = _materials;
             _fallbackMesh = CreateMesh(MeshLoader.CubeVertices(), MeshLoader.CubeIndices());
             cleanup.Add(_fallbackMesh);
             _cardMesh = CreateMesh(
@@ -1143,7 +1144,7 @@ public sealed unsafe partial class Renderer : IDisposable
     private TerrainDraw GetTerrainDraw() => _content.Terrain ??= new TerrainDraw(
         Gpu, _terrainShaders, _terrainCullShader, _pipelineCache.Handle, Graph.Resources[SceneTarget.Index].Format, ViewPass.DepthFormat, _content, _materials);
 
-    /// <summary>Stops drawing <paramref name="terrain"/>, cancels its Surface Chunks still building and frees its Tile Pool; the GPU goes idle first.</summary>
+    /// <summary>Stops drawing <paramref name="terrain"/>, cancels its Surface Chunks still building and frees its Tile Pool; the GPU goes idle first. Materials you gave it stay until <see cref="RemoveMaterial"/>.</summary>
     /// <returns>Whether it was drawn.</returns>
     public bool RemoveTerrain(TerrainInstance terrain)
     {
@@ -1155,6 +1156,7 @@ public sealed unsafe partial class Renderer : IDisposable
 
         Gpu.WaitIdle();
         Dispose(terrain);
+        RemoveLayers(terrain);
         return true;
     }
 

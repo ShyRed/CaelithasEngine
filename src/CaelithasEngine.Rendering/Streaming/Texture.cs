@@ -91,7 +91,13 @@ public sealed class Texture
     internal float WantedTexels;
     internal bool Failed;
 
-    // Its slot in the material table's bindless sets once a material used it, for the texture's life; -1 before.
+    // The streaming it was handed to, before it arrives there.
+    internal GpuStreaming? Holder;
+
+    // Whether that one holds it. One given back keeps its bytes here, so it can come back.
+    internal TextureStay Stay;
+
+    // Its slot in the material table's bindless sets once a material used it, until no material names it; -1 before and after.
     internal int BindlessSlot = -1;
 
     internal TextureWork Work { get; }
@@ -155,6 +161,14 @@ public sealed class Texture
 
         return level;
     }
+}
+
+// Where a texture stands with GpuStreaming: held, held until its read and upload have ended, or no longer.
+internal enum TextureStay : byte
+{
+    Held,
+    Leaving,
+    Gone,
 }
 
 // A device-local image and its view, with the levels it holds from top to the texture's last.

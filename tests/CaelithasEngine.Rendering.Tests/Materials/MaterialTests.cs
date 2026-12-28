@@ -243,10 +243,12 @@ public sealed class MaterialTests : IDisposable
     }
 
     // Regression: material rows lived on the Material, so a second Renderer in the process reused Material.Default's
-    // stale row, which its own table then gave to another material.
+    // stale row, which its own table then gave to another material. Nor does one give back another's material,
+    // and one that is gone has none left.
     [Fact]
     public void Each_Renderer_in_a_process_shades_the_default_material_as_itself()
     {
+        (Renderer Renderer, Material Red)? gone = null;
         for (var run = 0; run < 2; run++)
         {
             using var folder = new TemporaryFolder();
@@ -268,7 +270,7 @@ public sealed class MaterialTests : IDisposable
             renderer.AddView(new Camera { Position = new UniversePosition(frame, new double3(0, 0, 4)), VerticalFieldOfView = 0.8 });
             var (vertices, indices) = Sphere(16, 12);
             renderer.AddMesh(renderer.CreateMesh(vertices, indices), new UniversePosition(frame, new double3(-0.8, 0, 0)));
-            var red = new Material { BaseColor = new float4(0.9f, 0.05f, 0.05f, 1) };
+            var red = new Material { BaseColor = new float4(0.9f, 0.05f, 0.05f, 1), NormalTexture = renderer.CreateTexture(FixtureContent.Map("twig-normal")) };
             renderer.AddMesh(renderer.CreateMesh(vertices, indices, [], red), new UniversePosition(frame, new double3(0.8, 0, 0)));
 
             var path = folder.Combine("out", "default.png");
@@ -286,6 +288,8 @@ public sealed class MaterialTests : IDisposable
             var (x, y) = ((int)(image.Width / 2.0 * (1 - (0.8 / (Math.Tan(0.4) * 4 * 2)))), image.Height / 2);
             var (r, g, b) = (image.Sample(x, y, 0), image.Sample(x, y, 1), image.Sample(x, y, 2));
             Assert.True(r > image.Max / 8 && Math.Abs(r - g) < image.Max / 16 && Math.Abs(r - b) < image.Max / 16, $"Renderer {run + 1} shaded the default material ({r}, {g}, {b}).");
+            Assert.False(gone is { } last && (renderer.RemoveMaterial(last.Red) || last.Renderer.RemoveMaterial(last.Red)));
+            gone = (renderer, red);
             Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
         }
     }
