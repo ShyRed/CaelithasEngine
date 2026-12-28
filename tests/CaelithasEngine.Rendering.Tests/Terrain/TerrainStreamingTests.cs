@@ -126,7 +126,7 @@ public sealed class TerrainStreamingTests
             var bounds = Seen(node.Node);
             var reach = detail.Reach(surface, node.Node.Level);
             Assert.True(
-                bounds.DistanceTo(eye.Position) >= reach || node.CoarserEdges != NodeEdges.None || node.Node.Level == finest,
+                bounds.DistanceTo(eye.Position) >= reach || node.Selection.CoarserEdges != NodeEdges.None || node.Node.Level == finest,
                 $"{node.Node} lies within its level's reach of {reach:F1} m once streaming settled at {error:F2} px.");
         }
 
@@ -513,6 +513,7 @@ public sealed class TerrainStreamingTests
                 between ??= streamer.Surface;
                 Assert.Same(between, streamer.Surface);
                 Assert.True(between.IsForLookingOnly && between != before && between != after);
+                Assert.Equal("raised", between.SampleClass(place)?.Name);
 
                 // Its Nodes were selected by the ground before, so the morph has to go by that too.
                 Assert.Equal(before.LevelError(5), between.LevelError(5));
@@ -872,7 +873,7 @@ public sealed class TerrainStreamingTests
     private static bool InView(TerrainEye eye, NodeBounds bounds) =>
         eye.InFrustum(bounds.Centre, bounds.Radius) && !eye.BelowHorizon(bounds.Centre, bounds.Radius, Radius - 10_000);
 
-    // Every drawn Node holds its own Surface Chunk, and no drawn Node covers another.
+    // Every drawn Node holds its own Surface Chunk and knows where its parent's lies, which it morphs into, and no drawn Node covers another.
     private static void AssertDrawable(TerrainNode[] drawn, RecordingUploads uploads)
     {
         var nodes = new HashSet<NodeId>();
@@ -880,6 +881,7 @@ public sealed class TerrainStreamingTests
         {
             Assert.Equal(node.Node, uploads.Slots[node.Slot]);
             Assert.True(nodes.Add(node.Node), $"{node.Node} drawn twice.");
+            Assert.True(node.Node.Level == 0 || (node.Coarser is { } above && uploads.Slots[above.Slot] == node.Node.Parent), $"{node.Node} is drawn without its parent.");
         }
 
         foreach (var node in drawn)
@@ -998,7 +1000,9 @@ public sealed class TerrainStreamingTests
 
         public void Write(int slot, SurfaceChunk chunk)
         {
-            Bounds[chunk.Node] = TerrainStreamer.BoundsOf(chunk, DetailView.Spacing(Radius, chunk.Node.Level));
+            Span<NodeBox> quarters = stackalloc NodeBox[NodeBox.Quarters];
+            NodeBox.Of(chunk, quarters);
+            Bounds[chunk.Node] = NodeBox.Of(quarters).Sphere(DetailView.Spacing(Radius, chunk.Node.Level));
             if (Slots.TryGetValue(slot, out var old))
             {
                 Overwritten.Add(old);

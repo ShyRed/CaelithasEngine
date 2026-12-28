@@ -204,6 +204,10 @@ _Avoid_: builder, factory, spawner
 The full input of a Generator: its Seed plus parameters. The same Recipe always gives the same output, so a Recipe is also the content's cache key.
 _Avoid_: config, settings, preset (that is a Shading Preset)
 
+**Starting Recipe**:
+A complete, plain Recipe the engine ships for a game to start from and change, such as the watchtower and the cottage of the stone buildings. What a game may not want, such as ruin, is off in it.
+_Avoid_: preset, template
+
 **Pin**:
 A value a Recipe sets directly instead of letting physics derive it, such as a moon's apparent size or orbital period. A pinned value wins, and checks it breaks are reported, not refused ([ADR 0023](docs/adr/0023-physics-derives-defaults-overrides-win.md)).
 _Avoid_: override, cheat

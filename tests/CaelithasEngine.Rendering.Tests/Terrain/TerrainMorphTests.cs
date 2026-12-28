@@ -10,7 +10,7 @@ namespace CaelithasEngine.Rendering.Tests.Terrain;
 // The morph and the camera-relative position, through their CPU mirror of terrain.slang, on real Surface Chunks: for
 // any camera, every edge vertex a selected Node draws comes out bit-identical to the same vertex drawn by its
 // neighbour, whether the neighbour is as fine, coarser or finer, and every odd vertex snapped onto a coarser Node's
-// edge lies on the line that Node draws. So the mesh is closed by construction at shared vertices, and each point is
+// edge lies on the line that Node draws, even where each level's ground lies differently. So the mesh is closed by construction at shared vertices, and each point is
 // still where it should be relative to the camera to within the encoding's 15 µm.
 public sealed class TerrainMorphTests
 {
@@ -22,21 +22,21 @@ public sealed class TerrainMorphTests
 
     // The PR suite checks the pinned camera, about 0.2 s; the Slow variant sweeps 200 random ones nightly.
     // step: the full grid's, and TerrainGrid.Half's. hasTrench: with a deep, narrow trench ahead of the camera, whose Nodes
-    // are finer than the others and end their morph farther away.
+    // are finer than the others and end their morph farther away. hasLevels: with ground that lies differently at each level.
     [Theory]
-    [InlineData(1, false)]
-    [InlineData(2, false)]
-    [InlineData(1, true)]
-    [InlineData(2, true)]
-    public void Morphed_Nodes_meet_every_neighbour_along_their_shared_edges(int step, bool hasTrench) => MeetAlongSharedEdges(NearAWideNode, iter: 1, step, hasTrench);
+    [InlineData(1, false, false)]
+    [InlineData(2, false, true)]
+    [InlineData(1, true, true)]
+    [InlineData(2, true, false)]
+    public void Morphed_Nodes_meet_every_neighbour_along_their_shared_edges(int step, bool hasTrench, bool hasLevels) => MeetAlongSharedEdges(NearAWideNode, iter: 1, step, hasTrench, hasLevels);
 
     [Theory]
-    [InlineData(1, false)]
-    [InlineData(2, false)]
-    [InlineData(1, true)]
-    [InlineData(2, true)]
+    [InlineData(1, false, false)]
+    [InlineData(2, false, true)]
+    [InlineData(1, true, true)]
+    [InlineData(2, true, false)]
     [Trait("Category", "Slow")]
-    public void Morphed_Nodes_meet_every_neighbour_along_their_shared_edges_for_many_cameras(int step, bool hasTrench) => MeetAlongSharedEdges(seed: null, iter: 200, step, hasTrench);
+    public void Morphed_Nodes_meet_every_neighbour_along_their_shared_edges_for_many_cameras(int step, bool hasTrench, bool hasLevels) => MeetAlongSharedEdges(seed: null, iter: 200, step, hasTrench, hasLevels);
 
     // Points a hair below a whole metre, whose rest rounds up to the full metre, still land within a step of 2^-16 m
     // relative to an eye nearby, as ordinary points do.
@@ -52,32 +52,6 @@ public sealed class TerrainMorphTests
         var drawn = TerrainPosition.Relative(TerrainPosition.Sample(point, 0, unit), TerrainPosition.Eye(eye, unit));
 
         Assert.True(Length(Wide(drawn) - (point - eye)) <= Math.ScaleB(Math.Sqrt(3), -16), $"{point} is drawn at {drawn} from an eye {point - eye} away.");
-    }
-
-    // A Node's vertices turn towards the coarser level's normals as they morph, from what fits beside the position. That has to lead there
-    // wherever the ground lies: the packed pair folds over in the southern half, along the planes through both other axes.
-    [Theory]
-    [InlineData(0.05)]
-    [InlineData(0.35)]
-    public void ATurnedNormal_IsTheCoarserLevels_AllOverABody(double most)
-    {
-        var random = new Random(3);
-        var worst = 0.0;
-        for (var n = 0; n < 200_000; n++)
-        {
-            // Every other one lies on such a plane or a hair beside it.
-            var up = Normalize(new double3(Any(), n % 4 == 0 ? Any() * 1e-3 : Any(), Any()));
-            up = n % 8 == 0 ? new double3(up.Y, up.X, up.Z) : up;
-            var own = SurfaceChunk.EncodeNormal(Normalize(up + (new double3(Any(), Any(), Any()) * 0.15)));
-            var coarser = SurfaceChunk.EncodeNormal(Normalize(SurfaceChunk.DecodeNormal(own) + (Normalize(new double3(Any(), Any(), Any())) * (most * random.NextDouble()))));
-            var turned = SurfaceChunk.DecodeNormal(TerrainPosition.Turned(own, TerrainPosition.Turn(own, coarser)));
-            worst = Math.Max(worst, double3.Distance(turned, SurfaceChunk.DecodeNormal(coarser)));
-        }
-
-        // By the sixteen bits there are: a tenth of the way at most, and half a degree.
-        Assert.True(worst < 0.01, $"A normal turned {worst * 57.3:F1} degrees past the coarser level's.");
-
-        double Any() => (random.NextDouble() * 2) - 1;
     }
 
     // The ground textures' coordinates (TerrainDraw.TextureOrigin and TextureCoordinates, as terrain.slang works them
@@ -142,7 +116,7 @@ public sealed class TerrainMorphTests
             });
     }
 
-    private static void MeetAlongSharedEdges(string? seed, long iter, int step, bool hasTrench)
+    private static void MeetAlongSharedEdges(string? seed, long iter, int step, bool hasTrench, bool hasLevels)
     {
         var ground = TerrainStreamingTests.Surface();
         var radius = ground.Radius;
@@ -163,6 +137,7 @@ public sealed class TerrainMorphTests
 
                 // As far ahead as the camera is high, and a third as deep and wide.
                 ISurface surface = hasTrench ? new TrenchSurface(ground, up + (new double3(b, c, a) * (altitude / radius)), new double3(c, a, -b), altitude / 3, altitude / 3, 10 * altitude) : ground;
+                surface = hasLevels ? new LevelledSurface(surface) : surface;
                 var view = DetailView.Perspective(camera, viewportHeight: 240, verticalFov: Math.PI / 3, pixelError: 4);
                 var selected = new DetailSelector(8192).Select(surface, view).ToArray();
 
@@ -191,10 +166,16 @@ public sealed class TerrainMorphTests
                             .SelectMany(m => nearest[m].Where(l => Covers(node, m.Neighbour(l.Key)) || Covers(m.Neighbour(l.Key), node)))
                             .Select(l => l.Value)
                             .ToArray();
-                        var drawnThere = lines.SelectMany(line => line).ToLookup(p => p.Ground, p => p.Drawn);
-                        foreach (var (ground, drawn) in points)
+                        var drawnThere = lines.SelectMany(line => line).ToLookup(p => p.Ground, p => (p.Drawn, p.Joins));
+                        foreach (var (ground, drawn, joins) in points)
                         {
-                            var there = drawnThere[ground].ToArray();
+                            // Where Nodes of three levels meet at a corner, the finest goes onto the middle one's grid and that onto the coarsest's.
+                            var there = drawnThere[ground].Where(d => !(joins && d.Joins && theirs[0].Level != node.Level)).Select(d => d.Drawn).ToArray();
+                            if (there.Length == 0 && drawnThere[ground].Any())
+                            {
+                                continue;
+                            }
+
                             if (there.Length > 0)
                             {
                                 // A vertex both Nodes have: the same bits from both, at any morph factor.
@@ -222,44 +203,49 @@ public sealed class TerrainMorphTests
     }
 
     // A Node's four edges as drawn: each lattice vertex on it encoded for the Tile Pool, made camera-relative and morphed
-    // by the vertex shader's rule, keyed by the exact ground point it stands for.
-    private static Dictionary<NodeEdges, (double3 Ground, float3 Drawn)[]> Edges(ISurface surface, SelectedNode selected, double3 camera, int step, StrongBox<int> between)
+    // by the vertex shader's rule into its parent's, keyed by the direction it stands for. Joins: a corner that goes onto a coarser grid.
+    private static Dictionary<NodeEdges, (double3 Ground, float3 Drawn, bool Joins)[]> Edges(ISurface surface, SelectedNode selected, double3 camera, int step, StrongBox<int> between)
     {
-        var chunk = new SurfaceChunk();
-        surface.Build(selected.Node, chunk);
         var unit = TerrainPosition.Unit(surface.Radius);
         var eye = TerrainPosition.Eye(camera, unit);
-        var relative = new float3[chunk.Points.Length];
-        for (var n = 0; n < relative.Length; n++)
-        {
-            relative[n] = TerrainPosition.Relative(TerrainPosition.Sample(chunk.Points[n], chunk.Normals[n], unit), eye);
+        var relative = Relative(selected.Node);
+        var coarser = selected.Node.Level == 0 ? relative : Relative(selected.Node.Parent);
 
-            // And precise: the encoding's 2^-16 m steps, then one float rounding at the point's distance.
-            var exact = chunk.Points[n] - camera;
-            var error = Length(Wide(relative[n]) - exact);
-            Assert.True(error <= 3e-5 + (1e-7 * Length(exact)), $"A point {Length(exact):F0} m away is drawn {error:G3} m off.");
+        float3[] Relative(NodeId node)
+        {
+            var chunk = new SurfaceChunk();
+            surface.Build(node, chunk);
+            var relative = new float3[chunk.Points.Length];
+            for (var n = 0; n < relative.Length; n++)
+            {
+                relative[n] = TerrainPosition.Relative(TerrainPosition.Sample(chunk.Points[n], chunk.Normals[n], unit), eye);
+
+                // And precise: the encoding's 2^-16 m steps, then one float rounding at the point's distance.
+                var exact = chunk.Points[n] - camera;
+                var error = Length(Wide(relative[n]) - exact);
+                Assert.True(error <= 3e-5 + (1e-7 * Length(exact)), $"A point {Length(exact):F0} m away is drawn {error:G3} m off.");
+            }
+
+            return relative;
         }
 
-        var range = TerrainMorph.Range(selected.MorphStart, selected.MorphEnd);
-        var points = chunk.Points.ToArray();
-
-        (double3, float3) Drawn(int i, int j)
+        (double3, float3, bool) Drawn(int i, int j)
         {
-            var index = SurfaceChunk.IndexOf(i, j);
-            var distance = (float)Length(Wide(relative[index]));
-            var factor = TerrainMorph.EdgeFactor(i, j, selected.CoarserEdges, selected.FinerEdges, selected.MixedEdges, selected.EdgeEnds, range, distance);
+            var factor = TerrainMorph.Factor(selected, i, j, (float)Length(Wide(relative[SurfaceChunk.IndexOf(i, j)])));
             var edge = i == 0 ? NodeEdges.MinX : i == SurfaceChunk.Quads ? NodeEdges.MaxX : j == 0 ? NodeEdges.MinY : NodeEdges.MaxY;
             if (selected.MixedEdges.HasFlag(edge) && ((i | j) & step) != 0 && factor is > 0 and < 1)
             {
                 Interlocked.Increment(ref between.Value);
             }
 
-            return (points[index], TerrainMorph.Position(relative, i, j, step, factor));
+            var isCorner = i is 0 or SurfaceChunk.Quads && j is 0 or SurfaceChunk.Quads;
+            var joins = isCorner && selected.CoarserCorners.HasFlag((NodeCorners)(1 << ((i == 0 ? 0 : 1) | (j == 0 ? 0 : 2))));
+            return (CubeSphere.LatticeDirection(selected.Node, i, j, SurfaceChunk.Quads), TerrainMorph.Position(selected.Node, relative, coarser, i, j, step, factor), joins);
         }
 
         const int last = SurfaceChunk.Quads;
         var k = Enumerable.Range(0, SurfaceChunk.Samples).Where(n => n % step == 0).ToArray();
-        return new Dictionary<NodeEdges, (double3, float3)[]>
+        return new Dictionary<NodeEdges, (double3, float3, bool)[]>
         {
             [NodeEdges.MinX] = [.. k.Select(j => Drawn(0, j))],
             [NodeEdges.MaxX] = [.. k.Select(j => Drawn(last, j))],
@@ -285,7 +271,7 @@ public sealed class TerrainMorphTests
         return at == node;
     }
 
-    private static double DistanceTo((double3 Ground, float3 Drawn)[] line, double3 point)
+    private static double DistanceTo((double3 Ground, float3 Drawn, bool Joins)[] line, double3 point)
     {
         var best = double.MaxValue;
         for (var i = 0; i + 1 < line.Length; i++)

@@ -25,6 +25,7 @@ internal sealed class FineSurface : ISurface
     private readonly Changed _ground;
     private readonly LiquidSample _sea;
     private readonly double[] _errors;
+    private readonly PlaceClasses? _classes;
 
     /// <param name="region">The region's change.</param>
     /// <param name="coarse">The body's coarse ground.</param>
@@ -32,12 +33,14 @@ internal sealed class FineSurface : ISurface
     /// <param name="errors">The body's Level Errors for exact ground.</param>
     /// <param name="sea">Its sea.</param>
     /// <param name="radius">Its radius, in metres.</param>
-    public FineSurface(BakedRegion region, MapGround coarse, RiverCells? small, double[] errors, in LiquidSample sea, double radius)
+    /// <param name="classes">What covers its places; null for nothing.</param>
+    public FineSurface(BakedRegion region, MapGround coarse, RiverCells? small, double[] errors, in LiquidSample sea, double radius, PlaceClasses? classes)
     {
         _region = region;
         _ground = new Changed(coarse, region.Field, small);
         _errors = errors;
         _sea = sea;
+        _classes = classes;
         Radius = radius;
     }
 
@@ -100,6 +103,8 @@ internal sealed class FineSurface : ISurface
 
         return double.IsNaN(sample.Height) ? throw NoGround($"{direction}") : sample;
     }
+
+    public SurfaceClass? SampleClass(double3 direction) => _classes?.At(this, _sea, direction);
 
     public LiquidSample SampleLiquid(double3 direction) => _ground.Rivers is null ? _sea : RiverGround.SampleLiquid(_ground, _sea, direction);
 

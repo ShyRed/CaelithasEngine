@@ -71,8 +71,6 @@ public sealed class BodyRegionsTests : IDisposable
 
     // Solves that differ, as erosion's will: a Surface Chunk on one side of a region's edge has its neighbour's points,
     // and heights wherever the two share one, inside a face, across a cube edge and at a corner, and its normals where both are of one level.
-    // Ground with rivers takes normals from a level's own points, so a finer Node holds the coarser one's as well, which it turns towards as it
-    // morphs into it: those are the same to the bit too.
     [Fact]
     public void Ground_AcrossAnEdge_EqualsItsNeighboursToTheBit_ThoughTheirSolvesDiffer()
     {
@@ -84,7 +82,7 @@ public sealed class BodyRegionsTests : IDisposable
         var shared = 0;
         var seen = new Dictionary<double3, (float Height, double3 Point)>();
         var normals = new Dictionary<(int, double3), uint>();
-        var (chunk, coarser, turned) = (new SurfaceChunk(), new SurfaceChunk(), 0);
+        var chunk = new SurfaceChunk();
         foreach (var node in regions.Select(ground.Cut.NodeOf).SelectMany(top => (NodeId[])[top, .. Enumerable.Range(0, 4).Select(k => Corner(top, k, 5))]))
         {
             Assert.True(ground.TryGround(node, out var surface));
@@ -104,23 +102,9 @@ public sealed class BodyRegionsTests : IDisposable
 
                 Assert.True(normals.TryAdd((node.Level, direction), chunk.Normals[index]) || normals[(node.Level, direction)] == chunk.Normals[index], $"The normals of two Nodes of level {node.Level} differ at {direction}.");
             }
-
-            if (ground.TryGround(node.Parent, out var above))
-            {
-                above.Build(node.Parent, coarser);
-                for (var j = 0; j < SurfaceChunk.Samples; j += 2)
-                {
-                    for (var i = 0; i < SurfaceChunk.Samples; i += 2)
-                    {
-                        var (own, theirs) = (SurfaceChunk.IndexOf(i, j), SurfaceChunk.IndexOf(((node.X & 1) * 32) + (i / 2), ((node.Y & 1) * 32) + (j / 2)));
-                        Assert.Equal(coarser.Normals[theirs], chunk.CoarserNormals[own]);
-                        turned += chunk.CoarserNormals[own] == chunk.Normals[own] ? 0 : 1;
-                    }
-                }
-            }
         }
 
-        Assert.True(shared > 3_000 && turned > 100, $"{shared} shared points, {turned} normals of a coarser level that differ from the own");
+        Assert.True(shared > 3_000, $"{shared} shared points");
     }
 
     // What drawing and collision rely on, for Nodes of a region down to the finest: samples in the Node's bounds, drawn
@@ -236,7 +220,7 @@ public sealed class BodyRegionsTests : IDisposable
     // A stage that fails for one region, or moves heights farther than it said, leaves the plain ground there, the same on
     // every machine, and nobody waits. When even
     // the plain ground can't be made, the places that need it say so, and the others don't suffer. A map whose rivers can't be laid
-    // out gives plain ground everywhere.
+    // out gives plain ground everywhere, without Surface Classes, as those read its lakes too.
     [Fact]
     public void Ground_WhoseSolveFails_IsPlainGround_OrSaysThatItCantBeMade()
     {
@@ -256,8 +240,17 @@ public sealed class BodyRegionsTests : IDisposable
             launch.UntilExact(ground, node);
             Assert.True(ground.TryGround(node, out var surface));
             surface.Build(node, chunks[k]);
+            Assert.Equal(k == 4, surface.SampleClass(CubeSphere.Direction(node.Face, (node.X + 0.5) / (1 << node.Level), (node.Y + 0.5) / (1 << node.Level))) is null);
         }
 
+        // The same for each layer that only classes and rivers read, as none of them holds numbers of this kind. How young the
+        // ground is shapes its height too, so there is no ground without that one.
+        Assert.NotNull(new CoarseSurface(Plain, map).SampleClass(new(0, 0, 1)));
+        Assert.All([ClimateStage.Temperature, ClimateStage.Cosine, ClimateStage.Sine, RainStage.Rain, DrainageStage.Lake], name =>
+        {
+            var odd = new BodyMap(map.Grid, [.. map.Layers.Where(layer => layer.Name != name), new BodyLayer<long>(name, new long[map.Grid.Count])]);
+            Assert.Null(new CoarseSurface(Plain, odd).SampleClass(new(0, 0, 1)));
+        });
         Assert.All(chunks, chunk => Assert.Equal(chunks[0].Heights.ToArray(), chunk.Heights.ToArray()));
 
         var stuck = hopeless.Regions.Of(Earth, map, 1);

@@ -1,0 +1,114 @@
+using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Core.Generation;
+
+namespace CaelithasEngine.Universe.Surfaces;
+
+/// <summary>What liquid covers a place, for a <see cref="SurfaceClass"/>.</summary>
+public enum SurfaceLiquid
+{
+    /// <summary>None: dry land.</summary>
+    None,
+
+    /// <summary>The sea.</summary>
+    Sea,
+
+    /// <summary>A lake: a hollow without a way out, where rain falls.</summary>
+    Lake,
+}
+
+/// <summary>One kind of ground: a name, and the places it covers.</summary>
+/// <remarks>
+/// <para>
+/// A body's Recipe has a table of them, and <see cref="ISurface.SampleClass"/> says which covers a place. Whoever keeps something for
+/// each, such as a material or a sound, looks it up by <see cref="Name"/>.
+/// </para>
+/// <para>
+/// Each range asks for one thing, and a place has to fit all of them. A range goes from its first number up to its second, without
+/// that one; null leaves an end open, and a range nobody sets asks for nothing. A place is passed over by a row that asks for what
+/// isn't known there: a body's map, whose cells are 40 km wide, knows no <see cref="Slope"/> and no <see cref="OverWater"/>.
+/// </para>
+/// <para>Temperatures are in kelvin and those of the ground at its own height, or of the water's surface.</para>
+/// </remarks>
+/// <example>
+/// <code>
+/// var moss = new SurfaceClass("moss") { Warmest = (275, 281), Wetness = (3, null) };
+/// </code>
+/// </example>
+/// <param name="Name">What the game calls it. No two rows of a table share one.</param>
+[GameplayOutput]
+public sealed record SurfaceClass(string Name) : IRecipe
+{
+    /// <summary>The year's mean temperature.</summary>
+    public (double? From, double? To) Mean { get; init; }
+
+    /// <summary>The mean of the coldest time of year.</summary>
+    public (double? From, double? To) Coldest { get; init; }
+
+    /// <summary>The mean of the warmest time of year.</summary>
+    public (double? From, double? To) Warmest { get; init; }
+
+    /// <summary>Rain and snow, in metres of water a year. Earth's land has about 0.75.</summary>
+    public (double? From, double? To) Rain { get; init; }
+
+    /// <summary>The rain against what a place so warm needs to be more than dry, Köppen's border of dry climates: under 0.5 is
+    /// desert, up to 1 dry grass, and forest from about 1.7.</summary>
+    public (double? From, double? To) Wetness { get; init; }
+
+    /// <summary>The year's rain and snow against what would melt there, or go into the air, in a year: from 1 on snow stays and
+    /// becomes ice.</summary>
+    public (double? From, double? To) Snow { get; init; }
+
+    /// <summary>Metres above the sea's level, or above the radius on a body without a sea.</summary>
+    public (double? From, double? To) Height { get; init; }
+
+    /// <summary>The air's pressure at height 0, in bar.</summary>
+    public (double? From, double? To) Pressure { get; init; }
+
+    /// <summary>How young the ground is, 0 to 1: 1 on a volcano that still grows, 0 away from young ones and on every body without
+    /// volcanoes.</summary>
+    public (double? From, double? To) Young { get; init; }
+
+    /// <summary>How steep the ground is, in degrees from level. Known on ground, not on a body's map.</summary>
+    public (double? From, double? To) Slope { get; init; }
+
+    /// <summary>Metres above the level of the river nearby, less than 0 under its water. Known on ground with rivers in it, as far to
+    /// both sides as a river's level goes on (<see cref="ISurface.SampleLiquid"/>).</summary>
+    public (double? From, double? To) OverWater { get; init; }
+
+    /// <summary>What covers it; null for whatever there is.</summary>
+    public SurfaceLiquid? Liquid { get; init; }
+
+    /// <inheritdoc/>
+    public void Write(ref RecipeWriter writer)
+    {
+        // Only what is asked for, each under its name: so a question that joins later moves no table made before.
+        writer.Write("class");
+        writer.Write(Name);
+        WriteRange(ref writer, "mean", Mean);
+        WriteRange(ref writer, "coldest", Coldest);
+        WriteRange(ref writer, "warmest", Warmest);
+        WriteRange(ref writer, "rain", Rain);
+        WriteRange(ref writer, "wetness", Wetness);
+        WriteRange(ref writer, "snow", Snow);
+        WriteRange(ref writer, "height", Height);
+        WriteRange(ref writer, "pressure", Pressure);
+        WriteRange(ref writer, "young", Young);
+        WriteRange(ref writer, "slope", Slope);
+        WriteRange(ref writer, "over-water", OverWater);
+        if (Liquid is { } liquid)
+        {
+            writer.Write("liquid");
+            writer.Write((int)liquid);
+        }
+
+        static void WriteRange(ref RecipeWriter writer, string name, (double? From, double? To) range)
+        {
+            if (range is not (null, null))
+            {
+                writer.Write(name);
+                writer.Write(range.From);
+                writer.Write(range.To);
+            }
+        }
+    }
+}
