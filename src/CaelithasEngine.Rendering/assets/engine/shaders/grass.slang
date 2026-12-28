@@ -74,6 +74,25 @@ static const float AtlasInset = 1.0 / 128.0;
 // Under this many pixels across, a card draws a flat disc or ellipse: the atlas's cut-out would erode in its mips.
 static const float AtlasPixels = 4.0;
 
+// The head atlas's cells after the four open heads and the two leaves: each head half open, then in bud
+// (FlowerHeadRecipe.CellsFor), at these shares of its open size. Of 256 heads, those under the first number are open and
+// those under the second half open.
+static const uint StateCells = 6;
+static const float StateSizes[3] = { 1.0, 0.62, 0.36 };
+static const float ClosedCells = 0.9 / 0.7; // FlowerHeadGenerator's Fill over its ClosedFill: they fill less of their cells
+static const float ClosedRadius2 = 1.0 / (ClosedCells * ClosedCells);
+static const uint2 StateShares = uint2(225, 245);
+
+// A bud too small for the atlas: its sepals' colour with a little of the petals', shaded as the atlas's is.
+static const float3 BudColor = float3(0.13, 0.15, 0.04);
+
+// Near heads stand as they grew: each its own tilt and state. From the first distance to the second, in metres, they turn
+// to face the camera halfway and open, so that a drift's cover and colour from afar don't change.
+static const float2 OwnTilt = float2(5.0, 12.0);
+
+// How a head's face bends from its middle to its rim, by kind: over 0 a cup, under 0 a dome.
+static const float HeadCups[4] = { 0.2, 0.9, 0.3, -0.6 };
+
 // A head's mean radius in metres, for the flower cover the blades and the ground carry past the heads.
 static const float HeadRadius = 0.015;
 
@@ -1058,6 +1077,7 @@ struct CardOut
     nointerpolation float sun : TEXCOORD1;
     nointerpolation uint kind : TEXCOORD2;
     nointerpolation float pixels : TEXCOORD3;
+    nointerpolation uint cell : TEXCOORD4;
 };
 
 struct CardPrepassOut
@@ -1065,7 +1085,7 @@ struct CardPrepassOut
     float4 position : SV_Position;
     float3 normal : NORMAL;
     float2 uv : TEXCOORD0;
-    nointerpolation uint kind : TEXCOORD1;
+    nointerpolation uint cell : TEXCOORD1;
     float3 now : TEXCOORD2;
     float3 before : TEXCOORD3;
     nointerpolation float pixels : TEXCOORD4;
@@ -1078,10 +1098,12 @@ struct PlacedCard
     float3 normal;
     float2 uv;
     float pixels;        // the head's or leaf's width on screen, pixels
+    uint cell;           // its cell in the head atlas
 };
 
-// One vertex of a card, by this Frame's pose or the last's. A head faces up, tipped half towards the camera so it shows
-// from the side, and sways downwind with the gust at its root; it shrinks away over the last 15% of its far distance and
+// One vertex of a card, by this Frame's pose or the last's. A far head faces up, tipped half towards the camera so it shows
+// from the side; a near one tilts its own way (OwnTilt), but never so far from the camera that it vanishes, as a real
+// head's petals stand up. It sways downwind with the gust at its root; it shrinks away over the last 15% of its far distance and
 // its roll's headroom, and widens to at least 1.5 pixels. A leaf lies on the ground, twice as long as it is wide.
 PlacedCard placedCard(Blade card, uint vertex, bool before)
 {
@@ -1106,7 +1128,11 @@ PlacedCard placedCard(Blade card, uint vertex, bool before)
     // Area-preserving: as the share thins the cards, each grows by 1 / sqrt(share), so their cover holds to their far
     // distance (critique 1), at least 1.5 pixels.
     float keep = rsqrt(max(shareAt(distance), 1e-3));
-    float across = max(size.y * min(keep, 12.0), 1.5 * pixel) * grow;
+    float own = leaf ? 0.0 : 1.0 - smoothstep(OwnTilt.x, OwnTilt.y, distance);
+    uint draw = (card.shape >> 10u) & 0xFFu;
+    uint state = draw < StateShares.x ? 0u : draw < StateShares.y ? 1u : 2u;
+    float opened = lerp(1.0, StateSizes[state], own) * (state == 0u || own < 0.5 ? 1.0 : ClosedCells);
+    float across = max(size.y * opened * min(keep, 12.0), 1.5 * pixel) * grow;
 
     // The wind in the Node's axes, as the blades take it.
     float3 windFrame = windNow.xyz;
@@ -1135,7 +1161,20 @@ PlacedCard placedCard(Blade card, uint vertex, bool before)
     float turnAngle = float(card.shape & 0x3FFu) * (6.28318530718 / 1024.0);
     float3 spin = (east * cos(turnAngle)) + (north * sin(turnAngle));
     float3 normal = leaf ? up : normalize(up + facingCamera);
-    float3 tangent = leaf ? spin : normalize(cross(normal, facingCamera) + (east * 1e-4));
+    if (own > 0.0)
+    {
+        // 15 to 60 degrees off upright towards a side of its own, with some of the turn towards the camera kept.
+        float tilt = 0.26 + (0.79 * float((card.shape >> 18u) & 0x7Fu) / 127.0);
+        float side = float(card.shape >> 25u) * (6.28318530718 / 128.0);
+        float3 lean = (east * cos(side)) + (north * sin(side));
+        float3 grown = normalize((up * cos(tilt)) + (lean * sin(tilt)) + (facingCamera * 0.5));
+        float3 toEye = -normalize(float3(dot(g.row0.xyz, r0), dot(g.row1.xyz, r0), dot(g.row2.xyz, r0)));
+        grown = normalize(grown + (toEye * max(0.85 - dot(grown, toEye), 0.0)));
+        normal = normalize(lerp(normal, grown, own));
+    }
+
+    // Turned about its normal too, so no two heads show their petals alike.
+    float3 tangent = leaf ? spin : normalize(spin - (normal * dot(spin, normal)) + (east * 1e-4));
     float3 bitangent = cross(normal, tangent);
     float length2 = leaf ? 2.0 : 1.0;
 
@@ -1156,6 +1195,8 @@ PlacedCard placedCard(Blade card, uint vertex, bool before)
     {
         local = (leaf ? card.root + (up * 0.005) : head) + (tangent * (0.5 * across * corner.x)) + (bitangent * (0.5 * across * length2 * corner.y));
         uv = corner;
+        // A cup's rim looks inwards, a dome's outwards: the corners' normals, which the quad blends.
+        normal -= ((tangent * corner.x) + (bitangent * corner.y)) * (own * HeadCups[min(kind, 3u)]);
     }
 
     Pose pose = before ? poseBefore(view) : poseNow(view, groups);
@@ -1167,14 +1208,15 @@ PlacedCard placedCard(Blade card, uint vertex, bool before)
     p.normal = toViewOf(pose, turn(g, vertex < 4u ? normalize(facingCamera + up * 0.3) : normal));
     p.uv = uv;
     p.pixels = across / max(pixel, 1e-6);
+    p.cell = state == 0u || own < 0.5 ? kind : StateCells + (2u * kind) + (state - 1u);
     return p;
 }
 
-// The head atlas's texel for a card's quad point: its kind's cell, inset by AtlasInset against its neighbours' bleed.
-float4 atlasAt(uint kind, float2 uv)
+// The head atlas's texel for a card's quad point: its kind's and state's cell, inset by AtlasInset against its neighbours' bleed.
+float4 atlasAt(uint at, float2 uv)
 {
     MaterialRecord m = ((MaterialRecord*)view->materials)[settings->atlas.x];
-    float2 cell = float2(float(kind % 4u), float(kind / 4u));
+    float2 cell = float2(float(at % 4u), float(at / 4u));
     float2 inside = (((uv * 0.5) + 0.5) * (1.0 - (2.0 * AtlasInset))) + AtlasInset;
     return sampleSlot(lowSlot(m.baseColorNormal), (cell + inside) / AtlasCells, float4(1.0, 1.0, 1.0, 1.0));
 }
@@ -1187,11 +1229,11 @@ bool usesAtlas(float pixels)
 
 // Whether a quad's point lies on the card: the stem always; the atlas's coverage where it draws, else inside the head's
 // disc or the leaf's ellipse.
-bool onCard(float2 uv, uint kind, float pixels)
+bool onCard(float2 uv, uint cell, float pixels)
 {
     bool atlas = usesAtlas(pixels);
-    float coverage = atlas ? atlasAt(kind, uv).a : 1.0;
-    return uv.y > 2.0 || (atlas ? coverage > 0.5 : dot(uv, uv) <= 1.0);
+    float coverage = atlas ? atlasAt(cell, uv).a : 1.0;
+    return uv.y > 2.0 || (atlas ? coverage > 0.5 : dot(uv, uv) <= (cell < StateCells ? 1.0 : ClosedRadius2));
 }
 
 [shader("vertex")]
@@ -1208,6 +1250,7 @@ CardOut cardVertex(uint vertex : SV_VertexID, uint instance : SV_VulkanInstanceI
     o.sun = unpackPair(card.fade, FadeRange).y;
     o.kind = (card.node >> 16u) & 0xFu;
     o.pixels = p.pixels;
+    o.cell = p.cell;
     return o;
 }
 
@@ -1221,7 +1264,7 @@ CardPrepassOut cardPrepassVertex(uint vertex : SV_VertexID, uint instance : SV_V
     o.position = now.position;
     o.normal = now.normal;
     o.uv = now.uv;
-    o.kind = (card.node >> 16u) & 0xFu;
+    o.cell = now.cell;
     o.now = now.position.xyw;
     o.before = before.position.xyw;
     o.pixels = now.pixels;
@@ -1231,7 +1274,7 @@ CardPrepassOut cardPrepassVertex(uint vertex : SV_VertexID, uint instance : SV_V
 [shader("fragment")]
 PrepassOut cardPrepass(CardPrepassOut input, bool front : SV_IsFrontFace)
 {
-    if (!onCard(input.uv, input.kind, input.pixels))
+    if (!onCard(input.uv, input.cell, input.pixels))
     {
         discard;
     }
@@ -1248,7 +1291,8 @@ float4 cardFragment(CardOut input, bool front : SV_IsFrontFace) : SV_Target
     bool stem = input.uv.y > 2.0;
     float3 flat = CardColors[min(input.kind, CardKinds - 1u)];
     float3 variation = input.color / max(flat, float3(1e-3, 1e-3, 1e-3));
-    float3 drawn = usesAtlas(input.pixels) ? atlasAt(input.kind, input.uv).rgb * variation : input.color;
+    bool bud = input.cell >= StateCells && ((input.cell - StateCells) & 1u) != 0u;
+    float3 drawn = usesAtlas(input.pixels) ? atlasAt(input.cell, input.uv).rgb * variation : bud ? BudColor * variation : input.color;
     // The stem in the sward's shade, darker than the blades' lit tips around it.
     float3 base = stem ? KindColors[0] * 0.6 : drawn;
     SurfaceData s;
