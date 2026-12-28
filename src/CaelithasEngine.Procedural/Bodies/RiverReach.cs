@@ -295,7 +295,8 @@ internal readonly struct RiverReach
         return (_bent.From * (1 - eased)) + (_bent.To * eased);
     }
 
-    /// <summary>What flows at a place, in cubic metres a second.</summary>
+    /// <summary>What flows at a place, in cubic metres a second. What side rivers bring at its upper node comes in bit by bit, so that a river
+    /// goes on as wide as it came.</summary>
     /// <param name="t">As for <see cref="At"/>.</param>
     public double DischargeAt(double t) => (_discharge.From * (1 - t)) + (_discharge.To * t);
 

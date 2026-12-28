@@ -132,9 +132,10 @@ public sealed class RiverNetworkTests
                     var (before, after) = (end.Direction - reach.At(1 - way).Direction, next.At(way).Direction - start.Direction);
                     return (before - after).Length() / before.Length();
                 });
-                // Only what joins there comes in at once, and at the few places where a river isn't its own.
+                // Only what joins there comes in, on the way to the next node so that the banks have no step, and at the few places where a river isn't its own.
                 var brought = Enumerable.Range(0, rivers.Rivers.Length).Where(k => rivers.Rivers[k].Joins == down && rivers.Rivers[k].Adds).Sum(k => rivers.DischargeOf(rivers.Rivers[k].First));
-                jumps += Math.Abs(end.Discharge + brought - start.Discharge) > 1e-6 * start.Discharge ? 1 : 0;
+                jumps += Math.Abs(end.Discharge + brought - rivers.DischargeOf(down)) > 1e-6 * rivers.DischargeOf(down) ? 1 : 0;
+                Assert.True(start.Width <= end.Width && start.Width > 0.999 * end.Width, $"A step below node {node}: {end.Width} m wide it comes, {start.Width} m wide it goes on.");
                 Assert.True(turns < 0.01, $"A corner below node {node}: the way turns by {turns:P1}.");
                 joints++;
             }

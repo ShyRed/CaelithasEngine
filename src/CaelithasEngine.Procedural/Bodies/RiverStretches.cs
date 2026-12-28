@@ -39,8 +39,8 @@ internal sealed class RiverStretches
     public const int Rows = 18;
 
     /// <summary>Vectors a group of eight pieces has: where a piece begins, its way, 1 / its length squared, the level there and its change, its
-    /// length.</summary>
-    public const int PieceRows = 10;
+    /// length, half the river's width there and its change.</summary>
+    public const int PieceRows = 12;
 
     /// <summary>In <see cref="Rows"/>: where it begins, against the tile's middle; how it goes on; 1 / its length squared; what is river
     /// beside it, for the ground around; its length.</summary>
@@ -255,6 +255,9 @@ internal sealed class RiverStretches
     internal sealed class Course
     {
         public RiverReach Reach { get; set; }
+
+        /// <summary>Whether its river's water begins with it: nothing is above, or a dry valley.</summary>
+        public bool IsSpring { get; set; }
 
         /// <summary>How many straight stretches it is taken as.</summary>
         public int Stretches { get; set; }
@@ -596,6 +599,7 @@ internal sealed class RiverStretches
             var beside = reach.Swings / of._size * ValleyShape.Swung * (1 - follows) * (ValleyShape.Belt + ((1 - ValleyShape.Belt) * follows));
             var width = RiverShape.WidthOf(reach.DischargeAt(1)) / of._size;
             (course.Reach, course.Middle) = (reach, places[stretches / 2]);
+            course.IsSpring = ends.Rivers.AboveOf(node & int.MaxValue) is var above && (above < 0 || !ends.HasWater(above));
             Span<double> lengths = stackalloc double[stretches];
             Span<double> turns = stackalloc double[stretches + 1];
             Measure(of, places, lengths, turns);
@@ -987,7 +991,7 @@ internal sealed class RiverStretches
 
             (bend.Steps, bend.Widest, bend.Laid, bend.Farthest) = (steps, widest, 0, 0);
             (bend.Count, bend.Banks, bend.Deep) = ((steps + Lanes - 1) / Lanes, (float)(BanksOf(reach) / of._size), (float)(1.5 * RiverShape.DepthOf(reach.DischargeAt(1)) / of._size));
-            bend.IsFirst = reach.IsFirst && stretch == 0;
+            bend.IsFirst = course.IsSpring && stretch == 0;
             bend.Last = reach.IsLast && at[Lanes - 1] >= reach.End ? Math.Min(steps, (int)Math.Ceiling(((reach.End * course.Stretches) - stretch) * steps)) - 1 : -1;
             bend.At = _pieces.Take(bend.Count * PieceRows);
         }
@@ -1046,6 +1050,7 @@ internal sealed class RiverStretches
             var pieces = MemoryMarshal.Cast<Vector256<float>, float>(_pieces.From(bend.At + (group * PieceRows), PieceRows));
             pieces.Clear();
             var from = reach.LevelAt(PlaceOf(course, stretch, first, steps)) / size;
+            var half = HalfAt(reach, PlaceOf(course, stretch, first, steps)) / size;
             for (var k = first; k < first + Lanes; k++)
             {
                 var slot = k - first;
@@ -1056,19 +1061,20 @@ internal sealed class RiverStretches
                 }
 
                 var to = reach.LevelAt(PlaceOf(course, stretch, k + 1, steps)) / size;
+                var halfTo = HalfAt(reach, PlaceOf(course, stretch, k + 1, steps)) / size;
                 var begin = (places[slot] - bend.Middle) * of._radius;
                 var way = (places[slot + 1] - places[slot]) * of._radius;
                 var square = double3.Dot(way, way);
                 ReadOnlySpan<double> values =
                 [
-                    begin.X, begin.Y, begin.Z, way.X, way.Y, way.Z, 1 / Math.Max(1e-9, square), from, to - from, Math.Sqrt(square),
+                    begin.X, begin.Y, begin.Z, way.X, way.Y, way.Z, 1 / Math.Max(1e-9, square), from, to - from, Math.Sqrt(square), half, halfTo - half,
                 ];
                 for (var row = 0; row < values.Length; row++)
                 {
                     pieces[slot + (row * Lanes)] = (float)values[row];
                 }
 
-                from = to;
+                (from, half) = (to, halfTo);
             }
 
             bend.Laid |= 1ul << group;
@@ -1088,6 +1094,8 @@ internal sealed class RiverStretches
         }
 
         private static double PlaceOf(Course course, int stretch, int step, int steps) => Math.Min(course.Reach.End, (stretch + (step / (double)steps)) / course.Stretches);
+
+        private static double HalfAt(in RiverReach reach, double t) => RiverShape.WidthOf(reach.DischargeAt(t)) / 2;
 
         private static double BanksOf(in RiverReach reach) => 0.4 + (0.25 * RiverShape.DepthOf(reach.DischargeAt(1)));
 

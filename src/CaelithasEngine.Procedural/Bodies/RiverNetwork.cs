@@ -198,6 +198,14 @@ internal sealed class RiverNetwork
         return node == river.First ? river.Joins : node - 1;
     }
 
+    /// <summary>The node above on the same river; −1 at its source.</summary>
+    [HotPath]
+    public int AboveOf(int node)
+    {
+        var river = _rivers[RiverOf(node)];
+        return node + 1 < river.First + river.Count ? node + 1 : -1;
+    }
+
     /// <summary>The piece of river from a node to the one its water goes to. A side river's may touch the river it joins before it gets
     /// there: <see cref="RiverEnds"/>.</summary>
     /// <param name="node">A node that isn't a mouth.</param>
@@ -216,15 +224,19 @@ internal sealed class RiverNetwork
         var (own, water) = (_shape.Seed.At((ulong)_cells[node]), DischargeOf(node));
 
         // At its source a river may set out to either side.
-        var isSource = node + 1 == _rivers[RiverOf(node)].First + _rivers[RiverOf(node)].Count;
+        var above = AboveOf(node);
+        var isSource = above < 0;
         var aside = isSource ? double3.Cross(from.Place, third) * (Bow * ((2 * own.At(5).ToUnitDouble()) - 1)) : default;
+
+        // What side rivers bring at the node widens it on the way to the next one: at the node itself it would be a step in its banks.
+        var before = isSource ? water : Math.Min(water, DischargeOf(above) + (_gains[node] * _cubicMetres));
         Joint? comesIn = _onOthers.TryGetValue(to, out var other) ? other : to != node - 1 ? JointAt(to, _cells[node], water) : null;
         if (comesIn is { } joint)
         {
             // Rivers come together at an acute angle, downstream.
             var way = third + (joint.Along * (Downstream * third.Length()));
             way *= third.Length() / way.Length();
-            return new RiverReach(_shape, own, from.Curve, from.Place + third + aside, joint.Place - way, joint.Place, (_levels[node], joint.Level), (water, water), (from.Swing, end.Swing), (from.Bent, joint.Bent), joins: true)
+            return new RiverReach(_shape, own, from.Curve, from.Place + third + aside, joint.Place - way, joint.Place, (_levels[node], joint.Level), (before, water), (from.Swing, end.Swing), (from.Bent, joint.Bent), joins: true)
             {
                 IsFirst = isSource,
                 IsLast = true,
@@ -239,7 +251,7 @@ internal sealed class RiverNetwork
             end.Place - third,
             end.Curve,
             (_levels[node], _levels[to]),
-            (water, water + (_gains[to] * _cubicMetres)),
+            (before, water + (_gains[to] * _cubicMetres)),
             (from.Swing, end.Swing),
             (from.Bent, end.Bent))
         {

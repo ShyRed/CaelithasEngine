@@ -332,7 +332,7 @@ internal sealed class RiverField
     {
         var (zero, one) = (Vector256<float>.Zero, Vector256<float>.One);
         var (px, py, pz) = (Vector256.Create((float)at.X), Vector256.Create((float)at.Y), Vector256.Create((float)at.Z));
-        var (half, banks, deep, ground) = (Vector256.Create(bend.Half), Vector256.Create(bend.Banks), Vector256.Create(bend.Deep), Vector256.Create(height));
+        var (banks, deep, ground) = (Vector256.Create(bend.Banks), Vector256.Create(bend.Deep / bend.Half), Vector256.Create(height));
         var (fades, fadesOver) = (Vector256.Create(bend.Bank), Vector256.Create((float)(1 / ((1 - ValleyShape.BankWhole) * bend.Bank))));
         for (var k = 0; k < bend.Count; k++)
         {
@@ -346,6 +346,7 @@ internal sealed class RiverField
             var along = Vector256.Min(one, Vector256.Max(zero, ((x * v[3]) + (y * v[4]) + (z * v[5])) * v[6]));
             (x, y, z) = (x - (v[3] * along), y - (v[4] * along), z - (v[5] * along));
             var far = Vector256.Sqrt((x * x) + (y * y) + (z * z));
+            var half = v[10] + (v[11] * along);
             var off = far - half;
             if (Vector256.GreaterThanAll(off, fades))
             {
@@ -365,7 +366,7 @@ internal sealed class RiverField
             var isIn = Vector256.LessThan(off, zero);
             var beside = Vector256.Max(off, zero);
             var share = far / half;
-            var bed = level - (deep * (one - (share * share)));
+            var bed = level - (deep * half * (one - (share * share)));
             var low = level + (Vector256.Min(beside, Vector256.Create(2f)) * 0.1f) - (Vector256.Max(zero, beside - Vector256.Create(25f)) * 0.4f);
             var high = level + (banks * 1.3f) + (Vector256.Max(zero, beside - Vector256.Create(4f)) * 0.6f);
             var dry = Vector256.Min(high, Vector256.Max(low, level - (level * Eased(beside / (banks * 5f)))));
@@ -397,7 +398,7 @@ internal sealed class RiverField
         var past = along < 0 && bend.IsFirst && nearest.Piece == 0 ? -along : along > 1 && nearest.Piece == bend.Last ? along - 1 : 0;
         off -= way * Math.Clamp(along, 0, 1);
         var side = double3.Dot(double3.Cross(way, off), direction);
-        var width = (2 * bend.Half) - (2 * past * way.Length());
+        var width = (2 * (pieces[(10 * 8) + lane] + (pieces[(11 * 8) + lane] * Math.Clamp(along, 0, 1)))) - (2 * past * way.Length());
         return new RiverWater(Dry, (float)(Math.CopySign(off.Length(), side) * _size), (float)(width * _size));
     }
 
