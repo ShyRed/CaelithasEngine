@@ -15,6 +15,7 @@ namespace CaelithasEngine.Rendering.Tests.Materials;
 // are equal, and the Views pass's shaders compile with the push constants the pass sends. No GPU: Slang runs on the CPU.
 public sealed partial class MaterialShaderTests : IDisposable
 {
+    // Its GpuCache keeps what one test compiled for the next: two of them read the same shaders.
     private readonly TemporaryFolder _folder = new();
 
     public void Dispose() => _folder.Dispose();
@@ -82,7 +83,7 @@ public sealed partial class MaterialShaderTests : IDisposable
     {
         var compiler = new ShaderCompiler(
             [new EmbeddedAssetSource(typeof(Renderer).Assembly)],
-            new AssetCache(new AssetCacheOptions { Directory = _folder.Path }, NullLogger.Instance, TimeProvider.System),
+            new AssetCache(new AssetCacheOptions { Directory = _folder.GpuCache() }, NullLogger.Instance, TimeProvider.System),
             NullLogger.Instance);
         var shaders = compiler.CompileAll(
             [ViewPass.CompactShader, ViewPass.CullShader, TerrainDraw.CullShader, ViewEdges.Shader, ImpostorBaker.BakeShader, ImpostorBaker.ResolveShader, GpuScatter.Shader, GroundCover.Shader, InteractionField.Shader, .. ViewPass.Shaders, .. ViewPass.ImpostorShaders, .. TerrainDraw.Shaders, .. GrassDraw.Shaders]);
@@ -140,7 +141,7 @@ public sealed partial class MaterialShaderTests : IDisposable
         };
         var compiler = new ShaderCompiler(
             [new EmbeddedAssetSource(typeof(Renderer).Assembly)],
-            new AssetCache(new AssetCacheOptions { Directory = _folder.Path }, NullLogger.Instance, TimeProvider.System),
+            new AssetCache(new AssetCacheOptions { Directory = _folder.GpuCache() }, NullLogger.Instance, TimeProvider.System),
             NullLogger.Instance);
         foreach (var request in requests)
         {
