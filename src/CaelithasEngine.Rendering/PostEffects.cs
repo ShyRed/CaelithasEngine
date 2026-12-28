@@ -70,6 +70,14 @@ public sealed record PostEffects
     /// </remarks>
     public float HoldColorStops { get; init; } = 1.5f;
 
+    /// <summary>How well warm light, such as a torch's, keeps its colour in the dark: 3 by default, which keeps a torch's ground orange; 1 is what the published fit of the eye's rods gives, where it turns a pale pink; 0 lets every colour fade alike.</summary>
+    /// <remarks>
+    /// The power on <c>OutputColor.RodResponse</c>. 3 is a matter of taste, chosen from pictures; 1 is measured (Larson,
+    /// Rushmeier and Piatko 1997). Light no warmer than the moon's fades alike whatever it is,
+    /// and light under some 0.001 cd/m², such as a night's horizon, keeps no more than at 1: too dim for the eye's cones.
+    /// </remarks>
+    public float WarmLightAtNight { get; init; } = 3f;
+
     /// <summary>The curve from scene light to the display: <see cref="Tonemapper.AgX"/> by default.</summary>
     /// <remarks>A player's <see cref="RenderingSettings.Tonemapper"/>, when set, wins over it.</remarks>
     public Tonemapper Tonemapper { get; init; } = Tonemapper.AgX;
@@ -90,6 +98,7 @@ public sealed record PostEffects
         Check(BloomStrength, 0f, 1f, nameof(BloomStrength), "a share from 0 to 1, such as 0.04");
         Check(GlareStrength, 0f, 1f, nameof(GlareStrength), "a share from 0 to 1, such as 0.05");
         Check(HoldColorStops, -8f, 16f, nameof(HoldColorStops), "stops over Middle Grey from -8 to 16, such as 1.5");
+        Check(WarmLightAtNight, 0f, 8f, nameof(WarmLightAtNight), "a power from 0 to 8, such as 1");
         Check(NightVision, 0f, 1f, nameof(NightVision), "a share from 0 to 1, such as 1");
         Check(BloomThreshold, 0f, 65504f, nameof(BloomThreshold), "0 for none, or a Scene Target value such as 1");
         Check(BloomKnee, 0f, 65504f, nameof(BloomKnee), "a Scene Target value of 0 or more, such as 0.5");

@@ -25,6 +25,9 @@ internal sealed unsafe partial class ViewPass
 
     // Whether a View took a local light in the last Frame drawn: then a night is exposed for what it lights.
     public bool HasLocalLight => _lights.Any;
+
+    // LocalLights.Veil, of the Frame drawn last.
+    public double LightVeil => _lights.Veil;
     private ContactView[] _contactViews = [];
     private int _contactSteps;
 
