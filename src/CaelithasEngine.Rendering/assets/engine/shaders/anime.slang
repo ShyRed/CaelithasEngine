@@ -7,6 +7,7 @@ import shading;
 // Where a surface turns from lit to shaded, in half-Lambert (n·l / 2 + 1 / 2): 0.5 at the terminator for a threshold
 // of 1, as Arc System Works' per-vertex threshold (Guilty Gear Xrd); a threshold of 0 shades it all.
 static const float AnimeFeather = 0.01;
+static const float AnimeLocalFeather = 0.03;
 // The shaded tone as a fraction of the lit one, per channel: darker and cooler. Flat ambient adds to it.
 static const float3 AnimeShade = float3(0.42, 0.45, 0.57);
 // The highlight: a disc of n·h whose radius grows with roughness, white on a dielectric, base colour on a metal; none
@@ -75,6 +76,16 @@ struct Anime : IShadingModel
     {
         float through = featheredStep(AnimeTransmitEdge, AnimeFeather, foliageTransmission(s, light.toLight)) * light.visibility;
         return s.transmission * (AnimeTransmit * through) * light.color;
+    }
+
+    // The lit tone alone, with the same step at a fixed softness: a fire's far side stays the night's, not a shaded tone
+    // of the fire's colour.
+    static float3 local(SurfaceData s, LightSample light)
+    {
+        float edge = 1.5 - s.threshold;
+        float lit = smoothstep(edge - AnimeLocalFeather, edge + AnimeLocalFeather, (dot(s.normal, light.toLight) * 0.5) + 0.5);
+        float through = step(AnimeTransmitEdge, foliageTransmission(s, light.toLight));
+        return ((animeAlbedo(s) * lit) + (s.transmission * (AnimeTransmit * through))) * light.color * light.visibility;
     }
 };
 

@@ -314,3 +314,5 @@ AmbientSample ambientAt(ViewConstants* view, SurfaceData s, float3 p, float3 ver
     sample.canopy = canopyAt(view, p);
     return sample;
 }
+
+#include "lights.slang"
