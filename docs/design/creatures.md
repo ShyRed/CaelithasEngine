@@ -9,12 +9,18 @@ How creatures are made and walk, and how an entity gets from the Authority's Tic
 | Topic | Decision | Why |
 | --- | --- | --- |
 | First creature | A walker of 12 to 20 loose stones on 2, 4 or 6 legs | Rigid pieces need no skinning: moved meshes already have motion vectors and shadows |
-| Stones | Recipes for the `RockGenerator`, at most eight different ones a walker; mirrored legs share theirs. Boulders for hips, chest and limbs, Slabs for back, feet and head. Of a few candidates it takes one that nearly fills its box, and fits limbs to where the rock really ends | The rocks' own look, and little memory. A fracture may take 40% off a side, and what hangs there would float |
+| Stones | Recipes for the `RockGenerator`, at most eight different ones a walker; mirrored legs share theirs. Boulders for hips, chest and limbs, Slabs for back, feet and head. Of a few candidates it takes one that nearly fills its box, and fits limbs to where the rock really ends. A trunk stone also has to reach every leg that hangs on it, and a slab or a foot with a hole over or under it closes up | The rocks' own look, and little memory. A fracture may take 40% off a side, and what hangs there would float |
 | Joints | A narrow open line at knees and elbows; hips, shoulders and neck are sockets, sunk into the trunk | Stones that overlap everywhere melt into a clay figure; a hip at the trunk's edge tears open in a wide step |
 | Gameplay Output | Bones, gait, mass and which stone hangs where: exact, with golden hashes | Whoever hosts the creature and whoever draws it make the same body from a Recipe |
 | Look | Poses, foot places, bob and lean | Gameplay reads none of it, so nobody sends it |
 | Size and speed | Speed from Froude's number (0.06), stride by Alexander's fit | Large things walk slowly for their size; that is most of what makes them look heavy |
 | Feet | Stride by distance walked; a foot that is down keeps its place on the body in doubles | Feet that slide are the first thing one sees |
+
+## What a game can change
+
+- **By the Recipe:** Seed, 2, 4 or 6 legs, the hips' height, gravity, the pace for its size, and how round, rough and broken its round and its flat stones are (`StoneLook`), within limits at which a test holds the joints closed.
+- **By its own code:** a `StoneWalker` of its own arrangement of rocks on bones. The stones' Material, moss and tint, how many there are and where they go, all of it the sample's. `Skeleton`, `Gait` and `GaitDriver` know nothing of stones: a body of a game's own, up to 64 bones and 8 legs of two bones each, walks and stands by them, and `Pose.Place` puts any mesh on a bone.
+- **Not yet:** a Stone Walker's proportions, the number and size of its stones, its head, other numbers of legs. They are fixed in `StoneWalkerGenerator`. Its private `Plan` (bones, parts between two joints, legs, swinging arms) is what a body plan as data grows from, with the deer (B5), which shows what the two share: parts that are no stones, and legs of three bones, which `GaitDriver` has to learn too.
 
 ## The walk
 
@@ -31,8 +37,8 @@ The ground is the Surface's own (`ISurface.Sample`), exact ground only, once a F
 
 In the sample `WalkerSystem` moves them in the Tick, with exact arithmetic ([ADR 0029](../adr/0029-exact-determinism-covers-gameplay-output.md)):
 
-- **The ground** is looked at once, in the first Tick: `WalkerGround` keeps for every square metre within 60 m how far it is from trees, rocks, the field wall, steep ground and water, from the authoritative Scatter at full density. After that a look is one array read.
-- **No path search:** each Tick a walker takes the open way nearest to its goal, out of 17. With none it turns on the spot. Too little open ground to stop in slows it down, so it never turns or stops with a jerk.
+- **The ground** is looked at once, in the first Tick: `WalkerGround` keeps for every square metre within 60 m how far it is from trees, rocks, the field wall, steep ground and water, from the authoritative Scatter at full density. After that a look is four array reads.
+- **No path search:** each Tick a walker takes the open way nearest to its goal, out of 17. With none it turns on the spot. Too little open ground to stop in slows it down, worked out along the bend it walks, so it never turns or stops with a jerk.
 - **The player** is looked at once from 12 m, for ten seconds; then it walks on, and its head follows them.
 
 A game asks for walkers by `--walkers`, 0 to 10. Any other command line has none, so runs that measure, capture or test stay as they were, and a game without walkers hosts no Authority.

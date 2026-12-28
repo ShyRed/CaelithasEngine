@@ -96,31 +96,20 @@ public sealed class GaitDriverTests
 
     // Over hills, in bends, stops and turns, no joint of a stone walker opens wider than a narrow line: it stays one body.
     // And walking on the flat its trunk rises and falls by at most a twentieth of the height of its hips, as something heavy does.
+    // The first three Seeds, and those whose fractures cut a trunk off at a hip, or a slab and what it lies on.
     [Theory]
     [InlineData(2)]
-    [InlineData(4)]
-    [InlineData(6)]
-    public void A_stone_walker_holds_together_and_walks_level(int legs)
+    [InlineData(4, 6UL, 125UL)]
+    [InlineData(6, 52UL, 62UL)]
+    public void A_stone_walker_holds_together_and_walks_level(int legs, params ulong[] broken)
     {
         var (hills, flat) = (new HillySurface(6_371_000, height: 0.6, length: 22), new HillySurface(6_371_000, height: 0, length: 20, above: 400));
-        for (var seed = 0UL; seed < 3; seed++)
+        foreach (var seed in (ulong[])[0, 1, 2, .. broken])
         {
             var walker = Walker(legs, seed);
-            var joints = new StoneJoints(walker);
+            HoldsTogether(walker, hills, $"{legs} legs, Seed {seed}");
             var driver = new GaitDriver(walker.Skeleton, walker.Gait);
-            var walk = new Walk(hills.Radius, walker.Gait.Speed);
-            for (var frame = 0; frame < 900; frame++)
-            {
-                driver.Advance(hills, walk.Next(frame, Frame), Frame);
-                if (frame % 45 == 0)
-                {
-                    var (gap, stone) = joints.Widest(driver.Pose);
-                    Assert.True(gap < 0.05f, $"{legs} legs, Seed {seed}, Frame {frame}: stone {stone} hangs {gap * 100:F1} cm off");
-                }
-            }
-
-            driver = new GaitDriver(walker.Skeleton, walker.Gait);
-            walk = new Walk(flat.Radius, walker.Gait.Speed);
+            var walk = new Walk(flat.Radius, walker.Gait.Speed);
             var (lowest, highest) = (float.PositiveInfinity, float.NegativeInfinity);
             for (var frame = 0; frame < 240; frame++)
             {
@@ -131,6 +120,42 @@ public sealed class GaitDriverTests
             }
 
             Assert.InRange(highest - lowest, 0.002f, 0.05f * walker.Skeleton.Bones[0].Position.Y);
+        }
+    }
+
+    // Nor do the joints open with the roughest, most broken stones a Recipe allows, as blocks or as cobbles, at the briskest pace.
+    // The Seeds of the cobbles are those that fell apart the widest.
+    [Theory]
+    [InlineData(2, 0.2f, 0UL, 1UL)]
+    [InlineData(4, 0.2f, 0UL, 1UL)]
+    [InlineData(6, 0.2f, 0UL, 22UL)]
+    [InlineData(2, 0.7f, 62UL, 82UL)]
+    [InlineData(4, 0.7f, 6UL, 55UL)]
+    [InlineData(6, 0.7f, 5UL, 29UL)]
+    public void A_stone_walker_holds_together_at_the_limits_of_its_stones(int legs, float roundness, params ulong[] seeds)
+    {
+        var look = new StoneLook(roundness, Roughness: 0.4f, Fractures: 5);
+        foreach (var seed in seeds)
+        {
+            var recipe = StoneWalkerRecipe.From(legs, Seed.From(seed)) with { Boulders = look, Slabs = look, Pace = 0.1 };
+            var walker = new StoneWalkerGenerator().Generate(recipe, new GenContext(new GenScratch(0)));
+            HoldsTogether(walker, new HillySurface(6_371_000, height: 0.6, length: 22), $"{legs} legs, Seed {seed}, roundness {roundness}");
+        }
+    }
+
+    private static void HoldsTogether(StoneWalker walker, HillySurface hills, string name)
+    {
+        var joints = new StoneJoints(walker);
+        var driver = new GaitDriver(walker.Skeleton, walker.Gait);
+        var walk = new Walk(hills.Radius, walker.Gait.Speed);
+        for (var frame = 0; frame < 900; frame++)
+        {
+            driver.Advance(hills, walk.Next(frame, Frame), Frame);
+            if (frame % 45 == 0)
+            {
+                var (gap, stone) = joints.Widest(driver.Pose);
+                Assert.True(gap < 0.05f, $"{name}, Frame {frame}: stone {stone} hangs {gap * 100:F1} cm off");
+            }
         }
     }
 

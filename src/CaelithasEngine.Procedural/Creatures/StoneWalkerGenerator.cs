@@ -19,15 +19,17 @@ namespace CaelithasEngine.Procedural.Creatures;
 [Deterministic]
 public sealed class StoneWalkerGenerator : Generator<StoneWalkerRecipe, StoneWalker>
 {
-    // How slowly it walks for its size: heavy things take their time. An elephant ambles at about this.
-    private const double Froude = 0.06;
-
     // Half the gap at a knee or an elbow, in shares of the hip height: a dark line between two stones, so that they stay stones
     // and don't melt into one figure.
     private const double Gap = 0.012;
 
     // How far a limb reaches into the trunk past its joint: hips and shoulders are sockets, or a wide step tears them open.
     private const double Socket = 0.06;
+
+    // Two stones that fractures have both cut short leave a hole between them, under a slab or over a foot. With more air than
+    // Hole, in shares of the hip height, they close up to a Line.
+    private const double Hole = 0.025;
+    private const double Line = 0.01;
 
     /// <inheritdoc/>
     public override string Id => "stone-walker";
@@ -36,7 +38,7 @@ public sealed class StoneWalkerGenerator : Generator<StoneWalkerRecipe, StoneWal
     public override int Version => 1;
 
     /// <inheritdoc/>
-    /// <exception cref="ArgumentOutOfRangeException">The legs, the height or gravity are out of range.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The legs, the height, gravity, the pace or the stones' look are out of range.</exception>
     public override StoneWalker Generate(in StoneWalkerRecipe recipe, in GenContext context)
     {
         if (recipe.Legs is not (2 or 4 or 6))
@@ -54,7 +56,17 @@ public sealed class StoneWalkerGenerator : Generator<StoneWalkerRecipe, StoneWal
             throw new ArgumentOutOfRangeException(nameof(recipe), recipe.Gravity, "Gravity is above 0 and at most 100 m/s². Start from StoneWalkerRecipe.From.");
         }
 
-        var plan = new Plan(recipe.Seed, recipe.HipHeight);
+        if (!(recipe.Pace is >= 0.02 and <= 0.1))
+        {
+            throw new ArgumentOutOfRangeException(nameof(recipe), recipe.Pace, "The pace is 0.02 to 0.1, or its legs don't reach. Start from StoneWalkerRecipe.From.");
+        }
+
+        if (!recipe.Boulders.IsInRange || !recipe.Slabs.IsInRange)
+        {
+            throw new ArgumentOutOfRangeException(nameof(recipe), "A stone's Roundness is 0.2 to 0.7, its Roughness 0 to 0.4 and its Fractures 0 to 5. Start from StoneWalkerRecipe.From.");
+        }
+
+        var plan = new Plan(recipe);
         switch (recipe.Legs)
         {
             case 2:
@@ -69,8 +81,8 @@ public sealed class StoneWalkerGenerator : Generator<StoneWalkerRecipe, StoneWal
         }
 
         // Dynamic similarity: speed from Froude's number, the stride from Alexander's fit (docs/research/skeletal-animation.md).
-        var speed = Math.Sqrt(Froude * recipe.Gravity * recipe.HipHeight);
-        var stride = 2.3 * recipe.HipHeight * DetMath.Pow(Froude, 0.3);
+        var speed = Math.Sqrt(recipe.Pace * recipe.Gravity * recipe.HipHeight);
+        var stride = 2.3 * recipe.HipHeight * DetMath.Pow(recipe.Pace, 0.3);
         return plan.Build(speed, stride);
     }
 
@@ -89,9 +101,9 @@ public sealed class StoneWalkerGenerator : Generator<StoneWalkerRecipe, StoneWal
             plan.Leg(body, side, hip: (0.24, 0.98, -0.02), sole: (0.3, 0), ankle: 0.14, pole: (0.2, 0, 1), phase: side > 0 ? 0 : 0.5, bend: 0.87, thigh, shin, foot);
         }
 
-        plan.Stone(plan.Boulder("hips", 0.72, 0.4, 0.54), body, (0, 0, 0));
-        plan.Stone(plan.Boulder("chest", 1.14, 0.66, 0.76), chest, (0, 0.27, 0.06), lean: 0.22);
-        plan.Stone(plan.Slab("back", 0.9, 0.2, 0.74), chest, (0.04, 0.64, -0.13), turn: 0.12, lean: -0.5);
+        plan.Stone(plan.Boulder("hips", 0.72, 0.4, 0.54, holder: body), body, (0, 0, 0));
+        var trunk = plan.Stone(plan.Boulder("chest", 1.14, 0.66, 0.76), chest, (0, 0.27, 0.06), lean: 0.22);
+        plan.Stone(plan.Slab("back", 0.9, 0.2, 0.74), chest, (0.04, 0.64, -0.13), turn: 0.12, lean: -0.5, on: trunk);
         var brow = plan.Slab("head", 0.62, 0.3, 0.58);
         plan.Stone(brow, head, (0, -0.1, 0.02), lean: 0.12);
         plan.Stone(brow, head, (0.02, 0.16, 0.01), turn: Math.PI + 0.1, lean: -0.02, scale: 1.05);
@@ -136,10 +148,10 @@ public sealed class StoneWalkerGenerator : Generator<StoneWalkerRecipe, StoneWal
             plan.Leg(chest, side, hip: (0.35, 0.92, 0.42), sole: (0.48, 0.46), ankle: 0.14, pole: (0.3, 0, -1), phase: late + 0.25, bend: 0.85, thigh, shin, foot, footScale: 1.08);
         }
 
-        plan.Stone(plan.Boulder("rump", 0.8, 0.54, 0.84), rump, (0, 0, 0));
-        plan.Stone(plan.Boulder("chest", 1.0, 0.78, 0.94), chest, (0, 0, 0));
-        plan.Stone(plan.Slab("back", 0.8, 0.19, 0.86), chest, (0.04, 0.46, -0.1), turn: 0.2, lean: -0.16);
-        plan.Stone(plan.Slab("loin", 0.58, 0.13, 0.6), rump, (-0.05, 0.31, -0.09), turn: -0.25, lean: -0.22);
+        var behind = plan.Stone(plan.Boulder("rump", 0.8, 0.54, 0.84, holder: rump), rump, (0, 0, 0));
+        var front = plan.Stone(plan.Boulder("chest", 1.0, 0.78, 0.94, holder: chest), chest, (0, 0, 0));
+        plan.Stone(plan.Slab("back", 0.8, 0.19, 0.86), chest, (0.04, 0.46, -0.1), turn: 0.2, lean: -0.16, on: front);
+        plan.Stone(plan.Slab("loin", 0.6, 0.15, 0.76), rump, (-0.05, 0.29, 0), turn: -0.2, lean: -0.2, on: behind);
         plan.Stone(plan.Slab("head", 0.5, 0.34, 0.8), head, (0, -0.14, 0.24), lean: 0.62);
 
         plan.Gait(duty: 0.72, lift: 0.12, bob: 0.008, sway: 0.04);
@@ -169,8 +181,8 @@ public sealed class StoneWalkerGenerator : Generator<StoneWalkerRecipe, StoneWal
             }
         }
 
-        plan.Stone(plan.Boulder("rump", 0.86, 0.5, 0.8), rump, (0, 0, 0));
-        plan.Stone(plan.Boulder("chest", 0.8, 0.46, 0.8), chest, (0, 0, 0));
+        plan.Stone(plan.Boulder("rump", 0.86, 0.5, 0.8, holder: rump), rump, (0, 0, 0));
+        plan.Stone(plan.Boulder("chest", 0.8, 0.46, 0.8, holder: chest), chest, (0, 0, 0));
         plan.Stone(plan.Boulder("shell", 1.24, 0.72, 1.5), body, (0.02, 0.15, -0.06), turn: 0.12, lean: -0.05);
         plan.Stone(plan.Slab("head", 0.5, 0.3, 0.7), head, (0, -0.04, 0.34), lean: 0.2);
 
@@ -180,10 +192,12 @@ public sealed class StoneWalkerGenerator : Generator<StoneWalkerRecipe, StoneWal
     private static ReadOnlySpan<int> Sides => [1, -1];
 
     // Collects a walker in shares of its hip height; the Seed moves every size and place a little.
-    private sealed class Plan(Seed seed, double hipHeight)
+    private sealed class Plan(StoneWalkerRecipe recipe)
     {
         private const double Density = RockRecipe.GraniteDensity;
 
+        private readonly Seed _seed = recipe.Seed;
+        private readonly double _hipHeight = recipe.HipHeight;
         private readonly ImmutableArray<Bone>.Builder _bones = ImmutableArray.CreateBuilder<Bone>();
         private readonly ImmutableArray<Leg>.Builder _legs = ImmutableArray.CreateBuilder<Leg>();
         private readonly ImmutableArray<float>.Builder _phases = ImmutableArray.CreateBuilder<float>();
@@ -191,6 +205,7 @@ public sealed class StoneWalkerGenerator : Generator<StoneWalkerRecipe, StoneWal
         private readonly ImmutableArray<RockRecipe>.Builder _rocks = ImmutableArray.CreateBuilder<RockRecipe>();
         private readonly ImmutableArray<WalkerStone>.Builder _stones = ImmutableArray.CreateBuilder<WalkerStone>();
         private readonly List<(double Down, double Up)> _ends = [];
+        private readonly List<(int Bone, double X, double Y, double Z, double Ball)> _sockets = [];
         private double _duty, _lift, _bob, _sway, _radius;
         private ulong _drawn;
 
@@ -202,15 +217,49 @@ public sealed class StoneWalkerGenerator : Generator<StoneWalkerRecipe, StoneWal
             return _bones.Count - 1;
         }
 
-        public int Boulder(string name, double x, double y, double z) =>
-            Rock(name, RockShape.Boulder, x, y, z, recipe => recipe with { Roundness = 0.55f, Roughness = 0.3f, Fractures = 4 });
+        // With a holder it sits on that bone's joint, and the legs that hang there so far have to end in it.
+        public int Boulder(string name, double x, double y, double z, int holder = -1) =>
+            Rock(name, RockShape.Boulder, recipe.Boulders, x, y, z, holder);
 
         public int Slab(string name, double x, double y, double z) =>
-            Rock(name, RockShape.Slab, x, y, z, recipe => recipe with { Roundness = 0.35f, Roughness = 0.25f });
+            Rock(name, RockShape.Slab, recipe.Slabs, x, y, z, holder: -1);
 
         // A stone at a place from a bone's joint: tipped forward by its lean, then turned about the way up.
-        public void Stone(int rock, int bone, (double X, double Y, double Z) offset, double turn = 0, double lean = 0, double scale = 1) =>
-            Add(rock, bone, offset, Multiply(About(turn + (0.1 * Jitter())), Tipped(lean + (0.03 * Jitter()))), scale * (1 + (0.03 * Jitter())));
+        // One that lies on an earlier stone of the bone comes down to it over a hole.
+        public int Stone(int rock, int bone, (double X, double Y, double Z) offset, double turn = 0, double lean = 0, double scale = 1, int on = -1)
+        {
+            var way = Multiply(About(turn + (0.1 * Jitter())), Tipped(lean + (0.03 * Jitter())));
+            scale *= 1 + (0.03 * Jitter());
+            if (on >= 0)
+            {
+                offset = Settled(on, rock, offset, way, scale);
+            }
+
+            Add(rock, bone, offset, way, scale);
+            return _stones.Count - 1;
+        }
+
+        // Where a stone lies on another: as given, or over a hole moved along the line between their middles, on which both end.
+        private (double X, double Y, double Z) Settled(int on, int rock, (double X, double Y, double Z) offset, Quaternion way, double scale)
+        {
+            var below = _stones[on];
+            var (x, y, z) = (offset.X - (below.Offset.X / _hipHeight), offset.Y - (below.Offset.Y / _hipHeight), offset.Z - (below.Offset.Z / _hipHeight));
+            var apart = Math.Sqrt((x * x) + (y * y) + (z * z));
+            (x, y, z) = (x / apart, y / apart, z / apart);
+            var air = apart - (Reach(_rocks[below.Rock], below.Turn, x, y, z) * below.Scale) - (Reach(_rocks[rock], way, -x, -y, -z) * scale);
+            var closer = air > Hole ? air - Line : 0;
+            return (offset.X - (x * closer), offset.Y - (y * closer), offset.Z - (z * closer));
+        }
+
+        // How far a turned rock reaches from its middle along a unit direction of the bone, in shares of the hip height.
+        private double Reach(in RockRecipe rock, Quaternion turn, double x, double y, double z)
+        {
+            // The direction in the rock's own axes, by the turn backwards.
+            var (qx, qy, qz) = ((double)-turn.X, (double)-turn.Y, (double)-turn.Z);
+            var (tx, ty, tz) = (2 * ((qy * z) - (qz * y)), 2 * ((qz * x) - (qx * z)), 2 * ((qx * y) - (qy * x)));
+            return new RockField(rock).Exit(
+                x + (turn.W * tx) + (qy * tz) - (qz * ty), y + (turn.W * ty) + (qz * tx) - (qx * tz), z + (turn.W * tz) + (qx * ty) - (qy * tx)) / _hipHeight;
+        }
 
         // A stone along a bone, from one place to another, both from the bone's joint: its long side, Y, along the line. It fits
         // between the two joints with a gap at either end; below 0 it reaches past the joint. The rock's real ends count, not its
@@ -243,14 +292,28 @@ public sealed class StoneWalkerGenerator : Generator<StoneWalkerRecipe, StoneWal
             var end = Bone(lower, to.X, to.Y, to.Z);
             _legs.Add(new Leg(upper, lower, end, Metres(to.X, 0, to.Z), new Vector3((float)ahead.X, (float)ahead.Y, (float)ahead.Z)));
             _phases.Add((float)(phase - Math.Floor(phase)));
+
+            // The ball that fits the thigh's round end in the trunk: as an ellipsoid's, half its width squared over half its height.
+            var (x, y, z) = (from.X - knee.X, from.Y - knee.Y, from.Z - knee.Z);
+            var length = Math.Sqrt((x * x) + (y * y) + (z * z));
+            var size = _rocks[thigh].Size;
+            var wide = Math.Min(size.X, size.Z) / _hipHeight / 2;
+            var ball = wide * wide / (size.Y / _hipHeight / 2);
+            var past = (Socket - ball) / length;
+            _sockets.Add((parent, from.X + (x * past), from.Y + (y * past), from.Z + (z * past), ball));
             Between(thigh, upper, (0, 0, 0), (knee.X - from.X, knee.Y - from.Y, knee.Z - from.Z), side, start: -Socket, end: kneeGap);
-            Between(shin, lower, (0, 0, 0), (to.X - knee.X, to.Y - knee.Y, to.Z - knee.Z), side, start: kneeGap, end: foot >= 0 ? 0 : -0.05);
-            if (foot >= 0)
+            var shinTo = (to.X - knee.X, to.Y - knee.Y, to.Z - knee.Z);
+            if (foot < 0)
             {
-                // Its underside a little in the ground, its middle a little ahead of the ankle.
-                var half = _rocks[foot].Size.Y / hipHeight / 2 * footScale;
-                Add(foot, end, (0, half - ankle - 0.02, 0.06), About(side > 0 ? 0.1 : Math.PI - 0.1), footScale);
+                Between(shin, lower, (0, 0, 0), shinTo, side, start: kneeGap, end: -0.05);
+                return;
             }
+
+            // Its underside a little in the ground, its middle a little ahead of the ankle; the shin reaches down to it over a hole.
+            var sunk = (_rocks[foot].Size.Y / _hipHeight / 2 * footScale) - ankle - 0.02;
+            var air = -sunk - (_ends[foot].Up * footScale);
+            Between(shin, lower, (0, 0, 0), shinTo, side, start: kneeGap, end: air > Hole ? Line - air : 0);
+            Add(foot, end, (0, sunk, 0.06), About(side > 0 ? 0.1 : Math.PI - 0.1), footScale);
         }
 
         public void Swing(int bone, double phase, double angle) => _swings.Add(new Swing(bone, (float)phase, (float)angle));
@@ -273,9 +336,9 @@ public sealed class StoneWalkerGenerator : Generator<StoneWalkerRecipe, StoneWal
                 Duty = (float)_duty,
                 Stride = (float)stride,
                 Speed = (float)speed,
-                Lift = (float)(_lift * hipHeight),
-                Bob = (float)(_bob * hipHeight),
-                Sway = (float)(_sway * hipHeight),
+                Lift = (float)(_lift * _hipHeight),
+                Bob = (float)(_bob * _hipHeight),
+                Sway = (float)(_sway * _hipHeight),
                 Swings = _swings.ToImmutable(),
             };
             return new StoneWalker(
@@ -285,32 +348,37 @@ public sealed class StoneWalkerGenerator : Generator<StoneWalkerRecipe, StoneWal
         private void Add(int rock, int bone, (double X, double Y, double Z) offset, Quaternion turn, double scale)
         {
             var (at, size) = (_bones[bone].Position, _rocks[rock].Size);
-            var (x, z) = (at.X + (offset.X * hipHeight), at.Z + (offset.Z * hipHeight));
+            var (x, z) = (at.X + (offset.X * _hipHeight), at.Z + (offset.Z * _hipHeight));
             _radius = Math.Max(_radius, Math.Sqrt((x * x) + (z * z)) + (0.25 * (size.X + size.Z) * scale));
             _stones.Add(new WalkerStone(rock, bone, Metres(offset.X, offset.Y, offset.Z), turn, (float)scale));
         }
 
         // Fractures may take 40% off any side of a rock, and what hangs there would float. So it takes the first of a few rocks that
-        // nearly fills its box on all six sides, or the fullest of them; its corners stay chipped.
-        private int Rock(string name, RockShape shape, double x, double y, double z, Func<RockRecipe, RockRecipe> change)
+        // nearly fills its box on all six sides, or the fullest of them; its corners stay chipped, but not where a leg hangs.
+        private int Rock(string name, RockShape shape, StoneLook look, double x, double y, double z, int holder)
         {
             const int Tries = 12;
             const double Full = 0.88;
 
-            var own = seed.Derive(name);
+            var own = _seed.Derive(name);
             var size = Metres(x * (1 + (0.1 * Spread(own.At(1)))), y * (1 + (0.06 * Spread(own.At(2)))), z * (1 + (0.1 * Spread(own.At(3)))));
-            var (best, fullest, ends) = (default(RockRecipe), -1.0, (0.0, 0.0));
+            var (best, fullest, ends) = (default(RockRecipe), double.NegativeInfinity, (0.0, 0.0));
             for (var i = 0; i < Tries && fullest < Full; i++)
             {
                 // Half a scattered rock's triangles: a walker is many small stones, seen from a few metres at the nearest.
-                var rock = change(RockRecipe.From(shape, own.At((ulong)(4 + i)))) with { Size = size, Details = new DetailBudgets(4_000, 1_200, 300, 80) };
+                var rock = RockRecipe.From(shape, own.At((ulong)(4 + i))) with
+                {
+                    Size = size, Roundness = look.Roundness, Roughness = look.Roughness, Fractures = look.Fractures,
+                    Details = new DetailBudgets(4_000, 1_200, 300, 80),
+                };
                 var field = new RockField(rock);
                 var (hx, hy, hz) = field.HalfExtents;
                 var (down, up) = (field.Exit(0, -1, 0), field.Exit(0, 1, 0));
                 var full = Math.Min(down, up) / hy;
                 full = Math.Min(full, Math.Min(field.Exit(-1, 0, 0), field.Exit(1, 0, 0)) / hx);
                 full = Math.Min(full, Math.Min(field.Exit(0, 0, -1), field.Exit(0, 0, 1)) / hz);
-                (best, fullest, ends) = full > fullest ? (rock, full, (down / hipHeight, up / hipHeight)) : (best, fullest, ends);
+                full -= 10 * Math.Max(0, Open(field, holder));
+                (best, fullest, ends) = full > fullest ? (rock, full, (down / _hipHeight, up / _hipHeight)) : (best, fullest, ends);
             }
 
             _rocks.Add(best);
@@ -318,11 +386,27 @@ public sealed class StoneWalkerGenerator : Generator<StoneWalkerRecipe, StoneWal
             return _rocks.Count - 1;
         }
 
-        private double Jitter() => Spread(seed.Derive("jitter").At(_drawn++));
+        // How far the legs that hang on a bone end outside a rock on its joint, in shares of the hip height; below 0 inside it.
+        private double Open(RockField field, int holder)
+        {
+            var most = double.NegativeInfinity;
+            foreach (var socket in _sockets)
+            {
+                if (socket.Bone == holder)
+                {
+                    var at = _bones[holder].Position;
+                    most = Math.Max(most, (field.Distance((socket.X * _hipHeight) - at.X, (socket.Y * _hipHeight) - at.Y, (socket.Z * _hipHeight) - at.Z) / _hipHeight) - socket.Ball);
+                }
+            }
+
+            return most;
+        }
+
+        private double Jitter() => Spread(_seed.Derive("jitter").At(_drawn++));
 
         private static double Spread(Seed own) => (2 * own.ToUnitDouble()) - 1;
 
-        private Vector3 Metres(double x, double y, double z) => new((float)(x * hipHeight), (float)(y * hipHeight), (float)(z * hipHeight));
+        private Vector3 Metres(double x, double y, double z) => new((float)(x * _hipHeight), (float)(y * _hipHeight), (float)(z * _hipHeight));
 
         // The knee of a leg whose two bones are equally long and together stretch 1 / bend times the way from hip to ankle.
         private static (double X, double Y, double Z) Knee((double X, double Y, double Z) hip, (double X, double Y, double Z) ankle, (double X, double Y, double Z) pole, double bend)

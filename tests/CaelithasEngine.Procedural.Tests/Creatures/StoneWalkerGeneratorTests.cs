@@ -9,7 +9,7 @@ public sealed class StoneWalkerGeneratorTests
     // Its bones, its gait and which stone hangs where are Gameplay Output, the same bits on every OS (ADR 0029).
     [Theory]
     [InlineData(2, "585ca98172176012f935074e69d412d2")]
-    [InlineData(4, "5a83312ec2a1735449f2a651049bcf48")]
+    [InlineData(4, "9ee8eff5b4743e683ee4966f9ece5370")]
     [InlineData(6, "455e53339205ca4e1cbf6a940eeb3511")]
     public void Bones_gait_and_stones_are_pinned(int legs, string hash) =>
         GoldenTest.Check(new StoneWalkerGenerator(), StoneWalkerRecipe.From(legs, Seed.From(7)), version: 1, hash, (walker, golden) =>
@@ -44,7 +44,7 @@ public sealed class StoneWalkerGeneratorTests
         });
 
     // Whatever the Seed: 12 to 20 stones of at most eight kinds, feet on the ground, legs that are bent a little at rest and
-    // reach their feet over a whole stance on the flat, and a slow walk for its size.
+    // reach their feet over a whole stance on the flat, at the slowest pace and the briskest.
     [Fact]
     public void Any_walker_can_stand_and_walk()
     {
@@ -52,7 +52,7 @@ public sealed class StoneWalkerGeneratorTests
         {
             foreach (var legs in (ReadOnlySpan<int>)[2, 4, 6])
             {
-                var recipe = StoneWalkerRecipe.From(legs, Seed.From(seed));
+                var recipe = StoneWalkerRecipe.From(legs, Seed.From(seed)) with { Pace = (seed % 3) switch { 0 => 0.06, 1 => 0.02, _ => 0.1 } };
                 var walker = new StoneWalkerGenerator().Generate(recipe, new GenContext(new GenScratch(0)));
 
                 Assert.InRange(walker.Stones.Length, 12, 20);
