@@ -137,7 +137,7 @@ public sealed record RenderingSettings
     /// <summary>
     /// Whether ground that asks for it (<see cref="Terrain.TerrainMaterial.HexTiled"/>) is read through a lattice of hexagons, each from
     /// another place of its textures, so that no repeat shows. It reads each texture 1.6 times on average instead of once. True by
-    /// default; changing it rebuilds the Views' pipelines once.
+    /// default. Its pipelines are made once, at the first ground that asks for it.
     /// </summary>
     public bool HexTiling { get; init; } = true;
 

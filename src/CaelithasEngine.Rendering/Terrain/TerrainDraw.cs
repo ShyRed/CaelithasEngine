@@ -55,17 +55,20 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     private readonly VkDescriptorSetLayout _shadowSetLayout;
 
     // Per preset, preset * PresetPipelines + prepass * 2 + textured: the shading draws of the stand-in colours and the
-    // textured ground, then their depth pre-pass; the shading of a textured ground with a far field; last, the shading of the two textured
-    // ones read through hexagons, none without RenderingSettings.HexTiling.
+    // textured ground, then their depth pre-pass; the shading of a textured ground with a far field; last, from FirstHexPipeline,
+    // the shading of the two textured ones read through hexagons, null until ground asks for them (UseHexTiling).
     private const int PresetPipelines = 7;
+    private const int FirstHexPipeline = 5;
     private readonly VkPipeline[] _pipelines = new VkPipeline[2 * ShadingPreset.All.Length * PresetPipelines];
     private readonly VkFormat _sceneFormat;
     private readonly VkFormat _depthFormat;
     private VkPipeline _wire;
     private VkSampleCountFlags _samples = VkSampleCountFlags._1Bit;
 
-    // Whether ground that asks for it (TerrainMaterial.HexTiled) is read through hexagons: its pipelines exist only then.
+    // Whether ground that asks for it (TerrainMaterial.HexTiled) is read through hexagons, and whether the pipelines for it are
+    // there. Once made they stay, so turning it off and on again costs nothing.
     private bool _hexTiling;
+    private bool _hasHexTiles;
     private readonly MaterialTable _materialTable;
     private readonly VkBuffer _indices;
     private readonly VmaAllocation _indexMemory;
@@ -862,7 +865,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         var axes = camera.Relative(toCamera, centre.Offset, doubleQuat.Identity, 1);
         var offset = TerrainPosition.Eye(eye.Position, terrain.Pool.Unit);
         var repeatsPerMetre = 1 / (terrain.Material?.TileSize ?? 4);
-        var hexTiled = textured && _hexTiling && terrain.Material!.HexTiled;
+        var hexTiled = textured && _hexTiling && _hasHexTiles && terrain.Material!.HexTiled;
         var origin = TextureOrigin(eye.Position, repeatsPerMetre, hexTiled ? HexRepeats : MacroRepeats);
         _looks[batch] = textured ? TerrainLook.Of(terrain.Material?.FarField, eye.Position) with { Textures = new float4(_step > 1 ? 1 : 0, 0, 0, 0) } : default;
         _motion[batch] = MotionOf(terrain, batch / _terrains, axes, eye.Position, follows, last);
@@ -1108,27 +1111,88 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         }
     }
 
-    // The Views pass's samples per pixel changed (RenderingSettings.Msaa), or whether ground may be read through hexagons
-    // (RenderingSettings.HexTiling): the draw pipelines again for them. The caller waited for the device to go idle.
-    public void UseSamples(VkPipelineCache cache, VkSampleCountFlags samples, bool hexTiling)
+    // The Views pass's samples per pixel changed (RenderingSettings.Msaa): the draw pipelines again for them. The caller
+    // waited for the device to go idle.
+    public void UseSamples(VkPipelineCache cache, VkSampleCountFlags samples)
     {
-        if (samples == _samples && hexTiling == _hexTiling)
+        if (samples == _samples)
         {
             return;
         }
 
         StopSteps();
         DestroyDrawPipelines();
-        (_samples, _hexTiling) = (samples, hexTiling);
+        _samples = samples;
         _wire = CreateDrawPipelines(cache, _pipelines);
         if (_hasSteps)
         {
             _stepWire = CreateDrawPipelines(cache, _pipelines.AsSpan(_pipelines.Length / 2), step: true);
         }
 
+        if (_hasHexTiles)
+        {
+            CreateAllHexPipelines(cache);
+        }
+
         if (HasWater)
         {
             CreateAllWaterPipelines(cache);
+        }
+    }
+
+    // Each Frame, before Prepare: whether ground that asks for it is read through hexagons (RenderingSettings.HexTiling). Makes
+    // the pipelines for it at the first such ground, unless PrepareSteps did: they are the largest, and most terrains never ask.
+    [HotPath]
+    public void UseHexTiling(VkPipelineCache cache, bool hexTiling)
+    {
+        _hexTiling = hexTiling;
+        if (!hexTiling || _hasHexTiles || !AnyHexTiled(_content.Terrains))
+        {
+            return;
+        }
+
+        StopSteps();
+        CreateAllHexPipelines(cache);
+        _hasHexTiles = true;
+    }
+
+    private static bool AnyHexTiled(List<TerrainInstance> terrains)
+    {
+        foreach (var terrain in terrains)
+        {
+            if (terrain.Material is { HexTiled: true })
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private void CreateAllHexPipelines(VkPipelineCache cache)
+    {
+        CreateHexPipelines(cache, _pipelines);
+        if (_hasSteps)
+        {
+            CreateHexPipelines(cache, _pipelines.AsSpan(_pipelines.Length / 2), step: true);
+        }
+    }
+
+    // As CreateDrawPipelines, for those it leaves out.
+    private void CreateHexPipelines(VkPipelineCache cache, Span<VkPipeline> into, bool step = false, StepWork? work = null)
+    {
+        for (var preset = 0; preset < ShadingPreset.All.Length; preset++)
+        {
+            for (var k = FirstHexPipeline; k < PresetPipelines; k++)
+            {
+                if (work is { IsStopped: true })
+                {
+                    return;
+                }
+
+                into[(preset * PresetPipelines) + k] = CreatePipeline(
+                    cache, _modules[preset], preset, "terrainVertex\0"u8, "texturedFragment\0"u8, TerrainPipeline.Shading, farField: k > FirstHexPipeline, step: step, hexTiled: true);
+            }
         }
     }
 
@@ -1140,11 +1204,11 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             return first + (batch.Textured ? 3 : 2);
         }
 
-        return first + (batch.HexTiled ? (batch.FarField ? 6 : 5) : batch.FarField ? 4 : batch.Textured ? 1 : 0);
+        return first + (batch.HexTiled ? FirstHexPipeline + (batch.FarField ? 1 : 0) : batch.FarField ? 4 : batch.Textured ? 1 : 0);
     }
 
-    // Fills one half of _pipelines and returns the wireframe's, null where the GPU has no lines. Stops early once work is
-    // stopped.
+    // Fills one half of _pipelines, but for those through hexagons, and returns the wireframe's, null where the GPU has no
+    // lines. Stops early once work is stopped.
     private VkPipeline CreateDrawPipelines(VkPipelineCache cache, Span<VkPipeline> into, bool step = false, StepWork? work = null)
     {
         for (var i = 0; i < ShadingPreset.All.Length * PresetPipelines; i++)
@@ -1162,7 +1226,6 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                 2 => CreatePipeline(cache, _modules[preset], preset, "standInPrepassVertex\0"u8, "standInPrepass\0"u8, TerrainPipeline.Prepass, step: step),
                 3 => CreatePipeline(cache, _modules[preset], preset, "prepassVertex\0"u8, "texturedPrepass\0"u8, TerrainPipeline.Prepass, step: step),
                 4 => CreatePipeline(cache, _modules[preset], preset, "terrainVertex\0"u8, "texturedFragment\0"u8, TerrainPipeline.Shading, farField: true, step: step),
-                var hex when _hexTiling => CreatePipeline(cache, _modules[preset], preset, "terrainVertex\0"u8, "texturedFragment\0"u8, TerrainPipeline.Shading, farField: hex == 6, step: step, hexTiled: true),
                 _ => default,
             };
         }
