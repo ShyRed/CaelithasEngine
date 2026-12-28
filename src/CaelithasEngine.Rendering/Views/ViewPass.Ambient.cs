@@ -22,6 +22,9 @@ internal sealed unsafe partial class ViewPass
     private bool _occlusionThisFrame;
     private readonly ContactShadows _contact = null!;
     private readonly Lights.LocalLights _lights = null!;
+
+    // Whether a View took a local light in the last Frame drawn: then a night is exposed for what it lights.
+    public bool HasLocalLight => _lights.Any;
     private ContactView[] _contactViews = [];
     private int _contactSteps;
 

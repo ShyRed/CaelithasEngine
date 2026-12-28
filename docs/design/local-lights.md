@@ -10,8 +10,9 @@ Status: being built (L1), brought forward from M7 · Torches, campfires and lamp
 | The grid | 16 × 9 tiles and 24 slices of a View, 0.5 to 200 m deep, each a little deeper than the last; past the end the last slice holds | Clustered forward ([ADR 0003](../adr/0003-vulkan-gpu-driven-renderer.md)) |
 | A cell | A bit for each light, two words: 64 lights a View | No lists to allocate or overflow. M7 adds words, up to 256 lights, and changes nothing else |
 | Filling it | One dispatch a View in the cull pass, a light's sphere against each cell's box | A cell may name a light that just misses it, and never misses one that reaches it |
-| More than 64 | The ones that light the camera's surroundings most (candela over distance squared) | A game may add any number |
+| More than 64 | The ones that light the camera's surroundings most (candela over distance squared); one that loses its place goes out at once | A game may add any number |
 | Units | Candela and metres, pre-exposed as the sun | One exposure for all light. A torch that lights a dark night shows nothing at noon |
+| Far away | A light whose reach ends 200 m off is left out; over the 40 m before that it fades | A campfire is seen from 260 m on a dark night, and would pop in |
 | Falloff | The square of the distance, faded to nothing at `Reach`; no stronger than at the source's own radius | The square alone never ends |
 | A look's part | `IShadingModel.local`, without a table or a screen derivative | It runs in a loop. Photoreal leaves out the DFG table; Anime keeps its step, at a fixed softness, and gives the far side none of the fire's colour |
 | Low | A path of its own (L5) | The forest walk leaves some 3 ms there |
@@ -27,8 +28,8 @@ Status: being built (L1), brought forward from M7 · Torches, campfires and lamp
 ## To come
 
 - **Firelight's colour at night:** night vision takes the colour out of anything this dim, by its brightness alone, so firelight turns grey-pink. The eye's rods hardly see red: its part should shrink for warm light. That touches nights without a fire too, so it is a look change of its own.
-- **Flicker (L2)** as a function of the light's Seed and the clock, so it holds no state. The engine holds its depth under 10%, for every game: more than three flashes a second of 10% or more, over a quarter of the central view, can cause seizures (WCAG 2.3.1), and a torch flickers faster than that. Reduced motion stills it.
-- **The flame (L2):** a small additive pass after the sky, the first piece of particles' P0 ([particles.md](particles.md)).
-- **Shadows (L3):** a cube for each of the nearest lights. A standing fire's is drawn once, and again where something near it moves; when it flickers, only the point the light is looked up from moves. A carried torch's is drawn each Frame, for 15 m around it.
+- **A bright patch keeps its orange:** a fire far off in a dark night lies many stops over middle grey, where the tone curve turns its ground white. Past a start, each further stop of local light will count less, with its hue kept.
+- **Shadows (L3):** a cube for each of the nearest lights, drawn once for a light that stands. The ground itself will cast none at first: a fire stands so low over it that it would shade itself, so a fire in a hollow lights the land past its edge.
+- **Flicker and the flame** come with the general effect system, whose fire is one starting Recipe. Flicker is a function of the light's Seed and the clock, so it holds no state. The engine holds its depth under 10%, for every game: more than three flashes a second of 10% or more, over a quarter of the central view, can cause seizures (WCAG 2.3.1), and a torch flickers faster than that. Reduced motion stills it.
 - **Mist (L4)** takes the same lights.
 - **M7:** lamps by the hundred, light from walls (probes), long and flat lights, decals, shadows of fixed lamps made in advance.

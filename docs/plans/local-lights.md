@@ -9,7 +9,7 @@ Brought forward from M7 (maintainer, 2026-12-28: "Yes to all three, build torch 
 | # | Slice | Days | Done when |
 | --- | --- | --- | --- |
 | L1 | The light grid and the light on everything drawn, in both Shading Presets; a torch and a fire as lights in a Scripted Run of the sample (`--light torch`, `--light fire:5`) | 4 | Every light that reaches a point is in its cell, for any View; without lights the picture is the same; the loop's cost with no light near and every lit pipeline's scratch memory are known on an AMD integrated GPU |
-| L2 | The flame, embers and flicker | 2 | A sheet beside the photographs; flicker under 10% for every game, still under reduced motion |
+| L2 | The flame, embers and flicker: moved to the general effect system, whose first Recipe fire is | – | Its plan says |
 | L3 | Shadows: the standing fire's, then the carried torch's. Before L2, and before M4's bending bodies (B4), which then draw into these maps too | 3 | A wall between fire and ground leaves the ground dark; a standing fire with nothing moving near it redraws nothing |
 | L4 | The mist takes the light | 0.5 | A glow around the fire at Ultra |
 | L5 | Low's own path, costs, sheet | 0.5 | High beside Low, Low within its budget |

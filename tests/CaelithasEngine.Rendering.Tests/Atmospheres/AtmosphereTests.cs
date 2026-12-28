@@ -957,7 +957,30 @@ public sealed unsafe class AtmosphereTests : IDisposable
         }
 
         Assert.Equal(dark, Shown(), 1e-9);
+
+        // A lamp on the other side of the planet, or one that is out, doesn't touch the exposure of the night here, though
+        // it is the darkest a night can be; the torch does.
+        renderer.AutoExposure = new AutoExposure { MinEv100 = -30, LightAdaptationSpeed = 1e6, DarkAdaptationSpeed = 1e6 };
+        var night = Metered();
+        var far = renderer.AddLight(new UniversePosition(zone, new double3(0, -12_000_000, 0)));
+        far.Candela = 1e6;
+        var off = renderer.AddLight(new UniversePosition(zone, new double3(1, 2, 0)));
+        off.Candela = 0;
+        Assert.Equal(night, Metered(), 0.02);
+        off.Candela = 10;
+        Assert.True(Metered() > night + 5, "The torch lights the ground and the exposure stayed as it was.");
+        Assert.Throws<ArgumentOutOfRangeException>(() => off.Color = new float3(1, float.NaN, 0));
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+
+        double Metered()
+        {
+            for (var i = 0; i < 12; i++)
+            {
+                host.Client.RunFrame();
+            }
+
+            return renderer.Exposure.Ev100;
+        }
 
         double Shown()
         {

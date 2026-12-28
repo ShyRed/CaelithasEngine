@@ -27,6 +27,7 @@ public sealed class LocalLight
     private double _candela = 1;
     private double _reach = 10;
     private double _sourceRadius = 0.05;
+    private float3 _color = new(1, 1, 1);
     private LightCone? _cone;
 
     internal LocalLight(UniversePosition position) => Position = position;
@@ -43,7 +44,16 @@ public sealed class LocalLight
     }
 
     /// <summary>Its colour, linear Rec. 709, multiplied with <see cref="Candela"/>; white by default. <see cref="ColorOf"/> gives a glowing body's.</summary>
-    public float3 Color { get; set; } = new(1, 1, 1);
+    /// <exception cref="ArgumentOutOfRangeException">A channel is negative or not finite.</exception>
+    public float3 Color
+    {
+        get => _color;
+        set
+        {
+            Checked(Math.Min(value.X, Math.Min(value.Y, value.Z)), value.X >= 0 && value.Y >= 0 && value.Z >= 0 && float.IsFinite(value.X + value.Y + value.Z), "Color", "zero or more in every channel");
+            _color = value;
+        }
+    }
 
     /// <summary>The distance its light ends at, in metres: 10 by default. A shorter reach costs less.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The value is not positive or not finite.</exception>

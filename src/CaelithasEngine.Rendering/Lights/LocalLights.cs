@@ -38,6 +38,12 @@ internal sealed unsafe class LocalLights : IDisposable
     private readonly double[] _weights = new double[LightGrid.MaxLights];
     private bool _disposed;
 
+    // Whether a View took a light in the Frame written last: one that is near enough, shines and isn't all behind it.
+    public bool Any { get; private set; }
+
+    // Over how many metres before the grid's end a light fades out, so that a fire in a dark night doesn't pop in.
+    private const double FarFade = 40;
+
     public LocalLights(GpuDevice gpu, CompiledShader shader, VkPipelineCache cache)
     {
         if (!shader.Succeeded)
@@ -136,6 +142,7 @@ internal sealed unsafe class LocalLights : IDisposable
         ref var push = ref _views[v];
         push = default;
         var lights = content.Lights;
+        Any &= v > 0;
         if (lights.Count == 0)
         {
             return default;
@@ -182,7 +189,7 @@ internal sealed unsafe class LocalLights : IDisposable
 
             _weights[at] = weight;
             var place = camera.ToView(new float3((float)offset.X, (float)offset.Y, (float)offset.Z));
-            var strength = (float)(light.Candela * exposure);
+            var strength = (float)(light.Candela * exposure * Math.Min((LightGrid.Far - (distance - light.Reach)) / FarFade, 1));
             var record = new LightRecord
             {
                 Place = new float4(place, (float)(1 / (light.Reach * light.Reach))),
@@ -200,6 +207,7 @@ internal sealed unsafe class LocalLights : IDisposable
             records[at] = record;
         }
 
+        Any |= count > 0;
         push = new Push { Projection = camera.Projection, First = (uint)(v * LightGrid.Cells), FirstLight = (uint)first, Count = (uint)count };
         return new float4(count, v * LightGrid.Cells, first, 0);
     }
