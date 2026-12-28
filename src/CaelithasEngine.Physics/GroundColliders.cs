@@ -7,7 +7,6 @@ using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Universe;
 using CaelithasEngine.Universe.Surfaces;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CaelithasEngine.Physics;
 
@@ -22,14 +21,14 @@ public sealed record GroundColliderOptions
 }
 
 /// <summary>The ground of an Orbital Body in a Physics Scene: a collision mesh for each Surface Chunk around its
-/// Characters, which comes and goes with them. From <see cref="PhysicsScene.AddGround(IExactGround, GenerationPool, GroundColliderOptions, ILogger)"/>.</summary>
+/// Characters, which comes and goes with them. From <see cref="PhysicsScene.AddGround(IExactGround, GenerationPool, GroundColliderOptions)"/>.</summary>
 /// <remarks>
 /// <para>
 /// It is made of exact ground only, at the one level that things stand on (<see cref="CubeSphere.ContactLevel"/>), on the
 /// Generation pool's threads. It asks nobody to make exact ground: whoever needs some does (<see cref="GroundAhead"/>).
 /// </para>
 /// <para>
-/// Where a chunk isn't there yet a Character is held (<see cref="Footing.Waiting"/>), so nobody falls through. Where it never
+/// Where a chunk isn't there yet a Character is held (<see cref="Footing.Waiting"/>), and nobody walks in, so nobody falls through. Where it never
 /// can be, <see cref="StateAt"/> says so.
 /// </para>
 /// <para>Owned by the scene's thread.</para>
@@ -53,7 +52,7 @@ public sealed partial class GroundColliders
     private readonly Work[] _works = new Work[MostWorks];
     private bool _isLacking;
 
-    internal GroundColliders(PhysicsScene scene, IExactGround ground, GenerationPool pool, GroundColliderOptions options, ILogger? logger)
+    internal GroundColliders(PhysicsScene scene, IExactGround ground, GenerationPool pool, GroundColliderOptions options, ILogger logger)
     {
         _level = Math.Max(CubeSphere.ContactLevel(ground.Radius), ground.CoarsestLevel);
         var side = Math.PI / 2 * ground.Radius / (1L << _level);
@@ -62,7 +61,7 @@ public sealed partial class GroundColliders
             throw new ArgumentOutOfRangeException(nameof(options), options.Reach, $"The reach is above 0 and at most five Surface Chunks, which is {5 * side:F0} m on this body.");
         }
 
-        (_scene, _ground, _reach, _logger) = (scene, ground, options.Reach, logger ?? NullLogger.Instance);
+        (_scene, _ground, _reach, _logger) = (scene, ground, options.Reach, logger);
         _lane = pool.AddLane(GenerationBand.Ground);
         for (var i = 0; i < _works.Length; i++)
         {
@@ -129,6 +128,9 @@ public sealed partial class GroundColliders
             }
         }
     }
+
+    /// <summary>Has the next <see cref="Update"/> look at everything again, as somebody left.</summary>
+    internal void LookAgain() => _isLacking = true;
 
     /// <summary>Puts every chunk's body where it is seen from the scene's new origin.</summary>
     internal void Replace(BodyInterface bodies)
@@ -207,6 +209,10 @@ public sealed partial class GroundColliders
         }
     }
 
+    // On the scale of the terrain's own requests in this band, which is the distance over a Node's reach: 0 to 1 for what is near and
+    // seen, more for the rest. So ground to stand on comes between the near ground to look at, and before all that is far.
+    private float Priority(double distance) => (float)-(distance / _reach);
+
     private void Want(NodeId node, double distance)
     {
         if (_chunks.ContainsKey(node) || _failed.Contains(node) || _ground.StateOf(node) == GroundState.Failed)
@@ -220,7 +226,7 @@ public sealed partial class GroundColliders
         {
             if (work.IsBusy && work.Node == node)
             {
-                _lane.SetPriority(work.Request, (float)-distance);
+                _lane.SetPriority(work.Request, Priority(distance));
                 return;
             }
 
@@ -230,43 +236,54 @@ public sealed partial class GroundColliders
         if (free is not null && _ground.StateOf(node) == GroundState.Exact)
         {
             free.Start(node, _ground);
-            free.Request = _lane.Enqueue(free, (float)-distance);
+            free.Request = _lane.Enqueue(free, Priority(distance));
         }
     }
 
     private void TakeIn(Work work)
     {
-        work.IsBusy = false;
-        if (work.Failure is { } failure)
-        {
-            // Off the hot path: a failure allocates its log entry and its place in the failed set.
-            _failed.Add(work.Node);
-            LogFailed(_logger, failure, work.Node);
-        }
-        else if (work.Shape is { } shape)
+        var failure = work.Failure;
+        if (work.Shape is { } shape)
         {
             using (shape)
             {
                 if (IsNear(work.Node, 1.5 * _reach))
                 {
-                    AddChunk(work, shape);
+                    failure = TryAddChunk(work, shape);
                 }
             }
         }
 
+        if (failure is not null)
+        {
+            // Off the hot path: a failure allocates its log entry and its place in the failed set.
+            _failed.Add(work.Node);
+            LogFailed(_logger, failure, work.Node);
+        }
+
         work.Clear();
+        work.IsBusy = false;
     }
 
-    private void AddChunk(Work work, Shape shape)
+    // A full scene ends like a mesh that can't be made: said once and not tried again.
+    private InvalidOperationException? TryAddChunk(Work work, Shape shape)
     {
-        var body = _scene.CreateStatic(shape, work.Centre, floatQuat.Identity, Layers.Ground);
-        _chunks.Add(work.Node, new Chunk(body, work.Centre, work.Surface!, work.HasLiquid));
+        try
+        {
+            var body = _scene.CreateStatic(shape, work.Centre, floatQuat.Identity, Layers.Ground);
+            _chunks.Add(work.Node, new Chunk(body, work.Centre, work.Surface!, work.HasLiquid));
+            return null;
+        }
+        catch (InvalidOperationException exception)
+        {
+            return exception;
+        }
     }
 
-    [LoggerMessage(1, LogLevel.Error, "The ground of {Node} can't be collided with: making its mesh failed. Characters are held there")]
+    [LoggerMessage(1, LogLevel.Error, "The ground of {Node} can't be collided with: it has no mesh. Characters are held there")]
     private static partial void LogFailed(ILogger logger, Exception exception, NodeId node);
 
-    private sealed record Chunk(uint Body, double3 Centre, ISurface Surface, bool HasLiquid);
+    private readonly record struct Chunk(uint Body, double3 Centre, ISurface Surface, bool HasLiquid);
 
     /// <summary>One Surface Chunk and its mesh being made, with their buffers.</summary>
     private sealed class Work : IStreamingWork
@@ -319,9 +336,11 @@ public sealed partial class GroundColliders
 
                 _chunk ??= new SurfaceChunk();
                 surface.Build(Node, _chunk);
+                HasLiquid = surface.LiquidBounds(Node).Max > surface.Bounds(Node).Min;
+
+                // Last, so that nothing after it can throw and leave it behind.
                 Shape = _mesh.Build(_chunk, out var centre);
                 (Centre, Surface) = (centre, surface);
-                HasLiquid = surface.LiquidBounds(Node).Max > surface.Bounds(Node).Min;
             }
             catch (Exception exception)
             {

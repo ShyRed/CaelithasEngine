@@ -47,18 +47,21 @@ internal sealed class TestGround(double radius, Func<double3, double> height, Li
 /// <summary>A body's ground that is made when a test says so.</summary>
 internal sealed class LateGround(ISurface surface) : IExactGround
 {
-    /// <summary>What <see cref="StateOf"/> answers for every Node.</summary>
+    /// <summary>What <see cref="StateOf"/> answers for every Node but <see cref="Made"/>.</summary>
     public GroundState State { get; set; }
+
+    /// <summary>A Node that is there from the start.</summary>
+    public NodeId? Made { get; init; }
 
     public double Radius => surface.Radius;
 
     public int CoarsestLevel => 0;
 
-    public GroundState StateOf(NodeId node) => State;
+    public GroundState StateOf(NodeId node) => node == Made ? GroundState.Exact : State;
 
     public bool TryGround(NodeId node, [NotNullWhen(true)] out ISurface? ground)
     {
-        ground = State == GroundState.Exact ? surface : null;
+        ground = StateOf(node) == GroundState.Exact ? surface : null;
         return ground is not null;
     }
 }

@@ -29,18 +29,21 @@ No Feature makes a scene, and `UseGameDefaults()` has none, so a game without bo
 ## How it works, and why
 
 - **`PhysicsScene`** has one owner thread and steps at 60 Hz: `Advance(elapsed)` each Frame on a client, with `ViewPosition` between the last two steps, or `Step()` on an Authority. It recentres itself after 1 km, or follows its Zone by `Shift`. Jolt's own step isn't called, as nothing dynamic exists yet, so its job system isn't either.
-- **`GroundColliders`** keeps a mesh for each Surface Chunk within 64 m of a Character and lets go of it at 96 m. Workers of the Generation pool make samples and mesh in the Ground band; the owner adds the body. It never asks for exact ground: whoever goes somewhere does (`GroundAhead`).
-- **Ground that isn't there holds a Character** where it is (`Footing.Waiting`), with its speed, and nobody walks into it. A floor sampled from the Surface was the other way: it would let people into trunks that aren't there yet.
+- **`GroundColliders`** keeps a mesh for each Surface Chunk within 64 m of a Character and lets go of it at 96 m, or when the last Character leaves. Workers of the Generation pool make samples and mesh in the Ground band; the owner adds the body. Requests rank by distance over the reach, 0 to 1, the scale of the terrain's own in that band. It never asks for exact ground: whoever goes somewhere does (`GroundAhead`). A chunk that can't be made or doesn't fit counts as failed, is logged once and not tried again.
+- **Ground that isn't there holds a Character** where it is (`Footing.Waiting`), with its speed. Nobody walks into it either: they stop at its edge, and still fall and leap there. A floor sampled from the Surface was the other way: it would let people into trunks that aren't there yet.
 - **`AddStatic`** takes the `PhysicsDescription` a Generator returned. The same description at the same scale is one Jolt shape.
 - **A Character walks along the ground's own slope,** so uphill and downhill are as fast as level ground and nobody leaves the ground at a hilltop. It presses against the ground along the ground's normal, not along the pull, or it would creep downhill. Slower uphill is the game's: a shorter `Move`.
-- **Above its limit it slides,** with friction. Wedged between two such slopes for half a second it counts as standing, or it could never leave.
-- **In water** it wades slower from the ankles on, and from 0.72 of its height it floats and goes with the flow.
+- **Above its limit it slides,** with friction. What is steeper than about 80° is a wall: beside one it falls and steers as in the open. Jolt calls both steep ground, and its ground normal is a mean over all contacts, so footing and normal come from the contacts themselves.
+- **Held for half a second** between steep sides it counts as standing, or it could never leave. Held is who touches something and comes down less than half as far as it should; being slow isn't enough, or a leap on a small moon could be repeated at its top.
+- **Every end of a fall or a slide is a landing** with a speed of its own: onto a steep face, then onto the flat below it. A wall isn't one.
+- **In water** it wades slower from the ankles on, and from 0.72 of its height it floats and goes with the flow, until the water is an eighth shallower.
+- **One scene is one Zone.** Characters kilometres apart have no origin that serves them all, so each group needs a scene. Beyond 4 km from the origin the scene warns once.
 - **Not yet:** Characters that stop each other, pushing, moving floors, getting out of water over a bank higher than its step, queries, another size while in a scene.
 - **Settings may change at any time,** except the size.
 
 ## Tests
 
-`CharacterTests` and `PhysicsAllocationTests`, headless: walks over hills and borders, one right round a body of 300 m radius over both poles, that check every step's length and height; things and layers; slopes; jumps at home and on the Moon; water; ground that is missing or fails. NativeAOT: [`physics-walk.cs`](../../.github/native-aot/physics-walk.cs) in the nightly.
+`CharacterTests` and `PhysicsAllocationTests`, headless: walks over hills and borders, one right round a body of 300 m radius over both poles, that check every step's length and height; things and layers; slopes; leaps at home, on the Moon and on two small moons; falls onto steep ground and against a wall; water and the way out of it; ground that is missing, ends ahead, fails or doesn't fit. NativeAOT: [`physics-walk.cs`](../../.github/native-aot/physics-walk.cs) in the nightly.
 
 ## Next
 

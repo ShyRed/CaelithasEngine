@@ -41,6 +41,15 @@ public sealed class Character
 
     private const float EarthPull = 9.80665f;
 
+    // The least a face must point up to slide on it, about 80° from the level: what is steeper is a wall, and beside one it falls.
+    private const float WallRise = 0.17f;
+
+    // What a slide over uneven ground knocks into it all the time, in m/s, is no landing.
+    private const float Bump = 0.1f;
+
+    // It floats until the water is this much shallower than where it began to.
+    private const double StaysAfloat = 0.88;
+
     private readonly PhysicsScene _scene;
     private readonly CharacterVirtual _body;
     private DefaultObjectLayerFilter _filter;
@@ -88,8 +97,10 @@ public sealed class Character
 
             if (value.CollidesWith != _settings.CollidesWith)
             {
+                // It may be one combination of layers too many: then the old one stays.
+                var filter = FilterOf(value);
                 _filter.Dispose();
-                _filter = FilterOf(value);
+                _filter = filter;
             }
 
             _body.SetMaxSlopeAngle(value.MaxSlope);
@@ -138,6 +149,8 @@ public sealed class Character
 
     /// <summary>How fast it hit the ground, against the ground itself, in m/s, if it landed in the last
     /// <see cref="PhysicsScene.Advance"/> or <see cref="PhysicsScene.Step"/>; else 0.</summary>
+    /// <remarks>Whatever ends a fall or a slide counts, each for itself: a fall onto a steep face, and then the flat below it. A
+    /// wall it runs into doesn't.</remarks>
     public double LandingSpeed { get; internal set; }
 
     // In the scene's frame.
@@ -174,6 +187,8 @@ public sealed class Character
     internal void Step()
     {
         _before = Place;
+        var wantsUp = _jump > 0;
+        _jump = Math.Max(_jump - 1, 0);
         var liquid = LiquidSample.None;
         if (_scene.Ground is { } ground)
         {
@@ -193,18 +208,17 @@ public sealed class Character
         _body.SetRotation(Axes.TurnTo(_up));
 
         var floats = _settings.DepthToFloat;
-        _isFloating = LiquidDepth > floats || (_isFloating && LiquidDepth > floats - 0.15);
+        _isFloating = LiquidDepth > (_isFloating ? StaysAfloat * floats : floats);
         var way = _isFloating ? Way.Float
             : _wedged >= WedgedSteps || Footing == Footing.Ground ? Way.Walk
             : Footing == Footing.Steep ? Way.Slide
             : Way.Fall;
-        if (way == Way.Walk && _jump > 0 && _settings.JumpHeight > 0)
+        if (way == Way.Walk && wantsUp && _settings.JumpHeight > 0)
         {
             _velocity = Axes.Across(_velocity, _up) + (_up * MathF.Sqrt(2 * EarthPull * _settings.JumpHeight));
             (way, _jump) = (Way.Fall, 0);
         }
 
-        _jump = Math.Max(_jump - 1, 0);
         var asked = way switch
         {
             Way.Walk => Walk(),
@@ -292,9 +306,30 @@ public sealed class Character
 
     private void Move(float3 asked, Way way)
     {
-        var start = _body.GetPosition();
-        var down = _up * -(_settings.StepHeight + 0.1f);
         var holdsOn = way is Way.Walk or Way.Slide;
+        var start = _body.GetPosition();
+        var place = Push(asked, holdsOn);
+        if (_scene.Ground is { } ground && !ground.Carries(place))
+        {
+            // Not into where the ground isn't made: it stops at the edge, and falls or rises there by itself.
+            _body.SetPosition(start);
+            _velocity = holdsOn ? default : _up * float3.Dot(_velocity, _up);
+            place = Push(holdsOn ? _up * -Press : _up * float3.Dot(asked, _up), holdsOn);
+            if (!ground.Carries(place))
+            {
+                _body.SetPosition(start);
+                (_velocity, place) = (default, Place);
+            }
+        }
+
+        Place = place;
+        Settle((_body.GetPosition() - start) / StepSeconds, way);
+    }
+
+    // One step of Jolt's, at a velocity. Where it ends, in the scene's frame.
+    private double3 Push(float3 velocity, bool holdsOn)
+    {
+        var down = _up * -(_settings.StepHeight + 0.1f);
         var steps = new CharacterVirtual.ExtendedUpdateSettings
         {
             StickToFloorStepDown = holdsOn ? down : default,
@@ -303,7 +338,7 @@ public sealed class Character
             WalkStairsStepForwardTest = 0.15f,
             WalkStairsCosAngleForwardContact = MathF.Cos(75 * MathF.PI / 180),
         };
-        _body.SetLinearVelocity(asked);
+        _body.SetLinearVelocity(velocity);
         _scene.Move(_body, _filter, StepSeconds, in steps);
         if (holdsOn && !_body.IsSupported())
         {
@@ -311,68 +346,99 @@ public sealed class Character
             _scene.Stick(_body, _filter, down);
         }
 
-        var end = _body.GetPosition();
-        var place = _scene.Origin.Offset + Axes.ToDouble(end);
-        if (_scene.Ground is { } ground && !ground.Carries(place))
+        return _scene.Origin.Offset + Axes.ToDouble(_body.GetPosition());
+    }
+
+    // What holds it up, from what it touches. Jolt's own answer calls a wall steep ground, and its normal is a mean over everything,
+    // so that whoever leans on a rock would seem to stand on a slope.
+    private Footing FindFooting(out float3 normal)
+    {
+        normal = _up;
+        var state = _body.GetGroundState();
+        if (state is not (CharacterBase.GroundState.OnGround or CharacterBase.GroundState.OnSteepGround))
         {
-            // Not into where the ground isn't made: it stays at the edge.
-            _body.SetPosition(start);
-            _velocity = _up * float3.Dot(_velocity, _up);
-            return;
+            return Footing.Air;
         }
 
-        Place = place;
-        Settle((end - start) / StepSeconds, way);
+        var limit = MathF.Cos(_settings.MaxSlope);
+        var (level, steep, rise) = (default(float3), default(float3), WallRise);
+        foreach (ref readonly var contact in _body.GetActiveContacts())
+        {
+            if (!contact.HadCollision || contact.WasDiscarded)
+            {
+                continue;
+            }
+
+            var up = float3.Dot(contact.SurfaceNormal, _up);
+            if (up >= limit)
+            {
+                level += contact.SurfaceNormal;
+            }
+            else if (up >= rise)
+            {
+                (steep, rise) = (contact.SurfaceNormal, up);
+            }
+        }
+
+        if (level != default)
+        {
+            normal = float3.Normalize(level);
+            return Footing.Ground;
+        }
+
+        if (state == CharacterBase.GroundState.OnGround)
+        {
+            // Nothing level, but Jolt has tried and it can't slide down: it is held between steep sides.
+            return Footing.Ground;
+        }
+
+        normal = steep != default ? steep : _up;
+        return steep != default ? Footing.Steep : Footing.Air;
     }
 
     // What it stands on now, and how fast it really is after what it met.
     private void Settle(float3 moved, Way way)
     {
-        var state = _body.GetGroundState();
-        var footing = state switch
+        var footing = FindFooting(out var normal);
+        if (footing != Footing.Air && way is Way.Fall or Way.Slide)
         {
-            CharacterBase.GroundState.OnGround => Footing.Ground,
-            CharacterBase.GroundState.OnSteepGround => Footing.Steep,
-            _ => Footing.Air,
-        };
-        var normal = footing == Footing.Air ? _up : _body.GetGroundNormal();
-        GroundNormal = Axes.ToDouble(normal);
-
-        // Whoever leaps is on the ground for one more step: that is no landing.
-        var into = -float3.Dot(_velocity, normal);
-        if (way == Way.Fall && footing != Footing.Air)
-        {
-            if (into > 0)
+            var into = -float3.Dot(_velocity, normal);
+            if (into > (way == Way.Fall ? 0 : Bump))
             {
                 LandingSpeed = Math.Max(LandingSpeed, into);
                 _velocity += normal * into;
             }
-            else
+            else if (way == Way.Fall)
             {
-                footing = Footing.Air;
+                // Whoever leaps touches the ground for one more step.
+                (footing, normal) = (Footing.Air, _up);
             }
         }
 
-        // Stopped by something: it doesn't keep the speed it didn't get.
+        // Held is who should have come down and hardly did, by something they touch. The top of a leap isn't that, however slow.
         var rising = float3.Dot(_velocity, _up);
+        var movedUp = float3.Dot(moved, _up);
+        var isHeld = footing != Footing.Ground && way != Way.Float && rising <= 0 && movedUp >= 0.5f * rising
+            && _body.GetGroundState() != CharacterBase.GroundState.InAir;
+        _wedged = isHeld ? _wedged + 1 : 0;
+
+        // Stopped by something: it doesn't keep the speed it didn't get.
         var level = Axes.Across(_velocity, _up);
         var movedLevel = Axes.Across(moved, _up);
-        var movedUp = float3.Dot(moved, _up);
         var isStopped = movedLevel.LengthSquared() < level.LengthSquared() * 0.998f;
         level = isStopped ? movedLevel : level;
-        if (footing != Footing.Air)
-        {
-            // Whoever leans on something steep has a normal between it and the level, and so meant to go up as well. No more
-            // than they meant: a step taken at once would be many metres a second.
-            rising = isStopped ? Math.Clamp(movedUp, -Math.Abs(rising), Math.Abs(rising)) : rising;
-        }
-        else
+        if (footing == Footing.Air)
         {
             rising = rising > 0 ? Math.Min(rising, Math.Max(movedUp, 0)) : Math.Max(rising, movedUp - 0.5f);
         }
+        else if (isStopped)
+        {
+            // No more than it meant: a step taken at once would be many metres a second.
+            rising = Math.Clamp(movedUp, -Math.Abs(rising), Math.Abs(rising));
+        }
 
         _velocity = level + (_up * rising);
-        _wedged = footing != Footing.Ground && way != Way.Float && moved.LengthSquared() < 0.05f * 0.05f ? _wedged + 1 : 0;
+        GroundNormal = Axes.ToDouble(normal);
         Footing = _isFloating ? Footing.Liquid : footing;
     }
 

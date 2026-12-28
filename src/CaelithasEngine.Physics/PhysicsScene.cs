@@ -6,6 +6,7 @@ using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Universe;
 using CaelithasEngine.Universe.Surfaces;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Shape = Brutal.JoltApi.Shape;
 
 namespace CaelithasEngine.Physics;
@@ -30,7 +31,7 @@ public sealed record PhysicsSceneOptions
 /// <remarks>
 /// <para>
 /// Optional like every part of it: nothing makes a scene unless a game does, and what isn't added costs nothing. It takes
-/// ground (<see cref="AddGround(IExactGround, GenerationPool, GroundColliderOptions, ILogger)"/>), fixed things (<see cref="AddStatic"/>) and
+/// ground (<see cref="AddGround(IExactGround, GenerationPool, GroundColliderOptions)"/>), fixed things (<see cref="AddStatic"/>) and
 /// Characters (<see cref="AddCharacter"/>).
 /// </para>
 /// <para>
@@ -40,6 +41,11 @@ public sealed record PhysicsSceneOptions
 /// <para>
 /// It steps at a fixed <see cref="StepsPerSecond"/>, so what happens doesn't depend on the Frame rate. A game that draws
 /// calls <see cref="Advance"/> each Frame, and an Authority <see cref="Step"/> as often as fits its Tick.
+/// </para>
+/// <para>
+/// A scene is one Zone: its Characters are within some kilometres of each other. Farther from the origin than
+/// <see cref="FarFromOrigin"/> single precision makes steps coarse, and no origin serves two groups that far apart. Give each a scene
+/// of its own, as a Zone splits. The scene warns once.
 /// </para>
 /// <para>One thread owns a scene and everything in it. A step allocates nothing.</para>
 /// </remarks>
@@ -56,13 +62,17 @@ public sealed record PhysicsSceneOptions
 /// Show(player.ViewPosition);
 /// </code>
 /// </example>
-public sealed class PhysicsScene : IDisposable
+public sealed partial class PhysicsScene : IDisposable
 {
     /// <summary>The fixed rate of steps.</summary>
     public const int StepsPerSecond = 60;
 
+    /// <summary>How far from the origin, in metres, steps are still fine enough: a Zone splits before.</summary>
+    public const double FarFromOrigin = 4_000;
+
     private readonly PhysicsSceneOptions _options;
-    private readonly ObjectLayers _layers = CreateLayers();
+    private readonly ILogger _logger;
+    private readonly ObjectLayers _layers;
     private readonly PhysicsSystem _system;
     private readonly BodyInterface _bodies;
     private readonly TempAllocatorImplWithMallocFallback _temp;
@@ -75,17 +85,20 @@ public sealed class PhysicsScene : IDisposable
 
     // In ticks of TimeSpan times steps a second, so that no rate drifts.
     private long _accumulated;
+    private ulong _placed;
     private bool _isUnsorted;
+    private bool _hasWarned;
     private bool _isDisposed;
 
     /// <summary>Makes an empty scene.</summary>
     /// <param name="origin">Where its origin is: near whoever will be in it, such as the Zone's.</param>
     /// <param name="gravity">What pulls.</param>
     /// <param name="options">How it runs; the defaults when null.</param>
+    /// <param name="logger">Hears of ground that can't be made and of Characters too far apart; nobody when null.</param>
     /// <exception cref="ArgumentException">The origin is in a Galaxy or the Universe root, where a scene has no
     /// place.</exception>
     /// <exception cref="ArgumentOutOfRangeException">An option is outside what makes sense.</exception>
-    public PhysicsScene(UniversePosition origin, Gravity gravity, PhysicsSceneOptions? options = null)
+    public PhysicsScene(UniversePosition origin, Gravity gravity, PhysicsSceneOptions? options = null, ILogger? logger = null)
     {
         _options = options ?? new PhysicsSceneOptions();
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(_options.MaxBodies, nameof(options));
@@ -100,7 +113,9 @@ public sealed class PhysicsScene : IDisposable
             throw new ArgumentException($"{origin} is in a Sector. Give a position in a body's frame, a Star System or a Zone.", nameof(origin));
         }
 
-        (Origin, Gravity) = (origin, gravity);
+        (Origin, Gravity, _logger) = (origin, gravity, logger ?? NullLogger.Instance);
+        JoltLibrary.EnsureStarted();
+        _layers = new ObjectLayers();
         _system = PhysicsSystem.Create();
         _layers.Init(_system, _options.MaxBodies);
         _bodies = _system.GetBodyInterfaceNoLock();
@@ -135,9 +150,8 @@ public sealed class PhysicsScene : IDisposable
     /// <param name="ground">The body's exact ground.</param>
     /// <param name="pool">Builds the meshes: <c>game.Generation</c>.</param>
     /// <param name="options">How far around a Character there is ground; the defaults when null.</param>
-    /// <param name="logger">Hears of ground that can't be made; nobody when null.</param>
     /// <exception cref="InvalidOperationException">It has ground already. Make a scene for each body.</exception>
-    public GroundColliders AddGround(IExactGround ground, GenerationPool pool, GroundColliderOptions? options = null, ILogger? logger = null)
+    public GroundColliders AddGround(IExactGround ground, GenerationPool pool, GroundColliderOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(ground);
         ArgumentNullException.ThrowIfNull(pool);
@@ -147,17 +161,16 @@ public sealed class PhysicsScene : IDisposable
             throw new InvalidOperationException("This Physics Scene has ground already. Make a scene for each Orbital Body.");
         }
 
-        return Ground = new GroundColliders(this, ground, pool, options ?? new GroundColliderOptions(), logger);
+        return Ground = new GroundColliders(this, ground, pool, options ?? new GroundColliderOptions(), _logger);
     }
 
-    /// <summary><inheritdoc cref="AddGround(IExactGround, GenerationPool, GroundColliderOptions, ILogger)" path="/summary"/></summary>
+    /// <summary><inheritdoc cref="AddGround(IExactGround, GenerationPool, GroundColliderOptions)" path="/summary"/></summary>
     /// <param name="surface">A Surface that is final everywhere, such as a terrain Generator's.</param>
     /// <param name="pool">Builds the meshes: <c>game.Generation</c>.</param>
     /// <param name="options">How far around a Character there is ground; the defaults when null.</param>
-    /// <param name="logger">Hears of ground that can't be made; nobody when null.</param>
     /// <exception cref="ArgumentException">The Surface is only for looking at. Give the body's exact ground.</exception>
     /// <exception cref="InvalidOperationException">It has ground already. Make a scene for each body.</exception>
-    public GroundColliders AddGround(ISurface surface, GenerationPool pool, GroundColliderOptions? options = null, ILogger? logger = null)
+    public GroundColliders AddGround(ISurface surface, GenerationPool pool, GroundColliderOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(surface);
         if (surface.IsForLookingOnly)
@@ -165,7 +178,7 @@ public sealed class PhysicsScene : IDisposable
             throw new ArgumentException("This Surface is only for looking at, as finer ground takes its place later. Give the body's IExactGround.", nameof(surface));
         }
 
-        return AddGround(new WholeGround(surface), pool, options, logger);
+        return AddGround(new WholeGround(surface), pool, options);
     }
 
     /// <summary>Puts something fixed in the scene, with the colliders its Generator gave it.</summary>
@@ -201,10 +214,18 @@ public sealed class PhysicsScene : IDisposable
         }
 
         var turn = rotation is { } q ? new floatQuat((float)q.X, (float)q.Y, (float)q.Z, (float)q.W) : floatQuat.Identity;
-        shared.Users++;
-        var body = new StaticBody(CreateStatic(shared.Shape, place, turn, layers ?? Layers.Solid));
-        _statics.Add(body, new Placed(place, key));
-        return body;
+        try
+        {
+            var body = CreateStatic(shared.Shape, place, turn, layers ?? Layers.Solid);
+            var handle = new StaticBody(++_placed);
+            _statics.Add(handle, new Placed(body, place, key));
+            shared.Users++;
+            return handle;
+        }
+        finally
+        {
+            Forget(key, shared);
+        }
     }
 
     /// <summary>Takes something fixed out again.</summary>
@@ -212,19 +233,15 @@ public sealed class PhysicsScene : IDisposable
     public bool Remove(StaticBody body)
     {
         ObjectDisposedException.ThrowIf(_isDisposed, this);
-        if (body.IsNone || !_statics.Remove(body, out var placed))
+        if (!_statics.Remove(body, out var placed))
         {
             return false;
         }
 
-        DestroyBody(body.Id);
+        DestroyBody(placed.Body);
         var shared = _shapes[placed.Shape];
-        if (--shared.Users == 0)
-        {
-            shared.Shape.Dispose();
-            _shapes.Remove(placed.Shape);
-        }
-
+        shared.Users--;
+        Forget(placed.Shape, shared);
         return true;
     }
 
@@ -251,6 +268,7 @@ public sealed class PhysicsScene : IDisposable
         }
 
         character.Dispose();
+        Ground?.LookAgain();
         return true;
     }
 
@@ -295,9 +313,9 @@ public sealed class PhysicsScene : IDisposable
         ObjectDisposedException.ThrowIf(_isDisposed, this);
         Origin = Origin with { Offset = Origin.Offset + by };
         Ground?.Replace(_bodies);
-        foreach (var (body, placed) in _statics)
+        foreach (var placed in _statics.Values)
         {
-            _bodies.SetPosition(body.Id, ToLocal(placed.Position), Activation.DontActivate);
+            _bodies.SetPosition(placed.Body, ToLocal(placed.Position), Activation.DontActivate);
         }
 
         foreach (var character in _characters)
@@ -375,17 +393,21 @@ public sealed class PhysicsScene : IDisposable
     internal void Refresh(CharacterVirtual character, DefaultObjectLayerFilter filter) =>
         character.RefreshContacts(_anyTree, filter, _anyBody, _anyShape, _temp);
 
-    // The library first: the fields after it make Jolt's objects.
-    private static ObjectLayers CreateLayers()
+    // Lets a shape go that nobody uses.
+    private void Forget((PhysicsDescription Description, float Scale) key, SharedShape shared)
     {
-        JoltLibrary.EnsureStarted();
-        return new ObjectLayers();
+        if (shared.Users == 0)
+        {
+            shared.Shape.Dispose();
+            _shapes.Remove(key);
+        }
     }
 
     private void Begin()
     {
         ObjectDisposedException.ThrowIf(_isDisposed, this);
         Recentre();
+        WarnOfFar();
         Ground?.Update();
         if (_isUnsorted)
         {
@@ -420,6 +442,22 @@ public sealed class PhysicsScene : IDisposable
         }
     }
 
+    private void WarnOfFar()
+    {
+        foreach (var character in _characters)
+        {
+            var distance = double3.Distance(character.Place, Origin.Offset);
+            if (!_hasWarned && distance > FarFromOrigin)
+            {
+                _hasWarned = true;
+                LogFar(_logger, distance / 1_000);
+            }
+        }
+    }
+
+    [LoggerMessage(1, LogLevel.Warning, "A Character is {Kilometres:F1} km from its Physics Scene's origin, where steps get coarse. Characters that far apart need a scene each, as Zones split")]
+    private static partial void LogFar(ILogger logger, double kilometres);
+
     private void StepOnce()
     {
         foreach (var character in _characters)
@@ -428,7 +466,7 @@ public sealed class PhysicsScene : IDisposable
         }
     }
 
-    private readonly record struct Placed(double3 Position, (PhysicsDescription Description, float Scale) Shape);
+    private readonly record struct Placed(uint Body, double3 Position, (PhysicsDescription Description, float Scale) Shape);
 
     private sealed class SharedShape(Shape shape)
     {

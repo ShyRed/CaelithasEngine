@@ -106,10 +106,13 @@ public sealed class CharacterTests : IDisposable
         Assert.True(slides ? moved.X > 1 && moved.Y < -1 : moved.Length() < 0.01, $"Moved {moved}.");
     }
 
-    // The same leap at home and on the Moon. It comes down as fast as it went up.
+    // The same leap at home, on the Moon and on two small moons, where its top is slow. It comes down as fast as it went up, and can't
+    // leap again in the air.
     [Theory]
     [InlineData(9.80665, 0.4)]
     [InlineData(1.62, 2.42)]
+    [InlineData(0.11, 35.7)]
+    [InlineData(0.05, 78.5)]
     public void Jump_ReachesItsHeight_AndSaysHowHardItLands(double pull, double height)
     {
         using var scene = Hall(Gravity.Uniform(new double3(0, -pull, 0)));
@@ -122,17 +125,65 @@ public sealed class CharacterTests : IDisposable
         Assert.Equal(0, scene.Advance(TimeSpan.FromMilliseconds(5)));
         walker.Input = default;
         var (top, landing) = (0.0, 0.0);
-        for (var i = 0; i < 600 && landing == 0; i++)
+        for (var i = 0; i < 8_000 && landing == 0; i++)
         {
+            walker.Input = new CharacterInput { Jump = walker.Position.Offset.Y - floor > 0.9 * height };
             scene.Step();
             top = Math.Max(top, walker.Position.Offset.Y - floor);
             landing = walker.LandingSpeed;
         }
 
-        Assert.Equal(height, top, 0.03);
+        Assert.Equal(height, top, 0.03 + (0.01 * height));
         Assert.Equal(2.8, landing, 0.2);
         scene.Step();
         Assert.Equal((0.0, Footing.Ground), (walker.LandingSpeed, walker.Footing));
+    }
+
+    // Onto a face of 65 degrees, down it, and onto the flat below: two landings, and none of the slide itself. Then it walks at once.
+    [Fact]
+    public void Fall_OntoASteepFaceAndTheFlatBelow_SaysHowHardEachWas()
+    {
+        using var scene = Hall();
+        var tilt = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, (float)(-65 * Degree));
+        scene.AddStatic(new PhysicsDescription(0, default, boxes: [new BoxCollider(Vector3.Transform(new Vector3(-20, -1, 0), tilt), tilt, new Vector3(20, 1, 5))]), At(default));
+        var middle = Vector3.Transform(new Vector3(-20, 0, 0), tilt);
+        var walker = scene.AddCharacter(At(new double3(middle.X, middle.Y + 3, 0)));
+        var landings = new List<double>();
+        for (var i = 0; i < 600 && walker.Footing != Footing.Ground; i++)
+        {
+            scene.Step();
+            if (walker.LandingSpeed > 0)
+            {
+                landings.Add(walker.LandingSpeed);
+            }
+        }
+
+        Assert.Equal(2, landings.Count);
+        Assert.Equal(3.2, landings[0], 0.6);
+        Assert.Equal(16.6, landings[1], 1.5);
+        Assert.Equal(0, walker.Velocity.Y, 0.05);
+    }
+
+    // A wall touched in the air is no ground: it neither holds nor counts as a landing, and one can turn back from it.
+    [Fact]
+    public void Leap_AgainstAWall_IsNoLanding_AndLeavesItAgain()
+    {
+        using var scene = Hall();
+        scene.AddStatic(new PhysicsDescription(0, default, boxes: [new BoxCollider(new Vector3(2, 5, 0), Quaternion.Identity, new Vector3(1, 5, 5))]), At(default));
+        var walker = scene.AddCharacter(At(default), new CharacterSettings { JumpHeight = 3, AirControl = 1 });
+        Run(scene, 0.5);
+        walker.Input = new CharacterInput { Move = new double3(1, 0, 0), Run = true, Jump = true };
+        Run(scene, 0.5);
+        var atWall = walker.Position.Offset;
+        walker.Input = new CharacterInput { Move = new double3(-1, 0, 0) };
+        for (var i = 0; i < 30; i++)
+        {
+            Assert.Equal((Footing.Air, 0.0), (walker.Footing, walker.LandingSpeed));
+            scene.Step();
+        }
+
+        Assert.Equal(0.7, atWall.X, 0.05);
+        Assert.True(walker.Position.Offset.X < 0.4, $"Still at {walker.Position.Offset.X:F2} m.");
     }
 
     // Up to the hips it wades at half its pace. In deep water it hangs in the water by the chest and goes with the river.
@@ -157,6 +208,79 @@ public sealed class CharacterTests : IDisposable
         Assert.Equal(pace, walker.Velocity.Length(), 0.05);
     }
 
+    // Out of the water onto the beach. The smallest one's water is as shallow as a hand.
+    [Theory]
+    [InlineData(1.8, 0.3)]
+    [InlineData(0.15, 0.05)]
+    public void Swim_ToTheShore_EndsOnDryGround(double height, double radius)
+    {
+        const double Radius = 6_371_000;
+        const double Beach = 0.2;
+        var body = new TestGround(Radius, d => d.X * Radius * Beach, new LiquidSample(LiquidKind.Water, 0));
+        var start = double3.Normalize(new double3(-10 * height, Radius, 0));
+        using var scene = new PhysicsScene(At(start * Radius), Gravity.OnSurface(Radius, 9.81));
+        var ground = scene.AddGround(body, _pool);
+        var swimmer = scene.AddCharacter(At(start * (Radius - (1.5 * height))), new CharacterSettings { Height = (float)height, Radius = (float)radius, StepHeight = (float)height / 4 });
+        Await(scene, ground);
+        Run(scene, 1);
+        Assert.Equal(Footing.Liquid, swimmer.Footing);
+
+        swimmer.Input = new CharacterInput { Move = new double3(1, 0, 0) };
+        Run(scene, 25);
+        Assert.Equal((Footing.Ground, 0.0), (swimmer.Footing, swimmer.LiquidDepth));
+    }
+
+    // The Node it is in is there and the next one isn't: it stops at the edge, and leaps there as it does anywhere.
+    [Fact]
+    public void GroundThatIsMissingAhead_StopsACharacterAtItsEdge()
+    {
+        const double Radius = 6_371_000;
+        var node = CubeSphere.NodeAt(double3.Normalize(new double3(0.3, 1, 0.2)), CubeSphere.ContactLevel(Radius));
+        var start = CubeSphere.LatticeDirection(node, 62, 32, 64);
+        var edge = CubeSphere.LatticeDirection(node, 64, 32, 64);
+        using var scene = new PhysicsScene(At(start * Radius), Gravity.OnSurface(Radius, 9.81));
+        var ground = scene.AddGround(new LateGround(new TestGround(Radius, _ => 0)) { Made = node }, _pool);
+        var walker = scene.AddCharacter(At(start * Radius));
+        Eventually.Until(
+            () =>
+            {
+                scene.Advance(TimeSpan.Zero);
+                return ground.Count == 1;
+            },
+            "the ground below the Character");
+        walker.Input = new CharacterInput { Move = double3.Normalize(edge - start) };
+        Run(scene, 4);
+        Assert.Equal((0, Footing.Ground), ((int)(double3.Distance(walker.Position.Offset, edge * Radius) / 0.2), walker.Footing));
+
+        walker.Input = walker.Input with { Jump = true };
+        walker.Input = walker.Input with { Jump = false };
+        var (top, landing) = (0.0, 0.0);
+        for (var i = 0; i < 120; i++)
+        {
+            scene.Step();
+            top = Math.Max(top, walker.Position.Offset.Length() - Radius);
+            landing = Math.Max(landing, walker.LandingSpeed);
+        }
+
+        Assert.Equal(0.42, top, 0.04);
+        Assert.Equal(2.8, landing, 0.2);
+        Assert.Equal((GroundState.Exact, Footing.Ground), (ground.StateAt(walker.Position), walker.Footing));
+    }
+
+    // Too many bodies: what doesn't fit is said once and given up, so the scene doesn't try for ever.
+    [Fact]
+    public void GroundThatDoesNotFit_CountsAsFailed()
+    {
+        const double Radius = 6_371_000;
+        var place = At(new double3(0, Radius, 0));
+        using var scene = new PhysicsScene(place, Gravity.OnSurface(Radius, 9.81), new PhysicsSceneOptions { MaxBodies = 1 });
+        var ground = scene.AddGround(new TestGround(Radius, _ => 0), _pool);
+        scene.AddCharacter(place);
+        Await(scene, ground);
+
+        Assert.Equal(1, ground.Count);
+    }
+
     [Fact]
     public void GroundThatIsNotThere_HoldsACharacterUntilItIs_AndSaysWhenItNeverWill()
     {
@@ -177,6 +301,11 @@ public sealed class CharacterTests : IDisposable
         Run(scene, 2);
         Assert.Equal((Footing.Ground, GroundState.Exact), (walker.Footing, ground.StateAt(walker.Position)));
         Assert.Equal(Radius, walker.Position.Offset.Y, 0.05);
+
+        // It goes with the last who needs it.
+        scene.Remove(walker);
+        scene.Advance(TimeSpan.Zero);
+        Assert.Equal(0, ground.Count);
     }
 
     // Between two walls too steep to stand on, where nothing would ever be called ground.

@@ -76,7 +76,7 @@ public sealed record CharacterSettings
         Check(Acceleration, 0.01f, 100_000, nameof(Acceleration));
         Check(AirControl, 0, 1, nameof(AirControl));
         Check(SlideFriction, 0, 100, nameof(SlideFriction));
-        Check(DepthToFloat, 0, float.PositiveInfinity, nameof(FloatDepth));
+        Check(DepthToFloat, 0.001f, float.PositiveInfinity, nameof(FloatDepth));
         Check(WadeSlowdown, 0, 1, nameof(WadeSlowdown));
         Check(Drift, 0, 1, nameof(Drift));
     }
