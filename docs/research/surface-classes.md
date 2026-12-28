@@ -21,7 +21,10 @@ For W7a: which rows the default Surface Class table has, where their borders com
 
 A year's wave gives the mean of its three warmest months as mean + 0.9 × swing [calc].
 
-**Not a class of the coarse map:** bare rock by slope. Rock shows from slopes of about 35° up on cells of metres (DiBiase 2011 [V]), and on cells of 39 km only 0.4% of our land is over 5° [M]. It joins with exact ground, and so does wet ground by rivers.
+**Not a class of the coarse map:** bare rock by slope. Rock shows from slopes of about 35° up on cells of metres (DiBiase 2011 [V]), and on cells of 39 km only 0.4% of our land is over 5° [M]. Ground asks for it at a point, and so for river banks, up to 3 m above the water [A].
+
+- **35°:** in laser scans of soil and rock, 36° told them apart best and 33 to 40° nearly as well ([PNAS study](https://www.pnas.org/doi/full/10.1073/pnas.2519374123) [S]); others count soil under 30° and rock over 45° ([DiBiase and Lamb 2013](https://agupubs.onlinelibrary.wiley.com/doi/10.1002/grl.50277) [S]).
+- **Before ice:** in the usual model of snow that slides, a slope of 45° holds about 1.1 m of it and one of 30° about 3 ([The Cryosphere 2021](https://tc.copernicus.org/articles/15/743/2021/) [S]), too little to become a glacier.
 
 ## 2. Places on Earth
 

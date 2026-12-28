@@ -1,6 +1,7 @@
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Procedural.Climate;
+using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasEngine.Procedural.Bodies;
 
@@ -40,7 +41,7 @@ internal sealed class SurfaceClassStage : BodyStage<SurfaceClassParameters>
     public override string Id => "body-surface-classes";
 
     // Bump it when what a row is asked changes, and with every change of the default table: a Recipe that names none doesn't show it.
-    public override int Version => 1;
+    public override int Version => 2;
 
     protected override SurfaceClassParameters Read(BodyInput body) => new(body.Recipe.SurfaceClasses, body.Nature.Lapse, body.Nature.Pressure);
 

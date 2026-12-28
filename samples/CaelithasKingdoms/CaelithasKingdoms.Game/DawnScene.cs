@@ -1326,6 +1326,16 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         CarryTorch();
     }
 
+    // Moves the campfire this far to the player's right, if one burns.
+    public void NudgeCampfire(double metres)
+    {
+        if (_campfire is { } fire)
+        {
+            var walker = _walker!;
+            fire.Position = new UniversePosition(_body, fire.Position.Offset + (Cross(walker.Heading, walker.Direction) * metres));
+        }
+    }
+
     // A campfire on the ground this far ahead of the player, or with 0 none.
     public void LightCampfire(double ahead)
     {

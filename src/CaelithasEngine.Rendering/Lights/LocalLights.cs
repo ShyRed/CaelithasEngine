@@ -7,6 +7,7 @@ using CaelithasEngine.Rendering.Devices;
 using CaelithasEngine.Rendering.Shaders;
 using CaelithasEngine.Rendering.Swapchains;
 using CaelithasEngine.Rendering.Views;
+using CaelithasEngine.Universe;
 
 namespace CaelithasEngine.Rendering.Lights;
 
@@ -132,7 +133,7 @@ internal sealed unsafe class LocalLights : IDisposable
     // View v's lights into the slot's buffer, the ones that matter most where there are more than a cell has bits for; what
     // ViewConstants.localLights holds of them. Before Record.
     [HotPath]
-    public float4 Write(int slot, int v, in CameraView camera, ViewContent content)
+    public float4 Write(int slot, int v, in CameraView camera, ViewContent content, FrameId shadowFrame, int taps, int shadowSize)
     {
         if (v >= MaxViews)
         {
@@ -204,12 +205,19 @@ internal sealed unsafe class LocalLights : IDisposable
                 record.More = new float4((float)(-outer * scale), 0, 0, 0);
             }
 
+            // Its shadow: the cube, the side of a texel a metre off, and how much of it shows. Its faces lie along the
+            // shadows' frame, which a View in another frame doesn't know.
+            if (light.ShadowSlot >= 0 && light.ShadowShare > 0 && camera.Frame == shadowFrame)
+            {
+                record.More = new float4(record.More.X, light.ShadowSlot + 1, 2f / Math.Max(shadowSize, 1), light.ShadowShare);
+            }
+
             records[at] = record;
         }
 
         Any |= count > 0;
         push = new Push { Projection = camera.Projection, First = (uint)(v * LightGrid.Cells), FirstLight = (uint)first, Count = (uint)count };
-        return new float4(count, v * LightGrid.Cells, first, 0);
+        return new float4(count, v * LightGrid.Cells, first, taps);
     }
 
     // In the cull pass, after every View's Write: the cells of the Views that have lights.

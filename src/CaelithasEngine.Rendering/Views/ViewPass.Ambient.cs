@@ -173,7 +173,8 @@ internal sealed unsafe partial class ViewPass
         var cover = _content.GroundCover!;
         _shadowMaps.Use(new ReceiverImages(
             sky.Sampled, sky.Sampler, _occlusion.Result, _occlusion.Depth, _occlusion.Sampler, canopy.Map, canopy.Sampler, _occlusion.Generation,
-            _contact.Result, _contact.Generation, _content.Atmosphere?.CloudShadowView ?? canopy.Map, cover.Sward, cover.Ground, cover.Sampler, _lights.Cells, _lights.List(slot)));
+            _contact.Result, _contact.Generation, _content.Atmosphere?.CloudShadowView ?? canopy.Map, cover.Sward, cover.Ground, cover.Sampler, _lights.Cells, _lights.List(slot),
+            _localMaps.Cubes, _localMaps.Sampler, _localMaps.Generation));
     }
 
     // In WriteRing, for View v over this area: the half-resolution texels its GTAO writes this Frame, which its shading
