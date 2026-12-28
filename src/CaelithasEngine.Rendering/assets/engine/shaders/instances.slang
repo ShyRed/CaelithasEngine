@@ -113,6 +113,8 @@ struct ViewConstants
     int* placementsLeft; // how many more placements holds, counted down by the cull, below 0 once it is full; 0 in a cascade
     float4 localLights;  // x: this View's local lights, 0 for none and in a cascade; y: its first cell; z: its first light
                          // (lights.slang)
+    float4 localLook;    // x: the luminance, pre-exposed, from which what local lights light holds its colour (hold-color.slang);
+                         // yzw: unused
 };
 
 // Clip space for a view-space point: x and y as the projection scales them, y flipped; z and w by the depth row.

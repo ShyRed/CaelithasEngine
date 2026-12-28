@@ -126,6 +126,33 @@ public sealed class OutputColorTests
         });
     }
 
+    // A fire's light on the ground, seen from the dark: more light is always brighter, a stop far past the start by a
+    // quarter; two stops below the start nothing changes; and the hue never does.
+    [Fact]
+    public void HoldColor_AnyBrightness_KeepsTheHueAndRisesByAQuarterPastTheStart()
+    {
+        const float start = 0.18f * 2.828f;
+        var fire = LocalLight.ColorOf(1_850);
+        fire *= 1f / Luminance(fire);
+        Gen.Float[-10f, 14f].Sample(stops =>
+        {
+            var held = OutputColor.HoldColor(fire * (start * MathF.Pow(2, stops)), start);
+            var next = OutputColor.HoldColor(fire * (start * MathF.Pow(2, stops + 0.1f)), start);
+            Assert.True(Luminance(next) > Luminance(held), "more light is brighter");
+            Assert.Equal(fire.Y / fire.X, held.Y / held.X, 1e-4f);
+            var shown = MathF.Log2(Luminance(held) / start);
+            if (stops < -2)
+            {
+                Assert.Equal(stops, shown, 0.04f);
+            }
+
+            if (stops > 3)
+            {
+                Assert.Equal(stops * 0.25f, shown, 0.02f);
+            }
+        });
+    }
+
     // Local exposure at contrast 1 and detail 1 is the identity whatever the grid says. Otherwise it moves the base
     // towards Middle Grey by the contrast, its highlights' above it and its shadows' below, and scales the detail.
     [Fact]

@@ -25,11 +25,31 @@ Status: being built (L1), brought forward from M7 · Torches, campfires and lamp
 
 **Real fire looks right as it is.** At the night's lowest exposure (EV100 −4) a surface under 0.21 lux shows as middle grey, about a full moon's light. So a torch of 10 cd does that at 7 m and is lost in the dark at about 20 m; a fire of 150 cd at 27 m and 75 m. The sample uses these two. The exposure goes by the lit part of a night, not by the black around it ([exposure.md](exposure.md)).
 
+**Fire keeps its colour.** The ground beside a fire 50 m off lies many stops over middle grey while the eye is set for the night, and the tone curve turned it white. So past `PostEffects.HoldColorStops` over middle grey, 1.5 by default, each stop of local light counts a quarter, all channels alike (`hold-color.slang`): it stays orange, and near is still brighter than far. The sun's and the moon's light don't pass through it. Whatever glows of its own uses the same function. Anime's tone curve keeps the hue by itself, so it starts at 16 there, as good as never.
+
+## Shadows
+
+The lights that light the camera's surroundings most cast, each into a cube of six depth maps (`LocalShadows` picks the lights and the faces, `LocalShadowMaps` holds them). A face is one more cull view after the sun's cascades and draws through the same `DrawCasters`: what casts under the sun casts here, and a caster added there is one here too.
+
+| `LocalShadowQuality` | Lights | A face | Taps | Memory |
+| --- | --- | --- | --- | ---: |
+| Low | 1, only while it stands | 512², Caster Levels, one face a Frame | 1 | 6 MiB |
+| Medium | 1 | 512² | 4 | 6 MiB |
+| High | 2 | 512² | 4 | 12 MiB |
+| Ultra | 4 | 1024² | 8 | 96 MiB |
+
+The maps exist only while the scene has a local light.
+
+- **A light that stands** keeps its faces, drawn with every caster at rest, for casters within 30 m. A face draws again when something in it moves, arrives, leaves or changes its Detail Level. A light that moves less than 5 cm still stands, so a flicker redraws nothing; what it lights has 6 cm of slack for that, and close stills with the light 4.9 cm off show no false edge.
+- **A light that moves** draws every face a View sees something of, each Frame, for casters within 15 m. A Frame draws at most 12 faces, those that have waited longest or lag farthest behind their light first: with four carried torches a face comes every second Frame, and none starves.
+- **Handing over:** a light takes the weakest one's cube only when it lights half as much again. The old shadow fades out first, then the new one in, 0.3 s each.
+- **`LocalLight.CastsShadows`** keeps a light that only fills out of it.
+
+**Limits.** The ground casts no shadow from a local light: a fire stands so low over it that it would shade itself. So a fire in a hollow lights the land past the hollow's edge, and one in a cave would light through the rock; a game that builds there needs this first. Grass and flowers cast none, as under the sun. Leaves sway and their shadows from a fire don't. No shadow on a View whose camera is in another Reference Frame than the first View's.
+
 ## To come
 
 - **Firelight's colour at night:** night vision takes the colour out of anything this dim, by its brightness alone, so firelight turns grey-pink. The eye's rods hardly see red: its part should shrink for warm light. That touches nights without a fire too, so it is a look change of its own.
-- **A bright patch keeps its orange:** a fire far off in a dark night lies many stops over middle grey, where the tone curve turns its ground white. Past a start, each further stop of local light will count less, with its hue kept.
-- **Shadows (L3):** a cube for each of the nearest lights, drawn once for a light that stands. The ground itself will cast none at first: a fire stands so low over it that it would shade itself, so a fire in a hollow lights the land past its edge.
 - **Flicker and the flame** come with the general effect system, whose fire is one starting Recipe. Flicker is a function of the light's Seed and the clock, so it holds no state. The engine holds its depth under 10%, for every game: more than three flashes a second of 10% or more, over a quarter of the central view, can cause seizures (WCAG 2.3.1), and a torch flickers faster than that. Reduced motion stills it.
 - **Mist (L4)** takes the same lights.
 - **M7:** lamps by the hundred, light from walls (probes), long and flat lights, decals, shadows of fixed lamps made in advance.

@@ -219,6 +219,16 @@ public static class OutputColor
     public static float MesopicWeight(float luminance) =>
         Math.Clamp((0.3334f * MathF.Log10(MathF.Max(luminance, 1e-30f))) + 0.767f, 0f, 1f);
 
+    /// <summary>What a local light lights, or what glows, with its colour held: past a start each stop counts a quarter, all channels alike.</summary>
+    /// <remarks><c>c · (1 + (L / start)²)^−0.375</c>: 0.4 stops off at the start, next to nothing two stops below (<see cref="PostEffects.HoldColorStops"/>).</remarks>
+    /// <param name="color">Linear Rec. 709, pre-exposed.</param>
+    /// <param name="start">The luminance it starts at, pre-exposed.</param>
+    public static float3 HoldColor(float3 color, float start)
+    {
+        var over = Luminance(color) / start;
+        return color * MathF.Pow(1f + (over * over), -0.375f);
+    }
+
     /// <summary>Night vision: as the eye's cones give way to its rods, colour fades into a blue tint of the same luminance.</summary>
     /// <remarks>
     /// The rods' share is <c>strength · (1 − MesopicWeight(L))</c>, where L is the larger of the adapted luminance

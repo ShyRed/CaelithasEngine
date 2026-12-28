@@ -1791,6 +1791,8 @@ public sealed unsafe partial class Renderer : IDisposable
             _content.ParallaxSteps = Math.Clamp(_settings.Value.ParallaxSteps, 0, 32);
             _content.TerrainStep = _settings.Value.TerrainGrid == TerrainGrid.Half ? 2 : 1;
             _content.Shadows = _settings.Value.Shadows;
+            _content.LocalShadows = _settings.Value.LocalShadows;
+            _content.HoldColorStart = CaelithasEngine.Rendering.Output.OutputColor.MiddleGrey * MathF.Pow(2, _postEffects.HoldColorStops);
             _content.TemporalAa = _taaPass is not null;
             _content.Msaa = _content.TemporalAa ? Msaa.Off : _settings.Value.Msaa;
             _content.JitterPhases = TemporalAa.PhasesAt(render, output);
