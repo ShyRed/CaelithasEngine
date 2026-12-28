@@ -38,6 +38,8 @@ internal sealed class FadingGround(IGroundStep step) : ISurface
         return new SurfaceSample(double.Lerp(before.Height, after.Height, Weight), normal / normal.Length());
     }
 
+    public SurfaceClass? SampleClass(double3 direction) => step.After.SampleClass(direction);
+
     public LiquidSample SampleLiquid(double3 direction) => step.After.SampleLiquid(direction);
 
     public HeightRange LiquidBounds(NodeId node) => step.After.LiquidBounds(node);
