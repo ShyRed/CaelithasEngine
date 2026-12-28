@@ -64,6 +64,17 @@ public sealed class RockGeneratorTests
                 var flat = Math.Abs((u.X * v.Y) - (u.Y * v.X)) * 1.5 * 1.5;
                 Assert.True(real < 1e-6 || flat > 0.56 * real, $"level {n}, triangle {i / 3}: the texture is stretched {real / flat:F1} times");
                 (area, shown) = (area + real, shown + flat);
+
+                // The way u grows is the tangent's, and the bitangent runs against v, as normal maps have it. The side of the box
+                // comes from the triangle, so where a corner's normal leans far from it only the triangle's own can tell.
+                var (across, along) = ((((b.Position - a.Position) * v.Y) - ((c.Position - a.Position) * u.Y)) * Winding(u, v), (((c.Position - a.Position) * u.X) - ((b.Position - a.Position) * v.X)) * Winding(u, v));
+                var normal = Vector3.Normalize(Vector3.Cross(b.Position - a.Position, c.Position - a.Position));
+                if (real > 1e-6 && Vector3.Dot(a.Normal, normal) > 0.8f)
+                {
+                    var t = new Vector3(a.Tangent.X, a.Tangent.Y, a.Tangent.Z);
+                    Assert.True(Vector3.Dot(t, across) > 0, $"level {n}, triangle {i / 3}: the tangent runs against u");
+                    Assert.True(Vector3.Dot(Vector3.Cross(a.Normal, t) * a.Tangent.W, along) < 0, $"level {n}, triangle {i / 3}: the bitangent runs along v");
+                }
             }
 
             Assert.InRange(shown / area, 0.75, 1);
@@ -75,6 +86,8 @@ public sealed class RockGeneratorTests
             }
         }
     }
+
+    private static float Winding(Vector2 u, Vector2 v) => Math.Sign((u.X * v.Y) - (u.Y * v.X));
 
     // Every level of any rock is one closed, oriented, manifold surface: each edge has exactly two triangles, in opposite
     // directions, the triangles around each vertex form one fan, and the enclosed volume is positive. The first recipe

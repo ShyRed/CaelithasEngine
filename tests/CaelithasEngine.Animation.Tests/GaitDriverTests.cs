@@ -94,6 +94,46 @@ public sealed class GaitDriverTests
         }
     }
 
+    // Over hills, in bends, stops and turns, no joint of a stone walker opens wider than a narrow line: it stays one body.
+    // And walking on the flat its trunk rises and falls by at most a twentieth of the height of its hips, as something heavy does.
+    [Theory]
+    [InlineData(2)]
+    [InlineData(4)]
+    [InlineData(6)]
+    public void A_stone_walker_holds_together_and_walks_level(int legs)
+    {
+        var (hills, flat) = (new HillySurface(6_371_000, height: 0.6, length: 22), new HillySurface(6_371_000, height: 0, length: 20, above: 400));
+        for (var seed = 0UL; seed < 3; seed++)
+        {
+            var walker = Walker(legs, seed);
+            var joints = new StoneJoints(walker);
+            var driver = new GaitDriver(walker.Skeleton, walker.Gait);
+            var walk = new Walk(hills.Radius, walker.Gait.Speed);
+            for (var frame = 0; frame < 900; frame++)
+            {
+                driver.Advance(hills, walk.Next(frame, Frame), Frame);
+                if (frame % 45 == 0)
+                {
+                    var (gap, stone) = joints.Widest(driver.Pose);
+                    Assert.True(gap < 0.05f, $"{legs} legs, Seed {seed}, Frame {frame}: stone {stone} hangs {gap * 100:F1} cm off");
+                }
+            }
+
+            driver = new GaitDriver(walker.Skeleton, walker.Gait);
+            walk = new Walk(flat.Radius, walker.Gait.Speed);
+            var (lowest, highest) = (float.PositiveInfinity, float.NegativeInfinity);
+            for (var frame = 0; frame < 240; frame++)
+            {
+                driver.Advance(flat, walk.Next(frame, Frame), Frame);
+                var height = driver.Pose.Bones[0].Position.Y;
+                Assert.True(Vector3.Transform(Vector3.UnitY, driver.Pose.Bones[0].Rotation).Y > 0.99f, $"{legs} legs, Seed {seed}, Frame {frame}: the trunk tips over on flat ground");
+                (lowest, highest) = frame < 90 ? (lowest, highest) : (Math.Min(lowest, height), Math.Max(highest, height));
+            }
+
+            Assert.InRange(highest - lowest, 0.002f, 0.05f * walker.Skeleton.Bones[0].Position.Y);
+        }
+    }
+
     [Fact]
     public void Walking_allocates_nothing()
     {
@@ -110,7 +150,7 @@ public sealed class GaitDriverTests
         new StoneWalkerGenerator().Generate(StoneWalkerRecipe.From(legs, Seed.From(seed)), new GenContext(new GenScratch(0)));
 
     // A path with everything in it: straight on, a bend, a stop, a turn on the spot, and on again. Speeds ease as a body's do.
-    private sealed class Walk(double radius, double speed)
+    internal sealed class Walk(double radius, double speed)
     {
         private double3 _direction = Unit(new double3(0.3, 0.5, -0.8));
         private double3 _heading = new(1, 0, 0);

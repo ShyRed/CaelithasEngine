@@ -20,7 +20,7 @@ public readonly record struct StoneWalkerRecipe(Seed Seed, int Legs) : IRecipe
     /// <summary>Gravity where it walks, in m/s²: under less of it a creature walks slower.</summary>
     public float Gravity { get; init; }
 
-    /// <summary>A walker of a height that suits its legs: 1.7 m to the hips on two, 1.5 m on four, 1.1 m on six.</summary>
+    /// <summary>A walker of a height that suits its legs: 1.7 m to the hips on two, 1.5 m on four, 1.6 m on six.</summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="legs"/> is not 2, 4 or 6.</exception>
     public static StoneWalkerRecipe From(int legs, Seed seed) => new(seed, legs)
     {
@@ -28,7 +28,7 @@ public readonly record struct StoneWalkerRecipe(Seed Seed, int Legs) : IRecipe
         {
             2 => 1.7f,
             4 => 1.5f,
-            6 => 1.1f,
+            6 => 1.6f,
             _ => throw new ArgumentOutOfRangeException(nameof(legs), legs, "A stone walker has 2, 4 or 6 legs."),
         },
         Gravity = 9.81f,

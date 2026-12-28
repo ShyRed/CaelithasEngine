@@ -8,9 +8,9 @@ public sealed class StoneWalkerGeneratorTests
 {
     // Its bones, its gait and which stone hangs where are Gameplay Output, the same bits on every OS (ADR 0029).
     [Theory]
-    [InlineData(2, "ffeeb76ac7180e8cd57d3e1e817c00ab")]
-    [InlineData(4, "a610173b4ff6f878d81c1809ec85e55f")]
-    [InlineData(6, "ec0be599b6eac3d78993850c8c732e8f")]
+    [InlineData(2, "585ca98172176012f935074e69d412d2")]
+    [InlineData(4, "5a83312ec2a1735449f2a651049bcf48")]
+    [InlineData(6, "455e53339205ca4e1cbf6a940eeb3511")]
     public void Bones_gait_and_stones_are_pinned(int legs, string hash) =>
         GoldenTest.Check(new StoneWalkerGenerator(), StoneWalkerRecipe.From(legs, Seed.From(7)), version: 1, hash, (walker, golden) =>
         {
@@ -44,7 +44,7 @@ public sealed class StoneWalkerGeneratorTests
         });
 
     // Whatever the Seed: 12 to 20 stones of at most eight kinds, feet on the ground, legs that are bent a little at rest and
-    // reach half a stance to either side, and a slow walk for its size.
+    // reach their feet over a whole stance on the flat, and a slow walk for its size.
     [Fact]
     public void Any_walker_can_stand_and_walk()
     {
@@ -59,7 +59,7 @@ public sealed class StoneWalkerGeneratorTests
                 Assert.InRange(walker.Rocks.Length, 5, 8);
                 Assert.Equal(legs, walker.Skeleton.Legs.Length);
                 Assert.InRange(walker.Gait.Speed, 0.5f, 1.5f);
-                Assert.InRange(walker.Mass, 500, 15_000);
+                Assert.InRange(walker.Mass, 500, 30_000);
                 var bones = walker.Skeleton.Bones;
                 foreach (var leg in walker.Skeleton.Legs)
                 {
@@ -69,7 +69,7 @@ public sealed class StoneWalkerGeneratorTests
 
                     Assert.Equal(0, leg.Sole.Y);
                     Assert.True(Vector3.Distance(hip, ankle) < 0.96f * length, $"{legs} legs, Seed {seed}: a leg stands straight");
-                    Assert.True(Vector3.Distance(hip, ankle + stance) < 1.08f * length, $"{legs} legs, Seed {seed}: a stance of {2 * stance.Z:F2} m is too long for a leg of {length:F2} m");
+                    Assert.True(Math.Max(Vector3.Distance(hip, ankle + stance), Vector3.Distance(hip, ankle - stance)) < 0.985f * length, $"{legs} legs, Seed {seed}: a stance of {2 * stance.Z:F2} m is too long for a leg of {length:F2} m");
                 }
             }
         }
