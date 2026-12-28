@@ -140,11 +140,17 @@ internal sealed class MapShape
         _strengthLimits = new Limits(strongest, FieldSlope * strengthStep * perCell, FieldBend * strengthStep * perCell * perCell);
     }
 
+    /// <summary>The body's radius, in metres.</summary>
+    public double Radius => _radius;
+
     /// <summary>The coarse map's own smooth ground.</summary>
     public BodyField Map { get; }
 
     /// <summary>The noise's amplitude in each place, in metres.</summary>
     public BodyField Strength { get; }
+
+    /// <summary>The largest of <see cref="Strength"/>.</summary>
+    public double Strongest => _strengthLimits.Most;
 
     /// <summary>Bounds on every height of the body.</summary>
     public HeightRange Relief { get; }
@@ -163,13 +169,14 @@ internal sealed class MapShape
     }
 
     /// <summary><see cref="ISurface.LevelError"/> for every level.</summary>
-    public double[] LevelErrors()
+    /// <param name="octaves">Of how many of the noise's octaves: what comes in place of the others has its own.</param>
+    public double[] LevelErrors(int octaves = int.MaxValue)
     {
         var (broad, fine) = Noise(0, _amplitudes.Length);
         var errors = new double[NodeId.MaxLevel + 1];
         for (var level = 0; level < errors.Length; level++)
         {
-            errors[level] = BoundError(level, broad, fine);
+            errors[level] = BoundError(level, broad, fine, octaves);
         }
 
         return errors;
@@ -179,9 +186,10 @@ internal sealed class MapShape
     /// <param name="size">Cells along a face of the change's map.</param>
     /// <param name="near">The most its cells differ where a read uses them together.</param>
     /// <param name="most">The most it is, up or down.</param>
-    public double[] LevelErrors(int size, double near, double most)
+    /// <param name="octaves">Of how many of the noise's octaves.</param>
+    public double[] LevelErrors(int size, double near, double most, int octaves = int.MaxValue)
     {
-        var errors = LevelErrors();
+        var errors = LevelErrors(octaves);
         var perCell = size / CornerCell;
         var bend = OfDirection(FieldSlope * near * perCell, FieldBend * near * perCell * perCell);
         for (var level = 0; level < errors.Length; level++)
@@ -290,12 +298,12 @@ internal sealed class MapShape
     // Taylor's bound for what is drawn of (R + map + strength · noise) · d against the same on the ground, part by part, each
     // no more than the range of its values (TerrainSurface.LevelError has the reasoning). Per radian a part f has f, f' and
     // f''; along a line in face coordinates (f · d)'' is at most f'' J² + f' (B + 2 J²) + f B.
-    private double BoundError(int level, Fbm broad, Fbm fine)
+    private double BoundError(int level, Fbm broad, Fbm fine, int octaves)
     {
         var half = RockyGround.TaylorFactor(level);
         var sag = half * CubeSphere.FaceBend;
         var error = (sag * (_radius + _mapReach)) + Math.Min(half * OfDirection(_mapLimits.Slope, _mapLimits.Bend), _mapLimits.Most);
-        for (var k = 0; k < _amplitudes.Length; k++)
+        for (var k = 0; k < Math.Min(octaves, _amplitudes.Length); k++)
         {
             var (cells, amplitude) = k < broad.Octaves ? broad.OctaveAt(k) : fine.OctaveAt(k - broad.Octaves);
             var (value, slope, bend) = (GradientNoise.MaxValue, GradientNoise.MaxSlope * cells, GradientNoise.MaxCurvature * cells * cells);

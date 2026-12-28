@@ -37,7 +37,7 @@ public sealed class RiverFieldTests
             hash.Add<double>([height, water]);
         }
 
-        Assert.Equal("1b7ce05e4f250e4e02367a0f1b67515a", hash.ToString());
+        Assert.Equal("feaa37c8670b4ca4c8c1bc5ee4a8f971", hash.ToString());
     }
 
     [Fact]
@@ -110,7 +110,7 @@ public sealed class RiverFieldTests
         public (double Height, double Water) At(double3 place, bool isSparse)
         {
             _field.Look(place, isSparse, out var look);
-            var height = _field.Height(look, _shape.Strength.Sample(place), _shape.Map.Sample(place), out var water);
+            var height = _field.Height(ref look, _shape.Strength.Sample(place), _shape.Map.Sample(place), 0, out var water);
             return (height, water);
         }
 

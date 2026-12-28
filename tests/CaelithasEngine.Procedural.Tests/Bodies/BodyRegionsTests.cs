@@ -25,6 +25,9 @@ public sealed class BodyRegionsTests : IDisposable
 
     internal static readonly BodyRecipe Earth = new() { Seed = 47 };
 
+    // Its hills are noise, so the ground is coarse ground with the changes on top.
+    internal static readonly BodyRecipe Plain = Earth with { Valleys = 0 };
+
     private readonly TemporaryFolder _folder = new();
 
     public void Dispose() => _folder.Dispose();
@@ -63,11 +66,13 @@ public sealed class BodyRegionsTests : IDisposable
             ISurface Exact(NodeId node) => ground.TryGround(node, out var surface) ? surface : throw new InvalidOperationException($"{node} isn't there");
         }
 
-        Assert.All(hashes, hash => Assert.Equal("9f2627431ef3a7bd47f7c005d2fe1554", hash));
+        Assert.All(hashes, hash => Assert.Equal("3c3629ff43e42dd5f541c4ea46969dd7", hash));
     }
 
     // Solves that differ, as erosion's will: a Surface Chunk on one side of a region's edge has its neighbour's points,
-    // heights and normals wherever the two share one, inside a face, across a cube edge and at a corner.
+    // and heights wherever the two share one, inside a face, across a cube edge and at a corner, and its normals where both are of one level.
+    // Ground with rivers takes normals from a level's own points, so a finer Node holds the coarser one's as well, which it turns towards as it
+    // morphs into it: those are the same to the bit too.
     [Fact]
     public void Ground_AcrossAnEdge_EqualsItsNeighboursToTheBit_ThoughTheirSolvesDiffer()
     {
@@ -77,8 +82,9 @@ public sealed class BodyRegionsTests : IDisposable
         launch.UntilExact(ground, [.. regions.Select(ground.Cut.NodeOf)]);
 
         var shared = 0;
-        var seen = new Dictionary<double3, (float Height, uint Normal, double3 Point)>();
-        var chunk = new SurfaceChunk();
+        var seen = new Dictionary<double3, (float Height, double3 Point)>();
+        var normals = new Dictionary<(int, double3), uint>();
+        var (chunk, coarser, turned) = (new SurfaceChunk(), new SurfaceChunk(), 0);
         foreach (var node in regions.Select(ground.Cut.NodeOf).SelectMany(top => (NodeId[])[top, .. Enumerable.Range(0, 4).Select(k => Corner(top, k, 5))]))
         {
             Assert.True(ground.TryGround(node, out var surface));
@@ -87,7 +93,7 @@ public sealed class BodyRegionsTests : IDisposable
             {
                 var (i, j) = OnEdge(n);
                 var index = SurfaceChunk.IndexOf(i, j);
-                var here = (chunk.Heights[index], chunk.Normals[index], chunk.Points[index]);
+                var here = (chunk.Heights[index], chunk.Points[index]);
                 var direction = CubeSphere.LatticeDirection(node, i, j, SurfaceChunk.Quads);
                 Assert.Equal(here.Item1, (float)surface.Sample(direction).Height);
                 if (!seen.TryAdd(direction, here))
@@ -95,25 +101,44 @@ public sealed class BodyRegionsTests : IDisposable
                     shared++;
                     Assert.Equal(seen[direction], here);
                 }
+
+                Assert.True(normals.TryAdd((node.Level, direction), chunk.Normals[index]) || normals[(node.Level, direction)] == chunk.Normals[index], $"The normals of two Nodes of level {node.Level} differ at {direction}.");
+            }
+
+            if (ground.TryGround(node.Parent, out var above))
+            {
+                above.Build(node.Parent, coarser);
+                for (var j = 0; j < SurfaceChunk.Samples; j += 2)
+                {
+                    for (var i = 0; i < SurfaceChunk.Samples; i += 2)
+                    {
+                        var (own, theirs) = (SurfaceChunk.IndexOf(i, j), SurfaceChunk.IndexOf(((node.X & 1) * 32) + (i / 2), ((node.Y & 1) * 32) + (j / 2)));
+                        Assert.Equal(coarser.Normals[theirs], chunk.CoarserNormals[own]);
+                        turned += chunk.CoarserNormals[own] == chunk.Normals[own] ? 0 : 1;
+                    }
+                }
             }
         }
 
-        Assert.True(shared > 3_000, $"{shared} shared points");
+        Assert.True(shared > 3_000 && turned > 100, $"{shared} shared points, {turned} normals of a coarser level that differ from the own");
     }
 
     // What drawing and collision rely on, for Nodes of a region down to the finest: samples in the Node's bounds, drawn
     // triangles within the level's error, which is the same for every region. Also where stages change heights as much, and
     // as differently from cell to cell and region to region, as they said they might. Where they change nothing, exact ground
-    // is coarse ground to the bit, so it asks for the same Nodes and its hills stay where they are.
+    // is coarse ground to the bit, so it asks for the same Nodes and its hills stay where they are. With hills of water too.
     [Theory]
-    [InlineData(6_371_000, false)]
-    [InlineData(6_371_000, true)]
-    [InlineData(200_000, true)]
-    [InlineData(BodyRecipe.MinRadius, false)]
-    [InlineData(BodyRecipe.MinRadius, true)]
-    public void Ground_OfAnyRegion_LiesInItsBounds_AndItsTrianglesWithinTheLevelsError(double radius, bool changes)
+    [InlineData(6_371_000, false, 0)]
+    [InlineData(6_371_000, true, 0)]
+    [InlineData(200_000, true, 0)]
+    [InlineData(BodyRecipe.MinRadius, false, 0)]
+    [InlineData(BodyRecipe.MinRadius, true, 0)]
+    [InlineData(6_371_000, true, 1)]
+    [InlineData(200_000, true, 1)]
+    [InlineData(BodyRecipe.MinRadius, true, 0.5)]
+    public void Ground_OfAnyRegion_LiesInItsBounds_AndItsTrianglesWithinTheLevelsError(double radius, bool changes, double valleys)
     {
-        var recipe = Earth with { Radius = radius };
+        var recipe = Earth with { Radius = radius, Valleys = valleys };
         var map = Map(recipe);
         var most = (float)(radius * 3e-5);
         var rough = new FakeStage { Moves = new(2 * most, most), Adds = (region, cell) => ((((region * 7) + (cell * 13)) % 5) - 2) * most / 2 };
@@ -123,7 +148,7 @@ public sealed class BodyRegionsTests : IDisposable
         var coarse = new CoarseSurface(recipe, map);
         var random = new Random(5);
         var (chunk, plain) = (new SurfaceChunk(), new SurfaceChunk());
-        var closest = 0.0;
+        var (closest, over) = (0.0, 0);
         for (var n = 0; n < 100; n++)
         {
             var node = ground.Cut.NodeOf(n % 2 == 0 ? 0 : 13);
@@ -152,11 +177,15 @@ public sealed class BodyRegionsTests : IDisposable
                 var direction = CubeSphere.Direction(node.Face, (((long)node.X * SurfaceChunk.Quads) + i + u) * scale, (((long)node.Y * SurfaceChunk.Quads) + j + v) * scale);
                 var off = double3.Distance(drawn, direction * (radius + surface.Sample(direction).Height));
                 closest = Math.Max(closest, off / surface.LevelError(node.Level));
-                Assert.True(off <= surface.LevelError(node.Level), $"{node}: {off:G4} m off, over {surface.LevelError(node.Level):G4} m");
+                over += off <= surface.LevelError(node.Level) ? 0 : 1;
+                Assert.True(valleys > 0 || over == 0, $"{node}: {off:G4} m off, over {surface.LevelError(node.Level):G4} m");
             }
         }
 
-        TestContext.Current.TestOutputHelper?.WriteLine($"A drawn point came to {closest:P0} of the error");
+        // What rivers make is searched for, not reckoned: about one of 10,000 points may lie farther off (ValleyLimits), and more here, where
+        // every cell changes by as much as a stage may, which none does on a real body. Bounds hold for all.
+        Assert.True(over <= 40, $"{over} of 20,000 points lie farther off than their level's error, the farthest at {closest:P0} of it.");
+        TestContext.Current.TestOutputHelper?.WriteLine($"A drawn point came to {closest:P0} of the error, {over} went over it");
     }
 
     // A later launch reads all solves back; a changed stage makes them again; and either way the ground is the same or new
@@ -210,7 +239,7 @@ public sealed class BodyRegionsTests : IDisposable
         var chunks = Enumerable.Range(0, 5).Select(_ => new SurfaceChunk()).ToArray();
         foreach (var (launch, k) in ((Launch, int)[])[(plain, 0), (broken, 1), (tooFar, 2), (tooSteep, 3), (riverless, 4)])
         {
-            var ground = launch.Regions.Of(Earth, k == 4 ? noLakes : map, 1);
+            var ground = launch.Regions.Of(Plain, k == 4 ? noLakes : map, 1);
             var node = ground.Cut.NodeOf(0);
             launch.UntilExact(ground, node);
             Assert.True(ground.TryGround(node, out var surface));

@@ -98,6 +98,9 @@ internal sealed class RiverStretches
         (_steep, _floor) = (NoiseKey.From(seed.Derive("valleys-steep")), NoiseKey.From(seed.Derive("valleys-wide")));
     }
 
+    /// <summary>Tiles along a face.</summary>
+    public int Tiles => _tiles;
+
     /// <summary>The calling thread's own room to lay stretches out in.</summary>
     /// <param name="isSparse">Whether only a few places a tile are asked for. It changes the time alone.</param>
     [HotPath]
@@ -274,6 +277,13 @@ internal sealed class RiverStretches
             return true;
         }
 
+        /// <summary>Forgets all of it.</summary>
+        public void Clear()
+        {
+            Array.Fill(_keys, -1);
+            _at.Clear();
+        }
+
         public T Add(long key)
         {
             if (_keys[_next] >= 0)
@@ -323,6 +333,15 @@ internal sealed class RiverStretches
         private int[] _keep = new int[64 * Line];
 
         public RiverStretches Of => of;
+
+        /// <summary>Forgets what was laid out, as if nothing had been asked for yet: to measure that.</summary>
+        public void Forget()
+        {
+            _courses.Clear();
+            _bends.Clear();
+            _made.Clear();
+            _squares.Clear();
+        }
 
         public bool IsSparse { get; set; }
 

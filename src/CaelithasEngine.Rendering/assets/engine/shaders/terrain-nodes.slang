@@ -27,7 +27,7 @@ struct TileSample
     float3 high;
     uint normal;
     uint lowXY;          // x in the low half, y in the high half
-    uint lowZ;           // z in the low half
+    uint lowZ;           // z in the low half; in the high half the way to the coarser level's normal (turnedNormal)
 };
 
 // One terrain in one View. The textures' origin is the eye's position in body axes in repeats, less whole multiples of
@@ -92,6 +92,16 @@ float3 decodeNormal(uint packed)
     }
 
     return normalize(float3(x, y, z));
+}
+
+// The packed normal the next coarser level has at a sample both share, TerrainPosition.Turned: each half of the octahedral pair moves by the
+// square of eight bits with its sign, 0 where a level's normals are the ground's own.
+uint turnedNormal(uint packed, uint lowZ)
+{
+    int2 own = int2(int(packed << 16) >> 16, int(packed) >> 16);
+    int2 root = int2(int(lowZ << 8) >> 24, int(lowZ) >> 24);
+    int2 to = clamp(own + (root * abs(root)), -32767, 32767);
+    return (uint(to.x) & 0xFFFFu) | (uint(to.y) << 16);
 }
 
 // i and j are never -1 here (every caller's sample lies in the tile's 65 x 65 grid, the border unread): the +1 border
@@ -336,7 +346,8 @@ NodeVertex nodeVertexBefore(NodeRecord node, NodeVertex now)
     return place;
 }
 
-// The normals at own, a and b, as they are drawn: in a step on their way from those before it.
+// The normals at own, a and b, as they are drawn: in a step on their way from those before it. Own is this level's, a and b the coarser one's,
+// which a morph leads to: a vertex both levels have is its own a and b.
 void normalsOf(NodeRecord node, NodeVertex place, out float3 own, out float3 a, out float3 b)
 {
     normalsOfOne(node, place, false, own, a, b);
@@ -355,7 +366,7 @@ void normalsOf(NodeRecord node, NodeVertex place, out float3 own, out float3 a, 
 // The same of the ground after the step, or before it.
 void normalsOfOne(NodeRecord node, NodeVertex place, bool isBefore, out float3 own, out float3 a, out float3 b)
 {
-    uint3 packed = uint3(place.own.normal, place.a.normal, place.b.normal);
+    uint3 packed = uint3(place.own.normal, turnedNormal(place.a.normal, place.a.lowZ), turnedNormal(place.b.normal, place.b.lowZ));
     if (isBefore)
     {
         packed.x = changeAt(node, place.i, place.j).y;

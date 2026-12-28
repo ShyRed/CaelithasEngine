@@ -156,7 +156,7 @@ public sealed class DrawnGroundTests
         var time = new FakeTimeProvider();
         var map = Map(Earth);
         using var launch = new Launch(stages: [new RegionHeightStage(), new FakeStage { Moves = new(20_000, 20_000), Adds = (_, _) => 20_000 }], time: time, kept: 1, isDrawn: true);
-        var ground = launch.Regions.Of(Earth, map, 1);
+        var ground = launch.Regions.Of(BodyRegionsTests.Plain, map, 1);
         var (first, second) = (Middle(ground.Cut.NodeOf(0)), Middle(ground.Cut.NodeOf(17)));
         IGroundStep? step = null;
         launch.UntilExact(ground, first);
@@ -178,7 +178,7 @@ public sealed class DrawnGroundTests
         }
 
         Assert.Equal((1, false, true), (ground.RegionsHeld, ground.IsDrawnExact(first), ground.IsDrawnExact(second)));
-        var coarse = new CoarseSurface(Earth, map);
+        var coarse = new CoarseSurface(BodyRegionsTests.Plain, map);
         var there = Unit(second);
         Assert.Equal(coarse.Sample(here).Height, ground.Drawn.Sample(here).Height);
         Assert.Equal(coarse.Sample(there).Height + 20_000, ground.Drawn.Sample(there).Height, 0.001);
@@ -206,7 +206,7 @@ public sealed class DrawnGroundTests
     public void Drawn_WhereNothingChanges_RebuildsNothing(bool isDrawn)
     {
         using var launch = new Launch(stages: [new RegionHeightStage()], isDrawn: isDrawn);
-        var ground = launch.Regions.Of(Earth, Map(Earth), 1);
+        var ground = launch.Regions.Of(BodyRegionsTests.Plain, Map(Earth), 1);
         var node = Middle(ground.Cut.NodeOf(0));
         launch.UntilExact(ground, node);
         Assert.Equal(isDrawn, TryStep(launch, ground, out var step));

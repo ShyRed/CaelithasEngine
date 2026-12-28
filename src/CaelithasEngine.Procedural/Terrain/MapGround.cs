@@ -8,22 +8,148 @@ namespace CaelithasEngine.Procedural.Terrain;
 
 /// <summary>Heights from a body's coarse map: its smooth ground, and noise for all that is finer than its cells.</summary>
 /// <remarks>A height is <c>map + strength · noise</c> (<see cref="MapShape"/>). It is all of coarse ground, and what exact
-/// ground's changes are added to.</remarks>
+/// ground's changes are added to. With <see cref="Rivers"/> only the noise's broadest octaves stay (<see cref="SmoothOctaves"/>), and the small hills are what
+/// rivers make of that and of the change.</remarks>
 [Deterministic]
 internal sealed class MapGround : IHeightField
 {
+    // Those rivers leave to the noise, in cells of 78 to 10 km on Earth: whole mountains, broader than a valley's reach. Without the last two
+    // a body of high mountains lost over half of its places with 1,000 m of relief.
+    internal const int SmoothOctaves = 4;
+
+    // Samples this close, in metres of a body of Earth's cells, make a Node of which nine points tell enough: 2.4 km.
+    private const double SmallNode = 40;
+    // Metres by which single precision may put a place off, in RiverField.
+    private const double Rounding = 2e-4;
+    // The noise that shades far ground, in cells of 5 km to 150 m on Earth.
+    private const int GrainEnd = SmoothOctaves + 6;
+
+    private const double WideHills = 1 + ValleyShape.WideTall;
+
+    private readonly double[] _smoothErrors;
     private readonly BodyField _map;
     private readonly BodyField _strength;
     private readonly Fbm _broad;
     private readonly Fbm _fine;
+    private readonly Fbm _smoothBroad;
+    private readonly Fbm _smoothFine;
+    private readonly Fbm _grainBroad;
+    private readonly Fbm _grainFine;
 
     /// <param name="shape">What the body's coarse map gives.</param>
-    public MapGround(MapShape shape)
+    /// <param name="rivers">The body's rivers and hills; null for noise alone.</param>
+    /// <param name="smoothErrors">With rivers the Level Errors of the smooth ground they take: the map, the noise's first
+    /// <see cref="SmoothOctaves"/> octaves and all changes.</param>
+    public MapGround(MapShape shape, RiverField? rivers = null, double[]? smoothErrors = null)
     {
+        _smoothErrors = smoothErrors ?? [];
+        Rivers = rivers;
         _map = shape.Map;
         _strength = shape.Strength;
         (_broad, _fine) = shape.Noise(0, int.MaxValue);
+        (_smoothBroad, _smoothFine) = shape.Noise(0, SmoothOctaves);
+        (_grainBroad, _grainFine) = shape.Noise(SmoothOctaves, GrainEnd);
     }
+
+    /// <summary>What rivers make of the ground; null for noise alone.</summary>
+    public RiverField? Rivers { get; }
+
+    /// <summary>The Level Errors of ground with rivers: the smooth ground's, and what hills and valleys add as found.</summary>
+    public double[] LevelErrors(double strongest)
+    {
+        var errors = new double[_smoothErrors.Length];
+        for (var level = 0; level < errors.Length; level++)
+        {
+            errors[level] = Rounding + _smoothErrors[level] + (Rivers!.Size * ValleyLimits.UsuallyOff(Rivers.SpacingOf(level), Rivers.HillsOf(strongest)));
+        }
+
+        return errors;
+    }
+
+    /// <summary>The height with a region's change, and the level of a river's water (<see cref="RiverField.Height"/>). Only with
+    /// <see cref="Rivers"/>.</summary>
+    /// <param name="direction">A unit direction.</param>
+    /// <param name="change">The region's change there, in metres.</param>
+    /// <param name="isSparse">As for <see cref="RiverField.Look"/>.</param>
+    /// <param name="water">The river's level.</param>
+    [HotPath]
+    public double Height(double3 direction, double change, bool isSparse, out double water)
+    {
+        Rivers!.Look(direction, isSparse, out var place);
+        var strength = _strength.Sample(direction);
+        return Rivers.Height(ref place, strength, Smooth(direction, strength) + change, Noise(direction, strength) + change, out water);
+    }
+
+    /// <summary>The same for two changes, with one look at the rivers.</summary>
+    [HotPath]
+    public (double Now, double Before) Heights(double3 direction, double change, double changeBefore, bool isSparse, out double water)
+    {
+        Rivers!.Look(direction, isSparse, out var place);
+        var strength = _strength.Sample(direction);
+        var smooth = Smooth(direction, strength);
+        var noise = Noise(direction, strength);
+        var before = Rivers.Height(ref place, strength, smooth + changeBefore, noise + changeBefore, out _);
+        return (Rivers.Height(ref place, strength, smooth + change, noise + change, out water), before);
+    }
+
+    /// <summary>How hills too small for a far Node's grid slope at a direction, per unit of it: for its light only
+    /// (<see cref="RiverField.GrainOf"/>). They are the noise's, which are as steep, not the rivers' own.</summary>
+    [HotPath]
+    public double3 Grain(double3 direction)
+    {
+        _grainBroad.Sample(direction, out var broad);
+        _grainFine.Sample(direction, out var fine);
+        return (broad + fine) * (_strength.Sample(direction) * Rivers!.Share);
+    }
+
+    // Of a small Node by nine of its points: between them the ground lies no farther off than from any grid as wide. Of a large one by the ranges
+    // of all it is made of: the smooth ground, the hills on it, and the rivers' levels with the hills beside them.
+    private HeightRange BoundsWithRivers(NodeId node, double least, double most, BodyField? change)
+    {
+        var rivers = Rivers!;
+        var (_, strongest) = _strength.Range(node);
+        var hills = rivers.HillsOf(strongest);
+        if (rivers.SpacingOf(node.Level) <= SmallNode)
+        {
+            var (lowest, highest) = (double.PositiveInfinity, double.NegativeInfinity);
+            for (var k = 0; k < 9; k++)
+            {
+                var place = CubeSphere.LatticeDirection(node, k % 3, k / 3, 2);
+                var height = Height(place, change?.Sample(place) ?? 0, isSparse: true, out _);
+                (lowest, highest) = (Math.Min(lowest, height), Math.Max(highest, height));
+            }
+
+            // Two quads a side, not 64: the grid of five levels up.
+            var level = node.Level - 5;
+            var off = _smoothErrors[level] + (rivers.Size * ValleyLimits.MostOff(rivers.SpacingOf(level), hills)) + 0.05;
+            return RockyGround.Padded(lowest - off, highest + off);
+        }
+
+        var centre = RockyGround.Centre(node, out var reach);
+        var (mapMin, mapMax) = _map.Range(node);
+        var (broadMin, broadMax) = _smoothBroad.Range(centre, reach);
+        var (fineMin, fineMax) = _smoothFine.Range(centre, reach);
+        var (low, high) = (mapMin + Math.Min(0, (broadMin + fineMin) * strongest) + least, mapMax + Math.Max(0, (broadMax + fineMax) * strongest) + most);
+
+        // The hills' middle lies under the smooth ground, their highest tops 1.92 of their height over their foot; gullies and fine noise more.
+        hills *= rivers.Size;
+        var rough = Math.Min(45 * rivers.Size, 0.3 * hills) + 1;
+        (low, high) = (low - (0.6 * hills), high + (1.4 * WideHills * hills));
+        var (bed, water) = rivers.LevelsIn(node);
+        if (bed <= water)
+        {
+            (low, high) = (Math.Min(low, bed), Math.Max(high, water + (1.95 * WideHills * hills) + 30));
+        }
+
+        return RockyGround.Padded(low - (1.9 * rough), high + rough);
+    }
+
+    // Only asked for where it counts.
+    private double Noise(double3 direction, double strength) =>
+        Rivers!.Share < 1 ? _map.Sample(direction) + (strength * (_broad.Sample(direction) + _fine.Sample(direction))) : 0;
+
+    private double Smooth(double3 direction, double strength) =>
+        _map.Sample(direction) + (strength * (_smoothBroad.Sample(direction) + _smoothFine.Sample(direction)));
 
     /// <inheritdoc/>
     public double Height(double3 direction) =>
@@ -43,8 +169,18 @@ internal sealed class MapGround : IHeightField
     public HeightRange Bounds(NodeId node) => Bounds(node, 0, 0);
 
     /// <summary>Bounds on this ground with a change on top that lies in a range of its own.</summary>
-    public HeightRange Bounds(NodeId node, double least, double most)
+    /// <param name="node">The Node.</param>
+    /// <param name="least">The change's least value in it.</param>
+    /// <param name="most">Its largest.</param>
+    /// <param name="change">The change; null for none.</param>
+    [HotPath]
+    public HeightRange Bounds(NodeId node, double least, double most, BodyField? change = null)
     {
+        if (Rivers is not null)
+        {
+            return BoundsWithRivers(node, least, most, change);
+        }
+
         var centre = RockyGround.Centre(node, out var reach);
         var (mapMin, mapMax) = _map.Range(node);
         var (weakest, strongest) = _strength.Range(node);

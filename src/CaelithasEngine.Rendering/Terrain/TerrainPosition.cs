@@ -37,6 +37,25 @@ internal static class TerrainPosition
             Low(point.Z - high.Z, unit));
     }
 
+    // From a packed normal to the coarser level's, in 16 bits: the octahedral pair's two differences, each the square of eight bits with its
+    // sign. So next to nothing stays exact, and the largest is some 45 degrees. 0 for none.
+    [HotPath]
+    public static uint Turn(uint normal, uint coarser)
+    {
+        return Root((short)(coarser & 0xFFFF) - (short)(normal & 0xFFFF)) | (Root((short)(coarser >> 16) - (short)(normal >> 16)) << 8);
+
+        static uint Root(int by) => (byte)(sbyte)(Math.Sign(by) * Math.Min(127, (int)Math.Round(Math.Sqrt(Math.Abs(by)))));
+    }
+
+    // The packed normal a turn leads to, as terrain-nodes.slang's turnedNormal works it.
+    [HotPath]
+    public static uint Turned(uint normal, uint turn)
+    {
+        return Half((short)(normal & 0xFFFF), (sbyte)(turn & 0xFF)) | (Half((short)(normal >> 16), (sbyte)((turn >> 8) & 0xFF)) << 16);
+
+        static uint Half(int own, int root) => (ushort)(short)Math.Clamp(own + (root * Math.Abs(root)), -32767, 32767);
+    }
+
     // The eye in the body-fixed frame, encoded as the samples are, with what the encoding leaves out.
     [HotPath]
     public static TerrainEyeOffset Eye(double3 eye, double unit)

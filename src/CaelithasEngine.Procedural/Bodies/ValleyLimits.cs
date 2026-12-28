@@ -1,0 +1,85 @@
+namespace CaelithasEngine.Procedural.Bodies;
+
+/// <summary>How far hills and valleys (<see cref="RiverField"/>) lie off a grid drawn over them.</summary>
+/// <remarks>
+/// Found by a search over many Seeds, not proven: on paper one factor alone, how fast the mean distance to many rivers can change, makes it
+/// ten to a hundred times as much. By how far apart the grid's points lie and by how high the hills are, half as much again as found. The
+/// test that holds them runs on other Seeds.
+/// </remarks>
+internal static class ValleyLimits
+{
+    /// <summary>What the values found are taken times.</summary>
+    public const double Margin = 1.5;
+
+    // How far apart the points of the first column's grid lie, in metres of a body of Earth's cells; each next one's half as far.
+    private const double Widest = 4_886.5;
+
+    // Up to what height of hills a row counts, in metres.
+    private static readonly double[] HillsTo = [40, 90, 180, 320, 520, 1_300, double.PositiveInfinity];
+
+    // Metres a grid is off beyond what the smooth ground makes: no more at all but one of 10,000 points.
+    private static readonly double[][] Usual =
+    [
+        [0.00127, 0.00127, 0.00127, 0.00127, 0.00127, 0.00127, 0.00127, 0.00127, 0.00127, 0.00127, 0.00127, 0.000581, 0.000165, 3.79e-05, 2.07e-05],
+        [0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.142, 0.0356, 0.012, 0.00301, 0.000858, 0.000244, 7.58e-05],
+        [1.3, 1.3, 1.3, 1.3, 1.3, 1.3, 1.3, 0.738, 0.339, 0.12, 0.0356, 0.0097, 0.00265, 0.000581, 0.00018],
+        [8, 8, 8, 8, 8, 8, 5.66, 2.38, 0.841, 0.31, 0.0884, 0.0263, 0.00686, 0.00157, 0.000429],
+        [19.9, 19.9, 19.9, 19.9, 19.9, 16.7, 9.11, 4.18, 1.61, 0.545, 0.185, 0.0482, 0.0131, 0.00328, 0.000935],
+        [56.2, 56.2, 56.2, 56.2, 47.3, 30.6, 16.7, 7.66, 3.22, 1.09, 0.369, 0.101, 0.0274, 0.00716, 0.00187],
+        [56.2, 56.2, 56.2, 56.2, 47.3, 30.6, 20.7, 13.5, 7.66, 3.36, 1.3, 0.42, 0.115, 0.0326, 0.00716],
+    ];
+
+    // The farthest found anywhere.
+    private static readonly double[][] Most =
+    [
+        [5.19, 5.19, 5.19, 5.19, 5.19, 5.19, 5.19, 2.83, 1.24, 0.805, 0.677, 0.105, 0.0712, 0.0573, 0.0299],
+        [20.7, 20.7, 20.7, 20.7, 20.7, 20.7, 14.1, 6.17, 2.83, 1.14, 0.677, 0.369, 0.369, 0.0776, 0.0299],
+        [51.5, 51.5, 51.5, 51.5, 51.5, 47.3, 16.7, 6.17, 3.22, 1.14, 0.677, 0.42, 0.369, 0.105, 0.0299],
+        [159, 159, 159, 159, 90.5, 47.3, 38.1, 8.72, 4.76, 4.76, 0.738, 0.545, 0.545, 0.105, 0.0356],
+        [173, 173, 173, 159, 128, 117, 79.5, 36.4, 36.4, 4.76, 1.61, 0.545, 0.545, 0.105, 0.0356],
+        [756, 756, 756, 512, 206, 206, 79.5, 36.4, 36.4, 8.72, 8.72, 2.59, 0.545, 0.261, 0.0356],
+        [1961, 1961, 1961, 1579, 861, 431, 245, 58.7, 36.4, 30.6, 15.3, 3.36, 2, 0.522, 0.162],
+    ];
+
+    /// <summary>How far a grid lies off the hills, but at one of 10,000 points: what a level's error is about, as a rare crest shown somewhat
+    /// late costs less than finer ground everywhere.</summary>
+    /// <param name="spacing">How far apart its points lie, in metres of a body of Earth's cells.</param>
+    /// <param name="hills">How high the hills are, in the same.</param>
+    public static double UsuallyOff(double spacing, double hills) => Margin * Of(Usual, spacing, hills);
+
+    /// <summary>How far it lies off them at most: what bounds hold by.</summary>
+    /// <param name="spacing">As for <see cref="UsuallyOff"/>.</param>
+    /// <param name="hills">As for <see cref="UsuallyOff"/>.</param>
+    public static double MostOff(double spacing, double hills) => Margin * Of(Most, spacing, hills);
+
+    /// <summary>Which column a spacing is looked up in, the coarser one of two.</summary>
+    public static int ColumnOf(double spacing)
+    {
+        var column = 0;
+        while (column < Usual[0].Length - 1 && spacing <= Widest / (1 << (column + 1)))
+        {
+            column++;
+        }
+
+        return column;
+    }
+
+    /// <summary>Which row a height of hills is looked up in.</summary>
+    public static int RowOf(double hills)
+    {
+        var row = 0;
+        while (hills > HillsTo[row])
+        {
+            row++;
+        }
+
+        return row;
+    }
+
+    // Past the last column it goes on halving, as ground so close is as good as flat.
+    private static double Of(double[][] table, double spacing, double hills)
+    {
+        var column = ColumnOf(spacing);
+        return table[RowOf(hills)][column] * Math.Min(1, spacing / (Widest / (1 << column)));
+    }
+}

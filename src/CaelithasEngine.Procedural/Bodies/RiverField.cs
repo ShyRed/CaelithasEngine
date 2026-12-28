@@ -3,6 +3,8 @@ using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Maths;
+using CaelithasEngine.Procedural.Climate;
+using CaelithasEngine.Universe.Surfaces;
 using static CaelithasEngine.Procedural.Bodies.HillNoise;
 using static CaelithasEngine.Procedural.Bodies.ValleyShape;
 
@@ -25,10 +27,20 @@ namespace CaelithasEngine.Procedural.Bodies;
 [GameplayOutput]
 internal sealed class RiverField
 {
-    /// <summary>No water stands here.</summary>
+    /// <summary>No river is near.</summary>
     public const double Dry = double.NegativeInfinity;
 
     // In metres, a little less than Earth's own, so that a body of Earth's size counts as one.
+    // How far a river's level stays under ground that lies lower than it, in metres.
+    private const double UnderGround = 0.2;
+
+    // Metres of water a year off the land, in the mean, from which on hills are water's alone.
+    private const double RunoffInFull = 0.02;
+
+    // Squares of 256 a face, 39 km on Earth.
+    private const int SquareLevel = 8;
+    private const int CellsAround = 5;
+
     private const double EarthsCell = 9_772;
 
     private readonly RiverStretches? _rivers;
@@ -36,20 +48,149 @@ internal sealed class RiverField
     private readonly double _size;
     private readonly uint _key;
 
+    // By square of 1/256 of a face the lowest bed and the highest water of the rivers that can come into it; none is higher than lowest.
+    private readonly (float Low, float High)[] _levels = [];
+
     /// <param name="seed">The body's.</param>
     /// <param name="radius">The body's radius, in metres.</param>
     /// <param name="fineSize">Fine cells along a face.</param>
     /// <param name="waters">Its rivers, with all their ends found; null for a body that has none.</param>
-    public RiverField(Seed seed, double radius, int fineSize, BodyWaters? waters)
+    /// <param name="share">How far water has shaped the hills, over 0 to 1 (<see cref="ShareOf"/>).</param>
+    public RiverField(Seed seed, double radius, int fineSize, BodyWaters? waters, double share = 1)
     {
+        Share = share;
         var own = seed.Derive("valleys");
         _size = SizeOf(radius, fineSize);
         (_radius, _key) = (radius / _size, (uint)own.At(0).Value);
-        _rivers = waters is { Rivers.Nodes: > 0 } ? new RiverStretches(waters.Ends, waters.NodeIn, radius, _size, fineSize, own) : null;
+        if (waters is { Rivers.Nodes: > 0 })
+        {
+            _rivers = new RiverStretches(waters.Ends, waters.NodeIn, radius, _size, fineSize, own);
+            (_levels, Deepest) = LevelsOf(waters.Rivers, fineSize);
+        }
     }
+
+    /// <summary>How far water has shaped the hills; the rest is noise.</summary>
+    public double Share { get; }
+
+    /// <summary>How far water has shaped a body's hills: what its Recipe says (<see cref="BodyRecipe.Valleys"/>), else by how much runs off its
+    /// land.</summary>
+    /// <param name="recipe">What the body is made from.</param>
+    /// <param name="map">Its coarse map.</param>
+    public static double ShareOf(in BodyRecipe recipe, BodyMap map)
+    {
+        if (recipe.Valleys is { } asked)
+        {
+            return asked;
+        }
+
+        if (!map.Layers.Any(layer => layer.Name == RainStage.Runoff))
+        {
+            return 0;
+        }
+
+        var (heights, runoff) = (map.Layer<float>(HeightStage.Layer), map.Layer<float>(RainStage.Runoff));
+        var (sum, land) = (0.0, 0);
+        for (var cell = 0; cell < map.Grid.Count; cell++)
+        {
+            if (heights[cell] >= 0)
+            {
+                (sum, land) = (sum + runoff[cell], land + 1);
+            }
+        }
+
+        return land == 0 ? 0 : Math.Clamp(sum / land / RunoffInFull, 0, 1);
+    }
+
+    /// <summary>How deep the deepest river is, in metres.</summary>
+    public double Deepest { get; }
+
+    /// <summary>What it keeps in memory.</summary>
+    public long Bytes => 2L * sizeof(float) * _levels.Length;
+
+    /// <summary>The hills' height for a strength of the ground's noise, in metres of a body of Earth's cells.</summary>
+    public double HillsOf(double strength) => Hills(strength / _size);
+
+    /// <summary>How far apart a level's samples lie, in the same metres.</summary>
+    public double SpacingOf(int level) => _radius * Math.PI / 2 / ((long)SurfaceChunk.Quads << level);
+
+    /// <summary>How much of the slopes its grid is too coarse for a level's normals take from noise (<see cref="Terrain.MapGround.Grain"/>): none up to
+    /// 620 m between samples, where valleys begin to show, half at 1.2 km, nearly all from 5 km on. Seen from orbit land would be smooth without it.</summary>
+    public double GrainOf(int level) => Math.Max(0, 1 - (620 * _size / SpacingOf(level)));
+
+    /// <summary>Metres of the body for one of a body of Earth's cells.</summary>
+    public double Size => _size;
+
+    /// <summary>The lowest bed and the highest water of the rivers that can matter in a Node, in metres; the first is higher than the second
+    /// where there is none.</summary>
+    [HotPath]
+    public (double Low, double High) LevelsIn(NodeId node)
+    {
+        if (_levels.Length == 0)
+        {
+            return (double.PositiveInfinity, double.NegativeInfinity);
+        }
+
+        var (low, high) = (float.PositiveInfinity, float.NegativeInfinity);
+        var up = Math.Max(0, node.Level - SquareLevel);
+        var (first, side) = ((node.X >> up) << Math.Max(0, SquareLevel - node.Level), 1 << Math.Max(0, SquareLevel - node.Level));
+        var row = (node.Y >> up) << Math.Max(0, SquareLevel - node.Level);
+        for (var y = row; y < row + side; y++)
+        {
+            foreach (var (bed, water) in _levels.AsSpan((((node.Face << SquareLevel) + y) << SquareLevel) + first, side))
+            {
+                (low, high) = (Math.Min(low, bed), Math.Max(high, water));
+            }
+        }
+
+        return (low, high);
+    }
+
+    private static ((float Low, float High)[] Levels, double Deepest) LevelsOf(RiverNetwork rivers, int fineSize)
+    {
+        var levels = new (float Low, float High)[6 << (2 * SquareLevel)];
+        Array.Fill(levels, (float.PositiveInfinity, float.NegativeInfinity));
+        var cells = Math.Max(1, fineSize >> SquareLevel);
+        var deepest = 0.0;
+
+        // A reach stays within so many cells of the one it begins in, and its valley ends one farther.
+        var around = (CellsAround + cells - 1) / cells;
+        for (var node = 0; node < rivers.Nodes; node++)
+        {
+            if (rivers.DownOf(node) is not (>= 0 and var down))
+            {
+                continue;
+            }
+
+            var deep = 1.5 * RiverShape.DepthOf(Math.Max(rivers.DischargeOf(node), rivers.DischargeOf(down)));
+            deepest = Math.Max(deepest, deep);
+            var (low, high) = ((float)(rivers.LevelOf(down) - deep - 1), (float)(rivers.LevelOf(node) + 1));
+            var cell = rivers.CellOf(node);
+            var line = cell / fineSize;
+            var (face, x, y) = (line / fineSize, (cell - (line * fineSize)) / cells, line % fineSize / cells);
+            for (var row = y - around; row <= y + around; row++)
+            {
+                for (var column = x - around; column <= x + around; column++)
+                {
+                    if (BodyGrid.Number(face, column, row, 1 << SquareLevel) is >= 0 and var square)
+                    {
+                        levels[square] = (Math.Min(levels[square].Low, low), Math.Max(levels[square].High, high));
+                    }
+                }
+            }
+        }
+
+        return (levels, deepest);
+    }
+
+    /// <summary>Whether a level's samples lie so far apart that only a few share what is laid out for them (<see cref="Look"/>).</summary>
+    public bool IsSparse(int level) => _rivers is not null && ((long)SurfaceChunk.Quads << level) <= 8L * _rivers.Tiles;
 
     /// <summary>How large a body's cells are against Earth's, 1 at most. All lengths and heights of hills shrink with them.</summary>
     public static double SizeOf(double radius, int fineSize) => Math.Min(1, radius * Math.PI / 2 / fineSize / EarthsCell);
+
+    /// <summary>How far ground moves at most for a change of its smooth height, in metres: near the sea's level hills grow with that, and gullies
+    /// come up from under it.</summary>
+    public static double MostOf(double change) => change == 0 ? 0 : (4 * change) + Math.Min(200, 2 * change);
 
     /// <summary>How a noise makes something vary: from a seventh to seven times, evenly about 1.</summary>
     public static double Vary(double noise, double much)
@@ -58,6 +199,9 @@ internal sealed class RiverField
         q *= 0.75 / Math.Sqrt(0.5625 + (q * q));
         return (1 + q) / (1 - q);
     }
+
+    /// <summary>Forgets what the calling thread has laid out: to measure a Node that comes first.</summary>
+    internal void Forget() => _rivers?.Open(isSparse: true).Forget();
 
     /// <summary>All about a place that doesn't depend on its ground.</summary>
     /// <param name="direction">A unit direction.</param>
@@ -87,17 +231,31 @@ internal sealed class RiverField
     /// <param name="place">From <see cref="Look"/>.</param>
     /// <param name="strength">How strong the ground's noise is there, in metres.</param>
     /// <param name="smooth">The ground's height without its small hills, in metres.</param>
-    /// <param name="water">The level of the river that stands there, in metres; <see cref="Dry"/> for none.</param>
+    /// <param name="noise">Its height with hills of noise, which count where <see cref="Share"/> is under 1.</param>
+    /// <param name="water">The level of the nearest river's water, in metres. It stands there where it is higher than the ground, and goes
+    /// on under the banks; <see cref="Dry"/> farther off.</param>
     [HotPath]
-    public double Height(in Place place, double strength, double smooth, out double water)
+    public double Height(ref Place place, double strength, double smooth, double noise, out double water)
     {
         water = Dry;
         smooth /= _size;
         var hills = new Hill(this, place, strength / _size, smooth);
         var height = hills.Height();
+        if (Share < 1)
+        {
+            // Beside a river it is water's all the same.
+            var own = Math.Max(Share, place.IsNear ? Ease((1_600 - place.Least) / 1_200) : 0);
+
+            // Two kinds of hills that know nothing of each other are only 0.7 times as rough half and half. These weights keep 0.9.
+            height = smooth + (((noise / _size) - smooth) * (1 - own)) + ((height - smooth) * (own * (2 - own)));
+        }
+
         if (place.IsNear)
         {
-            height += AtWater(place, height, ref water);
+            height += AtWater(ref place, height, ref water);
+
+            // Beside a river the ground may lie lower than its water, behind a bank: that doesn't fill.
+            water = water > height && !place.IsIn ? height - UnderGround : water;
             water *= _size;
         }
 
@@ -190,12 +348,12 @@ internal sealed class RiverField
     }
 
     // How much higher or lower the rivers' beds and banks make a place.
-    private double AtWater(in Place place, double height, ref double water)
+    private double AtWater(ref Place place, double height, ref double water)
     {
         var (desk, tile) = (place.Desk!, place.Tile!);
         var reach = Vector256.Create(ValleyShape.Bank);
         var (heavy, sum) = (Vector256.CreateScalar(0.01f), Vector256<float>.Zero);
-        var (heaviest, level) = (Vector256<float>.Zero, Vector256<float>.Zero);
+        var (heaviest, level, levels) = (Vector256<float>.Zero, Vector256<float>.Zero, Vector256<float>.Zero);
         for (var k = 0; k < place.Count; k++)
         {
             var group = desk.Which[k];
@@ -205,7 +363,7 @@ internal sealed class RiverField
                 var lane = System.Numerics.BitOperations.TrailingZeroCount(lanes);
                 if (desk.BendAt(tile.Whose[(group * 8) + lane], place.Direction, away[lane]) is { } bend)
                 {
-                    AtPieces(bend, (place.Direction - bend.Middle) * _radius, (float)height, ref heavy, ref sum, ref heaviest, ref level);
+                    AtPieces(bend, (place.Direction - bend.Middle) * _radius, (float)height, ref heavy, ref sum, ref heaviest, ref level, ref levels);
                 }
             }
         }
@@ -219,11 +377,18 @@ internal sealed class RiverField
             }
         }
 
-        return (double)Sum(sum) / Sum(heavy);
+        var weight = Sum(heavy);
+        place.IsIn = most > 0;
+        if (!place.IsIn && weight > 0.02f)
+        {
+            water = height + (Sum(levels) / (weight - 0.01f));
+        }
+
+        return (double)Sum(sum) / weight;
     }
 
     private static void AtPieces(
-        RiverStretches.Bend bend, double3 at, float height, ref Vector256<float> heavy, ref Vector256<float> sum, ref Vector256<float> heaviest, ref Vector256<float> levels)
+        RiverStretches.Bend bend, double3 at, float height, ref Vector256<float> heavy, ref Vector256<float> sum, ref Vector256<float> heaviest, ref Vector256<float> own, ref Vector256<float> levels)
     {
         var (zero, one) = (Vector256<float>.Zero, Vector256<float>.One);
         var (px, py, pz) = (Vector256.Create((float)at.X), Vector256.Create((float)at.Y), Vector256.Create((float)at.Z));
@@ -259,7 +424,8 @@ internal sealed class RiverField
             heavy += weight;
             var isMore = isIn & Vector256.GreaterThan(weight, heaviest);
             heaviest = Vector256.ConditionalSelect(isMore, weight, heaviest);
-            levels = Vector256.ConditionalSelect(isMore, level, levels);
+            own = Vector256.ConditionalSelect(isMore, level, own);
+            levels += weight * level;
         }
     }
 
@@ -279,6 +445,9 @@ internal sealed class RiverField
         internal double Mean;
         internal double3 Away;
         internal bool IsNear;
+
+        // Whether it lies in a river's water.
+        internal bool IsIn;
 
         // The near rivers' level, and the nearest one's own.
         internal double Level;
@@ -321,9 +490,9 @@ internal sealed class RiverField
 
             // Round tops, and dry valleys where the noise passes nought.
             double first = place.Noise[0], second = place.Noise[1];
-            var (a, b) = (Math.Sqrt((first * first) + 0.012), Math.Sqrt((second * second) + 0.02));
-            _top = (1.5 * a) + (0.6 * b) - 0.35;
-            _topRises = (place.Slopes.First * (1.5 * first / a)) + (place.Slopes.Second * (0.6 * second / b));
+            var (a, b) = (Math.Sqrt((first * first) + RoundBroad), Math.Sqrt((second * second) + RoundNear));
+            _top = (TopBroad * a) + (TopNear * b) - TopLess;
+            _topRises = (place.Slopes.First * (TopBroad * first / a)) + (place.Slopes.Second * (TopNear * second / b));
         }
 
         public double Height()
@@ -345,8 +514,8 @@ internal sealed class RiverField
             }
 
             height += Gullies(up, stands);
-            double fine = (0.005 * place.Noise[4]) + (0.0021 * place.Noise[5]) + (0.0011 * place.Noise[6]) + (0.0006 * place.Noise[7]);
-            return height + (Math.Min(_tall * 1.5, 700) * fine * (0.08 + (0.9 * rise)));
+            double fine = (Fine118 * place.Noise[4]) + (Fine57 * place.Noise[5]) + (Fine27 * place.Noise[6]) + (Fine13 * place.Noise[7]);
+            return height + (Math.Min(_tall * FineOfHills, FineHills) * fine * (FineOnFloor + (FineOnSlope * rise)));
         }
 
         // How many metres the first gullies push the hills' foot to and fro, so that spurs reach into the floor.
@@ -398,8 +567,9 @@ internal sealed class RiverField
 
             // Between two rivers close to each other nothing rises.
             var thin = 1 - ((1 - Ease((place.Away.Length() - 0.4) * 2)) * (1 - Ease((place.Least - Thin) / ThinWay)));
-            var lift = Ease(x / Math.Max(LeastLift, Lift / Math.Sqrt(steep))) * thin;
+            // A deep cut takes as long a way up as it is deep, or it would have walls.
             var over = Math.Max(_smooth - (Low * _tall), flat) - flat;
+            var lift = Ease(x / Math.Max(Math.Max(LeastLift, Lift / Math.Sqrt(steep)), Math.Min(over * LiftOfDepth, Reach))) * thin;
             var crest = x * steep;
             var falls = DetMath.Exp(-(crest * crest) / (CrestWay * CrestWay));
             var stands = (1 + (WideTall * wide)) * _tall * ((rise * (Base + (Own * _top))) + (Crest * (1 - falls))) * thin;

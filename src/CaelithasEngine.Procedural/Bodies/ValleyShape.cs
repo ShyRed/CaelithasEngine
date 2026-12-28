@@ -35,8 +35,8 @@ internal static class ValleyShape
     public const double CrestWay = 2_100;
 
     /// <summary>How far the smooth ground lies below the hills' middle, as a share of their height, and over what way from a river it is
-    /// reached.</summary>
-    public const double Low = 0.6, Lift = 1_500, LeastLift = 400;
+    /// reached: at least, and as a share of how high that is.</summary>
+    public const double Low = 0.6, Lift = 1_500, LeastLift = 400, LiftOfDepth = 1.5;
 
     /// <summary>How steep slopes are against <see cref="Span"/>, how much that and the floor differ along a river, how much from side to side,
     /// over how many metres, and from what height of hills on less.</summary>
@@ -52,8 +52,16 @@ internal static class ValleyShape
     /// <summary>How far the first gullies push the hills' foot to and fro, and how wide they are.</summary>
     public const double Push = 110, FirstGully = 1_300;
 
+    /// <summary>How high the noise makes a hill, about 1: by its size of 2,600 m, by that of 1,100 m, and what is taken off; and how round tops and
+    /// dry valleys are for each.</summary>
+    public const double TopBroad = 1.5, TopNear = 0.6, TopLess = 0.35, RoundBroad = 0.012, RoundNear = 0.02;
+
+    /// <summary>The fine noise, by its sizes of 118, 57, 27 and 13 m, as shares of the hills' height; how much of that counts, up to what
+    /// height; and what is left of it on a valley's floor and comes back up the slope.</summary>
+    public const double Fine118 = 0.005, Fine57 = 0.0021, Fine27 = 0.0011, Fine13 = 0.0006, FineOfHills = 1.5, FineHills = 700, FineOnFloor = 0.08, FineOnSlope = 0.9;
+
     /// <summary>The finer gullies: the widest, how much narrower each next one is, how deep, how much less deep each next one is.</summary>
-    public const double Gully = 640, GullyNarrower = 0.47, GullyDeep = 1.45 * 0.68, GullyLess = 0.78;
+    public const double Gully = 640, GullyNarrower = 0.47, GullyDeep = 1.45 * 0.8, GullyLess = 0.78;
 
     /// <summary>Of how many bends in a reach its valley follows them in full, and from how many on not at all. What isn't followed counts as
     /// river for this share.</summary>
@@ -62,6 +70,17 @@ internal static class ValleyShape
     /// <summary>How far from the water a bank shapes the ground.</summary>
     public const float Bank = 260;
 
+    /// <summary>The hills' height as a share of the strength of the ground's noise.</summary>
+    public const double OfStrength = 0.7;
+
+    /// <summary>Towards what height that levels off, in metres. An Earth hardly comes near it; a small body, whose noise is as strong on hills a
+    /// quarter as wide, would have walls without it.</summary>
+    public const double Highest = 2_600;
+
     /// <summary>The height of the hills for a strength of the ground's noise.</summary>
-    public static double Hills(double strength) => 0.8 * strength / (1 + (0.8 * strength / 2_200));
+    public static double Hills(double strength)
+    {
+        var (hills, share) = (OfStrength * strength, OfStrength * strength / Highest);
+        return hills / Math.Sqrt(1 + (share * share));
+    }
 }
