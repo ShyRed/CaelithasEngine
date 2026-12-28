@@ -168,7 +168,8 @@ WaterVertex placedWater(uint vertex, uint instance, bool last)
     o.river = besideRiver(lines[place.at.x], own, spacing * (1.0 + place.k), above);
     float3 lift = up * o.river.lift;
     o.slope = steepnessOf(normal, up);
-    if (place.k != 0.0)
+    // Where the parent has no liquid at one of the two, there is nothing to go to, and the depth stays until it takes over.
+    if (place.k != 0.0 && min(a, b) >= NoLiquid)
     {
         RiverSide sideA = besideRiver(lines[coarser.x], a, 2.0 * spacing, above);
         RiverSide sideB = besideRiver(lines[coarser.y], b, 2.0 * spacing, above);
@@ -188,7 +189,7 @@ WaterVertex placedWater(uint vertex, uint instance, bool last)
     o.relative = p;
     o.up = up;
     // A sample without liquid has no surface to join: its triangles are dropped, as a NaN position drops them.
-    if (min(own, min(a, b)) < NoLiquid)
+    if (own < NoLiquid)
     {
         o.position = float4(asfloat(0x7FC00000u));
         o.river.depth = 0.0;

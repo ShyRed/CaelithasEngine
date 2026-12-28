@@ -1,4 +1,5 @@
 using Brutal.Numerics;
+using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Rendering.Terrain;
 using CaelithasEngine.Universe.Surfaces;
 using CsCheck;
@@ -29,6 +30,7 @@ public sealed class TerrainCullTests
 
         // The streamer's occluder: a ball as low as the lowest ground any root admits.
         var ground = Enumerable.Range(0, 6).Min(face => Radius + surface.Bounds(new NodeId(face, 0, 0, 0)).Min);
+        using var pool = new GenerationPool(new GenerationPoolOptions { Threads = 1 });
         var direction = Gen.Select(Gen.Double[-1, 1], Gen.Double[-1, 1], Gen.Double[-1, 1], (x, y, z) => new double3(x, y, z));
         Gen.Select(direction, direction, Gen.Double[0.2, 5], Gen.Double[-1.4, 0.4], Gen.Int[0, 1_000_000]).Sample(
             (place, look, altitudeLog, pitch, pick) =>
@@ -73,17 +75,18 @@ public sealed class TerrainCullTests
                         Assert.True(kept || !InSight(eye, vertex, ground), $"{node} was culled, yet its vertex {Length(d):F0} m away is in sight.");
                     }
 
-                    HoldTheShownLiquid(surface, chunk, skirt, eye, 1);
-                    HoldTheShownLiquid(surface, chunk, skirt, eye, 2);
+                    HoldTheShownLiquid(surface, chunk, above, eye, pool, 0.5, 1);
+                    HoldTheShownLiquid(surface, chunk, above, eye, pool, 0.02, 2);
                 }
             },
             seed: seed,
             iter: iter);
     }
 
-    // Lifts the built Node's grid to a sea halfway up its ground, as water.slang does, at three moments of a morph. A quad
+    // Lifts the built Node's grid to a sea a share of the way up its ground, as water.slang does, at three moments of a morph into its parent, which
+    // comes to the streamer after it and stands under more of it, as far as a level's error goes: a puddle here may be a lake there. A quad
     // with a corner above the ground may show, so all of it must lie inside the bounds; the rest is under the ground.
-    private static void HoldTheShownLiquid(ISurface surface, SurfaceChunk chunk, double skirt, TerrainEye eye, int step)
+    private static void HoldTheShownLiquid(ISurface surface, SurfaceChunk chunk, SurfaceChunk above, TerrainEye eye, GenerationPool pool, double share, int step)
     {
         var points = chunk.Points.ToArray();
         var heights = new List<double>();
@@ -95,10 +98,25 @@ public sealed class TerrainCullTests
             }
         }
 
-        var level = (heights.Min() + heights.Max()) / 2;
-        chunk.BuildLiquid(new SeaSurface(surface, level));
+        var level = double.Lerp(heights.Min(), heights.Max(), share);
+        var sea = new SeaSurface(surface, level);
+        chunk.BuildLiquid(sea);
+        if (above != chunk)
+        {
+            above.BuildLiquid(new SeaSurface(surface, level + surface.LevelError(above.Node.Level)));
+        }
+
         var depths = chunk.LiquidDepths.ToArray();
-        var bounds = TerrainStreamer.LiquidBoundsOf(chunk, skirt, 0, out _, out _);
+        var (coarser, coarserDepths) = (above.Points.ToArray(), above.LiquidDepths.ToArray());
+        using var streamer = new TerrainStreamer(sea, new TerrainOptions { PoolSlots = 32 }, new NoUploads(), pool);
+        streamer.Integrate(chunk);
+        if (above != chunk)
+        {
+            streamer.Integrate(above);
+        }
+
+        Assert.True(streamer.IsResident(chunk.Node, out var slot));
+        var bounds = streamer.LiquidOf(slot).Bounds;
         var past = eye.PastHorizon(bounds.Centre, bounds.Radius, Radius + level, Radius + level);
         var shown = 0;
         foreach (var factor in (double[])[0, 0.5, 1])
@@ -126,7 +144,7 @@ public sealed class TerrainCullTests
             (double3 Point, double Depth) Lifted(int i, int j)
             {
                 var (a, b) = TerrainMorph.Targets(i, j, step);
-                var (own, first, second) = (At(i, j), At(a.X, a.Y), At(b.X, b.Y));
+                var (own, first, second) = (At(points, depths, SurfaceChunk.IndexOf(i, j)), Above(a), Above(b));
                 return (
                     own.Point + ((((first.Point + second.Point) * 0.5) - own.Point) * factor),
                     own.Depth + ((((first.Depth + second.Depth) * 0.5) - own.Depth) * factor));
@@ -135,10 +153,17 @@ public sealed class TerrainCullTests
 
         Assert.True(shown > 0, $"{chunk.Node} shows no liquid.");
 
-        (double3 Point, double Depth) At(int i, int j)
+        (double3 Point, double Depth) Above(int2 at) =>
+            At(coarser, coarserDepths, above == chunk ? SurfaceChunk.IndexOf(at.X, at.Y) : TerrainMorph.IndexInParent(chunk.Node, at.X, at.Y));
+
+        static (double3 Point, double Depth) At(double3[] points, float[] depths, int index) =>
+            (points[index] * (1 + (depths[index] / Length(points[index]))), depths[index]);
+    }
+
+    private sealed class NoUploads : ITileUploads
+    {
+        public void Write(int slot, SurfaceChunk chunk)
         {
-            var index = SurfaceChunk.IndexOf(i, j);
-            return (points[index] * (1 + (depths[index] / Length(points[index]))), depths[index]);
         }
     }
 
