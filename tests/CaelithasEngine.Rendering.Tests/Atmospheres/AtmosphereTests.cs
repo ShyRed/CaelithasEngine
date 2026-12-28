@@ -945,6 +945,10 @@ public sealed unsafe class AtmosphereTests : IDisposable
         Assert.InRange(Shown() - dark, -1e-4 * expected, 1e-4 * expected);
         (torch.Reach, torch.Cone) = (20, new LightCone(new double3(0, 1, 0), 0.3, 0.6));
         Assert.InRange(Shown() - dark, -1e-4 * expected, 1e-4 * expected);
+
+        // A lamp with a beam instead, turned at the ground: as bright inside its beam as a light all around.
+        torch.Cone = new LightCone(new double3(-1, -2, 0), 0.3, 0.6);
+        Assert.Equal(1, (Shown() - dark) / (lit - dark), 0.02);
         torch.Cone = null;
         Assert.True(renderer.RemoveLight(torch));
         foreach (var light in faint)

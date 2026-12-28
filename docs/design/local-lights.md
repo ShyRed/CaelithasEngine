@@ -20,7 +20,7 @@ Status: being built (L1), brought forward from M7 · Torches, campfires and lamp
 
 ## What a game does
 
-`Renderer.AddLight` gives a `LocalLight`; the game sets its strength, colour, reach and cone, and moves it by its `Position`, as it moves a `MeshInstance`. `LocalLight.ColorOf` gives a glowing body's colour.
+`Renderer.AddLight` gives a `LocalLight`; the game sets its strength, colour, reach and cone, and moves it by its `Position`, as it moves a `MeshInstance`. `LocalLight.ColorOf` gives a glowing body's colour. So one light serves a torch that is carried, a campfire, a white ceiling lamp and a headlight with a beam; nothing in it knows of fire.
 
 **Real fire looks right as it is.** At the night's lowest exposure (EV100 −4) a surface under 0.21 lux shows as middle grey, about a full moon's light. So a torch of 10 cd does that at 7 m and is lost in the dark at about 20 m; a fire of 150 cd at 27 m and 75 m. The sample uses these two. The exposure goes by the lit part of a night, not by the black around it ([exposure.md](exposure.md)).
 
