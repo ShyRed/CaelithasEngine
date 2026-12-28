@@ -94,10 +94,15 @@ internal sealed class ErosionStage : BodyStage<ErosionParameters>
         var grid = input.Grid;
         var before = input.Before.Layer<float>(HeightStage.Layer).Memory;
         var hardness = Rock(parameters.Seed, grid, context);
-        var young = input.Before.Find<byte>(Volcanoes.Young);
-        if (young is not null)
+        var young = input.Before.Find<byte>(Volcanoes.Young)?.Memory ?? default;
+        if (input.Before.Find<int>(SteepVolcanoes.Layer) is { } steep)
         {
-            Harden(hardness, young.Memory, context);
+            young = WithSteep(young, steep.Memory, context);
+        }
+
+        if (!young.IsEmpty)
+        {
+            Harden(hardness, young, context);
         }
 
         if (input.Before.Find<byte>(OldRanges.Core) is { } core)
@@ -109,7 +114,7 @@ internal sealed class ErosionStage : BodyStage<ErosionParameters>
         before.CopyTo(height);
         var datum = Datum(grid, before.Span, input.Before.Layer<float>(HeightStage.Uplift).Values);
         var erosion = new Erosion(grid, parameters.Seed.Derive("routing"), before, datum + (Highest * parameters.Scale), Low * parameters.Scale, context);
-        erosion.Wear(Water(parameters.Rain, input.Before, context), Wearing(parameters.Rain.Lapse, input.Before, hardness, young?.Memory ?? default, context), height);
+        erosion.Wear(Water(parameters.Rain, input.Before, context), Wearing(parameters.Rain.Lapse, input.Before, hardness, young, context), height);
 
         // The Climate's mean is the ground's, and that lies lower now. So at height 0 it is colder.
         var shift = parameters.Rain.Lapse * (MeanSurface(grid, height) - MeanSurface(grid, before.Span));
@@ -169,6 +174,18 @@ internal sealed class ErosionStage : BodyStage<ErosionParameters>
             hardness[cell] = (byte)(hardness[cell] + ((255 - hardness[cell]) * much.Span[cell] / 255));
         }
     });
+
+    // Steep volcanoes still grow too. The map has less than their whole height, and rivers that took to it would run over them.
+    private static ReadOnlyMemory<byte> WithSteep(ReadOnlyMemory<byte> young, ReadOnlyMemory<int> steep, GenContext context)
+    {
+        var all = context.Rent<byte>(steep.Length);
+        for (var cell = 0; cell < all.Length; cell++)
+        {
+            all.Span[cell] = steep.Span[cell] != 0 ? (byte)255 : young.IsEmpty ? (byte)0 : young.Span[cell];
+        }
+
+        return all;
+    }
 
     // Each cell's runoff, as Erosion counts it.
     private static Memory<long> Water(RainParameters rain, BodyMap map, GenContext context)

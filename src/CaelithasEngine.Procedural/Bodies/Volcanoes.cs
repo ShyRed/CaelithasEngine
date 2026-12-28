@@ -18,6 +18,9 @@ internal readonly record struct LandformParameters(double Chains, double Height,
     /// <summary>Old ranges, in times Earth's.</summary>
     public double Ranges { get; init; }
 
+    /// <summary>Steep volcanoes, in times Earth's.</summary>
+    public double Steep { get; init; }
+
     // The smallest body that is warm enough inside, in Earth's masses.
     private const double LeastMass = 0.1;
 
@@ -26,22 +29,28 @@ internal readonly record struct LandformParameters(double Chains, double Height,
     {
         var asked = AmountsOf(body);
         var chains = asked.VolcanoHeight == 0 ? 0 : asked.VolcanoChains!.Value;
+        var steep = asked.VolcanoHeight == 0 ? 0 : asked.SteepVolcanoes!.Value;
         var ranges = asked.OldRanges!.Value;
-        return chains == 0 && ranges == 0 && asked.Pins.Count == 0 ? null
-            : new LandformParameters(chains, asked.VolcanoHeight, asked.Pins, body.Recipe.Radius) { Ranges = ranges };
+        return chains == 0 && steep == 0 && ranges == 0 && asked.Pins.Count == 0 ? null
+            : new LandformParameters(chains, asked.VolcanoHeight, asked.Pins, body.Recipe.Radius) { Ranges = ranges, Steep = steep };
     }
 
     /// <summary>What a body's Recipe asks for, with the amounts it leaves to the body worked out.</summary>
     public static Landforms AmountsOf(BodyInput body)
     {
         var asked = body.Recipe.Landforms;
-        var chains = asked.VolcanoChains ?? (body.Nature.Mass < LeastMass * Climate.BodyNature.EarthMass ? 0
+        var (isCold, hasPlates) = (body.Nature.Mass < LeastMass * Climate.BodyNature.EarthMass, body.Recipe.Tectonics.Style != TectonicStyle.None);
+        var chains = asked.VolcanoChains ?? (isCold ? 0
             : 0.3 + (1.7 * body.Recipe.Seed.Derive("volcano-chains").Derive("amount").ToUnitDouble()));
 
+        // Where a plate goes under another: without plates none does.
+        var steep = asked.SteepVolcanoes ?? (isCold || !hasPlates ? 0
+            : 0.3 + (1.7 * body.Recipe.Seed.Derive("steep-volcanoes").Derive("amount").ToUnitDouble()));
+
         // Where plates met long ago: without plates nothing did.
-        var ranges = asked.OldRanges ?? (body.Recipe.Tectonics.Style == TectonicStyle.None ? 0
+        var ranges = asked.OldRanges ?? (!hasPlates ? 0
             : 0.3 + (1.7 * body.Recipe.Seed.Derive("old-ranges").Derive("amount").ToUnitDouble()));
-        return asked with { VolcanoChains = chains, OldRanges = ranges };
+        return asked with { VolcanoChains = chains, SteepVolcanoes = steep, OldRanges = ranges };
     }
 
     public void Write(ref RecipeWriter writer)
@@ -61,6 +70,12 @@ internal readonly record struct LandformParameters(double Chains, double Height,
             writer.Write("old-ranges");
             writer.Write(Ranges);
         }
+
+        if (Steep != 0)
+        {
+            writer.Write("steep-volcanoes");
+            writer.Write(Steep);
+        }
     }
 
     /// <summary>Whether there may be volcanoes.</summary>
@@ -68,6 +83,9 @@ internal readonly record struct LandformParameters(double Chains, double Height,
 
     /// <summary>Whether there may be old ranges.</summary>
     public bool HasRanges => Ranges > 0 || HasPin(LandformKind.OldRange);
+
+    /// <summary>Whether there may be steep volcanoes.</summary>
+    public bool HasSteep => Steep > 0 || HasPin(LandformKind.SteepVolcano);
 
     private bool HasPin(LandformKind kind)
     {

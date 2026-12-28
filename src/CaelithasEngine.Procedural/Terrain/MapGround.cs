@@ -28,6 +28,8 @@ internal sealed class MapGround : IHeightField
 
     private readonly double[] _smoothErrors;
     private readonly BodyField _map;
+    private readonly SteepGround? _steep;
+    private readonly MapShape _shape;
     private readonly BodyField _strength;
     private readonly Fbm _broad;
     private readonly Fbm _fine;
@@ -45,6 +47,8 @@ internal sealed class MapGround : IHeightField
         _smoothErrors = smoothErrors ?? [];
         Rivers = rivers;
         _map = shape.Map;
+        _steep = shape.Steep;
+        _shape = shape;
         _strength = shape.Strength;
         (_broad, _fine) = shape.Noise(0, int.MaxValue);
         (_smoothBroad, _smoothFine) = shape.Noise(0, SmoothOctaves);
@@ -77,7 +81,8 @@ internal sealed class MapGround : IHeightField
     public double Height(double3 direction, double change, RiverCells? small, bool isSparse, out double water)
     {
         Rivers!.Look(direction, small, isSparse, out var place);
-        var strength = _strength.Sample(direction);
+        var strength = _shape.StrengthAt(direction, out var steep);
+        change += steep;
         return Rivers.Height(ref place, strength, Smooth(direction, strength) + change, Noise(direction, strength) + change, out water);
     }
 
@@ -86,7 +91,8 @@ internal sealed class MapGround : IHeightField
     public (double Now, double Before) Heights(double3 direction, double change, double changeBefore, RiverCells? small, RiverCells? smallBefore, bool isSparse, out double water)
     {
         Rivers!.Look(direction, smallBefore, isSparse, out var place);
-        var strength = _strength.Sample(direction);
+        var strength = _shape.StrengthAt(direction, out var steep);
+        (change, changeBefore) = (change + steep, changeBefore + steep);
         var smooth = Smooth(direction, strength);
         var noise = Noise(direction, strength);
         var before = Rivers.Height(ref place, strength, smooth + changeBefore, noise + changeBefore, out _);
@@ -105,7 +111,7 @@ internal sealed class MapGround : IHeightField
     {
         _grainBroad.Sample(direction, out var broad);
         _grainFine.Sample(direction, out var fine);
-        return (broad + fine) * (_strength.Sample(direction) * Rivers!.Share);
+        return (broad + fine) * (_strength.Sample(direction) * (_steep?.Kept(direction) ?? 1) * Rivers!.Share);
     }
 
     // Of a small Node by nine of its points: between them the ground lies no farther off than from any grid as wide. Of a large one by the ranges
@@ -128,7 +134,7 @@ internal sealed class MapGround : IHeightField
             // Two quads a side, not 64: the grid of five levels up. There is one: samples lie as far apart as on Earth at least, so none so
             // close is above level 12.
             var level = node.Level - 5;
-            var off = _smoothErrors[level] + (rivers.Size * ValleyLimits.MostOff(rivers.SpacingOf(level), hills, rivers.Width)) + 0.05;
+            var off = SteepError(node, level) + _smoothErrors[level] + (rivers.Size * ValleyLimits.MostOff(rivers.SpacingOf(level), hills, rivers.Width)) + 0.05;
             // A wide river may run between the nine, and on low land its bed is most of the relief: no deeper than the deepest, nor than
             // a bank falls over the Node.
             var (deepest, top, deep) = levels;
@@ -140,6 +146,12 @@ internal sealed class MapGround : IHeightField
         var (mapMin, mapMax) = _map.Range(node);
         var (broadMin, broadMax) = _smoothBroad.Range(centre, reach);
         var (fineMin, fineMax) = _smoothFine.Range(centre, reach);
+        if (_steep is not null)
+        {
+            var steep = _steep.Range(node, centre, reach);
+            (least, most) = (least + steep.Min, most + steep.Max);
+        }
+
         var (low, high) = (mapMin + Math.Min(0, (broadMin + fineMin) * strongest) + least, mapMax + Math.Max(0, (broadMax + fineMax) * strongest) + most);
 
         // The hills' middle lies under the smooth ground, their highest tops 1.92 of their height over their foot; gullies and fine noise more.
@@ -163,18 +175,46 @@ internal sealed class MapGround : IHeightField
         _map.Sample(direction) + (strength * (_smoothBroad.Sample(direction) + _smoothFine.Sample(direction)));
 
     /// <inheritdoc/>
-    public double Height(double3 direction) =>
-        _map.Sample(direction) + (_strength.Sample(direction) * (_broad.Sample(direction) + _fine.Sample(direction)));
+    public double Height(double3 direction)
+    {
+        var strength = _shape.StrengthAt(direction, out var steep);
+        var height = _map.Sample(direction) + (strength * (_broad.Sample(direction) + _fine.Sample(direction)));
+        return _steep is null ? height : height + steep;
+    }
 
     /// <inheritdoc/>
     public double Height(double3 direction, out double3 gradient)
     {
         var map = _map.Sample(direction, out var mapGradient);
         var strength = _strength.Sample(direction, out var strengthGradient);
+        var (steep, steepGradient) = (0.0, default(double3));
+        if (_steep is not null)
+        {
+            steep = _steep.Rise(direction, out var kept, out steepGradient, out var keptGradient);
+            strengthGradient = (strengthGradient * kept) + (keptGradient * strength);
+            strength *= kept;
+        }
+
         var noise = _broad.Sample(direction, out var broadGradient) + _fine.Sample(direction, out var fineGradient);
         gradient = mapGradient + (strengthGradient * noise) + ((broadGradient + fineGradient) * strength);
-        return map + (strength * noise);
+        var height = map + (strength * noise);
+        if (_steep is null)
+        {
+            return height;
+        }
+
+        gradient += steepGradient;
+        return height + steep;
     }
+
+    /// <summary>As <see cref="ISurface.NodeError"/>: more where a steep volcano stands, whose gullies a level's error doesn't know of.</summary>
+    /// <param name="area">The part of the body.</param>
+    /// <param name="level">The grid's.</param>
+    /// <param name="ordinary">That level's error.</param>
+    [HotPath]
+    public double NodeError(NodeId area, int level, double ordinary) => ordinary + SteepError(area, level);
+
+    private double SteepError(NodeId area, int level) => _steep?.ErrorIn(area, level) ?? 0;
 
     /// <summary>As <see cref="ISurface.Bounds"/>.</summary>
     public HeightRange Bounds(NodeId node) => Bounds(node, 0, 0, null, null, Rivers?.LevelsIn(node) ?? RiverLevels.None);
@@ -200,6 +240,14 @@ internal sealed class MapGround : IHeightField
         var (broadMin, broadMax) = _broad.Range(centre, reach);
         var (fineMin, fineMax) = _fine.Range(centre, reach);
         var (low, high) = (broadMin + fineMin, broadMax + fineMax);
+        if (_steep is not null)
+        {
+            // On one the noise is weaker than any cell says.
+            var steep = _steep.Range(node, centre, reach);
+            (least, most) = (least + steep.Min, most + steep.Max);
+            weakest = 0;
+        }
+
         return RockyGround.Padded(mapMin + (low * (low < 0 ? strongest : weakest)) + least, mapMax + (high * (high > 0 ? strongest : weakest)) + most);
     }
 }

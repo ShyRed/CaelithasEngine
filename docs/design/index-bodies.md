@@ -14,5 +14,5 @@ How the ground, water and climate of a planet or moon are made from a Recipe, an
 | [body-recipes.md](body-recipes.md) | Bodies made to order: `BodyRecipe` parameters, starting points, checks, adding, replacing and removing bodies during play, how they are drawn, `BodyScreen` |
 | [body-screen.md](body-screen.md) | `BodyScreen`: picking a planet, changing it by rows, having it made and going there |
 | [body-surface-classes.md](body-surface-classes.md) | Surface Classes of a body: one table in the Recipe, the first row that fits; the default rows, a developer's own, keys and saved Recipes |
-| [body-landforms.md](body-landforms.md) | Landforms as optional building blocks: rules, kinds and their order; no Stamp built |
+| [body-landforms.md](body-landforms.md) | Landforms as optional building blocks: rules, kinds and their order; volcanoes and old ranges built |
 | [climate-and-weather.md](climate-and-weather.md) | Climate from star flux, tilt and spin; Weather Systems and Weather Kinds as pure functions of Universe Time; wind; the Gameplay weather fields, wetness and snow; Weather Overrides, lightning and forecasts; not built |

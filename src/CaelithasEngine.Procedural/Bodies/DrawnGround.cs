@@ -185,6 +185,10 @@ internal sealed class DrawnGround : ISurface
         return _errors[level];
     }
 
+    /// <inheritdoc/>
+    [HotPath]
+    public double NodeError(NodeId area, int level) => _field.Coarse.NodeError(area, level, LevelError(level));
+
     public SurfaceEstimate Estimate(NodeId node) => RockyGround.Estimate(_field, node, _sea.Level);
 
     public void Build(NodeId node, SurfaceChunk chunk)

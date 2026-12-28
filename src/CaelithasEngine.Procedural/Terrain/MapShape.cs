@@ -1,3 +1,4 @@
+using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Procedural.Bodies;
@@ -86,7 +87,10 @@ internal sealed class MapShape
         }
 
         _radius = recipe.Radius;
-        Map = new BodyField(map, HeightStage.Layer);
+        FineSide = Math.PI / 2 / (size * BakeRegions.Fineness);
+        Steep = SteepGround.Of(recipe, map);
+        var heights = Steep is null ? map.Layer<float>(HeightStage.Layer) : new BodyLayer<float>(HeightStage.Layer, Steep.Without(map.Layer<float>(HeightStage.Layer)));
+        Map = Steep is null ? new BodyField(map, HeightStage.Layer) : new BodyField(new BodyMap(map.Grid, heights), HeightStage.Layer);
 
         // A map cell is a quarter of a great circle over the size, and the first lattice cell two of them.
         while (LeastSize << _first < size)
@@ -116,7 +120,7 @@ internal sealed class MapShape
 
         var (broad, fine) = Noise(0, octaves);
         var bound = broad.Bound + fine.Bound;
-        var strengths = Strengths(recipe, map.Grid, map.Layer<float>(HeightStage.Layer), bound);
+        var strengths = Strengths(recipe, map.Grid, heights, bound);
         if (map.Find<byte>(Volcanoes.Young) is { } young)
         {
             // Lava that has just run is smooth, however steep it lies.
@@ -130,8 +134,9 @@ internal sealed class MapShape
         var (lowest, highest) = Extremes(Map);
         var (_, strongest) = Extremes(Strength);
         var reach = strongest * bound;
-        Relief = new HeightRange(lowest - reach, highest + reach);
-        _mapReach = Math.Max(-lowest, highest);
+        var steep = Steep is null ? default : Steep.All;
+        Relief = new HeightRange(lowest - reach + steep.Min, highest + reach + steep.Max);
+        _mapReach = Math.Max(-lowest, highest) + steep.Max;
 
         // Per radian, for the whole body: a level has one error.
         var perCell = size / CornerCell;
@@ -140,14 +145,37 @@ internal sealed class MapShape
         _strengthLimits = new Limits(strongest, FieldSlope * strengthStep * perCell, FieldBend * strengthStep * perCell * perCell);
     }
 
+    /// <summary>The side of a region's fine cell, as a chord.</summary>
+    public double FineSide { get; }
+
     /// <summary>The body's radius, in metres.</summary>
     public double Radius => _radius;
 
-    /// <summary>The coarse map's own smooth ground.</summary>
+    /// <summary>The coarse map's own smooth ground, without <see cref="Steep"/>.</summary>
     public BodyField Map { get; }
 
-    /// <summary>The noise's amplitude in each place, in metres.</summary>
+    /// <summary>The steep volcanoes that stand on it; null for none.</summary>
+    public SteepGround? Steep { get; }
+
+    /// <summary>The noise's amplitude in each place, in metres, before <see cref="Steep"/> weakens it (<see cref="StrengthAt"/>).</summary>
     public BodyField Strength { get; }
+
+    /// <summary>The noise's amplitude at a place, in metres: less on a steep volcano, down to a tenth.</summary>
+    /// <param name="direction">A unit direction.</param>
+    /// <param name="steep">That volcano's height there, which belongs to the smooth ground; 0 beside one.</param>
+    [HotPath]
+    public double StrengthAt(double3 direction, out double steep)
+    {
+        var strength = Strength.Sample(direction);
+        steep = 0;
+        if (Steep is not null)
+        {
+            steep = Steep.Rise(direction, out var kept);
+            strength *= kept;
+        }
+
+        return strength;
+    }
 
     /// <summary>The largest of <see cref="Strength"/>.</summary>
     public double Strongest => _strengthLimits.Most;
