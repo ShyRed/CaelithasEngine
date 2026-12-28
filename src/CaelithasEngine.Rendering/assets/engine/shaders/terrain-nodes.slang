@@ -8,16 +8,17 @@ struct NodeRecord
 {
     float4 morph;        // x: where the morph starts, metres; y: where it ends; z: skirt depth; w: its terrain's index
                          // among the View's, a whole number, which names its TerrainMotion
-    uint4 info;          // x: Tile Pool slot; y: edges facing a coarser Node, from bit 4 those facing finer Nodes, its mixed
-                         // edges (SelectedNode.MixedEdges) in both, and from bit 8 where the mixed one along x ends its
-                         // morph (TerrainMorph.EdgeCode); z:
-                         // 0, or where its slot's changes start in poolLow, for a Node that holds the ground before and
-                         // after the step its terrain goes through (TerrainInstance.ChangeTo); w: the step between the
-                         // rows and columns drawn, 1 or 2 (TerrainGrid), and from bit 8 where the mixed one along y ends. The upper halves of w and y: how much of that
-                         // change is still to come, of 65,535, in this Frame and in the last
+    uint4 info;          // x: Tile Pool slot; y: where its parent's samples lie, which it morphs into (TerrainMorph.TileCode); z: what the
+                         // vertices on its edges and corners do, two bits for each place (morphFactor), and from bit 24 the step between the
+                         // rows and columns drawn, 1 or 2 (TerrainGrid); w: 0, or for a Node in a step of its terrain
+                         // (TerrainInstance.ChangeTo) from bit 2 how many samples further its changes lie in poolLow, bit 0 for its own
+                         // samples and bit 1 for its parent's
     uint4 layers;        // the TerrainMaterial's layers' material rows: Shore, Flat, Slope, Steep
     float4 sward;        // rgb: TerrainMaterial.Sward or Tint, linear; w: 0 for neither, 1 for the sward, 2 for the tint,
                          // and 4 more without snow or 8 more with snow at every height
+    uint4 change;        // with HasStep alone: x: how much of the step is still to come, of 65,535, in this Frame and from bit 16 in the last;
+                         // y: where the mixed edge along x ends its morph (TerrainMorph.EdgeCode), and from bit 8 the one along y; z: where
+                         // each mixed corner does, a byte each
 };
 
 // One Tile Pool sample, TerrainPosition.Sample: a ground point in the body-fixed frame as whole units (floats) plus
@@ -27,7 +28,7 @@ struct TileSample
     float3 high;
     uint normal;
     uint lowXY;          // x in the low half, y in the high half
-    uint lowZ;           // z in the low half; in the high half the way to the coarser level's normal (turnedNormal)
+    uint lowZ;           // z in the low half
 };
 
 // One terrain in one View. The textures' origin is the eye's position in body axes in repeats, less whole multiples of
@@ -94,37 +95,25 @@ float3 decodeNormal(uint packed)
     return normalize(float3(x, y, z));
 }
 
-// The packed normal the next coarser level has at a sample both share, TerrainPosition.Turned: each half of the octahedral pair moves by the
-// square of eight bits with its sign, 0 where a level's normals are the ground's own. In the southern half the pair is folded over, so it is
-// folded back before and again after.
-int2 foldedNormal(int2 pair)
-{
-    return (32767 - abs(pair.yx)) * int2(pair.x < 0 ? -1 : 1, pair.y < 0 ? -1 : 1);
-}
-
-uint turnedNormal(uint packed, uint lowZ)
-{
-    int2 root = int2(int(lowZ << 8) >> 24, int(lowZ) >> 24);
-    if (all(root == 0))
-    {
-        return packed;
-    }
-
-    int2 own = int2(int(packed << 16) >> 16, int(packed) >> 16);
-    bool isSouthern = abs(own.x) + abs(own.y) > 32767;
-    own = isSouthern ? foldedNormal(own) : own;
-    int2 to = clamp(own + (root * abs(root)), -32767, 32767);
-    to = isSouthern ? foldedNormal(to) : to;
-    return (uint(to.x) & 0xFFFFu) | (uint(to.y) << 16);
-}
-
-// i and j are never -1 here (every caller's sample lies in the tile's 65 x 65 grid, the border unread): the +1 border
-// would fold into the load's immediate offset and leave a negative 32-bit register offset, which AMD's Windows shader
+// The index of a Node's own sample (i, j). They are never -1 here (every caller's sample lies in the tile's 65 x 65 grid, the border unread): the
+// +1 border would fold into the load's immediate offset and leave a negative 32-bit register offset, which AMD's Windows shader
 // compiler zero-extends, so the read lands 4 GiB away (#144). A read of the border must build its index from
 // non-negative terms instead, as scatter.slang's third() does.
-TileSample sampleAt(uint tile, int i, int j)
+uint ownIndex(NodeRecord node, int i, int j)
 {
-    uint index = tile + uint((j + 1) * int(Stride) + i + 1);
+    return (node.info.x * Stride * Stride) + uint((j + 1) * int(Stride) + i + 1);
+}
+
+// The index of its parent's sample at the same place, i and j even in the grid's steps: every second one of the Node is the parent's next. A Node
+// without a parent reads its own.
+uint coarserIndex(NodeRecord node, int i, int j)
+{
+    uint shift = node.info.y & 1u;
+    return (node.info.y >> 2) + ((uint(j) >> shift) * Stride) + (uint(i) >> shift);
+}
+
+TileSample sampleAt(uint index)
+{
     uint4 high = pool[index];
     uint2 low = poolLow[index];
     TileSample s;
@@ -139,23 +128,23 @@ TileSample sampleAt(uint tile, int i, int j)
 // over a millisecond (docs/design/terrain-change.md).
 [[vk::constant_id(2)]] const uint HasStep = 0;
 
-// Whether a Node holds the ground before the step too.
+// Whether a Node or its parent holds the ground before the step too.
 bool changes(NodeRecord node)
 {
-    return HasStep != 0u && node.info.z != 0u;
+    return HasStep != 0u && node.info.w != 0u;
 }
 
 // How much of the change is still to come, 1 to 0: in this Frame, or the last.
 float toCome(NodeRecord node, bool last)
 {
-    return float((last ? node.info.y : node.info.w) >> 16) * (1.0 / 65535.0);
+    return float(last ? node.change.x >> 16 : node.change.x & 0xFFFFu) * (1.0 / 65535.0);
 }
 
-// A sample's change in a step, of a Node with info.z: x: by how many metres the point is higher than before it, float
-// bits; y: the normal before, packed.
-uint2 changeAt(NodeRecord node, int i, int j)
+// The change of the sample at an index in a step, of a Node that changes: x: by how many metres the point is higher than before it, float
+// bits; y: the normal before, packed. of: 1 for the Node's own samples, 2 for its parent's; those that hold one ground alone are as they were.
+uint2 changeAt(NodeRecord node, uint of, uint index, uint normal)
 {
-    return poolLow[node.info.z + uint((j + 1) * int(Stride) + i + 1)];
+    return (node.info.w & of) == 0u ? uint2(0u, normal) : poolLow[(node.info.w >> 2) + index];
 }
 
 float3 lowOf(TileSample s)
@@ -186,7 +175,7 @@ bool before(float3 x, float3 y)
     return u.x != w.x ? u.x < w.x : u.y != w.y ? u.y < w.y : u.z < w.z;
 }
 
-// A Node's vertex: its sample, the two even samples it morphs between, how far it has (k), and where that puts it from
+// A Node's vertex: its sample, the two of its parent's it morphs between, how far it has (k), and where that puts it from
 // the eye in body axes, before a skirt drops it.
 struct NodeVertex
 {
@@ -195,9 +184,7 @@ struct NodeVertex
     TileSample b;
     int i;
     int j;
-    int di;              // the grid's step where i is odd in steps, else 0, and dj j: a and b are the samples at
-                         // (i - di, j - dj) and (i + di, j + dj)
-    int dj;
+    uint3 at;            // the indices of own, a and b
     float k;
     float3 p;
     bool skirt;
@@ -217,34 +204,36 @@ TerrainMotion motionOfTerrain(NodeRecord node)
     return motion;
 }
 
-// The morph factor by the unmorphed vertex's distance, then the edge rules: odd vertices facing a coarser Node snap
-// fully, those facing finer Nodes stay (TerrainMorph.EdgeFactor). An edge facing a Node of the same level that ends its
-// morph elsewhere takes the one end both Nodes were given, on both sides, so the two draw it with the same bits.
+// The morph factor by the unmorphed vertex's distance, unless the vertex lies on an edge or corner that others draw too: then by the rule all
+// of them have for it (TerrainMorph.Rules), so they draw it with the same bits. 1: fully, as one of them is coarser; 2: not at all, as one is
+// finer; 3: they are of one level and end their morphs elsewhere, so all take the first of those ends.
 float morphFactor(NodeRecord node, int i, int j, float3 v)
 {
     float k = saturate((length(v) - node.morph.x) / (node.morph.y - node.morph.x));
-    uint edge = i == 0 ? 1u : i == int(Quads) ? 2u : j == 0 ? 4u : j == int(Quads) ? 8u : 0u;
+    uint place = (i == 0 ? 1u : i == int(Quads) ? 2u : 0u) | (j == 0 ? 4u : j == int(Quads) ? 8u : 0u);
+    uint rule = (node.info.z >> (2u * place)) & 3u;
 
-    // Both at once is a mixed edge. Only the pipelines with HasStep draw Nodes with one: in the others this alone, though never
+    // Only the pipelines with HasStep draw Nodes with the third: in the others this alone, though never
     // true, cost an AMD integrated GPU 0.1 ms a Frame.
-    if (HasStep != 0u && (node.info.y & edge) != 0 && (node.info.y & (edge << 4)) != 0)
+    if (HasStep != 0u && rule == 3u)
     {
-        uint code = ((edge < 4u ? node.info.y : node.info.w) >> 8) & 255u;
-        return saturate(((length(v) / asfloat((code << 20) + 0x3F800000u)) - 0.75) / 0.2475);
+        uint corner = ((place >> 1) & 1u) | ((place >> 2) & 2u);
+        uint code = (place & (place - 1u)) != 0u ? node.change.z >> (8u * corner) : node.change.y >> (place < 4u ? 0u : 8u);
+        return saturate(((length(v) / asfloat(((code & 255u) << 20) + 0x3F800000u)) - 0.75) / 0.2475);
     }
 
-    return (node.info.y & edge) != 0 ? 1.0 : (node.info.y & (edge << 4)) != 0 ? 0.0 : k;
+    return rule == 0u ? k : float(rule & 1u);
 }
 
-// Towards the midpoint of the two even vertices the coarser grid joins (TerrainMorph.Position). A vertex that
-// does not move takes v itself, and the two targets are summed in an order fixed by their bits, not by the Node's
+// Towards the midpoint of the two samples the parent's grid joins (TerrainMorph.Position). A vertex that
+// does not move takes v itself, one that is there the midpoint itself, and the two targets are summed in an order fixed by their bits, not by the Node's
 // orientation: a driver may reassociate without NoContraction, so shared vertices must take identical paths.
-float3 morphed(float3 v, float3 ra, float3 rb, int di, int dj, float k)
+float3 morphed(float3 v, float3 ra, float3 rb, float k)
 {
     float3 first = before(rb, ra) ? rb : ra;
     float3 second = before(rb, ra) ? ra : rb;
     float3 middle = (first + second) * 0.5;
-    return (di | dj) == 0 || k == 0.0 ? v : v + ((middle - v) * k);
+    return k == 0.0 ? v : k == 1.0 ? middle : v + ((middle - v) * k);
 }
 
 // last: placed as the last Frame placed it, for the pre-pass's motion. The samples are where the last Frame's eye saw
@@ -259,8 +248,6 @@ NodeVertex nodeVertex(NodeRecord node, uint vertex, bool last)
     }
 
     float3 shift = float3(motion.row0.w, motion.row1.w, motion.row2.w);
-    uint tile = node.info.x * Stride * Stride;
-
     bool skirt = vertex >= GridVertices;
     int i;
     int j;
@@ -278,14 +265,16 @@ NodeVertex nodeVertex(NodeRecord node, uint vertex, bool last)
         j = int(vertex / Samples);
     }
 
-    TileSample own = sampleAt(tile, i, j);
+    NodeVertex place;
+    place.at.x = ownIndex(node, i, j);
+    TileSample own = sampleAt(place.at.x);
     float3 v = relativeOf(own);
     float3 higher = float3(0.0, 0.0, 0.0);
     float left = 0.0;
     if (changes(node))
     {
         left = toCome(node, last);
-        higher.x = asfloat(changeAt(node, i, j).x);
+        higher.x = asfloat(changeAt(node, 1u, place.at.x, 0u).x);
         v -= upOf(own) * (higher.x * left);
     }
 
@@ -296,17 +285,19 @@ NodeVertex nodeVertex(NodeRecord node, uint vertex, bool last)
 
     float k = morphFactor(node, i, j, v);
 
-    // Every index drawn is a multiple of the grid's step; those odd in steps morph. The bits of info.w from 8 on meet no index.
-    int di = i & int(node.info.w);
-    int dj = j & int(node.info.w);
-    TileSample a = sampleAt(tile, i - di, j - dj);
-    TileSample b = sampleAt(tile, i + di, j + dj);
+    // Every index drawn is a multiple of the grid's step; those odd in steps lie between two of the parent's, the others on one.
+    int di = i & int(node.info.z >> 24);
+    int dj = j & int(node.info.z >> 24);
+    place.at.y = coarserIndex(node, i - di, j - dj);
+    place.at.z = coarserIndex(node, i + di, j + dj);
+    TileSample a = sampleAt(place.at.y);
+    TileSample b = sampleAt(place.at.z);
     float3 ra = relativeOf(a);
     float3 rb = relativeOf(b);
     if (changes(node))
     {
-        higher.y = asfloat(changeAt(node, i - di, j - dj).x);
-        higher.z = asfloat(changeAt(node, i + di, j + dj).x);
+        higher.y = asfloat(changeAt(node, 2u, place.at.y, 0u).x);
+        higher.z = asfloat(changeAt(node, 2u, place.at.z, 0u).x);
         ra -= upOf(a) * (higher.y * left);
         rb -= upOf(b) * (higher.z * left);
     }
@@ -317,16 +308,13 @@ NodeVertex nodeVertex(NodeRecord node, uint vertex, bool last)
         rb += shift;
     }
 
-    float3 p = morphed(v, ra, rb, di, dj, k);
+    float3 p = morphed(v, ra, rb, k);
 
-    NodeVertex place;
     place.own = own;
     place.a = a;
     place.b = b;
     place.i = i;
     place.j = j;
-    place.di = di;
-    place.dj = dj;
     place.k = k;
     place.p = p;
     place.skirt = skirt;
@@ -356,12 +344,12 @@ NodeVertex nodeVertexBefore(NodeRecord node, NodeVertex now)
 
     v += shift;
     place.k = morphFactor(node, now.i, now.j, v);
-    place.p = morphed(v, ra + shift, rb + shift, now.di, now.dj, place.k);
+    place.p = morphed(v, ra + shift, rb + shift, place.k);
     return place;
 }
 
-// The normals at own, a and b, as they are drawn: in a step on their way from those before it. Own is this level's, a and b the coarser one's,
-// which a morph leads to: a vertex both levels have is its own a and b.
+// The normals at own, a and b, as they are drawn: in a step on their way from those before it. Own is this level's, a and b the parent's,
+// which a morph leads to.
 void normalsOf(NodeRecord node, NodeVertex place, out float3 own, out float3 a, out float3 b)
 {
     normalsOfOne(node, place, false, own, a, b);
@@ -380,12 +368,12 @@ void normalsOf(NodeRecord node, NodeVertex place, out float3 own, out float3 a, 
 // The same of the ground after the step, or before it.
 void normalsOfOne(NodeRecord node, NodeVertex place, bool isBefore, out float3 own, out float3 a, out float3 b)
 {
-    uint3 packed = uint3(place.own.normal, turnedNormal(place.a.normal, place.a.lowZ), turnedNormal(place.b.normal, place.b.lowZ));
+    uint3 packed = uint3(place.own.normal, place.a.normal, place.b.normal);
     if (isBefore)
     {
-        packed.x = changeAt(node, place.i, place.j).y;
-        packed.y = changeAt(node, place.i - place.di, place.j - place.dj).y;
-        packed.z = changeAt(node, place.i + place.di, place.j + place.dj).y;
+        packed.x = changeAt(node, 1u, place.at.x, packed.x).y;
+        packed.y = changeAt(node, 2u, place.at.y, packed.y).y;
+        packed.z = changeAt(node, 2u, place.at.z, packed.z).y;
     }
 
     own = decodeNormal(packed.x);
@@ -417,7 +405,7 @@ bool terrainStill(NodeRecord node)
     float4 row2 = view->terrainMotion[at + 2u];
     return poseStill(view, false) && sameBits(float4(row0.xyz, 0.0), float4(model0.xyz, 0.0))
         && sameBits(float4(row1.xyz, 0.0), float4(model1.xyz, 0.0)) && sameBits(float4(row2.xyz, 0.0), float4(model2.xyz, 0.0))
-        && all(asuint(float3(row0.w, row1.w, row2.w)) == 0u) && (!changes(node) || node.info.y >> 16 == node.info.w >> 16);
+        && all(asuint(float3(row0.w, row1.w, row2.w)) == 0u) && (!changes(node) || node.change.x >> 16 == (node.change.x & 0xFFFFu));
 }
 
 // A stand-in for M3's materials: sand by the sea, grass, rock on steep ground, snow up high, a dark sea floor.

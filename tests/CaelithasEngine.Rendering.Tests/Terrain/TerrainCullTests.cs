@@ -25,7 +25,7 @@ public sealed class TerrainCullTests
 
     private static void KeepEveryNodeInSight(string? seed, long iter)
     {
-        var surface = TerrainStreamingTests.Surface();
+        var surface = new LevelledSurface(TerrainStreamingTests.Surface());
 
         // The streamer's occluder: a ball as low as the lowest ground any root admits.
         var ground = Enumerable.Range(0, 6).Min(face => Radius + surface.Bounds(new NodeId(face, 0, 0, 0)).Min);
@@ -47,15 +47,21 @@ public sealed class TerrainCullTests
                     .Concat(Enumerable.Range(0, 3).Select(k => selected[(pick + (k * 7919)) % selected.Length]))
                     .Select(n => n.Node)
                     .Distinct();
-                var chunk = new SurfaceChunk();
+                var (chunk, coarser) = (new SurfaceChunk(), new SurfaceChunk());
                 foreach (var node in nodes)
                 {
                     surface.Build(node, chunk);
+                    if (node.Level > 0)
+                    {
+                        surface.Build(node.Parent, coarser);
+                    }
+
+                    var above = node.Level > 0 ? coarser : chunk;
                     var skirt = DetailView.Spacing(Radius, node.Level);
-                    var bounds = TerrainStreamer.BoundsOf(chunk, skirt);
+                    var bounds = BoundsOf(chunk, above, skirt);
                     var sphere = eye.Cull(bounds);
                     var kept = eye.InFrustum(bounds.Centre, bounds.Radius) && !eye.BelowHorizon(bounds.Centre, bounds.Radius, ground);
-                    foreach (var vertex in Vertices(chunk, skirt, 1).Concat(Vertices(chunk, skirt, 2)))
+                    foreach (var vertex in Vertices(chunk, above, skirt, 1).Concat(Vertices(chunk, above, skirt, 2)))
                     {
                         Assert.True(
                             Length(vertex - bounds.Centre) <= bounds.Radius * (1 + 1e-12),
@@ -92,7 +98,7 @@ public sealed class TerrainCullTests
         var level = (heights.Min() + heights.Max()) / 2;
         chunk.BuildLiquid(new SeaSurface(surface, level));
         var depths = chunk.LiquidDepths.ToArray();
-        var bounds = TerrainStreamer.LiquidBoundsOf(chunk, skirt, out _);
+        var bounds = TerrainStreamer.LiquidBoundsOf(chunk, skirt, 0, out _, out _);
         var past = eye.PastHorizon(bounds.Centre, bounds.Radius, Radius + level, Radius + level);
         var shown = 0;
         foreach (var factor in (double[])[0, 0.5, 1])
@@ -138,16 +144,17 @@ public sealed class TerrainCullTests
 
     // Every point a Node's vertices can take, at every step-th row and column: the grid unmorphed and fully morphed (a morph moves along the line between),
     // and each edge vertex of both on its skirt, `skirt` below along the way up.
-    private static IEnumerable<double3> Vertices(SurfaceChunk chunk, double skirt, int step)
+    private static IEnumerable<double3> Vertices(SurfaceChunk chunk, SurfaceChunk above, double skirt, int step)
     {
         var points = chunk.Points.ToArray();
+        var coarser = above.Points.ToArray();
         for (var j = 0; j <= SurfaceChunk.Quads; j += step)
         {
             for (var i = 0; i <= SurfaceChunk.Quads; i += step)
             {
                 var own = points[SurfaceChunk.IndexOf(i, j)];
                 var (a, b) = TerrainMorph.Targets(i, j, step);
-                var morphed = (points[SurfaceChunk.IndexOf(a.X, a.Y)] + points[SurfaceChunk.IndexOf(b.X, b.Y)]) * 0.5;
+                var morphed = (coarser[In(a)] + coarser[In(b)]) * 0.5;
                 yield return own;
                 yield return morphed;
                 if (i == 0 || j == 0 || i == SurfaceChunk.Quads || j == SurfaceChunk.Quads)
@@ -158,6 +165,18 @@ public sealed class TerrainCullTests
                 }
             }
         }
+
+        int In(int2 at) => above == chunk ? SurfaceChunk.IndexOf(at.X, at.Y) : TerrainMorph.IndexInParent(chunk.Node, at.X, at.Y);
+    }
+
+    // As the streamer bounds a Node: around its own points and the quarter of its parent's it morphs into.
+    private static NodeBounds BoundsOf(SurfaceChunk chunk, SurfaceChunk above, double skirt)
+    {
+        Span<NodeBox> quarters = stackalloc NodeBox[NodeBox.Quarters];
+        NodeBox.Of(chunk, quarters);
+        var box = NodeBox.Of(quarters);
+        NodeBox.Of(above, quarters);
+        return (above == chunk ? box : box.With(quarters[(chunk.Node.X & 1) | ((chunk.Node.Y & 1) << 1)])).Sphere(skirt);
     }
 
     // Whether a point lies in the frustum and the line to it from the eye clears the ground ball.
