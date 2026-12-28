@@ -2,6 +2,7 @@ using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Procedural.Noise;
+using CaelithasEngine.Procedural.Terrain;
 using CaelithasEngine.Universe.Surfaces;
 using static CaelithasEngine.Procedural.Bodies.SphereWays;
 
@@ -43,9 +44,20 @@ internal sealed class IslandGround
     private const double LeastTall = 0.12;
     private const double MoreTall = 1.7;
 
+    // Cliffs: how high, over how many metres of the ground's own rise they stand, so that they are no walls, and metres across a stretch of them.
+    private const double Cliff = 50;
+    private const double CliffFoot = 3;
+    private const double CliffShare = 0.12;
+    private const double CliffWay = 3_000;
+
     // Where the map lies less deep than the first it is all the mainland's, from the second on all the islands', in metres.
     private const double Shore = 8;
     private const double Free = 40;
+
+    // How strong the land's own noise is on the islands, which makes small hills and gullies there, and from what height on in full: none at the
+    // water, or it would make other islands. In metres on a body like Earth.
+    private const double OwnNoise = 80;
+    private const double OwnFrom = 100;
 
     // Places the level is found from.
     private const int Counted = 4_096;
@@ -57,12 +69,19 @@ internal sealed class IslandGround
     private readonly Fbm _hills;
     private readonly Fbm _clumps;
     private readonly Fbm _heights;
+    private readonly Fbm _cliffs;
     private readonly double _tall;
+    private readonly double _cliff;
+    private readonly double _cliffFoot;
+    private readonly double _cliffWide;
     private readonly double _level;
     private readonly double _clumping;
     private readonly double _unevenness;
     private readonly double _shore;
     private readonly double _free;
+    private readonly double _ownNoise;
+    private readonly double _ownFrom;
+    private readonly BodyLayer<byte> _layer;
     private readonly (double3 Place, double Reach, double Times)[] _pins;
     private readonly double _mostTimes = 1;
 
@@ -82,9 +101,13 @@ internal sealed class IslandGround
         _hills = new Fbm(own.Derive("hills"), Octaves, recipe.Radius / (Between * size * shape.Spacing), 1, 0, Gain, 0);
         _clumps = new Fbm(own.Derive("clumps"), 1, recipe.Radius / (ClumpWay * size), 1);
         _heights = new Fbm(own.Derive("heights"), 1, recipe.Radius / (HeightWay * size), 1);
+        _cliffs = new Fbm(own.Derive("cliffs"), 1, recipe.Radius / (CliffWay * size), 1);
+        (_cliff, _cliffFoot) = (Cliff * size * scale * shape.Cliffs, CliffFoot * size * scale);
+        _cliffWide = CliffWide * size / recipe.Radius;
         _tall = Tall * size * scale * Math.Min(shape.Height, Steepest * shape.Spacing);
         (_clumping, _unevenness) = (Clump * shape.Clumping, shape.Unevenness);
         (_shore, _free) = (Shore * size, Free * size);
+        (_ownNoise, _ownFrom, _layer) = (OwnNoise * size * scale, OwnFrom * size * scale, layer);
         _level = LevelFor(shape.Land);
 
         var pins = new List<(double3, double, double)>();
@@ -124,12 +147,22 @@ internal sealed class IslandGround
     /// large one.</summary>
     public static double SizeOf(double radius) => Math.Min(1, radius / 6_371_000);
 
+    /// <summary>Gives the cells of the archipelagos the strength of the islands' own noise.</summary>
+    /// <param name="strengths">Of the noise in each cell of the map.</param>
+    public void Strengthen(float[] strengths)
+    {
+        for (var cell = 0; cell < strengths.Length; cell++)
+        {
+            strengths[cell] = (float)(strengths[cell] + ((_ownNoise - strengths[cell]) * (_layer[cell] / 255.0)));
+        }
+    }
+
     /// <summary>Bounds on the ground in an archipelago, in metres.</summary>
     public HeightRange All { get; }
 
     /// <summary>What they add at a place, in metres.</summary>
     /// <param name="place">A unit direction.</param>
-    /// <param name="kept">How much of the noise stays there.</param>
+    /// <param name="kept">How much of the noise counts there: none in the sea between islands and at their shores.</param>
     [HotPath]
     public double Rise(double3 place, out double kept)
     {
@@ -146,9 +179,17 @@ internal sealed class IslandGround
             return 0;
         }
 
-        kept = 1 - share;
         var over = Shape(_hills.Sample(place)) - _level + (_clumping > 0 ? _clumping * _clumps.Sample(place) : 0);
-        return share * ((_tall * TimesAt(place) * over) - map);
+        var times = TimesAt(place);
+        var ground = _tall * times * over;
+        kept = 1 - (share * (1 - HillNoise.Ease(ground / _ownFrom)));
+        if (ground > 0 && _cliff > 0)
+        {
+            var cliff = _cliff * times * HillNoise.Ease(0.4 + (1.6 * _cliffs.Sample(place)));
+            ground += cliff * HillNoise.Ease(ground / (_cliffFoot + (CliffShare * cliff)));
+        }
+
+        return share * (ground - map);
     }
 
     /// <summary>The same, with how both change, per unit of direction.</summary>
@@ -172,7 +213,6 @@ internal sealed class IslandGround
             return 0;
         }
 
-        (kept, keptSlope) = (1 - share, shareSlope * -1);
         var hills = _hills.Sample(place, out var overSlope);
         var over = Shape(hills) - _level;
         overSlope *= ShapeSlope(hills);
@@ -184,11 +224,30 @@ internal sealed class IslandGround
 
         var times = TimesAt(place, out var timesSlope);
         var ground = _tall * times * over;
-        slope = (shareSlope * (ground - map)) + ((((overSlope * times) + (timesSlope * over)) * _tall) - mapSlope) * share;
+        var groundSlope = ((overSlope * times) + (timesSlope * over)) * _tall;
+        var part = Math.Clamp(ground / _ownFrom, 0, 1);
+        var own = HillNoise.Ease(part);
+        kept = 1 - (share * (1 - own));
+        keptSlope = (groundSlope * (share * 6 * part * (1 - part) / _ownFrom)) - (shareSlope * (1 - own));
+        if (ground > 0 && _cliff > 0)
+        {
+            var c = Math.Clamp(0.4 + (1.6 * _cliffs.Sample(place, out var cliffSlope)), 0, 1);
+            var eased = HillNoise.Ease(c);
+            var cliff = _cliff * times * eased;
+            cliffSlope = ((cliffSlope * (times * 1.6 * 6 * c * (1 - c))) + (timesSlope * eased)) * _cliff;
+            var foot = _cliffFoot + (CliffShare * cliff);
+            var up = Math.Min(1, ground / foot);
+            var (stands, rises) = (HillNoise.Ease(ground / foot), 6 * up * (1 - up) / foot);
+            groundSlope += (cliffSlope * stands) + ((groundSlope - (cliffSlope * (CliffShare * ground / foot))) * (cliff * rises));
+            ground += cliff * stands;
+        }
+
+        slope = (shareSlope * (ground - map)) + ((groundSlope - mapSlope) * share);
         return share * (ground - map);
     }
 
-    /// <summary>How much of the land's own detail a place keeps, 0 to 1: none among the islands.</summary>
+    /// <summary>How much of the land's own detail a place keeps, 0 to 1: all of it far off, none among the islands. What
+    /// <see cref="Rise(double3, out double)"/> says counts the islands' own too.</summary>
     /// <param name="place">A unit direction.</param>
     [HotPath]
     public double Kept(double3 place) =>
@@ -218,6 +277,11 @@ internal sealed class IslandGround
             return 0;
         }
 
+        // Low stretches ask for little, and a small Node lies in one or not.
+        var centre = RockyGround.Centre(node, out var reach);
+        var isSmall = reach * _hills.Frequency < 1;
+        var times = _mostTimes * (isSmall ? Times(Eased(_heights.Range(centre, reach)).Max) : Times(1));
+
         // Of each size what a straight line misses of the most curved wave, no more than the wave is high.
         var spacing = Math.PI / 2 / ((long)SurfaceChunk.Quads << level);
         var sum = 0.0;
@@ -228,12 +292,23 @@ internal sealed class IslandGround
             sum += amplitude * Math.Min(0.7, 2.5 * step * step);
         }
 
-        return Math.Min(1, most) * _tall * MostTimes * UsualSlope * sum;
+        // And of a cliff nearly half where the grid is wider than it, but only in a Node with a shore.
+        var cliff = _cliff * times;
+        if (cliff > 0 && isSmall)
+        {
+            var (hills, clumps) = (_hills.Range(centre, reach), _clumps.Range(centre, reach));
+            var (low, high) = (Shape(hills.Min) - _level + (_clumping * clumps.Min), Shape(hills.Max) - _level + (_clumping * clumps.Max));
+            cliff = high > 0 && low * _tall * times < _cliffFoot + (CliffShare * cliff) ? cliff : 0;
+        }
+
+        var wide = spacing / _cliffWide;
+        return Math.Min(1, most) * ((_tall * times * UsualSlope * sum) + (cliff * Math.Min(0.45, wide * wide)));
     }
 
     private const double UsualSlope = 1.3;
 
-    private double MostTimes => _mostTimes * (1 + (_unevenness * (LeastTall + MoreTall - 1)));
+    // Metres from a cliff's foot to its top, on a body like Earth.
+    private const double CliffWide = 40;
 
     // From what they add at least and at most of all it is made of.
     private HeightRange Within((double Min, double Max) share, (double Min, double Max) hills, (double Min, double Max) clumps, (double Min, double Max) eased, (double Min, double Max) map)
@@ -242,6 +317,8 @@ internal sealed class IslandGround
         var (least, most) = (Times(eased.Min) * Math.Min(1, LeastPin()), Times(eased.Max) * _mostTimes);
         (low, high) = (_tall * low * (low < 0 ? most : least), _tall * high * (high > 0 ? most : least));
         (low, high) = (low - map.Max, high - map.Min);
+
+        high += high + map.Min > 0 ? _cliff * most : 0;
 
         // Near the mainland they have no share at all.
         var none = map.Max > -_free ? 0 : share.Min;

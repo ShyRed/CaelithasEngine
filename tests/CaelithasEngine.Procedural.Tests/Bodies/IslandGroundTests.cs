@@ -35,6 +35,14 @@ public sealed class IslandGroundTests
         TestContext.Current.TestOutputHelper?.WriteLine($"{name}: {land:P1} of it is land, up to {top:F0} m, where the sea was {-before:F0} m deep or more.");
         Assert.True(before < 0, $"Land up to {before:F0} m stood there before.");
         Assert.InRange(land, shape.Land - 0.07, shape.Land + 0.07);
+        // The map calls all of it sea. Who stands on an island stands on land all the same.
+        for (var k = 0; k < 200; k++)
+        {
+            var place = Beside(k * 2.399963, 120_000 * size * Math.Sqrt(k / 200.0));
+            var (height, covered) = (surface(NodeAt(12)).Sample(place).Height, surface(NodeAt(12)).SampleClass(place)!.Name);
+            Assert.True(height < 0 == covered is "sea", $"{covered} at {height:F1} m.");
+        }
+
         var usual = 350 * size * shape.Height;
         Assert.InRange(top, 0.5 * usual, 2.2 * usual);
 

@@ -132,6 +132,7 @@ internal sealed class MapShape
             }
         }
 
+        Islands?.Strengthen(strengths);
         Strength = new BodyField(new BodyMap(map.Grid, new BodyLayer<float>("strength", strengths)), "strength");
         var (lowest, highest) = Extremes(Map);
         var (_, strongest) = Extremes(Strength);
@@ -166,7 +167,7 @@ internal sealed class MapShape
     /// <summary>The noise's amplitude in each place, in metres, before <see cref="Steep"/> and <see cref="Islands"/> weaken it (<see cref="StrengthAt"/>).</summary>
     public BodyField Strength { get; }
 
-    /// <summary>The noise's amplitude at a place, in metres: less on a steep volcano, down to a tenth, and none among islands.</summary>
+    /// <summary>The noise's amplitude at a place, in metres: less on a steep volcano, down to a tenth, and in an archipelago only the islands' own.</summary>
     /// <param name="direction">A unit direction.</param>
     /// <param name="grid">Between the points of the grid it is for, as a chord; 0 for the ground itself.</param>
     /// <param name="rise">What the volcano or the islands add there, which belongs to the smooth ground; 0 beside them.</param>

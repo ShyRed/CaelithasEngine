@@ -36,7 +36,7 @@ public readonly record struct IslandShape : IRecipe
     public static IslandShape HighAmongLow { get; } = new() { Clumping = 0.5, Unevenness = 1 };
 
     /// <summary>Low, flat rocks and islands by the thousand, as in the Baltic Sea.</summary>
-    public static IslandShape Skerries { get; } = new() { Height = 0.12, Spacing = 0.7, Clumping = 0.7 };
+    public static IslandShape Skerries { get; } = new() { Height = 0.12, Spacing = 0.7, Clumping = 0.7, Cliffs = 0.5 };
 
     /// <summary>The share of an archipelago that is land, 0.02 to 0.7: a fifth, unless set.</summary>
     public double Land { get; init; } = 0.2;
@@ -56,6 +56,10 @@ public readonly record struct IslandShape : IRecipe
     /// islands.</summary>
     public double Unevenness { get; init; }
 
+    /// <summary>How high cliffs stand along the shores, 0 to 2 times the usual: at 1 up to 50 m, more on high islands and less on flat ones.
+    /// They come and go every few kilometres, with gentle shores between.</summary>
+    public double Cliffs { get; init; } = 1;
+
     /// <inheritdoc/>
     public void Write(ref RecipeWriter writer)
     {
@@ -64,6 +68,7 @@ public readonly record struct IslandShape : IRecipe
         writer.Write(Spacing);
         writer.Write(Clumping);
         writer.Write(Unevenness);
+        writer.Write(Cliffs);
     }
 
     internal IslandShape Nearest(string name) => new()
@@ -73,5 +78,6 @@ public readonly record struct IslandShape : IRecipe
         Spacing = BodyRecipe.Within(name, nameof(Spacing), Spacing, 0.3, 4),
         Clumping = BodyRecipe.Within(name, nameof(Clumping), Clumping, 0, 2),
         Unevenness = BodyRecipe.Within(name, nameof(Unevenness), Unevenness, 0, 1),
+        Cliffs = BodyRecipe.Within(name, nameof(Cliffs), Cliffs, 0, 2),
     };
 }

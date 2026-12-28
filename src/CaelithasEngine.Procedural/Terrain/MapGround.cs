@@ -110,7 +110,14 @@ internal sealed class MapGround : IHeightField
     {
         _grainBroad.Sample(direction, out var broad);
         _grainFine.Sample(direction, out var fine);
-        return (broad + fine) * (_strength.Sample(direction) * (_steep?.Kept(direction) ?? 1) * (_islands?.Kept(direction) ?? 1) * Rivers!.Share);
+        var kept = _steep?.Kept(direction) ?? 1;
+        if (_islands is not null)
+        {
+            _ = _islands.Rise(direction, out var among);
+            kept *= among;
+        }
+
+        return (broad + fine) * (_strength.Sample(direction) * kept * Rivers!.Share);
     }
 
     // Of a small Node by nine of its points: between them the ground lies no farther off than from any grid as wide. Of a large one by the ranges

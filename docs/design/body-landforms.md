@@ -96,7 +96,7 @@ The maintainer: "I want all features available as building blocks / recipies for
 
 ## Archipelagos
 
-`Landforms.Archipelagos`, in times Earth's, and pins of kind `Archipelago`: stretches of shallow sea thick with small islands. `Landforms.Islands` (`IslandShape`) says what they are like, on its own: how much land, how high, how far apart, how far they draw together, and how unlike their heights are. `Clumps`, `Even`, `HighAmongLow` and `Skerries` are starting points.
+`Landforms.Archipelagos`, in times Earth's, and pins of kind `Archipelago`: stretches of shallow sea thick with small islands. `Landforms.Islands` (`IslandShape`) says what they are like, on its own: how much land, how high, how far apart, how far they draw together, how unlike their heights are, and how high cliffs stand. `Clumps`, `Even`, `HighAmongLow` and `Skerries` are starting points.
 
 | Decision | Why |
 | --- | --- |
@@ -106,6 +106,8 @@ The maintainer: "I want all features available as building blocks / recipies for
 | The ground goes over from the map to the hills where the map lies 8 to 40 m under the sea | The mainland and its rivers' mouths stay as they are |
 | `Land` is the share that stands above the water, whatever else is set: the level is found by counting over 4,096 places | Else each other value would also drown or raise islands. Height multiplies depths too, so low stretches are shallow and high ones deep, and both have as much land |
 | Tops steep, floors broad: the noise to the power of about 1.5 | An evenly rough noise gave as many islands on the map and hardly any in sight from a beach |
+| From 0 to 100 m up the islands get small hills and gullies of their own, as other land has | At the water they have none: it would raise other islands and break `Land` |
+| Cliffs are the ground's own first metres over the water, made steep in stretches of some 3 km | They begin at 0, so no shore moves, and gentle shores lie between |
 | 1 is a twentieth of a body's shelves, more only adds | Our own reckoning of Earth's archipelagos, not a source's |
 | A Node in one says a larger error (`ISurface.NodeError`) | The hills are as rough as mountains, on shelves that are smooth otherwise. Other places pay nothing |
 | `Landforms.Natural`, the menu's random planets and "Everything as it comes" ask for none yet | They would change every body made with them. The maintainer decides |
