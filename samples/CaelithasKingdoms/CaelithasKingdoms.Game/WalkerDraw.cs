@@ -106,6 +106,9 @@ internal sealed class WalkerDraw : IFrameSystem, IDisposable
         _walkers = [.. rules.Bodies.Select(body => new Drawn(body, _requests.Generator))];
     }
 
+    // Whether they are drawn: a measurement's segment compares the walk without (Walkers=false). They go on unseen.
+    public bool IsShown { get; set; } = true;
+
     // Whether every stone has its mesh.
     public bool IsMade => _meshes == _walkers.Sum(static walker => walker.Meshes.Length);
 
@@ -123,6 +126,12 @@ internal sealed class WalkerDraw : IFrameSystem, IDisposable
         }
 
         Make();
+        if (!IsShown)
+        {
+            Clear();
+            return;
+        }
+
         var seen = _rules.Walkers.Read(frame.Timestamp - _delay);
         foreach (ref readonly var to in seen.To)
         {

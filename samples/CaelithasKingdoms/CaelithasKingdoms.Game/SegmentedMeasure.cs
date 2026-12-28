@@ -196,6 +196,7 @@ internal sealed class SegmentedMeasure : IScriptedStep
         renderer.Timings.MeasureViewParts = true;
 
         _scene.PressesGrass = run.Segment.Feet;
+        ShowWalkers(run.Segment.Walkers);
         _scene.Pace = run.Segment.Pace;
         _scene.ReturnTo(_mark);
         _scene.IsWalkHeld = true;
@@ -203,6 +204,14 @@ internal sealed class SegmentedMeasure : IScriptedStep
         _settleStart = _game.Time.GetTimestamp();
         (_settleFrames, _quiet, _last, _stillness) = (0, 0, _settleStart, Stillness.Moving);
         _exposure.Reset();
+    }
+
+    private void ShowWalkers(bool isShown)
+    {
+        if (_game.Services.TryGet<WalkerDraw>(out var walkers))
+        {
+            walkers.IsShown = isShown;
+        }
     }
 
     private StepStatus Settle()
@@ -250,6 +259,7 @@ internal sealed class SegmentedMeasure : IScriptedStep
     {
         _sensors.Stop();
         _scene.PressesGrass = true;
+        ShowWalkers(true);
         _scene.Pace = null;
         _scene.IsWalkHeld = false;
         _scene.IsHeld = false;
@@ -382,8 +392,8 @@ internal readonly record struct MeasureLength(double Seconds, int Frames)
 }
 
 // One segment: a name for its files, the settings it sets over the player's, its own length, if any, whether the
-// player's feet press the grass, and the walk's pace in m/s, if not the player's.
-internal sealed record MeasureSegment(string Name, KeyValuePair<string, string>[] Settings, MeasureLength? Length, bool Feet = true, double? Pace = null)
+// player's feet press the grass, the walk's pace in m/s, if not the player's, and whether the stone walkers show, if any.
+internal sealed record MeasureSegment(string Name, KeyValuePair<string, string>[] Settings, MeasureLength? Length, bool Feet = true, double? Pace = null, bool Walkers = true)
 {
     private static readonly System.Buffers.SearchValues<char> NameCharacters =
         System.Buffers.SearchValues.Create("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_");
@@ -408,7 +418,7 @@ internal sealed record MeasureSegment(string Name, KeyValuePair<string, string>[
 
         var settings = new List<KeyValuePair<string, string>>();
         MeasureLength? length = null;
-        var feet = true;
+        var (feet, walkers) = (true, true);
         double? pace = null;
         foreach (var (key, text) in SegmentSettings.Pairs("--measure-segment", colon < 0 ? "" : value[(colon + 1)..], Example))
         {
@@ -420,11 +430,12 @@ internal sealed record MeasureSegment(string Name, KeyValuePair<string, string>[
                     throw new ArgumentException("--measure-segment's Length is above zero: start-up is measured once, by --measure 0.", nameof(value));
                 }
             }
-            else if (key == "Feet")
+            else if (key is "Feet" or "Walkers")
             {
-                feet = bool.TryParse(text, out var presses)
-                    ? presses
-                    : throw new ArgumentException($"--measure-segment's Feet is true or false, not '{text}'.", nameof(value));
+                var isOn = bool.TryParse(text, out var on)
+                    ? on
+                    : throw new ArgumentException($"--measure-segment's {key} is true or false, not '{text}'.", nameof(value));
+                (feet, walkers) = key == "Feet" ? (isOn, walkers) : (feet, isOn);
             }
             else if (key == "Pace")
             {
@@ -438,7 +449,7 @@ internal sealed record MeasureSegment(string Name, KeyValuePair<string, string>[
             }
         }
 
-        var segment = new MeasureSegment(name, [.. settings], length, feet, pace);
+        var segment = new MeasureSegment(name, [.. settings], length, feet, pace, walkers);
 
         // Every key and value checked now, over the defaults, so a typo fails the build of the run, not its end.
         SegmentSettings.Over(new KingdomsGraphics(), new RenderingSettings(), segment.Settings);
@@ -539,6 +550,7 @@ internal sealed class SegmentRun(MeasureSegment segment, int round, MeasureLengt
 
         json.WriteEndObject();
         json.WriteBoolean("feet"u8, segment.Feet);
+        json.WriteBoolean("walkers"u8, segment.Walkers);
         if (segment.Pace is { } pace)
         {
             json.WriteNumber("paceMetresPerSecond"u8, pace);
