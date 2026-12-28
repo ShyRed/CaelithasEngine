@@ -6,7 +6,7 @@ Every design doc, by area, then the indexes of decisions, analyzer rules, plans 
 | --- | --- |
 | [design/overview.md](design/overview.md) | Goals, non-goals, principles, packages, a game in 20 lines |
 | [design/architecture.md](design/architecture.md) | Package layers, worlds, memory, time and logging, testing, repo layout, with summaries of the two below |
-| [design/app-host.md](design/app-host.md) | The builder, Features, service wiring, `GameContext`, `TickContext` and `FrameContext`, the Authority and Tick Systems, the client and Frame Systems, `TestHost`, process roles, the core split |
+| [design/app-host.md](design/app-host.md) | The builder, Features, service wiring, the contexts, Authority and Tick Systems, client and Frame Systems, `TestHost`, process roles, the core split |
 | [design/scripted-runs.md](design/scripted-runs.md) | Scripted Runs: steps, exit codes, screenshots (SDR by default, `--hdr` for PQ), timing and goldens |
 | [design/run-logs.md](design/run-logs.md) | The log file of every run, Crash Reports, what they hold and leave out, folders and retention, steps and facts, runs that died without a word |
 | [design/threading.md](design/threading.md) | Owner threads, worker schedulers, the Frame and the Tick |
@@ -36,7 +36,7 @@ Every design doc, by area, then the indexes of decisions, analyzer rules, plans 
 | [design/body-screen.md](design/body-screen.md) | `BodyScreen`: picking a planet, changing it by rows, having it made and going there |
 | [design/body-surface-classes.md](design/body-surface-classes.md) | Surface Classes of a body: one table in the Recipe, the first row that fits; the default rows, a developer's own, keys and saved Recipes |
 | [design/body-landforms.md](design/body-landforms.md) | Landforms as optional building blocks: rules, kinds and their order; no Stamp built |
-| [design/climate-and-weather.md](design/climate-and-weather.md) | Climate from star flux, tilt and spin; Weather Systems and Weather Kinds as pure functions of Universe Time; wind; the Gameplay weather fields, wetness and snow; Weather Overrides, lightning and forecasts; not built |
+| [design/climate-and-weather.md](design/climate-and-weather.md) | Climate from star flux, tilt and spin; Weather Systems and Kinds, wind, wetness, snow, lightning and forecasts as functions of Universe Time; Weather Overrides; not built |
 | [design/terrain-rendering.md](design/terrain-rendering.md) | Drawing terrain: the shared grid mesh, the Tile Pool, the morph and skirts, the Ground Camera |
 | [design/terrain-culling.md](design/terrain-culling.md) | Which selected terrain Nodes each View draws: frustum and horizon on the CPU, two Hi-Z phases on the GPU |
 | [design/terrain-detail.md](design/terrain-detail.md) | How near a terrain Node must be to split: each level's measured error, the one-side floor balancing needs, the finest level under the camera, the contact level, counts and pops |
@@ -77,7 +77,7 @@ Every design doc, by area, then the indexes of decisions, analyzer rules, plans 
 | [design/views-and-depth.md](design/views-and-depth.md) | Camera and View, camera-relative hi/lo transforms, reversed-Z depth, the sky's depth test, the minimal mesh path, what Views share |
 | [design/atmosphere-and-sky.md](design/atmosphere-and-sky.md) | `AtmosphereDesc` and the Atmosphere Generator, the Hillaire tables per body and per View, the CPU reference, units |
 | [design/sky-objects.md](design/sky-objects.md) | The sun's disc, the moon, stars and the galaxy's glow drawn as light from outside the Atmosphere |
-| [design/mist.md](design/mist.md) | Mist with light shafts: a grid of Froxels per View lit through the sun's shadow maps, its history and closed form, the layer's settings, the sample's use at Ultra, cost |
+| [design/mist.md](design/mist.md) | Mist with light shafts: its Froxels, history, layer, use at Ultra and cost |
 | [design/clouds-and-weather-look.md](design/clouds-and-weather-look.md) | Cloud layers per body, clouds from orbit, the Weather Map, the clouds' own history, wet and snowy surfaces, weather budgets per preset; not built |
 | [design/physics.md](design/physics.md) | Jolt per Zone, characters, Vehicles, flight model, Mounts and Seats |
 | [design/animation.md](design/animation.md) | Skeletons, blending, IK, procedural gaits, animation Detail Levels |
