@@ -144,6 +144,9 @@ public sealed class GrassField
     /// <summary>What the footprints leave of each texel's grass, from 0 to 1.</summary>
     internal float[] Bare { get; } = new float[Side * Side];
 
+    /// <summary>How many times as tall each texel's grass stands, from 1, beside a <see cref="GrassStrip"/>.</summary>
+    internal float[] Tall { get; } = new float[Side * Side];
+
     /// <summary>Per chunk sample: how far the terrain's rules leave the ground to grass, from 0 to 1.</summary>
     internal float[] Ground { get; } = new float[SurfaceChunk.Samples * SurfaceChunk.Samples];
 

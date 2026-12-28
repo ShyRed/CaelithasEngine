@@ -9,7 +9,7 @@ namespace CaelithasKingdoms.Game;
 
 // The morning's Frame System and its Scripted Run steps. Used before UseRendering(), so the morning moves the camera,
 // the light and Universe Time before the renderer draws the Frame.
-internal sealed partial class DawnFeature(RunSettings run, BodyOption? body) : Feature
+internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, bool hasWall = false) : Feature
 {
     private const long Minute = 60_000_000;
 
@@ -26,7 +26,7 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body) : F
     protected override void Start(GameContext game)
     {
         run.Apply(game.Settings);
-        Scene = new DawnScene(game, run, body);
+        Scene = new DawnScene(game, run, body, hasWall);
         game.Client.Add(Scene);
         game.Services.Add(Scene);
         _measured = new MeasuredSettings();
@@ -249,17 +249,27 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body) : F
     }
 
     // --face 255: turns the player to face that azimuth, in degrees clockwise from north; 255 faces the forest's hill.
+    // --face 255:-12 looks 12 degrees down as well.
     private sealed class FaceStep : IScriptedStep
     {
         private readonly DawnScene _scene;
         private readonly double _azimuth;
+        private readonly double? _pitch;
 
         public FaceStep(DawnScene scene, string value)
         {
             _scene = scene;
-            if (!double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out _azimuth) || !double.IsFinite(_azimuth))
+            var colon = value.IndexOf(':', StringComparison.Ordinal);
+            if (!double.TryParse(colon < 0 ? value : value[..colon], NumberStyles.Float, CultureInfo.InvariantCulture, out _azimuth) || !double.IsFinite(_azimuth))
             {
                 throw new ArgumentException($"--face needs an azimuth in degrees, such as --face 255, not '{value}'.", nameof(value));
+            }
+
+            if (colon >= 0)
+            {
+                _pitch = double.TryParse(value[(colon + 1)..], NumberStyles.Float, CultureInfo.InvariantCulture, out var pitch) && Math.Abs(pitch) <= 90
+                    ? pitch
+                    : throw new ArgumentException($"--face takes degrees above the horizon after the colon, -90 to 90, such as --face 255:-12, not '{value}'.", nameof(value));
             }
         }
 
@@ -270,7 +280,7 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body) : F
                 return status;
             }
 
-            _scene.Face(_azimuth);
+            _scene.Face(_azimuth, _pitch);
             return StepStatus.Done;
         }
     }
@@ -336,7 +346,7 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body) : F
     }
 
     // --stop edge: puts the player at a camera stop at once, the stop's place and Universe Time (CameraStop), without
-    // the warp and walk that reach it in play. A --settle after it waits for what streams in there.
+    // the warp and walk that reach it in play; --stop edge:360 is there six hours after sunrise. A --settle after it waits for what streams in there.
     private sealed class StopStep(DawnScene scene, CameraStop stop) : IScriptedStep
     {
         public StepStatus Advance()
