@@ -384,6 +384,6 @@ public sealed class RiverNetworkTests
         var shape = new MapShape(recipe, map);
         var wear = CoarseWear.Of(recipe, map, shape)!;
         Assert.True(wear.Lay(int.MaxValue));
-        return (wear.Waters, least => new BodyWaters(recipe with { SmallestRiver = least }, BodyGrid.Whole(BakeRegions.Fineness * map.Grid.Size), shape, wear.Waters));
+        return (wear.Waters, least => new BodyWaters(recipe with { SmallestRiver = least }, BodyGrid.Whole(BakeRegions.Fineness * map.Grid.Size), shape, wear.Waters, RiverField.ShareOf(recipe, map)));
     }
 }

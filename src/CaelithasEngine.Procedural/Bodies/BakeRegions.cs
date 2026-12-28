@@ -36,7 +36,7 @@ internal sealed class BakeRegions
     public const int MixedRows = 16;
 
     /// <summary>Finished rows around a region, so that it alone answers for its Nodes, border samples included.</summary>
-    public const int FinishedRows = 8;
+    public const int FinishedRows = 27;
 
     /// <summary>The most regions that share in a cell.</summary>
     public const int MostSharing = 4;

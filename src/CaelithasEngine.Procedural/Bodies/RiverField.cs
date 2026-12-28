@@ -485,9 +485,7 @@ internal sealed class RiverField
         {
             (_of, _smooth) = (of, smooth);
             _place = ref place;
-            var tall = Hills(strength);
-            var room = Math.Abs(smooth) + 8;
-            _tall = tall * (room / (room + (0.5 * tall)));
+            _tall = Tall(strength, smooth);
             _rough = Math.Clamp(_tall / 160, 0.06, 1);
 
             // Round tops, and dry valleys where the noise passes nought.
@@ -500,7 +498,7 @@ internal sealed class RiverField
         public double Height()
         {
             ref readonly var place = ref _place;
-            var open = _smooth - (Low * _tall) + (_tall * (Base + Crest + (Own * _top)));
+            var open = Foot(_smooth, _tall) + (_tall * (Base + Crest + (Own * _top)));
             var (height, rise, stands) = (open, 1.0, _tall * (Base + Crest + (Own * _top)));
             var up = _topRises * (_tall * Own);
             var push = FirstGullies(out var along, out var sideways);
@@ -558,7 +556,7 @@ internal sealed class RiverField
             var edge = EdgeFine * _rough * ((90 * near) + (45 * place.Noise[4]) + (25 * place.Noise[5])) * Ease(from / 80);
             var x = Math.Max(0, from + pushed + edge - floor);
 
-            var begins = x / (x + Foot);
+            var begins = x / (x + Begins);
             var up = x * begins;
             var rise = 1 - DetMath.Exp(-(up * steep / span));
             var slope = steep / span * (1 - rise) * (begins * (2 - begins));
@@ -570,13 +568,20 @@ internal sealed class RiverField
             // Between two rivers close to each other nothing rises.
             var thin = 1 - ((1 - Ease((place.Away.Length() - 0.4) * 2)) * (1 - Ease((place.Least - Thin) / ThinWay)));
             // A deep cut takes as long a way up as it is deep, or it would have walls.
-            var over = Math.Max(_smooth - (Low * _tall), flat) - flat;
+            var over = Math.Max(Foot(_smooth, _tall), flat) - flat;
             var lift = Ease(x / Math.Max(Math.Max(LeastLift, Lift / Math.Sqrt(steep)), Math.Min(over * LiftOfDepth, Reach))) * thin;
             var crest = x * steep;
             var falls = DetMath.Exp(-(crest * crest) / (CrestWay * CrestWay));
             var stands = (1 + (WideTall * wide)) * _tall * ((rise * (Base + (Own * _top))) + (Crest * (1 - falls))) * thin;
             var ridged = Crest * 2 * crest * steep / (CrestWay * CrestWay) * falls;
-            return (flat + (over * lift) + stands, rise, stands, _tall * ((slope * (Base + (Own * _top))) + ridged));
+
+            // Beside a river that lies higher than the hills' foot they would stand over all the land around, like a rim.
+            var full = _tall * (Base + Crest + (Own * _top));
+            var left = (Foot(_smooth, _tall) + full - flat) / Math.Max(1, full);
+            left = 0.5 * (left + LeastStands + Math.Sqrt(((left - LeastStands) * (left - LeastStands)) + StandsRound));
+            left = 0.5 * (left + 1 - Math.Sqrt(((left - 1) * (left - 1)) + StandsRoundTop));
+            stands *= left;
+            return (flat + (over * lift) + stands, rise, stands, _tall * left * ((slope * (Base + (Own * _top))) + ridged));
         }
 
         // Finer gullies run down whatever slope the coarser ones left, so they branch off them.

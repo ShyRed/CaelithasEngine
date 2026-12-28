@@ -39,13 +39,16 @@ internal sealed class RegionRivers
     /// <summary>Nor is one that is less deep, in metres on ground of Earth's heights.</summary>
     public const double ShallowestLake = 5;
 
-    // How many cells down its way a cell's level is held up by what lies ahead. A reach looks three nodes ahead, and all of them have
-    // to lie in the rows looked at.
-    private const int Ahead = 1;
+    // Ground where two solves are mixed may leave a hollow on a river's way, or a lake's outflow higher than the lake. The river cuts through
+    // what lies ahead, so many cells far: no longer hollow was found among 7.9 million reaches on six bodies.
+    private const int Ahead = 12;
 
-    // Rows a reach depends on: three nodes down, the branches there, a level one farther and the ground around it. And one more, as a side
-    // river ends where it touches the next one.
-    private const int Looks = 7;
+    // How many of the next cells say how far one may come down to the hills' foot (HillsFoot), the one after them not at all.
+    private const int Below = 2;
+
+    // Rows a reach depends on: three nodes down and the branches there, how far each of those comes down, what it cuts through or is held up
+    // by, and the ground around it. And one more, as a side river ends where it touches the next one.
+    private const int Looks = 3 + 1 + (Below + 1) + Ahead + 1 + 1;
 
     private readonly BodyGrid _grid;
     private readonly RegionLake[] _lakes;
@@ -140,13 +143,70 @@ internal sealed class RegionRivers
                 }
             }
 
-            // Two solves may differ a little in what a cell stands at.
-            var held = _level.AsSpan().ToArray();
-            for (var cell = 0; cell < count; cell++)
+            CutThrough();
+            ComeDown(waters.Foot, change);
+        }
+
+        // Down to the hills' foot, as far as the way ahead lets a river. Each cell by its own wish at most, and by no more than that of each of the
+        // next ones and the fall to it; the last one looked at is taken not to come down at all. The conditions of the next cell down are
+        // these less the fall to it, but for the last, which is weaker than the one it takes the place of. So no level rises on its way that
+        // didn't before, and every region that holds a cell finds the same.
+        private void ComeDown(HillsFoot foot, BodyLayer<float> change)
+        {
+            var wishes = new float[_level.Length];
+            for (var cell = 0; cell < wishes.Length; cell++)
             {
-                for (var (next, k) = (IsInLake(cell) ? -1 : _down[cell], 0); next >= 0 && k < Ahead; (next, k) = (_down[next], k + 1))
+                wishes[cell] = IsStream(cell) ? (float)foot.Below(_grid.BodyCell(cell), _level[cell], change[cell]) : 0;
+            }
+
+            var levels = _level.AsSpan().ToArray();
+            for (var cell = 0; cell < wishes.Length; cell++)
+            {
+                var down = (double)wishes[cell];
+                for (var (next, k) = (_down[cell], 1); next >= 0 && down > 0 && k <= Below + 1; (next, k) = (_down[next], k + 1))
                 {
-                    _level[cell] = held[next] > _level[cell] ? held[next] : _level[cell];
+                    // Where nobody knows the ground ahead yet, a river stays where it is, and the cell isn't final. Water it runs into stays too.
+                    var fall = float.IsNaN(levels[next]) ? 0 : Math.Max(0, (double)levels[cell] - levels[next]);
+                    var isStream = IsStream(next);
+                    down = Math.Min(down, fall + (k <= Below && isStream ? wishes[next] : 0));
+                    if (!isStream)
+                    {
+                        break;
+                    }
+                }
+
+                _level[cell] = (float)(levels[cell] - down);
+            }
+        }
+
+        // No cell on a river's way stands higher than one before it, nor than the lake the river leaves. Only water it runs into can't be cut: that
+        // holds it up.
+        private void CutThrough()
+        {
+            var levels = _level.AsSpan().ToArray();
+            for (var cell = 0; cell < levels.Length; cell++)
+            {
+                if (float.IsNaN(levels[cell]) || _held[cell] != Water.None)
+                {
+                    continue;
+                }
+
+                for (var (next, k) = (_down[cell], 0); next >= 0 && k < Ahead && IsStream(next); (next, k) = (_down[next], k + 1))
+                {
+                    _level[next] = Math.Min(_level[next], levels[cell]);
+                }
+            }
+
+            for (var cell = 0; cell < levels.Length; cell++)
+            {
+                var (next, k) = (IsStream(cell) ? _down[cell] : -1, 1);
+                for (; next >= 0 && k < Ahead && IsStream(next); (next, k) = (_down[next], k + 1))
+                {
+                }
+
+                if (next >= 0 && !IsStream(next) && levels[next] > _level[cell])
+                {
+                    _level[cell] = levels[next];
                 }
             }
         }

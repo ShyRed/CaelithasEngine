@@ -17,6 +17,7 @@ internal sealed class CoarseWear
     private readonly BodyRecipe _recipe;
     private readonly MapShape _shape;
     private readonly BodyGrid _fine;
+    private readonly double _share;
     private BodyWaters? _body;
 
     private CoarseWear(in BodyRecipe recipe, BodyMap map, MapShape shape)
@@ -27,7 +28,8 @@ internal sealed class CoarseWear
         (_recipe, _shape) = (recipe, shape);
         var grid = map.Grid;
         _fine = BodyGrid.Whole(grid.Size * BakeRegions.Fineness);
-        Waters = new HeldWaters(map, new FineGround(shape, _fine), Limits, recipe.Seed.Derive("river-ways"), 1 - RiverField.ShareOf(recipe, map));
+        _share = RiverField.ShareOf(recipe, map);
+        Waters = new HeldWaters(map, new FineGround(shape, _fine), Limits, recipe.Seed.Derive("river-ways"), 1 - _share);
         var (height, goal) = (map.Layer<float>(HeightStage.Layer), map.Layer<float>(ErosionStage.Goal));
         var (hardness, runoff) = (map.Layer<byte>(ErosionStage.Hardness), map.Layer<float>(RainStage.Runoff));
         var (mean, cosine, sine) = (map.Layer<float>(ClimateStage.Temperature), map.Layer<float>(ClimateStage.Cosine), map.Layer<float>(ClimateStage.Sine));
@@ -88,7 +90,7 @@ internal sealed class CoarseWear
             return false;
         }
 
-        _body ??= new BodyWaters(_recipe, _fine, _shape, Waters);
+        _body ??= new BodyWaters(_recipe, _fine, _shape, Waters, _share);
         return true;
     }
 

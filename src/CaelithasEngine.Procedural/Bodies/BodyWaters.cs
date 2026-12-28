@@ -22,11 +22,13 @@ internal sealed class BodyWaters
     /// <param name="grid">The whole body's fine cells.</param>
     /// <param name="shape">What its coarse map gives to all ground.</param>
     /// <param name="held">Its waters on fine cells.</param>
-    public BodyWaters(in BodyRecipe recipe, BodyGrid grid, MapShape shape, HeldWaters held)
+    /// <param name="share">The share of its hills that water makes (<see cref="RiverField.Share"/>).</param>
+    public BodyWaters(in BodyRecipe recipe, BodyGrid grid, MapShape shape, HeldWaters held, double share)
     {
         (Held, _grid, _shape, _noise) = (held, grid, shape, shape.Noise(0, RegionHeightStage.Held));
         Shape = new RiverShape(recipe.Seed, recipe.Radius, _grid.Size, HeightLimits.Of(new BodyInput(recipe)).Scale, shape.Strength);
-        Rivers = LargeRivers.Of(held, new FineGround(shape, _grid), _grid, Shape, recipe.SmallestRiver);
+        Foot = new HillsFoot(shape, _grid, share);
+        Rivers = LargeRivers.Of(held, new FineGround(shape, _grid), _grid, Shape, Foot, recipe.SmallestRiver);
         Ends = new RiverEnds(Rivers, recipe.Radius);
         _nodes = new int[held.RiverCells];
         Array.Fill(_nodes, -1);
@@ -41,6 +43,9 @@ internal sealed class BodyWaters
 
     /// <summary>The waters on fine cells.</summary>
     public HeldWaters Held { get; }
+
+    /// <summary>What its rivers come down to.</summary>
+    public HillsFoot Foot { get; }
 
     /// <summary>How all the body's rivers look.</summary>
     public RiverShape Shape { get; }

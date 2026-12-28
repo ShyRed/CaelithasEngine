@@ -143,6 +143,57 @@ public sealed class RegionErosionTests
         Assert.True(shared > 100 && kept > 1_000, $"{shared} reaches in two regions, {kept} known early.");
     }
 
+    // Water never runs up: from any place of a river of any size to the lake or the sea it ends in, over every joint. Rivers come down to the
+    // hills' foot, each region works that out for itself, and where two solves differ a little a level could rise. These two bodies are the ones
+    // on which it did.
+    [Theory]
+    [InlineData(338112)]
+    [InlineData(12)]
+    [Trait("Category", "Slow")]
+    public void Levels_OnEveryWayToTheSea_NeverRise(ulong seed)
+    {
+        var recipe = new BodyRecipe { Seed = seed };
+        var (cut, wear, shape) = (new BakeRegions(64), Wear(recipe), new MapShape(recipe, SharedBodies.Bake(recipe)));
+        var solves = new BodyMap[cut.Count];
+        Parallel.For(0, cut.Count, region => solves[region] = Solve(recipe, region).Kept);
+        var (large, small) = (Rises("the body", wear.BodyWaters.Rivers, _ => true), 0);
+        for (var region = 0; region < cut.Count; region++)
+        {
+            var made = Rivers(cut, wear, shape, region, need => solves[need]);
+            small += Rises($"region {region}", made.Rivers, cell => made.IsFinal(cell) && cut.RegionOf(cell) == region);
+        }
+
+        Assert.True(large > 1_000 && small > 10_000, $"{large} reaches of large rivers and {small} of small ones.");
+
+        // Each reach from its own node to the next one's level or the joint's.
+        static int Rises(string where, RiverNetwork rivers, Func<int, bool> isSeen)
+        {
+            var seen = 0;
+            for (var node = 0; node < rivers.Nodes; node++)
+            {
+                if (rivers.DownOf(node) < 0 || !isSeen(rivers.CellOf(node)))
+                {
+                    continue;
+                }
+
+                var reach = rivers.Reach(node);
+                var (from, to) = (reach.LevelAt(0), reach.LevelAt(1));
+                Assert.True(to <= from + 0.001, $"In {where} a river of {RiverShape.WidthOf(rivers.DischargeOf(node)):F0} m rises by {to - from:F3} m, from {from:F2} m at cell {rivers.CellOf(node)}, {reach.At(0).Direction}. The levels of the nodes ahead: {string.Join(", ", Ahead(rivers, node).Take(8))}.");
+                seen++;
+            }
+
+            return seen;
+        }
+    }
+
+    private static IEnumerable<string> Ahead(RiverNetwork rivers, int node)
+    {
+        for (; node >= 0; node = rivers.DownOf(node))
+        {
+            yield return FormattableString.Invariant($"{rivers.LevelOf(node):F2}");
+        }
+    }
+
     private static RegionRivers Rivers(BakeRegions cut, CoarseWear wear, MapShape shape, int region, Func<int, BodyMap?> solveOf)
     {
         var given = Array.ConvertAll(cut.Needs(region), need => solveOf(need));

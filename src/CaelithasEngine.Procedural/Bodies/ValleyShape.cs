@@ -23,13 +23,17 @@ internal static class ValleyShape
     public const double EdgeBroad = 0.45, EdgeNear = 0.3, EdgeTurn = 0.7, EdgeFine = 0.5;
 
     /// <summary>Over how many metres the hills' foot begins.</summary>
-    public const double Foot = 40;
+    public const double Begins = 40;
 
     /// <summary>How wide a slope is: a part, a share of the river's width, or a share of the hills' height if that is more.</summary>
     public const double Span = 300, SpanShare = 0.2, SpanOfHills = 1.1;
 
     /// <summary>How the hills' height is made up: at the slope's top, by the crests between the rivers, and by the noise.</summary>
     public const double Base = 0.28, Crest = 0.5, Own = 0.62;
+
+    /// <summary>What is left of the hills beside a river that lies higher than their foot: they reach up as high as the land around, and at least
+    /// this share of their height over the river. Over what width the two limits go over into the rest, squared.</summary>
+    public const double LeastStands = 0.15, StandsRound = 0.01, StandsRoundTop = 0.004;
 
     /// <summary>How far from a river the crests stand.</summary>
     public const double CrestWay = 2_100;
@@ -83,4 +87,15 @@ internal static class ValleyShape
         var (hills, share) = (OfStrength * strength, OfStrength * strength / Highest);
         return hills / Math.Sqrt(1 + (share * share));
     }
+
+    /// <summary>The same where the smooth ground lies so high: near the sea's level hills are lower.</summary>
+    public static double Tall(double strength, double smooth)
+    {
+        var tall = Hills(strength);
+        var room = Math.Abs(smooth) + 8;
+        return tall * (room / (room + (0.5 * tall)));
+    }
+
+    /// <summary>What hills so tall stand on away from any river.</summary>
+    public static double Foot(double smooth, double tall) => smooth - (Low * tall);
 }

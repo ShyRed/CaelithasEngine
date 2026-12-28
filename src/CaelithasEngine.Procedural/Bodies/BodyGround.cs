@@ -24,7 +24,7 @@ public sealed class BodyGround : IExactGround
     // their cells is held by place too; a region's ground; and a solve kept for its neighbours or for drawing.
     internal const int LaidOutBytes = 48;
     internal const double RiversTimes = 3.5;
-    internal const int RegionBytes = 110_000;
+    internal const int RegionBytes = 180_000;
     internal const int SolveBytes = 224 * 224 * 3 * sizeof(float);
 
     // Behind everything that is named now; the pool wants a finite number.

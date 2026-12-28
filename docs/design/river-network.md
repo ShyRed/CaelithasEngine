@@ -29,6 +29,7 @@ Rivers as curves, with their water, width, depth and level (`RiverNetwork`, `Riv
 | **A large river's water is the coarse map's, everywhere.** It grows evenly from where the river enters a coarse cell to where it leaves | Fine ground sends one river of 100 to 300 m in ten another way, so what is routed there can't say what a large river carries. Width and level agree at every region's edge by construction ([#385](https://github.com/ShyRed/CaelithasEngine/issues/385)) |
 | **A small river that joins a large one adds nothing,** as the coarse map has counted its water. A large one that finds no way but into a river that isn't its own ends there as well, and the other carries at least as much from there on | Else that water would be counted twice. Some 30 to 50 of 11,000 steps a body end in another's river, and none may shrink there |
 | **The level `HeldWaters` holds is the water's surface;** the bed lies below it by the depth | Ground beside it is kept above that level and no higher, and the heights it is fitted to come from satellites, which see water and not beds |
+| **Rivers come down to the foot of the hills beside them** (`HillsFoot`), where the water below lets them. A fine cell's height is the mean of 10 km, and a river that lies on it has no higher land beside it | Hills stand on their river's level, so each river had a rim and its source a ring, from some kilometres up like a mole's run |
 | **The surface never rises on the way down:** where water ahead is held higher, the river is raised to it | Where rough mountains can't be cut deep enough, a river is dammed ([how much](../plans/worlds-results-rivers.md#rivers-above-their-ground), mended by W5e) |
 
 ## A region's rivers
@@ -41,13 +42,14 @@ Rivers as curves, with their water, width, depth and level (`RiverNetwork`, `Riv
 | --- | --- | --- |
 | **Water** | The mean of the solves that share in it, as for its ground | Both see all of a small river's land in their margins and nearly agree |
 | **Way** | Where the solve of the cell's own region sends it. If finished ground doesn't fall that way, the steepest way down | Every step goes down on ground that is the same for all. Only where the mean of two solves leaves a pit can a circle close; it is cut open at its lowest-numbered cell, and that river ends on dry ground |
-| **Level** | The finished ground's own height, or its lake's, and at least the next cell's | That falls along the way by itself. A pass along whole rivers would need ground far outside the region |
+| **Level** | The finished ground's own height, or its lake's, but no higher than any of the twelve cells before it; then down to the hills' foot as far as the next two cells let it | Where two solves are mixed, hollows are left on rivers' ways, up to twelve cells long. The river cuts through the sill behind one, by up to 190 m, once or a few dozen times a body. A pass along whole rivers would need ground far outside the region |
 | **Lake** | A hollow of four cells and 5 m of depth or more. Its level is the one it has in the solve of the region that holds its lowest-numbered cell, or in the cell's own solve if that one has no such hollow. Beside a held river or lake that stands higher than the ground, it is that water's | A lake that both solves see has one level on both sides |
 | **Smaller hollow** | A river runs through it at the level of its sill | |
 
 - **A river ends** in the sea, in a lake or in a river, and begins in the lake it leaves. One that reaches a large river ends on that one's curve and adds nothing, as the coarse map has counted its water.
-- **A region looks at eight rows around itself.** Within two rows of an edge both sides hold equal reaches; farther out a piece is cut (`RiverEnd.Cut`).
-- **Until a needed solve is there,** the cells that need it have no rivers, and those of up to seven cells around may still change. `RegionRivers.IsFinal` says where they won't. That is farther than a Node's exact ground looks, so W5e has to ask for the solves of a Node with seven rows around it.
+- **A region looks at 27 rows around itself.** Within six rows of an edge both sides hold equal reaches; farther out a piece is cut (`RiverEnd.Cut`).
+- **Until a needed solve is there,** the cells that need it have no rivers, and those of up to 21 cells around may still change. `RegionRivers.IsFinal` says where they won't.
+- **No level rises** at any of 7.9 million reaches of six whole bodies, and a test follows every way on two. Should a hollow ever be longer than twelve cells, the water climbs evenly over that reach of some 10 km, and its bed with it. It never leaps.
 - **A river can run dry:** in the mixed rows, or where a way was changed, less water may go on than came, and below the smallest width it ends on dry ground (`RiverEnd.DryGround`, [how often](../plans/worlds-results-rivers.md#third-part-a-regions-rivers-and-small-lakes)).
 
 ## What others ask
