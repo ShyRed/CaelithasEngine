@@ -49,6 +49,7 @@ internal static class BenchmarkCatalog
         .. TwigGenerate.All(),
         .. TwigRung.All(),
         .. RockGenerate.All(),
+        new WallGenerate(),
         .. SmallFloraGenerate.All(),
         .. TreeGenerate.All(),
         new KeplerSolve(),
