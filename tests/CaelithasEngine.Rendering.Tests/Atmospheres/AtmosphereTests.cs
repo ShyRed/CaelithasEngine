@@ -868,7 +868,8 @@ public sealed unsafe class AtmosphereTests : IDisposable
     // Slice 21's moonlit pixel: level grey ground straight below the camera, under a full moon 30 degrees up with the sun
     // 30 degrees down, so the moon is the one light and casts the shadows. The ground shows albedo / π times the moon's
     // light on level ground after the air's transmittance, plus the night floor (0.002 lux), within 10%: the sky's own
-    // light is nil this far past dusk, and specular, from a moon well off the mirror direction, adds little.
+    // light is nil this far past dusk, and specular, from a moon well off the mirror direction, adds little. Before the moon
+    // is there nothing casts, so no caster is drawn; once it is, the shadows are back.
     [Fact]
     public void A_moonlit_pixel_shows_the_moons_light_through_the_air_within_ten_percent()
     {
@@ -881,7 +882,6 @@ public sealed unsafe class AtmosphereTests : IDisposable
         var altitude = Math.PI / 6;
         renderer.Light = new DirectionalLight(zone, new double3(-Math.Cos(altitude), -Math.Sin(altitude), 0), new float3(1), 0.05f);
         var moon = new SkyMoon(zone, new double3(Math.Cos(altitude), Math.Sin(altitude), 0), 0.0045);
-        renderer.SkyObjects.Moon = moon;
         renderer.Exposure = new Exposure(-4);
         var (vertices, indices) = ViewTests.Cube();
         var ground = renderer.AddMesh(renderer.CreateMesh(vertices, indices), new UniversePosition(zone, new double3(0, -10, 0)));
@@ -890,6 +890,10 @@ public sealed unsafe class AtmosphereTests : IDisposable
         renderer.AddView(new Camera { Orientation = Rotation.About(double3.UnitX, -Math.PI / 2), Position = new UniversePosition(zone, new double3(0, 3, 0)) });
         using var readback = new SceneReadback(renderer, size);
         readback.Capture(host);
+        Assert.Equal(0, renderer.DrawCounts.ShadowInstances);
+        renderer.SkyObjects.Moon = moon;
+        readback.Capture(host);
+        Assert.True(renderer.DrawCounts.ShadowInstances > 0, "The moon is up and no caster was drawn.");
         var shown = AtmosphereReference.Luminance(readback.Mean(size.X / 2, size.Y / 2)) / renderer.Exposure.Scale;
 
         // The moon's light above the air (full: phase 0, so no earthshine), then through the air from 3 m up.
