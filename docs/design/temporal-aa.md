@@ -19,6 +19,7 @@ Status: built in N2a of the [nature foundation](../plans/nature-foundation.md); 
 | History filter | Catmull-Rom over 4 × 4 texel loads | Sharper than bilinear under motion, and no driver's filter precision in the result |
 | Rejection | Motion from the front-most of the 3 × 3; off the View's area, a nearer surface in history that has moved off, or a motion change past 2.5 px all weigh the current Frame up | Karis's dilation; Godot's motion term; depth and motion together as the disocclusion test ([below](#disocclusion)) |
 | Reactive | The Anime hull's lines take at least half of the current Frame | Their line has no motion of its own |
+| Fleeting things | A pixel something without motion of its own covers, or just left, by the Fleeting Mask ([below](#fleeting-things)) | Particles, rain and tracers are gone before a history of them is worth anything |
 | Water | Photoreal's liquid counts as moving a pixel a Frame: 1/8 at least, and the tighter clip | The level stands still while its glints move, and smeared. FSR has no such mark yet ([#364](https://github.com/ShyRed/CaelithasEngine/issues/364)) |
 | Sharpening | RCAS after the resolve, from the history into the Post Target: 0.25 at 100%, 0.5 from 67% down ([render-scale.md](render-scale.md)) | Wins back the motion's softness; never feeds the history |
 
@@ -47,6 +48,25 @@ Depth alone is not enough (#320). A twig thinner than a pixel, or any silhouette
 
 **Views that go:** an inset at rest leaves its pixels in the history of the View under it, at rest like that View's own. In a Frame in which a View's last area is no longer resolved as it was, the limit is 0 and depth alone decides, for every View.
 
+## Fleeting things
+
+Some things move and have no motion in the motion target: sparks, dust, rain, a tracer, a flame's edge. The pre-pass doesn't draw them, so the pixel under them holds the motion of the ground behind. Followed by that, they smear and leave trails. How a pixel knows of them is one way for all, the **Fleeting Mask** (`FleetingMask`):
+
+- **It covers me now:** the pass that draws them also writes, beside their colour, how much of each pixel is theirs, 0 to 1, into an R8 image at the Render Scale. The first pass of a Frame clears it (`Begin`), and each names the Views it shows in (`Show`).
+- **It has just left me:** the history keeps how much of itself is fleeting, in the free channel beside the motion and the distance, blended as the colour is. Where the history holds more of it than the pixel shows now, it has gone on.
+
+The resolve then does three things in such a pixel:
+
+- **While it shows,** the pixel counts as moving, with the tighter clip, and takes at least half of the current Frame times its share, as on an Anime hull's line.
+- **Once it has left,** the pixel starts again, wholly where half of its history was fleeting and in part below that. Clipping alone doesn't clear it: before a ground with contrast, a spark's trail lasted some 16 Frames.
+- **While upscaling,** where the Frame's nearest sample lies far from the output pixel, the pixel takes the Frame filtered between its four nearest samples. Other pixels wait for the phase that hits them, but nothing fleeting waits: at 50% every second row of a spark was missing.
+
+**What it costs a Frame without them:** nothing. The resolve is compiled twice (`FLEETING`), and a View takes the second only while something fleeting shows in it and for `FleetingMask.Frames`, 16, after. The first is the same code as before there was a mask, to the last instruction. Without a pass that writes the mask there is no image, and the pipelines are made with the first.
+
+A plug-in upscaler gets the mask within its reactive mask, up to the 0.9 AMD asks for. What it does with it is its own.
+
+**When to write it:** for what is drawn after the pre-pass, moves by itself and is thin or short-lived. Not for what the pre-pass can give a motion, which TAA follows better, and not for what stands still.
+
 ## Resets
 
 A View's history restarts, and its next Frame is that Frame alone, when:
@@ -72,4 +92,4 @@ The same cuts zero that Frame's motion. A cut View restarts its jitter at phase 
 
 ## Tests
 
-`TemporalAaTests` renders the backlit tree of `FoliageTests` with each of the eight phases alone, each right after a cut, and averages them with Karis's weights into a supersampled reference. From a cut, eight Frames must converge on it: under a third of one Frame's mean error and under 0.01 in the blended space. A cut then gives exactly its phase alone. A camera yawing 0.4 px a Frame for eight Frames, reprojected by the tree's motion and the sky's turn, must stay under 1.5 times one Frame's error against the reference at its last pose: 1.1 times on the RTX 5090, where a reprojection the wrong way measured 2.3 times. At 50%, once converged, the still tree's pixels must hold still from Frame to Frame, and with the camera turning the resolve by blocks must match the one by pixels (`TemporalAa.PerPixel`). Before a checkered wall, a box that moves 4 px a Frame must leave no ghost where it was, and an inset View that goes must leave the View under it exactly its phase alone. The converged tree has goldens in both presets, `taa-foliage` and `taa-foliage-anime`, which the gpu-tests workflow captures. A Frame under TAA allocates nothing, and each row ends with no validation error and no validation warning: a shader's texture format that differs from its view's, as the material target's once did, is only a warning. Every other renderer golden keeps TAA off.
+A bar one texel wide that shows for single Frames at 50% must show in every row and be gone within ten Frames (`Something_fleeting_…`); without anything fleeting the View must take the first resolve. `TemporalAaTests` renders the backlit tree of `FoliageTests` with each of the eight phases alone, each right after a cut, and averages them with Karis's weights into a supersampled reference. From a cut, eight Frames must converge on it: under a third of one Frame's mean error and under 0.01 in the blended space. A cut then gives exactly its phase alone. A camera yawing 0.4 px a Frame for eight Frames, reprojected by the tree's motion and the sky's turn, must stay under 1.5 times one Frame's error against the reference at its last pose: 1.1 times on the RTX 5090, where a reprojection the wrong way measured 2.3 times. At 50%, once converged, the still tree's pixels must hold still from Frame to Frame, and with the camera turning the resolve by blocks must match the one by pixels (`TemporalAa.PerPixel`). Before a checkered wall, a box that moves 4 px a Frame must leave no ghost where it was, and an inset View that goes must leave the View under it exactly its phase alone. The converged tree has goldens in both presets, `taa-foliage` and `taa-foliage-anime`, which the gpu-tests workflow captures. A Frame under TAA allocates nothing, and each row ends with no validation error and no validation warning: a shader's texture format that differs from its view's, as the material target's once did, is only a warning. Every other renderer golden keeps TAA off.
