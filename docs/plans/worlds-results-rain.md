@@ -112,9 +112,21 @@ Without any climb and fall there was no seam, so carrying and mixing the air nev
 | Runoff from land | 0.371 m | 0.366 m |
 | Mean height of land | 463 m | 475 m |
 
-No Surface Class covers over 0.7 points more or less of the land. Slopes that lie along the wind lose the rain they shouldn't have had, so there is a little more dry land. The rain is worked out again for the rivers that shape the ground, so coasts, rivers and heights of every body move a little.
+No Surface Class covers over 0.7 points more or less of the land. Slopes that lie along the wind lose the rain they shouldn't have had, so there is a little more dry land.
 
-**The maintainer, 2026-12-28,** asked with maps before and after "May coasts and rivers move as little as the rain map shows?": "Yes, that's fine".
+**The ground changes with it, much in mountains,** as the rain is worked out again for the rivers that shape the ground. Slopes that lost their false rain are worn down less and stay higher. Heights on land, coarse maps:
+
+| | Median | 95 of 100 | 99 of 100 | Most |
+| --- | --- | --- | --- | --- |
+| 8 bodies from a Seed alone, old rain against new | 1.6 m | 132 m | 502 m | 5,054 m |
+| Giant Mountains of the sample, old against new | 5.4 m | 234 m | 688 m | 6,952 m |
+| For scale: 7 bodies with 1% more rain or less | 0.2 to 0.4 m | 6 to 13 m | 30 to 107 m | 638 to 5,742 m |
+
+- **Land and sea,** the same million places a body: 0.013% of the 8 bodies' land becomes sea, and sea as large as 0.036% of it becomes land. On Giant Mountains it is 0.024% and 0.031%. No cell of the coarse map changes sides; shores move within one.
+- **Single peaks** hardly come or go: of 367 cells that stood over 500 m above all their neighbours 6 vanished, and 18 appeared.
+- **The ground doesn't hang on very little,** but for a few cells: with 1% more rain or less 0 to 10 of a body's cells move by over 1 km. **Known limit:** a cell at the coast keeps its full height until a large river comes out there, and is cut down then, so a mountain at the shore stands or falls by a threshold (`Erosion`). The new rain switched 60 to 74 such cells of an ordinary body by over 200 m. They are 8% of the cells there that moved by over 1 km, and 11% on Giant Mountains; the rest got more or less water, or another way down.
+
+**The maintainer, 2026-12-28,** asked with maps before and after "May coasts and rivers move as little as the rain map shows?": "Yes, that's fine". The heights were measured after that.
 
 ## Cost
 
