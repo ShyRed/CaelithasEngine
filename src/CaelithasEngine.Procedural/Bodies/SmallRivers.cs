@@ -9,21 +9,22 @@ namespace CaelithasEngine.Procedural.Bodies;
 [Deterministic]
 internal sealed class SmallRivers
 {
-    // A river so much narrower than the narrowest with water has left a valley and no water. Real hills have half as many side valleys more
-    // than rivers of ten metres and more make.
-    private const double DryShare = 0.5;
-
     private readonly BakeRegions _cut;
     private readonly MapShape _shape;
     private readonly BodyWaters _waters;
+    private readonly double _wet;
     private readonly double _least;
     private readonly Made?[] _made;
 
     /// <param name="cut">How the body is cut.</param>
     /// <param name="shape">What its coarse map gives to all ground.</param>
     /// <param name="waters">Its large rivers and other waters, with all ends found.</param>
-    /// <param name="least">How wide the narrowest river with water is, in metres (<see cref="BodyRecipe.SmallestRiver"/>).</param>
-    public SmallRivers(BakeRegions cut, MapShape shape, BodyWaters waters, double least) => (_cut, _shape, _waters, _least, _made) = (cut, shape, waters, least, new Made?[cut.Count]);
+    /// <param name="recipe">What the body is made from: how wide the narrowest river and the narrowest dry valley's are.</param>
+    public SmallRivers(BakeRegions cut, MapShape shape, BodyWaters waters, in BodyRecipe recipe)
+    {
+        (_cut, _shape, _waters, _made) = (cut, shape, waters, new Made?[cut.Count]);
+        (_least, _wet) = recipe.Narrowest;
+    }
 
     /// <summary>What it keeps in memory.</summary>
     public long Bytes
@@ -68,7 +69,7 @@ internal sealed class SmallRivers
 
         finished ??= _cut.Finish(region, RegionSolveGenerator.Layer, solves);
         var known = before is not null && (before.There & ~there) == 0 ? before.Rivers : null;
-        var rivers = RegionRivers.Of(_cut, region, finished.Cells, solves, _shape, _waters, _least * DryShare, _least, known);
+        var rivers = RegionRivers.Of(_cut, region, finished.Cells, solves, _shape, _waters, _least, _wet, known);
         rivers.RiverEnds.Go(int.MaxValue);
         var made = new Made(there, rivers, rivers.ByCell());
 

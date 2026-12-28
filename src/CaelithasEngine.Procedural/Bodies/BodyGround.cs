@@ -925,7 +925,7 @@ public sealed class BodyGround : IExactGround
                 var field = new RiverField(_ground.Recipe.Seed, _ground.Recipe.Radius, _ground.Cut.FineSize, waters, share);
                 _coarse = new MapGround(_ground.Shape!, field, _ground.ErrorsOf(_ground.Shape!, MapGround.SmoothOctaves));
                 _errors = _coarse.LevelErrors(_ground.Shape!.Strongest);
-                _small = waters is null ? null : new SmallRivers(_ground.Cut, _ground.Shape!, waters, _ground.Recipe.SmallestRiver);
+                _small = waters is null ? null : new SmallRivers(_ground.Cut, _ground.Shape!, waters, _ground.Recipe);
             }
         }
     }

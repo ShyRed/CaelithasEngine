@@ -31,6 +31,10 @@ public readonly record struct BodyRecipe : IRecipe
 
     private const double DefaultSmallestRiver = 10;
 
+    // How narrow a river may have been that left a dry valley, against the narrowest with water, unless asked for. Real hills have up to twice as
+    // many side valleys as rivers of ten metres and more make.
+    private const double DryShare = 0.5;
+
     /// <summary>Creates the default Recipe, an Earth-sized body; change it with <c>with</c>.</summary>
     public BodyRecipe()
     {
@@ -85,6 +89,10 @@ public readonly record struct BodyRecipe : IRecipe
     /// the default, and above the widest it has, a body has none.</summary>
     public double SmallestRiver { get; init; } = DefaultSmallestRiver;
 
+    /// <summary>The narrowest river of old whose valley is still there, dry, in metres, 1 to 100,000: as wide as <see cref="SmallestRiver"/> or wider
+    /// for no dry valleys. Null for half of that: real hills have more valleys than rivers. Narrower ones take more time and memory.</summary>
+    public double? SmallestValley { get; init; }
+
     /// <summary>How far water has shaped the small hills, 0 to 1: at 1 they rise from the rivers and gullies run down them, at 0 they are noise
     /// and no river has a bed. Null for what the rain gives: a body with any to speak of has 1, one without 0.</summary>
     public double? Valleys { get; init; }
@@ -117,6 +125,12 @@ public readonly record struct BodyRecipe : IRecipe
         if (SmallestRiver != DefaultSmallestRiver)
         {
             writer.Write(SmallestRiver);
+        }
+
+        if (SmallestValley is { } valley)
+        {
+            writer.Write("smallest-valley");
+            writer.Write(valley);
         }
 
         if (Valleys is { } valleys)
@@ -154,6 +168,9 @@ public readonly record struct BodyRecipe : IRecipe
     /// <exception cref="ArgumentOutOfRangeException">A value is NaN, or a mass, day or year isn't above 0 and finite.</exception>
     public BodyReport Check() => new(this, Nearest(nameof(BodyRecipe)));
 
+    /// <summary>The widths from which on a river has a valley, and water in it.</summary>
+    internal (double Valley, double Water) Narrowest => (Math.Min(SmallestRiver, SmallestValley ?? (SmallestRiver * DryShare)), SmallestRiver);
+
     /// <summary>The Recipe a body can be made from: this one, with values outside their ranges moved to the nearest end, and
     /// all sea or all land where no height parts the two.</summary>
     /// <exception cref="ArgumentOutOfRangeException">A value with no nearest one: NaN, or a mass, day or year that isn't above
@@ -178,6 +195,7 @@ public readonly record struct BodyRecipe : IRecipe
             Rainfall = Within(name, nameof(Rainfall), Rainfall, 0, 5),
             RainFactor = Within(name, nameof(RainFactor), RainFactor, 0, 3),
             SmallestRiver = Within(name, nameof(SmallestRiver), SmallestRiver, 1, 100_000),
+            SmallestValley = Within(name, nameof(SmallestValley), SmallestValley, 1, 100_000),
             Valleys = Within(name, nameof(Valleys), Valleys, 0, 1),
             Tectonics = Tectonics.Nearest(name),
             Landforms = Landforms.Nearest(name, Within(name, nameof(Radius), Radius, MinRadius, MaxRadius)),
