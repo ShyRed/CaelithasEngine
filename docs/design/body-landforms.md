@@ -114,6 +114,8 @@ The maintainer: "I want all features available as building blocks / recipies for
 | A Node in one says a larger error (`ISurface.NodeError`) | The hills are as rough as mountains, on shelves that are smooth otherwise. Other places pay nothing |
 | `Landforms.Natural`, the menu's random planets and "Everything as it comes" ask for none yet | They would change every body made with them. The maintainer decides |
 
+**One system for ribs and crests:** W5h builds it for mountains. Once it is in, the islands' high ground asks it, in a change of its own by the islands' slice; the crests that draw the coastline stay here, as they have to be known before the level is counted. It must add nothing at the sea's level, or shores would move.
+
 **Limits:** none on a body without a sea or all of sea, and none on the first shape but pinned ones: they come with the coarse map. A pinned one can lie in the deep sea; what of it lies on land stays land. The sea's share stays as asked by the map's cells, so truly it loses the islands' own area. Towers of karst, long islands side by side and rings of coral are other shapes, not built. The same hills with their floor on a plain would be hill country; that needs rivers that go round them.
 
 ## Old ranges
