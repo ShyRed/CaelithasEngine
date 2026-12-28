@@ -357,10 +357,17 @@ public sealed class Character
         var rising = float3.Dot(_velocity, _up);
         var level = Axes.Across(_velocity, _up);
         var movedLevel = Axes.Across(moved, _up);
-        level = movedLevel.LengthSquared() < level.LengthSquared() * 0.998f ? movedLevel : level;
-        if (footing == Footing.Air)
+        var movedUp = float3.Dot(moved, _up);
+        var isStopped = movedLevel.LengthSquared() < level.LengthSquared() * 0.998f;
+        level = isStopped ? movedLevel : level;
+        if (footing != Footing.Air)
         {
-            var movedUp = float3.Dot(moved, _up);
+            // Whoever leans on something steep has a normal between it and the level, and so meant to go up as well. No more
+            // than they meant: a step taken at once would be many metres a second.
+            rising = isStopped ? Math.Clamp(movedUp, -Math.Abs(rising), Math.Abs(rising)) : rising;
+        }
+        else
+        {
             rising = rising > 0 ? Math.Min(rising, Math.Max(movedUp, 0)) : Math.Max(rising, movedUp - 0.5f);
         }
 
