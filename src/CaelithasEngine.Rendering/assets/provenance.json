@@ -404,6 +404,15 @@
       "modified": false
     },
     {
+      "path": "engine/shaders/mist.slang",
+      "kind": "shader",
+      "title": "Mist with light shafts: Froxels lit through the sun's shadow maps, added up and laid over the scene",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "notes": "Follows the volumetric fog grid as Wronski (2014) and Hillaire (2015) describe it; method only, no code copied.",
+      "modified": false
+    },
+    {
       "path": "engine/shaders/canopy.slang",
       "kind": "shader",
       "title": "The canopy map: crowns splatted from above, then averaged into cover and top height",

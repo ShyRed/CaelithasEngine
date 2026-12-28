@@ -120,6 +120,7 @@ public sealed unsafe partial class Renderer : IDisposable
     private readonly CompiledShader _exposureShader = null!;
     private readonly CompiledShader _bloomShader = null!;
     private readonly CompiledShader _glareShader = null!;
+    private readonly CompiledShader _mistShader = null!;
     private readonly CompiledShader _localExposureShader = null!;
     private readonly CompiledShader _taaShader = null!;
     private readonly CompiledShader _taaHalfShader = null!;
@@ -140,6 +141,10 @@ public sealed unsafe partial class Renderer : IDisposable
     private GraphPass? _bloomPass;
     private GlarePass? _glare;
     private GraphPass? _glarePass;
+    private MistPass? _mist;
+    private MistQuality _mistQuality;
+    private GraphPass? _mistLightPass;
+    private GraphPass? _mistPass;
     private LocalExposurePass? _localExposure;
     private GraphPass? _localExposurePass;
     private PostEffects _postEffects = PostEffects.Photoreal;
@@ -199,7 +204,7 @@ public sealed unsafe partial class Renderer : IDisposable
         var engineAssets = new EmbeddedAssetSource(typeof(Renderer).Assembly);
         assets.AddSource(engineAssets);
         var compiler = new ShaderCompiler([engineAssets], assets.Cache, logger);
-        var shaders = compiler.CompileAll([OutputPass.Shader, UiPass.Shader, ViewEdges.Shader, AtmospherePass.Shader, TerrainDraw.CullShader, AtmospherePass.SkyObjectsShader, ExposurePass.Shader, BloomPass.Shader, GlarePass.Shader, LocalExposurePass.Shader, ViewPass.CullShader, ViewPass.CompactShader, ViewPass.HiZShader, ImpostorBaker.BakeShader, ImpostorBaker.ResolveShader, GpuScatter.Shader, AmbientOcclusion.Shader, Canopy.Shader, TemporalAa.Shader, TemporalAa.HalfShader, TemporalAa.SharpenShader, UpscalerInputs.Shader, ContactShadows.Shader, AtmospherePass.CloudsShader, AtmospherePass.CloudsNoiseShader, GroundCover.Shader, InteractionField.Shader, .. ViewPass.Shaders, .. ViewPass.ImpostorShaders, .. TerrainDraw.Shaders, .. TerrainDraw.WaterShaders, .. GrassDraw.Shaders]);
+        var shaders = compiler.CompileAll([OutputPass.Shader, UiPass.Shader, ViewEdges.Shader, AtmospherePass.Shader, TerrainDraw.CullShader, AtmospherePass.SkyObjectsShader, ExposurePass.Shader, BloomPass.Shader, GlarePass.Shader, LocalExposurePass.Shader, ViewPass.CullShader, ViewPass.CompactShader, ViewPass.HiZShader, ImpostorBaker.BakeShader, ImpostorBaker.ResolveShader, GpuScatter.Shader, AmbientOcclusion.Shader, Canopy.Shader, TemporalAa.Shader, TemporalAa.HalfShader, TemporalAa.SharpenShader, UpscalerInputs.Shader, ContactShadows.Shader, AtmospherePass.CloudsShader, AtmospherePass.CloudsNoiseShader, GroundCover.Shader, InteractionField.Shader, MistPass.Shader, .. ViewPass.Shaders, .. ViewPass.ImpostorShaders, .. TerrainDraw.Shaders, .. TerrainDraw.WaterShaders, .. GrassDraw.Shaders]);
         var shader = shaders[0];
         _uiShader = shaders[1];
         _edgeShader = shaders[2];
@@ -227,11 +232,12 @@ public sealed unsafe partial class Renderer : IDisposable
         _cloudsNoiseShader = shaders[24];
         _groundCoverShader = shaders[25];
         _interactionShader = shaders[26];
-        _meshShaders = [.. shaders.Skip(27).Take(ViewPass.Shaders.Length)];
-        _impostorShaders = [.. shaders.Skip(27 + ViewPass.Shaders.Length).Take(ViewPass.ImpostorShaders.Length)];
-        _terrainShaders = [.. shaders.Skip(27 + ViewPass.Shaders.Length + ViewPass.ImpostorShaders.Length).Take(TerrainDraw.Shaders.Length)];
-        _waterShaders = [.. shaders.Skip(27 + ViewPass.Shaders.Length + ViewPass.ImpostorShaders.Length + TerrainDraw.Shaders.Length).Take(TerrainDraw.WaterShaders.Length)];
-        _grassShaders = [.. shaders.Skip(27 + ViewPass.Shaders.Length + ViewPass.ImpostorShaders.Length + TerrainDraw.Shaders.Length + TerrainDraw.WaterShaders.Length)];
+        _mistShader = shaders[27];
+        _meshShaders = [.. shaders.Skip(28).Take(ViewPass.Shaders.Length)];
+        _impostorShaders = [.. shaders.Skip(28 + ViewPass.Shaders.Length).Take(ViewPass.ImpostorShaders.Length)];
+        _terrainShaders = [.. shaders.Skip(28 + ViewPass.Shaders.Length + ViewPass.ImpostorShaders.Length).Take(TerrainDraw.Shaders.Length)];
+        _waterShaders = [.. shaders.Skip(28 + ViewPass.Shaders.Length + ViewPass.ImpostorShaders.Length + TerrainDraw.Shaders.Length).Take(TerrainDraw.WaterShaders.Length)];
+        _grassShaders = [.. shaders.Skip(28 + ViewPass.Shaders.Length + ViewPass.ImpostorShaders.Length + TerrainDraw.Shaders.Length + TerrainDraw.WaterShaders.Length)];
         _cache = assets.Cache;
 
         MainWindow = platform.CreateWindow(options.MainWindow);
@@ -681,6 +687,7 @@ public sealed unsafe partial class Renderer : IDisposable
             _settings.Value = value;
             MainSwapchain.Mode = _hdrPin ?? value.Hdr;
             MainSwapchain.VSync = value.VSync;
+            UpdateScenePasses();
             UpdatePostPasses();
         }
     }
@@ -1658,6 +1665,7 @@ public sealed unsafe partial class Renderer : IDisposable
         _exposure?.Dispose();
         _bloom?.Dispose();
         _glare?.Dispose();
+        _mist?.Dispose();
         _localExposure?.Dispose();
         _taa?.Dispose();
         _plugins.Current?.Dispose();
@@ -1772,6 +1780,11 @@ public sealed unsafe partial class Renderer : IDisposable
             _glare.Prepare(_atmosphere!, render, output);
         }
 
+        if (_mistPass is not null)
+        {
+            _mist!.Prepare();
+        }
+
         // A cost, so on the real clock: the game's clock may step a fixed step a Frame while recording.
         var waitStart = TimeProvider.System.GetTimestamp();
         var begun = MainSwapchain.TryBeginFrame(out var frame);
@@ -1862,12 +1875,13 @@ public sealed unsafe partial class Renderer : IDisposable
     {
         var wantsViews = _content.Views.Count > 0;
         var wantsSky = wantsViews && _content.Atmospheres.Count > 0;
-        if ((_viewsPass is not null) == wantsViews && (_skyPass is not null) == wantsSky)
+        var wantsMist = wantsSky ? _settings.Value.Mist : MistQuality.Off;
+        if ((_viewsPass is not null) == wantsViews && (_skyPass is not null) == wantsSky && _mistQuality == wantsMist)
         {
             return;
         }
 
-        foreach (var pass in (ReadOnlySpan<GraphPass?>)[_atmospherePass, _cloudsPass, _groundCoverPass, _interactionPass, _cullPass, _shadowsPass, _viewsPass, _skyPass, _skyObjectsPass, _glarePass, _bloomPass])
+        foreach (var pass in (ReadOnlySpan<GraphPass?>)[_atmospherePass, _cloudsPass, _groundCoverPass, _interactionPass, _cullPass, _shadowsPass, _viewsPass, _skyPass, _skyObjectsPass, _mistLightPass, _mistPass, _glarePass, _bloomPass])
         {
             if (pass is not null)
             {
@@ -1875,7 +1889,16 @@ public sealed unsafe partial class Renderer : IDisposable
             }
         }
 
-        _atmospherePass = _cloudsPass = _groundCoverPass = _interactionPass = _cullPass = _shadowsPass = _viewsPass = _skyPass = _skyObjectsPass = _glarePass = _bloomPass = null;
+        _atmospherePass = _cloudsPass = _groundCoverPass = _interactionPass = _cullPass = _shadowsPass = _viewsPass = _skyPass = _skyObjectsPass = _mistLightPass = _mistPass = _glarePass = _bloomPass = null;
+        _mistQuality = MistQuality.Off;
+        if (wantsMist == MistQuality.Off && _mist is not null)
+        {
+            // Off holds nothing: its images and pipelines go, and with them the targets it was bound to.
+            Gpu.WaitIdle();
+            _mist.Dispose();
+            _mist = null;
+        }
+
         _content.Atmosphere = null;
         _atmosphere?.Unbind();
         if (_content.Views.Count == 0)
@@ -1924,6 +1947,12 @@ public sealed unsafe partial class Renderer : IDisposable
                 .Use(DepthTarget, ResourceAccess.Sampled)
                 .Use(sky.SkyView, ResourceAccess.Sampled);
             _content.Atmosphere = sky;
+            _mistQuality = wantsMist;
+            if (_mistQuality != MistQuality.Off)
+            {
+                AddMist();
+            }
+
             _glare ??= new GlarePass(Gpu, _glareShader, _pipelineCache.Handle, Graph.Resources[PostTarget.Index].Format, PostTarget, DepthTarget, _content);
             _glarePass = Graph.AddPass("glare", PostPhases.Glare, GlarePass.Record, _glare)
                 .Use(DepthTarget, ResourceAccess.Sampled)
@@ -1935,6 +1964,24 @@ public sealed unsafe partial class Renderer : IDisposable
             .Use(PostTarget, ResourceAccess.Sampled)
             .Use(BloomTarget, ResourceAccess.StorageWrite);
         UpdatePostPasses();
+    }
+
+    // The mist's two passes, after the sky and its objects, which it veils; which is made at its first use. Another
+    // quality makes it anew.
+    private void AddMist()
+    {
+        var grid = new int3(160, 90, _mistQuality == MistQuality.High ? 128 : 64);
+        if (_mist is null || _mist.Grid != grid)
+        {
+            Gpu.WaitIdle();
+            _mist?.Dispose();
+            _mist = new MistPass(Gpu, _mistShader, _pipelineCache.Handle, Graph.Resources[SceneTarget.Index].Format, _content, _views!, SceneTarget, DepthTarget, grid);
+        }
+
+        _mistLightPass = Graph.AddPass("mist light", RenderPhase.Scene, MistPass.RecordLight, _mist).KeepAlive();
+        _mistPass = Graph.AddPass("mist", RenderPhase.Scene, MistPass.RecordOver, _mist)
+            .Use(SceneTarget, ResourceAccess.ColorBlend)
+            .Use(DepthTarget, ResourceAccess.Sampled);
     }
 
     // Adds TAA's passes while there is a View and the settings ask for it, and the local exposure pass while there is a
@@ -2202,6 +2249,11 @@ public sealed unsafe partial class Renderer : IDisposable
         if (_glarePass is not null)
         {
             _glare!.Bind(_images);
+        }
+
+        if (_mistPass is not null)
+        {
+            _mist!.Bind(_images);
         }
 
         if (_localExposurePass is not null)

@@ -13,6 +13,9 @@ internal sealed partial class ViewPass
     private int[] _jitterPhases = [];
     private TemporalView[] _temporalViews = [];
 
+    // How far each View's camera moved since the last Frame, in the last camera's axes.
+    private float3[] _moves = [];
+
     // Counts the Frames Prepare saw: TAA tells from it whether its history is from the Frame before.
     internal long Frame => _frame;
 
@@ -57,6 +60,7 @@ internal sealed partial class ViewPass
         ref readonly var last = ref _lastCameras[v];
         var move = camera.Origin - last.Origin;
         var step = (float)Math.Sqrt((move.X * move.X) + (move.Y * move.Y) + (move.Z * move.Z));
+        _moves[v] = new float3((float)Dot(last.AxisX, move), (float)Dot(last.AxisY, move), (float)Dot(last.AxisZ, move));
         _temporalViews[v] = new TemporalView(
             offset,
             size,
@@ -70,6 +74,16 @@ internal sealed partial class ViewPass
             !_follows[v]);
     }
 
+    // Rows from View v's axes this Frame, camera-relative, into the last Frame's, and the last projection's scales, once the
+    // cull pass has recorded; false where its history restarts, and without TAA.
+    internal bool TryLastPose(int v, out float4 row0, out float4 row1, out float4 row2, out float2 projection)
+    {
+        var temporal = _temporalViews[v];
+        (row0, row1, row2, projection) = (temporal.Turn0, temporal.Turn1, temporal.Turn2, temporal.PreviousScales);
+        (row0.W, row1.W, row2.W) = (_moves[v].X, _moves[v].Y, _moves[v].Z);
+        return _content.TemporalAa && !temporal.Cut;
+    }
+
     private static float4 TurnRow(double3 lastAxis, in CameraView now) => new(
         (float)((lastAxis.X * now.AxisX.X) + (lastAxis.Y * now.AxisX.Y) + (lastAxis.Z * now.AxisX.Z)),
         (float)((lastAxis.X * now.AxisY.X) + (lastAxis.Y * now.AxisY.Y) + (lastAxis.Z * now.AxisY.Z)),
@@ -81,5 +95,6 @@ internal sealed partial class ViewPass
     {
         Array.Resize(ref _jitterPhases, length);
         Array.Resize(ref _temporalViews, length);
+        Array.Resize(ref _moves, length);
     }
 }

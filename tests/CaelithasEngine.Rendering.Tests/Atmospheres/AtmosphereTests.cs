@@ -1090,6 +1090,85 @@ public sealed unsafe class AtmosphereTests : IDisposable
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
     }
 
+    // Mist lights up the air before a black wall 30 m off, and where a block keeps the sun out of that air, it stays darker:
+    // a shaft's edge. With TAA, whose Frames each sample other points of the air and blend with the last grid, it settles at
+    // the same light. Without a layer the pass leaves the picture as it is. Switched off it leaves the plan and gives its
+    // grids' memory back, and it comes back for a second View at another size without a validation error.
+    [Fact]
+    public void Mist_lights_the_air_and_a_blocks_shadow_shows_in_it()
+    {
+        using var folder = new TemporaryFolder();
+        var size = new int2(128, 128);
+        using var host = Start(nameof(AtmosphereTests) + " mist", folder, size);
+        var renderer = host.Game.Rendering;
+        var (zone, atmosphere) = EarthZone(renderer, AtmosphereDesc.Earth);
+        renderer.Light = new DirectionalLight(zone, new double3(Math.Cos(0.6), Math.Sin(0.6), 0), new float3(1), 0.1f);
+        renderer.Exposure = new Exposure(12);
+        renderer.Settings = renderer.Settings with { Mist = MistQuality.Medium };
+        var (vertices, indices) = ViewTests.Cube();
+        var cube = renderer.CreateMesh(vertices, indices);
+        var wall = renderer.AddMesh(cube, new UniversePosition(zone, new double3(0, 0, -80)));
+        wall.Scale = 100;
+        wall.Albedo = default;
+        var block = renderer.AddMesh(cube, new UniversePosition(zone, new double3(16, 13, -15)));
+        block.Scale = 26;
+        renderer.AddView(new Camera { Position = new UniversePosition(zone, new double3(0, 4, 0)) });
+        using var readback = new SceneReadback(renderer, size);
+        double Air()
+        {
+            readback.Capture(host);
+            return AtmosphereReference.Luminance(readback.Mean(size.X / 2, size.Y / 2));
+        }
+
+        var none = Air();
+        atmosphere.Mist = new MistLayer(0, 30, 0);
+        var empty = Air();
+        atmosphere.Mist = new MistLayer(0.03, 30, 0);
+        var shaded = Air();
+        renderer.Settings = renderer.Settings with { TemporalAa = true };
+        var followed = Air();
+        renderer.Settings = renderer.Settings with { TemporalAa = false };
+        block.Position = new UniversePosition(zone, new double3(0, 13, 200));
+        var lit = Air();
+
+        // The Render Scale changes the depth target's size while the mist is off, and a View joins as it comes back.
+        var held = Allocated(renderer.Gpu);
+        renderer.Settings = renderer.Settings with { Mist = MistQuality.Off };
+        host.Client.RunFrame();
+        const long Grids = 3L * 160 * 90 * 64 * 8;
+        Assert.True(held - Allocated(renderer.Gpu) >= Grids, $"Switched off, the mist gave {held - Allocated(renderer.Gpu)} bytes back, not its grids' {Grids}.");
+        Assert.DoesNotContain(renderer.Plan.Passes, p => p.Pass.Name.StartsWith("mist", StringComparison.Ordinal));
+        renderer.Settings = renderer.Settings with { TemporalAa = true, RenderScale = 0.5f };
+        host.Client.RunFrame();
+        renderer.AddView(new Camera { Position = new UniversePosition(zone, new double3(0, 4, 0)) }).Area = ViewArea.RightHalf;
+        renderer.Settings = renderer.Settings with { Mist = MistQuality.High };
+        host.Client.RunFrame();
+        host.Client.RunFrame();
+        Assert.Contains(renderer.Plan.Passes, p => p.Pass.Name == "mist");
+
+        TestContext.Current.TestOutputHelper?.WriteLine($"before the wall {none:F4} without mist, {lit:F4} in the sun, {shaded:F4} in the block's shadow, {followed:F4} there with TAA");
+        Assert.Equal(none, empty);
+        Assert.True(shaded > 2 * none, $"In the shadow the sky lights the mist to {shaded}, against {none} without it.");
+        Assert.True(shaded < 0.8 * lit, $"The mist shows {shaded} in the block's shadow and {lit} in the sun: no shaft.");
+        Assert.InRange(followed / shaded, 0.9, 1.1);
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+    }
+
+    // The bytes the allocator has given out, on every heap.
+    private static long Allocated(GpuDevice gpu)
+    {
+        Span<VmaBudget> budgets = stackalloc VmaBudget[16];
+        budgets.Clear();
+        gpu.Allocator.GetHeapBudgets(budgets);
+        var bytes = 0L;
+        foreach (ref readonly var budget in budgets)
+        {
+            bytes += (long)(ulong)budget.Statistics.AllocationBytes;
+        }
+
+        return bytes;
+    }
+
     // A Zone on the ground of an Earth whose centre is in the Star System frame, with the Earth's Atmosphere: x east, y up.
     private static (FrameId Zone, AtmosphereInstance Atmosphere) EarthZone(Renderer renderer, AtmosphereDesc earth)
     {

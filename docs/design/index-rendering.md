@@ -34,3 +34,4 @@ The Vulkan renderer: the device and the Frame, what is drawn, light and sky, and
 | [atmosphere-and-sky.md](atmosphere-and-sky.md) | `AtmosphereDesc` and the Atmosphere Generator, the Hillaire tables per body and per View, the CPU reference, units |
 | [sky-objects.md](sky-objects.md) | The sun's disc, the moon, stars and the galaxy's glow drawn as light from outside the Atmosphere |
 | [clouds-and-weather-look.md](clouds-and-weather-look.md) | Cloud layers per body, clouds from orbit, the Weather Map, the clouds' own history, wet and snowy surfaces, weather budgets per preset; not built |
+| [mist.md](mist.md) | Mist with light shafts: a grid of Froxels per View lit through the shadow maps, its history and closed form, the layer's settings, the sample's use at Ultra, cost |
