@@ -144,3 +144,32 @@ It moves the ground, and ponds could come up beside such rivers until the noise 
 | Earth | 8.7% | 3.4% | 0.8% | 0.0% |
 
 Straight lines from cell to cell give the same within 0.3 points, so it isn't the curve.
+
+## Where side rivers end
+
+W5e's second step. The curves of W5d let rivers run into each other: on three bodies, ten regions each, 13 to 16% of all reaches touched or crossed another river, over 99% of them side rivers just before their meeting point, at heights up to 440 m apart. Nothing drew them, and no test had asked.
+
+Now each ends at first contact. Six regions of Seeds 47 and 338112, the large rivers in them and the small ones of three regions each:
+
+| | Seed 47 | Seed 338112 |
+| --- | --- | --- |
+| Side rivers that end where they touch | 12,852 of 12,852 | 1,748 of 1,748 |
+| Of them before four fifths of their way | 973 | 83 |
+| Pairs of reaches that still cross | 14 of 30,849: 0.45 in 1,000 | 5 of 9,611: 0.52 |
+| Of them true crossings, of rivers that don't meet | 13 | 1 |
+| Side rivers that begin lower than the place they were going to join | None | None |
+
+- **A side river may begin lower than the other river stands where they touch,** as that is farther up: 1 of 50 in the test, on cells four times as wide. It then comes in level, below the other's water.
+- **What is left:** a large river and a small one that run into the same cell of the sea don't know of each other; and single glancing contacts.
+- **It isn't free,** so ends are found once and kept (`RiverEnds`), at most 65 KB a region. On one thread of the main machine, eight places at a time:
+
+  | | Seed 47 | Seed 338112 |
+  | --- | --- | --- |
+  | A region's ends, median and nine in ten, with twelve at once | 57 and 280 ms | 46 and 204 ms |
+  | The dearest region, alone | 519 ms | 441 ms |
+  | The large rivers' ends, once a body | 441 ms | 202 ms |
+  | For comparison, one solve | 114 ms | 103 ms |
+
+- **A new body's first exact ground comes 0 to 5% later,** on four Seeds, one region each: 3.7 to 4.1 s, of which the coarse ground is 3.2. The large rivers' ends run beside the solves, in pieces of 100 side rivers that take 14 ms at most, and only the region's own come after. With the dearest region it would be some 14%.
+- **Brooks ran too straight.** With the bends evened out over 1 km, 92% of 5 km pieces of brooks were under 1.03 times as long as a straight line, against 44% of real ones in six hilly tiles of Copernicus heights. Space bent there only from 250 m of the ground's noise on in full; for brooks it is 60 m now, and 0.6 of it on even land. That leaves 77%. Rivers from 120 m on bend as before, or they would wind more than Earth's do. Some 0.5 to 0.6 in 1,000 pairs still cross.
+- **Space must not fold,** or rivers cross again. Bent all at once it did, at some places a million, and squeezed one place in fifty to less than a fifth of its area. In four smaller steps none of 300 million places folded, on four Seeds. That is found, not proven; a test tries 40,000.

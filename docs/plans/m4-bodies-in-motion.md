@@ -1,0 +1,128 @@
+# M4: bodies in motion, and the first structures
+
+Status: **accepted**, runs beside the [Worlds phase](worlds.md) · The plan of milestone M4 in the [roadmap](../design/roadmap.md). Research: [index-m4.md](../research/index-m4.md), [index-humans.md](../research/index-humans.md). Design: [physics.md](../design/physics.md), [animation.md](../design/animation.md), [procedural.md](../design/procedural.md#creatures-vehicles-buildings). [M] marks measured numbers, [calc] reckoned ones, [A] judgement.
+
+## Goal
+
+**The world gets inhabitants and things somebody built.** So far everything is landscape. M4 brings what moves and what stands: Creatures and a person from Generators, the physics under them, and first structures, which come forward from M7.
+
+**What the player sees at the end:** a wall across the meadow and a ruined tower; walkers of stone and a herd of deer; their own figure, which trees and rocks stop; a horse to ride. In the second half they ride to the river, take a boat, and fly a glider.
+
+## Decisions of the maintainer
+
+Decided on 2026-12-28: "yes with an exception for 2: nothing moves back", where "yes" stood for the recommendation in each row.
+
+| # | Question | Decision |
+| --- | --- | --- |
+| 1 | When? | Now, beside the Worlds phase, in lanes of its own |
+| 2 | What moves behind the end of Worlds for it? | **Nothing.** Craters, airless ground and cooking stay where they are; the price is time, spread over everything |
+| 3 | What comes first? | A dry stone wall, and a walker made of stones |
+| 4 | First animal, first person? | A deer, then a horse. A person in helm or hood, from our own Generators; MakeHuman's body stays open ([ADR 0026](../adr/0026-human-generator.md)). The clips named for B8 are asked for when it starts |
+| 5 | One milestone or two halves? | Two: living things first, then boat, glider, cart and weather |
+
+## Where the code stood
+
+Read at f8060c93:
+
+- **Physics** holds one type of plain data, `PhysicsDescription`; nothing calls Jolt. **Animation** and **Gameplay** are empty.
+- **The sample's game has no entity.** The Authority, its Ticks and the ECS World work, but only the Dedicated Server uses them. Nothing carries state from a Tick to a Frame.
+- **A rigid mesh that moves works:** a `MeshInstance` moved each Frame gets motion vectors, and shadows that redraw only its own patch. A mesh that bends doesn't exist.
+- **Trees and rocks have colliders** that nothing collides with. The walker is a camera on the ground.
+- **Rocks have no texture** in the sample, only vertex colours. Only the terrain's shader is triplanar.
+- **Nothing for rooms:** no local light, no indoor light, no blended surface, no decal.
+
+## The slices
+
+Days are nominal [A]. **Look:** Ref needs a Reference Set, OK the maintainer's approval.
+
+| # | Slice | Packages | Days | Needs | Look |
+| --- | --- | --- | --- | --- | --- |
+| B1 | A dry stone wall | Procedural, sample | 5 | spike 2 | Ref, OK |
+| B2 | A walker of stones: the first entity, gait and foot IK | Core, Animation, Procedural, sample | 6 | spike 1 | OK |
+| B3 | A body for the player: Jolt, character, colliders, mouse look | Physics, Universe, sample | 6 | spike 3; B1's colliders | OK |
+| B4 | Bodies that bend: skinning, their motion and shadows | Rendering, Animation | 5 | B2, spike 4 | – |
+| B5 | Red deer: the first animal Generator, coat without strands | Procedural, sample | 6 | B4, spike 5 | Ref, OK |
+| B6 | A herd: grazing, fleeing, animation Detail Levels, Low's own path | Animation, Rendering, sample | 4 | B5 | OK |
+| B7 | A ruined tower: openings, mortar, stepped footing, trees kept away | Procedural, sample | 5 | B1 | Ref, OK |
+| B8 | A person in helm or hood; clips and blending; a camera behind them | Procedural, Animation, Cook, sample | 9 | B3, B4 | Ref, OK |
+| B9 | Horse, Seat, riding | Procedural, Physics, sample | 7 | B5, B8 | Ref, OK |
+| B10 | The second half: weather core and wind, Gameplay waves, the transparent pass and clear water, boat, glider, cart | several; cut into slices when it starts | about 26 | B3, W6a | Ref, OK |
+
+- **Two lanes:** structures (B1, B7) and bodies (B2 to B6, B8, B9). Each session merges by the loop of [nature-foundation-sessions.md](nature-foundation-sessions.md).
+- **A house to go into** stays in M7: it needs local lights, indoor light and level ground.
+- **Files shared with Worlds,** one at a time: the sample's `DawnScene.cs` (B1, B2, B3); `Procedural/Grass` (B1, before W7b to W7d); `Procedural/Rocks` (B1, W5h); the Scatter (B7 and W7d, in one Version if they meet).
+
+### B1. A dry stone wall
+
+A `WallRecipe` (line, height, batter, stone size, ruin) and its Generator lay a field wall stone by stone: courses with crossed joints, through stones, a cope, a dark core, a gap and a tumbled end. Near, the stones are geometry; far off a shell made from the same layout stands for them. The wall follows the ground and reaches 0.3 m below it, and no ground is changed. Its line is found by a rule, on gentle ground clear of rocks and shrubs, so the Scatter's placement stays as it is and the wall moves with the home in W8b. Grass keeps off a strip. Colliders come with it, one per stretch. Measuring runs and Camera Stops can go without it. **Done when** the maintainer approves it at 2, 10 and 60 m at Low and High beside photographs. **Tests:** the [measured numbers](../research/structure-generators.md#dry-stone-field-wall) as properties over Seeds; a golden hash; triangles per level.
+
+### B2. A walker of stones
+
+The game hosts an Authority. Its Creatures reach the picture as a snapshot of movement state, blended between two Ticks; [ADR 0004](../adr/0004-single-player-is-an-in-process-authority.md)'s loopback Transport later carries the same rows. Animation gets its first code: skeleton, pose, a gait by distance walked, two-bone IK. A Recipe gives a walker 2, 4 or 6 legs and 12 to 20 stones from the rock Generator. Authority Ticks follow a recording's clock ([#238](https://github.com/ShyRed/CaelithasEngine/issues/238)). **Done when** the maintainer approves clips of each on a slope. **Tests:** a foot that stands doesn't slide, for each number of legs over Seeds; a golden hash of bones and gait; no allocation.
+
+### B3. A body for the player
+
+One Jolt scene per Zone, a `MeshShape` for each Surface Chunk around a character from exact ground, and trunks, rocks and walls as static bodies. The character has a slope limit, steps, jump and slide, steps at 60 Hz on the client itself, and wades; in deep water it floats on top, as today. Tree and rock colliders exist before their meshes do (PC3). Mouse look, with settings for turning and field of view. The measuring walk keeps going through trees, or old and new numbers wouldn't compare. **Done when** the maintainer has walked with it at home, on another planet and around a small body. **Tests:** no stop or hop across Surface Chunks; a trunk stops; ground that isn't there yet drops nobody; Jolt's callbacks under NativeAOT.
+
+## Spikes
+
+Throwaway trials before code, never merged.
+
+**1. Moving stones: cheap enough.** Walkers of 17 of our boulders each roamed 7 to 16 m before the player at the sample's `meadow`, as moved `MeshInstance`s, in windows of 8 s, two of each kind and three of the base within one launch [M]. GPU ms p50 / p95 and main thread p50:
+
+| | Low, AMD integrated GPU, 1280 × 720 | High, RTX 5090, 1920 × 1080 |
+| --- | --- | --- |
+| None | 19.1 to 19.4 / 19.7 to 20.4, main 0.65 to 0.69 | 2.9 / 3.3, main 1.42 to 1.47 |
+| 3 standing | 19.4 to 19.5 / 19.8 to 20.0, main 0.68 to 0.71 | 3.0 / 3.4, main 1.45 to 1.48 |
+| 3 walking | 20.0 to 20.1 / 20.3 to 20.6, main 0.99 to 1.05 | 3.0 / 3.6 to 3.7, main 1.76 to 1.93 |
+| 6 walking | 20.3 / 20.6 to 20.7, main 1.12 to 1.19 | 3.0 / 3.4 to 3.5, main 1.92 to 2.04 |
+
+So motion costs, not the stones: about 0.7 ms on the integrated GPU for three and 1.0 for six, of which 0.5 and 0.6 are the shadow maps, redrawn where they move, and 0.3 to 0.5 ms of the main thread, the trial's own posing included. **Not measured:** the forest, where trees are redrawn with their shadows. The second High window with six had its GPU at another clock and is left out of the p50.
+
+**2. The wall: yes.** Ten metres were built two ways and looked at from 2, 10 and 60 m in low sun, then stood in the sample's meadow.
+
+| | Stones fitted into courses | Stones carved from Voronoi cells |
+| --- | --- | --- |
+| Reads as | A field wall, near and far | Crazy paving |
+| Stones | 40 rocks of the unchanged rock Generator, scaled to fit 521 places | 501, each meshed on its own |
+| Triangles, time for 10 m | 328,000, 0.7 s | 1,970,000, 5.6 s |
+
+B1 takes the first. The Rock material's net of cracks, made for cliffs, spoils stones at arm's length, so B1 brings a calmer one.
+
+**3. Characters over the seams of Surface Chunks: no catching.** A capsule walked with Jolt's `CharacterVirtual` over the home's real ground, flat, at 12 to 20 and at 26 to 36 degrees, and round a body of 1 km radius, at 1.4, 3 and 6 m/s, 12 ways each.
+
+- **No stop** at any seam, 63 to 71 crossed in each run at home and 45 on the small body. Chunks as separate bodies do as well as one compound shape and as Jolt's extra edge removal, so B3 takes separate bodies.
+- **At 6 m/s** 7 of 33,000 steps were in the air on the steep slope, and on the small body up to 16 hopped about 3 cm, nearly all away from seams.
+- **The check itself** was proven with steps built in at the seams: 20 cm are flagged at every speed, 5 cm only at 6 m/s. So smaller hops than that may have been missed.
+- **Cost** [M], on the desktop's processor: 5 to 7 µs a character and step, 0.6 ms for 100. The collision mesh of a Surface Chunk takes 3.0 ms and 125 KiB. Trunks and rocks weren't in it.
+
+**4 and 5** come before B4 and B5: what a skinned vertex costs on the integrated GPU, and whether plain volumes already read as a deer.
+
+## Budgets
+
+GPU ms a Frame [calc], right within a factor of three; assumptions in [skeletal-animation.md](../research/skeletal-animation.md#7-cost-for-this-engine) and [structure-generators.md](../research/structure-generators.md#7-cost-of-a-small-group). Characters count their vertices and shadows, not the trees drawn again where their shadows move.
+
+| | Low, AMD integrated GPU, 720p from 50% | High, laptop RTX 3070, 1080p from 67% | Ultra, RTX 5090, 1440p |
+| --- | --- | --- | --- |
+| 1 / 20 / 100 characters | 0.1 / 1.4 / 4.0 | under 0.1 / 0.3 / 0.7 | under 0.1 / 0.2 / 0.4 |
+| 100 m of wall and six small ruins | 2 to 5 | 1.3 | 0.6 |
+| Processor, all workers, 1 / 20 / 100 | 0.05 / 0.6 / 1.4 | 0.03 / 0.3 / 0.7 | 0.02 / 0.2 / 0.6 |
+| Memory of 1 / 20 / 100 bodies | 0.2 / 2 / 6 MB | 0.6 / 6 / 14 MB | 1.3 / 10 / 25 MB |
+| **Room** | [14.5 in the meadow, 3.3 on the forest walk](nature-results-igpu-final.md) [M] | 5.2 for M4 to M7 | [3.6 for M4 to M7](../research/nature-ultra-budget.md) |
+
+High and Ultra have room for a hundred characters and a hamlet. The integrated GPU has room in the meadow and hardly any in the forest, so Low gets a path of its own: shells for walls, few bodies that bend, still pictures beyond. No look is toned down for it.
+
+## Risks
+
+| Risk | Signal | Way out |
+| --- | --- | --- |
+| A body that moves leaves a ghost over grass, as TAA keeps the history of what was still ([known limit](../design/temporal-aa.md)) | Seen in a trial's stills; B2's clip | A mark for moved bodies in the resolve, before B4 |
+| Moving shadows cost too much | Spike 1 (above) | Low: movers cast into the nearest map only |
+| Characters catch on seams | They didn't (spike 3) | Several Surface Chunks in one compound shape |
+| Skinning is too dear on the integrated GPU; no published number exists | Spike 4, before B4 | Fewer bones and bodies at Low |
+| The deer doesn't read as a deer | Spike 5, before B5: plain volumes beside photographs | Another animal |
+| An Authority takes threads from the planets' generation | B2 measures the waits again | Another split of the workers |
+
+## What the roadmap carried over to M4
+
+Walking camera and PC3: B3. Contacts in the grass: B2. Motion of bodies that bend: B4. Anime's hulls for characters: B8. Wind, clear water: B10. The Time Warp's readout: B10. PC4: with W8c, which is its first half.

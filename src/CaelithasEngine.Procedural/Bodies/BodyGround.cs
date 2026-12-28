@@ -25,7 +25,7 @@ public sealed class BodyGround : IExactGround
     internal const int LaidOutBytes = 48;
     internal const double RiversTimes = 3.5;
     internal const int RegionBytes = 110_000;
-    internal const int SolveBytes = 200_000;
+    internal const int SolveBytes = 224 * 224 * 3 * sizeof(float);
 
     // Behind everything that is named now; the pool wants a finite number.
     private const float Lingering = float.MinValue;
@@ -59,6 +59,14 @@ public sealed class BodyGround : IExactGround
     private ulong[]? _failedStep;
 
     private MapGround? _coarseGround;
+
+    // Whether _coarseGround is the one exact ground stands on: with its rivers, where the body has any.
+    private bool _hasRivers;
+
+    // What finds the large rivers' ends, several at once, until one has made the ground they shape.
+    private readonly RiversWork?[] _finding = new RiversWork?[4];
+    private bool _isFinding;
+    private int _isMade;
     private double[] _errors = [];
     private long _call;
     private bool _stopped;
@@ -154,6 +162,7 @@ public sealed class BodyGround : IExactGround
             }
 
             var rivers = (long)((Wear?.BodyWaters.Rivers.Bytes ?? 0) * RiversTimes);
+            rivers += (_coarseGround?.Rivers?.Bytes ?? 0) + (Wear?.BodyWaters.Ends.Bytes ?? 0);
             return ((long)Coarse.Grid.Count * LaidOutBytes) + rivers + (held * (long)RegionBytes) + (solves * SolveBytes);
         }
     }
@@ -285,6 +294,9 @@ public sealed class BodyGround : IExactGround
         writer.Write(Recipe.Seed);
         writer.Write(Recipe.Radius);
         writer.Write(BodyNature.Of(Recipe).OceanShare);
+
+        // By which rivers lie lower where water makes the hills. What it is unless asked for follows from the map.
+        writer.Write(Recipe.Valleys ?? -1);
         foreach (var stage in Stages)
         {
             writer.Write(stage.Stage.Id);
@@ -381,6 +393,15 @@ public sealed class BodyGround : IExactGround
         _keptCount = 0;
 
         _regions.Layouts.Cancel(_shaping.Request);
+        _isFinding = false;
+        foreach (var finding in _finding)
+        {
+            if (finding is not null)
+            {
+                _regions.Layouts.Cancel(finding.Request);
+            }
+        }
+
         foreach (var region in _wanted.Values)
         {
             if (region.Mixing is { } mixing)
@@ -461,7 +482,8 @@ public sealed class BodyGround : IExactGround
             }
         }
 
-        if (there != region.Mixed && (there & region.Mixed) == region.Mixed)
+        // Ground once given out never changes, so it waits for the rivers in it.
+        if (_hasRivers && there != region.Mixed && (there & region.Mixed) == region.Mixed)
         {
             var maps = new BodyMap?[region.Needs.Length];
             for (var k = 0; k < maps.Length; k++)
@@ -492,7 +514,7 @@ public sealed class BodyGround : IExactGround
             }
         }
 
-        var (isSame, isStale) = (true, false);
+        var (isSame, isStale) = (!_hasRivers || _drawn!.HasItsRivers, false);
         for (var number = 0; number < _kept.Length; number++)
         {
             var isKept = ((_keptSet[number / 64] >> (number % 64)) & 1) != 0;
@@ -516,9 +538,24 @@ public sealed class BodyGround : IExactGround
         if (!isSame && _step is null && _stepping is null && !_keptSet.AsSpan().SequenceEqual(_failedStep))
         {
             // Some tens of milliseconds where many regions change.
-            _stepping = new StepWork(this, _drawn!, _kept.AsSpan().ToArray(), _keptSet.AsSpan().ToArray());
+            var (coarse, errors) = _hasRivers && !_drawn!.HasItsRivers ? (_coarseGround, _errors) : (null, null);
+            _stepping = new StepWork(this, _drawn!, _kept.AsSpan().ToArray(), _keptSet.AsSpan().ToArray(), coarse, errors);
             _stepping.Request = _regions.Layouts.Enqueue(_stepping, 0, GenerationBand.Ground);
         }
+    }
+
+    // Of the ground with hills of noise, or of the smooth ground that rivers make their hills on. Near the sea's level those grow with the
+    // ground's height, so a change there counts for more than itself. That is left out: on real bodies one point in 44,000 lies over the
+    // error, and with a change counted twice Giant Mountains would take up to 40% more Nodes.
+    private double[] ErrorsOf(MapShape shape, int octaves = int.MaxValue)
+    {
+        var limit = default(ChangeLimit);
+        foreach (var stage in Stages)
+        {
+            limit += stage.Limit;
+        }
+
+        return shape.LevelErrors(Cut.FineSize, limit.Mixed.Near, limit.Most, octaves);
     }
 
     private float PriorityOf(in Wanted want) => want.Call == _call ? want.Priority : Lingering;
@@ -705,6 +742,17 @@ public sealed class BodyGround : IExactGround
         work.Request = _regions.Layouts.Enqueue(work, priority, GenerationBand.Ground);
     }
 
+    private void FindRivers(int slot)
+    {
+        if (_stopped)
+        {
+            return;
+        }
+
+        var work = _finding[slot] = new RiversWork(this, slot);
+        work.Request = _regions.Layouts.Enqueue(work, 1, GenerationBand.Ground);
+    }
+
     // Nothing is drawn then either: callers tell by that that the body can't be had.
     private void FailLayout(Exception failure)
     {
@@ -723,6 +771,7 @@ public sealed class BodyGround : IExactGround
         private MapShape? _shape;
         private MapGround? _coarse;
         private double[] _errors = [];
+        private double _share;
 
         public override void Land()
         {
@@ -732,8 +781,10 @@ public sealed class BodyGround : IExactGround
                 return;
             }
 
-            (_ground._errors, _ground._coarseGround, _ground.Shape) = (_errors, _coarse, _shape);
-            _ground._drawn = _ground._kept.Length > 0 ? new DrawnGround(_ground.Cut, _coarse!, _errors, _ground._sea, _ground.Recipe.Radius) : null;
+            (_ground._errors, _ground._coarseGround, _ground.Shape, _ground._hasRivers) = (_errors, _coarse, _shape, _share == 0);
+            _ground._drawn = _ground._kept.Length > 0
+                ? new DrawnGround(_ground.Cut, _coarse!, _errors, _ground._sea, _ground.Recipe.Radius) { HasItsRivers = _share == 0 }
+                : null;
             _ground.LayOut(new WearWork(_ground, null), 1);
         }
 
@@ -743,13 +794,8 @@ public sealed class BodyGround : IExactGround
         {
             _shape = new MapShape(_ground.Recipe, _ground.Coarse);
             _coarse = new MapGround(_shape);
-            var limit = default(ChangeLimit);
-            foreach (var stage in _ground.Stages)
-            {
-                limit += stage.Limit;
-            }
-
-            _errors = _shape.LevelErrors(_ground.Cut.FineSize, limit.Mixed.Near, limit.Most);
+            _share = RiverField.ShareOf(_ground.Recipe, _ground.Coarse);
+            _errors = _ground.ErrorsOf(_shape);
         }
     }
 
@@ -771,11 +817,19 @@ public sealed class BodyGround : IExactGround
             {
                 // As with a stage that fails, plain ground is better than none, and every machine gets the same.
                 BodyRegions.LogNoErosion(_ground._regions.Logger, Failure);
-                _ground._isWorn = true;
+                (_ground._isWorn, _ground._hasRivers) = (true, true);
             }
             else if (_isDone)
             {
                 (_ground.Wear, _ground._isWorn) = (_wear, true);
+                if (!_ground._hasRivers)
+                {
+                    _ground._isFinding = true;
+                    for (var slot = 0; slot < _ground._finding.Length; slot++)
+                    {
+                        _ground.FindRivers(slot);
+                    }
+                }
             }
             else
             {
@@ -789,6 +843,76 @@ public sealed class BodyGround : IExactGround
         {
             _wear ??= CoarseWear.Of(_ground.Recipe, _ground.Coarse, _ground.Shape!);
             _isDone = _wear is null || _wear.Lay(_ground._regions.WaysAtOnce);
+        }
+    }
+
+    /// <summary>Finds where the large rivers end, a piece at a time beside others of its kind, and the last makes the ground they shape. Solves
+    /// don't need it, so it runs beside them.</summary>
+    private sealed class RiversWork(BodyGround ground, int slot) : ShortWork
+    {
+        // Side rivers looked at before it looks at the clock: some two milliseconds.
+        private const int AtOnce = 20;
+
+        // How long it goes on: about a Frame, as the next one begins only once this has landed.
+        private static readonly TimeSpan Most = TimeSpan.FromMilliseconds(12);
+
+        private BodyGround _ground = ground;
+        private MapGround? _coarse;
+        private double[] _errors = [];
+
+        public override void Land()
+        {
+            _ground._finding[slot] = null;
+            if (!_ground._isFinding)
+            {
+                return;
+            }
+
+            if (Failure is OutOfMemoryException failure)
+            {
+                _ground._isFinding = false;
+                _ground.FailLayout(failure);
+            }
+            else if (Failure is not null)
+            {
+                BodyRegions.LogNoErosion(_ground._regions.Logger, Failure);
+                (_ground._isFinding, _ground._hasRivers) = (false, true);
+            }
+            else if (_coarse is not null)
+            {
+                (_ground._isFinding, _ground._coarseGround, _ground._errors, _ground._hasRivers) = (false, _coarse, _errors, true);
+            }
+            else
+            {
+                _ground.FindRivers(slot);
+            }
+        }
+
+        public override void LetGo() => (_ground, _coarse) = (null!, null);
+
+        protected override void Work()
+        {
+            var waters = _ground.Wear?.BodyWaters;
+            var time = _ground._regions.Time;
+            var began = time.GetTimestamp();
+            var isDone = waters is null;
+            while (!isDone && time.GetElapsedTime(began) < Most)
+            {
+                isDone = waters!.Ends.Go(AtOnce);
+                if (!isDone)
+                {
+                    // The next ones may wait for what another thread has in hand.
+                    Thread.Yield();
+                }
+            }
+
+            if (isDone && Interlocked.Exchange(ref _ground._isMade, 1) == 0)
+            {
+                var share = RiverField.ShareOf(_ground.Recipe, _ground.Coarse);
+                var field = new RiverField(_ground.Recipe.Seed, _ground.Recipe.Radius, _ground.Cut.FineSize, waters, share);
+                _coarse = new MapGround(_ground.Shape!, field, _ground.ErrorsOf(_ground.Shape!, MapGround.SmoothOctaves));
+                _errors = _coarse.LevelErrors(_ground.Shape!.Strongest);
+            }
         }
     }
 
@@ -857,7 +981,7 @@ public sealed class BodyGround : IExactGround
     }
 
     /// <summary>Makes the drawn ground's next step.</summary>
-    private sealed class StepWork(BodyGround ground, DrawnGround drawn, BodyMap?[] solves, ulong[] set) : ShortWork
+    private sealed class StepWork(BodyGround ground, DrawnGround drawn, BodyMap?[] solves, ulong[] set, MapGround? coarse, double[]? errors) : ShortWork
     {
         private BodyGround _ground = ground;
         private DrawnGround _drawn = drawn;
@@ -877,6 +1001,6 @@ public sealed class BodyGround : IExactGround
 
         public override void LetGo() => (_ground, _drawn, _solves, _step) = (null!, null!, [], null);
 
-        protected override void Work() => _step = _drawn.To(_solves);
+        protected override void Work() => _step = _drawn.To(_solves, coarse, errors);
     }
 }

@@ -43,17 +43,23 @@ internal sealed class RegionRivers
     // to lie in the rows looked at.
     private const int Ahead = 1;
 
-    // Rows a reach depends on: three nodes down, the branches there, a level one farther and the ground around it.
-    private const int Looks = 6;
+    // Rows a reach depends on: three nodes down, the branches there, a level one farther and the ground around it. And one more, as a side
+    // river ends where it touches the next one.
+    private const int Looks = 7;
 
     private readonly BodyGrid _grid;
     private readonly RegionLake[] _lakes;
     private readonly bool[] _isFinal;
 
-    private RegionRivers(BodyGrid grid, RiverNetwork rivers, RegionLake[] lakes, bool[] isFinal) => (_grid, Rivers, _lakes, _isFinal) = (grid, rivers, lakes, isFinal);
+    private RegionRivers(BodyGrid grid, RiverNetwork rivers, RiverEnds ends, RegionLake[] lakes, bool[] isFinal) =>
+        (_grid, Rivers, RiverEnds, _lakes, _isFinal) = (grid, rivers, ends, lakes, isFinal);
 
     /// <summary>The rivers, also those cells of them that lie in the rows around. At the outermost they are cut.</summary>
     public RiverNetwork Rivers { get; }
+
+    /// <summary>Where they end, once <see cref="RiverEnds.Go"/> has found it: that takes most of the time, so it is done in pieces. The body's own
+    /// (<see cref="BodyWaters.Ends"/>) have to be found before.</summary>
+    public RiverEnds RiverEnds { get; }
 
     /// <summary>The lakes with a cell in the region or the rows around, by <see cref="RegionLake.Id"/>.</summary>
     public ReadOnlySpan<RegionLake> Lakes => _lakes;
@@ -74,7 +80,8 @@ internal sealed class RegionRivers
     public static RegionRivers Of(BakeRegions cut, int region, BodyLayer<float> change, ReadOnlySpan<BodyMap?> solves, MapShape shape, BodyWaters waters, double least)
     {
         var cells = new Cells(cut, region, change, solves, shape, waters);
-        return new RegionRivers(cut.FinishedGrid(region), cells.Rivers(least), cells.Lakes(), cells.Final());
+        var rivers = cells.Rivers(least);
+        return new RegionRivers(cut.FinishedGrid(region), rivers, new RiverEnds(rivers, waters.Shape.Radius, waters.Ends), cells.Lakes(), cells.Final());
     }
 
     private sealed class Cells
@@ -215,7 +222,7 @@ internal sealed class RegionRivers
                 }
             }
 
-            return new RiverNetwork(BodyGrid.Whole(_cut.FineSize), _waters.Shape, 0, rivers, isPiece: true);
+            return new RiverNetwork(BodyGrid.Whole(_cut.FineSize), _waters.Shape, 0, rivers, isPiece: true, _waters.Rivers);
         }
 
         private RiverCell Made(int cell, bool[] isRiver, int[] place, double enough)

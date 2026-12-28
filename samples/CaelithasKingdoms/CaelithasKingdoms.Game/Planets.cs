@@ -51,6 +51,10 @@ internal static class Planets
         {
             About = "Frozen from pole to pole all year, −60 °C.",
         },
+        new("River Country", BodyRecipe.Temperate with { Seed = Seed.From(3), OceanShare = 0.55, RainFactor = 1.5, Valleys = 1 })
+        {
+            About = "Mild, 15 °C, and wet. Rivers have shaped all of its hills.",
+        },
     ];
 
     // The same way round the star, a part of a turn further on.

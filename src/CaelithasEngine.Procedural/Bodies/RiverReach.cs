@@ -1,3 +1,4 @@
+using System.Runtime.Intrinsics;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Generation;
@@ -29,20 +30,32 @@ internal sealed class RiverShape
     // Metres on ground of Earth's heights by which a reach falls that has a waterfall.
     private const double Falls = 400;
 
+    // Metres of the ground's noise from which on it is rugged, and what is left of the bending where there is none: for a wide river, which
+    // cuts through, and for a brook, which goes around each hill. In between by width, in metres.
+    private const double Rugged = 250;
+    private const double LeastBent = 0.12;
+    private const double RuggedForABrook = 60;
+    private const double LeastBentBrook = 0.6;
+    private const double Brook = 30;
+    private const double NoBrook = 120;
+
     private readonly NoiseKey _broad;
     private readonly NoiseKey _near;
+    private readonly BodyField _strength;
     private readonly double _cells;
 
     /// <param name="seed">The body's.</param>
     /// <param name="radius">The body's, in metres.</param>
     /// <param name="size">Fine cells along a face.</param>
     /// <param name="scale">Its heights against Earth's (<see cref="HeightLimits.Scale"/>).</param>
-    public RiverShape(Seed seed, double radius, int size, double scale)
+    /// <param name="strength">How strong the ground's noise is, in metres: rivers wind more between hills.</param>
+    public RiverShape(Seed seed, double radius, int size, double scale, BodyField strength)
     {
         (Scale, Waterfall) = (scale, Falls * scale);
         (Seed, Radius) = (seed.Derive("rivers"), radius);
         (_broad, _near) = (NoiseKey.From(Seed.Derive("winding-broad")), NoiseKey.From(Seed.Derive("winding")));
         _cells = size * (2 / Math.PI);
+        (_strength, Bending) = (strength, new SpaceBending(Seed.Derive("bent"), radius, Cell));
     }
 
     /// <summary>Picks what differs from river to river.</summary>
@@ -60,8 +73,22 @@ internal sealed class RiverShape
     /// <summary>How far a reach with a waterfall falls at least, in metres.</summary>
     public double Waterfall { get; }
 
+    /// <summary>The bending of space that takes every river along, so that valleys wind over some kilometres.</summary>
+    public SpaceBending Bending { get; }
+
     /// <summary>A cell's side, in metres.</summary>
     public double Cell => Radius / _cells;
+
+    /// <summary>How much of <see cref="Bending"/> a river takes along at a place: all of it between hills, less on even land. A brook takes more than a
+    /// wide river does: of real valleys of brooks less than half run nearly straight for 5 km.</summary>
+    /// <param name="place">A unit direction.</param>
+    /// <param name="width">The river's, in metres.</param>
+    public double BentAt(double3 place, double width)
+    {
+        var strength = _strength.Sample(place);
+        var (wide, brook) = (Math.Clamp(strength / Rugged, LeastBent, 1), Math.Clamp(strength / RuggedForABrook, LeastBentBrook, 1));
+        return brook + ((wide - brook) * Math.Clamp((width - Brook) / (NoBrook - Brook), 0, 1));
+    }
 
     /// <summary>A river's width in metres for cubic metres a second (Moody and Troutman 2002).</summary>
     public static double WidthOf(double discharge) => 7.2 * Math.Sqrt(discharge);
@@ -114,6 +141,10 @@ internal readonly record struct RiverPoint(double3 Direction, double Level, doub
 /// Between two nodes a river makes a whole number of bends. Each half has a size and a length of its own by a hash, and they lean, so
 /// that strong ones close into loops. At a node the river is on its curve again and passes it with a slant that both reaches there
 /// know, so the river is smooth and a reach needs nothing of the one before.
+/// <para>
+/// <b>A side river</b> falls steeply first and flatly last, as real ones do, so that it comes in on the other's valley floor and not on a
+/// dam above it. Its bends may touch the other river before they come to the place where it joins: there it <see cref="End">ends</see>.
+/// </para>
 /// </remarks>
 [Deterministic]
 [GameplayOutput]
@@ -129,20 +160,24 @@ internal readonly struct RiverReach
     private const double SizeSpread = 0.6;
     private const double LengthSpread = 0.3;
 
+    private const int StepsABend = 12;
+    private const int Lanes = 8;
+
     private readonly RiverShape _shape;
     private readonly Seed _seed;
     private readonly double3 _a;
     private readonly double3 _b;
     private readonly double3 _c;
     private readonly double3 _d;
-    private readonly (double From, double To) _level;
     private readonly (double From, double To) _discharge;
     private readonly (double From, double To) _swing;
+    private readonly (double From, double To) _bent;
+    private readonly bool _joins;
 
-    internal RiverReach(RiverShape shape, Seed seed, double3 a, double3 b, double3 c, double3 d, (double From, double To) level, (double From, double To) discharge, (double From, double To) swing)
+    internal RiverReach(RiverShape shape, Seed seed, double3 a, double3 b, double3 c, double3 d, (double From, double To) level, (double From, double To) discharge, (double From, double To) swing, (double From, double To) bent, bool joins = false)
     {
         (_shape, _seed, _a, _b, _c, _d) = (shape, seed, a, b, c, d);
-        (_level, _discharge, _swing) = (level, discharge, swing);
+        (Levels, _discharge, _swing, _bent, _joins, End) = (level, discharge, swing, bent, joins, 1);
         var width = RiverShape.WidthOf((discharge.From + discharge.To) / 2);
         var length = RiverShape.BendWidths * DetMath.Exp(BendSpread * ((2 * seed.At(3).ToUnitDouble()) - 1)) * Math.Max(width, 1e-3);
         Bends = Math.Max(1, (int)Math.Round((d - a).Length() * shape.Radius / length));
@@ -151,11 +186,37 @@ internal readonly struct RiverReach
     /// <summary>How many whole bends it has, one to each side.</summary>
     public int Bends { get; }
 
+    /// <summary>In so many even steps no straight one leaves its course by more than some metres: short against its bends and against
+    /// those of space.</summary>
+    public int Steps => Math.Max(StepsABend * Bends, (int)Math.Ceiling((_d - _a).Length() * _shape.Radius / _shape.Bending.Step));
+
+    /// <summary>How far along it has water, as for <see cref="At"/>: 1 but for a side river that touches the other one before
+    /// (<see cref="RiverEnds"/>). Beyond there is no river.</summary>
+    public double End { get; private init; }
+
     /// <summary>How far the water falls, in metres.</summary>
-    public double Fall => _level.From - _level.To;
+    public double Fall => Levels.From - Levels.To;
+
+    /// <summary>How far its bends swing from <see cref="WithoutBends"/> at most, in metres.</summary>
+    public double Swings => 3 * Math.Max((_b - _a).Length(), Math.Max((_c - _b).Length(), (_d - _c).Length())) / Bends
+        * Math.Max(_swing.From, _swing.To) * (1 + SizeSpread) * (1 + Lean) * _shape.Radius;
+
+    private (double From, double To) Levels { get; init; }
 
     /// <summary>Whether it falls so far that some of it is a waterfall.</summary>
     public bool IsWaterfall => Fall > 0 && Fall >= _shape.Waterfall;
+
+    /// <summary>A ball all of it lies in, bends included: its middle, close to the ground, and its radius in metres.</summary>
+    public (double3 Middle, double Radius) Ball
+    {
+        get
+        {
+            // The curve lies among its four guiding points. The bends and the bending of space lead it off by no more than so much.
+            var middle = (_a + _d) * 0.5;
+            var most = Math.Max(Math.Max((_a - middle).Length(), (_b - middle).Length()), Math.Max((_c - middle).Length(), (_d - middle).Length()));
+            return (middle, (most * _shape.Radius) + Swings + _shape.Bending.Farthest);
+        }
+    }
 
     /// <summary>The way the river takes at a place, without its bends, as a unit vector.</summary>
     /// <param name="t">As for <see cref="At"/>.</param>
@@ -165,42 +226,187 @@ internal readonly struct RiverReach
         return along.Length() is > 0 and var length ? along * (1 / length) : default;
     }
 
+    /// <summary>The same reach with its water ending somewhere on its way.</summary>
+    /// <param name="end">Where, as for <see cref="At"/>.</param>
+    /// <param name="level">How high the water stands there, no higher than at its beginning.</param>
+    internal RiverReach EndedAt(double end, double level) => this with { End = end, Levels = (Levels.From, Math.Min(level, Levels.From)) };
+
     /// <summary>A place on the river.</summary>
     /// <param name="t">0 at the upper node to 1 at the lower one. Even steps are not quite even lengths.</param>
     public RiverPoint At(double t)
     {
         t = Math.Clamp(t, 0, 1);
-        var s = 1 - t;
-        var curve = (s * s * s * _a) + (3 * s * s * t * _b) + (3 * s * t * t * _c) + (t * t * t * _d);
-        var along = Speed(t);
-        var speed = along.Length();
-        if (speed > 0)
-        {
-            // In halves of bends. Both spreads are 0 at the nodes.
-            var place = 2 * Bends * t;
-            var half = Math.Min((int)place, (2 * Bends) - 1);
-            var part = place - half;
-            var ease = part * part * (3 - (2 * part));
-            var phase = Math.PI * (place + (LengthSpread * Between(half, 0, ease)));
-            var swing = ((_swing.From * s) + (_swing.To * t)) * (1 + (SizeSpread * Between(half, 1, ease)));
+        Span<double> at = [t];
+        Span<double3> place = stackalloc double3[1];
+        Lay(at, place);
+        return new RiverPoint(place[0], LevelAt(t), DischargeAt(t));
+    }
 
-            // To the side as a sine, and twice as fast forth and back.
-            var length = speed / Bends;
-            var (side, back) = (length * swing * DetMath.Sin(phase), length * swing * Lean * DetMath.Sin(2 * phase));
-            curve += (double3.Cross(curve, along) * (side / (speed * curve.Length()))) - (along * (back / speed));
+    /// <summary>Places on the river, with the same bits as <see cref="At"/> and many times as fast.</summary>
+    /// <param name="at">Where, each as for <see cref="At"/>, 0 to 1.</param>
+    /// <param name="places">Gets as many unit directions.</param>
+    [HotPath]
+    public void Lay(ReadOnlySpan<double> at, Span<double3> places)
+    {
+        for (var from = 0; from < at.Length; from += Lanes)
+        {
+            Eight(at[from..], out var x, out var y, out var z);
+
+            // Eased in and out, or the river would have a slight corner at each node.
+            var t = SpaceBending.Single(Load(at[from..]));
+            var share = Vector256.Create((float)_bent.From) + (Vector256.Create((float)(_bent.To - _bent.From)) * (t * t * (Vector256.Create(3f) - (t + t))));
+            _shape.Bending.Bend(ref x, ref y, ref z, share);
+            for (var lane = 0; lane < Math.Min(Lanes, at.Length - from); lane++)
+            {
+                places[from + lane] = new double3(x[lane], y[lane], z[lane]);
+            }
+        }
+    }
+
+    /// <summary>Places on its course without its bends, for what only asks how far away a river is.</summary>
+    /// <param name="at">As for <see cref="Lay"/>.</param>
+    /// <param name="places">Gets as many unit directions.</param>
+    /// <returns>How far the bends swing from the course at these places at most, in metres.</returns>
+    [HotPath]
+    public double LayCourse(ReadOnlySpan<double> at, Span<double3> places)
+    {
+        var most = 0.0;
+        for (var from = 0; from < at.Length; from += Lanes)
+        {
+            Eight(at[from..], out var x, out var y, out var z, out var course);
+            var (dx, dy, dz) = (x - course.X, y - course.Y, z - course.Z);
+            var swing = Vector512.Sqrt((dx * dx) + (dy * dy) + (dz * dz));
+            var t = SpaceBending.Single(Load(at[from..]));
+            var share = Vector256.Create((float)_bent.From) + (Vector256.Create((float)(_bent.To - _bent.From)) * (t * t * (Vector256.Create(3f) - (t + t))));
+            (x, y, z) = (course.X, course.Y, course.Z);
+            _shape.Bending.Bend(ref x, ref y, ref z, share);
+            for (var lane = 0; lane < Math.Min(Lanes, at.Length - from); lane++)
+            {
+                places[from + lane] = new double3(x[lane], y[lane], z[lane]);
+                most = Math.Max(most, swing[lane]);
+            }
         }
 
-        return new RiverPoint(curve * (1 / curve.Length()), _level.From - ((_level.From - _level.To) * t), (_discharge.From * s) + (_discharge.To * t));
+        return most * _shape.Radius;
+    }
+
+    /// <summary>How much of the bending of space it takes along at a place (<see cref="RiverShape.BentAt"/>).</summary>
+    /// <param name="t">As for <see cref="At"/>.</param>
+    internal double BentAt(double t) => _bent.From + ((_bent.To - _bent.From) * t * t * (3 - (2 * t)));
+
+    /// <summary>What flows at a place, in cubic metres a second.</summary>
+    /// <param name="t">As for <see cref="At"/>.</param>
+    public double DischargeAt(double t) => (_discharge.From * (1 - t)) + (_discharge.To * t);
+
+    /// <summary>The water's surface at a place, in metres above the sea.</summary>
+    /// <param name="t">As for <see cref="At"/>.</param>
+    public double LevelAt(double t)
+    {
+        var left = 1 - Math.Min(1, t / End);
+        return Levels.To + (Fall * left * (_joins ? left : 1));
+    }
+
+    /// <summary>Its course as if space weren't bent and it had no bends: what is near it there is near it on the ground.</summary>
+    /// <param name="t">As for <see cref="At"/>.</param>
+    internal double3 WithoutBends(double t)
+    {
+        var s = 1 - t;
+        return (s * s * s * _a) + (3 * s * s * t * _b) + (3 * s * t * t * _c) + (t * t * t * _d);
+    }
+
+    /// <summary>Its course with its bends, as if space weren't bent: where another river may come in.</summary>
+    /// <param name="t">As for <see cref="At"/>.</param>
+    internal double3 BeforeBending(double t)
+    {
+        Span<double> at = [t];
+        Eight(at, out var x, out var y, out var z);
+        return new double3(x[0], y[0], z[0]);
+    }
+
+    private static Vector512<double> Load(ReadOnlySpan<double> at)
+    {
+        // Past the last one it stands again.
+        Span<double> lanes = stackalloc double[Lanes];
+        lanes.Fill(at[Math.Min(at.Length, Lanes) - 1]);
+        at[..Math.Min(at.Length, Lanes)].CopyTo(lanes);
+        return Vector512.Create<double>(lanes);
+    }
+
+    private void Eight(ReadOnlySpan<double> at, out Vector512<double> x, out Vector512<double> y, out Vector512<double> z) => Eight(at, out x, out y, out z, out _);
+
+    private void Eight(
+        ReadOnlySpan<double> at, out Vector512<double> x, out Vector512<double> y, out Vector512<double> z, out (Vector512<double> X, Vector512<double> Y, Vector512<double> Z) course)
+    {
+        var one = Vector512<double>.One;
+        var t = Load(at);
+        var s = one - t;
+        var (a, b, c, d) = (s * s * s, s * s * t * 3, s * t * t * 3, t * t * t);
+        x = (a * _a.X) + (b * _b.X) + (c * _c.X) + (d * _d.X);
+        y = (a * _a.Y) + (b * _b.Y) + (c * _c.Y) + (d * _d.Y);
+        z = (a * _a.Z) + (b * _b.Z) + (c * _c.Z) + (d * _d.Z);
+
+        course = (x, y, z);
+
+        // Which half of a bend, and how far in it.
+        var halves = 2 * Bends;
+        var place = t * halves;
+        var half = Vector512.Min(Vector512.Floor(place), Vector512.Create(halves - 1.0));
+        var part = SpaceBending.Single(place - half);
+        var ease = part * part * (Vector256.Create(3f) - (part + part));
+
+        // From one half's numbers to the next one's, each between −1 and 1 and 0 at the reach's ends.
+        Span<float> long1 = stackalloc float[Lanes], long2 = stackalloc float[Lanes], wide1 = stackalloc float[Lanes], wide2 = stackalloc float[Lanes];
+        for (int lane = 0, last = -1; lane < Lanes; lane++)
+        {
+            var own = (int)half[lane];
+            if (own == last)
+            {
+                (long1[lane], long2[lane], wide1[lane], wide2[lane]) = (long1[lane - 1], long2[lane - 1], wide1[lane - 1], wide2[lane - 1]);
+                continue;
+            }
+
+            (long1[lane], wide1[lane]) = own == 0 ? (0, 0) : (Of(own, 0), Of(own, 1));
+            (long2[lane], wide2[lane]) = own + 1 == halves ? (0, 0) : (Of(own + 1, 0), Of(own + 1, 1));
+            last = own;
+        }
+
+        var longer = Vector256.Create<float>(long1) + ((Vector256.Create<float>(long2) - Vector256.Create<float>(long1)) * ease);
+        var wider = Vector256.Create<float>(wide1) + ((Vector256.Create<float>(wide2) - Vector256.Create<float>(wide1)) * ease);
+
+        // To the side as a sine, and twice as fast forth and back. In halves, of which two are a turn.
+        var turns = Vector256.Create((float)LengthSpread) * longer;
+        turns += SpaceBending.Single(half - (Vector512.Floor(half * 0.5) * 2)) + part;
+        var swing = (Vector256.Create((float)_swing.From) + (Vector256.Create((float)(_swing.To - _swing.From)) * SpaceBending.Single(t)))
+            * (Vector256<float>.One + (wider * (float)SizeSpread)) * (1f / Bends);
+        var (side, back) = (SpaceBending.Double(swing * Sine(turns)), SpaceBending.Double(swing * Sine(turns + turns) * (float)Lean));
+        var (p, q, r) = (s * s * 3, s * t * 6, t * t * 3);
+        var (sx, sy, sz) = (
+            (p * (_b.X - _a.X)) + (q * (_c.X - _b.X)) + (r * (_d.X - _c.X)),
+            (p * (_b.Y - _a.Y)) + (q * (_c.Y - _b.Y)) + (r * (_d.Y - _c.Y)),
+            (p * (_b.Z - _a.Z)) + (q * (_c.Z - _b.Z)) + (r * (_d.Z - _c.Z)));
+        side /= Vector512.Sqrt((x * x) + (y * y) + (z * z));
+        (x, y, z) = (
+            x + (((y * sz) - (z * sy)) * side) - (sx * back),
+            y + (((z * sx) - (x * sz)) * side) - (sy * back),
+            z + (((x * sy) - (y * sx)) * side) - (sz * back));
+        var length = one / Vector512.Sqrt((x * x) + (y * y) + (z * z));
+        (x, y, z) = (x * length, y * length, z * length);
+    }
+
+    private float Of(int half, int what) => (float)((2 * _seed.At((ulong)((2 * half) + 4 + what)).ToUnitDouble()) - 1);
+
+    // Of half turns, to seven digits.
+    private static Vector256<float> Sine(Vector256<float> halves)
+    {
+        var whole = Vector256.Floor(halves + Vector256.Create(0.5f));
+        var x = halves - whole;
+        var square = x * x;
+        var value = x * (Vector256.Create(3.1415925f) + (square * (Vector256.Create(-5.1677060f) + (square * (Vector256.Create(2.5500570f) + (square * (Vector256.Create(-0.5987260f) + (square * Vector256.Create(0.0777580f)))))))));
+
+        // Every other one is upside down.
+        var isOdd = Vector256.ConvertToInt32(whole) << 31;
+        return (value.AsInt32() ^ isOdd).AsSingle();
     }
 
     private double3 Speed(double t) => 3 * (((1 - t) * (1 - t) * (_b - _a)) + (2 * (1 - t) * t * (_c - _b)) + (t * t * (_d - _c)));
-
-    // From one half's number to the next one's, each between −1 and 1 and 0 at the reach's ends.
-    private double Between(int half, int what, double ease)
-    {
-        var (one, two) = (Of(_seed, half, 2 * Bends, what), Of(_seed, half + 1, 2 * Bends, what));
-        return one + ((two - one) * ease);
-
-        static double Of(Seed seed, int at, int last, int what) => at == 0 || at == last ? 0 : (2 * seed.At((ulong)((2 * at) + 4 + what)).ToUnitDouble()) - 1;
-    }
 }
