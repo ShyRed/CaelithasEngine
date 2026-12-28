@@ -45,7 +45,9 @@ internal sealed class LocalShadows
     private readonly Slot[] _slots = new Slot[MostLights];
     private readonly LightFace[] _faces = new LightFace[MostFaces];
     private int _faceCount;
-    private int _turn;
+
+    // What each slot's each face needs.
+    private readonly Need[] _needs = new Need[MostLights * Faces];
 
     public LocalShadowSettings Settings { get; private set; }
 
@@ -204,37 +206,47 @@ internal sealed class LocalShadows
     // A View sees something this face could throw a shadow onto.
     public void See(int slot, int face) => _slots[slot].Seen |= 1 << face;
 
-    // The faces to draw: lights that move first, as theirs are wrong at once, then the others' in turn.
+    // The faces to draw, those that need it most first: by how many Frames a face has waited in view, and by how far its
+    // light has gone since it was drawn. So no light starves, however many move: what isn't drawn now stands higher next
+    // Frame, a light just lit gets its turn between two that are carried, and a face that comes into view long out of date
+    // comes at once.
     [HotPath]
     public void Plan()
     {
         _faceCount = 0;
-        foreach (ref var slot in _slots.AsSpan())
+        for (var s = 0; s < MostLights; s++)
         {
+            ref var slot = ref _slots[s];
             slot.Wanted = slot.Light is null ? 0 : slot.Seen;
-        }
-
-        for (var pass = 0; pass < 2; pass++)
-        {
-            for (var n = 0; n < MostLights * Faces; n++)
+            for (var face = 0; face < Faces; face++)
             {
-                // A Frame that can't take all goes on with the next one where it stopped.
-                var at = (_turn + n) % (MostLights * Faces);
-                var (s, face) = (at / Faces, at % Faces);
-                ref var slot = ref _slots[s];
-                if (slot.Light is null || slot.Moves != (pass == 0) || (slot.Dirty & slot.Seen & (1 << face)) == 0)
+                ref var need = ref _needs[(s * Faces) + face];
+                if ((slot.Dirty & slot.Wanted & (1 << face)) == 0)
                 {
+                    need = default(Need) with { DrawnAt = need.DrawnAt };
                     continue;
                 }
 
-                if (_faceCount == Settings.Faces)
-                {
-                    _turn = pass == 1 ? at : _turn;
-                    return;
-                }
-
-                _faces[_faceCount++] = new LightFace(s, face);
+                need.Waited++;
+                need.Score = need.Waited + ((slot.Held & (1 << face)) == 0 ? 0 : Math.Min(Distance(slot.Centre, need.DrawnAt) / MovedMetres, 100));
             }
+        }
+
+        while (_faceCount < Settings.Faces)
+        {
+            var (best, score) = (-1, 0.0);
+            for (var n = 0; n < _needs.Length; n++)
+            {
+                (best, score) = _needs[n].Score > score ? (n, _needs[n].Score) : (best, score);
+            }
+
+            if (best < 0)
+            {
+                return;
+            }
+
+            _needs[best].Score = 0;
+            _faces[_faceCount++] = new LightFace(best / Faces, best % Faces);
         }
     }
 
@@ -247,6 +259,7 @@ internal sealed class LocalShadows
             ref var slot = ref _slots[_faces[i].Slot];
             slot.Dirty &= ~(1 << _faces[i].Face);
             slot.Held |= 1 << _faces[i].Face;
+            _needs[(_faces[i].Slot * Faces) + _faces[i].Face] = new Need { DrawnAt = slot.Centre };
         }
 
         _faceCount = 0;
@@ -284,6 +297,14 @@ internal sealed class LocalShadows
     {
         var d = a - b;
         return Math.Sqrt(Dot(d, d));
+    }
+
+    // Since when a face waits in view to be drawn, in Frames; where its light was when it was; and how much it needs it.
+    private struct Need
+    {
+        public int Waited;
+        public double3 DrawnAt;
+        public double Score;
     }
 
     private struct Slot
