@@ -25,6 +25,8 @@ Status: being built (L1), brought forward from M7 · Torches, campfires and lamp
 
 **Real fire looks right as it is.** At the night's lowest exposure (EV100 −4) a surface under 0.21 lux shows as middle grey, about a full moon's light. So a torch of 10 cd does that at 7 m and is lost in the dark at about 20 m; a fire of 150 cd at 27 m and 75 m. The sample uses these two. The exposure goes by the lit part of a night, not by the black around it ([exposure.md](exposure.md)).
 
+**Firelight stays warm in the dark.** The eye's rods hardly see red, so night vision takes less colour from warm light than from moonlight as dim, by a published fit; and a flame scatters light inside the eye, which keeps colours awake beside it ([hdr-output.md](hdr-output.md#post-passes)). That light goes by where the flame lies in the View, none behind the camera; a trunk in front of it doesn't count. `PostEffects.WarmLightAtNight` says how far that goes: at 1, the published fit, a torch still leaves the wood a pale pink; the default, 3, keeps it orange. That is taste, not measurement: the maintainer chose it from pictures of both (2026-12-28).
+
 **Fire keeps its colour.** The ground beside a fire 50 m off lies many stops over middle grey while the eye is set for the night, and the tone curve turned it white. So past `PostEffects.HoldColorStops` over middle grey, 1.5 by default, each stop of local light counts a quarter, all channels alike (`hold-color.slang`): it stays orange, and near is still brighter than far. The sun's and the moon's light don't pass through it. Whatever glows of its own uses the same function. Anime's tone curve keeps the hue by itself, so it starts at 16 there, as good as never.
 
 ## Shadows
@@ -49,7 +51,6 @@ The maps exist only while the scene has a local light.
 
 ## To come
 
-- **Firelight's colour at night:** night vision takes the colour out of anything this dim, by its brightness alone, so firelight turns grey-pink. The eye's rods hardly see red: its part should shrink for warm light. That touches nights without a fire too, so it is a look change of its own.
 - **Flicker and the flame** come with the general effect system, whose fire is one starting Recipe. Flicker is a function of the light's Seed and the clock, so it holds no state. The engine holds its depth under 10%, for every game: more than three flashes a second of 10% or more, over a quarter of the central view, can cause seizures (WCAG 2.3.1), and a torch flickers faster than that. Reduced motion stills it.
 - **Mist (L4)** takes the same lights.
 - **M7:** lamps by the hundred, light from walls (probes), long and flat lights, decals, shadows of fixed lamps made in advance.

@@ -1881,6 +1881,9 @@ public sealed unsafe partial class Renderer : IDisposable
         _output.Post = new PostFrame(
             (float)_content.Exposure.Scale,
             settings.NightVision ? post.NightVision : 0f,
+            _viewsPass is null ? 0f : (float)_views!.LightVeil,
+            post.WarmLightAtNight,
+            _viewsPass is not null && _views!.HasLocalLight ? _content.HoldColorStart : 0f,
             bloomStrength,
             post.BloomThreshold > 0f,
             post.BloomTint,

@@ -109,6 +109,42 @@ public sealed class OutputColorTests
         Assert.Equal(0f, OutputColor.MesopicWeight(1e-6f));
         Assert.Equal(1f, OutputColor.MesopicWeight(5f));
         Assert.Equal(1f, OutputColor.MesopicWeight(1e5f));
+
+        // White paper at 0.05 cd/m²: moonlight's faint warmth is nearly gone, a fire's orange is still most of what is seen.
+        var (moon, fire) = (new float3(1f, 0.8f, 0.6f), LocalLight.ColorOf(1_850));
+        Assert.InRange(Kept(moon), 0.25f, 0.45f);
+        Assert.InRange(Kept(fire), 0.5f, 0.75f);
+
+        // With a torch in the hand, 0.2 cd/m² of its light scattered in the eye, even paper at a fortieth of that stays orange.
+        Assert.InRange(Kept(fire, 0.005f, 0.2f), 0.65f, 0.8f);
+        Assert.InRange(Kept(fire, 0.005f), 0f, 0.05f);
+
+        // The ground a metre from a fire that is seen from the dark: 5 cd/m², held to a few stops over middle grey. It keeps
+        // its colour as the bright ground it is; without knowing, night vision would take a good part.
+        const float Night = 1f / (1.2f * 0.0625f), Start = 0.18f * 2.828f;
+        var held = OutputColor.HoldColor(fire * (5f * Night / Luminance(fire)), Start);
+        Assert.InRange(Orange(OutputColor.NightVision(held, Night, 1f, 0f, 1f, Start)), 0.85f, 1.01f);
+        Assert.InRange(Orange(OutputColor.NightVision(held, Night, 1f)), 0.3f, 0.75f);
+
+        // How far from grey a colour of the fire's hue lies, as a share of the fire's own.
+        float Orange(float3 colour)
+        {
+            var grey = OutputColor.NightTint * (Luminance(colour) / Luminance(OutputColor.NightTint));
+            var own = fire * (Luminance(colour) / Luminance(fire));
+            return (colour - grey).Length() / (own - grey).Length();
+        }
+
+        // A game may let warm light keep more; what the moon lights doesn't change with it.
+        Assert.InRange(Kept(fire, warm: 3f), 0.8f, 0.95f);
+        Assert.Equal(Kept(moon), Kept(moon, warm: 3f), 1e-4f);
+
+        static float Kept(float3 colour, float level = 0.05f, float veil = 0f, float warm = 1f)
+        {
+            var paper = colour * (0.18f / Luminance(colour));
+            var grey = OutputColor.NightTint * (0.18f / Luminance(OutputColor.NightTint));
+            return (OutputColor.NightVision(paper, 0.18f / level, 1f, veil, warm) - grey).Length() / (paper - grey).Length();
+        }
+
         var colour = Gen.Select(Gen.Float[0f, 50f], Gen.Float[0f, 50f], Gen.Float[0f, 50f]);
         Gen.Select(colour, Gen.Float[-6f, 17f], Gen.Float[0f, 1f], Gen.Float[0f, 2f]).Sample((rgb, ev100, strength, step) =>
         {

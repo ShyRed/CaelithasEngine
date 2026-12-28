@@ -22,6 +22,11 @@ internal sealed unsafe class LocalLights : IDisposable
     // A later View has none: more than a splitscreen needs.
     public const int MaxViews = 8;
 
+    // What a light scatters inside the eye, in cd/m² for each lux on the pupil: Spencer et al. 1995's veil (weight 0.138 of
+    // 72.37 / θ²), θ in degrees from the middle of the View. Nearer than 30 the eye wanders over the picture: 30 counts.
+    private const double Veiling = 0.138 * 72.37;
+    private const double VeilAngle = 30;
+
     private const int Bindings = 2;
     private const int GroupSize = 64;
 
@@ -41,6 +46,10 @@ internal sealed unsafe class LocalLights : IDisposable
 
     // Whether a View took a light in the Frame written last: one that is near enough, shines and isn't all behind it.
     public bool Any { get; private set; }
+
+    // The light that the local lights scatter inside the eye at the first View, in cd/m²: what keeps the eye's cones, and so
+    // colours, awake beside a flame. 0 with no light in reach or all of them behind; what stands before a light doesn't count.
+    public double Veil { get; private set; }
 
     // Over how many metres before the grid's end a light fades out, so that a fire in a dark night doesn't pop in.
     private const double FarFade = 40;
@@ -143,7 +152,7 @@ internal sealed unsafe class LocalLights : IDisposable
         ref var push = ref _views[v];
         push = default;
         var lights = content.Lights;
-        Any &= v > 0;
+        (Any, Veil) = v > 0 ? (Any, Veil) : (false, 0);
         if (lights.Count == 0)
         {
             return default;
@@ -160,6 +169,17 @@ internal sealed unsafe class LocalLights : IDisposable
             var offset = toCamera.Apply(light.Position.Offset) - camera.Origin;
             var distance = Math.Sqrt((offset.X * offset.X) + (offset.Y * offset.Y) + (offset.Z * offset.Z));
             var depth = -((camera.AxisZ.X * offset.X) + (camera.AxisZ.Y * offset.Y) + (camera.AxisZ.Z * offset.Z));
+
+            // Its light at the eye, faded to nothing at its reach as on every surface.
+            if (v == 0 && light.Candela > 0 && distance < light.Reach)
+            {
+                var square = distance * distance;
+                var reach = square / (light.Reach * light.Reach);
+                var window = 1 - (reach * reach);
+                var cosine = Math.Clamp(depth / Math.Max(distance, 1e-6), 0, 1);
+                var angle = Math.Max(Math.Acos(cosine) * 180 / Math.PI, VeilAngle);
+                Veil += Veiling / (angle * angle) * light.Candela * cosine * window * window / Math.Max(square, light.SourceRadius * light.SourceRadius);
+            }
 
             // Out of the grid, or all behind the camera: nothing the View shows is lit by it.
             if (!(light.Candela > 0) || !(distance - light.Reach < LightGrid.Far) || depth < -light.Reach)
