@@ -41,7 +41,7 @@ The lights that light the camera's surroundings most cast, each into a cube of s
 The maps exist only while the scene has a local light.
 
 - **A light that stands** keeps its faces, drawn with every caster at rest, for casters within 30 m. A face draws again when something in it moves, arrives, leaves or changes its Detail Level. A light that moves less than 5 cm still stands, so a flicker redraws nothing; what it lights has 6 cm of slack for that, and close stills with the light 4.9 cm off show no false edge.
-- **A light that moves** draws every face a View sees something of, each Frame, for casters within 15 m.
+- **A light that moves** draws every face a View sees something of, each Frame, for casters within 15 m. A Frame draws at most 12 faces, those that have waited longest or lag farthest behind their light first: with four carried torches a face comes every second Frame, and none starves.
 - **Handing over:** a light takes the weakest one's cube only when it lights half as much again. The old shadow fades out first, then the new one in, 0.3 s each.
 - **`LocalLight.CastsShadows`** keeps a light that only fills out of it.
 
