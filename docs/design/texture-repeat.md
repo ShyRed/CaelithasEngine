@@ -48,7 +48,7 @@ What the methods fit, for ground now and for cliffs and buildings later. Nothing
 | High, 4K | 1.60 ms | 1.92 ms | 0.32 ms | 4, 1 |
 | Ultra, 4K | 1.86 ms | 2.33 ms | 0.46 ms | 4, 4 |
 
-The GPU time of the whole Frame on a steep bare hillside, hexagons on and off in turns within one launch, medians of windows of 3 s. **Only windows whose memory clock stayed at 7,001 MHz count,** half of the card's full 14,001: it had no pair there, as its driver was set to 60 fps and it idled in between. The limit was 0.3 ms at 1440p.
+The GPU time of the whole Frame on a steep bare hillside, hexagons on and off in turns within one launch, medians of windows of 3 s. **Only windows whose memory clock stayed at 7,001 MHz count,** half of the card's full 14,001: it had no pair there, as its driver was set to 60 fps and it idled in between. The limit was 0.3 ms at 1440p; the maintainer took 0.31 at Ultra as it is (2026-12-28).
 
 Low has no hexagons. On an AMD integrated GPU (RDNA 2) its ground takes 2 ms less than before.
 

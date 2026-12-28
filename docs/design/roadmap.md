@@ -69,7 +69,7 @@ Work a milestone left for a later one, filed where it fits. Planning a milestone
 | M7 | Anime metals that read as metal | M3 slice 15 |
 | M7 | Terrain weight-map layers, more than 4 layers, and materials per Node | M3 slice 16 |
 | M7 | A normal target for Anime's edge pass, so creases at one depth show | M3 slice 15 |
-| M7 | Building Generators bring large surfaces without a visible repeat: each building its own material Recipe, variation by brick or plank and by place, hex tiling only for what has no order ([texture-repeat.md](texture-repeat.md#large-surfaces)) | Worlds W5h |
+| M7 | Building Generators bring large surfaces without a visible repeat ([texture-repeat.md](texture-repeat.md#large-surfaces)) | Worlds W5h |
 | M7 | Clustered local lights and decals | M3 plan |
 | M8 | A Debug View of the exposure histogram | M2 slice 19 |
 | M9 | Sky Objects without an Atmosphere, the look of the moon's Surface (craters), planets in the sky, the moon's opposition surge, haze past 124 km | M2 slices 18 and 19 |
