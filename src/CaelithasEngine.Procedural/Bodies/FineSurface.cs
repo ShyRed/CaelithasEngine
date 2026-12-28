@@ -28,13 +28,14 @@ internal sealed class FineSurface : ISurface
 
     /// <param name="region">The region's change.</param>
     /// <param name="coarse">The body's coarse ground.</param>
+    /// <param name="small">The region's small rivers, with all their ends found; null for none.</param>
     /// <param name="errors">The body's Level Errors for exact ground.</param>
     /// <param name="sea">Its sea.</param>
     /// <param name="radius">Its radius, in metres.</param>
-    public FineSurface(BakedRegion region, MapGround coarse, double[] errors, in LiquidSample sea, double radius)
+    public FineSurface(BakedRegion region, MapGround coarse, RiverCells? small, double[] errors, in LiquidSample sea, double radius)
     {
         _region = region;
-        _ground = new Changed(coarse, region.Field);
+        _ground = new Changed(coarse, region.Field, small);
         _errors = errors;
         _sea = sea;
         Radius = radius;
@@ -102,7 +103,7 @@ internal sealed class FineSurface : ISurface
 
     public LiquidSample SampleLiquid(double3 direction) => _ground.Rivers is null ? _sea : RiverGround.SampleLiquid(_ground, _sea, direction);
 
-    public HeightRange LiquidBounds(NodeId node) => _ground.Rivers is null ? new(_sea.Level, _sea.Level) : RiverGround.LiquidBounds(_ground.Rivers, _sea, node, Bounds(node));
+    public HeightRange LiquidBounds(NodeId node) => _ground.Rivers is null ? new(_sea.Level, _sea.Level) : RiverGround.LiquidBounds(_ground, _sea, node, Bounds(node));
 
     public void BuildLiquid(NodeId node, Span<LiquidSample> samples)
     {
@@ -127,7 +128,7 @@ internal sealed class FineSurface : ISurface
     private InvalidOperationException NoGround(string place, Exception? cause = null) =>
         new($"{place} has no exact ground here: this Surface answers for Bake Region {_region.Region} as far as it is made. Ask IExactGround.TryGround for each Node.", cause);
 
-    private sealed class Changed(MapGround coarse, BodyField change) : IHeightField, IRiverGround
+    private sealed class Changed(MapGround coarse, BodyField change, RiverCells? small) : IHeightField, IRiverGround
     {
         public MapGround Coarse => coarse;
 
@@ -138,9 +139,17 @@ internal sealed class FineSurface : ISurface
         public double Height(double3 direction) =>
             Rivers is null ? coarse.Height(direction) + change.Sample(direction) : Height(direction, isSparse: true, out _);
 
-        public double Height(double3 direction, bool isSparse, out RiverWater water) => coarse.Height(direction, Change(direction), isSparse, out water);
+        public double Height(double3 direction, bool isSparse, out RiverWater water) => coarse.Height(direction, Change(direction), small, isSparse, out water);
 
         public double Change(double3 direction) => change.Sample(direction);
+
+        public RiverCells? Small(double3 direction) => small;
+
+        public RiverLevels LevelsIn(NodeId node)
+        {
+            var levels = Rivers?.LevelsIn(node) ?? RiverLevels.None;
+            return small is null ? levels : levels.And(small.LevelsIn(node));
+        }
 
         public double Height(double3 direction, out double3 gradient)
         {
@@ -153,7 +162,7 @@ internal sealed class FineSurface : ISurface
         public HeightRange Bounds(NodeId node)
         {
             var (min, max) = change.Range(node);
-            return coarse.Bounds(node, min, max, change);
+            return coarse.Bounds(node, min, max, change, small, LevelsIn(node));
         }
     }
 }

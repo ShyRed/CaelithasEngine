@@ -22,12 +22,15 @@ internal sealed class BodyWaters
     /// <param name="grid">The whole body's fine cells.</param>
     /// <param name="shape">What its coarse map gives to all ground.</param>
     /// <param name="held">Its waters on fine cells.</param>
-    public BodyWaters(in BodyRecipe recipe, BodyGrid grid, MapShape shape, HeldWaters held)
+    /// <param name="share">The share of its hills that water makes (<see cref="RiverField.Share"/>).</param>
+    public BodyWaters(in BodyRecipe recipe, BodyGrid grid, MapShape shape, HeldWaters held, double share)
     {
         (Held, _grid, _shape, _noise) = (held, grid, shape, shape.Noise(0, RegionHeightStage.Held));
         Shape = new RiverShape(recipe.Seed, recipe.Radius, _grid.Size, HeightLimits.Of(new BodyInput(recipe)).Scale, shape.Strength);
-        Rivers = LargeRivers.Of(held, new FineGround(shape, _grid), _grid, Shape, recipe.SmallestRiver);
-        Ends = new RiverEnds(Rivers, recipe.Radius);
+        Foot = new HillsFoot(shape, _grid, share);
+        var (valley, water) = recipe.Narrowest;
+        Rivers = LargeRivers.Of(held, new FineGround(shape, _grid), _grid, Shape, Foot, valley);
+        Ends = new RiverEnds(Rivers, recipe.Radius, least: water > valley ? RiverShape.DischargeOf(water) : 0);
         _nodes = new int[held.RiverCells];
         Array.Fill(_nodes, -1);
         for (var node = 0; node < Rivers.Nodes; node++)
@@ -42,10 +45,13 @@ internal sealed class BodyWaters
     /// <summary>The waters on fine cells.</summary>
     public HeldWaters Held { get; }
 
+    /// <summary>What its rivers come down to.</summary>
+    public HillsFoot Foot { get; }
+
     /// <summary>How all the body's rivers look.</summary>
     public RiverShape Shape { get; }
 
-    /// <summary>The large rivers, those of them that are as wide as the Recipe's smallest.</summary>
+    /// <summary>The large rivers, those of them that are as wide as the Recipe's smallest, and those of which it leaves a dry valley.</summary>
     public RiverNetwork Rivers { get; }
 
     /// <summary>Where they end. Not found yet when this is made: whoever reads them calls <see cref="RiverEnds.Go"/> before.</summary>

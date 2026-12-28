@@ -24,7 +24,7 @@ public sealed class BodyGround : IExactGround
     // their cells is held by place too; a region's ground; and a solve kept for its neighbours or for drawing.
     internal const int LaidOutBytes = 48;
     internal const double RiversTimes = 3.5;
-    internal const int RegionBytes = 110_000;
+    internal const int RegionBytes = 180_000;
     internal const int SolveBytes = 224 * 224 * 3 * sizeof(float);
 
     // Behind everything that is named now; the pool wants a finite number.
@@ -60,6 +60,9 @@ public sealed class BodyGround : IExactGround
 
     private MapGround? _coarseGround;
 
+    // The regions' small rivers; null until the large ones are laid out, and for a body without any.
+    private SmallRivers? _small;
+
     // Whether _coarseGround is the one exact ground stands on: with its rivers, where the body has any.
     private bool _hasRivers;
 
@@ -78,7 +81,8 @@ public sealed class BodyGround : IExactGround
         Coarse = coarse;
         CoarseKey = key;
         Stages = stages;
-        Cut = new BakeRegions(coarse.Grid.Size);
+        var hasRivers = RiverField.ShareOf(recipe, coarse) > 0;
+        Cut = new BakeRegions(coarse.Grid.Size) { Looks = hasRivers ? RegionRivers.LooksFrom : 0 };
         _surfaces = new FineSurface?[Cut.Count];
         _failed = new int[Cut.Count];
         _isRead = new bool[Cut.Count];
@@ -163,6 +167,7 @@ public sealed class BodyGround : IExactGround
 
             var rivers = (long)((Wear?.BodyWaters.Rivers.Bytes ?? 0) * RiversTimes);
             rivers += (_coarseGround?.Rivers?.Bytes ?? 0) + (Wear?.BodyWaters.Ends.Bytes ?? 0);
+            rivers += _small?.Bytes ?? 0;
             return ((long)Coarse.Grid.Count * LaidOutBytes) + rivers + (held * (long)RegionBytes) + (solves * SolveBytes);
         }
     }
@@ -406,7 +411,7 @@ public sealed class BodyGround : IExactGround
         {
             if (region.Mixing is { } mixing)
             {
-                _regions.Short.Cancel(mixing.Request);
+                mixing.Lane.Cancel(mixing.Request);
             }
         }
 
@@ -492,8 +497,9 @@ public sealed class BodyGround : IExactGround
             }
 
             // The ground's own scale, on which 0 is the best place: the game's priorities don't belong there.
-            region.Mixing = new MixWork(this, region, maps, there);
-            region.Mixing.Request = _regions.Short.Enqueue(region.Mixing, 0);
+            // Some milliseconds, but a tenth of a second or two where small rivers are found with it: too long for a thread kept for ground.
+            region.Mixing = new MixWork(this, region, maps, there, _small is null ? _regions.Short : _regions.Layouts);
+            region.Mixing.Request = _small is null ? _regions.Short.Enqueue(region.Mixing, 0) : _regions.Layouts.Enqueue(region.Mixing, 0, GenerationBand.Ground);
         }
 
         float UrgencyOf(int k) => (open & (1 << k)) != 0 ? PriorityOf(region.Wants[k]) : highest;
@@ -659,6 +665,12 @@ public sealed class BodyGround : IExactGround
         }
 
         _wanted.Remove(oldest.Number);
+        if (_kept.Length == 0)
+        {
+            // Else the next step of what is drawn says so.
+            _small?.Forget(oldest.Number);
+        }
+
         Volatile.Write(ref _surfaces[oldest.Number], null);
         return true;
     }
@@ -858,6 +870,7 @@ public sealed class BodyGround : IExactGround
 
         private BodyGround _ground = ground;
         private MapGround? _coarse;
+        private SmallRivers? _small;
         private double[] _errors = [];
 
         public override void Land()
@@ -880,7 +893,7 @@ public sealed class BodyGround : IExactGround
             }
             else if (_coarse is not null)
             {
-                (_ground._isFinding, _ground._coarseGround, _ground._errors, _ground._hasRivers) = (false, _coarse, _errors, true);
+                (_ground._isFinding, _ground._coarseGround, _ground._errors, _ground._small, _ground._hasRivers) = (false, _coarse, _errors, _small, true);
             }
             else
             {
@@ -888,7 +901,7 @@ public sealed class BodyGround : IExactGround
             }
         }
 
-        public override void LetGo() => (_ground, _coarse) = (null!, null);
+        public override void LetGo() => (_ground, _coarse, _small) = (null!, null, null);
 
         protected override void Work()
         {
@@ -912,6 +925,7 @@ public sealed class BodyGround : IExactGround
                 var field = new RiverField(_ground.Recipe.Seed, _ground.Recipe.Radius, _ground.Cut.FineSize, waters, share);
                 _coarse = new MapGround(_ground.Shape!, field, _ground.ErrorsOf(_ground.Shape!, MapGround.SmoothOctaves));
                 _errors = _coarse.LevelErrors(_ground.Shape!.Strongest);
+                _small = waters is null ? null : new SmallRivers(_ground.Cut, _ground.Shape!, waters, _ground.Recipe);
             }
         }
     }
@@ -950,8 +964,10 @@ public sealed class BodyGround : IExactGround
     }
 
     /// <summary>Mixes a region from the solves there are, and makes its Surface.</summary>
-    private sealed class MixWork(BodyGround ground, Region region, BodyMap?[] solves, int mask) : ShortWork
+    private sealed class MixWork(BodyGround ground, Region region, BodyMap?[] solves, int mask, GenerationLane lane) : ShortWork
     {
+        public GenerationLane Lane => lane;
+
         private BodyGround _ground = ground;
         private Region _region = region;
         private BodyMap?[] _solves = solves;
@@ -976,7 +992,7 @@ public sealed class BodyGround : IExactGround
         protected override void Work()
         {
             var baked = _ground.Cut.Finish(_region.Number, RegionSolveGenerator.Layer, _solves);
-            _surface = new FineSurface(baked, _ground._coarseGround!, _ground._errors, _ground._sea, _ground.Recipe.Radius);
+            _surface = new FineSurface(baked, _ground._coarseGround!, _ground._small?.Of(_region.Number, _solves, baked, orMore: true), _ground._errors, _ground._sea, _ground.Recipe.Radius);
         }
     }
 
@@ -1001,6 +1017,6 @@ public sealed class BodyGround : IExactGround
 
         public override void LetGo() => (_ground, _drawn, _solves, _step) = (null!, null!, [], null);
 
-        protected override void Work() => _step = _drawn.To(_solves, coarse, errors);
+        protected override void Work() => _step = _drawn.To(_solves, _ground._small, coarse, errors);
     }
 }

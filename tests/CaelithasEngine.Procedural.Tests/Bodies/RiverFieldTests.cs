@@ -213,14 +213,14 @@ public sealed class RiverFieldTests
 
         public (double Height, double Water) At(double3 place, bool isSparse)
         {
-            _field.Look(place, isSparse, out var look);
+            _field.Look(place, null, isSparse, out var look);
             var height = _field.Height(ref look, _shape.Strength.Sample(place), _shape.Map.Sample(place), 0, out var river);
             return (height, river.Level);
         }
 
         public RiverWater River(double3 place)
         {
-            _field.Look(place, isSparse: true, out var look);
+            _field.Look(place, null, isSparse: true, out var look);
             _field.Height(ref look, _shape.Strength.Sample(place), _shape.Map.Sample(place), 0, out var river);
             return river;
         }
@@ -231,7 +231,7 @@ public sealed class RiverFieldTests
             while (true)
             {
                 var node = random.Next(_ends.Rivers.Nodes);
-                if (_ends.Rivers.DownOf(node) >= 0 && _ends.Reach(node) is var reach && (reach.IsFirst || !isFirst))
+                if (_ends.Rivers.DownOf(node) >= 0 && _ends.HasWater(node) && _ends.Reach(node) is var reach && (reach.IsFirst || !isFirst))
                 {
                     var at = isFirst ? 0 : (0.05 + (0.9 * random.NextDouble())) * reach.End;
                     var (place, next) = (reach.At(at).Direction, reach.At(at + (0.001 * reach.End)).Direction);
@@ -240,12 +240,13 @@ public sealed class RiverFieldTests
             }
         }
 
-        public (RiverPoint River, double Half) OnARiver(Random random)
+        // Dry valleys count only where they are asked for.
+        public (RiverPoint River, double Half) OnARiver(Random random, bool orDry = false)
         {
             while (true)
             {
                 var node = random.Next(_ends.Rivers.Nodes);
-                if (_ends.Rivers.DownOf(node) >= 0)
+                if (_ends.Rivers.DownOf(node) >= 0 && (orDry || _ends.HasWater(node)))
                 {
                     var reach = _ends.Reach(node);
                     var point = reach.At(random.NextDouble() * reach.End);
@@ -256,7 +257,7 @@ public sealed class RiverFieldTests
 
         public double3 BesideARiver(Random random, double most)
         {
-            var (river, half) = OnARiver(random);
+            var (river, half) = OnARiver(random, orDry: true);
             return Beside(river.Direction, random, (half + (most * random.NextDouble() * random.NextDouble())) / Radius);
         }
     }
