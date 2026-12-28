@@ -86,6 +86,9 @@ internal sealed class SteepGround
         return new SteepGround([.. cones], [.. means], map.Grid, new SteepShape(recipe.Seed.Derive("steep-volcanoes")));
     }
 
+    /// <summary>Each of them.</summary>
+    public ReadOnlySpan<SteepShape.Placed> Cones => _cones;
+
     /// <summary>Bounds on what they add anywhere, in metres.</summary>
     public HeightRange All { get; }
 

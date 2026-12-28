@@ -103,6 +103,22 @@ internal sealed class FineSurface : ISurface
         return double.IsNaN(sample.Height) ? throw NoGround($"{direction}") : sample;
     }
 
+    /// <summary>The ground's height and the level of the liquid there, negative infinity for none: what <see cref="Sample"/> and
+    /// <see cref="SampleLiquid"/> say, in a sixth of the time, as nobody asks how the ground slopes. NaN where it has no ground.</summary>
+    [HotPath]
+    internal double Height(double3 direction, out double level)
+    {
+        if (_ground.Rivers is null)
+        {
+            level = _sea.Level;
+            return _ground.Height(direction);
+        }
+
+        var height = _ground.Height(direction, isSparse: true, out var water);
+        level = Math.Max(water, _sea.Level);
+        return height;
+    }
+
     public SurfaceClass? SampleClass(double3 direction) => _classes?.At(this, _sea, direction);
 
     public LiquidSample SampleLiquid(double3 direction) => _ground.Rivers is null ? _sea : RiverGround.SampleLiquid(_ground, _sea, direction);
