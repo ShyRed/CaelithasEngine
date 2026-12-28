@@ -16,9 +16,6 @@ internal sealed class WallMason
     private const int FlatRocks = 28;
     private const int CopeRocks = 12;
 
-    // One rock at a time: far below a boulder's 7 MiB, as these have few triangles.
-    private const int RockScratch = 4 << 20;
-
     // Triangles this far behind a face are hidden by the stone they belong to and its neighbours.
     private const float Hidden = 0.10f;
 
@@ -31,37 +28,29 @@ internal sealed class WallMason
     private readonly WallRecipe _recipe;
     private readonly WallLine _line;
     private readonly ImmutableArray<WallStone> _stones;
-    private readonly Rock[] _flat;
-    private readonly Rock[] _cope;
+    private readonly StoneRock[] _flat;
+    private readonly StoneRock[] _cope;
 
     public WallMason(in WallRecipe recipe, WallLine line, ImmutableArray<WallStone> stones, in GenContext context)
     {
         (_recipe, _line, _stones) = (recipe, line, stones);
-        var generator = new RockGenerator();
-        var scratch = new GenScratch(RockScratch);
+        var scratch = new GenScratch(StoneRock.ScratchBytes);
         var dice = new Dice(recipe.Seed.Derive("rocks"));
-        _flat = new Rock[FlatRocks];
+        _flat = new StoneRock[FlatRocks];
         for (var i = 0; i < FlatRocks; i++)
         {
             _flat[i] = Make(new Vector3(dice.In(0.26f, 0.44f), dice.In(0.12f, 0.2f), 0.26f), dice.In(0.02f, 0.09f), dice.In(0.16f, 0.3f), 5 + (i % 3), i % 3 == 0 ? 2 : 0, i, context);
         }
 
-        _cope = new Rock[CopeRocks];
+        _cope = new StoneRock[CopeRocks];
         for (var i = 0; i < CopeRocks; i++)
         {
             _cope[i] = Make(new Vector3(dice.In(0.08f, 0.15f), dice.In(0.24f, 0.32f), dice.In(0.38f, 0.46f)), dice.In(0.03f, 0.1f), 0.24f, 6, 0, FlatRocks + i, context);
         }
 
-        Rock Make(Vector3 size, float roundness, float roughness, int fractures, int strata, int index, in GenContext context)
-        {
-            context.ThrowIfCancelled();
-            scratch.Reset();
-            var rock = RockRecipe.From(RockShape.Slab, _recipe.Seed.Derive("rock").At((ulong)index)) with
-            {
-                Size = size, Roundness = roundness, Roughness = roughness, Fractures = fractures, Strata = strata, Details = new DetailBudgets(300, 130, 56, 24),
-            };
-            return new Rock(generator.Generate(rock, new GenContext(scratch, context.Cancellation)));
-        }
+        StoneRock Make(Vector3 size, float roundness, float roughness, int fractures, int strata, int index, in GenContext context) => StoneRock.Make(
+            RockRecipe.From(RockShape.Slab, _recipe.Seed.Derive("rock").At((ulong)index)) with { Size = size, Roundness = roundness, Roughness = roughness, Fractures = fractures, Strata = strata },
+            scratch, context);
     }
 
     /// <summary>The mesh of the stretch between two distances, from <paramref name="origin"/>.
@@ -112,7 +101,7 @@ internal sealed class WallMason
     private float FaceAt(float height) =>
         0.5f * (_recipe.BaseWidth - ((_recipe.BaseWidth - _recipe.TopWidth) * Math.Clamp(height / _recipe.Height, -0.5f, 1.2f)));
 
-    private Frame Place(in WallStone stone, ref Dice dice, out Vector3 size, out Rock rock)
+    private StoneFrame Place(in WallStone stone, ref Dice dice, out Vector3 size, out StoneRock rock)
     {
         var along = (stone.From + stone.To) * 0.5f;
         var middle = (stone.Bottom + stone.Top) * 0.5f;
@@ -161,7 +150,7 @@ internal sealed class WallMason
         }
 
         // x runs along the wall, y up, z out of the face; then the stone's own small turn within those axes.
-        return new Frame(centre, right, Vector3.Normalize(Vector3.Cross(outward, right)), outward, turn);
+        return new StoneFrame(centre, right, Vector3.Normalize(Vector3.Cross(outward, right)), outward, turn);
     }
 
     // One stone from its rock at a tier, without what lies behind the face. False once the level is full.
@@ -171,83 +160,29 @@ internal sealed class WallMason
         var frame = Place(stone, ref dice, out var size, out var rock);
         var turned = (int)(dice.In(0, 0.9999f) * 4);
         var flip = stone.Kind == WallStoneKind.Cope ? Vector3.One : turned switch { 1 => new Vector3(1, -1, -1), 2 => new Vector3(-1, 1, -1), 3 => new Vector3(-1, -1, 1), _ => Vector3.One };
-        var scale = size / rock.Size;
         var shift = new Vector2(dice.In(0, 8), dice.In(0, 8));
         var tint = stone.Bits >> 24;
-        var kind = stone.Kind;
-        var level = rock.Levels[tier];
+        var (kind, side) = (stone.Kind, stone.Side);
         var culls = stone.Kind == WallStoneKind.Face && _line.At((stone.From + stone.To) * 0.5f).Standing > 0.985f;
         var face = FaceAt((stone.Bottom + stone.Top) * 0.5f);
         var along = _line.At((stone.From + stone.To) * 0.5f).Ground.Y;
         var ground = Vector3.Dot(frame.Centre - _line.At((stone.From + stone.To) * 0.5f).Ground, frame.Z);
-        Span<float> depths = stackalloc float[level.Vertices.Length];
-        Span<int> made = stackalloc int[level.Vertices.Length];
-        for (var v = 0; v < level.Vertices.Length; v++)
+        return rock.Lay(ref draft, tier, frame, size, flip, shift, origin, budget, culls ? Hidden : float.MaxValue, Depth, Colour);
+
+        float Depth(Vector3 position) => side == 0 ? 0 : face - Vector3.Dot(position - frame.Centre, frame.Z) - ground;
+
+        uint Colour(Vector3 position, Vector3 normal, float hollow, float depth)
         {
-            var position = frame.Point((level.Vertices[v].Position - rock.Centre) * flip * scale);
-            depths[v] = stone.Side == 0 ? 0 : face - Vector3.Dot(position - frame.Centre, frame.Z) - ground;
-        }
-
-        made.Fill(-1);
-        for (var t = 0; t < level.Indices.Length; t += 3)
-        {
-            var (a, b, c) = (level.Indices[t], level.Indices[t + 1], level.Indices[t + 2]);
-            if (culls && depths[a] > Hidden && depths[b] > Hidden && depths[c] > Hidden)
-            {
-                continue;
-            }
-
-            if (draft.Triangles == budget || draft.VertexCount + 3 > draft.MaxVertices)
-            {
-                return false;
-            }
-
-            draft.AddTriangle(Vertex(ref draft, a, made, depths), Vertex(ref draft, b, made, depths), Vertex(ref draft, c, made, depths));
-        }
-
-        return true;
-
-        // A vertex of the rock in the wall, made when the first triangle that stays needs it.
-        int Vertex(ref MeshDraft draft, int v, scoped Span<int> made, scoped ReadOnlySpan<float> depths)
-        {
-            if (made[v] >= 0)
-            {
-                return made[v];
-            }
-
-            ref readonly var from = ref level.Vertices[v];
-            var local = (from.Position - rock.Centre) * flip * scale;
-            var position = frame.Point(local);
-            var normal = frame.Direction(Vector3.Normalize(from.Normal * flip / scale));
-            var (u, w, axis, up) = from.Axis switch
-            {
-                0 => (local.Z, local.Y, Vector3.UnitZ, Vector3.UnitY),
-                1 => (local.X, local.Z, Vector3.UnitX, Vector3.UnitZ),
-                _ => (local.X, local.Y, Vector3.UnitX, Vector3.UnitY),
-            };
-            var tangent = frame.Direction(axis);
-            tangent = Vector3.Normalize(tangent - (normal * Vector3.Dot(normal, tangent)));
-
-            // The bitangent runs against v, as MeshDraft.ProjectUvs lays images: a side seen in the mirror turns it round.
-            var hand = Vector3.Dot(Vector3.Cross(normal, tangent), frame.Direction(up)) > 0 ? 1 : -1;
-
             // Dark in the joints. A coarser rock has no vertex deep in one, so its rim is dark already, and so are the sides
             // on which cope stones stand against each other.
             var joint = kind switch
             {
-                WallStoneKind.Face => tier == 0 ? (depths[v] - 0.015f) / 0.07f : (depths[v] - 0.004f) / 0.04f,
+                WallStoneKind.Face => tier == 0 ? (depth - 0.015f) / 0.07f : (depth - 0.004f) / 0.04f,
                 WallStoneKind.Cope when tier > 0 => (MathF.Abs(Vector3.Dot(normal, frame.X)) - 0.45f) * 1.2f,
                 _ => 0,
             };
-            var cavity = Math.Max(from.Cavity, Math.Clamp(joint, 0, 1));
-            return made[v] = draft.AddVertex(new MeshFileVertex
-            {
-                Position = position - origin,
-                Normal = normal,
-                Tangent = new Vector4(tangent, hand),
-                TexCoord0 = new Vector2(u, -w) + shift,
-                Color = Byte(normal.Y) | (Byte(cavity) << 8) | (tint << 16) | (Height(position, along) << 24),
-            });
+            var cavity = Math.Max(hollow, Math.Clamp(joint, 0, 1));
+            return Byte(normal.Y) | (Byte(cavity) << 8) | (tint << 16) | (Height(position, along) << 24);
         }
     }
 
@@ -287,29 +222,9 @@ internal sealed class WallMason
 
         return true;
 
-        void Quad(ref MeshDraft draft, Vector3 out_)
-        {
-            var up = out_.Y == 0 ? Vector3.UnitY : -Vector3.UnitZ;
-            var side = Vector3.Cross(up, out_);
-            var normal = frame.Direction(out_);
-            var first = draft.VertexCount;
-            for (var k = 0; k < 4; k++)
-            {
-                // No corner quite square, or a wall far off is one of bricks.
-                var corner = (out_ + (side * (k is 1 or 2 ? 1 : -1) * dice.In(0.84f, 1)) + (up * (k > 1 ? 1 : -1) * dice.In(0.78f, 1))) * half;
-                draft.AddVertex(new MeshFileVertex
-                {
-                    Position = frame.Point(corner) - origin,
-                    Normal = normal,
-                    Tangent = new Vector4(frame.Direction(side), 1),
-                    TexCoord0 = new Vector2(Vector3.Dot(corner, side), -Vector3.Dot(corner, up)),
-                    Color = Byte(normal.Y) | (0x20u << 8) | (tint << 16) | (Height(frame.Point(corner), along) << 24),
-                });
-            }
+        void Quad(ref MeshDraft draft, Vector3 out_) => StoneRock.Flat(ref draft, frame, half, out_, ref dice, origin, Colour);
 
-            draft.AddTriangle(first, first + 1, first + 2);
-            draft.AddTriangle(first, first + 2, first + 3);
-        }
+        uint Colour(Vector3 position, Vector3 normal, float hollow, float depth) => Byte(normal.Y) | (0x20u << 8) | (tint << 16) | (Height(position, along) << 24);
     }
 
     // The dark inside behind the joints, in steps of a quarter of a metre, as high as the wall stands.
@@ -356,78 +271,4 @@ internal sealed class WallMason
     private uint Height(Vector3 position, float ground) => Byte((position.Y - ground) / (_recipe.Height + _recipe.Cope));
 
     private static uint Byte(float value) => (uint)((Math.Clamp(value, 0, 1) * 255) + 0.5f);
-
-    /// <summary>A stone's axes in the wall, and its own turn within them.</summary>
-    private readonly record struct Frame(Vector3 Centre, Vector3 X, Vector3 Y, Vector3 Z, Quaternion Turn)
-    {
-        public Vector3 Direction(Vector3 local)
-        {
-            var turned = Vector3.Transform(local, Turn);
-            return (X * turned.X) + (Y * turned.Y) + (Z * turned.Z);
-        }
-
-        public Vector3 Point(Vector3 local) => Centre + Direction(local);
-    }
-
-    /// <summary>A vertex of a rock with the axis its texture coordinates are projected along.</summary>
-    private readonly record struct RockVertex(Vector3 Position, Vector3 Normal, float Cavity, int Axis);
-
-    /// <summary>A rock's levels with a vertex for every axis its triangles are projected along, so no triangle smears.</summary>
-    private sealed class Rock
-    {
-        public Rock(MeshBundle mesh)
-        {
-            Size = mesh.BoundsMax - mesh.BoundsMin;
-            Centre = (mesh.BoundsMax + mesh.BoundsMin) * 0.5f;
-            for (var n = 0; n < MeshBundle.LevelCount; n++)
-            {
-                Levels[n] = Split(mesh.Levels[n]);
-            }
-        }
-
-        public Vector3 Size { get; }
-
-        public Vector3 Centre { get; }
-
-        public (RockVertex[] Vertices, int[] Indices)[] Levels { get; } = new (RockVertex[], int[])[MeshBundle.LevelCount];
-
-        private static (RockVertex[] Vertices, int[] Indices) Split(DetailLevel level)
-        {
-            var vertices = new List<RockVertex>();
-            var indices = new int[level.Indices.Length];
-            var made = new int[level.Vertices.Length * 3];
-            var sides = new List<Vector3>();
-            Array.Fill(made, -1);
-            for (var t = 0; t < indices.Length; t += 3)
-            {
-                var a = level.Vertices[(int)level.Indices[t]].Position;
-                var across = Vector3.Cross(level.Vertices[(int)level.Indices[t + 1]].Position - a, level.Vertices[(int)level.Indices[t + 2]].Position - a);
-                var normal = Vector3.Abs(across);
-                var axis = normal.X > normal.Y ? (normal.X > normal.Z ? 0 : 2) : (normal.Y > normal.Z ? 1 : 2);
-                for (var k = 0; k < 3; k++)
-                {
-                    var from = (int)level.Indices[t + k];
-                    ref var at = ref made[(from * 3) + axis];
-                    if (at < 0)
-                    {
-                        at = vertices.Count;
-                        var vertex = level.Vertices[from];
-                        vertices.Add(new RockVertex(vertex.Position, vertex.Normal, ((vertex.Color >> 8) & 0xFF) / 255f, axis));
-                        sides.Add(default);
-                    }
-
-                    sides[at] += across;
-                    indices[t + k] = at;
-                }
-            }
-
-            // Each side shades by its own triangles for the most part, so its edges are a broken stone's, not a loaf's.
-            for (var v = 0; v < vertices.Count; v++)
-            {
-                vertices[v] = vertices[v] with { Normal = Vector3.Normalize(Vector3.Lerp(vertices[v].Normal, Vector3.Normalize(sides[v]), 0.75f)) };
-            }
-
-            return ([.. vertices], indices);
-        }
-    }
 }
