@@ -3,14 +3,21 @@ using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasEngine.Rendering.Tests.Terrain;
 
-/// <summary>A ball with one river along a great circle, in a bed that a coarse grid misses.</summary>
+/// <summary>A ball with rivers side by side along a great circle, in beds that a coarse grid misses.</summary>
 /// <param name="radius">In metres.</param>
-/// <param name="left">A unit direction square to the river, to its left.</param>
+/// <param name="ahead">A unit direction, the way the rivers go.</param>
+/// <param name="left">Another one, square to it, to their left.</param>
 /// <param name="width">From bank to bank, in metres.</param>
-internal sealed class RiverSurface(double radius, double3 left, double width) : ISurface
+/// <param name="offsets">How far to the left of the great circle each river's middle lies, in metres.</param>
+/// <param name="swing">How far they swing to either side, in metres.</param>
+internal sealed class RiverSurface(double radius, double3 ahead, double3 left, double width, double[] offsets, double swing = 0) : ISurface
 {
     private const double Banks = 3;
     private const double Reach = 800;
+    private const double Piece = 10;
+
+    // As far from bend to bend as of an average river.
+    private readonly double _bend = 12.5 * width;
 
     public double Radius => radius;
 
@@ -41,10 +48,43 @@ internal sealed class RiverSurface(double radius, double3 left, double width) : 
         }
     }
 
-    public LiquidSample SampleLiquid(double3 direction) =>
-        new(LiquidKind.Water, 0) { Across = (float)Across(direction), RiverWidth = Math.Abs(Across(direction)) < Reach ? (float)width : 0, IsRiver = true };
+    public LiquidSample SampleLiquid(double3 direction)
+    {
+        var across = Across(direction);
+        return new(LiquidKind.Water, 0) { Across = (float)across, RiverWidth = Math.Abs(across) < Reach ? (float)width : 0, IsRiver = true };
+    }
 
-    private double Across(double3 direction) => radius * Math.Asin(double3.Dot(direction, left));
+    // To the nearest river's middle, above 0 on its left.
+    private double Across(double3 direction)
+    {
+        var (along, aside) = (radius * Math.Asin(double3.Dot(direction, ahead)), radius * Math.Asin(double3.Dot(direction, left)));
+        var nearest = double.MaxValue;
+        foreach (var offset in offsets)
+        {
+            var across = swing == 0 || Math.Abs(aside - offset) > swing + Reach ? aside - offset : AcrossBends(along, aside - offset);
+            nearest = Math.Abs(across) < Math.Abs(nearest) ? across : nearest;
+        }
+
+        return nearest;
+    }
+
+    private double AcrossBends(double along, double aside)
+    {
+        var (least, side) = (double.MaxValue, 0.0);
+        for (var from = along - Reach; from < along + Reach; from += Piece)
+        {
+            var way = new double2(Piece, Middle(from + Piece) - Middle(from));
+            var off = new double2(along - from, aside - Middle(from));
+            var crossed = (way.X * off.Y) - (way.Y * off.X);
+            off -= way * Math.Clamp(((off.X * way.X) + (off.Y * way.Y)) / ((way.X * way.X) + (way.Y * way.Y)), 0, 1);
+            var distance = (off.X * off.X) + (off.Y * off.Y);
+            (least, side) = distance < least ? (distance, crossed) : (least, side);
+        }
+
+        return Math.CopySign(Math.Sqrt(least), side);
+    }
+
+    private double Middle(double along) => swing * Math.Sin(2 * Math.PI * along / _bend);
 
     private double Height(double3 direction) => Math.Clamp(Math.Abs(Across(direction)) - (width / 2), -1, Banks);
 }
