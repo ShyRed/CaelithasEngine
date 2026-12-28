@@ -36,9 +36,13 @@ public sealed class TemporalAaTests : IDisposable
         !message.Contains("\"rw_luma_history\"", StringComparison.Ordinal) && !message.Contains("duplicate_message_limit", StringComparison.Ordinal));
 
     private string Validation(Func<string, bool> kept) => string.Join('\n', _log.Entries
-        .Where(e => e.Level == LogLevel.Error || (e.Level == LogLevel.Warning && e.Message.StartsWith("Vulkan validation:", StringComparison.Ordinal)))
+        .Where(e => e.Level == LogLevel.Error || (e.Level == LogLevel.Warning && e.Message.StartsWith("Vulkan validation:", StringComparison.Ordinal) && !IsLeftOutDriver(e.Message)))
         .Select(e => e.Message)
         .Where(kept));
+
+    // The loader's remark on a driver we left out ourselves to run on the other GPU (docs/design/gpu-tests.md): it isn't about our calls.
+    private static bool IsLeftOutDriver(string message) =>
+        message.Contains("ignored because not selected by env var", StringComparison.Ordinal) && message.Contains("'VK_LOADER_DRIVERS_SELECT'", StringComparison.Ordinal);
 
     public void Dispose() => _log.Dispose();
 
@@ -431,6 +435,147 @@ public sealed class TemporalAaTests : IDisposable
         Assert.True(renderer.Gpu.ValidationErrorCount == 0 && ValidationMessages.Length == 0, ValidationMessages);
     }
 
+    // What has no motion of its own, such as a spark (FleetingMask): before the checkered wall at half the Render Scale, by blocks
+    // and by pixels, a bar one texel wide shows for one Frame in every third. Each row of the output shows it, though a Frame's
+    // samples miss half of them, and ten Frames after the last the wall is as it was in that phase before. Without anything
+    // fleeting in the last Frames the View takes the resolve that knows nothing of it. The pass that drew the bar may leave right
+    // after: what the history holds of it goes just the same.
+    [Fact]
+    public void Something_fleeting_shows_whole_while_upscaling_and_leaves_no_trail()
+    {
+        using var folder = new TemporaryFolder();
+        using var host = Start(folder);
+        var renderer = host.Game.Rendering;
+        renderer.Settings = renderer.Settings with
+        {
+            TemporalAa = true, RenderScale = 0.5f, Sharpness = 0, Shadows = ShadowQuality.Off, ContactShadows = false, AmbientOcclusion = OcclusionQuality.Off,
+        };
+        var frame = new ReferenceFrames().Root;
+        renderer.Light = new DirectionalLight(frame, new double3(0, 0, 1), new float3(1, 1, 1), 0.2f);
+        var wall = new UniversePosition(frame, new double3(0, 0, -10));
+        renderer.AddMesh(renderer.CreateMesh(Checkers(0), CheckerIndices()), wall).Albedo = new float3(0.05f, 0.05f, 0.05f);
+        renderer.AddMesh(renderer.CreateMesh(Checkers(1), CheckerIndices()), wall).Albedo = new float3(0.9f, 0.9f, 0.9f);
+        var view = renderer.AddView(new Camera { Position = new UniversePosition(frame, default), VerticalFieldOfView = 1.0 });
+        var bar = new Bar(renderer);
+        var pass = renderer.Graph.AddPass("bar", RenderPhase.Scene, Bar.Record, bar)
+            .Use(renderer.SceneTarget, ResourceAccess.ColorBlend)
+            .Use(renderer.FleetingMask.Target, ResourceAccess.ColorWrite);
+        using var readback = new TargetReadback(renderer.Gpu, Size, 4 * sizeof(ushort), VkImageAspectFlags.ColorBit, onArm: true);
+        renderer.Graph.AddPass("post readback", RenderPhase.Capture, TargetReadback.Record, readback)
+            .Use(renderer.PostTarget, ResourceAccess.TransferSource)
+            .KeepAlive();
+        host.Client.RunFrame();
+        host.Client.RunFrame();
+        foreach (var perPixel in (bool[])[false, true])
+        {
+            renderer.TemporalAaResolve!.PerPixel = perPixel;
+            view.Cut();
+            Run(2 * TemporalAa.MostPhases);
+            var before = Read();
+            Assert.False(renderer.TemporalAaResolve.Lingers);
+
+            var weakest = 1f;
+            for (var flash = 0; flash < 8; flash++)
+            {
+                bar.Shows = true;
+                var shown = Read();
+                bar.Shows = false;
+                Assert.True(renderer.TemporalAaResolve.Lingers);
+                weakest = Math.Min(weakest, Evenness(shown));
+                Run(2);
+            }
+
+            Run(TemporalAa.MostPhases - 25);
+            var after = Read();
+            var (left, count) = (0.0, 0);
+            for (var y = 2 * Bar.Top; y < 2 * Bar.Bottom; y++)
+            {
+                for (var x = (2 * Bar.Column) - 2; x < (2 * Bar.Column) + 4; x++, count++)
+                {
+                    left += Distance(after[(y * Size.X) + x], before[(y * Size.X) + x]);
+                }
+            }
+
+            left /= count;
+            TestContext.Current.TestOutputHelper?.WriteLine($"{(perPixel ? "By pixels" : "By blocks")}: the faintest row shows {weakest:F3} of the mean, and {left:F5} is left");
+            Assert.True(weakest > 0.5f, $"A row of the bar shows {weakest:F3} of what its rows show on average.");
+            Assert.True(left < 0.04, $"Where the bar was, the wall is {left:F5} from what it was on average.");
+            Run(FleetingMask.Frames);
+            Assert.False(renderer.TemporalAaResolve.Lingers);
+        }
+
+        var stays = AfterFlash(leaves: false);
+        var leaves = AfterFlash(leaves: true);
+        var apart = MeanError(leaves, stays);
+        TestContext.Current.TestOutputHelper?.WriteLine($"Whether the bar's pass stays or leaves differs by {apart:E2}");
+        Assert.True(apart < 1e-6, $"With the bar's pass gone, what it left in the history goes otherwise: {apart:E2} apart on average.");
+
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0 && ValidationMessages.Length == 0, ValidationMessages);
+
+        // Three Frames after one that showed the bar.
+        float3[] AfterFlash(bool leaves)
+        {
+            view.Cut();
+            Run(TemporalAa.MostPhases);
+            bar.Shows = true;
+            Run(1);
+            bar.Shows = false;
+            if (leaves)
+            {
+                renderer.Graph.Remove(pass);
+            }
+
+            Run(2);
+            return Read();
+        }
+
+        void Run(int frames)
+        {
+            for (var f = 0; f < frames; f++)
+            {
+                host.Client.RunFrame();
+            }
+        }
+
+        float3[] Read()
+        {
+            readback.Arm();
+            host.Client.RunFrame();
+            renderer.Gpu.Device.WaitIdle();
+            var halves = readback.Read<ushort>();
+            var pixels = new float3[Size.X * Size.Y];
+            for (var i = 0; i < pixels.Length; i++)
+            {
+                pixels[i] = new float3(Half(halves[4 * i]), Half(halves[(4 * i) + 1]), Half(halves[(4 * i) + 2]));
+            }
+
+            return pixels;
+        }
+
+        // The faintest row over the mean of the rows, in the output's column that shows the bar best, in the blended space.
+        static float Evenness(float3[] pixels)
+        {
+            var (best, evenness) = (0f, 0f);
+            for (var x = (2 * Bar.Column) - 2; x < (2 * Bar.Column) + 4; x++)
+            {
+                var (sum, least) = (0f, 1f);
+                for (var y = (2 * Bar.Top) + 2; y < (2 * Bar.Bottom) - 2; y++)
+                {
+                    var luma = Luma(pixels[(y * Size.X) + x]);
+                    (sum, least) = (sum + (luma / (1 + luma)), Math.Min(least, luma / (1 + luma)));
+                }
+
+                var mean = sum / ((2 * (Bar.Bottom - Bar.Top)) - 4);
+                if (mean > best)
+                {
+                    (best, evenness) = (mean, least / mean);
+                }
+            }
+
+            return evenness;
+        }
+    }
+
     // FSR 3.1 (CaelithasEngine.Rendering.Fsr) at the seam, picked by name at a Render Scale of 67%: from a cut, the still
     // tree upscaled over its 24 jitter phases converges on the supersampled reference drawn at 100%, closer than one
     // 67% Frame and within 0.025 (TAA's bar at 50%), sharpening off. Sharpened, a Frame under FSR allocates nothing, and
@@ -641,6 +786,55 @@ public sealed class TemporalAaTests : IDisposable
 
         public void Dispose()
         {
+        }
+    }
+
+    // A pass that draws something fleeting: a bar of one texel's width in the Scene Target, and its share in the Fleeting Mask.
+    private sealed unsafe class Bar(Renderer renderer)
+    {
+        public const int Column = 47;
+        public const int Top = 24;
+        public const int Bottom = 72;
+
+        public bool Shows { get; set; }
+
+        public static void Record(in PassContext pass) => ((Bar)pass.State!).RecordInto(pass);
+
+        private void RecordInto(in PassContext pass)
+        {
+            if (!Shows)
+            {
+                return;
+            }
+
+            var (mask, frame) = (renderer.FleetingMask, renderer.ViewPass!.Frame);
+            mask.Show(frame, 0);
+            var targets = stackalloc VkRenderingAttachmentInfo[2];
+            targets[0] = new VkRenderingAttachmentInfo
+            {
+                ImageView = pass.Images.View(renderer.SceneTarget), ImageLayout = VkImageLayout.ColorAttachmentOptimal, LoadOp = VkAttachmentLoadOp.Load, StoreOp = VkAttachmentStoreOp.Store,
+            };
+            targets[1] = new VkRenderingAttachmentInfo
+            {
+                ImageView = pass.Images.View(mask.Target), ImageLayout = VkImageLayout.ColorAttachmentOptimal, LoadOp = mask.Begin(frame), StoreOp = VkAttachmentStoreOp.Store,
+            };
+            var size = pass.Images.Size(renderer.SceneTarget);
+            var rendering = new VkRenderingInfo { RenderArea = new VkRect2D { Extent = new VkExtent2D(size.X, size.Y) }, LayerCount = 1, ColorAttachmentCount = 2, ColorAttachments = targets };
+            var clears = stackalloc VkClearAttachment[2];
+            for (var t = 0; t < 2; t++)
+            {
+                clears[t] = new VkClearAttachment { AspectMask = VkImageAspectFlags.ColorBit, ColorAttachment = t };
+                for (var c = 0; c < 4; c++)
+                {
+                    clears[t].ClearValue.Color.Float32[c] = t == 0 && c < 3 ? 50 : 1;
+                }
+            }
+
+            var rect = new VkClearRect { Rect = new VkRect2D { Offset = new VkOffset2D(Column, Top), Extent = new VkExtent2D(1, Bottom - Top) }, LayerCount = 1 };
+            ref var table = ref renderer.Gpu.Device.PInvoke;
+            table.vkCmdBeginRendering.Invoke(pass.Commands, &rendering);
+            table.vkCmdClearAttachments.Invoke(pass.Commands, 2, clears, 1, &rect);
+            table.vkCmdEndRendering.Invoke(pass.Commands);
         }
     }
 

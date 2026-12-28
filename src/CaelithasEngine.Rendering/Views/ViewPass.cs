@@ -99,6 +99,12 @@ internal sealed class ViewContent
     // How the sun's shadows draw, from the settings each Frame.
     public ShadowQuality Shadows = ShadowQuality.High;
 
+    // The luminance, pre-exposed, from which local light holds its colour (PostEffects.HoldColorStops), each Frame.
+    public float HoldColorStart = 1;
+
+    // How many local lights cast, and how finely, from the settings each Frame.
+    public LocalShadowQuality LocalShadows = LocalShadowQuality.High;
+
     // Whether TAA resolves the Views (RenderingSettings.TemporalAa), from the settings each Frame: their projections
     // then jitter (TemporalAa).
     public bool TemporalAa;
@@ -317,6 +323,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
             _occlusion = new AmbientOcclusion(gpu, occlusionShader, cache);
             _contact = new ContactShadows(gpu, contactShader, cache);
             _lights = new Lights.LocalLights(gpu, lightGridShader, cache);
+            _localMaps = new Lights.LocalShadowMaps(gpu);
             var range = new VkPushConstantRange { StageFlags = Stages, Size = (Brutal.ByteSize32)sizeof(DrawPush) };
             var setLayouts = stackalloc VkDescriptorSetLayout[2];
             setLayouts[0] = materials.SetLayout;
@@ -371,7 +378,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         var meshes = _content.Meshes;
         var groups = _content.Groups;
         var groupCount = meshes.Count + groups.Count;
-        if (_lighting.Length < views.Count || _groupViews.Length < (views.Count + ShadowSettings.MaxCascades) * groupCount)
+        if (_lighting.Length < views.Count || _groupViews.Length < (views.Count + CasterRoom) * groupCount)
         {
             Grow(views.Count, groupCount);
         }
@@ -1241,7 +1248,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         _cullViews = new CullView[_lighting.Length];
         _receivers = new ShadowConstants[_lighting.Length];
         GrowMotion(_lighting.Length);
-        _groupViews = new GroupView[Math.Max((views + ShadowSettings.MaxCascades) * groups * 2, _groupViews.Length)];
+        _groupViews = new GroupView[Math.Max((views + CasterRoom) * groups * 2, _groupViews.Length)];
         _previousGroupViews = new GroupView[_groupViews.Length];
         _mayCast = new bool[_groupViews.Length];
     }
@@ -1532,6 +1539,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         public ulong Placements;
         public ulong PlacementsLeft;
         public float4 LocalLights;
+        public float4 LocalLook;
     }
 
     // What a View's constants hold of its lights and ambient, worked out in Prepare: ViewConstants' fields of the same

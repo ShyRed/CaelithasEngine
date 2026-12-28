@@ -83,10 +83,10 @@ internal sealed class MeshImpostor(ImpostorRequest request, DetailLevel source)
 
     // The atlases it draws as a material: base colour the albedo, normal the normal and depth, the factors Level 0's. The
     // quick ones, then the full ones.
-    public Material? Material { get; set; }
+    public Material? Material { get; private set; }
 
     // The same for atlases still on their way to the GPU, which replace Material once both are whole.
-    public Material? Arriving { get; set; }
+    public Material? Arriving { get; private set; }
 
     public QuickState Quick { get; set; }
 
@@ -100,7 +100,38 @@ internal sealed class MeshImpostor(ImpostorRequest request, DetailLevel source)
     public Material[] Baked { get; set; } = [];
 
     // The mesh row's word for the atlases in Material (ImpostorFrames.Word), or 0 before the first.
-    public uint Word { get; set; }
+    public uint Word { get; private set; }
+
+    // Other atlases are on their way instead of those that were.
+    public void Expect(Material arriving, MaterialTable materials)
+    {
+        Remove(Arriving, materials);
+        Arriving = arriving;
+    }
+
+    // The atlases that arrived draw from this Frame on, and those before them go.
+    public void Draw(in ImpostorRequest request, MaterialTable materials)
+    {
+        Remove(Material, materials);
+        (Material, Arriving, Word) = (Arriving, null, ImpostorFrames.Word(request));
+    }
+
+    // The mesh was disposed: its atlases go. What a worker still makes of it nobody takes (ImpostorBaker.Update), so none come later.
+    public void LetGo(MaterialTable materials)
+    {
+        Remove(Material, materials);
+        Remove(Arriving, materials);
+        (Material, Arriving, Word) = (null, null, 0);
+        (Baked, QuickBaked) = ([], []);
+    }
+
+    private static void Remove(Material? atlases, MaterialTable materials)
+    {
+        if (atlases is not null)
+        {
+            materials.Remove(atlases);
+        }
+    }
 }
 
 // What a probe or a finish hands back: the cache key and the atlas, or none to bake.
@@ -317,7 +348,7 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
 
                     break;
                 case ImpostorState.Uploading when Whole(impostor.Arriving!):
-                    Draw(impostor, impostor.Request);
+                    impostor.Draw(impostor.Request, _materials);
                     impostor.State = ImpostorState.Ready;
                     break;
             }
@@ -397,7 +428,7 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
             }
             else
             {
-                impostor.Arriving = AtlasMaterial(impostor.Source, impostor.QuickBaked, finished.Atlas);
+                impostor.Expect(AtlasMaterial(impostor.Source, impostor.QuickBaked, finished.Atlas), _materials);
                 impostor.Quick = QuickState.Uploading;
             }
 
@@ -405,17 +436,9 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
         }
         else if (impostor.Quick == QuickState.Uploading && Whole(impostor.Arriving!))
         {
-            Draw(impostor, QuickRequest(impostor.Request));
+            impostor.Draw(QuickRequest(impostor.Request), _materials);
             impostor.Quick = QuickState.Done;
         }
-    }
-
-    // The atlases that arrived draw from this Frame on.
-    private static void Draw(MeshImpostor impostor, in ImpostorRequest request)
-    {
-        impostor.Material = impostor.Arriving;
-        impostor.Arriving = null;
-        impostor.Word = ImpostorFrames.Word(request);
     }
 
     // Gives the free strip to the next bake: the quick one wanted most, and with none wanted or finishing, the full one.
@@ -749,7 +772,7 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
     private void Arrive(Mesh mesh, ImpostorAtlasLevels atlas)
     {
         var impostor = mesh.Impostor!;
-        impostor.Arriving = AtlasMaterial(impostor.Source, impostor.Baked, atlas);
+        impostor.Expect(AtlasMaterial(impostor.Source, impostor.Baked, atlas), _materials);
         impostor.Quick = QuickState.Done;
         impostor.QuickWork = null;
         impostor.QuickBaked = [];

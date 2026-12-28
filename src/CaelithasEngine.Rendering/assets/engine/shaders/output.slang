@@ -21,8 +21,11 @@
     float nightVision;    // 0 to 1
     float bloomKeep;      // what the scene keeps of itself: 1 - strength, or 1 with a threshold
     uint hasBloom;        // 1 when the bloom pass wrote the Bloom Target
-    float4 bloomTint;     // the tint times the strength
+    float3 bloomTint;     // the tint times the strength
+    float lightVeil;      // what local lights scatter inside the eye, in cd/m², for night vision
     float4 localExposure; // highlights' and shadows' contrast, detail; w 1 when the Grid Atlas was drawn
+    float4 night;         // x: the power on the rods' answer to a colour (PostEffects.WarmLightAtNight); y: where local
+                          // light began to hold its colour (hold-color.slang), 0 without one; zw unused
 };
 
 [[vk::binding(0, 0)]] Sampler2D scene;   // linear Rec. 709, 1.0 = paper white
@@ -151,11 +154,38 @@ float mesopicWeight(float luminance)
     return saturate(0.3334 * log10(max(luminance, 1e-30)) + 0.767);
 }
 
+// How strongly the rods answer a colour, against moonlight of the same luminance, 0 to 1: Larson, Rushmeier and Piatko
+// 1997's scotopic luminance over the photopic one, over moonlight's 1.85. Rods hardly see red, so firelight gets 0.4.
+float rodResponse(float3 c)
+{
+    float x = dot(c, float3(0.4124, 0.3576, 0.1805));
+    float yz = dot(c, float3(0.2319, 0.8344, 1.0227));
+    return saturate(((1.33 * (1.0 + (yz / max(x, 1e-12)))) - 1.68) / 1.85);
+}
+
+// The eye's cones see next to nothing under some 0.001 cd/m²: from ConesFrom on, in cd/m², warm light keeps more colour than
+// the published fit gives it, fully from ConesFull on. Without it the night's horizon glowed red like an endless sunset.
+static const float ConesFrom = 0.0005;
+static const float ConesFull = 0.003;
+
 float3 applyNightVision(float3 c)
 {
     float luminance = max(dot(c, Luma), 0.0);
-    float adapted = max(MiddleGrey, luminance) / max(exposureScale, 1e-30);
-    float rods = nightVision * (1.0 - mesopicWeight(adapted));
+    float adapted = max(max(MiddleGrey, luminance) / max(exposureScale, 1e-30), lightVeil);
+    float response = rodResponse(c);
+
+    // What a fire lights was drawn darker to hold its colour. The eye goes by what it was: warm light past that start is
+    // taken back to about its own brightness, the warmer the more, so the moon and the stars stay as they are.
+    if (night.y > 0.0)
+    {
+        float over = luminance / night.y;
+        adapted = max(adapted, luminance * lerp(pow(1.0 + (over * over), 1.5), 1.0, response) / max(exposureScale, 1e-30));
+    }
+
+    float cones = mesopicWeight(adapted);
+    float seen = saturate(log2(max(luminance / max(exposureScale, 1e-30), 1e-30) / ConesFrom) / log2(ConesFull / ConesFrom));
+    float answer = (1.0 - cones) * pow(response, lerp(min(night.x, 1.0), night.x, seen));
+    float rods = nightVision * (answer / max(answer + cones, 1e-6));
     float3 night = NightTint * (luminance / dot(NightTint, Luma));
     return c + (night - c) * rods;
 }

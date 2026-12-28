@@ -68,6 +68,9 @@ public sealed class BodyGround : IExactGround
     private bool _isFinding;
     private int _isMade;
     private double[] _errors = [];
+
+    // What covers the ground; null for nothing.
+    private PlaceClasses? _classes;
     private long _call;
     private bool _stopped;
 
@@ -163,7 +166,7 @@ public sealed class BodyGround : IExactGround
 
             var rivers = (long)((Wear?.BodyWaters.Rivers.Bytes ?? 0) * RiversTimes);
             rivers += (_coarseGround?.Rivers?.Bytes ?? 0) + (Wear?.BodyWaters.Ends.Bytes ?? 0);
-            return ((long)Coarse.Grid.Count * LaidOutBytes) + rivers + (held * (long)RegionBytes) + (solves * SolveBytes);
+            return ((long)Coarse.Grid.Count * LaidOutBytes) + (_classes?.Bytes ?? 0) + rivers + (held * (long)RegionBytes) + (solves * SolveBytes);
         }
     }
 
@@ -772,6 +775,8 @@ public sealed class BodyGround : IExactGround
         private MapGround? _coarse;
         private double[] _errors = [];
         private double _share;
+        private PlaceClasses? _classes;
+        private Exception? _noClasses;
 
         public override void Land()
         {
@@ -781,9 +786,14 @@ public sealed class BodyGround : IExactGround
                 return;
             }
 
-            (_ground._errors, _ground._coarseGround, _ground.Shape, _ground._hasRivers) = (_errors, _coarse, _shape, _share == 0);
+            if (_noClasses is not null)
+            {
+                BodyRegions.LogNoClasses(_ground._regions.Logger, _noClasses);
+            }
+
+            (_ground._errors, _ground._coarseGround, _ground.Shape, _ground._hasRivers, _ground._classes) = (_errors, _coarse, _shape, _share == 0, _classes);
             _ground._drawn = _ground._kept.Length > 0
-                ? new DrawnGround(_ground.Cut, _coarse!, _errors, _ground._sea, _ground.Recipe.Radius) { HasItsRivers = _share == 0 }
+                ? new DrawnGround(_ground.Cut, _coarse!, _errors, _ground._sea, _ground.Recipe.Radius) { HasItsRivers = _share == 0, Classes = _classes }
                 : null;
             _ground.LayOut(new WearWork(_ground, null), 1);
         }
@@ -796,6 +806,7 @@ public sealed class BodyGround : IExactGround
             _coarse = new MapGround(_shape);
             _share = RiverField.ShareOf(_ground.Recipe, _ground.Coarse);
             _errors = _ground.ErrorsOf(_shape);
+            _classes = PlaceClasses.Of(_ground.Recipe, _ground.Coarse, out _noClasses);
         }
     }
 
@@ -976,7 +987,7 @@ public sealed class BodyGround : IExactGround
         protected override void Work()
         {
             var baked = _ground.Cut.Finish(_region.Number, RegionSolveGenerator.Layer, _solves);
-            _surface = new FineSurface(baked, _ground._coarseGround!, _ground._errors, _ground._sea, _ground.Recipe.Radius);
+            _surface = new FineSurface(baked, _ground._coarseGround!, _ground._errors, _ground._sea, _ground.Recipe.Radius, _ground._classes);
         }
     }
 

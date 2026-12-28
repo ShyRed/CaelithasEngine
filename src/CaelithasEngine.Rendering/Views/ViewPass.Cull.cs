@@ -150,6 +150,7 @@ internal sealed unsafe partial class ViewPass
     {
         _culledViews = 0;
         _culledCascades = 0;
+        _culledFaces = 0;
         RecordCullViews(pass);
 
         // Outside any rendering scope: the Tile Pools' copies and their barriers, and every View's early terrain cull,
@@ -179,18 +180,18 @@ internal sealed unsafe partial class ViewPass
         RecordAmbientParts(pass.Commands, pass.Slot, _targetSize);
         var (commandCount, sliceCount, visibleCount) = BuildTables();
         var rows = _meshes.Rows.Count;
-        var cullViews = views + _preparedCascades;
+        var cullViews = views + PreparedCasters;
         _commandCount = commandCount;
         _sliceCount = sliceCount;
 
         // The cascades' slices follow the table: as many again each, at most.
-        if (_slices.Length < sliceCount + (_preparedCascades * _scatterSlice))
+        if (_slices.Length < sliceCount + (PreparedCasters * _scatterSlice))
         {
-            Array.Resize(ref _slices, (sliceCount + (_preparedCascades * _scatterSlice)) * 2);
+            Array.Resize(ref _slices, (sliceCount + (PreparedCasters * _scatterSlice)) * 2);
         }
 
         var tableSlices = PrepareCascadeSlices(sliceCount);
-        _ringLayout = new RingLayout(cullViews, views, _preparedGroups, _content.Terrain?.TerrainCount ?? 0, _content.Terrain is { HasWater: true }, rows, tableSlices, commandCount, _preparedCascades);
+        _ringLayout = new RingLayout(cullViews, views, _preparedGroups, _content.Terrain?.TerrainCount ?? 0, _content.Terrain is { HasWater: true }, rows, tableSlices, commandCount, PreparedCasters);
         _workLayout = new WorkLayout(commandCount, visibleCount);
 
         // The slot's previous Frame has finished (its fence was waited on before acquire), so its buffers are free.
@@ -216,6 +217,7 @@ internal sealed unsafe partial class ViewPass
         _lights.Record(pass.Commands, pass.Slot, views);
         _culledViews = views;
         _culledCascades = _preparedCascades;
+        _culledFaces = _preparedFaces;
         if (commandCount == 0)
         {
             return;
@@ -270,6 +272,7 @@ internal sealed unsafe partial class ViewPass
         }
 
         DispatchCascades(commands, pass.Slot);
+        DispatchLocalFaces(commands, pass.Slot);
         GpuArena.Barrier(
             _device, commands, VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageWriteBit,
             VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageReadBit | VkAccessFlags2.ShaderStorageWriteBit);
@@ -762,19 +765,20 @@ internal sealed unsafe partial class ViewPass
             constants.PlacementsLeft = _works[slot].Address + (ulong)(_placementsStart + (v * PlacementsStride));
             constants.Placements = constants.PlacementsLeft + PlacementsHeader;
             WriteTemporal(v, ref constants, camera, view.Area, offset, size);
-            constants.LocalLights = _lights.Write(slot, v, camera, _content);
+            constants.LocalLights = _lights.Write(slot, v, camera, _content, _localFrame, _localShadows.Settings.Taps, _localMaps.Size);
+            constants.LocalLook = new float4(_content.HoldColorStart, 0, 0, 0);
             ((ViewConstants*)ring.Mapped)[v] = constants;
             _cullViews[v] = new CullView(camera, _content.DetailScale);
         }
 
-        for (var k = 0; k < _preparedCascades; k++)
+        for (var k = 0; k < PreparedCasters; k++)
         {
-            var constants = CascadeConstants(_cascadeOf[k]);
+            var constants = k < _preparedCascades ? CascadeConstants(_cascadeOf[k]) : FaceConstants(k - _preparedCascades);
             WriteNoPrevious(ref constants, ring.Address + (ulong)(layout.Groups + ((_preparedViews + k) * _preparedGroups * (long)sizeof(GroupView))));
             ((ViewConstants*)ring.Mapped)[_preparedViews + k] = constants;
         }
 
-        var groupViews = (_preparedViews + _preparedCascades) * _preparedGroups;
+        var groupViews = (_preparedViews + PreparedCasters) * _preparedGroups;
         _groupViews.AsSpan(0, groupViews).CopyTo(new Span<GroupView>(ring.Mapped + layout.Groups, groupViews));
         var previousGroups = _preparedViews * _preparedGroups;
         _previousGroupViews.AsSpan(0, previousGroups).CopyTo(new Span<GroupView>(ring.Mapped + layout.PreviousGroups, previousGroups));
@@ -798,6 +802,7 @@ internal sealed unsafe partial class ViewPass
         _commandInfo.AsSpan(0, commands).CopyTo(new Span<CommandInfo>(ring.Mapped + layout.Infos, commands));
         _bucketStarts.AsSpan().CopyTo(new Span<uint>(ring.Mapped + layout.BucketStarts, Buckets));
         WriteCascadeRects(ring.Mapped + layout.CasterRects);
+        WriteFaceRects(ring.Mapped + layout.CasterRects);
         GpuDevice.Check(_gpu.Allocator.FlushAllocation(ring.Memory, default, (Brutal.ByteSize)layout.Bytes), "vmaFlushAllocation");
     }
 
@@ -962,7 +967,7 @@ internal sealed unsafe partial class ViewPass
             else
             {
                 // A cached cascade draws its casters once per wrap quadrant its dirty pieces lie in.
-                var passes = _slotPasses[(slot * ShadowSettings.MaxCascades) + v - stats.Views];
+                var passes = _slotPasses[(slot * CasterViews) + v - stats.Views];
                 cascades += new DrawStats(counted.Commands * passes, counted.Instances, counted.Triangles * passes, counted.OutlineCommands, counted.OutlineTriangles);
             }
         }
