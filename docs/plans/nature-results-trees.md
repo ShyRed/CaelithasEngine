@@ -143,3 +143,4 @@ Up close, a spruce's trunk wore what looked like huge leaves: needle sprays that
 
 - **The stand-grown spruce's crown** had passed its test only by needles inside the wood: without them its live crown was 0.57 of the height, against the measured 0.62 to 0.75. `StandShade` goes from 0.8 to 0.5, so low limbs live longer and the crown is 0.65. Its widest radius grows from 0.145 to 0.183 of the height, wider than the measured 0.08 to 0.12.
 - **What moved:** the skeletons of the edge and the stand-grown spruce, the leaf cards of all three species, `Version` 8 and Look Revision 5. A spruce keeps its 2,362 cards.
+- **Cost** at Low on an AMD integrated GPU (RDNA 2), two alternating pairs in one speed state: the forest walk 29.8 ms p95 before and 29.9 ms after, of 33.3; `close` +0.15 ms at p50; the edge and the interior within 0.1 ms.
