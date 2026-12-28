@@ -26,7 +26,8 @@ internal static class MaterialTemplates
         MaterialTemplate.Grass => Grass(),
         MaterialTemplate.Twig => Twig(),
         MaterialTemplate.Needles => Needles(),
-        _ => throw new ArgumentOutOfRangeException(nameof(template), template, "Pick a MaterialTemplate: Bark, Leaf, Rock, Moss, Soil, Grass, Twig or Needles."),
+        MaterialTemplate.FieldStone => FieldStone(),
+        _ => throw new ArgumentOutOfRangeException(nameof(template), template, "Pick a MaterialTemplate: Bark, Leaf, Rock, Moss, Soil, Grass, Twig, Needles or FieldStone."),
     };
 
     // A Leaf Generator atlas as a material: its upper face, coverage, relief and roughness. The lower face,
@@ -190,6 +191,36 @@ internal static class MaterialTemplates
         var roughness = g.Blend(BlendMode.Lerp, g.Constant(0.85), g.Constant(0.6), wear);
         return g.Build(new MaterialChannels(
             colour, g.HeightToNormal(height, 0.03), height, roughness, g.HeightToAO(height, 0.03, 0.03), g.Constant(0)));
+    }
+
+    private static TextureGraph FieldStone()
+    {
+        var g = new TextureGraphBuilder();
+        var body = g.Noise(NoiseKind.Fbm, cells: 8, octaves: 6, seed: 0);
+        var grain = g.Noise(NoiseKind.Fbm, cells: 60, octaves: 3, seed: 1);
+
+        // Weathered hollows in some places only: an even net of them reads as a sponge.
+        var holes = g.Levels(g.Worley(WorleyKind.F1, cells: 34, seed: 2), 0.02, 0.3, 0.6, 1, LevelsCurve.Smooth);
+        var pits = g.Blend(BlendMode.Lerp, g.Constant(1), holes, g.Levels(g.Noise(NoiseKind.Fbm, cells: 6, octaves: 3, seed: 4), 0.52, 0.66));
+        var height = g.Blend(BlendMode.Multiply, g.Blend(BlendMode.Lerp, g.Levels(body, 0.28, 0.72), grain, g.Constant(0.3)), pits);
+        var stone = g.Map(height,
+        [
+            ColourStop.FromSrgb(0.1, 84, 80, 74),
+            ColourStop.FromSrgb(0.45, 126, 120, 111),
+            ColourStop.FromSrgb(0.85, 165, 159, 147),
+        ]);
+        stone = g.Blend(BlendMode.Lerp, stone, g.Map(height, [ColourStop.FromSrgb(0.1, 92, 72, 52), ColourStop.FromSrgb(0.8, 160, 134, 104)]),
+            g.Levels(g.Noise(NoiseKind.Fbm, cells: 4, octaves: 4, seed: 5), 0.45, 0.7), opacity: 0.6);
+
+        // Lichen grows in patches with a crisp, lobed rim and stays off the hollows: much pale grey, a little ochre.
+        var patches = g.Warp(g.Noise(NoiseKind.Fbm, cells: 11, octaves: 5, seed: 3), grain, 0.012);
+        var lichen = g.Blend(BlendMode.Multiply, g.Levels(patches, 0.58, 0.63), pits);
+        var colour = g.Blend(BlendMode.Lerp, stone, g.Map(grain, [ColourStop.FromSrgb(0.2, 164, 166, 148), ColourStop.FromSrgb(0.8, 208, 208, 190)]), lichen, opacity: 0.7);
+        colour = g.Blend(BlendMode.Lerp, colour, g.Map(grain, [ColourStop.FromSrgb(0.2, 142, 112, 48), ColourStop.FromSrgb(0.8, 186, 150, 70)]),
+            g.Levels(g.Warp(g.Noise(NoiseKind.Fbm, cells: 16, octaves: 4, seed: 6), grain, 0.01), 0.67, 0.71), opacity: 0.7);
+        var roughness = g.Blend(BlendMode.Lerp, g.Constant(0.84), g.Constant(0.95), lichen);
+        return g.Build(new MaterialChannels(
+            colour, g.HeightToNormal(height, 0.02), height, roughness, g.HeightToAO(height, 0.02, 0.012), g.Constant(0)));
     }
 
     private static TextureGraph Moss()
