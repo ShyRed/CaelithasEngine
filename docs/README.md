@@ -22,12 +22,12 @@ Every design doc, by area, then the indexes of decisions, analyzer rules, plans 
 | [design/procedural-content.md](design/procedural-content.md) | Scatter, Detail Levels, Mesh Bundles and Impostor requests, rock and material Generators |
 | [design/progressive-content.md](design/progressive-content.md) | Generated content arrives coarse first and nearest first, with Ladders, Stand-ins and Readiness, one Generation pool and a throttle |
 | [design/progressive-content-kinds.md](design/progressive-content-kinds.md) | Every kind of generated content, from terrain to generative AI: its Ladder, Stand-in, Gameplay stage and Readiness |
-| [design/structures.md](design/structures.md) | What somebody built: the dry stone wall, its layout, levels, colliders and grass, where it stands in the sample |
+| [design/structures.md](design/structures.md) | What somebody built: the dry stone wall, its layout, levels, colliders and grass |
 | [design/flora-generators.md](design/flora-generators.md) | Tree, bush and grass Generators: skeletons, levels by rule, roots, wind data, colliders |
 | [design/flora-surfaces.md](design/flora-surfaces.md) | Leaf, Twig and Bark Generators: leaf outlines and veins, twigs baked into the Leaf Cluster atlas, fracture bark |
 | [design/terrain.md](design/terrain.md) | Gradient noise and fBm, the terrain Surface, its bounds and Surface Chunks, Generation and Integration, the selection budget |
 | [design/planet-bake.md](design/planet-bake.md) | The Bake of each Orbital Body: how Stamps work, the Body Map, order of stages, River Network, Biomes and Surface Classes, timing and tiers |
-| [design/exact-ground.md](design/exact-ground.md) | The ground a generated body is stood on: made a Bake Region at a time, how a region is solved and mixed, failures, what is drawn meanwhile, order on the pool, memory |
+| [design/exact-ground.md](design/exact-ground.md) | The ground a generated body is stood on: how a Bake Region is solved and mixed, failures, what is drawn meanwhile, order on the pool, memory |
 | [design/coarse-ground.md](design/coarse-ground.md) | The ground of a generated body before its fine ground: map plus noise by steepness, for looking only, limits |
 | [design/planet-plates.md](design/planet-plates.md) | Plates: continents, ocean basins and belts from one break-up in closed form, its two stages and layers, the sea level, limits |
 | [design/planet-drainage.md](design/planet-drainage.md) | Where water goes on a body: outlets, the flood over basins, lakes, the factors against the grid's eight directions, the erosion of the whole body and of a region |
@@ -40,7 +40,7 @@ Every design doc, by area, then the indexes of decisions, analyzer rules, plans 
 | [design/climate-and-weather.md](design/climate-and-weather.md) | Climate from star flux, tilt and spin; Weather Systems and Weather Kinds as pure functions of Universe Time; wind; the Gameplay weather fields, wetness and snow; Weather Overrides, lightning and forecasts; not built |
 | [design/terrain-rendering.md](design/terrain-rendering.md) | Drawing terrain: the shared grid mesh, the Tile Pool, the morph and skirts, the Ground Camera |
 | [design/terrain-culling.md](design/terrain-culling.md) | Which selected terrain Nodes each View draws: frustum and horizon on the CPU, two Hi-Z phases on the GPU |
-| [design/terrain-detail.md](design/terrain-detail.md) | How near a terrain Node must be to split: each level's measured error, the one-side floor balancing needs, the finest level under the camera, the contact level, counts and pops |
+| [design/terrain-detail.md](design/terrain-detail.md) | How near a terrain Node must be to split: each level's measured error, balancing, the finest level under the camera, the contact level, counts and pops |
 | [design/terrain-materials.md](design/terrain-materials.md) | Ground layers by height and slope with height blending, Body-fixed Triplanar coordinates without a seam, whiteout normals, parallax on the dominant plane, preset lighting |
 | [design/terrain-change.md](design/terrain-change.md) | A terrain's ground going from coarse to exact while it is drawn: Nodes built again, one fade for all, what the weight moves, cost |
 | [design/terrain-streaming.md](design/terrain-streaming.md) | Streaming terrain: the selector's gate, integration, eviction by priority, budget scaling, pool sizes, the force-split trial |
@@ -49,7 +49,7 @@ Every design doc, by area, then the indexes of decisions, analyzer rules, plans 
 | [design/gltf-import.md](design/gltf-import.md) | The `gltf` importer: reader, limits, mesh optimisation, `MeshFile`, materials, textures and their kinds |
 | [design/asset-streaming.md](design/asset-streaming.md) | Streaming priorities, the `Streaming` scheduler, cancellation, byte budgets, residency |
 | [design/gpu-upload.md](design/gpu-upload.md) | The Staging Ring, the Upload Budget, transfer-queue ownership, texture and mesh residency, eviction, Packs at runtime |
-| [design/gpu-workarounds.md](design/gpu-workarounds.md) | Every GPU driver, vendor and software-renderer quirk the engine works around or knows of: cause, workaround, the test that guards it and on which GPU, when to remove it |
+| [design/gpu-workarounds.md](design/gpu-workarounds.md) | Every GPU driver, vendor and software-renderer quirk known: cause, workaround, the test that guards it, when to remove it |
 | [design/rendering.md](design/rendering.md) | Vulkan baseline, render graph, Views, GPU-driven culling, streaming, shaders, HDR, VR |
 | [design/rendering-scene.md](design/rendering-scene.md) | Detail Levels and Impostors, Scatter, materials, Shading Presets, lighting, Surfaces, water, Atmosphere and Sky Objects |
 | [design/water.md](design/water.md) | The liquid layer and the drawn sea (built); waves, lakes, rivers and underwater (not built) |
@@ -69,10 +69,10 @@ Every design doc, by area, then the indexes of decisions, analyzer rules, plans 
 | [design/shader-pipeline.md](design/shader-pipeline.md) | Slang compiling on workers, SPIR-V cache keys, the pipeline-cache blob header, permutation tables |
 | [design/device-and-swapchain.md](design/device-and-swapchain.md) | Device check and order, VMA budget, BRUTAL binding coverage, swapchain synchronisation and recreation, validation |
 | [design/hdr-output.md](design/hdr-output.md) | Swapchain format ranking, paper white and peak per OS, the final pass (AgX, UI composite, encodings), SDR fallback |
-| [design/hdr-checklist.md](design/hdr-checklist.md) | The manual check of real HDR output on Windows and Linux: UI at paper white, no clipping below peak, clean SDR fallback, the dawn scene, and its results |
+| [design/hdr-checklist.md](design/hdr-checklist.md) | The manual check of real HDR output on Windows and Linux, and its results |
 | [design/exposure.md](design/exposure.md) | Fixed or auto exposure: the luminance histogram, metering at Middle Grey, adaptation speeds towards light and dark, clamps per scene, the dawn tuning |
 | [design/render-graph.md](design/render-graph.md) | Render Phases, Render Plan compilation, barrier rules, the Frame, pooled targets, GPU timings |
-| [design/fsr-upscaler.md](design/fsr-upscaler.md) | AMD's FSR 3.1 as an upscaler plug-in: the pinned SDK, its native build for Windows and Linux, interop, which View it takes, sky motion and the reactive mask, sharpening, fallback to TAA |
+| [design/fsr-upscaler.md](design/fsr-upscaler.md) | AMD's FSR 3.1 as an upscaler plug-in: the pinned SDK, its native build, interop, which View it takes, sky motion and the reactive mask, sharpening, fallback to TAA |
 | [design/render-scale.md](design/render-scale.md) | The Render Scale: scaled targets, the Post Target, TAAU's reconstruction, mip bias, RCAS sharpening, and the upscaler seam FSR plugs into |
 | [design/temporal-aa.md](design/temporal-aa.md) | TAA: Halton jitter, the history and the resolve, resets and `View.Cut`, its order before the post passes, its known limits |
 | [design/views-and-depth.md](design/views-and-depth.md) | Camera and View, camera-relative hi/lo transforms, reversed-Z depth, the sky's depth test, the minimal mesh path, what Views share |
