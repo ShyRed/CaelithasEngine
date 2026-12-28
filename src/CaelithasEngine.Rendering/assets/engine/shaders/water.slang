@@ -114,17 +114,6 @@ TerrainWater* waterOf(NodeRecord node)
     return (TerrainWater*)view->terrainWater + uint(node.morph.w);
 }
 
-float depthAt(float* depths, uint tile, int i, int j)
-{
-    // A sum of non-negative terms: see sampleAt.
-    return depths[tile + uint((j + 1) * int(Stride) + i + 1)];
-}
-
-uint lineAt(uint* lines, uint tile, int i, int j)
-{
-    return lines[tile + uint((j + 1) * int(Stride) + i + 1)];
-}
-
 // What a pixel needs of a RiverSide: across, half and share, and its depth.
 float4 packedSide(RiverSide side)
 {
@@ -157,11 +146,14 @@ WaterVertex placedWater(uint vertex, uint instance, bool last)
     NodeRecord node = nodes[instance];
     NodeVertex place = nodeVertex(node, vertex, last);
     float* depths = waterOf(node)->depths;
-    uint tile = node.info.x * Stride * Stride;
+    // The parent's depths, or this Node's own there if the parent has none, as no liquid can rise above its ground.
+    int di = place.i & int(node.info.z >> 24);
+    int dj = place.j & int(node.info.z >> 24);
+    uint2 coarser = (node.info.y & 2u) != 0u ? place.at.yz : uint2(ownIndex(node, place.i - di, place.j - dj), ownIndex(node, place.i + di, place.j + dj));
     // Ground drawn lower than it stands has as much more water over it, so the level holds through a step.
-    float own = depthAt(depths, tile, place.i, place.j) + (place.higher.x * place.left);
-    float a = depthAt(depths, tile, place.i - place.di, place.j - place.dj) + (place.higher.y * place.left);
-    float b = depthAt(depths, tile, place.i + place.di, place.j + place.dj) + (place.higher.z * place.left);
+    float own = depths[place.at.x] + (place.higher.x * place.left);
+    float a = depths[coarser.x] + (place.higher.y * place.left);
+    float b = depths[coarser.y] + (place.higher.z * place.left);
     float3 normal;
     float3 normalA;
     float3 normalB;
@@ -170,17 +162,18 @@ WaterVertex placedWater(uint vertex, uint instance, bool last)
     float3 upA = upOf(place.a);
     float3 upB = upOf(place.b);
     uint* lines = waterOf(node)->lines;
-    float spacing = node.morph.z * float(node.info.w & 0xFFu);
+    float spacing = node.morph.z * float(node.info.z >> 24);
     float above = LineLift * length(place.p);
     WaterVertex o;
-    o.river = besideRiver(lineAt(lines, tile, place.i, place.j), own, spacing * (1.0 + place.k), above);
+    o.river = besideRiver(lines[place.at.x], own, spacing * (1.0 + place.k), above);
     float3 lift = up * o.river.lift;
     o.slope = steepnessOf(normal, up);
-    if ((place.di | place.dj) != 0 && place.k != 0.0)
+    if (place.k != 0.0)
     {
-        RiverSide sideA = besideRiver(lineAt(lines, tile, place.i - place.di, place.j - place.dj), a, 2.0 * spacing, above);
-        RiverSide sideB = besideRiver(lineAt(lines, tile, place.i + place.di, place.j + place.dj), b, 2.0 * spacing, above);
-        lift += (((upA * sideA.lift) + (upB * sideB.lift)) * 0.5 - lift) * place.k;
+        RiverSide sideA = besideRiver(lines[coarser.x], a, 2.0 * spacing, above);
+        RiverSide sideB = besideRiver(lines[coarser.y], b, 2.0 * spacing, above);
+        float3 there = ((upA * sideA.lift) + (upB * sideB.lift)) * 0.5;
+        lift = place.k == 1.0 ? there : lift + ((there - lift) * place.k);
         o.river = mixed(o.river, mixed(sideA, sideB, 0.5), place.k);
         o.slope += (((steepnessOf(normalA, upA) + steepnessOf(normalB, upB)) * 0.5) - o.slope) * place.k;
     }

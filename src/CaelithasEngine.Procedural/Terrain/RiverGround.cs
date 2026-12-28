@@ -29,7 +29,7 @@ internal interface IRiverGround
 [Deterministic]
 internal static class RiverGround
 {
-    // Two past the edge, for the coarser level's normals too.
+    // Two past the edge: the border's normals take theirs from one further.
     private const int Ring = 2;
     private const int Side = SurfaceChunk.Samples + (2 * Ring);
     private const double Beside = 0.5;
@@ -63,7 +63,7 @@ internal static class RiverGround
 
     // Past a cube face's edge its grid goes on another way than the next face's own. So what both share there takes its normal from places
     // that belong to no grid.
-    private static void NormalsAtFaceEdges(IRiverGround ground, double radius, NodeId node, Span<uint> normals, int step = 1)
+    private static void NormalsAtFaceEdges(IRiverGround ground, double radius, NodeId node, Span<uint> normals)
     {
         var last = (1 << node.Level) - 1;
         if (node.X > 0 && node.X < last && node.Y > 0 && node.Y < last)
@@ -71,9 +71,9 @@ internal static class RiverGround
             return;
         }
 
-        var (isSparse, away) = (ground.Rivers!.IsSparse(node.Level), step * Math.PI / 2 / ((long)SurfaceChunk.Quads << node.Level));
-        var grain = ground.Rivers.GrainOf(node.Level - (step >> 1));
-        for (var k = step == 1 ? -SurfaceChunk.Border : 0; k < SurfaceChunk.Samples + (step == 1 ? SurfaceChunk.Border : 0); k += step)
+        var (isSparse, away) = (ground.Rivers!.IsSparse(node.Level), Math.PI / 2 / ((long)SurfaceChunk.Quads << node.Level));
+        var grain = ground.Rivers.GrainOf(node.Level);
+        for (var k = -SurfaceChunk.Border; k < SurfaceChunk.Samples + SurfaceChunk.Border; k++)
         {
             Put(node.X == 0, 0, k, normals);
             Put(node.X == last, SurfaceChunk.Quads, k, normals);
@@ -128,7 +128,6 @@ internal static class RiverGround
         chunk.Node = node;
         Normals(ground, radius, node, room.Points, chunk.Normals);
         NormalsAtFaceEdges(ground, radius, node, chunk.Normals);
-        CoarserNormals(ground, radius, node, chunk, room.Points);
     }
 
     /// <summary>The same for a Node of a step between two states with one look at the rivers (<see cref="IGroundStep.Build"/>).</summary>
@@ -162,7 +161,6 @@ internal static class RiverGround
         Normals(before, radius, node, room.Before, normalsBefore);
         NormalsAtFaceEdges(now, radius, node, chunk.Normals);
         NormalsAtFaceEdges(before, radius, node, normalsBefore);
-        CoarserNormals(now, radius, node, chunk, room.Points);
     }
 
     /// <summary>The liquid at a direction: a river's where one is near, else the sea's.</summary>
@@ -244,29 +242,6 @@ internal static class RiverGround
                 normals[SurfaceChunk.IndexOf(i, j)] = SurfaceChunk.EncodeNormal(grain == 0 ? normal : Grained(ground, radius, RockyGround.Direction(node, i, j), normal, grain));
             }
         }
-    }
-
-    // As the next coarser level works them out: from the points two steps away, which are the ones beside in its own grid.
-    private static void CoarserNormals(IRiverGround ground, double radius, NodeId node, SurfaceChunk chunk, double3[] points)
-    {
-        if (node.Level == 0)
-        {
-            return;
-        }
-
-        var normals = chunk.FillCoarserNormals();
-        var grain = ground.Rivers!.GrainOf(node.Level - 1);
-        for (var j = 0; j < SurfaceChunk.Samples; j += 2)
-        {
-            for (var i = 0; i < SurfaceChunk.Samples; i += 2)
-            {
-                var k = Index(i, j);
-                var normal = Unit(double3.Cross(points[k + 2] - points[k - 2], points[k + (2 * Side)] - points[k - (2 * Side)]));
-                normals[SurfaceChunk.IndexOf(i, j)] = SurfaceChunk.EncodeNormal(grain == 0 ? normal : Grained(ground, radius, RockyGround.Direction(node, i, j), normal, grain));
-            }
-        }
-
-        NormalsAtFaceEdges(ground, radius, node, normals, step: 2);
     }
 
     private static double3 Unit(double3 way) => way * (1 / Math.Sqrt(double3.Dot(way, way)));
