@@ -254,7 +254,9 @@ WaterPrepassOut waterPrepassVertex(uint vertex : SV_VertexID, uint instance : SV
 [shader("fragment")]
 PrepassOut waterPrepass(WaterPrepassOut input)
 {
-    if (isBesideWater(input.river) || isBetweenRivers(input.river, input.now, normalize(input.normal)))
+    // Asked first and for every pixel: it compares pixels side by side, and those a branch has left have no numbers to compare.
+    bool isBetween = isBetweenRivers(input.river, input.now, normalize(input.normal));
+    if (isBesideWater(input.river) || isBetween)
     {
         discard;
     }
@@ -412,11 +414,7 @@ float3 cloudedSky(AmbientLight* a, float3 clear, float3 seen)
 [shader("fragment")]
 float4 waterFragment(WaterOut input) : SV_Target
 {
-    if (isBesideWater(input.river))
-    {
-        discard;
-    }
-
+    // Only where the pre-pass left water: the depth test is EQUAL.
     TerrainWater* w = (TerrainWater*)view->terrainWater + input.terrain;
     // A river's bed is a parabola as deep as RiverShape.DepthOf says for its width.
     float inside = max(insideOf(input.river), 0.0);
