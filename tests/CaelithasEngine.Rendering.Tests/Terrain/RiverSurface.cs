@@ -27,11 +27,13 @@ internal sealed class RiverSurface(double radius, double3 left, double width) : 
     public void Build(NodeId node, SurfaceChunk chunk)
     {
         chunk.Node = node;
+        var scale = 1.0 / ((long)SurfaceChunk.Quads << node.Level);
         for (var j = -SurfaceChunk.Border; j < SurfaceChunk.Samples + SurfaceChunk.Border; j++)
         {
             for (var i = -SurfaceChunk.Border; i < SurfaceChunk.Samples + SurfaceChunk.Border; i++)
             {
-                var (index, direction) = (SurfaceChunk.IndexOf(i, j), CubeSphere.LatticeDirection(node, i, j, SurfaceChunk.Quads));
+                var index = SurfaceChunk.IndexOf(i, j);
+                var direction = CubeSphere.Direction(node.Face, (((long)node.X * SurfaceChunk.Quads) + i) * scale, (((long)node.Y * SurfaceChunk.Quads) + j) * scale);
                 var height = Height(direction);
                 (chunk.Heights[index], chunk.Points[index], chunk.Normals[index]) = ((float)height, direction * (radius + height), SurfaceChunk.EncodeNormal(direction));
             }

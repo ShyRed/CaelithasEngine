@@ -573,6 +573,7 @@ public sealed class TerrainRenderingTests : IDisposable
         Settle(host, terrain);
         var with = Picture(host, folder.Combine("out", $"river-{grid}.png"));
         TestContext.Current.TestOutputHelper?.WriteLine($"{renderer.DrawCounts.LiquidTriangles} triangles with water; {terrain.Stats}");
+        Assert.True(renderer.DrawCounts.LiquidTriangles > 0, "No water was drawn.");
         terrain.LiquidVisible = false;
         Settle(host, terrain);
         var without = Picture(host, folder.Combine("out", $"dry-{grid}.png"));
