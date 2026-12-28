@@ -92,6 +92,43 @@ public sealed class LocalShadowsTests
         Assert.Equal((0, 1f), (_lights[0].ShadowSlot, _lights[0].ShadowShare));
     }
 
+    // More lights carried than one Frame can draw: each gets its shadow all the same, and at a walk no side in view is
+    // drawn from farther behind than the receivers' slack covers. A light just lit that stands gets its turn, too.
+    [Theory]
+    [InlineData(4, 0)]
+    [InlineData(2, 1)]
+    [InlineData(3, 1)]
+    public void Every_light_gets_its_shadow_however_many_are_carried(int carried, int standing)
+    {
+        const double WalkStep = 1.4 * Frame;
+        var settings = LocalShadowSettings.Of(LocalShadowQuality.Ultra, ShadowQuality.High, software: false);
+        for (var i = 0; i < carried + standing; i++)
+        {
+            Add(new double3(0, 10 * i, 0), 1);
+        }
+
+        var drawnAt = new double3[LocalShadows.MostLights * LocalShadows.Faces];
+        for (var f = 0; f < 120; f++)
+        {
+            for (var i = 0; i < carried; i++)
+            {
+                _places[i] = new LightPlace(new double3(WalkStep * f, 10 * i, 0), 1);
+            }
+
+            Step(settings, face => drawnAt[(face.Slot * LocalShadows.Faces) + face.Face] = _shadows.CentreOf(face.Slot));
+            for (var i = 0; f > 60 && i < _lights.Count; i++)
+            {
+                for (var face = 0; face < LocalShadows.Faces; face++)
+                {
+                    var behind = (drawnAt[(_lights[i].ShadowSlot * LocalShadows.Faces) + face] - _places[i].Centre).Length();
+                    Assert.True(behind < 0.06, $"Frame {f}: side {face} of light {i} was drawn {behind * 100:0.0} cm away.");
+                }
+            }
+        }
+
+        Assert.All(_lights, light => Assert.Equal(1f, light.ShadowShare));
+    }
+
     private void Add(double3 at, double weight)
     {
         _lights.Add(new LocalLight(new UniversePosition(default, at)) { Reach = 25 });
@@ -99,7 +136,7 @@ public sealed class LocalShadowsTests
     }
 
     // One Frame in which a View sees every side; how many faces it drew.
-    private int Step(in LocalShadowSettings settings)
+    private int Step(in LocalShadowSettings settings, Action<LightFace>? drawn = null)
     {
         _shadows.Choose(settings, _lights, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_places), Frame);
         for (var s = 0; s < LocalShadows.MostLights; s++)
@@ -112,6 +149,11 @@ public sealed class LocalShadowsTests
 
         _shadows.Plan();
         var faces = _shadows.Drawn.Length;
+        foreach (var face in _shadows.Drawn)
+        {
+            drawn?.Invoke(face);
+        }
+
         _shadows.Recorded();
         return faces;
     }

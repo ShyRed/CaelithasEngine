@@ -255,10 +255,6 @@ void arrive(Instance instance, MeshRow mesh, GroupView group, uint slot, uint gr
     }
 }
 
-// One instance as a cascade's caster: inside the cascade's box grown by its sphere, it draws in the cascade's Detail
-// Level, or its mesh's last if it has fewer, or as its Impostor where the cascade asks for them. No Detail Level is
-// picked by size and nothing fades, so a caster draws the same however the camera moves; nothing is occlusion-tested,
-// as what hides a caster from the sun is not what the pyramid of any View holds.
 // A sphere in a local light's face: its pyramid's sides lean 45 degrees from its axis.
 bool inFace(float3 v, float radius)
 {
@@ -266,6 +262,10 @@ bool inFace(float3 v, float radius)
     return abs(v.x) + v.z <= margin && abs(v.y) + v.z <= margin && dot(v, v) <= (planes.x + radius) * (planes.x + radius);
 }
 
+// One instance as a cascade's caster: inside the cascade's box grown by its sphere, it draws in the cascade's Detail
+// Level, or its mesh's last if it has fewer, or as its Impostor where the cascade asks for them. No Detail Level is
+// picked by size and nothing fades, so a caster draws the same however the camera moves; nothing is occlusion-tested,
+// as what hides a caster from the sun is not what the pyramid of any View holds.
 void castShadow(Instance instance, MeshRow mesh, GroupView group, uint slot, uint row, bool impostors)
 {
     uint meshLevels = mesh.info.y;
