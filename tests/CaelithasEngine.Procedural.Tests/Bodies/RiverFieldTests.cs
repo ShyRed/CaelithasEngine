@@ -187,12 +187,13 @@ public sealed class RiverFieldTests
             return (height, water);
         }
 
-        public (RiverPoint River, double Half) OnARiver(Random random)
+        // Dry valleys count only where they are asked for.
+        public (RiverPoint River, double Half) OnARiver(Random random, bool orDry = false)
         {
             while (true)
             {
                 var node = random.Next(_ends.Rivers.Nodes);
-                if (_ends.Rivers.DownOf(node) >= 0)
+                if (_ends.Rivers.DownOf(node) >= 0 && (orDry || _ends.HasWater(node)))
                 {
                     var reach = _ends.Reach(node);
                     var point = reach.At(random.NextDouble() * reach.End);
@@ -203,7 +204,7 @@ public sealed class RiverFieldTests
 
         public double3 BesideARiver(Random random, double most)
         {
-            var (river, half) = OnARiver(random);
+            var (river, half) = OnARiver(random, orDry: true);
             return Beside(river.Direction, random, (half + (most * random.NextDouble() * random.NextDouble())) / Radius);
         }
     }

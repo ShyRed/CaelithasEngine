@@ -377,13 +377,13 @@ public sealed class RiverNetworkTests
         }
     }
 
-    // The body's waters, and its rivers from some width up.
+    // The body's waters, and its rivers from some width up, without dry valleys.
     private static (HeldWaters Waters, Func<double, BodyWaters> Body) Lay(BodyRecipe recipe, BodyMap? rested = null)
     {
         var map = rested ?? SharedBodies.Bake(recipe);
         var shape = new MapShape(recipe, map);
         var wear = CoarseWear.Of(recipe, map, shape)!;
         Assert.True(wear.Lay(int.MaxValue));
-        return (wear.Waters, least => new BodyWaters(recipe with { SmallestRiver = least }, BodyGrid.Whole(BakeRegions.Fineness * map.Grid.Size), shape, wear.Waters, RiverField.ShareOf(recipe, map)));
+        return (wear.Waters, least => new BodyWaters(recipe with { SmallestRiver = least, SmallestValley = least }, BodyGrid.Whole(BakeRegions.Fineness * map.Grid.Size), shape, wear.Waters, RiverField.ShareOf(recipe, map)));
     }
 }
