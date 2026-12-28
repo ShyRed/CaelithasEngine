@@ -29,6 +29,21 @@ internal static class ValleyLimits
         [56.2, 56.2, 56.2, 56.2, 47.3, 30.6, 20.7, 13.5, 7.66, 3.36, 1.3, 0.42, 0.115, 0.0326, 0.00716],
     ];
 
+    // The same where cells are four times as wide as Earth's and rivers as far apart, up to some 20 m between points; finer grids lie no
+    // farther off than on Earth. In between and beyond it goes by how wide they are.
+    private static readonly double[][] UsualOfWide =
+    [
+        [0.522, 0.522, 0.522, 0.522, 0.522, 0.386, 0.169, 0.0776, 0.0388],
+        [5.91, 5.91, 5.91, 5.91, 3.83, 2.09, 0.917, 0.403, 0.131],
+        [20.7, 20.7, 20.7, 19, 11.8, 6.17, 2.83, 1.09, 0.386],
+        [58.7, 58.7, 58.7, 38.1, 22.6, 11.8, 5.66, 2.48, 0.771],
+        [112, 112, 112, 64, 32, 19.9, 9.11, 4, 1.68],
+        [395, 395, 318, 173, 79.5, 36.4, 17.4, 7.34, 2.59],
+        [395, 395, 318, 173, 79.5, 36.4, 17.4, 7.34, 2.59],
+    ];
+
+    private const double Wide = 4;
+
     // The farthest found anywhere.
     private static readonly double[][] Most =
     [
@@ -45,12 +60,25 @@ internal static class ValleyLimits
     /// late costs less than finer ground everywhere.</summary>
     /// <param name="spacing">How far apart its points lie, in metres of a body of Earth's cells.</param>
     /// <param name="hills">How high the hills are, in the same.</param>
-    public static double UsuallyOff(double spacing, double hills) => Margin * Of(Usual, spacing, hills);
+    /// <param name="width">How wide the body's cells are, in Earth's.</param>
+    public static double UsuallyOff(double spacing, double hills, double width)
+    {
+        var off = Of(Usual, spacing, hills);
+
+        // Earth's own are a hair wider than 1, by rounding.
+        if (width > 1.01 && ColumnOf(spacing) < UsualOfWide[0].Length)
+        {
+            off = Math.Max(off, Of(UsualOfWide, spacing, hills) * width / Wide);
+        }
+
+        return Margin * off;
+    }
 
     /// <summary>How far it lies off them at most: what bounds hold by.</summary>
     /// <param name="spacing">As for <see cref="UsuallyOff"/>.</param>
     /// <param name="hills">As for <see cref="UsuallyOff"/>.</param>
-    public static double MostOff(double spacing, double hills) => Margin * Of(Most, spacing, hills);
+    /// <param name="width">As for <see cref="UsuallyOff"/>.</param>
+    public static double MostOff(double spacing, double hills, double width) => Margin * Of(Most, spacing, hills) * Math.Max(1, width / Wide);
 
     /// <summary>Which column a spacing is looked up in, the coarser one of two.</summary>
     public static int ColumnOf(double spacing)

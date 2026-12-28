@@ -114,6 +114,11 @@ internal static class RiverGround
         {
             for (var i = -Ring; i < SurfaceChunk.Samples + Ring; i++)
             {
+                if (IsCorner(i, j))
+                {
+                    continue;
+                }
+
                 var direction = RockyGround.Direction(node, i, j);
                 var height = ground.Height(direction, isSparse, out var water);
                 room.Put(chunk, i, j, direction, radius, height, water);
@@ -137,6 +142,11 @@ internal static class RiverGround
         {
             for (var i = -Ring; i < SurfaceChunk.Samples + Ring; i++)
             {
+                if (IsCorner(i, j))
+                {
+                    continue;
+                }
+
                 var direction = RockyGround.Direction(node, i, j);
                 var (height, was) = coarse.Heights(direction, now.Change(direction), before.Change(direction), isSparse, out var water);
                 room.Before[Index(i, j)] = direction * (radius + was);
@@ -215,6 +225,9 @@ internal static class RiverGround
 
     // Once for each thread: 330 KB.
     private static Room Take() => _room = new Room();
+
+    // No normal reads the outer ring's four corners. Beside a cube edge those of a Node as large as a region lie past what the region holds.
+    private static bool IsCorner(int i, int j) => i is -Ring or (SurfaceChunk.Samples + Ring - 1) && j is -Ring or (SurfaceChunk.Samples + Ring - 1);
 
     private static int Index(int i, int j) => ((j + Ring) * Side) + i + Ring;
 

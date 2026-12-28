@@ -66,7 +66,7 @@ public sealed class BodyRegionsTests : IDisposable
             ISurface Exact(NodeId node) => ground.TryGround(node, out var surface) ? surface : throw new InvalidOperationException($"{node} isn't there");
         }
 
-        Assert.All(hashes, hash => Assert.Equal("3c3629ff43e42dd5f541c4ea46969dd7", hash));
+        Assert.All(hashes, hash => Assert.Equal("e8835c1eefae6eee567f22a02949fbf2", hash));
     }
 
     // Solves that differ, as erosion's will: a Surface Chunk on one side of a region's edge has its neighbour's points,
@@ -126,34 +126,45 @@ public sealed class BodyRegionsTests : IDisposable
     // What drawing and collision rely on, for Nodes of a region down to the finest: samples in the Node's bounds, drawn
     // triangles within the level's error, which is the same for every region. Also where stages change heights as much, and
     // as differently from cell to cell and region to region, as they said they might. Where they change nothing, exact ground
-    // is coarse ground to the bit, so it asks for the same Nodes and its hills stay where they are. With hills of water too.
+    // is coarse ground to the bit, so it asks for the same Nodes and its hills stay where they are. With hills of water too, there also as the
+    // engine's own stages leave the ground.
     [Theory]
-    [InlineData(6_371_000, false, 0)]
-    [InlineData(6_371_000, true, 0)]
-    [InlineData(200_000, true, 0)]
-    [InlineData(BodyRecipe.MinRadius, false, 0)]
-    [InlineData(BodyRecipe.MinRadius, true, 0)]
-    [InlineData(6_371_000, true, 1)]
-    [InlineData(200_000, true, 1)]
-    [InlineData(BodyRecipe.MinRadius, true, 0.5)]
-    public void Ground_OfAnyRegion_LiesInItsBounds_AndItsTrianglesWithinTheLevelsError(double radius, bool changes, double valleys)
+    [InlineData(6_371_000, Stages.None, 0.0)]
+    [InlineData(6_371_000, Stages.AtTheirLimit, 0.0)]
+    [InlineData(200_000, Stages.AtTheirLimit, 0.0)]
+    [InlineData(BodyRecipe.MinRadius, Stages.None, 0.0)]
+    [InlineData(BodyRecipe.MinRadius, Stages.AtTheirLimit, 0.0)]
+    [InlineData(6_371_000, Stages.AtTheirLimit, 1.0)]
+    [InlineData(200_000, Stages.AtTheirLimit, 1.0)]
+    [InlineData(BodyRecipe.MinRadius, Stages.AtTheirLimit, 0.5)]
+    [InlineData(6_371_000, Stages.OfTheEngine, 1.0)]
+    [InlineData(1_000_000, Stages.OfTheEngine, 1.0, Traits = ["Category", "Slow"])]
+    [InlineData(6_371_000, Stages.OfTheEngine, null, 256, Traits = ["Category", "Slow"])]
+    [InlineData(12_742_000, Stages.OfTheEngine, null, 256, Traits = ["Category", "Slow"])]
+    public void Ground_OfAnyRegion_LiesInItsBounds_AndItsTrianglesWithinTheLevelsError(double radius, Stages stages, double? valleys, int size = Coarse)
     {
+        var (changes, isReal) = (stages != Stages.None, stages == Stages.OfTheEngine);
         var recipe = Earth with { Radius = radius, Valleys = valleys };
-        var map = Map(recipe);
+        var map = SharedBodies.Bake(recipe, size);
         var most = (float)(radius * 3e-5);
         var rough = new FakeStage { Moves = new(2 * most, most), Adds = (region, cell) => ((((region * 7) + (cell * 13)) % 5) - 2) * most / 2 };
-        using var launch = new Launch(stages: changes ? [new RegionHeightStage(), rough] : [new RegionHeightStage()]);
+        using var launch = new Launch(stages: isReal ? null : changes ? [new RegionHeightStage(), rough] : [new RegionHeightStage()]);
         var ground = launch.Regions.Of(recipe, map, 1);
-        launch.UntilExact(ground, ground.Cut.NodeOf(0), ground.Cut.NodeOf(13));
+
+        // The engine's stages only do much on land. The other lies at a cube's corner, where a Node as large as its region reaches farthest past it.
+        var height = map.Layer<float>("height");
+        var regions = !isReal ? [0, 13] : Enumerable.Range(0, map.Grid.Count).Where(cell => height[cell] > 100)
+            .GroupBy(cell => ground.Cut.RegionOf(CubeSphere.NodeAt(map.Grid.Direction(cell), 12))).OrderByDescending(land => land.Count()).Take(1).Select(land => land.Key).Append(7).ToArray();
+        launch.UntilExact(ground, [.. regions.Select(ground.Cut.NodeOf)]);
         var coarse = new CoarseSurface(recipe, map);
         var random = new Random(5);
         var (chunk, plain) = (new SurfaceChunk(), new SurfaceChunk());
         var (closest, over) = (0.0, 0);
         for (var n = 0; n < 100; n++)
         {
-            var node = ground.Cut.NodeOf(n % 2 == 0 ? 0 : 13);
+            var node = ground.Cut.NodeOf(regions[n % 2]);
             var towards = random.Next(4);
-            for (var depth = random.Next(0, 22); depth > 0; depth--)
+            for (var depth = n < 2 ? 0 : random.Next(0, 22); depth > 0; depth--)
             {
                 node = node.Child(n % 3 == 0 ? towards : random.Next(4));
             }
@@ -178,13 +189,13 @@ public sealed class BodyRegionsTests : IDisposable
                 var off = double3.Distance(drawn, direction * (radius + surface.Sample(direction).Height));
                 closest = Math.Max(closest, off / surface.LevelError(node.Level));
                 over += off <= surface.LevelError(node.Level) ? 0 : 1;
-                Assert.True(valleys > 0 || over == 0, $"{node}: {off:G4} m off, over {surface.LevelError(node.Level):G4} m");
+                Assert.True(valleys != 0 || over == 0, $"{node}: {off:G4} m off, over {surface.LevelError(node.Level):G4} m");
             }
         }
 
-        // What rivers make is searched for, not reckoned: about one of 10,000 points may lie farther off (ValleyLimits), and more here, where
-        // every cell changes by as much as a stage may, which none does on a real body. Bounds hold for all.
-        Assert.True(over <= 40, $"{over} of 20,000 points lie farther off than their level's error, the farthest at {closest:P0} of it.");
+        // The Bounds hold for every sample, the error for all but a few: what rivers make is searched for, not reckoned, and all but about one
+        // of 10,000 points keep to it (ValleyLimits).
+        Assert.True(over <= 5, $"{over} of 20,000 points lie farther off than their level's error, the farthest at {closest:P0} of it.");
         TestContext.Current.TestOutputHelper?.WriteLine($"A drawn point came to {closest:P0} of the error, {over} went over it");
     }
 
@@ -503,6 +514,19 @@ public sealed class BodyRegionsTests : IDisposable
             context.PausePoint();
             Thread.Yield();
         }
+    }
+
+    /// <summary>What a test's regions are made by.</summary>
+    public enum Stages
+    {
+        /// <summary>Nothing but coarse ground.</summary>
+        None,
+
+        /// <summary>A made-up stage that changes every cell by as much as it may.</summary>
+        AtTheirLimit,
+
+        /// <summary>Those a game has.</summary>
+        OfTheEngine,
     }
 
     internal sealed class Launch : IDisposable

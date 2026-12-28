@@ -60,7 +60,7 @@ internal sealed class MapGround : IHeightField
         var errors = new double[_smoothErrors.Length];
         for (var level = 0; level < errors.Length; level++)
         {
-            errors[level] = Rounding + _smoothErrors[level] + (Rivers!.Size * ValleyLimits.UsuallyOff(Rivers.SpacingOf(level), Rivers.HillsOf(strongest)));
+            errors[level] = Rounding + _smoothErrors[level] + (Rivers!.Size * ValleyLimits.UsuallyOff(Rivers.SpacingOf(level), Rivers.HillsOf(strongest), Rivers.Width));
         }
 
         return errors;
@@ -121,7 +121,7 @@ internal sealed class MapGround : IHeightField
 
             // Two quads a side, not 64: the grid of five levels up.
             var level = node.Level - 5;
-            var off = _smoothErrors[level] + (rivers.Size * ValleyLimits.MostOff(rivers.SpacingOf(level), hills)) + 0.05;
+            var off = _smoothErrors[level] + (rivers.Size * ValleyLimits.MostOff(rivers.SpacingOf(level), hills, rivers.Width)) + 0.05;
             return RockyGround.Padded(lowest - off, highest + off);
         }
 

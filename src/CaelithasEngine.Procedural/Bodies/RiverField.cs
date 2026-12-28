@@ -61,6 +61,7 @@ internal sealed class RiverField
         Share = share;
         var own = seed.Derive("valleys");
         _size = SizeOf(radius, fineSize);
+        Width = radius * Math.PI / 2 / fineSize / EarthsCell;
         (_radius, _key) = (radius / _size, (uint)own.At(0).Value);
         if (waters is { Rivers.Nodes: > 0 })
         {
@@ -116,6 +117,9 @@ internal sealed class RiverField
     /// <summary>How much of the slopes its grid is too coarse for a level's normals take from noise (<see cref="Terrain.MapGround.Grain"/>): none up to
     /// 620 m between samples, where valleys begin to show, half at 1.2 km, nearly all from 5 km on. Seen from orbit land would be smooth without it.</summary>
     public double GrainOf(int level) => Math.Max(0, 1 - (620 * _size / SpacingOf(level)));
+
+    /// <summary>How wide the body's cells are, in Earth's. Its rivers lie as much farther apart.</summary>
+    public double Width { get; }
 
     /// <summary>Metres of the body for one of a body of Earth's cells.</summary>
     public double Size => _size;
