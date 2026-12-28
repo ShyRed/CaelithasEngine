@@ -36,9 +36,13 @@ public sealed class TemporalAaTests : IDisposable
         !message.Contains("\"rw_luma_history\"", StringComparison.Ordinal) && !message.Contains("duplicate_message_limit", StringComparison.Ordinal));
 
     private string Validation(Func<string, bool> kept) => string.Join('\n', _log.Entries
-        .Where(e => e.Level == LogLevel.Error || (e.Level == LogLevel.Warning && e.Message.StartsWith("Vulkan validation:", StringComparison.Ordinal)))
+        .Where(e => e.Level == LogLevel.Error || (e.Level == LogLevel.Warning && e.Message.StartsWith("Vulkan validation:", StringComparison.Ordinal) && !IsLeftOutDriver(e.Message)))
         .Select(e => e.Message)
         .Where(kept));
+
+    // The loader's remark on a driver we left out ourselves to run on the other GPU (docs/design/gpu-tests.md): it isn't about our calls.
+    private static bool IsLeftOutDriver(string message) =>
+        message.Contains("ignored because not selected by env var", StringComparison.Ordinal) && message.Contains("'VK_LOADER_DRIVERS_SELECT'", StringComparison.Ordinal);
 
     public void Dispose() => _log.Dispose();
 
