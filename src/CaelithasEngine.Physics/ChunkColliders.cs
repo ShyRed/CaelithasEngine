@@ -8,7 +8,15 @@ namespace CaelithasEngine.Physics;
 /// <summary>Says what stands on each Surface Chunk of collision ground, such as the trees and rocks of a Scatter or a game's own
 /// rule. Give it to <see cref="GroundColliderOptions.Sources"/>.</summary>
 /// <remarks>
-/// A chunk comes with everything on it or not at all, so nobody can already stand where a trunk appears. What is on it goes with it.
+/// <para>
+/// A chunk comes with everything on it or not at all, so nobody can already stand on it where a trunk appears. What is on it goes with
+/// it. A trunk or a low limb at its border reaches into the chunk beside it, though: who stands right there when it comes is pushed
+/// aside, over some steps.
+/// </para>
+/// <para>
+/// Keep each <see cref="PhysicsDescription"/> and hand out the same object again: its shape is made once for each object, not for
+/// each thing that stands somewhere. A new one each time costs a new shape each time.
+/// </para>
 /// </remarks>
 /// <example>
 /// <code>
@@ -46,11 +54,15 @@ public interface IGroundColliderSource
 
 /// <summary>Collects what stands on one Surface Chunk (<see cref="IGroundColliderSource"/>) and makes one body of each set of layers of
 /// it, however many things there are.</summary>
-/// <remarks>Owned by one worker at a time. It keeps the shape of each description it has met, so the same tree is made once.</remarks>
+/// <remarks>Owned by one worker at a time. It keeps the shapes of the descriptions it has met, so the same tree is made once, and
+/// starts anew between two chunks when they are more than a landscape has.</remarks>
 public sealed class ChunkColliders
 {
     /// <summary>The most different sets of layers on one chunk.</summary>
     public const int MostLayerSets = 8;
+
+    // A forest has some dozens of variants. Past this they are another body's by now, or a source makes new ones each time.
+    private const int MostShapes = 512;
 
     private readonly Dictionary<PhysicsDescription, Shape?> _shapes = [];
     private readonly List<Placed> _placed = [];
@@ -116,6 +128,11 @@ public sealed class ChunkColliders
         if (count == 0)
         {
             _layerSets.Clear();
+            if (_shapes.Count > MostShapes)
+            {
+                // Nothing placed needs them any more, and what is built holds on to its own.
+                LetShapesGo();
+            }
         }
     }
 
@@ -152,13 +169,18 @@ public sealed class ChunkColliders
 
     internal void Dispose()
     {
+        _placed.Clear();
+        LetShapesGo();
+    }
+
+    private void LetShapesGo()
+    {
         foreach (var shape in _shapes.Values)
         {
             shape?.Dispose();
         }
 
         _shapes.Clear();
-        _placed.Clear();
     }
 
     private static void AddTo(StaticCompoundShapeSettings parts, in Placed thing, double3 centre)

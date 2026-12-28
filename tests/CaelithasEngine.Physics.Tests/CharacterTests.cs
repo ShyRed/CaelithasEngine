@@ -301,6 +301,44 @@ public sealed class CharacterTests : IDisposable
         Assert.True(scene.HasRoom(At(posts.Place)));
     }
 
+    // A post of the next chunk reaches over the border to where somebody stands. When that chunk comes they are moved aside in small
+    // steps, stand there, and can go.
+    [Fact]
+    public void ThingAtTheBorder_MovesWhoStandsThereAside()
+    {
+        const double Radius = 6_371_000;
+        const double Apart = 0.7;
+        var node = CubeSphere.NodeAt(double3.Normalize(new double3(0.3, 1, 0.2)), CubeSphere.ContactLevel(Radius));
+        var edge = CubeSphere.LatticeDirection(node, 64, 32, 64);
+        var ahead = double3.Normalize(edge - CubeSphere.LatticeDirection(node, 63, 32, 64));
+        var post = new Posts(double3.Normalize((edge * Radius) + (ahead * 0.1)) * Radius, 1, Layers.Solid) { State = GroundState.Exact };
+        var late = new LateGround(new TestGround(Radius, _ => 0)) { Made = node };
+        var start = At(double3.Normalize((edge * Radius) - (ahead * 0.1)) * Radius);
+        using var scene = new PhysicsScene(start, Gravity.OnSurface(Radius, 9.81));
+        var ground = scene.AddGround(late, _pool, new GroundColliderOptions { Sources = [post] });
+        var walker = scene.AddCharacter(start);
+        Eventually.Until(() => scene.Advance(TimeSpan.Zero) == 0 && ground.Count == 1, "the ground below the Character");
+        Run(scene, 0.5);
+        Assert.Equal(Footing.Ground, walker.Footing);
+
+        late.State = GroundState.Exact;
+        Await(scene, ground);
+        var (before, longest) = (walker.Position.Offset, 0.0);
+        for (var i = 0; i < 60; i++)
+        {
+            scene.Step();
+            longest = Math.Max(longest, double3.Distance(walker.Position.Offset, before));
+            before = walker.Position.Offset;
+        }
+
+        Assert.InRange(longest, 0.01, 0.15);
+        Assert.InRange(double3.Distance(before, post.Place), Apart - 0.02, Apart + 0.1);
+        Assert.Equal((Footing.Ground, 0.0), (walker.Footing, Math.Round(walker.Velocity.Length(), 1)));
+        walker.Input = new CharacterInput { Move = -ahead };
+        Run(scene, 2);
+        Assert.True(double3.Distance(walker.Position.Offset, post.Place) > 2.5);
+    }
+
     // Too many bodies: what doesn't fit is said once and given up, so the scene doesn't try for ever.
     [Fact]
     public void GroundThatDoesNotFit_CountsAsFailed()

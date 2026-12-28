@@ -45,10 +45,10 @@ No Feature makes a scene, and `UseGameDefaults()` has none, so a game without bo
 
 `GroundColliderOptions.Sources` takes any number of `IGroundColliderSource`s, each a rule that says what stands on a Surface Chunk: a Scatter's trees and rocks, a village, mines. The chunk brings them along.
 
-- **Whole or not at all.** One worker job makes the ground's mesh and everything on it. While a source still lacks something, such as a tree's colliders, the chunk isn't there and a Character is held or stops at its edge. So nobody can stand where a trunk appears.
+- **Whole or not at all.** One worker job makes the ground's mesh and everything on it. While a source still lacks something, such as a tree's colliders, the chunk isn't there and a Character is held or stops at its edge. So nobody can stand on it where a trunk appears.
 - **A source that fails is left out,** and said once: walking through a tree beats being held for ever.
 - **One body for each set of layers,** at most eight a chunk, however many things stand on it. The scene's thread adds only those, for one chunk a step, and lets go of one chunk a step.
-- **Who is put into something,** by a start, a teleport or a tree a game adds, is pushed out over some steps. `PhysicsScene.HasRoom` asks first.
+- **Who is inside something after all** is pushed out, by a fifth of what is left in each step. That happens at a chunk's border, where a trunk of the chunk that comes reaches over, and after a start, a teleport or a tree that a game adds. `PhysicsScene.HasRoom` asks first.
 - **Colliders need no mesh (PC3).** `TreeColliderGenerator`, `BushColliderGenerator` and `RockColliderGenerator` make only them, the same to the bit as the whole tree's or rock's, with that Generator's Version and a key of their own. A new look makes no new ones.
 
 ## Tests
