@@ -10,8 +10,10 @@ public sealed class GaitDriverTests
     private const double Frame = 1.0 / 60;
 
     // Straight on, in a bend, turning on the spot and stopping, over hills of up to some 20 degrees and at uneven Frame times: a
-    // foot that is down is where it was to the bit, and the leg drawn reaches it. So nothing slides, however long the leg.
+    // foot that is down is where it was to the bit, and the leg drawn reaches it. So nothing slides, however long the leg. One leg
+    // hops along, as a game's own body may have.
     [Theory]
+    [InlineData(1, 6_371_000)]
     [InlineData(2, 6_371_000)]
     [InlineData(4, 6_371_000)]
     [InlineData(6, 6_371_000)]
@@ -21,9 +23,15 @@ public sealed class GaitDriverTests
         var ground = new HillySurface(radius, height: 0.6, length: 22);
         for (var seed = 0UL; seed < 12; seed++)
         {
-            var walker = Walker(legs, seed);
-            var driver = new GaitDriver(walker.Skeleton, walker.Gait);
-            var walk = new Walk(radius, walker.Gait.Speed);
+            var walker = Walker(Math.Max(2, legs), seed);
+            var (skeleton, gait) = (walker.Skeleton, walker.Gait);
+            if (legs == 1)
+            {
+                (skeleton, gait) = (new Skeleton(skeleton.Bones, [skeleton.Legs[0]], skeleton.Head), gait with { Phases = [0] });
+            }
+
+            var driver = new GaitDriver(skeleton, gait);
+            var walk = new Walk(radius, gait.Speed);
             var last = new FootContact[legs];
             var landings = new int[legs];
             for (var frame = 0; frame < 1_800; frame++)
@@ -40,8 +48,8 @@ public sealed class GaitDriverTests
                     }
 
                     var where = $"{legs} legs, Seed {seed}, Frame {frame}, leg {i}";
-                    var leg = walker.Skeleton.Legs[i];
-                    var sole = driver.Pose.Place(leg.Foot, leg.Sole - walker.Skeleton.Bones[leg.Foot].Position, Quaternion.Identity).Position;
+                    var leg = skeleton.Legs[i];
+                    var sole = driver.Pose.Place(leg.Foot, leg.Sole - skeleton.Bones[leg.Foot].Position, Quaternion.Identity).Position;
                     Assert.True((sole - foot.Position).Length() < 0.002, $"{where}: drawn {(sole - foot.Position).Length() * 1000:F1} mm from where it stands");
                     Assert.True(frame == 0 || !last[i].IsDown || last[i].Position == foot.Position, $"{where}: moved while down");
                 }
@@ -157,6 +165,14 @@ public sealed class GaitDriverTests
                 Assert.True(gap < 0.05f, $"{name}, Frame {frame}: stone {stone} hangs {gap * 100:F1} cm off");
             }
         }
+    }
+
+    [Fact]
+    public void A_body_without_legs_is_refused()
+    {
+        var walker = Walker(2, 1);
+
+        Assert.Throws<ArgumentException>("skeleton", () => new GaitDriver(new Skeleton(walker.Skeleton.Bones, []), walker.Gait with { Phases = [] }));
     }
 
     [Fact]

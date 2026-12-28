@@ -55,7 +55,7 @@ public sealed class WalkerSystem : ITickSystem
     private readonly double2[] _starts;
     private WalkerGround? _ground;
     private double _age;
-    private bool _wasPlaying;
+    private int _morning;
 
     /// <summary>Creates the walkers in <paramref name="world"/>.</summary>
     public WalkerSystem(World world, WalkerRules rules)
@@ -87,9 +87,11 @@ public sealed class WalkerSystem : ITickSystem
         var ground = _ground ??= LookAround();
         var told = _rules.Player.Read(long.MaxValue).To;
         var player = told.IsEmpty ? default : told[0];
-        var isNew = player.IsPlaying && !_wasPlaying;
-        _wasPlaying = player.IsPlaying;
-        var goes = player is { IsPlaying: true, IsHeld: false };
+
+        // By its number, not by a menu seen in between: the player may be back before the next Tick.
+        var isNew = player.Morning != 0 && player.Morning != _morning;
+        _morning = isNew ? player.Morning : _morning;
+        var goes = player is { Morning: not 0, IsHeld: false };
         var seconds = 1.0 / tick.Game.Authority.TicksPerSecond;
         _age = isNew ? 0 : goes ? _age + seconds : _age;
 
@@ -116,12 +118,12 @@ public sealed class WalkerSystem : ITickSystem
             }
         }
 
-        _rules.Walkers.Write(tick.Timestamp, _rows);
+        _rules.Walkers.Write(tick.Timestamp, _rows, _morning);
     }
 
     private WalkerGround LookAround()
     {
-        var ground = new WalkerGround(_rules.World.Ground, ForestRecipe.Sample, _rules.World.Point, Reach, _rules.Wall.AsSpan());
+        var ground = new WalkerGround(_rules.World.Ground, ForestRecipe.Sample, _rules.World.Point, Reach, _rules.Wall.AsSpan(), _rules.Obstacles.AsSpan());
         for (var i = 0; i < _starts.Length; i++)
         {
             _starts[i] = PickStart(ground, i);

@@ -9,15 +9,17 @@ public sealed class WalkerTests
 {
     private const double TickSeconds = 1.0 / 30;
 
-    // Ten minutes of ten walkers, with nobody near: each stays clear of trees, rocks, the wall, steep ground, the rim and the others by
+    // Ten minutes of ten walkers, with nobody near: each stays clear of trees, rocks, the wall, the model, steep ground, the rim and the others by
     // its own width, comes round, never turns or changes speed with a jerk, and does it all again the same.
     [Fact]
     [Trait("Category", "Slow")]
     public void Walkers_roam_clear_of_everything_smoothly_and_the_same_every_time()
     {
         var world = DawnWorld.Generate(DawnRecipe.Sample);
-        var ground = new WalkerGround(world.Ground, ForestRecipe.Sample, world.Point, WalkerSystem.Reach, new WalkerRules(world, 1, hasWall: true).Wall.AsSpan());
+        var around = new WalkerRules(world, 1, hasWall: true);
+        var ground = new WalkerGround(world.Ground, ForestRecipe.Sample, world.Point, WalkerSystem.Reach, around.Wall.AsSpan(), around.Obstacles.AsSpan());
 
+        Assert.Equal(0, ground.Clearance(ground.PlaceAt(world.ModelDirection)));
         Assert.Equal(Roam(), Roam());
 
         string Roam()
@@ -59,7 +61,8 @@ public sealed class WalkerTests
         }
     }
 
-    // The player comes up to a walker: it stops, turns to them and looks, then goes on though they stay. No Tick allocates.
+    // The player comes up to a walker: it stops, turns to them and looks, then goes on though they stay. No Tick allocates. And
+    // with the next morning it begins anew.
     [Fact]
     public void A_walker_stops_and_looks_at_the_player_who_comes_near_and_then_goes_on()
     {
@@ -68,6 +71,8 @@ public sealed class WalkerTests
         using var host = TestHost.Start();
         host.Authority.Add(new WalkerSystem(host.Authority.World, rules));
         Tell(rules, default);
+        host.Authority.RunTicks(1);
+        var start = Now().Walker;
         while (Now().Walker.Speed < 0.5)
         {
             host.Authority.RunTicks(1);
@@ -100,6 +105,14 @@ public sealed class WalkerTests
         host.Authority.RunTicks(20 * 30);
         Assert.True((Now().Walker.Direction - seen.Walker.Direction).Length() * world.Ground.Radius > 2, "it stands there for good");
 
+        // The main menu and Play again, all before the next Tick: it stands where it began, and of the last morning nothing is
+        // seen any more, however far back one looks.
+        Tell(rules, default, morning: 2);
+        host.Authority.RunTicks(2);
+        var again = rules.Walkers.Read(0);
+        Assert.Equal(2, again.Epoch);
+        Assert.Equal(start, again.From[0].Walker);
+
         WalkerState Now() => rules.Walkers.Read(long.MaxValue).To is [var row] ? row : default;
     }
 
@@ -112,5 +125,5 @@ public sealed class WalkerTests
     public void Only_a_game_started_without_a_flag_has_walkers_unasked(string commandLine, int walkers) =>
         Assert.Equal(walkers, WalkerFeature.Count(commandLine.Split(' ', StringSplitOptions.RemoveEmptyEntries)));
 
-    private static void Tell(WalkerRules rules, double3 player) => rules.Player.Write(0, [new PlayerState(player, IsPlaying: true, IsHeld: false)]);
+    private static void Tell(WalkerRules rules, double3 player, int morning = 1) => rules.Player.Write(0, [new PlayerState(player, morning, IsHeld: false)]);
 }

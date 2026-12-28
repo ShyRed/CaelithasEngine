@@ -19,7 +19,7 @@ How creatures are made and walk, and how an entity gets from the Authority's Tic
 ## What a game can change
 
 - **By the Recipe:** Seed, 2, 4 or 6 legs, the hips' height, gravity, the pace for its size, and how round, rough and broken its round and its flat stones are (`StoneLook`), within limits at which a test holds the joints closed.
-- **By its own code:** a `StoneWalker` of its own arrangement of rocks on bones. The stones' Material, moss and tint, how many there are and where they go, all of it the sample's. `Skeleton`, `Gait` and `GaitDriver` know nothing of stones: a body of a game's own, up to 64 bones and 8 legs of two bones each, walks and stands by them, and `Pose.Place` puts any mesh on a bone.
+- **By its own code:** a `StoneWalker` of its own arrangement of rocks on bones. The stones' Material, moss and tint, how many there are and where they go, all of it the sample's. `Skeleton`, `Gait` and `GaitDriver` know nothing of stones: a body of a game's own, up to 64 bones and 1 to 8 legs of two bones each, walks and stands by them, and `Pose.Place` puts any mesh on a bone.
 - **Not yet:** a Stone Walker's proportions, the number and size of its stones, its head, other numbers of legs. They are fixed in `StoneWalkerGenerator`. Its private `Plan` (bones, parts between two joints, legs, swinging arms) is what a body plan as data grows from, with the deer (B5), which shows what the two share: parts that are no stones, and legs of three bones, which `GaitDriver` has to learn too.
 
 ## The walk
@@ -31,13 +31,13 @@ How creatures are made and walk, and how an entity gets from the Authority's Tic
 - **The body** rides at the feet's mean height, tilted as the ground under them is. It dips a little when a foot lands and leans over the feet that stand, a little before they do. Legs reach their feet over a whole stance on the flat. On a slope the body sinks for one that won't, a third of a second ahead and softly, because a body that drops and springs back at each step looks light; the foot never leaves its place.
 - **Two legs** say nothing of the slope ahead, so the body leans into it instead of tilting with it.
 
-The ground is the Surface's own (`ISurface.Sample`), exact ground only, once a Frame for each foot in the air. Ground that changes, by a step of a Bake or by digging, is another Surface: the feet that are down then go straight onto it at once. At home it can't happen.
+The ground is the Surface's own (`ISurface.Sample`), exact ground only, once a Frame for each foot in the air. Ground that changes, by a step of a Bake or by digging, is another Surface: the feet that are down then go straight onto it at once. At home it can't happen: the sample's walkers stand on the home's first ground, so `--ground swing`, which raises and sinks it, isn't supported with them.
 
 ## Where they go
 
 In the sample `WalkerSystem` moves them in the Tick, with exact arithmetic ([ADR 0029](../adr/0029-exact-determinism-covers-gameplay-output.md)):
 
-- **The ground** is looked at once, in the first Tick: `WalkerGround` keeps for every square metre within 60 m how far it is from trees, rocks, the field wall, steep ground and water, from the authoritative Scatter at full density. After that a look is four array reads.
+- **The ground** is looked at once, in the first Tick: `WalkerGround` keeps for every square metre within 60 m how far it is from trees, rocks, the field wall, the model before the start, steep ground and water, from the authoritative Scatter at full density. After that a look is four array reads.
 - **No path search:** each Tick a walker takes the open way nearest to its goal, out of 17. With none it turns on the spot. Too little open ground to stop in slows it down, worked out along the bend it walks, so it never turns or stops with a jerk.
 - **The player** is looked at once from 12 m, for ten seconds; then it walks on, and its head follows them.
 
@@ -50,6 +50,7 @@ Until M5's Transport exists ([ADR 0004](../adr/0004-single-player-is-an-in-proce
 - **What travels** is what [networking.md](networking.md#interpolation-and-extrapolation) would send: an id and movement state, never bones or a gait's phase.
 - **`Snapshots<T>`** holds the last eight sets of rows with the time their Tick fell due. One thread writes, one reads, neither waits.
 - **The picture shows the world two Ticks ago** (67 ms), blended between the two sets around that moment. Two are enough for a Tick that starts late on Windows' 15.6 ms timer. When nothing newer has come, the newest holds.
+- **State that begins anew** is written with another epoch, as the walkers' is with each Play. Nothing is blended over that, and the client draws nothing until the rows are its own morning's; else they would fly from where the last one ended to where this one begins.
 - **Creatures keep their own time** in their rows. It stands still while the game is paused, so feet stop with the body.
 - **The client tells the Authority of the player** through the same type, one row each Frame.
-- **A recording** steps the clock, and each Frame waits for its Ticks ([app-host.md](app-host.md#the-authority-and-tick-systems)), so a clip is the same each time.
+- **A recording** steps the clock, and each Frame waits for its Ticks ([app-host.md](app-host.md#the-authority-and-tick-systems)), so a clip is the same each time from its first stepped Frame on. What came before runs by the wall clock: where the walkers are when the recording starts differs from run to run.

@@ -91,7 +91,10 @@ internal sealed class WalkerDraw : IFrameSystem, IDisposable
     private readonly Drawn[] _walkers;
     private DawnScene? _scene;
     private bool _asked;
+    private readonly int _meshesToMake;
     private int _meshes;
+    private int _morning;
+    private bool _wasPlaying;
 
     public WalkerDraw(GameContext game, WalkerRules rules)
     {
@@ -104,13 +107,20 @@ internal sealed class WalkerDraw : IFrameSystem, IDisposable
         _requests = _scheduler.Add(new StoneGenerator(), new Sink<RockRecipe, MeshBundle>((key, stone) => _made[key] = stone));
         _materialRequests = _scheduler.Add(new MaterialTextureGenerator(), new Sink<MaterialRecipe, MaterialTextures>((_, maps) => _maps = maps), MaterialTextures.Codec);
         _walkers = [.. rules.Bodies.Select(body => new Drawn(body, _requests.Generator))];
+        _meshesToMake = _walkers.Sum(static walker => walker.Meshes.Length);
     }
 
     // Whether they are drawn: a measurement's segment compares the walk without (Walkers=false). They go on unseen.
     public bool IsShown { get; set; } = true;
 
+    // How many walkers are drawn.
+    public int CountShown => IsShown ? _walkers.Length : 0;
+
     // Whether every stone has its mesh.
-    public bool IsMade => _meshes == _walkers.Sum(static walker => walker.Meshes.Length);
+    public bool IsMade => _meshes == _meshesToMake;
+
+    // A walker's stones as the renderer has them; null is one that isn't drawn.
+    public ReadOnlySpan<MeshInstance?> StonesOf(int walker) => _walkers[walker].Stones;
 
     [HotPath]
     public void Frame(in FrameContext frame)
@@ -118,6 +128,8 @@ internal sealed class WalkerDraw : IFrameSystem, IDisposable
         _scene ??= _game.Services.TryGet<DawnScene>(out var found) ? found : null;
         var scene = _scene!;
         var isPlaying = scene is { IsActive: true, IsOnBody: false };
+        _morning += isPlaying && !_wasPlaying ? 1 : 0;
+        _wasPlaying = isPlaying;
         Tell(scene, isPlaying, frame.Timestamp);
         if (!isPlaying || !scene.IsAtHome)
         {
@@ -132,7 +144,13 @@ internal sealed class WalkerDraw : IFrameSystem, IDisposable
             return;
         }
 
+        // Until the Authority has begun this morning its rows are the last one's: the walkers stand where that ended.
         var seen = _rules.Walkers.Read(frame.Timestamp - _delay);
+        if (seen.Epoch != _morning)
+        {
+            return;
+        }
+
         foreach (ref readonly var to in seen.To)
         {
             var from = to;
@@ -164,7 +182,7 @@ internal sealed class WalkerDraw : IFrameSystem, IDisposable
             feet = direction * (_rules.World.Ground.Radius + _rules.World.Ground.Sample(direction).Height);
         }
 
-        _player[0] = new PlayerState(feet, isPlaying, !scene.IsAtHome || scene.IsHeld || _game.Ui.Current is not null);
+        _player[0] = new PlayerState(feet, isPlaying ? _morning : 0,!scene.IsAtHome || scene.IsHeld || _game.Ui.Current is not null);
         _rules.Player.Write(timestamp, _player);
     }
 

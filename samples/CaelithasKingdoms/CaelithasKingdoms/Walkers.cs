@@ -47,9 +47,15 @@ public readonly record struct WalkerState(Walker Walker, double Age, double3 Loo
 
 /// <summary>What the Authority is told of the player each Frame.</summary>
 /// <param name="Place">The player's feet, from the home body's centre, in the body-fixed frame.</param>
-/// <param name="IsPlaying">Whether the morning is on. The walkers begin anew with each.</param>
+/// <param name="Morning">Which morning is on, counted from 1, or 0 in the main menu. The walkers begin anew with each, and tell of
+/// it by their snapshots' epoch.</param>
 /// <param name="IsHeld">Whether time stands still for them: paused, on another world, or a run that settles.</param>
-public readonly record struct PlayerState(double3 Place, bool IsPlaying, bool IsHeld);
+public readonly record struct PlayerState(double3 Place, int Morning, bool IsHeld);
+
+/// <summary>Something that stands on the ground and is gone round.</summary>
+/// <param name="Direction">Where it stands: a unit direction from the body's centre.</param>
+/// <param name="Radius">How far it reaches around that, in metres.</param>
+public readonly record struct Obstacle(double3 Direction, double Radius);
 
 /// <summary>The walkers' rules, shared by all who host them: who they are and where they begin.</summary>
 public sealed class WalkerRules
@@ -66,6 +72,7 @@ public sealed class WalkerRules
         ArgumentOutOfRangeException.ThrowIfGreaterThan(count, Most);
         World = world;
         Wall = hasWall ? HomeWall.Sample.On(world.Ground, world.Point * (1 / world.Point.Length())).Strips : [];
+        Obstacles = [new Obstacle(world.ModelDirection, 0.6)];
         var seed = Seed.From(61);
         var context = new GenContext(new GenScratch(0));
         Recipes = [.. Enumerable.Range(0, count).Select(i => StoneWalkerRecipe.From((i % 3) switch { 0 => 4, 1 => 2, _ => 6 }, seed.At((ulong)i)))];
@@ -79,6 +86,9 @@ public sealed class WalkerRules
 
     /// <summary>The ground under the field wall, which they go round; empty without one.</summary>
     public ImmutableArray<GrassStrip> Wall { get; }
+
+    /// <summary>What else they go round: the model before the start, 1.2 m tall and less than that wide.</summary>
+    public ImmutableArray<Obstacle> Obstacles { get; }
 
     /// <summary>One Recipe a walker.</summary>
     public ImmutableArray<StoneWalkerRecipe> Recipes { get; }

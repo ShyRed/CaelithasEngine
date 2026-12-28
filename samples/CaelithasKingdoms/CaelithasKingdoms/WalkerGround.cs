@@ -8,7 +8,7 @@ using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasKingdoms;
 
-/// <summary>Where a creature may go around a place on the home body: how far every metre of it is from trees, rocks, a wall, steep ground and the rim.</summary>
+/// <summary>Where a creature may go around a place on the home body: how far every metre of it is from trees, rocks, a wall, other obstacles, steep ground and the rim.</summary>
 /// <remarks>
 /// Made once from the body's exact ground and the forest's authoritative Scatter, at its full density: a Graphics Quality with
 /// fewer trees draws some of them. Places are metres east and north of the middle. After that a look costs four array reads.
@@ -33,7 +33,7 @@ public sealed class WalkerGround
     private readonly double _radius;
 
     /// <summary>Looks at the ground within <paramref name="reach"/> metres of a direction.</summary>
-    public WalkerGround(ISurface ground, ForestRecipe forest, double3 direction, double reach, ReadOnlySpan<GrassStrip> wall = default, double maxSlopeDegrees = 25)
+    public WalkerGround(ISurface ground, ForestRecipe forest, double3 direction, double reach, ReadOnlySpan<GrassStrip> wall = default, ReadOnlySpan<Obstacle> obstacles = default, double maxSlopeDegrees = 25)
     {
         ArgumentNullException.ThrowIfNull(ground);
         ArgumentNullException.ThrowIfNull(forest);
@@ -51,6 +51,11 @@ public sealed class WalkerGround
             // Strips are about a metre long, so a disc at each end covers one.
             Keep(PlaceAt(Unit(strip.From)), WallRadius);
             Keep(PlaceAt(Unit(strip.To)), WallRadius);
+        }
+
+        foreach (ref readonly var obstacle in obstacles)
+        {
+            Keep(PlaceAt(obstacle.Direction), obstacle.Radius);
         }
     }
 

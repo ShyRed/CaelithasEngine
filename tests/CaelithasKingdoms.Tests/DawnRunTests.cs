@@ -236,7 +236,8 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
     }
 
     // Three stone walkers beside the field wall: an Authority on its own thread moves them while Frames draw them, without a
-    // validation error, and a Frame with all their stones in it allocates nothing. Its screenshot is kept for a person.
+    // validation error, and a Frame with all their stones in it allocates nothing. Its screenshot is kept for a person. Then the
+    // main menu and a second morning: they begin it anew, and don't fly there from where the first one ended.
     [Fact]
     public void Stone_walkers_roam_the_meadow_and_a_Frame_with_them_allocates_nothing()
     {
@@ -250,10 +251,14 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
             "--walkers", "3", "--wall",
             "--expect-focus", "Play", "--press", "Key/Enter",
             "--stop", "meadow", "--face", "265", "--settle", "--wait", "20", "--screenshot", walkers,
+            "--press", "Key/Escape", "--expect-focus", "Resume", "--press", "Key/Up",
+            "--expect-focus", "Main menu", "--press", "Key/Enter", "--expect-focus", "Play", "--press", "Key/Enter",
+            "--stop", "meadow", "--settle", "--wait", "10",
             "--quit",
             "--validation", "--timeout", "600",
         ];
         var time = new FakeTimeProvider();
+        var watch = new WalkerWatch();
         using var app = KingdomsGame.Build(args, builder =>
         {
             builder.Time = time;
@@ -266,14 +271,23 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
                 CacheDirectory = cache.Directory,
             });
             builder.Use(new FixedStep(time));
+            builder.Use(watch);
         });
 
         var exitCode = (ExitCode)KingdomsGame.Run(app);
 
         Assert.Equal(ExitCode.Passed, exitCode);
         Keep(walkers, "stone-walkers");
+        Assert.Equal(2, watch.Mornings);
+        Assert.InRange(watch.Furthest, 2, 40);
+        Assert.InRange(watch.LongestStep, 0.001, 0.2);
         Assert.True(app.Context.Authority.TicksRun > 100, $"The Authority ran {app.Context.Authority.TicksRun} Ticks.");
         Assert.True(app.Context.Services.TryGet<WalkerDraw>(out var draw) && draw.IsMade, "A walker's stone has no mesh yet.");
+        for (var i = 0; i < draw.CountShown; i++)
+        {
+            Assert.DoesNotContain(null, draw.StonesOf(i).ToArray());
+        }
+
         app.Context.Client.RunFrame();
         Allocations.AssertNone(app.Context.Client.RunFrame, runs: 50);
         Assert.Equal(0, app.Context.Rendering.Gpu.ValidationErrorCount);
@@ -553,6 +567,40 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
         var target = Path.Combine(Artifacts(), "screenshots", "kingdoms", name + ".png");
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
         File.Copy(path, target, overwrite: true);
+    }
+
+    // Follows the first walker's first stone in the renderer: in how many mornings it was there, how far it got from where it was
+    // first seen in one, and its longest way from one Frame to the next, in metres.
+    private sealed class WalkerWatch : Feature, IFrameSystem
+    {
+        private double3? _first;
+        private double3? _last;
+
+        public int Mornings { get; private set; }
+
+        public double Furthest { get; private set; }
+
+        public double LongestStep { get; private set; }
+
+        public override string UseCall => "Use(new WalkerWatch())";
+
+        public override ProcessRoles Roles => ProcessRoles.Client;
+
+        public void Frame(in FrameContext frame)
+        {
+            var place = frame.Game.Services.TryGet<WalkerDraw>(out var draw) ? draw.StonesOf(0)[0]?.Position.Offset : null;
+            if (place is { } at)
+            {
+                Mornings += _last is null ? 1 : 0;
+                _first = _last is null ? at : _first;
+                Furthest = Math.Max(Furthest, (at - _first!.Value).Length());
+                LongestStep = Math.Max(LongestStep, (at - (_last ?? at)).Length());
+            }
+
+            _last = place;
+        }
+
+        protected override void Start(GameContext game) => game.Client.Add(this);
     }
 
     // Moves the fake clock one step at the end of every Frame, after the morning and the renderer have used it, except

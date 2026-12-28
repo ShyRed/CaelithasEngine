@@ -26,6 +26,11 @@ namespace CaelithasKingdoms.Game;
 // time. The settings return to the player's at the end, or before KingdomsGame.Run saves them when the run ended
 // first (MeasuredSettings), so the settings file keeps the player's.
 //
+// Stone walkers (--walkers) don't return to the mark: they stand while a run settles and go on from there, so each run has
+// them, and the trees whose shadows they redraw, elsewhere in view. Runs with walkers therefore differ by more than the
+// GPU's noise: compare several rounds. Walkers=false only takes their stones out of the picture; the Authority still
+// moves them, so its Ticks are in both.
+//
 // Switching allocates (records, the forest placed again when its fields change, a Ground Camera), on the Frame that
 // begins a run's settle; settling and measuring Frames allocate nothing.
 internal sealed class SegmentedMeasure : IScriptedStep
@@ -196,7 +201,7 @@ internal sealed class SegmentedMeasure : IScriptedStep
         renderer.Timings.MeasureViewParts = true;
 
         _scene.PressesGrass = run.Segment.Feet;
-        ShowWalkers(run.Segment.Walkers);
+        run.Walkers = ShowWalkers(run.Segment.Walkers);
         _scene.Pace = run.Segment.Pace;
         _scene.ReturnTo(_mark);
         _scene.IsWalkHeld = true;
@@ -206,12 +211,16 @@ internal sealed class SegmentedMeasure : IScriptedStep
         _exposure.Reset();
     }
 
-    private void ShowWalkers(bool isShown)
+    // Draws them or doesn't, and tells how many it draws then: none in a game without any.
+    private int ShowWalkers(bool isShown)
     {
-        if (_game.Services.TryGet<WalkerDraw>(out var walkers))
+        if (!_game.Services.TryGet<WalkerDraw>(out var walkers))
         {
-            walkers.IsShown = isShown;
+            return 0;
         }
+
+        walkers.IsShown = isShown;
+        return walkers.CountShown;
     }
 
     private StepStatus Settle()
@@ -501,6 +510,9 @@ internal sealed class SegmentRun(MeasureSegment segment, int round, MeasureLengt
 
     public string? Path => path;
 
+    // How many stone walkers it draws.
+    public int Walkers { get; set; }
+
     public void Settled(double seconds, int frames, bool exposureStill) => (_settleSeconds, _settleFrames, _exposureStill) = (seconds, frames, exposureStill);
 
     public void Measured(MeasureStep recorder) => (_seconds, _frames, _p50, _p95) = (recorder.Seconds, recorder.Frames, recorder.GpuP50, recorder.GpuP95);
@@ -550,7 +562,7 @@ internal sealed class SegmentRun(MeasureSegment segment, int round, MeasureLengt
 
         json.WriteEndObject();
         json.WriteBoolean("feet"u8, segment.Feet);
-        json.WriteBoolean("walkers"u8, segment.Walkers);
+        json.WriteNumber("walkers"u8, Walkers);
         if (segment.Pace is { } pace)
         {
             json.WriteNumber("paceMetresPerSecond"u8, pace);

@@ -418,6 +418,7 @@ internal sealed class MeasureStep : IScriptedStep
         json.WriteString("upscaler"u8, !settings.TemporalAa ? "none" : string.IsNullOrEmpty(settings.Upscaler) ? "taa" : settings.Upscaler);
         json.WriteNumber("launchSeconds"u8, SegmentedMeasure.LaunchSeconds());
         _scene.RunSettings.Write(json);
+        json.WriteNumber("walkers"u8, _game.Services.TryGet<WalkerDraw>(out var walkers) ? walkers.CountShown : 0);
         _run?.Write(json);
         _sensors?.Write(json, renderer.Gpu.Info.Name, _sensorsFrom, GpuSensors.Now);
         json.WriteNumber("seconds"u8, elapsed);

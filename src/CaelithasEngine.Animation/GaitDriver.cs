@@ -89,11 +89,16 @@ public sealed class GaitDriver
     private Spring _lookPitch;
 
     /// <summary>A creature that stands at rest once it is first advanced.</summary>
-    /// <exception cref="ArgumentException">The gait's phases don't match the skeleton's legs, or its duty factor, stride or speed is out of range.</exception>
+    /// <exception cref="ArgumentException">The skeleton has no legs, the gait's phases don't match them, or its duty factor, stride or speed is out of range.</exception>
     public GaitDriver(Skeleton skeleton, Gait gait)
     {
         ArgumentNullException.ThrowIfNull(skeleton);
         ArgumentNullException.ThrowIfNull(gait);
+        if (skeleton.Legs.IsEmpty)
+        {
+            throw new ArgumentException("A gait needs legs, and this skeleton has none: place what doesn't walk by where it is, without a driver.",nameof(skeleton));
+        }
+
         if (gait.Phases.IsDefault || gait.Phases.Length != skeleton.Legs.Length)
         {
             throw new ArgumentException($"The gait needs one phase for each of the skeleton's {skeleton.Legs.Length} legs.", nameof(gait));
@@ -130,8 +135,9 @@ public sealed class GaitDriver
             _spreadAlong += (leg.Sole.Z - _middleAlong) * (leg.Sole.Z - _middleAlong);
         }
 
-        // Feet all in a row across, as on two legs, say nothing of the slope ahead.
-        _isUpright = _spreadAlong < 0.1 * _spreadAcross;
+        // Feet all in a row across, as on two legs, say nothing of the slope ahead, and a single one, with no spread at all, of no
+        // slope.
+        _isUpright = _spreadAlong <= 0.1 * _spreadAcross;
         if (skeleton.Head > 0 && skeleton.Bones[skeleton.Head].Parent is > 0 and var neck && !Bears(neck))
         {
             _neck = neck;

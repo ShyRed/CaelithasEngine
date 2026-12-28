@@ -22,6 +22,11 @@ namespace CaelithasEngine.Core.Hosting;
 /// process, late timers included (<c>docs/design/networking.md</c>, "Interpolation and extrapolation"). When nothing newer has
 /// come the newest holds: nothing is guessed ahead.
 /// </para>
+/// <para>
+/// State that begins anew, as a level does that is played again, is written with another epoch. Nothing is blended between two
+/// epochs, and of the earlier one nothing is seen any more: what stood in one place and starts in another would fly there.
+/// Until the new one's first write the reader still gets the earlier, and can tell by <see cref="SnapshotPair{T}.Epoch"/>.
+/// </para>
 /// </remarks>
 /// <example>
 /// <code>
@@ -75,9 +80,10 @@ public sealed class Snapshots<T>
     /// <summary>Writes the state at a time. On the writer's thread only.</summary>
     /// <param name="timestamp">When it is so, on the game's clock (<see cref="GameContext.Time"/>): not before the last one's.</param>
     /// <param name="rows">All of the state's rows.</param>
+    /// <param name="epoch">Which beginning of the state they belong to: another number than the last write's begins it anew.</param>
     /// <exception cref="ArgumentException">There are more rows than <see cref="Capacity"/>.</exception>
     [HotPath]
-    public void Write(long timestamp, ReadOnlySpan<T> rows)
+    public void Write(long timestamp, ReadOnlySpan<T> rows, int epoch = 0)
     {
         if (rows.Length > Capacity)
         {
@@ -88,7 +94,7 @@ public sealed class Snapshots<T>
 
         // Odd while its rows change, so a reader that copies them meanwhile sees it and starts again.
         Interlocked.Increment(ref slot.Version);
-        (slot.Timestamp, slot.Count) = (timestamp, rows.Length);
+        (slot.Timestamp, slot.Count, slot.Epoch) = (timestamp, rows.Length, epoch);
         rows.CopyTo(slot.Rows);
         Interlocked.Increment(ref slot.Version);
         Volatile.Write(ref _written, _written + 1);
@@ -98,7 +104,7 @@ public sealed class Snapshots<T>
     /// <remarks>Its rows are the reader's own copies, good until the next read. Rows may come and go between the two: match them by
     /// their ids.</remarks>
     /// <param name="timestamp">The time to see, on the game's clock.</param>
-    /// <returns>The two, equal before the first and after the last; empty while nothing was written.</returns>
+    /// <returns>The two, both of the newest epoch; equal before its first and after its last; empty while nothing was written.</returns>
     [HotPath]
     public SnapshotPair<T> Read(long timestamp)
     {
@@ -113,27 +119,29 @@ public sealed class Snapshots<T>
             // The oldest of the eight may be written over at any moment, so it isn't looked at.
             var oldest = Math.Max(0, newest - Kept + 2);
             var at = newest;
-            while (at > oldest && Volatile.Read(ref _slots[at % Kept].Timestamp) > timestamp)
+            var epoch = Volatile.Read(ref _slots[newest % Kept].Epoch);
+            while (at > oldest && Volatile.Read(ref _slots[at % Kept].Timestamp) > timestamp && Volatile.Read(ref _slots[(at - 1) % Kept].Epoch) == epoch)
             {
                 at--;
             }
 
             var next = Math.Min(at + 1, newest);
-            if (!TryCopy(_slots[at % Kept], _from, out var from, out var fromCount) || !TryCopy(_slots[next % Kept], _to, out var to, out var toCount)
-                || Volatile.Read(ref _written) - at >= Kept)
+            if (!TryCopy(_slots[at % Kept], _from, out var from, out var fromCount, out var fromEpoch)
+                || !TryCopy(_slots[next % Kept], _to, out var to, out var toCount, out var toEpoch)
+                || fromEpoch != toEpoch || Volatile.Read(ref _written) - at >= Kept)
             {
                 continue;
             }
 
             var part = to > from ? Math.Clamp((timestamp - from) / (double)(to - from), 0, 1) : 1;
-            return new SnapshotPair<T>(_from.AsSpan(0, fromCount), _to.AsSpan(0, toCount), part);
+            return new SnapshotPair<T>(_from.AsSpan(0, fromCount), _to.AsSpan(0, toCount), part, toEpoch);
         }
     }
 
-    private static bool TryCopy(Slot slot, T[] rows, out long timestamp, out int count)
+    private static bool TryCopy(Slot slot, T[] rows, out long timestamp, out int count, out int epoch)
     {
         var version = Volatile.Read(ref slot.Version);
-        (timestamp, count) = (slot.Timestamp, slot.Count);
+        (timestamp, count, epoch) = (slot.Timestamp, slot.Count, slot.Epoch);
         slot.Rows.AsSpan(0, count).CopyTo(rows);
         Interlocked.MemoryBarrier();
         return (version & 1) == 0 && Volatile.Read(ref slot.Version) == version;
@@ -144,6 +152,7 @@ public sealed class Snapshots<T>
         public readonly T[] Rows = new T[capacity];
         public int Version;
         public int Count;
+        public int Epoch;
         public long Timestamp;
     }
 }
@@ -153,11 +162,12 @@ public sealed class Snapshots<T>
 public readonly ref struct SnapshotPair<T>
     where T : unmanaged
 {
-    internal SnapshotPair(ReadOnlySpan<T> from, ReadOnlySpan<T> to, double part)
+    internal SnapshotPair(ReadOnlySpan<T> from, ReadOnlySpan<T> to, double part, int epoch)
     {
         From = from;
         To = to;
         Part = part;
+        Epoch = epoch;
     }
 
     /// <summary>The state before.</summary>
@@ -168,4 +178,7 @@ public readonly ref struct SnapshotPair<T>
 
     /// <summary>How far the time is from <see cref="From"/> to <see cref="To"/>, 0 to 1.</summary>
     public double Part { get; }
+
+    /// <summary>The epoch both were written with (<see cref="Snapshots{T}.Write"/>); 0 while nothing was written.</summary>
+    public int Epoch { get; }
 }

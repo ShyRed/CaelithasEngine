@@ -36,8 +36,29 @@ public sealed class SnapshotsTests
         Assert.Equal(place, double.Lerp(seen.From[0].Place, seen.To[0].Place, seen.Part), 1e-12);
     }
 
+    // The state begins anew at 300, far from where it ended at 200: nothing is blended between the two, and the end isn't seen
+    // again, however far back the time is.
+    [Theory]
+    [InlineData(100, 50.0)]
+    [InlineData(250, 50.0)]
+    [InlineData(350, 51.0)]
+    public void State_that_begins_anew_is_not_blended_with_what_was(long time, double place)
+    {
+        var snapshots = new Snapshots<Row>(2);
+        snapshots.Write(100, [new Row(7, 1)], epoch: 1);
+        snapshots.Write(200, [new Row(7, 3)], epoch: 1);
+        Assert.Equal(1, snapshots.Read(time).Epoch);
+        snapshots.Write(300, [new Row(7, 50)], epoch: 2);
+        snapshots.Write(400, [new Row(7, 52)], epoch: 2);
+
+        var seen = snapshots.Read(time);
+
+        Assert.Equal(2, seen.Epoch);
+        Assert.Equal(place, double.Lerp(seen.From[0].Place, seen.To[0].Place, seen.Part), 1e-12);
+    }
+
     // A writer as fast as it can go, which laps the reader again and again: every set the reader gets is one that was written,
-    // whole, and none is older than it may be.
+    // whole, and none is older than it may be. The state begins anew every hundred writes, and no pair holds two beginnings.
     [Fact]
     public async Task A_reader_that_is_lapped_never_sees_half_a_snapshot()
     {
@@ -51,7 +72,7 @@ public sealed class SnapshotsTests
                 for (var n = 1L; n <= Writes; n++)
                 {
                     MemoryMarshal.Cast<LongRow, long>(rows).Fill(n);
-                    snapshots.Write(n, rows.AsSpan(0, 1 + (int)(n % Rows)));
+                    snapshots.Write(n, rows.AsSpan(0, 1 + (int)(n % Rows)), epoch: (int)(n / 100));
                 }
             },
             TestContext.Current.CancellationToken);
@@ -66,8 +87,9 @@ public sealed class SnapshotsTests
                 continue;
             }
 
-            Whole(seen.From);
+            var before = Whole(seen.From);
             var id = Whole(seen.To);
+            Assert.Equal((seen.Epoch, seen.Epoch), ((int)(before / 100), (int)(id / 100)));
             Assert.True(id >= last, $"{id} after {last}");
             last = id;
         }
