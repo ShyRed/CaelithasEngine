@@ -21,7 +21,7 @@ See: [physics.md](../design/physics.md), [jolt-rebasing.md](jolt-rebasing.md), [
 | | BRUTAL's Jolt (in use) | [JoltPhysicsSharp](https://github.com/amerkoleci/JoltPhysicsSharp) | [BepuPhysics v2][bepu] |
 | --- | --- | --- | --- |
 | Licence | Jolt is [MIT](https://github.com/jrouwe/JoltPhysics/blob/master/LICENSE) [V] | MIT [V] | Apache-2.0 [V] |
-| Upkeep | Follows the BRUTAL train; Jolt version not recorded in our docs | [2.30.0](https://www.nuget.org/packages/JoltPhysicsSharp), 2026-11-29; .NET 10 and 11 [V] | Stable [2.4.0 is from 2022-02](https://www.nuget.org/packages/BepuPhysics); 2.5.0-beta.33 from 2026-10-11 [V] |
+| Upkeep | Follows the BRUTAL train; 2026.10.4 names Jolt 5.6.0's commit in its API docs [V] | [2.30.0](https://www.nuget.org/packages/JoltPhysicsSharp), 2026-11-29; .NET 10 and 11 [V] | Stable [2.4.0 is from 2022-02](https://www.nuget.org/packages/BepuPhysics); 2.5.0-beta.33 from 2026-10-11 [V] |
 | NativeAOT | Proven, with the `Managed*` callback trap ([physics.md](../design/physics.md#gotchas-we-design-around)) | [`LibraryImport` and function pointers](https://github.com/amerkoleci/JoltPhysicsSharp/blob/main/src/JoltPhysicsSharp/JoltApi.cs) [V]; not tried [A] | Pure C#; its [Q&A names NativeAOT][bepu-qa] in passing [V] |
 | Double precision | No ([spike](../plans/m2-slices.md#1b-spike-jolt-rebasing)) | Yes, a `joltc_double` library [V] | None that we know of [M] |
 | Across machines | Not deterministic | Depends on the build [A] | [Not guaranteed][bepu-qa] [V] |
