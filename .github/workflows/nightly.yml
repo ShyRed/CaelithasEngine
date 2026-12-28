@@ -129,6 +129,14 @@ jobs:
           exe=artifacts/aot/shader-start/shader-start
           [ -f "$exe.exe" ] && exe="$exe.exe"
           for i in $(seq 20); do "$exe" || { echo "Start $i failed with exit code $?"; exit 1; }; done
+      # Jolt too is bound by other code there (docs/design/characters.md).
+      - name: Walk a Character in a NativeAOT process
+        shell: bash
+        run: |
+          dotnet publish .github/native-aot/physics-walk.cs -c Release -r ${{ matrix.rid }} -o artifacts/aot/physics-walk
+          exe=artifacts/aot/physics-walk/physics-walk
+          [ -f "$exe.exe" ] && exe="$exe.exe"
+          "$exe"
       # Every notice and licence text the game must ship sits beside it, and NativeAOT kept the embedded engine Assets,
       # which code names only by computed strings (ADR 0019, ADR 0022).
       - name: Check the published samples hold every notice and engine Asset

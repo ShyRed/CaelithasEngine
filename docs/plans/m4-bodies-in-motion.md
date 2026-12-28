@@ -63,7 +63,7 @@ The game hosts an Authority. Its Creatures reach the picture as a snapshot of mo
 
 ### B3. A body for the player
 
-One Jolt scene per Zone, a `MeshShape` for each Surface Chunk around a character from exact ground, and trunks, rocks and walls as static bodies. The character has a slope limit, steps, jump and slide, steps at 60 Hz on the client itself, and wades; in deep water it floats on top, as today. Tree and rock colliders exist before their meshes do (PC3). Mouse look, with settings for turning and field of view. The measuring walk keeps going through trees, or old and new numbers wouldn't compare. **Done when** the maintainer has walked with it at home, on another planet and around a small body. **Tests:** no stop or hop across Surface Chunks; a trunk stops; ground that isn't there yet drops nobody; Jolt's callbacks under NativeAOT.
+In four parts: the headless [scene, ground and Character](../design/characters.md) (built), colliders of trees and rocks with their chunk, mouse look, and the sample. One Jolt scene per Zone, a `MeshShape` for each Surface Chunk around a character from exact ground, and trunks, rocks and walls as static bodies. The character has a slope limit, steps, jump and slide, steps at 60 Hz on the client itself, and wades; in deep water it floats on top, as today. Tree and rock colliders exist before their meshes do (PC3). Mouse look, with settings for turning and field of view. The measuring walk keeps going through trees, or old and new numbers wouldn't compare. **Done when** the maintainer has walked with it at home, on another planet and around a small body. **Tests:** no stop or hop across Surface Chunks; a trunk stops; ground that isn't there yet drops nobody; Jolt's callbacks under NativeAOT.
 
 ## Spikes
 

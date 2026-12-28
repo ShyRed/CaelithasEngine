@@ -71,6 +71,10 @@ public sealed class LocalLight
         set => _sourceRadius = Checked(value, value > 0, "SourceRadius", "positive");
     }
 
+    /// <summary>Whether it may cast shadows: true by default. The settings say how many lights do (<see cref="RenderingSettings.LocalShadows"/>): the ones that light most.</summary>
+    /// <remarks>Turn it off for a light that only fills, so that it never takes a torch's place.</remarks>
+    public bool CastsShadows { get; set; } = true;
+
     /// <summary>The cone it shines in, or null (the default) for all around.</summary>
     /// <exception cref="ArgumentException">The direction has no length, or the angles are not 0 ≤ inner &lt; outer ≤ π/2.</exception>
     public LightCone? Cone
@@ -99,6 +103,12 @@ public sealed class LocalLight
     /// </code>
     /// </example>
     public static float3 ColorOf(double kelvin) => BlackbodyColour.Colour(BlackbodyColour.IndexOf(kelvin));
+
+    // LocalShadows: the cube it casts into, or -1; how much of its shadow shows; and since when it stands where.
+    internal int ShadowSlot = -1;
+    internal float ShadowShare;
+    internal double3 StoodAt = new(double.MaxValue, 0, 0);
+    internal double StoodFor;
 
     private static double Checked(double value, bool ok, string name, string range) => ok && double.IsFinite(value)
         ? value

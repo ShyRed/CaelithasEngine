@@ -182,7 +182,7 @@ internal sealed class WalkerDraw : IFrameSystem, IDisposable
             feet = direction * (_rules.World.Ground.Radius + _rules.World.Ground.Sample(direction).Height);
         }
 
-        _player[0] = new PlayerState(feet, isPlaying ? _morning : 0,!scene.IsAtHome || scene.IsHeld || _game.Ui.Current is not null);
+        _player[0] = new PlayerState(feet, isPlaying ? _morning : 0, !scene.IsAtHome || scene.IsHeld || _game.Ui.Current is not null);
         _rules.Player.Write(timestamp, _player);
     }
 

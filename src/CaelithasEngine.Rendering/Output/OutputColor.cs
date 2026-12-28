@@ -219,9 +219,33 @@ public static class OutputColor
     public static float MesopicWeight(float luminance) =>
         Math.Clamp((0.3334f * MathF.Log10(MathF.Max(luminance, 1e-30f))) + 0.767f, 0f, 1f);
 
+    /// <summary>What a local light lights, or what glows, with its colour held: past a start each stop counts a quarter, all channels alike.</summary>
+    /// <remarks><c>c · (1 + (L / start)²)^−0.375</c>: 0.4 stops off at the start, next to nothing two stops below (<see cref="PostEffects.HoldColorStops"/>).</remarks>
+    /// <param name="color">Linear Rec. 709, pre-exposed.</param>
+    /// <param name="start">The luminance it starts at, pre-exposed.</param>
+    public static float3 HoldColor(float3 color, float start)
+    {
+        var over = Luminance(color) / start;
+        return color * MathF.Pow(1f + (over * over), -0.375f);
+    }
+
+    /// <summary>How strongly the eye's rods answer a colour, against moonlight of the same luminance: 0 (not at all) to 1.</summary>
+    /// <remarks>
+    /// Scotopic over photopic luminance, <c>1.33 (1 + (Y + Z) / X) − 1.68</c> (Larson, Rushmeier and Piatko 1997, eq. 13),
+    /// over 1.85, moonlight's at 4,100 K. Rods hardly see red: a fire's light at 1,850 K gets 0.4.
+    /// </remarks>
+    /// <param name="scene">The colour: linear Rec. 709, at any scale.</param>
+    public static float RodResponse(float3 scene)
+    {
+        var x = (0.4124f * scene.X) + (0.3576f * scene.Y) + (0.1805f * scene.Z);
+        var yz = (0.2319f * scene.X) + (0.8344f * scene.Y) + (1.0227f * scene.Z);
+        return Math.Clamp(((1.33f * (1f + (yz / MathF.Max(x, 1e-12f)))) - 1.68f) / 1.85f, 0f, 1f);
+    }
+
     /// <summary>Night vision: as the eye's cones give way to its rods, colour fades into a blue tint of the same luminance.</summary>
     /// <remarks>
-    /// The rods' share is <c>strength · (1 − MesopicWeight(L))</c>, where L is the larger of the adapted luminance
+    /// The rods' share is <c>strength · a / (a + m)</c> with <c>m = MesopicWeight(L)</c> and <c>a = (1 − m) ·
+    /// RodResponse</c>, so moonlight loses its colour and firelight as dim keeps most of its own. L is the larger of the adapted luminance
     /// (Middle Grey over <paramref name="exposureScale"/>, which auto exposure's dark adaptation moves) and the pixel's
     /// own, so a lamp in a dark scene keeps its colour and a shadow at noon never turns blue. The pixel moves that far
     /// towards <see cref="NightTint"/> at its own luminance, so luminance is kept for every colour.
@@ -229,15 +253,35 @@ public static class OutputColor
     /// <param name="scene">The pixel: linear Rec. 709, pre-exposed.</param>
     /// <param name="exposureScale">The Frame's <see cref="Exposure.Scale"/>: Scene Target units per cd/m².</param>
     /// <param name="strength">The Shading Preset's night vision, 0 (none) to 1.</param>
-    public static float3 NightVision(float3 scene, float exposureScale, float strength)
+    /// <param name="lightVeil">What local lights scatter inside the eye, in cd/m²: a torch in the hand keeps the cones awake.</param>
+    /// <param name="warmLight"><see cref="PostEffects.WarmLightAtNight"/>: the power on the rods' answer.</param>
+    /// <param name="heldFrom">Where local light began to hold its colour (<see cref="HoldColor"/>), pre-exposed; 0 without a local light.</param>
+    public static float3 NightVision(float3 scene, float exposureScale, float strength, float lightVeil = 0f, float warmLight = 1f, float heldFrom = 0f)
     {
         var luminance = MathF.Max(Luminance(scene), 0f);
-        var adapted = MathF.Max(MiddleGrey, luminance) / MathF.Max(exposureScale, 1e-30f);
-        var rods = strength * (1f - MesopicWeight(adapted));
+        var adapted = MathF.Max(MathF.Max(MiddleGrey, luminance) / MathF.Max(exposureScale, 1e-30f), lightVeil);
+        var response = RodResponse(scene);
+        if (heldFrom > 0f)
+        {
+            // What a fire lights was drawn darker to hold its colour; the eye goes by about what it was.
+            var over = luminance / heldFrom;
+            adapted = MathF.Max(adapted, luminance * float.Lerp(MathF.Pow(1f + (over * over), 1.5f), 1f, response) / MathF.Max(exposureScale, 1e-30f));
+        }
+
+        var cones = MesopicWeight(adapted);
+        var own = luminance / MathF.Max(exposureScale, 1e-30f);
+        var seen = Math.Clamp(MathF.Log2(MathF.Max(own, 1e-30f) / ConesFrom) / MathF.Log2(ConesFull / ConesFrom), 0f, 1f);
+        var answer = (1f - cones) * MathF.Pow(response, float.Lerp(MathF.Min(warmLight, 1f), warmLight, seen));
+        var rods = strength * (answer / MathF.Max(answer + cones, 1e-6f));
         var tint = NightTint;
         var night = tint * (luminance / Luminance(tint));
         return scene + ((night - scene) * rods);
     }
+
+    // The luminance, in cd/m², from which warm light keeps more colour than the published fit gives it, and from which it
+    // does in full: the eye's cones see next to nothing under some 0.001.
+    private const float ConesFrom = 0.0005f;
+    private const float ConesFull = 0.003f;
 
     /// <summary>The colour scotopic vision fades towards, linear Rec. 709: chromaticity (0.3, 0.3), Durand and Dorsey 2000's scotopic white, at luminance 1.</summary>
     public static float3 NightTint => new(1.039f, 0.962f, 1.261f);

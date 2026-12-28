@@ -531,6 +531,9 @@ The size a window's Frames render at when it differs from the window's, set with
 **Recording**:
 Consecutive presented Frames of a window captured by the engine's own readback as a numbered PNG sequence (`--record`), with the game's clock moving a fixed step a Frame so the clip plays at real speed. _Avoid_: screen recording, capture video.
 
+**Fleeting Mask**:
+How much of each pixel is drawn by something that has no motion of its own for TAA to follow, such as sparks, rain or a tracer. TAA holds such a pixel's history loosely and starts it again once the thing has gone. _Avoid_: reactive mask (only what a plug-in upscaler is given).
+
 **Render Scale**:
 The share of the output's width and height the Views draw at while TAA is on, 50 to 100%; TAA upscales them to the output. _Avoid_: resolution scale, screen percentage.
 
@@ -764,6 +767,14 @@ _Avoid_: animation state, keyframe
 **Gait**:
 How a Creature's legs take turns: each leg's share of the stride, how long a foot stays down, how far a stride goes and how high a foot lifts. `GaitDriver` turns it and the way walked into a Pose.
 _Avoid_: walk cycle (it is no clip), locomotion
+
+**Physics Scene**:
+What holds the bodies of one Zone: collision ground, fixed things and Characters, near an origin of its own. A game makes one, or none.
+_Avoid_: physics world (a World is the ECS's), scene (alone: that is code that fills a World)
+
+**Character**:
+A body that walks in a Physics Scene: an upright capsule that stands, steps, jumps, slides, wades and floats, whoever or whatever steers it. In lower case it is any person or creature of the story.
+_Avoid_: character controller, capsule, pawn
 
 **Mount**:
 A Creature that a character can ride.
