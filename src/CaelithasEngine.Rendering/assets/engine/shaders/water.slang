@@ -78,9 +78,9 @@ struct RiverSide
 // spacing: how far apart samples lie, on the way to the coarser grid's twice as far, so both draw the same as one takes over.
 RiverSide besideRiver(uint line, float depth, float spacing, float above)
 {
-    float width = f16tof32(line >> 16);
+    float width = float(int(line) >> 16) * (1.0 / 8.0);
     RiverSide o;
-    o.across = f16tof32(line & 0xFFFFu);
+    o.across = float(int(line << 16) >> 16) * (1.0 / 16.0);
     o.share = width > 0.0 ? saturate((4.0 * spacing / width) - 1.0) : 0.0;
     o.half = 0.5 * width * (width > 0.0 ? o.share : 1.0);
     o.depth = (line & 0x10000u) != 0u ? lerp(depth, min(depth, -0.01), o.share) : depth;
