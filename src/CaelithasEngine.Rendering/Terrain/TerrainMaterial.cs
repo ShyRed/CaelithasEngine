@@ -133,6 +133,11 @@ public sealed record TerrainMaterial
     /// trees no longer draw; null, the default, for neither.</summary>
     public TerrainFarField? FarField { get; init; }
 
+    /// <summary>Whether its layers' textures are read through a lattice of hexagons, each from another place, so that no repeat shows
+    /// (<c>docs/design/texture-repeat.md</c>): for rock, soil and sand, not for textures with an order, such as paving. False by default;
+    /// without <see cref="RenderingSettings.HexTiling"/> it has no effect.</summary>
+    public bool HexTiled { get; init; }
+
     // Throws if the tile size or a layer is invalid.
     internal void Validate()
     {

@@ -1130,13 +1130,14 @@ public sealed unsafe partial class Renderer : IDisposable
     }
 
     // Gets ready for terrains that can change: their pipelines are made on a thread of its own, as they would hold a Frame up
-    // for seconds while the driver compiles. Those every terrain needs are made here, unless one was drawn before. Returns
+    // for seconds while the driver compiles, and with them those through hexagons if the settings have them. Those every terrain
+    // needs are made here, unless one was drawn before. Returns
     // whether all is done. Allocates nothing once it is.
     internal bool PrepareChangingTerrain()
     {
         var draw = GetTerrainDraw();
         draw.AddWater(_waterShaders, _pipelineCache.Handle);
-        return draw.PrepareSteps(_pipelineCache.Handle);
+        return draw.PrepareSteps(_pipelineCache.Handle, _settings.Value.HexTiling);
     }
 
     private TerrainDraw GetTerrainDraw() => _content.Terrain ??= new TerrainDraw(
@@ -1784,6 +1785,7 @@ public sealed unsafe partial class Renderer : IDisposable
             _content.DetailScale = MathF.Pow(2, -Math.Clamp(_settings.Value.DetailBias, -2, 3));
             _content.FarSwitchScale = MathF.Pow(2, Math.Clamp(_settings.Value.FarDetailBias, 0, 3));
             _content.PlainImpostors = _settings.Value.PlainImpostors;
+            _content.HexTiling = _settings.Value.HexTiling;
             _content.ParallaxSteps = Math.Clamp(_settings.Value.ParallaxSteps, 0, 32);
             _content.TerrainStep = _settings.Value.TerrainGrid == TerrainGrid.Half ? 2 : 1;
             _content.Shadows = _settings.Value.Shadows;

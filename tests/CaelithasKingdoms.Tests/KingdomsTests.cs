@@ -95,6 +95,7 @@ public sealed class KingdomsTests
         var settings = CaelithasKingdoms.Game.QualityLevel.Of(graphics).Apply(new RenderingSettings());
         var low = graphics.Quality == CaelithasKingdoms.Game.GraphicsQuality.Low;
         Assert.Equal((low ? TerrainGrid.Half : TerrainGrid.Full, low, low ? 1f : 0f), (settings.TerrainGrid, settings.PlainImpostors, settings.FarDetailBias));
+        Assert.Equal(!low && graphics.Quality != CaelithasKingdoms.Game.GraphicsQuality.Lavapipe, settings.HexTiling);
         Assert.Equal(
             (taa, scale, sharpness, shadows, grass, occlusion, clouds),
             (settings.TemporalAa, settings.RenderScale, settings.Sharpness, settings.Shadows, settings.Scatter, settings.AmbientOcclusion, settings.Clouds));

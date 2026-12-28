@@ -653,6 +653,12 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         SetExposure();
         if (!IsAtHome)
         {
+            // Another world's ground hides its textures' repeat by the Quality's own way.
+            if (_away is { } away && Terrain is { } ground)
+            {
+                ground.Material = MaterialOf(away, quality);
+            }
+
             return;
         }
 
@@ -670,6 +676,27 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
                 terrain.Material = material with { FarField = FarField(quality) };
             }
         }
+    }
+
+    // Another world's ground. Nothing grows there that would hide its textures' repeat, so they are read through hexagons where the Quality
+    // does, and patches vary all of it from where the home's begin. Without hexagons the patches begin near by, in place of what repeats:
+    // smaller ones, so that a hillside never lies in a single one, and nearest on ground of one colour, whose repeat shows most.
+    private TerrainMaterial MaterialOf(OtherWorld world, in QualityLevel quality)
+    {
+        var far = new TerrainFarField { Seed = ForestRecipe.Sample.Seed.Derive("far-field"), VariesBareGround = true };
+        if (world.Tint.Colour is { } colour)
+        {
+            // Around its own colour, a little warmer where it is bright, as dust is.
+            far = far with { Dry = colour * new float3(1.09f, 1.06f, 1.03f), Wet = colour * new float3(0.92f, 0.94f, 0.97f), Brightness = 0.22f };
+            far = quality.HexTiling ? far : far with { PatchesFrom = 14, PatchSize = 90 };
+        }
+        else if (!quality.HexTiling)
+        {
+            // Between dry and wet by less than half as much as the home's.
+            far = far with { PatchesFrom = 40, PatchSize = 70, Dry = new float3(0.1514f, 0.1785f, 0.0504f), Wet = new float3(0.1141f, 0.1794f, 0.0437f), Brightness = 0.2f };
+        }
+
+        return world.Tint.On(_groundMaterial!) with { FarField = far, HexTiled = true };
     }
 
     // How the exposure follows the light where the player is.
@@ -966,8 +993,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             _model = null;
         }
 
-        var (lux, material) = (_worlds!.SunAt(world.Body).Lux, world.Tint.On(_groundMaterial!));
-        _game.BodyDrawing.Look = body => BodyLook.Of(body) with { Terrain = _groundOptions!, Material = material, SunIlluminance = lux };
+        // Asked for when the body begins to be drawn, maybe after the Quality changed, so the material is worked out only then.
+        var lux = _worlds!.SunAt(world.Body).Lux;
+        _game.BodyDrawing.Look = body => BodyLook.Of(body) with { Terrain = _groundOptions!, Material = MaterialOf(world, QualityLevel.Of(DrawnGraphics)), SunIlluminance = lux };
         _game.BodyDrawing.IsOn = true;
         _walker = new GroundCamera(world.Coarse!, new UniversePosition(_body, default), landing.Direction, landing.Heading);
         ApplyGraphics();

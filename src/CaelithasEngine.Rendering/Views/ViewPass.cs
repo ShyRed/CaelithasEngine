@@ -90,6 +90,9 @@ internal sealed class ViewContent
     // RenderingSettings.PlainImpostors: the Views' Impostors show their nearest baked view alone.
     public bool PlainImpostors;
 
+    // RenderingSettings.HexTiling: ground that asks for it is read through hexagons.
+    public bool HexTiling;
+
     // RenderingSettings.TerrainGrid as the step between the rows and columns every terrain draws: 1 or 2.
     public int TerrainStep = 1;
 

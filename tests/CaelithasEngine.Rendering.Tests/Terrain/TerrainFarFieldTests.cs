@@ -33,18 +33,21 @@ public sealed class TerrainFarFieldTests
     }
 
     [Theory]
-    [InlineData(0, 0.2f, 300, 1_800, 0.5, 2_000)]
-    [InlineData(double.NaN, 0.2f, 300, 1_800, 0.5, 2_000)]
-    [InlineData(220, -0.1f, 300, 1_800, 0.5, 2_000)]
-    [InlineData(220, 0.2f, 1_800, 300, 0.5, 2_000)]
-    [InlineData(220, 0.2f, 300, 1_800, 32, 2_000)]
-    [InlineData(220, 0.2f, 300, 1_800, 0.5, 0)]
-    public void A_far_field_out_of_range_is_refused(double patch, float brightness, double low, double high, double slope, double reach)
+    [InlineData(0, 0.2f, 300, 1_800, 0.5, 2_000, 128)]
+    [InlineData(double.NaN, 0.2f, 300, 1_800, 0.5, 2_000, 128)]
+    [InlineData(220, -0.1f, 300, 1_800, 0.5, 2_000, 128)]
+    [InlineData(220, 0.2f, 1_800, 300, 0.5, 2_000, 128)]
+    [InlineData(220, 0.2f, 300, 1_800, 32, 2_000, 128)]
+    [InlineData(220, 0.2f, 300, 1_800, 0.5, 0, 128)]
+    [InlineData(220, 0.2f, 300, 1_800, 0.5, 2_000, -1)]
+    [InlineData(220, 0.2f, 300, 1_800, 0.5, 2_000, double.PositiveInfinity)]
+    public void A_far_field_out_of_range_is_refused(double patch, float brightness, double low, double high, double slope, double reach, double from)
     {
         var far = new TerrainFarField
         {
             PatchSize = patch,
             Brightness = brightness,
+            PatchesFrom = from,
             Forest = new TerrainForest { MinAltitude = low, MaxAltitude = high, MaxSlope = slope, Reach = reach },
         };
 

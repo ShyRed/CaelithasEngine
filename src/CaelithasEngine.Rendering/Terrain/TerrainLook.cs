@@ -15,9 +15,8 @@ internal readonly record struct TerrainLook
     // of m cells a cell repeats after m times as many; only a whole m keeps it continuous where the origin wraps.
     public const int Period = 1024;
 
-    // Where the patches fade in, in metres from the eye: from the Ground Cover map's edge.
-    private const float PatchesFrom = 128;
-    private const float PatchesFull = 280;
+    // Where the patches are full, in times where they begin (TerrainFarField.PatchesFrom): 280 m from 128.
+    private const double PatchesFull = 280.0 / 128;
 
     // farField's contrast: gradient noise rarely passes 0.5.
     private const float Contrast = 3.2f;
@@ -26,7 +25,7 @@ internal readonly record struct TerrainLook
 
     public float4 Tint { get; private init; }        // rgb: ln(dry / wet) / 2; w: ln(1 + brightness)
 
-    public float4 Patches { get; private init; }     // x: where they start, metres; y: where they are full; w: 1 with a far field
+    public float4 Patches { get; private init; }     // x: where they start, metres; y: where they are full; z: 1 where they vary bare ground too; w: 1 with a far field
 
     public float4 Forest { get; private init; }      // rgb: its crowns' colour; w: 1 with a forest
 
@@ -56,7 +55,7 @@ internal readonly record struct TerrainLook
         {
             Origin = new float4(OriginOf(eye, cellsPerMetre), (float)cellsPerMetre),
             Tint = new float4(TintOf(far), MathF.Log(1 + far.Brightness)),
-            Patches = new float4(PatchesFrom, PatchesFull, 0, 1),
+            Patches = new float4((float)far.PatchesFrom, (float)(far.PatchesFrom * PatchesFull), far.VariesBareGround ? 1 : 0, 1),
             Forest = forest is null ? default : new float4(forest.Colour, 1),
             ForestRange = forest is null ? default : new float4(Finite(forest.MinAltitude), Finite(forest.MaxAltitude), (float)Math.Cos(forest.MaxSlope), (float)forest.Reach),
             KindKey = KeyOf(far, 1),
