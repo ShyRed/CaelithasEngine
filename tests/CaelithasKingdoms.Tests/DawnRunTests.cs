@@ -250,7 +250,7 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
         [
             "--walkers", "3", "--wall",
             "--expect-focus", "Play", "--press", "Key/Enter",
-            "--stop", "meadow", "--face", "265", "--settle", "--wait", "20", "--screenshot", walkers,
+            "--stop", "meadow", "--face", "265", "--settle", "--wait", "60", "--screenshot", walkers,
             "--press", "Key/Escape", "--expect-focus", "Resume", "--press", "Key/Up",
             "--expect-focus", "Main menu", "--press", "Key/Enter", "--expect-focus", "Play", "--press", "Key/Enter",
             "--stop", "meadow", "--settle", "--wait", "10",
@@ -279,8 +279,12 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
         Assert.Equal(ExitCode.Passed, exitCode);
         Keep(walkers, "stone-walkers");
         Assert.Equal(2, watch.Mornings);
-        Assert.InRange(watch.Furthest, 2, 40);
-        Assert.InRange(watch.LongestStep, 0.001, 0.2);
+        TestContext.Current.TestOutputHelper?.WriteLine($"A walker got {watch.Furthest:F1} m far, and its longest step from Frame to Frame was {watch.LongestStep:F2} m.");
+        Assert.InRange(watch.Furthest, 2, 60);
+
+        // A Frame is a quarter of a second here, of which the Authority catches up with a sixth: at 1 m/s a body goes 0.2 m, and
+        // a leg on its way some twice that.
+        Assert.InRange(watch.LongestStep, 0.01, 1);
         Assert.True(app.Context.Authority.TicksRun > 100, $"The Authority ran {app.Context.Authority.TicksRun} Ticks.");
         Assert.True(app.Context.Services.TryGet<WalkerDraw>(out var draw) && draw.IsMade, "A walker's stone has no mesh yet.");
         for (var i = 0; i < draw.CountShown; i++)
@@ -569,12 +573,12 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
         File.Copy(path, target, overwrite: true);
     }
 
-    // Follows the first walker's first stone in the renderer: in how many mornings it was there, how far it got from where it was
-    // first seen in one, and its longest way from one Frame to the next, in metres.
+    // Follows the first stone of each walker in the renderer: in how many mornings the first walker's was there, how far any got from
+    // where it was first seen in one, and the longest way of any from one Frame to the next, in metres.
     private sealed class WalkerWatch : Feature, IFrameSystem
     {
-        private double3? _first;
-        private double3? _last;
+        private readonly double3?[] _first = new double3?[WalkerRules.Most];
+        private readonly double3?[] _last = new double3?[WalkerRules.Most];
 
         public int Mornings { get; private set; }
 
@@ -588,16 +592,24 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
 
         public void Frame(in FrameContext frame)
         {
-            var place = frame.Game.Services.TryGet<WalkerDraw>(out var draw) ? draw.StonesOf(0)[0]?.Position.Offset : null;
-            if (place is { } at)
+            if (!frame.Game.Services.TryGet<WalkerDraw>(out var draw))
             {
-                Mornings += _last is null ? 1 : 0;
-                _first = _last is null ? at : _first;
-                Furthest = Math.Max(Furthest, (at - _first!.Value).Length());
-                LongestStep = Math.Max(LongestStep, (at - (_last ?? at)).Length());
+                return;
             }
 
-            _last = place;
+            for (var i = 0; i < draw.CountShown; i++)
+            {
+                var place = draw.StonesOf(i)[0]?.Position.Offset;
+                if (place is { } at)
+                {
+                    Mornings += i == 0 && _last[i] is null ? 1 : 0;
+                    _first[i] = _last[i] is null ? at : _first[i];
+                    Furthest = Math.Max(Furthest, (at - _first[i]!.Value).Length());
+                    LongestStep = Math.Max(LongestStep, (at - (_last[i] ?? at)).Length());
+                }
+
+                _last[i] = place;
+            }
         }
 
         protected override void Start(GameContext game) => game.Client.Add(this);
