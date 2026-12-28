@@ -99,6 +99,19 @@ public sealed record BodyRow(string Page, string Label, SliderRange Range, Func<
         {
             Own = report => report.Landforms.OldRanges, Format = "{0:0.##} ×", Help = "Worn ranges inland. Earth has 1, 0 is none.",
         },
+        new(Features, "Islands off coasts", new(0, 10, 0.5f), r => r.Landforms.Archipelagos, (r, v) => r with { Landforms = r.Landforms with { Archipelagos = v } })
+        {
+            Own = report => report.Landforms.Archipelagos, Format = "{0:0.##} ×", Help = "Small ones by the hundred. 0 is none.",
+        },
+        new(Features, "Heights of islands", new(0.1f, 3, 0.1f), r => r.Landforms.Islands.Height == 1 ? null : r.Landforms.Islands.Height, (r, v) => WithIslands(r, r.Landforms.Islands with { Height = v ?? 1 }))
+        {
+            Own = _ => 1, Format = "{0:0.##} ×", Help = "0.1 is flat rocks, 3 is steep mountains.",
+        },
+        Times(Features, "Islands in clumps", 2, r => r.Landforms.Islands.Clumping, (r, v) => WithIslands(r, r.Landforms.Islands with { Clumping = v }), "0 is spread evenly."),
+        new(Features, "High among low", new(0, 1, 0.1f), r => r.Landforms.Islands.Unevenness == 0 ? null : r.Landforms.Islands.Unevenness, (r, v) => WithIslands(r, r.Landforms.Islands with { Unevenness = v ?? 0 }))
+        {
+            Own = _ => 0, Help = "1 is few high islands among flat ones.",
+        },
     ];
 
     private const double Freezing = 273.15;
@@ -120,6 +133,8 @@ public sealed record BodyRow(string Page, string Label, SliderRange Range, Func<
     // Times what the planet has by itself: open and 1 are the same.
     private static BodyRow Times(string page, string label, float most, Func<BodyRecipe, double> get, Func<BodyRecipe, double, BodyRecipe> set, string help) =>
         new(page, label, new(0, most, 0.1f), r => get(r) is var value && value == 1 ? null : value, (r, v) => set(r, v ?? 1)) { Own = _ => 1, Format = "{0:0.##} ×", Help = help };
+
+    private static BodyRecipe WithIslands(BodyRecipe recipe, IslandShape islands) => recipe with { Landforms = recipe.Landforms with { Islands = islands } };
 
     private static BodyRecipe WithPlates(BodyRecipe recipe, double? plates) => recipe with
     {

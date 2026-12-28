@@ -8,7 +8,7 @@ The player's way to other planets, and the run steps for looking at generated bo
 
 "Planets" on the pause Screen opens [`BodyScreen`](body-screen.md), and "Go home" is there while away.
 
-- **Examples (`Planets.Examples`):** Thousand Islands, One Continent, Giant Mountains, High Desert, Ice World, River Country, Fire Islands (volcano chains, steep volcanoes and old ranges). Each feature the engine gives a body is to stand on one of them, so a later slice adds its own here. An airless one waits for craters (W3c), as bare rock has nothing to show.
+- **Examples (`Planets.Examples`):** Thousand Islands (archipelagos), One Continent, Giant Mountains, High Desert, Ice World, River Country, Fire Islands (volcano chains, steep volcanoes and old ranges). Each feature the engine gives a body is to stand on one of them, so a later slice adds its own here. An airless one waits for craters (W3c), as bare rock has nothing to show.
 - **One orbit for all:** they and what the player makes go round where world 5 does, spread along it, with 858 W/m² and days of 25.1 hours. So no two are in one place, all are bright, and any can be asked for from any other.
 - **Going there** ends with the way down, 20 s, as a player has no other.
 - **Who waits for a planet and picks another** no longer waits for the first.

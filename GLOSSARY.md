@@ -102,6 +102,10 @@ _Avoid_: unloaded, evicted (a region or a cache entry is), asleep
 A square part of an Orbital Body whose Body Map is refined at once, where someone goes. It is made from the coarse map alone and mixed with its neighbours where they meet. It is not a Surface Chunk, which is far smaller.
 _Avoid_: tile, sector, zone (a Zone is a simulation volume)
 
+**Archipelago**:
+A stretch of shallow sea thick with small islands, a Landform: hill country whose floor lies under the sea. It is one layer of the Body Map, and the ground alone holds the islands.
+_Avoid_: Island group, island cluster
+
 **Landform**:
 A recognisable shape of the ground, such as a crater, volcano, canyon, dune field or glacial valley, made by a Stamp or by a Bake process. A game can pin one by name and position.
 _Avoid_: feature (that is a host Feature), POI

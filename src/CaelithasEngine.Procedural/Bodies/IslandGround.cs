@@ -1,0 +1,364 @@
+using Brutal.Numerics;
+using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Procedural.Noise;
+using CaelithasEngine.Universe.Surfaces;
+using static CaelithasEngine.Procedural.Bodies.SphereWays;
+
+namespace CaelithasEngine.Procedural.Bodies;
+
+/// <summary>The islands of a body's <see cref="Archipelagos"/> on its ground: hill country whose floor lies under the sea.</summary>
+/// <remarks>
+/// <para>
+/// In an archipelago the ground goes over from the map's smooth one to hills of a fractal, <c>tall · (shape(noise) − level)</c>. The level is
+/// the one that so much of the noise stands above as there is to be land, found by counting, and so neither heights nor clumps change the
+/// share of land: <see cref="IslandShape.Clumping"/> moves the level from place to place, <see cref="IslandShape.Unevenness"/> multiplies all,
+/// depths too. The shape makes tops steep and floors broad, or few islands would be seen from another.
+/// </para>
+/// <para>
+/// It ends where the map nears the sea's level, so the mainland, with its rivers, is as it would be without.
+/// </para>
+/// </remarks>
+[Deterministic]
+internal sealed class IslandGround
+{
+    // Metres of a hill for 1 of the shape, on a body like Earth, metres between hills, and how much each finer size adds. From the counts in
+    // docs/design/body-landforms.md.
+    private const double Tall = 420;
+    private const double Between = 4_000;
+    private const double Gain = 0.6;
+    private const int Octaves = 6;
+
+    // Hills closer together than usual get so many times as steep at most: a twentieth of the land is then steeper than some 32 degrees.
+    private const double Steepest = 1.5;
+
+    // How round the shape is about 0, and how deep the sea's floor lies for a hollow as deep as a hill is high.
+    private const double Round = 0.1;
+    private const double Hollow = 0.35;
+
+    // Clumps and stretches of one height: metres across a lattice cell, and how much they count.
+    private const double ClumpWay = 18_000;
+    private const double Clump = 0.42;
+    private const double HeightWay = 9_000;
+    private const double LeastTall = 0.12;
+    private const double MoreTall = 1.7;
+
+    // Where the map lies less deep than the first it is all the mainland's, from the second on all the islands', in metres.
+    private const double Shore = 8;
+    private const double Free = 40;
+
+    // Places the level is found from.
+    private const int Counted = 4_096;
+
+    private readonly BodyGrid _grid;
+    private readonly BodyField _map;
+    private readonly BodyField _share;
+    private readonly bool[] _near;
+    private readonly Fbm _hills;
+    private readonly Fbm _clumps;
+    private readonly Fbm _heights;
+    private readonly double _tall;
+    private readonly double _level;
+    private readonly double _clumping;
+    private readonly double _unevenness;
+    private readonly double _shore;
+    private readonly double _free;
+    private readonly (double3 Place, double Reach, double Times)[] _pins;
+    private readonly double _mostTimes = 1;
+
+    private IslandGround(in BodyRecipe recipe, BodyMap map, BodyLayer<byte> layer, BodyField ground, in LandformParameters asked, double scale)
+    {
+        (_grid, _map) = (map.Grid, ground);
+        var share = new float[_grid.Count];
+        for (var cell = 0; cell < share.Length; cell++)
+        {
+            share[cell] = layer[cell] / 255f;
+        }
+
+        _share = new BodyField(new BodyMap(_grid, new BodyLayer<float>(Archipelagos.Layer, share)), Archipelagos.Layer);
+        _near = Near(_grid, layer);
+        var (shape, size) = (asked.Islands, SizeOf(recipe.Radius));
+        var own = recipe.Seed.Derive("islands");
+        _hills = new Fbm(own.Derive("hills"), Octaves, recipe.Radius / (Between * size * shape.Spacing), 1, 0, Gain, 0);
+        _clumps = new Fbm(own.Derive("clumps"), 1, recipe.Radius / (ClumpWay * size), 1);
+        _heights = new Fbm(own.Derive("heights"), 1, recipe.Radius / (HeightWay * size), 1);
+        _tall = Tall * size * scale * Math.Min(shape.Height, Steepest * shape.Spacing);
+        (_clumping, _unevenness) = (Clump * shape.Clumping, shape.Unevenness);
+        (_shore, _free) = (Shore * size, Free * size);
+        _level = LevelFor(shape.Land);
+
+        var pins = new List<(double3, double, double)>();
+        foreach (var pin in asked.Pins)
+        {
+            if (pin.Kind == LandformKind.Archipelago && pin.Height is { } height && _tall > 0)
+            {
+                var times = height / (HighestOf * _tall);
+                pins.Add((PlaceAt(pin.LatitudeDegrees, pin.LongitudeDegrees), (pin.Width / recipe.Radius ?? Archipelagos.UsualWidth) / 2, times));
+                _mostTimes = Math.Max(_mostTimes, times);
+            }
+        }
+
+        _pins = [.. pins];
+        All = Within((0, 1), (-_hills.Bound, _hills.Bound), (-_clumps.Bound, _clumps.Bound), (0, 1), (0, 0));
+    }
+
+    // The highest top of a group for 1 of the hills' height.
+    private const double HighestOf = 0.85;
+
+    /// <summary>Those of a map; null where it has none.</summary>
+    /// <param name="recipe">What the map was made from.</param>
+    /// <param name="map">Of the whole body.</param>
+    /// <param name="ground">Its smooth heights.</param>
+    public static IslandGround? Of(in BodyRecipe recipe, BodyMap map, BodyField ground)
+    {
+        if (map.Find<byte>(Archipelagos.Layer) is not { } layer)
+        {
+            return null;
+        }
+
+        var body = new BodyInput(recipe);
+        return LandformParameters.Of(body) is { } asked ? new IslandGround(recipe, map, layer, ground, asked, HeightStage.ScaleOf(body)) : null;
+    }
+
+    /// <summary>How large lengths and heights of islands are against those on Earth: they shrink with a small body, and don't grow with a
+    /// large one.</summary>
+    public static double SizeOf(double radius) => Math.Min(1, radius / 6_371_000);
+
+    /// <summary>Bounds on the ground in an archipelago, in metres.</summary>
+    public HeightRange All { get; }
+
+    /// <summary>What they add at a place, in metres.</summary>
+    /// <param name="place">A unit direction.</param>
+    /// <param name="kept">How much of the noise stays there.</param>
+    [HotPath]
+    public double Rise(double3 place, out double kept)
+    {
+        kept = 1;
+        if (!_near[_grid.CellAt(place)])
+        {
+            return 0;
+        }
+
+        var (map, share) = (_map.Sample(place), _share.Sample(place));
+        share *= HillNoise.Ease((-map - _shore) / (_free - _shore));
+        if (share <= 0)
+        {
+            return 0;
+        }
+
+        kept = 1 - share;
+        var over = Shape(_hills.Sample(place)) - _level + (_clumping > 0 ? _clumping * _clumps.Sample(place) : 0);
+        return share * ((_tall * TimesAt(place) * over) - map);
+    }
+
+    /// <summary>The same, with how both change, per unit of direction.</summary>
+    [HotPath]
+    public double Rise(double3 place, out double kept, out double3 slope, out double3 keptSlope)
+    {
+        (kept, slope, keptSlope) = (1, default, default);
+        if (!_near[_grid.CellAt(place)])
+        {
+            return 0;
+        }
+
+        var map = _map.Sample(place, out var mapSlope);
+        var share = _share.Sample(place, out var shareSlope);
+        var t = Math.Clamp((-map - _shore) / (_free - _shore), 0, 1);
+        var ease = HillNoise.Ease(t);
+        shareSlope = (shareSlope * ease) - (mapSlope * (share * 6 * t * (1 - t) / (_free - _shore)));
+        share *= ease;
+        if (share <= 0)
+        {
+            return 0;
+        }
+
+        (kept, keptSlope) = (1 - share, shareSlope * -1);
+        var hills = _hills.Sample(place, out var overSlope);
+        var over = Shape(hills) - _level;
+        overSlope *= ShapeSlope(hills);
+        if (_clumping > 0)
+        {
+            over += _clumping * _clumps.Sample(place, out var clumpSlope);
+            overSlope += clumpSlope * _clumping;
+        }
+
+        var times = TimesAt(place, out var timesSlope);
+        var ground = _tall * times * over;
+        slope = (shareSlope * (ground - map)) + ((((overSlope * times) + (timesSlope * over)) * _tall) - mapSlope) * share;
+        return share * (ground - map);
+    }
+
+    /// <summary>How much of the land's own detail a place keeps, 0 to 1: none among the islands.</summary>
+    /// <param name="place">A unit direction.</param>
+    [HotPath]
+    public double Kept(double3 place) =>
+        _near[_grid.CellAt(place)] ? 1 - (_share.Sample(place) * HillNoise.Ease((-_map.Sample(place) - _shore) / (_free - _shore))) : 1;
+
+    /// <summary>Bounds on what they add in a Node.</summary>
+    /// <param name="node">The Node.</param>
+    /// <param name="centre">Its middle.</param>
+    /// <param name="reach">From there to its farthest place, as a chord.</param>
+    [HotPath]
+    public HeightRange Range(NodeId node, double3 centre, double reach)
+    {
+        var share = _share.Range(node);
+        return share.Max <= 0 ? default
+            : Within((Math.Max(0, share.Min), Math.Min(1, share.Max)), _hills.Range(centre, reach), _clumps.Range(centre, reach), Eased(_heights.Range(centre, reach)), _map.Range(node));
+    }
+
+    /// <summary>How far a grid can miss them in a Node, in metres.</summary>
+    /// <param name="node">The Node.</param>
+    /// <param name="level">The grid's.</param>
+    [HotPath]
+    public double ErrorIn(NodeId node, int level)
+    {
+        var (_, most) = _share.Range(node);
+        if (most <= 0)
+        {
+            return 0;
+        }
+
+        // Of each size what a straight line misses of the most curved wave, no more than the wave is high.
+        var spacing = Math.PI / 2 / ((long)SurfaceChunk.Quads << level);
+        var sum = 0.0;
+        for (var k = 0; k < Octaves; k++)
+        {
+            var (cells, amplitude) = _hills.OctaveAt(k);
+            var step = spacing * cells;
+            sum += amplitude * Math.Min(0.7, 2.5 * step * step);
+        }
+
+        return Math.Min(1, most) * _tall * MostTimes * UsualSlope * sum;
+    }
+
+    private const double UsualSlope = 1.3;
+
+    private double MostTimes => _mostTimes * (1 + (_unevenness * (LeastTall + MoreTall - 1)));
+
+    // From what they add at least and at most of all it is made of.
+    private HeightRange Within((double Min, double Max) share, (double Min, double Max) hills, (double Min, double Max) clumps, (double Min, double Max) eased, (double Min, double Max) map)
+    {
+        var (low, high) = (Shape(hills.Min) - _level + (_clumping * clumps.Min), Shape(hills.Max) - _level + (_clumping * clumps.Max));
+        var (least, most) = (Times(eased.Min) * Math.Min(1, LeastPin()), Times(eased.Max) * _mostTimes);
+        (low, high) = (_tall * low * (low < 0 ? most : least), _tall * high * (high > 0 ? most : least));
+        (low, high) = (low - map.Max, high - map.Min);
+
+        // Near the mainland they have no share at all.
+        var none = map.Max > -_free ? 0 : share.Min;
+        return new HeightRange(low * (low < 0 ? share.Max : none), high * (high > 0 ? share.Max : none));
+    }
+
+    private double LeastPin()
+    {
+        var least = 1.0;
+        foreach (var pin in _pins)
+        {
+            least = Math.Min(least, pin.Times);
+        }
+
+        return least;
+    }
+
+    // From how high the noise stands to how high the ground does. Its slope is even at 0.
+    private static double Shape(double noise)
+    {
+        var size = Math.Abs(noise);
+        var shape = size * size / Math.Sqrt(size + Round);
+        return noise < 0 ? -Hollow * shape : shape;
+    }
+
+    private static double ShapeSlope(double noise)
+    {
+        var size = Math.Abs(noise);
+        var over = size + Round;
+        return size * ((1.5 * size) + (2 * Round)) / (over * Math.Sqrt(over)) * (noise < 0 ? Hollow : 1);
+    }
+
+    // Times how high hills are, by a noise that has been eased.
+    private double Times(double eased) => 1 + (_unevenness * (LeastTall + (MoreTall * eased * eased) - 1));
+
+    private static (double Min, double Max) Eased((double Min, double Max) noise) => (HillNoise.Ease(0.5 + (1.4 * noise.Min)), HillNoise.Ease(0.5 + (1.4 * noise.Max)));
+
+    private double TimesAt(double3 place)
+    {
+        var times = _unevenness > 0 ? Times(HillNoise.Ease(0.5 + (1.4 * _heights.Sample(place)))) : 1;
+        var own = 1.0;
+        foreach (ref readonly var pin in _pins.AsSpan())
+        {
+            own += (pin.Times - own) * HillNoise.Ease(5 * (1 - (Math.Sqrt(Square(place - pin.Place)) / pin.Reach)));
+        }
+
+        return times * own;
+    }
+
+    private double TimesAt(double3 place, out double3 slope)
+    {
+        var times = 1.0;
+        slope = default;
+        if (_unevenness > 0)
+        {
+            var t = Math.Clamp(0.5 + (1.4 * _heights.Sample(place, out var rises)), 0, 1);
+            var eased = HillNoise.Ease(t);
+            times = Times(eased);
+            slope = rises * (_unevenness * MoreTall * 2 * eased * 6 * t * (1 - t) * 1.4);
+        }
+
+        // Where two pinned ones overlap the later one's height counts.
+        var (own, ownSlope) = (1.0, default(double3));
+        foreach (ref readonly var pin in _pins.AsSpan())
+        {
+            var away = place - pin.Place;
+            var far = Math.Sqrt(Square(away));
+            var t = Math.Clamp(5 * (1 - (far / pin.Reach)), 0, 1);
+            var part = HillNoise.Ease(t);
+            ownSlope *= 1 - part;
+            if (t is > 0 and < 1)
+            {
+                ownSlope -= away * ((pin.Times - own) * 6 * t * (1 - t) * 5 / (pin.Reach * far));
+            }
+
+            own += (pin.Times - own) * part;
+        }
+
+        slope = (slope * own) + (ownSlope * times);
+        return times * own;
+    }
+
+    // By counting over places all round the body.
+    private double LevelFor(double land)
+    {
+        var all = new double[Counted];
+        for (var k = 0; k < all.Length; k++)
+        {
+            var place = Anywhere(Seed.From(1).At((ulong)k));
+            all[k] = Shape(_hills.Sample(place)) + (_clumping > 0 ? _clumping * _clumps.Sample(place) : 0);
+        }
+
+        Array.Sort(all);
+        return all[Math.Clamp((int)((1 - land) * Counted), 0, Counted - 1)];
+    }
+
+    // Cells whose places can read a share above 0: those of an archipelago and two around, at a cube's corner too.
+    private static bool[] Near(BodyGrid grid, BodyLayer<byte> layer)
+    {
+        var near = new bool[grid.Count];
+        for (var cell = 0; cell < near.Length; cell++)
+        {
+            near[cell] = layer[cell] != 0;
+        }
+
+        for (var round = 0; round < 2; round++)
+        {
+            var before = near.AsSpan().ToArray();
+            for (var cell = 0; cell < near.Length; cell++)
+            {
+                for (var slot = 0; slot < BodyGrid.Slots && !near[cell]; slot++)
+                {
+                    near[cell] = grid.Neighbour(cell, slot) is >= 0 and var other && before[other];
+                }
+            }
+        }
+
+        return near;
+    }
+}

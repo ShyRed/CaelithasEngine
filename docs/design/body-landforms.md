@@ -1,6 +1,6 @@
 # Landforms as building blocks of a body
 
-Status: the rules are **decided** by the maintainer (2026-12-26); volcano chains, steep volcanoes, old ranges and pins of all are built (W3b, [results](../plans/worlds-results-stamps.md)) · Packages: `CaelithasEngine.Procedural` (Recipe, stages), `CaelithasEngine.UI` (`BodyScreen`), the sample
+Status: the rules are **decided** by the maintainer (2026-12-26); volcano chains, steep volcanoes, old ranges, archipelagos and pins of all are built (W3b, [results](../plans/worlds-results-stamps.md)) · Packages: `CaelithasEngine.Procedural` (Recipe, stages), `CaelithasEngine.UI` (`BodyScreen`), the sample
 
 What a developer can put on a generated body, how a new kind joins without moving anything that is there, and when each comes. How a Stamp works is in [planet-bake.md](planet-bake.md#landforms), what a Recipe can set in [body-recipes.md](body-recipes.md).
 
@@ -29,6 +29,7 @@ The maintainer: "I want all features available as building blocks / recipies for
 | **Old worn ranges** | Stamps | Built (W3b) |
 | **Small volcanic cones, calderas** | Stamps per Node | **W3b**, after W5e's first part |
 | **Steep volcanoes** such as Fuji, 6 to 25 km in radius | Stamps: their mean in the coarse map, the rest on the ground | Built (W3b) |
+| **Small islands:** archipelagos of drowned hills | Hills on the ground, where a layer of the map says so | Built (W3b) |
 | **Craters,** from large basins to small bowls | Stamps | **W3c**, after W7b: bare ground needs its own layers to look right |
 | **Airless ground:** rays, regolith | Look | **W3d**, after W3c |
 | Dunes | Pattern from wind and sand | After the phase: needs W7c's sand |
@@ -92,6 +93,24 @@ The maintainer: "I want all features available as building blocks / recipies for
 **Limits:** none in the sea and none on an island narrower than the cone, though many of Earth's are islands. A body without plates has only those on quiet land, and none if the amount is left to it.
 
 **Left for later:** a body should tell where its Landforms stand, such as the volcanoes near a place with their height and width. A game that wants a village at a volcano's foot has to read layer `steep` by its name now, as the sample does (`VolcanoViews`).
+
+## Archipelagos
+
+`Landforms.Archipelagos`, in times Earth's, and pins of kind `Archipelago`: stretches of shallow sea thick with small islands. `Landforms.Islands` (`IslandShape`) says what they are like, on its own: how much land, how high, how far apart, how far they draw together, and how unlike their heights are. `Clumps`, `Even`, `HighAmongLow` and `Skerries` are starting points.
+
+| Decision | Why |
+| --- | --- |
+| One is **drowned hill country,** not a list of stamps: hills of a fractal whose floor lies under the sea | A group of 20,000 km² has hundreds of islands over 1 km². Inlets, shoals and rocks come along, and sizes follow Earth's law by themselves |
+| Layer `drowned` says how far a cell belongs to one, only in bodies that have them; the map stays sea there | Rain, rivers and regions see the sea, so none of them had to learn of islands. No river runs on one: they are too small for any worth drawing |
+| The hills' numbers are in no stage's key | Another shape changes the ground and bakes nothing again |
+| The ground goes over from the map to the hills where the map lies 8 to 40 m under the sea | The mainland and its rivers' mouths stay as they are |
+| `Land` is the share that stands above the water, whatever else is set: the level is found by counting over 4,096 places | Else each other value would also drown or raise islands. Height multiplies depths too, so low stretches are shallow and high ones deep, and both have as much land |
+| Tops steep, floors broad: the noise to the power of about 1.5 | An evenly rough noise gave as many islands on the map and hardly any in sight from a beach |
+| 1 is a twentieth of a body's shelves, more only adds | Our own reckoning of Earth's archipelagos, not a source's |
+| A Node in one says a larger error (`ISurface.NodeError`) | The hills are as rough as mountains, on shelves that are smooth otherwise. Other places pay nothing |
+| `Landforms.Natural`, the menu's random planets and "Everything as it comes" ask for none yet | They would change every body made with them. The maintainer decides |
+
+**Limits:** none on a body without a sea or all of sea, and none on the first shape but pinned ones: they come with the coarse map. A pinned one can lie in the deep sea; what of it lies on land stays land. The sea's share stays as asked by the map's cells, so truly it loses the islands' own area. Towers of karst, long islands side by side and rings of coral are other shapes, not built. The same hills with their floor on a plain would be hill country; that needs rivers that go round them.
 
 ## Old ranges
 
