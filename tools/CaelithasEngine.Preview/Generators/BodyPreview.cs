@@ -43,6 +43,7 @@ internal sealed record BodyFile(
     double? SmallestRiver = null,
     double? VolcanoChains = null,
     double? VolcanoHeight = null,
+    double? SteepVolcanoes = null,
     double? OldRanges = null,
     bool Natural = false,
     double? Light = null,
@@ -109,7 +110,7 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
     // The Bake is Gameplay Output: its picture must match exactly.
     public override bool ExactPictures => true;
 
-    public override string Summary => """a generated body's map: {"layer": "height" | "plate" | "uplift" | "water" | "temperature" | "season" | "rain" | "runoff" | "hardness", "width": 512, "size": 64 | 256, "relief": 1, "oceanShare": 0.7, "plates": 24, "drift": 0.8, "volcanoChains": 3, "oldRanges": 1, ...} (any number of a BodyRecipe and its Tectonics; "noPlates": true for noise alone; "natural": true for the volcanoes and old ranges it would have; "world": "temperate" | "desert" | "ocean" | "frozen" | "rocky" to start from; "light", "tilt", "eccentricity", "midsummer", "day", "year" for an orbit)""";
+    public override string Summary => """a generated body's map: {"layer": "height" | "plate" | "uplift" | "water" | "temperature" | "season" | "rain" | "runoff" | "hardness", "width": 512, "size": 64 | 256, "relief": 1, "oceanShare": 0.7, "plates": 24, "drift": 0.8, "volcanoChains": 3, "steepVolcanoes": 1, "oldRanges": 1, ...} (any number of a BodyRecipe and its Tectonics; "noPlates": true for noise alone; "natural": true for the volcanoes and old ranges it would have; "world": "temperate" | "desert" | "ocean" | "frozen" | "rocky" to start from; "light", "tilt", "eccentricity", "midsummer", "day", "year" for an orbit)""";
 
     protected override JsonTypeInfo<BodyFile> FileType => File;
 
@@ -232,7 +233,7 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
                 Rainfall = file.Rainfall ?? recipe.Rainfall,
                 RainFactor = file.RainFactor ?? recipe.RainFactor,
                 SmallestRiver = file.SmallestRiver ?? recipe.SmallestRiver,
-                Landforms = new Landforms { VolcanoChains = file.VolcanoChains ?? (file.Natural ? null : 0), VolcanoHeight = file.VolcanoHeight ?? 1, OldRanges = file.OldRanges ?? (file.Natural ? null : 0) },
+                Landforms = new Landforms { VolcanoChains = file.VolcanoChains ?? (file.Natural ? null : 0), VolcanoHeight = file.VolcanoHeight ?? 1, SteepVolcanoes = file.SteepVolcanoes ?? (file.Natural ? null : 0), OldRanges = file.OldRanges ?? (file.Natural ? null : 0) },
                 Orbit = !hasOrbit ? null : earth with
                 {
                     Light = file.Light ?? earth.Light,

@@ -142,9 +142,10 @@ internal sealed class HeightStage : BodyStage<HeightParameters>
             }
         });
         PlateModel? model = null;
+        var behind = parameters.Landforms is { Steep: > 0 } && parameters.Plates.Style == TectonicStyle.Plates ? new float[grid.Count] : null;
         if (parameters.Plates.Style == TectonicStyle.Plates)
         {
-            model = FromPlates(parameters, input, areas, height, uplift, context);
+            model = FromPlates(parameters, input, areas, height, uplift, behind, context);
         }
         else
         {
@@ -154,6 +155,7 @@ internal sealed class HeightStage : BodyStage<HeightParameters>
         var sea = LevelAbove(height, areas, parameters.OceanShare, Clear, context);
         byte[]? young = null;
         byte[]? core = null;
+        int[]? steep = null;
         if (parameters.Landforms is { } landforms)
         {
             var isAllSea = parameters.OceanShare >= 1;
@@ -189,6 +191,13 @@ internal sealed class HeightStage : BodyStage<HeightParameters>
                 sea = Settle(raised);
             }
 
+            if (landforms.HasSteep)
+            {
+                var least = uplift.AsSpan().ToArray();
+                steep = new SteepVolcanoes(landforms, parameters.Scale, parameters.Seed).Raise(grid, height, uplift, sea, behind);
+                sea = Settle(least);
+            }
+
             // Without any land the sea lies over the highest ground as before, and nothing rises above that.
             double Settle(float[] least)
             {
@@ -212,10 +221,11 @@ internal sealed class HeightStage : BodyStage<HeightParameters>
         });
         var map = new BodyMap(grid, [new BodyLayer<float>(Layer, height), new BodyLayer<float>(Uplift, uplift)]);
         map = young is null ? map : map.With(new BodyLayer<byte>(Volcanoes.Young, young));
-        return core is null ? map : map.With(new BodyLayer<byte>(OldRanges.Core, core));
+        map = core is null ? map : map.With(new BodyLayer<byte>(OldRanges.Core, core));
+        return steep is null ? map : map.With(new BodyLayer<int>(SteepVolcanoes.Layer, steep));
     }
 
-    private static PlateModel FromPlates(HeightParameters parameters, BodyStageInput input, ReadOnlyMemory<long> areas, float[] height, float[] uplift, GenContext context)
+    private static PlateModel FromPlates(HeightParameters parameters, BodyStageInput input, ReadOnlyMemory<long> areas, float[] height, float[] uplift, float[]? behind, GenContext context)
     {
         var grid = input.Grid;
         var plates = input.Before.Layer<byte>(PlateStage.Layer);
@@ -278,6 +288,10 @@ internal sealed class HeightStage : BodyStage<HeightParameters>
                     belts[cell] is >= 0 and var b ? allBelts[b] : default, awayFromBelt[cell], rise[cell],
                     ridges[cell] is >= 0 and var r ? allRidges[r] : default, awayFromRidge[cell], out var raised);
                 uplift[cell] = (float)raised;
+                if (behind is not null)
+                {
+                    behind[cell] = belts[cell] is >= 0 and var trench && Ground.IsBehindTrench(allBelts[trench].From(place[cell], plates[cell])) ? awayFromBelt[cell] : -1;
+                }
             }
         });
         Shallow(grid, height, spare, context);
@@ -670,6 +684,9 @@ internal sealed class HeightStage : BodyStage<HeightParameters>
 
             return height;
         }
+
+        /// <summary>Whether sea floor sinks beneath this side fast enough to melt.</summary>
+        public static bool IsBehindTrench(in Border belt) => belt.Own * (1 - belt.Other) > 0.5 && belt.Push * belt.Swell > 0.15;
 
         /// <summary>How strongly land that meets land rises here, broad and high, more of it on one side.</summary>
         public static double Broad(in Border belt, double toBelt)

@@ -44,6 +44,7 @@ public sealed class LandformTests
         var open = new BodyRecipe { Seed = 5, Landforms = Landforms.Natural };
         var told = open.Check().Landforms;
         Assert.InRange(told.VolcanoChains!.Value, 0.3, 2);
+        Assert.InRange(told.SteepVolcanoes!.Value, 0.3, 2);
         Assert.InRange(told.OldRanges!.Value, 0.3, 2);
         Assert.Equal(SharedBodies.Plain(SharedBodies.Ground(open with { Landforms = told }, 64)), SharedBodies.Plain(SharedBodies.Ground(open, 64)));
         Assert.Equal(0, (open with { Tectonics = new Tectonics { Style = TectonicStyle.None } }).Check().Landforms.OldRanges);
@@ -56,17 +57,17 @@ public sealed class LandformTests
     [InlineData(LandformKind.VolcanoChain, 256, "ce011bcecb21cd36d2230550e1b2da6f", Traits = ["Category", "Slow"])]
     [InlineData(LandformKind.OldRange, 64, "51bf6453e9a5bf38f6a1cebd5f1917b8")]
     [InlineData(LandformKind.OldRange, 256, "b85fdd8890a2efb40c663e8f84b51f2d", Traits = ["Category", "Slow"])]
+    [InlineData(LandformKind.SteepVolcano, 64, "328398ff73876bb96464085c44d9d5f8")]
+    [InlineData(LandformKind.SteepVolcano, 256, "b08d1bdff1afdeb080360652a3b840bc", Traits = ["Category", "Slow"])]
     public void Ground_WithLandforms_IsPinnedByAGoldenHash(LandformKind kind, int size, string expected)
     {
-        var recipe = kind == LandformKind.OldRange ? new BodyRecipe
+        var landforms = kind switch
         {
-            Seed = 1,
-            Landforms = new Landforms { OldRanges = 1, Pins = [new LandformPin("worn", LandformKind.OldRange, 30, 60) { HeadingDegrees = 20 }] },
-        } : new BodyRecipe
-        {
-            Seed = 1,
-            Landforms = new Landforms { VolcanoChains = 2, Pins = [new LandformPin("one", LandformKind.Volcano, 30, 60) { Height = 5_000 }, new LandformPin("row", LandformKind.VolcanoChain, -10, -150) { HeadingDegrees = 45, Length = 2e6 }] },
+            LandformKind.OldRange => new Landforms { OldRanges = 1, Pins = [new LandformPin("worn", LandformKind.OldRange, 30, 60) { HeadingDegrees = 20 }] },
+            LandformKind.SteepVolcano => new Landforms { SteepVolcanoes = 1, Pins = [new LandformPin("steep", LandformKind.SteepVolcano, 30, 60) { Height = 3_000 }] },
+            _ => new Landforms { VolcanoChains = 2, Pins = [new LandformPin("one", LandformKind.Volcano, 30, 60) { Height = 5_000 }, new LandformPin("row", LandformKind.VolcanoChain, -10, -150) { HeadingDegrees = 45, Length = 2e6 }] },
         };
+        var recipe = new BodyRecipe { Seed = 1, Landforms = landforms };
         using var hash = new GoldenHash();
         hash.Add<byte>(SharedBodies.Plain(SharedBodies.Ground(recipe, size)));
         Assert.Equal(expected, hash.ToString());
@@ -178,6 +179,48 @@ public sealed class LandformTests
         crests.Sort();
         Assert.True(crests.Count > 100, $"{crests.Count} cells of crest.");
         Assert.InRange(crests[crests.Count / 2], 390, 1_100);
+    }
+
+    // Steep volcanoes stand on dry land, most of them beside high young mountains, and twice as many leave the first ones as they are. A
+    // pinned one is there too, on another Seed as well.
+    [Fact]
+    [Trait("Category", "Slow")]
+    public void SteepVolcanoes_StandOnLandByYoungMountains_AndMoreOnlyAdd()
+    {
+        LandformPin pin = new("it", LandformKind.SteepVolcano, 48, 11) { Height = 3_000, Width = 40_000 };
+        foreach (var seed in (ulong[])[5, 6])
+        {
+            var plain = new BodyRecipe { Seed = seed };
+            var maps = Array.ConvertAll([0.0, 1, 2], amount => SharedBodies.Through<HeightStage>(plain with { Landforms = new Landforms { SteepVolcanoes = amount, Pins = [pin] } }, Size));
+            var (grid, height, uplift) = (maps[0].Grid, maps[0].Layer<float>("height"), maps[0].Layer<float>("uplift"));
+            var (few, many) = (maps[1].Layer<int>("steep"), maps[2].Layer<int>("steep"));
+            var pinned = maps[0].Layer<int>("steep")[grid.CellAt(PlaceOf(pin))];
+            Assert.NotEqual(0, pinned);
+            Assert.Equal(pinned, few[grid.CellAt(PlaceOf(pin))]);
+            var (all, high) = (new Dictionary<int, double>(), new HashSet<int>());
+            for (var cell = 0; cell < grid.Count; cell++)
+            {
+                if (few[cell] == 0 || few[cell] == pinned)
+                {
+                    continue;
+                }
+
+                Assert.Equal(few[cell], many[cell]);
+                Assert.True(height[cell] > 0, $"Seed {seed}: number {few[cell]} reaches cell {cell} at {height[cell]} m.");
+                all[few[cell]] = all.GetValueOrDefault(few[cell]) + maps[1].Layer<float>("uplift")[cell] - uplift[cell];
+                for (var other = 0; other < BodyGrid.Slots; other++)
+                {
+                    if (grid.Neighbour(cell, other) is >= 0 and var near && uplift[near] > 500)
+                    {
+                        high.Add(few[cell]);
+                    }
+                }
+            }
+
+            Assert.InRange(all.Count, 40, 160);
+            Assert.All(all, one => Assert.True(one.Value > 5, $"Seed {seed}: number {one.Key} raises its cells by {one.Value} m."));
+            Assert.True(high.Count > 0.6 * all.Count, $"Seed {seed}: {high.Count} of {all.Count} stand by young mountains.");
+        }
     }
 
     // Rivers have only begun on a young volcano, so on rainy land it still stands after erosion, where an old one is worn down.

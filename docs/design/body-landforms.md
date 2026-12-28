@@ -28,7 +28,7 @@ The maintainer: "I want all features available as building blocks / recipies for
 | **Volcanoes, island chains** | Stamps | Built (W3b) |
 | **Old worn ranges** | Stamps | Built (W3b) |
 | **Small volcanic cones, calderas** | Stamps per Node | **W3b**, after W5e's first part |
-| **Steep single cones** such as Fuji, 6 to 21 km in radius | Open: too small for the coarse map, too large to lie between rivers | **W3b** tries them with the small cones |
+| **Steep volcanoes** such as Fuji, 6 to 25 km in radius | Stamps: their mean in the coarse map, the rest per Node | **W3b**: where they stand is built, their shape on the ground follows |
 | **Craters,** from large basins to small bowls | Stamps | **W3c**, after W7b: bare ground needs its own layers to look right |
 | **Airless ground:** rays, regolith | Look | **W3d**, after W3c |
 | Dunes | Pattern from wind and sand | After the phase: needs W7c's sand |
@@ -67,6 +67,22 @@ The maintainer: "I want all features available as building blocks / recipies for
 - **No caldera** yet: it is narrower than a cell and comes with the cones.
 - **An old pinned volcano on wet land is worn down** like any mountain: of 4 km little is left after 40 million years.
 - **A pin's height can't always be met:** not on a body without land and not on a smooth ball. The report says so (`BodyConstraint.Landforms`).
+
+## Steep volcanoes
+
+`Landforms.SteepVolcanoes`, in times Earth's, and pins of kind `SteepVolcano`: single cones with a crater, 8 to 21 km from the middle to the foot. [Where Earth's stand](../research/volcanoes-and-old-ranges.md#steep-volcanoes-how-many-and-where).
+
+| Decision | Why |
+| --- | --- |
+| The coarse map holds each one's mean over its cells, and the ground adds what is left out | One is smaller than a cell. Without its mean in the map a third of the large rivers would run over it [trial] |
+| Layer `steep` says which one stands in a cell, only in bodies that ask for them; its number gives its place and size again | The ground finds each without a list that would have to be stored and kept in step |
+| 24,000 places are tried for each times Earth's, and one stands where the ground suits it | So long trenches have many, a body without any has few, and more of them move none |
+| Most stand 150 to 380 km behind a trench, on land up to 4,000 m high | Five in six of Earth's stand behind trenches, 166 ± 60 km from them. Here belts lie a little farther back. A cone reads well even in the middle of one [trial], but higher up all is snow |
+| Each cell has one at most | Two that touch would need a rule for their sum, and would look like a mistake |
+| They are as hard as young volcanoes, but keep the noise of the land around | Rivers go round them. Weaker noise would leave a smooth patch as wide as three cells in the mountains |
+| Their steepness has an end: `VolcanoHeight` and the body's relief raise them by 1.35 at most | Rubble slides at some 35° |
+
+**Limits:** none in the sea and none on an island narrower than the cone, though many of Earth's are islands. A body without plates has only those on quiet land, and none if the amount is left to it.
 
 ## Old ranges
 
