@@ -54,12 +54,6 @@ public sealed class TerrainMorphTests
         Assert.True(Length(Wide(drawn) - (point - eye)) <= Math.ScaleB(Math.Sqrt(3), -16), $"{point} is drawn at {drawn} from an eye {point - eye} away.");
     }
 
-    // The ground textures' coordinates (TerrainDraw.TextureOrigin and TextureCoordinates, as terrain.slang works them
-    // out) of ground points on both sides of a cube-face edge, from eyes as far away as a Node of each level is drawn:
-    // they equal the body-fixed point in repeats, modulo MacroRepeats, within one texel of a 1,024-texel map or one
-    // 4K pixel at a 60-degree field of view, whichever is larger. A point's coordinates depend only on the point and
-    // the eye, so both faces' Nodes give it the same ones, and the colour's repeat and its larger, turned sample both
-    // join across the edge.
     // A Node's vertices turn towards the coarser level's normals as they morph, from what fits beside the position. That has to lead there
     // wherever the ground lies: the packed pair folds over in the southern half, along the planes through both other axes.
     [Theory]
@@ -86,8 +80,16 @@ public sealed class TerrainMorphTests
         double Any() => (random.NextDouble() * 2) - 1;
     }
 
-    [Fact]
-    public void Ground_texture_coordinates_follow_the_body_fixed_point_across_cube_face_edges_at_every_level()
+    // The ground textures' coordinates (TerrainDraw.TextureOrigin and TextureCoordinates, as terrain.slang works them
+    // out) of ground points on both sides of a cube-face edge, from eyes as far away as a Node of each level is drawn:
+    // they equal the body-fixed point in repeats, modulo the period (MacroRepeats, or HexRepeats for ground read through hexagons), within one texel of a 1,024-texel map or one
+    // 4K pixel at a 60-degree field of view, whichever is larger. A point's coordinates depend only on the point and
+    // the eye, so both faces' Nodes give it the same ones, and the colour's repeat and its larger, turned sample both
+    // join across the edge.
+    [Theory]
+    [InlineData(TerrainDraw.MacroRepeats)]
+    [InlineData(TerrainDraw.HexRepeats)]
+    public void Ground_texture_coordinates_follow_the_body_fixed_point_across_cube_face_edges_at_every_level(int period)
     {
         const double radius = 6_360_000;
         const double tileSize = 4;
@@ -117,14 +119,14 @@ public sealed class TerrainMorphTests
                 var eye = point + (Length(offset) > 1e-6 ? offset * (distance / Length(offset)) : default);
 
                 var relative = TerrainPosition.Relative(TerrainPosition.Sample(point, 0, unit), TerrainPosition.Eye(eye, unit));
-                var texture = TerrainDraw.TextureCoordinates(TerrainDraw.TextureOrigin(eye, 1 / tileSize), relative, (float)(1 / tileSize));
+                var texture = TerrainDraw.TextureCoordinates(TerrainDraw.TextureOrigin(eye, 1 / tileSize, period), relative, (float)(1 / tileSize));
                 var texel = Math.Max(1.0 / 1024, Length(point - eye) * 2 * Math.Tan(Math.PI / 6) / 2160 / tileSize);
                 Span<double> exact = [point.X / tileSize, point.Y / tileSize, point.Z / tileSize];
                 Span<double> drawn = [texture.X, texture.Y, texture.Z];
                 for (var axis = 0; axis < 3; axis++)
                 {
                     var difference = drawn[axis] - exact[axis];
-                    var error = Math.Abs(difference - (TerrainDraw.MacroRepeats * Math.Round(difference / TerrainDraw.MacroRepeats)));
+                    var error = Math.Abs(difference - (period * Math.Round(difference / period)));
                     Assert.True(error <= texel, $"Level {level}: {point}, seen from {eye}, has coordinate {axis} {drawn[axis]} against {exact[axis]}, off by {error} repeats, a texel being {texel}.");
                 }
 

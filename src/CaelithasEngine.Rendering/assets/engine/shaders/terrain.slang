@@ -11,6 +11,7 @@
 #include "shadows.slang"
 #include "materials.slang"
 #include "parallax.slang"
+#include "tiling.slang"
 #include "noise.slang"
 import shading;
 #include "ambient.slang"
@@ -24,6 +25,9 @@ extern struct ShadingModel : IShadingModel;
 // 1 for the shading of a textured ground with a far field (TerrainMaterial.FarField); 0 leaves its code out.
 [[vk::constant_id(1)]] const uint HasFarField = 0;
 
+// 1 for a textured ground whose layers are read through hexagons (TerrainMaterial.HexTiled); 0 leaves its code out.
+[[vk::constant_id(3)]] const uint HasHexTiles = 0;
+
 // One terrain's far field in one View (TerrainLook), all 0 for none, and its shadows in a step: past the Ground Cover map the sward
 // varies in patches by gradient noise in the body's axes, and past the drawn trees their crowns' colour lies on the
 // ground they grow on. TerrainLook's static members are the CPU mirror.
@@ -31,7 +35,7 @@ struct TerrainLook
 {
     float4 origin;       // xyz: the eye in cells of the noise, less whole periods; w: cells per metre
     float4 tint;         // rgb: ln(dry / wet) / 2; w: ln(1 + brightness)
-    float4 patches;      // x: where the patches start, metres from the eye; y: where they are full; w: 1 with a far field
+    float4 patches;      // x: where the patches start, metres from the eye; y: where they are full; z: 1 where they vary bare ground too; w: 1 with a far field
     float4 forest;       // rgb: its crowns' colour; w: 1 with a forest
     float4 forestRange;  // x, y: the heights it grows between; z: its steepest slope's cosine; w: the trees' reach
     uint4 kindKey;       // the noise fields: the kind, the brightness, the forest's stands and crowns
@@ -375,6 +379,8 @@ PrepassOut standInPrepass(PlainOut input)
 // times too large. The textures' origin keeps whole multiples of MacroRepeats, and a quarter turn keeps whole numbers
 // whole, so both samples are continuous wherever the origin moves.
 static const float MacroRepeats = 7.0;
+// Through hexagons it is 8 times larger, as an eighth of HexPeriod is a period of theirs again, and a seventh isn't.
+static const float MacroHexRepeats = 8.0;
 static const float MacroLevel = 5.0;
 static const float MacroStrength = 0.6;
 // Triplanar weights: each axis's share of the body-fixed normal less PlaneTighten, squared, normalised; then PlaneSkip
@@ -463,31 +469,55 @@ void accumulate(inout LayerSum sum, MaterialRecord m, float2 uv, float2 dx, floa
     uv *= scale;
     dx *= scale;
     dy *= scale;
-    float2 macro = (float2(-uv.y, uv.x) / MacroRepeats) + 0.37;
-    float2 macroDx = float2(-dx.y, dx.x) / MacroRepeats;
-    float2 macroDy = float2(-dy.y, dy.x) / MacroRepeats;
+    float larger = HasHexTiles != 0u ? MacroHexRepeats : MacroRepeats;
+    float2 macro = (float2(-uv.y, uv.x) / larger) + 0.37;
+    float2 macroDx = float2(-dx.y, dx.x) / larger;
+    float2 macroDy = float2(-dy.y, dy.x) / larger;
     uint colourSlot = lowSlot(m.baseColorNormal);
     uint texWidth;
     uint texHeight;
     textures[NonUniformResourceIndex(colourSlot == NoTexture ? 0u : colourSlot)].GetDimensions(texWidth, texHeight);
     float2 size = float2(float(texWidth), float(texHeight));
     float footprint = max(length(macroDx * size), length(macroDy * size));
-    float3 coarse = sampleSlotLevel(colourSlot, macro, max(MacroLevel, log2(max(footprint, 1e-6))), 1.0).rgb;
+    float macroLevel = max(MacroLevel, log2(max(footprint, 1e-6)));
     float3 mean = sampleSlotLevel(colourSlot, macro, 16.0, 1.0).rgb;
-    float3 tint = lerp(float3(1.0, 1.0, 1.0), coarse / max(mean, float3(1e-3, 1e-3, 1e-3)), MacroStrength);
-    float3 colour = sampleSlotGrad(colourSlot, uv, dx, dy, 1.0).rgb * tint;
+    uint normalSlot = highSlot(m.baseColorNormal);
+    uint mrSlot = lowSlot(m.metallicRoughnessOcclusion);
+    uint occlusionSlot = highSlot(m.metallicRoughnessOcclusion);
+    float3 coarse;
+    float3 colour;
+    float2 xy;
+    float4 mr;
+    float occlusionTexel;
+    float height;
+    if (HasHexTiles != 0u)
+    {
+        // Colour and normals get back the contrast blending takes; the rest is only weighed by.
+        HexTiles broad = hexTiles(macro, HexPeriod / uint(MacroHexRepeats));
+        HexTiles tiles = hexTiles(uv, HexPeriod);
+        coarse = hexSharpened(broad, hexSampleLevel(colourSlot, broad, macro, macroLevel, 1.0).rgb, mean);
+        colour = hexSharpened(tiles, hexSampleGrad(colourSlot, tiles, uv, dx, dy, 1.0).rgb, mean);
+        xy = ((hexSampleGrad(normalSlot, tiles, uv, dx, dy, float4(0.5, 0.5, 0.0, 0.0)).xy * 2.0) - 1.0) * tiles.gain;
+        mr = hexSampleGrad(mrSlot, tiles, uv, dx, dy, 1.0);
+        occlusionTexel = occlusionSlot == mrSlot ? mr.r : hexSampleGrad(occlusionSlot, tiles, uv, dx, dy, 1.0).r;
+        height = hexSampleGrad(highSlot(m.emissiveHeight), tiles, uv, dx, dy, 0.5).r;
+    }
+    else
+    {
+        coarse = sampleSlotLevel(colourSlot, macro, macroLevel, 1.0).rgb;
+        colour = sampleSlotGrad(colourSlot, uv, dx, dy, 1.0).rgb;
+        xy = (sampleSlotGrad(normalSlot, uv, dx, dy, float4(0.5, 0.5, 0.0, 0.0)).xy * 2.0) - 1.0;
+        mr = sampleSlotGrad(mrSlot, uv, dx, dy, 1.0);
+        occlusionTexel = occlusionSlot == mrSlot ? mr.r : sampleSlotGrad(occlusionSlot, uv, dx, dy, 1.0).r;
+        height = sampleSlotGrad(highSlot(m.emissiveHeight), uv, dx, dy, 0.5).r;
+    }
 
-    float2 xy = (sampleSlotGrad(highSlot(m.baseColorNormal), uv, dx, dy, float4(0.5, 0.5, 0.0, 0.0)).xy * 2.0) - 1.0;
+    float3 tint = lerp(float3(1.0, 1.0, 1.0), coarse / max(mean, float3(1e-3, 1e-3, 1e-3)), MacroStrength);
+    colour *= tint;
     float z = sqrt(saturate(1.0 - dot(xy, xy)));
     xy *= m.emissive.w;
     float3 ground = planeVector(n, a, s);
     float3 whiteout = float3(xy + ground.xy, z * ground.z);
-
-    uint mrSlot = lowSlot(m.metallicRoughnessOcclusion);
-    uint occlusionSlot = highSlot(m.metallicRoughnessOcclusion);
-    float4 mr = sampleSlotGrad(mrSlot, uv, dx, dy, 1.0);
-    float occlusionTexel = occlusionSlot == mrSlot ? mr.r : sampleSlotGrad(occlusionSlot, uv, dx, dy, 1.0).r;
-    float height = sampleSlotGrad(highSlot(m.emissiveHeight), uv, dx, dy, 0.5).r;
 
     sum.colour += m.baseColor.rgb * colour * weight;
     sum.normal += bodyOf(normalize(whiteout), a, s) * weight;
@@ -797,7 +827,9 @@ float4 texturedFragment(TerrainOut input) : SV_Target
     uint overall = uint(input.sward.w + 0.5);
     float swardRule = (weightOf(rules, 1u) + weightOf(rules, 2u)) * ((overall & 3u) == 1u ? 1.0 : 0.0);
     float plain = (overall & 3u) == 2u ? smoothstep(TintPlain.x, TintPlain.y, eyeDistance) : 0.0;
-    float patches = !far ? 0.0 : smoothstep(farPatches.x, max(farPatches.y, farPatches.x + 1.0), eyeDistance) * farPatches.w * (swardRule > 0.0 ? 1.0 : 0.0);
+    // Whether they vary ground without a sward too (TerrainFarField.VariesBareGround).
+    bool bare = far && farPatches.z > 0.0;
+    float patches = !far ? 0.0 : smoothstep(farPatches.x, max(farPatches.y, farPatches.x + 1.0), eyeDistance) * farPatches.w * (swardRule > 0.0 || bare ? 1.0 : 0.0);
     // The forest past the drawn trees, under the last of them: over every layer, as trees grow on ground the Steep layer
     // already holds most of, but not over the sea floor.
     float forest = !far || farForest.w <= 0.0 ? 0.0 : smoothstep(0.75 * forestRange.w, 0.95 * forestRange.w, eyeDistance)
@@ -810,12 +842,14 @@ float4 texturedFragment(TerrainOut input) : SV_Target
     float farPixel = eyeDistance * (view->projection.w / view->projection.y) * farOrigin.w;
     float3 farTint = float3(1.0, 1.0, 1.0);
     float farRoughness = 1.0;
+    float brighter = 1.0;
     if (patches > 0.0 && forest < 1.0)
     {
         float footprint = farPixel / max(facing, 0.02);
         float kind = farField(kindKey, farPoint, footprint) * patches;
         float light = farField(lightKey, farPoint, footprint) * patches;
         farTint = exp((farTints.rgb * kind) + (farTints.w * light));
+        brighter = bare ? exp(farTints.w * light) : 1.0;
         // Wet grass has a little sheen.
         farRoughness = 1.0 - (0.15 * saturate(-kind));
     }
@@ -870,10 +904,19 @@ float4 texturedFragment(TerrainOut input) : SV_Target
             fade *= saturate((planes[dominant] - PlaneParallaxNone) / (PlaneParallaxFull - PlaneParallaxNone));
             fade *= saturate((firstWeight - secondWeight) / LayerParallaxGap);
             fade *= abs((2.0 * held.share) - 1.0);
+            // Through hexagons the ray meets the one that shows most, as far as it does.
+            float2 rayFrom = uv;
+            if (HasHexTiles != 0u)
+            {
+                HexTiles tiles = hexTiles(uv, HexPeriod);
+                rayFrom += tiles.move[tiles.first];
+                fade *= saturate(tiles.lead / LayerParallaxGap);
+            }
+
             float3 e = planeVector(normalize(-input.relative), dominant, s);
             float2 move = (float2(-e.x, e.y) / max(e.z, ParallaxMinNoV)) * (depth * fade);
-            float2 shifted = parallaxShifted(safe, uv, dx, dy, move, fade > 0.0 ? parallaxSteps(e.z, view->windTime.z) : 0.0);
-            shift = (shifted - uv) / scale;
+            float2 shifted = parallaxShifted(safe, rayFrom, dx, dy, move, fade > 0.0 ? parallaxSteps(e.z, view->windTime.z) : 0.0);
+            shift = (shifted - rayFrom) / scale;
         }
 
         // Each plane's samples apart, then the planes blend by height as the layers do, the two layers' heights mixed by
@@ -945,8 +988,20 @@ float4 texturedFragment(TerrainOut input) : SV_Target
         occlusion = lerp((a.occlusion * blendA) + (b.occlusion * blendB), occlusion, max(patches * swardRule, plain));
         tint = (a.tint * blendA) + (b.tint * blendB);
         meanColour = (a.mean * blendA) + (b.mean * blendB);
+        if (bare && HasHexTiles == 0u)
+        {
+            // Without hexagons the normals and the broad tint repeat: the normals go where the colours' detail goes (fadedColour), and the
+            // patches take the tint's place.
+            bent = normalize(lerp(n, bent, farShown(along)));
+            float3 without = lerp(float3(1.0, 1.0, 1.0), 1.0 / max(tint, float3(0.05, 0.05, 0.05)), patches);
+            colour *= without;
+            meanColour *= without;
+            tint = lerp(tint, float3(1.0, 1.0, 1.0), patches);
+        }
     }
 
+    colour *= brighter;
+    meanColour *= brighter;
     float3 snow = float3(0.80, 0.82, 0.86);
 
     // One colour over all of the ground (TerrainMaterial.Tint), a stand-in until the layers go by Surface Class (W7b): near by,
@@ -957,7 +1012,7 @@ float4 texturedFragment(TerrainOut input) : SV_Target
         float relief = clamp(dot(colour, float3(0.2126, 0.7152, 0.0722)) / max(dot(meanColour, float3(0.2126, 0.7152, 0.0722)), 1e-4), SwardDetailLow, SwardDetailHigh);
         float broad = pow(max(dot(tint, float3(0.2126, 0.7152, 0.0722)), 0.05), SwardTintPower);
         float detail = lerp(relief * broad, 1.0, plain);
-        colour = min(input.sward.rgb * detail, 1.0);
+        colour = min(input.sward.rgb * detail * (bare ? farTint : float3(1.0, 1.0, 1.0)), 1.0);
         snow = min(snow * lerp(1.0, detail, 0.2), 1.0);
         bent = normalize(lerp(bent, n, plain));
         roughness = lerp(roughness, 1.0, plain);

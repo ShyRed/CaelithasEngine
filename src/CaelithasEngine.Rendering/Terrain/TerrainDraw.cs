@@ -55,13 +55,20 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     private readonly VkDescriptorSetLayout _shadowSetLayout;
 
     // Per preset, preset * PresetPipelines + prepass * 2 + textured: the shading draws of the stand-in colours and the
-    // textured ground, then their depth pre-pass; last, the shading of a textured ground with a far field.
-    private const int PresetPipelines = 5;
+    // textured ground, then their depth pre-pass; the shading of a textured ground with a far field; last, from FirstHexPipeline,
+    // the shading of the two textured ones read through hexagons, null until ground asks for them (UseHexTiling).
+    private const int PresetPipelines = 7;
+    private const int FirstHexPipeline = 5;
     private readonly VkPipeline[] _pipelines = new VkPipeline[2 * ShadingPreset.All.Length * PresetPipelines];
     private readonly VkFormat _sceneFormat;
     private readonly VkFormat _depthFormat;
     private VkPipeline _wire;
     private VkSampleCountFlags _samples = VkSampleCountFlags._1Bit;
+
+    // Whether ground that asks for it (TerrainMaterial.HexTiled) is read through hexagons, and whether the pipelines for it are
+    // there. Once made they stay, so turning it off and on again costs nothing.
+    private bool _hexTiling;
+    private bool _hasHexTiles;
     private readonly MaterialTable _materialTable;
     private readonly VkBuffer _indices;
     private readonly VmaAllocation _indexMemory;
@@ -858,7 +865,8 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         var axes = camera.Relative(toCamera, centre.Offset, doubleQuat.Identity, 1);
         var offset = TerrainPosition.Eye(eye.Position, terrain.Pool.Unit);
         var repeatsPerMetre = 1 / (terrain.Material?.TileSize ?? 4);
-        var origin = TextureOrigin(eye.Position, repeatsPerMetre);
+        var hexTiled = textured && _hexTiling && _hasHexTiles && terrain.Material!.HexTiled;
+        var origin = TextureOrigin(eye.Position, repeatsPerMetre, hexTiled ? HexRepeats : MacroRepeats);
         _looks[batch] = textured ? TerrainLook.Of(terrain.Material?.FarField, eye.Position) with { Textures = new float4(_step > 1 ? 1 : 0, 0, 0, 0) } : default;
         _motion[batch] = MotionOf(terrain, batch / _terrains, axes, eye.Position, follows, last);
         var prepared = new Batch(
@@ -878,6 +886,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             terrain.Wireframe,
             textured,
             textured && terrain.Material?.FarField is not null,
+            hexTiled,
             camera.Projection,
             size,
             HiZ.Levels(size),
@@ -974,15 +983,20 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     // How many repeats the shader's second, larger sample of a ground colour spans (terrain.slang's MacroRepeats).
     public const int MacroRepeats = 7;
 
+    // After how many the hexagons of a ground read through them come back (tiling.slang's HexPeriod): a whole multiple of MacroRepeats,
+    // and an eighth of it is a period of the broad tint's (terrain.slang's MacroHexRepeats).
+    public const int HexRepeats = 448;
+
     // The ground textures' origin for an eye at a body-fixed position: the eye in texture repeats along the body's axes,
-    // less whole multiples of MacroRepeats, in double. terrain.slang adds a point's eye-relative position in repeats,
-    // so the coordinates depend only on the point and the eye: every Node drawing a vertex, on either side of a
-    // cube-face edge, gives it the same ones, and both of the shader's samples are continuous as the eye moves.
-    public static float3 TextureOrigin(double3 eye, double repeatsPerMetre)
+    // less whole multiples of the period, in double: MacroRepeats, or HexRepeats where it is read through hexagons.
+    // terrain.slang adds a point's eye-relative position in repeats, so the coordinates depend only on the point and the
+    // eye: every Node drawing a vertex, on either side of a cube-face edge, gives it the same ones, and both of the
+    // shader's samples are continuous as the eye moves.
+    public static float3 TextureOrigin(double3 eye, double repeatsPerMetre, int period = MacroRepeats)
     {
         return new float3((float)Remainder(eye.X * repeatsPerMetre), (float)Remainder(eye.Y * repeatsPerMetre), (float)Remainder(eye.Z * repeatsPerMetre));
 
-        static double Remainder(double value) => value - (Math.Floor(value / MacroRepeats) * MacroRepeats);
+        double Remainder(double value) => value - (Math.Floor(value / period) * period);
     }
 
     // A point's texture coordinates as terrain.slang works them out: the origin plus the point's position from the eye,
@@ -1115,9 +1129,70 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             _stepWire = CreateDrawPipelines(cache, _pipelines.AsSpan(_pipelines.Length / 2), step: true);
         }
 
+        if (_hasHexTiles)
+        {
+            CreateAllHexPipelines(cache);
+        }
+
         if (HasWater)
         {
             CreateAllWaterPipelines(cache);
+        }
+    }
+
+    // Each Frame, before Prepare: whether ground that asks for it is read through hexagons (RenderingSettings.HexTiling). Makes
+    // the pipelines for it at the first such ground, unless PrepareSteps did: they are the largest, and most terrains never ask.
+    [HotPath]
+    public void UseHexTiling(VkPipelineCache cache, bool hexTiling)
+    {
+        _hexTiling = hexTiling;
+        if (!hexTiling || _hasHexTiles || !AnyHexTiled(_content.Terrains))
+        {
+            return;
+        }
+
+        StopSteps();
+        CreateAllHexPipelines(cache);
+        _hasHexTiles = true;
+    }
+
+    private static bool AnyHexTiled(List<TerrainInstance> terrains)
+    {
+        foreach (var terrain in terrains)
+        {
+            if (terrain.Material is { HexTiled: true })
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private void CreateAllHexPipelines(VkPipelineCache cache)
+    {
+        CreateHexPipelines(cache, _pipelines);
+        if (_hasSteps)
+        {
+            CreateHexPipelines(cache, _pipelines.AsSpan(_pipelines.Length / 2), step: true);
+        }
+    }
+
+    // As CreateDrawPipelines, for those it leaves out.
+    private void CreateHexPipelines(VkPipelineCache cache, Span<VkPipeline> into, bool step = false, StepWork? work = null)
+    {
+        for (var preset = 0; preset < ShadingPreset.All.Length; preset++)
+        {
+            for (var k = FirstHexPipeline; k < PresetPipelines; k++)
+            {
+                if (work is { IsStopped: true })
+                {
+                    return;
+                }
+
+                into[(preset * PresetPipelines) + k] = CreatePipeline(
+                    cache, _modules[preset], preset, "terrainVertex\0"u8, "texturedFragment\0"u8, TerrainPipeline.Shading, farField: k > FirstHexPipeline, step: step, hexTiled: true);
+            }
         }
     }
 
@@ -1129,11 +1204,11 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             return first + (batch.Textured ? 3 : 2);
         }
 
-        return first + (batch.FarField ? 4 : batch.Textured ? 1 : 0);
+        return first + (batch.HexTiled ? FirstHexPipeline + (batch.FarField ? 1 : 0) : batch.FarField ? 4 : batch.Textured ? 1 : 0);
     }
 
-    // Fills one half of _pipelines and returns the wireframe's, null where the GPU has no lines. Stops early once work is
-    // stopped.
+    // Fills one half of _pipelines, but for those through hexagons, and returns the wireframe's, null where the GPU has no
+    // lines. Stops early once work is stopped.
     private VkPipeline CreateDrawPipelines(VkPipelineCache cache, Span<VkPipeline> into, bool step = false, StepWork? work = null)
     {
         for (var i = 0; i < ShadingPreset.All.Length * PresetPipelines; i++)
@@ -1150,7 +1225,8 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                 1 => CreatePipeline(cache, _modules[preset], preset, "terrainVertex\0"u8, "texturedFragment\0"u8, TerrainPipeline.Shading, step: step),
                 2 => CreatePipeline(cache, _modules[preset], preset, "standInPrepassVertex\0"u8, "standInPrepass\0"u8, TerrainPipeline.Prepass, step: step),
                 3 => CreatePipeline(cache, _modules[preset], preset, "prepassVertex\0"u8, "texturedPrepass\0"u8, TerrainPipeline.Prepass, step: step),
-                _ => CreatePipeline(cache, _modules[preset], preset, "terrainVertex\0"u8, "texturedFragment\0"u8, TerrainPipeline.Shading, farField: true, step: step),
+                4 => CreatePipeline(cache, _modules[preset], preset, "terrainVertex\0"u8, "texturedFragment\0"u8, TerrainPipeline.Shading, farField: true, step: step),
+                _ => default,
             };
         }
 
@@ -1186,7 +1262,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     // A pipeline into the Views' targets: the depth pre-pass's into the thin G-buffer, writing depth and setting the
     // ground bit; the shading draws' into the Scene Target, testing depth EQUAL and writing neither; or the wireframe's
     // lines over it.
-    private VkPipeline CreatePipeline(VkPipelineCache cache, VkShaderModule module, int preset, ReadOnlySpan<byte> vertexName, ReadOnlySpan<byte> fragmentName, TerrainPipeline kind, bool farField = false, bool step = false)
+    private VkPipeline CreatePipeline(VkPipelineCache cache, VkShaderModule module, int preset, ReadOnlySpan<byte> vertexName, ReadOnlySpan<byte> fragmentName, TerrainPipeline kind, bool farField = false, bool step = false, bool hexTiled = false)
     {
         var wire = kind == TerrainPipeline.Wire;
         var prepass = kind == TerrainPipeline.Prepass;
@@ -1194,16 +1270,18 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         fixed (byte* vertex = vertexName)
         fixed (byte* fragment = fragmentName)
         {
-            // terrain.slang's Preset and HasFarField, and terrain-nodes.slang's HasStep.
-            var values = stackalloc uint[3];
+            // terrain.slang's Preset, HasFarField and HasHexTiles, and terrain-nodes.slang's HasStep.
+            var values = stackalloc uint[4];
             values[0] = (uint)preset;
             values[1] = farField ? 1u : 0u;
             values[2] = step ? 1u : 0u;
-            var entries = stackalloc VkSpecializationMapEntry[3];
+            values[3] = hexTiled ? 1u : 0u;
+            var entries = stackalloc VkSpecializationMapEntry[4];
             entries[0] = new VkSpecializationMapEntry { ConstantID = 0, Offset = (Brutal.ByteSize32)0, Size = (Brutal.ByteSize64)sizeof(uint) };
             entries[1] = new VkSpecializationMapEntry { ConstantID = 1, Offset = (Brutal.ByteSize32)sizeof(uint), Size = (Brutal.ByteSize64)sizeof(uint) };
             entries[2] = new VkSpecializationMapEntry { ConstantID = 2, Offset = (Brutal.ByteSize32)(2 * sizeof(uint)), Size = (Brutal.ByteSize64)sizeof(uint) };
-            var specialization = new VkSpecializationInfo { MapEntryCount = 3, MapEntries = entries, DataSize = (Brutal.ByteSize64)(3 * sizeof(uint)), Data = values };
+            entries[3] = new VkSpecializationMapEntry { ConstantID = 3, Offset = (Brutal.ByteSize32)(3 * sizeof(uint)), Size = (Brutal.ByteSize64)sizeof(uint) };
+            var specialization = new VkSpecializationInfo { MapEntryCount = 4, MapEntries = entries, DataSize = (Brutal.ByteSize64)(4 * sizeof(uint)), Data = values };
             var stages = stackalloc VkPipelineShaderStageCreateInfo[2];
             stages[0] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.VertexBit, Module = module, Name = vertex, SpecializationInfo = &specialization };
             stages[1] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.FragmentBit, Module = module, Name = fragment, SpecializationInfo = &specialization };
@@ -1338,7 +1416,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     // a far field, so its shading takes the pipeline with that code. Projection, Area and Levels: the View's, for the late
     // cull's Hi-Z test. Changing: whether it holds Nodes that go through a step or have mixed edges, for the pipelines with HasStep.
     private readonly record struct Batch(
-        DrawConstants Constants, int First, int Count, bool Wireframe, bool Textured, bool FarField, float4 Projection, int2 Area, int Levels, TerrainInstance? Terrain,
+        DrawConstants Constants, int First, int Count, bool Wireframe, bool Textured, bool FarField, bool HexTiled, float4 Projection, int2 Area, int Levels, TerrainInstance? Terrain,
         bool Changing);
 
     private readonly struct Ring(VkBuffer buffer, VmaAllocation memory, byte* mapped, ulong address, long bytes)
