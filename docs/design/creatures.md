@@ -9,10 +9,11 @@ How creatures are made and walk, and how an entity gets from the Authority's Tic
 | Topic | Decision | Why |
 | --- | --- | --- |
 | First creature | A walker of 12 to 20 loose stones on 2, 4 or 6 legs | Rigid pieces need no skinning: moved meshes already have motion vectors and shadows |
-| Stones | Recipes for the `RockGenerator`, at most eight different ones a walker; mirrored legs share theirs. Boulders for hips, chest and limbs, Slabs for back, feet and head, and an open joint between any two | The rocks' own look, and little memory. Stones that overlap melt into a clay figure |
+| Stones | Recipes for the `RockGenerator`, at most eight different ones a walker; mirrored legs share theirs. Boulders for hips, chest and limbs, Slabs for back, feet and head. Of a few candidates it takes one that nearly fills its box, and fits limbs to where the rock really ends | The rocks' own look, and little memory. A fracture may take 40% off a side, and what hangs there would float |
+| Joints | A narrow open line at knees and elbows; hips, shoulders and neck are sockets, sunk into the trunk | Stones that overlap everywhere melt into a clay figure; a hip at the trunk's edge tears open in a wide step |
 | Gameplay Output | Bones, gait, mass and which stone hangs where: exact, with golden hashes | Whoever hosts the creature and whoever draws it make the same body from a Recipe |
 | Look | Poses, foot places, bob and lean | Gameplay reads none of it, so nobody sends it |
-| Size and speed | Speed from Froude's number (0.085), stride by Alexander's fit | Large things walk slowly for their size; that is most of what makes them look heavy |
+| Size and speed | Speed from Froude's number (0.06), stride by Alexander's fit | Large things walk slowly for their size; that is most of what makes them look heavy |
 | Feet | Stride by distance walked; a foot that is down keeps its place on the body in doubles | Feet that slide are the first thing one sees |
 
 ## The walk
@@ -21,10 +22,20 @@ How creatures are made and walk, and how an entity gets from the Authority's Tic
 
 - **A step** begins when the leg's share of the stride says so, and only if the foot stands badly. So a creature that stops squares up its feet and then stands still, and one that turns on the spot steps round, by the same rule.
 - **A foot in the air** aims at where it has to stand for the hip to pass over it in the middle of its stance, worked out anew each Frame from speed and turn.
-- **The body** rides at the feet's mean height, tilted as the ground under them is. It sinks when a foot takes weight and leans over the feet that stand, a little before they do. Where a leg would not reach, the body sinks; the foot never leaves its place.
+- **The body** rides at the feet's mean height, tilted as the ground under them is. It dips a little when a foot lands and leans over the feet that stand, a little before they do. Legs reach their feet over a whole stance on the flat. On a slope the body sinks for one that won't, a third of a second ahead and softly, because a body that drops and springs back at each step looks light; the foot never leaves its place.
 - **Two legs** say nothing of the slope ahead, so the body leans into it instead of tilting with it.
 
 The ground is the Surface's own (`ISurface.Sample`), exact ground only, once a Frame for each foot in the air. Ground that changes, by a step of a Bake or by digging, is another Surface: the feet that are down then go straight onto it at once. At home it can't happen.
+
+## Where they go
+
+In the sample `WalkerSystem` moves them in the Tick, with exact arithmetic ([ADR 0029](../adr/0029-exact-determinism-covers-gameplay-output.md)):
+
+- **The ground** is looked at once, in the first Tick: `WalkerGround` keeps for every square metre within 60 m how far it is from trees, rocks, steep ground and water, from the authoritative Scatter at full density. After that a look is one array read.
+- **No path search:** each Tick a walker takes the open way nearest to its goal, out of 17. With none it turns on the spot. Too little open ground to stop in slows it down, so it never turns or stops with a jerk.
+- **The player** is looked at once from 12 m, for ten seconds; then it walks on, and its head follows them.
+
+A game asks for walkers by `--walkers`, 0 to 10. Any other command line has none, so runs that measure, capture or test stay as they were, and a game without walkers hosts no Authority.
 
 ## From Tick to picture
 

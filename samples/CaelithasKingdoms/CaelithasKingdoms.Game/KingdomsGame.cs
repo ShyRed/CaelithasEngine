@@ -29,11 +29,13 @@ public static class KingdomsGame
         var run = RunSettings.Parse(args);
         var body = BodyOption.Parse(args);
         var dawn = new DawnFeature(run, body);
+        var walkers = WalkerFeature.Count(args);
         var builder = EngineApp.CreateBuilder(args)
             .SettingsFile(FileSettingsStore.DefaultPath(KingdomsInfo.Title))
             .UseClient(KingdomsActions.OnFoot)
             .UseBodies(new BodiesOptions { IsGroundCached = body is not { IsFresh: true } })
             .Use(dawn)
+            .UseWalkers(walkers)
             .UseRendering(new RenderingOptions { MainWindow = MainWindow(args) })
             .UseBodyDrawing()
             .UseGameDefaults()
