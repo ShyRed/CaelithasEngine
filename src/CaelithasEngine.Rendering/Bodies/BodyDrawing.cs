@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Procedural.Bodies;
@@ -41,7 +42,7 @@ namespace CaelithasEngine.Rendering.Bodies;
 /// if (game.BodyDrawing.Terrain is { } terrain) { walker.Surface = terrain.Surface; }
 /// </code>
 /// </example>
-public sealed class BodyDrawing
+public sealed class BodyDrawing : IDisposable
 {
     // Higher up nobody lands soon.
     private const double AskingHeight = 1_000_000;
@@ -63,6 +64,7 @@ public sealed class BodyDrawing
     private double3 _eye;
     private long? _seenAt;
     private double3 _velocity;
+    private BodyScatterPlacer? _placer;
 
     internal BodyDrawing(Renderer renderer, BodyList bodies) => (_renderer, _bodies) = (renderer, bodies);
 
@@ -97,6 +99,20 @@ public sealed class BodyDrawing
     /// <see cref="BodyLook.Air"/>.</summary>
     public AtmosphereInstance? Atmosphere { get; private set; }
 
+    /// <summary>What lies and grows on the body drawn: its look's (<see cref="BodyLook.Scatter"/>) until set. Another list, such as
+    /// for another Quality, is placed anew.</summary>
+    public ImmutableArray<BodyScatter> Scatter
+    {
+        get;
+        set => field = value.IsDefault ? [] : value;
+    } = [];
+
+    /// <summary>Whether all of <see cref="Scatter"/> in reach is placed and drawn. True while there is none.</summary>
+    public bool IsScatterSettled => Scatter.IsEmpty || Body is null || _placer is { IsSettled: true };
+
+    // Instances of Scatter that are placed.
+    internal long ScatterInstances => _placer?.Instances ?? 0;
+
     /// <summary>Whether the body's ground is as good as it gets here: made from its coarse map, exact where
     /// <see cref="AsksForGround"/> asked for it, and at rest. What can't be made isn't waited for. False while no body is
     /// drawn.</summary>
@@ -130,6 +146,7 @@ public sealed class BodyDrawing
         _isMapped &= body.Ground is not null;
         Follow(view!, eye, time);
         Want(body);
+        Place(body);
         if (terrain.IsChanging)
         {
             return;
@@ -146,6 +163,30 @@ public sealed class BodyDrawing
         {
             GoToMap(terrain, map);
         }
+    }
+
+    // The renderer ends it before itself: placing runs on threads that outlive both.
+    void IDisposable.Dispose()
+    {
+        _placer?.Dispose();
+        _placer = null;
+    }
+
+    // On exact ground alone. Ground made again for a body whose maps had gone is another, with the same bits.
+    private void Place(Body body)
+    {
+        if (_placer is not null && (!ReferenceEquals(_placer.Ground, body.Ground) || _placer.Scatters != Scatter))
+        {
+            _placer.Dispose();
+            _placer = null;
+        }
+
+        if (_placer is null && !Scatter.IsEmpty && _isLow && body.Ground is { } ground)
+        {
+            _placer = new BodyScatterPlacer(_renderer, _renderer.Generation, ground, new UniversePosition(body.Frame, default), Scatter);
+        }
+
+        _placer?.Advance(_eye);
     }
 
     private bool HasPlacedBody()
@@ -239,6 +280,7 @@ public sealed class BodyDrawing
         }
 
         Terrain!.Material = look.Material;
+        Scatter = look.Scatter;
         Breathe(look, Terrain.Centre);
         _isMapped = body.Ground?.Drawn is not null;
         (_seenAt, _wanted) = (null, 0);
@@ -282,6 +324,8 @@ public sealed class BodyDrawing
             _renderer.RemoveAtmosphere(atmosphere);
         }
 
+        _placer?.Dispose();
+        (_placer, Scatter) = (null, []);
         (Body, Terrain, Atmosphere, _isMapped, _isLow, _wanted) = (null, null, null, false, false, 0);
     }
 

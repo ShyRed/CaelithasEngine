@@ -2,6 +2,7 @@ using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Maths;
+using CaelithasEngine.Procedural.Noise;
 using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasEngine.Procedural.Scatter;
@@ -83,6 +84,49 @@ public sealed class SurfaceScatter
     public int Level { get; }
 
     internal LayerPlan[] Layers { get; }
+
+    /// <summary>The rings of Nodes around a placed one whose ground is read: 1, or more where a layer looks uphill
+    /// (<see cref="ScatterLayer.Below"/>).</summary>
+    internal int GroundRings
+    {
+        get
+        {
+            var rings = 0;
+            foreach (var plan in Layers)
+            {
+                rings = Math.Max(rings, plan.BelowRings);
+            }
+
+            return rings + 1;
+        }
+    }
+
+    /// <summary>Whether all the exact ground is there that placing <paramref name="node"/> reads: the Node's, that of the Nodes
+    /// around, and farther where a layer looks uphill (<see cref="ScatterLayer.Below"/>).</summary>
+    /// <param name="ground">The body's exact ground.</param>
+    /// <param name="node">A Node at <see cref="Level"/>.</param>
+    /// <returns><see cref="GroundState.Failed"/> if some can't be made, so waiting won't help; else
+    /// <see cref="GroundState.Missing"/> until all is there.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="ground"/> is null.</exception>
+    public GroundState StateOf(IExactGround ground, NodeId node)
+    {
+        ArgumentNullException.ThrowIfNull(ground);
+        var (around, all) = (new ScatterUphill.Around(node, GroundRings), GroundState.Exact);
+        for (var i = 0; i < around.Count; i++)
+        {
+            if (around.TryNode(i, out var near) && ground.StateOf(near) is var state and not GroundState.Exact)
+            {
+                if (state == GroundState.Failed)
+                {
+                    return state;
+                }
+
+                all = state;
+            }
+        }
+
+        return all;
+    }
 
     /// <summary>The layers <see cref="Place"/> places: every layer before the first GPU layer.</summary>
     public int CpuLayers { get; }
@@ -187,6 +231,11 @@ public sealed class SurfaceScatter
             {
                 SlotConstants(slots, slot);
             }
+        }
+
+        if (GroundRings is > 1 and var rings)
+        {
+            ground.Uphill.Prepare(node, rings);
         }
 
         for (var layer = 0; layer < Layers.Length; layer++)
@@ -411,7 +460,10 @@ public sealed class SurfaceScatter
             var cell = stretch * Radius * scale / plan.Cells;
             var radius = plan.Spacing / cell;
             slots.RadiusLimit[index] = (long)Math.Ceiling(radius * radius * ((double)One * One));
-            slots.DensityLimit[index] = (int)Math.Round(plan.Density * (CubeLattice.MinArea / area) * 4096);
+            var side = Radius * scale / plan.Cells;
+            slots.DensityLimit[index] = plan.CandidatesPerSquareMetre is { } wanted
+                ? (int)Math.Min(Math.Round(wanted * area * side * side * 4096), 4096)
+                : (int)Math.Round(plan.Density * (CubeLattice.MinArea / area) * 4096);
             slots.SlopeS[index] = (float)(1 / (quadS * quadS));
             slots.SlopeT[index] = (float)(1 / (quadT * quadT));
             var context = plan.Context is { } light ? light.Radius / cell : 0;
@@ -468,6 +520,27 @@ public sealed class SurfaceScatter
                 var owner = slots.Node[slot];
                 var chunk = ground.Chunk(slot)!;
                 if (!plan.Grows(chunk.Heights, (int)(x - ((long)owner.X * cells)), (int)(y - ((long)owner.Y * cells)), u, v, slots.SlopeS[index], slots.SlopeT[index]))
+                {
+                    continue;
+                }
+
+                var share = 1.0;
+                if (plan.Clumps is not null)
+                {
+                    // On its own Node's triangles, so every Node that recomputes the candidate asks at the same point.
+                    var point = GroundPoint(chunk.Points, cells, (int)(x - ((long)owner.X * cells)), (int)(y - ((long)owner.Y * cells)), u, v, out _, out _);
+                    share = plan.Clumped(point);
+                }
+
+                if (plan.Below is { } below && (int)(hash & 0xFFF) < slots.DensityLimit[index] * share)
+                {
+                    // By its own Node's grid too.
+                    var along = ((double)(x - ((long)owner.X * cells)) + (u * (1.0 / One))) / cells;
+                    var across = ((double)(y - ((long)owner.Y * cells)) + (v * (1.0 / One))) / cells;
+                    share *= ground.Uphill.Share(owner, along, across, plan.BelowCosine, below.Reach, plan.BelowRings);
+                }
+
+                if ((int)(hash & 0xFFF) >= slots.DensityLimit[index] * share)
                 {
                     continue;
                 }
@@ -760,7 +833,7 @@ public sealed class SurfaceScatter
     /// <see cref="LayerPlan.Gap"/> of that edge are left out: <see cref="ScatterChunk.Around"/> may then miss an instance
     /// near a cube corner, but never holds one its own Node does not place.
     /// </remarks>
-    private static void EmitAround(LayerPlan plan, int layer, ScatterGround ground, ScatterSlots slots, ScatterWindow window, ScatterChunk output)
+    private void EmitAround(LayerPlan plan, int layer, ScatterGround ground, ScatterSlots slots, ScatterWindow window, ScatterChunk output)
     {
         var origin = output.Origin;
         var side = window.Side;
@@ -918,13 +991,20 @@ public sealed class SurfaceScatter
         private readonly int[] _variantLimits;
         private readonly int[][]? _contextLimits;
 
-        public LayerPlan(ScatterLayer layer, Seed seed, int cells, int level, int halo, int corner, float tanSquared)
+        public LayerPlan(ScatterLayer layer, Seed seed, int cells, int level, int halo, int corner, float tanSquared, float leastTanSquared)
         {
             Seed = seed;
             Gpu = layer.Gpu;
             Spacing = layer.Spacing;
             Density = layer.Density;
             Clearance = layer.Clearance;
+            if (layer.PerSquareMetre is { } count)
+            {
+                // Of c candidates a square metre, thinning by the spacing s keeps (1 − exp(−c·π·s²)) / (π·s²).
+                var disc = Math.PI * layer.Spacing * layer.Spacing;
+                CandidatesPerSquareMetre = -DetMath.Log(1 - (count * disc)) / disc;
+            }
+
             Cells = cells;
             FaceCells = (long)cells << level;
             Halo = halo;
@@ -934,6 +1014,9 @@ public sealed class SurfaceScatter
             MinAltitude = (float)layer.MinAltitude;
             MaxAltitude = (float)layer.MaxAltitude;
             SlopeLimit = tanSquared;
+            LeastSlope = leastTanSquared;
+            Clumps = layer.Clumps;
+            Below = layer.Below;
             MinScale = layer.MinScale;
             ScaleRange = layer.MaxScale - layer.MinScale;
             Sink = layer.Sink;
@@ -965,6 +1048,9 @@ public sealed class SurfaceScatter
 
         public double Clearance { get; }
 
+        /// <summary>The candidates that leave <see cref="ScatterLayer.PerSquareMetre"/>; null for <see cref="Density"/>.</summary>
+        public double? CandidatesPerSquareMetre { get; }
+
         /// <summary>Cells along a Node's side.</summary>
         public int Cells { get; }
 
@@ -993,6 +1079,24 @@ public sealed class SurfaceScatter
 
         /// <summary>The steepest slope's tangent, squared.</summary>
         public float SlopeLimit { get; }
+
+        /// <summary>The least steep slope's tangent, squared.</summary>
+        public float LeastSlope { get; }
+
+        /// <summary>The layer's clumps, or null.</summary>
+        public ScatterClumps? Clumps { get; }
+
+        /// <summary>The noise of the clumps: every layer's the same, so that layers with clumps of one size gather in the same places.</summary>
+        public NoiseKey ClumpKey { get; init; }
+
+        /// <summary>The steeper ground the layer lies below, or null.</summary>
+        public ScatterBelow? Below { get; }
+
+        /// <summary>The cosine of <see cref="ScatterBelow.Steeper"/>.</summary>
+        public double BelowCosine { get; init; }
+
+        /// <summary>The rings of Nodes <see cref="ScatterBelow.Reach"/> spans; 0 without one.</summary>
+        public int BelowRings { get; init; }
 
         public float MinScale { get; }
 
@@ -1054,7 +1158,20 @@ public sealed class SurfaceScatter
             }
 
             var height = h00 + (gs * tx) + (gt * ty);
-            return height >= MinAltitude && height <= MaxAltitude && (gs * gs * slopeS) + (gt * gt * slopeT) <= SlopeLimit;
+            var tanSquared = (gs * gs * slopeS) + (gt * gt * slopeT);
+            return height >= MinAltitude && height <= MaxAltitude && tanSquared <= SlopeLimit && tanSquared >= LeastSlope;
+        }
+
+        /// <summary>The share of the density at a point of the ground, by <see cref="Clumps"/>: gradient noise in two octaves,
+        /// from none at its mean to all where a quarter of the ground lies higher.</summary>
+        public double Clumped(double3 point)
+        {
+            var clumps = Clumps!;
+            var at = point / clumps.Size;
+            var noise = GradientNoise.Sample(ClumpKey, at) + (0.5 * GradientNoise.Sample(ClumpKey, (at * 2) + new double3(0.5, 0.5, 0.5)));
+            var inside = Math.Clamp(noise * 4, 0, 1);
+            inside *= inside * (3 - (2 * inside));
+            return clumps.Between + ((1 - clumps.Between) * inside);
         }
 
         /// <summary>The 16-bit roll each variant is picked below, cumulative by the weights.</summary>

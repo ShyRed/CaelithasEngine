@@ -58,6 +58,12 @@ It takes the mean of all land, so a world has no belts of desert and forest yet.
 
 **No visible repeat,** though no grass hides it: from Medium up its ground is read through hexagons, and patches vary it from 128 m on. At Low, without hexagons, the patches begin at 14 to 40 m ([texture-repeat.md](texture-repeat.md)).
 
+### Its stones
+
+A bare world is a stony desert in its ground's colour. A world with a meadow has none yet: strewn over grass they looked foreign, and scree and rockfall below its cliffs, in the colour of their rock, wait until the ground under them turns to gravel (W7b) and they have a texture (`HasScree` in `DawnScene`). All are starting Recipes of [`StoneRecipe`](body-scatter.md#stones). They come once the exact ground is there.
+
+A Quality sets how far they are shown (`StoneQuality`). Low leaves out those under 0.35 m.
+
 ### Where the player lands
 
 `LandingSearch` looks on the map by fixed rules, on a thread of its own:

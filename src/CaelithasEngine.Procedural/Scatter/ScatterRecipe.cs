@@ -20,13 +20,23 @@ namespace CaelithasEngine.Procedural.Scatter;
 public sealed record ScatterLayer(string Name, double Spacing)
 {
     /// <summary>The share of candidates kept before the spacing thins them, from 0 to 1.</summary>
-    /// <remarks>Exact where the lattice's cells are smallest, at the cube's corners; elsewhere each Node keeps fewer
-    /// in proportion to its larger cells, so candidates per square metre are the same everywhere. Spacing caps the
+    /// <remarks>Exact where the lattice's cells are smallest, at the middle of a face's edges; elsewhere each Node keeps fewer,
+    /// so a layer is up to 4.4 times sparser there (#545). <see cref="PerSquareMetre"/> is even everywhere. Spacing caps the
     /// result: at 1, about 1 / (π · Spacing²) instances per square metre survive.</remarks>
     public double Density { get; init; } = 1;
 
+    /// <summary>How many instances a square metre there are, in place of <see cref="Density"/>; null, the default, for that. The
+    /// thinning by the spacing is made up for, so it holds anywhere on the body, before clearances and where clumps and
+    /// <see cref="Below"/> leave all.</summary>
+    /// <remarks>At most 0.9 / (π · Spacing²): thinning can't keep more.</remarks>
+    public double? PerSquareMetre { get; init; }
+
     /// <summary>The steepest ground in degrees, from 0 to 90, measured on the Surface Chunk's triangles.</summary>
     public double MaxSlope { get; init; } = 90;
+
+    /// <summary>The least steep ground in degrees, from 0 to <see cref="MaxSlope"/>, such as for blocks that lie where rock shows.
+    /// CPU layers only.</summary>
+    public double MinSlope { get; init; }
 
     /// <summary>The lowest ground in metres above the Surface's radius.</summary>
     public double MinAltitude { get; init; } = double.NegativeInfinity;
@@ -76,7 +86,15 @@ public sealed record ScatterLayer(string Name, double Spacing)
     /// </summary>
     public ScatterLightContext? Context { get; init; }
 
-    /// <summary>Writes every field, in declaration order.</summary>
+    /// <summary>The clumps its instances gather in, such as stones; null, the default, for even ground. CPU layers only.</summary>
+    public ScatterClumps? Clumps { get; init; }
+
+    /// <summary>The steeper ground its instances lie below, such as scree under a cliff; null, the default, for anywhere. CPU
+    /// layers only.</summary>
+    public ScatterBelow? Below { get; init; }
+
+    /// <summary>Writes every field: first those every layer has, then by name those that are set, so a new one leaves the keys
+    /// of layers without it as they were.</summary>
     public void Write(ref RecipeWriter writer)
     {
         writer.Write(Name);
@@ -106,8 +124,57 @@ public sealed record ScatterLayer(string Name, double Spacing)
         writer.Write(Gpu);
         writer.Write(Context is not null);
         Context?.Write(ref writer);
+        if (PerSquareMetre is { } count)
+        {
+            writer.Write(nameof(PerSquareMetre));
+            writer.Write(count);
+        }
+
+        if (MinSlope > 0)
+        {
+            writer.Write(nameof(MinSlope));
+            writer.Write(MinSlope);
+        }
+
+        if (Clumps is { } clumps)
+        {
+            writer.Write(nameof(Clumps));
+            writer.Write(clumps.Size);
+            writer.Write(clumps.Between);
+        }
+
+        if (Below is { } below)
+        {
+            writer.Write(nameof(Below));
+            writer.Write(below.Steeper);
+            writer.Write(below.Reach);
+        }
     }
 }
+
+/// <summary>
+/// How a Scatter layer's instances gather: <see cref="ScatterLayer.Density"/> holds within the clumps and falls to a share of
+/// itself between them, by smooth noise fixed to the ground. Layers with clumps of the same size gather in the same places, such as small stones around blocks.
+/// </summary>
+/// <param name="Size">About how many metres a clump and the gap beside it span together, from 1. The clumps' edges fray at half of
+/// it.</param>
+/// <param name="Between">The share of the density left between clumps, from 0 to 1.</param>
+public sealed record ScatterClumps(double Size, double Between);
+
+/// <summary>
+/// Steeper ground a Scatter layer's instances lie below: <see cref="ScatterLayer.Density"/> holds at its foot and falls evenly to
+/// none at the reach. Only ground that lies higher than an instance counts.
+/// </summary>
+/// <remarks>Read from the ground every 5 m or closer, so a narrower cliff may be missed. An instance that lies on ground as steep
+/// itself has it above it too: <see cref="ScatterLayer.MaxSlope"/> keeps instances off.</remarks>
+/// <param name="Steeper">How steep that ground is at least, in degrees, above 0 and below 90.</param>
+/// <param name="Reach">How far from it instances lie, in metres, from 1 to <see cref="ScatterGenerator.MaxBelowReach"/>.</param>
+/// <example>
+/// <code>
+/// var scree = new ScatterLayer("scree", Spacing: 0.6) { MaxSlope = 40, Below = new ScatterBelow(Steeper: 42, Reach: 60) };
+/// </code>
+/// </example>
+public sealed record ScatterBelow(double Steeper, double Reach);
 
 /// <summary>A layer instance's Light Context, from how its layer's instances stand around it.</summary>
 /// <remarks>Any Scatter layer's, such as trees' or shrubs'; a forest maps it to the tree Generator's own

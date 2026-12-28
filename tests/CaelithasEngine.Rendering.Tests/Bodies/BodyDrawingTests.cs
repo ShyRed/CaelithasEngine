@@ -5,6 +5,9 @@ using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Platform;
 using CaelithasEngine.Procedural.Bodies;
+using CaelithasEngine.Procedural.Meshes;
+using CaelithasEngine.Procedural.Rocks;
+using CaelithasEngine.Procedural.Scatter;
 using CaelithasEngine.Procedural.Terrain;
 using CaelithasEngine.Rendering.Bodies;
 using CaelithasEngine.Rendering.Terrain;
@@ -68,6 +71,22 @@ public sealed class BodyDrawingTests : IDisposable
         Assert.Same(body.Ground!.Drawn, terrain.Surface);
         Assert.True(first.Sample(Up).Height != terrain.Surface.Sample(Up).Height);
         Allocations.AssertNone(host.Client.RunFrame, runs: 10);
+
+        // Stones on it, by the list its look or the game gives: placed once all exact ground they read is there, at rest without
+        // allocating, again for another list, and gone with it.
+        Assert.True(drawing.IsScatterSettled);
+        var stones = StoneRecipe.StonyDesert(3) with { Smallest = 0.6, Largest = 4, Details = new DetailBudgets(400, 150, 50, 20) };
+        drawing.Scatter = StoneScatter.Of(stones, end: 0.01f, reach: 150);
+        Until(() => drawing.IsScatterSettled, "its stones");
+        var many = drawing.ScatterInstances;
+        Allocations.AssertNone(host.Client.RunFrame, runs: 10);
+        drawing.Scatter = StoneScatter.Of(stones with { Cover = 0.03, Below = new ScatterBelow(60, 200) }, end: 0.01f, reach: 150);
+        Until(() => drawing.IsScatterSettled, "fewer stones");
+        Assert.InRange(drawing.ScatterInstances, 0, many / 3);
+        Assert.True(many > 50, $"Only {many} stones.");
+        drawing.Scatter = [];
+        host.Client.RunFrame();
+        Assert.Equal(0, drawing.ScatterInstances);
 
         // It looks as a terrain made from its ground does.
         var seen = Picture("seen");
