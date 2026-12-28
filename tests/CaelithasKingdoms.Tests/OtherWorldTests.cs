@@ -254,7 +254,7 @@ public sealed class OtherWorldTests
     [InlineData(0, 3, 6_371_000, LandingGround.Front, LandingHint.Mountains)]
     [InlineData(0, 0, 100_000, LandingGround.Land, LandingHint.Mountains)]
     [InlineData(1, 1, 6_371_000, LandingGround.Sea, LandingHint.Mountains)]
-    [InlineData(0.7, 1, 6_371_000, LandingGround.Land, LandingHint.Volcano, 3)]
+    [InlineData(0.7, 1, 6_371_000, LandingGround.Land, LandingHint.Volcano, 3, Traits = ["Category", "Slow"])]
     [InlineData(0.6, 1, 6_371_000, LandingGround.Shore, LandingHint.Volcano)]
     public void The_player_lands_by_day_on_the_best_ground_there_is(double sea, double relief, double radius, object expected, object? hint = null, double volcanoes = 0)
     {
@@ -262,17 +262,21 @@ public sealed class OtherWorldTests
         using var pool = new GenerationPool(new GenerationPoolOptions { Threads = 4, TeamThreads = 4, Priority = ThreadPriority.Normal });
         using var bakes = new BodyBakes(pool);
         var bake = bakes.Request(recipe);
+
+        // Steep volcanoes stand on the whole map only, which the game looks on.
+        BodyMap? map = null;
         Eventually.Until(
             () =>
             {
                 bakes.Integrate();
-                return bake.Shape is not null;
+                map = volcanoes > 0 ? bake.Coarse : bake.Shape;
+                return map is not null;
             },
-            "the shape");
-        var ground = new CoarseSurface(bake.Recipe, bake.Shape!);
+            "the map");
+        var ground = new CoarseSurface(bake.Recipe, map!);
         foreach (var sun in (ReadOnlySpan<double3>)[new(1, 0, 0), new(0, 0, 1), new(-0.6, 0.64, -0.48)])
         {
-            var landing = LandingSearch.Find(bake.Shape!, ground, sun, (LandingHint)(hint ?? LandingHint.None));
+            var landing = LandingSearch.Find(map!, ground, sun, (LandingHint)(hint ?? LandingHint.None));
             Assert.Equal(expected, landing.Ground);
             Assert.InRange(double3.Dot(landing.Direction, sun), 0.24, 0.88);
             Assert.True(LandingSearch.IsDay(landing.Direction, sun) && !LandingSearch.IsDay(landing.Direction, sun * -1));
