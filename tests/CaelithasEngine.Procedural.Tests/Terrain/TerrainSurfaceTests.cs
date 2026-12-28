@@ -22,10 +22,11 @@ public sealed class TerrainSurfaceTests
     private static readonly TerrainSurface Rugged = Generate(
         new TerrainRecipe { Seed = Seed.From(11), Radius = 600_000, ContinentOctaves = 2, DetailHeight = 6_000, DetailOctaves = 20, BaseHeight = -500 });
 
-    // Generated bodies, whose ground comes from a map and noise: one of Earth's size and one with cells of 5 km.
+    // Generated bodies, whose ground comes from a map and noise: one of Earth's size and one with cells of 5 km, both of
+    // which BodyRegionsTests read too.
     private static readonly ISurface[] Surfaces =
     [
-        Default, Rugged, CoarseSurfaceTests.Make(new BodyRecipe { Seed = 47 }), CoarseSurfaceTests.Make(new BodyRecipe { Seed = 5, Radius = 200_000 }),
+        Default, Rugged, CoarseSurfaceTests.Make(new BodyRecipe { Seed = 47 }), CoarseSurfaceTests.Make(new BodyRecipe { Seed = 47, Radius = 200_000 }),
     ];
 
     private static readonly LiquidKind Methane = new()
