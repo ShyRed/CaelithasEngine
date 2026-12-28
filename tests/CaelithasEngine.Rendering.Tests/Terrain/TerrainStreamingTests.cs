@@ -513,6 +513,7 @@ public sealed class TerrainStreamingTests
                 between ??= streamer.Surface;
                 Assert.Same(between, streamer.Surface);
                 Assert.True(between.IsForLookingOnly && between != before && between != after);
+                Assert.Equal("raised", between.SampleClass(place)?.Name);
 
                 // Its Nodes were selected by the ground before, so the morph has to go by that too.
                 Assert.Equal(before.LevelError(5), between.LevelError(5));

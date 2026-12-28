@@ -1,5 +1,7 @@
+using Brutal.Numerics;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Procedural.Bodies;
+using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasEngine.Procedural.Tests.Bodies;
 
@@ -86,6 +88,64 @@ public sealed class SurfaceClassTests
         Assert.True(found >= atLeast * all, $"{rows}: {(double)found / all:P2} of {body}");
     }
 
+    // Exact ground asks the map's own table, with what only ground knows: how steep it is and how far above a river. Rows of a developer's
+    // own ask for that here, as the default ones, steeper and nearer, cover too few places. Elsewhere a place has the class of the map's
+    // cell, but where a border runs or a mountain stands higher than its cell.
+    [Fact]
+    [Trait("Category", "Slow")]
+    public void Class_OnExactGround_IsTheMaps_ButWhereARowAsksForSlopeOrWater()
+    {
+        var table = SurfaceClasses.Default.Before("rock", new SurfaceClass("steep") { Slope = (10, null) }).Before("rock", new SurfaceClass("low") { OverWater = (null, 40) });
+        var recipe = new BodyRecipe { Seed = 1, SurfaceClasses = table };
+        var map = SharedBodies.Bake(recipe);
+        var (classes, height) = (map.Layer<byte>("class"), map.Layer<float>("height"));
+        using var launch = new BodyRegionsTests.Launch(threads: 4);
+        var ground = launch.Regions.Of(recipe, map, 1);
+
+        // Where most water comes down from hills. Half of the places lie by that river, if one is found.
+        var drained = map.Layer<float>("drained");
+        var river = map.Grid.Direction(Enumerable.Range(0, map.Grid.Count).Where(cell => height[cell] > 500).MaxBy(cell => drained[cell]));
+        var node = ground.Cut.NodeOf(ground.Cut.RegionOf(CubeSphere.NodeAt(river, 12)));
+        launch.UntilExact(ground, node);
+        Assert.True(ground.TryGround(node, out var surface));
+
+        var (random, count) = (new Random(1), new Dictionary<string, int>());
+        var (same, others) = (0, 0);
+        for (var n = 0; n < 5_000; n++)
+        {
+            var place = CubeSphere.Direction(node.Face, (node.X + random.NextDouble()) / (1 << node.Level), (node.Y + random.NextDouble()) / (1 << node.Level));
+            for (var draw = 0; n % 2 == 0 && draw < 50 && !(surface.SampleLiquid(place).Level > 0); draw++)
+            {
+                // A river's level goes on for some hundred metres to both sides, so few places near one have it.
+                var beside = river + (new double3(random.NextDouble() - 0.5, random.NextDouble() - 0.5, random.NextDouble() - 0.5) * (2.0 / map.Grid.Size));
+                beside *= 1 / beside.Length();
+                place = CubeSphere.NodeAt(beside, node.Level) == node ? beside : place;
+            }
+
+            var (here, water) = (surface.Sample(place), surface.SampleLiquid(place).Level);
+            var name = surface.SampleClass(place)!.Name;
+            count[name] = count.GetValueOrDefault(name) + 1;
+            var isSteep = double3.Dot(here.Normal, place) < Math.Cos(10 * Math.PI / 180);
+            var isLow = water > 0 && here.Height < water + 40;
+            Assert.True(name is "sea" or "lake" || name == "steep" == isSteep, $"{name} at {place}.");
+            Assert.True(name is "sea" or "lake" or "steep" || name == "low" == isLow, $"{name} at {here.Height} m by water at {water} m.");
+            if (name is not ("steep" or "low"))
+            {
+                (same, others) = table[classes[map.Grid.CellAt(place)]].Name == name ? (same + 1, others) : (same, others + 1);
+            }
+        }
+
+        // A game asks for every wheel and every step.
+        var (toMiddle, before) = (CubeSphere.Direction(node.Face, (node.X + 0.5) / (1 << node.Level), (node.Y + 0.5) / (1 << node.Level)), GC.GetAllocatedBytesForCurrentThread());
+        for (var n = 0; n < 100; n++)
+        {
+            surface.SampleClass(toMiddle);
+        }
+
+        Assert.Equal(before, GC.GetAllocatedBytesForCurrentThread());
+        Assert.True(same > 3 * others && count["steep"] > 50 && count["low"] > 50, $"{same} of {same + others} as on the map; {string.Join(", ", count)}");
+    }
+
     // A developer tries one table after another: no stage before it runs again, and no Bake Region is solved again.
     [Fact]
     public void AnotherTable_ChangesTheKeyOfItsOwnStage_AndOfNoRegion()
@@ -118,7 +178,7 @@ public sealed class SurfaceClassTests
         var error = Assert.Throws<ArgumentException>(() => table switch
         {
             "twice" => SurfaceClasses.Of([new("ice"), new("ice")]),
-            "nameless" => SurfaceClasses.Of([default]),
+            "nameless" => SurfaceClasses.Of([new("")]),
             "backwards" => SurfaceClasses.Of([new("dry") { Rain = (2, 1) }]),
             "not a number" => SurfaceClasses.Of([new("odd") { Mean = (double.NaN, null) }]),
             _ => SurfaceClasses.Default.Before("mud", new("bog")),
