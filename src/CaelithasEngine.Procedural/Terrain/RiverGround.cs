@@ -185,6 +185,9 @@ internal static class RiverGround
     }
 
     /// <summary>A Node's liquid (<see cref="ISurface.BuildLiquid"/>). Free right after the same thread has built the Node.</summary>
+    /// <remarks>A river's level never stands over its bank, so it goes with the ground, and that with <see cref="SurfaceChunk.GridStep"/>. It is what this
+    /// thread kept from the Node it built last, for whichever grid; a chunk that asks for its liquid (<see cref="SurfaceChunk.BuildLiquid"/>,
+    /// <see cref="SurfaceChunk.BuildStep"/>) does so right after that, on the same thread. Asked for by itself it is the full grid's.</remarks>
     [HotPath]
     public static void FillLiquid(IRiverGround ground, in LiquidSample sea, NodeId node, Span<LiquidSample> samples)
     {
