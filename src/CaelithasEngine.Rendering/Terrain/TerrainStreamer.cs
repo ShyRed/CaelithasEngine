@@ -863,8 +863,9 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
             for (var i = 0; i < SurfaceChunk.Samples; i++)
             {
                 var sample = SurfaceChunk.IndexOf(i, j);
-                wetAfter |= depths[sample] >= 0;
-                if (depths[sample] + (higher.IsEmpty ? 0 : Math.Max(higher[sample], 0)) >= 0 || chunk.IsBesideLine(sample))
+                var isLine = chunk.IsBesideLine(sample);
+                wetAfter |= depths[sample] >= 0 || isLine;
+                if (depths[sample] + (higher.IsEmpty ? 0 : Math.Max(higher[sample], 0)) >= 0 || isLine)
                 {
                     for (var y = Math.Max((j - Near - 1) >> 3, 0); y <= Math.Min((j + Near) >> 3, Blocks - 1); y++)
                     {

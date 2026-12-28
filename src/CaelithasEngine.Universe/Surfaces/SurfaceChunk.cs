@@ -48,6 +48,7 @@ public sealed class SurfaceChunk
     private readonly double3[] _points = new double3[TileLength];
     private float[] _depths = [];
     private uint[] _lines = [];
+    private double _spacing;
     private float[] _higher = [];
     private uint[] _normalsBefore = [];
 
@@ -125,12 +126,10 @@ public sealed class SurfaceChunk
     /// <summary>Whether a river too narrow for the Node's grid runs beside a sample, border left out: then triangles there may show it, wet or
     /// not. Of a Node with liquid.</summary>
     /// <param name="index">The sample's (<see cref="IndexOf"/>).</param>
-    public bool IsBesideLine(int index) => IsLine((float)BitConverter.UInt16BitsToHalf((ushort)_lines[index]), (float)BitConverter.UInt16BitsToHalf((ushort)(_lines[index] >> 16)), Spacing);
+    public bool IsBesideLine(int index) => IsLine((float)BitConverter.UInt16BitsToHalf((ushort)_lines[index]), (float)BitConverter.UInt16BitsToHalf((ushort)(_lines[index] >> 16)), _spacing);
 
     // A triangle's corners take their numbers from at most three samples away. At every second row and column the grid is twice as wide.
     private static bool IsLine(float across, float width, double spacing) => width > 0 && 4 * spacing > width && Math.Abs(across) <= (width / 2) + (3 * spacing);
-
-    private double Spacing => (_points[IndexOf(1, 0)] - _points[IndexOf(0, 0)]).Length();
 
     /// <summary>Works out the built Node's liquid from <paramref name="surface"/>, after
     /// <see cref="ISurface.Build"/>.</summary>
@@ -178,7 +177,7 @@ public sealed class SurfaceChunk
             _lines = new uint[TileLength];
         }
 
-        var spacing = Spacing;
+        _spacing = (_points[IndexOf(1, 0)] - _points[IndexOf(0, 0)]).Length();
         LiquidSample? line = null;
         var drowned = 0;
         for (var j = 0; j < Samples; j++)
@@ -194,7 +193,7 @@ public sealed class SurfaceChunk
                     (Liquid, LiquidLevel) = (sample.Kind, sample.Level);
                 }
 
-                line ??= sample.Kind is not null && IsLine(sample.Across, sample.RiverWidth, spacing) ? sample : null;
+                line ??= sample.Kind is not null && IsLine(sample.Across, sample.RiverWidth, _spacing) ? sample : null;
             }
         }
 
