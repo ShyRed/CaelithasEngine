@@ -23,7 +23,7 @@ public sealed class OtherWorldTests
     [InlineData("6", "0, 1, 2, 5, ")]
     [InlineData("8", "0, 1, 2, 5, ")]
     [InlineData("99", "0, 1, 2, 5, ")]
-    [InlineData("5:lukewarm", "temperate, desert, ocean, frozen or rocky")]
+    [InlineData("5:lukewarm", "temperate, noise, desert, ocean, frozen or rocky")]
     [InlineData("5:frozen:cold", "--world 5:frozen:7")]
     [InlineData("frozen", "--world 5")]
     public void A_world_is_a_rocky_body_beside_the_home_as_it_is_or_made_to_order(string value, string? wrong)

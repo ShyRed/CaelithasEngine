@@ -1,0 +1,79 @@
+using Brutal.Numerics;
+using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Procedural.Bodies;
+using CaelithasEngine.Universe.Surfaces;
+
+namespace CaelithasEngine.Bench.Benchmarks;
+
+/// <summary>One Surface Chunk of a generated body's exact ground with its water, 610 m wide, in the valley of the body's largest
+/// river: <c>BodyGround.Chunk</c> with the hills and valleys rivers make, <c>BodyGround.ChunkNoise</c> the same Nodes with hills
+/// of noise (<see cref="BodyRecipe.Valleys"/> 0). Each invoke builds the next of 64 Nodes, a square of 5 km. The first is to take
+/// at most twice as long as the second.</summary>
+internal sealed class BodyGroundChunk(string name, double? valleys) : Benchmark
+{
+    private const int Level = 14;
+    private const int Side = 8;
+
+    private readonly NodeId[] _nodes = new NodeId[Side * Side];
+    private readonly SurfaceChunk _chunk = new();
+    private readonly LiquidSample[] _liquid = new LiquidSample[SurfaceChunk.TileLength];
+    private ISurface? _ground;
+    private int _next;
+
+    public override string Name => name;
+
+    public static Benchmark[] All() => [new BodyGroundChunk("BodyGround.Chunk", null), new BodyGroundChunk("BodyGround.ChunkNoise", 0)];
+
+    public override void Setup(BenchContext context)
+    {
+        using var pool = new GenerationPool(new GenerationPoolOptions { Priority = ThreadPriority.Normal });
+        using var bodies = new BodyList(pool);
+        var body = bodies.Add(new BodyRecipe { Seed = 47, Valleys = valleys });
+        Wait(() => body.Ground is not null);
+        var square = CubeSphere.NodeAt(LargestRiver(body.Bake!.Coarse!), Level - 3);
+        Wait(() =>
+        {
+            body.Ground!.Want([new GroundWant(square, 1)]);
+            return body.Ground.TryGround(square, out _ground);
+        });
+        for (var k = 0; k < _nodes.Length; k++)
+        {
+            _nodes[k] = square.Child(k >> 4).Child((k >> 2) & 3).Child(k & 3);
+        }
+
+        void Wait(Func<bool> isThere)
+        {
+            while (!isThere())
+            {
+                if (body.Bake!.State is BodyBakeState.Failed)
+                {
+                    throw new InvalidOperationException("The body could not be made.");
+                }
+
+                bodies.Want(body);
+                bodies.Integrate();
+                Thread.Sleep(1);
+            }
+        }
+    }
+
+    public override void Invoke()
+    {
+        var node = _nodes[_next++ % _nodes.Length];
+        _ground!.Build(node, _chunk);
+        _ground.BuildLiquid(node, _liquid);
+    }
+
+    // The middle of the coarse cell through which the most water runs to the sea, among hills.
+    private static double3 LargestRiver(BodyMap map)
+    {
+        var (height, drained) = (map.Layer<float>("height"), map.Layer<float>("drained"));
+        var best = -1;
+        for (var cell = 0; cell < map.Grid.Count; cell++)
+        {
+            best = height[cell] is > 200 and < 1_500 && (best < 0 || drained[cell] > drained[best]) ? cell : best;
+        }
+
+        return map.Grid.Direction(best);
+    }
+}

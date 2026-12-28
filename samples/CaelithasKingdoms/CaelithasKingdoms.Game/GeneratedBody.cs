@@ -4,6 +4,7 @@ using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Procedural.Bodies;
 using CaelithasEngine.Procedural.Terrain;
+using CaelithasEngine.UI.Bodies;
 using CaelithasEngine.Universe;
 
 namespace CaelithasKingdoms.Game;
@@ -11,13 +12,15 @@ namespace CaelithasKingdoms.Game;
 // --body 47: the morning on a body made from plates while the game runs, in place of the home's own ground, for looking
 // only: no forest, no grass, no clouds, nothing standing on it. --body 47:shape begins as soon as the first, small map is
 // there, in orbit, and shows how the coarse map takes its place. --body 47:fresh makes its exact ground anew in every run, as
-// if nobody had been there, and logs how far each change moved the ground in the picture. The home keeps its sky, radius and
-// air.
-internal readonly record struct BodyOption(Seed Seed, bool IsShape, bool IsFresh = false)
+// if nobody had been there, and logs how far each change moved the ground in the picture. --body 47:noise has hills of noise and
+// no river's bed (BodyRecipe.Valleys 0), for the same places without what water made of them. --body giant-mountains is an
+// example of the planet menu by its name. The home keeps its sky, radius and air.
+internal readonly record struct BodyOption(Seed Seed, bool IsShape, bool IsFresh = false, bool IsNoise = false, string? Example = null)
 {
     private const string Flag = "--body";
     private const string Shape = ":shape";
     private const string Fresh = ":fresh";
+    private const string Noise = ":noise";
 
     // Read before anything starts, so a wrong value opens no window. Null without the flag.
     public static BodyOption? Parse(IReadOnlyList<string> args)
@@ -38,13 +41,26 @@ internal readonly record struct BodyOption(Seed Seed, bool IsShape, bool IsFresh
             var value = i + 1 < args.Count ? args[i + 1] : "";
             var isShape = value.EndsWith(Shape, StringComparison.Ordinal);
             var isFresh = value.EndsWith(Fresh, StringComparison.Ordinal);
-            option = ulong.TryParse(isShape || isFresh ? value[..value.LastIndexOf(':')] : value, NumberStyles.None, CultureInfo.InvariantCulture, out var seed)
-                ? new BodyOption(new Seed(seed), isShape, isFresh)
-                : throw new ArgumentException($"{Flag} needs a body's Seed, such as {Flag} 47, {Flag} 47{Shape} to begin with its first, small map, or {Flag} 47{Fresh} for exact ground made anew, not '{value}'.", nameof(args));
+            var isNoise = value.EndsWith(Noise, StringComparison.Ordinal);
+            var body = isShape || isFresh || isNoise ? value[..value.LastIndexOf(':')] : value;
+            var example = Planets.Examples.FirstOrDefault(planet => NameOf(planet) == body);
+            option = example is not null ? new BodyOption(example.Recipe.Seed, isShape, isFresh, isNoise, body)
+                : ulong.TryParse(body, NumberStyles.None, CultureInfo.InvariantCulture, out var seed) ? new BodyOption(new Seed(seed), isShape, isFresh, isNoise)
+                : throw new ArgumentException($"{Flag} needs a body's Seed or a planet of the menu, such as {Flag} 47, {Flag} {NameOf(Planets.Examples[0])}, {Flag} 47{Shape} to begin with its first, small map, {Flag} 47{Fresh} for exact ground made anew or {Flag} 47{Noise} for hills of noise, not '{value}'.", nameof(args));
         }
 
         return option;
     }
+
+    // What the body is made from, as large as the home.
+    public BodyRecipe Recipe(double radius)
+    {
+        var example = Example;
+        var recipe = example is null ? new BodyRecipe { Seed = Seed } : Planets.Examples.First(planet => NameOf(planet) == example).Recipe;
+        return recipe with { Radius = radius, Valleys = IsNoise ? 0 : recipe.Valleys };
+    }
+
+    private static string NameOf(BodyChoice planet) => planet.Name.ToLowerInvariant().Replace(' ', '-');
 }
 
 // The body of a --body run: one of game.Bodies in the home's place, which the renderer draws by itself, and the places its
@@ -60,7 +76,7 @@ internal sealed class GeneratedBody
     public GeneratedBody(GameContext game, BodyOption option, BodyPlace place, double radius, FrameId galaxy)
     {
         (_option, Galaxy) = (option, galaxy);
-        Body = game.Bodies.Add(new BodyRecipe { Seed = option.Seed, Radius = radius }, place);
+        Body = game.Bodies.Add(option.Recipe(radius), place);
         game.RunLog.SetFact("Body", $"Seed {option.Seed.Value.ToString(CultureInfo.InvariantCulture)}, {(option.IsShape ? "from its first shape on" : option.IsFresh ? "coarse map, exact ground made anew" : "coarse map")}, for looking only");
     }
 
@@ -99,6 +115,12 @@ internal sealed class GeneratedBody
         {
             _map = Map;
             _places = new BodyPlaces(_map, Coarse());
+        }
+
+        if (stop.Name is "river" or "brook" or "valley")
+        {
+            // Its ground changes while it is made, so these are looked for anew.
+            return new BodyPlaces(_map, Coarse(), Body.Ground?.Drawn).Find(stop, near);
         }
 
         return _places!.Find(stop, near);
