@@ -45,7 +45,7 @@ A solve that fails must not leave somebody waiting for ever, and must not make t
 
 ## What is drawn meanwhile
 
-**Until the body's rivers are laid out coarse ground has hills of noise,** as nobody should wait for them. Then all of it goes over to the hills and valleys of water in one step, by the same fade. Such ground is never exact.
+**Until the body's rivers are laid out coarse ground has hills of noise,** as nobody should wait for them. Then all of it goes over to the hills and valleys of water in one step, by the same fade. Such ground is never exact. A body that isn't drawn yet starts with the newest ground there is, without a fade.
 
 Built headless (W2e, first part): `BodyRegions.IsDrawn`, `BodyGround.Drawn` and `TryStep`, and `IGroundStep` in Universe. The terrain follows the steps ([terrain-change.md](terrain-change.md)), by a fade.
 

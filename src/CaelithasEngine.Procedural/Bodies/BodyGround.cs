@@ -847,8 +847,11 @@ public sealed class BodyGround : IExactGround
     /// don't need it, so it runs beside them.</summary>
     private sealed class RiversWork(BodyGround ground, int slot) : ShortWork
     {
-        // Side rivers looked at in a piece: ten to twenty milliseconds.
-        private const int AtOnce = 100;
+        // Side rivers looked at before it looks at the clock: some two milliseconds.
+        private const int AtOnce = 20;
+
+        // How long it goes on: about a Frame, as the next one begins only once this has landed.
+        private static readonly TimeSpan Most = TimeSpan.FromMilliseconds(12);
 
         private BodyGround _ground = ground;
         private MapGround? _coarse;
@@ -887,7 +890,20 @@ public sealed class BodyGround : IExactGround
         protected override void Work()
         {
             var waters = _ground.Wear?.BodyWaters;
-            if ((waters is null || waters.Ends.Go(AtOnce)) && Interlocked.Exchange(ref _ground._isMade, 1) == 0)
+            var time = _ground._regions.Time;
+            var began = time.GetTimestamp();
+            var isDone = waters is null;
+            while (!isDone && time.GetElapsedTime(began) < Most)
+            {
+                isDone = waters!.Ends.Go(AtOnce);
+                if (!isDone)
+                {
+                    // The next ones may wait for what another thread has in hand.
+                    Thread.Yield();
+                }
+            }
+
+            if (isDone && Interlocked.Exchange(ref _ground._isMade, 1) == 0)
             {
                 var share = RiverField.ShareOf(_ground.Recipe, _ground.Coarse);
                 var field = new RiverField(_ground.Recipe.Seed, _ground.Recipe.Radius, _ground.Cut.FineSize, waters, share);

@@ -35,8 +35,10 @@ In the engine, one thread of the main machine, old and new in turns, nothing lai
 
 - **80 km Nodes cost most** as [their light](#seen-from-orbit) takes noise as well. A Node of that size is made once on the way down.
 - **Nodes drawn:** 68 to 100% of before, from 2 m to 400 km up, Low at 720p to High at 2160p, three bodies.
-- **A new body without a cache,** six launches each way: its first exact ground after 2.06 s, before 2.08. Coarse ground is drawn as early as before, with hills of noise. All of it goes over to the rivers' 0.4 to 0.5 s later.
+- **A new body without a cache,** six launches each way outside the game: its first exact ground after 2.06 s, before 2.08. Coarse ground is there as early as before, with hills of noise. All of it goes over to the rivers' 0.4 to 0.5 s later.
 - **That took threads.** The large rivers' ends need 0.2 to 0.45 s on one thread, and with them after one another the first exact ground came 22% later. Now four threads find them at once, rivers of equal depth in the tree together.
+- **In the game** (RTX 5090, High, 1080p) a player who goes to a new planet sees it after 6.1 s, before 5.8; the difference is in the Bake's rain and heights, before any river is made. After the way down of 20 s they stand on exact ground 0.03 s after landing, as before. The longest Frame from arrival to three seconds after landing took 19 ms, before 19 to 27.
+- **Landing at once,** which the game offers in runs only, shows a cost: ground with nothing still to come 3 to over 7 s after landing, before 0 to 5 s. The rivers' hills come in as a change of their own, which has to end before the exact ground's begins.
 - **Memory:** 3.2 MB more a body: with nine regions around a player, all drawn, 38 MB in place of 35 (`BodyGround.Bytes`).
 - **One place** with its normal takes 2.4 µs in place of 0.5.
 - **A body without rain** keeps hills of noise, to the bit, at no cost.
@@ -45,17 +47,16 @@ In the engine, one thread of the main machine, old and new in turns, nothing lai
 
 ### Limits that are searched for
 
-Hills that follow rivers have no useful analytic bound, so `ValleyLimits` holds what a search over 100 million places found, times 1.5. Checked on Seeds 11 to 16, which had no part in it, with other radii, `Valleys` and `Relief`:
+**`Bounds` hold for every point; the Level Error for all but a few.** Hills that follow rivers have no useful analytic bound, so `ValleyLimits` holds what a search over 220 million places found, times 1.5. The Level Error is what all but one of 10,000 points keep to: the worst ever found asked for five to six times the Nodes, and a rare crest that is drawn somewhat late costs less. Without rivers it still holds for every point.
 
-| | |
-| --- | --- |
-| Nodes outside their `Bounds` | 0 of 823,000 |
-| Points farther off than the Level Error | 1 in 44,000 |
-| Leaps of over 2 cm | 0 in 92 million ways of 3 m, four Seeds |
-| Engine against the tool the shape was found with | at most 0.08 mm, at 111,000 places |
+| On Seeds that had no part in the search | Up to Earth's radius | 1.4 to 9.4 times Earth's |
+| --- | --- | --- |
+| Nodes outside their `Bounds` | 0 of 823,000 | 0 of 330,000 |
+| Points farther off than the Level Error | 1 in 44,000 | 1 in 83,000 |
 
-- **The Level Error is what all but one of 10,000 points keep to,** not the worst: that one asked for five to six times the Nodes.
-- **A region's change counts once in it.** Near the sea's level hills grow with the ground, so it may count for more. Counted twice, Giant Mountains took up to 40% more Nodes.
+- **Larger planets have a table of their own,** as their rivers lie farther apart and coarse grids miss up to seven times as much of the hills. With Earth's table 1 in 1,000 points at twice its radius lay over the error. Planets up to Earth's size keep their Nodes.
+- **No leap of over 2 cm** in 92 million ways of 3 m, on four Seeds. The engine lies at most 0.08 mm off the tool the shape was found with, at 111,000 places.
+- **The test** takes 20,000 points of a region from the engine's own stages, on maps as fine as a game's, on Earth and at twice its radius, and lets 5 lie over the error. None does.
 
 ### Seen from orbit
 
