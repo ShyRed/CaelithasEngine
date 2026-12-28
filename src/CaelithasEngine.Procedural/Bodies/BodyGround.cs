@@ -776,6 +776,7 @@ public sealed class BodyGround : IExactGround
         private double[] _errors = [];
         private double _share;
         private PlaceClasses? _classes;
+        private Exception? _noClasses;
 
         public override void Land()
         {
@@ -783,6 +784,11 @@ public sealed class BodyGround : IExactGround
             {
                 _ground.FailLayout(failure);
                 return;
+            }
+
+            if (_noClasses is not null)
+            {
+                BodyRegions.LogNoClasses(_ground._regions.Logger, _noClasses);
             }
 
             (_ground._errors, _ground._coarseGround, _ground.Shape, _ground._hasRivers, _ground._classes) = (_errors, _coarse, _shape, _share == 0, _classes);
@@ -800,7 +806,7 @@ public sealed class BodyGround : IExactGround
             _coarse = new MapGround(_shape);
             _share = RiverField.ShareOf(_ground.Recipe, _ground.Coarse);
             _errors = _ground.ErrorsOf(_shape);
-            _classes = PlaceClasses.Of(_ground.Recipe, _ground.Coarse);
+            _classes = PlaceClasses.Of(_ground.Recipe, _ground.Coarse, out _noClasses);
         }
     }
 

@@ -30,7 +30,7 @@ What covers the ground at a place: a **Biome** where there is life, otherwise ic
 
 Nothing in the table is final. `SurfaceClasses.Lifeless` has rain and ice and nothing that grows; `[new SurfaceClass("salt")]` is one kind everywhere; `Default.Before("tundra", row)` adds one; up to 64 rows. There is no switch for life beside it: a table says it all.
 
-**`SurfaceClasses.None`** means no layer and no class. Whatever asks for one gets "none" and falls back to what it did before there were any, as on a Surface without a Bake.
+**`SurfaceClasses.None`** means no layer and no class. Whatever asks for one gets "none" and falls back to what it did before there were any, as on a Surface without a Bake. A map whose layers can't be read, as a game's own stage may leave them, gives its places no class either: the ground is made all the same, and the log says why.
 
 ## Keys, and what a saved Recipe means
 

@@ -62,10 +62,25 @@ internal sealed class PlaceClasses
     public long Bytes => (_young is null ? 0 : _grid.Count * (long)sizeof(float)) + (_levels.Count * 6L * sizeof(int));
 
     /// <summary>The classes of a body's places; null where it has none: with an empty table, or on a map without a Climate.</summary>
-    public static PlaceClasses? Of(in BodyRecipe recipe, BodyMap map) =>
-        recipe.SurfaceClasses.Count > 0 && map.Find<float>(ClimateStage.Temperature) is not null && map.Find<float>(RainStage.Rain) is not null && map.Find<int>(DrainageStage.Lake) is not null
-            ? new PlaceClasses(recipe, map)
-            : null;
+    /// <param name="recipe">The body.</param>
+    /// <param name="map">Its map.</param>
+    /// <param name="failure">Why the map's layers can't be read, as a game's own stage may leave them; null where they can. Ground
+    /// without classes is better than no ground, so the caller goes on, and says so where it can.</param>
+    public static PlaceClasses? Of(in BodyRecipe recipe, BodyMap map, out Exception? failure)
+    {
+        failure = null;
+        try
+        {
+            return recipe.SurfaceClasses.Count > 0 && map.Find<float>(ClimateStage.Temperature) is not null && map.Find<float>(RainStage.Rain) is not null && map.Find<int>(DrainageStage.Lake) is not null
+                ? new PlaceClasses(recipe, map)
+                : null;
+        }
+        catch (Exception unreadable) when (unreadable is not OutOfMemoryException)
+        {
+            failure = unreadable;
+            return null;
+        }
+    }
 
     /// <summary>The class at a direction of some ground of this body; null where no row fits.</summary>
     /// <param name="ground">The ground.</param>

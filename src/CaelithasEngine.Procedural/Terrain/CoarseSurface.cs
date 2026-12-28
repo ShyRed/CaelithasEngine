@@ -56,7 +56,7 @@ public sealed class CoarseSurface : ISurface
         _errors = shape.LevelErrors();
         Relief = shape.Relief;
         _sea = BodyNature.Of(made).OceanShare is 0 ? LiquidSample.None : new LiquidSample(LiquidKind.Water, 0);
-        _classes = PlaceClasses.Of(made, map);
+        _classes = PlaceClasses.Of(made, map, out _);
         Radius = made.Radius;
     }
 
