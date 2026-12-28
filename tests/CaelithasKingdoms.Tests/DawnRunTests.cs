@@ -344,8 +344,12 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
             Assert.Equal(["12", "5"], worlds.Select(world => world.GetProperty("name"u8).GetString()));
             double[] steps = [.. Waits.Select(wait => worlds[1].GetProperty(wait).GetDouble())];
             Assert.True(steps[0] >= 0 && steps.SequenceEqual(steps.Order()), $"The waits for world 5 are {string.Join(", ", steps)} s.");
-            // Seven stages, each for the first look and for the full map.
-            Assert.Equal((14, -1.0), (worlds[1].GetProperty("stages"u8).GetArrayLength(), worlds[0].GetProperty("arrivedSeconds"u8).GetDouble()));
+            Assert.Equal(-1.0, worlds[0].GetProperty("arrivedSeconds"u8).GetDouble());
+
+            // Every stage of the body's own Bake ran once, for the first look and for the full map.
+            var ran = worlds[1].GetProperty("stages"u8).EnumerateArray().Select(stage => (stage.GetProperty("stage"u8).GetString(), stage.GetProperty("size"u8).GetInt32())).ToArray();
+            Assert.Equal(worlds[1].GetProperty("bakeStages"u8).GetInt32(), ran.Length);
+            Assert.Equal(ran.Length, ran.Distinct().Count());
         }
 
         // Each later visit is a wait of its own, though the one before ended up there, without exact ground. It ran no stage, over
