@@ -57,12 +57,14 @@ internal sealed class DrawnGround : ISurface
 
     /// <summary>The step from here to another set of solves. Some milliseconds for each region it changes.</summary>
     /// <param name="solves">By region, null where it isn't in the set.</param>
+    /// <param name="small">What makes the regions' small rivers; null for none.</param>
     /// <param name="coarse">Coarse ground from then on, once the body's rivers are known; null for the same as now.</param>
     /// <param name="errors">Its Level Errors then.</param>
-    public IGroundStep To(ReadOnlySpan<BodyMap?> solves, MapGround? coarse = null, double[]? errors = null)
+    public IGroundStep To(ReadOnlySpan<BodyMap?> solves, SmallRivers? small = null, MapGround? coarse = null, double[]? errors = null)
     {
         var hasItsRivers = coarse is not null || HasItsRivers;
         coarse ??= _field.Coarse;
+        var isFirst = !ReferenceEquals(coarse, _field.Coarse);
         var (set, sizes, isChanged, largest) = (new ulong[_solves.Length], new float[_cut.Count], new bool[_cut.Count], 0f);
         for (var number = 0; number < solves.Length; number++)
         {
@@ -72,22 +74,23 @@ internal sealed class DrawnGround : ISurface
                 sizes[number] = Holds(number) ? _sizes[number] : Largest(solve.Layer<float>(RegionSolveGenerator.Layer).Values);
             }
 
-            // One that changes nothing comes and goes unseen.
+            // One that changes nothing comes and goes unseen, but for the rivers it knows of.
             if (Holds(number) != solves[number] is not null)
             {
                 var size = Math.Max(sizes[number], _sizes[number]);
-                isChanged[number] = size > 0;
+                isChanged[number] = size > 0 || small is not null;
                 largest = Math.Max(largest, size);
             }
         }
 
         var changes = new BodyField?[_cut.Count];
+        var rivers = new RiverCells?[_cut.Count];
         for (var region = 0; region < changes.Length; region++)
         {
             var needs = _cut.Needs(region);
-            if (!Array.Exists(needs, need => isChanged[need]))
+            if (!Array.Exists(needs, need => isChanged[need] || (isFirst && ((set[need / 64] >> (need % 64)) & 1) != 0)))
             {
-                changes[region] = _field.Changes[region];
+                (changes[region], rivers[region]) = (_field.Changes[region], _field.SmallIn[region]);
                 continue;
             }
 
@@ -100,11 +103,12 @@ internal sealed class DrawnGround : ISurface
             }
 
             changes[region] = isLevel ? null : _cut.Finish(region, RegionSolveGenerator.Layer, maps, isMissingZero: true).Field;
+            rivers[region] = small?.Of(region, maps);
         }
 
-        var field = new Field(_cut, coarse, changes, new RiverCells?[_cut.Count]);
+        var field = new Field(_cut, coarse, changes, rivers);
         var after = new DrawnGround(_cut, field, set, sizes, errors ?? _errors, _sea, Radius) { HasItsRivers = hasItsRivers };
-        return new Step(this, after, isChanged, !ReferenceEquals(coarse, _field.Coarse) ? HighestChange(this, after) : coarse.Rivers is null ? largest : RiverField.MostOf(largest));
+        return new Step(this, after, isChanged, isFirst ? HighestChange(this, after) : coarse.Rivers is null ? largest : Math.Max(RiverField.MostOf(largest), HighestBySmall(this, after)));
     }
 
     // Where rivers come, all ground changes: no more than all of it differs.
@@ -115,6 +119,22 @@ internal sealed class DrawnGround : ISurface
         {
             var (was, now) = (before.Bounds(new NodeId(face, 0, 0, 0)), after.Bounds(new NodeId(face, 0, 0, 0)));
             most = Math.Max(most, Math.Max(now.Max - was.Min, was.Max - now.Min));
+        }
+
+        return most;
+    }
+
+    // The same where only small rivers came or went.
+    private static double HighestBySmall(DrawnGround before, DrawnGround after)
+    {
+        var most = 0.0;
+        for (var region = 0; region < before._cut.Count; region++)
+        {
+            if (!ReferenceEquals(before._field.SmallIn[region], after._field.SmallIn[region]))
+            {
+                var (was, now) = (before.Bounds(before._cut.NodeOf(region)), after.Bounds(before._cut.NodeOf(region)));
+                most = Math.Max(most, Math.Max(now.Max - was.Min, was.Max - now.Min));
+            }
         }
 
         return most;

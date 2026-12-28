@@ -1,0 +1,83 @@
+using System.Collections.Concurrent;
+using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Procedural.Terrain;
+
+namespace CaelithasEngine.Procedural.Bodies;
+
+/// <summary>The small rivers and dry valleys of a body's regions (<see cref="RegionRivers"/>), as far as the solves are there that say where they
+/// run.</summary>
+/// <remarks>What it gives follows from the solves alone. Any thread may ask; two that ask for the same at once both make it.</remarks>
+[Deterministic]
+internal sealed class SmallRivers
+{
+    // A river so much narrower than the narrowest with water has left a valley and no water. Real hills have half as many side valleys more
+    // than rivers of ten metres and more make.
+    private const double DryShare = 0.5;
+
+    private readonly BakeRegions _cut;
+    private readonly MapShape _shape;
+    private readonly BodyWaters _waters;
+    private readonly double _least;
+    private readonly ConcurrentDictionary<int, Made> _made = [];
+
+    /// <param name="cut">How the body is cut.</param>
+    /// <param name="shape">What its coarse map gives to all ground.</param>
+    /// <param name="waters">Its large rivers and other waters, with all ends found.</param>
+    /// <param name="least">How wide the narrowest river with water is, in metres (<see cref="BodyRecipe.SmallestRiver"/>).</param>
+    public SmallRivers(BakeRegions cut, MapShape shape, BodyWaters waters, double least) => (_cut, _shape, _waters, _least) = (cut, shape, waters, least);
+
+    /// <summary>What it keeps in memory.</summary>
+    public long Bytes
+    {
+        get
+        {
+            var bytes = 0L;
+            foreach (var (_, made) in _made)
+            {
+                bytes += made.Rivers.Bytes + made.Cells.Bytes;
+            }
+
+            return bytes;
+        }
+    }
+
+    /// <summary>A region's small rivers.</summary>
+    /// <param name="region">The region.</param>
+    /// <param name="solves">Its solves, as for <see cref="BakeRegions.Finish"/>.</param>
+    /// <param name="finished">Its ground from them, NaN where one is missing; null to make it when it is needed.</param>
+    /// <param name="orMore">Whether rivers from more solves will do: what was final stays as it is.</param>
+    /// <returns>Null while none can be known.</returns>
+    public RiverCells? Of(int region, ReadOnlySpan<BodyMap?> solves, BakedRegion? finished = null, bool orMore = false)
+    {
+        var there = 0;
+        for (var k = 0; k < solves.Length; k++)
+        {
+            there |= solves[k] is null ? 0 : 1 << k;
+        }
+
+        if (there == 0)
+        {
+            Forget(region);
+            return null;
+        }
+
+        var before = _made.GetValueOrDefault(region);
+        if (before is not null && (before.There == there || (orMore && (before.There & there) == there)))
+        {
+            return before.Cells;
+        }
+
+        finished ??= _cut.Finish(region, RegionSolveGenerator.Layer, solves);
+        var known = before is not null && (before.There & ~there) == 0 ? before.Rivers : null;
+        var rivers = RegionRivers.Of(_cut, region, finished.Cells, solves, _shape, _waters, _least * DryShare, _least, known);
+        rivers.RiverEnds.Go(int.MaxValue);
+        var made = new Made(there, rivers, rivers.ByCell());
+        _made.AddOrUpdate(region, made, (_, other) => (other.There & there) == there ? other : made);
+        return made.Cells;
+    }
+
+    /// <summary>Lets go of a region's. Whoever holds them may go on using them.</summary>
+    public void Forget(int region) => _made.TryRemove(region, out _);
+
+    private sealed record Made(int There, RegionRivers Rivers, RiverCells Cells);
+}

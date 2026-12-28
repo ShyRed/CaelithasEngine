@@ -208,10 +208,11 @@ internal sealed class RiverField
         var (zero, one) = (Vector256<float>.Zero, Vector256<float>.One);
         var at = (place.Direction - tile.Middle) * _radius;
         var nearest = Vector256.Create(1e9f);
+        var groups = desk.RowsOf(tile);
         for (var k = 0; k < count; k++)
         {
             var group = desk.Which[k];
-            var away = RiverStretches.Distance(tile, group, at, out var along);
+            var away = RiverStretches.Distance(groups, group, at, out var along);
             (desk.Away[group], desk.Along[group]) = (away, along);
             nearest = Vector256.Min(nearest, away);
         }
@@ -247,7 +248,7 @@ internal sealed class RiverField
                 continue;
             }
 
-            var rows = tile.Rows.AsSpan(group * RiverStretches.Rows, RiverStretches.Rows);
+            var rows = groups.Slice(group * RiverStretches.Rows, RiverStretches.Rows);
             weight *= weight;
             weight *= weight;
             weight *= rows[RiverStretches.Length];
@@ -291,18 +292,20 @@ internal sealed class RiverField
     private double AtWater(ref Place place, double height, ref double water)
     {
         var (desk, tile) = (place.Desk!, place.Tile!);
+        var rows = desk.RowsOf(tile);
+        var whose = desk.WhoseOf(tile);
         var (heavy, sum) = (Vector256.CreateScalar(0.01f), Vector256<float>.Zero);
         var (within, own, levels) = (Vector256<float>.Zero, Vector256<float>.Zero, Vector256<float>.Zero);
         for (var k = 0; k < place.Count; k++)
         {
             var group = desk.Which[k];
             var away = desk.Away[group];
-            for (var lanes = Vector256.LessThanOrEqual(away, tile.Rows[(group * RiverStretches.Rows) + RiverStretches.Beyond]).ExtractMostSignificantBits(); lanes != 0; lanes &= lanes - 1)
+            for (var lanes = Vector256.LessThanOrEqual(away, rows[(group * RiverStretches.Rows) + RiverStretches.Beyond]).ExtractMostSignificantBits(); lanes != 0; lanes &= lanes - 1)
             {
                 var lane = System.Numerics.BitOperations.TrailingZeroCount(lanes);
-                if (desk.BendAt(_rivers!, place.Small, (tile.Whose[group].Node, tile.Whose[group].First + lane), place.Direction, away[lane], out var groups) is { } bend)
+                if (desk.BendAt(_rivers!, place.Small, (whose[group].Node, whose[group].First + lane), place.Direction, away[lane], out var groups) is { } bend)
                 {
-                    AtPieces(bend, groups, (place.Direction - bend.Middle) * _radius, (float)height, ref heavy, ref sum, ref within, ref own, ref levels);
+                    AtPieces(bend, desk.PiecesOf(bend), groups, (place.Direction - bend.Middle) * _radius, (float)height, ref heavy, ref sum, ref within, ref own, ref levels);
                 }
             }
         }
@@ -323,7 +326,7 @@ internal sealed class RiverField
     }
 
     private static void AtPieces(
-        RiverStretches.Bend bend, ulong groups, double3 at, float height, ref Vector256<float> heavy, ref Vector256<float> sum, ref Vector256<float> within, ref Vector256<float> own, ref Vector256<float> levels)
+        RiverStretches.Bend bend, ReadOnlySpan<Vector256<float>> pieces, ulong groups, double3 at, float height, ref Vector256<float> heavy, ref Vector256<float> sum, ref Vector256<float> within, ref Vector256<float> own, ref Vector256<float> levels)
     {
         var (zero, one) = (Vector256<float>.Zero, Vector256<float>.One);
         var (px, py, pz) = (Vector256.Create((float)at.X), Vector256.Create((float)at.Y), Vector256.Create((float)at.Z));
@@ -336,7 +339,7 @@ internal sealed class RiverField
                 continue;
             }
 
-            var v = bend.Pieces.AsSpan(k * RiverStretches.PieceRows, RiverStretches.PieceRows);
+            var v = pieces.Slice(k * RiverStretches.PieceRows, RiverStretches.PieceRows);
             var (x, y, z) = (px - v[0], py - v[1], pz - v[2]);
             var along = Vector256.Min(one, Vector256.Max(zero, ((x * v[3]) + (y * v[4]) + (z * v[5])) * v[6]));
             (x, y, z) = (x - (v[3] * along), y - (v[4] * along), z - (v[5] * along));

@@ -25,6 +25,7 @@ internal sealed class RiverEnds
     private readonly RiverEnds? _others;
     private readonly double _radius;
     private readonly double _least;
+    private Func<int, (float End, float Level)?>? _known;
 
     // By river: how far along its last reach, and how high.
     private readonly float[] _ends;
@@ -44,9 +45,11 @@ internal sealed class RiverEnds
     /// <param name="others">The ends of the network it joins (<see cref="RiverNetwork.Others"/>), all found.</param>
     /// <param name="least">Reaches with less, in cubic metres a second, have no water: only their valleys are there. They end nowhere sooner, as
     /// nothing has to meet.</param>
-    public RiverEnds(RiverNetwork rivers, double radius, RiverEnds? others = null, double least = 0)
+    /// <param name="known">By the node of a last reach (<see cref="RiverNetwork.LastOf"/>) how far along and how high it ends, where that was found
+    /// before; null where it wasn't.</param>
+    public RiverEnds(RiverNetwork rivers, double radius, RiverEnds? others = null, double least = 0, Func<int, (float End, float Level)?>? known = null)
     {
-        (Rivers, _radius, _others, _least) = (rivers, radius, others, least);
+        (Rivers, _radius, _others, _least, _known) = (rivers, radius, others, least, known);
         (_ends, _levels) = (new float[rivers.Rivers.Length], new float[rivers.Rivers.Length]);
         Array.Fill(_ends, 1);
         _lists = [Wet(rivers.Mouths), Wet(rivers.BranchesOnOthers), Wet(rivers.Branches)];
@@ -100,6 +103,7 @@ internal sealed class RiverEnds
         {
             if (IsDone)
             {
+                _known = null;
                 _finders.Clear();
             }
             else
@@ -181,6 +185,11 @@ internal sealed class RiverEnds
     private void Find(in Place place, Finder finder)
     {
         var list = _lists[place.List].Span.Slice(place.From, place.Count);
+        if (_known is not null && TakeOver(list, _known))
+        {
+            return;
+        }
+
         var joined = list[0].Joined;
         var (courses, branches) = (finder.Courses, finder.Branches);
         courses.Clear();
@@ -219,6 +228,25 @@ internal sealed class RiverEnds
             finder.Laid.Clear();
         }
     }
+
+    // Those that meet in one place are found together or not at all.
+    private bool TakeOver(ReadOnlySpan<(int Joined, int Last)> list, Func<int, (float End, float Level)?> known)
+    {
+        foreach (var (_, last) in list)
+        {
+            if (known(last) is not { } found)
+            {
+                return false;
+            }
+
+            (_ends[Rivers.RiverOf(last)], _levels[Rivers.RiverOf(last)]) = found;
+        }
+
+        return true;
+    }
+
+    /// <summary>How far along and how high the reach from a river's last node ends, once all are found.</summary>
+    public (float End, float Level) EndOf(int last) => (_ends[Rivers.RiverOf(last)], _levels[Rivers.RiverOf(last)]);
 
     private RiverReach Ended(int node)
     {

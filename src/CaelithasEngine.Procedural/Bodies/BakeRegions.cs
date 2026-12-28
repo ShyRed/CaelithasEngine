@@ -64,6 +64,10 @@ internal sealed class BakeRegions
     /// <summary>Fine cells along a face.</summary>
     public int FineSize { get; }
 
+    /// <summary>How many cells farther than its own reads a Node's ground depends on: none, or as far as small rivers do
+    /// (<see cref="RegionRivers.LooksFrom"/>).</summary>
+    public int Looks { get; init; }
+
     /// <summary>Regions along a face.</summary>
     public int Across { get; }
 
@@ -124,7 +128,8 @@ internal sealed class BakeRegions
     }
 
     /// <summary>The regions whose solves a Node needs, ascending: every one with a share in a cell that the Node's Surface
-    /// Chunk reads, border samples included. One to four for a Node that is small beside its region.</summary>
+    /// Chunk reads, border samples included, or that says where its small rivers run (<see cref="Looks"/>). One to four for a Node that is small
+    /// beside its region.</summary>
     /// <param name="node">A Node no larger than a region.</param>
     /// <param name="regions">Room for <see cref="MostNeeded"/>.</param>
     /// <returns>How many.</returns>
@@ -138,7 +143,7 @@ internal sealed class BakeRegions
         }
 
         var (x, y, side) = BodyField.CellsOf(node, _log);
-        var reach = BodyField.Reach(side);
+        var reach = BodyField.Reach(side) + Looks;
         var (column, row) = (x / Side, y / Side);
         x -= column * Side;
         y -= row * Side;
