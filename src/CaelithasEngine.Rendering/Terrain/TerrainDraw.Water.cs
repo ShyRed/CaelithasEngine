@@ -39,7 +39,7 @@ internal sealed unsafe partial class TerrainDraw
     // Whether there are pipelines for liquid.
     public bool HasWater => _waterModules.Length > 0;
 
-    // Indices in the drowned Nodes' grid, the last in the index buffer.
+    // Indices in the drowned Nodes' grid, which follows the cascades' in the index buffer.
     internal int DrownedIndexCount { get; }
 
     // Every terrain's liquid in every View, in Motion's order (water.slang's TerrainWater).
