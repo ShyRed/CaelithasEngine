@@ -9,8 +9,15 @@ How a Node goes over into the coarser level, and how Nodes that share an edge or
 `terrain-nodes.slang` mirrors `TerrainMorph`, which the CPU tests use. Per vertex:
 
 1. The morph factor from the unmorphed vertex's camera distance and the Node's range, `TerrainMorph.Range`: start at 75 % of the range, end 1 % of the band early. Level 0 never morphs.
-2. On an edge or a corner a rule overrides it, the same for every Node that draws the vertex: 1 where one of them is coarser, else 0 where one is finer, and among Nodes of one level with other ranges the factor by the smallest ([per-Node splits](terrain-detail.md#per-node-splits)). `DetailSelector` knows what lies across each corner too. The record holds two bits for each of the eight places.
+2. On an edge or a corner a rule overrides it, the same for every Node that draws the vertex: 1 where one of them is coarser, else 0 where one is finer, and among Nodes of one level with other ranges the factor by the smallest ([below](#nodes-of-one-level-with-other-ranges)). `DetailSelector` knows what lies across each corner too. The record holds two bits for each of the eight places.
 3. The vertex moves towards the parent's ground: an even one to the parent's sample at its place, an odd one to the midpoint of the two samples beside it along the row, column or diagonal.
+
+## Nodes of one level with other ranges
+
+On rough ground each Node morphs by the reach of the Node it was split from, so two beside each other may differ ([per-Node splits](terrain-detail.md#per-node-splits)).
+
+- **An edge between two Nodes of a level that differ takes one range, the smaller** (`MixedEdges`, `EdgeEnds`; `MixedCorners`, `CornerEnds`), so the vertices they share stay identical ([ADR 0025](../adr/0025-surface-chunks-hold-exact-ground-points.md)). The smaller, as the edge has to be morphed when the less rough Node hands over, and that one's error holds on it too.
+- **Ordinary Nodes pay nothing in the shader.** Those with such an edge are drawn by the pipelines for changing ground (`HasStep`); in the others the test alone cost an AMD integrated GPU 0.1 ms. Siblings share their range, so a Node has at most two such edges, a byte each in its record, rounded down by up to an eighth. A corner has one too, of all Nodes that meet there.
 
 ## The parent is always there
 
