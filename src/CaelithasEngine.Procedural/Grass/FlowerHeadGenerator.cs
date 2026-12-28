@@ -50,9 +50,22 @@ public readonly record struct FlowerHead(int Petals, double Diameter, LeafRecipe
     }
 }
 
+/// <summary>How far a drawn flower head has opened; a meadow shows all three at once.</summary>
+public enum FlowerHeadState
+{
+    /// <summary>In full flower.</summary>
+    Open,
+
+    /// <summary>Its petals still standing up around the disc: narrower and in each other's shade.</summary>
+    HalfOpen,
+
+    /// <summary>Closed in its green sepals, the petals' colour showing at the tip.</summary>
+    Bud,
+}
+
 /// <summary>
 /// The input of a <see cref="FlowerHeadGenerator"/>: the heads of a meadow's flower kinds and the fallen leaves of its
-/// trees, one atlas cell each.
+/// trees, one atlas cell each, and two more cells for each head half open and in bud.
 /// </summary>
 /// <example>
 /// <code>
@@ -85,7 +98,7 @@ public readonly record struct FlowerHeadRecipe : IRecipe
     public static ImmutableArray<FlowerHead> DefaultHeads { get; } =
     [
         new(22, 0.040, Petal(aspect: 5, widestAt: 0.55, new double3(0.78, 0.78, 0.72)), 0.32, new double3(0.62, 0.42, 0.03), 0, Overlap: false),
-        new(5, 0.024, Petal(aspect: 1.0, widestAt: 0.6, new double3(0.66, 0.46, 0.02)), 0.22, new double3(0.50, 0.38, 0.04), 0, Overlap: true),
+        new(5, 0.024, Petal(aspect: 1.25, widestAt: 0.5, new double3(0.687, 0.479, 0.021)) with { TipShoulder = 2 }, 0.26, new double3(0.17, 0.18, 0.02), 0, Overlap: true),
         new(5, 0.022, Petal(aspect: 1.3, widestAt: 0.75, new double3(0.74, 0.18, 0.36)), 0.12, new double3(0.50, 0.12, 0.22), 0.3, Overlap: false),
         new(36, 0.032, Petal(aspect: 6, widestAt: 0.6, new double3(0.70, 0.45, 0.02)), 0.10, new double3(0.60, 0.36, 0.02), 0, Overlap: true),
     ];
@@ -124,7 +137,12 @@ public readonly record struct FlowerHeadRecipe : IRecipe
         }
     }
 
-    /// <summary>Cells along each side of the square atlas for this many heads and leaves: the least power of two whose
+    /// <summary>
+    /// The atlas's cells: the open heads, then the fallen leaves, then each head half open and in bud, head by head.
+    /// </summary>
+    internal static int CellsFor(int heads, int litter) => (3 * heads) + litter;
+
+    /// <summary>Cells along each side of the square atlas for this many cells, heads in every state and leaves: the least power of two whose
     /// square holds them.</summary>
     public static int SideFor(int cells)
     {
@@ -199,19 +217,20 @@ public static class FlowerHeadMaterials
 /// <param name="Row">Its cell's row.</param>
 /// <param name="MetresPerTexel">Metres per texel of its cell.</param>
 /// <param name="Petals">Its petals; 0 for a fallen leaf.</param>
+/// <param name="State">How far the head has opened; <see cref="FlowerHeadState.Open"/> for a fallen leaf.</param>
 [VisualOutput]
-public readonly record struct FlowerHeadCell(int Column, int Row, double MetresPerTexel, int Petals);
+public readonly record struct FlowerHeadCell(int Column, int Row, double MetresPerTexel, int Petals, FlowerHeadState State = FlowerHeadState.Open);
 
 /// <summary>
-/// Flower heads and fallen leaves, one per square cell of <see cref="CellSize"/> texels, heads first, row by row, in a
-/// square atlas of a power of two of cells a side (<see cref="FlowerHeadRecipe.SideFor"/>); cells past the last are empty.
+/// Flower heads and fallen leaves, one per square cell of <see cref="CellSize"/> texels, open heads first, then the leaves,
+/// then every head half open and in bud, row by row, in a square atlas of a power of two of cells a side (<see cref="FlowerHeadRecipe.SideFor"/>); cells past the last are empty.
 /// </summary>
 /// <param name="Columns">Cells along a row.</param>
 /// <param name="Rows">Rows of cells.</param>
 /// <param name="CellSize">Texels along a cell's side.</param>
 /// <param name="Albedo">Linear RGB and coverage alpha, 4 floats per texel, row by row from the top of the atlas; colours
 /// outside every head and leaf are dilated from the nearest, so mips do not bleed.</param>
-/// <param name="Cells">Each cell's head or leaf, heads first in the Recipe's order.</param>
+/// <param name="Cells">Each cell's head or leaf, in the atlas's order, heads and leaves in the Recipe's.</param>
 [VisualOutput]
 public sealed record FlowerHeadAtlas(int Columns, int Rows, int CellSize, float[] Albedo, IReadOnlyList<FlowerHeadCell> Cells);
 
@@ -231,7 +250,7 @@ public sealed class FlowerHeadGenerator : Generator<FlowerHeadRecipe, FlowerHead
 
     // This Generator's Version and own Look Revision, which texture graphs that draw its atlas write into their keys.
     internal const int CurrentVersion = 1;
-    internal const int OwnLookRevision = 2;
+    internal const int OwnLookRevision = 3;
 
     // Petals start this share of the head's radius out from its centre, under the disc.
     private const double PetalStart = 0.08;
@@ -249,6 +268,28 @@ public sealed class FlowerHeadGenerator : Generator<FlowerHeadRecipe, FlowerHead
     // Each cell's head fills this share of it.
     private const double Fill = 0.9;
 
+    // A half-open head or a bud fills less of its own (grass.slang's ClosedRadius2): heads all of one size share their edge
+    // texels' coverage in the coarse mips, where compression then tips them over the cut-off together.
+    private const double ClosedFill = 0.7;
+
+    // A petal's side margins and its root lie in shade, so petals read apart where they overlap and the head reads as a cup:
+    // the light left at the margin, how far in from it the shade reaches, as a share of the half-width, and the light left
+    // at the root.
+    private const double MarginLight = 0.35;
+    private const double MarginReach = 0.5;
+    private const double RootLight = 0.4;
+
+    // A half-open head and a bud against the open head's diameter (grass.slang's StateSizes).
+    private const double HalfOpenSize = 0.62;
+    private const double BudSize = 0.36;
+
+    // A half-open head's petals stand side by side: broader for their drawn length, and darker.
+    private const double HalfOpenBreadth = 1.35;
+    private const double HalfOpenLight = 0.8;
+
+    // A bud's sepals, linear.
+    private static readonly double3 Sepals = new(0.13, 0.19, 0.05);
+
     /// <inheritdoc/>
     public override string Id => "flower-head";
 
@@ -265,7 +306,7 @@ public sealed class FlowerHeadGenerator : Generator<FlowerHeadRecipe, FlowerHead
         Check(recipe);
         var heads = recipe.Heads;
         var litter = recipe.Litter.IsDefault ? [] : recipe.Litter;
-        var count = heads.Length + litter.Length;
+        var count = FlowerHeadRecipe.CellsFor(heads.Length, litter.Length);
         var columns = FlowerHeadRecipe.SideFor(count);
         var rows = columns;
         var size = recipe.CellSize;
@@ -283,10 +324,18 @@ public sealed class FlowerHeadGenerator : Generator<FlowerHeadRecipe, FlowerHead
                 var head = heads[c];
                 var metres = head.Diameter / (Fill * size);
                 var petal = leaves.Generate(head.Petal with { Seed = recipe.Seed.Derive($"petal-{c}"), Size = size, Cells = 1 }, context);
-                Compose(head, petal, recipe.Seed.Derive($"head-{c}"), albedo, width, column * size, row * size, size);
+                var seed = recipe.Seed.Derive($"head-{c}");
+                Compose(head, petal, seed, FlowerHeadState.Open, albedo, width, column * size, row * size, size);
                 cells[c] = new FlowerHeadCell(column, row, metres, head.Petals);
+
+                var closed = heads.Length + litter.Length + (2 * c);
+                Compose(head, petal, seed, FlowerHeadState.HalfOpen, albedo, width, closed % columns * size, closed / columns * size, size);
+                cells[closed] = new FlowerHeadCell(closed % columns, closed / columns, metres * HalfOpenSize * (Fill / ClosedFill), head.Petals, FlowerHeadState.HalfOpen);
+                closed++;
+                ComposeBud(head, seed, albedo, width, closed % columns * size, closed / columns * size, size);
+                cells[closed] = new FlowerHeadCell(closed % columns, closed / columns, metres * BudSize * (Fill / ClosedFill), head.Petals, FlowerHeadState.Bud);
             }
-            else
+            else if (c < heads.Length + litter.Length)
             {
                 var leaf = leaves.Generate(litter[c - heads.Length] with { Seed = recipe.Seed.Derive($"litter-{c}"), Size = size, Cells = 1 }, context);
                 Copy(leaf, albedo, width, column * size, row * size, size);
@@ -300,8 +349,9 @@ public sealed class FlowerHeadGenerator : Generator<FlowerHeadRecipe, FlowerHead
 
     // One head into its cell: each petal's texels mapped back into the petal's own cell and sampled there, drawn over
     // the last, then the disc over them all.
-    private static void Compose(in FlowerHead head, LeafBundle petal, Seed seed, float[] albedo, int width, int left, int top, int size)
+    private static void Compose(in FlowerHead head, LeafBundle petal, Seed seed, FlowerHeadState state, float[] albedo, int width, int left, int top, int size)
     {
+        var closing = state == FlowerHeadState.HalfOpen;
         var shape = petal.Leaves[0];
         var (baseX, baseY) = Root(shape, size);
         // The midrib's far end sets the petal's axis; its length to the outline's farthest point along that axis.
@@ -338,9 +388,10 @@ public sealed class FlowerHeadGenerator : Generator<FlowerHeadRecipe, FlowerHead
         Span<double> half = stackalloc double[ProfileSteps];
         Profile(petal.Albedo, size, baseX, baseY, axisX, axisY, reach, middle, half);
 
-        var radius = Fill * size / 2;
+        var radius = (closing ? ClosedFill : Fill) * size / 2;
         var centre = (size - 1) / 2.0;
-        var breadth = head.Overlap ? OverlapBreadth : 1;
+        var breadth = (head.Overlap ? OverlapBreadth : 1) * (closing ? HalfOpenBreadth : 1);
+        var discRadius = head.Disc * radius * (closing ? 0.6 : 1);
         Span<double> angles = stackalloc double[head.Petals];
         Span<double> lengths = stackalloc double[head.Petals];
         for (var i = 0; i < head.Petals; i++)
@@ -350,6 +401,8 @@ public sealed class FlowerHeadGenerator : Generator<FlowerHeadRecipe, FlowerHead
         }
 
         var start = radius * PetalStart;
+        var grains = seed.Derive("disc");
+        var (plain, shaded) = (0.0, 0.0);
         for (var y = 0; y < size; y++)
         {
             for (var x = 0; x < size; x++)
@@ -382,22 +435,75 @@ public sealed class FlowerHeadGenerator : Generator<FlowerHeadRecipe, FlowerHead
                     var ly = baseY + (axisY * s * reach) + (axisX * offset);
                     var texel = Sample(petal.Albedo, size, lx, ly);
                     var over = texel.W * (1 - a);
-                    r += texel.X * over;
-                    g += texel.Y * over;
-                    b += texel.Z * over;
+                    var margin = Math.Clamp((1 - (Math.Abs(leafAcross) / Math.Max(half[step], 1))) / MarginReach, 0, 1);
+                    var light = (float)((MarginLight + ((1 - MarginLight) * margin)) * (RootLight + ((1 - RootLight) * Math.Min(1, 1.4 * s))) * (closing ? HalfOpenLight : 1));
+                    r += texel.X * light * over;
+                    g += texel.Y * light * over;
+                    b += texel.Z * light * over;
+                    plain += over * (closing ? HalfOpenLight : 1);
+                    shaded += over * light;
                     a += over;
                 }
 
                 // Broad petals' corners would reach past the head's round outline: clipped to it, a texel soft.
                 var distance = Math.Sqrt((vx * vx) + (vy * vy));
                 a *= (float)Math.Clamp(radius - distance + 0.5, 0, 1);
-                var disc = (float)Math.Clamp((head.Disc * radius) - distance + 0.5, 0, 1);
+                var disc = (float)Math.Clamp(discRadius - distance + 0.5, 0, 1);
+
+                // The disc's florets or stamens: a grain of two texels, in shade at its rim, where it stands over the petals.
+                var grain = 0.7 + (0.45 * grains.At((ulong)((y / 2 * size) + (x / 2))).ToUnitDouble());
+                var raised = grain * (1 - (0.35 * Math.Clamp((distance / Math.Max(discRadius, 1)) - 0.5, 0, 0.5) * 2));
                 var t = (((top + y) * width) + left + x) * 4;
                 var keep = a > 0 ? 1 / a : 0;
-                albedo[t] = (float)((r * keep * (1 - disc)) + (head.DiscColour.X * disc));
-                albedo[t + 1] = (float)((g * keep * (1 - disc)) + (head.DiscColour.Y * disc));
-                albedo[t + 2] = (float)((b * keep * (1 - disc)) + (head.DiscColour.Z * disc));
+                albedo[t] = (float)((r * keep * (1 - disc)) + (head.DiscColour.X * raised * disc));
+                albedo[t + 1] = (float)((g * keep * (1 - disc)) + (head.DiscColour.Y * raised * disc));
+                albedo[t + 2] = (float)((b * keep * (1 - disc)) + (head.DiscColour.Z * raised * disc));
                 albedo[t + 3] = Math.Max(a, disc);
+            }
+        }
+
+        // The shade moves the petals' light about and takes none: a head's mean colour stays its petals', as the flat colour
+        // that stands in for it far off.
+        var gain = (float)(plain / Math.Max(shaded, 1e-6));
+        for (var y = 0; y < size; y++)
+        {
+            for (var x = 0; x < size; x++)
+            {
+                var (vx, vy) = (x - centre, y - centre);
+                if ((vx * vx) + (vy * vy) > discRadius * discRadius)
+                {
+                    var t = (((top + y) * width) + left + x) * 4;
+                    (albedo[t], albedo[t + 1], albedo[t + 2]) = (Math.Min(1, albedo[t] * gain), Math.Min(1, albedo[t + 1] * gain), Math.Min(1, albedo[t + 2] * gain));
+                }
+            }
+        }
+    }
+
+    // One bud into its cell, from above: a ball of five sepals, darker between them and towards its rim, with the petals'
+    // colour at its tip.
+    private static void ComposeBud(in FlowerHead head, Seed seed, float[] albedo, int width, int left, int top, int size)
+    {
+        var radius = ClosedFill * size / 2;
+        var centre = (size - 1) / 2.0;
+        var own = seed.Derive("bud");
+        var turn = 2 * Math.PI * own.At(0).ToUnitDouble();
+        var (aside, along) = Math.SinCos(2 * Math.PI * own.At(1).ToUnitDouble());
+        for (var y = 0; y < size; y++)
+        {
+            for (var x = 0; x < size; x++)
+            {
+                // Off its cell's middle and bulging at its sepals, each bud its own way.
+                var (vx, vy) = (x - centre - (0.03 * radius * along), y - centre - (0.03 * radius * aside));
+                var ridge = 0.5 + (0.5 * Math.Cos((5 * Math.Atan2(vy, vx)) + turn));
+                var rim = radius * (0.9 + (0.07 * ridge));
+                var distance = Math.Sqrt((vx * vx) + (vy * vy)) / rim;
+                var light = (1 - (0.5 * distance * distance)) * (0.7 + (0.3 * ridge));
+                var tip = Math.Clamp((0.3 + (0.12 * (1 - ridge)) - distance) * 8, 0, 1);
+                var t = (((top + y) * width) + left + x) * 4;
+                albedo[t] = (float)(light * ((Sepals.X * (1 - tip)) + (head.Petal.Front.X * tip)));
+                albedo[t + 1] = (float)(light * ((Sepals.Y * (1 - tip)) + (head.Petal.Front.Y * tip)));
+                albedo[t + 2] = (float)(light * ((Sepals.Z * (1 - tip)) + (head.Petal.Front.Z * tip)));
+                albedo[t + 3] = (float)Math.Clamp((rim * (1 - distance)) + 0.5, 0, 1);
             }
         }
     }

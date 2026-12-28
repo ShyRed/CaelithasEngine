@@ -102,8 +102,8 @@ public sealed class MaterialGeneratorTests
     // A compressed leaf atlas keeps its alpha-tested coverage in every mip down to 16², within 1% of level 0, its
     // level 0 decodes close to the float maps it was encoded from, and it survives the Asset Cache's codec. A leaf-cluster
     // atlas's twigs or sprays cover about 40% of their cells and its dense cell about 60%, as the tree mesher assumes;
-    // the baked ones, at true leaf size, cover 20 to 35% (docs/research/nature-twig-reference.md); a flower head atlas's six
-    // heads and fallen leaves fill 8 to 30% of its sixteen cells. Coverage holds within
+    // the baked ones, at true leaf size, cover 20 to 35% (docs/research/nature-twig-reference.md); a flower head atlas's
+    // fourteen heads and fallen leaves fill 25 to 45% of its sixteen cells. Coverage holds within
     // 1% where N5b's brief asks 5%. The 64² coarse rung, generated on its own, holds the same picture: its coverage is
     // within 3% of the full map's (a flower head atlas's once held only its first cells, at twice the scale).
     [Theory]
@@ -114,7 +114,7 @@ public sealed class MaterialGeneratorTests
     [InlineData("broadleaf-twigs", 0.26, 0.5)]
     [InlineData("birch-twigs", 0.2, 0.45)]
     [InlineData("conifer-twigs", 0.3, 0.55)]
-    [InlineData("flower-heads", 0.08, 0.3)]
+    [InlineData("flower-heads", 0.25, 0.45)]
     public void Leaf_Compressed_KeepsCoverageDownTheMipsAndDecodesCloseToItsMaps(string template, double least, double most)
     {
         var recipe = Atlas(template, Seed.From(3), 256);
