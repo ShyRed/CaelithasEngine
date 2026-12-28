@@ -25,7 +25,9 @@ The record names its slot and the quarter (`TerrainMorph.TileCode`), so there is
 
 ## A level may lie differently from the next
 
-Ground that is the same at every level looks as it did when Nodes morphed within themselves. Ground that isn't, such as normals taken from a level's own points beside rivers, slides from one to the other. Four things follow:
+Ground that is the same at every level looks as it did when Nodes morphed within themselves. Ground that isn't, such as normals taken from a level's own points beside rivers, slides from one to the other. A Surface that leaves out what a grid can't hold says so (`ISurface.FitsGrid`): steep volcanoes do, for their gullies. The half grid is twice as coarse, so such a Surface has to know which one is drawn (`SurfaceChunk.GridStep`). After a switch the streamer builds the ground in use again, in place; until then Nodes for both grids stand side by side, off by up to their level's error.
+
+Four things follow:
 
 - **What is stood on is the ground, not a level's.** Collision and everything placed on the ground read `ISurface.Sample`, the finest there is.
 - **Where Nodes of three levels meet at a corner,** the finest goes onto the middle one's grid and the middle one onto the coarsest's. They are off from each other by up to that level's error in that one point, behind the Skirts.

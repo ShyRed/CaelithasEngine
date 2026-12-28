@@ -32,6 +32,8 @@ internal sealed class SwingingGround(ISurface home, double3 middle)
 
         public bool IsForLookingOnly => true;
 
+        public bool FitsGrid => ground.FitsGrid;
+
         public bool IsNear(NodeId node)
         {
             var bounds = CubeSphere.Bounds(node, Radius, default);

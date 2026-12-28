@@ -59,6 +59,10 @@ public sealed class SurfaceChunk
     /// <summary>The Node this buffer holds.</summary>
     public NodeId Node { get; set; }
 
+    /// <summary>How many samples lie between two rows and columns that will be drawn: 1, or 2 where every second one is left out. Set by whoever
+    /// asks for the chunk, before <see cref="ISurface.Build"/>; only a Surface that <see cref="ISurface.FitsGrid"/> reads it.</summary>
+    public int GridStep { get; set; } = 1;
+
     /// <summary>Whether it holds a Node of an <see cref="IGroundStep"/>, with how it was before: set by
     /// <see cref="BuildStep"/>.</summary>
     public bool IsStep { get; private set; }

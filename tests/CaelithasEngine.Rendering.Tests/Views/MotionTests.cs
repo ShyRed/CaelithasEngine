@@ -684,7 +684,7 @@ public sealed class MotionTests : IDisposable
         var turnBefore = before.Relative(FrameTransform.Identity, centre, doubleQuat.Identity, 1);
 
         var twin = new Twin(size);
-        var chunk = new SurfaceChunk();
+        var chunk = new SurfaceChunk { GridStep = step };
         const int length = SurfaceChunk.Stride * SurfaceChunk.Stride;
         var own = (Now: new float3[length], Before: new float3[length], LevelNow: new float3[length], LevelBefore: new float3[length]);
         var parent = (Now: new float3[length], Before: new float3[length], LevelNow: new float3[length], LevelBefore: new float3[length]);

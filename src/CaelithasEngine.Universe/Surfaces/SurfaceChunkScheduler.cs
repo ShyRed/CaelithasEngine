@@ -147,6 +147,9 @@ public sealed partial class SurfaceChunkScheduler : IDisposable
         }
     }
 
+    /// <summary>The <see cref="SurfaceChunk.GridStep"/> of what is requested from now on, 1 by default.</summary>
+    public int GridStep { get; set; } = 1;
+
     /// <summary>Nodes requested and not yet integrated or cancelled.</summary>
     public int Requested => _requested.Count;
 
@@ -189,7 +192,7 @@ public sealed partial class SurfaceChunkScheduler : IDisposable
         }
 
         var build = _free[--_freeCount];
-        build.Start(node, _surface, _step);
+        build.Start(node, _surface, _step, GridStep);
         build.Request = _streaming.Enqueue(build, priority);
         _requested.Add(node, build);
         return true;
@@ -323,10 +326,11 @@ public sealed partial class SurfaceChunkScheduler : IDisposable
         /// <summary>A cancelled build has ended, and no thread touches it any more.</summary>
         public bool HasEnded => Volatile.Read(ref _ended) != 0;
 
-        public void Start(NodeId node, ISurface surface, IGroundStep? step)
+        public void Start(NodeId node, ISurface surface, IGroundStep? step, int gridStep)
         {
             Node = node;
             (_surface, _step) = (surface, step);
+            Chunk.GridStep = gridStep;
             Failure = null;
             Volatile.Write(ref _ended, 0);
         }

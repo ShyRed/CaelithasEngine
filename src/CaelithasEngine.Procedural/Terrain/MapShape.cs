@@ -162,15 +162,16 @@ internal sealed class MapShape
 
     /// <summary>The noise's amplitude at a place, in metres: less on a steep volcano, down to a tenth.</summary>
     /// <param name="direction">A unit direction.</param>
+    /// <param name="grid">Between the points of the grid it is for, as a chord; 0 for the ground itself.</param>
     /// <param name="steep">That volcano's height there, which belongs to the smooth ground; 0 beside one.</param>
     [HotPath]
-    public double StrengthAt(double3 direction, out double steep)
+    public double StrengthAt(double3 direction, double grid, out double steep)
     {
         var strength = Strength.Sample(direction);
         steep = 0;
         if (Steep is not null)
         {
-            steep = Steep.Rise(direction, out var kept);
+            steep = Steep.Rise(direction, grid, out var kept);
             strength *= kept;
         }
 
