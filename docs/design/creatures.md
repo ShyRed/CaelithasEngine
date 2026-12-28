@@ -1,0 +1,38 @@
+# Creatures
+
+Status: the stone walker is being built (M4 slice B2): body, gait, the way from a Tick to the picture; animals and people come later ([research](../research/creature-generators.md)) · Packages: `CaelithasEngine.Procedural` (`Creatures`), `CaelithasEngine.Animation`, `CaelithasEngine.Core` (`Snapshots<T>`)
+
+How creatures are made and walk, and how an entity gets from the Authority's Tick into a Frame. Clips, blending and skinning are in [animation.md](animation.md).
+
+## Decisions at a glance
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| First creature | A walker of 12 to 20 loose stones on 2, 4 or 6 legs | Rigid pieces need no skinning: moved meshes already have motion vectors and shadows |
+| Stones | Recipes for the `RockGenerator`, at most eight different ones a walker; mirrored legs share theirs. Boulders for hips, chest and limbs, Slabs for back, feet and head, and an open joint between any two | The rocks' own look, and little memory. Stones that overlap melt into a clay figure |
+| Gameplay Output | Bones, gait, mass and which stone hangs where: exact, with golden hashes | Whoever hosts the creature and whoever draws it make the same body from a Recipe |
+| Look | Poses, foot places, bob and lean | Gameplay reads none of it, so nobody sends it |
+| Size and speed | Speed from Froude's number (0.085), stride by Alexander's fit | Large things walk slowly for their size; that is most of what makes them look heavy |
+| Feet | Stride by distance walked; a foot that is down keeps its place on the body in doubles | Feet that slide are the first thing one sees |
+
+## The walk
+
+`GaitDriver` turns where a creature is and how fast it goes into a `Pose`. It holds one phase, moved on by the distance walked and by the way the feet travel in a turn.
+
+- **A step** begins when the leg's share of the stride says so, and only if the foot stands badly. So a creature that stops squares up its feet and then stands still, and one that turns on the spot steps round, by the same rule.
+- **A foot in the air** aims at where it has to stand for the hip to pass over it in the middle of its stance, worked out anew each Frame from speed and turn.
+- **The body** rides at the feet's mean height, tilted as the ground under them is. It sinks when a foot takes weight and leans over the feet that stand, a little before they do. Where a leg would not reach, the body sinks; the foot never leaves its place.
+- **Two legs** say nothing of the slope ahead, so the body leans into it instead of tilting with it.
+
+The ground is the Surface's own (`ISurface.Sample`), exact ground only, once a Frame for each foot in the air. Ground that changes, by a step of a Bake or by digging, is another Surface: the feet that are down then go straight onto it at once. At home it can't happen.
+
+## From Tick to picture
+
+Until M5's Transport exists ([ADR 0004](../adr/0004-single-player-is-an-in-process-authority.md)):
+
+- **What travels** is what [networking.md](networking.md#interpolation-and-extrapolation) would send: an id and movement state, never bones or a gait's phase.
+- **`Snapshots<T>`** holds the last eight sets of rows with the time their Tick fell due. One thread writes, one reads, neither waits.
+- **The picture shows the world two Ticks ago** (67 ms), blended between the two sets around that moment. Two are enough for a Tick that starts late on Windows' 15.6 ms timer. When nothing newer has come, the newest holds.
+- **Creatures keep their own time** in their rows. It stands still while the game is paused, so feet stop with the body.
+- **The client tells the Authority of the player** through the same type, one row each Frame.
+- **A recording** steps the clock, and each Frame waits for its Ticks ([app-host.md](app-host.md#the-authority-and-tick-systems)), so a clip is the same each time.
