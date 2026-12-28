@@ -11,6 +11,12 @@
 // the FP16 limit before anything is stored, so neither the Scene Target nor the history can carry one. Compiled precise: only
 // correctly rounded operations (add, multiply, divide, sqrt, min, max), so lavapipe's result is the same bits on every
 // CPU of one vector width.
+//
+// FLEETING compiles the resolve for a View that something fleeting shows in, or did in the last Frames: what has no motion of
+// its own in the motion target, such as sparks. The Fleeting Mask says how much of a pixel is its. Such a
+// pixel's history is held closer to what is there now, the pixel takes up to ReactiveWeight of the Frame, and the history
+// remembers how much of it is fleeting: where that has gone on, the pixel starts again. While upscaling, no later Frame fills
+// what this one's samples miss of it, so there the pixel takes them filtered. Without FLEETING none of that is compiled.
 
 [[vk::push_constant]] cbuffer Taa
 {
@@ -23,7 +29,8 @@
     float4 projection;    // this Frame's projection scales (f / aspect, f) and near plane, unjittered; w: how far the
                           // camera moved since the last Frame, in metres
     float4 previous;      // the last Frame's projection scales; z: this Frame's exposure over the last one's; w: 1 to reset
-    float4 turn0;         // rows of the turn from this Frame's view axes into the last Frame's, which reprojects the sky
+    float4 turn0;         // rows of the turn from this Frame's view axes into the last Frame's, which reprojects the sky;
+                          // turn0.w: 1 when this Frame wrote the Fleeting Mask
     float4 turn1;
     float4 turn2;
 };
@@ -33,10 +40,13 @@
 [[vk::binding(2, 0)]] Texture2D<float2> motionTarget;    // the pre-pass's motion (ThinGBuffer), unjittered
 [[vk::binding(3, 0)]] [format("rg8ui")] Texture2D<uint2> materialTarget;   // roughness and the material byte (ThinGBuffer): R8G8_UINT
 [[vk::binding(4, 0)]] Texture2D<float4> history;         // the last Frame's result; a: its samples
-[[vk::binding(5, 0)]] Texture2D<float4> historyInfo;     // the last Frame's front-most motion (xy) and distance (z)
+[[vk::binding(5, 0)]] Texture2D<float4> historyInfo;     // the last Frame's front-most motion (xy), distance (z) and how much is fleeting (w)
 [[vk::binding(6, 0)]] [format("rgba16f")] RWTexture2D<float4> scene;      // the Post Target: this Frame's result, alpha kept
 [[vk::binding(7, 0)]] [format("rgba16f")] RWTexture2D<float4> historyOut;
 [[vk::binding(8, 0)]] [format("rgba16f")] RWTexture2D<float4> historyInfoOut;
+#ifdef FLEETING
+[[vk::binding(9, 0)]] Texture2D<float> fleetingMask;     // how much of each pixel is something fleeting, at the Render Scale
+#endif
 
 // Variance clipping's width in standard deviations: Salvi's 1 for a pixel that moves a pixel or more a Frame, inside the
 // neighbourhood's min and max; wider for a still one, and not held to the min and max, whose 3 x 3 of one jittered
@@ -136,6 +146,42 @@ int2 clampedToInput(int2 p)
 {
     return clamp(p, input.xy, input.xy + input.zw - 1);
 }
+
+#ifdef FLEETING
+// How much of a texel is fleeting in this Frame.
+float fleetingAt(int2 q)
+{
+    float share = 0.0;
+    if (turn0.w > 0.0)
+    {
+        share = fleetingMask.Load(int3(q, 0));
+    }
+
+    return share;
+}
+
+// How far a pixel starts again: wholly where what has gone on made up ReactiveWeight of its history.
+float goneOf(float kept, float fleeting)
+{
+    return clamp((kept - fleeting) / ReactiveWeight, 0.0, 1.0);
+}
+
+// This Frame at a point in texels of the View's input, between its four nearest samples, in the blended space.
+float3 smoothAt(float2 at)
+{
+    float2 centre = at - 0.5;
+    float2 base = floor(centre);
+    float2 f = centre - base;
+    int2 first = input.xy + int2(base);
+    float3 a = tonemapped(sanitised(source.Load(int3(clampedToInput(first), 0)).rgb));
+    float3 b = tonemapped(sanitised(source.Load(int3(clampedToInput(first + int2(1, 0)), 0)).rgb));
+    float3 c = tonemapped(sanitised(source.Load(int3(clampedToInput(first + int2(0, 1)), 0)).rgb));
+    float3 d = tonemapped(sanitised(source.Load(int3(clampedToInput(first + int2(1, 1)), 0)).rgb));
+    float3 upper = a + ((b - a) * f.x);
+    float3 lower = c + ((d - c) * f.x);
+    return upper + ((lower - upper) * f.y);
+}
+#endif
 
 // A pixel's own reprojection where nothing drew: the sky, turned by the camera alone. Its motion as the pre-pass
 // writes it, in widths and heights of the View, +y down.
@@ -286,6 +332,11 @@ void resolveMain(uint3 id : SV_DispatchThreadID)
 
     float3 result = current;
     float samples = max(near, LeastSamples);
+    float keeps = 0.0;
+#ifdef FLEETING
+    float fleeting = fleetingAt(picked);
+    keeps = fleeting;
+#endif
     bool onArea = all(before >= 0.0) && all(before <= 1.0);
     if (previous.w == 0.0 && onArea)
     {
@@ -332,6 +383,17 @@ void resolveMain(uint3 id : SV_DispatchThreadID)
                 moving = 1.0;
             }
 
+#ifdef FLEETING
+            float gone = goneOf(info.w, fleeting);
+            had = max(had * (1.0 - gone), LeastSamples);
+            moving = max(moving, max(fleeting, info.w));
+            float missed = max(fleeting, gone) * (1.0 - near);
+            if (missed > 0.0)
+            {
+                current += (smoothAt(centre + jitter.xy) - current) * missed;
+            }
+#endif
+
             float gamma = StillGamma + ((Gamma - StillGamma) * moving);
             float3 boxLow = mean - (deviation * gamma);
             float3 boxHigh = mean + (deviation * gamma);
@@ -348,7 +410,13 @@ void resolveMain(uint3 id : SV_DispatchThreadID)
                 weight = max(weight, ReactiveWeight);
             }
 
+#ifdef FLEETING
+            weight = max(weight, max(ReactiveWeight * fleeting, gone));
+#endif
             weight = min(weight, 1.0);
+#ifdef FLEETING
+            keeps = info.w + ((fleeting - info.w) * weight);
+#endif
             result = fromYCoCg(old + ((toYCoCg(current) - old) * weight));
         }
     }
@@ -357,7 +425,7 @@ void resolveMain(uint3 id : SV_DispatchThreadID)
     float coverage = own.a >= 0.0 ? min(own.a, 1.0) : 0.0;
     scene[uint2(p)] = float4(colour, coverage);
     historyOut[uint2(p)] = float4(colour, samples);
-    historyInfoOut[uint2(p)] = float4(motion, away, 0.0);
+    historyInfoOut[uint2(p)] = float4(motion, away, keeps);
 }
 
 // Karis's reversible tonemap by the largest channel, which keeps every channel in [0, 1) as RCAS needs.
@@ -486,6 +554,11 @@ void resolveHalfMain(uint3 id : SV_DispatchThreadID)
     float farthest[4] = { 0.0, 0.0, 0.0, 0.0 };
     float apart[4] = { 0.0, 0.0, 0.0, 0.0 };
     float changed[4] = { 0.0, 0.0, 0.0, 0.0 };
+#ifdef FLEETING
+    // How much of what the texel that holds the point kept is fleeting.
+    float kept[4] = { 0.0, 0.0, 0.0, 0.0 };
+    float fleeting = fleetingAt(picked);
+#endif
     float3 boxLow = float3(0.0);
     float3 boxHigh = float3(0.0);
     float moving = 0.0;
@@ -545,7 +618,12 @@ void resolveHalfMain(uint3 id : SV_DispatchThreadID)
             [unroll]
             for (int i = 0; i < 3; i++)
             {
+#ifdef FLEETING
+                float4 info = historyInfo.Load(int3(clampedToArea(corner + int2(i, j)), 0));
+                float3 seen = info.xyz;
+#else
                 float3 seen = historyInfo.Load(int3(clampedToArea(corner + int2(i, j)), 0)).xyz;
+#endif
                 float2 off = (motion - seen.xy) * extent;
                 float squared = dot(off, off);
                 [unroll]
@@ -557,6 +635,9 @@ void resolveHalfMain(uint3 id : SV_DispatchThreadID)
                         farthest[n] = max(farthest[n], seen.z);
                         apart[n] = max(apart[n], squared);
                         changed[n] = all(from == upper) ? squared : changed[n];
+#ifdef FLEETING
+                        kept[n] = all(from == upper) ? info.w : kept[n];
+#endif
                     }
                 }
             }
@@ -569,6 +650,9 @@ void resolveHalfMain(uint3 id : SV_DispatchThreadID)
             moving = 1.0;
         }
 
+#ifdef FLEETING
+        moving = max(moving, max(fleeting, max(max(kept[0], kept[1]), max(kept[2], kept[3]))));
+#endif
         outline = ((materialTarget.Load(int3(picked, 0)).y >> 2) & 7u) == SurfaceOutline;
         float3 mean = sum / 9.0;
         float3 deviation = sqrt(max((squares / 9.0) - (mean * mean), float3(0.0)));
@@ -597,23 +681,45 @@ void resolveHalfMain(uint3 id : SV_DispatchThreadID)
         float near = clamp((Reach - max(distance.x, distance.y)) / (Reach - 0.5), 0.0, 1.0);
         float3 result = current;
         float samples = max(near, LeastSamples);
+        float keeps = 0.0;
+#ifdef FLEETING
+        keeps = fleeting;
+#endif
         float2 before = (centre / extent) + motion;
         bool disoccluded = farthest[n] < (away * NearerShare) - projection.w && apart[n] >= jitter.w * jitter.w;
         if (all(before >= 0.0) && all(before <= 1.0) && !disoccluded && had[n] > 0.0)
         {
             float3 old = toYCoCg(tonemapped(sanitised(max(filtered[n], float3(0.0)) * previous.z)));
             old = clipped(old, boxLow, boxHigh);
-            samples = min(had[n] + near, MostSamples + ((MovingSamples - MostSamples) * moving));
+            float3 taken = now;
+            float counted = had[n];
+#ifdef FLEETING
+            float gone = goneOf(kept[n], fleeting);
+            counted = max(counted * (1.0 - gone), LeastSamples);
+            float missed = max(fleeting, gone) * (1.0 - near);
+            if (missed > 0.0)
+            {
+                taken += (toYCoCg(smoothAt((centre * 0.5) + jitter.xy)) - taken) * missed;
+            }
+#endif
+            samples = min(counted + near, MostSamples + ((MovingSamples - MostSamples) * moving));
             float weight = near / samples;
             weight += max(sqrt(changed[n]) - MotionSlack, 0.0) * MotionWeight;
-            weight = min(outline ? max(weight, ReactiveWeight) : weight, 1.0);
-            result = fromYCoCg(old + ((now - old) * weight));
+            weight = outline ? max(weight, ReactiveWeight) : weight;
+#ifdef FLEETING
+            weight = max(weight, max(ReactiveWeight * fleeting, gone));
+#endif
+            weight = min(weight, 1.0);
+#ifdef FLEETING
+            keeps = kept[n] + ((fleeting - kept[n]) * weight);
+#endif
+            result = fromYCoCg(old + ((taken - old) * weight));
         }
 
         float3 colour = sanitised(untonemapped(max(result, float3(0.0))));
         uint2 p = uint2(offset + pixel);
         scene[p] = float4(colour, coverage);
         historyOut[p] = float4(colour, samples);
-        historyInfoOut[p] = float4(motion, away, 0.0);
+        historyInfoOut[p] = float4(motion, away, keeps);
     }
 }

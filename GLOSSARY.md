@@ -531,6 +531,9 @@ The size a window's Frames render at when it differs from the window's, set with
 **Recording**:
 Consecutive presented Frames of a window captured by the engine's own readback as a numbered PNG sequence (`--record`), with the game's clock moving a fixed step a Frame so the clip plays at real speed. _Avoid_: screen recording, capture video.
 
+**Fleeting Mask**:
+How much of each pixel is drawn by something that has no motion of its own for TAA to follow, such as sparks, rain or a tracer. TAA holds such a pixel's history loosely and starts it again once the thing has gone. _Avoid_: reactive mask (only what a plug-in upscaler is given).
+
 **Render Scale**:
 The share of the output's width and height the Views draw at while TAA is on, 50 to 100%; TAA upscales them to the output. _Avoid_: resolution scale, screen percentage.
 

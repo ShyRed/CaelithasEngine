@@ -23,7 +23,8 @@ namespace CaelithasEngine.Rendering.Views;
 // and writes before this Frame's. A View's history restarts when it has no last Frame (ViewPass.Follows: added, moved,
 // cut, its camera in another Reference Frame or jumped), when its area or its Render Scale changed, when TAA was off in
 // the last Frame and when the images are new. A pixel's restarts when the nearer surface it saw has moved off, by more
-// than CalmMotion against what it shows now. Owned by the main thread; recording allocates nothing.
+// than CalmMotion against what it shows now. A View that something fleeting shows in, or just did (FleetingMask), takes a resolve
+// compiled for it. Owned by the main thread; recording allocates nothing.
 internal sealed unsafe class TemporalAa : IUpscaler
 {
     public static readonly ShaderRequest Shader = new("engine/shaders/taa.slang", "resolveMain") { Floats = ShaderFloats.Precise };
@@ -32,6 +33,11 @@ internal sealed unsafe class TemporalAa : IUpscaler
     public static readonly ShaderRequest HalfShader = new("engine/shaders/taa.slang", "resolveHalfMain") { Floats = ShaderFloats.Precise };
 
     public static readonly ShaderRequest SharpenShader = new("engine/shaders/taa.slang", "sharpenMain") { Floats = ShaderFloats.Precise };
+
+    // Both for a View that something fleeting shows in, or just did (FleetingMask).
+    public static readonly ShaderRequest FleetingShader = new("engine/shaders/taa.slang", "resolveMain") { Floats = ShaderFloats.Precise, Defines = [new("FLEETING", "1")] };
+
+    public static readonly ShaderRequest FleetingHalfShader = new("engine/shaders/taa.slang", "resolveHalfMain") { Floats = ShaderFloats.Precise, Defines = [new("FLEETING", "1")] };
 
     // The jitter's phases at a Render Scale of 100%: Halton (2, 3) from index 1, as Unreal and Bevy
     // (docs/research/nature-taa.md). Also the period of the cut-out and fade thresholds' offsets at any Render Scale.
@@ -50,8 +56,11 @@ internal sealed unsafe class TemporalAa : IUpscaler
 
     public const VkFormat HistoryFormat = VkFormat.R16G16B16A16SFloat;
 
-    private const int Bindings = 9;
+    private const int Bindings = 10;
     private const int Sampled = 6;
+
+    // The Fleeting Mask, which only the resolve for fleeting things reads.
+    private const int Fleeting = 9;
 
     private readonly GpuDevice _gpu;
     private readonly Device _device;
@@ -69,6 +78,11 @@ internal sealed unsafe class TemporalAa : IUpscaler
     private readonly VkPipeline _halfPipeline;
     private readonly VkShaderModule _sharpenModule;
     private readonly VkPipeline _sharpenPipeline;
+    private readonly VkShaderModule _fleetingModule;
+    private readonly VkPipeline _fleetingPipeline;
+    private readonly VkShaderModule _fleetingHalfModule;
+    private readonly VkPipeline _fleetingHalfPipeline;
+    private readonly FleetingMask _mask;
 
     // By parity: set p reads history p ^ 1 and writes history p.
     private readonly VkDescriptorSet[] _sets = new VkDescriptorSet[2];
@@ -88,9 +102,9 @@ internal sealed unsafe class TemporalAa : IUpscaler
     private bool _disposed;
 
     public TemporalAa(
-        GpuDevice gpu, CompiledShader shader, CompiledShader halfShader, CompiledShader sharpenShader, VkPipelineCache cache, ViewPass views, GraphResource scene, GraphResource post, GraphResource depth, ThinGBuffer gbuffer)
+        GpuDevice gpu, CompiledShader shader, CompiledShader halfShader, CompiledShader sharpenShader, CompiledShader fleetingShader, CompiledShader fleetingHalfShader, VkPipelineCache cache, ViewPass views, GraphResource scene, GraphResource post, GraphResource depth, ThinGBuffer gbuffer, FleetingMask mask)
     {
-        foreach (var compiled in (ReadOnlySpan<CompiledShader>)[shader, halfShader, sharpenShader])
+        foreach (var compiled in (ReadOnlySpan<CompiledShader>)[shader, halfShader, sharpenShader, fleetingShader, fleetingHalfShader])
         {
             if (!compiled.Succeeded)
             {
@@ -111,6 +125,7 @@ internal sealed unsafe class TemporalAa : IUpscaler
         _post = post;
         _depth = depth;
         _gbuffer = gbuffer;
+        _mask = mask;
         try
         {
             ref var table = ref _device.PInvoke;
@@ -118,16 +133,18 @@ internal sealed unsafe class TemporalAa : IUpscaler
             _module = CreateModule(shader);
             _halfModule = CreateModule(halfShader);
             _sharpenModule = CreateModule(sharpenShader);
+            _fleetingModule = CreateModule(fleetingShader);
+            _fleetingHalfModule = CreateModule(fleetingHalfShader);
 
             // 0 to 5: the Scene Target, depth, motion and material targets and the history read, loaded; 6 to 8: the
-            // Post Target and the history written. The sharpening reads the history written and writes the Post Target.
+            // Post Target and the history written; 9: the Fleeting Mask, loaded. The sharpening reads the history written and writes the Post Target.
             var bindings = stackalloc VkDescriptorSetLayoutBinding[Bindings];
             for (var b = 0; b < Bindings; b++)
             {
                 bindings[b] = new VkDescriptorSetLayoutBinding
                 {
                     Binding = b,
-                    DescriptorType = b < Sampled ? VkDescriptorType.SampledImage : VkDescriptorType.StorageImage,
+                    DescriptorType = TypeOf(b),
                     DescriptorCount = 1,
                     StageFlags = VkShaderStageFlags.ComputeBit,
                 };
@@ -145,8 +162,8 @@ internal sealed unsafe class TemporalAa : IUpscaler
             _layout = layout;
 
             var sizes = stackalloc VkDescriptorPoolSize[2];
-            sizes[0] = new VkDescriptorPoolSize { Type = VkDescriptorType.SampledImage, DescriptorCount = 2 * Sampled };
-            sizes[1] = new VkDescriptorPoolSize { Type = VkDescriptorType.StorageImage, DescriptorCount = 2 * (Bindings - Sampled) };
+            sizes[0] = new VkDescriptorPoolSize { Type = VkDescriptorType.SampledImage, DescriptorCount = 2 * (Sampled + 1) };
+            sizes[1] = new VkDescriptorPoolSize { Type = VkDescriptorType.StorageImage, DescriptorCount = 2 * (Bindings - Sampled - 1) };
             var poolInfo = new VkDescriptorPoolCreateInfo { MaxSets = 2, PoolSizeCount = 2, PoolSizes = sizes };
             VkDescriptorPool pool;
             GpuDevice.Check(table.vkCreateDescriptorPool.Invoke(handle, &poolInfo, null, &pool), "vkCreateDescriptorPool");
@@ -162,6 +179,10 @@ internal sealed unsafe class TemporalAa : IUpscaler
             _pipeline = CreatePipeline(_module, cache);
             _halfPipeline = CreatePipeline(_halfModule, cache);
             _sharpenPipeline = CreatePipeline(_sharpenModule, cache);
+
+            // With the others, though nothing fleeting may ever come: the first spark must not wait for a compile.
+            _fleetingPipeline = CreatePipeline(_fleetingModule, cache);
+            _fleetingHalfPipeline = CreatePipeline(_fleetingHalfModule, cache);
         }
         catch
         {
@@ -170,11 +191,18 @@ internal sealed unsafe class TemporalAa : IUpscaler
         }
     }
 
+    // Whether a pass writes the Fleeting Mask, so that its image is there. Set before Bind. A View whose history still holds
+    // something fleeting takes the resolve that lets it go when that pass has left the plan, too.
+    public bool HasMaskImage { get; set; }
+
     // For tests: whether a View at exactly 50% takes the resolve every other Render Scale does, a thread a pixel.
     internal bool PerPixel { get; set; }
 
     // Whether the last View resolved took a thread a block, for tests.
     internal bool ByBlocks { get; private set; }
+
+    // Whether the last View resolved took the resolve for fleeting things, for tests.
+    internal bool Lingers { get; private set; }
 
     // TAA's resolve takes no extra mip bias: log2(render / output) keeps the mips the output would pick.
     public float MipBiasOffset => 0f;
@@ -270,12 +298,15 @@ internal sealed unsafe class TemporalAa : IUpscaler
             infos[6] = new VkDescriptorImageInfo { ImageView = images.View(_post), ImageLayout = VkImageLayout.General };
             infos[7] = new VkDescriptorImageInfo { ImageView = _colour[p].View, ImageLayout = VkImageLayout.General };
             infos[8] = new VkDescriptorImageInfo { ImageView = _info[p].View, ImageLayout = VkImageLayout.General };
+
+            // Without its image nothing reads the mask, and the Scene Target stands in.
+            infos[Fleeting] = new VkDescriptorImageInfo { ImageView = images.View(HasMaskImage ? _mask.Target : _scene), ImageLayout = VkImageLayout.ShaderReadOnlyOptimal };
             for (var b = 0; b < Bindings; b++)
             {
                 writes[b] = new VkWriteDescriptorSet
                 {
                     DstSet = _sets[p], DstBinding = b, DescriptorCount = 1,
-                    DescriptorType = b < Sampled ? VkDescriptorType.SampledImage : VkDescriptorType.StorageImage,
+                    DescriptorType = TypeOf(b),
                     ImageInfo = &infos[b],
                 };
             }
@@ -311,12 +342,16 @@ internal sealed unsafe class TemporalAa : IUpscaler
         table.vkDestroyPipeline.Invoke(handle, _pipeline, null);
         table.vkDestroyPipeline.Invoke(handle, _halfPipeline, null);
         table.vkDestroyPipeline.Invoke(handle, _sharpenPipeline, null);
+        table.vkDestroyPipeline.Invoke(handle, _fleetingPipeline, null);
+        table.vkDestroyPipeline.Invoke(handle, _fleetingHalfPipeline, null);
         table.vkDestroyDescriptorPool.Invoke(handle, _pool, null);
         table.vkDestroyPipelineLayout.Invoke(handle, _layout, null);
         table.vkDestroyDescriptorSetLayout.Invoke(handle, _setLayout, null);
         table.vkDestroyShaderModule.Invoke(handle, _module, null);
         table.vkDestroyShaderModule.Invoke(handle, _halfModule, null);
         table.vkDestroyShaderModule.Invoke(handle, _sharpenModule, null);
+        table.vkDestroyShaderModule.Invoke(handle, _fleetingModule, null);
+        table.vkDestroyShaderModule.Invoke(handle, _fleetingHalfModule, null);
     }
 
     // The resolve of its Views: their dispatches (views) in the seam's terms, and what only TAA's resolve reads of them,
@@ -389,6 +424,8 @@ internal sealed unsafe class TemporalAa : IUpscaler
             _areas[v] = area;
             _inputs[v] = input;
             _sharpness[v] = Math.Clamp(dispatch.Sharpness, 0f, 1f);
+            var lingers = _mask.Lingers(frame, v);
+            Lingers = lingers;
             var push = new Push
             {
                 Offset = offset,
@@ -397,7 +434,7 @@ internal sealed unsafe class TemporalAa : IUpscaler
                 Jitter = new float4(dispatch.Jitter.X, dispatch.Jitter.Y, 0, calm),
                 Projection = view.Projection,
                 Previous = new float4(view.PreviousScales.X, view.PreviousScales.Y, ratio, reset ? 1f : 0f),
-                Turn0 = view.Turn0,
+                Turn0 = lingers ? view.Turn0 with { W = HasMaskImage && _mask.Shows(frame, v) ? 1 : 0 } : view.Turn0,
                 Turn1 = view.Turn1,
                 Turn2 = view.Turn2,
             };
@@ -412,7 +449,13 @@ internal sealed unsafe class TemporalAa : IUpscaler
             var half = !PerPixel && size.X == input.Z * 2 && size.Y == input.W * 2;
             ByBlocks = half;
             var threads = half ? new int2(input.Z + 1, input.W + 1) : size;
-            table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, half ? _halfPipeline : _pipeline);
+            table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, (half, lingers) switch
+            {
+                (false, false) => _pipeline,
+                (true, false) => _halfPipeline,
+                (false, true) => _fleetingPipeline,
+                (true, true) => _fleetingHalfPipeline,
+            });
             table.vkCmdPushConstants.Invoke(commands, _layout, VkShaderStageFlags.ComputeBit, 0, sizeof(Push), &push);
             table.vkCmdDispatch.Invoke(commands, (threads.X + 7) / 8, (threads.Y + 7) / 8, 1);
         }
@@ -491,6 +534,8 @@ internal sealed unsafe class TemporalAa : IUpscaler
 
         return false;
     }
+
+    private static VkDescriptorType TypeOf(int binding) => binding is < Sampled or Fleeting ? VkDescriptorType.SampledImage : VkDescriptorType.StorageImage;
 
     private static bool Same(int4 a, int4 b) => a.X == b.X && a.Y == b.Y && a.Z == b.Z && a.W == b.W;
 
