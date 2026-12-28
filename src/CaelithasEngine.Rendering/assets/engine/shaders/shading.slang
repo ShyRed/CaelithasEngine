@@ -114,6 +114,10 @@ interface IShadingModel
 
     // Light from the directional light that a thin foliage surface passes through from behind, by s.transmission.
     static float3 transmitted(SurfaceData s, LightSample light);
+
+    // Light from one local light, reflected and passed through. It runs in a loop over a cell's lights, so it reads no
+    // table and takes no screen derivative.
+    static float3 local(SurfaceData s, LightSample light);
 };
 
 // How much of the light behind a thin leaf comes through towards the eye, 0 to 1 (Unreal's Two Sided Foliage): a

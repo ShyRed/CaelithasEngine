@@ -103,6 +103,7 @@ public sealed unsafe partial class Renderer : IDisposable
     private readonly CompiledShader _edgeShader = null!;
     private readonly CompiledShader _occlusionShader = null!;
     private readonly CompiledShader _contactShader = null!;
+    private readonly CompiledShader _lightGridShader = null!;
     private readonly CompiledShader _canopyShader = null!;
     private readonly CompiledShader _groundCoverShader = null!;
     private readonly CompiledShader _interactionShader = null!;
@@ -204,7 +205,7 @@ public sealed unsafe partial class Renderer : IDisposable
         var engineAssets = new EmbeddedAssetSource(typeof(Renderer).Assembly);
         assets.AddSource(engineAssets);
         var compiler = new ShaderCompiler([engineAssets], assets.Cache, logger);
-        var shaders = compiler.CompileAll([OutputPass.Shader, UiPass.Shader, ViewEdges.Shader, AtmospherePass.Shader, TerrainDraw.CullShader, AtmospherePass.SkyObjectsShader, ExposurePass.Shader, BloomPass.Shader, GlarePass.Shader, LocalExposurePass.Shader, ViewPass.CullShader, ViewPass.CompactShader, ViewPass.HiZShader, ImpostorBaker.BakeShader, ImpostorBaker.ResolveShader, GpuScatter.Shader, AmbientOcclusion.Shader, Canopy.Shader, TemporalAa.Shader, TemporalAa.HalfShader, TemporalAa.SharpenShader, UpscalerInputs.Shader, ContactShadows.Shader, AtmospherePass.CloudsShader, AtmospherePass.CloudsNoiseShader, GroundCover.Shader, InteractionField.Shader, MistPass.Shader, .. ViewPass.Shaders, .. ViewPass.ImpostorShaders, .. TerrainDraw.Shaders, .. TerrainDraw.WaterShaders, .. GrassDraw.Shaders]);
+        var shaders = compiler.CompileAll([OutputPass.Shader, UiPass.Shader, ViewEdges.Shader, AtmospherePass.Shader, TerrainDraw.CullShader, AtmospherePass.SkyObjectsShader, ExposurePass.Shader, BloomPass.Shader, GlarePass.Shader, LocalExposurePass.Shader, ViewPass.CullShader, ViewPass.CompactShader, ViewPass.HiZShader, ImpostorBaker.BakeShader, ImpostorBaker.ResolveShader, GpuScatter.Shader, AmbientOcclusion.Shader, Canopy.Shader, TemporalAa.Shader, TemporalAa.HalfShader, TemporalAa.SharpenShader, UpscalerInputs.Shader, ContactShadows.Shader, AtmospherePass.CloudsShader, AtmospherePass.CloudsNoiseShader, GroundCover.Shader, InteractionField.Shader, MistPass.Shader, Lights.LocalLights.Shader, .. ViewPass.Shaders, .. ViewPass.ImpostorShaders, .. TerrainDraw.Shaders, .. TerrainDraw.WaterShaders, .. GrassDraw.Shaders]);
         var shader = shaders[0];
         _uiShader = shaders[1];
         _edgeShader = shaders[2];
@@ -233,11 +234,12 @@ public sealed unsafe partial class Renderer : IDisposable
         _groundCoverShader = shaders[25];
         _interactionShader = shaders[26];
         _mistShader = shaders[27];
-        _meshShaders = [.. shaders.Skip(28).Take(ViewPass.Shaders.Length)];
-        _impostorShaders = [.. shaders.Skip(28 + ViewPass.Shaders.Length).Take(ViewPass.ImpostorShaders.Length)];
-        _terrainShaders = [.. shaders.Skip(28 + ViewPass.Shaders.Length + ViewPass.ImpostorShaders.Length).Take(TerrainDraw.Shaders.Length)];
-        _waterShaders = [.. shaders.Skip(28 + ViewPass.Shaders.Length + ViewPass.ImpostorShaders.Length + TerrainDraw.Shaders.Length).Take(TerrainDraw.WaterShaders.Length)];
-        _grassShaders = [.. shaders.Skip(28 + ViewPass.Shaders.Length + ViewPass.ImpostorShaders.Length + TerrainDraw.Shaders.Length + TerrainDraw.WaterShaders.Length)];
+        _lightGridShader = shaders[28];
+        _meshShaders = [.. shaders.Skip(29).Take(ViewPass.Shaders.Length)];
+        _impostorShaders = [.. shaders.Skip(29 + ViewPass.Shaders.Length).Take(ViewPass.ImpostorShaders.Length)];
+        _terrainShaders = [.. shaders.Skip(29 + ViewPass.Shaders.Length + ViewPass.ImpostorShaders.Length).Take(TerrainDraw.Shaders.Length)];
+        _waterShaders = [.. shaders.Skip(29 + ViewPass.Shaders.Length + ViewPass.ImpostorShaders.Length + TerrainDraw.Shaders.Length).Take(TerrainDraw.WaterShaders.Length)];
+        _grassShaders = [.. shaders.Skip(29 + ViewPass.Shaders.Length + ViewPass.ImpostorShaders.Length + TerrainDraw.Shaders.Length + TerrainDraw.WaterShaders.Length)];
         _cache = assets.Cache;
 
         MainWindow = platform.CreateWindow(options.MainWindow);
@@ -986,7 +988,7 @@ public sealed unsafe partial class Renderer : IDisposable
         var view = new View(camera, area ?? ViewArea.Full);
         EnsureAmbientParts();
         _views ??= new ViewPass(
-            Gpu, _meshShaders, _cullShader, _compactShader, _hizShader, _edgeShader, _occlusionShader, _contactShader, _pipelineCache.Handle, SceneTarget, Graph.Resources[SceneTarget.Index].Format, DepthTarget, GBuffer, _content, Streaming, _fallbackMesh, _meshBuffer, _instances, _materials,
+            Gpu, _meshShaders, _cullShader, _compactShader, _hizShader, _edgeShader, _occlusionShader, _contactShader, _lightGridShader, _pipelineCache.Handle, SceneTarget, Graph.Resources[SceneTarget.Index].Format, DepthTarget, GBuffer, _content, Streaming, _fallbackMesh, _meshBuffer, _instances, _materials,
             new ImpostorParts(_impostorShaders, _bakeShader, _resolveShader, _cardMesh, _cache, _generation, _logger)) { Marks = Timings };
         _content.Views.Add(view);
         UpdateScenePasses();
@@ -1319,6 +1321,32 @@ public sealed unsafe partial class Renderer : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         _ = mesh.Value; // a default handle throws here, not in the Frame
         return Add(new MeshInstance(mesh, position));
+    }
+
+    /// <summary>Adds a light at <paramref name="position"/>, such as a torch or a campfire, until it is removed.</summary>
+    /// <returns>The light: set its strength, colour and reach, and its position to move it, on the main thread.</returns>
+    /// <example>
+    /// <code>
+    /// var torch = renderer.AddLight(new UniversePosition(zone, new double3(0.3, 1.6, -0.5)));
+    /// torch.Candela = 10;
+    /// torch.Color = LocalLight.ColorOf(1_850);
+    /// torch.Reach = 20;
+    /// </code>
+    /// </example>
+    public LocalLight AddLight(UniversePosition position)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var light = new LocalLight(position);
+        _content.Lights.Add(light);
+        return light;
+    }
+
+    /// <summary>Puts <paramref name="light"/> out.</summary>
+    /// <returns>Whether it was lit.</returns>
+    public bool RemoveLight(LocalLight light)
+    {
+        ArgumentNullException.ThrowIfNull(light);
+        return _content.Lights.Remove(light);
     }
 
     /// <summary>Stops drawing <paramref name="instance"/>.</summary>
@@ -1729,6 +1757,7 @@ public sealed unsafe partial class Renderer : IDisposable
             _content.Exposure = new Exposure(_exposure!.Ev100);
             _exposure.FrameEv100 = _exposure.Ev100;
             _exposure.OpenLight = _content.Views.Count > 0 ? _content.Atmosphere : null;
+            _exposure.HasLocalLights = _viewsPass is not null && _views!.HasLocalLight;
         }
 
         // The Render Scale's size of the targets before TAA, this Frame.

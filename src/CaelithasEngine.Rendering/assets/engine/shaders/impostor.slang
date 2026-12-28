@@ -583,7 +583,7 @@ float4 litCard(MaterialRecord m, float3 baseColor, float3 n, float3 surface, flo
     LightSample second;
     lightsAt(view, sunLight(view, surface, n) * contactAt(view, position), surface, first, second);
     // The ambient occlusion is the screen's, so its point stays on the pixel's ray, which a plain card's surface may leave.
-    return stored(lightSurface<ShadingModel>(s, first, second, ambientAt(view, s, viewPosition * (length(surface) / length(viewPosition)), n), dfg));
+    return stored(lightSurface<ShadingModel>(s, first, second, ambientAt(view, s, viewPosition * (length(surface) / length(viewPosition)), n), dfg) + localLight<ShadingModel>(view, s, surface));
 }
 
 // The card's shading where the pre-pass kept it, depth EQUAL: no discard.

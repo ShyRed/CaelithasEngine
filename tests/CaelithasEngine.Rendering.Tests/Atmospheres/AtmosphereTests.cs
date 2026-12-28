@@ -906,6 +906,92 @@ public sealed unsafe class AtmosphereTests : IDisposable
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
     }
 
+    // A torch over level grey ground on a night with nothing else: albedo / π times candela over the distance squared, by the
+    // angle it falls at, within 10%, though 80 faint lights are there too, more than a View takes. Out of its reach, or behind
+    // its cone, or with every light gone, the ground is as dark as before it.
+    [Fact]
+    public void A_pixel_lit_by_a_local_light_shows_its_candela_by_distance_and_angle_within_ten_percent()
+    {
+        using var folder = new TemporaryFolder();
+        var size = new int2(64, 64);
+        using var host = Start(nameof(AtmosphereTests) + " torch", folder, size);
+        var renderer = host.Game.Rendering;
+        var (zone, _) = EarthZone(renderer, AtmosphereDesc.Earth);
+        renderer.Light = new DirectionalLight(zone, new double3(0, -1, 0), new float3(1), 0.05f);
+        renderer.Exposure = new Exposure(-2);
+        var (vertices, indices) = ViewTests.Cube();
+        var ground = renderer.AddMesh(renderer.CreateMesh(vertices, indices), new UniversePosition(zone, new double3(0, -10, 0)));
+        ground.Scale = 20;
+        ground.Albedo = new float3(0.5f);
+        renderer.AddView(new Camera { Orientation = Rotation.About(double3.UnitX, -Math.PI / 2), Position = new UniversePosition(zone, new double3(0, 3, 0)) });
+        using var readback = new SceneReadback(renderer, size);
+        var dark = Shown();
+
+        var faint = new LocalLight[80];
+        for (var i = 0; i < faint.Length; i++)
+        {
+            faint[i] = renderer.AddLight(new UniversePosition(zone, new double3(6 + (0.05 * i), 1, 5)));
+            faint[i].Candela = 1e-6;
+        }
+
+        var torch = renderer.AddLight(new UniversePosition(zone, new double3(1, 2, 0)));
+        (torch.Candela, torch.Reach) = (10, 20);
+        var lit = Shown();
+        var expected = 0.5 / Math.PI * 10 * (2 / Math.Sqrt(5)) / 5;
+        TestContext.Current.TestOutputHelper?.WriteLine($"torchlit ground: {lit:E3} cd/m², expected {expected:E3}, {dark:E3} without it");
+        Assert.Equal(1, (lit - dark) / expected, 0.1);
+
+        torch.Reach = 2;
+        Assert.InRange(Shown() - dark, -1e-4 * expected, 1e-4 * expected);
+        (torch.Reach, torch.Cone) = (20, new LightCone(new double3(0, 1, 0), 0.3, 0.6));
+        Assert.InRange(Shown() - dark, -1e-4 * expected, 1e-4 * expected);
+
+        // A lamp with a beam instead, turned at the ground: as bright inside its beam as a light all around.
+        torch.Cone = new LightCone(new double3(-1, -2, 0), 0.3, 0.6);
+        Assert.Equal(1, (Shown() - dark) / (lit - dark), 0.02);
+        torch.Cone = null;
+        Assert.True(renderer.RemoveLight(torch));
+        foreach (var light in faint)
+        {
+            Assert.True(renderer.RemoveLight(light));
+        }
+
+        Assert.Equal(dark, Shown(), 1e-9);
+
+        // A lamp on the other side of the planet, or one that is out, doesn't touch the exposure of the night here, though
+        // it is the darkest a night can be; the torch does.
+        renderer.AutoExposure = new AutoExposure { MinEv100 = -30, LightAdaptationSpeed = 1e6, DarkAdaptationSpeed = 1e6 };
+        var night = Metered();
+        Assert.True(night < -5, $"The dark ground is metered at EV {night:F2}, no night.");
+        var far = renderer.AddLight(new UniversePosition(zone, new double3(0, -12_000_000, 0)));
+        far.Candela = 1e6;
+        var off = renderer.AddLight(new UniversePosition(zone, new double3(1, 2, 0)));
+        off.Candela = 0;
+        Assert.Equal(night, Metered(), 0.02);
+        off.Candela = 10;
+        Assert.True(Metered() > night + 5, "The torch lights the ground and the exposure stayed as it was.");
+        Assert.Throws<ArgumentOutOfRangeException>(() => off.Color = new float3(1, float.NaN, 0));
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+
+        double Metered()
+        {
+            for (var i = 0; i < 16; i++)
+            {
+                host.Advance(TimeSpan.FromSeconds(0.1));
+                host.Client.RunFrame();
+            }
+
+            TestContext.Current.TestOutputHelper?.WriteLine($"metered: EV {renderer.Exposure.Ev100:F2}");
+            return renderer.Exposure.Ev100;
+        }
+
+        double Shown()
+        {
+            readback.Capture(host);
+            return AtmosphereReference.Luminance(readback.Mean(size.X / 2, size.Y / 2)) / renderer.Exposure.Scale;
+        }
+    }
+
     // The carried-over Aerial Perspective test: black and white patches at 1, 8 and 64 km and a pair 100 m out, all
     // facing the camera's way and sunlit alike from behind it. A white patch less its black twin is the near pair's
     // difference times the transmittance; the black one is the near black's light times the transmittance plus the
