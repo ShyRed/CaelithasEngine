@@ -14,7 +14,7 @@ The player's way to other planets, and the run steps for looking at generated bo
 - **Who waits for a planet and picks another** no longer waits for the first.
 - **Who is in Settings** isn't taken away from there: the trip begins once they are back on the pause Screen.
 - **What can't be made** is a line for the player to read, on the pause Screen too. A run step fails instead.
-- **An example may say where to land** (`LandingHint`): High Desert and Giant Mountains start before a mountain front. A planet made from one keeps that.
+- **An example may say where to land** (`LandingHint`): High Desert and Giant Mountains start before a mountain front. Giant Mountains has Seed 8 since 2026-12-28 ([why](../plans/worlds-results-rain.md#the-cubes-edges)); what other docs measured on it before is of Seed 4. A planet made from one keeps that.
 
 ## To another world and back
 

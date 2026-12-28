@@ -126,7 +126,7 @@ No Surface Class covers over 0.7 points more or less of the land. Slopes that li
 - **Single peaks** hardly come or go: of 367 cells that stood over 500 m above all their neighbours 6 vanished, and 18 appeared.
 - **The ground doesn't hang on very little,** but for a few cells: with 1% more rain or less 0 to 10 of a body's cells move by over 1 km. **Known limit:** a cell at the coast keeps its full height until a large river comes out there, and is cut down then, so a mountain at the shore stands or falls by a threshold (`Erosion`). The new rain switched 60 to 74 such cells of an ordinary body by over 200 m. They are 8% of the cells there that moved by over 1 km, and 11% on Giant Mountains; the rest got more or less water, or another way down.
 
-**The maintainer, 2026-12-28,** asked with maps before and after "May coasts and rivers move as little as the rain map shows?": "Yes, that's fine". The heights were measured after that.
+**The maintainer, 2026-12-28,** asked with maps before and after "May coasts and rivers move as little as the rain map shows?": "Yes, that's fine". Then, with the heights above and pictures of six first views, "May the rain fix go in as it is, with view D for Giant Mountains?": "Yes, with D". D is Seed 8, before it was 4: with the new rain the old Seed's first landing looked up a bare slope. The numbers of Giant Mountains above are of Seed 4.
 
 ## Cost
 
