@@ -71,7 +71,7 @@ public sealed class LandformTests
         var landforms = kind switch
         {
             LandformKind.OldRange => new Landforms { OldRanges = 1, Pins = [new LandformPin("worn", LandformKind.OldRange, 30, 60) { HeadingDegrees = 20 }] },
-            LandformKind.Archipelago => new Landforms { Archipelagos = 2, Islands = IslandShape.HighAmongLow, Pins = [new LandformPin("group", LandformKind.Archipelago, -20, -150) { Height = 600, Width = 900_000 }] },
+            LandformKind.Archipelago => new Landforms { Archipelagos = 2, Islands = IslandShape.HighAmongLow, Pins = [IslandGroundTests.InOpenSea(SharedBodies.Ground(new BodyRecipe { Seed = 1 }, size)) with { Height = 600, Width = 900_000 }] },
             LandformKind.SteepVolcano => new Landforms { SteepVolcanoes = 1, Pins = [new LandformPin("steep", LandformKind.SteepVolcano, 30, 60) { Height = 3_000 }] },
             _ => new Landforms { VolcanoChains = 2, Pins = [new LandformPin("one", LandformKind.Volcano, 30, 60) { Height = 5_000 }, new LandformPin("row", LandformKind.VolcanoChain, -10, -150) { HeadingDegrees = 45, Length = 2e6 }] },
         };
@@ -79,6 +79,7 @@ public sealed class LandformTests
         using var hash = new GoldenHash();
         var map = SharedBodies.Ground(recipe, size);
         hash.Add<byte>(SharedBodies.Plain(map));
+        var highest = double.NegativeInfinity;
         if (kind == LandformKind.Archipelago)
         {
             // Its islands stand on the ground alone, which the map says nothing of.
@@ -89,7 +90,10 @@ public sealed class LandformTests
                 var place = middle + (new double3(k % 25, k / 25, 0) * 1e-4);
                 var sample = ground.Sample(place * (1 / Math.Sqrt(double3.Dot(place, place))));
                 hash.Add(sample.Height).Add(sample.Normal.X);
+                highest = Math.Max(highest, sample.Height);
             }
+
+            Assert.True(highest > 0, $"No island there: {highest} m.");
         }
 
         Assert.Equal(expected, hash.ToString());

@@ -25,10 +25,18 @@ internal sealed class IslandGround
 {
     // Metres of a hill for 1 of the shape, on a body like Earth, metres between hills, and how much each finer size adds. From the counts in
     // docs/design/body-landforms.md.
-    private const double Tall = 420;
+    private const double Tall = 330;
     private const double Between = 4_000;
     private const double Gain = 0.6;
-    private const int Octaves = 6;
+    private const double FineGain = 0.3;
+    private const int Sizes = 6;
+
+    // The sizes from here to there, 2 km to 500 m, are ridges: crests where the noise passes 0. So they run out into headlands with bays between,
+    // where plain noise gives cushions. A crest is this round, and the middle of what is left stands at 0.
+    private const int FirstRidge = 1;
+    private const int LastRidge = 3;
+    private const double Crest = 0.01;
+    private const double Middle = 0.27;
 
     // Hills closer together than usual get so many times as steep at most: a twentieth of the land is then steeper than some 32 degrees.
     private const double Steepest = 1.5;
@@ -50,14 +58,19 @@ internal sealed class IslandGround
     private const double CliffShare = 0.12;
     private const double CliffWay = 3_000;
 
+    // Buttresses and clefts in them: the widest, how many sizes, and how far they bring the face forward or back, as a share of the way up to it.
+    private const double RibWay = 260;
+    private const int Ribs = 3;
+    private const double Rib = 0.9;
+
     // Where the map lies less deep than the first it is all the mainland's, from the second on all the islands', in metres.
     private const double Shore = 8;
     private const double Free = 40;
 
     // How strong the land's own noise is on the islands, which makes small hills and gullies there, and from what height on in full: none at the
     // water, or it would make other islands. In metres on a body like Earth.
-    private const double OwnNoise = 80;
-    private const double OwnFrom = 100;
+    private const double OwnNoise = 120;
+    private const double OwnFrom = 80;
 
     // Places the level is found from.
     private const int Counted = 4_096;
@@ -66,10 +79,12 @@ internal sealed class IslandGround
     private readonly BodyField _map;
     private readonly BodyField _share;
     private readonly bool[] _near;
-    private readonly Fbm _hills;
+    private readonly Fbm[] _hills = new Fbm[Sizes];
+    private readonly double[] _shares = new double[Sizes];
     private readonly Fbm _clumps;
     private readonly Fbm _heights;
     private readonly Fbm _cliffs;
+    private readonly Fbm _ribs;
     private readonly double _tall;
     private readonly double _cliff;
     private readonly double _cliffFoot;
@@ -98,16 +113,25 @@ internal sealed class IslandGround
         _near = Near(_grid, layer);
         var (shape, size) = (asked.Islands, SizeOf(recipe.Radius));
         var own = recipe.Seed.Derive("islands");
-        _hills = new Fbm(own.Derive("hills"), Octaves, recipe.Radius / (Between * size * shape.Spacing), 1, 0, Gain, 0);
+        for (var k = 0; k < Sizes; k++)
+        {
+            _hills[k] = new Fbm(own.Derive("hills").At((ulong)k), 1, recipe.Radius * (1 << k) / (Between * size * shape.Spacing), 1);
+            _shares[k] = k == 0 ? 1 : _shares[k - 1] * (k <= LastRidge ? Gain : FineGain);
+        }
+
         _clumps = new Fbm(own.Derive("clumps"), 1, recipe.Radius / (ClumpWay * size), 1);
         _heights = new Fbm(own.Derive("heights"), 1, recipe.Radius / (HeightWay * size), 1);
         _cliffs = new Fbm(own.Derive("cliffs"), 1, recipe.Radius / (CliffWay * size), 1);
-        (_cliff, _cliffFoot) = (Cliff * size * scale * shape.Cliffs, CliffFoot * size * scale);
+        _ribs = new Fbm(own.Derive("ribs"), Ribs, recipe.Radius / (RibWay * size), Rib, 0, Gain, 0);
+
+        // Low islands have low cliffs and small hills.
+        var low = Math.Min(1, shape.Height);
+        (_cliff, _cliffFoot) = (Cliff * size * scale * shape.Cliffs * low, CliffFoot * size * scale);
         _cliffWide = CliffWide * size / recipe.Radius;
         _tall = Tall * size * scale * Math.Min(shape.Height, Steepest * shape.Spacing);
         (_clumping, _unevenness) = (Clump * shape.Clumping, shape.Unevenness);
         (_shore, _free) = (Shore * size, Free * size);
-        (_ownNoise, _ownFrom, _layer) = (OwnNoise * size * scale, OwnFrom * size * scale, layer);
+        (_ownNoise, _ownFrom, _layer) = (OwnNoise * size * scale * low, OwnFrom * size * scale, layer);
         _level = LevelFor(shape.Land);
 
         var pins = new List<(double3, double, double)>();
@@ -122,7 +146,7 @@ internal sealed class IslandGround
         }
 
         _pins = [.. pins];
-        All = Within((0, 1), (-_hills.Bound, _hills.Bound), (-_clumps.Bound, _clumps.Bound), (0, 1), (0, 0));
+        All = Within((0, 1), HillsIn(default, double.MaxValue), (-_clumps.Bound, _clumps.Bound), (0, 1), (0, 0));
     }
 
     // The highest top of a group for 1 of the hills' height.
@@ -179,14 +203,14 @@ internal sealed class IslandGround
             return 0;
         }
 
-        var over = Shape(_hills.Sample(place)) - _level + (_clumping > 0 ? _clumping * _clumps.Sample(place) : 0);
+        var over = Shape(Hills(place)) - _level + (_clumping > 0 ? _clumping * _clumps.Sample(place) : 0);
         var times = TimesAt(place);
         var ground = _tall * times * over;
         kept = 1 - (share * (1 - HillNoise.Ease(ground / _ownFrom)));
         if (ground > 0 && _cliff > 0)
         {
             var cliff = _cliff * times * HillNoise.Ease(0.4 + (1.6 * _cliffs.Sample(place)));
-            ground += cliff * HillNoise.Ease(ground / (_cliffFoot + (CliffShare * cliff)));
+            ground += cliff * HillNoise.Ease(ground * Math.Max(0.2, 1 + _ribs.Sample(place)) / (_cliffFoot + (CliffShare * cliff)));
         }
 
         return share * (ground - map);
@@ -213,7 +237,7 @@ internal sealed class IslandGround
             return 0;
         }
 
-        var hills = _hills.Sample(place, out var overSlope);
+        var hills = Hills(place, out var overSlope);
         var over = Shape(hills) - _level;
         overSlope *= ShapeSlope(hills);
         if (_clumping > 0)
@@ -236,9 +260,11 @@ internal sealed class IslandGround
             var cliff = _cliff * times * eased;
             cliffSlope = ((cliffSlope * (times * 1.6 * 6 * c * (1 - c))) + (timesSlope * eased)) * _cliff;
             var foot = _cliffFoot + (CliffShare * cliff);
-            var up = Math.Min(1, ground / foot);
-            var (stands, rises) = (HillNoise.Ease(ground / foot), 6 * up * (1 - up) / foot);
-            groundSlope += (cliffSlope * stands) + ((groundSlope - (cliffSlope * (CliffShare * ground / foot))) * (cliff * rises));
+            var forward = 1 + _ribs.Sample(place, out var ribSlope);
+            (forward, ribSlope) = forward > 0.2 ? (forward, ribSlope) : (0.2, default);
+            var up = Math.Min(1, ground * forward / foot);
+            var (stands, rises) = (HillNoise.Ease(ground * forward / foot), 6 * up * (1 - up) / foot);
+            groundSlope += (cliffSlope * stands) + (((groundSlope * forward) + (ribSlope * ground) - (cliffSlope * (CliffShare * ground * forward / foot))) * (cliff * rises));
             ground += cliff * stands;
         }
 
@@ -262,7 +288,7 @@ internal sealed class IslandGround
     {
         var share = _share.Range(node);
         return share.Max <= 0 ? default
-            : Within((Math.Max(0, share.Min), Math.Min(1, share.Max)), _hills.Range(centre, reach), _clumps.Range(centre, reach), Eased(_heights.Range(centre, reach)), _map.Range(node));
+            : Within((Math.Max(0, share.Min), Math.Min(1, share.Max)), HillsIn(centre, reach), _clumps.Range(centre, reach), Eased(_heights.Range(centre, reach)), _map.Range(node));
     }
 
     /// <summary>How far a grid can miss them in a Node, in metres.</summary>
@@ -279,26 +305,26 @@ internal sealed class IslandGround
 
         // Low stretches ask for little, and a small Node lies in one or not.
         var centre = RockyGround.Centre(node, out var reach);
-        var isSmall = reach * _hills.Frequency < 1;
+        var isSmall = reach * _hills[0].Frequency < 1;
         var times = _mostTimes * (isSmall ? Times(Eased(_heights.Range(centre, reach)).Max) : Times(1));
 
         // Of each size what a straight line misses of the most curved wave, no more than the wave is high.
         var spacing = Math.PI / 2 / ((long)SurfaceChunk.Quads << level);
         var sum = 0.0;
-        for (var k = 0; k < Octaves; k++)
+        for (var k = 0; k < Sizes; k++)
         {
-            var (cells, amplitude) = _hills.OctaveAt(k);
-            var step = spacing * cells;
-            sum += amplitude * Math.Min(0.7, 2.5 * step * step);
+            // Of a crest it misses more, and that by how wide the grid is.
+            var step = spacing * _hills[k].Frequency;
+            sum += _shares[k] * Math.Min(0.7, k is >= FirstRidge and <= LastRidge ? Math.Min(2 * step, 13 * step * step) : 2.5 * step * step);
         }
 
         // And of a cliff nearly half where the grid is wider than it, but only in a Node with a shore.
         var cliff = _cliff * times;
         if (cliff > 0 && isSmall)
         {
-            var (hills, clumps) = (_hills.Range(centre, reach), _clumps.Range(centre, reach));
+            var (hills, clumps) = (HillsIn(centre, reach), _clumps.Range(centre, reach));
             var (low, high) = (Shape(hills.Min) - _level + (_clumping * clumps.Min), Shape(hills.Max) - _level + (_clumping * clumps.Max));
-            cliff = high > 0 && low * _tall * times < _cliffFoot + (CliffShare * cliff) ? cliff : 0;
+            cliff = high > 0 && low * _tall * times < 5 * (_cliffFoot + (CliffShare * cliff)) ? cliff : 0;
         }
 
         var wide = spacing / _cliffWide;
@@ -334,6 +360,57 @@ internal sealed class IslandGround
         }
 
         return least;
+    }
+
+    // The hills' noise: a sum of sizes, some of them ridges.
+    private double Hills(double3 place)
+    {
+        var sum = 0.0;
+        for (var k = 0; k < Sizes; k++)
+        {
+            var noise = _hills[k].Sample(place);
+            sum += _shares[k] * (k is >= FirstRidge and <= LastRidge ? 2 * (Middle - Math.Sqrt((noise * noise) + Crest)) : noise);
+        }
+
+        return sum;
+    }
+
+    private double Hills(double3 place, out double3 slope)
+    {
+        var sum = 0.0;
+        slope = default;
+        for (var k = 0; k < Sizes; k++)
+        {
+            var noise = _hills[k].Sample(place, out var rises);
+            if (k is >= FirstRidge and <= LastRidge)
+            {
+                var size = Math.Sqrt((noise * noise) + Crest);
+                (noise, rises) = (2 * (Middle - size), rises * (-2 * noise / size));
+            }
+
+            sum += _shares[k] * noise;
+            slope += rises * _shares[k];
+        }
+
+        return sum;
+    }
+
+    private (double Min, double Max) HillsIn(double3 centre, double reach)
+    {
+        var (least, most) = (0.0, 0.0);
+        for (var k = 0; k < Sizes; k++)
+        {
+            var (low, high) = _hills[k].Range(centre, reach);
+            if (k is >= FirstRidge and <= LastRidge)
+            {
+                var (near, far) = (low <= 0 && high >= 0 ? 0 : Math.Min(Math.Abs(low), Math.Abs(high)), Math.Max(Math.Abs(low), Math.Abs(high)));
+                (low, high) = (2 * (Middle - Math.Sqrt((far * far) + Crest)), 2 * (Middle - Math.Sqrt((near * near) + Crest)));
+            }
+
+            (least, most) = (least + (_shares[k] * low), most + (_shares[k] * high));
+        }
+
+        return (least - 1e-12, most + 1e-12);
     }
 
     // From how high the noise stands to how high the ground does. Its slope is even at 0.
@@ -408,7 +485,7 @@ internal sealed class IslandGround
         for (var k = 0; k < all.Length; k++)
         {
             var place = Anywhere(Seed.From(1).At((ulong)k));
-            all[k] = Shape(_hills.Sample(place)) + (_clumping > 0 ? _clumping * _clumps.Sample(place) : 0);
+            all[k] = Shape(Hills(place)) + (_clumping > 0 ? _clumping * _clumps.Sample(place) : 0);
         }
 
         Array.Sort(all);

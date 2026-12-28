@@ -34,6 +34,9 @@ internal static class Archipelagos
     private const double Frequency = 14;
     private const double Side = 0.05;
 
+    // So many of the eight cells beside one have to belong to it too.
+    private const int LeastBeside = 3;
+
     /// <summary>Marks the cells and lays their ground well under the sea.</summary>
     /// <param name="grid">The body's.</param>
     /// <param name="asked">What the body asks for.</param>
@@ -118,6 +121,20 @@ internal static class Archipelagos
         foreach (var (value, cell) in shelf)
         {
             share[cell] = Math.Clamp(((value - least) / Side) + 0.5, 0, 1);
+        }
+
+        // One or two cells by themselves would be half an archipelago, half the sea that was there. Where more are asked for no cell loses a
+        // neighbour, so this too only adds.
+        var before = share.AsSpan().ToArray();
+        foreach (var (_, cell) in shelf)
+        {
+            var beside = 0;
+            for (var slot = 0; slot < BodyGrid.Slots; slot++)
+            {
+                beside += grid.Neighbour(cell, slot) is >= 0 and var near && before[near] >= 0.5 ? 1 : 0;
+            }
+
+            share[cell] = beside >= LeastBeside ? share[cell] : 0;
         }
     }
 }

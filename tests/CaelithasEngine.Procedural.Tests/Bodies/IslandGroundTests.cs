@@ -21,8 +21,8 @@ public sealed class IslandGroundTests
     {
         var shape = name switch { "even" => IslandShape.Even, "clumps" => IslandShape.Clumps with { Land = 0.35 }, "skerries" => IslandShape.Skerries, _ => IslandShape.HighAmongLow };
         var size = radius / 6_371_000;
-        LandformPin pin = new("it", LandformKind.Archipelago, -20, -150) { Width = 1_200_000 * size };
         var plain = new BodyRecipe { Seed = 5, Radius = radius, MeanTemperature = 288, Valleys = hasRivers ? 1 : 0 };
+        var pin = InOpenSea(SharedBodies.Bake(plain)) with { Width = 1_200_000 * size };
         var recipe = plain with { Landforms = new Landforms { Pins = [pin], Islands = shape } };
         var middle = PlaceOf(pin);
         using var launch = new BodyRegionsTests.Launch();
@@ -108,6 +108,28 @@ public sealed class IslandGroundTests
             launch.UntilExact(regions, home);
             return node => regions.TryGround(node.Level < home.Level ? home : node, out var exact) ? exact : throw new InvalidOperationException($"{node} has no ground.");
         }
+    }
+
+    /// <summary>An archipelago pinned where all sea within some 600 km on a body like Earth is deepest at its shallowest.</summary>
+    internal static LandformPin InOpenSea(BodyMap map)
+    {
+        var height = map.Layer<float>("height");
+        var (best, lowest) = (default(LandformPin), double.PositiveInfinity);
+        for (var k = 0; k < 12 * 36; k++)
+        {
+            LandformPin pin = new("it", LandformKind.Archipelago, -55 + (10 * (k % 12)), -180 + (10 * (k / 12)));
+            var highest = double.NegativeInfinity;
+            for (var beside = 0; beside < 24; beside++)
+            {
+                var away = beside / 8 * 5;
+                var place = PlaceOf(pin with { LatitudeDegrees = pin.LatitudeDegrees + (away * Math.Sin(beside * Math.PI / 4)), LongitudeDegrees = pin.LongitudeDegrees + (away * Math.Cos(beside * Math.PI / 4)) });
+                highest = Math.Max(highest, height[map.Grid.CellAt(place)]);
+            }
+
+            (best, lowest) = highest < lowest ? (pin, highest) : (best, lowest);
+        }
+
+        return best;
     }
 
     private static double3 PlaceOf(in LandformPin pin)
