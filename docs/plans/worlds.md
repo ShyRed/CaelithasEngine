@@ -124,7 +124,7 @@ One slice is one session and one pull request, run by the loop of [nature-founda
 | W5h | Rocky ground: detail from 2 km down to a grain, rock walls, stones | Procedural, Rendering, sample | 5 | W5e | B, C | Ref, OK |
 | W6a | Rivers and lakes, drawn | Rendering, sample | 4 | W1b, W5g | M | Ref, OK |
 | W6b | Rivers from orbit | Rendering | 3 | W1c, W6a | C | OK |
-| W7a | Biomes and Surface Classes | Universe, Procedural | 3 | W5c | B | – |
+| W7a | Biomes and Surface Classes (part 1, the table and its stage, **done**, [design](../design/body-surface-classes.md)) | Universe, Procedural | 3 | W5c | B | – |
 | W7b | Ground layers by Surface Class | Rendering, Procedural | 3 | W7a | M | – |
 | W3c | Craters | Procedural, UI, sample | 4 | W3b, W7b | B | Ref, OK |
 | W3d | The look of airless ground | Rendering, Procedural | 3 | W3c | M | Ref, OK |

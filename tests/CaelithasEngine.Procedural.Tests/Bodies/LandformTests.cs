@@ -14,13 +14,15 @@ public sealed class LandformTests
     // At the size where volcanoes show. Only the ground: rivers and rain take most of a bake.
     private const int Size = 256;
 
-    // Every cache entry and every region of a body made before there were Landforms hangs on this.
+    // Every cache entry and every region of a body made before there were Landforms or Surface Classes hangs on this.
     [Fact]
-    public void Recipe_WithoutLandforms_KeepsTheKeyItHadBeforeThereWereAny()
+    public void Recipe_ThatAsksForNothingNew_KeepsTheKeyItHadBefore()
     {
         Assert.Equal("f6e4d1fad6b327375e2c82b4a020aea5", KeyOf(new BodyRecipe { Seed = 1 }));
         Assert.Equal("f6e4d1fad6b327375e2c82b4a020aea5", KeyOf(new BodyRecipe { Seed = 1, Landforms = new Landforms { VolcanoChains = 0, Pins = [] } }));
         Assert.NotEqual("f6e4d1fad6b327375e2c82b4a020aea5", KeyOf(new BodyRecipe { Seed = 1, Landforms = Landforms.Natural }));
+        Assert.Equal("f6e4d1fad6b327375e2c82b4a020aea5", KeyOf(new BodyRecipe { Seed = 1, SurfaceClasses = [.. SurfaceClasses.Default] }));
+        Assert.NotEqual("f6e4d1fad6b327375e2c82b4a020aea5", KeyOf(new BodyRecipe { Seed = 1, SurfaceClasses = SurfaceClasses.None }));
 
         static string KeyOf(BodyRecipe recipe)
         {

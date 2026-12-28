@@ -1,0 +1,128 @@
+using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Procedural.Bodies;
+
+namespace CaelithasEngine.Procedural.Tests.Bodies;
+
+/// <summary>What covers the ground: the default table knows Earth's places by their climates, a developer's table goes where it is
+/// asked to, and changing it makes nothing else of a body anew.</summary>
+public sealed class SurfaceClassTests
+{
+    // Means of 1991 to 2020 in °C and mm (docs/research/surface-classes.md, which also has the places that miss their class).
+    [Theory]
+    [InlineData("Zugspitze", -3.9, -10.9, 3.8, 2075, "ice")]
+    [InlineData("Vostok", -54.8, -66.9, -31.6, 22, "ice")]
+    [InlineData("Danmarkshavn", -11.0, -22.2, 4.4, 210, "polar desert")]
+    [InlineData("Utqiagvik", -10.2, -24.4, 5.4, 137, "tundra")]
+    [InlineData("Tasiilaq", -0.3, -6.1, 7.2, 915, "tundra")]
+    [InlineData("Cairo", 22.5, 14.4, 29.2, 25, "hot desert")]
+    [InlineData("Phoenix", 24.2, 13.2, 35.3, 184, "hot desert")]
+    [InlineData("Turpan", 15.7, -6.7, 33.1, 15, "cold desert")]
+    [InlineData("Minqin", 9.3, -8.0, 24.1, 121, "cold desert")]
+    [InlineData("Niamey", 29.9, 24.6, 34.7, 554, "savanna")]
+    [InlineData("Bamako", 28.0, 24.9, 32.3, 947, "savanna")]
+    [InlineData("Bangkok", 28.9, 27.3, 30.7, 1702, "tropical seasonal forest")]
+    [InlineData("Singapore", 27.8, 26.8, 28.6, 2113, "tropical rain forest")]
+    [InlineData("Manaus", 27.4, 26.6, 28.6, 2362, "tropical rain forest")]
+    [InlineData("Yakutsk", -8.0, -37.0, 19.9, 233, "boreal forest")]
+    [InlineData("Fairbanks", -2.1, -22.4, 17.2, 296, "boreal forest")]
+    [InlineData("Sodankylä", 0.3, -12.5, 15.0, 543, "boreal forest")]
+    [InlineData("Denver", 10.8, -0.1, 23.8, 390, "steppe")]
+    [InlineData("Odesa", 11.3, -0.4, 23.4, 466, "steppe")]
+    [InlineData("Rome", 16.0, 8.5, 24.7, 623, "woodland")]
+    [InlineData("Bergen", 8.4, 2.3, 15.6, 2496, "temperate rain forest")]
+    [InlineData("Hokitika", 11.8, 7.5, 16.0, 2731, "temperate rain forest")]
+    [InlineData("Moscow", 6.3, -6.2, 19.7, 712, "temperate forest")]
+    [InlineData("New York", 13.7, 1.3, 26.2, 1150, "temperate forest")]
+    public void Default_AtAPlaceOnEarth_GivesWhatGrowsThere(string place, double mean, double coldest, double warmest, double rain, string expected)
+    {
+        var row = SurfaceClasses.Default.At(new SurfacePlace(mean + 273.15, (warmest - coldest) / 2, rain / 1_000, height: 0, pressure: 1, young: 0, SurfaceLiquid.None));
+
+        Assert.True(SurfaceClasses.Default[row].Name == expected, $"{place}: {SurfaceClasses.Default[row].Name}, not {expected}");
+    }
+
+    // Shares of the dry land, or of everything where the table is the developer's own.
+    [Theory]
+    [InlineData("desert", "hot desert, cold desert", 1)]
+    [InlineData("frozen", "ice, polar desert, lake", 1)]
+    [InlineData("rocky", "regolith", 1)]
+    [InlineData("rocky with volcanoes", "lava, old lava", 0.002)]
+    [InlineData("lifeless", "sea, lake, ice, regolith", 1)]
+    [InlineData("salt", "salt", 1)]
+    [InlineData("moss before tundra", "moss", 0.01)]
+    [InlineData("none", "", 0)]
+    public void Table_OfABody_CoversTheGroundThatItsRowsAskFor(string body, string rows, double atLeast)
+    {
+        var earth = new BodyRecipe { Seed = 1 };
+        var recipe = body switch
+        {
+            "desert" => BodyRecipe.Desert with { Seed = 1 },
+            "frozen" => BodyRecipe.Frozen with { Seed = 1 },
+            "rocky" => BodyRecipe.Rocky with { Seed = 1 },
+            "rocky with volcanoes" => BodyRecipe.Rocky with { Seed = 1, Landforms = new Landforms { VolcanoChains = 3 } },
+            "lifeless" => earth with { SurfaceClasses = SurfaceClasses.Lifeless },
+            "salt" => earth with { SurfaceClasses = [new SurfaceClass("salt")] },
+            "moss before tundra" => earth with { SurfaceClasses = SurfaceClasses.Default.Before("tundra", new SurfaceClass("moss") { Warmest = (275, 281), Wetness = (3, null) }) },
+            _ => earth with { SurfaceClasses = SurfaceClasses.None },
+        };
+        var map = SharedBodies.Bake(recipe);
+        if (body == "none")
+        {
+            Assert.DoesNotContain(map.Layers, layer => layer.Name == "class");
+            return;
+        }
+
+        var (classes, asked) = (map.Layer<byte>("class"), rows.Split(", "));
+        var (found, all) = (0L, 0L);
+        for (var cell = 0; cell < map.Grid.Count; cell++)
+        {
+            var name = recipe.SurfaceClasses[classes[cell]].Name;
+            if (name != "sea" || asked.Contains("sea"))
+            {
+                all += map.Grid.Area(cell);
+                found += asked.Contains(name) ? map.Grid.Area(cell) : 0;
+            }
+        }
+
+        Assert.True(found >= atLeast * all, $"{rows}: {(double)found / all:P2} of {body}");
+    }
+
+    // A developer tries one table after another: no stage before it runs again, and no Bake Region is solved again.
+    [Fact]
+    public void AnotherTable_ChangesTheKeyOfItsOwnStage_AndOfNoRegion()
+    {
+        using var pool = new GenerationPool(new GenerationPoolOptions { Threads = 4, TeamThreads = 4, Priority = ThreadPriority.Normal });
+        using var bakes = new BodyBakes(pool, null, null, null, BodyBakes.DefaultStages(), shapeSize: 16, coarseSize: 32);
+        using var regions = new BodyRegions(pool);
+        var recipe = new BodyRecipe { Seed = 1 };
+        BodyBake[] bodies = [bakes.Request(recipe), bakes.Request(recipe with { SurfaceClasses = SurfaceClasses.Lifeless })];
+        Eventually.Until(
+            () =>
+            {
+                bakes.Integrate();
+                return bodies.All(body => body.State == BodyBakeState.Done);
+            },
+            "both bodies are made");
+
+        Assert.Equal(["body-surface-classes", "body-surface-classes"], bodies[0].Steps.Zip(bodies[1].Steps).Where(pair => pair.First.Key != pair.Second.Key).Select(pair => pair.First.Stage.Id));
+        Assert.Equal(regions.Of(bodies[0]).CoarseKey, regions.Of(bodies[1]).CoarseKey);
+    }
+
+    [Theory]
+    [InlineData("twice", "called 'ice'")]
+    [InlineData("nameless", "needs a name")]
+    [InlineData("backwards", "fits no place: its Rain")]
+    [InlineData("not a number", "fits no place: its Mean")]
+    [InlineData("before nothing", "No Surface Class is called 'mud'")]
+    public void Table_ThatCantWork_SaysWhy(string table, string reason)
+    {
+        var error = Assert.Throws<ArgumentException>(() => table switch
+        {
+            "twice" => SurfaceClasses.Of([new("ice"), new("ice")]),
+            "nameless" => SurfaceClasses.Of([default]),
+            "backwards" => SurfaceClasses.Of([new("dry") { Rain = (2, 1) }]),
+            "not a number" => SurfaceClasses.Of([new("odd") { Mean = (double.NaN, null) }]),
+            _ => SurfaceClasses.Default.Before("mud", new("bog")),
+        });
+        Assert.Contains(reason, error.Message, StringComparison.Ordinal);
+    }
+}

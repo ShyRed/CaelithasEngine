@@ -25,8 +25,8 @@ internal readonly record struct BodyNature
     /// <summary>Below this pressure, in bar, no liquid water lasts: ice goes straight to vapour.</summary>
     public const double TriplePoint = 0.006_1;
 
-    // Below this air counts as gone.
-    private const double LeastAir = 0.02;
+    /// <summary>Below this pressure, in bar, air counts as gone.</summary>
+    public const double LeastAir = 0.02;
 
     // Optical depth of Earth's air for the ground's heat, so that its balance gives Earth's mean.
     private const double EarthGreenhouse = 0.92;

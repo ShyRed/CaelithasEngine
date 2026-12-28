@@ -47,7 +47,7 @@ Ranges are proposals [A]; each slice settles its own. Everything not set is deri
 | Smallest river | 1 m to 100 km wide (`SmallestRiver`), 10 m unless set (built for large rivers) | Wider than any: no river, only valleys | W5d |
 | Volcano chains; old ranges; heights of volcanoes; single ones by hand | 0 to 10 times Earth's each, 0 unless asked; 0 to 3 times; up to 64 pins (built, [rules](body-landforms.md)) | No volcano; no worn range | W3b |
 | Other Landforms, by kind | None unless asked | No crater | W3b, W3c |
-| Surface Class table | C# rows | One row: one kind of ground everywhere | W7a |
+| Surface Class table | Up to 64 rows (`SurfaceClasses`, built, [rules](body-surface-classes.md)); Earth's Biomes, ice, lava and regolith unless set | One row: one kind of ground everywhere; none: no classes | W7a |
 
 Surface gravity (M4), Storminess (M4, WL) and Resurfacing Age (with craters) join when something reads them.
 
@@ -107,6 +107,7 @@ A stage's key holds the values it reads and the key of the stage before, not who
 | Relief, ocean share, belts, coasts | Height |
 | Mean temperature, contrast, seasons, pressure, mass, place | Climate |
 | Rain | Erosion, which wears ground by its rain |
+| Surface Class table | Surface Classes, the last one |
 
 - **The sea is the exception, where it isn't pinned.** Air and light decide whether there is one. A body that loses its air loses its sea, and then every height is new. Without a place it has 70%; with one the Seed picks. Whoever wants the same land pins the ocean share.
 - **A home that must not change pins what it has.** Giving a body a place derives its air and sea anew. So the sample pins the ocean share, the pressure and the mean when W2f gives its home one.
