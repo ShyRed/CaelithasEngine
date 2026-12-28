@@ -544,15 +544,19 @@ public sealed class TerrainRenderingTests : IDisposable
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
     }
 
-    // From 3 km up its bed lies between the grid's samples, 153 m apart, and hardly any of them finds it: the river is whole all the same, and
-    // no wider than it is.
+    // From 3 km up their beds lie between the grid's samples, 153 m apart, and hardly any of them finds one: the rivers are whole all the same, and
+    // no wider than they are. Between two rivers the nearest one changes from sample to sample: there is no water there. And a bend sharper
+    // than the grid breaks none.
     [Theory]
-    [InlineData(TerrainGrid.Full)]
-    [InlineData(TerrainGrid.Half)]
-    public void A_river_too_narrow_for_the_grid_is_whole(TerrainGrid grid)
+    [InlineData(TerrainGrid.Full, 0, 0)]
+    [InlineData(TerrainGrid.Half, 0, 0)]
+    [InlineData(TerrainGrid.Full, 3, 0)]
+    [InlineData(TerrainGrid.Full, 5, 0)]
+    [InlineData(TerrainGrid.Full, 0, 120)]
+    public void Rivers_too_narrow_for_the_grid_are_whole(TerrainGrid grid, int samplesApart, double swing)
     {
         using var folder = new TemporaryFolder();
-        using var host = Start(nameof(TerrainRenderingTests) + " narrow river", folder, new int2(256, 144), null, []);
+        using var host = Start(nameof(TerrainRenderingTests) + " narrow rivers", folder, new int2(256, 144), null, []);
         var renderer = host.Game.Rendering;
         renderer.Hdr = HdrMode.Sdr;
         renderer.PostEffects = PostEffects.None;
@@ -561,33 +565,45 @@ public sealed class TerrainRenderingTests : IDisposable
         const double Width = 60;
 
         // Askew to the grid, and from left to right in the picture.
-        var ahead = double3.Cross(double3.Cross(Place, North), Place);
-        var across = double3.Cross(ahead, Place);
-        var left = (ahead * Math.Cos(0.4)) + (across * Math.Sin(0.4));
-        left *= 1 / Math.Sqrt(double3.Dot(left, left));
-        var surface = new RiverSurface(Radius, left, Width);
-        var camera = new GroundCamera(surface, new UniversePosition(new ReferenceFrames().Root, default), Place, left) { EyeHeight = 3_000, Pitch = -1.55 };
-        renderer.Light = new DirectionalLight(default, Place, new float3(1.3f), 0.15f);
+        var up = Place * (1 / Math.Sqrt(double3.Dot(Place, Place)));
+        var north = double3.Cross(double3.Cross(up, North), up);
+        north *= 1 / Math.Sqrt(double3.Dot(north, north));
+        var left = (north * Math.Cos(0.4)) + (double3.Cross(north, up) * Math.Sin(0.4));
+        var aside = samplesApart * DetailView.Spacing(Radius, 4) / 2;
+        double[] offsets = samplesApart == 0 ? [0] : [-aside, aside];
+        var surface = new RiverSurface(Radius, double3.Cross(left, up), left, Width, offsets, swing);
+        var camera = new GroundCamera(surface, new UniversePosition(new ReferenceFrames().Root, default), up, left) { EyeHeight = 3_000, Pitch = -1.55 };
+        renderer.Light = new DirectionalLight(default, up, new float3(1.3f), 0.15f);
         renderer.AddView(camera.Camera);
         var terrain = renderer.AddTerrain(surface, camera.Centre, new TerrainOptions { MaxLevel = 4, ContactLevel = 0 });
         Settle(host, terrain);
-        var with = Picture(host, folder.Combine("out", $"river-{grid}.png"));
-        TestContext.Current.TestOutputHelper?.WriteLine($"{renderer.DrawCounts.LiquidTriangles} triangles with water; {terrain.Stats}");
+        var with = Picture(host, folder.Combine("out", $"rivers-{grid}-{samplesApart}-{swing}.png"));
         Assert.True(renderer.DrawCounts.LiquidTriangles > 0 && terrain.Stats.Selected > 6, $"No water was drawn, or only by the coarsest Nodes: {terrain.Stats}.");
         terrain.LiquidVisible = false;
         Settle(host, terrain);
-        var without = Picture(host, folder.Combine("out", $"dry-{grid}.png"));
+        var without = Picture(host, folder.Combine("out", $"dry-{grid}-{samplesApart}-{swing}.png"));
 
+        // Each column of the picture crosses every river once, or a winding one at least once.
         var metres = 2 * 3_000 * Math.Tan(camera.Camera.VerticalFieldOfView / 2) / with.Height;
-        var (broken, wide) = (0, 0);
+        var (broken, other, wide) = (0, 0, 0);
         for (var x = 0; x < with.Width; x++)
         {
-            var wet = Enumerable.Range(0, with.Height).Where(y => Enumerable.Range(0, 3).Any(channel => Math.Abs(with.Sample(x, y, channel) - without.Sample(x, y, channel)) > 0.02)).ToArray();
-            broken += wet.Length == 0 ? 1 : 0;
-            wide += wet.Length > 0 && (wet[^1] - wet[0]) * metres > (Width * 1.3) + (2 * metres) ? 1 : 0;
+            var (rivers, from, last) = (0, 0, -9);
+            for (var y = 0; y < with.Height; y++)
+            {
+                if (Enumerable.Range(0, 3).Any(channel => Math.Abs(with.Sample(x, y, channel) - without.Sample(x, y, channel)) > 0.02))
+                {
+                    (rivers, from) = y - last > 2 ? (rivers + 1, y) : (rivers, from);
+                    last = y;
+                    wide += swing == 0 && (y - from) * metres > (Width * 1.3) + (2 * metres) ? 1 : 0;
+                }
+            }
+
+            broken += rivers < offsets.Length ? 1 : 0;
+            other += swing == 0 && rivers > offsets.Length ? 1 : 0;
         }
 
-        Assert.True((broken, wide) == (0, 0), $"Of {with.Width} columns of the picture {broken} show no water and {wide} too much of it.");
+        Assert.True((broken, other, wide) == (0, 0, 0), $"Of {with.Width} columns of the picture {broken} lack a river, {other} show water beside one, and {wide} pixels make one too wide.");
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
     }
 

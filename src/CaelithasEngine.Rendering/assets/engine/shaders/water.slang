@@ -64,6 +64,10 @@ static const uint3 FoamKey = uint3(0x5EA15EA1u, 0x0F0A3u, 0x7A5C3u);
 // How far a river drawn between samples lies above the ground, of the way to the eye: a tenth of a pixel, so no rounding hides it.
 static const float LineLift = 2e-4;
 
+// Metres by which across changes a metre at a river's middle at most. From sample to sample it can't change by more than they lie apart,
+// so over half a square of the grid by no more than this, the root of 2.
+static const float SteepestAcross = 1.4143;
+
 // A sample beside a river, as it is drawn. Where samples lie farther apart than half the river's width they miss its bed, and it would break
 // into pieces. There the water lies on the ground, and a pixel within half a width of the river's middle shows it.
 struct RiverSide
@@ -130,6 +134,26 @@ float insideOf(float4 river)
 bool isBesideWater(float4 river)
 {
     return river.z > 0.0 && river.w <= 0.0 && insideOf(river) <= 0.0;
+}
+
+// Whether a pixel lies between two rivers and not at one: samples on either side go by different rivers there, and across passes 0 between them,
+// but faster than at a river's own middle. By the triangle's slope along the ground as seen from above, so the same wherever the eye is.
+// now: the clip position's xyw, in metres but for the projection; up: in view space.
+bool isBetweenRivers(float4 river, float3 now, float3 up)
+{
+    float3 p = float3(now.xy / view->projection.xy, now.z);
+    up = float3(up.x, -up.yz);
+    float3 dx = ddx(p);
+    float3 dy = ddy(p);
+    dx -= up * dot(dx, up);
+    dy -= up * dot(dy, up);
+    float ax = ddx(river.x);
+    float ay = ddy(river.x);
+    float xx = dot(dx, dx);
+    float xy = dot(dx, dy);
+    float yy = dot(dy, dy);
+    float slope = (ax * ax * yy) - (2.0 * ax * ay * xy) + (ay * ay * xx);
+    return river.z > 0.0 && river.w <= 0.0 && slope > SteepestAcross * SteepestAcross * ((xx * yy) - (xy * xy));
 }
 
 // The floor's steepness at a sample: the tangent of the angle between its normal and the way up.
@@ -224,7 +248,7 @@ WaterPrepassOut waterPrepassVertex(uint vertex : SV_VertexID, uint instance : SV
 [shader("fragment")]
 PrepassOut waterPrepass(WaterPrepassOut input)
 {
-    if (isBesideWater(input.river))
+    if (isBesideWater(input.river) || isBetweenRivers(input.river, input.now, normalize(input.normal)))
     {
         discard;
     }
