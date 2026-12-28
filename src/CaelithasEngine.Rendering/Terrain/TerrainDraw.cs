@@ -985,9 +985,10 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     public const int HexRepeats = 448;
 
     // The ground textures' origin for an eye at a body-fixed position: the eye in texture repeats along the body's axes,
-    // less whole multiples of MacroRepeats, in double. terrain.slang adds a point's eye-relative position in repeats,
-    // so the coordinates depend only on the point and the eye: every Node drawing a vertex, on either side of a
-    // cube-face edge, gives it the same ones, and both of the shader's samples are continuous as the eye moves.
+    // less whole multiples of the period, in double: MacroRepeats, or HexRepeats where it is read through hexagons.
+    // terrain.slang adds a point's eye-relative position in repeats, so the coordinates depend only on the point and the
+    // eye: every Node drawing a vertex, on either side of a cube-face edge, gives it the same ones, and both of the
+    // shader's samples are continuous as the eye moves.
     public static float3 TextureOrigin(double3 eye, double repeatsPerMetre, int period = MacroRepeats)
     {
         return new float3((float)Remainder(eye.X * repeatsPerMetre), (float)Remainder(eye.Y * repeatsPerMetre), (float)Remainder(eye.Z * repeatsPerMetre));

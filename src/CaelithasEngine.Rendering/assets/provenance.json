@@ -21,7 +21,7 @@
     {
       "path": "engine/shaders/tiling.slang",
       "kind": "shader",
-      "title": "Parallax occlusion mapping shared by meshes and terrain",
+      "title": "Hex tiling: textures read through hexagons so that no repeat shows",
       "author": "CaelithasEngine contributors",
       "licence": "MIT",
       "notes": "Hex tiling after Heitz and Neyret 2018, Burley 2019 and Mikkelsen 2022, from the papers. No code copied.",

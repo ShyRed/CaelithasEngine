@@ -988,8 +988,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             _model = null;
         }
 
-        var (lux, material) = (_worlds!.SunAt(world.Body).Lux, MaterialOf(world, QualityLevel.Of(DrawnGraphics)));
-        _game.BodyDrawing.Look = body => BodyLook.Of(body) with { Terrain = _groundOptions!, Material = material, SunIlluminance = lux };
+        // Asked for when the body begins to be drawn, maybe after the Quality changed, so the material is worked out only then.
+        var lux = _worlds!.SunAt(world.Body).Lux;
+        _game.BodyDrawing.Look = body => BodyLook.Of(body) with { Terrain = _groundOptions!, Material = MaterialOf(world, QualityLevel.Of(DrawnGraphics)), SunIlluminance = lux };
         _game.BodyDrawing.IsOn = true;
         _walker = new GroundCamera(world.Coarse!, new UniversePosition(_body, default), landing.Direction, landing.Heading);
         ApplyGraphics();
