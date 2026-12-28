@@ -44,6 +44,9 @@ internal sealed class RiverStretches
     /// is.</summary>
     public const int Level = 9, Falls = 10, Width = 11, Banks = 12, Turn = 13, Turns = 14, Beyond = 15, Steep = 16, Floor = 17;
 
+    // Squares in a row asked for once only, from which on one is taken to be so too.
+    private const int AskedOnce = 6;
+
     private const int Lanes = 8;
     private const int Groups = (Stretches + Lanes - 1) / Lanes;
     private const int Line = Groups * Lanes;
@@ -147,43 +150,49 @@ internal sealed class RiverStretches
     // Which of a square's sixteen tiles a reach can matter in, a bit each.
     private ushort TilesOf(Course course, int face, int x, int y)
     {
-        var hills = Hills(Around);
-        var far = 0.0;
-        for (var k = 0; k < Stretches; k++)
-        {
-            far = Math.Max(far, FarOf(k));
-        }
-
+        var far = FarthestOf(course);
         var tiles = 0;
         for (var k = 0; k < Corners * Corners && far > 0; k++)
         {
             var (column, row) = ((x * Corners) + (k % Corners), (y * Corners) + (k / Corners));
-            tiles |= IsNear(MiddleOf(face, column, row)) ? BitOf(column, row) : 0;
+            tiles |= IsNear(course, MiddleOf(face, column, row), far) ? BitOf(column, row) : 0;
         }
 
         return (ushort)tiles;
+    }
 
-        double FarOf(int k) => course.Flat[((Half - Way) * Line) + k] is > None and var half
-            ? half + Math.Max(hills, ValleyShape.Bank + Around + course.Flat[((Beyond - Way) * Line) + k])
-            : 0;
+    // How far a tile's middle may lie from one of a reach's stretches for that to matter in it; 0 where there is no water any more.
+    private double FarOf(Course course, int k) => course.Flat[((Half - Way) * Line) + k] is > None and var half
+        ? half + Math.Max(Hills(Around), ValleyShape.Bank + Around + course.Flat[((Beyond - Way) * Line) + k])
+        : 0;
 
-        bool IsNear(double3 middle)
+    private double FarthestOf(Course course)
+    {
+        var far = 0.0;
+        for (var k = 0; k < Stretches; k++)
         {
-            if ((middle - course.Middle).Length() * _radius > far + course.Far)
-            {
-                return false;
-            }
+            far = Math.Max(far, FarOf(course, k));
+        }
 
-            for (var k = 0; k < Stretches; k++)
-            {
-                if (FarOf(k) is > 0 and var reach && Distance(middle, course.Places[k], course.Places[k + 1]) * _radius < reach)
-                {
-                    return true;
-                }
-            }
+        return far;
+    }
 
+    private bool IsNear(Course course, double3 middle, double far)
+    {
+        if ((middle - course.Middle).Length() * _radius > far + course.Far)
+        {
             return false;
         }
+
+        for (var k = 0; k < Stretches; k++)
+        {
+            if (FarOf(course, k) is > 0 and var reach && Distance(middle, course.Places[k], course.Places[k + 1]) * _radius < reach)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private double3 MiddleOf(int face, int x, int y) => CubeSphere.Direction(face, (x + 0.5) / _tiles, (y + 0.5) / _tiles);
@@ -349,6 +358,9 @@ internal sealed class RiverStretches
         // An 80 km Node has 18 tiles in a row and goes through each row four times.
         private readonly Ring<Tile> _made = new(64);
         private readonly Ring<Square> _squares = new(16);
+        private readonly List<(int Node, ushort Tiles)> _alone = [];
+        private long _lastSquare = -1;
+        private int _askedOnce;
         private Course[] _near = new Course[64];
         private int[] _nodesNear = new int[64];
         private float[] _x = new float[64 * Line];
@@ -367,6 +379,7 @@ internal sealed class RiverStretches
             _bends.Clear();
             _made.Clear();
             _squares.Clear();
+            (_lastSquare, _askedOnce) = (-1, 0);
         }
 
         public bool IsSparse { get; set; }
@@ -587,7 +600,7 @@ internal sealed class RiverStretches
         private void Make(RiverStretches of, Tile tile, int face, int x, int y)
         {
             (tile.Count, tile.Words) = (0, 0);
-            var near = SquareAt(of, face, x / Corners, y / Corners).Near;
+            var near = NearOf(of, face, x, y);
             if (near.Count == 0)
             {
                 return;
@@ -634,22 +647,37 @@ internal sealed class RiverStretches
             Fill(tile, kept);
         }
 
-        private Square SquareAt(RiverStretches of, int face, int x, int y)
+        // The reaches that can matter in a tile. A Node of a thousand kilometres has every sample in another square, and most of a square's
+        // rivers matter nowhere near that one sample. So after some squares that were asked for once only, no more are laid out until one is
+        // asked for twice in a row.
+        private List<(int Node, ushort Tiles)> NearOf(RiverStretches of, int face, int x, int y)
         {
             var side = of._tiles / Corners;
-            var key = (((face * (long)side) + y) * side) + x;
+            var key = (((face * (long)side) + (y / Corners)) * side) + (x / Corners);
             if (_squares.TryGet(key, out var square))
             {
-                return square;
+                _askedOnce = 0;
+                return square.Near;
             }
 
-            square = _squares.Add(key);
-            square.Near.Clear();
+            _askedOnce = key == _lastSquare ? 0 : _askedOnce + 1;
+            _lastSquare = key;
+            var isAlone = _askedOnce > AskedOnce;
+            var near = isAlone ? _alone : _squares.Add(key).Near;
+            Name(of, near, face, x / Corners, y / Corners, isAlone ? (x, y) : null);
+            return near;
+        }
+
+        // Finds the reaches near a square, or near one tile in it alone.
+        private void Name(RiverStretches of, List<(int Node, ushort Tiles)> near, int face, int x, int y, (int X, int Y)? tile)
+        {
+            near.Clear();
+            var side = of._tiles / Corners;
             const int Cells = Corners / 2;
-            var here = CubeSphere.Direction(face, (x + 0.5) / side, (y + 0.5) / side);
+            var here = tile is { } one ? of.MiddleOf(face, one.X, one.Y) : CubeSphere.Direction(face, (x + 0.5) / side, (y + 0.5) / side);
 
             // From the square's middle to a tile's, from there to what counts in it, and half the widest river.
-            var around = (of._side * Corners * 0.8) + Hills(of.Around) + 2_000;
+            var around = (tile is null ? of._side * Corners * 0.8 : 0) + Hills(of.Around) + 2_000;
             for (var row = (y * Cells) - Look; row < ((y + 1) * Cells) + Look; row++)
             {
                 for (var column = (x * Cells) - Look; column < ((x + 1) * Cells) + Look; column++)
@@ -660,19 +688,18 @@ internal sealed class RiverStretches
                         continue;
                     }
 
-                    Name(of._nodeIn(cell));
+                    Take(of._nodeIn(cell));
                     if (of._others.Count > 0 && of._others.TryGetValue(cell, out var others))
                     {
                         foreach (var other in others)
                         {
-                            Name(other);
+                            Take(other);
                         }
                     }
                 }
             }
 
-            square.Near.Sort();
-            return square;
+            near.Sort();
 
             bool CanReach(int node)
             {
@@ -680,11 +707,18 @@ internal sealed class RiverStretches
                 return (middle - here).Length() * of._radius <= (radius / of._size) + around;
             }
 
-            void Name(int node)
+            void Take(int node)
             {
-                if (node >= 0 && of._ends.Rivers.DownOf(node) >= 0 && CanReach(node) && of.TilesOf(Lay(of, node), face, x, y) is not 0 and var tiles)
+                if (node < 0 || of._ends.Rivers.DownOf(node) < 0 || !CanReach(node))
                 {
-                    square.Near.Add((node, tiles));
+                    return;
+                }
+
+                var course = Lay(of, node);
+                var tiles = tile is { } one ? (of.FarthestOf(course) is > 0 and var far && of.IsNear(course, here, far) ? BitOf(one.X, one.Y) : (ushort)0) : of.TilesOf(course, face, x, y);
+                if (tiles != 0)
+                {
+                    near.Add((node, tiles));
                 }
             }
         }

@@ -33,7 +33,8 @@ In the engine, one thread of the main machine, old and new in turns, nothing lai
 | 39 km | 1.73 | 1.23 |
 | 20 km to 40 m | 1.47 to 1.76 | 1.06 to 1.10 |
 
-- **80 km Nodes cost most** as [their light](#seen-from-orbit) takes noise as well. A Node of that size is made once on the way down.
+- **80 km Nodes and larger** take noise for [their light](#seen-from-orbit) as well.
+- **The few largest cost by far the most,** as each of their samples lies by other rivers: 5 ms for 160 km, 6 to 8 for 310 km, 9 to 11 for 630 km, 16 to 17 for 1,250 km and 20 to 40 above, where noise takes 2. A picture from orbit holds some dozens of them, built once and again when rivers come in. For the smaller rivers to come this has to get cheaper.
 - **Nodes drawn:** 68 to 100% of before, from 2 m to 400 km up, Low at 720p to High at 2160p, three bodies.
 - **A new body without a cache,** six launches each way outside the game: its first exact ground after 2.06 s, before 2.08. Coarse ground is there as early as before, with hills of noise. All of it goes over to the rivers' 0.4 to 0.5 s later.
 - **That took threads.** The large rivers' ends need 0.2 to 0.45 s on one thread, and with them after one another the first exact ground came 22% later. Now four threads find them at once, rivers of equal depth in the tree together.
