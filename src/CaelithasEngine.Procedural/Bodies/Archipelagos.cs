@@ -32,7 +32,13 @@ internal static class Archipelagos
 
     // Lattice cells of the noise that picks them, about 450 km, and how fast one begins at its side.
     private const double Frequency = 14;
-    private const double Side = 0.05;
+    private const double Side = 0.3;
+
+    // How many cells round one have to be shelf or land for it to count in full, and from what share of them on it counts at all: so islands get
+    // fewer towards the open sea.
+    private const int Rounds = 3;
+    private const double LeastRound = 0.35;
+    private const double MostRound = 0.9;
 
     // So many of the eight cells beside one have to belong to it too.
     private const int LeastBeside = 3;
@@ -83,12 +89,37 @@ internal static class Archipelagos
             layer[cell] = (byte)Math.Round(255 * share[cell]);
             if (layer[cell] != 0)
             {
-                var part = layer[cell] / 255.0;
+                var part = Math.Min(1, layer[cell] / (255.0 * IslandGround.Whole));
                 (height[cell], any) = ((float)(height[cell] + ((floor - height[cell]) * part)), true);
             }
         }
 
         return any ? layer : null;
+    }
+
+    // How far from the open sea a cell lies, 0 to 1: means over ever wider rounds of which cells are shelf or land.
+    private static float[] Inward(BodyGrid grid, float[] height, double sea)
+    {
+        var inward = Array.ConvertAll(height, metres => metres > sea - Deepest ? 1f : 0f);
+        for (var round = 0; round < Rounds; round++)
+        {
+            var before = inward.AsSpan().ToArray();
+            for (var cell = 0; cell < inward.Length; cell++)
+            {
+                var (sum, count) = (before[cell], 1);
+                for (var slot = 0; slot < BodyGrid.Slots; slot++)
+                {
+                    if (grid.Neighbour(cell, slot) is >= 0 and var near)
+                    {
+                        (sum, count) = (sum + before[near], count + 1);
+                    }
+                }
+
+                inward[cell] = sum / count;
+            }
+        }
+
+        return Array.ConvertAll(inward, share => (float)HillNoise.Ease((share - LeastRound) / (MostRound - LeastRound)));
     }
 
     // The stretches of shelf where a broad noise is highest, as many as it takes for the share. A larger share begins lower, so it only adds.
@@ -117,10 +148,10 @@ internal static class Archipelagos
             return;
         }
 
-        var least = shelf[last - 1].Noise;
+        var (least, inward) = (shelf[last - 1].Noise, Inward(grid, height, sea));
         foreach (var (value, cell) in shelf)
         {
-            share[cell] = Math.Clamp(((value - least) / Side) + 0.5, 0, 1);
+            share[cell] = Math.Clamp((value - least) / Side, 0, 1) * inward[cell];
         }
 
         // One or two cells by themselves would be half an archipelago, half the sea that was there. Where more are asked for no cell loses a
@@ -131,7 +162,7 @@ internal static class Archipelagos
             var beside = 0;
             for (var slot = 0; slot < BodyGrid.Slots; slot++)
             {
-                beside += grid.Neighbour(cell, slot) is >= 0 and var near && before[near] >= 0.5 ? 1 : 0;
+                beside += grid.Neighbour(cell, slot) is >= 0 and var near && before[near] > 0 ? 1 : 0;
             }
 
             share[cell] = beside >= LeastBeside ? share[cell] : 0;

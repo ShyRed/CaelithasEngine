@@ -96,7 +96,7 @@ The maintainer: "I want all features available as building blocks / recipies for
 
 ## Archipelagos
 
-`Landforms.Archipelagos`, in times Earth's, and pins of kind `Archipelago`: stretches of shallow sea thick with small islands. `Landforms.Islands` (`IslandShape`) says what they are like, on its own: how much land, how high, how far apart, how far they draw together, how unlike their heights are, and how high cliffs stand. `Clumps`, `Even`, `HighAmongLow` and `Skerries` are starting points.
+`Landforms.Archipelagos`, in times Earth's, and pins of kind `Archipelago`: stretches of shallow sea thick with small islands. `Landforms.Islands` (`IslandShape`) says what they are like, on its own: how much land, how high, how far apart, how far they draw together, how unlike they are in size, how unlike their heights are, and how high cliffs stand. `Clumps`, `Even`, `HighAmongLow` and `Skerries` are starting points.
 
 | Decision | Why |
 | --- | --- |
@@ -106,6 +106,7 @@ The maintainer: "I want all features available as building blocks / recipies for
 | The ground goes over from the map to the hills where the map lies 8 to 40 m under the sea | The mainland and its rivers' mouths stay as they are |
 | `Land` is the share that stands above the water, whatever else is set: the level is found by counting over 4,096 places | Else each other value would also drown or raise islands. Height multiplies depths too, so low stretches are shallow and high ones deep, and both have as much land |
 | The hills of 2 km to 500 m are ridges: crests where the noise passes 0 | They run out into headlands with bays between. Plain noise gave cushions |
+| The floor swells over 64 to 8 km (`SizeSpread`), and sinks towards an archipelago's edge | Without swells all islands are about one size, and from orbit it looks like confetti. Earth's law, few large and ever more small ones, needs hills of all sizes. Real ones thin out too |
 | Tops steep, floors broad: the noise to the power of about 1.5 | An evenly rough noise gave as many islands on the map and hardly any in sight from a beach |
 | From 0 to 100 m up the islands get small hills and gullies of their own, as other land has | At the water they have none: it would raise other islands and break `Land` |
 | Cliffs are the ground's own first metres over the water, made steep in stretches of some 3 km | They begin at 0, so no shore moves, and gentle shores lie between |

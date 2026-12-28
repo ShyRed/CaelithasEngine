@@ -13,7 +13,7 @@ namespace CaelithasEngine.Procedural.Bodies;
 /// <para>
 /// In an archipelago the ground goes over from the map's smooth one to hills of a fractal, <c>tall · (shape(noise) − level)</c>. The level is
 /// the one that so much of the noise stands above as there is to be land, found by counting, and so neither heights nor clumps change the
-/// share of land: <see cref="IslandShape.Clumping"/> moves the level from place to place, <see cref="IslandShape.Unevenness"/> multiplies all,
+/// share of land: <see cref="IslandShape.Clumping"/> and <see cref="IslandShape.SizeSpread"/> move the level from place to place, <see cref="IslandShape.Unevenness"/> multiplies all,
 /// depths too. The shape makes tops steep and floors broad, or few islands would be seen from another.
 /// </para>
 /// <para>
@@ -49,6 +49,16 @@ internal sealed class IslandGround
     private const double ClumpWay = 18_000;
     private const double Clump = 0.42;
     private const double HeightWay = 9_000;
+
+    // What makes islands unlike in size: broad swells of the floor, the widest, how many sizes, and how much each finer one adds.
+    private const double SwellWay = 64_000;
+    private const int Swells = 4;
+    private const double SwellGain = 0.7;
+
+    // How much deeper the floor lies at an archipelago's edge, for 1 of the shape: hardly any island is left there. And from what share of
+    // the map's layer on the ground is all the islands'.
+    private const double Thin = 0.4;
+    internal const double Whole = 0.2;
     private const double LeastTall = 0.12;
     private const double MoreTall = 1.7;
 
@@ -82,6 +92,8 @@ internal sealed class IslandGround
     private readonly Fbm[] _hills = new Fbm[Sizes];
     private readonly double[] _shares = new double[Sizes];
     private readonly Fbm _clumps;
+    private readonly Fbm _swells;
+    private readonly double _spread;
     private readonly Fbm _heights;
     private readonly Fbm _cliffs;
     private readonly Fbm _ribs;
@@ -120,6 +132,8 @@ internal sealed class IslandGround
         }
 
         _clumps = new Fbm(own.Derive("clumps"), 1, recipe.Radius / (ClumpWay * size), 1);
+        _swells = new Fbm(own.Derive("swells"), Swells, recipe.Radius / (SwellWay * size), 1, 0, SwellGain, 0);
+        _spread = shape.SizeSpread;
         _heights = new Fbm(own.Derive("heights"), 1, recipe.Radius / (HeightWay * size), 1);
         _cliffs = new Fbm(own.Derive("cliffs"), 1, recipe.Radius / (CliffWay * size), 1);
         _ribs = new Fbm(own.Derive("ribs"), Ribs, recipe.Radius / (RibWay * size), Rib, 0, Gain, 0);
@@ -146,7 +160,7 @@ internal sealed class IslandGround
         }
 
         _pins = [.. pins];
-        All = Within((0, 1), HillsIn(default, double.MaxValue), (-_clumps.Bound, _clumps.Bound), (0, 1), (0, 0));
+        All = Within((0, 1), HillsIn(default, double.MaxValue), FloorIn(default, double.MaxValue), (0, 1), (0, 0));
     }
 
     // The highest top of a group for 1 of the hills' height.
@@ -177,7 +191,7 @@ internal sealed class IslandGround
     {
         for (var cell = 0; cell < strengths.Length; cell++)
         {
-            strengths[cell] = (float)(strengths[cell] + ((_ownNoise - strengths[cell]) * (_layer[cell] / 255.0)));
+            strengths[cell] = (float)(strengths[cell] + ((_ownNoise - strengths[cell]) * Math.Min(1, _layer[cell] / (255.0 * Whole))));
         }
     }
 
@@ -196,14 +210,15 @@ internal sealed class IslandGround
             return 0;
         }
 
-        var (map, share) = (_map.Sample(place), _share.Sample(place));
-        share *= HillNoise.Ease((-map - _shore) / (_free - _shore));
+        var (map, inside) = (_map.Sample(place), _share.Sample(place));
+        var share = HillNoise.Ease(inside / Whole) * HillNoise.Ease((-map - _shore) / (_free - _shore));
         if (share <= 0)
         {
             return 0;
         }
 
-        var over = Shape(Hills(place)) - _level + (_clumping > 0 ? _clumping * _clumps.Sample(place) : 0);
+        var edge = Math.Max(0, 1 - inside);
+        var over = Shape(Hills(place)) - _level + Floor(place) - (Thin * edge * edge);
         var times = TimesAt(place);
         var ground = _tall * times * over;
         kept = 1 - (share * (1 - HillNoise.Ease(ground / _ownFrom)));
@@ -227,24 +242,20 @@ internal sealed class IslandGround
         }
 
         var map = _map.Sample(place, out var mapSlope);
-        var share = _share.Sample(place, out var shareSlope);
-        var t = Math.Clamp((-map - _shore) / (_free - _shore), 0, 1);
-        var ease = HillNoise.Ease(t);
-        shareSlope = (shareSlope * ease) - (mapSlope * (share * 6 * t * (1 - t) / (_free - _shore)));
-        share *= ease;
+        var inside = _share.Sample(place, out var insideSlope);
+        var (i, t) = (Math.Clamp(inside / Whole, 0, 1), Math.Clamp((-map - _shore) / (_free - _shore), 0, 1));
+        var (among, ease) = (HillNoise.Ease(inside / Whole), HillNoise.Ease((-map - _shore) / (_free - _shore)));
+        var share = among * ease;
+        var shareSlope = (insideSlope * (6 * i * (1 - i) / Whole * ease)) - (mapSlope * (among * 6 * t * (1 - t) / (_free - _shore)));
         if (share <= 0)
         {
             return 0;
         }
 
         var hills = Hills(place, out var overSlope);
-        var over = Shape(hills) - _level;
-        overSlope *= ShapeSlope(hills);
-        if (_clumping > 0)
-        {
-            over += _clumping * _clumps.Sample(place, out var clumpSlope);
-            overSlope += clumpSlope * _clumping;
-        }
+        var edge = Math.Max(0, 1 - inside);
+        var over = Shape(hills) - _level + Floor(place, out var floorSlope) - (Thin * edge * edge);
+        overSlope = (overSlope * ShapeSlope(hills)) + floorSlope + (insideSlope * (2 * Thin * edge));
 
         var times = TimesAt(place, out var timesSlope);
         var ground = _tall * times * over;
@@ -277,7 +288,7 @@ internal sealed class IslandGround
     /// <param name="place">A unit direction.</param>
     [HotPath]
     public double Kept(double3 place) =>
-        _near[_grid.CellAt(place)] ? 1 - (_share.Sample(place) * HillNoise.Ease((-_map.Sample(place) - _shore) / (_free - _shore))) : 1;
+        _near[_grid.CellAt(place)] ? 1 - (HillNoise.Ease(_share.Sample(place) / Whole) * HillNoise.Ease((-_map.Sample(place) - _shore) / (_free - _shore))) : 1;
 
     /// <summary>Bounds on what they add in a Node.</summary>
     /// <param name="node">The Node.</param>
@@ -288,7 +299,7 @@ internal sealed class IslandGround
     {
         var share = _share.Range(node);
         return share.Max <= 0 ? default
-            : Within((Math.Max(0, share.Min), Math.Min(1, share.Max)), HillsIn(centre, reach), _clumps.Range(centre, reach), Eased(_heights.Range(centre, reach)), _map.Range(node));
+            : Within((Math.Max(0, share.Min), Math.Min(1, share.Max)), HillsIn(centre, reach), FloorIn(centre, reach), Eased(_heights.Range(centre, reach)), _map.Range(node));
     }
 
     /// <summary>How far a grid can miss them in a Node, in metres.</summary>
@@ -322,13 +333,13 @@ internal sealed class IslandGround
         var cliff = _cliff * times;
         if (cliff > 0 && isSmall)
         {
-            var (hills, clumps) = (HillsIn(centre, reach), _clumps.Range(centre, reach));
-            var (low, high) = (Shape(hills.Min) - _level + (_clumping * clumps.Min), Shape(hills.Max) - _level + (_clumping * clumps.Max));
+            var (hills, floor) = (HillsIn(centre, reach), FloorIn(centre, reach));
+            var (low, high) = (Shape(hills.Min) - _level + floor.Min - Thin, Shape(hills.Max) - _level + floor.Max);
             cliff = high > 0 && low * _tall * times < 5 * (_cliffFoot + (CliffShare * cliff)) ? cliff : 0;
         }
 
         var wide = spacing / _cliffWide;
-        return Math.Min(1, most) * ((_tall * times * UsualSlope * sum) + (cliff * Math.Min(0.45, wide * wide)));
+        return HillNoise.Ease(most / Whole) * ((_tall * times * UsualSlope * sum) + (cliff * Math.Min(0.45, wide * wide)));
     }
 
     private const double UsualSlope = 1.3;
@@ -337,9 +348,10 @@ internal sealed class IslandGround
     private const double CliffWide = 40;
 
     // From what they add at least and at most of all it is made of.
-    private HeightRange Within((double Min, double Max) share, (double Min, double Max) hills, (double Min, double Max) clumps, (double Min, double Max) eased, (double Min, double Max) map)
+    private HeightRange Within((double Min, double Max) inside, (double Min, double Max) hills, (double Min, double Max) floor, (double Min, double Max) eased, (double Min, double Max) map)
     {
-        var (low, high) = (Shape(hills.Min) - _level + (_clumping * clumps.Min), Shape(hills.Max) - _level + (_clumping * clumps.Max));
+        var (outer, inner) = (1 - inside.Min, 1 - inside.Max);
+        var (low, high) = (Shape(hills.Min) - _level + floor.Min - (Thin * outer * outer), Shape(hills.Max) - _level + floor.Max - (Thin * inner * inner));
         var (least, most) = (Times(eased.Min) * Math.Min(1, LeastPin()), Times(eased.Max) * _mostTimes);
         (low, high) = (_tall * low * (low < 0 ? most : least), _tall * high * (high > 0 ? most : least));
         (low, high) = (low - map.Max, high - map.Min);
@@ -347,8 +359,8 @@ internal sealed class IslandGround
         high += high + map.Min > 0 ? _cliff * most : 0;
 
         // Near the mainland they have no share at all.
-        var none = map.Max > -_free ? 0 : share.Min;
-        return new HeightRange(low * (low < 0 ? share.Max : none), high * (high > 0 ? share.Max : none));
+        var (none, all) = (map.Max > -_free ? 0 : HillNoise.Ease(inside.Min / Whole), HillNoise.Ease(inside.Max / Whole));
+        return new HeightRange(low * (low < 0 ? all : none), high * (high > 0 ? all : none));
     }
 
     private double LeastPin()
@@ -360,6 +372,35 @@ internal sealed class IslandGround
         }
 
         return least;
+    }
+
+    // How far the floor stands up or down from place to place: clumps, and what makes islands unlike in size.
+    private double Floor(double3 place) =>
+        (_clumping > 0 ? _clumping * _clumps.Sample(place) : 0) + (_spread > 0 ? _spread * _swells.Sample(place) : 0);
+
+    private double Floor(double3 place, out double3 slope)
+    {
+        var (clump, swell) = (0.0, 0.0);
+        slope = default;
+        if (_clumping > 0)
+        {
+            clump = _clumping * _clumps.Sample(place, out var rises);
+            slope += rises * _clumping;
+        }
+
+        if (_spread > 0)
+        {
+            swell = _spread * _swells.Sample(place, out var rises);
+            slope += rises * _spread;
+        }
+
+        return clump + swell;
+    }
+
+    private (double Min, double Max) FloorIn(double3 centre, double reach)
+    {
+        var (clumps, swells) = (_clumps.Range(centre, reach), _swells.Range(centre, reach));
+        return ((_clumping * clumps.Min) + (_spread * swells.Min), (_clumping * clumps.Max) + (_spread * swells.Max));
     }
 
     // The hills' noise: a sum of sizes, some of them ridges.
@@ -485,7 +526,7 @@ internal sealed class IslandGround
         for (var k = 0; k < all.Length; k++)
         {
             var place = Anywhere(Seed.From(1).At((ulong)k));
-            all[k] = Shape(Hills(place)) + (_clumping > 0 ? _clumping * _clumps.Sample(place) : 0);
+            all[k] = Shape(Hills(place)) + Floor(place);
         }
 
         Array.Sort(all);
