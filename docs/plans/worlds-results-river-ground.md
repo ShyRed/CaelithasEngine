@@ -82,7 +82,15 @@ A finer Node also holds the normals of the coarser one it morphs into, equal to 
 
 - **From orbit rivers are dashes** where they are narrower than a Node's points lie apart (W6b).
 - **Steep walls are bare rock in one colour, and its texture repeats** in a grid (W5h).
-- **Few side valleys:** most real ones have a brook or none, which the second part brings.
+- **Side valleys are two to three times rarer than on real land.** On lines through squares of 14 km, valleys over 20, 40 and 80 m deep in 10 km:
+
+  | Relief | Real, eight tiles | With rivers from 10 m, in the lab |
+  | --- | --- | --- |
+  | 150 to 400 m | 3.6, 2.0, 0.9 | 1.9, 0.9, 0.3 |
+  | 400 to 1,000 m | 5.2, 3.3, 1.9 | 3.7, 2.1, 1.0 |
+
+  Most real ones have a brook or none. The small rivers bring some; the rest is for rocky ground (W5h) and later erosion.
+- **A river that lies high has a faint rim:** two pale bands beside one in flat land and a ring round a large river's source, seen from some kilometres up. Hills beside it stand on its level, away from it they stand lower. Mended with the small rivers, in the second part.
 - **Rivers look like the sea,** waves and foam included (W6a).
 - **Coasts are smoother** than before.
 - **A valley wall's shadow can end in a straight line:** where the farthest shadow cascade ends, some kilometres off, as anywhere; deep valleys show it.
