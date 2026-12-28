@@ -54,6 +54,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
     private const double TwilightAltitude = -6 * Degree;
 
+    // A wood fire's colour as a glowing body's temperature.
+    private const double FireKelvin = 1_850;
     // The mist (docs/design/mist.md): the sun's altitudes it is least and most at, what it scatters a metre over open ground
     // at most, and under crowns at noon and at dawn, how deep it lies in metres, and the seconds its base takes to follow.
     private const double MistNoon = 45 * Degree;
@@ -149,6 +151,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private double2 _velocity;
     private double2 _turn;
     private double _ground;
+    private LocalLight? _torch;
+    private LocalLight? _campfire;
     private double _mistBase;
     private double _mistGround = double.NaN;
     private double _sunAltitude;
@@ -612,6 +616,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         if (PressesGrass && IsAtHome)
         {
             PressGrass(playing && !IsWalkHeld);
+            CarryTorch();
         }
 
         _worlds?.Watch(_cuts.IsOpen ? _away : null, _cuts.Moving, hasLanded: _descent is null && _eyeHeight < 10, isExact: IsShown && IsGroundExact());
@@ -648,6 +653,12 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         SetExposure();
         if (!IsAtHome)
         {
+            // Another world's ground hides its textures' repeat by the Quality's own way.
+            if (_away is { } away && Terrain is { } ground)
+            {
+                ground.Material = MaterialOf(away, quality);
+            }
+
             return;
         }
 
@@ -665,6 +676,27 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
                 terrain.Material = material with { FarField = FarField(quality) };
             }
         }
+    }
+
+    // Another world's ground. Nothing grows there that would hide its textures' repeat, so they are read through hexagons where the Quality
+    // does, and patches vary all of it from where the home's begin. Without hexagons the patches begin near by, in place of what repeats:
+    // smaller ones, so that a hillside never lies in a single one, and nearest on ground of one colour, whose repeat shows most.
+    private TerrainMaterial MaterialOf(OtherWorld world, in QualityLevel quality)
+    {
+        var far = new TerrainFarField { Seed = ForestRecipe.Sample.Seed.Derive("far-field"), VariesBareGround = true };
+        if (world.Tint.Colour is { } colour)
+        {
+            // Around its own colour, a little warmer where it is bright, as dust is.
+            far = far with { Dry = colour * new float3(1.09f, 1.06f, 1.03f), Wet = colour * new float3(0.92f, 0.94f, 0.97f), Brightness = 0.22f };
+            far = quality.HexTiling ? far : far with { PatchesFrom = 14, PatchSize = 90 };
+        }
+        else if (!quality.HexTiling)
+        {
+            // Between dry and wet by less than half as much as the home's.
+            far = far with { PatchesFrom = 40, PatchSize = 70, Dry = new float3(0.1514f, 0.1785f, 0.0504f), Wet = new float3(0.1141f, 0.1794f, 0.0437f), Brightness = 0.2f };
+        }
+
+        return world.Tint.On(_groundMaterial!) with { FarField = far, HexTiled = true };
     }
 
     // How the exposure follows the light where the player is.
@@ -961,8 +993,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             _model = null;
         }
 
-        var (lux, material) = (_worlds!.SunAt(world.Body).Lux, world.Tint.On(_groundMaterial!));
-        _game.BodyDrawing.Look = body => BodyLook.Of(body) with { Terrain = _groundOptions!, Material = material, SunIlluminance = lux };
+        // Asked for when the body begins to be drawn, maybe after the Quality changed, so the material is worked out only then.
+        var lux = _worlds!.SunAt(world.Body).Lux;
+        _game.BodyDrawing.Look = body => BodyLook.Of(body) with { Terrain = _groundOptions!, Material = MaterialOf(world, QualityLevel.Of(DrawnGraphics)), SunIlluminance = lux };
         _game.BodyDrawing.IsOn = true;
         _walker = new GroundCamera(world.Coarse!, new UniversePosition(_body, default), landing.Direction, landing.Heading);
         ApplyGraphics();
@@ -1227,6 +1260,57 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         var low = Math.Clamp((MistNoon - _sunAltitude) / (MistNoon - MistDawn), 0, 1);
         low *= low * (3 - (2 * low));
         air.Mist = new MistLayer(MistOpen * low, MistDepth, _mistBase, MistUnderCrowns + ((MistUnderCrownsAtDawn - MistUnderCrowns) * low));
+    }
+
+    // The torch in the player's right hand, while it burns: a real one's 10 cd (docs/design/local-lights.md).
+    private void CarryTorch()
+    {
+        if (_torch is { } torch)
+        {
+            var walker = _walker!;
+            var right = Cross(walker.Heading, walker.Direction);
+            var eye = walker.Direction * (walker.Surface.Radius + walker.StandHeight + walker.EyeHeight);
+            torch.Position = new UniversePosition(_body, eye + (right * 0.4) + (walker.Heading * 0.6) - (walker.Direction * 0.2));
+        }
+    }
+
+    // Lights the torch, or puts it out.
+    public void LightTorch(bool burns)
+    {
+        if (burns == _torch is not null)
+        {
+            return;
+        }
+
+        if (_torch is { } old)
+        {
+            _game.Rendering.RemoveLight(old);
+            _torch = null;
+            return;
+        }
+
+        _torch = _game.Rendering.AddLight(new UniversePosition(_body, default));
+        (_torch.Candela, _torch.Color, _torch.Reach, _torch.SourceRadius) = (10, LocalLight.ColorOf(FireKelvin), 25, 0.06);
+        CarryTorch();
+    }
+
+    // A campfire on the ground this far ahead of the player, or with 0 none.
+    public void LightCampfire(double ahead)
+    {
+        if (_campfire is { } old)
+        {
+            _game.Rendering.RemoveLight(old);
+            _campfire = null;
+        }
+
+        if (ahead > 0)
+        {
+            var walker = _walker!;
+            var there = walker.Direction + (walker.Heading * (ahead / walker.Surface.Radius));
+            there *= 1 / there.Length();
+            _campfire = _game.Rendering.AddLight(new UniversePosition(_body, there * (walker.Surface.Radius + walker.Surface.Sample(there).Height + 0.45)));
+            (_campfire.Candela, _campfire.Color, _campfire.Reach, _campfire.SourceRadius) = (150, LocalLight.ColorOf(FireKelvin), 60, 0.25);
+        }
     }
 
     // The player's feet on the grass as one Grass Contact, until M4's characters press with their own: still while the

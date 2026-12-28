@@ -132,6 +132,13 @@ internal sealed class FieldWall : IDisposable
         }
 
         _meshes.Clear();
+
+        // After the meshes, which hold it: a wall makes its own at every Play.
+        if (_stone is not null)
+        {
+            _renderer.RemoveMaterial(_stone);
+            _stone = null;
+        }
     }
 
     private sealed class Sink<TRecipe, TOutput>(Action<TOutput> take) : IGenerationSink<TRecipe, TOutput>

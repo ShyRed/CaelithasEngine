@@ -45,7 +45,7 @@ Only on the plane with the largest weight, with the first layer's height map, in
 
 The layers' colour fades to its mean where a rendered pixel's length along the view reaches a quarter to 0.6 of the texture's repeat: about 31 to 48 m away on level ground from standing height at 1080p and a 67% Render Scale, farther at more pixels and on ground that faces the eye. Anisotropic filtering averages along the view only, which leaves each column of the texture its own mean, and the same columns return every 4 m: rays towards the horizon. Captures with the detail and the macro tint each switched off showed that the detail draws them. The macro tint stays, so the middle distance is not flat, and the normals, roughness and occlusion do not fade. The fade holds with and without a far field.
 
-Noise swells in the detail's place were built and dropped (the maintainer, 2026-12-22): they drew broad streaks of their own on the sunlit slope. Hex tiling was not built, since no repeat was seen near the eye.
+Noise swells in the detail's place were built and dropped (the maintainer, 2026-12-22): they drew broad streaks of their own on the sunlit slope. Under the home's grass no repeat was seen near the eye. On bare ground it is: there [hex tiling](texture-repeat.md) hides it.
 
 ## The far field
 
@@ -53,6 +53,7 @@ Noise swells in the detail's place were built and dropped (the maintainer, 2026-
 
 - **Noise per pixel, not baked per Node.** Vertices there lie 20 to 170 m apart, too coarse for 220 m patches, and a baked map would be one more thing to stream. Noise in the body's axes needs no Asset, no memory and no seam handling ([nature-far-field.md](../research/nature-far-field.md)).
 - **Coordinates as the textures':** `TerrainLook` holds, per View and terrain, the eye in noise cells less whole periods, in double. The period is 1,024 cells (225 km), and every octave is a whole multiple of the first, or it would jump where the origin wraps.
+- **Bare ground can have the patches too** (`TerrainFarField.VariesBareGround`), from as near as the game says (`PatchesFrom`): for planets nothing grows on yet ([texture-repeat.md](texture-repeat.md)).
 - **The mean stays the sward's.** Dry and wet tints are the square root of their ratio and its inverse, so the Ground Cover map hands over to the same colour on average. The patches fade in from 128 m, the map's edge, to 280 m; inside it nothing changes.
 - **No repeat:** over the same range the sward drops the layers' macro tint and fine detail. Anisotropic filtering keeps both sharp along a slope, where they repeat every 28 m and every 4 m and drew a grid.
 - **Footprint from distance and lean**, not from screen derivatives, which are constant over a triangle and would show the far grid's facets. A field fades out as a pixel nears its cell size.

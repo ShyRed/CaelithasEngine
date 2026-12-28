@@ -479,5 +479,5 @@ float4 waterFragment(WaterOut input) : SV_Target
         }
     }
 
-    return stored(lit);
+    return stored(lit + localLight<ShadingModel>(view, s, input.viewPosition));
 }

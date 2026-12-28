@@ -8,13 +8,13 @@ The player's way to other planets, and the run steps for looking at generated bo
 
 "Planets" on the pause Screen opens [`BodyScreen`](body-screen.md), and "Go home" is there while away.
 
-- **Examples (`Planets.Examples`):** Thousand Islands, One Continent, Giant Mountains, High Desert, Ice World, River Country. Each feature the engine gives a body is to stand on one of them, so a later slice adds its own here. An airless one waits for craters (W3c), as bare rock has nothing to show.
+- **Examples (`Planets.Examples`):** Thousand Islands, One Continent, Giant Mountains, High Desert, Ice World, River Country, Fire Islands (volcano chains, steep volcanoes and old ranges). Each feature the engine gives a body is to stand on one of them, so a later slice adds its own here. An airless one waits for craters (W3c), as bare rock has nothing to show.
 - **One orbit for all:** they and what the player makes go round where world 5 does, spread along it, with 858 W/m² and days of 25.1 hours. So no two are in one place, all are bright, and any can be asked for from any other.
 - **Going there** ends with the way down, 20 s, as a player has no other.
 - **Who waits for a planet and picks another** no longer waits for the first.
 - **Who is in Settings** isn't taken away from there: the trip begins once they are back on the pause Screen.
 - **What can't be made** is a line for the player to read, on the pause Screen too. A run step fails instead.
-- **An example may say where to land** (`LandingHint`): High Desert and Giant Mountains start before a mountain front. A planet made from one keeps that.
+- **An example may say where to land** (`LandingHint`): High Desert and Giant Mountains start before a mountain front. Giant Mountains has Seed 8 since 2026-12-28 ([why](../plans/worlds-results-rain.md#the-cubes-edges)); what other docs measured on it before is of Seed 4. A planet made from one keeps that.
 
 ## To another world and back
 
@@ -55,6 +55,8 @@ A stand-in until ground layers go by Surface Class (W7b), which deletes it: one 
 Land warmer than 295 K has no snow either.
 
 It takes the mean of all land, so a world has no belts of desert and forest yet.
+
+**No visible repeat,** though no grass hides it: from Medium up its ground is read through hexagons, and patches vary it from 128 m on. At Low, without hexagons, the patches begin at 14 to 40 m ([texture-repeat.md](texture-repeat.md)).
 
 ### Where the player lands
 
@@ -103,4 +105,4 @@ The most is waiting for the GPU to go idle before a terrain's memory is freed, 4
 - **`--ground hold` and `--ground go`** hold exact ground back and let it come.
 - **`--body 47:noise`** has hills of noise and no river's bed (`BodyRecipe.Valleys` 0): the same places without what water made of them.
 - **`--body giant-mountains`** is an example of the planet menu by its name, as large as the home.
-- **Its stops** are `coast`, `inland`, `belt` (low land before the steepest mountain front), `river`, `brook` and `valley` (on a bank, looking along the water), `orbit` and `globe` (from 7,000 km), found by fixed rules (`BodyPlaces`) at 150 minutes after sunrise there, `globe` near noon. The three at rivers need the ground to have them, so `--settle` comes first. `at:<latitude>,<longitude>,<azimuth>[,<height>[,<pitch>[,<minutes after sunrise>]]]` is any place, and the log says where a stop is.
+- **Its stops** are `coast`, `inland`, `belt` (low land before the steepest mountain front), `volcano` (12 km from a steep one that stands free), `river`, `brook` and `valley` (on a bank, looking along the water), `orbit` and `globe` (from 7,000 km), found by fixed rules (`BodyPlaces`) at 150 minutes after sunrise there, `globe` near noon. The three at rivers need the ground to have them, so `--settle` comes first. `at:<latitude>,<longitude>,<azimuth>[,<height>[,<pitch>[,<minutes after sunrise>]]]` is any place, and the log says where a stop is.

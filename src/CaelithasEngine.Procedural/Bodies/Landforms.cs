@@ -40,22 +40,27 @@ public readonly record struct Landforms : IRecipe
     }
 
     /// <summary>As much of every kind as the body would have by itself, from its Seed and mass.</summary>
-    public static Landforms Natural { get; } = new() { VolcanoChains = null, OldRanges = null };
+    public static Landforms Natural { get; } = new() { VolcanoChains = null, SteepVolcanoes = null, OldRanges = null };
 
     /// <summary>How many hotspots under the crust build volcanoes, 0 to <see cref="MostAmount"/> times Earth's. A plate that
     /// moves over one carries each volcano away, so they stand in a row: the youngest is the highest, older ones sink until the
     /// sea covers them. Without plates there is one large volcano over each.</summary>
     public double? VolcanoChains { get; init; } = 0;
 
+    /// <summary>How many steep single volcanoes with a crater there are, 0 to <see cref="MostAmount"/> times Earth's, such as Fuji: most on
+    /// land behind a trench, where one plate goes under another, and a few elsewhere. A body with short trenches has room for few.</summary>
+    public double? SteepVolcanoes { get; init; } = 0;
+
     /// <summary>How many worn mountain ranges lie inside continents, 0 to <see cref="MostAmount"/> times Earth's: long, broad and low, where
     /// plates met long ago. A body with little land has room for few.</summary>
     public double? OldRanges { get; init; } = 0;
 
-    /// <summary>How high volcanoes are, 0 to 3 times the usual. Pinned ones with a height of their own keep that.</summary>
+    /// <summary>How high volcanoes of all kinds are, 0 to 3 times the usual; steep ones only until rubble would slide. Pinned ones with a height of their own keep that.</summary>
     public double VolcanoHeight { get; init; } = 1;
 
     /// <summary>Single ones placed by hand, besides those there are, up to <see cref="LandformPins.Most"/>. Another Seed leaves
-    /// them where they are.</summary>
+    /// them where they are. Two steep volcanoes need room between their feet, up to 55 km on a body like Earth: the later
+    /// one of two that come nearer is left out, and <see cref="BodyRecipe.Check"/> says so (<see cref="Climate.BodyConstraint.Landforms"/>).</summary>
     public LandformPins Pins
     {
         get => _pins ?? LandformPins.None;
@@ -72,6 +77,12 @@ public readonly record struct Landforms : IRecipe
         {
             writer.Write("volcano-chains");
             writer.Write(VolcanoChains);
+        }
+
+        if (SteepVolcanoes is not 0)
+        {
+            writer.Write("steep-volcanoes");
+            writer.Write(SteepVolcanoes);
         }
 
         if (OldRanges is not 0)
@@ -96,6 +107,7 @@ public readonly record struct Landforms : IRecipe
     internal Landforms Nearest(string name, double radius) => this with
     {
         VolcanoChains = BodyRecipe.Within(name, nameof(VolcanoChains), VolcanoChains, 0, MostAmount),
+        SteepVolcanoes = BodyRecipe.Within(name, nameof(SteepVolcanoes), SteepVolcanoes, 0, MostAmount),
         OldRanges = BodyRecipe.Within(name, nameof(OldRanges), OldRanges, 0, MostAmount),
         VolcanoHeight = BodyRecipe.Within(name, nameof(VolcanoHeight), VolcanoHeight, 0, 3),
         Pins = Pins.Nearest(name, radius),
@@ -113,6 +125,10 @@ public enum LandformKind
 
     /// <summary>A worn mountain range, wherever it is put: in the sea it is a ridge.</summary>
     OldRange,
+
+    /// <summary>One steep volcano with a crater, 6 to 25 km from its middle to its foot on a body like Earth. It stands alone: one
+    /// too near to another pinned before it is left out (<see cref="Landforms.Pins"/>).</summary>
+    SteepVolcano,
 }
 
 /// <summary>A Landform placed by hand. What it leaves open is as usual for its kind.</summary>
@@ -128,6 +144,11 @@ public readonly record struct LandformPin(string Name, LandformKind Kind, double
     private const double LeastLength = 0.05;
     private const double MostShare = 0.15;
 
+    // Of a steep volcano: it must stay within the cells next to its own. No real one is higher for its width.
+    private const double LeastSteepWidth = 12.0 / 6_371;
+    private const double MostSteepWidth = 50.0 / 6_371;
+    private const double MostSteepness = 0.3;
+
     // Olympus Mons, the highest known, has some 22 to 26 km. The Climate's air gets colder with height without an end.
     private const double MostHeight = 30_000;
 
@@ -136,7 +157,8 @@ public readonly record struct LandformPin(string Name, LandformKind Kind, double
     /// Of an old range it is about the crest's height over the land around before rivers, which take a third or so.</summary>
     public double? Height { get; init; }
 
-    /// <summary>From foot to foot of a volcano, or across a range, in metres: 2% to half of the radius.</summary>
+    /// <summary>From foot to foot of a volcano, or across a range, in metres: 2% to half of the radius, and 0.2 to 0.8% for a steep one. A steep one is
+    /// at most 0.3 times as high as it is wide.</summary>
     public double? Width { get; init; }
 
     /// <summary>A single volcano's age in millions of years, 0 to 200. Up to 1 it has its full height. From 4 on rivers cut it like any
@@ -172,17 +194,20 @@ public readonly record struct LandformPin(string Name, LandformKind Kind, double
             throw new ArgumentOutOfRangeException(name, Name, "A pinned Landform needs a name.");
         }
 
-        if (Kind is not (LandformKind.Volcano or LandformKind.VolcanoChain or LandformKind.OldRange))
+        if (Kind is not (LandformKind.Volcano or LandformKind.VolcanoChain or LandformKind.OldRange or LandformKind.SteepVolcano))
         {
-            throw new ArgumentOutOfRangeException(name, Kind, $"The pinned Landform '{Name}' is of no kind there is: expected Volcano, VolcanoChain or OldRange.");
+            throw new ArgumentOutOfRangeException(name, Kind, $"The pinned Landform '{Name}' is of no kind there is: expected Volcano, VolcanoChain, OldRange or SteepVolcano.");
         }
 
+        var isSteep = Kind == LandformKind.SteepVolcano;
+        var width = BodyRecipe.Within(name, nameof(Width), Width, (isSteep ? LeastSteepWidth : LeastWidth) * radius, (isSteep ? MostSteepWidth : MostWidth) * radius);
+        var most = Math.Min(MostHeight, isSteep ? MostSteepness * (width ?? (SteepVolcanoes.UsualWidth * radius)) : MostShare * radius);
         return this with
         {
             LatitudeDegrees = BodyRecipe.Within(name, nameof(LatitudeDegrees), LatitudeDegrees, -90, 90),
             LongitudeDegrees = BodyRecipe.Within(name, nameof(LongitudeDegrees), LongitudeDegrees, -360, 360),
-            Height = BodyRecipe.Within(name, nameof(Height), Height, 0, Math.Min(MostHeight, MostShare * radius)),
-            Width = BodyRecipe.Within(name, nameof(Width), Width, LeastWidth * radius, MostWidth * radius),
+            Height = BodyRecipe.Within(name, nameof(Height), Height, 0, most),
+            Width = width,
             Age = BodyRecipe.Within(name, nameof(Age), Age, 0, 200),
             Length = BodyRecipe.Within(name, nameof(Length), Length, Kind == LandformKind.OldRange ? LeastLength * radius : 0, radius),
             HeadingDegrees = BodyRecipe.Within(name, nameof(HeadingDegrees), HeadingDegrees, -360, 360),

@@ -45,6 +45,7 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
         game.ScriptedRun.AddStep("--stop", value => new StopStep(scene, CameraStop.Parse(value, isOnBody: body is not null)), example: "edge");
         game.ScriptedRun.AddStep("--descend", value => new DescendStep(scene, DescendSeconds(value)), example: "20");
         game.ScriptedRun.AddStep("--world", value => HashedWorldStep.Reads(value) ? new HashedWorldStep(scene, value, logger) : new WorldStep(scene, WorldChoice.Parse(value)), example: "5:frozen");
+        game.ScriptedRun.AddStep("--light", value => new LightStep(scene, value), example: "torch");
         game.ScriptedRun.AddStep("--time", value => new TimeStep(scene, value), example: "hold");
         game.ScriptedRun.AddStep("--go", () => new GoStep(scene));
         game.ScriptedRun.AddStep("--tour", value => new TourStep(scene, Tour.Parse(value)), example: "3:go,7:down:15,26:home");
@@ -126,6 +127,10 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
     // An exposure that never held still, as dappled light under a windy canopy can make it: the step goes on without it.
     [LoggerMessage(1, LogLevel.Warning, "{Step} went on without the exposure holding still: it still moved after {Seconds:F0} s, at EV {Ev:F3}")]
     internal static partial void LogExposureMoving(ILogger logger, string step, double seconds, double ev);
+
+    // What a still was exposed at: two stills are compared by it.
+    [LoggerMessage(12, LogLevel.Information, "--settle holds the exposure at EV {Ev:F2}")]
+    private static partial void LogExposureHeld(ILogger logger, double ev);
 
     [LoggerMessage(2, LogLevel.Warning, "The player's rendering settings could not be put back after a measuring segment: {Reason}")]
     internal static partial void LogSettingsNotRestored(ILogger logger, string reason);
@@ -233,6 +238,7 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
             if (_still == ClosingFrames)
             {
                 _held = new Exposure(Math.Round(game.Rendering.Exposure.Ev100, 2));
+                LogExposureHeld(logger, _held.Ev100);
                 scene.View!.Cut();
             }
 
@@ -281,6 +287,38 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
             }
 
             _scene.Face(_azimuth, _pitch);
+            return StepStatus.Done;
+        }
+    }
+
+    // --light torch, --light fire:4 (metres ahead) or --light off.
+    private sealed class LightStep(DawnScene scene, string value) : IScriptedStep
+    {
+        private readonly double _ahead = value is "torch" or "off" ? 0
+            : value.StartsWith("fire:", StringComparison.Ordinal) && double.TryParse(value.AsSpan(5), NumberStyles.Float, CultureInfo.InvariantCulture, out var ahead) && ahead is > 0 and <= 200 ? ahead
+            : throw new ArgumentException($"--light needs torch, off, or fire and the metres ahead, such as --light fire:4, not '{value}'.", nameof(value));
+
+        public StepStatus Advance()
+        {
+            if (NotPlaying(scene, "--light") is { } status)
+            {
+                return status;
+            }
+
+            if (value == "off")
+            {
+                scene.LightTorch(false);
+                scene.LightCampfire(0);
+            }
+            else if (_ahead > 0)
+            {
+                scene.LightCampfire(_ahead);
+            }
+            else
+            {
+                scene.LightTorch(true);
+            }
+
             return StepStatus.Done;
         }
     }

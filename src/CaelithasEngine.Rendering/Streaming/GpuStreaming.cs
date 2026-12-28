@@ -116,6 +116,9 @@ public sealed unsafe partial class GpuStreaming : IDisposable
     private long _streamedIn;
     private long _evicted;
     private int _failed;
+
+    // How many textures are on their way out (LetGo).
+    private int _leaving;
     private bool _disposed;
 
     internal GpuStreaming(GpuDevice gpu, StagingRing ring, MeshBuffer meshes, long cap, ILogger logger)
@@ -146,6 +149,7 @@ public sealed unsafe partial class GpuStreaming : IDisposable
     public void Want(Texture texture, float screenTexels)
     {
         ArgumentNullException.ThrowIfNull(texture);
+        Keep(texture);
         var level = texture.LevelFor(screenTexels);
         if (texture.WantedFrame != _frame)
         {
@@ -223,7 +227,26 @@ public sealed unsafe partial class GpuStreaming : IDisposable
     }
 
     // A loader on a Streaming worker hands over a new texture or mesh.
-    internal void Arrive(object loaded) => _arrived.Enqueue(loaded);
+    internal void Arrive(object loaded)
+    {
+        if (loaded is Texture texture)
+        {
+            texture.Holder = this;
+        }
+
+        _arrived.Enqueue(loaded);
+    }
+
+    // Gives a texture made in code back, on the main thread: its images go at the next Update, once no Frame in flight reads
+    // them, and nothing here names it any more. Keep brings it back.
+    internal void Remove(Texture texture)
+    {
+        if (texture.Stay == TextureStay.Held)
+        {
+            texture.Stay = TextureStay.Leaving;
+            _leaving++;
+        }
+    }
 
     // Once per Frame, on the main thread, between the Staging Ring's BeginFrame and EndFrame.
     [HotPath]
@@ -231,6 +254,7 @@ public sealed unsafe partial class GpuStreaming : IDisposable
     {
         FreeRetired();
         TakeArrivals();
+        LetGo();
         if (_frame % BudgetInterval == 0)
         {
             _budget = ResidencyBudget.From(_gpu.MemoryBudget(), _cap);
@@ -256,6 +280,14 @@ public sealed unsafe partial class GpuStreaming : IDisposable
         {
             if (loaded is Texture texture)
             {
+                if (texture.Stay == TextureStay.Leaving)
+                {
+                    // Given back before it came: nothing of it was made.
+                    texture.Stay = TextureStay.Gone;
+                    _leaving--;
+                    continue;
+                }
+
                 _textures.Add(texture);
                 if (Unusable(texture) is { } problem)
                 {
@@ -289,6 +321,58 @@ public sealed unsafe partial class GpuStreaming : IDisposable
                 _uploading.Add(mesh);
             }
         }
+    }
+
+    // Lets go of the textures given back. One that is read or uploaded stays until that has ended.
+    private void LetGo()
+    {
+        for (var i = _textures.Count - 1; i >= 0 && _leaving > 0; i--)
+        {
+            var texture = _textures[i];
+            if (texture.Stay != TextureStay.Leaving)
+            {
+                continue;
+            }
+
+            if (texture.Work.Reading)
+            {
+                Cancel(texture);
+            }
+
+            if (texture.Work.Busy || texture.Upload.Active)
+            {
+                continue;
+            }
+
+            Retire(texture.Tail);
+            Retire(texture.Streamed);
+            _textureBytes -= texture.Tail.Bytes + texture.Streamed.Bytes;
+            (texture.Tail, texture.Streamed, texture.ResidentLevel) = (default, default, texture.Levels);
+            texture.Stay = TextureStay.Gone;
+            _textures.RemoveAt(i);
+            _leaving--;
+        }
+    }
+
+    // A material names the texture: one given back stays after all, or streams in anew.
+    [HotPath]
+    internal void Keep(Texture texture)
+    {
+        if (texture.Stay == TextureStay.Held)
+        {
+            return;
+        }
+
+        if (texture.Stay == TextureStay.Leaving)
+        {
+            _leaving--;
+        }
+        else
+        {
+            Arrive(texture);
+        }
+
+        texture.Stay = TextureStay.Held;
     }
 
     // Cancels stale reads and reprioritises running ones for everything, then queues reads for what is wanted and

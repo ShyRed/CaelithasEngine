@@ -21,7 +21,10 @@ For W7a: which rows the default Surface Class table has, where their borders com
 
 A year's wave gives the mean of its three warmest months as mean + 0.9 × swing [calc].
 
-**Not a class of the coarse map:** bare rock by slope. Rock shows from slopes of about 35° up on cells of metres (DiBiase 2011 [V]), and on cells of 39 km only 0.4% of our land is over 5° [M]. It joins with exact ground, and so does wet ground by rivers.
+**Not a class of the coarse map:** bare rock by slope. Rock shows from slopes of about 35° up on cells of metres (DiBiase 2011 [V]), and on cells of 39 km only 0.4% of our land is over 5° [M]. Ground asks for it at a point, and so for river banks, up to 3 m above the water [A].
+
+- **35°:** in laser scans of soil and rock, 36° told them apart best and 33 to 40° nearly as well ([PNAS study](https://www.pnas.org/doi/full/10.1073/pnas.2519374123) [S]); others count soil under 30° and rock over 45° ([DiBiase and Lamb 2013](https://agupubs.onlinelibrary.wiley.com/doi/10.1002/grl.50277) [S]).
+- **Before ice:** in the usual model of snow that slides, a slope of 45° holds about 1.1 m of it and one of 30° about 3 ([The Cryosphere 2021](https://tc.copernicus.org/articles/15/743/2021/) [S]), too little to become a glacier.
 
 ## 2. Places on Earth
 
@@ -68,6 +71,5 @@ Shares of the land without lakes, on 16 bodies made from a Seed alone (1 to 16),
 - **Boreal forest is half of Earth's,** as our continents reach the far north less often. Kept: it is where the land lies, not where the border does.
 - **Other worlds:** `Desert` is 97% hot and 3% cold desert, `Rocky` all regolith, `Frozen` 69% ice and 31% polar desert, where next to nothing falls. With volcanoes at three times Earth's, lava covers 0.3% of the land.
 - **Single cells:** 1.3% of the land (1.0 to 1.7) has no neighbour of its class. Nearly all of them lie in mountains, where height changes the class from cell to cell.
-- **Cube edges:** none shows on the maps. Counted, classes change on 14.6% of the steps over an edge on land and on 11.2 to 12.0% of those up to nine cells beside it.
-- **Why:** the rain has a faint seam there, which the all-sea body of its test can't show. On land it steps 0.061 m a year over an edge and 0.043 to 0.046 m beside it, twice as much near the cube's corners and nothing extra at the middle of an edge. Heights and temperatures have none. Likely cause [A]: the rain stage takes how much air climbs from a cell's four sides, and cells are skewed towards the corners, the other way on each side of an edge. Mending it changes the rain, so the rivers and heights of every body.
+- **Cube edges:** none shows. Classes change on 9.6% of the steps over an edge on land and on 10.3 to 11.2% of those up to nine cells beside it. The first count found 14.6% against 11.2 to 12.0%: the rain had a seam there, which is [mended](../plans/worlds-results-rain.md#the-cubes-edges). The shares in the table are from before that; the mend moves none by more than 0.7 points.
 - **Time:** 2 ms for the coarse map on 4 threads. **Memory:** 0.4 MB a body.

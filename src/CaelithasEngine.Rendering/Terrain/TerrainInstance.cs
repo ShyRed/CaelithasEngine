@@ -127,6 +127,9 @@ public sealed class TerrainInstance
     // The material's layers as Materials, Shore, Flat, Slope and Steep, made when it is set.
     internal Material[]? Layers { get; private set; }
 
+    // The Materials made from pairs of texture handles, which nobody else has.
+    internal IReadOnlyCollection<Material> Made => _made.Values;
+
     internal TilePool Pool { get; }
 
     // Where each View's eye stood over it in a Frame, for the pre-pass's motion (TerrainDraw.MotionOf).

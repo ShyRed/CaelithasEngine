@@ -47,6 +47,9 @@ public sealed class BodyBakes : IDisposable
     private readonly GenerationLane _reads;
     private readonly GeneratorRequests<BodyStageRecipe, BodyMap>[] _requests;
     private readonly List<BodyBake> _baking = [];
+    /// <summary>Cells along a face's edge of every body's coarse map.</summary>
+    internal const int CoarseSize = 256;
+
     private bool _disposed;
 
     /// <summary>Bakes on <paramref name="pool"/>.</summary>
@@ -56,7 +59,7 @@ public sealed class BodyBakes : IDisposable
     /// <param name="logger">Hears of a stage that throws; nobody when null.</param>
     /// <param name="time">Measures <see cref="BodyBake.Runs"/>; the system clock when null. It decides nothing.</param>
     public BodyBakes(GenerationPool pool, AssetCache? cache = null, ILogger? logger = null, TimeProvider? time = null)
-        : this(pool, cache, logger, time, DefaultStages(), shapeSize: 64, coarseSize: 256)
+        : this(pool, cache, logger, time, DefaultStages(), shapeSize: 64, CoarseSize)
     {
     }
 

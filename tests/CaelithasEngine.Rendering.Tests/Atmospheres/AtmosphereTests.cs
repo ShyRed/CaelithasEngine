@@ -868,7 +868,8 @@ public sealed unsafe class AtmosphereTests : IDisposable
     // Slice 21's moonlit pixel: level grey ground straight below the camera, under a full moon 30 degrees up with the sun
     // 30 degrees down, so the moon is the one light and casts the shadows. The ground shows albedo / π times the moon's
     // light on level ground after the air's transmittance, plus the night floor (0.002 lux), within 10%: the sky's own
-    // light is nil this far past dusk, and specular, from a moon well off the mirror direction, adds little.
+    // light is nil this far past dusk, and specular, from a moon well off the mirror direction, adds little. Before the moon
+    // is there nothing casts, so no caster is drawn; once it is, the shadows are back.
     [Fact]
     public void A_moonlit_pixel_shows_the_moons_light_through_the_air_within_ten_percent()
     {
@@ -881,7 +882,6 @@ public sealed unsafe class AtmosphereTests : IDisposable
         var altitude = Math.PI / 6;
         renderer.Light = new DirectionalLight(zone, new double3(-Math.Cos(altitude), -Math.Sin(altitude), 0), new float3(1), 0.05f);
         var moon = new SkyMoon(zone, new double3(Math.Cos(altitude), Math.Sin(altitude), 0), 0.0045);
-        renderer.SkyObjects.Moon = moon;
         renderer.Exposure = new Exposure(-4);
         var (vertices, indices) = ViewTests.Cube();
         var ground = renderer.AddMesh(renderer.CreateMesh(vertices, indices), new UniversePosition(zone, new double3(0, -10, 0)));
@@ -890,6 +890,10 @@ public sealed unsafe class AtmosphereTests : IDisposable
         renderer.AddView(new Camera { Orientation = Rotation.About(double3.UnitX, -Math.PI / 2), Position = new UniversePosition(zone, new double3(0, 3, 0)) });
         using var readback = new SceneReadback(renderer, size);
         readback.Capture(host);
+        Assert.Equal(0, renderer.DrawCounts.ShadowInstances);
+        renderer.SkyObjects.Moon = moon;
+        readback.Capture(host);
+        Assert.True(renderer.DrawCounts.ShadowInstances > 0, "The moon is up and no caster was drawn.");
         var shown = AtmosphereReference.Luminance(readback.Mean(size.X / 2, size.Y / 2)) / renderer.Exposure.Scale;
 
         // The moon's light above the air (full: phase 0, so no earthshine), then through the air from 3 m up.
@@ -900,6 +904,92 @@ public sealed unsafe class AtmosphereTests : IDisposable
         TestContext.Current.TestOutputHelper?.WriteLine($"moonlit ground: {shown:E3} cd/m², expected {expected:E3} ({top:F4} lux above the air, {through:F3} through it)");
         Assert.Equal(1, shown / expected, 0.1);
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+    }
+
+    // A torch over level grey ground on a night with nothing else: albedo / π times candela over the distance squared, by the
+    // angle it falls at, within 10%, though 80 faint lights are there too, more than a View takes. Out of its reach, or behind
+    // its cone, or with every light gone, the ground is as dark as before it.
+    [Fact]
+    public void A_pixel_lit_by_a_local_light_shows_its_candela_by_distance_and_angle_within_ten_percent()
+    {
+        using var folder = new TemporaryFolder();
+        var size = new int2(64, 64);
+        using var host = Start(nameof(AtmosphereTests) + " torch", folder, size);
+        var renderer = host.Game.Rendering;
+        var (zone, _) = EarthZone(renderer, AtmosphereDesc.Earth);
+        renderer.Light = new DirectionalLight(zone, new double3(0, -1, 0), new float3(1), 0.05f);
+        renderer.Exposure = new Exposure(-2);
+        var (vertices, indices) = ViewTests.Cube();
+        var ground = renderer.AddMesh(renderer.CreateMesh(vertices, indices), new UniversePosition(zone, new double3(0, -10, 0)));
+        ground.Scale = 20;
+        ground.Albedo = new float3(0.5f);
+        renderer.AddView(new Camera { Orientation = Rotation.About(double3.UnitX, -Math.PI / 2), Position = new UniversePosition(zone, new double3(0, 3, 0)) });
+        using var readback = new SceneReadback(renderer, size);
+        var dark = Shown();
+
+        var faint = new LocalLight[80];
+        for (var i = 0; i < faint.Length; i++)
+        {
+            faint[i] = renderer.AddLight(new UniversePosition(zone, new double3(6 + (0.05 * i), 1, 5)));
+            faint[i].Candela = 1e-6;
+        }
+
+        var torch = renderer.AddLight(new UniversePosition(zone, new double3(1, 2, 0)));
+        (torch.Candela, torch.Reach) = (10, 20);
+        var lit = Shown();
+        var expected = 0.5 / Math.PI * 10 * (2 / Math.Sqrt(5)) / 5;
+        TestContext.Current.TestOutputHelper?.WriteLine($"torchlit ground: {lit:E3} cd/m², expected {expected:E3}, {dark:E3} without it");
+        Assert.Equal(1, (lit - dark) / expected, 0.1);
+
+        torch.Reach = 2;
+        Assert.InRange(Shown() - dark, -1e-4 * expected, 1e-4 * expected);
+        (torch.Reach, torch.Cone) = (20, new LightCone(new double3(0, 1, 0), 0.3, 0.6));
+        Assert.InRange(Shown() - dark, -1e-4 * expected, 1e-4 * expected);
+
+        // A lamp with a beam instead, turned at the ground: as bright inside its beam as a light all around.
+        torch.Cone = new LightCone(new double3(-1, -2, 0), 0.3, 0.6);
+        Assert.Equal(1, (Shown() - dark) / (lit - dark), 0.02);
+        torch.Cone = null;
+        Assert.True(renderer.RemoveLight(torch));
+        foreach (var light in faint)
+        {
+            Assert.True(renderer.RemoveLight(light));
+        }
+
+        Assert.Equal(dark, Shown(), 1e-9);
+
+        // A lamp on the other side of the planet, or one that is out, doesn't touch the exposure of the night here, though
+        // it is the darkest a night can be; the torch does.
+        renderer.AutoExposure = new AutoExposure { MinEv100 = -30, LightAdaptationSpeed = 1e6, DarkAdaptationSpeed = 1e6 };
+        var night = Metered();
+        Assert.True(night < -5, $"The dark ground is metered at EV {night:F2}, no night.");
+        var far = renderer.AddLight(new UniversePosition(zone, new double3(0, -12_000_000, 0)));
+        far.Candela = 1e6;
+        var off = renderer.AddLight(new UniversePosition(zone, new double3(1, 2, 0)));
+        off.Candela = 0;
+        Assert.Equal(night, Metered(), 0.02);
+        off.Candela = 10;
+        Assert.True(Metered() > night + 5, "The torch lights the ground and the exposure stayed as it was.");
+        Assert.Throws<ArgumentOutOfRangeException>(() => off.Color = new float3(1, float.NaN, 0));
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+
+        double Metered()
+        {
+            for (var i = 0; i < 16; i++)
+            {
+                host.Advance(TimeSpan.FromSeconds(0.1));
+                host.Client.RunFrame();
+            }
+
+            TestContext.Current.TestOutputHelper?.WriteLine($"metered: EV {renderer.Exposure.Ev100:F2}");
+            return renderer.Exposure.Ev100;
+        }
+
+        double Shown()
+        {
+            readback.Capture(host);
+            return AtmosphereReference.Luminance(readback.Mean(size.X / 2, size.Y / 2)) / renderer.Exposure.Scale;
+        }
     }
 
     // The carried-over Aerial Perspective test: black and white patches at 1, 8 and 64 km and a pair 100 m out, all

@@ -32,9 +32,10 @@ internal static class ExposureMeter
     // The EV100 a Frame drawn at frameEv100 asks for: its trimmed mean of log luminance at Middle Grey, less the
     // compensation and the curve's at the scene's level against open light, within the clamp. openLuminance is what a
     // white surface on open level ground showed in that Frame, pre-exposed; 0, negative or not finite for none, when the
-    // curve gives nothing. False when the Frame has no lit pixel.
+    // curve gives nothing. localLights: whether local lights are in a scene with an Atmosphere, whose nights are
+    // then exposed for them (LitTarget); no open light then means a night without a moon. False when the Frame has no lit pixel.
     [HotPath]
-    public static bool TryMeter(ReadOnlySpan<uint> histogram, double frameEv100, AutoExposure settings, double openLuminance, out double ev100)
+    public static bool TryMeter(ReadOnlySpan<uint> histogram, double frameEv100, AutoExposure settings, double openLuminance, bool localLights, out double ev100)
     {
         ev100 = 0;
         var total = 0.0;
@@ -48,9 +49,46 @@ internal static class ExposureMeter
             return false;
         }
 
-        // The mean bin centre over the weight ranked between the two percentiles, counting a bin's part of that band.
-        var low = total * settings.LowPercentile;
-        var high = total * settings.HighPercentile;
+        // A pre-exposed mean above Middle Grey asks for that many more EV: L = value · 1.2 · 2^EV, and the target puts it at
+        // 0.18 · 1.2 · 2^target.
+        var meanLog2 = MeanBetween(histogram, total * settings.LowPercentile, total * settings.HighPercentile);
+        // Against a grey card in the open light, both pre-exposed alike, so the exposure cancels: the scene's level.
+        var hasOpenLight = openLuminance > 0 && double.IsFinite(openLuminance);
+        var curve = hasOpenLight ? CurveAt(settings.CompensationCurve, meanLog2 - Math.Log2(MiddleGrey * openLuminance)) : 0;
+        var target = frameEv100 + meanLog2 - Math.Log2(MiddleGrey) - settings.Compensation - curve;
+        if (localLights)
+        {
+            target = Math.Max(target, LitTarget(histogram, total, frameEv100, settings, hasOpenLight ? openLuminance : 0, target));
+        }
+
+        ev100 = Math.Clamp(target, settings.MinEv100, settings.MaxEv100);
+        return true;
+    }
+
+    // What a night lit by local lights asks for: its brightest quarter at LocalLightStops. A mean of logs can't say that:
+    // the black ground past a fire's reach pulls it down without end, and the fire's own circle blows out. It counts
+    // fully up to a full moon's open light and not from twilight on, and only where that quarter outshines the open light.
+    private static double LitTarget(ReadOnlySpan<uint> histogram, double total, double frameEv100, AutoExposure settings, double openLuminance, double metered)
+    {
+        // The open light's white in cd/m², out of the Frame's exposure: 1 up to 0.5, 0 from 16. With none at all, both
+        // logs are minus infinity and both shares 1.
+        var open = Math.Log2(openLuminance * 1.2) + frameEv100;
+        var night = Math.Clamp((4 - open) / 5, 0, 1);
+        if (night == 0)
+        {
+            return metered;
+        }
+
+        var litLog2 = MeanBetween(histogram, total * 0.72, total * 0.97);
+        var outshines = Math.Clamp((litLog2 - Math.Log2(MiddleGrey * openLuminance) - 1) / 2, 0, 1);
+        var lit = frameEv100 + litLog2 - Math.Log2(MiddleGrey) - settings.Compensation - settings.LocalLightStops;
+        return metered + ((lit - metered) * night * outshines);
+    }
+
+    // The mean bin centre over the weight ranked between two of its sums, counting a bin's part of that band.
+    [HotPath]
+    private static double MeanBetween(ReadOnlySpan<uint> histogram, double low, double high)
+    {
         var below = 0.0;
         var sum = 0.0;
         var weight = 0.0;
@@ -67,16 +105,7 @@ internal static class ExposureMeter
             below += count;
         }
 
-        // A pre-exposed mean above Middle Grey asks for that many more EV: L = value · 1.2 · 2^EV, and the target puts it at
-        // 0.18 · 1.2 · 2^target.
-        var meanLog2 = sum / weight;
-        // Against a grey card in the open light, both pre-exposed alike, so the exposure cancels: the scene's level.
-        var curve = openLuminance > 0 && double.IsFinite(openLuminance)
-            ? CurveAt(settings.CompensationCurve, meanLog2 - Math.Log2(MiddleGrey * openLuminance))
-            : 0;
-        var target = frameEv100 + meanLog2 - Math.Log2(MiddleGrey) - settings.Compensation - curve;
-        ev100 = Math.Clamp(target, settings.MinEv100, settings.MaxEv100);
-        return true;
+        return sum / weight;
     }
 
     // The compensation curve's stops at a scene's level against open light: linear between its points, flat past its

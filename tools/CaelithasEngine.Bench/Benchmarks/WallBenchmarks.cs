@@ -29,3 +29,29 @@ internal sealed class WallGenerate : Benchmark
         _stones += _generator.Generate(_recipe, new GenContext(_scratch)).Stones.Length;
     }
 }
+
+/// <summary>
+/// The whole watchtower of <see cref="StoneBuildings"/> per operation, in all its panels and Detail Levels, on one thread.
+/// Worker work, not a hot path.
+/// </summary>
+internal sealed class StoneBuildingGenerate : Benchmark
+{
+    private readonly StoneBuildingGenerator _generator = new();
+    private GenScratch _scratch = null!;
+    private StoneBuildingRecipe _recipe;
+    private int _stones;
+
+    public override string Name => "StoneBuilding.GenerateWatchtower";
+
+    public override void Setup(BenchContext context)
+    {
+        _recipe = StoneBuildings.Watchtower(Seed.From((ulong)context.Seed));
+        _scratch = new GenScratch(16 << 20);
+    }
+
+    public override void Invoke()
+    {
+        _scratch.Reset();
+        _stones += _generator.Generate(_recipe, new GenContext(_scratch)).Stones.Length;
+    }
+}

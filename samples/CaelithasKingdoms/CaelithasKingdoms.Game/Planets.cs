@@ -13,6 +13,9 @@ internal enum LandingHint
 
     // On low land before the steepest mountain front.
     Mountains,
+
+    // Some 12 km from a steep volcano that stands free.
+    Volcano,
 }
 
 // The planets of the player's menu (docs/design/sample-worlds.md). Each feature the engine gives a body is to stand on one of
@@ -37,7 +40,7 @@ internal static class Planets
         {
             About = "Mild, 15 °C. Nearly all land in one piece, and an ocean round it.",
         },
-        new("Giant Mountains", BodyRecipe.Temperate with { Seed = Seed.From(4), OceanShare = 0.5, Relief = 2, Tectonics = new Tectonics { Strength = 2 } })
+        new("Giant Mountains", BodyRecipe.Temperate with { Seed = Seed.From(8), OceanShare = 0.5, Relief = 2, Tectonics = new Tectonics { Strength = 2 } })
         {
             About = "Mild, 15 °C. Mountain belts more than 20 km high.",
             Tag = LandingHint.Mountains,
@@ -54,6 +57,14 @@ internal static class Planets
         new("River Country", BodyRecipe.Temperate with { Seed = Seed.From(3), OceanShare = 0.55, RainFactor = 1.5, Valleys = 1 })
         {
             About = "Mild, 15 °C, and wet. Rivers have shaped all of its hills.",
+        },
+        new("Fire Islands", BodyRecipe.Temperate with
+        {
+            Seed = Seed.From(16), OceanShare = 0.7, MeanTemperature = 293, Valleys = 1, Landforms = new Landforms { VolcanoChains = 3, SteepVolcanoes = 3, OldRanges = 1 },
+        })
+        {
+            About = "Warm, 20 °C. Volcanoes in rows in the sea and along its mountains.",
+            Tag = LandingHint.Volcano,
         },
     ];
 

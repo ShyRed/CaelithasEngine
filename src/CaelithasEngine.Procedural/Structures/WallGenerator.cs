@@ -108,7 +108,7 @@ public sealed class WallGenerator : Generator<WallRecipe, WallBundle>
     }
 
     // The sine and cosine of half the angle of this cosine and sine, by square roots alone.
-    private static (float Sin, float Cos) Half(float cos, float sin)
+    internal static (float Sin, float Cos) Half(float cos, float sin)
     {
         var half = MathF.Sqrt(Math.Max(0, (1 - cos) * 0.5f));
         return (sin < 0 ? -half : half, MathF.Sqrt(Math.Max(0, (1 + cos) * 0.5f)));

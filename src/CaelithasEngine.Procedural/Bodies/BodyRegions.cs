@@ -247,6 +247,9 @@ public sealed partial class BodyRegions : IDisposable
     [LoggerMessage(4, LogLevel.Error, "A body's coarse map can't give its regions rivers and ridges: all of them get plain ground, on every machine")]
     internal static partial void LogNoErosion(ILogger logger, Exception exception);
 
+    [LoggerMessage(5, LogLevel.Error, "A body's coarse map can't give its places Surface Classes: its ground is made without them, on every machine")]
+    internal static partial void LogNoClasses(ILogger logger, Exception exception);
+
     [LoggerMessage(3, LogLevel.Error, "The next step of a body's drawn ground can't be made: it stays as it is drawn now until other ground is made")]
     internal static partial void LogStepFailed(ILogger logger, Exception exception);
 

@@ -53,7 +53,8 @@ public enum BodyConstraint : byte
     Shore,
 
     /// <summary>Every pinned volcano and range can have the <see cref="LandformPin.Height"/> asked for: on a body without land none stands
-    /// above the sea, and on a smooth ball there is none.</summary>
+    /// above the sea, and on a smooth ball there is none. And no two pinned steep volcanoes come too near: the later one in
+    /// <see cref="Bodies.Landforms.Pins"/> is left out.</summary>
     Landforms,
 }
 
@@ -145,7 +146,7 @@ public sealed class BodyReport
             Result(BodyConstraint.Rain, rain == 0 || (hasAir && OceanShare > 0 && rain <= RainParameters.MostUnder(RainParameters.LightOf(nature)) + LeastRain), !hasAir ? BodyPin.None : isRaised ? BodyPin.RainFactor : BodyPin.Rainfall),
             Result(BodyConstraint.InRange, asked with { OceanShare = null } == recipe with { OceanShare = null } && asked.OceanShare is null or (>= 0 and <= 1), BodyPin.None),
             Result(BodyConstraint.Shore, recipe.Relief > 0 || asked.OceanShare is null or <= 0 or >= 1, BodyPin.None),
-            Result(BodyConstraint.Landforms, (OceanShare < 1 && recipe.Relief > 0) || !HasPinnedHeight(recipe.Landforms), BodyPin.None),
+            Result(BodyConstraint.Landforms, ((OceanShare < 1 && recipe.Relief > 0) || !HasPinnedHeight(recipe.Landforms)) && !LeavesOutPinned(recipe), BodyPin.None),
         ];
 
         static bool HasPinnedHeight(in Landforms landforms)
@@ -159,6 +160,12 @@ public sealed class BodyReport
             }
 
             return false;
+        }
+
+        static bool LeavesOutPinned(in BodyRecipe recipe)
+        {
+            var body = new BodyInput(recipe);
+            return LandformParameters.Of(body) is { } asked && new SteepVolcanoes(asked, HeightStage.ScaleOf(body), recipe.Seed).LeavesOutPinned(BodyGrid.Whole(BodyBakes.CoarseSize));
         }
 
         static BodyCheck Result(BodyConstraint kind, bool holds, BodyPin pin) =>

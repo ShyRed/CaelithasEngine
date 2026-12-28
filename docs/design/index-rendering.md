@@ -13,6 +13,7 @@ The Vulkan renderer: the device and the Frame, what is drawn, light and sky, and
 | [gpu-culling.md](gpu-culling.md) | Instance records and cull phases, the pass order per View, visibility bits, the Hi-Z pyramid and occlusion test, the Fade Band |
 | [sun-shadows.md](sun-shadows.md) | The sun's Shadow Cascades: fit and snap, Shadow Quality, casters per cascade, refresh, receivers' filter and bias |
 | [contact-shadows.md](contact-shadows.md) | The sun's screen-space contact shadows for grass and rocks: a jittered march over this Frame's depth that TAA averages, its reach, thickness and budget |
+| [local-lights.md](local-lights.md) | Torches, campfires and lamps: the light grid, one loop for every lit surface, units and falloff, what a game does, what is to come |
 | [sky-ambient.md](sky-ambient.md) | The sky's light on surfaces: L2 harmonics and a mip chain from the Sky-View Table, moonlight and the caster, the night floor, XeGTAO and the canopy map |
 | [materials.md](materials.md) | The material record and table, bindless textures, Photoreal's BRDF and its energy compensation, vertex kinds, pipeline buckets, cut-outs, parallax |
 | [foliage.md](foliage.md) | Wind from the Wind Word, foliage transmission, MSAA and alpha-to-coverage for cut-outs, the Impostor hand-over |

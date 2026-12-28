@@ -24,6 +24,11 @@ struct Photoreal : IShadingModel
     {
         return s.transmission * (foliageTransmission(s, light.toLight) * light.visibility) * light.color;
     }
+
+    static float3 local(SurfaceData s, LightSample light)
+    {
+        return photorealLocal(s, light.toLight, light.color * light.visibility) + transmitted(s, light);
+    }
 };
 
 export struct ShadingModel : IShadingModel = Photoreal;

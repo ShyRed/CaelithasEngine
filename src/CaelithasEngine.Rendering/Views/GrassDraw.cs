@@ -363,6 +363,20 @@ internal sealed unsafe class GrassDraw : IDisposable
         }
     }
 
+    // Whether a layer's cards sample the material.
+    public bool HasCards(Material material)
+    {
+        foreach (var layer in _layers)
+        {
+            if (layer.Cards == material)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     // Whether any Node draws: the Views pass then runs its foliage phase for the blades.
     public bool HasNodes => Enabled && _drawn.Count > 0;
 

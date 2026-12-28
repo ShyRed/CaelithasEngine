@@ -171,7 +171,7 @@ public sealed class CoarseSurfaceTests
             hash.Add(bounds.Min).Add(bounds.Max).Add(estimate.MeanHeight).Add(estimate.Albedo).Add(estimate.WaterFraction);
         }
 
-        Assert.Equal("7d8fb15cf6a23292fcc48ae269a62310", hash.ToString());
+        Assert.Equal("05c04f543078e4a51555f0693cc2efab", hash.ToString());
     }
 
     internal static CoarseSurface Make(in BodyRecipe recipe) => new(recipe, SharedBodies.Ground(recipe));

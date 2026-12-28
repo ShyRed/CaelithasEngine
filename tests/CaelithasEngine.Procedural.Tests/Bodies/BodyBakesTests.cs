@@ -163,10 +163,10 @@ public sealed class BodyBakesTests : IDisposable
         Landforms[] landforms =
         [
             new(),
-            new() { VolcanoChains = Landforms.MostAmount, OldRanges = Landforms.MostAmount, VolcanoHeight = 3, Pins = [new LandformPin("high", LandformKind.Volcano, 90, 0) { Height = 1e9, Width = 1e9 }] },
+            new() { VolcanoChains = Landforms.MostAmount, OldRanges = Landforms.MostAmount, SteepVolcanoes = Landforms.MostAmount, VolcanoHeight = 3, Pins = [new LandformPin("high", LandformKind.Volcano, 90, 0) { Height = 1e9, Width = 1e9 }] },
             new(),
             Landforms.Natural,
-            new() { Pins = [new LandformPin("row", LandformKind.VolcanoChain, -20, 200) { Length = 3e6, HeadingDegrees = 300 }, new LandformPin("old", LandformKind.Volcano, 45, 45) { Age = 200, Width = 1 }, new LandformPin("range", LandformKind.OldRange, 0, 0) { Height = 1e9, Length = 1e9 }] },
+            new() { Pins = [new LandformPin("row", LandformKind.VolcanoChain, -20, 200) { Length = 3e6, HeadingDegrees = 300 }, new LandformPin("old", LandformKind.Volcano, 45, 45) { Age = 200, Width = 1 }, new LandformPin("range", LandformKind.OldRange, 0, 0) { Height = 1e9, Length = 1e9 }, new LandformPin("steep", LandformKind.SteepVolcano, -60, 90) { Height = 1e9, Width = 1e9 }] },
         ];
         using var four = new Launch(null, BodyBakes.DefaultStages(), 4, shape, coarse);
 
@@ -390,8 +390,8 @@ public sealed class BodyBakesTests : IDisposable
     // What a game gets, on every machine: the shape from afar, and with the coarse map. One hash for the ground, one for its
     // water, one for its temperatures, one for its rain and one for its Surface Classes, so a change in one shows that the others stand.
     [Theory]
-    [InlineData(64, "a3ff40e41788e5e131e05786e745d210", "8206e448e25034f85fc49367fbe27b21", "3d94b223d3bd8095932af3a02e23929c", "57c2714d23ee6374899e1e0a14648d76", "1cea89a9f4ebad926feed754f93f5fbd")]
-    [InlineData(256, "a266435819b69831b04b776f0bfe84b8", "4418e6b050cb7b6257bbb75889370122", "6b4ad333a8f2c32d22d3b5fea3f9ac05", "a97415c05fbbb240c00789212709610c", "779309ac1023ba795cac5b4b102c2c29", Traits = ["Category", "Slow"])]
+    [InlineData(64, "9905f02d4947d6e5ca724623c91dbe2e", "68fed2ed070acd6fd5a45b4b5c9db8df", "439711bf0e0c47cf000f5c8f15e49884", "dbf943d4e79f48885786e33f63fb6fd1", "cc0937185ae28c78b19b7cf8d5f56899")]
+    [InlineData(256, "86fc7067bc5b0be6a55baaaa3c98f757", "b2145b436bf3265bfc3051235a34b80b", "26609f1eac392a128c24fbb247ddcff4", "208454adeaad87ce3ebc5465f01688cb", "d85d98915c7ec1278e1d502a40553ad7", Traits = ["Category", "Slow"])]
     public void Request_OnlyASeed_GivesThePinnedMaps(int size, string ground, string water, string climate, string rain, string classes)
     {
         using var pool = new GenerationPool(new GenerationPoolOptions { Threads = 4, TeamThreads = 4, Priority = ThreadPriority.Normal });
@@ -462,7 +462,7 @@ public sealed class BodyBakesTests : IDisposable
         {
             Radius = BodyRecipe.MaxRadius * 2, Relief = 4, OceanShare = 1.01, Pressure = 11, MeanTemperature = 400, Rainfall = double.PositiveInfinity,
             SmallestRiver = 1e6, Valleys = 2, Orbit = new BodyOrbit { Tilt = 9 }, Tectonics = new() { Plates = 65, Strength = 3.5 },
-            Landforms = new() { VolcanoChains = 11, OldRanges = 11, VolcanoHeight = 4, Pins = [new LandformPin("wide", LandformKind.Volcano, 91, 0) { Height = 1e9, Width = 1, Age = -1 }] },
+            Landforms = new() { VolcanoChains = 11, OldRanges = 11, SteepVolcanoes = 11, VolcanoHeight = 4, Pins = [new LandformPin("wide", LandformKind.Volcano, 91, 0) { Height = 1e9, Width = 1, Age = -1 }] },
         };
         var least = new BodyRecipe { Radius = 1, Relief = -1, OceanShare = -0.2, RainFactor = -1, Tectonics = new() { Plates = 0, Drift = -3 } };
         using var launch = new Launch(null, Plain());
@@ -474,7 +474,7 @@ public sealed class BodyBakesTests : IDisposable
                     SmallestRiver = 100_000, Valleys = 1, Orbit = new BodyOrbit { Tilt = Math.PI }, Tectonics = new() { Plates = 64, Strength = 3 },
                     Landforms = new()
                     {
-                        VolcanoChains = Landforms.MostAmount, OldRanges = Landforms.MostAmount, VolcanoHeight = 3,
+                        VolcanoChains = Landforms.MostAmount, OldRanges = Landforms.MostAmount, SteepVolcanoes = Landforms.MostAmount, VolcanoHeight = 3,
                         Pins = [new LandformPin("wide", LandformKind.Volcano, 90, 0) { Height = 30_000, Width = 120.0 / 6_371 * BodyRecipe.MaxRadius }],
                     },
                 }),

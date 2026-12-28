@@ -31,7 +31,6 @@ public sealed class OutputSplitTests
         "CaelithasEngine.Procedural.Bodies.RiverNetwork",
         "CaelithasEngine.Procedural.Bodies.RiverReach",
         "CaelithasEngine.Procedural.Bodies.RiverStretches",
-        "CaelithasEngine.Procedural.Bodies.SurfaceClass",
         "CaelithasEngine.Procedural.Bodies.SurfaceClasses",
         "CaelithasEngine.Procedural.Climate.BodyClimate",
         "CaelithasEngine.Procedural.Climate.BodyReport",
@@ -44,6 +43,7 @@ public sealed class OutputSplitTests
         "CaelithasEngine.Procedural.Creatures.WalkerStone",
         "CaelithasEngine.Procedural.Terrain.TerrainSurface",
         "CaelithasEngine.Universe.Galaxy.GalaxySector",
+        "CaelithasEngine.Universe.Surfaces.SurfaceClass",
         "CaelithasEngine.Universe.Systems.StarSystem",
     ];
 

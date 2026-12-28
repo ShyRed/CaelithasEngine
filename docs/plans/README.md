@@ -66,8 +66,9 @@ The plan, slices, session briefs and results of each milestone and phase, in bui
 - [worlds-results-node-splits.md](worlds-results-node-splits.md): what W2h, per-Node splits, built and measured, in Nodes, processor time and GPU time.
 - [worlds-results-orbit.md](worlds-results-orbit.md): what W1c, the home body from orbit, built and measured.
 - [worlds-results-arrival.md](worlds-results-arrival.md): why reaching a forest with an empty cache dropped Frames, and what the quick Impostor gained and cost.
-- [worlds-results-stamps.md](worlds-results-stamps.md): what W3b built and measured: volcano chains, old ranges and pins of both, their heights through erosion, what they cost, and the proof that other bodies keep every bit.
+- [worlds-results-stamps.md](worlds-results-stamps.md): what W3b built and measured: volcano chains, old ranges, steep volcanoes and pins of all, their heights through erosion, what they cost, and the proof that other bodies keep every bit.
 
 ## M4
 
 - [m4-bodies-in-motion.md](m4-bodies-in-motion.md): the plan for milestone M4, whose first half runs beside the Worlds phase: first structures, Creatures, a person and a horse, then wind, boat and glider; its decisions, slices B1 to B10, spikes, budgets and risks.
+- [local-lights.md](local-lights.md): the plan for torch and campfire, the first part of M7's local lights, built beside M4: slices L1 to L5, budget and risks.

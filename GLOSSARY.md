@@ -204,6 +204,10 @@ _Avoid_: builder, factory, spawner
 The full input of a Generator: its Seed plus parameters. The same Recipe always gives the same output, so a Recipe is also the content's cache key.
 _Avoid_: config, settings, preset (that is a Shading Preset)
 
+**Starting Recipe**:
+A complete, plain Recipe the engine ships for a game to start from and change, such as the watchtower and the cottage of the stone buildings. What a game may not want, such as ruin, is off in it.
+_Avoid_: preset, template
+
 **Pin**:
 A value a Recipe sets directly instead of letting physics derive it, such as a moon's apparent size or orbital period. A pinned value wins, and checks it breaks are reported, not refused ([ADR 0023](docs/adr/0023-physics-derives-defaults-overrides-win.md)).
 _Avoid_: override, cheat
@@ -456,6 +460,10 @@ _Avoid_: viewport (that is the ImGui and Vulkan term for the target rectangle)
 Where a View looks from: a Universe Position, an orientation, a field of view and a near plane. Several Views may share one.
 _Avoid_: eye (a VR View's camera is still a Camera), viewpoint
 
+**Local Light**:
+A light at a place, such as a torch, a campfire or a lamp, that fades with distance and ends at its reach. A game adds and moves it.
+_Avoid_: point light, dynamic light, light source (the sun is one too)
+
 **Shading Preset**:
 A named art style that decides how lit surfaces look, such as Photoreal or Anime. Materials stay the same when the preset changes. Each View has one; it brings a Shading Model, Post Effects and whether it draws Outlines.
 _Avoid_: style, look, shader set
@@ -660,6 +668,10 @@ _Avoid_: splat, terrain texture, layer (alone, in rendering code)
 **Far Field**:
 How a Terrain Material's ground looks past what is drawn on it: a meadow in large patches of kind and brightness from the Ground Cover map's edge on, and forest where the game's trees no longer draw. Worked out per pixel from the ground's point, height and slope and where the eye is, so Visual Output with no Asset behind it.
 _Avoid_: macro texture, colour map, distant terrain, canopy (that is the renderer's map of crowns)
+
+**Hex Tiling**:
+Reading a surface's textures through a lattice of hexagons, each from another place, so that no repeat shows. For surfaces without an order, such as rock and soil.
+_Avoid_: stochastic tiling, tile randomisation
 
 **Body-fixed Triplanar**:
 Ground texture coordinates taken along the body-fixed frame's three axes, from the eye's position reduced in double plus each point's eye-relative offset, so they depend only on the point and the eye: no seam at cube-face edges and no planet-scale float.

@@ -750,13 +750,31 @@ internal sealed class FineGround(MapShape shape, BodyGrid grid)
     /// <param name="broad">With <paramref name="fine"/> the octaves that fine cells hold.</param>
     /// <param name="fine">As <paramref name="broad"/>.</param>
     public static float At(MapShape shape, double3 direction, in Noise.Fbm broad, in Noise.Fbm fine) =>
-        (float)(shape.Map.Sample(direction) + (shape.Strength.Sample(direction) * (broad.Sample(direction) + fine.Sample(direction))));
+        (float)(Mean(shape, direction, out var strength) + (strength * (broad.Sample(direction) + fine.Sample(direction))));
 
     /// <summary>The ground without noise, in metres above the sea.</summary>
     /// <param name="cell">The fine cell's number on the body.</param>
-    public double MeanAt(int cell) => Math.Max(0, shape.Map.Sample(grid.Direction(cell)));
+    public double MeanAt(int cell) => Math.Max(0, Mean(shape, grid.Direction(cell), out _));
 
     /// <summary>The noise's strength, in metres.</summary>
     /// <param name="cell">The fine cell's number on the body.</param>
-    public double StrengthAt(int cell) => shape.Strength.Sample(grid.Direction(cell));
+    public double StrengthAt(int cell)
+    {
+        _ = Mean(shape, grid.Direction(cell), out var strength);
+        return strength;
+    }
+
+    // Without noise, and how strong that is. Steep volcanoes count with their mean over a fine cell: a crater or a gully is no cell's height.
+    private static double Mean(MapShape shape, double3 direction, out double strength)
+    {
+        var height = shape.Map.Sample(direction);
+        strength = shape.Strength.Sample(direction);
+        if (shape.Steep is { } steep)
+        {
+            height += steep.MeanAround(direction, shape.FineSide, out var kept);
+            strength *= kept;
+        }
+
+        return height;
+    }
 }

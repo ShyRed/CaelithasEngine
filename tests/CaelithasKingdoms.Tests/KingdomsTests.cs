@@ -95,6 +95,7 @@ public sealed class KingdomsTests
         var settings = CaelithasKingdoms.Game.QualityLevel.Of(graphics).Apply(new RenderingSettings());
         var low = graphics.Quality == CaelithasKingdoms.Game.GraphicsQuality.Low;
         Assert.Equal((low ? TerrainGrid.Half : TerrainGrid.Full, low, low ? 1f : 0f), (settings.TerrainGrid, settings.PlainImpostors, settings.FarDetailBias));
+        Assert.Equal(!low && graphics.Quality != CaelithasKingdoms.Game.GraphicsQuality.Lavapipe, settings.HexTiling);
         Assert.Equal(
             (taa, scale, sharpness, shadows, grass, occlusion, clouds),
             (settings.TemporalAa, settings.RenderScale, settings.Sharpness, settings.Shadows, settings.Scatter, settings.AmbientOcclusion, settings.Clouds));
@@ -215,9 +216,9 @@ public sealed class KingdomsTests
     [InlineData("47", false, "belt:360", null)]
     [InlineData("47", false, "belt:noon", "minutes after sunrise")]
     [InlineData("47:noise", false, "at:-12.5,40,270", null)]
-    [InlineData("giant-mountains:noise", false, "at:-12.5,40,270,1.7,0,60", null, 4)]
+    [InlineData("giant-mountains:noise", false, "at:-12.5,40,270,1.7,0,60", null, 8)]
     [InlineData("47:erosion", false, "orbit", "exact ground made anew")]
-    [InlineData("47", false, "edge", "coast, inland, belt, river")]
+    [InlineData("47", false, "edge", "coast, inland, belt, volcano, river")]
     [InlineData("47", false, "at:12,north", "latitude, longitude and azimuth")]
     [InlineData(null, false, "belt", "needs --body")]
     [InlineData("home", false, "coast", "a body's Seed")]

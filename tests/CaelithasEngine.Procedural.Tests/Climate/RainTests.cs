@@ -12,7 +12,7 @@ namespace CaelithasEngine.Procedural.Tests.Climate;
 /// A body's rain: Earth's belts on bodies like Earth, wet slopes and dry lees where the wind says so, no drop made or lost on
 /// the way, what a game asks for, and nothing of the cube.
 /// </summary>
-/// <remarks>Eight methods, as belts, their lean, slopes, coasts, cool seas, transport and Recipe are parts of their own and each breaks in its own way.</remarks>
+/// <remarks>Nine methods, as belts, their lean, slopes, the cube, coasts, cool seas, transport and Recipe are parts of their own and each breaks in its own way.</remarks>
 public sealed class RainTests
 {
     private const double Degree = Math.PI / 180;
@@ -100,6 +100,46 @@ public sealed class RainTests
             var (north, east) = Angles(place);
             return (north, (((east + 375) % 30) - 15) * Math.Cos(north * Degree));
         }
+    }
+
+    // Hills turned by 45 degrees about the poles get the same rain, turned as well, though each now lies on other cells, and where a face's
+    // edge ran there is the middle of one. Rain that hangs on how the cells lean differs by 10 to 20 percent, and steps at the edges.
+    [Fact]
+    public void Rain_OverHillsTurnedAgainstTheCells_TurnsWithThem()
+    {
+        var random = new Random(1);
+        var (hills, seas) = (Waves(40, 20), Waves(12, 6));
+        var half = Math.Sqrt(0.5);
+        var (straight, turned) = (Over(place => place), Over(Turned));
+        var (rain, other) = (new BodyField(straight, RainStage.Rain), new BodyField(turned, RainStage.Rain));
+        var (off, all) = (0.0, 0.0);
+        for (var cell = 0; cell < turned.Grid.Count; cell++)
+        {
+            var place = turned.Grid.Direction(cell);
+            if (Ground(Turned(place)) >= 0)
+            {
+                var falls = rain.Sample(Turned(place));
+                (off, all) = (off + Math.Abs(other.Sample(place) - falls), all + falls);
+            }
+        }
+
+        Assert.True(off < 0.04 * all, $"The rain on land differs by {off / all:P1} between hills and the same ones turned.");
+
+        // A small body, over whose cells the ground under the air is evened out.
+        BodyMap Over(Func<double3, double3> turn) => RainOver(64, new BodyRecipe { Radius = 6_371_000 / 4 }, place => Ground(turn(place)));
+
+        double3 Turned(double3 place) => new(half * (place.X - place.Y), half * (place.X + place.Y), place.Z);
+
+        double Ground(double3 place) => Height(seas, place) < -1 ? -4_000 : Math.Max(1, 1_500 + (335 * Height(hills, place)));
+
+        (double3 Along, double From)[] Waves(int many, double fast) => [.. Enumerable.Range(0, many).Select(_ =>
+        {
+            var (z, turn) = ((2 * random.NextDouble()) - 1, 2 * Math.PI * random.NextDouble());
+            var across = Math.Sqrt(1 - (z * z));
+            return (new double3(across * Math.Cos(turn), across * Math.Sin(turn), z) * fast, 2 * Math.PI * random.NextDouble());
+        })];
+
+        static double Height((double3 Along, double From)[] waves, double3 place) => waves.Sum(wave => Math.Sin(double3.Dot(wave.Along, place) + wave.From));
     }
 
     // At 30 degrees the belts stand still: what makes one coast of a continent wet and the other a desert is the air round the
