@@ -61,6 +61,9 @@ public sealed record KingdomsGraphics
 
     /// <summary>How much the upscale is sharpened, from 0 to 1, in place of the Quality's; null keeps the Quality's.</summary>
     public float? Sharpness { get; init; }
+
+    /// <summary>The finest Detail Level of buildings, 0 to 3, in place of the Quality's; null keeps the Quality's. Captures compare levels with it.</summary>
+    public int? BuildingLevel { get; init; }
 }
 
 /// <summary>
@@ -85,6 +88,7 @@ public sealed record KingdomsGraphics
 /// <param name="Mantle">Whether tall shrubs and young beeches close the forest's edge: not at Low, whose GPU has no time left for them, nor on lavapipe.</param>
 /// <param name="Mist">How finely the mist with light shafts draws: at Ultra alone.</param>
 /// <param name="HexTiling">Whether bare ground is read through hexagons, so that its textures' repeat doesn't show: not at Low, where patches of colour take its place, nor on lavapipe.</param>
+/// <param name="BuildingLevel">The finest Detail Level of buildings on the GPU: 1 at Low and on lavapipe, which saves about half their memory; 0 leaves none out.</param>
 /// <param name="LocalShadows">How many torches and fires cast shadows: at Low one that stands, at Ultra four.</param>
 public readonly record struct QualityLevel(
     ShadowQuality Shadows,
@@ -105,6 +109,7 @@ public readonly record struct QualityLevel(
     bool Mantle = true,
     MistQuality Mist = MistQuality.Off,
     bool HexTiling = true,
+    int BuildingLevel = 0,
     LocalShadowQuality LocalShadows = LocalShadowQuality.High)
 {
     /// <summary>The settings of <paramref name="quality"/>.</summary>
@@ -116,8 +121,8 @@ public readonly record struct QualityLevel(
     /// </remarks>
     public static QualityLevel Of(GraphicsQuality quality) => quality switch
     {
-        GraphicsQuality.Lavapipe => new(ShadowQuality.Minimal, ScatterQuality.Low, OcclusionQuality.Low, false, 1f, null, Msaa.Off, 0, 1f, 0.35, 400, CloudQuality.Off, Mantle: false, HexTiling: false),
-        GraphicsQuality.Low => new(ShadowQuality.Low, ScatterQuality.Low, OcclusionQuality.Off, true, 0.5f, null, Msaa.Off, 8, 1f, 0.6, 1_000, CloudQuality.Flat, TerrainGrid.Half, PlainImpostors: true, FarDetailBias: 1, Mantle: false, HexTiling: false, LocalShadows: LocalShadowQuality.Low),
+        GraphicsQuality.Lavapipe => new(ShadowQuality.Minimal, ScatterQuality.Low, OcclusionQuality.Low, false, 1f, null, Msaa.Off, 0, 1f, 0.35, 400, CloudQuality.Off, Mantle: false, HexTiling: false, BuildingLevel: 1),
+        GraphicsQuality.Low => new(ShadowQuality.Low, ScatterQuality.Low, OcclusionQuality.Off, true, 0.5f, null, Msaa.Off, 8, 1f, 0.6, 1_000, CloudQuality.Flat, TerrainGrid.Half, PlainImpostors: true, FarDetailBias: 1, Mantle: false, HexTiling: false, BuildingLevel: 1, LocalShadows: LocalShadowQuality.Low),
         GraphicsQuality.Medium => new(ShadowQuality.Medium, ScatterQuality.Medium, OcclusionQuality.Medium, true, 0.67f, null, Msaa.Off, 16, 0.5f, 0.8, 1_500, CloudQuality.Flat, LocalShadows: LocalShadowQuality.Medium),
         GraphicsQuality.Ultra => new(ShadowQuality.High, ScatterQuality.Ultra, OcclusionQuality.High, true, 1f, null, Msaa.X4, 32, -0.5f, 1, 3_000, Mist: MistQuality.High, LocalShadows: LocalShadowQuality.Ultra),
         _ => new(ShadowQuality.High, ScatterQuality.High, OcclusionQuality.High, true, 0.67f, null, Msaa.Off, 32, 0f, 1, 2_000),
@@ -133,6 +138,7 @@ public readonly record struct QualityLevel(
         level = graphics.Density is { } density ? level with { Density = Math.Clamp(density, 0.01, 1) } : level;
         level = graphics.RenderScale is { } scale ? level with { RenderScale = Math.Clamp(scale, 0.5f, 1f) } : level;
         level = graphics.Sharpness is { } sharpness ? level with { Sharpness = Math.Clamp(sharpness, 0f, 1f) } : level;
+        level = graphics.BuildingLevel is { } finest ? level with { BuildingLevel = Math.Clamp(finest, 0, 3) } : level;
         return graphics.TemporalAa is { } taa ? level with { TemporalAa = taa } : level;
     }
 
