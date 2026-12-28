@@ -1,6 +1,6 @@
 # Planet Bake and Landforms
 
-Status: designed; built are the [Body Map](#body-map) (W2a), [how stages run](#how-the-stages-run) (W2b), [plates](planet-plates.md) (W3a), [temperature and seasons](climate-and-weather.md#temperature-and-seasons) (W4a), [rain](climate-and-weather.md#wind-and-rain) (W4b), [routing with lakes](planet-drainage.md) (W5a) and [volcano chains and old ranges](body-landforms.md#volcanoes) (W3b). The Worlds phase builds the rest ([roadmap.md](roadmap.md)) · Package: `CaelithasEngine.Procedural` (headless, so a Dedicated Server runs it)
+Status: designed; built are the [Body Map](#body-map) (W2a), [how stages run](#how-the-stages-run) (W2b), [plates](planet-plates.md) (W3a), [temperature and seasons](climate-and-weather.md#temperature-and-seasons) (W4a), [rain](climate-and-weather.md#wind-and-rain) (W4b), [routing with lakes](planet-drainage.md) (W5a), [volcano chains and old ranges](body-landforms.md#volcanoes) (W3b) and [Surface Classes](body-surface-classes.md) (W7a). The Worlds phase builds the rest ([roadmap.md](roadmap.md)) · Package: `CaelithasEngine.Procedural` (headless, so a Dedicated Server runs it)
 
 **A body is generated from its Recipe while the game runs.** That is the main path, and any Seed must work on it. Cooking one before the game ships is an optional shortcut, and nothing may depend on it. Waits, tiers, many bodies and body types: [planet-runtime.md](planet-runtime.md).
 
@@ -60,7 +60,7 @@ Each pass reads a layer's own hashed seed (`hash(seed, layer name)`), so changin
 | Goal and hardness | As height | Where the ground would stand without rivers, and how well rock withstands them ([planet-drainage.md](planet-drainage.md#erosion)) |
 | Plates and uplift | 6 × 256² | The plate of each cell, and what belts raised ([planet-plates.md](planet-plates.md#stages-and-layers)) |
 | Climate | 6 × 256² | Yearly mean of temperature and its yearly wave, rain and runoff (built), then storm statistics ([climate-and-weather.md](climate-and-weather.md)) |
-| Biome | As height | Biome and Surface Class id |
+| `class` | 6 × 256², a byte a cell; none with an empty table | The row of the Surface Class table (built) |
 
 Sizes per tier are in [planet-runtime.md](planet-runtime.md#many-bodies). Each stage and region is an entry in the Asset Cache ([research](../research/asset-cache.md)). Exact ground is **not ready** until its region is done. Until then, ground is drawn from the coarse map or the shape tier; it is [for looking only](coarse-ground.md), never collided with or saved. Each tier answers `Estimate` for itself.
 
@@ -93,7 +93,7 @@ Routing and lake records are built (W5a), the rest is designed: [planet-drainage
 
 ## Biomes and Surface Classes
 
-One **Surface Class** table, keyed by Climate's annual temperature and precipitation, by altitude and by the Liquid Kind, picks what covers the ground: a **Biome** (forest, grassland, tundra and so on) where there is life, otherwise regolith, ice, lava plain or dune sea. Each row sets the `MaterialId`, physics friction, footstep sound and the Scatter rules. The row shape is general; **v1 ships only the Earthlike rows**, with Biomes from a Whittaker-style table. Tables are C# values in the Recipe, so a Recipe can swap them.
+One **Surface Class** table picks what covers the ground, from Climate, height, liquid and the age of lava: a **Biome** (forest, grassland, tundra and so on) where there is life, otherwise regolith, ice or lava. The first row that fits wins, on the coarse map and later at any point of exact ground. It is C# values in the Recipe, so a game can change or leave out all of it. Built, the rows and what they mean for a saved Recipe: [body-surface-classes.md](body-surface-classes.md).
 
 ## Bake timing and tiers
 
