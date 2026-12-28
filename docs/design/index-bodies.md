@@ -1,0 +1,18 @@
+# Generated bodies: design docs
+
+How the ground, water and climate of a planet or moon are made from a Recipe, and how a game asks for one. Start with [planet-runtime.md](planet-runtime.md) for the principle, then [planet-bake.md](planet-bake.md) for the order of stages. Part of the [docs index](../README.md); a new doc of this area gets its row here.
+
+| Doc | Covers |
+| --- | --- |
+| [planet-bake.md](planet-bake.md) | The Bake of each Orbital Body: how Stamps work, the Body Map, order of stages, River Network, Biomes and Surface Classes, timing and tiers |
+| [exact-ground.md](exact-ground.md) | The ground a generated body is stood on: how a Bake Region is solved and mixed, failures, what is drawn meanwhile, order on the pool, memory |
+| [coarse-ground.md](coarse-ground.md) | The ground of a generated body before its fine ground: map plus noise by steepness, for looking only, limits |
+| [planet-plates.md](planet-plates.md) | Plates: continents, ocean basins and belts from one break-up in closed form, its two stages and layers, the sea level, limits |
+| [planet-drainage.md](planet-drainage.md) | Where water goes on a body: outlets, the flood over basins, lakes, the factors against the grid's eight directions, the erosion of the whole body and of a region |
+| [river-network.md](river-network.md) | Rivers as curves: water, width, depth, level and bends, the smallest river; `RiverField` (designed) |
+| [planet-runtime.md](planet-runtime.md) | Generating any body while the game runs: the principle, what a player waits for, tiers, many bodies, body types, the Seed corpus |
+| [body-recipes.md](body-recipes.md) | Bodies made to order: `BodyRecipe` parameters, starting points, checks, adding, replacing and removing bodies during play, how they are drawn, `BodyScreen` |
+| [body-screen.md](body-screen.md) | `BodyScreen`: picking a planet, changing it by rows, having it made and going there |
+| [body-surface-classes.md](body-surface-classes.md) | Surface Classes of a body: one table in the Recipe, the first row that fits; the default rows, a developer's own, keys and saved Recipes |
+| [body-landforms.md](body-landforms.md) | Landforms as optional building blocks: rules, kinds and their order; no Stamp built |
+| [climate-and-weather.md](climate-and-weather.md) | Climate from star flux, tilt and spin; Weather Systems and Weather Kinds as pure functions of Universe Time; wind; the Gameplay weather fields, wetness and snow; Weather Overrides, lightning and forecasts; not built |
