@@ -10,7 +10,7 @@ namespace CaelithasEngine.Rendering.Tests.Terrain;
 internal sealed class RiverSurface(double radius, double3 left, double width) : ISurface
 {
     private const double Banks = 3;
-    private const double Reach = 400;
+    private const double Reach = 800;
 
     public double Radius => radius;
 
@@ -18,7 +18,8 @@ internal sealed class RiverSurface(double radius, double3 left, double width) : 
 
     public HeightRange Bounds(NodeId node) => new(-1, Banks);
 
-    public double LevelError(int level) => 1;
+    // So a view takes the finest Nodes it may.
+    public double LevelError(int level) => 8_000 >> level;
 
     public SurfaceEstimate Estimate(NodeId node) => default;
 
