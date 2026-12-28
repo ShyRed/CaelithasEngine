@@ -138,6 +138,21 @@ public sealed class OutputColorTests
         Assert.InRange(Kept(fire, warm: 3f), 0.8f, 0.95f);
         Assert.Equal(Kept(moon), Kept(moon, warm: 3f), 1e-4f);
 
+        // What is too dim for the eye's cones, such as a night's reddened horizon, keeps no more than the published fit
+        // gives it, whatever a game sets, though the eye beside it is as awake as by a torch; from there on ever more.
+        Assert.Equal(Dim(0.0004f, 1f), Dim(0.0004f, 3f), 1e-4f);
+        Assert.True(Dim(0.001f, 3f) > Dim(0.001f, 1f) + 0.03f, "between the two it grows");
+        Assert.True(Dim(0.003f, 3f) > Dim(0.001f, 3f) + 0.03f, "and is there in full at 0.003");
+        Assert.Equal(Dim(0.004f, 3f), Dim(0.003f, 3f), 0.01f);
+
+        float Dim(float level, float warm)
+        {
+            const float Scale = 0.18f / 0.0135f;
+            var colour = fire * (level * Scale / Luminance(fire));
+            var grey = OutputColor.NightTint * (Luminance(colour) / Luminance(OutputColor.NightTint));
+            return (OutputColor.NightVision(colour, Scale, 1f, 0f, warm) - grey).Length() / (colour - grey).Length();
+        }
+
         static float Kept(float3 colour, float level = 0.05f, float veil = 0f, float warm = 1f)
         {
             var paper = colour * (0.18f / Luminance(colour));

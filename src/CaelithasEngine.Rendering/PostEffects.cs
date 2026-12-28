@@ -73,7 +73,8 @@ public sealed record PostEffects
     /// <summary>How well warm light, such as a torch's, keeps its colour in the dark: 3 by default, which keeps a torch's ground orange; 1 is what the published fit of the eye's rods gives, where it turns a pale pink; 0 lets every colour fade alike.</summary>
     /// <remarks>
     /// The power on <c>OutputColor.RodResponse</c>. 3 is a matter of taste, chosen from pictures; 1 is measured (Larson,
-    /// Rushmeier and Piatko 1997). Light no warmer than the moon's fades alike whatever it is.
+    /// Rushmeier and Piatko 1997). Light no warmer than the moon's fades alike whatever it is,
+    /// and light under some 0.001 cd/m², such as a night's horizon, keeps no more than at 1: too dim for the eye's cones.
     /// </remarks>
     public float WarmLightAtNight { get; init; } = 3f;
 

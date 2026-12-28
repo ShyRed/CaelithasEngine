@@ -269,12 +269,19 @@ public static class OutputColor
         }
 
         var cones = MesopicWeight(adapted);
-        var answer = (1f - cones) * MathF.Pow(response, warmLight);
+        var own = luminance / MathF.Max(exposureScale, 1e-30f);
+        var seen = Math.Clamp(MathF.Log2(MathF.Max(own, 1e-30f) / ConesFrom) / MathF.Log2(ConesFull / ConesFrom), 0f, 1f);
+        var answer = (1f - cones) * MathF.Pow(response, float.Lerp(MathF.Min(warmLight, 1f), warmLight, seen));
         var rods = strength * (answer / MathF.Max(answer + cones, 1e-6f));
         var tint = NightTint;
         var night = tint * (luminance / Luminance(tint));
         return scene + ((night - scene) * rods);
     }
+
+    // The luminance, in cd/m², from which warm light keeps more colour than the published fit gives it, and from which it
+    // does in full: the eye's cones see next to nothing under some 0.001.
+    private const float ConesFrom = 0.0005f;
+    private const float ConesFull = 0.003f;
 
     /// <summary>The colour scotopic vision fades towards, linear Rec. 709: chromaticity (0.3, 0.3), Durand and Dorsey 2000's scotopic white, at luminance 1.</summary>
     public static float3 NightTint => new(1.039f, 0.962f, 1.261f);

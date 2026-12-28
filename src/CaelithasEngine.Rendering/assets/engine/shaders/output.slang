@@ -163,6 +163,11 @@ float rodResponse(float3 c)
     return saturate(((1.33 * (1.0 + (yz / max(x, 1e-12)))) - 1.68) / 1.85);
 }
 
+// The eye's cones see next to nothing under some 0.001 cd/m²: from ConesFrom on, in cd/m², warm light keeps more colour than
+// the published fit gives it, fully from ConesFull on. Without it the night's horizon glowed red like an endless sunset.
+static const float ConesFrom = 0.0005;
+static const float ConesFull = 0.003;
+
 float3 applyNightVision(float3 c)
 {
     float luminance = max(dot(c, Luma), 0.0);
@@ -178,7 +183,8 @@ float3 applyNightVision(float3 c)
     }
 
     float cones = mesopicWeight(adapted);
-    float answer = (1.0 - cones) * pow(response, night.x);
+    float seen = saturate(log2(max(luminance / max(exposureScale, 1e-30), 1e-30) / ConesFrom) / log2(ConesFull / ConesFrom));
+    float answer = (1.0 - cones) * pow(response, lerp(min(night.x, 1.0), night.x, seen));
     float rods = nightVision * (answer / max(answer + cones, 1e-6));
     float3 night = NightTint * (luminance / dot(NightTint, Luma));
     return c + (night - c) * rods;
