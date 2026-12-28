@@ -136,24 +136,110 @@ public sealed class ImpostorTests : IDisposable
         Assert.Equal((0, 2), (cached.Bakes, cached.Quick));
     }
 
-    // A tree disposed of during its quick bake gives the strip back: the next one still gets its quick Impostor.
+    // As a game does that makes its trees anew at every Play: a tree disposed of at each step of its Impostor, and its
+    // materials given back. Nothing of it stays: no row, slot, texture or byte. After every other one the next tree comes in the
+    // same Frame, takes over its mesh row and still gets its own Impostor, as a bake cut short gives the strip back.
+    // A texture they share with a tile that stays isn't touched, goes with the last material that names it, and comes back for a new one.
     [Fact]
-    public void A_mesh_disposed_during_its_quick_bake_lets_the_next_one_bake()
+    public void Trees_disposed_of_at_any_moment_of_their_bake_leave_nothing_behind()
     {
         using var folder = new TemporaryFolder();
         using var host = Start(folder, "cache");
         var renderer = host.Game.Rendering;
-        var (gone, placed) = Place(renderer, coarse: true);
-        RunUntil(host, () => gone.Impostor!.Quick == QuickState.Baking, "the first quick bake");
-        foreach (var instance in placed)
+        var shared = renderer.CreateTexture(FixtureContent.Map("bark-albedo"));
+        Material material = new() { BaseColorTexture = shared };
+        var (tile, placed) = Tile(renderer, material);
+        RunUntil(host, () => shared.ResidentLevel == 0, "the shared texture");
+        var before = Held(renderer);
+        (string What, bool Coarse, bool Swaps, Func<Mesh, bool> Until)[] moments =
+        [
+            ("drawn once", true, false, _ => true),
+            ("in its quick bake", true, false, mesh => mesh.Impostor!.Quick == QuickState.Baking),
+            ("with its quick one on its way", true, false, mesh => mesh.Impostor!.Quick == QuickState.Uploading),
+            ("with its quick Impostor", true, false, mesh => mesh.Impostor!.Word != 0),
+            ("while the cache is asked", false, false, mesh => mesh.Impostor!.State == ImpostorState.Probing),
+            ("in its full bake", false, false, mesh => mesh.Impostor!.State == ImpostorState.Baking),
+            ("while its full bake is finished", false, false, mesh => mesh.Impostor!.State == ImpostorState.Finishing),
+            ("with the full one on its way", false, false, mesh => mesh.Impostor!.State == ImpostorState.Uploading),
+            ("with the full one after a quick one", true, true, mesh => mesh.Impostor!.State == ImpostorState.Ready),
+        ];
+        var row = -1;
+        for (var round = 0; round < moments.Length; round++)
         {
-            renderer.RemoveMesh(instance);
+            var (what, coarse, swaps, until) = moments[round];
+            Material bark = new() { BaseColor = FixtureContent.Bark, EmissiveTexture = shared };
+            Material[] materials = [bark, Materials(renderer, coarse)[1]];
+            var (tree, trees) = Place(renderer, materials);
+            Assert.True(row < 0 || tree.Row == row, "The next tree didn't take over the mesh row.");
+            row = tree.Row;
+            if (swaps)
+            {
+                RunUntil(host, () => tree.Impostor!.Word != 0, "the quick Impostor");
+                materials = [.. materials, Materials(renderer, coarse: false)[1]];
+                tree.SetMaterials([bark, materials[2]]);
+            }
+
+            RunUntil(host, () => until(tree), what);
+            Assert.Contains($"{tree}", Assert.Throws<InvalidOperationException>(() => renderer.RemoveMaterial(bark)).Message, StringComparison.Ordinal);
+
+            // Rows and slots are given out again, not only counted down.
+            var table = renderer.ViewPass!.Materials;
+            Assert.InRange(table.RowOf(bark) - table.RowOf(material), 1, 20);
+            Assert.InRange(materials[1].BaseColorTexture.Current!.BindlessSlot, 1, 20);
+
+            foreach (var instance in trees)
+            {
+                renderer.RemoveMesh(instance);
+            }
+
+            tree.Dispose();
+            renderer.RemoveView(renderer.Views[^1]);
+            Assert.All(materials, gone => Assert.True(renderer.RemoveMaterial(gone)));
+            if (round % 2 == 0)
+            {
+                RunUntil(host, () => Held(renderer) == before, $"nothing left of the trees up to the one disposed of {what}: {before} before");
+            }
         }
 
-        gone.Dispose();
-        var next = Forest(renderer, coarse: true);
-        RunUntil(host, () => next.Impostor!.Word != 0, "the next tree's quick Impostor");
+        Assert.Equal(0, shared.ResidentLevel);
+
+        // The next material names it before it left, though without a height scale it doesn't sample it: it stays.
+        Material level = new() { HeightTexture = shared, HeightScale = 0 };
+        Clear(material);
+        (tile, placed) = Tile(renderer, level);
+        for (var frame = 0; frame < 6; frame++)
+        {
+            host.Client.RunFrame();
+            Assert.True(shared.IsResident, "The shared texture left although a material names it.");
+        }
+
+        Clear(level);
+        RunUntil(host, () => !shared.IsResident, "the shared texture leaving with its last material");
+        Tile(renderer, material);
+        RunUntil(host, () => shared.ResidentLevel == 0, "the shared texture coming back");
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+
+        void Clear(Material gone)
+        {
+            renderer.RemoveMesh(placed);
+            tile.Dispose();
+            Assert.True(renderer.RemoveMaterial(gone));
+        }
+    }
+
+    // What the renderer holds of materials.
+    private static (int Rows, int Slots, int Textures, long Bytes) Held(Renderer renderer) =>
+        (renderer.ViewPass!.Materials.RowCount, renderer.ViewPass.Materials.TextureCount, renderer.Streaming.Stats.Textures, renderer.Streaming.Stats.TextureBytes);
+
+    // A triangle in front of a camera of its own.
+    private static (Mesh Mesh, MeshInstance Placed) Tile(Renderer renderer, Material material)
+    {
+        var frame = new ReferenceFrames().Root;
+        var up = new float3(0, 0, 1);
+        var mesh = renderer.CreateMesh(
+            [new MeshVertex(new float3(-1, -1, 0), up), new MeshVertex(new float3(1, -1, 0), up), new MeshVertex(new float3(0, 1, 0), up)], [0, 1, 2], [], material);
+        renderer.AddView(new Camera { Position = new UniversePosition(frame, new double3(0, 0, 5)) });
+        return (mesh, renderer.AddMesh(mesh, new UniversePosition(frame, default)));
     }
 
     // The share of pixels with a channel more than 32/255 apart.
@@ -263,14 +349,14 @@ public sealed class ImpostorTests : IDisposable
 
     // The fixture broadleaf tree, four times in a row and each turned a further 50 degrees, a little past the distance
     // where its Impostor takes over, seen from slightly above.
-    private static Mesh Forest(Renderer renderer, bool coarse = false) => Place(renderer, coarse).Mesh;
+    private static Mesh Forest(Renderer renderer, bool coarse = false) => Place(renderer, Materials(renderer, coarse)).Mesh;
 
-    private static (Mesh Mesh, List<MeshInstance> Placed) Place(Renderer renderer, bool coarse)
+    private static (Mesh Mesh, List<MeshInstance> Placed) Place(Renderer renderer, Material[] materials)
     {
         var frame = new ReferenceFrames().Root;
         renderer.Light = new DirectionalLight(frame, new double3(-0.5, 0.8, 0.6), new float3(1.4f, 1.35f, 1.3f), 0.2f);
         var bundle = FixtureContent.Tree();
-        var mesh = renderer.CreateMesh(bundle, Materials(renderer, coarse), VertexKind.Foliage);
+        var mesh = renderer.CreateMesh(bundle, materials, VertexKind.Foliage);
 
         var sphere = bundle.Sphere;
         var distance = DistanceOf(bundle);

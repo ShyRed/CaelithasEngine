@@ -220,7 +220,7 @@ public sealed class BodyRegionsTests : IDisposable
     // A stage that fails for one region, or moves heights farther than it said, leaves the plain ground there, the same on
     // every machine, and nobody waits. When even
     // the plain ground can't be made, the places that need it say so, and the others don't suffer. A map whose rivers can't be laid
-    // out gives plain ground everywhere.
+    // out gives plain ground everywhere, without Surface Classes, as those read its lakes too.
     [Fact]
     public void Ground_WhoseSolveFails_IsPlainGround_OrSaysThatItCantBeMade()
     {
@@ -240,8 +240,17 @@ public sealed class BodyRegionsTests : IDisposable
             launch.UntilExact(ground, node);
             Assert.True(ground.TryGround(node, out var surface));
             surface.Build(node, chunks[k]);
+            Assert.Equal(k == 4, surface.SampleClass(CubeSphere.Direction(node.Face, (node.X + 0.5) / (1 << node.Level), (node.Y + 0.5) / (1 << node.Level))) is null);
         }
 
+        // The same for each layer that only classes and rivers read, as none of them holds numbers of this kind. How young the
+        // ground is shapes its height too, so there is no ground without that one.
+        Assert.NotNull(new CoarseSurface(Plain, map).SampleClass(new(0, 0, 1)));
+        Assert.All([ClimateStage.Temperature, ClimateStage.Cosine, ClimateStage.Sine, RainStage.Rain, DrainageStage.Lake], name =>
+        {
+            var odd = new BodyMap(map.Grid, [.. map.Layers.Where(layer => layer.Name != name), new BodyLayer<long>(name, new long[map.Grid.Count])]);
+            Assert.Null(new CoarseSurface(Plain, odd).SampleClass(new(0, 0, 1)));
+        });
         Assert.All(chunks, chunk => Assert.Equal(chunks[0].Heights.ToArray(), chunk.Heights.ToArray()));
 
         var stuck = hopeless.Regions.Of(Earth, map, 1);

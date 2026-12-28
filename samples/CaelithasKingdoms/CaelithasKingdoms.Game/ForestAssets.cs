@@ -83,6 +83,9 @@ internal sealed class ForestAssets : IDisposable
     private readonly Slot _cards;
     private readonly Dictionary<UInt128, Variant> _meshKeys = [];
     private readonly List<Mesh> _made = [];
+
+    // Every material of the forest's own, coarse rungs that were replaced too.
+    private readonly List<Material> _madeMaterials = [];
     private readonly float[] _wanted;
     private readonly double _nearReach;
     private readonly int _fineRuns;
@@ -335,6 +338,14 @@ internal sealed class ForestAssets : IDisposable
         }
 
         _made.Clear();
+
+        // After the meshes, which hold them: a forest makes its own at every Play.
+        foreach (var material in _madeMaterials)
+        {
+            _renderer.RemoveMaterial(material);
+        }
+
+        _madeMaterials.Clear();
     }
 
     // A closed stand's floor light by species, broadleaf, conifer and birch, as a share of the open sky.
@@ -573,11 +584,11 @@ internal sealed class ForestAssets : IDisposable
 
                 if (fine)
                 {
-                    slot.Pending = slot.Make(_renderer, maps, coarse: false, slot.PendingTextures);
+                    slot.Pending = Made(slot.Make(_renderer, maps, coarse: false, slot.PendingTextures));
                 }
                 else if (slot.Current is null)
                 {
-                    slot.Current = slot.Make(_renderer, maps, coarse: true, slot.Textures);
+                    slot.Current = Made(slot.Make(_renderer, maps, coarse: true, slot.Textures));
                 }
             }
         }
@@ -660,6 +671,12 @@ internal sealed class ForestAssets : IDisposable
     {
         _made.Add(mesh);
         return mesh;
+    }
+
+    private Material Made(Material material)
+    {
+        _madeMaterials.Add(material);
+        return material;
     }
 
     // A rock vertex's colour from its masks: stone, mossy where it faces up, darker in cavities and on alternate strata.
