@@ -85,7 +85,7 @@ The maintainer: "I want all features available as building blocks / recipies for
 | Its height and slope come from one formula, written once for the height alone and for both | The same bits either way, and a Surface Chunk on one costs under twice an ordinary one |
 | A Node near one says a larger error (`ISurface.NodeError`) | A gully is narrower than any level's error knows of. A new Node asks up to 19 times, so it looks only at those near it (`NodeLists`), not at all of the body |
 | On a coarse grid a gully is rounder and shallower, never narrower than the grid can hold; the crater's rim too, and small craters fill up (`SteepShape`, `FineGrid` to `RoundestEdge`) | Else narrow gullies show as teeth. A coarse grid now misses its own ground by a fifth of what it missed the exact one by. Grids of 15 m and less show the ground as it is |
-| Nodes near one split as deep as before | Fewer splits would save up to a quarter of the Nodes, but bring the teeth back and wash the gullies out from afar [drawn in a lab] |
+| Nodes near one split as deep as before the gullies were rounded | Tried: with half and a quarter of the Node error High selects 726, 636, 534 Nodes from the air, 927, 846, 756 from 12 km and 1,275, 1,191, 1,089 from 5 km. The teeth come back and the gullies wash out from afar |
 | The menu's random planets and "Everything as it comes" ask for none yet | Until the teeth above are gone; the maintainer decides then |
 | Their steepness has an end: `VolcanoHeight` and the body's relief raise them by 1.35 at most | Rubble slides at some 35° |
 

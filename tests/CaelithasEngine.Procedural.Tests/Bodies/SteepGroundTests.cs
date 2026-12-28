@@ -1,5 +1,6 @@
 using Brutal.Numerics;
 using CaelithasEngine.Procedural.Bodies;
+using CaelithasEngine.Procedural.Scatter;
 using CaelithasEngine.Procedural.Terrain;
 using CaelithasEngine.Universe.Surfaces;
 
@@ -13,7 +14,7 @@ public sealed class SteepGroundTests
     // as it can hold them, and up close the ground is what is drawn.
     [Theory]
     [InlineData(6_371_000, false)]
-    [InlineData(1_000_000, false)]
+    [InlineData(660_000, false)] // things stand on as coarse a grid there, for its size, as anywhere
     [InlineData(6_371_000, true)]
     [InlineData(1_000_000, true, Traits = ["Category", "Slow"])]
     public void SteepVolcano_OnTheGround_IsAsHighAsAsked_WithACrater_WithinWhatIsSaid(double radius, bool hasRivers)
@@ -49,7 +50,7 @@ public sealed class SteepGroundTests
                 var (i, j) = (random.Next(SurfaceChunk.Quads), random.Next(SurfaceChunk.Quads));
                 var drawn = (chunk.Points[SurfaceChunk.IndexOf(i, j)] + chunk.Points[SurfaceChunk.IndexOf(i + 1, j + 1)]) * 0.5;
                 var direction = CubeSphere.LatticeDirection(node, (2 * i) + 1, (2 * j) + 1, 2 * SurfaceChunk.Quads);
-                if (node.Level > 14)
+                if (node.Level >= Math.Min(15, SurfaceScatter.LevelFor(radius) + chunk.GridStep - 1))
                 {
                     Assert.Equal((float)ground.Sample(CubeSphere.LatticeDirection(node, i, j, SurfaceChunk.Quads)).Height, chunk.Heights[SurfaceChunk.IndexOf(i, j)]);
                 }

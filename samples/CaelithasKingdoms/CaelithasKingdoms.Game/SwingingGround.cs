@@ -111,6 +111,7 @@ internal sealed class SwingingGround(ISurface home, double3 middle)
         public void Build(NodeId node, SurfaceChunk chunk, Span<float> higher, Span<uint> normalsBefore)
         {
             var was = _was ??= new SurfaceChunk();
+            was.GridStep = chunk.GridStep;
             before.Build(node, was);
             after.Build(node, chunk);
             was.Normals.CopyTo(normalsBefore);

@@ -2,6 +2,8 @@ using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Procedural.Noise;
+using CaelithasEngine.Procedural.Scatter;
+using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasEngine.Procedural.Bodies;
 
@@ -51,6 +53,7 @@ internal sealed class SteepShape
             East = SphereWays.Unit(east);
             North = double3.Cross(Place, East);
             Tall = Math.Min(1, radius / Metres);
+            Fine = Math.Max(FineGrid / Metres, SurfaceScatter.MaxNodeSide / SurfaceChunk.Quads / radius);
             Round = (0.022 + (0.02 * Turn)) * Reach;
             Top = Height * Profile(new Height(Round / Reach), Power).Value;
         }
@@ -72,6 +75,9 @@ internal sealed class SteepShape
 
         /// <summary>Metres here to a metre on Earth.</summary>
         public double Tall { get; }
+
+        /// <summary>The coarsest grid that shows the shape as it is, as a chord: no finer than that of the level things are placed on.</summary>
+        public double Fine { get; }
 
         /// <summary>From the middle to the crater's rim, before it wobbles.</summary>
         public double Round { get; }
@@ -105,7 +111,7 @@ internal sealed class SteepShape
 
         var x = far * (1 / cone.Reach);
         kept = Kept(x);
-        var coarse = Math.Max(0, grid - (FineGrid / Metres));
+        var coarse = Math.Max(0, grid - cone.Fine);
         var (ce, cn) = far.Value > 1e-12 ? (e / far, n / far) : (T.Of(1), T.Of(0));
 
         // Round, but not from the compass: its foot bends a little.

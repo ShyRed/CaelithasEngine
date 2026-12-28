@@ -29,7 +29,7 @@ Ground that is the same at every level looks as it did when Nodes morphed within
 
 Four things follow:
 
-- **What is stood on is the ground, not a level's.** Collision and everything placed on the ground read `ISurface.Sample`, the finest there is.
+- **What is stood on is the ground, not a level's.** Such a Surface shows the ground to the bit on the level things are placed on (`SurfaceScatter.LevelFor`, up to 2 m between points) and all finer ones, one deeper for the half grid. Steep volcanoes do so on grids up to 15 m, level 14 on a body like Earth. Scatter and grass read chunks of that placing level, the camera and collision `ISurface.Sample`. Whoever builds coarser chunks for a purpose of its own gets a level's ground, for the full grid unless it asks otherwise.
 - **Where Nodes of three levels meet at a corner,** the finest goes onto the middle one's grid and the middle one onto the coarsest's. They are off from each other by up to that level's error in that one point, behind the Skirts.
 - **Where the parent has no liquid at a place and the child does,** the child keeps its depth there until the parent takes over.
 - **A Node without liquid draws none on its way into a parent that has some,** so a strip of shore under a pixel or two may appear only as the parent takes over.
