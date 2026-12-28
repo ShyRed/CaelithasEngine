@@ -27,7 +27,7 @@ internal sealed class CoarseWear
         (_recipe, _shape) = (recipe, shape);
         var grid = map.Grid;
         _fine = BodyGrid.Whole(grid.Size * BakeRegions.Fineness);
-        Waters = new HeldWaters(map, new FineGround(shape, _fine), Limits, recipe.Seed.Derive("river-ways"));
+        Waters = new HeldWaters(map, new FineGround(shape, _fine), Limits, recipe.Seed.Derive("river-ways"), 1 - RiverField.ShareOf(recipe, map));
         var (height, goal) = (map.Layer<float>(HeightStage.Layer), map.Layer<float>(ErosionStage.Goal));
         var (hardness, runoff) = (map.Layer<byte>(ErosionStage.Hardness), map.Layer<float>(RainStage.Runoff));
         var (mean, cosine, sine) = (map.Layer<float>(ClimateStage.Temperature), map.Layer<float>(ClimateStage.Cosine), map.Layer<float>(ClimateStage.Sine));

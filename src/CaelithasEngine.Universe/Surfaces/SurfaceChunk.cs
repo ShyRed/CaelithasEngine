@@ -54,8 +54,36 @@ public sealed class SurfaceChunk
     [ThreadStatic]
     private static LiquidSample[]? _liquid;
 
-    /// <summary>The Node this buffer holds.</summary>
-    public NodeId Node { get; set; }
+    // Allocated by the first Surface that has them.
+    private uint[] _coarser = [];
+    private bool _hasCoarser;
+    private NodeId _node;
+
+    /// <summary>The Node this buffer holds. Setting it forgets <see cref="CoarserNormals"/>.</summary>
+    public NodeId Node
+    {
+        get => _node;
+        set => (_node, _hasCoarser) = (value, false);
+    }
+
+    /// <summary>The normals the next coarser level has at the samples both share, those with both indices even, packed as
+    /// <see cref="Normals"/>; empty where they are this level's own, as for a Surface that knows its slope at a point.</summary>
+    /// <remarks>A Surface that takes normals from its points has other ones at each level. Terrain that morphs into the coarser level turns
+    /// towards these, so its edge fits a coarser neighbour's.</remarks>
+    public ReadOnlySpan<uint> CoarserNormals => _hasCoarser ? _coarser : [];
+
+    /// <summary>The buffer of <see cref="CoarserNormals"/>, for a Surface to fill after it has set <see cref="Node"/>. Samples with an odd index
+    /// aren't read. A buffer's first use allocates.</summary>
+    public Span<uint> FillCoarserNormals()
+    {
+        if (_coarser.Length == 0)
+        {
+            _coarser = new uint[TileLength];
+        }
+
+        _hasCoarser = true;
+        return _coarser;
+    }
 
     /// <summary>Whether it holds a Node of an <see cref="IGroundStep"/>, with how it was before: set by
     /// <see cref="BuildStep"/>.</summary>
@@ -107,7 +135,7 @@ public sealed class SurfaceChunk
         }
 
         step.Build(node, this, _higher, _normalsBefore);
-        Node = node;
+        _node = node;
         IsStep = true;
         FindLiquid(step.After, Math.Min(step.Before.Bounds(node).Min, step.After.Bounds(node).Min));
     }

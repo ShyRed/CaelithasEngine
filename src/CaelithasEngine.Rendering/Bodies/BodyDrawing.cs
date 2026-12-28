@@ -217,6 +217,12 @@ public sealed class BodyDrawing
             return;
         }
 
+        if (!isInItsPlace)
+        {
+            // Nobody has seen its ground yet, so what was made of it by now needs no fade.
+            body.Ground?.TryStep(out _);
+        }
+
         var look = Look(body) ?? throw new InvalidOperationException("BodyDrawing.Look gave no look for a body: return BodyLook.Of(body) for the usual one.");
         var options = look.Terrain with { CanChange = true };
         look.Material?.Validate();

@@ -57,6 +57,7 @@ internal sealed class HeldWaters
 
     // Only while ways are laid: it remembers all it was asked for.
     private FineGround _ground;
+    private readonly double _noise;
     private Laying? _laying;
     private readonly int[] _next;
     private readonly long[] _water;
@@ -73,10 +74,11 @@ internal sealed class HeldWaters
     /// <param name="ground">Coarse ground on fine cells.</param>
     /// <param name="limits">How far a river may lie off it.</param>
     /// <param name="seed">Bends the rivers' ways where the ground is even.</param>
+    /// <param name="noise">The share of the ground's small hills that noise makes, 0 to 1 (1 − <see cref="RiverField.Share"/>).</param>
     /// <remarks>Rivers have no way yet: <see cref="Lay"/>.</remarks>
-    public HeldWaters(BodyMap map, FineGround ground, HeightLimits limits, Seed seed)
+    public HeldWaters(BodyMap map, FineGround ground, HeightLimits limits, Seed seed, double noise)
     {
-        (_coarse, _ground, _limits, _seed) = (map.Grid, ground, limits, seed);
+        (_coarse, _ground, _limits, _seed, _noise) = (map.Grid, ground, limits, seed, noise);
         _fine = BodyGrid.Whole(_coarse.Size * Fineness);
         (_next, _water, _surface) = (new int[_coarse.Count], new long[_coarse.Count], new float[_coarse.Count]);
         (_isLake, _isLarge, _leavesSmall) = (new bool[_coarse.Count], new bool[_coarse.Count], new bool[_coarse.Count]);
@@ -429,8 +431,9 @@ internal sealed class HeldWaters
         {
             var ground = _ground.At(bed.Cell);
 
-            // On steep coasts the noise is far stronger than the land is high, and a river has to come down all the same.
-            var strength = Math.Min(_ground.StrengthAt(bed.Cell), _ground.MeanAt(bed.Cell));
+            // As deep as it needs where water makes the hills, as none of them dips below it. Where noise does, only as deep as that lets it. On
+            // steep coasts the noise is far stronger than the land is high, and a river has to come down all the same.
+            var strength = _noise * Math.Min(_ground.StrengthAt(bed.Cell), _ground.MeanAt(bed.Cell));
             var level = Math.Max(bed.Level, _limits.Lowest(ground, strength));
             if (bed.Down >= 0 && At(bed.Down, _ground.At(bed.Down), out var below) != Water.None)
             {

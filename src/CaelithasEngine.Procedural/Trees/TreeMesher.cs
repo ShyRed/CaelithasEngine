@@ -692,6 +692,7 @@ internal ref struct TreeMesher
     // wind from the skeleton. Their leaves' total area is the leaf area index over the crown's ground area. A leaf-cluster card is
     // LeafCluster across and carries its atlas's coverage (TreeRecipe.LeafClusterFootprint) of that in leaves, and there
     // are as many as that area needs, up to the budget's `count`; single leaves fill the budget, each card one leaf.
+    // None stands in the trunk's bark (Clear): the leaves a limb's base would carry go to the rest of the crown.
     private void PlaceLeaves(int count, GenScratch scratch)
     {
         var crownRadius = _recipe.CrownRadius * _recipe.Height;
@@ -722,12 +723,15 @@ internal ref struct TreeMesher
             tipRadius = Math.Min(tipRadius, node.Radius);
         }
 
+        var (offset, thickest) = TrunkReach();
         var total = 0f;
         foreach (var limb in _limbs)
         {
             for (var k = 1; k < limb.Count; k++)
             {
-                total += Leafy(limb, k, tipRadius) ? (_nodes[limb.First + k].Distance - _nodes[limb.First + k - 1].Distance) * Needled(limb, k) : 0;
+                total += Leafy(limb, k, tipRadius)
+                    ? (_nodes[limb.First + k].Distance - _nodes[limb.First + k - 1].Distance) * Needled(limb, k) * Share(Clear(limb, k, side, offset, thickest))
+                    : 0;
             }
         }
 
@@ -753,7 +757,8 @@ internal ref struct TreeMesher
 
                 var a = _nodes[limb.First + k - 1];
                 var b = _nodes[limb.First + k];
-                var length = (b.Distance - a.Distance) * (trunkOnly ? 1 : Needled(limb, k));
+                var clear = trunkOnly ? (0, 1) : Clear(limb, k, side, offset, thickest);
+                var length = (b.Distance - a.Distance) * (trunkOnly ? 1 : Needled(limb, k) * Share(clear));
                 while (j < count)
                 {
                     // Sites sit at even steps of leafy length, jittered within their step; the last segment takes any
@@ -765,7 +770,7 @@ internal ref struct TreeMesher
                         break;
                     }
 
-                    var t = length > 0 ? Math.Clamp(at / length, 0, 1) : 0;
+                    var t = length > 0 ? clear.From + (Share(clear) * Math.Clamp(at / length, 0, 1)) : clear.To;
                     var root = TreeMaths.Lerp(a.Position, b.Position, t);
                     var axis = TreeMaths.Normalize(TreeMaths.Sub(b.Position, a.Position), Vector3.UnitY);
                     var outward = TreeMaths.Normalize(TreeMaths.Sub(root, _crownCentre), Vector3.UnitY);
@@ -808,6 +813,64 @@ internal ref struct TreeMesher
     // it in the top a Recipe keeps, whose young limbs hold their needles in each other's shade.
     private readonly float Needled(in SkeletonDraft.Limb limb, int k) =>
         _recipe.KeptTop > 0 && _nodes[limb.First + k].Position.Y > _recipe.Height * (1 - _recipe.KeptTop) ? 1 : Math.Min(limb.Light, 1);
+
+    // The part of node k's segment, as shares of it, whose leaves stand clear of the trunk: a limb starts on the trunk's axis,
+    // so its base runs through the wood, and a card rooted there lies flat against the bark, where a spruce's needle spray
+    // reads as one huge leaf. A card stands clear half its side out of the bark, or the trunk's radius where that is less, so a
+    // leader's short limbs keep their needles. A single leaf is small enough to grow anywhere, so a bush's stay. TrunkReach's
+    // numbers pass most segments by.
+    private readonly (float From, float To) Clear(in SkeletonDraft.Limb limb, int k, float side, float offset, float thickest)
+    {
+        var (from, to) = (_nodes[limb.First + k - 1].Position, _nodes[limb.First + k].Position);
+        var reach = offset + thickest + Math.Min(0.5f * side, thickest);
+        if (limb.Parent < 0 || _recipe.LeafCluster <= 0 || (from.X * from.X) + (from.Z * from.Z) >= reach * reach)
+        {
+            return (0, 1);
+        }
+
+        var (a, b) = (ClearOfTrunk(from, side), ClearOfTrunk(to, side));
+        return (a, b) switch
+        {
+            ( >= 0, >= 0) => (0, 1),
+            ( < 0, > 0) => (-a / (b - a), 1),
+            ( > 0, < 0) => (0, a / (a - b)),
+            _ => (1, 1),
+        };
+    }
+
+    private static float Share((float From, float To) part) => part.To - part.From;
+
+    // How far a point is past where a card of this side stands clear of the trunk, in metres, under 0 before it: from the
+    // trunk's segment at its height, or from its nearest end above or below it.
+    private readonly float ClearOfTrunk(Vector3 point, float side)
+    {
+        var trunk = _limbs[0];
+        var k = 1;
+        while (k < trunk.Count - 1 && _nodes[trunk.First + k].Position.Y < point.Y)
+        {
+            k++;
+        }
+
+        var (below, above) = (_nodes[trunk.First + k - 1], _nodes[trunk.First + k]);
+        var rise = above.Position.Y - below.Position.Y;
+        var t = rise > 0 ? Math.Clamp((point.Y - below.Position.Y) / rise, 0, 1) : 0;
+        var radius = below.Radius + ((above.Radius - below.Radius) * t);
+        return TreeMaths.Length(TreeMaths.Sub(point, TreeMaths.Lerp(below.Position, above.Position, t))) - radius - Math.Min(0.5f * side, radius);
+    }
+
+    // The farthest the trunk's axis strays sideways from its foot, and its largest radius, in metres.
+    private readonly (float Offset, float Thickest) TrunkReach()
+    {
+        var trunk = _limbs[0];
+        var (offset, thickest) = (0f, 0f);
+        foreach (var node in _nodes[trunk.First..(trunk.First + trunk.Count)])
+        {
+            offset = Math.Max(offset, (node.Position.X * node.Position.X) + (node.Position.Z * node.Position.Z));
+            thickest = Math.Max(thickest, node.Radius);
+        }
+
+        return (MathF.Sqrt(offset), thickest);
+    }
 
     // Weber–Penn trees carry needles on their twigs and the outer 80% of their limbs; space-colonised trees on limbs
     // up to LeafLimbRadius times the finest twig's radius, where a limb holds no more than about that to the pipe

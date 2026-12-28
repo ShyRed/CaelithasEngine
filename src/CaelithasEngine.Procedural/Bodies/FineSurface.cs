@@ -69,7 +69,14 @@ internal sealed class FineSurface : ISurface
     public void Build(NodeId node, SurfaceChunk chunk)
     {
         Check(node);
-        RockyGround.Build(_ground, Radius, node, chunk);
+        if (_ground.Rivers is null)
+        {
+            RockyGround.Build(_ground, Radius, node, chunk);
+        }
+        else
+        {
+            RiverGround.Build(_ground, Radius, node, chunk);
+        }
     }
 
     public SurfaceSample Sample(double3 direction)
@@ -79,7 +86,7 @@ internal sealed class FineSurface : ISurface
         SurfaceSample sample;
         try
         {
-            sample = RockyGround.Sample(_ground, Radius, direction);
+            sample = _ground.Rivers is null ? RockyGround.Sample(_ground, Radius, direction) : RiverGround.Sample(_ground, Radius, direction);
         }
         catch (ArgumentException outside)
         {
@@ -89,11 +96,21 @@ internal sealed class FineSurface : ISurface
         return double.IsNaN(sample.Height) ? throw NoGround($"{direction}") : sample;
     }
 
-    public LiquidSample SampleLiquid(double3 direction) => _sea;
+    public LiquidSample SampleLiquid(double3 direction) => _ground.Rivers is null ? _sea : RiverGround.SampleLiquid(_ground, _sea, direction);
 
-    public HeightRange LiquidBounds(NodeId node) => new(_sea.Level, _sea.Level);
+    public HeightRange LiquidBounds(NodeId node) => _ground.Rivers is null ? new(_sea.Level, _sea.Level) : RiverGround.LiquidBounds(_ground.Rivers, _sea, node, Bounds(node));
 
-    public void BuildLiquid(NodeId node, Span<LiquidSample> samples) => RockyGround.FillLiquid(_sea, samples);
+    public void BuildLiquid(NodeId node, Span<LiquidSample> samples)
+    {
+        if (_ground.Rivers is null)
+        {
+            RockyGround.FillLiquid(_sea, samples);
+        }
+        else
+        {
+            RiverGround.FillLiquid(_ground, _sea, node, samples);
+        }
+    }
 
     private void Check(NodeId node)
     {
@@ -106,9 +123,18 @@ internal sealed class FineSurface : ISurface
     private InvalidOperationException NoGround(string place, Exception? cause = null) =>
         new($"{place} has no exact ground here: this Surface answers for Bake Region {_region.Region} as far as it is made. Ask IExactGround.TryGround for each Node.", cause);
 
-    private sealed class Changed(MapGround coarse, BodyField change) : IHeightField
+    private sealed class Changed(MapGround coarse, BodyField change) : IHeightField, IRiverGround
     {
-        public double Height(double3 direction) => coarse.Height(direction) + change.Sample(direction);
+        public RiverField? Rivers => coarse.Rivers;
+
+        public double3 Grain(double3 direction) => coarse.Grain(direction);
+
+        public double Height(double3 direction) =>
+            Rivers is null ? coarse.Height(direction) + change.Sample(direction) : Height(direction, isSparse: true, out _);
+
+        public double Height(double3 direction, bool isSparse, out double water) => coarse.Height(direction, Change(direction), isSparse, out water);
+
+        public double Change(double3 direction) => change.Sample(direction);
 
         public double Height(double3 direction, out double3 gradient)
         {
@@ -121,7 +147,7 @@ internal sealed class FineSurface : ISurface
         public HeightRange Bounds(NodeId node)
         {
             var (min, max) = change.Range(node);
-            return coarse.Bounds(node, min, max);
+            return coarse.Bounds(node, min, max, change);
         }
     }
 }

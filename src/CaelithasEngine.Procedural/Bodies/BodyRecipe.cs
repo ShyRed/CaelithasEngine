@@ -88,6 +88,10 @@ public readonly record struct BodyRecipe : IRecipe
     /// the default, and above the widest it has, a body has none.</summary>
     public double SmallestRiver { get; init; } = DefaultSmallestRiver;
 
+    /// <summary>How far water has shaped the small hills, 0 to 1: at 1 they rise from the rivers and gullies run down them, at 0 they are noise
+    /// and no river has a bed. Null for what the rain gives: a body with any to speak of has 1, one without 0.</summary>
+    public double? Valleys { get; init; }
+
     /// <summary>The body's plates.</summary>
     public Tectonics Tectonics { get; init; } = new();
 
@@ -124,6 +128,12 @@ public readonly record struct BodyRecipe : IRecipe
         if (SmallestRiver != DefaultSmallestRiver)
         {
             writer.Write(SmallestRiver);
+        }
+
+        if (Valleys is { } valleys)
+        {
+            writer.Write("valleys");
+            writer.Write(valleys);
         }
 
         Landforms.Write(ref writer);
@@ -184,6 +194,7 @@ public readonly record struct BodyRecipe : IRecipe
             Rainfall = Within(name, nameof(Rainfall), Rainfall, 0, 5),
             RainFactor = Within(name, nameof(RainFactor), RainFactor, 0, 3),
             SmallestRiver = Within(name, nameof(SmallestRiver), SmallestRiver, 1, 100_000),
+            Valleys = Within(name, nameof(Valleys), Valleys, 0, 1),
             Tectonics = Tectonics.Nearest(name),
             Landforms = Landforms.Nearest(name, Within(name, nameof(Radius), Radius, MinRadius, MaxRadius)),
         };

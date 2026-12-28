@@ -266,8 +266,9 @@ public readonly record struct TreeRecipe : IRecipe
     /// Self-organising growth: how dark a closed stand of the tree's kind is (<see cref="Light"/>), from 0.1 to 2, 1 for
     /// a beech stand's; 0 takes <see cref="LeafShade"/>. A dense crown need not make a dark stand: closed Norway spruce
     /// lets about 4% of the sky's light reach the floor and beech 1.3%, so a spruce stand is about 0.74 of a beech's,
-    /// ln 0.04 / ln 0.013 (docs/research/nature-forest-light.md). The spruce takes 0.8, which keeps its stand-grown live
-    /// crown within the measured 0.62 to 0.75 of its height (docs/research/nature-forest-context.md).
+    /// ln 0.04 / ln 0.013 (docs/research/nature-forest-light.md). The spruce takes 0.5, lighter still, as its own dense
+    /// crown shades its low limbs too: that brings its stand-grown live crown to 0.65 of its height, within the measured 0.62
+    /// to 0.75 (docs/research/nature-forest-context.md). At 0.8 it held only by needles inside the trunk.
     /// </summary>
     public float StandShade { get; init; }
 
@@ -549,7 +550,7 @@ public static class TreeSpecies
         TopVigour = 1.6f,
         Shoulder = 2.3f,
         LeafShade = 1.4f,
-        StandShade = 0.8f,
+        StandShade = 0.5f,
         PipeExponent = 2,
         TrunkAxis = new() { Axes = TreeAxes.Monopodial, Whorl = 6, Divergence = 2.399963f, Gravitropism = 0.6f, LateGravitropism = 0.6f },
         LimbAxis = new() { Axes = TreeAxes.Monopodial, Angle = 1.35f, Whorl = 2, Internode = 0.3f, Divergence = 0, Gravitropism = 0.05f, LateGravitropism = -0.1f },
