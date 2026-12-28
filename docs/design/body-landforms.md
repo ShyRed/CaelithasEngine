@@ -1,6 +1,6 @@
 # Landforms as building blocks of a body
 
-Status: the rules are **decided** by the maintainer (2026-12-26); volcano chains, old ranges and pins of both are built (W3b, [results](../plans/worlds-results-stamps.md)) · Packages: `CaelithasEngine.Procedural` (Recipe, stages), `CaelithasEngine.UI` (`BodyScreen`), the sample
+Status: the rules are **decided** by the maintainer (2026-12-26); volcano chains, steep volcanoes, old ranges and pins of all are built (W3b, [results](../plans/worlds-results-stamps.md)) · Packages: `CaelithasEngine.Procedural` (Recipe, stages), `CaelithasEngine.UI` (`BodyScreen`), the sample
 
 What a developer can put on a generated body, how a new kind joins without moving anything that is there, and when each comes. How a Stamp works is in [planet-bake.md](planet-bake.md#landforms), what a Recipe can set in [body-recipes.md](body-recipes.md).
 
@@ -28,7 +28,7 @@ The maintainer: "I want all features available as building blocks / recipies for
 | **Volcanoes, island chains** | Stamps | Built (W3b) |
 | **Old worn ranges** | Stamps | Built (W3b) |
 | **Small volcanic cones, calderas** | Stamps per Node | **W3b**, after W5e's first part |
-| **Steep volcanoes** such as Fuji, 6 to 25 km in radius | Stamps: their mean in the coarse map, the rest per Node | **W3b**: where they stand is built, their shape on the ground follows |
+| **Steep volcanoes** such as Fuji, 6 to 25 km in radius | Stamps: their mean in the coarse map, the rest on the ground | Built (W3b) |
 | **Craters,** from large basins to small bowls | Stamps | **W3c**, after W7b: bare ground needs its own layers to look right |
 | **Airless ground:** rays, regolith | Look | **W3d**, after W3c |
 | Dunes | Pattern from wind and sand | After the phase: needs W7c's sand |
@@ -74,12 +74,18 @@ The maintainer: "I want all features available as building blocks / recipies for
 
 | Decision | Why |
 | --- | --- |
-| The coarse map holds each one's mean over its cells, and the ground adds what is left out | One is smaller than a cell. Without its mean in the map a third of the large rivers would run over it [trial] |
+| The coarse map holds each one's mean over its cells; the ground takes that away again and adds the volcano itself (`SteepGround`) | One is smaller than a cell. Without its mean in the map a third of the large rivers would run over it [trial] |
 | Layer `steep` says which one stands in a cell, only in bodies that ask for them; its number gives its place and size again | The ground finds each without a list that would have to be stored and kept in step |
 | 24,000 places are tried for each times Earth's, and one stands where the ground suits it | So long trenches have many, a body without any has few, and more of them move none |
 | Most stand 150 to 380 km behind a trench, on land up to 4,000 m high | Five in six of Earth's stand behind trenches, 166 ± 60 km from them. Here belts lie a little farther back. A cone reads well even in the middle of one [trial], but higher up all is snow |
 | Each cell has one at most | Two that touch would need a rule for their sum, and would look like a mistake |
-| They are as hard as young volcanoes, but keep the noise of the land around | Rivers go round them. Weaker noise would leave a smooth patch as wide as three cells in the mountains |
+| They are as hard as young volcanoes | Rivers go round them |
+| The land's own detail fades on the flank to a tenth, and is whole again at the foot (`MapShape.StrengthAt`) | Hills on it would hide its shape. Every kind of detail asks the same function |
+| Hollow flanks of 2.3 to 3.1 as a power, gullies from the rim to the foot, a crater with a floor of one height (`SteepShape`) | [Measured on 23 of Earth's](../research/volcanoes-and-old-ranges.md). Gullies wander little and bend once or twice: with more they looked drawn (the maintainer's choice of three, 2026-12-28) |
+| Its height and slope come from one formula, written once for the height alone and for both | The same bits either way, and a Surface Chunk on one costs under twice an ordinary one |
+| A Node near one says a larger error (`ISurface.NodeError`) | A gully is narrower than any level's error knows of |
+| Far Nodes miss narrow gullies | From the air they show teeth in the deepest, at Low more than at High. The mend is for all fine detail: Nodes that morph towards their parent's points, and leave out what they can't hold |
+| The menu's random planets and "Everything as it comes" ask for none yet | Until the maintainer has seen them in the game |
 | Their steepness has an end: `VolcanoHeight` and the body's relief raise them by 1.35 at most | Rubble slides at some 35° |
 
 **Limits:** none in the sea and none on an island narrower than the cone, though many of Earth's are islands. A body without plates has only those on quiet land, and none if the amount is left to it.

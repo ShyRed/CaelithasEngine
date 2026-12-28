@@ -235,7 +235,7 @@ public sealed class BodyScreenTests : IDisposable
     }
 
     // Made and nothing changed, a planet is only picked, and one without volcanoes stays so; with all let go of, only the Seed and what
-    // has no row stay, and it gets the volcanoes it would have, as a random planet does but for steep ones; and undone, it is what it was, also after
+    // has no row stay, and it gets the volcanoes it would have but for steep ones, as a random planet does; and undone, it is what it was, also after
     // another start.
     [Fact]
     public void What_was_not_changed_stays_as_it_is()
@@ -248,7 +248,7 @@ public sealed class BodyScreenTests : IDisposable
         Change("Start from", "Islands", "Undo all changes", "Make this planet");
         Assert.Equal(Desert, planets.Selected);
         Change("Everything as it comes", "Make this planet");
-        Assert.Equal(new BodyRecipe { Seed = 5, Landforms = Landforms.Natural }, planets.Selected.Recipe);
+        Assert.Equal(new BodyRecipe { Seed = 5, Landforms = Landforms.Natural with { SteepVolcanoes = 0 } }, planets.Selected.Recipe);
         var random = Find("Random planet");
         _host.Click((random.Min + random.Max) / 2f);
         Assert.Equal(Landforms.Natural with { SteepVolcanoes = 0 }, planets.Selected.Recipe.Landforms);

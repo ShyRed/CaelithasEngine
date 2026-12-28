@@ -137,6 +137,17 @@ internal sealed class SteepVolcanoes
         }
     }
 
+    /// <summary>One by its number in layer <see cref="Layer"/>.</summary>
+    public Cone Of(int number) => number >= FirstPinned ? Pinned(_asked.Pins[number - FirstPinned]) : Natural(number);
+
+    /// <summary>The cells one reaches and its mean height over each, before the scale.</summary>
+    public static IEnumerable<(int Cell, double Mean)> Means(BodyGrid grid, Cone cone)
+    {
+        var (cells, means) = (new List<int>(), new List<double>());
+        Reach(grid, grid.CellAt(cone.Place), cone, cells, means);
+        return cells.Zip(means);
+    }
+
     // The cells it reaches and its mean height over each.
     private static void Reach(BodyGrid grid, int home, in Cone cone, List<int> cells, List<double> means)
     {
