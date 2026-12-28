@@ -40,6 +40,9 @@ internal readonly record struct CameraStop(
     // continent, low land before the steepest mountain front, and most of a hemisphere, near noon so that it is lit.
     public static readonly CameraStop Inland = new("inland", null, 0);
     public static readonly CameraStop Belt = new("belt", null, 0);
+
+    // 12 km from a steep volcano that stands free (VolcanoViews).
+    public static readonly CameraStop Volcano = new("volcano", null, 0);
     public static readonly CameraStop Globe = new("globe", null, 0, null, 7_000_000, -90, 6 * 60);
 
     // On the bank of a wide river, of a brook, and of a river between high mountains. Only once the ground there has its rivers.
@@ -72,13 +75,14 @@ internal readonly record struct CameraStop(
         "coast" => Coast,
         "inland" => Inland,
         "belt" => Belt,
+        "volcano" => Volcano,
         "orbit" => Orbit,
         "globe" => Globe,
         "river" => River,
         "brook" => Brook,
         "valley" => Valley,
         _ when value.StartsWith(AtPlace, StringComparison.Ordinal) => ParsePlace(value),
-        _ => throw new ArgumentException($"With --body, --stop needs coast, inland, belt, river, brook, valley, orbit, globe or a place such as {AtPlace}-12.5,40,270, not '{value}'.", nameof(value)),
+        _ => throw new ArgumentException($"With --body, --stop needs coast, inland, belt, volcano, river, brook, valley, orbit, globe or a place such as {AtPlace}-12.5,40,270, not '{value}'.", nameof(value)),
     };
 
     private const string AtPlace = "at:";

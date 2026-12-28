@@ -20,7 +20,7 @@ internal readonly record struct Landing(double3 Direction, double3 Heading, Land
 
 // Finds it on a body's map by fixed rules, always where it is day: with the sun 15 to 60 degrees up, as near to 35 as there
 // is. First a shore with open water beside it, then the lowest flat land, then the shallowest sea, on whose surface the player
-// stands until something floats. Where the planet asks for mountains, low land before a steep front comes first. Some tens of
+// stands until something floats. Where the planet asks for mountains or a volcano, low land before one comes first. Some tens of
 // milliseconds, so not in a Frame. A stand-in until a later slice chooses good places (docs/plans/worlds-sessions-runtime.md, W2f).
 internal static class LandingSearch
 {
@@ -60,6 +60,13 @@ internal static class LandingSearch
         if (hint == LandingHint.Mountains && TryFront(grid, height, ground, sun, out var front))
         {
             return front;
+        }
+
+        // With the light from the side, as from behind the volcano it would be dark.
+        if (hint == LandingHint.Volcano
+            && VolcanoViews.TryFind(map, ground, (place, heading) => IsDay(place, sun) ? 1 - (0.8 * Math.Abs(double3.Dot(Unit(heading), sun))) : 0, out var volcano))
+        {
+            return volcano;
         }
 
         var shores = new List<(double Off, int Cell)>();

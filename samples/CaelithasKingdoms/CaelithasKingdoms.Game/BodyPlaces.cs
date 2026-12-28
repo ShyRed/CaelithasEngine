@@ -23,6 +23,7 @@ internal sealed class BodyPlaces(BodyMap map, ISurface ground, ISurface? rivers 
     {
         "inland" => Inland(),
         "belt" => Belt(),
+        "volcano" => Volcano(),
         "river" => River(150, 500, 0),
         "brook" => River(10, 25, 0),
         "valley" => River(40, 250, 900),
@@ -135,6 +136,12 @@ internal sealed class BodyPlaces(BodyMap map, ISurface ground, ISurface? rivers 
         var place = best >= 0 ? _grid.Direction(best) : throw new InvalidOperationException("This body has no low land between 50 degrees north and south: pick another Seed.");
         return (place, East(place) * -1);
     }
+
+    // Before the steep volcano that stands highest and freest, rather looking north or south, as the morning sun stands in the east.
+    private (double3 Direction, double3 Heading) Volcano() =>
+        VolcanoViews.TryFind(map, ground, (place, heading) => Math.Abs(place.Z) <= MostSine ? 1 - (0.8 * Math.Abs(double3.Dot(Unit(heading), East(place)))) : 0, out var view)
+            ? (view.Direction, view.Heading)
+            : throw new InvalidOperationException("This body has no steep volcano that stands free between 50 degrees north and south: ask for some, or pick another Seed.");
 
     private static (double3 Direction, double3 Heading) At(in CameraStop stop)
     {
