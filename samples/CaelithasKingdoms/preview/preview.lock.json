@@ -34,24 +34,24 @@
     {
       "out": "flora/birch.png",
       "generator": "tree",
-      "generatorVersion": 7,
+      "generatorVersion": 8,
       "recipe": "flora/birch.json",
-      "recipeKey": "af1d2d5f67c857c21532cf3dc97da0aa",
-      "hash": "ec2f49502a6de0c258360af148e13f34",
+      "recipeKey": "7f77bee2aac60d98445ace8f117d688f",
+      "hash": "b41c9e4bffe80f158536cba65e0f8ee0",
       "seeds": "0..15",
       "sheet": "4x4",
-      "lookRevision": 4
+      "lookRevision": 5
     },
     {
       "out": "flora/broadleaf.png",
       "generator": "tree",
-      "generatorVersion": 7,
+      "generatorVersion": 8,
       "recipe": "flora/broadleaf.json",
-      "recipeKey": "746d74a634be81e41db6136fb9c25e89",
-      "hash": "ceab53eef792bf4eed4f44b48546f50e",
+      "recipeKey": "e0736624dda44361ae84e7cbc3bf0985",
+      "hash": "db98406dcb5fad40b2f3f5f4f6ee6269",
       "seeds": "0..15",
       "sheet": "4x4",
-      "lookRevision": 4
+      "lookRevision": 5
     },
     {
       "out": "flora/bush.png",
@@ -67,13 +67,13 @@
     {
       "out": "flora/conifer.png",
       "generator": "tree",
-      "generatorVersion": 7,
+      "generatorVersion": 8,
       "recipe": "flora/conifer.json",
-      "recipeKey": "d01002ad4f6f0d520448d139d84759f7",
-      "hash": "48906dc05f4bc32cd58450698c46f9a0",
+      "recipeKey": "df37ad8f29c2f10d2c9b13730b6aa78f",
+      "hash": "718b54471c359e4e81841090e0cdbc02",
       "seeds": "0..15",
       "sheet": "4x4",
-      "lookRevision": 4
+      "lookRevision": 5
     },
     {
       "out": "flora/flowers.png",
@@ -295,6 +295,16 @@
       "recipeKey": "ceefe3f75aebd796714225ee928f5902",
       "hash": "e22a287cf1d273d1074adda341acac57",
       "seed": 7
+    },
+    {
+      "out": "structures/dry-stone-wall.png",
+      "generator": "wall",
+      "generatorVersion": 1,
+      "recipe": "structures/dry-stone-wall.json",
+      "recipeKey": "cf0a574886ec4a7bf12b30a2f70d1c5b",
+      "hash": "11a5cd53ea18cffea4dfeb8cd1a67d5e",
+      "seeds": "0..1",
+      "sheet": "2x1"
     },
     {
       "out": "terrain.png",

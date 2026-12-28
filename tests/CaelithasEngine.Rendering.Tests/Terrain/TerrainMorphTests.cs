@@ -60,6 +60,32 @@ public sealed class TerrainMorphTests
     // 4K pixel at a 60-degree field of view, whichever is larger. A point's coordinates depend only on the point and
     // the eye, so both faces' Nodes give it the same ones, and the colour's repeat and its larger, turned sample both
     // join across the edge.
+    // A Node's vertices turn towards the coarser level's normals as they morph, from what fits beside the position. That has to lead there
+    // wherever the ground lies: the packed pair folds over in the southern half, along the planes through both other axes.
+    [Theory]
+    [InlineData(0.05)]
+    [InlineData(0.35)]
+    public void ATurnedNormal_IsTheCoarserLevels_AllOverABody(double most)
+    {
+        var random = new Random(3);
+        var worst = 0.0;
+        for (var n = 0; n < 200_000; n++)
+        {
+            // Every other one lies on such a plane or a hair beside it.
+            var up = Normalize(new double3(Any(), n % 4 == 0 ? Any() * 1e-3 : Any(), Any()));
+            up = n % 8 == 0 ? new double3(up.Y, up.X, up.Z) : up;
+            var own = SurfaceChunk.EncodeNormal(Normalize(up + (new double3(Any(), Any(), Any()) * 0.15)));
+            var coarser = SurfaceChunk.EncodeNormal(Normalize(SurfaceChunk.DecodeNormal(own) + (Normalize(new double3(Any(), Any(), Any())) * (most * random.NextDouble()))));
+            var turned = SurfaceChunk.DecodeNormal(TerrainPosition.Turned(own, TerrainPosition.Turn(own, coarser)));
+            worst = Math.Max(worst, double3.Distance(turned, SurfaceChunk.DecodeNormal(coarser)));
+        }
+
+        // By the sixteen bits there are: a tenth of the way at most, and half a degree.
+        Assert.True(worst < 0.01, $"A normal turned {worst * 57.3:F1} degrees past the coarser level's.");
+
+        double Any() => (random.NextDouble() * 2) - 1;
+    }
+
     [Fact]
     public void Ground_texture_coordinates_follow_the_body_fixed_point_across_cube_face_edges_at_every_level()
     {

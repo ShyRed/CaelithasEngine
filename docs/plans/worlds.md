@@ -88,7 +88,7 @@ Waits, memory and cache are in [planet-runtime.md](../design/planet-runtime.md#m
 | One Bake Region on one thread, all stages | 6 s: erosion 4 s, River Network with its index 1 s, lakes and Surface Classes 0.5 s, spare 0.5 s | [A]. The coarse map's 5 s and this leave 4 s for Surface Chunks |
 | Between two points where a stage can pause | 0.5 s | [A]; a pause that comes later would hold a thread the Surface Chunks need |
 | Threads all Bakes may hold in play | 4 of the 10 | [A]; W0a: 3.10 s at worst and smooth while the rest of the pool is idle; 4.90 s and not smooth while it is busy |
-| A Surface Chunk with a river in reach, and without | At most 25% and 5% over an unbaked one | [A]; the design records 3.41 ms a chunk, without a laptop number |
+| A Surface Chunk with a river in it, and without | At most 2 and 1.25 times one with hills of noise; at 80 km 2.5 and 2 | Proposed, [measured](worlds-results-river-ground.md#cost); 25% and 5% were guesses from before |
 
 ## The slices
 
@@ -118,13 +118,13 @@ One slice is one session and one pull request, run by the loop of [nature-founda
 | W5c | Erosion of a region, fine (**done**, [results](worlds-results-region-erosion.md)) | Procedural | 4 | W2f, W5b | B, C | OK |
 | W5d | The River Network (**done**, [results](worlds-results-rivers.md)) | Procedural | 4 | W5c | B | Ref |
 | W3b | Stamps: volcanoes, island chains, old ranges | Procedural, UI, sample | 4 | W2f, W5d | B | Ref, OK |
-| W5e | `RiverField`: rivers carve the ground | Procedural | 4 | W2h, W5d | B, C | – |
+| W5e | `RiverField`: rivers carve the ground (large rivers built, [results](worlds-results-river-ground.md)) | Procedural | 4 | W2h, W5d | B, C | – |
 | W5f | Places: the exit river, and a landing place on any body | Procedural, sample | 3 | W2f, W5d | C | OK |
 | W5g | Lakes and endorheic basins in the liquid layer | Procedural | 3 | W5e, W5f | B | – |
 | W5h | Rocky ground: detail from 2 km down to a grain, rock walls, stones | Procedural, Rendering, sample | 5 | W5e | B, C | Ref, OK |
 | W6a | Rivers and lakes, drawn | Rendering, sample | 4 | W1b, W5g | M | Ref, OK |
 | W6b | Rivers from orbit | Rendering | 3 | W1c, W6a | C | OK |
-| W7a | Biomes and Surface Classes | Universe, Procedural | 3 | W5c | B | – |
+| W7a | Biomes and Surface Classes (part 1, the table and its stage, **done**, [design](../design/body-surface-classes.md)) | Universe, Procedural | 3 | W5c | B | – |
 | W7b | Ground layers by Surface Class | Rendering, Procedural | 3 | W7a | M | – |
 | W3c | Craters | Procedural, UI, sample | 4 | W3b, W7b | B | Ref, OK |
 | W3d | The look of airless ground | Rendering, Procedural | 3 | W3c | M | Ref, OK |

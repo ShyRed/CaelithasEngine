@@ -12,15 +12,16 @@ Exact ground is what a generated body may be stood on, built on and saved with. 
 
 1. **A solve** runs the region's stages one after another, over the region and its margin. It reads the coarse map and nothing of its neighbours. The first stage, `region-height`, is coarse ground itself on the finer cells; the second is [erosion](planet-drainage.md#erosion-of-a-region). What all solves of a body share, its held waters above all, is worked out once, before the first of them. **What the solve keeps is its change:** the last stage's height less the first's.
 2. **The changes are mixed** from the region's own solve and its neighbours' by fixed weights.
-3. **Exact ground is coarse ground with the mixed change on top.** So where the stages change nothing it is coarse ground to the bit, asks for no more Nodes, and its hills stay where they are.
+3. **Exact ground is coarse ground with the mixed change in it.** Its small hills, the rivers' beds and their water are worked out live from the smooth ground, the change and the body's rivers ([`RiverField`](river-network.md#riverfield)). So where the stages change nothing it is coarse ground to the bit, asks for no more Nodes, and its hills stay where they are. A body without rain, or with `Valleys` at 0, keeps hills of noise and the change on top.
+4. **It waits for the large rivers.** Where they end takes 0.2 to 0.4 s once a body, in pieces beside the first solves. Ground given out before would move.
 
 **Why the change and not the height** (since `BodyRegions.Version` 2; before, a region held heights). A solve that isn't there counts as no change, and so the ground can be drawn while it is made ([below](#what-is-drawn-meanwhile)). Three things follow for later stages:
 
 - Slopes, hollows and shores are measured on the Surface, not on a solve's cells: where a stage flattens the ground, coarse hills less their spline leave about 9% of the two broadest octaves [calc].
-- The level of a river or a lake lies over the sum. It can't be put into the change.
+- The level of a river lies over the sum, so it can't be put into the change: `RiverField` gives it with the height. A lake's will be the same.
 - A stage says how far it moves heights at most (`ChangeLimit`): at all, and between cells up to four apart. A solve that goes beyond counts as failed.
 
-**Level Error.** One table for the whole body, from the coarse map and the stages' limits, so no region has to be looked at first and neighbours choose their Nodes alike.
+**Level Error.** One table for the whole body, from the coarse map, the stages' limits and what hills and valleys are off by at most, so no region has to be looked at first and neighbours choose their Nodes alike. That last part is found by a search and not proven (`ValleyLimits`), and so are the `Bounds` of small Nodes: from the height of a Node's middle outwards.
 
 **What everybody must agree on.** Each stage has a version. `BodyRegions.Version` covers what no stage holds: the noise added live, how regions are cut and how they are mixed. A server and its clients need the same, and saved places depend on it.
 
@@ -44,6 +45,8 @@ A solve that fails must not leave somebody waiting for ever, and must not make t
 
 ## What is drawn meanwhile
 
+**Until the body's rivers are laid out coarse ground has hills of noise,** as nobody should wait for them. Then all of it goes over to the hills and valleys of water in one step, by the same fade. Such ground is never exact. A body that isn't drawn yet starts with the newest ground there is, without a fade.
+
 Built headless (W2e, first part): `BodyRegions.IsDrawn`, `BodyGround.Drawn` and `TryStep`, and `IGroundStep` in Universe. The terrain follows the steps ([terrain-change.md](terrain-change.md)), by a fade.
 
 - **The drawn ground is coarse ground with the changes of the solves there are.** It is made from a set of solves and nothing else. Every place's weights add up to one, the missing solves' too, so the ground is smooth everywhere: beside a missing neighbour a region's change runs out over the 32 rows in which the two would be mixed. No rim has to fade ([#388](https://github.com/ShyRed/CaelithasEngine/issues/388)).
@@ -59,13 +62,13 @@ Built headless (W2e, first part): `BodyRegions.IsDrawn`, `BodyGround.Drawn` and 
 - **The Asset Cache keeps solves, not regions.** A region is always mixed, from fresh solves or from read ones, so there is one way to read it. An entry's key names the coarse map, the region, every stage with its version and parameters, and `BodyRegions.Version`.
 - **What isn't asked for during 5 s is no longer made** [A]. So pacing over a border throws nothing away. During those seconds it comes after everything still named.
 - **Solves go first.** They are held only while a wanted region still lacks one. Mixing a region again needs all its solves again, so a server without a cache makes some twice: give it one. Regions stay, up to 64 a body [A], and then the longest unwanted goes. A wanted one never does.
-- **Where the ground is drawn,** the solves of all regions there are stay, 0.2 MB each: their change is all that drawing needs.
+- **Where the ground is drawn,** the solves of all regions there are stay, 0.6 MB each. Drawing needs only their change; the rivers' ways in them are for a region's smaller rivers.
 
 | Held [calc] | Now | With erosion's layers, 20 bytes a cell |
 | --- | --- | --- |
 | 9 regions, as around one player | 0.8 MB | 4 MB |
 | 64 regions | 6 MB | 27 MB |
-| One solve | 0.2 MB | 1 MB |
-| Drawn as well: 25 solves and the changes of 49 regions around one player | 9 MB | 9 MB |
+| One solve | 0.6 MB, a third of it the change | 1 MB |
+| Drawn as well: 25 solves and the changes of 49 regions around one player | 19 MB | 19 MB |
 
 The sample's Tile Pool takes 221 MB beside it. A budget over all bodies is W2g's.

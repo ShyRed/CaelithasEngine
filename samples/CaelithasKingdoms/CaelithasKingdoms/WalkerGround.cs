@@ -2,12 +2,13 @@ using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Maths;
+using CaelithasEngine.Procedural.Grass;
 using CaelithasEngine.Procedural.Scatter;
 using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasKingdoms;
 
-/// <summary>Where a creature may go around a place on the home body: how far every metre of it is from trees, rocks, steep ground and the rim.</summary>
+/// <summary>Where a creature may go around a place on the home body: how far every metre of it is from trees, rocks, a wall, steep ground and the rim.</summary>
 /// <remarks>
 /// Made once from the body's exact ground and the forest's authoritative Scatter, at its full density: a Graphics Quality with
 /// fewer trees draws some of them. Places are metres east and north of the middle. After that a look costs one array read.
@@ -21,6 +22,9 @@ public sealed class WalkerGround
     // Half a cell's diagonal: what a place may lie nearer to something than its cell's middle does.
     private const double Rounding = 0.71;
 
+    // Half a field wall's width at its foot, with room for a strip's length between two discs.
+    private const double WallRadius = 0.6;
+
     private readonly float[] _clearance;
     private readonly int _side;
     private readonly double3 _middle;
@@ -29,7 +33,7 @@ public sealed class WalkerGround
     private readonly double _radius;
 
     /// <summary>Looks at the ground within <paramref name="reach"/> metres of a direction.</summary>
-    public WalkerGround(ISurface ground, ForestRecipe forest, double3 direction, double reach, double maxSlopeDegrees = 25)
+    public WalkerGround(ISurface ground, ForestRecipe forest, double3 direction, double reach, ReadOnlySpan<GrassStrip> wall = default, double maxSlopeDegrees = 25)
     {
         ArgumentNullException.ThrowIfNull(ground);
         ArgumentNullException.ThrowIfNull(forest);
@@ -42,6 +46,12 @@ public sealed class WalkerGround
         Array.Fill(_clearance, (float)Most);
         AddSteepGround(ground, forest, DetMath.Cos(maxSlopeDegrees * Math.PI / 180));
         AddScatter(ground, forest);
+        foreach (ref readonly var strip in wall)
+        {
+            // Strips are about a metre long, so a disc at each end covers one.
+            Keep(PlaceAt(Unit(strip.From)), WallRadius);
+            Keep(PlaceAt(Unit(strip.To)), WallRadius);
+        }
     }
 
     /// <summary>How far from the middle it goes, in metres.</summary>

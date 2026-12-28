@@ -31,7 +31,7 @@ The ground is the Surface's own (`ISurface.Sample`), exact ground only, once a F
 
 In the sample `WalkerSystem` moves them in the Tick, with exact arithmetic ([ADR 0029](../adr/0029-exact-determinism-covers-gameplay-output.md)):
 
-- **The ground** is looked at once, in the first Tick: `WalkerGround` keeps for every square metre within 60 m how far it is from trees, rocks, steep ground and water, from the authoritative Scatter at full density. After that a look is one array read.
+- **The ground** is looked at once, in the first Tick: `WalkerGround` keeps for every square metre within 60 m how far it is from trees, rocks, the field wall, steep ground and water, from the authoritative Scatter at full density. After that a look is one array read.
 - **No path search:** each Tick a walker takes the open way nearest to its goal, out of 17. With none it turns on the spot. Too little open ground to stop in slows it down, so it never turns or stops with a jerk.
 - **The player** is looked at once from 12 m, for ten seconds; then it walks on, and its head follows them.
 

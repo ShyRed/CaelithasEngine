@@ -25,6 +25,9 @@ public sealed class BodyRegionsTests : IDisposable
 
     internal static readonly BodyRecipe Earth = new() { Seed = 47 };
 
+    // Its hills are noise, so the ground is coarse ground with the changes on top.
+    internal static readonly BodyRecipe Plain = Earth with { Valleys = 0 };
+
     private readonly TemporaryFolder _folder = new();
 
     public void Dispose() => _folder.Dispose();
@@ -63,11 +66,13 @@ public sealed class BodyRegionsTests : IDisposable
             ISurface Exact(NodeId node) => ground.TryGround(node, out var surface) ? surface : throw new InvalidOperationException($"{node} isn't there");
         }
 
-        Assert.All(hashes, hash => Assert.Equal("9f2627431ef3a7bd47f7c005d2fe1554", hash));
+        Assert.All(hashes, hash => Assert.Equal("e8835c1eefae6eee567f22a02949fbf2", hash));
     }
 
     // Solves that differ, as erosion's will: a Surface Chunk on one side of a region's edge has its neighbour's points,
-    // heights and normals wherever the two share one, inside a face, across a cube edge and at a corner.
+    // and heights wherever the two share one, inside a face, across a cube edge and at a corner, and its normals where both are of one level.
+    // Ground with rivers takes normals from a level's own points, so a finer Node holds the coarser one's as well, which it turns towards as it
+    // morphs into it: those are the same to the bit too.
     [Fact]
     public void Ground_AcrossAnEdge_EqualsItsNeighboursToTheBit_ThoughTheirSolvesDiffer()
     {
@@ -77,8 +82,9 @@ public sealed class BodyRegionsTests : IDisposable
         launch.UntilExact(ground, [.. regions.Select(ground.Cut.NodeOf)]);
 
         var shared = 0;
-        var seen = new Dictionary<double3, (float Height, uint Normal, double3 Point)>();
-        var chunk = new SurfaceChunk();
+        var seen = new Dictionary<double3, (float Height, double3 Point)>();
+        var normals = new Dictionary<(int, double3), uint>();
+        var (chunk, coarser, turned) = (new SurfaceChunk(), new SurfaceChunk(), 0);
         foreach (var node in regions.Select(ground.Cut.NodeOf).SelectMany(top => (NodeId[])[top, .. Enumerable.Range(0, 4).Select(k => Corner(top, k, 5))]))
         {
             Assert.True(ground.TryGround(node, out var surface));
@@ -87,7 +93,7 @@ public sealed class BodyRegionsTests : IDisposable
             {
                 var (i, j) = OnEdge(n);
                 var index = SurfaceChunk.IndexOf(i, j);
-                var here = (chunk.Heights[index], chunk.Normals[index], chunk.Points[index]);
+                var here = (chunk.Heights[index], chunk.Points[index]);
                 var direction = CubeSphere.LatticeDirection(node, i, j, SurfaceChunk.Quads);
                 Assert.Equal(here.Item1, (float)surface.Sample(direction).Height);
                 if (!seen.TryAdd(direction, here))
@@ -95,40 +101,71 @@ public sealed class BodyRegionsTests : IDisposable
                     shared++;
                     Assert.Equal(seen[direction], here);
                 }
+
+                Assert.True(normals.TryAdd((node.Level, direction), chunk.Normals[index]) || normals[(node.Level, direction)] == chunk.Normals[index], $"The normals of two Nodes of level {node.Level} differ at {direction}.");
+            }
+
+            if (ground.TryGround(node.Parent, out var above))
+            {
+                above.Build(node.Parent, coarser);
+                for (var j = 0; j < SurfaceChunk.Samples; j += 2)
+                {
+                    for (var i = 0; i < SurfaceChunk.Samples; i += 2)
+                    {
+                        var (own, theirs) = (SurfaceChunk.IndexOf(i, j), SurfaceChunk.IndexOf(((node.X & 1) * 32) + (i / 2), ((node.Y & 1) * 32) + (j / 2)));
+                        Assert.Equal(coarser.Normals[theirs], chunk.CoarserNormals[own]);
+                        turned += chunk.CoarserNormals[own] == chunk.Normals[own] ? 0 : 1;
+                    }
+                }
             }
         }
 
-        Assert.True(shared > 3_000, $"{shared} shared points");
+        Assert.True(shared > 3_000 && turned > 100, $"{shared} shared points, {turned} normals of a coarser level that differ from the own");
     }
 
     // What drawing and collision rely on, for Nodes of a region down to the finest: samples in the Node's bounds, drawn
     // triangles within the level's error, which is the same for every region. Also where stages change heights as much, and
     // as differently from cell to cell and region to region, as they said they might. Where they change nothing, exact ground
-    // is coarse ground to the bit, so it asks for the same Nodes and its hills stay where they are.
+    // is coarse ground to the bit, so it asks for the same Nodes and its hills stay where they are. With hills of water too, there also as the
+    // engine's own stages leave the ground.
     [Theory]
-    [InlineData(6_371_000, false)]
-    [InlineData(6_371_000, true)]
-    [InlineData(200_000, true)]
-    [InlineData(BodyRecipe.MinRadius, false)]
-    [InlineData(BodyRecipe.MinRadius, true)]
-    public void Ground_OfAnyRegion_LiesInItsBounds_AndItsTrianglesWithinTheLevelsError(double radius, bool changes)
+    [InlineData(6_371_000, Stages.None, 0.0)]
+    [InlineData(6_371_000, Stages.AtTheirLimit, 0.0)]
+    [InlineData(200_000, Stages.AtTheirLimit, 0.0)]
+    [InlineData(BodyRecipe.MinRadius, Stages.None, 0.0)]
+    [InlineData(BodyRecipe.MinRadius, Stages.AtTheirLimit, 0.0)]
+    [InlineData(6_371_000, Stages.AtTheirLimit, 1.0)]
+    [InlineData(200_000, Stages.AtTheirLimit, 1.0)]
+    [InlineData(BodyRecipe.MinRadius, Stages.AtTheirLimit, 0.5)]
+    [InlineData(6_371_000, Stages.OfTheEngine, 1.0)]
+    [InlineData(6_371_000, Stages.OfTheEngine, 1.0, Coarse, 0.03, Traits = ["Category", "Slow"])]
+    [InlineData(1_000_000, Stages.OfTheEngine, 1.0, Traits = ["Category", "Slow"])]
+    [InlineData(6_371_000, Stages.OfTheEngine, null, 256, Traits = ["Category", "Slow"])]
+    [InlineData(12_742_000, Stages.OfTheEngine, null, 256, Traits = ["Category", "Slow"])]
+    public void Ground_OfAnyRegion_LiesInItsBounds_AndItsTrianglesWithinTheLevelsError(double radius, Stages stages, double? valleys, int size = Coarse, double relief = 1)
     {
-        var recipe = Earth with { Radius = radius };
-        var map = Map(recipe);
+        var (changes, isReal) = (stages != Stages.None, stages == Stages.OfTheEngine);
+        var recipe = Earth with { Radius = radius, Valleys = valleys, Relief = relief };
+        var map = SharedBodies.Bake(recipe, size);
         var most = (float)(radius * 3e-5);
         var rough = new FakeStage { Moves = new(2 * most, most), Adds = (region, cell) => ((((region * 7) + (cell * 13)) % 5) - 2) * most / 2 };
-        using var launch = new Launch(stages: changes ? [new RegionHeightStage(), rough] : [new RegionHeightStage()]);
+        using var launch = new Launch(stages: isReal ? null : changes ? [new RegionHeightStage(), rough] : [new RegionHeightStage()]);
         var ground = launch.Regions.Of(recipe, map, 1);
-        launch.UntilExact(ground, ground.Cut.NodeOf(0), ground.Cut.NodeOf(13));
+
+        // The engine's stages only do much on land. The other lies at a cube's corner, where a Node as large as its region reaches farthest past it.
+        var height = map.Layer<float>("height");
+        var regions = !isReal ? [0, 13] : Enumerable.Range(0, map.Grid.Count).Where(cell => height[cell] > 100)
+            .GroupBy(cell => ground.Cut.RegionOf(CubeSphere.NodeAt(map.Grid.Direction(cell), 12))).OrderByDescending(land => land.Count()).Take(1).Select(land => land.Key).Append(7).ToArray();
+        launch.UntilExact(ground, [.. regions.Select(ground.Cut.NodeOf)]);
         var coarse = new CoarseSurface(recipe, map);
         var random = new Random(5);
         var (chunk, plain) = (new SurfaceChunk(), new SurfaceChunk());
-        var closest = 0.0;
+        var (closest, over) = (0.0, 0);
         for (var n = 0; n < 100; n++)
         {
-            var node = ground.Cut.NodeOf(n % 2 == 0 ? 0 : 13);
+            var node = ground.Cut.NodeOf(regions[n % 2]);
             var towards = random.Next(4);
-            for (var depth = random.Next(0, 22); depth > 0; depth--)
+            for (var depth = n < 2 ? 0 : random.Next(0, 22); depth > 0; depth--)
             {
                 node = node.Child(n % 3 == 0 ? towards : random.Next(4));
             }
@@ -152,11 +189,15 @@ public sealed class BodyRegionsTests : IDisposable
                 var direction = CubeSphere.Direction(node.Face, (((long)node.X * SurfaceChunk.Quads) + i + u) * scale, (((long)node.Y * SurfaceChunk.Quads) + j + v) * scale);
                 var off = double3.Distance(drawn, direction * (radius + surface.Sample(direction).Height));
                 closest = Math.Max(closest, off / surface.LevelError(node.Level));
-                Assert.True(off <= surface.LevelError(node.Level), $"{node}: {off:G4} m off, over {surface.LevelError(node.Level):G4} m");
+                over += off <= surface.LevelError(node.Level) ? 0 : 1;
+                Assert.True(valleys != 0 || over == 0, $"{node}: {off:G4} m off, over {surface.LevelError(node.Level):G4} m");
             }
         }
 
-        TestContext.Current.TestOutputHelper?.WriteLine($"A drawn point came to {closest:P0} of the error");
+        // The Bounds hold for every sample, the error for all but a few: what rivers make is searched for, not reckoned, and all but about one
+        // of 10,000 points keep to it (ValleyLimits).
+        Assert.True(over <= 5, $"{over} of 20,000 points lie farther off than their level's error, the farthest at {closest:P0} of it.");
+        TestContext.Current.TestOutputHelper?.WriteLine($"A drawn point came to {closest:P0} of the error, {over} went over it");
     }
 
     // A later launch reads all solves back; a changed stage makes them again; and either way the ground is the same or new
@@ -210,7 +251,7 @@ public sealed class BodyRegionsTests : IDisposable
         var chunks = Enumerable.Range(0, 5).Select(_ => new SurfaceChunk()).ToArray();
         foreach (var (launch, k) in ((Launch, int)[])[(plain, 0), (broken, 1), (tooFar, 2), (tooSteep, 3), (riverless, 4)])
         {
-            var ground = launch.Regions.Of(Earth, k == 4 ? noLakes : map, 1);
+            var ground = launch.Regions.Of(Plain, k == 4 ? noLakes : map, 1);
             var node = ground.Cut.NodeOf(0);
             launch.UntilExact(ground, node);
             Assert.True(ground.TryGround(node, out var surface));
@@ -225,176 +266,6 @@ public sealed class BodyRegionsTests : IDisposable
         hopeless.Until(() => stuck.StateOf(beside) == GroundState.Failed && stuck.StateOf(inside) == GroundState.Exact, "both end", stuck, inside, beside);
         Assert.False(stuck.TryGround(beside, out _));
         Assert.Equal(GroundState.Missing, stuck.StateOf(new NodeId(0, 0, 0, 0)));
-    }
-
-    // A landing goes ahead of another body's Bake, whatever priority the game gave that, and the Bake goes on afterwards.
-    [Fact]
-    public void Want_BesideAnotherBodysBake_IsMadeFirst()
-    {
-        using var launch = new Launch(threads: 2);
-        using var mayEnd = new ManualResetEventSlim();
-        var baking = new ManualResetEventSlim();
-        using var bakes = new BodyBakes(launch.Pool, cache: null, NullLogger.Instance, time: null, [new EndlessStage(baking, mayEnd)], 16, 32);
-        var bake = bakes.Request(Earth with { Seed = 9 }, priority: 1e9f);
-        Eventually.Until(() => baking.IsSet, "the Bake runs");
-
-        var ground = launch.Regions.Of(Earth, Map(Earth), 1);
-        launch.UntilExact(ground, Middle(ground.Cut.NodeOf(0)));
-
-        Assert.Equal(BodyBakeState.Baking, bake.State);
-        mayEnd.Set();
-        Eventually.Until(
-            () =>
-            {
-                bakes.Integrate();
-                return bake.State != BodyBakeState.Baking;
-            },
-            "the Bake ends");
-        Assert.Equal(BodyBakeState.Done, bake.State);
-        baking.Dispose();
-    }
-
-    // Somebody paces over a border: nothing is thrown away. Somebody leaves: what was being made stops, solves go as soon as
-    // their regions have what is wanted, and of the regions only the last few stay.
-    [Fact]
-    public void Ground_NobodyWantsAnyMore_StopsBeingMade_AndTheOldestGoes()
-    {
-        var time = new FakeTimeProvider();
-        using var gate = new ManualResetEventSlim();
-        var stage = new FakeStage { Before = context => WaitFor(gate, context) };
-        using var launch = new Launch(stages: [new RegionHeightStage(), stage], time: time, kept: 2);
-        var ground = launch.Regions.Of(Earth, Map(Earth), 1);
-        var here = Middle(ground.Cut.NodeOf(0));
-        var there = Middle(ground.Cut.NodeOf(3));
-        for (var n = 0; n < 6; n++)
-        {
-            time.Advance(TimeSpan.FromSeconds(2));
-            var place = n % 2 == 0 ? here : there;
-            launch.Until(() => !stage.Ran.IsEmpty, "a solve runs", ground, place);
-        }
-
-        gate.Set();
-        launch.UntilExact(ground, here, there);
-        Assert.Equal([0, 3], stage.Ran.Order());
-
-        gate.Reset();
-        var away = Middle(ground.Cut.NodeOf(12));
-        launch.Until(() => stage.Ran.Count == 3, "another solve runs", ground, away);
-        time.Advance(TimeSpan.FromSeconds(6));
-        launch.Until(() => launch.Pool.Stats.Running == 0 && launch.Pool.Stats.Queued == 0, "that solve stops");
-        Assert.Equal(GroundState.Missing, ground.StateOf(away));
-        gate.Set();
-
-        foreach (var region in (int[])[0, 3, 5, 9])
-        {
-            launch.UntilExact(ground, Middle(ground.Cut.NodeOf(region)));
-            time.Advance(TimeSpan.FromSeconds(6));
-            launch.Regions.Integrate();
-        }
-
-        Assert.Equal((2, 0), (ground.RegionsHeld, ground.SolvesHeld));
-        Assert.Equal((GroundState.Missing, GroundState.Exact), (ground.StateOf(here), ground.StateOf(Middle(ground.Cut.NodeOf(9)))));
-
-        // What went comes back.
-        launch.UntilExact(ground, here);
-        Assert.True(launch.Regions.Forget(ground));
-        Assert.False(launch.Regions.Forget(ground));
-    }
-
-    // Under a landing the ground comes first, though Nodes beside it that also need the neighbours are named with it. When
-    // those are no longer named, the neighbours aren't made, though the region still is.
-    [Fact]
-    public void Want_OfSeveralNodesInARegion_MakesTheMostUrgentFirst_AndOnlyWhatIsStillNamed()
-    {
-        var time = new FakeTimeProvider();
-        using var gate = new ManualResetEventSlim();
-        var stage = new FakeStage { Before = context => WaitFor(gate, context) };
-        using var launch = new Launch(threads: 1, stages: [new RegionHeightStage(), stage], time: time);
-        var ground = launch.Regions.Of(Earth, Map(Earth), 1);
-        var here = Middle(ground.Cut.NodeOf(3));
-        GroundWant[] both = [new(Corner(ground.Cut.NodeOf(3), 0, 5), 1), new(here, 100)];
-        launch.Until(() => launch.Pool.Stats is { Queued: 0, Running: 0, Finished: 0 }, "the coarse map is laid out");
-
-        // The only worker is held until all solves are queued: a free one takes the first that is, whatever comes after.
-        using var lane = launch.Pool.AddLane(GenerationBand.Ground);
-        using var queued = new ManualResetEventSlim();
-        var holding = lane.Enqueue(new Holding(queued), 0);
-        try
-        {
-            Eventually.Until(() => launch.Pool.Stats.Running == 1, "the worker is held");
-            launch.Until(() => launch.Pool.Stats.Queued > 1, "the solves are queued", ground, both);
-        }
-        finally
-        {
-            lane.Cancel(holding);
-            queued.Set();
-        }
-
-        launch.Until(() => !stage.Ran.IsEmpty, "a solve runs", ground, both);
-        time.Advance(TimeSpan.FromSeconds(6));
-        ground.Want([new(here, 100)]);
-        launch.Regions.Integrate();
-        gate.Set();
-        launch.UntilExact(ground, here);
-        launch.Until(() => launch.Pool.Stats is { Queued: 0, Running: 0, Finished: 0 }, "nothing more is made", ground, here);
-        Assert.Equal([3], stage.Ran);
-    }
-
-    // At whatever step a body is forgotten or all are, with that step done and not yet taken in: the coarse map laid out,
-    // then its rivers piece by piece, the cache looked through, a solve made, a region mixed and the drawn ground's step beside it. Nothing of it stays in
-    // the pool, and nothing goes on.
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void Stopping_WhileARegionIsMade_LeavesNothingInThePool(bool forgets)
-    {
-        var map = Map(Earth);
-        var (rivers, pieces) = (CoarseWear.Of(Earth, map, new MapShape(Earth, map))!, 1);
-        while (!rivers.Lay(400))
-        {
-            pieces++;
-        }
-
-        Assert.InRange(pieces, 2, 20);
-        for (var steps = 0; steps < pieces + 4; steps++)
-        {
-            using var folder = new TemporaryFolder();
-            using var mayEnd = new ManualResetEventSlim(); // Or a quick solve is started and taken in by one Integrate: a step less.
-            var stage = new FakeStage { Before = context => WaitFor(mayEnd, context) };
-            using var launch = new Launch(folder.Path, stages: [new RegionHeightStage(), stage], isDrawn: true, waysAtOnce: 400);
-            var ground = launch.Regions.Of(Earth, map, 1);
-            WaitForStep();
-            for (var step = 0; step < steps; step++)
-            {
-                mayEnd.Reset();
-                ground.Want([new(Middle(ground.Cut.NodeOf(0)), 1)]);
-                launch.Regions.Integrate();
-                WaitForStep();
-            }
-
-            Assert.Equal(steps < pieces + 2 ? 0 : 1, stage.Ran.Count);
-            Assert.Equal(steps > 0, ground.Drawn is not null);
-            if (forgets)
-            {
-                launch.Regions.Forget(ground);
-                Assert.Equal(0, launch.Pool.Stats.Finished);
-                launch.Regions.Integrate();
-            }
-            else
-            {
-                launch.Regions.Dispose();
-            }
-
-            Assert.True(launch.Pool.Stats is { Queued: 0, Running: 0, Finished: 0 }, $"{steps} steps: {launch.Pool.Stats}");
-            Assert.Throws<ObjectDisposedException>(() => ground.Want([]));
-            Assert.False(ground.TryStep(out _));
-
-            void WaitForStep()
-            {
-                mayEnd.Set();
-                Eventually.Until(() => launch.Pool.Stats is { Queued: 0, Running: 0, Finished: > 0 }, $"step {steps} is done");
-            }
-        }
     }
 
     // A share of the sea at either end is a promise on exact ground too, also when the body's orbit gives it. The sea is
@@ -467,13 +338,26 @@ public sealed class BodyRegionsTests : IDisposable
         return top;
     }
 
-    private static void WaitFor(ManualResetEventSlim gate, GenContext context)
+    internal static void WaitFor(ManualResetEventSlim gate, GenContext context)
     {
         while (!gate.IsSet)
         {
             context.PausePoint();
             Thread.Yield();
         }
+    }
+
+    /// <summary>What a test's regions are made by.</summary>
+    public enum Stages
+    {
+        /// <summary>Nothing but coarse ground.</summary>
+        None,
+
+        /// <summary>A made-up stage that changes every cell by as much as it may.</summary>
+        AtTheirLimit,
+
+        /// <summary>Those a game has.</summary>
+        OfTheEngine,
     }
 
     internal sealed class Launch : IDisposable
@@ -517,26 +401,6 @@ public sealed class BodyRegionsTests : IDisposable
         }
     }
 
-    // Keeps a worker busy until the gate opens.
-    private sealed class Holding(ManualResetEventSlim gate) : IStreamingWork
-    {
-        public void Read()
-        {
-            while (!gate.IsSet)
-            {
-                Thread.Yield();
-            }
-        }
-
-        public void Decode()
-        {
-        }
-
-        public void Cancelled()
-        {
-        }
-    }
-
     // Adds to the heights before it, or gives level ground as a chain's first.
     internal sealed class FakeStage(int version = 1) : RegionStage<NoParameters>
     {
@@ -576,23 +440,6 @@ public sealed class BodyRegionsTests : IDisposable
             }
 
             return new BodyMap(input.Grid, [new BodyLayer<float>("height", height)]);
-        }
-    }
-
-    // A body's stage that goes on until it may end, letting other work in as a real one does.
-    private sealed class EndlessStage(ManualResetEventSlim runs, ManualResetEventSlim mayEnd) : BodyStage<NoParameters>
-    {
-        public override string Id => "endless";
-
-        public override int Version => 1;
-
-        protected override NoParameters Read(BodyInput body) => default;
-
-        protected override BodyMap Run(NoParameters parameters, BodyStageInput input, GenContext context)
-        {
-            runs.Set();
-            WaitFor(mayEnd, context);
-            return new BodyMap(input.Grid, [new BodyLayer<float>("height", new float[input.Grid.Count])]);
         }
     }
 }

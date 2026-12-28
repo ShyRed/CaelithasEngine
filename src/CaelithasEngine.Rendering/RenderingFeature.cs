@@ -152,6 +152,13 @@ public sealed record RenderingSettings
     /// <summary>How an Atmosphere's clouds draw where its <see cref="Atmospheres.AtmosphereInstance.Clouds"/> names a layer. Defaults to <see cref="CloudQuality.High"/>.</summary>
     [JsonConverter(typeof(JsonStringEnumConverter<CloudQuality>))]
     public CloudQuality Clouds { get; init; } = CloudQuality.High;
+
+    /// <summary>
+    /// How finely mist with light shafts draws where an Atmosphere's <see cref="Atmospheres.AtmosphereInstance.Mist"/> names a
+    /// layer. Defaults to <see cref="MistQuality.Off"/>; changing it rebuilds the render plan once.
+    /// </summary>
+    [JsonConverter(typeof(JsonStringEnumConverter<MistQuality>))]
+    public MistQuality Mist { get; init; }
 }
 
 /// <summary>How the game sets up rendering in code.</summary>

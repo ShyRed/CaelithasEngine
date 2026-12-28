@@ -6,6 +6,7 @@ using CaelithasEngine.Core.Entities;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Procedural.Creatures;
+using CaelithasEngine.Procedural.Grass;
 
 namespace CaelithasKingdoms;
 
@@ -56,14 +57,15 @@ public sealed class WalkerRules
     /// <summary>The most walkers: each of their stones is an instance of its own, which costs the main thread.</summary>
     public const int Most = 10;
 
-    /// <summary>The rules for <paramref name="count"/> walkers on a morning's home body.</summary>
+    /// <summary>The rules for <paramref name="count"/> walkers on a morning's home body, with its field wall or without.</summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="count"/> is not 1 to <see cref="Most"/>.</exception>
-    public WalkerRules(DawnWorld world, int count)
+    public WalkerRules(DawnWorld world, int count, bool hasWall = false)
     {
         ArgumentNullException.ThrowIfNull(world);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(count);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(count, Most);
         World = world;
+        Wall = hasWall ? HomeWall.Sample.On(world.Ground, world.Point * (1 / world.Point.Length())).Strips : [];
         var seed = Seed.From(61);
         var context = new GenContext(new GenScratch(0));
         Recipes = [.. Enumerable.Range(0, count).Select(i => StoneWalkerRecipe.From((i % 3) switch { 0 => 4, 1 => 2, _ => 6 }, seed.At((ulong)i)))];
@@ -74,6 +76,9 @@ public sealed class WalkerRules
 
     /// <summary>The morning's world, whose ground they walk on.</summary>
     public DawnWorld World { get; }
+
+    /// <summary>The ground under the field wall, which they go round; empty without one.</summary>
+    public ImmutableArray<GrassStrip> Wall { get; }
 
     /// <summary>One Recipe a walker.</summary>
     public ImmutableArray<StoneWalkerRecipe> Recipes { get; }

@@ -21,14 +21,14 @@ namespace CaelithasKingdoms.Game;
 // The stone walkers of the morning: an Authority moves them (WalkerSystem), and this draws them. Used after DawnFeature, so
 // that a Frame reads the player's new place, and before the renderer. Only when there are walkers: a game without them hosts
 // no Authority and pays nothing.
-internal sealed class WalkerFeature(int count) : Feature
+internal sealed class WalkerFeature(int count, bool hasWall) : Feature
 {
     private const string Flag = "--walkers";
 
     // How many a game without a flag has.
     private const int Usual = 3;
 
-    public override string UseCall => "Use(new WalkerFeature(count))";
+    public override string UseCall => "Use(new WalkerFeature(count, hasWall))";
 
     public override ProcessRoles Roles => ProcessRoles.Client;
 
@@ -56,7 +56,7 @@ internal sealed class WalkerFeature(int count) : Feature
 
     protected override void Start(GameContext game)
     {
-        var rules = new WalkerRules(DawnWorld.Generate(DawnRecipe.Sample), count);
+        var rules = new WalkerRules(DawnWorld.Generate(DawnRecipe.Sample), count, hasWall);
         game.Authority.Add(new WalkerSystem(game.Authority.World, rules));
         var draw = new WalkerDraw(game, rules);
         game.Client.Add(draw);
@@ -67,8 +67,8 @@ internal sealed class WalkerFeature(int count) : Feature
 internal static class WalkerFeatures
 {
     // None leaves the game as it is without them: no Authority, no World and no Tick.
-    public static EngineAppBuilder UseWalkers(this EngineAppBuilder builder, int count) =>
-        count == 0 ? builder : builder.UseAuthority().Use(new WalkerFeature(count));
+    public static EngineAppBuilder UseWalkers(this EngineAppBuilder builder, int count, bool hasWall) =>
+        count == 0 ? builder : builder.UseAuthority().Use(new WalkerFeature(count, hasWall));
 }
 
 // Owned by the main thread. Allocates nothing in a Frame once every stone has its mesh.

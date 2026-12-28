@@ -9,7 +9,7 @@ namespace CaelithasKingdoms.Game;
 // --world 5, --world 5:frozen, --world 5:frozen:7.
 internal readonly record struct WorldChoice(int Body, string? Kind = null, ulong Seed = 0)
 {
-    private const string Kinds = "temperate, desert, ocean, frozen or rocky";
+    private const string Kinds = "temperate, noise, desert, ocean, frozen or rocky";
 
     public static WorldChoice Parse(string value)
     {
@@ -46,6 +46,9 @@ internal readonly record struct WorldChoice(int Body, string? Kind = null, ulong
     private static BodyRecipe? StartOf(string kind) => kind switch
     {
         "temperate" => BodyRecipe.Temperate,
+
+        // The same with hills of noise and no river's bed, to measure what rivers cost.
+        "noise" => BodyRecipe.Temperate with { Valleys = 0 },
         "desert" => BodyRecipe.Desert,
         "ocean" => BodyRecipe.Ocean,
         "frozen" => BodyRecipe.Frozen,

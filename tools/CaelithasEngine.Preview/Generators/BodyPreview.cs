@@ -41,6 +41,7 @@ internal sealed record BodyFile(
     double? Rainfall = null,
     double? RainFactor = null,
     double? SmallestRiver = null,
+    double? Valleys = null,
     double? VolcanoChains = null,
     double? VolcanoHeight = null,
     double? OldRanges = null,
@@ -59,6 +60,7 @@ internal sealed record BodyFile(
 /// the more land they drain. <c>temperature</c> is the yearly mean on the ground and <c>season</c> how far summer lies above it,
 /// each with the coasts. <c>rain</c> is the year's rain and snow and <c>runoff</c> what rivers get of it, both with arrows for the
 /// year's mean wind, longer the stronger it is. <c>hardness</c> is how well rock withstands rivers, light where it is hard.
+/// <c>class</c> is the Surface Class, each of the default table in a colour like its ground's.
 /// </summary>
 internal sealed class BodyPreview : PreviewGenerator<BodyFile>
 {
@@ -85,6 +87,13 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
         (2.2f, new(30, 60, 150)), (4, new(60, 10, 90)), (8, new(220, 40, 160)), (16, new(255, 220, 250)),
     ];
 
+    // By the rows of SurfaceClasses.Default.
+    private static readonly Rgba[] Classes =
+    [
+        new(44, 98, 160), new(90, 160, 220), new(240, 246, 252), new(40, 34, 36), new(84, 66, 62), new(150, 144, 138), new(188, 184, 176), new(150, 160, 130), new(232, 200, 130),
+        new(204, 180, 140), new(206, 190, 84), new(110, 160, 60), new(20, 96, 40), new(56, 100, 84), new(190, 200, 120), new(140, 160, 86), new(20, 120, 90), new(70, 136, 60),
+    ];
+
     private static readonly Rgba ArrowColour = new(20, 20, 26);
 
     // Metres, and the colour there: an atlas's.
@@ -109,7 +118,7 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
     // The Bake is Gameplay Output: its picture must match exactly.
     public override bool ExactPictures => true;
 
-    public override string Summary => """a generated body's map: {"layer": "height" | "plate" | "uplift" | "water" | "temperature" | "season" | "rain" | "runoff" | "hardness", "width": 512, "size": 64 | 256, "relief": 1, "oceanShare": 0.7, "plates": 24, "drift": 0.8, "volcanoChains": 3, "oldRanges": 1, ...} (any number of a BodyRecipe and its Tectonics; "noPlates": true for noise alone; "natural": true for the volcanoes and old ranges it would have; "world": "temperate" | "desert" | "ocean" | "frozen" | "rocky" to start from; "light", "tilt", "eccentricity", "midsummer", "day", "year" for an orbit)""";
+    public override string Summary => """a generated body's map: {"layer": "height" | "plate" | "uplift" | "water" | "temperature" | "season" | "rain" | "runoff" | "hardness" | "class", "width": 512, "size": 64 | 256, "relief": 1, "oceanShare": 0.7, "plates": 24, "drift": 0.8, "volcanoChains": 3, "oldRanges": 1, ...} (any number of a BodyRecipe and its Tectonics; "noPlates": true for noise alone; "natural": true for the volcanoes and old ranges it would have; "world": "temperate" | "desert" | "ocean" | "frozen" | "rocky" to start from; "light", "tilt", "eccentricity", "midsummer", "day", "year" for an orbit)""";
 
     protected override JsonTypeInfo<BodyFile> FileType => File;
 
@@ -125,9 +134,9 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
             throw new RecipeException($"A body map has 64 or 256 cells along a cube face's edge, not {file.Size}.");
         }
 
-        if (file.Layer is not (HeightStage.Layer or HeightStage.Uplift or PlateStage.Layer or Water or ClimateStage.Temperature or Season or RainStage.Rain or RainStage.Runoff or ErosionStage.Hardness))
+        if (file.Layer is not (HeightStage.Layer or HeightStage.Uplift or PlateStage.Layer or Water or ClimateStage.Temperature or Season or RainStage.Rain or RainStage.Runoff or ErosionStage.Hardness or SurfaceClassStage.Layer))
         {
-            throw new RecipeException($"A body map shows the layer 'height', 'plate', 'uplift', 'water', 'temperature', 'season', 'rain', 'runoff' or 'hardness', not '{file.Layer}'.");
+            throw new RecipeException($"A body map shows the layer 'height', 'plate', 'uplift', 'water', 'temperature', 'season', 'rain', 'runoff', 'hardness' or 'class', not '{file.Layer}'.");
         }
 
         if (file.World is not (null or "temperate" or "desert" or "ocean" or "frozen" or "rocky"))
@@ -232,6 +241,7 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
                 Rainfall = file.Rainfall ?? recipe.Rainfall,
                 RainFactor = file.RainFactor ?? recipe.RainFactor,
                 SmallestRiver = file.SmallestRiver ?? recipe.SmallestRiver,
+                Valleys = file.Valleys ?? recipe.Valleys,
                 Landforms = new Landforms { VolcanoChains = file.VolcanoChains ?? (file.Natural ? null : 0), VolcanoHeight = file.VolcanoHeight ?? 1, OldRanges = file.OldRanges ?? (file.Natural ? null : 0) },
                 Orbit = !hasOrbit ? null : earth with
                 {
@@ -266,6 +276,7 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
             var plates = map.Layer<byte>(PlateStage.Layer);
             var hardness = map.Layer<byte>(ErosionStage.Hardness);
             var lakes = map.Layer<int>(DrainageStage.Lake);
+            var classes = map.Layer<byte>(SurfaceClassStage.Layer);
             var heights = map.Layer<float>(HeightStage.Layer);
             var water = file.Layer is RainStage.Rain or RainStage.Runoff ? new BodyField(map, file.Layer) : null;
             for (var y = 0; y < lines; y++)
@@ -301,6 +312,7 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
                         RainStage.Rain or RainStage.Runoff => Outlined(Ramp(Wetness, water!.Sample(place, out _)), IsCoast(map.Grid, heights, cell)),
                         Water => Lit(Ramp(Atlas, metres), light),
                         ErosionStage.Hardness => Outlined(new Rgba(hardness[cell], hardness[cell], hardness[cell]), IsCoast(map.Grid, heights, cell)),
+                        SurfaceClassStage.Layer => Lit(Classes[classes[cell]], light),
                         HeightStage.Uplift => Lit(Ramp(Raised, uplift[cell]), metres < 0 ? 0.6 * light : light),
                         _ => IsBorder(map.Grid, plates, cell) ? new Rgba(255, 255, 255) : Lit(OfPlate(plates[cell]), metres < 0 ? 0.55 * light : light),
                     });

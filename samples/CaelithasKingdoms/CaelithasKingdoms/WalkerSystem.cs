@@ -121,7 +121,7 @@ public sealed class WalkerSystem : ITickSystem
 
     private WalkerGround LookAround()
     {
-        var ground = new WalkerGround(_rules.World.Ground, ForestRecipe.Sample, _rules.World.Point, Reach);
+        var ground = new WalkerGround(_rules.World.Ground, ForestRecipe.Sample, _rules.World.Point, Reach, _rules.Wall.AsSpan());
         for (var i = 0; i < _starts.Length; i++)
         {
             _starts[i] = PickStart(ground, i);

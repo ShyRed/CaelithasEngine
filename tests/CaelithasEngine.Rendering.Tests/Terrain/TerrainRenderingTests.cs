@@ -310,6 +310,10 @@ public sealed class TerrainRenderingTests : IDisposable
         Goldens.AssertMatches(path, Goldens.RendererOf(renderer.Timings.Report().Driver), "terrain-far-field");
         Allocations.AssertNone(host.Client.RunFrame, runs: 10);
 
+        // The patches turn the meadow between dry and wet on every GPU, those without a golden too: an AMD driver read the far field from
+        // elsewhere, and the meadow kept one colour, went dark or glowed (#533).
+        Assert.InRange(Spread(PngImage.Read(path)), 0.045, 0.062);
+
         // From 320 m up the far field covers all the ground, but the Ground Cover map lies under the camera, on Nodes
         // whose Grass Field is bare: there the layers show, as without a far field.
         var scatter = new ScatterGenerator().Generate(new ScatterRecipe(new Seed(7), surface.Radius, [new ScatterLayer("rocks", 3)]), context);
@@ -799,6 +803,22 @@ public sealed class TerrainRenderingTests : IDisposable
             "a screenshot");
         Assert.True(shot.IsWritten, shot.Failure);
         return PngImage.Read(file);
+    }
+
+    // How far red over green varies over a picture's lower half, its ground: the standard deviation.
+    private static double Spread(PngImage image)
+    {
+        double count = 0, sum = 0, squares = 0;
+        for (var y = image.Height / 2; y < image.Height; y++)
+        {
+            for (var x = 0; x < image.Width; x++)
+            {
+                var ratio = image.Sample(x, y, 0) / Math.Max(1.0, image.Sample(x, y, 1));
+                (count, sum, squares) = (count + 1, sum + ratio, squares + (ratio * ratio));
+            }
+        }
+
+        return Math.Sqrt((squares / count) - (sum / count * (sum / count)));
     }
 
     // How far two pictures are apart on average, of 255.

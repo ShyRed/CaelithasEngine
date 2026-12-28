@@ -211,12 +211,17 @@ public sealed class KingdomsTests
     [InlineData("47", false, "belt", null)]
     [InlineData("47:shape", true, "globe", null)]
     [InlineData("47:fresh", false, "coast", null)]
+    [InlineData("47", false, "belt:360", null)]
+    [InlineData("47", false, "belt:noon", "minutes after sunrise")]
+    [InlineData("47:noise", false, "at:-12.5,40,270", null)]
+    [InlineData("giant-mountains:noise", false, "at:-12.5,40,270,1.7,0,60", null, 4)]
     [InlineData("47:erosion", false, "orbit", "exact ground made anew")]
-    [InlineData("47", false, "edge", "coast, inland, belt, orbit or globe")]
+    [InlineData("47", false, "edge", "coast, inland, belt, river")]
+    [InlineData("47", false, "at:12,north", "latitude, longitude and azimuth")]
     [InlineData(null, false, "belt", "needs --body")]
     [InlineData("home", false, "coast", "a body's Seed")]
     [InlineData("--quit", false, "coast", "a body's Seed")]
-    public void A_run_on_a_generated_body_names_its_Seed_and_that_body_s_stops(string? body, bool isShape, string stop, string? wrong)
+    public void A_run_on_a_generated_body_names_its_Seed_and_that_body_s_stops(string? body, bool isShape, string stop, string? wrong, ulong seed = 47)
     {
         string[] args = body is null ? ["--quit"] : ["--body", body, "--quit"];
         CameraStop Read(out BodyOption? option) => CameraStop.Parse(stop, isOnBody: (option = BodyOption.Parse(args)) is not null);
@@ -227,8 +232,8 @@ public sealed class KingdomsTests
             return;
         }
 
-        Assert.Equal(stop, Read(out var read).Name);
-        Assert.Equal(new BodyOption(47, isShape, body!.EndsWith(":fresh", StringComparison.Ordinal)), read);
+        Assert.Equal(stop.Split(':')[0], Read(out var read).Name);
+        Assert.Equal(new BodyOption(seed, isShape, body!.EndsWith(":fresh", StringComparison.Ordinal), body.EndsWith(":noise", StringComparison.Ordinal), seed == 47 ? null : body.Split(':')[0]), read);
     }
 
     // Any Seed has every stop, on dry land where the sun rises each day, the coast with the sea ahead.

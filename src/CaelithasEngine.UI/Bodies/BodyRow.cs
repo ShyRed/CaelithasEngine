@@ -63,6 +63,10 @@ public sealed record BodyRow(string Page, string Label, SliderRange Range, Func<
             Own = _ => EarthRadius / 1000, Format = "{0:#,0} km", Help = "To the centre. Earth has 6,371 km.",
         },
         Times(Ground, "Heights", 3, r => r.Relief, (r, v) => r with { Relief = v }, "0 is a smooth ball, 3 is giant heights."),
+        new(Ground, "Valleys", new(0, 1, 0.1f), r => r.Valleys, (r, v) => r with { Valleys = v })
+        {
+            Typical = 1, Help = "Hills shaped by water. 0 is none of it.",
+        },
         Times(Ground, "Mountain belts", 3, r => r.Tectonics.Strength, (r, v) => r with { Tectonics = r.Tectonics with { Strength = v } }, "Mountains where plates meet. 0 is none."),
         new(Ground, "Plates", new(0, Tectonics.MaxPlates, 1), r => r.Tectonics.Style == TectonicStyle.None ? 0 : r.Tectonics.Plates, WithPlates)
         {

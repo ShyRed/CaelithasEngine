@@ -57,6 +57,7 @@ The plan, slices, session briefs and results of each milestone and phase, in bui
 - [worlds-results-region-erosion.md](worlds-results-region-erosion.md): what W5c, the erosion of a region, measured: slopes and peaks at 10 km cells, edges, what was tried, waits, and its weak spots.
 - [worlds-results-many-bodies.md](worlds-results-many-bodies.md): what W2g built and measured: sizes of a body, memory and cache budgets.
 - [worlds-results-rivers.md](worlds-results-rivers.md): what W5d, the River Network, built and measured, part by part.
+- [worlds-results-river-ground.md](worlds-results-river-ground.md): what W5e, the ground that rivers carve, built and measured.
 - [worlds-results-drainage.md](worlds-results-drainage.md): what W5a, routing and lakes, measured, and its rivers' weak spots.
 - [worlds-results-runtime.md](worlds-results-runtime.md): what the Worlds phase's runtime lane built and measured, from W2a on.
 - [worlds-results-regions.md](worlds-results-regions.md): what W0b, fine ground region by region, measured, what it rejected and which limits it misses.
@@ -66,3 +67,7 @@ The plan, slices, session briefs and results of each milestone and phase, in bui
 - [worlds-results-orbit.md](worlds-results-orbit.md): what W1c, the home body from orbit, built and measured.
 - [worlds-results-arrival.md](worlds-results-arrival.md): why reaching a forest with an empty cache dropped Frames, and what the quick Impostor gained and cost.
 - [worlds-results-stamps.md](worlds-results-stamps.md): what W3b built and measured: volcano chains, old ranges and pins of both, their heights through erosion, what they cost, and the proof that other bodies keep every bit.
+
+## M4
+
+- [m4-bodies-in-motion.md](m4-bodies-in-motion.md): the plan for milestone M4, whose first half runs beside the Worlds phase: first structures, Creatures, a person and a horse, then wind, boat and glider; its decisions, slices B1 to B10, spikes, budgets and risks.

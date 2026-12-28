@@ -115,6 +115,9 @@ internal sealed unsafe partial class ViewPass
     // The ring's address of a View's constants.
     private ulong ViewAddress(int slot, int view) => _rings[slot].Address + (ulong)(view * sizeof(ViewConstants));
 
+    // The same, for the passes after the Views that read them too (MistPass).
+    internal ulong AddressOf(int slot, int view) => ViewAddress(slot, view);
+
     private DrawPush DrawPushFor(int slot, int view)
     {
         var ring = _rings[slot].Address;

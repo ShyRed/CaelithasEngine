@@ -9,21 +9,27 @@ What a session runs on its own machine, and what keeps the suite fast. Split out
 The maintainer's rule of 2026-12-23, for people and agents:
 
 - **Run what the change can affect,** in Release: the changed package's test project, or only the classes that cover the changed code (`--filter-class "*.ImpostorTests"`), and the projects of the packages that use what changed. After a wide change, such as one in `Core`'s public behaviour, pick the classes closest to it and leave the breadth to CI.
-- **Rendering or sample changes add the `LocalGpu` smoke run** ([command](gpu-tests.md#local-real-gpu-runs)).
+- **Changes of rendering, the sample or a body's Bake stages add the `LocalGpu` smoke run** ([command](gpu-tests.md#local-real-gpu-runs)).
 - **CI covers the rest.** Before every merge the PR tier runs every small test, and the `Gpu` tests on lavapipe when the change can reach them. `Slow` tests and Windows wait for the nightly, so run the `Slow` tests your change can affect ([which tier](testing-and-ci.md#which-tier-a-test-runs-in)). No session runs the whole suite locally, not even once at the end.
 - **The PR says both:** the summary line of each local run, and what was left to CI.
 
-## The nightly run on a real GPU
+## Checking main on a real GPU
 
-One full run a night on the laptop's GPU catches what only a real GPU shows, such as a driver's validation errors. The orchestrator starts it by hand, when no session needs the machine:
+CI has no real GPU, so a change can be green there and still break the game. No rule names every such change beforehand: #531 drew nothing, skipped the smoke run, and broke it with one more Bake stage. So main itself is checked, by the orchestrator, no more than this (maintainer, 2026-12-28: "a good practice and not overdo it"):
+
+| When | What | Takes |
+| --- | --- | --- |
+| After a group of merges that touched `src/`, `samples/` or `tests/`, at most every two hours | The [smoke run](gpu-tests.md#local-real-gpu-runs) | A few minutes |
+| Once a night, if main has changed since the last time | Every `Gpu` and `LocalGpu` test, then the terrain and grass classes [on an AMD GPU](gpu-tests.md#local-real-gpu-runs) | Longer; at most an hour, or it gets shorter |
 
 ```bash
-git lfs pull
-dotnet run -c Release --project tools/CaelithasEngine.Cook -- samples/CaelithasKingdoms/assets --out artifacts/packs/caelithaskingdoms.cpack
-dotnet test -c Release --filter-not-trait Category=Quarantine
+dotnet test -c Release --filter-trait Category=Gpu --filter-trait Category=LocalGpu
 ```
 
-A failure is fixed or reverted the next morning, as for a red nightly ([ci-pipeline.md](ci-pipeline.md#ci-tiers)). Lavapipe may not show it, so look for the change by rerunning the failing class on that GPU.
+- **The rest stays with CI:** its nightly runs every headless test on both systems, so none of them runs here again.
+- **It waits its turn** behind the sessions' own runs, and never beside a measured one.
+- **A failure is fixed or reverted the same day,** before more is merged into the same area. Lavapipe may not show it, so look for the change by rerunning the failing class on that GPU.
+- **On which machine:** the laptop, or the desktop while the laptop is away.
 
 ## Keeping it fast
 
@@ -45,8 +51,8 @@ Each CI test job has a budget for the wall time of its tests, checked by [test-b
 | Job | Budget | Measured, slowest runner seen |
 | --- | --- | --- |
 | `gpu`, each shard | 7 min | 4.7 min (`exposures` and `impostors` on an EPYC 7763) |
-| `build-test`, Linux | 2.5 min | 1.5 min |
-| `build-test`, Windows | 5 min | 1.6 min |
+| `build-test`, Linux, each [part](ci-pipeline.md#ci-and-cd) | 2.5 min | 1.2 min (`procedural`; `rest` 0.9), the first run in two parts, on a runner of middling speed |
+| `build-test`, Windows, each part | 5 min | 1.3 min (`procedural`; `rest` 1.0), the same run |
 | `lfs-assets` | 1 min | a few seconds |
 | Nightly `full-tests`, each [part](ci-pipeline.md#ci-and-cd) | 15 min | 8.7 min (`procedural`, on Windows) |
 

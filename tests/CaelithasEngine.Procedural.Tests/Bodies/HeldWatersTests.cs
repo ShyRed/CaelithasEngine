@@ -11,6 +11,7 @@ public sealed class HeldWatersTests
     [InlineData("Earth's size", 64)]
     [InlineData("no sea", 64)]
     [InlineData("the smallest", 64)]
+    [InlineData("hills of noise", 64)]
     [InlineData("Earth's size", 256, Traits = ["Category", "Slow"])]
     [InlineData("wet", 256, Traits = ["Category", "Slow"])]
     public void Rivers_OfAnyBody_RunDownToALakeOrTheSea(string world, int size)
@@ -20,12 +21,14 @@ public sealed class HeldWatersTests
             "no sea" => new BodyRecipe { OceanShare = 0, Rainfall = 1 },
             "the smallest" => new BodyRecipe { Radius = BodyRecipe.MinRadius },
             "wet" => new BodyRecipe { Rainfall = 5 },
+            "hills of noise" => new BodyRecipe { Valleys = 0 },
             _ => new BodyRecipe(),
         } with { Seed = 1 };
         var map = SharedBodies.Bake(recipe, size);
         var (coarse, fine, limits) = (map.Grid, BodyGrid.Whole(4 * size), HeightLimits.Of(new BodyInput(recipe)));
         var ground = new FineGround(new MapShape(recipe, map), fine);
-        var waters = new HeldWaters(map, ground, limits, 7);
+        var noise = world == "hills of noise" ? 1 : 0;
+        var waters = new HeldWaters(map, ground, limits, 7, noise);
         Assert.True(waters.Lay(int.MaxValue));
         var (downstream, lakes) = (map.Layer<byte>("downstream"), map.Layer<int>("lake"));
         var blocks = Enumerable.Range(0, coarse.Count).Where(block => waters.IsHeld(block) || Around(coarse, block).Any(waters.IsHeld)).ToArray();
@@ -40,6 +43,8 @@ public sealed class HeldWatersTests
             var (height, down) = (ground.At(cell), waters.DownOf(cell));
             At(cell, out var level);
             Assert.InRange(level, height - (HeightLimits.Down * limits.Scale) - 0.01, height + (HeightLimits.Up * limits.Scale) + 0.01);
+            // Where noise makes the hills, some dip by half its strength: under the sea's level, if a river lay lower.
+            Assert.True(level >= Math.Min(height, 0.49 * noise * Math.Min(ground.StrengthAt(cell), ground.MeanAt(cell))) - 0.01, $"A river lies at {level} m on ground of {height} m at cell {cell}.");
             raised += level > height + (100 * limits.Scale) ? 1 : 0;
             dry += down < 0 ? 1 : 0;
             straight += RunsStraight(cell) ? 1 : 0;

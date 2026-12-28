@@ -9,20 +9,20 @@ public sealed class WalkerTests
 {
     private const double TickSeconds = 1.0 / 30;
 
-    // Ten minutes of ten walkers, with nobody near: each stays clear of trees, rocks, steep ground, the rim and the others by
+    // Ten minutes of ten walkers, with nobody near: each stays clear of trees, rocks, the wall, steep ground, the rim and the others by
     // its own width, comes round, never turns or changes speed with a jerk, and does it all again the same.
     [Fact]
     [Trait("Category", "Slow")]
     public void Walkers_roam_clear_of_everything_smoothly_and_the_same_every_time()
     {
         var world = DawnWorld.Generate(DawnRecipe.Sample);
-        var ground = new WalkerGround(world.Ground, ForestRecipe.Sample, world.Point, WalkerSystem.Reach);
+        var ground = new WalkerGround(world.Ground, ForestRecipe.Sample, world.Point, WalkerSystem.Reach, new WalkerRules(world, 1, hasWall: true).Wall.AsSpan());
 
         Assert.Equal(Roam(), Roam());
 
         string Roam()
         {
-            var rules = new WalkerRules(world, WalkerRules.Most);
+            var rules = new WalkerRules(world, WalkerRules.Most, hasWall: true);
             using var host = TestHost.Start();
             host.Authority.Add(new WalkerSystem(host.Authority.World, rules));
             Tell(rules, default);
