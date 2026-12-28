@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Procedural.Terrain;
 
@@ -18,13 +17,13 @@ internal sealed class SmallRivers
     private readonly MapShape _shape;
     private readonly BodyWaters _waters;
     private readonly double _least;
-    private readonly ConcurrentDictionary<int, Made> _made = [];
+    private readonly Made?[] _made;
 
     /// <param name="cut">How the body is cut.</param>
     /// <param name="shape">What its coarse map gives to all ground.</param>
     /// <param name="waters">Its large rivers and other waters, with all ends found.</param>
     /// <param name="least">How wide the narrowest river with water is, in metres (<see cref="BodyRecipe.SmallestRiver"/>).</param>
-    public SmallRivers(BakeRegions cut, MapShape shape, BodyWaters waters, double least) => (_cut, _shape, _waters, _least) = (cut, shape, waters, least);
+    public SmallRivers(BakeRegions cut, MapShape shape, BodyWaters waters, double least) => (_cut, _shape, _waters, _least, _made) = (cut, shape, waters, least, new Made?[cut.Count]);
 
     /// <summary>What it keeps in memory.</summary>
     public long Bytes
@@ -32,9 +31,9 @@ internal sealed class SmallRivers
         get
         {
             var bytes = 0L;
-            foreach (var (_, made) in _made)
+            foreach (ref var made in _made.AsSpan())
             {
-                bytes += made.Rivers.Bytes + made.Cells.Bytes;
+                bytes += Volatile.Read(ref made) is { } held ? held.Rivers.Bytes + held.Cells.Bytes : 0;
             }
 
             return bytes;
@@ -61,7 +60,7 @@ internal sealed class SmallRivers
             return null;
         }
 
-        var before = _made.GetValueOrDefault(region);
+        var before = Volatile.Read(ref _made[region]);
         if (before is not null && (before.There == there || (orMore && (before.There & there) == there)))
         {
             return before.Cells;
@@ -72,12 +71,19 @@ internal sealed class SmallRivers
         var rivers = RegionRivers.Of(_cut, region, finished.Cells, solves, _shape, _waters, _least * DryShare, _least, known);
         rivers.RiverEnds.Go(int.MaxValue);
         var made = new Made(there, rivers, rivers.ByCell());
-        _made.AddOrUpdate(region, made, (_, other) => (other.There & there) == there ? other : made);
+
+        // Another thread may have made more meanwhile.
+        for (var held = before; !ReferenceEquals(held, made) && (held is null || (held.There & there) != there);)
+        {
+            var found = Interlocked.CompareExchange(ref _made[region], made, held);
+            held = ReferenceEquals(found, held) ? made : found;
+        }
+
         return made.Cells;
     }
 
     /// <summary>Lets go of a region's. Whoever holds them may go on using them.</summary>
-    public void Forget(int region) => _made.TryRemove(region, out _);
+    public void Forget(int region) => Volatile.Write(ref _made[region], null);
 
     private sealed record Made(int There, RegionRivers Rivers, RiverCells Cells);
 }
