@@ -365,7 +365,7 @@ internal sealed class RiverField
             for (var lanes = Vector256.LessThanOrEqual(away, reach + tile.Rows[(group * RiverStretches.Rows) + RiverStretches.Beyond]).ExtractMostSignificantBits(); lanes != 0; lanes &= lanes - 1)
             {
                 var lane = System.Numerics.BitOperations.TrailingZeroCount(lanes);
-                if (desk.BendAt(_rivers!, tile.Whose[(group * 8) + lane], place.Direction, away[lane]) is { } bend)
+                if (desk.BendAt(_rivers!, (tile.Whose[group].Node, tile.Whose[group].First + lane), place.Direction, away[lane]) is { } bend)
                 {
                     AtPieces(bend, (place.Direction - bend.Middle) * _radius, (float)height, ref heavy, ref sum, ref within, ref own, ref levels);
                 }

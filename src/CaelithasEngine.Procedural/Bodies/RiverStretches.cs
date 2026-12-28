@@ -152,57 +152,22 @@ internal sealed class RiverStretches
 
     private static double Hills(double around) => ValleyShape.Reach + around + ValleyShape.Together + (ValleyShape.TogetherShare * ValleyShape.Reach);
 
-    // Which of a square's sixteen tiles a reach can matter in, a bit each.
-    private ushort TilesOf(Course course, int face, int x, int y)
-    {
-        var far = FarthestOf(course);
-        var tiles = 0;
-        for (var k = 0; k < Corners * Corners && far > 0; k++)
-        {
-            var (column, row) = ((x * Corners) + (k % Corners), (y * Corners) + (k / Corners));
-            tiles |= IsNear(course, MiddleOf(face, column, row), far) ? BitOf(column, row) : 0;
-        }
-
-        return (ushort)tiles;
-    }
-
-    // How far a tile's middle may lie from one of a reach's stretches for that to matter in it; 0 where there is no water any more.
-    private double FarOf(Course course, int k) => course.Flat[((Half - Way) * Line) + k] is > None and var half
-        ? half + Math.Max(Hills(Around), ValleyShape.Bank + Around + course.Flat[((Beyond - Way) * Line) + k])
-        : 0;
-
+    // How far a tile's middle may lie from one of a reach's stretches for that to matter in it, at most.
     private double FarthestOf(Course course)
     {
         var far = 0.0;
         for (var k = 0; k < Stretches; k++)
         {
-            far = Math.Max(far, FarOf(course, k));
+            if (course.Flat[((Half - Way) * Line) + k] is > None and var half)
+            {
+                far = Math.Max(far, half + Math.Max(Hills(Around), ValleyShape.Bank + Around + course.Flat[((Beyond - Way) * Line) + k]));
+            }
         }
 
         return far;
     }
 
-    private bool IsNear(Course course, double3 middle, double far)
-    {
-        if ((middle - course.Middle).Length() * _radius > far + course.Far)
-        {
-            return false;
-        }
-
-        for (var k = 0; k < Stretches; k++)
-        {
-            if (FarOf(course, k) is > 0 and var reach && Distance(middle, course.Places[k], course.Places[k + 1]) * _radius < reach)
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
     private double3 MiddleOf(int face, int x, int y) => CubeSphere.Direction(face, (x + 0.5) / _tiles, (y + 0.5) / _tiles);
-
-    private static ushort BitOf(int x, int y) => (ushort)(1 << (((y % Corners) * Corners) + (x % Corners)));
 
     private static double Distance(double3 place, double3 from, double3 to)
     {
@@ -225,8 +190,8 @@ internal sealed class RiverStretches
         /// <summary>By group <see cref="RiverStretches.Rows"/> vectors.</summary>
         public Vector256<float>[] Rows { get; set; } = [];
 
-        /// <summary>By stretch the reach, and which of its stretches it is.</summary>
-        public (int Node, int Stretch)[] Whose { get; set; } = [];
+        /// <summary>By group the reach, and which of its stretches is the group's first.</summary>
+        public (int Node, int First)[] Whose { get; set; } = [];
 
         /// <summary>For each of its sixteen parts which groups count there, by bits; <see cref="Words"/> 0 while not made.</summary>
         public ulong[] Parts { get; set; } = [];
@@ -235,10 +200,10 @@ internal sealed class RiverStretches
         public int Words { get; set; }
     }
 
-    /// <summary>The reaches that can matter in a square of two by two fine cells, by node, and in which of its tiles.</summary>
+    /// <summary>The reaches that can matter in a square of two by two fine cells, by node.</summary>
     internal sealed class Square
     {
-        public List<(int Node, ushort Tiles)> Near { get; } = [];
+        public List<int> Near { get; } = [];
     }
 
     /// <summary>A stretch with its bends, in pieces.</summary>
@@ -278,6 +243,12 @@ internal sealed class RiverStretches
 
         /// <summary>No place of it is farther from <see cref="Middle"/>.</summary>
         public double Far { get; set; }
+
+        /// <summary>It matters in no tile whose middle is farther from its nearest stretch.</summary>
+        public double Matters { get; set; }
+
+        /// <summary>Where its stretches begin: eight x, eight y and eight z for each group of them.</summary>
+        public double[] Begins { get; } = new double[3 * Line];
 
         public double3[] Places { get; } = new double3[Stretches + 1];
 
@@ -357,22 +328,21 @@ internal sealed class RiverStretches
     /// <summary>What one thread has laid out of late: about a megabyte.</summary>
     internal sealed class Desk
     {
+        private const int Measures = 4;
+
         private readonly Ring<Course> _courses = new(192);
         private readonly Ring<Bend> _bends = new(384);
 
         // An 80 km Node has 18 tiles in a row and goes through each row four times.
         private readonly Ring<Tile> _made = new(64);
         private readonly Ring<Square> _squares = new(16);
-        private readonly List<(int Node, ushort Tiles)> _alone = [];
+        private readonly List<int> _alone = [];
         private long _lastSquare = -1;
         private int _askedOnce;
-        private Course[] _near = new Course[64];
-        private int[] _nodesNear = new int[64];
-        private float[] _x = new float[64 * Line];
-        private float[] _y = new float[64 * Line];
-        private float[] _z = new float[64 * Line];
-        private float[] _away = new float[64 * Line];
-        private int[] _keep = new int[64 * Line];
+
+        // The reaches near a tile, and for each group of their stretches where it begins, against the tile's middle, and how far it is from there.
+        private (int Node, Course Course)[] _near = new (int, Course)[64];
+        private Vector256<float>[] _measured = new Vector256<float>[64 * Groups * Measures];
 
         /// <summary>The number of the rivers it holds something of. Not they themselves: a thread would keep a body that is long gone.</summary>
         public long Of { get; set; }
@@ -530,6 +500,13 @@ internal sealed class RiverStretches
 
             course.Far = (far * of._radius) + beside + (width / 2) + 400;
             Fill(of, course, lengths, turns, beside, width, follows);
+            course.Matters = of.FarthestOf(course);
+            for (var k = 0; k < Line; k++)
+            {
+                var (place, slot) = (places[Math.Min(k, Stretches)], (k / Lanes * 3 * Lanes) + (k % Lanes));
+                (course.Begins[slot], course.Begins[slot + Lanes], course.Begins[slot + (2 * Lanes)]) = (place.X, place.Y, place.Z);
+            }
+
             return course;
         }
 
@@ -599,9 +576,11 @@ internal sealed class RiverStretches
             }
 
             course.Flat.AsSpan(((Half - Way) * Line) + Stretches, Line - Stretches).Fill(None);
+            course.Flat.AsSpan(((Length - Way) * Line) + Stretches, Line - Stretches).Fill(1);
         }
 
-        // A tile's stretches: all that can be among the nearest to some place in it, or whose banks can reach into it.
+        // A tile's stretches: all that can be among the nearest to some place in it, or whose banks can reach into it. They come by whole groups of
+        // eight in a row, of which most matter together.
         private void Make(RiverStretches of, Tile tile, int face, int x, int y)
         {
             (tile.Count, tile.Words) = (0, 0);
@@ -613,49 +592,66 @@ internal sealed class RiverStretches
 
             if (_near.Length < near.Count)
             {
-                var most = 2 * near.Count;
-                (_near, _nodesNear, _keep) = (new Course[most], new int[most], new int[most * Line]);
-                (_x, _y, _z, _away) = (new float[most * Line], new float[most * Line], new float[most * Line], new float[most * Line]);
+                (_near, _measured) = (new (int, Course)[2 * near.Count], new Vector256<float>[2 * near.Count * Groups * Measures]);
             }
 
             _courses.Hold(2 * near.Count);
-            var bit = BitOf(x, y);
-            var count = 0;
-            foreach (var (node, tiles) in near)
+            tile.Middle = of.MiddleOf(face, x, y);
+            var (count, least) = (0, 1e9f);
+            foreach (var node in near)
             {
-                if ((tiles & bit) != 0)
+                var course = Lay(of, node, near.Count);
+                if ((course.Middle - tile.Middle).Length() * of._radius <= course.Matters + course.Far)
                 {
-                    (_nodesNear[count], _near[count]) = (node, Lay(of, node, near.Count));
-                    count++;
+                    least = Math.Min(least, Measure(of, course, tile.Middle, _measured.AsSpan(count * Groups * Measures, Groups * Measures)));
+                    _near[count++] = (node, course);
                 }
             }
 
-            tile.Middle = CubeSphere.Direction(face, (x + 0.5) / of._tiles, (y + 0.5) / of._tiles);
-            var least = Measure(of, tile.Middle, count);
             var around = of.Around;
             var far = Math.Min(Math.Max(0, least) + around, ValleyShape.Reach);
-            var reach = (float)(far + around + ValleyShape.Together + (ValleyShape.TogetherShare * far));
-            var bank = (float)(ValleyShape.Bank + around);
-            var kept = 0;
+            var reach = Vector256.Create((float)(far + around + ValleyShape.Together + (ValleyShape.TogetherShare * far)));
+            var (bank, isThere) = (Vector256.Create((float)(ValleyShape.Bank + around)), Vector256.Create(-None / 2));
             for (var k = 0; k < count; k++)
             {
-                for (var stretch = 0; stretch < Stretches; stretch++)
+                ReadOnlySpan<float> flat = _near[k].Course.Flat;
+                for (var group = 0; group < Groups; group++)
                 {
-                    var away = _away[(k * Line) + stretch];
-                    if (away < reach || (away < -None / 2 && away - _near[k].Flat[((Beyond - Way) * Line) + stretch] < bank))
+                    var measured = _measured.AsSpan(((k * Groups) + group) * Measures, Measures);
+                    var away = measured[3];
+                    var matters = Vector256.LessThan(away, reach)
+                        | (Vector256.LessThan(away, isThere) & Vector256.LessThan(away - Row(flat, Beyond, group), bank));
+                    if (matters == Vector256<float>.Zero)
                     {
-                        _keep[kept++] = (k * Line) + stretch;
+                        continue;
                     }
+
+                    if (tile.Whose.Length == tile.Count)
+                    {
+                        var (rows, whose, most) = (tile.Rows, tile.Whose, Math.Max(8, 2 * tile.Count));
+                        Array.Resize(ref rows, most * Rows);
+                        Array.Resize(ref whose, most);
+                        (tile.Rows, tile.Whose) = (rows, whose);
+                    }
+
+                    var to = tile.Rows.AsSpan(tile.Count * Rows, Rows);
+                    measured[..Way].CopyTo(to);
+                    for (var row = Way; row < Rows; row++)
+                    {
+                        to[row] = Row(flat, row, group);
+                    }
+
+                    tile.Whose[tile.Count++] = (_near[k].Node, group * Lanes);
                 }
             }
-
-            Fill(tile, kept);
         }
+
+        private static Vector256<float> Row(ReadOnlySpan<float> flat, int row, int group) => Vector256.Create(flat.Slice(((row - Way) * Line) + (group * Lanes), Lanes));
 
         // The reaches that can matter in a tile. A Node of a thousand kilometres has every sample in another square, and most of a square's
         // rivers matter nowhere near that one sample. So after some squares that were asked for once only, no more are laid out until one is
         // asked for twice in a row.
-        private List<(int Node, ushort Tiles)> NearOf(RiverStretches of, int face, int x, int y)
+        private List<int> NearOf(RiverStretches of, int face, int x, int y)
         {
             var side = of._tiles / Corners;
             var key = (((face * (long)side) + (y / Corners)) * side) + (x / Corners);
@@ -674,7 +670,7 @@ internal sealed class RiverStretches
         }
 
         // Finds the reaches near a square, or near one tile in it alone.
-        private void Name(RiverStretches of, List<(int Node, ushort Tiles)> near, int face, int x, int y, (int X, int Y)? tile)
+        private static void Name(RiverStretches of, List<int> near, int face, int x, int y, (int X, int Y)? tile)
         {
             near.Clear();
             var side = of._tiles / Corners;
@@ -719,79 +715,38 @@ internal sealed class RiverStretches
                     return;
                 }
 
-                var course = Lay(of, node);
-                var tiles = tile is { } one ? (of.FarthestOf(course) is > 0 and var far && of.IsNear(course, here, far) ? BitOf(one.X, one.Y) : (ushort)0) : of.TilesOf(course, face, x, y);
-                if (tiles != 0)
-                {
-                    near.Add((node, tiles));
-                }
+                near.Add(node);
             }
         }
 
-        private float Measure(RiverStretches of, double3 middle, int count)
+        // For each group of a reach's stretches where it begins, against a place, and how far it is from there.
+        private static float Measure(RiverStretches of, Course course, double3 from, Span<Vector256<float>> measured)
         {
-            var least = 1e9f;
-            for (var k = 0; k < count; k++)
+            var (radius, nearest) = (Vector512.Create(of._radius), Vector256.Create(1e9f));
+            var (fx, fy, fz) = (Vector512.Create(from.X), Vector512.Create(from.Y), Vector512.Create(from.Z));
+            ReadOnlySpan<float> flat = course.Flat;
+            for (var group = 0; group < Groups; group++)
             {
-                var (places, at) = (_near[k].Places, k * Line);
-                ReadOnlySpan<float> flat = _near[k].Flat;
-                for (var stretch = 0; stretch < Line; stretch++)
-                {
-                    var off = (places[Math.Min(stretch, Stretches)] - middle) * of._radius;
-                    (_x[at + stretch], _y[at + stretch], _z[at + stretch]) = ((float)off.X, (float)off.Y, (float)off.Z);
-                }
+                var begins = course.Begins.AsSpan(group * 3 * Lanes, 3 * Lanes);
+                var x = SpaceBending.Single((Vector512.Create<double>(begins) - fx) * radius);
+                var y = SpaceBending.Single((Vector512.Create<double>(begins[Lanes..]) - fy) * radius);
+                var z = SpaceBending.Single((Vector512.Create<double>(begins[(2 * Lanes)..]) - fz) * radius);
+                var to = measured.Slice(group * Measures, Measures);
+                (to[0], to[1], to[2]) = (x, y, z);
+                var (wx, wy, wz) = (Row(flat, Way, group), Row(flat, Way + 1, group), Row(flat, Way + 2, group));
+                var along = Vector256.Min(Vector256<float>.One, Vector256.Max(Vector256<float>.Zero, -((x * wx) + (y * wy) + (z * wz)) * Row(flat, PerSquare, group)));
+                (x, y, z) = (x + (wx * along), y + (wy * along), z + (wz * along));
+                to[3] = Vector256.Sqrt((x * x) + (y * y) + (z * z)) - Row(flat, Half, group);
+                nearest = Vector256.Min(nearest, to[3]);
+            }
 
-                for (var g = 0; g < Line; g += Lanes)
-                {
-                    var (x, y, z) = (Vector256.Create<float>(_x.AsSpan(at + g)), Vector256.Create<float>(_y.AsSpan(at + g)), Vector256.Create<float>(_z.AsSpan(at + g)));
-                    var (wx, wy, wz) = (Row(flat, Way, g), Row(flat, Way + 1, g), Row(flat, Way + 2, g));
-                    var along = Vector256.Min(Vector256<float>.One, Vector256.Max(Vector256<float>.Zero, -((x * wx) + (y * wy) + (z * wz)) * Row(flat, PerSquare, g)));
-                    (x, y, z) = (x + (wx * along), y + (wy * along), z + (wz * along));
-                    var away = Vector256.Sqrt((x * x) + (y * y) + (z * z)) - Row(flat, Half, g);
-                    away.CopyTo(_away, at + g);
-                    for (var lane = 0; lane < Lanes; lane++)
-                    {
-                        least = Math.Min(least, away[lane]);
-                    }
-                }
+            var least = nearest[0];
+            for (var lane = 1; lane < Lanes; lane++)
+            {
+                least = Math.Min(least, nearest[lane]);
             }
 
             return least;
-
-            static Vector256<float> Row(ReadOnlySpan<float> flat, int row, int at) => Vector256.Create(flat.Slice(((row - Way) * Line) + at, Lanes));
-        }
-
-        private void Fill(Tile tile, int kept)
-        {
-            tile.Count = (kept + Lanes - 1) / Lanes;
-            if (tile.Rows.Length < tile.Count * Rows)
-            {
-                (tile.Rows, tile.Whose) = (new Vector256<float>[(tile.Count + 4) * Rows], new (int, int)[(tile.Count + 4) * Lanes]);
-            }
-
-            var rows = MemoryMarshal.Cast<Vector256<float>, float>(tile.Rows.AsSpan(0, tile.Count * Rows));
-            for (var k = 0; k < tile.Count * Lanes; k++)
-            {
-                var at = (k / Lanes * Rows * Lanes) + (k % Lanes);
-                if (k >= kept)
-                {
-                    for (var row = 0; row < Rows; row++)
-                    {
-                        rows[at + (row * Lanes)] = row == Half ? None : row == Length ? 1 : 0;
-                    }
-
-                    continue;
-                }
-
-                var (which, stretch) = (_keep[k] / Line, _keep[k] % Line);
-                (rows[at], rows[at + Lanes], rows[at + (2 * Lanes)]) = (_x[_keep[k]], _y[_keep[k]], _z[_keep[k]]);
-                for (var row = Way; row < Rows; row++)
-                {
-                    rows[at + (row * Lanes)] = _near[which].Flat[((row - Way) * Line) + stretch];
-                }
-
-                tile.Whose[k] = (_nodesNear[which], stretch);
-            }
         }
 
         // For each of a tile's sixteen parts the groups that count at any place in it.
