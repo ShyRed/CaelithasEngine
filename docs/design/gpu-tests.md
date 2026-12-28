@@ -26,7 +26,7 @@ What a rendering session runs, from its branch, pushed:
 
 ## Local real-GPU runs
 
-Whole-game Scripted Runs carry the `LocalGpu` trait and run only on a real GPU. A PR that changes rendering or the sample game reports one local smoke run in its body: this command and its summary line, or a screenshot from `artifacts/screenshots/kingdoms/`.
+Whole-game Scripted Runs carry the `LocalGpu` trait and run only on a real GPU. A PR that changes rendering, the sample game, or the stages of a body's Bake reports one local smoke run in its body: this command and its summary line, or a screenshot from `artifacts/screenshots/kingdoms/`.
 
 ```bash
 git lfs pull
