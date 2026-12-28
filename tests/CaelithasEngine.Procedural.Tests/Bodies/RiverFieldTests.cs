@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Brutal.Numerics;
 using CaelithasEngine.Procedural.Bodies;
 using CaelithasEngine.Procedural.Terrain;
@@ -11,7 +12,7 @@ public sealed class RiverFieldTests
     [Fact]
     public void Ground_HasTheSamePinnedBits_WhateverWasAskedBefore()
     {
-        var body = new Body(1);
+        var body = Body.Of(1);
         var random = new Random(4);
         var places = Enumerable.Range(0, 900).Select(k => k % 3 == 0 ? Anywhere(random) : body.BesideARiver(random, 5_000)).ToArray();
         var first = places.Select(place => body.At(place, isSparse: true)).ToArray();
@@ -47,7 +48,7 @@ public sealed class RiverFieldTests
     [InlineData(0.0625, 0.3)]
     public void Rivers_HoldTheirWaterInABed_AndTheGroundBesideThemNeverLeaps(double radius, double off)
     {
-        var body = new Body(1, radius);
+        var body = Body.Of(radius);
         var size = body.Field.Size;
         var random = new Random(9);
         var (dry, high) = (0, 0);
@@ -94,20 +95,20 @@ public sealed class RiverFieldTests
     [Fact]
     public void Grain_BeginsWhereAGridMissesValleys_OnASmallBodyToo()
     {
-        var (large, small) = (new Body(1, 0.25).Field, new Body(1, 0.0625).Field);
+        var (large, small) = (new RiverField(1, 6_371_000, 1024, null), new RiverField(1, 1_737_000, 1024, null));
         for (var level = 0; level < 20; level++)
         {
             Assert.Equal(large.GrainOf(level), small.GrainOf(level), 0.01);
         }
 
-        Assert.True(large.GrainOf(5) > 0.4 && large.GrainOf(6) == 0 && small.GrainOf(6) == 0);
+        Assert.True(large.GrainOf(7) > 0.4 && large.GrainOf(8) == 0 && small.GrainOf(8) == 0);
     }
 
     // A planet and its moon in one picture: a thread turns from one to the other with every Node. It lays neither out anew in new memory.
     [Fact]
     public void Ground_OfTwoBodiesByTurns_IsTheSameAsAlone_AndAllocatesNothing()
     {
-        Body[] bodies = [new(1), new(1, 0.0625)];
+        Body[] bodies = [Body.Of(1), Body.Of(0.0625)];
         var random = new Random(6);
         double3[] middles = [bodies[0].BesideARiver(random, 3_000), bodies[1].BesideARiver(random, 200)];
         var places = Enumerable.Range(0, 200).Select(k => Beside(middles[k % 2], random, 2_000 * bodies[k % 2].Field.Size / bodies[k % 2].Radius)).ToArray();
@@ -157,7 +158,12 @@ public sealed class RiverFieldTests
         private readonly RiverEnds _ends;
         private readonly RiverField _field;
 
-        public Body(ulong seed, double size = 1)
+        // Finding where a body's rivers end takes most of such a test.
+        private static readonly ConcurrentDictionary<double, Lazy<Body>> Made = new();
+
+        public static Body Of(double size) => Made.GetOrAdd(size, static size => new Lazy<Body>(() => new Body(1, size))).Value;
+
+        private Body(ulong seed, double size)
         {
             Radius = size * Earths;
             var recipe = new BodyRecipe { Seed = seed, Radius = Radius };

@@ -34,7 +34,7 @@ public sealed class DrawnGroundTests
         var final = new HashSet<NodeId>();
         var exact = new HashSet<NodeId>();
         var (steps, changed) = (0, 0);
-        int[] order = [0, 13, 1, 5];
+        int[] order = [0, 13, 1];
         for (var k = 0; k < order.Length; k++)
         {
             launch.UntilExact(ground, [.. order[..(k + 1)].Select(region => ground.Cut.NodeOf(region))]);

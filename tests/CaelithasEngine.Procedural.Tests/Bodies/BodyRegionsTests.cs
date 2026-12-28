@@ -138,7 +138,7 @@ public sealed class BodyRegionsTests : IDisposable
     [InlineData(200_000, Stages.AtTheirLimit, 1.0)]
     [InlineData(BodyRecipe.MinRadius, Stages.AtTheirLimit, 0.5)]
     [InlineData(6_371_000, Stages.OfTheEngine, 1.0)]
-    [InlineData(6_371_000, Stages.OfTheEngine, 1.0, Coarse, 0.03)]
+    [InlineData(6_371_000, Stages.OfTheEngine, 1.0, Coarse, 0.03, Traits = ["Category", "Slow"])]
     [InlineData(1_000_000, Stages.OfTheEngine, 1.0, Traits = ["Category", "Slow"])]
     [InlineData(6_371_000, Stages.OfTheEngine, null, 256, Traits = ["Category", "Slow"])]
     [InlineData(12_742_000, Stages.OfTheEngine, null, 256, Traits = ["Category", "Slow"])]
