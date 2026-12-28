@@ -22,6 +22,7 @@ Every design doc, by area, then the indexes of decisions, analyzer rules, plans 
 | [design/procedural-content.md](design/procedural-content.md) | Scatter, Detail Levels, Mesh Bundles and Impostor requests, rock and material Generators |
 | [design/progressive-content.md](design/progressive-content.md) | Generated content arrives coarse first and nearest first, with Ladders, Stand-ins and Readiness, one Generation pool and a throttle |
 | [design/progressive-content-kinds.md](design/progressive-content-kinds.md) | Every kind of generated content, from terrain to generative AI: its Ladder, Stand-in, Gameplay stage and Readiness |
+| [design/structures.md](design/structures.md) | What somebody built: the dry stone wall, its layout, levels, colliders and grass, where it stands in the sample |
 | [design/flora-generators.md](design/flora-generators.md) | Tree, bush and grass Generators: skeletons, levels by rule, roots, wind data, colliders |
 | [design/flora-surfaces.md](design/flora-surfaces.md) | Leaf, Twig and Bark Generators: leaf outlines and veins, twigs baked into the Leaf Cluster atlas, fracture bark |
 | [design/terrain.md](design/terrain.md) | Gradient noise and fBm, the terrain Surface, its bounds and Surface Chunks, Generation and Integration, the selection budget |
