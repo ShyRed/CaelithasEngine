@@ -259,9 +259,10 @@ public sealed class BodyRegionsTests : IDisposable
             Assert.Equal(k == 4, surface.SampleClass(CubeSphere.Direction(node.Face, (node.X + 0.5) / (1 << node.Level), (node.Y + 0.5) / (1 << node.Level))) is null);
         }
 
-        // The same for each layer that classes read, as none of them holds numbers of this kind.
+        // The same for each layer that only classes and rivers read, as none of them holds numbers of this kind. How young the
+        // ground is shapes its height too, so there is no ground without that one.
         Assert.NotNull(new CoarseSurface(Plain, map).SampleClass(new(0, 0, 1)));
-        Assert.All([ClimateStage.Temperature, ClimateStage.Cosine, ClimateStage.Sine, RainStage.Rain, Volcanoes.Young, DrainageStage.Lake], name =>
+        Assert.All([ClimateStage.Temperature, ClimateStage.Cosine, ClimateStage.Sine, RainStage.Rain, DrainageStage.Lake], name =>
         {
             var odd = new BodyMap(map.Grid, [.. map.Layers.Where(layer => layer.Name != name), new BodyLayer<long>(name, new long[map.Grid.Count])]);
             Assert.Null(new CoarseSurface(Plain, odd).SampleClass(new(0, 0, 1)));
