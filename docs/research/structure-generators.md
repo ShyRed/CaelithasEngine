@@ -44,7 +44,8 @@ Far Cry 5 draws cliffs and fences from splines and masks in Houdini ([rock-gener
 
 **Is the wall a continuation of the rock Generator?** [A]
 
-- **Carries over:** the field, mesher, simplifier, mesh checks, triplanar rock material, moss mask, variants and instancing.
+- **Carries over:** the field, mesher, simplifier, mesh checks, moss mask, variants and instancing.
+- **Texture:** the sample's rocks have none, only vertex colours; just the terrain's shader is triplanar. Wall stones seen at arm's length need box-projected texture coordinates and the Rock material's maps.
 - **Does not:** rock shapes are loose, rounded stones. Wall stones need a flat face, a bed and a set length and height. Packing (courses, crossed joints, through stones, cope, ends) is new, and so is one collider per stretch of wall.
 
 Scaled boulders would leave daylight and "letterbox" holes, which wallers count as faults [[V]](http://www.dswales.org.uk/files/StoneworkPDF24.pdf). So add a `WallStone` shape class (flat face, flat bed), lay cells course by course, fit a variant to each cell by a small non-uniform scale, and fill behind with a dark core mesh. Spike this against Voronoi-carved stones.
