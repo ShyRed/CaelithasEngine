@@ -59,7 +59,8 @@ public readonly record struct Landforms : IRecipe
     public double VolcanoHeight { get; init; } = 1;
 
     /// <summary>Single ones placed by hand, besides those there are, up to <see cref="LandformPins.Most"/>. Another Seed leaves
-    /// them where they are.</summary>
+    /// them where they are. Two steep volcanoes need room between their feet, up to 55 km on a body like Earth: the later
+    /// one of two that come nearer is left out, and <see cref="BodyRecipe.Check"/> says so (<see cref="Climate.BodyConstraint.Landforms"/>).</summary>
     public LandformPins Pins
     {
         get => _pins ?? LandformPins.None;
@@ -125,7 +126,8 @@ public enum LandformKind
     /// <summary>A worn mountain range, wherever it is put: in the sea it is a ridge.</summary>
     OldRange,
 
-    /// <summary>One steep volcano with a crater, 6 to 25 km from its middle to its foot on a body like Earth.</summary>
+    /// <summary>One steep volcano with a crater, 6 to 25 km from its middle to its foot on a body like Earth. It stands alone: one
+    /// too near to another pinned before it is left out (<see cref="Landforms.Pins"/>).</summary>
     SteepVolcano,
 }
 

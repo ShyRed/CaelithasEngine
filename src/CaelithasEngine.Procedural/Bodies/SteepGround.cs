@@ -1,5 +1,6 @@
 using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Procedural.Terrain;
 using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasEngine.Procedural.Bodies;
@@ -12,38 +13,26 @@ internal sealed class SteepGround
     private readonly SteepShape.Placed[] _cones;
     private readonly (int Cone, float Mean)[] _means;
 
-    // Which reach into a cell: as the feet of two may come near, a run of a list. 0 for none.
-    private readonly int[] _runs;
-    private readonly int[] _lists;
+    // Which reach into a cell, as the feet of two may come near, and which into a Node.
+    private readonly RunLists _near;
+    private readonly NodeLists _nodes;
     private readonly BodyGrid _grid;
     private readonly SteepShape _shape;
 
     private SteepGround(SteepShape.Placed[] cones, (int, float)[] means, BodyGrid grid, SteepShape shape)
     {
-        (_cones, _means, _grid, _shape, _runs) = (cones, means, grid, shape, new int[grid.Count]);
+        (_cones, _means, _grid, _shape) = (cones, means, grid, shape);
         var reached = new Dictionary<int, List<int>>();
         for (var k = 0; k < cones.Length; k++)
         {
             foreach (var cell in Reached(grid, cones[k]))
             {
-                if (!reached.TryGetValue(cell, out var there))
-                {
-                    reached.Add(cell, there = []);
-                }
-
-                there.Add(k);
+                RunLists.Add(reached, cell, k);
             }
         }
 
-        var lists = new List<int> { 0 };
-        foreach (var (cell, there) in reached.OrderBy(one => one.Key))
-        {
-            _runs[cell] = lists.Count;
-            lists.Add(there.Count);
-            lists.AddRange(there);
-        }
-
-        _lists = [.. lists];
+        _near = new RunLists(grid.Count, reached);
+        _nodes = new NodeLists(Array.ConvertAll(cones, cone => (cone.Place, cone.Reach)));
 
         // Two may touch with their feet, never with more.
         var (low, high) = (0.0, 0.0);
@@ -120,11 +109,10 @@ internal sealed class SteepGround
     public double Rise(double3 place, out double kept)
     {
         kept = 1;
-        var run = _runs[_grid.CellAt(place)];
         var sum = 0.0;
-        for (var k = 1; k <= _lists[run]; k++)
+        foreach (var k in _near[_grid.CellAt(place)])
         {
-            sum += _shape.Rise<Height>(_cones[_lists[run + k]], place, out var part).Value;
+            sum += _shape.Rise<Height>(_cones[k], place, out var part).Value;
             kept *= part.Value;
         }
 
@@ -136,11 +124,10 @@ internal sealed class SteepGround
     public double Rise(double3 place, out double kept, out double3 slope, out double3 keptSlope)
     {
         (kept, slope, keptSlope) = (1, default, default);
-        var run = _runs[_grid.CellAt(place)];
         var sum = 0.0;
-        for (var k = 1; k <= _lists[run]; k++)
+        foreach (var k in _near[_grid.CellAt(place)])
         {
-            ref readonly var cone = ref _cones[_lists[run + k]];
+            ref readonly var cone = ref _cones[k];
             var rise = _shape.Rise<Sloped>(cone, place, out var part);
             sum += rise.Value;
             slope += (cone.East * rise.East) + (cone.North * rise.North);
@@ -158,10 +145,9 @@ internal sealed class SteepGround
     public double Kept(double3 place)
     {
         var kept = 1.0;
-        var run = _runs[_grid.CellAt(place)];
-        for (var k = 1; k <= _lists[run]; k++)
+        foreach (var k in _near[_grid.CellAt(place)])
         {
-            ref readonly var cone = ref _cones[_lists[run + k]];
+            ref readonly var cone = ref _cones[k];
             kept *= SteepShape.Kept(new Height(Math.Sqrt(SphereWays.Square(place - cone.Place)) / cone.Reach)).Value;
         }
 
@@ -185,15 +171,17 @@ internal sealed class SteepGround
         return mean / 9;
     }
 
-    /// <summary>Bounds on what they add in a part of the body.</summary>
+    /// <summary>Bounds on what they add in a Node.</summary>
+    /// <param name="node">The Node.</param>
     /// <param name="centre">Its middle.</param>
     /// <param name="reach">From there to its farthest place, as a chord.</param>
     [HotPath]
-    public HeightRange Range(double3 centre, double reach)
+    public HeightRange Range(NodeId node, double3 centre, double reach)
     {
         var (low, high) = (0.0, 0.0);
-        foreach (ref readonly var cone in _cones.AsSpan())
+        foreach (var k in _nodes.In(node))
         {
+            ref readonly var cone = ref _cones[k];
             var square = SphereWays.Square(cone.Place - centre);
             var far = reach + cone.Reach;
             if (square < far * far)
@@ -207,16 +195,25 @@ internal sealed class SteepGround
         return new HeightRange(low, high);
     }
 
-    /// <summary>How far a grid can miss them in a part of the body, in metres.</summary>
-    /// <param name="centre">Its middle.</param>
-    /// <param name="reach">From there to its farthest place, as a chord.</param>
-    /// <param name="spacing">Between the grid's points, as a chord.</param>
+    /// <summary>How far a grid can miss them in a Node, in metres.</summary>
+    /// <param name="node">The Node.</param>
+    /// <param name="level">The grid's.</param>
     [HotPath]
-    public double ErrorIn(double3 centre, double reach, double spacing)
+    public double ErrorIn(NodeId node, int level)
     {
-        var most = 0.0;
-        foreach (ref readonly var cone in _cones.AsSpan())
+        // Most Nodes lie far from any, and each is asked for up to 19 times (RoughGround).
+        var near = _nodes.In(node);
+        if (near.IsEmpty)
         {
+            return 0;
+        }
+
+        var centre = RockyGround.Centre(node, out var reach);
+        var spacing = Math.PI / 2 / ((long)SurfaceChunk.Quads << level);
+        var most = 0.0;
+        foreach (var k in near)
+        {
+            ref readonly var cone = ref _cones[k];
             var square = SphereWays.Square(cone.Place - centre);
             var far = reach + cone.Reach;
             if (square < far * far)

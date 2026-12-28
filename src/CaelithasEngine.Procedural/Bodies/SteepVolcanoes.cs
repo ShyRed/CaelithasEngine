@@ -137,6 +137,31 @@ internal sealed class SteepVolcanoes
         }
     }
 
+    /// <summary>Whether <see cref="Raise"/> leaves out a pinned one, as it shares a cell with another before it.</summary>
+    /// <param name="grid">The body's.</param>
+    public bool LeavesOutPinned(BodyGrid grid)
+    {
+        // Two cells' diagonals and more, so that only those near another are looked at closely.
+        var (near, taken) = (5.0 / grid.Size, new HashSet<int>());
+        var pinned = _asked.Pins.Where(pin => pin.Kind == LandformKind.SteepVolcano && _scale > 0).Select(pin => Pinned(pin)).ToArray();
+        var (cells, means) = (new List<int>(), new List<double>());
+        foreach (var cone in pinned)
+        {
+            if (pinned.Count(other => Math.Sqrt(Square(other.Place - cone.Place)) < other.Reach + cone.Reach + near) > 1)
+            {
+                Reach(grid, grid.CellAt(cone.Place), cone, cells, means);
+                if (cells.Exists(taken.Contains))
+                {
+                    return true;
+                }
+
+                taken.UnionWith(cells);
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>One by its number in layer <see cref="Layer"/>.</summary>
     public Cone Of(int number) => number >= FirstPinned ? Pinned(_asked.Pins[number - FirstPinned]) : Natural(number);
 

@@ -130,8 +130,13 @@ public sealed class LandformTests
         Assert.Equal(CheckOutcome.Held, Outcome(0.6));
         Assert.Equal(CheckOutcome.Unmet, Outcome(1));
 
-        CheckOutcome Outcome(double sea) =>
-            new BodyRecipe { OceanShare = sea, Landforms = new Landforms { Pins = [.. pins] } }.Check().Checks[(int)BodyConstraint.Landforms].Outcome;
+        // Of two steep ones too near to each other the later is left out, and who asks hears of it.
+        LandformPin steep = new("steep", LandformKind.SteepVolcano, 48, 11), far = new("far", LandformKind.SteepVolcano, 48, 13), near = new("near", LandformKind.SteepVolcano, 48, 11.3);
+        Assert.Equal(CheckOutcome.Held, Outcome(0.6, steep, far));
+        Assert.Equal(CheckOutcome.Unmet, Outcome(0.6, steep, far, near));
+
+        CheckOutcome Outcome(double sea, params LandformPin[] more) =>
+            new BodyRecipe { OceanShare = sea, Landforms = new Landforms { Pins = [.. pins, .. more] } }.Check().Checks[(int)BodyConstraint.Landforms].Outcome;
     }
 
     // Twice as many chains: no ground sinks but for the few metres the sea rises, and beside a summit, which keeps its height where another

@@ -142,7 +142,7 @@ internal sealed class MapGround : IHeightField
         var (fineMin, fineMax) = _smoothFine.Range(centre, reach);
         if (_steep is not null)
         {
-            var steep = _steep.Range(centre, reach);
+            var steep = _steep.Range(node, centre, reach);
             (least, most) = (least + steep.Min, most + steep.Max);
         }
 
@@ -206,18 +206,9 @@ internal sealed class MapGround : IHeightField
     /// <param name="level">The grid's.</param>
     /// <param name="ordinary">That level's error.</param>
     [HotPath]
-    public double NodeError(NodeId area, int level, double ordinary) => _steep is null ? ordinary : ordinary + SteepError(area, level);
+    public double NodeError(NodeId area, int level, double ordinary) => ordinary + SteepError(area, level);
 
-    private double SteepError(NodeId area, int level)
-    {
-        if (_steep is null)
-        {
-            return 0;
-        }
-
-        var centre = RockyGround.Centre(area, out var reach);
-        return _steep.ErrorIn(centre, reach, Math.PI / 2 / ((long)SurfaceChunk.Quads << level));
-    }
+    private double SteepError(NodeId area, int level) => _steep?.ErrorIn(area, level) ?? 0;
 
     /// <summary>As <see cref="ISurface.Bounds"/>.</summary>
     public HeightRange Bounds(NodeId node) => Bounds(node, 0, 0);
@@ -244,7 +235,7 @@ internal sealed class MapGround : IHeightField
         if (_steep is not null)
         {
             // On one the noise is weaker than any cell says.
-            var steep = _steep.Range(centre, reach);
+            var steep = _steep.Range(node, centre, reach);
             (least, most) = (least + steep.Min, most + steep.Max);
             weakest = 0;
         }

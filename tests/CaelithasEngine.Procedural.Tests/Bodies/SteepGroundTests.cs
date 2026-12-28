@@ -37,7 +37,7 @@ public sealed class SteepGroundTests
         var (over, crooked, all) = (0, 0, 0);
         for (var n = 0; n < 60; n++)
         {
-            var node = CubeSphere.NodeAt(Beside(random.NextDouble() * 6.28, reach * Math.Sqrt(random.NextDouble()) * 1.1), 6 + (n % 13));
+            var node = CubeSphere.NodeAt(Beside(random.NextDouble() * 6.28, reach * Math.Sqrt(random.NextDouble()) * 1.1), hasRivers ? 6 + (n % 13) : n % 19);
             var ground = surface(node);
             ground.Build(node, chunk);
             var (bounds, error) = (ground.Bounds(node), ground.NodeError(node, node.Level));
