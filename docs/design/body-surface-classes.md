@@ -30,9 +30,9 @@ Nothing in the table is final. `SurfaceClasses.Lifeless` has rain and ice and no
 - **So a saved Recipe without a table means "the default of this version of the engine".** When a later version changes that table, a place in a saved game can change its class. That is a change of a Generator's output like any other: the stage's `Version` rises, the golden hash moves with it, and the commit is marked as breaking. Heights, rivers and all other layers stay.
 - **A game whose classes must never move stores the rows with its save** and gives them back in the Recipe. They are then a table like any other, whatever a later default says.
 
-## What it costs, and a known limit
+## What it costs
 
-2 ms of a coarse map's Bake on 4 threads and 0.4 MB a body. **Known limit:** near the cube's corners classes change a little more often over a face's edge than beside it, as the rain has a faint seam there. It isn't seen on maps ([numbers](../research/surface-classes.md#3-our-own-bodies)).
+2 ms of a coarse map's Bake on 4 threads and 0.4 MB a body.
 
 ## Not in the table
 

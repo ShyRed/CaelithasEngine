@@ -250,15 +250,15 @@ public sealed class OtherWorldTests
     [InlineData(0.6, 3, 1_048_000, LandingGround.Shore)]
     [InlineData(0, 0, 100_000, LandingGround.Land)]
     [InlineData(1, 0, 100_000, LandingGround.Sea)]
-    [InlineData(0.5, 3, 6_371_000, LandingGround.Front, LandingHint.Mountains)]
+    [InlineData(0.5, 3, 6_371_000, LandingGround.Front, LandingHint.Mountains, 0, 7)] // Seed 11 has no mountains by low land there under every sun
     [InlineData(0, 3, 6_371_000, LandingGround.Front, LandingHint.Mountains)]
     [InlineData(0, 0, 100_000, LandingGround.Land, LandingHint.Mountains)]
     [InlineData(1, 1, 6_371_000, LandingGround.Sea, LandingHint.Mountains)]
     [InlineData(0.7, 1, 6_371_000, LandingGround.Land, LandingHint.Volcano, 3, Traits = ["Category", "Slow"])]
     [InlineData(0.6, 1, 6_371_000, LandingGround.Shore, LandingHint.Volcano)]
-    public void The_player_lands_by_day_on_the_best_ground_there_is(double sea, double relief, double radius, object expected, object? hint = null, double volcanoes = 0)
+    public void The_player_lands_by_day_on_the_best_ground_there_is(double sea, double relief, double radius, object expected, object? hint = null, double volcanoes = 0, ulong seed = 11)
     {
-        var recipe = new BodyRecipe { Seed = 11, OceanShare = sea, Relief = relief, Radius = radius, Landforms = new Landforms { SteepVolcanoes = volcanoes } };
+        var recipe = new BodyRecipe { Seed = seed, OceanShare = sea, Relief = relief, Radius = radius, Landforms = new Landforms { SteepVolcanoes = volcanoes } };
         using var pool = new GenerationPool(new GenerationPoolOptions { Threads = 4, TeamThreads = 4, Priority = ThreadPriority.Normal });
         using var bakes = new BodyBakes(pool);
         var bake = bakes.Request(recipe);

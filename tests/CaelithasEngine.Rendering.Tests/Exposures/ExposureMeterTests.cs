@@ -38,7 +38,7 @@ public sealed class ExposureMeterTests
 
         // Out of range values fall into the end bins: 25 stops either way meters 9 to 11 stops off, so the clamp bites.
         var settings = new AutoExposure { MinEv100 = 5, MaxEv100 = 15, Compensation = compensation };
-        var meters = ExposureMeter.TryMeter(histogram, frameEv100: 10, settings, openLuminance: 0, out var metered);
+        var meters = ExposureMeter.TryMeter(histogram, frameEv100: 10, settings, openLuminance: 0, localLights: false, out var metered);
         Assert.Equal(expectedEv is not null, meters);
         Assert.Equal(expectedEv ?? 0, metered, 0.12);
     }
@@ -65,10 +65,75 @@ public sealed class ExposureMeterTests
         var settings = new AutoExposure { CompensationCurve = [new(-2, -2), new(0, 0)] };
         settings.Validate();
 
-        Assert.True(ExposureMeter.TryMeter(histogram, frameEv100: 10, settings, openLuminance, out var metered));
+        Assert.True(ExposureMeter.TryMeter(histogram, frameEv100: 10, settings, openLuminance, localLights: false, out var metered));
         Assert.Equal(expectedEv, metered, 0.12);
         Assert.Throws<ArgumentOutOfRangeException>(() => (settings with { CompensationCurve = [new(-2, -2), new(-1, 0)] }).Validate());
         Assert.Throws<ArgumentOutOfRangeException>(() => (settings with { CompensationCurve = [new(0, 0), new(0.5, -1)] }).Validate());
+    }
+
+    // A fire at night: its circle shows a stop under grey however much of the picture past it is black, where a mean of logs
+    // alone opens the exposure until the circle blows out. By day, or without a local light, the same picture meters as ever.
+    [Theory]
+    [InlineData(0, 40, true)]
+    [InlineData(0.002, 40, true)]
+    [InlineData(0.002, 70, true)]
+    [InlineData(0.25, 40, true)]
+    [InlineData(0.002, 40, false)]
+    [InlineData(20_000, 40, true)]
+    public void A_night_lit_by_a_local_light_is_exposed_for_the_lit_part(double openLux, int litPercent, bool localLights)
+    {
+        const double frameEv = -2;
+        var settings = AutoExposure.Landscape with { MinEv100 = -10 };
+        var white = openLux / Math.PI * new Exposure(frameEv).Scale;
+        var lit = 8 * Math.Max(white, 0.01);
+        var histogram = new uint[ExposureMeter.Bins];
+        Count(histogram, lit, (uint)litPercent);
+        Count(histogram, 1e-3 * lit, (uint)(100 - litPercent));
+
+        Assert.True(ExposureMeter.TryMeter(histogram, frameEv, settings, white, localLights, out var target));
+        Assert.True(ExposureMeter.TryMeter(histogram, frameEv, settings, white, localLights: false, out var without));
+        var shown = Math.Log2(lit / ExposureMeter.MiddleGrey) + frameEv - target;
+        if (localLights && openLux < 1)
+        {
+            Assert.Equal(settings.LocalLightStops, shown, 0.12);
+            Assert.True(target >= without, "The light's own rule never opens the exposure.");
+        }
+        else
+        {
+            Assert.Equal(without, target);
+        }
+    }
+
+    // Walking up to a fire at night, from out of sight to all around: while it lights under 3% of the picture, or stands
+    // behind the camera, the picture meters as if it weren't there, and from there on the exposure follows without a jump.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(0.002)]
+    [InlineData(0.05)]
+    [InlineData(0.25)]
+    public void The_exposure_follows_how_much_of_a_night_a_local_light_lights_without_a_jump(double openLux)
+    {
+        const double frameEv = -4;
+        var settings = AutoExposure.Landscape with { MinEv100 = -4, MaxEv100 = 15 };
+        var white = openLux / Math.PI * new Exposure(frameEv).Scale;
+        var lit = 0.3 * new Exposure(frameEv).Scale;
+        var ground = Math.Max(0.2 * white, 1e-4 * lit);
+        var last = double.NaN;
+        for (var share = 0; share <= 1000; share++)
+        {
+            var histogram = new uint[ExposureMeter.Bins];
+            Count(histogram, lit, (uint)share);
+            Count(histogram, ground, (uint)(1000 - share));
+            Assert.True(ExposureMeter.TryMeter(histogram, frameEv, settings, white, localLights: true, out var target));
+            Assert.True(ExposureMeter.TryMeter(histogram, frameEv, settings, white, localLights: false, out var without));
+            if (share <= 30)
+            {
+                Assert.Equal(without, target, 1e-9);
+            }
+
+            Assert.False(Math.Abs(target - last) > 0.1, $"The exposure jumped by {target - last:0.00} EV where the light reaches {share / 10.0:0.0}% of the picture.");
+            last = target;
+        }
     }
 
     // Adapting is frame-rate independent: one step of t1 + t2 lands where a step of t1 then one of t2 does. It moves
@@ -146,7 +211,7 @@ public sealed class ExposureMeterTests
                 Count(histogram, Exposed(11.3, frameEv), (uint)(3_000 * (1 - frameSky)));
                 Count(histogram, Exposed(14.0, frameEv), (uint)(6_000 * frameSky), skyWeight);
                 Count(histogram, Exposed(16.4, frameEv), (uint)(4_000 * frameSky), skyWeight);
-                Assert.True(ExposureMeter.TryMeter(histogram, frameEv, settings, Exposed(13.8, frameEv) / ExposureMeter.MiddleGrey, out var target));
+                Assert.True(ExposureMeter.TryMeter(histogram, frameEv, settings, Exposed(13.8, frameEv) / ExposureMeter.MiddleGrey, localLights: false, out var target));
                 ev = ExposureMeter.Adapt(ev, target, Seconds, settings);
                 if (step is not 0)
                 {

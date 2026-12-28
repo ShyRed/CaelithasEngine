@@ -104,6 +104,19 @@ float3 photorealDirect(SurfaceData s, float3 toLight, float3 lightColor, float2*
     return direct;
 }
 
+// photorealDirect for a local light, without the DFG table: the diffuse keeps what the surface doesn't mirror head-on.
+float3 photorealLocal(SurfaceData s, float3 toLight, float3 lightColor)
+{
+    float noL = saturate(dot(s.normal, toLight));
+    float noV = max(dot(s.normal, s.toEye), MinNoV);
+    float3 halfway = s.toEye + toLight;
+    float3 h = halfway * rsqrt(max(dot(halfway, halfway), 1e-12));
+    float roughness = s.perceptualRoughness * s.perceptualRoughness;
+    float3 specular = distributionGgx(saturate(dot(s.normal, h)), roughness) * visibilitySmithGgxCorrelated(noV, max(noL, 1e-4), roughness)
+        * fresnelSchlick(s.f0, saturate(dot(toLight, h)));
+    return ((s.diffuseColor * (1.0 - s.f0)) + (specular * Pi)) * lightColor * noL;
+}
+
 // The sky's light on both lobes: diffuse as what specular leaves, from the irradiance at the bent normal, darkened by
 // the surface's and the scene's occlusion with GTAO's multi-bounce; specular by its albedo from the prefiltered sky,
 // darkened by Lagarde's specular occlusion. Both then by the canopy, whose measured floor light holds its own bounces.
