@@ -68,7 +68,8 @@ struct Slice
     float4 planes;         // the side planes in view axes: right and left are (+-x, z) . (planes.x, planes.y), top and
                            // bottom (+-y, z) . (planes.z, planes.w); a sphere farther than its radius outside one is culled.
                            // Shadow and cached modes: the cascade's box in its light axes, x half its side, y how far
-                           // it reaches away from the sun, z how far towards it
+                           // it reaches away from the sun, z how far towards it. w not 0: a local
+                           // light's face instead (ViewPass.LocalShadows), a pyramid 90 degrees wide from it
     uint sliceCount;       // the end of this dispatch's slices
     uint levels;           // the pyramid's levels for this View's area. Shadow mode: the casters' Detail Level in bits
                            // 0 to 7 (clamped to each mesh's last), and bit 8 set where a ready Impostor casts instead.
@@ -258,6 +259,13 @@ void arrive(Instance instance, MeshRow mesh, GroupView group, uint slot, uint gr
 // Level, or its mesh's last if it has fewer, or as its Impostor where the cascade asks for them. No Detail Level is
 // picked by size and nothing fades, so a caster draws the same however the camera moves; nothing is occlusion-tested,
 // as what hides a caster from the sun is not what the pyramid of any View holds.
+// A sphere in a local light's face: its pyramid's sides lean 45 degrees from its axis.
+bool inFace(float3 v, float radius)
+{
+    float margin = radius * 1.41421356;
+    return abs(v.x) + v.z <= margin && abs(v.y) + v.z <= margin && dot(v, v) <= (planes.x + radius) * (planes.x + radius);
+}
+
 void castShadow(Instance instance, MeshRow mesh, GroupView group, uint slot, uint row, bool impostors)
 {
     uint meshLevels = mesh.info.y;
@@ -272,7 +280,8 @@ void castShadow(Instance instance, MeshRow mesh, GroupView group, uint slot, uin
     precise float3 relative = ((group.high.xyz + placed) + turned) + group.low.xyz;
     float radius = (mesh.sphere.w + mesh.wind.z) * instance.scale * group.row0.w;
     float3 v = float3(dot(view->view0.xyz, relative), dot(view->view1.xyz, relative), dot(view->view2.xyz, relative));
-    if (abs(v.x) - radius > planes.x || abs(v.y) - radius > planes.x || v.z + radius < -planes.y || v.z - radius > planes.z)
+    if (planes.w != 0.0 ? !inFace(v, radius)
+        : abs(v.x) - radius > planes.x || abs(v.y) - radius > planes.x || v.z + radius < -planes.y || v.z - radius > planes.z)
     {
         return;
     }
@@ -310,7 +319,7 @@ void castCached(Instance instance, MeshRow mesh, GroupView group, uint slot, uin
     precise float3 relative = ((group.high.xyz + placed) + turned) + group.low.xyz;
     float radius = mesh.sphere.w * instance.scale * group.row0.w;
     float3 v = float3(dot(view->view0.xyz, relative), dot(view->view1.xyz, relative), dot(view->view2.xyz, relative));
-    if (v.z + radius < -planes.y || v.z - radius > planes.z)
+    if (planes.w != 0.0 ? !inFace(v, radius) : v.z + radius < -planes.y || v.z - radius > planes.z)
     {
         return;
     }

@@ -58,8 +58,8 @@ internal sealed unsafe class ShadowMaps : IDisposable
         _sampler = sampler;
         SetLayout = CreateSetLayout(_device);
         var sizes = stackalloc VkDescriptorPoolSize[2];
-        sizes[0] = new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = ReceiverImageBindings * _sets.Length };
-        sizes[1] = new VkDescriptorPoolSize { Type = VkDescriptorType.StorageBuffer, DescriptorCount = (ReceiverBindings - ReceiverImageBindings) * _sets.Length };
+        sizes[0] = new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = ReceiverImages * _sets.Length };
+        sizes[1] = new VkDescriptorPoolSize { Type = VkDescriptorType.StorageBuffer, DescriptorCount = ReceiverBuffers * _sets.Length };
         var poolInfo = new VkDescriptorPoolCreateInfo { MaxSets = _sets.Length, PoolSizeCount = 2, PoolSizes = sizes };
         VkDescriptorPool pool;
         GpuDevice.Check(table.vkCreateDescriptorPool.Invoke(handle, &poolInfo, null, &pool), "vkCreateDescriptorPool");
@@ -93,9 +93,14 @@ internal sealed unsafe class ShadowMaps : IDisposable
     // For tests that read a map back: the image, in SHADER_READ_ONLY between Frames.
     internal VkImage Image => _image;
 
-    // The bindings of set 1: the maps, ambient.slang's eight images, then lights.slang's cells and lights, two buffers.
-    public const int ReceiverImageBindings = 9;
-    public const int ReceiverBindings = ReceiverImageBindings + 2;
+    // The bindings of set 1: the maps, ambient.slang's eight images, then lights.slang's: the cells and the lights, two
+    // buffers, and the lights' shadow maps.
+    public const int ReceiverImages = 10;
+    public const int ReceiverBuffers = 2;
+    public const int ReceiverBindings = ReceiverImages + ReceiverBuffers;
+    private const int FirstBuffer = 9;
+
+    private static bool IsBuffer(int binding) => binding is >= FirstBuffer and < FirstBuffer + ReceiverBuffers;
 
     // What the receivers' set names beside the maps this Frame, all in GENERAL. Set before the slot records.
     public void Use(in ReceiverImages images) => _images = images;
@@ -107,7 +112,7 @@ internal sealed unsafe class ShadowMaps : IDisposable
         if (_written[slot] != _generation || !_writtenImages[slot].Same(_images))
         {
             var images = _images;
-            var infos = stackalloc VkDescriptorImageInfo[ReceiverImageBindings];
+            var infos = stackalloc VkDescriptorImageInfo[ReceiverBindings];
             infos[0] = new VkDescriptorImageInfo { Sampler = _sampler, ImageView = _array, ImageLayout = VkImageLayout.ShaderReadOnlyOptimal };
             infos[1] = new VkDescriptorImageInfo { Sampler = images.SkySampler, ImageView = images.Sky, ImageLayout = VkImageLayout.General };
             infos[2] = new VkDescriptorImageInfo { Sampler = images.OcclusionSampler, ImageView = images.Occlusion, ImageLayout = VkImageLayout.General };
@@ -117,9 +122,10 @@ internal sealed unsafe class ShadowMaps : IDisposable
             infos[6] = new VkDescriptorImageInfo { Sampler = images.CanopySampler, ImageView = images.CloudShadow, ImageLayout = VkImageLayout.General };
             infos[7] = new VkDescriptorImageInfo { Sampler = images.GroundSampler, ImageView = images.GroundSward, ImageLayout = VkImageLayout.General };
             infos[8] = new VkDescriptorImageInfo { Sampler = images.GroundSampler, ImageView = images.GroundMap, ImageLayout = VkImageLayout.General };
-            var buffers = stackalloc VkDescriptorBufferInfo[ReceiverBindings - ReceiverImageBindings];
+            var buffers = stackalloc VkDescriptorBufferInfo[ReceiverBuffers];
             buffers[0] = new VkDescriptorBufferInfo { Buffer = images.LightCells.Buffer, Range = (Brutal.ByteSize64)images.LightCells.Bytes };
             buffers[1] = new VkDescriptorBufferInfo { Buffer = images.Lights.Buffer, Range = (Brutal.ByteSize64)images.Lights.Bytes };
+            infos[FirstBuffer + ReceiverBuffers] = new VkDescriptorImageInfo { Sampler = images.LocalShadowSampler, ImageView = images.LocalShadows, ImageLayout = VkImageLayout.ShaderReadOnlyOptimal };
             var writes = stackalloc VkWriteDescriptorSet[ReceiverBindings];
             for (var i = 0; i < ReceiverBindings; i++)
             {
@@ -128,9 +134,9 @@ internal sealed unsafe class ShadowMaps : IDisposable
                     DstSet = _sets[slot],
                     DstBinding = i,
                     DescriptorCount = 1,
-                    DescriptorType = i < ReceiverImageBindings ? VkDescriptorType.CombinedImageSampler : VkDescriptorType.StorageBuffer,
-                    ImageInfo = i < ReceiverImageBindings ? infos + i : null,
-                    BufferInfo = i < ReceiverImageBindings ? null : buffers + (i - ReceiverImageBindings),
+                    DescriptorType = IsBuffer(i) ? VkDescriptorType.StorageBuffer : VkDescriptorType.CombinedImageSampler,
+                    ImageInfo = IsBuffer(i) ? null : infos + i,
+                    BufferInfo = IsBuffer(i) ? buffers + (i - FirstBuffer) : null,
                 };
             }
 
@@ -145,7 +151,7 @@ internal sealed unsafe class ShadowMaps : IDisposable
     // A layer's view, to draw a cascade into.
     public VkImageView Layer(int layer) => _layers[layer];
 
-    // The receivers' set layout, for any pipeline layout that samples the maps or the ambient's images: nine combined
+    // The receivers' set layout, for any pipeline layout that samples the maps or the ambient's images: ten combined
     // image samplers and the local lights' two buffers, read by fragment shaders and by the grass's blade pass, which takes each blade's sun visibility.
     public static VkDescriptorSetLayout CreateSetLayout(Device device)
     {
@@ -154,7 +160,7 @@ internal sealed unsafe class ShadowMaps : IDisposable
         {
             bindings[i] = new VkDescriptorSetLayoutBinding
             {
-                Binding = i, DescriptorType = i < ReceiverImageBindings ? VkDescriptorType.CombinedImageSampler : VkDescriptorType.StorageBuffer, DescriptorCount = 1, StageFlags = VkShaderStageFlags.FragmentBit | VkShaderStageFlags.ComputeBit,
+                Binding = i, DescriptorType = IsBuffer(i) ? VkDescriptorType.StorageBuffer : VkDescriptorType.CombinedImageSampler, DescriptorCount = 1, StageFlags = VkShaderStageFlags.FragmentBit | VkShaderStageFlags.ComputeBit,
             };
         }
 
@@ -381,11 +387,20 @@ internal readonly struct ReceiverImages(
     VkImageView groundMap,
     VkSampler groundSampler,
     (VkBuffer Buffer, long Bytes) lightCells,
-    (VkBuffer Buffer, long Bytes) lights)
+    (VkBuffer Buffer, long Bytes) lights,
+    VkImageView localShadows,
+    VkSampler localShadowSampler,
+    int localShadowGeneration)
 {
     public (VkBuffer Buffer, long Bytes) LightCells { get; } = lightCells;
 
     public (VkBuffer Buffer, long Bytes) Lights { get; } = lights;
+
+    public VkImageView LocalShadows { get; } = localShadows;
+
+    public VkSampler LocalShadowSampler { get; } = localShadowSampler;
+
+    public int LocalShadowGeneration { get; } = localShadowGeneration;
 
     public VkImageView Sky { get; } = sky;
     public VkSampler SkySampler { get; } = skySampler;
@@ -411,7 +426,7 @@ internal readonly struct ReceiverImages(
 
     // Whether both name the same handles, compared as bits: the handles' own Equals boxes.
     public bool Same(in ReceiverImages other) =>
-        OcclusionGeneration == other.OcclusionGeneration && ContactGeneration == other.ContactGeneration && Bits(Contact) == Bits(other.Contact) && Bits(Sky) == Bits(other.Sky) && Bits(SkySampler) == Bits(other.SkySampler)
+        OcclusionGeneration == other.OcclusionGeneration && ContactGeneration == other.ContactGeneration && LocalShadowGeneration == other.LocalShadowGeneration && Bits(Contact) == Bits(other.Contact) && Bits(Sky) == Bits(other.Sky) && Bits(SkySampler) == Bits(other.SkySampler)
         && Bits(Occlusion) == Bits(other.Occlusion) && Bits(OcclusionDepth) == Bits(other.OcclusionDepth)
         && Bits(OcclusionSampler) == Bits(other.OcclusionSampler)
         && Bits(Canopy) == Bits(other.Canopy) && Bits(CanopySampler) == Bits(other.CanopySampler) && Bits(CloudShadow) == Bits(other.CloudShadow)
