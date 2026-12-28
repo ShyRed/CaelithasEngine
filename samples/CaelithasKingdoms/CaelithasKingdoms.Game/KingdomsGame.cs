@@ -28,7 +28,9 @@ public static class KingdomsGame
     {
         var run = RunSettings.Parse(args);
         var body = BodyOption.Parse(args);
-        var dawn = new DawnFeature(run, body);
+        // The field wall stands in a game started plainly. A command line asks for it, so every measuring run and still
+        // from before the wall compares with later ones.
+        var dawn = new DawnFeature(run, body, hasWall: !Array.Exists(args, static a => a.StartsWith("--", StringComparison.Ordinal)) || args.Contains("--wall"));
         var builder = EngineApp.CreateBuilder(args)
             .SettingsFile(FileSettingsStore.DefaultPath(KingdomsInfo.Title))
             .UseClient(KingdomsActions.OnFoot)

@@ -118,6 +118,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private double3 _startDirection;
     private double3 _startHeading;
     private Forest? _forest;
+    private readonly bool _hasWall;
+    private HomeWallPlace? _wallPlace;
+    private FieldWall? _wall;
     private SettingsSection<KingdomsGraphics>? _graphics;
     private StarQuery? _starQuery;
     private bool _starsSet;
@@ -146,9 +149,10 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private Descent? _descent;
     private Request _request;
 
-    public DawnScene(GameContext game, RunSettings run, BodyOption? body)
+    public DawnScene(GameContext game, RunSettings run, BodyOption? body, bool hasWall)
     {
         _bodyOption = body;
+        _hasWall = hasWall && body is null;
         _game = game;
         RunSettings = run;
         _pause = new PauseScreen(game, this);
@@ -236,7 +240,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
     // Whether streaming is quiet: no Surface Chunk requested or integrated, the ground textures and the model resident,
     // the ground at rest and the forest, if any, settled. --settle and a measurement's settle wait for a few such Frames in a row.
-    public bool IsStreamedIn => Terrain is { } terrain && terrain.Stats is { Requested: 0, Integrated: 0 } && !terrain.IsChanging && (IsAtHome || _game.BodyDrawing.IsSettled) && IsResident() && Forest is null or { Readiness: Readiness.Settled };
+    public bool IsStreamedIn => Terrain is { } terrain && terrain.Stats is { Requested: 0, Integrated: 0 } && !terrain.IsChanging && (IsAtHome || _game.BodyDrawing.IsSettled) && IsResident() && Forest is null or { Readiness: Readiness.Settled } && (!IsAtHome || _wall is null or { IsWhole: true });
 
     // A generated body's comes a Frame after Play, when the renderer first draws the body.
     public TerrainInstance? Terrain =>
@@ -372,7 +376,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         _walker.Camera.VerticalFieldOfView = FieldOfView;
         _ground = _walker.StandHeight;
         _view = renderer.AddView(_walker.Camera);
+        _wallPlace = _hasWall ? HomeWall.Sample.On(world.Ground, _startDirection) : null;
         ApplyGraphics();
+        _wall = _wallPlace is { } place ? new FieldWall(renderer, _game.Assets.Cache, _game.Generation, place, _body, _game.Logging.CreateLogger("CaelithasKingdoms.Wall")) : null;
 
         if (!IsOnBody)
         {
@@ -467,7 +473,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         }
 
         _forest?.Dispose();
-        _forest = null;
+        _wall?.Dispose();
+        (_forest, _wall) = (null, null);
         renderer.SkyObjects.ClearStars();
         renderer.SkyObjects.Moon = null;
         renderer.SkyObjects.Brightness = _menuBrightness;
@@ -588,6 +595,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
         UpdateSky();
         AddModel();
+        _wall?.Frame();
         if (PressesGrass && IsAtHome)
         {
             PressGrass(playing && !IsWalkHeld);
@@ -636,7 +644,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             var centre = new UniversePosition(_home, default);
             _forest = new Forest(
                 renderer, _game.Assets.Cache, _game.Generation, _placedOn!, centre, ForestRecipe.Sample, quality, FieldOfView, _game.Time,
-                _game.Logging.CreateLogger("CaelithasKingdoms.Forest"));
+                _game.Logging.CreateLogger("CaelithasKingdoms.Forest"), _wallPlace is null ? [] : _wallPlace.Strips.AsSpan());
             PlacedQuality = quality;
             if (_terrain is { Material: { } material } terrain)
             {
@@ -720,8 +728,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         _game.Rendering.Wind = _game.Ui.ReducedMotion ? Wind.Still : _wind;
     }
 
-    // Turns the player to face an azimuth in degrees, clockwise from north.
-    public void Face(double azimuth)
+    // Turns the player to face an azimuth in degrees, clockwise from north, and to look that many degrees above the horizon if set.
+    public void Face(double azimuth, double? pitch = null)
     {
         var walker = _walker!;
         var up = walker.Direction;
@@ -730,6 +738,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         var heading = walker.Heading;
         var now = Math.Atan2(double3.Dot(heading, east), double3.Dot(heading, north));
         walker.Turn(now - (azimuth * Degree));
+        walker.Pitch = pitch * Degree ?? walker.Pitch;
         _turn = default;
     }
 
@@ -931,6 +940,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         var renderer = _game.Rendering;
         (_away, _body) = (world, world.Body.Frame);
         _terrain!.Visible = false;
+        _wall?.Visible = false;
         if (_model is not null)
         {
             // It joins again on the way back (AddModel).
@@ -996,6 +1006,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         _body = _home;
         _game.BodyDrawing.IsOn = false;
         _terrain!.Visible = true;
+        _wall?.Visible = true;
         IsHeld = false;
         var (now, fraction) = (_now, _fraction);
         _walker = new GroundCamera(_terrain.Surface, new UniversePosition(_home, default), _athome.Direction, _athome.Heading);
@@ -1076,7 +1087,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     public void Dispose()
     {
         _forest?.Dispose();
-        _forest = null;
+        _wall?.Dispose();
+        (_forest, _wall) = (null, null);
     }
 
     // Universe Time, eased in log-rate towards its target over a second, and paused under a Screen or a held run.
