@@ -325,7 +325,9 @@ public sealed partial class GroundColliders
         var (bodies, count) = (default(ChunkBodies), 0);
         try
         {
-            bodies[count++] = _scene.CreateStatic(shape, work.Centre, floatQuat.Identity, Layers.Ground);
+            // Counted only once it is there: what throws has made nothing, and 0 is somebody else's body.
+            bodies[count] = _scene.CreateStatic(shape, work.Centre, floatQuat.Identity, Layers.Ground);
+            count++;
             foreach (var (things, layers) in work.Things)
             {
                 bodies[count] = _scene.CreateStatic(things, work.Centre, floatQuat.Identity, layers);
