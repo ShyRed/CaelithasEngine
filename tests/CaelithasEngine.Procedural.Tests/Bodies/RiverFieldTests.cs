@@ -37,13 +37,18 @@ public sealed class RiverFieldTests
             hash.Add<double>([height, water]);
         }
 
-        Assert.Equal("feaa37c8670b4ca4c8c1bc5ee4a8f971", hash.ToString());
+        Assert.Equal("5a6794f012dc9bada0f58f5e7ddba560", hash.ToString());
     }
 
-    [Fact]
-    public void Rivers_HoldTheirWaterInABed_AndTheGroundBesideThemNeverLeaps()
+    // Also on a body of which all is smaller, as its cells are: these maps are coarse, so it has a sixteenth of Earth's radius.
+    // Its rivers are steeper, and their water has the mean height of half their width.
+    [Theory]
+    [InlineData(1, 0.05)]
+    [InlineData(0.0625, 0.3)]
+    public void Rivers_HoldTheirWaterInABed_AndTheGroundBesideThemNeverLeaps(double radius, double off)
     {
-        var body = new Body(1);
+        var body = new Body(1, radius);
+        var size = body.Field.Size;
         var random = new Random(9);
         var (dry, high) = (0, 0);
         for (var k = 0; k < 300; k++)
@@ -51,7 +56,7 @@ public sealed class RiverFieldTests
             var (river, _) = body.OnARiver(random);
             var (ground, water) = body.At(river.Direction, isSparse: true);
             dry += water < ground ? 1 : 0;
-            high += Math.Abs(water - river.Level) > 0.05 ? 1 : 0;
+            high += Math.Abs(water - river.Level) > off * size ? 1 : 0;
         }
 
         // Where two rivers meet, the other one's level may be the one that stands.
@@ -60,19 +65,76 @@ public sealed class RiverFieldTests
         for (var k = 0; k < 1_500; k++)
         {
             // Three metres, then always the half that differs more: what is left is a leap.
-            var a = body.BesideARiver(random, 330);
-            var b = Beside(a, random, 3 / Body.Radius);
-            var (low, up) = (body.At(a, true).Height, body.At(b, true).Height);
+            var a = body.BesideARiver(random, 330 * size);
+            var b = Beside(a, random, 3 * size / body.Radius);
+            Assert.True(Leap(a, b, isWater: false) < 0.02 * size && Leap(a, b, isWater: true) < 0.02 * size, $"The ground or its water leaps at {a}.");
+        }
+
+        // Water only counts where it stands: under the banks it ends.
+        double Leap(double3 a, double3 b, bool isWater)
+        {
+            var (low, up) = (Of(a), Of(b));
             for (var half = 0; half < 13; half++)
             {
                 var middle = a + b;
                 middle *= 1 / middle.Length();
-                var height = body.At(middle, true).Height;
+                var height = Of(middle);
                 (a, b, low, up) = Math.Abs(height - low) > Math.Abs(up - height) ? (a, middle, low, height) : (middle, b, height, up);
             }
 
-            Assert.True(Math.Abs(up - low) < 0.02, $"The ground leaps by {up - low} m at {a}.");
+            return isWater && !(IsWet(a) && IsWet(b)) ? 0 : Math.Abs(up - low);
+
+            double Of(double3 place) => isWater ? body.At(place, true).Water : body.At(place, true).Height;
+
+            bool IsWet(double3 place) => body.At(place, true) is var (height, water) && water > height;
         }
+    }
+
+    // What light shows of hills a grid misses begins at the same Node whatever the body's size: they and its samples are smaller alike.
+    [Fact]
+    public void Grain_BeginsWhereAGridMissesValleys_OnASmallBodyToo()
+    {
+        var (large, small) = (new Body(1, 0.25).Field, new Body(1, 0.0625).Field);
+        for (var level = 0; level < 20; level++)
+        {
+            Assert.Equal(large.GrainOf(level), small.GrainOf(level), 0.01);
+        }
+
+        Assert.True(large.GrainOf(5) > 0.4 && large.GrainOf(6) == 0 && small.GrainOf(6) == 0);
+    }
+
+    // A planet and its moon in one picture: a thread turns from one to the other with every Node. It lays neither out anew in new memory.
+    [Fact]
+    public void Ground_OfTwoBodiesByTurns_IsTheSameAsAlone_AndAllocatesNothing()
+    {
+        Body[] bodies = [new(1), new(1, 0.0625)];
+        var random = new Random(6);
+        double3[] middles = [bodies[0].BesideARiver(random, 3_000), bodies[1].BesideARiver(random, 200)];
+        var places = Enumerable.Range(0, 200).Select(k => Beside(middles[k % 2], random, 2_000 * bodies[k % 2].Field.Size / bodies[k % 2].Radius)).ToArray();
+        var alone = new (double, double)[places.Length];
+        for (var which = 0; which < 2; which++)
+        {
+            for (var k = which; k < places.Length; k += 2)
+            {
+                alone[k] = bodies[which].At(places[k], isSparse: false);
+            }
+        }
+
+        var turns = new (double, double)[places.Length];
+        var allocated = 0L;
+        for (var round = 0; round < 3; round++)
+        {
+            allocated = GC.GetAllocatedBytesForCurrentThread();
+            for (var k = 0; k < places.Length; k++)
+            {
+                turns[k] = bodies[k % 2].At(places[k], isSparse: false);
+            }
+
+            allocated = GC.GetAllocatedBytesForCurrentThread() - allocated;
+        }
+
+        Assert.Equal(alone, turns);
+        Assert.Equal(0, allocated);
     }
 
     private static double3 Anywhere(Random random)
@@ -89,14 +151,15 @@ public sealed class RiverFieldTests
 
     private sealed class Body
     {
-        public const double Radius = 6_371_000;
+        private const double Earths = 6_371_000;
 
         private readonly MapShape _shape;
         private readonly RiverEnds _ends;
         private readonly RiverField _field;
 
-        public Body(ulong seed)
+        public Body(ulong seed, double size = 1)
         {
+            Radius = size * Earths;
             var recipe = new BodyRecipe { Seed = seed, Radius = Radius };
             var map = SharedBodies.Bake(recipe);
             _shape = new MapShape(recipe, map);
@@ -106,6 +169,10 @@ public sealed class RiverFieldTests
             _ends.Go(int.MaxValue);
             _field = new RiverField(recipe.Seed, Radius, BakeRegions.Fineness * map.Grid.Size, wear.BodyWaters);
         }
+
+        public double Radius { get; }
+
+        public RiverField Field => _field;
 
         public (double Height, double Water) At(double3 place, bool isSparse)
         {

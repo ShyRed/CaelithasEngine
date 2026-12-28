@@ -95,12 +95,26 @@ float3 decodeNormal(uint packed)
 }
 
 // The packed normal the next coarser level has at a sample both share, TerrainPosition.Turned: each half of the octahedral pair moves by the
-// square of eight bits with its sign, 0 where a level's normals are the ground's own.
+// square of eight bits with its sign, 0 where a level's normals are the ground's own. In the southern half the pair is folded over, so it is
+// folded back before and again after.
+int2 foldedNormal(int2 pair)
+{
+    return (32767 - abs(pair.yx)) * int2(pair.x < 0 ? -1 : 1, pair.y < 0 ? -1 : 1);
+}
+
 uint turnedNormal(uint packed, uint lowZ)
 {
-    int2 own = int2(int(packed << 16) >> 16, int(packed) >> 16);
     int2 root = int2(int(lowZ << 8) >> 24, int(lowZ) >> 24);
+    if (all(root == 0))
+    {
+        return packed;
+    }
+
+    int2 own = int2(int(packed << 16) >> 16, int(packed) >> 16);
+    bool isSouthern = abs(own.x) + abs(own.y) > 32767;
+    own = isSouthern ? foldedNormal(own) : own;
     int2 to = clamp(own + (root * abs(root)), -32767, 32767);
+    to = isSouthern ? foldedNormal(to) : to;
     return (uint(to.x) & 0xFFFFu) | (uint(to.y) << 16);
 }
 

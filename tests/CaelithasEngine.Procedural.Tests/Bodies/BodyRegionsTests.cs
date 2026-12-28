@@ -138,13 +138,14 @@ public sealed class BodyRegionsTests : IDisposable
     [InlineData(200_000, Stages.AtTheirLimit, 1.0)]
     [InlineData(BodyRecipe.MinRadius, Stages.AtTheirLimit, 0.5)]
     [InlineData(6_371_000, Stages.OfTheEngine, 1.0)]
+    [InlineData(6_371_000, Stages.OfTheEngine, 1.0, Coarse, 0.03)]
     [InlineData(1_000_000, Stages.OfTheEngine, 1.0, Traits = ["Category", "Slow"])]
     [InlineData(6_371_000, Stages.OfTheEngine, null, 256, Traits = ["Category", "Slow"])]
     [InlineData(12_742_000, Stages.OfTheEngine, null, 256, Traits = ["Category", "Slow"])]
-    public void Ground_OfAnyRegion_LiesInItsBounds_AndItsTrianglesWithinTheLevelsError(double radius, Stages stages, double? valleys, int size = Coarse)
+    public void Ground_OfAnyRegion_LiesInItsBounds_AndItsTrianglesWithinTheLevelsError(double radius, Stages stages, double? valleys, int size = Coarse, double relief = 1)
     {
         var (changes, isReal) = (stages != Stages.None, stages == Stages.OfTheEngine);
-        var recipe = Earth with { Radius = radius, Valleys = valleys };
+        var recipe = Earth with { Radius = radius, Valleys = valleys, Relief = relief };
         var map = SharedBodies.Bake(recipe, size);
         var most = (float)(radius * 3e-5);
         var rough = new FakeStage { Moves = new(2 * most, most), Adds = (region, cell) => ((((region * 7) + (cell * 13)) % 5) - 2) * most / 2 };

@@ -119,10 +119,15 @@ internal sealed class MapGround : IHeightField
                 (lowest, highest) = (Math.Min(lowest, height), Math.Max(highest, height));
             }
 
-            // Two quads a side, not 64: the grid of five levels up.
+            // Two quads a side, not 64: the grid of five levels up. There is one: samples lie as far apart as on Earth at least, so none so
+            // close is above level 12.
             var level = node.Level - 5;
             var off = _smoothErrors[level] + (rivers.Size * ValleyLimits.MostOff(rivers.SpacingOf(level), hills, rivers.Width)) + 0.05;
-            return RockyGround.Padded(lowest - off, highest + off);
+            // A wide river may run between the nine, and on low land its bed is most of the relief: no deeper than the deepest, nor than
+            // a bank falls over the Node.
+            var (deepest, top) = rivers.LevelsIn(node);
+            var cut = deepest <= top ? Math.Min(rivers.Deepest, SurfaceChunk.Quads * rivers.Size * rivers.SpacingOf(node.Level)) : 0;
+            return RockyGround.Padded(Math.Min(lowest - off, Math.Max(deepest, lowest - off - cut)), highest + off);
         }
 
         var centre = RockyGround.Centre(node, out var reach);

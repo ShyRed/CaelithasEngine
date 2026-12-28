@@ -191,7 +191,7 @@ internal static class RiverGround
             throw new ArgumentException($"A Node has {SurfaceChunk.TileLength} samples, but the buffer holds {samples.Length}. Make it SurfaceChunk.TileLength long.", nameof(samples));
         }
 
-        var isKept = _room is { } last && ReferenceEquals(last.Of, ground) && last.Node == node;
+        var isKept = _room is { } last && last.IsOf(ground, node);
         var isSparse = ground.Rivers!.IsSparse(node.Level);
         for (var j = -SurfaceChunk.Border; j < SurfaceChunk.Samples + SurfaceChunk.Border; j++)
         {
@@ -219,7 +219,7 @@ internal static class RiverGround
     private static Room Open(IRiverGround ground, NodeId node)
     {
         var room = _room ?? Take();
-        (room.Of, room.Node) = (ground, node);
+        room.TurnTo(ground, node);
         return room;
     }
 
@@ -272,9 +272,17 @@ internal static class RiverGround
 
     private sealed class Room
     {
-        public object? Of { get; set; }
+        // Weakly, or an idle thread would keep a body that is long gone.
+        private readonly WeakReference<object> _of = new(null!);
+        private NodeId _node;
 
-        public NodeId Node { get; set; }
+        public void TurnTo(object ground, NodeId node)
+        {
+            _of.SetTarget(ground);
+            _node = node;
+        }
+
+        public bool IsOf(object ground, NodeId node) => _node == node && _of.TryGetTarget(out var of) && ReferenceEquals(of, ground);
 
         public double3[] Points { get; } = new double3[Side * Side];
 

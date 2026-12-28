@@ -116,7 +116,7 @@ internal sealed class RiverField
 
     /// <summary>How much of the slopes its grid is too coarse for a level's normals take from noise (<see cref="Terrain.MapGround.Grain"/>): none up to
     /// 620 m between samples, where valleys begin to show, half at 1.2 km, nearly all from 5 km on. Seen from orbit land would be smooth without it.</summary>
-    public double GrainOf(int level) => Math.Max(0, 1 - (620 * _size / SpacingOf(level)));
+    public double GrainOf(int level) => Math.Max(0, 1 - (620 / SpacingOf(level)));
 
     /// <summary>How wide the body's cells are, in Earth's. Its rivers lie as much farther apart.</summary>
     public double Width { get; }
@@ -221,7 +221,7 @@ internal sealed class RiverField
         if (_rivers is not null)
         {
             var desk = _rivers.Open(isSparse);
-            if (desk.At(direction, out var count) is { } tile)
+            if (desk.At(_rivers, direction, out var count) is { } tile)
             {
                 LookAtRivers(desk, tile, count, ref place);
             }
@@ -357,7 +357,7 @@ internal sealed class RiverField
         var (desk, tile) = (place.Desk!, place.Tile!);
         var reach = Vector256.Create(ValleyShape.Bank);
         var (heavy, sum) = (Vector256.CreateScalar(0.01f), Vector256<float>.Zero);
-        var (heaviest, level, levels) = (Vector256<float>.Zero, Vector256<float>.Zero, Vector256<float>.Zero);
+        var (within, own, levels) = (Vector256<float>.Zero, Vector256<float>.Zero, Vector256<float>.Zero);
         for (var k = 0; k < place.Count; k++)
         {
             var group = desk.Which[k];
@@ -365,25 +365,21 @@ internal sealed class RiverField
             for (var lanes = Vector256.LessThanOrEqual(away, reach + tile.Rows[(group * RiverStretches.Rows) + RiverStretches.Beyond]).ExtractMostSignificantBits(); lanes != 0; lanes &= lanes - 1)
             {
                 var lane = System.Numerics.BitOperations.TrailingZeroCount(lanes);
-                if (desk.BendAt(tile.Whose[(group * 8) + lane], place.Direction, away[lane]) is { } bend)
+                if (desk.BendAt(_rivers!, tile.Whose[(group * 8) + lane], place.Direction, away[lane]) is { } bend)
                 {
-                    AtPieces(bend, (place.Direction - bend.Middle) * _radius, (float)height, ref heavy, ref sum, ref heaviest, ref level, ref levels);
+                    AtPieces(bend, (place.Direction - bend.Middle) * _radius, (float)height, ref heavy, ref sum, ref within, ref own, ref levels);
                 }
             }
         }
 
-        var most = 0f;
-        for (var lane = 0; lane < 8; lane++)
+        // Where two rivers' waters or two bends of one lie over each other, the level goes over from one to the other: no water has a step.
+        var (weight, inWater) = (Sum(heavy), Sum(within));
+        place.IsIn = inWater > 0;
+        if (place.IsIn)
         {
-            if (heaviest[lane] > most)
-            {
-                (most, water) = (heaviest[lane], height + level[lane]);
-            }
+            water = height + (Sum(own) / inWater);
         }
-
-        var weight = Sum(heavy);
-        place.IsIn = most > 0;
-        if (!place.IsIn && weight > 0.02f)
+        else if (weight > 0.02f)
         {
             water = height + (Sum(levels) / (weight - 0.01f));
         }
@@ -392,7 +388,7 @@ internal sealed class RiverField
     }
 
     private static void AtPieces(
-        RiverStretches.Bend bend, double3 at, float height, ref Vector256<float> heavy, ref Vector256<float> sum, ref Vector256<float> heaviest, ref Vector256<float> own, ref Vector256<float> levels)
+        RiverStretches.Bend bend, double3 at, float height, ref Vector256<float> heavy, ref Vector256<float> sum, ref Vector256<float> within, ref Vector256<float> own, ref Vector256<float> levels)
     {
         var (zero, one) = (Vector256<float>.Zero, Vector256<float>.One);
         var (px, py, pz) = (Vector256.Create((float)at.X), Vector256.Create((float)at.Y), Vector256.Create((float)at.Z));
@@ -426,9 +422,11 @@ internal sealed class RiverField
             var weight = v[9] * Vector256.ConditionalSelect(isIn, inside * inside / 0.09f, Eased((fades - beside) / 200f) / (outside * outside));
             sum += weight * Vector256.ConditionalSelect(isIn, bed, dry);
             heavy += weight;
-            var isMore = isIn & Vector256.GreaterThan(weight, heaviest);
-            heaviest = Vector256.ConditionalSelect(isMore, weight, heaviest);
-            own = Vector256.ConditionalSelect(isMore, level, own);
+
+            // From nothing at its water's edge.
+            var inWater = isIn & (v[9] * ((off * off) + Vector256.Create(1e-4f)));
+            within += inWater;
+            own += inWater * level;
             levels += weight * level;
         }
     }

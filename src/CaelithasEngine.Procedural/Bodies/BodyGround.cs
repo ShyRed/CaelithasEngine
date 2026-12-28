@@ -25,7 +25,7 @@ public sealed class BodyGround : IExactGround
     internal const int LaidOutBytes = 48;
     internal const double RiversTimes = 3.5;
     internal const int RegionBytes = 110_000;
-    internal const int SolveBytes = 200_000;
+    internal const int SolveBytes = 224 * 224 * 3 * sizeof(float);
 
     // Behind everything that is named now; the pool wants a finite number.
     private const float Lingering = float.MinValue;
@@ -294,6 +294,9 @@ public sealed class BodyGround : IExactGround
         writer.Write(Recipe.Seed);
         writer.Write(Recipe.Radius);
         writer.Write(BodyNature.Of(Recipe).OceanShare);
+
+        // By which rivers lie lower where water makes the hills. What it is unless asked for follows from the map.
+        writer.Write(Recipe.Valleys ?? -1);
         foreach (var stage in Stages)
         {
             writer.Write(stage.Stage.Id);

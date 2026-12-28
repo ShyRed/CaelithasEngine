@@ -126,13 +126,21 @@ public sealed partial class BodyRegions : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(bake);
         return bake.Coarse is { } coarse
-            ? Of(bake.Recipe, coarse, bake.Steps[^1].Key)
+            ? Of(bake.Recipe, coarse, KeyOf(bake))
             : throw new ArgumentException("This body has no coarse map yet, from which its exact ground is made: wait until BodyBake.Coarse is there.", nameof(bake));
     }
 
     /// <summary>A ground of its own for a body, whatever others there are like it: steps, wants and forgetting are each
     /// body's. What two bodies need alike is solved once.</summary>
-    internal BodyGround New(BodyBake bake) => New(bake.Recipe, bake.Coarse!, bake.Steps[^1].Key);
+    internal BodyGround New(BodyBake bake) => New(bake.Recipe, bake.Coarse!, KeyOf(bake));
+
+    // Of all a region reads of the coarse map: drainage is the last stage that gives some of it. What comes behind may change without
+    // any region being solved again.
+    private static UInt128 KeyOf(BodyBake bake)
+    {
+        var last = Array.FindLastIndex(bake.Steps, step => step.Stage is DrainageStage);
+        return bake.Steps[last < 0 ? ^1 : last].Key;
+    }
 
     internal BodyGround Of(in BodyRecipe recipe, BodyMap coarse, UInt128 key)
     {
