@@ -976,7 +976,7 @@ public sealed class BodyGround : IExactGround
         protected override void Work()
         {
             var baked = _ground.Cut.Finish(_region.Number, RegionSolveGenerator.Layer, _solves);
-            _surface = new FineSurface(baked, _ground._coarseGround!, _ground._errors, _ground._sea, _ground.Recipe.Radius);
+            _surface = new FineSurface(baked, _ground._coarseGround!, null, _ground._errors, _ground._sea, _ground.Recipe.Radius);
         }
     }
 

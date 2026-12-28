@@ -214,7 +214,7 @@ internal readonly struct RiverReach
             // The curve lies among its four guiding points. The bends and the bending of space lead it off by no more than so much.
             var middle = (_a + _d) * 0.5;
             var most = Math.Max(Math.Max((_a - middle).Length(), (_b - middle).Length()), Math.Max((_c - middle).Length(), (_d - middle).Length()));
-            return (middle, (most * _shape.Radius) + Swings + _shape.Bending.Farthest);
+            return (middle, (most * _shape.Radius) + Swings + (Math.Max(_bent.From, _bent.To) * _shape.Bending.Farthest));
         }
     }
 
@@ -253,9 +253,7 @@ internal readonly struct RiverReach
             Eight(at[from..], out var x, out var y, out var z);
 
             // Eased in and out, or the river would have a slight corner at each node.
-            var t = SpaceBending.Single(Load(at[from..]));
-            var share = Vector256.Create((float)_bent.From) + (Vector256.Create((float)(_bent.To - _bent.From)) * (t * t * (Vector256.Create(3f) - (t + t))));
-            _shape.Bending.Bend(ref x, ref y, ref z, share);
+            _shape.Bending.Bend(ref x, ref y, ref z, BentAt(SpaceBending.Single(Load(at[from..]))));
             for (var lane = 0; lane < Math.Min(Lanes, at.Length - from); lane++)
             {
                 places[from + lane] = new double3(x[lane], y[lane], z[lane]);
@@ -263,31 +261,22 @@ internal readonly struct RiverReach
         }
     }
 
-    /// <summary>Places on its course without its bends, for what only asks how far away a river is.</summary>
-    /// <param name="at">As for <see cref="Lay"/>.</param>
-    /// <param name="places">Gets as many unit directions.</param>
-    /// <returns>How far the bends swing from the course at these places at most, in metres.</returns>
+    /// <summary>Its course without its bends at as many places as asked for.</summary>
+    /// <param name="at">As for <see cref="At"/>, rising.</param>
+    /// <param name="places">Where they are, as unit directions.</param>
     [HotPath]
-    public double LayCourse(ReadOnlySpan<double> at, Span<double3> places)
+    public void LayCourse(ReadOnlySpan<double> at, Span<double3> places)
     {
-        var most = 0.0;
         for (var from = 0; from < at.Length; from += Lanes)
         {
-            Eight(at[from..], out var x, out var y, out var z, out var course);
-            var (dx, dy, dz) = (x - course.X, y - course.Y, z - course.Z);
-            var swing = Vector512.Sqrt((dx * dx) + (dy * dy) + (dz * dz));
-            var t = SpaceBending.Single(Load(at[from..]));
-            var share = Vector256.Create((float)_bent.From) + (Vector256.Create((float)(_bent.To - _bent.From)) * (t * t * (Vector256.Create(3f) - (t + t))));
-            (x, y, z) = (course.X, course.Y, course.Z);
-            _shape.Bending.Bend(ref x, ref y, ref z, share);
+            var t = Load(at[from..]);
+            var (x, y, z) = Course(t);
+            _shape.Bending.Bend(ref x, ref y, ref z, BentAt(SpaceBending.Single(t)));
             for (var lane = 0; lane < Math.Min(Lanes, at.Length - from); lane++)
             {
                 places[from + lane] = new double3(x[lane], y[lane], z[lane]);
-                most = Math.Max(most, swing[lane]);
             }
         }
-
-        return most * _shape.Radius;
     }
 
     /// <summary>How much of the bending of space it takes along at a place (<see cref="RiverShape.BentAt"/>).</summary>
@@ -332,20 +321,22 @@ internal readonly struct RiverReach
         return Vector512.Create<double>(lanes);
     }
 
-    private void Eight(ReadOnlySpan<double> at, out Vector512<double> x, out Vector512<double> y, out Vector512<double> z) => Eight(at, out x, out y, out z, out _);
+        private Vector256<float> BentAt(Vector256<float> t) =>
+        Vector256.Create((float)_bent.From) + (Vector256.Create((float)(_bent.To - _bent.From)) * (t * t * (Vector256.Create(3f) - (t + t))));
 
-    private void Eight(
-        ReadOnlySpan<double> at, out Vector512<double> x, out Vector512<double> y, out Vector512<double> z, out (Vector512<double> X, Vector512<double> Y, Vector512<double> Z) course)
+    private (Vector512<double> X, Vector512<double> Y, Vector512<double> Z) Course(Vector512<double> t)
+    {
+        var s = Vector512<double>.One - t;
+        var (a, b, c, d) = (s * s * s, s * s * t * 3, s * t * t * 3, t * t * t);
+        return ((a * _a.X) + (b * _b.X) + (c * _c.X) + (d * _d.X), (a * _a.Y) + (b * _b.Y) + (c * _c.Y) + (d * _d.Y), (a * _a.Z) + (b * _b.Z) + (c * _c.Z) + (d * _d.Z));
+    }
+
+    private void Eight(ReadOnlySpan<double> at, out Vector512<double> x, out Vector512<double> y, out Vector512<double> z)
     {
         var one = Vector512<double>.One;
         var t = Load(at);
         var s = one - t;
-        var (a, b, c, d) = (s * s * s, s * s * t * 3, s * t * t * 3, t * t * t);
-        x = (a * _a.X) + (b * _b.X) + (c * _c.X) + (d * _d.X);
-        y = (a * _a.Y) + (b * _b.Y) + (c * _c.Y) + (d * _d.Y);
-        z = (a * _a.Z) + (b * _b.Z) + (c * _c.Z) + (d * _d.Z);
-
-        course = (x, y, z);
+        (x, y, z) = Course(t);
 
         // Which half of a bend, and how far in it.
         var halves = 2 * Bends;

@@ -182,7 +182,7 @@ public sealed class RiverFieldTests
 
         public (double Height, double Water) At(double3 place, bool isSparse)
         {
-            _field.Look(place, isSparse, out var look);
+            _field.Look(place, null, isSparse, out var look);
             var height = _field.Height(ref look, _shape.Strength.Sample(place), _shape.Map.Sample(place), 0, out var water);
             return (height, water);
         }

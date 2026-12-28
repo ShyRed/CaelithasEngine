@@ -50,12 +50,14 @@ internal sealed class RegionRivers
     // by, and the ground around it. And one more, as a side river ends where it touches the next one.
     private const int Looks = 3 + 1 + (Below + 1) + Ahead + 1 + 1;
 
+    private readonly BakeRegions _cut;
+    private readonly int _region;
     private readonly BodyGrid _grid;
     private readonly RegionLake[] _lakes;
     private readonly bool[] _isFinal;
 
-    private RegionRivers(BodyGrid grid, RiverNetwork rivers, RiverEnds ends, RegionLake[] lakes, bool[] isFinal) =>
-        (_grid, Rivers, RiverEnds, _lakes, _isFinal) = (grid, rivers, ends, lakes, isFinal);
+    private RegionRivers(BakeRegions cut, int region, RiverNetwork rivers, RiverEnds ends, RegionLake[] lakes, bool[] isFinal) =>
+        (_cut, _region, _grid, Rivers, RiverEnds, _lakes, _isFinal) = (cut, region, cut.FinishedGrid(region), rivers, ends, lakes, isFinal);
 
     /// <summary>The rivers, also those cells of them that lie in the rows around. At the outermost they are cut.</summary>
     public RiverNetwork Rivers { get; }
@@ -63,6 +65,23 @@ internal sealed class RegionRivers
     /// <summary>Where they end, once <see cref="RiverEnds.Go"/> has found it: that takes most of the time, so it is done in pieces. The body's own
     /// (<see cref="BodyWaters.Ends"/>) have to be found before.</summary>
     public RiverEnds RiverEnds { get; }
+
+    /// <summary>The rivers by cell, for the region's ground, once all their ends are found.</summary>
+    public RiverCells ByCell()
+    {
+        var nodes = new int[_grid.Count];
+        Array.Fill(nodes, -1);
+        for (var node = 0; node < Rivers.Nodes; node++)
+        {
+            if (Rivers.DownOf(node) >= 0 && _grid.IndexOfBody(Rivers.CellOf(node)) is >= 0 and var cell)
+            {
+                nodes[cell] = node;
+            }
+        }
+
+        // Only those of which nothing can change any more, and which the next region has too.
+        return new RiverCells(RiverEnds, body => _grid.IndexOfBody(body) is >= 0 and var cell && _isFinal[cell] ? nodes[cell] : -1, _cut.FineSize, IsFinal, _cut.NodeOf(_region));
+    }
 
     /// <summary>The lakes with a cell in the region or the rows around, by <see cref="RegionLake.Id"/>.</summary>
     public ReadOnlySpan<RegionLake> Lakes => _lakes;
@@ -80,11 +99,13 @@ internal sealed class RegionRivers
     /// <param name="shape">What the coarse map gives to all ground.</param>
     /// <param name="waters">The body's waters.</param>
     /// <param name="least">Narrower rivers are left out, in metres.</param>
-    public static RegionRivers Of(BakeRegions cut, int region, BodyLayer<float> change, ReadOnlySpan<BodyMap?> solves, MapShape shape, BodyWaters waters, double least)
+    /// <param name="wet">Narrower ones have no water, only a valley.</param>
+    public static RegionRivers Of(
+        BakeRegions cut, int region, BodyLayer<float> change, ReadOnlySpan<BodyMap?> solves, MapShape shape, BodyWaters waters, double least, double wet = 0)
     {
         var cells = new Cells(cut, region, change, solves, shape, waters);
         var rivers = cells.Rivers(least);
-        return new RegionRivers(cut.FinishedGrid(region), rivers, new RiverEnds(rivers, waters.Shape.Radius, waters.Ends), cells.Lakes(), cells.Final());
+        return new RegionRivers(cut, region, rivers, new RiverEnds(rivers, waters.Shape.Radius, waters.Ends, wet > least ? RiverShape.DischargeOf(wet) : 0), cells.Lakes(), cells.Final());
     }
 
     private sealed class Cells

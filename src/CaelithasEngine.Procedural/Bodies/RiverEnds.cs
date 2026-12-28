@@ -24,6 +24,7 @@ internal sealed class RiverEnds
 
     private readonly RiverEnds? _others;
     private readonly double _radius;
+    private readonly double _least;
 
     // By river: how far along its last reach, and how high.
     private readonly float[] _ends;
@@ -41,16 +42,22 @@ internal sealed class RiverEnds
     /// <param name="rivers">The network.</param>
     /// <param name="radius">The body's radius, in metres.</param>
     /// <param name="others">The ends of the network it joins (<see cref="RiverNetwork.Others"/>), all found.</param>
-    public RiverEnds(RiverNetwork rivers, double radius, RiverEnds? others = null)
+    /// <param name="least">Reaches with less, in cubic metres a second, have no water: only their valleys are there. They end nowhere sooner, as
+    /// nothing has to meet.</param>
+    public RiverEnds(RiverNetwork rivers, double radius, RiverEnds? others = null, double least = 0)
     {
-        (Rivers, _radius, _others) = (rivers, radius, others);
+        (Rivers, _radius, _others, _least) = (rivers, radius, others, least);
         (_ends, _levels) = (new float[rivers.Rivers.Length], new float[rivers.Rivers.Length]);
         Array.Fill(_ends, 1);
-        _lists = [rivers.Mouths, rivers.BranchesOnOthers, rivers.Branches];
+        _lists = [Wet(rivers.Mouths), Wet(rivers.BranchesOnOthers), Wet(rivers.Branches)];
     }
 
     /// <summary>The network.</summary>
     public RiverNetwork Rivers { get; }
+
+    /// <summary>Whether water flows in the reach from a node, or only its valley is there.</summary>
+    [HotPath]
+    public bool HasWater(int node) => Rivers.DischargeOf(node) >= _least;
 
     /// <summary>Whether all ends are found.</summary>
     public bool IsDone => Volatile.Read(ref _finished) == Volatile.Read(ref _places)?.Length;
@@ -103,6 +110,9 @@ internal sealed class RiverEnds
 
         return IsDone;
     }
+
+    private ReadOnlyMemory<(int Joined, int Last)> Wet(ReadOnlyMemory<(int Joined, int Last)> all) =>
+        _least > 0 ? all.ToArray().Where(branch => HasWater(branch.Last)).ToArray() : all;
 
     private bool TryTake(out Place place)
     {
@@ -184,7 +194,7 @@ internal sealed class RiverEnds
         {
             // The other network's own side rivers know nothing of this one's, so they come first.
             TakeBeside(_others!, joined, finder);
-            TakeBranches(_others!, _others!.Rivers.Branches.Span, joined, before: -1, finder);
+            TakeBranches(_others!, _others!._lists[2].Span, joined, before: -1, finder);
         }
         else if (place.List == 2)
         {
@@ -239,16 +249,16 @@ internal sealed class RiverEnds
             if (river.Joins >= 0)
             {
                 TakeBeside(of, river.Joins, finder);
-                TakeBranches(of, of.Rivers.Branches.Span, river.Joins, near, finder);
+                TakeBranches(of, of._lists[2].Span, river.Joins, near, finder);
             }
             else if (of.Rivers.TryGetJoint(river.First, out var on))
             {
                 TakeBeside(of._others!, on.Node, finder);
-                TakeBranches(of._others!, of._others!.Rivers.Branches.Span, on.Node, before: -1, finder);
+                TakeBranches(of._others!, of._others!._lists[2].Span, on.Node, before: -1, finder);
             }
             else if (river.End == RiverEnd.Water)
             {
-                TakeBranches(of, of.Rivers.Mouths.Span, of.Rivers.CellOf(river.First), near, finder);
+                TakeBranches(of, of._lists[0].Span, of.Rivers.CellOf(river.First), near, finder);
             }
         }
     }

@@ -8,7 +8,8 @@ using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasEngine.Procedural.Bodies;
 
-/// <summary>Which stretches of a network's rivers can matter to a place, for <see cref="RiverField"/>.</summary>
+/// <summary>Which stretches of rivers can matter to a place, for <see cref="RiverField"/>: of the body's large ones, and of the small ones of the
+/// region it lies in.</summary>
 /// <remarks>
 /// <para>
 /// Nothing is kept. What a place needs is laid out where it is asked for, in a <see cref="Desk"/> each thread has of its own, and forgotten
@@ -26,8 +27,13 @@ namespace CaelithasEngine.Procedural.Bodies;
 [GameplayOutput]
 internal sealed class RiverStretches
 {
-    /// <summary>Straight stretches a reach is taken as.</summary>
-    public const int Stretches = 36;
+    // Straight stretches a reach is taken as: where its valley follows its bends, and where that follows its course alone. With one place more
+    // than stretches they fill lanes of eight.
+    private const int Most = 39;
+    private const int Fewest = 23;
+
+    // The noise along a valley is taken at each so many places.
+    private const int Knots = 6;
 
     /// <summary>Vectors a group of eight stretches has in <see cref="Tile.Rows"/>.</summary>
     public const int Rows = 18;
@@ -40,41 +46,43 @@ internal sealed class RiverStretches
     public const int From = 0, Way = 3, PerSquare = 6, Half = 7, Length = 8;
 
     /// <summary>In <see cref="Rows"/>: the water's level at its beginning and how it changes; the river's width; its banks' height; how it
-    /// turns at its beginning and how that changes; how far its bends may lie beyond <see cref="Half"/>; how steep and how wide its valley
-    /// is.</summary>
+    /// turns at its beginning and how that changes; how far its banks may reach beyond <see cref="Half"/>, bends and all; how steep and how wide
+    /// its valley is.</summary>
     public const int Level = 9, Falls = 10, Width = 11, Banks = 12, Turn = 13, Turns = 14, Beyond = 15, Steep = 16, Floor = 17;
 
     // Squares in a row asked for once only, from which on one is taken to be so too.
     private const int AskedOnce = 6;
 
+    // Half the widest river, or a brook's banks with its bends, whichever is more, in metres.
+    private const double WidestHalf = 2_000;
+
     private const int Lanes = 8;
-    private const int Groups = (Stretches + Lanes - 1) / Lanes;
+    private const int Groups = (Most + Lanes - 1) / Lanes;
     private const int Line = Groups * Lanes;
+
+    // One line and eight more, to read eight from any stretch on.
+    private const int Room = Line + Lanes;
     private const int Corners = 4;
 
     // Fine cells around a square in which rivers are looked for: a valley reaches one, and a reach begins up to three and a half from where it
     // comes nearest.
-    private const int Look = 5;
+    public const int Look = 5;
 
-    // How far a straight piece's middle may lie off a river's way, against half the river's width, and how many pieces may lie between two of
-    // the eight places a stretch is laid out with first.
-    private const double OffWay = 0.15;
-    private const int MostBetween = 4;
+    // How long a straight piece may be, in widths of the river, before more are laid: twice what one takes of a bend that isn't drawn out. And
+    // how often there may be twice as many.
+    private const double LongestPiece = 2.5;
+    private const int MostTwice = 2;
 
     // Where there is none, so that it never is the nearest.
     private const float None = -1e6f;
 
-    private readonly RiverEnds _ends;
+    private readonly RiverCells _large;
     private readonly double _radius;
     private readonly double _size;
     private readonly int _tiles;
     private readonly double _side;
     private readonly NoiseKey _steep;
     private readonly NoiseKey _floor;
-    private readonly Func<int, int> _nodeIn;
-
-    // Nodes a river goes on from that aren't their cell's first, by cell: some dozens on a body.
-    private readonly Dictionary<int, List<int>> _others = [];
 
     // The bodies a thread may turn between without laying everything out again: those in one picture, and one to go to.
     private const int Desks = 3;
@@ -86,30 +94,15 @@ internal sealed class RiverStretches
 
     private readonly long _number = Interlocked.Increment(ref _made);
 
-    /// <param name="ends">The rivers, with all their ends found.</param>
-    /// <param name="nodeIn">Which of their nodes lies in a fine cell of the body; −1 for none.</param>
+    /// <param name="large">The body's large rivers.</param>
     /// <param name="radius">The body's radius, in metres.</param>
     /// <param name="size">How large its cells are against Earth's, 1 at most: all is worked out in metres of Earth's size.</param>
     /// <param name="fineSize">Fine cells along a face.</param>
     /// <param name="seed">What its valleys vary by.</param>
-    public RiverStretches(RiverEnds ends, Func<int, int> nodeIn, double radius, double size, int fineSize, Seed seed)
+    public RiverStretches(RiverCells large, double radius, double size, int fineSize, Seed seed)
     {
-        (_ends, _nodeIn, _radius, _size, _tiles) = (ends, nodeIn, radius / size, size, 2 * fineSize);
+        (_large, _radius, _size, _tiles) = (large, radius / size, size, 2 * fineSize);
         _side = _radius * Math.PI / 2 / _tiles;
-        for (var node = 0; node < ends.Rivers.Nodes; node++)
-        {
-            var cell = ends.Rivers.CellOf(node);
-            if (ends.Rivers.DownOf(node) >= 0 && nodeIn(cell) != node)
-            {
-                if (!_others.TryGetValue(cell, out var others))
-                {
-                    _others.Add(cell, others = []);
-                }
-
-                others.Add(node);
-            }
-        }
-
         (_steep, _floor) = (NoiseKey.From(seed.Derive("valleys-steep")), NoiseKey.From(seed.Derive("valleys-wide")));
     }
 
@@ -156,11 +149,11 @@ internal sealed class RiverStretches
     private double FarthestOf(Course course)
     {
         var far = 0.0;
-        for (var k = 0; k < Stretches; k++)
+        for (var k = 0; k < course.Stretches; k++)
         {
             if (course.Flat[((Half - Way) * Line) + k] is > None and var half)
             {
-                far = Math.Max(far, half + Math.Max(Hills(Around), ValleyShape.Bank + Around + course.Flat[((Beyond - Way) * Line) + k]));
+                far = Math.Max(far, half + Math.Max(Hills(Around), Around + course.Flat[((Beyond - Way) * Line) + k]));
             }
         }
 
@@ -190,7 +183,7 @@ internal sealed class RiverStretches
         /// <summary>By group <see cref="RiverStretches.Rows"/> vectors.</summary>
         public Vector256<float>[] Rows { get; set; } = [];
 
-        /// <summary>By group the reach, and which of its stretches is the group's first.</summary>
+        /// <summary>By group the reach, as in <see cref="Near.Node"/>, and which of its stretches is the group's first.</summary>
         public (int Node, int First)[] Whose { get; set; } = [];
 
         /// <summary>For each of its sixteen parts which groups count there, by bits; <see cref="Words"/> 0 while not made.</summary>
@@ -200,10 +193,14 @@ internal sealed class RiverStretches
         public int Words { get; set; }
     }
 
-    /// <summary>The reaches that can matter in a square of two by two fine cells, by node.</summary>
+    /// <summary>A reach near a square: a large river's by its node, a small one's by its node as well, less 2³¹. It matters in no tile whose middle is
+    /// farther from <paramref name="Middle"/>, in metres of a body of Earth's cells.</summary>
+    internal readonly record struct Near(int Node, double3 Middle, double Within);
+
+    /// <summary>The reaches that can matter in a square of two by two fine cells.</summary>
     internal sealed class Square
     {
-        public List<int> Near { get; } = [];
+        public List<Near> Near { get; } = [];
     }
 
     /// <summary>A stretch with its bends, in pieces.</summary>
@@ -217,14 +214,19 @@ internal sealed class RiverStretches
 
         public float Deep { get; set; }
 
+        /// <summary>How far from the water its banks shape the ground.</summary>
+        public float Bank { get; set; }
+
         /// <summary>By group of eight <see cref="PieceRows"/> vectors: where a piece begins, its way, 1 / its length squared, the level there
         /// and its change, its length.</summary>
         public Vector256<float>[] Pieces { get; set; } = [];
 
         public int Count { get; set; }
 
-        /// <summary>How far the bends lie beyond the stretch's own half width at most; not a number while only eight places are laid
-        /// out.</summary>
+        /// <summary>Which groups are laid out, a bit each.</summary>
+        public ulong Laid { get; set; }
+
+        /// <summary>How far the bends lie beyond the stretch's own half width at most; not a number while not all of it is laid out.</summary>
         public float Beyond { get; set; }
 
         public double3[] Places { get; set; } = [];
@@ -234,10 +236,21 @@ internal sealed class RiverStretches
         public double Widest { get; set; }
     }
 
+    /// <summary>What a reach lies in.</summary>
+    private sealed class Ball
+    {
+        public double3 Middle { get; set; }
+
+        public double Radius { get; set; }
+    }
+
     /// <summary>A reach without its bends.</summary>
     internal sealed class Course
     {
         public RiverReach Reach { get; set; }
+
+        /// <summary>How many straight stretches it is taken as.</summary>
+        public int Stretches { get; set; }
 
         public double3 Middle { get; set; }
 
@@ -247,10 +260,10 @@ internal sealed class RiverStretches
         /// <summary>It matters in no tile whose middle is farther from its nearest stretch.</summary>
         public double Matters { get; set; }
 
-        /// <summary>Where its stretches begin: eight x, eight y and eight z for each group of them.</summary>
-        public double[] Begins { get; } = new double[3 * Line];
+        /// <summary>Where its stretches begin: <see cref="Room"/> x, as many y and as many z, the last one going on.</summary>
+        public double[] Begins { get; } = new double[3 * Room];
 
-        public double3[] Places { get; } = new double3[Stretches + 1];
+        public double3[] Places { get; } = new double3[Most + 1];
 
         /// <summary>The rows of <see cref="Tile.Rows"/> from <see cref="Way"/> on, each <see cref="Line"/> numbers.</summary>
         public float[] Flat { get; } = new float[(Rows - Way) * Line];
@@ -332,11 +345,13 @@ internal sealed class RiverStretches
 
         private readonly Ring<Course> _courses = new(192);
         private readonly Ring<Bend> _bends = new(384);
+        private readonly Ring<Ball> _balls = new(1_024);
 
         // An 80 km Node has 18 tiles in a row and goes through each row four times.
         private readonly Ring<Tile> _made = new(64);
         private readonly Ring<Square> _squares = new(16);
-        private readonly List<int> _alone = [];
+        private readonly List<Near> _alone = [];
+        private readonly List<int> _nodes = [];
         private long _lastSquare = -1;
         private int _askedOnce;
 
@@ -344,7 +359,7 @@ internal sealed class RiverStretches
         private (int Node, Course Course)[] _near = new (int, Course)[64];
         private Vector256<float>[] _measured = new Vector256<float>[64 * Groups * Measures];
 
-        /// <summary>The number of the rivers it holds something of. Not they themselves: a thread would keep a body that is long gone.</summary>
+        /// <summary>The number of the body's rivers it holds something of. Not they themselves: a thread would keep a body that is long gone.</summary>
         public long Of { get; set; }
 
         /// <summary>Forgets what was laid out, as if nothing had been asked for yet: to measure that.</summary>
@@ -352,6 +367,7 @@ internal sealed class RiverStretches
         {
             _courses.Clear();
             _bends.Clear();
+            _balls.Clear();
             _made.Clear();
             _squares.Clear();
             (_lastSquare, _askedOnce) = (-1, 0);
@@ -368,19 +384,23 @@ internal sealed class RiverStretches
         public int[] Which { get; private set; } = new int[64];
 
         /// <summary>The tile a place lies in, and in <see cref="Which"/> the groups that count there.</summary>
+        /// <param name="of">The rivers this desk was opened for.</param>
+        /// <param name="small">The small rivers near the place; null for none.</param>
+        /// <param name="direction">The place.</param>
+        /// <param name="count">How many groups count.</param>
         /// <returns>Null where no river is near.</returns>
         [HotPath]
-        public Tile? At(RiverStretches of, double3 direction, out int count)
+        public Tile? At(RiverStretches of, RiverCells? small, double3 direction, out int count)
         {
             count = 0;
             var tiles = of._tiles;
             var face = CubeSphere.FaceOf(direction, out var s, out var t);
             var (column, row) = (Math.Clamp((int)(s * tiles * Corners), 0, (tiles * Corners) - 1), Math.Clamp((int)(t * tiles * Corners), 0, (tiles * Corners) - 1));
             var (x, y) = (column / Corners, row / Corners);
-            var number = (((face * (long)tiles) + y) * tiles) + x;
+            var number = KeyOf(small, ((((long)face * tiles) + y) * tiles) + x);
             if (!_made.TryGet(number, out var tile))
             {
-                Make(of, tile = _made.Add(number), face, x, y);
+                Make(of, small, tile = _made.Add(number), face, x, y);
             }
 
             if (tile.Count == 0)
@@ -420,171 +440,232 @@ internal sealed class RiverStretches
             return tile;
         }
 
+        // One place holds different things for different small rivers: a region's change with the solves that are there.
+        private static long KeyOf(RiverCells? small, long place) => ((small?.Number ?? 0) << 32) | place;
+
         private void Grow(int count) => (Away, Along, Which) = (new Vector256<float>[count], new Vector256<float>[count], new int[count]);
 
         /// <summary>A stretch's bends, as far as they are needed to say whether one can be near a place.</summary>
         /// <param name="of">The rivers this desk was opened for.</param>
+        /// <param name="small">The small rivers it may be one of.</param>
         /// <param name="whose">The stretch.</param>
         /// <param name="direction">The place.</param>
         /// <param name="away">How far that is from the stretch, by its <see cref="Half"/>.</param>
-        /// <returns>Null when none is within <see cref="ValleyShape.Bank"/>.</returns>
+        /// <param name="groups">Which groups of its pieces are laid out and can be near, a bit each.</param>
+        /// <returns>Null when none is within <see cref="Bend.Bank"/>.</returns>
         [HotPath]
-        public Bend? BendAt(RiverStretches of, (int Node, int Stretch) whose, double3 direction, float away)
+        public Bend? BendAt(RiverStretches of, RiverCells? small, (int Node, int Stretch) whose, double3 direction, float away, out ulong groups)
         {
-            var key = ((long)whose.Node * Stretches) + whose.Stretch;
+            var key = KeyOf(whose.Node < 0 ? small : null, ((whose.Node & int.MaxValue) * (long)Most) + whose.Stretch);
             if (!_bends.TryGet(key, out var bend))
             {
-                Begin(of, bend = _bends.Add(key), Lay(of, whose.Node), whose.Stretch);
+                Begin(of, bend = _bends.Add(key), Lay(of, small, whose.Node), whose.Stretch);
             }
 
+            groups = ulong.MaxValue;
             if (float.IsNaN(bend.Beyond))
             {
-                if (!CanBeNear(of, bend, direction))
+                groups = NearIn(of, bend, direction);
+                if (groups == 0)
                 {
                     return null;
                 }
 
-                Finish(of, bend, Lay(of, whose.Node), whose.Stretch);
+                if (IsSparse)
+                {
+                    // For one place or two only what they need.
+                    var course = Lay(of, small, whose.Node);
+                    for (var open = groups & ~bend.Laid; open != 0; open &= open - 1)
+                    {
+                        LayPieces(of, bend, course, whose.Stretch, System.Numerics.BitOperations.TrailingZeroCount(open));
+                    }
+
+                    return bend;
+                }
+
+                Finish(of, bend, Lay(of, small, whose.Node), whose.Stretch);
             }
 
-            return away <= ValleyShape.Bank + bend.Beyond ? bend : null;
+            return away <= bend.Bank + bend.Beyond ? bend : null;
         }
 
         /// <summary>A reach without its bends.</summary>
         /// <param name="of">The rivers this desk was opened for.</param>
-        /// <param name="node">Where it begins.</param>
+        /// <param name="small">The small rivers it may be one of.</param>
+        /// <param name="node">Where it begins, as in <see cref="Near.Node"/>.</param>
         /// <param name="others">How many more are laid out while it is in use.</param>
         [HotPath]
-        public Course Lay(RiverStretches of, int node, int others = 0)
+        public Course Lay(RiverStretches of, RiverCells? small, int node, int others = 0)
         {
-            if (_courses.TryGet(node, out var course, others))
+            var key = KeyOf(node < 0 ? small : null, node & int.MaxValue);
+            if (_courses.TryGet(key, out var course, others))
             {
                 return course;
             }
 
-            course = _courses.Add(node);
-            var reach = of._ends.Reach(node);
-            var places = course.Places;
-            Span<double> at = stackalloc double[Stretches + 1];
-            for (var k = 0; k <= Stretches; k++)
+            course = _courses.Add(key);
+            var ends = (node < 0 ? small! : of._large).Ends;
+            var reach = ends.Reach(node & int.MaxValue);
+            var hasWater = ends.HasWater(node & int.MaxValue);
+            var follows = !hasWater ? 0 : Math.Clamp((ValleyShape.FollowsNone - reach.Bends) / (ValleyShape.FollowsNone - ValleyShape.Follows), 0, 1);
+            var stretches = course.Stretches = follows > 0 ? Most : Fewest;
+            var places = course.Places.AsSpan(0, stretches + 1);
+            Span<double> at = stackalloc double[stretches + 1];
+            for (var k = 0; k <= stretches; k++)
             {
-                at[k] = k / (double)Stretches;
+                at[k] = k / (double)stretches;
             }
 
-            // A wide river's valley winds with it, a brook's only with its course.
-            var beside = reach.LayCourse(at, places) / of._size;
-            var follows = Math.Clamp((ValleyShape.FollowsNone - reach.Bends) / (ValleyShape.FollowsNone - ValleyShape.Follows), 0, 1);
+            // A wide river's valley winds with it, a brook's only with its course, and so does a dry one.
+            reach.LayCourse(at, places);
             if (follows > 0)
             {
-                Span<double3> bent = stackalloc double3[Stretches + 1];
+                Span<double3> bent = stackalloc double3[stretches + 1];
                 reach.Lay(at, bent);
-                for (var k = 0; k <= Stretches; k++)
+                for (var k = 0; k <= stretches; k++)
                 {
                     var place = places[k] + ((bent[k] - places[k]) * follows);
                     places[k] = place * (1 / place.Length());
                 }
             }
 
-            beside *= (1 - follows) * (ValleyShape.Belt + ((1 - ValleyShape.Belt) * follows));
+            var beside = reach.Swings / of._size * ValleyShape.Swung * (1 - follows) * (ValleyShape.Belt + ((1 - ValleyShape.Belt) * follows));
             var width = RiverShape.WidthOf(reach.DischargeAt(1)) / of._size;
-            (course.Reach, course.Middle) = (reach, places[Stretches / 2]);
-            Span<double> lengths = stackalloc double[Stretches];
-            Span<double> turns = stackalloc double[Stretches + 1];
+            (course.Reach, course.Middle) = (reach, places[stretches / 2]);
+            Span<double> lengths = stackalloc double[stretches];
+            Span<double> turns = stackalloc double[stretches + 1];
             Measure(of, places, lengths, turns);
 
             var far = 0.0;
-            for (var k = 0; k <= Stretches; k++)
+            for (var k = 0; k <= stretches; k++)
             {
                 far = Math.Max(far, (places[k] - course.Middle).Length());
             }
 
             course.Far = (far * of._radius) + beside + (width / 2) + 400;
-            Fill(of, course, lengths, turns, beside, width, follows);
+            Fill(of, course, turns, beside, width, follows, hasWater);
             course.Matters = of.FarthestOf(course);
-            for (var k = 0; k < Line; k++)
-            {
-                var (place, slot) = (places[Math.Min(k, Stretches)], (k / Lanes * 3 * Lanes) + (k % Lanes));
-                (course.Begins[slot], course.Begins[slot + Lanes], course.Begins[slot + (2 * Lanes)]) = (place.X, place.Y, place.Z);
-            }
-
             return course;
         }
 
         // How long each stretch is, in metres, and how the way turns at each place, evened out over a few.
-        private static void Measure(RiverStretches of, double3[] places, Span<double> lengths, Span<double> turns)
+        private static void Measure(RiverStretches of, ReadOnlySpan<double3> places, Span<double> lengths, Span<double> turns)
         {
-            for (var k = 0; k < Stretches; k++)
+            for (var k = 0; k < lengths.Length; k++)
             {
                 lengths[k] = (places[k + 1] - places[k]).Length();
             }
 
             turns.Clear();
-            for (var k = 1; k < Stretches; k++)
+            for (var k = 1; k < lengths.Length; k++)
             {
                 turns[k] = double3.Dot(double3.Cross(places[k] - places[k - 1], places[k + 1] - places[k]), places[k])
                     / (lengths[k - 1] * lengths[k]) / ((lengths[k - 1] + lengths[k]) / 2 * of._radius);
             }
 
-            Span<double> before = stackalloc double[Stretches + 1];
+            Span<double> before = stackalloc double[turns.Length];
             for (var pass = 0; pass < 3; pass++)
             {
                 turns.CopyTo(before);
-                for (var k = 1; k < Stretches; k++)
+                for (var k = 1; k < lengths.Length; k++)
                 {
                     turns[k] = (before[k - 1] + (2 * before[k]) + before[k + 1]) / 4;
                 }
             }
         }
 
-        private static void Fill(RiverStretches of, Course course, ReadOnlySpan<double> lengths, ReadOnlySpan<double> turns, double beside, double width, double follows)
+        // A course's rows, eight stretches at a time: number by number it took longer than all the rest of a course.
+        private static void Fill(RiverStretches of, Course course, ReadOnlySpan<double> turns, double beside, double width, double follows, bool hasWater)
         {
-            var (reach, places, radius, size) = (course.Reach, course.Places, of._radius, of._size);
-            var banks = BanksOf(reach) / size;
-            var swings = reach.Swings / size;
-            var from = reach.LevelAt(0) / size;
-            course.Flat.AsSpan().Clear();
-            for (var k = 0; k < Stretches; k++)
+            var (reach, places, stretches, radius, size) = (course.Reach, course.Places, course.Stretches, of._radius, of._size);
+            Span<float> levels = stackalloc float[Room], turn = stackalloc float[Room], off = stackalloc float[Room], steep = stackalloc float[Room], floor = stackalloc float[Room];
+            for (var k = 0; k < Room; k++)
             {
-                var to = reach.LevelAt((k + 1) / (double)Stretches) / size;
-                var way = (places[k + 1] - places[k]) * radius;
-                var length = lengths[k] * radius;
-                var isThere = k < reach.End * Stretches;
-                Put(Way, way.X);
-                Put(Way + 1, way.Y);
-                Put(Way + 2, way.Z);
-                Put(PerSquare, 1 / (length * length));
-                Put(Half, isThere ? beside + (width / 2) : None);
-                Put(Length, isThere ? length : 1);
-                Put(Level, from);
-                Put(Falls, to - from);
-                Put(Width, width);
-                Put(Banks, banks);
-                Put(Turn, turns[k]);
-                Put(Turns, turns[k + 1] - turns[k]);
-
-                // By the bends' own size, what bending space stretches of it, and how far the way itself lies off its chord.
-                var before = k == 0 ? 0 : (places[k] - ((places[k - 1] + places[k + 1]) * 0.5)).Length();
-                var after = k == Stretches - 1 ? 0 : (places[k + 1] - ((places[k] + places[k + 2]) * 0.5)).Length();
-                Put(Beyond, (swings * (2.2 - (2 * follows))) + 5 - beside + (2 * radius * Math.Max(before, after)));
-
-                var middle = (places[k] + places[k + 1]) * (0.5 * radius);
-                Put(Steep, Vary(GradientNoise.Sample(of._steep, middle * (1 / ValleyShape.VaryWay)), ValleyShape.SteepVaries));
-                Put(Floor, Vary(GradientNoise.Sample(of._floor, middle * (1 / ValleyShape.FloorVaryWay)), ValleyShape.FloorVaries));
-                from = to;
-
-                void Put(int row, double value) => course.Flat[((row - Way) * Line) + k] = (float)value;
+                var at = Math.Min(k, stretches);
+                (course.Begins[k], course.Begins[Room + k], course.Begins[(2 * Room) + k]) = (places[at].X, places[at].Y, places[at].Z);
+                (levels[k], turn[k]) = (k > stretches ? levels[at] : (float)(reach.LevelAt(at / (double)stretches) / size), (float)turns[at]);
             }
 
-            course.Flat.AsSpan(((Half - Way) * Line) + Stretches, Line - Stretches).Fill(None);
-            course.Flat.AsSpan(((Length - Way) * Line) + Stretches, Line - Stretches).Fill(1);
+            // How far each place lies off the way between the ones beside it.
+            off.Clear();
+            for (var k = 1; k < stretches; k += Lanes)
+            {
+                var (x, y, z) = (Off(0, k), Off(1, k), Off(2, k));
+                Vector256.Sqrt((x * x) + (y * y) + (z * z)).CopyTo(off[k..]);
+            }
+
+            off[stretches..].Clear();
+            // The noise goes straight from each knot to the next.
+            steep.Clear();
+            floor.Clear();
+            (steep[0], floor[0]) = NoiseAt(places[0]);
+            for (var (from, to) = (0, Knots); from < stretches; (from, to) = (to, to + Knots))
+            {
+                to = Math.Min(to, stretches);
+                var (steepThere, floorThere) = NoiseAt(places[to]);
+                var (steepRises, floorRises) = ((steepThere - steep[from]) / (to - from), (floorThere - floor[from]) / (to - from));
+                for (var k = from + 1; k <= to; k++)
+                {
+                    (steep[k], floor[k]) = (steep[from] + (steepRises * (k - from)), floor[from] + (floorRises * (k - from)));
+                }
+            }
+
+            // By the bends' own size, what bending space stretches of it, and how far the way itself lies off its chord.
+            var bank = hasWater ? ValleyShape.BankOf(width) + (reach.Swings / size * (2.2 - (2 * follows))) + 5 - beside : None;
+            var (end, half) = ((float)(reach.End * stretches), Vector256.Create((float)(beside + (width / 2))));
+            var (one, wide, banks) = (Vector256<float>.One, Vector256.Create((float)width), Vector256.Create((float)(BanksOf(reach) / size)));
+            for (var group = 0; group < Groups; group++)
+            {
+                var k = group * Lanes;
+                var number = Vector256.Create(0f, 1, 2, 3, 4, 5, 6, 7) + Vector256.Create((float)k);
+                var isThere = Vector256.LessThan(number, Vector256.Create(Math.Min(end, stretches)));
+                var (x, y, z) = (Ahead(0, k), Ahead(1, k), Ahead(2, k));
+                var square = (x * x) + (y * y) + (z * z);
+                var (level, bend) = (Vector256.Create<float>(levels[k..]), Vector256.Create<float>(turn[k..]));
+                Put(Way, x);
+                Put(Way + 1, y);
+                Put(Way + 2, z);
+                Put(PerSquare, one / Vector256.ConditionalSelect(isThere, square, one));
+                Put(Half, Vector256.ConditionalSelect(isThere, half, Vector256.Create(None)));
+                Put(Length, Vector256.ConditionalSelect(isThere, Vector256.Sqrt(square), one));
+                Put(Level, level);
+                Put(Falls, Vector256.Create<float>(levels[(k + 1)..]) - level);
+                Put(Width, wide);
+                Put(Banks, banks);
+                Put(Turn, bend);
+                Put(Turns, Vector256.Create<float>(turn[(k + 1)..]) - bend);
+                Put(Beyond, Vector256.Create((float)bank) + (Vector256.Create(2f) * Vector256.Max(Vector256.Create<float>(off[k..]), Vector256.Create<float>(off[(k + 1)..]))));
+                Put(Steep, Varied(steep, k, ValleyShape.SteepVaries));
+                Put(Floor, Varied(floor, k, ValleyShape.FloorVaries));
+
+                void Put(int row, Vector256<float> values) => values.CopyTo(course.Flat, ((row - Way) * Line) + k);
+            }
+
+            (float Steep, float Floor) NoiseAt(double3 place) => (
+                (float)GradientNoise.Sample(of._steep, place * (radius / ValleyShape.VaryWay)),
+                (float)GradientNoise.Sample(of._floor, place * (radius / ValleyShape.FloorVaryWay)));
+
+            Vector512<double> At(int axis, int k) => Vector512.Create<double>(course.Begins.AsSpan((axis * Room) + k, Lanes));
+
+            Vector256<float> Ahead(int axis, int k) => SpaceBending.Single((At(axis, k + 1) - At(axis, k)) * radius);
+
+            Vector256<float> Off(int axis, int k) => SpaceBending.Single((At(axis, k) - ((At(axis, k - 1) + At(axis, k + 1)) * 0.5)) * radius);
+
+            // RiverField.Vary, in the middle between two places.
+            static Vector256<float> Varied(ReadOnlySpan<float> noise, int k, double much)
+            {
+                var q = (Vector256.Create<float>(noise[k..]) + Vector256.Create<float>(noise[(k + 1)..])) * (float)(0.5 * much);
+                q *= Vector256.Create(0.75f) / Vector256.Sqrt(Vector256.Create(0.5625f) + (q * q));
+                return (Vector256<float>.One + q) / (Vector256<float>.One - q);
+            }
         }
 
         // A tile's stretches: all that can be among the nearest to some place in it, or whose banks can reach into it. They come by whole groups of
         // eight in a row, of which most matter together.
-        private void Make(RiverStretches of, Tile tile, int face, int x, int y)
+        private void Make(RiverStretches of, RiverCells? small, Tile tile, int face, int x, int y)
         {
             (tile.Count, tile.Words) = (0, 0);
-            var near = NearOf(of, face, x, y);
+            var near = NearOf(of, small, face, x, y);
             if (near.Count == 0)
             {
                 return;
@@ -598,10 +679,20 @@ internal sealed class RiverStretches
             _courses.Hold(2 * near.Count);
             tile.Middle = of.MiddleOf(face, x, y);
             var (count, least) = (0, 1e9f);
-            foreach (var node in near)
+            for (var k = 0; k < near.Count; k++)
             {
-                var course = Lay(of, node, near.Count);
-                if ((course.Middle - tile.Middle).Length() * of._radius <= course.Matters + course.Far)
+                // Most of a square's never come near one tile, and laying one takes longer than all else here.
+                var (node, middle, within) = near[k];
+                if ((middle - tile.Middle).Length() * of._radius > within)
+                {
+                    continue;
+                }
+
+                // From then on by what it really is, not by all it might be.
+                var course = Lay(of, small, node, near.Count);
+                (middle, within) = (course.Middle, course.Matters + course.Far);
+                near[k] = new Near(node, middle, within);
+                if ((middle - tile.Middle).Length() * of._radius <= within)
                 {
                     least = Math.Min(least, Measure(of, course, tile.Middle, _measured.AsSpan(count * Groups * Measures, Groups * Measures)));
                     _near[count++] = (node, course);
@@ -611,7 +702,7 @@ internal sealed class RiverStretches
             var around = of.Around;
             var far = Math.Min(Math.Max(0, least) + around, ValleyShape.Reach);
             var reach = Vector256.Create((float)(far + around + ValleyShape.Together + (ValleyShape.TogetherShare * far)));
-            var (bank, isThere) = (Vector256.Create((float)(ValleyShape.Bank + around)), Vector256.Create(-None / 2));
+            var (bank, isThere) = (Vector256.Create((float)around), Vector256.Create(-None / 2));
             for (var k = 0; k < count; k++)
             {
                 ReadOnlySpan<float> flat = _near[k].Course.Flat;
@@ -628,9 +719,9 @@ internal sealed class RiverStretches
 
                     if (tile.Whose.Length == tile.Count)
                     {
-                        var (rows, whose, most) = (tile.Rows, tile.Whose, Math.Max(8, 2 * tile.Count));
-                        Array.Resize(ref rows, most * Rows);
-                        Array.Resize(ref whose, most);
+                        var (rows, whose, room) = (tile.Rows, tile.Whose, Math.Max(8, 2 * tile.Count));
+                        Array.Resize(ref rows, room * Rows);
+                        Array.Resize(ref whose, room);
                         (tile.Rows, tile.Whose) = (rows, whose);
                     }
 
@@ -651,10 +742,10 @@ internal sealed class RiverStretches
         // The reaches that can matter in a tile. A Node of a thousand kilometres has every sample in another square, and most of a square's
         // rivers matter nowhere near that one sample. So after some squares that were asked for once only, no more are laid out until one is
         // asked for twice in a row.
-        private List<int> NearOf(RiverStretches of, int face, int x, int y)
+        private List<Near> NearOf(RiverStretches of, RiverCells? small, int face, int x, int y)
         {
             var side = of._tiles / Corners;
-            var key = (((face * (long)side) + (y / Corners)) * side) + (x / Corners);
+            var key = KeyOf(small, ((((long)face * side) + (y / Corners)) * side) + (x / Corners));
             if (_squares.TryGet(key, out var square))
             {
                 _askedOnce = 0;
@@ -665,57 +756,58 @@ internal sealed class RiverStretches
             _lastSquare = key;
             var isAlone = _askedOnce > AskedOnce;
             var near = isAlone ? _alone : _squares.Add(key).Near;
-            Name(of, near, face, x / Corners, y / Corners, isAlone ? (x, y) : null);
+            Name(of, small, near, face, x / Corners, y / Corners, isAlone ? (x, y) : null);
             return near;
         }
 
         // Finds the reaches near a square, or near one tile in it alone.
-        private static void Name(RiverStretches of, List<int> near, int face, int x, int y, (int X, int Y)? tile)
+        private void Name(RiverStretches of, RiverCells? small, List<Near> near, int face, int x, int y, (int X, int Y)? tile)
         {
             near.Clear();
             var side = of._tiles / Corners;
-            const int Cells = Corners / 2;
             var here = tile is { } one ? of.MiddleOf(face, one.X, one.Y) : CubeSphere.Direction(face, (x + 0.5) / side, (y + 0.5) / side);
 
             // From the square's middle to a tile's, from there to what counts in it, and half the widest river.
-            var around = (tile is null ? of._side * Corners * 0.8 : 0) + Hills(of.Around) + 2_000;
-            for (var row = (y * Cells) - Look; row < ((y + 1) * Cells) + Look; row++)
+            var around = (tile is null ? of._side * Corners * 0.8 : 0) + Hills(of.Around) + WidestHalf;
+            TakeFrom(of._large, 0);
+            if (small is not null)
             {
-                for (var column = (x * Cells) - Look; column < ((x + 1) * Cells) + Look; column++)
-                {
-                    var cell = BodyGrid.Number(face, column, row, of._tiles / 2);
-                    if (cell < 0)
-                    {
-                        continue;
-                    }
+                TakeFrom(small, int.MinValue);
+            }
 
-                    Take(of._nodeIn(cell));
-                    if (of._others.Count > 0 && of._others.TryGetValue(cell, out var others))
+            void TakeFrom(RiverCells rivers, int mark)
+            {
+                const int Cells = Corners / 2;
+                _nodes.Clear();
+                for (var row = (y * Cells) - Look; row < ((y + 1) * Cells) + Look; row++)
+                {
+                    for (var column = (x * Cells) - Look; column < ((x + 1) * Cells) + Look; column++)
                     {
-                        foreach (var other in others)
+                        if (BodyGrid.Number(face, column, row, of._tiles / 2) is >= 0 and var cell)
                         {
-                            Take(other);
+                            rivers.AddTo(_nodes, cell);
                         }
                     }
                 }
-            }
 
-            near.Sort();
-
-            bool CanReach(int node)
-            {
-                var (middle, radius) = of._ends.Rivers.Reach(node).Ball;
-                return (middle - here).Length() * of._radius <= (radius / of._size) + around;
-            }
-
-            void Take(int node)
-            {
-                if (node < 0 || of._ends.Rivers.DownOf(node) < 0 || !CanReach(node))
+                // By their cells, which are the same for every region that has them, as sums of the same numbers differ by their order.
+                rivers.Sort(_nodes);
+                foreach (var node in _nodes)
                 {
-                    return;
-                }
+                    // Each of the squares around looks at it.
+                    var key = KeyOf(mark < 0 ? rivers : null, node);
+                    if (!_balls.TryGet(key, out var ball))
+                    {
+                        ball = _balls.Add(key);
+                        (ball.Middle, ball.Radius) = rivers.Ends.Rivers.Reach(node).Ball;
+                        ball.Radius /= of._size;
+                    }
 
-                near.Add(node);
+                    if ((ball.Middle - here).Length() * of._radius <= ball.Radius + around)
+                    {
+                        near.Add(new Near(node | mark, ball.Middle, ball.Radius + Hills(of.Around) + WidestHalf));
+                    }
+                }
             }
         }
 
@@ -727,10 +819,10 @@ internal sealed class RiverStretches
             ReadOnlySpan<float> flat = course.Flat;
             for (var group = 0; group < Groups; group++)
             {
-                var begins = course.Begins.AsSpan(group * 3 * Lanes, 3 * Lanes);
-                var x = SpaceBending.Single((Vector512.Create<double>(begins) - fx) * radius);
-                var y = SpaceBending.Single((Vector512.Create<double>(begins[Lanes..]) - fy) * radius);
-                var z = SpaceBending.Single((Vector512.Create<double>(begins[(2 * Lanes)..]) - fz) * radius);
+                ReadOnlySpan<double> begins = course.Begins;
+                var x = SpaceBending.Single((Vector512.Create<double>(begins[(group * Lanes)..]) - fx) * radius);
+                var y = SpaceBending.Single((Vector512.Create<double>(begins[(Room + (group * Lanes))..]) - fy) * radius);
+                var z = SpaceBending.Single((Vector512.Create<double>(begins[((2 * Room) + (group * Lanes))..]) - fz) * radius);
                 var to = measured.Slice(group * Measures, Measures);
                 (to[0], to[1], to[2]) = (x, y, z);
                 var (wx, wy, wz) = (Row(flat, Way, group), Row(flat, Way + 1, group), Row(flat, Way + 2, group));
@@ -784,7 +876,7 @@ internal sealed class RiverStretches
                 var most = least + around + ValleyShape.Together + (ValleyShape.TogetherShare * far) + around;
                 for (var k = 0; k < tile.Count; k++)
                 {
-                    if (near[k] <= most || bank[k] <= ValleyShape.Bank + around)
+                    if (near[k] <= most || bank[k] <= around)
                     {
                         tile.Parts[(part * tile.Words) + (k / 64)] |= 1UL << (k % 64);
                     }
@@ -799,70 +891,82 @@ internal sealed class RiverStretches
             var reach = course.Reach;
             (bend.Middle, bend.Beyond) = (course.Places[stretch], float.NaN);
             bend.Half = (float)(RiverShape.WidthOf(reach.DischargeAt(1)) / of._size / 2);
+            bend.Bank = (float)ValleyShape.BankOf(2 * bend.Half);
             Span<double> at = stackalloc double[Lanes];
             Span<double3> places = stackalloc double3[Lanes];
             for (var k = 0; k < Lanes; k++)
             {
-                at[k] = PlaceOf(reach, stretch, k, Lanes - 1);
+                at[k] = PlaceOf(course, stretch, k, Lanes - 1);
             }
 
             reach.Lay(at, places);
-            var (widest, off) = (0.0, 0.0);
+            var widest = 0.0;
             for (var k = 1; k < Lanes; k++)
             {
                 widest = Math.Max(widest, (places[k] - places[k - 1]).Length());
-                off = Math.Max(off, k == Lanes - 1 ? 0 : (places[k] - ((places[k - 1] + places[k + 1]) * 0.5)).Length() / 4);
             }
 
-            // Twice as many leave a quarter of what a piece's middle lies off the way.
-            var between = Math.Max(1, (reach.Steps + (Stretches * (Lanes - 1)) - 1) / (Stretches * (Lanes - 1)));
-            for (off /= between * between; off * of._radius > OffWay * bend.Half && between < MostBetween; off /= 4)
+            var between = Math.Max(1, (reach.Steps + (course.Stretches * (Lanes - 1)) - 1) / (course.Stretches * (Lanes - 1)));
+            var most = 2 * bend.Half * LongestPiece / of._radius;
+            for (var twice = 0; widest > most * between && twice < MostTwice; twice++)
             {
                 between *= 2;
             }
 
+            // As many groups as there are bits for them.
+            between = Math.Min(between, 64 * Lanes / (Lanes - 1));
             var steps = between * (Lanes - 1);
             if (bend.Places.Length < steps + 1)
             {
                 bend.Places = new double3[steps + 8];
             }
 
+            bend.Places.AsSpan().Fill(new double3(double.NaN, 0, 0));
             for (var k = 0; k < Lanes; k++)
             {
                 bend.Places[k * between] = places[k];
             }
 
-            (bend.Steps, bend.Widest) = (steps, widest);
+            (bend.Steps, bend.Widest, bend.Laid) = (steps, widest, 0);
+            (bend.Count, bend.Banks, bend.Deep) = ((steps + Lanes - 1) / Lanes, (float)(BanksOf(reach) / of._size), (float)(1.5 * RiverShape.DepthOf(reach.DischargeAt(1)) / of._size));
+            if (bend.Pieces.Length < bend.Count * PieceRows)
+            {
+                bend.Pieces = new Vector256<float>[bend.Count * PieceRows];
+            }
         }
 
         // Between two of the eight none was found farther off than 1.7 of the widest gap.
-        private static bool CanBeNear(RiverStretches of, Bend bend, double3 direction)
+        private static ulong NearIn(RiverStretches of, Bend bend, double3 direction)
         {
-            var least = double.MaxValue;
+            var (between, near) = (bend.Steps / (Lanes - 1), 0ul);
+            var most = ((bend.Bank + bend.Half) / of._radius) + (2.5 * bend.Widest);
             for (var k = 0; k < Lanes; k++)
             {
-                var off = bend.Places[k * (bend.Steps / (Lanes - 1))] - direction;
-                least = Math.Min(least, double3.Dot(off, off));
+                var off = bend.Places[k * between] - direction;
+                if (double3.Dot(off, off) <= most * most)
+                {
+                    // The pieces from the one of the eight before it to the one after it.
+                    var (first, last) = (Math.Max(0, (k - 1) * between) / Lanes, (Math.Min(bend.Steps, (k + 1) * between) - 1) / Lanes);
+                    near |= (2ul << last) - (1ul << first);
+                }
             }
 
-            var most = ((ValleyShape.Bank + bend.Half) / of._radius) + (2.5 * bend.Widest);
-            return least <= most * most;
+            return near;
         }
 
-        private static void Finish(RiverStretches of, Bend bend, Course course, int stretch)
+        // Eight pieces, and as many of their places as aren't there yet.
+        private static void LayPieces(RiverStretches of, Bend bend, Course course, int stretch, int group)
         {
             var (reach, places, steps, size) = (course.Reach, bend.Places, bend.Steps, of._size);
-            Span<double> at = stackalloc double[steps + 1];
-            Span<double> open = stackalloc double[steps + 1];
-            Span<int> which = stackalloc int[steps + 1];
+            var (first, last) = (group * Lanes, Math.Min((group + 1) * Lanes, steps));
+            Span<double> open = stackalloc double[Lanes + 1];
+            Span<int> which = stackalloc int[Lanes + 1];
             var count = 0;
-            var between = steps / (Lanes - 1);
-            for (var k = 0; k <= steps; k++)
+            for (var k = first; k <= last; k++)
             {
-                at[k] = PlaceOf(reach, stretch, k, steps);
-                if (k % between != 0)
+                if (double.IsNaN(places[k].X))
                 {
-                    (which[count], open[count]) = (k, at[k]);
+                    (which[count], open[count]) = (k, PlaceOf(course, stretch, k, steps));
                     count++;
                 }
             }
@@ -877,28 +981,19 @@ internal sealed class RiverStretches
                 }
             }
 
-            bend.Count = (steps + Lanes - 1) / Lanes;
-            if (bend.Pieces.Length < bend.Count * PieceRows)
-            {
-                bend.Pieces = new Vector256<float>[bend.Count * PieceRows];
-            }
-
-            var depth = RiverShape.DepthOf(reach.DischargeAt(1)) / size;
-            (bend.Banks, bend.Deep) = ((float)(BanksOf(reach) / size), (float)(1.5 * depth));
-            var pieces = MemoryMarshal.Cast<Vector256<float>, float>(bend.Pieces.AsSpan(0, bend.Count * PieceRows));
+            var pieces = MemoryMarshal.Cast<Vector256<float>, float>(bend.Pieces.AsSpan(group * PieceRows, PieceRows));
             pieces.Clear();
-            var from = reach.LevelAt(at[0]) / size;
-            var beyond = 0.0;
-            for (var k = 0; k < bend.Count * Lanes; k++)
+            var from = reach.LevelAt(PlaceOf(course, stretch, first, steps)) / size;
+            for (var k = first; k < first + Lanes; k++)
             {
-                var slot = (k / Lanes * PieceRows * Lanes) + (k % Lanes);
-                if (k >= steps || at[k] >= reach.End)
+                var slot = k - first;
+                if (k >= steps || PlaceOf(course, stretch, k, steps) >= reach.End)
                 {
                     pieces[slot] = 1e7f;
                     continue;
                 }
 
-                var to = reach.LevelAt(at[k + 1]) / size;
+                var to = reach.LevelAt(PlaceOf(course, stretch, k + 1, steps)) / size;
                 var begin = (places[k] - bend.Middle) * of._radius;
                 var way = (places[k + 1] - places[k]) * of._radius;
                 var square = double3.Dot(way, way);
@@ -911,21 +1006,34 @@ internal sealed class RiverStretches
                     pieces[slot + (row * Lanes)] = (float)values[row];
                 }
 
-                beyond = Math.Max(beyond, Math.Max(
-                    Distance(places[k], course.Places[stretch], course.Places[stretch + 1]),
-                    Distance(places[k + 1], course.Places[stretch], course.Places[stretch + 1])));
                 from = to;
+            }
+
+            bend.Laid |= 1ul << group;
+        }
+
+        private static void Finish(RiverStretches of, Bend bend, Course course, int stretch)
+        {
+            for (var group = 0; group < bend.Count; group++)
+            {
+                if ((bend.Laid & (1ul << group)) == 0)
+                {
+                    LayPieces(of, bend, course, stretch, group);
+                }
+            }
+
+            var beyond = 0.0;
+            for (var k = 0; k <= bend.Steps; k++)
+            {
+                beyond = Math.Max(beyond, Distance(bend.Places[k], course.Places[stretch], course.Places[stretch + 1]));
             }
 
             bend.Beyond = (float)((beyond * of._radius) - (course.Flat[((Half - Way) * Line) + stretch] - bend.Half)) + 1;
         }
 
-        private static double PlaceOf(in RiverReach reach, int stretch, int step, int steps) => Math.Min(reach.End, (stretch + (step / (double)steps)) / Stretches);
+        private static double PlaceOf(Course course, int stretch, int step, int steps) => Math.Min(course.Reach.End, (stretch + (step / (double)steps)) / course.Stretches);
 
         private static double BanksOf(in RiverReach reach) => 0.4 + (0.25 * RiverShape.DepthOf(reach.DischargeAt(1)));
-
-        // From some 1/7 to 7, about 1, evenly to both sides.
-        private static double Vary(double noise, double much) => RiverField.Vary(noise, much);
 
         private static double Distance(double3 place, double3 from, double3 to) => RiverStretches.Distance(place, from, to);
 

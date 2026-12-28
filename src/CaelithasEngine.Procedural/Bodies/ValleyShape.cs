@@ -68,11 +68,12 @@ internal static class ValleyShape
     public const double Gully = 640, GullyNarrower = 0.47, GullyDeep = 1.45 * 0.8, GullyLess = 0.78;
 
     /// <summary>Of how many bends in a reach its valley follows them in full, and from how many on not at all. What isn't followed counts as
-    /// river for this share.</summary>
-    public const double Follows = 5, FollowsNone = 9, Belt = 0.1;
+    /// river for this share. How far the widest of its bends swings, of what they may.</summary>
+    public const double Follows = 5, FollowsNone = 9, Belt = 0.1, Swung = 0.6;
 
-    /// <summary>How far from the water a bank shapes the ground.</summary>
-    public const float Bank = 260;
+    /// <summary>How far from the water a bank shapes the ground: a part and so many widths of the river, up to a most. It fades over all but its
+    /// first <see cref="BankWhole"/>.</summary>
+    public const double Bank = 60, BankWidths = 4, BankMost = 260, BankWhole = 60.0 / 260;
 
     /// <summary>The hills' height as a share of the strength of the ground's noise.</summary>
     public const double OfStrength = 0.7;
@@ -80,6 +81,9 @@ internal static class ValleyShape
     /// <summary>Towards what height that levels off, in metres. An Earth hardly comes near it; a small body, whose noise is as strong on hills a
     /// quarter as wide, would have walls without it.</summary>
     public const double Highest = 2_600;
+
+    /// <summary>How far the banks of a river so wide shape the ground.</summary>
+    public static double BankOf(double width) => Math.Min(BankMost, Bank + (BankWidths * width));
 
     /// <summary>The height of the hills for a strength of the ground's noise.</summary>
     public static double Hills(double strength)

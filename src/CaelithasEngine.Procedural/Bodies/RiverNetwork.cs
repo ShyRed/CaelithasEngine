@@ -40,6 +40,7 @@ internal sealed class RiverNetwork
     private readonly float[] _gains;
     private readonly float[] _levels;
     private readonly River[] _rivers;
+    private readonly int[] _riverOf;
 
     // Mouths that lie on a river of another network, and where its curve passes there; by node.
     private readonly Dictionary<int, Joint> _onOthers = [];
@@ -134,6 +135,12 @@ internal sealed class RiverNetwork
         }
 
         _rivers = [.. rivers];
+        _riverOf = new int[nodes];
+        for (var river = 0; river < _rivers.Length; river++)
+        {
+            _riverOf.AsSpan(_rivers[river].First, _rivers[river].Count).Fill(river);
+        }
+
         _branches = [.. _rivers.Where(river => river.Joins >= 0).Select(river => (river.Joins, river.First)).Order()];
 
         // The first node of the others stands on the other river or in the water, so their last reach begins at the next.
@@ -160,7 +167,7 @@ internal sealed class RiverNetwork
     public int Nodes => _cells.Length;
 
     /// <summary>What it keeps in memory.</summary>
-    public long Bytes => (_cells.Length * (long)((2 * sizeof(int)) + sizeof(long) + sizeof(float))) + (_rivers.Length * (long)Unsafe.SizeOf<River>()) + (_onOthers.Count * (long)(sizeof(int) + Unsafe.SizeOf<Joint>()))
+    public long Bytes => (_cells.Length * (long)((3 * sizeof(int)) + sizeof(long) + sizeof(float))) + (_rivers.Length * (long)Unsafe.SizeOf<River>()) + (_onOthers.Count * (long)(sizeof(int) + Unsafe.SizeOf<Joint>()))
         + ((_branches.Length + _branchesOnOthers.Length + _mouths.Length) * 2L * sizeof(int));
 
     /// <summary>The fine cell a node stands in, by its number on the body.</summary>
@@ -180,14 +187,7 @@ internal sealed class RiverNetwork
     public int RiverOf(int node)
     {
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)node, (uint)_cells.Length, nameof(node));
-        var (low, high) = (0, _rivers.Length - 1);
-        while (low < high)
-        {
-            var middle = (low + high + 1) / 2;
-            (low, high) = _rivers[middle].First <= node ? (middle, high) : (low, middle - 1);
-        }
-
-        return low;
+        return _riverOf[node];
     }
 
     /// <summary>The node a node's water goes to, over a confluence too; −1 at a mouth.</summary>
