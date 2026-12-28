@@ -235,6 +235,50 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
         Assert.Equal(0, renderer.Gpu.ValidationErrorCount);
     }
 
+    // Three stone walkers beside the field wall: an Authority on its own thread moves them while Frames draw them, without a
+    // validation error, and a Frame with all their stones in it allocates nothing. Its screenshot is kept for a person.
+    [Fact]
+    public void Stone_walkers_roam_the_meadow_and_a_Frame_with_them_allocates_nothing()
+    {
+        var pack = Path.Combine(Artifacts(), "packs", "caelithaskingdoms.cpack");
+        Assert.True(File.Exists(pack), $"The walkers need the sample's cooked Pack at {pack}, as the morning does.");
+
+        using var folder = new TemporaryFolder();
+        var walkers = folder.Combine("out", "walkers.png");
+        string[] args =
+        [
+            "--walkers", "3", "--wall",
+            "--expect-focus", "Play", "--press", "Key/Enter",
+            "--stop", "meadow", "--face", "265", "--settle", "--wait", "20", "--screenshot", walkers,
+            "--quit",
+            "--validation", "--timeout", "600",
+        ];
+        var time = new FakeTimeProvider();
+        using var app = KingdomsGame.Build(args, builder =>
+        {
+            builder.Time = time;
+            builder.SettingsStore = new InMemorySettingsStore { Text = Settings };
+            builder.UseRendering(new RenderingOptions { MainWindow = new WindowOptions { Title = "Walkers", Size = new int2(640, 360) } });
+            builder.UseAssets(new AssetOptions
+            {
+                AssetsDirectory = folder.Combine("assets"),
+                PacksDirectory = Path.GetDirectoryName(pack)!,
+                CacheDirectory = cache.Directory,
+            });
+            builder.Use(new FixedStep(time));
+        });
+
+        var exitCode = (ExitCode)KingdomsGame.Run(app);
+
+        Assert.Equal(ExitCode.Passed, exitCode);
+        Keep(walkers, "stone-walkers");
+        Assert.True(app.Context.Authority.TicksRun > 100, $"The Authority ran {app.Context.Authority.TicksRun} Ticks.");
+        Assert.True(app.Context.Services.TryGet<WalkerDraw>(out var draw) && draw.IsMade, "A walker's stone has no mesh yet.");
+        app.Context.Client.RunFrame();
+        Allocations.AssertNone(app.Context.Client.RunFrame, runs: 50);
+        Assert.Equal(0, app.Context.Rendering.Gpu.ValidationErrorCount);
+    }
+
     // The home's sky over a generated body (docs/plans/worlds-sessions-runtime.md, W2c): Play waits until its map is made,
     // and its orbit and coast stops draw without a validation error, the way down between them too, while its ground changes
     // step by step as it is made (W2e). In between the main menu ends the morning, and the next Play goes on with the ground as
