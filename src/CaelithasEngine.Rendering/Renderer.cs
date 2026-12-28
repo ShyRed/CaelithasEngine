@@ -2080,7 +2080,7 @@ public sealed unsafe partial class Renderer : IDisposable
             _sceneCopyPass = null;
         }
 
-        _taa ??= new TemporalAa(Gpu, _taaShader, _taaHalfShader, _sharpenShader, _taaFleetingShader, _taaFleetingHalfShader, _pipelineCache.Handle, _views!, SceneTarget, PostTarget, DepthTarget, GBuffer);
+        _taa ??= new TemporalAa(Gpu, _taaShader, _taaHalfShader, _sharpenShader, _taaFleetingShader, _taaFleetingHalfShader, _pipelineCache.Handle, _views!, SceneTarget, PostTarget, DepthTarget, GBuffer, FleetingMask);
         var targets = new UpscalerTargets(SceneTarget, DepthTarget, GBuffer.Motion, ReactiveTarget, PostTarget);
         _upscaling ??= new Upscaling(_views!, targets, _content.Time, _taa);
         var upscaler = ChosenUpscaler();
@@ -2314,7 +2314,7 @@ public sealed unsafe partial class Renderer : IDisposable
 
         if (_taaPass is not null)
         {
-            BindUpscaler(hasFleeting ? FleetingMask : null);
+            BindUpscaler(hasFleeting);
         }
 
         if (_atmospherePass is not null)
@@ -2338,12 +2338,12 @@ public sealed unsafe partial class Renderer : IDisposable
 
     // Binds the upscaler in use, and TAA's resolve where it is the fallback. A plug-in that cannot bind here is taken
     // out: TAA's resolve upscales this Frame, and the next plan drops the upscaler inputs pass.
-    private void BindUpscaler(FleetingMask? mask)
+    private void BindUpscaler(bool hasFleeting)
     {
-        _taa!.Mask = mask;
+        _taa!.HasMaskImage = hasFleeting;
         if (_inputsPass is not null)
         {
-            _inputs!.Mask = mask;
+            _inputs!.Mask = hasFleeting ? FleetingMask : null;
             _inputs.Bind(_images);
         }
 

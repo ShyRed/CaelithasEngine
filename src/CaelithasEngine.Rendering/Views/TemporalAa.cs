@@ -78,16 +78,11 @@ internal sealed unsafe class TemporalAa : IUpscaler
     private readonly VkPipeline _halfPipeline;
     private readonly VkShaderModule _sharpenModule;
     private readonly VkPipeline _sharpenPipeline;
-    private readonly VkPipelineCache _cache;
-    private readonly CompiledShader _fleetingShader;
-    private readonly CompiledShader _fleetingHalfShader;
-
-    // Made with the first Fleeting Mask.
-    private VkShaderModule _fleetingModule;
-    private VkPipeline _fleetingPipeline;
-    private VkShaderModule _fleetingHalfModule;
-    private VkPipeline _fleetingHalfPipeline;
-    private FleetingMask? _mask;
+    private readonly VkShaderModule _fleetingModule;
+    private readonly VkPipeline _fleetingPipeline;
+    private readonly VkShaderModule _fleetingHalfModule;
+    private readonly VkPipeline _fleetingHalfPipeline;
+    private readonly FleetingMask _mask;
 
     // By parity: set p reads history p ^ 1 and writes history p.
     private readonly VkDescriptorSet[] _sets = new VkDescriptorSet[2];
@@ -107,7 +102,7 @@ internal sealed unsafe class TemporalAa : IUpscaler
     private bool _disposed;
 
     public TemporalAa(
-        GpuDevice gpu, CompiledShader shader, CompiledShader halfShader, CompiledShader sharpenShader, CompiledShader fleetingShader, CompiledShader fleetingHalfShader, VkPipelineCache cache, ViewPass views, GraphResource scene, GraphResource post, GraphResource depth, ThinGBuffer gbuffer)
+        GpuDevice gpu, CompiledShader shader, CompiledShader halfShader, CompiledShader sharpenShader, CompiledShader fleetingShader, CompiledShader fleetingHalfShader, VkPipelineCache cache, ViewPass views, GraphResource scene, GraphResource post, GraphResource depth, ThinGBuffer gbuffer, FleetingMask mask)
     {
         foreach (var compiled in (ReadOnlySpan<CompiledShader>)[shader, halfShader, sharpenShader, fleetingShader, fleetingHalfShader])
         {
@@ -123,7 +118,6 @@ internal sealed unsafe class TemporalAa : IUpscaler
             }
         }
 
-        (_cache, _fleetingShader, _fleetingHalfShader) = (cache, fleetingShader, fleetingHalfShader);
         _gpu = gpu;
         _device = gpu.Device;
         _views = views;
@@ -131,6 +125,7 @@ internal sealed unsafe class TemporalAa : IUpscaler
         _post = post;
         _depth = depth;
         _gbuffer = gbuffer;
+        _mask = mask;
         try
         {
             ref var table = ref _device.PInvoke;
@@ -138,6 +133,8 @@ internal sealed unsafe class TemporalAa : IUpscaler
             _module = CreateModule(shader);
             _halfModule = CreateModule(halfShader);
             _sharpenModule = CreateModule(sharpenShader);
+            _fleetingModule = CreateModule(fleetingShader);
+            _fleetingHalfModule = CreateModule(fleetingHalfShader);
 
             // 0 to 5: the Scene Target, depth, motion and material targets and the history read, loaded; 6 to 8: the
             // Post Target and the history written; 9: the Fleeting Mask, loaded. The sharpening reads the history written and writes the Post Target.
@@ -182,6 +179,10 @@ internal sealed unsafe class TemporalAa : IUpscaler
             _pipeline = CreatePipeline(_module, cache);
             _halfPipeline = CreatePipeline(_halfModule, cache);
             _sharpenPipeline = CreatePipeline(_sharpenModule, cache);
+
+            // With the others, though nothing fleeting may ever come: the first spark must not wait for a compile.
+            _fleetingPipeline = CreatePipeline(_fleetingModule, cache);
+            _fleetingHalfPipeline = CreatePipeline(_fleetingHalfModule, cache);
         }
         catch
         {
@@ -190,22 +191,9 @@ internal sealed unsafe class TemporalAa : IUpscaler
         }
     }
 
-    // The Fleeting Mask while a pass writes it, else null. Set before Bind.
-    public FleetingMask? Mask
-    {
-        get => _mask;
-        set
-        {
-            _mask = value;
-            if (value is not null && _fleetingPipeline.IsNull())
-            {
-                _fleetingModule = CreateModule(_fleetingShader);
-                _fleetingPipeline = CreatePipeline(_fleetingModule, _cache);
-                _fleetingHalfModule = CreateModule(_fleetingHalfShader);
-                _fleetingHalfPipeline = CreatePipeline(_fleetingHalfModule, _cache);
-            }
-        }
-    }
+    // Whether a pass writes the Fleeting Mask, so that its image is there. Set before Bind. A View whose history still holds
+    // something fleeting takes the resolve that lets it go when that pass has left the plan, too.
+    public bool HasMaskImage { get; set; }
 
     // For tests: whether a View at exactly 50% takes the resolve every other Render Scale does, a thread a pixel.
     internal bool PerPixel { get; set; }
@@ -311,8 +299,8 @@ internal sealed unsafe class TemporalAa : IUpscaler
             infos[7] = new VkDescriptorImageInfo { ImageView = _colour[p].View, ImageLayout = VkImageLayout.General };
             infos[8] = new VkDescriptorImageInfo { ImageView = _info[p].View, ImageLayout = VkImageLayout.General };
 
-            // Without a mask nothing reads it, and the Scene Target stands in.
-            infos[Fleeting] = new VkDescriptorImageInfo { ImageView = images.View(_mask?.Target ?? _scene), ImageLayout = VkImageLayout.ShaderReadOnlyOptimal };
+            // Without its image nothing reads the mask, and the Scene Target stands in.
+            infos[Fleeting] = new VkDescriptorImageInfo { ImageView = images.View(HasMaskImage ? _mask.Target : _scene), ImageLayout = VkImageLayout.ShaderReadOnlyOptimal };
             for (var b = 0; b < Bindings; b++)
             {
                 writes[b] = new VkWriteDescriptorSet
@@ -436,7 +424,7 @@ internal sealed unsafe class TemporalAa : IUpscaler
             _areas[v] = area;
             _inputs[v] = input;
             _sharpness[v] = Math.Clamp(dispatch.Sharpness, 0f, 1f);
-            var lingers = _mask?.Lingers(frame, v) == true;
+            var lingers = _mask.Lingers(frame, v);
             Lingers = lingers;
             var push = new Push
             {
@@ -446,7 +434,7 @@ internal sealed unsafe class TemporalAa : IUpscaler
                 Jitter = new float4(dispatch.Jitter.X, dispatch.Jitter.Y, 0, calm),
                 Projection = view.Projection,
                 Previous = new float4(view.PreviousScales.X, view.PreviousScales.Y, ratio, reset ? 1f : 0f),
-                Turn0 = lingers ? view.Turn0 with { W = _mask!.Shows(frame, v) ? 1 : 0 } : view.Turn0,
+                Turn0 = lingers ? view.Turn0 with { W = HasMaskImage && _mask.Shows(frame, v) ? 1 : 0 } : view.Turn0,
                 Turn1 = view.Turn1,
                 Turn2 = view.Turn2,
             };

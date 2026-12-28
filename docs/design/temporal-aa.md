@@ -61,7 +61,7 @@ The resolve then does three things in such a pixel:
 - **Once it has left,** the pixel starts again, wholly where half of its history was fleeting and in part below that. Clipping alone doesn't clear it: before a ground with contrast, a spark's trail lasted some 16 Frames.
 - **While upscaling,** where the Frame's nearest sample lies far from the output pixel, the pixel takes the Frame filtered between its four nearest samples. Other pixels wait for the phase that hits them, but nothing fleeting waits: at 50% every second row of a spark was missing.
 
-**What it costs a Frame without them:** nothing. The resolve is compiled twice (`FLEETING`), and a View takes the second only while something fleeting shows in it and for `FleetingMask.Frames`, 16, after. The first is the same code as before there was a mask, to the last instruction. Without a pass that writes the mask there is no image, and the pipelines are made with the first.
+**What it costs a Frame without them:** nothing. The resolve is compiled twice (`FLEETING`), and a View takes the second only while something fleeting shows in it and for `FleetingMask.Frames`, 16, after. The first is the same code as before there was a mask, to the last instruction. Without a pass that writes the mask there is no image. The second's pipelines are made at the start with the others, so that the first spark waits for no compile. Those 16 Frames hold when the pass that wrote the mask leaves the plan, too: a fire that is put out leaves no trail.
 
 A plug-in upscaler gets the mask within its reactive mask, up to the 0.9 AMD asks for. What it does with it is its own.
 

@@ -434,7 +434,8 @@ public sealed class TemporalAaTests : IDisposable
     // What has no motion of its own, such as a spark (FleetingMask): before the checkered wall at half the Render Scale, by blocks
     // and by pixels, a bar one texel wide shows for one Frame in every third. Each row of the output shows it, though a Frame's
     // samples miss half of them, and ten Frames after the last the wall is as it was in that phase before. Without anything
-    // fleeting in the last Frames the View takes the resolve that knows nothing of it.
+    // fleeting in the last Frames the View takes the resolve that knows nothing of it. The pass that drew the bar may leave right
+    // after: what the history holds of it goes just the same.
     [Fact]
     public void Something_fleeting_shows_whole_while_upscaling_and_leaves_no_trail()
     {
@@ -452,7 +453,7 @@ public sealed class TemporalAaTests : IDisposable
         renderer.AddMesh(renderer.CreateMesh(Checkers(1), CheckerIndices()), wall).Albedo = new float3(0.9f, 0.9f, 0.9f);
         var view = renderer.AddView(new Camera { Position = new UniversePosition(frame, default), VerticalFieldOfView = 1.0 });
         var bar = new Bar(renderer);
-        renderer.Graph.AddPass("bar", RenderPhase.Scene, Bar.Record, bar)
+        var pass = renderer.Graph.AddPass("bar", RenderPhase.Scene, Bar.Record, bar)
             .Use(renderer.SceneTarget, ResourceAccess.ColorBlend)
             .Use(renderer.FleetingMask.Target, ResourceAccess.ColorWrite);
         using var readback = new TargetReadback(renderer.Gpu, Size, 4 * sizeof(ushort), VkImageAspectFlags.ColorBit, onArm: true);
@@ -499,7 +500,30 @@ public sealed class TemporalAaTests : IDisposable
             Assert.False(renderer.TemporalAaResolve.Lingers);
         }
 
+        var stays = AfterFlash(leaves: false);
+        var leaves = AfterFlash(leaves: true);
+        var apart = MeanError(leaves, stays);
+        TestContext.Current.TestOutputHelper?.WriteLine($"Whether the bar's pass stays or leaves differs by {apart:E2}");
+        Assert.True(apart < 1e-6, $"With the bar's pass gone, what it left in the history goes otherwise: {apart:E2} apart on average.");
+
         Assert.True(renderer.Gpu.ValidationErrorCount == 0 && ValidationMessages.Length == 0, ValidationMessages);
+
+        // Three Frames after one that showed the bar.
+        float3[] AfterFlash(bool leaves)
+        {
+            view.Cut();
+            Run(TemporalAa.MostPhases);
+            bar.Shows = true;
+            Run(1);
+            bar.Shows = false;
+            if (leaves)
+            {
+                renderer.Graph.Remove(pass);
+            }
+
+            Run(2);
+            return Read();
+        }
 
         void Run(int frames)
         {
