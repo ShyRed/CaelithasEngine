@@ -43,7 +43,7 @@ Most primary sources here were paywalled or blocked to the fetch tool, so few nu
   - Edge trees stand a mean 4.2 m from the contour.
   - At R = 10 m, 7 of 15 edge trees were Edge.
   - The same stand thinned to a density of 0.02, from 0.7, is 45% Open.
-- **Stand-grown spruce** (#177): its stand was as dark as its dense crowns made it, darker than a beech stand, though closed spruce lets 4% of the sky reach the floor against beech's 1.3% ([nature-forest-light.md](nature-forest-light.md)). The tree Generator's `StandShade` of 0.8 brings its live crown into section 2's measured 0.62 to 0.75.
+- **Stand-grown spruce** (#177): its stand was as dark as its dense crowns made it, darker than a beech stand, though closed spruce lets 4% of the sky reach the floor against beech's 1.3% ([nature-forest-light.md](nature-forest-light.md)). The tree Generator's `StandShade` of 0.5 brings its live crown to 0.65, inside section 2's measured 0.62 to 0.75. The 0.8 it had first reached that only by needles that lay inside the trunk; without them it gave 0.57.
 
 ## 4. Photographs
 
