@@ -211,6 +211,8 @@ public sealed class KingdomsTests
     [InlineData("47", false, "belt", null)]
     [InlineData("47:shape", true, "globe", null)]
     [InlineData("47:fresh", false, "coast", null)]
+    [InlineData("47", false, "belt:360", null)]
+    [InlineData("47", false, "belt:noon", "minutes after sunrise")]
     [InlineData("47:noise", false, "at:-12.5,40,270", null)]
     [InlineData("giant-mountains:noise", false, "at:-12.5,40,270,1.7,0,60", null, 4)]
     [InlineData("47:erosion", false, "orbit", "exact ground made anew")]
