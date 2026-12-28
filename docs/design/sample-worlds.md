@@ -1,6 +1,6 @@
 # Generated bodies and other worlds in the sample
 
-Status: built (W2c, W2e, W2i, W2f but for its baseline) · Sample: `CaelithasKingdoms.Game` (`Planets`, `OtherWorlds`, `WorldChoice`, `LandingSearch`, `GeneratedBody`, `BodyPlaces`) · Extends [sample-game.md](sample-game.md) and [body-recipes.md](body-recipes.md)
+Status: built (W2c, W2e, W2i, W2f but for its baseline) · Sample: `CaelithasKingdoms.Game` (`Planets`, `OtherWorlds`, `WorldChoice`, `GeneratedBody`, `BodyPlaces`) · Extends [sample-game.md](sample-game.md) and [body-recipes.md](body-recipes.md)
 
 The player's way to other planets, and the run steps for looking at generated bodies and measuring them.
 
@@ -14,7 +14,7 @@ The player's way to other planets, and the run steps for looking at generated bo
 - **Who waits for a planet and picks another** no longer waits for the first.
 - **Who is in Settings** isn't taken away from there: the trip begins once they are back on the pause Screen.
 - **What can't be made** is a line for the player to read, on the pause Screen too. A run step fails instead.
-- **An example may say where to land** (`LandingHint`): High Desert and Giant Mountains start before a mountain front. Giant Mountains has Seed 8 since 2026-12-28 ([why](../plans/worlds-results-rain.md#the-cubes-edges)); what other docs measured on it before is of Seed 4. A planet made from one keeps that.
+- **An example may promise something to see,** and the player [lands before it](#where-the-player-lands). Giant Mountains has Seed 8 since 2026-12-28 ([why](../plans/worlds-results-rain.md#the-cubes-edges)); what other docs measured on it before is of Seed 4.
 
 ## To another world and back
 
@@ -22,7 +22,7 @@ The player's way to other planets, and the run steps for looking at generated bo
 - **`--go`** cuts to the orbit of the one asked for last, once its map is laid out and a landing place is found. There, `--stop` takes `land`, `orbit` and `globe`, and `--descend` goes down.
 - **`--home`** cuts back to where the player stood.
 - **`--tour 4:go,9:down:15,31:home`** does these at their seconds while a `--record` or a `--measure` without segments after it runs. `land` cuts to the ground.
-- **`--time hold`** stops Universe Time, so that two runs show a place under the same sun.
+- **`--time hold`** stops Universe Time, so that two runs show a place under the same sun. **`--time 6000`** lets it jump ahead by so many seconds, held or not: 6,000 are five minutes of play.
 
 **Why the home's own Star System:** it has rocky worlds from 6,592 W/m² down to 27, with days of 20.5 hours to locked ones, and they share its sun and stars. Worlds of other stars need a second sun and sky first.
 
@@ -60,11 +60,12 @@ It takes the mean of all land, so a world has no belts of desert and forest yet.
 
 ### Where the player lands
 
-`LandingSearch` looks on the map by fixed rules, on a thread of its own:
+At a [Lookout](lookouts.md): `OtherWorlds` lets the engine's `LookoutSearch` find a place with something to see, on the ground the player will stand on.
 
-1. **Always by day,** with the sun 15 to 60° up, as near to 35° as there is. That works on a locked world too.
-2. **Before a mountain front,** where the planet asks for it: low land, no hill in the way, and rather not with the sun over the mountains. Any height of the sun in that range will do here.
-3. **A shore** with open water beside it, looking along the coast, so that land and sea are in view; else **low, flat land**; else **the shallowest sea**, on whose surface the player stands ([why](body-recipes.md#standing-on-a-body-without-land)).
+- **What a planet's name promises is a wish kept with it** (`BodyChoice.Tag`): Giant Mountains high mountains, Fire Islands a volcano, River Country a large river, Thousand Islands many islands. The others, and other worlds of the Star System, promise nothing special. A planet the player makes from one keeps its wish.
+- **The light counts now and in five minutes of play,** in which Universe Time goes on by 100 minutes: so nobody lands where the sun is about to leave.
+- **It begins as soon as the planet's map is there,** so that a place is mostly known before the player says go. One found on an earlier visit is looked for again if the sun has left it, or will within five minutes.
+- **The log says whether the promise is kept.** Thousand Islands doesn't keep it yet: it has no groups of small islands.
 
 ### How long a player waits
 
