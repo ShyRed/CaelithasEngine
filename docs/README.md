@@ -77,6 +77,7 @@ Every design doc, by area, then the indexes of decisions, analyzer rules, plans 
 | [design/views-and-depth.md](design/views-and-depth.md) | Camera and View, camera-relative hi/lo transforms, reversed-Z depth, the sky's depth test, the minimal mesh path, what Views share |
 | [design/atmosphere-and-sky.md](design/atmosphere-and-sky.md) | `AtmosphereDesc` and the Atmosphere Generator, the Hillaire tables per body and per View, the CPU reference, units |
 | [design/sky-objects.md](design/sky-objects.md) | The sun's disc, the moon, stars and the galaxy's glow drawn as light from outside the Atmosphere |
+| [design/mist.md](design/mist.md) | Mist with light shafts: a grid of Froxels per View lit through the sun's shadow maps, its history and closed form, the layer's settings, the sample's use at Ultra, cost |
 | [design/clouds-and-weather-look.md](design/clouds-and-weather-look.md) | Cloud layers per body, clouds from orbit, the Weather Map, the clouds' own history, wet and snowy surfaces, weather budgets per preset; not built |
 | [design/physics.md](design/physics.md) | Jolt per Zone, characters, Vehicles, flight model, Mounts and Seats |
 | [design/animation.md](design/animation.md) | Skeletons, blending, IK, procedural gaits, animation Detail Levels |

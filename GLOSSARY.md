@@ -579,7 +579,11 @@ _Avoid_: gain, intensity, boost
 
 **Aerial Perspective**:
 The light the air adds and takes away between a camera and a surface, stored per View as Froxels.
-_Avoid_: fog (fog is a separate medium)
+_Avoid_: fog (Mist is a separate medium)
+
+**Mist**:
+A layer of damp air over a body's ground, apart from its Atmosphere's clean air, lit through the shadow maps so that shafts of light show in it.
+_Avoid_: fog, haze, volumetric fog
 
 **Froxel**:
 A cell of a volume aligned with a View's frustum: a screen tile times a depth slice.

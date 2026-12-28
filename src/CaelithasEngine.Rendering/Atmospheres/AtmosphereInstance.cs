@@ -31,6 +31,7 @@ public sealed class AtmosphereInstance
     private AtmosphereDesc _description;
     private double _sunIlluminance = 128_000;
     private CloudRecipe? _clouds;
+    private MistLayer? _mist;
 
     internal AtmosphereInstance(AtmosphereDesc description, UniversePosition centre)
     {
@@ -93,6 +94,23 @@ public sealed class AtmosphereInstance
                 _clouds = value;
                 CloudsVersion++;
             }
+        }
+    }
+
+    /// <summary>A layer of mist over the ground, or null (the default) for none; drawn as <see cref="RenderingSettings.Mist"/> says.</summary>
+    /// <remarks>Changing it costs nothing, so weather may move it every Frame.</remarks>
+    /// <exception cref="ArgumentOutOfRangeException">A scattering is not 0 to 1, the depth is not positive, or a value is not finite.</exception>
+    public MistLayer? Mist
+    {
+        get => _mist;
+        set
+        {
+            if (value is { } mist && (!(mist.Scattering is >= 0 and <= 1) || !(mist.UnderCanopy is >= 0 and <= 1) || !Positive(mist.Depth) || !double.IsFinite(mist.Altitude)))
+            {
+                throw new ArgumentOutOfRangeException(nameof(value), value, "Mist scatters 0 to 1 a metre, over a positive depth in metres, from a finite altitude.");
+            }
+
+            _mist = value;
         }
     }
 

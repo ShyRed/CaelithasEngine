@@ -53,6 +53,16 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private static readonly ImmutableArray<ExposureCompensation> AnimeExposure = [new(-5, -1.5), new(-2, -1.9), new(0, -0.3), new(2, -1.75)];
 
     private const double TwilightAltitude = -6 * Degree;
+
+    // The mist (docs/design/mist.md): the sun's altitudes it is least and most at, what it scatters a metre over open ground
+    // at most, and under crowns at noon and at dawn, how deep it lies in metres, and the seconds its base takes to follow.
+    private const double MistNoon = 45 * Degree;
+    private const double MistDawn = 10 * Degree;
+    private const double MistOpen = 0.001;
+    private const double MistUnderCrowns = 0.0025;
+    private const double MistUnderCrownsAtDawn = 0.007;
+    private const double MistDepth = 12;
+    private const double MistEase = 8;
     private const double WalkSpeed = 1.4;
     private const double RunSpeed = 3.0;
     private const double SpeedUp = 0.15;
@@ -136,6 +146,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private double2 _velocity;
     private double2 _turn;
     private double _ground;
+    private double _mistBase;
+    private double _mistGround = double.NaN;
+    private double _sunAltitude;
 
     // What trees and grass stand on: the ground as generated, never the drawn one, which may be on its way elsewhere.
     private ISurface? _placedOn;
@@ -1184,6 +1197,24 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         // half a metre over it.
         _ground += (walker.StandHeight - _ground) * (1 - Math.Exp(-seconds / GroundEase));
         walker.EyeHeight = Math.Max(0.5, _eyeHeight + _ground - walker.StandHeight);
+        UpdateMist(seconds);
+    }
+
+    // The mist around the player: its base follows the ground they walk on, slowly, and at once where they were moved. It is
+    // damp under the crowns all day; over open ground mist lies only while the sun is low.
+    private void UpdateMist(double seconds)
+    {
+        if (_atmosphere is not { } air)
+        {
+            return;
+        }
+
+        var moved = double.IsNaN(_mistGround) || Math.Abs(_ground - _mistGround) > 1;
+        _mistBase = moved ? _ground : _mistBase + ((_ground - _mistBase) * (1 - Math.Exp(-seconds / MistEase)));
+        _mistGround = _ground;
+        var low = Math.Clamp((MistNoon - _sunAltitude) / (MistNoon - MistDawn), 0, 1);
+        low *= low * (3 - (2 * low));
+        air.Mist = new MistLayer(MistOpen * low, MistDepth, _mistBase, MistUnderCrowns + ((MistUnderCrownsAtDawn - MistUnderCrowns) * low));
     }
 
     // The player's feet on the grass as one Grass Contact, until M4's characters press with their own: still while the
@@ -1229,6 +1260,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         var point = _walker!.Direction * world.Sky.Radius;
         var sun = world.Sky.At(SkyBody.Sun, point, now);
         var moon = world.Sky.At(SkyBody.Moon, point, now);
+        _sunAltitude = sun.Altitude;
         var renderer = _game.Rendering;
         renderer.Light = new DirectionalLight(_body, Horizontal(point, sun.Altitude, sun.Azimuth), new float3(1), 0.05f);
         var objects = renderer.SkyObjects;
