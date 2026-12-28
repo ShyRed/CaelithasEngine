@@ -47,6 +47,9 @@ public sealed class Character
     // What a slide over uneven ground knocks into it all the time, in m/s, is no landing.
     private const float Bump = 0.1f;
 
+    // How deep it may be in something and still only touch it, in metres.
+    private const float Touch = 0.05f;
+
     // It floats until the water is this much shallower than where it began to.
     private const double StaysAfloat = 0.88;
 
@@ -176,6 +179,21 @@ public sealed class Character
 
     /// <summary>Puts it where it is seen from the scene's new origin.</summary>
     internal void Replace() => _body.SetPosition(_scene.ToLocal(Place));
+
+    /// <summary>Whether it is deeper in something than a touch.</summary>
+    internal bool IsInsideSomething()
+    {
+        _scene.Refresh(_body, _filter);
+        foreach (ref readonly var contact in _body.GetActiveContacts())
+        {
+            if (contact.Distance < -Touch)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     internal void Dispose()
     {

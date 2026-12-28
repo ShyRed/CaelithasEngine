@@ -42,11 +42,14 @@ public sealed class TreeGenerator : Generator<TreeRecipe, TreeBundle>
     /// <summary>The fewest triangles a tree's Detail Level may be given: a trunk and a few leaf cards.</summary>
     public const int MinLevelBudget = 32;
 
+    // The skeleton's and the colliders', whoever makes them (TreeColliderGenerator).
+    internal const int GameplayVersion = 8;
+
     /// <inheritdoc />
     public override string Id => "tree";
 
     /// <inheritdoc />
-    public override int Version => 8;
+    public override int Version => GameplayVersion;
 
     /// <inheritdoc />
     public override int LookRevision => 5;
@@ -54,6 +57,19 @@ public sealed class TreeGenerator : Generator<TreeRecipe, TreeBundle>
     /// <inheritdoc />
     /// <exception cref="ArgumentOutOfRangeException">A Recipe field is out of its range; the message names it.</exception>
     public override TreeBundle Generate(in TreeRecipe recipe, in GenContext context)
+    {
+        var skeleton = Grow(recipe, context);
+        var levels = new DetailLevel[MeshBundle.LevelCount];
+        Span<TreeMesher.MeshLevel> plan = stackalloc TreeMesher.MeshLevel[MeshBundle.LevelCount];
+        TreeMesher.TreePlan(recipe.Details, plan);
+        var caster = TreeMesher.Build(skeleton, recipe, context.Scratch, plan, levels, context, floor: 0, caster: true);
+        var physics = TreePhysics.Fit(skeleton, recipe.Colliders, recipe.Height);
+        var mesh = MeshBundle.Create(levels, recipe.Details, physics, ImpostorRequest.For(Vector3.Zero), caster);
+        return new TreeBundle(mesh, skeleton.ToSkeleton(), recipe.WindStiffness);
+    }
+
+    // The tree before any mesh: its Gameplay stage (ADR 0029).
+    internal static SkeletonDraft Grow(in TreeRecipe recipe, in GenContext context)
     {
         Validate(recipe);
         var scratch = context.Scratch;
@@ -81,13 +97,7 @@ public sealed class TreeGenerator : Generator<TreeRecipe, TreeBundle>
         TreeRoots.Grow(ref skeleton, recipe);
         skeleton.Finish(recipe.Seed, recipe.Height);
         context.ThrowIfCancelled();
-        var levels = new DetailLevel[MeshBundle.LevelCount];
-        Span<TreeMesher.MeshLevel> plan = stackalloc TreeMesher.MeshLevel[MeshBundle.LevelCount];
-        TreeMesher.TreePlan(recipe.Details, plan);
-        var caster = TreeMesher.Build(skeleton, recipe, scratch, plan, levels, context, floor: 0, caster: true);
-        var physics = TreePhysics.Fit(skeleton, recipe.Colliders, recipe.Height);
-        var mesh = MeshBundle.Create(levels, recipe.Details, physics, ImpostorRequest.For(Vector3.Zero), caster);
-        return new TreeBundle(mesh, skeleton.ToSkeleton(), recipe.WindStiffness);
+        return skeleton;
     }
 
     private static void Validate(in TreeRecipe recipe)
