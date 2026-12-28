@@ -144,6 +144,13 @@ internal sealed unsafe partial class ViewPass
             return;
         }
 
+        // With neither the sun nor the moon up, what would cast is black: the Frame draws no cascade and its receivers read
+        // none. The maps stay, so the light that rises again only draws them anew, one a Frame, while it is still too dim to tell.
+        if (_content.Atmosphere is { } sky && sky.Lights(0).CasterColor == default)
+        {
+            settings = settings with { Cascades = 0 };
+        }
+
         var first = views[0];
         var (_, size) = first.Area.Pixels(target);
         var aspect = size.X > 0 && size.Y > 0 ? size.X / (double)size.Y : 1;
