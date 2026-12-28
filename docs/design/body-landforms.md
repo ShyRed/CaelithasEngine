@@ -1,6 +1,6 @@
 # Landforms as building blocks of a body
 
-Status: the rules are **decided** by the maintainer (2026-12-26); no Stamp is built · Packages: `CaelithasEngine.Procedural` (Recipe, stages), `CaelithasEngine.UI` (`BodyScreen`), the sample
+Status: the rules are **decided** by the maintainer (2026-12-26); volcano chains, old ranges and pins of both are built (W3b, [results](../plans/worlds-results-stamps.md)) · Packages: `CaelithasEngine.Procedural` (Recipe, stages), `CaelithasEngine.UI` (`BodyScreen`), the sample
 
 What a developer can put on a generated body, how a new kind joins without moving anything that is there, and when each comes. How a Stamp works is in [planet-bake.md](planet-bake.md#landforms), what a Recipe can set in [body-recipes.md](body-recipes.md).
 
@@ -14,7 +14,7 @@ The maintainer: "I want all features available as building blocks / recipies for
 4. **None is dropped for good.** One that doesn't fit now gets a named place in the table below.
 5. **Nothing is final before a game depends on it.** The sample's home is a Recipe and a place found by rules, so both can be chosen again ([W5f](../plans/worlds-slices-later.md#rivers-and-lakes)). Until a game saves places on generated ground, a Generator Version may still move that ground.
 
-**Open:** how a body from a Seed alone gets such kinds, as a random world without a single volcano would be poor. Proposal [A]: each kind can also be asked for "as the body would have it", from Seed, age and plates, and random worlds in `BodyScreen` ask for all kinds that way. W3b decides it, before any API is public.
+**A body from a Seed alone** has none of them for now: giving it volcanoes would move every golden hash and every approved picture. `Landforms.Natural` asks for every kind "as the body would have it", from its Seed and mass, and `BodyReport.Landforms` says how much that is. The menu's random planets use it (the maintainer, 2026-12-27: "I go with your recommendations"), so each number gives another planet than before. **Open:** when, before the first release, it becomes the default.
 
 ## The kinds
 
@@ -25,7 +25,10 @@ The maintainer: "I want all features available as building blocks / recipies for
 | Seas, deserts, ice worlds | Climate and ocean share | Built as ground; their look comes with W6 and W7 |
 | Rivers, waterfalls | River Network | W5d, W5e, drawn in W6 |
 | Lakes, salt flats | Drainage | W5g |
-| **Volcanoes, island chains, old worn ranges** | Stamps | **W3b**, after W5d |
+| **Volcanoes, island chains** | Stamps | Built (W3b) |
+| **Old worn ranges** | Stamps | Built (W3b) |
+| **Small volcanic cones, calderas** | Stamps per Node | **W3b**, after W5e's first part |
+| **Steep single cones** such as Fuji, 6 to 21 km in radius | Open: too small for the coarse map, too large to lie between rivers | **W3b** tries them with the small cones |
 | **Craters,** from large basins to small bowls | Stamps | **W3c**, after W7b: bare ground needs its own layers to look right |
 | **Airless ground:** rays, regolith | Look | **W3d**, after W3c |
 | Dunes | Pattern from wind and sand | After the phase: needs W7c's sand |
@@ -41,3 +44,40 @@ The maintainer: "I want all features available as building blocks / recipies for
 
 - **Large ones** go into the height before Climate and erosion. Rain, rivers and valleys then follow them by themselves: a volcano gets its rain shadow and its radial valleys. Whether a young one keeps its shape is its age, not a special case.
 - **Small ones,** under a Body Map cell, come after the rivers. One that would lie on a held river, a lake or a shore isn't placed there [A], unless the Recipe pins it; then the check names what it broke. W3b settles the rule with its cone.
+
+## Volcanoes
+
+`BodyRecipe.Landforms`, from [measured numbers](../research/volcanoes-and-old-ranges.md). `VolcanoChains` is an amount in times Earth's, `VolcanoHeight` a factor, and `Pins` place single volcanoes and whole chains.
+
+| Decision | Why |
+| --- | --- |
+| 0, the default, is none; null is "as the body would have it" | Null means that everywhere in the Recipe. Only the default differs, so no body made before moves |
+| They are raised inside `HeightStage`, before the sea's level is counted | The share of sea stays exact, and rain, rivers and valleys follow. A stage of their own would change every body's key |
+| The highest volcano at a place counts, not their sum | Any order gives the same bits, and a row of them doesn't pile up. So they need no sorting by age |
+| Each hotspot comes from its own number, not from a cell of a grid | There are a few dozen, and more of them only add |
+| A chain follows its plate's own turn and ends at the plate's border | So it bends as real ones do. Without plates one large volcano stays over each hotspot, as on Mars |
+| In the sea they sink with age, first to a flat top at its level, then below | Measured along Hawaii: at the sea's level from 7 to 28 million years |
+| Each is made steeper than it should look, then its summit is brought to its height as it is read | The map is read smoothly, which takes a third of Mauna Loa. The ground is never lowered for it, so there is no ring around them |
+| Layer `young` marks those that still grow, only in bodies that have volcanoes | Rivers wear them less and the fine noise is weaker there. Without it a shield of 4 km on rainy land was worn to 0.6 to 3.1 km, and all of them were heaps of crags |
+
+**Limits**
+
+- **They look large.** The coarse map holds nothing under some 60 km of radius, so the first of a chain has 60 to 110, while the middle of 13 of Earth's ocean shields is 33. They also stand 35 to 145 km apart instead of 30 to 41.
+- **They show with the coarse map,** not in the first shape, whose cells are wider than a volcano.
+- **No caldera** yet: it is narrower than a cell and comes with the cones.
+- **An old pinned volcano on wet land is worn down** like any mountain: of 4 km little is left after 40 million years.
+- **A pin's height can't always be met:** not on a body without land and not on a smooth ball. The report says so (`BodyConstraint.Landforms`).
+
+## Old ranges
+
+`Landforms.OldRanges`, in times Earth's, and pins of kind `OldRange`: long, broad, low ranges inside continents, where plates met long ago.
+
+| Decision | Why |
+| --- | --- |
+| They are raised before rivers, as volcanoes are, and volcanoes stand on them | Erosion wears them down and makes the valleys. What is left has the height and width of real ones |
+| Each looks for the longest way over low, quiet land: no young belt, no high upland | On an upland nobody would see one |
+| Each keeps 550 km from those before it, which never move for it | Two that cross look like a mistake, and more still only add |
+| Layer `core` makes the rock along their crests harder, only in bodies that have them | Without it rivers cut each into separate hills |
+| Folds of 135 km run along them, and the crest swells and thins | Worn ranges such as the Appalachians lie in long, even ridges |
+
+**Limits:** a body with little land gets fewer than asked, or none, and the report doesn't say so. A pinned one goes where it is put, across a belt or through the sea. Folds finer than three cells of the coarse map can't be shown. They come with the coarse map, not in the first shape: they look for their places on the ground, and the shape's is a little different, so they would wander.

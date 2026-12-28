@@ -24,6 +24,7 @@ flowchart LR
     W5d --> W5f --> W5g
     W5c --> W7a --> W7b --> W7c --> W7d --> W8b
     W5f --> W7d
+    W5e --> W5h --> W9
     W5g --> W8a --> W8b
     W7a --> W8a
     W6a --> W6c --> W8b
@@ -36,7 +37,7 @@ Arrows that others already imply are left out. Only W8c may be left out, as noth
 - **Runtime lane:** W2a to W2i, first of all lanes behind the gate. It proves "any body, during play" with simple ground, before any effort goes into how the ground looks.
 - **Water lane:** W1a → W1b → W1c. Independent of the Bake, so the sea is in the sample while the Bake has no picture yet.
 - **Bake lane:** everything headless. After W2b, W2c, W3a, W4a and W5a don't depend on each other.
-- **Critical path:** W0a, W0b, W2a to W2d, W2e or W2i, W2f, W5c, W5d, W5e, W5g, W6a, W6b or W6c, W8b, W9: 56 of the 127 nominal days [calc]. The Landforms (W3b to W3d) are not on it: no body changes that doesn't ask for them, so they can move. The Bake lane up to W5b has only 3 days of slack, so it is nearly critical too.
+- **Critical path:** W0a, W0b, W2a to W2d, W2e or W2i, W2f, W5c, W5d, W5e, W5g, W6a, W6b or W6c, W8b, W9: 56 of the 132 nominal days [calc]. The Landforms (W3b to W3d) are not on it: no body changes that doesn't ask for them, so they can move. The Bake lane up to W5b has only 3 days of slack, so it is nearly critical too.
 
 ## Start order
 
@@ -45,12 +46,12 @@ Arrows that others already imply are left out. Only W8c may be left out, as noth
 3. **After W2b,** two or three at a time: W2c and W3a first, then W4a and W5a, then W2d and W4b, then W2e and W2i.
 4. **Then:** W2f, so that random worlds can be tried from here on; W5b, W2g and W2h beside it.
 5. **Then:** W5c. After it, full briefs for the second half are written.
-6. **Then:** W5d, with `BodyScreen` (W2f) beside it; W5e and W5f together, W3b beside them; W5g. W7a and W7b beside them, then W3c and W3d.
+6. **Then:** W5d, with `BodyScreen` (W2f) beside it; W5e and W5f together, W3b beside them; W5g. W7a and W7b beside them, then W3c and W3d. W5h's first two parts, the texture's repeat and stones, touch no file of W5e and start beside it; its heights follow W5e.
 7. **Last:** W6a, W6b, W7c, W6c, W7d, W8a, W8b, W9. W8c if there is time.
 
 ## The laptop
 
-One laptop RTX 3070 (115 W) does everything, so its hold is the bottleneck. The long holds, in order: W0a (B) → W0b (B) → W1b (M) → W1c (M) → W2b (B) → W2c (B, C) → W2d (B) → W2e (M) → W2f (M) → W2g (B) → W2h (M) → W5b (B, C) → W5c (B, C) → W3b (B) → W5e (B, C) → W5f (C) → W7b (M) → W3c (B) → W3d (M) → W6a (M) → W7c (M) → W6b (C) → W6c (C) → W7d (M) → W8a (B) → W8b (M) → W9 (M) → W8c (M). Neighbours may swap. The stage slices W3a, W4a, W4b, W5a, W5d, W5g and W7a need a short hold each, for their stage time and, once W2f exists, its walk; these are collected (below). W1a, W2a and W2i need none.
+One laptop RTX 3070 (115 W) does everything, so its hold is the bottleneck. The long holds, in order: W0a (B) → W0b (B) → W1b (M) → W1c (M) → W2b (B) → W2c (B, C) → W2d (B) → W2e (M) → W2f (M) → W2g (B) → W2h (M) → W5b (B, C) → W5c (B, C) → W3b (B) → W5e (B, C) → W5f (C) → W5h (B, C) → W7b (M) → W3c (B) → W3d (M) → W6a (M) → W7c (M) → W6b (C) → W6c (C) → W7d (M) → W8a (B) → W8b (M) → W9 (M) → W8c (M). Neighbours may swap. The stage slices W3a, W4a, W4b, W5a, W5d, W5g and W7a need a short hold each, for their stage time and, once W2f exists, its walk; these are collected (below). W1a, W2a and W2i need none.
 
 A Bake at 256² and the full corpus are heavy jobs: neither runs beside another session's measured run. Sessions work at 64² and bake 256² at the end.
 
@@ -78,7 +79,7 @@ The loop, conventions, checkpoints and approval artefacts of [nature-foundation-
 - **Results** go to `worlds-results-<area>.md`: `runtime`, `bake`, `water`, `ground`.
 - **Approvals** use the stops of the phase: `coast` and `orbit` from W1b and W1c, `source`, `river` and `mouth` from W5f.
 
-**Shared files, merged one at a time:** `ISurface.cs`: W1a, W7a. `TerrainSurface.cs` and `TerrainRecipe.cs`: W1a, W2c, W3b, W5e, W5g. The terrain streamer, selector and scheduler: W2d, W2e, W2h. `Core/Generation`: W2b, W2g, W8c. The region chain in `Procedural/Bodies`: W2d, W5c, W5d, W7a. `terrain.slang`: W1b, W1c, W2e, W6b, W7b, W7c. The water shader: W1b, W6a, W6b, W6c. `SurfaceGrass.cs`: W7b, W7c, W7d. `DawnWorld.cs` and `CameraStop.cs`: W1b, W1c, W2c, W2f, W5f, W8b. `BodyRecipe`: W2i, W3a, W4a, W4b, W5d, W7a, and `BodyScreen` with it. `planet-bake.md` and `planet-runtime.md`: every Bake slice, each its own section.
+**Shared files, merged one at a time:** `ISurface.cs`: W1a, W7a. `TerrainSurface.cs` and `TerrainRecipe.cs`: W1a, W2c, W3b, W5e, W5g. `MapShape.cs` and `MapGround.cs`: W2c, W5e, W5h. The terrain streamer, selector and scheduler: W2d, W2e, W2h. `Core/Generation`: W2b, W2g, W8c. The region chain in `Procedural/Bodies`: W2d, W5c, W5d, W7a. `terrain.slang`: W1b, W1c, W2e, W5h, W6b, W7b, W7c. The water shader: W1b, W6a, W6b, W6c. `SurfaceGrass.cs`: W7b, W7c, W7d. `DawnWorld.cs` and `CameraStop.cs`: W1b, W1c, W2c, W2f, W5f, W8b. `BodyRecipe`: W2i, W3a, W4a, W4b, W5d, W5h, W7a, and `BodyScreen` with it. `planet-bake.md` and `planet-runtime.md`: every Bake slice, each its own section.
 
 ## Decisions of the maintainer
 
@@ -96,6 +97,7 @@ The loop, conventions, checkpoints and approval artefacts of [nature-foundation-
 - **D4:** rivers may be drawn wider than they are when seen from orbit, up to about one pixel, fading to true width on the way down. Judged on W0b's pictures and again in W6b.
 - **D5:** opaque water is good enough for this phase; M4 adds transparency.
 - **D8** (2026-12-26): every feature of a body is an optional building block of its Recipe, the sample shows each one, and nothing is made final early ([body-landforms.md](../design/body-landforms.md)). So volcanoes come after the river courses and craters after the ground layers, which widens D7 by craters. "Built here or not at all" is gone.
+- **D9** (2026-12-27): the ground gets shapes finer than 150 m, rock walls where it is steep and boulders below them (W5h). The maintainer found the ground "still very soft", and generated land has indeed [practically nothing over 30 degrees](../research/fine-ground.md).
 
 ## Open design decisions
 

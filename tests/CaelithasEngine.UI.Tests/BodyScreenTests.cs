@@ -189,7 +189,7 @@ public sealed class BodyScreenTests : IDisposable
     [Fact]
     public void Every_row_sets_its_value_and_lets_go_of_it()
     {
-        var plain = new BodyRecipe { Seed = 3 };
+        var plain = new BodyRecipe { Seed = 3, Landforms = Landforms.Natural };
         foreach (var row in BodyRow.All)
         {
             foreach (var value in (float[])[row.Range.Min, row.Range.Min + (3 * row.Range.Step), row.Range.Max])
@@ -234,8 +234,9 @@ public sealed class BodyScreenTests : IDisposable
         Assert.Contains(unusual, words.Unusual, StringComparison.Ordinal);
     }
 
-    // Made and nothing changed, a planet is only picked; with all let go of, only the Seed and what has no row stay; and undone, it is
-    // what it was, also after another start.
+    // Made and nothing changed, a planet is only picked, and one without volcanoes stays so; with all let go of, only the Seed and what
+    // has no row stay, and it gets the volcanoes it would have, as a random planet does; and undone, it is what it was, also after
+    // another start.
     [Fact]
     public void What_was_not_changed_stays_as_it_is()
     {
@@ -247,7 +248,10 @@ public sealed class BodyScreenTests : IDisposable
         Change("Start from", "Islands", "Undo all changes", "Make this planet");
         Assert.Equal(Desert, planets.Selected);
         Change("Everything as it comes", "Make this planet");
-        Assert.Equal(new BodyRecipe { Seed = 5 }, planets.Selected.Recipe);
+        Assert.Equal(new BodyRecipe { Seed = 5, Landforms = Landforms.Natural }, planets.Selected.Recipe);
+        var random = Find("Random planet");
+        _host.Click((random.Min + random.Max) / 2f);
+        Assert.Equal(Landforms.Natural, planets.Selected.Recipe.Landforms);
 
         void Change(params string[] buttons)
         {
@@ -266,11 +270,12 @@ public sealed class BodyScreenTests : IDisposable
     [Fact]
     public void Without_travel_one_planet_takes_the_place_of_the_last()
     {
-        using var pool = new GenerationPool();
+        using var pool = new GenerationPool(new GenerationPoolOptions { Threads = 4, TeamThreads = 4, Priority = ThreadPriority.Normal });
         using var bodies = new BodyList(pool);
         var trips = new ListedBody(bodies, place: null);
         trips.Ask(Islands);
         Until(() => bodies[0].Bake!.Shape is not null);
+        bodies[0].Bake!.Cancel(); // its finer map, many times the work of a shape, which the next planet's shape would wait for
         trips.Ask(Desert);
         Assert.Equal(BodyTripState.Making, trips.TripTo(Desert).State);
         bodies[0].Replacement!.Bake!.Cancel();

@@ -25,14 +25,32 @@ internal static class SharedBodies
     public static BodyMap Through<TStage>(in BodyRecipe recipe, int size = 64)
         where TStage : BodyStage => Of(recipe, size, Array.FindIndex(Stages, stage => stage is TStage) + 1);
 
+    /// <summary>The same ground, made anew and not kept: for a test of many bodies that no other test reads.</summary>
+    public static BodyMap GroundOnce(in BodyRecipe recipe, int size, GenScratch scratch)
+    {
+        BodyMap? map = null;
+        for (var stage = 0; stage <= Array.FindIndex(Stages, stage => stage is ErosionStage); stage++)
+        {
+            map = Add(recipe, size, stage, map, scratch);
+        }
+
+        return map!;
+    }
+
     private static BodyMap Of(BodyRecipe recipe, int size, int stages) => stages == 0 ? new BodyMap(BodyGrid.Whole(size)) : Made.GetOrAdd(
         (recipe, size, stages),
         static asked => new Lazy<BodyMap>(() =>
         {
-            var before = Of(asked.Recipe, asked.Size, asked.Stages - 1);
-            var stage = new BodyStageRecipe { Work = Stages[asked.Stages - 1].For(new BodyInput(asked.Recipe.Nearest("recipe"))), Size = asked.Size, BeforeKey = 0, CoarserKey = 0, Before = asked.Stages == 1 ? null : before };
-            return before.Overlay(new BodyStageGenerator(Stages[asked.Stages - 1]).Generate(stage, new GenContext(new GenScratch(1 << 20))));
+            var before = asked.Stages == 1 ? null : Of(asked.Recipe, asked.Size, asked.Stages - 1);
+            return Add(asked.Recipe, asked.Size, asked.Stages - 1, before, new GenScratch(1 << 20));
         })).Value;
+
+    private static BodyMap Add(in BodyRecipe recipe, int size, int stage, BodyMap? before, GenScratch scratch)
+    {
+        var work = new BodyStageRecipe { Work = Stages[stage].For(new BodyInput(recipe.Nearest(nameof(recipe)))), Size = size, BeforeKey = 0, CoarserKey = 0, Before = before };
+        var made = new BodyStageGenerator(Stages[stage]).Generate(work, new GenContext(scratch));
+        return before is null ? made : before.Overlay(made);
+    }
 
     /// <summary>A map's cells, names and plain values in the order that golden hashes were taken in. Not the bytes of the Asset Cache:
     /// those are packed, and may change with the packer.</summary>

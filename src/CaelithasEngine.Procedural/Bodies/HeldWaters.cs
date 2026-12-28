@@ -46,6 +46,10 @@ internal sealed class HeldWaters
     private const int Fineness = BakeRegions.Fineness;
     private const int BlockCells = Fineness * Fineness;
 
+    // The coarse cells one way may cross: its own and the next, those over the edges of its own, and those around the next. So a way
+    // knows at most 224 fine cells.
+    private const int MostBlocks = 2 + 4 + BodyGrid.Slots;
+
     private readonly BodyGrid _coarse;
     private readonly BodyGrid _fine;
     private readonly HeightLimits _limits;
@@ -354,7 +358,7 @@ internal sealed class HeldWaters
             return false;
         }
 
-        Span<int> open = stackalloc int[4 + BodyGrid.Slots];
+        Span<int> open = stackalloc int[MostBlocks];
         var blocks = 0;
         (open[blocks++], open[blocks++]) = (block, next);
         for (var slot = 0; slot < 4; slot++)
@@ -452,37 +456,49 @@ internal sealed class HeldWaters
 
     // The cheapest way over open cells to the first one where the next coarse cell's water stands: climbing costs, and some cells
     // more than others. Of equal ways the one over lower numbers goes first. Other waters are closed unless it may join them.
+    // A very wet body asks for hundreds of thousands of ways, so what is known of the cells lies on the stack. It has room for every
+    // cell of the open coarse ones, MostBlocks at most, and a way enters none twice: so none can be longer than there is room for.
     private List<int>? Way(int start, int next, ReadOnlySpan<int> open, bool mayJoin)
     {
         var least = float.PositiveInfinity;
         Span<int> cells = stackalloc int[BlockCells];
-        foreach (var block in open)
+        Span<Place> places = stackalloc Place[open.Length * BlockCells];
+        for (var k = 0; k < open.Length; k++)
         {
-            CellsOf(block, cells);
-            foreach (var cell in cells)
+            CellsOf(open[k], cells);
+            for (var n = 0; n < cells.Length; n++)
             {
-                least = Math.Min(least, _ground.At(cell));
+                var ground = _ground.At(cells[n]);
+                least = Math.Min(least, ground);
+                places[(k * BlockCells) + n] = new Place { Cell = cells[n], Ground = ground, Cost = double.PositiveInfinity, Before = -1 };
             }
         }
 
-        var goal = GoalIn(next, open);
+        var (goal, block) = (GoalIn(next, open), BlockOf(start));
         var climb = Climb * Math.Max(_limits.Scale, 1e-3);
-        var costs = new Dictionary<int, (double Cost, int Before)> { [start] = (0, -1) };
-        var waiting = new PriorityQueue<int, (double Cost, int Cell)>();
-        waiting.Enqueue(start, (0, start));
-        while (waiting.TryDequeue(out var cell, out var at))
+
+        // Reached, but not yet gone on from. A step always costs something, so the cheapest of them can't get any cheaper. A cell comes in
+        // once, when it is first reached, so there is room for all; only the first count are ever read.
+        Span<int> waiting = stackalloc int[places.Length];
+        var (count, first) = (1, IndexIn(open, start));
+        (waiting[0], places[first].Cost) = (first, 0);
+        while (count > 0)
         {
-            if (at.Cost > costs[cell].Cost)
+            var best = 0;
+            for (var k = 1; k < count; k++)
             {
-                continue;
+                best = places[waiting[k]].IsBefore(places[waiting[best]]) ? k : best;
             }
 
-            if (cell != start && IsEnd(cell, BlockOf(start), next, goal, mayJoin))
+            var at = waiting[best];
+            waiting[best] = waiting[--count];
+            ref var here = ref places[at];
+            if (here.Kind == PlaceKind.End)
             {
                 var way = new List<int>();
-                for (var back = cell; back >= 0; back = costs[back].Before)
+                for (var back = at; back >= 0; back = places[back].Before)
                 {
-                    way.Add(back);
+                    way.Add(places[back].Cell);
                 }
 
                 way.Reverse();
@@ -491,23 +507,45 @@ internal sealed class HeldWaters
 
             for (var slot = 0; slot < BodyGrid.Slots; slot++)
             {
-                var other = _fine.Neighbour(cell, slot);
-                if (other < 0 || !open.Contains(BlockOf(other)) || (slot >= 4 && CrossesARiver(cell, slot)) || (IsOthers(other, BlockOf(start)) && !IsEnd(other, BlockOf(start), next, goal, mayJoin)))
+                var other = _fine.Neighbour(here.Cell, slot);
+                var index = other < 0 ? -1 : IndexIn(open, other);
+                if (index < 0 || index == first)
                 {
                     continue;
                 }
 
-                var ground = 1 + (Math.Max(0, (double)_ground.At(other) - least) / climb);
-                var cost = at.Cost + ((slot < 4 ? 1 : Diagonal) * ground * (1 + (Winding * _seed.At((ulong)other).ToUnitDouble())));
-                if (!costs.TryGetValue(other, out var known) || cost < known.Cost)
+                ref var there = ref places[index];
+                if (there.Kind == PlaceKind.Unknown)
                 {
-                    costs[other] = (cost, cell);
-                    waiting.Enqueue(other, (cost, other));
+                    there.Kind = IsEnd(other, block, next, goal, mayJoin) ? PlaceKind.End : IsOthers(other, block) ? PlaceKind.Closed : PlaceKind.Open;
+                    there.Climbs = 1 + (Math.Max(0, (double)there.Ground - least) / climb);
+                    there.Winds = 1 + (Winding * _seed.At((ulong)other).ToUnitDouble());
                 }
+
+                var cost = here.Cost + ((slot < 4 ? 1 : Diagonal) * there.Climbs * there.Winds);
+                if (there.Kind == PlaceKind.Closed || !(cost < there.Cost) || (slot >= 4 && CrossesARiver(here.Cell, slot)))
+                {
+                    continue;
+                }
+
+                if (double.IsPositiveInfinity(there.Cost))
+                {
+                    waiting[count++] = index;
+                }
+
+                (there.Cost, there.Before) = (cost, at);
             }
         }
 
         return null;
+    }
+
+    // Where a fine cell stands among those of some coarse ones; −1 outside them.
+    private int IndexIn(ReadOnlySpan<int> blocks, int cell)
+    {
+        var (face, x, y) = _fine.Place(cell);
+        var at = blocks.IndexOf(BodyGrid.Number(face, x / Fineness, y / Fineness, _coarse.Size));
+        return at < 0 ? -1 : (at * BlockCells) + (y % Fineness * Fineness) + (x % Fineness);
     }
 
     // Where the next coarse cell has no water of its own on any fine cell, the way ends at its lowest ground; or in the sea around,
@@ -576,6 +614,29 @@ internal sealed class HeldWaters
         }
 
         return BlockOf(cell) == block && At(cell, _ground.At(cell), out _) != Water.None;
+    }
+
+    private enum PlaceKind : byte
+    {
+        Unknown,
+        Open,
+        Closed,
+        End,
+    }
+
+    // A fine cell that a way may go over: what it costs to get there, over which one, and how many times more a step to it costs than
+    // its length.
+    private struct Place
+    {
+        public double Cost;
+        public double Climbs;
+        public double Winds;
+        public int Cell;
+        public int Before;
+        public float Ground;
+        public PlaceKind Kind;
+
+        public readonly bool IsBefore(in Place other) => Cost != other.Cost ? Cost < other.Cost : Cell < other.Cell;
     }
 
     // How far the laying has come: the cells before Left in Order, sources first, are still to do.

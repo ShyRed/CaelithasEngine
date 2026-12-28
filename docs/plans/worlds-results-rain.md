@@ -64,12 +64,29 @@ Box by box the correlation is 0.71, first 0.66. Runoff from land is 350 mm, firs
 - **A small sea waters its body less:** 1% of sea gives a third of what it gave, as dry air no longer rains. `Rainfall` sets more.
 - **Days.** With 8 hours the belts are narrower and there are five; with 100 hours one belt is left, wet round the equator and dry at the poles.
 - **A puddle for a sea** takes long: under the first rules a season with less than 0.1% of sea could need all 40 corrections, up to some 7 s on one thread at 256². On 64² cells 0.1% now needs up to 22 and is as exact as any map. Only a Recipe that asks for it meets that, as a derived sea covers at least 2%.
-- **`Rainfall` on a very cold body** with thin air falls on few slopes: with 2 m asked at −109 °C the wettest cell had 91 m (first rules). It is what was asked for, and the report names it only without a sea or beyond the light.
+- **`Rainfall` on a very cold body** falls on few slopes: with 2 m asked at −109 °C the wettest cell had 91 m (first rules). It now stops at [a ceiling](#a-ceiling).
 - **Small bodies** have Earth's heights on shorter slopes. The air sees heights as means over 80 km, on any body.
+
+## A ceiling
+
+A long test in the night of 2026-12-26 to 27 baked 11,128 bodies: a third from a Seed and a radius alone, half of these with an orbit, the others with every value of the Recipe drawn from its whole range. The rain was looked at on 10,199 of them, 4,897 with rain. **48 had cells with over 200 m a year,** one 1,760 m, as the whole map was multiplied until its mean was what was asked. Most of them are cold: such air holds little water, and rains it out in few places.
+
+| Wettest cell | From a Seed alone (1,905 with rain) | Drawn (2,992 with rain) |
+| --- | --- | --- |
+| Middle; 99 of 100 below; highest | 7.5; 17; 21.5 m | 9.3; 231; 1,760 m |
+| Over 12 times the mean | 3% | 31% |
+
+**Now no cell gets more than 12 times the mean, or 30 m where that is more** (`RainStage.CeilingAt`). 12 times is what Earth's wettest places have. The 30 m are for dry bodies, whose few wet coasts lie far above 12 times next to nothing, and to leave bodies from a Seed alone as they are. It is a guard against runaway cells, not a claim about real climates: with 15 m asked a cell may still get 180.
+
+- **None of the 1,905 changed by a bit,** any layer, shape and coarse map. The closest is the rain that erosion works with, on ground not yet worn: 27.7 m.
+- **397 drawn bodies go over it.** The mean stayed on each of them, and the highest is 180 m, for 15 m asked. What is taken off hardly shows elsewhere: with 25 m, which was tried first, the other cells got 1.0006 times their rain in the middle and 2.5 times at most.
+- **`RainFactor` counts for the report.** It named only a `Rainfall` beyond the light. Of 353 bodies with rain and a factor over 1 but no `Rainfall`, 157 get more than their light can lift. `Check` now works out how much a body has by itself on 16 cells a face, and was right on all 353. That takes some 60 ms, 0.9 s at worst, and only with such a factor.
 
 ## Cost
 
 On the main machine, 4 threads: `body-rain` takes 41 ms at 64² and 440 ms at 256²; on one thread 1.4 s. W0a expected 0.2 to 0.35 s. A body like Earth needs 5 to 8 corrections a season, hot or very dry ones more. It uses about 140 MB while it runs. Two layers take 8 bytes a cell. **The laptop decides** and has not measured it yet ([what it owes](worlds-order.md#the-laptop)).
+
+**Slow bodies:** of the 11,128 bodies of [the long test](#a-ceiling), on 45 the rain took over 7 s of one thread beside 13 busy ones, 19 s at worst and 11 s alone; none of the 45 is from a Seed alone. 22 of them ask for 27 °C or more, or for less than 15% of sea. One was looked at closer, all sea with a tilt of 90° and 2.8 times the contrast: on 16² cells it runs into the limit of 40 corrections in each of its eight seasons. Whether the others do too isn't known.
 
 The revised rules take 9% longer at 64² (101 instead of 93 ms on one thread, Seed 47), as the table of cool seas has one size for all maps, and as long as before at 256², within what repeated runs differ by.
 

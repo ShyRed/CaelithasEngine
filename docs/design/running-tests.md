@@ -9,7 +9,7 @@ What a session runs on its own machine, and what keeps the suite fast. Split out
 The maintainer's rule of 2026-12-23, for people and agents:
 
 - **Run what the change can affect,** in Release: the changed package's test project, or only the classes that cover the changed code (`--filter-class "*.ImpostorTests"`), and the projects of the packages that use what changed. After a wide change, such as one in `Core`'s public behaviour, pick the classes closest to it and leave the breadth to CI.
-- **Rendering or sample changes add the `LocalGpu` smoke run** ([command](ci-pipeline.md#local-real-gpu-runs)).
+- **Rendering or sample changes add the `LocalGpu` smoke run** ([command](gpu-tests.md#local-real-gpu-runs)).
 - **CI covers the rest.** Before every merge the PR tier runs every small test, and the `Gpu` tests on lavapipe when the change can reach them. `Slow` tests and Windows wait for the nightly, so run the `Slow` tests your change can affect ([which tier](testing-and-ci.md#which-tier-a-test-runs-in)). No session runs the whole suite locally, not even once at the end.
 - **The PR says both:** the summary line of each local run, and what was left to CI.
 
@@ -34,6 +34,7 @@ A failure is fixed or reverted the next morning, as for a red nightly ([ci-pipel
 - **Bake a small Impostor** unless the test looks at its texels: `FixtureContent.WithSmallImpostor`. On lavapipe the default atlas, 144 views of a tree's Level 0 at 2048 texels, took 21 to 35 s of each test that waited for it (#369). A change of MSAA in a test costs too: 10 s of new pipelines each way.
 - **Share other expensive fixtures** (a generated Surface) through xUnit collection or assembly fixtures; Body Maps through `SharedBodies` in `Procedural.Tests`. Results that are pure can be cached on disk under `artifacts/test-cache/`, keyed like the Asset Cache.
 - **Parallel by default.** Tests that measure allocations or use process-wide state go in one serial collection, in a small class of their own (`ScatterAllocationTests` beside `ScatterTests`). A class put there whole for one such test makes all its tests wait: it cost `Procedural.Tests` half of its run on one core.
+- **A pool in a test runs at normal priority:** `new GenerationPool(new GenerationPoolOptions { Threads = 4, TeamThreads = 4, Priority = ThreadPriority.Normal })`. A bare `new GenerationPool()` is a game's, below normal priority, and gives a Bake one thread. A nightly runs several test projects at once on four cores, and Windows then gives such threads next to nothing: a shape that takes 2 s wasn't there after 120 s. Linux ignores the priority, but there a whole Bake on one thread took over 120 s too.
 - **`Gpu` tests run one process at a time** on a machine (#206). A whole-solution `dotnet test` starts test projects at once, and GPU tests sharing a GPU failed validation and goldens that pass alone. Before its first `Gpu`-trait test, a test process takes a per-user, machine-wide named mutex and holds it until it exits (`GpuTestLockAttribute` in `tests/Common`). Tests outside the serial collection never wait, and the lock also holds between worktrees, which `--max-parallel-test-modules 1` cannot: that flag orders one run's modules only, and serialises the headless ones too. So a `Gpu` test goes in the serial collection and starts its GPU device and window inside the test method: xUnit runs constructors and fixtures before the lock is taken. The type's remarks give its limits: hang dumps, `TMPDIR` on Linux, other accounts.
 - **Watch the clock:** every CI test job prints its ten slowest tests. Any test that drifts over its size limit gets fixed or moved within a week.
 
@@ -47,7 +48,7 @@ Each CI test job has a budget for the wall time of its tests, checked by [test-b
 | `build-test`, Linux | 2.5 min | 1.5 min |
 | `build-test`, Windows | 5 min | 1.6 min |
 | `lfs-assets` | 1 min | a few seconds |
-| Nightly `full-tests` | 15 min | 8.6 min, on Windows |
+| Nightly `full-tests`, each [part](ci-pipeline.md#ci-and-cd) | 15 min | 8.7 min (`procedural`, on Windows) |
 
 Seven minutes is what fits: with about 2.5 min of setup before the tests, a shard at its budget still ends within the PR tier's 10 min. GitHub's CPUs differ by up to 1.8 times, and one model by about 1.35 times between runs. So the headroom, 1.5 times, is counted from the slowest run seen, not from an ordinary one: a slow runner alone warns at most.
 

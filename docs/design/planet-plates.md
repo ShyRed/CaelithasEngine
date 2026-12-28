@@ -42,7 +42,7 @@ Everything is a formula of a direction and the Seed: no step in time and no stat
 ## Limits
 
 - **Belts are too steep on small bodies:** they get narrower with the radius but not lower. A game can lower them with [`Relief`](body-recipes.md#parameters).
-- **One break-up only.** No worn-down old ranges inside continents, no hotspot chains: W3b's Stamps bring both, for bodies that ask for them ([body-landforms.md](body-landforms.md)).
+- **One break-up only.** Worn-down old ranges inside continents and hotspot chains are [Landforms](body-landforms.md#old-ranges), for bodies that ask for them.
 - **Belts are smooth** here; erosion gives them ridges ([planet-drainage.md](planet-drainage.md#erosion)). The inside of a continent stays gentle. A short, fast collision looks like a slab.
 - **Coasts cut by a plate's border** can run straight for some hundred km.
 - **Some Seeds miss** one of two targets that depend on where continents happen to drift: the largest land mass and the spread of the coasts' raggedness ([how many](../plans/worlds-results-plates.md)). They are worlds a game can have, so nothing redraws them.

@@ -45,7 +45,7 @@ Traits decide it ([ci-pipeline.md](ci-pipeline.md#ci-tiers)). A test carries `[T
 | `Lfs` | PR tier, `lfs-assets` | Tests that read Git LFS content |
 | `Gpu` | PR tier, `gpu` (sharded, when the path filter fires), and nightly | **Fixture tests** on lavapipe: a fixed scene built for the test, single-digit Frames (an allocation check's runs aside), a small window (64 × 48 to 320 × 320), under validation with synchronization validation; and the sample's short menu Scripted Runs |
 | `Slow` | Nightly | A headless test over 1 s |
-| `Gpu` + `LocalGpu` | A real GPU only, never CI | **Whole-game Scripted Runs** that stream a scene over many Frames, such as the morning and the forest walks (`DawnRunTests`); no goldens, screenshots for a person. A rendering or sample PR reports one ([smoke run](ci-pipeline.md#local-real-gpu-runs)) |
+| `Gpu` + `LocalGpu` | A real GPU only, never CI | **Whole-game Scripted Runs** that stream a scene over many Frames, such as the morning and the forest walks (`DawnRunTests`); no goldens, screenshots for a person. A rendering or sample PR reports one ([smoke run](gpu-tests.md#local-real-gpu-runs)) |
 | `Fuzz` | Weekly | Fuzz-derived tests and AFL++ |
 | `Quarantine` | Nightly report, never fails | A flaky test, with an issue, for a day at most |
 
@@ -62,7 +62,7 @@ Decided in M1 slice 12 ([research](../research/screenshots.md)):
 - **Renderer goldens draw fixture content:** meshes and maps frozen once from a Generator under `tests/<Project>/Fixtures/`, with their Provenance, and flat materials, so a Generator's Look Revision bump moves none of them. Exceptions: `materials-parallax` and `terrain-corner*` still draw the Material Texture Generator's 256-texel maps, about 1.5 MB to freeze ([#162](https://github.com/ShyRed/CaelithasEngine/issues/162)), and `terrain-far-field` its 64-texel ones, faint past 128 m; the sun's glare draws the PSF the renderer bakes from the Glare Generator, which belongs to the renderer, not to the art.
 - **Scene goldens of sample content**, single-Frame fixed scenes of Generator art (none yet: the camera stops have none, the maintainer, 2026-12-19, as lavapipe draws too slowly), compare by FLIP within the Drift Bound or a bound the test records (`Goldens.AssertLooksLike`), and move with the art's Look Revision.
 - **Rule:** decoded pixels, never PNG bytes. Fail when any channel is more than 16/255 off, or more than 0.1% of pixels are more than 2/255 off (×257 for 16-bit). Mesa's own trace CI is exact per device; we allow a little for llvmpipe's per-CPU code paths until nightlies show it is bit-exact, then tighten.
-- **On failure** the screenshot goes to `artifacts/screenshots/<renderer>/`, and to its golden's path under `artifacts/goldens/`, which CI uploads as the `goldens` artefact. A golden changes in a reviewed commit, checked by eye; a Mesa bump updates every golden in one commit. How to capture and verify one: [ci-pipeline.md](ci-pipeline.md#capturing-goldens).
+- **On failure** the screenshot goes to `artifacts/screenshots/<renderer>/`, and to its golden's path under `artifacts/goldens/`, which CI uploads as the `goldens` artefact. A golden changes in a reviewed commit, checked by eye; a Mesa bump updates every golden in one commit. How to capture and verify one: [gpu-tests.md](gpu-tests.md#capturing-goldens).
 - A test that screenshots also checks what it can compute: a known clear colour against `OutputColor`.
 
 ## What we never test

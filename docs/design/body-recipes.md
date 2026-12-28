@@ -43,9 +43,10 @@ Ranges are proposals [A]; each slice settles its own. Everything not set is deri
 | Mean temperature | −120 to 120 °C (built), of the ground, its heights counted | Cold or hot on average | W4a |
 | Contrast between places; swing of the seasons | 0 to 3 times the derived (built) | 0: the same everywhere, or all year | W4a |
 | Air pressure | 0 to 10 bar (built); from mass, light and Seed unless set, 1 without an orbit | Airless | W4a |
-| Rainfall | Mean rain over sea and land in metres a year, 0 to 5 (`Rainfall`), and 0 to 3 times it or the derived (`RainFactor`) (built) | 0: no rain, rivers or lakes. Rain on a body without a sea needs the first form; without air there is none | W4b |
+| Rainfall | Mean rain over sea and land in metres a year, 0 to 5 (`Rainfall`), and 0 to 3 times it or the derived (`RainFactor`) (built) | 0: no rain and no rivers. Hollows still count as lakes until dry basins come (W5g). Rain on a body without a sea needs the first form; without air there is none | W4b |
 | Smallest river | 1 m to 100 km wide (`SmallestRiver`), 10 m unless set (built for large rivers) | Wider than any: no river, only valleys | W5d |
-| Landforms, by kind: how much, and single ones by hand | None unless asked ([rules](body-landforms.md)) | No volcano, no crater | W3b, W3c |
+| Volcano chains; old ranges; heights of volcanoes; single ones by hand | 0 to 10 times Earth's each, 0 unless asked; 0 to 3 times; up to 64 pins (built, [rules](body-landforms.md)) | No volcano; no worn range | W3b |
+| Other Landforms, by kind | None unless asked | No crater | W3b, W3c |
 | Surface Class table | C# rows | One row: one kind of ground everywhere | W7a |
 
 Surface gravity (M4), Storminess (M4, WL) and Resurfacing Age (with craters) join when something reads them.
@@ -53,6 +54,8 @@ Surface gravity (M4), Storminess (M4, WL) and Resurfacing Age (with craters) joi
 A pinned mean is solved for, not hoped for: the Climate gives the air the greenhouse it takes, and the finished ground has the mean asked. Sea level is set by counting cells until the share is right. Erosion moves no cell over it, so it holds on the finished coarse map; on the ground it holds within one percentage point [A], since fine ground moves the coast a little. At 0% and 100% there is no tolerance: the level lies outside the `Bounds` of every tier, so no fine hill becomes an island.
 
 **Relief** multiplies the Bake's heights, and the finer ground follows, as its noise takes its strength from the slopes. On a small body it is capped, as heights stay below half the radius. It isn't derived from gravity: the Moon's heights are about as large as Earth's, so real numbers would have to come first.
+
+**Known limit: land that is all river.** On level land (relief 0) nothing brings the water together, and in some 15 m of rain a year there is enough of it everywhere. Nearly every coarse cell then counts as a large river. Laying them out takes about 5 s once a body, and such a body takes some 170 MB instead of 45. So the 256 MiB of a client hold one of them and about two ordinary bodies, the 1.5 GiB of a server eight or nine; beyond that others rest sooner, and what is in use stays.
 
 **Frozen** means that the warmest month is below the liquid's freezing point everywhere. A low mean alone doesn't promise that, so the starting point `Frozen` sets contrast and swing as well, and the report's `Warmest` tells whether a game's own values leave a warm belt, on ground of the mean height: deep valleys, and the sea of a body that is nearly all land, are warmer.
 

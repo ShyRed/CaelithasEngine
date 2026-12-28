@@ -142,7 +142,7 @@ internal sealed class BodyChangeScreen : IScreen
             Load(open);
         }
 
-        ui.Tooltip("Lets go of every value: light and Seed decide.");
+        ui.Tooltip("Light and Seed decide all. Adds volcanoes and old mountains.");
         if (ui.Button("Undo all changes"))
         {
             StartFrom(_opened, _openedStart);

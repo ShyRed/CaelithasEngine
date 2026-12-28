@@ -248,16 +248,22 @@ public sealed class RainTests
     [Fact]
     public void Rainfall_AskedFor_IsMet_AndReported()
     {
-        BodyRecipe[] worlds = [BodyRecipe.Temperate, BodyRecipe.Desert, BodyRecipe.Frozen, new() { OceanShare = 0.04 }, new() { OceanShare = 0, Orbit = new BodyOrbit { Light = 0 } }, new() { Mass = 1e300 }];
+        // The last is cold with high mountains: without a ceiling 5 m of rain bring some of its cells more than 60.
+        BodyRecipe[] worlds =
+        [
+            BodyRecipe.Temperate, BodyRecipe.Desert, BodyRecipe.Frozen, new() { OceanShare = 0.04 }, new() { OceanShare = 0, Orbit = new BodyOrbit { Light = 0 } }, new() { Mass = 1e300 },
+            new() { Orbit = new BodyOrbit { Light = 50, Day = 9_129 }, Pressure = 8.1, TemperatureContrast = 2, SeasonSwing = 2.7, Radius = 433_981, Tectonics = new() { Strength = 3 } },
+        ];
         foreach (var world in worlds)
         {
             var recipe = world with { Seed = 47 };
             var before = SharedBodies.Ground(recipe with { Rainfall = 0 }, 16);
-            var (free, last) = (Means(recipe), (Rain: 0.0, Runoff: 0.0));
+            var (free, last) = (Means(recipe), (Rain: 0.0, Runoff: 0.0, Wettest: 0f));
             foreach (var asked in (double[])[0.1, 5])
             {
                 var means = Means(recipe with { Rainfall = asked });
                 Assert.Equal(asked, means.Rain, 0.001);
+                Assert.True(means.Wettest <= RainStage.CeilingAt(asked) * 1.000_01, $"{recipe}: {asked} m of rain bring one cell {means.Wettest} m.");
                 Assert.True(means.Runoff >= last.Runoff, $"{recipe}: {asked} m of rain leave {means.Runoff} m, less leave {last.Runoff} m.");
                 last = means;
             }
@@ -266,7 +272,7 @@ public sealed class RainTests
             Assert.Equal(0, Means(recipe with { RainFactor = 0 }).Rain);
             Assert.True(recipe.OceanShare == 0 == (free.Rain == 0), $"{recipe}: {free}");
 
-            (double Rain, double Runoff) Means(in BodyRecipe changed)
+            (double Rain, double Runoff, float Wettest) Means(in BodyRecipe changed)
             {
                 var map = Run(new RainStage(), before, changed);
                 var (rain, runoff) = (map.Layer<float>(RainStage.Rain), map.Layer<float>(RainStage.Runoff));
@@ -279,7 +285,7 @@ public sealed class RainTests
                     all += map.Grid.Area(cell);
                 }
 
-                return (fallen / all, left / all);
+                return (fallen / all, left / all, rain.Values.ToArray().Max());
             }
         }
 
@@ -290,6 +296,11 @@ public sealed class RainTests
         Assert.Equal(new BodyCheck(BodyConstraint.Rain, CheckOutcome.BrokenByPin, BodyPin.Rainfall), (BodyRecipe.Desert with { Rainfall = 0.5 }).Check().Checks[3]);
         Assert.Equal(new BodyCheck(BodyConstraint.Rain, CheckOutcome.BrokenByPin, BodyPin.Rainfall), (BodyRecipe.Temperate with { Rainfall = 5 }).Check().Checks[3]);
         Assert.Equal(CheckOutcome.Held, (BodyRecipe.Temperate with { Rainfall = 1.5 }).Check().Checks[3].Outcome);
+
+        // By itself it has 1.1 m, and its light could lift 3.1.
+        Assert.Equal(CheckOutcome.Held, (BodyRecipe.Temperate with { RainFactor = 2.5 }).Check().Checks[3].Outcome);
+        Assert.Equal(CheckOutcome.Held, (BodyRecipe.Ocean with { RainFactor = 3, Orbit = new BodyOrbit { Light = 0 } }).Check().Checks[3].Outcome);
+        Assert.Equal(new BodyCheck(BodyConstraint.Rain, CheckOutcome.BrokenByPin, BodyPin.RainFactor), (BodyRecipe.Ocean with { RainFactor = 3 }).Check().Checks[3]);
 
         // A warm lake loses a metre or two a year, more in low country, and ice none.
         var body = BodyBakes.BakeNow(BodyRecipe.Temperate, 16, new GenScratch(1 << 20));

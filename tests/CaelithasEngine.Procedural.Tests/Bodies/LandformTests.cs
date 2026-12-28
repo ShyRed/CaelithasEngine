@@ -1,0 +1,211 @@
+using Brutal.Numerics;
+using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Core.Maths;
+using CaelithasEngine.Procedural.Bodies;
+using CaelithasEngine.Procedural.Climate;
+using CaelithasEngine.Universe.Systems;
+
+namespace CaelithasEngine.Procedural.Tests.Bodies;
+
+/// <summary>Landforms a developer asks for: nothing of them in a body without, more of a kind only adds, and a pinned one stands where
+/// and as high as asked, whatever else changes.</summary>
+public sealed class LandformTests
+{
+    // At the size where volcanoes show. Only the ground: rivers and rain take most of a bake.
+    private const int Size = 256;
+
+    // Every cache entry and every region of a body made before there were Landforms hangs on this.
+    [Fact]
+    public void Recipe_WithoutLandforms_KeepsTheKeyItHadBeforeThereWereAny()
+    {
+        Assert.Equal("f6e4d1fad6b327375e2c82b4a020aea5", KeyOf(new BodyRecipe { Seed = 1 }));
+        Assert.Equal("f6e4d1fad6b327375e2c82b4a020aea5", KeyOf(new BodyRecipe { Seed = 1, Landforms = new Landforms { VolcanoChains = 0, Pins = [] } }));
+        Assert.NotEqual("f6e4d1fad6b327375e2c82b4a020aea5", KeyOf(new BodyRecipe { Seed = 1, Landforms = Landforms.Natural }));
+
+        static string KeyOf(BodyRecipe recipe)
+        {
+            var writer = new RecipeWriter(stackalloc byte[512]);
+            try
+            {
+                recipe.Write(ref writer);
+                return writer.Hash().ToString("x32", null);
+            }
+            finally
+            {
+                writer.Dispose();
+            }
+        }
+    }
+
+    // A player who sees "as many as it would have" is told how many, and asking for that many makes the same ground.
+    [Fact]
+    public void Report_WhereTheAmountIsLeftToTheBody_SaysTheOneItIsMadeWith()
+    {
+        var open = new BodyRecipe { Seed = 5, Landforms = Landforms.Natural };
+        var told = open.Check().Landforms;
+        Assert.InRange(told.VolcanoChains!.Value, 0.3, 2);
+        Assert.InRange(told.OldRanges!.Value, 0.3, 2);
+        Assert.Equal(SharedBodies.Plain(SharedBodies.Ground(open with { Landforms = told }, 64)), SharedBodies.Plain(SharedBodies.Ground(open, 64)));
+        Assert.Equal(0, (open with { Tectonics = new Tectonics { Style = TectonicStyle.None } }).Check().Landforms.OldRanges);
+        Assert.Equal(0, (open with { Radius = 1_000_000 }).Check().Landforms.VolcanoChains);
+    }
+
+    // The ground of one body with each kind, the same bits on every machine: Version and hash change together.
+    [Theory]
+    [InlineData(LandformKind.VolcanoChain, 64, "82e94edb0bc885b5c229f857bdfb40e1")]
+    [InlineData(LandformKind.VolcanoChain, 256, "ce011bcecb21cd36d2230550e1b2da6f", Traits = ["Category", "Slow"])]
+    [InlineData(LandformKind.OldRange, 64, "51bf6453e9a5bf38f6a1cebd5f1917b8")]
+    [InlineData(LandformKind.OldRange, 256, "b85fdd8890a2efb40c663e8f84b51f2d", Traits = ["Category", "Slow"])]
+    public void Ground_WithLandforms_IsPinnedByAGoldenHash(LandformKind kind, int size, string expected)
+    {
+        var recipe = kind == LandformKind.OldRange ? new BodyRecipe
+        {
+            Seed = 1,
+            Landforms = new Landforms { OldRanges = 1, Pins = [new LandformPin("worn", LandformKind.OldRange, 30, 60) { HeadingDegrees = 20 }] },
+        } : new BodyRecipe
+        {
+            Seed = 1,
+            Landforms = new Landforms { VolcanoChains = 2, Pins = [new LandformPin("one", LandformKind.Volcano, 30, 60) { Height = 5_000 }, new LandformPin("row", LandformKind.VolcanoChain, -10, -150) { HeadingDegrees = 45, Length = 2e6 }] },
+        };
+        using var hash = new GoldenHash();
+        hash.Add<byte>(SharedBodies.Plain(SharedBodies.Ground(recipe, size)));
+        Assert.Equal(expected, hash.ToString());
+    }
+
+    // On another Seed, with chains around it and with the pins in another order: each keeps its place and height, on land and in the sea,
+    // and what else is asked holds. Ground from noise alone is quick to make.
+    [Theory]
+    [InlineData(TectonicStyle.None)]
+    [InlineData(TectonicStyle.Plates, Traits = ["Category", "Slow"])]
+    public void Pins_OnAnotherSeedAndAmongOthers_StandWhereAndAsHighAsAsked(TectonicStyle style)
+    {
+        LandformPin[] pins =
+        [
+            new("one", LandformKind.Volcano, 12, -40) { Height = 5_000, Width = 240_000 },
+            new("two", LandformKind.Volcano, -35, 100) { Height = 3_000 },
+
+            // So near that both summits share cells.
+            new("beside two", LandformKind.Volcano, -35, 100.7) { Height = 2_500 },
+            new("three", LandformKind.Volcano, 60, 10) { Height = 4_000, Width = 500_000 },
+        ];
+        foreach (var seed in (ulong[])[3, 4])
+        {
+            var plain = new BodyRecipe { Seed = seed, OceanShare = 0.6, Tectonics = new Tectonics { Style = style } };
+            var before = SharedBodies.Through<HeightStage>(plain, Size);
+            var ground = new BodyField(before, "height");
+            var recipe = plain with { Landforms = new Landforms { VolcanoChains = 1, Pins = [.. pins] } };
+            var map = SharedBodies.Through<HeightStage>(recipe, Size);
+            var field = new BodyField(map, "height");
+
+            // No ground sinks but by what the sea rises, all of it alike.
+            var rose = 0f;
+            for (var cell = 0; cell < map.Grid.Count; cell++)
+            {
+                rose = Math.Max(rose, before.Layer<float>("height")[cell] - map.Layer<float>("height")[cell]);
+            }
+
+            foreach (var pin in pins)
+            {
+                var place = PlaceOf(pin);
+                var asked = Math.Max(0, ground.Sample(place) - rose) + pin.Height!.Value;
+                Assert.True(Math.Abs(field.Sample(place) - asked) < 0.02 * asked, $"Seed {seed}: '{pin.Name}' stands at {field.Sample(place):F0} m, asked for {asked:F0}.");
+                Assert.Equal(255, map.Layer<byte>("young")[map.Grid.CellAt(place)], 30.0);
+            }
+
+            var (heights, sea, all) = (map.Layer<float>("height"), 0L, 0L);
+            for (var cell = 0; cell < map.Grid.Count; cell++)
+            {
+                (sea, all) = (heights[cell] < 0 ? sea + map.Grid.Area(cell) : sea, all + map.Grid.Area(cell));
+            }
+
+            Assert.Equal(0.6, (double)sea / all, 0.001);
+            Array.Reverse(pins);
+            var other = SharedBodies.Through<HeightStage>(recipe with { Landforms = recipe.Landforms with { Pins = [.. pins] } }, Size);
+            Assert.True(SharedBodies.Plain(map).AsSpan().SequenceEqual(SharedBodies.Plain(other)), $"Seed {seed}: another order of the pins gives other bits.");
+        }
+
+        Assert.Equal(CheckOutcome.Held, Outcome(0.6));
+        Assert.Equal(CheckOutcome.Unmet, Outcome(1));
+
+        CheckOutcome Outcome(double sea) =>
+            new BodyRecipe { OceanShare = sea, Landforms = new Landforms { Pins = [.. pins] } }.Check().Checks[(int)BodyConstraint.Landforms].Outcome;
+    }
+
+    // Twice as many chains: no ground sinks but for the few metres the sea rises, and beside a summit, which keeps its height where another
+    // chain now lifts the floor under it. And more islands stand in deep sea.
+    [Fact]
+    [Trait("Category", "Slow")]
+    public void Chains_MoreOfThem_OnlyAdd()
+    {
+        var plain = new BodyRecipe { Seed = 5 };
+        var maps = Array.ConvertAll([0.0, 1, 2], amount => SharedBodies.Through<HeightStage>(plain with { Landforms = new Landforms { VolcanoChains = amount } }, Size).Layer<float>("height"));
+        var islands = new int[maps.Length];
+        for (var k = 1; k < maps.Length; k++)
+        {
+            for (var cell = 0; cell < maps[0].Count; cell++)
+            {
+                Assert.True(maps[k][cell] > maps[k - 1][cell] - 100, $"Cell {cell} sank from {maps[k - 1][cell]} to {maps[k][cell]} m.");
+                islands[k] += maps[0][cell] < -3_000 && maps[k][cell] > 0 ? 1 : 0;
+            }
+        }
+
+        Assert.True(islands[1] > 20 && islands[2] > islands[1], $"{islands[1]} and {islands[2]} cells of deep sea are islands now.");
+    }
+
+    // Old ranges lie on land without young mountains and are as high after erosion as real ones, whose crests stand 390 to 890 m over the
+    // land around (docs/research/volcanoes-and-old-ranges.md). Twice as many leave the first ones as they are.
+    [Fact]
+    [Trait("Category", "Slow")]
+    public void OldRanges_StandOnQuietLand_AsHighAsRealOnes()
+    {
+        var plain = new BodyRecipe { Seed = 5 };
+        var bodies = Array.ConvertAll([0.0, 1, 2], amount => plain with { Landforms = new Landforms { OldRanges = amount } });
+        var before = Array.ConvertAll(bodies, body => SharedBodies.Through<HeightStage>(body, Size));
+        var (height, uplift) = (before[0].Layer<float>("height"), before[0].Layer<float>("uplift"));
+        var (after, bare) = (SharedBodies.Ground(bodies[1], Size).Layer<float>("height"), SharedBodies.Ground(plain, Size).Layer<float>("height"));
+        var crests = new List<float>();
+        for (var cell = 0; cell < height.Count; cell++)
+        {
+            var (raised, twice) = (before[1].Layer<float>("uplift")[cell] - uplift[cell], before[2].Layer<float>("uplift")[cell] - uplift[cell]);
+            Assert.True(raised >= 0 && twice >= raised, $"Cell {cell} was raised by {raised} m, and by {twice} with twice as many.");
+            if (raised > 900)
+            {
+                Assert.True(height[cell] > -300 && uplift[cell] < 1_500, $"A crest at cell {cell}, on ground at {height[cell]} m with a belt of {uplift[cell]} m.");
+                crests.Add(after[cell] - bare[cell]);
+            }
+        }
+
+        crests.Sort();
+        Assert.True(crests.Count > 100, $"{crests.Count} cells of crest.");
+        Assert.InRange(crests[crests.Count / 2], 390, 1_100);
+    }
+
+    // Rivers have only begun on a young volcano, so on rainy land it still stands after erosion, where an old one is worn down.
+    [Fact]
+    [Trait("Category", "Slow")]
+    public void Erosion_OnRainyLand_SparesAYoungVolcano_AndWearsAnOldOne()
+    {
+        var plain = new BodyRecipe { Seed = 47, OceanShare = 0.7, MeanTemperature = 288 };
+        var before = SharedBodies.Through<HeightStage>(plain, Size);
+        var ground = new BodyField(before, "height");
+        LandformPin pin = new("it", LandformKind.Volcano, -52, 80) { Height = 4_000, Width = 220_000 };
+        Assert.InRange(ground.Sample(PlaceOf(pin)), 50, 2_000);
+        var (young, old) = (Summit(0), Summit(40));
+
+        Assert.InRange(young, 3_200, 5_000);
+        Assert.True(old < 0.5 * young, $"After 40 million years {old:F0} m are left, of a young one {young:F0} m.");
+
+        double Summit(double age)
+        {
+            var worn = new BodyField(SharedBodies.Ground(plain with { Landforms = new Landforms { Pins = [pin with { Age = age }] } }, Size), "height");
+            return worn.Sample(PlaceOf(pin)) - ground.Sample(PlaceOf(pin));
+        }
+    }
+
+    private static double3 PlaceOf(in LandformPin pin)
+    {
+        var (latitude, longitude) = (pin.LatitudeDegrees * Math.PI / 180, pin.LongitudeDegrees * Math.PI / 180);
+        var across = DetMath.Cos(latitude);
+        return new double3(across * DetMath.Cos(longitude), across * DetMath.Sin(longitude), DetMath.Sin(latitude));
+    }
+}

@@ -39,7 +39,9 @@ public enum BodyConstraint : byte
     ClimateModel,
 
     /// <summary>The <see cref="BodyRecipe.Rainfall"/> asked for can fall: there is air for it, some sea, and light enough to
-    /// lift so much water. A small sea is enough, though its body has little rain by itself.</summary>
+    /// lift so much water. A small sea is enough, though its body has little rain by itself. Without one, a
+    /// <see cref="BodyRecipe.RainFactor"/> over 1 asks for no more than the light can lift; times no rain it is none, and that
+    /// holds.</summary>
     Rain,
 
     /// <summary>Every value lies in the range its docs give. If not, the body is made with the nearest
@@ -49,6 +51,10 @@ public enum BodyConstraint : byte
     /// <summary>The <see cref="BodyRecipe.OceanShare"/> asked for has heights that part land and sea: on a smooth ball
     /// (<see cref="BodyRecipe.Relief"/> 0) there is only all or nothing.</summary>
     Shore,
+
+    /// <summary>Every pinned volcano and range can have the <see cref="LandformPin.Height"/> asked for: on a body without land none stands
+    /// above the sea, and on a smooth ball there is none.</summary>
+    Landforms,
 }
 
 /// <summary>The values of a <see cref="BodyRecipe"/> a check can name.</summary>
@@ -68,6 +74,9 @@ public enum BodyPin : byte
 
     /// <summary><see cref="BodyRecipe.Rainfall"/>.</summary>
     Rainfall,
+
+    /// <summary><see cref="BodyRecipe.RainFactor"/>, where no <see cref="BodyRecipe.Rainfall"/> is set.</summary>
+    RainFactor,
 }
 
 /// <summary>One check's result. None stops a Bake: a body is what was asked for, as far as it can be.</summary>
@@ -78,16 +87,22 @@ public readonly record struct BodyCheck(BodyConstraint Kind, CheckOutcome Outcom
 
 /// <summary>What a <see cref="BodyRecipe"/> comes to before anything is baked: the values it leaves open, derived, and what is
 /// unusual about it.</summary>
-/// <remarks>Made by <see cref="BodyRecipe.Check"/> in some 10 to 20 ms.</remarks>
+/// <remarks>Made by <see cref="BodyRecipe.Check"/> in some 10 to 20 ms. With a <see cref="BodyRecipe.RainFactor"/> over 1 and no
+/// <see cref="BodyRecipe.Rainfall"/> it takes some 60 ms, and up to a second on a few odd bodies, as it then works out how much rain the
+/// body has by itself: don't ask on the thread that draws.</remarks>
 [Deterministic]
 [GameplayOutput]
 public sealed class BodyReport
 {
+    // Metres a year that are no rain to speak of, as on a body without light.
+    private const double LeastRain = 0.001;
+
     private readonly BodyCheck[] _checks;
 
     internal BodyReport(in BodyRecipe asked, in BodyRecipe recipe)
     {
         Made = recipe;
+        Landforms = LandformParameters.AmountsOf(new BodyInput(recipe));
         var nature = BodyNature.Of(recipe);
         (Mass, Gravity, Pressure, OceanShare) = (nature.Mass, nature.Gravity * 9.806_65, nature.Pressure, nature.OceanShare);
         Span<double> land = stackalloc double[EnergyBalance.Bands];
@@ -116,17 +131,35 @@ public sealed class BodyReport
         var orbit = nature.Orbit;
         var tilt = Math.Min(orbit.Tilt, Math.PI - orbit.Tilt) * 180 / Math.PI;
         var isModelled = orbit.DayOfYear < 0.1 && orbit.Eccentricity <= 0.3 && tilt <= 60;
-        var rain = (recipe.Rainfall ?? 0) * recipe.RainFactor;
         var hasAir = nature.Pressure >= BodyNature.TriplePoint;
+
+        // What a body has by itself nobody asked for. Times a factor it may be more than its light can lift, and only a map tells how
+        // much it has.
+        var isRaised = recipe.Rainfall is null && recipe.RainFactor > 1 && hasAir && OceanShare > 0;
+        var rain = (recipe.Rainfall ?? (isRaised ? RainStage.Expected(new BodyInput(recipe), context) : 0)) * recipe.RainFactor;
         _checks =
         [
             Result(BodyConstraint.MeanTemperature, Math.Abs(MeanTemperature - derived) <= 15, BodyPin.MeanTemperature),
             Result(BodyConstraint.Sea, hasSea, recipe.OceanShare.HasValue ? BodyPin.OceanShare : recipe.MeanTemperature.HasValue ? BodyPin.MeanTemperature : recipe.Pressure.HasValue ? BodyPin.Pressure : BodyPin.None),
             new(BodyConstraint.ClimateModel, isModelled ? CheckOutcome.Held : CheckOutcome.Unmet, BodyPin.None),
-            Result(BodyConstraint.Rain, rain == 0 || (hasAir && OceanShare > 0 && rain <= RainParameters.MostUnder(RainParameters.LightOf(nature))), hasAir ? BodyPin.Rainfall : BodyPin.None),
+            Result(BodyConstraint.Rain, rain == 0 || (hasAir && OceanShare > 0 && rain <= RainParameters.MostUnder(RainParameters.LightOf(nature)) + LeastRain), !hasAir ? BodyPin.None : isRaised ? BodyPin.RainFactor : BodyPin.Rainfall),
             Result(BodyConstraint.InRange, asked with { OceanShare = null } == recipe with { OceanShare = null } && asked.OceanShare is null or (>= 0 and <= 1), BodyPin.None),
             Result(BodyConstraint.Shore, recipe.Relief > 0 || asked.OceanShare is null or <= 0 or >= 1, BodyPin.None),
+            Result(BodyConstraint.Landforms, (OceanShare < 1 && recipe.Relief > 0) || !HasPinnedHeight(recipe.Landforms), BodyPin.None),
         ];
+
+        static bool HasPinnedHeight(in Landforms landforms)
+        {
+            foreach (var pin in landforms.Pins)
+            {
+                if (pin.Height > 0)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
 
         static BodyCheck Result(BodyConstraint kind, bool holds, BodyPin pin) =>
             new(kind, holds ? CheckOutcome.Held : pin == BodyPin.None ? CheckOutcome.Unmet : CheckOutcome.BrokenByPin, holds ? BodyPin.None : pin);
@@ -134,6 +167,9 @@ public sealed class BodyReport
 
     /// <summary>What the body is made from: the Recipe asked about, or the nearest one there is.</summary>
     public BodyRecipe Made { get; }
+
+    /// <summary>The body's volcanoes and old ranges, with a number also where the Recipe leaves the amount to the body.</summary>
+    public Landforms Landforms { get; }
 
     /// <summary>The warmest month anywhere, in kelvin, for ground of the mean height. Valleys are warmer, and so is
     /// the sea of a body that is mostly land, as it lies far below that.</summary>

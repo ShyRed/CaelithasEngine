@@ -42,6 +42,17 @@ public sealed class OtherWorldTests
         Assert.NotEqual((choice with { Seed = choice.Seed + 1 }).Recipe(World.System, World.Recipe.Galaxy.Seed).Seed, recipe.Seed);
     }
 
+    // The six worlds a measurement goes to: from the commit's hash alone, so nobody picks them. Five like Earth, then one that isn't.
+    [Fact]
+    public void A_commit_picks_the_same_six_worlds_every_time()
+    {
+        var worlds = HashedWorlds.Of("45e576f2bb62");
+        Assert.Equal(worlds, HashedWorlds.Of("45e576f2bb62"));
+        Assert.Empty(worlds.Select(world => world.Recipe.Seed).Intersect(HashedWorlds.Of("45e576f2bb63").Select(world => world.Recipe.Seed)));
+        Assert.Equal(["hash:1", "hash:2", "hash:3", "hash:4", "hash:5", "hash:6"], worlds.Select(world => world.Name));
+        Assert.Equal([true, true, true, true, true, false], worlds.Select(world => world.Recipe.Check() is { Mass: >= 0.5 * 5.972e24 and <= 2 * 5.972e24, Pressure: >= 0.02 }));
+    }
+
     // The last few worlds stay, so a second visit makes nothing; two can't share a place, the one the player is on is never
     // given up, and with the morning all are gone. A moon goes round its planet.
     [Fact]
@@ -246,7 +257,7 @@ public sealed class OtherWorldTests
     public void The_player_lands_by_day_on_the_best_ground_there_is(double sea, double relief, double radius, object expected, bool wantsMountains = false)
     {
         var recipe = new BodyRecipe { Seed = 11, OceanShare = sea, Relief = relief, Radius = radius };
-        using var pool = new GenerationPool();
+        using var pool = new GenerationPool(new GenerationPoolOptions { Threads = 4, TeamThreads = 4, Priority = ThreadPriority.Normal });
         using var bakes = new BodyBakes(pool);
         var bake = bakes.Request(recipe);
         Eventually.Until(

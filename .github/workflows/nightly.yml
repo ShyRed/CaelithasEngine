@@ -30,12 +30,25 @@ env:
   RESULTS: --results-directory artifacts/TestResults --report-trx --hangdump --hangdump-timeout 15m --crashdump
 
 jobs:
-  # Full suite on both OSes, including Slow tests. Quarantined tests run separately below.
+  # Full suite on both OSes, including Slow tests, in three parts with a runner each: "bodies" is the class whose tests bake many
+  # whole bodies one after another, "procedural" the other tests of its project, and "rest" every other test project, so
+  # a new class or project lands in one of them by itself. Quarantined tests run separately below.
   full-tests:
+    name: full-tests (${{ matrix.os }}, ${{ matrix.part }})
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
+        part: [bodies, procedural, rest]
+        include:
+          - part: bodies
+            modules: 'artifacts/bin/CaelithasEngine.Procedural.Tests/release/*.Tests.dll'
+            classes: '--filter-class "*.BodyBakesTests"'
+          - part: procedural
+            modules: 'artifacts/bin/CaelithasEngine.Procedural.Tests/release/*.Tests.dll'
+            classes: '--filter-not-class "*.BodyBakesTests"'
+          - part: rest
+            modules: 'artifacts/bin/*.Tests/release/*.Tests.dll;!**/CaelithasEngine.Procedural.Tests.dll'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
@@ -51,7 +64,7 @@ jobs:
       - run: dotnet build --no-restore -c Release
       - id: tests
         run: >-
-          dotnet test --no-build -c Release ${{ env.RESULTS }}
+          dotnet test --test-modules '${{ matrix.modules }}' ${{ matrix.classes }} ${{ env.RESULTS }}
           --filter-not-trait Category=Gpu --filter-not-trait Category=Fuzz --filter-not-trait Category=Quarantine
           --filter-not-trait Category=Lfs
       - name: Report the ten slowest tests and check the time budget
@@ -61,7 +74,7 @@ jobs:
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: full-tests-${{ matrix.os }}
+          name: full-tests-${{ matrix.os }}-${{ matrix.part }}
           path: artifacts/TestResults/**
           retention-days: 14
 

@@ -13,7 +13,7 @@ internal sealed record BodyWords(string Kind, string Unusual, BodyReport Report)
 
     public string Both { get; } = $"{Kind}\n{Unusual}";
 
-    // Checks take 10 to 20 ms each, so this runs on a worker.
+    // Checks take 10 to 20 ms each, and 60 and more with a rain factor over 1, so this runs on a worker.
     public static BodyWords Of(in BodyRecipe recipe)
     {
         var report = recipe.Check();
@@ -69,6 +69,7 @@ internal sealed record BodyWords(string Kind, string Unusual, BodyReport Report)
         BodyConstraint.ClimateModel => "its days or seasons are too odd for this weather.",
         BodyConstraint.Rain => report.Pressure < TriplePoint ? "there is no rain without air." : "more rain than its sea and light bring.",
         BodyConstraint.Shore => "a smooth ball is all land or all sea.",
+        BodyConstraint.Landforms => "its pinned mountains can't stand as high as asked.",
         _ => "a value is out of range, so the nearest is taken.",
     };
 }

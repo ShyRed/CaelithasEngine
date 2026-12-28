@@ -138,7 +138,7 @@ public sealed class BodyBakesTests : IDisposable
     [Theory]
     [InlineData(16, 32, 3)]
     [InlineData(64, 256, 40, Traits = ["Category", "Slow"])]
-    public void SeedCorpus_AnyBody_HasSoundGroundWithTheSameBitsOnAnyThreads(int shape, int coarse, int bodies)
+    public async Task SeedCorpus_AnyBody_HasSoundGroundWithTheSameBitsOnAnyThreads(int shape, int coarse, int bodies)
     {
         var commit = Seed.From(0).Derive(Environment.GetEnvironmentVariable("GITHUB_SHA") ?? "local");
         Seed[] seeds = [.. ((Seed[])[0, 1, 3, 7, ulong.MaxValue]).Concat(Enumerable.Range(0, bodies).Select(k => commit.At((ulong)k))).Take(bodies)];
@@ -155,13 +155,23 @@ public sealed class BodyBakesTests : IDisposable
             new() { Strength = 3, CoastRaggedness = 0, ShelfWidth = 0 },
             new() { Strength = 0, Plates = 2 },
         ];
-        var alone = new GenScratch(1 << 20);
         BodyOrbit?[] orbits = [null, new BodyOrbit(), new BodyOrbit { Light = 0 }, new BodyOrbit { Light = 5_000, Tilt = 1.5, Eccentricity = 0.7, Year = 1e6 }, new BodyOrbit { Light = 600, Day = 20_000, Year = 1e9 }];
         double?[] means = [null, 153, 393, null, 263];
         double?[] pressures = [null, null, 10, 0, null, 0.3];
         double?[] masses = [null, 1e25, null, 1e21];
         double?[] rains = [null, null, 0.4, null, 5, null, 0];
+        Landforms[] landforms =
+        [
+            new(),
+            new() { VolcanoChains = Landforms.MostAmount, OldRanges = Landforms.MostAmount, VolcanoHeight = 3, Pins = [new LandformPin("high", LandformKind.Volcano, 90, 0) { Height = 1e9, Width = 1e9 }] },
+            new(),
+            Landforms.Natural,
+            new() { Pins = [new LandformPin("row", LandformKind.VolcanoChain, -20, 200) { Length = 3e6, HeadingDegrees = 300 }, new LandformPin("old", LandformKind.Volcano, 45, 45) { Age = 200, Width = 1 }, new LandformPin("range", LandformKind.OldRange, 0, 0) { Height = 1e9, Length = 1e9 }] },
+        ];
         using var four = new Launch(null, BodyBakes.DefaultStages(), 4, shape, coarse);
+
+        // One thread takes several times as long as four, so the next bodies are baked meanwhile; a few at once, as each holds two maps.
+        var checks = new Queue<Task>();
         for (var k = 0; k <= seeds.Length; k++)
         {
             // The last one rose above half its radius once, at 256².
@@ -178,11 +188,22 @@ public sealed class BodyBakesTests : IDisposable
                 TemperatureContrast = k % 7 == 6 ? 3 : 1,
                 SeasonSwing = k % 6 == 5 ? 3 : 1,
                 Tectonics = tectonics[(k + (k / 8)) % tectonics.Length],
+                Landforms = landforms[(k + (k / 5)) % landforms.Length],
             };
             var body = four.Bake(recipe);
+            checks.Enqueue(Task.Run(() => Check(recipe, body), TestContext.Current.CancellationToken));
+            if (checks.Count == 3)
+            {
+                await checks.Dequeue();
+            }
+        }
 
+        await Task.WhenAll(checks);
+
+        void Check(BodyRecipe recipe, BodyBake body)
+        {
             Assert.True(body.State == BodyBakeState.Done, $"{recipe}: {body.State} at {body.Stage}");
-            Assert.True(Bytes(BodyBakes.BakeNow(recipe, coarse, alone)).AsSpan().SequenceEqual(Bytes(body.Coarse)), $"{recipe}: other bits on one thread");
+            Assert.True(Bytes(BodyBakes.BakeNow(recipe, coarse, new GenScratch(1 << 20))).AsSpan().SequenceEqual(Bytes(body.Coarse)), $"{recipe}: other bits on one thread");
             foreach (var layer in (string[])["temperature", "season-cosine", "season-sine"])
             {
                 Assert.True(body.Coarse!.Layer<float>(layer).Values.IndexOfAnyExceptInRange(-2_000f, 3_000f) < 0, $"{recipe}: {layer} out of all bounds");
@@ -239,7 +260,7 @@ public sealed class BodyBakesTests : IDisposable
         var lows = new double[Bodies];
         Parallel.For(0, Bodies, seed =>
         {
-            var map = BodyBakes.BakeNow(new BodyRecipe { Seed = Seed.From((ulong)seed) }, Size, new GenScratch(1 << 20));
+            var map = SharedBodies.GroundOnce(new BodyRecipe { Seed = Seed.From((ulong)seed) }, Size, new GenScratch(1 << 20));
             var grid = map.Grid;
             Assert.Equal(0.7, Share(map, height => height < 0), 0.001);
 
@@ -372,7 +393,7 @@ public sealed class BodyBakesTests : IDisposable
     [InlineData(256, "a266435819b69831b04b776f0bfe84b8", "4418e6b050cb7b6257bbb75889370122", "6b4ad333a8f2c32d22d3b5fea3f9ac05", "a97415c05fbbb240c00789212709610c", Traits = ["Category", "Slow"])]
     public void Request_OnlyASeed_GivesThePinnedMaps(int size, string ground, string water, string climate, string rain)
     {
-        using var pool = new GenerationPool();
+        using var pool = new GenerationPool(new GenerationPoolOptions { Threads = 4, TeamThreads = 4, Priority = ThreadPriority.Normal });
         using var bakes = new BodyBakes(pool);
         var body = bakes.Request(new BodyRecipe { Seed = 1 });
         Eventually.Until(
@@ -408,6 +429,8 @@ public sealed class BodyBakesTests : IDisposable
         { "a style that isn't one", "tectonic styles" },
         { "no mass", "a mass above 0" },
         { "a year of no length", "a year above 0" },
+        { "volcanoes not a number", "VolcanoChains is NaN" },
+        { "a pin of no kind", "'odd' is of no kind" },
     };
 
     [Theory]
@@ -421,6 +444,8 @@ public sealed class BodyBakesTests : IDisposable
             "drift not a number" => new BodyRecipe { Tectonics = new() { Drift = double.NaN } },
             "a style that isn't one" => new BodyRecipe { Tectonics = new() { Style = (TectonicStyle)9 } },
             "no mass" => new BodyRecipe { Mass = 0 },
+            "volcanoes not a number" => new BodyRecipe { Landforms = new() { VolcanoChains = double.NaN } },
+            "a pin of no kind" => new BodyRecipe { Landforms = new() { Pins = [new LandformPin("odd", (LandformKind)9, 0, 0)] } },
             _ => new BodyRecipe { Orbit = new BodyOrbit { Year = 0 } },
         };
         using var launch = new Launch(null, BodyBakes.DefaultStages());
@@ -436,6 +461,7 @@ public sealed class BodyBakesTests : IDisposable
         {
             Radius = BodyRecipe.MaxRadius * 2, Relief = 4, OceanShare = 1.01, Pressure = 11, MeanTemperature = 400, Rainfall = double.PositiveInfinity,
             SmallestRiver = 1e6, Orbit = new BodyOrbit { Tilt = 9 }, Tectonics = new() { Plates = 65, Strength = 3.5 },
+            Landforms = new() { VolcanoChains = 11, OldRanges = 11, VolcanoHeight = 4, Pins = [new LandformPin("wide", LandformKind.Volcano, 91, 0) { Height = 1e9, Width = 1, Age = -1 }] },
         };
         var least = new BodyRecipe { Radius = 1, Relief = -1, OceanShare = -0.2, RainFactor = -1, Tectonics = new() { Plates = 0, Drift = -3 } };
         using var launch = new Launch(null, Plain());
@@ -445,6 +471,11 @@ public sealed class BodyBakesTests : IDisposable
                 {
                     Radius = BodyRecipe.MaxRadius, Relief = 3, OceanShare = 1, Pressure = 10, MeanTemperature = 393, Rainfall = 5,
                     SmallestRiver = 100_000, Orbit = new BodyOrbit { Tilt = Math.PI }, Tectonics = new() { Plates = 64, Strength = 3 },
+                    Landforms = new()
+                    {
+                        VolcanoChains = Landforms.MostAmount, OldRanges = Landforms.MostAmount, VolcanoHeight = 3,
+                        Pins = [new LandformPin("wide", LandformKind.Volcano, 90, 0) { Height = 30_000, Width = 120.0 / 6_371 * BodyRecipe.MaxRadius }],
+                    },
                 }),
                 (least, new BodyRecipe { Radius = BodyRecipe.MinRadius, Relief = 0, OceanShare = 0, RainFactor = 0, Tectonics = new() { Plates = 1, Drift = 0 } }),
                 (new BodyRecipe { OceanShare = 1.01 }, new BodyRecipe { OceanShare = 1 }),

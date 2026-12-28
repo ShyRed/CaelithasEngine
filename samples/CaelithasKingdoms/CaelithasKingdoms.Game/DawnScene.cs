@@ -157,6 +157,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     // The world the player is on; null at home.
     public OtherWorld? Away => _away;
 
+    // How long the worlds asked for took; none at home alone.
+    public IReadOnlyList<WorldWait> Waits => _worlds?.Waits ?? [];
+
     // The planet of the menu that was asked for last; null once a run asked for another world.
     public OtherWorld? LastPlanet => _worlds?.Last is { Planet: not null } last ? last : null;
 
@@ -589,6 +592,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             PressGrass(playing && !IsWalkHeld);
         }
 
+        _worlds?.Watch(_cuts.IsOpen ? _away : null, _cuts.Moving, hasLanded: _descent is null && _eyeHeight < 10, isExact: IsShown && IsGroundExact());
         Forest?.Frame(_walker!.Direction);
         if (_trip is { } trip)
         {
@@ -657,6 +661,10 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             CompensationCurve = DrawnGraphics.Shading == Shading.Anime ? AnimeExposure : AutoExposure.Landscape.CompensationCurve,
         };
     }
+
+    // Whether the ground around the player's feet is exact, and drawn so. Ground that can't be made isn't.
+    private bool IsGroundExact() =>
+        _game.BodyDrawing is { IsSettled: true, Body.Ground: { } ground } && new GroundAhead(_walker!.Direction * ground.Radius).StateIn(ground) == GroundState.Exact;
 
     // Whether the place after a cut can be shown: its ground is streamed in and whole.
     private bool IsShown => Terrain is { Stats: { Requested: 0, Integrated: 0, Drawn: > 0 }, IsChanging: false };
