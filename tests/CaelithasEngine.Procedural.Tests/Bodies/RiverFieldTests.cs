@@ -105,6 +105,9 @@ public sealed class RiverFieldTests
             var half = reach.At(0.5).Width / 2;
             var left = double3.Cross(place, way) * (half / body.Radius);
             var (onLeft, middle, onRight) = (body.River(Unit(place + left)), body.River(place), body.River(Unit(place - left)));
+
+            // The numbers go by the straight pieces that carve the bed, not by the curve. A small body's rivers wind more for their width, and
+            // there one place in 11 lies over a tenth of half a width off its piece, one in 400 over half.
             lost += onLeft.Across > 0 && Math.Abs(middle.Across) < half / 2 && onRight.Across < 0 ? 0 : 1;
         }
 
