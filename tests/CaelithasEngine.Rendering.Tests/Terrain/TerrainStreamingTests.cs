@@ -126,7 +126,7 @@ public sealed class TerrainStreamingTests
             var bounds = Seen(node.Node);
             var reach = detail.Reach(surface, node.Node.Level);
             Assert.True(
-                bounds.DistanceTo(eye.Position) >= reach || node.CoarserEdges != NodeEdges.None || node.Node.Level == finest,
+                bounds.DistanceTo(eye.Position) >= reach || node.Selection.CoarserEdges != NodeEdges.None || node.Node.Level == finest,
                 $"{node.Node} lies within its level's reach of {reach:F1} m once streaming settled at {error:F2} px.");
         }
 
@@ -197,6 +197,32 @@ public sealed class TerrainStreamingTests
             },
             "a Node whose liquid stands above the eye");
         Assert.All(drawn, node => Assert.Equal((false, true), (node.Ground, node.Liquid)));
+    }
+
+    // Ground that leaves out what its grid can't hold is another for the half grid. So after a switch all that is drawn is built again, in place.
+    [Fact]
+    public void Ground_that_fits_its_grid_is_built_again_for_another()
+    {
+        var uploads = new RecordingUploads();
+        using var pool = Pool();
+        using var streamer = new TerrainStreamer(new LevelledSurface(Surface()), new TerrainOptions { PixelError = 16 }, uploads, pool, new FakeTimeProvider());
+        foreach (var step in (int[])[1, 2, 1])
+        {
+            streamer.Step = step;
+            var settled = 0;
+            Eventually.Until(
+                () =>
+                {
+                    streamer.BeginFrame();
+                    var drawn = streamer.Select(Eye(new double3(0.3, 0.8, 0.5), altitude: 800, pitch: -0.3)).ToArray();
+                    streamer.EndFrame();
+                    AssertDrawable(drawn, uploads);
+                    var isDone = drawn.Length > 20 && drawn.All(node => uploads.GridSteps[node.Slot] == step && uploads.GridSteps[node.Coarser?.Slot ?? node.Slot] == step);
+                    settled = isDone && streamer.Stats is { Requested: 0, Integrated: 0 } ? settled + 1 : 0;
+                    return settled == 3;
+                },
+                $"all ground built for every {step}. point");
+        }
     }
 
     // What stands on the contact level's triangles stands on what is drawn, whatever the grid: level n + 1 at every second
@@ -873,7 +899,7 @@ public sealed class TerrainStreamingTests
     private static bool InView(TerrainEye eye, NodeBounds bounds) =>
         eye.InFrustum(bounds.Centre, bounds.Radius) && !eye.BelowHorizon(bounds.Centre, bounds.Radius, Radius - 10_000);
 
-    // Every drawn Node holds its own Surface Chunk, and no drawn Node covers another.
+    // Every drawn Node holds its own Surface Chunk and knows where its parent's lies, which it morphs into, and no drawn Node covers another.
     private static void AssertDrawable(TerrainNode[] drawn, RecordingUploads uploads)
     {
         var nodes = new HashSet<NodeId>();
@@ -881,6 +907,7 @@ public sealed class TerrainStreamingTests
         {
             Assert.Equal(node.Node, uploads.Slots[node.Slot]);
             Assert.True(nodes.Add(node.Node), $"{node.Node} drawn twice.");
+            Assert.True(node.Node.Level == 0 || (node.Coarser is { } above && uploads.Slots[above.Slot] == node.Node.Parent), $"{node.Node} is drawn without its parent.");
         }
 
         foreach (var node in drawn)
@@ -994,18 +1021,23 @@ public sealed class TerrainStreamingTests
 
         public Dictionary<NodeId, NodeBounds> Bounds { get; } = [];
 
+        public Dictionary<int, int> GridSteps { get; } = [];
+
         // By slot, how far its Node's middle lies from the body's centre, and by how much farther than before a step.
         public Dictionary<int, (double Distance, double Higher)> Middles { get; } = [];
 
         public void Write(int slot, SurfaceChunk chunk)
         {
-            Bounds[chunk.Node] = TerrainStreamer.BoundsOf(chunk, DetailView.Spacing(Radius, chunk.Node.Level));
+            Span<NodeBox> quarters = stackalloc NodeBox[NodeBox.Quarters];
+            NodeBox.Of(chunk, quarters);
+            Bounds[chunk.Node] = NodeBox.Of(quarters).Sphere(DetailView.Spacing(Radius, chunk.Node.Level));
             if (Slots.TryGetValue(slot, out var old))
             {
                 Overwritten.Add(old);
             }
 
             Slots[slot] = chunk.Node;
+            GridSteps[slot] = chunk.GridStep;
             var middle = SurfaceChunk.IndexOf(SurfaceChunk.Quads / 2, SurfaceChunk.Quads / 2);
             Middles[slot] = (chunk.Points[middle].Length(), chunk.IsStep ? chunk.Higher[middle] : 0);
         }

@@ -5,7 +5,8 @@ The terrain Surface and how it is selected, streamed and drawn. What a generated
 | Doc | Covers |
 | --- | --- |
 | [terrain.md](terrain.md) | Gradient noise and fBm, the terrain Surface, its bounds and Surface Chunks, Generation and Integration, the selection budget |
-| [terrain-rendering.md](terrain-rendering.md) | Drawing terrain: the shared grid mesh, the Tile Pool, the morph and skirts, the Ground Camera |
+| [terrain-rendering.md](terrain-rendering.md) | Drawing terrain: the shared grid mesh, the Tile Pool, skirts, the Ground Camera |
+| [terrain-morph.md](terrain-morph.md) | How a Node slides onto its parent's ground, and how Nodes meet at edges and corners without cracks or pops |
 | [terrain-culling.md](terrain-culling.md) | Which selected terrain Nodes each View draws: frustum and horizon on the CPU, two Hi-Z phases on the GPU |
 | [terrain-detail.md](terrain-detail.md) | How near a terrain Node must be to split: each level's measured error, balancing, the finest level under the camera, the contact level, counts and pops |
 | [terrain-materials.md](terrain-materials.md) | Ground layers by height and slope with height blending, Body-fixed Triplanar coordinates without a seam, whiteout normals, parallax on the dominant plane, preset lighting |

@@ -5,12 +5,13 @@ using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasEngine.Rendering.Terrain;
 
-// The CPU mirror of terrain.slang's morph (docs/design/terrain-rendering.md), which tests hold to: each odd vertex of a
-// Node's 65 × 65 grid slides in 3D towards the midpoint of the two even vertices the coarser level draws a straight edge
+// The CPU mirror of terrain-nodes.slang's morph (docs/design/terrain-morph.md), which tests hold to: each vertex of a
+// Node's 65 × 65 grid slides in 3D onto its parent's ground: an even one to the parent's sample at its place, an odd one to
+// the midpoint of the two samples the parent draws a straight edge
 // between. With every quad's diagonal from (i, j) to (i + 1, j + 1), as the shared grid mesh draws it, the fully morphed
-// grid is the coarser level's grid exactly: the both-odd vertex lands on its quad's diagonal. A grid of every step-th row
-// and column (TerrainGrid) does the same one step wider: those whose index is odd in steps slide, to the midpoint of
-// their neighbours a step away, so they end on the coarser level's grid of the same step.
+// grid is the parent's grid exactly: the both-odd vertex lands on its quad's diagonal. So a level may hold less than the one below it. A grid of every step-th row
+// and column (TerrainGrid) does the same one step wider: those whose index is odd in steps slide to the midpoint of
+// their neighbours a step away, so they end on the parent's grid of the same step.
 internal static class TerrainMorph
 {
     // The morph band ends this share of its width early, as CDLOD's code does, so a level is fully morphed before the
@@ -30,33 +31,70 @@ internal static class TerrainMorph
         return new float2((float)start, (float)(end - ((end - start) * EarlyEnd)));
     }
 
-    // The morph factor at a vertex's distance from the camera, 0 to 1.
-    [HotPath]
-    public static float Factor(float distance, float2 range) => Math.Clamp((distance - range.X) / (range.Y - range.X), 0f, 1f);
+    // What a vertex does, two bits for each place it can have on the Node (Place): morph by its distance, or, where the Node shares it with
+    // others, as all of them must: fully, where one is coarser; not at all, where one is finer; or by an end of its own.
+    private const uint ByDistance = 0;
+    private const uint Fully = 1;
+    private const uint Stays = 2;
+    private const uint ByOwnEnd = 3;
 
-    // The factor a vertex uses: odd vertices on an edge facing a coarser Node snap fully onto its grid, and those on an
-    // edge facing finer Nodes stay put, so neighbours of any level meet; elsewhere the distance's factor.
+    // The rules of a Node's edges and corners in one word, as its record carries them.
     [HotPath]
-    public static float EdgeFactor(int i, int j, NodeEdges coarser, NodeEdges finer, float factor)
+    public static uint Rules(in SelectedNode node)
     {
-        var edge = Edge(i, j);
-        return (coarser & edge) != 0 ? 1f : (finer & edge) != 0 ? 0f : factor;
-    }
-
-    // The same where some edges end their morph elsewhere (SelectedNode.MixedEdges): both Nodes beside such an edge work its
-    // band out from the one end they share, in the same steps, as the shader does. That end is rounded down by up to an
-    // eighth (up to 1 m under that), to fit a byte: earlier is safe, as the coarser of the two then finds the edge morphed when it takes over.
-    [HotPath]
-    public static float EdgeFactor(int i, int j, NodeEdges coarser, NodeEdges finer, NodeEdges mixed, in double4 ends, float2 range, float distance)
-    {
-        var edge = Edge(i, j);
-        if ((mixed & edge) == 0)
+        var rules = 0u;
+        for (var n = 0; n < 4; n++)
         {
-            return EdgeFactor(i, j, coarser, finer, Factor(distance, range));
+            var (edge, corner) = ((NodeEdges)(1 << n), (NodeCorners)(1 << n));
+            rules |= RuleOf((node.CoarserEdges & edge) != 0, (node.FinerEdges & edge) != 0, (node.MixedEdges & edge) != 0) << (2 << n);
+            rules |= RuleOf((node.CoarserCorners & corner) != 0, (node.FinerCorners & corner) != 0, (node.MixedCorners & corner) != 0) << (2 * (int)PlaceOf(corner));
         }
 
-        var end = EdgeEnd(EdgeCode(ends[BitOperations.TrailingZeroCount((uint)edge)]));
-        return Math.Clamp(((distance / end) - EdgeStart) / EdgeWidth, 0f, 1f);
+        return rules;
+
+        static uint RuleOf(bool isCoarser, bool isFiner, bool isMixed) => isCoarser ? Fully : isFiner ? Stays : isMixed ? ByOwnEnd : ByDistance;
+    }
+
+    // The same for a Node whose morph is pinned off, as a cached shadow needs it: no vertex goes by a distance.
+    [HotPath]
+    public static uint Pinned(uint rules)
+    {
+        var own = rules & (rules >> 1) & 0x5555_5555;
+        return rules & ~(own * 3);
+    }
+
+    // Where the mixed edges and corners end their morph, a byte each (EdgeCode). A Node ends its morph elsewhere than one beside it only along
+    // its parent's edge, so along one edge of each pair at most: that along x in the low byte, that along y in the next.
+    [HotPath]
+    public static (uint Edges, uint Corners) Ends(in SelectedNode node)
+    {
+        var (edges, corners) = (0u, 0u);
+        for (var n = 0; n < 4; n++)
+        {
+            edges |= (node.MixedEdges & (NodeEdges)(1 << n)) == 0 ? 0 : EdgeCode(node.EdgeEnds[n]) << (8 * (n >> 1));
+            corners |= (node.MixedCorners & (NodeCorners)(1 << n)) == 0 ? 0 : EdgeCode(node.CornerEnds[n]) << (8 * n);
+        }
+
+        return (edges, corners);
+    }
+
+    // How far a vertex has morphed, 0 to 1, by its distance from the camera and the Node's rules. Of an end of its own only the byte is known, on
+    // all sides: it is rounded down by up to an eighth (up to 1 m under that). Earlier is safe, as the coarser Node then finds it morphed when
+    // it takes over.
+    [HotPath]
+    public static float Factor(in SelectedNode node, int i, int j, float distance)
+    {
+        var place = (int)Place(i, j);
+        var rule = (Rules(node) >> (2 * place)) & 3;
+        if (rule == ByOwnEnd)
+        {
+            var (edges, corners) = Ends(node);
+            var code = BitOperations.IsPow2(place) ? edges >> (place < 4 ? 0 : 8) : corners >> (8 * (((place >> 1) & 1) | ((place >> 2) & 2)));
+            return Math.Clamp(((distance / EdgeEnd(code & 255)) - EdgeStart) / EdgeWidth, 0f, 1f);
+        }
+
+        var range = Range(node.MorphStart, node.MorphEnd);
+        return rule == ByDistance ? Math.Clamp((distance - range.X) / (range.Y - range.X), 0f, 1f) : rule & 1;
     }
 
     // Where an edge's morph ends, as a byte: 5 bits of exponent and 3 of fraction, from 1 m on.
@@ -70,8 +108,8 @@ internal static class TerrainMorph
     private const float EdgeStart = 0.75f;
     private const float EdgeWidth = 0.2475f;
 
-    // The two vertices a vertex slides between the midpoint of: itself twice when both indices are even in steps. i and j
-    // are multiples of step, 1 or 2.
+    // The two samples a vertex slides between the midpoint of, by their place on the Node's own grid: the same twice when both indices are even
+    // in steps. i and j are multiples of step, 1 or 2.
     [HotPath]
     public static (int2 A, int2 B) Targets(int i, int j, int step)
     {
@@ -80,27 +118,41 @@ internal static class TerrainMorph
         return (new int2(i - di, j - dj), new int2(i + di, j + dj));
     }
 
-    // A vertex of a tile (SurfaceChunk.IndexOf layout) after morphing by factor. A vertex that does not move is v itself,
-    // and the targets are summed in the order of their bits, so neighbours facing each other the other way round, across
-    // a cube edge, take the same steps (terrain.slang does the same: drivers may reassociate).
+    // The index in its parent's tile of a sample both have, i and j even.
     [HotPath]
-    public static float3 Position(ReadOnlySpan<float3> vertices, int i, int j, int step, float factor)
+    public static int IndexInParent(NodeId node, int i, int j) =>
+        SurfaceChunk.IndexOf(((node.X & 1) * (SurfaceChunk.Quads / 2)) + (i >> 1), ((node.Y & 1) * (SurfaceChunk.Quads / 2)) + (j >> 1));
+
+    // Where the shader reads the samples a Node morphs into, in one word: the index of its sample (0, 0) in its parent's slot; from bit 1
+    // whether that slot has liquid depths; and from bit 0 whether it is a parent's at all, where every second sample of the Node is the
+    // next. A Node without one names its own slot and morphs within itself.
+    [HotPath]
+    public static uint TileCode(NodeId node, int slot, bool isParent, bool hasDepths) =>
+        (uint)((slot * TilePool.Samples) + (isParent ? IndexInParent(node, 0, 0) : SurfaceChunk.IndexOf(0, 0))) << 2 | (hasDepths ? 2u : 0) | (isParent ? 1u : 0);
+
+    // A vertex of a tile (SurfaceChunk.IndexOf layout) after morphing by factor into its parent's tile; coarser is the tile itself for a Node
+    // without one. A vertex that does not move is v itself, one that is all the way there the midpoint itself,
+    // and the targets are summed in the order of their bits, so neighbours facing each other the other way round, across
+    // a cube edge, take the same steps (terrain-nodes.slang does the same: drivers may reassociate).
+    [HotPath]
+    public static float3 Position(NodeId node, ReadOnlySpan<float3> vertices, ReadOnlySpan<float3> coarser, int i, int j, int step, float factor)
     {
         var v = vertices[SurfaceChunk.IndexOf(i, j)];
-        if (((i | j) & step) == 0 || factor == 0)
+        if (factor == 0)
         {
             return v;
         }
 
         var (a, b) = Targets(i, j, step);
-        var ra = vertices[SurfaceChunk.IndexOf(a.X, a.Y)];
-        var rb = vertices[SurfaceChunk.IndexOf(b.X, b.Y)];
+        var hasParent = node.Level > 0 && coarser != vertices;
+        var ra = coarser[hasParent ? IndexInParent(node, a.X, a.Y) : SurfaceChunk.IndexOf(a.X, a.Y)];
+        var rb = coarser[hasParent ? IndexInParent(node, b.X, b.Y) : SurfaceChunk.IndexOf(b.X, b.Y)];
         var (first, second) = Before(rb, ra) ? (rb, ra) : (ra, rb);
         var middle = (first + second) * 0.5f;
-        return v + ((middle - v) * factor);
+        return factor == 1 ? middle : v + ((middle - v) * factor);
     }
 
-    // terrain.slang's before: x orders before y by its bits, x first.
+    // terrain-nodes.slang's before: x orders before y by its bits, x first.
     private static bool Before(float3 x, float3 y)
     {
         var (ux, wx) = (BitConverter.SingleToUInt32Bits(x.X), BitConverter.SingleToUInt32Bits(y.X));
@@ -108,11 +160,15 @@ internal static class TerrainMorph
         return ux != wx ? ux < wx : uy != wy ? uy < wy : BitConverter.SingleToUInt32Bits(x.Z) < BitConverter.SingleToUInt32Bits(y.Z);
     }
 
-    // The edge an odd vertex lies on, if any: an odd vertex lies on at most one.
-    private static NodeEdges Edge(int i, int j) =>
-        i == 0 ? NodeEdges.MinX
-        : i == SurfaceChunk.Quads ? NodeEdges.MaxX
-        : j == 0 ? NodeEdges.MinY
-        : j == SurfaceChunk.Quads ? NodeEdges.MaxY
-        : NodeEdges.None;
+    // Where a vertex lies on the Node: 0 inside, one of NodeEdges' bits on an edge, two of them on a corner.
+    private static uint Place(int i, int j) =>
+        (i == 0 ? 1u : i == SurfaceChunk.Quads ? 2u : 0) | (j == 0 ? 4u : j == SurfaceChunk.Quads ? 8u : 0);
+
+    private static uint PlaceOf(NodeCorners corner) => corner switch
+    {
+        NodeCorners.MinXMinY => 5,
+        NodeCorners.MaxXMinY => 6,
+        NodeCorners.MinXMaxY => 9,
+        _ => 10,
+    };
 }

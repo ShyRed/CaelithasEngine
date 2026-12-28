@@ -25,7 +25,7 @@ namespace CaelithasEngine.Universe.Surfaces;
 /// one rule is the balancing pass: a split Node's children then border Nodes at most one level coarser, and a Node held
 /// back by it shows up with a coarser edge. An <see cref="IDetailGate"/> may refuse a split too, such as a renderer's
 /// for a Node out of view or whose children are not resident; balancing then works as for any Node that does not split.
-/// Each Node knows its same-level neighbours from its parent's, and its corner
+/// Each Node knows its same-level neighbours, across its edges and its corners, from its parent's, and its corner
 /// directions from its parent's, so balancing needs no search and a split costs five new directions.
 /// </para>
 /// <para>
@@ -49,6 +49,9 @@ namespace CaelithasEngine.Universe.Surfaces;
 public sealed class DetailSelector
 {
     private const int NoNode = -1;
+
+    // Across a corner of the cube, where three Nodes meet and not four.
+    private const int Nowhere = -2;
 
     private readonly SelectedNode[] _selected;
     private readonly int[] _firstChild;
@@ -153,6 +156,7 @@ public sealed class DetailSelector
             {
                 _level.Neighbours[(face * 4) + k] = node.Neighbour(Edge(k)).Face;
                 _level.Corners[(face * 4) + k] = CubeSphere.Lattice(node, k & 1, k >> 1, 1);
+                _level.Diagonals[(face * 4) + k] = Nowhere;
             }
         }
 
@@ -219,6 +223,11 @@ public sealed class DetailSelector
     }
 
     private static NodeEdges Edge(int edge) => (NodeEdges)(1 << edge);
+
+    private static NodeCorners Corner(int corner) => (NodeCorners)(1 << corner);
+
+    // The two edges that meet at a corner.
+    private static NodeEdges EdgesAt(int corner) => Edge(corner & 1) | Edge(2 + (corner >> 1));
 
     private static int ChildIndex(NodeId node) => (node.X & 1) | ((node.Y & 1) << 1);
 
@@ -359,7 +368,30 @@ public sealed class DetailSelector
             }
         }
 
-        return new SelectedNode(_level.Nodes[i], coarser, finer, start, end, NodeEdges.None, new double4(end));
+        var (coarserCorners, finerCorners) = CornersOf(i, coarser, finer);
+        return new SelectedNode(_level.Nodes[i], coarser, finer, start, end, NodeEdges.None, new double4(end), coarserCorners, finerCorners, NodeCorners.None, new double4(end));
+    }
+
+    // A corner belongs to all Nodes that meet there. Where one of them is coarser, the others go onto its grid; else where one is finer, that
+    // one comes onto theirs and they stay.
+    private (NodeCorners Coarser, NodeCorners Finer) CornersOf(int i, NodeEdges coarser, NodeEdges finer)
+    {
+        var (toCoarser, toFiner) = (NodeCorners.None, NodeCorners.None);
+        for (var corner = 0; corner < 4; corner++)
+        {
+            var edges = EdgesAt(corner);
+            var across = _level.Diagonals[(i * 4) + corner];
+            if ((coarser & edges) != 0 || across == NoNode)
+            {
+                toCoarser |= Corner(corner);
+            }
+            else if ((finer & edges) != 0 || (across >= 0 && _firstChild[across] != NoNode))
+            {
+                toFiner |= Corner(corner);
+            }
+        }
+
+        return (toCoarser, toFiner);
     }
 
     // Where Nodes may be rough, each has its own range.
@@ -388,7 +420,29 @@ public sealed class DetailSelector
             }
         }
 
-        return new SelectedNode(_level.Nodes[i], coarser, finer, start, end, mixed, ends);
+        var (coarserCorners, finerCorners) = CornersOf(i, coarser, finer);
+        var mixedCorners = NodeCorners.None;
+        var cornerEnds = new double4(end);
+        for (var corner = 0; corner < 4; corner++)
+        {
+            if (((coarserCorners | finerCorners) & Corner(corner)) != 0)
+            {
+                continue;
+            }
+
+            // All that meet here are of this level.
+            Span<int> others = [_level.Neighbours[(i * 4) + (corner & 1)], _level.Neighbours[(i * 4) + 2 + (corner >> 1)], _level.Diagonals[(i * 4) + corner]];
+            foreach (var other in others)
+            {
+                if (other >= 0 && (_level.MorphEnds[other] != end || _level.MorphStarts[other] != start))
+                {
+                    mixedCorners |= Corner(corner);
+                    cornerEnds[corner] = Math.Min(cornerEnds[corner], _level.MorphEnds[other]);
+                }
+            }
+        }
+
+        return new SelectedNode(_level.Nodes[i], coarser, finer, start, end, mixed, ends, coarserCorners, finerCorners, mixedCorners, cornerEnds);
     }
 
     /// <summary>Adds a split Node's children to the next level, with their directions and same-level neighbours.</summary>
@@ -436,13 +490,65 @@ public sealed class DetailSelector
                     continue;
                 }
 
-                // On one face the child across differs in the edge's axis bit; across a face edge the axes turn.
-                var across = _level.Nodes[owner].Face == node.Face
-                    ? c ^ (1 << (edge >> 1))
-                    : ChildIndex(child.Neighbour(Edge(edge)));
-                _next.Neighbours[(k * 4) + edge] = _firstChild[owner] + across;
+                _next.Neighbours[(k * 4) + edge] = ChildAcross(node, owner, c, edge);
+            }
+
+            for (var corner = 0; corner < 4; corner++)
+            {
+                _next.Diagonals[(k * 4) + corner] = DiagonalOf(i, c, corner);
             }
         }
+    }
+
+    // The child of the split Node `owner` that lies across an edge from node's child c.
+    private int ChildAcross(NodeId node, int owner, int c, int edge)
+    {
+        // On one face the child across differs in the edge's axis bit; across a face edge the axes turn.
+        var across = _level.Nodes[owner].Face == node.Face
+            ? c ^ (1 << (edge >> 1))
+            : ChildIndex(node.ChildUnchecked(c).Neighbour(Edge(edge)));
+        return _firstChild[owner] + across;
+    }
+
+    // The Node of the next level across a corner of Node i's child c.
+    private int DiagonalOf(int i, int c, int corner)
+    {
+        var differs = c ^ corner;
+        if (differs == 3)
+        {
+            // The parent's middle, where its children meet.
+            return _firstChild[i] + corner;
+        }
+
+        if (differs != 0)
+        {
+            // The middle of a parent's edge: across it from the sibling beside.
+            var edge = differs == 2 ? c & 1 : 2 + (c >> 1);
+            var beside = _level.Neighbours[(i * 4) + edge];
+            return beside == NoNode || _firstChild[beside] == NoNode ? NoNode : ChildAcross(_level.Nodes[i], beside, corner, edge);
+        }
+
+        var diagonal = _level.Diagonals[(i * 4) + corner];
+        if (diagonal < 0 || _firstChild[diagonal] == NoNode)
+        {
+            return diagonal == Nowhere ? Nowhere : NoNode;
+        }
+
+        // The child at the parent's own corner. Another face's axes may lie any way round.
+        if (_level.Nodes[diagonal].Face == _level.Nodes[i].Face)
+        {
+            return _firstChild[diagonal] + (c ^ 3);
+        }
+
+        var here = _level.Corners[(i * 4) + corner];
+        var (nearest, most) = (0, double.NegativeInfinity);
+        for (var q = 0; q < 4; q++)
+        {
+            var near = double3.Dot(_level.Corners[(diagonal * 4) + q], here);
+            (nearest, most) = near > most ? (q, near) : (nearest, most);
+        }
+
+        return _firstChild[diagonal] + nearest;
     }
 
     /// <summary>
@@ -666,5 +772,9 @@ public sealed class DetailSelector
 
         /// <summary>Four per Node, by edge bit; <see cref="NoNode"/> where a coarser Node covers that side.</summary>
         public int[] Neighbours { get; } = new int[capacity * 4];
+
+        /// <summary>Four per Node, across each corner; <see cref="NoNode"/> where a coarser Node covers that place, <see cref="Nowhere"/> where
+        /// there is none.</summary>
+        public int[] Diagonals { get; } = new int[capacity * 4];
     }
 }

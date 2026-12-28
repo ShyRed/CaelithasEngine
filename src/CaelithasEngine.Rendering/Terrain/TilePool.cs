@@ -96,8 +96,8 @@ internal sealed unsafe class TilePool : ITileUploads, IDisposable
     // Where the slots' fractions start.
     public ulong LowAddress { get; }
 
-    // Where a slot's changes start, in samples from LowAddress, for terrain-nodes.slang; never 0.
-    public uint ChangeIndex(int slot) => (uint)((_slots + slot) * Samples);
+    // How many samples after a sample's fractions its change lies, for terrain-nodes.slang; never 0.
+    public uint ChangesAfter => (uint)(_slots * Samples);
 
     // Where the slots' liquid depths start; 0 for a terrain that can have none.
     public ulong DepthAddress { get; }
@@ -122,22 +122,11 @@ internal sealed unsafe class TilePool : ITileUploads, IDisposable
         var low = _pendingLow.AsSpan(_pendingCount * Samples, Samples);
         var points = chunk.Points;
         var normals = chunk.Normals;
-        var coarser = chunk.CoarserNormals;
         for (var i = 0; i < high.Length; i++)
         {
             var sample = TerrainPosition.Sample(points[i], normals[i], _unit);
             high[i] = new High(sample.High, sample.Normal);
             low[i] = sample.LowXY | ((ulong)sample.LowZ << 32);
-        }
-
-        // In the sixteen bits beside the third fraction, at the samples both levels share.
-        for (var j = 0; j < (coarser.Length == 0 ? 0 : SurfaceChunk.Samples); j += 2)
-        {
-            for (var i = 0; i < SurfaceChunk.Samples; i += 2)
-            {
-                var index = SurfaceChunk.IndexOf(i, j);
-                low[index] |= (ulong)TerrainPosition.Turn(normals[index], coarser[index]) << 48;
-            }
         }
 
         _pendingStep[_pendingCount] = _canChange && chunk.IsStep;

@@ -1,4 +1,3 @@
-using System.Numerics;
 using System.Runtime.InteropServices;
 using Brutal.Numerics;
 using Brutal.VulkanApi;
@@ -817,7 +816,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         {
             foreach (var node in nodes)
             {
-                if (!node.Ground || (node.IsStep || node.MixedEdges != NodeEdges.None) != isStep)
+                if (!node.Ground || node.NeedsStep != isStep)
                 {
                     continue;
                 }
@@ -853,9 +852,9 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                 _casterPinned[_casterCount] = record with
                 {
                     Morph = record.Morph with { X = float.MaxValue * 0.5f, Y = float.MaxValue },
-                    Info = record.Info with { Y = record.Info.Y & ~((uint)node.MixedEdges * MixedFlags) },
+                    Info = record.Info with { Z = TerrainMorph.Pinned(record.Info.Z) },
                 };
-                var nodeKey = ((((long)id.Face << 58) ^ ((long)id.Level << 52) ^ ((long)id.X << 26) ^ id.Y) * 1_000_003) ^ ((long)node.CoarserEdges << 8) ^ (long)node.FinerEdges ^ ((long)node.Changes << 16);
+                var nodeKey = ((((long)id.Face << 58) ^ ((long)id.Level << 52) ^ ((long)id.X << 26) ^ id.Y) * 1_000_003) ^ ((long)node.Selection.CoarserCorners << 12) ^ ((long)node.Selection.CoarserEdges << 8) ^ (long)node.Selection.FinerEdges ^ ((long)node.Changes << 16);
                 var mixed = ((ulong)nodeKey * 0x9E3779B97F4A7C15UL) >> TerrainBits;
                 _casterKeys[_casterCount++] = (long)(mixed | ((ulong)(batch % MostTerrains) << (64 - TerrainBits)));
             }
@@ -948,37 +947,36 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         return new TerrainMotion(new float4(before.Row0, (float)shift.X), new float4(before.Row1, (float)shift.Y), new float4(before.Row2, (float)shift.Z));
     }
 
-    // A Node's record: its morph range as the View's selection gave it, its slot and edges, its terrain's index among the
-    // Views' (its TerrainMotion), the grid's step, the edges that end their morph elsewhere and where, its terrain's layers' material rows, and its one colour
+    // A Node's record: its morph range and rules as the View's selection gave them, its slot and its parent's, its terrain's index among the
+    // Views' (its TerrainMotion), the grid's step, what it holds of a step of its terrain, its terrain's layers' material rows, and its one colour
     // (TerrainMaterial.Overall).
     private static NodeRecord RecordOf(in TerrainNode node, TerrainInstance terrain, uint4 layers, float4 sward, int index, int step)
     {
-        var level = node.Node.Level;
-        var surface = terrain.Surface;
-        var range = TerrainMorph.Range(node.MorphStart, node.MorphEnd);
-
-        // A Node ends its morph elsewhere than one beside it only along its parent's edge, so along one edge of each pair at most.
-        var mixed = (uint)node.MixedEdges;
-        var (alongX, alongY) = mixed == 0 ? (0, 0) : (EndCode(node, NodeEdges.MinX, NodeEdges.MaxX), EndCode(node, NodeEdges.MinY, NodeEdges.MaxY));
-        var (toCome, toComeBefore) = node.IsStep ? (Share(terrain.Streamer.ToCome), Share(terrain.Streamer.ToComeBefore)) : (0, 0);
+        var selected = node.Selection;
+        var range = TerrainMorph.Range(selected.MorphStart, selected.MorphEnd);
+        var coarser = node.Coarser;
+        var changes = (node.IsStep ? 1u : 0) | (coarser is { IsStep: true } ? 2u : 0);
+        var (edges, corners) = TerrainMorph.Ends(selected);
         return new NodeRecord
         {
             // The Skirt hangs one vertex spacing down, whatever the level's error.
-            Morph = new float4(range.X, range.Y, (float)DetailView.Spacing(surface.Radius, level), index),
-            Info = new uint4((uint)node.Slot, (uint)node.CoarserEdges | ((uint)node.FinerEdges << 4) | (mixed * MixedFlags) | (alongX << 8) | toComeBefore, node.IsStep ? terrain.Pool.ChangeIndex(node.Slot) : 0, (uint)step | (alongY << 8) | toCome),
+            Morph = new float4(range.X, range.Y, (float)DetailView.Spacing(terrain.Surface.Radius, node.Node.Level), index),
+            Info = new uint4(
+                (uint)node.Slot,
+                TerrainMorph.TileCode(node.Node, coarser?.Slot ?? node.Slot, coarser is not null, coarser?.HasDepths ?? true),
+                TerrainMorph.Rules(selected) | ((uint)step << StepShift),
+                changes == 0 ? 0 : (terrain.Pool.ChangesAfter << 2) | changes),
             Layers = layers,
             Sward = sward,
+            Change = new uint4(changes == 0 ? 0 : Share(terrain.Streamer.ToCome) | (Share(terrain.Streamer.ToComeBefore) << 16), edges, corners, 0),
         };
     }
 
-    // A mixed edge has both flags set, as if it faced a coarser and a finer Node.
-    private const uint MixedFlags = 0x11;
+    // Above the rules.
+    private const int StepShift = 24;
 
-    private static uint EndCode(in TerrainNode node, NodeEdges first, NodeEdges second) =>
-        (node.MixedEdges & (first | second)) == 0 ? 0 : TerrainMorph.EdgeCode(node.EdgeEnds[BitOperations.TrailingZeroCount((uint)(node.MixedEdges & (first | second)))]);
-
-    // A share of 0 to 1 in the upper half of a word, as terrain-nodes.slang's toCome reads it.
-    private static uint Share(double share) => (uint)Math.Round(share * 65535) << 16;
+    // A share of 0 to 1 in half a word, as terrain-nodes.slang's toCome reads it.
+    private static uint Share(double share) => (uint)Math.Round(share * 65535);
 
     // How many repeats the shader's second, larger sample of a ground colour spans (terrain.slang's MacroRepeats).
     public const int MacroRepeats = 7;
@@ -1390,6 +1388,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         public uint4 Info;
         public uint4 Layers;
         public float4 Sward;
+        public uint4 Change;
     }
 
     // terrain.slang's push constants, cbuffer Draw: std430 rounds the block up to its 16-byte alignment.
@@ -1414,7 +1413,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
 
     // Textured: whether it draws its TerrainMaterial rather than the stand-in colours. FarField: whether that material has
     // a far field, so its shading takes the pipeline with that code. Projection, Area and Levels: the View's, for the late
-    // cull's Hi-Z test. Changing: whether it holds Nodes that go through a step or have mixed edges, for the pipelines with HasStep.
+    // cull's Hi-Z test. Changing: whether it holds Nodes that need the pipelines with HasStep (TerrainNode.NeedsStep).
     private readonly record struct Batch(
         DrawConstants Constants, int First, int Count, bool Wireframe, bool Textured, bool FarField, bool HexTiled, float4 Projection, int2 Area, int Levels, TerrainInstance? Terrain,
         bool Changing);

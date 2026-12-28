@@ -46,6 +46,9 @@ internal sealed class DrawnGround : ISurface
 
     public bool IsForLookingOnly => true;
 
+    /// <inheritdoc/>
+    public bool FitsGrid => _field.Coarse.FitsGrid;
+
     /// <summary>Whether its coarse ground is the body's own: false while its rivers are still laid out and noise stands for their hills.</summary>
     public bool HasItsRivers { get; init; } = true;
 
@@ -237,15 +240,15 @@ internal sealed class DrawnGround : ISurface
 
         public double3 Grain(double3 direction) => Coarse.Grain(direction);
 
-        public double Height(double3 direction) => Rivers is null ? Coarse.Height(direction) + Change(direction) : Height(direction, isSparse: true, out _);
+        public double Height(double3 direction) => Rivers is null ? Coarse.Height(direction) + Change(direction) : Height(direction, isSparse: true, grid: 0, out _);
 
-        public double Height(double3 direction, bool isSparse, out double water) => Coarse.Height(direction, Change(direction), isSparse, out water);
+        public double Height(double3 direction, bool isSparse, double grid, out double water) => Coarse.Height(direction, Change(direction), isSparse, grid, out water);
 
         public double Change(double3 direction) => Changes[RegionOf(direction)]?.Sample(direction) ?? 0;
 
-        public double Height(double3 direction, out double3 gradient)
+        public double Height(double3 direction, double grid, out double3 gradient)
         {
-            var height = Coarse.Height(direction, out gradient);
+            var height = Coarse.Height(direction, grid, out gradient);
             var more = Change(direction, out var changeGradient);
             gradient += changeGradient;
             return height + more;
@@ -358,12 +361,13 @@ internal sealed class DrawnGround : ISurface
             var heights = chunk.Heights;
             var normals = chunk.Normals;
             var points = chunk.Points;
+            var grid = RockyGround.GridOf(node.Level, chunk.GridStep);
             for (var j = -SurfaceChunk.Border; j < SurfaceChunk.Samples + SurfaceChunk.Border; j++)
             {
                 for (var i = -SurfaceChunk.Border; i < SurfaceChunk.Samples + SurfaceChunk.Border; i++)
                 {
                     var direction = RockyGround.Direction(node, i, j);
-                    var coarse = after._field.Coarse.Height(direction, out var gradient);
+                    var coarse = after._field.Coarse.Height(direction, grid, out var gradient);
                     var (now, was) = (after._field.Change(direction, out var nowGradient), before._field.Change(direction, out var wasGradient));
                     var (height, heightBefore) = (coarse + now, coarse + was);
                     var index = SurfaceChunk.IndexOf(i, j);
