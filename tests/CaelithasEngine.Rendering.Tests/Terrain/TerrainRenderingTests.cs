@@ -572,6 +572,7 @@ public sealed class TerrainRenderingTests : IDisposable
         var terrain = renderer.AddTerrain(surface, camera.Centre, new TerrainOptions { MaxLevel = 4, ContactLevel = 0 });
         Settle(host, terrain);
         var with = Picture(host, folder.Combine("out", $"river-{grid}.png"));
+        TestContext.Current.TestOutputHelper?.WriteLine($"{renderer.DrawCounts.LiquidTriangles} triangles with water; {terrain.Stats}");
         terrain.LiquidVisible = false;
         Settle(host, terrain);
         var without = Picture(host, folder.Combine("out", $"dry-{grid}.png"));

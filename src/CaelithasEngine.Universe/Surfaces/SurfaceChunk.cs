@@ -89,19 +89,26 @@ public sealed class SurfaceChunk
     /// <remarks>A dry Node's are for the finer ones below it: where the shore runs differently in them, they morph into it.</remarks>
     public ReadOnlySpan<float> LiquidDepths => _hasDepths ? _depths : [];
 
-    /// <summary>How each sample lies to the nearest river, border included, as two halves: in the low one <see cref="LiquidSample.Across"/>, in the
-    /// high one <see cref="LiquidSample.RiverWidth"/>, which is <see cref="NoRiver"/> where none is near, and whose last bit
-    /// is <see cref="LiquidSample.IsRiver"/>. As long as <see cref="LiquidDepths"/>.</summary>
+    /// <summary>How each sample lies to the nearest river, border included: <see cref="LiquidSample.Across"/> in the low 16 bits, in sixteenths of
+    /// a metre, and <see cref="LiquidSample.RiverWidth"/> in the high ones, in eighths, both signed. The width is <see cref="NoRiver"/> where none
+    /// is near, and its last bit is <see cref="LiquidSample.IsRiver"/>. As long as <see cref="LiquidDepths"/>.</summary>
     public ReadOnlySpan<uint> RiverLines => _hasDepths ? _lines : [];
 
     /// <summary>The width in <see cref="RiverLines"/> without a river: so far below 0 that nothing between such a sample and one beside a river
-    /// takes it for water.</summary>
-    public const float NoRiver = -10_000;
+    /// takes it for water. No river is drawn wider than as far above it.</summary>
+    public const float NoRiver = -4096;
+
+    private static uint Line(in LiquidSample sample)
+    {
+        var (across, width) = sample.RiverWidth == 0 ? (0, NoRiver) : (sample.Across, sample.RiverWidth);
+        var (low, high) = ((short)Math.Clamp(MathF.Round(across * 16), short.MinValue, short.MaxValue), (short)Math.Clamp(MathF.Round(width * 8), short.MinValue, short.MaxValue));
+        return (ushort)low | ((uint)(ushort)((high & ~1) | (sample.IsRiver ? 1 : 0)) << 16);
+    }
 
     /// <summary>Whether a river too narrow for the Node's grid runs beside a sample, border left out: then triangles there may show it, wet or
     /// not. Of a Node with liquid.</summary>
     /// <param name="index">The sample's (<see cref="IndexOf"/>).</param>
-    public bool IsBesideLine(int index) => IsLine((float)BitConverter.UInt16BitsToHalf((ushort)_lines[index]), (float)BitConverter.UInt16BitsToHalf((ushort)(_lines[index] >> 16)), _spacing);
+    public bool IsBesideLine(int index) => IsLine((short)_lines[index] / 16f, (short)(_lines[index] >> 16) / 8f, _spacing);
 
     // A triangle's corners take their numbers from at most three samples away. At every second row and column the grid is twice as wide.
     private static bool IsLine(float across, float width, double spacing) => width > 0 && 4 * spacing > width && Math.Abs(across) <= (width / 2) + (3 * spacing);
@@ -182,10 +189,7 @@ public sealed class SurfaceChunk
         for (var i = 0; i < TileLength; i++)
         {
             _depths[i] = (float)(liquid[i].Level - _heights[i]);
-            ref readonly var sample = ref liquid[i];
-            _lines[i] = BitConverter.HalfToUInt16Bits((Half)(sample.RiverWidth == 0 ? 0 : sample.Across))
-                | ((uint)BitConverter.HalfToUInt16Bits((Half)(sample.RiverWidth == 0 ? NoRiver : Math.Max(sample.RiverWidth, NoRiver))) << 16);
-            _lines[i] = (_lines[i] & ~(1u << 16)) | (sample.IsRiver ? 1u << 16 : 0);
+            _lines[i] = Line(liquid[i]);
         }
 
         _hasDepths = true;

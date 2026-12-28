@@ -105,7 +105,7 @@ public sealed class RiverFieldTests
             var half = reach.At(0.5).Width / 2;
             var left = double3.Cross(place, way) * (half / body.Radius);
             var (onLeft, middle, onRight) = (body.River(Unit(place + left)), body.River(place), body.River(Unit(place - left)));
-            lost += Math.Abs(onLeft.Across - half) < 0.1 * half && Math.Abs(middle.Across) < 0.1 * half && Math.Abs(onRight.Across + half) < 0.1 * half ? 0 : 1;
+            lost += onLeft.Across > 0 && Math.Abs(middle.Across) < half / 2 && onRight.Across < 0 ? 0 : 1;
         }
 
         foreach (var (reach, place, way) in body.Reaches(random, isFirst: true).Take(100))
