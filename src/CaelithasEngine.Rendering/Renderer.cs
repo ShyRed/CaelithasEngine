@@ -1891,6 +1891,14 @@ public sealed unsafe partial class Renderer : IDisposable
 
         _atmospherePass = _cloudsPass = _groundCoverPass = _interactionPass = _cullPass = _shadowsPass = _viewsPass = _skyPass = _skyObjectsPass = _mistLightPass = _mistPass = _glarePass = _bloomPass = null;
         _mistQuality = MistQuality.Off;
+        if (wantsMist == MistQuality.Off && _mist is not null)
+        {
+            // Off holds nothing: its images and pipelines go, and with them the targets it was bound to.
+            Gpu.WaitIdle();
+            _mist.Dispose();
+            _mist = null;
+        }
+
         _content.Atmosphere = null;
         _atmosphere?.Unbind();
         if (_content.Views.Count == 0)

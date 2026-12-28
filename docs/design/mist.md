@@ -1,6 +1,6 @@
 # Mist with light shafts
 
-Status: **trial**, on at Ultra in the sample once the maintainer says so · A layer of mist over an Atmosphere's ground, lit by the sun or moon through the shadow maps, so crowns and walls throw shafts. A part of [the sky](atmosphere-and-sky.md).
+Status: **built**, on by default at Ultra in the sample (maintainer, 2026-12-28) · A layer of mist over an Atmosphere's ground, lit by the sun or moon through the shadow maps, so crowns and walls throw shafts. A part of [the sky](atmosphere-and-sky.md).
 
 ## Why
 
@@ -14,7 +14,7 @@ The Atmosphere's haze is kilometres of clean air: it gives distance, not the air
 - **Many Frames make one:** while TAA runs, each Frame samples other depths of its Froxels and keeps 94% of the last Frame's grid, moved with the camera. A cut starts anew. Without TAA every Froxel samples its middle, so a still is always the same.
 - **Past 200 m a closed form** gives the rest of the way through the layer, lit without shafts. The two meet within 0.1%, so no step shows where the grid ends.
 - **The layer** (`AtmosphereInstance.Mist`, `MistLayer`): what it scatters over open ground, the height over which that thins, the altitude of its base, and what it scatters more under closed crowns, up to their tops. It costs nothing to change, so weather can move it. Null, the default, is none, so any world can have it and none has it unasked.
-- **Off means off:** with `RenderingSettings.Mist` Off there is no pass, image or pipeline, and no shader that Low or High use has changed.
+- **Off means off:** with `RenderingSettings.Mist` Off there is no pass, image or pipeline (they are freed when it goes Off), and no shader that Low or High use has changed.
 
 ## In the sample
 
