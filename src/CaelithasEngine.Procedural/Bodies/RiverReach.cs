@@ -325,7 +325,7 @@ internal readonly struct RiverReach
         return Vector512.Create<double>(lanes);
     }
 
-        private Vector256<float> BentAt(Vector256<float> t) =>
+    private Vector256<float> BentAt(Vector256<float> t) =>
         Vector256.Create((float)_bent.From) + (Vector256.Create((float)(_bent.To - _bent.From)) * (t * t * (Vector256.Create(3f) - (t + t))));
 
     private (Vector512<double> X, Vector512<double> Y, Vector512<double> Z) Course(Vector512<double> t)
