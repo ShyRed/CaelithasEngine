@@ -187,6 +187,43 @@ public sealed class SurfaceClassTests
         Assert.DoesNotContain(At(40_000), (string[])["ash", "rock"]);
     }
 
+    // Two Nodes side by side have the same classes at the points they share, or a border would jump there. And level ground is of one class alone,
+    // also where a row ends at a slope of a few degrees.
+    [Fact]
+    public void Classes_OfNodesSideBySide_AgreeAtTheirEdge()
+    {
+        var recipe = new BodyRecipe { Seed = 5, OceanShare = 0.3, Relief = 2, SurfaceClasses = [new SurfaceClass("flat") { Slope = (null, 3) }, new SurfaceClass("hill") { Slope = (null, 12) }, new SurfaceClass("rock")] };
+        var ground = new CoarseSurface(recipe, SharedBodies.Bake(recipe));
+        var (left, right, random, seen) = (new SurfaceChunk(), new SurfaceChunk(), new Random(1), new int[3]);
+        for (var n = 0; n < 40; n++)
+        {
+            var level = 9 + (n % 5);
+            var node = new NodeId(n % 6, level, random.Next((1 << level) - 1), random.Next(1 << level));
+            Build(left, node);
+            Build(right, new NodeId(node.Face, level, node.X + 1, node.Y));
+            for (var j = 0; j < SurfaceChunk.Samples; j++)
+            {
+                Assert.Equal(left.Classes[SurfaceChunk.IndexOf(SurfaceChunk.Quads, j)], right.Classes[SurfaceChunk.IndexOf(0, j)]);
+                var at = SurfaceChunk.IndexOf(j, j);
+                var (first, second, share) = SurfaceChunk.UnpackClasses(left.Classes[at]);
+                seen[share < 0.5 ? first : second]++;
+                if (level > 11 && double3.Dot(SurfaceChunk.DecodeNormal(left.Normals[at]), SphereWays.Unit(left.Points[at])) > Math.Cos(0.2 * Math.PI / 180))
+                {
+                    Assert.True(first == 0 && share < 0.1, $"Level ground is {first} and {share:P0} of {second}.");
+                }
+            }
+        }
+
+        Assert.All(seen, count => Assert.True(count > 0, string.Join(", ", seen)));
+
+        void Build(SurfaceChunk chunk, NodeId node)
+        {
+            ground.Build(node, chunk);
+            chunk.BuildLiquid(ground);
+            chunk.BuildClasses(ground);
+        }
+    }
+
     // A developer tries one table after another: no stage before it runs again, and no Bake Region is solved again.
     [Fact]
     public void AnotherTable_ChangesTheKeyOfItsOwnStage_AndOfNoRegion()

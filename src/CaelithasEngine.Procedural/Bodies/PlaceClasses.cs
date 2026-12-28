@@ -80,9 +80,10 @@ internal sealed class PlaceClasses
         _edges = new (double, double)[slopes.Length];
         for (var k = 0; k < slopes.Length; k++)
         {
-            // Not past the middle to the next one, so that a point blends over one edge at a time.
-            var room = Math.Min(k > 0 ? slopes[k] - slopes[k - 1] : 90, k < slopes.Length - 1 ? slopes[k + 1] - slopes[k] : 90);
-            _edges[k] = (slopes[k], Math.Min(Softness, room / 2));
+            // Not past the middle to the next one, so that a point blends over one edge at a time, nor past level or upright ground.
+            var below = k > 0 ? (slopes[k] - slopes[k - 1]) / 2 : slopes[k];
+            var above = k < slopes.Length - 1 ? (slopes[k + 1] - slopes[k]) / 2 : 90 - slopes[k];
+            _edges[k] = (slopes[k], Math.Max(0, Math.Min(Softness, Math.Min(below, above))));
         }
 
         _lake = map.Layer<int>(DrainageStage.Lake);
@@ -175,8 +176,9 @@ internal sealed class PlaceClasses
 
         var levels = LevelsOf(ground, sea, chunk);
 
-        // Where points stand far apart the slope between two of them comes and goes along a wall, so it is read over its neighbours too.
-        var isWide = double3.Distance(points[SurfaceChunk.IndexOf(0, 0)], points[SurfaceChunk.IndexOf(1, 0)]) > FarApart;
+        // Where points stand far apart the slope between two of them comes and goes along a wall, so it is read over its neighbours too. By the
+        // level alone, as Nodes side by side differ in size.
+        var isWide = Math.PI / 2 * ground.Radius / ((1L << chunk.Node.Level) * SurfaceChunk.Quads) > FarApart;
         var level = _edges.Length > 0 ? DetMath.Cos((_edges[0].At - _edges[0].Soft) * (Math.PI / 180)) : -2;
         for (var j = 0; j < SurfaceChunk.Samples; j++)
         {
