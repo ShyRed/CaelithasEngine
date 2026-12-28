@@ -48,9 +48,6 @@ Work a milestone left for a later one, filed where it fits. Planning a milestone
 
 | For | Work | From |
 | --- | --- | --- |
-| M3 | **Done** (slice 21). Sky ambient: moonlight and skylight on the terrain and on meshes, so the ground is not black before sunrise. Then revisit auto exposure's metering band (75th to 95th percentile), which stands in for it ([exposure.md](exposure.md#not-done)) | M2 slices 17 to 20 |
-| M3 | **Done** (slice 21). A test that measures aerial perspective on the terrain; today only the dawn goldens show it | M2 slice 19 |
-| M3 | **Done** (slice 22). Bloom, glare around the sun, local exposure, and scotopic vision (colour loss and blue shift at night, slow dark adaptation) | M2 slice 19 |
 | M4 | The sample's walking camera, with the character on spherical gravity: mouse look, settings for turn sensitivity and field of view, a critically damped follow of the ground's height | M2 slice 20 |
 | M4 | The sample's Time Warp: an on-screen readout, hold-to-warp as a setting, Scripted Runs that set the rate directly | M2 slice 20 |
 | M4 | Wind from the Atmosphere (`IAtmosphere.Wind`, feeding the GPU wind map that foliage reads), and gust fronts: part of M4's weather core, not the Nature foundation | M3 slice 17 |
@@ -69,6 +66,7 @@ Work a milestone left for a later one, filed where it fits. Planning a milestone
 | M7 | Anime metals that read as metal | M3 slice 15 |
 | M7 | Terrain weight-map layers, more than 4 layers, and materials per Node | M3 slice 16 |
 | M7 | A normal target for Anime's edge pass, so creases at one depth show | M3 slice 15 |
+| M7 | Building Generators bring large surfaces without a visible repeat ([texture-repeat.md](texture-repeat.md#large-surfaces)) | Worlds W5h |
 | M7 | Clustered local lights and decals | M3 plan |
 | M8 | A Debug View of the exposure histogram | M2 slice 19 |
 | M9 | Sky Objects without an Atmosphere, the look of the moon's Surface (craters), planets in the sky, the moon's opposition surge, haze past 124 km | M2 slices 18 and 19 |
