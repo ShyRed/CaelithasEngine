@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace CaelithasKingdoms.Game;
 
 // The camera stops of the morning (docs/plans/nature-foundation-sessions.md, "Camera stops"): named poses the
@@ -7,7 +9,7 @@ namespace CaelithasKingdoms.Game;
 // the morning. The eye is Height metres above the ground or the sea there, looking Pitch degrees above the horizon.
 internal readonly record struct CameraStop(
     string Name, double? Azimuth, double Metres, double? Look = null, double Height = CameraStop.EyeHeight, double Pitch = 8,
-    int Minutes = CameraStop.MinutesAfterSunrise)
+    int Minutes = CameraStop.MinutesAfterSunrise, (double Latitude, double Longitude) Place = default)
 {
     // A standing player's.
     public const double EyeHeight = 1.7;
@@ -40,6 +42,11 @@ internal readonly record struct CameraStop(
     public static readonly CameraStop Belt = new("belt", null, 0);
     public static readonly CameraStop Globe = new("globe", null, 0, null, 7_000_000, -90, 6 * 60);
 
+    // On the bank of a wide river, of a brook, and of a river between high mountains. Only once the ground there has its rivers.
+    public static readonly CameraStop River = new("river", null, 0, Pitch: 0);
+    public static readonly CameraStop Brook = new("brook", null, 0, Pitch: -3);
+    public static readonly CameraStop Valley = new("valley", null, 0, Pitch: 4);
+
     // Where the player lands on another world (--world, --go). Orbit and globe are over that place there, and none of the three
     // moves Universe Time.
     public static readonly CameraStop Land = new("land", null, 0);
@@ -67,6 +74,30 @@ internal readonly record struct CameraStop(
         "belt" => Belt,
         "orbit" => Orbit,
         "globe" => Globe,
-        _ => throw new ArgumentException($"With --body, --stop needs coast, inland, belt, orbit or globe, not '{value}'.", nameof(value)),
+        "river" => River,
+        "brook" => Brook,
+        "valley" => Valley,
+        _ when value.StartsWith(AtPlace, StringComparison.Ordinal) => ParsePlace(value),
+        _ => throw new ArgumentException($"With --body, --stop needs coast, inland, belt, river, brook, valley, orbit, globe or a place such as {AtPlace}-12.5,40,270, not '{value}'.", nameof(value)),
     };
+
+    private const string AtPlace = "at:";
+
+    // at:<latitude>,<longitude>,<azimuth>[,<height>[,<pitch>[,<minutes>]]], in degrees, metres and minutes after sunrise there:
+    // the same place on another ground.
+    private static CameraStop ParsePlace(string value)
+    {
+        var parts = value[AtPlace.Length..].Split(',');
+        var numbers = new double[6];
+        (numbers[3], numbers[4], numbers[5]) = (EyeHeight, 0, MinutesAfterSunrise);
+        for (var k = 0; k < parts.Length; k++)
+        {
+            if (parts.Length is < 3 or > 6 || !double.TryParse(parts[k], NumberStyles.Float, CultureInfo.InvariantCulture, out numbers[k]) || !(Math.Abs(numbers[k]) <= 1e8))
+            {
+                throw new ArgumentException($"--stop {AtPlace} needs latitude, longitude and azimuth in degrees, then if wanted height in metres, pitch and minutes after sunrise, such as {AtPlace}-12.5,40,270,1.7,5,60, not '{value}'.", nameof(value));
+            }
+        }
+
+        return new CameraStop("at", numbers[2], 0, null, numbers[3], numbers[4], (int)numbers[5], Place: (numbers[0], numbers[1]));
+    }
 }

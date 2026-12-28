@@ -26,8 +26,8 @@ public sealed class TreeGeneratorTests
     [InlineData("birch", "41c19e26f3f180f5798ec9db9e111d29")]
     [InlineData("broadleaf-low-poly", null)]
     [InlineData("broadleaf-interior", "d0f9c6e8629934c44b40299af79da6f4")]
-    [InlineData("conifer-edge", "196befddb3aa0f9e9866a25d917be630")]
-    [InlineData("conifer-interior", "27d9a1e03874485ef6afcb5a5472a7b8")]
+    [InlineData("conifer-edge", "a0a1bc460fbfaa39eae398bbe204d2d8")]
+    [InlineData("conifer-interior", "d0a10646b396c7c144bf7ec1d5bbd2ce")]
     public void Species_FixedSeed_SkeletonIsPinnedAndEveryStageIsPure(string species, string? hash)
     {
         // Both trees that the check grows, stage by stage.
@@ -57,7 +57,7 @@ public sealed class TreeGeneratorTests
         }
         else
         {
-            GoldenTest.Check(new TreeGenerator(), Recipe(species, 7), version: 7, hash, write, Scratch);
+            GoldenTest.Check(new TreeGenerator(), Recipe(species, 7), version: 8, hash, write, Scratch);
         }
 
         Assert.Equal(2 * (MeshBundle.LevelCount + 2), stages.Count);
@@ -427,6 +427,55 @@ public sealed class TreeGeneratorTests
             }
 
             return least;
+        }
+    }
+
+    // No leaf card is rooted in the trunk or flat against its bark, below the trunk's top, which carries leaves of its own: a
+    // spruce's needle spray there read as one huge leaf. Every card is rooted outside the bark, and all but the few on twigs
+    // that pass a trunk closely stand out by half their side, or by the trunk's radius where that is less.
+    [Theory]
+    [MemberData(nameof(Species))]
+    public void Species_FixedSeeds_LeavesStandClearOfTheTrunk(string species)
+    {
+        var scratch = new GenScratch(Scratch);
+        for (var seed = 1ul; seed <= 8; seed++)
+        {
+            scratch.Reset();
+            var tree = Grow(species, seed, scratch).Tree;
+            var recipe = Recipe(species, seed);
+            var level = tree.Mesh.Levels[0];
+            var trunk = tree.Skeleton.Nodes[..tree.Skeleton.Limbs[0].NodeCount].ToArray();
+            var leaves = level.Submeshes.ToArray().First(s => s.Material == TreeGenerator.LeafSlot);
+            var indices = level.Indices.Slice((int)leaves.FirstIndex, (int)leaves.IndexCount).ToArray();
+            var (cards, close) = (0, 0);
+            foreach (var corners in indices.Chunk(3).Select(t => t.Select(v => level.Vertices[(int)v]).ToArray()))
+            {
+                // Of a card's two triangles, the one that holds both corners at its stem.
+                var stem = corners.Where(v => v.TexCoord0.Y > corners.Average(c => c.TexCoord0.Y)).ToArray();
+                if (stem.Length != 2)
+                {
+                    continue;
+                }
+
+                cards++;
+                var root = (stem[0].Position + stem[1].Position) / 2;
+                if (root.Y > 0.75f * trunk[^1].Position.Y)
+                {
+                    continue;
+                }
+
+                var above = Math.Clamp(Array.FindIndex(trunk, n => n.Position.Y > root.Y), 1, trunk.Length - 1);
+                var (from, to) = (trunk[above - 1], trunk[above]);
+                var t = Math.Clamp((root.Y - from.Position.Y) / (to.Position.Y - from.Position.Y), 0, 1);
+                var axis = System.Numerics.Vector3.Lerp(from.Position, to.Position, t);
+                var radius = from.Radius + ((to.Radius - from.Radius) * t);
+                var away = System.Numerics.Vector3.Distance(root, axis);
+                Assert.True(away >= radius, $"{species} Seed {seed}: a leaf card at {root} is rooted {away} m from the axis of a trunk {radius} m in radius.");
+                close += away < radius + Math.Min(0.5f * recipe.LeafCluster, radius) - 0.02f ? 1 : 0;
+            }
+
+            Assert.True(cards > 100, $"{species} Seed {seed}: only {cards} cards were found.");
+            Assert.True(close <= cards / 200, $"{species} Seed {seed}: {close} of {cards} cards lie close to the bark.");
         }
     }
 

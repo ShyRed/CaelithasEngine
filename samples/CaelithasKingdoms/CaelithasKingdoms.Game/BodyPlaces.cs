@@ -6,9 +6,10 @@ namespace CaelithasKingdoms.Game;
 
 // Where a --body run's camera stops are: found on the body's map by fixed rules, so that any Seed has them and nobody picks
 // a pretty place. All lie within 50 degrees of the equator, where the sun rises every day. Up is +Z, as for HomeSky.
-internal sealed class BodyPlaces(BodyMap map, ISurface ground)
+internal sealed class BodyPlaces(BodyMap map, ISurface ground, ISurface? rivers = null)
 {
     private const double MostSine = 0.766;
+    private const double Degree = Math.PI / 180;
 
     // Metres above the sea on the shore, so the eye stands on dry ground.
     private const double Beach = 2;
@@ -22,6 +23,10 @@ internal sealed class BodyPlaces(BodyMap map, ISurface ground)
     {
         "inland" => Inland(),
         "belt" => Belt(),
+        "river" => River(150, 500, 0),
+        "brook" => River(10, 25, 0),
+        "valley" => River(40, 250, 900),
+        "at" => At(stop),
         _ => Coast(near),
     };
 
@@ -129,6 +134,84 @@ internal sealed class BodyPlaces(BodyMap map, ISurface ground)
 
         var place = best >= 0 ? _grid.Direction(best) : throw new InvalidOperationException("This body has no low land between 50 degrees north and south: pick another Seed.");
         return (place, East(place) * -1);
+    }
+
+    private static (double3 Direction, double3 Heading) At(in CameraStop stop)
+    {
+        var (latitude, longitude, azimuth) = (stop.Place.Latitude * Degree, stop.Place.Longitude * Degree, (stop.Azimuth ?? 0) * Degree);
+        var up = new double3(Math.Cos(latitude) * Math.Cos(longitude), Math.Cos(latitude) * Math.Sin(longitude), Math.Sin(latitude));
+        var east = East(up);
+        return (up, Unit((double3.Cross(up, east) * Math.Cos(azimuth)) + (east * Math.Sin(azimuth))));
+    }
+
+    // On the bank of the first river so wide that has the land around it so high, looking along the water. Cells with the most drained land come
+    // first for a wide one, all in the order of their numbers for a brook.
+    private (double3 Direction, double3 Heading) River(double least, double most, double relief)
+    {
+        var water = rivers ?? throw new InvalidOperationException("This body's ground has no rivers yet: put --settle before the stop.");
+        const double Step = 6;
+        const int Steps = 5_000;
+        for (var cell = 0; cell < _grid.Count; cell++)
+        {
+            var place = _grid.Direction(cell);
+            if (!IsLand(cell) || _height[cell] < 100 || SeaBeside(cell) >= 0 || (relief > 0 && _uplift[cell] < 500))
+            {
+                continue;
+            }
+
+            // Eastwards over some 30 km.
+            var east = East(place) * (Step / ground.Radius);
+            var begin = -1;
+            for (var step = 0; step < Steps; step++)
+            {
+                var here = Unit(place + (east * step));
+                var isWet = IsWet(here);
+                if (isWet && begin < 0)
+                {
+                    begin = step;
+                }
+                else if (!isWet && begin >= 0)
+                {
+                    var width = (step - begin) * Step;
+                    if (begin > 0 && width >= least && width <= most && TryBank(Unit(place + (east * (begin - 1))), Unit(place + (east * ((begin + step) / 2))), width, relief) is { } found)
+                    {
+                        return found;
+                    }
+
+                    begin = -1;
+                }
+
+                // Most of the way is far from any river.
+                step += isWet || begin >= 0 ? 0 : most < 100 ? 0 : 5;
+            }
+        }
+
+        throw new InvalidOperationException($"This body has no river from {least} to {most} m between 50 degrees north and south with land {relief} m over it: pick another Seed.");
+
+        bool IsWet(double3 at) => water.SampleLiquid(at).Level > Math.Max(1, water.Sample(at).Height);
+
+        // The heading is where the water goes on the farthest, seen from its middle.
+        (double3, double3)? TryBank(double3 bank, double3 middle, double width, double high)
+        {
+            var level = water.SampleLiquid(middle).Level;
+            var (side, ahead) = (East(middle), double3.Cross(middle, East(middle)));
+            var (farthest, heading) = (0.0, default(double3));
+            var top = 0.0;
+            for (var turn = 0; turn < 72; turn++)
+            {
+                var way = (side * Math.Cos(turn * 5 * Degree)) + (ahead * Math.Sin(turn * 5 * Degree));
+                var far = width / 4;
+                while (far < 20 * width && IsWet(Unit(middle + (way * (far / ground.Radius)))))
+                {
+                    far += width / 4;
+                }
+
+                (farthest, heading) = far > farthest ? (far, way) : (farthest, heading);
+                top = Math.Max(top, water.Sample(Unit(middle + (way * (2_500 / ground.Radius)))).Height - level);
+            }
+
+            return farthest > 2.5 * width && top >= high ? (bank, Unit(heading - (bank * double3.Dot(heading, bank)))) : null;
+        }
     }
 
     // Low land before the steepest mountain front: where the ground one or two cells on stands highest over the horizon.

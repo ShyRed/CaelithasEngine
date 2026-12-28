@@ -37,6 +37,46 @@ internal static class TerrainPosition
             Low(point.Z - high.Z, unit));
     }
 
+    // From a packed normal to the coarser level's, in 16 bits: the octahedral pair's two differences, each the square of eight bits with its
+    // sign. So next to nothing stays exact, and the largest is some 45 degrees. 0 for none.
+    // In the southern half the pair is folded over, and on the planes through the other axes two neighbours lie at two ends of the map. So
+    // there both are folded back first, which moves that fold to the northern half.
+    [HotPath]
+    public static uint Turn(uint normal, uint coarser)
+    {
+        (normal, coarser) = IsSouthern(normal) ? (Folded(normal), Folded(coarser)) : (normal, coarser);
+        return Root((short)(coarser & 0xFFFF) - (short)(normal & 0xFFFF)) | (Root((short)(coarser >> 16) - (short)(normal >> 16)) << 8);
+
+        static uint Root(int by) => (byte)(sbyte)(Math.Sign(by) * Math.Min(127, (int)Math.Round(Math.Sqrt(Math.Abs(by)))));
+    }
+
+    // The packed normal a turn leads to, as terrain-nodes.slang's turnedNormal works it.
+    [HotPath]
+    public static uint Turned(uint normal, uint turn)
+    {
+        if (turn == 0)
+        {
+            return normal;
+        }
+
+        var own = IsSouthern(normal) ? Folded(normal) : normal;
+        var to = Half((short)(own & 0xFFFF), (sbyte)(turn & 0xFF)) | (Half((short)(own >> 16), (sbyte)((turn >> 8) & 0xFF)) << 16);
+        return IsSouthern(normal) ? Folded(to) : to;
+
+        static uint Half(int by, int root) => (ushort)(short)Math.Clamp(by + (root * Math.Abs(root)), -32767, 32767);
+    }
+
+    private static bool IsSouthern(uint normal) => Math.Abs((int)(short)(normal & 0xFFFF)) + Math.Abs((int)(short)(normal >> 16)) > 32767;
+
+    // Over the octahedron's edge and back: the pair of the normal with its z turned over.
+    private static uint Folded(uint normal)
+    {
+        var (x, y) = ((int)(short)(normal & 0xFFFF), (int)(short)(normal >> 16));
+        return Half((32767 - Math.Abs(y)) * (x < 0 ? -1 : 1)) | (Half((32767 - Math.Abs(x)) * (y < 0 ? -1 : 1)) << 16);
+
+        static uint Half(int value) => (ushort)(short)value;
+    }
+
     // The eye in the body-fixed frame, encoded as the samples are, with what the encoding leaves out.
     [HotPath]
     public static TerrainEyeOffset Eye(double3 eye, double unit)

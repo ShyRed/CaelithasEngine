@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Globalization;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Generation;
@@ -746,6 +747,12 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         var (direction, heading) = _away is { Landing: { } landing } ? (landing.Direction, landing.Heading)
             : _generated is { } body ? body.Find(stop, _startDirection)
             : (_startDirection, _startHeading);
+        if (_generated is not null)
+        {
+            var (east, north) = (double3.Dot(heading, Normalize(new double3(-direction.Y, direction.X, 0))), heading.Z / Math.Sqrt(1 - (direction.Z * direction.Z)));
+            _game.RunLog.SetFact($"Stop {stop.Name}", string.Create(CultureInfo.InvariantCulture, $"at:{Math.Asin(direction.Z) / Degree:F6},{Math.Atan2(direction.Y, direction.X) / Degree:F6},{Math.Atan2(east, north) / Degree:F1}"));
+        }
+
         var walker = new GroundCamera(_walker!.Surface, _walker.Centre, direction, heading) { Pitch = stop.Pitch * Degree };
         _eyeHeight = HeightOf(stop);
         walker.Camera.VerticalFieldOfView = FieldOfView;

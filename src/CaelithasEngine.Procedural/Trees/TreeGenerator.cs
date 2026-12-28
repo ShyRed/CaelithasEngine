@@ -46,10 +46,10 @@ public sealed class TreeGenerator : Generator<TreeRecipe, TreeBundle>
     public override string Id => "tree";
 
     /// <inheritdoc />
-    public override int Version => 7;
+    public override int Version => 8;
 
     /// <inheritdoc />
-    public override int LookRevision => 4;
+    public override int LookRevision => 5;
 
     /// <inheritdoc />
     /// <exception cref="ArgumentOutOfRangeException">A Recipe field is out of its range; the message names it.</exception>

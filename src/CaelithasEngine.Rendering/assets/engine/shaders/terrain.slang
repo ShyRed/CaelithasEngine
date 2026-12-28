@@ -147,7 +147,7 @@ TerrainOut placedTerrainOf(NodeRecord node, NodeVertex place, bool last)
         float middleHeight = ((length(a.high + lowOf(a) * model1.w) + length(b.high + lowOf(b) * model1.w)) * 0.5) - model0.w - ((place.higher.y + place.higher.z) * (0.5 * place.left));
         float middleSlope = dot(normalA + normalB, up) * 0.5;
         float2 ground = float2(output.height - (place.higher.x * place.left), dot(ownNormal, up));
-        output.farGround = (di | dj) == 0 ? ground : lerp(ground, float2(middleHeight, middleSlope), k);
+        output.farGround = lerp(ground, float2(middleHeight, middleSlope), k);
     }
 
     output.terrain = uint(node.morph.w);

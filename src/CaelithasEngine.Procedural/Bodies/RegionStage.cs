@@ -169,8 +169,8 @@ internal readonly struct RegionSolveRecipe : IRecipe
 
 /// <summary>Runs a region's stages one after another as one Generator, which gives them the cache, priorities, cancelling and
 /// shared runs.</summary>
-/// <remarks>Its output is one layer, <see cref="Layer"/>: the last stage's height less the first's. What a region's rivers are made from
-/// (<see cref="RegionRivers.Ways"/>, <see cref="RegionRivers.Flow"/>) isn't kept before something reads them (W5e).</remarks>
+/// <remarks>Its output is <see cref="Layer"/>, the last stage's height less the first's, and what a region's rivers are made from
+/// (<see cref="RegionRivers.Ways"/>, <see cref="RegionRivers.Flow"/>). Plain ground, also that of a stage that failed, has none.</remarks>
 [Deterministic]
 internal sealed partial class RegionSolveGenerator(ILogger logger) : Generator<RegionSolveRecipe, BodyMap>
 {
@@ -200,13 +200,30 @@ internal sealed partial class RegionSolveGenerator(ILogger logger) : Generator<R
             if (TryRun(stage, new RegionStageInput(grid, region, ground.Coarse, shape, ground.Wear, map), first, limit, change, context) is not { } next)
             {
                 Array.Clear(change);
+                map = first;
                 break;
             }
 
             map = next;
         }
 
-        return new BodyMap(grid, [new BodyLayer<float>(Layer, change)]);
+        var (ways, flow) = Drained(map);
+        return new BodyMap(grid, [new BodyLayer<float>(Layer, change), ways, flow]);
+    }
+
+    private static (BodyLayer Ways, BodyLayer Flow) Drained(BodyMap map)
+    {
+        foreach (var layer in map.Layers)
+        {
+            if (layer.Name == RegionRivers.Ways)
+            {
+                return (layer, map.Layer<float>(RegionRivers.Flow));
+            }
+        }
+
+        var ways = new int[map.Grid.Count];
+        Array.Fill(ways, RegionRivers.Ends);
+        return (new BodyLayer<int>(RegionRivers.Ways, ways), new BodyLayer<float>(RegionRivers.Flow, new float[ways.Length]));
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A broken stage must not leave a hole that somebody waits for: the plain ground takes its place, on every machine alike.")]
