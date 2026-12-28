@@ -72,7 +72,7 @@ On each state from the Authority the client drops acknowledged inputs, resets to
 
 ### Interpolation and extrapolation
 
-Remote entities keep their last 8 poses. The render clock runs about 100 ms behind the Authority's (2 send intervals plus jitter margin, adapted to measured jitter) and is slewed (at most ±2%) toward the target, never jumped. A gap above a teleport threshold is a teleport: no blending. Free-flying entities pack two 60 Hz step poses into each 30 Hz tick packet, so remote motion does not stutter against the frame.
+Remote entities keep their last 8 poses. The render clock runs 2 send intervals behind the Authority's, plus a margin for jitter, adapted to what is measured: 67 ms in one process, where a state is sent each Tick of 1/30 s and nothing jitters, and about 100 ms over a network. It is slewed (at most ±2%) toward the target, never jumped. A gap above a teleport threshold is a teleport: no blending. Free-flying entities pack two 60 Hz step poses into each 30 Hz tick packet, so remote motion does not stutter against the frame.
 
 Extrapolation (dead reckoning) is only for Vehicles and projectiles when the buffer runs dry: at most 250 ms, velocity-based, with eased correction. Collision-heavy bodies freeze instead.
 
