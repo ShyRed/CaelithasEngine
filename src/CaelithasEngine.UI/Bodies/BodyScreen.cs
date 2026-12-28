@@ -208,7 +208,8 @@ public sealed class BodyScreen : IScreen
             OceanShare = _random.Next(4, 19) * 5 / 100.0,
             MeanTemperature = Math.Round(273.15 + (_random.Next(-1, 8) * 5), 2),
             Relief = _random.Next(6, 21) / 10.0,
-            Landforms = Landforms.Natural,
+            // Steep volcanoes have no shape on the ground yet.
+            Landforms = Landforms.Natural with { SteepVolcanoes = 0 },
         });
     }
 
