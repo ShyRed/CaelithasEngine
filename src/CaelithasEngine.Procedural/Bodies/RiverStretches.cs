@@ -56,6 +56,11 @@ internal sealed class RiverStretches
     // comes nearest.
     private const int Look = 5;
 
+    // How far a straight piece's middle may lie off a river's way, against half the river's width, and how many pieces may lie between two of
+    // the eight places a stretch is laid out with first.
+    private const double OffWay = 0.15;
+    private const int MostBetween = 4;
+
     // Where there is none, so that it never is the nearest.
     private const float None = -1e6f;
 
@@ -832,34 +837,47 @@ internal sealed class RiverStretches
             }
         }
 
-        // Eight places of a stretch first: they turn most places in the ground away.
+        // Eight places of a stretch first: they turn most places in the ground away. Where they show that a piece from one to the next would cut a
+        // bend's corner, as where the bending of space has drawn one out, more come between them.
         private static void Begin(RiverStretches of, Bend bend, Course course, int stretch)
         {
             var reach = course.Reach;
-            var steps = (reach.Steps + Stretches - 1) / Stretches;
-            if (bend.Places.Length < steps + 1)
-            {
-                bend.Places = new double3[steps + 8];
-            }
-
-            (bend.Steps, bend.Middle, bend.Beyond) = (steps, course.Places[stretch], float.NaN);
+            (bend.Middle, bend.Beyond) = (course.Places[stretch], float.NaN);
             bend.Half = (float)(RiverShape.WidthOf(reach.DischargeAt(1)) / of._size / 2);
             Span<double> at = stackalloc double[Lanes];
             Span<double3> places = stackalloc double3[Lanes];
             for (var k = 0; k < Lanes; k++)
             {
-                at[k] = PlaceOf(reach, stretch, First(k, steps), steps);
+                at[k] = PlaceOf(reach, stretch, k, Lanes - 1);
             }
 
             reach.Lay(at, places);
-            var widest = 0.0;
-            for (var k = 0; k < Lanes; k++)
+            var (widest, off) = (0.0, 0.0);
+            for (var k = 1; k < Lanes; k++)
             {
-                bend.Places[First(k, steps)] = places[k];
-                widest = Math.Max(widest, k == 0 ? 0 : (places[k] - places[k - 1]).Length());
+                widest = Math.Max(widest, (places[k] - places[k - 1]).Length());
+                off = Math.Max(off, k == Lanes - 1 ? 0 : (places[k] - ((places[k - 1] + places[k + 1]) * 0.5)).Length() / 4);
             }
 
-            bend.Widest = widest;
+            // Twice as many leave a quarter of what a piece's middle lies off the way.
+            var between = Math.Max(1, (reach.Steps + (Stretches * (Lanes - 1)) - 1) / (Stretches * (Lanes - 1)));
+            for (off /= between * between; off * of._radius > OffWay * bend.Half && between < MostBetween; off /= 4)
+            {
+                between *= 2;
+            }
+
+            var steps = between * (Lanes - 1);
+            if (bend.Places.Length < steps + 1)
+            {
+                bend.Places = new double3[steps + 8];
+            }
+
+            for (var k = 0; k < Lanes; k++)
+            {
+                bend.Places[k * between] = places[k];
+            }
+
+            (bend.Steps, bend.Widest) = (steps, widest);
         }
 
         // Between two of the eight none was found farther off than 1.7 of the widest gap.
@@ -868,7 +886,7 @@ internal sealed class RiverStretches
             var least = double.MaxValue;
             for (var k = 0; k < Lanes; k++)
             {
-                var off = bend.Places[First(k, bend.Steps)] - direction;
+                var off = bend.Places[k * (bend.Steps / (Lanes - 1))] - direction;
                 least = Math.Min(least, double3.Dot(off, off));
             }
 
@@ -883,15 +901,11 @@ internal sealed class RiverStretches
             Span<double> open = stackalloc double[steps + 1];
             Span<int> which = stackalloc int[steps + 1];
             var count = 0;
-            for (int k = 0, first = 0; k <= steps; k++)
+            var between = steps / (Lanes - 1);
+            for (var k = 0; k <= steps; k++)
             {
                 at[k] = PlaceOf(reach, stretch, k, steps);
-                while (first < Lanes - 1 && First(first, steps) < k)
-                {
-                    first++;
-                }
-
-                if (First(first, steps) != k)
+                if (k % between != 0)
                 {
                     (which[count], open[count]) = (k, at[k]);
                     count++;
@@ -952,9 +966,6 @@ internal sealed class RiverStretches
         }
 
         private static double PlaceOf(in RiverReach reach, int stretch, int step, int steps) => Math.Min(reach.End, (stretch + (step / (double)steps)) / Stretches);
-
-        // Which step the first eight places of a stretch are: spread over it, all of them where there are no more.
-        private static int First(int k, int steps) => ((k * steps) + 3) / (Lanes - 1);
 
         private static double BanksOf(in RiverReach reach) => 0.4 + (0.25 * RiverShape.DepthOf(reach.DischargeAt(1)));
 
