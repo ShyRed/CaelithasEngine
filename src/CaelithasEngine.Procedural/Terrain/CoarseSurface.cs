@@ -80,6 +80,10 @@ public sealed class CoarseSurface : ISurface
     }
 
     /// <inheritdoc/>
+    [HotPath]
+    public double NodeError(NodeId area, int level) => _ground.NodeError(area, level, LevelError(level));
+
+    /// <inheritdoc/>
     public SurfaceEstimate Estimate(NodeId node) => RockyGround.Estimate(_ground, node, _sea.Level);
 
     /// <inheritdoc/>

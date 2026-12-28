@@ -73,7 +73,7 @@ The most at any one place is 1,740 instead of 1,569 at Low and 843 instead of 72
 ### Weak spots
 
 - From orbit a young volcano is a rather even shape with a large cap of snow.
-- Seen from the shore a shield is a long, low line, as real ones are. Who expects a steep cone won't find one yet.
+- Seen from the shore a shield is a long, low line, as real ones are. The steep cones are the [fourth part](#fourth-part-steep-volcanoes).
 - On a map of the whole body chains look like strings of dots, since the ridge between them lies under water.
 
 ## Second part: old ranges
@@ -108,3 +108,46 @@ The rows "Volcano chains" and "Old mountains" now have the same three states as 
 **What changes for players:** a random planet's number gives another planet than before. "Everything as it comes" lets go of all rows, so it adds volcanoes and old ranges, and its help says so. The game's examples, the starting points and planets made in code without `Landforms` keep every bit, and their rows show 0 as set.
 
 **Preview:** `"natural": true` in a body's file.
+
+## Fourth part: steep volcanoes
+
+`Landforms.SteepVolcanoes`, pins of kind `SteepVolcano`, one row more on the menu's page, and the example planet **Fire Islands**, where the player lands before one. The [rules](../design/body-landforms.md#steep-volcanoes).
+
+**Bodies without them keep every bit:** no pinned hash moved. Random planets and "Everything as it comes" have none until the teeth named below are gone.
+
+**Where they stand:** on `Temperate` with `SteepVolcanoes` 1, twelve Seeds, 81 a planet, 84% of them along belts.
+
+**A Surface Chunk on one takes longer to make,** against the same ground without it:
+
+| Where | Times as long |
+| --- | --- |
+| Near the top | 1.90 to 1.95 |
+| On the flank | 1.74 to 1.80 |
+| Far from any | 1.00 |
+
+**With rivers too,** against ground without either: 1.59 times on a dry upper flank, and 1.72 on a body without rivers, over 60 Nodes. A river on a flank was looked for on 14 volcanoes and found on none, since they are hard and rivers go round them. So that case has no number. Beside rivers far from any volcano it was 1.39 against 1.12 without volcanoes, but over 4 Nodes only.
+
+**Looks at cones a new Node takes** for its error, on a cone itself, against walks over all of them. The error is asked for up to 19 times, for the Node and those below it, and the numbers are the sum. `NodeLists` keeps a list a Node down to level 5, and smaller Nodes use the one they lie in. None is missed at any level:
+
+| Cones on the body | All of them | From the list, mostly | At most | Small Nodes that have none |
+| --- | --- | --- | --- | --- |
+| 280 | 5,320 | about 120 | 209 | 96% |
+| 582 | 11,058 | about 220 | 437 | 94% |
+
+**A Frame,** without and then with them, in milliseconds, measured with the trial's shape, which had more bends in its gullies. The same places each time, once without the volcano's shape:
+
+| View | RTX 5090, High, 1080p | AMD integrated GPU (RDNA 2), Low, 720p |
+| --- | --- | --- |
+| 12 km away | 1.44 to 1.49, 1.59 | 16.3, 16.0 |
+| From the air | 1.31, 1.56 | 16.6, 16.4 |
+| 5 km away | 1.87, 1.73 | 23.0, 19.5 |
+| On the rim | 1.35, 2.96 | 14.1, 24.5 |
+
+**The Tile Pool runs out at Low.** At 1080p along the belts the pixel error went up to 10.6 to 12.9 at four of seven views. Plain ground without a volcano reached 10.6 too, so it is the Pool's size and not the cones.
+
+**Weak spots:**
+
+- **Teeth in narrow gullies and on the rim,** from afar and from the air. At Low nearly always, at High where a gully is deep and lies across the grid. A Node's vertices are further apart there than the gully is wide. Softer gullies would hide it and look wrong from nearby, so the shape stays exact, and fine shapes are to fade out with distance once a Node morphs towards its parent's ground.
+- **Ribs on the steep wall of a crater,** from the rim, for the same reason.
+- **They all have a small crater:** no caldera and no small cones on the flanks.
+- **Snow looks grey** in the snowy ones (issue 451).

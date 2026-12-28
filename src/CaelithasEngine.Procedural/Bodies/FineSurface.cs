@@ -60,6 +60,10 @@ internal sealed class FineSurface : ISurface
         return _errors[level];
     }
 
+    /// <inheritdoc/>
+    [HotPath]
+    public double NodeError(NodeId area, int level) => _ground.Coarse.NodeError(area, level, LevelError(level));
+
     public SurfaceEstimate Estimate(NodeId node)
     {
         Check(node);
@@ -125,6 +129,8 @@ internal sealed class FineSurface : ISurface
 
     private sealed class Changed(MapGround coarse, BodyField change) : IHeightField, IRiverGround
     {
+        public MapGround Coarse => coarse;
+
         public RiverField? Rivers => coarse.Rivers;
 
         public double3 Grain(double3 direction) => coarse.Grain(direction);

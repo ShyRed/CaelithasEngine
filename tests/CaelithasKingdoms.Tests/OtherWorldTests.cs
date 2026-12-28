@@ -241,8 +241,8 @@ public sealed class OtherWorldTests
     }
 
     // Wherever the sun stands, the player lands by day, on a shore with open water beside it where there is one, on low land where
-    // there is no sea, and on the sea where there is no land. A planet that promises mountains has them before the player, unless it
-    // has none.
+    // there is no sea, and on the sea where there is no land. A planet that promises mountains or a volcano has them before the player,
+    // unless it has none.
     [Theory]
     [InlineData(0.6, 1, 6_371_000, LandingGround.Shore)]
     [InlineData(0, 1, 6_371_000, LandingGround.Land)]
@@ -250,27 +250,33 @@ public sealed class OtherWorldTests
     [InlineData(0.6, 3, 1_048_000, LandingGround.Shore)]
     [InlineData(0, 0, 100_000, LandingGround.Land)]
     [InlineData(1, 0, 100_000, LandingGround.Sea)]
-    [InlineData(0.5, 3, 6_371_000, LandingGround.Front, true, 7)] // Seed 11 has no mountains by low land there under every sun
-    [InlineData(0, 3, 6_371_000, LandingGround.Front, true)]
-    [InlineData(0, 0, 100_000, LandingGround.Land, true)]
-    [InlineData(1, 1, 6_371_000, LandingGround.Sea, true)]
-    public void The_player_lands_by_day_on_the_best_ground_there_is(double sea, double relief, double radius, object expected, bool wantsMountains = false, ulong seed = 11)
+    [InlineData(0.5, 3, 6_371_000, LandingGround.Front, LandingHint.Mountains, 0, 7)] // Seed 11 has no mountains by low land there under every sun
+    [InlineData(0, 3, 6_371_000, LandingGround.Front, LandingHint.Mountains)]
+    [InlineData(0, 0, 100_000, LandingGround.Land, LandingHint.Mountains)]
+    [InlineData(1, 1, 6_371_000, LandingGround.Sea, LandingHint.Mountains)]
+    [InlineData(0.7, 1, 6_371_000, LandingGround.Land, LandingHint.Volcano, 3, Traits = ["Category", "Slow"])]
+    [InlineData(0.6, 1, 6_371_000, LandingGround.Shore, LandingHint.Volcano)]
+    public void The_player_lands_by_day_on_the_best_ground_there_is(double sea, double relief, double radius, object expected, object? hint = null, double volcanoes = 0, ulong seed = 11)
     {
-        var recipe = new BodyRecipe { Seed = seed, OceanShare = sea, Relief = relief, Radius = radius };
+        var recipe = new BodyRecipe { Seed = seed, OceanShare = sea, Relief = relief, Radius = radius, Landforms = new Landforms { SteepVolcanoes = volcanoes } };
         using var pool = new GenerationPool(new GenerationPoolOptions { Threads = 4, TeamThreads = 4, Priority = ThreadPriority.Normal });
         using var bakes = new BodyBakes(pool);
         var bake = bakes.Request(recipe);
+
+        // Steep volcanoes stand on the whole map only, which the game looks on.
+        BodyMap? map = null;
         Eventually.Until(
             () =>
             {
                 bakes.Integrate();
-                return bake.Shape is not null;
+                map = volcanoes > 0 ? bake.Coarse : bake.Shape;
+                return map is not null;
             },
-            "the shape");
-        var ground = new CoarseSurface(bake.Recipe, bake.Shape!);
+            "the map");
+        var ground = new CoarseSurface(bake.Recipe, map!);
         foreach (var sun in (ReadOnlySpan<double3>)[new(1, 0, 0), new(0, 0, 1), new(-0.6, 0.64, -0.48)])
         {
-            var landing = LandingSearch.Find(bake.Shape!, ground, sun, wantsMountains ? LandingHint.Mountains : LandingHint.None);
+            var landing = LandingSearch.Find(map!, ground, sun, (LandingHint)(hint ?? LandingHint.None));
             Assert.Equal(expected, landing.Ground);
             Assert.InRange(double3.Dot(landing.Direction, sun), 0.24, 0.88);
             Assert.True(LandingSearch.IsDay(landing.Direction, sun) && !LandingSearch.IsDay(landing.Direction, sun * -1));
@@ -291,6 +297,11 @@ public sealed class OtherWorldTests
             else if (landing.Ground == LandingGround.Front)
             {
                 Assert.Contains(Enumerable.Range(1, 40), step => Ahead(landing, step * 2_000, 0) > height + 1_000);
+            }
+            else if (volcanoes > 0)
+            {
+                // Its summit, in the middle of the view.
+                Assert.True(Ahead(landing, VolcanoViews.Away, 0) > height + 1_000);
             }
 
             double Ahead(in Landing from, double metres, double degrees)

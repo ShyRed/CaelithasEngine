@@ -71,6 +71,23 @@ All [E]. Along one range the highest tenth of the crest is 1.6 to 2.5 times as h
 
 **Not found:** ten Brink's distances in kilometres, a mean over all calderas, and slopes of cones between the youngest and the Pliocene.
 
+## Steep volcanoes: how many, and where
+
+Read in abstracts and excerpts, not in the full papers. The counts by kind are others' tallies of the Smithsonian's list.
+
+| What | Number | Source |
+| --- | --- | --- |
+| Volcanoes that erupted in the last 12,000 years | 1,206 | [Global Volcanism Program](https://volcano.si.edu/) |
+| Stratovolcanoes among 1,214 of them | 660 | [Tally of its list, version 5.2](https://magmatribune.com/volcanoes/) |
+| Stratovolcanoes where one plate goes under another | 564, so 85% | [The same](https://magmatribune.com/volcanoes/how-volcanoes-work/) |
+| From the trench to the volcanoes | 166 ± 60 km | Gill 1981, in [Stern 2002](https://agupubs.onlinelibrary.wiley.com/doi/10.1029/2001RG000108) |
+| Along island arcs of the open sea, once grown | About 200 km | [Stern 2010](https://personal.utdallas.edu/~rjstern/pdfs/Stern.%20ArcsGSL10%20.pdf) |
+| Volcanoes along 33,000 km of arcs | 839, so one for each 39 km [calc] | [Syracuse and Abers 2006](https://agupubs.onlinelibrary.wiley.com/doi/10.1029/2005GC001045) |
+| How they are spread | By chance in a band ten times as long as wide, with no even spacing (479 on 16 margins) | [De Bremond d'Ars and others 1995](https://agupubs.onlinelibrary.wiley.com/doi/10.1029/95JB02153) |
+| Mean slope of some 750 | 17°, from 3 to 30° | [Grosse and others, 2013](https://kazan.or.jp/iavcei2013/iavcei_hp/PDF/4A2_4H-O14.pdf) |
+
+**What follows:** most stand in a band 100 to 230 km behind the trench, at random places in it, and about one in seven elsewhere. **Open:** how many of them are as large as 6 to 21 km in radius. The most even ten of Grosse's are only 7.5 km wide, so it is a part of the 660.
+
 ## Targets for volcano chains
 
 | What | Earth | Target | Checked by |
