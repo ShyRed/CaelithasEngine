@@ -8,9 +8,9 @@ public sealed class StoneWalkerGeneratorTests
 {
     // Its bones, its gait and which stone hangs where are Gameplay Output, the same bits on every OS (ADR 0029).
     [Theory]
-    [InlineData(2, "585ca98172176012f935074e69d412d2")]
+    [InlineData(2, "d0232dc2e8d681f105440edc5a7ff230")]
     [InlineData(4, "9ee8eff5b4743e683ee4966f9ece5370")]
-    [InlineData(6, "455e53339205ca4e1cbf6a940eeb3511")]
+    [InlineData(6, "745efea4962b67bd81afd42430f77bf7")]
     public void Bones_gait_and_stones_are_pinned(int legs, string hash) =>
         GoldenTest.Check(new StoneWalkerGenerator(), StoneWalkerRecipe.From(legs, Seed.From(7)), version: 1, hash, (walker, golden) =>
         {

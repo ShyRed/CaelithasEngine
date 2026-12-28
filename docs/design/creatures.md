@@ -1,6 +1,6 @@
 # Creatures
 
-Status: the stone walker is being built (M4 slice B2): body, gait, the way from a Tick to the picture; animals and people come later ([research](../research/creature-generators.md)) · Packages: `CaelithasEngine.Procedural` (`Creatures`), `CaelithasEngine.Animation`, `CaelithasEngine.Core` (`Snapshots<T>`)
+Status: the stone walker is built (M4 slice B2); animals and people come later ([research](../research/creature-generators.md)) · Packages: `CaelithasEngine.Procedural` (`Creatures`), `CaelithasEngine.Animation`, `CaelithasEngine.Core` (`Snapshots<T>`)
 
 How creatures are made and walk, and how an entity gets from the Authority's Tick into a Frame. Clips, blending and skinning are in [animation.md](animation.md).
 
@@ -41,7 +41,7 @@ In the sample `WalkerSystem` moves them in the Tick, with exact arithmetic ([ADR
 - **No path search:** each Tick a walker takes the open way nearest to its goal, out of 17. With none it turns on the spot. Too little open ground to stop in slows it down, worked out along the bend it walks, so it never turns or stops with a jerk.
 - **The player** is looked at once from 12 m, for ten seconds; then it walks on, and its head follows them.
 
-A game asks for walkers by `--walkers`, 0 to 10. Any other command line has none, so runs that measure, capture or test stay as they were, and a game without walkers hosts no Authority.
+Started without any flag the sample has three; `--walkers` picks 0 to 10. Any other command line has none, so runs that measure, capture or test stay as they were, and a game without walkers hosts no Authority.
 
 ## From Tick to picture
 
