@@ -266,7 +266,7 @@ public sealed class RegionErosionTests
         Assert.True(seen.Ground.TryGetValue(0, out var solved), "The stage failed, so the game got plain ground.");
         Assert.Equal(alone, solved);
         using var hash = new GoldenHash();
-        Assert.Equal("fa4118fe6a3523a9406072f13d7cf66a", hash.Add<float>(alone).ToString());
+        Assert.Equal("d6966cf3af5ccbbf27557b9d79b3714c", hash.Add<float>(alone).ToString());
 
         // And its rivers, as far as this solve alone gives them.
         var (cut, wear) = (new BakeRegions(64), Wear(recipe));
@@ -284,7 +284,7 @@ public sealed class RegionErosionTests
         }
 
         Assert.True(made.Rivers.Nodes > 1_000, $"{made.Rivers.Nodes} nodes.");
-        Assert.Equal("355795af469a369e15fb837759f5f240", rivers.ToString());
+        Assert.Equal("085d78d0a7d6f4515c046010d9489f21", rivers.ToString());
     }
 
     // Laid out once a body, as in a game, though more slowly: a game lays more at once and gets the same.

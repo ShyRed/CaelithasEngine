@@ -135,6 +135,13 @@ public sealed record RenderingSettings
     public bool PlainImpostors { get; init; }
 
     /// <summary>
+    /// Whether ground that asks for it (<see cref="Terrain.TerrainMaterial.HexTiled"/>) is read through a lattice of hexagons, each from
+    /// another place of its textures, so that no repeat shows. It reads each texture 1.6 times on average instead of once. True by
+    /// default. Its pipelines are made once, at the first ground that asks for it.
+    /// </summary>
+    public bool HexTiling { get; init; } = true;
+
+    /// <summary>
     /// The most steps parallax occlusion mapping takes along a grazing eye ray, a quarter of them looking straight down:
     /// 32 by default, 0 for none. Clamped to 0 to 32.
     /// </summary>
@@ -152,6 +159,13 @@ public sealed record RenderingSettings
     /// <summary>How an Atmosphere's clouds draw where its <see cref="Atmospheres.AtmosphereInstance.Clouds"/> names a layer. Defaults to <see cref="CloudQuality.High"/>.</summary>
     [JsonConverter(typeof(JsonStringEnumConverter<CloudQuality>))]
     public CloudQuality Clouds { get; init; } = CloudQuality.High;
+
+    /// <summary>
+    /// How finely mist with light shafts draws where an Atmosphere's <see cref="Atmospheres.AtmosphereInstance.Mist"/> names a
+    /// layer. Defaults to <see cref="MistQuality.Off"/>; changing it rebuilds the render plan once.
+    /// </summary>
+    [JsonConverter(typeof(JsonStringEnumConverter<MistQuality>))]
+    public MistQuality Mist { get; init; }
 }
 
 /// <summary>How the game sets up rendering in code.</summary>

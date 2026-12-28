@@ -115,6 +115,9 @@ internal sealed unsafe partial class ViewPass
     // The ring's address of a View's constants.
     private ulong ViewAddress(int slot, int view) => _rings[slot].Address + (ulong)(view * sizeof(ViewConstants));
 
+    // The same, for the passes after the Views that read them too (MistPass).
+    internal ulong AddressOf(int slot, int view) => ViewAddress(slot, view);
+
     private DrawPush DrawPushFor(int slot, int view)
     {
         var ring = _rings[slot].Address;
@@ -210,6 +213,7 @@ internal sealed unsafe partial class ViewPass
         }
 
         WriteRing(ring, pass.Slot, _targetSize, rows, tableSlices, commandCount);
+        _lights.Record(pass.Commands, pass.Slot, views);
         _culledViews = views;
         _culledCascades = _preparedCascades;
         if (commandCount == 0)
@@ -758,6 +762,7 @@ internal sealed unsafe partial class ViewPass
             constants.PlacementsLeft = _works[slot].Address + (ulong)(_placementsStart + (v * PlacementsStride));
             constants.Placements = constants.PlacementsLeft + PlacementsHeader;
             WriteTemporal(v, ref constants, camera, view.Area, offset, size);
+            constants.LocalLights = _lights.Write(slot, v, camera, _content);
             ((ViewConstants*)ring.Mapped)[v] = constants;
             _cullViews[v] = new CullView(camera, _content.DetailScale);
         }

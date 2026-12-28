@@ -14,13 +14,15 @@ public sealed class LandformTests
     // At the size where volcanoes show. Only the ground: rivers and rain take most of a bake.
     private const int Size = 256;
 
-    // Every cache entry and every region of a body made before there were Landforms hangs on this.
+    // Every cache entry and every region of a body made before there were Landforms or Surface Classes hangs on this.
     [Fact]
-    public void Recipe_WithoutLandforms_KeepsTheKeyItHadBeforeThereWereAny()
+    public void Recipe_ThatAsksForNothingNew_KeepsTheKeyItHadBefore()
     {
         Assert.Equal("f6e4d1fad6b327375e2c82b4a020aea5", KeyOf(new BodyRecipe { Seed = 1 }));
         Assert.Equal("f6e4d1fad6b327375e2c82b4a020aea5", KeyOf(new BodyRecipe { Seed = 1, Landforms = new Landforms { VolcanoChains = 0, Pins = [] } }));
         Assert.NotEqual("f6e4d1fad6b327375e2c82b4a020aea5", KeyOf(new BodyRecipe { Seed = 1, Landforms = Landforms.Natural }));
+        Assert.Equal("f6e4d1fad6b327375e2c82b4a020aea5", KeyOf(new BodyRecipe { Seed = 1, SurfaceClasses = [.. SurfaceClasses.Default] }));
+        Assert.NotEqual("f6e4d1fad6b327375e2c82b4a020aea5", KeyOf(new BodyRecipe { Seed = 1, SurfaceClasses = SurfaceClasses.None }));
 
         static string KeyOf(BodyRecipe recipe)
         {
@@ -52,10 +54,10 @@ public sealed class LandformTests
 
     // The ground of one body with each kind, the same bits on every machine: Version and hash change together.
     [Theory]
-    [InlineData(LandformKind.VolcanoChain, 64, "82e94edb0bc885b5c229f857bdfb40e1")]
-    [InlineData(LandformKind.VolcanoChain, 256, "ce011bcecb21cd36d2230550e1b2da6f", Traits = ["Category", "Slow"])]
-    [InlineData(LandformKind.OldRange, 64, "51bf6453e9a5bf38f6a1cebd5f1917b8")]
-    [InlineData(LandformKind.OldRange, 256, "b85fdd8890a2efb40c663e8f84b51f2d", Traits = ["Category", "Slow"])]
+    [InlineData(LandformKind.VolcanoChain, 64, "c565df63b69661514c3c5439610b5f33")]
+    [InlineData(LandformKind.VolcanoChain, 256, "9884de17de96e1c4c26956d03c358d4d", Traits = ["Category", "Slow"])]
+    [InlineData(LandformKind.OldRange, 64, "e8a29969a4d03bef0bdf8f3a35812f64")]
+    [InlineData(LandformKind.OldRange, 256, "07a673eefc01351516a20ca78032c223", Traits = ["Category", "Slow"])]
     public void Ground_WithLandforms_IsPinnedByAGoldenHash(LandformKind kind, int size, string expected)
     {
         var recipe = kind == LandformKind.OldRange ? new BodyRecipe

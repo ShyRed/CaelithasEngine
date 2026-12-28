@@ -14,7 +14,7 @@ The player's way to other planets, and the run steps for looking at generated bo
 - **Who waits for a planet and picks another** no longer waits for the first.
 - **Who is in Settings** isn't taken away from there: the trip begins once they are back on the pause Screen.
 - **What can't be made** is a line for the player to read, on the pause Screen too. A run step fails instead.
-- **An example may say where to land** (`LandingHint`): High Desert and Giant Mountains start before a mountain front. A planet made from one keeps that.
+- **An example may say where to land** (`LandingHint`): High Desert and Giant Mountains start before a mountain front. Giant Mountains has Seed 8 since 2026-12-28 ([why](../plans/worlds-results-rain.md#the-cubes-edges)); what other docs measured on it before is of Seed 4. A planet made from one keeps that.
 
 ## To another world and back
 
@@ -56,6 +56,8 @@ Land warmer than 295 K has no snow either.
 
 It takes the mean of all land, so a world has no belts of desert and forest yet.
 
+**No visible repeat,** though no grass hides it: from Medium up its ground is read through hexagons, and patches vary it from 128 m on. At Low, without hexagons, the patches begin at 14 to 40 m ([texture-repeat.md](texture-repeat.md)).
+
 ### Where the player lands
 
 `LandingSearch` looks on the map by fixed rules, on a thread of its own:
@@ -77,7 +79,7 @@ Every `--measure` writes `worlds`: for each world asked for since Play, the seco
 
 - **`curtainSeconds`** is what the picture took to close and open on the way there, 0.65 s and a Frame or so. Without it the player would have landed that much sooner. The black in between isn't in it: that is waiting for the ground to stream in.
 - **`groundAfterLandingSeconds`** is the wait after the landing alone. −1 stands for what hasn't come.
-- **`stages`** has what ran in this wait: each stage's time, whether it came from the cache, and its longest stretch without a pause. The Bake's activity is in every Frame's `generationTeam` ([sample-measuring.md](sample-measuring.md#one-window---measure)).
+- **`stages`** has what ran in this wait, of the `bakeStages` the body's Bake has on its two maps: each stage's time, whether it came from the cache, and its longest stretch without a pause. The Bake's activity is in every Frame's `generationTeam` ([sample-measuring.md](sample-measuring.md#one-window---measure)).
 - **`again`** marks a second visit: the world was still one of the last four. Its `stages` are empty unless its maps were let go.
 - **`--world hash:1` to `hash:6`** asks for the worlds of the [exit criterion](../plans/worlds.md#exit-criterion) (`HashedWorlds`). The hash of the build's commit is the Seed of a row of Star Systems, whose rocky bodies are gone through in order: 1 to 5 are the first [Earthlike](planet-runtime.md#which-bodies) ones, 6 is the first other one; bodies locked to their star or with odd seasons are neither. No flag of the game changes them, and the log names the commit and each Seed. Changes not committed yet don't count, so measure a commit.
 

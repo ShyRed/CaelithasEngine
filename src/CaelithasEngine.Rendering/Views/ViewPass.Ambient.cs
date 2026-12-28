@@ -21,6 +21,10 @@ internal sealed unsafe partial class ViewPass
     private OcclusionView[] _occlusionViews = [];
     private bool _occlusionThisFrame;
     private readonly ContactShadows _contact = null!;
+    private readonly Lights.LocalLights _lights = null!;
+
+    // Whether a View took a local light in the last Frame drawn: then a night is exposed for what it lights.
+    public bool HasLocalLight => _lights.Any;
     private ContactView[] _contactViews = [];
     private int _contactSteps;
 
@@ -169,7 +173,7 @@ internal sealed unsafe partial class ViewPass
         var cover = _content.GroundCover!;
         _shadowMaps.Use(new ReceiverImages(
             sky.Sampled, sky.Sampler, _occlusion.Result, _occlusion.Depth, _occlusion.Sampler, canopy.Map, canopy.Sampler, _occlusion.Generation,
-            _contact.Result, _contact.Generation, _content.Atmosphere?.CloudShadowView ?? canopy.Map, cover.Sward, cover.Ground, cover.Sampler));
+            _contact.Result, _contact.Generation, _content.Atmosphere?.CloudShadowView ?? canopy.Map, cover.Sward, cover.Ground, cover.Sampler, _lights.Cells, _lights.List(slot)));
     }
 
     // In WriteRing, for View v over this area: the half-resolution texels its GTAO writes this Frame, which its shading

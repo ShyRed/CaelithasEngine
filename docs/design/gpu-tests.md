@@ -26,7 +26,7 @@ What a rendering session runs, from its branch, pushed:
 
 ## Local real-GPU runs
 
-Whole-game Scripted Runs carry the `LocalGpu` trait and run only on a real GPU. A PR that changes rendering or the sample game reports one local smoke run in its body: this command and its summary line, or a screenshot from `artifacts/screenshots/kingdoms/`.
+Whole-game Scripted Runs carry the `LocalGpu` trait and run only on a real GPU. A PR that changes rendering, the sample game, or the stages of a body's Bake reports one local smoke run in its body: this command and its summary line, or a screenshot from `artifacts/screenshots/kingdoms/`.
 
 ```bash
 git lfs pull
@@ -35,6 +35,14 @@ dotnet test -c Release --project tests/CaelithasKingdoms.Tests --filter-trait Ca
 ```
 
 It plays the morning and walks into the full-density forest under validation, about 2 min on a desktop RTX GPU: zero validation errors, allocation-free Frames, the forest's draw counts within M3's bars, and the screenshots kept for a person.
+
+**On an AMD GPU too.** A PR that changes the terrain's, the grass's or the shadows' shaders also runs those tests there, where one is at hand, and quotes the summary line. Two faults of AMD's shader compiler lay in main for days, as lavapipe can't show them and nobody ran these tests on it ([gpu-workarounds.md](gpu-workarounds.md)). The Vulkan loader picks the driver; the tests need no change:
+
+```bash
+VK_LOADER_DRIVERS_SELECT="*amd*" dotnet test -c Release --project tests/CaelithasEngine.Rendering.Tests --filter-class "*.TerrainRenderingTests" "*.GpuScatterTests" "*.GrassInteractionTests"
+```
+
+About 3 min on an AMD integrated GPU (RDNA 2).
 
 ## Sources
 

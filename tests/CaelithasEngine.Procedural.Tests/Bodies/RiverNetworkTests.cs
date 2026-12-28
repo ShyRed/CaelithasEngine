@@ -124,6 +124,8 @@ public sealed class RiverNetworkTests
             Assert.True((start.Direction - end.Direction).Length() < 1e-10 && Math.Abs(start.Level - end.Level) < 1e-6, $"A gap below node {node}.");
             if (down == node - 1)
             {
+                Assert.Equal(end.Direction, start.Direction);
+
                 // A corner shows over any length. Over some decimetres places round to one as well, over some metres a tight bend looks like one.
                 var turns = Enumerable.Range(0, 2).Select(k => k == 0 ? 1e-5 : 5e-5).Min(way =>
                 {
@@ -141,7 +143,7 @@ public sealed class RiverNetworkTests
         Assert.True(joints > 500 && jumps <= 0.002 * joints, $"At {jumps} of {joints} nodes more or less water goes on than came.");
         Assert.InRange(narrow.Winding, 1.2, 1.7);
         Assert.InRange(wide.Winding, 1, 1.1);
-        Assert.Equal("6daee829dc27f42b9ae7d7410330e98f", hash.ToString());
+        Assert.Equal("362c1c3ae6e611a9d1daa39103f152a7", hash.ToString());
     }
 
     // Rivers wind, so a side river's bends come to the other's water before its course does. That is where it ends: at the edge of the

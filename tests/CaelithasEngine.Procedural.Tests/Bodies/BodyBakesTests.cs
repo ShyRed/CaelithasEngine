@@ -214,6 +214,7 @@ public sealed class BodyBakesTests : IDisposable
                 Assert.True(body.Coarse!.Layer<float>(layer).Values.IndexOfAnyExceptInRange(0f, 200f) < 0, $"{recipe}: {layer} out of all bounds");
             }
 
+            Assert.True(body.Coarse!.Layer<byte>("class").Values.IndexOfAnyExceptInRange((byte)0, (byte)(SurfaceClasses.Default.Count - 1)) < 0, $"{recipe}: a place without a Surface Class");
             var (heights, uplift, plates) = (body.Coarse!.Layer<float>("height"), body.Coarse.Layer<float>("uplift"), body.Coarse.Layer<byte>("plate"));
             Assert.Equal(1, Arriving(body.Coarse), 0.0001);
             if (recipe.MeanTemperature is { } asked)
@@ -387,11 +388,11 @@ public sealed class BodyBakesTests : IDisposable
     }
 
     // What a game gets, on every machine: the shape from afar, and with the coarse map. One hash for the ground, one for its
-    // water, one for its temperatures and one for its rain, so a change in one shows that the others stand.
+    // water, one for its temperatures, one for its rain and one for its Surface Classes, so a change in one shows that the others stand.
     [Theory]
-    [InlineData(64, "a3ff40e41788e5e131e05786e745d210", "8206e448e25034f85fc49367fbe27b21", "3d94b223d3bd8095932af3a02e23929c", "57c2714d23ee6374899e1e0a14648d76")]
-    [InlineData(256, "a266435819b69831b04b776f0bfe84b8", "4418e6b050cb7b6257bbb75889370122", "6b4ad333a8f2c32d22d3b5fea3f9ac05", "a97415c05fbbb240c00789212709610c", Traits = ["Category", "Slow"])]
-    public void Request_OnlyASeed_GivesThePinnedMaps(int size, string ground, string water, string climate, string rain)
+    [InlineData(64, "9905f02d4947d6e5ca724623c91dbe2e", "68fed2ed070acd6fd5a45b4b5c9db8df", "439711bf0e0c47cf000f5c8f15e49884", "dbf943d4e79f48885786e33f63fb6fd1", "c6c29393e05b0279f8d740c5fce84c87")]
+    [InlineData(256, "86fc7067bc5b0be6a55baaaa3c98f757", "b2145b436bf3265bfc3051235a34b80b", "26609f1eac392a128c24fbb247ddcff4", "208454adeaad87ce3ebc5465f01688cb", "95328b9f5e5ff2276332941329aa7523", Traits = ["Category", "Slow"])]
+    public void Request_OnlyASeed_GivesThePinnedMaps(int size, string ground, string water, string climate, string rain, string classes)
     {
         using var pool = new GenerationPool(new GenerationPoolOptions { Threads = 4, TeamThreads = 4, Priority = ThreadPriority.Normal });
         using var bakes = new BodyBakes(pool);
@@ -406,8 +407,8 @@ public sealed class BodyBakesTests : IDisposable
 
         Assert.Equal(size, (size == 64 ? body.Shape : body.Coarse)?.Grid.Size);
         Assert.Equal(
-            (ground, water, climate, rain),
-            (Hash("plate", "height", "uplift", "goal", "hardness"), Hash("downstream", "drained", "lake"), Hash("temperature", "season-cosine", "season-sine"), Hash("rain", "runoff")));
+            (ground, water, climate, rain, classes),
+            (Hash("plate", "height", "uplift", "goal", "hardness"), Hash("downstream", "drained", "lake"), Hash("temperature", "season-cosine", "season-sine"), Hash("rain", "runoff"), Hash("class")));
 
         string Hash(params string[] layers)
         {

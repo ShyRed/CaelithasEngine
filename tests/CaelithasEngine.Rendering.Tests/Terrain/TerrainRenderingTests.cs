@@ -262,6 +262,75 @@ public sealed class TerrainRenderingTests : IDisposable
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
     }
 
+    // Hex Tiling (W5h): from above flat ground 28 m on, seven repeats of its textures and one of their broad tint, plain ground looks the
+    // same again; read through hexagons it doesn't, and its colour stays what it was. After 448 repeats the coordinates start again near
+    // the eye: a millimetre before and after that the ground is the same, or it would jump under a walker every 1.8 km.
+    [Fact]
+    public void Ground_read_through_hexagons_does_not_repeat_nor_jump_where_its_coordinates_start_again()
+    {
+        using var folder = new TemporaryFolder();
+        using var host = Start(nameof(TerrainRenderingTests) + " hexagons", folder, new int2(160, 120), null, []);
+        var renderer = host.Game.Rendering;
+        renderer.Hdr = HdrMode.Sdr;
+        renderer.Light = new DirectionalLight(default, new double3(0.9, 0.3, 0.3), new float3(1.3f), 0.15f);
+        var context = new GenContext(new GenScratch(0));
+        var surface = new TerrainGenerator().Generate(
+            new TerrainRecipe { Radius = 6_371_000, BaseHeight = 1_000, ContinentOctaves = 1, ContinentHeight = 1e-3, DetailOctaves = 1, DetailHeight = 1e-3 }, context);
+        var terrain = renderer.AddTerrain(surface, new UniversePosition(new ReferenceFrames().Root, default), new TerrainOptions { PoolSlots = 2048 });
+        var generator = new MaterialTextureGenerator();
+        var layer = new TerrainLayer(renderer.CreateMaterial(generator.Generate(MaterialRecipe.From(MaterialTemplate.Rock, Seed.From(16), 256), context)));
+        terrain.Material = new TerrainMaterial { Shore = layer, Flat = layer, Steep = layer };
+        var shots = 0;
+        var (here, next) = (From(0), From(7));
+        terrain.Material = terrain.Material with { HexTiled = true };
+        const double Step = 0.001 / 4;
+        var (hexHere, hexNext) = (From(0), From(7));
+        var (hexBefore, hexAfter) = (From(TerrainDraw.HexRepeats - Step), From(TerrainDraw.HexRepeats + Step));
+
+        TestContext.Current.TestOutputHelper?.WriteLine($"seven repeats {Difference(here, next):F2}, through hexagons {Difference(hexHere, hexNext):F2}, across their period {Difference(hexBefore, hexAfter):F2}");
+        Assert.True(Difference(here, next) < 2, $"Plain ground differs by {Difference(here, next):F1} of 255 after seven repeats.");
+        Assert.True(Difference(hexHere, hexNext) > 8, $"Read through hexagons it differs by only {Difference(hexHere, hexNext):F1} after seven repeats.");
+        Assert.True(Difference(hexBefore, hexAfter) < 0.5, $"Read through hexagons it differs by {Difference(hexBefore, hexAfter):F1} across their period.");
+        Assert.InRange(Mean(hexHere) / Mean(here), 0.93, 1.07);
+        renderer.Settings = renderer.Settings with { HexTiling = false };
+        Assert.True(Difference(here, From(0)) < 2, "A Quality without hexagons still draws them.");
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
+
+        // Straight down from 12 m, so many repeats along an axis of the body from the middle of a face.
+        PngImage From(double repeats)
+        {
+            // At the eye's own height, as its place is what the coordinates start from: counted 12 m below it would be 3 mm off after 448 repeats.
+            var place = new double3(surface.Radius + 1_012, repeats * terrain.Material!.TileSize, 0);
+            var walker = new GroundCamera(surface, terrain.Centre, place / place.Length(), North) { EyeHeight = 12, Pitch = -1.5 };
+            var view = renderer.AddView(walker.Camera);
+            Settle(host, terrain);
+            Texture[] maps = [.. terrain.Layers!.SelectMany(m => new[] { m.BaseColorTexture, m.NormalTexture, m.MetallicRoughnessTexture, m.HeightTexture }).Select(slot => slot.Current).OfType<Texture>()];
+            Eventually.Until(
+                () =>
+                {
+                    host.Client.RunFrame();
+                    return maps.All(map => map.ResidentLevel == 0);
+                },
+                "every map at full detail");
+            var file = folder.Combine("out", $"{shots++}.png");
+            var shot = renderer.TakeScreenshot(file);
+            Eventually.Until(
+                () =>
+                {
+                    host.Client.RunFrame();
+                    return shot.IsFinished;
+                },
+                "a screenshot");
+            Assert.True(shot.IsWritten, shot.Failure);
+            renderer.RemoveView(view);
+            return PngImage.Read(file);
+        }
+
+        static double Difference(PngImage one, PngImage other) => one.Samples.Zip(other.Samples, (a, b) => Math.Abs(a - b)).Average();
+
+        static double Mean(PngImage image) => image.Samples.Average(value => (double)value);
+    }
+
     // The far field (N8a): hills to the skyline from 60 m up, their meadow in patches past 128 m and forest on them past
     // 900 m, on the heights and slopes it grows on; a steady Frame with it allocates nothing; and it leaves ground the
     // Ground Cover map knows alone, however far the eye.
@@ -309,6 +378,10 @@ public sealed class TerrainRenderingTests : IDisposable
         var path = Shoot("terrain-far-field");
         Goldens.AssertMatches(path, Goldens.RendererOf(renderer.Timings.Report().Driver), "terrain-far-field");
         Allocations.AssertNone(host.Client.RunFrame, runs: 10);
+
+        // The patches turn the meadow between dry and wet on every GPU, those without a golden too: an AMD driver read the far field from
+        // elsewhere, and the meadow kept one colour, went dark or glowed (#533).
+        Assert.InRange(Spread(PngImage.Read(path)), 0.045, 0.062);
 
         // From 320 m up the far field covers all the ground, but the Ground Cover map lies under the camera, on Nodes
         // whose Grass Field is bare: there the layers show, as without a far field.
@@ -799,6 +872,22 @@ public sealed class TerrainRenderingTests : IDisposable
             "a screenshot");
         Assert.True(shot.IsWritten, shot.Failure);
         return PngImage.Read(file);
+    }
+
+    // How far red over green varies over a picture's lower half, its ground: the standard deviation.
+    private static double Spread(PngImage image)
+    {
+        double count = 0, sum = 0, squares = 0;
+        for (var y = image.Height / 2; y < image.Height; y++)
+        {
+            for (var x = 0; x < image.Width; x++)
+            {
+                var ratio = image.Sample(x, y, 0) / Math.Max(1.0, image.Sample(x, y, 1));
+                (count, sum, squares) = (count + 1, sum + ratio, squares + (ratio * ratio));
+            }
+        }
+
+        return Math.Sqrt((squares / count) - (sum / count * (sum / count)));
     }
 
     // How far two pictures are apart on average, of 255.

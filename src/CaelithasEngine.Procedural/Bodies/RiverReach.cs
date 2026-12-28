@@ -255,9 +255,7 @@ internal readonly struct RiverReach
         for (var from = 0; from < at.Length; from += Lanes)
         {
             Eight(at[from..], out var x, out var y, out var z);
-
-            // Eased in and out, or the river would have a slight corner at each node.
-            _bending.Bend(ref x, ref y, ref z, BentAt(SpaceBending.Single(Load(at[from..]))));
+            _bending.Bend(ref x, ref y, ref z, ShareAt(Load(at[from..])));
             for (var lane = 0; lane < Math.Min(Lanes, at.Length - from); lane++)
             {
                 places[from + lane] = new double3(x[lane], y[lane], z[lane]);
@@ -275,7 +273,7 @@ internal readonly struct RiverReach
         {
             var t = Load(at[from..]);
             var (x, y, z) = Course(t);
-            _bending.Bend(ref x, ref y, ref z, BentAt(SpaceBending.Single(t)));
+            _bending.Bend(ref x, ref y, ref z, ShareAt(t));
             for (var lane = 0; lane < Math.Min(Lanes, at.Length - from); lane++)
             {
                 places[from + lane] = new double3(x[lane], y[lane], z[lane]);
@@ -285,7 +283,11 @@ internal readonly struct RiverReach
 
     /// <summary>How much of the bending of space it takes along at a place (<see cref="RiverShape.BentAt"/>).</summary>
     /// <param name="t">As for <see cref="At"/>.</param>
-    internal double BentAt(double t) => _bent.From + ((_bent.To - _bent.From) * t * t * (3 - (2 * t)));
+    internal double BentAt(double t)
+    {
+        var eased = t * t * (3 - (2 * t));
+        return (_bent.From * (1 - eased)) + (_bent.To * eased);
+    }
 
     /// <summary>What flows at a place, in cubic metres a second.</summary>
     /// <param name="t">As for <see cref="At"/>.</param>
@@ -316,6 +318,14 @@ internal readonly struct RiverReach
         return new double3(x[0], y[0], z[0]);
     }
 
+    // The same as BentAt, bit by bit: two reaches that meet must be bent alike there, or rounding pulls them apart by up to a millimetre. Eased
+    // in and out, or the river would have a slight corner at each node.
+    private Vector256<float> ShareAt(Vector512<double> t)
+    {
+        var eased = t * t * (Vector512.Create(3.0) - (2 * t));
+        return SpaceBending.Single((_bent.From * (Vector512<double>.One - eased)) + (_bent.To * eased));
+    }
+
     private static Vector512<double> Load(ReadOnlySpan<double> at)
     {
         // Past the last one it stands again.
@@ -324,9 +334,6 @@ internal readonly struct RiverReach
         at[..Math.Min(at.Length, Lanes)].CopyTo(lanes);
         return Vector512.Create<double>(lanes);
     }
-
-    private Vector256<float> BentAt(Vector256<float> t) =>
-        Vector256.Create((float)_bent.From) + (Vector256.Create((float)(_bent.To - _bent.From)) * (t * t * (Vector256.Create(3f) - (t + t))));
 
     private (Vector512<double> X, Vector512<double> Y, Vector512<double> Z) Course(Vector512<double> t)
     {

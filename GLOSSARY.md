@@ -139,7 +139,7 @@ The kind of ground and life the Climate and height give a place on a body with l
 _Avoid_: zone (a Zone is a simulation volume), region, ecosystem
 
 **Surface Class**:
-What covers the ground at a place on any Orbital Body: a Biome where there is life, otherwise regolith, ice, lava plain, dune sea and so on. One table serves every body, so alien bodies add rows, not code.
+What covers the ground at a place on any Orbital Body: a Biome where there is life, otherwise regolith, ice, lava plain, dune sea and so on. The first row of the table in the body's Recipe that fits the place, so alien bodies change rows, not code.
 _Avoid_: terrain type, ground type
 
 **Weather System**:
@@ -456,6 +456,10 @@ _Avoid_: viewport (that is the ImGui and Vulkan term for the target rectangle)
 Where a View looks from: a Universe Position, an orientation, a field of view and a near plane. Several Views may share one.
 _Avoid_: eye (a VR View's camera is still a Camera), viewpoint
 
+**Local Light**:
+A light at a place, such as a torch, a campfire or a lamp, that fades with distance and ends at its reach. A game adds and moves it.
+_Avoid_: point light, dynamic light, light source (the sun is one too)
+
 **Shading Preset**:
 A named art style that decides how lit surfaces look, such as Photoreal or Anime. Materials stay the same when the preset changes. Each View has one; it brings a Shading Model, Post Effects and whether it draws Outlines.
 _Avoid_: style, look, shader set
@@ -579,7 +583,11 @@ _Avoid_: gain, intensity, boost
 
 **Aerial Perspective**:
 The light the air adds and takes away between a camera and a surface, stored per View as Froxels.
-_Avoid_: fog (fog is a separate medium)
+_Avoid_: fog (Mist is a separate medium)
+
+**Mist**:
+A layer of damp air over a body's ground, apart from its Atmosphere's clean air, lit through the shadow maps so that shafts of light show in it.
+_Avoid_: fog, haze, volumetric fog
 
 **Froxel**:
 A cell of a volume aligned with a View's frustum: a screen tile times a depth slice.
@@ -656,6 +664,10 @@ _Avoid_: splat, terrain texture, layer (alone, in rendering code)
 **Far Field**:
 How a Terrain Material's ground looks past what is drawn on it: a meadow in large patches of kind and brightness from the Ground Cover map's edge on, and forest where the game's trees no longer draw. Worked out per pixel from the ground's point, height and slope and where the eye is, so Visual Output with no Asset behind it.
 _Avoid_: macro texture, colour map, distant terrain, canopy (that is the renderer's map of crowns)
+
+**Hex Tiling**:
+Reading a surface's textures through a lattice of hexagons, each from another place, so that no repeat shows. For surfaces without an order, such as rock and soil.
+_Avoid_: stochastic tiling, tile randomisation
 
 **Body-fixed Triplanar**:
 Ground texture coordinates taken along the body-fixed frame's three axes, from the eye's position reduced in double plus each point's eye-relative offset, so they depend only on the point and the eye: no seam at cube-face edges and no planet-scale float.

@@ -354,6 +354,9 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
         EnsureFlatField();
     }
 
+    // View v's body, and its camera's altitude above that body's ground radius in metres, after Prepare.
+    internal (AtmosphereInstance Body, float Altitude) BodyAt(int view) => (_content.Atmospheres[_bodyOf[view]], _views[view].Radii.Z);
+
     // The altitude whose sun and moon light the surfaces of a View: the camera's while it is near them, sinking to the ground
     // as it rises past them.
     private static double LitAltitude(double altitude) =>

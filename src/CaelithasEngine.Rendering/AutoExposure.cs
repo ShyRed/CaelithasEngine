@@ -70,6 +70,13 @@ public sealed record AutoExposure
     /// </remarks>
     public ImmutableArray<ExposureCompensation> CompensationCurve { get; init; } = [];
 
+    /// <summary>How bright a night's part lit by local lights shows, in stops against Middle Grey: -1 by default, so a fire's circle still looks like night.</summary>
+    /// <remarks>
+    /// Counts only with a <see cref="LocalLight"/> in the scene, an Atmosphere and no more open light than twilight's:
+    /// the brightest quarter of the picture then never shows brighter than this, however black the rest is.
+    /// </remarks>
+    public double LocalLightStops { get; init; } = -1;
+
     /// <summary>How fast the exposure follows a brighter scene, in EV per second: 3 by default.</summary>
     public double LightAdaptationSpeed { get; init; } = 3;
 
@@ -102,6 +109,11 @@ public sealed record AutoExposure
         if (!double.IsFinite(MinEv100) || !double.IsFinite(MaxEv100) || MinEv100 > MaxEv100)
         {
             throw new ArgumentOutOfRangeException(nameof(MinEv100), MinEv100, $"The clamp needs finite EV100s with MinEv100 ≤ MaxEv100; MaxEv100 is {MaxEv100}.");
+        }
+
+        if (!double.IsFinite(LocalLightStops))
+        {
+            throw new ArgumentOutOfRangeException(nameof(LocalLightStops), LocalLightStops, "How bright local lights show is in stops against Middle Grey, such as -1.");
         }
 
         if (!double.IsFinite(Compensation))

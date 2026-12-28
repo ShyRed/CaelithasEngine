@@ -47,8 +47,8 @@ internal sealed class Forest : IDisposable
     private bool _nearPlaced;
 
     // verticalFieldOfView: the camera's, in radians, which sets how far trees draw as meshes (MeshReach). logger: hears of
-    // the Assets' Generators that failed.
-    public Forest(Renderer renderer, AssetCache cache, GenerationPool pool, ISurface ground, UniversePosition centre, ForestRecipe recipe, QualityLevel quality, double verticalFieldOfView, TimeProvider time, ILogger logger)
+    // the Assets' Generators that failed. strips: what the grass keeps off and grows tall beside.
+    public Forest(Renderer renderer, AssetCache cache, GenerationPool pool, ISurface ground, UniversePosition centre, ForestRecipe recipe, QualityLevel quality, double verticalFieldOfView, TimeProvider time, ILogger logger, ReadOnlySpan<GrassStrip> strips = default)
     {
         _time = time;
         _focal = 1 / Math.Tan(verticalFieldOfView / 2);
@@ -59,7 +59,7 @@ internal sealed class Forest : IDisposable
         _centre = centre;
         _quality = quality;
         _scatter = new ScatterGenerator().Generate(recipe.Scatter(ground.Radius, quality.Density, quality.Mantle), new GenContext(new GenScratch(0)));
-        _fields = new GrassFieldGenerator().Generate(recipe.GrassField, new GenContext(new GenScratch(0)));
+        _fields = new GrassFieldGenerator().Generate(recipe.GrassField, new GenContext(new GenScratch(0))).Around(strips);
         _margin = _scatter.WithMargin(_fields.MarginFor(_scatter));
         _treeScale = _scatter.Recipe.Layers[ForestRecipe.TreeLayer].MaxScale;
         _nodeSlack = NodeSide(ground, _scatter) * 0.75;
