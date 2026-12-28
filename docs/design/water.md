@@ -1,6 +1,6 @@
 # Water
 
-Status: the liquid seam and the terrain's sea level (Worlds slice W1a) and the sea's drawing (W1b) built; waves, lakes, rivers and underwater designed, not built (M4's boat may need it first; rivers and lakes come with the Worlds phase, [roadmap.md](roadmap.md)) · Moved from [rendering.md](rendering.md) · Packages: `CaelithasEngine.Universe` (`ISurface.SampleLiquid`, `BuildLiquid`, `LiquidSample`, `LiquidKind`), `CaelithasEngine.Rendering` (drawing), `CaelithasEngine.Procedural` (sea level, `RiverField`, wave sum)
+Status: the liquid seam and the terrain's sea level (Worlds slice W1a) and the sea's drawing (W1b) and rivers the grid is too coarse for built; waves, lakes, flowing water and underwater designed, not built (M4's boat may need it first; rivers and lakes come with the Worlds phase, [roadmap.md](roadmap.md)) · Moved from [rendering.md](rendering.md) · Packages: `CaelithasEngine.Universe` (`ISurface.SampleLiquid`, `BuildLiquid`, `LiquidSample`, `LiquidKind`), `CaelithasEngine.Rendering` (drawing), `CaelithasEngine.Procedural` (sea level, `RiverField`, wave sum)
 
 Water comes from the body's `ISurface` liquid layer (sea level and water bodies, [universe.md](universe.md)), so rendering, buoyancy and audio read one source.
 
@@ -38,7 +38,7 @@ Research: [planet-water-bodies.md](../research/planet-water-bodies.md), [erosion
 `TerrainDraw.Water.cs`, `TerrainWater` and `engine/shaders/water.slang`. It draws whatever level and kind the seam gives; `TerrainInstance.LiquidVisible` turns it off for a game with water of its own.
 
 - **The terrain's Nodes, drawn again at the level.** Each vertex is the ground's own, morphed as the ground is and lifted by its depth. So ground and liquid cross where the drawn depth is 0 at every moment of a morph, and the depth test finds the shoreline per pixel. Clamping the ground's grid to the level would put the shore on triangle edges, and a separate ocean mesh knows only one level.
-- **Depths sit beside the Tile Pool's slots,** a float per sample, and only for a terrain that may be wet: `LiquidBounds` against `Bounds` on the six root Nodes when it is added. A dry one gets no buffer, no pipeline and no draw.
+- **Depths sit beside the Tile Pool's slots,** a float per sample, and only for a terrain that may be wet: `LiquidBounds` against `Bounds` on the six root Nodes when it is added. A dry one gets no buffer, no pipeline and no draw. How a sample lies to its river follows them, 4 bytes more ([below](#rivers-the-grid-is-too-coarse-for)).
 - **A drowned Node** (all its ground under the level) doesn't draw or cast its ground while the eye is a metre or more above the level. From under it, only the ground draws. Its liquid takes every eighth row where the flat facets' sag stays under the level's own error.
 - **Opaque, in the depth pre-pass,** with normals, motion and the material `Water`. So GTAO, TAA and Hi-Z treat it as ground, and light under it costs nothing. The sea floor's colour is worked out from the ground's rules at the known depth, not read from the pixel behind, so there is no refraction yet.
 - **Colour by depth** is the liquid's absorption and back-scatter over the floor's colour (Maritorena, Morel and Gentili 1994), so it follows the Liquid Kind: Photoreal draws the kind as it is, and Anime takes a sixth of its back-scatter (`AnimeScatter`), an art choice for its deep tones.
@@ -47,6 +47,19 @@ Research: [planet-water-bodies.md](../research/planet-water-bodies.md), [erosion
 - **The shore** ends in a film a few centimetres deep over the floor's colour, with a line of foam 0.8 m of beach wide that breathes slowly.
 - **Anime** draws three flat tones by depth, a two-step sky tint, hard-edged foam and hard sparkles.
 - **The walker** (`GroundCamera`) stands on the higher of ground and liquid until M4 has swimming.
+
+## Rivers the grid is too coarse for
+
+Water shows where a drawn triangle lies under its level. A river much narrower than the distance between samples falls between them, and breaks into ponds and then into nothing. So the terrain's water draws such a river from numbers instead of from its bed, for any Surface that gives them.
+
+- **A `LiquidSample` says how a place lies to the nearest river:** how far from its middle, with a sign for the side (`Across`), how wide the river is (`RiverWidth`), and whether the level is the river's or a sea's (`IsRiver`). Between samples `Across` crosses 0 at the river's middle, so a pixel knows the river's true width whatever the grid's. A Surface without rivers leaves them at 0 and draws as before.
+- **It takes over by the distance between samples:** nothing at a quarter of the river's width, all of it at half. Near the eye the bed alone makes the water, down to the pixel. The river's own bed counts as dry as the line takes over, or its ponds would show as beads. A sea or a lake beside it still counts.
+- **The water lies on the ground there,** lifted by 2e-4 of the distance to the eye, a tenth of a pixel, and pixels past half the width are thrown away in the pre-pass and in the shading.
+- **It morphs as the ground does.** A Node at the end of its morph has the share, width and lift that the coarser one starts with, so nothing jumps when one takes over from the other.
+- **A river ends where it ends.** Past its first or last place the width runs out on to below 0, so no grid carries it on above its spring.
+- **Stored in whole numbers,** 16 bits each: `Across` in sixteenths of a metre, the width in eighths. 16-bit floats would need a device feature the engine doesn't ask for.
+- **Cost:** 17,956 bytes a slot, on wet terrains only: 35 MiB for 2,048 slots, at every Graphics Quality.
+- **Not solved:** a river narrower than a pixel shimmers or vanishes, and seen from 40 km and more even a wide one needs a width of its own on the screen (W6b).
 
 ## Design
 
@@ -64,6 +77,7 @@ The depth pre-pass's normals and depth ([depth-prepass.md](depth-prepass.md)) ar
 - The Gameplay wave sum has golden values on Windows and Linux.
 - River levels never rise downstream, and a point inside a river reads the river's level at three Detail Levels.
 - Shoreline: the liquid crossing equals the height and level crossing (built, W1a, with the equality of Node and point). Drawn, it lies within a pixel of a CPU twin's crossing while Nodes morph, and the water's motion is the twin's (`MotionTests`).
+- A river too narrow for the grid is drawn without a gap, at a full and at a half grid (`TerrainRenderingTests`); a generated river's numbers cross 0 at its middle and end at its spring (`RiverFieldTests`).
 - Two goldens, `water-coast` and `water-coast-anime`; a body whose sea lies under all its ground draws no water.
 
 ## Open questions
