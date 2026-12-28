@@ -864,7 +864,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
             {
                 var sample = SurfaceChunk.IndexOf(i, j);
                 wetAfter |= depths[sample] >= 0;
-                if (depths[sample] + (higher.IsEmpty ? 0 : Math.Max(higher[sample], 0)) >= 0)
+                if (depths[sample] + (higher.IsEmpty ? 0 : Math.Max(higher[sample], 0)) >= 0 || chunk.IsBesideLine(sample))
                 {
                     for (var y = Math.Max((j - Near - 1) >> 3, 0); y <= Math.Min((j + Near) >> 3, Blocks - 1); y++)
                     {
@@ -894,7 +894,9 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
                     }
 
                     var p = points[index];
-                    p *= 1 + (depths[index] / Math.Sqrt(double3.Dot(p, p)));
+                    // Beside a river too narrow for the grid the liquid lies on the ground (water.slang).
+                    var lift = chunk.IsBesideLine(index) ? Math.Max(depths[index], 0) : depths[index];
+                    p *= 1 + (lift / Math.Sqrt(double3.Dot(p, p)));
                     min = new double3(Math.Min(min.X, p.X), Math.Min(min.Y, p.Y), Math.Min(min.Z, p.Z));
                     max = new double3(Math.Max(max.X, p.X), Math.Max(max.Y, p.Y), Math.Max(max.Z, p.Z));
                 }

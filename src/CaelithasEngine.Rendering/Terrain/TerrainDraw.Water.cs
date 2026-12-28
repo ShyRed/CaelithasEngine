@@ -158,7 +158,7 @@ internal sealed unsafe partial class TerrainDraw
         TerrainInstance terrain, in Batch ground, ReadOnlySpan<TerrainNode> drawn, in TerrainEye eye, uint4 layers, float4 sward, int index, uint firstBit)
     {
         var streamer = terrain.Streamer;
-        _waters[index] = TerrainWater.Of(terrain.Pool.DepthAddress, ground.Textured ? layers.X : TerrainWater.NoRow, sward, eye.Position, _seconds);
+        _waters[index] = TerrainWater.Of(terrain.Pool.DepthAddress, terrain.Pool.LineAddress, ground.Textured ? layers.X : TerrainWater.NoRow, sward, eye.Position, _seconds);
         for (var kind = 1; kind < BatchKinds; kind++)
         {
             var batch = index + (kind * _placed);

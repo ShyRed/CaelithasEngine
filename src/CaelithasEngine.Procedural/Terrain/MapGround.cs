@@ -77,7 +77,7 @@ internal sealed class MapGround : IHeightField
     /// <param name="isSparse">As for <see cref="RiverField.Look"/>.</param>
     /// <param name="water">The river's level.</param>
     [HotPath]
-    public double Height(double3 direction, double change, bool isSparse, out double water)
+    public double Height(double3 direction, double change, bool isSparse, out RiverWater water)
     {
         Rivers!.Look(direction, isSparse, out var place);
         var strength = _shape.StrengthAt(direction, out var steep);
@@ -87,7 +87,7 @@ internal sealed class MapGround : IHeightField
 
     /// <summary>The same for two changes, with one look at the rivers.</summary>
     [HotPath]
-    public (double Now, double Before) Heights(double3 direction, double change, double changeBefore, bool isSparse, out double water)
+    public (double Now, double Before) Heights(double3 direction, double change, double changeBefore, bool isSparse, out RiverWater water)
     {
         Rivers!.Look(direction, isSparse, out var place);
         var strength = _shape.StrengthAt(direction, out var steep);

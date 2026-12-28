@@ -544,6 +544,51 @@ public sealed class TerrainRenderingTests : IDisposable
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
     }
 
+    // From 3 km up its bed lies between the grid's samples, 153 m apart, and hardly any of them finds it: the river is whole all the same, and
+    // no wider than it is.
+    [Theory]
+    [InlineData(TerrainGrid.Full)]
+    [InlineData(TerrainGrid.Half)]
+    public void A_river_too_narrow_for_the_grid_is_whole(TerrainGrid grid)
+    {
+        using var folder = new TemporaryFolder();
+        using var host = Start(nameof(TerrainRenderingTests) + " narrow river", folder, new int2(256, 144), null, []);
+        var renderer = host.Game.Rendering;
+        renderer.Hdr = HdrMode.Sdr;
+        renderer.PostEffects = PostEffects.None;
+        renderer.Settings = renderer.Settings with { TerrainGrid = grid };
+        const double Radius = 100_000;
+        const double Width = 60;
+
+        // Askew to the grid, and from left to right in the picture.
+        var ahead = double3.Cross(double3.Cross(Place, North), Place);
+        var across = double3.Cross(ahead, Place);
+        var left = (ahead * Math.Cos(0.4)) + (across * Math.Sin(0.4));
+        left *= 1 / Math.Sqrt(double3.Dot(left, left));
+        var surface = new RiverSurface(Radius, left, Width);
+        var camera = new GroundCamera(surface, new UniversePosition(new ReferenceFrames().Root, default), Place, left) { EyeHeight = 3_000, Pitch = -1.55 };
+        renderer.Light = new DirectionalLight(default, Place, new float3(1.3f), 0.15f);
+        renderer.AddView(camera.Camera);
+        var terrain = renderer.AddTerrain(surface, camera.Centre, new TerrainOptions { MaxLevel = 4, ContactLevel = 0 });
+        Settle(host, terrain);
+        var with = Picture(host, folder.Combine("out", $"river-{grid}.png"));
+        terrain.LiquidVisible = false;
+        Settle(host, terrain);
+        var without = Picture(host, folder.Combine("out", $"dry-{grid}.png"));
+
+        var metres = 2 * 3_000 * Math.Tan(camera.Camera.VerticalFieldOfView / 2) / with.Height;
+        var (broken, wide) = (0, 0);
+        for (var x = 0; x < with.Width; x++)
+        {
+            var wet = Enumerable.Range(0, with.Height).Where(y => Enumerable.Range(0, 3).Any(channel => Math.Abs(with.Sample(x, y, channel) - without.Sample(x, y, channel)) > 0.02)).ToArray();
+            broken += wet.Length == 0 ? 1 : 0;
+            wide += wet.Length > 0 && (wet[^1] - wet[0]) * metres > (Width * 1.3) + (2 * metres) ? 1 : 0;
+        }
+
+        Assert.True((broken, wide) == (0, 0), $"Of {with.Width} columns of the picture {broken} show no water and {wide} too much of it.");
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
+    }
+
     // Ground that rises by 5 m with the eye on it hardly changes the picture, but for its textures, which are fixed to the
     // body: early in the fade it still carries those of its place before, instead of sliding over them. Then back down under
     // the half grid, which swaps them out of focus instead of dissolving them.
