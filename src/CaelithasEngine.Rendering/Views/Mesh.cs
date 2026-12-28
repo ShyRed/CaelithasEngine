@@ -523,7 +523,8 @@ public sealed unsafe class Mesh : IDisposable
 
     internal MeshUpload? Upload { get; }
 
-    /// <summary>Waits for the GPU to go idle, then frees its part of the mesh buffer. Remove its <see cref="MeshInstance"/>s first.</summary>
+    /// <summary>Waits for the GPU to go idle, then frees its part of the mesh buffer and its Impostor's textures. Remove its <see cref="MeshInstance"/>s first.</summary>
+    /// <remarks>Its materials stay, as other meshes may share them: give those back with <see cref="Renderer.RemoveMaterial"/>.</remarks>
     /// <exception cref="InvalidOperationException">The mesh was loaded: the renderer owns it.</exception>
     public void Dispose()
     {
