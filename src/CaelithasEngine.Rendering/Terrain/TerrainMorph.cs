@@ -5,7 +5,7 @@ using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasEngine.Rendering.Terrain;
 
-// The CPU mirror of terrain-nodes.slang's morph (docs/design/terrain-rendering.md), which tests hold to: each vertex of a
+// The CPU mirror of terrain-nodes.slang's morph (docs/design/terrain-morph.md), which tests hold to: each vertex of a
 // Node's 65 × 65 grid slides in 3D onto its parent's ground: an even one to the parent's sample at its place, an odd one to
 // the midpoint of the two samples the parent draws a straight edge
 // between. With every quad's diagonal from (i, j) to (i + 1, j + 1), as the shared grid mesh draws it, the fully morphed

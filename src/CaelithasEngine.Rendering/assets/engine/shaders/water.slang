@@ -107,7 +107,8 @@ WaterVertex placedWater(uint vertex, uint instance, bool last)
     WaterVertex o;
     o.depth = own;
     o.slope = steepnessOf(normal, up);
-    if (place.k != 0.0)
+    // Where the parent has no liquid at one of the two, there is nothing to go to, and the depth stays until it takes over.
+    if (place.k != 0.0 && min(a, b) >= NoLiquid)
     {
         float3 there = ((upA * a) + (upB * b)) * 0.5;
         lift = place.k == 1.0 ? there : lift + ((there - lift) * place.k);
@@ -125,7 +126,7 @@ WaterVertex placedWater(uint vertex, uint instance, bool last)
     o.relative = p;
     o.up = up;
     // A sample without liquid has no surface to join: its triangles are dropped, as a NaN position drops them.
-    if (min(own, min(a, b)) < NoLiquid)
+    if (own < NoLiquid)
     {
         o.position = float4(asfloat(0x7FC00000u));
         o.depth = 0.0;

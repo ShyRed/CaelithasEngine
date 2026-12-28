@@ -14,14 +14,15 @@ How a Node goes over into the coarser level, and how Nodes that share an edge or
 
 ## The parent is always there
 
-The record names its slot and the quarter (`TerrainMorph.TileCode`), so there is one way to read and no branch. The streamer keeps every parent as long as a child is resident ([terrain-streaming.md](terrain-streaming.md#eviction)), so none comes back while a child of it is on its way. Only a root, and what lies below a root whose build failed, morphs within itself.
+The record names its slot and the quarter (`TerrainMorph.TileCode`), so there is one way to read and no branch. The streamer keeps every parent as long as a child is resident ([terrain-streaming.md](terrain-streaming.md#eviction)), so none comes back while a child of it is on its way. Only a root morphs within itself, and the children of a root whose build failed: any other Node that fails keeps its parent whole, so nothing below it is drawn. Beside such children, levels that lie differently can stand apart by the level's error.
 
 ## A level may lie differently from the next
 
-Ground that is the same at every level looks as it did when Nodes morphed within themselves. Ground that isn't, such as normals taken from a level's own points beside rivers, slides from one to the other. Three things follow:
+Ground that is the same at every level looks as it did when Nodes morphed within themselves. Ground that isn't, such as normals taken from a level's own points beside rivers, slides from one to the other. Four things follow:
 
 - **What is stood on is the ground, not a level's.** Collision and everything placed on the ground read `ISurface.Sample`, the finest there is.
 - **Where Nodes of three levels meet at a corner,** the finest goes onto the middle one's grid and the middle one onto the coarsest's. They are off from each other by up to that level's error in that one point, behind the Skirts.
+- **Where the parent has no liquid at a place and the child does,** the child keeps its depth there until the parent takes over.
 - **A Node without liquid draws none on its way into a parent that has some,** so a strip of shore under a pixel or two may appear only as the parent takes over.
 
 ## Shared vertices have the same bits
