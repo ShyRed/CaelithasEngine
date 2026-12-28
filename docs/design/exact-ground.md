@@ -62,13 +62,13 @@ Built headless (W2e, first part): `BodyRegions.IsDrawn`, `BodyGround.Drawn` and 
 - **The Asset Cache keeps solves, not regions.** A region is always mixed, from fresh solves or from read ones, so there is one way to read it. An entry's key names the coarse map, the region, every stage with its version and parameters, and `BodyRegions.Version`.
 - **What isn't asked for during 5 s is no longer made** [A]. So pacing over a border throws nothing away. During those seconds it comes after everything still named.
 - **Solves go first.** They are held only while a wanted region still lacks one. Mixing a region again needs all its solves again, so a server without a cache makes some twice: give it one. Regions stay, up to 64 a body [A], and then the longest unwanted goes. A wanted one never does.
-- **Where the ground is drawn,** the solves of all regions there are stay, 0.2 MB each: their change is all that drawing needs.
+- **Where the ground is drawn,** the solves of all regions there are stay, 0.6 MB each. Drawing needs only their change; the rivers' ways in them are for a region's smaller rivers.
 
 | Held [calc] | Now | With erosion's layers, 20 bytes a cell |
 | --- | --- | --- |
 | 9 regions, as around one player | 0.8 MB | 4 MB |
 | 64 regions | 6 MB | 27 MB |
-| One solve | 0.2 MB | 1 MB |
-| Drawn as well: 25 solves and the changes of 49 regions around one player | 9 MB | 9 MB |
+| One solve | 0.6 MB, a third of it the change | 1 MB |
+| Drawn as well: 25 solves and the changes of 49 regions around one player | 19 MB | 19 MB |
 
 The sample's Tile Pool takes 221 MB beside it. A budget over all bodies is W2g's.

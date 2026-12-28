@@ -67,7 +67,7 @@ One pure function (W5e). It carves Surface Chunks and feeds heights, collision a
 | **Rivers make the small hills,** not noise: they rise with the distance to the rivers near by, and gullies run down them | Noise has hollows and no valleys, so a river in it looks laid on |
 | **All near rivers count, nearer ones more,** also for banks. Nothing is picked | A picked one leaps where two are equally near, by up to 3 m in the first trials |
 | **Floors, slopes and how both vary along a river are fitted** to 46,000 profiles across real rivers, all in `ValleyShape` | [Copernicus heights](https://registry.opendata.aws/copernicus-dem) of eight places. They say little of land with under 60 m of relief, as trees count as ground, and of floors under 100 m |
-| **Nothing is kept:** what is near a place is laid out in a room each thread has of its own (`RiverStretches`) | A body's bends would take over 100 MB, a list of what is near where 4 MB and more than a second |
+| **Nothing is kept:** what is near a place is laid out in rooms each thread has of its own, for three bodies at a time (`RiverStretches`) | A body's bends would take over 100 MB, a list of what is near where 4 MB and more than a second |
 | **The place and the ground are apart** (`Look`, `Height`) | A drawn step works out two states of the ground, and the rivers only once |
 | **Ends are found on several threads,** all rivers of equal depth in the tree at once (`RiverEnds`) | On one, a new body's first exact ground came 22% later. The order doesn't matter |
 | **How far bends lie off a stretch is found, not proven:** 0.77 of what is allowed at most, of two million on four Seeds. So are no leaps of over 2 cm in 90 million ways of 3 m | Space bends them, and that has no useful bound |

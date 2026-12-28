@@ -29,9 +29,9 @@ In the engine, one thread of the main machine, old and new in turns, nothing lai
 
 | Node | With a large river in it | Anywhere |
 | --- | --- | --- |
-| 80 km | 2.37 | 1.86 |
-| 39 km | 1.76 | 1.25 |
-| 20 km to 40 m | 1.51 to 1.80 | 1.08 to 1.12 |
+| 80 km | 2.31 | 1.83 |
+| 39 km | 1.73 | 1.23 |
+| 20 km to 40 m | 1.47 to 1.76 | 1.06 to 1.10 |
 
 - **80 km Nodes cost most** as [their light](#seen-from-orbit) takes noise as well. A Node of that size is made once on the way down.
 - **Nodes drawn:** 68 to 100% of before, from 2 m to 400 km up, Low at 720p to High at 2160p, three bodies.
@@ -39,7 +39,15 @@ In the engine, one thread of the main machine, old and new in turns, nothing lai
 - **That took threads.** The large rivers' ends need 0.2 to 0.45 s on one thread, and with them after one another the first exact ground came 22% later. Now four threads find them at once, rivers of equal depth in the tree together.
 - **In the game** (RTX 5090, High, 1080p) a player who goes to a new planet sees it after 6.1 s, before 5.8; the difference is in the Bake's rain and heights, before any river is made. After the way down of 20 s they stand on exact ground 0.03 s after landing, as before. The longest Frame from arrival to three seconds after landing took 19 ms, before 19 to 27.
 - **Landing at once,** which the game offers in runs only, shows a cost: ground with nothing still to come 3 to over 7 s after landing, before 0 to 5 s. The rivers' hills come in as a change of their own, which has to end before the exact ground's begins.
-- **Memory:** 3.2 MB more a body: with nine regions around a player, all drawn, 38 MB in place of 35 (`BodyGround.Bytes`).
+- **Memory:** with nine regions around a player, all drawn, 47 MB in place of 35 (`BodyGround.Bytes`): 3 MB for the rivers, and 0.4 MB more for each of the some 25 solves, which keep the rivers' ways for the smaller ones to come.
+- **Frames on an AMD integrated GPU (RDNA 2),** Low, 1280 × 720, Seed 47 in the morning, two launches each way by turns, of 8 s; the goal is 33.3 ms:
+
+  | GPU Frame, p50 / p95, ms | Hills of noise | With rivers |
+  | --- | --- | --- |
+  | On the bank of a large river; running along it | 16.6 / 16.9; 17.4 / 18.0 | 17.7 / 18.1; 18.3 / 19.0 |
+  | On the floor of a mountain valley, looking down it; running | 17.1 / 17.4; 17.7 / 18.2 | 20.4 / 20.7; 21.3 / 22.3 |
+  | 300 m over it | 20.8 / 21.1 | 21.7 / 21.9 |
+
 - **One place** with its normal takes 2.4 µs in place of 0.5.
 - **A body without rain** keeps hills of noise, to the bit, at no cost.
 
@@ -55,14 +63,14 @@ In the engine, one thread of the main machine, old and new in turns, nothing lai
 | Points farther off than the Level Error | 1 in 44,000 | 1 in 83,000 |
 
 - **Larger planets have a table of their own,** as their rivers lie farther apart and coarse grids miss up to seven times as much of the hills. With Earth's table 1 in 1,000 points at twice its radius lay over the error. Planets up to Earth's size keep their Nodes.
-- **No leap of over 2 cm** in 92 million ways of 3 m, on four Seeds. The engine lies at most 0.08 mm off the tool the shape was found with, at 111,000 places.
+- **No leap of over 2 cm** in 92 million ways of 3 m, on four Seeds, and none in the ground or the water of rivers in 9 million more, from a quarter of Earth's radius to 9.4 times. Bends grow with a planet and a valley's reach doesn't, but that far it shows nowhere. The engine lies at most 0.08 mm off the tool the shape was found with, at 111,000 places.
 - **The test** takes 20,000 points of a region from the engine's own stages, on maps as fine as a game's, on Earth and at twice its radius, and lets 5 lie over the error. None does.
 
 ### Seen from orbit
 
 A Node takes its normals from its own points, as nothing else says how such ground slopes. Kilometres apart they miss most hills, and land looked smooth from orbit. So from 620 m between points on the slopes of some noise are added to the light: half of them at 1.2 km (80 km Nodes), nearly all from 5 km. The hills in that light are as steep as the real ones, but not the real ones.
 
-A finer Node also holds the normals of the coarser one it morphs into, equal to the bit, so nothing jumps where Nodes meet or change. Half of all normals turn by under 0.8° in a morph, 95% by under 8° at 39 km and under 2.1° from 10 km down.
+A finer Node also holds the normals of the coarser one it morphs into, equal to the bit, so nothing jumps where Nodes meet or change. During the two seconds in which ground changes, the normals of how it was have no coarser ones, so light may not meet at a level's edge. Half of all normals turn by under 0.8° in a morph, 95% by under 8° at 39 km and under 2.1° from 10 km down.
 
 ### What else moved
 
@@ -76,3 +84,4 @@ A finer Node also holds the normals of the coarser one it morphs into, equal to 
 - **Few side valleys:** most real ones have a brook or none, which the second part brings.
 - **Rivers look like the sea,** waves and foam included (W6a).
 - **Coasts are smoother** than before.
+- **A valley wall's shadow can end in a straight line:** where the farthest shadow cascade ends, some kilometres off, as anywhere; deep valleys show it.
