@@ -13,7 +13,7 @@ What W4b of the [Worlds phase](worlds.md) built and measured. The design is in [
 | On `Temperate` rain by latitude has its peak near the equator, lows in the subtropics and a second peak beyond | On each of the nine Seeds, in bands of 10°: 1.7 to 2.1 m in the wettest, near the equator, 0.51 to 0.90 m in the driest, between 20 and 40°, and 0.88 to 1.25 m between 40 and 60° |
 | The lee of a test ridge gets less than its windward side | Hills of 600 m on islands at 13 and 47°, both hemispheres: 1.4 to 1.5 times the rain of the same island without hills on the side the wind comes from, 0.7 times behind them |
 | Mean land runoff within a factor of two of 0.27 m a year | 0.28 to 0.52 m on the nine Seeds; Seed 47, with much land at the equator, has the most |
-| No cube edge shows | None seen. On a body that is all sea the steps over faces' edges are those of the rain's mean over latitude, within 20% (test) |
+| No cube edge shows | None seen. On a body that is all sea the steps over faces' edges are those of the rain's mean over latitude, within 20% (test). Over hills there was [a faint one](#the-cubes-edges), mended since |
 
 **Faults planted in the new rules:** no lean, a lean to the north alone, coasts or an equator that don't cool, narrow seas and islands that do, islands that cool the equator, a table that forgets what lies over the date line, weak storms. Each makes a quick test fail.
 
@@ -82,11 +82,59 @@ A long test in the night of 2026-12-26 to 27 baked 11,128 bodies: a third from a
 - **397 drawn bodies go over it.** The mean stayed on each of them, and the highest is 180 m, for 15 m asked. What is taken off hardly shows elsewhere: with 25 m, which was tried first, the other cells got 1.0006 times their rain in the middle and 2.5 times at most.
 - **`RainFactor` counts for the report.** It named only a `Rainfall` beyond the light. Of 353 bodies with rain and a factor over 1 but no `Rainfall`, 157 get more than their light can lift. `Check` now works out how much a body has by itself on 16 cells a face, and was right on all 353. That takes some 60 ms, 0.9 s at worst, and only with such a factor.
 
+## The cube's edges
+
+Counting Surface Classes showed a seam that no map shows (2026-12-28). On land rain stepped 1.41 times as far over a face's edge as one to three cells beside it, and 1.83 times in the outer sixths of an edge, near the cube's corners. An all-sea body has no hills and couldn't show it. Cells lean towards the corners, the other way beyond an edge, and two things hung on how they lie:
+
+- **The climb was counted side by side.** Wind along a slope climbed over one side of a cell and fell over the next, so rain fell where the air doesn't rise, the more the cells lean. Now a cell has one slope, fitted to all its neighbours, and its air climbs or falls.
+- **The ground under the air was evened out by means of the four neighbours,** which reach further along a leaning cell's longer diagonal. Now it takes the weights of the mixing, which are even in every direction.
+
+The same hills turned by 45° about the poles, so that each lies on other cells, say how much hangs on the cells, and are the test:
+
+| | Rain on land differs (4 grounds) | Step near the corners (16 bodies) |
+| --- | --- | --- |
+| Before | 18 to 22% | 1.83 |
+| Climb mended alone | 10 to 11% | 1.10 |
+| Smoothing mended alone | 15 to 19% | 1.19 |
+| Both | 2.2 to 2.5% | 0.84 |
+
+Without any climb and fall there was no seam, so carrying and mixing the air never had one.
+
+16 bodies from a Seed alone, cells of 256 a face:
+
+| | Before | Now |
+| --- | --- | --- |
+| Step over an edge against beside it, all; near corners | 1.41; 1.83 | 0.92; 0.84 |
+| The same for heights | 0.96; 0.94 | 0.97; 0.95 |
+| Mean rain, all; land | 1.020; 0.801 m | 1.019; 0.786 m |
+| Land with under 0.25 m | 17.8% | 19.6% |
+| Wettest cell, mean of the bodies | 6.1 m | 7.1 m |
+| Runoff from land | 0.371 m | 0.366 m |
+| Mean height of land | 463 m | 475 m |
+
+No Surface Class covers over 0.7 points more or less of the land. Slopes that lie along the wind lose the rain they shouldn't have had, so there is a little more dry land.
+
+**The ground changes with it, much in mountains,** as the rain is worked out again for the rivers that shape the ground. Slopes that lost their false rain are worn down less and stay higher. Heights on land, coarse maps:
+
+| | Median | 95 of 100 | 99 of 100 | Most |
+| --- | --- | --- | --- | --- |
+| 8 bodies from a Seed alone, old rain against new | 1.6 m | 132 m | 502 m | 5,054 m |
+| Giant Mountains of the sample, old against new | 5.4 m | 234 m | 688 m | 6,952 m |
+| For scale: 7 bodies with 1% more rain or less | 0.2 to 0.4 m | 6 to 13 m | 30 to 107 m | 638 to 5,742 m |
+
+- **Land and sea,** the same million places a body: 0.013% of the 8 bodies' land becomes sea, and sea as large as 0.036% of it becomes land. On Giant Mountains it is 0.024% and 0.031%. No cell of the coarse map changes sides; shores move within one.
+- **Single peaks** hardly come or go: of 367 cells that stood over 500 m above all their neighbours 6 vanished, and 18 appeared.
+- **The ground doesn't hang on very little,** but for a few cells: with 1% more rain or less 0 to 10 of a body's cells move by over 1 km. **Known limit:** a cell at the coast keeps its full height until a large river comes out there, and is cut down then, so a mountain at the shore stands or falls by a threshold (`Erosion`). The new rain switched 60 to 74 such cells of an ordinary body by over 200 m. They are 8% of the cells there that moved by over 1 km, and 11% on Giant Mountains; the rest got more or less water, or another way down.
+
+**The maintainer, 2026-12-28,** asked with maps before and after "May coasts and rivers move as little as the rain map shows?": "Yes, that's fine". Then, with the heights above and pictures of six first views, "May the rain fix go in as it is, with view D for Giant Mountains?": "Yes, with D". D is Seed 8, before it was 4: with the new rain the old Seed's first landing looked up a bare slope. The numbers of Giant Mountains above are of Seed 4.
+
 ## Cost
 
 On the main machine, 4 threads: `body-rain` takes 41 ms at 64² and 440 ms at 256²; on one thread 1.4 s. W0a expected 0.2 to 0.35 s. A body like Earth needs 5 to 8 corrections a season, hot or very dry ones more. It uses about 140 MB while it runs. Two layers take 8 bytes a cell. **The laptop decides** and has not measured it yet ([what it owes](worlds-order.md#the-laptop)).
 
 **Slow bodies:** of the 11,128 bodies of [the long test](#a-ceiling), on 45 the rain took over 7 s of one thread beside 13 busy ones, 19 s at worst and 11 s alone; none of the 45 is from a Seed alone. 22 of them ask for 27 °C or more, or for less than 15% of sea. One was looked at closer, all sea with a tilt of 90° and 2.8 times the contrast: on 16² cells it runs into the limit of 40 corrections in each of its eight seasons. Whether the others do too isn't known.
+
+The mend of [the cube's edges](#the-cubes-edges) adds 0.1 s on one thread at 256², and 0.2 s on a small body, whose ground is evened out over more cells.
 
 The revised rules take 9% longer at 64² (101 instead of 93 ms on one thread, Seed 47), as the table of cool seas has one size for all maps, and as long as before at 256², within what repeated runs differ by.
 

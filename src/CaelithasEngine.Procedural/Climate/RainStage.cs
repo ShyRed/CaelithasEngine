@@ -1,3 +1,4 @@
+using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Maths;
@@ -91,6 +92,15 @@ internal sealed class RainStage : BodyStage<RainParameters>
     private const double Climb = 6_000;
     private const double Fall = 0.012;
 
+    // How far the air evens out the ground under it: half the square of some 80 km, on a unit sphere of Earth's size. And in how many
+    // runs.
+    private const double Evens = 6.4e-5;
+    private const int EvenRuns = 4;
+
+    // What MixingWeights give a cell and its neighbours together, at most, for the area of a mean cell. A step longer than one part in
+    // so many takes more from a cell than it has.
+    private const double Stiffest = 7.2;
+
     // The most that one cell gets: so many times the body's mean, and never less than so many metres.
     private const double MostOverMean = 12;
     private const double LeastCeiling = 30;
@@ -103,7 +113,7 @@ internal sealed class RainStage : BodyStage<RainParameters>
 
     public override string Id => "body-rain";
 
-    public override int Version => 3;
+    public override int Version => 4;
 
     /// <summary>The most rain that one cell gets, in metres a year: 12 times the body's mean, as Earth's wettest places have, and at least
     /// 30 m. What falls beyond it goes to the other cells, so the mean stays.</summary>
@@ -173,7 +183,8 @@ internal sealed class RainStage : BodyStage<RainParameters>
         private readonly Memory<float> _cool;
         private readonly Memory<float> _coolAlong;
 
-        // Of each side: how much of a wind to the east and to the north goes out over it, and its latitude.
+        // Of each side: how much of a wind to the east and to the north goes out over it, its latitude, and how much higher than
+        // the cell's middle the air meets the ground there.
         private readonly Memory<Side> _sides;
 
         // Of each corner, a face's rows of them after one another: the seas' waves, its latitude, and the season's stream function.
@@ -431,13 +442,12 @@ internal sealed class RainStage : BodyStage<RainParameters>
                 var inflow = _air.Inflow.Span;
                 var carried = _air.Carried.Span;
                 var areas = _air.Areas.Span;
-                var smooth = _smooth.Span;
                 var thins = _thins.Span;
                 var mixing = _mixing.Span;
                 var stream = _stream.Span;
                 for (var cell = from; cell < to; cell++)
                 {
-                    var (climbs, falls) = (0.0, 0.0);
+                    var climbs = 0.0;
                     var (face, x, y) = _map.Grid.Place(cell);
                     var corner = (((face * points) + y) * points) + x;
                     for (var slot = 0; slot < BodyGrid.Slots; slot++)
@@ -453,25 +463,28 @@ internal sealed class RainStage : BodyStage<RainParameters>
                         {
                             var (start, end) = AirMoisture.EndsOf(slot);
                             var round = stream[corner + (start & 1) + ((start >> 1) * points)] - (double)stream[corner + (end & 1) + ((end >> 1) * points)];
-                            wind = Math.Max(0, round - sides[(cell * 4) + slot].Flow(belts));
-                            var step = (double)smooth[cell] - smooth[other];
-                            (climbs, falls) = (climbs + (wind * Math.Max(0, step)), falls + (wind * Math.Max(0, -step)));
+                            var side = sides[(cell * 4) + slot];
+                            var comes = round - side.Flow(belts);
+                            climbs -= comes * side.Rise;
+                            wind = Math.Max(0, comes);
                             carried[(cell * 4) + slot] = (float)(wind * over);
                         }
 
                         inflow[k] = (float)((wind + mixed) * over);
                     }
 
-                    // From a flow over the sides to metres a second, up or down.
-                    var each = 1 / (areas[cell] * belts.Metres);
+                    // From a flow over the sides to metres a second, up or down: one or the other. Counted side by side, wind along
+                    // a slope would climb over one side and fall over the next, the more the cells are skewed.
+                    var up = climbs / (areas[cell] * belts.Metres);
                     ref var own = ref cells[cell];
-                    own = own with { Rate = (float)(own.Rate / (1 + (falls * each / Fall))), Lift = (float)(climbs * each / Climb) };
+                    own = own with { Rate = (float)(own.Rate / (1 + (Math.Max(0, -up) / Fall))), Lift = (float)(Math.Max(0, up) / Climb) };
                 }
             });
         }
 
         // Heights as the air meets them: means over some 80 km. Air rises well before a cliff and carries its drops on, so the rain
-        // doesn't all fall in one cell. In metres, not in cells: a small body has Earth's heights on far shorter slopes.
+        // doesn't all fall in one cell. In metres, not in cells: a small body has Earth's heights on far shorter slopes. With the
+        // weights of the mixing, as means of the four neighbours reach further along the cells' longer diagonal.
         private Memory<float> Smoothed()
         {
             var height = _map.Layer<float>(HeightStage.Layer).Memory;
@@ -483,22 +496,41 @@ internal sealed class RainStage : BodyStage<RainParameters>
                     now.Span[cell] = Math.Max(0, height.Span[cell]);
                 }
             });
-            var cells = _map.Grid.Size / (256 * _parameters.Wind.Radius);
-            var passes = (int)((10 * cells * cells) + 0.9);
-            for (; passes > 0; passes--)
+
+            // Runge, Kutta and Legendre's steps (Meyer, Balsara and Aslam 2014): n of them reach as far as (n² + n) / 2 plain ones, so
+            // a small body, whose cells are short, takes some fifty and not 360. In several runs, as a single one spreads a peak into
+            // a ring.
+            var last = _context.Rent<float>(_count);
+            var one = 4 * Math.PI / _count / Stiffest;
+            var plain = Evens / (_parameters.Wind.Radius * _parameters.Wind.Radius) / EvenRuns / one;
+            var steps = (int)Math.Ceiling((Math.Sqrt(1 + (8 * plain)) - 1) / 2);
+            var length = 2 * plain * one / (((double)steps * steps) + steps);
+            for (var run = 0; run < EvenRuns; run++)
             {
-                _context.For(_count, 2 * Grain, (from, to) =>
+                for (var step = 1; step <= steps; step++)
                 {
-                    var values = now.Span;
-                    var mean = next.Span;
-                    var neighbours = _air.Neighbours.Span;
-                    for (var cell = from; cell < to; cell++)
+                    var (more, less) = (((2.0 * step) - 1) / step, (step - 1.0) / step);
+                    _context.For(_count, Grain, (from, to) =>
                     {
-                        var k = cell * BodyGrid.Slots;
-                        mean[cell] = (values[cell] + values[neighbours[k]] + values[neighbours[k + 1]] + values[neighbours[k + 2]] + values[neighbours[k + 3]]) / 5;
-                    }
-                });
-                (now, next) = (next, now);
+                        var values = now.Span;
+                        var before = last.Span;
+                        var better = next.Span;
+                        var neighbours = _air.Neighbours.Span;
+                        var weights = _weights.Span;
+                        var areas = _air.Areas.Span;
+                        for (var cell = from; cell < to; cell++)
+                        {
+                            var (sum, own) = (0.0, (double)values[cell]);
+                            for (var k = cell * BodyGrid.Slots; k < (cell + 1) * BodyGrid.Slots; k++)
+                            {
+                                sum += weights[k] * (values[neighbours[k]] - own);
+                            }
+
+                            better[cell] = (float)((more * (own + (length * sum / areas[cell]))) - (step > 1 ? less * before[cell] : 0));
+                        }
+                    });
+                    (last, now, next) = (now, next, last);
+                }
             }
 
             return now;
@@ -527,6 +559,7 @@ internal sealed class RainStage : BodyStage<RainParameters>
                 for (var cell = from; cell < to; cell++)
                 {
                     var place = grid.Direction(cell);
+                    var slope = SlopeAt(cell, place);
                     _thins.Span[cell] = (float)DetMath.Exp(-HoldsMore * _parameters.Lapse * _smooth.Span[cell]);
                     _latitude.Span[cell] = (float)WindBelts.Position(_winds.Latitude.Span[cell]);
                     _winds.Waves.Sample(place, out var eastward);
@@ -540,13 +573,39 @@ internal sealed class RainStage : BodyStage<RainParameters>
                         _sides.Span[(cell * 4) + slot] = new Side(
                             (float)(((outward.Y * middle.X) - (outward.X * middle.Y)) / across),
                             (float)((outward.Z * across) - (middle.Z * ((outward.X * middle.X) + (outward.Y * middle.Y)) / across)),
-                            (float)WindBelts.Position(DetMath.Asin(middle.Z)));
+                            (float)WindBelts.Position(DetMath.Asin(middle.Z)),
+                            (float)double3.Dot(slope, middle - place));
                     }
                 }
             });
         }
 
-        private readonly record struct Side(float East, float North, float Middle)
+        // The slope that fits the heights around a cell best, the nearer ones more: right for an even slope however the cells lie,
+        // also over a face's edge, where they lean the other way.
+        private double3 SlopeAt(int cell, double3 place)
+        {
+            var (x, z) = (place.X * place.X) + (place.Y * place.Y) > 0.5
+                ? (new double3(-place.Y, place.X, 0), new double3(-place.Z * place.X, -place.Z * place.Y, (place.X * place.X) + (place.Y * place.Y)))
+                : (new double3(0, -place.Z, place.Y), new double3((place.Y * place.Y) + (place.Z * place.Z), -place.X * place.Y, -place.X * place.Z));
+            var (xx, xz, zz, xh, zh) = (0.0, 0.0, 0.0, 0.0, 0.0);
+            for (var k = cell * BodyGrid.Slots; k < (cell + 1) * BodyGrid.Slots; k++)
+            {
+                var other = _air.Neighbours.Span[k];
+                if (other != cell)
+                {
+                    var away = _map.Grid.Direction(other) - place;
+                    var (along, across, near) = (double3.Dot(away, x), double3.Dot(away, z), 1 / double3.Dot(away, away));
+                    var higher = ((double)_smooth.Span[other] - _smooth.Span[cell]) * near;
+                    (xx, xz, zz) = (xx + (along * along * near), xz + (along * across * near), zz + (across * across * near));
+                    (xh, zh) = (xh + (along * higher), zh + (across * higher));
+                }
+            }
+
+            var all = 1 / ((xx * zz) - (xz * xz));
+            return (x * (((xh * zz) - (zh * xz)) * all)) + (z * (((zh * xx) - (xh * xz)) * all));
+        }
+
+        private readonly record struct Side(float East, float North, float Middle, float Rise)
         {
             // What the belts carry out over a side, in m/s times its length on the unit sphere.
             public double Flow(WindBelts belts) => (East * WindBelts.Read(belts.Eastward, Middle)) + (North * WindBelts.Read(belts.Northward, Middle));

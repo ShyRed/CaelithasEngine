@@ -250,13 +250,13 @@ public sealed class OtherWorldTests
     [InlineData(0.6, 3, 1_048_000, LandingGround.Shore)]
     [InlineData(0, 0, 100_000, LandingGround.Land)]
     [InlineData(1, 0, 100_000, LandingGround.Sea)]
-    [InlineData(0.5, 3, 6_371_000, LandingGround.Front, true)]
+    [InlineData(0.5, 3, 6_371_000, LandingGround.Front, true, 7)] // Seed 11 has no mountains by low land there under every sun
     [InlineData(0, 3, 6_371_000, LandingGround.Front, true)]
     [InlineData(0, 0, 100_000, LandingGround.Land, true)]
     [InlineData(1, 1, 6_371_000, LandingGround.Sea, true)]
-    public void The_player_lands_by_day_on_the_best_ground_there_is(double sea, double relief, double radius, object expected, bool wantsMountains = false)
+    public void The_player_lands_by_day_on_the_best_ground_there_is(double sea, double relief, double radius, object expected, bool wantsMountains = false, ulong seed = 11)
     {
-        var recipe = new BodyRecipe { Seed = 11, OceanShare = sea, Relief = relief, Radius = radius };
+        var recipe = new BodyRecipe { Seed = seed, OceanShare = sea, Relief = relief, Radius = radius };
         using var pool = new GenerationPool(new GenerationPoolOptions { Threads = 4, TeamThreads = 4, Priority = ThreadPriority.Normal });
         using var bakes = new BodyBakes(pool);
         var bake = bakes.Request(recipe);

@@ -37,7 +37,7 @@ internal static class Planets
         {
             About = "Mild, 15 °C. Nearly all land in one piece, and an ocean round it.",
         },
-        new("Giant Mountains", BodyRecipe.Temperate with { Seed = Seed.From(4), OceanShare = 0.5, Relief = 2, Tectonics = new Tectonics { Strength = 2 } })
+        new("Giant Mountains", BodyRecipe.Temperate with { Seed = Seed.From(8), OceanShare = 0.5, Relief = 2, Tectonics = new Tectonics { Strength = 2 } })
         {
             About = "Mild, 15 °C. Mountain belts more than 20 km high.",
             Tag = LandingHint.Mountains,
