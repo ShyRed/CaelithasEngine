@@ -748,6 +748,14 @@ _Avoid_: buff, effect (an effect is visual)
 A one-shot animation an entity plays on top of its movement, such as reloading or mounting. It is replicated by name and start time.
 _Avoid_: action (an Action is player input), animation event
 
+**Physics Scene**:
+What holds the bodies of one Zone: collision ground, fixed things and Characters, near an origin of its own. A game makes one, or none.
+_Avoid_: physics world (a World is the ECS's), scene (alone: that is code that fills a World)
+
+**Character**:
+A body that walks in a Physics Scene: an upright capsule that stands, steps, jumps, slides, wades and floats, whoever or whatever steers it. In lower case it is any person or creature of the story.
+_Avoid_: character controller, capsule, pawn
+
 **Mount**:
 A creature that a character can ride.
 

@@ -59,7 +59,7 @@ An Orbital Body is Rails, mass and radius, an `ISurface`, an optional `IAtmosphe
 | `Radius`, `Bounds(NodeId)` | Selection, streaming | Reference radius; a `HeightRange` per Node, cheap. `CubeSphere.Bounds` makes the sphere |
 | `Estimate(NodeId)` | Far Detail Levels | Mean height, albedo, water fraction without full generation |
 | `Build(NodeId, SurfaceChunk)` | Renderer | Heights only for now: a 65×65 tile plus border, into a caller-owned `SurfaceChunk`. Slice 14 adds the normal tile; voxel meshes and gas volumes need their own buffers later |
-| `BuildCollision(NodeId, ref CollisionBuffer)` | Physics | Same samples and positions as the render node. Heightfield or mesh, plus per-triangle `MaterialId` |
+| `Build(NodeId, SurfaceChunk)` at `CubeSphere.ContactLevel` | Physics | Collision uses the render Node's own points and diagonal, as a mesh. No call of its own; a material for each triangle comes with footsteps |
 | `Sample(direction)` | Gameplay, audio, pathfinding | Height and normal now; material and water depth later. Pure, thread-safe |
 | `SampleLiquid(direction)`, `BuildLiquid(NodeId, samples)` | Physics and audio; rendering | The liquid layer: level, Liquid Kind and flow, at one point or for a whole Node with the same bits. None by default. One source for water rendering, buoyancy and underwater audio ([water.md](water.md#the-liquid-seam)). Lakes, and rivers with a sloped level, join with the Bake ([planet-bake.md](planet-bake.md)) |
 | `Scatter` hooks | Procedural | Biome and Surface Class per node, from the Body Map ([planet-bake.md](planet-bake.md), [procedural.md](procedural.md)) |
@@ -81,7 +81,7 @@ Slice 13 built `Radius`, `Bounds`, `Estimate`, `Build` and `Sample`; the Worlds 
 | Consumer | Reads |
 | --- | --- |
 | Rendering | Frame chain (camera-relative offsets in double), Sky Object queries, `Bounds`/`Estimate`/`Build`/`BuildLiquid` per node, `AtmosphereDesc`, body positions and rotations |
-| Physics | Zone frames, `BuildCollision`, `Sample`, `SampleLiquid`, `GravityField`, `Density`, `Wind` |
+| Physics | Zone frames, `Build`, `IExactGround`, `Sample`, `SampleLiquid`, `GravityField`, `Density`, `Wind` |
 | Networking | Zone and frame ids for Interest; Universe Positions in Voice Chat frames |
 | Audio, Gameplay | `Sample`, `SampleLiquid`, `Density`, speed of sound |
 
