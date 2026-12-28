@@ -456,6 +456,10 @@ _Avoid_: viewport (that is the ImGui and Vulkan term for the target rectangle)
 Where a View looks from: a Universe Position, an orientation, a field of view and a near plane. Several Views may share one.
 _Avoid_: eye (a VR View's camera is still a Camera), viewpoint
 
+**Local Light**:
+A light at a place, such as a torch, a campfire or a lamp, that fades with distance and ends at its reach. A game adds and moves it.
+_Avoid_: point light, dynamic light, light source (the sun is one too)
+
 **Shading Preset**:
 A named art style that decides how lit surfaces look, such as Photoreal or Anime. Materials stay the same when the preset changes. Each View has one; it brings a Shading Model, Post Effects and whether it draws Outlines.
 _Avoid_: style, look, shader set

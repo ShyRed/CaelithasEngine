@@ -1057,7 +1057,7 @@ float4 bladeFragment(BladeOut input, bool front : SV_IsFrontFace) : SV_Target
     float contact = lerp(1.0, contactAt(view, input.position), BladeContact);
     lightsAt(view, input.sun * contact, input.viewPosition, first, second);
     AmbientSample ambient = ambientAt(view, s, input.viewPosition, n);
-    return stored(lightSurface<ShadingModel>(s, first, second, ambient, view->materials));
+    return stored(lightSurface<ShadingModel>(s, first, second, ambient, view->materials) + localLight<ShadingModel>(view, s, input.viewPosition));
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1314,5 +1314,5 @@ float4 cardFragment(CardOut input, bool front : SV_IsFrontFace) : SV_Target
     float contact = lerp(1.0, contactAt(view, input.position), BladeContact);
     lightsAt(view, input.sun * contact, input.viewPosition, first, second);
     AmbientSample ambient = ambientAt(view, s, input.viewPosition, n);
-    return stored(lightSurface<ShadingModel>(s, first, second, ambient, view->materials));
+    return stored(lightSurface<ShadingModel>(s, first, second, ambient, view->materials) + localLight<ShadingModel>(view, s, input.viewPosition));
 }

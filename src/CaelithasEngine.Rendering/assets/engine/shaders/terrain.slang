@@ -283,7 +283,7 @@ float4 lit(float3 viewPosition, float3 normal, SurfaceData s, float visibility)
     LightSample first;
     LightSample second;
     lightsAt(view, visibility, viewPosition, first, second);
-    return stored(lightSurface<ShadingModel>(s, first, second, ambientAt(view, s, viewPosition, normalize(normal)), view->materials));
+    return stored(lightSurface<ShadingModel>(s, first, second, ambientAt(view, s, viewPosition, normalize(normal)), view->materials) + localLight<ShadingModel>(view, s, viewPosition));
 }
 
 TerrainLook* lookOf(uint terrain)

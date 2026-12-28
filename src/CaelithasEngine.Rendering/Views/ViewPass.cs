@@ -22,6 +22,7 @@ internal sealed class ViewContent
     public readonly List<View> Views = [];
     public readonly List<MeshInstance> Meshes = [];
     public readonly List<InstanceGroup> Groups = [];
+    public readonly List<LocalLight> Lights = [];
 
     // Every CPU Scatter variant slot's row (CpuScatterLayers), resolved each Frame (ViewPass.ResolveProxies).
     public readonly List<Mesh> Proxies = [];
@@ -257,7 +258,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
     private bool _disposed;
 
     public ViewPass(
-        GpuDevice gpu, ReadOnlySpan<CompiledShader> shaders, CompiledShader cullShader, CompiledShader compactShader, CompiledShader hizShader, CompiledShader edgeShader, CompiledShader occlusionShader, CompiledShader contactShader, VkPipelineCache cache, GraphResource scene, VkFormat sceneFormat,
+        GpuDevice gpu, ReadOnlySpan<CompiledShader> shaders, CompiledShader cullShader, CompiledShader compactShader, CompiledShader hizShader, CompiledShader edgeShader, CompiledShader occlusionShader, CompiledShader contactShader, CompiledShader lightGridShader, VkPipelineCache cache, GraphResource scene, VkFormat sceneFormat,
         GraphResource depth, ThinGBuffer gbuffer, ViewContent content, GpuStreaming streaming, Mesh fallback, MeshBuffer meshes, InstancePool pool,
         MaterialTable materials, ImpostorParts impostors)
     {
@@ -312,6 +313,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
             _shadowMaps = new ShadowMaps(gpu);
             _occlusion = new AmbientOcclusion(gpu, occlusionShader, cache);
             _contact = new ContactShadows(gpu, contactShader, cache);
+            _lights = new Lights.LocalLights(gpu, lightGridShader, cache);
             var range = new VkPushConstantRange { StageFlags = Stages, Size = (Brutal.ByteSize32)sizeof(DrawPush) };
             var setLayouts = stackalloc VkDescriptorSetLayout[2];
             setLayouts[0] = materials.SetLayout;
@@ -744,6 +746,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         _edges?.Dispose();
         _occlusion?.Dispose();
         _contact?.Dispose();
+        _lights?.Dispose();
         ref var table = ref _device.PInvoke;
         DestroyDrawPipelines();
         DestroyMultisampled();
@@ -1525,6 +1528,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         public ulong MeshData;
         public ulong Placements;
         public ulong PlacementsLeft;
+        public float4 LocalLights;
     }
 
     // What a View's constants hold of its lights and ambient, worked out in Prepare: ViewConstants' fields of the same

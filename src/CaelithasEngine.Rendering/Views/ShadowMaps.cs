@@ -57,8 +57,10 @@ internal sealed unsafe class ShadowMaps : IDisposable
         GpuDevice.Check(table.vkCreateSampler.Invoke(handle, &samplerInfo, null, &sampler), "vkCreateSampler");
         _sampler = sampler;
         SetLayout = CreateSetLayout(_device);
-        var size = new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = ReceiverBindings * _sets.Length };
-        var poolInfo = new VkDescriptorPoolCreateInfo { MaxSets = _sets.Length, PoolSizeCount = 1, PoolSizes = &size };
+        var sizes = stackalloc VkDescriptorPoolSize[2];
+        sizes[0] = new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = ReceiverImageBindings * _sets.Length };
+        sizes[1] = new VkDescriptorPoolSize { Type = VkDescriptorType.StorageBuffer, DescriptorCount = (ReceiverBindings - ReceiverImageBindings) * _sets.Length };
+        var poolInfo = new VkDescriptorPoolCreateInfo { MaxSets = _sets.Length, PoolSizeCount = 2, PoolSizes = sizes };
         VkDescriptorPool pool;
         GpuDevice.Check(table.vkCreateDescriptorPool.Invoke(handle, &poolInfo, null, &pool), "vkCreateDescriptorPool");
         _pool = pool;
@@ -91,8 +93,9 @@ internal sealed unsafe class ShadowMaps : IDisposable
     // For tests that read a map back: the image, in SHADER_READ_ONLY between Frames.
     internal VkImage Image => _image;
 
-    // The bindings of set 1: the maps, then ambient.slang's eight.
-    public const int ReceiverBindings = 9;
+    // The bindings of set 1: the maps, ambient.slang's eight images, then lights.slang's cells and lights, two buffers.
+    public const int ReceiverImageBindings = 9;
+    public const int ReceiverBindings = ReceiverImageBindings + 2;
 
     // What the receivers' set names beside the maps this Frame, all in GENERAL. Set before the slot records.
     public void Use(in ReceiverImages images) => _images = images;
@@ -104,7 +107,7 @@ internal sealed unsafe class ShadowMaps : IDisposable
         if (_written[slot] != _generation || !_writtenImages[slot].Same(_images))
         {
             var images = _images;
-            var infos = stackalloc VkDescriptorImageInfo[ReceiverBindings];
+            var infos = stackalloc VkDescriptorImageInfo[ReceiverImageBindings];
             infos[0] = new VkDescriptorImageInfo { Sampler = _sampler, ImageView = _array, ImageLayout = VkImageLayout.ShaderReadOnlyOptimal };
             infos[1] = new VkDescriptorImageInfo { Sampler = images.SkySampler, ImageView = images.Sky, ImageLayout = VkImageLayout.General };
             infos[2] = new VkDescriptorImageInfo { Sampler = images.OcclusionSampler, ImageView = images.Occlusion, ImageLayout = VkImageLayout.General };
@@ -114,6 +117,9 @@ internal sealed unsafe class ShadowMaps : IDisposable
             infos[6] = new VkDescriptorImageInfo { Sampler = images.CanopySampler, ImageView = images.CloudShadow, ImageLayout = VkImageLayout.General };
             infos[7] = new VkDescriptorImageInfo { Sampler = images.GroundSampler, ImageView = images.GroundSward, ImageLayout = VkImageLayout.General };
             infos[8] = new VkDescriptorImageInfo { Sampler = images.GroundSampler, ImageView = images.GroundMap, ImageLayout = VkImageLayout.General };
+            var buffers = stackalloc VkDescriptorBufferInfo[ReceiverBindings - ReceiverImageBindings];
+            buffers[0] = new VkDescriptorBufferInfo { Buffer = images.LightCells.Buffer, Range = (Brutal.ByteSize64)images.LightCells.Bytes };
+            buffers[1] = new VkDescriptorBufferInfo { Buffer = images.Lights.Buffer, Range = (Brutal.ByteSize64)images.Lights.Bytes };
             var writes = stackalloc VkWriteDescriptorSet[ReceiverBindings];
             for (var i = 0; i < ReceiverBindings; i++)
             {
@@ -122,8 +128,9 @@ internal sealed unsafe class ShadowMaps : IDisposable
                     DstSet = _sets[slot],
                     DstBinding = i,
                     DescriptorCount = 1,
-                    DescriptorType = VkDescriptorType.CombinedImageSampler,
-                    ImageInfo = infos + i,
+                    DescriptorType = i < ReceiverImageBindings ? VkDescriptorType.CombinedImageSampler : VkDescriptorType.StorageBuffer,
+                    ImageInfo = i < ReceiverImageBindings ? infos + i : null,
+                    BufferInfo = i < ReceiverImageBindings ? null : buffers + (i - ReceiverImageBindings),
                 };
             }
 
@@ -139,7 +146,7 @@ internal sealed unsafe class ShadowMaps : IDisposable
     public VkImageView Layer(int layer) => _layers[layer];
 
     // The receivers' set layout, for any pipeline layout that samples the maps or the ambient's images: nine combined
-    // image samplers, read by fragment shaders and by the grass's blade pass, which takes each blade's sun visibility.
+    // image samplers and the local lights' two buffers, read by fragment shaders and by the grass's blade pass, which takes each blade's sun visibility.
     public static VkDescriptorSetLayout CreateSetLayout(Device device)
     {
         var bindings = stackalloc VkDescriptorSetLayoutBinding[ReceiverBindings];
@@ -147,7 +154,7 @@ internal sealed unsafe class ShadowMaps : IDisposable
         {
             bindings[i] = new VkDescriptorSetLayoutBinding
             {
-                Binding = i, DescriptorType = VkDescriptorType.CombinedImageSampler, DescriptorCount = 1, StageFlags = VkShaderStageFlags.FragmentBit | VkShaderStageFlags.ComputeBit,
+                Binding = i, DescriptorType = i < ReceiverImageBindings ? VkDescriptorType.CombinedImageSampler : VkDescriptorType.StorageBuffer, DescriptorCount = 1, StageFlags = VkShaderStageFlags.FragmentBit | VkShaderStageFlags.ComputeBit,
             };
         }
 
@@ -372,8 +379,14 @@ internal readonly struct ReceiverImages(
     VkImageView cloudShadow,
     VkImageView groundSward,
     VkImageView groundMap,
-    VkSampler groundSampler)
+    VkSampler groundSampler,
+    (VkBuffer Buffer, long Bytes) lightCells,
+    (VkBuffer Buffer, long Bytes) lights)
 {
+    public (VkBuffer Buffer, long Bytes) LightCells { get; } = lightCells;
+
+    public (VkBuffer Buffer, long Bytes) Lights { get; } = lights;
+
     public VkImageView Sky { get; } = sky;
     public VkSampler SkySampler { get; } = skySampler;
     public VkImageView Occlusion { get; } = occlusion;

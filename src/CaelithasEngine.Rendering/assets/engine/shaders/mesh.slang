@@ -610,7 +610,7 @@ float3 shade(MaterialRecord m, MeshOut input, Coords c, TangentFrame f, float3 b
     LightSample first;
     LightSample second;
     lightsAt(view, sunLight(view, input.viewPosition, input.sway, f.n) * contactAt(view, input.position), input.viewPosition, first, second);
-    return lightSurface<ShadingModel>(s, first, second, ambientAt(view, s, input.viewPosition, f.n), dfg) + s.emitted;
+    return lightSurface<ShadingModel>(s, first, second, ambientAt(view, s, input.viewPosition, f.n), dfg) + localLight<ShadingModel>(view, s, input.viewPosition) + s.emitted;
 }
 
 // Every surface's shading, solid, cut-out or fading alike: the pre-pass has decided which pixels it shows, so it

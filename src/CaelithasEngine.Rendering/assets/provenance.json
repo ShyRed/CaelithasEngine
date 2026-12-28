@@ -404,6 +404,32 @@
       "modified": false
     },
     {
+      "path": "engine/shaders/local-light.slang",
+      "kind": "shader",
+      "title": "A local light's record and the light grid's cells",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "modified": false
+    },
+    {
+      "path": "engine/shaders/light-grid.slang",
+      "kind": "shader",
+      "title": "The light grid: which local lights reach each cell of a View, a bit for each",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "notes": "A bit for each light in a cell, as Drobot (2017) describes it for Call of Duty; method only, no code copied.",
+      "modified": false
+    },
+    {
+      "path": "engine/shaders/lights.slang",
+      "kind": "shader",
+      "title": "Local lights at a lit point, read from the light grid",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "notes": "The falloff's window follows Karis (2013) as Filament describes it; method only, no code copied.",
+      "modified": false
+    },
+    {
       "path": "engine/shaders/mist.slang",
       "kind": "shader",
       "title": "Mist with light shafts: Froxels lit through the sun's shadow maps, added up and laid over the scene",
