@@ -3,6 +3,7 @@ using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Physics;
 using CaelithasEngine.Procedural.Meshes;
+using CaelithasEngine.Procedural.Structures;
 
 namespace CaelithasEngine.Preview.Generators;
 
@@ -125,6 +126,15 @@ internal static class MeshPaint
         var (r, g, b) = Mix((50u, 48u, 45u), (12u, 30u, 6u), up);
         var shade = 255 - (cavity / 2) - ((layer & 1) * 20);
         return Scale(r | (g << 8) | (b << 16) | 0xFF00_0000u, shade);
+    }
+
+    /// <summary>A stone building's slots and masks as colour: stones tinted one by one, lime, sod, moss and lichen.</summary>
+    public static uint Stonework(uint slot, uint masks)
+    {
+        var (moss, cavity, tint, lichen) = (masks & 0xFF, (masks >> 8) & 0xFF, (masks >> 16) & 0xFF, masks >> 24);
+        var bare = slot switch { StoneBuildingSlots.Turf => (14u, 34u, 6u), StoneBuildingSlots.Core => (82u, 76u, 62u), _ => (50u, 47u, 42u) };
+        var (r, g, b) = Mix(Mix(bare, (96u, 98u, 66u), lichen * 3 / 4), (12u, 30u, 6u), moss);
+        return Scale(r | (g << 8) | (b << 16) | 0xFF00_0000u, 255 - (cavity / 2) - (slot == StoneBuildingSlots.Stone ? tint / 3 : 0));
     }
 
     private static (uint R, uint G, uint B) Mix((uint R, uint G, uint B) a, (uint R, uint G, uint B) b, uint t) =>

@@ -21,6 +21,7 @@ internal static class PreviewCatalog
         new MaterialPreview(),
         new RockPreview(),
         new StandInRockPreview(),
+        new StoneBuildingPreview(),
         new TerrainPreview(),
         new TreePreview(),
         new TwigPreview(),

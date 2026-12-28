@@ -80,7 +80,7 @@ A ruin is different masonry: two faced skins with rubble fill [[S]](https://hist
 | Ground-floor opening | About 0.45 m wide; loops 0.5 × 0.15 m | Isle [V] |
 | Arrow slit | 0.08 to 0.12 × 0.8 to 1.1 m, splayed to about 0.8 m inside | Popular sites [[S]](https://heritage-atlas.co.uk/arrow-loop-meaning-the-narrow-slit-that-protected-archers/) |
 | Coursing | Rubble, courses 0.15 to 0.35 m; larger squared corner stones | [A] |
-| Ruin | Corners stand highest (Isle [V]); floors and vault gone; fallen stone at the foot [A] | |
+| Ruin | Corners stand highest (Isle [V]); floors and vault gone; a grassy mound at the foot, few loose stones (Ardstinchar) | |
 
 Check both against photographs.
 
@@ -158,16 +158,19 @@ Assumed [A]: 0.3 ms per million shaded pixels and 0.14 ms per million triangles 
 
 Tiny Glade's brick layout method; Ghost of Tsushima or Far Cry 6 building tools; Horizon or Witcher 3 terrain under houses; a measured cope height; medieval door heights; per-building triangle budgets; CC0 close-ups of moss on a wall.
 
-## Reference Set, to gather later
+## Reference Set
 
-No photograph was downloaded ([Reference Sets](README.md#reference-sets)). Licences marked [V] were read on the file page.
+Twelve photographs, fetched 2026-12-28 into the reference library's `structures/` ([Reference Sets](README.md#reference-sets)). Each licence is as its file page states.
 
-| Subject | File | Author | Licence |
-| --- | --- | --- | --- |
-| Wall | [Inisheer walls](https://commons.wikimedia.org/wiki/File:Inisheer-Dry_Stone_Walls.jpg) | Sonja1982 | CC0 [V] |
-| Wall | [Yorkshire wall 01](https://commons.wikimedia.org/wiki/File:Dry_stone_wall_01.JPG) | Immanuel Giel | Public domain [V] |
-| Wall | [Yorkshire wall 02](https://commons.wikimedia.org/wiki/File:Dry_stone_wall_02.JPG) | Immanuel Giel | Public domain [V] |
-| Ruin | [Ardstinchar Castle](https://commons.wikimedia.org/wiki/File:Ardstinchar_Castle_ruins.jpg) | Unoquha | CC0 [V] |
-| Ruin | [Skipness Castle](https://commons.wikimedia.org/wiki/File:Skipness_castle_IW.jpg) | Ingo Wölbern | Public domain [V] |
+| File | Shows | Author, licence |
+| --- | --- | --- |
+| [Inisheer](https://commons.wikimedia.org/wiki/File:Inisheer-Dry_Stone_Walls.jpg) | Walls across fields to 500 m | Sonja1982, CC0 |
+| Yorkshire [01](https://commons.wikimedia.org/wiki/File:Dry_stone_wall_01.JPG), [02](https://commons.wikimedia.org/wiki/File:Dry_stone_wall_02.JPG) | Wall faces from 2 m, lichen | Immanuel Giel, public domain |
+| [Ardstinchar](https://commons.wikimedia.org/wiki/File:Ardstinchar_Castle_ruins.jpg) | One high corner, core laid bare, grassy mound | Unoquha, CC0 |
+| [White House 01](https://commons.wikimedia.org/wiki/File:Jun2024._White_House,_County_Down,_Northern_Ireland_01.jpg), also 03, 04, 06, 08 and 09 of the series | Lime, openings, broken edges, low sun | Ridiculopathy, CC0 |
+| [Skipness](https://commons.wikimedia.org/wiki/File:Skipness_castle_IW.jpg) | Turf on a wall top | Ingo Wölbern, public domain |
+| [Leienfels](https://commons.wikimedia.org/wiki/File:Burgruine_Leienfels01.jpg) | Low ruin among trees | Sven-121, CC0 |
 
-Still wanted: wall ends, a wall on a slope, close-ups of joints and cope, a broken wall's core, a tower at 200 m.
+By eye: stones are about three times as long as high; lime lies nearly flush and takes about a quarter of the face; broken edges step along the courses.
+
+Still wanted: wall ends, a wall on a slope, a broken wall's core close by, a tower at 200 m.
