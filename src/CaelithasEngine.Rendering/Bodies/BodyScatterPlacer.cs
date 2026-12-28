@@ -65,21 +65,19 @@ internal sealed class BodyScatterPlacer : IDisposable
 
     public ImmutableArray<BodyScatter> Scatters { get; }
 
-    // Whether every instance in reach is placed and drawn. Nodes whose ground can't be made count as done.
-    public bool IsSettled
+    // Whether every instance in reach is placed and drawn. Nodes whose ground can't be made count as done, and all that wait for ground
+    // when nobody asks for that.
+    public bool IsSettled(bool isGroundAsked)
     {
-        get
+        foreach (var layer in _layers)
         {
-            foreach (var layer in _layers)
+            if (!layer.IsSettled(isGroundAsked))
             {
-                if (!layer.IsSettled)
-                {
-                    return false;
-                }
+                return false;
             }
-
-            return _shapesToCome == 0;
         }
+
+        return _shapesToCome == 0;
     }
 
     public long Instances
@@ -96,8 +94,8 @@ internal sealed class BodyScatterPlacer : IDisposable
         }
     }
 
-    // Once a Frame, before the renderer draws; eye from the body's centre, in its own axes.
-    public void Advance(double3 eye)
+    // Once a Frame, before the renderer draws; eye from the body's centre, in its own axes, and the ground that is drawn there.
+    public void Advance(double3 eye, ISurface drawn)
     {
         for (var n = 0; n < NodesPerFrame && _lane.TryTakeFinished(out var request, out var work); n++)
         {
@@ -115,7 +113,7 @@ internal sealed class BodyScatterPlacer : IDisposable
 
         foreach (var layer in _layers)
         {
-            layer.Advance(eye, _lane);
+            layer.Advance(eye, drawn, _lane);
         }
     }
 
@@ -191,6 +189,15 @@ internal sealed class BodyScatterPlacer : IDisposable
         public NodeId Node;
         public bool IsPlaced;
 
+        // Set by the main thread when the Node fell out of reach before its turn: then a worker leaves it.
+        private volatile bool _isLate;
+
+        public bool IsLate
+        {
+            get => _isLate;
+            set => _isLate = value;
+        }
+
         public Layer Owner => owner;
 
         public void Read()
@@ -199,7 +206,7 @@ internal sealed class BodyScatterPlacer : IDisposable
 
         public void Decode()
         {
-            IsPlaced = _ground.TryBuild(owner.Ground, Node, scatter);
+            IsPlaced = !_isLate && _ground.TryBuild(owner.Ground, Node, scatter);
             if (IsPlaced)
             {
                 scatter.Place(_ground, Chunk);
@@ -222,12 +229,14 @@ internal sealed class BodyScatterPlacer : IDisposable
     // The Nodes of one Scatter around the player.
     private sealed class Layer
     {
-        // Nodes built at once, and how far the player goes before the Nodes are chosen anew.
+        // Nodes built at once, so what a fast flight has asked for and left behind is never more; and how far the View goes, up or
+        // along, before the Nodes are chosen anew.
         private const int Items = 4;
         private const double Step = 16;
 
         private readonly SurfaceScatter _placed;
         private readonly double _reach;
+        private readonly Item[] _items = new Item[Items];
         private readonly Stack<Item> _free = new(Items);
         private readonly Dictionary<NodeId, State> _states = [];
         private readonly Dictionary<NodeId, double> _wanted = [];
@@ -235,6 +244,7 @@ internal sealed class BodyScatterPlacer : IDisposable
         private readonly List<NodeId> _gone = [];
         private readonly List<(double Distance, NodeId Node)> _waiting = [];
         private double3 _chosenAt;
+        private bool _isChosen;
         private int _frames;
 
         public Layer(IExactGround ground, SurfaceScatter placed, CpuScatterLayers drawn, BodyScatter scatter)
@@ -242,7 +252,8 @@ internal sealed class BodyScatterPlacer : IDisposable
             (Ground, _placed, Drawn, Scatter, _reach) = (ground, placed, drawn, scatter, scatter.Reach);
             for (var i = 0; i < Items; i++)
             {
-                _free.Push(new Item(this, placed));
+                _items[i] = new Item(this, placed);
+                _free.Push(_items[i]);
             }
         }
 
@@ -252,14 +263,14 @@ internal sealed class BodyScatterPlacer : IDisposable
 
         public BodyScatter Scatter { get; }
 
-        public bool IsSettled => _states.Count > 0 && _waiting.Count == 0 && _free.Count == Items && Drawn.Drawn == Drawn.Nodes;
+        public bool IsSettled(bool isGroundAsked) =>
+            _isChosen && (_waiting.Count == 0 || !isGroundAsked) && _free.Count == Items && Drawn.Drawn == Drawn.Nodes;
 
-        public void Advance(double3 eye, GenerationLane lane)
+        public void Advance(double3 eye, ISurface drawn, GenerationLane lane)
         {
-            eye /= eye.Length();
-            if (_states.Count == 0 || (eye - _chosenAt).Length() * Ground.Radius > Step)
+            if (!_isChosen || (eye - _chosenAt).Length() > Step)
             {
-                Choose(eye);
+                Choose(eye, drawn);
             }
             else if (_frames++ % WaitFrames != 0)
             {
@@ -284,7 +295,7 @@ internal sealed class BodyScatterPlacer : IDisposable
                 }
 
                 var item = _free.Pop();
-                item.Node = node;
+                (item.Node, item.IsLate) = (node, false);
                 _states[node] = State.Building;
                 lane.Enqueue(item, -(float)(distance / _reach));
             }
@@ -298,7 +309,7 @@ internal sealed class BodyScatterPlacer : IDisposable
             _frames = 0;
 
             // Out of reach meanwhile, or placed already by an item asked for before that.
-            if (!_states.TryGetValue(item.Node, out var state) || state != State.Building)
+            if (item.IsLate || !_states.TryGetValue(item.Node, out var state) || state != State.Building)
             {
                 return;
             }
@@ -310,15 +321,21 @@ internal sealed class BodyScatterPlacer : IDisposable
             }
         }
 
-        // The Nodes whose centres lie within the reach, by a walk over neighbours from the player's.
-        private void Choose(double3 eye)
+        // The Nodes whose centres lie within the reach, by a walk over neighbours from the View's; none if it is higher up than that.
+        private void Choose(double3 eye, ISurface drawn)
         {
-            _chosenAt = eye;
+            (_chosenAt, _isChosen) = (eye, true);
             _frames = 1;
             _wanted.Clear();
-            var start = CubeSphere.NodeAt(eye, _placed.Level);
-            _wanted[start] = 0;
-            _queue.Enqueue(start);
+            var distanceToCentre = eye.Length();
+            if (distanceToCentre > 0 && distanceToCentre - Ground.Radius - Highest(eye, drawn) <= _reach)
+            {
+                eye /= distanceToCentre;
+                var start = CubeSphere.NodeAt(eye, _placed.Level);
+                _wanted[start] = 0;
+                _queue.Enqueue(start);
+            }
+
             while (_queue.TryDequeue(out var node))
             {
                 for (var k = 0; k < 9; k++)
@@ -346,6 +363,13 @@ internal sealed class BodyScatterPlacer : IDisposable
                     {
                         Drawn.Remove(node);
                     }
+                    else if (state == State.Building)
+                    {
+                        foreach (var item in _items)
+                        {
+                            item.IsLate |= item.Node == node;
+                        }
+                    }
                 }
             }
 
@@ -364,6 +388,28 @@ internal sealed class BodyScatterPlacer : IDisposable
             }
 
             _waiting.Sort(static (a, b) => b.Distance.CompareTo(a.Distance));
+        }
+
+        // No ground within the reach is higher: by the bounds of Nodes as wide as that, the one below and those around it.
+        private double Highest(double3 eye, ISurface drawn)
+        {
+            var level = _placed.Level;
+            while (level > 1 && Ground.Radius * Math.PI / 2 / (1L << level) < _reach)
+            {
+                level--;
+            }
+
+            var highest = double.NegativeInfinity;
+            var below = CubeSphere.NodeAt(eye * (1 / eye.Length()), level);
+            for (var k = 0; k < 9; k++)
+            {
+                if (ScatterGround.TryGetNeighbour(below, (k % 3) - 1, (k / 3) - 1, out var node))
+                {
+                    highest = Math.Max(highest, drawn.Bounds(node).Max);
+                }
+            }
+
+            return highest;
         }
     }
 }

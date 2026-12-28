@@ -107,8 +107,10 @@ public sealed class BodyDrawing : IDisposable
         set => field = value.IsDefault ? [] : value;
     } = [];
 
-    /// <summary>Whether all of <see cref="Scatter"/> in reach is placed and drawn. True while there is none.</summary>
-    public bool IsScatterSettled => Scatter.IsEmpty || Body is null || _placer is { IsSettled: true };
+    /// <summary>Whether all of <see cref="Scatter"/> in reach is placed and drawn. True while there is none, from high up, and where no exact
+    /// ground is coming.</summary>
+    public bool IsScatterSettled =>
+        Scatter.IsEmpty || Body is not { } body || (_placer?.IsSettled(AsksForGround) ?? (!_isLow || !AsksForGround || HasNoGround(body)));
 
     // Instances of Scatter that are placed.
     internal long ScatterInstances => _placer?.Instances ?? 0;
@@ -118,8 +120,8 @@ public sealed class BodyDrawing : IDisposable
     /// drawn.</summary>
     /// <remarks>Its Surface Chunks may still stream in (<see cref="TerrainInstance.Stats"/>).</remarks>
     public bool IsSettled =>
-        Body is { Bake: { } bake, Ground: var ground } && Terrain is { IsChanging: false }
-        && (_isMapped ? !AsksForGround || !_isLow || (ground is not null && IsDrawnExact(ground)) : bake.State is BodyBakeState.Failed or BodyBakeState.Cancelled || HasNoMap(Body));
+        Body is { Bake: not null, Ground: var ground } && Terrain is { IsChanging: false }
+        && (_isMapped ? !AsksForGround || !_isLow || (ground is not null && IsDrawnExact(ground)) : HasNoGround(Body));
 
     // At the start of a rendered Frame, before anything of it is prepared. Allocates nothing while the body stays and its ground
     // doesn't change.
@@ -146,7 +148,7 @@ public sealed class BodyDrawing : IDisposable
         _isMapped &= body.Ground is not null;
         Follow(view!, eye, time);
         Want(body);
-        Place(body);
+        Place(body, terrain);
         if (terrain.IsChanging)
         {
             return;
@@ -173,7 +175,7 @@ public sealed class BodyDrawing : IDisposable
     }
 
     // On exact ground alone. Ground made again for a body whose maps had gone is another, with the same bits.
-    private void Place(Body body)
+    private void Place(Body body, TerrainInstance terrain)
     {
         if (_placer is not null && (!ReferenceEquals(_placer.Ground, body.Ground) || _placer.Scatters != Scatter))
         {
@@ -186,7 +188,7 @@ public sealed class BodyDrawing : IDisposable
             _placer = new BodyScatterPlacer(_renderer, _renderer.Generation, ground, new UniversePosition(body.Frame, default), Scatter);
         }
 
-        _placer?.Advance(_eye);
+        _placer?.Advance(_eye, terrain.Surface);
     }
 
     private bool HasPlacedBody()
@@ -239,6 +241,9 @@ public sealed class BodyDrawing : IDisposable
     // Whether its coarse map is there and couldn't be laid out, as when memory ran out: then no Node of it can be made.
     private static bool HasNoMap(Body body) =>
         body.Ground is { Drawn: null } ground && ground.StateOf(CubeSphere.NodeAt(double3.UnitX, ground.CoarsestLevel)) == GroundState.Failed;
+
+    // Whether there never will be ground from its coarse map.
+    private static bool HasNoGround(Body body) => body.Bake is null or { State: BodyBakeState.Failed or BodyBakeState.Cancelled } || HasNoMap(body);
 
     // Whether it has replaced the body drawn. The frames too: those of another world may have the same ids.
     private bool IsInItsPlace(Body body) => Body is { IsRemoved: true } last && ReferenceEquals(last.Place!.Frames, body.Place!.Frames) && last.Frame == body.Frame;
