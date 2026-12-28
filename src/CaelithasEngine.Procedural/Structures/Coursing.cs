@@ -11,7 +11,11 @@ namespace CaelithasEngine.Procedural.Structures;
 /// <param name="Splits">The share of places that take two or three small stones instead of one.</param>
 /// <param name="Risers">The share of stones that rise into the course above.</param>
 /// <param name="Tallest">The greatest height of such a stone in metres.</param>
-internal readonly record struct CourseStyle(float Least, float Most, float Shortest, float Longest, float Splits, float Risers, float Tallest = float.MaxValue);
+/// <param name="KeepsJoints">
+/// Whether what still stands keeps its joints whatever has fallen: a stone that rises then takes its place in the next course
+/// even where that has gone. The field wall lays the next course anew there, until its look changes.
+/// </param>
+internal readonly record struct CourseStyle(float Least, float Most, float Shortest, float Longest, float Splits, float Risers, float Tallest = float.MaxValue, bool KeepsJoints = false);
 
 /// <summary>
 /// Fills a face with stones the way a waller does, course by course: joints keep off those below, some places take small
@@ -99,11 +103,11 @@ internal static class Coursing
                         }
                     }
                     else if (roll > 1 - style.Risers && length > 0.17f && height * Rise <= style.Tallest && c + 2 < courses.Length && low + (height * Rise) < courses[c + 2] - 0.02f
-                        && Array.Exists(spans[c + 1], s => Fits(at - s.From) && Fits(s.To - next)) && stands((at + next) * 0.5f, low + (height * Rise))
+                        && Array.Exists(spans[c + 1], s => Fits(at - s.From) && Fits(s.To - next)) && (style.KeepsJoints || stands((at + next) * 0.5f, low + (height * Rise)))
                         && !below.Exists(j => MathF.Abs(j - at) < Bond || MathF.Abs(j - next) < Bond))
                     {
                         var top = low + (height * Rise);
-                        place(ref dice, at, next, low, top);
+                        place(ref dice, at, next, low, stands((at + next) * 0.5f, top) ? top : high);
                         rising.Add((at, next, top));
                     }
                     else
@@ -125,7 +129,7 @@ internal static class Coursing
 }
 
 /// <summary>Numbers one after another from a Seed.</summary>
-[VisualOutput]
+[Deterministic]
 internal struct Dice(Seed seed)
 {
     private ulong _next;

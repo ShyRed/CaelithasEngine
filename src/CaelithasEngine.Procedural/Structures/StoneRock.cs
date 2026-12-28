@@ -90,7 +90,7 @@ internal sealed class StoneRock
                 continue;
             }
 
-            if (draft.Triangles == budget || draft.VertexCount + 3 > draft.MaxVertices)
+            if (draft.Triangles >= budget || draft.VertexCount + 3 > draft.MaxVertices)
             {
                 return false;
             }
