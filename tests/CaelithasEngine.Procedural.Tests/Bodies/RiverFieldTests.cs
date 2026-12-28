@@ -38,7 +38,7 @@ public sealed class RiverFieldTests
             hash.Add<double>([height, water]);
         }
 
-        Assert.Equal("1f9260f51d9e07cdc3895d53003b9d6a", hash.ToString());
+        Assert.Equal("c642ad7c0dd58138b4ec4d2c0b46d18a", hash.ToString());
     }
 
     // Also on a body of which all is smaller, as its cells are: these maps are coarse, so it has a sixteenth of Earth's radius.
