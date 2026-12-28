@@ -113,7 +113,7 @@ The rows "Volcano chains" and "Old mountains" now have the same three states as 
 
 `Landforms.SteepVolcanoes`, pins of kind `SteepVolcano`, one row more on the menu's page, and the example planet **Fire Islands**, where the player lands before one. The [rules](../design/body-landforms.md#steep-volcanoes).
 
-**Bodies without them keep every bit:** no pinned hash moved. Random planets and "Everything as it comes" have none until the maintainer has seen the finished look.
+**Bodies without them keep every bit:** no pinned hash moved. Random planets and "Everything as it comes" have none until the teeth named below are gone.
 
 **Where they stand:** on `Temperate` with `SteepVolcanoes` 1, twelve Seeds, 81 a planet, 84% of them along belts.
 
@@ -125,7 +125,7 @@ The rows "Volcano chains" and "Old mountains" now have the same three states as 
 | On the flank | 1.74 to 1.80 |
 | Far from any | 1.00 |
 
-**A Frame,** without and then with them, in milliseconds, measured with the trial's shape, which had more bends in its gullies. The planet is another one with them, so the ground around differs too:
+**A Frame,** without and then with them, in milliseconds, measured with the trial's shape, which had more bends in its gullies. The same places each time, once without the volcano's shape:
 
 | View | RTX 5090, High, 1080p | AMD integrated GPU (RDNA 2), Low, 720p |
 | --- | --- | --- |

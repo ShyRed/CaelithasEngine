@@ -85,7 +85,7 @@ The maintainer: "I want all features available as building blocks / recipies for
 | Its height and slope come from one formula, written once for the height alone and for both | The same bits either way, and a Surface Chunk on one costs under twice an ordinary one |
 | A Node near one says a larger error (`ISurface.NodeError`) | A gully is narrower than any level's error knows of |
 | Far Nodes miss narrow gullies | From the air they show teeth in the deepest, at Low more than at High. The mend is for all fine detail: Nodes that morph towards their parent's points, and leave out what they can't hold |
-| The menu's random planets and "Everything as it comes" ask for none yet | Until the maintainer has seen them in the game |
+| The menu's random planets and "Everything as it comes" ask for none yet | Until the teeth above are gone; the maintainer decides then |
 | Their steepness has an end: `VolcanoHeight` and the body's relief raise them by 1.35 at most | Rubble slides at some 35° |
 
 **Limits:** none in the sea and none on an island narrower than the cone, though many of Earth's are islands. A body without plates has only those on quiet land, and none if the amount is left to it.
