@@ -54,15 +54,15 @@ internal static class Archipelagos
     /// <returns>Layer <see cref="Layer"/>; null where no cell is one's.</returns>
     public static byte[]? Place(BodyGrid grid, in LandformParameters asked, double scale, Seed seed, float[] height, double sea, ReadOnlySpan<long> areas)
     {
-        // On the shape they would lie elsewhere than on the coarse map, as old ranges would.
-        if (grid.Size < 256 || scale <= 0)
+        if (scale <= 0)
         {
             return null;
         }
 
         var (share, any) = (new double[grid.Count], false);
-        if (asked.Archipelagos > 0)
+        if (asked.Archipelagos > 0 && grid.Size >= 256)
         {
+            // On the shape they would lie elsewhere than on the coarse map, as old ranges would. Pinned ones are where they are.
             Natural(grid, asked.Archipelagos, seed, height, sea, areas, share);
         }
 

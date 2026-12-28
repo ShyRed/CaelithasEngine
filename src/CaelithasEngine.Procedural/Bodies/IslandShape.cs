@@ -33,7 +33,7 @@ public readonly record struct IslandShape : IRecipe
     public static IslandShape Even { get; } = new() { Clumping = 0, SizeSpread = 0 };
 
     /// <summary>Single mountains among low, flat islands, as off northern Norway.</summary>
-    public static IslandShape HighAmongLow { get; } = new() { Clumping = 0.5, SizeSpread = 0.7, Unevenness = 1 };
+    public static IslandShape HighAmongLow { get; } = new() { Clumping = 0.5, Unevenness = 1 };
 
     /// <summary>Low, flat rocks and islands by the thousand, as in the Baltic Sea.</summary>
     public static IslandShape Skerries { get; } = new() { Height = 0.12, Spacing = 0.7, Clumping = 0.7, Cliffs = 0.5 };

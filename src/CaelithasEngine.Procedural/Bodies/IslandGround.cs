@@ -28,15 +28,15 @@ internal sealed class IslandGround
     private const double Tall = 330;
     private const double Between = 4_000;
     private const double Gain = 0.6;
-    private const double FineGain = 0.3;
+    private const double FineGain = 0.45;
     private const int Sizes = 6;
 
-    // The sizes from here to there, 2 km to 500 m, are ridges: crests where the noise passes 0. So they run out into headlands with bays between,
+    // The sizes from here to there, 2 km to 250 m, are ridges: crests where the noise passes 0. So they run out into headlands with bays between,
     // where plain noise gives cushions. A crest is this round, and the middle of what is left stands at 0.
     private const int FirstRidge = 1;
-    private const int LastRidge = 3;
-    private const double Crest = 0.01;
-    private const double Middle = 0.27;
+    private const int LastRidge = 4;
+    private const double Crest = 0.003;
+    private const double Middle = 0.24;
 
     // Hills closer together than usual get so many times as steep at most: a twentieth of the land is then steeper than some 32 degrees.
     private const double Steepest = 1.5;
@@ -65,13 +65,13 @@ internal sealed class IslandGround
     // Cliffs: how high, over how many metres of the ground's own rise they stand, so that they are no walls, and metres across a stretch of them.
     private const double Cliff = 50;
     private const double CliffFoot = 3;
-    private const double CliffShare = 0.12;
+    private const double CliffShare = 0.2;
     private const double CliffWay = 3_000;
 
     // Buttresses and clefts in them: the widest, how many sizes, and how far they bring the face forward or back, as a share of the way up to it.
     private const double RibWay = 260;
     private const int Ribs = 3;
-    private const double Rib = 0.9;
+    private const double Rib = 0.7;
 
     // Where the map lies less deep than the first it is all the mainland's, from the second on all the islands', in metres.
     private const double Shore = 8;
@@ -128,7 +128,7 @@ internal sealed class IslandGround
         for (var k = 0; k < Sizes; k++)
         {
             _hills[k] = new Fbm(own.Derive("hills").At((ulong)k), 1, recipe.Radius * (1 << k) / (Between * size * shape.Spacing), 1);
-            _shares[k] = k == 0 ? 1 : _shares[k - 1] * (k <= LastRidge ? Gain : FineGain);
+            _shares[k] = k == 0 ? 1 : _shares[k - 1] * (k < LastRidge ? Gain : FineGain);
         }
 
         _clumps = new Fbm(own.Derive("clumps"), 1, recipe.Radius / (ClumpWay * size), 1);
@@ -326,7 +326,7 @@ internal sealed class IslandGround
         {
             // Of a crest it misses more, and that by how wide the grid is.
             var step = spacing * _hills[k].Frequency;
-            sum += _shares[k] * Math.Min(0.7, k is >= FirstRidge and <= LastRidge ? Math.Min(2 * step, 13 * step * step) : 2.5 * step * step);
+            sum += _shares[k] * Math.Min(0.7, k is >= FirstRidge and <= LastRidge ? Math.Min(2 * step, 20 * step * step) : 2.5 * step * step);
         }
 
         // And of a cliff nearly half where the grid is wider than it, but only in a Node with a shore.
@@ -339,13 +339,13 @@ internal sealed class IslandGround
         }
 
         var wide = spacing / _cliffWide;
-        return HillNoise.Ease(most / Whole) * ((_tall * times * UsualSlope * sum) + (cliff * Math.Min(0.45, wide * wide)));
+        return HillNoise.Ease(most / Whole) * ((_tall * times * UsualSlope * sum) + (cliff * Math.Min(0.45, Math.Max(0.35 * wide, wide * wide))));
     }
 
     private const double UsualSlope = 1.3;
 
     // Metres from a cliff's foot to its top, on a body like Earth.
-    private const double CliffWide = 40;
+    private const double CliffWide = 25;
 
     // From what they add at least and at most of all it is made of.
     private HeightRange Within((double Min, double Max) inside, (double Min, double Max) hills, (double Min, double Max) floor, (double Min, double Max) eased, (double Min, double Max) map)
