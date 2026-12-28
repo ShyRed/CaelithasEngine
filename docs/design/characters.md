@@ -1,0 +1,47 @@
+# Characters and the ground they walk on
+
+Status: built headless (M4, B3); nothing of it in the sample yet · Packages: `CaelithasEngine.Physics`
+
+A game puts somebody on an Orbital Body, or in a hall, who stands, steps, jumps, slides, wades and floats. Split out of [physics.md](physics.md), which decides on Jolt, Zones and gravity. Numbers of people walking and where they come from: [character-on-a-planet.md](../research/character-on-a-planet.md).
+
+```csharp
+using var scene = new PhysicsScene(spawn, Gravity.OnSurface(radius: 6_371_000, acceleration: 9.81));
+scene.AddGround(body.Ground, game.Generation);                       // or none, in a hall
+scene.AddStatic(rock.Physics, rockPosition, rockRotation);           // what its Generator returned
+var player = scene.AddCharacter(spawn, new CharacterSettings { RunSpeed = 4 });
+
+player.Input = new CharacterInput { Move = ahead, Run = isRunning, Jump = wasPressed };
+scene.Advance(elapsed);                                              // each Frame; an Authority calls Step()
+```
+
+## What is a game's own
+
+No Feature makes a scene, and `UseGameDefaults()` has none, so a game without bodies pays nothing. Rules stay out of it:
+
+| Wish | How |
+| --- | --- |
+| A fall hurts | `Character.LandingSpeed` says how hard it was; nothing else happens |
+| Slower uphill, in bushes or with a load | A shorter `CharacterInput.Move`; `GroundNormal` gives the slope |
+| Bushes stop some and not others | A layer of the game's own (`Layers.Custom`), and `CollidesWith` |
+| No swimming, or walking on the bottom | `FloatDepth` |
+| Rivers don't carry | `Drift = 0` |
+
+## How it works, and why
+
+- **`PhysicsScene`** has one owner thread and steps at 60 Hz: `Advance(elapsed)` each Frame on a client, with `ViewPosition` between the last two steps, or `Step()` on an Authority. It recentres itself after 1 km, or follows its Zone by `Shift`. Jolt's own step isn't called, as nothing dynamic exists yet, so its job system isn't either.
+- **`GroundColliders`** keeps a mesh for each Surface Chunk within 64 m of a Character and lets go of it at 96 m. Workers of the Generation pool make samples and mesh in the Ground band; the owner adds the body. It never asks for exact ground: whoever goes somewhere does (`GroundAhead`).
+- **Ground that isn't there holds a Character** where it is (`Footing.Waiting`), with its speed, and nobody walks into it. A floor sampled from the Surface was the other way: it would let people into trunks that aren't there yet.
+- **`AddStatic`** takes the `PhysicsDescription` a Generator returned. The same description at the same scale is one Jolt shape.
+- **A Character walks along the ground's own slope,** so uphill and downhill are as fast as level ground and nobody leaves the ground at a hilltop. It presses against the ground along the ground's normal, not along the pull, or it would creep downhill. Slower uphill is the game's: a shorter `Move`.
+- **Above its limit it slides,** with friction. Wedged between two such slopes for half a second it counts as standing, or it could never leave.
+- **In water** it wades slower from the ankles on, and from 0.72 of its height it floats and goes with the flow.
+- **Not yet:** Characters that stop each other, pushing, moving floors, getting out of water over a bank higher than its step, queries, another size while in a scene.
+- **Settings may change at any time,** except the size.
+
+## Tests
+
+`CharacterTests` and `PhysicsAllocationTests`, headless: walks over hills and borders, one right round a body of 300 m radius over both poles, that check every step's length and height; things and layers; slopes; jumps at home and on the Moon; water; ground that is missing or fails. NativeAOT: [`physics-walk.cs`](../../.github/native-aot/physics-walk.cs) in the nightly.
+
+## Next
+
+Colliders of trees and rocks that come with the chunk they stand in, as one body a chunk, before their meshes exist (PC3); mouse look and a camera at the eyes; then the sample.

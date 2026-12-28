@@ -39,7 +39,7 @@ namespace CaelithasEngine.Procedural.Scatter;
 public sealed class SurfaceScatter
 {
     /// <summary>The largest mean Node side in metres at <see cref="Level"/>.</summary>
-    public const double MaxNodeSide = 128;
+    public const double MaxNodeSide = CubeSphere.ContactNodeSide;
 
     /// <summary>Cells a candidate's neighbours may lie away along each axis: the spacing is at most this many cells.</summary>
     internal const int Reach = 2;
@@ -61,16 +61,7 @@ public sealed class SurfaceScatter
     /// whose mean Node side is at most <see cref="MaxNodeSide"/>.</summary>
     /// <remarks>Objects stand on this level's ground, so terrain refines at least this deep near the camera
     /// (<see cref="DetailView.ContactLevel"/>).</remarks>
-    public static int LevelFor(double radius)
-    {
-        var level = 1;
-        while (level < NodeId.MaxLevel && Math.PI / 2 * radius / (1L << level) > MaxNodeSide)
-        {
-            level++;
-        }
-
-        return level;
-    }
+    public static int LevelFor(double radius) => CubeSphere.ContactLevel(radius);
 
     /// <summary>The Recipe this Scatter was made from.</summary>
     public ScatterRecipe Recipe { get; }
