@@ -139,7 +139,7 @@ The kind of ground and life the Climate and height give a place on a body with l
 _Avoid_: zone (a Zone is a simulation volume), region, ecosystem
 
 **Surface Class**:
-What covers the ground at a place on any Orbital Body: a Biome where there is life, otherwise regolith, ice, lava plain, dune sea and so on. One table serves every body, so alien bodies add rows, not code.
+What covers the ground at a place on any Orbital Body: a Biome where there is life, otherwise regolith, ice, lava plain, dune sea and so on. The first row of the table in the body's Recipe that fits the place, so alien bodies change rows, not code.
 _Avoid_: terrain type, ground type
 
 **Weather System**:
