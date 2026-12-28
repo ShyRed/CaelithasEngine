@@ -125,7 +125,7 @@ The rows "Volcano chains" and "Old mountains" now have the same three states as 
 | On the flank | 1.74 to 1.80 |
 | Far from any | 1.00 |
 
-**With rivers too,** against ground without either: 1.59 to 1.72 times on a dry upper flank, over 60 Nodes. A river on a flank was looked for on 14 volcanoes and found on none, since they are hard and rivers go round them. So that case has no number. Beside rivers far from any volcano it was 1.39 against 1.12 without volcanoes, but over 4 Nodes only.
+**With rivers too,** against ground without either: 1.59 times on a dry upper flank, and 1.72 on a body without rivers, over 60 Nodes. A river on a flank was looked for on 14 volcanoes and found on none, since they are hard and rivers go round them. So that case has no number. Beside rivers far from any volcano it was 1.39 against 1.12 without volcanoes, but over 4 Nodes only.
 
 **A Frame,** without and then with them, in milliseconds, measured with the trial's shape, which had more bends in its gullies. The same places each time, once without the volcano's shape:
 
