@@ -36,6 +36,9 @@ internal sealed unsafe partial class ViewPass
 
     // Whether they show the nearest baked view alone (RenderingSettings.PlainImpostors); PrepareMultisampling follows the setting.
     private bool _plainImpostors;
+
+    // Whether ground that asks for it is read through hexagons (RenderingSettings.HexTiling); PrepareMultisampling follows it too.
+    private bool _hexTiling;
     private VkPipelineLayout _impostorLayout;
     private ImpostorBaker? _baker;
     private Mesh _card = null!;

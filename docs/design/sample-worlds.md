@@ -56,6 +56,8 @@ Land warmer than 295 K has no snow either.
 
 It takes the mean of all land, so a world has no belts of desert and forest yet.
 
+**No visible repeat,** though no grass hides it: from Medium up its ground is read through hexagons, and patches vary it from 128 m on. At Low, without hexagons, the patches begin at 14 to 40 m ([texture-repeat.md](texture-repeat.md)).
+
 ### Where the player lands
 
 `LandingSearch` looks on the map by fixed rules, on a thread of its own:

@@ -135,6 +135,13 @@ public sealed record RenderingSettings
     public bool PlainImpostors { get; init; }
 
     /// <summary>
+    /// Whether ground that asks for it (<see cref="Terrain.TerrainMaterial.HexTiled"/>) is read through a lattice of hexagons, each from
+    /// another place of its textures, so that no repeat shows. It reads each texture 1.6 times on average instead of once. True by
+    /// default; changing it rebuilds the Views' pipelines once.
+    /// </summary>
+    public bool HexTiling { get; init; } = true;
+
+    /// <summary>
     /// The most steps parallax occlusion mapping takes along a grazing eye ray, a quarter of them looking straight down:
     /// 32 by default, 0 for none. Clamped to 0 to 32.
     /// </summary>

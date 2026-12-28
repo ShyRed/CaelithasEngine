@@ -103,13 +103,14 @@ internal sealed unsafe partial class ViewPass
     private void PrepareMultisampling()
     {
         var samples = SamplesFor(_content.Msaa);
-        if (samples != _samples || _content.PlainImpostors != _plainImpostors)
+        if (samples != _samples || _content.PlainImpostors != _plainImpostors || _content.HexTiling != _hexTiling)
         {
             _gpu.WaitIdle();
             DestroyDrawPipelines();
             DestroyImpostorPipelines();
             _samples = samples;
             _plainImpostors = _content.PlainImpostors;
+            _hexTiling = _content.HexTiling;
             CreateDrawPipelines();
             CreateImpostorPipelines();
             _edges!.UseSamples(_cache, samples);
@@ -117,7 +118,7 @@ internal sealed unsafe partial class ViewPass
         }
 
         // A terrain added later starts single-sampled; until a Frame records with it, its pipelines are unused.
-        _content.Terrain?.UseSamples(_cache, samples);
+        _content.Terrain?.UseSamples(_cache, samples, _content.HexTiling);
         _content.Grass?.UseSamples(_cache, samples);
     }
 

@@ -11,7 +11,7 @@ namespace CaelithasEngine.Rendering.Terrain;
 /// <remarks>
 /// <para>
 /// The patches vary <see cref="TerrainMaterial.Sward"/>, fading in from the edge of the Ground Cover map, 128 m from the
-/// camera, to 280 m; without a sward there are none. They are noise in the body's own axes, so they stand still on the
+/// camera, to 280 m, and with <see cref="VariesBareGround"/> all other ground as well. They are noise in the body's own axes, so they stand still on the
 /// ground, show no seam at any Node or cube-face edge, and do not repeat for a thousand patches. Opposite patches cancel,
 /// so the meadow keeps the sward's colour on average, and a patch smaller than a rendered pixel fades into it.
 /// </para>
@@ -35,6 +35,16 @@ public sealed record TerrainFarField
     /// and groups of crowns a tenth, 22 m at the default, which is also how tall the crowns stand at any size.</summary>
     public double PatchSize { get; init; } = 220;
 
+    /// <summary>How far from the camera, in metres, the patches begin: 128 by default, where the Ground Cover map ends. They are full at
+    /// 2.2 times that. Ground no grass is drawn on shows its textures' repeat much nearer, so give it some 20.</summary>
+    public double PatchesFrom { get; init; } = 128;
+
+    /// <summary>Whether they vary the brightness of ground without a sward too: bare rock and soil, a shore, and ground of one colour
+    /// (<see cref="TerrainMaterial.Tint"/>), which takes <see cref="Dry"/> and <see cref="Wet"/> as well. There they take the place of the
+    /// layers' broad tint, and the textures' normals fade out where their colours do: either comes back every few metres and draws
+    /// rays towards the horizon. False by default.</summary>
+    public bool VariesBareGround { get; init; }
+
     /// <summary>The colour of dry grass, linear, each part above 0 and at most 1. Only its ratio to <see cref="Wet"/>
     /// counts: the sward turns by half of it each way.</summary>
     public float3 Dry { get; init; } = new(0.180f, 0.178f, 0.055f);
@@ -55,6 +65,11 @@ public sealed record TerrainFarField
         if (!(PatchSize >= 1 && double.IsFinite(PatchSize)))
         {
             throw new ArgumentOutOfRangeException(nameof(PatchSize), PatchSize, "A patch is a finite number of metres, at least 1.");
+        }
+
+        if (!(PatchesFrom >= 0 && PatchesFrom <= 1e6))
+        {
+            throw new ArgumentOutOfRangeException(nameof(PatchesFrom), PatchesFrom, "The patches begin 0 to 1,000,000 m from the camera.");
         }
 
         ValidateColour(nameof(Dry), Dry);
