@@ -164,14 +164,12 @@ public sealed class WalkerSystem : ITickSystem
         }
 
         // It turns the faster the further off it faces, starts and ends each turn softly, and walks slower in a sharp one.
-        var (cos, sin) = (Dot(ahead, way), (ahead.X * way.Y) - (ahead.Y * way.X));
-        var off = cos < 0 ? (sin < 0 ? -1.0 : 1.0) : sin;
-        var turn = Math.Abs(off) < 0.05 && Math.Abs(walker.TurnRate) < 0.05 ? 0 : Math.Clamp(off * 1.1, -MostTurn, MostTurn);
+        var cos = Dot(ahead, way);
+        var turn = Turn(ahead, way, walker.TurnRate);
         wanted *= Math.Clamp((cos + 0.3) / 1.1, 0, 1);
 
         // Never into something: with too little open ground ahead to stop in, it slows down now.
-        var stop = (walker.Speed * walker.Speed / (2 * Push)) + Room;
-        if (!IsOpen(ground, player, walker.Id, place + (ahead * stop), body.Radius, place))
+        if (!CanStop(ground, player, walker, place, ahead, way, body.Radius))
         {
             wanted = 0;
         }
@@ -182,6 +180,34 @@ public sealed class WalkerSystem : ITickSystem
         var heading = walker.Heading + (Cross(up, walker.Heading) * (turnRate * seconds));
         var direction = Unit(up + (heading * (speed * seconds / _rules.World.Ground.Radius)));
         walker = new Walker(walker.Id, direction, Unit(heading - (direction * Dot(heading, direction))), speed, turnRate);
+    }
+
+    // How fast it should turn from one way to another.
+    private static double Turn(double2 ahead, double2 way, double turnRate)
+    {
+        var (cos, sin) = (Dot(ahead, way), (ahead.X * way.Y) - (ahead.Y * way.X));
+        var off = cos < 0 ? (sin < 0 ? -1.0 : 1.0) : sin;
+        return Math.Abs(off) < 0.05 && Math.Abs(turnRate) < 0.05 ? 0 : Math.Clamp(off * 1.1, -MostTurn, MostTurn);
+    }
+
+    // Whether the way it takes to stop is open: it brakes from now on and goes on turning, by the rules it moves by. A bend
+    // tightens as it slows down, so a look straight ahead isn't enough.
+    private bool CanStop(WalkerGround ground, in PlayerState player, in Walker walker, double2 place, double2 ahead, double2 way, double radius)
+    {
+        const double Step = 0.1;
+        var (at, turnRate) = (place, walker.TurnRate);
+        for (var speed = walker.Speed; speed > 0; speed -= Push * Step)
+        {
+            turnRate += Math.Clamp(Turn(ahead, way, turnRate) - turnRate, -TurnPush * Step, TurnPush * Step);
+            ahead = Unit(ahead + (new double2(-ahead.Y, ahead.X) * (turnRate * Step)));
+            at += ahead * (speed * Step);
+            if (!IsOpen(ground, player, walker.Id, at, radius, place))
+            {
+                return false;
+            }
+        }
+
+        return IsOpen(ground, player, walker.Id, at + (ahead * Room), radius, place);
     }
 
     // The player comes near: it stops and looks for some seconds, once; its head follows them until they are far again.

@@ -11,7 +11,7 @@ namespace CaelithasKingdoms;
 /// <summary>Where a creature may go around a place on the home body: how far every metre of it is from trees, rocks, a wall, steep ground and the rim.</summary>
 /// <remarks>
 /// Made once from the body's exact ground and the forest's authoritative Scatter, at its full density: a Graphics Quality with
-/// fewer trees draws some of them. Places are metres east and north of the middle. After that a look costs one array read.
+/// fewer trees draws some of them. Places are metres east and north of the middle. After that a look costs four array reads.
 /// </remarks>
 [Deterministic]
 public sealed class WalkerGround
@@ -77,8 +77,20 @@ public sealed class WalkerGround
     [HotPath]
     public double Clearance(double2 place)
     {
-        var (x, y) = ((int)Math.Floor(place.X + (_side * 0.5)), (int)Math.Floor(place.Y + (_side * 0.5)));
-        return (uint)x < (uint)_side && (uint)y < (uint)_side ? Math.Max(0, _clearance[(y * _side) + x] - Rounding) : 0;
+        // Blended between the four middles around it: from cell to cell it may change by a metre, and whoever walks there would
+        // see a wall only once it stands at it.
+        var (across, along) = (place.X + (_side / 2), place.Y + (_side / 2));
+        var (x, y) = ((int)Math.Floor(across), (int)Math.Floor(along));
+        if (x < 0 || y < 0 || x + 1 >= _side || y + 1 >= _side)
+        {
+            return 0;
+        }
+
+        var (u, v) = (across - x, along - y);
+        var at = (y * _side) + x;
+        var near = _clearance[at] + ((_clearance[at + 1] - _clearance[at]) * u);
+        var far = _clearance[at + _side] + ((_clearance[at + _side + 1] - _clearance[at + _side]) * u);
+        return Math.Max(0, near + ((far - near) * v) - Rounding);
     }
 
     private double2 Middle(int x, int y) => new(x - (_side / 2), y - (_side / 2));
