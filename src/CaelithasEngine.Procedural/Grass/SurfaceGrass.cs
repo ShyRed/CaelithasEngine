@@ -72,6 +72,7 @@ public sealed class SurfaceGrass
     private readonly GrassKind[] _kinds;
     private readonly GrassFieldLayer[] _layers;
     private readonly float[] _flowerLimits;
+    private GrassStrip[] _strips = [];
 
     internal SurfaceGrass(in GrassFieldRecipe recipe)
     {
@@ -112,6 +113,26 @@ public sealed class SurfaceGrass
 
     /// <summary>The Recipe it was made from.</summary>
     public GrassFieldRecipe Recipe { get; }
+
+    /// <summary>The same grass around things that are long, such as walls: its fields differ only beside them.</summary>
+    /// <param name="strips">The strips, in place of any given before.</param>
+    /// <returns>The new grass; this one is left as it is.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">A strip is longer than 16 m, or its sizes lie outside their ranges.</exception>
+    public SurfaceGrass Around(ReadOnlySpan<GrassStrip> strips)
+    {
+        foreach (ref readonly var strip in strips)
+        {
+            var along = strip.To - strip.From;
+            if (!(strip.HalfWidth is > 0 and <= 16 && strip.Fade is >= 0 and <= 16 && strip.Verge is >= 0 and <= 16 && strip.VergeHeight is >= 1 and <= 4 && float.IsFinite(strip.Start) && Dot(along, along) <= 256))
+            {
+                throw new ArgumentOutOfRangeException(nameof(strips), strip, "A strip is at most 16 m long, its half width above 0 to 16 m, its fade and verge 0 to 16 m its verge 1 to 4 times as tall, and its start finite.");
+            }
+        }
+
+        var grass = (SurfaceGrass)MemberwiseClone();
+        grass._strips = strips.ToArray();
+        return grass;
+    }
 
     /// <summary>
     /// The margin a Scatter needs before its placements can build a field: past the Node's edges, every crown and
@@ -192,6 +213,12 @@ public sealed class SurfaceGrass
         {
             Splat(placed.Layer(l), _layers[l], frame, pad, output);
             Splat(placed.Around(l), _layers[l], frame, pad, output);
+        }
+
+        output.Tall.AsSpan().Fill(1);
+        foreach (ref readonly var strip in _strips.AsSpan())
+        {
+            Beside(strip, frame, pad, output);
         }
 
         Combine(output);
@@ -514,6 +541,59 @@ public sealed class SurfaceGrass
         }
     }
 
+    /// <summary>Bares the ground along a strip, with a ragged rim, and lets the grass beside it grow taller.</summary>
+    /// <remarks>Distances are seen from above the strip's middle and the rim's waves run along the strip itself, so two
+    /// Nodes agree on both.</remarks>
+    private static void Beside(in GrassStrip strip, in Frame frame, float pad, GrassField output)
+    {
+        var middle = (strip.From + strip.To) * 0.5;
+        var offset = middle - frame.Origin;
+        var (cx, cy, cz) = ((float)Dot(offset, frame.East), (float)Dot(offset, frame.North), (float)Dot(offset, frame.Up));
+        var vertical = middle * (1 / Math.Sqrt(Dot(middle, middle)));
+        var (ux, uy, uz) = ((float)Dot(vertical, frame.East), (float)Dot(vertical, frame.North), (float)Dot(vertical, frame.Up));
+        var line = strip.To - strip.From;
+        line -= vertical * Dot(line, vertical);
+        var length = Math.Sqrt(Dot(line, line));
+        var way = length > 0 ? line * (1 / length) : default;
+        var (wx, wy, wz) = ((float)Dot(way, frame.East), (float)Dot(way, frame.North), (float)Dot(way, frame.Up));
+        var half = (float)(length * 0.5);
+        // Without a footprint's pad, so grass stands close to what lies on the strip; the rim is still a ramp.
+        var width = strip.HalfWidth;
+        var fade = MathF.Max(strip.Fade, pad);
+
+        // The strip's axis also comes out on the far side of the body.
+        if (uz <= 0 || !Locate(output, cx, cy, half + width + MathF.Max(fade, strip.Verge), out var i0, out var i1, out var j0, out var j1))
+        {
+            return;
+        }
+
+        var bare = output.Bare;
+        for (var j = j0; j <= j1; j++)
+        {
+            for (var i = i0; i <= i1; i++)
+            {
+                var t = (j * Side) + i;
+                var (dx, dy, dz) = (output.X[t] - cx, output.Y[t] - cy, output.Z[t] - cz);
+                var up = (dx * ux) + (dy * uy) + (dz * uz);
+                var along = (dx * wx) + (dy * wy) + (dz * wz);
+                var past = MathF.Max(0, MathF.Abs(along) - half);
+                var beside = MathF.Sqrt(MathF.Max(0, (dx * dx) + (dy * dy) + (dz * dz) - (up * up) - (along * along)));
+                var d = MathF.Sqrt((past * past) + (beside * beside));
+                if (d < width + strip.Verge)
+                {
+                    output.Tall[t] = MathF.Max(output.Tall[t], 1 + ((strip.VergeHeight - 1) * (1 - Ramp(width, width + strip.Verge, d))));
+                }
+
+                if (d < width + fade)
+                {
+                    var at = strip.Start + half + along;
+                    var wave = (0.6f * MathF.Sin(at * 2.3f)) + (0.4f * MathF.Sin(at * 6.1f));
+                    bare[t] = MathF.Min(bare[t], d < width ? 0 : Ramp(width, width + (fade * (0.65f + (0.35f * wave))), d));
+                }
+            }
+        }
+    }
+
     /// <summary>
     /// The texels within <paramref name="reach"/> metres of a point in the tangent frame, with a pad: the point's texel
     /// coordinates from the texels' own ground points by two Newton steps, then the box the reach spans there.
@@ -563,6 +643,7 @@ public sealed class SurfaceGrass
         var noise = output.Noise;
         var light = output.Light;
         var bare = output.Bare;
+        var tall = output.Tall;
         var texels = output.Output;
         var litterShade = recipe.LitterShade;
         const int Plane = NoiseSide * NoiseSide;
@@ -615,7 +696,7 @@ public sealed class SurfaceGrass
                     tallness += w * kind.Height;
                 }
 
-                var height = tallness / total * (1 + (recipe.HeightVariation * ((2 * heightNoise) - 1)));
+                var height = tallness / total * (1 + (recipe.HeightVariation * ((2 * heightNoise) - 1))) * tall[t];
                 var flowers = hasFlowers
                     ? (recipe.ScatteredFlowers + ((recipe.DriftFlowers - recipe.ScatteredFlowers) * drift)) * Ramp(0.3f, 0.7f, sun) * groundHere * bareHere
                     : 0;

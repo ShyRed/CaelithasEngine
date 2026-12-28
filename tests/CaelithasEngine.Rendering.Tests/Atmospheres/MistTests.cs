@@ -1,0 +1,57 @@
+using CaelithasEngine.Rendering.Atmospheres;
+
+namespace CaelithasEngine.Rendering.Tests.Atmospheres;
+
+/// <summary>Mist with light shafts: its maths, which mist.slang follows (MistMath).</summary>
+public sealed class MistTests
+{
+    // For thin and thick mist and for ways up, down and level, above the layer's base and through it: the march through the
+    // grid's slices leaves the light the closed form does, which takes over where the grid ends, so no step shows there;
+    // what the mist takes from the picture and what it adds make a whole, so in even light it is never brighter than that
+    // light; a longer way is never clearer; and no mist changes nothing.
+    [Theory]
+    [InlineData(0.0008, 0.0)]
+    [InlineData(0.0008, -0.3)]
+    [InlineData(0.008, 0.02)]
+    [InlineData(0.03, 0.6)]
+    [InlineData(0.03, -0.05)]
+    public void March_AnyWay_MeetsTheClosedFormAndKeepsTheLight(double scattering, double climb)
+    {
+        foreach (var height in new[] { -20.0, 1.7, 40.0 })
+        {
+            var mist = new MistLayer(scattering, 30, 0);
+            foreach (var slices in new[] { 64, 128 })
+            {
+                var (light, through) = MistMath.March(mist, height, climb, slices);
+                var closed = Math.Exp(-MistMath.OpticalDepth(mist, height, climb, MistMath.Far));
+                Assert.True(Math.Abs(through - closed) < 0.001, $"From {height} m, {slices} slices let {through} through and the closed form {closed}.");
+                Assert.Equal(1, light + through, 9);
+            }
+
+            var last = 1.0;
+            for (var way = 50.0; way <= 30_000; way *= 2)
+            {
+                var through = Math.Exp(-MistMath.OpticalDepth(mist, height, climb, way));
+                Assert.True(through <= last, $"From {height} m, {way} m of mist are clearer ({through}) than half of them ({last}).");
+                last = through;
+            }
+
+            Assert.Equal((0, 1), MistMath.March(mist with { Scattering = 0 }, height, climb, 64));
+        }
+    }
+
+    // The mist passes on all the light it scatters: its phase function sums to 1 over the sphere, brightest towards the sun.
+    [Fact]
+    public void Phase_OverTheSphere_KeepsAllLight()
+    {
+        const int Steps = 20_000;
+        var sum = 0.0;
+        for (var i = 0; i < Steps; i++)
+        {
+            sum += MistMath.Phase(-1 + ((i + 0.5) * 2 / Steps)) * 2 * Math.PI * 2 / Steps;
+        }
+
+        Assert.Equal(1, sum, 4);
+        Assert.True(MistMath.Phase(1) > 10 * MistMath.Phase(0));
+    }
+}

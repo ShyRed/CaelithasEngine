@@ -31,6 +31,8 @@ public sealed class OutputSplitTests
         "CaelithasEngine.Procedural.Bodies.RiverNetwork",
         "CaelithasEngine.Procedural.Bodies.RiverReach",
         "CaelithasEngine.Procedural.Bodies.RiverStretches",
+        "CaelithasEngine.Procedural.Bodies.SurfaceClass",
+        "CaelithasEngine.Procedural.Bodies.SurfaceClasses",
         "CaelithasEngine.Procedural.Climate.BodyClimate",
         "CaelithasEngine.Procedural.Climate.BodyReport",
         "CaelithasEngine.Procedural.Terrain.TerrainSurface",

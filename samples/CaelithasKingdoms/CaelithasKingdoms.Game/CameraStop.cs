@@ -57,7 +57,21 @@ internal readonly record struct CameraStop(
     // Whether a run without --body has it on another world, and at home.
     public (bool World, bool Home) Is => (Name is "land" or "orbit" or "globe", Name is not ("land" or "globe"));
 
-    public static CameraStop Parse(string value, bool isOnBody = false) => isOnBody ? ParseOnBody(value) : value switch
+    // A name, or a name with other minutes after sunrise: meadow:360. A place (at:) has its minutes among its own numbers.
+    public static CameraStop Parse(string value, bool isOnBody = false)
+    {
+        var colon = value.IndexOf(':', StringComparison.Ordinal);
+        if (colon < 0 || value.StartsWith(AtPlace, StringComparison.Ordinal))
+        {
+            return isOnBody ? ParseOnBody(value) : ParseAtHome(value);
+        }
+
+        return int.TryParse(value.AsSpan(colon + 1), NumberStyles.None, CultureInfo.InvariantCulture, out var minutes) && minutes <= 24 * 60
+            ? Parse(value[..colon], isOnBody) with { Minutes = minutes }
+            : throw new ArgumentException($"--stop takes minutes after sunrise after the colon, 0 to 1440, such as --stop meadow:360, not '{value}'.", nameof(value));
+    }
+
+    private static CameraStop ParseAtHome(string value) => value switch
     {
         "meadow" => Meadow,
         "edge" => Edge,

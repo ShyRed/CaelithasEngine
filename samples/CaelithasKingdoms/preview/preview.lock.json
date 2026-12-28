@@ -297,6 +297,16 @@
       "seed": 7
     },
     {
+      "out": "structures/dry-stone-wall.png",
+      "generator": "wall",
+      "generatorVersion": 1,
+      "recipe": "structures/dry-stone-wall.json",
+      "recipeKey": "cf0a574886ec4a7bf12b30a2f70d1c5b",
+      "hash": "11a5cd53ea18cffea4dfeb8cd1a67d5e",
+      "seeds": "0..1",
+      "sheet": "2x1"
+    },
+    {
       "out": "terrain.png",
       "generator": "terrain",
       "generatorVersion": 2,

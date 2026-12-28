@@ -8,8 +8,9 @@ public sealed class FlowerHeadTests
 {
     // Across Seeds, every head lies within its kind's diameter and fills it to within two texels; around a ring near
     // its rim, inside any notch, its petals show as that many separate runs of coverage, and notched, twice as many at the
-    // tips; overlapping
-    // petals close the ring halfway out; and every fallen leaf covers a share of its cell and stays inside it.
+    // tips; overlapping petals close the ring halfway out, and a buttercup's few part again at the rim; every
+    // fallen leaf covers a share of its cell and stays inside it; and every head has a smaller half-open head and a bud, the
+    // bud green.
     [Theory]
     [InlineData(1)]
     [InlineData(2)]
@@ -20,7 +21,8 @@ public sealed class FlowerHeadTests
         var recipe = new FlowerHeadRecipe { Seed = Seed.From((ulong)seed), CellSize = 64 };
         var atlas = new FlowerHeadGenerator().Generate(recipe, new GenContext(new GenScratch(0)));
 
-        Assert.Equal(recipe.Heads.Length + recipe.Litter.Length, atlas.Cells.Count);
+        var closed = recipe.Heads.Length + recipe.Litter.Length;
+        Assert.Equal(closed + (2 * recipe.Heads.Length), atlas.Cells.Count);
         for (var c = 0; c < recipe.Heads.Length; c++)
         {
             var head = recipe.Heads[c];
@@ -48,6 +50,11 @@ public sealed class FlowerHeadTests
             {
                 var ring = Runs(atlas, cell, centre, radius * 0.5);
                 Assert.True(ring == 1, $"Head {c}'s overlapping petals leave {ring} runs halfway out, not a closed ring.");
+                if (head.Petals < 10)
+                {
+                    var rim = Runs(atlas, cell, centre, radius * 0.9, least: 12);
+                    Assert.True(rim == head.Petals, $"Head {c} shows {rim} petals at its rim, not {head.Petals}: it reads as a disc.");
+                }
             }
             else
             {
@@ -63,7 +70,18 @@ public sealed class FlowerHeadTests
             }
         }
 
-        for (var c = recipe.Heads.Length; c < atlas.Cells.Count; c++)
+        for (var c = 0; c < recipe.Heads.Length; c++)
+        {
+            var (open, half, bud) = (atlas.Cells[c], atlas.Cells[closed + (2 * c)], atlas.Cells[closed + (2 * c) + 1]);
+            Assert.Equal((FlowerHeadState.Open, FlowerHeadState.HalfOpen, FlowerHeadState.Bud), (open.State, half.State, bud.State));
+            Assert.True(open.MetresPerTexel > half.MetresPerTexel && half.MetresPerTexel > bud.MetresPerTexel, $"Head {c}'s states do not shrink as they close.");
+            var middle = atlas.CellSize / 2;
+            Assert.True(Coverage(atlas, half, middle, middle) > 0.5 && Coverage(atlas, bud, middle, middle) > 0.5, $"Head {c} lacks a drawn half-open head or bud.");
+            var side = Texel(bud, middle + (atlas.CellSize / 4), middle);
+            Assert.True(atlas.Albedo[side + 1] > atlas.Albedo[side], $"Head {c}'s bud is not green.");
+        }
+
+        for (var c = recipe.Heads.Length; c < closed; c++)
         {
             var cell = atlas.Cells[c];
             var covered = 0;
@@ -83,14 +101,18 @@ public sealed class FlowerHeadTests
             Assert.True(covered > atlas.CellSize * atlas.CellSize / 10, $"Fallen leaf {c} covers only {covered} texels.");
             Assert.Equal(0, edge);
         }
+
+        int Texel(FlowerHeadCell cell, int x, int y) =>
+            ((((cell.Row * atlas.CellSize) + y) * atlas.Columns * atlas.CellSize) + (cell.Column * atlas.CellSize) + x) * 4;
     }
 
     // The coverage of texel (x, y) of a cell, 0 to 1.
     private static float Coverage(FlowerHeadAtlas atlas, FlowerHeadCell cell, int x, int y) =>
         atlas.Albedo[((((cell.Row * atlas.CellSize) + y) * atlas.Columns * atlas.CellSize) + (cell.Column * atlas.CellSize) + x) * 4 + 3];
 
-    // How many separate runs of coverage a ring of this radius crosses, sampled at 720 points.
-    private static int Runs(FlowerHeadAtlas atlas, FlowerHeadCell cell, double centre, double radius)
+    // How many separate runs of coverage a ring of this radius crosses, sampled at 720 points; runs shorter than `least`
+    // samples are texels of a rim that grazes the ring, not petals: a broad petal takes up to 144.
+    private static int Runs(FlowerHeadAtlas atlas, FlowerHeadCell cell, double centre, double radius, int least = 3)
     {
         const int Steps = 720;
         var inside = new bool[Steps];
@@ -119,7 +141,7 @@ public sealed class FlowerHeadTests
                     length++;
                 }
 
-                runs += length >= 3 ? 1 : 0;
+                runs += length >= least ? 1 : 0;
             }
         }
 

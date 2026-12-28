@@ -172,8 +172,47 @@ public sealed class GrassFieldTests
         Assert.True(ragged >= 0.8 * lone, $"{ragged} of {lone} lone trunks have a ragged rim; expected at least 80 %.");
     }
 
+    // Nothing grows on a strip, such as a wall's, its rim is a ragged ramp, the grass beside it stands taller, and past it
+    // the field is the one without it.
+    [Fact]
+    public void Build_AroundAStrip_BaresItAndLetsItsVergeGrow()
+    {
+        var scatter = Scatter(6, out var grass);
+        var ground = new ScatterGround();
+        ground.Build(Ground, Centre("interior"));
+        var placed = new ScatterChunk(scatter);
+        scatter.Place(ground, placed);
+        var points = TexelPoints(ground);
+        var strip = new GrassStrip(points[(100 * GrassField.Side) + 100], points[(120 * GrassField.Side) + 130], HalfWidth: 1, Fade: 1.5f) { Verge = 1.5f, VergeHeight = 2 };
+        var (without, with) = (new GrassField(), new GrassField());
+        grass.Build(ground, placed, without);
+        grass.Around([strip]).Build(ground, placed, with);
+        int inside = 0, rim = 0, taller = 0;
+        for (var t = 0; t < points.Length; t++)
+        {
+            var (length, along) = (Horizontal(strip.From, strip.To), Along(strip, points[t]));
+            var d = Horizontal(strip.From + ((strip.To - strip.From) * Math.Clamp(along / length, 0, 1)), points[t]);
+            var (density, before) = (with[t % GrassField.Side, t / GrassField.Side].DensityByte, without[t % GrassField.Side, t / GrassField.Side].DensityByte);
+            inside += d < 0.98 ? 1 : 0;
+            Assert.True(d >= 0.98 || density == 0, $"{density} grows {d} m from the middle of a strip 1 m wide to each side.");
+            var (height, tall) = (without[t % GrassField.Side, t / GrassField.Side].HeightByte, with[t % GrassField.Side, t / GrassField.Side].HeightByte);
+            Assert.True(d <= 2.52 || (density == before && tall == height), $"The strip changed the grass {d} m away.");
+            Assert.InRange(tall, height - 1, (2 * height) + 1);
+            taller += d is > 1.1 and < 1.6 && tall > 1.4 * height ? 1 : 0;
+            rim += d is > 1.1 and < 2.2 && density > 0 && density < before ? 1 : 0;
+        }
+
+        Assert.True(inside > 50 && rim > 50 && taller > 50, $"{inside} texels lie on the strip, {rim} on its rim, and {taller} hold taller grass.");
+
+        static double Along(in GrassStrip strip, double3 p)
+        {
+            var way = strip.To - strip.From;
+            return double3.Dot(p - strip.From, way) / Length(way);
+        }
+    }
+
     // Two Nodes' fields hold the same texels where they meet, except within 40 m of a cube corner, past which no Node
-    // sees all its neighbours' trees; footprints, and their ragged rims, cross the edges.
+    // sees all its neighbours' trees; footprints and a strip, and their ragged rims, cross the edges.
     [Theory]
     [MemberData(nameof(Patches))]
     public void Build_NeighbouringNodes_AgreeOnSharedEdges(string patch)
@@ -188,6 +227,11 @@ public sealed class GrassFieldTests
         var bare = 0;
         var around = new ScatterGround();
         around.Build(body, Centre(patch));
+        Assert.True(around.TryGetChunk(0, 0, out var middle));
+        var edge = middle.Points[SurfaceChunk.IndexOf(SurfaceChunk.Quads, SurfaceChunk.Quads / 2)];
+        var way = edge - middle.Points[SurfaceChunk.IndexOf(SurfaceChunk.Quads - 1, SurfaceChunk.Quads / 2)];
+        way *= 5 / Length(way);
+        grass = grass.Around([new GrassStrip(edge - way, edge + way, HalfWidth: 1, Fade: 1) { Verge = 2, VergeHeight = 2 }]);
         foreach (var node in Patch(patch))
         {
             ground.Build(body, node);

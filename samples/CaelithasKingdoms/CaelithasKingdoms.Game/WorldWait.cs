@@ -19,6 +19,7 @@ internal sealed class WorldWait(OtherWorld world, long asked, bool isAgain)
     // The Bake's stages before those of this wait: a second visit has none of its own while the maps are still there.
     private int _seen = world.Body.Bake?.Runs.Count ?? 0;
     private int _still;
+    private int _bakeStages;
     private double _before;
 
     // Null once the wait is over.
@@ -58,6 +59,7 @@ internal sealed class WorldWait(OtherWorld world, long asked, bool isAgain)
             return;
         }
 
+        _bakeStages = bake.Stages;
         Shape = First(Shape, bake.Shape is not null, seconds);
         CoarseMap = First(CoarseMap, OtherWorlds.IsLaidOut(world), seconds);
         LandingPlace = First(LandingPlace, canLand, seconds);
@@ -95,6 +97,9 @@ internal sealed class WorldWait(OtherWorld world, long asked, bool isAgain)
         json.WriteNumber("curtainSeconds"u8, Curtain);
         json.WriteNumber("groundSeconds"u8, Ground);
         json.WriteNumber("groundAfterLandingSeconds"u8, Ground >= 0 ? Ground - Landed : -1);
+
+        // How many the body's Bake has, on its two maps together.
+        json.WriteNumber("bakeStages"u8, _bakeStages);
 
         // Those of this wait: none for a second visit, unless the maps were let go in between.
         json.WriteStartArray("stages"u8);

@@ -34,6 +34,12 @@ public enum MaterialTemplate
     /// side shoots and cell 3 a dense fan of three sprays.
     /// </summary>
     Needles,
+
+    /// <summary>
+    /// The weathered face of a loose stone a hand to an arm long, such as in a field wall: fine grain, shallow hollows and
+    /// pale lichen, without the cracks of <see cref="Rock"/>, which are a cliff's. One repeat is about a metre.
+    /// </summary>
+    FieldStone,
 }
 
 /// <summary>The input of a material Generator: its Seed, a texture graph and the maps' size.</summary>

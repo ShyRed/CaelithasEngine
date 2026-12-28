@@ -31,6 +31,9 @@ public readonly record struct BodyRecipe : IRecipe
 
     private const double DefaultSmallestRiver = 10;
 
+    // Null for the default table, so that two Recipes with it are equal however they came by it.
+    private readonly SurfaceClasses? _surfaceClasses;
+
     /// <summary>Creates the default Recipe, an Earth-sized body; change it with <c>with</c>.</summary>
     public BodyRecipe()
     {
@@ -95,6 +98,14 @@ public readonly record struct BodyRecipe : IRecipe
     /// <summary>The body's volcanoes: none unless asked for.</summary>
     public Landforms Landforms { get; init; } = new();
 
+    /// <summary>The kinds of ground there are and where each lies: forest, desert, ice and so on, from Climate and height.
+    /// <see cref="SurfaceClasses.Default"/> unless set, <see cref="SurfaceClasses.None"/> for none. It changes no height.</summary>
+    public SurfaceClasses SurfaceClasses
+    {
+        get => _surfaceClasses ?? SurfaceClasses.Default;
+        init => _surfaceClasses = value is null || value.Equals(SurfaceClasses.Default) ? null : value;
+    }
+
     /// <inheritdoc/>
     public void Write(ref RecipeWriter writer)
     {
@@ -126,6 +137,11 @@ public readonly record struct BodyRecipe : IRecipe
         }
 
         Landforms.Write(ref writer);
+        if (_surfaceClasses is { } classes)
+        {
+            writer.Write("surface-classes");
+            classes.Write(ref writer);
+        }
     }
 
     /// <summary>A world like Earth: 15 °C and 70% sea.</summary>
