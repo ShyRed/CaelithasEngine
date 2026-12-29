@@ -65,7 +65,7 @@ internal sealed class SampleEffects(Renderer renderer)
     private Effect? _lasting;
     private ShownEffect _which;
     private EffectRecipe? _dust;
-    private Vector3 _colour;
+    private GroundByClass? _grounds;
     private double _walked;
     private double _wait;
 
@@ -80,19 +80,9 @@ internal sealed class SampleEffects(Renderer renderer)
     // One that shows nothing, while the picture is still closed: the first Effect makes what draws them.
     public void Start(FrameId frame) => renderer.TryBurst(EffectRecipes.FootDust, new UniversePosition(frame, default), new() { Strength = 0 });
 
-    // The player came to another world: its dust falls as its weight and air have it, or there is none, where the ground is damp or snow
-    // lies on it.
-    public void Arrive(OtherWorld? world)
-    {
-        _dust = null;
-        if (world is null || world.Tint.Colour is not { } colour || world.Tint.Snow == TerrainSnow.Everywhere)
-        {
-            return;
-        }
-
-        _colour = EffectRecipes.DustOf(new Vector3(colour.X, colour.Y, colour.Z));
-        _dust = Of(world.Body.Pressure < DawnScene.LeastAir, world.Pull);
-    }
+    // The player came to another world, whose ground looks like this: its dust falls as its weight and air have it.
+    public void Arrive(OtherWorld? world, GroundByClass? grounds) =>
+        (_dust, _grounds) = world is not null && grounds is not null ? (Of(world.Body.Pressure < DawnScene.LeastAir, world.Pull), grounds) : (null, null);
 
     // A step each stride, where the last one ended; none that raises dust in a liquid or on its damp rim.
     public void Walk(double metres, double speed, ISurface ground, FrameId frame, double3 up)
@@ -101,7 +91,7 @@ internal sealed class SampleEffects(Renderer renderer)
         if (_walked >= Stride)
         {
             _walked %= Stride;
-            if (_dust is not { } dust)
+            if (_dust is not { } dust || DustAt(ground, up) is not { } colour)
             {
                 return;
             }
@@ -109,13 +99,13 @@ internal sealed class SampleEffects(Renderer renderer)
             var height = ground.Sample(up).Height;
             if (ground.SampleLiquid(up).DepthAt(height - Damp) <= 0)
             {
-                renderer.TryBurst(dust, new UniversePosition(frame, up * (ground.Radius + height)), new() { Up = up, Tint = _colour, Strength = Math.Clamp(speed / Fastest, 0.3, 1) });
+                renderer.TryBurst(dust, new UniversePosition(frame, up * (ground.Radius + height)), new() { Up = up, Tint = colour, Strength = Math.Clamp(speed / Fastest, 0.3, 1) });
             }
         }
     }
 
     // The one a run asks for, over and over.
-    public void Show(double seconds, UniversePosition ground, double3 up)
+    public void Show(double seconds, ISurface surface, UniversePosition ground, double3 up)
     {
         if (_lasting is not null && _which != Shown)
         {
@@ -139,13 +129,19 @@ internal sealed class SampleEffects(Renderer renderer)
         _wait = Every;
         if (Shown == ShownEffect.Dust)
         {
-            renderer.TryBurst(_dust ?? EffectRecipes.FootDust, ground, new() { Up = up, Tint = _dust is null ? Earth : _colour });
+            renderer.TryBurst(_dust ?? EffectRecipes.FootDust, ground, new() { Up = up, Tint = DustAt(surface, up) ?? Earth });
         }
         else
         {
             renderer.TryBurst(EffectRecipes.Sparks, new UniversePosition(ground.Frame, ground.Offset + (up * 0.9)), new() { Up = up });
         }
     }
+
+    // Of the ground's own colour, where its class is a dusty one; null where grass, snow, rock or damp ground raises none.
+    private Vector3? DustAt(ISurface ground, double3 up) =>
+        _grounds is { } grounds && ground.SampleClass(up) is { } here && WorldGrounds.IsDusty(here.Name)
+            ? EffectRecipes.DustOf(new Vector3(grounds[here.Name].Colour.X, grounds[here.Name].Colour.Y, grounds[here.Name].Colour.Z))
+            : null;
 
     // Without air nothing hangs in it: every grain flies like a stone and comes down again.
     private static EffectRecipe Of(bool airless, double gravity)

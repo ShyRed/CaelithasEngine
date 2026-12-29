@@ -18,18 +18,18 @@ internal static class WorldStones
     ]);
 
     // Those of a world, by its own Seed and in its ground's colour where that has one.
-    public static ImmutableArray<StoneRecipe> On(in WorldTint ground, Seed world)
+    public static ImmutableArray<StoneRecipe> On(WorldKind kind, Seed world)
     {
-        if (!s_stones.TryGetValue(ground.Kind, out var stones))
+        if (!s_stones.TryGetValue(kind, out var stones))
         {
             return [];
         }
 
-        var (colour, seed) = (ground.Colour, world.Derive("stones"));
+        var seed = world.Derive("stones");
         return [.. stones.Select((recipe, i) => recipe with
         {
             Seed = i == 0 ? seed : seed.At((ulong)i),
-            Colour = colour is { } own ? new Vector3(own.X, own.Y, own.Z) : recipe.Colour,
+            Colour = kind is WorldKind.Desert ? new Vector3(WorldGrounds.Dry.X, WorldGrounds.Dry.Y, WorldGrounds.Dry.Z) : recipe.Colour,
         })];
     }
 }
