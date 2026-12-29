@@ -41,11 +41,17 @@ public sealed class Character
 
     private const float EarthPull = 9.80665f;
 
+    // The share of what it is inside something that a step pushes it out by. All of it, as Jolt does by itself, is a jump.
+    private const float PushOut = 0.2f;
+
     // The least a face must point up to slide on it, about 80° from the level: what is steeper is a wall, and beside one it falls.
     private const float WallRise = 0.17f;
 
     // What a slide over uneven ground knocks into it all the time, in m/s, is no landing.
     private const float Bump = 0.1f;
+
+    // How deep it may be in something and still only touch it, in metres.
+    private const float Touch = 0.05f;
 
     // It floats until the water is this much shallower than where it began to.
     private const double StaysAfloat = 0.88;
@@ -77,6 +83,7 @@ public sealed class Character
         made.SetShape(shape);
         made.SetUp(_up);
         made.SetMaxSlopeAngle(settings.MaxSlope);
+        made.SetPenetrationRecoverySpeed(PushOut);
         _body = CharacterVirtual.Create(made, scene.ToLocal(place), Axes.TurnTo(_up), scene.Jolt);
     }
 
@@ -176,6 +183,21 @@ public sealed class Character
 
     /// <summary>Puts it where it is seen from the scene's new origin.</summary>
     internal void Replace() => _body.SetPosition(_scene.ToLocal(Place));
+
+    /// <summary>Whether it is deeper in something than a touch.</summary>
+    internal bool IsInsideSomething()
+    {
+        _scene.Refresh(_body, _filter);
+        foreach (ref readonly var contact in _body.GetActiveContacts())
+        {
+            if (contact.Distance < -Touch)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     internal void Dispose()
     {
