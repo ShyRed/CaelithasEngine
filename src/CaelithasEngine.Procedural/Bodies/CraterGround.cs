@@ -296,10 +296,10 @@ internal sealed class CraterGround
                     (found, isFound) = (_rough.At(centre), true);
                 }
 
-                var (rough, off) = RoughOf(crater, centre, reach, 0.5 * (from + to), 0.5 * (to - from));
+                var (rough, off) = RoughOf(crater, centre, reach, 0.5 * (from + to), 0.5 * (to - from), coarse);
                 var (down, up) = _rough.Range(found, reach, crater, coarse);
                 var (smooth, roughest) = (Math.Max(0, rough - off), Math.Min(crater.Roughest, rough + off));
-                (least, most) = (least + Math.Min(0, down * (down < 0 ? roughest : smooth)), most + Math.Max(0, up * (up > 0 ? roughest : smooth)));
+                (least, most) = (least + (down * (down < 0 ? roughest : smooth)), most + (up * (up > 0 ? roughest : smooth)));
             }
 
             if (count == MostAtPlace)
@@ -338,10 +338,10 @@ internal sealed class CraterGround
     private static Room Take() => _room = new Room();
 
     // How rough it is at a Node's middle, and how much that can change within.
-    private (double Rough, double Off) RoughOf(in Crater crater, double3 centre, double reach, double x, double way)
+    private (double Rough, double Off) RoughOf(in Crater crater, double3 centre, double reach, double x, double way, double coarse)
     {
-        // A crater wider than a few such Nodes: else all may lie in one.
-        if (way > 0.05)
+        // Any roughness may lie in a Node that is a good part of the crater, and on a grid that shows less of its terraces it lies elsewhere.
+        if (way > 0.05 || crater.BrokenOn(coarse) < crater.BrokenOn(0))
         {
             return (0, double.PositiveInfinity);
         }
