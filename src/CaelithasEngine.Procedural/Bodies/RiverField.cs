@@ -106,6 +106,10 @@ internal sealed class RiverField
     /// <summary>How far apart a level's samples lie, in the same metres.</summary>
     public double SpacingOf(int level) => _radius * Math.PI / 2 / ((long)SurfaceChunk.Quads << level);
 
+    /// <summary>Whether a level's points lie close enough to show the valleys of small rivers (<see cref="ValleyShape.Holds"/>); large ones are in every
+    /// level's ground. By the level and not by the grid that is drawn of it, so that a Node's ground is the same at every Graphics Quality.</summary>
+    public bool HoldsSmall(int level) => SpacingOf(level) <= ValleyShape.Holds;
+
     /// <summary>How much of the slopes its grid is too coarse for a level's normals take from noise (<see cref="Terrain.MapGround.Grain"/>): none up to
     /// 620 m between samples, where valleys begin to show, half at 1.2 km, nearly all from 5 km on. Seen from orbit land would be smooth without it.</summary>
     public double GrainOf(int level) => Math.Max(0, 1 - (620 / SpacingOf(level)));

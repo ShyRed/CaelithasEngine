@@ -38,6 +38,10 @@ internal static class ValleyShape
     /// <summary>How far from a river the crests stand.</summary>
     public const double CrestWay = 2_100;
 
+    /// <summary>How far apart a Node's points may lie at most for small rivers to be in its ground: as far as crests stand from a river. Farther apart
+    /// they can't hold a valley and the crests beside it, only a dent here and there, and laying out all rivers between them is dear.</summary>
+    public const double Holds = CrestWay;
+
     /// <summary>How far the smooth ground lies below the hills' middle, as a share of their height, and over what way from a river it is
     /// reached: at least, and as a share of how high that is.</summary>
     public const double Low = 0.6, Lift = 1_500, LeastLift = 400, LiftOfDepth = 1.5;

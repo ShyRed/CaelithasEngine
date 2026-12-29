@@ -149,9 +149,9 @@ internal sealed class FineSurface : ISurface
         public double3 Grain(double3 direction) => coarse.Grain(direction);
 
         public double Height(double3 direction) =>
-            Rivers is null ? coarse.Height(direction) + change.Sample(direction) : Height(direction, isSparse: true, grid: 0, out _);
+            Rivers is null ? coarse.Height(direction) + change.Sample(direction) : Height(direction, isSparse: true, hasSmall: true, grid: 0, out _);
 
-        public double Height(double3 direction, bool isSparse, double grid, out RiverWater water) => coarse.Height(direction, Change(direction), small, isSparse, grid, out water);
+        public double Height(double3 direction, bool isSparse, bool hasSmall, double grid, out RiverWater water) => coarse.Height(direction, Change(direction), hasSmall ? small : null, isSparse, grid, out water);
 
         public double Change(double3 direction) => change.Sample(direction);
 
