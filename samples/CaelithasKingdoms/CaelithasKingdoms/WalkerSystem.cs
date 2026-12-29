@@ -273,7 +273,7 @@ public sealed class WalkerSystem : ITickSystem
             }
         }
 
-        if (Dot(player.Place, player.Place) > 0)
+        if (_rules.StopsForPlayer && Dot(player.Place, player.Place) > 0)
         {
             var way = ground.PlaceAt(player.Place) - at;
             room = Math.Min(room, Math.Sqrt(Dot(way, way)) - 1.5);
