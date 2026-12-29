@@ -33,7 +33,7 @@
     <RuntimeHostConfigurationOption Include="CaelithasEngine.RunLog" Value="false" />
   </ItemGroup>
 
-  <!-- Windows the tests open hear no device of this machine. A FakePlatform's devices work as ever. -->
+  <!-- Windows the tests open hear no device of this machine and leave the focus where it is. A FakePlatform's devices work as ever. -->
   <ItemGroup>
     <RuntimeHostConfigurationOption Include="CaelithasEngine.DeviceInput" Value="false" />
   </ItemGroup>

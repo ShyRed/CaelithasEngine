@@ -84,22 +84,34 @@ internal sealed unsafe partial class SdlPlatform : IPlatform
         var isScaled = options.IsScaledToDisplay && OperatingSystem.IsWindows();
         flags |= options.IsHidden || isScaled ? SdlWindowFlags.Hidden : 0;
         SdlWindow handle;
+        if (IsDeaf)
+        {
+            // SDL reads the hint as it shows a window. Reset below, as it counts for the whole process.
+            Sdl.PInvoke.SetHint(Sdl.Constants.HintWindowActivateWhenShown, "0");
+        }
+
         try
         {
             handle = Sdl.Video.CreateWindow(options.Title, options.Size.X, options.Size.Y, flags);
+            if (isScaled)
+            {
+                ScaleToDisplay(handle, options);
+                if (!options.IsHidden)
+                {
+                    Sdl.PInvoke.ShowWindow(handle);
+                }
+            }
         }
         catch (SdlException exception)
         {
             throw new InvalidOperationException(
                 $"SDL3 could not open a window ({exception.Message}). The engine's windows need a Vulkan loader and driver.", exception);
         }
-
-        if (isScaled)
+        finally
         {
-            ScaleToDisplay(handle, options);
-            if (!options.IsHidden)
+            if (IsDeaf)
             {
-                Sdl.PInvoke.ShowWindow(handle);
+                Sdl.PInvoke.ResetHint(Sdl.Constants.HintWindowActivateWhenShown);
             }
         }
 

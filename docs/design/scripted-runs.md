@@ -18,7 +18,7 @@ Core's: `--wait N` (Frames, or Ticks without a client), `--press <input>` (a key
 
 ## Input
 
-A run hears its own steps and nothing else: the machine's keyboard, mouse and gamepads reach neither Actions nor the UI nor `Client.Events`, whether its window has the focus or not. Closing the window ends the run, with exit 1 when steps were left. So a run can go on while somebody works at the machine. `--input live` turns the devices on again, for a run somebody steers once its steps have brought it somewhere. `--input scripted`, the default of a run, also makes an app deaf that has no steps, such as one with `--frames 300` alone. How: [platform.md](platform.md#deaf-in-a-scripted-run).
+A run hears its own steps and nothing else: the machine's keyboard, mouse and gamepads reach neither Actions nor the UI nor `Client.Events`, whether its window has the focus or not, and the window opens without taking it. Closing the window ends the run, with exit 1 when steps were left. So a run can go on while somebody works at the machine. `--input live` turns the devices on again, for a run somebody steers once its steps have brought it somewhere. `--input scripted`, the default of a run, also makes an app deaf that has no steps, such as one with `--frames 300` alone. How: [platform.md](platform.md#deaf-in-a-scripted-run).
 
 ## Exit codes
 
