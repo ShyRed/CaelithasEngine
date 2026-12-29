@@ -147,9 +147,12 @@ internal readonly struct Crater
         return (inner * (1 + (2 * t)) * u * u) + (outer * t * t * (3 - (2 * t))) + (up * wide * t * u * u) - (down * wide * t * t * u);
     }
 
-    /// <summary>How much of its terraces a grid shows, 0 for none: the face of each is half as wide as the wall over their number, and some are narrower.</summary>
+    /// <summary>How much of its terraces a grid shows, 0 for none: the wall over their number, or as good as none of them would be seen.</summary>
     /// <param name="coarse">As for <see cref="ShownOn"/>.</param>
-    public double BrokenOn(double coarse) => _broken <= 0 ? 0 : _broken * ShownOn(0.35 * Width * (1 - _floor) / _steps, coarse);
+    public double BrokenOn(double coarse) => _broken <= 0 ? 0 : _broken * ShownOn(Width * (1 - _floor) / _steps, coarse);
+
+    // How much of a step is its face: half of it, and up to all of it on a grid that can't hold so narrow a one. It gets rounder before it goes.
+    private double FaceOn(double coarse) => 1 - (0.5 * ShownOn(0.35 * Width * (1 - _floor) / _steps, coarse));
 
     /// <summary>What it adds with terraces, bays in its rim and a group of peaks, in metres.</summary>
     /// <param name="x">As for <see cref="Rise(double, double, out double)"/>.</param>
@@ -172,13 +175,14 @@ internal readonly struct Crater
         var soft = coarse <= 0 ? _soft : Math.Min(Softest, Math.Max(_soft, RimSteps * 2 * coarse / Width));
         double height, along;
         byCrag = 0;
+        var face = FaceOn(coarse);
         if (Math.Abs(at - 1) >= soft)
         {
-            height = Broken(at, broken, bay, block, crag, melted, out along, out byBlock, out byBay, out byCrag);
+            height = Broken(at, broken, face, bay, block, crag, melted, out along, out byBlock, out byBay, out byCrag);
         }
         else
         {
-            var (inner, outer) = (Broken(1 - soft, broken, bay, block, 0, 0, out var up, out var innerBy, out var innerByBay, out _), Sharp(1 + soft, out var down));
+            var (inner, outer) = (Broken(1 - soft, broken, face, bay, block, 0, 0, out var up, out var innerBy, out var innerByBay, out _), Sharp(1 + soft, out var down));
             var wide = 2 * soft;
             var t = (at - 1 + soft) / wide;
             var u = 1 - t;
@@ -258,7 +262,7 @@ internal readonly struct Crater
     }
 
     // As Sharp, with terraces on the wall, hummocks on the floor and peaks of unlike height.
-    private double Broken(double x, double broken, double bay, double block, double crag, double melted, out double slope, out double byBlock, out double byBay, out double byCrag)
+    private double Broken(double x, double broken, double wide, double bay, double block, double crag, double melted, out double slope, out double byBlock, out double byBay, out double byCrag)
     {
         (byBlock, byBay, byCrag) = (0, 0, 0);
         if (x > 1)
@@ -286,10 +290,10 @@ internal readonly struct Crater
             var shift = Block * 16 * t * t * rest * rest;
             var u = (_steps * t) + (shift * block);
             var step = Math.Floor(u);
-            var face = Ease(((u - step) * 2) - 1, out var rises);
+            var face = Ease((u - step - 1 + wide) / wide, out var rises);
             var stairs = (step + face) / _steps;
             var tall = stairs * (1 - Taller + (Taller * stairs));
-            var grows = 2 * rises * (1 - Taller + (2 * Taller * stairs));
+            var grows = rises / wide * (1 - Taller + (2 * Taller * stairs));
             var have = Ease(HalfHave + (Stretch * bay), out var ending);
             var part = broken * have;
             height += _depth * (plain + (part * (tall - plain)));
