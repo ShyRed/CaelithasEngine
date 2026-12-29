@@ -6,7 +6,7 @@ Standing water on a generated body: how much each hollow holds. All of it is Gam
 
 ## How full a lake is
 
-`body-lakes` (`LakeStage`, `LakeBalance`) comes after the [drainage](planet-drainage.md). It reads heights, rain, runoff and temperatures, and says where water stands, **for a body that asks for it** (`Lakes.Natural`); unless asked for every hollow is full, as before. It gives layer `lake-level`, and `downstream`, `drained` and `lake` once more where they change. Numbers and sources: [lakes.md](../research/lakes.md). **Built, but not one of a Bake's stages yet:** what holds a body's waters still takes every end of a river for a sea.
+`body-lakes` (`LakeStage`, `LakeBalance`) comes after the [drainage](planet-drainage.md). It reads heights, rain, runoff and temperatures, and says where water stands, **for a body that asks for it** (`Lakes.Natural`); unless asked for every hollow is full, as before. It gives layer `lake-level`, and `downstream`, `drained` and `lake` once more where they change. Sources: [the research](../research/lakes.md); what nine bodies come to: [results](../plans/worlds-results-lakes.md). **Built, but not one of a Bake's stages yet:** what holds a body's waters still takes every end of a river for a sea.
 
 | Decision | Why |
 | --- | --- |

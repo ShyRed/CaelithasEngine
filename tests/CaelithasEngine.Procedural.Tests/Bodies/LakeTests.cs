@@ -102,6 +102,17 @@ public sealed class LakeTests
         Assert.True(Lake.Of(wide).Sum(one => one.Cells) > Lake.Of(narrow).Sum(one => one.Cells));
     }
 
+    // Gameplay Output: where water stands and ends is the same on every machine and any number of threads.
+    [Fact]
+    public void Stage_NaturalLakes_GivesThePinnedLayers()
+    {
+        using var hash = new GoldenHash();
+        var map = LakeStage.Of(new LakeParameters(Recipe("a quarter of the rain").Seed.Derive("routing"), BodyNature.Of(Recipe("a quarter of the rain")).Lapse, Lakes.Natural),
+            SharedBodies.Through<DrainageStage>(Recipe("a quarter of the rain")), new GenContext(new GenScratch(1 << 20)));
+        hash.Add<byte>(SharedBodies.Plain(map));
+        Assert.Equal("pinned from CI", hash.ToString());
+    }
+
     // The Caspian: 291 km³ of rivers a year over what 0.96 m of evaporation leave of 0.2 m of rain. It has some 386,000 km².
     [Fact]
     public void ALake_WithTheCaspiansWater_IsAsLargeAsTheCaspian()
