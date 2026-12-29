@@ -148,8 +148,10 @@ public sealed class TerrainRenderingTests : IDisposable
         var terrain = renderer.AddTerrain(
             surface, new UniversePosition(new ReferenceFrames().Root, default), new TerrainOptions { PixelError = 1, PoolSlots = 2048 });
         var walker = new GroundCamera(surface, terrain.Centre, Place, North) { Pitch = 1.3 };
+        var view = renderer.AddView(walker.Camera);
+        A_wall_in_the_sun_has_no_shadow_at_its_foot();
+        view.Camera = walker.Camera;
         renderer.Light = new DirectionalLight(default, walker.Direction, new float3(1), 0.15f);
-        renderer.AddView(walker.Camera);
         Settle(host, terrain);
 
         // Another Terrain Grid moves the casters' vertices, so the Frame it comes in with redraws a cached cascade's ground
@@ -188,6 +190,51 @@ public sealed class TerrainRenderingTests : IDisposable
         var empty = depth.Count(d => d == 0);
         Assert.True(empty < depth.Length / 100, $"{empty} of {depth.Length} texels of the nearest cascade have no ground: {terrain.Stats}.");
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
+
+        // Shadows are cast by every second row and column of the ground. At the foot of a wall that grid cuts across the corner and stands out over what is drawn,
+        // and dark spots lay along it, one at every second point. The sun shines straight at this wall, so nothing casts a shadow on it.
+        void A_wall_in_the_sun_has_no_shadow_at_its_foot()
+        {
+            const double Radius = 100_000;
+            var (hdr, effects, settings) = (renderer.Hdr, renderer.PostEffects, renderer.Settings);
+            renderer.Hdr = HdrMode.Sdr;
+            renderer.PostEffects = PostEffects.None;
+            terrain.Visible = false;
+
+            // Askew to the grid.
+            var up = Place * (1 / Math.Sqrt(double3.Dot(Place, Place)));
+            var north = double3.Cross(double3.Cross(up, North), up);
+            north *= 1 / Math.Sqrt(double3.Dot(north, north));
+            var back = (north * Math.Cos(0.4)) + (double3.Cross(north, up) * Math.Sin(0.4));
+            var wall = new WallSurface(Radius, back, slope: 3, top: 60);
+            var eye = up - (back * (45 / Radius));
+            var camera = new GroundCamera(wall, terrain.Centre, eye * (1 / Math.Sqrt(double3.Dot(eye, eye))), back) { EyeHeight = 12, Pitch = -0.15 };
+            renderer.Light = new DirectionalLight(default, (up * 0.6) - (back * 0.8), new float3(1.3f), 0.15f);
+            view.Camera = camera.Camera;
+            var ground = renderer.AddTerrain(wall, terrain.Centre, new TerrainOptions { MaxLevel = 10, ContactLevel = 0, PoolSlots = 2048 });
+            foreach (var grid in (TerrainGrid[])[TerrainGrid.Full, TerrainGrid.Half])
+            {
+                renderer.Settings = renderer.Settings with { TerrainGrid = grid };
+                Settle(host, ground);
+                var picture = Picture(host, folder.Combine("out", $"wall-{grid}.png"));
+                Assert.True(ground.Stats.Drawn > 6 && renderer.DrawCounts.ShadowTriangles > 0, $"There is no wall, or it casts no shadow: {ground.Stats}.");
+
+                // The wall runs from left to right, so each row of the picture is about as bright all along.
+                var (dark, worst) = (0, 1.0);
+                for (var y = 0; y < picture.Height; y++)
+                {
+                    var row = Enumerable.Range(0, picture.Width).Select(x => picture.Sample(x, y, 1)).Order().ToArray();
+                    worst = Math.Min(worst, row[0] / row[^(row.Length / 4)]);
+                    dark += row.Count(one => one < 0.6 * row[^(row.Length / 4)]);
+                }
+
+                Assert.True(dark == 0, $"{grid} grid: {dark} pixels at the wall are dark, down to {worst:P0} of their row.");
+            }
+
+            renderer.RemoveTerrain(ground);
+            terrain.Visible = true;
+            (renderer.Hdr, renderer.PostEffects, renderer.Settings) = (hdr, effects, settings);
+        }
 
         bool RedrawnAllOver()
         {
