@@ -786,6 +786,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             // Behind the curtain it goes where it belongs at once.
             LightAdaptationSpeed = _cuts.IsDown ? 1_000 : AutoExposure.Landscape.LightAdaptationSpeed,
             DarkAdaptationSpeed = _cuts.IsDown ? 1_000 : AutoExposure.Landscape.DarkAdaptationSpeed,
+
+            // Who looks away from a fire sees the night again after some 4 s.
+            DarkAdaptationTopSpeed = _cuts.IsDown ? null : 3,
             CompensationCurve = DrawnGraphics.Shading == Shading.Anime ? AnimeExposure : AutoExposure.Landscape.CompensationCurve,
         };
     }
