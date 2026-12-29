@@ -84,7 +84,9 @@ public sealed record SurfaceClass(string Name) : IRecipe
     /// anywhere. Known on ground, not on a body's map.</summary>
     /// <remarks>The class covers all of the ground right below, and evenly less down to none at the reach, as stones lie there that follow
     /// the same rule. A single place (<see cref="ISurface.SampleClass"/>) has it up to half of the reach, where it is the stronger one.
-    /// <c>Steeper</c> goes from above 0 to below 90, <c>Reach</c> from 1 to 200.</remarks>
+    /// <c>Steeper</c> goes from above 0 to below 90, <c>Reach</c> from 1 to 200. A generated body whose Bake Regions have cells narrower than that has
+    /// no such ground: under a radius of some 90 km for a reach of 30 m, 240 km for 200.
+    /// There a row can ask for its <see cref="Slope"/> instead.</remarks>
     public (double Steeper, double Reach)? Below { get; init; }
 
     /// <summary>What covers it; null for whatever there is.</summary>

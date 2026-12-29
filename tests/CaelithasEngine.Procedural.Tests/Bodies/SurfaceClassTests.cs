@@ -247,6 +247,69 @@ public sealed class SurfaceClassTests
         }
     }
 
+    // At a Bake Region's edge each side has its own exact ground. Both see the same steeper ground beyond it, so their classes agree at the edge, and so do
+    // they with the stones there, which ask each Node's own region.
+    [Fact]
+    [Trait("Category", "Slow")]
+    public void Below_AcrossARegionsEdge_IsTheSameFromBothSides_AndForStones()
+    {
+        const double Reach = 200;
+        var recipe = new BodyRecipe { Seed = 7, OceanShare = 0.4, Relief = 2.5 };
+        var map = SharedBodies.Bake(recipe);
+        var (plain, contact) = (new CoarseSurface(recipe, map), CubeSphere.ContactLevel(recipe.Radius));
+        using var launch = new BodyRegionsTests.Launch(threads: 4);
+
+        // The steepest places along the edges that regions share within a face.
+        var cut = launch.Regions.Of(recipe, map, 1).Cut;
+        var across = cut.NodeOf(0).Level;
+        var random = new Random(1);
+        var places = Enumerable.Range(0, 20_000)
+            .Select(_ => new NodeId(random.Next(6), contact, ((1 + random.Next((1 << across) - 1)) << (contact - across)) - 1, random.Next(1 << contact)))
+            .Select(node => (Left: node, Slope: SlopeAt(CubeSphere.LatticeDirection(node, 16, 8, 16)))).OrderByDescending(place => place.Slope).Take(4).ToArray();
+        var steeper = places[^1].Slope * 0.9;
+        var asked = recipe with { SurfaceClasses = [new SurfaceClass("foot") { Below = (steeper, Reach) }, new SurfaceClass("rest")] };
+        var ground = launch.Regions.Of(asked, map, 1);
+        var (left, right, own, stones, some) = (new SurfaceChunk(), new SurfaceChunk(), new UphillGround(), new UphillGround(), 0);
+        foreach (var (node, _) in places)
+        {
+            var beside = new NodeId(node.Face, contact, node.X + 1, node.Y);
+            var rings = UphillGround.Rings(recipe.Radius, contact, Reach);
+            var around = new UphillGround.Around(node, rings + 1);
+            launch.UntilExact(ground, [.. Enumerable.Range(0, around.Count).Select(k => around.TryNode(k, out var near) ? near : node).Distinct()]);
+            Assert.NotEqual(ground.Cut.RegionOf(node), ground.Cut.RegionOf(beside));
+            Assert.True(ground.TryGround(node, out var here));
+            Assert.True(ground.TryGround(beside, out var there));
+            Build(left, here, node);
+            Build(right, there, beside);
+            Assert.True(stones.TryUse(ground, node, rings + 1));
+            var cosine = Math.Cos(steeper * Math.PI / 180);
+            for (var j = 0; j < SurfaceChunk.Samples; j++)
+            {
+                var packed = left.Classes[SurfaceChunk.IndexOf(SurfaceChunk.Quads, j)];
+                Assert.Equal(packed, right.Classes[SurfaceChunk.IndexOf(0, j)]);
+                some += SurfaceChunk.UnpackClasses(packed).First == 0 ? 1 : 0;
+            }
+
+            own.Use(here);
+            for (var k = 0; k < 81; k++)
+            {
+                var (x, y) = (k % 9 / 8.0, k / 9 / 8.0);
+                Assert.Equal(stones.Share(node, x, y, cosine, Reach, rings), own.Share(node, x, y, cosine, Reach, rings));
+            }
+        }
+
+        Assert.True(some > 50, $"Only {some} points of {4 * SurfaceChunk.Samples} lie below ground of {steeper} degrees.");
+
+        double SlopeAt(double3 up) => Math.Acos(Math.Min(1, double3.Dot(plain.Sample(up).Normal, up))) * 180 / Math.PI;
+
+        static void Build(SurfaceChunk chunk, ISurface surface, NodeId node)
+        {
+            surface.Build(node, chunk);
+            chunk.BuildLiquid(surface);
+            chunk.BuildClasses(surface);
+        }
+    }
+
     // Two Nodes side by side have the same classes at the points they share, or a border would jump there. And level ground is of one class alone,
     // also where a row ends at a slope of a few degrees.
     [Fact]

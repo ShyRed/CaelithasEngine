@@ -1,5 +1,6 @@
 using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Core.Maths;
 using CaelithasEngine.Procedural.Scatter;
 using CaelithasEngine.Universe.Surfaces;
 
@@ -16,7 +17,8 @@ namespace CaelithasEngine.Procedural.Terrain;
 /// <para>
 /// A Node's grid is worked out from the ground around that Node alone. A place asks the grid of the Node it lies in, whichever Node is
 /// being made, so both sides of a Node's, a face's or a Bake Region's edge get the same bits, however far uphill the rule looks. Only
-/// the points of a grid that are asked for are worked out, and only ground within their reach is read. Grids are kept from Node to Node, so a caller walking on works out only new ones. Owned by one thread.
+/// the points of a grid that are asked for are worked out, and only ground within their reach is read: at every fourth point first, and
+/// in full where that comes near the slope the rule asks for. Grids are kept from Node to Node, so a caller walking on works out only new ones. Owned by one thread.
 /// </para>
 /// </remarks>
 [Deterministic]
@@ -31,6 +33,18 @@ internal sealed class UphillGround
 
     /// <summary>Points of a grid along a Node's side, less one, where things are placed. The share between them is interpolated.</summary>
     public const int Steps = 8;
+
+    // How much steeper ground may be between the points looked at first than at any of them. Where things are placed no point lies farther than 7 to
+    // 11 m from one of those, and the ground's own detail ends at waves of some 40 m, over a fourth of which a slope hardly turns by that much. It is
+    // no proof: against the full reading, 25,600 shares on hills, on a volcano's gullies and on mountains with six times the height differed in none
+    // (2026-12-29). Ground with finer detail needs that check again.
+    private const double Margin = 15 * (Math.PI / 180);
+
+    private static readonly double CosMargin = DetMath.Cos(Margin);
+    private static readonly double SinMargin = DetMath.Sin(Margin);
+
+    // From here on a slope less the margin is level ground.
+    private static readonly double NoSlope = CosMargin;
 
     // Nodes kept for Surfaces asked anywhere, before all are let go of.
     private const int Kept = 64;
@@ -62,11 +76,16 @@ internal sealed class UphillGround
     }
 
     /// <summary>The rings of Nodes a rule's reach spans, wherever on a body they lie.</summary>
-    public static int Rings(double radius, int level, double reach)
+    public static int Rings(double radius, int level, double reach) => (int)Math.Ceiling(reach / LeastSide(radius, level));
+
+    /// <summary>How far from a place, in metres, the ground may lie that a rule reads: its reach and a tile across, half a Node's side at most.</summary>
+    public static double Reads(double radius, int level, double reach) => reach + (Math.PI / 4 * radius / (1L << level));
+
+    /// <summary>A Node's side where it is smallest, in metres.</summary>
+    public static double LeastSide(double radius, int level)
     {
-        // Metres along a Node's side where it is smallest.
         var scale = 1.0 / (1L << level);
-        return (int)Math.Ceiling(reach / ((CubeLattice.MinStretch - (CubeLattice.StretchSlope * 1.5 * scale)) * radius * scale));
+        return (CubeLattice.MinStretch - (CubeLattice.StretchSlope * 1.5 * scale)) * radius * scale;
     }
 
     /// <summary>One Surface answers for whatever is asked next, wherever that lies. <see cref="Release"/> it afterwards.</summary>
@@ -228,9 +247,10 @@ internal sealed class UphillGround
     // The largest share any steeper point that lies higher gives a point of a Node, falling evenly with the distance to it.
     private float Work(NodeId node, int column, int row, double cosine, double reach, int rings)
     {
-        var (share, own) = (0f, ReliefOf(node));
-        own.Read(SurfaceOf(node), node, Relief.TileOf(column, row));
-        var (point, height) = (own.Points[(row * (Quads + 1)) + column], own.Heights[(row * (Quads + 1)) + column]);
+        // The cosine of a slope less steep by the margin.
+        var near = cosine >= NoSlope ? 1 : (cosine * CosMargin) + (Math.Sqrt(1 - (cosine * cosine)) * SinMargin);
+        var (share, own, height) = (0f, ReliefOf(node), double.NaN);
+        var point = CubeSphere.LatticeDirection(node, column, row, Quads) * SurfaceOf(node).Radius;
         for (var dy = -rings; dy <= rings; dy++)
         {
             for (var dx = -rings; dx <= rings; dx++)
@@ -240,17 +260,13 @@ internal sealed class UphillGround
                     continue;
                 }
 
-                var relief = ReliefOf(other);
+                var (relief, surface) = (ReliefOf(other), SurfaceOf(other));
                 for (var tile = 0; tile < Relief.Tiles * Relief.Tiles; tile++)
                 {
+                    // Not where none of it lies within the reach, or nearer than what gives as much already.
                     var (middle, across) = relief.Rounds[tile];
-                    if (Square(middle - point) >= (reach + across) * (reach + across))
-                    {
-                        continue;
-                    }
-
-                    relief.Read(SurfaceOf(other), other, tile);
-                    if (relief.Steepest[tile] > cosine)
+                    var within = across + (reach * (1 - share));
+                    if (Square(middle - point) >= within * within || !relief.ComesNear(surface, other, tile, near))
                     {
                         continue;
                     }
@@ -260,12 +276,15 @@ internal sealed class UphillGround
                     {
                         for (var i = left; i < right; i++)
                         {
-                            var q = (j * (Quads + 1)) + i;
+                            var q = relief.Read(surface, other, i, j);
                             var square = Square(relief.Points[q] - point);
-                            if (relief.Cosines[q] <= cosine && relief.Heights[q] > height && square < reach * reach)
+                            if (!(relief.Cosines[q] <= cosine && square < reach * reach))
                             {
-                                share = Math.Max(share, (float)(1 - (Math.Sqrt(square) / reach)));
+                                continue;
                             }
+
+                            height = double.IsNaN(height) ? own.Heights[own.Read(SurfaceOf(node), node, column, row)] : height;
+                            share = relief.Heights[q] > height ? Math.Max(share, (float)(1 - (Math.Sqrt(square) / reach))) : share;
                         }
                     }
                 }
@@ -332,7 +351,8 @@ internal sealed class UphillGround
         return relief;
     }
 
-    // A Node's ground as a grid of points, read tile by tile: where each lies on the body's sphere, how high, and the cosine of its slope.
+    // A Node's ground as a grid of points, each read when it is first asked for: where it lies on the body's sphere, how high, and the cosine of its
+    // slope.
     private sealed class Relief
     {
         // Along a Node's side.
@@ -343,24 +363,52 @@ internal sealed class UphillGround
 
         public readonly double3[] Points = new double3[Count];
         public readonly double[] Heights = new double[Count];
-        public readonly double[] Cosines = new double[Count];
 
-        // Each tile's least cosine, so that level ground is passed over at once.
-        public readonly double[] Steepest = new double[Tiles * Tiles];
+        // NaN for a point that isn't read yet.
+        public readonly double[] Cosines = new double[Count];
 
         // Each tile's middle on the body's sphere, and how far from it all its points lie at most, in metres.
         public readonly (double3 Middle, double Across)[] Rounds = new (double3, double)[Tiles * Tiles];
-
-        private int _read;
-
-        // The tile a point of the grid belongs to.
-        public static int TileOf(int column, int row) => (Math.Min(row / TileQuads, Tiles - 1) * Tiles) + Math.Min(column / TileQuads, Tiles - 1);
 
         // A tile's points: each belongs to one, the Node's last ones to its last tiles.
         public static (int Left, int Right, int Bottom, int Top) Span(int tile)
         {
             var (i, j) = (tile % Tiles, tile / Tiles);
             return (i * TileQuads, ((i + 1) * TileQuads) + (i == Tiles - 1 ? 1 : 0), j * TileQuads, ((j + 1) * TileQuads) + (j == Tiles - 1 ? 1 : 0));
+        }
+
+        // For another Node, of which nothing is read yet.
+        public void Clear(NodeId node, double radius)
+        {
+            Array.Fill(Cosines, double.NaN);
+            for (var tile = 0; tile < Rounds.Length; tile++)
+            {
+                Rounds[tile] = Round(node, tile, radius);
+            }
+        }
+
+        // Whether a tile is as steep as this at its middle or a corner.
+        public bool ComesNear(ISurface surface, NodeId node, int tile, double cosine)
+        {
+            var (i, j) = (tile % Tiles * TileQuads, tile / Tiles * TileQuads);
+            return Cosines[Read(surface, node, i + (TileQuads / 2), j + (TileQuads / 2))] <= cosine
+                || Cosines[Read(surface, node, i, j)] <= cosine || Cosines[Read(surface, node, i + TileQuads, j)] <= cosine
+                || Cosines[Read(surface, node, i, j + TileQuads)] <= cosine || Cosines[Read(surface, node, i + TileQuads, j + TileQuads)] <= cosine;
+        }
+
+        // A point's place in the arrays, read.
+        public int Read(ISurface surface, NodeId node, int column, int row)
+        {
+            var at = (row * (Quads + 1)) + column;
+            if (double.IsNaN(Cosines[at]))
+            {
+                var up = CubeSphere.LatticeDirection(node, column, row, Quads);
+                var sample = surface.Sample(up);
+                (Points[at], Heights[at]) = (up * surface.Radius, sample.Height);
+                Cosines[at] = (sample.Normal.X * up.X) + (sample.Normal.Y * up.Y) + (sample.Normal.Z * up.Z);
+            }
+
+            return at;
         }
 
         private static (double3 Middle, double Across) Round(NodeId node, int tile, double radius)
@@ -376,42 +424,6 @@ internal sealed class UphillGround
 
             // A little more, as a large Node's cells are not quite square.
             return (middle * radius, Math.Sqrt(square) * radius * 1.05);
-        }
-
-        // For another Node, of which nothing is read yet.
-        public void Clear(NodeId node, double radius)
-        {
-            _read = 0;
-            for (var tile = 0; tile < Rounds.Length; tile++)
-            {
-                Rounds[tile] = Round(node, tile, radius);
-            }
-        }
-
-        public void Read(ISurface surface, NodeId node, int tile)
-        {
-            if ((_read & (1 << tile)) != 0)
-            {
-                return;
-            }
-
-            var steepest = 1.0;
-            var (left, right, bottom, top) = Span(tile);
-            for (var j = bottom; j < top; j++)
-            {
-                for (var i = left; i < right; i++)
-                {
-                    var up = CubeSphere.LatticeDirection(node, i, j, Quads);
-                    var sample = surface.Sample(up);
-                    var at = (j * (Quads + 1)) + i;
-                    var cosine = (sample.Normal.X * up.X) + (sample.Normal.Y * up.Y) + (sample.Normal.Z * up.Z);
-                    (Points[at], Heights[at], Cosines[at]) = (up * surface.Radius, sample.Height, cosine);
-                    steepest = Math.Min(steepest, cosine);
-                }
-            }
-
-            Steepest[tile] = steepest;
-            _read |= 1 << tile;
         }
     }
 }

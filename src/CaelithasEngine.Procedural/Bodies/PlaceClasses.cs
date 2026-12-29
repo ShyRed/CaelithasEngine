@@ -1,3 +1,4 @@
+using System.Numerics;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Maths;
@@ -63,6 +64,9 @@ internal sealed class PlaceClasses
     private readonly ulong _allBelow;
     private readonly double _leastBelow;
 
+    // How far past a Node a Bake Region's ground is exact at least, in metres: a cell of it (BodyField.Reach). A rule that reads farther isn't known.
+    private readonly double _exactPast;
+
     // So many metres over a river some row asks for at most; and whether any asks for volcanoes.
     private readonly double _highestOverWater;
     private readonly bool _asksForCones;
@@ -90,6 +94,8 @@ internal sealed class PlaceClasses
         _belows = [.. _table.Belows.Select(below => (DetMath.Cos(below.Steeper * (Math.PI / 180)), below.Reach))];
         _allBelow = (1UL << _belows.Length) - 1;
         _leastBelow = _belows.Length == 0 ? double.PositiveInfinity : _table.Where(row => row.Below is not null).Min(row => row.Slope.From ?? 0);
+
+        _exactPast = UphillGround.LeastSide(recipe.Radius, BitOperations.Log2((uint)(map.Grid.Size * BakeRegions.Fineness)));
 
         _lake = map.Layer<int>(DrainageStage.Lake);
         foreach (var lake in Lake.Of(map))
@@ -338,11 +344,12 @@ internal sealed class PlaceClasses
         return above;
     }
 
-    // How much of the ground a rule covers, 0 to 1. Not known where points lie as far apart as it reaches.
+    // How much of the ground a rule covers, 0 to 1. Not known where points lie as far apart as it reaches, nor where it would read ground of another
+    // Bake Region that may not be there yet: a body as small as that has it nowhere, so that no answer depends on which regions are made.
     private double ShareBelow(UphillGround above, double radius, int rule, in SpotNode at)
     {
         var (cosine, reach) = _belows[rule];
-        return Math.PI / 2 * radius / ((1L << at.Node.Level) * UphillGround.Quads) < reach
+        return Math.PI / 2 * radius / ((1L << at.Node.Level) * UphillGround.Quads) < reach && UphillGround.Reads(radius, at.Node.Level, reach) <= _exactPast
             ? above.Share(at.Node, at.X, at.Y, cosine, reach, UphillGround.Rings(radius, at.Node.Level, reach), at.Steps)
             : 0;
     }
