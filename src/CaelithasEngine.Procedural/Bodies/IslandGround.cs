@@ -74,6 +74,9 @@ internal sealed class IslandGround
     private const int Ribs = 3;
     private const double Rib = 0.7;
 
+    // The least a rib leaves of the ground's own rise, of 1.
+    private const double LeastForward = 0.2;
+
     // Where the map lies less deep than the first it is all the mainland's, from the second on all the islands', in metres.
     private const double Shore = 8;
     private const double Free = 40;
@@ -228,7 +231,9 @@ internal sealed class IslandGround
         if (ground > 0 && _cliff > 0)
         {
             var cliff = _cliff * times * HillNoise.Ease(0.4 + (1.6 * _cliffs.Sample(place)));
-            ground += cliff * HillNoise.Ease(ground * Math.Max(0.2, 1 + _ribs.Sample(place)) / (_cliffFoot + (CliffShare * cliff)));
+            var foot = _cliffFoot + (CliffShare * cliff);
+            // Higher up a cliff stands in full whatever the ribs say, to the last bit.
+            ground += ground * LeastForward >= foot ? cliff : cliff * HillNoise.Ease(ground * Math.Max(LeastForward, 1 + _ribs.Sample(place)) / foot);
         }
 
         return share * (ground - map);
@@ -275,12 +280,20 @@ internal sealed class IslandGround
             var cliff = _cliff * times * eased;
             cliffSlope = ((cliffSlope * (times * 1.6 * 6 * c * (1 - c))) + (timesSlope * eased)) * _cliff;
             var foot = _cliffFoot + (CliffShare * cliff);
-            var forward = 1 + _ribs.Sample(place, out var ribSlope);
-            (forward, ribSlope) = forward > 0.2 ? (forward, ribSlope) : (0.2, default);
-            var up = Math.Min(1, ground * forward / foot);
-            var (stands, rises) = (HillNoise.Ease(ground * forward / foot), 6 * up * (1 - up) / foot);
-            groundSlope += (cliffSlope * stands) + (((groundSlope * forward) + (ribSlope * ground) - (cliffSlope * (CliffShare * ground * forward / foot))) * (cliff * rises));
-            ground += cliff * stands;
+            if (ground * LeastForward >= foot)
+            {
+                groundSlope += cliffSlope;
+                ground += cliff;
+            }
+            else
+            {
+                var forward = 1 + _ribs.Sample(place, out var ribSlope);
+                (forward, ribSlope) = forward > LeastForward ? (forward, ribSlope) : (LeastForward, default);
+                var up = Math.Min(1, ground * forward / foot);
+                var (stands, rises) = (HillNoise.Ease(ground * forward / foot), 6 * up * (1 - up) / foot);
+                groundSlope += (cliffSlope * stands) + (((groundSlope * forward) + (ribSlope * ground) - (cliffSlope * (CliffShare * ground * forward / foot))) * (cliff * rises));
+                ground += cliff * stands;
+            }
         }
 
         slope = (shareSlope * (ground - map)) + ((groundSlope - mapSlope) * share);

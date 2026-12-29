@@ -110,7 +110,7 @@ public sealed record BodyRow(string Page, string Label, SliderRange Range, Func<
         Times(Features, "Islands in clumps", 2, r => r.Landforms.Islands.Clumping, (r, v) => WithIslands(r, r.Landforms.Islands with { Clumping = v }), "0 is spread evenly."),
         new(Features, "Few large, many small", new(0, 1.5f, 0.1f), r => r.Landforms.Islands.SizeSpread == 0.6 ? null : r.Landforms.Islands.SizeSpread, (r, v) => WithIslands(r, r.Landforms.Islands with { SizeSpread = v ?? 0.6 }))
         {
-            Own = _ => 0.6, Help = "0 is islands of much one size.",
+            Own = _ => 0.6, Help = "More makes a few huge, 0 all alike.",
         },
         new(Features, "High among low", new(0, 1, 0.1f), r => r.Landforms.Islands.Unevenness == 0 ? null : r.Landforms.Islands.Unevenness, (r, v) => WithIslands(r, r.Landforms.Islands with { Unevenness = v ?? 0 }))
         {
