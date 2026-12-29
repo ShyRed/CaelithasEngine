@@ -326,12 +326,13 @@ internal sealed class RiverStretches
         public Span<T> From(long at, int count) => _all.AsSpan((int)(at % _all.Length), count);
     }
 
-    /// <summary>Laid out things in a ring: the oldest makes room for the next.</summary>
+    /// <summary>Laid out things in a ring: the oldest makes room for the next. All are made at once: made when first needed, the last of them
+    /// would come long after a thread has warmed up.</summary>
     private sealed class Ring<T>(int most)
         where T : class, new()
     {
         private readonly Dictionary<long, int> _at = [];
-        private T[] _all = new T[most];
+        private T[] _all = Made(most);
         private long[] _keys = NoKeys(most);
         private int _next;
 
@@ -371,7 +372,7 @@ internal sealed class RiverStretches
                 _at.Remove(_keys[_next]);
             }
 
-            var thing = _all[_next] ??= new T();
+            var thing = _all[_next];
             (_keys[_next], _at[key]) = (key, _next);
             _next = (_next + 1) % _all.Length;
             return thing;
@@ -382,9 +383,20 @@ internal sealed class RiverStretches
         {
             if (count > _all.Length)
             {
-                (_all, _keys, _next) = (new T[2 * count], NoKeys(2 * count), 0);
+                (_all, _keys, _next) = (Made(2 * count), NoKeys(2 * count), 0);
                 _at.Clear();
             }
+        }
+
+        private static T[] Made(int count)
+        {
+            var all = new T[count];
+            foreach (ref var thing in all.AsSpan())
+            {
+                thing = new T();
+            }
+
+            return all;
         }
 
         private static long[] NoKeys(int count)
