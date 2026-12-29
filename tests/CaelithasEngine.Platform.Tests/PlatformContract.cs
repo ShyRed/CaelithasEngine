@@ -243,6 +243,23 @@ public abstract class PlatformContract
         Assert.True(size.X > 640 && size.Y > 360 && size.X <= display.Size.X && size.Y <= display.Size.Y, $"{size} on {display}");
     }
 
+    // As when a second host in the process fails to start: the first one's window and input go on.
+    [Fact]
+    public void Dispose_OfASecondPlatform_LeavesTheFirstOnesWindowAlone()
+    {
+        using var driver = Start();
+        driver.Focus(true);
+        Poll(driver);
+        var display = driver.Window.Display;
+
+        Start().Dispose();
+        Poll(driver);
+        driver.KeyDown(Key.W);
+
+        Assert.Equal([DeviceEvent.KeyDown(Key.W)], Poll(driver));
+        Assert.Equal(display, driver.Window.Display);
+    }
+
     [Fact]
     public void Poll_AFrameOfInput_AllocatesNothing()
     {

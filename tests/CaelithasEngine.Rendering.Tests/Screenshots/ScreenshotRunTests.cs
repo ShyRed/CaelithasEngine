@@ -69,9 +69,11 @@ public sealed class ScreenshotRunTests
             $"{renderer.Gpu.Info.Name}, {renderer.MainSwapchain.Format.Format}: the run took {host.Client.FramesRun - 21} Frames; " +
             $"screenshot pixel {png.Sample(0, 0, 0)} {png.Sample(0, 0, 1)} {png.Sample(0, 0, 2)}\n{report.RootElement}");
 
-        // Last: a second host shuts the window system down when it fails, which loses the first window's surface.
+        // A second host that fails leaves the first one's window and surface alone.
         var refused = Assert.Throws<ArgumentException>(() => TestHost.Start(Configure, ["--hdr", "hdr", "--screenshot", folder.Combine("out", "pq.png"), "--quit"]));
         Assert.Contains("-hdr", refused.Message, StringComparison.Ordinal);
+        host.Client.RunFrame();
+        Assert.Equal(0, renderer.Gpu.ValidationErrorCount);
 
         // Linux has no path that is rooted but not fully qualified (ScriptedRunTests).
         if (OperatingSystem.IsWindows())
