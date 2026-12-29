@@ -21,20 +21,21 @@ namespace CaelithasKingdoms.Game;
 // The stone walkers of the morning: an Authority moves them (WalkerSystem), and this draws them. Used after DawnFeature, so
 // that a Frame reads the player's new place, and before the renderer. Only when there are walkers: a game without them hosts
 // no Authority and pays nothing.
-internal sealed class WalkerFeature(int count, bool hasStructures) : Feature
+internal sealed class WalkerFeature(int count, bool hasStructures, bool stopForPlayer) : Feature
 {
     private const string Flag = "--walkers";
+    private const string Push = ":push";
 
     // How many a game without a flag has.
     private const int Usual = 3;
 
-    public override string UseCall => "Use(new WalkerFeature(count, hasStructures))";
+    public override string UseCall => "Use(new WalkerFeature(count, hasStructures, stopForPlayer))";
 
     public override ProcessRoles Roles => ProcessRoles.Client;
 
-    // --walkers 3. A command line that says nothing of them has none, so that runs that measure, capture or test stay as they
+    // --walkers 3, or --walkers 3:push for ones that don't stop for the player. A command line that says nothing of them has none, so that runs that measure, capture or test stay as they
     // are; only a game started without any flag has the usual ones.
-    public static int Count(IReadOnlyList<string> args)
+    public static (int Count, bool StopForPlayer) Read(IReadOnlyList<string> args)
     {
         var hasFlags = false;
         for (var i = 0; i < args.Count; i++)
@@ -43,20 +44,21 @@ internal sealed class WalkerFeature(int count, bool hasStructures) : Feature
             if (args[i] == Flag)
             {
                 var value = i + 1 < args.Count ? args[i + 1] : "";
-                return int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var walkers) && walkers <= WalkerRules.Most
-                    ? walkers
-                    : throw new ArgumentException($"{Flag} needs how many walk, 0 to {WalkerRules.Most}, such as {Flag} 3, not '{value}'.", nameof(args));
+                var pushes = value.EndsWith(Push, StringComparison.Ordinal);
+                return int.TryParse(pushes ? value.AsSpan(0, value.Length - Push.Length) : value, NumberStyles.None, CultureInfo.InvariantCulture, out var walkers) && walkers <= WalkerRules.Most
+                    ? (walkers, !pushes)
+                    : throw new ArgumentException($"{Flag} needs how many walk, 0 to {WalkerRules.Most}, such as {Flag} 3, or {Flag} 3{Push} for ones that don't stop for the player, not '{value}'.", nameof(args));
             }
         }
 
-        return hasFlags ? 0 : Usual;
+        return (hasFlags ? 0 : Usual, true);
     }
 
     protected override void Validate(FeatureCheck check) => check.Require<AuthorityFeature>("UseAuthority()");
 
     protected override void Start(GameContext game)
     {
-        var rules = new WalkerRules(DawnWorld.Generate(DawnRecipe.Sample), count, hasStructures);
+        var rules = new WalkerRules(DawnWorld.Generate(DawnRecipe.Sample), count, hasStructures, stopForPlayer);
         game.Authority.Add(new WalkerSystem(game.Authority.World, rules));
         var draw = new WalkerDraw(game, rules);
         game.Client.Add(draw);
@@ -67,8 +69,8 @@ internal sealed class WalkerFeature(int count, bool hasStructures) : Feature
 internal static class WalkerFeatures
 {
     // None leaves the game as it is without them: no Authority, no World and no Tick.
-    public static EngineAppBuilder UseWalkers(this EngineAppBuilder builder, int count, bool hasStructures) =>
-        count == 0 ? builder : builder.UseAuthority().Use(new WalkerFeature(count, hasStructures));
+    public static EngineAppBuilder UseWalkers(this EngineAppBuilder builder, int count, bool hasStructures, bool stopForPlayer) =>
+        count == 0 ? builder : builder.UseAuthority().Use(new WalkerFeature(count, hasStructures, stopForPlayer));
 }
 
 // Owned by the main thread. Allocates nothing in a Frame once every stone has its mesh.
@@ -257,6 +259,8 @@ internal sealed class WalkerDraw : IFrameSystem, IDisposable
             (instance.Position, instance.Rotation) = (place, rotation);
         }
 
+        // It is in the player's way where it is seen.
+        scene.Player.PutWalker(now.Walker.Id, walker.Body.Physics, new UniversePosition(frame, walker.Driver.Pose.Origin), walker.Driver.Pose.Axes);
         foreach (ref readonly var foot in walker.Driver.Feet)
         {
             if (foot.IsDown)
@@ -266,9 +270,10 @@ internal sealed class WalkerDraw : IFrameSystem, IDisposable
         }
     }
 
-    // Takes the stones out of the renderer; their meshes stay for the next morning.
+    // Takes the stones out of the renderer and out of the player's way; their meshes stay for the next morning.
     private void Clear()
     {
+        _scene?.Player.TakeWalkers();
         foreach (var walker in _walkers)
         {
             for (var i = 0; i < walker.Stones.Length; i++)

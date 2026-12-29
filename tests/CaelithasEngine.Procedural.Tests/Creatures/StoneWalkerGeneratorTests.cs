@@ -8,11 +8,11 @@ public sealed class StoneWalkerGeneratorTests
 {
     // Its bones, its gait and which stone hangs where are Gameplay Output, the same bits on every OS (ADR 0029).
     [Theory]
-    [InlineData(2, "d0232dc2e8d681f105440edc5a7ff230")]
-    [InlineData(4, "9ee8eff5b4743e683ee4966f9ece5370")]
-    [InlineData(6, "745efea4962b67bd81afd42430f77bf7")]
+    [InlineData(2, "41ebe4d11ae0084046a773a82ee0ac71")]
+    [InlineData(4, "edce3916a84f5a9416d810e5e2998fec")]
+    [InlineData(6, "f37a31c511c146296b734f9604cd444f")]
     public void Bones_gait_and_stones_are_pinned(int legs, string hash) =>
-        GoldenTest.Check(new StoneWalkerGenerator(), StoneWalkerRecipe.From(legs, Seed.From(7)), version: 1, hash, (walker, golden) =>
+        GoldenTest.Check(new StoneWalkerGenerator(), StoneWalkerRecipe.From(legs, Seed.From(7)), version: 2, hash, (walker, golden) =>
         {
             foreach (var bone in walker.Skeleton.Bones)
             {
@@ -41,10 +41,13 @@ public sealed class StoneWalkerGeneratorTests
             {
                 golden.Add((long)rock.Seed.Value).Add((int)rock.Shape).Add<Vector3>([rock.Size]);
             }
+
+            golden.Add<Vector3>(walker.Physics.Hulls[0].Points);
         });
 
     // Whatever the Seed: 12 to 20 stones of at most eight kinds, feet on the ground, legs that are bent a little at rest and
-    // reach their feet over a whole stance on the flat, at the slowest pace and the briskest.
+    // reach their feet over a whole stance on the flat, at the slowest pace and the briskest. What people run into is as high as its trunk, begins
+    // over what one steps on, and is no wider than the room it takes.
     [Fact]
     public void Any_walker_can_stand_and_walk()
     {
@@ -61,6 +64,10 @@ public sealed class StoneWalkerGeneratorTests
                 Assert.InRange(walker.Gait.Speed, 0.5f, 1.5f);
                 Assert.InRange(walker.Mass, 500, 30_000);
                 var bones = walker.Skeleton.Bones;
+                var points = walker.Physics.Hulls[0].Points.ToArray();
+                Assert.InRange(points.Min(point => point.Y), 0.4f, 0.8f);
+                Assert.InRange(points.Max(point => point.Y), bones[0].Position.Y + 0.3f, 4);
+                Assert.InRange(points.Max(point => new Vector2(point.X, point.Z).Length()), 0.5f, walker.Radius + 0.1f);
                 foreach (var leg in walker.Skeleton.Legs)
                 {
                     var (hip, knee, ankle) = (bones[leg.Upper].Position, bones[leg.Lower].Position, bones[leg.Foot].Position);

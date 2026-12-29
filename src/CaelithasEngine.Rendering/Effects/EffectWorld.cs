@@ -24,9 +24,11 @@ internal struct EffectDrawRecord
     public uint Part;
     public uint FirstParticle;
 
-    // 1 over the share left: what each particle that shows stands for.
+    // What each particle that shows stands for: 1 over the share left.
     public float Dense;
-    public uint Unused;
+
+    // The flicker's brightness, about 1.
+    public float Beat;
 }
 
 // What one thread group of the compute shader works out: up to 64 slots of a draw.
@@ -113,6 +115,11 @@ internal sealed class EffectWorld(ViewContent content)
             throw new ArgumentException("A burst's particles are all born at once: this Recipe has a part that goes on. Start it with AddEffect.", nameof(recipe));
         }
 
+        if (known.Lights.Length > 0)
+        {
+            throw new ArgumentException("A burst gives no light yet: only an Effect that goes on has Lights.", nameof(recipe));
+        }
+
         var running = Rent(known, null);
         (running.Position, running.Strength, running.Tint) = (position, burst.Strength, burst.Tint ?? Vector3.One);
         running.Up = burst.Up == default ? double3.UnitY : burst.Up;
@@ -178,7 +185,9 @@ internal sealed class EffectWorld(ViewContent content)
             if (!running.Started)
             {
                 running.Started = true;
-                running.Run.Start(Seed.From(_started++), place, running.Up, running.Way, wind, running.Strength);
+                running.Seed = Seed.From(_started++);
+                content.Lights.AddRange(running.Lights);
+                running.Run.Start(running.Seed, place, running.Up, running.Way, wind, running.Strength);
             }
             else
             {
@@ -191,10 +200,28 @@ internal sealed class EffectWorld(ViewContent content)
             }
 
             running.Frame = frame;
+            Shine(running);
             if (running.Run.IsOver && (!running.Run.GoesOn || running.Effect!.IsStopped))
             {
                 End(i);
             }
+        }
+    }
+
+    // Moves and dims an Effect's lights: with its strength, and with the flicker its flames have too.
+    [HotPath]
+    private static void Shine(Running running)
+    {
+        running.Beat = 1;
+        for (var i = 0; i < running.Lights.Length; i++)
+        {
+            var (light, given) = (running.Lights[i], running.Known.Lights[i]);
+            var beat = given.Flicker.At(running.Seed, running.Run.Seconds);
+            var shift = given.Flicker.ShiftAt(running.Seed, running.Run.Seconds);
+            running.Beat = i == 0 ? beat : running.Beat;
+            light.Candela = given.Candela * running.Run.Strength * beat;
+            var up = running.Up * (1 / Math.Max(running.Up.Length(), 1e-9));
+            light.Position = new UniversePosition(running.Position.Frame, running.Position.Offset + (up * given.Height) + new double3(shift.X, shift.Y, shift.Z));
         }
     }
 
@@ -328,7 +355,8 @@ internal sealed class EffectWorld(ViewContent content)
                 Row2 = Row(camera.AxisZ, x, y, z, tint.Z),
                 Part = (uint)row,
                 FirstParticle = (uint)lists.ParticleCount,
-                Dense = 1 / share,
+                Dense = _rows[row].StandsFor(share),
+                Beat = running.Beat,
             };
             for (var slot = 0; slot < (int)draw.Slots; slot += GroupSize)
             {
@@ -377,6 +405,11 @@ internal sealed class EffectWorld(ViewContent content)
             part.Validate();
         }
 
+        foreach (var light in recipe.Lights.IsDefault ? [] : recipe.Lights)
+        {
+            light.Validate();
+        }
+
         // Recipes nothing uses any more give their rows back, once no Frame in flight reads them.
         while (_freeRows.Count < parts.Length)
         {
@@ -416,6 +449,11 @@ internal sealed class EffectWorld(ViewContent content)
     {
         var running = _running[index];
         _running.RemoveAt(index);
+        foreach (var light in running.Lights)
+        {
+            content.Lights.Remove(light);
+        }
+
         if (running.Effect is { } effect)
         {
             effect.IsOver = true;
@@ -439,6 +477,7 @@ internal sealed class EffectWorld(ViewContent content)
         public readonly double Living;
         public readonly double Life;
         public readonly bool Once;
+        private readonly bool _lasting;
         private readonly EffectCurve _width;
         private readonly EffectCurve _height;
 
@@ -447,9 +486,30 @@ internal sealed class EffectWorld(ViewContent content)
             (_width, _height) = (part.Width, part.Height ?? part.Width);
             Slots = part.Alive;
             Once = part.Births.Kind == BirthKind.Once;
+            _lasting = part.Births.Kind == BirthKind.Lasting;
             Life = part.Births.Kind == BirthKind.Lasting ? 0 : 0.5 * (part.Life.From + part.Life.To);
             Living = part.Births.Kind == BirthKind.PerSecond ? part.Births.Number * Life : part.Births.Number;
-            Reach = EffectParticles.Reach(part) + (0.5 * Math.Sqrt((_width.Max * _width.Max) + (_height.Max * _height.Max)));
+            Reach = EffectParticles.Reach(part) + (0.5 * Math.Sqrt((_width.Max * _width.Max) + (_height.Max * _height.Max)))
+                + (part.Image == EffectImage.Flame ? 0.5 * _height.Max : 0);
+        }
+
+        // How many of its particles each that shows stands for at a share. A few that last are counted: a candle's one flame shows
+        // at every share.
+        [HotPath]
+        public float StandsFor(float share)
+        {
+            if (!_lasting || Slots > 32)
+            {
+                return 1 / share;
+            }
+
+            var shown = 0f;
+            for (var i = 0; i < Slots; i++)
+            {
+                shown += Math.Clamp(((share * (1 + EffectParticles.ShareEdge)) - (i / (float)Slots)) / EffectParticles.ShareEdge, 0, 1);
+            }
+
+            return Slots / Math.Max(shown, 1e-3f);
         }
 
         public double AreaAt(double life) => _width.At((float)life) * _height.At((float)life);
@@ -459,6 +519,7 @@ internal sealed class EffectWorld(ViewContent content)
     {
         public readonly EffectRecipe Recipe = recipe;
         public readonly int[] Rows = rows;
+        public readonly EffectLight[] Lights = recipe.Lights.IsDefault ? [] : [.. recipe.Lights];
         public readonly bool GoesOn = recipe.Parts.Any(p => p.Births.Kind != BirthKind.Once);
         public readonly Stack<Running> Free = [];
         public int Running;
@@ -470,6 +531,9 @@ internal sealed class EffectWorld(ViewContent content)
     {
         public readonly Known Known = known;
         public readonly EffectRun Run = new(known.Recipe);
+        public readonly LocalLight[] Lights = [.. known.Lights.Select(LightOf)];
+        public Seed Seed;
+        public float Beat = 1;
         public Effect? Effect;
         public bool Started;
         public UniversePosition Position;
@@ -480,5 +544,11 @@ internal sealed class EffectWorld(ViewContent content)
         public double Strength;
         public double Distance;
         public double Reach;
+
+        private static LocalLight LightOf(EffectLight light) => new(default)
+        {
+            Candela = light.Candela, Color = LocalLight.ColorOf(light.Kelvin), Reach = light.Reach, SourceRadius = light.SourceRadius,
+            CastsShadows = light.CastsShadows,
+        };
     }
 }
