@@ -353,6 +353,10 @@ _Avoid_: batch, cluster (a cluster is a group of triangles)
 The range of screen heights just above a Detail Level switch, 10% wide, where an instance draws in both levels with complementary dither, so the switch fades as the camera moves. It keeps no timer or state.
 _Avoid_: cross-fade (implies a timer), hysteresis, LOD blend
 
+**Stone Recipe**:
+What stones lie on a body's ground: their kinds, sizes, how much of the ground they cover and where, such as a stony desert or scree below cliffs. It gives a Scatter's layers and the rocks they show.
+_Avoid_: rock scatter, debris field
+
 **GPU Scatter**:
 The renderer's placement of a visual-only Scatter Layer, such as grass, Node by Node in compute and straight into the instance pool, from the same hash as the CPU Scatter. `SurfaceScatter.PlaceMirror` is its CPU twin, which tests check it against cell by cell. It never feeds gameplay, and the cull thins it by distance.
 _Avoid_: GPU grass (alone), procedural instancing
@@ -747,6 +751,14 @@ _Avoid_: buff, effect (an effect is visual)
 **Montage**:
 A one-shot animation an entity plays on top of its movement, such as reloading or mounting. It is replicated by name and start time.
 _Avoid_: action (an Action is player input), animation event
+
+**Physics Scene**:
+What holds the bodies of one Zone: collision ground, fixed things and Characters, near an origin of its own. A game makes one, or none.
+_Avoid_: physics world (a World is the ECS's), scene (alone: that is code that fills a World)
+
+**Character**:
+A body that walks in a Physics Scene: an upright capsule that stands, steps, jumps, slides, wades and floats, whoever or whatever steers it. In lower case it is any person or creature of the story.
+_Avoid_: character controller, capsule, pawn
 
 **Mount**:
 A creature that a character can ride.

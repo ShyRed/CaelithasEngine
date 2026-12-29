@@ -1,7 +1,9 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Procedural.Bodies;
+using CaelithasEngine.Procedural.Rocks;
 using CaelithasEngine.Procedural.Scatter;
 using CaelithasEngine.Procedural.Terrain;
 using CaelithasEngine.Procedural.Tests.Terrain;
@@ -152,6 +154,180 @@ public sealed class ScatterTests
         Assert.True(steepest > 0.2, $"The {patch} patch's steepest rock stands on a tangent of {steepest}; expected a slope that sinks one.");
 
         static double Above(double3 point) => Length(point) - Ground.Radius - Ground.Sample(point / Length(point)).Height;
+    }
+
+    // Stones on a slope, in clumps: fewer than on any ground, and their counts from place to place vary far more than even stones' do.
+    // A Node's margin finds the same stones the Nodes around place.
+    [Theory]
+    [MemberData(nameof(Patches))]
+    public void Place_StonesInClumps_GatherOnSlopes(string patch)
+    {
+        const double Least = 4, Margin = 10;
+        var stones = new ScatterLayer("stones", 1) { Density = 0.5, MinSlope = Least, Clumps = new ScatterClumps(25, 0.02) };
+        var clumped = Generate(stones);
+        var placed = PlaceAll(clumped, Patch(patch), new ScatterGround())[0];
+        var even = PlaceAll(Generate(stones with { Clumps = null }), Patch(patch), new ScatterGround())[0];
+        var ground = new ScatterGround();
+        ground.Build(Ground, Centre(patch));
+        var wide = new ScatterChunk(clumped.WithMargin(Margin));
+        wide.Scatter.Place(ground, wide);
+        Assert.True(placed.Count > 200, $"Only {placed.Count} stones.");
+        Assert.InRange((double)placed.Count / even.Count, 0.1, 0.6);
+        // Without the slope's mask, which leaves gaps of its own.
+        var anywhere = PlaceAll(Generate(stones with { MinSlope = 0 }), Patch(patch), new ScatterGround())[0];
+        var evenAnywhere = PlaceAll(Generate(stones with { MinSlope = 0, Clumps = null }), Patch(patch), new ScatterGround())[0];
+        Assert.True(anywhere.Count > placed.Count, "No stone was left out for its slope.");
+        Assert.True(Unevenness(anywhere) > 3 * Unevenness(evenAnywhere), $"Clumps {Unevenness(anywhere):F2}, even {Unevenness(evenAnywhere):F2}.");
+
+        Assert.NotEqual(0, wide.Around(0).Length);
+        foreach (var stone in wide.Around(0))
+        {
+            Assert.True(Closest([wide.Origin + new double3(stone.Position.X, stone.Position.Y, stone.Position.Z)], placed, same: false) < 1e-3, "A stone of the margin is no Node's own.");
+        }
+
+        static SurfaceScatter Generate(ScatterLayer layer) =>
+            new ScatterGenerator().Generate(new ScatterRecipe(Seed.From(7), Ground.Radius, [layer]), new GenContext(new GenScratch(0)));
+
+        // The variance of the counts in the 8 m squares that hold any, over their mean: 1 for stones strewn at random.
+        double Unevenness(List<double3> points)
+        {
+            var (east, up) = (wide.East, wide.Up);
+            var north = Cross(up, east);
+            var counts = points.GroupBy(p => (Math.Floor(Dot(p, east) / 8), Math.Floor(Dot(p, north) / 8))).Select(g => (double)g.Count()).ToArray();
+            var mean = counts.Average();
+            return counts.Average(count => (count - mean) * (count - mean)) / mean;
+        }
+    }
+
+    // Scree below the steepest ground of a patch: a stone lies only where such ground stands higher within the reach, by a search of
+    // every place around, and more lie near it than far off. Each Node's margin, which decides stones that lie in the Nodes around, finds
+    // the same ones those place, over face edges and cube corners too. Unset, the rule leaves the Recipe's key as it was.
+    [Theory]
+    [MemberData(nameof(Patches))]
+    public void Place_BelowSteeperGround_LiesAtItsFootAndIsTheSameFromBothSidesOfAnEdge(string patch)
+    {
+        // Steeper is what one in fifty places of the patch is.
+        const double Reach = 60, Margin = 20;
+        var layer = new ScatterLayer("scree", 1.5) { PerSquareMetre = 0.05 };
+        var slopes = Patch(patch).SelectMany(node => Enumerable.Range(0, 289).Select(k => CubeSphere.LatticeDirection(node, k % 17, k / 17, 16)))
+            .Select(up => Math.Acos(Dot(Ground.Sample(up).Normal, up)) * 180 / Math.PI).Order().ToArray();
+        var steeper = slopes[^(slopes.Length / 50)];
+        layer = layer with { Below = new ScatterBelow(steeper, Reach) };
+
+        // All steeper places of the patch and two Nodes past it. The rule's share is interpolated over an eighth of a Node, so a stone may
+        // lie so much farther off, and as much higher as the steepest ground climbs over it.
+        var nodes = Patch(patch).ToHashSet();
+        for (var ring = 0; ring < 2; ring++)
+        {
+            nodes.UnionWith(nodes.SelectMany(node => Enumerable.Range(0, 9).Where(k => ScatterGround.TryGetNeighbour(node, (k % 3) - 1, (k / 3) - 1, out _))
+                .Select(k => ScatterGround.TryGetNeighbour(node, (k % 3) - 1, (k / 3) - 1, out var next) ? next : node)).ToList());
+        }
+
+        var steep = nodes.SelectMany(node => Enumerable.Range(0, 289).Select(k => CubeSphere.LatticeDirection(node, k % 17, k / 17, 16)))
+            .Select(up => (Point: up * Ground.Radius, Sample: Ground.Sample(up), Up: up))
+            .Where(place => Dot(place.Sample.Normal, place.Up) <= Math.Cos(steeper * Math.PI / 180) + 1e-9)
+            .Select(place => (place.Point, place.Sample.Height)).ToArray();
+        var cell = Length(CubeSphere.LatticeDirection(Centre(patch), 1, 1, 8) - CubeSphere.LatticeDirection(Centre(patch), 0, 0, 8)) * Ground.Radius * 1.1;
+        var climb = cell * Math.Tan(slopes[^1] * Math.PI / 180);
+        var scatter = Generate(layer);
+        var placed = PlaceAll(scatter, Patch(patch), new ScatterGround())[0];
+        var anywhere = PlaceAll(Generate(layer with { Below = null }), Patch(patch), new ScatterGround())[0];
+        Assert.InRange((double)placed.Count / anywhere.Count, 0.01, 0.8);
+
+        var (near, far) = (0, 0);
+        for (var i = 0; i < placed.Count; i += Math.Max(1, placed.Count / 300))
+        {
+            var distance = ToSteeper(placed[i]);
+            Assert.True(distance <= Reach + cell, $"A stone lies {distance} m from steeper ground above it.");
+        }
+
+        var (open, kept) = (new int[2], new int[2]);
+        for (var i = 0; i < anywhere.Count; i += Math.Max(1, anywhere.Count / 600))
+        {
+            var distance = ToSteeper(anywhere[i]);
+            if (distance is < Reach / 3 or (> 2 * Reach / 3 and < Reach))
+            {
+                var part = distance < Reach / 3 ? 0 : 1;
+                open[part]++;
+                kept[part] += Closest([anywhere[i]], placed, same: false) < 1e-3 ? 1 : 0;
+            }
+        }
+
+        (near, far) = (kept[0] * Math.Max(1, open[1]), kept[1] * Math.Max(1, open[0]));
+        Assert.True(open[0] > 10, $"Only {open[0]} places near steeper ground.");
+        Assert.True(near > far, $"Near {kept[0]} of {open[0]}, far {kept[1]} of {open[1]}.");
+
+        var ground = new ScatterGround();
+        var wide = new ScatterChunk(scatter.WithMargin(Margin));
+        var around = 0;
+        foreach (var node in Patch(patch).Take(2).Append(Centre(patch)))
+        {
+            // Every other time by the way that takes a body's exact ground, on buffers used for another Node before.
+            Assert.True(around++ % 2 == 0 ? ground.TryBuild(new Everywhere(Ground), node, wide.Scatter) : Built(ground, node));
+            wide.Scatter.Place(ground, wide);
+            if (node == Centre(patch))
+            {
+                Assert.NotEqual(0, wide.Around(0).Length);
+                foreach (var stone in wide.Around(0))
+                {
+                    Assert.True(Closest([wide.Origin + new double3(stone.Position.X, stone.Position.Y, stone.Position.Z)], placed, same: false) < 1e-3, "A stone of the margin is no Node's own.");
+                }
+            }
+        }
+
+        Assert.True(ground.TryBuild(new Everywhere(Ground), Centre(patch)));
+        Assert.Throws<InvalidOperationException>(() => wide.Scatter.Place(ground, wide));
+
+        static bool Built(ScatterGround ground, NodeId node)
+        {
+            ground.Build(Ground, node);
+            return true;
+        }
+
+        static SurfaceScatter Generate(ScatterLayer layer) =>
+            new ScatterGenerator().Generate(new ScatterRecipe(Seed.From(7), Ground.Radius, [layer]), new GenContext(new GenScratch(0)));
+
+        double ToSteeper(double3 stone)
+        {
+            var (height, foot) = (Length(stone) - Ground.Radius, stone * (Ground.Radius / Length(stone)));
+            return steep.Where(place => place.Height > height - climb).Select(place => Length(place.Point - foot)).DefaultIfEmpty(double.PositiveInfinity).Min();
+        }
+    }
+
+    // A Recipe's stones cover as much of the ground as it says, at each size as was measured on real ground
+    // (docs/design/procedural-content.md), whether few or many, small or large, and wherever on a cube face; every one shows a rock the Recipe names.
+    [Theory]
+    [InlineData("interior", 0.05, 0.1, 1.6)]
+    [InlineData("edge", 0.2, 0.2, 3.2)]
+    [InlineData("corner", 1, 0.12, 2)]
+    public void Place_StoneRecipe_CoversTheGroundAsMeasuredAtEverySize(string patch, double cover, double smallest, double largest)
+    {
+        var recipe = new StoneRecipe(Seed.From(3)) { Cover = cover, Smallest = smallest, Largest = largest };
+        var scatter = new ScatterGenerator().Generate(new ScatterRecipe(recipe.Seed, Ground.Radius, recipe.Layers()), new GenContext(new GenScratch(0)));
+        var (ground, chunk) = (new ScatterGround(), new ScatterChunk(scatter));
+        var (diameters, area) = (new List<double>(), 0.0);
+        foreach (var node in Patch(patch))
+        {
+            ground.Build(Ground, node);
+            scatter.Place(ground, chunk);
+            Assert.True(ground.TryGetChunk(0, 0, out var centre));
+            var points = centre.Points;
+            var (a, b) = (points[SurfaceChunk.IndexOf(SurfaceChunk.Quads, 0)] - points[SurfaceChunk.IndexOf(0, 0)], points[SurfaceChunk.IndexOf(0, SurfaceChunk.Quads)] - points[SurfaceChunk.IndexOf(0, 0)]);
+            area += Length(Cross(a, b));
+            foreach (var stone in chunk.Instances)
+            {
+                Assert.InRange(stone.Variant, 0, recipe.Rocks().Length - 1);
+                diameters.Add(stone.Scale);
+            }
+        }
+
+        var falloff = 1.79 + (0.152 / cover);
+        for (var from = smallest; from < largest / 3; from *= 2)
+        {
+            var expected = cover * (Math.Exp(-falloff * from) - Math.Exp(-falloff * largest));
+            var covered = diameters.Where(d => d >= from).Sum(d => Math.PI / 4 * d * d) / area;
+            Assert.True(covered / expected is > 0.8 and < 1.25, $"Stones from {from} m cover {covered:P2} of the ground, expected {expected:P2}.");
+        }
     }
 
     // A dense layer clearing a sparse one by many of its cells: the squared distance once overflowed 64 bits, and the
@@ -466,6 +642,18 @@ public sealed class ScatterTests
         }
 
         return closest;
+    }
+
+    // A Surface that is exact everywhere.
+    private sealed class Everywhere(ISurface surface) : IExactGround
+    {
+        public double Radius => surface.Radius;
+
+        public int CoarsestLevel => 0;
+
+        public GroundState StateOf(NodeId node) => GroundState.Exact;
+
+        public bool TryGround(NodeId node, [NotNullWhen(true)] out ISurface? ground) => (ground = surface) is not null;
     }
 
     private static double Length(double3 v) => Math.Sqrt((v.X * v.X) + (v.Y * v.Y) + (v.Z * v.Z));

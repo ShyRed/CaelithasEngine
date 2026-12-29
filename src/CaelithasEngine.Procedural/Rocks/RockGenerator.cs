@@ -57,16 +57,27 @@ public sealed class RockGenerator : Generator<RockRecipe, MeshBundle>
     // Each level's error bound as a share of the rock's largest extent; the budget wins when the bound stops short.
     private static ReadOnlySpan<float> Errors => [0.001f, 0.005f, 0.02f, 0.06f];
 
+    // The collider's and the mass's, whoever makes them (RockColliderGenerator).
+    internal const int GameplayVersion = 2;
+
     /// <inheritdoc/>
     public override string Id => "rock";
 
     /// <inheritdoc/>
-    public override int Version => 2;
+    public override int Version => GameplayVersion;
 
     /// <inheritdoc/>
     /// <exception cref="ArgumentOutOfRangeException">A parameter is outside its range.</exception>
     public override MeshBundle Generate(in RockRecipe recipe, in GenContext context)
     {
+        Make(recipe, context, isMeshWanted: true, out var mesh);
+        return mesh!;
+    }
+
+    // The rock, or only its Gameplay stage (ADR 0029): the collider and the mass, which come from Level 0's surface.
+    internal static PhysicsDescription Make(in RockRecipe recipe, in GenContext context, bool isMeshWanted, out MeshBundle? mesh)
+    {
+        mesh = null;
         Validate(recipe);
         var scratch = context.Scratch;
         var field = new RockField(recipe);
@@ -176,6 +187,10 @@ public sealed class RockGenerator : Generator<RockRecipe, MeshBundle>
         hull = hull[..ConvexHull.Build(points, hull, scratch).Vertices];
         var (volume, centre) = Volume(level0);
         var physics = new PhysicsDescription((float)(volume * recipe.Density), centre, hulls: [new HullCollider(hull)]);
+        if (!isMeshWanted)
+        {
+            return physics;
+        }
 
         // Levels 1 to 3 from Level 0, into the raw draft's memory; Level 0 last, as flat shading unwelds it.
         var levels = new DetailLevel[MeshBundle.LevelCount];
@@ -205,7 +220,8 @@ public sealed class RockGenerator : Generator<RockRecipe, MeshBundle>
             levels[n] = levels[n].WithSwitchScreenHeight(switches[n]);
         }
 
-        return MeshBundle.Create(levels, budgets, physics, impostor);
+        mesh = MeshBundle.Create(levels, budgets, physics, impostor);
+        return physics;
     }
 
     // Simplifies source into destination within the budget, dropping folds, and keeps the result only if it is closed
