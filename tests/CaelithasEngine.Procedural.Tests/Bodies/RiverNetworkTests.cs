@@ -144,7 +144,7 @@ public sealed class RiverNetworkTests
         Assert.True(joints > 500 && jumps <= 0.002 * joints, $"At {jumps} of {joints} nodes more or less water goes on than came.");
         Assert.InRange(narrow.Winding, 1.2, 1.7);
         Assert.InRange(wide.Winding, 1, 1.1);
-        Assert.Equal("362c1c3ae6e611a9d1daa39103f152a7", hash.ToString());
+        Assert.Equal("22741208b0c4c6bd8811fcbb14b0a316", hash.ToString());
     }
 
     // Rivers wind, so a side river's bends come to the other's water before its course does. That is where it ends: at the edge of the

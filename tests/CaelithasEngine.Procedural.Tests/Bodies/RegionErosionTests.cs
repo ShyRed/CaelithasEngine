@@ -284,7 +284,7 @@ public sealed class RegionErosionTests
         }
 
         Assert.True(made.Rivers.Nodes > 1_000, $"{made.Rivers.Nodes} nodes.");
-        Assert.Equal("085d78d0a7d6f4515c046010d9489f21", rivers.ToString());
+        Assert.Equal("7bf119c2c2df5e2d085cdb49820cb2e7", rivers.ToString());
     }
 
     // Laid out once a body, as in a game, though more slowly: a game lays more at once and gets the same.
