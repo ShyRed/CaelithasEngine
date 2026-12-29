@@ -30,7 +30,8 @@ public sealed class PlatformFeatureTests
 
     // A Scripted Run hears its own steps alone: while somebody types, clicks and takes the focus away, its held key stays
     // down and its window counts as focused. --input live brings the machine's devices back, a lost focus included, and
-    // --input scripted keeps them out of an app without steps. An app started plainly reads them as ever.
+    // --input scripted keeps them out of an app without steps. An app started plainly reads them as ever. The platform knows
+    // it as soon as it has started, before a later Feature opens the window, which must not take the focus then.
     [Theory]
     [InlineData("--hold Key/W --wait 5 --quit", true, false, true)]
     [InlineData("--input live --hold Key/W --wait 5 --quit", false, true, false)]
@@ -40,6 +41,7 @@ public sealed class PlatformFeatureTests
     {
         var platform = new FakePlatform();
         using var host = TestHost.Start(builder => builder.UseClient(Menu.Map).UsePlatform(platform), commandLine.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        var isDeafAtStart = platform.IsDeaf;
         var window = host.Game.Platform.CreateWindow(new WindowOptions { Title = "test" });
         host.Client.Input.Push(Menu.Map);
         host.RunFrame(Step);
@@ -48,6 +50,7 @@ public sealed class PlatformFeatureTests
         platform.KeyDown(Key.Enter);
         host.RunFrame(Step);
 
+        Assert.Equal((!confirmed, !confirmed), (isDeafAtStart, platform.IsDeaf));
         Assert.Equal((walks, confirmed, focused), (host.Client.Input.Held(Menu.Walk), host.Client.Input.Held(Menu.Confirm), window.IsFocused));
     }
 
