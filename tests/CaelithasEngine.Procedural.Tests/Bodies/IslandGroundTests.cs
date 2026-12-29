@@ -83,10 +83,10 @@ public sealed class IslandGroundTests
             return Unit(middle + (((east * Math.Cos(angle)) + (double3.Cross(middle, east) * Math.Sin(angle))) * (away / radius)));
         }
 
-        // How far the normal leans from that of the heights a metre to each side.
+        // How far the normal leans from that of the heights a metre to each side, and less on a small body, whose clefts are as much narrower.
         double Tilt(ISurface ground, double3 place)
         {
-            var east = Unit(double3.Cross(new double3(0, 0, 1), place)) * (1 / radius);
+            var east = Unit(double3.Cross(new double3(0, 0, 1), place)) * (size / radius);
             var north = double3.Cross(place, east);
             var normal = Unit(double3.Cross(At(place + east) - At(place - east), At(place + north) - At(place - north)));
             return double3.Distance(normal, ground.Sample(place).Normal);
