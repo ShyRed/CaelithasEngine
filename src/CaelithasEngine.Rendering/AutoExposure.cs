@@ -77,11 +77,27 @@ public sealed record AutoExposure
     /// </remarks>
     public double LocalLightStops { get; init; } = -1;
 
+    /// <summary>How bright a small part of a night lit by local lights may show, in stops over Middle Grey: 2 by default, so the walls round a fire keep their colour. Lower shows them darker, and the night around them too; <see cref="double.PositiveInfinity"/> lets them run to white.</summary>
+    /// <remarks>
+    /// <see cref="LocalLightStops"/> takes hold where the light reaches a quarter of the picture. A smaller part counts by its
+    /// size, without a threshold: not at all under a 250th of the picture, such as a spark or a lamp far off, and in full from a
+    /// sixteenth, such as a room seen through its door. In between the exposure goes down by that share of what would bring the part's
+    /// mean here. Counts under the same conditions as <see cref="LocalLightStops"/>.
+    /// </remarks>
+    public double LocalLightMostStops { get; init; } = 2;
+
     /// <summary>How fast the exposure follows a brighter scene, in EV per second: 3 by default.</summary>
     public double LightAdaptationSpeed { get; init; } = 3;
 
     /// <summary>How fast the exposure follows a darker scene, in EV per second: 1 by default, slower, as an eye adapts to dark.</summary>
     public double DarkAdaptationSpeed { get; init; } = 1;
+
+    /// <summary>How fast at most the exposure follows a far darker scene, in EV per second: null by default, which is <see cref="DarkAdaptationSpeed"/>. With 3 the night is back some 4 s after a look into a fire, instead of 8.</summary>
+    /// <remarks>
+    /// The farther the scene is, the faster it goes, up to this: with 3 and a <see cref="DarkAdaptationSpeed"/> of 1, from 4.5 EV on.
+    /// The last 1.5 EV take as long as without it, so a cloud's shadow or a wood by day comes as slowly as before.
+    /// </remarks>
+    public double? DarkAdaptationTopSpeed { get; init; }
 
     /// <summary>The darkest share of the picture the meter ignores, from 0 to 1: 0.1 by default. Raise it to expose for the brighter part, such as 0.6 for the bright 40%.</summary>
     /// <remarks>
@@ -103,7 +119,7 @@ public sealed record AutoExposure
     public double SkyWeight { get; init; } = 0.1;
 
     /// <summary>Throws if a value is out of range.</summary>
-    /// <exception cref="ArgumentOutOfRangeException">A value is not finite, the clamp is reversed, the compensation curve's points do not rise or its slope passes ±1 stop per EV, a speed is not positive, the sky's weight is not from 0 to 1, or the percentiles are not 0 ≤ low &lt; high ≤ 1.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A value is not finite, the clamp is reversed, the compensation curve's points do not rise or its slope passes ±1 stop per EV, a speed is not positive, the top speed towards dark is under its speed, the sky's weight is not from 0 to 1, or the percentiles are not 0 ≤ low &lt; high ≤ 1.</exception>
     public void Validate()
     {
         if (!double.IsFinite(MinEv100) || !double.IsFinite(MaxEv100) || MinEv100 > MaxEv100)
@@ -114,6 +130,11 @@ public sealed record AutoExposure
         if (!double.IsFinite(LocalLightStops))
         {
             throw new ArgumentOutOfRangeException(nameof(LocalLightStops), LocalLightStops, "How bright local lights show is in stops against Middle Grey, such as -1.");
+        }
+
+        if (!(LocalLightMostStops >= LocalLightStops))
+        {
+            throw new ArgumentOutOfRangeException(nameof(LocalLightMostStops), LocalLightMostStops, $"A small part lit by local lights may show as bright as a large one or brighter: {LocalLightStops} stops or more, such as 2.");
         }
 
         if (!double.IsFinite(Compensation))
@@ -145,6 +166,12 @@ public sealed record AutoExposure
         {
             throw new ArgumentOutOfRangeException(
                 nameof(LightAdaptationSpeed), LightAdaptationSpeed, $"Adaptation speeds are positive EV per second, such as 3 and 1; DarkAdaptationSpeed is {DarkAdaptationSpeed}. For a fixed exposure, set Renderer.AutoExposure to null.");
+        }
+
+        if (DarkAdaptationTopSpeed is { } top && !(top >= DarkAdaptationSpeed && double.IsFinite(top)))
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(DarkAdaptationTopSpeed), top, $"The top speed towards dark is finite and at least DarkAdaptationSpeed, {DarkAdaptationSpeed} EV per second, such as 3; null is that speed.");
         }
 
         if (!(LowPercentile >= 0) || !(HighPercentile <= 1) || !(LowPercentile < HighPercentile))

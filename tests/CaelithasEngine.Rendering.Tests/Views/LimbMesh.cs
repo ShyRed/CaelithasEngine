@@ -2,6 +2,9 @@ using System.Collections.Immutable;
 using System.Numerics;
 using Brutal.Numerics;
 using CaelithasEngine.Animation;
+using CaelithasEngine.Core.Assets;
+using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Physics;
 using CaelithasEngine.Procedural.Creatures;
 using CaelithasEngine.Procedural.Meshes;
 using CaelithasEngine.Rendering.Views;
@@ -69,6 +72,42 @@ internal sealed class LimbMesh
         }
 
         return pose;
+    }
+
+    // The body as a Generator hands one over: Level 0 as it is, and the others simplified from it, each vertex on its bones.
+    public MeshBundle Bundle()
+    {
+        var scratch = new GenScratch(32 << 20);
+        var mesh = MeshDraft.Take(scratch, 10_000, 60_000);
+        var simple = MeshDraft.Take(scratch, 10_000, 60_000);
+        foreach (var index in _indices[..Levels[0].IndexCount])
+        {
+            for (var v = mesh.VertexCount; v <= index; v++)
+            {
+                var (p, n, t) = (_vertices[v].Position, _vertices[v].Normal, _vertices[v].Tangent);
+                mesh.Weigh(mesh.AddVertex(new MeshFileVertex
+                {
+                    Position = new Vector3(p.X, p.Y, p.Z), Normal = new Vector3(n.X, n.Y, n.Z), Tangent = new Vector4(t.X, t.Y, t.Z, t.W),
+                    TexCoord0 = new Vector2(_vertices[v].TexCoord.X, _vertices[v].TexCoord.Y), Color = _vertices[v].Color,
+                }), _weights[v]);
+            }
+        }
+
+        for (var i = 0; i < Levels[0].IndexCount; i += 3)
+        {
+            mesh.AddTriangle((int)_indices[i], (int)_indices[i + 1], (int)_indices[i + 2]);
+        }
+
+        var budgets = new DetailBudgets(10_000, 1_500, 600, 300);
+        var levels = new DetailLevel[MeshBundle.LevelCount];
+        levels[0] = mesh.ToDetailLevel(switchScreenHeight: Finish[0].SwitchHeight);
+        for (var n = 1; n < levels.Length; n++)
+        {
+            var result = mesh.Simplify(ref simple, budgets.Of(n), maxError: 0.002f * n);
+            levels[n] = simple.ToDetailLevel(result.Error, Finish[n].SwitchHeight);
+        }
+
+        return MeshBundle.Create(levels, budgets, PhysicsDescription.None, joints: Bones.Joints);
     }
 
     // The same body bent for good by a pose, as a mesh without bones: what a posed one must look like.

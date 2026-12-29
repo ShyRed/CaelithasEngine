@@ -72,6 +72,10 @@ public readonly record struct SimplifyResult(int Triangles, float Error, bool Wi
 /// hashes, so it bumps their Versions.
 /// </para>
 /// <para>
+/// For a mesh that bends, <see cref="Weigh"/> says which bones a vertex hangs on. Every op carries that along, and
+/// <see cref="Simplify"/> keeps the rings a joint needs. It takes the place of the second UV set, which such a mesh hasn't.
+/// </para>
+/// <para>
 /// A draft is a <c>ref struct</c> over scratch memory: it is valid until the scratch is reset, and is passed by
 /// <c>ref</c> or <c>in</c>.
 /// </para>
@@ -103,6 +107,11 @@ public ref struct MeshDraft
     // extent: keeps creases and silhouettes without stopping simplification on curved surfaces.
     private const float NormalWeight = 0.25f;
 
+    // How much a change of bones counts beside the same. Chosen by trial, on a four-legged body cut from 5,900 triangles to 1,000
+    // and bent by a radian at every joint: the farthest vertex lies 192 mm off with 0, 75 with 0.1, 71 with 0.3 and with 1, which
+    // keeps the shape at rest less well. A rope gains little.
+    private const float BoneWeight = 0.3f;
+
     private const int Alignment = 16;
 
     private readonly Span<MeshFileVertex> _vertices;
@@ -110,6 +119,9 @@ public ref struct MeshDraft
     private readonly Span<Part> _parts;
     private readonly Span<byte> _work;
     private int _partCount;
+
+    // Whether a vertex hangs on bones: then TexCoord1 holds the BoneWeights of each.
+    private bool _hasBones;
 
     private MeshDraft(Span<MeshFileVertex> vertices, Span<uint> indices, Span<Part> parts, Span<byte> work)
     {
@@ -172,6 +184,7 @@ public ref struct MeshDraft
         IndexCount = 0;
         _parts[0] = new Part(0, 0);
         _partCount = 1;
+        _hasBones = false;
     }
 
     /// <summary>Adds a vertex.</summary>
@@ -187,6 +200,26 @@ public ref struct MeshDraft
 
         _vertices[VertexCount] = vertex with { Reserved = 0 };
         return VertexCount++;
+    }
+
+    /// <summary>Hangs a vertex on bones, for a mesh that bends. Once one vertex hangs on bones, each has to.</summary>
+    /// <remarks>
+    /// Vertices at one place should hang on the same bones: where they don't, the surface opens when it bends. Taken from the second
+    /// UV set's place in <see cref="Vertices"/>, so leave that alone afterwards.
+    /// </remarks>
+    /// <param name="vertex">A vertex index, such as <see cref="AddVertex"/> gave.</param>
+    /// <param name="weights">The bones, by their numbers in <see cref="MeshBundle.Joints"/>.</param>
+    /// <exception cref="ArgumentOutOfRangeException">The index names no vertex.</exception>
+    /// <example>
+    /// <code>
+    /// mesh.Weigh(mesh.AddVertex(vertex), BoneWeights.Between(upper, lower, 0.5f));
+    /// </code>
+    /// </example>
+    public void Weigh(int vertex, BoneWeights weights)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)vertex, (uint)VertexCount, nameof(vertex));
+        _vertices[vertex] = _vertices[vertex] with { TexCoord1 = Unsafe.BitCast<BoneWeights, Vector2>(weights) };
+        _hasBones = true;
     }
 
     /// <summary>Adds a triangle to the current part, counter-clockwise seen from its front.</summary>
@@ -455,6 +488,7 @@ public ref struct MeshDraft
             throw new InvalidOperationException($"The draft holds at most {_parts.Length} parts; take a larger one.");
         }
 
+        _hasBones |= source._hasBones;
         var q = transform.Rotation;
         var s = transform.Scale;
         var t = transform.Translation;
@@ -593,6 +627,7 @@ public ref struct MeshDraft
         }
 
         destination.Clear();
+        destination._hasBones = _hasBones;
         destination.EnsureVertices(VertexCount);
         var target = (long)Math.Min(maxTriangles, Triangles);
         var error = 0f;
@@ -612,7 +647,10 @@ public ref struct MeshDraft
                 if (map[v] == p)
                 {
                     placed[v] = vertexCount;
-                    local[vertexCount++] = _vertices[v];
+
+                    // With bones, the simplifier reads what a vertex hangs on beside its normal, where the copy's tangent is, and the
+                    // reserved word finds the vertex again.
+                    local[vertexCount++] = _hasBones ? _vertices[v] with { Tangent = Hung(_vertices[v]), Reserved = (uint)v } : _vertices[v];
                 }
             }
 
@@ -621,7 +659,7 @@ public ref struct MeshDraft
                 localIndices[k - first] = (uint)placed[(int)_indices[k]];
             }
 
-            var count = SimplifyPart(local[..vertexCount], localIndices[..(end - first)], result, partTarget, maxError, lockBorder, out var achieved);
+            var count = SimplifyPart(local[..vertexCount], localIndices[..(end - first)], result, partTarget, maxError, lockBorder, _hasBones, out var achieved);
             error = Math.Max(error, achieved);
             if (destination.IndexCount + count > destination._indices.Length)
             {
@@ -636,7 +674,7 @@ public ref struct MeshDraft
                 if (placed[source] < 0)
                 {
                     placed[source] = destination.VertexCount;
-                    destination._vertices[destination.VertexCount++] = local[source];
+                    destination._vertices[destination.VertexCount++] = _hasBones ? _vertices[(int)local[source].Reserved] : local[source];
                 }
 
                 destination._indices[destination.IndexCount++] = (uint)placed[source];
@@ -725,21 +763,23 @@ public ref struct MeshDraft
     }
 
     // Simplifies one part's compact copy into result, at most target indices; returns the index count.
-    private static unsafe int SimplifyPart(Span<MeshFileVertex> vertices, Span<uint> indices, Span<uint> result, long target, float maxError, bool lockBorder, out float error)
+    private static unsafe int SimplifyPart(Span<MeshFileVertex> vertices, Span<uint> indices, Span<uint> result, long target, float maxError, bool lockBorder, bool hasBones, out float error)
     {
         fixed (uint* to = result)
         fixed (uint* from = indices)
         fixed (MeshFileVertex* v = vertices)
         {
             var stride = (Brutal.ByteSize64)sizeof(MeshFileVertex);
-            var weights = stackalloc float[3];
+            var weights = stackalloc float[7];
             weights[0] = weights[1] = weights[2] = NormalWeight;
+            weights[3] = weights[4] = weights[5] = weights[6] = BoneWeight;
+            var attributes = hasBones ? 7 : 3;
             var options = SimplifyErrorAbsolute | (lockBorder ? SimplifyLockBorder : 0);
             float achieved;
-            var count = (int)(long)MeshOptimizer.SimplifyWithAttributes((int*)to, (int*)from, indices.Length, (float*)v, vertices.Length, stride, (float*)v + 3, stride, weights, 3, null, target, maxError, options, &achieved);
+            var count = (int)(long)MeshOptimizer.SimplifyWithAttributes((int*)to, (int*)from, indices.Length, (float*)v, vertices.Length, stride, (float*)v + 3, stride, weights, attributes, null, target, maxError, options, &achieved);
             if (count > target)
             {
-                count = (int)(long)MeshOptimizer.SimplifyWithAttributes((int*)to, (int*)from, indices.Length, (float*)v, vertices.Length, stride, (float*)v + 3, stride, weights, 3, null, target, float.MaxValue, options, &achieved);
+                count = (int)(long)MeshOptimizer.SimplifyWithAttributes((int*)to, (int*)from, indices.Length, (float*)v, vertices.Length, stride, (float*)v + 3, stride, weights, attributes, null, target, float.MaxValue, options, &achieved);
             }
 
             if (count > target)
@@ -759,6 +799,28 @@ public ref struct MeshDraft
         }
     }
 
+    // What a vertex hangs on as four numbers that a simplifier can compare: each bone has a place in a unit cube of four dimensions,
+    // far from that of the bones numbered next to it, and a vertex lies between its bones' places by their shares. The numbers stay
+    // the same along a bone and change where a joint's soft part begins and ends, so the rings there are kept. The steps are the
+    // powers of 1 / 1.16730397826..., the root of x^5 = x + 1, which spread points evenly.
+    private static Vector4 Hung(in MeshFileVertex vertex)
+    {
+        var weights = Unsafe.BitCast<Vector2, BoneWeights>(vertex.TexCoord1);
+        var (x, y, z, w) = (0.0, 0.0, 0.0, 0.0);
+        for (var k = 0; k < BoneWeights.MaxBones; k++)
+        {
+            var (bone, share) = weights[k];
+            x += share * Place(bone, 0.8566748838545029);
+            y += share * Place(bone, 0.733891856627126);
+            z += share * Place(bone, 0.6287067210378087);
+            w += share * Place(bone, 0.5385972572236101);
+        }
+
+        return new Vector4((float)(x / BoneWeights.Whole), (float)(y / BoneWeights.Whole), (float)(z / BoneWeights.Whole), (float)(w / BoneWeights.Whole));
+
+        static double Place(int bone, double step) => ((bone + 1) * step) - Math.Floor((bone + 1) * step);
+    }
+
     /// <summary>
     /// Makes a Detail Level of the draft in the Cooked Mesh layout: vertex cache and fetch order, a Submesh per part
     /// and Meshlets per Submesh, as Cook's glTF importer makes them. Allocates only the level's own arrays.
@@ -771,7 +833,7 @@ public ref struct MeshDraft
     /// they hold everything.
     /// </param>
     /// <returns>The level. The draft is left as it is.</returns>
-    /// <exception cref="InvalidOperationException">The draft has no triangles.</exception>
+    /// <exception cref="InvalidOperationException">The draft has no triangles, or some of its vertices hang on bones and one doesn't.</exception>
     public readonly unsafe DetailLevel ToDetailLevel(float error = 0, float switchScreenHeight = 0, float floor = float.NegativeInfinity)
     {
         if (IndexCount == 0)
@@ -799,8 +861,20 @@ public ref struct MeshDraft
         }
 
         vertices = vertices[..unique];
+        var weights = _hasBones ? new BoneWeights[unique] : [];
         for (var k = 0; k < vertices.Length; k++)
         {
+            if (_hasBones)
+            {
+                weights[k] = Unsafe.BitCast<Vector2, BoneWeights>(vertices[k].TexCoord1);
+                if (weights[k][0].Share == 0)
+                {
+                    throw new InvalidOperationException($"The vertex at {vertices[k].Position} hangs on no bone, but others do: give each its BoneWeights with Weigh.");
+                }
+
+                vertices[k] = vertices[k] with { TexCoord1 = default };
+            }
+
             vertices[k] = vertices[k] with { Reserved = 0 };
         }
 
@@ -916,7 +990,8 @@ public ref struct MeshDraft
             max,
             new Vector4(centre, MathF.Sqrt(radiusSquared)),
             error,
-            switchScreenHeight);
+            switchScreenHeight,
+            weights);
     }
 
     // The working memory the ops share, the most any of them takes: Tangents' corners and their tangents, or Weld's

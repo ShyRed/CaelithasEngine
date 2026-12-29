@@ -16,7 +16,8 @@ public sealed class EffectParticlesTests
 
     // Whatever happens to an Effect, nothing that lives jumps: it is carried about, stops and turns, the wind gusts and changes at
     // once, and its strength is set anew at any moment. A particle moves no farther in a Frame than its own speed and the wind's take
-    // it, but for what the memory's lines leave out, and never grows brighter, thicker or more solid for a new strength.
+    // it, but for what the memory's lines leave out, and never grows brighter, thicker or more solid for a new strength. The seed is a
+    // weak Effect whose particles once lost a quarter of their fade at once; it comes first, and new cases after it.
     [Fact]
     public void Nothing_that_lives_jumps_when_wind_strength_or_the_path_change()
     {
@@ -80,7 +81,7 @@ public sealed class EffectParticlesTests
 
                 (before, after) = (after, before);
             }
-        }, iter: 60);
+        }, seed: "5117xpqQlNP8", iter: 60);
     }
 
     // The formula is the motion itself: added up in small steps, with drag, lift and a wind that changes all the time and once at a

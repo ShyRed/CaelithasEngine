@@ -57,7 +57,9 @@ The bar is 1.5 for the mean of each level. So terraces have 0.04 ms left at 21 m
 
 **To choose Nodes,** on the main thread, mean of twelve places: a first look takes 0.6 to 1.8 ms at High and 0.9 to 2.3 at Low (0.2 to 1.3 without craters; bar 3), a Frame in flight at most 0.09 ms more (bar 0.1).
 
-**Three savings changed no bit** of 1,800 Chunks with their bounds and 900,000 places on three bodies, against the code before them: a list of places apart from the craters, comparing only those that clear something, and asking one block for all it covers. The last also brought a first look at Low from 4.1 to 2.3 ms.
+**Memory of the lists:** 13.3 MiB on 15 threads, as many as the game has, and 0.6 on the main thread, after a landing and a flight over 80 km (4,386 Surface Chunks at High, 9,441 at Low). Each thread keeps its own, at most 0.9 MiB, also when the body is gone. With eight rows of blocks a level in place of two it was 48.8 and 1.7 to 2.0 MiB.
+
+**Four savings changed no bit** of 1,800 Chunks with their bounds and 900,000 places on three bodies, against the code before them: a list of places apart from the craters, comparing only those that clear something, asking one block for all it covers, and two rows of blocks. The third also brought a first look at Low from 4.1 to 2.3 ms.
 
 **GPU Frame** at one place, with craters of 4.0 billion years and with none, 6 s each, in turns: a bare body as large as Earth with the Moon's gravity, `Relief` 0.3, and the sample's own ground materials and air. p50, p95:
 

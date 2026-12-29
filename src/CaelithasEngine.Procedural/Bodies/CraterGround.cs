@@ -449,12 +449,12 @@ internal sealed class CraterGround
         public int Count;
     }
 
-    // What one thread keeps: for each level the last blocks it used, 16 beside each other along a face and 8 rows of them, so that a Node's own never
-    // push each other out.
+    // What one thread keeps, also when the body is gone: for each level the last blocks it used, 16 beside each other along a face and 2 rows of
+    // them. A Surface Chunk is made row by row, so its own never push each other out.
     private sealed class Room
     {
         private const int Along = 16;
-        private const int Rows = 8;
+        private const int Rows = 2;
 
         private readonly Block[] _blocks = new Block[(NodeId.MaxLevel + 1) * Rows * Along];
 

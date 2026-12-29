@@ -20,6 +20,7 @@ public sealed class PhysicsAllocationTests
         var ground = scene.AddGround(body, pool);
         var wall = new PhysicsDescription(0, default, boxes: [new BoxCollider(default, Quaternion.Identity, new Vector3(1, 5, 20))]);
         scene.AddStatic(wall, new UniversePosition(default, spawn + new double3(4, 0, 0)));
+        var gate = scene.AddMoving(wall, new UniversePosition(default, spawn - new double3(4, 0, 0)));
         for (var i = 0; i < 4; i++)
         {
             scene.AddCharacter(new UniversePosition(default, spawn + new double3(0, 0, 2 * i)));
@@ -41,6 +42,7 @@ public sealed class PhysicsAllocationTests
                 scene.Characters[i].Input = new CharacterInput { Move = new double3(steps % 240 < 120 ? 1 : -1, 0, 0.1), Run = i % 2 == 0, Jump = steps % 90 == 0 };
             }
 
+            gate.MoveTo(new UniversePosition(default, spawn - new double3(4 + Math.Sin(steps * 0.02), 0, 0)), new doubleQuat(0, Math.Sin(steps * 0.01), 0, Math.Cos(steps * 0.01)));
             scene.Advance(TimeSpan.FromMilliseconds(16));
             scene.Shift(new double3(0.5, 0, 0));
         }, runs: 600);

@@ -805,12 +805,16 @@ How a Creature's legs take turns: each leg's share of the stride, how long a foo
 _Avoid_: walk cycle (it is no clip), locomotion
 
 **Physics Scene**:
-What holds the bodies of one Zone: collision ground, fixed things and Characters, near an origin of its own. A game makes one, or none.
+What holds the bodies of one Zone: collision ground, fixed things, Moving Bodies and Characters, near an origin of its own. A game makes one, or none.
 _Avoid_: physics world (a World is the ECS's), scene (alone: that is code that fills a World)
 
 **Character**:
 A body that walks in a Physics Scene: an upright capsule that stands, steps, jumps, slides, wades and floats, whoever or whatever steers it. In lower case it is any person or creature of the story.
 _Avoid_: character controller, capsule, pawn
+
+**Moving Body**:
+What goes where the game says in a Physics Scene and pushes Characters out of its way: a Creature's trunk, a gate, a cart. Nothing pushes it back.
+_Avoid_: kinematic (Jolt's word), mover, platform
 
 **Mount**:
 A Creature that a character can ride.
@@ -865,7 +869,7 @@ _Avoid_: fast path, critical path
 A rendering or overlay of what the engine is doing, such as wireframe, Detail Levels, Interest, Zones, physics or audio rays.
 
 **Scripted Run**:
-A launch of a game from the command line that performs listed steps (go here, run this, take a screenshot) and exits with a meaningful code: 0 passed, 1 a step failed, 2 timed out, 3 crashed. People and AI agents use it to check work. Its steps run before each Frame, or before each Tick on a Dedicated Server.
+A launch of a game from the command line that performs listed steps (go here, run this, take a screenshot) and exits with a meaningful code: 0 passed, 1 a step failed, 2 timed out, 3 crashed. People and AI agents use it to check work. Its steps run before each Frame, or before each Tick on a Dedicated Server. It is deaf unless told otherwise: the machine's own devices reach nothing in it.
 _Avoid_: smoke test, automation run
 
 **Run Log**:

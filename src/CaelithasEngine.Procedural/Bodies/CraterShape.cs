@@ -4,7 +4,8 @@ namespace CaelithasEngine.Procedural.Bodies;
 
 /// <summary>What a body's craters are like (<see cref="Landforms.Craters"/>), besides how old its ground is
 /// (<see cref="Landforms.ResurfacingAge"/>), which says how many there are and how worn.</summary>
-/// <remarks>They change the ground alone and no map: another shape bakes nothing again.</remarks>
+/// <remarks>They change the ground alone and no map: another shape bakes nothing again, except on a body so small that its hills have to make room
+/// for its largest craters.</remarks>
 /// <example>
 /// <code>
 /// // The Moon's highlands, and a small old world whose air has worn everything soft:
