@@ -1,11 +1,13 @@
 using System.Collections.Immutable;
 using System.Globalization;
+using System.Numerics;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Core.Settings;
 using CaelithasEngine.Procedural.Bodies;
+using CaelithasEngine.Procedural.Rocks;
 using CaelithasEngine.Rendering;
 using CaelithasEngine.Rendering.Atmospheres;
 using CaelithasEngine.Rendering.Bodies;
@@ -133,6 +135,10 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private readonly bool _hasWall;
     private HomeWallPlace? _wallPlace;
     private FieldWall? _wall;
+
+    // The other world's stones, and what they are for.
+    private ImmutableArray<BodyScatter> _stones = [];
+    private (OtherWorld? World, StoneQuality Quality) _stonesFor;
     private SettingsSection<KingdomsGraphics>? _graphics;
     private StarQuery? _starQuery;
     private bool _starsSet;
@@ -257,7 +263,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
     // Whether streaming is quiet: no Surface Chunk requested or integrated, the ground textures and the model resident,
     // the ground at rest and the forest, if any, settled. --settle and a measurement's settle wait for a few such Frames in a row.
-    public bool IsStreamedIn => Terrain is { } terrain && terrain.Stats is { Requested: 0, Integrated: 0 } && !terrain.IsChanging && (IsAtHome || _game.BodyDrawing.IsSettled) && IsResident() && Forest is null or { Readiness: Readiness.Settled } && (!IsAtHome || _wall is null or { IsWhole: true });
+    public bool IsStreamedIn => Terrain is { } terrain && terrain.Stats is { Requested: 0, Integrated: 0 } && !terrain.IsChanging && (IsAtHome || _game.BodyDrawing.IsSettled) && IsResident() && Forest is null or { Readiness: Readiness.Settled } && (!IsAtHome || _wall is null or { IsWhole: true }) && (IsAtHome || _game.BodyDrawing.IsScatterSettled);
 
     // A generated body's comes a Frame after Play, when the renderer first draws the body.
     public TerrainInstance? Terrain =>
@@ -657,6 +663,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             if (_away is { } away && Terrain is { } ground)
             {
                 ground.Material = MaterialOf(away, quality);
+                _game.BodyDrawing.Scatter = StonesOf(away, quality);
             }
 
             return;
@@ -697,6 +704,31 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         }
 
         return world.Tint.On(_groundMaterial!) with { FarField = far, HexTiled = true };
+    }
+
+    // Whether green worlds have scree and rockfall below their cliffs. Not until the ground under them turns to gravel: on grass they look
+    // strewn (docs/design/sample-worlds.md).
+    private const bool HasScree = false;
+
+    // Another world's stones: a bare one is a stony desert in its ground's colour; a green one may have scree below its cliffs, in the colour
+    // of their rock. The same list while neither world nor Quality changes, as another is placed anew.
+    private ImmutableArray<BodyScatter> StonesOf(OtherWorld world, in QualityLevel quality)
+    {
+        // The mean of rock_face.
+        var rock = new Vector3(0.121f, 0.061f, 0.032f);
+        if (_stonesFor != (world, quality.Stones))
+        {
+            var seed = world.Body.Recipe.Seed.Derive("stones");
+            StoneRecipe[] stones = world.Tint.Colour is { } colour
+                ? [StoneRecipe.StonyDesert(seed) with { Colour = new Vector3(colour.X, colour.Y, colour.Z) }]
+                : HasScree ? [StoneRecipe.Scree(seed) with { Colour = rock }, StoneRecipe.Rockfall(seed.Derive("rockfall")) with { Colour = rock }]
+                : [];
+            var (reach, smallest, end) = quality.Stones;
+            _stones = reach > 0 ? [.. stones.SelectMany(recipe => StoneScatter.Of(recipe, end, reach, smallest))] : [];
+            _stonesFor = (world, quality.Stones);
+        }
+
+        return _stones;
     }
 
     // How the exposure follows the light where the player is.
@@ -995,7 +1027,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
         // Asked for when the body begins to be drawn, maybe after the Quality changed, so the material is worked out only then.
         var lux = _worlds!.SunAt(world.Body).Lux;
-        _game.BodyDrawing.Look = body => BodyLook.Of(body) with { Terrain = _groundOptions!, Material = MaterialOf(world, QualityLevel.Of(DrawnGraphics)), SunIlluminance = lux };
+        _game.BodyDrawing.Look = body => BodyLook.Of(body) with { Terrain = _groundOptions!, Material = MaterialOf(world, QualityLevel.Of(DrawnGraphics)), Scatter = StonesOf(world, QualityLevel.Of(DrawnGraphics)), SunIlluminance = lux };
         _game.BodyDrawing.IsOn = true;
         _walker = new GroundCamera(world.Coarse!, new UniversePosition(_body, default), landing.Direction, landing.Heading);
         ApplyGraphics();

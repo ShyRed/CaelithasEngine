@@ -91,6 +91,30 @@ public sealed class MeshBundle
         return new MeshBundle(levels, BoundsMin, BoundsMax, Sphere, Impostor, Physics, Caster?.Recolour(colour));
     }
 
+    /// <summary>
+    /// A copy that ends where it is this small on screen, without an Impostor: for many small things, such as stones, whose reach
+    /// then follows their size and every Quality can choose its own.
+    /// </summary>
+    /// <param name="screenHeight">The share of the screen's height below which nothing is drawn, as
+    /// <see cref="DetailLevel.SwitchScreenHeight"/>; above 0. Levels that would hand over below it do so here.</param>
+    /// <returns>The copy, with the same bounds and colliders.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="screenHeight"/> is not above 0, or not finite.</exception>
+    public MeshBundle EndingAt(float screenHeight)
+    {
+        if (!(screenHeight > 0 && float.IsFinite(screenHeight)))
+        {
+            throw new ArgumentOutOfRangeException(nameof(screenHeight), screenHeight, "Expected a finite share of the screen's height above 0.");
+        }
+
+        var levels = new DetailLevel[_levels.Length];
+        for (var l = 0; l < levels.Length; l++)
+        {
+            levels[l] = _levels[l].WithSwitchScreenHeight(l == levels.Length - 1 ? screenHeight : Math.Max(_levels[l].SwitchScreenHeight, screenHeight));
+        }
+
+        return new MeshBundle(levels, BoundsMin, BoundsMax, Sphere, null, Physics, Caster);
+    }
+
     /// <summary>Checks the levels against their budgets and makes the bundle.</summary>
     /// <param name="levels">Four levels, finest first, with <see cref="DetailLevel.SwitchScreenHeight"/> falling from level to level.</param>
     /// <param name="budgets">The Recipe's budgets; every level must keep to its own.</param>
