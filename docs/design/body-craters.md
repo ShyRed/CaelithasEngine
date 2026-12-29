@@ -27,6 +27,10 @@ Status: built on the ground (W3c, first part) · Package: `CaelithasEngine.Proce
 
 Craters alone leave the ground between them level, so a moon needs hills too. They are the body's own, by `BodyRecipe.Relief`: the heights of a body don't shrink with it, so at 1 a body as small as the Moon has hills that hide its craters. With 0.3 to 0.5 slopes are the Moon's ([results](../plans/worlds-results-craters.md)).
 
+## Next
+
+Terraces, broken rims and groups of peaks; then rows on the planet screen and a moon in the menu; then large ones in the coarse map, for bodies with rain or a sea.
+
 ## Limits
 
 - **Large craters have smooth walls.** Terraces, a broken rim and a group of peaks in place of one come next.
