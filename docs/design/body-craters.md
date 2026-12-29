@@ -29,6 +29,7 @@ From some 20 km on the Moon, and from smaller ones where gravity is stronger, a 
 | The peak is a massif, held up in the middle, with crests where the lower of two noises changes from one to the other | One smooth cone looked like a swelling. Ridges where one noise passes 0 close into loops: the hills stood in a ring around nothing |
 | They melt away before the grid is too coarse for a step's face, and the peaks into one | Else the sunlit wall showed rows of dots from afar |
 | Slumped blocks and hummocks lie on all of it (`CraterShape.Roughness`, `CraterRoughness`): ridges of eight sizes, 5 km to 85 m on the Moon, most on the peaks, then the wall, in patches on the floor | In photographs every slope of Copernicus is broken. Smooth ones looked like dough from 20 km and nearer |
+| On a coarse grid ridges are rounder, and none begins on fewer than four steps | Else lit slopes looked like combs from afar |
 | Each size wears at its own pace, the small ones first | An old crater turns smooth by itself, so a game sets the age and not a look |
 | All large craters over a place share the eight noises, asked for at once (`EightNoises`) | One lookup, however many lie over each other |
 | Their sum has a soft limit, and no place is rougher than the roughest part | Bounds have to hold for all: eight worst cases together would be kilometres that never occur |

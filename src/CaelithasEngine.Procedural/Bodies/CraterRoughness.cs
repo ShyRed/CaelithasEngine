@@ -21,11 +21,17 @@ internal sealed class CraterRoughness
     private const double LeastWidest = 2_500;
     private const double Moon = 1.62;
 
-    // How high a ridge stands for its width, times how rough the place is, and how round its crest is. In the mean they add nothing, so a grid that
-    // shows fewer of them doesn't lie lower.
+    // How high a ridge stands for its width, times how rough the place is, and how round its crest is. On a coarse grid it is rounder, by so much of a
+    // step over its width: else the slope turns round from one point to the next, and lit slopes looked like combs.
     private const double Steep = 1.6;
-    private const double Mean = 0.35;
     private const double Crest = 0.004;
+    private const double CrestPerStep = 1.2;
+
+    // A grid shows none narrower than so many of its steps, and from twice as many on in full. With three the combs were still there.
+    private const double FewestSteps = 4;
+
+    // A noise's usual value, squared: what is taken off so that ridges add nothing in the mean, and no grid lies lower than another.
+    private const double Usual = 0.044;
 
     // A crater has none wider than this share of the way to its rim, and from the second on in full.
     private const double Fewest = 4;
@@ -91,9 +97,11 @@ internal sealed class CraterRoughness
     public double Rise(in Found found, in Crater crater, double coarse, out double3 slope)
     {
         var shares = SharesOf(crater, coarse);
-        var size = Vector512.Sqrt((found.Values * found.Values) + Vector512.Create(Crest));
+        var step = Vector512.Create(CrestPerStep * Math.Max(0, coarse)) / _waves;
+        var round = (step * step) + Vector512.Create(Crest);
+        var size = Vector512.Sqrt((found.Values * found.Values) + round);
         var turns = shares * found.Values / size * Vector512.Create(-Steep);
-        var sum = Sum(shares * (Vector512.Create(Mean) - (Vector512.Create(Steep) * size)));
+        var sum = Sum(shares * Vector512.Create(Steep) * (Vector512.Sqrt(round + Vector512.Create(Usual)) - size));
         var held = Held(sum, out var by);
         slope = new double3(Sum(turns * found.Slopes.X), Sum(turns * found.Slopes.Y), Sum(turns * found.Slopes.Z)) * by;
         return held;
@@ -113,12 +121,16 @@ internal sealed class CraterRoughness
         {
             // A wave changes by its slope in the middle and by how fast that turns, but never by more than the steepest there is.
             var (value, waves) = (found.Values.GetElement(k), _perWave[k] * reach);
+            var step = CrestPerStep * Math.Max(0, coarse) / _waves.GetElement(k);
+            var roundest = Crest + (step * step);
             var off = Math.Min(GradientNoise.MaxSlope * waves, (found.Slopes[k].Length() * reach) + (0.5 * GradientNoise.MaxCurvature * waves * waves));
             var (from, to) = (Math.Max(-GradientNoise.MaxValue, value - off), Math.Min(GradientNoise.MaxValue, value + off));
             var (near, far) = (from <= 0 && to >= 0 ? 0 : Math.Min(Math.Abs(from), Math.Abs(to)), Math.Max(Math.Abs(from), Math.Abs(to)));
-            var (down, up) = (Mean - (Steep * Math.Sqrt((far * far) + Crest)), Mean - (Steep * Math.Sqrt((near * near) + Crest)));
-            low += down * (down < 0 ? all : shown).GetElement(k);
-            high += up * (up > 0 ? all : shown).GetElement(k);
+
+            // Rounder crests bring all of it nearer to nothing, as a grid that shows less does.
+            var (down, up) = (RidgeAt(far, Crest), RidgeAt(near, Crest));
+            low += down < 0 ? down * all.GetElement(k) : RidgeAt(far, roundest) * shown.GetElement(k);
+            high += up > 0 ? up * all.GetElement(k) : RidgeAt(near, roundest) * shown.GetElement(k);
         }
 
         return (Held(low, out _), Held(high, out _));
@@ -133,13 +145,16 @@ internal sealed class CraterRoughness
         return sum * size;
     }
 
+    // A ridge's height for a width of 1, by its noise and how round its crest is.
+    private static double RidgeAt(double value, double round) => Steep * (Math.Sqrt(Usual + round) - Math.Sqrt((value * value) + round));
+
     // How high each stands in a crater: none too wide for it, less the older it is, and none that the grid can't hold.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private Vector512<double> SharesOf(in Crater crater, double coarse)
     {
         var fits = Ease(((Vector512.Create(0.5 * crater.Width) / _waves) - Vector512.Create(Fewest)) * Vector512.Create(1 / (Enough - Fewest)));
         var shares = _waves * fits / (Vector512<double>.One + (_wears * Vector512.Create((double)crater.Age)));
-        return coarse <= 0 ? shares : shares * Ease((_waves - Vector512.Create(Crater.NarrowestOn(coarse))) * Vector512.Create(1 / Crater.NarrowestOn(coarse)));
+        return coarse <= 0 ? shares : shares * Ease((_waves - Vector512.Create(FewestSteps * coarse)) * Vector512.Create(1 / (FewestSteps * coarse)));
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
