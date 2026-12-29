@@ -117,8 +117,9 @@ static const uint DrawnSwirlX = 5;
 static const uint DrawnSwirlY = 6;
 
 // A picture is at least this many pixels wide, about half of which shows; what is thinner shines that much less, so a spark far off
-// doesn't flicker and a slanted one isn't cut into dots.
+// doesn't flicker and a slanted one isn't cut into dots. A dot, bright to its middle, needs one more to look round.
 static const float LeastPixels = 2.5;
+static const float LeastDotPixels = 3.5;
 
 // As mist.slang.
 static const float MistFar = 200.0;
@@ -379,7 +380,7 @@ void placeParticles(uint3 group : SV_GroupID, uint lane : SV_GroupIndex)
         }
 
         // Thinner than a pixel, it is drawn as wide as one and shines and hides less.
-        float least = LeastPixels * view->projection.w * depth / view->projection.y;
+        float least = (puff || flame ? LeastPixels : LeastDotPixels) * view->projection.w * depth / view->projection.y;
         float thin = saturate(width / least) * saturate(height / least);
         width = max(width, least);
         height = max(height, least);
@@ -663,9 +664,14 @@ Shown effectFragment(Drawn input)
     float before = (view->projection.z / max(scene, 1e-9)) - input.depth;
     fade *= saturate(before / input.directed.w);
     float3 glow = input.glow * (glowing * fade);
-    if (uint(input.lit.w) != Flame)
+    if (uint(input.lit.w) == Puff)
     {
         glow = holdColor(glow, view->localLook.x);
+    }
+    else if (uint(input.lit.w) != Flame)
+    {
+        // Held before it falls off to its rim: a spark that is held far would shine at its corners as in its middle.
+        glow = holdColor(input.glow * fade, view->localLook.x) * glowing;
     }
     else
     {

@@ -40,7 +40,7 @@ A moment is kept only where a straight line between its neighbours is off by mor
 | Blend | One premultiplied blend: an opacity of 0 only adds light | Fire and smoke in one draw, in one order |
 | Order | Effects from far to near, an Effect's parts as its Recipe lists them, a part's newest particle first | Order within a part waits for smoke that needs it |
 | Edges | No depth is written. Behind the scene a particle is gone, and just before it a puff thins out over half its width; near the eye it fades | The ground doesn't cut a puff, and none fills the picture by itself |
-| Thin things | Never drawn under 2.5 pixels wide, half of which shows, but that much fainter | A far spark stays calm instead of flickering, and a slanted one isn't cut into dots |
+| Thin things | Never drawn under 2.5 pixels wide, half of which shows, but that much fainter; a spark under 3.5 | A far spark stays calm instead of flickering, and a slanted one isn't cut into dots. A spark is bright to its middle and looked square at 2.5 |
 | TAA | The pass writes how much of a pixel is an Effect's into the Fleeting Mask ([temporal-aa.md](temporal-aa.md#fleeting-things)) | Particles have no motion of their own, and the ground's would smear them |
 | Nothing in view | The pass records nothing, and TAA takes the resolve that knows nothing of Effects | A Frame without them costs what it did |
 | Dust's colour | `EffectRecipes.DustOf` the ground's: between the ground and the share of light one grain keeps, by Hapke's reflectance of a thick layer | In the ground's own colour dust was darker than the ground it rose from |
