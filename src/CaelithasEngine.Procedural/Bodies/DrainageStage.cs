@@ -45,6 +45,19 @@ internal sealed class DrainageStage : BodyStage<DrainageParameters>
         var grid = input.Grid;
         var height = input.Before.Layer<float>(HeightStage.Layer);
         var drainage = new Drainage(grid, parameters.Seed, context);
+        drainage.FindOutlets(height.Memory);
+        drainage.Route(height.Memory);
+        drainage.Accumulate(AreasOf(grid, context));
+
+        var (downstream, drained) = Ways(grid, drainage.Receiver, drainage.Drained, context);
+        return new BodyMap(
+            grid,
+            [new BodyLayer<byte>(Downstream, downstream), new BodyLayer<float>(Drained, drained), new BodyLayer<int>(Lake, drainage.Lakes(height.Values))]);
+    }
+
+    /// <summary>Each cell's area, in the units of <see cref="BodyGrid.Area"/>.</summary>
+    internal static ReadOnlyMemory<long> AreasOf(BodyGrid grid, GenContext context)
+    {
         var areas = context.Rent<long>(grid.Count);
         context.For(grid.Count, 4096, (from, to) =>
         {
@@ -54,24 +67,24 @@ internal sealed class DrainageStage : BodyStage<DrainageParameters>
                 area[cell] = grid.Area(cell);
             }
         });
-        drainage.FindOutlets(height.Memory);
-        drainage.Route(height.Memory);
-        drainage.Accumulate(areas);
+        return areas;
+    }
 
+    /// <summary>The layers <see cref="Downstream"/> and <see cref="Drained"/> of a finished routing.</summary>
+    internal static (byte[] Downstream, float[] Drained) Ways(BodyGrid grid, ReadOnlyMemory<int> receivers, ReadOnlyMemory<long> amounts, GenContext context)
+    {
         var (downstream, drained) = (new byte[grid.Count], new float[grid.Count]);
         context.For(grid.Count, 2048, (from, to) =>
         {
-            var receiver = drainage.Receiver.Span;
-            var sums = drainage.Drained.Span;
+            var receiver = receivers.Span;
+            var sums = amounts.Span;
             for (var cell = from; cell < to; cell++)
             {
                 downstream[cell] = receiver[cell] == Drainage.Outlet ? Ends : SlotOf(grid, cell, receiver[cell]);
                 drained[cell] = (float)(sums[cell] * (1.0 / (1L << 40)));
             }
         });
-        return new BodyMap(
-            grid,
-            [new BodyLayer<byte>(Downstream, downstream), new BodyLayer<float>(Drained, drained), new BodyLayer<int>(Lake, drainage.Lakes(height.Values))]);
+        return (downstream, drained);
     }
 
     private static byte SlotOf(BodyGrid grid, int cell, int neighbour)
