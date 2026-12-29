@@ -175,10 +175,13 @@ internal readonly struct Crater
 
     /// <summary>How much of its terraces a grid shows, 0 for none: the wall over their number, or as good as none of them would be seen.</summary>
     /// <param name="coarse">As for <see cref="ShownOn"/>.</param>
-    public double BrokenOn(double coarse) => _broken <= 0 ? 0 : _broken * ShownOn(Width * (1 - _floor) / _steps, coarse);
+    public double BrokenOn(double coarse) => _broken <= 0 ? 0 : _broken * ShownOn(StepWide, coarse);
+
+    // From one step of the wall to the next, in metres: the wall goes from the floor to the rim, half of the crater's width less the floor's.
+    private double StepWide => 0.5 * Width * (1 - _floor) / _steps;
 
     // How much of a step is its face: half of it, and up to all of it on a grid that can't hold so narrow a one. It gets rounder before it goes.
-    private double FaceOn(double coarse) => 1 - (0.5 * ShownOn(0.35 * Width * (1 - _floor) / _steps, coarse));
+    private double FaceOn(double coarse) => 1 - (0.5 * ShownOn(0.5 * StepWide, coarse));
 
     /// <summary>What it adds with terraces, bays in its rim and a group of peaks, in metres.</summary>
     /// <param name="x">As for <see cref="Rise(double, double, out double)"/>.</param>
@@ -472,7 +475,7 @@ internal readonly struct Crater
         {
             var (q0, q1) = (near / _wide, Math.Min(1, far / _wide));
             var (m0, m1) = (1 - (q0 * q0), 1 - (q1 * q1));
-            var isWhole = ShownOn(0.75 * Width / CraterGround.Crags, coarse) >= 1 && shown >= _broken;
+            var isWhole = ShownOn(0.5 * Width / CraterGround.Crags, coarse) >= 1 && shown >= _broken;
             var craggiest = isWhole ? crag.High : MostNoise;
             var tallest = Math.Max(PeaksAt(m0, _broken, craggiest, block.High, 0, out _, out _, out _), PeaksAt(m0, shown, craggiest, block.High, 0, out _, out _, out _));
             low += isWhole ? _peak * PeaksAt(m1, _broken, crag.Low, block.Low, 0, out _, out _, out _) : 0;

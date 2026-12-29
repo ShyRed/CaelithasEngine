@@ -191,7 +191,7 @@ internal sealed class CraterGround
                 if (crater.HasPeaksAt(x))
                 {
                     crag = GradientNoise.Sample(_noise, (place * thin) + Beyond, out cragBy);
-                    var held = Crater.ShownOn(0.75 * crater.Width / Crags, coarse);
+                    var held = Crater.ShownOn(0.5 * crater.Width / Crags, coarse);
                     (crag, cragBy, melted) = (crag * held, cragBy * held, (1 - held) * UsualCrag * UsualCrag);
                 }
 
