@@ -18,6 +18,9 @@ namespace CaelithasEngine.Platform;
 /// display changes show in <see cref="IWindow.Changes"/>, typed text in <see cref="IWindow.Text"/>. Polling and
 /// translating allocate nothing.
 /// </para>
+/// <para>
+/// During a Scripted Run the platform is deaf (<see cref="IsDeaf"/>): whoever works at the machine changes nothing in it.
+/// </para>
 /// </remarks>
 /// <example>
 /// <code>
@@ -38,6 +41,20 @@ public interface IPlatform : IDeviceEventSource, IDisposable
     /// <summary>The Vulkan instance extensions a surface on this platform's windows needs, such as <c>VK_KHR_win32_surface</c>.</summary>
     /// <remarks>Empty when the platform has no Vulkan surfaces, as with <see cref="FakePlatform"/>. Rendering reads it once, at start.</remarks>
     IReadOnlyList<string> VulkanInstanceExtensions { get; }
+
+    /// <summary>Whether the machine's devices are left out. False unless set.</summary>
+    /// <remarks>
+    /// <para>
+    /// A deaf platform reports no key, mouse, wheel, text or gamepad input and no pads, its windows have no mouse over them,
+    /// count as focused whatever has the focus, and never hold the mouse. So neither the cursor nor a click elsewhere
+    /// changes what the app does. Windows still open, close, resize and minimise, and quit is still reported.
+    /// </para>
+    /// <para>
+    /// <c>UsePlatform()</c> sets it before the first poll, to <see cref="Core.Hosting.ScriptedRun.IsDeaf"/>. Set it only before
+    /// the first poll: an input held by then would stay held.
+    /// </para>
+    /// </remarks>
+    bool IsDeaf { get; set; }
 
     /// <summary>Opens a window. Its first <see cref="IWindow.Changes"/> come with the next poll.</summary>
     /// <exception cref="InvalidOperationException">The operating system refused; the message says why.</exception>
@@ -69,7 +86,7 @@ public interface IWindow : IDisposable
     /// <summary>How much larger than normal UI should be drawn on this window's display, such as 1.5 at 150 % scaling.</summary>
     float DisplayScale { get; }
 
-    /// <summary>Whether this window has keyboard focus.</summary>
+    /// <summary>Whether this window has keyboard focus; always true while the platform is deaf (<see cref="IPlatform.IsDeaf"/>).</summary>
     bool IsFocused { get; }
 
     /// <summary>Whether this window is minimised, so there is nothing to draw.</summary>
@@ -95,8 +112,8 @@ public interface IWindow : IDisposable
     /// <remarks>
     /// It holds only while the window has focus: Alt+Tab gives the mouse back at once, and coming back holds it again. Motion over the
     /// window without focus is then not reported, so nothing turns meanwhile. The UI kit lets go of it while a Screen shows and
-    /// holds it again after the last one, also if it was asked for meanwhile. To let go for good, do so while no Screen shows. A Scripted
-    /// Run on somebody's desktop should leave it alone.
+    /// holds it again after the last one, also if it was asked for meanwhile. To let go for good, do so while no Screen shows. While the
+    /// platform is deaf (<see cref="IPlatform.IsDeaf"/>), as in a Scripted Run, the mouse stays free whatever this says.
     /// </remarks>
     bool IsMouseHeld { get; set; }
 

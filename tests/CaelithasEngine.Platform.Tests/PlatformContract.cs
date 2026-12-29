@@ -184,6 +184,34 @@ public abstract class PlatformContract
         Assert.Equal((WindowChanges.FocusGained, true), (driver.Window.Changes & WindowChanges.FocusGained, driver.Window.IsFocused));
     }
 
+    // As in a Scripted Run: whoever works at the machine reaches nothing, but the window still resizes and closes.
+    [Fact]
+    public void Poll_Deaf_ReportsNoDeviceAndNoFocusChange_ButTheWindowStillResizesAndCloses()
+    {
+        using var driver = Start();
+        driver.Platform.IsDeaf = true;
+        driver.Window.StartTextInput(new TextInputArea(default, new int2(100, 20), 0));
+        driver.Focus(true);
+        driver.ConnectPad(PadType.PS5);
+        driver.KeyDown(Key.W);
+        driver.MoveMouse(new float2(10, 20));
+        driver.MouseButton(MouseButton.Left, down: true);
+        driver.MoveMouse(new float2(30, 20));
+        driver.Wheel(new float2(0, 1));
+        driver.Type("w");
+        driver.Focus(false);
+        driver.Resize(new int2(800, 600));
+        driver.RequestClose();
+
+        var events = Poll(driver);
+
+        Assert.Empty(events);
+        Assert.Equal((false, true, ""), (driver.Window.HasMouse, driver.Window.IsFocused, Encoding.UTF8.GetString(driver.Window.Text)));
+        Assert.DoesNotContain(Enumerable.Range(0, PlayerInput.MaxPads), pad => driver.Platform.Pad(pad).IsConnected);
+        Assert.Equal(WindowChanges.Resized | WindowChanges.CloseRequested, driver.Window.Changes);
+        Assert.True(driver.Platform.IsQuitRequested);
+    }
+
     [Fact]
     public void Text_ArrivesAsUtf8OnlyWhileTextInputIsOn()
     {

@@ -57,6 +57,19 @@ internal sealed unsafe partial class SdlPlatform : IPlatform
 
     public PlatformChanges Changes { get; private set; }
 
+    public bool IsDeaf
+    {
+        get;
+        set
+        {
+            field = value;
+            for (var i = 0; i < _windows.Count; i++)
+            {
+                _windows[i].HoldMouse();
+            }
+        }
+    }
+
     // SDL loads the Vulkan loader on the first Vulkan window, so ask only once a window exists or is about to.
     public IReadOnlyList<string> VulkanInstanceExtensions => _vulkanExtensions ??= ReadVulkanExtensions();
 
@@ -209,6 +222,11 @@ internal sealed unsafe partial class SdlPlatform : IPlatform
     [HotPath]
     private void Translate(in SdlEvent e, DeviceEventBuffer events)
     {
+        if (IsDeaf && IsFromDevice(e.type))
+        {
+            return;
+        }
+
         switch (e.type)
         {
             case SdlEventType.KeyDown or SdlEventType.KeyUp:
@@ -294,6 +312,12 @@ internal sealed unsafe partial class SdlPlatform : IPlatform
                 break;
         }
     }
+
+    // What a deaf platform leaves out. A keymap change is not among them: it names keys and presses none.
+    private static bool IsFromDevice(SdlEventType type) => type is SdlEventType.KeyDown or SdlEventType.KeyUp or SdlEventType.TextInput
+        or SdlEventType.MouseMotion or SdlEventType.MouseButtonDown or SdlEventType.MouseButtonUp or SdlEventType.MouseWheel
+        or SdlEventType.GamepadAdded or SdlEventType.GamepadRemoved or SdlEventType.GamepadButtonDown or SdlEventType.GamepadButtonUp
+        or SdlEventType.GamepadAxisMotion or SdlEventType.WindowFocusLost;
 
     private void TranslateWindow(in SdlWindowEvent e, DeviceEventBuffer events)
     {
