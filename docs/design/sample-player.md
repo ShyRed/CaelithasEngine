@@ -22,6 +22,8 @@ Under Settings, Camera, and in the `KingdomsControls` section of the settings fi
 
 Walking 1.4 m/s, running 3.5, swimming 1; a leap of 0.4 m; 45 degrees is the steepest ground to stand on. They are `CharacterSettings`' own. The pull is 9.81 m/s² at home and the world's own elsewhere.
 
+What the body costs the main thread, running 170 m through the sample's forest at High with the RTX 5090, a build with the JIT: about 5 ms in the first Frame, up to 3 ms in two more of the first 40, and at most 0.9 ms after that, when a forest's Surface Chunk leaves. A Frame that took longer had lost its core to another program: its thread had computed for 0.1 ms.
+
 ## Known limits
 
 - The field of view doesn't change how far trees are drawn as meshes until the forest is placed again.
