@@ -26,6 +26,7 @@ A body like the Moon, radius 1,737 km, without plates, water or air, Seed 7.
 | 4.0 | 0.5 | 7.5° | 4.7° | 6.1% | 2.7% |
 
 - **Small craters live by their own rate of wear.** With one rate for all and ages up to the ground's, nine in ten of 25 to 50 m were hollows some cm deep.
+- **No jumps:** 500,000 pairs of places 3 m apart, each halved 12 times towards the larger difference. The steepest ground is a smooth 50°, where young craters overlap; 0.7% is steeper than 27°.
 - **The oldest are half filled** by what later ones threw out. Without that the mean slope over 36 km was 2.8% from craters alone.
 
 **The stated error** held at every one of 540,000 points, 18,000 on each level from 3 to 17, on bodies of 1,737 and 300 km. Before the least error of 2 mm, 5 of 10,000 lay up to 1.4 mm off on a grid of 7 cm.
