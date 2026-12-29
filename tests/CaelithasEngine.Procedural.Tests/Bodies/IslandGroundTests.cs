@@ -48,7 +48,7 @@ public sealed class IslandGroundTests
 
         var random = new Random(3);
         var chunk = new SurfaceChunk();
-        var (over, crooked, all, straight, walls, climbs) = (0, 0, 0, 0, 0, 0);
+        var (over, crooked, all, straight, walls, climbs, edges, hangs) = (0, 0, 0, 0, 0, 0, 0, 0);
         for (var n = 0; n < 48; n++)
         {
             var node = CubeSphere.NodeAt(Beside(random.NextDouble() * 6.28, 120_000 * size * Math.Sqrt(random.NextDouble())), hasRivers ? 6 + (n % 12) : n % 18);
@@ -93,9 +93,29 @@ public sealed class IslandGroundTests
                     climbs += surface(chunk.Node).Classes[share < 0.5 ? first : second].Liquid == SurfaceLiquid.Sea ? 1 : 0;
                 }
             }
+
+            // Nor do plants hang down over their edges where every second point alone is drawn: one with a cliff beside it is of the cliff's class.
+            chunk.GridStep = 2;
+            surface(chunk.Node).Build(chunk.Node, chunk);
+            chunk.BuildLiquid(surface(chunk.Node));
+            chunk.BuildClasses(surface(chunk.Node));
+            for (var at = 0; at < 31 * 32; at++)
+            {
+                var (i, j) = (2 * (at % 31), 2 * (at / 31));
+                var (high, low) = (chunk.Heights[SurfaceChunk.IndexOf(i, j)], chunk.Heights[SurfaceChunk.IndexOf(i + 2, j)]);
+                if (low > 5 && high - low > 4 * DetailView.Spacing(surface(chunk.Node).Radius, chunk.Node.Level))
+                {
+                    var (first, second, share) = SurfaceChunk.UnpackClasses(chunk.Classes[SurfaceChunk.IndexOf(i, j)]);
+                    edges++;
+                    hangs += surface(chunk.Node).Classes[share < 0.5 ? first : second].Name is "rock" or "river bed" ? 0 : 1;
+                }
+            }
+
+            chunk.GridStep = 1;
         }
 
         Assert.True(climbs == 0, $"The sea's floor climbs {climbs} of {walls} walls.");
+        Assert.True(hangs == 0, $"Plants hang over {hangs} of {edges} edges.");
 
         // And at its rim its floor falls to the deep sea's.
         for (var n = 0; n < 120 && !hasRivers; n++)

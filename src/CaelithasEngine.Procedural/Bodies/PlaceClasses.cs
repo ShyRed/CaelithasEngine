@@ -29,6 +29,9 @@ internal sealed class PlaceClasses
     // Degrees from which on ground that rises out of the sea is a wall. No beach is as steep, nor most of any other coast.
     private const double Wall = 30;
 
+    // And a cliff, from whose edge a look hangs farther down than a bare rim on top is wide, where it ends half the way between two points.
+    private const double CliffCosine = 0.7071;
+
     // Lines of a Node on which the Climate is read, less one, and the quads between two.
     private const int Lines = 8;
     private const int Apart = SurfaceChunk.Quads / Lines;
@@ -256,6 +259,13 @@ internal sealed class PlaceClasses
                 // At the foot of a steep wall in the water the next point drawn stands high over it, and the sea's floor would climb the wall half the way.
                 var wall = high < sea.Level ? WallAbove(heights, i, j, chunk.GridStep, spacing, high, sea.Level) : 0;
                 slopes[k] = Math.Max(slopes[k], wall);
+                if (chunk.GridStep > 1 && slopes[k] > 0)
+                {
+                    // With every second point alone drawn, each stands for a cliff beside it too. Else plants from on top would hang down it.
+                    var steepest = SteepestAround(points, normals, i, j);
+                    slopes[k] = steepest < CliffCosine ? Math.Max(slopes[k], DetMath.Atan2(Math.Sqrt(Math.Max(0, 1 - (steepest * steepest))), Math.Max(steepest, 0)) * (180 / Math.PI)) : slopes[k];
+                }
+
                 spots[k] = new Spot(
                     here,
                     high,
@@ -343,6 +353,23 @@ internal sealed class PlaceClasses
 
         var degrees = steepest > 0 ? DetMath.Atan2(steepest, 1) * (180 / Math.PI) : 0;
         return degrees > Wall ? degrees : 0;
+    }
+
+    // The least cosine of the ground's slope at a point and the eight right beside it.
+    [HotPath]
+    private static double SteepestAround(ReadOnlySpan<double3> points, ReadOnlySpan<uint> normals, int i, int j)
+    {
+        var least = 1.0;
+        for (var y = j - 1; y <= j + 1; y++)
+        {
+            for (var x = i - 1; x <= i + 1; x++)
+            {
+                var at = SurfaceChunk.IndexOf(x, y);
+                least = Math.Min(least, double3.Dot(SurfaceChunk.DecodeNormal(normals[at]), SphereWays.Unit(points[at])));
+            }
+        }
+
+        return least;
     }
 
     // Where a point of a Node lies, for what it asks of the ground nearby.
