@@ -42,6 +42,10 @@ internal sealed class FadingGround(IGroundStep step) : ISurface
 
     public SurfaceClass? SampleClass(double3 direction) => step.After.SampleClass(direction);
 
+    public IReadOnlyList<SurfaceClass> Classes => step.After.Classes;
+
+    public void BuildClasses(SurfaceChunk chunk, Span<ushort> classes) => step.After.BuildClasses(chunk, classes);
+
     public LiquidSample SampleLiquid(double3 direction) => step.After.SampleLiquid(direction);
 
     public HeightRange LiquidBounds(NodeId node) => step.After.LiquidBounds(node);

@@ -1,6 +1,6 @@
 # Physics
 
-Status: designed, nothing built yet · Packages: `CaelithasEngine.Physics` (headless; depends on Universe; Jolt through BRUTAL, single precision)
+Status: scene, ground, fixed things and Characters built (M4, B3), nothing of it in the sample yet; the rest designed · Packages: `CaelithasEngine.Physics` (headless; depends on Universe; Jolt through BRUTAL, single precision)
 
 Physics gives a game one Jolt scene per Zone, a character controller that works on a spherical Orbital Body, a simple flight model, and Vehicles and Mounts that share one Seat model. Generated machines and creatures arrive with their physics data attached. Orbital Bodies are never simulated here: they move on Rails, and physics only reads where they are.
 
@@ -14,6 +14,9 @@ Physics gives a game one Jolt scene per Zone, a character controller that works 
 | Origin shift | `SetPosition` on every body, static Surface Chunks included, then one `OptimizeBroadPhase`, between steps | Jolt has no shift API; 0.15 ms for 700 bodies (M2 spike) |
 | Gravity | Jolt's own gravity is zero; we apply a field per body from the nearest 1-2 Orbital Bodies | Spherical, varies across a body |
 | Character | `CharacterVirtual` with a per-step up vector | Works on a sphere, rides moving ground |
+| Collision ground | A `MeshShape` a Surface Chunk, a body each, at one level for the whole body (`CubeSphere.ContactLevel`), from exact ground only | What Scatter stands on and terrain draws near the eye; no catching at borders ([spike 3](../plans/m4-bodies-in-motion.md#spikes)) |
+| Optional | No Feature makes a scene, and `UseGameDefaults()` has none. Rules such as falling damage stay the game's | A game without bodies pays nothing |
+| Layers | A thing is on layers, a Character asks for some; both go into Jolt's own table | No call into C# for each contact, and none for NativeAOT to drop |
 | Flight | Per-surface lift and drag tables, density from the Atmosphere, `Realism` slider 0..1 | Simple, robust, tunable arcade to sim |
 | Vehicles and Mounts | Rigid body plus pure force functions, one Seat model | One prediction path |
 | Generated content | Generators return a `PhysicsDescription` (a Physics type) with their mesh; Procedural depends on Physics | Mass, hulls, wheels and wings are never guessed afterwards |
@@ -38,7 +41,7 @@ At tick start the Universe supplies each Zone the one or two Orbital Bodies with
 
 ### Character controller
 
-One `CharacterVirtual` per character, advanced in the shared fixed step. Each step sets up-direction to local radial up, applies gravity, uses stick-to-floor and slope limits, and reads the ground body's velocity so characters ride Vehicles, rafts and rotating ship interiors. Orientation is relative to local up, so walking around a body needs no special case. Seats take a character out of the controller (disabled while seated; pose follows the Seat anchor). Characters push dynamic bodies through impulses, with a mass cap.
+One `CharacterVirtual` per character, advanced in the shared fixed step. Each step sets up-direction to local radial up, applies gravity, uses stick-to-floor and slope limits, and reads the ground body's velocity so characters ride Vehicles, rafts and rotating ship interiors. Orientation is relative to local up, so walking around a body needs no special case. What is built is in [characters.md](characters.md). Seats take a character out of the controller (disabled while seated; pose follows the Seat anchor). Characters push dynamic bodies through impulses, with a mass cap.
 
 ### Flight model
 
@@ -105,7 +108,8 @@ int n = scene.RayMaterials(listener, emitter, crossed);                 // audio
 - Different `PhysicsSystem` allocator or defines between BRUTAL and our build break saves: pin one binary and check on start (`Jolt.VerifyJoltVersionID`, and `Jolt.GetConfigurationString` starts with "Single precision"). Without `JPH_CROSS_PLATFORM_DETERMINISTIC`, Windows and Linux may step differently; the Authority corrects.
 - Character on a rotating ship interior drifts: use the ground body's velocity and a fixed reference step.
 - Jolt's own worker threads can fight engine workers: see open questions.
-- BRUTAL's Jolt `Managed*` callback classes (filters, listeners) find overrides by reflection. Under NativeAOT a subclass is a trim warning, and with the warning ignored the callback is silently never called. Each subclass needs `[DynamicDependency(All, typeof(...))]` and a targeted suppression, pinned by a NativeAOT test that the callback fires ([ADR 0009](../adr/0009-aot-and-trimming-first.md#m0-spike-result)).
+- BRUTAL's Jolt `Managed*` callback classes (filters, listeners) find overrides by reflection. Under NativeAOT a subclass is a trim warning, and with the warning ignored the callback is silently never called. Each subclass needs `[DynamicDependency(All, typeof(...))]` and a targeted suppression, pinned by a NativeAOT test that the callback fires ([ADR 0009](../adr/0009-aot-and-trimming-first.md#m0-spike-result)). So far nothing uses one: layers are bits in Jolt's table (`ObjectLayers`), and what a Character met is read from it afterwards.
+- Every handle of the binding carries a reference of its own, created ones too: dispose it once, never `AddRef` it (checked with `GetRefCount`, 2026.10.4). Both spikes leaked every shape that way.
 
 ## Debug Views and tests
 

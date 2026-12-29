@@ -1,6 +1,7 @@
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Maths;
+using CaelithasEngine.Procedural.Noise;
 using CaelithasEngine.Procedural.Terrain;
 
 namespace CaelithasEngine.Procedural.Scatter;
@@ -44,6 +45,9 @@ public sealed class ScatterGenerator : Generator<ScatterRecipe, SurfaceScatter>
     /// <summary>The steepest <see cref="ScatterLayer.MaxSlope"/>, in degrees, of a layer with
     /// <see cref="ScatterLayer.Footprints"/>: past it an instance sinks by more than 1.7 times its base's radius.</summary>
     public const double MaxFootprintSlope = 60;
+
+    /// <summary>The largest <see cref="ScatterBelow.Reach"/>, in metres.</summary>
+    public const double MaxBelowReach = 200;
 
     /// <inheritdoc/>
     public override string Id => "scatter";
@@ -183,6 +187,7 @@ public sealed class ScatterGenerator : Generator<ScatterRecipe, SurfaceScatter>
 
             var corner = SurfaceScatter.Reach + 1 + (int)Math.Ceiling(clearance / (metres / cells[i]));
             var slope = layer.MaxSlope >= 90 ? float.PositiveInfinity : (float)Tan(layer.MaxSlope * (Math.PI / 180));
+            var least = layer.MinSlope >= 90 ? float.PositiveInfinity : (float)Tan(layer.MinSlope * (Math.PI / 180));
             // How far from a cube corner's hidden face edge a halo cell may be decided wrongly: its own corner square,
             // or the clearance from an earlier layer's such cell, whichever reaches further.
             gap[i] = corner * (metres / cells[i]);
@@ -191,8 +196,11 @@ public sealed class ScatterGenerator : Generator<ScatterRecipe, SurfaceScatter>
                 gap[i] = Math.Max(gap[i], gap[e] + layer.Clearance);
             }
 
-            plans[i] = new SurfaceScatter.LayerPlan(layer, recipe.Seed.Derive(layer.Name), cells[i], level, halo[i], corner, slope * slope)
+            plans[i] = new SurfaceScatter.LayerPlan(layer, recipe.Seed.Derive(layer.Name), cells[i], level, halo[i], corner, slope * slope, least * least)
             {
+                ClumpKey = NoiseKey.From(recipe.Seed.Derive("clumps")),
+                BelowCosine = layer.Below is { } below ? DetMath.Cos(below.Steeper * (Math.PI / 180)) : 0,
+                BelowRings = layer.Below is { } cliff ? (int)Math.Ceiling(cliff.Reach / metres) : 0,
                 Gap = (int)Math.Ceiling(gap[i] / (metres / cells[i])) + 1,
             };
             cpuLayers += layer.Gpu ? 0 : 1;
@@ -221,9 +229,29 @@ public sealed class ScatterGenerator : Generator<ScatterRecipe, SurfaceScatter>
             throw new ArgumentOutOfRangeException(nameof(layer), layer.Density, $"Layer '{layer.Name}': expected a density from 0 to 1.");
         }
 
+        if (layer.PerSquareMetre is { } count && !(count >= 0 && count * Math.PI * layer.Spacing * layer.Spacing <= 0.9))
+        {
+            throw new ArgumentOutOfRangeException(nameof(layer), count, $"Layer '{layer.Name}': expected from 0 to {0.9 / (Math.PI * layer.Spacing * layer.Spacing)} instances a square metre, all that thinning by its spacing can keep.");
+        }
+
         if (!(layer.MaxSlope >= 0 && layer.MaxSlope <= 90))
         {
             throw new ArgumentOutOfRangeException(nameof(layer), layer.MaxSlope, $"Layer '{layer.Name}': expected a slope from 0 to 90 degrees.");
+        }
+
+        if (!(layer.MinSlope >= 0 && layer.MinSlope <= layer.MaxSlope) || (layer.Gpu && layer.MinSlope > 0))
+        {
+            throw new ArgumentOutOfRangeException(nameof(layer), layer.MinSlope, $"Layer '{layer.Name}': expected a least slope from 0 to the largest, and 0 on a GPU layer.");
+        }
+
+        if (layer.Clumps is { } clumps && (layer.Gpu || !(clumps.Size >= 1 && double.IsFinite(clumps.Size) && clumps.Between >= 0 && clumps.Between <= 1)))
+        {
+            throw new ArgumentOutOfRangeException(nameof(layer), clumps, $"Layer '{layer.Name}': clumps need a CPU layer, a finite size from 1 m and a share between them from 0 to 1.");
+        }
+
+        if (layer.Below is { } below && (layer.Gpu || !(below.Steeper > 0 && below.Steeper < 90 && below.Reach >= 1 && below.Reach <= MaxBelowReach)))
+        {
+            throw new ArgumentOutOfRangeException(nameof(layer), below, $"Layer '{layer.Name}': lying below steeper ground needs a CPU layer, a slope above 0 and below 90 degrees and a reach from 1 to {MaxBelowReach} m.");
         }
 
         if (!(layer.MinAltitude <= layer.MaxAltitude))
