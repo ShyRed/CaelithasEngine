@@ -53,6 +53,34 @@ public sealed class NoiseTests
         }
     }
 
+    // Ground that asks many noises at once must be the ground they gave one by one, value and slope.
+    [Fact]
+    public void EightNoises_AnyPlace_GivesWhatEachOctaveGivesAlone()
+    {
+        var random = new Random(12);
+        for (var n = 0; n < 200; n++)
+        {
+            var seed = Seed.From((ulong)n);
+            var three = new Fbm(seed.At(1), 3, Math.Pow(10, random.NextDouble() * 5), 0.7, 0, 0.6, 0);
+            var single = Enumerable.Range(0, 5).Select(k => new Fbm(seed.At(2).At((ulong)k), 1, Math.Pow(10, random.NextDouble() * 5), 1 + k)).ToArray();
+            var eight = new EightNoises([(single[0], 0), (three, 0), (three, 1), (three, 2), (single[1], 0), (single[2], 0), (single[3], 0), (single[4], 0)]);
+            for (var m = 0; m < 50; m++)
+            {
+                var place = new double3((random.NextDouble() * 2) - 1, (random.NextDouble() * 2) - 1, (random.NextDouble() * 2) - 1);
+                var values = eight.At(place, out var slopes);
+                Assert.Equal(values, eight.At(place));
+                Assert.Equal(three.Sample(place, out var slope), values[1] + values[2] + values[3]);
+                Assert.Equal(slope, slopes[1] + slopes[2] + slopes[3]);
+                for (var k = 0; k < single.Length; k++)
+                {
+                    var lane = k == 0 ? 0 : k + 3;
+                    Assert.Equal(single[k].Sample(place, out slope), values[lane]);
+                    Assert.Equal(slope, slopes[lane]);
+                }
+            }
+        }
+    }
+
     [Fact]
     public void FbmRange_AnyBall_ContainsEveryValueInsideAndShrinksWithTheBall()
     {

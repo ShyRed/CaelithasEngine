@@ -203,7 +203,7 @@ internal sealed class MapGround : IHeightField
 
         if (_islands is not null)
         {
-            rise += _islands.Rise(direction, strength, strengthGradient, out var kept, out var islandGradient, out var keptGradient);
+            rise += _islands.Rise(direction, map, mapGradient, strength, strengthGradient, out var kept, out var islandGradient, out var keptGradient);
             riseGradient += islandGradient;
             strengthGradient = (strengthGradient * kept) + (keptGradient * strength);
             strength *= kept;

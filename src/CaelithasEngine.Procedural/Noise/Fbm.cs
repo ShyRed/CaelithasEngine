@@ -116,6 +116,9 @@ public sealed class Fbm
     /// <summary>An octave's lattice cells per unit of input, and its amplitude.</summary>
     internal (double Frequency, double Amplitude) OctaveAt(int k) => (_frequencies[k], _amplitudes[k]);
 
+    /// <summary>An octave's field, and where in its lattice the input's origin lies.</summary>
+    internal (NoiseKey Key, double3 Offset) FieldAt(int k) => (_keys[k], _offsets[k]);
+
     /// <summary>No value is larger in magnitude.</summary>
     public double Bound { get; }
 

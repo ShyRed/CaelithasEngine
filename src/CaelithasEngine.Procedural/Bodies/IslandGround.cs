@@ -1,3 +1,4 @@
+using System.Runtime.Intrinsics;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Generation;
@@ -101,6 +102,11 @@ internal sealed class IslandGround
     private readonly Fbm _heights;
     private readonly Fbm _cliffs;
     private readonly Fbm _ribs;
+
+    // All of them again, eight at once: the hills, then clumps and heights; and the swells, then cliffs and ribs.
+    private readonly EightNoises _shapes;
+    private readonly EightNoises _details;
+    private const int Clumps = Sizes, Heights = Sizes + 1, Cliffs = Swells, FirstRib = Swells + 1;
     private readonly double _tall;
     private readonly double _cliff;
     private readonly double _cliffFoot;
@@ -141,6 +147,8 @@ internal sealed class IslandGround
         _heights = new Fbm(own.Derive("heights"), 1, recipe.Radius / (HeightWay * size), 1);
         _cliffs = new Fbm(own.Derive("cliffs"), 1, recipe.Radius / (CliffWay * size), 1);
         _ribs = new Fbm(own.Derive("ribs"), Ribs, recipe.Radius / (RibWay * size), Rib, 0, Gain, 0);
+        _shapes = new EightNoises([(_hills[0], 0), (_hills[1], 0), (_hills[2], 0), (_hills[3], 0), (_hills[4], 0), (_hills[5], 0), (_clumps, 0), (_heights, 0)]);
+        _details = new EightNoises([(_swells, 0), (_swells, 1), (_swells, 2), (_swells, 3), (_cliffs, 0), (_ribs, 0), (_ribs, 1), (_ribs, 2)]);
 
         // Low islands have low cliffs and small hills.
         var low = Math.Min(1, shape.Height);
@@ -224,24 +232,31 @@ internal sealed class IslandGround
         }
 
         var edge = Math.Max(0, 1 - inside);
-        var over = Shape(Hills(place)) - _level + Floor(place) - (Thin * edge * edge);
-        var times = TimesAt(place);
+        var (shapes, details) = (_shapes.At(place), _details.At(place));
+        var over = Shape(Hills(shapes)) - _level + Floor(shapes, details) - (Thin * edge * edge);
+        var times = TimesAt(place, shapes.GetElement(Heights));
         var ground = _tall * times * over;
         kept = 1 - (share * (1 - (HillNoise.Ease(ground / _ownFrom) * (noise > _ownNoise ? _ownNoise / noise : 1))));
         if (ground > 0 && _cliff > 0)
         {
-            var cliff = _cliff * times * HillNoise.Ease(0.4 + (1.6 * _cliffs.Sample(place)));
-            var foot = _cliffFoot + (CliffShare * cliff);
-            // Higher up a cliff stands in full whatever the ribs say, to the last bit.
-            ground += ground * LeastForward >= foot ? cliff : cliff * HillNoise.Ease(ground * Math.Max(LeastForward, 1 + _ribs.Sample(place)) / foot);
+            var cliff = _cliff * times * HillNoise.Ease(0.4 + (1.6 * details.GetElement(Cliffs)));
+            ground += cliff * HillNoise.Ease(ground * Math.Max(LeastForward, 1 + RibsOf(details)) / (_cliffFoot + (CliffShare * cliff)));
         }
 
         return share * (ground - map);
     }
 
     /// <summary>The same, with how both change, per unit of direction.</summary>
+    /// <param name="place">A unit direction.</param>
+    /// <param name="map">The map's smooth height there, which who asks has read already.</param>
+    /// <param name="mapSlope">How that changes.</param>
+    /// <param name="noise">How strong the noise is there, in metres.</param>
+    /// <param name="noiseSlope">How that changes.</param>
+    /// <param name="kept">How much of it counts.</param>
+    /// <param name="slope">How what they add changes.</param>
+    /// <param name="keptSlope">How <paramref name="kept"/> does.</param>
     [HotPath]
-    public double Rise(double3 place, double noise, double3 noiseSlope, out double kept, out double3 slope, out double3 keptSlope)
+    public double Rise(double3 place, double map, double3 mapSlope, double noise, double3 noiseSlope, out double kept, out double3 slope, out double3 keptSlope)
     {
         (kept, slope, keptSlope) = (1, default, default);
         if (!_near[_grid.CellAt(place)])
@@ -249,7 +264,6 @@ internal sealed class IslandGround
             return 0;
         }
 
-        var map = _map.Sample(place, out var mapSlope);
         var inside = _share.Sample(place, out var insideSlope);
         var (i, t) = (Math.Clamp(inside / Whole, 0, 1), Math.Clamp((-map - _shore) / (_free - _shore), 0, 1));
         var (among, ease) = (HillNoise.Ease(inside / Whole), HillNoise.Ease((-map - _shore) / (_free - _shore)));
@@ -260,12 +274,13 @@ internal sealed class IslandGround
             return 0;
         }
 
-        var hills = Hills(place, out var overSlope);
+        var (shapes, details) = (_shapes.At(place, out var shapeSlopes), _details.At(place, out var detailSlopes));
+        var hills = Hills(shapes, shapeSlopes, out var overSlope);
         var edge = Math.Max(0, 1 - inside);
-        var over = Shape(hills) - _level + Floor(place, out var floorSlope) - (Thin * edge * edge);
+        var over = Shape(hills) - _level + Floor(shapes, details, shapeSlopes, detailSlopes, out var floorSlope) - (Thin * edge * edge);
         overSlope = (overSlope * ShapeSlope(hills)) + floorSlope + (insideSlope * (2 * Thin * edge));
 
-        var times = TimesAt(place, out var timesSlope);
+        var times = TimesAt(place, shapes.GetElement(Heights), shapeSlopes[Heights], out var timesSlope);
         var ground = _tall * times * over;
         var groundSlope = ((overSlope * times) + (timesSlope * over)) * _tall;
         var part = Math.Clamp(ground / _ownFrom, 0, 1);
@@ -275,25 +290,17 @@ internal sealed class IslandGround
         keptSlope = (groundSlope * (share * least * 6 * part * (1 - part) / _ownFrom)) + (leastSlope * (share * own)) - (shareSlope * (1 - (own * least)));
         if (ground > 0 && _cliff > 0)
         {
-            var c = Math.Clamp(0.4 + (1.6 * _cliffs.Sample(place, out var cliffSlope)), 0, 1);
+            var c = Math.Clamp(0.4 + (1.6 * details.GetElement(Cliffs)), 0, 1);
             var eased = HillNoise.Ease(c);
             var cliff = _cliff * times * eased;
-            cliffSlope = ((cliffSlope * (times * 1.6 * 6 * c * (1 - c))) + (timesSlope * eased)) * _cliff;
+            var cliffSlope = ((detailSlopes[Cliffs] * (times * 1.6 * 6 * c * (1 - c))) + (timesSlope * eased)) * _cliff;
             var foot = _cliffFoot + (CliffShare * cliff);
-            if (ground * LeastForward >= foot)
-            {
-                groundSlope += cliffSlope;
-                ground += cliff;
-            }
-            else
-            {
-                var forward = 1 + _ribs.Sample(place, out var ribSlope);
-                (forward, ribSlope) = forward > LeastForward ? (forward, ribSlope) : (LeastForward, default);
-                var up = Math.Min(1, ground * forward / foot);
-                var (stands, rises) = (HillNoise.Ease(ground * forward / foot), 6 * up * (1 - up) / foot);
-                groundSlope += (cliffSlope * stands) + (((groundSlope * forward) + (ribSlope * ground) - (cliffSlope * (CliffShare * ground * forward / foot))) * (cliff * rises));
-                ground += cliff * stands;
-            }
+            var forward = 1 + RibsOf(details);
+            (forward, var ribSlope) = forward > LeastForward ? (forward, detailSlopes[FirstRib] + detailSlopes[FirstRib + 1] + detailSlopes[FirstRib + 2]) : (LeastForward, default);
+            var up = Math.Min(1, ground * forward / foot);
+            var (stands, rises) = (HillNoise.Ease(ground * forward / foot), 6 * up * (1 - up) / foot);
+            groundSlope += (cliffSlope * stands) + (((groundSlope * forward) + (ribSlope * ground) - (cliffSlope * (CliffShare * ground * forward / foot))) * (cliff * rises));
+            ground += cliff * stands;
         }
 
         slope = (shareSlope * (ground - map)) + ((groundSlope - mapSlope) * share);
@@ -393,27 +400,19 @@ internal sealed class IslandGround
     }
 
     // How far the floor stands up or down from place to place: clumps, and what makes islands unlike in size.
-    private double Floor(double3 place) =>
-        (_clumping > 0 ? _clumping * _clumps.Sample(place) : 0) + (_spread > 0 ? _spread * _swells.Sample(place) : 0);
+    private double Floor(in Vector512<double> shapes, in Vector512<double> details) =>
+        (_clumping * shapes.GetElement(Clumps)) + (_spread * SwellsOf(details));
 
-    private double Floor(double3 place, out double3 slope)
+    private double Floor(
+        in Vector512<double> shapes, in Vector512<double> details, in EightNoises.Slopes shapeSlopes, in EightNoises.Slopes detailSlopes, out double3 slope)
     {
-        var (clump, swell) = (0.0, 0.0);
-        slope = default;
-        if (_clumping > 0)
-        {
-            clump = _clumping * _clumps.Sample(place, out var rises);
-            slope += rises * _clumping;
-        }
-
-        if (_spread > 0)
-        {
-            swell = _spread * _swells.Sample(place, out var rises);
-            slope += rises * _spread;
-        }
-
-        return clump + swell;
+        slope = (shapeSlopes[Clumps] * _clumping) + ((detailSlopes[0] + detailSlopes[1] + detailSlopes[2] + detailSlopes[3]) * _spread);
+        return Floor(shapes, details);
     }
+
+    private static double SwellsOf(in Vector512<double> details) => details.GetElement(0) + details.GetElement(1) + details.GetElement(2) + details.GetElement(3);
+
+    private static double RibsOf(in Vector512<double> details) => details.GetElement(FirstRib) + details.GetElement(FirstRib + 1) + details.GetElement(FirstRib + 2);
 
     private (double Min, double Max) FloorIn(double3 centre, double reach)
     {
@@ -422,25 +421,25 @@ internal sealed class IslandGround
     }
 
     // The hills' noise: a sum of sizes, some of them ridges.
-    private double Hills(double3 place)
+    private double Hills(in Vector512<double> shapes)
     {
         var sum = 0.0;
         for (var k = 0; k < Sizes; k++)
         {
-            var noise = _hills[k].Sample(place);
+            var noise = shapes.GetElement(k);
             sum += _shares[k] * (k is >= FirstRidge and <= LastRidge ? 2 * (Middle - Math.Sqrt((noise * noise) + Crest)) : noise);
         }
 
         return sum;
     }
 
-    private double Hills(double3 place, out double3 slope)
+    private double Hills(in Vector512<double> shapes, in EightNoises.Slopes slopes, out double3 slope)
     {
         var sum = 0.0;
         slope = default;
         for (var k = 0; k < Sizes; k++)
         {
-            var noise = _hills[k].Sample(place, out var rises);
+            var (noise, rises) = (shapes.GetElement(k), slopes[k]);
             if (k is >= FirstRidge and <= LastRidge)
             {
                 var size = Math.Sqrt((noise * noise) + Crest);
@@ -492,9 +491,9 @@ internal sealed class IslandGround
 
     private static (double Min, double Max) Eased((double Min, double Max) noise) => (HillNoise.Ease(0.5 + (1.4 * noise.Min)), HillNoise.Ease(0.5 + (1.4 * noise.Max)));
 
-    private double TimesAt(double3 place)
+    private double TimesAt(double3 place, double height)
     {
-        var times = _unevenness > 0 ? Times(HillNoise.Ease(0.5 + (1.4 * _heights.Sample(place)))) : 1;
+        var times = _unevenness > 0 ? Times(HillNoise.Ease(0.5 + (1.4 * height))) : 1;
         var own = 1.0;
         foreach (ref readonly var pin in _pins.AsSpan())
         {
@@ -504,16 +503,16 @@ internal sealed class IslandGround
         return times * own;
     }
 
-    private double TimesAt(double3 place, out double3 slope)
+    private double TimesAt(double3 place, double height, double3 heightSlope, out double3 slope)
     {
         var times = 1.0;
         slope = default;
         if (_unevenness > 0)
         {
-            var t = Math.Clamp(0.5 + (1.4 * _heights.Sample(place, out var rises)), 0, 1);
+            var t = Math.Clamp(0.5 + (1.4 * height), 0, 1);
             var eased = HillNoise.Ease(t);
             times = Times(eased);
-            slope = rises * (_unevenness * MoreTall * 2 * eased * 6 * t * (1 - t) * 1.4);
+            slope = heightSlope * (_unevenness * MoreTall * 2 * eased * 6 * t * (1 - t) * 1.4);
         }
 
         // Where two pinned ones overlap the later one's height counts.
@@ -544,7 +543,8 @@ internal sealed class IslandGround
         for (var k = 0; k < all.Length; k++)
         {
             var place = Anywhere(Seed.From(1).At((ulong)k));
-            all[k] = Shape(Hills(place)) + Floor(place);
+            var (shapes, details) = (_shapes.At(place), _details.At(place));
+            all[k] = Shape(Hills(shapes)) + Floor(shapes, details);
         }
 
         Array.Sort(all);
