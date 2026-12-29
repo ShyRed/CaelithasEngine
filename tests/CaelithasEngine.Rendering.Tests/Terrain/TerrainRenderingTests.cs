@@ -148,8 +148,10 @@ public sealed class TerrainRenderingTests : IDisposable
         var terrain = renderer.AddTerrain(
             surface, new UniversePosition(new ReferenceFrames().Root, default), new TerrainOptions { PixelError = 1, PoolSlots = 2048 });
         var walker = new GroundCamera(surface, terrain.Centre, Place, North) { Pitch = 1.3 };
+        var view = renderer.AddView(walker.Camera);
+        A_wall_in_the_sun_has_no_shadow_at_its_foot();
+        view.Camera = walker.Camera;
         renderer.Light = new DirectionalLight(default, walker.Direction, new float3(1), 0.15f);
-        renderer.AddView(walker.Camera);
         Settle(host, terrain);
 
         // Another Terrain Grid moves the casters' vertices, so the Frame it comes in with redraws a cached cascade's ground
@@ -188,6 +190,51 @@ public sealed class TerrainRenderingTests : IDisposable
         var empty = depth.Count(d => d == 0);
         Assert.True(empty < depth.Length / 100, $"{empty} of {depth.Length} texels of the nearest cascade have no ground: {terrain.Stats}.");
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
+
+        // Shadows are cast by every second row and column of the ground. At the foot of a wall that grid cuts across the corner and stands out over what is drawn,
+        // and dark spots lay along it, one at every second point. The sun shines straight at this wall, so nothing casts a shadow on it.
+        void A_wall_in_the_sun_has_no_shadow_at_its_foot()
+        {
+            const double Radius = 100_000;
+            var (hdr, effects, settings) = (renderer.Hdr, renderer.PostEffects, renderer.Settings);
+            renderer.Hdr = HdrMode.Sdr;
+            renderer.PostEffects = PostEffects.None;
+            terrain.Visible = false;
+
+            // Askew to the grid.
+            var up = Place * (1 / Math.Sqrt(double3.Dot(Place, Place)));
+            var north = double3.Cross(double3.Cross(up, North), up);
+            north *= 1 / Math.Sqrt(double3.Dot(north, north));
+            var back = (north * Math.Cos(0.4)) + (double3.Cross(north, up) * Math.Sin(0.4));
+            var wall = new WallSurface(Radius, back, slope: 3, top: 60);
+            var eye = up - (back * (45 / Radius));
+            var camera = new GroundCamera(wall, terrain.Centre, eye * (1 / Math.Sqrt(double3.Dot(eye, eye))), back) { EyeHeight = 12, Pitch = -0.15 };
+            renderer.Light = new DirectionalLight(default, (up * 0.6) - (back * 0.8), new float3(1.3f), 0.15f);
+            view.Camera = camera.Camera;
+            var ground = renderer.AddTerrain(wall, terrain.Centre, new TerrainOptions { MaxLevel = 10, ContactLevel = 0, PoolSlots = 2048 });
+            foreach (var grid in (TerrainGrid[])[TerrainGrid.Full, TerrainGrid.Half])
+            {
+                renderer.Settings = renderer.Settings with { TerrainGrid = grid };
+                Settle(host, ground);
+                var picture = Picture(host, folder.Combine("out", $"wall-{grid}.png"));
+                Assert.True(ground.Stats.Drawn > 6 && renderer.DrawCounts.ShadowTriangles > 0, $"There is no wall, or it casts no shadow: {ground.Stats}.");
+
+                // The wall runs from left to right, so each row of the picture is about as bright all along.
+                var (dark, worst) = (0, 1.0);
+                for (var y = 0; y < picture.Height; y++)
+                {
+                    var row = Enumerable.Range(0, picture.Width).Select(x => picture.Sample(x, y, 1)).Order().ToArray();
+                    worst = Math.Min(worst, row[0] / row[^(row.Length / 4)]);
+                    dark += row.Count(one => one < 0.6 * row[^(row.Length / 4)]);
+                }
+
+                Assert.True(dark == 0, $"{grid} grid: {dark} pixels at the wall are dark, down to {worst:P0} of their row.");
+            }
+
+            renderer.RemoveTerrain(ground);
+            terrain.Visible = true;
+            (renderer.Hdr, renderer.PostEffects, renderer.Settings) = (hdr, effects, settings);
+        }
 
         bool RedrawnAllOver()
         {
@@ -503,10 +550,46 @@ public sealed class TerrainRenderingTests : IDisposable
         terrain.Material = terrain.Material with { Classes = terrain.Material.Classes!.With("east", new ClassGround(soil, new float3(0.05f, 0.4f, 0.05f)) { Grows = true }) };
         var meadow = PngImage.Read(Shoot("classes-meadow"));
         Assert.True(Half(meadow, 0).X > 2 * Half(meadow, 0).Z && Half(meadow, 1).Y > 2 * Half(meadow, 1).X, $"The west is {Half(meadow, 0)}, the meadow {Half(meadow, 1)}.");
+
+        // With the ground patterns a weathered rock gets lighter and darker around what it was, bushes cover as much of a rock as asked, and the ground of a class
+        // that asks for neither stays the same.
+        var patterns = new GroundPatternGenerator().Generate(new GroundPatternRecipe(Seed.From(16), Size: 256), context);
+        var texture = renderer.CreateTexture(patterns.Texture);
+        var grey = new ClassGround(soil, new float3(0.2f, 0.2f, 0.2f)) { IsTinted = true, Relief = 0 };
+        var bare = new GroundByClass(grey).WithPatterns(texture, patterns.Metres);
+        walker.EyeHeight = 140;
+        terrain.Material = usual with { Classes = bare };
+        Settle(host, terrain);
+        var before = PngImage.Read(Shoot("patterns-none"));
+        terrain.Material = usual with
+        {
+            Classes = bare.With("west", grey with { Weathering = new RockWeathering() }).With("east", grey with { Plants = new RockPlants(new float3(0.02f, 0.3f, 0.02f)) { Foot = 0, Share = 0.5f } }),
+        };
+        Eventually.Until(
+            () =>
+            {
+                host.Client.RunFrame();
+                return texture.ResidentLevel == 0;
+            },
+            "the ground patterns");
+        var lively = PngImage.Read(Shoot("patterns"));
+        Assert.InRange(Half(lively, 0).Y / Half(before, 0).Y, 0.8, 1.2);
+        Assert.True(Spread(lively) > 3 * Spread(before), $"Weathered rock varies by {Spread(lively):P0}, plain rock by {Spread(before):P0}.");
+        Assert.InRange(Green(lively), 0.35, 0.65);
+        Assert.Equal(0, Green(before));
+        Assert.Equal(before.Sample(before.Width / 4, before.Height / 2, 1), PngImage.Read(ShootWith(bare, "patterns-gone")).Sample(before.Width / 4, before.Height / 2, 1), 0.02);
         terrain.Material = usual;
+        walker.EyeHeight = 20_000;
+        Settle(host, terrain);
         var plain = PngImage.Read(Shoot("classes-none"));
         Assert.InRange(Half(plain, 0).X / Half(plain, 1).X, 0.9, 1.1);
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
+
+        string ShootWith(GroundByClass classes, string name)
+        {
+            terrain.Material = usual with { Classes = classes };
+            return Shoot(name);
+        }
 
         string Shoot(string name)
         {
@@ -522,6 +605,37 @@ public sealed class TerrainRenderingTests : IDisposable
                 "a screenshot");
             Assert.True(shot.IsWritten, shot.Failure);
             return file;
+        }
+
+        // By how much of its mean the west's brightness is off it, usually.
+        static double Spread(PngImage image)
+        {
+            var (count, sum, squares) = (0, 0.0, 0.0);
+            for (var y = 0; y < image.Height; y++)
+            {
+                for (var x = image.Width / 10; x < 4 * image.Width / 10; x++)
+                {
+                    var one = (double)image.Sample(x, y, 1);
+                    (count, sum, squares) = (count + 1, sum + one, squares + (one * one));
+                }
+            }
+
+            return Math.Sqrt(Math.Max(0, (squares / count) - (sum / count * (sum / count)))) / (sum / count);
+        }
+
+        // How much of the east is green.
+        static double Green(PngImage image)
+        {
+            var (count, green) = (0, 0);
+            for (var y = 0; y < image.Height; y++)
+            {
+                for (var x = 6 * image.Width / 10; x < 9 * image.Width / 10; x++)
+                {
+                    (count, green) = (count + 1, green + (image.Sample(x, y, 1) > 1.4 * image.Sample(x, y, 0) ? 1 : 0));
+                }
+            }
+
+            return green / (double)count;
         }
 
         // The mean colour of a half, but for a tenth of the width at the border and at the picture's edge.

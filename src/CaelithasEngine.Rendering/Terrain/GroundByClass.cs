@@ -29,6 +29,55 @@ public sealed record ClassGround(TerrainLayer Layer, float3 Colour)
     /// <summary>Whether grass may stand there: from far <see cref="Colour"/> is the colour of its sward, and near by the ground between the blades
     /// takes it. False by default.</summary>
     public bool Grows { get; init; }
+
+    /// <summary>Whether woods stand on it: past some 100 m their crowns show, in <see cref="Colour"/> with their own shade, and end one by one at its edge. Near
+    /// by the ground beneath them takes the colour. It needs <see cref="GroundByClass.WithPatterns"/>. False by default.</summary>
+    public bool IsWooded { get; init; }
+
+    /// <summary>How its rock is weathered, near by and from far; null, the default, for rock that isn't.</summary>
+    public RockWeathering? Weathering { get; init; }
+
+    /// <summary>What grows on its rock; null, the default, for bare rock.</summary>
+    public RockPlants? Plants { get; init; }
+}
+
+/// <summary>Dark streaks where water runs down a rock, paler patches where it broke off not long ago, and cracks.</summary>
+/// <remarks>It changes how bright a <see cref="ClassGround"/> is, not its hue, and needs <see cref="GroundByClass.WithPatterns"/>.</remarks>
+/// <example>
+/// <code>
+/// var limestone = new ClassGround(rock, new float3(0.16f, 0.15f, 0.14f)) { IsTinted = true, Weathering = new RockWeathering() };
+/// var mountain = limestone with { Weathering = new RockWeathering { Strength = 0.2f, Width = 60, Longer = 7, Cracks = 0 } };
+/// </code>
+/// </example>
+public sealed record RockWeathering
+{
+    /// <summary>How strong the streaks are, from 0 to 2: 1, the default, makes the darkest a third and the palest three times as bright as rock without any.</summary>
+    public float Strength { get; init; } = 1;
+
+    /// <summary>The width of the widest, in metres, from 5 to 1,000: 20 by default. Narrower ones lie between them.</summary>
+    public float Width { get; init; } = 20;
+
+    /// <summary>How many times longer they are down the rock than wide, from 1 to 30: 6 by default.</summary>
+    public float Longer { get; init; } = 6;
+
+    /// <summary>How dark its cracks are, from 0 for none to 1: 0.4 by default.</summary>
+    public float Cracks { get; init; } = 0.4f;
+}
+
+/// <summary>Bushes on rock too steep for a wood: most where a wall starts, above the body's height 0, and in its cracks.</summary>
+/// <remarks>Where they stand goes by the place on the body alone, so it is the same at every Graphics Quality. From nearer than some 100 m, where they would look
+/// painted, there is moss in their place. It needs <see cref="GroundByClass.WithPatterns"/>.</remarks>
+/// <param name="Colour">Their colour with their own shade, linear, each part from 0 to 1.</param>
+public sealed record RockPlants(float3 Colour)
+{
+    /// <summary>How much of the rock they cover at height 0, from 0 to 1: half of it by default.</summary>
+    public float Foot { get; init; } = 0.5f;
+
+    /// <summary>In how many metres of height that falls to a third, from 1 to 10,000: 24 by default.</summary>
+    public float Reach { get; init; } = 24;
+
+    /// <summary>How much they cover everywhere, from 0 to 1: 0.03 by default.</summary>
+    public float Share { get; init; } = 0.03f;
 }
 
 /// <summary>What a terrain draws on each <see cref="SurfaceClass"/> of its Surface, by name.</summary>
@@ -52,20 +101,24 @@ public sealed record ClassGround(TerrainLayer Layer, float3 Colour)
 public sealed class GroundByClass
 {
     private readonly ImmutableDictionary<string, ClassGround> _byName;
+    private readonly MaterialTexture _patterns;
+    private readonly double _patternMetres;
 
     /// <summary>One ground for every class.</summary>
     /// <param name="other">What is drawn on each class that <see cref="With"/> names none for, and where the Surface has no class.</param>
     /// <exception cref="ArgumentNullException"><paramref name="other"/> is null.</exception>
     public GroundByClass(ClassGround other)
-        : this(other, ImmutableDictionary<string, ClassGround>.Empty)
+        : this(other, ImmutableDictionary<string, ClassGround>.Empty, default, 1)
     {
     }
 
-    private GroundByClass(ClassGround other, ImmutableDictionary<string, ClassGround> byName)
+    private GroundByClass(ClassGround other, ImmutableDictionary<string, ClassGround> byName, MaterialTexture patterns, double patternMetres)
     {
         ArgumentNullException.ThrowIfNull(other);
-        (Other, _byName) = (other, byName);
+        (Other, _byName, _patterns, _patternMetres) = (other, byName, patterns, patternMetres);
     }
+
+    internal (MaterialTexture Texture, double Metres) Patterns => (_patterns, _patternMetres);
 
     /// <summary>What is drawn on a class without a ground of its own.</summary>
     public ClassGround Other { get; }
@@ -83,7 +136,24 @@ public sealed class GroundByClass
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(ground);
-        return new GroundByClass(Other, _byName.SetItem(name, ground));
+        return new GroundByClass(Other, _byName.SetItem(name, ground), _patterns, _patternMetres);
+    }
+
+    /// <summary>The same with the texture that tells where woods end, how rock is weathered and where bushes stand (<see cref="ClassGround"/>). Without one every
+    /// class is its plain self.</summary>
+    /// <param name="texture">From <see cref="Renderer.CreateTexture"/>, of <see cref="Procedural.Textures.GroundPatterns.Texture"/>.</param>
+    /// <param name="metres">How much ground it covers: <see cref="Procedural.Textures.GroundPatterns.Metres"/>.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="texture"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="metres"/> is not above 0 and finite.</exception>
+    public GroundByClass WithPatterns(Texture texture, double metres)
+    {
+        ArgumentNullException.ThrowIfNull(texture);
+        if (!(metres > 0 && double.IsFinite(metres)))
+        {
+            throw new ArgumentOutOfRangeException(nameof(metres), metres, "A tile of ground patterns covers a finite number of metres above 0.");
+        }
+
+        return new GroundByClass(Other, _byName, texture, metres);
     }
 
     internal void Validate()
@@ -106,6 +176,16 @@ public sealed class GroundByClass
             {
                 throw new ArgumentOutOfRangeException(nameof(Classes), ground.Relief, $"The relief of class '{name}' goes from 0 to 1.");
             }
+
+            if (ground.Weathering is { } weather && !(weather is { Strength: >= 0 and <= 2, Width: >= 5 and <= 1_000, Longer: >= 1 and <= 30, Cracks: >= 0 and <= 1 }))
+            {
+                throw new ArgumentOutOfRangeException(nameof(Classes), weather, $"The weathering of class '{name}' has a strength from 0 to 2, a width from 5 to 1,000 metres, is 1 to 30 times longer and has cracks from 0 to 1.");
+            }
+
+            if (ground.Plants is { } plants && !(plants is { Colour: { X: >= 0 and <= 1, Y: >= 0 and <= 1, Z: >= 0 and <= 1 }, Foot: >= 0 and <= 1, Share: >= 0 and <= 1, Reach: >= 1 and <= 10_000 }))
+            {
+                throw new ArgumentOutOfRangeException(nameof(Classes), plants, $"The plants of class '{name}' have a linear colour, cover from 0 to 1 at height 0 and everywhere, and reach 1 to 10,000 metres up.");
+            }
         }
     }
 
@@ -122,6 +202,15 @@ internal sealed class ClassGrounds
 
     // Four bits from here: a tinted ground's relief, in fifteenths.
     private const int ReliefShift = 27;
+
+    // Woods, weather or plants: the class has a row of its own in the look (ClassLooks).
+    private const uint LivelyBit = 1u << 31;
+
+    // The pattern's origin wraps after so many tiles, so its other sizes are whole numbers of so many parts of it (terrain.slang's PatternPeriod).
+    internal const int PatternPeriod = 64;
+
+    // A width of streaks at which the pattern has its own size: as wide as the widest in it.
+    private const float PatternWidth = 20;
 
     // The deepest level at which a Node often holds more than four classes: 5 in 100 of an Earth-like planet's Nodes with land do at level 6, 1 or 2 at
     // level 7.
@@ -148,6 +237,7 @@ internal sealed class ClassGrounds
     {
         (Grounds, Table) = (grounds, table);
         var materials = new List<Material>();
+        var hasPatterns = grounds.Patterns.Texture.Exists;
         for (var number = 0; number <= SurfaceChunk.NoClass; number++)
         {
             var row = number < table.Length ? table[number] : null;
@@ -162,19 +252,32 @@ internal sealed class ClassGrounds
 
             _materialOf[number] = (byte)at;
             _bits[number] = ((uint)number << 16) | (ground.Grows ? GrowsBit : 0) | (ground.IsTinted ? TintedBit : 0) | ((uint)MathF.Round(ground.Relief * 15) << ReliefShift);
+            Liven(number, ground, hasPatterns);
             _colours[number] = Pack(ground.Colour);
             var far = FromFar;
-            far[number / 4] = With(far[number / 4], number % 4, Pack(ground.Grows ? ground.Colour * Meadow : ground.Colour));
+            far[number / 4] = With(far[number / 4], number % 4, Pack(FromAbove(ground, hasPatterns)));
             FromFar = far;
             Sea = row?.Liquid == SurfaceLiquid.Sea && Sea == SurfaceChunk.NoClass ? number : Sea;
         }
 
+        Patterns = hasPatterns ? new Material { BaseColorTexture = grounds.Patterns.Texture } : null;
         _materials = [.. materials];
         Rows = new uint[_materials.Length];
         SeaColour = (Sea < table.Length ? grounds[table[Sea]!.Name] : grounds.Other).Colour;
     }
 
     public GroundByClass Grounds { get; }
+
+    /// <summary>What makes them lively (<see cref="GroundByClass.WithPatterns"/>); null without it.</summary>
+    public Material? Patterns { get; }
+
+    /// <summary>This Frame's row of it in the material table, and whether it is on the GPU.</summary>
+    public uint PatternRow { get; set; }
+
+    public bool HasPatterns { get; set; }
+
+    /// <summary>How each class with <see cref="LivelyBit"/> is wooded, weathered and overgrown, by its number.</summary>
+    public ClassLooks Looks { get; private set; }
 
     public SurfaceClass?[] Table { get; }
 
@@ -219,6 +322,44 @@ internal sealed class ClassGrounds
         return (new uint4(layers[0], layers[1], layers[2], layers[3]), new float4(Bits(colours[0]), Bits(colours[1]), Bits(colours[2]), Bits(colours[3])));
 
         static float Bits(uint packed) => BitConverter.UInt32BitsToSingle(packed);
+    }
+
+    // From so far that only a colour shows, a rock's plants are mixed into its own.
+    private static float3 FromAbove(ClassGround ground, bool hasPatterns)
+    {
+        var plants = hasPatterns ? ground.Plants : null;
+        var colour = ground.Grows && !ground.IsWooded ? ground.Colour * Meadow : ground.Colour;
+        return plants is null ? colour : colour + ((plants.Colour - colour) * plants.Share);
+    }
+
+    // x: the weather's strength over 2, its size against the pattern's own in parts of PatternPeriod, how much longer in eighths, and its cracks, 8 bits each;
+    // y: the plants' share at height 0 and everywhere, 8 bits each, and their reach in metres, 16 bits; z: their colour; w: 1 where woods stand.
+    private void Liven(int number, ClassGround ground, bool hasPatterns)
+    {
+        if (!hasPatterns || !(ground.IsWooded || ground.Weathering is not null || ground.Plants is not null))
+        {
+            return;
+        }
+
+        _bits[number] |= LivelyBit;
+        var looks = Looks;
+        var row = default(uint4);
+        if (ground.Weathering is { } weather)
+        {
+            row.X = Bits(weather.Strength / 2) | (Math.Clamp((uint)MathF.Round(PatternPeriod * PatternWidth / weather.Width), 1, 255) << 8)
+                | ((uint)MathF.Round(weather.Longer * 8) << 16) | (Bits(weather.Cracks) << 24);
+        }
+
+        if (ground.Plants is { } plants)
+        {
+            (row.Y, row.Z) = (Bits(plants.Foot) | (Bits(plants.Share) << 8) | ((uint)MathF.Round(plants.Reach) << 16), Pack(plants.Colour));
+        }
+
+        row.W = ground.IsWooded ? 1u : 0;
+        looks[number] = row;
+        Looks = looks;
+
+        static uint Bits(float share) => (uint)MathF.Round(share * 255);
     }
 
     private static uint4 With(uint4 four, int at, uint value) => at switch

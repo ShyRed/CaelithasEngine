@@ -130,7 +130,8 @@ public sealed class MaterialTextureGenerator : Generator<MaterialRecipe, Materia
         return new MaterialTextures(size, albedo, normals, heights, surface);
     }
 
-    private static CompressedTexture Encode(TextureKind kind, Ktx2Format format, MipLevel level0, float? coverage, in GenContext context)
+    // A map with its mips, block-compressed on the calling thread.
+    internal static CompressedTexture Encode(TextureKind kind, Ktx2Format format, MipLevel level0, float? coverage, in GenContext context)
     {
         var chain = TextureMips.Chain(kind, level0, coverage);
         var levels = new byte[chain.Count][];
@@ -153,15 +154,7 @@ internal sealed class MaterialTexturesCodec : IOutputCodec<MaterialTextures>
         WriteInt(writer, output.Size);
         foreach (var texture in (ReadOnlySpan<CompressedTexture>)[output.Albedo, output.Normal, output.Height, output.OcclusionRoughnessMetallic])
         {
-            WriteInt(writer, (int)texture.Format);
-            WriteInt(writer, texture.Width);
-            WriteInt(writer, texture.Height);
-            WriteInt(writer, texture.Levels.Length);
-            foreach (var level in texture.Levels)
-            {
-                WriteInt(writer, level.Length);
-                writer.Write(level);
-            }
+            WriteTexture(writer, texture);
         }
     }
 
@@ -171,30 +164,48 @@ internal sealed class MaterialTexturesCodec : IOutputCodec<MaterialTextures>
         var textures = new CompressedTexture[4];
         for (var i = 0; i < textures.Length; i++)
         {
-            var format = (Ktx2Format)ReadInt(ref bytes);
-            var width = ReadInt(ref bytes);
-            var height = ReadInt(ref bytes);
-            var levels = new byte[ReadInt(ref bytes)][];
-            for (var l = 0; l < levels.Length; l++)
-            {
-                var length = ReadInt(ref bytes);
-                levels[l] = bytes[..length].ToArray();
-                bytes = bytes[length..];
-            }
-
-            textures[i] = new CompressedTexture(format, width, height, levels);
+            textures[i] = ReadTexture(ref bytes);
         }
 
         return new MaterialTextures(size, textures[0], textures[1], textures[2], textures[3]);
     }
 
-    private static void WriteInt(IBufferWriter<byte> writer, int value)
+    internal static void WriteTexture(IBufferWriter<byte> writer, CompressedTexture texture)
+    {
+        WriteInt(writer, (int)texture.Format);
+        WriteInt(writer, texture.Width);
+        WriteInt(writer, texture.Height);
+        WriteInt(writer, texture.Levels.Length);
+        foreach (var level in texture.Levels)
+        {
+            WriteInt(writer, level.Length);
+            writer.Write(level);
+        }
+    }
+
+    internal static CompressedTexture ReadTexture(ref ReadOnlySpan<byte> bytes)
+    {
+        var format = (Ktx2Format)ReadInt(ref bytes);
+        var width = ReadInt(ref bytes);
+        var height = ReadInt(ref bytes);
+        var levels = new byte[ReadInt(ref bytes)][];
+        for (var l = 0; l < levels.Length; l++)
+        {
+            var length = ReadInt(ref bytes);
+            levels[l] = bytes[..length].ToArray();
+            bytes = bytes[length..];
+        }
+
+        return new CompressedTexture(format, width, height, levels);
+    }
+
+    internal static void WriteInt(IBufferWriter<byte> writer, int value)
     {
         BinaryPrimitives.WriteInt32LittleEndian(writer.GetSpan(4), value);
         writer.Advance(4);
     }
 
-    private static int ReadInt(ref ReadOnlySpan<byte> bytes)
+    internal static int ReadInt(ref ReadOnlySpan<byte> bytes)
     {
         var value = BinaryPrimitives.ReadInt32LittleEndian(bytes);
         bytes = bytes[4..];
