@@ -118,6 +118,7 @@ jobs:
           sea="$ns.Terrain.TerrainRenderingTests.A_sea_meets_*"
           changes="$ns.Terrain.TerrainRenderingTests.Ground_that_changes_*"
           textures="$ns.Terrain.TerrainRenderingTests.Textures_stay_*"
+          wireframe="$ns.Terrain.TerrainRenderingTests.The_wireframe_*"
           case "$SHARD" in
             views)     args=(--project tests/$ns --filter-namespace $ns.Views --filter-not-class $ns.Views.ImpostorTests
                              --filter-not-class $ns.Views.GpuScatterTests --filter-not-class $ns.Views.MotionTests
@@ -125,10 +126,12 @@ jobs:
             motion)    args=(--project tests/$ns --filter-class $ns.Views.MotionTests --filter-class $ns.Views.TemporalAaTests) ;;
             impostors) args=(--project tests/$ns --filter-class $ns.Views.ImpostorTests) ;;
             terrain)   args=(--project tests/$ns --filter-namespace $ns.Terrain --filter-namespace $ns.Bodies --filter-not-method "$far" --filter-not-method "$layers" --filter-not-method "$rivers" --filter-not-method "$classes"
-                             --filter-not-method "$sea" --filter-not-method "$changes" --filter-not-method "$textures") ;;
+                             --filter-not-method "$sea" --filter-not-method "$changes" --filter-not-method "$textures" --filter-not-method "$wireframe") ;;
             ground)    args=(--project tests/$ns --filter-method "$far" --filter-method "$layers" --filter-method "$rivers") ;;
             change)    args=(--project tests/$ns --filter-method "$sea" --filter-method "$changes" --filter-method "$textures") ;;
-            exposures) args=(--project tests/$ns --filter-namespace $ns.Exposures --filter-namespace $ns.Noise --filter-namespace $ns.Materials) ;;
+            exposures) args=(--project tests/$ns --filter-namespace $ns.Exposures --filter-namespace $ns.Noise --filter-namespace $ns.Materials)
+                       # Of a namespace and a method, as in rest.
+                       more=(--project tests/$ns --filter-method "$wireframe") ;;
             skies)     args=(--project tests/$ns --filter-namespace $ns.Atmospheres)
                        # Of a namespace and a method, as in rest.
                        more=(--project tests/$ns --filter-method "$classes") ;;
