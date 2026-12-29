@@ -270,7 +270,7 @@ internal sealed class CraterGround
             }
 
             var (from, to) = (Math.Max(0, far - reach) * crater.PerWay, (far + reach) * crater.PerWay);
-            var (least, most) = crater.IsBroken && from < Crater.BrokenTo ? RangeOf(crater, centre, reach, from, to, coarse) : crater.Range(from, to);
+            var (least, most) = crater.IsBroken && from < Crater.BrokenTo ? RangeOf(crater, centre, reach, from, to, coarse) : crater.Range(from, to, coarse);
             if (count == MostAtPlace)
             {
                 (low, high) = (low + Math.Min(0, least), high + Math.Max(0, most));

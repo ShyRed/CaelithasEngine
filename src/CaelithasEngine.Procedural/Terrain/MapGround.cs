@@ -155,7 +155,7 @@ internal sealed class MapGround : IHeightField
         var (fineMin, fineMax) = _smoothFine.Range(centre, reach);
         if (HasOwn)
         {
-            var own = OwnRange(node, centre, reach);
+            var own = OwnRange(node, centre, reach, out _);
             (least, most) = (least + own.Min, most + own.Max);
         }
 
@@ -240,10 +240,12 @@ internal sealed class MapGround : IHeightField
     // Whether anything stands in the ground beyond the map and the noise.
     private bool HasOwn => _steep is not null || _islands is not null || _craters is not null;
 
-    // What steep volcanoes, islands and craters add in a Node.
-    private HeightRange OwnRange(NodeId node, double3 centre, double reach)
+    // What steep volcanoes, islands and craters add in a Node, and how much they leave of the noise, 0 to 1.
+    private HeightRange OwnRange(NodeId node, double3 centre, double reach, out (double Low, double High) kept)
     {
-        var (steep, islands) = (_steep?.Range(node, centre, reach) ?? default, _islands?.Range(node, centre, reach) ?? default);
+        kept = (1, 1);
+        var (steep, islands) = (_steep?.Range(node, centre, reach, out kept) ?? default, _islands?.Range(node, centre, reach) ?? default);
+        kept = _islands?.Reaches(node) ?? false ? (0, kept.High) : kept;
         var craters = _craters?.Range(node, centre, reach) ?? default;
         return new HeightRange(steep.Min + islands.Min + craters.Min, steep.Max + islands.Max + craters.Max);
     }
@@ -272,10 +274,11 @@ internal sealed class MapGround : IHeightField
         var (low, high) = (broadMin + fineMin, broadMax + fineMax);
         if (HasOwn)
         {
-            // On a volcano or an island the noise is weaker than any cell says.
-            var own = OwnRange(node, centre, reach);
+            // On a volcano or an island the noise is weaker than any cell says, but only as much as there: were it none, a small Node on a hill would
+            // go down to the hill's foot.
+            var own = OwnRange(node, centre, reach, out var kept);
             (least, most) = (least + own.Min, most + own.Max);
-            weakest = 0;
+            (weakest, strongest) = (weakest * kept.Low, strongest * kept.High);
         }
 
         return RockyGround.Padded(mapMin + (low * (low < 0 ? strongest : weakest)) + least, mapMax + (high * (high > 0 ? strongest : weakest)) + most);

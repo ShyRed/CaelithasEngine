@@ -45,6 +45,7 @@ public sealed class SteepGroundTests
             ground.Build(node, chunk);
             var (bounds, error) = (ground.Bounds(node), ground.NodeError(node, node.Level));
             Assert.All(chunk.Heights.ToArray(), height => Assert.InRange(height, bounds.Min, bounds.Max));
+            NodeBoundsLimit.Holds(node, radius, bounds);
             for (var m = 0; m < 100; m++)
             {
                 var (i, j) = (random.Next(SurfaceChunk.Quads), random.Next(SurfaceChunk.Quads));
