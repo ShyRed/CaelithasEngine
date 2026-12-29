@@ -119,7 +119,7 @@ One slice is one session and one pull request, run by the loop of [nature-founda
 | W5d | The River Network (**done**, [results](worlds-results-rivers.md)) | Procedural | 4 | W5c | B | Ref |
 | W3b | Stamps: volcanoes, island chains, old ranges | Procedural, UI, sample | 4 | W2f, W5d | B | Ref, OK |
 | W5e | `RiverField`: rivers carve the ground (large rivers built, [results](worlds-results-river-ground.md)) | Procedural | 4 | W2h, W5d | B, C | – |
-| W5f | Places: the exit river, and a landing place on any body | Procedural, sample | 3 | W2f, W5d | C | OK |
+| W5f | Places: the exit river, and a landing place on any body (landing **done**, [design](../design/lookouts.md)) | Procedural, sample | 3 | W2f, W5d | C | OK |
 | W5g | Lakes and endorheic basins in the liquid layer | Procedural | 3 | W5e, W5f | B | – |
 | W5h | Rocky ground: detail from 2 km down to a grain, rock walls, stones | Procedural, Rendering, sample | 5 | W5e | B, C | Ref, OK |
 | W6a | Rivers and lakes, drawn | Rendering, sample | 4 | W1b, W5g | M | Ref, OK |

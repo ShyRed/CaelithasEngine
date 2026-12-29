@@ -1,6 +1,6 @@
 # Animation
 
-Status: gaits, two-bone IK and foot placement for rigid creatures built (`GaitDriver`, M4 slice B2, [creatures.md](creatures.md)); the rest designed · Packages: `CaelithasEngine.Animation` (headless), GPU skinning in `CaelithasEngine.Rendering`
+Status: gaits, two-bone IK and foot placement for rigid creatures built (`GaitDriver`, M4 slice B2, [creatures.md](creatures.md)); meshes that bend built ([posed-meshes.md](posed-meshes.md), B4); the rest designed · Packages: `CaelithasEngine.Animation` (headless), GPU skinning in `CaelithasEngine.Rendering`
 
 Animation moves skeletons: characters, **Mounts**, generated creatures, NPCs, and the wheels, rotors and control surfaces of **Vehicles**. It plays clips, blends them, bends limbs with IK, and walks generated creatures with a gait that fits their body. Poses are cheap enough to run for crowds, and the **Authority** can compute them without a GPU, so lag-compensated hits use real hitbox poses.
 
@@ -89,7 +89,7 @@ The level is chosen from the largest screen size across all **Views** (splitscre
 
 ### Rendering side
 
-GPU compute skinning (4 weights) writes one skinned-vertex buffer per frame, shared by shadow, depth and colour passes. Bone matrices come from the Extract through a ring buffer; only changed entities upload.
+A compute pass bends each posed mesh once a Frame (4 weights) into ordinary vertices, which shadows, depth and colour share: [posed-meshes.md](posed-meshes.md). `MeshInstance.SetPose` takes a `Pose`'s bones; only a pose that changed is bent again.
 
 ## API sketch
 

@@ -356,6 +356,54 @@ public sealed class TerrainStreamingTests
         TestContext.Current.TestOutputHelper?.WriteLine($"{frame} Frames, {streamer.Stats}, deepest {deepest}");
     }
 
+    // What lies behind a View that has turned is let go of: as much is in use as for one that just came, facing that way. Held for good it would fill
+    // the pool without counting towards the budget, and what is in view could find no slot and be asked for without end. On ground rough enough
+    // that Nodes far beyond their own size are split.
+    [Fact]
+    public void A_View_that_turned_round_keeps_no_more_in_use_than_one_that_just_came()
+    {
+        var surface = new QuickSurface(Surface()) { Error = 20 };
+        var (ahead, behind) = (Facing(0), Facing(Math.PI));
+        var (turned, fresh) = (InUseAfter(ahead, behind), InUseAfter(behind));
+        TestContext.Current.TestOutputHelper?.WriteLine($"In use after a turn {turned}, after coming {fresh}");
+        Assert.Equal(fresh, turned);
+
+        // At 1440 px high, as Eye's 180 ask for little.
+        static TerrainEye Facing(double turned)
+        {
+            var eye = Eye(new double3(0.3, 0.8, 0.5), altitude: 100, pitch: -0.3, turned);
+            return new TerrainEye(eye.Position, eye.Right, eye.Up, eye.Back, eye.TanHalfWidth, eye.TanHalfHeight, viewportHeight: 1440);
+        }
+
+        (int Nodes, double PixelError) InUseAfter(params ReadOnlySpan<TerrainEye> eyes)
+        {
+            var uploads = new RecordingUploads();
+            using var pool = Pool();
+            using var streamer = new TerrainStreamer(surface, new TerrainOptions { PixelError = 4, PoolSlots = 1_000, MaxLevel = 14 }, uploads, pool, new FakeTimeProvider());
+            foreach (var eye in eyes)
+            {
+                Rest(streamer, eye);
+            }
+
+            return (uploads.Slots.Values.Count(streamer.InUse), streamer.PixelError);
+        }
+
+        static void Rest(TerrainStreamer streamer, TerrainEye eye)
+        {
+            var quiet = 0;
+            Eventually.Until(
+                () =>
+                {
+                    streamer.BeginFrame();
+                    streamer.Select(eye);
+                    streamer.EndFrame();
+                    quiet = streamer.Stats is { Requested: 0, Integrated: 0 } ? quiet + 1 : 0;
+                    return quiet == 3;
+                },
+                "the ground to come to rest");
+        }
+    }
+
     // Risk 12: requests are made best first. After a jump to new ground, on one Generation thread the Nodes split for the
     // view build before those in the margin out of view, and nearer before farther.
     [Fact]
@@ -924,6 +972,39 @@ public sealed class TerrainStreamingTests
         new((a.Y * b.Z) - (a.Z * b.Y), (a.Z * b.X) - (a.X * b.Z), (a.X * b.Y) - (a.Y * b.X));
 
     private static double3 Normalize(double3 v) => v * (1 / Math.Sqrt((v.X * v.X) + (v.Y * v.Y) + (v.Z * v.Z)));
+
+    // The same Nodes at the same distances, but of a bare sphere, which costs next to nothing to build.
+    private sealed class QuickSurface(ISurface inner) : ISurface
+    {
+        public double Radius => inner.Radius;
+
+        public bool IsForLookingOnly => inner.IsForLookingOnly;
+
+        public HeightRange Bounds(NodeId node) => inner.Bounds(node);
+
+        // Every level's, in metres; 0 for the inner Surface's.
+        public double Error { get; init; }
+
+        public double LevelError(int level) => Error > 0 ? Error : inner.LevelError(level);
+
+        public SurfaceEstimate Estimate(NodeId node) => inner.Estimate(node);
+
+        public SurfaceSample Sample(double3 direction) => inner.Sample(direction);
+
+        public void Build(NodeId node, SurfaceChunk chunk)
+        {
+            chunk.Node = node;
+            chunk.Heights.Clear();
+            chunk.Normals.Clear();
+            for (var j = 0; j < SurfaceChunk.Samples; j++)
+            {
+                for (var i = 0; i < SurfaceChunk.Samples; i++)
+                {
+                    chunk.Points[SurfaceChunk.IndexOf(i, j)] = CubeSphere.LatticeDirection(node, i, j, SurfaceChunk.Quads) * Radius;
+                }
+            }
+        }
+    }
 
     // A Surface whose level-1 builds throw, counting them.
     private sealed class FailingSurface(ISurface inner) : ISurface

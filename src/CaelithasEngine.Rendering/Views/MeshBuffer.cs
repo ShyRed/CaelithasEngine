@@ -11,7 +11,8 @@ namespace CaelithasEngine.Rendering.Views;
 // The mesh buffer: one device-local buffer holding every mesh's vertices and indices, created and loaded alike, so
 // one indirect draw covers every mesh of a pipeline (docs/design/rendering.md#gpu-driven-pipeline). A mesh takes one
 // run of 32-byte units, its vertices, then its indices, then for a Foliage mesh a byte a vertex, its radius there
-// (VertexRadii). Its data reaches the run by a copy on the graphics queue at the
+// (VertexRadii), or for a mesh with bones its Bone Weights. A bent shape's run holds vertices alone, which the posing pass
+// writes (PosedShape). Its data reaches the run by a copy on the graphics queue at the
 // start of a Frame, from a host-visible buffer for a created mesh or from the buffer a loaded mesh streamed into, which
 // is freed once that Frame finished: copies on the transfer queue into a buffer the graphics queue draws from would
 // need it handed over whole. Also gives every mesh its row in the mesh table. Owned by the main thread.
@@ -72,9 +73,9 @@ internal sealed unsafe class MeshBuffer : IDisposable
     }
 
     // A created mesh: its data into a host-visible buffer now, into its run at the next Frame's start.
-    public void Create(Mesh mesh, ReadOnlySpan<byte> vertices, ReadOnlySpan<byte> indices, ReadOnlySpan<byte> radii)
+    public void Create(Mesh mesh, ReadOnlySpan<byte> vertices, ReadOnlySpan<byte> indices, ReadOnlySpan<byte> extra)
     {
-        var bytes = vertices.Length + indices.Length + radii.Length;
+        var bytes = vertices.Length + indices.Length + extra.Length;
         var info = new VkBufferCreateInfo
         {
             Size = (Brutal.ByteSize64)bytes,
@@ -90,7 +91,7 @@ internal sealed unsafe class MeshBuffer : IDisposable
         var mapped = new Span<byte>(allocated.PMappedData, bytes);
         vertices.CopyTo(mapped);
         indices.CopyTo(mapped[vertices.Length..]);
-        radii.CopyTo(mapped[(vertices.Length + indices.Length)..]);
+        extra.CopyTo(mapped[(vertices.Length + indices.Length)..]);
 
         // A no-op on coherent memory; the submit that copies it makes host writes visible.
         GpuDevice.Check(Gpu.Allocator.FlushAllocation(memory, default, (Brutal.ByteSize)mapped.Length), "vmaFlushAllocation");
@@ -113,6 +114,29 @@ internal sealed unsafe class MeshBuffer : IDisposable
 
         _arena.Free(mesh.Placement.Start, mesh.Placement.Units);
         mesh.Placement = default;
+    }
+
+    // A bent shape's run: room for units vertices, which the posing pass fills before a draw reads them.
+    [HotPath]
+    public void PlaceRun(Mesh shape, long units) => shape.Placement = new MeshPlacement(_arena.Allocate(units), units);
+
+    // Free once the Frames that may draw it finished.
+    [HotPath]
+    public void FreeRun(Mesh shape)
+    {
+        if (shape.Placement.Exists)
+        {
+            _arena.Free(shape.Placement.Start, shape.Placement.Units);
+            shape.Placement = default;
+        }
+    }
+
+    // A shape that nothing draws any more: its run once the GPU is done with it, its row at once, as a Frame in flight reads its
+    // own copy of the mesh table.
+    public void Release(Mesh shape)
+    {
+        FreeRun(shape);
+        Delete(shape);
     }
 
     // A created mesh disposed, with the GPU idle: its run and its row are free at once.
@@ -138,7 +162,7 @@ internal sealed unsafe class MeshBuffer : IDisposable
     }
 
     // At the start of a Frame's commands, before any pass: grows the buffer if it must, then copies the meshes placed
-    // since the last Frame into their runs, and makes them visible to index and vertex input and the vertex shader.
+    // since the last Frame into their runs, and makes them visible to index and vertex input, the vertex shader and the posing.
     [HotPath]
     public void Record(VkCommandBuffer commands)
     {
@@ -177,17 +201,17 @@ internal sealed unsafe class MeshBuffer : IDisposable
             regions[2] = new VkBufferCopy
             {
                 SrcOffset = (Brutal.ByteSize64)(vertexBytes + ((ulong)mesh.IndexCount * sizeof(uint))),
-                DstOffset = (Brutal.ByteSize64)((ulong)mesh.RadiiStart * UnitBytes),
-                Size = (Brutal.ByteSize64)(ulong)mesh.VertexCount,
+                DstOffset = (Brutal.ByteSize64)((ulong)mesh.ExtraStart * UnitBytes),
+                Size = (Brutal.ByteSize64)(ulong)mesh.ExtraBytes,
             };
-            table.vkCmdCopyBuffer.Invoke(commands, pending.Source, buffer, mesh.HasRadii ? 3 : 2, regions);
+            table.vkCmdCopyBuffer.Invoke(commands, pending.Source, buffer, mesh.ExtraBytes > 0 ? 3 : 2, regions);
             _sources.Add((_frame, pending.Source, pending.Memory));
         }
 
         _pending.Clear();
         GpuArena.Barrier(
             Gpu.Device, commands, VkPipelineStageFlags2.CopyBit, VkAccessFlags2.TransferWriteBit,
-            VkPipelineStageFlags2.IndexInputBit | VkPipelineStageFlags2.VertexAttributeInputBit | VkPipelineStageFlags2.VertexShaderBit,
+            VkPipelineStageFlags2.IndexInputBit | VkPipelineStageFlags2.VertexAttributeInputBit | VkPipelineStageFlags2.VertexShaderBit | VkPipelineStageFlags2.ComputeShaderBit,
             VkAccessFlags2.IndexReadBit | VkAccessFlags2.VertexAttributeReadBit | VkAccessFlags2.ShaderStorageReadBit);
     }
 
@@ -214,7 +238,7 @@ internal sealed unsafe class MeshBuffer : IDisposable
 
     private void Place(Mesh mesh, VkBuffer source, VmaAllocation memory)
     {
-        var units = mesh.VertexCount + mesh.IndexUnits + (mesh.HasRadii ? (mesh.VertexCount + UnitBytes - 1) / UnitBytes : 0);
+        var units = mesh.VertexCount + mesh.IndexUnits + ((mesh.ExtraBytes + UnitBytes - 1) / UnitBytes);
         mesh.Placement = new MeshPlacement(_arena.Allocate(units), units);
         _pending.Add(new Pending(mesh, source, memory));
     }

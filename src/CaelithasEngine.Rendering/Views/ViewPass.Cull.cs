@@ -505,14 +505,14 @@ internal sealed unsafe partial class ViewPass
             }
 
             _rowCommand[r] = commands;
-            var placement = mesh.Placement;
-            var firstIndex = (placement.Start + mesh.VertexCount) * (MeshBuffer.UnitBytes / sizeof(uint));
+            var (vertexOffset, firstIndex) = (mesh.VertexOffset, mesh.IndexStart);
             var kind = (int)mesh.VertexKind * 6;
             var materials = mesh.MaterialSlots;
             for (var level = 0; level < mesh.DetailLevels.Length; level++)
             {
                 // A level that never shows holds the next one that does, which the level before it then fades into.
-                var shown = InstanceCull.ShownLevel(mesh.DetailLevels, level, _content.FarSwitchScale);
+                // A bent shape holds no finer level than any View needs.
+                var shown = Math.Max(InstanceCull.ShownLevel(mesh.DetailLevels, level, _content.FarSwitchScale), mesh.Shape?.Held ?? 0);
                 for (var submesh = 0; submesh < submeshes; submesh++)
                 {
                     var (first, count) = mesh.Draw(shown, submesh);
@@ -530,7 +530,7 @@ internal sealed unsafe partial class ViewPass
                     {
                         IndexCount = (uint)count,
                         FirstIndex = (uint)(firstIndex + first),
-                        VertexOffset = (int)placement.Start,
+                        VertexOffset = vertexOffset,
                         FirstInstance = (uint)visible,
                     };
                     visible += _rowInstances[r];
@@ -569,7 +569,7 @@ internal sealed unsafe partial class ViewPass
                 {
                     IndexCount = (uint)count,
                     FirstIndex = (uint)(firstIndex + first),
-                    VertexOffset = (int)placement.Start,
+                    VertexOffset = vertexOffset,
                     FirstInstance = (uint)visible,
                 };
                 visible += _rowInstances[r];
@@ -608,6 +608,10 @@ internal sealed unsafe partial class ViewPass
             var last = impostor == 0 && source.Impostor is not null ? levels.Length - 1 : InstanceCull.MaxLevels;
             var heights = new float4(Height(levels, 0, last), Height(levels, 1, last), Height(levels, 2, last), Height(levels, 3, last));
 
+            // A bent shape's level goes by its mesh at rest, and its sphere follows the pose.
+            var shape = source.Shape;
+            heights = shape is null ? heights : heights * (source.Sphere.W / shape.Source.Sphere.W);
+
             // A slot fading in to its target names the mesh it replaced, by row, if that still has runs.
             var arrival = mesh!.IsProxy ? mesh.Arrival : (byte)0;
             var previous = arrival != 0 && mesh.Previous is { IsResident: true, IsDisposed: false, Row: >= 0 } replaced && _rowCommand[replaced.Row] >= 0
@@ -617,7 +621,7 @@ internal sealed unsafe partial class ViewPass
             {
                 Sphere = source.Sphere, SwitchHeight = heights, FirstCommand = (uint)first, Levels = (uint)levels.Length, Submeshes = (uint)source.SubmeshCount,
                 Impostor = impostor, ImpostorSphere = impostor == 0 ? default : source.Impostor!.Sphere, Wind = WindRow(source, strength, gusts),
-                Arrival = arrival, ArrivalPrevious = previous, Caster = _rowCaster[drawn], Radii = (uint)source.RadiiStart,
+                Arrival = arrival, ArrivalPrevious = previous, Caster = _rowCaster[drawn], Radii = shape is null ? (uint)source.RadiiStart : (uint)shape.Back,
             };
         }
 

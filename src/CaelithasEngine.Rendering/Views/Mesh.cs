@@ -1,5 +1,7 @@
 using System.Runtime.InteropServices;
 using Brutal.Numerics;
+using CaelithasEngine.Animation;
+using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Procedural.Meshes;
 using CaelithasEngine.Rendering.Materials;
@@ -139,7 +141,14 @@ public sealed unsafe class Mesh : IDisposable
     private MeshBuffer? _buffer;
     private bool _disposed;
 
-    internal Mesh(MeshBuffer buffer, ReadOnlySpan<MeshVertex> vertices, ReadOnlySpan<uint> indices, ReadOnlySpan<MeshDetailLevel> levels, Material material, VertexKind kind)
+    // Per Detail Level of a mesh with bones, the run of vertices that it and the coarser ones draw.
+    private readonly (int First, int Count)[] _held = [];
+
+    // The vertex kind of a PosedShape's mesh, which no caller names: Static's vertices, and each one's place in the last Frame
+    // for the pre-pass (mesh.slang's KindPosed).
+    internal const VertexKind Posed = (VertexKind)2;
+
+    internal Mesh(MeshBuffer buffer, ReadOnlySpan<MeshVertex> vertices, ReadOnlySpan<uint> indices, ReadOnlySpan<MeshDetailLevel> levels, Material material, VertexKind kind, MeshBones? bones = null)
     {
         ArgumentNullException.ThrowIfNull(material);
         if (kind is not (VertexKind.Static or VertexKind.Foliage))
@@ -160,6 +169,11 @@ public sealed unsafe class Mesh : IDisposable
             {
                 throw new ArgumentOutOfRangeException(nameof(indices), index, $"An index must name one of the {vertices.Length} vertices.");
             }
+        }
+
+        if (bones is not null && bones.Weights.Length != vertices.Length)
+        {
+            throw new ArgumentException($"A mesh with bones needs one BoneWeights a vertex: {bones.Weights.Length} for {vertices.Length} vertices.", nameof(bones));
         }
 
         _levels = CheckLevels(levels, indices.Length);
@@ -187,7 +201,31 @@ public sealed unsafe class Mesh : IDisposable
 
         WindHeight = top;
 
-        buffer.Create(this, MemoryMarshal.AsBytes(packed.AsSpan()), MemoryMarshal.AsBytes(indices), HasRadii ? VertexRadii.Of(packed, indices) : []);
+        if (bones is not null)
+        {
+            Bones = bones;
+            BoneSpheres = PosedShape.SpheresOf(bones, vertices);
+            _held = HeldRuns(indices);
+        }
+
+        buffer.Create(
+            this, MemoryMarshal.AsBytes(packed.AsSpan()), MemoryMarshal.AsBytes(indices),
+            bones is not null ? MemoryMarshal.AsBytes(bones.Weights.AsSpan()) : HasRadii ? VertexRadii.Of(packed, indices) : []);
+    }
+
+    // The shape a pose gives a mesh with bones (PosedShape): its triangles, levels and materials, and vertices of its own.
+    internal Mesh(Mesh source, MeshBuffer buffer, PosedShape shape)
+    {
+        Shape = shape;
+        VertexKind = Posed;
+        VertexCount = source.VertexCount;
+        IndexCount = source.IndexCount;
+        Sphere = source.Sphere;
+        _levels = source._levels;
+        _draws = source._draws;
+        _materials = source._materials;
+        _buffer = buffer;
+        buffer.Register(this);
     }
 
     // A procedural mesh bundle: its Detail Levels one after another in one run of vertices and indices, each level's
@@ -415,6 +453,25 @@ public sealed unsafe class Mesh : IDisposable
     /// </summary>
     public float WindStiffness { get; set; } = 1;
 
+    // Its bones and weights, for a mesh that bends, and around what hangs on each bone a sphere at rest (PosedShape.SpheresOf).
+    internal MeshBones? Bones { get; }
+
+    internal float4[] BoneSpheres { get; } = [];
+
+    /// <summary>How many bones it bends by: <see cref="MeshInstance.SetPose"/> takes as many. 0 for a mesh that doesn't bend.</summary>
+    public int BoneCount => Bones?.Joints.Length ?? 0;
+
+    // The shape it is of a mesh with bones; null for any other mesh.
+    internal PosedShape? Shape { get; }
+
+    // The run of vertices Detail Level level and the coarser ones draw.
+    internal (int First, int Count) HeldFrom(int level) => _held[level];
+
+    // What a draw adds to its indices, and where they start: a shape's are its source's.
+    internal int VertexOffset => Shape?.VertexOffset ?? (int)Placement.Start;
+
+    internal long IndexStart => ((Shape?.Source ?? this).Placement.Start + VertexCount) * (MeshBuffer.UnitBytes / sizeof(uint));
+
     // Its top above its origin in its own axes, at least 0: the trunk bends by a vertex's height over it.
     internal float WindHeight { get; }
 
@@ -504,12 +561,13 @@ public sealed unsafe class Mesh : IDisposable
 
     /// <summary>Whether it is in the GPU's mesh buffer, so Views draw it: from the next Frame for a created mesh, while streamed in for a loaded one.</summary>
     /// <remarks>Views draw the loader's fallback, a unit cube, for a mesh that is not resident.</remarks>
-    public bool IsResident => Placement.Exists;
+    public bool IsResident => Placement.Exists && Shape is not { Source.IsResident: false };
 
-    // A sphere around every vertex, in the mesh's axes: xyz centre, w radius.
-    internal float4 Sphere { get; }
+    // A sphere around every vertex, in the mesh's axes: xyz centre, w radius. A shape's follows its pose.
+    internal float4 Sphere { get; set; }
 
-    // Where it lies in the mesh buffer, in vertex-sized units: its vertices, its indices, then its radii if it has any.
+    // Where it lies in the mesh buffer, in vertex-sized units: its vertices, its indices, then its radii or Bone Weights, if it
+    // has any. A shape's holds only vertices.
     internal MeshPlacement Placement;
 
     internal long IndexUnits => (((long)IndexCount * sizeof(uint)) + MeshBuffer.UnitBytes - 1) / MeshBuffer.UnitBytes;
@@ -519,7 +577,14 @@ public sealed unsafe class Mesh : IDisposable
     internal bool HasRadii => VertexKind == VertexKind.Foliage && !IsProxy;
 
     // The first unit of its radii; 0, which is always a vertex, for none.
-    internal long RadiiStart => HasRadii ? Placement.Start + VertexCount + IndexUnits : 0;
+    internal long RadiiStart => HasRadii ? ExtraStart : 0;
+
+    // What follows its indices, from a unit of its own on: a radius or a BoneWeights a vertex.
+    internal long ExtraStart => Placement.Start + VertexCount + IndexUnits;
+
+    internal long ExtraBytes => HasRadii ? VertexCount : Bones is not null ? (long)VertexCount * WeightBytes : 0;
+
+    internal const int WeightBytes = 8;
 
     // Its row in the mesh table, -1 until the mesh buffer registered it on the main thread.
     internal int Row = -1;
@@ -568,6 +633,13 @@ public sealed unsafe class Mesh : IDisposable
         _buffer = null;
     }
 
+    // A shape of its own for an instance, not posed yet.
+    internal PosedShape NewShape()
+    {
+        ThrowIfDisposed();
+        return new PosedShape(this, _buffer!);
+    }
+
     // A slot's row given back, with no data to wait for: a Frame in flight reads its own copy of the mesh table.
     internal void ReleaseProxy(MeshBuffer buffer)
     {
@@ -582,6 +654,24 @@ public sealed unsafe class Mesh : IDisposable
     internal bool IsDisposed => _disposed;
 
     internal void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(_disposed, this);
+
+    // From the last level back: the least run of vertices that holds each level and those after it.
+    private (int First, int Count)[] HeldRuns(ReadOnlySpan<uint> indices)
+    {
+        var runs = new (int First, int Count)[_levels.Length];
+        var (least, most) = (int.MaxValue, 0);
+        for (var level = _levels.Length - 1; level >= 0; level--)
+        {
+            foreach (var index in indices.Slice(_levels[level].FirstIndex, _levels[level].IndexCount))
+            {
+                (least, most) = (Math.Min(least, (int)index), Math.Max(most, (int)index));
+            }
+
+            runs[level] = (least, most - least + 1);
+        }
+
+        return runs;
+    }
 
     private static MeshDetailLevel[] CheckLevels(ReadOnlySpan<MeshDetailLevel> levels, int indexCount)
     {
@@ -649,7 +739,7 @@ public sealed unsafe class Mesh : IDisposable
 }
 
 // Where a mesh lies in the mesh buffer, in units of one vertex: VertexCount units of vertices, then its indices
-// rounded up to whole units, then a Foliage mesh's radii, rounded up too. Its draws start at vertex Start and at index (Start + VertexCount) * 6.
+// rounded up to whole units, then a Foliage mesh's radii or a bending mesh's Bone Weights, rounded up too. Its draws start at vertex Start and at index (Start + VertexCount) * 6.
 internal readonly record struct MeshPlacement(long Start, long Units)
 {
     public bool Exists => Units > 0;
@@ -700,6 +790,70 @@ public sealed class MeshInstance
 
     /// <summary>Its tint: multiplies its materials' base colour per channel, 0 to 1, drawn to 10 bits. White by default.</summary>
     public float3 Albedo { get; set; } = new(1, 1, 1);
+
+    /// <summary>Bends its mesh into this pose, from the next Frame on until the next pose. Call it each Frame the pose changes, before the renderer's.</summary>
+    /// <remarks>
+    /// <para>
+    /// The mesh is one with bones (<see cref="Renderer.CreateMesh(ReadOnlySpan{MeshVertex}, ReadOnlySpan{uint}, ReadOnlySpan{MeshDetailLevel}, Material, MeshBones)"/>).
+    /// Until the first pose it draws at rest and costs what any mesh costs. Its shadow, its motion and its bounds follow the pose. The
+    /// GPU bends it once a Frame, whatever the number of Views and shadow maps, and only the Detail Levels that may show; a pose
+    /// that is the same as the last costs nothing. Allocates nothing after the first.
+    /// </para>
+    /// </remarks>
+    /// <param name="bones">Where each bone is, in the mesh's own axes, such as a <c>Pose</c>'s <see cref="Pose.Bones"/>.</param>
+    /// <exception cref="InvalidOperationException">The mesh has no bones.</exception>
+    /// <exception cref="ArgumentException">The mesh has another number of bones, or one is nowhere.</exception>
+    /// <example>
+    /// <code>
+    /// var snake = renderer.AddMesh(snakeMesh, position);
+    /// snake.SetPose(pose.Bones);
+    /// </code>
+    /// </example>
+    [HotPath]
+    public void SetPose(ReadOnlySpan<BoneTransform> bones)
+    {
+        if (Shape is null)
+        {
+            var mesh = Mesh;
+            if (mesh.Bones is null)
+            {
+                ThrowNoBones(mesh);
+            }
+
+            // Removed: nothing draws it.
+            if (Slot < 0)
+            {
+                return;
+            }
+
+            Shape = mesh.NewShape();
+        }
+
+        Shape.SetPose(bones);
+    }
+
+    /// <summary>Says that it is somewhere else at once, as after a teleport: the next Frame shows it with no motion, neither of its move nor of its new pose.</summary>
+    /// <remarks>Set its new position, rotation and pose in the same Frame. Without it, a jump counts as a move at great speed, which leaves a streak.</remarks>
+    /// <example>
+    /// <code>
+    /// animal.Position = elsewhere;
+    /// animal.SetPose(pose.Bones);
+    /// animal.Cut();
+    /// </code>
+    /// </example>
+    public void Cut() => IsCut = true;
+
+    // Until the next Frame is prepared (ViewPass.PreparePosing).
+    internal bool IsCut;
+
+    [System.Diagnostics.CodeAnalysis.DoesNotReturn]
+    private static void ThrowNoBones(Mesh mesh) => throw new InvalidOperationException(
+        $"The mesh '{mesh}' has no bones, so no pose bends it. Give Renderer.CreateMesh its MeshBones.");
+
+    // Its own bent shape, from its first pose on until it is removed; and what the Views draw for it.
+    internal PosedShape? Shape;
+
+    internal Mesh Drawn => Shape?.Mesh ?? Mesh;
 
     // Its slot in the instance pool while it is drawn, and the record last written there: its own Instance Group of
     // one, at the group's origin, so its transform keeps the precision of a lone draw.

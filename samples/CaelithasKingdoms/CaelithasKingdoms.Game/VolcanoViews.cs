@@ -4,6 +4,9 @@ using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasKingdoms.Game;
 
+// Where to stand and which way to look.
+internal readonly record struct Landing(double3 Direction, double3 Heading);
+
 // Where a steep volcano stands free before one: some way off on lower ground, with nothing in front of it and the light from the side. By
 // fixed rules on the body's map, which says in which cells one stands, and on its ground, which says where in them. Some hundred
 // milliseconds, so not in a Frame.
@@ -59,7 +62,7 @@ internal static class VolcanoViews
                 var good = (((top - here) / (away * ground.Radius)) - (0.8 * hidden)) * lit;
                 if (good > best)
                 {
-                    (best, landing) = (good, new Landing(place, heading, LandingGround.Land));
+                    (best, landing) = (good, new Landing(place, heading));
                 }
             }
         }

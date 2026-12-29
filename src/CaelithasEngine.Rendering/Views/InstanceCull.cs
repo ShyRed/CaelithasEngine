@@ -126,7 +126,8 @@ internal struct MeshRow
     // Its Caster Level's command (Mesh.HasCaster), from FirstCommand, plus 1; 0 for none: only the cached cascades draw it.
     public uint Caster;
 
-    // Where its vertices' radii start in the mesh buffer (Mesh.RadiiStart), which limit its Anime outline; 0 for none.
+    // Where its vertices' radii start in the mesh buffer (Mesh.RadiiStart), which limit its Anime outline; 0 for none. A
+    // PosedShape's: how many vertices on, signed, each one's place in the last Frame lies (PosedShape.Back).
     public uint Radii;
 }
 
