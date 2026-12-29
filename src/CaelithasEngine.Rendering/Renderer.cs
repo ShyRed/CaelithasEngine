@@ -407,9 +407,8 @@ public sealed unsafe partial class Renderer : IDisposable
             var views = _views.LastViewDraws;
             var cascades = _views.LastShadowDraws;
             var terrain = _content.Terrain;
-            var perCaster = terrain is null ? 0 : terrain.CasterIndexCount / 3;
             var ground = terrain?.LastGroundTriangles ?? 0;
-            var shadowNodes = terrain?.ShadowNodesDrawn ?? 0;
+            var shadows = terrain?.ShadowTrianglesDrawn ?? 0;
             // The shading draws: every command, the Anime hulls and the terrain's. The depth pre-pass draws them all again.
             // The grass blades: 13 triangles a near blade, 5 a far one, in two counted indirect draws.
             var grass = _content.Grass;
@@ -422,8 +421,8 @@ public sealed unsafe partial class Renderer : IDisposable
             var viewCommands = views.Commands + views.OutlineCommands + (terrain?.LastCommands ?? 0) + bladeCommands;
             return new DrawCounts(
                 views.Instances, viewTriangles, viewCommands,
-                cascades.Instances, cascades.Triangles + (shadowNodes * perCaster), cascades.Commands + (terrain?.ShadowDraws ?? 0),
-                ground + water + (shadowNodes * perCaster), viewTriangles, viewCommands)
+                cascades.Instances, cascades.Triangles + shadows, cascades.Commands + (terrain?.ShadowDraws ?? 0),
+                ground + water + shadows, viewTriangles, viewCommands)
             {
                 ShadowCascadesRedrawn = _views.Sun.FrameFullRedraws,
                 LiquidTriangles = water,
