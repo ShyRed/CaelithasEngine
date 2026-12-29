@@ -42,6 +42,23 @@ A body like the Moon, radius 1,737 km, without plates, water or air, Seed 7.
 
 At Low the grid is twice as coarse, and a crater missed grows with the grid, not with its square, as the selection takes it to. For comparison: at eye height at Low land with rivers takes 2,311 at coasts of the mainland ([stamps](worlds-results-stamps.md)).
 
+**To make a Surface Chunk,** mean of 60 a level all over the body, each the best of seven, on one thread of a Ryzen 7 9800X3D with nothing else running, against the same Chunks without craters:
+
+| Points apart | Without | 3.3 billion years | 4.0 | Dearest of the 60 at 4.0 |
+| --- | --- | --- | --- | --- |
+| 1.3 km | 1.83 ms | 1.17 times | 1.28 | 1.47 |
+| 167 m | 1.82 | 1.25 | 1.43 | 1.56 |
+| 21 m | 1.84 | 1.33 | **1.48** | 1.89 |
+| 5 m | 1.84 | 1.22 | 1.37 | 1.28 |
+| 1.3 m | 1.83 | 1.14 | 1.29 | 1.73 |
+| 0.3 m | 1.83 | 1.11 | 1.19 | 1.52 |
+
+The bar is 1.5 for the mean of each level. So terraces have 0.04 ms left at 21 m, 0.13 at 167 m and 0.2 to 0.6 elsewhere.
+
+**To choose Nodes,** on the main thread, mean of twelve places: a first look takes 0.6 to 1.8 ms at High and 0.9 to 2.3 at Low (0.2 to 1.3 without craters; bar 3), a Frame in flight at most 0.09 ms more (bar 0.1).
+
+**Three savings changed no bit** of 1,800 Chunks with their bounds and 900,000 places on three bodies, against the code before them: a list of places apart from the craters, comparing only those that clear something, and asking one block for all it covers. The last also brought a first look at Low from 4.1 to 2.3 ms.
+
 **GPU Frame** at one place, with craters of 4.0 billion years and with none, 6 s each, in turns: a bare body as large as Earth with the Moon's gravity, `Relief` 0.3, and the sample's own ground materials and air. p50, p95:
 
 | | None | Craters |

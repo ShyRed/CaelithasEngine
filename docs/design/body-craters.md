@@ -23,6 +23,8 @@ Status: built on the ground (W3c, first part) · Package: `CaelithasEngine.Proce
 - **The Level Error** (`CraterGround.ErrorOn`) is the deepest crater a grid doesn't show, or the rim that lies between two of its points. It is put together with the hills' as the root of both squares, as both are seldom missed most at one place. It never says less than 2 mm: a young rim is sharper than any grid, and points some cm apart miss it by about one.
 - **`ISurface.FitsGrid`** is true, so Low draws such ground with all its points ([terrain-morph.md](terrain-morph.md)).
 
+- **Cost** ([results](../plans/worlds-results-craters.md)): a Surface Chunk takes 1.2 to 1.5 times that of plain ground on the oldest ground, 1.5 being the bar for the mean of a level. A moon's whole Frame at Low takes 1.8 to 1.9 ms more on an AMD integrated GPU (RDNA 2).
+
 ## Hills between them
 
 Craters alone leave the ground between them level, so a moon needs hills too. They are the body's own, by `BodyRecipe.Relief`: the heights of a body don't shrink with it, so at 1 a body as small as the Moon has hills that hide its craters. With 0.3 to 0.5 slopes are the Moon's ([results](../plans/worlds-results-craters.md)).
