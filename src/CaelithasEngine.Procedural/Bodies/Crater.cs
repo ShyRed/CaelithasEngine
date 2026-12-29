@@ -295,7 +295,7 @@ internal readonly struct Crater
         var (low, high) = ((double)_rim - _depth, (double)_rim - _depth);
         var (even, uneven) = (1 - Ease((far - _floor) / (0.4 * wall), out _), 1 - Ease((near - _floor) / (0.4 * wall), out _));
         var (hollow, hump) = Times((_depth * Hummock * shown * even, _depth * Hummock * _broken * uneven), block);
-        (low, high) = (low + hollow, high + hump);
+        low += hollow;
 
         // Blocks shift most in the middle of the wall.
         var (s0, s1) = (ShiftAt(t0), ShiftAt(t1));
@@ -306,6 +306,9 @@ internal readonly struct Crater
         var (plain, steep) = (PlainAt(t0), PlainAt(t1));
         low += _depth * Math.Min(plain + (p0 * (down - plain)), plain + (p1 * (down - plain)));
         high += _depth * Math.Max(steep + (p0 * (up - steep)), steep + (p1 * (up - steep)));
+
+        // Humps lie on the floor and the lowest part of the wall, far below the rim.
+        high = Math.Max(high, Math.Min(high + hump, _rim));
         if (near < _wide)
         {
             var (nearest, farthest) = (crag.Low <= 0 && crag.High >= 0 ? 0 : Math.Min(Math.Abs(crag.Low), Math.Abs(crag.High)), Math.Max(Math.Abs(crag.Low), Math.Abs(crag.High)));
@@ -335,6 +338,7 @@ internal readonly struct Crater
     // The terraces' height, 0 to 1, so many steps up.
     private double TallAt(double steps, double face)
     {
+        steps = Math.Clamp(steps, 0, _steps);
         var step = Math.Floor(steps);
         var stairs = (step + Ease((steps - step - 1 + face) / face, out _)) / _steps;
         return stairs * (1 - Taller + (Taller * stairs));
@@ -370,7 +374,8 @@ internal readonly struct Crater
             // some stretches have none.
             var rest = 1 - t;
             var shift = Block * 16 * t * t * rest * rest;
-            var u = (_steps * t) + (shift * block);
+            // Never past the floor or the rim: each step begins and ends level, so nothing creases there.
+            var u = Math.Clamp((_steps * t) + (shift * block), 0, _steps);
             var step = Math.Floor(u);
             var face = Ease((u - step - 1 + wide) / wide, out var rises);
             var stairs = (step + face) / _steps;
