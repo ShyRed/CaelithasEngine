@@ -39,6 +39,6 @@ A body like the Moon, radius 1,737 km, without plates, water or air, Seed 7.
 | 6 km | 721 to 731, 1.01 | 761 to 915, 1.20 |
 | 100 km | 391, 391 | 432 to 498, 1.15 |
 
-At Low the grid is twice as coarse, and a crater missed grows with the grid, not with its square, as the selection takes it to. All stay under what land with rivers takes there: 2,311 at coasts of the mainland ([stamps](worlds-results-stamps.md)).
+At Low the grid is twice as coarse, and a crater missed grows with the grid, not with its square, as the selection takes it to. For comparison: at eye height at Low land with rivers takes 2,311 at coasts of the mainland ([stamps](worlds-results-stamps.md)).
 
 **Tried and left out:** saying a larger error for grids over 250 m, so that more craters show from orbit. High took 1.53 times the Nodes at 2 m, and from orbit nothing changed: a grid step was three pixels already.
