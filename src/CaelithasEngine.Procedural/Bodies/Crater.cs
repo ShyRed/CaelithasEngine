@@ -141,20 +141,33 @@ internal readonly struct Crater
     public double Over(in Crater other) => Age >= other.Age || Width <= Partly * other.Width ? 0 : Width >= other.Width ? 1 : Ease(((Width / (double)other.Width) - Partly) / (1 - Partly), out _);
 
     /// <summary>Bounds on what it adds between two distances from its middle.</summary>
-    public (double Low, double High) Range(double near, double far)
+    /// <param name="near">The nearer, as for <see cref="Rise"/>.</param>
+    /// <param name="far">The farther.</param>
+    /// <param name="coarse">The coarsest grid they have to hold for: <see cref="ShownOn"/>.</param>
+    public (double Low, double High) Range(double near, double far, double coarse)
     {
         if (near >= End)
         {
             return (0, 0);
         }
 
-        // It rises from its floor to its rim and falls from there on, but for the peak in the middle.
-        var (first, last) = (Rise(near, 0, out _), far >= End ? 0 : Rise(far, 0, out _));
-        var (low, high) = (Math.Min(first, last), near <= 1 + Softest && far >= 1 - Softest ? _rim : Math.Max(first, last));
-        if (near < _wide)
+        // Within a rounded rim it lies between what is on either side and its crest.
+        var soft = coarse <= 0 ? _soft : Math.Min(Softest, Math.Max(_soft, RimSteps * 2 * coarse / Width));
+        var isRim = near < 1 + soft && far > 1 - soft;
+        (near, far) = isRim ? (Math.Min(near, 1 - soft), Math.Max(far, 1 + soft)) : (near, far);
+        var (low, high) = (double.PositiveInfinity, isRim ? _rim : double.NegativeInfinity);
+        if (far > 1)
         {
-            low = _rim - _depth;
-            high = Math.Max(high, low + _peak);
+            // It falls all the way out.
+            var (first, last) = (Sharp(Math.Max(1, near), out _), far >= End ? 0 : Sharp(far, out _));
+            (low, high) = (last, Math.Max(high, first));
+        }
+
+        if (near < 1)
+        {
+            // It rises all the way in, but for the peak, which falls from its middle.
+            low = Math.Min(low, Bowl(near) + PeakAt(far));
+            high = Math.Max(high, Math.Max(Bowl(Math.Min(1, far)), Bowl(Math.Min(far, _wide)) + PeakAt(near)));
         }
 
         return (low, high);
@@ -171,6 +184,20 @@ internal readonly struct Crater
 
         slope = 6 * t * (1 - t);
         return t * t * (3 - (2 * t));
+    }
+
+    // Its floor and wall without the peak, up to the rim.
+    private double Bowl(double x)
+    {
+        var t = Math.Max(0, (x - _floor) / (1 - (double)_floor));
+        return (double)_rim - _depth + (_depth * t * (_foot + (t * (3 - (2 * _foot) - Lip + (t * (_foot + Lip - 2))))));
+    }
+
+    // How high the peak stands over the floor.
+    private double PeakAt(double x)
+    {
+        var m = x < _wide ? 1 - (x * x / ((double)_wide * _wide)) : 0;
+        return _peak * m * m;
     }
 
     private double Sharp(double x, out double slope)
