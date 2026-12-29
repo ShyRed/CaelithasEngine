@@ -223,26 +223,51 @@ internal readonly struct Crater
             return (0, 0);
         }
 
-        // Bays bring other parts of it here, and blocks lie up or down by so much of the depth, never under its floor's hollows or over its rim.
-        var isBroken = _broken > 0 && near < BrokenTo;
-        if (isBroken)
-        {
-            (near, far) = (near * (1 - (Bay * MostNoise)), far * (1 + (Bay * MostNoise)));
-        }
-
         // It rises from its floor to its rim and falls from there on, but for the peak in the middle.
         var (first, last) = (Rise(near, 0, out _), far >= End ? 0 : Rise(far, 0, out _));
         var (low, high) = (Math.Min(first, last), near <= 1 + Softest && far >= 1 - Softest ? _rim : Math.Max(first, last));
         if (near < _wide)
         {
             low = _rim - _depth;
-            high = Math.Max(high, low + (isBroken ? (Lowest + Lumps) * _peak : _peak));
+            high = Math.Max(high, low + _peak);
         }
 
-        if (isBroken && near < 1)
+        return (low, high);
+    }
+
+    /// <summary>Whether it has terraces anywhere.</summary>
+    public bool IsBroken => _broken > 0;
+
+    /// <summary>The same with its terraces, bays and peaks, from how far their noises may go there.</summary>
+    /// <param name="near">As for the other.</param>
+    /// <param name="far">As for the other.</param>
+    /// <param name="coarse">The coarsest grid it has to hold for: <see cref="ShownOn"/>.</param>
+    /// <param name="bay">The least and the most of <c>bay</c>.</param>
+    /// <param name="block">Of <c>block</c>.</param>
+    /// <param name="crag">Of <c>crag</c>.</param>
+    public (double Low, double High) Range(double near, double far, double coarse, (double Low, double High) bay, (double Low, double High) block, (double Low, double High) crag)
+    {
+        // Where the bays put it: all of them inside, less from 1.2 on, and less on a grid that shows less of them.
+        var shown = BrokenOn(coarse);
+        var (fades, stays) = (1 - Ease((far - 1.2) / (BrokenTo - 1.2), out _), 1 - Ease((near - 1.2) / (BrokenTo - 1.2), out _));
+        var (least, most) = Times((Bay * shown * fades, Bay * _broken * stays), bay);
+        (near, far) = (near * (1 + least), far * (1 + most));
+
+        // Within a rounded rim it lies between what is on either side and its crest.
+        var soft = coarse <= 0 ? _soft : Math.Min(Softest, Math.Max(_soft, RimSteps * 2 * coarse / Width));
+        var isRim = near < 1 + soft && far > 1 - soft;
+        (near, far) = isRim ? (Math.Min(near, 1 - soft), Math.Max(far, 1 + soft)) : (near, far);
+        var (low, high) = (double.PositiveInfinity, isRim ? _rim : double.NegativeInfinity);
+        if (far > 1)
         {
-            var off = _broken * _depth * (((0.5 + (Block * MostNoise)) / _steps) + 0.15);
-            (low, high) = (Math.Max(low - off, _rim - (_depth * (1 + (Hummock * MostNoise)))), Math.Max(high, Math.Min(high + off, _rim)));
+            var (first, last) = (Sharp(Math.Max(1, near), out _), far >= End ? 0 : Sharp(far, out _));
+            (low, high) = (Math.Min(low, Math.Min(first, last)), Math.Max(high, first));
+        }
+
+        if (near < 1)
+        {
+            var (inner, outer) = Wall(near, Math.Min(1, far), coarse, bay, block, crag);
+            (low, high) = (Math.Min(low, inner), Math.Max(high, outer));
         }
 
         return (low, high);
@@ -260,6 +285,61 @@ internal readonly struct Crater
         slope = 6 * t * (1 - t);
         return t * t * (3 - (2 * t));
     }
+
+    // What Broken gives between two places inside the rim at least and at most. All its parts rise with what they are made of, so their ends do.
+    private (double Low, double High) Wall(double near, double far, double coarse, (double Low, double High) bay, (double Low, double High) block, (double Low, double High) crag)
+    {
+        var wall = 1 - (double)_floor;
+        var (t0, t1) = (Math.Clamp((near - _floor) / wall, 0, 1), Math.Clamp((far - _floor) / wall, 0, 1));
+        var (shown, wide) = (BrokenOn(coarse), FaceOn(coarse));
+        var (low, high) = ((double)_rim - _depth, (double)_rim - _depth);
+        var (even, uneven) = (1 - Ease((far - _floor) / (0.4 * wall), out _), 1 - Ease((near - _floor) / (0.4 * wall), out _));
+        var (hollow, hump) = Times((_depth * Hummock * shown * even, _depth * Hummock * _broken * uneven), block);
+        (low, high) = (low + hollow, high + hump);
+
+        // Blocks shift most in the middle of the wall.
+        var (s0, s1) = (ShiftAt(t0), ShiftAt(t1));
+        var (least, most) = (Math.Min(s0, s1), t0 < 0.5 && t1 > 0.5 ? Block : Math.Max(s0, s1));
+        var (back, forth) = Times((least, most), block);
+        var (down, up) = (TallAt((_steps * t0) + back, 0.5), TallAt((_steps * t1) + forth, wide));
+        var (p0, p1) = (shown * Ease(HalfHave + (Stretch * bay.Low), out _), _broken * Ease(HalfHave + (Stretch * bay.High), out _));
+        var (plain, steep) = (PlainAt(t0), PlainAt(t1));
+        low += _depth * Math.Min(plain + (p0 * (down - plain)), plain + (p1 * (down - plain)));
+        high += _depth * Math.Max(steep + (p0 * (up - steep)), steep + (p1 * (up - steep)));
+        if (near < _wide)
+        {
+            var (nearest, farthest) = (crag.Low <= 0 && crag.High >= 0 ? 0 : Math.Min(Math.Abs(crag.Low), Math.Abs(crag.High)), Math.Max(Math.Abs(crag.Low), Math.Abs(crag.High)));
+            var isWhole = ShownOn(0.75 * Width / CraterGround.Crags, coarse) >= 1 && shown >= _broken;
+            var (tallest, lowest) = (isWhole ? TimesAt(nearest) : Lowest + Lumps, isWhole ? TimesAt(farthest) : 0);
+            var (q0, q1) = (near / _wide, Math.Min(1, far / _wide));
+            var (m0, m1) = (1 - (q0 * q0), 1 - (q1 * q1));
+            low += _peak * m1 * m1 * lowest;
+            high += _peak * m0 * m0 * Math.Max(1 - _broken, tallest);
+        }
+
+        return (low, high);
+    }
+
+    // The least and the most of a product whose first factor is never below 0.
+    private static (double Low, double High) Times((double Low, double High) times, (double Low, double High) of) =>
+        (Math.Min(times.Low * of.Low, times.High * of.Low), Math.Max(times.Low * of.High, times.High * of.High));
+
+    // How far blocks shift on the way up the wall, in steps.
+    private static double ShiftAt(double t) => Block * 16 * t * t * (1 - t) * (1 - t);
+
+    // The smooth wall's height, 0 to 1.
+    private double PlainAt(double t) => t * (_foot + (t * (3 - (2 * _foot) - Lip + (t * (_foot + Lip - 2)))));
+
+    // The terraces' height, 0 to 1, so many steps up.
+    private double TallAt(double steps, double face)
+    {
+        var step = Math.Floor(steps);
+        var stairs = (step + Ease((steps - step - 1 + face) / face, out _)) / _steps;
+        return stairs * (1 - Taller + (Taller * stairs));
+    }
+
+    // How tall a peak stands by its noise, against one alone.
+    private double TimesAt(double crag) => 1 + (_broken * (Lowest + (Lumps * Math.Max(0, 1 - (2 * Math.Sqrt((crag * crag) + Crest)))) - 1));
 
     // As Sharp, with terraces on the wall, hummocks on the floor and peaks of unlike height.
     private double Broken(double x, double broken, double wide, double bay, double block, double crag, double melted, out double slope, out double byBlock, out double byBay, out double byCrag)

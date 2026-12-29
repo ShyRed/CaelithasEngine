@@ -34,8 +34,12 @@ internal sealed class CraterGround
     // Waves of the noises that break a crater's rim, its terraces and its peaks, on the way to its rim.
     private const double Bays = 2;
     private const double Blocks = 5;
-    private const double Crags = 9;
+    internal const double Crags = 9;
     private const double UsualCrag = 0.25;
+
+    // Where in the one noise the finer two are read.
+    private static readonly double3 Beside = new(17, 5, 11);
+    private static readonly double3 Beyond = new(3, 29, 8);
 
     // The least error said, in metres: a young rim is sharper than any grid, by a millimetre or so where the points lie some cm apart.
     private const double Least = 0.002;
@@ -178,11 +182,11 @@ internal sealed class CraterGround
             {
                 var (wide, narrow) = (Bays * crater.PerWay, Blocks * crater.PerWay);
                 var bay = GradientNoise.Sample(_noise, place * wide, out var bayBy);
-                var shift = GradientNoise.Sample(_noise, (place * narrow) + new double3(17, 5, 11), out var shiftBy);
+                var shift = GradientNoise.Sample(_noise, (place * narrow) + Beside, out var shiftBy);
                 var (thin, crag, melted, cragBy) = (Crags * crater.PerWay, 0.0, 0.0, default(double3));
                 if (crater.HasPeaksAt(x))
                 {
-                    crag = GradientNoise.Sample(_noise, (place * thin) + new double3(3, 29, 8), out cragBy);
+                    crag = GradientNoise.Sample(_noise, (place * thin) + Beyond, out cragBy);
                     var held = Crater.ShownOn(0.75 * crater.Width / Crags, coarse);
                     (crag, cragBy, melted) = (crag * held, cragBy * held, (1 - held) * UsualCrag * UsualCrag);
                 }
@@ -245,6 +249,9 @@ internal sealed class CraterGround
         ref var block = ref BlockOf(room, HomeOf(node));
         ReadOnlySpan<Crater> near = block.Craters.AsSpan(0, block.Count);
         var first = _field.FirstOver(SideOf(node.Level));
+
+        // Of the half grid, the coarser of the two that are drawn.
+        var coarse = Math.Max(0, (2 * SideOf(node.Level) / SurfaceChunk.Quads) - Fine);
         var (low, high) = (-_field.Deepest[first], _field.Highest[first]);
         Span<Bound> bounds = stackalloc Bound[MostAtPlace];
         var count = 0;
@@ -263,7 +270,7 @@ internal sealed class CraterGround
             }
 
             var (from, to) = (Math.Max(0, far - reach) * crater.PerWay, (far + reach) * crater.PerWay);
-            var (least, most) = crater.Range(from, to);
+            var (least, most) = crater.IsBroken && from < Crater.BrokenTo ? RangeOf(crater, centre, reach, from, to, coarse) : crater.Range(from, to);
             if (count == MostAtPlace)
             {
                 (low, high) = (low + Math.Min(0, least), high + Math.Max(0, most));
@@ -298,6 +305,19 @@ internal sealed class CraterGround
 
     // Once for each thread.
     private static Room Take() => _room = new Room();
+
+    // Of one with terraces: their noises at the middle, and how far they can change from there.
+    private (double Low, double High) RangeOf(in Crater crater, double3 centre, double reach, double from, double to, double coarse)
+    {
+        var way = crater.PerWay;
+        return crater.Range(from, to, coarse, Near(Bays * way, default), Near(Blocks * way, Beside), crater.HasPeaksAt(from) ? Near(Crags * way, Beyond) : default);
+
+        (double Low, double High) Near(double waves, double3 offset)
+        {
+            var (value, off) = (GradientNoise.Sample(_noise, (centre * waves) + offset), GradientNoise.MaxSlope * waves * reach);
+            return (Math.Max(-GradientNoise.MaxValue, value - off), Math.Min(GradientNoise.MaxValue, value + off));
+        }
+    }
 
     private double SideOf(int level) => Math.PI / 2 * _radius / (1L << level);
 
