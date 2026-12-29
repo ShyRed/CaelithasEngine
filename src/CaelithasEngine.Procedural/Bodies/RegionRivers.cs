@@ -46,6 +46,9 @@ internal sealed class RegionRivers
     // How many of the next cells say how far one may come down to the hills' foot (HillsFoot), the one after them not at all.
     private const int Below = 2;
 
+    // The most cells on a river's way over a steep volcano. Fewer than Looks has room for, as only which cells are rivers hangs on it.
+    private const int AcrossACone = 6;
+
     // Rows a reach depends on: three nodes down and the branches there, how far each of those comes down, what it cuts through or is held up
     // by, and the ground around it. And one more, as a side river ends where it touches the next one.
     private const int Looks = 3 + 1 + (Below + 1) + Ahead + 1 + 1;
@@ -142,6 +145,8 @@ internal sealed class RegionRivers
         private readonly Solve?[] _solves;
         private readonly int[] _needs;
         private readonly double _scale;
+        private readonly SteepGround? _steep;
+        private readonly BodyGrid _whole;
 
         // Of each cell: how high its water or its ground stands (NaN where a solve is missing), what flows out of it, and where to, −1
         // where the water ends or leaves the rows looked at; which hollow it is in, by the lowest cell's number on the body, whether its water
@@ -160,7 +165,8 @@ internal sealed class RegionRivers
         public Cells(BakeRegions cut, int region, BodyLayer<float> change, ReadOnlySpan<BodyMap?> solves, MapShape shape, BodyWaters waters)
         {
             (_cut, _grid, _waters, _needs, _scale) = (cut, cut.FinishedGrid(region), waters, cut.Needs(region), waters.Shape.Scale);
-            var ground = new FineGround(shape, BodyGrid.Whole(cut.FineSize));
+            (_steep, _whole) = (shape.Steep, BodyGrid.Whole(cut.FineSize));
+            var ground = new FineGround(shape, _whole);
             _solves = new Solve?[solves.Length];
             for (var k = 0; k < solves.Length; k++)
             {
@@ -296,6 +302,11 @@ internal sealed class RegionRivers
                 }
             }
 
+            if (_steep is not null)
+            {
+                BeginAtTheFoot(isRiver);
+            }
+
             // From the ends up, so each comes after the one its water goes to. A circle, should two solves ever make one, has no end.
             var rivers = new List<RiverCell>();
             var place = new int[_grid.Count];
@@ -329,7 +340,42 @@ internal sealed class RegionRivers
                 }
             }
 
-            return new RiverNetwork(BodyGrid.Whole(_cut.FineSize), _waters.Shape, 0, rivers, isPiece: true, _waters.Rivers);
+            return new RiverNetwork(_whole, _waters.Shape, 0, rivers, isPiece: true, _waters.Rivers);
+        }
+
+        // A steep volcano has gullies of its own, and a river's valley would take the place of its flank. So none begins on one: rain sinks into it
+        // and comes out at its foot. One that comes from beyond goes on over it.
+        private void BeginAtTheFoot(bool[] isRiver)
+        {
+            var begin = new List<int>();
+            for (var cell = 0; cell < isRiver.Length; cell++)
+            {
+                if (isRiver[cell] && IsOnCone(cell) && !ComesFromBeyond(cell, isRiver, AcrossACone))
+                {
+                    begin.Add(cell);
+                }
+            }
+
+            foreach (var cell in begin)
+            {
+                isRiver[cell] = false;
+            }
+        }
+
+        private bool IsOnCone(int cell) => _grid.BodyCell(cell) is >= 0 and var number && _steep!.Kept(_whole.Direction(number)) < 1;
+
+        // Whether a river cell on a volcano has water from a river cell that lies on none.
+        private bool ComesFromBeyond(int cell, bool[] isRiver, int steps)
+        {
+            for (var slot = 0; steps > 0 && slot < BodyGrid.Slots; slot++)
+            {
+                if (_grid.Neighbour(cell, slot) is >= 0 and var above && isRiver[above] && _down[above] == cell && (!IsOnCone(above) || ComesFromBeyond(above, isRiver, steps - 1)))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private RiverCell Made(int cell, bool[] isRiver, int[] place, double enough)

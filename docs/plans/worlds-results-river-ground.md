@@ -6,7 +6,7 @@ What W5e of the [Worlds phase](worlds.md) built and measured. The design is in [
 
 **The maintainer chose the shape** on three sheets of maps, 2026-12-27: hills, valleys and gullies all come from the rivers, high relief stays.
 
-The ground, collision and `SampleLiquid` read one function. The terrain already drew whatever level that gives, so there is water in rivers near the player from now on, with the sea's look. Rivers of 10 m and more that only a region knows are the second part.
+The ground, collision and `SampleLiquid` read one function. The terrain already drew whatever level that gives, so there is water in rivers near the player from now on, with the sea's look. Rivers of 10 m and more that only a region knows are the [second part](#second-part-small-rivers).
 
 ### Against real land
 
@@ -90,7 +90,60 @@ A finer Node also holds the normals of the coarser one it morphs into, equal to 
   | 400 to 1,000 m | 5.2, 3.3, 1.9 | 3.7, 2.1, 1.0 |
 
   Most real ones have a brook or none. The small rivers bring some; the rest is for rocky ground (W5h) and later erosion.
-- **A river that lies high has a faint rim:** two pale bands beside one in flat land and a ring round a large river's source, seen from some kilometres up. Hills beside it stand on its level, away from it they stand lower. Mended with the small rivers, in the second part.
+- **A river that lies high has a faint rim:** two pale bands beside one in flat land and a ring round a large river's source, seen from some kilometres up. Hills beside it stand on its level, away from it they stand lower. Mended in the [second part](#second-part-small-rivers).
 - **Rivers look like the sea,** waves and foam included (W6a).
 - **Coasts are smoother** than before.
 - **A valley wall's shadow can end in a straight line:** where the farthest shadow cascade ends, some kilometres off, as anywhere; deep valleys show it.
+
+## Second part: small rivers
+
+A region's own rivers from 10 m width now carve the ground as the large ones do, with bed, banks and water, and rivers half as wide leave a dry valley. Both widths are numbers of the Recipe (`BodyRecipe.SmallestRiver`, `SmallestValley`): a body can have large rivers only, valleys without any water, or none. A region has some 3,000 to 9,000 pieces of such valleys, before 40 to 330.
+
+**Shown to the maintainer** as maps and pictures from 28 to 29 December 2026: dry valleys, cuts and gorges, joints.
+
+### What a landing costs
+
+All Nodes that views from 100 km down to 2 m select in one region, each made once with its water, at three places a body: a large river's valley, high land, any land. One thread of the main machine, old and new in turns.
+
+| Seed | Large rivers only | With small ones | Times |
+| --- | --- | --- | --- |
+| 47: river's valley, high land, any land | 1,558, 752, 2,658 ms | 1,814, 1,153, 4,121 ms | 1.16, 1.53, 1.55; together 1.43 |
+| 338112 | 1,492, 840, 929 ms | 1,931, 1,112, 1,446 ms | 1.29, 1.32, 1.56; together 1.38 |
+
+- **The limit was 1.5.** The dearest Nodes are 80 and 40 km wide (levels 7 and 8): 8.7 and 6.5 ms in place of 3.9 and 3.7, half of all that is added. Each river there is laid out for a handful of points. A cheaper layout for them is a piece of its own. Nodes from 20 km down take 1.3 to 1.6 times as long.
+
+- **Small rivers are left out of the coarsest ground** (levels 5 and 6 of a body of Earth's size, points 5.3 and 2.7 km apart): their valleys fall between the points there. With them in, a landing took 1.84 and 1.80 times as long, and half of what they added went into these few Nodes.
+- **It changes no Node's split:** the Level Error and `Bounds` are the same, and against the true ground 0 of 2.29 million points of these levels lie over it.
+- **Stills from 300 to 30 km** with a low sun, with and without them in far ground: from 150 km down they can't be told apart. From 300 and 400 km slopes are less combed, and the forest's edge no longer reaches into the valleys like fingers, as before this part. A recorded way down onto land shows no jump: both draw together evenly from some 250 km up and are the same from 130 km.
+
+### What a region costs
+
+@@REGION@@
+
+### In the game
+
+@@GAME@@
+
+### Limits, searched again
+
+Four bodies, from 3,000 to 9,000 km radius: 0 of 163,923 Nodes outside their `Bounds`, and 376 of 17.26 million points over the Level Error, 1 in 45,900, where 1 in 10,000 is allowed. The farthest by eleven times, 9 cm. So the tables of the first part stay.
+
+**Depth of cuts,** whole bodies at the game's size: Seed 47 has 3 cells of 1.5 million cut by over 10 m, the deepest 54 m; Seed 338112 has 5 of 1.3 million, the deepest 42 m. One small river cell in a thousand lies over 100 m under the hills around it, in a gorge.
+
+### What it mended
+
+- **Rims beside high rivers** and the ring around a large river's source: hills come down to the foot (`HillsFoot`), and beside a river that lies high they reach no higher than the land around.
+- **The crease between two rivers:** two hills met in a sharp line where a place changed from one river's width to the other's.
+- **Fans of small rivers in one point** at the lowest cell of a large river. They join along its last stretch now, one after the other.
+- **A step in a river's width** where it loses water at a cell. It narrows evenly.
+
+- **Steep volcanoes** (before it was in main): small rivers began on the cone, and their valleys cut it to half its height. None begins on one now, as rain sinks into it and comes out at its foot; one from beyond may cross.
+
+### Weak spots
+
+- **A river can lose water on its way,** as a region's solve can send it another way than the body's map did: one goes from 80 m to 56 m width, one brings 2.3 times the water of the large river it joins ([river-network.md](../design/river-network.md)). @@ISSUE@@
+- **Dry valleys add little by count:** 3.4 in place of 3.5 deeper than 20 m on 10 km of rugged land, where real land has 5.2. They give the land between two rivers a way down. The rest is erosion's.
+- **Where a small river meets a wider one,** its line of water ends some 2.4 samples before it, and a piece of a loop may stand alone there ([water.md](../design/water.md)).
+- **At Low, with a low sun,** the bank of a near river has a row of dark dots: its shadow on a coarse grid.
+- **A comb of valleys side by side** shows from orbit on long even slopes.
+- **Walls of mountain valleys are lower** than in the first part, as part of their height was the rim.
