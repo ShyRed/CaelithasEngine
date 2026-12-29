@@ -205,24 +205,58 @@ public sealed class EffectParticlesTests
         }, iter: 400);
     }
 
+    // What flickers stays within a tenth of its brightness and 2 cm of its place, whatever a Recipe asks for: more could harm a player, or
+    // draw a light's shadow maps anew each Frame. It wavers without a jump, in the first second as after a year, and the same for all
+    // who ask with one Seed.
+    [Fact]
+    public void A_flicker_stays_within_its_bounds_and_never_jumps()
+    {
+        Gen.Select(Gen.Double[0, 6], Gen.Double[0, 5], Gen.Double[0, 5], Gen.Double[0, 40_000_000], Gen.Int[0, 1_000]).Sample((rate, depth, shift, from, seed) =>
+        {
+            var flicker = new Flicker((float)rate, (float)depth, (float)shift);
+            var (low, high, before) = (float.MaxValue, float.MinValue, flicker.At(Seed.From((ulong)seed), from));
+            for (var i = 1; i <= 300; i++)
+            {
+                var seconds = from + (i * Step);
+                var now = flicker.At(Seed.From((ulong)seed), seconds);
+                (low, high) = (Math.Min(low, now), Math.Max(high, now));
+                Assert.InRange(MathF.Abs(now - before), 0, 0.045f);
+                Assert.InRange(flicker.ShiftAt(Seed.From((ulong)seed), seconds).Length(), 0, Flicker.MaxShift);
+                before = now;
+            }
+
+            Assert.InRange(high - low, 0, Flicker.MaxDepth + 1e-5f);
+        }, iter: 300);
+    }
+
     // Every starting Recipe can be drawn, goes on without allocating, and is over when it says so.
     [Fact]
     public void Starting_Recipes_run_without_allocating_and_end()
     {
-        foreach (var recipe in (EffectRecipe[])[EffectRecipes.FootDust, EffectRecipes.Sparks])
+        foreach (var recipe in (EffectRecipe[])[EffectRecipes.FootDust, EffectRecipes.Sparks, EffectRecipes.Candle, EffectRecipes.Torch, EffectRecipes.Campfire()])
         {
+            Assert.All(recipe.Lights, light => light.Validate());
+            var strength = 1.0;
             var records = recipe.Parts.Select(p => new EffectPartRecord(p)).ToArray();
             var run = new EffectRun(recipe);
             run.Start(Seed.From(5), default, Up, Up, new double3(1, 0, 0), 1);
-            Assert.InRange(Alive(), 5, 200);
+            Assert.InRange(Alive(), 1, 200);
             Allocations.AssertNone(() => Alive(), runs: 100);
+
+            // Stopped: nothing is born any more, what lives goes on to its end, and what lasts fades.
+            strength = 0;
+            for (var frame = 0; frame < 240; frame++)
+            {
+                Alive();
+            }
+
             Assert.Equal(0, Alive());
             Assert.True(run.IsOver);
 
             int Alive()
             {
                 Span<EffectMoment> moments = stackalloc EffectMoment[EffectMemory.MaxMoments];
-                run.Advance(Step, default, Up, Up, new double3(3, 0, 0), 1);
+                run.Advance(Step, default, Up, Up, new double3(3, 0, 0), strength);
                 var alive = 0;
                 for (var i = 0; i < run.Parts; i++)
                 {

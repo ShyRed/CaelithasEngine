@@ -215,6 +215,9 @@ public enum EffectImage
 
     /// <summary>A bright dot, drawn out along its way where it is higher than wide: sparks, embers, fireflies.</summary>
     Dot,
+
+    /// <summary>Folded veils that tear at the top: a flame. It stands on its lower edge.</summary>
+    Flame,
 }
 
 /// <summary>What a part shines by itself, in cd/m².</summary>
