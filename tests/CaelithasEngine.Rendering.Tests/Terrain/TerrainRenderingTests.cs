@@ -347,7 +347,7 @@ public sealed class TerrainRenderingTests : IDisposable
         const int Level = 13;
         var place = Place / Place.Length();
         var surface = new RibbedSurface(Radius, place, 3_000, 4 * DetailView.Spacing(Radius, Level), 0.5);
-        var terrain = renderer.AddTerrain(surface, new UniversePosition(new ReferenceFrames().Root, default), new TerrainOptions { MaxLevel = Level, ContactLevel = 0, PixelError = 100, MaxIntegrations = 64, Chunks = 256 });
+        var terrain = renderer.AddTerrain(surface, new UniversePosition(new ReferenceFrames().Root, default), new TerrainOptions { MaxLevel = Level, ContactLevel = Level, PixelError = 100, MaxIntegrations = 64, Chunks = 256 });
         var layer = new TerrainLayer(renderer.CreateMaterial(new MaterialTextureGenerator().Generate(MaterialRecipe.From(MaterialTemplate.Rock, Seed.From(16), 64), new GenContext(new GenScratch(0)))));
         terrain.Material = new TerrainMaterial { Shore = layer, Flat = layer, Steep = layer };
 
