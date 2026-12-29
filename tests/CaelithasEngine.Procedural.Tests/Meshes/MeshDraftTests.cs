@@ -1,7 +1,9 @@
+using System.Collections.Immutable;
 using System.Numerics;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Physics;
+using CaelithasEngine.Procedural.Creatures;
 using CaelithasEngine.Procedural.Meshes;
 using CsCheck;
 
@@ -286,6 +288,180 @@ public sealed class MeshDraftTests
         var outsideLevel = outside.ToDetailLevel(0, switchScreenHeight: 0.01f);
         Assert.True(outsideLevel.Triangles <= budgets.Of(3));
         Assert.Throws<ArgumentException>(() => MeshBundle.Create(levels, budgets, PhysicsDescription.None, caster: outsideLevel));
+    }
+
+    // Two unlike meshes that bend: a rope 2 m long, and an animal's body on a Skeleton, with legs of three bones. However few
+    // triangles a level has, bent by a radian at every joint it lies near the full mesh bent alike. The body's legs are even along
+    // their length, so by their shape alone the simplifier drops the rings its knees bend at: up to 0.21 m off if bones don't count.
+    [Theory]
+    [InlineData("a rope", 0.06f)]
+    [InlineData("a body on a Skeleton", 0.1f)]
+    public void Create_LevelsOfAMeshWithBones_BendAsLevel0Does(string shape, float farthest)
+    {
+        var (joints, parents, limbs) = shape == "a rope" ? Rope() : Body();
+        var scratch = new GenScratch(64 << 20);
+        var mesh = MeshDraft.Take(scratch, 20_000, 100_000);
+        var simple = MeshDraft.Take(scratch, 20_000, 100_000);
+        foreach (var (bones, end, radius) in limbs)
+        {
+            AddLimb(ref mesh, joints, bones, end, radius);
+        }
+
+        mesh.Weld();
+        mesh.Normals();
+        var budgets = new DetailBudgets(20_000, 1_000, 700, 500);
+        var levels = new DetailLevel[MeshBundle.LevelCount];
+        levels[0] = mesh.ToDetailLevel(switchScreenHeight: 0.5f);
+        for (var n = 1; n < levels.Length; n++)
+        {
+            var result = mesh.Simplify(ref simple, budgets.Of(n), maxError: 0.001f);
+            levels[n] = simple.ToDetailLevel(result.Error, switchScreenHeight: 0.5f / (2 << n));
+        }
+
+        // What a game does to a bundle afterwards keeps the bones, too.
+        var bundle = MeshBundle.Create(levels, budgets, PhysicsDescription.None, joints: joints)
+            .Recolour(static v => v.Color ^ 1).WithBoxUvs(0.5f).EndingAt(0.01f);
+
+        Assert.Equal(joints, bundle.Joints);
+        var pose = Turned(joints, parents, 1);
+        var full = Bent(bundle.Levels[0], joints, pose);
+        for (var n = 1; n < MeshBundle.LevelCount; n++)
+        {
+            var level = bundle.Levels[n];
+            Assert.InRange(level.Triangles, 1, budgets.Of(n));
+            var (bent, worst) = (Bent(level, joints, pose), 0f);
+            var i = level.Indices;
+            for (var v = 0; v < full.Length; v += 7)
+            {
+                var best = float.MaxValue;
+                for (var k = 0; k < i.Length; k += 3)
+                {
+                    best = Math.Min(best, Vector3.Distance(full[v], Closest(full[v], bent[(int)i[k]], bent[(int)i[k + 1]], bent[(int)i[k + 2]])));
+                }
+
+                worst = Math.Max(worst, best);
+            }
+
+            Assert.True(worst <= farthest, $"{shape}: bent, Level {n} with {level.Triangles} triangles lies up to {worst} m from Level 0");
+        }
+
+        // Bones without joints for them, too few joints, an Impostor of a mesh at rest, and a vertex that hangs on nothing.
+        Assert.Throws<ArgumentException>(() => MeshBundle.Create(levels, budgets, PhysicsDescription.None));
+        Assert.Throws<ArgumentException>(() => MeshBundle.Create(levels, budgets, PhysicsDescription.None, joints: joints[..^1]));
+        Assert.Throws<ArgumentException>(() => MeshBundle.Create(levels, budgets, PhysicsDescription.None, ImpostorRequest.For(Vector3.Zero), joints: joints));
+        mesh.AddTriangle(0, 1, mesh.AddVertex(new MeshFileVertex { Position = Vector3.One }));
+        var isRefused = false;
+        try
+        {
+            _ = mesh.ToDetailLevel();
+        }
+        catch (InvalidOperationException)
+        {
+            isRefused = true;
+        }
+
+        Assert.True(isRefused);
+    }
+
+    private static (ImmutableArray<Vector3> Joints, int[] Parents, (int[] Bones, Vector3 End, float Radius)[] Limbs) Rope() =>
+        ([.. Enumerable.Range(0, 8).Select(static i => new Vector3(0, i * 0.25f, 0))], [.. Enumerable.Range(-1, 8)], [([0, 1, 2, 3, 4, 5, 6, 7], new Vector3(0, 2, 0), 0.06f)]);
+
+    private static (ImmutableArray<Vector3> Joints, int[] Parents, (int[] Bones, Vector3 End, float Radius)[] Limbs) Body()
+    {
+        var bones = ImmutableArray.CreateBuilder<Bone>();
+        bones.Add(new Bone(-1, new Vector3(0, 1, -0.5f)));
+        bones.Add(new Bone(0, new Vector3(0, 1, 0.1f)));
+        bones.Add(new Bone(1, new Vector3(0, 1.1f, 0.5f)));
+        var legs = ImmutableArray.CreateBuilder<Leg>();
+        var limbs = new List<(int[] Bones, Vector3 End, float Radius)> { ([0, 1, 2], new Vector3(0, 1.4f, 0.9f), 0.18f) };
+        foreach (var (x, z, on) in ((float, float, int)[])[(0.14f, -0.4f, 0), (-0.14f, -0.4f, 0), (0.14f, 0.4f, 1), (-0.14f, 0.4f, 1)])
+        {
+            var upper = bones.Count;
+            bones.Add(new Bone(on, new Vector3(x, 0.95f, z)));
+            bones.Add(new Bone(upper, new Vector3(x, 0.5f, z)));
+            bones.Add(new Bone(upper + 1, new Vector3(x, 0.1f, z)));
+            legs.Add(new Leg(upper, upper + 1, upper + 2, new Vector3(x, 0, z), Vector3.UnitZ));
+            limbs.Add(([upper, upper + 1, upper + 2], new Vector3(x, 0, z), 0.06f));
+        }
+
+        var skeleton = new Skeleton(bones.ToImmutable(), legs.ToImmutable());
+        return (skeleton.Joints, [.. skeleton.Bones.Select(static bone => bone.Parent)], [.. limbs]);
+    }
+
+    // A closed tube along a chain of bones, soft for a third of a bone on either side of each joint.
+    private static void AddLimb(ref MeshDraft mesh, ImmutableArray<Vector3> joints, int[] bones, Vector3 end, float radius)
+    {
+        const int Sides = 16;
+        const int Rings = 12;
+        var first = mesh.VertexCount;
+        var rings = 0;
+        for (var b = 0; b < bones.Length; b++)
+        {
+            var (from, to) = (joints[bones[b]], b + 1 < bones.Length ? joints[bones[b + 1]] : end);
+            var along = Vector3.Normalize(to - from);
+            var across = Vector3.Normalize(Vector3.Cross(along, MathF.Abs(along.X) < 0.9f ? Vector3.UnitX : Vector3.UnitZ));
+            for (var r = b == 0 ? 0 : 1; r <= Rings; r++, rings++)
+            {
+                var t = r / (float)Rings;
+                var weights = t < 1 / 3f && b > 0 ? BoneWeights.Between(bones[b - 1], bones[b], 0.5f + (1.5f * t))
+                    : t > 2 / 3f && b + 1 < bones.Length ? BoneWeights.Between(bones[b], bones[b + 1], 1.5f * (t - (2 / 3f)))
+                    : BoneWeights.On(bones[b]);
+                for (var s = 0; s < Sides; s++)
+                {
+                    var (sin, cos) = MathF.SinCos(s * MathF.Tau / Sides);
+                    var place = Vector3.Lerp(from, to, t) + (((across * cos) + (Vector3.Cross(along, across) * sin)) * radius);
+                    mesh.Weigh(mesh.AddVertex(new MeshFileVertex { Position = place, Color = uint.MaxValue }), weights);
+                }
+            }
+        }
+
+        for (var r = 0; r < rings - 1; r++)
+        {
+            for (var s = 0; s < Sides; s++)
+            {
+                var (a, b) = (first + (r * Sides) + s, first + (r * Sides) + ((s + 1) % Sides));
+                mesh.AddTriangle(a, b, b + Sides);
+                mesh.AddTriangle(a, b + Sides, a + Sides);
+            }
+        }
+
+        for (var s = 1; s < Sides - 1; s++)
+        {
+            var last = first + ((rings - 1) * Sides);
+            mesh.AddTriangle(first, first + s + 1, first + s);
+            mesh.AddTriangle(last, last + s, last + s + 1);
+        }
+    }
+
+    // Every bone turned by an angle against its parent, about axes that change from bone to bone.
+    private static (Vector3 Place, Quaternion Turn)[] Turned(ImmutableArray<Vector3> joints, int[] parents, float angle)
+    {
+        var pose = new (Vector3 Place, Quaternion Turn)[joints.Length];
+        for (var i = 0; i < pose.Length; i++)
+        {
+            var own = Quaternion.CreateFromAxisAngle(i % 3 == 2 ? Vector3.UnitZ : Vector3.UnitX, i % 2 == 0 ? angle : angle * 0.6f);
+            pose[i] = parents[i] < 0 ? (joints[i], own)
+                : (pose[parents[i]].Place + Vector3.Transform(joints[i] - joints[parents[i]], pose[parents[i]].Turn), pose[parents[i]].Turn * own);
+        }
+
+        return pose;
+    }
+
+    // Where a pose puts a level's vertices, each a mix of where its bones would have it.
+    private static Vector3[] Bent(DetailLevel level, ImmutableArray<Vector3> joints, (Vector3 Place, Quaternion Turn)[] pose)
+    {
+        Assert.Equal(level.Vertices.Length, level.Weights.Length);
+        var bent = new Vector3[level.Vertices.Length];
+        for (var v = 0; v < bent.Length; v++)
+        {
+            for (var k = 0; k < BoneWeights.MaxBones; k++)
+            {
+                var (bone, share) = level.Weights[v][k];
+                bent[v] += (pose[bone].Place + Vector3.Transform(level.Vertices[v].Position - joints[bone], pose[bone].Turn)) * (share / (float)BoneWeights.Whole);
+            }
+        }
+
+        return bent;
     }
 
     private static MeshFileMaterial Bark => new(
