@@ -208,15 +208,18 @@ public sealed class BodyGround : IExactGround
 
             var region = RegionOf(number);
             region.LastWant = LastWant;
-            var count = Cut.Needs(node, needed);
+            var (count, all) = (Cut.Needs(node, needed), 0);
             for (var k = 0; k < count; k++)
             {
                 var index = region.Needs.AsSpan().IndexOf(needed[k]);
+                all |= 1 << index;
                 ref var want = ref region.Wants[index];
                 want.Priority = want.Call == _call ? Math.Max(want.Priority, priority) : priority;
                 (want.At, want.Call) = (now, _call);
                 region.Mask |= 1 << index;
             }
+
+            region.Ask(all, now);
         }
     }
 
@@ -442,7 +445,8 @@ public sealed class BodyGround : IExactGround
         return region;
     }
 
-    // One region: asks for the solves it lacks, and mixes once more of them are there than in its ground.
+    // One region: asks for the solves it lacks, and mixes once all are there that some wanted Node needs. Not with every one that comes: a region's
+    // small rivers take a tenth of a second or two each time, and nobody can stand on ground that lacks a solve.
     private void Advance(Region region, long now)
     {
         var (open, highest) = (0, Lingering);
@@ -496,7 +500,7 @@ public sealed class BodyGround : IExactGround
         }
 
         // Ground once given out never changes, so it waits for the rivers in it.
-        if (_hasRivers && there != region.Mixed && (there & region.Mixed) == region.Mixed)
+        if (_hasRivers && there != region.Mixed && (there & region.Mixed) == region.Mixed && region.IsMoreAsked(there, _regions.Time, now, _regions.Linger))
         {
             var maps = new BodyMap?[region.Needs.Length];
             for (var k = 0; k < maps.Length; k++)
@@ -741,6 +745,42 @@ public sealed class BodyGround : IExactGround
         public MixWork? Mixing { get; set; }
 
         public (long At, long Call) LastWant { get; set; }
+
+        // Which needs together some Node asks for, and when it last did. A Node reads the regions around it in at most four ways across and four
+        // down, so there is room for all.
+        private readonly (int Needs, long At)[] _asked = new (int, long)[16];
+
+        /// <summary>Somebody wants a Node that reads all of these.</summary>
+        public void Ask(int all, long now)
+        {
+            var oldest = 0;
+            for (var k = 0; k < _asked.Length; k++)
+            {
+                if (_asked[k].Needs == all || _asked[k].Needs == 0)
+                {
+                    oldest = k;
+                    break;
+                }
+
+                oldest = _asked[k].At < _asked[oldest].At ? k : oldest;
+            }
+
+            _asked[oldest] = (all, now);
+        }
+
+        /// <summary>Whether with these solves a Node's ground can be made that is still wanted and isn't there yet.</summary>
+        public bool IsMoreAsked(int there, TimeProvider time, long now, TimeSpan linger)
+        {
+            foreach (var (all, at) in _asked)
+            {
+                if (all != 0 && (all & ~there) == 0 && (all & ~Mixed) != 0 && time.GetElapsedTime(at, now) <= linger)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
     }
 
     private struct Wanted

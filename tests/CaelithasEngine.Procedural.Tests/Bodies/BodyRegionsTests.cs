@@ -261,6 +261,35 @@ public sealed class BodyRegionsTests : IDisposable
         Assert.Equal(GroundState.Missing, stuck.StateOf(new NodeId(0, 0, 0, 0)));
     }
 
+    // A region is made anew only when all is there that a wanted Node needs. So a Node that needs one solve must not wait for those that others
+    // beside it need, whoever asks first.
+    [Fact]
+    public void Ground_ComesWithTheSolvesItNeeds_ThoughOthersOfItsRegionAreStillMade()
+    {
+        using var gate = new ManualResetEventSlim();
+        using var launch = new Launch(stages: [new RegionHeightStage(), new FakeStage { Fails = region => region == 1 && !Waited(gate), Adds = (region, _) => region }]);
+        var ground = launch.Regions.Of(Earth, Map(Earth), 1);
+        var top = ground.Cut.NodeOf(0);
+        var (inside, beside) = (Middle(top), Corner(top, 1, 5));
+        try
+        {
+            launch.Until(() => ground.StateOf(inside) == GroundState.Exact, "the ground of one solve is made", ground, beside, inside, top);
+            Assert.Equal([GroundState.Missing, GroundState.Missing], [ground.StateOf(beside), ground.StateOf(top)]);
+        }
+        finally
+        {
+            gate.Set();
+        }
+
+        launch.UntilExact(ground, beside, inside, top);
+
+        static bool Waited(ManualResetEventSlim gate)
+        {
+            gate.Wait(TestContext.Current.CancellationToken);
+            return true;
+        }
+    }
+
     // A share of the sea at either end is a promise on exact ground too, also when the body's orbit gives it. The sea is
     // shallow and rugged here: the Bake's own is deep everywhere, and noise would hardly ever fill it.
     [Theory]
