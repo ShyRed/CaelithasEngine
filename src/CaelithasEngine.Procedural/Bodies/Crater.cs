@@ -62,7 +62,12 @@ internal readonly struct Crater
     private const double Bare = 0.75;
     private const double Patchy = 0.9;
     private const double RoughPeak = 0.24;
-    private const double MostRough = 0.3;
+    private const double RoughBeyond = 0.06;
+    private const double RoughFloor = 0.05;
+    private const double RoughPatch = 0.09;
+
+    // No less than any of these, and than the wall's where most lie on it.
+    private const double MostRough = 0.25;
 
     // How steep the wall starts at the floor and ends at the rim, for a depth and a wall of 1.
     private const double Foot = 0.55;
@@ -236,7 +241,7 @@ internal readonly struct Crater
         // The steepest there is where the wall ends at the rim, and on a peak's foot.
         var isPeak = HasPeaksAt(from);
         var steepest = isPeak ? RoughPeak / 0.35 * 16 / _wide : 1.5 * RoughWall * (Bare + (Patchy * MostNoise)) / 0.06;
-        return 1.2 * _rough * ((steepest * (way + (0.2 * bay))) + (block * ((RoughWall * Patchy) + 0.27 + (isPeak ? 1.1 : 0))) + (isPeak ? 1.4 * crag : 0));
+        return 1.2 * _rough * ((steepest * (way + (0.2 * bay))) + (block * ((RoughWall * Patchy) + (3.3 * RoughPatch) + (isPeak ? 1.1 : 0))) + (isPeak ? 1.4 * crag : 0));
     }
 
     /// <summary>How rough a place is: most on the peaks, then on the wall, less beyond the rim and in patches on the floor.</summary>
@@ -263,21 +268,23 @@ internal readonly struct Crater
         var (leaves, leaving) = (Ease((at - _floor + 0.03) / 0.1, out var l), l / 0.1);
         var (patch, patching) = (Ease(0.35 + (2.2 * block), out var p), 2.2 * p);
         var (stands, standing) = block > -Bare / Patchy ? (Bare + (Patchy * block), Patchy) : (0, 0.0);
-        var (wall, beyond, floor) = (RoughWall * stands, 0.06, 0.02 + (0.08 * patch));
+        var (wall, beyond, floor) = (RoughWall * stands, RoughBeyond, RoughFloor + (RoughPatch * patch));
         var rough = (wall * begins * (1 - ends)) + (beyond * ends * (1 - thins)) + (floor * (1 - leaves));
         var along = (wall * ((beginning * (1 - ends)) - (begins * ending))) + (beyond * ((ending * (1 - thins)) - (ends * thinning))) - (floor * leaving);
-        byBlock = (RoughWall * standing * begins * (1 - ends)) + (0.08 * patching * (1 - leaves));
+        byBlock = (RoughWall * standing * begins * (1 - ends)) + (RoughPatch * patching * (1 - leaves));
         byCrag = 0;
         if (at < _wide)
         {
             var q = at / _wide;
             var peak = PeaksAt(1 - (q * q), broken, crag, block, melted * Craggy * Craggy, out var byM, out var byOne, out var byTwo);
-            var part = peak + 0.35;
-            var grows = RoughPeak * 0.35 / (part * part);
-            rough += RoughPeak * peak / part;
-            along -= grows * byM * 2 * q / _wide;
+
+            // They take the floor's place and don't add to it: so nothing is ever rougher than the roughest of all parts.
+            var (share, more) = (peak / (peak + 0.35), RoughPeak - rough);
+            var grows = more * 0.35 / ((peak + 0.35) * (peak + 0.35));
+            rough += more * share;
+            along = (along * (1 - share)) - (grows * byM * 2 * q / _wide);
             byCrag = _rough * grows * byOne;
-            byBlock += grows * byTwo;
+            byBlock = (byBlock * (1 - share)) + (grows * byTwo);
         }
 
         slope = _rough * along * (1 + (bends * (near - (x * fades / (BrokenTo - 1.2)))));
