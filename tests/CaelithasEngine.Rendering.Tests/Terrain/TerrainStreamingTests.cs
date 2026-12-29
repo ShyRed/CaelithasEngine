@@ -199,6 +199,32 @@ public sealed class TerrainStreamingTests
         Assert.All(drawn, node => Assert.Equal((false, true), (node.Ground, node.Liquid)));
     }
 
+    // Ground that leaves out what its grid can't hold is another for the half grid. So after a switch all that is drawn is built again, in place.
+    [Fact]
+    public void Ground_that_fits_its_grid_is_built_again_for_another()
+    {
+        var uploads = new RecordingUploads();
+        using var pool = Pool();
+        using var streamer = new TerrainStreamer(new LevelledSurface(Surface()), new TerrainOptions { PixelError = 16 }, uploads, pool, new FakeTimeProvider());
+        foreach (var step in (int[])[1, 2, 1])
+        {
+            streamer.Step = step;
+            var settled = 0;
+            Eventually.Until(
+                () =>
+                {
+                    streamer.BeginFrame();
+                    var drawn = streamer.Select(Eye(new double3(0.3, 0.8, 0.5), altitude: 800, pitch: -0.3)).ToArray();
+                    streamer.EndFrame();
+                    AssertDrawable(drawn, uploads);
+                    var isDone = drawn.Length > 20 && drawn.All(node => uploads.GridSteps[node.Slot] == step && uploads.GridSteps[node.Coarser?.Slot ?? node.Slot] == step);
+                    settled = isDone && streamer.Stats is { Requested: 0, Integrated: 0 } ? settled + 1 : 0;
+                    return settled == 3;
+                },
+                $"all ground built for every {step}. point");
+        }
+    }
+
     // What stands on the contact level's triangles stands on what is drawn, whatever the grid: level n + 1 at every second
     // point draws level n's own triangles. So the half grid goes one level deeper, past the options' finest too, and holds
     // the ground to the same error. No contact level stays none.
@@ -995,6 +1021,8 @@ public sealed class TerrainStreamingTests
 
         public Dictionary<NodeId, NodeBounds> Bounds { get; } = [];
 
+        public Dictionary<int, int> GridSteps { get; } = [];
+
         // By slot, how far its Node's middle lies from the body's centre, and by how much farther than before a step.
         public Dictionary<int, (double Distance, double Higher)> Middles { get; } = [];
 
@@ -1009,6 +1037,7 @@ public sealed class TerrainStreamingTests
             }
 
             Slots[slot] = chunk.Node;
+            GridSteps[slot] = chunk.GridStep;
             var middle = SurfaceChunk.IndexOf(SurfaceChunk.Quads / 2, SurfaceChunk.Quads / 2);
             Middles[slot] = (chunk.Points[middle].Length(), chunk.IsStep ? chunk.Higher[middle] : 0);
         }
