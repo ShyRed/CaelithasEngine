@@ -95,7 +95,7 @@ Large rivers take in side rivers by the new rule too. On three bodies, some 9,30
 
 ## Weak spots
 
-- **A river can lose water on its way,** as a region's solve can send it another way than the body's map did: one goes from 80 m to 56 m width, one brings 2.3 times the water of the large river it joins ([river-network.md](../design/river-network.md)). @@ISSUE@@
+- **A river can lose water on its way,** as a region's solve can send it another way than the body's map did: one goes from 80 m to 56 m width, one brings 2.3 times the water of the large river it joins ([river-network.md](../design/river-network.md)). That is [#602](https://github.com/ShyRed/CaelithasEngine/issues/602).
 - **Dry valleys add little by count:** 3.4 in place of 3.5 deeper than 20 m on 10 km of rugged land, where real land has 5.2. They give the land between two rivers a way down. The rest is erosion's.
 - **Three side rivers at one place** of a large river, its mouth or source: one of them breaks off before it ([water.md](../design/water.md)). 3 of 23,000 joints have it.
 - **A brook thinner than a pixel** falls into dashes where it runs across the view, at Low from some 2.5 km ([water.md](../design/water.md)).
