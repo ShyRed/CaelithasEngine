@@ -1093,12 +1093,38 @@ public sealed unsafe class AtmosphereTests : IDisposable
 
         Assert.True(fog.IsOver);
         Assert.Equal(empty, Shown(), 1e-6);
+
+        // A flame shines in the dark, and however it wavers it never darkens the lit wall behind it.
+        var fire = renderer.AddEffect(EffectRecipes.Campfire(2) with { Lights = [] }, new UniversePosition(zone, new double3(0, -0.6, -5)));
+        var inTheDark = Dimmest();
+        lamp = renderer.AddLight(new UniversePosition(zone, new double3(0, 0, -14)));
+        (lamp.Candela, lamp.Reach) = (1_000, 4);
+        var beforeTheWall = Dimmest();
+        TestContext.Current.TestOutputHelper?.WriteLine($"a flame's dimmest moment: {inTheDark:E3} in the dark, {beforeTheWall:E3} before the wall of {bright:E3} cd/m²");
+        Assert.True(inTheDark > 10 * empty, "The flame doesn't show.");
+        Assert.True(beforeTheWall > 0.98 * bright, "The flame darkens the wall.");
+        Assert.True(renderer.RemoveEffect(fire));
+        renderer.RemoveLight(lamp);
+        Assert.Equal(empty, Shown(), 1e-6);
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
 
         double Shown()
         {
             readback.Capture(host);
             return AtmosphereReference.Luminance(readback.Mean(size.X / 2, size.Y / 2)) / renderer.Exposure.Scale;
+        }
+
+        double Dimmest()
+        {
+            var least = double.MaxValue;
+            for (var i = 0; i < 8; i++)
+            {
+                host.Advance(TimeSpan.FromSeconds(0.13));
+                host.Client.RunFrame();
+                least = Math.Min(least, Shown());
+            }
+
+            return least;
         }
     }
 

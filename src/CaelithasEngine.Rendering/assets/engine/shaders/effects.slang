@@ -46,7 +46,7 @@ struct EffectDraw
     uint seed;
     uint slots;
     uint newest;
-    float newestAge;
+    float newestAge;     // of what lasts: a clock in seconds
     float3 up;
     uint moments;
     float3 way;
@@ -61,7 +61,7 @@ struct EffectDraw
     uint part;
     uint firstParticle;
     float dense;         // how many particles each that shows stands for
-    uint unused;
+    float beat;          // the flicker's brightness, about 1, as the Effect's light has it
 };
 
 // EffectMoment.
@@ -77,10 +77,12 @@ struct Particle
 {
     float4 place;        // xyz: its middle in view axes; w: its opacity, 0 to 1
     float4 right;        // xyz: half its width across; w: its own number, which its picture is made from
-    float4 up;           // xyz: half its height along; w: the share of its life that has passed
+    float4 up;           // xyz: half its height along; w: the share of its life that has passed, a flame's age in seconds
     float4 lit;          // rgb: what it shows of light from everywhere and of the mist before it; w: its picture, and after the
                          // point how much of the directed light is firelight, 0 to 0.9 for all of it
-    float4 directed;     // rgb: what it shows of light from one way, facing it; w: metres it softens over before the ground
+    float4 directed;     // rgb: what it shows of light from one way, facing it; w: metres it softens over before the ground.
+                         // A flame: x: how torn it is, 0 to 1; y: how many of its heights its picture climbs a second;
+                         // z: how bright it is beside its brightest, 0 to 1; its lit.r: what bright ground behind it shows
     float4 toLight;      // xyz: that way, as long as the light has one; w: how much shows where the light passes through a puff,
                          // how many times longer than wide a dot is
     float4 glow;         // rgb: what it shines by itself; w: how much of it is there, 0 to 1
@@ -102,6 +104,10 @@ static const float Tau = 6.28318530718;
 // EffectParticles' constants and draws.
 static const float ShareEdge = 0.1;
 static const float SwirlRate = 2.0;
+// EffectImage.
+static const uint Puff = 0;
+static const uint Flame = 2;
+
 static const uint DrawnLife = 0;
 static const uint DrawnTurn = 1;
 static const uint DrawnAway = 2;
@@ -111,8 +117,9 @@ static const uint DrawnSwirlX = 5;
 static const uint DrawnSwirlY = 6;
 
 // A picture is at least this many pixels wide, about half of which shows; what is thinner shines that much less, so a spark far off
-// doesn't flicker and a slanted one isn't cut into dots.
+// doesn't flicker and a slanted one isn't cut into dots. A dot, bright to its middle, needs one more to look round.
 static const float LeastPixels = 2.5;
+static const float LeastDotPixels = 3.5;
 
 // As mist.slang.
 static const float MistFar = 200.0;
@@ -187,6 +194,7 @@ struct Placed
     float opacity;
     float brightness;
     float fade;
+    float clock;         // seconds: its age, and of what lasts how long the Effect goes on
 };
 
 // EffectParticles.At.
@@ -274,6 +282,7 @@ Placed particleAt(EffectPart part, EffectDraw draw, uint slot)
     p.opacity = curve(part.opacityAt, part.opacity, life);
     p.brightness = curve(part.brightnessAt, part.brightness, life) * strength;
     p.fade = fade;
+    p.clock = kind == Lasting ? draw.newestAge : age;
     return p;
 }
 
@@ -337,9 +346,18 @@ void placeParticles(uint3 group : SV_GroupID, uint lane : SV_GroupIndex)
     EffectPart part = parts[draw.part];
     Placed placed = particleAt(part, draw, slot);
     float3 p = intoView(draw, placed.place);
-    float depth = -p.z;
     uint image = uint(part.color.w);
-    bool puff = image == 0;
+    bool puff = image == Puff;
+    bool flame = image == Flame;
+    float3 along = intoView(draw, part.more.w > 0.0 ? placed.velocity : draw.up);
+    along /= max(length(along), 1e-6);
+    if (flame)
+    {
+        // It stands on its foot.
+        p += along * (0.5 * placed.height);
+    }
+
+    float depth = -p.z;
 
     // What comes too near the eye thins out before it fills the View or is cut by it: a puff is whole at 1.4 of its widths and gone at
     // 0.6, so that none covers more than about a quarter of the View.
@@ -350,8 +368,6 @@ void placeParticles(uint3 group : SV_GroupID, uint lane : SV_GroupIndex)
     {
         // Along its way, as long as that shows from here, or upright.
         float3 toEye = -p / max(length(p), 1e-6);
-        float3 along = intoView(draw, part.more.w > 0.0 ? placed.velocity : draw.up);
-        along /= max(length(along), 1e-6);
         float3 flatAlong = along - (toEye * dot(along, toEye));
         float shows = length(flatAlong);
         flatAlong = shows > 1e-3 ? flatAlong / shows : normalize(float3(0.0, 1.0, 0.0) - (toEye * toEye.y));
@@ -364,7 +380,7 @@ void placeParticles(uint3 group : SV_GroupID, uint lane : SV_GroupIndex)
         }
 
         // Thinner than a pixel, it is drawn as wide as one and shines and hides less.
-        float least = LeastPixels * view->projection.w * depth / view->projection.y;
+        float least = (puff || flame ? LeastPixels : LeastDotPixels) * view->projection.w * depth / view->projection.y;
         float thin = saturate(width / least) * saturate(height / least);
         width = max(width, least);
         height = max(height, least);
@@ -394,14 +410,38 @@ void placeParticles(uint3 group : SV_GroupID, uint lane : SV_GroupIndex)
         o.place = float4(p, 1.0 - pow(1.0 - min(placed.opacity, 0.98), puff ? draw.dense : 1.0));
         o.place.w *= thin;
         o.right = float4(across * (0.5 * width), number(draw.seed, uint(part.births.x) == PerSecond ? draw.newest - slot : slot, 7u));
-        o.up = float4(flatAlong * (0.5 * height), placed.life);
+        o.up = float4(flatAlong * (0.5 * height), flame ? placed.clock : placed.life);
         o.lit = float4((color * mean * before.a) + before.rgb, part.color.w + (0.9 * brightnessOf(fires) / max(brightnessOf(directed), 1e-9)));
         o.directed = float4(color * directed * before.a, puff ? 0.5 * width : 0.02);
         o.toLight = float4(toLight, puff ? through : height / width);
         float3 g = along3(part.glowAt, placed.life);
         float3 glow = part.glow[0].rgb + ((part.glow[1].rgb - part.glow[0].rgb) * g.x) + ((part.glow[2].rgb - part.glow[1].rgb) * g.y)
             + ((part.glow[3].rgb - part.glow[2].rgb) * g.z);
-        o.glow = float4(glow * (placed.brightness * view->sky.w * before.a * thin), fade);
+        o.glow = float4(glow * (placed.brightness * draw.beat * view->sky.w * before.a * thin), fade);
+        if (flame)
+        {
+            // A candle's is smooth. What is higher tears, all of it from a fifth of a metre on. Those that show stand for the others.
+            float most = max(max(max(part.brightness.x, part.brightness.y), max(part.brightness.z, part.brightness.w)), 1e-9);
+            float beside = placed.brightness / most;
+            o.directed = float4(smoothstep(0.03, 0.22, placed.height), length(placed.velocity) / max(placed.height, 1e-3), beside, 0.1 * placed.height);
+
+            // It shows nearly as bright in every light, as a photograph is exposed for its flame, and by day lifted, by three stops at
+            // most. Where the picture is exposed for a dark night, what it lights runs to white, and it goes with that by the same rule
+            // (hold-color.slang). As a whole, so its folds keep their contrast.
+            float start = view->localLook.x;
+            float own = max(brightnessOf(glow), 1e-9);
+            float whole = own * most * view->sky.w;
+            float shows = whole > start ? start * pow(whole / start, 0.0625) * pow(max(whole / (4000.0 * start), 1.0), 0.1875) : min(start, 8.0 * whole);
+
+            // Fewer sheets shine more each, but not all of what is left out, or they would be white.
+            o.glow.rgb = glow * (shows / own * lerp(1.0, 0.52, o.directed.x) * beside * draw.beat * before.a * thin * sqrt(draw.dense));
+
+            // What bright ground behind it shows: in the light of sun and sky, and a metre off in its own, by its size. Its own counts
+            // more than twice, as the ground is nearer than that at its foot, and golden ground that a sheet covers with an orange no
+            // brighter turns pink.
+            float ownLight = 0.03 * whole * placed.width * placed.height;
+            o.lit.x = (0.3 * brightnessOf(mean + sun + second.color)) + (2.5 * brightnessOf(holdColor(glow * (ownLight / own), start)));
+        }
     }
 
     placedParticles[draw.firstParticle + slot] = o;
@@ -498,6 +538,56 @@ float3 shown(float3 light, float picture)
     return (light * (1.0 - fires)) + holdColor(light * fires, view->localLook.x);
 }
 
+// How much of a flame's light a point of its picture gives: x across, -1 to 1, y from its foot to its tip, 0 to 1. Folded veils, thin
+// and see-through between their folds, that climb, sway and tear the more the higher; a small flame is one smooth drop.
+float flameAt(float2 at, float clock, float own, float torn, float climbs)
+{
+    uint seed = uint(own * 16777216.0);
+    float flow = clock * climbs;
+    float v = at.y;
+    float sway = (noiseAt(float2(0.5, (v * 1.2) - (flow * 0.8)), seed + 1u).x * 0.6) + (noiseAt(float2(0.5, (v * 2.9) - (flow * 1.05)), seed + 2u).x * 0.3);
+    float2 q = float2((at.x + (torn * (0.12 + v) * sway * 0.8)) * 1.5, (v * 2.1) - flow);
+    float2 bend = float2(noiseAt((q * float2(1.2, 1.1)) + float2(3.0, 0.0), seed + 3u).x, noiseAt((q * float2(1.2, 1.1)) + float2(9.0, 7.0), seed + 4u).x);
+    float tears = noiseAt((q * float2(2.1, 1.35)) + (0.6 * bend), seed + 5u).x;
+    if (octaves > 2.0)
+    {
+        // A finer outline. Finer folds would fray the sheets into strands.
+        tears += 0.5 * v * noiseAt((q * float2(4.6, 2.6)) + (bend.yx * float2(1.2, 1.0)), seed + 6u).x;
+    }
+
+    float outline = 1.62 * sqrt(v + 0.012) * pow(1.0 - v, 0.8);
+    float inside = outline - abs(q.x / 1.5) - (torn * (0.10 + (0.95 * v)) * ((tears * 0.8) + 0.22));
+
+    // The picture's own sides never show.
+    inside = min(inside, (2.0 * (1.0 - abs(at.x))) - (0.2 * torn * (tears + 1.0)));
+    // An edge is never thinner than a pixel and a half, nor is a fold, or they fall apart into dots as they move.
+    float body = smoothstep(0.0, max(0.09 + lerp(0.4, 0.25 * v, torn), 1.5 * fwidth(inside)), inside);
+
+    // Broad folds shine where a sheet is seen edge on: long ones along the way, and finer ones between them.
+    float2 from = (q * float2(1.5, 0.62)) + (bend * float2(1.1, 0.5));
+    float folds = 0.0;
+    float weight = 1.0;
+    float whole = 0.0;
+    for (int layer = 0; layer < 2; layer++)
+    {
+        float across = noiseAt(from, seed + 10u + uint(layer)).x;
+        float edge = saturate(1.0 - length(float2(across, 0.5 * fwidth(across))));
+        folds += weight * pow(edge, 4.0 + (2.0 * float(layer)));
+        whole += weight;
+        weight *= 0.62;
+        from = (from * float2(1.9, 1.75)) + (bend.yx * float2(0.9, 0.6)) + float2(5.0, 0.0);
+    }
+
+    float thick = saturate(inside / 0.8);
+    float veil = 0.05 + (1.7 * folds / whole) + (0.45 * thick * thick);
+    veil *= (1.0 - smoothstep(0.72, 1.0, v)) * smoothstep(0.0, 0.16, v) * max(1.7 - (1.6 * v), 0.15);
+
+    // A candle: dark over the wick, brightest above the middle.
+    float drop = smoothstep(-0.05, 0.4, v - 0.1 + (0.35 * abs(at.x))) * (1.05 - (0.25 * v));
+
+    return body * lerp(drop, veil, torn);
+}
+
 struct Shown
 {
     float4 color : SV_Target0;    // premultiplied: an opacity of 0 only adds
@@ -513,7 +603,7 @@ Shown effectFragment(Drawn input)
     float fade = input.color.w;
     float glowing = 0.0;
     float3 light = float3(0.0);
-    if (uint(input.lit.w) == 0)
+    if (uint(input.lit.w) == Puff)
     {
         // A puff: thick in the middle, thinning all the way to a ragged rim, more so as it grows old.
         if (square >= 1.0)
@@ -545,6 +635,20 @@ Shown effectFragment(Drawn input)
         opacity *= cover;
         glowing = cover;
     }
+    else if (uint(input.lit.w) == Flame)
+    {
+        // An orange body and folds that stand out far brighter. It hides what is behind it, but no more than it outshines: a flame is
+        // never darker than the ground or the wall it lights.
+        float veil = flameAt(float2(input.at.x, (0.5 * input.at.y) + 0.5), life, input.color.z, input.directed.x, input.directed.y);
+        // White at the foot, orange in the middle and towards the tips, by the shares photographs have.
+        glowing = (0.15 * veil) + (veil * veil * veil);
+        opacity = min(0.9 * saturate(3.0 * veil) * saturate(input.directed.z), brightnessOf(input.glow) * glowing / max(input.lit.x, 1e-9));
+        if (flat > 0.0)
+        {
+            // Three tones: a pale core, the flame and its rim.
+            glowing = (smoothstep(0.08, 0.12, glowing) + smoothstep(0.35, 0.4, glowing) + smoothstep(0.75, 0.8, glowing)) / 3.0;
+        }
+    }
     else
     {
         // A dot, brightest in its middle; drawn out along its way it is as bright up to its head, and its tail fades.
@@ -560,8 +664,30 @@ Shown effectFragment(Drawn input)
     float before = (view->projection.z / max(scene, 1e-9)) - input.depth;
     fade *= saturate(before / input.directed.w);
     float3 glow = input.glow * (glowing * fade);
+    if (uint(input.lit.w) == Puff)
+    {
+        glow = holdColor(glow, view->localLook.x);
+    }
+    else if (uint(input.lit.w) != Flame)
+    {
+        // Held before it falls off to its rim: a spark that is held far would shine at its corners as in its middle.
+        glow = holdColor(input.glow * fade, view->localLook.x) * glowing;
+    }
+    else
+    {
+        // Its core is yellower and its rim redder than its colour. As photographs have it, the hue goes by how bright it shows: a wood
+        // fire's green is 0.15 of its red up to a middle brightness, 0.3 a stop above and half in the core. More so in Anime, whose core
+        // is nearly white.
+        float3 hue = max(input.glow / max(max(input.glow.r, max(input.glow.g, input.glow.b)), 1e-9), float3(0.05));
+        float hot = saturate(glowing * input.directed.z);
+        float bright = brightnessOf(glow);
+        float turn = clamp(0.4 - (0.4 * log2(max(1.13 * bright / view->localLook.x, 1.0))), -0.5, 0.4);
+        glow *= pow(hue, float3(flat > 0.0 ? 0.6 - (1.3 * hot) : turn));
+        glow *= flat > 0.0 ? 1.0 : bright / max(brightnessOf(glow), 1e-9);
+        glow = lerp(glow, float3(max(glow.r, max(glow.g, glow.b))) * float3(1.0, 0.9, 0.55), flat * smoothstep(0.7, 0.9, hot));
+    }
+
     opacity *= fade;
-    glow = holdColor(glow, view->localLook.x);
     Shown o;
     o.color = float4((light * opacity) + glow, opacity);
     float bright = brightnessOf(glow);
