@@ -46,6 +46,24 @@ Read at commit a8bc2d54ff [V]:
 - **Licence:** the mesh and all 24 shapes begin with "This asset was explicitly released as CC0 in september 2020", and skeleton and weights name CC0 with their owners. The licence text of the repository says so for all its data; the program is AGPL.
 - **Sexual content** is in files of its own (genitals, bulge, pregnancy), and in one hidden helper of the mesh (182 quads).
 
+## MakeClothes and its garments
+
+From its [introduction](https://static.makehumancommunity.org/assets/creatingassets/makeclothes/introduction.html) and the [format's description](https://static.makehumancommunity.org/oldsite/documentation/file_formats_and_extensions.html) [V]; its code wasn't opened.
+
+- **A garment** is an OBJ and a `.mhclo` file. Each line of that is a point: three points of the body, a share of each, and an offset. Three more lines name two points of the body for each axis and their distance when the garment was made, which scale the offsets.
+- **Hidden parts:** a list of the body's points under it. **Order:** `z_depth`, 50 by default. **Bone weights:** none of its own, they follow the three points. **One material** a garment.
+- **Not described:** how the hidden points are written, and what `verts 0` means.
+
+Its packs come as [CC0 or CC BY](https://static.makehumancommunity.org/assets/assetpacks.html), sorted by licence, with author and licence for each piece [V]. Those near ours, all CC0 by the packs' pages; each file has to be read before use:
+
+| Piece | Author | Pack |
+| --- | --- | --- |
+| Viking tunic, trousers, boots | RehmanPolanski | [suits02](https://static.makehumancommunity.org/assets/assetpacks/suits02.html), 183 MB |
+| Monk's robe, with its hood up or down | Donitz | the same |
+| Templar's helmet | javherre | [hats02](https://static.makehumancommunity.org/assets/assetpacks/hats02.html), 22 MB |
+
+The Viking tunic would test our fit beside a mesh somebody modelled. The same pack holds suits after characters of films and comics, which a CC0 note doesn't free: never take a pack as a whole.
+
 ## Clothes and helms
 
 | | Size | Source |
