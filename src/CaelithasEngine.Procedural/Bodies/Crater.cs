@@ -35,9 +35,14 @@ internal readonly struct Crater
 
     // Terraces: how far blocks lie up or down along them, in steps, and how far the rim runs in and out, in ways
     // to it. The floor's hummocks, of the depth, and how high the highest of a group of peaks stands against one alone.
-    private const double Block = 0.6;
+    private const double Block = 1.6;
     private const double Bay = 0.1;
     private const double Hummock = 0.04;
+
+    // How far a face at the rim is taller than one at the floor, and how the stretches lie that have terraces at all.
+    private const double Taller = 0.35;
+    private const double HalfHave = 0.6;
+    private const double Stretch = 1.1;
     private const double Lowest = 0.3;
     private const double Lumps = 1.1;
     private const double MostNoise = GradientNoise.MaxValue;
@@ -164,21 +169,21 @@ internal readonly struct Crater
         double height, along;
         if (Math.Abs(at - 1) >= soft)
         {
-            height = Broken(at, broken, block, out along, out byBlock);
+            height = Broken(at, broken, bay, block, out along, out byBlock, out byBay);
         }
         else
         {
-            var (inner, outer) = (Broken(1 - soft, broken, block, out var up, out var innerBy), Sharp(1 + soft, out var down));
+            var (inner, outer) = (Broken(1 - soft, broken, bay, block, out var up, out var innerBy, out var innerByBay), Sharp(1 + soft, out var down));
             var wide = 2 * soft;
             var t = (at - 1 + soft) / wide;
             var u = 1 - t;
             along = (6 * t * u * (outer - inner) / wide) + (u * (1 - (3 * t)) * up) + (t * ((3 * t) - 2) * down);
-            byBlock = innerBy * (1 + (2 * t)) * u * u;
+            (byBlock, byBay) = (innerBy * (1 + (2 * t)) * u * u, innerByBay * (1 + (2 * t)) * u * u);
             height = (inner * (1 + (2 * t)) * u * u) + (outer * t * t * (3 - (2 * t))) + (up * wide * t * u * u) - (down * wide * t * t * u);
         }
 
         slope = along * (1 + (bends * (near - (x * fades / (BrokenTo - 1.2)))));
-        byBay = along * Bay * broken * x * near;
+        byBay += along * Bay * broken * x * near;
         return height;
     }
 
@@ -224,7 +229,7 @@ internal readonly struct Crater
 
         if (isBroken && near < 1)
         {
-            var off = _broken * _depth * (((0.5 + (Block * MostNoise)) / _steps) + 0.06);
+            var off = _broken * _depth * (((0.5 + (Block * MostNoise)) / _steps) + 0.15);
             (low, high) = (Math.Max(low - off, _rim - (_depth * (1 + (Hummock * MostNoise)))), Math.Max(high, Math.Min(high + off, _rim)));
         }
 
@@ -245,9 +250,9 @@ internal readonly struct Crater
     }
 
     // As Sharp, with terraces on the wall, hummocks on the floor and peaks of unlike height.
-    private double Broken(double x, double broken, double block, out double slope, out double byBlock)
+    private double Broken(double x, double broken, double bay, double block, out double slope, out double byBlock, out double byBay)
     {
-        byBlock = 0;
+        (byBlock, byBay) = (0, 0);
         if (x > 1)
         {
             return Sharp(x, out slope);
@@ -267,23 +272,30 @@ internal readonly struct Crater
             var plain = t * (_foot + (t * (second + (t * third))));
             var steep = _foot + (t * ((2 * second) + (3 * third * t)));
 
-            // Each step is a tread and then a face. Along the wall they shift, most in its middle.
-            var shift = Block * 4 * t * (1 - t);
+            // Each step is a tread and then a face. Along the wall they shift, most in its middle, so that they are blocks and no rings, and
+            // some stretches have none.
+            var rest = 1 - t;
+            var shift = Block * 16 * t * t * rest * rest;
             var u = (_steps * t) + (shift * block);
             var step = Math.Floor(u);
             var face = Ease(((u - step) * 2) - 1, out var rises);
             var stairs = (step + face) / _steps;
-            height += _depth * (plain + (broken * (stairs - plain)));
-            slope += _depth / wall * (steep + (broken * ((2 * rises * (1 + (Block * 4 * (1 - (2 * t)) * block / _steps))) - steep)));
-            byBlock += _depth * broken * 2 * rises * shift / _steps;
+            var tall = stairs * (1 - Taller + (Taller * stairs));
+            var grows = 2 * rises * (1 - Taller + (2 * Taller * stairs));
+            var have = Ease(HalfHave + (Stretch * bay), out var ending);
+            var part = broken * have;
+            height += _depth * (plain + (part * (tall - plain)));
+            slope += _depth / wall * (steep + (part * ((grows * (1 + (Block * 32 * t * rest * (1 - (2 * t)) * block / _steps))) - steep)));
+            byBlock += _depth * part * grows * shift / _steps;
+            byBay += _depth * broken * (tall - plain) * ending * Stretch;
         }
 
         if (x < _wide)
         {
             var q = x / _wide;
             var m = 1 - (q * q);
-            var tall = Ease(0.5 + (1.2 * block), out var lumps);
-            var times = 1 + (broken * (Lowest + (Lumps * tall) - 1));
+            var high = Ease(0.5 + (1.2 * block), out var lumps);
+            var times = 1 + (broken * (Lowest + (Lumps * high) - 1));
             height += _peak * m * m * times;
             slope -= 4 * _peak * q * m * times / _wide;
             byBlock += _peak * m * m * broken * Lumps * lumps * 1.2;
