@@ -492,6 +492,10 @@ _Avoid_: stroke, ink, edge highlight
 One of the sun's shadow maps, a layer of one array: an orthographic box around a slice of the first View's frustum, fitted by a sphere and snapped to whole texels, that the Views' receivers read. Up to four, nearest first. Every one after the first is cached, and at Shadow Quality Low the first too: it keeps what it drew, scrolls as the camera moves and redraws only what changed.
 _Avoid_: shadow map (the image; a cascade is its fit and its layer), CSM split, shadow level
 
+**Still Map**:
+A cached Shadow Cascade's second map while something moves in it: it holds the shadows of what stands still alone, so that where something moves the first map takes them from there and draws only what moves.
+_Avoid_: static shadow map, base map, shadow backup
+
 **Caster Level**:
 A mesh's optional extra level that only the cached Shadow Cascades draw, never the Views: opaque and still, so it casts with no alpha test and no wind, keeping the mesh's silhouette within its last Detail Level's budget. A tree's is its Level 3 with solid, shrunk leaf cards.
 _Avoid_: shadow LOD, shadow proxy, impostor caster
