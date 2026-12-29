@@ -910,17 +910,32 @@ float4 patternsAt(uint slot, float3 point, float3 rise, float longer, float scal
     return sum;
 }
 
-// rules: the weights of the Node's classes, which come back with each pixel at a wood's edge in it or not at all. Where they end is a matter of the place on the
+// What livelyGround needs of a terrain's row: the patterns' origin and material, and the row of each of the Node's four classes.
+struct LivelyRow
+{
+    float4 patterns;
+    uint material;
+    uint4 first;
+    uint4 second;
+    uint4 third;
+    uint4 fourth;
+};
+
+uint4 lookAt(LivelyRow row, uint i)
+{
+    return i == 0u ? row.first : i == 1u ? row.second : i == 2u ? row.third : row.fourth;
+}
+
+// groundX, groundY: how far the ground moves for each pixel. rules: the weights of the Node's classes, which come back with each pixel at a wood's edge in it or not at all. Where they end is a matter of the place on the
 // body alone, and only how much of it is wooded one of the points drawn, so it is the same however finely the ground is drawn.
-LivelyGround livelyGround(TerrainOut input, float3 viewNormal, float3 planes, inout float4 rules)
+LivelyGround livelyGround(TerrainOut input, LivelyRow row, float3 viewNormal, float3 planes, float3 groundX, float3 groundY, inout float4 rules)
 {
     LivelyGround lively;
     lively.cover = 0.0;
     lively.colour = float3(0.0, 0.0, 0.0);
     lively.brightness = 1.0;
     lively.moss = 0.0;
-    TerrainLook* row = lookOf(input.terrain);
-    float4 origin = row->patterns;
+    float4 origin = row.patterns;
     if (origin.w <= 0.0)
     {
         return lively;
@@ -945,7 +960,7 @@ LivelyGround livelyGround(TerrainOut input, float3 viewNormal, float3 planes, in
             continue;
         }
 
-        uint4 look = row->classLooks[(layer >> 16) & 63u];
+        uint4 look = lookAt(row, i);
         if (look.w != 0u)
         {
             wooded += weight;
@@ -969,12 +984,12 @@ LivelyGround livelyGround(TerrainOut input, float3 viewNormal, float3 planes, in
     }
 
     lively.colour = (woods + plants) / max(wooded + bushes, 1e-4);
-    uint slot = lowSlot(materialAt(uint(row->textures.y)).baseColorNormal);
+    uint slot = lowSlot(materialAt(row.material).baseColorNormal);
     float3 up = normalize(eyeHigh.xyz + input.relative);
     float3 point = origin.xyz + (input.relative * origin.w);
     float3 rise = up * (input.farGround.x * origin.w);
-    float3 dx = ddx(input.relative) * origin.w;
-    float3 dy = ddy(input.relative) * origin.w;
+    float3 dx = groundX * origin.w;
+    float3 dy = groundY * origin.w;
     float away = length(input.viewPosition);
     float facing = max(saturate(dot(normalize(viewNormal), -input.viewPosition / max(away, 1e-3))), 0.15);
     float pixel = away * (view->projection.w / view->projection.y) / facing;
@@ -1005,7 +1020,7 @@ LivelyGround livelyGround(TerrainOut input, float3 viewNormal, float3 planes, in
         for (uint i = 0; i < 4; i++)
         {
             uint layer = layerOf(input.layers, i);
-            float by = isLively(layer) && row->classLooks[(layer >> 16) & 63u].w != 0u ? inside : outside;
+            float by = isLively(layer) && lookAt(row, i).w != 0u ? inside : outside;
             rules *= float4(i == 0u ? by : 1.0, i == 1u ? by : 1.0, i == 2u ? by : 1.0, i == 3u ? by : 1.0);
         }
     }
@@ -1094,13 +1109,41 @@ float4 texturedFragment(TerrainOut input) : SV_Target
     planes /= max(planes.x + planes.y + planes.z, 1e-12);
     uint dominant = planes.x >= planes.y && planes.x >= planes.z ? 0u : planes.y >= planes.z ? 1u : 2u;
 
+    // All this takes from its terrain's row is read here, where the row's address is worked out, outside of every branch and loop, and is used before the
+    // layers, so none of it is held through their sampling. Read further down, inside a branch, an AMD driver adds another register to the address
+    // (#533, gpu-workarounds.md): it read somewhere else, and far ground glowed or went dark in some launches.
+    TerrainLook* row = lookOf(input.terrain);
+    bool far = HasFarField != 0u;
+    float4 none = float4(0.0, 0.0, 0.0, 0.0);
+    float4 farOrigin = far ? row->origin : none;
+    float4 farTints = far ? row->tint : none;
+    float4 farPatches = far ? row->patches : none;
+    float4 farForest = far ? row->forest : none;
+    float4 forestRange = far ? row->forestRange : none;
+    uint3 kindKey = far ? row->kindKey.xyz : uint3(0u, 0u, 0u);
+    uint3 lightKey = far ? row->lightKey.xyz : uint3(0u, 0u, 0u);
+    uint3 forestKey = far ? row->forestKey.xyz : uint3(0u, 0u, 0u);
+    LivelyRow lookRow;
+    if (HasClasses != 0u)
+    {
+        lookRow.patterns = row->patterns;
+        lookRow.material = uint(row->textures.y);
+        lookRow.first = row->classLooks[(input.layers.x >> 16) & 63u];
+        lookRow.second = row->classLooks[(input.layers.y >> 16) & 63u];
+        lookRow.third = row->classLooks[(input.layers.z >> 16) & 63u];
+        lookRow.fourth = row->classLooks[(input.layers.w >> 16) & 63u];
+    }
+
+    // How far the ground moves for each pixel: taken here too, as within a branch that not every pixel of a quad takes it is anything.
+    float3 groundX = HasClasses != 0u ? ddx(input.relative) : float3(0.0, 0.0, 0.0);
+    float3 groundY = HasClasses != 0u ? ddy(input.relative) : float3(0.0, 0.0, 0.0);
     bool large = isLarge(input.layers);
     float4 rules = large ? float4(1.0, 0.0, 0.0, 0.0) : rulesNow(input.height, input.slope, input.ruledBefore);
     float dry = landNow(input.height, input.ruledBefore);
     LivelyGround lively;
     if (HasClasses != 0u && !large)
     {
-        lively = livelyGround(input, viewNormal, planes, rules);
+        lively = livelyGround(input, lookRow, viewNormal, planes, groundX, groundY, rules);
     }
     else
     {
@@ -1139,20 +1182,6 @@ float4 texturedFragment(TerrainOut input) : SV_Target
 
     // The far field (TerrainMaterial.FarField). A pixel's footprint comes from the distance and the ground's lean to the
     // eye, not from screen derivatives, which are constant over a triangle and would show the far grid's facets.
-    // All it takes from its row is read here, where the row's address is worked out, and is used before the layers, so none of it is held
-    // through their sampling. Read further down, inside a branch, an AMD driver adds another register to the address
-    // (#533, gpu-workarounds.md): it read somewhere else, and far ground glowed or went dark in some launches.
-    TerrainLook* row = lookOf(input.terrain);
-    bool far = HasFarField != 0u;
-    float4 none = float4(0.0, 0.0, 0.0, 0.0);
-    float4 farOrigin = far ? row->origin : none;
-    float4 farTints = far ? row->tint : none;
-    float4 farPatches = far ? row->patches : none;
-    float4 farForest = far ? row->forest : none;
-    float4 forestRange = far ? row->forestRange : none;
-    uint3 kindKey = far ? row->kindKey.xyz : uint3(0u, 0u, 0u);
-    uint3 lightKey = far ? row->lightKey.xyz : uint3(0u, 0u, 0u);
-    uint3 forestKey = far ? row->forestKey.xyz : uint3(0u, 0u, 0u);
     float eyeDistance = length(input.viewPosition);
     float facing = saturate(dot(normalize(viewNormal), -input.viewPosition / max(eyeDistance, 1e-3)));
     float swardRule = (weightOf(rules, 1u) + weightOf(rules, 2u)) * (input.sward.w > 0.5 ? 1.0 : 0.0);
