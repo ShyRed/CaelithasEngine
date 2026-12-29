@@ -8,6 +8,7 @@ The Vulkan renderer: the device and the Frame, what is drawn, light and sky, and
 | [rendering.md](rendering.md) | Vulkan baseline, render graph, Views, GPU-driven culling, streaming, shaders, HDR, VR |
 | [rendering-scene.md](rendering-scene.md) | Detail Levels and Impostors, Scatter, materials, Shading Presets, lighting, Surfaces, water, Atmosphere and Sky Objects |
 | [water.md](water.md) | The liquid layer and the drawn sea (built); waves, lakes, rivers and underwater (not built) |
+| [effects.md](effects.md) | Effects such as fire, sparks and dust: the Effect Recipe and its parts, particles as a formula of their age, the memory of path and wind, shares, what a look never does; being built |
 | [particles.md](particles.md) | GPU particles: closed-form rain and snow, the stateful pool, the Gameplay boundary, fixed modules, lighting and order, rain occlusion, budgets, the slice order; not built |
 | [depth-prepass.md](depth-prepass.md) | The depth pre-pass: the thin G-buffer, `EQUAL` shading, cut-outs and MSAA, position invariance, its known limits |
 | [gpu-culling.md](gpu-culling.md) | Instance records and cull phases, the pass order per View, visibility bits, the Hi-Z pyramid and occlusion test, the Fade Band |

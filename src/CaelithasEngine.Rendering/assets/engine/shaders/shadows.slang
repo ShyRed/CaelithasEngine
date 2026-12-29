@@ -184,3 +184,24 @@ float sunLight(ViewConstants* view, float3 p, float3 normal)
 {
     return sunLight(view, p, float3(0.0), normal);
 }
+
+// The casting light at a point in the air: one compare tap in the first cascade that holds it. Mist and smoke have no
+// surface to offset from, and their grid and puffs are coarser than any filter.
+float airShadowAt(ViewConstants* view, float3 p)
+{
+    uint count = uint(view->shadow.params.x);
+    for (uint c = 0; c < count; c++)
+    {
+        ShadowCascade cascade = view->shadow.cascades[c];
+        float3 q = inCascade(cascade, p);
+        float edge;
+        if (insideCascade(cascade, q, edge))
+        {
+            float size = view->shadow.params.y;
+            float2 texels = ((float2(q.x, -q.y) * cascade.scales.x * 0.5) + 0.5) * size;
+            return shadowMaps.SampleCmpLevelZero(float3(tapAt(cascade, texels, size, 1.0 / size), float(c)), (q.z * cascade.scales.y) + cascade.scales.z);
+        }
+    }
+
+    return 1.0;
+}

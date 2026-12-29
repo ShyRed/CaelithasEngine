@@ -5,6 +5,7 @@ using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Platform;
 using CaelithasEngine.Procedural.Atmospheres;
+using CaelithasEngine.Procedural.Effects;
 using CaelithasEngine.Procedural.Clouds;
 using CaelithasEngine.Procedural.Scatter;
 using CaelithasEngine.Rendering.Atmospheres;
@@ -1005,6 +1006,94 @@ public sealed unsafe class AtmosphereTests : IDisposable
             TestContext.Current.TestOutputHelper?.WriteLine($"metered: EV {renderer.Exposure.Ev100:F2}");
             return renderer.Exposure.Ev100;
         }
+
+        double Shown()
+        {
+            readback.Capture(host);
+            return AtmosphereReference.Luminance(readback.Mean(size.X / 2, size.Y / 2)) / renderer.Exposure.Scale;
+        }
+    }
+
+    // An Effect in the picture: what glows shows its cd/m² in the middle and adds to what is behind it; what hides does; a wall before
+    // it hides it; a torch lights a puff at night by its candela and distance. With TAA, at half the Render Scale and in Anime too it draws without a validation error, and once it
+    // is over the picture is the one before it.
+    [Fact]
+    public void An_Effect_glows_hides_and_takes_the_light_that_is_there()
+    {
+        using var folder = new TemporaryFolder();
+        var size = new int2(64, 64);
+        using var host = Start(nameof(AtmosphereTests) + " effects", folder, size);
+        var renderer = host.Game.Rendering;
+        var (zone, atmosphere) = EarthZone(renderer, AtmosphereDesc.Earth);
+        renderer.Light = new DirectionalLight(zone, new double3(0, -1, 0), new float3(1), 0.05f);
+        renderer.Exposure = new Exposure(-2);
+        var (vertices, indices) = ViewTests.Cube();
+        var cube = renderer.CreateMesh(vertices, indices);
+        var wall = renderer.AddMesh(cube, new UniversePosition(zone, new double3(0, 0, -20)));
+        (wall.Scale, wall.Albedo) = (10, new float3(0.5f));
+        var view = renderer.AddView(new Camera { Position = new UniversePosition(zone, default) });
+        using var readback = new SceneReadback(renderer, size);
+        var empty = Shown();
+
+        // Round, 4 m across and 5 m off, and dim: what glows brighter against its surroundings holds its colour instead of its light.
+        var place = new UniversePosition(zone, new double3(0, 0, -5));
+        var glowing = new EffectRecipe { Parts = [new("light") { Births = Births.Lasting(1), Image = EffectImage.Dot, Width = 4, Glow = Glow.Of(new(1, 1, 1), 0.015) }] };
+        var glow = renderer.AddEffect(glowing, place);
+        Assert.Equal(1, (Shown() - empty) / 0.015, 0.05);
+        glow.Position = new UniversePosition(zone, new double3(0, 0, -20));
+        Assert.Equal(empty, Shown(), 1e-6);
+        Assert.True(renderer.RemoveEffect(glow));
+        Assert.False(renderer.RemoveEffect(glow));
+
+        // A crowd of puffs is as good as solid: it hides a bright wall, and a torch a metre before it lights it like a white wall, or up
+        // to twice that where its light goes on through the edges.
+        var solid = new EffectRecipe
+        {
+            Parts = [new("fog") { Births = Births.Lasting(40), From = BirthPlace.Disc(0.3), Width = 1.5, Opacity = 0.9 }],
+        };
+        var lamp = renderer.AddLight(new UniversePosition(zone, new double3(0, 0, -14)));
+        (lamp.Candela, lamp.Reach) = (1_000, 4);
+        var bright = Shown();
+        Assert.True(bright > 10 * empty, "The lamp lights no wall.");
+        var fog = renderer.AddEffect(solid, place);
+        var hidden = Shown();
+        Assert.True(hidden < 0.1 * bright, $"The puffs show {hidden}, the wall behind them {bright}.");
+        lamp.Candela = 0;
+        var dark = Shown();
+        var torch = renderer.AddLight(new UniversePosition(zone, new double3(0, 0, -3)));
+        (torch.Candela, torch.Reach) = (0.04, 20);
+        var white = 0.04 / Math.PI / 4;
+        var lit = Shown() - dark;
+        TestContext.Current.TestOutputHelper?.WriteLine($"empty {empty:E3}, wall {bright:E3}, hidden {hidden:E3}, dark {dark:E3}, lit {lit:E3} of a white wall's {white:E3} cd/m²");
+        Assert.InRange(lit / white, 0.4, 2);
+
+        var changed = false;
+        atmosphere.Mist = new MistLayer(0.01, 30, 0);
+        foreach (var (anime, taa, scale) in ((bool, bool, float)[])[(false, true, 1), (true, true, 0.5f), (true, false, 1)])
+        {
+            view.ShadingPreset = anime ? ShadingPreset.Anime : ShadingPreset.Photoreal;
+            renderer.Settings = renderer.Settings with { TemporalAa = taa, RenderScale = scale, Effects = anime ? EffectQuality.Low : EffectQuality.Ultra, Mist = anime ? MistQuality.Off : MistQuality.Medium };
+            host.Client.RunFrame();
+            host.Client.RunFrame();
+            changed |= renderer.Plan.Passes.Any(p => p.Pass.Name == "taa" && p.Uses.Any(u => u.Resource == renderer.FleetingMask.Target));
+        }
+
+        Assert.True(changed, "TAA doesn't read the Effects' share.");
+        atmosphere.Mist = null;
+        view.ShadingPreset = ShadingPreset.Photoreal;
+        renderer.Settings = renderer.Settings with { TemporalAa = false, RenderScale = 1, Mist = MistQuality.Off };
+        renderer.RemoveLight(torch);
+        renderer.RemoveLight(lamp);
+        fog.Stop();
+        for (var i = 0; i < 30; i++)
+        {
+            host.Advance(TimeSpan.FromSeconds(0.1));
+            host.Client.RunFrame();
+        }
+
+        Assert.True(fog.IsOver);
+        Assert.Equal(empty, Shown(), 1e-6);
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
 
         double Shown()
         {

@@ -21,6 +21,12 @@ internal readonly record struct LandformParameters(double Chains, double Height,
     /// <summary>Steep volcanoes, in times Earth's.</summary>
     public double Steep { get; init; }
 
+    /// <summary>Archipelagos, in times Earth's.</summary>
+    public double Archipelagos { get; init; }
+
+    /// <summary>What their islands are like. It isn't written: no stage reads it, only the ground (<see cref="IslandGround"/>).</summary>
+    public IslandShape Islands { get; init; }
+
     // The smallest body that is warm enough inside, in Earth's masses.
     private const double LeastMass = 0.1;
 
@@ -31,8 +37,12 @@ internal readonly record struct LandformParameters(double Chains, double Height,
         var chains = asked.VolcanoHeight == 0 ? 0 : asked.VolcanoChains!.Value;
         var steep = asked.VolcanoHeight == 0 ? 0 : asked.SteepVolcanoes!.Value;
         var ranges = asked.OldRanges!.Value;
-        return chains == 0 && steep == 0 && ranges == 0 && asked.Pins.Count == 0 ? null
-            : new LandformParameters(chains, asked.VolcanoHeight, asked.Pins, body.Recipe.Radius) { Ranges = ranges, Steep = steep };
+        var archipelagos = asked.Archipelagos!.Value;
+        return chains == 0 && steep == 0 && ranges == 0 && archipelagos == 0 && asked.Pins.Count == 0 ? null
+            : new LandformParameters(chains, asked.VolcanoHeight, asked.Pins, body.Recipe.Radius)
+            {
+                Ranges = ranges, Steep = steep, Archipelagos = archipelagos, Islands = asked.Islands,
+            };
     }
 
     /// <summary>What a body's Recipe asks for, with the amounts it leaves to the body worked out.</summary>
@@ -50,7 +60,11 @@ internal readonly record struct LandformParameters(double Chains, double Height,
         // Where plates met long ago: without plates nothing did.
         var ranges = asked.OldRanges ?? (!hasPlates ? 0
             : 0.3 + (1.7 * body.Recipe.Seed.Derive("old-ranges").Derive("amount").ToUnitDouble()));
-        return asked with { VolcanoChains = chains, SteepVolcanoes = steep, OldRanges = ranges };
+
+        // Along the shelves of continents: a body without a sea or without land has none.
+        var archipelagos = asked.Archipelagos ?? (body.Nature.OceanShare is <= 0 or >= 1 ? 0
+            : 0.3 + (1.7 * body.Recipe.Seed.Derive("archipelagos").Derive("amount").ToUnitDouble()));
+        return asked with { VolcanoChains = chains, SteepVolcanoes = steep, OldRanges = ranges, Archipelagos = archipelagos };
     }
 
     public void Write(ref RecipeWriter writer)
@@ -76,6 +90,12 @@ internal readonly record struct LandformParameters(double Chains, double Height,
             writer.Write("steep-volcanoes");
             writer.Write(Steep);
         }
+
+        if (Archipelagos != 0)
+        {
+            writer.Write("archipelagos");
+            writer.Write(Archipelagos);
+        }
     }
 
     /// <summary>Whether there may be volcanoes.</summary>
@@ -87,7 +107,11 @@ internal readonly record struct LandformParameters(double Chains, double Height,
     /// <summary>Whether there may be steep volcanoes.</summary>
     public bool HasSteep => Steep > 0 || HasPin(LandformKind.SteepVolcano);
 
-    private bool HasPin(LandformKind kind)
+    /// <summary>Whether there may be archipelagos.</summary>
+    public bool HasArchipelagos => Archipelagos > 0 || HasPin(LandformKind.Archipelago);
+
+    /// <summary>Whether one of a kind is pinned.</summary>
+    public bool HasPin(LandformKind kind)
     {
         foreach (var pin in Pins)
         {

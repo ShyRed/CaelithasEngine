@@ -213,19 +213,19 @@ public sealed unsafe partial class Ui
             case Change.Show:
                 if (_screens.Count > 0)
                 {
-                    _screens[^1] = _screens[^1] with { Focus = _focus };
+                    _screens[^1] = _screens[^1] with { Focus = _focus, Scroll = _screenWindow.IsNull() ? 0f : _screenWindow.Scroll.Y };
                 }
 
-                _screens.Add(new ScreenEntry(_pendingScreen!, default));
-                EnterScreen(default);
+                _screens.Add(new ScreenEntry(_pendingScreen!, default, 0f));
+                EnterScreen(default, 0f);
                 break;
             case Change.Back when _screens.Count > 1:
                 _screens.RemoveAt(_screens.Count - 1);
-                EnterScreen(_screens[^1].Focus);
+                EnterScreen(_screens[^1].Focus, _screens[^1].Scroll);
                 break;
             case Change.Close:
                 _screens.Clear();
-                EnterScreen(default);
+                EnterScreen(default, 0f);
                 break;
         }
 
@@ -235,8 +235,9 @@ public sealed unsafe partial class Ui
         _pendingScreen = null;
     }
 
-    private void EnterScreen(ImGuiID focus)
+    private void EnterScreen(ImGuiID focus, float scroll)
     {
+        _wantScroll = scroll;
         (_wantFocus, _reveals) = (focus, true);
         _focusFirst = true;
         _focus = default;
@@ -279,7 +280,7 @@ public sealed unsafe partial class Ui
         };
     }
 
-    private readonly record struct ScreenEntry(IScreen Screen, ImGuiID Focus);
+    private readonly record struct ScreenEntry(IScreen Screen, ImGuiID Focus, float Scroll);
 
     private readonly record struct LoadedFont(ImFontPtr Font)
     {

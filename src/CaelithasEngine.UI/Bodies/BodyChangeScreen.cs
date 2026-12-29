@@ -139,8 +139,8 @@ internal sealed class BodyChangeScreen : IScreen
                 open = row.Put(open, new OpenValue(row.Middle));
             }
 
-            // Steep volcanoes only by their own row until their look is approved.
-            Load(open with { Landforms = open.Landforms with { SteepVolcanoes = 0 } });
+            // Steep volcanoes and archipelagos only by their own rows until their look is approved.
+            Load(open with { Landforms = open.Landforms with { SteepVolcanoes = 0, Archipelagos = 0 } });
         }
 
         ui.Tooltip("Light and Seed decide all. Adds volcanoes and old mountains.");

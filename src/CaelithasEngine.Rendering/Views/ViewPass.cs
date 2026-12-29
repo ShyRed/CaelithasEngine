@@ -621,6 +621,9 @@ internal sealed unsafe partial class ViewPass : IDisposable
         lighting.Local2 = new float4(0, 0, 1, 0);
     }
 
+    // The gusts' clock this Frame, in seconds, after Prepare: Effects drift in the wind the trees sway in.
+    internal double WindClock => _windSeconds;
+
     // The Wind in a camera frame's axes, its direction times its strength, and its gusts: what ViewConstants.wind holds.
     [HotPath]
     private float4 WindIn(FrameId frame)

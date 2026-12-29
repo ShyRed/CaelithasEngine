@@ -102,6 +102,10 @@ _Avoid_: unloaded, evicted (a region or a cache entry is), asleep
 A square part of an Orbital Body whose Body Map is refined at once, where someone goes. It is made from the coarse map alone and mixed with its neighbours where they meet. It is not a Surface Chunk, which is far smaller.
 _Avoid_: tile, sector, zone (a Zone is a simulation volume)
 
+**Archipelago**:
+A stretch of shallow sea thick with small islands, a Landform: hill country whose floor lies under the sea. It is one layer of the Body Map, and the ground alone holds the islands.
+_Avoid_: Island group, island cluster
+
 **Lookout**:
 A place on an Orbital Body with something to see, and the way to look from it, such as where a traveller lands. Found by a search with a game's own wishes.
 _Avoid_: viewpoint, vista, view (a View is a camera's), landing (somebody's arrival)
@@ -611,6 +615,18 @@ _Avoid_: voxel (voxels are world-aligned)
 **Calibration Pattern**:
 Two grey blocks the final pass draws at absolute nits, outside the tonemap, so a player can find the display's real peak by eye. The HDR calibration Screen shows one.
 _Avoid_: test card, HGIG pattern
+
+**Effect**:
+Something drawn for its look alone, made of short-lived particles or lasting ones: a fire, sparks, smoke, dust under a foot. It touches, burns and changes nothing.
+_Avoid_: particle system (the means, not the thing), emitter (an Emitter is where sound comes from), VFX
+
+**Effect Recipe**:
+The Recipe of an Effect: its Seed and its Effect Parts. Data without a GPU, so a server or a save can name one.
+_Avoid_: emitter Recipe, effect preset
+
+**Effect Part**:
+One kind of particle in an Effect, such as a campfire's sparks: how many are born and where, how they move and what they look like over their life.
+_Avoid_: emitter, layer (a Scatter Layer places things), module
 
 **Post Effects**:
 What a Shading Preset does to the Scene Target before and in the tonemap: bloom, the sun's glare, local exposure, Night Vision and the tone curve. One record per preset, Photoreal by default, set on the renderer since every View shares the Scene Target; the player's Settings turn each effect off.

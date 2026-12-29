@@ -1,6 +1,6 @@
 # Characters and the ground they walk on
 
-Status: built headless (M4, B3); nothing of it in the sample yet · Packages: `CaelithasEngine.Physics`
+Status: built (M4, B3), in the sample too ([sample-player.md](sample-player.md)) · Packages: `CaelithasEngine.Physics`
 
 A game puts somebody on an Orbital Body, or in a hall, who stands, steps, jumps, slides, wades and floats. Split out of [physics.md](physics.md), which decides on Jolt, Zones and gravity. Numbers of people walking and where they come from: [character-on-a-planet.md](../research/character-on-a-planet.md).
 
@@ -55,7 +55,3 @@ No Feature makes a scene, and `UseGameDefaults()` has none, so a game without bo
 ## Tests
 
 `CharacterTests` and `PhysicsAllocationTests`, headless: walks over hills and borders, one right round a body of 300 m radius over both poles, that check every step's length and height; things and layers; slopes; leaps at home, on the Moon and on two small moons; falls onto steep ground and against a wall; water and the way out of it; ground that is missing, ends ahead, fails or doesn't fit; things that come and go with their chunk. The golden tests of trees, bushes and rocks compare colliders made without a mesh. NativeAOT: [`physics-walk.cs`](../../.github/native-aot/physics-walk.cs) in the nightly.
-
-## Next
-
-Mouse look and a camera at the eyes; then the sample.

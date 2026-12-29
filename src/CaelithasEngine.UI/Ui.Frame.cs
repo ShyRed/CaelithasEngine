@@ -35,6 +35,10 @@ public sealed unsafe partial class Ui
     // Whether the control that takes the focus is to be scrolled into view: a press starts from what is in view.
     private bool _reveals;
     private bool _focusFirst;
+
+    // Where a Screen that was just entered is scrolled to, or null. All Screens share a window, and one left as a taller Screen was
+    // scrolled would jump in its second Frame, with a press in that Frame starting from where the focused row had been.
+    private float? _wantScroll;
     private bool _takeFocus;
     private ImGuiWindowPtr _screenWindow;
     private float _columnX;
@@ -127,6 +131,13 @@ public sealed unsafe partial class Ui
         var size = viewport.Size;
         ImGui.SetNextWindowPos(in position, ImGuiCond.Always, null);
         ImGui.SetNextWindowSize(in size, ImGuiCond.Always);
+        if (_wantScroll is { } scroll)
+        {
+            var place = new float2(0f, scroll);
+            ImGui.SetNextWindowScroll(in place);
+            _wantScroll = null;
+        }
+
         ImGui.Begin("##screen"u8, ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoSavedSettings
             | ImGuiWindowFlags.NoBringToFrontOnFocus);
         ImGui.PushFont(_font, _bodySize);

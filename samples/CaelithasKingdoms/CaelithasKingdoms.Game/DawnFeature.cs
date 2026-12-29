@@ -46,10 +46,12 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
         game.ScriptedRun.AddStep("--descend", value => new DescendStep(scene, DescendSeconds(value)), example: "20");
         game.ScriptedRun.AddStep("--world", value => HashedWorldStep.Reads(value) ? new HashedWorldStep(scene, value, logger) : new WorldStep(scene, WorldChoice.Parse(value)), example: "5:frozen");
         game.ScriptedRun.AddStep("--light", value => new LightStep(scene, value), example: "torch");
+        game.ScriptedRun.AddStep("--effect", value => new EffectStep(scene, value), example: "sparks:2");
         game.ScriptedRun.AddStep("--time", value => new TimeStep(scene, value), example: "hold");
         game.ScriptedRun.AddStep("--go", () => new GoStep(scene));
         game.ScriptedRun.AddStep("--tour", value => new TourStep(scene, Tour.Parse(value)), example: "3:go,7:down:15,26:home");
         game.ScriptedRun.AddStep("--home", () => new HomeStep(scene));
+        game.ScriptedRun.AddStep("--on-foot", () => new OnFootStep(scene));
         game.ScriptedRun.AddStep("--ground", value => new GroundStep(scene, value), example: "hold");
         game.ScriptedRun.AddStep("--wind", value => new WindStep(scene, WindSpeed(value)), example: "7");
         game.ScriptedRun.AddStep("--turn", value => new TurnStep(scene, TurnDegrees(value)), example: "6");
@@ -335,6 +337,37 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
         }
     }
 
+    // --effect dust:2 or sparks:2 (metres ahead), twice a second from then on, --effect smoke:3, which goes on, or --effect off.
+    private sealed class EffectStep(DawnScene scene, string value) : IScriptedStep
+    {
+        private readonly (ShownEffect Which, double Ahead) _shown = Parse(value);
+
+        public StepStatus Advance()
+        {
+            if (NotPlaying(scene, "--effect") is { } status)
+            {
+                return status;
+            }
+
+            (scene.Effects.Shown, scene.Effects.Ahead) = _shown;
+            return StepStatus.Done;
+        }
+
+        private static (ShownEffect, double) Parse(string value)
+        {
+            if (value == "off")
+            {
+                return default;
+            }
+
+            var colon = value.IndexOf(':', StringComparison.Ordinal);
+            var which = value[..Math.Max(colon, 0)] switch { "dust" => ShownEffect.Dust, "sparks" => ShownEffect.Sparks, "smoke" => ShownEffect.Smoke, _ => ShownEffect.None };
+            return which != ShownEffect.None && double.TryParse(value.AsSpan(colon + 1), NumberStyles.Float, CultureInfo.InvariantCulture, out var ahead) && ahead is > 0 and <= 200
+                ? (which, ahead)
+                : throw new ArgumentException($"--effect needs dust, sparks or smoke and the metres ahead, such as --effect sparks:2, or off, not '{value}'.", nameof(value));
+        }
+    }
+
     // --advance 150: moves the player that many metres ahead on the ground in one Frame, where a run would take too
     // many Frames, such as on a software renderer. --advance 150:12 lifts the eye 12 m higher there, until the next stop.
     private sealed class AdvanceStep : IScriptedStep
@@ -380,6 +413,21 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
         double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var degrees) && degrees is >= -360 and <= 360
             ? degrees
             : throw new ArgumentException($"--turn needs degrees a second from -360 to 360, right above 0, such as --turn 6, not '{value}'.", nameof(value));
+
+    // --on-foot: gives the player a body, which a Scripted Run has none of by itself, and waits until it stands.
+    private sealed class OnFootStep(DawnScene scene) : IScriptedStep
+    {
+        public StepStatus Advance()
+        {
+            if (NotPlaying(scene, "--on-foot") is { } status)
+            {
+                return status;
+            }
+
+            scene.HasBody = true;
+            return scene.IsOnFoot ? StepStatus.Done : StepStatus.Waiting;
+        }
+    }
 
     private sealed class TurnStep(DawnScene scene, double degrees) : IScriptedStep
     {

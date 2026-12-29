@@ -54,7 +54,7 @@ public enum BodyConstraint : byte
 
     /// <summary>Every pinned volcano and range can have the <see cref="LandformPin.Height"/> asked for: on a body without land none stands
     /// above the sea, and on a smooth ball there is none. And no two pinned steep volcanoes come too near: the later one in
-    /// <see cref="Bodies.Landforms.Pins"/> is left out.</summary>
+    /// <see cref="Bodies.Landforms.Pins"/> is left out. And a pinned archipelago has a sea with shores to stand in.</summary>
     Landforms,
 }
 
@@ -146,7 +146,7 @@ public sealed class BodyReport
             Result(BodyConstraint.Rain, rain == 0 || (hasAir && OceanShare > 0 && rain <= RainParameters.MostUnder(RainParameters.LightOf(nature)) + LeastRain), !hasAir ? BodyPin.None : isRaised ? BodyPin.RainFactor : BodyPin.Rainfall),
             Result(BodyConstraint.InRange, asked with { OceanShare = null } == recipe with { OceanShare = null } && asked.OceanShare is null or (>= 0 and <= 1), BodyPin.None),
             Result(BodyConstraint.Shore, recipe.Relief > 0 || asked.OceanShare is null or <= 0 or >= 1, BodyPin.None),
-            Result(BodyConstraint.Landforms, ((OceanShare < 1 && recipe.Relief > 0) || !HasPinnedHeight(recipe.Landforms)) && !LeavesOutPinned(recipe), BodyPin.None),
+            Result(BodyConstraint.Landforms, ((OceanShare < 1 && recipe.Relief > 0) || !HasPinnedHeight(recipe.Landforms)) && !LeavesOutPinned(recipe, OceanShare), BodyPin.None),
         ];
 
         static bool HasPinnedHeight(in Landforms landforms)
@@ -162,10 +162,11 @@ public sealed class BodyReport
             return false;
         }
 
-        static bool LeavesOutPinned(in BodyRecipe recipe)
+        static bool LeavesOutPinned(in BodyRecipe recipe, double sea)
         {
             var body = new BodyInput(recipe);
-            return LandformParameters.Of(body) is { } asked && new SteepVolcanoes(asked, HeightStage.ScaleOf(body), recipe.Seed).LeavesOutPinned(BodyGrid.Whole(BodyBakes.CoarseSize));
+            return LandformParameters.Of(body) is { } asked
+                && ((asked.HasPin(LandformKind.Archipelago) && sea is <= 0 or >= 1) || new SteepVolcanoes(asked, HeightStage.ScaleOf(body), recipe.Seed).LeavesOutPinned(BodyGrid.Whole(BodyBakes.CoarseSize)));
         }
 
         static BodyCheck Result(BodyConstraint kind, bool holds, BodyPin pin) =>
@@ -175,7 +176,7 @@ public sealed class BodyReport
     /// <summary>What the body is made from: the Recipe asked about, or the nearest one there is.</summary>
     public BodyRecipe Made { get; }
 
-    /// <summary>The body's volcanoes and old ranges, with a number also where the Recipe leaves the amount to the body.</summary>
+    /// <summary>The body's volcanoes, old ranges and archipelagos, with a number also where the Recipe leaves the amount to the body.</summary>
     public Landforms Landforms { get; }
 
     /// <summary>The warmest month anywhere, in kelvin, for ground of the mean height. Valleys are warmer, and so is
