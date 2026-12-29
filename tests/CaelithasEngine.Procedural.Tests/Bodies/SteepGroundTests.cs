@@ -15,15 +15,16 @@ public sealed class SteepGroundTests
     [Theory]
     [InlineData(6_371_000, false)]
     [InlineData(660_000, false)] // things stand on as coarse a grid there, for its size, as anywhere
+    [InlineData(6_371_000, false, 49_900, 14_900)] // as wide and as steep as a pin may be
     [InlineData(6_371_000, true)]
     [InlineData(1_000_000, true, Traits = ["Category", "Slow"])]
-    public void SteepVolcano_OnTheGround_IsAsHighAsAsked_WithACrater_WithinWhatIsSaid(double radius, bool hasRivers)
+    public void SteepVolcano_OnTheGround_IsAsHighAsAsked_WithACrater_WithinWhatIsSaid(double radius, bool hasRivers, double width = 30_000, double height = 3_000)
     {
         var size = radius / 6_371_000;
-        LandformPin pin = new("it", LandformKind.SteepVolcano, 48, 11) { Height = 3_000 * size, Width = 30_000 * size };
+        LandformPin pin = new("it", LandformKind.SteepVolcano, 48, 11) { Height = height * size, Width = width * size };
         var plain = new BodyRecipe { Seed = 5, Radius = radius, OceanShare = 0.3, MeanTemperature = 288, Valleys = hasRivers ? 1 : 0 };
         var recipe = plain with { Landforms = new Landforms { Pins = [pin] } };
-        var (middle, reach) = (PlaceOf(pin), 15_000 * size / radius);
+        var (middle, reach) = (PlaceOf(pin), width / 2 * size / radius);
         using var launch = new BodyRegionsTests.Launch();
         var (surface, bare) = (Ground(recipe), Ground(plain));
 
@@ -45,6 +46,7 @@ public sealed class SteepGroundTests
             ground.Build(node, chunk);
             var (bounds, error) = (ground.Bounds(node), ground.NodeError(node, node.Level));
             Assert.All(chunk.Heights.ToArray(), height => Assert.InRange(height, bounds.Min, bounds.Max));
+            NodeBoundsLimit.Holds(node, radius, bounds);
             for (var m = 0; m < 100; m++)
             {
                 var (i, j) = (random.Next(SurfaceChunk.Quads), random.Next(SurfaceChunk.Quads));

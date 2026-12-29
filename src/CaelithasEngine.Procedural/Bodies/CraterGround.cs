@@ -217,6 +217,9 @@ internal sealed class CraterGround
         ref var block = ref BlockOf(room, HomeOf(node));
         ReadOnlySpan<Crater> near = block.Craters.AsSpan(0, block.Count);
         var first = _field.FirstOver(SideOf(node.Level));
+
+        // Of the half grid, the coarser of the two that are drawn.
+        var coarse = Math.Max(0, (2 * SideOf(node.Level) / SurfaceChunk.Quads) - Fine);
         var (low, high) = (-_field.Deepest[first], _field.Highest[first]);
         Span<Bound> bounds = stackalloc Bound[MostAtPlace];
         var count = 0;
@@ -235,7 +238,7 @@ internal sealed class CraterGround
             }
 
             var (from, to) = (Math.Max(0, far - reach) * crater.PerWay, (far + reach) * crater.PerWay);
-            var (least, most) = crater.Range(from, to);
+            var (least, most) = crater.Range(from, to, coarse);
             if (count == MostAtPlace)
             {
                 (low, high) = (low + Math.Min(0, least), high + Math.Max(0, most));

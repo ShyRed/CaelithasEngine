@@ -8,7 +8,22 @@ How the `Gpu` tests run in CI, how a session captures goldens, and what it runs 
 
 Decided in the fast-goldens change ([research](../research/reference-image-ci.md)) and with the [CI tiers](ci-pipeline.md#ci-tiers).
 
-- **Shards.** `gpu-tests.yml` runs every `Gpu` test but the `LocalGpu` ones in nine jobs, each with its own runner and Xvfb display, split by `Rendering.Tests` namespace, class and method: `motion` (`MotionTests`, `TemporalAaTests`), `impostors` (`ImpostorTests`), `views` (the rest of `Views`), `ground` (the far hills, ground layers and narrow rivers of `Terrain`), `change` (its sea, and ground that changes), `terrain` (its rest, `Bodies`), `exposures` (`Exposures`, `Noise`, `Materials`), `skies` (`Atmospheres`, and the Surface Classes of `Terrain`, as it has the most room) and `rest`: every other `Gpu` test in any project, the sample's menu runs among them, so a new namespace always runs. `GpuScatterTests` run there too, as `impostors` was over its budget with them on a slow runner. Each shard takes 2 to 5 min of tests after about 2.5 min of setup. Inside a job, test projects run one at a time. Each job prints its ten slowest tests.
+- **Shards.** `gpu-tests.yml` runs every `Gpu` test but the `LocalGpu` ones in eleven jobs, each with its own runner and Xvfb display, split by `Rendering.Tests` namespace, class and method. Each shard takes 3 to 5.5 min of tests after about 2.5 min of setup. Inside a job, test projects run one at a time. Each job prints its ten slowest tests.
+
+  | Shard | Tests |
+  | --- | --- |
+  | `views` | `Views`, but for the classes below |
+  | `motion` | `MotionTests`, and `Terrain`'s ground read through hexagons, as it has the most room |
+  | `impostors` | `ImpostorTests`: the bakes |
+  | `far` | `Far_*` of `Terrain`, and `ImpostorTests`' trees at the switch distance |
+  | `terrain` | `Terrain`, but for the methods in `motion`, `far`, `ground` and `sea` |
+  | `ground` | `Terrain`'s ground layers and Surface Classes |
+  | `sea` | `Terrain`'s sea, narrow rivers and textures on rising ground |
+  | `bodies` | `Bodies`, `GpuScatterTests` |
+  | `exposures` | `Exposures`, `Noise` |
+  | `skies` | `Atmospheres`, `Materials` |
+  | `rest` | Every other `Gpu` test in any project, the sample's menu runs among them, so a new namespace always runs; then `TemporalAaTests` |
+
 - **Speed varies with the runner's CPU**: a test took up to 1.8 times as long on one of GitHub's runner models as on another ([research](../research/ci-tiers.md#1-where-the-waiting-went)), so budgets leave that headroom.
 - **Goldens artefact.** A missing or failing golden is saved at its path in the repository under `artifacts/goldens/` (`Goldens.AssertMatches`), and the run merges the shards' copies into one `goldens` artefact.
 - **Capture mode** (`-f capture=true`, which sets `CAELITHAS_GOLDENS_CAPTURE=1`) saves a missing or differing golden instead of failing, so one run captures every golden of a test; every other assertion still fails the test. A capture run never verifies: the commit's own PR tier does.
