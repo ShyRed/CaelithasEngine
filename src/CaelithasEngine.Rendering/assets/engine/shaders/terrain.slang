@@ -49,8 +49,10 @@ struct TerrainLook
     uint4 lightKey;
     uint4 forestKey;
     float4 shadowsToCome; // how much of a step's change was still to come when each cascade drew its casters
-    float4 textures;     // x: 1 where a step swaps the ground's textures out of focus rather than dissolve them (heldTexture)
+    float4 textures;     // x: 1 where a step swaps the ground's textures out of focus rather than dissolve them (heldTexture); y: the ground patterns' material
     uint4 classColours[16]; // what each Surface Class looks like from far, by its number, packed (ClassGrounds)
+    float4 patterns;     // xyz: the eye in tiles of the ground patterns, less whole periods; w: tiles per metre, 0 without them
+    uint4 classLooks[64]; // how each class is wooded, weathered and overgrown, by its number, packed (ClassGrounds.Liven)
 };
 
 struct TerrainOut
@@ -659,6 +661,12 @@ float weightOf(float4 weights, uint i)
     return i == 0 ? weights.x : i == 1 ? weights.y : i == 2 ? weights.z : weights.w;
 }
 
+// Whether it has a row in the look's classLooks.
+bool isLively(uint layer)
+{
+    return HasClasses != 0u && (layer & (1u << 31)) != 0u;
+}
+
 // How much of its textures' detail shows on a tinted one.
 float reliefOf(uint layer)
 {
@@ -863,6 +871,152 @@ float3 farColourOf(TerrainOut input, float4 rules)
     return colour;
 }
 
+// What the ground patterns make of a pixel: how much of it woods or bushes cover and in which colour, how bright the ground beside them is, and how much moss
+// it has where the eye is too near for bushes.
+struct LivelyGround
+{
+    float cover;
+    float3 colour;
+    float brightness;
+    float moss;
+};
+
+// Metres from the eye: from where to where woods and bushes come in, as from nearer they look painted.
+static const float3 MossTint = float3(0.62, 0.78, 0.48);
+static const float2 WoodsFrom = float2(25.0, 110.0);
+static const float2 BushesFrom = float2(30.0, 130.0);
+
+// Metres of ground a pixel covers: from where to where the patterns' forms give way to their mean.
+static const float2 PatternsGone = float2(1.2, 5.0);
+
+// The ground patterns (Procedural.Textures.GroundPatterns) at a point: red growth, green brightness, blue cracks, alpha crowns. longer: how many times longer down
+// the ground than across they are, by taking most of its height out of the point, so they stand still for every eye. scale: a whole number of 64ths.
+float4 patternsAt(uint slot, float3 point, float3 rise, float longer, float scale, float3 planes, float3 dx, float3 dy)
+{
+    float3 at = (point - (rise * (1.0 - (1.0 / longer)))) * scale;
+    float4 sum = float4(0.0, 0.0, 0.0, 0.0);
+    for (uint p = 0; p < 3; p++)
+    {
+        float weight = p == 0u ? planes.x : p == 1u ? planes.y : planes.z;
+        if (weight > 0.0)
+        {
+            float2 uv = p == 0u ? at.yz : p == 1u ? at.zx : at.xy;
+            float2 u = (p == 0u ? dx.yz : p == 1u ? dx.zx : dx.xy) * scale;
+            float2 v = (p == 0u ? dy.yz : p == 1u ? dy.zx : dy.xy) * scale;
+            sum += textures[NonUniformResourceIndex(slot)].SampleGrad(uv, u, v) * weight;
+        }
+    }
+
+    return sum;
+}
+
+// rules: the weights of the Node's classes, which come back with each pixel at a wood's edge in it or not at all. Where they end is a matter of the place on the
+// body alone, and only how much of it is wooded one of the points drawn, so it is the same however finely the ground is drawn.
+LivelyGround livelyGround(TerrainOut input, float3 viewNormal, float3 planes, inout float4 rules)
+{
+    LivelyGround lively;
+    lively.cover = 0.0;
+    lively.colour = float3(0.0, 0.0, 0.0);
+    lively.brightness = 1.0;
+    lively.moss = 0.0;
+    TerrainLook* row = lookOf(input.terrain);
+    float4 origin = row->patterns;
+    if (origin.w <= 0.0)
+    {
+        return lively;
+    }
+
+    // Of all its classes: how much is wooded and in which colour, how much bushes cover beside that, and how strong the weather is, by the strongest's form.
+    float height = max(input.farGround.x, 0.0);
+    float wooded = 0.0;
+    float bushes = 0.0;
+    float3 woods = float3(0.0, 0.0, 0.0);
+    float3 plants = float3(0.0, 0.0, 0.0);
+    float strength = 0.0;
+    float cracks = 0.0;
+    float strongest = 0.0;
+    uint form = (8u << 16) | (64u << 8);
+    for (uint i = 0; i < 4; i++)
+    {
+        uint layer = layerOf(input.layers, i);
+        float weight = weightOf(rules, i);
+        if (!isLively(layer) || weight <= 0.0)
+        {
+            continue;
+        }
+
+        uint4 look = row->classLooks[(layer >> 16) & 63u];
+        if (look.w != 0u)
+        {
+            wooded += weight;
+            woods += classColour(input.sward, i) * weight;
+        }
+
+        float share = weight * saturate((float(look.y & 255u) * (1.0 / 255.0) * exp(-height / max(float(look.y >> 16), 1.0))) + (float((look.y >> 8) & 255u) * (1.0 / 255.0)));
+        bushes += share;
+        plants += unpackedColour(look.z) * share;
+        float weather = weight * float(look.x & 255u) * (2.0 / 255.0);
+        strength += weather;
+        cracks += weight * float(look.x >> 24) * (1.0 / 255.0);
+        form = weather > strongest ? look.x : form;
+        strongest = max(strongest, weather);
+    }
+
+    float cover = saturate(wooded + bushes);
+    if (cover + strength + cracks <= 0.0)
+    {
+        return lively;
+    }
+
+    lively.colour = (woods + plants) / max(wooded + bushes, 1e-4);
+    uint slot = lowSlot(materialAt(uint(row->textures.y)).baseColorNormal);
+    float3 up = normalize(eyeHigh.xyz + input.relative);
+    float3 point = origin.xyz + (input.relative * origin.w);
+    float3 rise = up * (input.farGround.x * origin.w);
+    float3 dx = ddx(input.relative) * origin.w;
+    float3 dy = ddy(input.relative) * origin.w;
+    float away = length(input.viewPosition);
+    float facing = max(saturate(dot(normalize(viewNormal), -input.viewPosition / max(away, 1e-3))), 0.15);
+    float pixel = away * (view->projection.w / view->projection.y) / facing;
+
+    float4 mean = float4(0.5, 0.5, 0.0, 0.62);
+    float4 near = cover > 0.0 ? patternsAt(slot, point, rise, 1.6, 1.0, planes, dx, dy) : mean;
+
+    // Where its height is taken out of a point it moves less for each pixel up a wall.
+    float longer = float((form >> 16) & 255u) * (1.0 / 8.0);
+    float4 down = strength + cracks > 0.0 ? patternsAt(slot, point, rise, max(longer, 1.0), float((form >> 8) & 255u) * (1.0 / 64.0), planes, dx * 0.7, dy * 0.7) : mean;
+
+    // The same five times as large, against the tile's repeat on a long wall. Low goes without: its third read.
+    float4 broad = HasHexTiles != 0u ? patternsAt(slot, point, rise, 1.5, 12.0 / 64.0, planes, dx, dy) : mean;
+    float growth = HasHexTiles != 0u ? saturate(0.5 + ((lerp(near.r, broad.r, 0.35) - 0.5) * 1.35)) : near.r;
+    growth = saturate(growth - (0.3 * down.b));
+    float shown = 1.0 - smoothstep(PatternsGone.x, PatternsGone.y, pixel);
+    float soft = 0.03 + (0.12 * saturate(pixel * (1.0 / 3.0)));
+    float covered = cover >= 0.995 ? 1.0 : lerp(cover, smoothstep(cover + soft, cover - soft, growth), shown);
+
+    // On a wall, bare rock with moss from near. In a wood the ground beneath it.
+    float close = wooded > 0.995 ? 0.0 : (1.0 - smoothstep(BushesFrom.x, BushesFrom.y, away)) * smoothstep(0.7, 0.5, input.farGround.y);
+    lively.moss = smoothstep(cover + 0.2, cover - 0.2, growth) * close * step(1e-4, cover);
+    covered *= 1.0 - close;
+    if (wooded > 0.0 && wooded < 1.0)
+    {
+        float inside = covered / wooded;
+        float outside = (1.0 - covered) / (1.0 - wooded);
+        for (uint i = 0; i < 4; i++)
+        {
+            uint layer = layerOf(input.layers, i);
+            float by = isLively(layer) && row->classLooks[(layer >> 16) & 63u].w != 0u ? inside : outside;
+            rules *= float4(i == 0u ? by : 1.0, i == 1u ? by : 1.0, i == 2u ? by : 1.0, i == 3u ? by : 1.0);
+        }
+    }
+
+    lively.cover = covered * smoothstep(WoodsFrom.x, WoodsFrom.y, away);
+    // Each crown is light on top and dark at its foot, and they stand in darker and lighter groups.
+    lively.colour *= exp(((near.a - mean.a) * 3.6) + ((0.5 - near.g) * 1.5) + ((broad.g - 0.5) * 1.1) - 0.15);
+    lively.brightness = exp((strength * (((0.5 - down.g) * 2.3) + ((broad.g - 0.5) * 1.0)))) * (1.0 - (cracks * down.b));
+    return lively;
+}
+
 // Where ground that moves in a step reads its textures. By its place in between they would slide under an eye that rides
 // along, and TAA smears that. So it keeps those of its place before, and those of its place after come in over them. Under
 // the half grid (TerrainGrid.Half, Low) it reads one set at a time, as two take an integrated GPU too long: they lose their detail, are swapped half way and get it back. Ground that hardly moves hardly blurs.
@@ -943,6 +1097,18 @@ float4 texturedFragment(TerrainOut input) : SV_Target
     bool large = isLarge(input.layers);
     float4 rules = large ? float4(1.0, 0.0, 0.0, 0.0) : rulesNow(input.height, input.slope, input.ruledBefore);
     float dry = landNow(input.height, input.ruledBefore);
+    LivelyGround lively;
+    if (HasClasses != 0u && !large)
+    {
+        lively = livelyGround(input, viewNormal, planes, rules);
+    }
+    else
+    {
+        lively.cover = 0.0;
+        lively.colour = float3(0.0, 0.0, 0.0);
+        lively.brightness = 1.0;
+        lively.moss = 0.0;
+    }
 
     // The two largest, less the third largest, normalised.
     uint first = 0;
@@ -1033,7 +1199,7 @@ float4 texturedFragment(TerrainOut input) : SV_Target
     }
 
     // The forest's colour, which lies over every layer.
-    float3 trees = float3(0.0, 0.0, 0.0);
+    float3 trees = lively.colour;
     if (forest > 0.0)
     {
         float3 toEye = -input.relative / max(length(input.relative), 1e-3);
@@ -1043,6 +1209,13 @@ float4 texturedFragment(TerrainOut input) : SV_Target
         float crowns = shown > 0.0 ? (crownsAt(forestKey.yzx, farPoint, climb) - CrownMean) * (CrownStrength * shown) : 0.0;
         float stands = farOctave(forestKey, farPoint, StandCells, farPixel / max(facing, 0.35)) * StandStrength;
         trees = farForest.rgb * exp(stands + crowns);
+    }
+
+    // A class's own woods and bushes lie over them in the same way.
+    if (HasClasses != 0u)
+    {
+        trees = lerp(trees, lively.colour, lively.cover);
+        forest = max(forest, lively.cover);
     }
 
     // Where the far field covers the ground whole and no Ground Cover map reaches (another View's may), nothing of the
@@ -1075,7 +1248,7 @@ float4 texturedFragment(TerrainOut input) : SV_Target
             relief += weightOf(rules, i) * reliefOf(layerOf(input.layers, i));
         }
 
-        keptColour = packedHalves(farColourOf(input, rules), lerp(1.0, brighter, relief));
+        keptColour = packedHalves(farColourOf(input, rules), lerp(1.0, brighter, relief) * lively.brightness);
         keptTint = packedHalves(farTint, farRoughness);
         keptTrees = packedHalves(trees, forest);
         own = uint2(asuint(weightOf(input.sward, first)), asuint(weightOf(input.sward, second)));
@@ -1260,6 +1433,10 @@ float4 texturedFragment(TerrainOut input) : SV_Target
 
     colour *= brighter;
     meanColour *= brighter;
+    if (HasClasses != 0u)
+    {
+        colour *= lerp(float3(1.0, 1.0, 1.0), MossTint, lively.moss);
+    }
 
     // From far each class is its colour alone.
     if (HasClasses != 0u)
