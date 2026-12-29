@@ -1,0 +1,29 @@
+# The player in the sample
+
+Status: built (M4, B3) · Code: `PlayerBody`, `ControlSettings`, `DawnScene.WalkOnFoot` in the sample's game · Extends [sample-game.md](sample-game.md) · The engine's part: [characters.md](characters.md)
+
+Ground, trunks, rocks, the wall and the tower stop the player. They jump, slide on steep ground, wade, and float in deep water, at home and on other worlds. The mouse looks around.
+
+## Decisions
+
+- **The Ground Camera goes along with the body.** The forest, the grass, the torch, Camera Stops, Walk Marks and the way down from orbit ask that camera where the player is, as before. Whoever puts it elsewhere needn't tell the body: it notices with the next Frame and goes there.
+- **A Scripted Run has no body** unless it asks with `--on-foot`, which waits until the player stands. The measuring walk goes through trees as it always did, or old and new numbers wouldn't compare.
+- **A Scripted Run never takes the mouse.** It would be that of whoever works at the machine. In play a Screen, Escape and Alt+Tab let go of it.
+- **Nobody waits for ground.** Until the exact ground and what stands on it are made, on a new world that takes a while, the player walks as the camera alone does, through everything. Then the body takes over where they are.
+- **What is in the way is what is drawn.** Trees and rocks come from the Scatter of the player's Graphics Quality, made anew when it changes, as they play alone. Stones on other worlds count from 0.7 m on. Bushes and the walkers stop nobody.
+- **Trunks, not limbs:** a limb hidden in leaves would stop a head for no reason one sees.
+- **One way to look around:** mouse, stick and arrow keys all go through `EyeCamera.LookBy`.
+
+## Settings
+
+In the `KingdomsControls` section of the settings file: the mouse's speed, the stick's speed, both inversions (Controls), and the field of view from bottom to top, 50 to 90 degrees (Settings). A Scripted Run has 65 degrees whatever is set.
+
+## Numbers
+
+Walking 1.4 m/s, running 3.5, swimming 1; a leap of 0.4 m; 45 degrees is the steepest ground to stand on. They are `CharacterSettings`' own. The pull is 9.81 m/s² at home and the world's own elsewhere.
+
+## Known limits
+
+- The field of view doesn't change how far trees are drawn as meshes until the forest is placed again.
+- Nobody climbs out of deep water over a bank higher than a step of 0.4 m.
+- The walkers walk through the player, and the player through them.

@@ -57,6 +57,7 @@ Three areas have an index of their own. A new doc of theirs gets its row there, 
 | [design/gpu-tests.md](design/gpu-tests.md) | `Gpu` tests in CI and their shards, capturing goldens, local runs on a real GPU |
 | [design/native-code.md](design/native-code.md) | Our C/C++ shims: thin-shim and pinned-upstream rules, the native quality gates, CodeQL for C/C++, every third-party native library with its commit and licence |
 | [design/sample-game.md](design/sample-game.md) | CaelithasKingdoms, the showcase |
+| [design/sample-player.md](design/sample-player.md) | The sample's player: what stops them, the mouse, settings, and what a Scripted Run does without |
 | [design/sample-worlds.md](design/sample-worlds.md) | Generated bodies and other worlds in the sample: going there and back, landing by day, `--body` |
 | [design/sample-measuring.md](design/sample-measuring.md) | The sample's `--measure`: one window, and several settings in one launch |
 | [design/roadmap.md](design/roadmap.md) | Milestones, spikes and sample slices |
