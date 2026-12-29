@@ -10,6 +10,7 @@ The terrain Surface and how it is selected, streamed and drawn. What a generated
 | [terrain-culling.md](terrain-culling.md) | Which selected terrain Nodes each View draws: frustum and horizon on the CPU, two Hi-Z phases on the GPU |
 | [terrain-detail.md](terrain-detail.md) | How near a terrain Node must be to split: each level's measured error, balancing, the finest level under the camera, the contact level, counts and pops |
 | [terrain-materials.md](terrain-materials.md) | Ground layers by height and slope with height blending, Body-fixed Triplanar coordinates without a seam, whiteout normals, parallax on the dominant plane, preset lighting |
+| [terrain-classes.md](terrain-classes.md) | Ground by Surface Class: what a game sets for each, four classes a Node, colours alone from far |
 | [texture-repeat.md](texture-repeat.md) | Textures without a visible repeat: hex tiling and patches on bare ground, what each Quality does, and what fits large surfaces such as cliffs and walls |
 | [terrain-change.md](terrain-change.md) | A terrain's ground going from coarse to exact while it is drawn: Nodes built again, one fade for all, what the weight moves, cost |
 | [terrain-streaming.md](terrain-streaming.md) | Streaming terrain: the selector's gate, integration, eviction by priority, budget scaling, pool sizes, the force-split trial |

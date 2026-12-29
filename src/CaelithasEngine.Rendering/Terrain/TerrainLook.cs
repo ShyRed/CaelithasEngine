@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
@@ -5,8 +6,8 @@ using CaelithasEngine.Procedural.Noise;
 
 namespace CaelithasEngine.Rendering.Terrain;
 
-// terrain.slang's TerrainLook, 160 bytes: one terrain's far field (TerrainFarField) in one View, all 0 for none, and how much
-// of a step was still to come when each cascade drew its casters (TerrainDraw.KeepShadowSteps). The
+// terrain.slang's TerrainLook, 416 bytes: one terrain's far field (TerrainFarField) in one View, all 0 for none, and how much
+// of a step was still to come when each cascade drew its casters (TerrainDraw.KeepShadowSteps), and what its Surface Classes look like from far. The
 // static members mirror the shader's farPoint, farField and farTint for the CPU tests.
 [StructLayout(LayoutKind.Sequential)]
 internal readonly record struct TerrainLook
@@ -40,6 +41,8 @@ internal readonly record struct TerrainLook
     public float4 ShadowsToCome { get; init; }
 
     public float4 Textures { get; init; } // x: 1 where a step swaps its ground's textures out of focus rather than dissolve them
+
+    public ClassColours ClassColours { get; init; } // by the class's number, packed; for Nodes so large that four don't do (ClassGrounds.Of)
 
     [HotPath]
     public static TerrainLook Of(TerrainFarField? far, double3 eye)
@@ -99,4 +102,17 @@ internal readonly record struct TerrainLook
         var key = NoiseKey.From(far.Seed.At(field));
         return new uint4(key.X, key.Y, key.Z, 0);
     }
+}
+
+// 64 packed colours (ClassGrounds.Pack).
+[InlineArray(16)]
+internal struct ClassColours : IEquatable<ClassColours>
+{
+    private uint4 _first;
+
+    public readonly bool Equals(ClassColours other) => ((ReadOnlySpan<uint4>)this).SequenceEqual(other);
+
+    public override readonly bool Equals(object? obj) => obj is ClassColours other && Equals(other);
+
+    public override readonly int GetHashCode() => this[0].GetHashCode();
 }

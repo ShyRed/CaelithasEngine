@@ -28,6 +28,13 @@ extern struct ShadingModel : IShadingModel;
 // 1 for a textured ground whose layers are read through hexagons (TerrainMaterial.HexTiled); 0 leaves its code out.
 [[vk::constant_id(3)]] const uint HasHexTiles = 0;
 
+// 1 for a textured ground whose layers go by the Surface Class of each point (TerrainMaterial.Classes); 0 leaves its code out. Such ground hands
+// other values from vertex to pixel in the same places, as one more output lost an AMD integrated GPU the device (gpu-workarounds.md):
+// height, slope and ruledBefore.z are the weights of the Node's first three classes, the fourth has the rest; ruledBefore.x is by how much
+// the ground moves in a step, and ruledBefore.y how much of it is still to come. A Node so large that it often holds more than four has
+// its point's colour in place of the weights (isLarge). They are read through the functions below alone.
+[[vk::constant_id(4)]] const uint HasClasses = 0;
+
 // One terrain's far field in one View (TerrainLook), all 0 for none, and its shadows in a step: past the Ground Cover map the sward
 // varies in patches by gradient noise in the body's axes, and past the drawn trees their crowns' colour lies on the
 // ground they grow on. TerrainLook's static members are the CPU mirror.
@@ -43,6 +50,7 @@ struct TerrainLook
     uint4 forestKey;
     float4 shadowsToCome; // how much of a step's change was still to come when each cascade drew its casters
     float4 textures;     // x: 1 where a step swaps the ground's textures out of focus rather than dissolve them (heldTexture)
+    uint4 classColours[16]; // what each Surface Class looks like from far, by its number, packed (ClassGrounds)
 };
 
 struct TerrainOut
@@ -92,6 +100,23 @@ float3 morphedNormal(NodeRecord node, NodeVertex place, bool isBefore, float3 up
     float3 b;
     normalsOfOne(node, place, isBefore, own, a, b);
     return normalFromHigh(normalize(own + ((normalize(a + b) - own) * place.k)), up);
+}
+
+// How much of a sample is of the Node's first three classes. It is of two at most, 6 bits each, and in the last 4 how much of the second.
+float3 classWeights(uint4 layers, TileSample s)
+{
+    uint3 classes = (layers.xyz >> 16) & 255u;
+    float3 first = select(classes == ((s.lowZ >> 16) & 63u), float3(1.0, 1.0, 1.0), float3(0.0, 0.0, 0.0));
+    float3 second = select(classes == ((s.lowZ >> 22) & 63u), float3(1.0, 1.0, 1.0), float3(0.0, 0.0, 0.0));
+    return lerp(first, second, float(s.lowZ >> 28) * (1.0 / 15.0));
+}
+
+// The colour a sample's classes have from far.
+float3 farColour(TerrainLook* row, TileSample s)
+{
+    uint first = (s.lowZ >> 16) & 63u;
+    uint second = (s.lowZ >> 22) & 63u;
+    return lerp(unpackedColour(row->classColours[first >> 2][first & 3u]), unpackedColour(row->classColours[second >> 2][second & 3u]), float(s.lowZ >> 28) * (1.0 / 15.0));
 }
 
 // last: place is the last Frame's (nodeVertexBefore), and the position is where that Frame's camera saw it.
@@ -150,6 +175,32 @@ TerrainOut placedTerrainOf(NodeRecord node, NodeVertex place, bool last)
         float middleSlope = dot(normalA + normalB, up) * 0.5;
         float2 ground = float2(output.height - (place.higher.x * place.left), dot(ownNormal, up));
         output.farGround = lerp(ground, float2(middleHeight, middleSlope), k);
+    }
+
+    if (HasClasses != 0u)
+    {
+        float3 weights;
+        if (isLarge(node.layers))
+        {
+            TerrainLook* row = lookOf(uint(node.morph.w));
+            weights = lerp(farColour(row, own), (farColour(row, a) + farColour(row, b)) * 0.5, k);
+        }
+        else
+        {
+            weights = lerp(classWeights(node.layers, own), (classWeights(node.layers, a) + classWeights(node.layers, b)) * 0.5, k);
+        }
+
+        float moves = 0.0;
+        float left = 0.0;
+        if (changes(node))
+        {
+            moves = lerp(place.higher.x, (place.higher.y + place.higher.z) * 0.5, k);
+            left = place.left;
+        }
+
+        output.height = weights.x;
+        output.slope = weights.y;
+        output.ruledBefore = float3(moves, left, weights.z);
     }
 
     output.terrain = uint(node.morph.w);
@@ -326,6 +377,17 @@ struct MovingGround : IReceiver
     }
 };
 
+// By how much ground moves in a step, in metres, and how much of that is still to come, from what the vertex shader hands on.
+float movesOf(float height, float3 ruledBefore)
+{
+    return HasClasses != 0u ? ruledBefore.x : height - ruledBefore.x;
+}
+
+float leftOf(float3 ruledBefore)
+{
+    return HasClasses != 0u ? ruledBefore.y : ruledBefore.z;
+}
+
 // ruledBefore as TerrainOut's: with the height after the step it gives the whole move, along the way up, here in the
 // View's axes. Worked out here, as one more output of the vertex shader for it lost an AMD integrated GPU the device, even
 // with HasStep 0 (#402). shares: read by the caller where it starts (sharesOf), as further down an AMD driver reads another row's (#533).
@@ -335,10 +397,10 @@ float groundSun(float3 viewPosition, float3 normal, float height, float3 ruledBe
     ground.moves = float3(0.0, 0.0, 0.0);
     if (HasStep != 0u)
     {
-        ground.moves = normalize(toView(turned(eyeHigh.xyz)) + viewPosition) * (height - ruledBefore.x);
+        ground.moves = normalize(toView(turned(eyeHigh.xyz)) + viewPosition) * movesOf(height, ruledBefore);
     }
 
-    ground.toCome = ruledBefore.z;
+    ground.toCome = leftOf(ruledBefore);
     ground.shares = shares;
     return sunLight<MovingGround>(view, viewPosition, ground, normal);
 }
@@ -409,9 +471,9 @@ static const float3 HerbTip = float3(0.85, 0.95, 0.55);
 static const float SwardDetailLow = 0.3;
 static const float SwardDetailHigh = 2.5;
 
-// In m: from where to where ground of one colour (TerrainMaterial.Tint) loses the layers' detail. Past it their colours and
+// In m: from where to where ground by Surface Class loses the layers' detail. Past it their colours and
 // normals aren't sampled, and what repeats every few metres draws no grid.
-static const float2 TintPlain = float2(200.0, 800.0);
+static const float2 ClassPlain = float2(200.0, 800.0);
 
 // The two layers with the largest rule weights blend by height (Mishkinis 2013). Both weights less the third largest,
 // renormalised, so the second and third swap at weight 0. Each scores its weight plus its height times
@@ -571,14 +633,83 @@ MaterialRecord materialAt(uint row)
     return ((MaterialRecord*)view->materials)[row];
 }
 
-uint rowOf(uint4 layers, uint i)
+uint layerOf(uint4 layers, uint i)
 {
     return i == 0 ? layers.x : i == 1 ? layers.y : i == 2 ? layers.z : layers.w;
+}
+
+uint rowOf(uint4 layers, uint i)
+{
+    return HasClasses != 0u ? layerOf(layers, i) & 0xFFFFu : layerOf(layers, i);
+}
+
+// Of a Node's class: whether grass grows on it, and whether its colour takes the place of its textures' (ClassGrounds).
+bool grows(uint4 layers, uint i)
+{
+    return HasClasses != 0u && (layerOf(layers, i) & (1u << 24)) != 0u;
+}
+
+bool isTinted(uint layer)
+{
+    return HasClasses != 0u && (layer & (1u << 25)) != 0u;
 }
 
 float weightOf(float4 weights, uint i)
 {
     return i == 0 ? weights.x : i == 1 ? weights.y : i == 2 ? weights.z : weights.w;
+}
+
+// How much of its textures' detail shows on a tinted one.
+float reliefOf(uint layer)
+{
+    return float((layer >> 27) & 15u) * (1.0 / 15.0);
+}
+
+bool isLarge(uint4 layers)
+{
+    return HasClasses != 0u && (layers.x & (1u << 26)) != 0u;
+}
+
+// The colour of a Node's class.
+float3 classColour(float4 colours, uint i)
+{
+    return unpackedColour(asuint(weightOf(colours, i)));
+}
+
+// ClassGrounds.Pack.
+float3 unpackedColour(uint packed)
+{
+    float3 root = float3(float((packed >> 20) & 1023u), float((packed >> 10) & 1023u), float(packed & 1023u)) * (1.0 / 1023.0);
+    return root * root;
+}
+
+// GLSL's packHalf2x16 and its way back. Slang's own f32tof16 would need the Float16 and Int16 capabilities.
+uint packHalves(float2 values)
+{
+    return spirv_asm
+    {
+        result:$$uint = OpExtInst glsl450 PackHalf2x16 $values
+    };
+}
+
+float2 unpackHalves(uint packed)
+{
+    return spirv_asm
+    {
+        result:$$float2 = OpExtInst glsl450 UnpackHalf2x16 $packed
+    };
+}
+
+// Four numbers in two registers, for what has to wait until the textures are read: that is where a pixel holds the most (over 240 registers an AMD
+// GPU comes near to running out of them). Half precision is finer than any colour shown.
+uint2 packedHalves(float3 colour, float other)
+{
+    return uint2(packHalves(colour.xy), packHalves(float2(colour.z, other)));
+}
+
+float4 unpackedHalves(uint2 packed)
+{
+    return float4(unpackHalves(packed.x), unpackHalves(packed.y));
 }
 
 // The rule weights of the layers Shore, Flat, Slope and Steep, summing to 1.
@@ -678,13 +809,23 @@ float crownsAt(uint3 key, float3 p, float3 climb)
 // height in between. Ground that rises by more than a rule's range would cross it in an instant, as grass turning to snow.
 float4 rulesNow(float height, float slope, float3 before)
 {
+    if (HasClasses != 0u)
+    {
+        return float4(height, slope, before.z, saturate(1.0 - height - slope - before.z));
+    }
+
     float4 rules = rulesOf(height, slope);
     return HasStep == 0u ? rules : lerp(rules, rulesOf(before.x, before.y), before.z);
 }
 
-// 1 on land, 0 on the sea floor from 30 m down.
+// 1 on land, 0 on the sea floor from 30 m down. By Surface Class the sea's floor is one of them.
 float landNow(float height, float3 before)
 {
+    if (HasClasses != 0u)
+    {
+        return 1.0;
+    }
+
     float land = smoothstep(-30.0, 0.0, height);
     return HasStep == 0u ? land : lerp(land, smoothstep(-30.0, 0.0, before.x), before.z);
 }
@@ -695,6 +836,31 @@ static const float2 SnowLean = float2(0.70, 0.85);
 float snowOf(float height, float slope)
 {
     return smoothstep(2200.0, 2600.0, height) * smoothstep(SnowLean.x, SnowLean.y, slope);
+}
+
+// A layer's fine detail and its tint over tens of metres, on another colour.
+float3 onColour(float3 colour, float3 layer, float3 mean, float3 tint, float share)
+{
+    float3 luminance = float3(0.2126, 0.7152, 0.0722);
+    float relief = clamp(dot(layer, luminance) / max(dot(mean, luminance), 1e-4), SwardDetailLow, SwardDetailHigh);
+    return min(colour * lerp(1.0, relief * pow(max(dot(tint, luminance), 0.05), SwardTintPower), share), 1.0);
+}
+
+// What ground with classes looks like from far.
+float3 farColourOf(TerrainOut input, float4 rules)
+{
+    if (isLarge(input.layers))
+    {
+        return float3(input.height, input.slope, input.ruledBefore.z);
+    }
+
+    float3 colour = float3(0.0, 0.0, 0.0);
+    for (uint i = 0; i < 4; i++)
+    {
+        colour += classColour(input.sward, i) * weightOf(rules, i);
+    }
+
+    return colour;
 }
 
 // Where ground that moves in a step reads its textures. By its place in between they would slide under an eye that rides
@@ -720,8 +886,8 @@ HeldTexture heldTexture(TerrainOut input)
     held.blur = 0.0;
     if (HasStep != 0u)
     {
-        float moves = (input.height - input.ruledBefore.x) * eyeRest.w;
-        float left = input.ruledBefore.z;
+        float moves = movesOf(input.height, input.ruledBefore) * eyeRest.w;
+        float left = leftOf(input.ruledBefore);
         float3 whole = normalize(eyeHigh.xyz + input.relative) * moves;
         held.before = whole * (left - 1.0);
         held.after = whole * left;
@@ -774,7 +940,8 @@ float4 texturedFragment(TerrainOut input) : SV_Target
     planes /= max(planes.x + planes.y + planes.z, 1e-12);
     uint dominant = planes.x >= planes.y && planes.x >= planes.z ? 0u : planes.y >= planes.z ? 1u : 2u;
 
-    float4 rules = rulesNow(input.height, input.slope, input.ruledBefore);
+    bool large = isLarge(input.layers);
+    float4 rules = large ? float4(1.0, 0.0, 0.0, 0.0) : rulesNow(input.height, input.slope, input.ruledBefore);
     float dry = landNow(input.height, input.ruledBefore);
 
     // The two largest, less the third largest, normalised.
@@ -822,9 +989,22 @@ float4 texturedFragment(TerrainOut input) : SV_Target
     uint3 forestKey = far ? row->forestKey.xyz : uint3(0u, 0u, 0u);
     float eyeDistance = length(input.viewPosition);
     float facing = saturate(dot(normalize(viewNormal), -input.viewPosition / max(eyeDistance, 1e-3)));
-    uint overall = uint(input.sward.w + 0.5);
-    float swardRule = (weightOf(rules, 1u) + weightOf(rules, 2u)) * ((overall & 3u) == 1u ? 1.0 : 0.0);
-    float plain = (overall & 3u) == 2u ? smoothstep(TintPlain.x, TintPlain.y, eyeDistance) : 0.0;
+    float swardRule = (weightOf(rules, 1u) + weightOf(rules, 2u)) * (input.sward.w > 0.5 ? 1.0 : 0.0);
+    float plain = HasClasses != 0u ? smoothstep(ClassPlain.x, ClassPlain.y, eyeDistance) : 0.0;
+    if (large)
+    {
+        swardRule = 0.0;
+        plain = 1.0;
+    }
+    else if (HasClasses != 0u)
+    {
+        swardRule = 0.0;
+        for (uint i = 0; i < 4; i++)
+        {
+            swardRule += grows(input.layers, i) ? weightOf(rules, i) : 0.0;
+        }
+    }
+
     // Whether they vary ground without a sward too (TerrainFarField.VariesBareGround).
     bool bare = far && farPatches.z > 0.0;
     float patches = !far ? 0.0 : smoothstep(farPatches.x, max(farPatches.y, farPatches.x + 1.0), eyeDistance) * farPatches.w * (swardRule > 0.0 || bare ? 1.0 : 0.0);
@@ -834,7 +1014,7 @@ float4 texturedFragment(TerrainOut input) : SV_Target
         * smoothstep(forestRange.x - TreeLineBand, forestRange.x + TreeLineBand, input.farGround.x)
         * (1.0 - smoothstep(forestRange.y - (10.0 * TreeLineBand), forestRange.y + (10.0 * TreeLineBand), input.farGround.x))
         * smoothstep(forestRange.z - TreeSlopeBand, forestRange.z + TreeSlopeBand, input.farGround.y)
-        * dry;
+        * (HasClasses != 0u ? smoothstep(-30.0, 0.0, input.farGround.x) : dry);
 
     float3 farPoint = farOrigin.xyz + (input.relative * farOrigin.w);
     float farPixel = eyeDistance * (view->projection.w / view->projection.y) * farOrigin.w;
@@ -857,7 +1037,7 @@ float4 texturedFragment(TerrainOut input) : SV_Target
     if (forest > 0.0)
     {
         float3 toEye = -input.relative / max(length(input.relative), 1e-3);
-        float3 climb = toEye * (farOrigin.w * input.slope / max(dot(n, toEye), 0.08));
+        float3 climb = toEye * (farOrigin.w * (HasClasses != 0u ? input.farGround.y : input.slope) / max(dot(n, toEye), 0.08));
         // Crowns stand, so a pixel covers as much of one up as across.
         float shown = farShown(farPixel * float(CrownCells));
         float crowns = shown > 0.0 ? (crownsAt(forestKey.yzx, farPoint, climb) - CrownMean) * (CrownStrength * shown) : 0.0;
@@ -869,7 +1049,7 @@ float4 texturedFragment(TerrainOut input) : SV_Target
     // layers shows but their mean occlusion, to which theirs fades with the patches: their textures are not sampled,
     // which costs more than the far field's noise.
     GroundCoverSample field = groundCoverAt(view, input.viewPosition, ddx(input.viewPosition), ddy(input.viewPosition));
-    float3 colour = input.sward.rgb;
+    float3 colour = float3(0.0, 0.0, 0.0);
     float3 bent = n;
     float roughness = 1.0;
     float occlusion = 1.0;
@@ -880,8 +1060,34 @@ float4 texturedFragment(TerrainOut input) : SV_Target
         occlusion = (meanOcclusion(firstLayer) * firstWeight) + (meanOcclusion(secondLayer) * secondWeight);
     }
 
+    // With classes, what the end needs of them is worked out here and waits in few registers.
+    uint2 keptColour = uint2(0u, 0u);
+    uint2 keptTint = uint2(0u, 0u);
+    uint2 keptTrees = uint2(0u, 0u);
+    uint2 own = uint2(0u, 0u);
+    uint2 marks = uint2(0u, 0u);
+    if (HasClasses != 0u)
+    {
+        // The patches' hues are a meadow's. Other ground only grows lighter and darker by them, snow hardly.
+        float relief = 0.0;
+        for (uint i = 0; i < 4; i++)
+        {
+            relief += weightOf(rules, i) * reliefOf(layerOf(input.layers, i));
+        }
+
+        keptColour = packedHalves(farColourOf(input, rules), lerp(1.0, brighter, relief));
+        keptTint = packedHalves(farTint, farRoughness);
+        keptTrees = packedHalves(trees, forest);
+        own = uint2(asuint(weightOf(input.sward, first)), asuint(weightOf(input.sward, second)));
+        marks = uint2(layerOf(input.layers, first), layerOf(input.layers, second));
+    }
+
     bool covered = forest >= 1.0 || plain >= 1.0 || (patches >= 1.0 && swardRule >= 0.999 && field.known <= 0.0);
-    if (!covered)
+    if (covered)
+    {
+        colour = HasClasses != 0u ? unpackedHalves(keptColour).rgb : input.sward.rgb;
+    }
+    else
     {
         // Parallax on the dominant plane, by the first layer's height map, in that layer's repeats.
         float s = side[dominant];
@@ -980,7 +1186,44 @@ float4 texturedFragment(TerrainOut input) : SV_Target
         blendB /= blendTotal;
 
         float along = eyeDistance * (view->projection.w / view->projection.y) * eyeRest.w / max(facing, 0.02);
-        colour = (fadedColour(a, firstLayer, along) * blendA) + (fadedColour(b, secondLayer, along) * blendB);
+        float3 colourA = fadedColour(a, firstLayer, along);
+        float3 colourB = fadedColour(b, secondLayer, along);
+        // Without hexagons the broad tint repeats, so the patches take its place: out of each layer before its class's colour comes on it, as that has
+        // only the tint's lightness and would show the hue it is divided by.
+        bool hasClassPatches = HasClasses != 0u && bare && HasHexTiles == 0u;
+        if (hasClassPatches)
+        {
+            float3 whole = float3(1.0, 1.0, 1.0);
+            float3 least = float3(0.05, 0.05, 0.05);
+            float3 withoutA = lerp(whole, 1.0 / max(a.tint, least), patches);
+            float3 withoutB = lerp(whole, 1.0 / max(b.tint, least), patches);
+            colourA *= withoutA;
+            colourB *= withoutB;
+            a.mean *= withoutA;
+            b.mean *= withoutB;
+            a.tint = lerp(a.tint, whole, patches);
+            b.tint = lerp(b.tint, whole, patches);
+        }
+
+        if (isTinted(marks.x))
+        {
+            float3 whole = unpackedColour(own.x);
+            float relief = reliefOf(marks.x);
+            colourA = onColour(whole, colourA, a.mean, a.tint, relief);
+            a.normal = lerp(n, a.normal, relief);
+            a.mean = whole;
+        }
+
+        if (isTinted(marks.y))
+        {
+            float3 whole = unpackedColour(own.y);
+            float relief = reliefOf(marks.y);
+            colourB = onColour(whole, colourB, b.mean, b.tint, relief);
+            b.normal = lerp(n, b.normal, relief);
+            b.mean = whole;
+        }
+
+        colour = (colourA * blendA) + (colourB * blendB);
         bent = normalize((a.normal * blendA) + (b.normal * blendB));
         roughness = (a.roughness * blendA) + (b.roughness * blendB);
         occlusion = lerp((a.occlusion * blendA) + (b.occlusion * blendB), occlusion, max(patches * swardRule, plain));
@@ -991,32 +1234,42 @@ float4 texturedFragment(TerrainOut input) : SV_Target
             // Without hexagons the normals and the broad tint repeat: the normals go where the colours' detail goes (fadedColour), and the
             // patches take the tint's place.
             bent = normalize(lerp(n, bent, farShown(along)));
-            float3 without = lerp(float3(1.0, 1.0, 1.0), 1.0 / max(tint, float3(0.05, 0.05, 0.05)), patches);
-            colour *= without;
-            meanColour *= without;
-            tint = lerp(tint, float3(1.0, 1.0, 1.0), patches);
+            if (!hasClassPatches)
+            {
+                float3 without = lerp(float3(1.0, 1.0, 1.0), 1.0 / max(tint, float3(0.05, 0.05, 0.05)), patches);
+                colour *= without;
+                meanColour *= without;
+                tint = lerp(tint, float3(1.0, 1.0, 1.0), patches);
+            }
         }
+    }
+
+    float3 farColour = input.sward.rgb;
+    if (HasClasses != 0u)
+    {
+        float4 kept = unpackedHalves(keptColour);
+        farColour = kept.rgb;
+        brighter = kept.w;
+        kept = unpackedHalves(keptTint);
+        farTint = kept.rgb;
+        farRoughness = kept.w;
+        kept = unpackedHalves(keptTrees);
+        trees = kept.rgb;
+        forest = kept.w;
     }
 
     colour *= brighter;
     meanColour *= brighter;
-    float3 snow = float3(0.80, 0.82, 0.86);
 
-    // One colour over all of the ground (TerrainMaterial.Tint), a stand-in until the layers go by Surface Class (W7b): near by,
-    // the layers' fine detail and their tint over tens of metres show on it, and a fifth of that on the snow over it, which has
-    // little of its own.
-    if ((overall & 3u) == 2u)
+    // From far each class is its colour alone.
+    if (HasClasses != 0u)
     {
-        float relief = clamp(dot(colour, float3(0.2126, 0.7152, 0.0722)) / max(dot(meanColour, float3(0.2126, 0.7152, 0.0722)), 1e-4), SwardDetailLow, SwardDetailHigh);
-        float broad = pow(max(dot(tint, float3(0.2126, 0.7152, 0.0722)), 0.05), SwardTintPower);
-        float detail = lerp(relief * broad, 1.0, plain);
-        colour = min(input.sward.rgb * detail * (bare ? farTint : float3(1.0, 1.0, 1.0)), 1.0);
-        snow = min(snow * lerp(1.0, detail, 0.2), 1.0);
+        colour = lerp(colour, min(farColour * lerp(float3(brighter, brighter, brighter), farTint, saturate(swardRule)), 1.0), plain);
         bent = normalize(lerp(bent, n, plain));
         roughness = lerp(roughness, 1.0, plain);
     }
 
-    // The sward (TerrainMaterial.Sward) where Flat and Slope lie: grass-coloured ground, so neither the gaps between the
+    // The sward (TerrainMaterial.Sward) where Flat and Slope lie, or a class it grows on: grass-coloured ground, so neither the gaps between the
     // blades nor the ground past them show the layers' soil. Near the eye, where blades stand, the ground is the sward's
     // shaded base; past the blades it is what a real sward shows at this view angle, its tips more than its base by the
     // gap fraction. Bare ground keeps the layers, litter tints it, and both thin as the field's cover grows.
@@ -1025,7 +1278,7 @@ float4 texturedFragment(TerrainOut input) : SV_Target
         // The layers' macro tint varies it over tens of metres, as it varies the soil, so a far slope is not one colour.
         // Past the map its fallback varies in the far field's patches instead: the macro tint repeats every 28 m,
         // a grid on a far slope.
-        float3 kinds = lerp(input.sward.rgb * farTint, field.sward, known) * pow(max(tint, float3(0.05, 0.05, 0.05)), SwardTintPower * (1.0 - patches));
+        float3 kinds = lerp(farColour * farTint, field.sward, known) * pow(max(tint, float3(0.05, 0.05, 0.05)), SwardTintPower * (1.0 - patches));
         float cover = lerp(1.0, field.cover, known);
         // The fallen leaves the grass draws near take their share of the litter's cover, so it is not counted twice:
         // DebrisCover of it to the leaves' far distance (groundCoverFade.w), fading over its last 15%.
@@ -1070,9 +1323,9 @@ float4 texturedFragment(TerrainOut input) : SV_Target
         snowy = lerp(snowy, snowOf(input.ruledBefore.x, input.ruledBefore.y), input.ruledBefore.z);
     }
 
-    // TerrainMaterial.Snow.
-    snowy = (overall & 4u) != 0u ? 0.0 : (overall & 8u) != 0u ? smoothstep(SnowLean.x, SnowLean.y, input.slope) : snowy;
-    colour = lerp(colour, snow, snowy);
+    // By Surface Class it is one of them.
+    snowy = HasClasses != 0u ? 0.0 : snowy;
+    colour = lerp(colour, float3(0.80, 0.82, 0.86), snowy);
     colour = lerp(seabed, colour, dry);
     bent = normalize(lerp(bent, n, snowy));
 
@@ -1095,6 +1348,9 @@ PrepassOut texturedPrepass(GroundOut input)
     {
         roughness += materialAt(rowOf(input.layers, i)).roughness * weightOf(rules, i);
     }
+
+    // Colours in place of weights.
+    roughness = isLarge(input.layers) ? 1.0 : roughness;
 
     return prepassOf(normalize(input.normal), roughness, groundByte(), motionOf(input.now, input.before));
 }

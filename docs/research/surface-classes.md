@@ -26,6 +26,16 @@ A year's wave gives the mean of its three warmest months as mean + 0.9 × swing 
 - **35°:** in laser scans of soil and rock, 36° told them apart best and 33 to 40° nearly as well ([PNAS study](https://www.pnas.org/doi/full/10.1073/pnas.2519374123) [S]); others count soil under 30° and rock over 45° ([DiBiase and Lamb 2013](https://agupubs.onlinelibrary.wiley.com/doi/10.1002/grl.50277) [S]).
 - **Before ice:** in the usual model of snow that slides, a slope of 45° holds about 1.1 m of it and one of 30° about 3 ([The Cryosphere 2021](https://tc.copernicus.org/articles/15/743/2021/) [S]), too little to become a glacier.
 
+## Snow, and why not by the mean alone
+
+Snow asks for a mean under 0 °C, 2 cm of water a year, and at least half as much as could melt. The mean alone would make five of the places below white that aren't: Yakutsk has −8.0 °C, but its summer could melt thirty times what falls, and it is a forest; so has Fairbanks, and Utqiagvik, Tasiilaq and Danmarkshavn get 0.08, 0.35 and 0.22 of it. On peaks of the Alps that thaw in summer more falls: the Weissfluhjoch, at 2,691 m, gets 0.58. From 1 on it is ice, as it lasts.
+
+## Beaches
+
+- **Plants begin** on average 1.95 m above NAVD88, about the sea's mean level, with a spread of 0.68 m, in 399 measurements at 68 places on the coast of Texas ([Texas GLO report 07-022](https://www.glo.texas.gov/sites/default/files/coastal-grants/_documents/grant-project/07-022-final-rpt.pdf), table 1 [V]). A shore open to the ocean's waves is higher: 4.6 m, in a search excerpt of [Scientific Reports srep38726](https://www.nature.com/articles/srep38726), whose page could not be read: **unchecked.** `beach` takes that.
+- **A beach ends 80 m from the water** at most, or one on nearly level ground would be hundreds of metres wide [A].
+- **`dry shore`,** where less rain falls than the border of steppe and woodland: up to 8 m above the sea and 150 m inland, as salt and sand keep plants away [A]. **Both numbers are assumed,** none was looked up.
+
 ## 2. Places on Earth
 
 Means of 1991 to 2020 at weather stations, from the German weather service's worldwide [CLIMAT collection](https://opendata.dwd.de/climate_environment/CDC/observations_global/CLIMAT/multi_annual/) [V]: mean, coldest and warmest month in °C, rain in mm. Vostok's 22 mm are the station's own, [cited here](https://en.wikipedia.org/wiki/Vostok_Station) [S]. 24 of them are the test's rows (`SurfaceClassTests`).
@@ -33,6 +43,7 @@ Means of 1991 to 2020 at weather stations, from the German weather service's wor
 | Class | Places that get it |
 | --- | --- |
 | Ice | Zugspitze (−3.9, 2,075 mm), Vostok (−54.8, 22) |
+| Snow | Weissfluhjoch (mean −1.5, warmest 6.6, 1,439 mm: MeteoSwiss's and NOAA's normals, [read here](https://en.wikipedia.org/wiki/Weissfluhjoch)) |
 | Polar desert | Danmarkshavn (warmest 4.4, 210); Kotelny (3.3, 155) |
 | Tundra | Utqiagvik, Tasiilaq, Dikson |
 | Hot desert | Cairo, Khartoum, Phoenix, Alice Springs (wetness 0.48) |

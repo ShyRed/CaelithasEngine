@@ -50,14 +50,18 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     // Every pipeline has a second one for a terrain that goes through a step (TerrainDraw.Steps.cs): the other draw pipelines in
     // the second half of their arrays.
     private VkPipeline _stepCaster;
+    private readonly VkPipelineCache _pipelineCache;
     private VkPipeline _stepWire;
     private readonly VkDescriptorSetLayout _shadowSetLayout;
 
     // Per preset, preset * PresetPipelines + prepass * 2 + textured: the shading draws of the stand-in colours and the
     // textured ground, then their depth pre-pass; the shading of a textured ground with a far field; last, from FirstHexPipeline,
-    // the shading of the two textured ones read through hexagons, null until ground asks for them (UseHexTiling).
-    private const int PresetPipelines = 7;
+    // the shading of the two textured ones read through hexagons, null until ground asks for them (UseHexTiling). From FirstClassPipeline
+    // the five for ground by Surface Class (TerrainMaterial.Classes), null until ground asks for them too: textured, with a far field, the two
+    // through hexagons, and the pre-pass.
+    private const int PresetPipelines = 12;
     private const int FirstHexPipeline = 5;
+    private const int FirstClassPipeline = 7;
     private readonly VkPipeline[] _pipelines = new VkPipeline[2 * ShadingPreset.All.Length * PresetPipelines];
     private readonly VkFormat _sceneFormat;
     private readonly VkFormat _depthFormat;
@@ -68,6 +72,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     // there. Once made they stay, so turning it off and on again costs nothing.
     private bool _hexTiling;
     private bool _hasHexTiles;
+    private bool _hasClasses;
     private readonly MaterialTable _materialTable;
     private readonly VkBuffer _indices;
     private readonly VmaAllocation _indexMemory;
@@ -180,6 +185,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         _layout = layout;
         _sceneFormat = sceneFormat;
         _depthFormat = depthFormat;
+        _pipelineCache = cache;
         _wire = CreateDrawPipelines(cache, _pipelines);
         _caster = CreateCaster(cache);
 
@@ -314,7 +320,8 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
 
             var layers = default(uint4);
             var textured = draw && Layers(terrain, frame, out layers);
-            var sward = textured && terrain.Material is { } material ? material.Overall() : default;
+            var classes = textured ? terrain.ClassGrounds : null;
+            var sward = classes is not null ? new float4(classes.SeaColour, 2) : textured && terrain.Material is { } material ? material.Overall() : default;
 
             _casterSources[t] = default;
             for (var v = 0; v < views.Count; v++)
@@ -327,7 +334,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                 ClearWater(index);
                 if (draw)
                 {
-                    batch = Prepare(terrain, views[v], target, textured, layers, sward, index, (uint)(((v * _words) + _wordBase[t]) * 32), follows[v], lastCameras[v]);
+                    batch = Prepare(terrain, views[v], target, textured, classes, layers, sward, index, (uint)(((v * _words) + _wordBase[t]) * 32), follows[v], lastCameras[v]);
                 }
             }
 
@@ -420,7 +427,13 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                 continue;
             }
 
-            table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _pipelines[PipelineOf(preset, batch, prepass)]);
+            var pipeline = PipelineOf(preset, batch, prepass);
+            if (_pipelines[pipeline].IsNull())
+            {
+                FinishSteps();
+            }
+
+            table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _pipelines[pipeline]);
 
             table.vkCmdBindIndexBuffer.Invoke(commands, _indices, default, VkIndexType.UInt16);
             DrawPhase(commands, batch, b, late ? 1 : 0, viewConstants, work, visible);
@@ -782,7 +795,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     // One View's selection of one terrain, as records in double relative to its camera, each with its culling sphere
     // in the View's axes and its visibility bit, from firstBit plus its Tile Pool slot.
     [HotPath]
-    private Batch Prepare(TerrainInstance terrain, View view, int2 target, bool textured, uint4 layers, float4 sward, int batch, uint firstBit, bool follows, in CameraView last)
+    private Batch Prepare(TerrainInstance terrain, View view, int2 target, bool textured, ClassGrounds? classes, uint4 layers, float4 sward, int batch, uint firstBit, bool follows, in CameraView last)
     {
         var (_, size) = view.Area.Pixels(target);
         var aspect = size.X / (double)size.Y;
@@ -849,7 +862,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                     Bit = firstBit + (uint)node.Slot,
                     Run = (uint)run,
                 };
-                _records[_recordCount++] = RecordOf(node, terrain, layers, sward, batch % _terrains, _step);
+                _records[_recordCount++] = RecordOf(node, terrain, classes, layers, sward, batch % _terrains, _step);
             }
         }
 
@@ -868,7 +881,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                 var id = node.Node;
                 _casterBounds[_casterCount] = node.Bounds;
                 _casterMoved[_casterCount] = node.Moved;
-                var record = RecordOf(node, terrain, layers, sward, batch % _terrains, _step);
+                var record = RecordOf(node, terrain, classes, layers, sward, batch % _terrains, _step);
                 _casterRecords[_casterCount] = record;
                 _casterPinned[_casterCount] = record with
                 {
@@ -885,7 +898,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         var repeatsPerMetre = 1 / (terrain.Material?.TileSize ?? 4);
         var hexTiled = textured && _hexTiling && _hasHexTiles && terrain.Material!.HexTiled;
         var origin = TextureOrigin(eye.Position, repeatsPerMetre, hexTiled ? HexRepeats : MacroRepeats);
-        _looks[batch] = textured ? TerrainLook.Of(terrain.Material?.FarField, eye.Position) with { Textures = new float4(_step > 1 ? 1 : 0, 0, 0, 0) } : default;
+        _looks[batch] = textured ? TerrainLook.Of(terrain.Material?.FarField, eye.Position) with { Textures = new float4(_step > 1 ? 1 : 0, 0, 0, 0), ClassColours = classes?.FromFar ?? default } : default;
         var prepared = new Batch(
             new DrawConstants
             {
@@ -908,7 +921,10 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             size,
             HiZ.Levels(size),
             terrain,
-            Changing: false);
+            Changing: false)
+        {
+            Classes = classes is not null,
+        };
         _batches[batch + (_sparseKind * _placed)] = prepared with { First = firstSparse, Count = sparse };
         if (IsInSteps(terrain))
         {
@@ -992,11 +1008,13 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     // A Node's record: its morph range and rules as the View's selection gave them, its slot and its parent's, its terrain's index among the
     // Views' (its TerrainMotion), the grid's step, what it holds of a step of its terrain, its terrain's layers' material rows, and its one colour
     // (TerrainMaterial.Overall).
-    private static NodeRecord RecordOf(in TerrainNode node, TerrainInstance terrain, uint4 layers, float4 sward, int index, int step)
+    // With classes the last two are the four of them that cover most of it, and their colours (ClassGrounds.Of).
+    private static NodeRecord RecordOf(in TerrainNode node, TerrainInstance terrain, ClassGrounds? classes, uint4 layers, float4 sward, int index, int step)
     {
+        var coarser = node.Coarser;
+        (layers, sward) = classes?.Of(node.Node, node.Classes, coarser?.Classes ?? NodeClasses.None, terrain.Surface.Radius) ?? (layers, sward);
         var selected = node.Selection;
         var range = TerrainMorph.Range(selected.MorphStart, selected.MorphEnd);
-        var coarser = node.Coarser;
         var changes = (node.IsStep ? 1u : 0) | (coarser is { IsStep: true } ? 2u : 0);
         var (edges, corners) = TerrainMorph.Ends(selected);
         return new NodeRecord
@@ -1061,7 +1079,8 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
 
     // A terrain's layers this Frame: each layer's Material up to date in the material table and its textures wanted at
     // full detail, and whether every texture of every layer has at least its tail on the GPU, so a half-loaded material
-    // never shows. rows: the material rows by Shore, Flat, Slope (Flat's without one), Steep.
+    // never shows. rows: the material rows by Shore, Flat, Slope (Flat's without one), Steep; with classes the sea floor's, for the water, and
+    // the others in ClassGrounds.Rows.
     [HotPath]
     private bool Layers(TerrainInstance terrain, long frame, out uint4 rows)
     {
@@ -1072,17 +1091,32 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         }
 
         var ready = true;
+        if (terrain.ClassGrounds is { } classes)
+        {
+            for (var i = 0; i < classes.Rows.Length; i++)
+            {
+                ready &= Use(classes.Materials[i], out classes.Rows[i]);
+            }
+
+            rows = new uint4(classes.SeaRow);
+            return ready;
+        }
+
         Span<uint> row = stackalloc uint[TerrainMaterial.Layers];
         for (var i = 0; i < TerrainMaterial.Layers; i++)
         {
-            var material = layers[i];
-            row[i] = (uint)_materialTable.Use(material, frame, height: true);
-            ready &= Resident(material.BaseColorTexture) && Resident(material.NormalTexture) && Resident(material.MetallicRoughnessTexture)
-                && Resident(material.OcclusionTexture) && Resident(material.HeightTexture);
+            ready &= Use(layers[i], out row[i]);
         }
 
         rows = new uint4(row[0], row[1], row[2], row[3]);
         return ready;
+
+        bool Use(Material material, out uint at)
+        {
+            at = (uint)_materialTable.Use(material, frame, height: true);
+            return Resident(material.BaseColorTexture) && Resident(material.NormalTexture) && Resident(material.MetallicRoughnessTexture)
+                && Resident(material.OcclusionTexture) && Resident(material.HeightTexture);
+        }
 
         static bool Resident(MaterialTexture slot) => !slot.Exists || slot.Current is { IsResident: true };
     }
@@ -1174,10 +1208,17 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             CreateAllHexPipelines(cache);
         }
 
+        if (_hasClasses)
+        {
+            CreateAllClassPipelines(cache);
+        }
+
         if (HasWater)
         {
             CreateAllWaterPipelines(cache);
         }
+
+        _presetsToCome = 0;
     }
 
     // Each Frame, before Prepare: whether ground that asks for it is read through hexagons (RenderingSettings.HexTiling). Makes
@@ -1223,11 +1264,16 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     {
         for (var preset = 0; preset < ShadingPreset.All.Length; preset++)
         {
-            for (var k = FirstHexPipeline; k < PresetPipelines; k++)
+            for (var k = FirstHexPipeline; k < FirstClassPipeline; k++)
             {
                 if (work is { IsStopped: true })
                 {
                     return;
+                }
+
+                if (work is not null && work.Skips(preset))
+                {
+                    continue;
                 }
 
                 into[(preset * PresetPipelines) + k] = CreatePipeline(
@@ -1236,9 +1282,77 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         }
     }
 
+    // Each Frame, before Prepare: makes the pipelines for ground by Surface Class at the first such ground, unless PrepareSteps did.
+    [HotPath]
+    public void UseClasses(VkPipelineCache cache)
+    {
+        AdvanceSteps(cache);
+        if (_hasClasses || !AnyWithClasses(_content.Terrains))
+        {
+            return;
+        }
+
+        StopSteps();
+        CreateAllClassPipelines(cache);
+        _hasClasses = true;
+    }
+
+    private static bool AnyWithClasses(List<TerrainInstance> terrains)
+    {
+        foreach (var terrain in terrains)
+        {
+            if (terrain.ClassGrounds is not null)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private void CreateAllClassPipelines(VkPipelineCache cache)
+    {
+        CreateClassPipelines(cache, _pipelines);
+        if (_hasSteps)
+        {
+            CreateClassPipelines(cache, _pipelines.AsSpan(_pipelines.Length / 2), step: true);
+        }
+    }
+
+    // As CreateHexPipelines.
+    private void CreateClassPipelines(VkPipelineCache cache, Span<VkPipeline> into, bool step = false, StepWork? work = null)
+    {
+        for (var preset = 0; preset < ShadingPreset.All.Length; preset++)
+        {
+            for (var k = FirstClassPipeline; k < PresetPipelines; k++)
+            {
+                if (work is { IsStopped: true })
+                {
+                    return;
+                }
+
+                if (work is not null && work.Skips(preset))
+                {
+                    continue;
+                }
+
+                var kind = k - FirstClassPipeline;
+                into[(preset * PresetPipelines) + k] = kind == 4
+                    ? CreatePipeline(cache, _modules[preset], preset, "prepassVertex\0"u8, "texturedPrepass\0"u8, TerrainPipeline.Prepass, step: step, classes: true)
+                    : CreatePipeline(
+                        cache, _modules[preset], preset, "terrainVertex\0"u8, "texturedFragment\0"u8, TerrainPipeline.Shading, farField: kind % 2 == 1, step: step, hexTiled: kind >= 2, classes: true);
+            }
+        }
+    }
+
     private static int PipelineOf(ShadingPreset preset, in Batch batch, bool prepass)
     {
         var first = (preset.Index + (batch.Changing ? ShadingPreset.All.Length : 0)) * PresetPipelines;
+        if (batch.Classes)
+        {
+            return first + FirstClassPipeline + (prepass ? 4 : (batch.HexTiled ? 2 : 0) + (batch.FarField ? 1 : 0));
+        }
+
         if (prepass)
         {
             return first + (batch.Textured ? 3 : 2);
@@ -1258,19 +1372,24 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                 return default;
             }
 
+            // The places of the others stay as they are: another thread may be filling them.
             var preset = i / PresetPipelines;
+            if (i % PresetPipelines >= FirstHexPipeline || (work is not null && work.Skips(preset)))
+            {
+                continue;
+            }
+
             into[i] = (i % PresetPipelines) switch
             {
                 0 => CreatePipeline(cache, _modules[preset], preset, "standInVertex\0"u8, "terrainFragment\0"u8, TerrainPipeline.Shading, step: step),
                 1 => CreatePipeline(cache, _modules[preset], preset, "terrainVertex\0"u8, "texturedFragment\0"u8, TerrainPipeline.Shading, step: step),
                 2 => CreatePipeline(cache, _modules[preset], preset, "standInPrepassVertex\0"u8, "standInPrepass\0"u8, TerrainPipeline.Prepass, step: step),
                 3 => CreatePipeline(cache, _modules[preset], preset, "prepassVertex\0"u8, "texturedPrepass\0"u8, TerrainPipeline.Prepass, step: step),
-                4 => CreatePipeline(cache, _modules[preset], preset, "terrainVertex\0"u8, "texturedFragment\0"u8, TerrainPipeline.Shading, farField: true, step: step),
-                _ => default,
+                _ => CreatePipeline(cache, _modules[preset], preset, "terrainVertex\0"u8, "texturedFragment\0"u8, TerrainPipeline.Shading, farField: true, step: step),
             };
         }
 
-        return (_gpu.EnabledFeatures & DeviceFeatures.FillModeNonSolid) != 0
+        return (_gpu.EnabledFeatures & DeviceFeatures.FillModeNonSolid) != 0 && work is not { MakesShared: false }
             ? CreatePipeline(cache, _modules[0], 0, "wireVertex\0"u8, "wireFragment\0"u8, TerrainPipeline.Wire, step: step)
             : default;
     }
@@ -1302,7 +1421,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     // A pipeline into the Views' targets: the depth pre-pass's into the thin G-buffer, writing depth and setting the
     // ground bit; the shading draws' into the Scene Target, testing depth EQUAL and writing neither; or the wireframe's
     // lines over it.
-    private VkPipeline CreatePipeline(VkPipelineCache cache, VkShaderModule module, int preset, ReadOnlySpan<byte> vertexName, ReadOnlySpan<byte> fragmentName, TerrainPipeline kind, bool farField = false, bool step = false, bool hexTiled = false)
+    private VkPipeline CreatePipeline(VkPipelineCache cache, VkShaderModule module, int preset, ReadOnlySpan<byte> vertexName, ReadOnlySpan<byte> fragmentName, TerrainPipeline kind, bool farField = false, bool step = false, bool hexTiled = false, bool classes = false)
     {
         var wire = kind == TerrainPipeline.Wire;
         var prepass = kind == TerrainPipeline.Prepass;
@@ -1310,18 +1429,20 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         fixed (byte* vertex = vertexName)
         fixed (byte* fragment = fragmentName)
         {
-            // terrain.slang's Preset, HasFarField and HasHexTiles, and terrain-nodes.slang's HasStep.
-            var values = stackalloc uint[4];
+            // terrain.slang's Preset, HasFarField, HasHexTiles and HasClasses, and terrain-nodes.slang's HasStep.
+            var values = stackalloc uint[5];
             values[0] = (uint)preset;
             values[1] = farField ? 1u : 0u;
             values[2] = step ? 1u : 0u;
             values[3] = hexTiled ? 1u : 0u;
-            var entries = stackalloc VkSpecializationMapEntry[4];
+            values[4] = classes ? 1u : 0u;
+            var entries = stackalloc VkSpecializationMapEntry[5];
             entries[0] = new VkSpecializationMapEntry { ConstantID = 0, Offset = (Brutal.ByteSize32)0, Size = (Brutal.ByteSize64)sizeof(uint) };
             entries[1] = new VkSpecializationMapEntry { ConstantID = 1, Offset = (Brutal.ByteSize32)sizeof(uint), Size = (Brutal.ByteSize64)sizeof(uint) };
             entries[2] = new VkSpecializationMapEntry { ConstantID = 2, Offset = (Brutal.ByteSize32)(2 * sizeof(uint)), Size = (Brutal.ByteSize64)sizeof(uint) };
             entries[3] = new VkSpecializationMapEntry { ConstantID = 3, Offset = (Brutal.ByteSize32)(3 * sizeof(uint)), Size = (Brutal.ByteSize64)sizeof(uint) };
-            var specialization = new VkSpecializationInfo { MapEntryCount = 4, MapEntries = entries, DataSize = (Brutal.ByteSize64)(4 * sizeof(uint)), Data = values };
+            entries[4] = new VkSpecializationMapEntry { ConstantID = 4, Offset = (Brutal.ByteSize32)(4 * sizeof(uint)), Size = (Brutal.ByteSize64)sizeof(uint) };
+            var specialization = new VkSpecializationInfo { MapEntryCount = 5, MapEntries = entries, DataSize = (Brutal.ByteSize64)(5 * sizeof(uint)), Data = values };
             var stages = stackalloc VkPipelineShaderStageCreateInfo[2];
             stages[0] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.VertexBit, Module = module, Name = vertex, SpecializationInfo = &specialization };
             stages[1] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.FragmentBit, Module = module, Name = fragment, SpecializationInfo = &specialization };
@@ -1458,7 +1579,11 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     // cull's Hi-Z test. Changing: whether it holds Nodes that need the pipelines with HasStep (TerrainNode.NeedsStep).
     private readonly record struct Batch(
         DrawConstants Constants, int First, int Count, bool Wireframe, bool Textured, bool FarField, bool HexTiled, float4 Projection, int2 Area, int Levels, TerrainInstance? Terrain,
-        bool Changing);
+        bool Changing)
+    {
+        // Whether its ground goes by Surface Class (TerrainMaterial.Classes), so it takes the pipelines for that.
+        public bool Classes { get; init; }
+    }
 
     private readonly struct Ring(VkBuffer buffer, VmaAllocation memory, byte* mapped, ulong address, long bytes)
     {

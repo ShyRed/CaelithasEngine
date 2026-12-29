@@ -666,12 +666,12 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         if (!ReferenceEquals(_dustOf, _away))
         {
             _dustOf = _away;
-            Effects.Arrive(_away);
+            Effects.Arrive(_away, _away is { } there && _groundMaterial is { } home ? WorldGrounds.Of(there.Kind, home) : null);
         }
 
         if (Effects.IsShowing)
         {
-            Effects.Show(frame.Delta.TotalSeconds, GroundAhead(Effects.Ahead), _walker!.Direction);
+            Effects.Show(frame.Delta.TotalSeconds, _walker!.Surface, GroundAhead(Effects.Ahead), _walker!.Direction);
         }
 
         _worlds?.Watch(_cuts.IsOpen ? _away : null, _cuts.Moving, hasLanded: _descent is null && _eyeHeight < 10, isExact: IsShown && IsGroundExact());
@@ -741,10 +741,10 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private TerrainMaterial MaterialOf(OtherWorld world, in QualityLevel quality)
     {
         var far = new TerrainFarField { Seed = ForestRecipe.Sample.Seed.Derive("far-field"), VariesBareGround = true };
-        if (world.Tint.Colour is { } colour)
+        if (world.Kind != WorldKind.Green)
         {
-            // Around its own colour, a little warmer where it is bright, as dust is.
-            far = far with { Dry = colour * new float3(1.09f, 1.06f, 1.03f), Wet = colour * new float3(0.92f, 0.94f, 0.97f), Brightness = 0.22f };
+            // Around each class's own colour, a meadow a little warmer where it is bright, as dust is.
+            far = far with { Dry = new float3(0.545f, 0.53f, 0.515f), Wet = new float3(0.46f, 0.47f, 0.485f), Brightness = 0.22f };
             far = quality.HexTiling ? far : far with { PatchesFrom = 14, PatchSize = 90 };
         }
         else if (!quality.HexTiling)
@@ -753,7 +753,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             far = far with { PatchesFrom = 40, PatchSize = 70, Dry = new float3(0.1514f, 0.1785f, 0.0504f), Wet = new float3(0.1141f, 0.1794f, 0.0437f), Brightness = 0.2f };
         }
 
-        return world.Tint.On(_groundMaterial!) with { FarField = far, HexTiled = true };
+        return _groundMaterial! with { Classes = WorldGrounds.Of(world.Kind, _groundMaterial!), FarField = far, HexTiled = true };
     }
 
     // Another world's stones (WorldStones). The same list while neither world nor Quality changes, as another is placed anew.
@@ -761,7 +761,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     {
         if (_stonesFor != (world, quality.Stones))
         {
-            var stones = WorldStones.On(world.Tint, world.Body.Recipe.Seed);
+            var stones = WorldStones.On(world.Kind, world.Body.Recipe.Seed);
             var (reach, smallest, end) = quality.Stones;
             _stones = reach > 0 ? [.. stones.SelectMany(recipe => StoneScatter.Of(recipe, end, reach, smallest))] : [];
             _stonesFor = (world, quality.Stones);
@@ -1363,7 +1363,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
         if (!_player.IsFor(ground))
         {
-            _player.EnterWorld(ground, _body, ground, body.Recipe, _away is null ? [] : _stones, _away?.Tint ?? default, _away?.Pull);
+            _player.EnterWorld(ground, _body, ground, body.Recipe, _away is null ? [] : _stones, _away?.Kind ?? default, _away?.Pull);
         }
 
         return true;
