@@ -155,6 +155,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private double _ground;
     private LocalLight? _torch;
     private LocalLight? _campfire;
+    private SampleEffects? _effects;
+    private OtherWorld? _dustOf;
     private double _mistBase;
     private double _mistGround = double.NaN;
     private double _sunAltitude;
@@ -396,6 +398,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         _view = renderer.AddView(_walker.Camera);
         (_wallPlace, _towerPlace) = _hasStructures ? (HomeWall.Sample.On(world.Ground, _startDirection), HomeTower.Sample.On(world.Ground, _startDirection)) : (null, null);
         ApplyGraphics();
+        Effects.Start(_body);
         if (_wallPlace is not null && _towerPlace is not null)
         {
             _structures = new HomeStructures(renderer, _game.Assets.Cache, _game.Generation, _body, QualityLevel.Of(DrawnGraphics).BuildingLevel, _game.Logging.CreateLogger("CaelithasKingdoms.Structures"));
@@ -622,6 +625,17 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         {
             PressGrass(playing && !IsWalkHeld);
             CarryTorch();
+        }
+
+        if (!ReferenceEquals(_dustOf, _away))
+        {
+            _dustOf = _away;
+            Effects.Arrive(_away?.Body, _away?.Tint ?? default);
+        }
+
+        if (Effects.IsShowing)
+        {
+            Effects.Show(frame.Delta.TotalSeconds, GroundAhead(Effects.Ahead), _walker!.Direction);
         }
 
         _worlds?.Watch(_cuts.IsOpen ? _away : null, _cuts.Moving, hasLanded: _descent is null && _eyeHeight < 10, isExact: IsShown && IsGroundExact());
@@ -1258,6 +1272,11 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         if (Math.Abs(_velocity.X) + Math.Abs(_velocity.Y) > 1e-4)
         {
             walker.Walk(_velocity.Y * seconds, _velocity.X * seconds);
+            if (_eyeHeight < 3)
+            {
+                var speedNow = Math.Sqrt((_velocity.X * _velocity.X) + (_velocity.Y * _velocity.Y));
+                Effects.Walk(speedNow * seconds, speedNow, GroundAhead(0), walker.Direction);
+            }
         }
 
         // The eye follows the height of the ground, or of the sea where that is higher, with a time constant, never below
@@ -1350,10 +1369,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
         if (ahead > 0)
         {
-            var walker = _walker!;
-            var there = walker.Direction + (walker.Heading * (ahead / walker.Surface.Radius));
-            there *= 1 / there.Length();
-            LightFire(there * (walker.Surface.Radius + walker.Surface.Sample(there).Height));
+            LightFire(GroundAhead(ahead).Offset);
         }
     }
 
@@ -1361,6 +1377,18 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     {
         _campfire = _game.Rendering.AddLight(new UniversePosition(_body, ground + (ground * (0.45 / ground.Length()))));
         (_campfire.Candela, _campfire.Color, _campfire.Reach, _campfire.SourceRadius) = (150, LocalLight.ColorOf(FireKelvin), 60, 0.25);
+    }
+
+    // Dust under the player's feet, and what a run asks to see.
+    public SampleEffects Effects => _effects ??= new SampleEffects(_game.Rendering);
+
+    // The ground this far ahead of the player, or under them.
+    private UniversePosition GroundAhead(double metres)
+    {
+        var walker = _walker!;
+        var there = walker.Direction + (walker.Heading * (metres / walker.Surface.Radius));
+        there *= 1 / there.Length();
+        return new UniversePosition(_body, there * (walker.Surface.Radius + walker.Surface.Sample(there).Height));
     }
 
     // The player's feet on the grass as one Grass Contact, until M4's characters press with their own: still while the
