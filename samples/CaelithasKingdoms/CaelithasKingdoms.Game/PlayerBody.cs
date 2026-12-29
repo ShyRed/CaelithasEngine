@@ -68,6 +68,9 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
 
     public Footing Footing => _character?.Footing ?? Footing.Air;
 
+    // How far the player came with their feet on the ground in the last Frame, in metres: none in a leap, on a slide or afloat.
+    public double Stepped { get; private set; }
+
     // What it moves with, seen from the player: x to the right and y ahead, in m/s.
     public double2 Velocity => _character is { } body && _eyes is { } eyes
         ? new double2(double3.Dot(body.Velocity, double3.Cross(eyes.Heading, eyes.Up)), double3.Dot(body.Velocity, eyes.Heading))
@@ -92,14 +95,15 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
         _structures = structures;
     }
 
-    // Another world: ground that is made around the player, and the stones that are drawn. tint: what their Recipes come from.
-    public void EnterWorld(object what, FrameId frame, IExactGround ground, BodyRecipe recipe, ImmutableArray<BodyScatter> stones, WorldTint tint)
+    // Another world: ground that is made around the player, and the stones that are drawn. tint: what their Recipes come from. pull: in m/s²,
+    // or null to work it out from the Recipe, which takes some 20 ms more.
+    public void EnterWorld(object what, FrameId frame, IExactGround ground, BodyRecipe recipe, ImmutableArray<BodyScatter> stones, WorldTint tint, double? pull)
     {
         var radius = ground.Radius;
         Enter(what, radius, () =>
         {
             var options = new GroundColliderOptions { Sources = stones.IsEmpty ? [] : Stones(radius, stones, WorldStones.On(tint, recipe.Seed)) };
-            var scene = Scene(frame, radius, recipe.Check().Gravity);
+            var scene = Scene(frame, radius, pull ?? recipe.Check().Gravity);
             return new Made(scene, scene.AddGround(ground, game.Generation, options));
         });
     }
@@ -161,7 +165,9 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
 
         var eye = eyes.Camera.Position.Offset;
         walker.StandAt(eye, eyes.Heading);
-        _way += (walker.Direction - _direction).Length() * _radius;
+        var went = (walker.Direction - _direction).Length() * _radius;
+        _way += went;
+        Stepped = body.Footing == Footing.Ground ? went : 0;
         walker.Pitch = eyes.Pitch;
         walker.EyeHeight = Math.Max(0.05, eye.Length() - _radius - walker.StandHeight);
         (_direction, _heading, _pitch) = (walker.Direction, walker.Heading, walker.Pitch);

@@ -35,10 +35,12 @@ public sealed class PlayerBodyTests
         Assert.False(player.IsReady);
         Await();
         var look = new LookSettings { MouseDegreesPerPixel = 0.1 };
+        var stepped = 0.0;
 
         Walk(240, new float2(0, 1), default);
         var apart = Level(walker.Direction * ground.Radius, tree);
         Assert.InRange(apart, 0.3, 1.2);
+        Assert.InRange(stepped, 2.9 - apart, 3.1 - apart);
 
         // 180 degrees to the right in one Frame.
         var facing = walker.Heading;
@@ -48,6 +50,14 @@ public sealed class PlayerBodyTests
         Assert.InRange(Level(walker.Direction * ground.Radius, tree), apart + 1.5, apart + 3);
         Assert.Equal(Footing.Ground, player.Footing);
         Assert.InRange(walker.EyeHeight, 1.6, 1.8);
+
+        // A leap on the way takes no steps, which would raise dust.
+        var (leapt, before) = (walker.Direction, stepped);
+        Walk(1, new float2(0, 1), default, jumps: true);
+        Walk(19, new float2(0, 1), default);
+        Assert.Equal(Footing.Air, player.Footing);
+        Assert.InRange(Level(walker.Direction, leapt) * ground.Radius, 0.3, 0.6);
+        Assert.InRange(stepped - before, 0, 0.05);
 
         // While the ground isn't there they walk as the camera alone does, here 4 m in steps of 2 cm that turn a little: the body is where that
         // took them.
@@ -78,11 +88,12 @@ public sealed class PlayerBodyTests
             },
             "the ground below the player");
 
-        void Walk(int frames, float2 move, float2 mouse)
+        void Walk(int frames, float2 move, float2 mouse, bool jumps = false)
         {
             for (var i = 0; i < frames; i++)
             {
-                player.Frame(walker, move, false, false, mouse, default, 0, look, Frame);
+                player.Frame(walker, move, false, jumps, mouse, default, 0, look, Frame);
+                stepped += player.Stepped;
             }
         }
     }

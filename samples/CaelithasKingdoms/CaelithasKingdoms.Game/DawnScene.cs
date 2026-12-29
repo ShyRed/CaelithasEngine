@@ -1326,6 +1326,11 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             walker, input.Value(KingdomsActions.Move), input.Held(KingdomsActions.Sprint), input.Pressed(KingdomsActions.Jump),
             input.Value(KingdomsActions.MouseLook), input.Value(KingdomsActions.Look), TurnDegrees * Degree * seconds, Look, seconds);
         (_velocity, _turn, _ground) = (_player.Velocity, default, walker.StandHeight);
+        if (_player.Stepped > 0)
+        {
+            Effects.Walk(_player.Stepped, Math.Sqrt((_velocity.X * _velocity.X) + (_velocity.Y * _velocity.Y)), walker.Surface, _body, walker.Direction);
+        }
+
         UpdateMist(seconds);
         return true;
     }
@@ -1355,7 +1360,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
         if (!_player.IsFor(ground))
         {
-            _player.EnterWorld(ground, _body, ground, body.Recipe, _away is null ? [] : _stones, _away?.Tint ?? default);
+            _player.EnterWorld(ground, _body, ground, body.Recipe, _away is null ? [] : _stones, _away?.Tint ?? default, _away?.Pull);
         }
 
         return true;

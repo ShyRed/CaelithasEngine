@@ -11,6 +11,7 @@ Ground, trunks, rocks, the wall and the tower stop the player. They jump, slide 
 - **A Scripted Run never takes the mouse.** It would be that of whoever works at the machine. In play a Screen, Escape and Alt+Tab let go of it.
 - **Nobody waits for ground.** Until the exact ground and what stands on it are made, on a new world that takes a while, the player walks as the camera alone does, through everything. Then the body takes over where they are. The same holds while another thread works out what stands in the way and how hard the world pulls, when they start, arrive or change the Graphics Quality.
 - **What is in the way is what is drawn.** Trees and rocks come from the Scatter of the player's Graphics Quality, made anew when it changes, as they play alone. Stones on other worlds count from 0.7 m on. Bushes and the walkers stop nobody.
+- **Dust is raised by steps on the ground,** as metres walked there: none in a leap, on a slide or in a liquid ([effects.md](effects.md)).
 - **Trunks, not limbs:** a limb hidden in leaves would stop a head for no reason one sees.
 - **One way to look around:** mouse, stick and arrow keys all go through `EyeCamera.LookBy`.
 
