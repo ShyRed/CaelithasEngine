@@ -35,6 +35,15 @@ The engine has no opinion on nudity, body shape, gore or age ratings. **What a g
 - **A skirt** hangs on bones that follow the thighs. Cloth isn't simulated.
 - **A Garment asks only how far the skin is from the bone,** so one without a body works too: a scarecrow.
 
+### Next to MakeClothes
+
+[MakeClothes](../research/human-movement-and-dress.md#makeclothes-and-its-garments) is the tool people make MakeHuman's clothes with, in Blender. Its code is GPL and stays unread; its method is public.
+
+- **What our fitting takes over:** a point of a loose Garment is tied to three of the body, with an offset that grows and shrinks with that part of the body, and takes its Bone Weights from the three. The body's faces under a Garment are left out by a list.
+- **What is ours:** the shape comes from a Recipe, not from a modelled mesh, tight clothes are the body's own skin, and a skirt has bones of its own instead of hanging on the thighs.
+- **A finished Garment is data of the same kind:** its points, three points of the body and an offset for each, what sizes the offsets, the faces it hides, its layer, its triangles and texture coordinates. Beyond that ours holds the skirt's own Bone Weights and the Detail Levels, which `.mhclo` has no place for.
+- **So an importer for `.mhclo` files can be a small optional part of Cook later,** for games whose artists make clothes in Blender. It would have to work out Detail Levels, and take the material from glTF rules or the game. Not planned; the format above is only kept open for it.
+
 ## Stages
 
 | Stage | What |
