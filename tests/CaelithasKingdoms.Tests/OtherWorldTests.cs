@@ -212,18 +212,19 @@ public sealed class OtherWorldTests
     }
 
     // The ground's colour, a stand-in until W7b: by the warmth and rain of the land alone, not of the sea beside it, and without air by
-    // neither. Red and blue against green say which one it is.
+    // neither. Red and blue against green say which one it is. Only a warm desert has stones.
     [Theory]
-    [InlineData(1, 200, 288, 0.9, null, null, TerrainSnow.High)]
-    [InlineData(1, 200, 288, 0.35, null, null, TerrainSnow.High)]
-    [InlineData(1, 200, 288, 0.247, 1.27, 0.51, TerrainSnow.High)]
-    [InlineData(1, 200, 288, 0.05, 1.45, 0.59, TerrainSnow.None)]
-    [InlineData(1, 200, 305, 2.0, null, null, TerrainSnow.None)]
-    [InlineData(1, 200, 265, 0.07, null, null, TerrainSnow.High)]
-    [InlineData(1, 3_000, 280, 0.9, 1.27, 0.84, TerrainSnow.Everywhere)]
-    [InlineData(1, 200, 220, 0.05, 1.27, 0.84, TerrainSnow.Everywhere)]
-    [InlineData(0, 200, 220, 0.05, 1.27, 0.84, TerrainSnow.None)]
-    public void A_world_without_the_homes_warmth_and_rain_has_a_ground_colour_of_its_own(double pressure, float height, float kelvin, float rain, double? red, double? blue, TerrainSnow snow)
+    [InlineData(1, 200, 288, 0.9, null, null, TerrainSnow.High, 0)]
+    [InlineData(1, 200, 288, 0.35, null, null, TerrainSnow.High, 0)]
+    [InlineData(1, 200, 288, 0.247, 1.27, 0.51, TerrainSnow.High, 0)]
+    [InlineData(1, 200, 288, 0.05, 1.45, 0.59, TerrainSnow.None, 1)]
+    [InlineData(1, 200, 270, 0.02, 1.45, 0.59, TerrainSnow.High, 0)]
+    [InlineData(1, 200, 305, 2.0, null, null, TerrainSnow.None, 0)]
+    [InlineData(1, 200, 265, 0.07, null, null, TerrainSnow.High, 0)]
+    [InlineData(1, 3_000, 280, 0.9, 1.27, 0.84, TerrainSnow.Everywhere, 0)]
+    [InlineData(1, 200, 220, 0.05, 1.27, 0.84, TerrainSnow.Everywhere, 0)]
+    [InlineData(0, 200, 220, 0.05, 1.27, 0.84, TerrainSnow.None, 0)]
+    public void A_world_without_the_homes_warmth_and_rain_has_a_ground_colour_of_its_own(double pressure, float height, float kelvin, float rain, double? red, double? blue, TerrainSnow snow, int stones)
     {
         var grid = BodyGrid.Whole(BodyGrid.MinSize);
 
@@ -232,7 +233,7 @@ public sealed class OtherWorldTests
         var map = new BodyMap(grid, Layer("height", height, -3_000, from: 0.5), Layer("temperature", kelvin, 290), Layer("rain", rain, 1), Layer("season-cosine", 0, 0), Layer("season-sine", 0, 0), Layer("runoff", 0, 0));
 
         var tint = WorldTint.Of(map, BodyRecipe.Temperate, pressure, DawnScene.Meadow);
-        Assert.Equal((red is null, snow), (tint.Colour is null, tint.Snow));
+        Assert.Equal((red is null, snow, stones), (tint.Colour is null, tint.Snow, WorldStones.On(tint, Seed.From(1)).Length));
         if (tint.Colour is { } colour)
         {
             Assert.Equal(red!.Value, colour.X / colour.Y, 0.01);

@@ -60,7 +60,7 @@ It takes the mean of all land, so a world has no belts of desert and forest yet.
 
 ### Its stones
 
-A bare world is a stony desert in its ground's colour. A world with a meadow has none yet: strewn over grass they looked foreign, and scree and rockfall below its cliffs, in the colour of their rock, wait until the ground under them turns to gravel (W7b) and they have a texture (`HasScree` in `DawnScene`). All are starting Recipes of [`StoneRecipe`](body-scatter.md#stones). They come once the exact ground is there.
+Which stones lie on a world follows from what kind of world it is (`WorldKind`, by its air and the mean warmth and rain of its land), by one table: `WorldStones`. Only a warm desert has any, in its ground's colour, as only those are approved. Steppes, cold deserts, frozen worlds and rock without air have none; a row in the table gives a kind its own. A world with a meadow is to have scree and rockfall below its cliffs, in the colour of their rock, once the ground under them turns to gravel (W7b) and they have a texture: strewn over grass they looked foreign. All are starting Recipes of [`StoneRecipe`](body-scatter.md#stones). They come once the exact ground is there.
 
 A Quality sets how far they are shown (`StoneQuality`). Low leaves out those under 0.35 m.
 
