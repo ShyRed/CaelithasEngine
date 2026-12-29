@@ -236,7 +236,7 @@ internal sealed class CraterField
             }
 
             var more = own.At((ulong)(i + MostInCube)).Value;
-            var (size, age) = ((more & 0xFFFF_FFFF) * (1.0 / 4_294_967_296), kind.AgeOf((more >> 32) * (1.0 / 4_294_967_296)));
+            var (size, age) = ((more & 0xFFFF_FFFF) * (1.0 / 4_294_967_296), kind.SinceItFell((more >> 32) * (1.0 / 4_294_967_296)));
             if (age < _asked.Age && kind.At(size, out var fresh) > age && fresh.Width <= _asked.Largest)
             {
                 Add(new Crater(place, number, fresh, age, _asked.Wear, _asked.Radius), centre, reach, ref into, ref count);
@@ -438,7 +438,7 @@ internal sealed class CraterField
         }
 
         /// <summary>How long ago one fell, by a number from 0 to 1.</summary>
-        public double AgeOf(double draw)
+        public double SinceItFell(double draw)
         {
             var k = (int)(draw * AgeSteps);
             return _ages[k] + ((_ages[k + 1] - _ages[k]) * ((draw * AgeSteps) - k));
