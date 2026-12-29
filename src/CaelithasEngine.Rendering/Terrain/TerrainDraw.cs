@@ -1231,6 +1231,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         }
 
         StopSteps();
+        StopLit();
         _samples = samples;
         RecreateDrawPipelines(cache);
     }

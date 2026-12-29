@@ -1,6 +1,6 @@
-using System.Runtime.ExceptionServices;
 using Brutal.VulkanApi;
 using CaelithasEngine.Core.Analysis;
+using Microsoft.Extensions.Logging;
 
 namespace CaelithasEngine.Rendering.Terrain;
 
@@ -16,6 +16,9 @@ internal sealed unsafe partial class TerrainDraw
     private readonly VkPipeline[] _litPipelines = new VkPipeline[2 * ShadingPreset.All.Length * PresetPipelines];
     private LitWork? _litWork;
 
+    // One couldn't be made. Ground is drawn well without, so no more are tried and no terrain gets tiles from then on.
+    private bool _litFails;
+
     // Each Frame, before Prepare and after UseHexTiling and UseClasses: whether rough ground is lit by its Light Tiles (RenderingSettings.FineLight). A
     // terrain gets them once all it is drawn with is there, so they come in where nothing else changes.
     [HotPath]
@@ -28,7 +31,7 @@ internal sealed unsafe partial class TerrainDraw
 
         foreach (var terrain in _content.Terrains)
         {
-            var wants = fineLight && terrain.Options.LightTiles > 0 && terrain.Material is not null && terrain.Streamer.MayBeRough;
+            var wants = fineLight && !_litFails && terrain.Options.LightTiles > 0 && terrain.Material is not null && terrain.Streamer.MayBeRough;
 
             // Asked for each Frame, as a View may take on another Shading Preset, or the ground another kind of material.
             var hasAll = wants && HasLit(cache, terrain);
@@ -69,7 +72,7 @@ internal sealed unsafe partial class TerrainDraw
             return true;
         }
 
-        if (_litWork is null)
+        if (_litWork is null && !_litFails)
         {
             _litWork = new LitWork(this, cache, place);
             _litWork.Start();
@@ -121,9 +124,18 @@ internal sealed unsafe partial class TerrainDraw
         var work = _litWork!;
         _litWork = null;
         work.Wait();
-        work.Failure?.Throw();
+        if (work.Failure is { } failure)
+        {
+            _litFails = true;
+            LogLitFailed(_logger, failure);
+            return;
+        }
+
         _litPipelines[work.Place] = work.Made;
     }
+
+    [LoggerMessage(1, LogLevel.Error, "A pipeline for ground lit by Light Tiles could not be made; such ground is lit by its own points")]
+    private static partial void LogLitFailed(ILogger logger, Exception exception);
 
     // Before what the thread reads changes. The next Frame begins again.
     private void StopLit()
@@ -158,7 +170,7 @@ internal sealed unsafe partial class TerrainDraw
 
         public VkPipeline Made { get; private set; }
 
-        public ExceptionDispatchInfo? Failure { get; private set; }
+        public Exception? Failure { get; private set; }
 
         public void Start()
         {
@@ -176,7 +188,7 @@ internal sealed unsafe partial class TerrainDraw
             }
             catch (Exception exception) when (exception is not OutOfMemoryException)
             {
-                Failure = ExceptionDispatchInfo.Capture(exception);
+                Failure = exception;
             }
             finally
             {
