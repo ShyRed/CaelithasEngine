@@ -50,10 +50,11 @@ internal sealed class IslandGround
     private const double Clump = 0.42;
     private const double HeightWay = 9_000;
 
-    // What makes islands unlike in size: broad swells of the floor, the widest, how many sizes, and how much each finer one adds.
+    // What makes islands unlike in size: broad swells of the floor, the widest, how many sizes, and how much each finer one adds. All alike: then
+    // the number of islands falls with their size as on Earth.
     private const double SwellWay = 64_000;
     private const int Swells = 4;
-    private const double SwellGain = 0.7;
+    private const double SwellGain = 1;
 
     // How much deeper the floor lies at an archipelago's edge, for 1 of the shape: hardly any island is left there. And from what share of
     // the map's layer on the ground is all the islands'.

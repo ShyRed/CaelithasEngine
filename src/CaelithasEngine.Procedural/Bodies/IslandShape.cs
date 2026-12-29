@@ -52,9 +52,9 @@ public readonly record struct IslandShape : IRecipe
     /// water between.</summary>
     public double Clumping { get; init; } = 1;
 
-    /// <summary>How unlike islands are in size, 0 to 1.5: at 0 none is much larger than a hill is wide, at 0.7 few are some 50 km across and ever more
+    /// <summary>How unlike islands are in size, 0 to 1.5: at 0 none is much larger than a hill is wide, at 0.6 few are some 50 km across and ever more
     /// are smaller, much as on Earth.</summary>
-    public double SizeSpread { get; init; } = 0.5;
+    public double SizeSpread { get; init; } = 0.6;
 
     /// <summary>How unlike their heights are from one stretch of some 5 km to the next, 0 to 1: at 1 a few mountains stand among flat
     /// islands.</summary>
