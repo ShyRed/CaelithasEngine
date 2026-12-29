@@ -35,7 +35,7 @@ namespace CaelithasEngine.Procedural.Bodies;
 public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<SurfaceClasses>
 {
     /// <summary>The most rows a table takes.</summary>
-    public const int Most = 64;
+    public const int Most = SurfaceChunk.NoClass;
 
     private const double Freezing = BodyClimate.Freezing;
 
@@ -51,7 +51,7 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
 
     /// <summary>Earth's Biomes where there is air and rain, and ice, lava and regolith for other worlds.</summary>
     /// <remarks>
-    /// "sea", "lake", "rock", "ice", "lava", "old lava", "river bank", "regolith", "polar desert", "tundra", "hot desert", "cold desert", "savanna", "tropical seasonal
+    /// "sea", "lake", "rock", "ice", "lava", "old lava", "ash", "river bed", "river bank", "regolith", "polar desert", "tundra", "hot desert", "cold desert", "savanna", "tropical seasonal
     /// forest", "tropical rain forest", "boreal forest", "steppe", "woodland", "temperate rain forest", "temperate forest".
     /// Another version of the engine may have other rows or borders here, and says so with the stage's version. A game whose classes must
     /// stay as they are stores the rows with its save.
@@ -68,6 +68,8 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
         // Forest takes a flow back within some hundred years where it is wet; where it is dry it lies bare for as long as volcanoes last.
         new("lava") { Young = (0.95, null) },
         new("old lava") { Young = (0.3, null), Wetness = (null, 0.5) },
+        new("ash") { Cone = (0.5, null) },
+        new("river bed") { OverWater = (null, 0) },
         new("river bank") { OverWater = (null, 3) },
         new("regolith") { Pressure = (null, BodyNature.LeastAir) },
         new("polar desert") { Warmest = (null, Freezing + 3) },
@@ -187,7 +189,7 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
     [Deterministic]
     private static bool Fits(SurfaceClass row, in SurfacePlace place) =>
         (row.Liquid is not { } liquid || liquid == place.Liquid)
-        && Holds(row.Slope, place.Slope) && Holds(row.OverWater, place.OverWater)
+        && Holds(row.Slope, place.Slope) && Holds(row.OverWater, place.OverWater) && Holds(row.Cone, place.Cone)
         && Holds(row.Warmest, place.Warmest) && Holds(row.Coldest, place.Coldest) && Holds(row.Mean, place.Mean)
         && Holds(row.Wetness, place.Wetness) && Holds(row.Rain, place.Rain) && Holds(row.Snow, place.Snow)
         && Holds(row.Height, place.Height) && Holds(row.Pressure, place.Pressure) && Holds(row.Young, place.Young);
@@ -213,6 +215,7 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
         ThrowIfEmpty(nameof(row.Young), row.Young);
         ThrowIfEmpty(nameof(row.Slope), row.Slope);
         ThrowIfEmpty(nameof(row.OverWater), row.OverWater);
+        ThrowIfEmpty(nameof(row.Cone), row.Cone);
 
         // NaN is in no range and before none, so it is found here too.
         void ThrowIfEmpty(string value, (double? From, double? To) range)
@@ -239,12 +242,13 @@ internal readonly record struct SurfacePlace
     /// <param name="liquid">What covers it.</param>
     /// <param name="slope">In degrees.</param>
     /// <param name="overWater">In metres above the river nearby.</param>
+    /// <param name="cone">0 to 1.</param>
     public SurfacePlace(
-        double mean, double swing, double rain, double height, double pressure, double young, SurfaceLiquid liquid, double slope = double.NaN, double overWater = double.NaN)
+        double mean, double swing, double rain, double height, double pressure, double young, SurfaceLiquid liquid, double slope = double.NaN, double overWater = double.NaN, double cone = double.NaN)
     {
         (Mean, Coldest, Warmest) = (mean, Math.Max(BodyClimate.Least, mean - swing), mean + swing);
         (Rain, Height, Pressure, Young, Liquid) = (rain, height, pressure, young, liquid);
-        (Slope, OverWater) = (slope, overWater);
+        (Slope, OverWater, Cone) = (slope, overWater, cone);
 
         // Köppen's border for rain without a season is 20 mm for each degree above −7 °C (Peel et al. 2007). It would be none in the
         // cold, where even frozen ground needs a little to be more than dry.
@@ -275,6 +279,8 @@ internal readonly record struct SurfacePlace
     public double Slope { get; }
 
     public double OverWater { get; }
+
+    public double Cone { get; }
 
     // The mean of a wave's highest quarter against its crest: three months of summer.
     private const double SummerShare = 0.9;
