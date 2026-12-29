@@ -115,6 +115,9 @@ internal readonly struct Crater
         {
             var times = now / _depth;
             (_depth, _rim, _peak) = ((float)now, (float)(_rim * times), (float)(_peak * times));
+
+            // Blocks no higher for its depth than in one that nobody asked to be shallow; a deeper one gets no rougher.
+            _rough *= (float)Math.Min(1, times);
         }
     }
 

@@ -145,10 +145,10 @@ public sealed class CraterGroundTests
             hash.Add<float>(chunk.Heights);
         }
 
-        // One with terraces and peaks: on its wall and in its middle.
-        var pinned = recipe with { Landforms = recipe.Landforms with { Pins = [new LandformPin("One", LandformKind.Crater, 10, 20) { Width = 93_000, Age = 800 }] } };
+        // One with terraces and peaks, on its wall and in its middle, and one as wide that was asked to be shallow.
+        var pinned = recipe with { Landforms = recipe.Landforms with { Pins = [new LandformPin("One", LandformKind.Crater, 10, 20) { Width = 93_000, Age = 800 }, new LandformPin("Two", LandformKind.Crater, -10, 20) { Width = 93_000, Height = 300, Age = 800 }] } };
         ground = new CoarseSurface(pinned, SharedBodies.Through<HeightStage>(recipe));
-        foreach (var (latitude, level) in ((double, int)[])[(11.1, 7), (11.1, 10), (11.3, 14), (10.1, 9), (10.05, 13)])
+        foreach (var (latitude, level) in ((double, int)[])[(11.1, 7), (11.1, 10), (11.3, 14), (10.1, 9), (10.05, 13), (-10.1, 10)])
         {
             ground.Build(CubeSphere.NodeAt(SphereWays.PlaceAt(latitude, 20), level), chunk);
             hash.Add<float>(chunk.Heights);
