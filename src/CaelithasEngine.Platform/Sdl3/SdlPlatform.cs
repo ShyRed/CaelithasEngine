@@ -6,7 +6,7 @@ using Microsoft.Extensions.Logging;
 
 namespace CaelithasEngine.Platform.Sdl3;
 
-// The SDL3 adapter of IPlatform (ADR 0020). One per process, on the main thread. Facts behind the choices, with sources,
+// The SDL3 adapter of IPlatform (ADR 0020). One per process, on the main thread; tests may start a second beside it. Facts behind the choices, with sources,
 // are in docs/research/sdl3-platform.md; the decisions are in docs/design/platform.md.
 internal sealed unsafe partial class SdlPlatform : IPlatform
 {
@@ -17,6 +17,9 @@ internal sealed unsafe partial class SdlPlatform : IPlatform
         PadButton.LeftStick, PadButton.RightStick, PadButton.LeftShoulder, PadButton.RightShoulder,
         PadButton.DPadUp, PadButton.DPadDown, PadButton.DPadLeft, PadButton.DPadRight,
     ];
+
+    // What the engine uses of SDL. SDL counts who has started each part of it.
+    private const SdlInitFlags Parts = SdlInitFlags.Video | SdlInitFlags.Events | SdlInitFlags.Gamepad;
 
     private readonly PlatformSettings _settings;
     private readonly ILogger _logger;
@@ -38,7 +41,7 @@ internal sealed unsafe partial class SdlPlatform : IPlatform
         _logger = logger;
         try
         {
-            Sdl.Init.Initialize(SdlInitFlags.Video | SdlInitFlags.Events | SdlInitFlags.Gamepad);
+            Sdl.Init.Initialize(Parts);
         }
         catch (SdlException exception)
         {
@@ -193,7 +196,9 @@ internal sealed unsafe partial class SdlPlatform : IPlatform
             }
         }
 
-        Sdl.Init.Quit();
+        // Not SDL_Quit, which ends SDL for everybody: a second host in the process that ends, or fails to start, would close the display's
+        // connection under the first one's windows, whose surfaces the Vulkan driver then frees out of memory that is gone.
+        Sdl.PInvoke.QuitSubSystem(Parts);
     }
 
     internal void Remove(SdlPlatformWindow window) => _windows.Remove(window);
