@@ -78,7 +78,7 @@ Bounds are never too small, but no test asked whether they are far too large. Wh
 
 - **All bodies with volcanoes, islands or craters** (the craters' part came with the first part above): Bounds took the hills' noise as possibly absent, so a small Node on a hill went down to the hill's foot. Now they take as much of it as volcanoes leave there, all of it on craters, and only among islands maybe none.
 - **Steep volcanoes** took the crater's whole depth and a gully's for every small Node near. Now a Node reaches no farther from its height in the middle than the ground can climb to its edge: at most 3 m a metre. Of 7.5 million places on five bodies the steepest had 2.1.
-- **Craters' peaks and rims** (these too came with the first part): every Node that touched a peak or a rounded rim took all of it. Now each takes what lies between its nearest and its farthest place.
+- **Craters' peaks and rims** (these too came with the first part): every Node that touched a peak or a rounded rim took all of it, and an old rim is rounded over a third of the way to the middle. Now each takes what lies between its nearest and its farthest place.
 
 How high they are on steep volcanoes, against the Node's side, mean and most of 160 Nodes:
 
@@ -98,7 +98,7 @@ Slots of the Tile Pool, the eye at rest, on the coarse ground without rivers:
 | At the foot of a steep volcano | 1,566, 1,350 | 1,586 at 11.7 pixels, 1,814 at 10.7 |
 | On its flank | 1,418, 1,286 | 1,842, 1,734, both at 10.7 |
 
-At Low the pool was full, so it fills up again, with finer ground. **Where a body has rivers nothing changes:** small Nodes there take their Bounds from nine heights and always did, so Fire Islands in the game draws the same picture, pixel for pixel. Moons, dry bodies and islands gain.
+At Low the pool was full, so it fills up again, with finer ground. **Where a body has rivers nothing changes:** small Nodes there take their Bounds from nine heights and always did, so Fire Islands in the game draws the same picture, pixel for pixel, with 1 to 2 % fewer triangles. Thousand Islands gains nothing either. The moon does: the game draws 17 to 24 % fewer triangles there at High and 14 to 16 % fewer at Low.
 
 None of 53 million heights lay outside, and no bit of 2,000 Surface Chunks and 600,000 places on five bodies changed. `NodeBoundsLimit` holds steep volcanoes, islands and craters to six sides and 100 m now.
 

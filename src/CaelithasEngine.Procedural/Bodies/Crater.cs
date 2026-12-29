@@ -151,23 +151,35 @@ internal readonly struct Crater
             return (0, 0);
         }
 
-        // Within a rounded rim it lies between what is on either side and its crest.
         var soft = coarse <= 0 ? _soft : Math.Min(Softest, Math.Max(_soft, RimSteps * 2 * coarse / Width));
-        var isRim = near < 1 + soft && far > 1 - soft;
-        (near, far) = isRim ? (Math.Min(near, 1 - soft), Math.Max(far, 1 + soft)) : (near, far);
-        var (low, high) = (double.PositiveInfinity, isRim ? _rim : double.NegativeInfinity);
-        if (far > 1)
+        var (low, high) = (double.PositiveInfinity, double.NegativeInfinity);
+        if (near < 1 + soft && far > 1 - soft)
         {
-            // It falls all the way out.
-            var (first, last) = (Sharp(Math.Max(1, near), out _), far >= End ? 0 : Sharp(far, out _));
-            (low, high) = (last, Math.Max(high, first));
+            // On the rounded rim it lies between what is on either side and its crest.
+            var (inner, outer) = (Sharp(1 - soft, out var up), Sharp(1 + soft, out var down));
+            (low, high) = (Math.Min(inner, outer), _rim);
+            if (soft <= _soft)
+            {
+                // Every grid shows the same one: no farther from its middle there than the cubic climbs.
+                var (from, to) = (Math.Max(near, 1 - soft), Math.Min(far, 1 + soft));
+                var (middle, off) = (Rise((from + to) / 2, 0, out _), ((0.75 * Math.Abs(outer - inner) / soft) + Math.Abs(up) + Math.Abs(down)) * (to - from) / 2);
+                (low, high) = (Math.Max(low, middle - off), Math.Min(high, middle + off));
+            }
         }
 
-        if (near < 1)
+        if (far > 1 + soft)
+        {
+            // It falls all the way out.
+            low = Math.Min(low, far >= End ? 0 : Sharp(far, out _));
+            high = Math.Max(high, Sharp(Math.Max(1 + soft, near), out _));
+        }
+
+        if (near < 1 - soft)
         {
             // It rises all the way in, but for the peak, which falls from its middle.
+            far = Math.Min(far, 1 - soft);
             low = Math.Min(low, Bowl(near) + PeakAt(far));
-            high = Math.Max(high, Math.Max(Bowl(Math.Min(1, far)), Bowl(Math.Min(far, _wide)) + PeakAt(near)));
+            high = Math.Max(high, Math.Max(Bowl(far), Bowl(Math.Min(far, _wide)) + PeakAt(near)));
         }
 
         return (low, high);
