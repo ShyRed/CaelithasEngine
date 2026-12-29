@@ -33,9 +33,12 @@ internal readonly struct Crater
     private const double Hidden = 3;
     private const double Shown = 6;
 
-    // Terraces: how far blocks lie up or down along them, in steps, and how far the rim runs in and out, in ways
-    // to it. The floor's hummocks, of the depth, and how high the highest of a group of peaks stands against one alone.
+    // Terraces: how far blocks lie up or down along them, in steps, and how much of that goes with the rim's long bays and how much with the short
+    // waves: mostly with the bays, else they wind like worms and don't run along the rim. How far the rim runs in and out, in ways to it.
+    // The floor's hummocks, of the depth, and how high the highest of a group of peaks stands against one alone.
     private const double Block = 1.6;
+    private const double Along = 0.6;
+    private const double Across = 0.35;
     private const double Bay = 0.1;
     private const double Hummock = 0.04;
 
@@ -302,7 +305,7 @@ internal readonly struct Crater
         // Blocks shift most in the middle of the wall.
         var (s0, s1) = (ShiftAt(t0), ShiftAt(t1));
         var (least, most) = (Math.Min(s0, s1), t0 < 0.5 && t1 > 0.5 ? Block : Math.Max(s0, s1));
-        var (back, forth) = Times((least, most), block);
+        var (back, forth) = Times((least, most), ((Across * block.Low) + (Along * bay.Low), (Across * block.High) + (Along * bay.High)));
         var (down, up) = (TallAt((_steps * t0) + back, 0.5), TallAt((_steps * t1) + forth, wide));
         var (p0, p1) = (shown * Ease(HalfHave + (Stretch * bay.Low), out _), _broken * Ease(HalfHave + (Stretch * bay.High), out _));
         var (plain, steep) = (PlainAt(t0), PlainAt(t1));
@@ -381,7 +384,8 @@ internal readonly struct Crater
             var rest = 1 - t;
             var shift = Block * 16 * t * t * rest * rest;
             // Never past the floor or the rim: each step begins and ends level, so nothing creases there.
-            var u = Math.Clamp((_steps * t) + (shift * block), 0, _steps);
+            var bend = (Across * block) + (Along * bay);
+            var u = Math.Clamp((_steps * t) + (shift * bend), 0, _steps);
             var step = Math.Floor(u);
             var face = Ease((u - step - 1 + wide) / wide, out var rises);
             var stairs = (step + face) / _steps;
@@ -390,8 +394,9 @@ internal readonly struct Crater
             var have = Ease(HalfHave + (Stretch * bay), out var ending);
             var part = broken * have;
             height += _depth * (plain + (part * (tall - plain)));
-            slope += _depth / wall * (steep + (part * ((grows * (1 + (Block * 32 * t * rest * (1 - (2 * t)) * block / _steps))) - steep)));
-            byBlock += _depth * part * grows * shift / _steps;
+            slope += _depth / wall * (steep + (part * ((grows * (1 + (Block * 32 * t * rest * (1 - (2 * t)) * bend / _steps))) - steep)));
+            byBlock += _depth * part * grows * shift * Across / _steps;
+            byBay += _depth * part * grows * shift * Along / _steps;
             byBay += _depth * broken * (tall - plain) * ending * Stretch;
         }
 
