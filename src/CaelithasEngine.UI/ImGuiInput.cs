@@ -186,6 +186,12 @@ internal sealed unsafe class ImGuiInput : IDisposable
         if (_ownsPointer)
         {
             _window.IsCursorVisible = pointing;
+            if (_window.IsMouseHeld)
+            {
+                // The game asked for it while a Screen shows: it gets it once that is closed.
+                _gameHoldsMouse = true;
+                _window.IsMouseHeld = false;
+            }
         }
 
         if (pointing && (_scriptedPointer is not null || _window.HasMouse))

@@ -48,9 +48,26 @@ public sealed class EyeCameraTests
         {
             var (sin, cos) = Math.SinCos(i * 0.1 * Degree);
             var up = (Up * cos) + (North * sin);
-            eyes.Follow(At(up * Radius), up, isOnGround: true, 1.0 / 60);
+            eyes.Follow(At(up * Radius), up, up, 1.0 / 60);
             AssertNear((North * cos) - (Up * sin), eyes.WayOf(new float2(0, 1)));
             Assert.Equal(Radius + 1.7, eyes.Camera.Position.Offset.Length(), 1e-3);
+        }
+    }
+
+    // Up and down a hill of 30 degrees at a run, the eyes stay as far above the feet as on level ground.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(-1)]
+    public void Follow_ASteadySlope_DoesNotLag(int way)
+    {
+        var eyes = Eyes(new LookSettings());
+        var (sin, cos) = Math.SinCos(30 * Degree);
+        var ground = (Up * cos) - (North * sin);
+        for (var i = 1; i <= 120; i++)
+        {
+            var feet = ((North * cos) + (Up * sin)) * (way * i * 3.5 / 60);
+            eyes.Follow(At(feet), Up, ground, 1.0 / 60);
+            Assert.Equal(1.7, eyes.Camera.Position.Offset.Y - feet.Y, 1e-9);
         }
     }
 
@@ -62,16 +79,16 @@ public sealed class EyeCameraTests
         var (last, longest) = (1.7, 0.0);
         for (var i = 0; i < 60; i++)
         {
-            eyes.Follow(At(Up * 0.4), Up, isOnGround: true, 1.0 / 60);
+            eyes.Follow(At(Up * 0.4), Up, Up, 1.0 / 60);
             longest = Math.Max(longest, eyes.Camera.Position.Offset.Y - last);
             last = eyes.Camera.Position.Offset.Y;
         }
 
         Assert.InRange(longest, 0.01, 0.1);
         Assert.Equal(2.1, last, 1e-3);
-        eyes.Follow(At(Up * 0.8), Up, isOnGround: false, 1.0 / 60);
+        eyes.Follow(At(Up * 0.8), Up, null, 1.0 / 60);
         Assert.Equal(2.5, eyes.Camera.Position.Offset.Y, 1e-3);
-        eyes.Follow(At(Up * 50), Up, isOnGround: true, 1.0 / 60);
+        eyes.Follow(At(Up * 50), Up, Up, 1.0 / 60);
         Assert.Equal(51.7, eyes.Camera.Position.Offset.Y, 1e-9);
     }
 

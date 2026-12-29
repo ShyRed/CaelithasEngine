@@ -94,7 +94,8 @@ public interface IWindow : IDisposable
     /// <see cref="DeviceEvent.MouseMoved"/> goes on without an edge to stop at. False at first.</summary>
     /// <remarks>
     /// It holds only while the window has focus: Alt+Tab gives the mouse back at once, and coming back holds it again. Motion over the
-    /// window without focus is then not reported, so nothing turns meanwhile. The UI kit lets go of it while a Screen shows. A Scripted
+    /// window without focus is then not reported, so nothing turns meanwhile. The UI kit lets go of it while a Screen shows and
+    /// holds it again after the last one, also if it was asked for meanwhile. To let go for good, do so while no Screen shows. A Scripted
     /// Run on somebody's desktop should leave it alone.
     /// </remarks>
     bool IsMouseHeld { get; set; }

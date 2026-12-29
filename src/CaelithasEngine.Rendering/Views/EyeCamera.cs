@@ -36,8 +36,8 @@ public sealed record LookSettings
 /// angle from a fixed north.
 /// </para>
 /// <para>
-/// A step up a stair takes a body's feet there at once. On the ground the eyes follow with a short delay, so the picture glides. In the
-/// air they don't lag.
+/// A step up a stair takes a body's feet there at once. On the ground the eyes make up for it with a short delay, so the picture
+/// glides. What the ground's own slope explains is no step: up and down a hill, and in the air, they don't lag.
 /// </para>
 /// <para>Owned by the main thread. It allocates nothing.</para>
 /// </remarks>
@@ -51,7 +51,7 @@ public sealed record LookSettings
 /// eyes.LookBy(input.Value(MouseLook), input.Value(StickLook), seconds);
 /// player.Input = new CharacterInput { Move = eyes.WayOf(input.Value(Move)) };
 /// scene.Advance(elapsed);
-/// eyes.Follow(player.ViewPosition, player.Up, player.Footing == Footing.Ground, seconds);
+/// eyes.Follow(player.ViewPosition, player.Up, player.Footing == Footing.Ground ? player.GroundNormal : null, seconds);
 /// </code>
 /// </example>
 public sealed class EyeCamera
@@ -184,11 +184,13 @@ public sealed class EyeCamera
     /// <summary>Follows the feet to where they are to be seen in this Frame.</summary>
     /// <param name="feet">Where they are, in any frame; a new frame is a jump.</param>
     /// <param name="up">The way up there.</param>
-    /// <param name="isOnGround">Whether they stand: then a sudden step up or down is smoothed.</param>
+    /// <param name="ground">The normal of the ground they stand on, any length; null when they don't. On ground, a step up or down that
+    /// its slope doesn't explain is smoothed.</param>
     /// <param name="seconds">The Frame's time.</param>
     [HotPath]
-    public void Follow(in UniversePosition feet, double3 up, bool isOnGround, double seconds)
+    public void Follow(in UniversePosition feet, double3 up, double3? ground, double seconds)
     {
+        var upBefore = Up;
         var length = up.Length();
         if (length > 1e-12 && double.IsFinite(length))
         {
@@ -199,8 +201,20 @@ public sealed class EyeCamera
         }
 
         var moved = feet.Frame == _feet.Frame ? feet.Offset - _feet.Offset : new double3(double.PositiveInfinity, 0, 0);
-        var rose = double3.Dot(moved, Up);
-        _lag = !(Math.Abs(rose) <= HighestStep) ? 0 : isOnGround ? _lag - rose : _lag;
+
+        // Along the middle of both ways up: around a body the way bends, and along either one alone that would seem to rise or sink.
+        var middle = double3.NormalizeOrZero(upBefore + Up);
+        var rose = double3.Dot(moved, middle);
+        if (!(Math.Abs(rose) <= HighestStep))
+        {
+            _lag = 0;
+        }
+        else if (ground is { } normal && double3.Dot(normal, middle) is var level && level > 0.1 * normal.Length())
+        {
+            var bySlope = -double3.Dot(moved - (middle * rose), normal) / level;
+            _lag -= rose - bySlope;
+        }
+
         _lag = Math.Clamp(_lag * Math.Exp(-Math.Max(seconds, 0) / StepSeconds), -HighestStep, HighestStep);
         _feet = feet;
         Update();
