@@ -49,8 +49,8 @@ At Low the grid is twice as coarse, and a crater missed grows with the grid, not
 | Low, 1280 × 720, an AMD integrated GPU (RDNA 2), at eye height, two launches | 13.4, 13.9 and 13.5, 13.9 ms | 15.1, 15.9 and 15.2, 15.9 ms |
 | The same from 300 m | 15.3, 15.7 and 15.4, 16.1 ms | 17.2, 17.5 and 17.2, 17.6 ms |
 
-So craters cost 1.8 to 1.9 ms at Low, for half as many triangles again (413,000 to 611,000 at eye height), and the Frame stays far under 33.3 ms.
+So craters cost 1.8 to 1.9 ms at Low, for half as many triangles again (413,000 to 611,000 at eye height), and the Frame stays far under 33.3 ms. A moon has no grass and no trees, so this is its whole Frame. A green world with old craters isn't measured.
 
-At Ultra, 1920 × 1080, on the RTX 5090 with craters: 1.86, 1.89 ms at eye height and 1.90, 1.95 from 300 m, at its lowest memory clock (810 MHz). What craters add there isn't known: in both launches without them the memory clock jumped, and in one the camera turned, by the mouse most likely.
+At Ultra, 1920 × 1080, on the RTX 5090 with craters: 1.86, 1.89 ms at eye height and 1.90, 1.95 from 300 m, at its lowest memory clock (810 MHz). Only the times with craters are given: the launch without them at eye height was thrown out, as its view turned, by the mouse most likely, and in the other the memory clock jumped.
 
 **Tried and left out:** saying a larger error for grids over 250 m, so that more craters show from orbit. High took 1.53 times the Nodes at 2 m, and from orbit nothing changed: a grid step was three pixels already.
