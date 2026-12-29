@@ -23,7 +23,10 @@ public enum LookoutKinds
     /// <summary>Along large rivers, on a body that has any.</summary>
     Rivers = 16,
 
-    /// <summary>All of them but rivers, which are laid out later than the map.</summary>
+    /// <summary>In Archipelagos, on a body that has any. The map says where one is and not where its islands are.</summary>
+    Archipelagos = 32,
+
+    /// <summary>All of them but rivers, which are laid out later than the map, and Archipelagos.</summary>
     Usual = MountainFeet | Coasts | Volcanoes | Anywhere,
 }
 
@@ -59,7 +62,7 @@ public sealed record LookoutWishes
     public static LookoutWishes Volcano { get; } = new() { Kinds = LookoutKinds.Volcanoes, Volcanoes = 3, Least = new LookoutSight { Volcano = 8 * Degree } };
 
     /// <summary>Three islands or more across the water, one of them at least high enough to be more than a line at the horizon.</summary>
-    public static LookoutWishes ManyIslands { get; } = new() { Kinds = LookoutKinds.Coasts | LookoutKinds.Anywhere, Islands = 3, Least = new LookoutSight { Islands = 3, Stands = 1 * Degree } };
+    public static LookoutWishes ManyIslands { get; } = new() { Kinds = LookoutKinds.Archipelagos | LookoutKinds.Coasts | LookoutKinds.Anywhere, Islands = 3, Water = 1, Least = new LookoutSight { Islands = 3, Stands = 1 * Degree } };
 
     /// <summary>A large river.</summary>
     public static LookoutWishes LargeRiver { get; } = new() { Kinds = LookoutKinds.Rivers, Rivers = 3, Least = new LookoutSight { River = 0.3 * Degree } };
@@ -162,6 +165,8 @@ public sealed record LookoutWishes
         return seen * (1 - (Hidden * Math.Min(sight.Hidden / LookoutSight.AllHidden, 1))) * (1 - (ShutIn * Math.Min(sight.ShutIn / LookoutSight.AllShutIn, 1))) * sight.Light;
     }
 
+    internal bool AsksForIslands => Islands > 0 || Least.Islands > 0;
+
     internal Lookout Rate(in Lookout look)
     {
         var points = PointsOf(look.Sight);
@@ -185,7 +190,7 @@ public sealed record LookoutWishes
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(Places, nameof(Places));
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(Tries, nameof(Tries));
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(Cells, nameof(Cells));
-        return (Kinds & (LookoutKinds.Usual | LookoutKinds.Rivers)) != 0 && LowestLight < HighestLight
+        return (Kinds & (LookoutKinds.Usual | LookoutKinds.Rivers | LookoutKinds.Archipelagos)) != 0 && LowestLight < HighestLight
             ? this
             : throw new ArgumentException($"No place can fit these wishes: Kinds is {Kinds}, and light may stand from {LowestLight} to {HighestLight} radians high. Name a kind of place and a range.");
     }

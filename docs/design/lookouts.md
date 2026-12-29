@@ -23,7 +23,7 @@ From a person's height, in 48 directions and up to 90 km; a quarter of the way r
 
 - **What stands high:** land beyond 4 km, by its angle over the horizon and over what is closer. A single peak in the middle counts nearly as much as a range. A **steep volcano** is told apart by the map's layer `steep`.
 - **What lies far,** and **water in view:** the sea and rivers, by the angle they fill; lakes join once they have water (W5g). **A large river's** share is told apart, on exact ground only: the map has none.
-- **Islands:** pieces of land that don't hang together with the ground one stands on, each at least 0.3° over its shore. Directions lie 7.5° apart, and pieces side by side at much the same distance count as one, so small islands close to each other do.
+- **Islands:** pieces of land that don't hang together with the ground one stands on, each at least 0.3° over its shore. Directions lie 7.5° apart, and pieces side by side at much the same distance count as one, so small islands close to each other do. A full look for islands takes steps of 100 m to 3 km and of 3% of the distance from there to 25 km, as channels between islands are 100 to 300 m wide.
 - **What hides it:** ground within 4 km. **What shuts it in:** ground that stands high even where it is lowest all round, as in a crater.
 - **Light:** from the side is best, from ahead worst. Below or above the heights the wishes name there is none.
 
@@ -33,7 +33,7 @@ From a person's height, in 48 directions and up to 90 km; a quarter of the way r
 
 ## What a game sets
 
-- **Which kinds of place** (`LookoutKinds`): feet of mountains, coasts, volcanoes, along large rivers, anywhere. A body that has none of them is looked over anywhere.
+- **Which kinds of place** (`LookoutKinds`): feet of mountains, coasts, volcanoes, along large rivers, in Archipelagos, anywhere. A body that has none of them is looked over anywhere.
 - **How steep the ground may be to stand on,** 20° unless set, over 20 m and over 100 m on exact ground. A place that is steeper is only given where nothing else is.
 - **What it must show at least** (`Least`, `LeastPoints`).
 - **The weights,** or a function of the sight in their place.
