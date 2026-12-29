@@ -7,6 +7,7 @@ using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Core.Settings;
 using CaelithasEngine.Procedural.Bodies;
+using CaelithasEngine.Procedural.Effects;
 using CaelithasEngine.Procedural.Lookouts;
 using CaelithasEngine.Rendering;
 using CaelithasEngine.Rendering.Atmospheres;
@@ -53,8 +54,6 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
     private const double TwilightAltitude = -6 * Degree;
 
-    // A wood fire's colour as a glowing body's temperature.
-    private const double FireKelvin = 1_850;
     // The mist (docs/design/mist.md): the sun's altitudes it is least and most at, what it scatters a metre over open ground
     // at most, and under crowns at noon and at dawn, how deep it lies in metres, and the seconds its base takes to follow.
     private const double MistNoon = 45 * Degree;
@@ -160,8 +159,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private double2 _velocity;
     private double2 _turn;
     private double _ground;
-    private LocalLight? _torch;
-    private LocalLight? _campfire;
+    private Effect? _torch;
+    private Effect? _campfire;
     private SampleEffects? _effects;
     private OtherWorld? _dustOf;
     private double _mistBase;
@@ -1446,6 +1445,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             var walker = _walker!;
             var right = Cross(walker.Heading, walker.Direction);
             var eye = walker.Direction * (walker.Surface.Radius + walker.StandHeight + walker.EyeHeight);
+            torch.Up = walker.Direction;
             torch.Position = new UniversePosition(_body, eye + (right * 0.4) + (walker.Heading * 0.6) - (walker.Direction * 0.2));
         }
     }
@@ -1460,13 +1460,12 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
         if (_torch is { } old)
         {
-            _game.Rendering.RemoveLight(old);
+            old.Stop();
             _torch = null;
             return;
         }
 
-        _torch = _game.Rendering.AddLight(new UniversePosition(_body, default));
-        (_torch.Candela, _torch.Color, _torch.Reach, _torch.SourceRadius) = (10, LocalLight.ColorOf(FireKelvin), 25, 0.06);
+        _torch = _game.Rendering.AddEffect(EffectRecipes.Torch, new UniversePosition(_body, default));
         CarryTorch();
     }
 
@@ -1479,7 +1478,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         }
 
         LightCampfire(0);
-        LightFire(_towerPlace.Fire);
+
+        // It burns in the corner of two high walls.
+        LightFire(_towerPlace.Fire, wind: 0.3);
         return true;
     }
 
@@ -1498,21 +1499,23 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     {
         if (_campfire is { } old)
         {
-            _game.Rendering.RemoveLight(old);
+            old.Stop();
             _campfire = null;
         }
 
         if (ahead > 0)
         {
-            LightFire(GroundAhead(ahead).Offset);
+            LightFire(GroundAhead(ahead).Offset, wind: 1);
         }
     }
 
-    private void LightFire(double3 ground)
+    private void LightFire(double3 ground, double wind)
     {
-        _campfire = _game.Rendering.AddLight(new UniversePosition(_body, ground + (ground * (0.45 / ground.Length()))));
-        (_campfire.Candela, _campfire.Color, _campfire.Reach, _campfire.SourceRadius) = (150, LocalLight.ColorOf(FireKelvin), 60, 0.25);
+        _campfire = _game.Rendering.AddEffect(Campfire, new UniversePosition(_body, ground));
+        (_campfire.Up, _campfire.Wind) = (ground, wind);
     }
+
+    private static EffectRecipe Campfire { get; } = EffectRecipes.Campfire();
 
     // Dust under the player's feet, and what a run asks to see.
     public SampleEffects Effects => _effects ??= new SampleEffects(_game.Rendering);
