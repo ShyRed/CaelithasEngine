@@ -61,9 +61,9 @@ GPU ms a Frame that stone walkers add, with against without in one launch, the p
 
 | | Low, AMD integrated GPU, 1280 × 720 | Main thread |
 | --- | --- | --- |
-| Three, seen from the forest's edge | 0.22, 0.28, 0.38 on 24.7 | +0.3 to 0.4 |
+| Three on the meadow, looking towards the forest | 0.22, 0.28, 0.38 on 24.7 | +0.3 to 0.4 |
 | Three put into the forest, where they never go | 0.49, 0.66, 0.80 on 26.9 | +0.3 to 0.4 |
-| One, from the edge | 0.14, 0.29 | +0.2 |
-| Ten, from the edge | −0.20, 0.22: they hide grass and trees | +0.6 to 0.7 |
+| One, there | 0.14, 0.29 | +0.2 |
+| Ten, there | −0.20, 0.22: they hide grass and trees | +0.6 to 0.7 |
 
 It is the shadow maps, redrawn where they move: 0.3 to 0.9 ms for three. What a walker hides comes off again. Close by, 7 to 16 m from the player, spike 1 of [M4](../plans/m4-bodies-in-motion.md#spikes) measured 0.7 ms for three in the meadow. At High on the RTX 5090 neither three nor ten could be told from none, with the memory clock jumping meanwhile; the main thread takes 0.5 ms more for three and 0.8 for ten.
