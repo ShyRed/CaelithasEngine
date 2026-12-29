@@ -1,6 +1,7 @@
 using Brutal.Numerics;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Procedural.Bodies;
+using CaelithasEngine.Procedural.Climate;
 using CaelithasEngine.Procedural.Terrain;
 using CaelithasEngine.Universe.Surfaces;
 
@@ -14,6 +15,7 @@ public sealed class SurfaceClassTests
     [Theory]
     [InlineData("Zugspitze", -3.9, -10.9, 3.8, 2075, "ice")]
     [InlineData("Vostok", -54.8, -66.9, -31.6, 22, "ice")]
+    [InlineData("Weissfluhjoch", -1.5, -8.5, 6.6, 1439, "snow")]
     [InlineData("Danmarkshavn", -11.0, -22.2, 4.4, 210, "polar desert")]
     [InlineData("Utqiagvik", -10.2, -24.4, 5.4, 137, "tundra")]
     [InlineData("Tasiilaq", -0.3, -6.1, 7.2, 915, "tundra")]
@@ -128,8 +130,8 @@ public sealed class SurfaceClassTests
             count[name] = count.GetValueOrDefault(name) + 1;
             var isSteep = double3.Dot(here.Normal, place) < Math.Cos(10 * Math.PI / 180);
             var isLow = water > 0 && here.Height < water + 40;
-            Assert.True(name is "sea" or "lake" || name == "steep" == isSteep, $"{name} at {place}.");
-            Assert.True(name is "sea" or "lake" or "steep" || name == "low" == isLow, $"{name} at {here.Height} m by water at {water} m.");
+            Assert.True(name is "shallows" or "sea" or "lake" || name == "steep" == isSteep, $"{name} at {place}.");
+            Assert.True(name is "shallows" or "sea" or "lake" or "steep" || name == "low" == isLow, $"{name} at {here.Height} m by water at {water} m.");
             if (name is not ("steep" or "low"))
             {
                 (same, others) = table[classes[map.Grid.CellAt(place)]].Name == name ? (same + 1, others) : (same, others + 1);
@@ -308,6 +310,110 @@ public sealed class SurfaceClassTests
             chunk.BuildLiquid(surface);
             chunk.BuildClasses(surface);
         }
+    }
+
+    // A beach follows the water: it lies low and by the sea, and flat land behind it is none, however low. Where all of that is well
+    // within its numbers there is one.
+    [Fact]
+    [Trait("Category", "Slow")]
+    public void Beach_LiesByTheSea_AndEndsOnFlatGround()
+    {
+        var recipe = new BodyRecipe { Seed = 3, OceanShare = 0.6, MeanTemperature = 292, Relief = 0.5 };
+        var ground = new CoarseSurface(recipe, SharedBodies.Bake(recipe));
+        var (random, beaches, behind) = (new Random(1), 0, 0);
+        for (var n = 0; beaches < 400 && n < 400_000; n++)
+        {
+            // Down from low land to the sea, a step at a time, along the ground's slope.
+            var up = SphereWays.Unit(new double3(random.NextDouble() - 0.5, random.NextDouble() - 0.5, random.NextDouble() - 0.5));
+            if (ground.Sample(up).Height is < 0 or > 40)
+            {
+                continue;
+            }
+
+            for (var step = 0; step < 40; step++)
+            {
+                var here = ground.Sample(up);
+                if (here.Height < 0)
+                {
+                    break;
+                }
+
+                var name = ground.SampleClass(up)!.Name;
+                var (slope, toSea) = (Math.Acos(Math.Min(1, double3.Dot(here.Normal, up))) * 180 / Math.PI, ToSea(up));
+                if (name == "beach")
+                {
+                    beaches++;
+                    Assert.True(here.Height < 5.7 && toSea < 95, $"A beach at {here.Height:F1} m on {slope:F1} degrees, {toSea:F0} m from the sea.");
+                }
+                else if (here.Height < 3 && toSea < 35)
+                {
+                    Assert.True(name is "ice" or "snow" or "river bed" or "scree" or "rock", $"{name} at {here.Height:F1} m on {slope:F1} degrees, {toSea:F0} m from the sea.");
+                }
+
+                behind += name != "beach" && here.Height < 3.5 && toSea > 95 ? 1 : 0;
+                var down = here.Normal - (up * double3.Dot(here.Normal, up));
+                up = SphereWays.Unit(up + (down * (12 / (Math.Max(1e-9, down.Length()) * ground.Radius))));
+            }
+        }
+
+        Assert.True(beaches >= 400 && behind > 20, $"{beaches} places on a beach, {behind} on low, flat land behind one.");
+
+        double ToSea(double3 up)
+        {
+            var east = SphereWays.Unit(double3.Cross(new double3(0, 0, 1), up));
+            var north = double3.Cross(up, east);
+            for (var far = 4.0; far <= 120; far += 4)
+            {
+                for (var way = 0; way < 24; way++)
+                {
+                    var (cosine, sine) = (Math.Cos(way * Math.Tau / 24), Math.Sin(way * Math.Tau / 24));
+                    if (ground.Sample(SphereWays.Unit(up + (((east * cosine) + (north * sine)) * (far / ground.Radius)))).Height < 0)
+                    {
+                        return far;
+                    }
+                }
+            }
+
+            return 1_000;
+        }
+    }
+
+    // A class's border winds about where its number is and never farther off than the edges say; without them it runs just there. What a Node shows is
+    // what a single place is asked for.
+    [Fact]
+    [Trait("Category", "Slow")]
+    public void Edges_WindAboutTheNumber_AndNoFartherThanTheySay()
+    {
+        SurfaceClasses table = [new SurfaceClass("cold") { Mean = (null, 283) }, new SurfaceClass("warm")];
+        var recipe = new BodyRecipe { Seed = 3, OceanShare = 0.3, MeanTemperature = 288, Relief = 2, SurfaceClasses = table.With(new ClassEdges { Degrees = 2, Rain = 0 }) };
+        var map = SharedBodies.Bake(recipe);
+        var (ragged, straight, climate) = (new CoarseSurface(recipe, map), new CoarseSurface(recipe with { SurfaceClasses = table.With(ClassEdges.None) }, map), new BodyClimate(map, recipe));
+        var (random, over, inside, right, all) = (new Random(1), 0, 0, 0, 0);
+        for (var n = 0; n < 20_000; n++)
+        {
+            var up = SphereWays.Unit(new double3(random.NextDouble() - 0.5, random.NextDouble() - 0.5, random.NextDouble() - 0.5));
+            var mean = climate.MeanAt(up, Math.Max(0, ragged.Sample(up).Height));
+            Assert.Equal(mean < 283 ? "cold" : "warm", straight.SampleClass(up)!.Name);
+            var isCold = ragged.SampleClass(up)!.Name == "cold";
+            Assert.True(Math.Abs(mean - 283) < 2.001 || isCold == mean < 283, $"{(isCold ? "Cold" : "Warm")} at {mean} K.");
+            inside += Math.Abs(mean - 283) < 1 ? 1 : 0;
+            over += Math.Abs(mean - 283) < 1 && isCold != mean < 283 ? 1 : 0;
+            if (Math.Abs(mean - 283) < 1.5 && all < 40_000)
+            {
+                var (chunk, node) = (new SurfaceChunk(), CubeSphere.NodeAt(up, 17));
+                ragged.Build(node, chunk);
+                chunk.BuildLiquid(ragged);
+                chunk.BuildClasses(ragged);
+                for (var k = 0; k < 65 * 65; k += 11)
+                {
+                    var (first, second, share) = SurfaceChunk.UnpackClasses(chunk.Classes[SurfaceChunk.IndexOf(k % 65, k / 65)]);
+                    all++;
+                    right += table[share < 0.5 ? first : second].Equals(ragged.SampleClass(CubeSphere.LatticeDirection(node, k % 65, k / 65, SurfaceChunk.Quads))) ? 1 : 0;
+                }
+            }
+        }
+
+        Assert.True(over > inside / 8 && over < inside / 2 && right > 0.97 * all, $"{over} of {inside} places near the border lie over it; {right} of {all} points as asked.");
     }
 
     // Two Nodes side by side have the same classes at the points they share, or a border would jump there. And level ground is of one class alone,

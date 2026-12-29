@@ -73,6 +73,13 @@ internal static class Spots
             return [.. land.OrderByDescending(one => one.Rise).ThenBy(one => one.Cell).Take(wishes.Cells).Select(one => SpotOf(one.Cell))];
         }
 
+        if (wishes.Grounds.Length > 0 && map.Find<byte>(SurfaceClassStage.Layer) is { } row)
+        {
+            var table = ground.Recipe.SurfaceClasses;
+            var fitting = land.FindAll(one => row[one.Cell] < table.Count && wishes.Grounds.Contains(table[row[one.Cell]].Name));
+            land = fitting.Count > 0 ? fitting : land;
+        }
+
         var taken = new List<int>();
         if (wishes.Kinds.HasFlag(LookoutKinds.MountainFeet))
         {

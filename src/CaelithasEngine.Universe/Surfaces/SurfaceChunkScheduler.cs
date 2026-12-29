@@ -347,11 +347,13 @@ public sealed partial class SurfaceChunkScheduler : IDisposable
                 if (_step is { } step && step.Differs(Node))
                 {
                     Chunk.BuildStep(step, Node);
+                    Chunk.BuildClasses(step.After);
                 }
                 else
                 {
                     _surface!.Build(Node, Chunk);
                     Chunk.BuildLiquid(_surface);
+                    Chunk.BuildClasses(_surface);
                 }
             }
             catch (Exception exception)

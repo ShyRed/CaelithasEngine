@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 namespace CaelithasEngine.Procedural.Lookouts;
 
 /// <summary>Where on a body a <see cref="LookoutSearch"/> looks for places.</summary>
@@ -70,6 +71,11 @@ public sealed record LookoutWishes
 
     /// <summary>Where to look.</summary>
     public LookoutKinds Kinds { get; init; } = LookoutKinds.Usual;
+
+    /// <summary>The Surface Classes it may lie on, by name, such as a forest's; none, the default, for any. By the body's map, so a place at a
+    /// border may lie just beyond it. Rivers and volcanoes are looked at on any ground.</summary>
+    /// <remarks>Where no land in the light is of these, any will do: some place is better than none.</remarks>
+    public ImmutableArray<string> Grounds { get; init; } = [];
 
     /// <summary>The weight of what stands high over the horizon.</summary>
     public double High { get; init; } = 3;
