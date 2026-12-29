@@ -243,7 +243,9 @@ struct MeshRow
     uint4 arrival;       // a CPU Scatter variant slot fading in to this mesh (cull.slang's arrive): x: the fade threshold
                          // it keeps, 0 for none; y: the row of the mesh it replaces plus 1, 0 for none; z: its caster
                          // Level's command from info.x plus 1, 0 for none (cull.slang's castCached); w: a Foliage
-                         // mesh's radii, a byte a vertex, from this 32-byte unit of the mesh buffer (VertexRadii), 0 for none
+                         // mesh's radii, a byte a vertex, from this 32-byte unit of the mesh buffer (VertexRadii), 0 for none;
+                         // a posed mesh's: how many vertices on, signed, each one's place in the last Frame lies, 0 where it
+                         // kept its shape (PosedShape.Back)
 };
 
 // VkDrawIndexedIndirectCommand: 20 bytes.

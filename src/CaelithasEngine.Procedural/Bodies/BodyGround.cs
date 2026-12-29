@@ -111,6 +111,8 @@ public sealed class BodyGround : IExactGround
     /// <remarks>For looking only. It is what the last step of <see cref="TryStep"/> leads to.</remarks>
     public ISurface? Drawn => _drawn;
 
+    internal BodyRegions Regions => _regions;
+
     internal BodyMap Coarse { get; }
 
     internal UInt128 CoarseKey { get; }
@@ -129,6 +131,9 @@ public sealed class BodyGround : IExactGround
     /// <summary>Whether all that solves share is laid out. Before, a piece of it may arrive with any <see cref="BodyRegions.Integrate"/>;
     /// after, only what somebody wants does.</summary>
     internal bool IsLaidOut => _isWorn;
+
+    /// <summary>Whether laying it out failed, so that no ground of it will ever come.</summary>
+    internal bool CantBeLaidOut { get; private set; }
 
     /// <summary>Solves held for mixing just now, for tests and reports; those kept for drawing aren't counted.</summary>
     internal int SolvesHeld
@@ -772,7 +777,7 @@ public sealed class BodyGround : IExactGround
     private void FailLayout(Exception failure)
     {
         BodyRegions.LogLayoutFailed(_regions.Logger, failure);
-        _drawn = null;
+        (_drawn, CantBeLaidOut) = (null, true);
         for (var number = 0; number < Cut.Count; number++)
         {
             Fail(number, NoSolve);

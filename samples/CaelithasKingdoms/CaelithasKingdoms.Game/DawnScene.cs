@@ -6,6 +6,7 @@ using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Core.Settings;
 using CaelithasEngine.Procedural.Bodies;
+using CaelithasEngine.Procedural.Lookouts;
 using CaelithasEngine.Rendering;
 using CaelithasEngine.Rendering.Atmospheres;
 using CaelithasEngine.Rendering.Bodies;
@@ -819,7 +820,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             throw new InvalidOperationException(_away is null ? $"The stop {stop.Name} needs another world: --world and --go first." : $"On another world there are the stops land, orbit and globe, not {stop.Name}: --home first.");
         }
 
-        var (direction, heading) = _away is { Landing: { } landing } ? (landing.Direction, landing.Heading)
+        var (direction, heading) = _away is { Landing: { } landing } ? (landing.Place, landing.Heading)
             : _generated is { } body ? body.Find(stop, _startDirection)
             : (_startDirection, _startHeading);
         if (_generated is not null)
@@ -988,7 +989,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     }
 
     // The cut there. What the home has stays as it is, hidden, so that the way back is one too.
-    private void Arrive(OtherWorld world, in Landing landing)
+    private void Arrive(OtherWorld world, in Lookout landing)
     {
         if (_descent is not null)
         {
@@ -1018,9 +1019,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         var lux = _worlds!.SunAt(world.Body).Lux;
         _game.BodyDrawing.Look = body => BodyLook.Of(body) with { Terrain = _groundOptions!, Material = MaterialOf(world, QualityLevel.Of(DrawnGraphics)), Scatter = StonesOf(world, QualityLevel.Of(DrawnGraphics)), SunIlluminance = lux };
         _game.BodyDrawing.IsOn = true;
-        _walker = new GroundCamera(world.Coarse!, new UniversePosition(_body, default), landing.Direction, landing.Heading);
+        _walker = new GroundCamera(world.Coarse!, new UniversePosition(_body, default), landing.Place, landing.Heading);
         ApplyGraphics();
-        DawnFeature.LogArrived(_game.Logging.CreateLogger("CaelithasKingdoms.Dawn"), world.Name, landing.Ground);
+        DawnFeature.LogArrived(_game.Logging.CreateLogger("CaelithasKingdoms.Dawn"), world.Name);
         GoTo(CameraStop.Orbit);
     }
 
@@ -1158,6 +1159,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         _structures?.Dispose();
         (_forest, _structures) = (null, null);
     }
+
+    // Universe Time goes on by so many seconds at once, held or not.
+    public void JumpAhead(long seconds) => _now += seconds * UniverseTime.MicrosecondsPerSecond;
 
     // Universe Time, eased in log-rate towards its target over a second, and paused under a Screen or a held run.
     private void Advance(double seconds)

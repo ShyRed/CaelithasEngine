@@ -102,6 +102,10 @@ _Avoid_: unloaded, evicted (a region or a cache entry is), asleep
 A square part of an Orbital Body whose Body Map is refined at once, where someone goes. It is made from the coarse map alone and mixed with its neighbours where they meet. It is not a Surface Chunk, which is far smaller.
 _Avoid_: tile, sector, zone (a Zone is a simulation volume)
 
+**Lookout**:
+A place on an Orbital Body with something to see, and the way to look from it, such as where a traveller lands. Found by a search with a game's own wishes.
+_Avoid_: viewpoint, vista, view (a View is a camera's), landing (somebody's arrival)
+
 **Landform**:
 A recognisable shape of the ground, such as a crater, volcano, canyon, dune field or glacial valley, made by a Stamp or by a Bake process. A game can pin one by name and position.
 _Avoid_: feature (that is a host Feature), POI
@@ -771,6 +775,14 @@ _Avoid_: rig, armature
 **Pose**:
 Where every bone of a Skeleton is in one Frame. Look only: it is worked out wherever the Creature is drawn, never saved or sent.
 _Avoid_: animation state, keyframe
+
+**Posed Mesh**:
+A mesh whose vertices hang on bones, drawn in the shape a Pose, or any other set of bones, bends it into. An animal, a rope and a crane's arm are alike to it.
+_Avoid_: skinned mesh, skeletal mesh, skin (a Skin is a UI theme)
+
+**Bone Weights**:
+Which bones a vertex of a Posed Mesh hangs on, at most four, and how much of it each carries. The shares always add up to the whole.
+_Avoid_: skin weights, influences
 
 **Gait**:
 How a Creature's legs take turns: each leg's share of the stride, how long a foot stays down, how far a stride goes and how high a foot lifts. `GaitDriver` turns it and the way walked into a Pose.

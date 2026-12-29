@@ -1,8 +1,8 @@
 using Brutal.Numerics;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Procedural.Bodies;
+using CaelithasEngine.Procedural.Lookouts;
 using CaelithasEngine.Procedural.Climate;
-using CaelithasEngine.Procedural.Terrain;
 using CaelithasEngine.Rendering.Terrain;
 using CaelithasEngine.UI.Bodies;
 using CaelithasEngine.Universe;
@@ -90,6 +90,15 @@ public sealed class OtherWorldTests
         var (planet, own) = (World.System.Bodies[World.System.Bodies[11].Parent].Orbit, World.System.Bodies[11].Orbit);
         var sun = frames.Between(far.Body.InertialFrame, far.Body.Frame).ApplyDirection((planet.PositionAt(time) + own.PositionAt(time)) * -1);
         Assert.Equal(1, double3.Dot(worlds.SunFrom(far.Body), sun / sun.Length()), 1e-9);
+
+        // And where it will stand ten hours later, by the world's turning alone.
+        var soon = worlds.SunFrom(far.Body, 36_000);
+        worlds.MoveTo(new UniverseTime(time.Microseconds + 36_000_000_000L));
+        frames.Update(new UniverseTime(time.Microseconds + 36_000_000_000L));
+        Assert.InRange(double3.Dot(worlds.SunFrom(far.Body), soon), Math.Cos(0.02), 1.000_001);
+        Assert.True(double3.Dot(worlds.SunFrom(far.Body), sun / sun.Length()) < Math.Cos(0.03), "It turns too slowly to tell.");
+        worlds.MoveTo(time);
+        frames.Update(time);
 
         // As bright as its light says against Earth's 1,361 W/m², give or take where it is on its way round, and as large as its star.
         var (lux, radius) = worlds.SunAt(far.Body);
@@ -241,76 +250,113 @@ public sealed class OtherWorldTests
         }
     }
 
-    // Wherever the sun stands, the player lands by day, on a shore with open water beside it where there is one, on low land where
-    // there is no sea, and on the sea where there is no land. A planet that promises mountains or a volcano has them before the player,
-    // unless it has none.
-    [Theory]
-    [InlineData(0.6, 1, 6_371_000, LandingGround.Shore)]
-    [InlineData(0, 1, 6_371_000, LandingGround.Land)]
-    [InlineData(1, 1, 6_371_000, LandingGround.Sea)]
-    [InlineData(0.6, 3, 1_048_000, LandingGround.Shore)]
-    [InlineData(0, 0, 100_000, LandingGround.Land)]
-    [InlineData(1, 0, 100_000, LandingGround.Sea)]
-    [InlineData(0.5, 3, 6_371_000, LandingGround.Front, LandingHint.Mountains, 0, 7)] // Seed 11 has no mountains by low land there under every sun
-    [InlineData(0, 3, 6_371_000, LandingGround.Front, LandingHint.Mountains)]
-    [InlineData(0, 0, 100_000, LandingGround.Land, LandingHint.Mountains)]
-    [InlineData(1, 1, 6_371_000, LandingGround.Sea, LandingHint.Mountains)]
-    [InlineData(0.7, 1, 6_371_000, LandingGround.Land, LandingHint.Volcano, 3, Traits = ["Category", "Slow"])]
-    [InlineData(0.6, 1, 6_371_000, LandingGround.Shore, LandingHint.Volcano)]
-    public void The_player_lands_by_day_on_the_best_ground_there_is(double sea, double relief, double radius, object expected, object? hint = null, double volcanoes = 0, ulong seed = 11)
+    // A place found before is kept while the sun stands well there, now and five minutes of play later, and looked for again after. One is
+    // found too while time rushes on, faster than any search ends.
+    [Fact]
+    [Trait("Category", "Slow")]
+    public void The_player_lands_in_light_that_lasts_at_whatever_hour()
     {
-        var recipe = new BodyRecipe { Seed = seed, OceanShare = sea, Relief = relief, Radius = radius, Landforms = new Landforms { SteepVolcanoes = volcanoes } };
+        using var host = TestHost.Start(builder => builder.UseBodies());
+        var frames = new ReferenceFrames();
+        var system = frames.Add(FrameKind.StarSystem, frames.Add(FrameKind.Galaxy, frames.Root, FramePlacement.InSector(default, default)), FramePlacement.InSector(default, default));
+        var worlds = new OtherWorlds(host.Game, World, frames, system, frames.Add(FrameKind.BodyInertial, system, FramePlacement.At(World.Sky.Orbit.PositionAt(World.Start))));
+        var world = worlds.Ask(new BodyChoice("a planet", BodyRecipe.Temperate with { Seed = 3 }));
+        const long Later = 6_000;
+        var places = new List<double3>();
+        for (var hour = 0; hour < 25; hour++)
+        {
+            Lookout? landing = null;
+            MoveTo(hour * 3_600L);
+            Eventually.Until(
+                () =>
+                {
+                    // Nothing is drawn here, so nobody could go there yet; the place is found all the same.
+                    worlds.Want(null, null);
+                    host.Advance(TimeSpan.FromMilliseconds(50));
+                    worlds.TryLand(world, out landing);
+                    return landing is not null;
+                },
+                "a place to land");
+            var place = landing!.Value.Place;
+            places.Add(place);
+            var now = Math.Asin(double3.Dot(place, worlds.SunFrom(world.Body))) * 180 / Math.PI;
+            MoveTo((hour * 3_600L) + Later);
+            var later = Math.Asin(double3.Dot(place, worlds.SunFrom(world.Body))) * 180 / Math.PI;
+            Assert.True(now is > 9.9 and < 65.1 && later is > 9.8 and < 65.2, $"Hour {hour}: the sun stands {now:F1} degrees high, and later {later:F1}.");
+        }
+
+        Assert.InRange(places.Distinct().Count(), 3, 24);
+
+        // The sun moves by three degrees with each step of the search.
+        var rushed = worlds.Ask(new BodyChoice("another planet", BodyRecipe.Temperate with { Seed = 4 }));
+        var rush = 0L;
+        Eventually.Until(
+            () =>
+            {
+                worlds.Want(null, null);
+                host.Advance(TimeSpan.FromMilliseconds(50));
+                MoveTo(rush += 720);
+                worlds.TryLand(rushed, out var landing);
+                return landing is not null;
+            },
+            "a place to land while time rushes on");
+
+        void MoveTo(long seconds)
+        {
+            var time = new UniverseTime(World.Start.Microseconds + (seconds * UniverseTime.MicrosecondsPerSecond));
+            worlds.MoveTo(time);
+            frames.Update(time);
+        }
+    }
+
+    // What a planet of the menu is called is what the player sees after landing, at whatever hour, and five minutes later still: or the search
+    // says that it isn't. Thousand Islands has no groups of small islands yet, so there it may say so.
+    [Theory]
+    [Trait("Category", "Slow")]
+    [InlineData("One Continent")]
+    [InlineData("Giant Mountains")]
+    [InlineData("High Desert")]
+    [InlineData("Ice World")]
+    [InlineData("River Country")]
+    [InlineData("Fire Islands")]
+    [InlineData("Thousand Islands", false)]
+    public void The_player_sees_what_the_planet_is_called_for(string name, bool always = true)
+    {
         using var pool = new GenerationPool(new GenerationPoolOptions { Threads = 4, TeamThreads = 4, Priority = ThreadPriority.Normal });
         using var bakes = new BodyBakes(pool);
-        var bake = bakes.Request(recipe);
-
-        // Steep volcanoes stand on the whole map only, which the game looks on.
-        BodyMap? map = null;
+        using var regions = new BodyRegions(pool);
+        var planet = Planets.Examples.Single(planet => planet.Name == name);
+        var wishes = planet.Tag as LookoutWishes ?? LookoutWishes.Default;
+        var bake = bakes.Request(planet.Recipe with { Orbit = BodyOrbit.Of(World.System, Planets.OrbitOf) });
         Eventually.Until(
             () =>
             {
                 bakes.Integrate();
-                map = volcanoes > 0 ? bake.Coarse : bake.Shape;
-                return map is not null;
+                return bake.Coarse is not null;
             },
             "the map");
-        var ground = new CoarseSurface(bake.Recipe, map!);
-        foreach (var sun in (ReadOnlySpan<double3>)[new(1, 0, 0), new(0, 0, 1), new(-0.6, 0.64, -0.48)])
+        var ground = regions.Of(bake);
+        var shown = 0;
+        const int Hours = 6;
+        for (var hour = 0; hour < Hours; hour++)
         {
-            var landing = LandingSearch.Find(map!, ground, sun, (LandingHint)(hint ?? LandingHint.None));
-            Assert.Equal(expected, landing.Ground);
-            Assert.InRange(double3.Dot(landing.Direction, sun), 0.24, 0.88);
-            Assert.True(LandingSearch.IsDay(landing.Direction, sun) && !LandingSearch.IsDay(landing.Direction, sun * -1));
-            Assert.Equal(0, double3.Dot(landing.Direction, landing.Heading), 1e-9);
-            var height = ground.Sample(landing.Direction).Height;
-            if (landing.Ground == LandingGround.Sea)
-            {
-                Assert.True(height < 0);
-                continue;
-            }
-
-            Assert.True(landing.Ground == LandingGround.Shore ? height is > 1 and < 3 : height > 0, $"{landing.Ground} at {height} m");
-            if (landing.Ground == LandingGround.Shore)
-            {
-                // Along the coast: the open water lies to one side, in view.
-                Assert.Contains((double[])[-55, 55], turn => Ahead(landing, 25_000, turn) < 0);
-            }
-            else if (landing.Ground == LandingGround.Front)
-            {
-                Assert.Contains(Enumerable.Range(1, 40), step => Ahead(landing, step * 2_000, 0) > height + 1_000);
-            }
-            else if (volcanoes > 0)
-            {
-                // Its summit, in the middle of the view.
-                Assert.True(Ahead(landing, VolcanoViews.Away, 0) > height + 1_000);
-            }
-
-            double Ahead(in Landing from, double metres, double degrees)
-            {
-                var (turn, side) = (degrees * Math.PI / 180, double3.Cross(from.Direction, from.Heading));
-                var there = from.Direction + (((from.Heading * Math.Cos(turn)) + (side * Math.Sin(turn))) * (Math.Min(metres, 0.25 * radius) / radius));
-                return ground.Sample(there / there.Length()).Height;
-            }
+            var search = new LookoutSearch(ground, wishes, SunAt(hour * Math.Tau / Hours), SunAt((hour * Math.Tau / Hours) - 0.42));
+            Eventually.Until(
+                () =>
+                {
+                    var isDone = search.Step();
+                    regions.Integrate();
+                    return isDone;
+                },
+                "a place is found");
+            var found = Assert.Single(search.Found);
+            Assert.True(found is { IsExact: true, Sight: { IsDry: true, Light: > 0 } }, $"{found}");
+            TestContext.Current.TestOutputHelper?.WriteLine($"{name} at {hour}: {found}");
+            shown += found.IsAsWished ? 1 : 0;
         }
+
+        Assert.True(!always || shown == Hours, $"{shown} of {Hours} hours show it.");
+
+        static double3 SunAt(double angle) => new(Math.Cos(angle), Math.Sin(angle), 0);
     }
 }
