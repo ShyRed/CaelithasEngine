@@ -258,7 +258,7 @@ public sealed class LookoutSearch
     private bool CanStand(Lookout one) => one.IsExact && one.Sight.IsDry && one.Sight.Slope <= _wishes.SteepestGround;
 
     // Islands are narrow: they need a closer look to be found at all.
-    private int WaysOfAGlance => _wishes.Islands > 0 || _wishes.Least.Islands > 0 ? 2 * GlanceWays : GlanceWays;
+    private int WaysOfAGlance => _wishes.AsksForIslands ? 2 * GlanceWays : GlanceWays;
 
     private double ReachBeside => Math.Min(Beside, 0.02 * _ground.Radius);
 

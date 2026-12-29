@@ -46,9 +46,10 @@ public sealed class Skeleton
         foreach (var leg in legs)
         {
             if ((uint)leg.Upper >= (uint)bones.Length || (uint)leg.Lower >= (uint)bones.Length || (uint)leg.Foot >= (uint)bones.Length
-                || bones[leg.Lower].Parent != leg.Upper || bones[leg.Foot].Parent != leg.Lower)
+                || bones[leg.Lower].Parent != leg.Upper || leg.Cannon >= bones.Length
+                || (leg.Cannon < 0 ? bones[leg.Foot].Parent != leg.Lower : bones[leg.Cannon].Parent != leg.Lower || bones[leg.Foot].Parent != leg.Cannon))
             {
-                throw new ArgumentException($"{leg}: the lower bone hangs on the upper one, and the foot on the lower one.", nameof(legs));
+                throw new ArgumentException($"{leg}: the lower bone hangs on the upper one, and the foot on the lower one, or on a cannon that does.", nameof(legs));
             }
         }
 
@@ -58,10 +59,14 @@ public sealed class Skeleton
         }
 
         (Bones, Legs, Head) = (bones, legs, head);
+        Joints = [.. bones.Select(static bone => bone.Position)];
     }
 
     /// <summary>The bones, the body first.</summary>
     public ImmutableArray<Bone> Bones { get; }
+
+    /// <summary>Each bone's joint at rest, as a mesh that bends takes them (<c>MeshBones</c>, <c>MeshBundle.Create</c>).</summary>
+    public ImmutableArray<Vector3> Joints { get; }
 
     /// <summary>The legs.</summary>
     public ImmutableArray<Leg> Legs { get; }
@@ -76,11 +81,15 @@ public sealed class Skeleton
 [GameplayOutput]
 public readonly record struct Bone(int Parent, Vector3 Position);
 
-/// <summary>A leg of two segments and a foot.</summary>
+/// <summary>A leg of two segments and a foot, as a person's, or of three, as a deer's or an insect's.</summary>
 /// <param name="Upper">The bone from the hip to the knee.</param>
-/// <param name="Lower">The bone from the knee to the ankle.</param>
+/// <param name="Lower">The bone from the knee to the ankle, or to the hock of a leg of three segments.</param>
 /// <param name="Foot">The foot, from the ankle down.</param>
 /// <param name="Sole">Where the foot stands at rest, on the ground: its height is 0.</param>
 /// <param name="Pole">Where the knee points, from the line between hip and ankle.</param>
+/// <param name="Cannon">
+/// The third segment, from the hock to the ankle, or −1 for a leg of two. The hock bends against the knee, and both fold and stretch
+/// together, much as tendons couple them in a horse.
+/// </param>
 [GameplayOutput]
-public readonly record struct Leg(int Upper, int Lower, int Foot, Vector3 Sole, Vector3 Pole);
+public readonly record struct Leg(int Upper, int Lower, int Foot, Vector3 Sole, Vector3 Pole, int Cannon = -1);

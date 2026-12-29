@@ -91,6 +91,35 @@ public sealed class RiverFieldTests
         }
     }
 
+    // By this a river is drawn between places too far apart to find its bed: the numbers cross 0 at its middle, and nothing is drawn above its spring.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(0.0625)]
+    public void Rivers_SayWhereAPlaceLiesToTheirMiddle_AndRunOutAboveTheirSpring(double radius)
+    {
+        var body = Body.Of(radius);
+        var random = new Random(11);
+        var (lost, beyond) = (0, 0);
+        foreach (var (reach, place, way) in body.Reaches(random, isFirst: false).Take(300))
+        {
+            var half = reach.At(0.5).Width / 2;
+            var left = double3.Cross(place, way) * (half / body.Radius);
+            var (onLeft, middle, onRight) = (body.River(Unit(place + left)), body.River(place), body.River(Unit(place - left)));
+
+            // The numbers go by the straight pieces that carve the bed, not by the curve. A small body's rivers wind more for their width, and
+            // there one place in 11 lies over a tenth of half a width off its piece, one in 400 over half.
+            lost += onLeft.Across > 0 && Math.Abs(middle.Across) < half / 2 && onRight.Across < 0 ? 0 : 1;
+        }
+
+        foreach (var (reach, place, way) in body.Reaches(random, isFirst: true).Take(100))
+        {
+            beyond += body.River(Unit(place - (way * (3 * reach.At(0).Width / body.Radius)))).Width > 0 ? 1 : 0;
+        }
+
+        // Where two rivers meet, the other one's water may be nearer; and above a spring another river may run.
+        Assert.True(lost <= 9 && beyond <= 3, $"At {lost} of 300 places the numbers don't cross 0 at the river's middle, and {beyond} of 100 rivers go on above their spring.");
+    }
+
     // What light shows of hills a grid misses begins at the same Node whatever the body's size: they and its samples are smaller alike.
     [Fact]
     public void Grain_BeginsWhereAGridMissesValleys_OnASmallBodyToo()
@@ -138,6 +167,8 @@ public sealed class RiverFieldTests
         Assert.Equal(0, allocated);
     }
 
+    private static double3 Unit(double3 way) => way * (1 / way.Length());
+
     private static double3 Anywhere(Random random)
     {
         var place = new double3(random.NextDouble() - 0.5, random.NextDouble() - 0.5, random.NextDouble() - 0.5);
@@ -183,8 +214,30 @@ public sealed class RiverFieldTests
         public (double Height, double Water) At(double3 place, bool isSparse)
         {
             _field.Look(place, isSparse, out var look);
-            var height = _field.Height(ref look, _shape.Strength.Sample(place), _shape.Map.Sample(place), 0, out var water);
-            return (height, water);
+            var height = _field.Height(ref look, _shape.Strength.Sample(place), _shape.Map.Sample(place), 0, out var river);
+            return (height, river.Level);
+        }
+
+        public RiverWater River(double3 place)
+        {
+            _field.Look(place, isSparse: true, out var look);
+            _field.Height(ref look, _shape.Strength.Sample(place), _shape.Map.Sample(place), 0, out var river);
+            return river;
+        }
+
+        // Its water at a share of its way, and the way it takes there.
+        public IEnumerable<(RiverReach Reach, double3 Place, double3 Way)> Reaches(Random random, bool isFirst)
+        {
+            while (true)
+            {
+                var node = random.Next(_ends.Rivers.Nodes);
+                if (_ends.Rivers.DownOf(node) >= 0 && _ends.Reach(node) is var reach && (reach.IsFirst || !isFirst))
+                {
+                    var at = isFirst ? 0 : (0.05 + (0.9 * random.NextDouble())) * reach.End;
+                    var (place, next) = (reach.At(at).Direction, reach.At(at + (0.001 * reach.End)).Direction);
+                    yield return (reach, place, (next - place) * (1 / (next - place).Length()));
+                }
+            }
         }
 
         public (RiverPoint River, double Half) OnARiver(Random random)

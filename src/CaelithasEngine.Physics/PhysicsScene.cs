@@ -14,7 +14,8 @@ namespace CaelithasEngine.Physics;
 /// <summary>How a <see cref="PhysicsScene"/> runs.</summary>
 public sealed record PhysicsSceneOptions
 {
-    /// <summary>The most bodies at once: Surface Chunks and everything from <see cref="PhysicsScene.AddStatic"/>.</summary>
+    /// <summary>The most bodies at once: Surface Chunks and everything from <see cref="PhysicsScene.AddStatic"/> and
+    /// <see cref="PhysicsScene.AddMoving"/>.</summary>
     public int MaxBodies { get; init; } = 16_384;
 
     /// <summary>The scene moves its origin to its Characters once they are this far from it, in metres. Null where a Zone
@@ -31,8 +32,8 @@ public sealed record PhysicsSceneOptions
 /// <remarks>
 /// <para>
 /// Optional like every part of it: nothing makes a scene unless a game does, and what isn't added costs nothing. It takes
-/// ground (<see cref="AddGround(IExactGround, GenerationPool, GroundColliderOptions)"/>), fixed things (<see cref="AddStatic"/>) and
-/// Characters (<see cref="AddCharacter"/>).
+/// ground (<see cref="AddGround(IExactGround, GenerationPool, GroundColliderOptions)"/>), fixed things (<see cref="AddStatic"/>), things
+/// that go where the game says (<see cref="AddMoving"/>) and Characters (<see cref="AddCharacter"/>).
 /// </para>
 /// <para>
 /// All positions are Universe Positions in the frame of <see cref="Origin"/>. With ground that is the body's own, whose
@@ -81,6 +82,7 @@ public sealed partial class PhysicsScene : IDisposable
     private readonly ShapeFilter _anyShape;
     private readonly List<Character> _characters = [];
     private readonly Dictionary<StaticBody, Placed> _statics = [];
+    private readonly List<MovingBody> _moving = [];
     private readonly Dictionary<(PhysicsDescription Description, float Scale), SharedShape> _shapes = [];
 
     // In ticks of TimeSpan times steps a second, so that no rate drifts.
@@ -193,39 +195,53 @@ public sealed partial class PhysicsScene : IDisposable
     /// <exception cref="InvalidOperationException">The scene is full (<see cref="PhysicsSceneOptions.MaxBodies"/>).</exception>
     public StaticBody AddStatic(PhysicsDescription description, in UniversePosition position, doubleQuat? rotation = null, LayerMask? layers = null, float scale = 1)
     {
-        ArgumentNullException.ThrowIfNull(description);
-        ObjectDisposedException.ThrowIf(_isDisposed, this);
-        if (!(scale > 0 && float.IsFinite(scale)))
-        {
-            throw new ArgumentOutOfRangeException(nameof(scale), scale, "A scale is a finite number above 0.");
-        }
-
         var place = PlaceOf(position);
-        var key = (description, scale);
-        if (!_shapes.TryGetValue(key, out var shared))
+        if (Place(description, place, TurnOf(rotation), layers, scale, MotionType.Static) is not { } body)
         {
-            if (ColliderShapes.Build(description, scale) is not { } shape)
-            {
-                return StaticBody.None;
-            }
-
-            shared = new SharedShape(shape);
-            _shapes.Add(key, shared);
+            return StaticBody.None;
         }
 
-        var turn = rotation is { } q ? new floatQuat((float)q.X, (float)q.Y, (float)q.Z, (float)q.W) : floatQuat.Identity;
-        try
+        var handle = new StaticBody(++_placed);
+        _statics.Add(handle, new Placed(body, place, (description, scale)));
+        return handle;
+    }
+
+    /// <summary>Puts something in the scene that goes where the game says (<see cref="MovingBody.MoveTo"/>), such as a creature or a
+    /// gate: it stops Characters and pushes them aside.</summary>
+    /// <remarks>Shapes are shared as for <see cref="AddStatic"/>. Content without colliders is fine: nothing meets it.</remarks>
+    /// <param name="description">The colliders, about its own origin.</param>
+    /// <param name="position">Where its own origin is.</param>
+    /// <param name="rotation">How it is turned; not at all by default.</param>
+    /// <param name="layers">The layers it is on; <see cref="Layers.Solid"/> when null.</param>
+    /// <param name="scale">Its size against the description's.</param>
+    /// <exception cref="ArgumentOutOfRangeException">The scale isn't above 0.</exception>
+    /// <exception cref="InvalidOperationException">The scene is full (<see cref="PhysicsSceneOptions.MaxBodies"/>).</exception>
+    public MovingBody AddMoving(PhysicsDescription description, in UniversePosition position, doubleQuat? rotation = null, LayerMask? layers = null, float scale = 1)
+    {
+        var (place, turn) = (PlaceOf(position), TurnOf(rotation));
+        var body = Place(description, place, turn, layers, scale, MotionType.Kinematic);
+        var moving = new MovingBody(this, _bodies, body, place, turn, (description, scale));
+        _moving.Add(moving);
+        return moving;
+    }
+
+    /// <summary>Takes something that moves out again. It can't be used after it.</summary>
+    /// <returns>False when it isn't in the scene.</returns>
+    public bool Remove(MovingBody body)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        ObjectDisposedException.ThrowIf(_isDisposed, this);
+        if (!_moving.Remove(body))
         {
-            var body = CreateStatic(shared.Shape, place, turn, layers ?? Layers.Solid);
-            var handle = new StaticBody(++_placed);
-            _statics.Add(handle, new Placed(body, place, key));
-            shared.Users++;
-            return handle;
+            return false;
         }
-        finally
+
+        if (body.Body is { } made)
         {
-            Forget(key, shared);
+            DestroyBody(made, body.Shape);
         }
+
+        return true;
     }
 
     /// <summary>Takes something fixed out again.</summary>
@@ -238,10 +254,7 @@ public sealed partial class PhysicsScene : IDisposable
             return false;
         }
 
-        DestroyBody(placed.Body);
-        var shared = _shapes[placed.Shape];
-        shared.Users--;
-        Forget(placed.Shape, shared);
+        DestroyBody(placed.Body, placed.Shape);
         return true;
     }
 
@@ -308,9 +321,9 @@ public sealed partial class PhysicsScene : IDisposable
         var due = _accumulated / TimeSpan.TicksPerSecond;
         _accumulated -= due * TimeSpan.TicksPerSecond;
         due = Math.Min(due, _options.MaxCatchUp);
-        for (var i = 0; i < due; i++)
+        for (var left = (int)due; left > 0; left--)
         {
-            StepOnce();
+            StepOnce(left);
         }
 
         Blend = _accumulated / (double)TimeSpan.TicksPerSecond;
@@ -322,7 +335,7 @@ public sealed partial class PhysicsScene : IDisposable
     public void Step()
     {
         Begin();
-        StepOnce();
+        StepOnce(left: 1);
         Blend = 1;
     }
 
@@ -338,6 +351,11 @@ public sealed partial class PhysicsScene : IDisposable
         foreach (var placed in _statics.Values)
         {
             _bodies.SetPosition(placed.Body, ToLocal(placed.Position), Activation.DontActivate);
+        }
+
+        foreach (var moving in _moving)
+        {
+            moving.Replace();
         }
 
         foreach (var character in _characters)
@@ -372,6 +390,7 @@ public sealed partial class PhysicsScene : IDisposable
 
         _shapes.Clear();
         _statics.Clear();
+        _moving.Clear();
         _anyShape.Dispose();
         _anyBody.Dispose();
         _anyTree.Dispose();
@@ -385,9 +404,47 @@ public sealed partial class PhysicsScene : IDisposable
         ? position.Offset
         : throw new ArgumentException($"{position} is in another frame than this Physics Scene, which is in {Origin.Frame}. Convert it first (ReferenceFrames.Convert).", nameof(position));
 
-    internal uint CreateStatic(Shape shape, double3 place, floatQuat rotation, LayerMask layers)
+    internal uint CreateStatic(Shape shape, double3 place, floatQuat rotation, LayerMask layers) => Create(shape, place, rotation, layers, MotionType.Static);
+
+    private static floatQuat TurnOf(doubleQuat? rotation) => rotation is { } turn ? Axes.ToFloat(turn) : floatQuat.Identity;
+
+    // A body of a description's colliders, whose shape all that are alike share; null without any.
+    private uint? Place(PhysicsDescription description, double3 place, floatQuat turn, LayerMask? layers, float scale, MotionType motion)
     {
-        using var settings = BodyCreationSettings.Create(shape, ToLocal(place), rotation, MotionType.Static, _layers.Of(layers, LayerMask.None));
+        ArgumentNullException.ThrowIfNull(description);
+        ObjectDisposedException.ThrowIf(_isDisposed, this);
+        if (!(scale > 0 && float.IsFinite(scale)))
+        {
+            throw new ArgumentOutOfRangeException(nameof(scale), scale, "A scale is a finite number above 0.");
+        }
+
+        var key = (description, scale);
+        if (!_shapes.TryGetValue(key, out var shared))
+        {
+            if (ColliderShapes.Build(description, scale) is not { } shape)
+            {
+                return null;
+            }
+
+            shared = new SharedShape(shape);
+            _shapes.Add(key, shared);
+        }
+
+        try
+        {
+            var body = Create(shared.Shape, place, turn, layers ?? Layers.Solid, motion);
+            shared.Users++;
+            return body;
+        }
+        finally
+        {
+            Forget(key, shared);
+        }
+    }
+
+    private uint Create(Shape shape, double3 place, floatQuat rotation, LayerMask layers, MotionType motion)
+    {
+        using var settings = BodyCreationSettings.Create(shape, ToLocal(place), rotation, motion, _layers.Of(layers, LayerMask.None, motion != MotionType.Static));
         var body = _bodies.CreateAndAddBody(settings, Activation.DontActivate);
         if (body == uint.MaxValue)
         {
@@ -402,6 +459,14 @@ public sealed partial class PhysicsScene : IDisposable
     {
         _bodies.RemoveBody(body);
         _bodies.DestroyBody(body);
+    }
+
+    private void DestroyBody(uint body, (PhysicsDescription Description, float Scale) shape)
+    {
+        DestroyBody(body);
+        var shared = _shapes[shape];
+        shared.Users--;
+        Forget(shape, shared);
     }
 
     [HotPath]
@@ -480,11 +545,22 @@ public sealed partial class PhysicsScene : IDisposable
     [LoggerMessage(1, LogLevel.Warning, "A Character is {Kilometres:F1} km from its Physics Scene's origin, where steps get coarse. Characters that far apart need a scene each, as Zones split")]
     private static partial void LogFar(ILogger logger, double kilometres);
 
-    private void StepOnce()
+    // left: how many steps, with this one, until what moves is to be where the game said.
+    private void StepOnce(int left)
     {
+        foreach (var moving in _moving)
+        {
+            moving.Begin(left);
+        }
+
         foreach (var character in _characters)
         {
             character.Step();
+        }
+
+        foreach (var moving in _moving)
+        {
+            moving.End();
         }
     }
 

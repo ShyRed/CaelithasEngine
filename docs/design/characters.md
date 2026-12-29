@@ -1,6 +1,6 @@
 # Characters and the ground they walk on
 
-Status: built headless (M4, B3); nothing of it in the sample yet · Packages: `CaelithasEngine.Physics`
+Status: built (M4, B3), in the sample too ([sample-player.md](sample-player.md)) · Packages: `CaelithasEngine.Physics`
 
 A game puts somebody on an Orbital Body, or in a hall, who stands, steps, jumps, slides, wades and floats. Split out of [physics.md](physics.md), which decides on Jolt, Zones and gravity. Numbers of people walking and where they come from: [character-on-a-planet.md](../research/character-on-a-planet.md).
 
@@ -8,9 +8,11 @@ A game puts somebody on an Orbital Body, or in a hall, who stands, steps, jumps,
 using var scene = new PhysicsScene(spawn, Gravity.OnSurface(radius: 6_371_000, acceleration: 9.81));
 scene.AddGround(body.Ground, game.Generation);                       // or none, in a hall
 scene.AddStatic(rock.Physics, rockPosition, rockRotation);           // what its Generator returned
+var gate = scene.AddMoving(leaf, hinge);                             // goes where the game says
 var player = scene.AddCharacter(spawn, new CharacterSettings { RunSpeed = 4 });
 
 player.Input = new CharacterInput { Move = ahead, Run = isRunning, Jump = wasPressed };
+gate.MoveTo(hinge, turn);
 scene.Advance(elapsed);                                              // each Frame; an Authority calls Step()
 ```
 
@@ -25,6 +27,7 @@ No Feature makes a scene, and `UseGameDefaults()` has none, so a game without bo
 | Bushes stop some and not others | A layer of the game's own (`Layers.Custom`), and `CollidesWith` |
 | No swimming, or walking on the bottom | `FloatDepth` |
 | Rivers don't carry | `Drift = 0` |
+| A gate waits for who is in its way, or hurts them | The game stops it, or asks where they are; `MovingBody` only pushes |
 
 ## How it works, and why
 
@@ -32,13 +35,15 @@ No Feature makes a scene, and `UseGameDefaults()` has none, so a game without bo
 - **`GroundColliders`** keeps a mesh for each Surface Chunk within 64 m of a Character and lets go of it at 96 m, or when the last Character leaves. Workers of the Generation pool make samples and mesh in the Ground band; the owner adds the body. Requests rank by distance over the reach, 0 to 1, the scale of the terrain's own in that band. It never asks for exact ground: whoever goes somewhere does (`GroundAhead`). A chunk that can't be made or doesn't fit counts as failed, is logged once and not tried again.
 - **Ground that isn't there holds a Character** where it is (`Footing.Waiting`), with its speed. Nobody walks into it either: they stop at its edge, and still fall and leap there. A floor sampled from the Surface was the other way: it would let people into trunks that aren't there yet.
 - **`AddStatic`** takes the `PhysicsDescription` a Generator returned. The same description at the same scale is one Jolt shape.
+- **`AddMoving`** takes the same and gives a `MovingBody`, for whatever goes where the game says: a creature's trunk, a gate, a cart. Nothing pushes it back. `MoveTo` says where it is to be after the next steps. They share the way, and its speed follows from it, so a Character is pushed along at its pace and not overrun, at any Frame rate. More than a metre a step is a jump, and pushes nobody. Such bodies have a search tree of their own in Jolt, so a walker that moves leaves the forest's as it is.
+- **Between a Moving Body and a wall** somebody is squeezed. What is fixed wins: they slide along it as far as they get, and once the body is half through them they come out on its other side, 6 cm in one step at most in the test's gate. To shove them clear ahead of a closing gate they would have to go faster and faster.
 - **A Character walks along the ground's own slope,** so uphill and downhill are as fast as level ground and nobody leaves the ground at a hilltop. It presses against the ground along the ground's normal, not along the pull, or it would creep downhill. Slower uphill is the game's: a shorter `Move`.
 - **Above its limit it slides,** with friction. What is steeper than about 80° is a wall: beside one it falls and steers as in the open. Jolt calls both steep ground, and its ground normal is a mean over all contacts, so footing and normal come from the contacts themselves.
 - **Held for half a second** between steep sides it counts as standing, or it could never leave. Held is who touches something and comes down less than half as far as it should; being slow isn't enough, or a leap on a small moon could be repeated at its top.
 - **Every end of a fall or a slide is a landing** with a speed of its own: onto a steep face, then onto the flat below it. A wall isn't one.
 - **In water** it wades slower from the ankles on, and from 0.72 of its height it floats and goes with the flow, until the water is an eighth shallower.
 - **One scene is one Zone.** Characters kilometres apart have no origin that serves them all, so each group needs a scene. Beyond 4 km from the origin the scene warns once.
-- **Not yet:** Characters that stop each other, pushing, moving floors, getting out of water over a bank higher than its step, queries, another size while in a scene.
+- **Not yet:** Characters that stop each other, pushing things about, being carried by what one stands on, getting out of water over a bank higher than its step, queries, another size while in a scene.
 - **Settings may change at any time,** except the size.
 
 ## What stands on the ground
@@ -55,7 +60,3 @@ No Feature makes a scene, and `UseGameDefaults()` has none, so a game without bo
 ## Tests
 
 `CharacterTests` and `PhysicsAllocationTests`, headless: walks over hills and borders, one right round a body of 300 m radius over both poles, that check every step's length and height; things and layers; slopes; leaps at home, on the Moon and on two small moons; falls onto steep ground and against a wall; water and the way out of it; ground that is missing, ends ahead, fails or doesn't fit; things that come and go with their chunk. The golden tests of trees, bushes and rocks compare colliders made without a mesh. NativeAOT: [`physics-walk.cs`](../../.github/native-aot/physics-walk.cs) in the nightly.
-
-## Next
-
-Mouse look and a camera at the eyes; then the sample.

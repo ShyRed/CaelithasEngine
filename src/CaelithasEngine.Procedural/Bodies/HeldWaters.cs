@@ -775,6 +775,8 @@ internal sealed class FineGround(MapShape shape, BodyGrid grid)
             strength *= kept;
         }
 
+        // Regions see the sea where islands stand (Archipelagos), so none of their rivers or changes reaches one.
+        strength *= shape.Islands?.Kept(direction) ?? 1;
         return height;
     }
 }

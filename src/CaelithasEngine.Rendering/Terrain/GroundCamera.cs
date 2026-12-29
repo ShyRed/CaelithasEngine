@@ -148,6 +148,19 @@ public sealed class GroundCamera
         Update();
     }
 
+    /// <summary>Stands elsewhere at once, such as where a body is that carries the camera along.</summary>
+    /// <param name="direction">Where: a direction from the body's centre, of any length.</param>
+    /// <param name="heading">Which way it faces, projected onto the ground.</param>
+    /// <exception cref="ArgumentException">A direction is zero or not finite, or the heading is along the
+    /// direction.</exception>
+    public void StandAt(double3 direction, double3 heading)
+    {
+        var up = Unit(direction, nameof(direction));
+        _heading = Unit(heading - (up * Dot(heading, up)), nameof(heading));
+        _direction = up;
+        Update();
+    }
+
     /// <summary>Turns the heading by <paramref name="angle"/> radians, counter-clockwise seen from above: to the
     /// left.</summary>
     public void Turn(double angle)

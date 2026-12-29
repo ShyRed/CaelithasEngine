@@ -11,12 +11,12 @@ internal interface IRiverGround
     /// <summary>What rivers make of it; null where noise makes the hills. Then nothing else here may be asked.</summary>
     RiverField? Rivers { get; }
 
-    /// <summary>The height at a unit direction and the river's level (<see cref="RiverField.Height"/>), in metres.</summary>
+    /// <summary>The height at a unit direction and the river's water (<see cref="RiverField.Height"/>), in metres.</summary>
     /// <param name="direction">A unit direction.</param>
     /// <param name="isSparse">As for <see cref="RiverField.Look"/>.</param>
     /// <param name="grid">As for <see cref="IHeightField"/>.</param>
-    /// <param name="water">The river's level.</param>
-    double Height(double3 direction, bool isSparse, double grid, out double water);
+    /// <param name="water">The river's water.</param>
+    double Height(double3 direction, bool isSparse, double grid, out RiverWater water);
 
     /// <summary>What a region's stages changed at a direction, in metres.</summary>
     double Change(double3 direction);
@@ -203,7 +203,7 @@ internal static class RiverGround
             for (var i = -SurfaceChunk.Border; i < SurfaceChunk.Samples + SurfaceChunk.Border; i++)
             {
                 var index = SurfaceChunk.IndexOf(i, j);
-                var water = RiverField.Dry;
+                RiverWater water;
                 if (isKept)
                 {
                     water = _room!.Levels[index];
@@ -219,7 +219,8 @@ internal static class RiverGround
     }
 
     // A river's level goes on under its banks; where the sea stands higher, it is the sea's.
-    private static LiquidSample Higher(in LiquidSample sea, double water) => water > sea.Level ? new LiquidSample(LiquidKind.Water, water) : sea;
+    private static LiquidSample Higher(in LiquidSample sea, in RiverWater water) =>
+        (water.Level > sea.Level ? new LiquidSample(LiquidKind.Water, water.Level) : sea) with { Across = water.Across, RiverWidth = water.Width, IsRiver = water.Level > sea.Level };
 
     private static Room Open(IRiverGround ground, NodeId node)
     {
@@ -228,7 +229,7 @@ internal static class RiverGround
         return room;
     }
 
-    // Once for each thread: 330 KB.
+    // Once for each thread: 370 KB.
     private static Room Take() => _room = new Room();
 
     // No normal reads the outer ring's four corners. Beside a cube edge those of a Node as large as a region lie past what the region holds.
@@ -270,10 +271,10 @@ internal static class RiverGround
 
         public double3[] Before { get; } = new double3[Side * Side];
 
-        public double[] Levels { get; } = new double[SurfaceChunk.TileLength];
+        public RiverWater[] Levels { get; } = new RiverWater[SurfaceChunk.TileLength];
 
         // Its index in the chunk; −1 for one of the outer ring.
-        public int Put(SurfaceChunk chunk, int i, int j, double3 direction, double radius, double height, double water)
+        public int Put(SurfaceChunk chunk, int i, int j, double3 direction, double radius, double height, in RiverWater water)
         {
             var point = direction * (radius + height);
             Points[Index(i, j)] = point;

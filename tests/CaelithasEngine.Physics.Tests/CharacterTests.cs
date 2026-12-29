@@ -401,6 +401,100 @@ public sealed class CharacterTests : IDisposable
         Assert.True(walker.Position.Offset.Y > low + 0.2, $"From {low:F2} to {walker.Position.Offset.Y:F2} m.");
     }
 
+    // A gate 2 m long and as high as a man swings shut on somebody who stands with their back to its wall. In the open it pushes them along
+    // the wall, in a corner they can't go anywhere. Either way they stay on their feet and out of the walls, and once it is half through
+    // them they come out on its other side, in small steps. When it opens it takes them along.
+    [Theory]
+    [InlineData(0.5, false)]
+    [InlineData(1.5, false)]
+    [InlineData(0.5, true)]
+    [InlineData(1.5, true)]
+    public void GateThatSwings_OnWhoStandsAtAWall_NeitherThrowsThemNorPushesThemIntoIt(double speed, bool isCorner)
+    {
+        const double Radius = 0.3;
+        using var scene = Hall();
+        scene.AddStatic(Wall(new Vector3(0.5f, 2, 10)), At(new double3(Radius + 0.5, 0, 0)));
+        if (isCorner)
+        {
+            scene.AddStatic(Wall(new Vector3(5, 2, 0.5f)), At(new double3(0, 0, Radius + 0.5)));
+        }
+
+        var leaf = new PhysicsDescription(0, default, boxes: [new BoxCollider(new Vector3(0, 0.9f, 1), Quaternion.Identity, new Vector3(0.04f, 0.9f, 1))]);
+        var hinge = At(new double3(Radius, 0, -1.2));
+        var gate = scene.AddMoving(leaf, hinge, Open(Math.PI / 2));
+        var person = scene.AddCharacter(At(default));
+        Run(scene, 0.5);
+
+        var (longest, before) = (0.0, person.Position.Offset);
+        for (var angle = Math.PI / 2; angle > 0; angle -= speed * Step)
+        {
+            Swing(angle);
+        }
+
+        Run(scene, 0.5);
+        var place = person.Position.Offset;
+        Assert.True(isCorner ? Math.Abs(place.Z) < 0.1 : place.Z > 0.25, $"Pushed to {place}.");
+        Assert.True(scene.HasRoom(person.Position), "Still inside something.");
+        Assert.Equal((Footing.Ground, 0.0), (person.Footing, Math.Round(person.Velocity.Length(), 1)));
+
+        for (var angle = 0.0; angle < Math.PI / 2; angle += speed * Step)
+        {
+            Swing(angle);
+        }
+
+        person.Input = new CharacterInput { Move = new double3(-1, 0, 0) };
+        Run(scene, 2);
+        Assert.True(person.Position.Offset.X < -2, $"Still at {person.Position.Offset}.");
+
+        void Swing(double angle)
+        {
+            gate.MoveTo(hinge, Open(angle));
+            scene.Step();
+            var now = person.Position.Offset;
+            (longest, before) = (Math.Max(longest, double3.Distance(now, before)), now);
+            Assert.True(now.X < 0.03 && Math.Abs(now.Y) < 0.06 && longest < 0.1 && (!isCorner || now.Z < 0.03), $"At {angle:F2}: {now}, {person.Footing}, {longest:F2} m in one step.");
+        }
+
+        static doubleQuat Open(double angle) => new(0, -Math.Sin(angle / 2), 0, Math.Cos(angle / 2));
+
+        static PhysicsDescription Wall(Vector3 half) => new(0, default, boxes: [new BoxCollider(new Vector3(0, half.Y, 0), Quaternion.Identity, half)]);
+    }
+
+    // Something as long as a horse comes at 1 m/s at whoever stands in its way, while the scene moves its origin, and takes them along at its
+    // own pace at any Frame rate. Nobody who doesn't collide with it is touched. Then it stands, and stops whoever walks at it.
+    [Theory]
+    [InlineData(30, false)]
+    [InlineData(60, false)]
+    [InlineData(144, false)]
+    [InlineData(60, true)]
+    public void ThingThatComes_TakesWhoIsInItsWayAlong_ThenStopsThem(int rate, bool isUnasked)
+    {
+        using var scene = Hall();
+        var trunk = new PhysicsDescription(400, default, capsules: [new CapsuleCollider(new Vector3(-0.8f, 1.2f, 0), new Vector3(0.8f, 1.2f, 0), 0.4f)]);
+        var horse = scene.AddMoving(trunk, At(new double3(-3, 0, 0)), layers: isUnasked ? Layers.Custom(1) : null);
+        var person = scene.AddCharacter(At(default));
+        var x = -3.0;
+        for (var i = 0; i < 5 * rate; i++)
+        {
+            x += 1.0 / rate;
+            horse.MoveTo(At(new double3(x, 0, 0)));
+            scene.Advance(TimeSpan.FromSeconds(1.0 / rate));
+            scene.Shift(new double3(0.01, 0, 0.01));
+            var ahead = person.Position.Offset.X - horse.Position.Offset.X;
+            Assert.True(isUnasked || x < -1.4 || ahead is > 1.45 and < 1.65, $"{ahead:F3} m ahead of it, which is at {x:F2}.");
+        }
+
+        Assert.Equal(isUnasked ? 0 : 3.5, person.Position.Offset.X, 0.1);
+        Assert.Equal(Footing.Ground, person.Footing);
+        person.Input = new CharacterInput { Move = new double3(-1, 0, 0) };
+        Run(scene, 1);
+        Assert.Equal(isUnasked, person.Position.Offset.X < 1);
+        Assert.True(scene.Remove(horse));
+        Assert.False(scene.Remove(horse));
+        Run(scene, 4);
+        Assert.True(person.Position.Offset.X < 0.5);
+    }
+
     // At 144 Frames a second some have no step: what is seen still moves evenly.
     [Fact]
     public void Advance_AtAnyFrameRate_ShowsEvenMotion()

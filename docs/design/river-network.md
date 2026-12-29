@@ -72,6 +72,8 @@ One pure function (W5e). It carves Surface Chunks and feeds heights, collision a
 | **Ends are found on several threads,** all rivers of equal depth in the tree at once (`RiverEnds`) | On one, a new body's first exact ground came 22% later. The order doesn't matter |
 | **How far bends lie off a stretch is found, not proven:** 0.77 of what is allowed at most, of two million on four Seeds. So are no leaps of over 2 cm in 90 million ways of 3 m | Space bends them, and that has no useful bound |
 
+**How a place lies to its river** comes with the level (`RiverWater`): how far from the middle, on which side, and the river's width. It is that of the river whose water is nearest, along the same straight pieces that carve the bed, so what is drawn from it ([water.md](water.md#rivers-the-grid-is-too-coarse-for)) lies in the bed and not beside it. It may leap from one river to another where they meet; heights and levels don't read it.
+
 **Light on far ground:** a Node's normals come from its own points, and from 620 m between those on some noise is added for the hills they miss (`RiverField.GrainOf`), or land would look smooth from orbit.
 
 ## Sources

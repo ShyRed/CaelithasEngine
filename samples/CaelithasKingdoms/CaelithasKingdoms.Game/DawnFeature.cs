@@ -51,6 +51,7 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
         game.ScriptedRun.AddStep("--go", () => new GoStep(scene));
         game.ScriptedRun.AddStep("--tour", value => new TourStep(scene, Tour.Parse(value)), example: "3:go,7:down:15,26:home");
         game.ScriptedRun.AddStep("--home", () => new HomeStep(scene));
+        game.ScriptedRun.AddStep("--on-foot", () => new OnFootStep(scene));
         game.ScriptedRun.AddStep("--ground", value => new GroundStep(scene, value), example: "hold");
         game.ScriptedRun.AddStep("--wind", value => new WindStep(scene, WindSpeed(value)), example: "7");
         game.ScriptedRun.AddStep("--turn", value => new TurnStep(scene, TurnDegrees(value)), example: "6");
@@ -412,6 +413,21 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
         double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var degrees) && degrees is >= -360 and <= 360
             ? degrees
             : throw new ArgumentException($"--turn needs degrees a second from -360 to 360, right above 0, such as --turn 6, not '{value}'.", nameof(value));
+
+    // --on-foot: gives the player a body, which a Scripted Run has none of by itself, and waits until it stands.
+    private sealed class OnFootStep(DawnScene scene) : IScriptedStep
+    {
+        public StepStatus Advance()
+        {
+            if (NotPlaying(scene, "--on-foot") is { } status)
+            {
+                return status;
+            }
+
+            scene.HasBody = true;
+            return scene.IsOnFoot ? StepStatus.Done : StepStatus.Waiting;
+        }
+    }
 
     private sealed class TurnStep(DawnScene scene, double degrees) : IScriptedStep
     {

@@ -310,7 +310,7 @@ public sealed class OtherWorldTests
     }
 
     // What a planet of the menu is called is what the player sees after landing, at whatever hour, and five minutes later still: or the search
-    // says that it isn't. Thousand Islands has no groups of small islands yet, so there it may say so.
+    // says that it isn't.
     [Theory]
     [Trait("Category", "Slow")]
     [InlineData("One Continent")]
@@ -319,8 +319,8 @@ public sealed class OtherWorldTests
     [InlineData("Ice World")]
     [InlineData("River Country")]
     [InlineData("Fire Islands")]
-    [InlineData("Thousand Islands", false)]
-    public void The_player_sees_what_the_planet_is_called_for(string name, bool always = true)
+    [InlineData("Thousand Islands")]
+    public void The_player_sees_what_the_planet_is_called_for(string name)
     {
         using var pool = new GenerationPool(new GenerationPoolOptions { Threads = 4, TeamThreads = 4, Priority = ThreadPriority.Normal });
         using var bakes = new BodyBakes(pool);
@@ -355,7 +355,7 @@ public sealed class OtherWorldTests
             shown += found.IsAsWished ? 1 : 0;
         }
 
-        Assert.True(!always || shown == Hours, $"{shown} of {Hours} hours show it.");
+        Assert.True(shown == Hours, $"{shown} of {Hours} hours show it.");
 
         static double3 SunAt(double angle) => new(Math.Cos(angle), Math.Sin(angle), 0);
     }

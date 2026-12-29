@@ -19,8 +19,8 @@ How creatures are made and walk, and how an entity gets from the Authority's Tic
 ## What a game can change
 
 - **By the Recipe:** Seed, 2, 4 or 6 legs, the hips' height, gravity, the pace for its size, and how round, rough and broken its round and its flat stones are (`StoneLook`), within limits at which a test holds the joints closed.
-- **By its own code:** a `StoneWalker` of its own arrangement of rocks on bones. The stones' Material, moss and tint, how many there are and where they go, all of it the sample's. `Skeleton`, `Gait` and `GaitDriver` know nothing of stones: a body of a game's own, up to 64 bones and 1 to 8 legs of two bones each, walks and stands by them, and `Pose.Place` puts any mesh on a bone.
-- **Not yet:** a Stone Walker's proportions, the number and size of its stones, its head, other numbers of legs. They are fixed in `StoneWalkerGenerator`. Its private `Plan` (bones, parts between two joints, legs, swinging arms) is what a body plan as data grows from, with the deer (B5), which shows what the two share: parts that are no stones, and legs of three bones, which `GaitDriver` has to learn too.
+- **By its own code:** a `StoneWalker` of its own arrangement of rocks on bones. The stones' Material, moss and tint, how many there are and where they go, all of it the sample's. `Skeleton`, `Gait` and `GaitDriver` know nothing of stones: a body of a game's own, up to 64 bones and 1 to 8 legs of two or three bones each, walks and stands by them, and `Pose.Place` puts any mesh on a bone.
+- **Not yet:** a Stone Walker's proportions, the number and size of its stones, its head, other numbers of legs. They are fixed in `StoneWalkerGenerator`. Its private `Plan` (bones, parts between two joints, legs, swinging arms) is what a body plan as data grows from, with the deer (B5), which shows what the two share: parts that are no stones.
 
 ## The walk
 
@@ -29,6 +29,7 @@ How creatures are made and walk, and how an entity gets from the Authority's Tic
 - **A step** begins when the leg's share of the stride says so, and only if the foot stands badly. So a creature that stops squares up its feet and then stands still, and one that turns on the spot steps round, by the same rule.
 - **A foot in the air** aims at where it has to stand for the hip to pass over it in the middle of its stance, worked out anew each Frame from speed and turn.
 - **The body** rides at the feet's mean height, tilted as the ground under them is. It dips a little when a foot lands and leans over the feet that stand, a little before they do. Legs reach their feet over a whole stance on the flat. On a slope the body sinks for one that won't, a third of a second ahead and softly, because a body that drops and springs back at each step looks light; the foot never leaves its place.
+- **Legs of three bones** (`Leg.Cannon`), such as a deer's hind leg with its hock or an insect's with the knee in the air, reach a foot in many ways. `ThreeBoneIk` takes one: knee and hock bend against each other and fold by the same angle from rest, much as tendons couple them in a horse. So one number decides, it has a closed form, and at rest the leg stands as its Skeleton does. A leg whose two joints bend the same way is refused.
 - **Two legs** say nothing of the slope ahead, so the body leans into it instead of tilting with it.
 
 The ground is the Surface's own (`ISurface.Sample`), exact ground only, once a Frame for each foot in the air. Ground that changes, by a step of a Bake or by digging, is another Surface: the feet that are down then go straight onto it at once. At home it can't happen: the sample's walkers stand on the home's first ground, so `--ground swing`, which raises and sinks it, isn't supported with them.

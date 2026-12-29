@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Globalization;
 using Brutal.Numerics;
+using CaelithasEngine.Core.Actions;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Hosting;
@@ -73,7 +74,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private const double MaxPitch = 85 * Degree;
     private const double GroundEase = 0.12;
     private const float FeetRadius = 0.45f;
-    private const double FieldOfView = 65 * Degree;
+
+    // Higher than this the player flies or looks down from somewhere, and has no body.
+    private const double TallestEye = 2.5;
     private const long Minute = 60_000_000;
 
     // The sun at the home, as an Atmosphere has it unless set.
@@ -93,6 +96,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
     private readonly GameContext _game;
     private readonly PauseScreen _pause;
+    private readonly PlayerBody _player;
 
     // The body of a --body run and, once Play asked for it, what became of it: made once, and kept for the next Play.
     private readonly BodyOption? _bodyOption;
@@ -137,6 +141,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private ImmutableArray<BodyScatter> _stones = [];
     private (OtherWorld? World, StoneQuality Quality) _stonesFor;
     private SettingsSection<KingdomsGraphics>? _graphics;
+    private SettingsSection<KingdomsControls>? _controls;
+    private (KingdomsControls? From, LookSettings Look) _look = (null, new LookSettings());
     private StarQuery? _starQuery;
     private bool _starsSet;
     private SkyBrightness _menuBrightness;
@@ -178,8 +184,24 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         _game = game;
         RunSettings = run;
         _pause = new PauseScreen(game, this);
+        _player = new PlayerBody(game, game.Logging.CreateLogger("CaelithasKingdoms.Player"));
         _cuts = new Cuts(CanCut, Cut);
     }
+
+    // Whether the player has a body, which things stop and water carries. A Scripted Run has none unless it asks (--on-foot): it goes
+    // through trees as every measurement before it did, or the numbers wouldn't compare.
+    public bool HasBody { get => field || !_game.ScriptedRun.IsActive; set; }
+
+    // Whether that body stands, slides, leaps or floats now, with its ground and what is on it made.
+    public bool IsOnFoot { get; private set; }
+
+    // How the player looks around, and how wide.
+    public SettingsSection<KingdomsControls> Controls => _controls ??= _game.Settings.Section(KingdomsControlsJson.Default.KingdomsControls);
+
+    // In radians, from bottom to top. Every Scripted Run has the same.
+    private double FieldOfView => Degree * (_game.ScriptedRun.IsActive
+        ? KingdomsControls.DefaultFieldOfView
+        : KingdomsControls.Within(Controls.Value.FieldOfViewDegrees, KingdomsControls.LeastFieldOfView, KingdomsControls.MostFieldOfView, KingdomsControls.DefaultFieldOfView));
 
     // The world the player is on; null at home.
     public OtherWorld? Away => _away;
@@ -498,6 +520,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             renderer.RemoveMesh(_model);
         }
 
+        _player.Leave();
+        IsOnFoot = false;
         _forest?.Dispose();
         _structures?.Dispose();
         (_forest, _structures) = (null, null);
@@ -595,6 +619,12 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
         // Under a Screen too: the ground goes on changing there, and the eye must stay over it.
         FollowGround();
+        if (playing && !_game.ScriptedRun.IsActive)
+        {
+            // Never in a run: it would take the mouse of whoever works at the machine. A Screen and Alt+Tab let go of it by themselves.
+            _game.Rendering.MainWindow.IsMouseHeld = true;
+        }
+
         if (playing)
         {
             if (input.Pressed(KingdomsActions.TimeWarp))
@@ -613,7 +643,12 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             }
             else if (!IsWalkHeld)
             {
-                Walk(input.Value(KingdomsActions.Move), input.Held(KingdomsActions.Sprint), input.Value(KingdomsActions.Look), seconds);
+                IsOnFoot = WalkOnFoot(input, seconds);
+                if (!IsOnFoot)
+                {
+                    LookByMouse(input.Value(KingdomsActions.MouseLook));
+                    Walk(input.Value(KingdomsActions.Move), input.Held(KingdomsActions.Sprint), input.Value(KingdomsActions.Look), seconds);
+                }
             }
 
             Advance(seconds);
@@ -730,6 +765,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             var (reach, smallest, end) = quality.Stones;
             _stones = reach > 0 ? [.. stones.SelectMany(recipe => StoneScatter.Of(recipe, end, reach, smallest))] : [];
             _stonesFor = (world, quality.Stones);
+
+            // Other stones stand in the way too.
+            _player.Leave();
         }
 
         return _stones;
@@ -1169,6 +1207,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
     public void Dispose()
     {
+        _player.Dispose();
         _forest?.Dispose();
         _structures?.Dispose();
         (_forest, _structures) = (null, null);
@@ -1247,6 +1286,95 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
         double3 Eye(ISurface ground) =>
             walker.Direction * (ground.Radius + Math.Max(ground.Sample(walker.Direction).Height, ground.SampleLiquid(walker.Direction).Level) + walker.EyeHeight);
+    }
+
+    // The controls' settings on the morning, while it is on.
+    public void ApplyControls() => _walker?.Camera.VerticalFieldOfView = FieldOfView;
+
+    // How mouse and stick turn, made again only when the player changed it.
+    private LookSettings Look
+    {
+        get
+        {
+            var controls = Controls.Value;
+            if (!ReferenceEquals(_look.From, controls))
+            {
+                _look = (controls, controls.ToLook());
+            }
+
+            return _look.Look;
+        }
+    }
+
+    // The player's own step with their body. False without one, high above the ground, and until the ground and what stands on it are
+    // made: then they walk as the camera alone does, rather than wait.
+    private bool WalkOnFoot(PlayerInput input, double seconds)
+    {
+        if (!HasBody || Pace is not null || _eyeHeight > TallestEye || !EnterBody())
+        {
+            return false;
+        }
+
+        var walker = _walker!;
+        if (!_player.IsReady)
+        {
+            _player.Follow(walker);
+            return false;
+        }
+
+        _player.Frame(
+            walker, input.Value(KingdomsActions.Move), input.Held(KingdomsActions.Sprint), input.Pressed(KingdomsActions.Jump),
+            input.Value(KingdomsActions.MouseLook), input.Value(KingdomsActions.Look), TurnDegrees * Degree * seconds, Look, seconds);
+        (_velocity, _turn, _ground) = (_player.Velocity, default, walker.StandHeight);
+        if (_player.Stepped > 0)
+        {
+            Effects.Walk(_player.Stepped, Math.Sqrt((_velocity.X * _velocity.X) + (_velocity.Y * _velocity.Y)), walker.Surface, _body, walker.Direction);
+        }
+
+        UpdateMist(seconds);
+        return true;
+    }
+
+    // Gives the body the ground the player is on, and what stands there as it is drawn. False while there is none to stand on.
+    private bool EnterBody()
+    {
+        if (IsAtHome)
+        {
+            if (_forest is null)
+            {
+                return false;
+            }
+
+            if (!_player.IsFor(_forest))
+            {
+                _player.EnterHome(_forest, _home, _world!.Ground, PlacedQuality, _structures, _modelPosition);
+            }
+
+            return true;
+        }
+
+        if ((_away?.Body ?? _generated?.Body) is not { Ground: { } ground } body)
+        {
+            return false;
+        }
+
+        if (!_player.IsFor(ground))
+        {
+            _player.EnterWorld(ground, _body, ground, body.Recipe, _away is null ? [] : _stones, _away?.Tint ?? default, _away?.Pull);
+        }
+
+        return true;
+    }
+
+    // The mouse on the camera alone.
+    private void LookByMouse(float2 mouse)
+    {
+        if (mouse.X != 0 || mouse.Y != 0)
+        {
+            var (walker, look) = (_walker!, Look);
+            walker.Turn(-mouse.X * look.MouseDegreesPerPixel * Degree);
+            walker.Pitch = Math.Clamp(walker.Pitch - (mouse.Y * look.MouseDegreesPerPixel * (look.IsMouseInverted ? -1 : 1) * Degree), -MaxPitch, MaxPitch);
+        }
     }
 
     // Walks and turns the Ground Camera, eased, and follows the ground's height.

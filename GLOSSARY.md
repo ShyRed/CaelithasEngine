@@ -102,6 +102,10 @@ _Avoid_: unloaded, evicted (a region or a cache entry is), asleep
 A square part of an Orbital Body whose Body Map is refined at once, where someone goes. It is made from the coarse map alone and mixed with its neighbours where they meet. It is not a Surface Chunk, which is far smaller.
 _Avoid_: tile, sector, zone (a Zone is a simulation volume)
 
+**Archipelago**:
+A stretch of shallow sea thick with small islands, a Landform: hill country whose floor lies under the sea. It is one layer of the Body Map, and the ground alone holds the islands.
+_Avoid_: Island group, island cluster
+
 **Lookout**:
 A place on an Orbital Body with something to see, and the way to look from it, such as where a traveller lands. Found by a search with a game's own wishes.
 _Avoid_: viewpoint, vista, view (a View is a camera's), landing (somebody's arrival)
@@ -801,12 +805,16 @@ How a Creature's legs take turns: each leg's share of the stride, how long a foo
 _Avoid_: walk cycle (it is no clip), locomotion
 
 **Physics Scene**:
-What holds the bodies of one Zone: collision ground, fixed things and Characters, near an origin of its own. A game makes one, or none.
+What holds the bodies of one Zone: collision ground, fixed things, Moving Bodies and Characters, near an origin of its own. A game makes one, or none.
 _Avoid_: physics world (a World is the ECS's), scene (alone: that is code that fills a World)
 
 **Character**:
 A body that walks in a Physics Scene: an upright capsule that stands, steps, jumps, slides, wades and floats, whoever or whatever steers it. In lower case it is any person or creature of the story.
 _Avoid_: character controller, capsule, pawn
+
+**Moving Body**:
+What goes where the game says in a Physics Scene and pushes Characters out of its way: a Creature's trunk, a gate, a cart. Nothing pushes it back.
+_Avoid_: kinematic (Jolt's word), mover, platform
 
 **Mount**:
 A Creature that a character can ride.

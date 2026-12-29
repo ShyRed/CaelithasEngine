@@ -63,7 +63,7 @@ The game hosts an Authority. Its Creatures reach the picture as a snapshot of mo
 
 ### B3. A body for the player
 
-In four parts: the headless [scene, ground and Character](../design/characters.md) (built), colliders of trees and rocks with their chunk, mouse look, and the sample. One Jolt scene per Zone, a `MeshShape` for each Surface Chunk around a character from exact ground, and trunks, rocks and walls as static bodies. The character has a slope limit, steps, jump and slide, steps at 60 Hz on the client itself, and wades; in deep water it floats on top, as today. Tree and rock colliders exist before their meshes do (PC3). Mouse look, with settings for turning and field of view. The measuring walk keeps going through trees, or old and new numbers wouldn't compare. **Done when** the maintainer has walked with it at home, on another planet and around a small body. **Tests:** no stop or hop across Surface Chunks; a trunk stops; ground that isn't there yet drops nobody; Jolt's callbacks under NativeAOT.
+Built, in five parts: the headless [scene, ground and Character](../design/characters.md), what stands on the ground, the Scatter's trees and rocks, mouse look, and [the sample](../design/sample-player.md). One Jolt scene per Zone, a `MeshShape` for each Surface Chunk around a character from exact ground, and trunks, rocks and walls as static bodies. The character has a slope limit, steps, jump and slide, steps at 60 Hz on the client itself, and wades; in deep water it floats on top, as today. Tree and rock colliders exist before their meshes do (PC3). Mouse look, with settings for turning and field of view. The measuring walk keeps going through trees, or old and new numbers wouldn't compare. **Done when** the maintainer has walked with it at home, on another planet and around a small body. **Tests:** no stop or hop across Surface Chunks; a trunk stops; ground that isn't there yet drops nobody; Jolt's callbacks under NativeAOT.
 
 ## Spikes
 
@@ -97,18 +97,19 @@ B1 takes the first. The Rock material's net of cracks, made for cliffs, spoils s
 - **The check itself** was proven with steps built in at the seams: 20 cm are flagged at every speed, 5 cm only at 6 m/s. So smaller hops than that may have been missed.
 - **Cost** [M], on the desktop's processor: 5 to 7 µs a character and step, 0.6 ms for 100. The collision mesh of a Surface Chunk takes 3.0 ms and 125 KiB. Trunks and rocks weren't in it.
 
-**4. Bodies that bend: cheap enough; their shadows are what costs.** Plain four-legged bodies on 18 bones stood 5 to 40 m before the player at the `meadow`, each with a new pose every Frame, bent by a compute pass (`posing`). ms added over the same launch without bodies, p50, mean of three rounds of 8 s at Low and two of 6 s at High [M]:
+**4. Bodies that bend: cheap enough in the meadow; in the forest their shadows are dear.** Plain four-legged bodies on 18 bones, 5 to 40 m before the player, each with a new pose every Frame, bent by a compute pass (`posing`). At Low on the AMD integrated GPU, 1280 × 720, ms added over the same launch without bodies, p50, mean of three rounds of 8 s [M]:
 
-| Bodies | Low, AMD integrated GPU, 1280 × 720: GPU | of it posing / shadows / Views | Main thread | High, RTX 5090, 1920 × 1080: GPU |
-| --- | --- | --- | --- | --- |
-| 1 | 0.19 | 0.01 / 0.14 / 0.01 | 0.09 | 0.08 |
-| 20 | 0.75 | 0.02 / 0.60 / 0.11 | 0.26 | 0.10 |
-| 50 | 1.32 | 0.05 / 0.89 / 0.30 | 0.37 | 0.20 |
-| 100 | 2.21 | 0.10 / 1.34 / 0.66 | 0.55 | 0.23 |
+| Bodies | GPU | of it posing / shadows / Views | Main thread |
+| --- | --- | --- | --- |
+| 20 / 100, meadow | 0.82 / 2.43 | 0.02 / 0.65 / 0.11 and 0.10 / 1.63 / 0.61 | 0.23 / 0.59 |
+| 20 / 100, standing in the forest | 1.57 / 3.24 | 0.02 / 1.46 / 0.01 and 0.10 / 2.59 / 0.47 | 0.25 / 0.58 |
+| 20 / 100, walking there | 1.60 / 3.26 | 0.04 / 1.44 / 0.01 and 0.14 / 2.61 / 0.42 | 0.27 / 0.62 |
 
-- **Room:** the meadow takes 18.6 ms at Low without them and 20.8 with a hundred. In the forest, which wasn't measured, a hundred would take most of the 3.3 ms.
-- **A vertex** costs about 2.4 ns to bend at Low. The bodies are coarse: at Low most bend 390 vertices, 42,000 for the hundred [calc]. Bodies that each held 5,000 would take 1.2 ms for a hundred.
-- **Rounds** at Low agree within 0.1 ms. The RTX 5090 ran capped at 60 fps with its memory clock at 810 MHz, so its numbers are upper bounds. The main thread's share includes the trial's own posing.
+- **Corrected on 2026-12-29:** the first numbers, 0.75 for 20 and 2.2 for 100 in the meadow (0.19 for one, 1.32 for 50), were of bodies that by mistake stood in one dense line and shared their shadow patches. These are spread as a herd is.
+- **Room:** 100 bodies bring the meadow from 18.8 to 21.2 ms and the forest walk from 25.7 to 29.0, its p95 from 27.8 to 31.7. So 20 take half of what is left there: the aim is 0.9 ms. A hundred would take all of it, and are no goal in the forest at Low.
+- **Why the forest:** what moves has its place in the shadow maps drawn anew, with every tree over it. From 20 bodies on all 16 patches a Frame may have are in use; they cover 16% of the nearest map, and 38% with 100.
+- **A vertex** costs about 2.4 ns to bend. Most of these bodies bend only 390 [calc]; a hundred that each held 5,000 would take 1.2 ms.
+- **High on the RTX 5090:** 0.10 for 20 and 0.23 for 100 at most, still of the line in the meadow.
 - **The vertex shader** instead of compute was to be compared and wasn't: the trial's build lost the integrated GPU seven times. The compute way ran the same scenes without a loss.
 
 **The losses, for whoever sees that address again** (AMD Windows driver 26.12.1, RDNA 2 integrated GPU; cause not found):
@@ -142,7 +143,7 @@ High and Ultra have room for a hundred characters and a hamlet. The integrated G
 | A body that moves leaves a ghost over grass, as TAA keeps the history of what was still ([known limit](../design/temporal-aa.md)) | Seen in a trial's stills; B2's clip | A mark for moved bodies in the resolve, before B4 |
 | Moving shadows cost too much | Spike 1 (above) | Low: movers cast into the nearest map only |
 | Characters catch on seams | They didn't (spike 3) | Several Surface Chunks in one compound shape |
-| Skinning is too dear on the integrated GPU; no published number exists | It isn't (spike 4); the shadows of many bodies are most of it | Rarer far shadows and shared shapes at Low |
+| Skinning is too dear on the integrated GPU; no published number exists | It isn't (spike 4); in the forest the shadows of a herd are | At Low, a mover's place in the farther maps drawn anew more rarely |
 | The deer doesn't read as a deer | Spike 5, before B5: plain volumes beside photographs | Another animal |
 | An Authority takes threads from the planets' generation | B2 measures the waits again | Another split of the workers |
 

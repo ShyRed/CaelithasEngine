@@ -2,6 +2,7 @@ using System.Numerics;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Physics;
 using CaelithasEngine.Procedural.Meshes;
 using CaelithasEngine.Procedural.Structures;
 using CaelithasEngine.Procedural.Textures;
@@ -141,6 +142,11 @@ internal sealed class HomeStructures : IDisposable
             _sodMaps = sod;
         }
     }
+
+    // The pieces made so far, whether they are drawn already or not, and the colliders of each.
+    public int Pieces => _pieces.Count;
+
+    public (PhysicsDescription Colliders, double3 At, doubleQuat Turn) CollidersOf(int piece) => (_pieces[piece].Mesh.Physics, _pieces[piece].At, _pieces[piece].Turn);
 
     // Once a Frame, before the renderer draws.
     public void Frame()
