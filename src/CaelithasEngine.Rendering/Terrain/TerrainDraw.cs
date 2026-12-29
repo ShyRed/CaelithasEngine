@@ -817,6 +817,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         var motion = MotionOf(terrain, batch / _terrains, axes, eye.Position, follows, last);
         _motion[batch] = motion;
         var moved = new double3(motion.Row0.W, motion.Row1.W, motion.Row2.W).Length();
+        var isHigh = streamer.HeightOf(eye) > TerrainOptions.HighReachFrom;
 
         var surface = terrain.Surface;
         var first = _recordCount;
@@ -837,7 +838,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         {
             foreach (var node in nodes)
             {
-                if (!node.Ground || DrawOf(node, eye.Position, moved) != draw)
+                if (!node.Ground || DrawOf(node, eye.Position, moved, isHigh) != draw)
                 {
                     continue;
                 }
@@ -967,11 +968,12 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     }
 
     // Which of a terrain's batches a Node's ground is drawn in, each Node in exactly one: the one place that says so. moved: how far the eye has
-    // since the last Frame. A Node is drawn sparse only if it was on its parent's grid then too, or the motion of its points would be wrong.
+    // since the last Frame. A Node is drawn sparse only if it was on its parent's grid then too, or the motion of its points would be wrong. isHigh: whether the eye looks
+    // from high up, where one sees the colours the heights of all its points give, such as the snow's edge.
     [HotPath]
-    private static GroundDraw DrawOf(in TerrainNode node, double3 eye, double moved) =>
+    private static GroundDraw DrawOf(in TerrainNode node, double3 eye, double moved, bool isHigh) =>
         node.NeedsStep ? GroundDraw.Changing
-        : TerrainMorph.IsAllTheWay(node.Selection, node.Bounds.DistanceTo(eye) - moved) ? GroundDraw.Sparse
+        : !isHigh && TerrainMorph.IsAllTheWay(node.Selection, node.Bounds.DistanceTo(eye) - moved) ? GroundDraw.Sparse
         : GroundDraw.Whole;
 
     // Whole: at the Views' step. Sparse: at twice that, as the Node is on its parent's grid, which is what remains; it has the same record, so the
