@@ -21,7 +21,7 @@ namespace CaelithasKingdoms.Game;
 //
 // A scene of its own for each world and each placing of what stands on it. Owned by the main thread; a Frame allocates nothing but for a
 // Surface Chunk that comes.
-internal sealed class PlayerBody(GameContext game, ILogger logger) : IDisposable
+internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDisposable
 {
     // On Earth and at home, in m/s².
     public const double HomePull = 9.81;
@@ -45,6 +45,10 @@ internal sealed class PlayerBody(GameContext game, ILogger logger) : IDisposable
     private double3 _direction;
     private double3 _heading;
     private double _pitch;
+
+    // For the log: how long the scene held the main thread at most in one Frame, and in how many it was asked.
+    private TimeSpan _longest;
+    private int _frames;
 
     // Whether the player can stand on their own feet where they are: its ground and all that stands on it are made. Until then
     // they walk as a camera does, through everything, rather than wait.
@@ -117,6 +121,12 @@ internal sealed class PlayerBody(GameContext game, ILogger logger) : IDisposable
 
     public void Leave()
     {
+        if (_frames > 0)
+        {
+            LogLeft(logger, _frames, _longest.TotalMilliseconds, _ground?.Count ?? 0);
+            (_frames, _longest) = (0, default);
+        }
+
         _scene?.Dispose();
         (_scene, _ground, _character, _eyes, _standsFor, _structures, _built) = (null, null, null, null, null, null, 0);
     }
@@ -127,7 +137,7 @@ internal sealed class PlayerBody(GameContext game, ILogger logger) : IDisposable
     public void Follow(GroundCamera walker)
     {
         GoWhere(walker);
-        _scene!.Advance(TimeSpan.Zero);
+        Advance(0);
         TakeStructure();
     }
 
@@ -146,7 +156,7 @@ internal sealed class PlayerBody(GameContext game, ILogger logger) : IDisposable
         eyes.LookBy(mouse, stick, seconds);
         eyes.Turn(turn, 0);
         body.Input = new CharacterInput { Move = eyes.WayOf(move), Run = runs, Jump = jumps };
-        _scene!.Advance(TimeSpan.FromSeconds(seconds));
+        Advance(seconds);
         eyes.Follow(body.ViewPosition, body.Up, body.Footing == Footing.Ground ? body.GroundNormal : null, seconds);
 
         var eye = eyes.Camera.Position.Offset;
@@ -172,6 +182,18 @@ internal sealed class PlayerBody(GameContext game, ILogger logger) : IDisposable
         _scene = new PhysicsScene(new UniversePosition(frame, new double3(0, 0, radius)), Gravity.OnSurface(radius, pull), logger: logger);
         _direction = default;
     }
+
+    private void Advance(double seconds)
+    {
+        var start = game.Time.GetTimestamp();
+        _scene!.Advance(TimeSpan.FromSeconds(seconds));
+        var took = game.Time.GetElapsedTime(start);
+        _longest = took > _longest ? took : _longest;
+        _frames++;
+    }
+
+    [LoggerMessage(1, LogLevel.Information, "The player's body took {Frames} Frames here, at most {Longest:F3} ms of the main thread in one, and leaves {Chunks} Surface Chunks")]
+    private static partial void LogLeft(ILogger logger, int frames, double longest, int chunks);
 
     // Goes where the Ground Camera is, if somebody moved it: at rest, feet on the ground or, in deep water, as deep as it floats.
     private void GoWhere(GroundCamera walker)
