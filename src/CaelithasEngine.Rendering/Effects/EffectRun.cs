@@ -18,6 +18,9 @@ internal sealed class EffectRun
     // Faster than this an Effect was put somewhere else, not carried there: m/s.
     private const double Carried = 100;
 
+    // What lasts has a clock instead of an age, which starts again before a float is too coarse for it: seconds.
+    private const double Clock = 4_096;
+
     private readonly EffectRecipe _recipe;
     private readonly EffectPart[] _parts;
     private readonly EffectMemory[] _memories;
@@ -140,7 +143,7 @@ internal sealed class EffectRun
             Seed = _seeds[part],
             Slots = (uint)_parts[part].Alive,
             Newest = (uint)turn,
-            NewestAge = (float)(_seconds - (turn / births.Number)),
+            NewestAge = births.Kind == BirthKind.Lasting ? (float)(_seconds % Clock) : (float)(_seconds - (turn / births.Number)),
             Up = Single(_up),
             Way = Single(_way),
             Side = Single(_side),
