@@ -295,6 +295,9 @@ internal readonly struct RiverReach
         return (_bent.From * (1 - eased)) + (_bent.To * eased);
     }
 
+    /// <summary>What flows where it has most: at one of its ends, as a river may also lose water on its way.</summary>
+    public double Most => Math.Max(_discharge.From, _discharge.To);
+
     /// <summary>What flows at a place, in cubic metres a second. What side rivers bring at its upper node comes in bit by bit, so that a river
     /// goes on as wide as it came.</summary>
     /// <param name="t">As for <see cref="At"/>.</param>

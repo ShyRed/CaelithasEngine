@@ -11,7 +11,7 @@ Rivers as curves, with their water, width, depth and level (`RiverNetwork`, `Riv
 | Decision | Why |
 | --- | --- |
 | **A river is a run of nodes from its mouth up,** one a fine cell. At a confluence the branch with more water goes on, the other ends there | From mouth to source without a search, and 20 bytes a node: no node needs to name its neighbours |
-| **A branch comes in at an acute angle, downstream,** and not at a node but somewhere along the river's next stretch, by a hash; the more water it brings, the nearer to the node. At its source it may set out to either side | Branches from the middle of one cell to the middle of the next were straight sticks in eight directions, and met in stars |
+| **A branch comes in at an acute angle, downstream,** and not at a node but somewhere along the river's next stretch, by a hash; the more water it brings, the nearer to the node. On a river's last stretch in its first two fifths, as that ends where it touches the other river. It winds right up to there. At its source it may set out to either side | Branches from the middle of one cell to the middle of the next were straight sticks in eight directions, and met in stars. On photographs small rivers wind to the last bend before they join, a kilometre and more apart ([Red Rock River](../research/river-shapes.md)) |
 | Width `7.2 · √Q` metres, depth `0.27 · Q^0.4` | [Why not the published 0.30](../research/river-shapes.md#depth) |
 | **A cubic B-spline over the nodes,** each up to a fifth of a cell beside its cell's middle | Hides the grid. Moved farther, rivers would cut through more hills |
 | **Bends aren't stored.** Between two nodes a river makes a whole number of them, some 12 widths long, each half with a size and length of its own by a hash; they lean, and strong ones close into loops | A reach needs only its own few numbers, so any Node gets the same bits, and a river of 10 m has 90 bends between two nodes. Stored they would take 19 MB a region in the middle and up to 139 |
@@ -53,6 +53,7 @@ Rivers as curves, with their water, width, depth and level (`RiverNetwork`, `Riv
 - **With each solve that arrives** a region's rivers are made anew (`SmallRivers`), for exact and drawn ground alike. The ends of those that can't change are taken over, as finding them takes the longest.
 - **A Node waits for the solves within 26 cells,** 5 for the rivers that can reach it and 21 for what those depend on (`BakeRegions.Looks`). That is nine solves at most, as before, and one in a region's middle.
 - **A river can run dry:** in the mixed rows, or where a way was changed, less water may go on than came, and below the smallest width it ends on dry ground (`RiverEnd.DryGround`, [how often](../plans/worlds-results-rivers.md#third-part-a-regions-rivers-and-small-lakes)).
+- **A river can lose water at a node,** where the way a region works out leaves the coarse map's: one came 80 m wide and went on 56 m wide, and one brought 2.3 times the water of the large river it joined. Large rivers keep the coarse map's water, so the two don't add up there. A river's water changes evenly from node to node, so its width has no step, and the largest that feeds a large river's source, or has more than it, comes to that one's width. Its depth follows the same water. That hides the mismatch and doesn't mend it.
 
 ## What others ask
 

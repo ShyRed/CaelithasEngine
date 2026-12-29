@@ -597,7 +597,7 @@ internal sealed class RiverStretches
             }
 
             var beside = reach.Swings / of._size * ValleyShape.Swung * (1 - follows) * (ValleyShape.Belt + ((1 - ValleyShape.Belt) * follows));
-            var width = RiverShape.WidthOf(reach.DischargeAt(1)) / of._size;
+            var width = RiverShape.WidthOf(reach.Most) / of._size;
             (course.Reach, course.Middle) = (reach, places[stretches / 2]);
             course.IsSpring = ends.Rivers.AboveOf(node & int.MaxValue) is var above && (above < 0 || !ends.HasWater(above));
             Span<double> lengths = stackalloc double[stretches];
@@ -961,7 +961,7 @@ internal sealed class RiverStretches
         {
             var reach = course.Reach;
             (bend.Middle, bend.Beyond) = (course.Places[stretch], float.NaN);
-            bend.Half = (float)(RiverShape.WidthOf(reach.DischargeAt(1)) / of._size / 2);
+            bend.Half = (float)(RiverShape.WidthOf(reach.Most) / of._size / 2);
             bend.Bank = (float)ValleyShape.BankOf(2 * bend.Half);
             Span<double> at = stackalloc double[Lanes];
             Span<double3> places = stackalloc double3[Lanes];
@@ -990,7 +990,7 @@ internal sealed class RiverStretches
             places.CopyTo(bend.Places);
 
             (bend.Steps, bend.Widest, bend.Laid, bend.Farthest) = (steps, widest, 0, 0);
-            (bend.Count, bend.Banks, bend.Deep) = ((steps + Lanes - 1) / Lanes, (float)(BanksOf(reach) / of._size), (float)(1.5 * RiverShape.DepthOf(reach.DischargeAt(1)) / of._size));
+            (bend.Count, bend.Banks, bend.Deep) = ((steps + Lanes - 1) / Lanes, (float)(BanksOf(reach) / of._size), (float)(1.5 * RiverShape.DepthOf(reach.Most) / of._size));
             bend.IsFirst = course.IsSpring && stretch == 0;
             bend.Last = reach.IsLast && at[Lanes - 1] >= reach.End ? Math.Min(steps, (int)Math.Ceiling(((reach.End * course.Stretches) - stretch) * steps)) - 1 : -1;
             bend.At = _pieces.Take(bend.Count * PieceRows);
@@ -1097,7 +1097,7 @@ internal sealed class RiverStretches
 
         private static double HalfAt(in RiverReach reach, double t) => RiverShape.WidthOf(reach.DischargeAt(t)) / 2;
 
-        private static double BanksOf(in RiverReach reach) => 0.4 + (0.25 * RiverShape.DepthOf(reach.DischargeAt(1)));
+        private static double BanksOf(in RiverReach reach) => 0.4 + (0.25 * RiverShape.DepthOf(reach.Most));
 
         private static double Distance(double3 place, double3 from, double3 to) => RiverStretches.Distance(place, from, to);
 
