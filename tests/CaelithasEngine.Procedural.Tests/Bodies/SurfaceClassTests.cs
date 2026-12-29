@@ -313,7 +313,8 @@ public sealed class SurfaceClassTests
     }
 
     // A beach follows the water: it lies low and by the sea, and flat land behind it is none, however low. Where all of that is well
-    // within its numbers there is one.
+    // within its numbers there is one. Its end runs through
+    // points that are of both, by height as by the sea, or it would go in steps along the grid.
     [Fact]
     [Trait("Category", "Slow")]
     public void Beach_LiesByTheSea_AndEndsOnFlatGround()
@@ -321,6 +322,8 @@ public sealed class SurfaceClassTests
         var recipe = new BodyRecipe { Seed = 3, OceanShare = 0.6, MeanTemperature = 292, Relief = 0.5 };
         var ground = new CoarseSurface(recipe, SharedBodies.Bake(recipe));
         var (random, beaches, behind) = (new Random(1), 0, 0);
+        var byTheSea = new CoarseSurface(recipe with { SurfaceClasses = [new SurfaceClass("sea") { Liquid = SurfaceLiquid.Sea }, new SurfaceClass("shore") { OverSea = (0, 4), Beside = 150 }, new SurfaceClass("land")] }, SharedBodies.Bake(recipe));
+        var (chunk, ends, steps) = (new SurfaceChunk(), 0, 0);
         for (var n = 0; beaches < 400 && n < 400_000; n++)
         {
             // Down from low land to the sea, a step at a time, along the ground's slope.
@@ -336,6 +339,19 @@ public sealed class SurfaceClassTests
                 if (here.Height < 0)
                 {
                     break;
+                }
+
+                if (step % 8 == 0 && ends < 3_000 && here.Height is > 1 and < 6 && ToSea(up) < 100)
+                {
+                    byTheSea.Build(CubeSphere.NodeAt(up, 17), chunk);
+                    chunk.BuildLiquid(byTheSea);
+                    chunk.BuildClasses(byTheSea);
+                    for (var k = 0; k < 64 * 65; k++)
+                    {
+                        var (one, next) = (Shore(k % 64, k / 64), Shore((k % 64) + 1, k / 64));
+                        ends += one < 0.5 != next < 0.5 ? 1 : 0;
+                        steps += Math.Abs(one - next) > 0.99 ? 1 : 0;
+                    }
                 }
 
                 var name = ground.SampleClass(up)!.Name;
@@ -357,6 +373,14 @@ public sealed class SurfaceClassTests
         }
 
         Assert.True(beaches >= 400 && behind > 20, $"{beaches} places on a beach, {behind} on low, flat land behind one.");
+        Assert.True(ends > 1_000 && steps < 0.05 * ends, $"{steps} of {ends} times the shore ends between two points of one class each.");
+
+        // How much of a point is shore. The sea's own edge is a class's too, and counts as shore.
+        double Shore(int i, int j)
+        {
+            var (first, second, share) = SurfaceChunk.UnpackClasses(chunk.Classes[SurfaceChunk.IndexOf(i, j)]);
+            return (first != 2 ? 1 - share : 0) + (second != 2 ? share : 0);
+        }
 
         double ToSea(double3 up)
         {

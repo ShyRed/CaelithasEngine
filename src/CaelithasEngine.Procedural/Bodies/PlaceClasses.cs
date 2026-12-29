@@ -290,7 +290,8 @@ internal sealed class PlaceClasses
                 {
                     // One class at each point would draw the border in steps, along the grid. So a point near one is of both.
                     var (low, high) = (Math.Clamp(noise - change, -1, 1), Math.Clamp(noise + change, -1, 1));
-                    if (RowAt(Shifted(spots[k], low, -1), slope, rows) == RowAt(Shifted(spots[k], high, 1), slope, rows))
+                    var (from, to) = (Shifted(spots[k], low, -1), Shifted(spots[k], high, 1));
+                    if (RowAt(from, slope, rows) == RowAt(to, slope, rows) && (rows.Rules == 0 || RowAt(from, slope, rows, _allRules) == RowAt(to, slope, rows, _allRules)))
                     {
                         classes[at] = Look(Shifted(spots[k], noise), slope, noise, rows, point, weights, shares);
                         continue;
