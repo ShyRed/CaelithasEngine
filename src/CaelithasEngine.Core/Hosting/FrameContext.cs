@@ -9,7 +9,8 @@ namespace CaelithasEngine.Core.Hosting;
 /// <param name="Frame">The Frame's number, counted from zero when the client starts.</param>
 /// <param name="Time">How long the client has run, on the app's <see cref="TimeProvider"/>, as this Frame started.</param>
 /// <param name="Delta">The time since the previous Frame started; zero for the first Frame.</param>
-public readonly record struct FrameContext(GameContext Game, PlayerInput Input, long Frame, TimeSpan Time, TimeSpan Delta);
+/// <param name="Timestamp">When this Frame started on the game's clock (<see cref="GameContext.Time"/>), to compare with a Tick's (<see cref="TickContext.Timestamp"/>).</param>
+public readonly record struct FrameContext(GameContext Game, PlayerInput Input, long Frame, TimeSpan Time, TimeSpan Delta, long Timestamp);
 
 /// <summary>Code that runs once per Frame on the main thread, in the order Features added it: client systems, UI, rendering.</summary>
 /// <remarks>

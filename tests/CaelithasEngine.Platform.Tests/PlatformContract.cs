@@ -20,6 +20,8 @@ public interface IPlatformDriver : IDisposable
 
     void MoveMouse(float2 position);
 
+    void MoveHeldMouse(float2 delta);
+
     void Wheel(float2 notches);
 
     void ConnectPad(PadType type);
@@ -78,6 +80,32 @@ public abstract class PlatformContract
             ],
             Poll(driver));
         Assert.Equal((true, new float2(13, 16)), (driver.Window.HasMouse, driver.Window.MousePosition));
+    }
+
+    // Looking around: motion goes on while the place stays, and none comes from a window that has lost focus.
+    [Fact]
+    public void HeldMouse_ReportsMotionOnlyWithFocus()
+    {
+        using var driver = Start();
+        driver.Focus(true);
+        driver.MoveMouse(new float2(10, 20));
+        Poll(driver);
+        driver.Window.IsMouseHeld = true;
+
+        driver.MoveHeldMouse(new float2(500, -3));
+        driver.MoveHeldMouse(new float2(500, 0));
+        var held = Poll(driver);
+        driver.Focus(false);
+        Poll(driver);
+        driver.MoveHeldMouse(new float2(7, 7));
+        var away = Poll(driver);
+        driver.Window.IsMouseHeld = false;
+        driver.MoveHeldMouse(new float2(1, 2));
+
+        Assert.Equal([DeviceEvent.MouseMoved(new float2(500, -3)), DeviceEvent.MouseMoved(new float2(500, 0))], held);
+        Assert.Equal(new float2(10, 20), driver.Window.MousePosition);
+        Assert.Empty(away);
+        Assert.Equal([DeviceEvent.MouseMoved(new float2(1, 2))], Poll(driver));
     }
 
     [Fact]
@@ -241,6 +269,23 @@ public abstract class PlatformContract
         }
 
         Assert.True(size.X > 640 && size.Y > 360 && size.X <= display.Size.X && size.Y <= display.Size.Y, $"{size} on {display}");
+    }
+
+    // As when a second host in the process fails to start: the first one's window and input go on.
+    [Fact]
+    public void Dispose_OfASecondPlatform_LeavesTheFirstOnesWindowAlone()
+    {
+        using var driver = Start();
+        driver.Focus(true);
+        Poll(driver);
+        var display = driver.Window.Display;
+
+        Start().Dispose();
+        Poll(driver);
+        driver.KeyDown(Key.W);
+
+        Assert.Equal([DeviceEvent.KeyDown(Key.W)], Poll(driver));
+        Assert.Equal(display, driver.Window.Display);
     }
 
     [Fact]

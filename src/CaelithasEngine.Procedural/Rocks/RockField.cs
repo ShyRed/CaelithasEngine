@@ -152,6 +152,26 @@ internal sealed class RockField
     public byte Layer(double x, double y, double z) =>
         _strata > 0 ? (byte)(Hash((long)Math.Floor(Band(x, y, z)) ^ 0x5bd1e995L) >> 56) : (byte)0;
 
+    /// <summary>Where a line from the rock's middle leaves it, in metres from the middle.</summary>
+    /// <remarks>
+    /// Fractures can take 40% off the half extent, so whoever wants a stone to touch another asks here. It is right to a thousandth
+    /// of the way to the box: the middle is always inside, as no fracture cuts deeper.
+    /// </remarks>
+    /// <param name="x">The line's unit direction.</param>
+    /// <param name="y">The line's unit direction.</param>
+    /// <param name="z">The line's unit direction.</param>
+    public double Exit(double x, double y, double z)
+    {
+        var (inside, outside) = (0.0, Math.Sqrt((_hx * _hx) + (_hy * _hy) + (_hz * _hz)) + Reach0);
+        for (var i = 0; i < 11; i++)
+        {
+            var middle = (inside + outside) / 2;
+            (inside, outside) = Distance(x * middle, y * middle, z * middle) < 0 ? (middle, outside) : (inside, middle);
+        }
+
+        return inside;
+    }
+
     // A direction uniform on the sphere from two unit numbers.
     private static (double X, double Y, double Z) Direction(double u, double v)
     {

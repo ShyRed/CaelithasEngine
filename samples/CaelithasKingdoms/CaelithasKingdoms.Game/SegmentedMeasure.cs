@@ -26,6 +26,11 @@ namespace CaelithasKingdoms.Game;
 // time. The settings return to the player's at the end, or before KingdomsGame.Run saves them when the run ended
 // first (MeasuredSettings), so the settings file keeps the player's.
 //
+// Stone walkers (--walkers) don't return to the mark: they stand while a run settles and go on from there, so each run has
+// them, and the trees whose shadows they redraw, elsewhere in view. Runs with walkers therefore differ by more than the
+// GPU's noise: compare several rounds. Walkers=false only takes their stones out of the picture; the Authority still
+// moves them, so its Ticks are in both.
+//
 // Switching allocates (records, the forest placed again when its fields change, a Ground Camera), on the Frame that
 // begins a run's settle; settling and measuring Frames allocate nothing.
 internal sealed class SegmentedMeasure : IScriptedStep
@@ -196,6 +201,7 @@ internal sealed class SegmentedMeasure : IScriptedStep
         renderer.Timings.MeasureViewParts = true;
 
         _scene.PressesGrass = run.Segment.Feet;
+        run.Walkers = ShowWalkers(run.Segment.Walkers);
         _scene.Pace = run.Segment.Pace;
         _scene.ReturnTo(_mark);
         _scene.IsWalkHeld = true;
@@ -203,6 +209,18 @@ internal sealed class SegmentedMeasure : IScriptedStep
         _settleStart = _game.Time.GetTimestamp();
         (_settleFrames, _quiet, _last, _stillness) = (0, 0, _settleStart, Stillness.Moving);
         _exposure.Reset();
+    }
+
+    // Draws them or doesn't, and tells how many it draws then: none in a game without any.
+    private int ShowWalkers(bool isShown)
+    {
+        if (!_game.Services.TryGet<WalkerDraw>(out var walkers))
+        {
+            return 0;
+        }
+
+        walkers.IsShown = isShown;
+        return walkers.CountShown;
     }
 
     private StepStatus Settle()
@@ -250,6 +268,7 @@ internal sealed class SegmentedMeasure : IScriptedStep
     {
         _sensors.Stop();
         _scene.PressesGrass = true;
+        ShowWalkers(true);
         _scene.Pace = null;
         _scene.IsWalkHeld = false;
         _scene.IsHeld = false;
@@ -382,8 +401,8 @@ internal readonly record struct MeasureLength(double Seconds, int Frames)
 }
 
 // One segment: a name for its files, the settings it sets over the player's, its own length, if any, whether the
-// player's feet press the grass, and the walk's pace in m/s, if not the player's.
-internal sealed record MeasureSegment(string Name, KeyValuePair<string, string>[] Settings, MeasureLength? Length, bool Feet = true, double? Pace = null)
+// player's feet press the grass, the walk's pace in m/s, if not the player's, and whether the stone walkers show, if any.
+internal sealed record MeasureSegment(string Name, KeyValuePair<string, string>[] Settings, MeasureLength? Length, bool Feet = true, double? Pace = null, bool Walkers = true)
 {
     private static readonly System.Buffers.SearchValues<char> NameCharacters =
         System.Buffers.SearchValues.Create("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_");
@@ -408,7 +427,7 @@ internal sealed record MeasureSegment(string Name, KeyValuePair<string, string>[
 
         var settings = new List<KeyValuePair<string, string>>();
         MeasureLength? length = null;
-        var feet = true;
+        var (feet, walkers) = (true, true);
         double? pace = null;
         foreach (var (key, text) in SegmentSettings.Pairs("--measure-segment", colon < 0 ? "" : value[(colon + 1)..], Example))
         {
@@ -420,11 +439,12 @@ internal sealed record MeasureSegment(string Name, KeyValuePair<string, string>[
                     throw new ArgumentException("--measure-segment's Length is above zero: start-up is measured once, by --measure 0.", nameof(value));
                 }
             }
-            else if (key == "Feet")
+            else if (key is "Feet" or "Walkers")
             {
-                feet = bool.TryParse(text, out var presses)
-                    ? presses
-                    : throw new ArgumentException($"--measure-segment's Feet is true or false, not '{text}'.", nameof(value));
+                var isOn = bool.TryParse(text, out var on)
+                    ? on
+                    : throw new ArgumentException($"--measure-segment's {key} is true or false, not '{text}'.", nameof(value));
+                (feet, walkers) = key == "Feet" ? (isOn, walkers) : (feet, isOn);
             }
             else if (key == "Pace")
             {
@@ -438,7 +458,7 @@ internal sealed record MeasureSegment(string Name, KeyValuePair<string, string>[
             }
         }
 
-        var segment = new MeasureSegment(name, [.. settings], length, feet, pace);
+        var segment = new MeasureSegment(name, [.. settings], length, feet, pace, walkers);
 
         // Every key and value checked now, over the defaults, so a typo fails the build of the run, not its end.
         SegmentSettings.Over(new KingdomsGraphics(), new RenderingSettings(), segment.Settings);
@@ -490,6 +510,9 @@ internal sealed class SegmentRun(MeasureSegment segment, int round, MeasureLengt
 
     public string? Path => path;
 
+    // How many stone walkers it draws.
+    public int Walkers { get; set; }
+
     public void Settled(double seconds, int frames, bool exposureStill) => (_settleSeconds, _settleFrames, _exposureStill) = (seconds, frames, exposureStill);
 
     public void Measured(MeasureStep recorder) => (_seconds, _frames, _p50, _p95) = (recorder.Seconds, recorder.Frames, recorder.GpuP50, recorder.GpuP95);
@@ -539,6 +562,7 @@ internal sealed class SegmentRun(MeasureSegment segment, int round, MeasureLengt
 
         json.WriteEndObject();
         json.WriteBoolean("feet"u8, segment.Feet);
+        json.WriteNumber("walkers"u8, Walkers);
         if (segment.Pace is { } pace)
         {
             json.WriteNumber("paceMetresPerSecond"u8, pace);
