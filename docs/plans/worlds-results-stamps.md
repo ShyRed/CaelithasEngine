@@ -171,4 +171,17 @@ Small islands as [drowned hill country](../design/body-landforms.md#archipelagos
 - **All islands of one size look like confetti from orbit.** Swells of the floor from 64 km down give few large ones and many small. The number over A then falls with A to the power of −0.73 to −0.76 from 1 to 100 km², close to Earth's −0.6 to −0.7. The price is on the beaches: three or more in sight from 80% at a `SizeSpread` of 0.6, 79% at 0.5, 84% at 0.4 and 89% at 0.3 and 0.2. Thousand Islands has 0.3 for its name's sake: 0.2 shows no more and looks like confetti again from orbit. Some 4 to 7% of beaches see none at any of them, so a landing has to look for its view.
 - **Plain noise makes cushions.** Crests from 2 km to 250 m run out into headlands. Close up slopes stay smooth until the ribs of W5h join them.
 
+**What they cost,** middle and 95th percentile of the GPU Frame at a beach of Thousand Islands, before the error at cliffs was raised; without islands it is open sea:
+
+| | Without | With |
+| --- | --- | --- |
+| Low, 1280 × 720, an AMD integrated GPU (RDNA 2) | 10.0, 10.3 ms | 15.9, 16.6 ms |
+| Ultra, 1920 × 1080, the RTX 5090 | 1.7 to 1.9, 1.8 to 1.9 ms | 2.2, 4.4 to 4.5 ms |
+
+At Low 3.3 ms of the 5.9 is land that fills pixels, and 3 ms its triangles. At Ultra the slow Frames are the card's clock: every pass takes twice as long in them, even those with the same work.
+
+**The islands are split finer than other land.** At eye height 24 of their beaches took 3,286 Nodes at Low and 2,123 at High; 24 coasts of the mainland with as much land and slopes of 9.2° instead of 10.7° took 2,311 and 729. The excess is in hills a few kilometres off, levels 11 to 14, where the stated error is some 15 times the real one of the middle Node. Tighter by what a small Node holds (crests, slope, height of its cliffs) it saved 5% at Low, and the coarser ground gave more dark teeth, so it stayed as it was.
+
+**Dark teeth** at the foot of steep banks come from the shadows' coarser grid. With the full grid in the shadow map the large ones went, and small ones came on slopes that had none.
+
 **The coarse ground and the exact one** differ within 3 km of twelve places by 0.4 to 7.5 m in the mean and 11 to 49 m at most, in the small hills. Shores hardly move, but who looks for a view has to look at the exact ground.
