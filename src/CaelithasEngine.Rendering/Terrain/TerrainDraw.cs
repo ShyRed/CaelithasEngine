@@ -90,7 +90,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     // their own; only in a Frame in which a terrain changes.
     private int _stepKind = 1;
 
-    // The last kind of batch: the Nodes that lie on their parent's grid already, drawn at every other row and column of the others.
+    // The last kind of batch, of half Views alone: the Nodes that lie on their parent's grid already, drawn at every other row and column of the others.
     private int _sparseKind = 1;
 
     // What the steps of changing terrains count their seconds from.
@@ -377,10 +377,10 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             _commandTemplate = GrowCommands(_batchCount);
         }
 
-        var half = new DrawCommand { IndexCount = (uint)CasterIndexCount, FirstIndex = (uint)IndexCount };
-        _commandTemplate.AsSpan(0, _batchCount * 2).Fill(_step == 1 ? new DrawCommand { IndexCount = (uint)IndexCount } : half);
+        _commandTemplate.AsSpan(0, _batchCount * 2).Fill(
+            _step == 1 ? new DrawCommand { IndexCount = (uint)IndexCount } : new DrawCommand { IndexCount = (uint)CasterIndexCount, FirstIndex = (uint)IndexCount });
         _commandTemplate.AsSpan(2 * _sparseKind * _placed, 2 * _placed).Fill(
-            _step == 1 ? half : new DrawCommand { IndexCount = (uint)SparseIndexCount, FirstIndex = (uint)(IndexCount + CasterIndexCount + DrownedIndexCount) });
+            new DrawCommand { IndexCount = (uint)SparseIndexCount, FirstIndex = (uint)(IndexCount + CasterIndexCount + DrownedIndexCount) });
         if (_stepKind > 1)
         {
             _commandTemplate.AsSpan(4 * _placed, 2 * _placed).Fill(new DrawCommand { IndexCount = (uint)DrownedIndexCount, FirstIndex = (uint)(IndexCount + CasterIndexCount) });
@@ -837,7 +837,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         {
             foreach (var node in nodes)
             {
-                if (!node.Ground || DrawOf(node, eye.Position, moved, _step * DetailView.Spacing(surface.Radius, node.Node.Level)) != draw)
+                if (!node.Ground || DrawOf(node, eye.Position, moved, surface.Radius, _step) != draw)
                 {
                     continue;
                 }
@@ -971,12 +971,12 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     private const double MostApart = 200;
 
     // Which of a terrain's batches a Node's ground is drawn in, each Node in exactly one: the one place that says so. moved: how far the eye has
-    // since the last Frame. A Node is drawn sparse only if it was on its parent's grid then too, or the motion of its points would be wrong. apart: how far
-    // apart its points lie, drawn whole, in metres.
+    // since the last Frame. A Node is drawn sparse only if it was on its parent's grid then too, or the motion of its points would be wrong. Only on
+    // the half grid (step 2): where a slope turns within a few points, as in a narrow gully, those left out show, and a full grid is for GPUs with the time.
     [HotPath]
-    private static GroundDraw DrawOf(in TerrainNode node, double3 eye, double moved, double apart) =>
+    private static GroundDraw DrawOf(in TerrainNode node, double3 eye, double moved, double radius, int step) =>
         node.NeedsStep ? GroundDraw.Changing
-        : apart <= MostApart && TerrainMorph.IsAllTheWay(node.Selection, node.Bounds.DistanceTo(eye) - moved) ? GroundDraw.Sparse
+        : step > 1 && step * DetailView.Spacing(radius, node.Node.Level) <= MostApart && TerrainMorph.IsAllTheWay(node.Selection, node.Bounds.DistanceTo(eye) - moved) ? GroundDraw.Sparse
         : GroundDraw.Whole;
 
     // Whole: at the Views' step. Sparse: at twice that, as the Node is on its parent's grid, which is what remains; it has the same record, so the
