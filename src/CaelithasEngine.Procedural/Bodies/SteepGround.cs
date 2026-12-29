@@ -184,9 +184,11 @@ internal sealed class SteepGround
     /// <param name="node">The Node.</param>
     /// <param name="centre">Its middle.</param>
     /// <param name="reach">From there to its farthest place, as a chord.</param>
+    /// <param name="kept">Bounds on how much of the noise stays there.</param>
     [HotPath]
-    public HeightRange Range(NodeId node, double3 centre, double reach)
+    public HeightRange Range(NodeId node, double3 centre, double reach, out (double Low, double High) kept)
     {
+        kept = (1, 1);
         var (low, high) = (0.0, 0.0);
         foreach (var k in _nodes.In(node))
         {
@@ -199,6 +201,9 @@ internal sealed class SteepGround
                 var (least, most) = _shape.Range(cone, Math.Max(0, away - reach) / cone.Reach, (away + reach) / cone.Reach);
                 var (nearest, farthest) = Around(cone, node.Level, centre, reach);
                 (low, high) = (low + Math.Max(least, nearest), high + Math.Min(most, farthest));
+
+                // More the farther from its middle. The way there is taken along the ground, a trace shorter than a chord.
+                kept = (kept.Low * SteepShape.Kept(new Height(Math.Max(0, away - reach) * 0.999 / cone.Reach)).Value, kept.High * SteepShape.Kept(new Height((away + reach) / cone.Reach)).Value);
             }
         }
 
