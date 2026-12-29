@@ -46,14 +46,16 @@ public sealed class TerrainStreamingTests
         }
     }
 
-    // A descent from orbit with TerrainOptions.HighReach: the ground only gets finer on the way down, the selection stays
-    // under the share of the sample's Tile Pool that coarsens it, and near the ground nothing differs from the default.
-    [Fact]
-    public void From_high_up_levels_reach_farther_and_the_ground_never_gets_coarser_on_the_way_down()
+    // A descent from orbit with TerrainOptions.HighReach, and with RenderingSettings.OrbitReach on top as in the sample: the ground only gets finer on
+    // the way down, the selection stays under the share of the sample's Tile Pool that coarsens it, and near the ground nothing differs from the default.
+    [Theory]
+    [InlineData(4, 1)]
+    [InlineData(2, 4)]
+    public void From_high_up_levels_reach_farther_and_the_ground_never_gets_coarser_on_the_way_down(double high, double orbital)
     {
         var surface = Surface();
         using var pool = Pool();
-        using var streamer = new TerrainStreamer(surface, new TerrainOptions { HighReach = 4, PoolSlots = 2048 }, new RecordingUploads(), pool, new FakeTimeProvider());
+        using var streamer = new TerrainStreamer(surface, new TerrainOptions { HighReach = high, PoolSlots = 2048 }, new RecordingUploads(), pool, new FakeTimeProvider()) { OrbitReach = orbital };
         using var plain = new TerrainStreamer(surface, new TerrainOptions { PoolSlots = 2048 }, new RecordingUploads(), pool, new FakeTimeProvider());
         var direction = new double3(0.3, 0.8, 0.5);
         // Room for the spheres of all the grounds it is asked about.

@@ -314,6 +314,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             if (draw)
             {
                 streamer.Step = _step;
+                streamer.OrbitReach = _content.OrbitReach;
                 streamer.Clock = _content.Time.GetElapsedTime(_started).TotalSeconds;
                 streamer.BeginFrame();
             }

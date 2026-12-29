@@ -1926,6 +1926,7 @@ public sealed unsafe partial class Renderer : IDisposable
             _content.HexTiling = _settings.Value.HexTiling;
             _content.ParallaxSteps = Math.Clamp(_settings.Value.ParallaxSteps, 0, 32);
             _content.TerrainStep = _settings.Value.TerrainGrid == TerrainGrid.Half ? 2 : 1;
+            _content.OrbitReach = Math.Clamp(_settings.Value.OrbitReach, 1, 16);
             _content.Shadows = _settings.Value.Shadows;
             _content.LocalShadows = _settings.Value.LocalShadows;
             _content.HoldColorStart = CaelithasEngine.Rendering.Output.OutputColor.MiddleGrey * MathF.Pow(2, _postEffects.HoldColorStops);
