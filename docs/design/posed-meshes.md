@@ -66,7 +66,7 @@ The cached cascades redraw a caster where it was and where it is when anything a
 
 ## Cost
 
-At Low on an AMD integrated GPU (RDNA 2), 20 plain bodies that all bend add 0.75 ms and a hundred 2.2, of which bending is 0.02 and 0.10 ms; the cached shadows, drawn again where a body moves, are 0.6 and 1.3 [M] ([spike 4](../plans/m4-bodies-in-motion.md#spikes)). A bent vertex costs about 2.4 ns there. Without bodies the meadow took 18.61 ms, against 18.58 before this change; two launches of one build differ by up to 0.02.
+At Low on an AMD integrated GPU (RDNA 2), 20 plain bodies that all bend add 0.8 ms in the sample's meadow and 1.6 in its forest, a hundred 2.4 and 3.3. Bending is 0.02 and 0.10 ms of it. Most is the cached shadows, drawn again where a body moves together with every tree over that place: 0.7 and 1.6 ms in the meadow, 1.5 and 2.6 in the forest [M] ([spike 4](../plans/m4-bodies-in-motion.md#spikes)). A bent vertex costs about 2.4 ns there. Without bodies the meadow took 18.61 ms, against 18.58 before this change; two launches of one build differ by up to 0.02.
 
 ## Designed, not built
 
