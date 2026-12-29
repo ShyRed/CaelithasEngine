@@ -51,13 +51,13 @@ Each CI test job has a budget for the wall time of its tests, checked by [test-b
 
 | Job | Budget | Measured, slowest runner seen |
 | --- | --- | --- |
-| `gpu`, each shard | 7 min | 5.4 min (`impostors` on an EPYC 7763, added up from its tests after `GpuScatterTests` left it) |
+| `gpu`, each shard | 7 min | 5.5 min on an EPYC 7763; about 6.4 worked out for the slowest runner of 333 jobs, which took 1.23 times as long (2026-12-29) |
 | `build-test`, Linux, each [part](ci-pipeline.md#ci-and-cd) | 2.5 min | 1.3 min (`bodies`; `procedural` 1.2, `rest` 1.1), the slowest of three runs in three parts (2026-12-29) |
 | `build-test`, Windows, each part | 5 min | 2.3 min for `bodies` and `procedural` together, before they were two; `rest` 1.0 |
 | `lfs-assets` | 1 min | a few seconds |
 | Nightly `full-tests`, each [part](ci-pipeline.md#ci-and-cd) | 15 min | 8.7 min (`procedural`, on Windows) |
 
-Seven minutes is what fits: with about 2.5 min of setup before the tests, a shard at its budget still ends within the PR tier's 10 min. GitHub's CPUs differ by up to 1.8 times, and one model by about 1.35 times between runs. So the headroom, 1.5 times, is counted from the slowest run seen, not from an ordinary one: a slow runner alone warns at most.
+Seven minutes is what fits: with about 2.5 min of setup before the tests, a shard at its budget still ends within the PR tier's 10 min. GitHub's CPUs differ by up to 1.8 times, and one model by about 1.35 times between runs. So the headroom, 1.5 times, is counted from the slowest run seen, not from an ordinary one: a slow runner alone warns at most. The `gpu` shards have less, about 1.1 times: more shards would cost 2.5 min of a runner each on every pull request, and a pull request's jobs already wait up to 3 min for one when several run.
 
 **When a job goes over,** in this order:
 

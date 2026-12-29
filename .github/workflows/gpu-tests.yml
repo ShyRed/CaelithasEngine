@@ -118,20 +118,21 @@ jobs:
           sea="$ns.Terrain.TerrainRenderingTests.A_sea_meets_*"
           rivers="$ns.Terrain.TerrainRenderingTests.Rivers_too_narrow_*"
           textures="$ns.Terrain.TerrainRenderingTests.Textures_stay_*"
+          hexagons="$ns.Terrain.TerrainRenderingTests.Ground_read_through_hexagons_*"
           switch="$ns.Views.ImpostorTests.Trees_at_the_switch_distance_*"
+          # A class by "Class.*" where a shard also takes methods, as filters of two kinds narrow each other.
           case "$SHARD" in
             views)     args=(--project tests/$ns --filter-namespace $ns.Views --filter-not-class $ns.Views.ImpostorTests
                              --filter-not-class $ns.Views.GpuScatterTests --filter-not-class $ns.Views.MotionTests
                              --filter-not-class $ns.Views.TemporalAaTests) ;;
-            motion)    args=(--project tests/$ns --filter-class $ns.Views.MotionTests) ;;
+            motion)    args=(--project tests/$ns --filter-method "$ns.Views.MotionTests.*" --filter-method "$hexagons") ;;
             impostors) args=(--project tests/$ns --filter-class $ns.Views.ImpostorTests --filter-not-method "$switch") ;;
             far)       args=(--project tests/$ns --filter-method "$far" --filter-method "$switch") ;;
             terrain)   args=(--project tests/$ns --filter-namespace $ns.Terrain --filter-not-method "$far" --filter-not-method "$layers"
                              --filter-not-method "$classes" --filter-not-method "$sea" --filter-not-method "$rivers"
-                             --filter-not-method "$textures") ;;
+                             --filter-not-method "$textures" --filter-not-method "$hexagons") ;;
             ground)    args=(--project tests/$ns --filter-method "$layers" --filter-method "$classes") ;;
             sea)       args=(--project tests/$ns --filter-method "$sea" --filter-method "$rivers" --filter-method "$textures") ;;
-            # By method, as filters of two kinds narrow each other.
             bodies)    args=(--project tests/$ns --filter-method "$ns.Bodies.*" --filter-method "$ns.Views.GpuScatterTests.*") ;;
             exposures) args=(--project tests/$ns --filter-namespace $ns.Exposures --filter-namespace $ns.Noise) ;;
             skies)     args=(--project tests/$ns --filter-namespace $ns.Atmospheres --filter-namespace $ns.Materials) ;;

@@ -13,10 +13,10 @@ Decided in the fast-goldens change ([research](../research/reference-image-ci.md
   | Shard | Tests |
   | --- | --- |
   | `views` | `Views`, but for the classes below |
-  | `motion` | `MotionTests` |
+  | `motion` | `MotionTests`, and `Terrain`'s ground read through hexagons, as it has the most room |
   | `impostors` | `ImpostorTests`: the bakes |
   | `far` | `Far_*` of `Terrain`, and `ImpostorTests`' trees at the switch distance |
-  | `terrain` | `Terrain`, but for the methods in `far`, `ground` and `sea` |
+  | `terrain` | `Terrain`, but for the methods in `motion`, `far`, `ground` and `sea` |
   | `ground` | `Terrain`'s ground layers and Surface Classes |
   | `sea` | `Terrain`'s sea, narrow rivers and textures on rising ground |
   | `bodies` | `Bodies`, `GpuScatterTests` |
