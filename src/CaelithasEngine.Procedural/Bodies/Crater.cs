@@ -147,9 +147,9 @@ internal readonly struct Crater
         return (inner * (1 + (2 * t)) * u * u) + (outer * t * t * (3 - (2 * t))) + (up * wide * t * u * u) - (down * wide * t * t * u);
     }
 
-    /// <summary>How much of its terraces a grid shows, 0 for none: they are as narrow as its wall over their number.</summary>
+    /// <summary>How much of its terraces a grid shows, 0 for none: the face of each is half as wide as the wall over their number, and some are narrower.</summary>
     /// <param name="coarse">As for <see cref="ShownOn"/>.</param>
-    public double BrokenOn(double coarse) => _broken <= 0 ? 0 : _broken * ShownOn(0.75 * Width * (1 - _floor) / _steps, coarse);
+    public double BrokenOn(double coarse) => _broken <= 0 ? 0 : _broken * ShownOn(0.35 * Width * (1 - _floor) / _steps, coarse);
 
     /// <summary>What it adds with terraces, bays in its rim and a group of peaks, in metres.</summary>
     /// <param name="x">As for <see cref="Rise(double, double, out double)"/>.</param>
