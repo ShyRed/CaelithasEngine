@@ -325,12 +325,13 @@ internal sealed class IslandGround
         var sum = 0.0;
         for (var k = 0; k < Sizes; k++)
         {
-            // Of a crest it misses more, and that by how wide the grid is.
+            // Of a crest it misses more, and that by how wide the grid is: worked out for a noise that climbs by 2 a wave; it seldom climbs more.
             var step = spacing * _hills[k].Frequency;
-            sum += _shares[k] * Math.Min(0.7, k is >= FirstRidge and <= LastRidge ? Math.Min(2 * step, 20 * step * step) : 2.5 * step * step);
+            sum += _shares[k] * Math.Min(0.7, k is >= FirstRidge and <= LastRidge ? Math.Min(2.3 * step, 36 * step * step) : 2.5 * step * step);
         }
 
-        // And of a cliff nearly half where the grid is wider than it, but only in a Node with a shore.
+        // And of a cliff nearly half where the grid is about as wide as it or wider, but only in a Node with a shore. How that falls with a
+        // finer grid is measured, on 1,200 Nodes a level: ribs bend a cliff more than its height tells.
         var cliff = _cliff * times;
         if (cliff > 0 && isSmall)
         {
@@ -340,7 +341,7 @@ internal sealed class IslandGround
         }
 
         var wide = spacing / _cliffWide;
-        return HillNoise.Ease(most / Whole) * ((_tall * times * UsualSlope * sum) + (cliff * Math.Min(0.45, Math.Max(0.35 * wide, wide * wide))));
+        return HillNoise.Ease(most / Whole) * ((_tall * times * UsualSlope * sum) + (cliff * Math.Min(0.45, Math.Max(0.35 * wide, Math.Min(1.2 * wide, 7 * wide * wide)))));
     }
 
     private const double UsualSlope = 1.3;

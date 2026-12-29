@@ -71,6 +71,27 @@ public sealed class IslandGroundTests
             }
         }
 
+        // Cliffs are what a grid misses most of, and only a few Nodes at a shore show it.
+        var shores = Enumerable.Range(0, heights.Length).Where(k => heights[k] is > 0 and < 12).ToArray();
+        for (var n = 0; n < 60; n++)
+        {
+            var k = shores[n * shores.Length / 60];
+            var node = CubeSphere.NodeAt(Beside(k * 2.399963, 120_000 * size * Math.Sqrt(k / 20_000.0)), 14 + (n % 3));
+            var ground = surface(node);
+            ground.Build(node, chunk);
+            var worst = 0.0;
+            for (var m = 0; m < SurfaceChunk.Quads * SurfaceChunk.Quads; m += 2)
+            {
+                var (i, j) = ((m + (m / SurfaceChunk.Quads % 2)) % SurfaceChunk.Quads, m / SurfaceChunk.Quads);
+                var drawn = (chunk.Points[SurfaceChunk.IndexOf(i, j)] + chunk.Points[SurfaceChunk.IndexOf(i + 1, j + 1)]) * 0.5;
+                var direction = CubeSphere.LatticeDirection(node, (2 * i) + 1, (2 * j) + 1, 2 * SurfaceChunk.Quads);
+                worst = Math.Max(worst, double3.Distance(drawn, direction * (radius + ground.Sample(direction).Height)));
+            }
+
+            var said = ground.NodeError(node, node.Level);
+            Assert.True(worst <= said, $"{node} at a shore is off by {worst:F3} m, and says {said:F3}.");
+        }
+
         TestContext.Current.TestOutputHelper?.WriteLine($"Of {all} points {over} lie farther off than said, and {crooked} of {straight} have another slope than their heights.");
         Assert.True(over <= all / 1_000, $"{over} of {all} points lie farther off than their Node's error.");
         Assert.True(crooked <= straight / 100, $"{crooked} of {straight} points have a normal that isn't their heights'.");
