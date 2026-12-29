@@ -121,7 +121,7 @@ jobs:
                              --filter-not-class $ns.Views.GpuScatterTests --filter-not-class $ns.Views.MotionTests
                              --filter-not-class $ns.Views.TemporalAaTests) ;;
             motion)    args=(--project tests/$ns --filter-class $ns.Views.MotionTests --filter-class $ns.Views.TemporalAaTests) ;;
-            impostors) args=(--project tests/$ns --filter-class $ns.Views.ImpostorTests --filter-class $ns.Views.GpuScatterTests) ;;
+            impostors) args=(--project tests/$ns --filter-class $ns.Views.ImpostorTests) ;;
             terrain)   args=(--project tests/$ns --filter-namespace $ns.Terrain --filter-namespace $ns.Bodies --filter-not-method "$far" --filter-not-method "$layers"
                              --filter-not-method "$sea" --filter-not-method "$changes" --filter-not-method "$textures") ;;
             ground)    args=(--project tests/$ns --filter-method "$far" --filter-method "$layers") ;;
@@ -130,13 +130,20 @@ jobs:
             skies)     args=(--project tests/$ns --filter-namespace $ns.Atmospheres) ;;
             rest)      args=(--filter-not-namespace $ns.Views --filter-not-namespace $ns.Terrain --filter-not-namespace $ns.Bodies
                              --filter-not-namespace $ns.Exposures --filter-not-namespace $ns.Noise --filter-not-namespace $ns.Materials
-                             --filter-not-namespace $ns.Atmospheres) ;;
+                             --filter-not-namespace $ns.Atmospheres)
+                       # A run of its own: rest leaves its namespace out, and filters of two kinds narrow each other.
+                       more=(--project tests/$ns --filter-class $ns.Views.GpuScatterTests) ;;
             selected)  args=(); for class in $CLASSES; do args+=(--filter-class "*.$class"); done ;;
           esac
-          xvfb-run -a dotnet test --no-build -c Release $RESULTS --filter-trait Category=Gpu --filter-not-trait Category=LocalGpu --ignore-exit-code 8 --max-parallel-test-modules 1 "${args[@]}"
+          run() {
+            xvfb-run -a dotnet test --no-build -c Release $RESULTS --filter-trait Category=Gpu --filter-not-trait Category=LocalGpu --ignore-exit-code 8 --max-parallel-test-modules 1 "$@"
+          }
+          failed=
+          run "${args[@]}" || failed=1
+          [ -z "${more:-}" ] || run "${more[@]}" || failed=1
           total=$(cat artifacts/TestResults/*.trx | grep -o '<Counters total="[0-9]*"' | grep -o '[0-9]*' | awk '{ s += $1 } END { print s + 0 }')
           echo "Gpu tests run: ${total:-0}"
-          [ "${total:-0}" -gt 0 ]
+          [ "${total:-0}" -gt 0 ] && [ -z "$failed" ]
       - name: List the goldens to commit
         if: always()
         run: |

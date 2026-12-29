@@ -189,4 +189,36 @@ public interface ISurface
             }
         }
     }
+
+    /// <summary>The table that <see cref="SampleClass"/> picks from; empty for a Surface without classes. Its order gives each class the
+    /// number <see cref="BuildClasses"/> writes.</summary>
+    IReadOnlyList<SurfaceClass> Classes => [];
+
+    /// <summary>What covers each point of a built Node, for its look: up to two classes, with how much of the second
+    /// (<see cref="SurfaceChunk.PackClasses"/>). Where a class begins at a slope the two blend over some degrees, while
+    /// <see cref="SampleClass"/> says one or the other.</summary>
+    /// <remarks>
+    /// The buffer has a Surface Chunk tile's layout (<see cref="SurfaceChunk.IndexOf"/>); the border isn't written. The Surface may run on any
+    /// thread. The default asks <see cref="SampleClass"/> at each point, which is slow: a Surface with classes writes its own.
+    /// </remarks>
+    /// <param name="chunk">The Node, after <see cref="Build"/> and <see cref="SurfaceChunk.BuildLiquid"/>.</param>
+    /// <param name="classes">At least <see cref="SurfaceChunk.TileLength"/> long.</param>
+    void BuildClasses(SurfaceChunk chunk, Span<ushort> classes)
+    {
+        ArgumentNullException.ThrowIfNull(chunk);
+        SurfaceChunk.CheckTile(classes.Length, nameof(classes));
+        for (var j = 0; j < SurfaceChunk.Samples; j++)
+        {
+            for (var i = 0; i < SurfaceChunk.Samples; i++)
+            {
+                var (found, number) = (SampleClass(CubeSphere.Lattice(chunk.Node, i, j, SurfaceChunk.Quads)), SurfaceChunk.NoClass);
+                for (var row = 0; row < Classes.Count && found is not null && number == SurfaceChunk.NoClass; row++)
+                {
+                    number = Classes[row].Equals(found) ? row : number;
+                }
+
+                classes[SurfaceChunk.IndexOf(i, j)] = SurfaceChunk.PackClasses(number, number, 0);
+            }
+        }
+    }
 }

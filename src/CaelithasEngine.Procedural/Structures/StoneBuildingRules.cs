@@ -1,3 +1,4 @@
+using System.Numerics;
 using CaelithasEngine.Core.Analysis;
 
 namespace CaelithasEngine.Procedural.Structures;
@@ -59,7 +60,28 @@ internal static class StoneBuildingRules
             Require(Math.Abs((on.X * then.X) + (on.Y * then.Y)) < 0.01f * lengths[i] * after, $"Corner {(i + 1) % corners.Length} is no right angle, and walls meet at right angles only.");
         }
 
+        // Two walls that aren't neighbours may not touch. All run one of two ways, so where the boxes round them meet, they do.
+        for (var i = 0; i < corners.Length; i++)
+        {
+            for (var j = i + 2; j < corners.Length - (i == 0 ? 1 : 0); j++)
+            {
+                Require(!Touch(i, j), $"Wall {i} and wall {j} cross or touch; the walls go once round the building.");
+            }
+        }
+
         return lengths;
+
+        bool Touch(int i, int j)
+        {
+            var (from, along) = (corners[i].Position, corners[(i + 1) % corners.Length].Position - corners[i].Position);
+            var across = new Vector2(-along.Y, along.X);
+            var (a, b) = (corners[j].Position - from, corners[(j + 1) % corners.Length].Position - from);
+            var square = (along.X * along.X) + (along.Y * along.Y);
+            return Meets(Vector2.Dot(a, along), Vector2.Dot(b, along), square, square) && Meets(Vector2.Dot(a, across), Vector2.Dot(b, across), 0, square);
+        }
+
+        // Whether a stretch reaches into 0 to end, give or take a thousandth of a wall.
+        static bool Meets(float a, float b, float end, float square) => Math.Min(a, b) < end + (0.001f * square) && Math.Max(a, b) > -0.001f * square;
     }
 
     private static void Tops(in StoneBuildingRecipe recipe, float[] lengths)
@@ -116,6 +138,18 @@ internal static class StoneBuildingRules
             }
 
             Require(opening.Depth == 0 || (opening.Depth >= 0.1f && opening.Depth <= thickness - 0.1f), $"A niche {opening.Depth} m deep doesn't fit into a wall of {thickness} m; leave 0.1 m behind it, or write 0 for right through.");
+        }
+
+        var openings = recipe.Openings.IsDefault ? [] : recipe.Openings;
+        for (var i = 0; i < openings.Length; i++)
+        {
+            for (var j = i + 1; j < openings.Length; j++)
+            {
+                var (a, b) = (openings[i], openings[j]);
+                var beside = Math.Abs(a.Along - b.Along) >= ((a.Width + b.Width) * 0.5f) + a.Splay + b.Splay;
+                var over = a.Sill >= b.Sill + b.Height + BuildingPlan.LintelHeight(b) || b.Sill >= a.Sill + a.Height + BuildingPlan.LintelHeight(a);
+                Require(a.Wall != b.Wall || beside || over, $"Openings {i} and {j} overlap in wall {a.Wall}; keep them apart by their splays, or one over the other with room for its lintel.");
+            }
         }
     }
 

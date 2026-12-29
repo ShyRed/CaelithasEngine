@@ -108,6 +108,10 @@ internal sealed class FineSurface : ISurface
 
     public SurfaceClass? SampleClass(double3 direction) => _classes?.At(this, _sea, direction);
 
+    public IReadOnlyList<SurfaceClass> Classes => _classes?.Table ?? SurfaceClasses.None;
+
+    public void BuildClasses(SurfaceChunk chunk, Span<ushort> classes) => _classes?.Build(this, _sea, chunk, classes);
+
     public LiquidSample SampleLiquid(double3 direction) => _ground.Rivers is null ? _sea : RiverGround.SampleLiquid(_ground, _sea, direction);
 
     public HeightRange LiquidBounds(NodeId node) => _ground.Rivers is null ? new(_sea.Level, _sea.Level) : RiverGround.LiquidBounds(_ground.Rivers, _sea, node, Bounds(node));

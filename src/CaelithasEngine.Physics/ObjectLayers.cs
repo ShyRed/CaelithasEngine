@@ -1,0 +1,71 @@
+using Brutal.JoltApi;
+
+namespace CaelithasEngine.Physics;
+
+/// <summary>Turns sets of layers into Jolt's object layers: one for each different pair of what a thing is on and what it
+/// asks for, entered into Jolt's own table.</summary>
+/// <remarks>So Jolt decides by a bit in its table and never calls into C#, which would cost a call for each thing nearby and
+/// needs reflection that NativeAOT drops without a word (docs/design/physics.md, "Gotchas we design around").</remarks>
+internal sealed class ObjectLayers : IDisposable
+{
+    private const int Capacity = 64;
+
+    private readonly List<(LayerMask On, LayerMask Wants)> _used = [];
+    private readonly BroadPhaseLayerInterfaceTable _broad;
+    private readonly ObjectLayerPairFilterTable _pairs;
+    private readonly ObjectVsBroadPhaseLayerFilterTable _objectVsBroad;
+
+    public ObjectLayers()
+    {
+        // One tree for all: everything is static so far. Whatever moves gets a second one.
+        _broad = BroadPhaseLayerInterfaceTable.Create(Capacity, 1);
+        _pairs = ObjectLayerPairFilterTable.Create(Capacity);
+        for (ushort layer = 0; layer < Capacity; layer++)
+        {
+            _broad.MapObjectToBroadPhaseLayer(layer, 0);
+        }
+
+        // It copies what the pairs say now, which is nothing: only Jolt's own step reads it, and nothing dynamic is in one.
+        _objectVsBroad = ObjectVsBroadPhaseLayerFilterTable.Create(_broad, 1, _pairs, Capacity);
+    }
+
+    public void Init(PhysicsSystem system, int maxBodies) => system.Init((uint)maxBodies, 0, 1024, 1024, _broad, _objectVsBroad, _pairs);
+
+    /// <summary>The object layer of things on <paramref name="on"/> that ask for <paramref name="wants"/>. Two things meet if
+    /// either asks for the other.</summary>
+    public ushort Of(LayerMask on, LayerMask wants)
+    {
+        var index = _used.IndexOf((on, wants));
+        if (index >= 0)
+        {
+            return (ushort)index;
+        }
+
+        if (_used.Count == Capacity)
+        {
+            throw new InvalidOperationException($"A Physics Scene knows at most {Capacity} different combinations of layers. Put things that are met by the same Characters on the same layers.");
+        }
+
+        index = _used.Count;
+        _used.Add((on, wants));
+        for (var other = 0; other <= index; other++)
+        {
+            var (otherOn, otherWants) = _used[other];
+            if ((wants & otherOn) != default || (otherWants & on) != default)
+            {
+                _pairs.EnableCollision((ushort)index, (ushort)other);
+            }
+        }
+
+        return (ushort)index;
+    }
+
+    public DefaultObjectLayerFilter Filter(ushort layer) => DefaultObjectLayerFilter.Create(_pairs, layer);
+
+    public void Dispose()
+    {
+        _objectVsBroad.Dispose();
+        _pairs.Dispose();
+        _broad.Dispose();
+    }
+}

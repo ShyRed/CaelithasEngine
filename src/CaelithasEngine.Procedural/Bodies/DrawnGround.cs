@@ -194,6 +194,10 @@ internal sealed class DrawnGround : ISurface
 
     public SurfaceClass? SampleClass(double3 direction) => Classes?.At(this, _sea, direction);
 
+    IReadOnlyList<SurfaceClass> ISurface.Classes => Classes?.Table ?? SurfaceClasses.None;
+
+    public void BuildClasses(SurfaceChunk chunk, Span<ushort> classes) => Classes?.Build(this, _sea, chunk, classes);
+
     public LiquidSample SampleLiquid(double3 direction) => _field.Rivers is null ? _sea : RiverGround.SampleLiquid(_field, _sea, direction);
 
     public HeightRange LiquidBounds(NodeId node) =>

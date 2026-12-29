@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../src/CaelithasEngine.Physics/CaelithasEngine.Physics.csproj" />
+  </ItemGroup>
+</Project>

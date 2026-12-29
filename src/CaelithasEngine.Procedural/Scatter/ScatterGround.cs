@@ -27,6 +27,13 @@ public sealed class ScatterGround
     private readonly bool[] _present = new bool[Slots];
     private readonly NodeId[] _wanted = new NodeId[Slots];
 
+    // Each slot's Surface: all the same, or with exact ground made part by part one for each part.
+    private readonly ISurface?[] _surfaces = new ISurface?[Slots];
+    private object? _source;
+
+    // Made at the first Scatter that looks uphill.
+    private ScatterUphill? _uphill;
+
     /// <summary>Creates the buffers for nine Surface Chunks, about 1.3 MB.</summary>
     public ScatterGround()
     {
@@ -36,7 +43,7 @@ public sealed class ScatterGround
         }
     }
 
-    /// <summary>The Surface the chunks were built from; null before the first <see cref="Build"/>.</summary>
+    /// <summary>The Surface the centre Node's chunk was built from; null before the first <see cref="Build"/>.</summary>
     public ISurface? Surface { get; private set; }
 
     /// <summary>The centre Node.</summary>
@@ -78,17 +85,59 @@ public sealed class ScatterGround
             throw new ArgumentException("This ground is for looking only: finer ground will take its place, and what stood on it would float or sink. Place on the body's exact ground.", nameof(surface));
         }
 
-        if (!ReferenceEquals(surface, Surface))
-        {
-            Array.Clear(_built);
-            Surface = surface;
-        }
-
-        Node = node;
         for (var slot = 0; slot < Slots; slot++)
         {
             _present[slot] = TryGetNeighbour(node, (slot % 3) - 1, (slot / 3) - 1, out _wanted[slot]);
+            _surfaces[slot] = surface;
         }
+
+        BuildWanted(surface, surface, node);
+        _uphill?.Use(surface, node);
+    }
+
+    /// <summary>Builds the ground around <paramref name="node"/> from a body's exact ground, if all of it is there.</summary>
+    /// <param name="ground">The body's exact ground. What was once exact keeps its bits, so chunks built for another Node are kept.</param>
+    /// <param name="node">The centre Node.</param>
+    /// <param name="scatter">What will be placed. Needed where one of its layers looks uphill (<see cref="ScatterLayer.Below"/>),
+    /// which reads ground farther off.</param>
+    /// <returns>False while the Node or one around it isn't exact (<see cref="SurfaceScatter.StateOf"/>); then nothing can be placed
+    /// from this.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="ground"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="node"/> is at level 0.</exception>
+    public bool TryBuild(IExactGround ground, NodeId node, SurfaceScatter? scatter = null)
+    {
+        ArgumentNullException.ThrowIfNull(ground);
+        ArgumentOutOfRangeException.ThrowIfZero(node.Level, nameof(node));
+        Surface = null;
+        _uphill?.Release();
+        for (var slot = 0; slot < Slots; slot++)
+        {
+            _surfaces[slot] = null;
+            _present[slot] = TryGetNeighbour(node, (slot % 3) - 1, (slot / 3) - 1, out _wanted[slot]);
+            if (_present[slot] && !ground.TryGround(_wanted[slot], out _surfaces[slot]))
+            {
+                return false;
+            }
+        }
+
+        if (scatter is { GroundRings: > 1 and var rings } && !(_uphill ??= new ScatterUphill()).TryUse(ground, node, rings))
+        {
+            return false;
+        }
+
+        BuildWanted(ground, _surfaces[Slots / 2]!, node);
+        return true;
+    }
+
+    private void BuildWanted(object source, ISurface centre, NodeId node)
+    {
+        if (!ReferenceEquals(source, _source))
+        {
+            Array.Clear(_built);
+            _source = source;
+        }
+
+        (Surface, Node) = (centre, node);
 
         // Move every chunk already built for a wanted Node into its slot; what is left builds afresh.
         for (var slot = 0; slot < Slots; slot++)
@@ -114,7 +163,7 @@ public sealed class ScatterGround
             if (_present[slot] && !(_built[slot] && _chunks[slot].Node == _wanted[slot]))
             {
                 _built[slot] = false;
-                surface.Build(_wanted[slot], _chunks[slot]);
+                _surfaces[slot]!.Build(_wanted[slot], _chunks[slot]);
                 _built[slot] = true;
             }
         }
@@ -128,6 +177,24 @@ public sealed class ScatterGround
         ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)(dy + 1), 2u, nameof(dy));
         chunk = Chunk(((dy + 1) * 3) + dx + 1);
         return chunk is not null;
+    }
+
+    /// <summary>What lies uphill of this ground.</summary>
+    internal ScatterUphill Uphill
+    {
+        get
+        {
+            if (_uphill is null)
+            {
+                _uphill = new ScatterUphill();
+                if (_source is ISurface surface)
+                {
+                    _uphill.Use(surface, Node);
+                }
+            }
+
+            return _uphill;
+        }
     }
 
     /// <summary>Slot <paramref name="slot"/>'s chunk, row by row from <c>(−1, −1)</c>, or null if it is empty.</summary>

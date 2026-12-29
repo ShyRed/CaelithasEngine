@@ -430,6 +430,14 @@
       "modified": false
     },
     {
+      "path": "engine/shaders/hold-color.slang",
+      "kind": "shader",
+      "title": "What local lights light and what glows holds its colour past a brightness",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "modified": false
+    },
+    {
       "path": "engine/shaders/lights.slang",
       "kind": "shader",
       "title": "Local lights at a lit point, read from the light grid",

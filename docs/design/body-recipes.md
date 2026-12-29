@@ -49,7 +49,7 @@ Ranges are proposals [A]; each slice settles its own. Everything not set is deri
 | Volcano chains; old ranges; heights of volcanoes; single ones by hand | 0 to 10 times Earth's each, 0 unless asked; 0 to 3 times; up to 64 pins (built, [rules](body-landforms.md)) | No volcano; no worn range | W3b |
 | Archipelagos; their islands' land, height, spacing, clumping, unevenness | 0 to 10 times Earth's, 0 unless asked; each in its own range; pins (built, [rules](body-landforms.md#archipelagos)) | No small islands; flat rocks or single mountains among them | W3b |
 | Other Landforms, by kind | None unless asked | No crater | W3b, W3c |
-| Surface Class table | Up to 64 rows (`SurfaceClasses`, built, [rules](body-surface-classes.md)); Earth's Biomes, ice, lava and regolith unless set | One row: one kind of ground everywhere; none: no classes | W7a |
+| Surface Class table | Up to 63 rows (`SurfaceClasses`, built, [rules](body-surface-classes.md)); Earth's Biomes, ice, lava and regolith unless set | One row: one kind of ground everywhere; none: no classes | W7a |
 
 Surface gravity (M4), Storminess (M4, WL) and Resurfacing Age (with craters) join when something reads them.
 

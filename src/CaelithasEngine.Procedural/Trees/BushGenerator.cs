@@ -38,11 +38,14 @@ public sealed class BushGenerator : Generator<BushRecipe, TreeBundle>
     // Level 0 hands over at a quarter of the screen's height: about 5 m away for a 1.4 m bush at 60 degrees.
     private const float NearSwitchHeight = 0.25f;
 
+    // The skeleton's and the colliders', whoever makes them (BushColliderGenerator).
+    internal const int GameplayVersion = 1;
+
     /// <inheritdoc />
     public override string Id => "bush";
 
     /// <inheritdoc />
-    public override int Version => 1;
+    public override int Version => GameplayVersion;
 
     /// <inheritdoc />
     public override int LookRevision => 1;
@@ -51,14 +54,9 @@ public sealed class BushGenerator : Generator<BushRecipe, TreeBundle>
     /// <exception cref="ArgumentOutOfRangeException">A Recipe field is out of its range; the message names it.</exception>
     public override TreeBundle Generate(in BushRecipe recipe, in GenContext context)
     {
-        Validate(recipe);
+        var skeleton = Grow(recipe, context);
         var scratch = context.Scratch;
         var shape = Shape(recipe);
-        var (nodes, limbs) = SpaceColonisation.Capacity;
-        var skeleton = SkeletonDraft.Take(scratch, nodes, limbs);
-        SpaceColonisation.Grow(ref skeleton, shape, scratch, recipe.Stems, recipe.ShellBias);
-        skeleton.Finish(recipe.Seed, recipe.Height);
-        context.ThrowIfCancelled();
 
         // The far mesh is within every later level's budget; they do not rise, so Level 3's is the least.
         var details = recipe.Details;
@@ -71,18 +69,36 @@ public sealed class BushGenerator : Generator<BushRecipe, TreeBundle>
         TreeMesher.Build(skeleton, shape, scratch, plan, levels, context);
         levels[2] = levels[3] = levels[1];
 
+        var mesh = MeshBundle.Create(levels, details, Fit(skeleton, recipe), ImpostorRequest.For(Vector3.Zero));
+        return new TreeBundle(mesh, skeleton.ToSkeleton(), recipe.WindStiffness);
+    }
+
+    // The bush before any mesh: its Gameplay stage (ADR 0029), with Fit.
+    internal static SkeletonDraft Grow(in BushRecipe recipe, in GenContext context)
+    {
+        Validate(recipe);
+        var scratch = context.Scratch;
+        var (nodes, limbs) = SpaceColonisation.Capacity;
+        var skeleton = SkeletonDraft.Take(scratch, nodes, limbs);
+        SpaceColonisation.Grow(ref skeleton, Shape(recipe), scratch, recipe.Stems, recipe.ShellBias);
+        skeleton.Finish(recipe.Seed, recipe.Height);
+        context.ThrowIfCancelled();
+        return skeleton;
+    }
+
+    internal static PhysicsDescription Fit(scoped in SkeletonDraft skeleton, in BushRecipe recipe)
+    {
         var physics = TreePhysics.Fit(skeleton, TreeColliders.None, recipe.Height);
-        if (recipe.Blocks)
+        if (!recipe.Blocks)
         {
-            // One upright capsule around the stems and the crown's lower part, so the bush stops a walker.
-            var radius = Math.Min(0.6f * recipe.Spread * recipe.Height, 0.4f * recipe.Height);
-            var top = Math.Max(radius, (0.75f * recipe.Height) - radius);
-            ReadOnlySpan<CapsuleCollider> capsule = [new CapsuleCollider(new Vector3(0, radius, 0), new Vector3(0, top, 0), radius)];
-            physics = new PhysicsDescription(physics.Mass, physics.CentreOfMass, capsules: capsule);
+            return physics;
         }
 
-        var mesh = MeshBundle.Create(levels, details, physics, ImpostorRequest.For(Vector3.Zero));
-        return new TreeBundle(mesh, skeleton.ToSkeleton(), recipe.WindStiffness);
+        // One upright capsule around the stems and the crown's lower part, so the bush stops a walker.
+        var radius = Math.Min(0.6f * recipe.Spread * recipe.Height, 0.4f * recipe.Height);
+        var top = Math.Max(radius, (0.75f * recipe.Height) - radius);
+        ReadOnlySpan<CapsuleCollider> capsule = [new CapsuleCollider(new Vector3(0, radius, 0), new Vector3(0, top, 0), radius)];
+        return new PhysicsDescription(physics.Mass, physics.CentreOfMass, capsules: capsule);
     }
 
     // The tree Recipe the shared code reads: a crown from near the ground, the root as thick as its stems by the pipe

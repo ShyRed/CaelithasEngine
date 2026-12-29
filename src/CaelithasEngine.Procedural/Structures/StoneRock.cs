@@ -121,7 +121,8 @@ internal sealed class StoneRock
     /// <param name="dice">The stone's own numbers.</param>
     /// <param name="origin">The mesh's origin.</param>
     /// <param name="colour">A vertex's colour word.</param>
-    public static void Flat(ref MeshDraft draft, in StoneFrame frame, Vector3 half, Vector3 outward, ref Dice dice, Vector3 origin, Colour colour)
+    /// <param name="corners">For each of the stone's eight corners how far out it lies along X and Y, as shares of the half size, so that its sides meet; without them each side draws its own from the dice.</param>
+    public static void Flat(ref MeshDraft draft, in StoneFrame frame, Vector3 half, Vector3 outward, ref Dice dice, Vector3 origin, Colour colour, scoped ReadOnlySpan<Vector2> corners = default)
     {
         var up = outward.Y == 0 ? Vector3.UnitY : -Vector3.UnitZ;
         var side = Vector3.Cross(up, outward);
@@ -130,7 +131,10 @@ internal sealed class StoneRock
         for (var k = 0; k < 4; k++)
         {
             // No corner quite square, or a wall far off is one of bricks.
-            var corner = (outward + (side * (k is 1 or 2 ? 1 : -1) * dice.In(0.84f, 1)) + (up * (k > 1 ? 1 : -1) * dice.In(0.78f, 1))) * half;
+            var corner = outward + (side * (k is 1 or 2 ? 1 : -1)) + (up * (k > 1 ? 1 : -1));
+            corner = corners.IsEmpty
+                ? (outward + (side * (k is 1 or 2 ? 1 : -1) * dice.In(0.84f, 1)) + (up * (k > 1 ? 1 : -1) * dice.In(0.78f, 1))) * half
+                : corner * new Vector3(corners[(corner.X > 0 ? 1 : 0) + (corner.Y > 0 ? 2 : 0) + (corner.Z > 0 ? 4 : 0)], 1) * half;
             draft.AddVertex(new MeshFileVertex
             {
                 Position = frame.Point(corner) - origin,

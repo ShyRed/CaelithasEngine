@@ -30,8 +30,10 @@ internal sealed class BuildingMason
     // How deep the dark inside of a dry wall lies.
     private const float DryCore = 0.12f;
 
-    // The tier past the rocks' own levels: flat pieces, in three steps of thrift.
-    private const int FlatTier = MeshBundle.LevelCount;
+    // The tiers past the rocks' own levels: only the stones at a break are rocks still, where one sees their outline; then
+    // flat pieces alone, in three steps of thrift.
+    private const int MixedTier = MeshBundle.LevelCount;
+    private const int FlatTier = MixedTier + 1;
 
     // Two places on a wall nearer than this are one.
     private const float Same = 0.003f;
@@ -122,12 +124,13 @@ internal sealed class BuildingMason
         var levels = new DetailLevel[MeshBundle.LevelCount];
         for (var level = 0; level < levels.Length; level++)
         {
-            // The rocks' own levels, a coarser one where a panel with many stones would go over its budget, then flat
-            // pieces, which always fit: the more stones, the fewer of them.
+            // The rocks' own levels, a coarser one where a panel with many stones would go over its budget, then rocks at the
+            // breaks alone, then flat pieces, which always fit: the more stones, the fewer of them.
             for (var tier = level == levels.Length - 1 ? FlatTier : level; ; tier++)
             {
-                // Six tenths of the budget at the most for what lies behind the stones, in larger pieces if it must.
-                (_most, _isOver) = (budgets.Of(level) * 6 / 10, true);
+                // Six tenths of the budget at the most for what lies behind the stones, in larger pieces if it must, and three
+                // before the stones lose their shape.
+                (_most, _isOver) = (budgets.Of(level) * (tier is MixedTier - 1 or MixedTier ? 3 : 6) / 10, true);
                 for (var coarser = 0; _isOver && coarser < 8; coarser++)
                 {
                     _isOver = false;
@@ -139,7 +142,8 @@ internal sealed class BuildingMason
                 var fits = true;
                 foreach (var laid in stones)
                 {
-                    fits = fits && (tier >= FlatTier ? Plain(ref draft, laid, tier - FlatTier, origin, budgets.Of(level)) : Lay(ref draft, laid, tier, origin, budgets.Of(level)));
+                    var isRock = tier < MixedTier || (tier == MixedTier && (laid.IsFree || laid.IsEdge));
+                    fits = fits && (isRock ? Lay(ref draft, laid, Math.Min(tier, MixedTier - 1), origin, budgets.Of(level)) : Plain(ref draft, laid, Math.Max(tier - FlatTier, 0), origin, budgets.Of(level)));
                 }
 
                 if (fits)
@@ -228,6 +232,7 @@ internal sealed class BuildingMason
         // Of a lintel inside the wall one sees the underside alone.
         var from = position - laid.Centre;
         var depth = laid.Stone is { Kind: BuildingStoneKind.Lintel, Side: 0 } ? float.MaxValue : (laid.Size.Z * 0.5f) - Vector3.Dot(from, laid.Z);
+        depth = laid.IsEdge ? Math.Min(depth, Sunk(laid, position)) : depth;
         depth = laid.Second == default ? depth : Math.Min(depth, Behind(laid, laid.Second, from));
         return laid.Third == default ? depth : Math.Min(depth, Behind(laid, laid.Third, from));
 
@@ -246,8 +251,10 @@ internal sealed class BuildingMason
         var dice = new Dice(new Seed(laid.Stone.Bits));
         var frame = Place(laid, ref dice);
         var stone = laid;
-        Span<Vector3> sides = laid.IsFree
-            ? [Vector3.UnitY, Vector3.UnitZ, -Vector3.UnitZ, Vector3.UnitX, -Vector3.UnitX]
+
+        // All round where the sky can stand behind it; what lies on the ground needs no underside.
+        Span<Vector3> sides = laid.IsFree || laid.IsEdge
+            ? [laid.IsFree ? Vector3.UnitY : Vector3.UnitZ, laid.IsFree ? Vector3.UnitZ : Vector3.UnitY, -Vector3.UnitZ, Vector3.UnitX, -Vector3.UnitX, laid.Stone.Kind == BuildingStoneKind.Fallen ? default : -Vector3.UnitY]
             : [Vector3.UnitZ, Local(laid, frame, laid.Second), Local(laid, frame, laid.Third)];
         var count = 0;
         foreach (var side in sides)
@@ -263,9 +270,16 @@ internal sealed class BuildingMason
             return thrift == 2;
         }
 
+        // No corner quite square, or a wall far off is one of bricks; but two sides share theirs, so nothing shows between them.
+        Span<Vector2> corners = stackalloc Vector2[8];
+        foreach (ref var corner in corners)
+        {
+            corner = new Vector2(dice.In(0.84f, 1), dice.In(0.78f, 1));
+        }
+
         for (var i = 0; i < count; i++)
         {
-            StoneRock.Flat(ref draft, frame, laid.Size * 0.5f, sides[i], ref dice, origin, (position, normal, hollow, _) => Colour(stone, position, normal, hollow));
+            StoneRock.Flat(ref draft, frame, laid.Size * 0.5f, sides[i], ref dice, origin, (position, normal, hollow, _) => Colour(stone, position, normal, hollow), corners);
         }
 
         return true;
@@ -673,7 +687,7 @@ internal sealed class BuildingMason
             var back = (share is 0 ? 1 : share is 1 ? -1 : 0) * float.Lerp(EdgeRecess, -0.035f, over);
             along += Math.Abs(along) < Same && _plan.Walls[wall].Convex ? EdgeRecess : 0;
             var flat = _plan.Point(wall, along, (_plan.Thickness(at.Y) * share) + back);
-            Vertex(ref draft, new Vector3(flat.X, at.Y + (share is 0 or 1 ? over * -0.05f : lift), flat.Y), Vector3.UnitY, new Vector2(at.X, at.Z), 0, origin);
+            Vertex(ref draft, new Vector3(flat.X, at.Y + (share is 0 or 1 ? over * -0.05f : lift), flat.Y), Vector3.UnitY, new Vector2(at.X, at.Z), 0, origin, sod);
         }
     }
 
@@ -706,6 +720,7 @@ internal sealed class BuildingMason
         for (var part = StoneBuildingSlots.Core; part <= StoneBuildingSlots.Turf; part++)
         {
             draft.StartPart(part);
+            var sod = part == StoneBuildingSlots.Turf;
             for (var j = 0; j < rows; j++)
             {
                 for (var i = 0; i < columns; i++)
@@ -714,27 +729,29 @@ internal sealed class BuildingMason
                     var (a, b, c, d) = (low, low + new Vector2(0, step), low + new Vector2(step, step), low + new Vector2(step, 0));
                     var middle = low + new Vector2(step * 0.5f);
                     if (Math.Max(Math.Max(_plan.Mound(a), _plan.Mound(b)), Math.Max(_plan.Mound(c), _plan.Mound(d))) > 0
-                        && (_growth.Sod(new Vector3(middle.X, 0, middle.Y)) > 0.1f) == (part == StoneBuildingSlots.Turf) && HasRoom(ref draft))
+                        && (_growth.Sod(new Vector3(middle.X, 0, middle.Y)) > 0.1f) == sod && HasRoom(ref draft))
                     {
                         var first = draft.VertexCount;
-                        Point(ref draft, a);
-                        Point(ref draft, b);
-                        Point(ref draft, c);
-                        Point(ref draft, d);
+                        Point(ref draft, a, sod);
+                        Point(ref draft, b, sod);
+                        Point(ref draft, c, sod);
+                        Point(ref draft, d, sod);
                         Quad(ref draft, first, Vector3.UnitY);
                     }
                 }
             }
         }
 
-        void Point(ref MeshDraft draft, Vector2 at)
+        void Point(ref MeshDraft draft, Vector2 at, bool sod)
         {
             var normal = Vector3.Normalize(new Vector3(Heaped(at - new Vector2(0.15f, 0)) - Heaped(at + new Vector2(0.15f, 0)), 0.3f, Heaped(at - new Vector2(0, 0.15f)) - Heaped(at + new Vector2(0, 0.15f))));
-            Vertex(ref draft, new Vector3(at.X, Heaped(at), at.Y), normal, at, 0, origin);
+
+            // Where no sod lies the mound is dirt between stones, as dark as a deep joint.
+            Vertex(ref draft, new Vector3(at.X, Heaped(at), at.Y), normal, at, DryCore, origin, sod);
         }
     }
 
-    private void Vertex(ref MeshDraft draft, Vector3 at, Vector3 normal, Vector2 uv, float depth, Vector3 origin)
+    private void Vertex(ref MeshDraft draft, Vector3 at, Vector3 normal, Vector2 uv, float depth, Vector3 origin, bool isSod = false)
     {
         var tangent = MathF.Abs(normal.Y) > 0.5f ? Vector3.UnitX : Vector3.Cross(Vector3.UnitY, normal);
         tangent = Vector3.Normalize(tangent - (normal * Vector3.Dot(tangent, normal)));
@@ -745,7 +762,9 @@ internal sealed class BuildingMason
             Normal = normal,
             Tangent = new Vector4(tangent, 1),
             TexCoord0 = new Vector2(uv.X, -uv.Y),
-            Color = Byte(_growth.Moss(at, normal, hollow)) | (Byte(hollow) << 8) | (0x80u << 16) | (Byte(_growth.Lichen(at, normal) * 0.5f) << 24),
+
+            // No moss or lichen on sod: it has its own colour.
+            Color = isSod ? 0x80u << 16 : Byte(_growth.Moss(at, normal, hollow)) | (Byte(hollow) << 8) | (0x80u << 16) | (Byte(_growth.Lichen(at, normal) * 0.5f) << 24),
         });
     }
 

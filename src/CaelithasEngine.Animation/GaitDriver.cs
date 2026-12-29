@@ -1,0 +1,697 @@
+using System.Numerics;
+using Brutal.Numerics;
+using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Procedural.Creatures;
+using CaelithasEngine.Universe.Surfaces;
+
+namespace CaelithasEngine.Animation;
+
+/// <summary>Walks one creature over the ground: makes a <see cref="Pose"/> of where it goes, by its <see cref="Gait"/>.</summary>
+/// <remarks>
+/// <para>
+/// The stride goes by the distance walked, and by the way the feet travel in a turn on the spot. A foot that is down keeps its
+/// place on the body and never slides. One in the air aims at where it has to stand for the hip to pass over it in the
+/// middle of its stance. A foot that already stands well skips its step, so a creature that stops squares up its feet and then
+/// stands still.
+/// </para>
+/// <para>
+/// Ground that changes is another Surface (<see cref="ISurface"/> is pure), and the feet that are down then go straight up or
+/// down onto it, at once. That is the one time a foot moves while it is down.
+/// </para>
+/// <para>
+/// The body rides on the feet: at their mean height, tilted as the ground under them is, sinking as a foot takes weight and
+/// leaning over those that stand. All of it is look: gameplay reads none of it.
+/// </para>
+/// <para>Owned by one thread. <see cref="Advance"/> allocates nothing and samples the ground once for each foot in the air.</para>
+/// </remarks>
+/// <example>
+/// <code>
+/// var driver = new GaitDriver(walker.Skeleton, walker.Gait);
+/// // Each Frame:
+/// driver.Advance(ground, new CreatureMotion(direction, heading, speed), frame.Delta.TotalSeconds);
+/// foreach (var stone in walker.Stones) { var (position, rotation) = driver.Pose.Place(stone.Bone, stone.Offset, stone.Turn); }
+/// </code>
+/// </example>
+public sealed class GaitDriver
+{
+    // The longest time one call moves on: a hitch is a short jump.
+    private const double MaxSeconds = 0.25;
+
+    // Springs are worked in steps no longer than this, so that they behave alike at any Frame rate.
+    private const double SpringStep = 1.0 / 120;
+
+    // How fast feet go on stepping while the body stands or creeps, as a share of the stride's own rate.
+    private const double RestlessRate = 0.62;
+
+    // A foot within this share of a stride of its rest place stands well.
+    private const double Tolerance = 0.055;
+
+    // How far ahead a step may aim, in seconds.
+    private const double MaxAhead = 1.6;
+
+    // How much of its length a leg stretches at most before the body sinks instead, and from where it begins to.
+    private const float MaxStretch = 0.998f;
+    private const float EasyStretch = 0.96f;
+
+    // How long before a leg needs it the body begins to sink, in seconds: about what its spring takes.
+    private const double SinkAhead = 0.3;
+
+    private readonly Skeleton _skeleton;
+    private readonly Gait _gait;
+    private readonly Foot[] _feet;
+    private readonly FootContact[] _contacts;
+    private readonly (float Upper, float Lower)[] _lengths;
+    private readonly Matrix4x4[] _uppersAtRest;
+    private readonly Matrix4x4[] _lowersAtRest;
+    private readonly double _turnRadius;
+    private readonly double _middleAcross;
+    private readonly double _middleAlong;
+    private readonly double _spreadAcross;
+    private readonly double _spreadAlong;
+    private readonly bool _isUpright;
+    private readonly int _neck = -1;
+
+    private ISurface? _ground;
+    private bool _stands;
+    private double3 _place;
+    private double _phase;
+    private double _activity;
+    private double _bobLoad;
+    private double _thud;
+    private Spring _height;
+    private Spring _pitch;
+    private Spring _roll;
+    private Spring _bob;
+    private Spring _sink;
+    private Spring _across;
+    private Spring _along;
+    private Spring _lookYaw;
+    private Spring _lookPitch;
+
+    /// <summary>A creature that stands at rest once it is first advanced.</summary>
+    /// <exception cref="ArgumentException">The skeleton has no legs, the gait's phases don't match them, or its duty factor, stride or speed is out of range.</exception>
+    public GaitDriver(Skeleton skeleton, Gait gait)
+    {
+        ArgumentNullException.ThrowIfNull(skeleton);
+        ArgumentNullException.ThrowIfNull(gait);
+        if (skeleton.Legs.IsEmpty)
+        {
+            throw new ArgumentException("A gait needs legs, and this skeleton has none: place what doesn't walk by where it is, without a driver.",nameof(skeleton));
+        }
+
+        if (gait.Phases.IsDefault || gait.Phases.Length != skeleton.Legs.Length)
+        {
+            throw new ArgumentException($"The gait needs one phase for each of the skeleton's {skeleton.Legs.Length} legs.", nameof(gait));
+        }
+
+        if (!(gait.Duty is > 0 and < 1) || !(gait.Stride > 0) || !(gait.Speed > 0))
+        {
+            throw new ArgumentException("A gait's duty factor is above 0 and below 1, and its stride and speed are above 0.", nameof(gait));
+        }
+
+        (_skeleton, _gait) = (skeleton, gait);
+        Pose = new Pose(skeleton);
+        var legs = skeleton.Legs;
+        _feet = new Foot[legs.Length];
+        _contacts = new FootContact[legs.Length];
+        _lengths = new (float, float)[legs.Length];
+        _uppersAtRest = new Matrix4x4[legs.Length];
+        _lowersAtRest = new Matrix4x4[legs.Length];
+        for (var i = 0; i < legs.Length; i++)
+        {
+            var (hip, knee, ankle) = (At(legs[i].Upper), At(legs[i].Lower), At(legs[i].Foot));
+            _lengths[i] = ((knee - hip).Length(), (ankle - knee).Length());
+            _uppersAtRest[i] = Frame(hip - knee, legs[i].Pole);
+            _lowersAtRest[i] = Frame(knee - ankle, legs[i].Pole);
+            var sole = legs[i].Sole;
+            _turnRadius += Math.Sqrt((sole.X * sole.X) + (sole.Z * sole.Z)) / legs.Length;
+            _middleAcross += sole.X / (double)legs.Length;
+            _middleAlong += sole.Z / (double)legs.Length;
+        }
+
+        foreach (var leg in legs)
+        {
+            _spreadAcross += (leg.Sole.X - _middleAcross) * (leg.Sole.X - _middleAcross);
+            _spreadAlong += (leg.Sole.Z - _middleAlong) * (leg.Sole.Z - _middleAlong);
+        }
+
+        // Feet all in a row across, as on two legs, say nothing of the slope ahead, and a single one, with no spread at all, of no
+        // slope.
+        _isUpright = _spreadAlong <= 0.1 * _spreadAcross;
+        if (skeleton.Head > 0 && skeleton.Bones[skeleton.Head].Parent is > 0 and var neck && !Bears(neck))
+        {
+            _neck = neck;
+        }
+
+        Vector3 At(int bone) => skeleton.Bones[bone].Position;
+
+        bool Bears(int bone)
+        {
+            foreach (var leg in legs)
+            {
+                if (skeleton.Bones[leg.Upper].Parent == bone)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
+    /// <summary>The pose of the last <see cref="Advance"/>; the skeleton at rest before the first.</summary>
+    public Pose Pose { get; }
+
+    /// <summary>The feet, in the order of the skeleton's legs.</summary>
+    public ReadOnlySpan<FootContact> Feet => _contacts;
+
+    /// <summary>Moves the creature on by <paramref name="seconds"/>, and poses it.</summary>
+    /// <param name="ground">The ground it walks on, exact.</param>
+    /// <param name="motion">Where it is now. A place more than two strides from the last one is a jump: it stands there at rest.</param>
+    /// <param name="seconds">The time since the last call, 0 or more; more than a quarter of a second counts as one.</param>
+    /// <exception cref="ArgumentException"><paramref name="ground"/> is for looking only (<see cref="ISurface.IsForLookingOnly"/>).</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="seconds"/> is negative or not a number.</exception>
+    [HotPath]
+    public void Advance(ISurface ground, in CreatureMotion motion, double seconds)
+    {
+        ArgumentNullException.ThrowIfNull(ground);
+        if (ground.IsForLookingOnly)
+        {
+            throw new ArgumentException("This ground is for looking only: feet on it would float or sink once finer ground takes its place. Walk on the body's exact ground.", nameof(ground));
+        }
+
+        if (!(seconds >= 0))
+        {
+            throw new ArgumentOutOfRangeException(nameof(seconds), seconds, "Time goes on by 0 seconds or more.");
+        }
+
+        seconds = Math.Min(seconds, MaxSeconds);
+        var body = new BodyFrame(motion.Direction, motion.Heading, ground.Radius);
+        if (!_stands || (body.Place - _place).Length() > 2 * _gait.Stride)
+        {
+            Stand(ground, body);
+        }
+
+        if (!ReferenceEquals(ground, _ground) && _ground is not null)
+        {
+            for (var i = 0; i < _feet.Length; i++)
+            {
+                ref var foot = ref _feet[i];
+                if (foot.IsDown)
+                {
+                    (foot.Place, foot.Normal) = OnGround(ground, foot.Place);
+                }
+                else
+                {
+                    (foot.From, foot.FromNormal) = OnGround(ground, foot.From);
+                }
+            }
+        }
+
+        _ground = ground;
+        _place = body.Place;
+        var rate = StrideRate(motion, body);
+        _phase = Wrap(_phase + (rate * seconds));
+        for (var i = 0; i < _feet.Length; i++)
+        {
+            Step(i, ground, motion, body, rate, seconds);
+        }
+
+        Ride(motion, body, rate, seconds);
+        Write(motion, body, rate, seconds);
+    }
+
+    // Puts every foot at its rest place, at once.
+    private void Stand(ISurface ground, in BodyFrame body)
+    {
+        for (var i = 0; i < _feet.Length; i++)
+        {
+            var (place, normal) = OnGround(ground, body.Out(_skeleton.Legs[i].Sole));
+            _feet[i] = new Foot { IsDown = true, Place = place, Normal = normal, Heading = body.Ahead, From = place, FromNormal = normal, FromHeading = body.Ahead, To = place, ToNormal = normal };
+        }
+
+        _stands = true;
+        _phase = 0;
+        _activity = 0;
+        var (height, pitch, roll) = Footing(body);
+        _height = new Spring(height);
+        _pitch = new Spring(pitch);
+        _roll = new Spring(roll);
+        (_bob, _sink, _across, _along, _lookYaw, _lookPitch, _thud) = (default, default, default, default, default, default, 0);
+    }
+
+    // Strides a second: by the way the body and, in a turn, the feet go, and on until every foot stands well.
+    private double StrideRate(in CreatureMotion motion, in BodyFrame body)
+    {
+        var way = Math.Abs(motion.Speed) + (Math.Abs(motion.TurnRate) * _turnRadius);
+
+        // Slower means shorter strides too, not only fewer (Alexander: a stride goes by about the 0.6th power of speed).
+        var stride = _gait.Stride * Math.Clamp(Math.Pow(way / _gait.Speed, 0.6), 0.5, 1.35);
+        var rate = way / stride;
+        var least = RestlessRate * _gait.Speed / _gait.Stride;
+        return rate < least && !StandsWell(body) ? least : rate;
+    }
+
+    private bool StandsWell(in BodyFrame body)
+    {
+        for (var i = 0; i < _feet.Length; i++)
+        {
+            if (!_feet[i].IsDown || Astray(i, body.Out(_skeleton.Legs[i].Sole), body) > Tolerance * _gait.Stride)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    // How far a foot stands from where it should, along the ground.
+    private double Astray(int leg, double3 aim, in BodyFrame body)
+    {
+        var way = aim - _feet[leg].Place;
+        way -= body.Up * double3.Dot(way, body.Up);
+        return way.Length();
+    }
+
+    private void Step(int leg, ISurface ground, in CreatureMotion motion, in BodyFrame body, double rate, double seconds)
+    {
+        ref var foot = ref _feet[leg];
+        foot.HasLanded = false;
+        var share = Wrap(_phase - _gait.Phases[leg]);
+        var swing = 1 - _gait.Duty;
+        if (foot.IsDown)
+        {
+            // Its time to step, or late in it; or left so far behind that it can't wait for its time.
+            var window = (share - _gait.Duty) / swing;
+            var astray = Astray(leg, Aim(leg, motion, body, rate, 0), body);
+            var isLeftBehind = astray > 0.9 * _gait.Stride;
+            if (!(window is >= 0 and < 0.5 && astray > Tolerance * _gait.Stride) && !isLeftBehind)
+            {
+                return;
+            }
+
+            foot.IsDown = false;
+            foot.Swung = 0;
+            foot.Pace = isLeftBehind || window < 0 ? 1 / swing : 1 / (swing * (1 - window));
+            (foot.From, foot.FromNormal, foot.FromHeading) = (foot.Place, foot.Normal, foot.Heading);
+        }
+
+        foot.Swung = Math.Min(1, foot.Swung + (foot.Pace * rate * seconds));
+        var (to, normal) = OnGround(ground, Aim(leg, motion, body, rate, foot.Swung));
+        (foot.To, foot.ToNormal) = (to, normal);
+        if (foot.Swung >= 1)
+        {
+            foot.IsDown = foot.HasLanded = true;
+            (foot.Place, foot.Normal, foot.Heading) = (to, normal, body.Ahead);
+            _bobLoad += 1;
+            return;
+        }
+
+        var part = Smooth(foot.Swung);
+        var step = (to - foot.From).Length();
+        var lift = _gait.Lift * Math.Clamp(step / (0.6 * _gait.Stride), 0.35, 1) * Math.Sin(Math.PI * Math.Pow(foot.Swung, 0.85));
+        foot.Place = foot.From + ((to - foot.From) * part) + (body.Up * lift);
+        foot.Normal = Unit((foot.FromNormal * (1 - part)) + (normal * part));
+        foot.Heading = Unit((foot.FromHeading * (1 - part)) + (body.Ahead * part));
+    }
+
+    // Where a foot that has swung so far has to land: its rest place under where the body will be in the middle of its stance.
+    private double3 Aim(int leg, in CreatureMotion motion, in BodyFrame body, double rate, double swung)
+    {
+        if (rate <= 0)
+        {
+            return body.Out(_skeleton.Legs[leg].Sole);
+        }
+
+        var pace = _feet[leg].IsDown ? 1 / (1 - _gait.Duty) : _feet[leg].Pace;
+        var ahead = Math.Min(MaxAhead, (((1 - swung) / pace) + (_gait.Duty / 2)) / rate);
+        var turn = motion.TurnRate * ahead;
+        var way = motion.Speed * ahead;
+        var (sin, cos) = Math.SinCos(turn);
+        var (halfSin, halfCos) = Math.SinCos(turn / 2);
+        var sole = _skeleton.Legs[leg].Sole;
+        return body.Out(
+            (sole.X * cos) + (sole.Z * sin) + (way * halfSin),
+            0,
+            (sole.Z * cos) - (sole.X * sin) + (way * halfCos));
+    }
+
+    // The body on its feet: its height, tilt, bob, lean and look, each eased by a spring.
+    private void Ride(in CreatureMotion motion, in BodyFrame body, double rate, double seconds)
+    {
+        var (height, pitch, roll) = Footing(body);
+        var pace = Math.Min(1.3, rate * _gait.Stride / _gait.Speed);
+        var (across, along) = Weight(rate);
+        var (yaw, nod) = Look(motion, body);
+
+        // A landing pushes the body down: Bob deep, shared by the feet that land in half a stride, and over a few Frames, or it
+        // would look like a hiccup.
+        _thud += _bobLoad * 2 / _feet.Length * _gait.Bob * BobPull * 2.2 * pace;
+        _bobLoad = 0;
+        for (var left = seconds; left > 1e-9; left -= SpringStep)
+        {
+            var step = Math.Min(left, SpringStep);
+            _activity += (pace - _activity) * (1 - Math.Exp(-step * 5));
+            _height.Advance(height, 13, 1, step);
+            _pitch.Advance(pitch, 7, 1, step);
+            _roll.Advance(roll, 7, 1, step);
+            var push = _thud * (1 - Math.Exp(-step * 15));
+            _thud -= push;
+            _bob.Push(-push);
+            _bob.Advance(0, BobPull, 0.45, step);
+            _across.Advance(across, 9, 1, step);
+            _along.Advance(along, 9, 1, step);
+            _lookYaw.Advance(yaw, 3.4, 1, step);
+            _lookPitch.Advance(nod, 3.4, 1, step);
+        }
+    }
+
+    private const double BobPull = 13;
+
+    // Where the feet say the body is: the ground's mean height under them, and how it tilts ahead and to the left.
+    private (double Height, double Pitch, double Roll) Footing(in BodyFrame body)
+    {
+        var (sum, ahead, across, slope) = (0.0, 0.0, 0.0, 0.0);
+        for (var i = 0; i < _feet.Length; i++)
+        {
+            ref readonly var foot = ref _feet[i];
+
+            // Under a foot in the air, the ground between where it was and where it lands.
+            var part = foot.IsDown ? 1 : Smooth(foot.Swung);
+            var at = foot.IsDown ? foot.Place : foot.From + ((foot.To - foot.From) * part);
+            var height = double3.Dot(at - body.Place, body.Up);
+            var sole = _skeleton.Legs[i].Sole;
+            sum += height;
+
+            // From the middle of the feet: heights are from the reference sphere, hundreds of metres, and would tip a creature whose
+            // feet don't balance about its own middle.
+            ahead += height * (sole.Z - _middleAlong);
+            across += height * (sole.X - _middleAcross);
+            slope -= double3.Dot(foot.Normal, body.Ahead) / Math.Max(0.2, double3.Dot(foot.Normal, body.Up));
+        }
+
+        var count = Math.Max(1, _feet.Length);
+        var pitch = _isUpright ? 0 : 0.8 * Math.Atan(ahead / _spreadAlong);
+
+        // On two legs it leans into the slope instead, so that its weight stays over its feet.
+        var lean = _isUpright ? -0.35 * Math.Atan(slope / count) : 0;
+        var roll = _spreadAcross > 0 ? (_isUpright ? 0.3 : 0.7) * Math.Atan(across / _spreadAcross) : 0;
+        return (sum / count, pitch + lean, roll);
+    }
+
+    // Where the weight is, from the middle: over the feet that stand, a little before they do, as a body shifts its weight before
+    // it lifts a foot.
+    private (double Across, double Along) Weight(double rate)
+    {
+        if (rate <= 0)
+        {
+            return default;
+        }
+
+        const double Lead = 0.12;
+        const double Ramp = 0.14;
+        var (total, across, along) = (0.0, 0.0, 0.0);
+        for (var i = 0; i < _feet.Length; i++)
+        {
+            var share = Wrap(_phase + (Lead * rate) - _gait.Phases[i]);
+            var stands = share < _gait.Duty ? Math.Min(1, Math.Min(share, _gait.Duty - share) / Ramp) : 0;
+            var weight = 0.05 + Smooth(stands);
+            total += weight;
+            across += weight * _skeleton.Legs[i].Sole.X;
+            along += weight * _skeleton.Legs[i].Sole.Z;
+        }
+
+        return (Math.Clamp(0.7 * across / total, -_gait.Sway, _gait.Sway), Math.Clamp(0.3 * along / total, -_gait.Sway / 2, _gait.Sway / 2));
+    }
+
+    // The head's turn: to what it looks at, as far as a neck goes, or a little into a turn.
+    private (double Yaw, double Pitch) Look(in CreatureMotion motion, in BodyFrame body)
+    {
+        if (_skeleton.Head < 0)
+        {
+            return default;
+        }
+
+        if (motion.LookAt is not { } point)
+        {
+            return (Math.Clamp(motion.TurnRate * 0.7, -0.6, 0.6), 0);
+        }
+
+        var eye = _skeleton.Bones[_skeleton.Head].Position;
+        var way = body.In(point) - new double3(eye.X, eye.Y + _height.Value, eye.Z);
+        var flat = Math.Sqrt((way.X * way.X) + (way.Z * way.Z));
+        return (Math.Clamp(Math.Atan2(way.X, way.Z), -1.15, 1.15), Math.Clamp(Math.Atan2(way.Y, flat) - _pitch.Value, -0.6, 0.6));
+    }
+
+    // Poses the bones: the body from its springs, what hangs on it, then the legs down to their feet.
+    private void Write(in CreatureMotion motion, in BodyFrame body, double rate, double seconds)
+    {
+        var bones = Pose.Writable;
+        var rest = _skeleton.Bones;
+        Pose.Origin = body.Place + (body.Up * _height.Value);
+        Pose.Axes = body.Axes;
+
+        // Its body is lowest as a foot lands and highest over a standing leg, twice a stride.
+        var rise = -0.5 * _gait.Bob * Math.Min(1, _activity) * Math.Cos(4 * Math.PI * _phase);
+        var lean = _isUpright ? 0.3 * _across.Value / Math.Max(0.1, rest[0].Position.Y) : 0;
+        var tilt = Quaternion.CreateFromAxisAngle(Vector3.UnitX, (float)-_pitch.Value) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, (float)(_roll.Value - lean));
+        bones[0] = new BoneTransform(rest[0].Position + new Vector3((float)_across.Value, (float)(_bob.Value + rise), (float)_along.Value), tilt);
+        var look = _neck < 0 ? 1f : 0.6f;
+        for (var i = 1; i < bones.Length; i++)
+        {
+            ref readonly var on = ref bones[rest[i].Parent];
+            var turn = i == _skeleton.Head ? Turn(look) : i == _neck ? Turn(1 - look) : Quaternion.Identity;
+            bones[i] = new BoneTransform(on.Position + Vector3.Transform(rest[i].Position - rest[rest[i].Parent].Position, on.Rotation), on.Rotation * turn);
+            foreach (var swing in _gait.Swings)
+            {
+                if (swing.Bone == i)
+                {
+                    var angle = swing.Angle * Math.Min(1.2, _activity) * Math.Cos(2 * Math.PI * (_phase - swing.Phase));
+                    bones[i] = bones[i] with { Rotation = bones[i].Rotation * Quaternion.CreateFromAxisAngle(Vector3.UnitX, (float)-angle) };
+                }
+            }
+        }
+
+        Sink(bones, motion, body, rate, seconds);
+        for (var i = 0; i < _feet.Length; i++)
+        {
+            Bend(i, bones, body);
+            ref readonly var foot = ref _feet[i];
+            _contacts[i] = new FootContact(foot.Place, foot.Normal, foot.IsDown, foot.HasLanded);
+        }
+
+        Quaternion Turn(float part) =>
+            Quaternion.CreateFromAxisAngle(Vector3.UnitY, (float)_lookYaw.Value * part) * Quaternion.CreateFromAxisAngle(Vector3.UnitX, (float)-_lookPitch.Value * part);
+    }
+
+    // Lowers the body so that every leg reaches the foot it stands on: ahead of time and softly, and what is still missing at once.
+    // A foot in the air asks for nothing; it trails a little instead.
+    private void Sink(Span<BoneTransform> bones, in CreatureMotion motion, in BodyFrame body, double rate, double seconds)
+    {
+        var (soon, now) = (0f, 0f);
+        for (var i = 0; i < _feet.Length; i++)
+        {
+            ref readonly var foot = ref _feet[i];
+            var hip = bones[_skeleton.Legs[i].Upper].Position;
+            var length = _lengths[i].Upper + _lengths[i].Lower;
+
+            // The moment it asks for: as far ahead as it stands, or when it lands.
+            var ahead = SinkAhead;
+            if (rate > 0)
+            {
+                ahead = foot.IsDown ? Math.Clamp((_gait.Duty - Wrap(_phase - _gait.Phases[i])) / rate, 0, SinkAhead) : (1 - foot.Swung) / (foot.Pace * rate);
+            }
+
+            if (ahead <= SinkAhead)
+            {
+                var (way, turn) = ((float)(motion.Speed * ahead), (float)(motion.TurnRate * ahead));
+                var then = hip + new Vector3(turn * hip.Z, 0, way - (turn * hip.X));
+                soon = MathF.Max(soon, Missing(then - Ankle(i, foot.IsDown ? foot.Place : foot.To, body).Position, EasyStretch * length));
+            }
+
+            if (foot.IsDown)
+            {
+                now = MathF.Max(now, Missing(hip - Ankle(i, foot.Place, body).Position, MaxStretch * length));
+            }
+        }
+
+        var most = 0.45f * _skeleton.Bones[0].Position.Y;
+        soon = MathF.Min(soon, most);
+        for (var left = seconds; left > 1e-9; left -= SpringStep)
+        {
+            _sink.Advance(soon, 13, 1, Math.Min(left, SpringStep));
+        }
+
+        // What has to be at once is where the spring goes on from, or the body would jump up again when the foot lifts.
+        _sink.Raise(MathF.Min(now, most));
+        var sink = MathF.Max(0, (float)_sink.Value);
+        for (var i = 0; i < bones.Length; i++)
+        {
+            bones[i] = bones[i] with { Position = bones[i].Position - new Vector3(0, sink, 0) };
+        }
+
+        // How far a hip has to come down to be within reach of its foot.
+        static float Missing(Vector3 way, float reach)
+        {
+            var flat = (way.X * way.X) + (way.Z * way.Z);
+            return way.LengthSquared() > reach * reach ? way.Y - MathF.Sqrt(MathF.Max(0, (reach * reach) - flat)) : 0;
+        }
+    }
+
+    private void Bend(int leg, Span<BoneTransform> bones, in BodyFrame body)
+    {
+        var (upper, lower, end, _, pole) = _skeleton.Legs[leg];
+        var ankle = Ankle(leg, _feet[leg].Place, body);
+        var hip = bones[upper].Position;
+        var towards = Vector3.Transform(pole, bones[_skeleton.Bones[upper].Parent].Rotation);
+        var (knee, foot) = TwoBoneIk.Solve(hip, ankle.Position, towards, _lengths[leg].Upper, _lengths[leg].Lower);
+        bones[upper] = new BoneTransform(hip, Between(_uppersAtRest[leg], Frame(hip - knee, towards)));
+        bones[lower] = new BoneTransform(knee, Between(_lowersAtRest[leg], Frame(knee - foot, towards)));
+        bones[end] = new BoneTransform(foot, ankle.Rotation);
+    }
+
+    // The foot bone with the foot at a place: turned to its heading, with its sole on the ground's slope.
+    private BoneTransform Ankle(int leg, double3 place, in BodyFrame body)
+    {
+        ref readonly var foot = ref _feet[leg];
+        var up = ToSingle(body.Along(foot.Normal));
+        var ahead = ToSingle(body.Along(foot.Heading));
+        var left = Vector3.Normalize(Vector3.Cross(up, ahead));
+        ahead = Vector3.Cross(left, up);
+        var turn = Quaternion.CreateFromRotationMatrix(Rows(left, up, ahead));
+        var sole = ToSingle(body.In(place) - new double3(0, _height.Value, 0));
+        var (_, _, end, at, _) = _skeleton.Legs[leg];
+        return new BoneTransform(sole + Vector3.Transform(_skeleton.Bones[end].Position - at, turn), turn);
+    }
+
+    private static (double3 Place, double3 Normal) OnGround(ISurface ground, double3 at)
+    {
+        var direction = Unit(at);
+        var sample = ground.Sample(direction);
+        return (direction * (ground.Radius + sample.Height), sample.Normal);
+    }
+
+    // The axes of a bone: Y along it, X at right angles to it and the pole. As rows, as System.Numerics has them.
+    private static Matrix4x4 Frame(Vector3 along, Vector3 pole)
+    {
+        var y = Vector3.Normalize(along);
+        var x = Vector3.Cross(y, pole);
+        if (x.LengthSquared() < 1e-10f)
+        {
+            x = Vector3.Cross(y, MathF.Abs(y.Z) < 0.7f ? Vector3.UnitZ : Vector3.UnitX);
+        }
+
+        x = Vector3.Normalize(x);
+        return Rows(x, y, Vector3.Cross(x, y));
+    }
+
+    private static Matrix4x4 Rows(Vector3 x, Vector3 y, Vector3 z) => new(x.X, x.Y, x.Z, 0, y.X, y.Y, y.Z, 0, z.X, z.Y, z.Z, 0, 0, 0, 0, 1);
+
+    // The turn that takes one frame onto another.
+    private static Quaternion Between(in Matrix4x4 from, in Matrix4x4 to) =>
+        Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(Matrix4x4.Transpose(from) * to));
+
+    private static double Wrap(double x) => x - Math.Floor(x);
+
+    private static double Smooth(double x) => x * x * (3 - (2 * x));
+
+    private static double3 Unit(double3 v) => v / v.Length();
+
+    private static Vector3 ToSingle(double3 v) => new((float)v.X, (float)v.Y, (float)v.Z);
+
+    private struct Foot
+    {
+        public bool IsDown;
+        public bool HasLanded;
+        public double Swung;
+        public double Pace;
+        public double3 Place;
+        public double3 Normal;
+        public double3 Heading;
+        public double3 From;
+        public double3 FromNormal;
+        public double3 FromHeading;
+        public double3 To;
+        public double3 ToNormal;
+    }
+
+    // The creature's axes where it is on the body, from its place on the reference sphere.
+    private readonly struct BodyFrame
+    {
+        public readonly double3 Place;
+        public readonly double3 Up;
+        public readonly double3 Ahead;
+        public readonly double3 Left;
+
+        public BodyFrame(double3 direction, double3 heading, double radius)
+        {
+            Up = Unit(direction);
+            Ahead = Unit(heading - (Up * double3.Dot(heading, Up)));
+            Left = double3.Cross(Up, Ahead);
+            Place = Up * radius;
+        }
+
+        public doubleQuat Axes
+        {
+            get
+            {
+                var q = Quaternion(Left, Up, Ahead);
+                return Universe.Rotation.Normalize(q);
+            }
+        }
+
+        public double3 Out(Vector3 at) => Out(at.X, at.Y, at.Z);
+
+        public double3 Out(double x, double y, double z) => Place + (Left * x) + (Up * y) + (Ahead * z);
+
+        public double3 In(double3 at) => Along(at - Place);
+
+        public double3 Along(double3 way) => new(double3.Dot(way, Left), double3.Dot(way, Up), double3.Dot(way, Ahead));
+
+        // The unit quaternion turning the unit axes onto x, y and z (Shepperd's method, from the largest diagonal term).
+        private static doubleQuat Quaternion(double3 x, double3 y, double3 z)
+        {
+            var trace = x.X + y.Y + z.Z;
+            if (trace > 0)
+            {
+                var s = Math.Sqrt(trace + 1) * 2;
+                return new doubleQuat((y.Z - z.Y) / s, (z.X - x.Z) / s, (x.Y - y.X) / s, s / 4);
+            }
+
+            if (x.X > y.Y && x.X > z.Z)
+            {
+                var s = Math.Sqrt(1 + x.X - y.Y - z.Z) * 2;
+                return new doubleQuat(s / 4, (y.X + x.Y) / s, (z.X + x.Z) / s, (y.Z - z.Y) / s);
+            }
+
+            if (y.Y > z.Z)
+            {
+                var s = Math.Sqrt(1 + y.Y - x.X - z.Z) * 2;
+                return new doubleQuat((y.X + x.Y) / s, s / 4, (z.Y + y.Z) / s, (z.X - x.Z) / s);
+            }
+
+            var t = Math.Sqrt(1 + z.Z - x.X - y.Y) * 2;
+            return new doubleQuat((z.X + x.Z) / t, (z.Y + y.Z) / t, t / 4, (x.Y - y.X) / t);
+        }
+    }
+
+    // A damped spring towards a target.
+    private struct Spring(double value)
+    {
+        private double _speed;
+
+        public double Value { get; private set; } = value;
+
+        public void Push(double speed) => _speed += speed;
+
+        // To a value at least.
+        public void Raise(double least) => Value = Math.Max(Value, least);
+
+        // Semi-implicit Euler: stable for these pulls at the steps used.
+        public void Advance(double target, double pull, double damping, double seconds)
+        {
+            _speed += ((pull * pull * (target - Value)) - (2 * damping * pull * _speed)) * seconds;
+            Value += _speed * seconds;
+        }
+    }
+}

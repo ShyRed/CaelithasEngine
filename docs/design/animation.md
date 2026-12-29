@@ -1,6 +1,6 @@
 # Animation
 
-Status: designed, nothing built yet · Packages: `CaelithasEngine.Animation` (headless), GPU skinning in `CaelithasEngine.Rendering`
+Status: gaits, two-bone IK and foot placement for rigid creatures built (`GaitDriver`, M4 slice B2, [creatures.md](creatures.md)); the rest designed · Packages: `CaelithasEngine.Animation` (headless), GPU skinning in `CaelithasEngine.Rendering`
 
 Animation moves skeletons: characters, **Mounts**, generated creatures, NPCs, and the wheels, rotors and control surfaces of **Vehicles**. It plays clips, blends them, bends limbs with IK, and walks generated creatures with a gait that fits their body. Poses are cheap enough to run for crowds, and the **Authority** can compute them without a GPU, so lag-compensated hits use real hitbox poses.
 
@@ -27,7 +27,7 @@ Animation moves skeletons: characters, **Mounts**, generated creatures, NPCs, an
 
 ### Package and data flow
 
-`CaelithasEngine.Animation` holds `Skeleton`, `Clip`, `Pose`, blend nodes, state machines, IK, gait and vehicle drivers, and never touches the GPU. The creature Generator's `Rig` and `Gait` are plain data types in Procedural that Animation consumes. Foot placement queries Physics directly (Animation → Procedural, Physics in [architecture.md](architecture.md)), so `UseAnimation()` needs no wiring.
+`CaelithasEngine.Animation` holds `Clip`, `Pose`, blend nodes, state machines, IK, gait and vehicle drivers, and never touches the GPU. `Skeleton` and `Gait` are plain data types in Procedural, which creature Generators return and Animation consumes: one skeleton type for generated and imported bodies. Foot placement samples the Surface today; with characters in Physics it queries that directly (Animation → Procedural, Physics in [architecture.md](architecture.md)), so `UseAnimation()` needs no wiring.
 
 Per frame: movement state (speed, turn, grounded, Seat, Montage ids) is the input; the `Frame` scheduler evaluates poses in parallel batches; model-space bone matrices go into the **Extract** and Rendering skins on the GPU ([rendering.md](rendering.md)). The Authority runs the same code on `Simulation`, only for entities with bone-bound hit shapes and only when a hit test or history needs them.
 

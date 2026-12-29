@@ -5,6 +5,9 @@ using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Platform;
 using CaelithasEngine.Procedural.Bodies;
+using CaelithasEngine.Procedural.Meshes;
+using CaelithasEngine.Procedural.Rocks;
+using CaelithasEngine.Procedural.Scatter;
 using CaelithasEngine.Procedural.Terrain;
 using CaelithasEngine.Rendering.Bodies;
 using CaelithasEngine.Rendering.Terrain;
@@ -13,6 +16,7 @@ using CaelithasEngine.Rendering.Views;
 using CaelithasEngine.Universe;
 using CaelithasEngine.Universe.Atmospheres;
 using CaelithasEngine.Universe.Rails;
+using CaelithasEngine.Universe.Surfaces;
 using Microsoft.Extensions.Logging;
 
 namespace CaelithasEngine.Rendering.Tests.Bodies;
@@ -68,6 +72,41 @@ public sealed class BodyDrawingTests : IDisposable
         Assert.Same(body.Ground!.Drawn, terrain.Surface);
         Assert.True(first.Sample(Up).Height != terrain.Surface.Sample(Up).Height);
         Allocations.AssertNone(host.Client.RunFrame, runs: 10);
+
+        // Stones on it, by the list its look or the game gives: placed once all exact ground they read is there, at rest without
+        // allocating, again for another list, and gone with it.
+        Assert.True(drawing.IsScatterSettled);
+        var stones = StoneRecipe.StonyDesert(3) with { Smallest = 0.6, Largest = 4, Details = new DetailBudgets(400, 150, 50, 20) };
+        // None from 20 km up, where nobody sees them, and nobody waits for them; as many as before after a look from up there.
+        drawing.Scatter = StoneScatter.Of(stones, end: 0.01f, reach: 150);
+        Assert.False(drawing.IsScatterSettled);
+        Until(() => drawing.IsScatterSettled, "no stones from high up");
+        Assert.Equal(0, drawing.ScatterInstances);
+        var (high, low) = (view.Camera, Above(frames, system, body, terrain.Surface, 60));
+        view.Camera = low;
+        view.Cut();
+        host.Client.RunFrame();
+        Until(() => drawing.IsScatterSettled, "its stones");
+        var many = drawing.ScatterInstances;
+        view.Camera = high;
+        host.Client.RunFrame();
+        Assert.Equal((0, true), (drawing.ScatterInstances, drawing.IsScatterSettled));
+        view.Camera = low;
+        host.Client.RunFrame();
+        Until(() => drawing.IsScatterSettled, "its stones again");
+        Assert.Equal(many, drawing.ScatterInstances);
+        Until(() => drawing.IsSettled && IsStill(terrain), "the ground around");
+        Allocations.AssertNone(host.Client.RunFrame, runs: 10);
+        drawing.Scatter = StoneScatter.Of(stones with { Cover = 0.03, Below = new ScatterBelow(60, 200) }, end: 0.01f, reach: 150);
+        Until(() => drawing.IsScatterSettled, "fewer stones");
+        Assert.InRange(drawing.ScatterInstances, 0, many / 3);
+        Assert.True(many > 50, $"Only {many} stones.");
+        drawing.Scatter = [];
+        view.Camera = high;
+        view.Cut();
+        host.Client.RunFrame();
+        Assert.Equal(0, drawing.ScatterInstances);
+        Until(() => drawing.IsSettled && IsStill(terrain), "the ground from high up");
 
         // It looks as a terrain made from its ground does.
         var seen = Picture("seen");
@@ -241,11 +280,11 @@ public sealed class BodyDrawingTests : IDisposable
     };
 
     // From 20 km up in the Star System's frame, with the horizon in view.
-    private static Camera Above(ReferenceFrames frames, FrameId system, Body body)
+    private static Camera Above(ReferenceFrames frames, FrameId system, Body body, ISurface? ground = null, double height = 20_000)
     {
-        var ball = new TerrainGenerator().Generate(new TerrainRecipe { Radius = body.Recipe.Radius }, new GenContext(new GenScratch(0)));
+        var ball = ground ?? new TerrainGenerator().Generate(new TerrainRecipe { Radius = body.Recipe.Radius }, new GenContext(new GenScratch(0)));
         var centre = frames.Convert(new UniversePosition(body.Frame, default), system);
-        return new GroundCamera(ball, centre, Up, new double3(0, 0, 1)) { EyeHeight = 20_000, Pitch = -0.7 }.Camera;
+        return new GroundCamera(ball, centre, Up, new double3(0, 0, 1)) { EyeHeight = height, Pitch = -0.7 }.Camera;
     }
 
     // Bytes of all that the renderer holds on the GPU.

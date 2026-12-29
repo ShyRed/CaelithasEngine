@@ -357,6 +357,10 @@ _Avoid_: batch, cluster (a cluster is a group of triangles)
 The range of screen heights just above a Detail Level switch, 10% wide, where an instance draws in both levels with complementary dither, so the switch fades as the camera moves. It keeps no timer or state.
 _Avoid_: cross-fade (implies a timer), hysteresis, LOD blend
 
+**Stone Recipe**:
+What stones lie on a body's ground: their kinds, sizes, how much of the ground they cover and where, such as a stony desert or scree below cliffs. It gives a Scatter's layers and the rocks they show.
+_Avoid_: rock scatter, debris field
+
 **GPU Scatter**:
 The renderer's placement of a visual-only Scatter Layer, such as grass, Node by Node in compute and straight into the instance pool, from the same hash as the CPU Scatter. `SurfaceScatter.PlaceMirror` is its CPU twin, which tests check it against cell by cell. It never feeds gameplay, and the cull thins it by distance.
 _Avoid_: GPU grass (alone), procedural instancing
@@ -535,6 +539,9 @@ The size a window's Frames render at when it differs from the window's, set with
 **Recording**:
 Consecutive presented Frames of a window captured by the engine's own readback as a numbered PNG sequence (`--record`), with the game's clock moving a fixed step a Frame so the clip plays at real speed. _Avoid_: screen recording, capture video.
 
+**Fleeting Mask**:
+How much of each pixel is drawn by something that has no motion of its own for TAA to follow, such as sparks, rain or a tracer. TAA holds such a pixel's history loosely and starts it again once the thing has gone. _Avoid_: reactive mask (only what a plug-in upscaler is given).
+
 **Render Scale**:
 The share of the output's width and height the Views draw at while TAA is on, 50 to 100%; TAA upscales them to the output. _Avoid_: resolution scale, screen percentage.
 
@@ -661,6 +668,10 @@ _Avoid_: flange, curtain
 A Camera that walks a Surface at eye height, following its sampled ground, with no physics.
 _Avoid_: walk camera, FPS camera
 
+**Eye Camera**:
+A Camera at a body's eyes, turned by mouse and stick, that follows the body's feet and glides over steps.
+_Avoid_: first-person camera, FPS camera, head camera
+
 **Terrain Material**:
 The ground a Surface is drawn with: a Terrain Layer each for shore, flat ground, gentle slopes and steep ground, picked by height and slope rules, projected along the body's own axes and tiled at a set size in metres.
 _Avoid_: splat map (that paints weights per texel), terrain shader
@@ -749,8 +760,36 @@ _Avoid_: buff, effect (an effect is visual)
 A one-shot animation an entity plays on top of its movement, such as reloading or mounting. It is replicated by name and start time.
 _Avoid_: action (an Action is player input), animation event
 
+**Creature**:
+Anything that lives or moves by itself on its own legs: an animal, a person or a Stone Walker. The Authority moves it as an entity; its body comes from a Recipe, so only an id and its movement travel.
+_Avoid_: monster, mob, NPC (that is a role), actor
+
+**Stone Walker**:
+A Creature of 12 to 20 loose rocks on two, four or six legs. Every stone is rigid and hangs on one bone, so nothing bends. `StoneWalkerGenerator` makes it.
+_Avoid_: golem, stone golem, rock monster
+
+**Skeleton**:
+A Creature's bones and legs at rest, with parents before their children, and which bone is its head. Gameplay Output of the Creature's Generator. Not a Tree Skeleton, which nothing is posed by.
+_Avoid_: rig, armature
+
+**Pose**:
+Where every bone of a Skeleton is in one Frame. Look only: it is worked out wherever the Creature is drawn, never saved or sent.
+_Avoid_: animation state, keyframe
+
+**Gait**:
+How a Creature's legs take turns: each leg's share of the stride, how long a foot stays down, how far a stride goes and how high a foot lifts. `GaitDriver` turns it and the way walked into a Pose.
+_Avoid_: walk cycle (it is no clip), locomotion
+
+**Physics Scene**:
+What holds the bodies of one Zone: collision ground, fixed things and Characters, near an origin of its own. A game makes one, or none.
+_Avoid_: physics world (a World is the ECS's), scene (alone: that is code that fills a World)
+
+**Character**:
+A body that walks in a Physics Scene: an upright capsule that stands, steps, jumps, slides, wades and floats, whoever or whatever steers it. In lower case it is any person or creature of the story.
+_Avoid_: character controller, capsule, pawn
+
 **Mount**:
-A creature that a character can ride.
+A Creature that a character can ride.
 
 **Vehicle**:
 A machine that a character can control: a cart, boat, plane or ship.

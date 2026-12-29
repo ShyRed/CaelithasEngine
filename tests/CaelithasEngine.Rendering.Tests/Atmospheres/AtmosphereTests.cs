@@ -908,7 +908,7 @@ public sealed unsafe class AtmosphereTests : IDisposable
 
     // A torch over level grey ground on a night with nothing else: albedo / π times candela over the distance squared, by the
     // angle it falls at, within 10%, though 80 faint lights are there too, more than a View takes. Out of its reach, or behind
-    // its cone, or with every light gone, the ground is as dark as before it.
+    // its cone, or with every light gone, the ground is as dark as before it; and it is in the shadow of a block between them.
     [Fact]
     public void A_pixel_lit_by_a_local_light_shows_its_candela_by_distance_and_angle_within_ten_percent()
     {
@@ -918,7 +918,7 @@ public sealed unsafe class AtmosphereTests : IDisposable
         var renderer = host.Game.Rendering;
         var (zone, _) = EarthZone(renderer, AtmosphereDesc.Earth);
         renderer.Light = new DirectionalLight(zone, new double3(0, -1, 0), new float3(1), 0.05f);
-        renderer.Exposure = new Exposure(-2);
+        renderer.Exposure = new Exposure(4);
         var (vertices, indices) = ViewTests.Cube();
         var ground = renderer.AddMesh(renderer.CreateMesh(vertices, indices), new UniversePosition(zone, new double3(0, -10, 0)));
         ground.Scale = 20;
@@ -941,6 +941,27 @@ public sealed unsafe class AtmosphereTests : IDisposable
         TestContext.Current.TestOutputHelper?.WriteLine($"torchlit ground: {lit:E3} cd/m², expected {expected:E3}, {dark:E3} without it");
         Assert.Equal(1, (lit - dark) / expected, 0.1);
 
+        // A block halfway between the torch and the ground takes its light, from whichever side it comes; one beside the way
+        // takes none.
+        renderer.ViewPass!.LocalShadowOverride = new LocalShadowSettings(1, 256, 4, OnlyStanding: false, Faces: 6, CasterLevels: false, FadeSeconds: 0);
+        var block = renderer.AddMesh(renderer.CreateMesh(vertices, indices), new UniversePosition(zone, new double3(0, 50, 0)));
+        block.Scale = 0.3f;
+        foreach (var at in (double3[])[new(1, 2, 0.8), new(2, 0.9, 0), new(-2, 0.9, 0), new(0, 0.9, 2), new(0, 0.9, -2)])
+        {
+            torch.Position = new UniversePosition(zone, at);
+            block.Position = new UniversePosition(zone, new double3(0, 50, 0));
+            var open = Shown() - dark;
+            block.Position = new UniversePosition(zone, at * 0.5);
+            var shaded = Shown() - dark;
+            block.Position = new UniversePosition(zone, (at * 0.5) + new double3(0, 1, 0));
+            var beside = Shown() - dark;
+            TestContext.Current.TestOutputHelper?.WriteLine($"torch at {at}: {open:E3} open, {shaded:E3} behind the block, {beside:E3} beside it");
+            Assert.InRange(shaded, -1e-3 * open, 0.02 * open);
+            Assert.InRange(beside, 0.97 * open, 1.03 * open);
+        }
+
+        Assert.True(renderer.RemoveMesh(block));
+        torch.Position = new UniversePosition(zone, new double3(1, 2, 0));
         torch.Reach = 2;
         Assert.InRange(Shown() - dark, -1e-4 * expected, 1e-4 * expected);
         (torch.Reach, torch.Cone) = (20, new LightCone(new double3(0, 1, 0), 0.3, 0.6));

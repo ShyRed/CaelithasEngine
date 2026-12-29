@@ -14,6 +14,7 @@ internal sealed unsafe class SdlPlatformWindow : IWindow
     private bool _displayStale = true;
     private bool _disposed;
     private bool _cursorVisible = true;
+    private bool _mouseHeld;
 
     public SdlPlatformWindow(SdlPlatform owner, SdlWindow handle, PlatformSettings settings)
     {
@@ -71,6 +72,21 @@ internal sealed unsafe class SdlPlatformWindow : IWindow
             else
             {
                 Sdl.Mouse.HideCursor();
+            }
+        }
+    }
+
+    // SDL3's relative mode: it hides the cursor by itself, and rests while the window has no focus.
+    public bool IsMouseHeld
+    {
+        get => _mouseHeld;
+        set
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (value != _mouseHeld)
+            {
+                _mouseHeld = value;
+                Sdl.Mouse.SetWindowRelativeMouseMode(_handle, value);
             }
         }
     }

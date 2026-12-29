@@ -235,6 +235,68 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
         Assert.Equal(0, renderer.Gpu.ValidationErrorCount);
     }
 
+    // Three stone walkers beside the field wall: an Authority on its own thread moves them while Frames draw them, without a
+    // validation error, and a Frame with all their stones in it allocates nothing. Its screenshot is kept for a person. Then the
+    // main menu and a second morning: they begin it anew, and don't fly there from where the first one ended.
+    [Fact]
+    public void Stone_walkers_roam_the_meadow_and_a_Frame_with_them_allocates_nothing()
+    {
+        var pack = Path.Combine(Artifacts(), "packs", "caelithaskingdoms.cpack");
+        Assert.True(File.Exists(pack), $"The walkers need the sample's cooked Pack at {pack}, as the morning does.");
+
+        using var folder = new TemporaryFolder();
+        var walkers = folder.Combine("out", "walkers.png");
+        string[] args =
+        [
+            "--walkers", "3", "--structures",
+            "--expect-focus", "Play", "--press", "Key/Enter",
+            "--stop", "meadow", "--face", "265", "--settle", "--wait", "60", "--screenshot", walkers,
+            "--press", "Key/Escape", "--expect-focus", "Resume", "--press", "Key/Up",
+            "--expect-focus", "Main menu", "--press", "Key/Enter", "--expect-focus", "Play", "--press", "Key/Enter",
+            "--stop", "meadow", "--settle", "--wait", "10",
+            "--quit",
+            "--validation", "--timeout", "600",
+        ];
+        var time = new FakeTimeProvider();
+        var watch = new WalkerWatch();
+        using var app = KingdomsGame.Build(args, builder =>
+        {
+            builder.Time = time;
+            builder.SettingsStore = new InMemorySettingsStore { Text = Settings };
+            builder.UseRendering(new RenderingOptions { MainWindow = new WindowOptions { Title = "Walkers", Size = new int2(640, 360) } });
+            builder.UseAssets(new AssetOptions
+            {
+                AssetsDirectory = folder.Combine("assets"),
+                PacksDirectory = Path.GetDirectoryName(pack)!,
+                CacheDirectory = cache.Directory,
+            });
+            builder.Use(new FixedStep(time));
+            builder.Use(watch);
+        });
+
+        var exitCode = (ExitCode)KingdomsGame.Run(app);
+
+        Assert.Equal(ExitCode.Passed, exitCode);
+        Keep(walkers, "stone-walkers");
+        Assert.Equal(2, watch.Mornings);
+        TestContext.Current.TestOutputHelper?.WriteLine($"A walker got {watch.Furthest:F1} m far, and its longest step from Frame to Frame was {watch.LongestStep:F2} m.");
+        Assert.InRange(watch.Furthest, 2, 60);
+
+        // A Frame is a quarter of a second here, of which the Authority catches up with a sixth: at 1 m/s a body goes 0.2 m, and
+        // a leg on its way some twice that.
+        Assert.InRange(watch.LongestStep, 0.01, 1);
+        Assert.True(app.Context.Authority.TicksRun > 100, $"The Authority ran {app.Context.Authority.TicksRun} Ticks.");
+        Assert.True(app.Context.Services.TryGet<WalkerDraw>(out var draw) && draw.IsMade, "A walker's stone has no mesh yet.");
+        for (var i = 0; i < draw.CountShown; i++)
+        {
+            Assert.DoesNotContain(null, draw.StonesOf(i).ToArray());
+        }
+
+        app.Context.Client.RunFrame();
+        Allocations.AssertNone(app.Context.Client.RunFrame, runs: 50);
+        Assert.Equal(0, app.Context.Rendering.Gpu.ValidationErrorCount);
+    }
+
     // The home's sky over a generated body (docs/plans/worlds-sessions-runtime.md, W2c): Play waits until its map is made,
     // and its orbit and coast stops draw without a validation error, the way down between them too, while its ground changes
     // step by step as it is made (W2e). In between the main menu ends the morning, and the next Play goes on with the ground as
@@ -509,6 +571,48 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
         var target = Path.Combine(Artifacts(), "screenshots", "kingdoms", name + ".png");
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
         File.Copy(path, target, overwrite: true);
+    }
+
+    // Follows the first stone of each walker in the renderer: in how many mornings the first walker's was there, how far any got from
+    // where it was first seen in one, and the longest way of any from one Frame to the next, in metres.
+    private sealed class WalkerWatch : Feature, IFrameSystem
+    {
+        private readonly double3?[] _first = new double3?[WalkerRules.Most];
+        private readonly double3?[] _last = new double3?[WalkerRules.Most];
+
+        public int Mornings { get; private set; }
+
+        public double Furthest { get; private set; }
+
+        public double LongestStep { get; private set; }
+
+        public override string UseCall => "Use(new WalkerWatch())";
+
+        public override ProcessRoles Roles => ProcessRoles.Client;
+
+        public void Frame(in FrameContext frame)
+        {
+            if (!frame.Game.Services.TryGet<WalkerDraw>(out var draw))
+            {
+                return;
+            }
+
+            for (var i = 0; i < draw.CountShown; i++)
+            {
+                var place = draw.StonesOf(i)[0]?.Position.Offset;
+                if (place is { } at)
+                {
+                    Mornings += i == 0 && _last[i] is null ? 1 : 0;
+                    _first[i] = _last[i] is null ? at : _first[i];
+                    Furthest = Math.Max(Furthest, (at - _first[i]!.Value).Length());
+                    LongestStep = Math.Max(LongestStep, (at - (_last[i] ?? at)).Length());
+                }
+
+                _last[i] = place;
+            }
+        }
+
+        protected override void Start(GameContext game) => game.Client.Add(this);
     }
 
     // Moves the fake clock one step at the end of every Frame, after the morning and the renderer have used it, except
