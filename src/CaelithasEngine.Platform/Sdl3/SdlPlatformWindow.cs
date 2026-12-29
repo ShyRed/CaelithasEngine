@@ -34,6 +34,9 @@ internal sealed unsafe class SdlPlatformWindow : IWindow
 
     public uint Id { get; }
 
+    // The HWND; 0 on other systems.
+    internal nint WindowsHandle => (nint)Sdl.PInvoke.GetPointerProperty(Sdl.Video.GetWindowProperties(_handle), Sdl.Constants.PropWindowWin32HwndPointer, null);
+
     public int2 Size { get; private set; }
 
     public int2 PixelSize { get; private set; }
@@ -247,7 +250,7 @@ internal sealed unsafe class SdlPlatformWindow : IWindow
         var peak = _settings.DefaultPeakNits;
         if (OperatingSystem.IsWindows())
         {
-            var hwnd = (nint)Sdl.PInvoke.GetPointerProperty(Sdl.Video.GetWindowProperties(_handle), Sdl.Constants.PropWindowWin32HwndPointer, null);
+            var hwnd = WindowsHandle;
             if (hwnd != 0 && WindowsDisplay.TryRead(hwnd, out var facts))
             {
                 isHdr = facts.IsHdr;

@@ -47,7 +47,8 @@ public interface IPlatform : IDeviceEventSource, IDisposable
     /// <para>
     /// A deaf platform reports no key, mouse, wheel, text or gamepad input and no pads, its windows have no mouse over them,
     /// count as focused whatever has the focus, and never hold the mouse. So neither the cursor nor a click elsewhere
-    /// changes what the app does. Windows still open, though without taking the focus, close, resize and minimise, and quit is still reported.
+    /// changes what the app does. Windows still open, though without taking the focus and, on Windows, below all others. They close,
+    /// resize and minimise as ever, and quit is still reported.
     /// </para>
     /// <para>
     /// <c>UsePlatform()</c> sets it at its start and again before the first poll, to <see cref="Core.Hosting.ScriptedRun.IsDeaf"/>. Set it only before
