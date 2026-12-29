@@ -224,7 +224,11 @@ internal sealed class RiverNetwork
             // Rivers come together at an acute angle, downstream.
             var way = third + (joint.Along * (Downstream * third.Length()));
             way *= third.Length() / way.Length();
-            return new RiverReach(_shape, own, from.Curve, from.Place + third + aside, joint.Place - way, joint.Place, (_levels[node], joint.Level), (water, water), (from.Swing, end.Swing), (from.Bent, joint.Bent), joins: true);
+            return new RiverReach(_shape, own, from.Curve, from.Place + third + aside, joint.Place - way, joint.Place, (_levels[node], joint.Level), (water, water), (from.Swing, end.Swing), (from.Bent, joint.Bent), joins: true)
+            {
+                IsFirst = isSource,
+                IsLast = true,
+            };
         }
 
         return new RiverReach(
@@ -237,7 +241,11 @@ internal sealed class RiverNetwork
             (_levels[node], _levels[to]),
             (water, water + (_gains[to] * _cubicMetres)),
             (from.Swing, end.Swing),
-            (from.Bent, end.Bent));
+            (from.Bent, end.Bent))
+        {
+            IsFirst = isSource,
+            IsLast = DownOf(to) < 0,
+        };
     }
 
     /// <summary>The node from which a river's last reach goes: into the river it joins, or into the water it ends in.</summary>

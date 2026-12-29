@@ -16,9 +16,14 @@ public sealed class TerrainCullTests
 {
     private const double Radius = 6_371_000;
 
-    // The PR suite checks 12 cameras, about 0.5 s; the Slow variant sweeps 200 nightly.
-    [Fact]
-    public void Culling_keeps_every_Node_with_a_vertex_in_sight() => KeepEveryNodeInSight(seed: null, iter: 12);
+    // Sees a Node whose parent's sea stands higher than its own only over the horizon.
+    private const string OverTheHorizon = "0NNqKvU5pVw7";
+
+    // The PR suite checks 12 cameras, about 0.5 s, and one that once failed; the Slow variant sweeps 200 nightly.
+    [Theory]
+    [InlineData(null, 12)]
+    [InlineData(OverTheHorizon, 1)]
+    public void Culling_keeps_every_Node_with_a_vertex_in_sight(string? seed, int cameras) => KeepEveryNodeInSight(seed, cameras);
 
     [Fact]
     [Trait("Category", "Slow")]
@@ -99,12 +104,14 @@ public sealed class TerrainCullTests
         }
 
         var level = double.Lerp(heights.Min(), heights.Max(), share);
-        var sea = new SeaSurface(surface, level);
-        chunk.BuildLiquid(sea);
+        ISurface sea = new SeaSurface(surface, level);
         if (above != chunk)
         {
-            above.BuildLiquid(new SeaSurface(surface, level + surface.LevelError(above.Node.Level)));
+            sea = new SteppedSea(sea, new SeaSurface(surface, level + surface.LevelError(above.Node.Level)), above.Node.Level);
+            above.BuildLiquid(sea);
         }
+
+        chunk.BuildLiquid(sea);
 
         var depths = chunk.LiquidDepths.ToArray();
         var (coarser, coarserDepths) = (above.Points.ToArray(), above.LiquidDepths.ToArray());
@@ -116,8 +123,8 @@ public sealed class TerrainCullTests
         }
 
         Assert.True(streamer.IsResident(chunk.Node, out var slot));
-        var bounds = streamer.LiquidOf(slot).Bounds;
-        var past = eye.PastHorizon(bounds.Centre, bounds.Radius, Radius + level, Radius + level);
+        var (bounds, highest) = (streamer.LiquidOf(slot).Bounds, streamer.LiquidOf(slot).Highest);
+        var past = eye.PastHorizon(bounds.Centre, bounds.Radius, Radius + level, Radius + highest);
         var shown = 0;
         foreach (var factor in (double[])[0, 0.5, 1])
         {
@@ -240,4 +247,32 @@ public sealed class TerrainCullTests
     private static double Dot(double3 a, double3 b) => (a.X * b.X) + (a.Y * b.Y) + (a.Z * b.Z);
 
     private static double Length(double3 v) => Math.Sqrt(Dot(v, v));
+
+    // A sea that stands at another level in the Nodes of one level, as a river does whose banks that level can't hold.
+    private sealed class SteppedSea(ISurface sea, ISurface other, int level) : ISurface
+    {
+        public double Radius => sea.Radius;
+
+        public bool IsForLookingOnly => sea.IsForLookingOnly;
+
+        public HeightRange Bounds(NodeId node) => sea.Bounds(node);
+
+        public double LevelError(int nodeLevel) => sea.LevelError(nodeLevel);
+
+        public double NodeError(NodeId area, int nodeLevel) => sea.NodeError(area, nodeLevel);
+
+        public SurfaceEstimate Estimate(NodeId node) => sea.Estimate(node);
+
+        public void Build(NodeId node, SurfaceChunk chunk) => sea.Build(node, chunk);
+
+        public SurfaceSample Sample(double3 direction) => sea.Sample(direction);
+
+        public LiquidSample SampleLiquid(double3 direction) => sea.SampleLiquid(direction);
+
+        public HeightRange LiquidBounds(NodeId node) => At(node).LiquidBounds(node);
+
+        public void BuildLiquid(NodeId node, Span<LiquidSample> samples) => At(node).BuildLiquid(node, samples);
+
+        private ISurface At(NodeId node) => node.Level == level ? other : sea;
+    }
 }

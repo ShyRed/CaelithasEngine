@@ -1,0 +1,153 @@
+using System.Numerics;
+using Brutal.Numerics;
+using CaelithasEngine.Procedural.Effects;
+using CaelithasEngine.Rendering;
+using CaelithasEngine.Rendering.Terrain;
+using CaelithasEngine.Universe;
+using CaelithasEngine.Universe.Surfaces;
+
+namespace CaelithasKingdoms.Game;
+
+/// <summary>An Effect a run can show ahead of the player.</summary>
+public enum ShownEffect
+{
+    /// <summary>None.</summary>
+    None,
+
+    /// <summary><see cref="EffectRecipes.FootDust"/>.</summary>
+    Dust,
+
+    /// <summary><see cref="EffectRecipes.Sparks"/>.</summary>
+    Sparks,
+
+    /// <summary>Smoke that fills the whole View, more of it than any Quality draws: what the fill limit costs.</summary>
+    Smoke,
+}
+
+// The morning's Effects: dust under the player's feet where the ground is dry or bare, and one a run asks to see (--effect). Owned by
+// the main thread.
+internal sealed class SampleEffects(Renderer renderer)
+{
+    // Between two steps, metres, and the speed from which a step raises all it can.
+    private const double Stride = 0.75;
+    private const double Fastest = 5;
+
+    // Ground less than this over a liquid beside it is damp, metres.
+    private const double Damp = 0.3;
+
+    // Between two bursts of the one a run asks for, seconds.
+    private const double Every = 0.5;
+
+    // Dust of dry earth, for a run at home.
+    private static readonly Vector3 Earth = EffectRecipes.DustOf(new(0.13f, 0.10f, 0.075f));
+
+    // Grey smoke of a wet fire, so wide and thick that the fill limit thins it out at every Quality.
+    private static readonly EffectRecipe Smoke = new()
+    {
+        Parts =
+        [
+            new("smoke")
+            {
+                Births = Births.PerSecond(120), From = BirthPlace.Disc(1.5), Life = (3, 6),
+                Motion = new() { Speed = (0.2, 1), Spread = 0.8f, Lift = 0.4f, Drag = 0.8f, Wind = 0.2f },
+                Width = [(0, 0.8), (1, 3.5)], Color = new(0.55f), Opacity = [(0, 0), (0.15, 0.5), (1, 0)],
+            },
+        ],
+    };
+
+    private Effect? _smoke;
+    private EffectRecipe? _dust;
+    private Vector3 _colour;
+    private double _walked;
+    private double _wait;
+
+    public ShownEffect Shown { get; set; }
+
+    // Whether there is something to show or to take away.
+    public bool IsShowing => Shown != ShownEffect.None || _smoke is not null;
+
+    // Where it shows, metres ahead of the player.
+    public double Ahead { get; set; }
+
+    // One that shows nothing, while the picture is still closed: the first Effect makes what draws them.
+    public void Start(FrameId frame) => renderer.TryBurst(EffectRecipes.FootDust, new UniversePosition(frame, default), new() { Strength = 0 });
+
+    // The player came to another world: its dust falls as its weight and air have it, or there is none, where the ground is damp or snow
+    // lies on it.
+    public void Arrive(OtherWorld? world)
+    {
+        _dust = null;
+        if (world is null || world.Tint.Colour is not { } colour || world.Tint.Snow == TerrainSnow.Everywhere)
+        {
+            return;
+        }
+
+        _colour = EffectRecipes.DustOf(new Vector3(colour.X, colour.Y, colour.Z));
+        _dust = Of(world.Body.Pressure < DawnScene.LeastAir, world.Pull);
+    }
+
+    // A step each stride, where the last one ended; none that raises dust in a liquid or on its damp rim.
+    public void Walk(double metres, double speed, ISurface ground, FrameId frame, double3 up)
+    {
+        _walked += metres;
+        if (_walked >= Stride)
+        {
+            _walked %= Stride;
+            if (_dust is not { } dust)
+            {
+                return;
+            }
+
+            var height = ground.Sample(up).Height;
+            if (ground.SampleLiquid(up).DepthAt(height - Damp) <= 0)
+            {
+                renderer.TryBurst(dust, new UniversePosition(frame, up * (ground.Radius + height)), new() { Up = up, Tint = _colour, Strength = Math.Clamp(speed / Fastest, 0.3, 1) });
+            }
+        }
+    }
+
+    // The one a run asks for, over and over.
+    public void Show(double seconds, UniversePosition ground, double3 up)
+    {
+        if (Shown == ShownEffect.Smoke && _smoke is null)
+        {
+            _smoke = renderer.AddEffect(Smoke, ground);
+            _smoke.Up = up;
+        }
+        else if (Shown != ShownEffect.Smoke && _smoke is not null)
+        {
+            renderer.RemoveEffect(_smoke);
+            _smoke = null;
+        }
+
+        _wait -= seconds;
+        if (Shown is ShownEffect.None or ShownEffect.Smoke || _wait > 0)
+        {
+            return;
+        }
+
+        _wait = Every;
+        if (Shown == ShownEffect.Dust)
+        {
+            renderer.TryBurst(_dust ?? EffectRecipes.FootDust, ground, new() { Up = up, Tint = _dust is null ? Earth : _colour });
+        }
+        else
+        {
+            renderer.TryBurst(EffectRecipes.Sparks, new UniversePosition(ground.Frame, ground.Offset + (up * 0.9)), new() { Up = up });
+        }
+    }
+
+    // Without air nothing hangs in it: every grain flies like a stone and comes down again.
+    private static EffectRecipe Of(bool airless, double gravity)
+    {
+        if (!airless)
+        {
+            return EffectRecipes.FootDust;
+        }
+
+        return EffectRecipes.FootDust with
+        {
+            Parts = [.. EffectRecipes.FootDust.Parts.Select(part => part with { Life = (0.7, 1.4), Height = null, Motion = part.Motion with { Drag = 0, Lift = (float)-gravity, Spread = 0.9f, Speed = (0.5, 1.3) } })],
+        };
+    }
+}

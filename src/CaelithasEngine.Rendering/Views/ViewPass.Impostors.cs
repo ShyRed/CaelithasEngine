@@ -26,7 +26,7 @@ internal sealed unsafe partial class ViewPass
 
     // The buckets of mesh commands, kind * 6 + shading * 2 + doubleSided; the Impostors' bucket follows them, fading
     // and not alike, since its one fragment shader dithers both its coverage and its fade.
-    internal const int MeshBuckets = 12;
+    internal const int MeshBuckets = 18;
     internal const int ImpostorBucket = MeshBuckets;
 
     private readonly VkShaderModule[] _impostorModules = new VkShaderModule[ShadingPreset.All.Length];

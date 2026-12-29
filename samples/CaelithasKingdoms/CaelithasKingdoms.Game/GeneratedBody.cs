@@ -78,6 +78,9 @@ internal sealed class GeneratedBody
         (_option, Galaxy) = (option, galaxy);
         Body = game.Bodies.Add(option.Recipe(radius), place);
         game.RunLog.SetFact("Body", $"Seed {option.Seed.Value.ToString(CultureInfo.InvariantCulture)}, {(option.IsShape ? "from its first shape on" : option.IsFresh ? "coarse map, exact ground made anew" : "coarse map")}, for looking only");
+
+        // What a lab compares before it takes a place of its own body for one of this.
+        game.RunLog.SetFact("Body's map", string.Create(CultureInfo.InvariantCulture, $"radius {Body.Bake!.Recipe.Radius:F1} m, key {Body.Bake.Key:x32}"));
     }
 
     public Body Body { get; }

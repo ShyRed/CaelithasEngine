@@ -194,6 +194,12 @@ internal readonly struct RiverReach
     /// (<see cref="RiverEnds"/>). Beyond there is no river.</summary>
     public double End { get; private init; }
 
+    /// <summary>Whether no river comes from above it.</summary>
+    public bool IsFirst { get; init; }
+
+    /// <summary>Whether its river goes no further: it ends there, or in another one.</summary>
+    public bool IsLast { get; init; }
+
     /// <summary>How far the water falls, in metres.</summary>
     public double Fall => Levels.From - Levels.To;
 

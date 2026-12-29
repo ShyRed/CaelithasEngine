@@ -120,6 +120,16 @@ internal sealed unsafe class MistPass : IDisposable
     // A View's Froxels.
     public int3 Grid { get; }
 
+    // The sum of View v's mist this Frame, in GENERAL, for what draws in the air after the mist, and mist.slang's grown.x; false
+    // where none was drawn. After RecordLight.
+    [HotPath]
+    public bool TrySum(int v, out VkImageView sum, out float grown)
+    {
+        var drawn = v < _grids.Count && _grids[v].Drawn;
+        (sum, grown) = (drawn ? _grids[v].ImageViews[ViewGrid.Sum] : default, (float)(Math.Exp(Curve) - 1));
+        return drawn;
+    }
+
     public static void RecordLight(in PassContext pass) => ((MistPass)pass.State!).RecordLightInto(pass);
 
     public static void RecordOver(in PassContext pass) => ((MistPass)pass.State!).RecordOverInto(pass);
@@ -234,7 +244,7 @@ internal sealed unsafe class MistPass : IDisposable
             Barrier(commands, VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageReadBit);
             table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _add);
             table.vkCmdDispatch.Invoke(commands, (Grid.X + 7) / 8, (Grid.Y + 7) / 8, 1);
-            Barrier(commands, VkPipelineStageFlags2.FragmentShaderBit, VkAccessFlags2.ShaderSampledReadBit);
+            Barrier(commands, VkPipelineStageFlags2.FragmentShaderBit | VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderSampledReadBit);
         }
     }
 

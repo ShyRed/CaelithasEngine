@@ -468,7 +468,14 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         if (_slotLiquid.Length > 0 && _slotLiquid[slot].Kind is not null)
         {
             var off = hasParent ? _surface.LevelError(node.Level - 1) : 0;
-            _slotLiquid[slot] = _slotLiquid[slot] with { Bounds = Around(_slotLiquidQuarters, _slotLiquidQuarters).Sphere(spacing + off) };
+
+            // The parent's may stand higher over the same ground, as a river's level goes with its banks, and those with the level.
+            var highest = _surface.LiquidBounds(node).Max;
+            _slotLiquid[slot] = _slotLiquid[slot] with
+            {
+                Bounds = Around(_slotLiquidQuarters, _slotLiquidQuarters).Sphere(spacing + off),
+                Highest = hasParent ? Math.Max(highest, _surface.LiquidBounds(node.Parent).Max) : highest,
+            };
         }
 
         NodeBox Around(NodeBox[] own, NodeBox[] above)
@@ -763,10 +770,11 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         var margin = bounds.Radius * NearRadii;
         if (!_eye.InFrustum(bounds.Centre, margin) || _eye.BelowHorizon(bounds.Centre, margin, _ground))
         {
-            // Children in view last Frame are held one more, in case the View turns back.
+            // Children in use last Frame are held one more, in case the View turns back. No longer: they don't count towards the budget, so held for
+            // good they fill the pool unseen, and what is in view finds no slot.
             for (var c = 0; c < 4; c++)
             {
-                if (_resident.TryGetValue(node.Child(c), out var held))
+                if (_resident.TryGetValue(node.Child(c), out var held) && _slotUsed[held] >= _frame - 1)
                 {
                     Hold(held);
                 }
@@ -912,7 +920,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         _scheduler.Dispose();
     }
 
-    // A chunk's liquid, but for its sphere (Bound). Its
+    // A chunk's liquid, but for its sphere and how high it stands (Bound). Its
     // coarse grid's chords sink under the level by their span squared over eight radii, which must stay within what
     // selection lets the level's ground be off by.
     private SlotLiquid LiquidOf(SurfaceChunk chunk, int slot, double spacing)
@@ -928,9 +936,8 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         var span = TerrainDraw.DrownedStep * spacing;
         var sag = span * span / (8 * _surface.Radius);
         var coarse = chunk.Drowned && sag <= _surface.LevelError(chunk.Node.Level);
-        var highest = _surface.LiquidBounds(chunk.Node).Max;
         LiquidBoxesOf(chunk, quarters, out var wetAfter);
-        return new SlotLiquid(kind, chunk.LiquidLevel, chunk.Drowned, coarse, default, highest, sag, wetAfter);
+        return new SlotLiquid(kind, chunk.LiquidLevel, chunk.Drowned, coarse, default, default, sag, wetAfter);
     }
 
     // The boxes around a chunk's liquid, a quarter each and empty where none shows: each ground point lifted to the level, as water.slang does.
@@ -955,8 +962,9 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
             for (var i = 0; i < SurfaceChunk.Samples; i++)
             {
                 var sample = SurfaceChunk.IndexOf(i, j);
-                wetAfter |= depths[sample] >= 0;
-                if (depths[sample] + (higher.IsEmpty ? 0 : Math.Max(higher[sample], 0)) >= 0)
+                var isLine = chunk.IsBesideLine(sample);
+                wetAfter |= depths[sample] >= 0 || isLine;
+                if (depths[sample] + (higher.IsEmpty ? 0 : Math.Max(higher[sample], 0)) >= 0 || isLine)
                 {
                     for (var y = Math.Max((j - Near - 1) >> 3, 0); y <= Math.Min((j + Near) >> 3, Blocks - 1); y++)
                     {
@@ -986,7 +994,9 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
                     }
 
                     var p = points[index];
-                    p *= 1 + (depths[index] / Math.Sqrt(double3.Dot(p, p)));
+                    // Beside a river too narrow for the grid the liquid lies on the ground (water.slang).
+                    var lift = chunk.IsBesideLine(index) ? Math.Max(depths[index], 0) : depths[index];
+                    p *= 1 + (lift / Math.Sqrt(double3.Dot(p, p)));
                     box = box.With(p);
                 }
             }
