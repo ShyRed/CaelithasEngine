@@ -45,7 +45,7 @@ internal sealed class OtherWorld(string name, int place, Body body)
     public CoarseSurface? Coarse { get; set; }
 
     // Its ground's colour, made with it.
-    public WorldTint Tint { get; set; }
+    public WorldKind Kind { get; set; }
 
     // Its gravity in m/s², made with its ground too, as the report it comes from takes some 20 ms.
     public double Pull { get; set; }
@@ -357,7 +357,7 @@ internal sealed class OtherWorlds(GameContext game, DawnWorld home, ReferenceFra
 
         if (world.Making is { } made)
         {
-            (world.Coarse, world.Tint, world.Pull, world.Making) = (made.Ground, made.Tint, made.Pull, null);
+            (world.Coarse, world.Kind, world.Pull, world.Making) = (made.Ground, made.Kind, made.Pull, null);
         }
 
         (world.Landing, world.LandingSun) = (search.Search.Found[0], search.Sun);
@@ -424,7 +424,7 @@ internal sealed class GroundWork
 
     public CoarseSurface? Ground { get; private set; }
 
-    public WorldTint Tint { get; private set; }
+    public WorldKind Kind { get; private set; }
 
     public double Pull { get; private set; }
 
@@ -445,7 +445,7 @@ internal sealed class GroundWork
     {
         try
         {
-            (Ground, Tint) = (new CoarseSurface(recipe, map), WorldTint.Of(map, recipe, pressure, DawnScene.Meadow));
+            (Ground, Kind) = (new CoarseSurface(recipe, map), WorldKinds.Of(map, recipe, pressure));
             Pull = recipe.Check().Gravity;
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)

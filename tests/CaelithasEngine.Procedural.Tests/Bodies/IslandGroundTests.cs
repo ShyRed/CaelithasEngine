@@ -39,8 +39,8 @@ public sealed class IslandGroundTests
         for (var k = 0; k < 200; k++)
         {
             var place = Beside(k * 2.399963, 120_000 * size * Math.Sqrt(k / 200.0));
-            var (height, covered) = (surface(NodeAt(12)).Sample(place).Height, surface(NodeAt(12)).SampleClass(place)!.Name);
-            Assert.True(height < 0 == covered is "sea", $"{covered} at {height:F1} m.");
+            var (height, covered) = (surface(NodeAt(12)).Sample(place).Height, surface(NodeAt(12)).SampleClass(place)!);
+            Assert.True(height < 0 == (covered.Liquid == SurfaceLiquid.Sea), $"{covered.Name} at {height:F1} m.");
         }
 
         var usual = 350 * size * shape.Height;

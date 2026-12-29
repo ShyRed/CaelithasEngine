@@ -73,7 +73,7 @@ internal static class TerrainPosition
 
 // One encoded sample, as terrain.slang's TileSample holds it after its two loads from the Tile Pool: the point's whole
 // units as floats, the packed normal, then the 16-bit fractions of x and y in one word and of z in the low half of the
-// last.
+// last, whose high half the Tile Pool fills with the point's classes.
 internal readonly struct TileSample(float3 high, uint normal, uint lowXY, uint lowZ)
 {
     public readonly float3 High = high;

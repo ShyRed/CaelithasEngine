@@ -1,0 +1,40 @@
+# Ground by Surface Class
+
+Status: built (W7b) · Package: `CaelithasEngine.Rendering` (`GroundByClass`, `ClassGround`, `TerrainMaterial.Classes`; internal `ClassGrounds`, `NodeClasses`, `terrain.slang`'s `HasClasses`) · Which class lies where: [body-surface-classes.md](body-surface-classes.md)
+
+A terrain draws each Surface Class of its Surface as the game says. **The Surface's table says where a class lies, `GroundByClass` what it looks like,** so a game changes either alone.
+
+## What a game sets
+
+`GroundByClass` goes from a class's name to a `ClassGround`, with one for every class it doesn't name:
+
+- **`Layer`:** its textures, as any `TerrainLayer`.
+- **`Colour`:** what it looks like from far. Past 800 m it is all that shows, and no texture is read.
+- **`IsTinted`:** whether that colour takes the textures' own place near by too, with their fine detail on it. So one material serves many kinds of ground. **`Relief`** says how much of that detail shows: snow has little.
+- **`Grows`:** whether grass may stand there: then the colour is its sward's.
+
+A Surface without classes, or a material without `Classes`, is drawn as before, by the same shader: the four layers by height and slope, snow by height.
+
+## Decisions
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| Where the class is | 16 bits beside each point in the Tile Pool, which nothing used: two classes and a share | No memory and no read more |
+| What a Node carries | Four classes with their materials' rows and colours, in the same 32 bytes of its record as the four layers | Nothing more to stream. By a count on four bodies hardly any Node near by has more than three |
+| Its parent's classes | They are among the four, after its own | A Node far off is drawn by its parent's points. Where one had a class the Node lacked, its ground showed as a square |
+| More than four | From 60 m between two points on, each point then takes its own class's colour. So do all Nodes to level 6, a third and more of which have more than four | From orbit a Node may hold fifteen. Near by, what is left over takes the fourth's ground: under 1 % of a Node |
+| Weights | By the vertex, 1 for a point's class and 0 for the others, blended by the GPU between points | Numbers of classes can't be blended: between 3 and 9 doesn't lie 6 |
+| In a pixel | The two strongest, blended by height, as ever | Nothing new to pay |
+| While the textures are read | What only the end needs of the classes waits two numbers to a register, in half precision | That is where a pixel holds the most. Held plainly, an AMD integrated GPU took 249 vector registers, over our limit of 240; now 240, as the fullest shader did before |
+| A pipeline of its own | A specialization constant. Made beside the game with those for changing ground, first for the Shading Preset in use (`TerrainDraw.PrepareSteps`); without that, in the first Frame with such ground | Ground without classes keeps its shader. Made in that Frame, pipelines a driver hadn't seen held it up for 9.5 s on a fast GPU and 14.6 s on an integrated one |
+| From vertex to pixel | No value more: height, slope and one more carry weights instead | One output more lost an AMD integrated GPU the device ([gpu-workarounds.md](gpu-workarounds.md)) |
+| While ground changes | A terrain keeps numbers of its own for classes, by their names | A step may go to a Surface with another table, as when a body is replaced, and Nodes of both lie side by side until all are built. By the tables' numbers one would show the other's ground |
+| Far patches | Their hues only where grass grows; other ground gets lighter and darker by them | They are a meadow's: on ice they were pink and green |
+
+**Considered and not built:** a map of classes around the camera, as grass has: slow to fill in flight, with an edge of its own. Weights painted into textures: made for land painted by hand.
+
+## Not done
+
+- **Grass by class** (W7d) and **materials of each Biome** (W7c): lava, ash and gravel first.
+- **A class changes at once when ground gets finer** while a player watches, as only the ground after the step has classes.
+- **Until its textures are there** a terrain shows the stand-in colours by height, not its classes'.

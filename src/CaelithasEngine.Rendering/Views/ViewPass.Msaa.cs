@@ -119,6 +119,7 @@ internal sealed unsafe partial class ViewPass
         // A terrain added later starts single-sampled; until a Frame records with it, its pipelines are unused.
         _content.Terrain?.UseSamples(_cache, samples);
         _content.Terrain?.UseHexTiling(_cache, _content.HexTiling);
+        _content.Terrain?.UseClasses(_cache);
         _content.Grass?.UseSamples(_cache, samples);
     }
 
