@@ -74,12 +74,6 @@ TerrainWater* waterOf(NodeRecord node)
     return (TerrainWater*)view->terrainWater + uint(node.morph.w);
 }
 
-float depthAt(float* depths, uint tile, int i, int j)
-{
-    // A sum of non-negative terms: see sampleAt.
-    return depths[tile + uint((j + 1) * int(Stride) + i + 1)];
-}
-
 // The floor's steepness at a sample: the tangent of the angle between its normal and the way up.
 float steepnessOf(float3 normal, float3 up)
 {
@@ -94,11 +88,14 @@ WaterVertex placedWater(uint vertex, uint instance, bool last)
     NodeRecord node = nodes[instance];
     NodeVertex place = nodeVertex(node, vertex, last);
     float* depths = waterOf(node)->depths;
-    uint tile = node.info.x * Stride * Stride;
+    // The parent's depths, or this Node's own there if the parent has none, as no liquid can rise above its ground.
+    int di = place.i & int(node.info.z >> 24);
+    int dj = place.j & int(node.info.z >> 24);
+    uint2 coarser = (node.info.y & 2u) != 0u ? place.at.yz : uint2(ownIndex(node, place.i - di, place.j - dj), ownIndex(node, place.i + di, place.j + dj));
     // Ground drawn lower than it stands has as much more water over it, so the level holds through a step.
-    float own = depthAt(depths, tile, place.i, place.j) + (place.higher.x * place.left);
-    float a = depthAt(depths, tile, place.i - place.di, place.j - place.dj) + (place.higher.y * place.left);
-    float b = depthAt(depths, tile, place.i + place.di, place.j + place.dj) + (place.higher.z * place.left);
+    float own = depths[place.at.x] + (place.higher.x * place.left);
+    float a = depths[coarser.x] + (place.higher.y * place.left);
+    float b = depths[coarser.y] + (place.higher.z * place.left);
     float3 normal;
     float3 normalA;
     float3 normalB;
@@ -110,9 +107,11 @@ WaterVertex placedWater(uint vertex, uint instance, bool last)
     WaterVertex o;
     o.depth = own;
     o.slope = steepnessOf(normal, up);
-    if ((place.di | place.dj) != 0 && place.k != 0.0)
+    // Where the parent has no liquid at one of the two, there is nothing to go to, and the depth stays until it takes over.
+    if (place.k != 0.0 && min(a, b) >= NoLiquid)
     {
-        lift += (((upA * a) + (upB * b)) * 0.5 - lift) * place.k;
+        float3 there = ((upA * a) + (upB * b)) * 0.5;
+        lift = place.k == 1.0 ? there : lift + ((there - lift) * place.k);
         o.depth += (((a + b) * 0.5) - own) * place.k;
         o.slope += (((steepnessOf(normalA, upA) + steepnessOf(normalB, upB)) * 0.5) - o.slope) * place.k;
     }
@@ -127,7 +126,7 @@ WaterVertex placedWater(uint vertex, uint instance, bool last)
     o.relative = p;
     o.up = up;
     // A sample without liquid has no surface to join: its triangles are dropped, as a NaN position drops them.
-    if (min(own, min(a, b)) < NoLiquid)
+    if (own < NoLiquid)
     {
         o.position = float4(asfloat(0x7FC00000u));
         o.depth = 0.0;

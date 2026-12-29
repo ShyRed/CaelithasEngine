@@ -334,8 +334,8 @@ public sealed class MotionTests : IDisposable
             SwayingTree => (Swaying(host, readbacks, size, frame), 300, null),
             MorphingTerrain => (Morphing(host, readbacks, size, frame, sea: null), 6000, null),
             MorphingTrench => (Morphing(host, readbacks, size, frame, sea: null, hasTrench: true), 6000, null),
-            MorphingWater => (Morphing(host, readbacks, size, frame, sea: 2), 4000, null),
-            MorphingHalfTerrain => (Morphing(host, readbacks, size, frame, sea: null, TerrainGrid.Half), 6000, null),
+            MorphingWater => (Morphing(host, readbacks, size, frame, sea: 2, hasLevels: true), 4000, null),
+            MorphingHalfTerrain => (Morphing(host, readbacks, size, frame, sea: null, TerrainGrid.Half, hasLevels: true, isBackwards: true), 6000, null),
             MorphingHalfWater => (Morphing(host, readbacks, size, frame, sea: 2, TerrainGrid.Half), 4000, null),
             _ => Sliding(host, readbacks, size, frame, up: scene == SlidingUp),
         };
@@ -649,22 +649,25 @@ public sealed class MotionTests : IDisposable
     // triangulates each quad along its (i, j) to (i + 1, j + 1) diagonal. Skirts hang under the edges and never show here.
     // With a sea, `sea` metres above the ground under the origin, the same grid is drawn again at its level, lifted and
     // morphed as water.slang does; the drowned Nodes' coarser grid is the same surface to well under a pixel.
+    // With levels, each level's ground lies differently, so a vertex is only right on the way to its parent's.
     // With a trench, its Nodes are finer than those beside them, and edges between Nodes of a level take the range both share.
-    private static Twin Morphing(TestHost host, Readbacks readbacks, int2 size, FrameId frame, double? sea, TerrainGrid grid = TerrainGrid.Full, bool hasTrench = false)
+    // Backwards, the camera moves 25 m away from the ground ahead, so some Nodes there have gone all the way to their parent's grid only since the
+    // last Frame: drawn without the points between already, those points' motion would be wrong.
+    private static Twin Morphing(TestHost host, Readbacks readbacks, int2 size, FrameId frame, double? sea, TerrainGrid grid = TerrainGrid.Full, bool hasTrench = false, bool hasLevels = false, bool isBackwards = false)
     {
         var renderer = host.Game.Rendering;
         renderer.Settings = renderer.Settings with { TerrainGrid = grid };
         var step = grid == TerrainGrid.Half ? 2 : 1;
 
         // On the half grid each level shows a quarter of the error, so these hills want more Nodes than 2,048 slots hold.
-        var (terrain, _) = AddGround(renderer, frame, radius: 6_371_000, detailHeight: 60, detailOctaves: hasTrench ? 1 : 6, sea, slots: 2048 * step, hasTrench);
+        var (terrain, _) = AddGround(renderer, frame, radius: 6_371_000, detailHeight: 60, detailOctaves: hasTrench ? 1 : 6, sea, slots: 2048 * step, hasTrench, hasLevels);
         var camera = new Camera { Position = new UniversePosition(frame, new double3(0, 40, 0)), Orientation = Rotation.About(double3.UnitX, -0.7), VerticalFieldOfView = 1.0 };
         renderer.AddView(camera);
         Settle(host, terrain);
         var aspect = size.X / (double)size.Y;
         var before = new CameraView(camera, aspect);
 
-        camera.Position = new UniversePosition(frame, new double3(0.5, 39, -8));
+        camera.Position = new UniversePosition(frame, isBackwards ? new double3(6, 38, 24) : new double3(0.5, 39, -8));
         camera.Orientation = Rotation.Compose(Rotation.About(double3.UnitY, 0.015), Rotation.About(double3.UnitX, -0.69));
         readbacks.Run(host);
         var now = new CameraView(camera, aspect);
@@ -684,35 +687,21 @@ public sealed class MotionTests : IDisposable
 
         var twin = new Twin(size);
         var chunk = new SurfaceChunk();
-        var relativeNow = new float3[SurfaceChunk.Stride * SurfaceChunk.Stride];
-        var relativeBefore = new float3[relativeNow.Length];
-        var levelNow = new float3[relativeNow.Length];
-        var levelBefore = new float3[relativeNow.Length];
+        const int length = SurfaceChunk.Stride * SurfaceChunk.Stride;
+        var own = (Now: new float3[length], Before: new float3[length], LevelNow: new float3[length], LevelBefore: new float3[length]);
+        var parent = (Now: new float3[length], Before: new float3[length], LevelNow: new float3[length], LevelBefore: new float3[length]);
         var corners = new Corner[SurfaceChunk.Samples * SurfaceChunk.Samples];
         var drawn = terrain.Streamer.Select(eye).ToArray(); // the View's own selection again: settled, so the same
         var between = 0;
         foreach (var node in drawn)
         {
-            surface.Build(node.Node, chunk);
-            chunk.BuildLiquid(surface);
-            for (var n = 0; n < relativeNow.Length; n++)
-            {
-                relativeNow[n] = TerrainPosition.Relative(TerrainPosition.Sample(chunk.Points[n], chunk.Normals[n], unit), offset);
-                relativeBefore[n] = relativeNow[n] + shift;
-                if (chunk.Liquid is not null)
-                {
-                    var up = Normalize(chunk.Points[n]);
-                    var lift = new float3((float)up.X, (float)up.Y, (float)up.Z) * chunk.LiquidDepths[n];
-                    levelNow[n] = relativeNow[n] + lift;
-                    levelBefore[n] = relativeBefore[n] + lift;
-                }
-            }
-
-            var range = TerrainMorph.Range(node.MorphStart, node.MorphEnd);
-            DrawGrid(node, range, relativeNow, relativeBefore, 1);
+            // Its parent's samples too, which it morphs into.
+            Place(node.Node.Level > 0 ? node.Node.Parent : node.Node, parent);
+            Place(node.Node, own);
+            DrawGrid(node, own.Now, own.Before, parent.Now, parent.Before, 1);
             if (chunk.Liquid is not null)
             {
-                DrawGrid(node, range, levelNow, levelBefore, Twin.Water);
+                DrawGrid(node, own.LevelNow, own.LevelBefore, parent.LevelNow, parent.LevelBefore, Twin.Water);
             }
         }
 
@@ -720,23 +709,41 @@ public sealed class MotionTests : IDisposable
         Assert.Equal(hasTrench, between > 0);
         return twin;
 
+        void Place(NodeId node, (float3[] Now, float3[] Before, float3[] LevelNow, float3[] LevelBefore) into)
+        {
+            surface.Build(node, chunk);
+            chunk.BuildLiquid(surface);
+            for (var n = 0; n < length; n++)
+            {
+                into.Now[n] = TerrainPosition.Relative(TerrainPosition.Sample(chunk.Points[n], chunk.Normals[n], unit), offset);
+                into.Before[n] = into.Now[n] + shift;
+                if (!chunk.LiquidDepths.IsEmpty)
+                {
+                    var up = Normalize(chunk.Points[n]);
+                    var lift = new float3((float)up.X, (float)up.Y, (float)up.Z) * chunk.LiquidDepths[n];
+                    into.LevelNow[n] = into.Now[n] + lift;
+                    into.LevelBefore[n] = into.Before[n] + lift;
+                }
+            }
+        }
+
         // The morph goes by the ground's distance, for the ground's own grid and for the liquid's above it.
-        void DrawGrid(in TerrainNode node, float2 range, float3[] placedNow, float3[] placedBefore, int id)
+        void DrawGrid(in TerrainNode node, float3[] placedNow, float3[] placedBefore, float3[] coarserNow, float3[] coarserBefore, int id)
         {
             for (var j = 0; j < SurfaceChunk.Samples; j += step)
             {
                 for (var i = 0; i < SurfaceChunk.Samples; i += step)
                 {
                     var index = SurfaceChunk.IndexOf(i, j);
-                    var factorNow = TerrainMorph.EdgeFactor(i, j, node.CoarserEdges, node.FinerEdges, node.MixedEdges, node.EdgeEnds, range, Length(relativeNow[index]));
-                    var factorBefore = TerrainMorph.EdgeFactor(i, j, node.CoarserEdges, node.FinerEdges, node.MixedEdges, node.EdgeEnds, range, Length(relativeBefore[index]));
-                    var isEdge = (i == 0 && node.MixedEdges.HasFlag(NodeEdges.MinX)) || (i == SurfaceChunk.Quads && node.MixedEdges.HasFlag(NodeEdges.MaxX))
-                        || (j == 0 && node.MixedEdges.HasFlag(NodeEdges.MinY)) || (j == SurfaceChunk.Quads && node.MixedEdges.HasFlag(NodeEdges.MaxY));
+                    var factorNow = TerrainMorph.Factor(node.Selection, i, j, Length(own.Now[index]));
+                    var factorBefore = TerrainMorph.Factor(node.Selection, i, j, Length(own.Before[index]));
+                    var isEdge = (i == 0 && node.Selection.MixedEdges.HasFlag(NodeEdges.MinX)) || (i == SurfaceChunk.Quads && node.Selection.MixedEdges.HasFlag(NodeEdges.MaxX))
+                        || (j == 0 && node.Selection.MixedEdges.HasFlag(NodeEdges.MinY)) || (j == SurfaceChunk.Quads && node.Selection.MixedEdges.HasFlag(NodeEdges.MaxY));
                     between += isEdge && ((i | j) & step) != 0 && factorNow is > 0 and < 1 ? 1 : 0;
                     corners[(j * SurfaceChunk.Samples) + i] = new Corner(
-                        Clip(now, Turn(turnNow, TerrainMorph.Position(placedNow, i, j, step, factorNow))),
-                        Clip(before, Turn(turnBefore, TerrainMorph.Position(placedBefore, i, j, step, factorBefore))),
-                        Clip(before, Turn(turnBefore, TerrainMorph.Position(placedBefore, i, j, step, factorNow))));
+                        Clip(now, Turn(turnNow, TerrainMorph.Position(node.Node, placedNow, coarserNow, i, j, step, factorNow))),
+                        Clip(before, Turn(turnBefore, TerrainMorph.Position(node.Node, placedBefore, coarserBefore, i, j, step, factorBefore))),
+                        Clip(before, Turn(turnBefore, TerrainMorph.Position(node.Node, placedBefore, coarserBefore, i, j, step, factorNow))));
                 }
             }
 
@@ -807,7 +814,7 @@ public sealed class MotionTests : IDisposable
     // on its +Y cube face, lies at about y = 0; and the ground's height there at x, z. Streaming splits a level only once
     // the one above is in, so a small body, with few levels down to the ground's detail, settles in fewer Frames. `sea`,
     // when there is one, is its level above the ground under the origin.
-    private static (TerrainInstance Terrain, Func<double, double, double> GroundAt) AddGround(Renderer renderer, FrameId frame, double radius, double detailHeight, int detailOctaves, double? sea = null, int slots = 2048, bool hasTrench = false)
+    private static (TerrainInstance Terrain, Func<double, double, double> GroundAt) AddGround(Renderer renderer, FrameId frame, double radius, double detailHeight, int detailOctaves, double? sea = null, int slots = 2048, bool hasTrench = false, bool hasLevels = false)
     {
         var land = new TerrainGenerator().Generate(
             new TerrainRecipe
@@ -823,6 +830,8 @@ public sealed class MotionTests : IDisposable
             // coarser grid.
             surface = new TrenchSurface(surface, new double3(0, radius, -350), double3.UnitX, depth: 60, width: 30, length: 6_000);
         }
+
+        surface = hasLevels ? new LevelledSurface(surface) : surface;
 
         var top = surface.Radius + height;
         var terrain = renderer.AddTerrain(

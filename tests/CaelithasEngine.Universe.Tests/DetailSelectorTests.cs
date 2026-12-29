@@ -8,13 +8,13 @@ namespace CaelithasEngine.Universe.Tests;
 /// <summary>
 /// Detail Level selection: for any camera the selected Nodes cover the sphere exactly once, lie beyond their level's
 /// reach unless balancing holds them back, reach the finest level under the camera at any pixel error, differ from
-/// every neighbour by at most one level, flag each edge that faces a coarser or finer neighbour, leave no T-junction
+/// every neighbour by at most one level, flag each edge and corner that faces a coarser or finer neighbour, leave no T-junction
 /// once the fine side drops its odd vertices on coarser edges, and at up to 4 px of error stay clear of the coarser
 /// level's morph range. A spike in a Surface's bounds makes selection by error alone unbalanced, so it tests the
 /// balancing rule. What a selector caches between selections never changes what it selects. A gate that refuses splits
 /// keeps all of that but the error target. On ground with one trench, whose depth only the Nodes it lies in report, only those
 /// and the ones right beside them split deepest, no Node it lies in is held back but in the outer part of its reach, and two of a level that end their morph
-/// at different distances agree on the edge between them.
+/// at different distances agree on the edge between them, as all that meet at a corner do on that corner.
 /// </summary>
 public sealed class DetailSelectorTests
 {
@@ -90,6 +90,7 @@ public sealed class DetailSelectorTests
                 }
 
                 Assert.Equal(6.0, area);
+                CheckCorners(selected);
                 Assert.True(selected.Length <= selector.Capacity);
 
                 // However coarse the error, balancing never stops refinement under the camera short of its reach on
@@ -217,6 +218,43 @@ public sealed class DetailSelectorTests
 
             var mine = Kept(selected, edge);
             Assert.True(mine.IsSubsetOf(theirs), $"{node} leaves a T-junction on its {edge} edge.");
+        }
+    }
+
+    /// <summary>Checks what each selected Node says of its corners against all Nodes that meet there, by the corners' bits.</summary>
+    private static void CheckCorners(SelectedNode[] selected)
+    {
+        // A corner lies on another's corner or, where that one is coarser, in the middle of its edge.
+        var meeting = new Dictionary<(long, long, long), List<SelectedNode>>();
+        foreach (var node in selected)
+        {
+            foreach (var place in CubeSphereTests.Edges.SelectMany(edge => CubeSphereTests.EdgeVertices(node.Node, edge, quads: 2)).Distinct())
+            {
+                if (!meeting.TryGetValue(place, out var there))
+                {
+                    meeting[place] = there = [];
+                }
+
+                there.Add(node);
+            }
+        }
+
+        foreach (var node in selected)
+        {
+            for (var corner = 0; corner < 4; corner++)
+            {
+                var there = meeting[CubeSphereTests.Bits(CubeSphere.LatticeDirection(node.Node, (corner & 1) * 2, (corner >> 1) * 2, 2))];
+                var flag = (NodeCorners)(1 << corner);
+                var isCoarser = there.Any(other => other.Node.Level < node.Node.Level);
+                var isFiner = !isCoarser && there.Any(other => other.Node.Level > node.Node.Level);
+                var isMixed = !isCoarser && !isFiner && there.Any(other => other.MorphEnd != node.MorphEnd);
+                var says = (node.CoarserCorners.HasFlag(flag), node.FinerCorners.HasFlag(flag), node.MixedCorners.HasFlag(flag));
+                Assert.True(says == (isCoarser, isFiner, isMixed), $"{node.Node} says {says} of {flag}, where {string.Join(", ", there.Select(other => other.Node))} meet.");
+                if (isMixed)
+                {
+                    Assert.Equal(there.Min(other => other.MorphEnd), node.CornerEnds[corner]);
+                }
+            }
         }
     }
 
