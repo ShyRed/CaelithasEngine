@@ -41,13 +41,20 @@ internal sealed class SeenGround
 
     private const int MostIslands = 64;
 
-    // So many steps between two pieces of land, about half as far again, and they are two and not one with a gap.
-    private const int AsFar = 3;
+    // Half as far again as another, a piece of land is one of its own and not the same with a gap.
+    private const double AsFar = 1.5;
+
+    // For small islands: even steps close by, as wide as a narrow channel, and then as fine a share of the distance as shows one.
+    private const double Even = 100;
+    private const double EvenTo = 3_000;
+    private const double WiderFine = 1.03;
+    private const double FineTo = 25_000;
     private const byte Wet = 1;
     private const byte Land = 2;
     private const byte SeenLand = 3;
 
     private static readonly double[] _rings = Rings();
+    private static readonly double[] _fineRings = FineRings();
 
     private readonly MapGround _map;
     private readonly bool _hasSea;
@@ -142,15 +149,16 @@ internal sealed class SeenGround
             return new Lookout(place, across, new LookoutSight { Height = ground, Slope = slope, IsLit = isLit, Light = LightOf(place, across, lights, wishes) }, 0) { IsExact = isExact };
         }
 
-        // A glance takes every other step only.
+        // A glance takes every other step only; a full look for islands takes finer ones.
         var stride = ways < Ways / 2 ? 2 : 1;
-        var count = _rings.Length / stride;
+        ReadOnlySpan<double> rings = ways == Ways && wishes.AsksForIslands ? _fineRings : _rings;
+        var count = rings.Length / stride;
         var axes = new Compass(place);
         Span<Along> along = stackalloc Along[ways];
         Span<byte> kinds = stackalloc byte[ways * count];
         for (var way = 0; way < ways; way++)
         {
-            along[way] = LookAlong(place, axes.Way((double)way / ways), ground + Eye, stride, kinds.Slice(way * count, count));
+            along[way] = LookAlong(place, axes.Way((double)way / ways), ground + Eye, rings, stride, kinds.Slice(way * count, count));
             isExact &= along[way].IsExact;
         }
 
@@ -161,7 +169,7 @@ internal sealed class SeenGround
         }
 
         Span<Island> islands = stackalloc Island[MostIslands];
-        islands = islands[..FindIslands(kinds, ways, count, islands)];
+        islands = islands[..FindIslands(kinds, ways, rings, stride, islands)];
 
         // A quarter of the way round fills the picture.
         var side = ways / 8;
@@ -276,14 +284,14 @@ internal sealed class SeenGround
         return new Compass(place).Way(0);
     }
 
-    private Along LookAlong(double3 place, double3 heading, double eye, int stride, Span<byte> kinds)
+    private Along LookAlong(double3 place, double3 heading, double eye, ReadOnlySpan<double> rings, int stride, Span<byte> kinds)
     {
         var (line, near, high, volcano, reach, water, river, shore) = (double.NegativeInfinity, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
         var (exact, end, isExact) = (ExactReach, Math.Min(Farthest, 0.3 * Radius), true);
         kinds.Clear();
-        for (var ring = 0; ring < kinds.Length && _rings[ring * stride] <= end; ring++)
+        for (var ring = 0; ring < kinds.Length && rings[ring * stride] <= end; ring++)
         {
-            var metres = _rings[ring * stride];
+            var metres = rings[ring * stride];
             var at = SphereWays.Unit(place + (heading * (metres / Radius)));
             double level;
             double ground;
@@ -301,7 +309,7 @@ internal sealed class SeenGround
             // A river is narrower than a step. Its level goes on under its banks, so one that has it lies close by.
             if (!isWet && _exact.Length > 0 && metres <= exact && IsRiver(level) && ring > 0)
             {
-                river += RiverBetween(place, heading, eye, _rings[(ring - 1) * stride], metres, line);
+                river += RiverBetween(place, heading, eye, rings[(ring - 1) * stride], metres, line);
             }
 
             var slope = Slope(isWet ? level : ground, eye, metres);
@@ -357,8 +365,9 @@ internal sealed class SeenGround
 
     // Pieces of land that hang together all round, as they look from the place: with a bit for every way in which each is seen. The one with the
     // place in it is none.
-    private static int FindIslands(Span<byte> kinds, int ways, int count, Span<Island> islands)
+    private static int FindIslands(Span<byte> kinds, int ways, ReadOnlySpan<double> rings, int stride, Span<Island> islands)
     {
+        var count = rings.Length / stride;
         Span<short> open = stackalloc short[kinds.Length];
         for (var way = 0; way < ways; way++)
         {
@@ -379,7 +388,7 @@ internal sealed class SeenGround
             // Steps far out pass over narrow parts of an island. So pieces side by side at much the same distance are one.
             for (var k = 0; k < found; k++)
             {
-                if (IsOne(piece, islands[k], ways))
+                if (IsOne(piece, islands[k], ways, rings, stride))
                 {
                     piece = new Island(piece.Shown | islands[k].Shown, Math.Min(piece.Near, islands[k].Near), Math.Max(piece.Far, islands[k].Far));
                     islands[k] = islands[--found];
@@ -396,11 +405,11 @@ internal sealed class SeenGround
         return found;
     }
 
-    private static bool IsOne(in Island a, in Island b, int ways)
+    private static bool IsOne(in Island a, in Island b, int ways, ReadOnlySpan<double> rings, int stride)
     {
         var all = ways == 64 ? ulong.MaxValue : (1UL << ways) - 1;
         var beside = (a.Shown | (a.Shown << 1) | (a.Shown >> (ways - 1)) | (a.Shown >> 1) | (a.Shown << (ways - 1))) & all;
-        return (beside & b.Shown) != 0 && a.Near - b.Far <= AsFar && b.Near - a.Far <= AsFar;
+        return (beside & b.Shown) != 0 && rings[a.Near * stride] <= AsFar * rings[b.Far * stride] && rings[b.Near * stride] <= AsFar * rings[a.Far * stride];
     }
 
     // Takes a piece of land away, and says in which ways it was seen, and between which steps.
@@ -438,6 +447,17 @@ internal sealed class SeenGround
                 (shown, near, far) = (shown | (1UL << (cell / count)), Math.Min(near, cell % count), Math.Max(far, cell % count));
             }
         }
+    }
+
+    private static double[] FineRings()
+    {
+        var rings = new List<double> { First, 30 };
+        for (var metres = 60.0; metres <= Farthest; metres = metres < EvenTo ? metres + Even : metres * (metres < FineTo ? WiderFine : WiderFar))
+        {
+            rings.Add(metres);
+        }
+
+        return [.. rings];
     }
 
     private static double[] Rings()

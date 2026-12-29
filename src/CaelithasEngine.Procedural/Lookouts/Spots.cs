@@ -12,7 +12,11 @@ namespace CaelithasEngine.Procedural.Lookouts;
 /// <param name="Inside">How far around its middle not to look: a volcano is seen from beside it.</param>
 /// <param name="Cell">Its cell of the coarse map, which may have a shore; −1 beside a river or a volcano.</param>
 /// <param name="River">What that river may show from its bank, in radians: the map has none.</param>
-internal readonly record struct Spot(double3 Middle, double Reach, double Inside, int Cell, double River);
+internal readonly record struct Spot(double3 Middle, double Reach, double Inside, int Cell, double River)
+{
+    /// <summary>How many times as many places to look at as elsewhere: more where most of them are none.</summary>
+    public int Times { get; init; } = 1;
+}
 
 /// <summary>Where on a coarse map a Lookout may be: spots of the kinds a game wishes for, and places in them.</summary>
 [Deterministic]
@@ -66,7 +70,20 @@ internal static class Spots
             dry.Add((off, new Likely(cell, rise, highest, isCoast)));
         }
 
-        isLand = dry.Count > 0;
+        // To the map an Archipelago is sea. A fifth of it is land.
+        var archipelagos = wishes.Kinds.HasFlag(LookoutKinds.Archipelagos) ? map.Layers.OfType<BodyLayer<byte>>().FirstOrDefault(layer => layer.Name == Archipelagos.Layer) : null;
+        List<(double Off, Likely One)> shallows = archipelagos is null ? [] : [.. sea.Where(cell => archipelagos[cell.One.Cell] > 0)];
+        Spot[] islands = shallows.Count == 0 ? [] :
+        [
+            .. Nearest(shallows).OrderByDescending(one => archipelagos![one.Cell]).ThenBy(one => Shuffled(one.Cell)).ThenBy(one => one.Cell).Take(wishes.Cells)
+                .Select(one => SpotOf(one.Cell) with { Cell = -1, Times = 4 }),
+        ];
+        isLand = dry.Count + islands.Length > 0;
+        if (dry.Count == 0 && isLand)
+        {
+            return islands;
+        }
+
         var land = Nearest(isLand ? dry : sea);
         if (!isLand)
         {
@@ -86,7 +103,7 @@ internal static class Spots
             Take(land.Where(one => one.IsCoast).OrderBy(one => Shuffled(one.Cell)), wishes.Cells / 2);
         }
 
-        var spots = wishes.Kinds.HasFlag(LookoutKinds.Rivers) ? BesideRivers(ground, lights, wishes) : [];
+        List<Spot> spots = [.. islands, .. wishes.Kinds.HasFlag(LookoutKinds.Rivers) ? BesideRivers(ground, lights, wishes) : []];
         if (wishes.Kinds.HasFlag(LookoutKinds.Volcanoes) && shape.Steep is { } volcanoes)
         {
             var left = wishes.Cells;
@@ -94,7 +111,7 @@ internal static class Spots
             {
                 if (left > 0 && SeenGround.IsLit(volcano.Place, lights, wishes))
                 {
-                    spots.Add(new Spot(volcano.Place, 1.6 * volcano.Reach, 0.6 * volcano.Reach, -1, 0));
+                    spots.Add(new Spot(volcano.Place, 1.6 * volcano.Reach, 0.6 * volcano.Reach, -1, 0) { Times = 2 });
                     left--;
                 }
             }
@@ -127,7 +144,7 @@ internal static class Spots
     /// <summary>Places all over a spot and, where it has a shore, a little above that.</summary>
     public static void PlacesIn(SeenGround ground, BodyGrid grid, in Spot spot, int most, List<double3> places)
     {
-        Around(spot.Middle, spot.Reach, spot.Inside > 0 ? 2 * most : most, places, spot.Inside);
+        Around(spot.Middle, spot.Reach, spot.Times * most, places, spot.Inside);
         for (var slot = 0; slot < 4 && spot.Cell >= 0; slot++)
         {
             AboveShore(ground, spot.Middle, spot.Middle + ((grid.Direction(grid.Neighbour(spot.Cell, slot)) - spot.Middle) * 1.2), places);

@@ -1,6 +1,7 @@
 using Brutal.Numerics;
 using CaelithasEngine.Procedural.Bodies;
 using CaelithasEngine.Procedural.Lookouts;
+using CaelithasEngine.Procedural.Tests.Bodies;
 using CaelithasEngine.Universe.Surfaces;
 using static CaelithasEngine.Procedural.Tests.Bodies.BodyRegionsTests;
 
@@ -68,19 +69,29 @@ public sealed class LookoutTests
     [InlineData("volcano", false)]
     [InlineData("river", true)]
     [InlineData("river", false)]
+    [InlineData("islands", true)]
+    [InlineData("islands", false)]
     public void Wish_ThatABodyCantMeet_IsNotAsWished(string wish, bool hasIt)
     {
         var plain = new BodyRecipe { Seed = 5, OceanShare = 0.3, MeanTemperature = 288 };
         var volcano = new Landforms { Pins = [new LandformPin("it", LandformKind.SteepVolcano, 48, 11) { Height = 3_000, Width = 30_000 }] };
+        var shallow = plain with { OceanShare = 0.8 };
+        var archipelago = new Landforms { Pins = [IslandGroundTests.InOpenSea(Map(shallow)) with { Width = 1_200_000 }] };
         var (recipe, wishes) = wish switch
         {
+            "islands" => (hasIt ? shallow with { Landforms = archipelago } : shallow, LookoutWishes.ManyIslands),
             "volcano" => (hasIt ? plain with { Landforms = volcano } : plain, LookoutWishes.Volcano),
             _ => (Earth with { OceanShare = hasIt ? 0.6 : 0 }, LookoutWishes.LargeRiver),
         };
 
         var found = Assert.Single(Find(recipe, wishes with { Tries = 8 }, [], 0, threads: 4, out _).Found);
         Assert.True(found.IsAsWished == hasIt && found.Sight.IsDry, $"{found}");
-        Assert.Equal(hasIt, wish == "volcano" ? found.Sight.Volcano >= wishes.Least.Volcano : found.Sight.River >= wishes.Least.River);
+        Assert.Equal(hasIt, wish switch
+        {
+            "volcano" => found.Sight.Volcano >= wishes.Least.Volcano,
+            "river" => found.Sight.River >= wishes.Least.River,
+            _ => found.Sight.Islands >= wishes.Least.Islands && found.Sight.Stands >= wishes.Least.Stands,
+        });
     }
 
     // Every body gets an answer, small ones too: one all of sea, one where no place has light at both moments, and both at once. Where the light
