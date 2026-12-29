@@ -49,7 +49,7 @@ A Surface without classes, or a material without `Classes`, is drawn as before, 
 | Topic | Decision | Why |
 | --- | --- | --- |
 | Variation by distance | Up to some 40 m by the maps, from there by the class's `Weathering` | The maps' detail fades there, as it repeats |
-| Cinder's flank | Weathered by half as much as lava | On a photograph its brightness varies by 22 %, a lava field's by 62 % ([numbers](../research/volcanic-ground.md)) |
+| Cinder's flank | Weathered by half as much as lava | On a photograph its brightness varies by some 20 %, a lava field's by 63 % ([numbers](../research/volcanic-ground.md)) |
 | Its own colours | Not `IsTinted`: black grains lie beside red ones. `Colour` is `MaterialTextures.MeanColour` | A tint has one hue |
 | A volcano's rock and gravel | Dark, by [rows of their own](body-surface-classes.md#one-table-the-first-row-that-fits) in the default table | Beside ash the red-brown rock of other mountains looked wrong, on any game's volcano |
 | Low | Two maps in place of four: colour with the gaps' darkness in it, and normals. One roughness for all, no parallax | Each read counts on an integrated GPU. A map that isn't there costs the shader next to nothing, so it needs no second path |

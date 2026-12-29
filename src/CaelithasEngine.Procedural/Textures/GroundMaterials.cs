@@ -192,14 +192,14 @@ public static class GroundMaterials
             (g.Blend(BlendMode.Multiply, wrinkles, g.Levels(form, 0.1, 0.5)), 0.05), (grain, 0.07), (splits, -0.12));
         height = g.Levels(height, 0.09, 0.98);
 
-        var colour = Shades(g, height, ground.Skin, 0.15f, 0.95f, 1.7f, 2.9f);
-        colour = Shade(g, colour, its, 0.65, 1.35);
+        var colour = Shades(g, height, ground.Skin, 0.2f, 1.15f, 1.65f, 2.2f);
+        colour = Shade(g, colour, its, 0.82, 1.18);
         colour = Shade(g, colour, wrinkles, 0.6, 1.5);
-        colour = Shade(g, colour, g.Levels(grain, 0.25, 0.75), 0.45, 1.55);
+        colour = Shade(g, colour, g.Levels(grain, 0.3, 0.7), 0.35, 1.65);
 
         // Where the glassy skin is still on it is pale and a little blue.
         var glass = g.Levels(g.Noise(NoiseKind.Fbm, humps + 2, 5, 13), 0.44, 0.58);
-        colour = g.Blend(BlendMode.Lerp, colour, g.Blend(BlendMode.Multiply, colour, Flat(g, new float3(1.5f, 1.6f, 1.75f))), glass, opacity: 0.7);
+        colour = g.Blend(BlendMode.Lerp, colour, g.Blend(BlendMode.Multiply, colour, Flat(g, new float3(1.5f, 1.6f, 1.75f))), glass, opacity: 0.5);
         var rust = g.Blend(BlendMode.Multiply, g.Levels(g.Noise(NoiseKind.Fbm, humps * 2, 4, 14), 0.66 - (0.12 * ground.Rust), 0.78 - (0.12 * ground.Rust)), g.Levels(form, 0.3, 0.8, 1, 0));
         colour = g.Blend(BlendMode.Lerp, colour, g.Map(grain, [Stop(0.2, new float3(0.026f, 0.018f, 0.014f)), Stop(0.8, new float3(0.105f, 0.058f, 0.040f))]), rust, opacity: 0.6);
         var lichen = Lichen(g, grain, ground.Lichen, humps, Cells(0.17), g.Levels(form, 0.3, 0.7), 15);

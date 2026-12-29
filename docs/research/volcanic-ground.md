@@ -18,23 +18,24 @@ In the reference library under `worlds/lava/`, fetched 2026-12-28. Sizes of thin
 
 ## Measured
 
-Boxes in the pictures brought to 2,000 pixels' width, in linear light [M]. **Variation** is the standard deviation of brightness over its mean, in squares of 4 pixels and, in brackets, of 16. Light and shadow are in it, so it compares with a lit picture of ours, not with a colour map. Brightness compares only within one photograph.
+Boxes in the photographs, in linear light [M]. **Variation** is the standard deviation of brightness over its mean, in squares of 0.13 degrees and, in brackets, of 0.5, by each photograph's focal length: about 4 and 16 pixels of a game picture 1,920 wide. So pictures of any size compare. Light and shadow are in it: it compares with a lit picture of ours, not with a colour map. Brightness compares only within one photograph.
 
 | Surface | Variation | Darkest and brightest 5 %, of the mean | Red and blue, of green | Light |
 | --- | --- | --- | --- | --- |
-| Ropy lava, 1.5 to 6 m | 75 to 81 % (55) | 0.11 and 2.9 | 1.03 and 1.10 | Low sun |
-| Ropy slabs | 55 % (30) | 0.11 and 2.2 | 1.03 and 1.00 | Noon |
-| The flow at 40 to 100 m | 62 % (41) | 0.18 and 2.5 | 1.26 and 0.92 | Low sun |
-| The flow past 200 m | 45 % (25) | 0.32 and 2.1 | 1.24 and 0.96 | Low sun |
-| Wall of broken lava | 77 % (52) | 0.17 and 3.1 | 1.13 and 0.97 | Noon |
-| Old broken lava, 2 to 6 m | 78 to 103 % (44 to 65) | 0.06 and 3.6 | 1.17 and 0.68 | Overcast |
-| Old broken lava, 10 to 15 m | 62 % (39) | 0.10 and 2.8 | 1.16 and 0.63 | Overcast |
-| Cinder, 1 m | 105 to 110 % (70) | 0.03 and 3.4 | 1.49 and 0.70 | Sun |
-| Cinder, some 5 to 15 m | 35 to 40 % (27) | 0.4 and 2.0 | 1.14 and 0.90 | Noon |
-| Red cinder, 1 to 10 m | 58 to 65 % (28 to 42) | 0.3 and 2.5 | 1.6 to 2.15 and 0.9 | Low sun |
-| Flank of cinder, 20 to 40 m | 22 % (21) | 0.72 and 1.44 | 1.26 and 0.63 | Sun |
+| Ropy lava, 1.5 to 6 m | 76 to 82 % (57 to 60) | 0.15 and 2.7 | 1.03 and 1.09 | Low sun |
+| Ropy lava, 10 to 20 m | 71 % (56) | 0.21 and 2.5 | 1.30 and 0.93 | Low sun |
+| Ropy slabs | 46 % (24) | 0.24 and 1.7 | 1.03 and 1.00 | Noon |
+| The flow at 40 to 100 m | 63 % (43) | 0.24 and 2.2 | 1.25 and 0.91 | Low sun |
+| The flow past 200 m | 47 % (30) | 0.39 and 1.9 | 1.24 and 0.96 | Low sun |
+| Wall of broken lava | 67 % (46) | 0.21 and 2.2 | 1.13 and 0.97 | Noon |
+| Old broken lava, 2 to 6 m | 63 to 88 % (33 to 52) | 0.10 to 0.19 and 2.5 | 1.17 and 0.70 | Overcast |
+| Old broken lava, 10 to 15 m | 51 % (33) | 0.33 and 2.0 | 1.15 and 0.64 | Overcast |
+| Cinder, 1 m | 92 to 99 % (58 to 61) | 0.04 and 2.8 | 1.49 and 0.70 | Sun |
+| Cinder, some 5 to 15 m | 33 to 36 % (22 to 26) | 0.7 and 1.7 | 1.14 and 0.90 | Noon |
+| Red cinder, 1 to 10 m | 62 to 69 % (30 to 44) | 0.4 and 2.2 | 1.6 to 2.15 and 0.9 | Low sun |
+| Flank of cinder, 5 to 40 m | 13 to 23 % (10 to 21) | 0.8 and 1.3 | 1.3 and 0.5 | Sun |
 
-- **Lava isn't smooth paint at any distance:** past 200 m its brightness still varies by 45 %. A flank of cinder is nearly even, so the two must not be alike.
+- **Lava isn't smooth paint at any distance:** past 200 m its brightness still varies by 47 %. A flank of cinder is nearly even, so the two must not be alike.
 - **Lava some hundred years old isn't black:** grey, or dark brown with pale lichen on top. Only fresh grains are black.
 - **Black and red-brown cinder lie side by side,** grain by grain.
 - **Plants begin at a sharp edge** or stand singly in cracks.
@@ -47,8 +48,8 @@ Boxes in the pictures brought to 2,000 pixels' width, in linear light [M]. **Var
 | Mean colour, linear | Ropy lava 0.035 to 0.075, broken lava 0.025 to 0.060, cinder 0.030 to 0.070 [A] | `MaterialGeneratorTests` |
 | Colour | Ropy lava grey, cinder with red-brown grains | `MaterialGeneratorTests` |
 | Sizes | Humps about 1 m, wrinkles 4 to 11 cm; blocks 9 to 48 cm; grains 1 to 5 cm | The Recipes' own numbers |
-| Variation near by | Lava 55 to 100 %, cinder 35 to 65 % | The slice's sheet |
-| Variation at 50 m | Lava about 60 %, a flank of cinder about 20 % | The slice's sheet |
+| Variation near by | Lava 45 to 90 %, cinder 33 to 69 % | The slice's sheet |
+| Variation at 50 m | Lava 50 to 65 %, a flank of cinder about 20 % | The slice's sheet |
 
 ## Missing
 
