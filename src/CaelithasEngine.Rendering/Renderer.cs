@@ -7,6 +7,7 @@ using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Logging;
 using CaelithasEngine.Core.Settings;
 using CaelithasEngine.Platform;
+using CaelithasEngine.Procedural.Effects;
 using CaelithasEngine.Procedural.Meshes;
 using CaelithasEngine.Procedural.Noise;
 using CaelithasEngine.Procedural.Scatter;
@@ -15,6 +16,7 @@ using CaelithasEngine.Procedural.Trees;
 using CaelithasEngine.Rendering.Atmospheres;
 using CaelithasEngine.Rendering.Bodies;
 using CaelithasEngine.Rendering.Devices;
+using CaelithasEngine.Rendering.Effects;
 using CaelithasEngine.Rendering.Exposures;
 using CaelithasEngine.Rendering.Graph;
 using CaelithasEngine.Rendering.Materials;
@@ -105,6 +107,7 @@ public sealed unsafe partial class Renderer : IDisposable
     private readonly CompiledShader _contactShader = null!;
     private readonly CompiledShader _lightGridShader = null!;
     private readonly CompiledShader _posingShader = null!;
+    private readonly CompiledShader _effectsShader = null!;
     private readonly CompiledShader _canopyShader = null!;
     private readonly CompiledShader _groundCoverShader = null!;
     private readonly CompiledShader _interactionShader = null!;
@@ -150,6 +153,9 @@ public sealed unsafe partial class Renderer : IDisposable
     private MistQuality _mistQuality;
     private GraphPass? _mistLightPass;
     private GraphPass? _mistPass;
+    private EffectWorld? _effectWorld;
+    private EffectsPass? _effects;
+    private GraphPass? _effectsPass;
     private LocalExposurePass? _localExposure;
     private GraphPass? _localExposurePass;
     private PostEffects _postEffects = PostEffects.Photoreal;
@@ -213,7 +219,7 @@ public sealed unsafe partial class Renderer : IDisposable
         var engineAssets = new EmbeddedAssetSource(typeof(Renderer).Assembly);
         assets.AddSource(engineAssets);
         var compiler = new ShaderCompiler([engineAssets], assets.Cache, logger);
-        var shaders = compiler.CompileAll([OutputPass.Shader, UiPass.Shader, ViewEdges.Shader, AtmospherePass.Shader, TerrainDraw.CullShader, AtmospherePass.SkyObjectsShader, ExposurePass.Shader, BloomPass.Shader, GlarePass.Shader, LocalExposurePass.Shader, ViewPass.CullShader, ViewPass.CompactShader, ViewPass.HiZShader, ImpostorBaker.BakeShader, ImpostorBaker.ResolveShader, GpuScatter.Shader, AmbientOcclusion.Shader, Canopy.Shader, TemporalAa.Shader, TemporalAa.HalfShader, TemporalAa.SharpenShader, UpscalerInputs.Shader, ContactShadows.Shader, AtmospherePass.CloudsShader, AtmospherePass.CloudsNoiseShader, GroundCover.Shader, InteractionField.Shader, MistPass.Shader, Lights.LocalLights.Shader, TemporalAa.FleetingShader, TemporalAa.FleetingHalfShader, UpscalerInputs.FleetingShader, ViewPass.PosingShader, .. ViewPass.Shaders, .. ViewPass.ImpostorShaders, .. TerrainDraw.Shaders, .. TerrainDraw.WaterShaders, .. GrassDraw.Shaders]);
+        var shaders = compiler.CompileAll([OutputPass.Shader, UiPass.Shader, ViewEdges.Shader, AtmospherePass.Shader, TerrainDraw.CullShader, AtmospherePass.SkyObjectsShader, ExposurePass.Shader, BloomPass.Shader, GlarePass.Shader, LocalExposurePass.Shader, ViewPass.CullShader, ViewPass.CompactShader, ViewPass.HiZShader, ImpostorBaker.BakeShader, ImpostorBaker.ResolveShader, GpuScatter.Shader, AmbientOcclusion.Shader, Canopy.Shader, TemporalAa.Shader, TemporalAa.HalfShader, TemporalAa.SharpenShader, UpscalerInputs.Shader, ContactShadows.Shader, AtmospherePass.CloudsShader, AtmospherePass.CloudsNoiseShader, GroundCover.Shader, InteractionField.Shader, MistPass.Shader, Lights.LocalLights.Shader, TemporalAa.FleetingShader, TemporalAa.FleetingHalfShader, UpscalerInputs.FleetingShader, ViewPass.PosingShader, EffectsPass.Shader, .. ViewPass.Shaders, .. ViewPass.ImpostorShaders, .. TerrainDraw.Shaders, .. TerrainDraw.WaterShaders, .. GrassDraw.Shaders]);
         var shader = shaders[0];
         _uiShader = shaders[1];
         _edgeShader = shaders[2];
@@ -247,11 +253,12 @@ public sealed unsafe partial class Renderer : IDisposable
         _taaFleetingHalfShader = shaders[30];
         _inputsFleetingShader = shaders[31];
         _posingShader = shaders[32];
-        _meshShaders = [.. shaders.Skip(33).Take(ViewPass.Shaders.Length)];
-        _impostorShaders = [.. shaders.Skip(33 + ViewPass.Shaders.Length).Take(ViewPass.ImpostorShaders.Length)];
-        _terrainShaders = [.. shaders.Skip(33 + ViewPass.Shaders.Length + ViewPass.ImpostorShaders.Length).Take(TerrainDraw.Shaders.Length)];
-        _waterShaders = [.. shaders.Skip(33 + ViewPass.Shaders.Length + ViewPass.ImpostorShaders.Length + TerrainDraw.Shaders.Length).Take(TerrainDraw.WaterShaders.Length)];
-        _grassShaders = [.. shaders.Skip(33 + ViewPass.Shaders.Length + ViewPass.ImpostorShaders.Length + TerrainDraw.Shaders.Length + TerrainDraw.WaterShaders.Length)];
+        _effectsShader = shaders[33];
+        _meshShaders = [.. shaders.Skip(34).Take(ViewPass.Shaders.Length)];
+        _impostorShaders = [.. shaders.Skip(34 + ViewPass.Shaders.Length).Take(ViewPass.ImpostorShaders.Length)];
+        _terrainShaders = [.. shaders.Skip(34 + ViewPass.Shaders.Length + ViewPass.ImpostorShaders.Length).Take(TerrainDraw.Shaders.Length)];
+        _waterShaders = [.. shaders.Skip(34 + ViewPass.Shaders.Length + ViewPass.ImpostorShaders.Length + TerrainDraw.Shaders.Length).Take(TerrainDraw.WaterShaders.Length)];
+        _grassShaders = [.. shaders.Skip(34 + ViewPass.Shaders.Length + ViewPass.ImpostorShaders.Length + TerrainDraw.Shaders.Length + TerrainDraw.WaterShaders.Length)];
         _cache = assets.Cache;
 
         MainWindow = platform.CreateWindow(options.MainWindow);
@@ -497,6 +504,9 @@ public sealed unsafe partial class Renderer : IDisposable
     // How much of each pixel is something without motion of its own, at the Render Scale: allocated while a pass that draws such
     // things writes it, which TAA and a plug-in upscaler's inputs then read.
     internal FleetingMask FleetingMask { get; }
+
+    // The Effects' pass, for tests.
+    internal EffectsPass? Effects => _effects;
 
     /// <summary>The Reference Frame chain that places meshes, cameras and the light, read on the main thread before each Frame records.</summary>
     /// <remarks>
@@ -1407,6 +1417,64 @@ public sealed unsafe partial class Renderer : IDisposable
         return _content.Lights.Remove(light);
     }
 
+    /// <summary>Starts an Effect at <paramref name="position"/>, such as a chimney's smoke, which goes on until it is stopped.</summary>
+    /// <remarks>
+    /// The first Effect or burst makes what draws them, which may cost a Frame: a game that has Effects starts one, or a burst of
+    /// strength 0, while it loads. A game that never does pays nothing.
+    /// </remarks>
+    /// <param name="recipe">What it is made of. Keep one Recipe for all alike: each new one takes room on the GPU.</param>
+    /// <param name="position">Where its particles are born.</param>
+    /// <returns>The Effect: move it, change its strength and stop it on the main thread.</returns>
+    /// <example>
+    /// <code>
+    /// var smoke = renderer.AddEffect(chimneySmoke, new UniversePosition(zone, new double3(0, 6, -20)));
+    /// </code>
+    /// </example>
+    /// <exception cref="ArgumentException">A part of the Recipe has a value out of its range.</exception>
+    /// <exception cref="InvalidOperationException">There are 1,024 Effects already, or 256 parts in Recipes in use.</exception>
+    public Effect AddEffect(EffectRecipe recipe, UniversePosition position)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return StartEffects().Add(recipe, position);
+    }
+
+    /// <summary>Lets a burst of an Effect go off at <paramref name="position"/>, such as dust under a foot: all of it is born at once and is over by itself.</summary>
+    /// <param name="recipe">What it is made of: only parts whose <see cref="EffectPart.Births"/> are <see cref="BirthKind.Once"/>. Keep one Recipe for all alike.</param>
+    /// <param name="position">Where its particles are born.</param>
+    /// <param name="burst">Which way it goes, its tint and its strength; the default is a whole one straight up.</param>
+    /// <returns>Whether there was room for it: at most 1,024 Effects and bursts go on at once. That is all a game learns of it.</returns>
+    /// <example>
+    /// <code>
+    /// renderer.TryBurst(EffectRecipes.FootDust, foot, new() { Way = ground.Normal, Tint = EffectRecipes.DustOf(ground.Color) });
+    /// </code>
+    /// </example>
+    /// <exception cref="ArgumentException">A part goes on instead of being born at once, or has a value out of its range.</exception>
+    public bool TryBurst(EffectRecipe recipe, UniversePosition position, in EffectBurst burst = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return StartEffects().TryBurst(recipe, position, burst);
+    }
+
+    /// <summary>Takes <paramref name="effect"/> away at once, with all that lives of it. <see cref="Effect.Stop"/> lets it end.</summary>
+    /// <returns>Whether it was there.</returns>
+    public bool RemoveEffect(Effect effect)
+    {
+        ArgumentNullException.ThrowIfNull(effect);
+        return _effectWorld?.Remove(effect) == true;
+    }
+
+    // From the first Effect on they have a pass of their own.
+    private EffectWorld StartEffects()
+    {
+        if (_effectWorld is null)
+        {
+            _effectWorld = new EffectWorld(_content);
+            UpdateScenePasses();
+        }
+
+        return _effectWorld;
+    }
+
     /// <summary>Stops drawing <paramref name="instance"/>.</summary>
     /// <returns>Whether it was drawn.</returns>
     public bool RemoveMesh(MeshInstance instance)
@@ -1755,6 +1823,7 @@ public sealed unsafe partial class Renderer : IDisposable
         _exposure?.Dispose();
         _bloom?.Dispose();
         _glare?.Dispose();
+        _effects?.Dispose();
         _mist?.Dispose();
         _localExposure?.Dispose();
         _taa?.Dispose();
@@ -1879,6 +1948,12 @@ public sealed unsafe partial class Renderer : IDisposable
             _mist!.Prepare();
         }
 
+        if (_effectsPass is not null)
+        {
+            (_effects!.Quality, _effects.MistPass) = (settings.Effects, _mistPass is null ? null : _mist);
+            _effectWorld!.Advance(_views!.WindClock);
+        }
+
         // A cost, so on the real clock: the game's clock may step a fixed step a Frame while recording.
         var waitStart = TimeProvider.System.GetTimestamp();
         var begun = MainSwapchain.TryBeginFrame(out var frame);
@@ -1976,10 +2051,16 @@ public sealed unsafe partial class Renderer : IDisposable
         var wantsPosing = wantsViews && _content.HasBones;
         if ((_viewsPass is not null) == wantsViews && (_posingPass is not null) == wantsPosing && (_skyPass is not null) == wantsSky && _mistQuality == wantsMist)
         {
+            if (wantsViews && _effectWorld is not null && _effectsPass is null)
+            {
+                // The first Effect: its pass comes after all there are.
+                AddEffects();
+            }
+
             return;
         }
 
-        foreach (var pass in (ReadOnlySpan<GraphPass?>)[_atmospherePass, _cloudsPass, _groundCoverPass, _interactionPass, _posingPass, _cullPass, _shadowsPass, _viewsPass, _skyPass, _skyObjectsPass, _mistLightPass, _mistPass, _glarePass, _bloomPass])
+        foreach (var pass in (ReadOnlySpan<GraphPass?>)[_atmospherePass, _cloudsPass, _groundCoverPass, _interactionPass, _posingPass, _cullPass, _shadowsPass, _viewsPass, _skyPass, _skyObjectsPass, _mistLightPass, _mistPass, _effectsPass, _glarePass, _bloomPass])
         {
             if (pass is not null)
             {
@@ -1987,7 +2068,7 @@ public sealed unsafe partial class Renderer : IDisposable
             }
         }
 
-        _atmospherePass = _cloudsPass = _groundCoverPass = _interactionPass = _posingPass = _cullPass = _shadowsPass = _viewsPass = _skyPass = _skyObjectsPass = _mistLightPass = _mistPass = _glarePass = _bloomPass = null;
+        _atmospherePass = _cloudsPass = _groundCoverPass = _interactionPass = _posingPass = _cullPass = _shadowsPass = _viewsPass = _skyPass = _skyObjectsPass = _mistLightPass = _mistPass = _effectsPass = _glarePass = _bloomPass = null;
         _mistQuality = MistQuality.Off;
         if (wantsMist == MistQuality.Off && _mist is not null)
         {
@@ -2064,6 +2145,11 @@ public sealed unsafe partial class Renderer : IDisposable
                 .Use(PostTarget, ResourceAccess.ColorBlend);
         }
 
+        if (_effectWorld is not null)
+        {
+            AddEffects();
+        }
+
         _bloom ??= new BloomPass(Gpu, _bloomShader, _pipelineCache.Handle, PostTarget, BloomTarget);
         _bloomPass = Graph.AddPass("bloom", PostPhases.Bloom, BloomPass.Record, _bloom)
             .Use(PostTarget, ResourceAccess.Sampled)
@@ -2086,6 +2172,17 @@ public sealed unsafe partial class Renderer : IDisposable
         _mistLightPass = Graph.AddPass("mist light", RenderPhase.Scene, MistPass.RecordLight, _mist).KeepAlive();
         _mistPass = Graph.AddPass("mist", RenderPhase.Scene, MistPass.RecordOver, _mist)
             .Use(SceneTarget, ResourceAccess.ColorBlend)
+            .Use(DepthTarget, ResourceAccess.Sampled);
+    }
+
+    // The Effects' pass, the last of the Scene's: after the mist, which they are in, and before TAA.
+    private void AddEffects()
+    {
+        _effects ??= new EffectsPass(
+            Gpu, _effectsShader, _pipelineCache.Handle, Graph.Resources[SceneTarget.Index].Format, _effectWorld!, _content, _views!, SceneTarget, DepthTarget, FleetingMask);
+        _effectsPass = Graph.AddPass("effects", RenderPhase.Scene, EffectsPass.Record, _effects)
+            .Use(SceneTarget, ResourceAccess.ColorBlend)
+            .Use(FleetingMask.Target, ResourceAccess.ColorWrite)
             .Use(DepthTarget, ResourceAccess.Sampled);
     }
 
@@ -2366,6 +2463,11 @@ public sealed unsafe partial class Renderer : IDisposable
         if (_mistPass is not null)
         {
             _mist!.Bind(_images);
+        }
+
+        if (_effectsPass is not null)
+        {
+            _effects!.Bind();
         }
 
         if (_localExposurePass is not null)

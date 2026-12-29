@@ -169,6 +169,10 @@ public sealed record RenderingSettings
     /// </summary>
     [JsonConverter(typeof(JsonStringEnumConverter<MistQuality>))]
     public MistQuality Mist { get; init; }
+
+    /// <summary>How many particles of an <see cref="Effect"/> draw and how finely. Defaults to <see cref="EffectQuality.High"/>, which draws what its Recipe says.</summary>
+    [JsonConverter(typeof(JsonStringEnumConverter<EffectQuality>))]
+    public EffectQuality Effects { get; init; } = EffectQuality.High;
 }
 
 /// <summary>How the game sets up rendering in code.</summary>

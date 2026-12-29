@@ -46,6 +46,7 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
         game.ScriptedRun.AddStep("--descend", value => new DescendStep(scene, DescendSeconds(value)), example: "20");
         game.ScriptedRun.AddStep("--world", value => HashedWorldStep.Reads(value) ? new HashedWorldStep(scene, value, logger) : new WorldStep(scene, WorldChoice.Parse(value)), example: "5:frozen");
         game.ScriptedRun.AddStep("--light", value => new LightStep(scene, value), example: "torch");
+        game.ScriptedRun.AddStep("--effect", value => new EffectStep(scene, value), example: "sparks:2");
         game.ScriptedRun.AddStep("--time", value => new TimeStep(scene, value), example: "hold");
         game.ScriptedRun.AddStep("--go", () => new GoStep(scene));
         game.ScriptedRun.AddStep("--tour", value => new TourStep(scene, Tour.Parse(value)), example: "3:go,7:down:15,26:home");
@@ -332,6 +333,37 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
             }
 
             return StepStatus.Done;
+        }
+    }
+
+    // --effect dust:2 or sparks:2 (metres ahead), twice a second from then on, --effect smoke:3, which goes on, or --effect off.
+    private sealed class EffectStep(DawnScene scene, string value) : IScriptedStep
+    {
+        private readonly (ShownEffect Which, double Ahead) _shown = Parse(value);
+
+        public StepStatus Advance()
+        {
+            if (NotPlaying(scene, "--effect") is { } status)
+            {
+                return status;
+            }
+
+            (scene.Effects.Shown, scene.Effects.Ahead) = _shown;
+            return StepStatus.Done;
+        }
+
+        private static (ShownEffect, double) Parse(string value)
+        {
+            if (value == "off")
+            {
+                return default;
+            }
+
+            var colon = value.IndexOf(':', StringComparison.Ordinal);
+            var which = value[..Math.Max(colon, 0)] switch { "dust" => ShownEffect.Dust, "sparks" => ShownEffect.Sparks, "smoke" => ShownEffect.Smoke, _ => ShownEffect.None };
+            return which != ShownEffect.None && double.TryParse(value.AsSpan(colon + 1), NumberStyles.Float, CultureInfo.InvariantCulture, out var ahead) && ahead is > 0 and <= 200
+                ? (which, ahead)
+                : throw new ArgumentException($"--effect needs dust, sparks or smoke and the metres ahead, such as --effect sparks:2, or off, not '{value}'.", nameof(value));
         }
     }
 

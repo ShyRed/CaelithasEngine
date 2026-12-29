@@ -46,6 +46,9 @@ internal sealed class OtherWorld(string name, int place, Body body)
 
     // Its ground's colour, made with it.
     public WorldTint Tint { get; set; }
+
+    // Its gravity in m/s², made with its ground too, as the report it comes from takes some 20 ms.
+    public double Pull { get; set; }
 }
 
 // The other worlds of one morning, in the home's frames: the last few asked for stay, so that a second visit makes nothing.
@@ -354,7 +357,7 @@ internal sealed class OtherWorlds(GameContext game, DawnWorld home, ReferenceFra
 
         if (world.Making is { } made)
         {
-            (world.Coarse, world.Tint, world.Making) = (made.Ground, made.Tint, null);
+            (world.Coarse, world.Tint, world.Pull, world.Making) = (made.Ground, made.Tint, made.Pull, null);
         }
 
         (world.Landing, world.LandingSun) = (search.Search.Found[0], search.Sun);
@@ -423,6 +426,8 @@ internal sealed class GroundWork
 
     public WorldTint Tint { get; private set; }
 
+    public double Pull { get; private set; }
+
     public bool IsDone => _done;
 
     public Exception? Failure { get; private set; }
@@ -441,6 +446,7 @@ internal sealed class GroundWork
         try
         {
             (Ground, Tint) = (new CoarseSurface(recipe, map), WorldTint.Of(map, recipe, pressure, DawnScene.Meadow));
+            Pull = recipe.Check().Gravity;
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
