@@ -48,7 +48,7 @@ public sealed class IslandGroundTests
 
         var random = new Random(3);
         var chunk = new SurfaceChunk();
-        var (over, crooked, all, straight) = (0, 0, 0, 0);
+        var (over, crooked, all, straight, walls, climbs) = (0, 0, 0, 0, 0, 0);
         for (var n = 0; n < 48; n++)
         {
             var node = CubeSphere.NodeAt(Beside(random.NextDouble() * 6.28, 120_000 * size * Math.Sqrt(random.NextDouble())), hasRivers ? 6 + (n % 12) : n % 18);
@@ -77,7 +77,24 @@ public sealed class IslandGroundTests
         {
             var k = shores[n * shores.Length / 60];
             Look(CubeSphere.NodeAt(Beside(k * 2.399963, 120_000 * size * Math.Sqrt(k / 20_000.0)), 14 + (n % 3)));
+
+            // Nor does the look of the sea's floor climb them: where the next point stands high over the water, one under it is of the wall's class.
+            chunk.BuildLiquid(surface(chunk.Node));
+            chunk.BuildClasses(surface(chunk.Node));
+            for (var at = 0; at < SurfaceChunk.Quads * SurfaceChunk.Quads; at++)
+            {
+                var (i, j) = (at % SurfaceChunk.Quads, at / SurfaceChunk.Quads);
+                var (low, high) = (chunk.Heights[SurfaceChunk.IndexOf(i, j)], chunk.Heights[SurfaceChunk.IndexOf(i + 1, j)]);
+                if (low < 0 && high > 10)
+                {
+                    var (first, second, share) = SurfaceChunk.UnpackClasses(chunk.Classes[SurfaceChunk.IndexOf(i, j)]);
+                    walls++;
+                    climbs += surface(chunk.Node).Classes[share < 0.5 ? first : second].Liquid == SurfaceLiquid.Sea ? 1 : 0;
+                }
+            }
         }
+
+        Assert.True(climbs == 0, $"The sea's floor climbs {climbs} of {walls} walls.");
 
         // And at its rim its floor falls to the deep sea's.
         for (var n = 0; n < 120 && !hasRivers; n++)
