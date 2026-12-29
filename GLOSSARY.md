@@ -772,6 +772,14 @@ _Avoid_: rig, armature
 Where every bone of a Skeleton is in one Frame. Look only: it is worked out wherever the Creature is drawn, never saved or sent.
 _Avoid_: animation state, keyframe
 
+**Posed Mesh**:
+A mesh whose vertices hang on bones, drawn in the shape a Pose, or any other set of bones, bends it into. An animal, a rope and a crane's arm are alike to it.
+_Avoid_: skinned mesh, skeletal mesh, skin (a Skin is a UI theme)
+
+**Bone Weights**:
+Which bones a vertex of a Posed Mesh hangs on, at most four, and how much of it each carries. The shares always add up to the whole.
+_Avoid_: skin weights, influences
+
 **Gait**:
 How a Creature's legs take turns: each leg's share of the stride, how long a foot stays down, how far a stride goes and how high a foot lifts. `GaitDriver` turns it and the way walked into a Pose.
 _Avoid_: walk cycle (it is no clip), locomotion

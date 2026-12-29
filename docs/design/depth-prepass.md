@@ -25,9 +25,10 @@ Every pre-pass vertex shader places its vertex twice through the one placing fun
 - **Wind:** the same `windMoved`, at the last clock with the last wind ([foliage.md](foliage.md#wind)). For Foliage the cull works out both Frames' placements, and whether they are the same bits ([gpu-culling.md](gpu-culling.md#placements)).
 - **Terrain:** a Node's samples moved by the eye's move since the last Frame, morphed by their distance then, and turned by the last body-to-camera turn (`TerrainDraw.MotionOf`, one 48-byte record per terrain per View, named by `NodeRecord.morph.w`). A terrain new to a View takes the last camera's eye, as a new group does. Unreal's Landscape keeps this Frame's morph ([research](../research/nature-motion-vectors.md)); ours costs only the shift.
 - **Water:** the terrain's Nodes a second time, lifted to the liquid's level, so it moves as its Node does. The ripples are only in its shading and have no motion ([water.md](water.md)).
+- **Posed Meshes:** the vertex as the last Frame's pose bent it, kept beside this Frame's, placed by the last transform ([posed-meshes.md](posed-meshes.md#motion)).
 - **Impostors:** the card turns to face each camera, which is no motion of the tree on it. Per pixel, the point the frames' blended depth puts on the ray is placed by both poses: the vertex shader passes the difference of the two mesh-to-view transforms, exactly 0 when still, so no second card is built.
 
-Placement order and `Invariant` hold for both: the last pose's position is a separate output, and this Frame's sums are untouched. A placing path added later (skinned bodies and Vehicles in M4, grass in N6) writes normals and motion in the pre-pass too ([rendering.md](rendering.md#gotchas-we-design-around)).
+Placement order and `Invariant` hold for both: the last pose's position is a separate output, and this Frame's sums are untouched. A placing path added later (Vehicles, grass in N6) writes normals and motion in the pre-pass too ([rendering.md](rendering.md#gotchas-we-design-around)).
 
 ## Known limits
 

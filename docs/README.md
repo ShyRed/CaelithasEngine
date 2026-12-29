@@ -42,6 +42,7 @@ Three areas have an index of their own. A new doc of theirs gets its row there, 
 | [design/creatures.md](design/creatures.md) | Creatures: the stone walker, how it walks, and how entities get from a Tick to the picture |
 | [design/characters.md](design/characters.md) | Characters and the ground, things and water they meet: what is built, and what stays a game's own rule |
 | [design/animation.md](design/animation.md) | Skeletons, blending, IK, procedural gaits, animation Detail Levels |
+| [design/posed-meshes.md](design/posed-meshes.md) | Meshes that bend on bones: the posing pass, their motion, shadows and Detail Levels |
 | [design/networking.md](design/networking.md) | Sessions, Transports, Replication, Interest, prediction, Voice Chat transport |
 | [design/audio.md](design/audio.md) | Emitters and Playbacks, Room Acoustics, Speech, music, Voice Chat |
 | [design/ui-and-input.md](design/ui-and-input.md) | Actions, Glyphs, strings, multi-window, VR input |

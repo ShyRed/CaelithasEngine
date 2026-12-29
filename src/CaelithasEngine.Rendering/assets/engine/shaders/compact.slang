@@ -18,7 +18,7 @@ struct CommandInfo
 // The mesh buckets go vertex kind, then fragment shader (solid, faded, masked), then sidedness (ViewPass.Buckets), and
 // the Impostor bucket follows them; a solid command's fading instances draw in the faded bucket beside it, a masked
 // one's and an Impostor's in their own, as their shaders always discard.
-static const uint MeshBuckets = 12;
+static const uint MeshBuckets = 18;
 
 uint fadedBucket(uint bucket)
 {
