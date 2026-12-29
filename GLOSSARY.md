@@ -664,6 +664,10 @@ _Avoid_: flange, curtain
 A Camera that walks a Surface at eye height, following its sampled ground, with no physics.
 _Avoid_: walk camera, FPS camera
 
+**Eye Camera**:
+A Camera at a body's eyes, turned by mouse and stick, that follows the body's feet and glides over steps.
+_Avoid_: first-person camera, FPS camera, head camera
+
 **Terrain Material**:
 The ground a Surface is drawn with: a Terrain Layer each for shore, flat ground, gentle slopes and steep ground, picked by height and slope rules, projected along the body's own axes and tiled at a set size in metres.
 _Avoid_: splat map (that paints weights per texel), terrain shader

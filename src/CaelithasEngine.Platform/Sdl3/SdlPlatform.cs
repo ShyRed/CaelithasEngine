@@ -220,7 +220,13 @@ internal sealed unsafe partial class SdlPlatform : IPlatform
 
                 break;
             case SdlEventType.MouseMotion:
-                WindowOf(e.motion.windowID)?.MouseMoved(new float2(e.motion.x, e.motion.y));
+                var under = WindowOf(e.motion.windowID);
+                under?.MouseMoved(new float2(e.motion.x, e.motion.y));
+                if (under is { IsMouseHeld: true, IsFocused: false })
+                {
+                    break;
+                }
+
                 events.Add(DeviceEvent.MouseMoved(new float2(e.motion.xrel, e.motion.yrel)));
                 break;
             case SdlEventType.MouseButtonDown or SdlEventType.MouseButtonUp:

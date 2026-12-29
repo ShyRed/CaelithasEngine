@@ -27,6 +27,8 @@ public sealed class FakePlatformContractTests : PlatformContract
 
         public void MoveMouse(float2 position) => _platform.MoveMouse(Window, position);
 
+        public void MoveHeldMouse(float2 delta) => _platform.MoveHeldMouse(Window, delta);
+
         public void Wheel(float2 notches) => _platform.Wheel(notches);
 
         public void ConnectPad(PadType type) => _platform.ConnectPad(type);
