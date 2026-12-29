@@ -156,6 +156,7 @@ internal sealed class HeightStage : BodyStage<HeightParameters>
         byte[]? young = null;
         byte[]? core = null;
         int[]? steep = null;
+        byte[]? drowned = null;
         if (parameters.Landforms is { } landforms)
         {
             var isAllSea = parameters.OceanShare >= 1;
@@ -198,6 +199,13 @@ internal sealed class HeightStage : BodyStage<HeightParameters>
                 sea = Settle(least);
             }
 
+            // Last, as they stand by the sea as it is then. All their cells stay under it, so it stays where it is. In a sea without shores
+            // and on a body without a sea there are none.
+            if (landforms.HasArchipelagos && parameters.OceanShare is > 0 and < 1)
+            {
+                drowned = Archipelagos.Place(grid, landforms, parameters.Scale, parameters.Seed, height, sea, areas.Span);
+            }
+
             // Without any land the sea lies over the highest ground as before, and nothing rises above that.
             double Settle(float[] least)
             {
@@ -222,7 +230,8 @@ internal sealed class HeightStage : BodyStage<HeightParameters>
         var map = new BodyMap(grid, [new BodyLayer<float>(Layer, height), new BodyLayer<float>(Uplift, uplift)]);
         map = young is null ? map : map.With(new BodyLayer<byte>(Volcanoes.Young, young));
         map = core is null ? map : map.With(new BodyLayer<byte>(OldRanges.Core, core));
-        return steep is null ? map : map.With(new BodyLayer<int>(SteepVolcanoes.Layer, steep));
+        map = steep is null ? map : map.With(new BodyLayer<int>(SteepVolcanoes.Layer, steep));
+        return drowned is null ? map : map.With(new BodyLayer<byte>(Archipelagos.Layer, drowned));
     }
 
     private static PlateModel FromPlates(HeightParameters parameters, BodyStageInput input, ReadOnlyMemory<long> areas, float[] height, float[] uplift, float[]? behind, GenContext context)

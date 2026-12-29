@@ -151,3 +151,43 @@ The rows "Volcano chains" and "Old mountains" now have the same three states as 
 - **Ribs on the steep wall of a crater,** from the rim, for the same reason.
 - **They all have a small crater:** no caldera and no small cones on the flanks.
 - **Snow looks grey** in the snowy ones (issue 451).
+
+## Fifth part: archipelagos
+
+Small islands as [drowned hill country](../design/body-landforms.md#archipelagos), 2026-12-29. Counted on the coarse ground of Thousand Islands (Seed 11, 88% sea, `Archipelagos` 6), in one archipelago of its 193, from 60 random beaches within 40 km of its middle, 240 for high among low. An island is in sight if it rises 0.3° over its shore, in the best quarter of the way round.
+
+| | In clumps | High among low | The same, `SizeSpread` 0.3: the planet's own | Even | Skerries |
+| --- | --- | --- | --- | --- | --- |
+| Land, of 20% asked for at the heart | 12.3% | 12.7% | 14.3% | 21.2% | 11.6% |
+| Islands over 1 km² on 1,000 km² | 7 | 8 | 16 | 21 | 9 |
+| Over 1, 10, 100 and 1,000 km² on 450 × 450 km | 720, 133, 24, 4 | 718, 126, 23, 2 | 1,261, 226, 21, 1 | 1,981, 398, 0, 0 | 851, 112, 25, 4 |
+| Tops of those over 1 km², middle and highest | 190, 425 m | 141, 698 m | 179, 564 m | 209, 494 m | 22, 51 m |
+| Beaches with three or more in sight; with none | 61%; 25% | 80%; 5% | 89%; 6% | 85%; 3% | 3%; 51% |
+
+**The maintainer chose** high among low for the planet, 2026-12-29.
+
+**Before,** the same planet had 0.4 to 0.7 islands over 1 km² on 1,000 km² off its coasts.
+
+**Three things the pictures taught:**
+- **Depth has to follow height.** A trial that made hills low over whole stretches but left the sea as deep drowned them: three islands in sight from 26% of beaches.
+- **All islands of one size look like confetti from orbit.** Swells of the floor from 64 km down give few large ones and many small. The number over A then falls with A to the power of −0.73 to −0.76 from 1 to 100 km², close to Earth's −0.6 to −0.7. The price is on the beaches: three or more in sight from 80% at a `SizeSpread` of 0.6, 79% at 0.5, 84% at 0.4 and 89% at 0.3 and 0.2. Thousand Islands has 0.3 for its name's sake: 0.2 shows no more and looks like confetti again from orbit. Some 4 to 7% of beaches see none at any of them, so a landing has to look for its view.
+- **Plain noise makes cushions.** Crests from 2 km to 250 m run out into headlands. Close up slopes stay smooth until the ribs of W5h join them.
+
+**What they cost,** middle and 95th percentile of the GPU Frame at a beach of Thousand Islands, before the error at cliffs was raised; without islands it is open sea:
+
+| | Without | With |
+| --- | --- | --- |
+| Low, 1280 × 720, an AMD integrated GPU (RDNA 2) | 10.0, 10.3 ms | 15.9, 16.6 ms |
+| Ultra, 1920 × 1080, the RTX 5090 | 1.7 to 1.9, 1.8 to 1.9 ms | 2.2, 4.4 to 4.5 ms |
+
+At Low 3.3 ms of the 5.9 is land that fills pixels, and 3 ms its triangles. At Ultra the slow Frames are the card's clock: every pass takes twice as long in them, even those with the same work.
+
+**To make,** a Surface Chunk at eight of their beaches takes 2.9 ms from afar and 2.3 near the ground, on one thread of a Ryzen 7 9800X3D; at like coasts of the mainland 2.2 and 2.3. Without AVX-512 3.7 and 3.2 against 2.2 and 2.7. One noise after another it was 2.2 times as long from afar (`EightNoises`).
+
+**The islands are split finer than other land.** At eye height 24 of their beaches took 3,286 Nodes at Low and 2,123 at High, and 3,438 and 2,694 since the error is large enough at cliffs and crests; 24 coasts of the mainland with as much land and slopes of 9.2° instead of 10.7° took 2,311 and 729. High wasn't timed again. The excess is in hills a few kilometres off, levels 11 to 14, where the stated error is some 15 times the real one of the middle Node. Tighter by what a small Node holds (crests, slope, height of its cliffs) it saved 5% at Low, and the coarser ground gave more dark teeth, so it stayed as it was.
+
+**Pillars at the rim:** the land's noise came back over the islands' first metres as strong as it is beside them, hundreds of metres near mountains. The ground climbed 70 m within 3 m. Found by 400,000 pairs of places 3 m apart, each halved towards the larger difference; no true jump was left.
+
+**Dark teeth** at the foot of steep banks come from the shadows' coarser grid. With the full grid in the shadow map the large ones went, and small ones came on slopes that had none.
+
+**The coarse ground and the exact one** differ within 3 km of twelve places by 0.4 to 7.5 m in the mean and 11 to 49 m at most, in the small hills. Shores hardly move, but who looks for a view has to look at the exact ground.
