@@ -1,3 +1,4 @@
+using System.Numerics;
 using Brutal.Numerics;
 using CaelithasEngine.Procedural.Effects;
 using CaelithasEngine.Rendering.Effects;
@@ -23,13 +24,14 @@ public sealed class EffectWorldTests
         ],
     };
 
-    // Wherever the camera stands, in the middle of the smoke too, and however many fires smoke: the puffs lie over one another at
-    // most as often as the Quality allows on the mean, and never two and a half times that where the few that are left happen to crowd.
-    // From afar nothing is left out.
+    // Wherever the camera stands, in the middle of the smoke too, and however many fires smoke: at no place do the puffs lie over one
+    // another more than two and a half times as often as the Quality allows, where the few that are left happen to crowd (2.1 at most
+    // over 40,000 places of a model). And where the limit leaves some out, it is a tenth to six tenths of what is allowed on the mean:
+    // 21 runs had 0.18 to 0.40, as much of the smoke lies outside the View. From afar nothing is left out.
     [Fact]
     public void No_place_of_the_camera_breaks_the_fill_limit()
     {
-        var places = new List<double>();
+        List<double> places = [], thinned = [];
         Gen.Select(Gen.Int[1, 12], Gen.Double[0, 12], Gen.Double[0, 6], Gen.Double[-3, 3], Gen.Int[0, 3]).Sample((count, away, up, across, which) =>
         {
             var quality = (EffectQuality)which;
@@ -43,8 +45,13 @@ public sealed class EffectWorldTests
             Play(world, time, 6);
             places.Add(Screens(world, new double3(across, up, away), quality) / EffectWorld.Of(quality).Screens);
             Assert.InRange(places[^1], 0, 2.5);
+            if (IsThinned(world, new double3(across, up, away), quality))
+            {
+                thinned.Add(places[^1]);
+            }
         }, iter: 60, threads: 1);
-        Assert.InRange(places.Average(), 0, 1);
+        TestContext.Current.TestOutputHelper?.WriteLine($"thinned at {thinned.Count} of {places.Count}, {thinned.Average():0.00} of the limit there");
+        Assert.InRange(thinned.Average(), 0.1, 0.6);
 
         // Nor does it leave much less than it allows, however much there is: twelve fires' smoke cut down to a hundredth.
         var (crowded, minutes) = Content();
@@ -114,6 +121,13 @@ public sealed class EffectWorldTests
 
         // What goes on has no end of its own, so it is no burst; and a full world says no instead of throwing one out.
         Assert.Throws<ArgumentException>(() => world.TryBurst(Smoke, default, default));
+
+        // One colour that is no number would spread over the whole picture, so none gets that far.
+        var bad = new Vector3(0.5f, float.NaN, 0.5f);
+        Assert.Throws<ArgumentException>(() => world.Add(Smoke with { Parts = [Smoke.Parts[0] with { Color = bad }] }, default));
+        Assert.Throws<ArgumentException>(() => world.Add(Smoke with { Parts = [Smoke.Parts[0] with { Glow = Glow.Of(new(-1, 0, 0), 5) }] }, default));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new EffectBurst { Tint = bad });
+        Assert.Throws<ArgumentOutOfRangeException>(() => smoke.Tint = bad);
         for (var i = 0; i < EffectWorld.MaxEffects; i++)
         {
             Assert.True(world.TryBurst(EffectRecipes.FootDust, default, default));
@@ -147,6 +161,14 @@ public sealed class EffectWorldTests
     {
         var time = new FakeTimeProvider();
         return (new ViewContent { Time = time }, time);
+    }
+
+    // Whether the limit leaves out some of what the Quality would show.
+    private static bool IsThinned(EffectWorld world, double3 eye, EffectQuality quality)
+    {
+        var share = 1f;
+        Each(world, eye, quality, (draw, _, _) => share = draw.Draw.Share);
+        return share < 0.99f * EffectWorld.Of(quality).Share;
     }
 
     private static void Play(EffectWorld world, FakeTimeProvider time, double seconds)

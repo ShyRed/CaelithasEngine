@@ -26,6 +26,7 @@ public sealed class Effect
 {
     private double _strength = 1;
     private double _wind = 1;
+    private Vector3? _tint;
 
     internal Effect(EffectRecipe recipe, UniversePosition position) => (Recipe, Position) = (recipe, position);
 
@@ -42,7 +43,12 @@ public sealed class Effect
     public double3? Way { get; set; }
 
     /// <summary>The colour given to the parts that take a <see cref="EffectPart.Tint"/>, linear Rec. 709; null, the default, for none.</summary>
-    public Vector3? Tint { get; set; }
+    /// <exception cref="ArgumentOutOfRangeException">A value is below 0 or not finite.</exception>
+    public Vector3? Tint
+    {
+        get => _tint;
+        set => _tint = Checked(value);
+    }
 
     /// <summary>How strong it is, from 0 (nothing) to 1, the default: how many are born, how large and how bright.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The value is not from 0 to 1.</exception>
@@ -68,6 +74,12 @@ public sealed class Effect
 
     /// <summary>Lets it end: nothing more is born, and what lives lives on. It can't start again; add another.</summary>
     public void Stop() => IsStopped = true;
+
+    // A value that is no number would spread over the whole picture as TAA mixes it in.
+    internal static Vector3? Checked(Vector3? tint) =>
+        tint is not { } t || (t.X >= 0 && t.Y >= 0 && t.Z >= 0 && float.IsFinite(t.X) && float.IsFinite(t.Y) && float.IsFinite(t.Z))
+            ? tint
+            : throw new ArgumentOutOfRangeException(nameof(tint), tint, "An Effect's Tint has finite values of 0 or more.");
 }
 
 /// <summary>How one burst of an Effect goes off (<see cref="Renderer.TryBurst"/>).</summary>
@@ -80,6 +92,7 @@ public readonly record struct EffectBurst
 {
     // What Strength leaves out, so that a default burst is a whole one.
     private readonly double _less;
+    private readonly Vector3? _tint;
 
     /// <summary>The way against gravity, in the axes of the position's frame; zero, the default, for +y, as in a Zone. In a body's own frame, give it.</summary>
     public double3 Up { get; init; }
@@ -88,7 +101,12 @@ public readonly record struct EffectBurst
     public double3 Way { get; init; }
 
     /// <summary>The colour given to the parts that take a <see cref="EffectPart.Tint"/>, linear Rec. 709; null, the default, for none.</summary>
-    public Vector3? Tint { get; init; }
+    /// <exception cref="ArgumentOutOfRangeException">A value is below 0 or not finite.</exception>
+    public Vector3? Tint
+    {
+        get => _tint;
+        init => _tint = Effect.Checked(value);
+    }
 
     /// <summary>How strong it is, from 0 to 1, the default: how many particles, how large and how bright.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The value is not from 0 to 1.</exception>

@@ -232,6 +232,10 @@ internal sealed unsafe class EffectsPass : IDisposable
             }
 
             (jobs, Particles) = (lists.JobCount, lists.ParticleCount);
+            Flush(_parts, _parts.Bytes);
+            Flush(_draws[slot], lists.DrawCount * sizeof(EffectDrawRecord));
+            Flush(_moments[slot], lists.MomentCount * sizeof(EffectMoment));
+            Flush(_jobs[slot], jobs * sizeof(EffectJob));
         }
 
         if (jobs == 0)
@@ -421,6 +425,14 @@ internal sealed unsafe class EffectsPass : IDisposable
         VkSampler sampler;
         GpuDevice.Check(_device.PInvoke.vkCreateSampler.Invoke(_device.Handle, &info, null, &sampler), "vkCreateSampler");
         return sampler;
+    }
+
+    private void Flush(in Buffer buffer, int bytes)
+    {
+        if (bytes > 0)
+        {
+            GpuDevice.Check(_gpu.Allocator.FlushAllocation(buffer.Memory, default, (Brutal.ByteSize)bytes), "vmaFlushAllocation");
+        }
     }
 
     private Buffer CreateBuffer(int bytes, bool host)

@@ -69,8 +69,14 @@ public sealed record EffectPart(string Name)
         Check(m.Follow is >= 0 and <= 1, $"a Follow from 0 to 1, not {m.Follow}");
         Check(float.IsFinite(m.Swirl) && m.Swirl >= 0, $"a Swirl of 0 m or more, not {m.Swirl}");
         Check(Tint is >= 0 and <= 1, $"a Tint from 0 to 1, not {Tint}");
+        Check(IsColor(Color), $"a finite Color of 0 or more, not {Color}");
+        Check(IsColor(Glow.Color), $"a Glow with a finite Color of 0 or more, not {Glow.Color}");
         Check(Opacity.Max <= 1, $"an Opacity of at most 1, not {Opacity.Max}");
     }
+
+    // One value that is no number would spread over the whole picture as TAA mixes it in.
+    private static bool IsColor(Vector3 color) =>
+        color.X >= 0 && color.Y >= 0 && color.Z >= 0 && float.IsFinite(color.X) && float.IsFinite(color.Y) && float.IsFinite(color.Z);
 
     internal void Write(ref RecipeWriter writer)
     {
