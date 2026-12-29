@@ -93,8 +93,22 @@ float3 localLightSum<M : IShadingModel>(ViewConstants* view, SurfaceData s, floa
     return sum;
 }
 
+// Ground, stone and most leaves send back more than this share of the light, coal, wet soil and dark bark less. What is darker is held
+// from as much darker on, and so keeps its darkness: held as the ground is, coal beside a fire comes a stop too near to it.
+static const float HeldAlike = 0.08;
+
 // The light of every local light at such a point as a lit surface shows it: with its colour held.
 float3 localLight<M : IShadingModel>(ViewConstants* view, SurfaceData s, float3 p)
 {
-    return view->localLights.x > 0.0 ? holdColor(localLightSum<M>(view, s, p), view->localLook.x) : float3(0.0);
+    if (view->localLights.x <= 0.0)
+    {
+        return float3(0.0);
+    }
+
+    // A metal's base colour is what it reflects. A smooth surface, such as water, shows the light itself, whatever its own colour. The
+    // share comes to 1 without a step or a bend.
+    float own = lerp(1.0, dot(s.baseColor + s.transmission, float3(0.2126, 0.7152, 0.0722)), smoothstep(0.2, 0.5, s.perceptualRoughness));
+    float share = own / HeldAlike;
+    share *= pow(1.0 + (share * share * share * share), -0.25);
+    return holdColor(localLightSum<M>(view, s, p), view->localLook.x * max(share, 0.05));
 }

@@ -1,3 +1,4 @@
+using System.Globalization;
 using Brutal.Numerics;
 using Brutal.VulkanApi;
 using Brutal.VulkanApi.Vma;
@@ -941,6 +942,25 @@ public sealed unsafe class AtmosphereTests : IDisposable
         var expected = 0.5 / Math.PI * 10 * (2 / Math.Sqrt(5)) / 5;
         TestContext.Current.TestOutputHelper?.WriteLine($"torchlit ground: {lit:E3} cd/m², expected {expected:E3}, {dark:E3} without it");
         Assert.Equal(1, (lit - dark) / expected, 0.1);
+
+        // Seen from a night, where its colour is held: near the torch coal stays as much darker than bark as it is, and what is paler
+        // than dark soil is pressed together. Between them it goes over without a step. The darkest gains a little less, by the sheen
+        // every surface has.
+        renderer.Exposure = new Exposure(-6);
+        var (before, rises) = (0.0, new List<double>());
+        foreach (var albedo in (float[])[0.01f, 0.02f, 0.04f, 0.08f, 0.16f, 0.32f])
+        {
+            ground.Albedo = new float3(albedo);
+            var held = Shown();
+            rises.Add(held / before);
+            before = held;
+        }
+
+        TestContext.Current.TestOutputHelper?.WriteLine($"twice as pale shows as many times brighter: {string.Join(", ", rises.Skip(1).Select(r => r.ToString("F2", CultureInfo.InvariantCulture)))}");
+        Assert.InRange(rises[1], 1.75, 2.05);
+        Assert.InRange(rises[^1], 1.1, 1.3);
+        Assert.All(rises.Skip(3).Zip(rises.Skip(2)), pair => Assert.True(pair.First < pair.Second, "A paler surface gains more than a darker one."));
+        (ground.Albedo, renderer.Exposure) = (new float3(0.5f), new Exposure(4));
 
         // A block halfway between the torch and the ground takes its light, from whichever side it comes; one beside the way
         // takes none.
