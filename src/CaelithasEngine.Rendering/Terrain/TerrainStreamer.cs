@@ -39,6 +39,9 @@ internal readonly record struct TerrainNode(SelectedNode Selection, int Slot, No
     // Whether it did in this Frame of a fade.
     public bool Moved { get; init; }
 
+    // By how many metres its ground stands out over itself where only every second row and column of it is drawn, as shadows are cast (TerrainDraw.CasterStep).
+    public float StandsOut { get; init; }
+
     // What covers most of it (NodeClasses).
     public ulong Classes { get; init; }
 }
@@ -151,6 +154,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     private readonly SlotStep[] _slotStep;
     private readonly NodeBounds[] _slotAfter;
     private readonly float[] _slotMoves;
+    private readonly float[] _slotStandsOut;
     private readonly int[] _slotMoved;
     private readonly int[] _slotChanges;
     private readonly int[] _leaving;
@@ -231,6 +235,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         _slotStep = new SlotStep[slots];
         _slotAfter = new NodeBounds[options.CanChange ? slots : 0];
         _slotMoves = new float[options.CanChange ? slots : 0];
+        _slotStandsOut = new float[slots];
         _slotChanges = new int[slots];
         _slotMoved = new int[slots];
         _leaving = new int[options.MaxIntegrations];
@@ -713,7 +718,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
 
             if (ground)
             {
-                _casters[_casterCount++] = Drawn(node, slot, bounds) with { Changes = ChangesOf(slot), Moved = HasMoved(slot) };
+                _casters[_casterCount++] = Drawn(node, slot, bounds) with { Changes = ChangesOf(slot), Moved = HasMoved(slot), StandsOut = _slotStandsOut[slot] };
                 ground = InSight(eye, bounds);
             }
 
@@ -921,6 +926,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         var isStep = _step is { } step && chunk.IsStep && step.Differs(node);
         _slotStep[slot] = isStep ? SlotStep.New : SlotStep.Same;
         _slotMoved[slot] = 0;
+        _slotStandsOut[slot] = StandsOut(chunk);
         NodeBox.Of(chunk, _slotQuarters.AsSpan(slot * NodeBox.Quarters, NodeBox.Quarters), before: isStep);
         if (isStep)
         {
@@ -971,6 +977,30 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
 
         _disposed = true;
         _scheduler.Dispose();
+    }
+
+    // By how much a chunk's ground stands out over its own points where every second row and column alone is drawn: at each point left out, how far the middle
+    // of the edge that crosses it lies outside, along the point's normal. In a hollow it stands out, over a ridge it doesn't.
+    [HotPath]
+    internal static float StandsOut(SurfaceChunk chunk)
+    {
+        var points = chunk.Points;
+        var normals = chunk.Normals;
+        var most = 0.0;
+        for (var j = 0; j < SurfaceChunk.Samples; j++)
+        {
+            for (var i = 1 - (j & 1); i < SurfaceChunk.Samples; i += 2 - (j & 1))
+            {
+                // Its two ends: beside it, above and below it, or across the quad, as GridIndices cuts it.
+                var at = SurfaceChunk.IndexOf(i, j);
+                var step = (i & 1) + ((j & 1) * SurfaceChunk.Stride);
+                var middle = ((points[at - step] + points[at + step]) * 0.5) - points[at];
+                var normal = SurfaceChunk.DecodeNormal(normals[at]);
+                most = Math.Max(most, (middle.X * normal.X) + (middle.Y * normal.Y) + (middle.Z * normal.Z));
+            }
+        }
+
+        return (float)most;
     }
 
     // A chunk's liquid, but for its sphere and how high it stands (Bound). Its
