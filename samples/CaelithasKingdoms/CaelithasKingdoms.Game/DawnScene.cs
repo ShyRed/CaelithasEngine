@@ -1,13 +1,11 @@
 using System.Collections.Immutable;
 using System.Globalization;
-using System.Numerics;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Core.Settings;
 using CaelithasEngine.Procedural.Bodies;
-using CaelithasEngine.Procedural.Rocks;
 using CaelithasEngine.Rendering;
 using CaelithasEngine.Rendering.Atmospheres;
 using CaelithasEngine.Rendering.Bodies;
@@ -713,23 +711,12 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         return world.Tint.On(_groundMaterial!) with { FarField = far, HexTiled = true };
     }
 
-    // Whether green worlds have scree and rockfall below their cliffs. Not until the ground under them turns to gravel: on grass they look
-    // strewn (docs/design/sample-worlds.md).
-    private const bool HasScree = false;
-
-    // Another world's stones: a bare one is a stony desert in its ground's colour; a green one may have scree below its cliffs, in the colour
-    // of their rock. The same list while neither world nor Quality changes, as another is placed anew.
+    // Another world's stones (WorldStones). The same list while neither world nor Quality changes, as another is placed anew.
     private ImmutableArray<BodyScatter> StonesOf(OtherWorld world, in QualityLevel quality)
     {
-        // The mean of rock_face.
-        var rock = new Vector3(0.121f, 0.061f, 0.032f);
         if (_stonesFor != (world, quality.Stones))
         {
-            var seed = world.Body.Recipe.Seed.Derive("stones");
-            StoneRecipe[] stones = world.Tint.Colour is { } colour
-                ? [StoneRecipe.StonyDesert(seed) with { Colour = new Vector3(colour.X, colour.Y, colour.Z) }]
-                : HasScree ? [StoneRecipe.Scree(seed) with { Colour = rock }, StoneRecipe.Rockfall(seed.Derive("rockfall")) with { Colour = rock }]
-                : [];
+            var stones = WorldStones.On(world.Tint, world.Body.Recipe.Seed);
             var (reach, smallest, end) = quality.Stones;
             _stones = reach > 0 ? [.. stones.SelectMany(recipe => StoneScatter.Of(recipe, end, reach, smallest))] : [];
             _stonesFor = (world, quality.Stones);
