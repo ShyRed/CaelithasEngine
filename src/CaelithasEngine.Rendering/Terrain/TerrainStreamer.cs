@@ -11,9 +11,9 @@ namespace CaelithasEngine.Rendering.Terrain;
 // Where integrated Surface Chunks go: the Tile Pool's upload path on the GPU, a recording fake in tests.
 internal interface ITileUploads
 {
-    // Copies a Surface Chunk's points and normals for upload into a Tile Pool slot. The chunk is reused once this
-    // returns.
-    void Write(int slot, SurfaceChunk chunk);
+    // Copies a Surface Chunk's points, normals and classes for upload into a Tile Pool slot. The chunk is reused once this
+    // returns. classes: the terrain's numbers for the chunk's (TerrainClasses.Numbers).
+    void Write(int slot, SurfaceChunk chunk, ReadOnlySpan<byte> classes);
 }
 
 // One Node to draw: its selection, its Tile Pool slot, the sphere the GPU culls its ground by, and
@@ -123,6 +123,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     private readonly Dictionary<NodeId, int> _resident;
     private readonly NodeId[] _slotNode;
     private readonly ulong[] _slotClasses;
+    private readonly TerrainClasses _classes;
     private readonly long[] _slotUsed;
     private readonly long[] _slotHeld;
     private readonly NodeBounds[] _slotBounds;
@@ -203,6 +204,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         _resident = new Dictionary<NodeId, int>(slots);
         _slotNode = new NodeId[slots];
         _slotClasses = new ulong[slots];
+        _classes = new TerrainClasses(surface.Classes);
         _slotUsed = new long[slots];
         _slotHeld = new long[slots];
         _slotBounds = new NodeBounds[slots];
@@ -255,6 +257,9 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
 
     public ISurface Surface => _surface;
 
+    // The classes of its Nodes by its own numbers; null where they have none.
+    public SurfaceClass?[]? Classes => _classes.IsShown(hasBoth: _step is not null && _fading is null) ? _classes.Rows : null;
+
     // Points of a Node closer together than this, in pixels, are close enough whatever the level's error: triangles of a pixel
     // show no more, and an AMD integrated GPU at Low took 33 ms from orbit over a small rugged moon, and 25 with this. Under the half
     // grid, which draws every second point, the triangles are twice as large.
@@ -288,6 +293,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         }
 
         _scheduler.Follow(step.After, step);
+        _classes.Follow(step.After.Classes);
         _selector.Expect(step);
         foreach (var (node, slot) in _resident)
         {
@@ -864,7 +870,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
 
         _resident.Add(node, slot);
         _slotNode[slot] = node;
-        _slotClasses[slot] = NodeClasses.Of(chunk);
+        _slotClasses[slot] = NodeClasses.Of(chunk, _classes.Numbers);
         (_slotUsed[slot], _slotHeld[slot]) = (used, held);
         if (node.Level > 0 && _resident.TryGetValue(node.Parent, out var parent))
         {
@@ -914,7 +920,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
             _selector.Warm(node);
         }
 
-        _uploads.Write(slot, chunk);
+        _uploads.Write(slot, chunk, _classes.Numbers);
     }
 
     public void Dispose()

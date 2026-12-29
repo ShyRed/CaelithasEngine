@@ -143,13 +143,15 @@ internal sealed class ClassGrounds
     private readonly uint[] _bits = new uint[SurfaceChunk.NoClass + 1];
     private readonly uint[] _colours = new uint[SurfaceChunk.NoClass + 1];
 
-    public ClassGrounds(GroundByClass grounds, IReadOnlyList<SurfaceClass> table, Dictionary<(Handle<Texture> Colour, Handle<Texture> Normal), Material> made)
+    // table: the classes by the terrain's numbers (TerrainClasses.Rows).
+    public ClassGrounds(GroundByClass grounds, SurfaceClass?[] table, Dictionary<(Handle<Texture> Colour, Handle<Texture> Normal), Material> made)
     {
         (Grounds, Table) = (grounds, table);
         var materials = new List<Material>();
         for (var number = 0; number <= SurfaceChunk.NoClass; number++)
         {
-            var ground = number < table.Count ? grounds[table[number].Name] : grounds.Other;
+            var row = number < table.Length ? table[number] : null;
+            var ground = row is null ? grounds.Other : grounds[row.Name];
             var material = ground.Layer.ToMaterial(made);
             var at = materials.IndexOf(material);
             if (at < 0)
@@ -164,17 +166,17 @@ internal sealed class ClassGrounds
             var far = FromFar;
             far[number / 4] = With(far[number / 4], number % 4, Pack(ground.Grows ? ground.Colour * Meadow : ground.Colour));
             FromFar = far;
-            Sea = number < table.Count && table[number].Liquid == SurfaceLiquid.Sea && Sea == SurfaceChunk.NoClass ? number : Sea;
+            Sea = row?.Liquid == SurfaceLiquid.Sea && Sea == SurfaceChunk.NoClass ? number : Sea;
         }
 
         _materials = [.. materials];
         Rows = new uint[_materials.Length];
-        SeaColour = (Sea < table.Count ? grounds[table[Sea].Name] : grounds.Other).Colour;
+        SeaColour = (Sea < table.Length ? grounds[table[Sea]!.Name] : grounds.Other).Colour;
     }
 
     public GroundByClass Grounds { get; }
 
-    public IReadOnlyList<SurfaceClass> Table { get; }
+    public SurfaceClass?[] Table { get; }
 
     /// <summary>Each material once.</summary>
     public ReadOnlySpan<Material> Materials => _materials;
@@ -245,9 +247,9 @@ internal static class NodeClasses
 
     private const int Most = 8;
 
-    /// <summary>A built Node's.</summary>
+    /// <summary>A built Node's, by its terrain's numbers (<see cref="TerrainClasses.Numbers"/>).</summary>
     [HotPath]
-    public static ulong Of(SurfaceChunk chunk)
+    public static ulong Of(SurfaceChunk chunk, ReadOnlySpan<byte> numbers)
     {
         var classes = chunk.Classes;
         if (classes.IsEmpty)
@@ -263,8 +265,8 @@ internal static class NodeClasses
             foreach (var packed in classes.Slice(SurfaceChunk.IndexOf(0, j), SurfaceChunk.Samples))
             {
                 var share = packed >> 12;
-                cover[packed & 63] += 15 - share;
-                cover[(packed >> 6) & 63] += share;
+                cover[numbers[packed & 63]] += 15 - share;
+                cover[numbers[(packed >> 6) & 63]] += share;
             }
         }
 

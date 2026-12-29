@@ -3,8 +3,8 @@ using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasEngine.Rendering.Tests.Terrain;
 
-// A Surface with two Surface Classes, "east" and "west" of a place, that meet along its meridian.
-internal sealed class HalvedSurface(ISurface ground, double3 place) : ISurface
+// A Surface with two Surface Classes, "east" and "west" of a place, that meet along its meridian. isTurned: the same with its table the other way round.
+internal sealed class HalvedSurface(ISurface ground, double3 place, bool isTurned = false) : ISurface
 {
     private readonly double3 _east = double3.Cross(new double3(0, 0, 1), place);
 
@@ -12,9 +12,9 @@ internal sealed class HalvedSurface(ISurface ground, double3 place) : ISurface
 
     public bool IsForLookingOnly => ground.IsForLookingOnly;
 
-    public IReadOnlyList<SurfaceClass> Classes { get; } = [new("west"), new("east")];
+    public IReadOnlyList<SurfaceClass> Classes { get; } = isTurned ? [new("east"), new("west")] : [new("west"), new("east")];
 
-    public SurfaceClass? SampleClass(double3 direction) => Classes[double3.Dot(direction, _east) > 0 ? 1 : 0];
+    public SurfaceClass? SampleClass(double3 direction) => Classes[double3.Dot(direction, _east) > 0 == isTurned ? 0 : 1];
 
     public HeightRange Bounds(NodeId node) => ground.Bounds(node);
 

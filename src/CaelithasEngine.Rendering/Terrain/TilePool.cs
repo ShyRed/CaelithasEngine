@@ -119,7 +119,7 @@ internal sealed unsafe class TilePool : ITileUploads, IDisposable
     public long Bytes { get; }
 
     [HotPath]
-    public void Write(int slot, SurfaceChunk chunk)
+    public void Write(int slot, SurfaceChunk chunk, ReadOnlySpan<byte> classes)
     {
         if (_pendingCount == _pendingSlots.Length)
         {
@@ -130,7 +130,7 @@ internal sealed unsafe class TilePool : ITileUploads, IDisposable
         var low = _pendingLow.AsSpan(_pendingCount * Samples, Samples);
         var points = chunk.Points;
         var normals = chunk.Normals;
-        var classes = chunk.Classes;
+        var covers = chunk.Classes;
         for (var i = 0; i < high.Length; i++)
         {
             var sample = TerrainPosition.Sample(points[i], normals[i], _unit);
@@ -138,9 +138,9 @@ internal sealed unsafe class TilePool : ITileUploads, IDisposable
             low[i] = sample.LowXY | ((ulong)sample.LowZ << 32);
         }
 
-        for (var i = 0; i < classes.Length; i++)
+        for (var i = 0; i < covers.Length; i++)
         {
-            low[i] |= (ulong)classes[i] << 48;
+            low[i] |= (ulong)TerrainClasses.Of(classes, covers[i]) << 48;
         }
 
         _pendingStep[_pendingCount] = _canChange && chunk.IsStep;

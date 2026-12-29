@@ -129,13 +129,14 @@ public sealed class TerrainInstance
     // The material's layers as Materials, Shore, Flat, Slope and Steep, made when it is set.
     internal Material[]? Layers { get; private set; }
 
-    // What its material draws on its Surface's classes, null where either has none. Laid out anew when the material or the Surface's table is another.
+    // What its material draws on its Nodes' classes, null where either has none. Laid out anew when the material is another or a step brought other
+    // classes (TerrainClasses).
     internal ClassGrounds? ClassGrounds
     {
         get
         {
-            var table = Surface.Classes;
-            if (_material?.Classes is not { } grounds || table.Count == 0)
+            var table = Streamer.Classes;
+            if (_material?.Classes is not { } grounds || table is null)
             {
                 return null;
             }

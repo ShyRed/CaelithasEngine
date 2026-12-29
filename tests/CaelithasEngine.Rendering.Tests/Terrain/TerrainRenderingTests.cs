@@ -7,6 +7,7 @@ using CaelithasEngine.Platform;
 using CaelithasEngine.Procedural.Grass;
 using CaelithasEngine.Procedural.Scatter;
 using CaelithasEngine.Procedural.Terrain;
+using CaelithasEngine.Rendering.Bodies;
 using CaelithasEngine.Rendering.Graph;
 using CaelithasEngine.Procedural.Textures;
 using CaelithasEngine.Rendering.Materials;
@@ -465,7 +466,7 @@ public sealed class TerrainRenderingTests : IDisposable
         renderer.PostEffects = PostEffects.None;
         renderer.Light = Sun with { Direction = Place };
         var surface = new HalvedSurface(Hills(), Place);
-        var terrain = renderer.AddTerrain(surface, new UniversePosition(new ReferenceFrames().Root, default), new TerrainOptions { PixelError = 2, PoolSlots = 2048 });
+        var terrain = renderer.AddTerrain(surface, new UniversePosition(new ReferenceFrames().Root, default), new TerrainOptions { PixelError = 2, PoolSlots = 2048, CanChange = true, ChangeSeconds = 0.1, MaxIntegrations = 2 });
         var context = new GenContext(new GenScratch(0));
         TerrainLayer Layer(MaterialTemplate template) =>
             new(renderer.CreateMaterial(new MaterialTextureGenerator().Generate(MaterialRecipe.From(template, Seed.From(16), 64), context)));
@@ -485,6 +486,16 @@ public sealed class TerrainRenderingTests : IDisposable
         }
 
         Allocations.AssertNone(host.Client.RunFrame, runs: 10);
+
+        // The same ground with its table the other way round. While Nodes of both are in use each keeps its look.
+        terrain.ChangeTo(new WholeStep(surface, new HalvedSurface(Hills(), Place, isTurned: true)));
+        for (var shot = 0; terrain.IsChanging; shot++)
+        {
+            host.Time.Advance(TimeSpan.FromSeconds(0.01));
+            var image = PngImage.Read(Shoot($"classes-turned-{shot}"));
+            var (west, east) = (Half(image, 0), Half(image, 1));
+            Assert.True(west.X > 2 * west.Z && east.Z > 2 * east.X, $"With {terrain.Streamer.BuiltAgain} Nodes built again the west is {west}, the east {east}.");
+        }
 
         // A meadow's sward in place of the blue, and then no classes at all.
         terrain.Material = terrain.Material with { Classes = terrain.Material.Classes!.With("east", new ClassGround(soil, new float3(0.05f, 0.4f, 0.05f)) { Grows = true }) };

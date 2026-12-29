@@ -28,6 +28,7 @@ A Surface without classes, or a material without `Classes`, is drawn as before, 
 | While the textures are read | What only the end needs of the classes waits two numbers to a register, in half precision | That is where a pixel holds the most. Held plainly, an AMD integrated GPU took 249 vector registers, over our limit of 240; now 240, as the fullest shader did before |
 | A pipeline of its own | A specialization constant; made when the first such ground comes | Ground without classes keeps its shader |
 | From vertex to pixel | No value more: height, slope and one more carry weights instead | One output more lost an AMD integrated GPU the device ([gpu-workarounds.md](gpu-workarounds.md)) |
+| While ground changes | A terrain keeps numbers of its own for classes, by their names | A step may go to a Surface with another table, as when a body is replaced, and Nodes of both lie side by side until all are built. By the tables' numbers one would show the other's ground |
 | Far patches | Their hues only where grass grows; other ground gets lighter and darker by them | They are a meadow's: on ice they were pink and green |
 
 **Considered and not built:** a map of classes around the camera, as grass has: slow to fill in flight, with an edge of its own. Weights painted into textures: made for land painted by hand.
