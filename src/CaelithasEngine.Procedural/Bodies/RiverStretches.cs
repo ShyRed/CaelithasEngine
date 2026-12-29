@@ -361,6 +361,9 @@ internal sealed class RiverStretches
         private readonly Ring<Course> _courses = new(192);
         private readonly Ring<Bend> _bends = new(384);
 
+        // More than are laid out for any one place.
+        private const int BendsAtOnce = 96;
+
         // An 80 km Node has 18 tiles in a row and goes through each row four times.
         private readonly Ring<Tile> _made = new(64);
         private readonly Ring<Square> _squares = new(16);
@@ -463,7 +466,8 @@ internal sealed class RiverStretches
         public Bend? BendAt(RiverStretches of, (int Node, int Stretch) whose, double3 direction, float away)
         {
             var key = ((long)whose.Node * Stretches) + whose.Stretch;
-            if (!_bends.TryGet(key, out var bend))
+            // The nearest one is read again once all others near a place are laid out: none of those may take its room.
+            if (!_bends.TryGet(key, out var bend, BendsAtOnce))
             {
                 Begin(of, bend = _bends.Add(key), Lay(of, whose.Node), whose.Stretch);
             }

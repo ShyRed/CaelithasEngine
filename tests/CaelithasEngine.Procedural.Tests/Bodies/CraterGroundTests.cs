@@ -65,6 +65,7 @@ public sealed class CraterGroundTests
             Assert.InRange(bounds.Min, ground.Relief.Min - 0.01, bounds.Max);
             Assert.InRange(bounds.Max, bounds.Min, ground.Relief.Max + 0.01);
             Assert.All(chunk.Heights.ToArray(), height => Assert.InRange(height, bounds.Min, bounds.Max));
+            NodeBoundsLimit.Holds(node, radius, bounds);
             for (var m = 0; m < 150; m++)
             {
                 var (i, j) = (random.Next(SurfaceChunk.Quads), random.Next(SurfaceChunk.Quads));
