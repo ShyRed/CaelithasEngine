@@ -63,6 +63,13 @@ internal static class TerrainMorph
         return rules & ~(own * 3);
     }
 
+    // Whether every vertex of a Node has gone all the way, as the nearest of them is this far off: then it is its parent's grid, and those between
+    // two of that grid's lie on the straight line there, so it needs none of them. No edge or corner may stay for a finer Node, or end its
+    // morph elsewhere; one that goes onto a coarser Node's grid goes all the way too. The range ends early (EarlyEnd), so rounding can't matter.
+    [HotPath]
+    public static bool IsAllTheWay(in SelectedNode node, double nearest) =>
+        nearest >= node.MorphEnd && node.FinerEdges == NodeEdges.None && node.FinerCorners == NodeCorners.None && node.MixedEdges == NodeEdges.None && node.MixedCorners == NodeCorners.None;
+
     // Where the mixed edges and corners end their morph, a byte each (EdgeCode). A Node ends its morph elsewhere than one beside it only along
     // its parent's edge, so along one edge of each pair at most: that along x in the low byte, that along y in the next.
     [HotPath]

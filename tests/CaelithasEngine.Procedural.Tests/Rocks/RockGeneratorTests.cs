@@ -26,6 +26,11 @@ public sealed class RockGeneratorTests
         GoldenTest.Check(new RockGenerator(), RockRecipe.From(shape, Seed.From(7)), version: 2, hash, (bundle, golden) =>
         {
             golden.Add(bundle.Physics.Mass).Add<Vector3>([bundle.Physics.CentreOfMass]).Add(bundle.Physics.Hulls[0].Points);
+
+            // Made without a mesh it is the same rock, to the bit: who only collides agrees with who draws.
+            var alone = new RockColliderGenerator().Generate(RockRecipe.From(shape, Seed.From(7)), new GenContext(new GenScratch(Scratch)));
+            Assert.Equal((bundle.Physics.Mass, bundle.Physics.CentreOfMass), (alone.Mass, alone.CentreOfMass));
+            Assert.Equal(bundle.Physics.Hulls[0].Points, alone.Hulls[0].Points);
             for (var n = 0; n < MeshBundle.LevelCount; n++)
             {
                 var level = bundle.Levels[n];
@@ -37,6 +42,57 @@ public sealed class RockGeneratorTests
         Assert.Equal(2 * MeshBundle.LevelCount, levels.Count);
         Assert.Equal(levels.Take(MeshBundle.LevelCount), levels.Skip(MeshBundle.LevelCount));
     }
+
+    // A rock takes a tiling texture on every side without smearing: no triangle shows it at under half its size, tangents lie
+    // along the surface, and its shape, budgets and bounds are the old ones.
+    [Theory]
+    [InlineData(RockShape.Boulder)]
+    [InlineData(RockShape.Slab)]
+    public void WithBoxUvs_FitsATilingTextureToEveryTriangle(RockShape shape)
+    {
+        var rock = new RockGenerator().Generate(RockRecipe.From(shape, Seed.From(7)), new GenContext(new GenScratch(Scratch)));
+
+        var mapped = rock.WithBoxUvs(metresPerTile: 1.5f);
+
+        Assert.Equal((rock.BoundsMin, rock.BoundsMax, rock.Sphere, rock.Physics), (mapped.BoundsMin, mapped.BoundsMax, mapped.Sphere, mapped.Physics));
+        for (var n = 0; n < MeshBundle.LevelCount; n++)
+        {
+            var (old, level) = (rock.Levels[n], mapped.Levels[n]);
+            Assert.Equal((old.Triangles, old.Error, old.SwitchScreenHeight), (level.Triangles, level.Error, level.SwitchScreenHeight));
+            Assert.True(n > 1 || level.Vertices.Length < 1.5 * old.Vertices.Length, $"level {n} grew from {old.Vertices.Length} to {level.Vertices.Length} vertices");
+            var (area, shown) = (0.0, 0.0);
+            for (var i = 0; i < level.Indices.Length; i += 3)
+            {
+                var (a, b, c) = (level.Vertices[(int)level.Indices[i]], level.Vertices[(int)level.Indices[i + 1]], level.Vertices[(int)level.Indices[i + 2]]);
+                var real = Vector3.Cross(b.Position - a.Position, c.Position - a.Position).Length();
+                var (u, v) = (b.TexCoord0 - a.TexCoord0, c.TexCoord0 - a.TexCoord0);
+                var flat = Math.Abs((u.X * v.Y) - (u.Y * v.X)) * 1.5 * 1.5;
+                Assert.True(real < 1e-6 || flat > 0.56 * real, $"level {n}, triangle {i / 3}: the texture is stretched {real / flat:F1} times");
+                (area, shown) = (area + real, shown + flat);
+
+                // The way u grows is the tangent's, and the bitangent runs against v, as normal maps have it. The side of the box
+                // comes from the triangle, so where a corner's normal leans far from it only the triangle's own can tell.
+                var (across, along) = ((((b.Position - a.Position) * v.Y) - ((c.Position - a.Position) * u.Y)) * Winding(u, v), (((c.Position - a.Position) * u.X) - ((b.Position - a.Position) * v.X)) * Winding(u, v));
+                var normal = Vector3.Normalize(Vector3.Cross(b.Position - a.Position, c.Position - a.Position));
+                if (real > 1e-6 && Vector3.Dot(a.Normal, normal) > 0.8f)
+                {
+                    var t = new Vector3(a.Tangent.X, a.Tangent.Y, a.Tangent.Z);
+                    Assert.True(Vector3.Dot(t, across) > 0, $"level {n}, triangle {i / 3}: the tangent runs against u");
+                    Assert.True(Vector3.Dot(Vector3.Cross(a.Normal, t) * a.Tangent.W, along) < 0, $"level {n}, triangle {i / 3}: the bitangent runs along v");
+                }
+            }
+
+            Assert.InRange(shown / area, 0.75, 1);
+            foreach (ref readonly var vertex in level.Vertices)
+            {
+                var tangent = new Vector3(vertex.Tangent.X, vertex.Tangent.Y, vertex.Tangent.Z);
+                Assert.Equal(1, tangent.Length(), 1e-3);
+                Assert.Equal(0, Vector3.Dot(tangent, vertex.Normal), 1e-3);
+            }
+        }
+    }
+
+    private static float Winding(Vector2 u, Vector2 v) => Math.Sign((u.X * v.Y) - (u.Y * v.X));
 
     // Every level of any rock is one closed, oriented, manifold surface: each edge has exactly two triangles, in opposite
     // directions, the triangles around each vertex form one fan, and the enclosed volume is positive. The first recipe

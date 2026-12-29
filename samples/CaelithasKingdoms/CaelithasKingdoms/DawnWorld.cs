@@ -1,5 +1,6 @@
 using Brutal.Numerics;
 using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Core.Maths;
 using CaelithasEngine.Procedural.Clouds;
 using CaelithasEngine.Procedural.Terrain;
 using CaelithasEngine.Universe;
@@ -104,7 +105,19 @@ public sealed class DawnWorld
         Point = sky.SurfacePoint(plan.LatitudeDegrees, plan.LongitudeDegrees);
         Start = new UniverseTime(plan.Moonrise.Microseconds - recipe.StartBeforeMoonrise);
         Atmosphere = AtmosphereDesc.Earth with { GroundRadius = sky.Radius, TopRadius = sky.Radius + AtmosphereDesc.Earth.Thickness };
+
+        // HomeSky's east and north there, by exact arithmetic: the walkers go round the model.
+        var up = Point / Point.Length();
+        var east = new double3(-up.Y, up.X, 0);
+        east /= east.Length();
+        var azimuth = sky.At(SkyBody.Moon, Point, plan.Moonrise).Azimuth;
+        StartHeading = (east * DetMath.Sin(azimuth)) + (double3.Cross(up, east) * DetMath.Cos(azimuth));
+        var model = up + (StartHeading * (ModelDistance / ground.Radius));
+        ModelDirection = model / model.Length();
     }
+
+    // The model stands this many metres ahead of the start, past the few metres the Scripted Run walks.
+    private const double ModelDistance = 10;
 
     /// <summary>The Recipe it came from.</summary>
     public DawnRecipe Recipe { get; }
@@ -129,6 +142,12 @@ public sealed class DawnWorld
 
     /// <summary>The place on the reference sphere, in the home body's body-fixed frame.</summary>
     public double3 Point { get; }
+
+    /// <summary>Which way the player faces at the start, along the ground: where the moon will rise.</summary>
+    public double3 StartHeading { get; }
+
+    /// <summary>Where the morning's one model stands, ten metres ahead of the start: a unit direction in the body-fixed frame.</summary>
+    public double3 ModelDirection { get; }
 
     /// <summary>When the morning starts: <see cref="DawnRecipe.StartBeforeMoonrise"/> before moonrise.</summary>
     public UniverseTime Start { get; }

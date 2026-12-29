@@ -25,7 +25,8 @@ public enum SurfaceLiquid
 /// <para>
 /// Each range asks for one thing, and a place has to fit all of them. A range goes from its first number up to its second, without
 /// that one; null leaves an end open, and a range nobody sets asks for nothing. A place is passed over by a row that asks for what
-/// isn't known there: a body's map, whose cells are 40 km wide, knows no <see cref="Slope"/> and no <see cref="OverWater"/>.
+/// isn't known there: a body's map, whose cells are 40 km wide, knows no <see cref="Slope"/>,
+/// no <see cref="OverWater"/> and no <see cref="Cone"/>.
 /// </para>
 /// <para>Temperatures are in kelvin and those of the ground at its own height, or of the water's surface.</para>
 /// </remarks>
@@ -75,6 +76,10 @@ public sealed record SurfaceClass(string Name) : IRecipe
     /// both sides as a river's level goes on (<see cref="ISurface.SampleLiquid"/>).</summary>
     public (double? From, double? To) OverWater { get; init; }
 
+    /// <summary>How much of a steep volcano's bare flank a place is: 1 on the flank, 0 from its foot on. Known on ground, not on a body's
+    /// map.</summary>
+    public (double? From, double? To) Cone { get; init; }
+
     /// <summary>What covers it; null for whatever there is.</summary>
     public SurfaceLiquid? Liquid { get; init; }
 
@@ -95,6 +100,7 @@ public sealed record SurfaceClass(string Name) : IRecipe
         WriteRange(ref writer, "young", Young);
         WriteRange(ref writer, "slope", Slope);
         WriteRange(ref writer, "over-water", OverWater);
+        WriteRange(ref writer, "cone", Cone);
         if (Liquid is { } liquid)
         {
             writer.Write("liquid");

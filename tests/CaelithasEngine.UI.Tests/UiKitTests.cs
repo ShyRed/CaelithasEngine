@@ -208,6 +208,25 @@ public sealed class UiKitTests : IDisposable
         Assert.Equal((true, 402f), afterKeys);
         Assert.False(_host.Window.IsCursorVisible);
         Assert.Null(_host.Ui.Current);
+
+        // A mouse held for looking around is free in a menu, also if the game asks for it there, and held again after it.
+        _host.Window.IsMouseHeld = true;
+        _host.Ui.Show(_menu);
+        _host.RunFrame();
+        var inTheMenu = _host.Window.IsMouseHeld;
+        _host.Ui.Close();
+        _host.RunFrame();
+        Assert.Equal((false, true), (inTheMenu, _host.Window.IsMouseHeld));
+
+        _host.Window.IsMouseHeld = false;
+        _host.Ui.Show(_menu);
+        _host.RunFrame();
+        _host.Window.IsMouseHeld = true;
+        _host.RunFrame();
+        inTheMenu = _host.Window.IsMouseHeld;
+        _host.Ui.Close();
+        _host.RunFrame();
+        Assert.Equal((false, true), (inTheMenu, _host.Window.IsMouseHeld));
     }
 
     // Sliders and dropdowns take left and right while focused and keep focus; a slider changes only on input and reaches

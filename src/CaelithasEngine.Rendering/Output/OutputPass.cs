@@ -218,13 +218,15 @@ internal sealed unsafe class OutputPass : IDisposable
         var post = Post;
         constants.ExposureScale = post.ExposureScale;
         constants.NightVision = post.NightVision;
+        constants.LightVeil = post.LightVeil;
+        constants.Night = new float4(post.WarmLightAtNight, post.HeldFrom, 0, 0);
         constants.BloomKeep = 1f;
         if (post.BloomStrength > 0f && post.BloomLevels > 0 && Bloom != Scene && pass.Uses(Bloom))
         {
             constants.HasBloom = 1u;
             constants.BloomKeep = post.BloomThresholded ? 1f : 1f - post.BloomStrength;
             var tint = post.BloomTint * post.BloomStrength;
-            constants.BloomTint = new float4(tint.X, tint.Y, tint.Z, 0f);
+            constants.BloomTint = new float3(tint.X, tint.Y, tint.Z);
         }
 
         if (Grid != Scene && pass.Uses(Grid))
@@ -311,8 +313,10 @@ internal sealed unsafe class OutputPass : IDisposable
         public float NightVision;
         public float BloomKeep;
         public uint HasBloom;
-        public float4 BloomTint;
+        public float3 BloomTint;
+        public float LightVeil;
         public float4 LocalExposure;
+        public float4 Night;
     }
 }
 
@@ -321,6 +325,9 @@ internal sealed unsafe class OutputPass : IDisposable
 internal readonly record struct PostFrame(
     float ExposureScale,
     float NightVision,
+    float LightVeil,
+    float WarmLightAtNight,
+    float HeldFrom,
     float BloomStrength,
     bool BloomThresholded,
     float3 BloomTint,

@@ -106,6 +106,11 @@ public sealed class FakePlatform : IPlatform
     public void MoveMouse(IWindow window, float2 position) =>
         _queue.Add(new Pending(PendingKind.MouseMove, default, Window(window), Vector: position));
 
+    /// <summary>Moves the mouse by <paramref name="delta"/> while <paramref name="window"/> holds it
+    /// (<see cref="IWindow.IsMouseHeld"/>): its position stays.</summary>
+    public void MoveHeldMouse(IWindow window, float2 delta) =>
+        _queue.Add(new Pending(PendingKind.HeldMouseMove, default, Window(window), Vector: delta));
+
     /// <summary>Turns the wheel by <paramref name="notches"/>: y away from the player, x to the right.</summary>
     public void Wheel(float2 notches) => Enqueue(PendingKind.Device, DeviceEvent.WheelScrolled(notches));
 
@@ -189,6 +194,15 @@ public sealed class FakePlatform : IPlatform
         _windows.Clear();
     }
 
+    // Not over a window that would hold the mouse but has no focus.
+    private static void Report(FakeWindow window, float2 delta, DeviceEventBuffer events)
+    {
+        if (!window.IsMouseHeld || window.IsFocused)
+        {
+            events.Add(DeviceEvent.MouseMoved(delta));
+        }
+    }
+
     private void Apply(in Pending pending, DeviceEventBuffer events)
     {
         var window = pending.Window;
@@ -201,7 +215,11 @@ public sealed class FakePlatform : IPlatform
                 var delta = window!.HasMouse ? pending.Vector - window.MousePosition : default;
                 window.MousePosition = pending.Vector;
                 window.HasMouse = true;
-                events.Add(DeviceEvent.MouseMoved(delta));
+                Report(window, delta, events);
+                break;
+            case PendingKind.HeldMouseMove:
+                window!.HasMouse = true;
+                Report(window, pending.Vector, events);
                 break;
             case PendingKind.PadAdded:
                 _waitingPads.Enqueue(pending.Info);
@@ -289,6 +307,7 @@ public sealed class FakePlatform : IPlatform
     {
         Device,
         MouseMove,
+        HeldMouseMove,
         PadAdded,
         PadRemoved,
         Text,
@@ -342,6 +361,8 @@ public sealed class FakePlatform : IPlatform
         public bool HasMouse { get; set; }
 
         public bool IsCursorVisible { get; set; } = true;
+
+        public bool IsMouseHeld { get; set; }
 
         public bool IsTextInputActive { get; private set; }
 

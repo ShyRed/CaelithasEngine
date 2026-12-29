@@ -3,12 +3,59 @@
 // worked out addresses wrongly where a shader reads a row through one inside a branch (docs/design/gpu-workarounds.md).
 
 #include "local-light.slang"
+#include "hold-color.slang"
 
 [[vk::binding(9, 1)]] StructuredBuffer<uint2> lightCells;
 [[vk::binding(10, 1)]] StructuredBuffer<LocalLight> localLights;
 
-// The light of every local light that reaches a camera-relative point p in view axes, through model M.
-float3 localLight<M : IShadingModel>(ViewConstants* view, SurfaceData s, float3 p)
+// The shadow maps of the lights that cast, a cube each, along the axes of the shadows' frame, reversed-Z; the compare is
+// GREATER_OR_EQUAL, as the sun's (shadows.slang). LocalShadows.Near is their near plane.
+[[vk::binding(11, 1)]] SamplerCubeArrayShadow localShadows;
+
+static const float LocalShadowNear = 0.05;
+
+// How far a receiver steps out along its normal, in texels: little where it faces the light, and up to the slope's more
+// where the light grazes it, which is where a texel spans the most depth; further where its taps lie around it. Then
+// towards the light, in texels and in metres: a light may stand up to LocalShadows.MovedMetres, 5 cm, from where its map
+// was drawn, as one that flickers does, and what it lights must not shade itself for that.
+static const float LocalShadowNormalTexels = 0.5;
+static const float LocalShadowSlopeTexels = 1.5;
+static const float LocalShadowTapTexels = 1.0;
+static const float LocalShadowDepthTexels = 0.5;
+static const float LocalShadowDepthMetres = 0.06;
+
+// How much of a light reaches a point, 0 to 1; away points from the point to the light, in view axes.
+float localShadow(ViewConstants* view, float4 more, float3 away, float3 normal, uint taps)
+{
+    float3 d = -((view->view0.xyz * away.x) + (view->view1.xyz * away.y) + (view->view2.xyz * away.z));
+    float3 n = (view->view0.xyz * normal.x) + (view->view1.xyz * normal.y) + (view->view2.xyz * normal.z);
+    float texel = more.z * max(max(abs(d.x), abs(d.y)), abs(d.z));
+    float facing = saturate(dot(normal, away) * rsqrt(max(dot(away, away), 1e-8)));
+    float slope = sqrt(1.0 - (facing * facing));
+    d += n * ((LocalShadowNormalTexels + (slope * (LocalShadowSlopeTexels + (taps > 1 ? LocalShadowTapTexels : 0.0)))) * texel);
+    float along = max(max(abs(d.x), abs(d.y)), abs(d.z)) - (LocalShadowDepthTexels * texel) - LocalShadowDepthMetres;
+    float depth = LocalShadowNear / max(along, LocalShadowNear);
+    float cube = more.y - 1.0;
+    if (taps <= 1)
+    {
+        return localShadows.SampleCmpLevelZero(float4(d, cube), depth);
+    }
+
+    // Around the point: a tetrahedron's corners with 4 taps, a cube's with 8.
+    float sum = 0.0;
+    for (uint i = 0; i < taps; i++)
+    {
+        uint k = i ^ (i << 1);
+        float3 corner = (float3(float(k & 1), float((k >> 1) & 1), float((k >> 2) & 1)) * 2.0) - 1.0;
+        sum += localShadows.SampleCmpLevelZero(float4(d + (corner * texel), cube), depth);
+    }
+
+    return sum / float(taps);
+}
+
+// What model M gives for every local light that reaches a camera-relative point p in view axes, added up as it is: for
+// what isn't a colour to show yet, such as a particle's light worked out once at its middle. It uses no derivative.
+float3 localLightSum<M : IShadingModel>(ViewConstants* view, SurfaceData s, float3 p)
 {
     // x: how many lights this View has, 0 for none; y: its first cell; z: its first light.
     float4 info = view->localLights;
@@ -36,7 +83,7 @@ float3 localLight<M : IShadingModel>(ViewConstants* view, SurfaceData s, float3 
                 sample.toLight = away * rsqrt(max(square, 1e-8));
                 float edge = saturate((-dot(sample.toLight, light.cone.xyz) * light.cone.w) + light.more.x);
                 sample.color = light.color.rgb * (window * window * edge * edge / max(square, light.color.w));
-                sample.visibility = 1.0;
+                sample.visibility = light.more.y > 0.0 ? lerp(1.0, localShadow(view, light.more, away, s.normal, uint(info.w)), light.more.w) : 1.0;
                 sample.strength = 1.0;
                 sum += M.local(s, sample);
             }
@@ -44,4 +91,10 @@ float3 localLight<M : IShadingModel>(ViewConstants* view, SurfaceData s, float3 
     }
 
     return sum;
+}
+
+// The light of every local light at such a point as a lit surface shows it: with its colour held.
+float3 localLight<M : IShadingModel>(ViewConstants* view, SurfaceData s, float3 p)
+{
+    return view->localLights.x > 0.0 ? holdColor(localLightSum<M>(view, s, p), view->localLook.x) : float3(0.0);
 }

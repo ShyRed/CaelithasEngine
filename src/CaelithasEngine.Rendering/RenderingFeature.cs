@@ -63,6 +63,9 @@ public sealed record RenderingSettings
     [JsonConverter(typeof(JsonStringEnumConverter<ShadowQuality>))]
     public ShadowQuality Shadows { get; init; } = ShadowQuality.High;
 
+    /// <summary>How many <see cref="LocalLight"/>s cast shadows, and how finely. Defaults to <see cref="LocalShadowQuality.High"/>; none do on the software renderer or with <see cref="Shadows"/> off.</summary>
+    public LocalShadowQuality LocalShadows { get; init; } = LocalShadowQuality.High;
+
     /// <summary>
     /// Whether TAA smooths edges, cut-out leaves and shading over Frames: each Frame jitters by a fraction of a pixel and
     /// blends into the last ones, reprojected by motion. False by default. While it is on, <see cref="Msaa"/> is off.

@@ -30,10 +30,12 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/CaelithasEngine.Bench.Tests/CaelithasEngine.Bench.Tests.csproj" />
+    <Project Path="tests/CaelithasEngine.Animation.Tests/CaelithasEngine.Animation.Tests.csproj" />
     <Project Path="tests/CaelithasEngine.Architecture.Tests/CaelithasEngine.Architecture.Tests.csproj" />
     <Project Path="tests/CaelithasEngine.Cook.Tests/CaelithasEngine.Cook.Tests.csproj" />
     <Project Path="tests/CaelithasEngine.Core.Tests/CaelithasEngine.Core.Tests.csproj" />
     <Project Path="tests/CaelithasEngine.Generators.Tests/CaelithasEngine.Generators.Tests.csproj" />
+    <Project Path="tests/CaelithasEngine.Physics.Tests/CaelithasEngine.Physics.Tests.csproj" />
     <Project Path="tests/CaelithasEngine.Platform.Tests/CaelithasEngine.Platform.Tests.csproj" />
     <Project Path="tests/CaelithasEngine.Preview.Tests/CaelithasEngine.Preview.Tests.csproj" />
     <Project Path="tests/CaelithasEngine.Procedural.Tests/CaelithasEngine.Procedural.Tests.csproj" />
