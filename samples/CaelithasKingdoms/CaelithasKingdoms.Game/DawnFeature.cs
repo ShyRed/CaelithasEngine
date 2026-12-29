@@ -9,7 +9,7 @@ namespace CaelithasKingdoms.Game;
 
 // The morning's Frame System and its Scripted Run steps. Used before UseRendering(), so the morning moves the camera,
 // the light and Universe Time before the renderer draws the Frame.
-internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, bool hasWall = false) : Feature
+internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, bool hasStructures = false) : Feature
 {
     private const long Minute = 60_000_000;
 
@@ -26,7 +26,7 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
     protected override void Start(GameContext game)
     {
         run.Apply(game.Settings);
-        Scene = new DawnScene(game, run, body, hasWall);
+        Scene = new DawnScene(game, run, body, hasStructures);
         game.Client.Add(Scene);
         game.Services.Add(Scene);
         _measured = new MeasuredSettings();
@@ -298,9 +298,9 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
         private readonly double? _nudge = value.StartsWith("nudge:", StringComparison.Ordinal)
             && double.TryParse(value.AsSpan(6), NumberStyles.Float, CultureInfo.InvariantCulture, out var metres) && Math.Abs(metres) <= 1 ? metres : null;
 
-        private readonly double _ahead = value is "torch" or "off" || value.StartsWith("nudge:", StringComparison.Ordinal) ? 0
+        private readonly double _ahead = value is "torch" or "off" or "fire:tower" || value.StartsWith("nudge:", StringComparison.Ordinal) ? 0
             : value.StartsWith("fire:", StringComparison.Ordinal) && double.TryParse(value.AsSpan(5), NumberStyles.Float, CultureInfo.InvariantCulture, out var ahead) && ahead is > 0 and <= 200 ? ahead
-            : throw new ArgumentException($"--light needs torch, off, or fire and the metres ahead, such as --light fire:4, not '{value}'.", nameof(value));
+            : throw new ArgumentException($"--light needs torch, off, fire:tower, or fire and the metres ahead, such as --light fire:4, not '{value}'.", nameof(value));
 
         public StepStatus Advance()
         {
@@ -322,6 +322,10 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
             {
                 scene.LightCampfire(_ahead);
             }
+            else if (value == "fire:tower")
+            {
+                return scene.LightTowerFire() ? StepStatus.Done : throw new InvalidOperationException("--light fire:tower needs the tower: add --structures.");
+            }
             else
             {
                 scene.LightTorch(true);
@@ -332,18 +336,20 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
     }
 
     // --advance 150: moves the player that many metres ahead on the ground in one Frame, where a run would take too
-    // many Frames, such as on a software renderer.
+    // many Frames, such as on a software renderer. --advance 150:12 lifts the eye 12 m higher there, until the next stop.
     private sealed class AdvanceStep : IScriptedStep
     {
         private readonly DawnScene _scene;
         private readonly double _metres;
+        private readonly double _up;
 
         public AdvanceStep(DawnScene scene, string value)
         {
             _scene = scene;
-            if (!double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out _metres) || !double.IsFinite(_metres))
+            var colon = value.IndexOf(':');
+            if (!TryParse(colon < 0 ? value : value[..colon], out _metres) || (colon >= 0 && !TryParse(value[(colon + 1)..], out _up)))
             {
-                throw new ArgumentException($"--advance needs a distance in metres, such as --advance 150, not '{value}'.", nameof(value));
+                throw new ArgumentException($"--advance needs a distance in metres and may take a height to rise, such as --advance 150 or --advance 150:12, not '{value}'.", nameof(value));
             }
         }
 
@@ -354,9 +360,11 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
                 return status;
             }
 
-            _scene.Move(_metres);
+            _scene.Move(_metres, _up);
             return StepStatus.Done;
         }
+
+        private static bool TryParse(string text, out double metres) => double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out metres) && double.IsFinite(metres);
     }
 
     // --wind 7: the morning's wind speed in m/s for the rest of the run, 0 for still air (DawnScene.WindSpeed). Before

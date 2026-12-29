@@ -36,6 +36,8 @@ public sealed partial class Client : IDisposable
     private readonly ManualResetEventSlim _idle = new(initialState: true);
     private readonly long _frameLimit;
     private AssetLibrary? _assets;
+    private Authority? _authority;
+    private bool _wasStepping;
     private bool _assetsLookedUp;
     private long _start;
     private TimeSpan _lastTime;
@@ -74,9 +76,9 @@ public sealed partial class Client : IDisposable
     /// that Frames present, as <c>--record</c> does.
     /// </para>
     /// <para>
-    /// Timers, <c>--timeout</c> and costs keep the app's time source. An Authority in the same process wakes on real timers
-    /// and reads this clock, so while stepped its Ticks follow the Frames only roughly: record a client without one, or
-    /// accept that. A Generation scheduler given this clock sees no time pass within a Frame, so its integration budget
+    /// An Authority in the same process keeps in step: each Frame waits until it has run every Tick that the step made due, so
+    /// a recording shows the same Ticks each time and drops none, up to a step of <see cref="Authority.MaxCatchUpTicks"/>.
+    /// Timers, <c>--timeout</c> and costs keep the app's time source. A Generation scheduler given this clock sees no time pass within a Frame, so its integration budget
     /// never runs out and it integrates everything waiting.
     /// </para>
     /// </remarks>
@@ -192,8 +194,19 @@ public sealed partial class Client : IDisposable
         {
             _assetsLookedUp = true;
             _game.Services.TryGet(out _assets);
+            _game.Services.TryGet(out _authority);
             _start = _game.Clock.FrameStart;
         }
+
+        if (_game.Clock.Step > TimeSpan.Zero)
+        {
+            // A stepped clock moves only here: the Ticks it makes due run now, counted from the first step on, so that every
+            // recording shows the same ones.
+            step.Enter("Ticks");
+            _authority?.CatchUp(_game.Clock.FrameStart, isFirst: !_wasStepping);
+        }
+
+        _wasStepping = _game.Clock.Step > TimeSpan.Zero;
 
         var time = _game.Clock.GetElapsedTime(_start, _game.Clock.FrameStart);
         var delta = FramesRun == 0 ? TimeSpan.Zero : time - _lastTime;
@@ -212,7 +225,7 @@ public sealed partial class Client : IDisposable
         step.Enter("Asset loads");
         _assets?.Apply();
 
-        var frame = new FrameContext(_game, Input, FramesRun, time, delta);
+        var frame = new FrameContext(_game, Input, FramesRun, time, delta, _game.Clock.FrameStart);
         for (var i = 0; i < _systems.Count; i++)
         {
             step.Enter(_systemNames[i]);

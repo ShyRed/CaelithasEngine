@@ -1228,19 +1228,25 @@ public sealed unsafe partial class Renderer : IDisposable
     /// <param name="bundle">The bundle, such as a tree from <c>TreeGenerator</c>.</param>
     /// <param name="materials">One per material slot its Submeshes name, such as the tree's bark and leaves.</param>
     /// <param name="kind">What the vertices' colour word holds: <see cref="VertexKind.Foliage"/> for a tree's wind words.</param>
+    /// <param name="finestLevel">
+    /// The finest Detail Level to put on the GPU, 0 to 3; the ones before it take no memory, and this one draws in their place, as near
+    /// and as far as they would. Nothing else changes: the coarser levels take over at the same distances, and shadows are cast by the
+    /// same ones. A mesh keeps its levels in GPU memory until it is disposed, and Level 0 is often half of that, so a game may leave it
+    /// out where memory is short. Create the mesh again to change it.
+    /// </param>
     /// <returns>The mesh. Dispose of it when nothing draws it any more; the renderer disposes of what is left.</returns>
     /// <exception cref="ArgumentException">A Submesh names a slot past <paramref name="materials"/> or shares one in a level, or the Impostor request is one the renderer can't bake.</exception>
-    /// <exception cref="ArgumentOutOfRangeException">An unknown kind.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">An unknown kind, or a level the bundle doesn't have.</exception>
     /// <example>
     /// <code>
     /// var tree = TreeGenerator.Generate(recipe);
     /// var mesh = renderer.CreateMesh(tree, [bark, leaves], VertexKind.Foliage);
     /// </code>
     /// </example>
-    public Mesh CreateMesh(MeshBundle bundle, ReadOnlySpan<Material> materials, VertexKind kind = VertexKind.Static)
+    public Mesh CreateMesh(MeshBundle bundle, ReadOnlySpan<Material> materials, VertexKind kind = VertexKind.Static, int finestLevel = 0)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        var mesh = new Mesh(_meshBuffer, bundle, materials, kind);
+        var mesh = new Mesh(_meshBuffer, bundle, materials, kind, finestLevel);
         _meshes.RemoveAll(static m => m.IsDisposed);
         _meshes.Add(mesh);
         return mesh;
