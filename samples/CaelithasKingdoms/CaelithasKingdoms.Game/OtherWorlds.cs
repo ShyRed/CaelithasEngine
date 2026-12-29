@@ -39,6 +39,9 @@ internal sealed class OtherWorld(string name, int place, Body body)
 
     // Its ground's colour, found with the landing place.
     public WorldTint Tint { get; set; }
+
+    // How hard it pulls at its surface, in m/s², worked out with them: that takes some 20 ms.
+    public double Pull { get; set; } = PlayerBody.HomePull;
 }
 
 // The other worlds of one morning, in the home's frames: the last few asked for stay, so that a second visit makes nothing.
@@ -295,7 +298,7 @@ internal sealed class OtherWorlds(GameContext game, DawnWorld home, ReferenceFra
         }
 
         (landing, world.Landing, world.Coarse) = (world.Search.Result, world.Search.Result, world.Search.Ground);
-        (world.Tint, world.Search) = (world.Search.Tint, null);
+        (world.Tint, world.Pull, world.Search) = (world.Search.Tint, world.Search.Pull, null);
         return true;
     }
 
@@ -345,6 +348,8 @@ internal sealed class LandingWork
 
     public WorldTint Tint { get; private set; }
 
+    public double Pull { get; private set; }
+
     public bool IsDone => _done;
 
     public Landing Result { get; private set; }
@@ -368,6 +373,7 @@ internal sealed class LandingWork
             Ground = ground ?? new CoarseSurface(recipe, map);
             Result = LandingSearch.Find(map, Ground, sun, hint);
             Tint = WorldTint.Of(map, recipe, pressure, DawnScene.Meadow);
+            Pull = recipe.Check().Gravity;
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {

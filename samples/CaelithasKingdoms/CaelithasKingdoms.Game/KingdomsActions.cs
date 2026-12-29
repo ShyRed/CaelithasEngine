@@ -14,6 +14,9 @@ internal static class KingdomsActions
     /// <summary>Turn and look up or down.</summary>
     public static readonly Axis2DAction Look = new(OnFoot, "Look", Binding.Arrows, DeviceInput.RightStick);
 
+    /// <summary>The same with the mouse: how far it moved, which is no rate, so it is an Action of its own.</summary>
+    public static readonly Axis2DAction MouseLook = new(OnFoot, "MouseLook", DeviceInput.MouseMotion);
+
     /// <summary>Jump.</summary>
     public static readonly ButtonAction Jump = new(OnFoot, "Jump", Key.Space, PadButton.South);
 

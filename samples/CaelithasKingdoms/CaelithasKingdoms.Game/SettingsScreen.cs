@@ -21,7 +21,7 @@ internal sealed class SettingsScreen(GameContext game, DawnScene dawn) : IScreen
     // "Follow the pad", then GlyphFamily's pad families in order.
     private static readonly string[] PadGlyphs = ["Follow the pad", "Xbox", "PlayStation", "Switch", "Generic"];
 
-    private readonly ControlsScreen _controls = new(game);
+    private readonly ControlsScreen _controls = new(game, dawn);
     private string[]? _skins;
 
     // "Automatic" with the Quality it picked, then Qualities. Made as the Screen first draws: the pause Screen's is
@@ -93,6 +93,14 @@ internal sealed class SettingsScreen(GameContext game, DawnScene dawn) : IScreen
         }
 
         ui.Tooltip("How far and how densely the forest draws, and how fine its shadows and detail are. Automatic fits your GPU.");
+        var view = dawn.Controls.Value.FieldOfViewDegrees;
+        if (ui.Slider("Field of view", ref view, KingdomsControls.LeastFieldOfView, KingdomsControls.MostFieldOfView, 5))
+        {
+            dawn.Controls.Value = dawn.Controls.Value with { FieldOfViewDegrees = view };
+            dawn.ApplyControls();
+        }
+
+        ui.Tooltip("How much you see from bottom to top, in degrees.");
         if (ui.Button("Controls"))
         {
             ui.Show(_controls);
