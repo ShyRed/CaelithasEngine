@@ -649,15 +649,16 @@ public sealed class TerrainRenderingTests : IDisposable
         // Elsewhere more Nodes in view have a third river than this Tile Pool has room for: which of them go without stays the same. Back at the joint
         // the room is all taken by Nodes out of view, and it shows its third river all the same.
         terrain.Visible = false;
-        const int Slots = 128;
+        // Room for both views' Nodes at once, so none of the first go when the second come.
+        var slots = 3 * terrain.Stats.Selected;
         const double Elsewhere = 60_000;
         var crowded = renderer.AddTerrain(
             new RiverSurface(Radius, ahead, left, Width, rivers, Joint, slopes) { CrowdedFrom = Elsewhere / 2 },
             camera.Centre,
-            new TerrainOptions { MaxLevel = 4, ContactLevel = 0, PoolSlots = Slots });
+            new TerrainOptions { MaxLevel = 4, ContactLevel = 0, PoolSlots = slots });
         camera.StandAt((up * Math.Cos(Elsewhere / Radius)) + (ahead * Math.Sin(Elsewhere / Radius)), left);
         Settle(host, crowded);
-        Assert.True(crowded.Stats.Selected > Slots / 8, $"Too few Nodes to fill the room for third rivers: {crowded.Stats}.");
+        Assert.True(crowded.Stats.Selected > slots / 8, $"Too few Nodes to fill the room for third rivers of {slots} slots: {crowded.Stats}.");
         var early = Picture(host, folder.Combine("out", "crowded-early.png"));
         for (var frame = 0; frame < 5; frame++)
         {
