@@ -71,6 +71,9 @@ public sealed class CoarseSurface : ISurface
     public bool IsForLookingOnly => true;
 
     /// <inheritdoc/>
+    public bool FitsGrid => _ground.FitsGrid;
+
+    /// <inheritdoc/>
     public HeightRange Bounds(NodeId node) => _ground.Bounds(node);
 
     /// <inheritdoc/>

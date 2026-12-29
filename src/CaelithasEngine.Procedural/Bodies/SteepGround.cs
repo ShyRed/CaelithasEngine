@@ -107,15 +107,16 @@ internal sealed class SteepGround
 
     /// <summary>What they add at a place, in metres.</summary>
     /// <param name="place">A unit direction.</param>
+    /// <param name="grid">Between the points of the grid it is for, as a chord; 0 for the ground itself.</param>
     /// <param name="kept">How much of the noise stays there.</param>
     [HotPath]
-    public double Rise(double3 place, out double kept)
+    public double Rise(double3 place, double grid, out double kept)
     {
         kept = 1;
         var sum = 0.0;
         foreach (var k in _near[_grid.CellAt(place)])
         {
-            sum += _shape.Rise<Height>(_cones[k], place, out var part).Value;
+            sum += _shape.Rise<Height>(_cones[k], place, grid, out var part).Value;
             kept *= part.Value;
         }
 
@@ -124,14 +125,14 @@ internal sealed class SteepGround
 
     /// <summary>The same, with how both change, per unit of direction.</summary>
     [HotPath]
-    public double Rise(double3 place, out double kept, out double3 slope, out double3 keptSlope)
+    public double Rise(double3 place, double grid, out double kept, out double3 slope, out double3 keptSlope)
     {
         (kept, slope, keptSlope) = (1, default, default);
         var sum = 0.0;
         foreach (var k in _near[_grid.CellAt(place)])
         {
             ref readonly var cone = ref _cones[k];
-            var rise = _shape.Rise<Sloped>(cone, place, out var part);
+            var rise = _shape.Rise<Sloped>(cone, place, grid, out var part);
             sum += rise.Value;
             slope += (cone.East * rise.East) + (cone.North * rise.North);
             keptSlope = (keptSlope * part.Value) + (((cone.East * part.East) + (cone.North * part.North)) * kept);
@@ -163,12 +164,12 @@ internal sealed class SteepGround
     /// <param name="kept">How much of the noise stays at the middle.</param>
     public double MeanAround(double3 place, double side, out double kept)
     {
-        var mean = Rise(place, out kept);
+        var mean = Rise(place, 0, out kept);
         var east = SphereWays.Unit(double3.Cross(Math.Abs(place.Z) < 0.8 ? new double3(0, 0, 1) : new double3(1, 0, 0), place)) * (side / 3);
         var north = double3.Cross(place, east);
         for (var k = 0; k < 9; k++)
         {
-            mean += k == 4 ? 0 : Rise(SphereWays.Unit(place + (east * ((k % 3) - 1)) + (north * ((k / 3) - 1))), out _);
+            mean += k == 4 ? 0 : Rise(SphereWays.Unit(place + (east * ((k % 3) - 1)) + (north * ((k / 3) - 1))), 0, out _);
         }
 
         return mean / 9;

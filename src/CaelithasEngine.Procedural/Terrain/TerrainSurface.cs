@@ -123,7 +123,7 @@ public sealed class TerrainSurface : ISurface, IHeightField
 
     double IHeightField.Height(double3 direction) => _base + _continents.Sample(direction) + _detail.Sample(direction);
 
-    double IHeightField.Height(double3 direction, out double3 gradient)
+    double IHeightField.Height(double3 direction, double grid, out double3 gradient)
     {
         var height = _base + _continents.Sample(direction, out var continentGradient) + _detail.Sample(direction, out var detailGradient);
         gradient = continentGradient + detailGradient;

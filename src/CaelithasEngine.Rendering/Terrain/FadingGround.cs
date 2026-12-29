@@ -17,6 +17,8 @@ internal sealed class FadingGround(IGroundStep step) : ISurface
 
     public bool IsForLookingOnly => true;
 
+    public bool FitsGrid => step.Before.FitsGrid || step.After.FitsGrid;
+
     public HeightRange Bounds(NodeId node)
     {
         var (before, after) = (step.Before.Bounds(node), step.After.Bounds(node));

@@ -2,6 +2,8 @@ using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Procedural.Noise;
+using CaelithasEngine.Procedural.Scatter;
+using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasEngine.Procedural.Bodies;
 
@@ -20,6 +22,16 @@ internal sealed class SteepShape
 
     // A gully's depth, of the height, where it is deepest: 0.05 by its share of 1.3 at most, on the whole flank 1.4 of that.
     private const double DeepestGully = 0.05 * 1.3 * 1.4;
+
+    // A grid this fine shows the shape as it is, in metres of a body like Earth. On coarser ones a gully as narrow as it is would show as teeth, so
+    // there it is rounder with every step of the grid: its floor by the first, its upper edges by the second, up to the third, and past
+    // that it only gets shallower. The lesser ones between go once a step is so much of their width.
+    private const double FineGrid = 15;
+    private const double FloorPerStep = 13.4;
+    private const double EdgePerStep = 18.8;
+    private const double RoundestEdge = 1.2;
+    private const double LesserFrom = 0.25;
+    private const double LesserOver = 0.35;
 
     private readonly Fbm _bend;
     private readonly NoiseKey _gully;
@@ -41,6 +53,7 @@ internal sealed class SteepShape
             East = SphereWays.Unit(east);
             North = double3.Cross(Place, East);
             Tall = Math.Min(1, radius / Metres);
+            Fine = Math.Max(FineGrid / Metres, SurfaceScatter.MaxNodeSide / SurfaceChunk.Quads / radius);
             Round = (0.022 + (0.02 * Turn)) * Reach;
             Top = Height * Profile(new Height(Round / Reach), Power).Value;
         }
@@ -63,6 +76,9 @@ internal sealed class SteepShape
         /// <summary>Metres here to a metre on Earth.</summary>
         public double Tall { get; }
 
+        /// <summary>The coarsest grid that shows the shape as it is, as a chord: no finer than that of the level things are placed on.</summary>
+        public double Fine { get; }
+
         /// <summary>From the middle to the crater's rim, before it wobbles.</summary>
         public double Round { get; }
 
@@ -78,9 +94,10 @@ internal sealed class SteepShape
     /// <summary>Its height over the ground it stands on, in metres; 0 past its foot.</summary>
     /// <param name="cone">Which.</param>
     /// <param name="place">A unit direction.</param>
+    /// <param name="grid">Between the points of the grid it is for, as a chord; 0 for the ground itself.</param>
     /// <param name="kept">How much of the noise stays there.</param>
     [HotPath]
-    public T Rise<T>(in Placed cone, double3 place, out T kept)
+    public T Rise<T>(in Placed cone, double3 place, double grid, out T kept)
         where T : struct, ISloped<T>
     {
         var away = place - cone.Place;
@@ -94,6 +111,7 @@ internal sealed class SteepShape
 
         var x = far * (1 / cone.Reach);
         kept = Kept(x);
+        var coarse = Math.Max(0, grid - cone.Fine);
         var (ce, cn) = far.Value > 1e-12 ? (e / far, n / far) : (T.Of(1), T.Of(0));
 
         // Round, but not from the compass: its foot bends a little.
@@ -104,10 +122,10 @@ internal sealed class SteepShape
         var below = Within(((far / rim) + -1.2) * (1 / 1.5));
         if (below.Value > 0)
         {
-            rise -= Gully(cone, x, far, ce, cn) * below;
+            rise -= Gully(cone, x, far, ce, cn, coarse) * below;
         }
 
-        return far.Value < rim.Value * 2 ? Crater(cone, rise, far, rim, ce, cn, bend) : rise;
+        return far.Value < rim.Value * 2 ? Crater(cone, rise, far, rim, ce, cn, bend, coarse) : rise;
     }
 
     /// <summary>Bounds on its height between two distances from its middle.</summary>
@@ -159,7 +177,7 @@ internal sealed class SteepShape
     // Gullies run from the rim to the foot, none narrower than the ground can show nor steeper than rubble lies: so few and shallow near the
     // rim, and the small ones between them only further down. They wander on the way, start and end where they like, and some are far deeper
     // than others.
-    private T Gully<T>(in Placed cone, T x, T far, T ce, T cn)
+    private T Gully<T>(in Placed cone, T x, T far, T ce, T cn, double coarse)
         where T : struct, ISloped<T>
     {
         var metres = far * Metres;
@@ -168,6 +186,14 @@ internal sealed class SteepShape
         var (de, dn) = (ce - (aside * cn), cn + (aside * ce));
         var across = T.Noise(_gully, (de * 6) + (turn * 40), dn * 6, x * (3.4 * Bends));
         var small = Within((metres + -3_000) * (1 / 4_000.0));
+
+        // The grid's step in the noise's own measure, which goes round the cone.
+        var step = coarse > 0 ? T.Of(coarse) / far : default;
+        if (coarse > 0)
+        {
+            small *= 1 - Within(((step * 14) + -LesserFrom) * (1 / LesserOver));
+        }
+
         if (small.Value > 0)
         {
             across += T.Noise(_gully, (de * 14) + (turn * 90), (dn * 14) + 9, x * (6 * Bends)) * small * 0.45;
@@ -177,29 +203,45 @@ internal sealed class SteepShape
         var rest = 1 - x;
         var deep = Least(1, rest * 4) * rest * (0.05 * cone.Height);
         var slide = metres * (0.035 * cone.Tall);
-        across = Least(1, T.Root((across * across * 5) + 0.04));
+        var round = (across * across * 5) + 0.04;
+        if (coarse > 0)
+        {
+            round += step * step * (FloorPerStep * FloorPerStep);
+        }
+
+        across = Least(1, T.Root(round));
+        if (coarse > 0)
+        {
+            var (floor, edge) = (T.Root(round), Least(RoundestEdge, step * EdgePerStep));
+            var apart = 1 - floor;
+            across = (floor + 1 - T.Root((apart * apart) + (edge * edge))) * 0.5;
+        }
+
         return share * (deep.Value < slide.Value ? deep : slide) * (1 - across) * (1.4 - (across * 0.4));
     }
 
     // A floor of one height, walls as steep as rubble and rock stand, and an uneven rim, rounded over some tens of metres.
-    private T Crater<T>(in Placed cone, T rise, T far, T rim, T ce, T cn, T bend)
+    private T Crater<T>(in Placed cone, T rise, T far, T rim, T ce, T cn, T bend, double coarse)
         where T : struct, ISloped<T>
     {
         var t = far / rim;
         var uneven = T.Noise(_gully, ce * 1.6, cn * 1.6, T.Of(cone.Turn * 50)) * (0.02 * cone.Height);
         T above;
+
+        // A crater narrower than a few steps of the grid gets shallower, and its rim rounder.
+        var deep = Deep(cone) * (1 - Math.Clamp(((coarse / cone.Round) - 0.3) * 2, 0, 1));
         if (t.Value < 1)
         {
             var wall = Within((t + -0.35) * (1 / 0.65));
             var high = wall * wall;
-            above = (uneven * high) - ((1 - high) * Deep(cone)) + (bend * (1 - wall) * (0.05 * cone.Tall)) + cone.Top;
+            above = (uneven * high) - ((1 - high) * deep) + (bend * (1 - wall) * (0.05 * cone.Tall)) + cone.Top;
         }
         else
         {
             above = uneven + ((far - rim) * (0.6 * Metres * cone.Tall)) + cone.Top;
         }
 
-        var soft = Least(1, (2 - t) * 2) * (0.03 * cone.Round * Metres * cone.Tall);
+        var soft = Least(1, (2 - t) * 2) * Math.Min(Deep(cone), (0.03 * cone.Round * Metres * cone.Tall) + (0.4 * coarse * Metres * cone.Tall));
         var apart = rise - above;
         return (rise + above - T.Root((apart * apart) + (soft * soft))) * 0.5;
     }

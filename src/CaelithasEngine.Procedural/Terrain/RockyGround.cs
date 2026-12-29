@@ -11,9 +11,13 @@ internal interface IHeightField
     /// <summary>The height at a unit direction, in metres.</summary>
     double Height(double3 direction);
 
-    /// <summary>The same height to the bit, and its gradient per unit of direction. Only the part along the ground
+    /// <summary>The height a grid shows there, and its gradient per unit of direction. Only the part along the ground
     /// counts.</summary>
-    double Height(double3 direction, out double3 gradient);
+    /// <param name="direction">A unit direction.</param>
+    /// <param name="grid">Between the grid's points, as a chord: what is too narrow for it may be left out. 0 for the ground itself, whose height
+    /// is the other's to the bit.</param>
+    /// <param name="gradient">How it changes.</param>
+    double Height(double3 direction, double grid, out double3 gradient);
 }
 
 /// <summary>What the rocky Surfaces share: they differ in their heights alone.</summary>
@@ -22,6 +26,11 @@ internal static class RockyGround
 {
     private const float WaterAlbedo = 0.06f;
     private const float LandAlbedo = 0.25f;
+
+    /// <summary>Between the points of a level's grid, as a chord, the same for all of its Nodes.</summary>
+    /// <param name="level">The level.</param>
+    /// <param name="step">As <see cref="SurfaceChunk.GridStep"/>.</param>
+    public static double GridOf(int level, int step) => step * Math.PI / 2 / ((long)SurfaceChunk.Quads << level);
 
     /// <summary>A Node's centre, and the largest chord from there to any direction in the Node.</summary>
     /// <remarks>Its edges are great circles, so the farthest point from the centre is a corner.</remarks>
@@ -45,7 +54,7 @@ internal static class RockyGround
     /// <summary>The ground at a direction.</summary>
     public static SurfaceSample Sample(IHeightField field, double radius, double3 direction)
     {
-        var height = field.Height(direction, out var gradient);
+        var height = field.Height(direction, 0, out var gradient);
         return new SurfaceSample(height, Normal(direction, gradient, radius + height));
     }
 
@@ -61,6 +70,7 @@ internal static class RockyGround
         // The lattice's exact binary fractions, as CubeSphere.LatticeDirection computes them, continued past the edges.
         const int Quads = SurfaceChunk.Quads;
         var scale = 1.0 / ((long)Quads << node.Level);
+        var grid = GridOf(node.Level, chunk.GridStep);
         for (var j = -SurfaceChunk.Border; j < SurfaceChunk.Samples + SurfaceChunk.Border; j++)
         {
             var t = (((long)node.Y * Quads) + j) * scale;
@@ -68,7 +78,7 @@ internal static class RockyGround
             {
                 var s = (((long)node.X * Quads) + i) * scale;
                 var direction = CubeSphere.Direction(node.Face, s, t);
-                var height = field.Height(direction, out var gradient);
+                var height = field.Height(direction, grid, out var gradient);
                 var index = SurfaceChunk.IndexOf(i, j);
                 heights[index] = (float)height;
                 normals[index] = SurfaceChunk.EncodeNormal(Normal(direction, gradient, radius + height));

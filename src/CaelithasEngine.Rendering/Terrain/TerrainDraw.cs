@@ -837,7 +837,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         {
             foreach (var node in nodes)
             {
-                if (!node.Ground || DrawOf(node, eye.Position, moved, surface.Radius, _step) != draw)
+                if (!node.Ground || DrawOf(node, eye.Position, moved, surface, _step) != draw)
                 {
                     continue;
                 }
@@ -972,11 +972,12 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
 
     // Which of a terrain's batches a Node's ground is drawn in, each Node in exactly one: the one place that says so. moved: how far the eye has
     // since the last Frame. A Node is drawn sparse only if it was on its parent's grid then too, or the motion of its points would be wrong. Only on
-    // the half grid (step 2): where a slope turns within a few points, as in a narrow gully, those left out show, and a full grid is for GPUs with the time.
+    // the half grid (step 2): where a slope turns within a few points, as in a narrow gully, those left out show, and a full grid is for GPUs with the time. Nor on a
+    // Surface that fits its ground to the grid (ISurface.FitsGrid): it has such slopes, and shows as much of them as each level can.
     [HotPath]
-    private static GroundDraw DrawOf(in TerrainNode node, double3 eye, double moved, double radius, int step) =>
+    private static GroundDraw DrawOf(in TerrainNode node, double3 eye, double moved, ISurface surface, int step) =>
         node.NeedsStep ? GroundDraw.Changing
-        : step > 1 && step * DetailView.Spacing(radius, node.Node.Level) <= MostApart && TerrainMorph.IsAllTheWay(node.Selection, node.Bounds.DistanceTo(eye) - moved) ? GroundDraw.Sparse
+        : step > 1 && !surface.FitsGrid && step * DetailView.Spacing(surface.Radius, node.Node.Level) <= MostApart && TerrainMorph.IsAllTheWay(node.Selection, node.Bounds.DistanceTo(eye) - moved) ? GroundDraw.Sparse
         : GroundDraw.Whole;
 
     // Whole: at the Views' step. Sparse: at twice that, as the Node is on its parent's grid, which is what remains; it has the same record, so the
