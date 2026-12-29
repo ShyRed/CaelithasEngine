@@ -102,6 +102,13 @@ public interface IScriptedStep
 /// Other arguments are left for the game.
 /// </para>
 /// <para>
+/// A run is deaf (<see cref="IsDeaf"/>): only its own steps press, hold and point. The machine's keyboard, mouse and
+/// gamepads reach nothing in it, and losing the focus lets go of nothing, so somebody can work at the machine meanwhile.
+/// Closing the window still ends the run. <c>--input live</c> (not a step)
+/// gives the devices back, for a run somebody steers after its steps; <c>--input scripted</c> makes an app deaf that has
+/// no steps, such as one with <c>--frames</c> alone.
+/// </para>
+/// <para>
 /// <see cref="EngineApp.Run"/> returns the <see cref="ExitCode"/>. With steps or a timeout on the command line, an
 /// exception that ends the run is logged and becomes <see cref="ExitCode.Crashed"/> instead of being rethrown, so a script
 /// always gets a code.
@@ -121,6 +128,7 @@ public sealed partial class ScriptedRun
     private readonly Dictionary<string, StepKind> _kinds = new(StringComparer.Ordinal);
     private IScriptedStep[] _steps = [];
     private string[] _texts = [];
+    private bool? _isLive;
     private bool _parsed;
     private bool _started;
     private int _current;
@@ -141,6 +149,13 @@ public sealed partial class ScriptedRun
 
     /// <summary>Whether the command line holds steps or a timeout, so the run reports through its exit code.</summary>
     public bool IsActive => _steps.Length > 0 || Timeout > TimeSpan.Zero;
+
+    /// <summary>
+    /// Whether the machine's own devices stay out of this app: true during a Scripted Run, unless the command line says
+    /// <c>--input live</c>. The Platform then reports no key, mouse, text or gamepad input.
+    /// </summary>
+    /// <remarks>Known once every Feature started, as <see cref="IsActive"/> is.</remarks>
+    public bool IsDeaf => _isLive is { } live ? !live : IsActive;
 
     /// <summary>The steps as written on the command line, such as <c>--screenshot out/a.png</c>, in order.</summary>
     public IReadOnlyList<string> Steps => _texts;
@@ -233,6 +248,20 @@ public sealed partial class ScriptedRun
                     ? TimeSpan.FromSeconds(value)
                     : throw new ArgumentException(
                         $"--timeout needs a whole number of seconds above zero, such as --timeout 60, not '{seconds}'.", nameof(args));
+                continue;
+            }
+
+            if (flag == "--input")
+            {
+                var input = i + 1 < args.Count ? args[++i] : "";
+                if (_isLive is not null || input is not ("scripted" or "live"))
+                {
+                    throw new ArgumentException(
+                        _isLive is not null ? "--input is given twice: name one." : $"--input needs scripted or live, such as --input live, not '{input}'.",
+                        nameof(args));
+                }
+
+                _isLive = input == "live";
                 continue;
             }
 
@@ -368,7 +397,7 @@ public sealed partial class ScriptedRun
             throw new InvalidOperationException($"Can't add the step {flag} after Build(). Add steps in a Feature's Start.");
         }
 
-        if (!flag.StartsWith("--", StringComparison.Ordinal) || flag.Length < 3 || flag == "--timeout" || !_kinds.TryAdd(flag, kind))
+        if (!flag.StartsWith("--", StringComparison.Ordinal) || flag.Length < 3 || flag is "--timeout" or "--input" || !_kinds.TryAdd(flag, kind))
         {
             throw new ArgumentException($"A step's flag starts with -- and is unique; '{flag}' isn't, or is taken.", nameof(flag));
         }

@@ -57,6 +57,9 @@ public sealed class FakePlatform : IPlatform
     public PlatformChanges Changes { get; private set; }
 
     /// <inheritdoc/>
+    public bool IsDeaf { get; set; }
+
+    /// <inheritdoc/>
     /// <remarks>Always empty: a fake window has no Vulkan surface.</remarks>
     public IReadOnlyList<string> VulkanInstanceExtensions => [];
 
@@ -208,6 +211,9 @@ public sealed class FakePlatform : IPlatform
         var window = pending.Window;
         switch (pending.Kind)
         {
+            case PendingKind.Device or PendingKind.MouseMove or PendingKind.HeldMouseMove or PendingKind.PadAdded
+                or PendingKind.PadRemoved or PendingKind.Text or PendingKind.FocusLost when IsDeaf:
+                break;
             case PendingKind.Device when !pending.Skip:
                 events.Add(pending.Event);
                 break;
@@ -348,7 +354,7 @@ public sealed class FakePlatform : IPlatform
 
         public float DisplayScale => Display.ContentScale;
 
-        public bool IsFocused { get; set; } = true;
+        public bool IsFocused { get => field || owner.IsDeaf; set; } = true;
 
         public bool IsMinimized { get; set; }
 

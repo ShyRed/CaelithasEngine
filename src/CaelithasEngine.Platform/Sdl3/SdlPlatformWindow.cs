@@ -40,7 +40,7 @@ internal sealed unsafe class SdlPlatformWindow : IWindow
 
     public float DisplayScale { get; private set; } = 1;
 
-    public bool IsFocused { get; private set; }
+    public bool IsFocused { get => field || _owner.IsDeaf; private set; }
 
     public bool IsMinimized { get; private set; }
 
@@ -86,7 +86,7 @@ internal sealed unsafe class SdlPlatformWindow : IWindow
             if (value != _mouseHeld)
             {
                 _mouseHeld = value;
-                Sdl.Mouse.SetWindowRelativeMouseMode(_handle, value);
+                HoldMouse();
             }
         }
     }
@@ -141,6 +141,9 @@ internal sealed unsafe class SdlPlatformWindow : IWindow
         _owner.Remove(this);
         Sdl.Video.DestroyWindow(_handle);
     }
+
+    // Never while the platform is deaf: it would take the mouse of whoever works at the machine.
+    internal void HoldMouse() => Sdl.Mouse.SetWindowRelativeMouseMode(_handle, _mouseHeld && !_owner.IsDeaf);
 
     internal void BeginPoll()
     {

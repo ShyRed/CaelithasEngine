@@ -523,14 +523,17 @@ public sealed class UiKitTests : IDisposable
 
     // Scripted Runs name controls by what they show: --point puts the pointer on one, for runs by mouse alone, and
     // --expect-focus fails the run unless focus is on the named control. No pad is connected: a scripted pad's input
-    // counts as a pad, as on a CI machine. The window system's motion events that carry no movement, as when another
-    // window over this one closes and the pointer crosses back in, leave the scripted pointer in place; a real move
-    // takes the mouse back, so the click misses.
+    // counts as a pad, as on a CI machine. A run is deaf: somebody who moves the mouse over its window, types and clicks
+    // elsewhere changes nothing. With --input live the machine's mouse counts: the window system's motion events that carry
+    // no movement, as when another window over this one closes and the pointer crosses back in, leave the scripted pointer
+    // in place; a real move takes the mouse back, so the click misses.
     [Theory]
     [InlineData("--point Settings --press MouseButton/Left --point Done --quit", ExitCode.Passed, true, RealPointer.None)]
-    [InlineData("--point Settings --press MouseButton/Left --point Done --quit", ExitCode.Passed, true, RealPointer.CrossesIn)]
-    [InlineData("--point Settings --press MouseButton/Left --point Done --quit", ExitCode.StepFailed, false, RealPointer.Moves)]
+    [InlineData("--point Settings --press MouseButton/Left --point Done --quit", ExitCode.Passed, true, RealPointer.Moves)]
+    [InlineData("--input live --point Settings --press MouseButton/Left --point Done --quit", ExitCode.Passed, true, RealPointer.CrossesIn)]
+    [InlineData("--input live --point Settings --press MouseButton/Left --point Done --quit", ExitCode.StepFailed, false, RealPointer.Moves)]
     [InlineData("--expect-focus Game --press Key/Down --expect-focus Play --quit", ExitCode.Passed, false, RealPointer.None)]
+    [InlineData("--expect-focus Game --press Key/Down --expect-focus Play --quit", ExitCode.Passed, false, RealPointer.Moves)]
     [InlineData("--expect-focus Game --press PadButton/DPadDown --expect-focus Play --quit", ExitCode.Passed, false, RealPointer.None)]
     [InlineData("--press Key/Down --expect-focus Quit --quit", ExitCode.StepFailed, false, RealPointer.None)]
     [InlineData("--point Credits --quit", ExitCode.StepFailed, false, RealPointer.None)]
