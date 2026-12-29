@@ -193,6 +193,44 @@ public sealed class GaitDriverTests
         }
     }
 
+    // In a steady walk each foot steps once a stride and stands as long as the gait says, and one that sets off again, wherever in its
+    // stride it stopped, doesn't fall into its first steps: its trunk comes down by less than a twentieth of the height of its hips.
+    [Theory]
+    [InlineData(2)]
+    [InlineData(4)]
+    [InlineData(6)]
+    [InlineData(4, "animal")]
+    public void Feet_step_as_often_and_stand_as_long_as_the_gait_says(int legs, string body = "stones")
+    {
+        var ground = new HillySurface(6_371_000, height: 0, length: 20);
+        var walker = Walker(legs, 1);
+        var (skeleton, gait) = body == "animal" ? Animal() : (walker.Skeleton, walker.Gait);
+        for (var stop = 0; stop < 6; stop++)
+        {
+            var driver = new GaitDriver(skeleton, gait);
+            var (at, speed, landings, stands, lowest, again) = (0.0, 0.0, 0, 0, 9f, 900 + (stop * 11));
+            for (var frame = 0; frame < again + 330; frame++)
+            {
+                speed += Math.Clamp((frame < again || frame >= again + 200 ? gait.Speed : 0) - speed, -Frame, Frame);
+                at += speed * Frame / ground.Radius;
+                var (sin, cos) = Math.SinCos(at);
+                driver.Advance(ground, new CreatureMotion(new double3(cos, sin, 0), new double3(-sin, cos, 0), speed, 0, null), Frame);
+                foreach (var foot in frame is >= 300 and < 900 ? driver.Feet : [])
+                {
+                    landings += foot.HasLanded ? 1 : 0;
+                    stands += foot.IsDown ? 1 : 0;
+                }
+
+                lowest = frame < again + 200 ? lowest : Math.Min(lowest, driver.Pose.Bones[0].Position.Y);
+            }
+
+            var strides = 600 * Frame * gait.Speed / gait.Stride;
+            Assert.InRange(landings / (double)legs, strides - 1, strides + 1);
+            Assert.InRange(stands / (600.0 * legs), gait.Duty - 0.03, gait.Duty + 0.03);
+            Assert.True(body == "animal" || skeleton.Bones[0].Position.Y - lowest < 0.05f * skeleton.Bones[0].Position.Y, $"stop {stop}: its trunk falls by {(skeleton.Bones[0].Position.Y - lowest) * 100:F1} cm as it sets off");
+        }
+    }
+
     [Fact]
     public void A_body_without_legs_or_with_one_that_folds_up_is_refused()
     {

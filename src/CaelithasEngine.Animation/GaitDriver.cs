@@ -46,6 +46,12 @@ public sealed class GaitDriver
     // A foot within this share of a stride of its rest place stands well.
     private const double Tolerance = 0.055;
 
+    // How far a foot may be from its rest place, by the way it goes to either side of it in a stance, before it steps out of turn.
+    private const double LeftBehind = 1.25;
+
+    // How long the first stride after a rest begins, as a share of a whole one.
+    private const double FirstStride = 0.5;
+
     // How far ahead a step may aim, in seconds.
     private const double MaxAhead = 1.6;
 
@@ -77,6 +83,9 @@ public sealed class GaitDriver
     private bool _stands;
     private double3 _place;
     private double _phase;
+
+    // Strides since it last stood still.
+    private double _walked;
     private double _activity;
     private double _bobLoad;
     private double _thud;
@@ -236,6 +245,7 @@ public sealed class GaitDriver
         _place = body.Place;
         var rate = StrideRate(motion, body);
         _phase = Wrap(_phase + (rate * seconds));
+        _walked = rate == 0 ? 0 : _walked + (rate * seconds);
         for (var i = 0; i < _feet.Length; i++)
         {
             Step(i, ground, motion, body, rate, seconds);
@@ -256,6 +266,7 @@ public sealed class GaitDriver
 
         _stands = true;
         _phase = 0;
+        _walked = 0;
         _activity = 0;
         var (height, pitch, roll) = Footing(body);
         _height = new Spring(height);
@@ -267,14 +278,18 @@ public sealed class GaitDriver
     // Strides a second: by the way the body and, in a turn, the feet go, and on until every foot stands well.
     private double StrideRate(in CreatureMotion motion, in BodyFrame body)
     {
-        var way = Math.Abs(motion.Speed) + (Math.Abs(motion.TurnRate) * _turnRadius);
-
-        // Slower means shorter strides too, not only fewer (Alexander: a stride goes by about the 0.6th power of speed).
-        var stride = _gait.Stride * Math.Clamp(Math.Pow(way / _gait.Speed, 0.6), 0.5, 1.35);
-        var rate = way / stride;
+        var rate = Way(motion) / Stride(motion);
         var least = RestlessRate * _gait.Speed / _gait.Stride;
         return rate < least && !StandsWell(body) ? least : rate;
     }
+
+    // How fast the body and, in a turn, the feet go.
+    private double Way(in CreatureMotion motion) => Math.Abs(motion.Speed) + (Math.Abs(motion.TurnRate) * _turnRadius);
+
+    // Slower means shorter strides too, not only fewer (Alexander: a stride goes by about the 0.6th power of speed). So is the first
+    // one after a rest: all feet stand side by side then, and the last to step would be left far behind by a whole one.
+    private double Stride(in CreatureMotion motion) =>
+        _gait.Stride * Math.Clamp(Math.Pow(Way(motion) / _gait.Speed, 0.6), 0.5, 1.35) * (FirstStride + ((1 - FirstStride) * Smooth(Math.Min(1, _walked))));
 
     private bool StandsWell(in BodyFrame body)
     {
@@ -308,7 +323,7 @@ public sealed class GaitDriver
             // Its time to step, or late in it; or left so far behind that it can't wait for its time.
             var window = (share - _gait.Duty) / swing;
             var astray = Astray(leg, Aim(leg, motion, body, rate, 0), body);
-            var isLeftBehind = astray > 0.9 * _gait.Stride;
+            var isLeftBehind = Astray(leg, body.Out(_skeleton.Legs[leg].Sole), body) > LeftBehind * _gait.Duty / 2 * Stride(motion);
             if (!(window is >= 0 and < 0.5 && astray > Tolerance * _gait.Stride) && !isLeftBehind)
             {
                 return;
