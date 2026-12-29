@@ -148,8 +148,10 @@ public sealed class TerrainRenderingTests : IDisposable
         var terrain = renderer.AddTerrain(
             surface, new UniversePosition(new ReferenceFrames().Root, default), new TerrainOptions { PixelError = 1, PoolSlots = 2048 });
         var walker = new GroundCamera(surface, terrain.Centre, Place, North) { Pitch = 1.3 };
-        renderer.Light = new DirectionalLight(default, walker.Direction, new float3(1), 0.15f);
         var view = renderer.AddView(walker.Camera);
+        A_wall_in_the_sun_has_no_shadow_at_its_foot();
+        view.Camera = walker.Camera;
+        renderer.Light = new DirectionalLight(default, walker.Direction, new float3(1), 0.15f);
         Settle(host, terrain);
 
         // Another Terrain Grid moves the casters' vertices, so the Frame it comes in with redraws a cached cascade's ground
@@ -187,8 +189,6 @@ public sealed class TerrainRenderingTests : IDisposable
 
         var empty = depth.Count(d => d == 0);
         Assert.True(empty < depth.Length / 100, $"{empty} of {depth.Length} texels of the nearest cascade have no ground: {terrain.Stats}.");
-        renderer.RemoveTerrain(terrain);
-        A_wall_in_the_sun_has_no_shadow_at_its_foot();
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
 
         // Shadows are cast by every second row and column of the ground. At the foot of a wall that grid cuts across the corner and stands out over what is drawn,
@@ -196,8 +196,10 @@ public sealed class TerrainRenderingTests : IDisposable
         void A_wall_in_the_sun_has_no_shadow_at_its_foot()
         {
             const double Radius = 100_000;
+            var (hdr, effects, settings) = (renderer.Hdr, renderer.PostEffects, renderer.Settings);
             renderer.Hdr = HdrMode.Sdr;
             renderer.PostEffects = PostEffects.None;
+            terrain.Visible = false;
 
             // Askew to the grid.
             var up = Place * (1 / Math.Sqrt(double3.Dot(Place, Place)));
@@ -206,10 +208,10 @@ public sealed class TerrainRenderingTests : IDisposable
             var back = (north * Math.Cos(0.4)) + (double3.Cross(north, up) * Math.Sin(0.4));
             var wall = new WallSurface(Radius, back, slope: 3, top: 60);
             var eye = up - (back * (45 / Radius));
-            var camera = new GroundCamera(wall, home, eye * (1 / Math.Sqrt(double3.Dot(eye, eye))), back) { EyeHeight = 12, Pitch = -0.15 };
+            var camera = new GroundCamera(wall, terrain.Centre, eye * (1 / Math.Sqrt(double3.Dot(eye, eye))), back) { EyeHeight = 12, Pitch = -0.15 };
             renderer.Light = new DirectionalLight(default, (up * 0.6) - (back * 0.8), new float3(1.3f), 0.15f);
             view.Camera = camera.Camera;
-            var ground = renderer.AddTerrain(wall, home, new TerrainOptions { MaxLevel = 10, ContactLevel = 0, PoolSlots = 2048 });
+            var ground = renderer.AddTerrain(wall, terrain.Centre, new TerrainOptions { MaxLevel = 10, ContactLevel = 0, PoolSlots = 2048 });
             foreach (var grid in (TerrainGrid[])[TerrainGrid.Full, TerrainGrid.Half])
             {
                 renderer.Settings = renderer.Settings with { TerrainGrid = grid };
@@ -228,6 +230,10 @@ public sealed class TerrainRenderingTests : IDisposable
 
                 Assert.True(dark == 0, $"{grid} grid: {dark} pixels at the wall are dark, down to {worst:P0} of their row.");
             }
+
+            renderer.RemoveTerrain(ground);
+            terrain.Visible = true;
+            (renderer.Hdr, renderer.PostEffects, renderer.Settings) = (hdr, effects, settings);
         }
 
         bool RedrawnAllOver()
