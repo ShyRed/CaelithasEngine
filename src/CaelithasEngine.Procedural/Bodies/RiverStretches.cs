@@ -185,7 +185,7 @@ internal sealed class RiverStretches
         public long At { get; set; }
 
         /// <summary>For each of its sixteen parts which groups count there, by bits; <see cref="Words"/> 0 while not made.</summary>
-        public ulong[] Parts { get; set; } = [];
+        public ulong[] Parts { get; set; } = new ulong[Corners * Corners * 2];
 
         /// <summary>Words of <see cref="Parts"/> a part has.</summary>
         public int Words { get; set; }
@@ -198,7 +198,8 @@ internal sealed class RiverStretches
     /// <summary>The reaches that can matter in a square of two by two fine cells.</summary>
     internal sealed class Square
     {
-        public List<Near> Near { get; } = [];
+        // With room from the start: a square comes into use long after its thread's others, in the middle of a Frame.
+        public List<Near> Near { get; } = new(64);
     }
 
     /// <summary>A stretch with its bends, in pieces.</summary>
