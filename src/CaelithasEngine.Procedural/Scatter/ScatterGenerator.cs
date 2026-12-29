@@ -47,7 +47,7 @@ public sealed class ScatterGenerator : Generator<ScatterRecipe, SurfaceScatter>
     public const double MaxFootprintSlope = 60;
 
     /// <summary>The largest <see cref="ScatterBelow.Reach"/>, in metres.</summary>
-    public const double MaxBelowReach = 200;
+    public const double MaxBelowReach = UphillGround.MaxReach;
 
     /// <inheritdoc/>
     public override string Id => "scatter";
@@ -200,7 +200,7 @@ public sealed class ScatterGenerator : Generator<ScatterRecipe, SurfaceScatter>
             {
                 ClumpKey = NoiseKey.From(recipe.Seed.Derive("clumps")),
                 BelowCosine = layer.Below is { } below ? DetMath.Cos(below.Steeper * (Math.PI / 180)) : 0,
-                BelowRings = layer.Below is { } cliff ? (int)Math.Ceiling(cliff.Reach / metres) : 0,
+                BelowRings = layer.Below is { } cliff ? UphillGround.Rings(radius, level, cliff.Reach) : 0,
                 Gap = (int)Math.Ceiling(gap[i] / (metres / cells[i])) + 1,
             };
             cpuLayers += layer.Gpu ? 0 : 1;

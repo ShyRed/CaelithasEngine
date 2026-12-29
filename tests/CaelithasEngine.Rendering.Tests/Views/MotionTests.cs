@@ -336,7 +336,7 @@ public sealed class MotionTests : IDisposable
             MorphingTrench => (Morphing(host, readbacks, size, frame, sea: null, hasTrench: true), 6000, null),
             MorphingWater => (Morphing(host, readbacks, size, frame, sea: 2, hasLevels: true), 4000, null),
             MorphingHalfTerrain => (Morphing(host, readbacks, size, frame, sea: null, TerrainGrid.Half, hasLevels: true, isBackwards: true), 6000, null),
-            MorphingHalfWater => (Morphing(host, readbacks, size, frame, sea: 2, TerrainGrid.Half), 4000, null),
+            MorphingHalfWater => (Morphing(host, readbacks, size, frame, sea: 2, TerrainGrid.Half, hasLevels: true), 4000, null),
             _ => Sliding(host, readbacks, size, frame, up: scene == SlidingUp),
         };
 
@@ -652,7 +652,8 @@ public sealed class MotionTests : IDisposable
     // With levels, each level's ground lies differently, so a vertex is only right on the way to its parent's.
     // With a trench, its Nodes are finer than those beside them, and edges between Nodes of a level take the range both share.
     // Backwards, the camera moves 25 m away from the ground ahead, so some Nodes there have gone all the way to their parent's grid only since the
-    // last Frame: drawn without the points between already, those points' motion would be wrong.
+    // last Frame: drawn without the points between already, those points' motion would be wrong. That ground isn't fitted to
+    // its grid, as such ground is never drawn so.
     private static Twin Morphing(TestHost host, Readbacks readbacks, int2 size, FrameId frame, double? sea, TerrainGrid grid = TerrainGrid.Full, bool hasTrench = false, bool hasLevels = false, bool isBackwards = false)
     {
         var renderer = host.Game.Rendering;
@@ -660,7 +661,7 @@ public sealed class MotionTests : IDisposable
         var step = grid == TerrainGrid.Half ? 2 : 1;
 
         // On the half grid each level shows a quarter of the error, so these hills want more Nodes than 2,048 slots hold.
-        var (terrain, _) = AddGround(renderer, frame, radius: 6_371_000, detailHeight: 60, detailOctaves: hasTrench ? 1 : 6, sea, slots: 2048 * step, hasTrench, hasLevels);
+        var (terrain, _) = AddGround(renderer, frame, radius: 6_371_000, detailHeight: 60, detailOctaves: hasTrench ? 1 : 6, sea, slots: 2048 * step, hasTrench, hasLevels, fitsGrid: !isBackwards);
         var camera = new Camera { Position = new UniversePosition(frame, new double3(0, 40, 0)), Orientation = Rotation.About(double3.UnitX, -0.7), VerticalFieldOfView = 1.0 };
         renderer.AddView(camera);
         Settle(host, terrain);
@@ -814,7 +815,7 @@ public sealed class MotionTests : IDisposable
     // on its +Y cube face, lies at about y = 0; and the ground's height there at x, z. Streaming splits a level only once
     // the one above is in, so a small body, with few levels down to the ground's detail, settles in fewer Frames. `sea`,
     // when there is one, is its level above the ground under the origin.
-    private static (TerrainInstance Terrain, Func<double, double, double> GroundAt) AddGround(Renderer renderer, FrameId frame, double radius, double detailHeight, int detailOctaves, double? sea = null, int slots = 2048, bool hasTrench = false, bool hasLevels = false)
+    private static (TerrainInstance Terrain, Func<double, double, double> GroundAt) AddGround(Renderer renderer, FrameId frame, double radius, double detailHeight, int detailOctaves, double? sea = null, int slots = 2048, bool hasTrench = false, bool hasLevels = false, bool fitsGrid = true)
     {
         var land = new TerrainGenerator().Generate(
             new TerrainRecipe
@@ -831,7 +832,7 @@ public sealed class MotionTests : IDisposable
             surface = new TrenchSurface(surface, new double3(0, radius, -350), double3.UnitX, depth: 60, width: 30, length: 6_000);
         }
 
-        surface = hasLevels ? new LevelledSurface(surface) : surface;
+        surface = hasLevels ? new LevelledSurface(surface) { FitsGrid = fitsGrid } : surface;
 
         var top = surface.Radius + height;
         var terrain = renderer.AddTerrain(

@@ -4,14 +4,15 @@ using CaelithasEngine.Universe.Surfaces;
 namespace CaelithasEngine.Rendering.Tests.Terrain;
 
 // A Surface whose ground lies differently at each level, by up to that level's error and another way at every place: as one that leaves
-// out what a level's grid can't hold, only rougher, and with every second point of it drawn it lies differently again. Two Nodes of a level still agree on what they share.
+// out what a level's grid can't hold, only rougher. Two Nodes of a level still agree on what they share.
 internal sealed class LevelledSurface(ISurface ground) : ISurface
 {
     public double Radius => ground.Radius;
 
     public bool IsForLookingOnly => ground.IsForLookingOnly;
 
-    public bool FitsGrid => true;
+    // Whether it lies differently again with every second point of it drawn.
+    public bool FitsGrid { get; init; } = true;
 
     public HeightRange Bounds(NodeId node)
     {
@@ -34,7 +35,7 @@ internal sealed class LevelledSurface(ISurface ground) : ISurface
             {
                 var index = SurfaceChunk.IndexOf(i, j);
                 var direction = CubeSphere.LatticeDirection(node, i, j, SurfaceChunk.Quads);
-                var higher = ground.LevelError(node.Level) * Math.Sin((direction.X * 7.1e6) + (direction.Y * 5.3e6) + (direction.Z * 3.7e6) + node.Level + (0.5 * chunk.GridStep));
+                var higher = ground.LevelError(node.Level) * Math.Sin((direction.X * 7.1e6) + (direction.Y * 5.3e6) + (direction.Z * 3.7e6) + node.Level + (FitsGrid ? 0.5 * chunk.GridStep : 0));
                 chunk.Heights[index] += (float)higher;
                 chunk.Points[index] += direction * higher;
             }

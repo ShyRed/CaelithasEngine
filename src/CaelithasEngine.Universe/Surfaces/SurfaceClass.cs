@@ -26,7 +26,7 @@ public enum SurfaceLiquid
 /// Each range asks for one thing, and a place has to fit all of them. A range goes from its first number up to its second, without
 /// that one; null leaves an end open, and a range nobody sets asks for nothing. A place is passed over by a row that asks for what
 /// isn't known there: a body's map, whose cells are 40 km wide, knows no <see cref="Slope"/>,
-/// no <see cref="OverWater"/> and no <see cref="Cone"/>.
+/// no <see cref="OverWater"/>, no <see cref="Cone"/> and no <see cref="Below"/>.
 /// </para>
 /// <para>Temperatures are in kelvin and those of the ground at its own height, or of the water's surface.</para>
 /// </remarks>
@@ -80,6 +80,15 @@ public sealed record SurfaceClass(string Name) : IRecipe
     /// map.</summary>
     public (double? From, double? To) Cone { get; init; }
 
+    /// <summary>The foot of steeper ground: a place has some of at least <c>Steeper</c> degrees above it, within <c>Reach</c> metres; null for
+    /// anywhere. Known on ground, not on a body's map.</summary>
+    /// <remarks>The class covers all of the ground right below, and evenly less down to none at the reach, as stones lie there that follow
+    /// the same rule. A single place (<see cref="ISurface.SampleClass"/>) has it up to half of the reach, where it is the stronger one.
+    /// <c>Steeper</c> goes from above 0 to below 90, <c>Reach</c> from 1 to 200. A generated body whose Bake Regions have cells narrower than that has
+    /// no such ground: under a radius of some 90 km for a reach of 30 m, 240 km for 200.
+    /// There a row can ask for its <see cref="Slope"/> instead.</remarks>
+    public (double Steeper, double Reach)? Below { get; init; }
+
     /// <summary>What covers it; null for whatever there is.</summary>
     public SurfaceLiquid? Liquid { get; init; }
 
@@ -101,6 +110,13 @@ public sealed record SurfaceClass(string Name) : IRecipe
         WriteRange(ref writer, "slope", Slope);
         WriteRange(ref writer, "over-water", OverWater);
         WriteRange(ref writer, "cone", Cone);
+        if (Below is { } below)
+        {
+            writer.Write("below");
+            writer.Write(below.Steeper);
+            writer.Write(below.Reach);
+        }
+
         if (Liquid is { } liquid)
         {
             writer.Write("liquid");
