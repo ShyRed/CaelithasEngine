@@ -249,7 +249,8 @@ public sealed class OtherWorldTests
         }
     }
 
-    // A place found before is kept while the sun stands well there, now and five minutes of play later, and looked for again after.
+    // A place found before is kept while the sun stands well there, now and five minutes of play later, and looked for again after. One is
+    // found too while time rushes on, faster than any search ends.
     [Fact]
     [Trait("Category", "Slow")]
     public void The_player_lands_in_light_that_lasts_at_whatever_hour()
@@ -284,6 +285,20 @@ public sealed class OtherWorldTests
         }
 
         Assert.InRange(places.Distinct().Count(), 3, 24);
+
+        // The sun moves by three degrees with each step of the search.
+        var rushed = worlds.Ask(new BodyChoice("another planet", BodyRecipe.Temperate with { Seed = 4 }));
+        var rush = 0L;
+        Eventually.Until(
+            () =>
+            {
+                worlds.Want(null, null);
+                host.Advance(TimeSpan.FromMilliseconds(50));
+                MoveTo(rush += 720);
+                worlds.TryLand(rushed, out var landing);
+                return landing is not null;
+            },
+            "a place to land while time rushes on");
 
         void MoveTo(long seconds)
         {

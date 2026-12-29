@@ -36,7 +36,7 @@ internal sealed class OtherWorld(string name, int place, Body body)
     public double3 LandingSun { get; set; }
 
     // Looks for it, on the ground it had when the search began, as a world that rested in between has another, and for the sun of then.
-    public (LookoutSearch Search, BodyGround Ground, double3 Sun, long Began)? Search { get; set; }
+    public (LookoutSearch Search, BodyGround Ground, double3 Sun, long Began, bool IsSecond)? Search { get; set; }
 
     public GroundWork? Making { get; set; }
 
@@ -336,9 +336,9 @@ internal sealed class OtherWorlds(GameContext game, DawnWorld home, ReferenceFra
         }
 
         var sun = SunFrom(world.Body);
-        if (world.Search is not { } search || search.Ground != ground || !IsNear(sun, search.Sun))
+        if (world.Search is not { } search || search.Ground != ground)
         {
-            world.Search = search = (new LookoutSearch(ground, WishesOf(world), sun, SunFrom(world.Body, LightFor)), ground, sun, game.Time.GetTimestamp());
+            world.Search = search = (new LookoutSearch(ground, WishesOf(world), sun, SunFrom(world.Body, LightFor)), ground, sun, game.Time.GetTimestamp(), IsSecond: false);
         }
 
         if (!search.Search.Step() || world.Making is { IsDone: false })
@@ -357,8 +357,23 @@ internal sealed class OtherWorlds(GameContext game, DawnWorld home, ReferenceFra
             (world.Coarse, world.Tint, world.Making) = (made.Ground, made.Tint, null);
         }
 
-        (landing, world.Landing, world.LandingSun, world.Search) = (search.Search.Found[0], search.Search.Found[0], search.Sun, null);
-        DawnFeature.LogLanding(game.Logging.CreateLogger("CaelithasKingdoms.Dawn"), world.Name, game.Time.GetElapsedTime(search.Began).TotalSeconds, search.Search.Tried, landing.Value.IsAsWished, landing.Value.Sight);
+        (world.Landing, world.LandingSun) = (search.Search.Found[0], search.Sun);
+        if (!IsLandingLit(world))
+        {
+            // With Universe Time at its fastest the sun moves on while a search runs. One is never broken off for that, and the second one's place
+            // is taken as it is, or a slow machine would look for ever.
+            if (!search.IsSecond)
+            {
+                world.Landing = null;
+                world.Search = (new LookoutSearch(ground, WishesOf(world), sun, SunFrom(world.Body, LightFor)), ground, sun, search.Began, IsSecond: true);
+                return false;
+            }
+
+            world.LandingSun = sun;
+        }
+
+        (landing, world.Search) = (world.Landing, null);
+        DawnFeature.LogLanding(game.Logging.CreateLogger("CaelithasKingdoms.Dawn"), world.Name, game.Time.GetElapsedTime(search.Began).TotalSeconds, search.Search.Tried, landing!.Value.IsAsWished, landing.Value.Sight);
         return IsLaidOut(world);
     }
 
