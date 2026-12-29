@@ -10,7 +10,7 @@ namespace CaelithasEngine.Physics;
 /// <remarks>
 /// Colliders are fitted from the Generator's own data, such as a tree's skeleton or a rock's simplified level, never
 /// from the render mesh. The description is part of the Generator's output, so it is cached and golden-tested with
-/// the mesh. Wheels, wings, buoyancy points and Seats join it with Vehicles; nothing collides until Jolt runs it.
+/// the mesh. Wheels, wings, buoyancy points and Seats join it with Vehicles; a <see cref="PhysicsScene"/> collides with it.
 /// </remarks>
 /// <example>
 /// <code>
