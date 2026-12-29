@@ -30,15 +30,23 @@ public static class TwoBoneIk
         return (root + (along * share) + (bend * height), root + (along * reach));
     }
 
-    // The way to the target, and at right angles to it the way the limb bends; any will do where the pole lies along it.
+    // The way to the target, and at right angles to it the way the limb bends; any will do where the pole lies along it, to
+    // within a milliradian: what is left of the pole there is mostly rounding, and points partly along the limb.
     [HotPath]
     internal static (Vector3 Along, Vector3 Bend, float Distance) Towards(Vector3 root, Vector3 target, Vector3 pole)
     {
         var line = target - root;
         var distance = line.Length();
         var along = distance > 1e-6f ? line / distance : -Vector3.UnitY;
+        if (pole.LengthSquared() < 1e-20f)
+        {
+            // Squares of so short a pole are too small for a float to hold well.
+            var most = MathF.Max(MathF.Max(MathF.Abs(pole.X), MathF.Abs(pole.Y)), MathF.Abs(pole.Z));
+            pole = most > 0 ? pole / most : pole;
+        }
+
         var bend = pole - (along * Vector3.Dot(pole, along));
-        if (bend.LengthSquared() < 1e-10f)
+        if (bend.LengthSquared() <= 1e-6f * pole.LengthSquared())
         {
             var other = MathF.Abs(along.X) < 0.7f ? Vector3.UnitX : Vector3.UnitZ;
             bend = other - (along * Vector3.Dot(other, along));

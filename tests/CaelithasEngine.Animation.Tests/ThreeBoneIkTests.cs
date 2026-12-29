@@ -5,15 +5,14 @@ namespace CaelithasEngine.Animation.Tests;
 
 public sealed class ThreeBoneIkTests
 {
-    private static readonly Gen<Vector3> Points = Gen.Select(Gen.Float[-2, 2], Gen.Float[-2, 2], Gen.Float[-2, 2], (x, y, z) => new Vector3(x, y, z));
-
     // Every bone keeps its length wherever the target is, and the end is on it where the limb reaches it. The joints bend against
     // each other, the first to the pole's side, and both by the same angle from rest, until one is straight. So a limb asked for its
     // length at rest is at rest.
     [Fact]
     public void Any_limb_keeps_its_lengths_reaches_what_is_in_reach_and_folds_at_both_joints_alike() =>
-        Gen.Select(Points, Points, Points, Gen.Float[0.1f, 1.5f].Array[3], Gen.Float[0, 2.4f], Gen.Float[0, 2.4f]).Sample((root, target, pole, lengths, first, second) =>
+        Gen.Select(TwoBoneIkTests.Limbs, Gen.Float[0.1f, 1.5f].Array[3], Gen.Float[0, 2.4f], Gen.Float[0, 2.4f]).Sample((limb, lengths, first, second) =>
         {
+            var (root, target, pole) = limb;
             var (upper, middle, lower) = (lengths[0], lengths[1], lengths[2]);
             var (knee, hock, end) = ThreeBoneIk.Solve(root, target, pole, upper, middle, lower, first, second);
 
@@ -33,7 +32,7 @@ public sealed class ThreeBoneIkTests
                 Assert.True(MathF.Abs((bends.First - first) - (bends.Second - second)) < 0.05f, $"folds by {bends.First - first} and {bends.Second - second}");
                 Assert.True(Vector3.Dot(Vector3.Cross(knee - root, hock - knee), Vector3.Cross(hock - knee, end - hock)) < 0, "both joints bend the same way");
                 var across = Vector3.Cross(pole, target - root);
-                Assert.True(across.Length() < 0.01f || Vector3.Dot(Vector3.Cross(knee - root, hock - knee), across) > 0, "bends away from the pole");
+                Assert.True(TwoBoneIkTests.IsAlong(pole, target - root) || across.Length() < 0.01f || Vector3.Dot(Vector3.Cross(knee - root, hock - knee), across) > 0, "bends away from the pole");
             }
 
             // How far apart root and end are with both joints bent by so much more than at rest.
