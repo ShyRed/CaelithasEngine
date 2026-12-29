@@ -110,14 +110,14 @@ internal sealed class MapGround : IHeightField
     {
         _grainBroad.Sample(direction, out var broad);
         _grainFine.Sample(direction, out var fine);
-        var kept = _steep?.Kept(direction) ?? 1;
+        var strength = _strength.Sample(direction) * (_steep?.Kept(direction) ?? 1);
         if (_islands is not null)
         {
-            _ = _islands.Rise(direction, out var among);
-            kept *= among;
+            _ = _islands.Rise(direction, strength, out var among);
+            strength *= among;
         }
 
-        return (broad + fine) * (_strength.Sample(direction) * kept * Rivers!.Share);
+        return (broad + fine) * (strength * Rivers!.Share);
     }
 
     // Of a small Node by nine of its points: between them the ground lies no farther off than from any grid as wide. Of a large one by the ranges
@@ -203,7 +203,7 @@ internal sealed class MapGround : IHeightField
 
         if (_islands is not null)
         {
-            rise += _islands.Rise(direction, out var kept, out var islandGradient, out var keptGradient);
+            rise += _islands.Rise(direction, strength, strengthGradient, out var kept, out var islandGradient, out var keptGradient);
             riseGradient += islandGradient;
             strengthGradient = (strengthGradient * kept) + (keptGradient * strength);
             strength *= kept;

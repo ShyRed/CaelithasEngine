@@ -64,7 +64,7 @@ public sealed class LandformTests
     [InlineData(LandformKind.OldRange, 256, "07a673eefc01351516a20ca78032c223", Traits = ["Category", "Slow"])]
     [InlineData(LandformKind.SteepVolcano, 64, "aad252d3d83b9f1ecefdeaad9d0bd8eb")]
     [InlineData(LandformKind.SteepVolcano, 256, "df21abc4afb08349936ff492f11245b2", Traits = ["Category", "Slow"])]
-    [InlineData(LandformKind.Archipelago, 64, "8ad369db8c8d4678d3f9fe2cfd40d2fe")]
+    [InlineData(LandformKind.Archipelago, 64, "4704c97e864417e4c5de8c84bd15fe0f")]
     [InlineData(LandformKind.Archipelago, 256, "26d8285c605472e2561b04c22c5a2d9f", Traits = ["Category", "Slow"])]
     public void Ground_WithLandforms_IsPinnedByAGoldenHash(LandformKind kind, int size, string expected)
     {

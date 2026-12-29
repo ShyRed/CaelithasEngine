@@ -180,7 +180,9 @@ Small islands as [drowned hill country](../design/body-landforms.md#archipelagos
 
 At Low 3.3 ms of the 5.9 is land that fills pixels, and 3 ms its triangles. At Ultra the slow Frames are the card's clock: every pass takes twice as long in them, even those with the same work.
 
-**The islands are split finer than other land.** At eye height 24 of their beaches took 3,286 Nodes at Low and 2,123 at High; 24 coasts of the mainland with as much land and slopes of 9.2° instead of 10.7° took 2,311 and 729. The excess is in hills a few kilometres off, levels 11 to 14, where the stated error is some 15 times the real one of the middle Node. Tighter by what a small Node holds (crests, slope, height of its cliffs) it saved 5% at Low, and the coarser ground gave more dark teeth, so it stayed as it was.
+**The islands are split finer than other land.** At eye height 24 of their beaches took 3,286 Nodes at Low and 2,123 at High, and 3,438 and 2,694 since the error is large enough at cliffs and crests; 24 coasts of the mainland with as much land and slopes of 9.2° instead of 10.7° took 2,311 and 729. High wasn't timed again. The excess is in hills a few kilometres off, levels 11 to 14, where the stated error is some 15 times the real one of the middle Node. Tighter by what a small Node holds (crests, slope, height of its cliffs) it saved 5% at Low, and the coarser ground gave more dark teeth, so it stayed as it was.
+
+**Pillars at the rim:** the land's noise came back over the islands' first metres as strong as it is beside them, hundreds of metres near mountains. The ground climbed 70 m within 3 m. Found by 400,000 pairs of places 3 m apart, each halved towards the larger difference; no true jump was left.
 
 **Dark teeth** at the foot of steep banks come from the shadows' coarser grid. With the full grid in the shadow map the large ones went, and small ones came on slopes that had none.
 

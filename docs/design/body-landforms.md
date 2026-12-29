@@ -108,7 +108,7 @@ The maintainer: "I want all features available as building blocks / recipies for
 | The hills of 2 km to 250 m are ridges: crests where the noise passes 0 | They run out into headlands with bays between. Plain noise gave cushions |
 | The floor swells over 64 to 8 km (`SizeSpread`), and sinks towards an archipelago's edge | Without swells all islands are about one size, and from orbit it looks like confetti. Earth's law, few large and ever more small ones, needs hills of all sizes. Real ones thin out too |
 | Tops steep, floors broad: the noise to the power of about 1.5 | An evenly rough noise gave as many islands on the map and hardly any in sight from a beach |
-| From 0 to 100 m up the islands get small hills and gullies of their own, as other land has | At the water they have none: it would raise other islands and break `Land` |
+| From 0 to 80 m up the islands get small hills and gullies of their own, never larger ones | At the water they have none: it would break `Land`. At the rim, those of mountains beside it made pillars |
 | Cliffs are the ground's own first metres over the water, made steep in stretches of some 3 km | They begin at 0, so no shore moves, and gentle shores lie between |
 | 1 is a twentieth of a body's shelves, more only adds | Our own reckoning of Earth's archipelagos, not a source's |
 | A Node in one says a larger error (`ISurface.NodeError`) | The hills are as rough as mountains, on shelves that are smooth otherwise. Other places pay nothing |

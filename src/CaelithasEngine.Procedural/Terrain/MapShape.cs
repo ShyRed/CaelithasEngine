@@ -184,7 +184,7 @@ internal sealed class MapShape
 
         if (Islands is not null)
         {
-            rise += Islands.Rise(direction, out var kept);
+            rise += Islands.Rise(direction, strength, out var kept);
             strength *= kept;
         }
 

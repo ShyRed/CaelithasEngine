@@ -201,9 +201,11 @@ internal sealed class IslandGround
 
     /// <summary>What they add at a place, in metres.</summary>
     /// <param name="place">A unit direction.</param>
-    /// <param name="kept">How much of the noise counts there: none in the sea between islands and at their shores.</param>
+    /// <param name="noise">How strong the noise is there, in metres.</param>
+    /// <param name="kept">How much of it counts: none in the sea between islands and at their shores, and on them no more than is their own. At
+    /// the rim of an archipelago it is that of the ground beside it, which may be mountains: an island would be a pillar.</param>
     [HotPath]
-    public double Rise(double3 place, out double kept)
+    public double Rise(double3 place, double noise, out double kept)
     {
         kept = 1;
         if (!_near[_grid.CellAt(place)])
@@ -222,7 +224,7 @@ internal sealed class IslandGround
         var over = Shape(Hills(place)) - _level + Floor(place) - (Thin * edge * edge);
         var times = TimesAt(place);
         var ground = _tall * times * over;
-        kept = 1 - (share * (1 - HillNoise.Ease(ground / _ownFrom)));
+        kept = 1 - (share * (1 - (HillNoise.Ease(ground / _ownFrom) * (noise > _ownNoise ? _ownNoise / noise : 1))));
         if (ground > 0 && _cliff > 0)
         {
             var cliff = _cliff * times * HillNoise.Ease(0.4 + (1.6 * _cliffs.Sample(place)));
@@ -234,7 +236,7 @@ internal sealed class IslandGround
 
     /// <summary>The same, with how both change, per unit of direction.</summary>
     [HotPath]
-    public double Rise(double3 place, out double kept, out double3 slope, out double3 keptSlope)
+    public double Rise(double3 place, double noise, double3 noiseSlope, out double kept, out double3 slope, out double3 keptSlope)
     {
         (kept, slope, keptSlope) = (1, default, default);
         if (!_near[_grid.CellAt(place)])
@@ -263,8 +265,9 @@ internal sealed class IslandGround
         var groundSlope = ((overSlope * times) + (timesSlope * over)) * _tall;
         var part = Math.Clamp(ground / _ownFrom, 0, 1);
         var own = HillNoise.Ease(part);
-        kept = 1 - (share * (1 - own));
-        keptSlope = (groundSlope * (share * 6 * part * (1 - part) / _ownFrom)) - (shareSlope * (1 - own));
+        var (least, leastSlope) = noise > _ownNoise ? (_ownNoise / noise, noiseSlope * (-_ownNoise / (noise * noise))) : (1, default);
+        kept = 1 - (share * (1 - (own * least)));
+        keptSlope = (groundSlope * (share * least * 6 * part * (1 - part) / _ownFrom)) + (leastSlope * (share * own)) - (shareSlope * (1 - (own * least)));
         if (ground > 0 && _cliff > 0)
         {
             var c = Math.Clamp(0.4 + (1.6 * _cliffs.Sample(place, out var cliffSlope)), 0, 1);
@@ -285,7 +288,7 @@ internal sealed class IslandGround
     }
 
     /// <summary>How much of the land's own detail a place keeps, 0 to 1: all of it far off, none among the islands. What
-    /// <see cref="Rise(double3, out double)"/> says counts the islands' own too.</summary>
+    /// <see cref="Rise(double3, double, out double)"/> says counts the islands' own too.</summary>
     /// <param name="place">A unit direction.</param>
     [HotPath]
     public double Kept(double3 place) =>
