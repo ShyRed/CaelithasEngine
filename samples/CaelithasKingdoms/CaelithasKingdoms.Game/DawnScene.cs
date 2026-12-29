@@ -630,7 +630,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         if (!ReferenceEquals(_dustOf, _away))
         {
             _dustOf = _away;
-            Effects.Arrive(_away?.Body, _away?.Tint ?? default);
+            Effects.Arrive(_away);
         }
 
         if (Effects.IsShowing)
@@ -1275,7 +1275,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             if (_eyeHeight < 3)
             {
                 var speedNow = Math.Sqrt((_velocity.X * _velocity.X) + (_velocity.Y * _velocity.Y));
-                Effects.Walk(speedNow * seconds, speedNow, GroundAhead(0), walker.Direction);
+                Effects.Walk(speedNow * seconds, speedNow, walker.Surface, _body, walker.Direction);
             }
         }
 

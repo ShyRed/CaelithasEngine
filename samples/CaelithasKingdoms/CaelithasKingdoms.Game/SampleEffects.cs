@@ -1,10 +1,10 @@
 using System.Numerics;
 using Brutal.Numerics;
-using CaelithasEngine.Procedural.Bodies;
 using CaelithasEngine.Procedural.Effects;
 using CaelithasEngine.Rendering;
 using CaelithasEngine.Rendering.Terrain;
 using CaelithasEngine.Universe;
+using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasKingdoms.Game;
 
@@ -31,6 +31,9 @@ internal sealed class SampleEffects(Renderer renderer)
     // Between two steps, metres, and the speed from which a step raises all it can.
     private const double Stride = 0.75;
     private const double Fastest = 5;
+
+    // Ground less than this over a liquid beside it is damp, metres.
+    private const double Damp = 0.3;
 
     // Between two bursts of the one a run asks for, seconds.
     private const double Every = 0.5;
@@ -71,28 +74,34 @@ internal sealed class SampleEffects(Renderer renderer)
 
     // The player came to another world: its dust falls as its weight and air have it, or there is none, where the ground is damp or snow
     // lies on it.
-    public void Arrive(Body? body, WorldTint tint)
+    public void Arrive(OtherWorld? world)
     {
         _dust = null;
-        if (body is null || tint.Colour is not { } colour || tint.Snow == TerrainSnow.Everywhere)
+        if (world is null || world.Tint.Colour is not { } colour || world.Tint.Snow == TerrainSnow.Everywhere)
         {
             return;
         }
 
         _colour = EffectRecipes.DustOf(new Vector3(colour.X, colour.Y, colour.Z));
-        _dust = Of(body.Pressure < DawnScene.LeastAir, body.Recipe.Check().Gravity);
+        _dust = Of(world.Body.Pressure < DawnScene.LeastAir, world.Pull);
     }
 
-    // A step each stride, where the last one ended.
-    public void Walk(double metres, double speed, UniversePosition feet, double3 up)
+    // A step each stride, where the last one ended; none that raises dust in a liquid or on its damp rim.
+    public void Walk(double metres, double speed, ISurface ground, FrameId frame, double3 up)
     {
         _walked += metres;
         if (_walked >= Stride)
         {
             _walked %= Stride;
-            if (_dust is { } dust)
+            if (_dust is not { } dust)
             {
-                renderer.TryBurst(dust, feet, new() { Up = up, Tint = _colour, Strength = Math.Clamp(speed / Fastest, 0.3, 1) });
+                return;
+            }
+
+            var height = ground.Sample(up).Height;
+            if (ground.SampleLiquid(up).DepthAt(height - Damp) <= 0)
+            {
+                renderer.TryBurst(dust, new UniversePosition(frame, up * (ground.Radius + height)), new() { Up = up, Tint = _colour, Strength = Math.Clamp(speed / Fastest, 0.3, 1) });
             }
         }
     }
