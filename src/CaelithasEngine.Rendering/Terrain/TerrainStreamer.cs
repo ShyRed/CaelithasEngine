@@ -94,6 +94,9 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     private const double MaxScale = 8;
     private const double LeastMinReach = 0.85;
 
+    // After so many Frames with the pool well used, what didn't fit before is forgotten: another view is there.
+    private const int Forgets = 120;
+
     // Added to the priority of a Node built again for a step, so all that is missing is asked for first.
     private const double Again = 4;
 
@@ -192,6 +195,16 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     private long _dropped;
     private int _occluded;
     private double _scale = 1;
+
+    // What the budget remembers of a finer error that didn't fit, so that it isn't tried again and again: the scale at which the pool ran short, how many
+    // slots that took and how many a step or two coarser do, 0 before that is known; whether it was tried twice, with refining in between; and for how many
+    // Frames the pool has been well used since.
+    private double _shortAt;
+    private int _shortUsed;
+    private int _restUsed;
+    private bool _hasRefined;
+    private bool _isKnownShort;
+    private int _wellUsed;
     private bool _disposed;
 
     public TerrainStreamer(ISurface surface, TerrainOptions options, ITileUploads uploads, GenerationPool pool, TimeProvider? time = null, ILogger? logger = null)
@@ -762,19 +775,45 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
 
         // What the Views keep and want against the pool: coarsen while it runs short, refine back once it has room.
         // Nodes built again take the place of what is there.
-        var used = _touched + _pendingCount - _again;
-        if (used > _options.PoolSlots * HighShare)
-        {
-            _scale = Math.Min(_scale * Coarsen, MaxScale);
-        }
-        else if (used < _options.PoolSlots * LowShare)
-        {
-            _scale = Math.Max(_scale * Refine, 1);
-        }
+        Balance(_touched + _pendingCount - _again);
 
         // What goes now was in no draw of this Frame.
         AdvanceStep();
         _lastClock = Clock;
+    }
+
+    // One step of the error can bring back a whole level of Nodes, from under the low share to over the high one. Then the one before it is as fine as
+    // the pool allows, and the ground stays there until what is in view needs so much less that the finer one would fit.
+    private void Balance(int used)
+    {
+        var (high, low) = (_options.PoolSlots * HighShare, _options.PoolSlots * LowShare);
+        if (used > high)
+        {
+            _isKnownShort = _hasRefined && _scale < _shortAt * Coarsen && _scale * Coarsen > _shortAt;
+            (_shortAt, _shortUsed, _restUsed, _hasRefined, _wellUsed) = (_scale, used, 0, false, 0);
+            _scale = Math.Min(_scale * Coarsen, MaxScale);
+        }
+        else if (used < low)
+        {
+            var finer = Math.Max(_scale * Refine, 1);
+            _wellUsed = 0;
+            if (_isKnownShort && finer <= _shortAt)
+            {
+                _restUsed = _restUsed == 0 ? used : _restUsed;
+                if ((double)used * _shortUsed / _restUsed > high)
+                {
+                    return;
+                }
+
+                _isKnownShort = false;
+            }
+
+            (_scale, _hasRefined) = (finer, true);
+        }
+        else if (++_wellUsed >= Forgets)
+        {
+            _isKnownShort = false;
+        }
     }
 
     // The selector's gate: split only Nodes in view whose four children are resident; ask for the missing ones.
