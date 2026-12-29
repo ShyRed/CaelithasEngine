@@ -48,7 +48,8 @@ internal sealed class PlayerBody(GameContext game, ILogger logger) : IDisposable
 
     // Whether the player can stand on their own feet where they are: its ground and all that stands on it are made. Until then
     // they walk as a camera does, through everything, rather than wait.
-    public bool IsReady => _ground is not null && _ground.StateAt(_character!.Position) == GroundState.Exact;
+    // Not before the first Follow either, which puts them somewhere.
+    public bool IsReady => _character is { } body && _ground!.StateAt(body.Position) == GroundState.Exact;
 
     public Footing Footing => _character?.Footing ?? Footing.Air;
 

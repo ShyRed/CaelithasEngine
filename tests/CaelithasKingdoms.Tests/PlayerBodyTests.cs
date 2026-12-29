@@ -32,6 +32,7 @@ public sealed class PlayerBodyTests
         var ahead = Unit(double3.Cross(up, new double3(0, 0, 1)));
         var walker = new GroundCamera(ground, default, tree - (ahead * 3), ahead);
         player.EnterHome(this, default, ground, quality, null, new UniversePosition(default, world.ModelDirection * (ground.Radius + ground.Sample(world.ModelDirection).Height)));
+        Assert.False(player.IsReady);
         Await();
         var look = new LookSettings { MouseDegreesPerPixel = 0.1 };
 
