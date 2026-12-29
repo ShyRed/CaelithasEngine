@@ -1,10 +1,13 @@
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
+using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Physics;
 using CaelithasEngine.Universe.Surfaces;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CaelithasEngine.Procedural.Scatter;
 
@@ -22,16 +25,22 @@ public sealed record ScatterColliderLayer(string Layer, ImmutableArray<Func<GenC
     public float SmallestScale { get; init; }
 }
 
-/// <summary>Puts a Scatter's trees, rocks and bushes in the way, exactly where they are seen: a source for
+/// <summary>Puts a Scatter's trees, rocks and bushes in the way, exactly where that Scatter places them: a source for
 /// <see cref="GroundColliderOptions.Sources"/>.</summary>
 /// <remarks>
 /// <para>
-/// Placements are Gameplay Output and colliders need no mesh, so it needs nothing of what is drawn, and is the same at every Graphics
-/// Quality and on an Authority. A chunk waits until all the exact ground is there that placing it reads.
+/// Placements are Gameplay Output and colliders need no mesh, so it needs nothing of what is drawn, and an Authority can have it. A
+/// chunk waits until all the exact ground is there that placing it reads.
+/// </para>
+/// <para>
+/// <b>Which Scatter to give.</b> A game that thins its Scatter by Graphics Quality draws another one at each, and a thinner one isn't
+/// simply a part of the full one. Somebody who plays alone gets the one that is drawn, made anew when the Quality changes, so nobody
+/// runs into a tree they don't see. In a Session everybody collides with the Authority's, so what is in the way there must be drawn
+/// alike at every Quality: put it on layers that no Quality thins, and thin the others.
 /// </para>
 /// <para>
 /// Each shape is made when the first chunk needs it, which takes a tree some 15 ms: a first forest chunk takes as long as the variants it
-/// holds. If one can't be made, nothing of this Scatter is in the way, and the scene's log says so once.
+/// holds. One that can't be made isn't in the way, all others are, and the log says so once: a tree one walks through beats a forest.
 /// </para>
 /// </remarks>
 /// <example>
@@ -44,7 +53,7 @@ public sealed record ScatterColliderLayer(string Layer, ImmutableArray<Func<GenC
 /// scene.AddGround(body.Ground, game.Generation, new GroundColliderOptions { Sources = [trees] });
 /// </code>
 /// </example>
-public sealed class ScatterColliders : IGroundColliderSource
+public sealed partial class ScatterColliders : IGroundColliderSource
 {
     // As the Generation Scheduler gives a Generator: enough for the default budgets of trees and rocks.
     private const int ScratchBytes = 16 << 20;
@@ -54,11 +63,12 @@ public sealed class ScatterColliders : IGroundColliderSource
     private readonly ConcurrentBag<Buffers> _free = [];
 
     /// <summary>Takes some layers of a Scatter.</summary>
-    /// <param name="scatter">The Scatter that is drawn, or one from the same Recipe.</param>
+    /// <param name="scatter">The Scatter whose things are in the way: see the remarks for which.</param>
     /// <param name="layers">What of it is in the way; layers that aren't named are not.</param>
+    /// <param name="logger">Hears of colliders that can't be made; nobody when null.</param>
     /// <exception cref="ArgumentException">A name is no CPU layer of the Recipe, or has another number of shapes than the layer
     /// has weights.</exception>
-    public ScatterColliders(SurfaceScatter scatter, params ReadOnlySpan<ScatterColliderLayer> layers)
+    public ScatterColliders(SurfaceScatter scatter, ReadOnlySpan<ScatterColliderLayer> layers, ILogger? logger = null)
     {
         ArgumentNullException.ThrowIfNull(scatter);
         _scatter = scatter;
@@ -83,7 +93,7 @@ public sealed class ScatterColliders : IGroundColliderSource
                 throw new ArgumentException($"Layer '{wanted.Layer}' has {weights} weights, but {wanted.Shapes.Length} shapes. Give one for each, null for what is not in the way.", nameof(layers));
             }
 
-            _layers[i] = new Layer(index, wanted);
+            _layers[i] = new Layer(index, wanted, logger ?? NullLogger.Instance);
         }
     }
 
@@ -156,7 +166,10 @@ public sealed class ScatterColliders : IGroundColliderSource
         public void LetScratchGo() => _scratch = null;
     }
 
-    private sealed class Layer(int index, ScatterColliderLayer wanted)
+    [LoggerMessage(1, LogLevel.Error, "Variant {Variant} of the Scatter's layer '{Layer}' has no colliders, as making them failed: one walks through it")]
+    private static partial void LogFailed(ILogger logger, Exception exception, int variant, string layer);
+
+    private sealed class Layer(int index, ScatterColliderLayer wanted, ILogger logger)
     {
         private readonly PhysicsDescription?[] _made = new PhysicsDescription?[wanted.Shapes.Length];
         private readonly Lock[] _locks = [.. wanted.Shapes.Select(_ => new Lock())];
@@ -165,7 +178,8 @@ public sealed class ScatterColliders : IGroundColliderSource
 
         public ScatterColliderLayer Wanted => wanted;
 
-        // Made once; whoever needs the same one meanwhile waits for it.
+        // Made once, also if that fails; whoever needs the same one meanwhile waits for it.
+        [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A game's own maker that fails must not take the rest of the forest along.")]
         public PhysicsDescription? ShapeOf(int variant, Buffers buffers)
         {
             if (wanted.Shapes[variant] is not { } make)
@@ -173,16 +187,27 @@ public sealed class ScatterColliders : IGroundColliderSource
                 return null;
             }
 
-            if (Volatile.Read(ref _made[variant]) is { } made)
+            if (Volatile.Read(ref _made[variant]) is { } known)
             {
-                return made;
+                return known;
             }
 
             lock (_locks[variant])
             {
                 if (_made[variant] is null)
                 {
-                    Volatile.Write(ref _made[variant], make(buffers.Context()));
+                    PhysicsDescription made;
+                    try
+                    {
+                        made = make(buffers.Context());
+                    }
+                    catch (Exception exception)
+                    {
+                        made = PhysicsDescription.None;
+                        LogFailed(logger, exception, variant, wanted.Layer);
+                    }
+
+                    Volatile.Write(ref _made[variant], made);
                     buffers.LetScratchGo();
                 }
 

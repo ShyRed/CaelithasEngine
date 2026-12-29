@@ -38,8 +38,10 @@ internal sealed class PhysicsInForest(bool arrives) : Benchmark
         var scatter = new ScatterGenerator().Generate(ScatterForestNode.Forest(surface.Radius), generation);
         var trees = new ScatterColliders(
             scatter,
-            new ScatterColliderLayer("trees", [Tree(1), Tree(2), Tree(3)]),
-            new ScatterColliderLayer("rocks", [rock => new RockColliderGenerator().Generate(RockRecipe.From(RockShape.Boulder, Seed.From(4)), rock)]));
+            [
+                new("trees", [Tree(1), Tree(2), Tree(3)]),
+                new("rocks", [rock => new RockColliderGenerator().Generate(RockRecipe.From(RockShape.Boulder, Seed.From(4)), rock)]),
+            ]);
 
         // Two Nodes in the middle of face 2, far enough apart that nothing of one serves the other.
         var half = 1 << (scatter.Level - 1);
