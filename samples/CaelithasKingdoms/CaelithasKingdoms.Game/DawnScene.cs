@@ -129,9 +129,10 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private double3 _startDirection;
     private double3 _startHeading;
     private Forest? _forest;
-    private readonly bool _hasWall;
+    private readonly bool _hasStructures;
     private HomeWallPlace? _wallPlace;
-    private FieldWall? _wall;
+    private HomeTowerPlace? _towerPlace;
+    private HomeStructures? _structures;
 
     // The other world's stones, and what they are for.
     private ImmutableArray<BodyScatter> _stones = [];
@@ -169,10 +170,10 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private Descent? _descent;
     private Request _request;
 
-    public DawnScene(GameContext game, RunSettings run, BodyOption? body, bool hasWall)
+    public DawnScene(GameContext game, RunSettings run, BodyOption? body, bool hasStructures)
     {
         _bodyOption = body;
-        _hasWall = hasWall && body is null;
+        _hasStructures = hasStructures && body is null;
         _game = game;
         RunSettings = run;
         _pause = new PauseScreen(game, this);
@@ -260,7 +261,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
     // Whether streaming is quiet: no Surface Chunk requested or integrated, the ground textures and the model resident,
     // the ground at rest and the forest, if any, settled. --settle and a measurement's settle wait for a few such Frames in a row.
-    public bool IsStreamedIn => Terrain is { } terrain && terrain.Stats is { Requested: 0, Integrated: 0 } && !terrain.IsChanging && (IsAtHome || _game.BodyDrawing.IsSettled) && IsResident() && Forest is null or { Readiness: Readiness.Settled } && (!IsAtHome || _wall is null or { IsWhole: true }) && (IsAtHome || _game.BodyDrawing.IsScatterSettled);
+    public bool IsStreamedIn => Terrain is { } terrain && terrain.Stats is { Requested: 0, Integrated: 0 } && !terrain.IsChanging && (IsAtHome || _game.BodyDrawing.IsSettled) && IsResident() && Forest is null or { Readiness: Readiness.Settled } && (!IsAtHome || _structures is null or { IsWhole: true }) && (IsAtHome || _game.BodyDrawing.IsScatterSettled);
 
     // A generated body's comes a Frame after Play, when the renderer first draws the body.
     public TerrainInstance? Terrain =>
@@ -395,9 +396,14 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         _walker.Camera.VerticalFieldOfView = FieldOfView;
         _ground = _walker.StandHeight;
         _view = renderer.AddView(_walker.Camera);
-        _wallPlace = _hasWall ? HomeWall.Sample.On(world.Ground, _startDirection) : null;
+        (_wallPlace, _towerPlace) = _hasStructures ? (HomeWall.Sample.On(world.Ground, _startDirection), HomeTower.Sample.On(world.Ground, _startDirection)) : (null, null);
         ApplyGraphics();
-        _wall = _wallPlace is { } place ? new FieldWall(renderer, _game.Assets.Cache, _game.Generation, place, _body, _game.Logging.CreateLogger("CaelithasKingdoms.Wall")) : null;
+        if (_wallPlace is not null && _towerPlace is not null)
+        {
+            _structures = new HomeStructures(renderer, _game.Assets.Cache, _game.Generation, _body, QualityLevel.Of(DrawnGraphics).BuildingLevel, _game.Logging.CreateLogger("CaelithasKingdoms.Structures"));
+            _structures.Add(_wallPlace);
+            _structures.Add(_towerPlace);
+        }
 
         if (!IsOnBody)
         {
@@ -491,8 +497,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         }
 
         _forest?.Dispose();
-        _wall?.Dispose();
-        (_forest, _wall) = (null, null);
+        _structures?.Dispose();
+        (_forest, _structures) = (null, null);
         renderer.SkyObjects.ClearStars();
         renderer.SkyObjects.Moon = null;
         renderer.SkyObjects.Brightness = _menuBrightness;
@@ -613,7 +619,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
         UpdateSky();
         AddModel();
-        _wall?.Frame();
+        _structures?.Frame();
         if (PressesGrass && IsAtHome)
         {
             PressGrass(playing && !IsWalkHeld);
@@ -651,6 +657,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         }
 
         _view!.ShadingPreset = preset;
+        _structures?.FinestLevel = quality.BuildingLevel;
         SetExposure();
         if (!IsAtHome)
         {
@@ -670,7 +677,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             var centre = new UniversePosition(_home, default);
             _forest = new Forest(
                 renderer, _game.Assets.Cache, _game.Generation, _placedOn!, centre, ForestRecipe.Sample, quality, FieldOfView, _game.Time,
-                _game.Logging.CreateLogger("CaelithasKingdoms.Forest"), _wallPlace is null ? [] : _wallPlace.Strips.AsSpan());
+                _game.Logging.CreateLogger("CaelithasKingdoms.Forest"), _wallPlace is null || _towerPlace is null ? [] : [.. _wallPlace.Strips, .. _towerPlace.Strips]);
             PlacedQuality = quality;
             if (_terrain is { Material: { } material } terrain)
             {
@@ -1012,7 +1019,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         var renderer = _game.Rendering;
         (_away, _body) = (world, world.Body.Frame);
         _terrain!.Visible = false;
-        _wall?.Visible = false;
+        _structures?.Visible = false;
         if (_model is not null)
         {
             // It joins again on the way back (AddModel).
@@ -1079,7 +1086,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         _body = _home;
         _game.BodyDrawing.IsOn = false;
         _terrain!.Visible = true;
-        _wall?.Visible = true;
+        _structures?.Visible = true;
         IsHeld = false;
         var (now, fraction) = (_now, _fraction);
         _walker = new GroundCamera(_terrain.Surface, new UniversePosition(_home, default), _athome.Direction, _athome.Heading);
@@ -1109,10 +1116,11 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         UpdateSky();
     }
 
-    // Moves the player metres ahead along the ground at once, the eye at its height over the new ground.
-    public void Move(double metres)
+    // Moves the player metres ahead along the ground at once, the eye at its height over the new ground, or higher by up.
+    public void Move(double metres, double up = 0)
     {
         var walker = _walker!;
+        _eyeHeight += up;
         walker.Walk(metres, 0);
         _ground = walker.StandHeight;
         walker.EyeHeight = _eyeHeight;
@@ -1160,8 +1168,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     public void Dispose()
     {
         _forest?.Dispose();
-        _wall?.Dispose();
-        (_forest, _wall) = (null, null);
+        _structures?.Dispose();
+        (_forest, _structures) = (null, null);
     }
 
     // Universe Time, eased in log-rate towards its target over a second, and paused under a Screen or a held run.
@@ -1321,6 +1329,19 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         CarryTorch();
     }
 
+    // The campfire in the ruined tower, in place of any other; false without a tower.
+    public bool LightTowerFire()
+    {
+        if (_towerPlace is null)
+        {
+            return false;
+        }
+
+        LightCampfire(0);
+        LightFire(_towerPlace.Fire);
+        return true;
+    }
+
     // Moves the campfire this far to the player's right, if one burns.
     public void NudgeCampfire(double metres)
     {
@@ -1345,9 +1366,14 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             var walker = _walker!;
             var there = walker.Direction + (walker.Heading * (ahead / walker.Surface.Radius));
             there *= 1 / there.Length();
-            _campfire = _game.Rendering.AddLight(new UniversePosition(_body, there * (walker.Surface.Radius + walker.Surface.Sample(there).Height + 0.45)));
-            (_campfire.Candela, _campfire.Color, _campfire.Reach, _campfire.SourceRadius) = (150, LocalLight.ColorOf(FireKelvin), 60, 0.25);
+            LightFire(there * (walker.Surface.Radius + walker.Surface.Sample(there).Height));
         }
+    }
+
+    private void LightFire(double3 ground)
+    {
+        _campfire = _game.Rendering.AddLight(new UniversePosition(_body, ground + (ground * (0.45 / ground.Length()))));
+        (_campfire.Candela, _campfire.Color, _campfire.Reach, _campfire.SourceRadius) = (150, LocalLight.ColorOf(FireKelvin), 60, 0.25);
     }
 
     // The player's feet on the grass as one Grass Contact, until M4's characters press with their own: still while the

@@ -16,7 +16,7 @@ public sealed class WalkerTests
     public void Walkers_roam_clear_of_everything_smoothly_and_the_same_every_time()
     {
         var world = DawnWorld.Generate(DawnRecipe.Sample);
-        var around = new WalkerRules(world, 1, hasWall: true);
+        var around = new WalkerRules(world, 1, hasStructures: true);
         var ground = new WalkerGround(world.Ground, ForestRecipe.Sample, world.Point, WalkerSystem.Reach, around.Wall.AsSpan(), around.Obstacles.AsSpan());
 
         Assert.Equal(0, ground.Clearance(ground.PlaceAt(world.ModelDirection)));
@@ -24,7 +24,7 @@ public sealed class WalkerTests
 
         string Roam()
         {
-            var rules = new WalkerRules(world, WalkerRules.Most, hasWall: true);
+            var rules = new WalkerRules(world, WalkerRules.Most, hasStructures: true);
             using var host = TestHost.Start();
             host.Authority.Add(new WalkerSystem(host.Authority.World, rules));
             Tell(rules, default);

@@ -248,7 +248,7 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
         var walkers = folder.Combine("out", "walkers.png");
         string[] args =
         [
-            "--walkers", "3", "--wall",
+            "--walkers", "3", "--structures",
             "--expect-focus", "Play", "--press", "Key/Enter",
             "--stop", "meadow", "--face", "265", "--settle", "--wait", "60", "--screenshot", walkers,
             "--press", "Key/Escape", "--expect-focus", "Resume", "--press", "Key/Up",

@@ -28,17 +28,17 @@ public static class KingdomsGame
     {
         var run = RunSettings.Parse(args);
         var body = BodyOption.Parse(args);
-        // The field wall stands in a game started plainly. A command line asks for it, so every measuring run and still
-        // from before the wall compares with later ones.
-        var hasWall = !Array.Exists(args, static a => a.StartsWith("--", StringComparison.Ordinal)) || args.Contains("--wall");
-        var dawn = new DawnFeature(run, body, hasWall);
+        // The field wall and the ruined tower stand in a game started plainly. A command line asks for them, so every
+        // measuring run and still from before them compares with later ones.
+        var hasStructures = !Array.Exists(args, static a => a.StartsWith("--", StringComparison.Ordinal)) || args.Contains("--structures");
+        var dawn = new DawnFeature(run, body, hasStructures);
         var walkers = WalkerFeature.Count(args);
         var builder = EngineApp.CreateBuilder(args)
             .SettingsFile(FileSettingsStore.DefaultPath(KingdomsInfo.Title))
             .UseClient(KingdomsActions.OnFoot)
             .UseBodies(new BodiesOptions { IsGroundCached = body is not { IsFresh: true } })
             .Use(dawn)
-            .UseWalkers(walkers, hasWall)
+            .UseWalkers(walkers, hasStructures)
             .UseRendering(new RenderingOptions { MainWindow = MainWindow(args) })
             .UseBodyDrawing()
             .UseGameDefaults()
