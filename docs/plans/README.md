@@ -52,6 +52,7 @@ The plan, slices, session briefs and results of each milestone and phase, in bui
 - [worlds-results-bake.md](worlds-results-bake.md): what the Worlds phase's Bake lane measured and built, from W0a on.
 - [worlds-results-plates.md](worlds-results-plates.md): what W3a, continents and mountain belts from plates, measured against Earth, and its weak spots.
 - [worlds-results-climate.md](worlds-results-climate.md): what W4a, air, sea, temperature and seasons, measured against Earth, and what generated bodies come to.
+- [worlds-results-craters.md](worlds-results-craters.md): craters by the age of the ground: counts and slopes against the Moon's, the stated error, Nodes and time.
 - [worlds-results-rain.md](worlds-results-rain.md): what W4b, wind and rain, measured against Earth, on other bodies, and its weak spots.
 - [worlds-results-erosion.md](worlds-results-erosion.md): what W5b, the erosion of the whole body, measured: slopes, lakes, coasts, rivers against the grid, time.
 - [worlds-results-region-erosion.md](worlds-results-region-erosion.md): what W5c, the erosion of a region, measured: slopes and peaks at 10 km cells, edges, what was tried, waits, and its weak spots.

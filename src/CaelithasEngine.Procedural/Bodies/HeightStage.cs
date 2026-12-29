@@ -117,15 +117,16 @@ internal sealed class HeightStage : BodyStage<HeightParameters>
         var tectonics = body.Recipe.Tectonics;
         var hasPlates = tectonics.Style == TectonicStyle.Plates;
         var most = hasPlates ? 9_000 + (9_000 * tectonics.Strength) : 16_000;
+        var room = (0.45 * body.Recipe.Radius) - CraterGround.RoomOf(body);
         if (LandformParameters.Of(body) is not { } landforms)
         {
-            return 0.45 * body.Recipe.Radius / most;
+            return room / most;
         }
 
         // Those with a height of their own keep it on a body of any scale, so they take their part of the room first.
         most += landforms.HasVolcanoes ? (hasPlates ? Volcanoes.Most : Volcanoes.MostAlone) * landforms.Height : 0;
         most += landforms.HasRanges ? OldRanges.Most : 0;
-        return ((0.45 * body.Recipe.Radius) - (1.5 * landforms.MostPinned)) / most;
+        return (room - (1.5 * landforms.MostPinned)) / most;
     }
 
     protected override BodyMap Run(HeightParameters parameters, BodyStageInput input, GenContext context)

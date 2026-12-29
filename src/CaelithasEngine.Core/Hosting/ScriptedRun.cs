@@ -103,8 +103,8 @@ public interface IScriptedStep
 /// </para>
 /// <para>
 /// A run is deaf (<see cref="IsDeaf"/>): only its own steps press, hold and point. The machine's keyboard, mouse and
-/// gamepads reach nothing in it, and losing the focus lets go of nothing, so somebody can work at the machine meanwhile.
-/// Closing the window still ends the run. <c>--input live</c> (not a step)
+/// gamepads reach nothing in it, its window opens without taking the focus, and losing the focus lets go of nothing, so
+/// somebody can work at the machine meanwhile. Closing the window still ends the run. <c>--input live</c> (not a step)
 /// gives the devices back, for a run somebody steers after its steps; <c>--input scripted</c> makes an app deaf that has
 /// no steps, such as one with <c>--frames</c> alone.
 /// </para>
@@ -152,10 +152,14 @@ public sealed partial class ScriptedRun
 
     /// <summary>
     /// Whether the machine's own devices stay out of this app: true during a Scripted Run, unless the command line says
-    /// <c>--input live</c>. The Platform then reports no key, mouse, text or gamepad input.
+    /// <c>--input live</c>. The Platform then reports no key, mouse, text or gamepad input, and its windows open without taking the focus.
     /// </summary>
-    /// <remarks>Known once every Feature started, as <see cref="IsActive"/> is.</remarks>
-    public bool IsDeaf => _isLive is { } live ? !live : IsActive;
+    /// <remarks>
+    /// Final once every Feature started, as <see cref="IsActive"/> is. A Feature that starts earlier and opens a window may
+    /// ask too: the steps added so far answer, and with Core's own, such as <c>--quit</c>, <c>--timeout</c> and
+    /// <c>--wait</c>, they know every run that ends by itself. A true answer never turns false later.
+    /// </remarks>
+    public bool IsDeaf => !_parsed ? IsDeafSoFar() : _isLive is { } live ? !live : IsActive;
 
     /// <summary>The steps as written on the command line, such as <c>--screenshot out/a.png</c>, in order.</summary>
     public IReadOnlyList<string> Steps => _texts;
@@ -383,6 +387,24 @@ public sealed partial class ScriptedRun
         var code = (ExitCode)_exitCode;
         LogEnded(_logger, (int)code, code);
         return (int)code;
+    }
+
+    // Before the steps are read, and so without judging them: Parse reports what is wrong.
+    private bool IsDeafSoFar()
+    {
+        var args = _game.Args;
+        var isRun = false;
+        for (var i = 0; i < args.Count; i++)
+        {
+            if (args[i] == "--input")
+            {
+                return i + 1 < args.Count && args[i + 1] == "scripted";
+            }
+
+            isRun |= args[i] == "--timeout" || _kinds.ContainsKey(args[i]);
+        }
+
+        return isRun;
     }
 
     private static long Count(string value) =>

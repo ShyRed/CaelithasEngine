@@ -54,6 +54,13 @@ public sealed class LandformTests
         Assert.Equal(SharedBodies.Plain(SharedBodies.Ground(open with { Landforms = told }, 64)), SharedBodies.Plain(SharedBodies.Ground(open, 64)));
         Assert.Equal(0, (open with { Tectonics = new Tectonics { Style = TectonicStyle.None } }).Check().Landforms.OldRanges);
         Assert.Equal(0, (open with { Radius = 1_000_000 }).Check().Landforms.VolcanoChains);
+
+        // Craters: a dead body keeps them longest. One with a sea has none, whatever is asked, and says so.
+        var bare = BodyRecipe.Rocky with { Landforms = new Landforms { ResurfacingAge = null } };
+        Assert.InRange(bare.Check().Landforms.ResurfacingAge!.Value, 1, 4_200);
+        Assert.Equal(CheckOutcome.Held, bare.Check().Checks[(int)BodyConstraint.Landforms].Outcome);
+        var wet = new BodyRecipe { Seed = 5, Landforms = new Landforms { ResurfacingAge = 4_000 } };
+        Assert.Equal((0, CheckOutcome.Unmet), (wet.Check().Landforms.ResurfacingAge, wet.Check().Checks[(int)BodyConstraint.Landforms].Outcome));
     }
 
     // The ground of one body with each kind, the same bits on every machine: Version and hash change together.

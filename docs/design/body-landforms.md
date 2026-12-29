@@ -30,7 +30,7 @@ The maintainer: "I want all features available as building blocks / recipies for
 | **Small volcanic cones, calderas** | Stamps per Node | **W3b**, after W5e's first part |
 | **Steep volcanoes** such as Fuji, 6 to 25 km in radius | Stamps: their mean in the coarse map, the rest on the ground | Built (W3b) |
 | **Small islands:** archipelagos of drowned hills | Hills on the ground, where a layer of the map says so | Built (W3b) |
-| **Craters,** from large basins to small bowls | Stamps | **W3c**, after W7b: bare ground needs its own layers to look right |
+| **Craters,** from large basins to small bowls | Stamps on the ground | Built on dry bodies (W3c): [body-craters.md](body-craters.md) |
 | **Airless ground:** rays, regolith | Look | **W3d**, after W3c |
 | Dunes | Pattern from wind and sand | After the phase: needs W7c's sand |
 | Canyons, rifts, scarps | Stamps along a line | After the phase |

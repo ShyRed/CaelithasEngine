@@ -21,8 +21,8 @@ public sealed record PlatformSettings
 /// Requires <c>UseClient(...)</c>. Adds the platform as a device event source of the client, polled at the start of each
 /// Frame, and requests a stop when the platform reports a quit. Game code reaches it as <c>game.Platform</c>.
 /// A Scripted Run makes it deaf (<see cref="IPlatform.IsDeaf"/>), and so does a <c>RuntimeHostConfigurationOption</c> named
-/// <c>CaelithasEngine.DeviceInput</c> set to <c>false</c>, as a game's tests should.
-/// That option means the machine's devices, so it leaves a platform passed in as it is.
+/// <c>CaelithasEngine.DeviceInput</c> set to <c>false</c>, as a game's tests should: their windows
+/// then leave the focus alone. That option means the machine's devices, so it leaves a platform passed in as it is.
 /// Create the app on the main thread: SDL3 needs its windows and events there. A Steam game calls
 /// <c>SteamAPI_InitEx</c> before <c>Build()</c>, so SDL3 sees Steam Input's real pad types.
 /// </remarks>
@@ -45,11 +45,14 @@ public sealed class PlatformFeature(IPlatform? platform) : Feature
         var chosen = platform ?? new SdlPlatform(settings, game.Logging.CreateLogger("CaelithasEngine.Platform"));
         game.Services.Add(chosen);
         var isSwitchedOff = platform is null && AppContext.TryGetSwitch("CaelithasEngine.DeviceInput", out var on) && !on;
-        game.Client.AddSource(new PlatformSource(chosen, game, isSwitchedOff));
+
+        // A window opened in a Feature's Start must know it already, or it takes the focus.
+        chosen.IsDeaf |= isSwitchedOff || game.ScriptedRun.IsDeaf;
+        game.Client.AddSource(new PlatformSource(chosen, game));
     }
 
     // Polls the platform for the Frame and turns a quit request into a stop request.
-    private sealed class PlatformSource(IPlatform platform, GameContext game, bool isSwitchedOff) : IDeviceEventSource
+    private sealed class PlatformSource(IPlatform platform, GameContext game) : IDeviceEventSource
     {
         private bool _polled;
 
@@ -57,9 +60,9 @@ public sealed class PlatformFeature(IPlatform? platform) : Feature
         {
             if (!_polled)
             {
-                // The steps are read after every Feature started, so the first Frame is the first to know of a Scripted Run.
+                // The steps are read after every Feature started, so the first Frame is the first to know of them all.
                 _polled = true;
-                platform.IsDeaf |= isSwitchedOff || game.ScriptedRun.IsDeaf;
+                platform.IsDeaf |= game.ScriptedRun.IsDeaf;
             }
 
             platform.Poll(events);
