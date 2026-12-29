@@ -39,7 +39,7 @@ public readonly record struct Landforms : IRecipe
     {
     }
 
-    /// <summary>As much of every kind as the body would have by itself, from its Seed and mass; but no <see cref="Archipelagos"/> yet.</summary>
+    /// <summary>As much of every kind as the body would have by itself, from its Seed and mass; but no <see cref="Archipelagos"/> and no craters yet.</summary>
     public static Landforms Natural { get; } = new() { VolcanoChains = null, SteepVolcanoes = null, OldRanges = null };
 
     /// <summary>How many hotspots under the crust build volcanoes, 0 to <see cref="MostAmount"/> times Earth's. A plate that
@@ -64,6 +64,14 @@ public readonly record struct Landforms : IRecipe
 
     /// <summary>What the islands of <see cref="Archipelagos"/> and of pinned ones are like.</summary>
     public IslandShape Islands { get; init; } = new();
+
+    /// <summary>How long the ground has kept its craters, in millions of years, 0 to 4,200: 0 for none, 3,300 for the Moon's dark plains, 4,000 for
+    /// its highlands. Older ground has the same craters and more of them, and they are more worn. Null for as long as the body would by itself: a dead
+    /// one nearly for ever, one with plates far less. A body with a sea or rain has no craters for now, and <see cref="BodyRecipe.Check"/> says so.</summary>
+    public double? ResurfacingAge { get; init; } = 0;
+
+    /// <summary>What the craters are like, besides how many and how old.</summary>
+    public CraterShape Craters { get; init; } = new();
 
     /// <summary>How high volcanoes of all kinds are, 0 to 3 times the usual; steep ones only until rubble would slide. Pinned ones with a height of their own keep that.</summary>
     public double VolcanoHeight { get; init; } = 1;
@@ -113,6 +121,18 @@ public readonly record struct Landforms : IRecipe
             Islands.Write(ref writer);
         }
 
+        if (ResurfacingAge is not 0)
+        {
+            writer.Write("resurfacing-age");
+            writer.Write(ResurfacingAge);
+        }
+
+        if (Craters != new CraterShape())
+        {
+            writer.Write("craters");
+            Craters.Write(ref writer);
+        }
+
         if (VolcanoHeight != 1)
         {
             writer.Write("volcano-height");
@@ -133,6 +153,8 @@ public readonly record struct Landforms : IRecipe
         OldRanges = BodyRecipe.Within(name, nameof(OldRanges), OldRanges, 0, MostAmount),
         Archipelagos = BodyRecipe.Within(name, nameof(Archipelagos), Archipelagos, 0, MostAmount),
         Islands = Islands.Nearest(name),
+        ResurfacingAge = BodyRecipe.Within(name, nameof(ResurfacingAge), ResurfacingAge, 0, CraterField.Oldest),
+        Craters = Craters.Nearest(name, radius),
         VolcanoHeight = BodyRecipe.Within(name, nameof(VolcanoHeight), VolcanoHeight, 0, 3),
         Pins = Pins.Nearest(name, radius),
     };
@@ -157,6 +179,10 @@ public enum LandformKind
     /// <summary>A stretch of sea full of small islands (<see cref="Landforms.Islands"/>), in the deep sea too. What of it lies on land stays
     /// land.</summary>
     Archipelago,
+
+    /// <summary>One crater, from a bowl to a basin with a flat floor and a peak, as its width asks for. Older ones it lies on are gone where it is; younger
+    /// ones lie in it.</summary>
+    Crater,
 }
 
 /// <summary>A Landform placed by hand. What it leaves open is as usual for its kind.</summary>
@@ -177,6 +203,9 @@ public readonly record struct LandformPin(string Name, LandformKind Kind, double
     private const double MostSteepWidth = 50.0 / 6_371;
     private const double MostSteepness = 0.3;
 
+    // Of a crater, over its width: its wall would slide.
+    private const double MostDepth = 0.25;
+
     // Of islands some km wide: higher ones would be needles.
     private const double MostIsland = 1.2 / 6_371;
 
@@ -186,15 +215,17 @@ public readonly record struct LandformPin(string Name, LandformKind Kind, double
     /// <summary>How far its highest summit stood over the sea, or over the ground around it where that is higher, when it was young, in
     /// metres, up to 30 km and to 15% of the radius. With its <see cref="Age"/> it sinks and rivers wear it down.
     /// Of an old range it is about the crest's height over the land around before rivers, which take a third or so. Of an archipelago it is about
-    /// its highest top's, up to 0.02% of the radius.</summary>
+    /// its highest top's, up to 0.02% of the radius. Of a crater it is how
+    /// deep it lies under its rim now, up to a quarter of its width.</summary>
     public double? Height { get; init; }
 
     /// <summary>From foot to foot of a volcano, or across a range or an archipelago, in metres: 2% to half of the radius, and 0.2 to 0.8% for a steep one. A steep one is
-    /// at most 0.3 times as high as it is wide.</summary>
+    /// at most 0.3 times as high as it is wide. A crater's is from rim to rim, 25 m to 0.3 of the radius.</summary>
     public double? Width { get; init; }
 
     /// <summary>A single volcano's age in millions of years, 0 to 200. Up to 1 it has its full height. From 4 on rivers cut it like any
-    /// other mountain, and on wet land they leave little of it after 40.</summary>
+    /// other mountain, and on wet land they leave little of it after 40.
+    /// A crater's may be up to 4,200: small impacts and the body's air wear it by that.</summary>
     public double Age { get; init; }
 
     /// <summary>How long a chain or a range is, in metres, up to the radius, a range at least 5% of it. Null for what the plate's speed gives, or 1,500 km on a body
@@ -226,9 +257,24 @@ public readonly record struct LandformPin(string Name, LandformKind Kind, double
             throw new ArgumentOutOfRangeException(name, Name, "A pinned Landform needs a name.");
         }
 
-        if (Kind is not (LandformKind.Volcano or LandformKind.VolcanoChain or LandformKind.OldRange or LandformKind.SteepVolcano or LandformKind.Archipelago))
+        if (Kind is not (LandformKind.Volcano or LandformKind.VolcanoChain or LandformKind.OldRange or LandformKind.SteepVolcano or LandformKind.Archipelago or LandformKind.Crater))
         {
-            throw new ArgumentOutOfRangeException(name, Kind, $"The pinned Landform '{Name}' is of no kind there is: expected Volcano, VolcanoChain, OldRange, SteepVolcano or Archipelago.");
+            throw new ArgumentOutOfRangeException(name, Kind, $"The pinned Landform '{Name}' is of no kind there is: expected Volcano, VolcanoChain, OldRange, SteepVolcano, Archipelago or Crater.");
+        }
+
+        if (Kind == LandformKind.Crater)
+        {
+            var across = BodyRecipe.Within(name, nameof(Width), Width, CraterShape.LeastSmallest, CraterField.MostShare * radius);
+            return this with
+            {
+                LatitudeDegrees = BodyRecipe.Within(name, nameof(LatitudeDegrees), LatitudeDegrees, -90, 90),
+                LongitudeDegrees = BodyRecipe.Within(name, nameof(LongitudeDegrees), LongitudeDegrees, -360, 360),
+                Height = BodyRecipe.Within(name, nameof(Height), Height, 0, MostDepth * (across ?? (CraterField.Usual * radius))),
+                Width = across,
+                Age = BodyRecipe.Within(name, nameof(Age), Age, 0, CraterField.Oldest),
+                Length = null,
+                HeadingDegrees = null,
+            };
         }
 
         var isSteep = Kind == LandformKind.SteepVolcano;

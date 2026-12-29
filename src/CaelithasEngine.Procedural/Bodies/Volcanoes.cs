@@ -64,7 +64,7 @@ internal readonly record struct LandformParameters(double Chains, double Height,
         // Along the shelves of continents: a body without a sea or without land has none.
         var archipelagos = asked.Archipelagos ?? (body.Nature.OceanShare is <= 0 or >= 1 ? 0
             : 0.3 + (1.7 * body.Recipe.Seed.Derive("archipelagos").Derive("amount").ToUnitDouble()));
-        return asked with { VolcanoChains = chains, SteepVolcanoes = steep, OldRanges = ranges, Archipelagos = archipelagos };
+        return asked with { VolcanoChains = chains, SteepVolcanoes = steep, OldRanges = ranges, Archipelagos = archipelagos, ResurfacingAge = CraterGround.IsWet(body) ? 0 : asked.ResurfacingAge ?? CraterGround.OwnAge(body) };
     }
 
     public void Write(ref RecipeWriter writer)

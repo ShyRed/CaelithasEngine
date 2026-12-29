@@ -15,7 +15,7 @@ The one seam between the engine and the operating system: windows, displays and 
 | Changes | Window and platform changes are flags for the last poll, read by whoever cares | No callbacks into game code from inside the poll |
 | Allocation | `Poll` allocates nothing | It runs every Frame |
 | Focus loss | The adapter sends one `FocusLost`; Actions release every held input | SDL releases keys, but not mouse buttons, and pads fall silent |
-| Scripted Runs | Deaf: the machine's devices reach nothing | Several runs share a machine somebody works at; a cursor over a window must not turn its camera |
+| Scripted Runs | Deaf: the machine's devices reach nothing, and the window opens without the focus | Several runs share a machine somebody works at; a cursor over a window must not turn its camera |
 | Key labels | Cached per layout; rebuilt on start, on a layout change and on the first focus gain, and each of the last two reports `PlatformChanges.KeyLabels` | SDL sends no event for the initial keymap |
 | Units | `Size` in window units, `PixelSize` for the swapchain, `DisplayScale` for UI | Window units are pixels on Windows and X11 but points on Wayland |
 | Testing | One contract suite: the fake in PR CI, SDL3 in the nightly `Gpu` job | Both platforms behave the same, and the fake never drifts |
@@ -36,7 +36,9 @@ A cursor over a run's window once turned the camera of the runs that take our pi
 - **Why in the adapters** and not where the client polls: the UI kit reads the cursor, the focus and the text from the window itself. The run's own input is a second source, `ScriptedInput`, so it never passes here.
 - **Tests:** a project sets the `RuntimeHostConfigurationOption` `CaelithasEngine.DeviceInput` to `false`, as ours do (`tests/Directory.Build.props`), and its windows are deaf without steps too. A platform passed in, such as `FakePlatform`, ignores it.
 
-`UsePlatform()` decides at the first poll, as which arguments are steps is known only when every Feature has started. A run's window still takes the focus as it opens, which changes nothing in the run but interrupts who is typing. Minimising it does change the run, as nothing is drawn then.
+**Its window opens without the focus** (`SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN`, set for that one call). Which arguments are steps is known for certain only when every Feature has started, and the main window is made before. So `ScriptedRun.IsDeaf` answers early from the steps added so far. Core's own are always among them, and every run that ends by itself has one: `--quit`, `--timeout`, `--wait` or `--press`. What a command line without any of them does depends on where its steps come from. Steps of a Feature that starts before the Platform count, such as the sample's `--measure`. Those of a later one don't, such as Rendering's `--screenshot` and the UI kit's `--expect-focus`: with nothing else beside them the window still takes the focus as it opens, and the run is deaf all the same. Such a run doesn't end by itself, so somebody is watching it. Not done instead: showing the window at the first poll, when all is known, as a player's window would come seconds later.
+
+Somebody who clicks on a run's window gives it the focus themselves, which changes nothing in the run. Minimising it does, as nothing is drawn then.
 
 ## Windows and displays
 

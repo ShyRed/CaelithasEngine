@@ -54,7 +54,8 @@ public enum BodyConstraint : byte
 
     /// <summary>Every pinned volcano and range can have the <see cref="LandformPin.Height"/> asked for: on a body without land none stands
     /// above the sea, and on a smooth ball there is none. And no two pinned steep volcanoes come too near: the later one in
-    /// <see cref="Bodies.Landforms.Pins"/> is left out. And a pinned archipelago has a sea with shores to stand in.</summary>
+    /// <see cref="Bodies.Landforms.Pins"/> is left out. And a pinned archipelago has a sea with shores to stand in.
+    /// And craters lie on a body without sea and rain: on one with them there are none for now, as its rivers and shores would run through them.</summary>
     Landforms,
 }
 
@@ -153,7 +154,7 @@ public sealed class BodyReport
         {
             foreach (var pin in landforms.Pins)
             {
-                if (pin.Height > 0)
+                if (pin.Height > 0 && pin.Kind != LandformKind.Crater)
                 {
                     return true;
                 }
@@ -165,8 +166,8 @@ public sealed class BodyReport
         static bool LeavesOutPinned(in BodyRecipe recipe, double sea)
         {
             var body = new BodyInput(recipe);
-            return LandformParameters.Of(body) is { } asked
-                && ((asked.HasPin(LandformKind.Archipelago) && sea is <= 0 or >= 1) || new SteepVolcanoes(asked, HeightStage.ScaleOf(body), recipe.Seed).LeavesOutPinned(BodyGrid.Whole(BodyBakes.CoarseSize)));
+            return CraterGround.LeavesOut(body) || (LandformParameters.Of(body) is { } asked
+                && ((asked.HasPin(LandformKind.Archipelago) && sea is <= 0 or >= 1) || new SteepVolcanoes(asked, HeightStage.ScaleOf(body), recipe.Seed).LeavesOutPinned(BodyGrid.Whole(BodyBakes.CoarseSize))));
         }
 
         static BodyCheck Result(BodyConstraint kind, bool holds, BodyPin pin) =>
@@ -176,7 +177,7 @@ public sealed class BodyReport
     /// <summary>What the body is made from: the Recipe asked about, or the nearest one there is.</summary>
     public BodyRecipe Made { get; }
 
-    /// <summary>The body's volcanoes, old ranges and archipelagos, with a number also where the Recipe leaves the amount to the body.</summary>
+    /// <summary>The body's volcanoes, old ranges, archipelagos and Resurfacing Age, with a number also where the Recipe leaves the amount to the body.</summary>
     public Landforms Landforms { get; }
 
     /// <summary>The warmest month anywhere, in kelvin, for ground of the mean height. Valleys are warmer, and so is

@@ -48,10 +48,10 @@ Ranges are proposals [A]; each slice settles its own. Everything not set is deri
 | Valleys | How far water has shaped the small hills, 0 to 1 (`Valleys`) (built for large rivers); by how much runs off the land unless set | 0: hills of noise, and no river has a bed | W5e |
 | Volcano chains; old ranges; heights of volcanoes; single ones by hand | 0 to 10 times Earth's each, 0 unless asked; 0 to 3 times; up to 64 pins (built, [rules](body-landforms.md)) | No volcano; no worn range | W3b |
 | Archipelagos; their islands' land, height, spacing, clumping, unevenness | 0 to 10 times Earth's, 0 unless asked; each in its own range; pins (built, [rules](body-landforms.md#archipelagos)) | No small islands; flat rocks or single mountains among them | W3b |
-| Other Landforms, by kind | None unless asked | No crater | W3b, W3c |
+| Craters: Resurfacing Age; how many, how worn, how large; single ones by hand | 0 to 4,200 million years, 0 unless asked; 0 to 3 times each (built) | No crater; the Moon's highlands | W3c |
 | Surface Class table | Up to 63 rows (`SurfaceClasses`, built, [rules](body-surface-classes.md)); Earth's Biomes, ice, lava and regolith unless set | One row: one kind of ground everywhere; none: no classes | W7a |
 
-Surface gravity (M4), Storminess (M4, WL) and Resurfacing Age (with craters) join when something reads them.
+Surface gravity (M4) and Storminess (M4, WL) join when something reads them.
 
 A pinned mean is solved for, not hoped for: the Climate gives the air the greenhouse it takes, and the finished ground has the mean asked. Sea level is set by counting cells until the share is right. Erosion moves no cell over it, so it holds on the finished coarse map; on the ground it holds within one percentage point [A], since fine ground moves the coast a little. At 0% and 100% there is no tolerance: the level lies outside the `Bounds` of every tier, so no fine hill becomes an island.
 
