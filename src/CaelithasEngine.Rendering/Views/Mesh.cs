@@ -194,9 +194,16 @@ public sealed unsafe class Mesh : IDisposable
     // Submeshes drawn with the material their slot names, and its Impostor, if it asks for one, baked on first use.
     // A run of levels that are the same object (a bush's far mesh is Levels 1 to 3) is one level, uploaded once and
     // switching at the run's last height, so it is never drawn twice across a Fade Band.
-    internal Mesh(MeshBuffer buffer, MeshBundle bundle, ReadOnlySpan<Material> materials, VertexKind kind)
+    // Levels before finestLevel are not uploaded: each keeps its number and its switch height, which far biases and shadow
+    // casters go by, and draws the indices of the finest one that is there.
+    internal Mesh(MeshBuffer buffer, MeshBundle bundle, ReadOnlySpan<Material> materials, VertexKind kind, int finestLevel = 0)
     {
         ArgumentNullException.ThrowIfNull(bundle);
+        if ((uint)finestLevel >= MeshBundle.LevelCount)
+        {
+            throw new ArgumentOutOfRangeException(nameof(finestLevel), finestLevel, $"A mesh bundle has Detail Levels 0 to {MeshBundle.LevelCount - 1}.");
+        }
+
         if (kind is not (VertexKind.Static or VertexKind.Foliage))
         {
             throw new ArgumentOutOfRangeException(nameof(kind), kind, "A mesh's vertices are Static or Foliage.");
@@ -213,6 +220,12 @@ public sealed unsafe class Mesh : IDisposable
         }
 
         var bundleLevels = bundle.Levels;
+        var finest = finestLevel;
+        while (finest > 0 && ReferenceEquals(bundleLevels[finest], bundleLevels[finest - 1]))
+        {
+            finest--;
+        }
+
         var vertexCount = 0;
         var indexCount = 0;
         var levelCount = 0;
@@ -223,8 +236,8 @@ public sealed unsafe class Mesh : IDisposable
                 continue;
             }
 
-            vertexCount += bundleLevels[l].Vertices.Length;
-            indexCount += bundleLevels[l].Indices.Length;
+            vertexCount += l < finest ? 0 : bundleLevels[l].Vertices.Length;
+            indexCount += l < finest ? 0 : bundleLevels[l].Indices.Length;
             levelCount++;
         }
 
@@ -253,6 +266,13 @@ public sealed unsafe class Mesh : IDisposable
             }
 
             unique++;
+            if (l < finest)
+            {
+                // The finest one there comes first in the buffer.
+                _levels[unique] = new MeshDetailLevel(0, bundleLevels[finest].Indices.Length, level.SwitchScreenHeight);
+                continue;
+            }
+
             foreach (var v in level.Vertices)
             {
                 packed[firstVertex++] = new PackedVertex(
@@ -287,6 +307,10 @@ public sealed unsafe class Mesh : IDisposable
 
             _levels[unique] = new MeshDetailLevel(firstIndex, levelIndices.Length, level.SwitchScreenHeight);
             firstIndex += levelIndices.Length;
+            for (var before = 0; l == finest && before < unique; before++)
+            {
+                _draws.AsSpan(unique * _materials.Length, _materials.Length).CopyTo(_draws.AsSpan(before * _materials.Length));
+            }
         }
 
         // The Caster Level after the levels, its runs apart: the Views never pick it.
@@ -320,7 +344,7 @@ public sealed unsafe class Mesh : IDisposable
                     nameof(bundle));
             }
 
-            Impostor = new MeshImpostor(request, bundleLevels[0]);
+            Impostor = new MeshImpostor(request, bundleLevels[finest]);
         }
 
         Name = default;
