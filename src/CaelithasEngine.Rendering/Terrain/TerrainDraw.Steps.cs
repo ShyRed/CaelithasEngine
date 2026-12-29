@@ -21,7 +21,7 @@ internal sealed unsafe partial class TerrainDraw
     // The Shading Presets whose pipelines are still to come once _hasSteps is set, a bit each.
     private uint _presetsToCome;
 
-    // Makes the pipelines on a thread of its own, unless they are there or being made, and takes them over once they are
+    // Makes the pipelines on threads of their own, unless they are there or being made, and takes them over once they are
     // done: first those of the Shading Preset in use, as a player waits for them, and the others' after that (AdvanceSteps). With hexTiling also those for ground read through hexagons, and with classes those for ground by Surface Class, for its steps and without
     // one, as such ground may be what comes. Returns whether they are there. Cheap to call each Frame.
     public bool PrepareSteps(VkPipelineCache cache, bool hexTiling, bool classes)
@@ -44,7 +44,7 @@ internal sealed unsafe partial class TerrainDraw
         return _hasSteps;
     }
 
-    // The same at once: before the first terrain that can change is drawn. Waits for the thread, or makes them itself.
+    // The same at once: before the first terrain that can change is drawn. Waits for the threads.
     public void AddSteps(VkPipelineCache cache)
     {
         if (_hasSteps)
@@ -55,7 +55,7 @@ internal sealed unsafe partial class TerrainDraw
         if (_stepWork is null)
         {
             _stepWork = new StepWork(this, cache, hexTiling: false, classes: false, AllPresets);
-            _stepWork.Run();
+            _stepWork.Start();
         }
 
         TakeSteps(cache);
@@ -80,7 +80,7 @@ internal sealed unsafe partial class TerrainDraw
         }
     }
 
-    // A View draws with a preset that isn't there yet: waits for the thread, or makes its pipelines itself.
+    // A View draws with a preset that isn't there yet: waits for its pipelines.
     private void FinishSteps()
     {
         if (_presetsToCome == 0)
@@ -91,13 +91,13 @@ internal sealed unsafe partial class TerrainDraw
         if (_stepWork is null)
         {
             _stepWork = new StepWork(this, _pipelineCache, _hasHexTiles, _hasClasses, _presetsToCome);
-            _stepWork.Run();
+            _stepWork.Start();
         }
 
         TakeSteps(_pipelineCache);
     }
 
-    // Ends the thread after the pipeline it is at, and lets go of what it made. PrepareSteps or AdvanceSteps starts again.
+    // Ends the threads after the pipelines they are at, and lets go of what they made. PrepareSteps or AdvanceSteps starts again.
     public void StopSteps()
     {
         if (_stepWork is not { } work)
@@ -133,7 +133,7 @@ internal sealed unsafe partial class TerrainDraw
 
         if (HasWater && _waterPipelines[work.Waters.Length + (2 * BitOperations.TrailingZeroCount(work.Presets))].IsNull())
         {
-            // It came while the thread was at work.
+            // It came while the threads were at work.
             CreateWaterPipelines(cache, _waterModules, _waterPipelines.AsSpan(work.Waters.Length), step: true);
         }
     }
@@ -163,15 +163,18 @@ internal sealed unsafe partial class TerrainDraw
         }
     }
 
-    // Reads only what stays as it is while the thread runs: UseSamples, UseHexTiling, UseClasses and Dispose stop it first. The main thread reads the
+    // Reads only what stays as it is while the threads run: UseSamples, UseHexTiling, UseClasses and Dispose stop it first. The main thread reads the
     // results after IsDone or Wait.
     private sealed class StepWork
     {
         private readonly TerrainDraw _draw;
         private readonly VkPipelineCache _cache;
         private readonly VkShaderModule[] _water;
-        private Thread? _thread;
-        private volatile bool _done;
+        private Thread[] _threads = [];
+        private Action[] _parts = [];
+        private int _next = -1;
+        private volatile int _left = 1;
+        private volatile ExceptionDispatchInfo? _failure;
         private volatile bool _stopped;
 
         // Whether those through hexagons are made too: always where ground without a step has them already.
@@ -194,7 +197,7 @@ internal sealed unsafe partial class TerrainDraw
             Waters = new VkPipeline[draw._waterPipelines.Length / 2];
         }
 
-        public bool IsDone => _done;
+        public bool IsDone => _left == 0;
 
         // Another pipeline isn't begun.
         public bool IsStopped => _stopped;
@@ -222,16 +225,45 @@ internal sealed unsafe partial class TerrainDraw
 
         public VkPipeline Wire { get; private set; }
 
-        public ExceptionDispatchInfo? Failure { get; private set; }
+        public ExceptionDispatchInfo? Failure => _failure;
 
-        // On a thread of its own; Run makes them on the caller's.
+        // On threads of their own, one for each four of the processor's, up to one for each part. Pipelines don't need one another, and a player waits
+        // for them before a first trip.
         public void Start()
         {
-            _thread = new Thread(Run, StepStackBytes) { IsBackground = true, Name = "Terrain pipelines", Priority = ThreadPriority.BelowNormal };
-            _thread.Start();
+            _parts =
+            [
+                () => (Caster, Wire) = (MakesShared ? _draw.CreateCaster(_cache, step: true) : default, _draw.CreateDrawPipelines(_cache, Draws, step: true, this)),
+                () => Make(_classes, step => _draw.CreateClassPipelines(_cache, Draws, step, this), step: true),
+                () => Make(MakesStillClasses, step => _draw.CreateClassPipelines(_cache, Stills, step, this), step: false),
+                () => Make(_hexTiles, step => _draw.CreateHexPipelines(_cache, Draws, step, this), step: true),
+                () => Make(MakesStillHexTiles, step => _draw.CreateHexPipelines(_cache, Stills, step, this), step: false),
+                () => _draw.CreateWaterPipelines(_cache, _water, Waters, step: true, this),
+            ];
+            _left = _parts.Length;
+            _threads = new Thread[Math.Clamp(Environment.ProcessorCount / 4, 1, _parts.Length)];
+            for (var k = 0; k < _threads.Length; k++)
+            {
+                _threads[k] = new Thread(Run, StepStackBytes) { IsBackground = true, Name = "Terrain pipelines", Priority = ThreadPriority.BelowNormal };
+                _threads[k].Start();
+            }
+
+            static void Make(bool isWanted, Action<bool> all, bool step)
+            {
+                if (isWanted)
+                {
+                    all(step);
+                }
+            }
         }
 
-        public void Wait() => _thread?.Join();
+        public void Wait()
+        {
+            foreach (var thread in _threads)
+            {
+                thread.Join();
+            }
+        }
 
         public void Stop()
         {
@@ -239,41 +271,23 @@ internal sealed unsafe partial class TerrainDraw
             Wait();
         }
 
-        public void Run()
+        // Takes a part after the other until none is left. Each writes to places of its own.
+        private void Run()
         {
-            try
+            for (var part = Interlocked.Increment(ref _next); part < _parts.Length; part = Interlocked.Increment(ref _next))
             {
-                Caster = MakesShared ? _draw.CreateCaster(_cache, step: true) : default;
-                Wire = _draw.CreateDrawPipelines(_cache, Draws, step: true, this);
-                if (_hexTiles)
+                try
                 {
-                    _draw.CreateHexPipelines(_cache, Draws, step: true, this);
+                    _parts[part]();
                 }
-
-                if (_classes)
+                catch (Exception exception) when (exception is not OutOfMemoryException)
                 {
-                    _draw.CreateClassPipelines(_cache, Draws, step: true, this);
+                    _failure ??= ExceptionDispatchInfo.Capture(exception);
                 }
-
-                if (MakesStillHexTiles)
+                finally
                 {
-                    _draw.CreateHexPipelines(_cache, Stills, step: false, this);
+                    Interlocked.Decrement(ref _left);
                 }
-
-                if (MakesStillClasses)
-                {
-                    _draw.CreateClassPipelines(_cache, Stills, step: false, this);
-                }
-
-                _draw.CreateWaterPipelines(_cache, _water, Waters, step: true, this);
-            }
-            catch (Exception exception) when (exception is not OutOfMemoryException)
-            {
-                Failure = ExceptionDispatchInfo.Capture(exception);
-            }
-            finally
-            {
-                _done = true;
             }
         }
     }
