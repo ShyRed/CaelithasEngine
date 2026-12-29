@@ -3,6 +3,7 @@ using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Maths;
 using CaelithasEngine.Procedural.Noise;
+using CaelithasEngine.Procedural.Terrain;
 using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasEngine.Procedural.Scatter;
@@ -102,7 +103,7 @@ public sealed class SurfaceScatter
     public GroundState StateOf(IExactGround ground, NodeId node)
     {
         ArgumentNullException.ThrowIfNull(ground);
-        var (around, all) = (new ScatterUphill.Around(node, GroundRings), GroundState.Exact);
+        var (around, all) = (new UphillGround.Around(node, GroundRings), GroundState.Exact);
         for (var i = 0; i < around.Count; i++)
         {
             if (around.TryNode(i, out var near) && ground.StateOf(near) is var state and not GroundState.Exact)
