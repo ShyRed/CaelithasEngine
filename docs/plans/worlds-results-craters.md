@@ -72,4 +72,22 @@ So craters cost 1.8 to 1.9 ms at Low, for half as many triangles again (413,000 
 
 At Ultra, 1920 × 1080, on the RTX 5090 with craters: 1.86, 1.89 ms at eye height and 1.90, 1.95 from 300 m, at its lowest memory clock (810 MHz). Only the times with craters are given: the launch without them at eye height was thrown out, as its view turned, by the mouse most likely, and in the other the memory clock jumped.
 
+## Bounds that were far too large
+
+Bounds are never too small, but no test asked whether they are far too large. Where they are, an eye counts as inside of Nodes it is above, these split as deep as they go, and the Tile Pool fills. Two causes, found with terraces:
+
+- **All bodies with volcanoes, islands or craters** (the craters' part came with the first part above): Bounds took the hills' noise as possibly absent, so a small Node on a hill went down to the hill's foot. Now they take as much of it as volcanoes leave there, all of it on craters, and only among islands maybe none.
+- **Steep volcanoes** took the crater's whole depth and a gully's for every small Node near. Now a Node reaches no farther from its height in the middle than the ground can climb to its edge: at most 3 m a metre. Of 7.5 million places on five bodies the steepest had 2.1.
+
+How high they are on steep volcanoes, against the Node's side, mean and most of 160 Nodes:
+
+| Node | Before | Now |
+| --- | --- | --- |
+| 611 m, a body like Earth | 2.4, 5.7 | 1.7, 3.0 |
+| 153 m | 7.0, 21.8 | 3.5, 5.5 |
+| 76 m | 13.2, 43.4 | 4.0, 5.6 |
+| 12 m, a body of 1,000 km | 40.8, 186.4 | 4.2, 6.4 |
+
+None of 53 million heights lay outside, and no bit of 2,000 Surface Chunks and 600,000 places on five bodies changed. `NodeBoundsLimit` holds steep volcanoes, islands and craters to six sides and 100 m now.
+
 **Tried and left out:** saying a larger error for grids over 250 m, so that more craters show from orbit. High took 1.53 times the Nodes at 2 m, and from orbit nothing changed: a grid step was three pixels already.

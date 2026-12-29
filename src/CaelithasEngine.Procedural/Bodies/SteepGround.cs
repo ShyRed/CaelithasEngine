@@ -11,7 +11,7 @@ namespace CaelithasEngine.Procedural.Bodies;
 internal sealed class SteepGround
 {
     // No steeper than so many metres a metre, on whichever grid it is shown: of 7.5 million places the steepest had 2.1
-    // (docs/plans/worlds-results-stamps.md).
+    // (docs/plans/worlds-results-craters.md).
     private const double Steepest = 3;
 
     private readonly SteepShape.Placed[] _cones;
