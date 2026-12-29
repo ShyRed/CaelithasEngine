@@ -88,20 +88,30 @@ internal sealed class CraterRoughness
         return new Found(values, slopes);
     }
 
+    /// <summary>How high each stands in a crater on a grid, and how round its crest is there; false where none does. The same at every place.</summary>
+    /// <param name="crater">Which crater.</param>
+    /// <param name="coarse">Between the grid's points, in metres; 0 for all of them.</param>
+    /// <param name="heights">In metres.</param>
+    /// <param name="rounds">What rounds the crests, squared.</param>
+    public bool Shares(in Crater crater, double coarse, out Vector512<double> heights, out Vector512<double> rounds)
+    {
+        heights = SharesOf(crater, coarse);
+        var step = Vector512.Create(CrestPerStep * Math.Max(0, coarse)) / _waves;
+        rounds = (step * step) + Vector512.Create(Crest);
+        return heights != Vector512<double>.Zero;
+    }
+
     /// <summary>What they add where a crater is fully rough, in metres.</summary>
     /// <param name="found">The place's waves.</param>
-    /// <param name="crater">Which crater's.</param>
-    /// <param name="coarse">Between the grid's points, in metres; 0 for all of them.</param>
+    /// <param name="heights">From <see cref="Shares"/>.</param>
+    /// <param name="rounds">From <see cref="Shares"/>.</param>
     /// <param name="slope">How that changes, per unit of direction.</param>
     [HotPath]
-    public double Rise(in Found found, in Crater crater, double coarse, out double3 slope)
+    public double Rise(in Found found, in Vector512<double> heights, in Vector512<double> rounds, out double3 slope)
     {
-        var shares = SharesOf(crater, coarse);
-        var step = Vector512.Create(CrestPerStep * Math.Max(0, coarse)) / _waves;
-        var round = (step * step) + Vector512.Create(Crest);
-        var size = Vector512.Sqrt((found.Values * found.Values) + round);
-        var turns = shares * found.Values / size * Vector512.Create(-Steep);
-        var sum = Sum(shares * Vector512.Create(Steep) * (Vector512.Sqrt(round + Vector512.Create(Usual)) - size));
+        var size = Vector512.Sqrt((found.Values * found.Values) + rounds);
+        var turns = heights * found.Values / size * Vector512.Create(-Steep);
+        var sum = Sum(heights * Vector512.Create(Steep) * (Vector512.Sqrt(rounds + Vector512.Create(Usual)) - size));
         var held = Held(sum, out var by);
         slope = new double3(Sum(turns * found.Slopes.X), Sum(turns * found.Slopes.Y), Sum(turns * found.Slopes.Z)) * by;
         return held;

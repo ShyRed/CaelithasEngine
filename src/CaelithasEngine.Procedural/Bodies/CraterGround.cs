@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Generation;
@@ -176,50 +177,15 @@ internal sealed class CraterGround
             }
 
             var far = Math.Sqrt(square);
-            var x = far * crater.PerWay;
             ref var part = ref parts[count];
-            part.Crater = k;
+            (part.Crater, part.Shown, part.Far, part.Away) = (k, shown, far, away);
 
             // Per chord; the way out from its middle.
-            var outward = far > 0 ? away * (shown * crater.PerWay / far) : default;
-            if (x < Crater.BrokenTo && crater.BrokenOn(coarse) is > 0 and var broken)
-            {
-                var (wide, narrow) = (Bays * crater.PerWay, Blocks * crater.PerWay);
-                var bay = GradientNoise.Sample(_noise, place * wide, out var bayBy);
-                var shift = GradientNoise.Sample(_noise, (place * narrow) + Beside, out var shiftBy);
-                var (thin, crag, melted, cragBy) = (Crags * crater.PerWay, 0.0, 0.0, default(double3));
-                if (crater.HasPeaksAt(x))
-                {
-                    crag = GradientNoise.Sample(_noise, (place * thin) + Beyond, out cragBy);
-                    var held = Crater.ShownOn(0.5 * crater.Width / Crags, coarse);
-                    (crag, cragBy, melted) = (crag * held, cragBy * held, (1 - held) * UsualCrag * UsualCrag);
-                }
-
-                part.Rise = shown * crater.Rise(x, coarse, broken, bay, shift, crag, melted, out var along, out var byBay, out var byBlock, out var byCrag);
-                part.RiseSlope = (outward * along) + (bayBy * (shown * wide * byBay)) + (shiftBy * (shown * narrow * byBlock)) + (cragBy * (shown * thin * byCrag));
-                if (_rough is not null && crater.IsRough)
-                {
-                    if (!isFound)
-                    {
-                        (found, isFound) = (_rough.At(place), true);
-                    }
-
-                    var ridges = _rough.Rise(found, crater, coarse, out var ridgesBy);
-                    var rough = shown * crater.RoughAt(x, broken, bay, shift, crag, melted, out along, out byBay, out byBlock, out byCrag);
-                    part.Rise += rough * ridges;
-                    part.RiseSlope += (ridgesBy * rough) + (((outward * along) + (bayBy * (shown * wide * byBay)) + (shiftBy * (shown * narrow * byBlock)) + (cragBy * (shown * thin * byCrag))) * ridges);
-                }
-            }
-            else
-            {
-                part.Rise = shown * crater.Rise(x, coarse, out var rises);
-                part.RiseSlope = outward * rises;
-            }
-
+            var x = far * crater.PerWay;
             if (x < Crater.ClearsTo)
             {
                 part.Cleared = shown * Crater.Cleared(x, out var clears);
-                part.ClearedSlope = outward * clears;
+                part.ClearedSlope = far > 0 ? away * (shown * crater.PerWay / far) * clears : default;
                 clear[clearing++] = count;
             }
 
@@ -246,11 +212,75 @@ internal sealed class CraterGround
                 left *= stays;
             }
 
-            sum += own.Rise * left;
-            slope += (own.RiseSlope * left) + (lost * own.Rise);
+            // Wiped out by something younger: nothing is left to work out.
+            if (left == 0 && lost == default)
+            {
+                continue;
+            }
+
+            var rise = RiseOf(room, near[own.Crater], own, place, coarse, ref found, ref isFound, out var riseSlope);
+            sum += rise * left;
+            slope += (riseSlope * left) + (lost * rise);
         }
 
         return sum;
+    }
+
+    // What one adds at a place, whatever lies over it.
+    private double RiseOf(Room room, in Crater crater, in Part part, double3 place, double coarse, ref CraterRoughness.Found found, ref bool isFound, out double3 slope)
+    {
+        var (x, shown) = (part.Far * crater.PerWay, part.Shown);
+        var outward = part.Far > 0 ? part.Away * (shown * crater.PerWay / part.Far) : default;
+        if (x >= Crater.BrokenTo || crater.BrokenOn(coarse) is not (> 0 and var broken))
+        {
+            var round = shown * crater.Rise(x, coarse, out var rises);
+            slope = outward * rises;
+            return round;
+        }
+
+        var (wide, narrow) = (Bays * crater.PerWay, Blocks * crater.PerWay);
+        var bay = GradientNoise.Sample(_noise, place * wide, out var bayBy);
+        var (shift, shiftBy) = (0.0, default(double3));
+        if (crater.HasBlocksAt(x, coarse))
+        {
+            shift = GradientNoise.Sample(_noise, (place * narrow) + Beside, out shiftBy);
+        }
+
+        var (thin, crag, melted, cragBy) = (Crags * crater.PerWay, 0.0, 0.0, default(double3));
+        if (crater.HasPeaksAt(x))
+        {
+            crag = GradientNoise.Sample(_noise, (place * thin) + Beyond, out cragBy);
+            var held = Crater.ShownOn(0.5 * crater.Width / Crags, coarse);
+            (crag, cragBy, melted) = (crag * held, cragBy * held, (1 - held) * UsualCrag * UsualCrag);
+        }
+
+        var rise = shown * crater.Rise(x, coarse, broken, bay, shift, crag, melted, out var along, out var byBay, out var byBlock, out var byCrag);
+        slope = (outward * along) + (bayBy * (shown * wide * byBay)) + (shiftBy * (shown * narrow * byBlock)) + (cragBy * (shown * thin * byCrag));
+        if (_rough is null || !crater.IsRough || shown * crater.RoughAt(x, broken, bay, shift, crag, melted, out along, out byBay, out byBlock, out byCrag) is not (> 0 and var rough))
+        {
+            return rise;
+        }
+
+        ref var shares = ref room.SharesOf(part.Crater);
+        if (shares.Number != _number || shares.Coarse != coarse || shares.At != crater.At)
+        {
+            (shares.Number, shares.Coarse, shares.At) = (_number, coarse, crater.At);
+            shares.IsAny = _rough.Shares(crater, coarse, out shares.Heights, out shares.Rounds);
+        }
+
+        if (!shares.IsAny)
+        {
+            return rise;
+        }
+
+        if (!isFound)
+        {
+            (found, isFound) = (_rough.At(place), true);
+        }
+
+        var ridges = _rough.Rise(found, shares.Heights, shares.Rounds, out var ridgesBy);
+        slope += (ridgesBy * rough) + (((outward * along) + (bayBy * (shown * wide * byBay)) + (shiftBy * (shown * narrow * byBlock)) + (cragBy * (shown * thin * byCrag))) * ridges);
+        return rise + (rough * ridges);
     }
 
     /// <summary>Bounds on what they add in a Node: those as wide as it one by one, and room for all that are narrower.</summary>
@@ -483,10 +513,21 @@ internal sealed class CraterGround
     private struct Part
     {
         public int Crater;
-        public double Rise;
+        public double Shown;
+        public double Far;
+        public double3 Away;
         public double Cleared;
-        public double3 RiseSlope;
         public double3 ClearedSlope;
+    }
+
+    private struct Share
+    {
+        public long Number;
+        public double Coarse;
+        public double3 At;
+        public bool IsAny;
+        public Vector512<double> Heights;
+        public Vector512<double> Rounds;
     }
 
     private struct Bound
@@ -527,6 +568,9 @@ internal sealed class CraterGround
 
         private readonly Block[] _blocks = new Block[(NodeId.MaxLevel + 1) * Rows * Along];
 
+        // How high each ridge stands in the craters asked last, on the grid asked for: the same for all places of a Surface Chunk.
+        private readonly Share[] _shares = new Share[8];
+
         // The grid asked for last, and its blocks' level.
         public long Number;
         public double Coarse;
@@ -538,6 +582,8 @@ internal sealed class CraterGround
         public ref Block Last => ref _blocks[_last];
 
         public ref Block BlockOf(NodeId node) => ref _blocks[IndexOf(node)];
+
+        public ref Share SharesOf(int crater) => ref _shares[crater & 7];
 
         public void Use(NodeId node) => _last = IndexOf(node);
 

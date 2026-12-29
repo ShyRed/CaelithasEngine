@@ -299,6 +299,15 @@ internal readonly struct Crater
         return _rough * rough;
     }
 
+    /// <summary>Whether the noise that shifts its blocks counts at a place: on the floor, the wall and the rim's rounding, bays counted.</summary>
+    /// <param name="x">As for <see cref="Rise(double, double, out double)"/>.</param>
+    /// <param name="coarse">As for <see cref="ShownOn"/>.</param>
+    public bool HasBlocksAt(double x, double coarse)
+    {
+        var soft = coarse <= 0 ? _soft : Math.Min(Softest, Math.Max(_soft, RimSteps * 2 * coarse / Width));
+        return x * (1 - (Bay * MostNoise)) < 1 + Math.Max(soft, 0.03);
+    }
+
     /// <summary>Whether its peaks may stand at a place, bays counted.</summary>
     public bool HasPeaksAt(double x) => x * (1 - (Bay * MostNoise)) < _wide;
 
