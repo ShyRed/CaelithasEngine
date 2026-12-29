@@ -184,6 +184,9 @@ internal sealed unsafe class ExposurePass : IDisposable
     // Whether a View took a local light, which a night is then exposed for: not one behind the horizon.
     public bool HasLocalLights { get; set; }
 
+    // PostEffects.HoldColorStops: from where the Scene Target has local light pressed.
+    public double HoldColorStops { get; set; }
+
     // The adapted exposure, which the renderer pre-exposes the next Frame with.
     public double Ev100 { get; set; }
 
@@ -231,7 +234,7 @@ internal sealed unsafe class ExposurePass : IDisposable
             GpuDevice.Check(_gpu.Allocator.InvalidateAllocation(_memory[slot], (Brutal.ByteSize)0, (Brutal.ByteSize)(nuint)Bytes), "vmaInvalidateAllocation");
             var histogram = new ReadOnlySpan<uint>((void*)_mapped[slot], ExposureMeter.Bins);
             var open = BitConverter.UInt32BitsToSingle(((uint*)_mapped[slot])[ExposureMeter.Bins]);
-            if (ExposureMeter.TryMeter(histogram, _drawnAt[slot], settings, open, HasLocalLights && OpenLight is not null, out var target))
+            if (ExposureMeter.TryMeter(histogram, _drawnAt[slot], settings, open, HasLocalLights && OpenLight is not null, out var target, HoldColorStops))
             {
                 Ev100 = ExposureMeter.Adapt(Ev100, target, seconds, settings);
                 return;
