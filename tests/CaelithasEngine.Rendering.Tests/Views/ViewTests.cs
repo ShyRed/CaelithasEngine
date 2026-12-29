@@ -1109,8 +1109,8 @@ public sealed unsafe class ViewTests : IDisposable
         return crop;
     }
 
-    // N9a's cache: a cached cascade that a walk scrolled and a moving cube dirtied, redrawing only its strips and the
-    // cube's old and new bounds, holds the same map, texel for texel through its wrap, as the same cascade drawn whole at
+    // N9a's cache: a cached cascade that a walk scrolled and a moving cube and a tube bending on the spot dirtied, redrawing
+    // only its strips and their old and new bounds, holds the same map, texel for texel through its wrap, as the same cascade drawn whole at
     // the walk's end. The walk allocates nothing. The software renderer draws two 256² cascades here:
     // the second, cached at every Shadow Quality, and the nearest, where its casters stand still as at Low.
     [Theory]
@@ -1134,6 +1134,15 @@ public sealed unsafe class ViewTests : IDisposable
         var (vertices, indices) = Cube();
         var mover = renderer.AddMesh(renderer.CreateMesh(vertices, indices), new UniversePosition(zone, new double3(4, 1, -6)));
         mover.Scale = 1.5;
+
+        // It stands still and only bends, so nothing but its pose says that its shadow moves.
+        var tube = LimbMesh.Tube(bones: 5, length: 4, radius: 0.5f);
+        var bending = renderer.AddMesh(renderer.CreateMesh(tube.Vertices, tube.Indices, tube.Levels, new Material(), tube.Bones), new UniversePosition(zone, new double3(-3, 0, -4)));
+        var poses = Enumerable.Range(0, 8).Select(i => LimbMesh.Curl(tube, System.Numerics.Vector3.UnitZ, 0.35f * (float)Math.Sin(i * Math.PI / 4))).ToArray();
+
+        // Now and then every bone lies far outside where the mesh is at rest, and after the walk it does.
+        var far = LimbMesh.Curl(tube, System.Numerics.Vector3.UnitX, 0.9f).Select(static b => b with { Position = b.Position + new System.Numerics.Vector3(3, 1.5f, 5) }).ToArray();
+        poses[5] = far;
 
         // Ground wider than the cached cascade's box, so its entering strips and its wrap's seam cross a caster.
         var slab = renderer.AddMesh(renderer.CreateMesh(vertices, indices), new UniversePosition(zone, new double3(0, -101, 0)));
@@ -1160,15 +1169,18 @@ public sealed unsafe class ViewTests : IDisposable
                 turn++;
                 camera.Position = new UniversePosition(system, start + (step * (10 - Math.Abs((turn % 40) - 20) + 10)));
                 mover.Position = new UniversePosition(zone, new double3(4 + (3 * Math.Cos(turn * 0.3)), 1, -6 + (3 * Math.Sin(turn * 0.3))));
+                bending.SetPose(poses[turn % poses.Length]);
                 host.Client.RunFrame();
             },
             runs: 20);
         Assert.Equal(0, views.Sun.TakeFullRedraws());
+        Assert.True(views.BentVertices > 0);
 
         // Read back once the walk is over, one Frame at a time, so no two copies are in flight together.
         using var readback = new ShadowReadback(renderer.Gpu, views.ShadowMaps, layer);
         renderer.Graph.AddPass("shadow readback", RenderPhase.Capture, ShadowReadback.Record, readback).KeepAlive();
         renderer.Gpu.Device.WaitIdle();
+        bending.SetPose(far);
         host.Client.RunFrame();
         renderer.Gpu.Device.WaitIdle();
         var scrolled = readback.Read();
@@ -1176,6 +1188,9 @@ public sealed unsafe class ViewTests : IDisposable
         var box = views.Sun[layer].Box(size);
         var scrolledCascade = views.Sun[layer];
 
+        // Drawn whole with a rigid mesh in the bent one's place, so that a caster both draws would miss shows too.
+        renderer.RemoveMesh(bending);
+        renderer.AddMesh(renderer.CreateMesh(tube.Baked(far), tube.Indices, tube.Levels), new UniversePosition(zone, new double3(-3, 0, -4)));
         views.Sun.RedrawCached();
         for (var f = 0; f < cached; f++)
         {

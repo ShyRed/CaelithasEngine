@@ -16,6 +16,7 @@ The Vulkan renderer: the device and the Frame, what is drawn, light and sky, and
 | [local-lights.md](local-lights.md) | Torches, campfires and lamps: the light grid, one loop for every lit surface, units and falloff, what a game does, what is to come |
 | [sky-ambient.md](sky-ambient.md) | The sky's light on surfaces: L2 harmonics and a mip chain from the Sky-View Table, moonlight and the caster, the night floor, XeGTAO and the canopy map |
 | [materials.md](materials.md) | The material record and table, bindless textures, Photoreal's BRDF and its energy compensation, vertex kinds, pipeline buckets, cut-outs, parallax |
+| [posed-meshes.md](posed-meshes.md) | Meshes that bend by bones: the posing pass, what a game does, a shape's vertices, motion, bounds, shadows |
 | [foliage.md](foliage.md) | Wind from the Wind Word, foliage transmission, MSAA and alpha-to-coverage for cut-outs, the Impostor hand-over |
 | [grass-blades.md](grass-blades.md) | Grass blades grown each Frame from the Grass Field: tiles, stratified thinning, Bézier blades, clumps, per-blade sun, travelling gusts, motion, cost |
 | [grass-interaction.md](grass-interaction.md) | Grass Contacts and the Interaction Field: how grass bends, is trampled and rises again, its rolling lattice, edge states, limits |

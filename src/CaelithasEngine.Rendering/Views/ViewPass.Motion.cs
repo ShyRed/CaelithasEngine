@@ -76,7 +76,7 @@ internal sealed unsafe partial class ViewPass
             var instance = meshes[i];
             ref var seen = ref Seen(ref instance.Seen, v);
             var now = _groupViews[first + i];
-            _previousGroupViews[first + i] = _follows[v] && seen.Frame == _frame - 1
+            _previousGroupViews[first + i] = _follows[v] && seen.Frame == _frame - 1 && !instance.IsCut
                 ? seen.View
                 : StillFrom(v, instance.Position, instance.Rotation, instance.Scale, (float)Math.Abs(instance.Scale), now);
             seen = new SeenGroup(_frame, now);
@@ -93,7 +93,7 @@ internal sealed unsafe partial class ViewPass
         }
     }
 
-    // A group with no last Frame in View v: in a View that has one, it stood still in the world while the camera moved,
+    // A group with no last Frame in View v, or a MeshInstance that was cut (MeshInstance.Cut): in a View that has one, it stood still in the world while the camera moved,
     // so it is placed from the last camera; otherwise it keeps this Frame's bits.
     private GroupView StillFrom(int v, UniversePosition at, doubleQuat rotation, double scale, float largest, in GroupView now)
     {
