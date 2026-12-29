@@ -291,10 +291,14 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
         }
     }
 
-    // --light torch, --light fire:4 (metres ahead) or --light off.
+    // --light torch, --light fire:4 (metres ahead), --light nudge:0.05 (the fire that many metres to the right, as a flicker
+    // moves it: under 5 cm it keeps its shadow maps) or --light off.
     private sealed class LightStep(DawnScene scene, string value) : IScriptedStep
     {
-        private readonly double _ahead = value is "torch" or "off" ? 0
+        private readonly double? _nudge = value.StartsWith("nudge:", StringComparison.Ordinal)
+            && double.TryParse(value.AsSpan(6), NumberStyles.Float, CultureInfo.InvariantCulture, out var metres) && Math.Abs(metres) <= 1 ? metres : null;
+
+        private readonly double _ahead = value is "torch" or "off" || value.StartsWith("nudge:", StringComparison.Ordinal) ? 0
             : value.StartsWith("fire:", StringComparison.Ordinal) && double.TryParse(value.AsSpan(5), NumberStyles.Float, CultureInfo.InvariantCulture, out var ahead) && ahead is > 0 and <= 200 ? ahead
             : throw new ArgumentException($"--light needs torch, off, or fire and the metres ahead, such as --light fire:4, not '{value}'.", nameof(value));
 
@@ -305,7 +309,11 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
                 return status;
             }
 
-            if (value == "off")
+            if (_nudge is { } metres)
+            {
+                scene.NudgeCampfire(metres);
+            }
+            else if (value == "off")
             {
                 scene.LightTorch(false);
                 scene.LightCampfire(0);

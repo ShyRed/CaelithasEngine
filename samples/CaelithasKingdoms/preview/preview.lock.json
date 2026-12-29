@@ -244,9 +244,9 @@
       "generatorVersion": 2,
       "recipe": "rocks/cliff-chunk.json",
       "recipeKey": "adc16f26610e8972e8c911f98cfe2eb0",
-      "hash": "a6a6c510388d7e5585c739f9be1812ff",
-      "seeds": "0..15",
-      "sheet": "4x4"
+      "hash": "ef4e1fd2f0eab7e71d044672dde0ce5d",
+      "seeds": "0..3",
+      "sheet": "2x2"
     },
     {
       "out": "rocks/pebble.png",
@@ -297,12 +297,52 @@
       "seed": 7
     },
     {
+      "out": "structures/cottage-ruin.png",
+      "generator": "stone-building",
+      "generatorVersion": 1,
+      "recipe": "structures/cottage-ruin.json",
+      "recipeKey": "ffead7694d096cef7cb1d6378e81b21a",
+      "hash": "7ee8d200334e71645718f3bbfcb3721a",
+      "seeds": "0..1",
+      "sheet": "2x1"
+    },
+    {
+      "out": "structures/cottage.png",
+      "generator": "stone-building",
+      "generatorVersion": 1,
+      "recipe": "structures/cottage.json",
+      "recipeKey": "d1a735a1cb2b9d969bfe53e64d723833",
+      "hash": "87e529c1469ba7f504a6ec0dce21f86c",
+      "seeds": "0..1",
+      "sheet": "2x1"
+    },
+    {
       "out": "structures/dry-stone-wall.png",
       "generator": "wall",
       "generatorVersion": 1,
       "recipe": "structures/dry-stone-wall.json",
       "recipeKey": "cf0a574886ec4a7bf12b30a2f70d1c5b",
       "hash": "11a5cd53ea18cffea4dfeb8cd1a67d5e",
+      "seeds": "0..1",
+      "sheet": "2x1"
+    },
+    {
+      "out": "structures/watchtower-ruin.png",
+      "generator": "stone-building",
+      "generatorVersion": 1,
+      "recipe": "structures/watchtower-ruin.json",
+      "recipeKey": "2975b75b7ba39c4bfbcc5746ad1416ce",
+      "hash": "c7e244ec67ec3bf6b182d338b918e4e5",
+      "seeds": "0..1",
+      "sheet": "2x1"
+    },
+    {
+      "out": "structures/watchtower.png",
+      "generator": "stone-building",
+      "generatorVersion": 1,
+      "recipe": "structures/watchtower.json",
+      "recipeKey": "7e528ac4aa5d1498795c6454aae28838",
+      "hash": "316ce03cffcc33e64694f41a7ef73c1d",
       "seeds": "0..1",
       "sheet": "2x1"
     },

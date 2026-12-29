@@ -8,7 +8,8 @@ struct LocalLight
     float4 place;        // xyz: where it is, metres; w: 1 over its reach squared
     float4 color;        // rgb: what a white Lambertian a metre off shows facing it, pre-exposed; w: its source radius squared
     float4 cone;         // xyz: unit, the way a cone shines; w: with offset below, the cone's edge; 0 for a round light
-    float4 more;         // x: the cone's offset, 1 for a round light; yzw: unused
+    float4 more;         // x: the cone's offset, 1 for a round light; y: its shadow's cube, from 1 on, 0 for none; z: how wide
+                         // a texel of it is a metre from the light; w: how much of the shadow shows, 0 to 1
 };
 
 static const uint3 GridCells = uint3(16, 9, 24);

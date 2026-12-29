@@ -53,7 +53,7 @@ internal sealed unsafe partial class ViewPass
     private bool[] _mayCast = [];
 
     // Per drawn cascade this Frame: its run of the extended slice table.
-    private readonly int2[] _cascadeSlices = new int2[ShadowSettings.MaxCascades];
+    private readonly int2[] _cascadeSlices = new int2[CasterViews];
 
     // The maps' image generation the cached cascades were drawn into, and whether the stamps above are current: they
     // are not kept while no cascade is cached.
@@ -61,7 +61,7 @@ internal sealed unsafe partial class ViewPass
     private bool _stampsCurrent;
 
     // Per frame slot, the passes each drawn cascade made, which ReadDrawStats multiplies its counts by.
-    private readonly int[] _slotPasses = new int[ShadowSettings.MaxCascades * Swapchain.FramesInFlight];
+    private readonly int[] _slotPasses = new int[CasterViews * Swapchain.FramesInFlight];
 
     private readonly int[] _cascadeOf = new int[ShadowSettings.MaxCascades];
     // Per vertex kind, solid then cut-out: kind * 2 + masked.
@@ -110,6 +110,7 @@ internal sealed unsafe partial class ViewPass
         table.vkDestroyPipeline.Invoke(_device.Handle, _impostorCaster, null);
         table.vkDestroyPipeline.Invoke(_device.Handle, _impostorPlainCaster, null);
         _shadowMaps?.Dispose();
+        _localMaps?.Dispose();
     }
 
     // A receiver's two sets: the material table's and the maps'.
@@ -127,7 +128,7 @@ internal sealed unsafe partial class ViewPass
     [HotPath]
     private void PrepareShadows(int2 target, int groupCount)
     {
-        _preparedCascades = 0;
+        (_preparedCascades, _preparedFaces) = (0, 0);
         var settings = ShadowOverride ?? ShadowSettings.Of(_content.Shadows, _gpu.Info.Kind == DeviceKind.Cpu);
         _shadowMaps.Update(settings.Size, settings.Cascades);
 
@@ -161,16 +162,17 @@ internal sealed unsafe partial class ViewPass
         var light = _content.Light;
         var toCamera = _content.ToCamera(light.Frame == default ? camera.Frame : light.Frame, camera.Frame);
         var caster = _content.Atmosphere is { } atmosphere ? atmosphere.Lights(0).Caster : toCamera.ApplyDirection(light.Direction);
+        ChooseLocalShadows(camera);
         _content.Terrain?.RedrawMovingShadows(_sun);
         _sun.Prepare(settings, camera, tanY * aspect, tanY, caster, toCamera.Apply(default));
-        if (settings.Cascades > settings.FirstCached)
+        if (settings.Cascades > settings.FirstCached || _localShadows.Any)
         {
             InvalidateCasters(camera.Frame);
             _content.Terrain?.InvalidateShadows(_sun);
         }
         else
         {
-            // No cached cascade: nothing to keep current, and whatever comes back redraws whole.
+            // No cached cascade and no light that casts: nothing to keep current, and whatever comes back redraws whole.
             _stampsCurrent = false;
             _content.DepartedShadows.Clear();
         }
@@ -185,6 +187,7 @@ internal sealed unsafe partial class ViewPass
         }
 
         _preparedCascades = drawn.Length;
+        PrepareLocalFaces(target, groupCount);
         _content.Terrain?.PrepareShadows(_sun, drawn);
         for (var v = 0; v < views.Count; v++)
         {
@@ -277,7 +280,7 @@ internal sealed unsafe partial class ViewPass
         var departed = _content.DepartedShadows;
         for (var d = 0; d < departed.Count; d++)
         {
-            _sun.Invalidate(departed[d].Centre, departed[d].Radius);
+            Invalidate(departed[d]);
         }
 
         departed.Clear();
@@ -367,6 +370,7 @@ internal sealed unsafe partial class ViewPass
         if (sphere.Radius > 0)
         {
             _sun.Invalidate(sphere.Centre, sphere.Radius);
+            _localShadows.Touch(sphere.Centre, sphere.Radius);
         }
     }
 
@@ -440,7 +444,7 @@ internal sealed unsafe partial class ViewPass
     private int PrepareCascadeSlices(int from)
     {
         var end = from;
-        for (var k = 0; k < _preparedCascades; k++)
+        for (var k = 0; k < PreparedCasters; k++)
         {
             var may = _mayCast.AsSpan(k * _preparedGroups, _preparedGroups);
             var first = end;
@@ -595,6 +599,7 @@ internal sealed unsafe partial class ViewPass
     [HotPath]
     private void RecordShadowsInto(in PassContext pass)
     {
+        RecordLocalFaces(pass);
         var commands = pass.Commands;
         var maps = _shadowMaps;
         if (_culledCascades == 0)
@@ -694,7 +699,7 @@ internal sealed unsafe partial class ViewPass
                 passes++;
             }
 
-            _slotPasses[(pass.Slot * ShadowSettings.MaxCascades) + k] = passes;
+            _slotPasses[(pass.Slot * CasterViews) + k] = passes;
             table.vkCmdEndRendering.Invoke(commands);
         }
 

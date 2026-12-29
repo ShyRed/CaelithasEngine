@@ -20,7 +20,8 @@ namespace CaelithasEngine.Universe.Surfaces;
 /// A Surface has no liquid unless it says so: <see cref="SampleLiquid"/> answers none by default, and
 /// <see cref="BuildLiquid"/> asks it for every sample. So a Surface with a sea needs only the first, and may write the
 /// second to be faster. One whose liquid stands at more than one level writes <see cref="LiquidBounds"/> too. A Surface
-/// that wraps another must forward all three, or it answers none. It forwards <see cref="IsForLookingOnly"/> as well.
+/// that wraps another must forward all three, or it answers none. It forwards <see cref="IsForLookingOnly"/> and
+/// <see cref="SampleClass"/> as well.
 /// </para>
 /// </remarks>
 public interface ISurface
@@ -108,6 +109,21 @@ public interface ISurface
     /// <summary>The ground below a unit direction: what gameplay, audio and pathfinding read, unless it
     /// <see cref="IsForLookingOnly"/>.</summary>
     SurfaceSample Sample(double3 direction);
+
+    /// <summary>What covers the ground at a unit direction: one of the body's Surface Classes, or null where it has none.</summary>
+    /// <remarks>
+    /// <para>
+    /// The row itself, so a caller may keep it and compare it, and asking allocates nothing. The default has none, as on any Surface that
+    /// isn't a generated body's: whoever asks needs an answer for that.
+    /// </para>
+    /// <para>A Surface that wraps another must forward it, or it answers none.</para>
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// var isSlippery = surface.SampleClass(direction)?.Name is "ice";
+    /// </code>
+    /// </example>
+    SurfaceClass? SampleClass(double3 direction) => null;
 
     /// <summary>The liquid at a unit direction: its level, what it is and how it flows, or
     /// <see cref="LiquidSample.None"/>.</summary>

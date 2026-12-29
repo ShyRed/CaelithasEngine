@@ -40,6 +40,7 @@ public sealed class CoarseSurface : ISurface
     private readonly MapGround _ground;
     private readonly LiquidSample _sea;
     private readonly double[] _errors;
+    private readonly PlaceClasses? _classes;
 
     /// <summary>The ground of one of a body's maps.</summary>
     /// <param name="recipe">What the map was made from, such as <see cref="BodyBake.Recipe"/>.</param>
@@ -55,6 +56,7 @@ public sealed class CoarseSurface : ISurface
         _errors = shape.LevelErrors();
         Relief = shape.Relief;
         _sea = BodyNature.Of(made).OceanShare is 0 ? LiquidSample.None : new LiquidSample(LiquidKind.Water, 0);
+        _classes = PlaceClasses.Of(made, map, out _);
         Radius = made.Radius;
     }
 
@@ -94,6 +96,9 @@ public sealed class CoarseSurface : ISurface
 
     /// <inheritdoc/>
     public SurfaceSample Sample(double3 direction) => RockyGround.Sample(_ground, Radius, direction);
+
+    /// <inheritdoc/>
+    public SurfaceClass? SampleClass(double3 direction) => _classes?.At(this, _sea, direction);
 
     /// <inheritdoc/>
     public LiquidSample SampleLiquid(double3 direction) => _sea;

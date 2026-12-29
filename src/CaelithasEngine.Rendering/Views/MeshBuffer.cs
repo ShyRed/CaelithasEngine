@@ -2,6 +2,7 @@ using Brutal.VulkanApi;
 using Brutal.VulkanApi.Vma;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Rendering.Devices;
+using CaelithasEngine.Rendering.Materials;
 using CaelithasEngine.Rendering.Streaming;
 using CaelithasEngine.Rendering.Swapchains;
 
@@ -36,6 +37,9 @@ internal sealed unsafe class MeshBuffer : IDisposable
     }
 
     public GpuDevice Gpu { get; }
+
+    // The material table, which holds its meshes' Impostor atlases as materials.
+    public MaterialTable? Materials { get; set; }
 
     // The buffer to bind as both vertex and index buffer; replaced, never moved, when it grows.
     public VkBuffer Buffer => _arena.Buffer;
@@ -125,6 +129,11 @@ internal sealed unsafe class MeshBuffer : IDisposable
             _rows[mesh.Row] = null;
             _freeRows.Push(mesh.Row);
             mesh.Row = -1;
+        }
+
+        if (Materials is { } materials)
+        {
+            mesh.Impostor?.LetGo(materials);
         }
     }
 

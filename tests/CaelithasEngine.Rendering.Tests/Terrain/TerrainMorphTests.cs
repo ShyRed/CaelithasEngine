@@ -203,13 +203,15 @@ public sealed class TerrainMorphTests
     }
 
     // A Node's four edges as drawn: each lattice vertex on it encoded for the Tile Pool, made camera-relative and morphed
-    // by the vertex shader's rule into its parent's, keyed by the direction it stands for. Joins: a corner that goes onto a coarser grid.
+    // by the vertex shader's rule into its parent's, keyed by the direction it stands for. One that lies on its parent's grid already is drawn at every
+    // other of them. Joins: a corner that goes onto a coarser grid.
     private static Dictionary<NodeEdges, (double3 Ground, float3 Drawn, bool Joins)[]> Edges(ISurface surface, SelectedNode selected, double3 camera, int step, StrongBox<int> between)
     {
         var unit = TerrainPosition.Unit(surface.Radius);
         var eye = TerrainPosition.Eye(camera, unit);
         var relative = Relative(selected.Node);
         var coarser = selected.Node.Level == 0 ? relative : Relative(selected.Node.Parent);
+        var isSparse = TerrainMorph.IsAllTheWay(selected, CubeSphere.Bounds(selected.Node, surface.Radius, surface.Bounds(selected.Node)).DistanceTo(camera));
 
         float3[] Relative(NodeId node)
         {
@@ -232,6 +234,7 @@ public sealed class TerrainMorphTests
         (double3, float3, bool) Drawn(int i, int j)
         {
             var factor = TerrainMorph.Factor(selected, i, j, (float)Length(Wide(relative[SurfaceChunk.IndexOf(i, j)])));
+            Assert.True(!isSparse || factor == 1, $"{selected.Node} is drawn on its parent's grid, though a vertex of it is only {factor} on its way there.");
             var edge = i == 0 ? NodeEdges.MinX : i == SurfaceChunk.Quads ? NodeEdges.MaxX : j == 0 ? NodeEdges.MinY : NodeEdges.MaxY;
             if (selected.MixedEdges.HasFlag(edge) && ((i | j) & step) != 0 && factor is > 0 and < 1)
             {
@@ -244,7 +247,7 @@ public sealed class TerrainMorphTests
         }
 
         const int last = SurfaceChunk.Quads;
-        var k = Enumerable.Range(0, SurfaceChunk.Samples).Where(n => n % step == 0).ToArray();
+        var k = Enumerable.Range(0, SurfaceChunk.Samples).Where(n => n % (isSparse ? 2 * step : step) == 0).ToArray();
         return new Dictionary<NodeEdges, (double3, float3, bool)[]>
         {
             [NodeEdges.MinX] = [.. k.Select(j => Drawn(0, j))],

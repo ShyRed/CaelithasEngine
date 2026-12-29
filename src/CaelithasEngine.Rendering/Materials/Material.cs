@@ -69,6 +69,9 @@ public readonly struct MaterialTexture : IEquatable<MaterialTexture>
 
     // The texture to sample now: a made one, or a loaded one once it loaded; null while there is none.
     internal Texture? Current => _texture ?? (_handle.IsReady && !_handle.HasFailed ? _handle.Value : null);
+
+    // A texture made in code, which goes with the last material that names it; null for a loaded one, which the Asset library holds.
+    internal Texture? Made => _texture;
 }
 
 /// <summary>
@@ -80,7 +83,8 @@ public readonly struct MaterialTexture : IEquatable<MaterialTexture>
 /// <para>
 /// Immutable: make a new one to change a surface. Give it to <see cref="Renderer.CreateMesh(ReadOnlySpan{Views.MeshVertex}, ReadOnlySpan{uint}, ReadOnlySpan{Views.MeshDetailLevel}, Material, Views.VertexKind)"/>;
 /// a loaded Cooked Mesh brings its glTF materials. The renderer gives each material in use one 64-byte record on the
-/// GPU, which every View reads, and samples its textures through one bindless set.
+/// GPU, which every View reads, and samples its textures through one bindless set. It keeps both until
+/// <see cref="Renderer.RemoveMaterial"/>.
 /// </para>
 /// <para>
 /// Textures follow glTF: base colour sRGB with linear alpha; roughness in G and metalness in B of
@@ -170,4 +174,9 @@ public sealed class Material
     /// never cached and gives way to the full one, baked once the fine material is there. Swap the fine material in with <see cref="Views.Mesh.SetMaterials"/>. False by default.
     /// </summary>
     public bool Coarse { get; init; }
+
+    // Whether a slot of it samples the texture.
+    internal bool Names(Texture texture) =>
+        BaseColorTexture.Current == texture || NormalTexture.Current == texture || MetallicRoughnessTexture.Current == texture
+        || OcclusionTexture.Current == texture || EmissiveTexture.Current == texture || HeightTexture.Current == texture;
 }

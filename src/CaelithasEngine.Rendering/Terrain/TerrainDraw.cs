@@ -90,6 +90,9 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     // their own; only in a Frame in which a terrain changes.
     private int _stepKind = 1;
 
+    // The last kind of batch: the Nodes that lie on their parent's grid already, drawn at every other row and column of the others.
+    private int _sparseKind = 1;
+
     // What the steps of changing terrains count their seconds from.
     private readonly long _started;
 
@@ -180,11 +183,13 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         _wire = CreateDrawPipelines(cache, _pipelines);
         _caster = CreateCaster(cache);
 
-        // The Views' grid, then the cascades' coarser one after it in the same buffer, then the drowned Nodes' liquid's.
-        ushort[] indices = [.. GridIndices(1), .. GridIndices(CasterStep), .. GridIndices(DrownedStep)];
+        // The Views' grid, then the cascades' coarser one after it in the same buffer, then the drowned Nodes' liquid's, then the half Views' for
+        // Nodes on their parent's grid.
+        ushort[] indices = [.. GridIndices(1), .. GridIndices(CasterStep), .. GridIndices(DrownedStep), .. GridIndices(2 * CasterStep)];
         IndexCount = GridIndices(1).Length;
         CasterIndexCount = GridIndices(CasterStep).Length;
-        DrownedIndexCount = indices.Length - IndexCount - CasterIndexCount;
+        DrownedIndexCount = GridIndices(DrownedStep).Length;
+        SparseIndexCount = GridIndices(2 * CasterStep).Length;
         var bufferInfo = new VkBufferCreateInfo { Size = (Brutal.ByteSize64)(indices.Length * sizeof(ushort)), Usage = VkBufferUsageFlags.IndexBufferBit, SharingMode = VkSharingMode.Exclusive };
         var allocation = new VmaAllocationCreateInfo
         {
@@ -208,6 +213,9 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
 
     // Indices in the cascades' and the half Views' grid, which follows the full Views' in the index buffer.
     internal int CasterIndexCount { get; }
+
+    // Indices in the grid of every fourth row and column, the last in the index buffer.
+    private int SparseIndexCount { get; }
 
     // The vertex ids terrain.slang reads as the grid, (i, j) at j * 65 + i, then the skirts, using every step-th row and
     // column. Every quad's diagonal runs from (i, j) to (i + step, j + step), which the morph needs;
@@ -275,7 +283,8 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         _shadowCount = 0;
         _placed = views.Count * terrains.Count;
         _stepKind = AnyWet(terrains) ? BatchKinds : 1;
-        _batchCount = _placed * (_stepKind + (AnyInSteps(terrains) ? 1 : 0));
+        _sparseKind = _stepKind + (AnyInSteps(terrains) ? 1 : 0);
+        _batchCount = _placed * (_sparseKind + 1);
         _frame = frame;
         _seconds = seconds;
         if (_batches.Length < _batchCount)
@@ -368,8 +377,10 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             _commandTemplate = GrowCommands(_batchCount);
         }
 
-        _commandTemplate.AsSpan(0, _batchCount * 2).Fill(
-            _step == 1 ? new DrawCommand { IndexCount = (uint)IndexCount } : new DrawCommand { IndexCount = (uint)CasterIndexCount, FirstIndex = (uint)IndexCount });
+        var half = new DrawCommand { IndexCount = (uint)CasterIndexCount, FirstIndex = (uint)IndexCount };
+        _commandTemplate.AsSpan(0, _batchCount * 2).Fill(_step == 1 ? new DrawCommand { IndexCount = (uint)IndexCount } : half);
+        _commandTemplate.AsSpan(2 * _sparseKind * _placed, 2 * _placed).Fill(
+            _step == 1 ? half : new DrawCommand { IndexCount = (uint)SparseIndexCount, FirstIndex = (uint)(IndexCount + CasterIndexCount + DrownedIndexCount) });
         if (_stepKind > 1)
         {
             _commandTemplate.AsSpan(4 * _placed, 2 * _placed).Fill(new DrawCommand { IndexCount = (uint)DrownedIndexCount, FirstIndex = (uint)(IndexCount + CasterIndexCount) });
@@ -434,10 +445,11 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         }
     }
 
-    // A View's batches of ground: every terrain's, then those of the terrains' Nodes that hold both grounds of a step.
-    private int Grounds => _batchCount > _stepKind * _placed ? 2 * _terrains : _terrains;
+    // A View's batches of ground: every terrain's, then, after the liquids', those of the terrains' Nodes that hold both grounds of a step and
+    // those of the Nodes on their parent's grid.
+    private int Grounds => (_sparseKind - _stepKind + 2) * _terrains;
 
-    private int GroundOf(int n, int view) => (view * _terrains) + (n < _terrains ? n : (_stepKind * _placed) + n - _terrains);
+    private int GroundOf(int n, int view) => (view * _terrains) + (n % _terrains) + (n < _terrains ? 0 : (_stepKind + (n / _terrains) - 1) * _placed);
 
     // In Prepare, before SunShadows.Prepare: the cached cascades that ground on its way through a step moved in take turns.
     [HotPath]
@@ -800,23 +812,32 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             _culls = GrowCulls(_culls, _records.Length, _recordCount);
         }
 
+        // Only the turn into the camera frame's axes: points become camera-relative against the eye in body axes.
+        var axes = camera.Relative(toCamera, centre.Offset, doubleQuat.Identity, 1);
+        var motion = MotionOf(terrain, batch / _terrains, axes, eye.Position, follows, last);
+        _motion[batch] = motion;
+        var moved = new double3(motion.Row0.W, motion.Row1.W, motion.Row2.W).Length();
+
         var surface = terrain.Surface;
         var first = _recordCount;
-        AddGround(drawn, isStep: false, batch, first);
+        AddGround(drawn, GroundDraw.Whole, batch, first);
         var ground = _recordCount - first;
+        var firstSparse = _recordCount;
+        AddGround(drawn, GroundDraw.Sparse, batch + (_sparseKind * _placed), firstSparse);
+        var sparse = _recordCount - firstSparse;
         var firstStep = _recordCount;
         if (IsInSteps(terrain))
         {
-            AddGround(drawn, isStep: true, batch + (_stepKind * _placed), firstStep);
+            AddGround(drawn, GroundDraw.Changing, batch + (_stepKind * _placed), firstStep);
         }
 
         var changing = _recordCount - firstStep;
 
-        void AddGround(ReadOnlySpan<TerrainNode> nodes, bool isStep, int command, int run)
+        void AddGround(ReadOnlySpan<TerrainNode> nodes, GroundDraw draw, int command, int run)
         {
             foreach (var node in nodes)
             {
-                if (!node.Ground || node.NeedsStep != isStep)
+                if (!node.Ground || DrawOf(node, eye.Position, moved) != draw)
                 {
                     continue;
                 }
@@ -860,14 +881,11 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             }
         }
 
-        // Only the turn into the camera frame's axes: points become camera-relative against the eye in body axes.
-        var axes = camera.Relative(toCamera, centre.Offset, doubleQuat.Identity, 1);
         var offset = TerrainPosition.Eye(eye.Position, terrain.Pool.Unit);
         var repeatsPerMetre = 1 / (terrain.Material?.TileSize ?? 4);
         var hexTiled = textured && _hexTiling && _hasHexTiles && terrain.Material!.HexTiled;
         var origin = TextureOrigin(eye.Position, repeatsPerMetre, hexTiled ? HexRepeats : MacroRepeats);
         _looks[batch] = textured ? TerrainLook.Of(terrain.Material?.FarField, eye.Position) with { Textures = new float4(_step > 1 ? 1 : 0, 0, 0, 0) } : default;
-        _motion[batch] = MotionOf(terrain, batch / _terrains, axes, eye.Position, follows, last);
         var prepared = new Batch(
             new DrawConstants
             {
@@ -891,6 +909,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             HiZ.Levels(size),
             terrain,
             Changing: false);
+        _batches[batch + (_sparseKind * _placed)] = prepared with { First = firstSparse, Count = sparse };
         if (IsInSteps(terrain))
         {
             _batches[batch + (_stepKind * _placed)] = prepared with { First = firstStep, Count = changing, Changing = true };
@@ -945,6 +964,23 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         last = now;
         var shift = eye - before.Eye;
         return new TerrainMotion(new float4(before.Row0, (float)shift.X), new float4(before.Row1, (float)shift.Y), new float4(before.Row2, (float)shift.Z));
+    }
+
+    // Which of a terrain's batches a Node's ground is drawn in, each Node in exactly one: the one place that says so. moved: how far the eye has
+    // since the last Frame. A Node is drawn sparse only if it was on its parent's grid then too, or the motion of its points would be wrong.
+    [HotPath]
+    private static GroundDraw DrawOf(in TerrainNode node, double3 eye, double moved) =>
+        node.NeedsStep ? GroundDraw.Changing
+        : TerrainMorph.IsAllTheWay(node.Selection, node.Bounds.DistanceTo(eye) - moved) ? GroundDraw.Sparse
+        : GroundDraw.Whole;
+
+    // Whole: at the Views' step. Sparse: at twice that, as the Node is on its parent's grid, which is what remains; it has the same record, so the
+    // vertices left are the same bits. Changing: by the pipelines with HasStep.
+    private enum GroundDraw
+    {
+        Whole,
+        Sparse,
+        Changing,
     }
 
     // A Node's record: its morph range and rules as the View's selection gave them, its slot and its parent's, its terrain's index among the

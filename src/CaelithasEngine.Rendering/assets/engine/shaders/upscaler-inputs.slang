@@ -4,7 +4,8 @@
 // - the sky's motion where nothing drew (depth 0), the camera's turn alone, as taa.slang's skyMotion reprojects it, so
 //   FSR sees real motion everywhere: the pre-pass leaves 0 there;
 // - the reactive mask: how far each pixel trusts this Frame over its history, ReactiveWeight on an Anime hull's line,
-//   which has no motion of its own to follow, as taa.slang raises its current weight there, and 0 elsewhere.
+//   which has no motion of its own to follow, as taa.slang raises its current weight there, and 0 elsewhere. With FLEETING,
+//   for a View that something fleeting shows in, also the Fleeting Mask's share, up to 0.9 as FSR asks.
 // Only correctly rounded operations: compiled precise.
 
 [[vk::push_constant]] cbuffer UpscalerInputs
@@ -22,11 +23,17 @@
 [[vk::binding(1, 0)]] [format("rg8ui")] Texture2D<uint2> materialTarget;   // roughness and the material byte (ThinGBuffer): R8G8_UINT
 [[vk::binding(2, 0)]] [format("rg16f")] RWTexture2D<float2> motionTarget; // the pre-pass's motion, unjittered
 [[vk::binding(3, 0)]] [format("r8")] RWTexture2D<float> reactiveTarget;
+#ifdef FLEETING
+[[vk::binding(4, 0)]] Texture2D<float> fleetingMask;     // how much of each pixel is something fleeting (taa.slang)
+#endif
 
 // As taa.slang: the most motion the motion target keeps (shading.slang's MotionLargest), and the reactivity of an
 // Anime hull's line.
 static const float MotionLargest = 64.0;
 static const float ReactiveWeight = 0.5;
+#ifdef FLEETING
+static const float MostReactive = 0.9;
+#endif
 static const uint SurfaceOutline = 5;
 
 // taa.slang's skyMotion: the reprojection of a pixel where nothing drew, turned by the camera alone, in widths and
@@ -61,5 +68,10 @@ void main(uint3 id : SV_DispatchThreadID)
     }
 
     uint material = materialTarget.Load(int3(p, 0)).y;
+#ifdef FLEETING
+    float line = ((material >> 2) & 7u) == SurfaceOutline ? ReactiveWeight : 0.0;
+    reactiveTarget[uint2(p)] = max(line, min(fleetingMask.Load(int3(p, 0)), MostReactive));
+#else
     reactiveTarget[uint2(p)] = ((material >> 2) & 7u) == SurfaceOutline ? ReactiveWeight : 0.0;
+#endif
 }

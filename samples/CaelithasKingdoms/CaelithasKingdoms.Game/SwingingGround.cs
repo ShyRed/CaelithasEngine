@@ -52,6 +52,8 @@ internal sealed class SwingingGround(ISurface home, double3 middle)
 
         public SurfaceEstimate Estimate(NodeId node) => ground.Estimate(node);
 
+        public SurfaceClass? SampleClass(double3 direction) => ground.SampleClass(direction);
+
         public LiquidSample SampleLiquid(double3 direction) => ground.SampleLiquid(direction);
 
         public HeightRange LiquidBounds(NodeId node) => ground.LiquidBounds(node);

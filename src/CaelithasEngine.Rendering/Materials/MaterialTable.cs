@@ -17,7 +17,7 @@ namespace CaelithasEngine.Rendering.Materials;
 // every material's textures share by 16-bit slot. Records reach the GPU only when they change, by copies at the start
 // of a Frame; a slot's set is brought up to date before that slot records, so no descriptor changes under a Frame in
 // flight. A record names a texture only once it is resident, and slot 0 is a 1 x 1 white image every set holds from
-// the start, which the shader samples in place of a missing texture: so no lane, even a masked one on a GPU that runs
+// the start, which the shader samples in place of a missing texture, and which an empty slot goes back to: so no lane, even a masked one on a GPU that runs
 // both sides of a branch (llvmpipe), reads an unwritten descriptor or one past the set.
 // Owned by the main thread; nothing allocates once the lists have grown and every texture in use has its slot.
 internal sealed unsafe class MaterialTable : IDisposable
@@ -38,7 +38,10 @@ internal sealed unsafe class MaterialTable : IDisposable
     private readonly VkDescriptorSet[] _sets = new VkDescriptorSet[Swapchain.FramesInFlight];
     private readonly VkImageView[][] _bound = new VkImageView[Swapchain.FramesInFlight][];
     private readonly Staging[] _staging = new Staging[Swapchain.FramesInFlight];
-    private readonly List<Texture> _textures = [];
+    private readonly List<Texture?> _textures = [];
+
+    // Slots given back, with the Record they were last named in: free once no Frame in flight reads them.
+    private readonly Queue<(int Slot, long Record)> _freed = [];
     private readonly List<long> _changed = [];
 
     // Each material's row in this table, the record last written there and the Frame it was last used. Per table, not
@@ -48,6 +51,7 @@ internal sealed unsafe class MaterialTable : IDisposable
     private readonly VkImageView _whiteView;
     private readonly VmaAllocation _whiteMemory;
     private bool _whiteCleared;
+    private long _records;
     private byte[] _mirror;
     private VkBufferCopy[] _regions = new VkBufferCopy[16];
     private VkWriteDescriptorSet[] _writes = new VkWriteDescriptorSet[16];
@@ -155,7 +159,10 @@ internal sealed unsafe class MaterialTable : IDisposable
     public ulong Address => _arena.Address;
 
     // Textures that have a slot.
-    public int TextureCount => _textures.Count;
+    public int TextureCount => _textures.Count - _freed.Count;
+
+    // Materials that have a row.
+    public int RowCount => _rows.Count;
 
     // A frame slot's set, current once Record ran for it this Frame.
     public VkDescriptorSet Set(int slot) => _sets[slot];
@@ -203,6 +210,34 @@ internal sealed unsafe class MaterialTable : IDisposable
         return entry.Row;
     }
 
+    // Gives back a material nothing draws any more: its row, the slots of textures no other material here names, and those
+    // of these textures that were made in code. Another material that names one of them later brings it back (GpuStreaming.Want).
+    // False if there was nothing to give back, as for another renderer's material.
+    public bool Remove(Material material)
+    {
+        var known = _rows.Remove(material, out var entry);
+        if (known)
+        {
+            // Frames in flight may still read the record.
+            _arena.Free(entry.Row, 1);
+        }
+
+        ReadOnlySpan<MaterialTexture> slots =
+        [
+            material.BaseColorTexture, material.NormalTexture, material.MetallicRoughnessTexture, material.OcclusionTexture, material.EmissiveTexture, material.HeightTexture,
+        ];
+        foreach (var slot in slots)
+        {
+            if (slot.Current is { } texture && texture.Holder == _streaming && !IsNamed(texture))
+            {
+                known |= slot.Made is { Stay: TextureStay.Held };
+                Remove(texture, slot.Made is not null);
+            }
+        }
+
+        return known;
+    }
+
     // A loaded mesh's glTF materials as Materials, once, on the main thread once it arrived: textures load by name.
     public void Resolve(Mesh mesh)
     {
@@ -241,6 +276,7 @@ internal sealed unsafe class MaterialTable : IDisposable
             ClearWhite(commands);
         }
 
+        _records++;
         _arena.Record(commands);
         UpdateSet(slot);
         if (_changed.Count == 0)
@@ -345,19 +381,59 @@ internal sealed unsafe class MaterialTable : IDisposable
         {
             _streaming.Want(texture, Math.Max(texture.Width, texture.Height));
         }
+        else
+        {
+            _streaming.Keep(texture);
+        }
 
         if (texture.BindlessSlot < 0)
         {
-            if (_textures.Count + 1 == Capacity)
+            if (_freed.TryPeek(out var freed) && _records - freed.Record > Swapchain.FramesInFlight)
+            {
+                _freed.Dequeue();
+                _textures[freed.Slot - 1] = texture;
+                texture.BindlessSlot = freed.Slot;
+            }
+            else if (_textures.Count + 1 == Capacity)
             {
                 return MaterialRecord.NoTexture;
             }
-
-            _textures.Add(texture);
-            texture.BindlessSlot = _textures.Count;
+            else
+            {
+                _textures.Add(texture);
+                texture.BindlessSlot = _textures.Count;
+            }
         }
 
         return texture.IsResident ? (uint)texture.BindlessSlot : MaterialRecord.NoTexture;
+    }
+
+    private bool IsNamed(Texture texture)
+    {
+        foreach (var material in _rows.Keys)
+        {
+            if (material.Names(texture))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private void Remove(Texture texture, bool isMade)
+    {
+        if (texture.BindlessSlot > 0)
+        {
+            _textures[texture.BindlessSlot - 1] = null;
+            _freed.Enqueue((texture.BindlessSlot, _records));
+            texture.BindlessSlot = -1;
+        }
+
+        if (isMade)
+        {
+            _streaming.Remove(texture);
+        }
     }
 
     [HotPath]
@@ -372,21 +448,27 @@ internal sealed unsafe class MaterialTable : IDisposable
         var count = 0;
         for (var i = 0; i < _textures.Count; i++)
         {
-            var texture = _textures[i];
-            var image = texture.Streamed.Exists ? texture.Streamed : texture.Tail;
-            if (!image.Exists || Same(image.View, bound[i]))
+            var image = _textures[i] is { } texture ? (texture.Streamed.Exists ? texture.Streamed : texture.Tail) : default;
+            if (!image.Exists && Same(bound[i], default))
             {
                 continue;
             }
 
-            bound[i] = image.View;
+            // A slot whose image goes turns back to the white one before that: the driver may give the freed view's handle again.
+            var view = image.Exists ? image.View : _whiteView;
+            if (Same(view, bound[i]))
+            {
+                continue;
+            }
+
+            bound[i] = view;
             if (count == _writes.Length)
             {
                 Array.Resize(ref _writes, count * 2);
                 Array.Resize(ref _images, count * 2);
             }
 
-            _images[count] = new VkDescriptorImageInfo { Sampler = _sampler, ImageView = image.View, ImageLayout = VkImageLayout.ShaderReadOnlyOptimal };
+            _images[count] = new VkDescriptorImageInfo { Sampler = _sampler, ImageView = view, ImageLayout = VkImageLayout.ShaderReadOnlyOptimal };
             _writes[count++] = new VkWriteDescriptorSet
             {
                 DstSet = _sets[slot],

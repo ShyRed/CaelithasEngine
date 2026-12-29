@@ -52,6 +52,9 @@ internal sealed class DrawnGround : ISurface
     /// <summary>Whether its coarse ground is the body's own: false while its rivers are still laid out and noise stands for their hills.</summary>
     public bool HasItsRivers { get; init; } = true;
 
+    /// <summary>What covers its places; null for nothing.</summary>
+    public PlaceClasses? Classes { get; init; }
+
     /// <summary>In how many regions it differs from coarse ground.</summary>
     public int Changes => _field.Changed;
 
@@ -106,7 +109,7 @@ internal sealed class DrawnGround : ISurface
         }
 
         var field = new Field(_cut, coarse, changes);
-        var after = new DrawnGround(_cut, field, set, sizes, errors ?? _errors, _sea, Radius) { HasItsRivers = hasItsRivers };
+        var after = new DrawnGround(_cut, field, set, sizes, errors ?? _errors, _sea, Radius) { HasItsRivers = hasItsRivers, Classes = Classes };
         return new Step(this, after, isChanged, !ReferenceEquals(coarse, _field.Coarse) ? HighestChange(this, after) : coarse.Rivers is null ? largest : RiverField.MostOf(largest));
     }
 
@@ -188,6 +191,8 @@ internal sealed class DrawnGround : ISurface
 
     public SurfaceSample Sample(double3 direction) =>
         _field.Rivers is null ? RockyGround.Sample(_field, Radius, direction) : RiverGround.Sample(_field, Radius, direction);
+
+    public SurfaceClass? SampleClass(double3 direction) => Classes?.At(this, _sea, direction);
 
     public LiquidSample SampleLiquid(double3 direction) => _field.Rivers is null ? _sea : RiverGround.SampleLiquid(_field, _sea, direction);
 

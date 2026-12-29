@@ -43,7 +43,7 @@ Days are nominal [A]. **Look:** Ref needs a Reference Set, OK the maintainer's a
 | B4 | Bodies that bend: skinning, their motion and shadows | Rendering, Animation | 5 | B2, spike 4 | – |
 | B5 | Red deer: the first animal Generator, coat without strands | Procedural, sample | 6 | B4, spike 5 | Ref, OK |
 | B6 | A herd: grazing, fleeing, animation Detail Levels, Low's own path | Animation, Rendering, sample | 4 | B5 | OK |
-| B7 | A ruined tower: openings, mortar, stepped footing, trees kept away | Procedural, sample | 5 | B1 | Ref, OK |
+| B7 | A ruined tower: openings, mortar, stepped footing, trees kept away. In two parts: the [Generator for stone buildings](../design/structures.md#stone-buildings), whole or as ruins, then the tower in the sample | Procedural, sample | 5 | B1 | Ref, OK |
 | B8 | A person in helm or hood; clips and blending; a camera behind them | Procedural, Animation, Cook, sample | 9 | B3, B4 | Ref, OK |
 | B9 | Horse, Seat, riding | Procedural, Physics, sample | 7 | B5, B8 | Ref, OK |
 | B10 | The second half: weather core and wind, Gameplay waves, the transparent pass and clear water, boat, glider, cart | several; cut into slices when it starts | about 26 | B3, W6a | Ref, OK |

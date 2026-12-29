@@ -3,141 +3,9 @@ using System.Runtime.CompilerServices;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Procedural.Climate;
+using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasEngine.Procedural.Bodies;
-
-/// <summary>What liquid covers a place, for a <see cref="SurfaceClass"/>.</summary>
-public enum SurfaceLiquid
-{
-    /// <summary>None: dry land.</summary>
-    None,
-
-    /// <summary>The sea.</summary>
-    Sea,
-
-    /// <summary>A lake: a hollow without a way out, where rain falls.</summary>
-    Lake,
-}
-
-/// <summary>One kind of ground: a name, and the places it covers.</summary>
-/// <remarks>
-/// <para>
-/// Each range asks for one thing, and a place has to fit all of them. A range goes from its first number up to its second, without
-/// that one; null leaves an end open, and a range nobody sets asks for nothing.
-/// </para>
-/// <para>Temperatures are in kelvin and those of the ground at its own height, or of the water's surface.</para>
-/// </remarks>
-/// <example>
-/// <code>
-/// var moss = new SurfaceClass("moss") { Warmest = (275, 281), Wetness = (3, null) };
-/// </code>
-/// </example>
-/// <param name="Name">What the game calls it. No two rows of a table share one.</param>
-[GameplayOutput]
-public readonly record struct SurfaceClass(string Name) : IRecipe
-{
-    /// <summary>The year's mean temperature.</summary>
-    public (double? From, double? To) Mean { get; init; }
-
-    /// <summary>The mean of the coldest time of year.</summary>
-    public (double? From, double? To) Coldest { get; init; }
-
-    /// <summary>The mean of the warmest time of year.</summary>
-    public (double? From, double? To) Warmest { get; init; }
-
-    /// <summary>Rain and snow, in metres of water a year. Earth's land has about 0.75.</summary>
-    public (double? From, double? To) Rain { get; init; }
-
-    /// <summary>The rain against what a place so warm needs to be more than dry, Köppen's border of dry climates: under 0.5 is
-    /// desert, up to 1 dry grass, and forest from about 1.7.</summary>
-    public (double? From, double? To) Wetness { get; init; }
-
-    /// <summary>The year's rain and snow against what would melt there, or go into the air, in a year: from 1 on snow stays and
-    /// becomes ice.</summary>
-    public (double? From, double? To) Snow { get; init; }
-
-    /// <summary>Metres above the sea's level, or above the radius on a body without a sea.</summary>
-    public (double? From, double? To) Height { get; init; }
-
-    /// <summary>The air's pressure at height 0, in bar.</summary>
-    public (double? From, double? To) Pressure { get; init; }
-
-    /// <summary>How young the ground is, 0 to 1: 1 on a volcano that still grows, 0 away from young ones and on every body without
-    /// <see cref="Landforms.VolcanoChains"/>.</summary>
-    public (double? From, double? To) Young { get; init; }
-
-    /// <summary>What covers it; null for whatever there is.</summary>
-    public SurfaceLiquid? Liquid { get; init; }
-
-    /// <inheritdoc/>
-    public void Write(ref RecipeWriter writer)
-    {
-        // Only what is asked for, each under its name: so a question that joins later moves no table made before.
-        writer.Write("class");
-        writer.Write(Name);
-        WriteRange(ref writer, "mean", Mean);
-        WriteRange(ref writer, "coldest", Coldest);
-        WriteRange(ref writer, "warmest", Warmest);
-        WriteRange(ref writer, "rain", Rain);
-        WriteRange(ref writer, "wetness", Wetness);
-        WriteRange(ref writer, "snow", Snow);
-        WriteRange(ref writer, "height", Height);
-        WriteRange(ref writer, "pressure", Pressure);
-        WriteRange(ref writer, "young", Young);
-        if (Liquid is { } liquid)
-        {
-            writer.Write("liquid");
-            writer.Write((int)liquid);
-        }
-
-        static void WriteRange(ref RecipeWriter writer, string name, (double? From, double? To) range)
-        {
-            if (range is not (null, null))
-            {
-                writer.Write(name);
-                writer.Write(range.From);
-                writer.Write(range.To);
-            }
-        }
-    }
-
-    [Deterministic]
-    internal bool Fits(in SurfacePlace place) =>
-        (Liquid is not { } liquid || liquid == place.Liquid)
-        && Holds(Warmest, place.Warmest) && Holds(Coldest, place.Coldest) && Holds(Mean, place.Mean)
-        && Holds(Wetness, place.Wetness) && Holds(Rain, place.Rain) && Holds(Snow, place.Snow)
-        && Holds(Height, place.Height) && Holds(Pressure, place.Pressure) && Holds(Young, place.Young);
-
-    internal void ThrowIfUnworkable(string name)
-    {
-        if (string.IsNullOrWhiteSpace(Name))
-        {
-            throw new ArgumentException("A Surface Class needs a name.", name);
-        }
-
-        ThrowIfEmpty(nameof(Mean), Mean);
-        ThrowIfEmpty(nameof(Coldest), Coldest);
-        ThrowIfEmpty(nameof(Warmest), Warmest);
-        ThrowIfEmpty(nameof(Rain), Rain);
-        ThrowIfEmpty(nameof(Wetness), Wetness);
-        ThrowIfEmpty(nameof(Snow), Snow);
-        ThrowIfEmpty(nameof(Height), Height);
-        ThrowIfEmpty(nameof(Pressure), Pressure);
-        ThrowIfEmpty(nameof(Young), Young);
-    }
-
-    // NaN is in no range and before none, so it is found here too.
-    private void ThrowIfEmpty(string value, (double? From, double? To) range)
-    {
-        if (!((range.From ?? double.NegativeInfinity) < (range.To ?? double.PositiveInfinity)))
-        {
-            throw new ArgumentException($"Surface Class '{Name}' fits no place: its {value} goes from {range.From} to {range.To}.");
-        }
-    }
-
-    private static bool Holds((double? From, double? To) range, double value) =>
-        (range.From is not { } from || value >= from) && (range.To is not { } to || value < to);
-}
 
 /// <summary>The kinds of ground a body has, in order: the first row that fits a place covers it.</summary>
 /// <remarks>
@@ -171,6 +39,9 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
 
     private const double Freezing = BodyClimate.Freezing;
 
+    // Degrees from which on bare rock shows, and no snow stays that could become ice.
+    private const double Steep = 35;
+
     private readonly SurfaceClass[] _rows;
 
     private SurfaceClasses(SurfaceClass[] rows) => _rows = rows;
@@ -180,7 +51,7 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
 
     /// <summary>Earth's Biomes where there is air and rain, and ice, lava and regolith for other worlds.</summary>
     /// <remarks>
-    /// "sea", "lake", "ice", "lava", "old lava", "regolith", "polar desert", "tundra", "hot desert", "cold desert", "savanna", "tropical seasonal
+    /// "sea", "lake", "rock", "ice", "lava", "old lava", "river bank", "regolith", "polar desert", "tundra", "hot desert", "cold desert", "savanna", "tropical seasonal
     /// forest", "tropical rain forest", "boreal forest", "steppe", "woodland", "temperate rain forest", "temperate forest".
     /// Another version of the engine may have other rows or borders here, and says so with the stage's version. A game whose classes must
     /// stay as they are stores the rows with its save.
@@ -189,11 +60,15 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
     [
         new("sea") { Liquid = SurfaceLiquid.Sea },
         new("lake") { Liquid = SurfaceLiquid.Lake },
+
+        // Before ice and lava: neither soil nor snow stays on a steep face, wherever it is.
+        new("rock") { Slope = (Steep, null) },
         new("ice") { Snow = (1, null), Warmest = (null, Freezing + 10) },
 
         // Forest takes a flow back within some hundred years where it is wet; where it is dry it lies bare for as long as volcanoes last.
         new("lava") { Young = (0.95, null) },
         new("old lava") { Young = (0.3, null), Wetness = (null, 0.5) },
+        new("river bank") { OverWater = (null, 3) },
         new("regolith") { Pressure = (null, BodyNature.LeastAir) },
         new("polar desert") { Warmest = (null, Freezing + 3) },
         new("tundra") { Warmest = (null, Freezing + 10) },
@@ -209,11 +84,12 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
         new("temperate forest"),
     ]);
 
-    /// <summary>A world where nothing grows, whatever its Climate: "sea", "lake", "ice", "lava" and "regolith".</summary>
+    /// <summary>A world where nothing grows, whatever its Climate: "sea", "lake", "rock", "ice", "lava" and "regolith".</summary>
     public static SurfaceClasses Lifeless { get; } = Of(
     [
         new("sea") { Liquid = SurfaceLiquid.Sea },
         new("lake") { Liquid = SurfaceLiquid.Lake },
+        new("rock") { Slope = (Steep, null) },
         new("ice") { Snow = (1, null), Warmest = (null, Freezing + 10) },
         new("lava") { Young = (0.3, null) },
         new("regolith"),
@@ -237,8 +113,8 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
 
         for (var k = 0; k < rows.Length; k++)
         {
-            rows[k].ThrowIfUnworkable(nameof(rows));
-            foreach (ref readonly var other in rows[..k])
+            ThrowIfUnworkable(rows[k], nameof(rows));
+            foreach (var other in rows[..k])
             {
                 if (other.Name == rows[k].Name)
                 {
@@ -289,7 +165,7 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
     {
         for (var k = 0; k < _rows.Length; k++)
         {
-            if (_rows[k].Fits(place))
+            if (Fits(_rows[k], place))
             {
                 return k;
             }
@@ -301,14 +177,56 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
     internal void Write(ref RecipeWriter writer)
     {
         writer.Write(_rows.Length);
-        foreach (ref readonly var row in _rows.AsSpan())
+        foreach (var row in _rows)
         {
             row.Write(ref writer);
         }
     }
+
+    // The liquid first, then what most often says no.
+    [Deterministic]
+    private static bool Fits(SurfaceClass row, in SurfacePlace place) =>
+        (row.Liquid is not { } liquid || liquid == place.Liquid)
+        && Holds(row.Slope, place.Slope) && Holds(row.OverWater, place.OverWater)
+        && Holds(row.Warmest, place.Warmest) && Holds(row.Coldest, place.Coldest) && Holds(row.Mean, place.Mean)
+        && Holds(row.Wetness, place.Wetness) && Holds(row.Rain, place.Rain) && Holds(row.Snow, place.Snow)
+        && Holds(row.Height, place.Height) && Holds(row.Pressure, place.Pressure) && Holds(row.Young, place.Young);
+
+    private static bool Holds((double? From, double? To) range, double value) =>
+        (range.From is not { } from || value >= from) && (range.To is not { } to || value < to);
+
+    private static void ThrowIfUnworkable(SurfaceClass row, string name)
+    {
+        if (string.IsNullOrWhiteSpace(row?.Name))
+        {
+            throw new ArgumentException("A Surface Class needs a name.", name);
+        }
+
+        ThrowIfEmpty(nameof(row.Mean), row.Mean);
+        ThrowIfEmpty(nameof(row.Coldest), row.Coldest);
+        ThrowIfEmpty(nameof(row.Warmest), row.Warmest);
+        ThrowIfEmpty(nameof(row.Rain), row.Rain);
+        ThrowIfEmpty(nameof(row.Wetness), row.Wetness);
+        ThrowIfEmpty(nameof(row.Snow), row.Snow);
+        ThrowIfEmpty(nameof(row.Height), row.Height);
+        ThrowIfEmpty(nameof(row.Pressure), row.Pressure);
+        ThrowIfEmpty(nameof(row.Young), row.Young);
+        ThrowIfEmpty(nameof(row.Slope), row.Slope);
+        ThrowIfEmpty(nameof(row.OverWater), row.OverWater);
+
+        // NaN is in no range and before none, so it is found here too.
+        void ThrowIfEmpty(string value, (double? From, double? To) range)
+        {
+            if (!((range.From ?? double.NegativeInfinity) < (range.To ?? double.PositiveInfinity)))
+            {
+                throw new ArgumentException($"Surface Class '{row.Name}' fits no place: its {value} goes from {range.From} to {range.To}.", name);
+            }
+        }
+    }
 }
 
-/// <summary>What a table is asked about: everything a <see cref="SurfaceClass"/> may ask of a place.</summary>
+/// <summary>What a table is asked about: everything a <see cref="SurfaceClass"/> may ask of a place. What isn't known is NaN, which is in
+/// no range.</summary>
 [Deterministic]
 internal readonly record struct SurfacePlace
 {
@@ -319,10 +237,14 @@ internal readonly record struct SurfacePlace
     /// <param name="pressure">In bar.</param>
     /// <param name="young">0 to 1.</param>
     /// <param name="liquid">What covers it.</param>
-    public SurfacePlace(double mean, double swing, double rain, double height, double pressure, double young, SurfaceLiquid liquid)
+    /// <param name="slope">In degrees.</param>
+    /// <param name="overWater">In metres above the river nearby.</param>
+    public SurfacePlace(
+        double mean, double swing, double rain, double height, double pressure, double young, SurfaceLiquid liquid, double slope = double.NaN, double overWater = double.NaN)
     {
         (Mean, Coldest, Warmest) = (mean, Math.Max(BodyClimate.Least, mean - swing), mean + swing);
         (Rain, Height, Pressure, Young, Liquid) = (rain, height, pressure, young, liquid);
+        (Slope, OverWater) = (slope, overWater);
 
         // Köppen's border for rain without a season is 20 mm for each degree above −7 °C (Peel et al. 2007). It would be none in the
         // cold, where even frozen ground needs a little to be more than dry.
@@ -349,6 +271,10 @@ internal readonly record struct SurfacePlace
     public double Young { get; }
 
     public SurfaceLiquid Liquid { get; }
+
+    public double Slope { get; }
+
+    public double OverWater { get; }
 
     // The mean of a wave's highest quarter against its crest: three months of summer.
     private const double SummerShare = 0.9;
