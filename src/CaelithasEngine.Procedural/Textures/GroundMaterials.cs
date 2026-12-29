@@ -192,7 +192,7 @@ public static class GroundMaterials
             (g.Blend(BlendMode.Multiply, wrinkles, g.Levels(form, 0.1, 0.5)), 0.05), (grain, 0.07), (splits, -0.12));
         height = g.Levels(height, 0.09, 0.98);
 
-        var colour = Shades(g, height, ground.Skin, 0.12f, 0.75f, 1.35f, 2.3f);
+        var colour = Shades(g, height, ground.Skin, 0.15f, 0.95f, 1.7f, 2.9f);
         colour = Shade(g, colour, its, 0.65, 1.35);
         colour = Shade(g, colour, wrinkles, 0.6, 1.5);
         colour = Shade(g, colour, g.Levels(grain, 0.25, 0.75), 0.45, 1.55);
@@ -215,12 +215,13 @@ public static class GroundMaterials
         int Cells(double metres) => Math.Clamp((int)Math.Round(tile / metres), 1, 512);
         var grain = g.Noise(NoiseKind.Fbm, Cells(0.7 * ground.Smallest), 4, 1);
 
-        // Three sizes, each lying over the next smaller, and what is between the smallest.
+        // Three sizes, each lying over the next smaller, and what is between the smallest. Where few are large the smaller ones make the relief.
+        var even = 1 - ground.Coarse;
         var stones = g.Levels(g.Noise(NoiseKind.Fbm, Cells(1.5 * ground.Smallest), 3, 2), 0, 1, 0, 0.06);
         var numbers = g.Constant(0);
         ReadOnlySpan<(double Width, double Cover, double Top)> sizes =
         [
-            (ground.Largest, 3 * ground.Coarse, 1), (Math.Sqrt(ground.Largest * ground.Smallest), 2.6, 0.72), (ground.Smallest, 1.9, 0.5),
+            (ground.Largest, 3 * ground.Coarse, 1), (Math.Sqrt(ground.Largest * ground.Smallest), 2.6, 0.72 + (0.26 * even)), (ground.Smallest, 1.9, 0.5 + (0.3 * even)),
         ];
         for (var k = 0; k < sizes.Length; k++)
         {
