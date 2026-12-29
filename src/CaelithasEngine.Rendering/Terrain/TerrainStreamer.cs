@@ -579,14 +579,9 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
             return 1;
         }
 
-        return Math.Clamp(HeightOf(eye) / TerrainOptions.HighReachFrom, 1, _options.HighReach);
-    }
-
-    // An eye's height over the ground below it, in metres.
-    public double HeightOf(in TerrainEye eye)
-    {
         var distance = Math.Sqrt(double3.Dot(eye.Position, eye.Position));
-        return distance > 0 ? distance - _surface.Radius - _surface.Sample(eye.Position * (1 / distance)).Height : 0;
+        var height = distance > 0 ? distance - _surface.Radius - _surface.Sample(eye.Position * (1 / distance)).Height : 0;
+        return Math.Clamp(height / TerrainOptions.HighReachFrom, 1, _options.HighReach);
     }
 
     // What the GPU cull's pyramids hid of the Nodes in view, read back by TerrainDraw two Frames late.
