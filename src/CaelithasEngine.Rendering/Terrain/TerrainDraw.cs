@@ -50,6 +50,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     // Every pipeline has a second one for a terrain that goes through a step (TerrainDraw.Steps.cs): the other draw pipelines in
     // the second half of their arrays.
     private VkPipeline _stepCaster;
+    private readonly VkPipelineCache _pipelineCache;
     private VkPipeline _stepWire;
     private readonly VkDescriptorSetLayout _shadowSetLayout;
 
@@ -184,6 +185,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         _layout = layout;
         _sceneFormat = sceneFormat;
         _depthFormat = depthFormat;
+        _pipelineCache = cache;
         _wire = CreateDrawPipelines(cache, _pipelines);
         _caster = CreateCaster(cache);
 
@@ -425,7 +427,13 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                 continue;
             }
 
-            table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _pipelines[PipelineOf(preset, batch, prepass)]);
+            var pipeline = PipelineOf(preset, batch, prepass);
+            if (_pipelines[pipeline].IsNull())
+            {
+                FinishSteps();
+            }
+
+            table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _pipelines[pipeline]);
 
             table.vkCmdBindIndexBuffer.Invoke(commands, _indices, default, VkIndexType.UInt16);
             DrawPhase(commands, batch, b, late ? 1 : 0, viewConstants, work, visible);
@@ -1209,6 +1217,8 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         {
             CreateAllWaterPipelines(cache);
         }
+
+        _presetsToCome = 0;
     }
 
     // Each Frame, before Prepare: whether ground that asks for it is read through hexagons (RenderingSettings.HexTiling). Makes
@@ -1261,6 +1271,11 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                     return;
                 }
 
+                if (work is not null && work.Skips(preset))
+                {
+                    continue;
+                }
+
                 into[(preset * PresetPipelines) + k] = CreatePipeline(
                     cache, _modules[preset], preset, "terrainVertex\0"u8, "texturedFragment\0"u8, TerrainPipeline.Shading, farField: k > FirstHexPipeline, step: step, hexTiled: true);
             }
@@ -1271,6 +1286,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     [HotPath]
     public void UseClasses(VkPipelineCache cache)
     {
+        AdvanceSteps(cache);
         if (_hasClasses || !AnyWithClasses(_content.Terrains))
         {
             return;
@@ -1315,6 +1331,11 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                     return;
                 }
 
+                if (work is not null && work.Skips(preset))
+                {
+                    continue;
+                }
+
                 var kind = k - FirstClassPipeline;
                 into[(preset * PresetPipelines) + k] = kind == 4
                     ? CreatePipeline(cache, _modules[preset], preset, "prepassVertex\0"u8, "texturedPrepass\0"u8, TerrainPipeline.Prepass, step: step, classes: true)
@@ -1352,6 +1373,11 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             }
 
             var preset = i / PresetPipelines;
+            if (work is not null && work.Skips(preset))
+            {
+                continue;
+            }
+
             into[i] = (i % PresetPipelines) switch
             {
                 0 => CreatePipeline(cache, _modules[preset], preset, "standInVertex\0"u8, "terrainFragment\0"u8, TerrainPipeline.Shading, step: step),
@@ -1363,7 +1389,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             };
         }
 
-        return (_gpu.EnabledFeatures & DeviceFeatures.FillModeNonSolid) != 0
+        return (_gpu.EnabledFeatures & DeviceFeatures.FillModeNonSolid) != 0 && work is not { MakesShared: false }
             ? CreatePipeline(cache, _modules[0], 0, "wireVertex\0"u8, "wireFragment\0"u8, TerrainPipeline.Wire, step: step)
             : default;
     }

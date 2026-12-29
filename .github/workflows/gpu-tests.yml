@@ -168,6 +168,9 @@ jobs:
       - name: Report the main menu Scripted Runs' durations
         if: always()
         run: grep -ho "[^>]*main menu Scripted Run by [A-Za-z]* took [0-9.]* s[^<]*" artifacts/TestResults/*.trx || true
+      - name: Report where the test of ground by Surface Class spends its time
+        if: always()
+        run: grep -ho "[^>]*Ground by Surface Class took[^<]*" artifacts/TestResults/*.trx || true
       - name: Report the noise parity probe and its timings
         if: always()
         run: |
