@@ -10,32 +10,36 @@ internal sealed class ObjectLayers : IDisposable
 {
     private const int Capacity = 64;
 
-    private readonly List<(LayerMask On, LayerMask Wants)> _used = [];
+    // Jolt's trees of bodies: what is fixed, and what moves, so that a step of a walker leaves the forest's tree as it is.
+    private const byte Fixed = 0;
+    private const byte Moving = 1;
+    private const int Trees = 2;
+
+    private readonly List<(LayerMask On, LayerMask Wants, bool Moves)> _used = [];
     private readonly BroadPhaseLayerInterfaceTable _broad;
     private readonly ObjectLayerPairFilterTable _pairs;
     private readonly ObjectVsBroadPhaseLayerFilterTable _objectVsBroad;
 
     public ObjectLayers()
     {
-        // One tree for all: everything is static so far. Whatever moves gets a second one.
-        _broad = BroadPhaseLayerInterfaceTable.Create(Capacity, 1);
+        _broad = BroadPhaseLayerInterfaceTable.Create(Capacity, Trees);
         _pairs = ObjectLayerPairFilterTable.Create(Capacity);
         for (ushort layer = 0; layer < Capacity; layer++)
         {
-            _broad.MapObjectToBroadPhaseLayer(layer, 0);
+            _broad.MapObjectToBroadPhaseLayer(layer, Fixed);
         }
 
         // It copies what the pairs say now, which is nothing: only Jolt's own step reads it, and nothing dynamic is in one.
-        _objectVsBroad = ObjectVsBroadPhaseLayerFilterTable.Create(_broad, 1, _pairs, Capacity);
+        _objectVsBroad = ObjectVsBroadPhaseLayerFilterTable.Create(_broad, Trees, _pairs, Capacity);
     }
 
     public void Init(PhysicsSystem system, int maxBodies) => system.Init((uint)maxBodies, 0, 1024, 1024, _broad, _objectVsBroad, _pairs);
 
     /// <summary>The object layer of things on <paramref name="on"/> that ask for <paramref name="wants"/>. Two things meet if
-    /// either asks for the other.</summary>
-    public ushort Of(LayerMask on, LayerMask wants)
+    /// either asks for the other. <paramref name="moves"/>: whether they are bodies that move.</summary>
+    public ushort Of(LayerMask on, LayerMask wants, bool moves = false)
     {
-        var index = _used.IndexOf((on, wants));
+        var index = _used.IndexOf((on, wants, moves));
         if (index >= 0)
         {
             return (ushort)index;
@@ -47,10 +51,11 @@ internal sealed class ObjectLayers : IDisposable
         }
 
         index = _used.Count;
-        _used.Add((on, wants));
+        _used.Add((on, wants, moves));
+        _broad.MapObjectToBroadPhaseLayer((ushort)index, moves ? Moving : Fixed);
         for (var other = 0; other <= index; other++)
         {
-            var (otherOn, otherWants) = _used[other];
+            var (otherOn, otherWants, _) = _used[other];
             if ((wants & otherOn) != default || (otherWants & on) != default)
             {
                 _pairs.EnableCollision((ushort)index, (ushort)other);
