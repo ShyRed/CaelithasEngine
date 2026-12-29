@@ -8,9 +8,8 @@ namespace CaelithasEngine.Rendering.Tests.Terrain;
 /// <param name="ahead">A unit direction, the way the rivers go.</param>
 /// <param name="left">Another one, square to it, to their left.</param>
 /// <param name="width">From bank to bank, in metres.</param>
-/// <param name="offsets">How far to the left of the great circle each river's middle lies, in metres.</param>
-/// <param name="swing">How far they swing to either side, in metres.</param>
-internal sealed class RiverSurface(double radius, double3 ahead, double3 left, double width, double[] offsets, double swing = 0) : ISurface
+/// <param name="rivers">How far to the left of the great circle each river's middle lies, and how far it swings to either side, in metres.</param>
+internal sealed class RiverSurface(double radius, double3 ahead, double3 left, double width, (double Offset, double Swing)[] rivers) : ISurface
 {
     private const double Banks = 3;
     private const double Reach = 800;
@@ -59,22 +58,22 @@ internal sealed class RiverSurface(double radius, double3 ahead, double3 left, d
     {
         var (along, aside) = (radius * Math.Asin(double3.Dot(direction, ahead)), radius * Math.Asin(double3.Dot(direction, left)));
         var nearest = double.MaxValue;
-        foreach (var offset in offsets)
+        foreach (var (offset, swing) in rivers)
         {
-            var across = swing == 0 || Math.Abs(aside - offset) > swing + Reach ? aside - offset : AcrossBends(along, aside - offset);
+            var across = swing == 0 || Math.Abs(aside - offset) > swing + Reach ? aside - offset : AcrossBends(along, aside - offset, swing);
             nearest = Math.Abs(across) < Math.Abs(nearest) ? across : nearest;
         }
 
         return nearest;
     }
 
-    private double AcrossBends(double along, double aside)
+    private double AcrossBends(double along, double aside, double swing)
     {
         var (least, side) = (double.MaxValue, 0.0);
         for (var from = along - Reach; from < along + Reach; from += Piece)
         {
-            var way = new double2(Piece, Middle(from + Piece) - Middle(from));
-            var off = new double2(along - from, aside - Middle(from));
+            var way = new double2(Piece, Middle(from + Piece, swing) - Middle(from, swing));
+            var off = new double2(along - from, aside - Middle(from, swing));
             var crossed = (way.X * off.Y) - (way.Y * off.X);
             off -= way * Math.Clamp(((off.X * way.X) + (off.Y * way.Y)) / ((way.X * way.X) + (way.Y * way.Y)), 0, 1);
             var distance = (off.X * off.X) + (off.Y * off.Y);
@@ -84,7 +83,7 @@ internal sealed class RiverSurface(double radius, double3 ahead, double3 left, d
         return Math.CopySign(Math.Sqrt(least), side);
     }
 
-    private double Middle(double along) => swing * Math.Sin(2 * Math.PI * along / _bend);
+    private double Middle(double along, double swing) => swing * Math.Sin(2 * Math.PI * along / _bend);
 
     private double Height(double3 direction) => Math.Clamp(Math.Abs(Across(direction)) - (width / 2), -1, Banks);
 }
