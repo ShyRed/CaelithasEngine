@@ -19,7 +19,7 @@ The player's way to other planets, and the run steps for looking at generated bo
 ## To another world and back
 
 - **`--world 5`** asks for a rocky body of the home's Star System by its index there. `--world 5:frozen` makes a starting point of [`BodyRecipe`](body-recipes.md#parameters) in its place, and `--world 5:frozen:7` another Seed of it. `5:noise` is `5:temperate` with hills of noise and no river's bed, to measure what rivers cost. Mass and size stay the body's own. It is made from then on, whatever the player does.
-- **`--go`** cuts to the orbit of the one asked for last, once its map is laid out and a landing place is found. There, `--stop` takes `land`, `orbit` and `globe`, and `--descend` goes down.
+- **`--go`** cuts to the orbit of the one asked for last, once its map is laid out and a landing place is found. There, `--stop` takes `land`, `orbit`, `globe` and a place, `at:<latitude>,<longitude>,<azimuth>[,<height>[,<pitch>[,<minutes after sunrise>]]]`, and `--descend` goes down.
 - **`--home`** cuts back to where the player stood.
 - **`--tour 4:go,9:down:15,31:home`** does these at their seconds while a `--record` or a `--measure` without segments after it runs. `land` cuts to the ground.
 - **`--time hold`** stops Universe Time, so that two runs show a place under the same sun. **`--time 6000`** lets it jump ahead by so many seconds, held or not: 6,000 are five minutes of play.

@@ -290,7 +290,7 @@ The family a rock Recipe starts from (Boulder, Slab, Pebble or Cliff Chunk): whi
 _Avoid_: rock type, archetype, preset (that is a Shading Preset)
 
 **Texture Graph**:
-An immutable C# value of tileable, pure ops over float tiles (noise, Worley, gradient, splat, blend, warp, blur, levels, map, height-to-normal, curvature, height-to-AO) that a material Recipe carries. Every op tiles by a whole period, so the maps it makes repeat without seams.
+An immutable C# value of tileable, pure ops over float tiles (noise, Worley, waves, gradient, splat, blend, warp, blur, levels, map, height-to-normal, curvature, height-to-AO) that a material Recipe carries. Every op tiles by a whole period, so the maps it makes repeat without seams.
 _Avoid_: shader graph, node graph (alone), substance
 
 **Material Bundle**:
