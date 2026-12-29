@@ -817,7 +817,6 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         var motion = MotionOf(terrain, batch / _terrains, axes, eye.Position, follows, last);
         _motion[batch] = motion;
         var moved = new double3(motion.Row0.W, motion.Row1.W, motion.Row2.W).Length();
-        var isHigh = streamer.HeightOf(eye) > TerrainOptions.HighReachFrom;
 
         var surface = terrain.Surface;
         var first = _recordCount;
@@ -838,7 +837,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         {
             foreach (var node in nodes)
             {
-                if (!node.Ground || DrawOf(node, eye.Position, moved, isHigh) != draw)
+                if (!node.Ground || DrawOf(node, eye.Position, moved, _step * DetailView.Spacing(surface.Radius, node.Node.Level)) != draw)
                 {
                     continue;
                 }
@@ -967,13 +966,17 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         return new TerrainMotion(new float4(before.Row0, (float)shift.X), new float4(before.Row1, (float)shift.Y), new float4(before.Row2, (float)shift.Z));
     }
 
+    // A Node whose points lie farther apart than this many metres is drawn whole: their heights give the ground its colours, and with twice that
+    // between them the snow's edge gets softer, which shows from orbit. By the Node, so no height of the eye switches all at once.
+    private const double MostApart = 200;
+
     // Which of a terrain's batches a Node's ground is drawn in, each Node in exactly one: the one place that says so. moved: how far the eye has
-    // since the last Frame. A Node is drawn sparse only if it was on its parent's grid then too, or the motion of its points would be wrong. isHigh: whether the eye looks
-    // from high up, where one sees the colours the heights of all its points give, such as the snow's edge.
+    // since the last Frame. A Node is drawn sparse only if it was on its parent's grid then too, or the motion of its points would be wrong. apart: how far
+    // apart its points lie, drawn whole, in metres.
     [HotPath]
-    private static GroundDraw DrawOf(in TerrainNode node, double3 eye, double moved, bool isHigh) =>
+    private static GroundDraw DrawOf(in TerrainNode node, double3 eye, double moved, double apart) =>
         node.NeedsStep ? GroundDraw.Changing
-        : !isHigh && TerrainMorph.IsAllTheWay(node.Selection, node.Bounds.DistanceTo(eye) - moved) ? GroundDraw.Sparse
+        : apart <= MostApart && TerrainMorph.IsAllTheWay(node.Selection, node.Bounds.DistanceTo(eye) - moved) ? GroundDraw.Sparse
         : GroundDraw.Whole;
 
     // Whole: at the Views' step. Sparse: at twice that, as the Node is on its parent's grid, which is what remains; it has the same record, so the
