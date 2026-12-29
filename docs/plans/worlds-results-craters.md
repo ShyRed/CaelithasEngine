@@ -53,7 +53,7 @@ At Low the grid is twice as coarse, and a crater missed grows with the grid, not
 | 1.3 m | 1.83 | 1.14 | 1.29 | 1.73 |
 | 0.3 m | 1.83 | 1.11 | 1.19 | 1.52 |
 
-The bar is 1.5 for the mean of each level. So terraces have 0.04 ms left at 21 m, 0.13 at 167 m and 0.2 to 0.6 elsewhere.
+These times and those to choose Nodes are from eight rows of lists a level; there are two now, not timed yet. The bar is 1.5 for the mean of each level. So terraces have 0.04 ms left at 21 m, 0.13 at 167 m and 0.2 to 0.6 elsewhere.
 
 **To choose Nodes,** on the main thread, mean of twelve places: a first look takes 0.6 to 1.8 ms at High and 0.9 to 2.3 at Low (0.2 to 1.3 without craters; bar 3), a Frame in flight at most 0.09 ms more (bar 0.1).
 
