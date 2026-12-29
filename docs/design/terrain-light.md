@@ -1,0 +1,34 @@
+# Light Tiles: finer light on rough ground
+
+Status: built beside W5h's mountains · Package: `CaelithasEngine.Rendering` (`TerrainLight`, `LightPool`, `RenderingSettings.FineLight`, `TerrainOptions.LightTiles`)
+
+A Node takes each normal from its points on both sides, so what is narrower than some four of them shows in its outline and not in its light. Walls of ribs were lit like soap. A **Light Tile** holds a Node's normals at half the spacing of its points, 129 × 129 of them, for the light alone.
+
+Measured on seven views of steep mountains at High, 1080p, on walls: how far a Node's light lies from that of its four children, as a root mean square.
+
+| Distance | A point every | Light off by |
+| --- | --- | --- |
+| 1.5 to 4 km | 5 to 21 m | 3 to 4° |
+| 4 to 10 km | 10 to 83 m | 6 to 7° |
+| 10 to 20 km | 38 to 166 m | 8 to 9° |
+
+## Decisions
+
+| Decision | Why |
+| --- | --- |
+| Finer normals, not finer Nodes | On the same walls a pixel error of 4 instead of 8 changed nothing, as the floor of one Node side decides there; 2 looked like Light Tiles and took 4,900 to over 8,000 slots, at 158 KB each, instead of 2,048 |
+| A tile is the normals of the Node's four children, built and thrown away but for these | No Surface needs to know of it, and where the children take over they are lit by the same normals, to the 0.1° they are packed in |
+| At the end of its morph a Node whose parent has a tile is lit by its own points' normals, not the parent's | They are what the parent's tile shows, so no seam and no jump |
+| The ground says who gets one: an error over a fifth of the points' spacing (`ISurface.NodeError`), then a gain of at least 3° once it is made | Walls, gorges and gullies alike, and no list of landforms. In the seven views 110 to 190 Nodes gain by it. A Node that gained nothing isn't tried again while it is remembered |
+| Made after everything else, in the `Assets` band, 16 at once | The Node is there meanwhile, only plainer. The tile fades in over 0.4 s |
+| A Node that changes in a [step of the ground](terrain-change.md) loses its tile as its ground goes over, and gets another | A tile of the ground before would light shapes that are gone |
+| Normals in a storage buffer, ten bits an axis, blended in the fragment shader | No image, no descriptor and no border texels; the pre-pass reads them too, so what goes by the G-buffer's normals sees the same ground |
+| From Medium up; its pipelines take the others' place (`HasFineLight`) | At Low even an unused test per pixel costs. Nobody pays for both sets |
+| Only for ground with a `TerrainMaterial` | The stand-in colours are for ground whose textures are still loading |
+
+A terrain whose Surface is rough nowhere (`DetailView.IsRoughAnywhere`), such as the sample's home, allocates nothing.
+
+## Limits
+
+- **Light alone:** outlines, shadows and which Surface Class covers a place stay as coarse as the points.
+- **Twice as fine is not exact:** four times comes close, at 264 KB and 16 grandchildren a Node.

@@ -122,9 +122,13 @@ public sealed class TerrainInstance
     }
 
     /// <summary>What it streamed and drew in the last Frame.</summary>
-    public TerrainStats Stats => Streamer.Stats;
+    public TerrainStats Stats => Light is not { } light ? Streamer.Stats
+        : Streamer.Stats with { Requested = Streamer.Stats.Requested + light.Tiles.Waiting, LightTiles = light.Tiles.Shown };
 
     internal TerrainStreamer Streamer { get; }
+
+    // Its Light Tiles and their memory, null until they are drawn with (TerrainDraw.UseFineLight).
+    internal (TerrainLight Tiles, LightPool Pool)? Light { get; set; }
 
     // The material's layers as Materials, Shore, Flat, Slope and Steep, made when it is set.
     internal Material[]? Layers { get; private set; }

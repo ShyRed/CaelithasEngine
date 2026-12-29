@@ -332,6 +332,64 @@ public sealed class TerrainRenderingTests : IDisposable
         static double Mean(PngImage image) => image.Samples.Average(value => (double)value);
     }
 
+    // Light Tiles: ribs 5 to 10 km away, four points from one to the next, which a Node's own normals show a third too flat. Lit by them the ground looks
+    // much more like the same ground drawn at twice the points.
+    [Fact]
+    public void Far_ribs_are_lit_as_finely_as_if_they_were_drawn_so()
+    {
+        using var folder = new TemporaryFolder();
+        using var host = Start(nameof(TerrainRenderingTests) + " light tiles", folder, new int2(640, 360), null, []);
+        var renderer = host.Game.Rendering;
+        renderer.Hdr = HdrMode.Sdr;
+        renderer.Light = Sun;
+        const double Radius = 6_371_000;
+        var place = Place / Place.Length();
+        var north = North - (place * double3.Dot(North, place));
+        north /= north.Length();
+        var ribs = (place * Radius) + (north * 7_500);
+        var surface = new RibbedSurface(Radius, ribs / ribs.Length(), 4_000, 4 * DetailView.Spacing(Radius, 11), 0.5);
+        var plain = Shoot(fineLight: false, pixelError: 8, out var none);
+        var fine = Shoot(fineLight: true, pixelError: 8, out var tiles);
+        var drawn = Shoot(fineLight: false, pixelError: 0.5, out _);
+
+        TestContext.Current.TestOutputHelper?.WriteLine($"{tiles} tiles; off by {Difference(plain, drawn):F2} without them, {Difference(fine, drawn):F2} with");
+        Assert.True(none == 0 && tiles > 0, $"{none} and {tiles} Light Tiles.");
+        Assert.True(Difference(fine, drawn) < 0.6 * Difference(plain, drawn), $"Off by {Difference(plain, drawn):F2} without Light Tiles and still {Difference(fine, drawn):F2} with them.");
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
+
+        PngImage Shoot(bool fineLight, double pixelError, out int shown)
+        {
+            renderer.Settings = renderer.Settings with { FineLight = fineLight };
+            var terrain = renderer.AddTerrain(surface, new UniversePosition(new ReferenceFrames().Root, default), new TerrainOptions { PoolSlots = 2048, PixelError = pixelError });
+            var layer = new TerrainLayer(renderer.CreateMaterial(new MaterialTextureGenerator().Generate(MaterialRecipe.From(MaterialTemplate.Rock, Seed.From(16), 256), new GenContext(new GenScratch(0)))));
+            terrain.Material = new TerrainMaterial { Shore = layer, Flat = layer, Steep = layer };
+            var walker = new GroundCamera(surface, terrain.Centre, place, north) { EyeHeight = 900, Pitch = -0.12 };
+            var view = renderer.AddView(walker.Camera);
+            Settle(host, terrain);
+            if (fineLight)
+            {
+                Allocations.AssertNone(host.Client.RunFrame, runs: 20);
+            }
+
+            shown = terrain.Stats.LightTiles;
+            var file = folder.Combine("out", $"{fineLight}-{pixelError}.png");
+            var shot = renderer.TakeScreenshot(file);
+            Eventually.Until(
+                () =>
+                {
+                    host.Client.RunFrame();
+                    return shot.IsFinished;
+                },
+                "a screenshot");
+            Assert.True(shot.IsWritten, shot.Failure);
+            renderer.RemoveView(view);
+            renderer.RemoveTerrain(terrain);
+            return PngImage.Read(file);
+        }
+
+        static double Difference(PngImage one, PngImage other) => one.Samples.Zip(other.Samples, (a, b) => Math.Abs(a - b)).Average();
+    }
+
     // The far field (N8a): hills to the skyline from 60 m up, their meadow in patches past 128 m and forest on them past
     // 900 m, on the heights and slopes it grows on; a steady Frame with it allocates nothing; and it leaves ground the
     // Ground Cover map knows alone, however far the eye.

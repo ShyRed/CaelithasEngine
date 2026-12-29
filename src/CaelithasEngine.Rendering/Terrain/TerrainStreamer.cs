@@ -522,6 +522,9 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
 
     public bool IsChanging => _step is not null;
 
+    // The step it goes through; null for none.
+    public IGroundStep? Changing => _step;
+
     // Whether any Node may split for ground rougher than its level's, so that edges may be mixed (SelectedNode.MixedEdges).
     public bool MayBeRough { get; private set; }
 

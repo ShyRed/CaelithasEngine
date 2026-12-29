@@ -35,6 +35,35 @@ extern struct ShadingModel : IShadingModel;
 // its point's colour in place of the weights (isLarge). They are read through the functions below alone.
 [[vk::constant_id(4)]] const uint HasClasses = 0;
 
+// 1 for lighting rough ground by its Light Tiles (RenderingSettings.FineLight); 0 leaves the code out.
+[[vk::constant_id(5)]] const uint HasFineLight = 0;
+
+static const uint LightQuads = 128;  // TerrainLight.Quads
+
+// A Light Tile's normal: ten bits an axis, signed, x lowest (TerrainLight). Not of length 1.
+float3 lightNormal(uint packed)
+{
+    int3 bits = int3(int(packed << 22) >> 22, int(packed << 12) >> 22, int(packed << 2) >> 22);
+    return float3(bits) * (1.0 / 511.0);
+}
+
+// The normal the ground is lit by: that of its points, and as much of its Light Tile's as light.z says, at light.xy in the tile's samples.
+float3 litNormal(float3 own, float3 light, uint2 tile)
+{
+    if (HasFineLight == 0u || light.z <= 0.0)
+    {
+        return own;
+    }
+
+    uint* normals = (uint*)(uint64_t(tile.x) | (uint64_t(tile.y) << 32));
+    uint2 at = min(uint2(light.xy), uint2(LightQuads - 1u, LightQuads - 1u));
+    float2 between = saturate(light.xy - float2(at));
+    uint index = (at.y * (LightQuads + 1u)) + at.x;
+    float3 low = lerp(lightNormal(normals[index]), lightNormal(normals[index + 1u]), between.x);
+    float3 high = lerp(lightNormal(normals[index + LightQuads + 1u]), lightNormal(normals[index + LightQuads + 2u]), between.x);
+    return lerp(normalize(own), normalize(lerp(low, high, between.y)), light.z);
+}
+
 // One terrain's far field in one View (TerrainLook), all 0 for none, and its shadows in a step: past the Ground Cover map the sward
 // varies in patches by gradient noise in the body's axes, and past the drawn trees their crowns' colour lies on the
 // ground they grow on. TerrainLook's static members are the CPU mirror.
@@ -68,6 +97,8 @@ struct TerrainOut
     nointerpolation uint terrain : TERRAIN; // its terrain's index among the View's, which names its TerrainLook
     float3 ruledBefore : RULED;       // in a step: height and slope before it, and how much of it is still to come (rulesNow);
                                       // 0 without HasStep
+    float3 light : LIGHT;             // where it lies in its Node's Light Tile, in samples, and how much of that shows; 0 without HasFineLight
+    nointerpolation uint2 lightTile : LIGHTTILE; // the tile's address
 };
 
 // Vertex ids below GridVertices are the grid, row by row; the next 4 x 65 are skirts, one per edge vertex, by edge
@@ -134,7 +165,10 @@ TerrainOut placedTerrainOf(NodeRecord node, NodeVertex place, bool last)
     normalsOf(node, place, normal, normalA, normalB);
     float3 ownNormal = normal;
     float3 coarseNormal = normalize(normalA + normalB);
-    normal = normalize(normal + ((coarseNormal - normal) * k));
+
+    // A parent with a Light Tile shows this Node's own normals: they are what its tile holds. So the light ends its morph there, not at the parent's.
+    float towards = HasFineLight == 0u ? k : k * (1.0 - (float(node.lightShares >> 16) * (1.0 / 65535.0)));
+    normal = normalize(normal + ((coarseNormal - normal) * towards));
 
     // The point from the body's centre, to about half a metre: enough for the way up and the height's colours.
     float3 body = own.high + lowOf(own) * model1.w;
@@ -162,6 +196,17 @@ TerrainOut placedTerrainOf(NodeRecord node, NodeVertex place, bool last)
         // By how much the drawn point moves, between its neighbours' moves as it is between them.
         float higher = lerp(place.higher.x, (place.higher.y + place.higher.z) * 0.5, k);
         output.ruledBefore = float3(output.height - higher, dot(morphedNormal(node, place, true, up), up), place.left);
+    }
+
+    output.light = float3(0.0, 0.0, 0.0);
+    output.lightTile = uint2(0u, 0u);
+    if (HasFineLight != 0u)
+    {
+        // From high up the light leans to level (normalFromHigh), and a tile's would not.
+        float low = 1.0 - smoothstep(FlatterFrom * 0.5, FlatterFrom, length(eyeHigh.xyz) - model0.w);
+        uint64_t address = uint64_t(node.light);
+        output.light = float3(float(place.i) * 2.0, float(place.j) * 2.0, float(node.lightShares & 0xFFFFu) * (1.0 / 65535.0) * (1.0 - k) * low);
+        output.lightTile = uint2(uint(address & 0xFFFFFFFFu), uint(address >> 32));
     }
 
     output.layers = node.layers;
@@ -253,6 +298,8 @@ struct GroundOut
     nointerpolation uint4 layers : LAYERS;
     centroid float3 now : NOW;
     centroid float3 before : BEFORE;
+    float3 light : LIGHT;             // as TerrainOut's; with it the normal is in body axes
+    nointerpolation uint2 lightTile : LIGHTTILE;
 };
 
 // A Node's vertex in the last Frame: this Frame's where nothing moved (terrainStill), so a still pixel's motion is
@@ -270,7 +317,9 @@ GroundOut prepassVertex(uint vertex : SV_VertexID, uint instance : SV_InstanceID
     TerrainOut p = placedTerrainOf(node, place, false);
     GroundOut o;
     o.position = p.position;
-    o.normal = toView(turned(p.bodyNormal));
+    o.normal = HasFineLight != 0u ? p.bodyNormal : toView(turned(p.bodyNormal));
+    o.light = p.light;
+    o.lightTile = p.lightTile;
     o.height = p.height;
     o.slope = p.slope;
     o.ruledBefore = p.ruledBefore;
@@ -910,9 +959,10 @@ HeldTexture heldTexture(TerrainOut input)
 float4 texturedFragment(TerrainOut input) : SV_Target
 {
     float4 shares = sharesOf(input.terrain);
-    float3 n = normalize(input.bodyNormal);
+    float3 fine = litNormal(input.bodyNormal, input.light, input.lightTile);
+    float3 n = normalize(fine);
     // Turned here, not interpolated too: each vertex output costs every pixel of ground, near ones as well.
-    float3 viewNormal = toView(turned(input.bodyNormal));
+    float3 viewNormal = toView(turned(fine));
     float3 origin = float3(model2.w, eyeHigh.w, eyeLow.w) + (input.relative * eyeRest.w);
     float3 t = origin;
     HeldTexture held = heldTexture(input);
@@ -1352,7 +1402,8 @@ PrepassOut texturedPrepass(GroundOut input)
     // Colours in place of weights.
     roughness = isLarge(input.layers) ? 1.0 : roughness;
 
-    return prepassOf(normalize(input.normal), roughness, groundByte(), motionOf(input.now, input.before));
+    float3 normal = HasFineLight != 0u ? toView(turned(litNormal(input.normal, input.light, input.lightTile))) : input.normal;
+    return prepassOf(normalize(normal), roughness, groundByte(), motionOf(input.now, input.before));
 }
 
 // The wireframe Debug View's lines: as bright as lit white ground.

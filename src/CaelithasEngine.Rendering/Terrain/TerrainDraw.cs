@@ -3,6 +3,7 @@ using Brutal.Numerics;
 using Brutal.VulkanApi;
 using Brutal.VulkanApi.Vma;
 using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Core.Generation;
 using System.Collections.Immutable;
 using CaelithasEngine.Rendering.Devices;
 using CaelithasEngine.Rendering.Graph;
@@ -12,6 +13,7 @@ using CaelithasEngine.Rendering.Swapchains;
 using CaelithasEngine.Rendering.Views;
 using CaelithasEngine.Universe;
 using CaelithasEngine.Universe.Surfaces;
+using Microsoft.Extensions.Logging;
 
 namespace CaelithasEngine.Rendering.Terrain;
 
@@ -73,6 +75,11 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     private bool _hexTiling;
     private bool _hasHexTiles;
     private bool _hasClasses;
+
+    // Whether every pipeline reads Light Tiles (UseFineLight), and what makes these.
+    private bool _fineLight;
+    private readonly GenerationPool _generation;
+    private readonly ILogger _logger;
     private readonly MaterialTable _materialTable;
     private readonly VkBuffer _indices;
     private readonly VmaAllocation _indexMemory;
@@ -138,8 +145,9 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     private bool _disposed;
 
     public TerrainDraw(
-        GpuDevice gpu, IReadOnlyList<CompiledShader> shaders, CompiledShader cullShader, VkPipelineCache cache, VkFormat sceneFormat, VkFormat depthFormat, ViewContent content, MaterialTable materials)
+        GpuDevice gpu, IReadOnlyList<CompiledShader> shaders, CompiledShader cullShader, VkPipelineCache cache, VkFormat sceneFormat, VkFormat depthFormat, ViewContent content, MaterialTable materials, bool fineLight, GenerationPool generation, ILogger logger)
     {
+        (_fineLight, _generation, _logger) = (fineLight, generation, logger);
         foreach (var shader in shaders)
         {
             if (!shader.Succeeded)
@@ -316,6 +324,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                 streamer.Step = _step;
                 streamer.Clock = _content.Time.GetElapsedTime(_started).TotalSeconds;
                 streamer.BeginFrame();
+                terrain.Light?.Tiles.BeginFrame(streamer.Surface, streamer.Changing, streamer.ToCome, streamer.Clock);
             }
 
             var layers = default(uint4);
@@ -342,6 +351,10 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             {
                 // A Frame that recorded nothing left its uploads pending: integrate more only once they are on the GPU.
                 streamer.EndFrame(integrate: terrain.Pool.PendingCount == 0);
+                if (terrain.Light is { } light)
+                {
+                    light.Tiles.EndFrame(integrate: light.Pool.PendingCount == 0, _step);
+                }
             }
             else
             {
@@ -361,6 +374,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         for (var t = 0; t < terrains.Count; t++)
         {
             terrains[t].Pool.Record(commands, slot);
+            terrains[t].Light?.Pool.Record(commands, slot);
         }
 
         if (_recordCount == 0 && _shadowCount == 0)
@@ -862,7 +876,14 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                     Bit = firstBit + (uint)node.Slot,
                     Run = (uint)run,
                 };
-                _records[_recordCount++] = RecordOf(node, terrain, classes, layers, sward, batch % _terrains, _step);
+                ref var record = ref _records[_recordCount++];
+                record = RecordOf(node, terrain, classes, layers, sward, batch % _terrains, _step);
+                if (terrain.Light is { } light)
+                {
+                    var lit = light.Tiles.Of(node, node.Bounds.DistanceTo(eye.Position));
+                    record.Light = lit.Own > 0 ? light.Pool.AddressOf(lit.Slot) : 0;
+                    record.LightShares = Share(lit.Own) | (Share(lit.Coarser) << 16);
+                }
             }
         }
 
@@ -1185,6 +1206,53 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         }
     }
 
+    // Each Frame, before Prepare: whether rough ground is lit by its Light Tiles (RenderingSettings.FineLight). The pipelines that read them take the
+    // place of those that don't, so nobody pays for both; a terrain gets its tiles once it is one that may need them.
+    [HotPath]
+    public void UseFineLight(VkPipelineCache cache, bool fineLight)
+    {
+        if (fineLight != _fineLight)
+        {
+            _gpu.WaitIdle();
+            StopSteps();
+            _fineLight = fineLight;
+            RecreateDrawPipelines(cache);
+        }
+
+        foreach (var terrain in _content.Terrains)
+        {
+            var wants = fineLight && terrain.Options.LightTiles > 0 && terrain.Streamer.MayBeRough;
+            if (wants && terrain.Light is null)
+            {
+                AddLight(terrain);
+            }
+            else if (!fineLight && terrain.Light is { } light)
+            {
+                _gpu.WaitIdle();
+                light.Tiles.Dispose();
+                light.Pool.Dispose();
+                terrain.Light = null;
+            }
+        }
+    }
+
+    // Tiles taken in a Frame: a third of a megabyte.
+    private const int LightTilesAFrame = 4;
+
+    private void AddLight(TerrainInstance terrain)
+    {
+        var pool = new LightPool(_gpu, terrain.Options.LightTiles, LightTilesAFrame);
+        try
+        {
+            terrain.Light = (new TerrainLight(terrain.Surface, terrain.Options.LightTiles, LightTilesAFrame, pool, _generation, _logger), pool);
+        }
+        catch
+        {
+            pool.Dispose();
+            throw;
+        }
+    }
+
     // The Views pass's samples per pixel changed (RenderingSettings.Msaa): the draw pipelines again for them. The caller
     // waited for the device to go idle.
     public void UseSamples(VkPipelineCache cache, VkSampleCountFlags samples)
@@ -1195,8 +1263,13 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         }
 
         StopSteps();
-        DestroyDrawPipelines();
         _samples = samples;
+        RecreateDrawPipelines(cache);
+    }
+
+    private void RecreateDrawPipelines(VkPipelineCache cache)
+    {
+        DestroyDrawPipelines();
         _wire = CreateDrawPipelines(cache, _pipelines);
         if (_hasSteps)
         {
@@ -1429,20 +1502,22 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         fixed (byte* vertex = vertexName)
         fixed (byte* fragment = fragmentName)
         {
-            // terrain.slang's Preset, HasFarField, HasHexTiles and HasClasses, and terrain-nodes.slang's HasStep.
-            var values = stackalloc uint[5];
+            // terrain.slang's Preset, HasFarField, HasHexTiles, HasClasses and HasFineLight, and terrain-nodes.slang's HasStep.
+            var values = stackalloc uint[6];
             values[0] = (uint)preset;
             values[1] = farField ? 1u : 0u;
             values[2] = step ? 1u : 0u;
             values[3] = hexTiled ? 1u : 0u;
             values[4] = classes ? 1u : 0u;
-            var entries = stackalloc VkSpecializationMapEntry[5];
+            values[5] = _fineLight ? 1u : 0u;
+            var entries = stackalloc VkSpecializationMapEntry[6];
             entries[0] = new VkSpecializationMapEntry { ConstantID = 0, Offset = (Brutal.ByteSize32)0, Size = (Brutal.ByteSize64)sizeof(uint) };
             entries[1] = new VkSpecializationMapEntry { ConstantID = 1, Offset = (Brutal.ByteSize32)sizeof(uint), Size = (Brutal.ByteSize64)sizeof(uint) };
             entries[2] = new VkSpecializationMapEntry { ConstantID = 2, Offset = (Brutal.ByteSize32)(2 * sizeof(uint)), Size = (Brutal.ByteSize64)sizeof(uint) };
             entries[3] = new VkSpecializationMapEntry { ConstantID = 3, Offset = (Brutal.ByteSize32)(3 * sizeof(uint)), Size = (Brutal.ByteSize64)sizeof(uint) };
             entries[4] = new VkSpecializationMapEntry { ConstantID = 4, Offset = (Brutal.ByteSize32)(4 * sizeof(uint)), Size = (Brutal.ByteSize64)sizeof(uint) };
-            var specialization = new VkSpecializationInfo { MapEntryCount = 5, MapEntries = entries, DataSize = (Brutal.ByteSize64)(5 * sizeof(uint)), Data = values };
+            entries[5] = new VkSpecializationMapEntry { ConstantID = 5, Offset = (Brutal.ByteSize32)(5 * sizeof(uint)), Size = (Brutal.ByteSize64)sizeof(uint) };
+            var specialization = new VkSpecializationInfo { MapEntryCount = 6, MapEntries = entries, DataSize = (Brutal.ByteSize64)(6 * sizeof(uint)), Data = values };
             var stages = stackalloc VkPipelineShaderStageCreateInfo[2];
             stages[0] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.VertexBit, Module = module, Name = vertex, SpecializationInfo = &specialization };
             stages[1] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.FragmentBit, Module = module, Name = fragment, SpecializationInfo = &specialization };
@@ -1552,6 +1627,11 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         public uint4 Layers;
         public float4 Sward;
         public uint4 Change;
+
+        // Where its Light Tile's normals start, 0 for none; then how much of it shows and in the high half how much of its parent's, of 65,535.
+        public ulong Light;
+        public uint LightShares;
+        private readonly uint _pad;
     }
 
     // terrain.slang's push constants, cbuffer Draw: std430 rounds the block up to its 16-byte alignment.

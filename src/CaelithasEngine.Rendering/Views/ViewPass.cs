@@ -96,6 +96,9 @@ internal sealed class ViewContent
     // RenderingSettings.HexTiling: ground that asks for it is read through hexagons.
     public bool HexTiling;
 
+    // RenderingSettings.FineLight: rough ground is lit by its Light Tiles.
+    public bool FineLight;
+
     // RenderingSettings.TerrainGrid as the step between the rows and columns every terrain draws: 1 or 2.
     public int TerrainStep = 1;
 

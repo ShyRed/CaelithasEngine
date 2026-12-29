@@ -20,6 +20,9 @@ struct NodeRecord
     uint4 change;        // with HasStep alone: x: how much of the step is still to come, of 65,535, in this Frame and from bit 16 in the last;
                          // y: where the mixed edge along x ends its morph (TerrainMorph.EdgeCode), and from bit 8 the one along y; z: where
                          // each mixed corner does, a byte each
+    uint* light;         // with HasFineLight alone: its Light Tile's normals (LightPool), null for none
+    uint lightShares;    // how much of that shows, of 65,535, and from bit 16 how much of its parent's
+    uint pad;
 };
 
 // One Tile Pool sample, TerrainPosition.Sample: a ground point in the body-fixed frame as whole units (floats) plus

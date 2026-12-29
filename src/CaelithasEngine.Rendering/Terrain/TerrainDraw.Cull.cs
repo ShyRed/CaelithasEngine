@@ -374,12 +374,16 @@ internal sealed unsafe partial class TerrainDraw
         GpuDevice.Check(table.vkCreatePipelineLayout.Invoke(handle, &layoutInfo, null, &layout), "vkCreatePipelineLayout");
         _cullLayout = layout;
 
-        // The phase is a specialisation constant: each compiles to its own pipeline.
+        // The phase is a specialisation constant: each compiles to its own pipeline. The other is a record's length, in uint4s.
+        var values = stackalloc uint[2];
+        values[1] = (uint)(sizeof(NodeRecord) / sizeof(uint4));
+        var entries = stackalloc VkSpecializationMapEntry[2];
+        entries[0] = new VkSpecializationMapEntry { ConstantID = 0, Offset = (Brutal.ByteSize32)0, Size = (Brutal.ByteSize64)sizeof(uint) };
+        entries[1] = new VkSpecializationMapEntry { ConstantID = 1, Offset = (Brutal.ByteSize32)sizeof(uint), Size = (Brutal.ByteSize64)sizeof(uint) };
         for (var phase = 0; phase < _cullPipelines.Length; phase++)
         {
-            var mode = (uint)phase;
-            var entry = new VkSpecializationMapEntry { ConstantID = 0, Offset = (Brutal.ByteSize32)0, Size = (Brutal.ByteSize64)sizeof(uint) };
-            var specialization = new VkSpecializationInfo { MapEntryCount = 1, MapEntries = &entry, DataSize = (Brutal.ByteSize64)sizeof(uint), Data = &mode };
+            values[0] = (uint)phase;
+            var specialization = new VkSpecializationInfo { MapEntryCount = 2, MapEntries = entries, DataSize = (Brutal.ByteSize64)(2 * sizeof(uint)), Data = values };
             fixed (byte* name = "main\0"u8)
             {
                 var info = new VkComputePipelineCreateInfo
