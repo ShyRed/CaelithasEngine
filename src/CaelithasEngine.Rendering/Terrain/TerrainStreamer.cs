@@ -127,6 +127,9 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     private readonly NodeBox[] _slotQuarters;
     private readonly NodeBox[] _slotQuartersAfter;
     private readonly byte[] _slotChildren;
+
+    // The grid each Node was built for (SurfaceChunk.GridStep).
+    private readonly byte[] _slotGridStep;
     private readonly bool[] _slotHasDepths;
     private readonly NodeBox[] _slotLiquidQuarters;
     private readonly SlotLiquid[] _slotLiquid;
@@ -200,6 +203,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         _slotQuarters = new NodeBox[slots * NodeBox.Quarters];
         _slotQuartersAfter = new NodeBox[options.CanChange ? slots * NodeBox.Quarters : 0];
         _slotChildren = new byte[slots];
+        _slotGridStep = new byte[slots];
         _slotLiquid = new SlotLiquid[MayBeWet(surface, options.CanChange) ? slots : 0];
         _slotHasDepths = new bool[_slotLiquid.Length];
         _slotLiquidQuarters = new NodeBox[_slotLiquid.Length * NodeBox.Quarters];
@@ -548,7 +552,13 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     public double PixelError => _options.PixelError * _scale;
 
     // The step between the rows and columns drawn of each Node (TerrainGrid): 1 or 2. Set before BeginFrame.
-    public int Step { get; set; } = 1;
+    // Ground that fits its grid is built again for another one, best first and in place, as a step's is; meanwhile both kinds meet as well as
+    // they can.
+    public int Step
+    {
+        get => _scheduler.GridStep;
+        set => _scheduler.GridStep = value;
+    }
 
     // The pixel error selection and eviction weigh a level's own error by. A Node drawn at every second row and column
     // lies four times as far from the ground as its level says, so its level must show a quarter of the error.
@@ -872,6 +882,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         // Its children morph into it from now on.
         Bound(node, slot);
         _slotChildren[slot] = 0;
+        _slotGridStep[slot] = (byte)chunk.GridStep;
         for (var c = 0; node.Level < NodeId.MaxLevel && c < 4; c++)
         {
             var child = node.Child(c);
@@ -1006,6 +1017,10 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
             if (_slotStep[slot] == SlotStep.Old && !_scheduler.HasFailed(_slotNode[slot]))
             {
                 _oldInUse++;
+                Want(_slotNode[slot], Again);
+            }
+            else if (_slotGridStep[slot] != Step && _surface.FitsGrid)
+            {
                 Want(_slotNode[slot], Again);
             }
         }

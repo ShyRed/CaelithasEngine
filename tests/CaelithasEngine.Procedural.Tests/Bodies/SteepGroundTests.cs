@@ -1,5 +1,6 @@
 using Brutal.Numerics;
 using CaelithasEngine.Procedural.Bodies;
+using CaelithasEngine.Procedural.Scatter;
 using CaelithasEngine.Procedural.Terrain;
 using CaelithasEngine.Universe.Surfaces;
 
@@ -9,10 +10,11 @@ namespace CaelithasEngine.Procedural.Tests.Bodies;
 public sealed class SteepGroundTests
 {
     // Smaller than a cell of the map, so all of its shape comes from the ground. Its light must follow its heights, its Bounds hold for every
-    // sample, and a grid miss no more than is said, or Nodes would be left out or drawn too coarse.
+    // sample, and a grid miss no more than is said, or Nodes would be left out or drawn too coarse. A coarse grid shows its gullies only as sharp
+    // as it can hold them, and up close the ground is what is drawn.
     [Theory]
     [InlineData(6_371_000, false)]
-    [InlineData(1_000_000, false)]
+    [InlineData(660_000, false)] // things stand on as coarse a grid there, for its size, as anywhere
     [InlineData(6_371_000, true)]
     [InlineData(1_000_000, true, Traits = ["Category", "Slow"])]
     public void SteepVolcano_OnTheGround_IsAsHighAsAsked_WithACrater_WithinWhatIsSaid(double radius, bool hasRivers)
@@ -39,6 +41,7 @@ public sealed class SteepGroundTests
         {
             var node = CubeSphere.NodeAt(Beside(random.NextDouble() * 6.28, reach * Math.Sqrt(random.NextDouble()) * 1.1), hasRivers ? 6 + (n % 13) : n % 19);
             var ground = surface(node);
+            chunk.GridStep = 1 + (n / 19 % 2);
             ground.Build(node, chunk);
             var (bounds, error) = (ground.Bounds(node), ground.NodeError(node, node.Level));
             Assert.All(chunk.Heights.ToArray(), height => Assert.InRange(height, bounds.Min, bounds.Max));
@@ -47,6 +50,16 @@ public sealed class SteepGroundTests
                 var (i, j) = (random.Next(SurfaceChunk.Quads), random.Next(SurfaceChunk.Quads));
                 var drawn = (chunk.Points[SurfaceChunk.IndexOf(i, j)] + chunk.Points[SurfaceChunk.IndexOf(i + 1, j + 1)]) * 0.5;
                 var direction = CubeSphere.LatticeDirection(node, (2 * i) + 1, (2 * j) + 1, 2 * SurfaceChunk.Quads);
+                if (node.Level >= Math.Min(15, SurfaceScatter.LevelFor(radius) + chunk.GridStep - 1))
+                {
+                    Assert.Equal((float)ground.Sample(CubeSphere.LatticeDirection(node, i, j, SurfaceChunk.Quads)).Height, chunk.Heights[SurfaceChunk.IndexOf(i, j)]);
+                }
+
+                if (chunk.GridStep > 1)
+                {
+                    continue;
+                }
+
                 over += double3.Distance(drawn, direction * (radius + ground.Sample(direction).Height)) <= error ? 0 : 1;
                 all++;
                 if (node.Level > 14)
@@ -58,6 +71,32 @@ public sealed class SteepGroundTests
 
         TestContext.Current.TestOutputHelper?.WriteLine($"Of {all} points {over} lie farther off than said, and {crooked} have another slope than their heights.");
         Assert.True(over <= all / 1_000, $"{over} of {all} points lie farther off than their Node's error.");
+        // Built for every second point, the points between say how far that grid lies from the ground it was given.
+        var (held, missed) = (new List<double>(), new List<double>());
+        chunk.GridStep = 2;
+        Assert.True(surface(NodeAt(8)).FitsGrid);
+        for (var n = 0; n < 24; n++)
+        {
+            var node = CubeSphere.NodeAt(Beside(n * 2.4, reach * (0.2 + (0.5 * n / 24))), radius < 6e6 ? 8 : 10);
+            var ground = surface(node);
+            ground.Build(node, chunk);
+            for (var m = 0; m < 100; m++)
+            {
+                var (i, j) = (2 * random.Next(SurfaceChunk.Quads / 2), 2 * random.Next(SurfaceChunk.Quads / 2));
+                var between = (chunk.Heights[SurfaceChunk.IndexOf(i, j)] + chunk.Heights[SurfaceChunk.IndexOf(i + 2, j + 2)]) / 2;
+                held.Add(Math.Abs(between - chunk.Heights[SurfaceChunk.IndexOf(i + 1, j + 1)]));
+                var exact = (double[])[Exact(i, j), Exact(i + 1, j + 1), Exact(i + 2, j + 2)];
+                missed.Add(Math.Abs(((exact[0] + exact[2]) / 2) - exact[1]));
+                double Exact(int x, int y) => ground.Sample(CubeSphere.LatticeDirection(node, x, y, SurfaceChunk.Quads)).Height;
+            }
+        }
+
+        var (worst, was) = (held.Order().ElementAt(held.Count * 98 / 100), missed.Order().ElementAt(missed.Count * 98 / 100));
+        TestContext.Current.TestOutputHelper?.WriteLine($"Between its points a coarse grid lies {worst:F2} m off its own ground, and would lie {was:F2} m off the exact one.");
+
+        // On a small body with rivers their own hills are as narrow, and those stay as they are.
+        var most = hasRivers && size < 1 ? 0.75 : 0.4;
+        Assert.True(worst < most * was, $"Between its points a coarse grid lies {worst:F2} m off its own ground, and would lie {was:F2} m off the exact one.");
         Assert.True(crooked <= all / 100, $"{crooked} of {all} points have a normal that isn't their heights'.");
 
         NodeId NodeAt(int level) => CubeSphere.NodeAt(middle, level);

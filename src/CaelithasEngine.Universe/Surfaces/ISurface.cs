@@ -91,6 +91,12 @@ public interface ISurface
     /// <see cref="NodeId.MaxLevel"/>.</exception>
     double NodeError(NodeId area, int level) => LevelError(level);
 
+    /// <summary>Whether its Surface Chunks leave out what is too narrow for their grid, such as a gully seen from afar, so that they differ by
+    /// <see cref="SurfaceChunk.GridStep"/>. False by default.</summary>
+    /// <remarks>A level may then lie differently from the next: terrain morphs from one to the other. The finest levels, which things stand on, have
+    /// to show the ground as <see cref="Sample"/> has it. A Surface that wraps another forwards this.</remarks>
+    bool FitsGrid => false;
+
     /// <summary>What a far Detail Level shows of a Node, without generating it.</summary>
     SurfaceEstimate Estimate(NodeId node);
 
