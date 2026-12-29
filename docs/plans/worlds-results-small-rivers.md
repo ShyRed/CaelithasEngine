@@ -52,7 +52,7 @@ It draws 30 to 60% more triangles there. Without what draws joints whole, a seco
 
 ## Limits, searched again
 
-Four bodies, from 3,000 to 9,000 km radius: 0 of 163,923 Nodes outside their `Bounds`, and 376 of 17.26 million points over the Level Error, 1 in 45,900, where 1 in 10,000 is allowed. The farthest by eleven times, 9 cm. So the tables of the [first part](worlds-results-river-ground.md#limits-that-are-searched-for) stay.
+Four bodies, from 3,000 to 9,000 km radius, on the final code: 0 of 546,862 Nodes outside their `Bounds`, and 373 of 17.26 million points over the Level Error, 1 in 46,300, where 1 in 10,000 is allowed. The farthest by 10.8 times. So the tables of the [first part](worlds-results-river-ground.md#limits-that-are-searched-for) stay.
 
 **Depth of cuts,** whole bodies at the game's size: Seed 47 has 3 cells of 1.5 million cut by over 10 m, the deepest 54 m; Seed 338112 has 5 of 1.3 million, the deepest 42 m. One small river cell in a thousand lies over 100 m under the hills around it, in a gorge.
 
