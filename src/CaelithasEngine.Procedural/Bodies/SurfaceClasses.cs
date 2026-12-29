@@ -3,6 +3,8 @@ using System.Runtime.CompilerServices;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Procedural.Climate;
+using CaelithasEngine.Procedural.Rocks;
+using CaelithasEngine.Procedural.Terrain;
 using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasEngine.Procedural.Bodies;
@@ -44,14 +46,22 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
 
     private readonly SurfaceClass[] _rows;
 
-    private SurfaceClasses(SurfaceClass[] rows) => _rows = rows;
+    // For each row, which of Belows it asks for; -1 for none.
+    private readonly int[] _below;
+
+    private SurfaceClasses(SurfaceClass[] rows)
+    {
+        _rows = rows;
+        Belows = [.. rows.Select(row => row.Below).OfType<(double, double)>().Distinct()];
+        _below = [.. rows.Select(row => row.Below is { } below ? Array.IndexOf(Belows, below) : -1)];
+    }
 
     /// <summary>No rows, so no ground has a class.</summary>
     public static SurfaceClasses None { get; } = new([]);
 
     /// <summary>Earth's Biomes where there is air and rain, and ice, lava and regolith for other worlds.</summary>
     /// <remarks>
-    /// "sea", "lake", "rock", "ice", "lava", "old lava", "ash", "river bed", "river bank", "regolith", "polar desert", "tundra", "hot desert", "cold desert", "savanna", "tropical seasonal
+    /// "sea", "lake", "river bed", "scree", "rock", "ice", "lava", "old lava", "ash", "river bank", "regolith", "polar desert", "tundra", "hot desert", "cold desert", "savanna", "tropical seasonal
     /// forest", "tropical rain forest", "boreal forest", "steppe", "woodland", "temperate rain forest", "temperate forest".
     /// Another version of the engine may have other rows or borders here, and says so with the stage's version. A game whose classes must
     /// stay as they are stores the rows with its save.
@@ -61,6 +71,13 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
         new("sea") { Liquid = SurfaceLiquid.Sea },
         new("lake") { Liquid = SurfaceLiquid.Lake },
 
+        // Before scree and rock: a river's banks are steep as well.
+        new("river bed") { OverWater = (null, 0) },
+
+        // What falls off a cliff lies at its foot at up to 32 to 38 degrees (docs/design/body-scatter.md), under the ice where snow stays. The
+        // same rule as StoneRecipe.Scree's, so its stones lie on gravel. Ground more level than it starts at need not look uphill.
+        new("scree") { Below = (StoneRecipe.ScreeSteeper, StoneRecipe.ScreeReach), Slope = (StoneRecipe.ScreeFrom, StoneRecipe.ScreeSteeper), Snow = (null, 1) },
+
         // Before ice and lava: neither soil nor snow stays on a steep face, wherever it is.
         new("rock") { Slope = (Steep, null) },
         new("ice") { Snow = (1, null), Warmest = (null, Freezing + 10) },
@@ -69,7 +86,6 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
         new("lava") { Young = (0.95, null) },
         new("old lava") { Young = (0.3, null), Wetness = (null, 0.5) },
         new("ash") { Cone = (0.5, null) },
-        new("river bed") { OverWater = (null, 0) },
         new("river bank") { OverWater = (null, 3) },
         new("regolith") { Pressure = (null, BodyNature.LeastAir) },
         new("polar desert") { Warmest = (null, Freezing + 3) },
@@ -161,13 +177,18 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
 
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 
+    /// <summary>What the rows ask for by <see cref="SurfaceClass.Below"/>, each once.</summary>
+    internal (double Steeper, double Reach)[] Belows { get; }
+
     /// <summary>The number of the first row that fits; −1 for none.</summary>
+    /// <param name="place">The place.</param>
+    /// <param name="below">A bit for each of <see cref="Belows"/> that holds there.</param>
     [Deterministic]
-    internal int At(in SurfacePlace place)
+    internal int At(in SurfacePlace place, ulong below = 0)
     {
         for (var k = 0; k < _rows.Length; k++)
         {
-            if (Fits(_rows[k], place))
+            if ((_below[k] < 0 || (below & (1UL << _below[k])) != 0) && Fits(_rows[k], place))
             {
                 return k;
             }
@@ -216,6 +237,10 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
         ThrowIfEmpty(nameof(row.Slope), row.Slope);
         ThrowIfEmpty(nameof(row.OverWater), row.OverWater);
         ThrowIfEmpty(nameof(row.Cone), row.Cone);
+        if (row.Below is { } below && !(below.Steeper > 0 && below.Steeper < 90 && below.Reach >= 1 && below.Reach <= UphillGround.MaxReach))
+        {
+            throw new ArgumentException($"Surface Class '{row.Name}' lies below ground of {below.Steeper} degrees within {below.Reach} m: expected a slope above 0 and below 90 degrees, and a reach from 1 to {UphillGround.MaxReach} m.", name);
+        }
 
         // NaN is in no range and before none, so it is found here too.
         void ThrowIfEmpty(string value, (double? From, double? To) range)
