@@ -49,6 +49,7 @@ No Feature makes a scene, and `UseGameDefaults()` has none, so a game without bo
 - **A source that fails is left out,** and said once: walking through a tree beats being held for ever.
 - **One body for each set of layers,** at most eight a chunk, however many things stand on it. The scene's thread adds only those, for one chunk a step, and lets go of one chunk a step.
 - **Who is inside something after all** is pushed out, by a fifth of what is left in each step. That happens at a chunk's border, where a trunk of the chunk that comes reaches over, and after a start, a teleport or a tree that a game adds. `PhysicsScene.HasRoom` asks first.
+- **The Scatter is such a source:** `ScatterColliders` (Procedural). A game names the layers that are in the way, a maker for each variant's colliders, the layers they are on and a smallest scale, such as stones from 0.7 m on. It places as what is drawn is placed, so things are in the way where they are seen, at every Graphics Quality and on an Authority. A chunk waits for the exact ground around it, which placing reads. Each variant is made once, when the first chunk needs it.
 - **Colliders need no mesh (PC3).** `TreeColliderGenerator`, `BushColliderGenerator` and `RockColliderGenerator` make only them, the same to the bit as the whole tree's or rock's, with that Generator's Version and a key of their own. A new look makes no new ones.
 
 ## Tests
@@ -57,4 +58,4 @@ No Feature makes a scene, and `UseGameDefaults()` has none, so a game without bo
 
 ## Next
 
-The Scatter as a source, with a bench of a forest chunk's arrival and of steps among trunks; mouse look and a camera at the eyes; then the sample.
+Mouse look and a camera at the eyes; then the sample.
