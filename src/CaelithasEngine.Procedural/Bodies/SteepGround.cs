@@ -10,10 +10,6 @@ namespace CaelithasEngine.Procedural.Bodies;
 [Deterministic]
 internal sealed class SteepGround
 {
-    // No steeper than so many metres a metre, on whichever grid it is shown: of 7.5 million places the steepest had 2.1
-    // (docs/plans/worlds-results-craters.md).
-    private const double Steepest = 3;
-
     private readonly SteepShape.Placed[] _cones;
     private readonly (int Cone, float Mean)[] _means;
 
@@ -221,7 +217,7 @@ internal sealed class SteepGround
             (low, high) = (Math.Min(low, height), Math.Max(high, height));
         }
 
-        var away = Steepest * reach * _radius;
+        var away = cone.Steepest * reach * _radius;
         return (low - away, high + away);
     }
 
