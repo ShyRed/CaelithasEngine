@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Numerics;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Assets;
@@ -32,9 +33,10 @@ public sealed class MeshBundle
 
     private readonly DetailLevel[] _levels;
 
-    private MeshBundle(DetailLevel[] levels, Vector3 boundsMin, Vector3 boundsMax, Vector4 sphere, ImpostorRequest? impostor, PhysicsDescription physics, DetailLevel? caster)
+    private MeshBundle(DetailLevel[] levels, Vector3 boundsMin, Vector3 boundsMax, Vector4 sphere, ImpostorRequest? impostor, PhysicsDescription physics, DetailLevel? caster, ImmutableArray<Vector3> joints)
     {
         _levels = levels;
+        Joints = joints;
         Caster = caster;
         BoundsMin = boundsMin;
         BoundsMax = boundsMax;
@@ -69,6 +71,12 @@ public sealed class MeshBundle
     public DetailLevel? Caster { get; }
 
     /// <summary>
+    /// For a mesh that bends, such as an animal or a rope, each bone's joint at rest, about which it turns; empty for any other.
+    /// <see cref="DetailLevel.Weights"/> says what each vertex hangs on.
+    /// </summary>
+    public ImmutableArray<Vector3> Joints { get; }
+
+    /// <summary>
     /// A copy whose vertices take their colour word from <paramref name="colour"/>, everything else shared: for a game
     /// that turns a Generator's mask colours, such as a rock's moss, cavity and strata, into the colours a renderer
     /// multiplies its material by.
@@ -89,7 +97,7 @@ public sealed class MeshBundle
             levels[l] = _levels[l].Recolour(colour);
         }
 
-        return new MeshBundle(levels, BoundsMin, BoundsMax, Sphere, Impostor, Physics, Caster?.Recolour(colour));
+        return new MeshBundle(levels, BoundsMin, BoundsMax, Sphere, Impostor, Physics, Caster?.Recolour(colour), Joints);
     }
 
     /// <summary>
@@ -132,7 +140,7 @@ public sealed class MeshBundle
             levels[l] = _levels[l].WithBoxUvs(scratch, metresPerTile);
         }
 
-        return new MeshBundle(levels, BoundsMin, BoundsMax, Sphere, Impostor, Physics, Caster?.WithBoxUvs(scratch, metresPerTile));
+        return new MeshBundle(levels, BoundsMin, BoundsMax, Sphere, Impostor, Physics, Caster?.WithBoxUvs(scratch, metresPerTile), Joints);
     }
 
     /// <summary>
@@ -156,7 +164,7 @@ public sealed class MeshBundle
             levels[l] = _levels[l].WithSwitchScreenHeight(l == levels.Length - 1 ? screenHeight : Math.Max(_levels[l].SwitchScreenHeight, screenHeight));
         }
 
-        return new MeshBundle(levels, BoundsMin, BoundsMax, Sphere, null, Physics, Caster);
+        return new MeshBundle(levels, BoundsMin, BoundsMax, Sphere, null, Physics, Caster, Joints);
     }
 
     /// <summary>Checks the levels against their budgets and makes the bundle.</summary>
@@ -165,9 +173,16 @@ public sealed class MeshBundle
     /// <param name="physics">Mass and colliders.</param>
     /// <param name="impostor">The Impostor to bake after Level 3, or none.</param>
     /// <param name="caster">The Caster Level, or none: held to Level 3's budget and inside the levels' bounds.</param>
+    /// <param name="joints">
+    /// Where a mesh that bends has its bones at rest, such as <c>Skeleton.Joints</c>: then every level's vertices hang on them
+    /// (<see cref="MeshDraft.Weigh"/>). It has neither Impostor nor Caster Level, which show a mesh at rest.
+    /// </param>
     /// <returns>The bundle.</returns>
-    /// <exception cref="ArgumentException">Not four levels, a level or the Caster Level over its budget, switch heights that rise, or a Caster Level outside the levels' box.</exception>
-    public static MeshBundle Create(ReadOnlySpan<DetailLevel> levels, in DetailBudgets budgets, PhysicsDescription physics, ImpostorRequest? impostor = null, DetailLevel? caster = null)
+    /// <exception cref="ArgumentException">
+    /// Not four levels, a level or the Caster Level over its budget, switch heights that rise, or a Caster Level outside the levels'
+    /// box; or bones without weights, weights without or past the bones, or bones beside an Impostor or a Caster Level.
+    /// </exception>
+    public static MeshBundle Create(ReadOnlySpan<DetailLevel> levels, in DetailBudgets budgets, PhysicsDescription physics, ImpostorRequest? impostor = null, DetailLevel? caster = null, ImmutableArray<Vector3> joints = default)
     {
         ArgumentNullException.ThrowIfNull(physics);
         if (levels.Length != LevelCount)
@@ -210,11 +225,34 @@ public sealed class MeshBundle
             }
         }
 
+        joints = joints.IsDefault ? [] : joints;
+        if (!joints.IsEmpty && (impostor is not null || caster is not null))
+        {
+            throw new ArgumentException("A mesh with bones has no Impostor and no Caster Level: both show it at rest, however it bends.", nameof(joints));
+        }
+
+        for (var i = 0; i < levels.Length; i++)
+        {
+            var weights = levels[i].Weights;
+            if (weights.IsEmpty != joints.IsEmpty)
+            {
+                throw new ArgumentException(joints.IsEmpty
+                    ? $"Detail Level {i}'s vertices hang on bones: give the bundle their joints."
+                    : $"Detail Level {i}'s vertices hang on no bones: give each its BoneWeights with MeshDraft.Weigh.", nameof(joints));
+            }
+
+            if (!joints.IsEmpty)
+            {
+                // Throws for a bone that isn't there.
+                _ = new MeshBones(joints, [.. weights]);
+            }
+        }
+
         // The sphere around the box: looser than the tightest, but it holds every level and costs nothing to fade.
         var half = new Vector3((max.X - min.X) * 0.5f, (max.Y - min.Y) * 0.5f, (max.Z - min.Z) * 0.5f);
         var radius = MathF.Sqrt((half.X * half.X) + (half.Y * half.Y) + (half.Z * half.Z));
         var sphere = new Vector4(min.X + half.X, min.Y + half.Y, min.Z + half.Z, radius);
-        return new MeshBundle(levels.ToArray(), min, max, sphere, impostor, physics, caster);
+        return new MeshBundle(levels.ToArray(), min, max, sphere, impostor, physics, caster, joints);
     }
 }
 
@@ -231,6 +269,7 @@ public sealed class DetailLevel
     private readonly MeshFileMeshlet[] _meshlets;
     private readonly uint[] _meshletVertices;
     private readonly byte[] _meshletTriangles;
+    private readonly BoneWeights[] _weights;
 
     internal DetailLevel(
         MeshFileVertex[] vertices,
@@ -243,9 +282,11 @@ public sealed class DetailLevel
         Vector3 boundsMax,
         Vector4 sphere,
         float error,
-        float switchScreenHeight)
+        float switchScreenHeight,
+        BoneWeights[]? weights = null)
     {
         _vertices = vertices;
+        _weights = weights ?? [];
         _indices = indices;
         _submeshes = submeshes;
         _meshlets = meshlets;
@@ -260,6 +301,9 @@ public sealed class DetailLevel
 
     /// <summary>The vertices, in the Cooked Mesh layout.</summary>
     public ReadOnlySpan<MeshFileVertex> Vertices => _vertices;
+
+    /// <summary>For a mesh that bends, which of <see cref="MeshBundle.Joints"/> each vertex hangs on; empty for any other.</summary>
+    public ReadOnlySpan<BoneWeights> Weights => _weights;
 
     /// <summary>Three per triangle.</summary>
     public ReadOnlySpan<uint> Indices => _indices;
@@ -304,7 +348,7 @@ public sealed class DetailLevel
 
     /// <summary>The same level with another switch hint, sharing its arrays: for a Generator that learns the next level's error later.</summary>
     internal DetailLevel WithSwitchScreenHeight(float switchScreenHeight) => new(
-        _vertices, _indices, _submeshes, _meshlets, _meshletVertices, _meshletTriangles, BoundsMin, BoundsMax, Sphere, Error, switchScreenHeight);
+        _vertices, _indices, _submeshes, _meshlets, _meshletVertices, _meshletTriangles, BoundsMin, BoundsMax, Sphere, Error, switchScreenHeight, _weights);
 
     // The same level with each vertex's colour from colour, sharing every other array.
     internal DetailLevel Recolour(Func<MeshFileVertex, uint> colour)
@@ -315,7 +359,7 @@ public sealed class DetailLevel
             vertices[v] = _vertices[v] with { Color = colour(_vertices[v]) };
         }
 
-        return new(vertices, _indices, _submeshes, _meshlets, _meshletVertices, _meshletTriangles, BoundsMin, BoundsMax, Sphere, Error, SwitchScreenHeight);
+        return new(vertices, _indices, _submeshes, _meshlets, _meshletVertices, _meshletTriangles, BoundsMin, BoundsMax, Sphere, Error, SwitchScreenHeight, _weights);
     }
 
     // The same level with texture coordinates from the side of a box each triangle faces most, and tangents to match.
@@ -350,6 +394,10 @@ public sealed class DetailLevel
                             TexCoord0 = MeshDraft.Along(vertex.Position, axis, isNegative, metresPerTile),
                             Tangent = AcrossTexture(vertex.Normal, axis, isNegative),
                         });
+                        if (_weights.Length > 0)
+                        {
+                            mesh.Weigh(at, _weights[old]);
+                        }
                     }
 
                     return at;
@@ -360,7 +408,7 @@ public sealed class DetailLevel
         var made = draft.ToDetailLevel(Error, SwitchScreenHeight);
 
         // The old bounds: a level may leave a buried foot out of its own.
-        return new DetailLevel(made._vertices, made._indices, made._submeshes, made._meshlets, made._meshletVertices, made._meshletTriangles, BoundsMin, BoundsMax, Sphere, Error, SwitchScreenHeight);
+        return new DetailLevel(made._vertices, made._indices, made._submeshes, made._meshlets, made._meshletVertices, made._meshletTriangles, BoundsMin, BoundsMax, Sphere, Error, SwitchScreenHeight, made._weights);
 
         // The way u runs in MeshDraft.Along, laid onto the surface. No side is mirrored, so the bitangent's sign is always plus.
         // Known exactly, it also holds for triangles too thin for MeshDraft.Tangents to tell their way.
@@ -383,7 +431,7 @@ public sealed class DetailLevel
         }
     }
 
-    /// <summary>The level as a Cooked Mesh's content, to write with <see cref="MeshFile.Write"/>.</summary>
+    /// <summary>The level as a Cooked Mesh's content, to write with <see cref="MeshFile.Write"/>. The file has no place for <see cref="Weights"/>.</summary>
     /// <param name="materials">One material per slot its Submeshes name.</param>
     /// <returns>The content, which borrows this level's arrays.</returns>
     public MeshFileContent ToMeshFileContent(ReadOnlySpan<MeshFileMaterial> materials) => new(

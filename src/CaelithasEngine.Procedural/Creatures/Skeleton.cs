@@ -58,10 +58,14 @@ public sealed class Skeleton
         }
 
         (Bones, Legs, Head) = (bones, legs, head);
+        Joints = [.. bones.Select(static bone => bone.Position)];
     }
 
     /// <summary>The bones, the body first.</summary>
     public ImmutableArray<Bone> Bones { get; }
+
+    /// <summary>Each bone's joint at rest, as a mesh that bends takes them (<c>MeshBones</c>, <c>MeshBundle.Create</c>).</summary>
+    public ImmutableArray<Vector3> Joints { get; }
 
     /// <summary>The legs.</summary>
     public ImmutableArray<Leg> Legs { get; }
