@@ -58,6 +58,9 @@ internal sealed class MapGround : IHeightField
     /// <summary>What rivers make of the ground; null for noise alone.</summary>
     public RiverField? Rivers { get; }
 
+    /// <summary>As <see cref="ISurface.FitsGrid"/>: where a steep volcano stands, for its gullies and crater.</summary>
+    public bool FitsGrid => _steep is not null;
+
     /// <summary>The Level Errors of ground with rivers: the smooth ground's, and what hills and valleys add as found.</summary>
     public double[] LevelErrors(double strongest)
     {
@@ -76,22 +79,23 @@ internal sealed class MapGround : IHeightField
     /// <param name="change">The region's change there, in metres.</param>
     /// <param name="small">Its small rivers.</param>
     /// <param name="isSparse">As for <see cref="RiverField.Look"/>.</param>
-    /// <param name="water">The river's level.</param>
+    /// <param name="grid">As for <see cref="IHeightField"/>.</param>
+    /// <param name="water">The river's water.</param>
     [HotPath]
-    public double Height(double3 direction, double change, RiverCells? small, bool isSparse, out RiverWater water)
+    public double Height(double3 direction, double change, RiverCells? small, bool isSparse, double grid, out RiverWater water)
     {
         Rivers!.Look(direction, small, isSparse, out var place);
-        var strength = _shape.StrengthAt(direction, out var steep);
+        var strength = _shape.StrengthAt(direction, grid, out var steep);
         change += steep;
         return Rivers.Height(ref place, strength, Smooth(direction, strength) + change, Noise(direction, strength) + change, out water);
     }
 
     /// <summary>The same for two changes, with one look at the rivers where those are the same.</summary>
     [HotPath]
-    public (double Now, double Before) Heights(double3 direction, double change, double changeBefore, RiverCells? small, RiverCells? smallBefore, bool isSparse, out RiverWater water)
+    public (double Now, double Before) Heights(double3 direction, double change, double changeBefore, RiverCells? small, RiverCells? smallBefore, bool isSparse, double grid, out RiverWater water)
     {
         Rivers!.Look(direction, smallBefore, isSparse, out var place);
-        var strength = _shape.StrengthAt(direction, out var steep);
+        var strength = _shape.StrengthAt(direction, grid, out var steep);
         (change, changeBefore) = (change + steep, changeBefore + steep);
         var smooth = Smooth(direction, strength);
         var noise = Noise(direction, strength);
@@ -127,7 +131,7 @@ internal sealed class MapGround : IHeightField
             for (var k = 0; k < 9; k++)
             {
                 var place = CubeSphere.LatticeDirection(node, k % 3, k / 3, 2);
-                var height = Height(place, change?.Sample(place) ?? 0, small, isSparse: true, out _);
+                var height = Height(place, change?.Sample(place) ?? 0, small, isSparse: true, grid: 0, out _);
                 (lowest, highest) = (Math.Min(lowest, height), Math.Max(highest, height));
             }
 
@@ -177,20 +181,20 @@ internal sealed class MapGround : IHeightField
     /// <inheritdoc/>
     public double Height(double3 direction)
     {
-        var strength = _shape.StrengthAt(direction, out var steep);
+        var strength = _shape.StrengthAt(direction, 0, out var steep);
         var height = _map.Sample(direction) + (strength * (_broad.Sample(direction) + _fine.Sample(direction)));
         return _steep is null ? height : height + steep;
     }
 
     /// <inheritdoc/>
-    public double Height(double3 direction, out double3 gradient)
+    public double Height(double3 direction, double grid, out double3 gradient)
     {
         var map = _map.Sample(direction, out var mapGradient);
         var strength = _strength.Sample(direction, out var strengthGradient);
         var (steep, steepGradient) = (0.0, default(double3));
         if (_steep is not null)
         {
-            steep = _steep.Rise(direction, out var kept, out steepGradient, out var keptGradient);
+            steep = _steep.Rise(direction, grid, out var kept, out steepGradient, out var keptGradient);
             strengthGradient = (strengthGradient * kept) + (keptGradient * strength);
             strength *= kept;
         }

@@ -107,6 +107,24 @@ public static class CubeSphere
         return new NodeId(face, level, Column(s, size), Column(t, size));
     }
 
+    /// <summary>The mean Node side of the level that things stand on is at most this, in metres.</summary>
+    public const double ContactNodeSide = 128;
+
+    /// <summary>The Node level that things stand on, on a body of <paramref name="radius"/> metres: the coarsest, from 1,
+    /// whose mean Node side is at most <see cref="ContactNodeSide"/>. Level 17, 76 m, on an Earth-sized body.</summary>
+    /// <remarks>Whoever places things on the ground, collides with it or draws it under them uses this one level, or feet
+    /// and trunks part from the ground that is seen. It never depends on the Graphics Quality.</remarks>
+    public static int ContactLevel(double radius)
+    {
+        var level = 1;
+        while (level < NodeId.MaxLevel && Math.PI / 2 * radius / (1L << level) > ContactNodeSide)
+        {
+            level++;
+        }
+
+        return level;
+    }
+
     /// <summary>A conservative bounding sphere around a Node's ground on a body of <paramref name="radius"/> metres.</summary>
     /// <remarks>
     /// A Node's edges are great-circle arcs, so the direction farthest from any direction inside it is a corner. The

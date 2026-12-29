@@ -48,6 +48,9 @@ internal sealed class FineSurface : ISurface
 
     public bool IsForLookingOnly => false;
 
+    /// <inheritdoc/>
+    public bool FitsGrid => _ground.Coarse.FitsGrid;
+
     /// <summary>Whether it answers for a Node.</summary>
     [HotPath]
     public bool Holds(NodeId node) => _region.IsFinal(node);
@@ -106,6 +109,10 @@ internal sealed class FineSurface : ISurface
 
     public SurfaceClass? SampleClass(double3 direction) => _classes?.At(this, _sea, direction);
 
+    public IReadOnlyList<SurfaceClass> Classes => _classes?.Table ?? SurfaceClasses.None;
+
+    public void BuildClasses(SurfaceChunk chunk, Span<ushort> classes) => _classes?.Build(this, _sea, chunk, classes);
+
     public LiquidSample SampleLiquid(double3 direction) => _ground.Rivers is null ? _sea : RiverGround.SampleLiquid(_ground, _sea, direction);
 
     public HeightRange LiquidBounds(NodeId node) => _ground.Rivers is null ? new(_sea.Level, _sea.Level) : RiverGround.LiquidBounds(_ground, _sea, node, Bounds(node));
@@ -142,9 +149,9 @@ internal sealed class FineSurface : ISurface
         public double3 Grain(double3 direction) => coarse.Grain(direction);
 
         public double Height(double3 direction) =>
-            Rivers is null ? coarse.Height(direction) + change.Sample(direction) : Height(direction, isSparse: true, out _);
+            Rivers is null ? coarse.Height(direction) + change.Sample(direction) : Height(direction, isSparse: true, grid: 0, out _);
 
-        public double Height(double3 direction, bool isSparse, out RiverWater water) => coarse.Height(direction, Change(direction), small, isSparse, out water);
+        public double Height(double3 direction, bool isSparse, double grid, out RiverWater water) => coarse.Height(direction, Change(direction), small, isSparse, grid, out water);
 
         public double Change(double3 direction) => change.Sample(direction);
 
@@ -156,9 +163,9 @@ internal sealed class FineSurface : ISurface
             return small is null ? levels : levels.And(small.LevelsIn(node));
         }
 
-        public double Height(double3 direction, out double3 gradient)
+        public double Height(double3 direction, double grid, out double3 gradient)
         {
-            var height = coarse.Height(direction, out gradient);
+            var height = coarse.Height(direction, grid, out gradient);
             var more = change.Sample(direction, out var changeGradient);
             gradient += changeGradient;
             return height + more;

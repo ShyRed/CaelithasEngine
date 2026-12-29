@@ -17,6 +17,8 @@ internal sealed class FadingGround(IGroundStep step) : ISurface
 
     public bool IsForLookingOnly => true;
 
+    public bool FitsGrid => step.Before.FitsGrid || step.After.FitsGrid;
+
     public HeightRange Bounds(NodeId node)
     {
         var (before, after) = (step.Before.Bounds(node), step.After.Bounds(node));
@@ -39,6 +41,10 @@ internal sealed class FadingGround(IGroundStep step) : ISurface
     }
 
     public SurfaceClass? SampleClass(double3 direction) => step.After.SampleClass(direction);
+
+    public IReadOnlyList<SurfaceClass> Classes => step.After.Classes;
+
+    public void BuildClasses(SurfaceChunk chunk, Span<ushort> classes) => step.After.BuildClasses(chunk, classes);
 
     public LiquidSample SampleLiquid(double3 direction) => step.After.SampleLiquid(direction);
 

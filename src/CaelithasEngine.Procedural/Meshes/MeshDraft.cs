@@ -366,7 +366,7 @@ public ref struct MeshDraft
     /// <summary>Sets the first UV set by projecting positions, one texture tile per <paramref name="metresPerTile"/>.</summary>
     /// <remarks>
     /// With <see cref="UvProjection.Box"/>, a vertex shared by faces that point along different axes gets one side's
-    /// projection: give each side its own vertices, or shade with triplanar mapping.
+    /// projection: give each side its own vertices, as <see cref="MeshBundle.WithBoxUvs"/> does, or shade with triplanar mapping.
     /// </remarks>
     /// <param name="projection">How positions map to UVs.</param>
     /// <param name="metresPerTile">The size of one tile, in metres.</param>
@@ -387,22 +387,32 @@ public ref struct MeshDraft
                 UvProjection.AlongX => 0,
                 UvProjection.AlongY => 1,
                 UvProjection.AlongZ => 2,
-                _ => Math.Abs(n.X) >= Math.Abs(n.Y) && Math.Abs(n.X) >= Math.Abs(n.Z) ? 0 : Math.Abs(n.Y) >= Math.Abs(n.Z) ? 1 : 2,
+                _ => MainAxis(n),
             };
 
-            // Seen from outside each side, u runs right and v down, as images do: no side is mirrored.
             var negative = projection == UvProjection.Box && axis switch { 0 => n.X < 0, 1 => n.Y < 0, _ => n.Z < 0 };
-            var (u, w) = (axis, negative) switch
-            {
-                (0, false) => (-p.Z, -p.Y),
-                (0, true) => (p.Z, -p.Y),
-                (1, false) => (p.X, p.Z),
-                (1, true) => (p.X, -p.Z),
-                (_, false) => (p.X, -p.Y),
-                (_, true) => (-p.X, -p.Y),
-            };
-            _vertices[v] = vertex with { TexCoord0 = new Vector2(u / metresPerTile, w / metresPerTile) };
+            _vertices[v] = vertex with { TexCoord0 = Along(p, axis, negative, metresPerTile) };
         }
+    }
+
+    // The axis a direction points most along: 0 for X, 1 for Y, 2 for Z.
+    internal static int MainAxis(Vector3 n) =>
+        Math.Abs(n.X) >= Math.Abs(n.Y) && Math.Abs(n.X) >= Math.Abs(n.Z) ? 0 : Math.Abs(n.Y) >= Math.Abs(n.Z) ? 1 : 2;
+
+    // A place seen along an axis from outside, from the negative side or the positive: u runs right and v down, as images do, so
+    // no side is mirrored.
+    internal static Vector2 Along(Vector3 p, int axis, bool negative, float metresPerTile)
+    {
+        var (u, w) = (axis, negative) switch
+        {
+            (0, false) => (-p.Z, -p.Y),
+            (0, true) => (p.Z, -p.Y),
+            (1, false) => (p.X, p.Z),
+            (1, true) => (p.X, -p.Z),
+            (_, false) => (p.X, -p.Y),
+            (_, true) => (-p.X, -p.Y),
+        };
+        return new Vector2(u / metresPerTile, w / metresPerTile);
     }
 
     /// <summary>Merges another draft into this one, moved by <paramref name="transform"/>; its parts follow this one's.</summary>

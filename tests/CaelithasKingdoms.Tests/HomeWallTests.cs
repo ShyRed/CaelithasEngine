@@ -17,7 +17,7 @@ public sealed class HomeWallTests
         var place = HomeWall.Sample.On(world.Ground, start);
 
         var line = place.Pieces.SelectMany(p => p.Line).ToArray();
-        var points = line.Select(p => place.Origin + (place.X * p.Position.X) + (place.Y * p.Position.Y) + (place.Z * p.Position.Z)).ToArray();
+        var points = line.Select(p => place.Site.Origin + (place.Site.X * p.Position.X) + (place.Site.Y * p.Position.Y) + (place.Site.Z * p.Position.Z)).ToArray();
         for (var i = 0; i < points.Length; i++)
         {
             Assert.InRange(Math.Abs(line[i].Across), 0, HomeWall.Steepest);
@@ -25,6 +25,12 @@ public sealed class HomeWallTests
             Assert.Equal(world.Ground.Radius + world.Ground.Sample(points[i] * (1 / points[i].Length())).Height, points[i].Length(), 0.01);
         }
 
+        AssertClear(world, points, HomeWall.Clear, "wall");
+    }
+
+    // No tree, shrub or rock at the Scatter's full density stands nearer to any of the points.
+    internal static void AssertClear(DawnWorld world, double3[] points, double clear, string what)
+    {
         var scatter = new ScatterGenerator().Generate(ForestRecipe.Sample.Scatter(world.Ground.Radius), new GenContext(new GenScratch(0))).WithMargin(8);
         var layers = ForestRecipe.Sample.GrassField.Layers;
         var ground = new ScatterGround();
@@ -39,7 +45,7 @@ public sealed class HomeWallTests
                 {
                     var at = placed.Origin + new double3(instance.Position.X, instance.Position.Y, instance.Position.Z);
                     var nearest = points.Min(p => (p - at).Length()) - (layers[layer].Footprint * instance.Scale);
-                    Assert.True(nearest > HomeWall.Clear, $"{scatter.Recipe.Layers[layer].Name} stands {nearest:F1} m from the wall's middle.");
+                    Assert.True(nearest > clear, $"{scatter.Recipe.Layers[layer].Name} stands {nearest:F1} m from the {what}.");
                 }
             }
         }

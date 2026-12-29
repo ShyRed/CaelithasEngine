@@ -32,6 +32,8 @@ internal sealed class SwingingGround(ISurface home, double3 middle)
 
         public bool IsForLookingOnly => true;
 
+        public bool FitsGrid => ground.FitsGrid;
+
         public bool IsNear(NodeId node)
         {
             var bounds = CubeSphere.Bounds(node, Radius, default);
@@ -51,6 +53,10 @@ internal sealed class SwingingGround(ISurface home, double3 middle)
         public SurfaceEstimate Estimate(NodeId node) => ground.Estimate(node);
 
         public SurfaceClass? SampleClass(double3 direction) => ground.SampleClass(direction);
+
+        public IReadOnlyList<SurfaceClass> Classes => ground.Classes;
+
+        public void BuildClasses(SurfaceChunk chunk, Span<ushort> classes) => ground.BuildClasses(chunk, classes);
 
         public LiquidSample SampleLiquid(double3 direction) => ground.SampleLiquid(direction);
 
@@ -111,6 +117,7 @@ internal sealed class SwingingGround(ISurface home, double3 middle)
         public void Build(NodeId node, SurfaceChunk chunk, Span<float> higher, Span<uint> normalsBefore)
         {
             var was = _was ??= new SurfaceChunk();
+            was.GridStep = chunk.GridStep;
             before.Build(node, was);
             after.Build(node, chunk);
             was.Normals.CopyTo(normalsBefore);

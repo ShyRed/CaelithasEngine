@@ -1,6 +1,7 @@
 using System.Numerics;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Assets;
+using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Physics;
 
 namespace CaelithasEngine.Procedural.Meshes;
@@ -89,6 +90,73 @@ public sealed class MeshBundle
         }
 
         return new MeshBundle(levels, BoundsMin, BoundsMax, Sphere, Impostor, Physics, Caster?.Recolour(colour));
+    }
+
+    /// <summary>
+    /// A copy with texture coordinates and tangents, for a mesh that has none, such as a rock's: each triangle takes the
+    /// texture from the side of a box it faces most, so a tiling material with a normal map fits any shape without smearing.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The pattern breaks where two sides meet: fine for stone or bark, wrong for bricks. Shape, normals, colours, bounds,
+    /// error and colliders stay as they are; a vertex on such an edge is split, so the copy has some more vertices.
+    /// </para>
+    /// <para>It builds every level's Meshlets again, which takes milliseconds: call it on a worker, beside the Generator.</para>
+    /// </remarks>
+    /// <param name="metresPerTile">The size of one tile of the texture, in metres.</param>
+    /// <returns>The copy.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="metresPerTile"/> is not positive and finite.</exception>
+    /// <example>
+    /// <code>
+    /// var boulder = generator.Generate(recipe, context).WithBoxUvs(metresPerTile: 1.5f);
+    /// </code>
+    /// </example>
+    public MeshBundle WithBoxUvs(float metresPerTile)
+    {
+        if (!float.IsFinite(metresPerTile) || metresPerTile <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(metresPerTile), metresPerTile, "A tile must be a positive, finite size.");
+        }
+
+        var most = Caster?.Indices.Length ?? 0;
+        foreach (var level in _levels)
+        {
+            most = Math.Max(most, level.Indices.Length);
+        }
+
+        // A draft takes about 100 bytes an index and 75 a vertex, and here every index may need a vertex of its own.
+        var scratch = new GenScratch((most * 200) + 65_536);
+        var levels = new DetailLevel[_levels.Length];
+        for (var l = 0; l < levels.Length; l++)
+        {
+            levels[l] = _levels[l].WithBoxUvs(scratch, metresPerTile);
+        }
+
+        return new MeshBundle(levels, BoundsMin, BoundsMax, Sphere, Impostor, Physics, Caster?.WithBoxUvs(scratch, metresPerTile));
+    }
+
+    /// <summary>
+    /// A copy that ends where it is this small on screen, without an Impostor: for many small things, such as stones, whose reach
+    /// then follows their size and every Quality can choose its own.
+    /// </summary>
+    /// <param name="screenHeight">The share of the screen's height below which nothing is drawn, as
+    /// <see cref="DetailLevel.SwitchScreenHeight"/>; above 0. Levels that would hand over below it do so here.</param>
+    /// <returns>The copy, with the same bounds and colliders.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="screenHeight"/> is not above 0, or not finite.</exception>
+    public MeshBundle EndingAt(float screenHeight)
+    {
+        if (!(screenHeight > 0 && float.IsFinite(screenHeight)))
+        {
+            throw new ArgumentOutOfRangeException(nameof(screenHeight), screenHeight, "Expected a finite share of the screen's height above 0.");
+        }
+
+        var levels = new DetailLevel[_levels.Length];
+        for (var l = 0; l < levels.Length; l++)
+        {
+            levels[l] = _levels[l].WithSwitchScreenHeight(l == levels.Length - 1 ? screenHeight : Math.Max(_levels[l].SwitchScreenHeight, screenHeight));
+        }
+
+        return new MeshBundle(levels, BoundsMin, BoundsMax, Sphere, null, Physics, Caster);
     }
 
     /// <summary>Checks the levels against their budgets and makes the bundle.</summary>
@@ -248,6 +316,71 @@ public sealed class DetailLevel
         }
 
         return new(vertices, _indices, _submeshes, _meshlets, _meshletVertices, _meshletTriangles, BoundsMin, BoundsMax, Sphere, Error, SwitchScreenHeight);
+    }
+
+    // The same level with texture coordinates from the side of a box each triangle faces most, and tangents to match.
+    internal DetailLevel WithBoxUvs(GenScratch scratch, float metresPerTile)
+    {
+        scratch.Reset();
+        var draft = MeshDraft.Take(scratch, _indices.Length, _indices.Length, Math.Max(1, _submeshes.Length));
+
+        // Which vertex of the draft an old one is on each of the box's six sides; -1 for none yet.
+        var split = new int[_vertices.Length * 6];
+        Array.Fill(split, -1);
+        foreach (var submesh in _submeshes)
+        {
+            draft.StartPart(submesh.Material);
+            for (var i = (int)submesh.FirstIndex; i < submesh.FirstIndex + submesh.IndexCount; i += 3)
+            {
+                var (a, b, c) = (_vertices[_indices[i]].Position, _vertices[_indices[i + 1]].Position, _vertices[_indices[i + 2]].Position);
+                var normal = Vector3.Cross(b - a, c - a);
+                var axis = MeshDraft.MainAxis(normal);
+                var isNegative = axis switch { 0 => normal.X < 0, 1 => normal.Y < 0, _ => normal.Z < 0 };
+                draft.AddTriangle(Corner(ref draft, i), Corner(ref draft, i + 1), Corner(ref draft, i + 2));
+
+                int Corner(ref MeshDraft mesh, int index)
+                {
+                    var old = (int)_indices[index];
+                    ref var at = ref split[(old * 6) + (axis * 2) + (isNegative ? 1 : 0)];
+                    if (at < 0)
+                    {
+                        ref readonly var vertex = ref _vertices[old];
+                        at = mesh.AddVertex(vertex with
+                        {
+                            TexCoord0 = MeshDraft.Along(vertex.Position, axis, isNegative, metresPerTile),
+                            Tangent = AcrossTexture(vertex.Normal, axis, isNegative),
+                        });
+                    }
+
+                    return at;
+                }
+            }
+        }
+
+        var made = draft.ToDetailLevel(Error, SwitchScreenHeight);
+
+        // The old bounds: a level may leave a buried foot out of its own.
+        return new DetailLevel(made._vertices, made._indices, made._submeshes, made._meshlets, made._meshletVertices, made._meshletTriangles, BoundsMin, BoundsMax, Sphere, Error, SwitchScreenHeight);
+
+        // The way u runs in MeshDraft.Along, laid onto the surface. No side is mirrored, so the bitangent's sign is always plus.
+        // Known exactly, it also holds for triangles too thin for MeshDraft.Tangents to tell their way.
+        static Vector4 AcrossTexture(Vector3 normal, int axis, bool isNegative)
+        {
+            var across = axis switch
+            {
+                0 => new Vector3(0, 0, isNegative ? 1 : -1),
+                1 => Vector3.UnitX,
+                _ => new Vector3(isNegative ? -1 : 1, 0, 0),
+            };
+            var tangent = across - (normal * Vector3.Dot(across, normal));
+            if (tangent.LengthSquared() < 1e-6f)
+            {
+                // The shading normal points along u itself: any way along the surface will do.
+                tangent = Vector3.Cross(normal, Vector3.UnitY);
+            }
+
+            return new Vector4(Vector3.Normalize(tangent), 1);
+        }
     }
 
     /// <summary>The level as a Cooked Mesh's content, to write with <see cref="MeshFile.Write"/>.</summary>

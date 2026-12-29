@@ -41,7 +41,7 @@ internal sealed class HillsFoot
         }
 
         var direction = _grid.Direction(cell);
-        var strength = _shape.StrengthAt(direction, out var steep);
+        var strength = _shape.StrengthAt(direction, grid: 0, out var steep);
         var smooth = _shape.Map.Sample(direction) + steep + (strength * (_broad.Sample(direction) + _fine.Sample(direction))) + change;
         return _share * Math.Max(0, level - (_size * ValleyShape.Foot(smooth / _size, ValleyShape.Tall(strength / _size, smooth / _size))));
     }

@@ -1,0 +1,86 @@
+using System.Collections.Immutable;
+using System.Numerics;
+using CaelithasEngine.Core.Analysis;
+
+namespace CaelithasEngine.Procedural.Creatures;
+
+/// <summary>A creature's bones and legs at rest, standing on flat ground: what a <c>Pose</c> of the Animation package moves.</summary>
+/// <remarks>
+/// In the creature's own axes, in metres: +Y up, +Z ahead and +X to its left, with the origin on the ground below it.
+/// Every bone's own axes are the creature's at rest. Bone 0 is the body, and a parent comes before its children.
+/// </remarks>
+[GameplayOutput]
+public sealed class Skeleton
+{
+    /// <summary>The most bones a skeleton may have.</summary>
+    public const int MaxBones = 64;
+
+    /// <summary>The most legs a skeleton may have.</summary>
+    public const int MaxLegs = 8;
+
+    /// <summary>A skeleton of these bones and legs.</summary>
+    /// <param name="bones">The bones, the body first and parents before their children.</param>
+    /// <param name="legs">The legs; their bones are among <paramref name="bones"/>.</param>
+    /// <param name="head">The bone that turns to look at something, or −1 for none.</param>
+    /// <exception cref="ArgumentException">There are no bones or too many, a parent comes after its child, or a leg's bones don't follow each other.</exception>
+    public Skeleton(ImmutableArray<Bone> bones, ImmutableArray<Leg> legs, int head = -1)
+    {
+        if (bones.IsDefaultOrEmpty || bones.Length > MaxBones || bones[0].Parent != -1)
+        {
+            throw new ArgumentException($"A skeleton has 1 to {MaxBones} bones, and the first is the body, with parent -1.", nameof(bones));
+        }
+
+        for (var i = 1; i < bones.Length; i++)
+        {
+            if (bones[i].Parent < 0 || bones[i].Parent >= i)
+            {
+                throw new ArgumentException($"Bone {i}'s parent is {bones[i].Parent}: a parent comes before its children.", nameof(bones));
+            }
+        }
+
+        if (legs.IsDefault || legs.Length > MaxLegs)
+        {
+            throw new ArgumentException($"A skeleton has 0 to {MaxLegs} legs.", nameof(legs));
+        }
+
+        foreach (var leg in legs)
+        {
+            if ((uint)leg.Upper >= (uint)bones.Length || (uint)leg.Lower >= (uint)bones.Length || (uint)leg.Foot >= (uint)bones.Length
+                || bones[leg.Lower].Parent != leg.Upper || bones[leg.Foot].Parent != leg.Lower)
+            {
+                throw new ArgumentException($"{leg}: the lower bone hangs on the upper one, and the foot on the lower one.", nameof(legs));
+            }
+        }
+
+        if (head < -1 || head >= bones.Length)
+        {
+            throw new ArgumentException($"The head is one of the {bones.Length} bones, or -1 for none, not {head}.", nameof(head));
+        }
+
+        (Bones, Legs, Head) = (bones, legs, head);
+    }
+
+    /// <summary>The bones, the body first.</summary>
+    public ImmutableArray<Bone> Bones { get; }
+
+    /// <summary>The legs.</summary>
+    public ImmutableArray<Leg> Legs { get; }
+
+    /// <summary>The bone that turns to look at something, or −1 for none.</summary>
+    public int Head { get; }
+}
+
+/// <summary>A bone at rest.</summary>
+/// <param name="Parent">The bone it hangs on, or −1 for the body.</param>
+/// <param name="Position">Its joint, about which it turns.</param>
+[GameplayOutput]
+public readonly record struct Bone(int Parent, Vector3 Position);
+
+/// <summary>A leg of two segments and a foot.</summary>
+/// <param name="Upper">The bone from the hip to the knee.</param>
+/// <param name="Lower">The bone from the knee to the ankle.</param>
+/// <param name="Foot">The foot, from the ankle down.</param>
+/// <param name="Sole">Where the foot stands at rest, on the ground: its height is 0.</param>
+/// <param name="Pole">Where the knee points, from the line between hip and ankle.</param>
+[GameplayOutput]
+public readonly record struct Leg(int Upper, int Lower, int Foot, Vector3 Sole, Vector3 Pole);

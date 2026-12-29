@@ -56,7 +56,7 @@ public sealed class CoarseSurface : ISurface
         _errors = shape.LevelErrors();
         Relief = shape.Relief;
         _sea = BodyNature.Of(made).OceanShare is 0 ? LiquidSample.None : new LiquidSample(LiquidKind.Water, 0);
-        _classes = PlaceClasses.Of(made, map, out _);
+        _classes = PlaceClasses.Of(made, map, shape.Steep, out _);
         Radius = made.Radius;
     }
 
@@ -69,6 +69,9 @@ public sealed class CoarseSurface : ISurface
     /// <inheritdoc/>
     /// <remarks>Always true.</remarks>
     public bool IsForLookingOnly => true;
+
+    /// <inheritdoc/>
+    public bool FitsGrid => _ground.FitsGrid;
 
     /// <inheritdoc/>
     public HeightRange Bounds(NodeId node) => _ground.Bounds(node);
@@ -96,6 +99,12 @@ public sealed class CoarseSurface : ISurface
 
     /// <inheritdoc/>
     public SurfaceClass? SampleClass(double3 direction) => _classes?.At(this, _sea, direction);
+
+    /// <inheritdoc/>
+    public IReadOnlyList<SurfaceClass> Classes => _classes?.Table ?? SurfaceClasses.None;
+
+    /// <inheritdoc/>
+    public void BuildClasses(SurfaceChunk chunk, Span<ushort> classes) => _classes?.Build(this, _sea, chunk, classes);
 
     /// <inheritdoc/>
     public LiquidSample SampleLiquid(double3 direction) => _sea;

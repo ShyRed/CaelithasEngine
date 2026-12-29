@@ -125,6 +125,9 @@ public sealed unsafe partial class Renderer : IDisposable
     private readonly CompiledShader _localExposureShader = null!;
     private readonly CompiledShader _taaShader = null!;
     private readonly CompiledShader _taaHalfShader = null!;
+    private readonly CompiledShader _taaFleetingShader = null!;
+    private readonly CompiledShader _taaFleetingHalfShader = null!;
+    private readonly CompiledShader _inputsFleetingShader = null!;
     private readonly CompiledShader _sharpenShader = null!;
     private readonly CompiledShader _inputsShader = null!;
     private TemporalAa? _taa;
@@ -186,6 +189,9 @@ public sealed unsafe partial class Renderer : IDisposable
     private int _preparedVersion = -1;
     private int _preparedGeneration;
     private readonly GenerationPool _generation;
+
+    // The threads that generate, for parts of the renderer that place or make things.
+    internal GenerationPool Generation => _generation;
     private readonly RunStep _frameStep;
     private int2 _preparedRenderSize;
     private bool _disposed;
@@ -205,7 +211,7 @@ public sealed unsafe partial class Renderer : IDisposable
         var engineAssets = new EmbeddedAssetSource(typeof(Renderer).Assembly);
         assets.AddSource(engineAssets);
         var compiler = new ShaderCompiler([engineAssets], assets.Cache, logger);
-        var shaders = compiler.CompileAll([OutputPass.Shader, UiPass.Shader, ViewEdges.Shader, AtmospherePass.Shader, TerrainDraw.CullShader, AtmospherePass.SkyObjectsShader, ExposurePass.Shader, BloomPass.Shader, GlarePass.Shader, LocalExposurePass.Shader, ViewPass.CullShader, ViewPass.CompactShader, ViewPass.HiZShader, ImpostorBaker.BakeShader, ImpostorBaker.ResolveShader, GpuScatter.Shader, AmbientOcclusion.Shader, Canopy.Shader, TemporalAa.Shader, TemporalAa.HalfShader, TemporalAa.SharpenShader, UpscalerInputs.Shader, ContactShadows.Shader, AtmospherePass.CloudsShader, AtmospherePass.CloudsNoiseShader, GroundCover.Shader, InteractionField.Shader, MistPass.Shader, Lights.LocalLights.Shader, .. ViewPass.Shaders, .. ViewPass.ImpostorShaders, .. TerrainDraw.Shaders, .. TerrainDraw.WaterShaders, .. GrassDraw.Shaders]);
+        var shaders = compiler.CompileAll([OutputPass.Shader, UiPass.Shader, ViewEdges.Shader, AtmospherePass.Shader, TerrainDraw.CullShader, AtmospherePass.SkyObjectsShader, ExposurePass.Shader, BloomPass.Shader, GlarePass.Shader, LocalExposurePass.Shader, ViewPass.CullShader, ViewPass.CompactShader, ViewPass.HiZShader, ImpostorBaker.BakeShader, ImpostorBaker.ResolveShader, GpuScatter.Shader, AmbientOcclusion.Shader, Canopy.Shader, TemporalAa.Shader, TemporalAa.HalfShader, TemporalAa.SharpenShader, UpscalerInputs.Shader, ContactShadows.Shader, AtmospherePass.CloudsShader, AtmospherePass.CloudsNoiseShader, GroundCover.Shader, InteractionField.Shader, MistPass.Shader, Lights.LocalLights.Shader, TemporalAa.FleetingShader, TemporalAa.FleetingHalfShader, UpscalerInputs.FleetingShader, .. ViewPass.Shaders, .. ViewPass.ImpostorShaders, .. TerrainDraw.Shaders, .. TerrainDraw.WaterShaders, .. GrassDraw.Shaders]);
         var shader = shaders[0];
         _uiShader = shaders[1];
         _edgeShader = shaders[2];
@@ -235,11 +241,14 @@ public sealed unsafe partial class Renderer : IDisposable
         _interactionShader = shaders[26];
         _mistShader = shaders[27];
         _lightGridShader = shaders[28];
-        _meshShaders = [.. shaders.Skip(29).Take(ViewPass.Shaders.Length)];
-        _impostorShaders = [.. shaders.Skip(29 + ViewPass.Shaders.Length).Take(ViewPass.ImpostorShaders.Length)];
-        _terrainShaders = [.. shaders.Skip(29 + ViewPass.Shaders.Length + ViewPass.ImpostorShaders.Length).Take(TerrainDraw.Shaders.Length)];
-        _waterShaders = [.. shaders.Skip(29 + ViewPass.Shaders.Length + ViewPass.ImpostorShaders.Length + TerrainDraw.Shaders.Length).Take(TerrainDraw.WaterShaders.Length)];
-        _grassShaders = [.. shaders.Skip(29 + ViewPass.Shaders.Length + ViewPass.ImpostorShaders.Length + TerrainDraw.Shaders.Length + TerrainDraw.WaterShaders.Length)];
+        _taaFleetingShader = shaders[29];
+        _taaFleetingHalfShader = shaders[30];
+        _inputsFleetingShader = shaders[31];
+        _meshShaders = [.. shaders.Skip(32).Take(ViewPass.Shaders.Length)];
+        _impostorShaders = [.. shaders.Skip(32 + ViewPass.Shaders.Length).Take(ViewPass.ImpostorShaders.Length)];
+        _terrainShaders = [.. shaders.Skip(32 + ViewPass.Shaders.Length + ViewPass.ImpostorShaders.Length).Take(TerrainDraw.Shaders.Length)];
+        _waterShaders = [.. shaders.Skip(32 + ViewPass.Shaders.Length + ViewPass.ImpostorShaders.Length + TerrainDraw.Shaders.Length).Take(TerrainDraw.WaterShaders.Length)];
+        _grassShaders = [.. shaders.Skip(32 + ViewPass.Shaders.Length + ViewPass.ImpostorShaders.Length + TerrainDraw.Shaders.Length + TerrainDraw.WaterShaders.Length)];
         _cache = assets.Cache;
 
         MainWindow = platform.CreateWindow(options.MainWindow);
@@ -297,6 +306,7 @@ public sealed unsafe partial class Renderer : IDisposable
                 Graph.CreateTarget("materials", ThinGBuffer.MaterialFormat, TargetSize.Scaled),
                 Graph.CreateTarget("motion", ThinGBuffer.MotionFormat, TargetSize.Scaled));
             ReactiveTarget = Graph.CreateTarget("reactive", UpscalerTargets.ReactiveFormat, TargetSize.Scaled);
+            FleetingMask = new FleetingMask(Graph.CreateTarget("fleeting", FleetingMask.Format, TargetSize.Scaled));
             _swapchainImage = Graph.Import("swapchain", ImportedImage.Swapchain);
             OutputSize = CheckOutputSize(options.OutputSize);
             OutputImage = OutputSize == default ? _swapchainImage : Graph.CreateOutputTarget("output");
@@ -480,6 +490,10 @@ public sealed unsafe partial class Renderer : IDisposable
 
     // The reactive mask a plug-in upscaler reads (UpscalerTargets.Reactive), at the Render Scale.
     internal GraphResource ReactiveTarget { get; }
+
+    // How much of each pixel is something without motion of its own, at the Render Scale: allocated while a pass that draws such
+    // things writes it, which TAA and a plug-in upscaler's inputs then read.
+    internal FleetingMask FleetingMask { get; }
 
     /// <summary>The Reference Frame chain that places meshes, cameras and the light, read on the main thread before each Frame records.</summary>
     /// <remarks>
@@ -1214,19 +1228,25 @@ public sealed unsafe partial class Renderer : IDisposable
     /// <param name="bundle">The bundle, such as a tree from <c>TreeGenerator</c>.</param>
     /// <param name="materials">One per material slot its Submeshes name, such as the tree's bark and leaves.</param>
     /// <param name="kind">What the vertices' colour word holds: <see cref="VertexKind.Foliage"/> for a tree's wind words.</param>
+    /// <param name="finestLevel">
+    /// The finest Detail Level to put on the GPU, 0 to 3; the ones before it take no memory, and this one draws in their place, as near
+    /// and as far as they would. Nothing else changes: the coarser levels take over at the same distances, and shadows are cast by the
+    /// same ones. A mesh keeps its levels in GPU memory until it is disposed, and Level 0 is often half of that, so a game may leave it
+    /// out where memory is short. Create the mesh again to change it.
+    /// </param>
     /// <returns>The mesh. Dispose of it when nothing draws it any more; the renderer disposes of what is left.</returns>
     /// <exception cref="ArgumentException">A Submesh names a slot past <paramref name="materials"/> or shares one in a level, or the Impostor request is one the renderer can't bake.</exception>
-    /// <exception cref="ArgumentOutOfRangeException">An unknown kind.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">An unknown kind, or a level the bundle doesn't have.</exception>
     /// <example>
     /// <code>
     /// var tree = TreeGenerator.Generate(recipe);
     /// var mesh = renderer.CreateMesh(tree, [bark, leaves], VertexKind.Foliage);
     /// </code>
     /// </example>
-    public Mesh CreateMesh(MeshBundle bundle, ReadOnlySpan<Material> materials, VertexKind kind = VertexKind.Static)
+    public Mesh CreateMesh(MeshBundle bundle, ReadOnlySpan<Material> materials, VertexKind kind = VertexKind.Static, int finestLevel = 0)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        var mesh = new Mesh(_meshBuffer, bundle, materials, kind);
+        var mesh = new Mesh(_meshBuffer, bundle, materials, kind, finestLevel);
         _meshes.RemoveAll(static m => m.IsDisposed);
         _meshes.Add(mesh);
         return mesh;
@@ -1686,6 +1706,7 @@ public sealed unsafe partial class Renderer : IDisposable
 
         _disposed = true;
         Gpu.WaitIdle();
+        (Bodies as IDisposable)?.Dispose();
         _content.Terrain?.StopSteps();
         _pipelineCache.Save();
         _screenshots.Dispose();
@@ -1791,6 +1812,8 @@ public sealed unsafe partial class Renderer : IDisposable
             _content.ParallaxSteps = Math.Clamp(_settings.Value.ParallaxSteps, 0, 32);
             _content.TerrainStep = _settings.Value.TerrainGrid == TerrainGrid.Half ? 2 : 1;
             _content.Shadows = _settings.Value.Shadows;
+            _content.LocalShadows = _settings.Value.LocalShadows;
+            _content.HoldColorStart = CaelithasEngine.Rendering.Output.OutputColor.MiddleGrey * MathF.Pow(2, _postEffects.HoldColorStops);
             _content.TemporalAa = _taaPass is not null;
             _content.Msaa = _content.TemporalAa ? Msaa.Off : _settings.Value.Msaa;
             _content.JitterPhases = TemporalAa.PhasesAt(render, output);
@@ -1879,6 +1902,9 @@ public sealed unsafe partial class Renderer : IDisposable
         _output.Post = new PostFrame(
             (float)_content.Exposure.Scale,
             settings.NightVision ? post.NightVision : 0f,
+            _viewsPass is null ? 0f : (float)_views!.LightVeil,
+            post.WarmLightAtNight,
+            _viewsPass is not null && _views!.HasLocalLight ? _content.HoldColorStart : 0f,
             bloomStrength,
             post.BloomThreshold > 0f,
             post.BloomTint,
@@ -2069,7 +2095,7 @@ public sealed unsafe partial class Renderer : IDisposable
             _sceneCopyPass = null;
         }
 
-        _taa ??= new TemporalAa(Gpu, _taaShader, _taaHalfShader, _sharpenShader, _pipelineCache.Handle, _views!, SceneTarget, PostTarget, DepthTarget, GBuffer);
+        _taa ??= new TemporalAa(Gpu, _taaShader, _taaHalfShader, _sharpenShader, _taaFleetingShader, _taaFleetingHalfShader, _pipelineCache.Handle, _views!, SceneTarget, PostTarget, DepthTarget, GBuffer, FleetingMask);
         var targets = new UpscalerTargets(SceneTarget, DepthTarget, GBuffer.Motion, ReactiveTarget, PostTarget);
         _upscaling ??= new Upscaling(_views!, targets, _content.Time, _taa);
         var upscaler = ChosenUpscaler();
@@ -2092,12 +2118,13 @@ public sealed unsafe partial class Renderer : IDisposable
 
         if (plugin)
         {
-            _inputs ??= new UpscalerInputs(Gpu, _inputsShader, _pipelineCache.Handle, _views!, targets, GBuffer.Materials);
+            _inputs ??= new UpscalerInputs(Gpu, _inputsShader, _inputsFleetingShader, _pipelineCache.Handle, _views!, targets, GBuffer.Materials);
             _inputsPass = Graph.AddPass("upscaler inputs", PostPhases.UpscalerInputs, UpscalerInputs.Record, _inputs)
                 .Use(DepthTarget, ResourceAccess.Sampled)
                 .Use(GBuffer.Materials, ResourceAccess.Sampled)
                 .Use(GBuffer.Motion, ResourceAccess.StorageWrite)
-                .Use(ReactiveTarget, ResourceAccess.StorageWrite);
+                .Use(ReactiveTarget, ResourceAccess.StorageWrite)
+                .UseIfWritten(FleetingMask.Target, ResourceAccess.Sampled);
         }
 
         _postClearPass = Graph.AddPass("post clear", PostPhases.TemporalAaClear, Upscaling.RecordClear, _upscaling)
@@ -2107,7 +2134,8 @@ public sealed unsafe partial class Renderer : IDisposable
             .Use(DepthTarget, ResourceAccess.Sampled)
             .Use(GBuffer.Motion, ResourceAccess.Sampled)
             .Use(GBuffer.Materials, ResourceAccess.Sampled)
-            .Use(PostTarget, ResourceAccess.StorageWrite);
+            .Use(PostTarget, ResourceAccess.StorageWrite)
+            .UseIfWritten(FleetingMask.Target, ResourceAccess.Sampled);
         if (plugin)
         {
             _taaPass.Use(ReactiveTarget, ResourceAccess.Sampled);
@@ -2259,9 +2287,14 @@ public sealed unsafe partial class Renderer : IDisposable
         _preparedOutput = output;
         _preparedRenderSize = RenderSizeOf(output);
         _targets.Resolve(_plan, output, _images, _preparedRenderSize, frame.Format.Format);
-        var (hasUi, hasBloom, hasGrid) = (false, false, false);
+        var (hasUi, hasBloom, hasGrid, hasFleeting) = (false, false, false, false);
         foreach (var planned in _plan.Passes)
         {
+            foreach (var use in planned.Uses)
+            {
+                hasFleeting |= use.Resource == FleetingMask.Target;
+            }
+
             if (planned.Pass == _outputPass)
             {
                 foreach (var use in planned.Uses)
@@ -2296,7 +2329,7 @@ public sealed unsafe partial class Renderer : IDisposable
 
         if (_taaPass is not null)
         {
-            BindUpscaler();
+            BindUpscaler(hasFleeting);
         }
 
         if (_atmospherePass is not null)
@@ -2320,12 +2353,15 @@ public sealed unsafe partial class Renderer : IDisposable
 
     // Binds the upscaler in use, and TAA's resolve where it is the fallback. A plug-in that cannot bind here is taken
     // out: TAA's resolve upscales this Frame, and the next plan drops the upscaler inputs pass.
-    private void BindUpscaler()
+    private void BindUpscaler(bool hasFleeting)
     {
+        _taa!.HasMaskImage = hasFleeting;
         if (_inputsPass is not null)
         {
-            _inputs!.Bind(_images);
+            _inputs!.Mask = hasFleeting ? FleetingMask : null;
+            _inputs.Bind(_images);
         }
+
         try
         {
             _upscaling!.Bind(_images, Upscaling.NeedsFallback(ViewAreas()));

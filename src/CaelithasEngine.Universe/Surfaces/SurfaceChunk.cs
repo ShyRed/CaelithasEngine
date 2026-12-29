@@ -49,6 +49,7 @@ public sealed class SurfaceChunk
     private float[] _depths = [];
     private uint[] _lines = [];
     private double _spacing;
+    private ushort[] _classes = [];
     private float[] _higher = [];
     private uint[] _normalsBefore = [];
 
@@ -60,6 +61,48 @@ public sealed class SurfaceChunk
 
     /// <summary>The Node this buffer holds.</summary>
     public NodeId Node { get; set; }
+
+    /// <summary>How many samples lie between two rows and columns that will be drawn: 1, or 2 where every second one is left out. Only a
+    /// Surface that <see cref="ISurface.FitsGrid"/> reads it.</summary>
+    /// <remarks>Set by whoever asks for the chunk, before <see cref="ISurface.Build"/>. A buffer keeps it, so who builds for more than one
+    /// grid sets it each time.</remarks>
+    public int GridStep { get; set; } = 1;
+
+    /// <summary>The number that stands for no class. So a table has at most as many rows.</summary>
+    public const int NoClass = 63;
+
+    /// <summary>The table the numbers in <see cref="Classes"/> are of; empty without classes. Set by <see cref="BuildClasses"/>.</summary>
+    public IReadOnlyList<SurfaceClass> ClassTable { get; private set; } = [];
+
+    /// <summary>What covers each point, packed (<see cref="UnpackClasses"/>); empty without classes. The border isn't filled.</summary>
+    public ReadOnlySpan<ushort> Classes => ClassTable.Count > 0 ? _classes : [];
+
+    /// <summary>Works out what covers the built Node, after <see cref="BuildLiquid"/>. A buffer's first Node with classes allocates.</summary>
+    public void BuildClasses(ISurface surface)
+    {
+        ArgumentNullException.ThrowIfNull(surface);
+        ClassTable = surface.Classes;
+        if (ClassTable.Count == 0)
+        {
+            return;
+        }
+
+        if (_classes.Length == 0)
+        {
+            _classes = new ushort[TileLength];
+        }
+
+        surface.BuildClasses(this, _classes);
+    }
+
+    /// <summary>Two classes in 16 bits: 6 for each number and 4 for the share of the second.</summary>
+    /// <param name="first">A row of the table, or <see cref="NoClass"/>.</param>
+    /// <param name="second">Another, or the same.</param>
+    /// <param name="share">How much of the second shows, 0 to 1.</param>
+    public static ushort PackClasses(int first, int second, double share) => (ushort)(first | (second << 6) | ((int)Math.Round(share * 15) << 12));
+
+    /// <summary>What <see cref="PackClasses"/> packed.</summary>
+    public static (int First, int Second, double Share) UnpackClasses(ushort packed) => (packed & 63, (packed >> 6) & 63, (packed >> 12) / 15.0);
 
     /// <summary>Whether it holds a Node of an <see cref="IGroundStep"/>, with how it was before: set by
     /// <see cref="BuildStep"/>.</summary>

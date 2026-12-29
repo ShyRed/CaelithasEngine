@@ -5,10 +5,8 @@
 
   <ItemGroup>
     <ProjectReference Include="../CaelithasEngine.Universe/CaelithasEngine.Universe.csproj" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <ProjectReference Include="../CaelithasEngine.Universe/CaelithasEngine.Universe.csproj" />
+    <!-- Checks this package's [HotPath] code (CE0002). -->
+    <ProjectReference Include="../CaelithasEngine.Generators/CaelithasEngine.Generators.csproj" ReferenceOutputAssembly="false" OutputItemType="Analyzer" PrivateAssets="all" />
   </ItemGroup>
 
   <ItemGroup>

@@ -91,6 +91,12 @@ public interface ISurface
     /// <see cref="NodeId.MaxLevel"/>.</exception>
     double NodeError(NodeId area, int level) => LevelError(level);
 
+    /// <summary>Whether its Surface Chunks leave out what is too narrow for their grid, such as a gully seen from afar, so that they differ by
+    /// <see cref="SurfaceChunk.GridStep"/>. False by default.</summary>
+    /// <remarks>A level may then lie differently from the next: terrain morphs from one to the other. The finest levels, which things stand on, have
+    /// to show the ground as <see cref="Sample"/> has it. A Surface that wraps another forwards this.</remarks>
+    bool FitsGrid => false;
+
     /// <summary>What a far Detail Level shows of a Node, without generating it.</summary>
     SurfaceEstimate Estimate(NodeId node);
 
@@ -180,6 +186,38 @@ public interface ISurface
             for (var i = -SurfaceChunk.Border; i < SurfaceChunk.Samples + SurfaceChunk.Border; i++)
             {
                 samples[SurfaceChunk.IndexOf(i, j)] = SampleLiquid(CubeSphere.Lattice(node, i, j, SurfaceChunk.Quads));
+            }
+        }
+    }
+
+    /// <summary>The table that <see cref="SampleClass"/> picks from; empty for a Surface without classes. Its order gives each class the
+    /// number <see cref="BuildClasses"/> writes.</summary>
+    IReadOnlyList<SurfaceClass> Classes => [];
+
+    /// <summary>What covers each point of a built Node, for its look: up to two classes, with how much of the second
+    /// (<see cref="SurfaceChunk.PackClasses"/>). Where a class begins at a slope the two blend over some degrees, while
+    /// <see cref="SampleClass"/> says one or the other.</summary>
+    /// <remarks>
+    /// The buffer has a Surface Chunk tile's layout (<see cref="SurfaceChunk.IndexOf"/>); the border isn't written. The Surface may run on any
+    /// thread. The default asks <see cref="SampleClass"/> at each point, which is slow: a Surface with classes writes its own.
+    /// </remarks>
+    /// <param name="chunk">The Node, after <see cref="Build"/> and <see cref="SurfaceChunk.BuildLiquid"/>.</param>
+    /// <param name="classes">At least <see cref="SurfaceChunk.TileLength"/> long.</param>
+    void BuildClasses(SurfaceChunk chunk, Span<ushort> classes)
+    {
+        ArgumentNullException.ThrowIfNull(chunk);
+        SurfaceChunk.CheckTile(classes.Length, nameof(classes));
+        for (var j = 0; j < SurfaceChunk.Samples; j++)
+        {
+            for (var i = 0; i < SurfaceChunk.Samples; i++)
+            {
+                var (found, number) = (SampleClass(CubeSphere.Lattice(chunk.Node, i, j, SurfaceChunk.Quads)), SurfaceChunk.NoClass);
+                for (var row = 0; row < Classes.Count && found is not null && number == SurfaceChunk.NoClass; row++)
+                {
+                    number = Classes[row].Equals(found) ? row : number;
+                }
+
+                classes[SurfaceChunk.IndexOf(i, j)] = SurfaceChunk.PackClasses(number, number, 0);
             }
         }
     }

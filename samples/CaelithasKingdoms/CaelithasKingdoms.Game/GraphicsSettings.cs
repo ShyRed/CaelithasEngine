@@ -61,6 +61,9 @@ public sealed record KingdomsGraphics
 
     /// <summary>How much the upscale is sharpened, from 0 to 1, in place of the Quality's; null keeps the Quality's.</summary>
     public float? Sharpness { get; init; }
+
+    /// <summary>The finest Detail Level of buildings, 0 to 3, in place of the Quality's; null keeps the Quality's. Captures compare levels with it.</summary>
+    public int? BuildingLevel { get; init; }
 }
 
 /// <summary>
@@ -85,6 +88,9 @@ public sealed record KingdomsGraphics
 /// <param name="Mantle">Whether tall shrubs and young beeches close the forest's edge: not at Low, whose GPU has no time left for them, nor on lavapipe.</param>
 /// <param name="Mist">How finely the mist with light shafts draws: at Ultra alone.</param>
 /// <param name="HexTiling">Whether bare ground is read through hexagons, so that its textures' repeat doesn't show: not at Low, where patches of colour take its place, nor on lavapipe.</param>
+/// <param name="BuildingLevel">The finest Detail Level of buildings on the GPU: 1 at Low and on lavapipe, which saves about half their memory; 0 leaves none out.</param>
+/// <param name="LocalShadows">How many torches and fires cast shadows: at Low one that stands, at Ultra four.</param>
+/// <param name="Stones">How far stones lie on other worlds' ground: none of the small ones at Low, whose GPU has no time left for them, and none on lavapipe.</param>
 public readonly record struct QualityLevel(
     ShadowQuality Shadows,
     ScatterQuality Grass,
@@ -103,7 +109,10 @@ public readonly record struct QualityLevel(
     float FarDetailBias = 0,
     bool Mantle = true,
     MistQuality Mist = MistQuality.Off,
-    bool HexTiling = true)
+    bool HexTiling = true,
+    int BuildingLevel = 0,
+    LocalShadowQuality LocalShadows = LocalShadowQuality.High,
+    StoneQuality Stones = default)
 {
     /// <summary>The settings of <paramref name="quality"/>.</summary>
     /// <remarks>
@@ -114,11 +123,11 @@ public readonly record struct QualityLevel(
     /// </remarks>
     public static QualityLevel Of(GraphicsQuality quality) => quality switch
     {
-        GraphicsQuality.Lavapipe => new(ShadowQuality.Minimal, ScatterQuality.Low, OcclusionQuality.Low, false, 1f, null, Msaa.Off, 0, 1f, 0.35, 400, CloudQuality.Off, Mantle: false, HexTiling: false),
-        GraphicsQuality.Low => new(ShadowQuality.Low, ScatterQuality.Low, OcclusionQuality.Off, true, 0.5f, null, Msaa.Off, 8, 1f, 0.6, 1_000, CloudQuality.Flat, TerrainGrid.Half, PlainImpostors: true, FarDetailBias: 1, Mantle: false, HexTiling: false),
-        GraphicsQuality.Medium => new(ShadowQuality.Medium, ScatterQuality.Medium, OcclusionQuality.Medium, true, 0.67f, null, Msaa.Off, 16, 0.5f, 0.8, 1_500, CloudQuality.Flat),
-        GraphicsQuality.Ultra => new(ShadowQuality.High, ScatterQuality.Ultra, OcclusionQuality.High, true, 1f, null, Msaa.X4, 32, -0.5f, 1, 3_000, Mist: MistQuality.High),
-        _ => new(ShadowQuality.High, ScatterQuality.High, OcclusionQuality.High, true, 0.67f, null, Msaa.Off, 32, 0f, 1, 2_000),
+        GraphicsQuality.Lavapipe => new(ShadowQuality.Minimal, ScatterQuality.Low, OcclusionQuality.Low, false, 1f, null, Msaa.Off, 0, 1f, 0.35, 400, CloudQuality.Off, Mantle: false, HexTiling: false, BuildingLevel: 1),
+        GraphicsQuality.Low => new(ShadowQuality.Low, ScatterQuality.Low, OcclusionQuality.Off, true, 0.5f, null, Msaa.Off, 8, 1f, 0.6, 1_000, CloudQuality.Flat, TerrainGrid.Half, PlainImpostors: true, FarDetailBias: 1, Mantle: false, HexTiling: false, BuildingLevel: 1, LocalShadows: LocalShadowQuality.Low, Stones: new(300, 0.35, 0.012f)),
+        GraphicsQuality.Medium => new(ShadowQuality.Medium, ScatterQuality.Medium, OcclusionQuality.Medium, true, 0.67f, null, Msaa.Off, 16, 0.5f, 0.8, 1_500, CloudQuality.Flat, LocalShadows: LocalShadowQuality.Medium, Stones: new(450, 0, 0.007f)),
+        GraphicsQuality.Ultra => new(ShadowQuality.High, ScatterQuality.Ultra, OcclusionQuality.High, true, 1f, null, Msaa.X4, 32, -0.5f, 1, 3_000, Mist: MistQuality.High, LocalShadows: LocalShadowQuality.Ultra, Stones: new(900, 0, 0.003f)),
+        _ => new(ShadowQuality.High, ScatterQuality.High, OcclusionQuality.High, true, 0.67f, null, Msaa.Off, 32, 0f, 1, 2_000, Stones: new(600, 0, 0.0045f)),
     };
 
     /// <summary>The settings of <paramref name="graphics"/>'s Quality, with its density, TAA, Render Scale and sharpness if it sets them; High's where it names no Quality.</summary>
@@ -131,6 +140,7 @@ public readonly record struct QualityLevel(
         level = graphics.Density is { } density ? level with { Density = Math.Clamp(density, 0.01, 1) } : level;
         level = graphics.RenderScale is { } scale ? level with { RenderScale = Math.Clamp(scale, 0.5f, 1f) } : level;
         level = graphics.Sharpness is { } sharpness ? level with { Sharpness = Math.Clamp(sharpness, 0f, 1f) } : level;
+        level = graphics.BuildingLevel is { } finest ? level with { BuildingLevel = Math.Clamp(finest, 0, 3) } : level;
         return graphics.TemporalAa is { } taa ? level with { TemporalAa = taa } : level;
     }
 
@@ -142,6 +152,7 @@ public readonly record struct QualityLevel(
     public RenderingSettings Apply(RenderingSettings settings) => settings with
     {
         Shadows = Shadows,
+        LocalShadows = LocalShadows,
         Scatter = Grass,
         AmbientOcclusion = Occlusion,
         TemporalAa = TemporalAa,
@@ -158,6 +169,12 @@ public readonly record struct QualityLevel(
         HexTiling = HexTiling,
     };
 }
+
+/// <summary>How far another world's stones are shown at one Graphics Quality; which lie where is the same at each.</summary>
+/// <param name="Reach">How far any is placed at most, in metres; 0 for none.</param>
+/// <param name="Smallest">Smaller ones are left out, by their diameter in metres.</param>
+/// <param name="End">The share of the screen's height below which one isn't drawn (<see cref="CaelithasEngine.Rendering.Bodies.StoneScatter.Of"/>).</param>
+public readonly record struct StoneQuality(double Reach, double Smallest, float End);
 
 // Source-generated JSON, so the settings stay trim and AOT safe.
 [JsonSerializable(typeof(KingdomsGraphics))]

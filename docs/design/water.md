@@ -54,12 +54,13 @@ Water shows where a drawn triangle lies under its level. A river much narrower t
 
 - **A `LiquidSample` says how a place lies to the nearest river:** how far from its middle, with a sign for the side (`Across`), how wide the river is (`RiverWidth`), and whether the level is the river's or a sea's (`IsRiver`). Between samples `Across` crosses 0 at the river's middle, so a pixel knows the river's true width whatever the grid's. A Surface without rivers leaves them at 0 and draws as before.
 - **It takes over by the distance between samples:** nothing at a quarter of the river's width, all of it at half. Near the eye the bed alone makes the water, down to the pixel. The river's own bed counts as dry as the line takes over, or its ponds would show as beads. A sea or a lake beside it still counts.
-- **The water lies on the ground there,** lifted by 2e-4 of the distance to the eye, a tenth of a pixel, and pixels past half the width are thrown away in the pre-pass and in the shading.
+- **The water lies on the ground there,** lifted by 2e-4 of the distance to the eye, a tenth of a pixel, and the pre-pass throws away pixels past half the width. The shading needs no test: its depth test is EQUAL.
+- **Between two rivers there is none.** Side by side, one sample goes by the river on its left and the next by the one on its right, so `Across` passes 0 between them too, and zigzags of water ran along every pair. But it passes faster there: at a river it can't change by more from sample to sample than they lie apart, so over a triangle by no more than the root of 2 a metre. The pre-pass throws away what is steeper, seen from above. It asks every pixel before any branch, since it compares neighbours.
 - **It morphs as the ground does.** A Node at the end of its morph has the share, width and lift that the coarser one starts with, so nothing jumps when one takes over from the other.
 - **A river ends where it ends.** Past its first or last place the width runs out on to below 0, so no grid carries it on above its spring.
 - **Stored in whole numbers,** 16 bits each: `Across` in sixteenths of a metre, the width in eighths. 16-bit floats would need a device feature the engine doesn't ask for.
 - **Cost:** 17,956 bytes a slot, on wet terrains only: 35 MiB for 2,048 slots, at every Graphics Quality.
-- **Not solved:** a river narrower than a pixel shimmers or vanishes, and seen from 40 km and more even a wide one needs a width of its own on the screen (W6b).
+- **Not solved:** rivers nearer to each other than some 2.4 samples, on the last stretch before a mouth: there the smaller one breaks off, and where many small ones join in one place, teeth are left at Low. A river narrower than a pixel shimmers or vanishes, and seen from 40 km and more even a wide one needs a width of its own on the screen (W6b).
 
 ## Design
 
@@ -77,7 +78,7 @@ The depth pre-pass's normals and depth ([depth-prepass.md](depth-prepass.md)) ar
 - The Gameplay wave sum has golden values on Windows and Linux.
 - River levels never rise downstream, and a point inside a river reads the river's level at three Detail Levels.
 - Shoreline: the liquid crossing equals the height and level crossing (built, W1a, with the equality of Node and point). Drawn, it lies within a pixel of a CPU twin's crossing while Nodes morph, and the water's motion is the twin's (`MotionTests`).
-- A river too narrow for the grid is drawn without a gap, at a full and at a half grid (`TerrainRenderingTests`); a generated river's numbers cross 0 at its middle and end at its spring (`RiverFieldTests`).
+- Rivers too narrow for the grid are drawn without a gap, at a full and at a half grid and in a sharp bend, and nothing between two of them (`TerrainRenderingTests`); a generated river's numbers cross 0 at its middle and end at its spring (`RiverFieldTests`).
 - Two goldens, `water-coast` and `water-coast-anime`; a body whose sea lies under all its ground draws no water.
 
 ## Open questions

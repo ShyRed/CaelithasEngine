@@ -40,6 +40,7 @@ public sealed partial class Authority : IDisposable
     private readonly List<string> _systemNames = [];
     private readonly long _tickLimit;
     private readonly bool _runsSteps;
+    private readonly Wake _wake = new();
     private Thread? _thread;
     private ExceptionDispatchInfo? _failure;
     private int _state;
@@ -110,7 +111,7 @@ public sealed partial class Authority : IDisposable
         try
         {
             HoldWhileBehind(count);
-            return RunTicksCore(count);
+            return RunTicksCore(count, _game.Time.GetTimestamp());
         }
         finally
         {
@@ -167,6 +168,7 @@ public sealed partial class Authority : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         Enter(Running);
         _failure = null;
+        _wake.Begin();
         _thread = new Thread(() =>
         {
             try
@@ -180,12 +182,29 @@ public sealed partial class Authority : IDisposable
                 _failure = ExceptionDispatchInfo.Capture(exception);
                 _game.RequestStop();
             }
+            finally
+            {
+                _wake.End();
+            }
         })
         {
             Name = "Authority",
             IsBackground = true,
         };
         _thread.Start();
+    }
+
+    // Waits until the Authority thread has run every Tick due by a time on the game's clock, which must stand still
+    // meanwhile. The first of several such calls counts Ticks from one Frame step before it. Returns at once when no such
+    // thread runs, and as soon as it ends.
+    [HotPath]
+    internal void CatchUp(long timestamp, bool isFirst)
+    {
+        if (_thread is not null)
+        {
+            var step = (long)Math.Round(_game.Clock.Step.Ticks * (double)_game.Time.TimestampFrequency / TimeSpan.TicksPerSecond);
+            _wake.CatchUp(timestamp, isFirst ? timestamp - step : null);
+        }
     }
 
     // Waits for the Authority thread to end, then rethrows a Tick System's exception.
@@ -207,7 +226,7 @@ public sealed partial class Authority : IDisposable
     private void Loop()
     {
         var clock = new TickClock(_game.Time, TicksPerSecond, MaxCatchUpTicks);
-        var wake = new Wake();
+        var wake = _wake;
         using var timer = _game.Time.CreateTimer(static state => ((Wake)state!).Set(), wake, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         using var onStop = _game.Stopping.UnsafeRegister(static state => ((Wake)state!).Set(), wake);
         LogRunning(_logger, TicksPerSecond, MaxCatchUpTicks);
@@ -215,16 +234,22 @@ public sealed partial class Authority : IDisposable
         {
             while (!_game.Stopping.IsCancellationRequested)
             {
+                if (wake.TakeRestart() is { } from)
+                {
+                    clock.Restart(from);
+                }
+
                 var due = clock.TakeDueTicks();
                 if (due > 0)
                 {
                     // Held across back-to-back catch-up batches, released by the first batch of one Tick.
                     HoldWhileBehind(due);
-                    RunTicksCore(due);
+                    RunTicksCore(due, clock.DueTimestamp);
                     continue;
                 }
 
                 HoldWhileBehind(0);
+                wake.Reached(clock.LastTimestamp);
                 timer.Change(clock.UntilNextTick(), Timeout.InfiniteTimeSpan);
                 wake.Wait();
             }
@@ -238,8 +263,9 @@ public sealed partial class Authority : IDisposable
     }
 
     [HotPath]
-    private int RunTicksCore(int count)
+    private int RunTicksCore(int count, long lastDue)
     {
+        var frequency = _game.Time.TimestampFrequency;
         var step = _game.RunLog.Tick;
         var ran = 0;
         while (ran < count && !_game.Stopping.IsCancellationRequested)
@@ -252,7 +278,7 @@ public sealed partial class Authority : IDisposable
                 _game.ScriptedRun.Advance();
             }
 
-            var tick = new TickContext(_game, World, TicksRun, TickDuration);
+            var tick = new TickContext(_game, World, TicksRun, TickDuration, lastDue - ((count - 1 - ran) * frequency / TicksPerSecond));
             for (var i = 0; i < _systems.Count; i++)
             {
                 step.Enter(_systemNames[i]);
@@ -317,20 +343,86 @@ public sealed partial class Authority : IDisposable
     [LoggerMessage(3, LogLevel.Error, "Tick {Tick} failed; the Authority stopped")]
     private static partial void LogTickFailed(ILogger logger, Exception exception, long tick);
 
-    // Wakes the Authority thread when a Tick is due or a stop is requested. Nothing to dispose, so a late timer
-    // callback after the loop ended is harmless.
+    // Wakes the Authority thread when a Tick is due or a stop is requested, and tells a Frame that waits how far its Ticks
+    // have come. Nothing to dispose, so a late timer callback after the loop ended is harmless.
     private sealed class Wake
     {
         // Monitor.Wait needs an object, not a System.Threading.Lock.
         private readonly object _gate = new();
         private bool _set;
+        private bool _runs;
+        private long _reached;
+        private long? _restart;
+
+        // Before the thread starts, so that a Frame that waits at once waits for it.
+        public void Begin()
+        {
+            lock (_gate)
+            {
+                (_runs, _reached, _restart) = (true, long.MinValue, null);
+            }
+        }
+
+        public long? TakeRestart()
+        {
+            lock (_gate)
+            {
+                var restart = _restart;
+                _restart = null;
+                return restart;
+            }
+        }
+
+        // The thread has run every Tick due by then.
+        public void Reached(long timestamp)
+        {
+            lock (_gate)
+            {
+                // Not from before a restart that the thread hasn't seen yet.
+                if (_restart is null)
+                {
+                    _reached = timestamp;
+                }
+
+                Monitor.PulseAll(_gate);
+            }
+        }
+
+        public void End()
+        {
+            lock (_gate)
+            {
+                _runs = false;
+                Monitor.PulseAll(_gate);
+            }
+        }
+
+        // From the Frame's thread.
+        public void CatchUp(long timestamp, long? restart)
+        {
+            lock (_gate)
+            {
+                if (restart is not null)
+                {
+                    // What was reached on the real clock doesn't count: a stepped one may start behind it.
+                    (_restart, _reached) = (restart, long.MinValue);
+                }
+
+                _set = true;
+                Monitor.PulseAll(_gate);
+                while (_runs && _reached < timestamp)
+                {
+                    Monitor.Wait(_gate);
+                }
+            }
+        }
 
         public void Set()
         {
             lock (_gate)
             {
                 _set = true;
-                Monitor.Pulse(_gate);
+                Monitor.PulseAll(_gate);
             }
         }
 
