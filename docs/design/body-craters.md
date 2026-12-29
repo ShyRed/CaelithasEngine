@@ -24,9 +24,9 @@ From some 20 km on the Moon, and from smaller ones where gravity is stronger, a 
 | Decision | Why |
 | --- | --- |
 | Two to four steps on the wall, each a tread and a face, taller towards the rim | As in Copernicus. More make a staircase |
-| A noise shifts them along the wall by more than a step, and a broader one leaves stretches without any | Without it they ran round the crater as rings, like the seats of a stadium |
+| The noise that bends the rim shifts them along the wall and leaves stretches without any; a finer one adds a little | Without a shift they ran round as rings, like the seats of a stadium. With the finer one alone they wound like worms |
 | The rim runs in and out by up to a tenth of the way to it | Real ones have bays and capes where blocks have gone |
-| The peak is a group: ridges where a finer noise passes 0, within the one round peak of smaller craters | One smooth cone looked like a swelling |
+| The peak is a massif, held up in the middle, with crests where the lower of two noises changes from one to the other | One smooth cone looked like a swelling. Ridges where one noise passes 0 close into loops: the hills stood in a ring around nothing |
 | They melt away before the grid is too coarse for a step's face, and the peaks into one | Else the sunlit wall showed rows of dots from afar |
 | Only a place within 1.8 ways to the rim of such a crater asks for the noises | All other ground pays nothing |
 

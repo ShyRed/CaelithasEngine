@@ -115,5 +115,6 @@ One young crater, 93 km wide, on the same body, High, 2,048 slots, the eye still
 | Before its peaks, 1.2 km up | 2 s, 450 | 2 s, 458 |
 
 - **Bounds first were far too large there,** up to 60% of the depth for a Node however small. The eye counted as inside of hundreds of Nodes, 1,050 to 1,950 slots were in use, and the selection swung between 9.9 and 11.4 px for ever. They now follow how far the noises can change within the Node: 0.2 to 4.3 times as high as it is wide in the mean, by level. No test had asked whether Bounds are too large; `NodeBoundsLimit` does now, for craters and islands.
-- **They held** at 4.6 million heights in and around it, and the stated error at 84,000 points.
-- **Three looks were left out:** steps without a shift ran round it like the seats of a stadium; without softer faces on a coarse grid the sunlit wall showed rows of dots; fading them out early instead left a smooth bowl from 90 km up.
+- **On the rounded rims of old ones** a small Node still took hundreds of metres. It now goes by the height in its middle and the steepest climb there: 42 m wide, 407 m high at most before, 246 m now.
+- **They held** at 4.6 million heights in and around one, at 50 million on the rims of five, 30 to 150 km wide, and the stated error at 84,000 points.
+- **Looks that were left out:** steps without a shift ran round it like the seats of a stadium; without softer faces on a coarse grid the sunlit wall showed rows of dots; fading them out early instead left a smooth bowl from 90 km up. Terraces shifted by the finer noise alone wound like worms, and peaks along the zero lines of one noise closed into rings: a plan view of six Seeds showed both at once.
