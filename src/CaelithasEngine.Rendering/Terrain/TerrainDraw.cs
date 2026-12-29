@@ -812,6 +812,12 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             _culls = GrowCulls(_culls, _records.Length, _recordCount);
         }
 
+        // Only the turn into the camera frame's axes: points become camera-relative against the eye in body axes.
+        var axes = camera.Relative(toCamera, centre.Offset, doubleQuat.Identity, 1);
+        var motion = MotionOf(terrain, batch / _terrains, axes, eye.Position, follows, last);
+        _motion[batch] = motion;
+        var moved = new double3(motion.Row0.W, motion.Row1.W, motion.Row2.W).Length();
+
         var surface = terrain.Surface;
         var first = _recordCount;
         AddGround(drawn, GroundDraw.Whole, batch, first);
@@ -831,7 +837,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         {
             foreach (var node in nodes)
             {
-                if (!node.Ground || DrawOf(node, eye.Position) != draw)
+                if (!node.Ground || DrawOf(node, eye.Position, moved) != draw)
                 {
                     continue;
                 }
@@ -875,14 +881,11 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             }
         }
 
-        // Only the turn into the camera frame's axes: points become camera-relative against the eye in body axes.
-        var axes = camera.Relative(toCamera, centre.Offset, doubleQuat.Identity, 1);
         var offset = TerrainPosition.Eye(eye.Position, terrain.Pool.Unit);
         var repeatsPerMetre = 1 / (terrain.Material?.TileSize ?? 4);
         var hexTiled = textured && _hexTiling && _hasHexTiles && terrain.Material!.HexTiled;
         var origin = TextureOrigin(eye.Position, repeatsPerMetre, hexTiled ? HexRepeats : MacroRepeats);
         _looks[batch] = textured ? TerrainLook.Of(terrain.Material?.FarField, eye.Position) with { Textures = new float4(_step > 1 ? 1 : 0, 0, 0, 0) } : default;
-        _motion[batch] = MotionOf(terrain, batch / _terrains, axes, eye.Position, follows, last);
         var prepared = new Batch(
             new DrawConstants
             {
@@ -963,11 +966,12 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         return new TerrainMotion(new float4(before.Row0, (float)shift.X), new float4(before.Row1, (float)shift.Y), new float4(before.Row2, (float)shift.Z));
     }
 
-    // Which of a terrain's batches a Node's ground is drawn in, each Node in exactly one: the one place that says so.
+    // Which of a terrain's batches a Node's ground is drawn in, each Node in exactly one: the one place that says so. moved: how far the eye has
+    // since the last Frame. A Node is drawn sparse only if it was on its parent's grid then too, or the motion of its points would be wrong.
     [HotPath]
-    private static GroundDraw DrawOf(in TerrainNode node, double3 eye) =>
+    private static GroundDraw DrawOf(in TerrainNode node, double3 eye, double moved) =>
         node.NeedsStep ? GroundDraw.Changing
-        : TerrainMorph.IsAllTheWay(node.Selection, node.Bounds.DistanceTo(eye)) ? GroundDraw.Sparse
+        : TerrainMorph.IsAllTheWay(node.Selection, node.Bounds.DistanceTo(eye) - moved) ? GroundDraw.Sparse
         : GroundDraw.Whole;
 
     // Whole: at the Views' step. Sparse: at twice that, as the Node is on its parent's grid, which is what remains; it has the same record, so the
