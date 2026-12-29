@@ -60,9 +60,11 @@ public sealed class GaitDriver
     private readonly Gait _gait;
     private readonly Foot[] _feet;
     private readonly FootContact[] _contacts;
-    private readonly (float Upper, float Lower)[] _lengths;
+    // Each leg's segments, and how far knee and hock are from straight at rest; Cannon is 0 for a leg of two segments.
+    private readonly (float Upper, float Lower, float Cannon, float Knee, float Hock)[] _limbs;
     private readonly Matrix4x4[] _uppersAtRest;
     private readonly Matrix4x4[] _lowersAtRest;
+    private readonly Matrix4x4[] _cannonsAtRest;
     private readonly double _turnRadius;
     private readonly double _middleAcross;
     private readonly double _middleAlong;
@@ -89,7 +91,7 @@ public sealed class GaitDriver
     private Spring _lookPitch;
 
     /// <summary>A creature that stands at rest once it is first advanced.</summary>
-    /// <exception cref="ArgumentException">The skeleton has no legs, the gait's phases don't match them, or its duty factor, stride or speed is out of range.</exception>
+    /// <exception cref="ArgumentException">The skeleton has no legs, the gait's phases don't match them, or its duty factor, stride or speed is out of range; or a leg of three segments has its knee and hock bend the same way.</exception>
     public GaitDriver(Skeleton skeleton, Gait gait)
     {
         ArgumentNullException.ThrowIfNull(skeleton);
@@ -114,15 +116,37 @@ public sealed class GaitDriver
         var legs = skeleton.Legs;
         _feet = new Foot[legs.Length];
         _contacts = new FootContact[legs.Length];
-        _lengths = new (float, float)[legs.Length];
+        _limbs = new (float, float, float, float, float)[legs.Length];
         _uppersAtRest = new Matrix4x4[legs.Length];
         _lowersAtRest = new Matrix4x4[legs.Length];
+        _cannonsAtRest = new Matrix4x4[legs.Length];
         for (var i = 0; i < legs.Length; i++)
         {
             var (hip, knee, ankle) = (At(legs[i].Upper), At(legs[i].Lower), At(legs[i].Foot));
-            _lengths[i] = ((knee - hip).Length(), (ankle - knee).Length());
-            _uppersAtRest[i] = Frame(hip - knee, legs[i].Pole);
-            _lowersAtRest[i] = Frame(knee - ankle, legs[i].Pole);
+            if (legs[i].Cannon < 0)
+            {
+                _limbs[i] = ((knee - hip).Length(), (ankle - knee).Length(), 0, 0, 0);
+                _uppersAtRest[i] = Frame(hip - knee, legs[i].Pole);
+                _lowersAtRest[i] = Frame(knee - ankle, legs[i].Pole);
+            }
+            else
+            {
+                var hock = At(legs[i].Cannon);
+                var (first, second) = (Vector3.Cross(knee - hip, hock - knee), Vector3.Cross(hock - knee, ankle - hock));
+                if (Vector3.Dot(first, second) > 1e-3f * first.Length() * second.Length())
+                {
+                    throw new ArgumentException($"Leg {i}'s knee and hock bend the same way at rest: in a leg of three segments they bend against each other.", nameof(skeleton));
+                }
+
+                _limbs[i] = (
+                    (knee - hip).Length(), (hock - knee).Length(), (ankle - hock).Length(),
+                    MathF.Atan2(first.Length(), Vector3.Dot(knee - hip, hock - knee)), MathF.Atan2(second.Length(), Vector3.Dot(hock - knee, ankle - hock)));
+                var across = Across(hip, ankle, legs[i].Pole);
+                _uppersAtRest[i] = FrameAcross(hip - knee, across);
+                _lowersAtRest[i] = FrameAcross(knee - hock, across);
+                _cannonsAtRest[i] = FrameAcross(hock - ankle, across);
+            }
+
             var sole = legs[i].Sole;
             _turnRadius += Math.Sqrt((sole.X * sole.X) + (sole.Z * sole.Z)) / legs.Length;
             _middleAcross += sole.X / (double)legs.Length;
@@ -493,7 +517,7 @@ public sealed class GaitDriver
         {
             ref readonly var foot = ref _feet[i];
             var hip = bones[_skeleton.Legs[i].Upper].Position;
-            var length = _lengths[i].Upper + _lengths[i].Lower;
+            var length = _limbs[i].Upper + _limbs[i].Lower + _limbs[i].Cannon;
 
             // The moment it asks for: as far ahead as it stands, or when it lands.
             var ahead = SinkAhead;
@@ -540,11 +564,25 @@ public sealed class GaitDriver
 
     private void Bend(int leg, Span<BoneTransform> bones, in BodyFrame body)
     {
-        var (upper, lower, end, _, pole) = _skeleton.Legs[leg];
+        var (upper, lower, end, _, pole, cannon) = _skeleton.Legs[leg];
+        ref readonly var limb = ref _limbs[leg];
         var ankle = Ankle(leg, _feet[leg].Place, body);
         var hip = bones[upper].Position;
         var towards = Vector3.Transform(pole, bones[_skeleton.Bones[upper].Parent].Rotation);
-        var (knee, foot) = TwoBoneIk.Solve(hip, ankle.Position, towards, _lengths[leg].Upper, _lengths[leg].Lower);
+        if (cannon >= 0)
+        {
+            var (stifle, hock, fetlock) = ThreeBoneIk.Solve(hip, ankle.Position, towards, limb.Upper, limb.Lower, limb.Cannon, limb.Knee, limb.Hock);
+
+            // Turned about the axis the whole leg bends about: a shank lies nearly along the pole when the leg folds, and would flip.
+            var across = Across(hip, ankle.Position, towards);
+            bones[upper] = new BoneTransform(hip, Between(_uppersAtRest[leg], FrameAcross(hip - stifle, across)));
+            bones[lower] = new BoneTransform(stifle, Between(_lowersAtRest[leg], FrameAcross(stifle - hock, across)));
+            bones[cannon] = new BoneTransform(hock, Between(_cannonsAtRest[leg], FrameAcross(hock - fetlock, across)));
+            bones[end] = new BoneTransform(fetlock, ankle.Rotation);
+            return;
+        }
+
+        var (knee, foot) = TwoBoneIk.Solve(hip, ankle.Position, towards, limb.Upper, limb.Lower);
         bones[upper] = new BoneTransform(hip, Between(_uppersAtRest[leg], Frame(hip - knee, towards)));
         bones[lower] = new BoneTransform(knee, Between(_lowersAtRest[leg], Frame(knee - foot, towards)));
         bones[end] = new BoneTransform(foot, ankle.Rotation);
@@ -560,7 +598,7 @@ public sealed class GaitDriver
         ahead = Vector3.Cross(left, up);
         var turn = Quaternion.CreateFromRotationMatrix(Rows(left, up, ahead));
         var sole = ToSingle(body.In(place) - new double3(0, _height.Value, 0));
-        var (_, _, end, at, _) = _skeleton.Legs[leg];
+        var (_, _, end, at, _, _) = _skeleton.Legs[leg];
         return new BoneTransform(sole + Vector3.Transform(_skeleton.Bones[end].Position - at, turn), turn);
     }
 
@@ -582,6 +620,21 @@ public sealed class GaitDriver
         }
 
         x = Vector3.Normalize(x);
+        return Rows(x, y, Vector3.Cross(x, y));
+    }
+
+    // The axis a leg of three segments bends about.
+    private static Vector3 Across(Vector3 hip, Vector3 ankle, Vector3 pole)
+    {
+        var (along, bend, _) = TwoBoneIk.Towards(hip, ankle, pole);
+        return Vector3.Cross(bend, along);
+    }
+
+    // The axes of a bone: Y along it, X as near as can be to an axis across it.
+    private static Matrix4x4 FrameAcross(Vector3 along, Vector3 across)
+    {
+        var y = Vector3.Normalize(along);
+        var x = Vector3.Normalize(across - (y * Vector3.Dot(across, y)));
         return Rows(x, y, Vector3.Cross(x, y));
     }
 

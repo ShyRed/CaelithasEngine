@@ -1,6 +1,6 @@
 # Physics
 
-Status: scene, ground, fixed things and Characters built (M4, B3); the rest designed · Packages: `CaelithasEngine.Physics` (headless; depends on Universe; Jolt through BRUTAL, single precision)
+Status: scene, ground, fixed things, bodies a game moves and Characters built (M4, B3); the rest designed · Packages: `CaelithasEngine.Physics` (headless; depends on Universe; Jolt through BRUTAL, single precision)
 
 Physics gives a game one Jolt scene per Zone, a character controller that works on a spherical Orbital Body, a simple flight model, and Vehicles and Mounts that share one Seat model. Generated machines and creatures arrive with their physics data attached. Orbital Bodies are never simulated here: they move on Rails, and physics only reads where they are.
 

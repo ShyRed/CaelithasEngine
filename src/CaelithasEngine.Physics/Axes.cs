@@ -10,6 +10,20 @@ internal static class Axes
 
     public static double3 ToDouble(float3 v) => new(v.X, v.Y, v.Z);
 
+    /// <summary>A turn of a game's, made a unit long: one blended between two is a little shorter.</summary>
+    public static floatQuat ToFloat(doubleQuat q)
+    {
+        var turn = Quaternion.Normalize(new Quaternion((float)q.X, (float)q.Y, (float)q.Z, (float)q.W));
+        return new floatQuat(turn.X, turn.Y, turn.Z, turn.W);
+    }
+
+    /// <summary>A turn between two, the short way round.</summary>
+    public static floatQuat Between(floatQuat from, floatQuat to, float part)
+    {
+        var turn = Quaternion.Slerp(new Quaternion(from.X, from.Y, from.Z, from.W), new Quaternion(to.X, to.Y, to.Z, to.W), part);
+        return new floatQuat(turn.X, turn.Y, turn.Z, turn.W);
+    }
+
     /// <summary>The part of a vector at right angles to a unit direction.</summary>
     public static float3 Across(float3 v, float3 unit) => v - (unit * float3.Dot(v, unit));
 
