@@ -21,7 +21,7 @@ Animation moves skeletons: characters, **Mounts**, generated creatures, NPCs, an
 ## Goals and non-goals
 
 - Goals: one pose model for people, creatures and machines; Authority-side hit poses without a GPU; about 100 animated characters per View in a few ms of worker time (to measure).
-- Non-goals: a visual graph editor, motion matching, ragdoll tuning (see [physics.md](physics.md); Animation only hands over and takes back a pose), cloth and hair, facial capture.
+- Non-goals: a visual graph editor, motion matching, a limp body that keeps its balance or fights back ([below](#bodies-that-fall-limp)), cloth and hair, facial capture.
 
 ## Design
 
@@ -60,6 +60,17 @@ Foot probes run at most once per foot per frame through a Physics ray query, smo
 The creature Generator returns a `Gait` ([procedural.md](procedural.md#creatures-vehicles-buildings)): cycle time at a reference speed, stride length from leg length, a phase offset per leg (so 2, 4, 6, 8 or more legs all work; a trot, a walk and a gallop are different offset tables), duty factor (stance fraction), body bob and sway amplitude, and speed thresholds between gaits. The `Gait` is bit-exact with the Recipe.
 
 At runtime a `GaitDriver` keeps one phase per entity and advances it by distance, so feet do not slide: stance feet move back at body speed, swing feet follow an arc scaled by stride, legs solved in closed form (`TwoBoneIk`, `ThreeBoneIk`) and snapped to the Surface. Body bob and roll come from the same phase. The physics side stays a capsule driven by speed and turn ([physics.md](physics.md#vehicles-mounts-and-the-seat-model)); leg motion is visual only.
+
+### Bodies that fall limp
+
+Planned as slice B11 of [M4](../plans/m4-bodies-in-motion.md), not built. A game may hand a body to physics: an animal that dies, somebody who is knocked over. Its bones fall from the pose they are in, with the speed they have, bend as far as their joints allow and come to rest on the ground, on stones and on walls.
+
+- **Optional.** Nothing falls unless the game asks, and a game that never asks pays nothing. What makes a body fall, and what follows from it, is a rule of the game's: in a peaceful one nobody does.
+- **For any `Skeleton`:** a Stone Walker, a deer, a person, a game's own. Mass, colliders and the limits of its joints are data beside it, from the Generator or the game, not code for each kind of body.
+- **There and back.** Animation gives the pose and takes it back, so somebody may stand up again: from how they lie into a clip or a gait.
+- **Jolt's own ragdolls** do the work, which BRUTAL's binding has. `PhysicsScene` moves only Characters and what a game moves so far, and never runs Jolt's own step. B11 brings that step, which carts and boats need too.
+- **What lies still sleeps.** How many may fall at once is a setting, with a number of its own at Low; what it costs is to be measured first.
+- **Network:** that a body falls, and from which push, is replicated, not its bones. Each client lets it fall by itself, so two of them may see it lie a little differently.
 
 ### Vehicles and machines
 

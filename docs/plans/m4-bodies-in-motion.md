@@ -19,17 +19,18 @@ Decided on 2026-12-28: "yes with an exception for 2: nothing moves back", where 
 | 3 | What comes first? | A dry stone wall, and a walker made of stones |
 | 4 | First animal, first person? | A deer, then a horse. A person in helm or hood, from our own Generators; MakeHuman's body stays open ([ADR 0026](../adr/0026-human-generator.md)). The clips named for B8 are asked for when it starts |
 | 5 | One milestone or two halves? | Two: living things first, then boat, glider, cart and weather |
+| 6 | Bodies that fall limp? (2026-12-29) | "Yes, plan it": an optional building block after B8, as B11 |
 
 ## Where the code stood
 
 Read at f8060c93:
 
-- **Physics** holds one type of plain data, `PhysicsDescription`; nothing calls Jolt. **Animation** and **Gameplay** are empty.
-- **The sample's game has no entity.** The Authority, its Ticks and the ECS World work, but only the Dedicated Server uses them. Nothing carries state from a Tick to a Frame.
-- **A rigid mesh that moves works:** a `MeshInstance` moved each Frame gets motion vectors, and shadows that redraw only its own patch. A mesh that bends doesn't exist.
-- **Trees and rocks have colliders** that nothing collides with. The walker is a camera on the ground.
-- **Rocks have no texture** in the sample, only vertex colours. Only the terrain's shader is triplanar.
-- **Nothing for rooms:** no local light, no indoor light, no blended surface, no decal.
+- **Physics** was one type of plain data, `PhysicsDescription`; **Animation** and **Gameplay** were empty.
+- **The sample's game had no entity,** and nothing carried state from a Tick to a Frame.
+- **A rigid mesh that moves worked,** with motion vectors and shadows that redraw only its own patch.
+- **Trees and rocks had colliders** that nothing met. The walker was a camera.
+- **Rocks had no texture.** Only the terrain's shader was triplanar.
+- **Nothing for rooms:** no local or indoor light, blended surface or decal.
 
 ## The slices
 
@@ -46,9 +47,10 @@ Days are nominal [A]. **Look:** Ref needs a Reference Set, OK the maintainer's a
 | B7 | A ruined tower: openings, mortar, stepped footing, trees kept away. In two parts: the [Generator for stone buildings](../design/structures.md#stone-buildings), whole or as ruins, then the [tower in the sample](../design/structures.md#in-the-sample) | Procedural, sample | 5 | B1 | Ref, OK |
 | B8 | A person in helm or hood; clips and blending; a camera behind them | Procedural, Animation, Cook, sample | 9 | B3, B4 | Ref, OK |
 | B9 | Horse, Seat, riding | Procedural, Physics, sample | 7 | B5, B8 | Ref, OK |
+| B11 | Bodies that [fall limp](../design/animation.md#bodies-that-fall-limp), and get up again: optional | Physics, Animation, sample | 5 | B5, B8 | OK |
 | B10 | The second half: weather core and wind, Gameplay waves, the transparent pass and clear water, boat, glider, cart | several; cut into slices when it starts | about 26 | B3, W6a | Ref, OK |
 
-- **Two lanes:** structures (B1, B7) and bodies (B2 to B6, B8, B9). Each session merges by the loop of [nature-foundation-sessions.md](nature-foundation-sessions.md).
+- **Two lanes:** structures (B1, B7) and bodies (B2 to B6, B8, B9, B11). Each session merges by the loop of [nature-foundation-sessions.md](nature-foundation-sessions.md).
 - **Torch and campfire** come beside B7 and before B8 (maintainer, 2026-12-28), in a lane of their own ([local-lights.md](local-lights.md)): light on ground and plants, its shadows, mist, Low's path. The flame is a Recipe of the general effect system, not of this lane. So B7 leaves a place for a campfire and is judged in its light too, and B8's figure has a place for the torch at its hand. L3 (the fire's shadows) and B4 both change `ViewPass.Shadows.cs`: their sessions agree who goes first.
 - **A house to go into** stays in M7: it needs indoor light and level ground.
 - **Files shared with Worlds,** one at a time: the sample's `DawnScene.cs` (B1, B2, B3); `Procedural/Grass` (B1, before W7b to W7d); `Procedural/Rocks` (B1, W5h); the Scatter (B7 and W7d, in one Version if they meet).
