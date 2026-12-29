@@ -763,10 +763,11 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         var margin = bounds.Radius * NearRadii;
         if (!_eye.InFrustum(bounds.Centre, margin) || _eye.BelowHorizon(bounds.Centre, margin, _ground))
         {
-            // Children in view last Frame are held one more, in case the View turns back.
+            // Children in use last Frame are held one more, in case the View turns back. No longer: they don't count towards the budget, so held for
+            // good they fill the pool unseen, and what is in view finds no slot.
             for (var c = 0; c < 4; c++)
             {
-                if (_resident.TryGetValue(node.Child(c), out var held))
+                if (_resident.TryGetValue(node.Child(c), out var held) && _slotUsed[held] >= _frame - 1)
                 {
                     Hold(held);
                 }

@@ -60,7 +60,20 @@ Shipped streamers evict by recency alone: CesiumJS, cesium-native and Unreal's v
 
 **A parent goes only after its children,** as each morphs into its parent's tile ([terrain-morph.md](terrain-morph.md)). A parent reaches twice as far, so the order above nearly always has it so; the rule makes it sure. For the same reason a Node splits only once it is resident itself.
 
-A Node the frustum or horizon culls, and a resident child of a Node refused for being out of view, is held for the next Frame too. Without it, a Node at the frustum's edge could be evicted the Frame it leaves and wanted again the next.
+A Node the frustum or horizon culls, and a resident child of a Node refused for being out of view, is held for the next Frame too. Without it, a Node at the frustum's edge could be evicted the Frame it leaves and wanted again the next. **Not longer:** what is held doesn't count towards the budget. Held for as long as the View looked away, as it was until 2026-12-29, it filled the pool unseen: at Low in Fire Islands, after a jump of 20 km and back, the ground asked for the same Nodes without end in 3 of 6 runs, with 624 to 672 in view instead of 452.
+
+## A larger pool, and refining sooner: tried and left out
+
+Fire Islands' mountain belt asks for more than the sample's 2,048 slots. Its pixel error once nothing was asked for any more (2026-12-29, 8 px asked for, counted without a GPU):
+
+| Slots, memory | Low | High | Ultra | Ultra at 1440p |
+| --- | --- | --- | --- | --- |
+| 2,048, 316 MiB | 12.9 px | 10.7 px | 10.7 px | 11.7 px |
+| 2,560, 395 MiB | 11.7 px | 10.7 px | 10.7 px | 10.7 px |
+| 3,072, 473 MiB | 11.7 px | 10.7 px | 10.7 px | 10.7 px |
+
+- **A larger pool isn't worth it.** At 10.7 px High uses 1,566 slots, but a step finer brings back a whole level and needs over 2,765. Let the ground come to rest before counting, up to 24 s on two building threads: earlier it looks better than it is.
+- **Neither is refining above 60 % of the pool.** The ground comes back to the error of a fresh arrival within some 6 to 12 s of a flight, a fast turn or a jump, and is at most a tenth coarser after a turn. A rule that refined from rest too brought nothing in these places, and needed three guards: it swung in every Frame where one step goes from under 60 % to over 90 %, unless it remembered the step that failed; and it never came to rest where it left out the Nodes held for outside the view.
 
 ## Level of detail and pool size
 
