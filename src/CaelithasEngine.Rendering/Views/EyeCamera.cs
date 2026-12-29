@@ -65,6 +65,9 @@ public sealed class EyeCamera
     private const double Degree = Math.PI / 180;
 
     private UniversePosition _feet;
+
+    // The unit normal of the ground they last stood on, or null.
+    private double3? _ground;
     private double _eyeHeight = 1.7;
     private double _pitch;
     private double _lag;
@@ -205,16 +208,20 @@ public sealed class EyeCamera
         // Along the middle of both ways up: around a body the way bends, and along either one alone that would seem to rise or sink.
         var middle = double3.NormalizeOrZero(upBefore + Up);
         var rose = double3.Dot(moved, middle);
+        double3? stands = ground is { } given && given.Length() is > 1e-12 and var size && double.IsFinite(size) ? given / size : null;
         if (!(Math.Abs(rose) <= HighestStep))
         {
             _lag = 0;
         }
-        else if (ground is { } normal && double3.Dot(normal, middle) is var level && level > 0.1 * normal.Length())
+        else if (stands is { } now)
         {
-            var bySlope = -double3.Dot(moved - (middle * rose), normal) / level;
-            _lag -= rose - bySlope;
+            // The ground's normal over the way, not at its end: on a round body or a hill that one leans on already.
+            var normal = double3.NormalizeOrZero((_ground ?? now) + now);
+            var level = double3.Dot(normal, middle);
+            _lag -= level > 0.1 ? rose + (double3.Dot(moved - (middle * rose), normal) / level) : 0;
         }
 
+        _ground = stands;
         _lag = Math.Clamp(_lag * Math.Exp(-Math.Max(seconds, 0) / StepSeconds), -HighestStep, HighestStep);
         _feet = feet;
         Update();
