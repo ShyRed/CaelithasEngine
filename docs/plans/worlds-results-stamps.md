@@ -151,3 +151,24 @@ The rows "Volcano chains" and "Old mountains" now have the same three states as 
 - **Ribs on the steep wall of a crater,** from the rim, for the same reason.
 - **They all have a small crater:** no caldera and no small cones on the flanks.
 - **Snow looks grey** in the snowy ones (issue 451).
+
+## Fifth part: archipelagos
+
+Small islands as [drowned hill country](../design/body-landforms.md#archipelagos), 2026-12-29. Counted on the coarse ground of Thousand Islands (Seed 11, 88% sea, `Archipelagos` 6), in one archipelago of its 193, 60 random beaches within 40 km of its middle. An island is in sight if it rises 0.3° over its shore, in the best quarter of the way round.
+
+| | In clumps | High among low | Even | Skerries |
+| --- | --- | --- | --- | --- |
+| Land, of 20% asked for at the heart | 12.6% | 13.1% | 21.2% | 11.6% |
+| Islands over 1 km² on 1,000 km² | 11 | 12 | 21 | 13 |
+| Over 1, 10, 100 and 1,000 km² on 450 × 450 km | 1,097, 169, 19, 3 | 1,168, 188, 12, 3 | 1,981, 398, 0, 0 | 1,499, 120, 14, 3 |
+| Tops of those over 1 km², middle and highest | 199, 390 m | 165, 520 m | 209, 494 m | 22, 43 m |
+| Beaches with three or more in sight; with none | 80%; 11% | 91%; none | 85%; 3% | 6%; 41% |
+
+**Before,** the same planet had 0.4 to 0.7 islands over 1 km² on 1,000 km² off its coasts.
+
+**Three things the pictures taught:**
+- **Depth has to follow height.** A trial that made hills low over whole stretches but left the sea as deep drowned them: three islands in sight from 26% of beaches.
+- **All islands of one size look like confetti from orbit.** Swells of the floor from 64 km down give few large ones and many small. The number over A then falls with A to the power of −0.8 to −1.2; Earth's with −0.6 to −0.7, so large ones are still too few.
+- **Plain noise makes cushions.** Crests from 2 km to 250 m run out into headlands. Close up slopes stay smooth until the ribs of W5h join them.
+
+**The coarse ground and the exact one** differ within 3 km of eight places by 0.5 to 3.7 m in the mean and 27 to 48 m at most, in the small hills. Shores hardly move, but who looks for a view has to look at the exact ground.
