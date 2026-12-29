@@ -36,7 +36,8 @@ extern struct ShadingModel : IShadingModel;
 [[vk::constant_id(4)]] const uint HasClasses = 0;
 
 // Lighting rough ground by its Light Tiles (RenderingSettings.FineLight) has entry points of its own, with "lit" in their names, and nothing the others read is
-// changed for it: they are the same code as without it.
+// changed for it: they are the same code as without it. They are compiled with FINE_LIGHT defined, where the functions they call are no entry points
+// themselves: Slang 2026.7 never comes to an end, or crashes, on an entry point that calls another.
 static const uint LightQuads = 128;  // TerrainLight.Quads
 static const uint LightTexels = (LightQuads + 1u) * (LightQuads + 1u);
 
@@ -1015,7 +1016,9 @@ HeldTexture heldTexture(TerrainOut input)
 // The ground with a TerrainMaterial, triplanar in body-fixed axes. Rule weights: Steep where the ground leans more than
 // about 22 to 37 degrees, Shore up to about 40 m above the radius, Slope (Flat's own textures when the material has
 // none) on gentle slopes of about 10 to 18 degrees, Flat elsewhere; snow and the sea floor keep their stand-in colours.
+#ifndef FINE_LIGHT
 [shader("fragment")]
+#endif
 float4 texturedFragment(TerrainOut input) : SV_Target
 {
     float4 shares = sharesOf(input.terrain);
@@ -1457,7 +1460,9 @@ float4 litTexturedFragment(LitTerrainOut input) : SV_Target
 
 // The textured ground's pre-pass: the ground's normal, and its layers' roughness factors by their rule weights, without
 // the textures, the height blend or the snow.
+#ifndef FINE_LIGHT
 [shader("fragment")]
+#endif
 PrepassOut texturedPrepass(GroundOut input)
 {
     float4 rules = rulesNow(input.height, input.slope, input.ruledBefore);

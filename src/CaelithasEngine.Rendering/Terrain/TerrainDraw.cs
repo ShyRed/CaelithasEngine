@@ -35,12 +35,12 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     public static readonly ImmutableArray<ShaderRequest> Shaders =
     [
         .. ShadingPreset.All.Select(static preset => RequestOf(
-            preset, "terrainVertex", "texturedFragment", "standInVertex", "terrainFragment", "prepassVertex", "texturedPrepass", "standInPrepassVertex", "standInPrepass", "wireVertex", "wireFragment")),
-        .. ShadingPreset.All.Select(static preset => RequestOf(preset, "litTerrainVertex", "litTexturedFragment", "litPrepassVertex", "litTexturedPrepass")),
+            preset, [], "terrainVertex", "texturedFragment", "standInVertex", "terrainFragment", "prepassVertex", "texturedPrepass", "standInPrepassVertex", "standInPrepass", "wireVertex", "wireFragment")),
+        .. ShadingPreset.All.Select(static preset => RequestOf(preset, [new("FINE_LIGHT", "1")], "litTerrainVertex", "litTexturedFragment", "litPrepassVertex", "litTexturedPrepass")),
     ];
 
-    private static ShaderRequest RequestOf(ShadingPreset preset, params string[] entries) =>
-        new("engine/shaders/terrain.slang", entries) { Links = [preset.Module], Floats = ShaderFloats.Precise };
+    private static ShaderRequest RequestOf(ShadingPreset preset, ImmutableArray<ShaderDefine> defines, params string[] entries) =>
+        new("engine/shaders/terrain.slang", entries) { Links = [preset.Module], Floats = ShaderFloats.Precise, Defines = defines };
 
     private const VkShaderStageFlags Stages = VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit;
 
