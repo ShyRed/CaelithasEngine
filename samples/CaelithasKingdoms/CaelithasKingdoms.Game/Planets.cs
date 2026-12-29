@@ -29,6 +29,7 @@ internal static class Planets
         new("One Continent", BodyRecipe.Temperate with { Seed = Seed.From(7), OceanShare = 0.65, Tectonics = new Tectonics { Drift = 0, Scatter = 0 } })
         {
             About = "Mild, 15 °C. Nearly all land in one piece, and an ocean round it.",
+            Tag = LookoutWishes.Coast,
         },
         new("Giant Mountains", BodyRecipe.Temperate with { Seed = Seed.From(8), OceanShare = 0.5, Relief = 2, Tectonics = new Tectonics { Strength = 2 } })
         {
