@@ -22,6 +22,12 @@ public enum ShownEffect
 
     /// <summary>Smoke that fills the whole View, more of it than any Quality draws: what the fill limit costs.</summary>
     Smoke,
+
+    /// <summary><see cref="EffectRecipes.Candle"/>, at the height of a table.</summary>
+    Candle,
+
+    /// <summary><see cref="EffectRecipes.Torch"/>, as high as another player would carry one.</summary>
+    Torch,
 }
 
 // The morning's Effects: dust under the player's feet where the ground is dry or bare, and one a run asks to see (--effect). Owned by
@@ -55,7 +61,9 @@ internal sealed class SampleEffects(Renderer renderer)
         ],
     };
 
-    private Effect? _smoke;
+    // The one that goes on, and which it is.
+    private Effect? _lasting;
+    private ShownEffect _which;
     private EffectRecipe? _dust;
     private GroundByClass? _grounds;
     private double _walked;
@@ -64,7 +72,7 @@ internal sealed class SampleEffects(Renderer renderer)
     public ShownEffect Shown { get; set; }
 
     // Whether there is something to show or to take away.
-    public bool IsShowing => Shown != ShownEffect.None || _smoke is not null;
+    public bool IsShowing => Shown != ShownEffect.None || _lasting is not null;
 
     // Where it shows, metres ahead of the player.
     public double Ahead { get; set; }
@@ -99,19 +107,21 @@ internal sealed class SampleEffects(Renderer renderer)
     // The one a run asks for, over and over.
     public void Show(double seconds, ISurface surface, UniversePosition ground, double3 up)
     {
-        if (Shown == ShownEffect.Smoke && _smoke is null)
+        if (_lasting is not null && _which != Shown)
         {
-            _smoke = renderer.AddEffect(Smoke, ground);
-            _smoke.Up = up;
+            renderer.RemoveEffect(_lasting);
+            _lasting = null;
         }
-        else if (Shown != ShownEffect.Smoke && _smoke is not null)
+
+        if (_lasting is null && (Shown is ShownEffect.Smoke or ShownEffect.Candle or ShownEffect.Torch))
         {
-            renderer.RemoveEffect(_smoke);
-            _smoke = null;
+            var (recipe, height) = Shown switch { ShownEffect.Smoke => (Smoke, 0), ShownEffect.Candle => (EffectRecipes.Candle, 0.9), _ => (EffectRecipes.Torch, 1.5) };
+            (_lasting, _which) = (renderer.AddEffect(recipe, new UniversePosition(ground.Frame, ground.Offset + (up * height))), Shown);
+            _lasting.Up = up;
         }
 
         _wait -= seconds;
-        if (Shown is ShownEffect.None or ShownEffect.Smoke || _wait > 0)
+        if (Shown is ShownEffect.None or ShownEffect.Smoke or ShownEffect.Candle or ShownEffect.Torch || _wait > 0)
         {
             return;
         }

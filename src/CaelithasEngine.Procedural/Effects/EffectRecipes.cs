@@ -48,6 +48,87 @@ public static class EffectRecipes
         ],
     };
 
+    /// <summary>A candle's flame: one that lasts, and leans in a draught.</summary>
+    public static EffectRecipe Candle { get; } = new()
+    {
+        Parts =
+        [
+            new("flame")
+            {
+                Births = Births.Lasting(1), Image = EffectImage.Flame, Width = 0.013, Height = 0.036,
+                Motion = new() { Speed = 0.3, Wind = 0.3f, Follow = 1, Drag = 8 },
+                Glow = Glow.Body(1_900, 4_000),
+            },
+        ],
+        Lights = [new(Candela: 1, Reach: 5) { Kelvin = 1_900, Height = 0.02f, SourceRadius = 0.01f, Flicker = Flicker.Calm }],
+    };
+
+    /// <summary>A torch's burning head, to carry in a hand: its flame trails when it is moved.</summary>
+    public static EffectRecipe Torch { get; } = new()
+    {
+        Parts =
+        [
+            Body(0.12, 4, 2_200),
+            Tongues(0.12, 14, 0.8f),
+            Embers(0.12, 3),
+        ],
+        Lights = [new(Candela: 10, Reach: 20) { Height = 0.1f, Flicker = Flicker.Fire(0.12) }],
+    };
+
+    /// <summary>An open fire on the ground, by its width in metres, 0.2 to 2: a campfire has about 0.5.</summary>
+    /// <remarks>Its light is a real fire's: 150 cd at half a metre, and by the area it covers for other widths. The logs are the game's.</remarks>
+    public static EffectRecipe Campfire(double width = 0.5) => new()
+    {
+        Parts =
+        [
+            Body(width, 6, 2_000),
+            Tongues(width, 22, 1),
+            Embers(width, 9),
+        ],
+        Lights =
+        [
+            new(Candela: (float)(600 * width * width), Reach: (float)(56 * Math.Sqrt(width)))
+            {
+                Height = (float)(0.5 * width), SourceRadius = (float)(0.4 * width), Flicker = Flicker.Fire(width),
+            },
+        ],
+    };
+
+    // How high a wood fire of a width burns, in metres: Heskestad's flame height, 0.235 Q^0.4 - 1.02 D, at 250 kW a square metre. That is
+    // twice the width of a torch's head and 1.2 times a campfire's.
+    private static double HeightOf(double width) => (1.94 * Math.Pow(width, 0.8)) - (1.02 * width);
+
+    // What a fire is made of: a body that lasts, tongues that tear off it, and sparks. Higher flames move faster by the root of their
+    // height.
+    private static EffectPart Body(double width, int sheets, double brightness) => new("body")
+    {
+        Births = Births.Lasting(sheets), From = BirthPlace.Disc(0.3 * width), Image = EffectImage.Flame,
+        Width = 0.7 * width, Height = 0.85 * HeightOf(width),
+        Motion = new() { Speed = 1.5 * Math.Sqrt(width), Wind = 0.3f, Follow = 1, Drag = 5 },
+        Glow = Glow.Body(1_850, brightness),
+    };
+
+    private static EffectPart Tongues(double width, double rate, float follow)
+    {
+        var pace = Math.Sqrt(width / 0.5);
+        return new("tongues")
+        {
+            Births = Births.PerSecond(rate / pace), From = BirthPlace.Disc(0.25 * width), Life = (0.35 * pace, 0.7 * pace), Image = EffectImage.Flame,
+            Width = [(0, 0.55 * width), (1, 0.3 * width)], Height = [(0, 0.5 * HeightOf(width)), (0.4, HeightOf(width)), (1, 0.5 * HeightOf(width))],
+            Motion = new() { Speed = (0.5 * pace, 0.9 * pace), Spread = 0.25f, Lift = 1.2f, Drag = 1, Wind = 0.4f, Follow = follow },
+            Glow = Glow.Body(1_850, [(0, 1_400), (0.3, 3_600), (1, 0)]),
+        };
+    }
+
+    // Sparks of a campfire climb about 5 m, four times the height of one who sits by it (docs/design/effects.md).
+    private static EffectPart Embers(double width, double rate) => new("sparks")
+    {
+        Births = Births.PerSecond(rate), From = BirthPlace.Disc(0.3 * width), Life = (0.8, 3.2), Image = EffectImage.Dot,
+        Width = 0.003, Height = [(0, 0.025), (1, 0.01)],
+        Motion = new() { Speed = (1, 2.6), Spread = 0.4f, Lift = 1.4f, Drag = 0.8f, Wind = 0.6f, Swirl = 0.15f },
+        Glow = Glow.Body([(0, 1_900), (1, 1_200)], [(0, 9_000), (0.7, 1_500), (1, 0)]),
+    };
+
     /// <summary>The colour of the dust that ground of a colour raises: lighter and paler, as powder is.</summary>
     /// <remarks>
     /// Packed ground sends light from grain to grain and swallows some at each, so it is darker and richer than one grain. The share a

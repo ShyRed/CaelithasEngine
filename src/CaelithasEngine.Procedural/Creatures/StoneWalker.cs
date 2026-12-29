@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Numerics;
 using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Physics;
 using CaelithasEngine.Procedural.Rocks;
 
 namespace CaelithasEngine.Procedural.Creatures;
@@ -39,6 +40,7 @@ public sealed class StoneWalker
         }
 
         (Skeleton, Gait, Rocks, Stones, Mass, Radius) = (skeleton, gait, rocks, stones, mass, radius);
+        Physics = TrunkCollider.Of(this);
     }
 
     /// <summary>Its bones and legs.</summary>
@@ -58,6 +60,11 @@ public sealed class StoneWalker
 
     /// <summary>The room it takes on the ground, as a circle's radius around it, in metres.</summary>
     public float Radius { get; }
+
+    /// <summary>What others run into: its trunk and head, with upright sides from knee height up, in its axes at rest.</summary>
+    /// <remarks>Put it at a Pose's origin and axes. Legs and what swings aren't part of it. The sides are upright because a belly at
+    /// head height would press people to the ground instead of pushing them aside.</remarks>
+    public PhysicsDescription Physics { get; }
 }
 
 /// <summary>One stone of a <see cref="StoneWalker"/>.</summary>

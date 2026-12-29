@@ -116,14 +116,49 @@ public sealed class WalkerTests
         WalkerState Now() => rules.Walkers.Read(long.MaxValue).To is [var row] ? row : default;
     }
 
+    // Somebody stands on the way of a walker, where it went when nobody was there. By the sample's own rule it keeps its distance; without the rule it
+    // looks at them, then walks right through where they stand, and it is their body that has to give way.
+    [Fact]
+    public void A_walker_keeps_away_from_the_player_only_by_the_rule()
+    {
+        var world = DawnWorld.Generate(DawnRecipe.Sample);
+        var way = Walk(default, stops: true, seconds: 60);
+        var arrives = way.FindIndex(30 * 20, walker => walker.Speed == 0);
+        Assert.True(arrives > 0, "It never rests.");
+        var player = way[arrives - (8 * 30)].Direction * world.Ground.Radius;
+
+        var room = new WalkerRules(world, 1).Bodies[0].Radius + 1.5;
+        Assert.InRange(Nearest(stops: true), room, 13);
+        Assert.InRange(Nearest(stops: false), 0, 1);
+
+        double Nearest(bool stops) => Walk(player, stops, seconds: 80).Min(walker => ((walker.Direction * world.Ground.Radius) - player).Length());
+
+        List<Walker> Walk(double3 player, bool stops, int seconds)
+        {
+            var rules = new WalkerRules(world, 1, stopsForPlayer: stops);
+            using var host = TestHost.Start();
+            host.Authority.Add(new WalkerSystem(host.Authority.World, rules));
+            Tell(rules, player);
+            var walked = new List<Walker>();
+            for (var tick = 0; tick < seconds * 30; tick++)
+            {
+                host.Authority.RunTicks(1);
+                walked.Add(rules.Walkers.Read(long.MaxValue).To[0].Walker);
+            }
+
+            return walked;
+        }
+    }
+
     // Runs that measure, capture or test name what they want, and none asks for walkers: they stay as they were.
     [Theory]
-    [InlineData("", 3)]
-    [InlineData("--stop meadow --screenshot a.png --quit", 0)]
-    [InlineData("--walkers 0", 0)]
-    [InlineData("--settings Quality=Low --walkers 10", 10)]
-    public void Only_a_game_started_without_a_flag_has_walkers_unasked(string commandLine, int walkers) =>
-        Assert.Equal(walkers, WalkerFeature.Count(commandLine.Split(' ', StringSplitOptions.RemoveEmptyEntries)));
+    [InlineData("", 3, true)]
+    [InlineData("--stop meadow --screenshot a.png --quit", 0, true)]
+    [InlineData("--walkers 0", 0, true)]
+    [InlineData("--settings Quality=Low --walkers 10", 10, true)]
+    [InlineData("--walkers 3:push", 3, false)]
+    public void Only_a_game_started_without_a_flag_has_walkers_unasked(string commandLine, int walkers, bool stopForPlayer) =>
+        Assert.Equal((walkers, stopForPlayer), WalkerFeature.Read(commandLine.Split(' ', StringSplitOptions.RemoveEmptyEntries)));
 
     private static void Tell(WalkerRules rules, double3 player, int morning = 1) => rules.Player.Write(0, [new PlayerState(player, morning, IsHeld: false)]);
 }

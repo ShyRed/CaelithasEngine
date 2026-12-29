@@ -65,12 +65,12 @@ public sealed class WalkerRules
 
     /// <summary>The rules for <paramref name="count"/> walkers on a morning's home body, with its field wall and tower or without. The tower stands past their reach.</summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="count"/> is not 1 to <see cref="Most"/>.</exception>
-    public WalkerRules(DawnWorld world, int count, bool hasStructures = false)
+    public WalkerRules(DawnWorld world, int count, bool hasStructures = false, bool stopsForPlayer = true)
     {
         ArgumentNullException.ThrowIfNull(world);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(count);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(count, Most);
-        World = world;
+        (World, StopsForPlayer) = (world, stopsForPlayer);
         Wall = hasStructures ? HomeWall.Sample.On(world.Ground, world.Point * (1 / world.Point.Length())).Strips : [];
         Obstacles = [new Obstacle(world.ModelDirection, 0.6)];
         var seed = Seed.From(61);
@@ -89,6 +89,10 @@ public sealed class WalkerRules
 
     /// <summary>What else they go round: the model before the start, 1.2 m tall and less than that wide.</summary>
     public ImmutableArray<Obstacle> Obstacles { get; }
+
+    /// <summary>Whether they go round the player and stop before them. If not, they walk on, and push whoever stands in their way and has a
+    /// body.</summary>
+    public bool StopsForPlayer { get; }
 
     /// <summary>One Recipe a walker.</summary>
     public ImmutableArray<StoneWalkerRecipe> Recipes { get; }

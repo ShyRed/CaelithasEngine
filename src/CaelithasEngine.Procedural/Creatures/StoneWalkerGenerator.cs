@@ -35,7 +35,7 @@ public sealed class StoneWalkerGenerator : Generator<StoneWalkerRecipe, StoneWal
     public override string Id => "stone-walker";
 
     /// <inheritdoc/>
-    public override int Version => 1;
+    public override int Version => 2;
 
     /// <inheritdoc/>
     /// <exception cref="ArgumentOutOfRangeException">The legs, the height, gravity, the pace or the stones' look are out of range.</exception>

@@ -40,7 +40,7 @@ A moment is kept only where a straight line between its neighbours is off by mor
 | Blend | One premultiplied blend: an opacity of 0 only adds light | Fire and smoke in one draw, in one order |
 | Order | Effects from far to near, an Effect's parts as its Recipe lists them, a part's newest particle first | Order within a part waits for smoke that needs it |
 | Edges | No depth is written. Behind the scene a particle is gone, and just before it a puff thins out over half its width; near the eye it fades | The ground doesn't cut a puff, and none fills the picture by itself |
-| Thin things | Never drawn under 2.5 pixels wide, half of which shows, but that much fainter | A far spark stays calm instead of flickering, and a slanted one isn't cut into dots |
+| Thin things | Never drawn under 2.5 pixels wide, half of which shows, but that much fainter; a spark under 3.5 | A far spark stays calm instead of flickering, and a slanted one isn't cut into dots. A spark is bright to its middle and looked square at 2.5 |
 | TAA | The pass writes how much of a pixel is an Effect's into the Fleeting Mask ([temporal-aa.md](temporal-aa.md#fleeting-things)) | Particles have no motion of their own, and the ground's would smear them |
 | Nothing in view | The pass records nothing, and TAA takes the resolve that knows nothing of Effects | A Frame without them costs what it did |
 | Dust's colour | `EffectRecipes.DustOf` the ground's: between the ground and the share of light one grain keeps, by Hapke's reflectance of a thick layer | In the ground's own colour dust was darker than the ground it rose from |
@@ -50,9 +50,34 @@ A moment is kept only where a straight line between its neighbours is off by mor
 
 **Room:** 1,024 Effects and bursts at once, 256 parts in the Recipes in use, and 32,768 particles, 8,192 moments and 1,024 parts drawn a Frame, shared by its Views; past that the farthest are left out. About 5 MB in all.
 
+## The flame
+
+`EffectImage.Flame` is a picture worked out in the pixel shader: a sheet that stands on its foot, sways, climbs with the Effect's own speed and tears, the more the higher. A fire is a few sheets that last and tongues that tear off them.
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| Shape | Two broad folds at every Quality; High and Ultra add a finer outline, and Low draws two sheets of five | Finer folds cut the sheets into strands, and Low's fire looked better than Ultra's |
+| Brightness | A flame shows nearly as bright in every light: by day lifted by three stops at most, by night held, and only where the picture is exposed for the dark does it go up with what it lights | A photograph is exposed for its flame. A real one has some 2,000 to 3,600 cd/m², a hundred times the wall beside it, and is pale in full sun |
+| Colour | It goes by how bright a point shows: a wood fire's green is 0.15 of its red up to a middle brightness, 0.3 a stop above, half in the core. White at the foot, orange in the middle and the tips | Measured by putting photographs' flames back through our tone curve. Any other colour of glow, such as a green one, turns the same way |
+| What is behind | A sheet hides at most what it outshines. How bright that is, is reckoned from sun, sky and the fire's own light | A flame darker than the wall it lights is wrong in every light. At its foot the fire's own light counts more than twice: lit ground covered by an orange no brighter turns pink. Beside a much stronger lamp of another kind the reckoning is too low |
+| Height | Heskestad's for a wood fire of its width, 0.6 m for a campfire half a metre wide | It is measured, and holds from a torch to a bonfire |
+
+A photograph's brightest yellow, (251, 205, 106), is out of AgX's reach; the nearest it shows is (239, 191, 121). Logs and coals are meshes and the game's.
+
+## Flicker and light
+
+- **An Effect's light is an ordinary [local light](local-lights.md)** that the Effect moves and dims, one for all its flames.
+- **`Flicker` is a pure function of a Seed and the clock,** asked by the light and the flames alike, so they waver together and a lamp has it without a flame. An Effect pulses through it alone; a light's strength changes slowly or once.
+- **At most a tenth of the brightness, for every game.** More than three flashes a second of a tenth of the screen's white, over a quarter of the central view, can cause seizures ([WCAG 2.3.1](https://www.w3.org/WAI/WCAG22/Understanding/three-flashes-or-below-threshold.html)), and a torch flickers faster than that. Worked out through our tone curves, a tenth of the light is at most 2.7% of white in Photoreal and 7.7% in Anime, so there is no room above it. Night vision, local exposure and HDR weren't worked out.
+- **At most 2 cm from its place:** a light that moves farther counts as carried and has its shadow maps drawn anew, and receivers allow for 2 cm.
+
+## Starting Recipes
+
+`EffectRecipes`: foot dust, sparks, candle, torch, campfire. Nothing in the engine names them. The fires' numbers come from the Reference Set (reference library, `scenes/night-fire`) and [local-lights.md](../research/local-lights.md): a flame a little higher than its fire is wide (Heskestad), sparks that climb some 5 m, 150 cd for half a metre.
+
 ## Tests
 
-`EffectParticlesTests`, without a GPU, on the compute shader's twin (`EffectParticles`): nothing that lives jumps while the wind, the strength and the path change at any moment; the formula is the motion added up in small steps, in a vacuum too; what follows stays at the thing and the rest where it was born; a smaller share only leaves particles out; the starting Recipes run without allocating and end. `EffectWorldTests` holds the fill limit from every camera place and the order drawn. A `Gpu` test in `AtmosphereTests` checks the picture: a glow's cd/m², what hides and what is hidden, a torch on a puff, and no trace once it is over.
+`EffectParticlesTests`, without a GPU, on the compute shader's twin (`EffectParticles`): nothing that lives jumps while the wind, the strength and the path change at any moment; the formula is the motion added up in small steps, in a vacuum too; what follows stays at the thing and the rest where it was born; a smaller share only leaves particles out; a flicker keeps its bounds and never jumps; the starting Recipes run without allocating and end. `EffectWorldTests` holds the fill limit from every camera place and the order drawn. A `Gpu` test in `AtmosphereTests` checks the picture: a glow's cd/m², what hides and what is hidden, a torch on a puff, a flame that shows in the dark and never darkens a lit wall, and no trace once it is over.
 
 ## Limits
 

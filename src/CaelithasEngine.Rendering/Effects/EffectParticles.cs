@@ -50,7 +50,7 @@ internal readonly struct EffectPartRecord
         Outward = motion.Way == BirthWay.Outward ? 1 : 0;
         Drag = EffectMemory.DragOf(part);
         (Lift, Wind, Follow, Swirl, Tint) = (motion.Lift, Drag > 0 ? motion.Wind : 0, motion.Follow, motion.Swirl, part.Tint);
-        Turned = part.Height is null ? 0 : 1;
+        Turned = part.Height is null && part.Image != EffectImage.Flame ? 0 : 1;
         var height = part.Height ?? part.Width;
         (WidthAt, Width) = (part.Width.Places, part.Width.Values);
         (HeightAt, Height) = (height.Places, height.Values);

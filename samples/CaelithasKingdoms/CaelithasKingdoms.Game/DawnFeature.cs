@@ -337,7 +337,7 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
         }
     }
 
-    // --effect dust:2 or sparks:2 (metres ahead), twice a second from then on, --effect smoke:3, which goes on, or --effect off.
+    // --effect dust:2 or sparks:2 (metres ahead), twice a second from then on, --effect smoke:3 or candle:1, which go on, or --effect off.
     private sealed class EffectStep(DawnScene scene, string value) : IScriptedStep
     {
         private readonly (ShownEffect Which, double Ahead) _shown = Parse(value);
@@ -361,10 +361,10 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
             }
 
             var colon = value.IndexOf(':', StringComparison.Ordinal);
-            var which = value[..Math.Max(colon, 0)] switch { "dust" => ShownEffect.Dust, "sparks" => ShownEffect.Sparks, "smoke" => ShownEffect.Smoke, _ => ShownEffect.None };
+            var which = value[..Math.Max(colon, 0)] switch { "dust" => ShownEffect.Dust, "sparks" => ShownEffect.Sparks, "smoke" => ShownEffect.Smoke, "candle" => ShownEffect.Candle, "torch" => ShownEffect.Torch, _ => ShownEffect.None };
             return which != ShownEffect.None && double.TryParse(value.AsSpan(colon + 1), NumberStyles.Float, CultureInfo.InvariantCulture, out var ahead) && ahead is > 0 and <= 200
                 ? (which, ahead)
-                : throw new ArgumentException($"--effect needs dust, sparks or smoke and the metres ahead, such as --effect sparks:2, or off, not '{value}'.", nameof(value));
+                : throw new ArgumentException($"--effect needs dust, sparks, smoke, candle or torch and the metres ahead, such as --effect sparks:2, or off, not '{value}'.", nameof(value));
         }
     }
 
