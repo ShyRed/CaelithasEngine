@@ -1,6 +1,7 @@
 using Brutal.Numerics;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Procedural.Bodies;
+using CaelithasEngine.Procedural.Terrain;
 using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasEngine.Procedural.Tests.Bodies;
@@ -135,6 +136,31 @@ public sealed class SurfaceClassTests
             }
         }
 
+        // A whole Node has the same classes at its points, for its look. Only near a row's slope two of them blend, and the stronger one is the
+        // one asked for there; the Climate, read at a few points and blended, moves a border by next to nothing.
+        var (chunk, right, all, blended, allocated) = (new SurfaceChunk(), 0, 0, 0, 0L);
+        for (var n = 0; n < 24; n++)
+        {
+            var part = CubeSphere.NodeAt(CubeSphere.Direction(node.Face, (node.X + random.NextDouble()) / (1 << node.Level), (node.Y + random.NextDouble()) / (1 << node.Level)), 13 + (n % 5));
+            if (ground.TryGround(part, out var own))
+            {
+                own.Build(part, chunk);
+                chunk.BuildLiquid(own);
+                var bytes = GC.GetAllocatedBytesForCurrentThread();
+                chunk.BuildClasses(own);
+                allocated = n < 8 ? 0 : allocated + GC.GetAllocatedBytesForCurrentThread() - bytes;
+                for (var k = 0; k < 65 * 65; k += 7)
+                {
+                    var (first, second, share) = SurfaceChunk.UnpackClasses(chunk.Classes[SurfaceChunk.IndexOf(k % 65, k / 65)]);
+                    var asked = own.SampleClass(CubeSphere.LatticeDirection(part, k % 65, k / 65, SurfaceChunk.Quads));
+                    (all, blended) = (all + 1, blended + (first == second ? 0 : 1));
+                    right += chunk.ClassTable[share < 0.5 ? first : second].Equals(asked) ? 1 : 0;
+                }
+            }
+        }
+
+        Assert.True(all > 5_000 && right > 0.97 * all && blended > 50 && allocated == 0, $"{right} of {all} points as asked, {blended} blended, {allocated} bytes.");
+
         // A game asks for every wheel and every step.
         var (toMiddle, before) = (CubeSphere.Direction(node.Face, (node.X + 0.5) / (1 << node.Level), (node.Y + 0.5) / (1 << node.Level)), GC.GetAllocatedBytesForCurrentThread());
         for (var n = 0; n < 100; n++)
@@ -144,6 +170,58 @@ public sealed class SurfaceClassTests
 
         Assert.Equal(before, GC.GetAllocatedBytesForCurrentThread());
         Assert.True(same > 3 * others && count["steep"] > 50 && count["low"] > 50, $"{same} of {same + others} as on the map; {string.Join(", ", count)}");
+    }
+
+    // A steep volcano is bare, whatever grows in the land around it: the map's cells are too wide to say so, the ground isn't.
+    [Fact]
+    public void Volcano_IsAsh_OnItsFlankAlone()
+    {
+        var pin = new LandformPin("it", LandformKind.SteepVolcano, 48, 11) { Height = 1_500, Width = 30_000 };
+        var recipe = new BodyRecipe { Seed = 5, OceanShare = 0.3, MeanTemperature = 292, Landforms = new Landforms { Pins = [pin] } };
+        var ground = new CoarseSurface(recipe, SharedBodies.Bake(recipe));
+        var middle = SphereWays.PlaceAt(48, 11);
+        var east = SphereWays.Unit(double3.Cross(new double3(0, 0, 1), middle));
+        string At(double metres) => ground.SampleClass(SphereWays.Unit(middle + (east * (metres / ground.Radius))))!.Name;
+
+        Assert.All((double[])[3_000, 5_000, 7_000], metres => Assert.Contains(At(metres), (string[])["ash", "rock"]));
+        Assert.DoesNotContain(At(40_000), (string[])["ash", "rock"]);
+    }
+
+    // Two Nodes side by side have the same classes at the points they share, or a border would jump there. And level ground is of one class alone,
+    // also where a row ends at a slope of a few degrees.
+    [Fact]
+    public void Classes_OfNodesSideBySide_AgreeAtTheirEdge()
+    {
+        var recipe = new BodyRecipe { Seed = 5, OceanShare = 0.3, Relief = 2, SurfaceClasses = [new SurfaceClass("flat") { Slope = (null, 3) }, new SurfaceClass("hill") { Slope = (null, 12) }, new SurfaceClass("rock")] };
+        var ground = new CoarseSurface(recipe, SharedBodies.Bake(recipe));
+        var (left, right, random, seen) = (new SurfaceChunk(), new SurfaceChunk(), new Random(1), new int[3]);
+        for (var n = 0; n < 40; n++)
+        {
+            var level = 9 + (n % 5);
+            var node = new NodeId(n % 6, level, random.Next((1 << level) - 1), random.Next(1 << level));
+            Build(left, node);
+            Build(right, new NodeId(node.Face, level, node.X + 1, node.Y));
+            for (var j = 0; j < SurfaceChunk.Samples; j++)
+            {
+                Assert.Equal(left.Classes[SurfaceChunk.IndexOf(SurfaceChunk.Quads, j)], right.Classes[SurfaceChunk.IndexOf(0, j)]);
+                var at = SurfaceChunk.IndexOf(j, j);
+                var (first, second, share) = SurfaceChunk.UnpackClasses(left.Classes[at]);
+                seen[share < 0.5 ? first : second]++;
+                if (level > 11 && double3.Dot(SurfaceChunk.DecodeNormal(left.Normals[at]), SphereWays.Unit(left.Points[at])) > Math.Cos(0.2 * Math.PI / 180))
+                {
+                    Assert.True(first == 0 && share < 0.1, $"Level ground is {first} and {share:P0} of {second}.");
+                }
+            }
+        }
+
+        Assert.All(seen, count => Assert.True(count > 0, string.Join(", ", seen)));
+
+        void Build(SurfaceChunk chunk, NodeId node)
+        {
+            ground.Build(node, chunk);
+            chunk.BuildLiquid(ground);
+            chunk.BuildClasses(ground);
+        }
     }
 
     // A developer tries one table after another: no stage before it runs again, and no Bake Region is solved again.
