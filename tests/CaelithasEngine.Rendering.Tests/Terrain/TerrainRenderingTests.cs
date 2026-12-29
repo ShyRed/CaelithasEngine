@@ -456,10 +456,11 @@ public sealed class TerrainRenderingTests : IDisposable
     // Two Surface Classes side by side: each shows its own ground from 60 m up and from so far off that no texture does. A class without a ground of
     // its own shows the other one, a new ground for one class leaves the other as it is, and without any both halves look alike. A steady Frame
     // allocates nothing.
+    // On CI's software renderer it takes some two minutes, and fewer Nodes don't shorten it: 40 s to start, with every shader compiled anew as it has a
+    // process of its own, 13 s for the pipelines of its first Frames, 36 s from 60 m up, 26 s for the step to the other table, 8 s for the rest.
     [Fact]
     public void Each_Surface_Class_shows_its_own_ground_near_by_and_from_far()
     {
-        var (began, parts) = (TimeProvider.System.GetTimestamp(), new List<string>());
         using var folder = new TemporaryFolder();
         using var host = Start(nameof(TerrainRenderingTests) + " classes", folder, new int2(256, 144), null, []);
         var renderer = host.Game.Rendering;
@@ -477,10 +478,6 @@ public sealed class TerrainRenderingTests : IDisposable
         terrain.Material = usual with { Classes = new GroundByClass(other: red).With("east", new ClassGround(rock, new float3(0.05f, 0.05f, 0.5f)) { IsTinted = true }) };
         var walker = new GroundCamera(surface, terrain.Centre, Place, North) { EyeHeight = 60, Pitch = -1.5 };
         renderer.AddView(walker.Camera);
-        Part("start");
-        host.Client.RunFrame();
-        host.Client.RunFrame();
-        Part("first Frames with their pipelines");
         foreach (var height in (double[])[60, 20_000])
         {
             walker.EyeHeight = height;
@@ -488,7 +485,6 @@ public sealed class TerrainRenderingTests : IDisposable
             var image = PngImage.Read(Shoot($"classes-{height}"));
             var (west, east) = (Half(image, 0), Half(image, 1));
             Assert.True(west.X > 2 * west.Z && east.Z > 2 * east.X, $"From {height} m the west is {west}, the east {east}.");
-            Part($"from {height} m");
         }
 
         Allocations.AssertNone(host.Client.RunFrame, runs: 10);
@@ -503,8 +499,6 @@ public sealed class TerrainRenderingTests : IDisposable
             Assert.True(west.X > 2 * west.Z && east.Z > 2 * east.X, $"With {terrain.Streamer.BuiltAgain} Nodes built again the west is {west}, the east {east}.");
         }
 
-        Part("step to the other table");
-
         // A meadow's sward in place of the blue, and then no classes at all.
         terrain.Material = terrain.Material with { Classes = terrain.Material.Classes!.With("east", new ClassGround(soil, new float3(0.05f, 0.4f, 0.05f)) { Grows = true }) };
         var meadow = PngImage.Read(Shoot("classes-meadow"));
@@ -513,15 +507,6 @@ public sealed class TerrainRenderingTests : IDisposable
         var plain = PngImage.Read(Shoot("classes-none"));
         Assert.InRange(Half(plain, 0).X / Half(plain, 1).X, 0.9, 1.1);
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
-        Part("meadow and none");
-        TestContext.Current.TestOutputHelper?.WriteLine($"Ground by Surface Class took: {string.Join(", ", parts)}.");
-
-        // Where the time goes: most of it, on a software renderer, is not the ground's Nodes.
-        void Part(string name)
-        {
-            parts.Add($"{name} {TimeProvider.System.GetElapsedTime(began).TotalSeconds:F1} s");
-            began = TimeProvider.System.GetTimestamp();
-        }
 
         string Shoot(string name)
         {

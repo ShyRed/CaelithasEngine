@@ -1372,8 +1372,9 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                 return default;
             }
 
+            // The places of the others stay as they are: another thread may be filling them.
             var preset = i / PresetPipelines;
-            if (work is not null && work.Skips(preset))
+            if (i % PresetPipelines >= FirstHexPipeline || (work is not null && work.Skips(preset)))
             {
                 continue;
             }
@@ -1384,8 +1385,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                 1 => CreatePipeline(cache, _modules[preset], preset, "terrainVertex\0"u8, "texturedFragment\0"u8, TerrainPipeline.Shading, step: step),
                 2 => CreatePipeline(cache, _modules[preset], preset, "standInPrepassVertex\0"u8, "standInPrepass\0"u8, TerrainPipeline.Prepass, step: step),
                 3 => CreatePipeline(cache, _modules[preset], preset, "prepassVertex\0"u8, "texturedPrepass\0"u8, TerrainPipeline.Prepass, step: step),
-                4 => CreatePipeline(cache, _modules[preset], preset, "terrainVertex\0"u8, "texturedFragment\0"u8, TerrainPipeline.Shading, farField: true, step: step),
-                _ => default,
+                _ => CreatePipeline(cache, _modules[preset], preset, "terrainVertex\0"u8, "texturedFragment\0"u8, TerrainPipeline.Shading, farField: true, step: step),
             };
         }
 
