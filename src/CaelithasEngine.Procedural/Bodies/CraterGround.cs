@@ -136,7 +136,7 @@ internal sealed class CraterGround
     {
         var room = _room ?? Take();
         var coarse = Math.Max(0, (grid * _radius) - Fine);
-        ref var block = ref BlockOf(room, CubeSphere.NodeAt(place, LevelFor(room, coarse)));
+        ref var block = ref BlockAt(room, place, coarse);
         ReadOnlySpan<Crater> near = block.Craters;
         var (count, clearing) = (0, 0);
         Span<Part> parts = stackalloc Part[MostAtPlace];
@@ -273,11 +273,27 @@ internal sealed class CraterGround
 
     private double SideOf(int level) => Math.PI / 2 * _radius / (1L << level);
 
-    // A Node's own block, or the one it lies in.
+    // The block above a Node's own: its list has all as wide as the Node, and serves all four parts of it.
     private NodeId HomeOf(NodeId node)
     {
-        var up = node.Level - (_finest < 0 ? NodeId.MaxLevel : _finest);
-        return up <= 0 ? node : new NodeId(node.Face, node.Level - up, node.X >> up, node.Y >> up);
+        var up = Math.Max(Math.Min(node.Level, 1), node.Level - _finest);
+        return new NodeId(node.Face, node.Level - up, node.X >> up, node.Y >> up);
+    }
+
+    // The block used last does for all within its ball, whichever block they lie in: to find that takes as long as half of all else.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private ref Block BlockAt(Room room, double3 place, double coarse)
+    {
+        ref var last = ref room.Last;
+        if (last.Number == _number && last.Node.Level == LevelFor(room, coarse) && SphereWays.Square(place - last.Centre) < last.Within)
+        {
+            return ref last;
+        }
+
+        var node = CubeSphere.NodeAt(place, LevelFor(room, coarse));
+        ref var block = ref BlockOf(room, node);
+        room.Use(node);
+        return ref block;
     }
 
     // The coarsest blocks that list all a grid shows.
@@ -322,6 +338,7 @@ internal sealed class CraterGround
     private void Fill(Room room, NodeId node, ref Block block)
     {
         var centre = RockyGround.Centre(node, out var reach);
+        (block.Centre, block.Within) = (centre, reach * reach);
         reach *= 1.000_001;
         block.Number = 0;
         block.Count = 0;
@@ -395,6 +412,10 @@ internal sealed class CraterGround
     {
         public long Number;
         public NodeId Node;
+
+        // All within this of its middle, squared, may use its list.
+        public double3 Centre;
+        public double Within;
         public Crater[] Craters;
         public Spot[] Spots;
         public int Count;
@@ -414,7 +435,16 @@ internal sealed class CraterGround
         public double Coarse;
         public int Level;
 
+        private int _last;
+
+        // The block a place was asked in last; another may have taken its room since.
+        public ref Block Last => ref _blocks[_last];
+
+        public ref Block BlockOf(NodeId node) => ref _blocks[IndexOf(node)];
+
+        public void Use(NodeId node) => _last = IndexOf(node);
+
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public ref Block BlockOf(NodeId node) => ref _blocks[(((node.Level * Rows) + (node.Y & (Rows - 1))) * Along) + (node.X & (Along - 1))];
+        private static int IndexOf(NodeId node) => (((node.Level * Rows) + (node.Y & (Rows - 1))) * Along) + (node.X & (Along - 1));
     }
 }
