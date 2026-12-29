@@ -102,6 +102,10 @@ _Avoid_: unloaded, evicted (a region or a cache entry is), asleep
 A square part of an Orbital Body whose Body Map is refined at once, where someone goes. It is made from the coarse map alone and mixed with its neighbours where they meet. It is not a Surface Chunk, which is far smaller.
 _Avoid_: tile, sector, zone (a Zone is a simulation volume)
 
+**Lookout**:
+A place on an Orbital Body with something to see, and the way to look from it, such as where a traveller lands. Found by a search with a game's own wishes.
+_Avoid_: viewpoint, vista, view (a View is a camera's), landing (somebody's arrival)
+
 **Landform**:
 A recognisable shape of the ground, such as a crater, volcano, canyon, dune field or glacial valley, made by a Stamp or by a Bake process. A game can pin one by name and position.
 _Avoid_: feature (that is a host Feature), POI

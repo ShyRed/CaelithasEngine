@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Procedural.Bodies;
+using CaelithasEngine.Procedural.Lookouts;
 using CaelithasEngine.Procedural.Terrain;
 using CaelithasEngine.UI.Bodies;
 using CaelithasEngine.Universe;
@@ -29,18 +30,24 @@ internal sealed class OtherWorld(string name, int place, Body body)
     public string? Failure { get; set; }
 
     // Where the player lands or landed; null until somebody goes there.
-    public Landing? Landing { get; set; }
+    public Lookout? Landing { get; set; }
 
-    public LandingWork? Search { get; set; }
+    // Where the sun stood when that was looked for.
+    public double3 LandingSun { get; set; }
 
-    // The ground of its map, for standing the camera on until the terrain is there. Made by the search, as it takes some tens
-    // of milliseconds.
+    // Looks for it, on the ground it had when the search began, as a world that rested in between has another, and for the sun of then.
+    public (LookoutSearch Search, BodyGround Ground, double3 Sun, long Began, bool IsSecond)? Search { get; set; }
+
+    public GroundWork? Making { get; set; }
+
+    // The ground of its map, for standing the camera on until the terrain is there. Made on another thread, as it takes some
+    // tens of milliseconds.
     public CoarseSurface? Coarse { get; set; }
 
-    // Its ground's colour, found with the landing place.
+    // Its ground's colour, made with it.
     public WorldTint Tint { get; set; }
 
-    // Its gravity in m/s², found with the landing place, as the report it comes from takes some 20 ms.
+    // Its gravity in m/s², made with its ground too, as the report it comes from takes some 20 ms.
     public double Pull { get; set; }
 }
 
@@ -54,11 +61,20 @@ internal sealed class OtherWorlds(GameContext game, DawnWorld home, ReferenceFra
     // The waits kept, the last ones: a player may ask all day.
     private const int MostWaits = 64;
 
+    // Universe seconds after which the light should be good at a landing place still: five minutes of play.
+    private const double LightFor = 5 * 60 * DawnScene.DefaultRate;
+
+    // How far the sun may leave the heights a search asks for before a place found then won't do any more: so that one found at the edge
+    // doesn't fall out again while the picture goes dark.
+    private const double Leeway = 5 * Math.PI / 180;
+
     private readonly List<OtherWorld> _worlds = [];
     private readonly List<WorldWait> _waits = [];
 
     // The planets of moons that were asked for: a frame each, which moves with the planet.
     private readonly Dictionary<int, FrameId> _planets = [];
+
+    private UniverseTime _now;
 
     // How long each world asked for took, in the order they were asked for.
     public IReadOnlyList<WorldWait> Waits => _waits;
@@ -191,7 +207,29 @@ internal sealed class OtherWorlds(GameContext game, DawnWorld home, ReferenceFra
     }
 
     // Whether it has a landing place, and by day still.
-    private bool IsLandingLit(OtherWorld world) => world.Landing is { } landing && LandingSearch.IsStillDay(landing.Direction, SunFrom(world.Body));
+    private bool IsLandingLit(OtherWorld world)
+    {
+        if (world.Landing is not { } landing)
+        {
+            return false;
+        }
+
+        // Just found, it is the best there is for this sun, even where no land is lit. Later it has to be lit still, and for as long as a
+        // new one would be.
+        var sun = SunFrom(world.Body);
+        return IsNear(sun, world.LandingSun) || (IsLit(sun) && IsLit(SunFrom(world.Body, LightFor)));
+
+        bool IsLit(double3 from)
+        {
+            var (wishes, high) = (WishesOf(world), Math.Asin(Math.Clamp(double3.Dot(landing.Place, from), -1, 1)));
+            return high >= wishes.LowestLight - Leeway && high <= wishes.HighestLight + Leeway;
+        }
+    }
+
+    private static bool IsNear(double3 sun, double3 before) => double3.Dot(sun, before) > Math.Cos(Leeway);
+
+    // What the planet's name promises; nothing special for one that promises nothing.
+    private static LookoutWishes WishesOf(OtherWorld world) => world.Planet?.Tag as LookoutWishes ?? LookoutWishes.Default;
 
     private void MakeRoom(OtherWorld? on, OtherWorld? going)
     {
@@ -204,6 +242,7 @@ internal sealed class OtherWorlds(GameContext game, DawnWorld home, ReferenceFra
     // Once a Frame, before the frames are updated. Allocates nothing.
     public void MoveTo(UniverseTime now)
     {
+        _now = now;
         if (_worlds.Count == 0)
         {
             return;
@@ -222,6 +261,15 @@ internal sealed class OtherWorlds(GameContext game, DawnWorld home, ReferenceFra
     {
         var sun = frames.Between(system, body.Frame).Apply(default);
         return sun / sun.Length();
+    }
+
+    // The same some seconds later: the world has turned meanwhile, and hardly moved.
+    public double3 SunFrom(Body body, double secondsLater)
+    {
+        var (sun, spin) = (SunFrom(body), body.Place!.Spin);
+        var turned = spin.MeridianAt(new UniverseTime(_now.Microseconds + (long)(secondsLater * UniverseTime.MicrosecondsPerSecond))) - spin.MeridianAt(_now);
+        var (cosine, sine) = (Math.Cos(turned), Math.Sin(turned));
+        return new double3((sun.X * cosine) + (sun.Y * sine), (sun.Y * cosine) - (sun.X * sine), sun.Z);
     }
 
     // How bright the sun is there now, in lux: Earth's for as many watts. And its angular radius.
@@ -259,7 +307,7 @@ internal sealed class OtherWorlds(GameContext game, DawnWorld home, ReferenceFra
 
     // Whether the player can go there: its map is laid out and a landing place found, for which it starts to look. If that will never
     // be, its Failure says why.
-    public bool TryLand(OtherWorld world, [NotNullWhen(true)] out Landing? landing)
+    public bool TryLand(OtherWorld world, [NotNullWhen(true)] out Lookout? landing)
     {
         // One from an earlier visit may lie in the night by now.
         landing = IsLandingLit(world) ? world.Landing : null;
@@ -275,7 +323,7 @@ internal sealed class OtherWorlds(GameContext game, DawnWorld home, ReferenceFra
         }
 
         var bake = world.Body.Bake!;
-        if (world.Body.Ground?.Drawn is null)
+        if (world.Body.Ground is not { } ground || CantBeLaidOut(world.Body))
         {
             if (bake.State is BodyBakeState.Failed or BodyBakeState.Cancelled || CantBeLaidOut(world.Body))
             {
@@ -285,21 +333,51 @@ internal sealed class OtherWorlds(GameContext game, DawnWorld home, ReferenceFra
             return false;
         }
 
-        world.Search ??= LandingWork.Start(world, SunFrom(world.Body));
-        if (!world.Search.IsDone)
+        if (world.Coarse is null)
+        {
+            world.Making ??= GroundWork.Start(world);
+        }
+
+        var sun = SunFrom(world.Body);
+        if (world.Search is not { } search || search.Ground != ground)
+        {
+            world.Search = search = (new LookoutSearch(ground, WishesOf(world), sun, SunFrom(world.Body, LightFor)), ground, sun, game.Time.GetTimestamp(), IsSecond: false);
+        }
+
+        if (!search.Search.Step() || world.Making is { IsDone: false })
         {
             return false;
         }
 
-        if (world.Search.Failure is { } failure)
+        if ((search.Search.Failure ?? world.Making?.Failure) is { } failure)
         {
-            (world.Failure, world.Search) = ($"No landing place could be looked for on world {world.Name}: {failure.Message}", null);
+            (world.Failure, world.Search, world.Making) = ($"No landing place could be looked for on world {world.Name}: {failure.Message}", null, null);
             return false;
         }
 
-        (landing, world.Landing, world.Coarse) = (world.Search.Result, world.Search.Result, world.Search.Ground);
-        (world.Tint, world.Pull, world.Search) = (world.Search.Tint, world.Search.Pull, null);
-        return true;
+        if (world.Making is { } made)
+        {
+            (world.Coarse, world.Tint, world.Pull, world.Making) = (made.Ground, made.Tint, made.Pull, null);
+        }
+
+        (world.Landing, world.LandingSun) = (search.Search.Found[0], search.Sun);
+        if (!IsLandingLit(world))
+        {
+            // With Universe Time at its fastest the sun moves on while a search runs. One is never broken off for that, and the second one's place
+            // is taken as it is, or a slow machine would look for ever.
+            if (!search.IsSecond)
+            {
+                world.Landing = null;
+                world.Search = (new LookoutSearch(ground, WishesOf(world), sun, SunFrom(world.Body, LightFor)), ground, sun, search.Began, IsSecond: true);
+                return false;
+            }
+
+            world.LandingSun = sun;
+        }
+
+        (landing, world.Search) = (world.Landing, null);
+        DawnFeature.LogLanding(game.Logging.CreateLogger("CaelithasKingdoms.Dawn"), world.Name, game.Time.GetElapsedTime(search.Began).TotalSeconds, search.Search.Tried, landing!.Value.IsAsWished, landing.Value.Sight);
+        return IsLaidOut(world);
     }
 
     public static bool IsLaidOut(OtherWorld world) => world.Body.Ground?.Drawn is not null;
@@ -339,8 +417,8 @@ internal sealed class OtherWorlds(GameContext game, DawnWorld home, ReferenceFra
     }
 }
 
-// Looks for the landing place on a thread of its own; the main thread reads the rest only after it sees IsDone.
-internal sealed class LandingWork
+// Makes the ground of a world's map and its colour on a thread of its own; the main thread reads the rest only after it sees IsDone.
+internal sealed class GroundWork
 {
     private volatile bool _done;
 
@@ -352,27 +430,22 @@ internal sealed class LandingWork
 
     public bool IsDone => _done;
 
-    public Landing Result { get; private set; }
-
     public Exception? Failure { get; private set; }
 
-    public static LandingWork Start(OtherWorld world, double3 sun)
+    public static GroundWork Start(OtherWorld world)
     {
-        var work = new LandingWork();
+        var work = new GroundWork();
         var bake = world.Body.Bake!;
-        var (map, recipe, ground, pressure) = (bake.Coarse!, bake.Recipe, world.Coarse, world.Body.Pressure);
-        var hint = world.Planet?.Tag is LandingHint wanted ? wanted : LandingHint.None;
-        new Thread(() => work.Run(map, recipe, ground, pressure, sun, hint)) { IsBackground = true, Name = "Landing search", Priority = ThreadPriority.BelowNormal }.Start();
+        var (map, recipe, pressure) = (bake.Coarse!, bake.Recipe, world.Body.Pressure);
+        new Thread(() => work.Run(map, recipe, pressure)) { IsBackground = true, Name = "Ground of another world", Priority = ThreadPriority.BelowNormal }.Start();
         return work;
     }
 
-    private void Run(BodyMap map, BodyRecipe recipe, CoarseSurface? ground, double pressure, double3 sun, LandingHint hint)
+    private void Run(BodyMap map, BodyRecipe recipe, double pressure)
     {
         try
         {
-            Ground = ground ?? new CoarseSurface(recipe, map);
-            Result = LandingSearch.Find(map, Ground, sun, hint);
-            Tint = WorldTint.Of(map, recipe, pressure, DawnScene.Meadow);
+            (Ground, Tint) = (new CoarseSurface(recipe, map), WorldTint.Of(map, recipe, pressure, DawnScene.Meadow));
             Pull = recipe.Check().Gravity;
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)

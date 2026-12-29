@@ -450,11 +450,22 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
     // --time hold: Universe Time stands still from here on, before Play for all of a run; --time go lets it run.
     private sealed class TimeStep(DawnScene scene, string value) : IScriptedStep
     {
-        private readonly bool _isHeld = value == "hold" || (value == "go" ? false : throw new ArgumentException($"--time needs hold or go, not '{value}'.", nameof(value)));
+        private readonly bool _isHeld = value == "hold";
+        private readonly long _seconds = value is "hold" or "go" ? 0
+            : long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var seconds) && seconds is > 0 and <= 1_000_000_000 ? seconds
+            : throw new ArgumentException($"--time needs hold, go or by how many seconds Universe Time jumps ahead, such as 6000, not '{value}'.", nameof(value));
 
         public StepStatus Advance()
         {
-            scene.IsTimeHeld = _isHeld;
+            if (_seconds > 0)
+            {
+                scene.JumpAhead(_seconds);
+            }
+            else
+            {
+                scene.IsTimeHeld = _isHeld;
+            }
+
             return StepStatus.Done;
         }
     }
@@ -571,8 +582,11 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
     [LoggerMessage(7, LogLevel.Information, "Asked for world {World}: {State}")]
     internal static partial void LogAsked(ILogger logger, string world, CaelithasEngine.Procedural.Bodies.BodyBakeState state);
 
-    [LoggerMessage(8, LogLevel.Information, "Arrived over world {World}, to land on {Ground}")]
-    internal static partial void LogArrived(ILogger logger, string world, LandingGround ground);
+    [LoggerMessage(8, LogLevel.Information, "Arrived over world {World}")]
+    internal static partial void LogArrived(ILogger logger, string world);
+
+    [LoggerMessage(12, LogLevel.Information, "Found where to land on world {World} after {Seconds:F2} s, with {Tried} places tried on exact ground. Shows what it promises: {IsAsWished}. {Sight}")]
+    internal static partial void LogLanding(ILogger logger, string world, double seconds, int tried, bool isAsWished, CaelithasEngine.Procedural.Lookouts.LookoutSight sight);
 
     [LoggerMessage(9, LogLevel.Information, "The way to {Place}: its slowest Frame took {Slowest:F0} ms, all of it was there after {Seconds:F1} s, GPU memory went from {Before} to {After} MiB of the {Budget} it may use")]
     internal static partial void LogTrip(ILogger logger, string place, double slowest, double seconds, ulong before, ulong after, ulong budget);
