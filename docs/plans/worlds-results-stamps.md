@@ -164,6 +164,8 @@ Small islands as [drowned hill country](../design/body-landforms.md#archipelagos
 | Tops of those over 1 km², middle and highest | 190, 425 m | 141, 698 m | 179, 564 m | 209, 494 m | 22, 51 m |
 | Beaches with three or more in sight; with none | 61%; 25% | 80%; 5% | 89%; 6% | 85%; 3% | 3%; 51% |
 
+**The maintainer chose** high among low for the planet, 2026-12-29.
+
 **Before,** the same planet had 0.4 to 0.7 islands over 1 km² on 1,000 km² off its coasts.
 
 **Three things the pictures taught:**
@@ -179,6 +181,8 @@ Small islands as [drowned hill country](../design/body-landforms.md#archipelagos
 | Ultra, 1920 × 1080, the RTX 5090 | 1.7 to 1.9, 1.8 to 1.9 ms | 2.2, 4.4 to 4.5 ms |
 
 At Low 3.3 ms of the 5.9 is land that fills pixels, and 3 ms its triangles. At Ultra the slow Frames are the card's clock: every pass takes twice as long in them, even those with the same work.
+
+**To make,** a Surface Chunk at eight of their beaches takes 2.9 ms from afar and 2.3 near the ground, on one thread of a Ryzen 7 9800X3D; at like coasts of the mainland 2.2 and 2.3. Without AVX-512 3.7 and 3.2 against 2.2 and 2.7. One noise after another it was 2.2 times as long from afar (`EightNoises`).
 
 **The islands are split finer than other land.** At eye height 24 of their beaches took 3,286 Nodes at Low and 2,123 at High, and 3,438 and 2,694 since the error is large enough at cliffs and crests; 24 coasts of the mainland with as much land and slopes of 9.2° instead of 10.7° took 2,311 and 729. High wasn't timed again. The excess is in hills a few kilometres off, levels 11 to 14, where the stated error is some 15 times the real one of the middle Node. Tighter by what a small Node holds (crests, slope, height of its cliffs) it saved 5% at Low, and the coarser ground gave more dark teeth, so it stayed as it was.
 

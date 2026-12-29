@@ -8,9 +8,11 @@ namespace CaelithasEngine.Procedural.Noise;
 
 /// <summary>Eight octaves of any <see cref="Fbm"/>s at one place at once, each to the bit what it gives alone.</summary>
 /// <remarks>For ground that asks many noises at every point: eight one after another take three times as long. Arithmetic only and never
-/// fused, in the order of <see cref="GradientNoise"/>, so every machine gets the same bits. Immutable.</remarks>
+/// fused, in the order of <see cref="GradientNoise"/>, so every machine gets the same bits. There are two ways, line by line the same: eight at a
+/// time here, for AVX-512 only, and four in <c>EightNoises.Four.cs</c>, as a processor without it takes longer to imitate eight than to work out
+/// one after another. Immutable.</remarks>
 [Deterministic]
-internal sealed class EightNoises
+internal sealed partial class EightNoises
 {
     private readonly Vector512<double> _frequency;
     private readonly Vector512<double> _amplitude;
@@ -46,7 +48,31 @@ internal sealed class EightNoises
 
     /// <summary>Each octave's value at a place, with its amplitude.</summary>
     [HotPath]
-    public Vector512<double> At(double3 place)
+    public Vector512<double> At(double3 place) =>
+        Avx512F.IsSupported ? Wide(place) : Vector512.Create(Four(place, isUpper: false), Four(place, isUpper: true));
+
+    /// <summary>The same, with how each rises along x, y and z, per unit of the place.</summary>
+    [HotPath]
+    public Vector512<double> At(double3 place, out Slopes slopes)
+    {
+        if (Avx512F.IsSupported)
+        {
+            return Wide(place, out slopes);
+        }
+
+        var values = Vector512.Create(Four(place, isUpper: false, out var lower), Four(place, isUpper: true, out var upper));
+        slopes = new Slopes(Vector512.Create(lower.X, upper.X), Vector512.Create(lower.Y, upper.Y), Vector512.Create(lower.Z, upper.Z));
+        return values;
+    }
+
+    /// <summary>How eight values rise along x, y and z.</summary>
+    internal readonly record struct Slopes(Vector512<double> X, Vector512<double> Y, Vector512<double> Z)
+    {
+        /// <summary>One of them.</summary>
+        public double3 this[int k] => new(X.GetElement(k), Y.GetElement(k), Z.GetElement(k));
+    }
+
+    private Vector512<double> Wide(double3 place)
     {
         var cell = CellOf(place);
         var one = Vector512<double>.One;
@@ -63,9 +89,7 @@ internal sealed class EightNoises
         return _amplitude * Lerp(w, y0, y1);
     }
 
-    /// <summary>The same, with how each rises along x, y and z, per unit of the place.</summary>
-    [HotPath]
-    public Vector512<double> At(double3 place, out Slopes slopes)
+    private Vector512<double> Wide(double3 place, out Slopes slopes)
     {
         var cell = CellOf(place);
         var one = Vector512<double>.One;
@@ -89,13 +113,6 @@ internal sealed class EightNoises
         return _amplitude * Blend(a000, a100, a010, a110, a001, a101, a011, a111, u, v, w);
     }
 
-    /// <summary>How eight values rise along x, y and z.</summary>
-    internal readonly record struct Slopes(Vector512<double> X, Vector512<double> Y, Vector512<double> Z)
-    {
-        /// <summary>One of them.</summary>
-        public double3 this[int k] => new(X.GetElement(k), Y.GetElement(k), Z.GetElement(k));
-    }
-
     // Where in its cell the place lies in each lattice, and the hashed words of that cell's six sides.
     private readonly record struct Cell(
         Vector512<double> X, Vector512<double> Y, Vector512<double> Z,
@@ -115,38 +132,10 @@ internal sealed class EightNoises
 
     // Whole numbers within the 2^31 cells a noise has each way.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector256<uint> Whole(Vector512<double> floor)
-    {
-        if (Avx512F.IsSupported)
-        {
-            return Avx512F.ConvertToVector256Int32WithTruncation(floor).AsUInt32();
-        }
-
-        if (Avx.IsSupported)
-        {
-            return Vector256.Create(Avx.ConvertToVector128Int32WithTruncation(floor.GetLower()), Avx.ConvertToVector128Int32WithTruncation(floor.GetUpper())).AsUInt32();
-        }
-
-        var whole = Vector512.ConvertToInt64(floor).AsUInt64();
-        return Vector256.Narrow(whole.GetLower(), whole.GetUpper());
-    }
+    private static Vector256<uint> Whole(Vector512<double> floor) => Avx512F.ConvertToVector256Int32WithTruncation(floor).AsUInt32();
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector512<double> Real(Vector256<int> whole)
-    {
-        if (Avx512F.IsSupported)
-        {
-            return Avx512F.ConvertToVector512Double(whole);
-        }
-
-        if (Avx.IsSupported)
-        {
-            return Vector512.Create(Avx.ConvertToVector256Double(whole.GetLower()), Avx.ConvertToVector256Double(whole.GetUpper()));
-        }
-
-        var (low, high) = Vector256.Widen(whole);
-        return Vector512.Create(Vector256.ConvertToDouble(low), Vector256.ConvertToDouble(high));
-    }
+    private static Vector512<double> Real(Vector256<int> whole) => Avx512F.ConvertToVector512Double(whole);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector256<uint> Lcg(Vector256<uint> value) => (value * NoiseConstants.PcgMultiplier) + Vector256.Create(NoiseConstants.PcgIncrement);
