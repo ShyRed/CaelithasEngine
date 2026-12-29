@@ -17,3 +17,20 @@ Status: built on the ground (W3c, first part) · Package: `CaelithasEngine.Proce
 | A grid shows none narrower than three of its steps, all from six on, and no rim sharper than it can hold. The level things are placed on shows all as they are | As for steep volcanoes: else rims show as teeth |
 | Air fills them with dust and stops the smallest | An old world with air has flat, low ones, a bare one keeps its bowls |
 
+## What the ground says of itself
+
+- **Bounds** look one by one at craters as wide as the Node or wider, and leave room for all narrower ones. Air-tight in 14 million sampled heights on bodies of 300 and 1,737 km, and 8 to 10 times as wide as what is there.
+- **The Level Error** (`CraterGround.ErrorOn`) is the deepest crater a grid doesn't show, or the rim that lies between two of its points. It is put together with the hills' as the root of both squares, as both are seldom missed most at one place. It never says less than 2 mm: a young rim is sharper than any grid, and points some cm apart miss it by about one.
+- **`ISurface.FitsGrid`** is true, so Low draws such ground with all its points ([terrain-morph.md](terrain-morph.md)).
+
+## Hills between them
+
+Craters alone leave the ground between them level, so a moon needs hills too. They are the body's own, by `BodyRecipe.Relief`: the heights of a body don't shrink with it, so at 1 a body as small as the Moon has hills that hide its craters. With 0.3 to 0.5 slopes are the Moon's ([results](../plans/worlds-results-craters.md)).
+
+## Limits
+
+- **Large craters have smooth walls.** Terraces, a broken rim and a group of peaks in place of one come next.
+- **None is narrower than 25 m,** so the ground is smooth at eye height. Smaller ones and stones are the ground's material and Scatter.
+- **From orbit** a grid shows none narrower than three of its steps, but all hills, so those show more there than they should.
+- **Rays, bright spots and dark plains** are W3d's. With the sun high the Moon shows nothing else.
+- **Small craters lie evenly,** not in clusters around large young ones.

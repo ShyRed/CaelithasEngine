@@ -44,6 +44,7 @@ Over a width D in km, on each km² in a billion years: log10 N = Σ a_k (log10 D
 | 800 m | 3.85 | 0.10 |
 
 - **So a crater's age decides alone** how worn it is and whether it is still there. An age anywhere up to the ground's, as in our first trials, leaves nine in ten of the smallest as hollows a few cm deep [C].
+- **Later impacts bury the oldest.** On the Moon's far side old wide craters have flat floors and low rims, by photographs. Ours are filled by how many fell since: half of the depth after 4.0 billion years, a seventh after 3.8 [A]. The Moon's slope over 36 km asks for about that [C].
 - **Air and water:** on Mars some 0.1 to 10 m a million years long ago and a thousandth of that since, with up to 0.8 and 1.9 km of fill in craters of 48 and 54 km [B]. On Earth 59 m a million years, so some 200 are known ([Kenkmann 2021](https://onlinelibrary.wiley.com/doi/full/10.1111/maps.13657)) [B]. Air stops what would dig a hole of some 20 m a bar ([arXiv 1304.4043](https://arxiv.org/abs/1304.4043)) [B].
 
 ## Slopes
