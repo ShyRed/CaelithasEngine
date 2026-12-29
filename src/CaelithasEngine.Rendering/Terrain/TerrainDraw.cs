@@ -36,7 +36,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     [
         .. ShadingPreset.All.Select(static preset => RequestOf(
             preset, [], "terrainVertex", "texturedFragment", "standInVertex", "terrainFragment", "prepassVertex", "texturedPrepass", "standInPrepassVertex", "standInPrepass", "wireVertex", "wireFragment")),
-        .. ShadingPreset.All.Select(static preset => RequestOf(preset, [new("FINE_LIGHT", "1")], "litTerrainVertex", "litTexturedFragment", "litPrepassVertex", "litTexturedPrepass")),
+        .. ShadingPreset.All.Select(static preset => RequestOf(preset, [new("FINE_LIGHT", "1")], "litTerrainVertex", "litTexturedFragment")),
     ];
 
     private static ShaderRequest RequestOf(ShadingPreset preset, ImmutableArray<ShaderDefine> defines, params string[] entries) =>
@@ -80,8 +80,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     private bool _hasHexTiles;
     private bool _hasClasses;
 
-    // Whether every pipeline reads Light Tiles (UseFineLight), and what makes these.
-    private bool _fineLight;
+    // What makes Light Tiles (UseFineLight).
     private readonly GenerationPool _generation;
     private readonly ILogger _logger;
     private readonly MaterialTable _materialTable;
@@ -149,9 +148,9 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     private bool _disposed;
 
     public TerrainDraw(
-        GpuDevice gpu, IReadOnlyList<CompiledShader> shaders, CompiledShader cullShader, VkPipelineCache cache, VkFormat sceneFormat, VkFormat depthFormat, ViewContent content, MaterialTable materials, bool fineLight, GenerationPool generation, ILogger logger)
+        GpuDevice gpu, IReadOnlyList<CompiledShader> shaders, CompiledShader cullShader, VkPipelineCache cache, VkFormat sceneFormat, VkFormat depthFormat, ViewContent content, MaterialTable materials, GenerationPool generation, ILogger logger)
     {
-        (_fineLight, _generation, _logger) = (fineLight, generation, logger);
+        (_generation, _logger) = (generation, logger);
         foreach (var shader in shaders)
         {
             if (!shader.Succeeded)
@@ -451,7 +450,9 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                 FinishSteps();
             }
 
-            table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _pipelines[pipeline]);
+            // Lit by its tiles, unless a View took on a preset whose pipeline is still to come.
+            var isLit = !prepass && batch.Textured && batch.Terrain is { Light: not null } && !_litPipelines[pipeline].IsNull();
+            table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, isLit ? _litPipelines[pipeline] : _pipelines[pipeline]);
 
             table.vkCmdBindIndexBuffer.Invoke(commands, _indices, default, VkIndexType.UInt16);
             DrawPhase(commands, batch, b, late ? 1 : 0, viewConstants, work, visible);
@@ -922,7 +923,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         var repeatsPerMetre = 1 / (terrain.Material?.TileSize ?? 4);
         var hexTiled = textured && _hexTiling && _hasHexTiles && terrain.Material!.HexTiled;
         var origin = TextureOrigin(eye.Position, repeatsPerMetre, hexTiled ? HexRepeats : MacroRepeats);
-        _looks[batch] = textured ? TerrainLook.Of(terrain.Material?.FarField, eye.Position) with { Textures = new float4(_step > 1 ? 1 : 0, BitConverter.UInt32BitsToSingle((uint)LightAddress(terrain)), BitConverter.UInt32BitsToSingle((uint)(LightAddress(terrain) >> 32)), 0), ClassColours = classes?.FromFar ?? default } : default;
+        _looks[batch] = textured ? TerrainLook.Of(terrain.Material?.FarField, eye.Position) with { Textures = new float2(_step > 1 ? 1 : 0, 0), LightTiles = LightAddress(terrain), ClassColours = classes?.FromFar ?? default } : default;
         var prepared = new Batch(
             new DrawConstants
             {
@@ -1057,9 +1058,13 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     }
 
     // Where slot 0 of a terrain's Light Tiles is. The Tile Pool where it has none: every Node names a slot, and lavapipe reads there whatever shows of it.
-    private static ulong LightAddress(TerrainInstance terrain) => terrain.Light?.Pool.Address ?? terrain.Pool.Address;
+    private static uint2 LightAddress(TerrainInstance terrain)
+    {
+        var address = terrain.Light?.Pool.Address ?? terrain.Pool.Address;
+        return new uint2((uint)address, (uint)(address >> 32));
+    }
 
-    // As terrain.slang's lightOf reads it: the slot, 0 without a tile, then how much of it shows and how much of the parent's.
+    // As terrain.slang's litTerrainVertex reads it: the slot, 0 without a tile, then how much of it shows and how much of the parent's.
     private static uint LightCode(in NodeLight light) =>
         (uint)Math.Max(light.Slot, 0) | ((uint)Math.Round(light.Own * 2047) << 11) | ((uint)Math.Round(light.Coarser * 1023) << 22);
 
@@ -1213,53 +1218,6 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         if (!ring.Buffer.IsNull())
         {
             _gpu.Allocator.DestroyBuffer(ring.Buffer, ring.Memory);
-        }
-    }
-
-    // Each Frame, before Prepare: whether rough ground is lit by its Light Tiles (RenderingSettings.FineLight). The pipelines that read them take the
-    // place of those that don't, so nobody pays for both; a terrain gets its tiles once it is one that may need them.
-    [HotPath]
-    public void UseFineLight(VkPipelineCache cache, bool fineLight)
-    {
-        if (fineLight != _fineLight)
-        {
-            _gpu.WaitIdle();
-            StopSteps();
-            _fineLight = fineLight;
-            RecreateDrawPipelines(cache);
-        }
-
-        foreach (var terrain in _content.Terrains)
-        {
-            var wants = fineLight && terrain.Options.LightTiles > 0 && terrain.Streamer.MayBeRough;
-            if (wants && terrain.Light is null)
-            {
-                AddLight(terrain);
-            }
-            else if (!fineLight && terrain.Light is { } light)
-            {
-                _gpu.WaitIdle();
-                light.Tiles.Dispose();
-                light.Pool.Dispose();
-                terrain.Light = null;
-            }
-        }
-    }
-
-    // Tiles taken in a Frame: a third of a megabyte.
-    private const int LightTilesAFrame = 4;
-
-    private void AddLight(TerrainInstance terrain)
-    {
-        var pool = new LightPool(_gpu, terrain.Options.LightTiles, LightTilesAFrame);
-        try
-        {
-            terrain.Light = (new TerrainLight(terrain.Surface, terrain.Options.LightTiles, LightTilesAFrame, pool, _generation, _logger), pool);
-        }
-        catch
-        {
-            pool.Dispose();
-            throw;
         }
     }
 
@@ -1498,6 +1456,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             _pipelines[i] = default;
         }
 
+        DestroyLitPipelines();
         DestroyWaterPipelines();
     }
 
@@ -1508,19 +1467,6 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     {
         var wire = kind == TerrainPipeline.Wire;
         var prepass = kind == TerrainPipeline.Prepass;
-        if (_fineLight && vertexName.SequenceEqual("terrainVertex\0"u8))
-        {
-            module = _modules[ShadingPreset.All.Length + preset];
-            vertexName = "litTerrainVertex\0"u8;
-            fragmentName = "litTexturedFragment\0"u8;
-        }
-        else if (_fineLight && vertexName.SequenceEqual("prepassVertex\0"u8))
-        {
-            module = _modules[ShadingPreset.All.Length + preset];
-            vertexName = "litPrepassVertex\0"u8;
-            fragmentName = "litTexturedPrepass\0"u8;
-        }
-
         var depthFormat = _depthFormat;
         fixed (byte* vertex = vertexName)
         fixed (byte* fragment = fragmentName)

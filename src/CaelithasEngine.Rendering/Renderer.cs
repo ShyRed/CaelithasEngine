@@ -1169,7 +1169,7 @@ public sealed unsafe partial class Renderer : IDisposable
     }
 
     private TerrainDraw GetTerrainDraw() => _content.Terrain ??= new TerrainDraw(
-        Gpu, _terrainShaders, _terrainCullShader, _pipelineCache.Handle, Graph.Resources[SceneTarget.Index].Format, ViewPass.DepthFormat, _content, _materials, _settings.Value.FineLight, _generation, _logger);
+        Gpu, _terrainShaders, _terrainCullShader, _pipelineCache.Handle, Graph.Resources[SceneTarget.Index].Format, ViewPass.DepthFormat, _content, _materials, _generation, _logger);
 
     /// <summary>Stops drawing <paramref name="terrain"/>, cancels its Surface Chunks still building and frees its Tile Pool; the GPU goes idle first. Materials you gave it stay until <see cref="RemoveMaterial"/>.</summary>
     /// <returns>Whether it was drawn.</returns>

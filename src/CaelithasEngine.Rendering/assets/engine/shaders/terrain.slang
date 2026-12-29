@@ -35,9 +35,13 @@ extern struct ShadingModel : IShadingModel;
 // its point's colour in place of the weights (isLarge). They are read through the functions below alone.
 [[vk::constant_id(4)]] const uint HasClasses = 0;
 
-// Lighting rough ground by its Light Tiles (RenderingSettings.FineLight) has entry points of its own, with "lit" in their names, and nothing the others read is
-// changed for it: they are the same code as without it. They are compiled with FINE_LIGHT defined, where the functions they call are no entry points
-// themselves: Slang 2026.7 never comes to an end, or crashes, on an entry point that calls another.
+// Lighting rough ground by its Light Tiles (RenderingSettings.FineLight) has entry points of its own for the shading of textured ground, with "lit" in their
+// names, and nothing the others read is changed for it: they are the same code as without it. They are compiled with FINE_LIGHT defined, where the function
+// they call is no entry point itself: Slang 2026.7 never comes to an end, or crashes, on an entry point that calls another.
+//
+// They hand over what the others do, in the same places: one more output of the terrain's vertex shader has lost the device on an AMD GPU, even where no pixel
+// read it (gpu-workarounds.md, #402). viewPosition is relative, turned, so the pixel works it out and its place takes where the pixel lies in its Node's tile;
+// the tile's slot goes above the terrain's index.
 static const uint LightQuads = 128;  // TerrainLight.Quads
 static const uint LightTexels = (LightQuads + 1u) * (LightQuads + 1u);
 
@@ -48,29 +52,21 @@ float3 lightNormal(uint packed)
     return float3(bits) * (1.0 / 511.0);
 }
 
-// Where a pixel lies in its Node's Light Tile. No other entry point has these outputs: one more of the terrain's vertex shader has lost the device on an
-// AMD GPU, even where no pixel read it (gpu-workarounds.md, #402).
-struct LightAt
-{
-    float3 at : LIGHT;                           // xy: in the tile's samples; z: how much of it shows
-    nointerpolation uint2 tile : LIGHTTILE;      // its address, never null
-};
-
-// The normal the ground is lit by: that of its points, and as much of its Light Tile's as light.at.z says.
-// A Node without a tile has 0 there and an address of other memory: lavapipe reads for pixels that skip the branch too, and crashes on null, and where a
-// function is left early (gpu-workarounds.md, #250).
-float3 litNormal(float3 own, LightAt light)
+// The normal the ground is lit by: that of its points, and as much of its Light Tile's as place.z says. place.xy: where in the tile, in its samples.
+// tiles: where the terrain's start, never null. A Node without a tile has 0 of slot 0: lavapipe reads for pixels that skip the branch too, and crashes on
+// null, and where a function is left early (gpu-workarounds.md, #250).
+float3 litNormal(float3 own, float3 place, uint2 tiles, uint slot)
 {
     float3 normal = own;
-    if (light.at.z > 0.0)
+    if (place.z > 0.0)
     {
-        uint* normals = (uint*)(uint64_t(light.tile.x) | (uint64_t(light.tile.y) << 32));
-        uint2 at = min(uint2(light.at.xy), uint2(LightQuads - 1u, LightQuads - 1u));
-        float2 between = saturate(light.at.xy - float2(at));
-        uint index = (at.y * (LightQuads + 1u)) + at.x;
+        uint* normals = (uint*)(uint64_t(tiles.x) | (uint64_t(tiles.y) << 32));
+        uint2 at = min(uint2(place.xy), uint2(LightQuads - 1u, LightQuads - 1u));
+        float2 between = saturate(place.xy - float2(at));
+        uint index = (slot * LightTexels) + (at.y * (LightQuads + 1u)) + at.x;
         float3 low = lerp(lightNormal(normals[index]), lightNormal(normals[index + 1u]), between.x);
         float3 high = lerp(lightNormal(normals[index + LightQuads + 1u]), lightNormal(normals[index + LightQuads + 2u]), between.x);
-        normal = lerp(normalize(own), normalize(lerp(low, high, between.y)), light.at.z);
+        normal = lerp(normalize(own), normalize(lerp(low, high, between.y)), place.z);
     }
 
     return normal;
@@ -90,7 +86,12 @@ struct TerrainLook
     uint4 lightKey;
     uint4 forestKey;
     float4 shadowsToCome; // how much of a step's change was still to come when each cascade drew its casters
+#ifdef FINE_LIGHT
+    float2 textures;     // as below
+    uint2 lightTiles;    // the address its Light Tiles start at, low half first
+#else
     float4 textures;     // x: 1 where a step swaps the ground's textures out of focus rather than dissolve them (heldTexture)
+#endif
     uint4 classColours[16]; // what each Surface Class looks like from far, by its number, packed (ClassGrounds)
 };
 
@@ -255,19 +256,6 @@ TerrainOut terrainVertex(uint vertex : SV_VertexID, uint instance : SV_InstanceI
     return placedTerrain(vertex, instance);
 }
 
-// change.w of a Node's record, as TerrainDraw.LightCode packs it: its Light Tile's slot in 11 bits, how much of that shows in 11, how much of its parent's in 10.
-LightAt lightOf(NodeRecord node, NodeVertex place)
-{
-    // From high up the light leans to level (normalFromHigh), and a tile's would not.
-    float low = 1.0 - smoothstep(FlatterFrom * 0.5, FlatterFrom, length(eyeHigh.xyz) - model0.w);
-    uint2 pool = asuint(lookOf(uint(node.morph.w))->textures.yz);
-    uint64_t address = (uint64_t(pool.x) | (uint64_t(pool.y) << 32)) + (uint64_t(node.change.w & 2047u) * (LightTexels * 4u));
-    LightAt light;
-    light.at = float3(float(place.i) * 2.0, float(place.j) * 2.0, float((node.change.w >> 11) & 2047u) * (1.0 / 2047.0) * (1.0 - place.k) * low);
-    light.tile = uint2(uint(address & 0xFFFFFFFFu), uint(address >> 32));
-    return light;
-}
-
 // A vertex's normal where the parent's tile shows, as placedTerrainOf works it out where none does. Such a parent shows this Node's own normals: they are
 // what its tile holds. So the light ends its morph there, not at the parent's.
 float3 litVertexNormal(NodeRecord node, NodeVertex place)
@@ -280,21 +268,20 @@ float3 litVertexNormal(NodeRecord node, NodeVertex place)
     return normalFromHigh(normalize(own + ((normalize(a + b) - own) * towards)), upOf(place.own));
 }
 
-struct LitTerrainOut
-{
-    TerrainOut ground;
-    LightAt light;
-};
-
+// change.w of a Node's record, as TerrainDraw.LightCode packs it: its Light Tile's slot in 11 bits, how much of that shows in 11, how much of its parent's in 10.
 [shader("vertex")]
-LitTerrainOut litTerrainVertex(uint vertex : SV_VertexID, uint instance : SV_InstanceID)
+TerrainOut litTerrainVertex(uint vertex : SV_VertexID, uint instance : SV_InstanceID)
 {
     NodeRecord node = nodes[instance];
     NodeVertex place = nodeVertex(node, vertex, false);
-    LitTerrainOut o;
-    o.ground = placedTerrainOf(node, place, false);
-    o.ground.bodyNormal = litVertexNormal(node, place);
-    o.light = lightOf(node, place);
+    TerrainOut o = placedTerrainOf(node, place, false);
+    o.bodyNormal = litVertexNormal(node, place);
+
+    // From high up the light leans to level (normalFromHigh), and a tile's would not.
+    float low = 1.0 - smoothstep(FlatterFrom * 0.5, FlatterFrom, length(eyeHigh.xyz) - model0.w);
+    float shows = float((node.change.w >> 11) & 2047u) * (1.0 / 2047.0) * (1.0 - place.k) * low;
+    o.viewPosition = float3(float(place.i) * 2.0, float(place.j) * 2.0, shows);
+    o.terrain |= (node.change.w & 2047u) << 16;
     return o;
 }
 
@@ -361,32 +348,6 @@ GroundOut prepassVertex(uint vertex : SV_VertexID, uint instance : SV_InstanceID
     o.layers = p.layers;
     o.now = p.position.xyw;
     o.before = terrainBefore(node, place, p.position);
-    return o;
-}
-
-// Its normal is in body axes, as a Light Tile's are.
-struct LitGroundOut
-{
-    GroundOut ground;
-    LightAt light;
-};
-
-[shader("vertex")]
-LitGroundOut litPrepassVertex(uint vertex : SV_VertexID, uint instance : SV_InstanceID)
-{
-    NodeRecord node = nodes[instance];
-    NodeVertex place = nodeVertex(node, vertex, false);
-    TerrainOut p = placedTerrainOf(node, place, false);
-    LitGroundOut o;
-    o.ground.position = p.position;
-    o.ground.normal = litVertexNormal(node, place);
-    o.ground.height = p.height;
-    o.ground.slope = p.slope;
-    o.ground.ruledBefore = p.ruledBefore;
-    o.ground.layers = p.layers;
-    o.ground.now = p.position.xyw;
-    o.ground.before = terrainBefore(node, place, p.position);
-    o.light = lightOf(node, place);
     return o;
 }
 
@@ -1449,20 +1410,23 @@ float4 texturedFragment(TerrainOut input) : SV_Target
     return lit(input.viewPosition, viewNormal, groundSurface(input.viewPosition, viewNormal, shading, colour, lerp(roughness, 1.0, snowy), occlusion), visibility);
 }
 
-// The same, lit by the Light Tiles.
+// The same, lit by the Light Tiles (litTerrainVertex). The row is read before anything else and outside every branch (gpu-workarounds.md, #533).
+#ifdef FINE_LIGHT
 [shader("fragment")]
-float4 litTexturedFragment(LitTerrainOut input) : SV_Target
+float4 litTexturedFragment(TerrainOut input) : SV_Target
 {
-    TerrainOut ground = input.ground;
-    ground.bodyNormal = litNormal(ground.bodyNormal, input.light);
+    TerrainOut ground = input;
+    ground.terrain = input.terrain & 0xFFFFu;
+    uint2 tiles = lookOf(ground.terrain)->lightTiles;
+    ground.viewPosition = toView(turned(input.relative) + view->origin.xyz);
+    ground.bodyNormal = litNormal(input.bodyNormal, input.viewPosition, tiles, input.terrain >> 16);
     return texturedFragment(ground);
 }
+#endif
 
 // The textured ground's pre-pass: the ground's normal, and its layers' roughness factors by their rule weights, without
 // the textures, the height blend or the snow.
-#ifndef FINE_LIGHT
 [shader("fragment")]
-#endif
 PrepassOut texturedPrepass(GroundOut input)
 {
     float4 rules = rulesNow(input.height, input.slope, input.ruledBefore);
@@ -1476,14 +1440,6 @@ PrepassOut texturedPrepass(GroundOut input)
     roughness = isLarge(input.layers) ? 1.0 : roughness;
 
     return prepassOf(normalize(input.normal), roughness, groundByte(), motionOf(input.now, input.before));
-}
-
-[shader("fragment")]
-PrepassOut litTexturedPrepass(LitGroundOut input)
-{
-    GroundOut ground = input.ground;
-    ground.normal = toView(turned(litNormal(ground.normal, input.light)));
-    return texturedPrepass(ground);
 }
 
 // The wireframe Debug View's lines: as bright as lit white ground.

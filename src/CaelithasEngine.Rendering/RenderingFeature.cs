@@ -147,8 +147,8 @@ public sealed record RenderingSettings
     /// <summary>
     /// Whether steep, rough ground is lit by normals twice as fine as the points it is drawn with, so that far walls show their ribs
     /// and gullies (docs/design/terrain-light.md). It costs work on the Generation threads, <see cref="Terrain.TerrainOptions.LightTiles"/>'
-    /// memory and four small reads a pixel there; other ground pays next to nothing. True by default; changing it rebuilds the terrain's
-    /// pipelines once.
+    /// memory and four small reads a pixel there; other ground pays nothing. True by default; the
+    /// pipelines for it are made beside the Frames once such ground is there.
     /// </summary>
     public bool FineLight { get; init; } = true;
 
