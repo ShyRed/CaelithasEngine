@@ -20,6 +20,10 @@ internal readonly record struct CraterWear(double Times, double Air)
     /// <param name="width">The crater's, in metres.</param>
     public double SpreadOf(double width) => Times * Math.Min(5.5, 3.6 * DetMath.Pow(width / 1_000, 0.87));
 
+    /// <summary>How much of one's depth is filled with what later ones threw out, 0 to 1. Nearly all of them fell early, so it is the oldest
+    /// that lie flat and low, however wide.</summary>
+    public double BuriedAt(double age) => Math.Min(0.7, Times * 0.5 * CraterField.Fallen(age) / 75);
+
     /// <summary>Metres of dust that lie in one of an age, in millions of years.</summary>
     public double FillOf(double age) => Times * Air * ((0.01 * age) + (2.5 * Math.Max(0, age - Calm)));
 
@@ -102,12 +106,8 @@ internal sealed class CraterField
             if (pin.Kind == LandformKind.Crater)
             {
                 var width = pin.Width ?? (Usual * asked.Radius);
-                var fresh = FreshOf(width, asked.Gravity);
-                fresh = pin.Height is { } deep ? fresh with { Depth = deep, Rim = fresh.Rim * deep / fresh.Depth, Peak = fresh.Peak * deep / fresh.Depth } : fresh;
-
-                // As deep as asked now, however old: its age makes it soft, and says which others lie in it.
-                var wear = pin.Height is null ? asked.Wear : asked.Wear with { Air = 0 };
-                pins.Add(new Crater(SphereWays.PlaceAt(pin.LatitudeDegrees, pin.LongitudeDegrees), Pinned, fresh, pin.Age, wear, asked.Radius));
+                pins.Add(new Crater(
+                    SphereWays.PlaceAt(pin.LatitudeDegrees, pin.LongitudeDegrees), Pinned, FreshOf(width, asked.Gravity), pin.Age, asked.Wear, asked.Radius, pin.Height));
             }
         }
 
@@ -334,8 +334,8 @@ internal sealed class CraterField
         return DetMath.Exp(sum * Ten) * (held / km) * (held / km);
     }
 
-    // How many have fallen since so many millions of years, for 1 since a billion: by far most in the first few hundred.
-    private static double Fallen(double age) => (6.4916e-11 * (DetMath.Exp(0.00693 * age) - 1)) + (age / 1_000);
+    /// <summary>How many have fallen since so many millions of years, for 1 since a billion: by far most in the first few hundred.</summary>
+    public static double Fallen(double age) => (6.4916e-11 * (DetMath.Exp(0.00693 * age) - 1)) + (age / 1_000);
 
     // How long one of a width can be seen, in millions of years: as long as it takes for so many to fall as are counted where old ones go as fast as
     // new ones come. That is a share of the closest packing, and more of it for large ones.

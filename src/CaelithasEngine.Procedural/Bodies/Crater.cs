@@ -48,7 +48,8 @@ internal readonly struct Crater
     /// <param name="age">In millions of years.</param>
     /// <param name="wear">How it wears.</param>
     /// <param name="radius">The body's, in metres.</param>
-    public Crater(double3 at, int kind, in Fresh fresh, double age, in CraterWear wear, double radius)
+    /// <param name="deep">How deep it is now, whatever its age; null for what its age leaves of it.</param>
+    public Crater(double3 at, int kind, in Fresh fresh, double age, in CraterWear wear, double radius, double? deep = null)
     {
         (At, Kind, Width, Age) = (at, kind, (float)fresh.Width, (float)age);
         PerWay = 2 * radius / fresh.Width;
@@ -57,7 +58,7 @@ internal readonly struct Crater
         // Small impacts spread the ground as heat spreads: after 52 times the way squared over the width squared half the depth is left.
         var spread = wear.SpreadOf(fresh.Width) * age;
         var kept = 1 / (1 + (52 * spread / (fresh.Width * fresh.Width)));
-        var filled = Math.Min(0.85, wear.FillOf(age) / (fresh.Depth * kept));
+        var filled = Math.Min(0.85, wear.BuriedAt(age) + (wear.FillOf(age) / (fresh.Depth * kept)));
         _depth = (float)(fresh.Depth * kept * (1 - filled));
         _rim = (float)(fresh.Rim * kept * (1 - (0.6 * filled)));
         _peak = (float)(fresh.Peak * kept * Math.Max(0, 1 - (3 * filled)));
@@ -65,6 +66,11 @@ internal readonly struct Crater
         _wide = (float)fresh.PeakWide;
         _soft = (float)Math.Clamp(4 * Math.Sqrt(spread) / fresh.Width, Sharpest, Softest);
         _foot = (float)(Foot * kept);
+        if (deep is { } now)
+        {
+            var times = now / _depth;
+            (_depth, _rim, _peak) = ((float)now, (float)(_rim * times), (float)(_peak * times));
+        }
     }
 
     /// <summary>Its middle.</summary>

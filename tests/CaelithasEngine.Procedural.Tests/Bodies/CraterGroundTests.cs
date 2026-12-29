@@ -101,13 +101,13 @@ public sealed class CraterGroundTests
         }
     }
 
-    // On another Seed too, and on ground that keeps no others: as deep as asked, from rim to rim as wide, and empty but for younger ones.
+    // On another Seed too, and on ground that keeps no others: as deep as asked, however old, and from rim to rim as wide.
     [Theory]
     [InlineData(1, 0)]
     [InlineData(2, 3_800)]
     public void PinnedCrater_LiesWhereAndAsAsked(ulong seed, double age)
     {
-        LandformPin pin = new("Copernicus", LandformKind.Crater, 9.6, -20) { Width = 93_000, Height = 3_800 };
+        LandformPin pin = new("Copernicus", LandformKind.Crater, 9.6, -20) { Width = 93_000, Height = 3_800, Age = age };
         var plain = MoonOf(age) with { Seed = seed, Relief = 0 };
         var recipe = plain with { Landforms = plain.Landforms with { Pins = [pin] } };
         var ground = new CoarseSurface(recipe, SharedBodies.Through<HeightStage>(recipe));
