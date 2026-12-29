@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Generation;
 
-namespace CaelithasEngine.Procedural.Rocks;
+namespace CaelithasEngine.Procedural.Shapes;
 
 /// <summary>
 /// A convex hull of at most a set number of points: an exact incremental hull on 16-bit integer coordinates, farthest

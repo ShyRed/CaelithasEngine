@@ -3,6 +3,7 @@ using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Maths;
 using CaelithasEngine.Procedural.Noise;
+using CaelithasEngine.Procedural.Shapes;
 
 namespace CaelithasEngine.Procedural.Rocks;
 
@@ -15,7 +16,7 @@ namespace CaelithasEngine.Procedural.Rocks;
 /// not exact: noise and strata stretch it, so the mesher snaps along its gradient instead of trusting its value.
 /// </remarks>
 [Deterministic]
-internal sealed class RockField
+internal sealed class RockField : IShapeField
 {
     private const int MaxFractures = 8;
 
