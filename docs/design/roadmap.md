@@ -68,6 +68,7 @@ Work a milestone left for a later one, filed where it fits. Planning a milestone
 | M7 | A normal target for Anime's edge pass, so creases at one depth show | M3 slice 15 |
 | M7 | Building Generators bring large surfaces without a visible repeat ([texture-repeat.md](texture-repeat.md#large-surfaces)) | Worlds W5h |
 | M7 | Lamps by the hundred, and decals; torch and campfire come before, beside M4 ([plan](../plans/local-lights.md)) | M3 plan |
+| M7 | Burning, an optional Feature a game adds itself, never in `UseGameDefaults()`: fire that spreads, burnt trees and ground, saved and replicated. It names [Effect Recipes](effects.md) for its look; Effects know nothing of it. Needs a lasting name and a state for a Scatter instance, a map of burnt ground, and the weather's moisture and wind | Effects plan |
 | M8 | A Debug View of the exposure histogram | M2 slice 19 |
 | M9 | Sky Objects without an Atmosphere, the look of the moon's Surface (craters), planets in the sky, the moon's opposition surge, haze past 124 km | M2 slices 18 and 19 |
 | M9 | The moon's glow and in-scatter in the sky | M3 slice 21 |

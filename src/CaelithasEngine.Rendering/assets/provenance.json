@@ -421,6 +421,15 @@
       "modified": false
     },
     {
+      "path": "engine/shaders/effects.slang",
+      "kind": "shader",
+      "title": "Effects: particles placed in closed form, lit once each and blended over the scene, with their puffs and dots",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "notes": "Own work. The hash is lowbias32 of Chris Wellons' hash-prospector (public domain); the noise's mixes as instances.slang's roll does.",
+      "modified": false
+    },
+    {
       "path": "engine/shaders/light-grid.slang",
       "kind": "shader",
       "title": "The light grid: which local lights reach each cell of a View, a bit for each",

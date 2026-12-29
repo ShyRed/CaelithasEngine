@@ -46,6 +46,10 @@ internal static class FoliageWind
         return (2 * lean * height) + (response * gust * ((1.05f * BranchSway * strength * height) + (Flutter * strength)));
     }
 
+    // windGust: the gusts' factor on the mean wind, 1 +- gusts.
+    [HotPath]
+    public static float Gust(float gusts, float time, float phase) => 1 + (gusts * 0.5f * (Wave(GustA, time, phase) + Wave(GustB, time, 0.37f + (2 * phase))));
+
     // windPoseOf and windMoved in one: direction unit and horizontal, word (lever, phase, flutter, size) in [0, 1], time in [0, Period).
     public static float3 Displaced(float3 p, float3 n, float4 word, float3 direction, float strength, float gusts, float time, float phase, float response, float height)
     {
@@ -55,7 +59,7 @@ internal static class FoliageWind
             return p;
         }
 
-        var gust = 1 + (gusts * 0.5f * (Wave(GustA, time, phase) + Wave(GustB, time, 0.37f + (2 * phase))));
+        var gust = Gust(gusts, time, phase);
         height = MathF.Max(height, 1e-3f);
         var lean = MathF.Min(MainBend * response * (strength * strength) * gust, MaxLean) * (0.875f + (0.125f * Wave(Trunk, time, phase)));
         var y = MathF.Max(p.Y, 0) / height;
