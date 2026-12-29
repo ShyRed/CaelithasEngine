@@ -120,6 +120,39 @@ public sealed class RiverFieldTests
         Assert.True(lost <= 9 && beyond <= 3, $"At {lost} of 300 places the numbers don't cross 0 at the river's middle, and {beyond} of 100 rivers go on above their spring.");
     }
 
+    // In high mountains a valley may lie hundreds of metres under open land. Where two rivers are equally near the ground goes over from the one's
+    // to the other's as it does anywhere else, and not in a knife's edge.
+    [Fact]
+    public void Ground_HasNoEdge_HalfwayBetweenTwoRivers()
+    {
+        const double Step = 10;
+        var body = Body.Of(1);
+        var random = new Random(13);
+        var turns = new List<double>();
+        for (var k = 0; k < 20_000 && turns.Count < 200; k++)
+        {
+            // Along a line from beside a river the way to the nearest one grows until another is as near.
+            var place = body.BesideARiver(random, 3_000);
+            var aside = double3.Cross(place, Anywhere(random));
+            aside *= 1 / (aside.Length() * body.Radius);
+            var (from, to) = (0.0, 6_000.0);
+            while (to - from > 1)
+            {
+                var (first, second) = (from + ((to - from) / 3), to - ((to - from) / 3));
+                (from, to) = body.InMountains(Unit(place + (aside * first))).Least < body.InMountains(Unit(place + (aside * second))).Least ? (first, to) : (from, second);
+            }
+
+            var (left, middle, right) = (body.InMountains(Unit(place + (aside * (from - Step)))), body.InMountains(Unit(place + (aside * from))), body.InMountains(Unit(place + (aside * (from + Step)))));
+            if (middle.Least is > 1_900 and < 3_200 && left.Least + right.Least - (2 * middle.Least) < -0.6 * Step)
+            {
+                turns.Add(Math.Abs(left.Height + right.Height - (2 * middle.Height)) / Step);
+            }
+        }
+
+        turns.Sort();
+        Assert.True(turns.Count == 200 && turns[100] < 0.15 && turns[190] < 0.6, $"Of {turns.Count} places half turn the slope by {turns[turns.Count / 2]:F3} and 5 % by over {turns[turns.Count * 19 / 20]:F3} within 20 m.");
+    }
+
     // What light shows of hills a grid misses begins at the same Node whatever the body's size: they and its samples are smaller alike.
     [Fact]
     public void Grain_BeginsWhereAGridMissesValleys_OnASmallBodyToo()
@@ -216,6 +249,13 @@ public sealed class RiverFieldTests
             _field.Look(place, null, isSparse, out var look);
             var height = _field.Height(ref look, _shape.Strength.Sample(place), _shape.Map.Sample(place), 0, out var river);
             return (height, river.Level);
+        }
+
+        // As if its hills were as strong as the highest mountains', with the way to the nearest river.
+        public (double Height, double Least) InMountains(double3 place)
+        {
+            _field.Look(place, null, isSparse: true, out var look);
+            return (_field.Height(ref look, 1_500, 2_500, 0, out _), look.Least);
         }
 
         public RiverWater River(double3 place)

@@ -474,13 +474,16 @@ internal sealed class RiverField
         {
             ref readonly var place = ref _place;
             var open = Foot(_smooth, _tall) + (_tall * (Base + Crest + (Own * _top)));
+
+            // Over into open land by the mean way to the rivers near, which is Reach too where the nearest is so far off. By the nearest alone it
+            // would turn over halfway between two rivers, and valleys may lie hundreds of metres under open land there: a knife's edge.
+            var leaves = place.IsNear ? Ease((place.Mean - Reach + Ends) / Ends) : 1;
             var (height, rise, stands) = (open, 1.0, _tall * (Base + Crest + (Own * _top)));
             var up = _topRises * (_tall * Own);
-            var push = FirstGullies(out var along, out var sideways);
+            var push = FirstGullies(leaves, out var along, out var sideways);
             if (place.IsNear)
             {
                 var valley = Valley(push * along);
-                var leaves = Ease((place.Least - Reach + Ends) / Ends);
                 height = valley.Height + ((open - valley.Height) * leaves);
                 var slope = ((place.Away + (sideways * push)) * valley.Slope) + (_topRises * (_tall * valley.Rise * Own));
                 up = slope + ((up - slope) * leaves);
@@ -494,11 +497,11 @@ internal sealed class RiverField
         }
 
         // How many metres the first gullies push the hills' foot to and fro, so that spurs reach into the floor.
-        private double FirstGullies(out double along, out double3 rises)
+        private double FirstGullies(double leaves, out double along, out double3 rises)
         {
             ref readonly var place = ref _place;
             (along, rises) = (0, default);
-            var lead = (_topRises * (_tall * 0.25)) + (place.Away * (0.5 * Ease((Reach - place.Least) / Ends)));
+            var lead = (_topRises * (_tall * 0.25)) + (place.Away * (0.5 * (1 - leaves)));
             lead -= place.Direction * double3.Dot(lead, place.Direction);
             var length = lead.Length();
             if (length > 1e-6)
@@ -506,7 +509,7 @@ internal sealed class RiverField
                 along = Stripes(place.Direction * _of._radius, double3.Cross(place.Direction, lead * (1 / length)), FirstGully, 1, _of._key, out rises);
             }
 
-            var between = place.IsNear ? Math.Max(Ease(place.Away.Length() * 1.4), Ease((place.Least - Reach + Ends) / Ends)) : 1;
+            var between = place.IsNear ? Math.Max(Ease(place.Away.Length() * 1.4), leaves) : 1;
             return _rough * Push * Ease(length * 6) * Ease(place.Least / 160) * between;
         }
 
