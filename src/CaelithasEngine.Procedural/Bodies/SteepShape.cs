@@ -33,9 +33,9 @@ internal sealed class SteepShape
     private const double LesserFrom = 0.25;
     private const double LesserOver = 0.35;
 
-    // What gullies and the crater's walls add at most to how steep the bare flank is at its top, in metres a metre. The steepest a Recipe can ask
-    // for reaches 1.9 of it (docs/plans/worlds-results-craters.md).
-    private const double Rough = 2.5;
+    // What gullies and the crater's walls add at most to how steep the bare flank is at its top, in metres a metre. Of 1,200 pins up to
+    // the steepest allowed the roughest took 2.3 of it (docs/plans/worlds-results-craters.md).
+    private const double Rough = 3;
 
     private readonly Fbm _bend;
     private readonly NoiseKey _gully;
