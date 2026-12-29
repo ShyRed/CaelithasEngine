@@ -28,6 +28,29 @@ public sealed class PlatformFeatureTests
         Assert.Equal((PadType.PS5, true), (platform.Pad(0).Type, host.Game.Stopping.IsCancellationRequested));
     }
 
+    // A Scripted Run hears its own steps alone: while somebody types, clicks and takes the focus away, its held key stays
+    // down and its window counts as focused. --input live brings the machine's devices back, a lost focus included, and
+    // --input scripted keeps them out of an app without steps. An app started plainly reads them as ever.
+    [Theory]
+    [InlineData("--hold Key/W --wait 5 --quit", true, false, true)]
+    [InlineData("--input live --hold Key/W --wait 5 --quit", false, true, false)]
+    [InlineData("--input scripted", false, false, true)]
+    [InlineData("", false, true, false)]
+    public void UsePlatform_ScriptedRun_HearsOnlyItsOwnSteps(string commandLine, bool walks, bool confirmed, bool focused)
+    {
+        var platform = new FakePlatform();
+        using var host = TestHost.Start(builder => builder.UseClient(Menu.Map).UsePlatform(platform), commandLine.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        var window = host.Game.Platform.CreateWindow(new WindowOptions { Title = "test" });
+        host.Client.Input.Push(Menu.Map);
+        host.RunFrame(Step);
+
+        platform.Focus(window, focused: false);
+        platform.KeyDown(Key.Enter);
+        host.RunFrame(Step);
+
+        Assert.Equal((walks, confirmed, focused), (host.Client.Input.Held(Menu.Walk), host.Client.Input.Held(Menu.Confirm), window.IsFocused));
+    }
+
     [Fact]
     public void Build_PlatformWithoutClient_FailsNamingUseClient()
     {
@@ -40,5 +63,6 @@ public sealed class PlatformFeatureTests
     {
         public static readonly ActionMap Map = new("Menu", MapBlocking.All);
         public static readonly ButtonAction Confirm = new(Map, "Confirm", Key.Enter, PadButton.South);
+        public static readonly ButtonAction Walk = new(Map, "Walk", Key.W);
     }
 }

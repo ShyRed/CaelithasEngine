@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Numerics;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Generation;
@@ -10,21 +11,24 @@ public sealed class GaitDriverTests
     private const double Frame = 1.0 / 60;
 
     // Straight on, in a bend, turning on the spot and stopping, over hills of up to some 20 degrees and at uneven Frame times: a
-    // foot that is down is where it was to the bit, and the leg drawn reaches it. So nothing slides, however long the leg. One leg
-    // hops along, as a game's own body may have.
+    // foot that is down is where it was to the bit, and the leg drawn reaches it, each of its bones as long as at rest. So nothing
+    // slides, however long the leg. One leg hops along, as a game's own body may have. An animal's hind legs have three bones, with
+    // the hock behind the knee, and an insect's six do too, with the knees up in the air.
     [Theory]
     [InlineData(1, 6_371_000)]
     [InlineData(2, 6_371_000)]
     [InlineData(4, 6_371_000)]
     [InlineData(6, 6_371_000)]
     [InlineData(4, 1_000)]
-    public void A_foot_that_is_down_never_slides(int legs, double radius)
+    [InlineData(4, 6_371_000, "animal")]
+    [InlineData(6, 6_371_000, "insect")]
+    public void A_foot_that_is_down_never_slides(int legs, double radius, string body = "stones")
     {
         var ground = new HillySurface(radius, height: 0.6, length: 22);
-        for (var seed = 0UL; seed < 12; seed++)
+        for (var seed = 0UL; seed < (body == "stones" ? 12UL : 1); seed++)
         {
             var walker = Walker(Math.Max(2, legs), seed);
-            var (skeleton, gait) = (walker.Skeleton, walker.Gait);
+            var (skeleton, gait) = body switch { "animal" => Animal(), "insect" => Insect(), _ => (walker.Skeleton, walker.Gait) };
             if (legs == 1)
             {
                 (skeleton, gait) = (new Skeleton(skeleton.Bones, [skeleton.Legs[0]], skeleton.Head), gait with { Phases = [0] });
@@ -42,6 +46,7 @@ public sealed class GaitDriverTests
                 {
                     var foot = driver.Feet[i];
                     landings[i] += foot.HasLanded ? 1 : 0;
+                    KeepsItsBones(skeleton, driver.Pose, i, $"{body}, Seed {seed}, Frame {frame}, leg {i}");
                     if (!foot.IsDown)
                     {
                         continue;
@@ -61,17 +66,38 @@ public sealed class GaitDriverTests
         }
     }
 
+    // A leg's bones are as long as at rest, joined, and turned as their joints lie; and a hock never bends the knee's way.
+    private static void KeepsItsBones(Skeleton skeleton, Pose pose, int leg, string where)
+    {
+        var (upper, lower, foot, _, _, cannon) = skeleton.Legs[leg];
+        ReadOnlySpan<int> chain = cannon < 0 ? [upper, lower, foot] : [upper, lower, cannon, foot];
+        for (var k = 1; k < chain.Length; k++)
+        {
+            var (from, to) = (pose.Bones[chain[k - 1]], pose.Bones[chain[k]].Position);
+            var drawn = from.Position + Vector3.Transform(skeleton.Bones[chain[k]].Position - skeleton.Bones[chain[k - 1]].Position, from.Rotation);
+            Assert.True(Vector3.Distance(drawn, to) < 0.003f, $"{where}: bone {chain[k - 1]} ends {Vector3.Distance(drawn, to) * 1000:F1} mm from the next joint");
+        }
+
+        if (cannon >= 0)
+        {
+            var (hip, knee, hock, ankle) = (pose.Bones[upper].Position, pose.Bones[lower].Position, pose.Bones[cannon].Position, pose.Bones[foot].Position);
+            Assert.True(Vector3.Dot(Vector3.Cross(knee - hip, hock - knee), Vector3.Cross(hock - knee, ankle - hock)) < 1e-5f, $"{where}: the hock bends the knee's way");
+        }
+    }
+
     // It stops with every foot near its rest place, and then nothing of it moves.
     [Theory]
     [InlineData(2)]
     [InlineData(4)]
     [InlineData(6)]
-    public void One_that_stops_squares_up_its_feet_and_stands_still(int legs)
+    [InlineData(4, "animal")]
+    public void One_that_stops_squares_up_its_feet_and_stands_still(int legs, string body = "stones")
     {
         var ground = new HillySurface(6_371_000, height: 0, length: 20);
         var walker = Walker(legs, 3);
-        var driver = new GaitDriver(walker.Skeleton, walker.Gait);
-        var walk = new Walk(ground.Radius, walker.Gait.Speed);
+        var (skeleton, gait) = body == "animal" ? Animal() : (walker.Skeleton, walker.Gait);
+        var driver = new GaitDriver(skeleton, gait);
+        var walk = new Walk(ground.Radius, gait.Speed);
         for (var frame = 0; frame < 330; frame++)
         {
             driver.Advance(ground, walk.Next(frame, Frame), Frame);
@@ -97,8 +123,8 @@ public sealed class GaitDriverTests
 
         for (var i = 0; i < legs; i++)
         {
-            var leg = walker.Skeleton.Legs[i];
-            Assert.True(Vector3.Distance(driver.Pose.Bones[leg.Foot].Position, walker.Skeleton.Bones[leg.Foot].Position) < 0.12f * walker.Gait.Stride, $"leg {i} stands far from its place");
+            var leg = skeleton.Legs[i];
+            Assert.True(Vector3.Distance(driver.Pose.Bones[leg.Foot].Position, skeleton.Bones[leg.Foot].Position) < 0.12f * gait.Stride, $"leg {i} stands far from its place");
         }
     }
 
@@ -168,11 +194,17 @@ public sealed class GaitDriverTests
     }
 
     [Fact]
-    public void A_body_without_legs_is_refused()
+    public void A_body_without_legs_or_with_one_that_folds_up_is_refused()
     {
         var walker = Walker(2, 1);
 
         Assert.Throws<ArgumentException>("skeleton", () => new GaitDriver(new Skeleton(walker.Skeleton.Bones, []), walker.Gait with { Phases = [] }));
+
+        // Nor is one whose hock bends the knee's way.
+        var (bones, legs) = (ImmutableArray.CreateBuilder<Bone>(), ImmutableArray.CreateBuilder<Leg>());
+        bones.Add(new Bone(-1, new Vector3(0, 1, 0)));
+        AddLeg(bones, legs, [new(0, 0.9f, 0), new(0, 0.6f, 0.1f), new(0, 0.3f, 0.1f), new(0, 0.05f, 0)], Vector3.Zero, Vector3.UnitZ);
+        Assert.Throws<ArgumentException>("skeleton", () => new GaitDriver(new Skeleton(bones.ToImmutable(), legs.ToImmutable()), walker.Gait with { Phases = [0] }));
     }
 
     [Fact]
@@ -180,11 +212,59 @@ public sealed class GaitDriverTests
     {
         var ground = new HillySurface(6_371_000, height: 0.6, length: 22);
         var walker = Walker(6, 1);
-        var driver = new GaitDriver(walker.Skeleton, walker.Gait);
+        var (skeleton, gait) = Animal();
+        var (stones, animal) = (new GaitDriver(walker.Skeleton, walker.Gait), new GaitDriver(skeleton, gait));
         var walk = new Walk(ground.Radius, walker.Gait.Speed);
         var frame = 0;
 
-        Allocations.AssertNone(() => driver.Advance(ground, walk.Next(frame++, Frame), Frame), runs: 1_000);
+        Allocations.AssertNone(() =>
+        {
+            var motion = walk.Next(frame++, Frame);
+            stones.Advance(ground, motion, Frame);
+            animal.Advance(ground, motion, Frame);
+        }, runs: 1_000);
+    }
+
+    // About a deer: 0.9 m at the hips, elbows and hocks behind, knees ahead.
+    private static (Skeleton Skeleton, Gait Gait) Animal()
+    {
+        var bones = ImmutableArray.CreateBuilder<Bone>();
+        var legs = ImmutableArray.CreateBuilder<Leg>();
+        bones.Add(new Bone(-1, new Vector3(0, 0.95f, 0)));
+        foreach (var side in (float[])[0.1f, -0.1f])
+        {
+            AddLeg(bones, legs, [new(side, 0.9f, -0.42f), new(side, 0.66f, -0.27f), new(side, 0.42f, -0.5f), new(side, 0.1f, -0.44f)], new Vector3(side, 0, -0.42f), Vector3.UnitZ);
+            AddLeg(bones, legs, [new(side, 0.85f, 0.42f), new(side, 0.63f, 0.28f), new(side, 0.33f, 0.36f), new(side, 0.08f, 0.34f)], new Vector3(side, 0, 0.36f), -Vector3.UnitZ);
+        }
+
+        return (new Skeleton(bones.ToImmutable(), legs.ToImmutable()), new Gait { Phases = [0, 0.25f, 0.5f, 0.75f], Duty = 0.65f, Stride = 0.9f, Speed = 0.8f, Lift = 0.08f, Bob = 0.01f, Sway = 0.01f });
+    }
+
+    private static (Skeleton Skeleton, Gait Gait) Insect()
+    {
+        var bones = ImmutableArray.CreateBuilder<Bone>();
+        var legs = ImmutableArray.CreateBuilder<Leg>();
+        bones.Add(new Bone(-1, new Vector3(0, 0.5f, 0)));
+        foreach (var side in (float[])[1, -1])
+        {
+            foreach (var along in (float[])[0.45f, 0, -0.45f])
+            {
+                AddLeg(bones, legs, [new(side * 0.15f, 0.5f, along), new(side * 0.45f, 0.8f, along), new(side * 0.75f, 0.2f, along), new(side * 0.85f, 0.05f, along)], new Vector3(side * 0.88f, 0, along), Vector3.UnitY);
+            }
+        }
+
+        return (new Skeleton(bones.ToImmutable(), legs.ToImmutable()), new Gait { Phases = [0, 0.5f, 0, 0.5f, 0, 0.5f], Duty = 0.6f, Stride = 0.6f, Speed = 0.45f, Lift = 0.1f, Bob = 0.01f, Sway = 0.01f });
+    }
+
+    private static void AddLeg(ImmutableArray<Bone>.Builder bones, ImmutableArray<Leg>.Builder legs, ReadOnlySpan<Vector3> joints, Vector3 sole, Vector3 pole)
+    {
+        var first = bones.Count;
+        for (var i = 0; i < joints.Length; i++)
+        {
+            bones.Add(new Bone(i == 0 ? 0 : first + i - 1, joints[i]));
+        }
+
+        legs.Add(new Leg(first, first + 1, first + 3, sole, pole, first + 2));
     }
 
     internal static StoneWalker Walker(int legs, ulong seed) =>

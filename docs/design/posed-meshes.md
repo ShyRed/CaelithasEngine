@@ -21,6 +21,15 @@ animal.SetPose(pose.Bones);
 - **Until its first pose** an instance draws the mesh at rest and costs what any mesh costs. A pose equal to the last costs nothing.
 - **Give each Detail Level vertices of its own**, one level after another. Only the levels that may show are bent; levels that share vertices are bent whole.
 
+A Generator hands a body over as it hands over a tree. `MeshDraft.Weigh` says what a vertex hangs on, and `MeshBundle.Create` takes the joints:
+
+```csharp
+mesh.Weigh(mesh.AddVertex(vertex), BoneWeights.Between(upper, lower, 0.5f));
+// ... Weld, Normals, Simplify and ToDetailLevel as for any mesh ...
+var bundle = MeshBundle.Create(levels, budgets, physics, joints: skeleton.Joints);
+var animal = renderer.AddMesh(renderer.CreateMesh(bundle, [hide]), position);
+```
+
 ## Decisions
 
 | Topic | Decision | Why |
@@ -29,6 +38,8 @@ animal.SetPose(pose.Bones);
 | Output | The ordinary 32-byte vertex, in the mesh buffer; the shape is a mesh of its own in the mesh table, with its source's triangles and materials | The cull, the shading, the shadows, the cut-outs and the Anime hulls draw it as they draw a rock |
 | Blend | Linear, four bones | glTF weights are made for it; a rig gets twist bones where a joint collapses |
 | Last Frame | Each shape's run holds its vertices twice, and a bend writes the other copy | Motion without bending twice |
+| Bones through the Detail Levels | A draft keeps a vertex's Bone Weights where its second UV set would be, so every mesh op carries them, and `Simplify` counts a change of bones beside a change of normal | A straight leg is even along its length: by its shape alone a simplifier drops the rings its knee bends at. A body of 1,000 triangles, bent by a radian at every joint, then lay up to 19 cm off the full one, and 7 cm with bones counted; a rope gained little (trial, 2026-12-29) |
+| Impostor, Caster Level | None for a bundle with bones | Both show it at rest |
 | Without bones | A renderer whose meshes have no bones has no `posing` pass, no pipelines of it and no buffer | Nothing pays for what it doesn't use |
 
 The first mesh with bones adds the pass and its pipelines, which idles the GPU once: make it while loading.
@@ -55,22 +66,22 @@ The cached cascades redraw a caster where it was and where it is when anything a
 
 ## Cost
 
-At Low on an AMD integrated GPU (RDNA 2), 20 plain bodies that all bend add 0.75 ms and a hundred 2.2, of which bending is 0.02 and 0.10 ms; the cached shadows, drawn again where a body moves, are 0.6 and 1.3 [M] ([spike 4](../plans/m4-bodies-in-motion.md#spikes)). A bent vertex costs about 2.4 ns there. Without bodies the meadow took 18.61 ms, against 18.58 before this change; two launches of one build differ by up to 0.02.
+At Low on an AMD integrated GPU (RDNA 2), 20 plain bodies that all bend add 0.8 ms in the sample's meadow and 1.6 in its forest, a hundred 2.4 and 3.3. Bending is 0.02 and 0.10 ms of it. Most is the cached shadows, drawn again where a body moves together with every tree over that place: 0.7 and 1.6 ms in the meadow, 1.5 and 2.6 in the forest [M] ([spike 4](../plans/m4-bodies-in-motion.md#spikes)). A bent vertex costs about 2.4 ns there. Without bodies the meadow took 18.61 ms, against 18.58 before this change; two launches of one build differ by up to 0.02.
 
 ## Designed, not built
 
 - **Shared shapes:** several instances of a mesh draw one shape. A herd of a hundred far animals then bends a few phases of one gait. It takes the place of vertex animation textures: no texture, no shader of its own, right motion and shadows, and any pose.
 - **Rates by size:** a far body takes a new pose every second or fourth Frame, blended between, and on Low renews its far shadows more rarely.
 - **Unseen bodies:** one that no View and no shadow sees isn't bent.
-- **Weights through a Generator's Detail Levels,** and a `MeshBundle` with bones.
 - **glTF skins** in Cook, which drops them today.
 
 ## Known limits
 
 - A bone scales nothing: a pose holds places and turns.
+- A Cooked Mesh has no place for bones, so a bundle with bones is generated, not loaded.
 - A mesh with bones is never Foliage: it doesn't sway, and it has no Impostor.
 - Linear blending thins a joint that twists far.
 
 ## Tests
 
-`MotionTests` holds the pre-pass's motion to a CPU twin (`PosedShape.Bent`) for a tube that curls, without a Skeleton, and for a four-legged body on a `GaitDriver`'s pose, and a held pose and a cut teleport to none. `ViewTests` holds a cached cascade with a tube bending on the spot, at the end far outside its rest pose, to the same cascade drawn whole with a rigid mesh of that shape in its place, and the Frames before it to no allocation. `PosedShapeTests` checks on random bones and poses that shares add up and that the bounds hold every vertex.
+`MotionTests` holds the pre-pass's motion to a CPU twin (`PosedShape.Bent`) for a tube that curls, without a Skeleton, and for a four-legged body on a `GaitDriver`'s pose, and a held pose and a cut teleport to none. `ViewTests` holds a cached cascade with a tube bending on the spot, at the end far outside its rest pose, to the same cascade drawn whole with a rigid mesh of that shape in its place, and the Frames before it to no allocation. `MeshDraftTests` bends every Detail Level of a rope and of a body on a Skeleton, simplified from Level 0, and holds each near Level 0 bent alike. `PosedShapeTests` checks on random bones and poses that shares add up and that the bounds hold every vertex.

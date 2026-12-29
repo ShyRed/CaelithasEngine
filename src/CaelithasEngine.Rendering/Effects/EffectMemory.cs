@@ -23,8 +23,10 @@ internal sealed class EffectMemory
     // Frames held back between the last moment and now.
     private const int MaxPending = 32;
 
-    // A hundredth of the strength is a tenth of a particle's fade, where it is near the edge of the share.
-    private const double StrengthSlack = 0.01;
+    // A part of the strength there is, as a particle's fade goes by its ratio: where it is near the edge of the share, this much is less
+    // than a tenth of its fade, for a weak Effect as for a strong one. Under a thousandth hardly any particle shows.
+    private const double StrengthSlack = 0.008;
+    private const double LeastStrength = 0.001;
 
     private readonly bool _streams;
     private readonly double _life;
@@ -203,7 +205,7 @@ internal sealed class EffectMemory
         var drift = from.Drift + ((to.Drift - from.Drift) * along) - between.Drift;
         var pull = from.Pull + ((to.Pull - from.Pull) * along) - between.Pull;
         var strength = from.Strength + ((to.Strength - from.Strength) * along) - between.Strength;
-        return Math.Max(((place.Length() * _pathShare) + ((drift.Length() + pull.Length()) * _windShare)) / _slack, Math.Abs(strength) / StrengthSlack);
+        return Math.Max(((place.Length() * _pathShare) + ((drift.Length() + pull.Length()) * _windShare)) / _slack, Math.Abs(strength) / (StrengthSlack * Math.Max(between.Strength, LeastStrength)));
     }
 
     // A full memory gives up the moment that lies nearest to the line between its neighbours.

@@ -57,7 +57,7 @@ public sealed class MeshBones
     /// <param name="weights">For each vertex of the mesh, in its order, what it hangs on.</param>
     /// <exception cref="ArgumentException">A vertex hangs on a bone that isn't there.</exception>
     public MeshBones(Skeleton skeleton, ImmutableArray<BoneWeights> weights)
-        : this([.. (skeleton ?? throw new ArgumentNullException(nameof(skeleton))).Bones.Select(static bone => bone.Position)], weights)
+        : this((skeleton ?? throw new ArgumentNullException(nameof(skeleton))).Joints, weights)
     {
     }
 

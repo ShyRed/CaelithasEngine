@@ -20,6 +20,9 @@ public sealed record PlatformSettings
 /// <remarks>
 /// Requires <c>UseClient(...)</c>. Adds the platform as a device event source of the client, polled at the start of each
 /// Frame, and requests a stop when the platform reports a quit. Game code reaches it as <c>game.Platform</c>.
+/// A Scripted Run makes it deaf (<see cref="IPlatform.IsDeaf"/>), and so does a <c>RuntimeHostConfigurationOption</c> named
+/// <c>CaelithasEngine.DeviceInput</c> set to <c>false</c>, as a game's tests should.
+/// That option means the machine's devices, so it leaves a platform passed in as it is.
 /// Create the app on the main thread: SDL3 needs its windows and events there. A Steam game calls
 /// <c>SteamAPI_InitEx</c> before <c>Build()</c>, so SDL3 sees Steam Input's real pad types.
 /// </remarks>
@@ -41,14 +44,24 @@ public sealed class PlatformFeature(IPlatform? platform) : Feature
         var settings = game.Settings.Section(PlatformSettingsJson.Default.PlatformSettings).Value;
         var chosen = platform ?? new SdlPlatform(settings, game.Logging.CreateLogger("CaelithasEngine.Platform"));
         game.Services.Add(chosen);
-        game.Client.AddSource(new QuitWatch(chosen, game));
+        var isSwitchedOff = platform is null && AppContext.TryGetSwitch("CaelithasEngine.DeviceInput", out var on) && !on;
+        game.Client.AddSource(new PlatformSource(chosen, game, isSwitchedOff));
     }
 
     // Polls the platform for the Frame and turns a quit request into a stop request.
-    private sealed class QuitWatch(IPlatform platform, GameContext game) : IDeviceEventSource
+    private sealed class PlatformSource(IPlatform platform, GameContext game, bool isSwitchedOff) : IDeviceEventSource
     {
+        private bool _polled;
+
         public void Poll(DeviceEventBuffer events)
         {
+            if (!_polled)
+            {
+                // The steps are read after every Feature started, so the first Frame is the first to know of a Scripted Run.
+                _polled = true;
+                platform.IsDeaf |= isSwitchedOff || game.ScriptedRun.IsDeaf;
+            }
+
             platform.Poll(events);
             if (platform.IsQuitRequested)
             {

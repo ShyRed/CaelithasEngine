@@ -1269,7 +1269,8 @@ public sealed unsafe partial class Renderer : IDisposable
     /// <remarks>
     /// The Impostor bakes on the GPU the first time a View draws the mesh, once its Level 0 materials' textures are on
     /// the GPU in full, a row of views per Frame, and is kept in the Asset Cache; until it is ready, Level 3 draws at
-    /// every size (docs/design/impostors.md).
+    /// every size (docs/design/impostors.md). A bundle with <see cref="MeshBundle.Joints"/> bends: <see cref="MeshInstance.SetPose"/>
+    /// poses each instance, and the first such mesh idles the GPU once, so make it while loading (docs/design/posed-meshes.md).
     /// </remarks>
     /// <param name="bundle">The bundle, such as a tree from <c>TreeGenerator</c>.</param>
     /// <param name="materials">One per material slot its Submeshes name, such as the tree's bark and leaves.</param>
@@ -1281,7 +1282,7 @@ public sealed unsafe partial class Renderer : IDisposable
     /// out where memory is short. Create the mesh again to change it.
     /// </param>
     /// <returns>The mesh. Dispose of it when nothing draws it any more; the renderer disposes of what is left.</returns>
-    /// <exception cref="ArgumentException">A Submesh names a slot past <paramref name="materials"/> or shares one in a level, or the Impostor request is one the renderer can't bake.</exception>
+    /// <exception cref="ArgumentException">A Submesh names a slot past <paramref name="materials"/> or shares one in a level, or the Impostor request is one the renderer can't bake, or a mesh that bends is to be Foliage.</exception>
     /// <exception cref="ArgumentOutOfRangeException">An unknown kind, or a level the bundle doesn't have.</exception>
     /// <example>
     /// <code>
@@ -1295,6 +1296,12 @@ public sealed unsafe partial class Renderer : IDisposable
         var mesh = new Mesh(_meshBuffer, bundle, materials, kind, finestLevel);
         _meshes.RemoveAll(static m => m.IsDisposed);
         _meshes.Add(mesh);
+        if (mesh.BoneCount > 0)
+        {
+            _content.HasBones = true;
+            UpdateScenePasses();
+        }
+
         return mesh;
     }
 
@@ -1888,6 +1895,7 @@ public sealed unsafe partial class Renderer : IDisposable
             _exposure.FrameEv100 = _exposure.Ev100;
             _exposure.OpenLight = _content.Views.Count > 0 ? _content.Atmosphere : null;
             _exposure.HasLocalLights = _viewsPass is not null && _views!.HasLocalLight;
+            _exposure.HoldColorStops = _postEffects.HoldColorStops;
         }
 
         // The Render Scale's size of the targets before TAA, this Frame.
