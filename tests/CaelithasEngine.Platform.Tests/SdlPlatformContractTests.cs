@@ -68,6 +68,18 @@ public sealed class SdlPlatformContractTests : PlatformContract
             Push(e);
         }
 
+        public void MoveHeldMouse(float2 delta)
+        {
+            SdlEvent e = default;
+            e.motion.type = SdlEventType.MouseMotion;
+            e.motion.windowID = _windowId;
+            e.motion.x = _mouse.X;
+            e.motion.y = _mouse.Y;
+            e.motion.xrel = delta.X;
+            e.motion.yrel = delta.Y;
+            Push(e);
+        }
+
         // Sent flipped ("natural" scrolling), so the adapter's correction is part of the contract.
         public void Wheel(float2 notches)
         {
