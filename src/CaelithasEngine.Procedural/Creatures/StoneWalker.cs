@@ -46,6 +46,14 @@ public sealed class StoneWalker
     /// <summary>Its bones and legs.</summary>
     public Skeleton Skeleton { get; }
 
+    /// <summary>What its bones are called: a walker on two legs has a person's names for body, chest, head, arms and legs, any other none
+    /// yet.</summary>
+    public BoneNames Names
+    {
+        get => field ??= new BoneNames([.. Enumerable.Repeat("", Skeleton.Bones.Length)]);
+        init;
+    }
+
     /// <summary>How it walks.</summary>
     public Gait Gait { get; }
 

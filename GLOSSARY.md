@@ -808,6 +808,14 @@ _Avoid_: rig, armature
 Where every bone of a Skeleton is in one Frame. Look only: it is worked out wherever the Creature is drawn, never saved or sent.
 _Avoid_: animation state, keyframe
 
+**Clip**:
+A movement made in advance: how some bones, known by name, turn over a stretch of time. It holds no lengths, so it fits bodies of any size.
+_Avoid_: animation (alone), motion, take
+
+**Pose Layer**:
+Some bones of a body, such as an arm, that play a Clip over what a gait or an earlier layer makes of them.
+_Avoid_: animation track, override, slot
+
 **Posed Mesh**:
 A mesh whose vertices hang on bones, drawn in the shape a Pose, or any other set of bones, bends it into. An animal, a rope and a crane's arm are alike to it.
 _Avoid_: skinned mesh, skeletal mesh, skin (a Skin is a UI theme)

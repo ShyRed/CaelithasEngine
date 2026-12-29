@@ -1,0 +1,142 @@
+using System.Collections.Immutable;
+using System.Numerics;
+using CaelithasEngine.Core.Analysis;
+
+namespace CaelithasEngine.Animation;
+
+/// <summary>A movement made in advance: how some bones turn over a stretch of time.</summary>
+/// <remarks>
+/// <para>
+/// A bone's turn is from its turn at rest, seen from the bone it hangs on. So a clip has no lengths in it, and one of a tall body
+/// fits a short one. Bones are known by name: a body without one of them does the rest.
+/// </para>
+/// <para>Keys lie <see cref="KeysPerSecond"/> to the second. Any thread may read a clip. Make one with <see cref="ClipDraft"/>.</para>
+/// </remarks>
+public sealed class Clip
+{
+    /// <summary>How many keys a second has.</summary>
+    public const int KeysPerSecond = 30;
+
+    // A row of turns for each key; a loop's last row is its first again.
+    private readonly Quaternion[] _turns;
+    private readonly int _keys;
+
+    internal Clip(string name, ImmutableArray<string> bones, bool isLoop, int keys, Quaternion[] turns)
+    {
+        (Name, Bones, IsLoop, _keys, _turns) = (name, bones, isLoop, keys, turns);
+        Seconds = (keys - 1) / (double)KeysPerSecond;
+    }
+
+    /// <summary>What it is called.</summary>
+    public string Name { get; }
+
+    /// <summary>The bones it moves, by name.</summary>
+    public ImmutableArray<string> Bones { get; }
+
+    /// <summary>How long it takes.</summary>
+    public double Seconds { get; }
+
+    /// <summary>Whether it begins again at its end; otherwise it holds its last key.</summary>
+    public bool IsLoop { get; }
+
+    /// <summary>How a bone is turned at a time.</summary>
+    /// <param name="bone">Which of <see cref="Bones"/>.</param>
+    /// <param name="seconds">When. A loop goes on before its beginning and after its end, any other clip holds still there.</param>
+    [HotPath]
+    public Quaternion TurnAt(int bone, double seconds)
+    {
+        var at = IsLoop ? seconds - (Math.Floor(seconds / Seconds) * Seconds) : Math.Clamp(seconds, 0, Seconds);
+        var key = Math.Min((int)(at * KeysPerSecond), _keys - 2);
+        var row = (key * Bones.Length) + bone;
+        return Quaternion.Slerp(_turns[row], _turns[row + Bones.Length], (float)((at * KeysPerSecond) - key));
+    }
+}
+
+/// <summary>Makes a <see cref="Clip"/> of a few poses: say how a bone is turned when, and what lies between is eased.</summary>
+/// <example>
+/// <code>
+/// // A hand that waves, with the arm held up.
+/// Clip wave = new ClipDraft("wave", seconds: 0.8, isLoop: true)
+///     .Turn(HumanoidBones.RightUpperArm, 0, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -2.4f))
+///     .Turn(HumanoidBones.RightLowerArm, 0, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -0.5f))
+///     .Turn(HumanoidBones.RightLowerArm, 0.4, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 0.4f))
+///     .Build();
+/// </code>
+/// </example>
+/// <param name="name">What the clip is called.</param>
+/// <param name="seconds">How long it takes; it is rounded to whole keys.</param>
+/// <param name="isLoop">Whether it begins again at its end.</param>
+public sealed class ClipDraft(string name, double seconds, bool isLoop = false)
+{
+    private readonly List<string> _bones = [];
+    private readonly List<List<(double At, Quaternion Turn)>> _keys = [];
+
+    /// <summary>A bone is turned like this at a time. With one key it holds that turn all along.</summary>
+    /// <param name="bone">Its name.</param>
+    /// <param name="at">When, from 0 to the clip's length.</param>
+    /// <param name="turn">Its turn from rest, seen from the bone it hangs on.</param>
+    /// <exception cref="ArgumentOutOfRangeException">The time lies outside the clip, or not after the bone's last one.</exception>
+    public ClipDraft Turn(string bone, double at, Quaternion turn)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(bone);
+        var index = _bones.IndexOf(bone);
+        if (index < 0)
+        {
+            index = _bones.Count;
+            _bones.Add(bone);
+            _keys.Add([]);
+        }
+
+        var keys = _keys[index];
+        if (!(at >= 0 && at <= seconds) || (keys.Count > 0 && at <= keys[^1].At))
+        {
+            throw new ArgumentOutOfRangeException(nameof(at), at, $"'{name}' lasts {seconds} s, and the keys of a bone come one after another.");
+        }
+
+        keys.Add((at, Quaternion.Normalize(turn)));
+        return this;
+    }
+
+    /// <summary>The clip.</summary>
+    /// <exception cref="InvalidOperationException">It moves nothing, or is shorter than two keys.</exception>
+    public Clip Build()
+    {
+        var count = (int)Math.Round(seconds * Clip.KeysPerSecond) + 1;
+        if (_bones.Count == 0 || !(seconds > 0) || count < 2)
+        {
+            throw new InvalidOperationException($"'{name}' needs at least one bone that turns, and {1.0 / Clip.KeysPerSecond:F3} s.");
+        }
+
+        var turns = new Quaternion[count * _bones.Count];
+        for (var key = 0; key < count; key++)
+        {
+            for (var bone = 0; bone < _bones.Count; bone++)
+            {
+                turns[(key * _bones.Count) + bone] = At(_keys[bone], isLoop && key == count - 1 ? 0 : key / (double)Clip.KeysPerSecond);
+            }
+        }
+
+        return new Clip(name, [.. _bones], isLoop, count, turns);
+    }
+
+    private Quaternion At(List<(double At, Quaternion Turn)> keys, double at)
+    {
+        var next = keys.FindIndex(key => key.At > at);
+        if (keys.Count == 1 || (!isLoop && next == 0))
+        {
+            return keys[0].Turn;
+        }
+
+        if (!isLoop && next < 0)
+        {
+            return keys[^1].Turn;
+        }
+
+        // Round the end of a loop: from the last key to the first one.
+        var (from, to) = (next > 0 ? keys[next - 1] : keys[^1], next < 0 ? keys[0] : keys[next]);
+        var (length, since) = (to.At - from.At, at - from.At);
+        (length, since) = (length <= 0 ? length + seconds : length, since < 0 ? since + seconds : since);
+        var part = since / length;
+        return Quaternion.Slerp(from.Turn, to.Turn, (float)(part * part * (3 - (2 * part))));
+    }
+}
