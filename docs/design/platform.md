@@ -38,6 +38,8 @@ A cursor over a run's window once turned the camera of the runs that take our pi
 
 **Its window opens without the focus** (`SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN`, set for that one call). Which arguments are steps is known for certain only when every Feature has started, and the main window is made before. So `ScriptedRun.IsDeaf` answers early from the steps added so far. Core's own are always among them, and every run that ends by itself has one: `--quit`, `--timeout`, `--wait` or `--press`. What a command line without any of them does depends on where its steps come from. Steps of a Feature that starts before the Platform count, such as the sample's `--measure`. Those of a later one don't, such as Rendering's `--screenshot` and the UI kit's `--expect-focus`: with nothing else beside them the window still takes the focus as it opens, and the run is deaf all the same. Such a run doesn't end by itself, so somebody is watching it. Not done instead: showing the window at the first poll, when all is known, as a player's window would come seconds later.
 
+**On Windows it opens below all other windows** (`WindowsStacking`), so it covers no game and no work; the taskbar brings it up. Pictures and clips come from the renderer's own readback, so they don't depend on it. SDL has no call that lowers a window, so on Linux the window lies where the desktop puts it.
+
 Somebody who clicks on a run's window gives it the focus themselves, which changes nothing in the run. Minimising it does, as nothing is drawn then.
 
 ## Windows and displays
