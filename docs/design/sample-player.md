@@ -9,14 +9,14 @@ Ground, trunks, rocks, the wall and the tower stop the player. They jump, slide 
 - **The Ground Camera goes along with the body.** The forest, the grass, the torch, Camera Stops, Walk Marks and the way down from orbit ask that camera where the player is, as before. Whoever puts it elsewhere needn't tell the body: it notices with the next Frame and goes there.
 - **A Scripted Run has no body** unless it asks with `--on-foot`, which waits until the player stands. The measuring walk goes through trees as it always did, or old and new numbers wouldn't compare.
 - **A Scripted Run never takes the mouse.** It would be that of whoever works at the machine. In play a Screen, Escape and Alt+Tab let go of it.
-- **Nobody waits for ground.** Until the exact ground and what stands on it are made, on a new world that takes a while, the player walks as the camera alone does, through everything. Then the body takes over where they are.
+- **Nobody waits for ground.** Until the exact ground and what stands on it are made, on a new world that takes a while, the player walks as the camera alone does, through everything. Then the body takes over where they are. The same holds while another thread works out what stands in the way and how hard the world pulls, when they start, arrive or change the Graphics Quality.
 - **What is in the way is what is drawn.** Trees and rocks come from the Scatter of the player's Graphics Quality, made anew when it changes, as they play alone. Stones on other worlds count from 0.7 m on. Bushes and the walkers stop nobody.
 - **Trunks, not limbs:** a limb hidden in leaves would stop a head for no reason one sees.
 - **One way to look around:** mouse, stick and arrow keys all go through `EyeCamera.LookBy`.
 
 ## Settings
 
-In the `KingdomsControls` section of the settings file: the mouse's speed, the stick's speed, both inversions (Controls), and the field of view from bottom to top, 50 to 90 degrees (Settings). A Scripted Run has 65 degrees whatever is set.
+Under Settings, Camera, and in the `KingdomsControls` section of the settings file: the field of view from bottom to top, 50 to 90 degrees, the mouse's speed, the stick's speed and both inversions. A Scripted Run has 65 degrees whatever is set.
 
 ## Numbers
 

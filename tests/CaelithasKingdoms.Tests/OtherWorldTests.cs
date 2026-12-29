@@ -146,7 +146,7 @@ public sealed class OtherWorldTests
     public void A_trip_waits_until_the_player_has_left_the_settings()
     {
         Assert.True(DawnScene.MayLeave(null) && DawnScene.MayLeave(new PauseScreen(null!, null!)) && DawnScene.MayLeave(new BodyScreen(new PlanetTrips(null!))));
-        Assert.False(DawnScene.MayLeave(new SettingsScreen(null!, null!)) || DawnScene.MayLeave(new ControlsScreen(null!, null!)));
+        Assert.False(DawnScene.MayLeave(new SettingsScreen(null!, null!)) || DawnScene.MayLeave(new ControlsScreen(null!)));
     }
 
     // No click is lost, whenever it comes: while the picture falls dark, is dark or opens again, the last wish is where the player ends

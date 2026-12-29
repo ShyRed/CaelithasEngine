@@ -197,8 +197,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
     // In radians, from bottom to top. Every Scripted Run has the same.
     private double FieldOfView => Degree * (_game.ScriptedRun.IsActive
-        ? 65
-        : KingdomsControls.Within(Controls.Value.FieldOfViewDegrees, KingdomsControls.LeastFieldOfView, KingdomsControls.MostFieldOfView));
+        ? KingdomsControls.DefaultFieldOfView
+        : KingdomsControls.Within(Controls.Value.FieldOfViewDegrees, KingdomsControls.LeastFieldOfView, KingdomsControls.MostFieldOfView, KingdomsControls.DefaultFieldOfView));
 
     // The world the player is on; null at home.
     public OtherWorld? Away => _away;
@@ -1337,8 +1337,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
         if (!_player.IsFor(ground))
         {
-            var recipes = _away is { } world ? WorldStones.On(world.Tint, world.Body.Recipe.Seed) : [];
-            _player.EnterWorld(ground, _body, ground, _away?.Pull ?? body.Recipe.Check().Gravity, _away is null ? [] : _stones.AsSpan(), recipes.AsSpan());
+            _player.EnterWorld(ground, _body, ground, body.Recipe, _away is null ? [] : _stones, _away?.Tint ?? default);
         }
 
         return true;

@@ -9,6 +9,9 @@ public sealed record KingdomsControls
     /// <summary>The narrowest and widest field of view, in degrees from bottom to top.</summary>
     public const float LeastFieldOfView = 50, MostFieldOfView = 90;
 
+    /// <summary>The field of view until the player sets one, and that of every Scripted Run, in degrees from bottom to top.</summary>
+    public const float DefaultFieldOfView = 65;
+
     /// <summary>How fast the mouse turns, against <see cref="LookSettings.MouseDegreesPerPixel"/>'s default.</summary>
     public float MouseSpeed { get; init; } = 1;
 
@@ -22,20 +25,20 @@ public sealed record KingdomsControls
     public bool IsStickInverted { get; init; }
 
     /// <summary>The field of view in degrees, from bottom to top.</summary>
-    public float FieldOfViewDegrees { get; init; } = 65;
+    public float FieldOfViewDegrees { get; init; } = DefaultFieldOfView;
 
     /// <summary>These settings as an Eye Camera takes them. Allocates.</summary>
     public LookSettings ToLook() => new()
     {
-        MouseDegreesPerPixel = new LookSettings().MouseDegreesPerPixel * Within(MouseSpeed, 0.1f, 10),
-        TurnDegreesPerSecond = 90 * Within(StickSpeed, 0.1f, 10),
-        PitchDegreesPerSecond = 60 * Within(StickSpeed, 0.1f, 10),
+        MouseDegreesPerPixel = new LookSettings().MouseDegreesPerPixel * Within(MouseSpeed, 0.1f, 10, 1),
+        TurnDegreesPerSecond = 90 * Within(StickSpeed, 0.1f, 10, 1),
+        PitchDegreesPerSecond = 60 * Within(StickSpeed, 0.1f, 10, 1),
         IsMouseInverted = IsMouseInverted,
         IsStickInverted = IsStickInverted,
     };
 
-    // The settings file is the player's to edit.
-    internal static float Within(float value, float least, float most) => float.IsNaN(value) ? 1 : Math.Clamp(value, least, most);
+    // The settings file is the player's to edit. fallback: for what is no number.
+    internal static float Within(float value, float least, float most, float fallback) => float.IsNaN(value) ? fallback : Math.Clamp(value, least, most);
 }
 
 // Source-generated JSON, so the settings stay trim and AOT safe.

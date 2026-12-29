@@ -49,6 +49,22 @@ public sealed class PlayerBodyTests
         Assert.Equal(Footing.Ground, player.Footing);
         Assert.InRange(walker.EyeHeight, 1.6, 1.8);
 
+        // While the ground isn't there they walk as the camera alone does, here 4 m in steps of 2 cm that turn a little: the body is where that
+        // took them.
+        var left = walker.Direction;
+        for (var i = 0; i < 200; i++)
+        {
+            walker.StandAt(walker.Direction + (walker.Heading * (0.02 / ground.Radius)), walker.Heading);
+            walker.Turn(0.001);
+            player.Follow(walker);
+        }
+
+        var walked = walker.Direction;
+        Await();
+        Walk(1, default, default);
+        Assert.InRange(Level(walked, left) * ground.Radius, 3.9, 4.1);
+        Assert.InRange(Level(walker.Direction, walked) * ground.Radius, 0, 0.01);
+
         walker.StandAt(world.Point, world.StartHeading);
         Await();
         Walk(60, default, default);

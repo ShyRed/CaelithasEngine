@@ -59,6 +59,7 @@ public sealed class MainMenuRunTests
         Assert.Contains("\"Action\": \"OnFoot/Jump\"", saved, StringComparison.Ordinal);
         Assert.Contains("\"Shading\": \"Anime\"", saved, StringComparison.Ordinal);
         Assert.Contains("\"Quality\": \"Medium\"", saved, StringComparison.Ordinal);
+        Assert.Contains("\"FieldOfViewDegrees\"", saved, StringComparison.Ordinal);
 
         // A screenshot in each Skin: the corner is the Skin's background. The nightly uploads them for a person to look at.
         AssertCorner(dark, Skin.Dark);
@@ -153,12 +154,15 @@ public sealed class MainMenuRunTests
             "--press", "PadButton/DPadDown", "--expect-focus", "Art style", "--press", "PadButton/DPadRight",
             "--press", "PadButton/DPadDown", "--expect-focus", "Graphics quality", "--press", "PadButton/DPadLeft",
 
-            // Controls: rebind Jump's pad button, walk every row, cancel the reset.
-            "--press", "PadButton/DPadDown", "--expect-focus", "Field of view", "--press", "PadButton/DPadRight",
+            // The camera's own Screen, then Controls: rebind Jump's pad button, walk every row, cancel the reset.
+            "--press", "PadButton/DPadDown", "--expect-focus", "Camera", "--press", "PadButton/South",
+            "--expect-focus", "Field of view", "--press", "PadButton/DPadRight",
+            .. Walk("PadButton/DPadDown", "Mouse speed", "Stick speed", "Invert the mouse up and down", "Invert the stick up and down", "Back"),
+            "--press", "PadButton/South", "--expect-focus", "Camera",
             "--press", "PadButton/DPadDown", "--expect-focus", "Controls", "--press", "PadButton/South",
             "--expect-focus", "Jump: keyboard", "--press", "PadButton/DPadDown", "--expect-focus", "Jump: pad",
             "--press", "PadButton/South", "--press", "PadButton/RightShoulder", "--expect-focus", "Jump: pad",
-            .. Walk("PadButton/DPadDown", "Interact: keyboard", "Interact: pad", "Sprint: keyboard", "Sprint: pad", "Map: keyboard", "Map: pad", "Time warp: keyboard", "Time warp: pad", "Mouse speed", "Stick speed", "Invert the mouse up and down", "Invert the stick up and down", "Reset all controls"),
+            .. Walk("PadButton/DPadDown", "Interact: keyboard", "Interact: pad", "Sprint: keyboard", "Sprint: pad", "Map: keyboard", "Map: pad", "Time warp: keyboard", "Time warp: pad", "Reset all controls"),
             "--press", "PadButton/South", "--expect-focus", "Cancel", "--press", "PadButton/East", "--expect-focus", "Reset all controls",
             "--press", "PadButton/DPadDown", "--expect-focus", "Back", "--press", "PadButton/South", "--expect-focus", "Controls",
             "--press", "PadButton/DPadDown", "--expect-focus", "Back", "--press", "PadButton/South", "--expect-focus", "Settings",
@@ -188,10 +192,13 @@ public sealed class MainMenuRunTests
             "--press", "Key/Down", "--expect-focus", "Art style", "--press", "Key/Right",
             "--press", "Key/Down", "--expect-focus", "Graphics quality", "--press", "Key/Left",
 
-            "--press", "Key/Down", "--expect-focus", "Field of view", "--press", "Key/Right",
+            "--press", "Key/Down", "--expect-focus", "Camera", "--press", "Key/Enter",
+            "--expect-focus", "Field of view", "--press", "Key/Right",
+            .. Walk("Key/Down", "Mouse speed", "Stick speed", "Invert the mouse up and down", "Invert the stick up and down", "Back"),
+            "--press", "Key/Enter", "--expect-focus", "Camera",
             "--press", "Key/Down", "--expect-focus", "Controls", "--press", "Key/Enter",
             "--expect-focus", "Jump: keyboard", "--press", "Key/Enter", "--press", "Key/J", "--expect-focus", "Jump: keyboard",
-            .. Walk("Key/Down", "Jump: pad", "Interact: keyboard", "Interact: pad", "Sprint: keyboard", "Sprint: pad", "Map: keyboard", "Map: pad", "Time warp: keyboard", "Time warp: pad", "Mouse speed", "Stick speed", "Invert the mouse up and down", "Invert the stick up and down", "Reset all controls"),
+            .. Walk("Key/Down", "Jump: pad", "Interact: keyboard", "Interact: pad", "Sprint: keyboard", "Sprint: pad", "Map: keyboard", "Map: pad", "Time warp: keyboard", "Time warp: pad", "Reset all controls"),
             "--press", "Key/Enter", "--expect-focus", "Cancel", "--press", "Key/Escape", "--expect-focus", "Reset all controls",
             "--press", "Key/Down", "--expect-focus", "Back", "--press", "Key/Enter", "--expect-focus", "Controls",
             "--press", "Key/Escape", "--expect-focus", "Settings",
@@ -219,12 +226,15 @@ public sealed class MainMenuRunTests
             .. Click("Art style"), .. Click("Anime"),
             .. Click("Graphics quality"), .. Click("Medium"),
 
+            .. Click("Camera"), .. Click("Field of view"), .. Click("Mouse speed"), .. Click("Stick speed"),
+            .. Click("Invert the mouse up and down"), .. Click("Invert the stick up and down"), .. Click("Back"),
+
             // A click on a rebinding row listens; the middle button binds Jump.
             .. Click("Controls"),
             .. Click("Jump: keyboard"), "--press", "MouseButton/Middle", "--point", "Jump: keyboard",
             "--point", "Jump: pad", "--point", "Interact: keyboard", "--point", "Interact: pad", "--point", "Sprint: keyboard",
             "--point", "Sprint: pad", "--point", "Map: keyboard", "--point", "Map: pad",
-            "--point", "Time warp: keyboard", "--point", "Time warp: pad", .. Click("Invert the mouse up and down"),
+            "--point", "Time warp: keyboard", "--point", "Time warp: pad",
             .. Click("Reset all controls"), .. Click("Cancel"),
             .. Click("Back"), .. Click("Back"),
 

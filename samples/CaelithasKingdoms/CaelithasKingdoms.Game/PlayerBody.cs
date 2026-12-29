@@ -1,8 +1,10 @@
+using System.Collections.Immutable;
 using System.Numerics;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Physics;
+using CaelithasEngine.Procedural.Bodies;
 using CaelithasEngine.Procedural.Rocks;
 using CaelithasEngine.Procedural.Scatter;
 using CaelithasEngine.Procedural.Trees;
@@ -19,8 +21,8 @@ namespace CaelithasKingdoms.Game;
 // morning's Ground Camera along, so all that asks where the player is asks that one as before. Whoever puts the Ground Camera elsewhere,
 // such as a Camera Stop or a landing, need not say so: the body goes there with the next Frame.
 //
-// A scene of its own for each world and each placing of what stands on it. Owned by the main thread; a Frame allocates nothing but for a
-// Surface Chunk that comes.
+// A scene of its own for each world and each placing of what stands on it. Another thread makes it, while the player
+// walks as a camera; from then on it is the main thread's. A Frame allocates nothing but for a Surface Chunk that comes.
 internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDisposable
 {
     // On Earth and at home, in m/s².
@@ -29,8 +31,8 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
     // Stones from here on are in the way, by their diameter in metres: over smaller ones one steps.
     private const float SmallestStone = 0.7f;
 
-    // How far the Ground Camera may be from where the body left it, as a share of the body's radius and as a cosine: rounding.
-    private const double SamePlace = 1e-12;
+    // How far the Ground Camera may be from where the body left it, in metres along the ground: only rounding.
+    private const double SamePlace = 0.001;
 
     private static readonly CharacterSettings s_person = new();
 
@@ -39,6 +41,9 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
     private Character? _character;
     private EyeCamera? _eyes;
     private object? _standsFor;
+
+    // The scene while another thread makes it; null once it is here.
+    private Task<Made>? _coming;
     private double _radius;
     private HomeStructures? _structures;
     private int _built;
@@ -46,9 +51,15 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
     private double3 _heading;
     private double _pitch;
 
-    // For the log: how long the scene held the main thread at most in one Frame, and in how many it was asked.
+    // For the log: the steps the scene took for the main thread, the longest of them and which it was, those over a millisecond, how far
+    // the player came, and how often their ground wasn't there any more.
     private TimeSpan _longest;
     private int _frames;
+    private int _longestAt;
+    private int _long;
+    private int _lapses;
+    private double _way;
+    private bool _wasReady;
 
     // Whether the player can stand on their own feet where they are: its ground and all that stands on it are made. Until then
     // they walk as a camera does, through everything, rather than wait.
@@ -63,72 +74,48 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
         : default;
 
     // Whether the scene is for something else than this: another world, or trees placed anew.
-    public bool IsFor(object? what) => _scene is not null && ReferenceEquals(_standsFor, what);
+    public bool IsFor(object what) => ReferenceEquals(_standsFor, what);
 
     // Home: its ground is exact from the start. forest: what stands there as it is drawn, so nobody runs into a tree they don't see.
-    public void EnterHome(object what, FrameId frame, ISurface ground, in QualityLevel quality, HomeStructures? structures, in UniversePosition model)
+    public void EnterHome(object what, FrameId frame, ISurface ground, in QualityLevel quality, HomeStructures? structures, UniversePosition model)
     {
-        var forest = ForestRecipe.Sample;
-        var scatter = new ScatterGenerator().Generate(forest.Scatter(ground.Radius, quality.Density, quality.Mantle), new GenContext(new GenScratch(0)));
-        var trees = forest.Trees;
-        var source = new ScatterColliders(
-            scatter,
-            [
-                new("trees", [.. trees.Select(Trunk)]),
-                new("young-trees", [Trunk(trees[forest.YoungTree])]),
-                new("rocks", [.. forest.Rocks.Select(Rock)]),
-            ],
-            logger);
-        Enter(what, frame, ground.Radius, HomePull);
-        _ground = _scene!.AddGround(ground, game.Generation, new GroundColliderOptions { Sources = [source] });
-        _structures = structures;
+        var (radius, density, mantle) = (ground.Radius, quality.Density, quality.Mantle);
+        Enter(what, radius, () =>
+        {
+            var options = new GroundColliderOptions { Sources = [Forest(radius, density, mantle)] };
+            var scene = Scene(frame, radius, HomePull);
 
-        // The model by the start, an avocado as tall as a child.
-        _scene.AddStatic(new PhysicsDescription(0, default, capsules: [new CapsuleCollider(new Vector3(0, 0.4f, 0), new Vector3(0, 0.8f, 0), 0.4f)]), model);
+            // The model by the start, an avocado as tall as a child.
+            scene.AddStatic(new PhysicsDescription(0, default, capsules: [new CapsuleCollider(new Vector3(0, 0.4f, 0), new Vector3(0, 0.8f, 0), 0.4f)]), model);
+            return new Made(scene, scene.AddGround(ground, game.Generation, options));
+        });
+        _structures = structures;
     }
 
-    // Another world: ground that is made around the player, and the stones that are drawn.
-    public void EnterWorld(object what, FrameId frame, IExactGround ground, double pull, ReadOnlySpan<BodyScatter> stones, ReadOnlySpan<StoneRecipe> recipes)
+    // Another world: ground that is made around the player, and the stones that are drawn. tint: what their Recipes come from.
+    public void EnterWorld(object what, FrameId frame, IExactGround ground, BodyRecipe recipe, ImmutableArray<BodyScatter> stones, WorldTint tint)
     {
-        var sources = new List<IGroundColliderSource>();
-        foreach (var scatter in stones)
+        var radius = ground.Radius;
+        Enter(what, radius, () =>
         {
-            // Each drawn Scatter holds some of a stone Recipe's layers, and shares its Seed.
-            foreach (var recipe in recipes)
-            {
-                if (recipe.Seed == scatter.Seed)
-                {
-                    var rocks = recipe.Rocks();
-                    var placed = new ScatterGenerator().Generate(new ScatterRecipe(scatter.Seed, ground.Radius, scatter.Layers), new GenContext(new GenScratch(0)));
-                    ScatterColliderLayer[] layers =
-                    [
-                        .. scatter.Layers.Where(layer => layer.MaxScale >= SmallestStone)
-                            .Select(layer => new ScatterColliderLayer(layer.Name, [.. rocks.Select(Rock)]) { SmallestScale = SmallestStone }),
-                    ];
-                    if (layers.Length > 0)
-                    {
-                        sources.Add(new ScatterColliders(placed, layers, logger));
-                    }
-
-                    break;
-                }
-            }
-        }
-
-        Enter(what, frame, ground.Radius, pull);
-        _ground = _scene!.AddGround(ground, game.Generation, new GroundColliderOptions { Sources = sources });
+            var options = new GroundColliderOptions { Sources = stones.IsEmpty ? [] : Stones(radius, stones, WorldStones.On(tint, recipe.Seed)) };
+            var scene = Scene(frame, radius, recipe.Check().Gravity);
+            return new Made(scene, scene.AddGround(ground, game.Generation, options));
+        });
     }
 
     public void Leave()
     {
         if (_frames > 0)
         {
-            LogLeft(logger, _frames, _longest.TotalMilliseconds, _ground?.Count ?? 0);
-            (_frames, _longest) = (0, default);
+            LogLeft(logger, _frames, _way, _longest.TotalMilliseconds, _longestAt, _long, _lapses, _ground?.Count ?? 0);
+            (_frames, _way, _longest, _longestAt, _long, _lapses, _wasReady) = (0, 0, default, 0, 0, 0, false);
         }
 
+        // One that nobody takes any more ends as soon as it is made.
+        _coming?.ContinueWith(static made => made.Result.Scene.Dispose(), CancellationToken.None, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
         _scene?.Dispose();
-        (_scene, _ground, _character, _eyes, _standsFor, _structures, _built) = (null, null, null, null, null, null, 0);
+        (_scene, _ground, _character, _eyes, _standsFor, _structures, _built, _coming) = (null, null, null, null, null, null, 0, null);
     }
 
     public void Dispose() => Leave();
@@ -136,6 +123,18 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
     // The Frame's step while the body can't stand yet: it only keeps to where the player is, so that its ground is made there.
     public void Follow(GroundCamera walker)
     {
+        if (_coming is { IsCompleted: true } coming)
+        {
+            _coming = null;
+            (_scene, _ground) = coming.GetAwaiter().GetResult();
+        }
+
+        if (_scene is null)
+        {
+            return;
+        }
+
+        (_lapses, _wasReady) = (_lapses + (_wasReady ? 1 : 0), false);
         GoWhere(walker);
         Advance(0);
         TakeStructure();
@@ -144,6 +143,7 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
     // The player's own step. move: x right and y ahead. mouse: in pixels. stick: −1 to 1. turn: to the right, in radians, for a run that pans.
     public void Frame(GroundCamera walker, float2 move, bool runs, bool jumps, float2 mouse, float2 stick, double turn, LookSettings look, double seconds)
     {
+        _wasReady = true;
         GoWhere(walker);
         TakeStructure();
         var body = _character!;
@@ -161,6 +161,7 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
 
         var eye = eyes.Camera.Position.Offset;
         walker.StandAt(eye, eyes.Heading);
+        _way += (walker.Direction - _direction).Length() * _radius;
         walker.Pitch = eyes.Pitch;
         walker.EyeHeight = Math.Max(0.05, eye.Length() - _radius - walker.StandHeight);
         (_direction, _heading, _pitch) = (walker.Direction, walker.Heading, walker.Pitch);
@@ -175,30 +176,78 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
 
     private static Func<GenContext, PhysicsDescription> Rock(RockRecipe rock) => context => new RockColliderGenerator().Generate(rock, context);
 
-    private void Enter(object what, FrameId frame, double radius, double pull)
+    // The forest's trunks and rocks.
+    private ScatterColliders Forest(double radius, double density, bool mantle)
+    {
+        var forest = ForestRecipe.Sample;
+        var trees = forest.Trees;
+        return new ScatterColliders(
+            new ScatterGenerator().Generate(forest.Scatter(radius, density, mantle), new GenContext(new GenScratch(0))),
+            [
+                new("trees", [.. trees.Select(Trunk)]),
+                new("young-trees", [Trunk(trees[forest.YoungTree])]),
+                new("rocks", [.. forest.Rocks.Select(Rock)]),
+            ],
+            logger);
+    }
+
+    private List<IGroundColliderSource> Stones(double radius, ImmutableArray<BodyScatter> stones, ImmutableArray<StoneRecipe> recipes)
+    {
+        var sources = new List<IGroundColliderSource>();
+        foreach (var scatter in stones)
+        {
+            // Each drawn Scatter holds some of a stone Recipe's layers, and shares its Seed.
+            foreach (var recipe in recipes)
+            {
+                if (recipe.Seed == scatter.Seed)
+                {
+                    var rocks = recipe.Rocks();
+                    var placed = new ScatterGenerator().Generate(new ScatterRecipe(scatter.Seed, radius, scatter.Layers), new GenContext(new GenScratch(0)));
+                    ScatterColliderLayer[] layers =
+                    [
+                        .. scatter.Layers.Where(layer => layer.MaxScale >= SmallestStone)
+                            .Select(layer => new ScatterColliderLayer(layer.Name, [.. rocks.Select(Rock)]) { SmallestScale = SmallestStone }),
+                    ];
+                    if (layers.Length > 0)
+                    {
+                        sources.Add(new ScatterColliders(placed, layers, logger));
+                    }
+
+                    break;
+                }
+            }
+        }
+
+        return sources;
+    }
+
+    // Leaves what was. The new scene is made on another thread, which takes some 15 ms, and is the main thread's from the next Follow on.
+    private void Enter(object what, double radius, Func<Made> make)
     {
         Leave();
-        (_standsFor, _radius) = (what, radius);
-        _scene = new PhysicsScene(new UniversePosition(frame, new double3(0, 0, radius)), Gravity.OnSurface(radius, pull), logger: logger);
-        _direction = default;
+        (_standsFor, _radius, _coming) = (what, radius, Task.Run(make));
     }
+
+    private PhysicsScene Scene(FrameId frame, double radius, double pull) =>
+        new(new UniversePosition(frame, new double3(0, 0, radius)), Gravity.OnSurface(radius, pull), logger: logger);
 
     private void Advance(double seconds)
     {
         var start = game.Time.GetTimestamp();
         _scene!.Advance(TimeSpan.FromSeconds(seconds));
         var took = game.Time.GetElapsedTime(start);
-        _longest = took > _longest ? took : _longest;
         _frames++;
+        _long += took.TotalMilliseconds > 1 ? 1 : 0;
+        (_longest, _longestAt) = took > _longest ? (took, _frames) : (_longest, _longestAt);
     }
 
-    [LoggerMessage(1, LogLevel.Information, "The player's body took {Frames} Frames here, at most {Longest:F3} ms of the main thread in one, and leaves {Chunks} Surface Chunks")]
-    private static partial void LogLeft(ILogger logger, int frames, double longest, int chunks);
+    [LoggerMessage(1, LogLevel.Information, "The player's body took {Frames} Frames here over {Way:F0} m, at most {Longest:F3} ms of the main thread in one, the {LongestAt}., and over 1 ms in {Long}. Its ground was gone {Lapses} times, and it leaves {Chunks} Surface Chunks")]
+    private static partial void LogLeft(ILogger logger, int frames, double way, double longest, int longestAt, int @long, int lapses, int chunks);
 
     // Goes where the Ground Camera is, if somebody moved it: at rest, feet on the ground or, in deep water, as deep as it floats.
     private void GoWhere(GroundCamera walker)
     {
-        var isThere = _character is not null && (walker.Direction - _direction).LengthSquared() < SamePlace;
+        var isThere = _character is not null && (walker.Direction - _direction).Length() * _radius < SamePlace;
         if (isThere && walker.Heading == _heading && walker.Pitch == _pitch)
         {
             return;
@@ -218,11 +267,13 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
             {
                 _character.Teleport(place);
             }
+
+            _direction = walker.Direction;
         }
 
         // Made with the player's next own step: who only follows needs none.
         _eyes = null;
-        (_direction, _heading, _pitch) = (walker.Direction, walker.Heading, walker.Pitch);
+        (_heading, _pitch) = (walker.Heading, walker.Pitch);
     }
 
     // The wall and the tower as their pieces are made, one a Frame.
@@ -234,4 +285,6 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
             _scene!.AddStatic(colliders, new UniversePosition(_scene.Origin.Frame, at), turn);
         }
     }
+
+    private readonly record struct Made(PhysicsScene Scene, GroundColliders Ground);
 }
