@@ -72,4 +72,34 @@ So craters cost 1.8 to 1.9 ms at Low, for half as many triangles again (413,000 
 
 At Ultra, 1920 × 1080, on the RTX 5090 with craters: 1.86, 1.89 ms at eye height and 1.90, 1.95 from 300 m, at its lowest memory clock (810 MHz). Only the times with craters are given: the launch without them at eye height was thrown out, as its view turned, by the mouse most likely, and in the other the memory clock jumped.
 
+## Bounds that were far too large
+
+Bounds are never too small, but no test asked whether they are far too large. Where they are, an eye counts as inside of Nodes it is above, these split as deep as they go, and the Tile Pool fills. Three causes, found with terraces:
+
+- **All bodies with volcanoes, islands or craters** (the craters' part came with the first part above): Bounds took the hills' noise as possibly absent, so a small Node on a hill went down to the hill's foot. Now they take as much of it as volcanoes leave there, all of it on craters, and only among islands maybe none.
+- **Steep volcanoes** took the crater's whole depth and a gully's for every small Node near. Now a Node reaches no farther from its height in the middle than the ground can climb to its edge. How steep that is follows from each volcano: its flank at the top, and 3 m a metre more for gullies and the crater's walls. The first number, 3 for all, came from five bodies whose steepest place had 2.1. The orchestrator's review asked for the limits instead: of 1,200 pins of other widths and heights the steepest reaches 4.1, which is 85% of what that one is allowed. With 3 for all, 668 heights of such pins lay outside, by up to 7.9 m; now none does.
+- **Craters' peaks and rims** (these too came with the first part): every Node that touched a peak or a rounded rim took all of it, and an old rim is rounded over a third of the way to the middle. Now each takes what lies between its nearest and its farthest place.
+
+How high they are on steep volcanoes, against the Node's side, mean and most of 160 Nodes, taken with 3 m a metre for all (by its own shape a natural one has some 3.4 to 3.7):
+
+| Node | Before | Now |
+| --- | --- | --- |
+| 611 m, a body like Earth | 2.4, 5.7 | 1.7, 3.0 |
+| 153 m | 7.0, 21.8 | 3.5, 5.5 |
+| 76 m | 13.2, 43.4 | 4.0, 5.6 |
+| 12 m, a body of 1,000 km | 40.8, 186.4 | 4.2, 6.4 |
+
+Slots of the Tile Pool and millions of triangles in view, the eye at rest, on the coarse ground without rivers, both with the pixel error that no longer swings:
+
+| | High before, now | Low before, now |
+| --- | --- | --- |
+| Eye height on a moon 4.05 billion years old | 1,578, 834; 3.2, 1.8 | 1,434 at 11.2 pixels, 1,614 at 8.0 |
+| 300 m over it | 842, 666; 1.6, 1.3 | 1,738 at 8.8, 1,414 at 8.0 |
+| At the foot of a steep volcano | 1,566, 1,410; 3.3, 3.0 | 1,586, 1,586, both at 11.7 |
+| On its flank | 1,418, 1,330; 2.9, 2.8 | 1,842, 1,782, both at 10.7 |
+
+At Low the pool was full, so what is saved goes into finer ground. **Where a body has rivers next to nothing changes:** small Nodes there take their Bounds from nine heights and always did. Fire Islands in the game draws the same picture, pixel for pixel, with 1 to 2 % fewer triangles, and Thousand Islands gains nothing. 300 m over the moon a few of the smallest craters no longer show: they did only because the ground was finer than the settings ask for.
+
+None of 53 million heights lay outside on five bodies with volcanoes and islands, none of 72 million on three with craters, and no bit of 4,400 Surface Chunks and 1.8 million places changed. `NodeBoundsLimit` holds steep volcanoes, islands and craters to six sides and 100 m now. On the smallest body there is, one Node in 4,000 is still 1.6 times over that, where many craters overlap.
+
 **Tried and left out:** saying a larger error for grids over 250 m, so that more craters show from orbit. High took 1.53 times the Nodes at 2 m, and from orbit nothing changed: a grid step was three pixels already.

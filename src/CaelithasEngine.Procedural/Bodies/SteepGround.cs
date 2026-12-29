@@ -18,10 +18,11 @@ internal sealed class SteepGround
     private readonly NodeLists _nodes;
     private readonly BodyGrid _grid;
     private readonly SteepShape _shape;
+    private readonly double _radius;
 
-    private SteepGround(SteepShape.Placed[] cones, (int, float)[] means, BodyGrid grid, SteepShape shape)
+    private SteepGround(SteepShape.Placed[] cones, (int, float)[] means, BodyGrid grid, SteepShape shape, double radius)
     {
-        (_cones, _means, _grid, _shape) = (cones, means, grid, shape);
+        (_cones, _means, _grid, _shape, _radius) = (cones, means, grid, shape, radius);
         var reached = new Dictionary<int, List<int>>();
         for (var k = 0; k < cones.Length; k++)
         {
@@ -83,7 +84,7 @@ internal sealed class SteepGround
             }
         }
 
-        return new SteepGround([.. cones], [.. means], map.Grid, new SteepShape(recipe.Seed.Derive("steep-volcanoes")));
+        return new SteepGround([.. cones], [.. means], map.Grid, new SteepShape(recipe.Seed.Derive("steep-volcanoes")), recipe.Radius);
     }
 
     /// <summary>Each of them.</summary>
@@ -179,9 +180,11 @@ internal sealed class SteepGround
     /// <param name="node">The Node.</param>
     /// <param name="centre">Its middle.</param>
     /// <param name="reach">From there to its farthest place, as a chord.</param>
+    /// <param name="kept">Bounds on how much of the noise stays there.</param>
     [HotPath]
-    public HeightRange Range(NodeId node, double3 centre, double reach)
+    public HeightRange Range(NodeId node, double3 centre, double reach, out (double Low, double High) kept)
     {
+        kept = (1, 1);
         var (low, high) = (0.0, 0.0);
         foreach (var k in _nodes.In(node))
         {
@@ -192,11 +195,30 @@ internal sealed class SteepGround
             {
                 var away = Math.Sqrt(square);
                 var (least, most) = _shape.Range(cone, Math.Max(0, away - reach) / cone.Reach, (away + reach) / cone.Reach);
-                (low, high) = (low + least, high + most);
+                var (nearest, farthest) = Around(cone, node.Level, centre, reach);
+                (low, high) = (low + Math.Max(least, nearest), high + Math.Min(most, farthest));
+
+                // More the farther from its middle. The way there is taken along the ground, a trace shorter than a chord.
+                kept = (kept.Low * SteepShape.Kept(new Height(Math.Max(0, away - reach) * 0.999 / cone.Reach)).Value, kept.High * SteepShape.Kept(new Height((away + reach) / cone.Reach)).Value);
             }
         }
 
         return new HeightRange(low, high);
+    }
+
+    // From its height in the middle and how steep it can be from there: of a small Node far less than all that may lie so far from the summit, which
+    // is the crater's whole depth and a gully's. As the ground itself and as either grid shows it.
+    private (double Low, double High) Around(in SteepShape.Placed cone, int level, double3 centre, double reach)
+    {
+        var (low, high) = (double.PositiveInfinity, double.NegativeInfinity);
+        for (var step = 0; step <= 2; step++)
+        {
+            var height = _shape.Rise<Height>(cone, centre, step == 0 ? 0 : RockyGround.GridOf(level, step), out _).Value;
+            (low, high) = (Math.Min(low, height), Math.Max(high, height));
+        }
+
+        var away = cone.Steepest * reach * _radius;
+        return (low - away, high + away);
     }
 
     /// <summary>How far a grid can miss them in a Node, in metres.</summary>
