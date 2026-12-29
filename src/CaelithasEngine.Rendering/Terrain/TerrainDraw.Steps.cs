@@ -111,7 +111,7 @@ internal sealed unsafe partial class TerrainDraw
         }
     }
 
-    // Reads only what stays as it is while the thread runs: UseSamples, UseHexTiling and Dispose stop it first. The main thread reads the
+    // Reads only what stays as it is while the thread runs: UseSamples, UseHexTiling, UseClasses and Dispose stop it first. The main thread reads the
     // results after IsDone or Wait.
     private sealed class StepWork
     {
@@ -125,10 +125,14 @@ internal sealed unsafe partial class TerrainDraw
         // Whether those through hexagons are made too: always where ground without a step has them already.
         private readonly bool _hexTiles;
 
+        // Those for ground by Surface Class where ground without a step has them.
+        private readonly bool _classes;
+
         public StepWork(TerrainDraw draw, VkPipelineCache cache, bool hexTiling)
         {
             (_draw, _cache, _water) = (draw, cache, draw._waterModules);
             _hexTiles = hexTiling || draw._hasHexTiles;
+            _classes = draw._hasClasses;
             MakesStillHexTiles = hexTiling && !draw._hasHexTiles;
             StillHexTiles = MakesStillHexTiles ? new VkPipeline[draw._pipelines.Length / 2] : [];
             Draws = new VkPipeline[draw._pipelines.Length / 2];
@@ -181,6 +185,11 @@ internal sealed unsafe partial class TerrainDraw
                 if (_hexTiles)
                 {
                     _draw.CreateHexPipelines(_cache, Draws, step: true, this);
+                }
+
+                if (_classes)
+                {
+                    _draw.CreateClassPipelines(_cache, Draws, step: true, this);
                 }
 
                 if (MakesStillHexTiles)

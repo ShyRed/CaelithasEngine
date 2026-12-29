@@ -422,33 +422,6 @@ public sealed class TerrainRenderingTests : IDisposable
             Assert.InRange(Middle(far, channel) / Middle(plain, channel), 0.95, 1.05);
         }
 
-        // One colour over all of it, the sward too.
-        terrain.Material = terrain.Material with { Tint = new float3(0.5f, 0.05f, 0.05f) };
-        var red = PngImage.Read(Shoot("bare-red"));
-        Assert.True(Middle(plain, 1) > Middle(plain, 0) && Middle(red, 0) > 2 * Middle(red, 1), $"{Middle(red, 0):F0} red to {Middle(red, 1):F0} green.");
-
-        // Snow at every height lies over it.
-        terrain.Material = terrain.Material with { Snow = TerrainSnow.Everywhere };
-        var white = PngImage.Read(Shoot("bare-white"));
-        Assert.InRange(Middle(white, 0) / Middle(white, 1), 0.8, 1.2);
-        terrain.Material = terrain.Material with { Snow = TerrainSnow.High };
-
-        // And over a high plain from so far off that the layers no longer show, but for its snow, unless it has none.
-        var tinted = terrain.Material;
-        renderer.RemoveTerrain(terrain);
-        terrain = renderer.AddTerrain(
-            new TerrainGenerator().Generate(new TerrainRecipe { Radius = 6_371_000, BaseHeight = 3_000, ContinentOctaves = 1, ContinentHeight = 1, DetailOctaves = 1, DetailHeight = 1 }, context),
-            terrain.Centre,
-            new TerrainOptions { PoolSlots = 2048 });
-        terrain.Material = tinted;
-        walker.EyeHeight = 8_000;
-        Settle(host, terrain);
-        white = PngImage.Read(Shoot("high-white"));
-        terrain.Material = tinted with { Snow = TerrainSnow.None };
-        red = PngImage.Read(Shoot("high-red"));
-        Assert.InRange(Middle(white, 0) / Middle(white, 1), 0.8, 1.2);
-        Assert.True(Middle(red, 0) > 2 * Middle(red, 1), $"{Middle(red, 0):F0} red to {Middle(red, 1):F0} green.");
-
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
 
         string Shoot(string name)
@@ -476,6 +449,82 @@ public sealed class TerrainRenderingTests : IDisposable
             }
 
             return sum / 400;
+        }
+    }
+
+    // Two Surface Classes side by side: each shows its own ground from 60 m up and from so far off that no texture does. A class without a ground of
+    // its own shows the other one, a new ground for one class leaves the other as it is, and without any both halves look alike. A steady Frame
+    // allocates nothing.
+    [Fact]
+    public void Each_Surface_Class_shows_its_own_ground_near_by_and_from_far()
+    {
+        using var folder = new TemporaryFolder();
+        using var host = Start(nameof(TerrainRenderingTests) + " classes", folder, new int2(256, 144), null, []);
+        var renderer = host.Game.Rendering;
+        renderer.Hdr = HdrMode.Sdr;
+        renderer.PostEffects = PostEffects.None;
+        renderer.Light = Sun with { Direction = Place };
+        var surface = new HalvedSurface(Hills(), Place);
+        var terrain = renderer.AddTerrain(surface, new UniversePosition(new ReferenceFrames().Root, default), new TerrainOptions { PixelError = 2, PoolSlots = 2048 });
+        var context = new GenContext(new GenScratch(0));
+        TerrainLayer Layer(MaterialTemplate template) =>
+            new(renderer.CreateMaterial(new MaterialTextureGenerator().Generate(MaterialRecipe.From(template, Seed.From(16), 64), context)));
+        var (soil, rock) = (Layer(MaterialTemplate.Soil), Layer(MaterialTemplate.Rock));
+        var red = new ClassGround(soil, new float3(0.5f, 0.05f, 0.05f)) { IsTinted = true };
+        var usual = new TerrainMaterial { Shore = soil, Flat = soil, Steep = rock };
+        terrain.Material = usual with { Classes = new GroundByClass(other: red).With("east", new ClassGround(rock, new float3(0.05f, 0.05f, 0.5f)) { IsTinted = true }) };
+        var walker = new GroundCamera(surface, terrain.Centre, Place, North) { EyeHeight = 60, Pitch = -1.5 };
+        renderer.AddView(walker.Camera);
+        foreach (var height in (double[])[60, 20_000])
+        {
+            walker.EyeHeight = height;
+            Settle(host, terrain);
+            var image = PngImage.Read(Shoot($"classes-{height}"));
+            var (west, east) = (Half(image, 0), Half(image, 1));
+            Assert.True(west.X > 2 * west.Z && east.Z > 2 * east.X, $"From {height} m the west is {west}, the east {east}.");
+        }
+
+        Allocations.AssertNone(host.Client.RunFrame, runs: 10);
+
+        // A meadow's sward in place of the blue, and then no classes at all.
+        terrain.Material = terrain.Material with { Classes = terrain.Material.Classes!.With("east", new ClassGround(soil, new float3(0.05f, 0.4f, 0.05f)) { Grows = true }) };
+        var meadow = PngImage.Read(Shoot("classes-meadow"));
+        Assert.True(Half(meadow, 0).X > 2 * Half(meadow, 0).Z && Half(meadow, 1).Y > 2 * Half(meadow, 1).X, $"The west is {Half(meadow, 0)}, the meadow {Half(meadow, 1)}.");
+        terrain.Material = usual;
+        var plain = PngImage.Read(Shoot("classes-none"));
+        Assert.InRange(Half(plain, 0).X / Half(plain, 1).X, 0.9, 1.1);
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
+
+        string Shoot(string name)
+        {
+            var file = folder.Combine("out", name + ".png");
+            host.Client.RunFrame();
+            var shot = renderer.TakeScreenshot(file);
+            Eventually.Until(
+                () =>
+                {
+                    host.Client.RunFrame();
+                    return shot.IsFinished;
+                },
+                "a screenshot");
+            Assert.True(shot.IsWritten, shot.Failure);
+            return file;
+        }
+
+        // The mean colour of a half, but for a tenth of the width at the border and at the picture's edge.
+        static double3 Half(PngImage image, int half)
+        {
+            var (sum, tenth) = (default(double3), image.Width / 10);
+            for (var y = 0; y < image.Height; y += 2)
+            {
+                for (var x = tenth; x < 4 * tenth; x += 2)
+                {
+                    var at = (half * image.Width / 2) + x;
+                    sum += new double3(image.Sample(at, y, 0), image.Sample(at, y, 1), image.Sample(at, y, 2));
+                }
+            }
+
+            return sum;
         }
     }
 

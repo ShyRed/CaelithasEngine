@@ -38,9 +38,13 @@ internal readonly record struct TerrainNode(SelectedNode Selection, int Slot, No
 
     // Whether it did in this Frame of a fade.
     public bool Moved { get; init; }
+
+    // What covers most of it (NodeClasses).
+    public ulong Classes { get; init; }
 }
 
-internal readonly record struct CoarserTile(int Slot, bool HasDepths, bool IsStep);
+// Classes: what covers most of it (NodeClasses), as a Node far off is drawn by its parent's points.
+internal readonly record struct CoarserTile(int Slot, bool HasDepths, bool IsStep, ulong Classes);
 
 // A resident Node's liquid: what it is, null for a dry Node, and its level; whether it covers all the Node's ground;
 // whether so few triangles draw it that no pixel shows (TerrainDraw.DrownedStep); the sphere it is culled by; and how high
@@ -118,6 +122,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
 
     private readonly Dictionary<NodeId, int> _resident;
     private readonly NodeId[] _slotNode;
+    private readonly ulong[] _slotClasses;
     private readonly long[] _slotUsed;
     private readonly long[] _slotHeld;
     private readonly NodeBounds[] _slotBounds;
@@ -197,6 +202,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         var slots = options.PoolSlots;
         _resident = new Dictionary<NodeId, int>(slots);
         _slotNode = new NodeId[slots];
+        _slotClasses = new ulong[slots];
         _slotUsed = new long[slots];
         _slotHeld = new long[slots];
         _slotBounds = new NodeBounds[slots];
@@ -713,8 +719,9 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     private TerrainNode Drawn(in SelectedNode node, int slot, in NodeBounds bounds) => new(node, slot, bounds)
     {
         IsStep = _slotStep[slot] == SlotStep.New,
+        Classes = _slotClasses[slot],
         Coarser = node.Node.Level > 0 && _resident.TryGetValue(node.Node.Parent, out var parent)
-            ? new CoarserTile(parent, _slotHasDepths.Length > 0 && _slotHasDepths[parent], _slotStep[parent] == SlotStep.New && _slotStep[slot] != SlotStep.Same)
+            ? new CoarserTile(parent, _slotHasDepths.Length > 0 && _slotHasDepths[parent], _slotStep[parent] == SlotStep.New && _slotStep[slot] != SlotStep.Same, _slotClasses[parent])
             : null,
     };
 
@@ -857,6 +864,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
 
         _resident.Add(node, slot);
         _slotNode[slot] = node;
+        _slotClasses[slot] = NodeClasses.Of(chunk);
         (_slotUsed[slot], _slotHeld[slot]) = (used, held);
         if (node.Level > 0 && _resident.TryGetValue(node.Parent, out var parent))
         {

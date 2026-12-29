@@ -41,20 +41,13 @@ The player's way to other planets, and the run steps for looking at generated bo
 - **The exposure may go higher** than at home, up to EV 16, and as much more as the sun is brighter than Earth's.
 - **No moon, planet or other world stands in the sky** there yet.
 
-### Its ground's colour
+### Its ground
 
-A stand-in until ground layers go by Surface Class (W7b), which deletes it: one colour for all of the ground (`WorldTint`, `TerrainMaterial.Tint`), over which the layers' fine detail fades out from 200 to 800 m away. Without it bare rock and desert were as green as the home. The colours are from [measured reflectances](../research/orbit-views.md#reflectances).
+By Surface Class ([terrain-classes.md](terrain-classes.md)): `WorldGrounds` says what each class looks like, with three materials for all of them, most in the class's own colour, until every Biome has its own (W7c). The colours are from [measured reflectances](../research/orbit-views.md#reflectances) where those have them; lava, ash, scree and river beds have first guesses [A].
 
-| World | Colour | Snow |
-| --- | --- | --- |
-| No air, under 0.02 bar | the Moon's grey | none |
-| Land colder than 263 K in the mean, at its own height | the Moon's grey | on all that isn't steep |
-| Dry: under three quarters of the rain at Köppen's border of dry climates | from between meadow and desert to a desert's sand and rock, which it is at half that rain | as at home, none on a full desert |
-| Any other | the home's layers | as at home: high up |
-
-Land warmer than 295 K has no snow either.
-
-It takes the mean of all land, so a world has no belts of desert and forest yet.
+- **A place shows what its planet's name says** (the maintainer). Where a Climate honestly says otherwise the planet's own Recipe answers, never the default table. **Ice World** has a row that keeps ground white which gets no snow at all, nearly half of its land. **Giant Mountains** lands in a valley with 2 to 3 cm of rain a year, a desert even with three times as much; it keeps green ground and snow by height until its mountains get their new shape. **Fire Islands** is 27 °C warm instead of 20, or its landing would lie in lasting ice.
+- **Snow goes by the Climate, not by height,** so some peaks that were white are bare: One Continent's two at 3,500 m have a mean of +0.7 to +1.5 °C, River Country's +3 to +4.
+- **What is one for a whole world** goes by `WorldKind`, from its air and the mean warmth and rain of its land: its cliffs' colour, its stones and how its ground varies from far.
 
 **No visible repeat,** though no grass hides it: from Medium up its ground is read through hexagons, and patches vary it from 128 m on. At Low, without hexagons, the patches begin at 14 to 40 m ([texture-repeat.md](texture-repeat.md)).
 

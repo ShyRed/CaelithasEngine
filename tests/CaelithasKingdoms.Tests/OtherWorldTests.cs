@@ -3,7 +3,6 @@ using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Procedural.Bodies;
 using CaelithasEngine.Procedural.Lookouts;
 using CaelithasEngine.Procedural.Climate;
-using CaelithasEngine.Rendering.Terrain;
 using CaelithasEngine.UI.Bodies;
 using CaelithasEngine.Universe;
 using CaelithasKingdoms.Game;
@@ -220,20 +219,20 @@ public sealed class OtherWorldTests
         Assert.Equal(steps, Tour.Parse(value).Steps.Length);
     }
 
-    // The ground's colour, a stand-in until W7b: by the warmth and rain of the land alone, not of the sea beside it, and without air by
-    // neither. Red and blue against green say which one it is. Only a warm desert has stones.
+    // What kind of world it is: by the warmth and rain of the land alone, not of the sea beside it, and without air by neither. Only a warm desert has
+    // stones.
     [Theory]
-    [InlineData(1, 200, 288, 0.9, null, null, TerrainSnow.High, 0)]
-    [InlineData(1, 200, 288, 0.35, null, null, TerrainSnow.High, 0)]
-    [InlineData(1, 200, 288, 0.247, 1.27, 0.51, TerrainSnow.High, 0)]
-    [InlineData(1, 200, 288, 0.05, 1.45, 0.59, TerrainSnow.None, 1)]
-    [InlineData(1, 200, 270, 0.02, 1.45, 0.59, TerrainSnow.High, 0)]
-    [InlineData(1, 200, 305, 2.0, null, null, TerrainSnow.None, 0)]
-    [InlineData(1, 200, 265, 0.07, null, null, TerrainSnow.High, 0)]
-    [InlineData(1, 3_000, 280, 0.9, 1.27, 0.84, TerrainSnow.Everywhere, 0)]
-    [InlineData(1, 200, 220, 0.05, 1.27, 0.84, TerrainSnow.Everywhere, 0)]
-    [InlineData(0, 200, 220, 0.05, 1.27, 0.84, TerrainSnow.None, 0)]
-    public void A_world_without_the_homes_warmth_and_rain_has_a_ground_colour_of_its_own(double pressure, float height, float kelvin, float rain, double? red, double? blue, TerrainSnow snow, int stones)
+    [InlineData(1, 200, 288, 0.9, "Green", 0)]
+    [InlineData(1, 200, 288, 0.35, "Green", 0)]
+    [InlineData(1, 200, 288, 0.247, "Steppe", 0)]
+    [InlineData(1, 200, 288, 0.05, "Desert", 1)]
+    [InlineData(1, 200, 270, 0.02, "ColdDesert", 0)]
+    [InlineData(1, 200, 305, 2.0, "Green", 0)]
+    [InlineData(1, 200, 265, 0.07, "Green", 0)]
+    [InlineData(1, 3_000, 280, 0.9, "Frozen", 0)]
+    [InlineData(1, 200, 220, 0.05, "Frozen", 0)]
+    [InlineData(0, 200, 220, 0.05, "Airless", 0)]
+    public void A_worlds_kind_follows_from_its_air_and_its_lands_warmth_and_rain(double pressure, float height, float kelvin, float rain, string kind, int stones)
     {
         var grid = BodyGrid.Whole(BodyGrid.MinSize);
 
@@ -241,13 +240,8 @@ public sealed class OtherWorldTests
         BodyLayer<float> Layer(string name, float land, float sea, double from = 0) => new(name, [.. Enumerable.Range(0, grid.Count).Select(cell => grid.Direction(cell).Z > from ? land : sea)]);
         var map = new BodyMap(grid, Layer("height", height, -3_000, from: 0.5), Layer("temperature", kelvin, 290), Layer("rain", rain, 1), Layer("season-cosine", 0, 0), Layer("season-sine", 0, 0), Layer("runoff", 0, 0));
 
-        var tint = WorldTint.Of(map, BodyRecipe.Temperate, pressure, DawnScene.Meadow);
-        Assert.Equal((red is null, snow, stones), (tint.Colour is null, tint.Snow, WorldStones.On(tint, Seed.From(1)).Length));
-        if (tint.Colour is { } colour)
-        {
-            Assert.Equal(red!.Value, colour.X / colour.Y, 0.01);
-            Assert.Equal(blue!.Value, colour.Z / colour.Y, 0.01);
-        }
+        var found = WorldKinds.Of(map, BodyRecipe.Temperate, pressure);
+        Assert.Equal((kind, stones), (found.ToString(), WorldStones.On(found, Seed.From(1)).Length));
     }
 
     // A place found before is kept while the sun stands well there, now and five minutes of play later, and looked for again after. One is

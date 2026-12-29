@@ -3,6 +3,7 @@ using CaelithasEngine.Procedural.Bodies;
 using CaelithasEngine.Procedural.Lookouts;
 using CaelithasEngine.UI.Bodies;
 using CaelithasEngine.Universe.Rails;
+using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasKingdoms.Game;
 
@@ -18,6 +19,23 @@ internal static class Planets
     // Places along it; the first is the body's own.
     public const int Places = 8;
 
+    // Half of Ice World's land gets next to no snow, and by its Climate would be bare. Here even the little there is stays, as none ever melts.
+    private static SurfaceClasses WhiteAllOver { get; } = SurfaceClasses.Default.Before("polar desert", new SurfaceClass("frost") { Warmest = (null, 263) });
+
+    // Giant Mountains lands in a valley that its Climate leaves without rain. Until its mountains get their new shape, and with it another place, it
+    // keeps the look it had: green all over, with snow from about 2,400 m up.
+    private static SurfaceClasses GreenBelowSnow { get; } =
+    [
+        new SurfaceClass("shallows") { Liquid = SurfaceLiquid.Sea, OverSea = (-6, null) },
+        new SurfaceClass("sea") { Liquid = SurfaceLiquid.Sea },
+        new SurfaceClass("river bed") { OverWater = (null, 0) },
+        new SurfaceClass("rock") { Slope = (35, null) },
+        new SurfaceClass("snow") { Height = (2_400, null) },
+        new SurfaceClass("beach") { OverSea = (0, 4.6), Beside = 80 },
+        new SurfaceClass("river bank") { OverWater = (null, 3) },
+        new SurfaceClass("temperate forest"),
+    ];
+
     // Picked by their maps, then looked at in the game.
     public static IReadOnlyList<BodyChoice> Examples { get; } =
     [
@@ -30,7 +48,7 @@ internal static class Planets
         {
             About = "Mild, 15 °C. Nearly all land in one piece, and an ocean round it.",
         },
-        new("Giant Mountains", BodyRecipe.Temperate with { Seed = Seed.From(8), OceanShare = 0.5, Relief = 2, Tectonics = new Tectonics { Strength = 2 } })
+        new("Giant Mountains", BodyRecipe.Temperate with { Seed = Seed.From(8), OceanShare = 0.5, Relief = 2, Tectonics = new Tectonics { Strength = 2 }, SurfaceClasses = GreenBelowSnow })
         {
             About = "Mild, 15 °C. Mountain belts more than 20 km high.",
             Tag = LookoutWishes.HighMountains,
@@ -39,7 +57,7 @@ internal static class Planets
         {
             About = "Hot, 40 °C, and without any water. Heights nearly twice Earth's.",
         },
-        new("Ice World", BodyRecipe.Frozen with { Seed = Seed.From(7), OceanShare = 0.6 })
+        new("Ice World", BodyRecipe.Frozen with { Seed = Seed.From(7), OceanShare = 0.6, SurfaceClasses = WhiteAllOver })
         {
             About = "Frozen from pole to pole all year, −60 °C.",
         },
@@ -50,10 +68,10 @@ internal static class Planets
         },
         new("Fire Islands", BodyRecipe.Temperate with
         {
-            Seed = Seed.From(16), OceanShare = 0.7, MeanTemperature = 293, Valleys = 1, Landforms = new Landforms { VolcanoChains = 3, SteepVolcanoes = 3, OldRanges = 1 },
+            Seed = Seed.From(16), OceanShare = 0.7, MeanTemperature = 300, Valleys = 1, Landforms = new Landforms { VolcanoChains = 3, SteepVolcanoes = 3, OldRanges = 1 },
         })
         {
-            About = "Warm, 20 °C. Volcanoes in rows in the sea and along its mountains.",
+            About = "Hot, 27 °C. Volcanoes in rows in the sea and along its mountains.",
             Tag = LookoutWishes.Volcano,
         },
     ];
