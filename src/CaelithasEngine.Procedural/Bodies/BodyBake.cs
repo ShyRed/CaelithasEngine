@@ -53,6 +53,10 @@ public sealed class BodyBake
     /// <summary>What the body is made from: what was asked for, or the nearest there is (<see cref="BodyReport.Made"/>).</summary>
     public BodyRecipe Recipe { get; }
 
+    /// <summary>Names the coarse map, before it is there too: by all it is made from and the version of every stage. Two bodies with one key
+    /// have the same ground, so a log that holds it says which body a picture or a measurement was of.</summary>
+    public UInt128 Key => Steps[^1].Key;
+
     /// <summary>The first look, 64 cells along each cube face's edge; null until its last stage is done. While the body is
     /// <see cref="BodyBakeState.Resting"/> it has layer <c>height</c> alone, which is all that is needed to see it.</summary>
     public BodyMap? Shape { get; private set; }

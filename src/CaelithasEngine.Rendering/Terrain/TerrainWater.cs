@@ -34,6 +34,8 @@ internal struct TerrainWater
     private static readonly (double3 Vector, double Speed, double Start)[] _waves = MakeWaves();
 
     public ulong Depths;
+    public ulong Lines;
+    public ulong Unused;
     public uint ShoreRow;
     public float Slope;
     public float4 Foam;
@@ -41,15 +43,16 @@ internal struct TerrainWater
     public float4 Swash;
     public WaveRows Waves;
 
-    // The liquid of a terrain whose depths the Tile Pool keeps at an address, for an eye in body axes. seconds: the
+    // The liquid of a terrain whose depths and river lines the Tile Pool keeps at two addresses, for an eye in body axes. seconds: the
     // ripples' clock.
     [HotPath]
-    public static TerrainWater Of(ulong depths, uint shoreRow, float4 sward, double3 eye, double seconds)
+    public static TerrainWater Of(ulong depths, ulong lines, uint shoreRow, float4 sward, double3 eye, double seconds)
     {
         const double cells = 1 / FoamCell;
         var water = new TerrainWater
         {
             Depths = depths,
+            Lines = lines,
             ShoreRow = shoreRow,
             Slope = (float)Math.Sqrt(2 * (SlopeVariance - FinestVariance) / (WaveCount * (8.0 / 15))),
             Foam = new float4((float)Wrap(eye.X * cells, FoamPeriod), (float)Wrap(eye.Y * cells, FoamPeriod), (float)Wrap(eye.Z * cells, FoamPeriod), (float)cells),

@@ -118,7 +118,7 @@ internal sealed class FineSurface : ISurface
         }
 
         var height = _ground.Height(direction, isSparse: true, grid: 0, out var water);
-        level = Math.Max(water, _sea.Level);
+        level = Math.Max(water.Level, _sea.Level);
         return height;
     }
 
@@ -166,7 +166,7 @@ internal sealed class FineSurface : ISurface
         public double Height(double3 direction) =>
             Rivers is null ? coarse.Height(direction) + change.Sample(direction) : Height(direction, isSparse: true, grid: 0, out _);
 
-        public double Height(double3 direction, bool isSparse, double grid, out double water) => coarse.Height(direction, Change(direction), isSparse, grid, out water);
+        public double Height(double3 direction, bool isSparse, double grid, out RiverWater water) => coarse.Height(direction, Change(direction), isSparse, grid, out water);
 
         public double Change(double3 direction) => change.Sample(direction);
 
