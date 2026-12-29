@@ -608,6 +608,18 @@ _Avoid_: voxel (voxels are world-aligned)
 Two grey blocks the final pass draws at absolute nits, outside the tonemap, so a player can find the display's real peak by eye. The HDR calibration Screen shows one.
 _Avoid_: test card, HGIG pattern
 
+**Effect**:
+Something drawn for its look alone, made of short-lived particles or lasting ones: a fire, sparks, smoke, dust under a foot. It touches, burns and changes nothing.
+_Avoid_: particle system (the means, not the thing), emitter (an Emitter is where sound comes from), VFX
+
+**Effect Recipe**:
+The Recipe of an Effect: its Seed and its Effect Parts. Data without a GPU, so a server or a save can name one.
+_Avoid_: emitter Recipe, effect preset
+
+**Effect Part**:
+One kind of particle in an Effect, such as a campfire's sparks: how many are born and where, how they move and what they look like over their life.
+_Avoid_: emitter, layer (a Scatter Layer places things), module
+
 **Post Effects**:
 What a Shading Preset does to the Scene Target before and in the tonemap: bloom, the sun's glare, local exposure, Night Vision and the tone curve. One record per preset, Photoreal by default, set on the renderer since every View shares the Scene Target; the player's Settings turn each effect off.
 _Avoid_: post stack, post-processing chain, filters
