@@ -314,6 +314,10 @@ internal sealed class IslandGround
     public double Kept(double3 place) =>
         _near[_grid.CellAt(place)] ? 1 - (HillNoise.Ease(_share.Sample(place) / Whole) * HillNoise.Ease((-_map.Sample(place) - _shore) / (_free - _shore))) : 1;
 
+    /// <summary>Whether they change anything in a Node.</summary>
+    [HotPath]
+    public bool Reaches(NodeId node) => _share.Range(node).Max > 0;
+
     /// <summary>Bounds on what they add in a Node.</summary>
     /// <param name="node">The Node.</param>
     /// <param name="centre">Its middle.</param>
