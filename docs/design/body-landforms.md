@@ -30,7 +30,7 @@ The maintainer: "I want all features available as building blocks / recipies for
 | **Small volcanic cones, calderas** | Stamps per Node | **W3b**, after W5e's first part |
 | **Steep volcanoes** such as Fuji, 6 to 25 km in radius | Stamps: their mean in the coarse map, the rest on the ground | Built (W3b) |
 | **Small islands:** archipelagos of drowned hills | Hills on the ground, where a layer of the map says so | Built (W3b) |
-| **Craters,** from large basins to small bowls | Stamps | **W3c**, after W7b: bare ground needs its own layers to look right |
+| **Craters,** from large basins to small bowls | Stamps on the ground | Built (W3c, first part). Rows on the planet screen and a moon in the menu come next, then large ones in the coarse map for bodies with rain or a sea, then terraces |
 | **Airless ground:** rays, regolith | Look | **W3d**, after W3c |
 | Dunes | Pattern from wind and sand | After the phase: needs W7c's sand |
 | Canyons, rifts, scarps | Stamps along a line | After the phase |
@@ -117,6 +117,10 @@ The maintainer: "I want all features available as building blocks / recipies for
 **One system for ribs and crests:** W5h builds it for mountains. Once it is in, the islands' high ground asks it, in a change of its own by the islands' slice; the crests that draw the coastline stay here, as they have to be known before the level is counted. It must add nothing at the sea's level, or shores would move.
 
 **Limits:** none on a body without a sea or all of sea, and none on the first shape but pinned ones: they come with the coarse map. A pinned one can lie in the deep sea; what of it lies on land stays land. The sea's share stays as asked by the map's cells, so truly it loses the islands' own area. Large islands, up to some 2,000 km², have no rivers: the map would have to call their cells land before the Climate, and its cells of 39 km hold only the largest. Towers of karst, long islands side by side and rings of coral are other shapes, not built. The same hills on a plain would be hill country; that needs rivers that go round them. At High a steep bank can show dark teeth at its foot, from the shadows' coarser grid; the full one only moves them ([counts](../plans/worlds-results-stamps.md#fifth-part-archipelagos)).
+
+## Craters
+
+`Landforms.ResurfacingAge`, `Landforms.Craters` and pins of kind `Crater`: a page of their own, [body-craters.md](body-craters.md).
 
 ## Old ranges
 

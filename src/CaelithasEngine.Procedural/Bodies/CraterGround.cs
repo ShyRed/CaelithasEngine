@@ -1,0 +1,374 @@
+using System.Runtime.CompilerServices;
+using Brutal.Numerics;
+using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Procedural.Climate;
+using CaelithasEngine.Procedural.Scatter;
+using CaelithasEngine.Procedural.Terrain;
+using CaelithasEngine.Universe.Surfaces;
+
+namespace CaelithasEngine.Procedural.Bodies;
+
+/// <summary>A body's craters on its ground (<see cref="CraterField"/>).</summary>
+/// <remarks>
+/// <para>
+/// Craters add to the ground, and a younger one clears away what older ones of its size and smaller had made there. Of a much larger one it
+/// takes nothing: it lies on that one's floor or wall. So nothing has to know how high the ground stood when one fell.
+/// </para>
+/// <para>
+/// Who asks about a place looks at those of a small block of ground around it, and each thread keeps the blocks it used last. A block's list comes from that
+/// of the block two levels above it, and only the kinds too narrow for that one are looked for anew. The lists only save time: whichever block a
+/// place is asked in, it finds the same craters in the same order.
+/// </para>
+/// </remarks>
+[Deterministic]
+internal sealed class CraterGround
+{
+    // A block of a level lists all wider than this share of it. So a block of eight steps lists all that such a grid shows.
+    private const double Listed = 3.0 / 8;
+
+    // A grid this fine shows them as they are, in metres: that of the level things are placed on.
+    private const double Fine = SurfaceScatter.MaxNodeSide / SurfaceChunk.Quads;
+
+    // How many lie over each other at a place at most; what is more is left out, the narrowest first. There are some five.
+    private const int MostAtPlace = 64;
+
+    private static long _made;
+
+    [ThreadStatic]
+    private static Room? _room;
+
+    private readonly CraterField _field;
+    private readonly double _radius;
+
+    // The first kind each level's blocks list, and the first level whose blocks list all.
+    private readonly int[] _firsts = new int[NodeId.MaxLevel + 1];
+    private readonly int _finest;
+    private readonly long _number = Interlocked.Increment(ref _made);
+
+    /// <param name="asked">What there is to be.</param>
+    /// <param name="seed">The body's.</param>
+    public CraterGround(in CraterParameters asked, Seed seed)
+    {
+        (_field, _radius) = (new CraterField(asked, seed), asked.Radius);
+        _finest = -1;
+        for (var level = 0; level < _firsts.Length; level++)
+        {
+            _firsts[level] = _field.FirstOver(Listed * SideOf(level));
+            _finest = _finest < 0 && _firsts[level] == 0 ? level : _finest;
+        }
+
+        All = new HeightRange(_field.MostPinned.Low - _field.Deepest[^1], _field.MostPinned.High + _field.Highest[^1]);
+    }
+
+    /// <summary>Bounds on what they add anywhere, in metres.</summary>
+    public HeightRange All { get; }
+
+    /// <summary>Those of a body; null where it asks for none.</summary>
+    public static CraterGround? Of(in BodyRecipe recipe) => ParametersOf(new BodyInput(recipe)) is { } asked ? new CraterGround(asked, recipe.Seed) : null;
+
+    /// <summary>What a body asks for, with what it leaves open worked out; null for none.</summary>
+    public static CraterParameters? ParametersOf(BodyInput body)
+    {
+        var asked = body.Recipe.Landforms;
+        var (age, shape) = (asked.ResurfacingAge ?? OwnAge(body), asked.Craters);
+        if (((age <= 0 || shape.Amount <= 0) && !HasPin(asked)) || IsWet(body))
+        {
+            return null;
+        }
+
+        // Air breaks up what would dig a hole of some 20 m for each bar.
+        var largest = shape.Largest ?? (CraterField.MostShare * body.Recipe.Radius);
+        var smallest = Math.Min(largest, shape.Smallest ?? Math.Max(CraterShape.LeastSmallest, 20 * body.Nature.Pressure));
+        return new CraterParameters(
+            age, shape, asked.Pins, CraterWear.Of(body.Nature, shape.Wear), body.Recipe.Radius, body.Nature.Gravity * 9.82, smallest, largest);
+    }
+
+    /// <summary>Whether a body asks for craters that it can't have.</summary>
+    public static bool LeavesOut(BodyInput body) => IsWet(body) && (body.Recipe.Landforms.ResurfacingAge > 0 || HasPin(body.Recipe.Landforms));
+
+    private static bool HasPin(in Landforms asked)
+    {
+        foreach (var pin in asked.Pins)
+        {
+            if (pin.Kind == LandformKind.Crater)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>How deep all of a body's craters can go together at most, in metres, so that hills and craters stay within half the radius.</summary>
+    public static double RoomOf(BodyInput body) => ParametersOf(body) is { Age: > 0 } asked ? 0.5 * asked.Largest : 0;
+
+    /// <summary>How old a body's ground is by itself, in millions of years: plates make it new, thin air wears it, a small dead one keeps all.</summary>
+    public static double OwnAge(BodyInput body) =>
+        IsWet(body) ? 0 : body.Recipe.Tectonics.Style != TectonicStyle.None ? 500 : body.Nature.Pressure > 0 ? 3_700 : 4_000;
+
+    /// <summary>Whether a body has a sea or rain. Then it has no craters for now: its rivers and shores know nothing of them, and would run
+    /// through them.</summary>
+    public static bool IsWet(BodyInput body) =>
+        body.Nature.OceanShare > 0 || (body.Recipe is { Rainfall: > 0, RainFactor: > 0 } && body.Nature.Pressure >= BodyNature.TriplePoint);
+
+    /// <summary>What they add at a place, in metres.</summary>
+    /// <param name="place">A unit direction.</param>
+    /// <param name="grid">Between the points of the grid it is for, as a chord; 0 for the ground itself.</param>
+    /// <param name="slope">How that changes, per unit of direction.</param>
+    [HotPath]
+    [SkipLocalsInit]
+    public double Rise(double3 place, double grid, out double3 slope)
+    {
+        var room = _room ?? Take();
+        var coarse = Math.Max(0, (grid * _radius) - Fine);
+        var near = ListOf(room, CubeSphere.NodeAt(place, LevelFor(room, coarse)));
+        Span<Part> parts = stackalloc Part[MostAtPlace];
+        var count = 0;
+        for (var k = 0; k < near.Length; k++)
+        {
+            ref readonly var crater = ref near[k];
+            var away = place - crater.At;
+            var square = SphereWays.Square(away);
+            if (square >= crater.Reach * crater.Reach || count == MostAtPlace)
+            {
+                continue;
+            }
+
+            var shown = Crater.ShownOn(crater.Width, coarse);
+            if (shown <= 0)
+            {
+                continue;
+            }
+
+            var far = Math.Sqrt(square);
+            var x = far * crater.PerWay;
+            ref var part = ref parts[count++];
+            part.Crater = k;
+            part.Rise = shown * crater.Rise(x, coarse, out var rises);
+            part.Cleared = shown * Crater.Cleared(x, out var clears);
+
+            // Per chord; the way out from its middle.
+            var outward = far > 0 ? away * (shown * crater.PerWay / far) : default;
+            (part.RiseSlope, part.ClearedSlope) = (outward * rises, outward * clears);
+        }
+
+        var sum = 0.0;
+        slope = default;
+        parts = parts[..count];
+        for (var i = 0; i < parts.Length; i++)
+        {
+            ref readonly var own = ref parts[i];
+            var (left, lost) = (1.0, default(double3));
+            for (var k = 0; k < parts.Length; k++)
+            {
+                ref readonly var other = ref parts[k];
+                if (other.Cleared <= 0 || near[other.Crater].Over(near[own.Crater]) is not (> 0 and var over))
+                {
+                    continue;
+                }
+
+                var stays = 1 - (other.Cleared * over);
+                lost = (lost * stays) - (other.ClearedSlope * (over * left));
+                left *= stays;
+            }
+
+            sum += own.Rise * left;
+            slope += (own.RiseSlope * left) + (lost * own.Rise);
+        }
+
+        return sum;
+    }
+
+    /// <summary>Bounds on what they add in a Node: those as wide as it one by one, and room for all that are narrower.</summary>
+    /// <param name="node">The Node.</param>
+    /// <param name="centre">Its middle.</param>
+    /// <param name="reach">From there to its farthest place, as a chord.</param>
+    [HotPath]
+    [SkipLocalsInit]
+    public HeightRange Range(NodeId node, double3 centre, double reach)
+    {
+        var room = _room ?? Take();
+        var near = ListOf(room, HomeOf(node));
+        var first = _field.FirstOver(SideOf(node.Level));
+        var (low, high) = (-_field.Deepest[first], _field.Highest[first]);
+        Span<Bound> bounds = stackalloc Bound[MostAtPlace];
+        var count = 0;
+        for (var k = 0; k < near.Length; k++)
+        {
+            ref readonly var crater = ref near[k];
+            if (crater.Kind < first)
+            {
+                continue;
+            }
+
+            var far = Math.Sqrt(SphereWays.Square(centre - crater.At));
+            if (far >= crater.Reach + reach)
+            {
+                continue;
+            }
+
+            var (from, to) = (Math.Max(0, far - reach) * crater.PerWay, (far + reach) * crater.PerWay);
+            var (least, most) = crater.Range(from, to);
+            if (count == MostAtPlace)
+            {
+                (low, high) = (low + Math.Min(0, least), high + Math.Max(0, most));
+                continue;
+            }
+
+            ref var bound = ref bounds[count++];
+            (bound.Crater, bound.Low, bound.High) = (k, least, most);
+            (bound.MostCleared, bound.LeastCleared) = (Crater.Cleared(from, out _), Crater.Cleared(to, out _));
+        }
+
+        bounds = bounds[..count];
+        for (var i = 0; i < bounds.Length; i++)
+        {
+            ref readonly var own = ref bounds[i];
+            var (least, most) = (1.0, 1.0);
+            for (var k = 0; k < bounds.Length; k++)
+            {
+                ref readonly var other = ref bounds[k];
+                if (other.MostCleared > 0 && near[other.Crater].Over(near[own.Crater]) is > 0 and var over)
+                {
+                    (least, most) = (least * (1 - (over * other.MostCleared)), most * (1 - (over * other.LeastCleared)));
+                }
+            }
+
+            low += Math.Min(own.Low * least, own.Low * most);
+            high += Math.Max(own.High * least, own.High * most);
+        }
+
+        return new HeightRange(low, high);
+    }
+
+    // Once for each thread.
+    private static Room Take() => _room = new Room();
+
+    private double SideOf(int level) => Math.PI / 2 * _radius / (1L << level);
+
+    // A Node's own block, or the one it lies in.
+    private NodeId HomeOf(NodeId node)
+    {
+        var up = node.Level - (_finest < 0 ? NodeId.MaxLevel : _finest);
+        return up <= 0 ? node : new NodeId(node.Face, node.Level - up, node.X >> up, node.Y >> up);
+    }
+
+    // The coarsest blocks that list all a grid shows.
+    private int LevelFor(Room room, double coarse)
+    {
+        if (room.Number == _number && room.Coarse == coarse)
+        {
+            return room.Level;
+        }
+
+        var level = 0;
+        if (coarse <= 0)
+        {
+            level = _finest;
+        }
+        else
+        {
+            var first = _field.FirstOver(Crater.NarrowestOn(coarse));
+            while (level < _finest && _firsts[level] > first)
+            {
+                level++;
+            }
+        }
+
+        (room.Number, room.Coarse, room.Level) = (_number, coarse, level);
+        return level;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private ReadOnlySpan<Crater> ListOf(Room room, NodeId node)
+    {
+        ref var block = ref room.BlockOf(node);
+        if (block.Number != _number || block.Node != node)
+        {
+            Fill(room, node, ref block);
+        }
+
+        return block.Craters.AsSpan(0, block.Count);
+    }
+
+    // The blocks above lie in rows of their own, so filling them never takes this one's place.
+    private void Fill(Room room, NodeId node, ref Block block)
+    {
+        var centre = RockyGround.Centre(node, out var reach);
+        reach *= 1.000_001;
+        block.Number = 0;
+        block.Count = 0;
+        block.Craters ??= new Crater[16];
+        var to = _field.Kinds;
+        if (node.Level >= 2)
+        {
+            foreach (ref readonly var crater in ListOf(room, node.Parent.Parent))
+            {
+                var limit = crater.Reach + reach;
+                if (SphereWays.Square(crater.At - centre) < limit * limit)
+                {
+                    if (block.Count == block.Craters.Length)
+                    {
+                        Array.Resize(ref block.Craters, 2 * block.Count);
+                    }
+
+                    block.Craters[block.Count++] = crater;
+                }
+            }
+
+            to = _firsts[node.Level - 2];
+        }
+        else
+        {
+            _field.GatherPins(centre, reach, ref block.Craters, ref block.Count);
+        }
+
+        _field.Gather(centre, reach, _firsts[node.Level], to, ref block.Craters, ref block.Count);
+        (block.Number, block.Node) = (_number, node);
+    }
+
+    private struct Part
+    {
+        public int Crater;
+        public double Rise;
+        public double Cleared;
+        public double3 RiseSlope;
+        public double3 ClearedSlope;
+    }
+
+    private struct Bound
+    {
+        public int Crater;
+        public double Low;
+        public double High;
+        public double MostCleared;
+        public double LeastCleared;
+    }
+
+    private struct Block
+    {
+        public long Number;
+        public NodeId Node;
+        public Crater[] Craters;
+        public int Count;
+    }
+
+    // What one thread keeps: for each level the last blocks it used, 16 beside each other along a face and 8 rows of them, so that a Node's own never
+    // push each other out.
+    private sealed class Room
+    {
+        private const int Along = 16;
+        private const int Rows = 8;
+
+        private readonly Block[] _blocks = new Block[(NodeId.MaxLevel + 1) * Rows * Along];
+
+        // The grid asked for last, and its blocks' level.
+        public long Number;
+        public double Coarse;
+        public int Level;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public ref Block BlockOf(NodeId node) => ref _blocks[(((node.Level * Rows) + (node.Y & (Rows - 1))) * Along) + (node.X & (Along - 1))];
+    }
+}

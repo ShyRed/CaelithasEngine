@@ -93,6 +93,7 @@ internal sealed class MapShape
         Map = Steep is null ? new BodyField(map, HeightStage.Layer) : new BodyField(new BodyMap(map.Grid, heights), HeightStage.Layer);
 
         Islands = IslandGround.Of(recipe, map, Map);
+        Craters = CraterGround.Of(recipe);
 
         // A map cell is a quarter of a great circle over the size, and the first lattice cell two of them.
         while (LeastSize << _first < size)
@@ -139,8 +140,9 @@ internal sealed class MapShape
         var reach = strongest * bound;
         var steep = Steep is null ? default : Steep.All;
         var islands = Islands is null ? default : Islands.All;
-        Relief = new HeightRange(Math.Min(lowest, islands.Min) - reach + steep.Min, Math.Max(highest, islands.Max) + reach + steep.Max);
-        _mapReach = Math.Max(-lowest, highest) + steep.Max;
+        var craters = Craters is null ? default : Craters.All;
+        Relief = new HeightRange(Math.Min(lowest, islands.Min) - reach + steep.Min + craters.Min, Math.Max(highest, islands.Max) + reach + steep.Max + craters.Max);
+        _mapReach = Math.Max(-lowest, highest) + steep.Max + craters.Max - craters.Min;
 
         // Per radian, for the whole body: a level has one error.
         var perCell = size / CornerCell;
@@ -164,13 +166,16 @@ internal sealed class MapShape
     /// <summary>The islands in its seas; null for none.</summary>
     public IslandGround? Islands { get; }
 
+    /// <summary>The craters in it; null for none.</summary>
+    public CraterGround? Craters { get; }
+
     /// <summary>The noise's amplitude in each place, in metres, before <see cref="Steep"/> and <see cref="Islands"/> weaken it (<see cref="StrengthAt"/>).</summary>
     public BodyField Strength { get; }
 
     /// <summary>The noise's amplitude at a place, in metres: less on a steep volcano, down to a tenth, and in an archipelago only the islands' own.</summary>
     /// <param name="direction">A unit direction.</param>
     /// <param name="grid">Between the points of the grid it is for, as a chord; 0 for the ground itself.</param>
-    /// <param name="rise">What the volcano or the islands add there, which belongs to the smooth ground; 0 beside them.</param>
+    /// <param name="rise">What the volcano, the islands or craters add there, which belongs to the smooth ground; 0 beside them.</param>
     [HotPath]
     public double StrengthAt(double3 direction, double grid, out double rise)
     {
@@ -186,6 +191,11 @@ internal sealed class MapShape
         {
             rise += Islands.Rise(direction, strength, out var kept);
             strength *= kept;
+        }
+
+        if (Craters is not null)
+        {
+            rise += Craters.Rise(direction, grid, out _);
         }
 
         return strength;

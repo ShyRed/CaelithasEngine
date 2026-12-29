@@ -18,7 +18,7 @@ Split out of [procedural.md](procedural.md); the Generator contract is in [gener
 | Height | `BaseHeight + continents + detail`; continents are a few low-frequency octaves | A sum, so bounds add; plates, Stamps and the Bake come later ([planet-bake.md](planet-bake.md)) |
 | Normals | Analytic: `n ∝ d − ∇ₜh / (R + h)` | A vertex shared by two Nodes gets one normal; no border reads |
 | Bounds | Each layer sampled once at the Node's centre, the rest bounded by curvature | Conservative, shrinks with the Node, about one sample's cost |
-| Bounds cost | The `DetailSelector` keeps each Node's bounding sphere between selections | Selection asks for about 5,000 bounds per Frame; the cache helps a steady camera most, not a teleport (below) |
+| Bounds cost | The `DetailSelector` keeps each Node's bounding sphere between selections | Only Nodes it hasn't seen ask for bounds: some 10 to 20 a Frame while a camera moves, several hundred after a teleport (below) |
 | Surface Chunk | 67² heights (65² plus a border), octahedral normals as two snorm16, exact ground points in double ([ADR 0025](../adr/0025-surface-chunks-hold-exact-ground-points.md)) | A shared point has the same bits in every Node, so whatever is derived from it agrees along edges |
 | Generation | `SurfaceChunkScheduler` on its own `StreamingScheduler`: below-normal threads, priority −distance, cancellable | Nearest first; never starves the tick |
 | Integration | On the owner thread, at most 1 ms and 8 Surface Chunks per Frame | Terrain rendering uploads within it ([terrain-rendering.md](terrain-rendering.md)) |

@@ -7,6 +7,7 @@ Landforms, climate, weather, water and particles on Orbital Bodies. Each note ha
 | Write-up | Covers |
 | --- | --- |
 | [coarse-ground.md](coarse-ground.md) | What noise continues a coarse map without a smooth or doubled band, its strength from the map's steepness checked against Earth, the bound on a drawn grid's error |
+| [craters.md](craters.md) | Craters on the Moon, Mars and Earth in numbers: shape by width, how many by the age of the ground, how long one lasts by counts and by wear, slopes of the Moon |
 | [erosion-and-hydrology.md](erosion-and-hydrology.md) | Stream power at body-map scale (layout only at 10 km), Priority-Flood with a total order, drainage on the cube-sphere, a vector River Network narrower than a cell, lakes and spill points, waterfalls, bake cost, runtime hydrology |
 | [fine-ground.md](fine-ground.md) | Measured on elevation data: slope and roughness of real land from 2.5 km to 1 m by kind of land, against generated land; why generated land is soft; rock and soil by scale, heights of walls; what finer shapes cost in Nodes, Chunk time and GPU time; 9 photographs, targets for W5h |
 | [orbit-views.md](orbit-views.md) | The Reference Set of coasts and rivers from orbit: measured reflectances of forest, meadow, desert, snow and sea, haze and glint from 400 km, widths in pixels |
