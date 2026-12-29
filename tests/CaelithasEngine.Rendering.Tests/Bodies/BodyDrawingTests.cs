@@ -251,6 +251,11 @@ public sealed class BodyDrawingTests : IDisposable
                     },
                     "ground that changes");
                 host.Client.RunFrame();
+
+                // The other preset's come after those in use. A View that asks for them before waits, and draws.
+                view.ShadingPreset = ShadingPreset.Anime;
+                host.Client.RunFrame();
+                host.Client.RunFrame();
             }
 
             Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);

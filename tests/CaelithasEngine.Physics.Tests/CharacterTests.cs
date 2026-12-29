@@ -461,7 +461,7 @@ public sealed class CharacterTests : IDisposable
     }
 
     // Something as long as a horse comes at 1 m/s at whoever stands in its way, while the scene moves its origin, and takes them along at its
-    // own pace at any Frame rate. Nobody who doesn't collide with it is touched. Then it stands, and stops whoever walks at it.
+    // own even pace at any Frame rate, each step as long as the last. Nobody who doesn't collide with it is touched. Then it stands, and stops whoever walks at it.
     [Theory]
     [InlineData(30, false)]
     [InlineData(60, false)]
@@ -478,7 +478,9 @@ public sealed class CharacterTests : IDisposable
         {
             x += 1.0 / rate;
             horse.MoveTo(At(new double3(x, 0, 0)));
-            scene.Advance(TimeSpan.FromSeconds(1.0 / rate));
+            var before = person.Position.Offset.X;
+            var steps = scene.Advance(TimeSpan.FromSeconds(1.0 / rate));
+            Assert.True(isUnasked || x < -1.3 || Math.Abs(person.Position.Offset.X - before - (steps * Step)) < 0.0005 * steps + 1e-5, $"{person.Position.Offset.X - before:F4} m in {steps} steps.");
             scene.Shift(new double3(0.01, 0, 0.01));
             var ahead = person.Position.Offset.X - horse.Position.Offset.X;
             Assert.True(isUnasked || x < -1.4 || ahead is > 1.45 and < 1.65, $"{ahead:F3} m ahead of it, which is at {x:F2}.");

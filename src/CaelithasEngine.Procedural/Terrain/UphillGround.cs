@@ -40,6 +40,9 @@ internal sealed class UphillGround
     // (2026-12-29). Ground with finer detail needs that check again.
     private const double Margin = 15 * (Math.PI / 180);
 
+    // The same for ground under a height, in metres: a shore as steep as rock drops by less from one of those points to the next.
+    private const double HeightMargin = 12;
+
     private static readonly double CosMargin = DetMath.Cos(Margin);
     private static readonly double SinMargin = DetMath.Sin(Margin);
 
@@ -51,13 +54,13 @@ internal sealed class UphillGround
 
     private readonly Dictionary<NodeId, ISurface> _surfaces = [];
     private readonly Dictionary<NodeId, Relief> _reliefs = [];
-    private readonly Dictionary<(NodeId Node, double Cosine, double Reach, int Steps), float[]> _shares = [];
+    private readonly Dictionary<(NodeId Node, double Cosine, double Reach, int Steps, double Sea), float[]> _shares = [];
     private readonly Stack<Relief> _freeReliefs = [];
     private readonly Stack<float[]> _freeShares = [];
 
     // The keys of the two above in the order they came, as a dictionary has none.
     private readonly List<NodeId> _reliefNodes = [];
-    private readonly List<(NodeId Node, double Cosine, double Reach, int Steps)> _shareKeys = [];
+    private readonly List<(NodeId Node, double Cosine, double Reach, int Steps, double Sea)> _shareKeys = [];
 
     // Not held, as a thread may keep this for longer than a body lasts.
     private readonly WeakReference<object?> _source = new(null);
@@ -171,14 +174,15 @@ internal sealed class UphillGround
     /// <param name="reach">How far from it the share falls to none, in metres.</param>
     /// <param name="rings">The rings of Nodes that reach spans (<see cref="Rings"/>).</param>
     /// <param name="steps">Points of the grid along the Node's side, less one: a power of two up to <see cref="Quads"/>.</param>
-    public double Share(NodeId node, double x, double y, double cosine, double reach, int rings, int steps = Steps)
+    /// <param name="sea">Asks for ground under this height instead of steeper ground above, if it is a number.</param>
+    public double Share(NodeId node, double x, double y, double cosine, double reach, int rings, int steps = Steps, double sea = double.NaN)
     {
-        if (!_shares.TryGetValue((node, cosine, reach, steps), out var share))
+        if (!_shares.TryGetValue((node, cosine, reach, steps, sea), out var share))
         {
             share = _freeShares.TryPop(out var free) ? free : new float[(Quads + 1) * (Quads + 1)];
             Array.Fill(share, float.NaN);
-            _shares.Add((node, cosine, reach, steps), share);
-            _shareKeys.Add((node, cosine, reach, steps));
+            _shares.Add((node, cosine, reach, steps, sea), share);
+            _shareKeys.Add((node, cosine, reach, steps, sea));
         }
 
         var i = Math.Min((int)(x * steps), steps - 1);
@@ -193,7 +197,7 @@ internal sealed class UphillGround
             ref var at = ref share[(row * (steps + 1)) + column];
             if (float.IsNaN(at))
             {
-                at = Work(node, column * (Quads / steps), row * (Quads / steps), cosine, reach, rings);
+                at = Work(node, column * (Quads / steps), row * (Quads / steps), cosine, reach, rings, sea);
             }
 
             return at;
@@ -245,7 +249,7 @@ internal sealed class UphillGround
     }
 
     // The largest share any steeper point that lies higher gives a point of a Node, falling evenly with the distance to it.
-    private float Work(NodeId node, int column, int row, double cosine, double reach, int rings)
+    private float Work(NodeId node, int column, int row, double cosine, double reach, int rings, double sea)
     {
         // The cosine of a slope less steep by the margin.
         var near = cosine >= NoSlope ? 1 : (cosine * CosMargin) + (Math.Sqrt(1 - (cosine * cosine)) * SinMargin);
@@ -266,7 +270,7 @@ internal sealed class UphillGround
                     // Not where none of it lies within the reach, or nearer than what gives as much already.
                     var (middle, across) = relief.Rounds[tile];
                     var within = across + (reach * (1 - share));
-                    if (Square(middle - point) >= within * within || !relief.ComesNear(surface, other, tile, near))
+                    if (Square(middle - point) >= within * within || !(double.IsNaN(sea) ? relief.ComesNear(surface, other, tile, near) : relief.ComesUnder(surface, other, tile, sea + HeightMargin)))
                     {
                         continue;
                     }
@@ -278,8 +282,14 @@ internal sealed class UphillGround
                         {
                             var q = relief.Read(surface, other, i, j);
                             var square = Square(relief.Points[q] - point);
-                            if (!(relief.Cosines[q] <= cosine && square < reach * reach))
+                            if (!(square < reach * reach && (double.IsNaN(sea) ? relief.Cosines[q] <= cosine : relief.Heights[q] < sea)))
                             {
+                                continue;
+                            }
+
+                            if (!double.IsNaN(sea))
+                            {
+                                share = Math.Max(share, (float)(1 - (Math.Sqrt(square) / reach)));
                                 continue;
                             }
 
@@ -394,6 +404,15 @@ internal sealed class UphillGround
             return Cosines[Read(surface, node, i + (TileQuads / 2), j + (TileQuads / 2))] <= cosine
                 || Cosines[Read(surface, node, i, j)] <= cosine || Cosines[Read(surface, node, i + TileQuads, j)] <= cosine
                 || Cosines[Read(surface, node, i, j + TileQuads)] <= cosine || Cosines[Read(surface, node, i + TileQuads, j + TileQuads)] <= cosine;
+        }
+
+        // Whether a tile lies under a height at its middle or a corner.
+        public bool ComesUnder(ISurface surface, NodeId node, int tile, double height)
+        {
+            var (i, j) = (tile % Tiles * TileQuads, tile / Tiles * TileQuads);
+            return Heights[Read(surface, node, i + (TileQuads / 2), j + (TileQuads / 2))] < height
+                || Heights[Read(surface, node, i, j)] < height || Heights[Read(surface, node, i + TileQuads, j)] < height
+                || Heights[Read(surface, node, i, j + TileQuads)] < height || Heights[Read(surface, node, i + TileQuads, j + TileQuads)] < height;
         }
 
         // A point's place in the arrays, read.

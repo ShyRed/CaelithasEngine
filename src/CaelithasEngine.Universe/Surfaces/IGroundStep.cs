@@ -27,7 +27,8 @@ public interface IGroundStep
     /// looked so.</summary>
     double Largest { get; }
 
-    /// <summary>Whether anything in a Node's Surface Chunk may change. The others can stay as they are.</summary>
+    /// <summary>Whether anything in a Node's Surface Chunk may change. The others can stay as they are. Everything does where the two have other
+    /// <see cref="ISurface.Classes"/>.</summary>
     bool Differs(NodeId node);
 
     /// <summary>Whether a Node's exact ground is all in <see cref="After"/>: no later step changes it as long as somebody wants
