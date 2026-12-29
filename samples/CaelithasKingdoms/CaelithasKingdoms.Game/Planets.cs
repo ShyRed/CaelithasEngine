@@ -22,6 +22,12 @@ internal static class Planets
     // Half of Ice World's land gets next to no snow, and by its Climate would be bare. Here even the little there is stays, as none ever melts.
     private static SurfaceClasses WhiteAllOver { get; } = SurfaceClasses.Default.Before("polar desert", new SurfaceClass("frost") { Warmest = (null, 263) });
 
+    // Where it is warm and wet, plants cover steep ground too, and only what is steeper still is bare rock: as on the towers of Ha Long Bay, which this
+    // planet's islands look like (docs/design/sample-worlds.md). By the default table all of it would be bare from 35 degrees on.
+    private static SurfaceClasses GreenCliffs { get; } = SurfaceClasses.Default
+        .Before("rock", new SurfaceClass("steep forest") { Slope = (35, 65), Mean = (283, null), Wetness = (1.1, null), OverSea = (4, null) })
+        .Before("rock", new SurfaceClass("limestone") { Slope = (35, null) });
+
     // Giant Mountains lands in a valley that its Climate leaves without rain. Until its mountains get their new shape, and with it another place, it
     // keeps the look it had: green all over, with snow from about 2,400 m up.
     private static SurfaceClasses GreenBelowSnow { get; } =
@@ -39,7 +45,7 @@ internal static class Planets
     // Picked by their maps, then looked at in the game.
     public static IReadOnlyList<BodyChoice> Examples { get; } =
     [
-        new("Thousand Islands", BodyRecipe.Temperate with { Seed = Seed.From(11), OceanShare = 0.88, MeanTemperature = 295, Tectonics = new Tectonics { Scatter = 1, CoastRaggedness = 2 }, Landforms = new Landforms { Archipelagos = 6, Islands = IslandShape.HighAmongLow with { SizeSpread = 0.3 } } })
+        new("Thousand Islands", BodyRecipe.Temperate with { Seed = Seed.From(11), OceanShare = 0.88, MeanTemperature = 295, SurfaceClasses = GreenCliffs, Tectonics = new Tectonics { Scatter = 1, CoastRaggedness = 2 }, Landforms = new Landforms { Archipelagos = 6, Islands = IslandShape.HighAmongLow with { SizeSpread = 0.3 } } })
         {
             About = "Warm, 22 °C, and nearly all sea. Its shallows are full of islands.",
             Tag = LookoutWishes.ManyIslands,

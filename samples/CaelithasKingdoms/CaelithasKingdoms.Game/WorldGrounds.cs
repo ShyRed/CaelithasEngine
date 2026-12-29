@@ -42,6 +42,8 @@ internal static class WorldGrounds
             .With("river bank", new ClassGround(soil, Mud))
             .With("scree", new ClassGround(rock, new float3(0.15f, 0.12f, 0.10f)) { IsTinted = true })
             .With("rock", cliff)
+            .With("limestone", new ClassGround(rock, new float3(0.20f, 0.19f, 0.17f)) { IsTinted = true })
+            .With("steep forest", Meadow(meadow * 0.6f))
             .With("ice", Snow())
             .With("snow", Snow())
             .With("frost", Snow())
