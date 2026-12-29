@@ -17,6 +17,19 @@ Status: built on the ground (W3c, first part) · Package: `CaelithasEngine.Proce
 | A grid shows none narrower than three of its steps, all from six on, and no rim sharper than it can hold. The level things are placed on shows all as they are | As for steep volcanoes: else rims show as teeth |
 | Air fills them with dust and stops the smallest | An old world with air has flat, low ones, a bare one keeps its bowls |
 
+## Large ones: terraces, bays and peaks
+
+From some 20 km on the Moon, and from smaller ones where gravity is stronger, a young crater's wall has slid down in blocks. It comes in slowly up to 60 km and goes with age as the rest does.
+
+| Decision | Why |
+| --- | --- |
+| Two to four steps on the wall, each a tread and a face, taller towards the rim | As in Copernicus. More make a staircase |
+| A noise shifts them along the wall by more than a step, and a broader one leaves stretches without any | Without it they ran round the crater as rings, like the seats of a stadium |
+| The rim runs in and out by up to a tenth of the way to it | Real ones have bays and capes where blocks have gone |
+| The peak is a group: ridges where a finer noise passes 0, within the one round peak of smaller craters | One smooth cone looked like a swelling |
+| They melt away before the grid is too coarse for a step's face, and the peaks into one | Else the sunlit wall showed rows of dots from afar |
+| Only a place within 1.8 ways to the rim of such a crater asks for the noises | All other ground pays nothing |
+
 ## What the ground says of itself
 
 - **Bounds** look one by one at craters as wide as the Node or wider, and leave room for all narrower ones. Air-tight in 14 million sampled heights on bodies of 300 and 1,737 km, and 8 to 10 times as wide as what is there.
@@ -31,11 +44,11 @@ Craters alone leave the ground between them level, so a moon needs hills too. Th
 
 ## Next
 
-Terraces, broken rims and groups of peaks; then rows on the planet screen and a moon in the menu; then large ones in the coarse map, for bodies with rain or a sea.
+Rows on the planet screen and a moon in the menu; then large ones in the coarse map, for bodies with rain or a sea.
 
 ## Limits
 
-- **Large craters have smooth walls.** Terraces, a broken rim and a group of peaks in place of one come next.
+- **Basins over 200 km** have no ring in place of their peak yet.
 - **None is narrower than 25 m,** so the ground is smooth at eye height. Smaller ones and stones are the ground's material and Scatter.
 - **From orbit** a grid shows none narrower than three of its steps, but all hills, so those show more there than they should.
 - **Rays, bright spots and dark plains** are W3d's. With the sun high the Moon shows nothing else.
