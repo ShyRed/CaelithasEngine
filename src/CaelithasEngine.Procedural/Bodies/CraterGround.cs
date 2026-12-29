@@ -112,6 +112,17 @@ internal sealed class CraterGround
     public static bool IsWet(BodyInput body) =>
         body.Nature.OceanShare > 0 || (body.Recipe is { Rainfall: > 0, RainFactor: > 0 } && body.Nature.Pressure >= BodyNature.TriplePoint);
 
+    /// <summary>How far a level's grid can miss the craters, in metres: about one point in 10,000 lies farther off.</summary>
+    /// <param name="level">The level.</param>
+    public double ErrorOn(int level)
+    {
+        // Measured on bodies of 300 and 1,737 km. A rim lies between two points, and a grid that shows all as it is meets it as sharp as it is.
+        var step = SideOf(level) / SurfaceChunk.Quads;
+        var coarse = Math.Max(0, step - Fine);
+        var off = coarse > 0 ? 0.2 * step : step * Math.Min(0.12, 0.085 * step);
+        return Math.Max(off, _field.MostHidden(coarse));
+    }
+
     /// <summary>What they add at a place, in metres.</summary>
     /// <param name="place">A unit direction.</param>
     /// <param name="grid">Between the points of the grid it is for, as a chord; 0 for the ground itself.</param>

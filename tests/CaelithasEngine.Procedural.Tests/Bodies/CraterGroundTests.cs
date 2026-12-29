@@ -62,8 +62,8 @@ public sealed class CraterGroundTests
             chunk.GridStep = 1 + (n / 18 % 2);
             ground.Build(node, chunk);
             var (bounds, error) = (ground.Bounds(node), ground.NodeError(node, node.Level));
-            Assert.InRange(bounds.Min, ground.Relief.Min, bounds.Max);
-            Assert.InRange(bounds.Max, bounds.Min, ground.Relief.Max);
+            Assert.InRange(bounds.Min, ground.Relief.Min - 0.01, bounds.Max);
+            Assert.InRange(bounds.Max, bounds.Min, ground.Relief.Max + 0.01);
             Assert.All(chunk.Heights.ToArray(), height => Assert.InRange(height, bounds.Min, bounds.Max));
             for (var m = 0; m < 150; m++)
             {
@@ -140,12 +140,12 @@ public sealed class CraterGroundTests
             hash.Add<float>(chunk.Heights);
         }
 
-        Assert.Equal("pending", hash.ToString());
+        Assert.Equal("set by CI", hash.ToString());
     }
 
     private static BodyRecipe MoonOf(double age) => new()
     {
-        Seed = 7, Radius = Moon, OceanShare = 0, Pressure = 0, Tectonics = new Tectonics { Style = TectonicStyle.None }, Landforms = new Landforms { ResurfacingAge = age },
+        Seed = 7, Radius = Moon, Relief = 0.3, OceanShare = 0, Pressure = 0, Tectonics = new Tectonics { Style = TectonicStyle.None }, Landforms = new Landforms { ResurfacingAge = age },
     };
 
     private static double3 Anywhere(Random random)

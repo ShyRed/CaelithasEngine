@@ -228,7 +228,7 @@ internal sealed class MapGround : IHeightField
         return height + rise;
     }
 
-    /// <summary>As <see cref="ISurface.NodeError"/>: more where a steep volcano, islands or craters are, whose shape a level's error doesn't know of.</summary>
+    /// <summary>As <see cref="ISurface.NodeError"/>: more where a steep volcano or islands stand, whose shape a level's error doesn't know of.</summary>
     /// <param name="area">The part of the body.</param>
     /// <param name="level">The grid's.</param>
     /// <param name="ordinary">That level's error.</param>

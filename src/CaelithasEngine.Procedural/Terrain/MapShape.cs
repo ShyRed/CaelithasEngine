@@ -229,6 +229,12 @@ internal sealed class MapShape
         for (var level = 0; level < errors.Length; level++)
         {
             errors[level] = BoundError(level, broad, fine, octaves);
+            if (Craters is not null)
+            {
+                // Where hills are missed most is seldom where craters are.
+                var craters = Craters.ErrorOn(level);
+                errors[level] = Math.Sqrt((errors[level] * errors[level]) + (craters * craters));
+            }
         }
 
         return errors;

@@ -154,6 +154,20 @@ internal sealed class CraterField
         return k;
     }
 
+    /// <summary>The deepest hole that a grid doesn't show, in metres.</summary>
+    /// <param name="coarse">As for <see cref="Crater.ShownOn"/>.</param>
+    public double MostHidden(double coarse)
+    {
+        var most = 0.0;
+        for (var steps = 1.0; steps <= 2 && coarse > 0 && Kinds > 0; steps += 0.125)
+        {
+            var width = Math.Clamp(steps * Crater.NarrowestOn(coarse), _asked.Smallest, _asked.Largest);
+            most = Math.Max(most, FreshOf(width, _asked.Gravity).Depth * (1 - Crater.ShownOn(width, coarse)));
+        }
+
+        return most;
+    }
+
     /// <summary>Pinned ones that reach into a part of the sphere, added to a list.</summary>
     public void GatherPins(double3 centre, double reach, ref Crater[] into, ref int count)
     {
