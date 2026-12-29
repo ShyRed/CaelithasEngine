@@ -120,6 +120,28 @@ public sealed class RiverFieldTests
         Assert.True(lost <= 9 && beyond <= 3, $"At {lost} of 300 places the numbers don't cross 0 at the river's middle, and {beyond} of 100 rivers go on above their spring.");
     }
 
+    // A thread lays out the bends near a place in a ring, where the oldest makes room for the next. The nearest one is read again after all others
+    // near the place, and one of those had taken its room: then the river lay elsewhere, or reading it threw. Asked for a second time
+    // nothing is left to lay out, so that is what is right.
+    [Fact]
+    public void Rivers_LieWhereTheyDo_WhateverWasAskedBefore()
+    {
+        var body = Body.Of(1);
+        var random = new Random(23);
+
+        // Back and forth between places that need more bends together than the ring holds, so that some are old when they are asked for again.
+        var places = body.Reaches(random, isFirst: false).Select(reach => reach.Place).Take(150).ToArray();
+        var (asked, wrong) = (0, 0);
+        for (; asked < 60_000; asked++)
+        {
+            var beside = Beside(places[random.Next(places.Length)], random, 1_500 / body.Radius);
+            var first = body.River(beside);
+            wrong += first == body.River(beside) ? 0 : 1;
+        }
+
+        Assert.True(wrong == 0, $"At {wrong} of {asked} places the nearest river lies elsewhere when the place is asked for a second time.");
+    }
+
     // What light shows of hills a grid misses begins at the same Node whatever the body's size: they and its samples are smaller alike.
     [Fact]
     public void Grain_BeginsWhereAGridMissesValleys_OnASmallBodyToo()

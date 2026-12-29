@@ -85,8 +85,9 @@ jobs:
               - '{src/**,samples/**,tests/Common/**,tests/CaelithasEngine.Rendering.Tests/**,tests/CaelithasEngine.UI.Tests/**,tests/CaelithasEngine.Platform.Tests/**,tests/CaelithasKingdoms.Tests/**,Directory.Build.props,Directory.Packages.props,global.json,.github/workflows/ci.yml,.github/workflows/gpu-tests.yml}'
               - '!**/*.md'
 
-  # The fast tests in two parts that run side by side, as in the nightly: "procedural" is the one project that takes as long as all
-  # others together, and "rest" every other one, so a new project lands there by itself (docs/design/ci-pipeline.md).
+  # The fast tests in three parts that run side by side: "bodies" and "procedural" are the two halves of the one project that takes
+  # longer than all others together, by a namespace and by everything but that namespace, so no test is in neither. "rest" is every
+  # other project, so a new one lands there by itself (docs/design/ci-pipeline.md).
   build-test:
     name: build-test (${{ matrix.os }}, ${{ matrix.part }})
     needs: changes
@@ -96,11 +97,16 @@ jobs:
       matrix:
         # Windows runs on main and on pull requests labelled "windows"; Linux always.
         os: ${{ (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'windows')) && fromJSON('["ubuntu-latest","windows-latest"]') || fromJSON('["ubuntu-latest"]') }}
-        part: [procedural, rest]
+        part: [bodies, procedural, rest]
         include:
+          - part: bodies
+            project: tests/CaelithasEngine.Procedural.Tests
+            modules: 'artifacts/bin/CaelithasEngine.Procedural.Tests/release/*.Tests.dll'
+            half: '--filter-namespace CaelithasEngine.Procedural.Tests.Bodies'
           - part: procedural
             project: tests/CaelithasEngine.Procedural.Tests
             modules: 'artifacts/bin/CaelithasEngine.Procedural.Tests/release/*.Tests.dll'
+            half: '--filter-not-namespace CaelithasEngine.Procedural.Tests.Bodies'
           - part: rest # builds the whole solution, so warnings are errors in all of it
             modules: 'artifacts/bin/*.Tests/release/*.Tests.dll;!**/CaelithasEngine.Procedural.Tests.dll'
     runs-on: ${{ matrix.os }}
@@ -117,7 +123,7 @@ jobs:
       - run: dotnet restore --locked-mode
       - run: dotnet build --no-restore -c Release ${{ matrix.project }}
       - id: tests
-        run: dotnet test --test-modules '${{ matrix.modules }}' ${{ env.TEST_ARGS }}
+        run: dotnet test --test-modules '${{ matrix.modules }}' ${{ matrix.half }} ${{ env.TEST_ARGS }}
       # The sample's sources are Git LFS pointers here; --check reads their oids (docs/design/asset-cook.md).
       - if: matrix.part == 'rest'
         run: dotnet run --no-build -c Release --project tools/CaelithasEngine.Cook -- samples/CaelithasKingdoms/assets --check
