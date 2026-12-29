@@ -278,6 +278,7 @@ internal readonly struct Crater
     public (double Low, double High) Range(double near, double far, double coarse, (double Low, double High) bay, (double Low, double High) block, (double Low, double High) crag)
     {
         // Where the bays put it: all of them inside, less from 1.2 on, and less on a grid that shows less of them.
+        var (first, last) = (near, far);
         var shown = BrokenOn(coarse);
         var (fades, stays) = (1 - Ease((far - 1.2) / (BrokenTo - 1.2), out _), 1 - Ease((near - 1.2) / (BrokenTo - 1.2), out _));
         var (least, most) = Times((Bay * shown * fades, Bay * _broken * stays), bay);
@@ -290,14 +291,23 @@ internal readonly struct Crater
         var (low, high) = (double.PositiveInfinity, isRim ? _rim : double.NegativeInfinity);
         if (far > 1)
         {
-            var (first, last) = (Sharp(Math.Max(1, near), out _), far >= End ? 0 : Sharp(far, out _));
-            (low, high) = (Math.Min(low, Math.Min(first, last)), Math.Max(high, first));
+            var (inner, outer) = (Sharp(Math.Max(1, near), out _), far >= End ? 0 : Sharp(far, out _));
+            (low, high) = (Math.Min(low, Math.Min(inner, outer)), Math.Max(high, inner));
         }
 
         if (near < 1)
         {
             var (inner, outer) = Wall(near, Math.Min(1, far), coarse, bay, block, crag);
             (low, high) = (Math.Min(low, inner), Math.Max(high, outer));
+        }
+
+        // A rim's rounding is hundreds of metres wide on a large one, and as high as that is steep. A small Node on it takes the height in its middle and
+        // what it can climb from there, where every grid shows the same.
+        if (isRim && last <= 1.2 && far <= 1.2 && soft <= _soft && shown >= _broken && FaceOn(coarse) <= 0.5)
+        {
+            var off = Climb(near, (last - first) / 2, (bay.High - bay.Low) / 2, (block.High - block.Low) / 2);
+            var middle = Rise((first + last) / 2, 0, _broken, (bay.Low + bay.High) / 2, (block.Low + block.High) / 2, 0, 0, out _, out _, out _, out _);
+            (low, high) = (Math.Max(low, middle - off), Math.Min(high, middle + off));
         }
 
         return (low, high);
@@ -314,6 +324,30 @@ internal readonly struct Crater
 
         slope = 6 * t * (1 - t);
         return t * t * (3 - (2 * t));
+    }
+
+    // How far it can rise or fall from a place on the wall or the rim within so far a way and so much change of its noises.
+    private double Climb(double near, double way, double bay, double block)
+    {
+        var wall = 1 - (double)_floor;
+        var t = (near - _floor) / wall;
+        if (t < 0.5)
+        {
+            // Hummocks and peaks begin.
+            return double.PositiveInfinity;
+        }
+
+        // The steepest face: 1.5 of its mean over half a step, taller at the rim, and what the shifts squeeze it by, less the nearer the rim. Then the
+        // rounding, which is no steeper than one and a half times its mean and both its ends.
+        var shift = ShiftAt(t);
+        var face = 3 * (1 + Taller);
+        var steep = _depth / wall * face * (1 + (Block * 32 * (1 - t) * MostNoise / _steps));
+        var outer = Sharp(1 + _soft, out var down);
+        var along = (0.75 * Math.Max((_rim - outer) / _soft, steep)) + steep + Math.Abs(down);
+        var level = Math.Max(1 - PlainAt(t), 1 - TallAt((_steps * t) - (shift * MostNoise), 0.5));
+        return 1.1 * ((along * way * (1 + (Bay * MostNoise)))
+            + (bay * ((along * Bay * (1 + _soft + way)) + (_depth * ((face * shift * Along / _steps) + (1.5 * Stretch * level)))))
+            + (block * _depth * face * shift * Across / _steps));
     }
 
     // What Broken gives between two places inside the rim at least and at most. All its parts rise with what they are made of, so their ends do.
