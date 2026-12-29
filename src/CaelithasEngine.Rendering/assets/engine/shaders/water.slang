@@ -95,23 +95,19 @@ float2 unpackedRiver(uint packed)
 }
 
 // at: the sample's place among all slots'. spacing: how far apart samples lie, on the way to the coarser grid's twice as far, so both draw the same as
-// one takes over.
-RiverSide besideRiver(TerrainWater* water, uint at, float depth, float spacing, float above)
+// one takes over. lines, thirds: the row's own, which the caller has read before any branch.
+RiverSide besideRiver(uint* lines, uint* thirds, uint at, float depth, float spacing, float above)
 {
-    uint line = water->lines[at];
+    uint line = lines[at];
     float2 one = unpackedRiver(line);
     float2 other = unpackedRiver(line >> 15);
-    // As unpackedRiver(0) gives it: no river.
-    float2 third = float2(0.0, -4096.0);
-    if ((line & HasThird) != 0u)
-    {
-        uint slot = at / SlotSamples;
-        uint start = water->thirds[slot];
-        if (start != 0u)
-        {
-            third = unpackedRiver(water->thirds[start + (at - (slot * SlotSamples))]);
-        }
-    }
+    // Without a branch: the table's first number stands in where there is no third. Used in one alone, the compiler would read the row's address
+    // there, wherever it stands here.
+    uint slot = at / SlotSamples;
+    uint start = thirds[slot];
+    bool isThere = (line & HasThird) != 0u && start != 0u;
+    uint packed = thirds[isThere ? start + (at - (slot * SlotSamples)) : 0u];
+    float2 third = unpackedRiver(isThere ? packed : 0u);
 
     float3 width = float3(one.y, other.y, third.y);
     RiverSide o;
@@ -224,7 +220,12 @@ WaterVertex placedWater(uint vertex, uint instance, bool last)
 {
     NodeRecord node = nodes[instance];
     NodeVertex place = nodeVertex(node, vertex, last);
-    float* depths = waterOf(node)->depths;
+    // All it takes from the row, before any branch: AMD's compiler adds the wrong register to an address where it is read in one
+    // (docs/design/gpu-workarounds.md, #533).
+    TerrainWater* water = waterOf(node);
+    float* depths = water->depths;
+    uint* lines = water->lines;
+    uint* thirds = water->thirds;
     // The parent's depths, or this Node's own there if the parent has none, as no liquid can rise above its ground.
     int di = place.i & int(node.info.z >> 24);
     int dj = place.j & int(node.info.z >> 24);
@@ -240,23 +241,22 @@ WaterVertex placedWater(uint vertex, uint instance, bool last)
     float3 up = upOf(place.own);
     float3 upA = upOf(place.a);
     float3 upB = upOf(place.b);
-    TerrainWater* water = waterOf(node);
     float spacing = node.morph.z * float(node.info.z >> 24);
     float above = LineLift * length(place.p);
     WaterVertex o;
-    o.river = besideRiver(water, place.at.x, own, spacing * (1.0 + place.k), above);
+    o.river = besideRiver(lines, thirds, place.at.x, own, spacing * (1.0 + place.k), above);
     float3 lift = up * o.river.lift;
-    o.hasThird = water->lines[place.at.x] & HasThird;
+    o.hasThird = lines[place.at.x] & HasThird;
     o.slope = steepnessOf(normal, up);
     // Where the parent has no liquid at one of the two, there is nothing to go to, and the depth stays until it takes over.
     if (place.k != 0.0 && min(a, b) >= NoLiquid)
     {
-        RiverSide sideA = besideRiver(water, coarser.x, a, 2.0 * spacing, above);
-        RiverSide sideB = besideRiver(water, coarser.y, b, 2.0 * spacing, above);
+        RiverSide sideA = besideRiver(lines, thirds, coarser.x, a, 2.0 * spacing, above);
+        RiverSide sideB = besideRiver(lines, thirds, coarser.y, b, 2.0 * spacing, above);
         float3 there = ((upA * sideA.lift) + (upB * sideB.lift)) * 0.5;
         lift = place.k == 1.0 ? there : lift + ((there - lift) * place.k);
         o.river = mixed(o.river, mixed(sideA, sideB, 0.5), place.k);
-        o.hasThird |= water->lines[coarser.x] & HasThird;
+        o.hasThird |= lines[coarser.x] & HasThird;
         o.slope += (((steepnessOf(normalA, upA) + steepnessOf(normalB, upB)) * 0.5) - o.slope) * place.k;
     }
 
