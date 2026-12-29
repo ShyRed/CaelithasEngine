@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Buffers.Binary;
+using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Generation;
@@ -24,6 +25,13 @@ public sealed record MaterialTextures(int Size, CompressedTexture Albedo, Compre
 {
     /// <summary>Stores these in the Asset Cache, for <see cref="GenerationScheduler.Add{TRecipe, TOutput}"/>.</summary>
     public static IOutputCodec<MaterialTextures> Codec { get; } = new MaterialTexturesCodec();
+
+    /// <summary>The colour all of it blends to from far, linear: its smallest mip, for a terrain's far ground or a map.</summary>
+    public float3 MeanColour()
+    {
+        var texel = BlockEncoder.Decode(Albedo.Format, 1, 1, Albedo.Levels[^1]);
+        return new float3((float)Srgb.ToLinear(texel[0]), (float)Srgb.ToLinear(texel[1]), (float)Srgb.ToLinear(texel[2]));
+    }
 }
 
 /// <summary>

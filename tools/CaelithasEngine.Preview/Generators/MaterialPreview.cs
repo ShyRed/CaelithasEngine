@@ -6,10 +6,30 @@ using CaelithasEngine.Procedural.Textures;
 
 namespace CaelithasEngine.Preview.Generators;
 
-/// <summary>A material Recipe file: a built-in template and the maps' size.</summary>
+/// <summary>The kinds of ground <see cref="GroundMaterials"/> makes, as a Recipe file names them.</summary>
+internal enum GroundKind
+{
+    Lava,
+    BrokenLava,
+    Cinder,
+    RiverGravel,
+}
+
+/// <summary>A material Recipe file: a built-in template or a kind of ground, and the maps' size.</summary>
 /// <param name="Template">bark, leaf, rock, moss, soil or grass.</param>
 /// <param name="Size">Texels along a side, a power of two from 4 to 4096.</param>
-internal sealed record MaterialFile(MaterialTemplate Template, int Size = 256);
+/// <param name="Ground">In place of a template: lava, brokenLava, cinder or riverGravel.</param>
+internal sealed record MaterialFile(MaterialTemplate? Template = null, int Size = 256, GroundKind? Ground = null)
+{
+    public MaterialRecipe For(Seed seed) => Ground switch
+    {
+        null => MaterialRecipe.From(Template!.Value, seed, Size),
+        GroundKind.Lava => GroundMaterials.Of(new LavaGround(), seed, Size),
+        GroundKind.BrokenLava => GroundMaterials.Of(RubbleGround.BrokenLava, seed, Size),
+        GroundKind.Cinder => GroundMaterials.Of(RubbleGround.Cinder, seed, Size),
+        _ => GroundMaterials.Of(RubbleGround.RiverGravel, seed, Size),
+    };
+}
 
 /// <summary>
 /// <see cref="MaterialGenerator"/>: a 2 x 2 picture of the maps, albedo (over grey where a leaf is cut out), normal,
@@ -25,7 +45,7 @@ internal sealed class MaterialPreview : PreviewGenerator<MaterialFile>
 
     public override int LookRevision => Generator.LookRevision;
 
-    public override string Summary => """material maps as albedo, normal, height and ORM: {"template": "bark|leaf|rock|moss|soil|grass", "size": 256}""";
+    public override string Summary => """material maps as albedo, normal, height and ORM: {"template": "bark|leaf|rock|moss|soil|grass", "size": 256}, or a ground: {"ground": "lava|brokenLava|cinder|riverGravel"}""";
 
     private static readonly JsonTypeInfo<MaterialFile> File = new MaterialFileJson(PreviewJson.RecipeOptions()).MaterialFile;
 
@@ -36,7 +56,12 @@ internal sealed class MaterialPreview : PreviewGenerator<MaterialFile>
 
     protected override PreviewRecipe Prepare(MaterialFile file)
     {
-        if (!Enum.IsDefined(file.Template))
+        if ((file.Template is null) == (file.Ground is null))
+        {
+            throw new RecipeException("A material has either a template, such as rock, or a ground, such as cinder.");
+        }
+
+        if (file.Template is { } template && !Enum.IsDefined(template))
         {
             throw new RecipeException($"'{file.Template}' is not a material template: use bark, leaf, rock, moss, soil or grass.");
         }
@@ -125,7 +150,7 @@ internal sealed class MaterialPreview : PreviewGenerator<MaterialFile>
             };
         }
 
-        private MaterialRecipe For(ulong seed) => MaterialRecipe.From(file.Template, Seed.From(seed), file.Size);
+        private MaterialRecipe For(ulong seed) => file.For(Seed.From(seed));
     }
 }
 

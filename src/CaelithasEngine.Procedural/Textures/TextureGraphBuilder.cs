@@ -47,13 +47,40 @@ public sealed class TextureGraphBuilder
     }
 
     /// <summary>Periodic Worley (cellular) noise: a distance in lattice cells, 0 to about 1.5.</summary>
-    /// <param name="kind">F1, F2 or F2 − F1.</param>
+    /// <param name="kind">F1, F2, F2 − F1, or a number for each cell in place of a distance.</param>
     /// <param name="cells">Lattice cells across the tile, 1 to 4096.</param>
     /// <param name="seed">Which child of the Recipe's Seed places the feature points.</param>
     public TextureNode Worley(WorleyKind kind, int cells, uint seed = 0)
     {
         CheckCells(cells);
         return Add(new GraphNode(TextureOp.Worley, 1, -1, -1, -1, (int)kind, cells, 0, seed, 0, 0, 0, 0, 0));
+    }
+
+    /// <summary>Stripes, a sine from 0 to 1: straight ones, bent by a grey tile, or along its level lines like the rings of a log.</summary>
+    /// <remarks>With <paramref name="across"/> and <paramref name="down"/> 0 only the tile's level lines are left.</remarks>
+    /// <param name="by">What bends them, or null for straight ones.</param>
+    /// <param name="count">How many stripes a rise of <paramref name="by"/> by 1 moves them on.</param>
+    /// <param name="across">Whole stripes across the tile, −4096 to 4096.</param>
+    /// <param name="down">Whole stripes down the tile, −4096 to 4096.</param>
+    /// <example>
+    /// <code>
+    /// // Wind ripples in sand, 24 to a tile, that wander and fork a little.
+    /// var ripples = graph.Waves(graph.Noise(NoiseKind.Fbm, cells: 3, octaves: 4), count: 9, down: 24);
+    /// </code>
+    /// </example>
+    public TextureNode Waves(TextureNode? by, double count = 0, int across = 0, int down = 0)
+    {
+        if (by is { } input)
+        {
+            Grey(input, nameof(by));
+        }
+
+        if (across is < -4096 or > 4096 || down is < -4096 or > 4096)
+        {
+            throw new ArgumentOutOfRangeException(nameof(across), (across, down), "Across and down are whole numbers of stripes from -4096 to 4096, so the tile repeats.");
+        }
+
+        return Add(new GraphNode(TextureOp.Waves, 1, by?.Index ?? -1, -1, -1, across, down, 0, Finite(count, nameof(count)), 0, 0, 0, 0, 0));
     }
 
     /// <summary>A ramp from 1 at a centre to 0 at a distance, wrapped across the tile's edges.</summary>
@@ -84,6 +111,7 @@ public sealed class TextureGraphBuilder
         Share(options.SizeJitter, "SizeJitter");
         Share(options.RotationJitter, "RotationJitter");
         Share(options.HeightJitter, "HeightJitter");
+        Share(options.Rounded, "Rounded");
         var leafCluster = options.Shape is SplatShape.Twig or SplatShape.Spray;
         if (leafCluster && (options.Leaves is < 2 or > 16 || options.Fan is < 1 or > 6))
         {
@@ -91,7 +119,11 @@ public sealed class TextureGraphBuilder
         }
 
         // A Leaf Cluster's leaves and fan ride in the shape's upper bytes, so other shapes write the bytes they always did.
-        var shape = leafCluster ? (int)options.Shape | (options.Leaves << 8) | (options.Fan << 16) : (int)options.Shape;
+        // So do a stone's roundness, in 255ths, and what the op gives.
+        var shape = leafCluster ? (int)options.Shape | (options.Leaves << 8) | (options.Fan << 16)
+            : options.Shape == SplatShape.Stone ? (int)options.Shape | ((int)Math.Round(options.Rounded * 255) << 8)
+            : (int)options.Shape;
+        shape |= (int)options.Output << 24;
         return Add(new GraphNode(
             TextureOp.Splat, 1, -1, -1, -1, shape, options.Count, options.Grid,
             options.Seed, options.Size, options.SizeJitter, options.Stretch, options.RotationJitter, options.HeightJitter));

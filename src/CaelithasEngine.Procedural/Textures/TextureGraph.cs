@@ -32,6 +32,10 @@ public enum WorleyKind
 
     /// <summary>F2 − F1: zero along the cell edges, for cracks and veins.</summary>
     Edge,
+
+    /// <summary>No distance but a number from 0 to 1 of the nearest point's own, the same all over its cell: a height, a shade or a turn for each
+    /// plate of cracked mud, paving stone or hump of lava.</summary>
+    Cell,
 }
 
 /// <summary>The shape of a Gradient op, wrapped so it tiles.</summary>
@@ -70,6 +74,22 @@ public enum SplatShape
     /// sides. Needles run from 0.25 at their tips to 1 at the shoot; the stems are 0.12.
     /// </summary>
     Spray,
+
+    /// <summary>
+    /// A broken stone: a flat, tilted top cut off by six sides, each at its own angle and distance (<see cref="SplatOptions.Rounded"/> wears them
+    /// down). A smaller one is lower as well, so gravel lies on gravel.
+    /// </summary>
+    Stone,
+}
+
+/// <summary>What a Splat op writes where a stamp is the highest.</summary>
+public enum SplatOutput
+{
+    /// <summary>Its height there.</summary>
+    Height,
+
+    /// <summary>A number from 0 to 1 of the stamp's own, the same all over it: a shade or a kind for each stone. 0 where none lies.</summary>
+    Number,
 }
 
 /// <summary>How a Blend op combines its inputs.</summary>
@@ -208,6 +228,12 @@ public sealed record SplatOptions
 
     /// <summary>Which child of the Recipe's Seed places the stamps.</summary>
     public uint Seed { get; init; }
+
+    /// <summary>What it writes: two ops alike in all but this one give the heights of the same stamps and a number for each.</summary>
+    public SplatOutput Output { get; init; }
+
+    /// <summary><see cref="SplatShape.Stone"/>: how round it is worn, from 0, broken a moment ago, to 1, out of a river. Other shapes ignore it.</summary>
+    public double Rounded { get; init; }
 
     /// <summary>
     /// <see cref="SplatShape.Twig"/>: the most leaves on a twig, 2 to 16; each twig has from half of them to all.
@@ -433,6 +459,7 @@ internal enum TextureOp : byte
     Bark,
     Twig,
     FlowerHead,
+    Waves,
 }
 
 /// <summary>One op with its inputs (A, B, C: node indices or −1) and parameters, as the graph stores it.</summary>

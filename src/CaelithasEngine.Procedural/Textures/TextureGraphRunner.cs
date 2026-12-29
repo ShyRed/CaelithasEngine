@@ -128,6 +128,9 @@ internal sealed class TextureGraphRunner : IDisposable
                 case TextureOp.Worley:
                     Worley(node, output);
                     break;
+                case TextureOp.Waves:
+                    Waves(node, output);
+                    break;
                 case TextureOp.Gradient:
                     Gradient(node, output);
                     break;
@@ -239,7 +242,14 @@ internal sealed class TextureGraphRunner : IDisposable
         {
             for (var x = 0; x < _size; x++)
             {
-                var f = WorleyNoise.Sample(key, new double3(U(x) * cells, V(y) * cells, 0.5), period);
+                var point = new double3(U(x) * cells, V(y) * cells, 0.5);
+                if (kind == WorleyKind.Cell)
+                {
+                    output[(y * _size) + x] = (float)WorleyNoise.Cell(key, point, period);
+                    continue;
+                }
+
+                var f = WorleyNoise.Sample(key, point, period);
                 var f1 = Math.Sqrt(f.X);
                 var f2 = Math.Sqrt(f.Y);
                 output[(y * _size) + x] = (float)(kind switch
@@ -248,6 +258,19 @@ internal sealed class TextureGraphRunner : IDisposable
                     WorleyKind.F2 => f2,
                     _ => f2 - f1,
                 });
+            }
+        }
+    }
+
+    private void Waves(in GraphNode node, Span<float> output)
+    {
+        var by = node.A >= 0 ? Input(node.A) : default;
+        for (var y = 0; y < _size; y++)
+        {
+            for (var x = 0; x < _size; x++)
+            {
+                var phase = (node.I0 * U(x)) + (node.I1 * V(y)) + (node.A >= 0 ? node.P0 * by[(y * _size) + x] : 0);
+                output[(y * _size) + x] = (float)(0.5 + (0.5 * DetMath.Sin(2 * Math.PI * (phase - Math.Floor(phase)))));
             }
         }
     }
@@ -462,10 +485,18 @@ internal sealed class TextureGraphRunner : IDisposable
         output.Clear();
         var shape = (SplatShape)(node.I0 & 0xFF);
         var leafCluster = shape is SplatShape.Twig or SplatShape.Spray;
+        var rounded = ((node.I0 >> 8) & 0xFF) / 255.0;
         var grid = node.I2;
         var count = grid > 0 ? grid * grid : node.I1;
         var seed = _seed.At((ulong)node.P0);
         Span<Part> parts = stackalloc Part[MaxParts];
+        Span<double3> sides = stackalloc double3[StoneSides + 1];
+
+        // Numbers need the heights beside them, to know which stamp is on top.
+        var givesNumber = (SplatOutput)(node.I0 >> 24) == SplatOutput.Number;
+        var heights = givesNumber ? ArrayPool<float>.Shared.Rent(output.Length) : null;
+        var tops = givesNumber ? heights.AsSpan(0, output.Length) : output;
+        tops.Clear();
         for (var i = 0; i < count; i++)
         {
             var stamp = seed.At((ulong)i);
@@ -486,6 +517,13 @@ internal sealed class TextureGraphRunner : IDisposable
             var length = radius * node.P3;
             var turn = 2 * Math.PI * node.P4 * stamp.At(3).ToUnitDouble();
             var height = 1 - (node.P5 * stamp.At(4).ToUnitDouble());
+            var number = givesNumber ? (float)stamp.At(NumberDraw).ToUnitDouble() : 0;
+            if (shape == SplatShape.Stone)
+            {
+                height *= radius / node.P1;
+                Break(stamp, sides);
+            }
+
             var cos = DetMath.Cos(turn);
             var sin = DetMath.Sin(turn);
             var reach = Math.Max(radius, length);
@@ -503,15 +541,64 @@ internal sealed class TextureGraphRunner : IDisposable
                     var dx = ((x + 0.5) / _size) - cx;
                     var across = ((dx * cos) + (dy * sin)) / radius;
                     var along = ((dy * cos) - (dx * sin)) / length;
-                    var value = height * (leafCluster ? Evaluate(parts[..used], across, -along) : Stamp(shape, across, along));
-                    ref var texel = ref output[row + WrapIndex(x - _originX)];
-                    if (value > texel)
+                    var value = height * (leafCluster ? Evaluate(parts[..used], across, -along)
+                        : shape == SplatShape.Stone ? Stone(sides, across, along, rounded)
+                        : Stamp(shape, across, along));
+                    var t = row + WrapIndex(x - _originX);
+                    if (value > tops[t])
                     {
-                        texel = (float)value;
+                        tops[t] = (float)value;
+                        if (givesNumber)
+                        {
+                            output[t] = number;
+                        }
                     }
                 }
             }
         }
+
+        if (heights is not null)
+        {
+            ArrayPool<float>.Shared.Return(heights);
+        }
+    }
+
+    // A stamp's draws: 0 to 4 place it, these are its number, and from here on a stone's sides.
+    private const ulong NumberDraw = 5;
+    private const ulong StoneDraw = 6;
+    private const int StoneSides = 6;
+
+    // A stone's sides, evenly around it but for a jitter: each falls from height 1 along X, Y and is as high as Z in the middle. The last is its top.
+    private static void Break(Seed stamp, Span<double3> sides)
+    {
+        for (var side = 0; side < StoneSides; side++)
+        {
+            var draw = StoneDraw + (3 * (ulong)side);
+            var turn = 2 * Math.PI * (side + (0.8 * stamp.At(draw).ToUnitDouble())) / StoneSides;
+            var away = 0.62 + (0.33 * stamp.At(draw + 1).ToUnitDouble());
+            var steep = 1 / (0.45 + (0.5 * stamp.At(draw + 2).ToUnitDouble()));
+            sides[side] = new double3(steep * DetMath.Cos(turn), steep * DetMath.Sin(turn), steep * away);
+        }
+
+        const ulong top = StoneDraw + (3 * StoneSides);
+        sides[StoneSides] = new double3(0.3 * Signed(stamp.At(top)), 0.3 * Signed(stamp.At(top + 1)), 0.85);
+    }
+
+    private static double Stone(ReadOnlySpan<double3> sides, double across, double along, double rounded)
+    {
+        var inside = 1 - (across * across) - (along * along);
+        if (inside <= 0)
+        {
+            return 0;
+        }
+
+        var lowest = 1.0;
+        foreach (var side in sides)
+        {
+            lowest = Math.Min(lowest, side.Z - (side.X * across) - (side.Y * along));
+        }
+
+        return Clamp01(((1 - rounded) * lowest) + (rounded * Math.Sqrt(inside)));
     }
 
     // A Leaf Cluster's parts: at most 6 twigs of 3 stem pieces and 16 leaves, or 6 sprays of a stem and 16 shoots.
