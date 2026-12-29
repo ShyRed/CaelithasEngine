@@ -11,6 +11,9 @@ internal sealed class LevelledSurface(ISurface ground) : ISurface
 
     public bool IsForLookingOnly => ground.IsForLookingOnly;
 
+    // Whether it lies differently again with every second point of it drawn.
+    public bool FitsGrid { get; init; } = true;
+
     public HeightRange Bounds(NodeId node)
     {
         var (range, most) = (ground.Bounds(node), ground.LevelError(node.Level));
@@ -32,7 +35,7 @@ internal sealed class LevelledSurface(ISurface ground) : ISurface
             {
                 var index = SurfaceChunk.IndexOf(i, j);
                 var direction = CubeSphere.LatticeDirection(node, i, j, SurfaceChunk.Quads);
-                var higher = ground.LevelError(node.Level) * Math.Sin((direction.X * 7.1e6) + (direction.Y * 5.3e6) + (direction.Z * 3.7e6) + node.Level);
+                var higher = ground.LevelError(node.Level) * Math.Sin((direction.X * 7.1e6) + (direction.Y * 5.3e6) + (direction.Z * 3.7e6) + node.Level + (FitsGrid ? 0.5 * chunk.GridStep : 0));
                 chunk.Heights[index] += (float)higher;
                 chunk.Points[index] += direction * higher;
             }
