@@ -109,7 +109,15 @@ B1 takes the first. The Rock material's net of cracks, made for cliffs, spoils s
 - **Room:** the meadow takes 18.6 ms at Low without them and 20.8 with a hundred. In the forest, which wasn't measured, a hundred would take most of the 3.3 ms.
 - **A vertex** costs about 2.4 ns to bend at Low. The bodies are coarse: at Low most bend 390 vertices, 42,000 for the hundred [calc]. Bodies that each held 5,000 would take 1.2 ms for a hundred.
 - **Rounds** at Low agree within 0.1 ms. The RTX 5090 ran capped at 60 fps with its memory clock at 810 MHz, so its numbers are upper bounds. The main thread's share includes the trial's own posing.
-- **The vertex shader** instead of compute was to be compared and wasn't: the trial's build lost the integrated GPU seven times, in scenes without bones too, and the cause wasn't found. The compute way ran the same scenes without a loss.
+- **The vertex shader** instead of compute was to be compared and wasn't: the trial's build lost the integrated GPU seven times. The compute way ran the same scenes without a loss.
+
+**The losses, for whoever sees that address again** (AMD Windows driver 26.12.1, RDNA 2 integrated GPU; cause not found):
+
+- **Reported** both times the driver said anything: an invalid read of 4,096 bytes at `0x00B000000000`, Frames 182 and 186, with TAA's resolve or sharpening, exposure and glare unfinished. The other five were in tests, which keep no such report.
+- **Where:** the `meadow` at Low with 20 bodies, bent by compute and in the vertex shader, and five of eleven `MotionTests` scenes: a moving cube, a swaying tree, a walking body, a camera sliding along x and along y. All but one of those five have no bones.
+- **The build:** a mix of an older main and a fourth vertex kind with its pipelines and buckets (24 for 18). Which of the two did it isn't known. This slice's build and a newer main ran those scenes clean.
+- **Ruled out:** registers spilled to scratch memory in the pipelines of `ViewPass`, and a wrong address in the read of the last Frame's vertex, by the driver's machine code. GPU-assisted validation on the RTX 5090 found nothing in the `meadow`, but wasn't proven to catch such a read.
+- **Not looked at:** the machine code of TAA, exposure and glare.
 
 **5** comes before B5: whether plain volumes already read as a deer.
 
