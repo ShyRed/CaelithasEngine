@@ -267,6 +267,78 @@ public sealed class CharacterTests : IDisposable
         Assert.Equal((GroundState.Exact, Footing.Ground), (ground.StateAt(walker.Position), walker.Footing));
     }
 
+    // A post stands 3 m ahead on the ground itself, from a rule of its own; another rule fails. The chunk waits for the posts, comes with
+    // them and without the other's, and takes them along when the Character goes elsewhere.
+    [Theory]
+    [InlineData(false, 1f)]
+    [InlineData(true, 0.5f)]
+    public void ThingsOnAChunk_ComeAndGoWithIt(bool isUnasked, float scale)
+    {
+        const double Radius = 6_371_000;
+        var body = TestGround.Rolling(Radius, 0.1);
+        var up = double3.Normalize(new double3(0.3, 1, 0.2));
+        var ahead = double3.Normalize(double3.Cross(up, new double3(0, 0, 1)));
+        var spot = double3.Normalize((up * Radius) + (ahead * 3));
+        var posts = new Posts(spot * (Radius + body.Sample(spot).Height), scale, isUnasked ? Layers.Custom(2) : Layers.Solid) { State = GroundState.Missing };
+        using var scene = new PhysicsScene(At(up * Radius), Gravity.OnSurface(Radius, 9.81));
+        var ground = scene.AddGround(body, _pool, new GroundColliderOptions { Sources = [posts, new Broken()] });
+        var start = At(up * (Radius + body.Sample(up).Height));
+        var walker = scene.AddCharacter(start);
+        Run(scene, 0.5);
+        Assert.Equal((Footing.Waiting, 0), (walker.Footing, ground.Count));
+
+        posts.State = GroundState.Exact;
+        Await(scene, ground);
+        Assert.Equal(isUnasked, scene.HasRoom(At(posts.Place)));
+        Assert.True(scene.HasRoom(start));
+        walker.Input = new CharacterInput { Move = ahead };
+        Run(scene, 4);
+        Assert.Equal(isUnasked, double3.Dot(walker.Position.Offset - posts.Place, ahead) > 0);
+
+        walker.Teleport(At(double3.Normalize(up + (ahead * 0.001)) * (Radius + 5)));
+        Await(scene, ground);
+        Eventually.Until(() => scene.Advance(TimeSpan.Zero) == 0 && ground.StateAt(start) == GroundState.Missing, "the first chunk to go", maxSpins: 1_000);
+        Assert.True(scene.HasRoom(At(posts.Place)));
+    }
+
+    // A post of the next chunk reaches over the border to where somebody stands. When that chunk comes they are moved aside in small
+    // steps, stand there, and can go.
+    [Fact]
+    public void ThingAtTheBorder_MovesWhoStandsThereAside()
+    {
+        const double Radius = 6_371_000;
+        const double Apart = 0.7;
+        var node = CubeSphere.NodeAt(double3.Normalize(new double3(0.3, 1, 0.2)), CubeSphere.ContactLevel(Radius));
+        var edge = CubeSphere.LatticeDirection(node, 64, 32, 64);
+        var ahead = double3.Normalize(edge - CubeSphere.LatticeDirection(node, 63, 32, 64));
+        var post = new Posts(double3.Normalize((edge * Radius) + (ahead * 0.1)) * Radius, 1, Layers.Solid) { State = GroundState.Exact };
+        var late = new LateGround(new TestGround(Radius, _ => 0)) { Made = node };
+        var start = At(double3.Normalize((edge * Radius) - (ahead * 0.1)) * Radius);
+        using var scene = new PhysicsScene(start, Gravity.OnSurface(Radius, 9.81));
+        var ground = scene.AddGround(late, _pool, new GroundColliderOptions { Sources = [post] });
+        var walker = scene.AddCharacter(start);
+        Eventually.Until(() => scene.Advance(TimeSpan.Zero) == 0 && ground.Count == 1, "the ground below the Character");
+        Run(scene, 0.5);
+        Assert.Equal(Footing.Ground, walker.Footing);
+
+        late.State = GroundState.Exact;
+        Await(scene, ground);
+        var (before, longest) = (walker.Position.Offset, 0.0);
+        for (var i = 0; i < 60; i++)
+        {
+            scene.Step();
+            longest = Math.Max(longest, double3.Distance(walker.Position.Offset, before));
+            before = walker.Position.Offset;
+        }
+
+        Assert.InRange(longest, 0.01, 0.15);
+        Assert.InRange(double3.Distance(before, post.Place), Apart - 0.02, Apart + 0.1);
+        Assert.Equal((Footing.Ground, 0.0), (walker.Footing, Math.Round(walker.Velocity.Length(), 1)));
+        walker.Input = new CharacterInput { Move = -ahead };
+        Run(scene, 2);
+        Assert.True(double3.Distance(walker.Position.Offset, post.Place) > 2.5);
+    }
+
     // Too many bodies: what doesn't fit is said once and given up, so the scene doesn't try for ever.
     [Fact]
     public void GroundThatDoesNotFit_CountsAsFailed()
@@ -304,8 +376,7 @@ public sealed class CharacterTests : IDisposable
 
         // It goes with the last who needs it.
         scene.Remove(walker);
-        scene.Advance(TimeSpan.Zero);
-        Assert.Equal(0, ground.Count);
+        Eventually.Until(() => scene.Advance(TimeSpan.Zero) == 0 && ground.Count == 0, "the ground to go", maxSpins: 1_000);
     }
 
     // Between two walls too steep to stand on, where nothing would ever be called ground.
@@ -349,6 +420,46 @@ public sealed class CharacterTests : IDisposable
 
         // A hitch drops time instead of making up for all of it.
         Assert.Equal(5, scene.Advance(TimeSpan.FromSeconds(3)));
+    }
+
+    private sealed class Posts(double3 place, float scale, LayerMask layers) : IGroundColliderSource
+    {
+        private static readonly PhysicsDescription Post = new(0, default, capsules: [new CapsuleCollider(default, new Vector3(0, 4, 0), 0.4f)]);
+
+        public double3 Place => place;
+
+        public GroundState State { get; set; }
+
+        public GroundState StateOf(NodeId node, IExactGround ground) => State;
+
+        public bool TryCollect(NodeId node, IExactGround ground, ChunkColliders into)
+        {
+            if (CubeSphere.NodeAt(double3.Normalize(place), node.Level) == node)
+            {
+                into.Add(Post, place, Upright(double3.Normalize(place)), scale, layers);
+            }
+
+            return true;
+        }
+
+        private static floatQuat Upright(double3 up)
+        {
+            var turn = Quaternion.Normalize(new Quaternion((float)up.Z, 0, (float)-up.X, (float)(1 + up.Y)));
+            return new floatQuat(turn.X, turn.Y, turn.Z, turn.W);
+        }
+    }
+
+    private sealed class Broken : IGroundColliderSource
+    {
+        public GroundState StateOf(NodeId node, IExactGround ground) => GroundState.Exact;
+
+        public bool TryCollect(NodeId node, IExactGround ground, ChunkColliders into)
+        {
+            // One thing gets in first, right where the Character is: it must go too.
+            var middle = CubeSphere.LatticeDirection(node, 1, 1, 2) * ground.Radius;
+            into.Add(new PhysicsDescription(0, default, boxes: [new BoxCollider(default, Quaternion.Identity, new Vector3(200, 200, 200))]), middle);
+            throw new InvalidOperationException("This rule never works.");
+        }
     }
 
     private static UniversePosition At(double3 place) => new(default, place);

@@ -257,6 +257,28 @@ public sealed partial class PhysicsScene : IDisposable
         return character;
     }
 
+    /// <summary>Whether somebody fits in at a place without standing in a trunk, a rock or a wall: ask before a start, a landing or
+    /// a teleport, and try another place if not. Who is put into something is pushed out over some steps.</summary>
+    /// <remarks>The ground doesn't count. What stands on it does only once it is there (<see cref="GroundColliders.StateAt"/>). It makes a
+    /// Character for the question, so it isn't for every Frame.</remarks>
+    /// <param name="position">Where their feet would be.</param>
+    /// <param name="settings">Their size and what stops them; the defaults when null.</param>
+    /// <exception cref="ArgumentException">The position is in another frame than the scene.</exception>
+    public bool HasRoom(in UniversePosition position, CharacterSettings? settings = null)
+    {
+        ObjectDisposedException.ThrowIf(_isDisposed, this);
+        settings ??= new CharacterSettings();
+        var asked = new Character(this, PlaceOf(position), settings with { CollidesWith = settings.CollidesWith.Except(Layers.Ground) });
+        try
+        {
+            return !asked.IsInsideSomething();
+        }
+        finally
+        {
+            asked.Dispose();
+        }
+    }
+
     /// <summary>Takes somebody out of the scene. They can't be used after it.</summary>
     /// <returns>False when they aren't in it.</returns>
     public bool Remove(Character character)

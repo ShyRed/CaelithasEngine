@@ -36,6 +36,7 @@ public sealed class TreeGeneratorTests
         {
             golden.Add<TreeNode>(tree.Skeleton.Nodes).Add<TreeLimb>(tree.Skeleton.Limbs).Add<float>(tree.Skeleton.Light);
             golden.Add(tree.Mesh.Physics.Mass).Add<CapsuleCollider>(tree.Mesh.Physics.Capsules);
+            AssertSame(tree.Mesh.Physics, new TreeColliderGenerator().Generate(Recipe(species, 7), new GenContext(new GenScratch(Scratch))));
             for (var level = 0; level <= MeshBundle.LevelCount; level++)
             {
                 var detail = level < MeshBundle.LevelCount ? tree.Mesh.Levels[level] : tree.Mesh.Caster!;
@@ -268,6 +269,13 @@ public sealed class TreeGeneratorTests
             Assert.True(value >= target.Min && value <= target.Max, $"{species}: {what} {value:F3} is outside {target.Min} to {target.Max}.");
     }
 
+    // Colliders made without a mesh are the whole tree's, to the bit: who only collides agrees with who draws.
+    private static void AssertSame(PhysicsDescription whole, PhysicsDescription alone)
+    {
+        Assert.Equal((whole.Mass, whole.CentreOfMass), (alone.Mass, alone.CentreOfMass));
+        Assert.Equal(whole.Capsules, alone.Capsules);
+    }
+
     // A bush grows on the tree code and splits like a tree: its skeleton with its colliders is pinned, and its near and
     // far levels and wind words are pure and held by the properties below.
     [Theory]
@@ -284,6 +292,7 @@ public sealed class TreeGeneratorTests
                 case "skeleton":
                     golden.Add<TreeNode>(bush.Skeleton.Nodes).Add<TreeLimb>(bush.Skeleton.Limbs);
                     golden.Add(bush.Mesh.Physics.Mass).Add<CapsuleCollider>(bush.Mesh.Physics.Capsules);
+                    AssertSame(bush.Mesh.Physics, new BushColliderGenerator().Generate(BushSpecies.Shrub(Seed.From(7)), new GenContext(new GenScratch(Scratch))));
                     break;
                 case "wind":
                     golden.Add<uint>(bush.Mesh.Levels[0].Vertices.ToArray().Select(v => v.Color).ToArray());

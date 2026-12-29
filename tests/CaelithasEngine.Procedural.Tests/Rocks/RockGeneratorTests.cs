@@ -26,6 +26,11 @@ public sealed class RockGeneratorTests
         GoldenTest.Check(new RockGenerator(), RockRecipe.From(shape, Seed.From(7)), version: 2, hash, (bundle, golden) =>
         {
             golden.Add(bundle.Physics.Mass).Add<Vector3>([bundle.Physics.CentreOfMass]).Add(bundle.Physics.Hulls[0].Points);
+
+            // Made without a mesh it is the same rock, to the bit: who only collides agrees with who draws.
+            var alone = new RockColliderGenerator().Generate(RockRecipe.From(shape, Seed.From(7)), new GenContext(new GenScratch(Scratch)));
+            Assert.Equal((bundle.Physics.Mass, bundle.Physics.CentreOfMass), (alone.Mass, alone.CentreOfMass));
+            Assert.Equal(bundle.Physics.Hulls[0].Points, alone.Hulls[0].Points);
             for (var n = 0; n < MeshBundle.LevelCount; n++)
             {
                 var level = bundle.Levels[n];

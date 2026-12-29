@@ -189,6 +189,9 @@ public sealed unsafe partial class Renderer : IDisposable
     private int _preparedVersion = -1;
     private int _preparedGeneration;
     private readonly GenerationPool _generation;
+
+    // The threads that generate, for parts of the renderer that place or make things.
+    internal GenerationPool Generation => _generation;
     private readonly RunStep _frameStep;
     private int2 _preparedRenderSize;
     private bool _disposed;
@@ -1697,6 +1700,7 @@ public sealed unsafe partial class Renderer : IDisposable
 
         _disposed = true;
         Gpu.WaitIdle();
+        (Bodies as IDisposable)?.Dispose();
         _content.Terrain?.StopSteps();
         _pipelineCache.Save();
         _screenshots.Dispose();

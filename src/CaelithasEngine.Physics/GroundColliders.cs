@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using Brutal.JoltApi;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
@@ -18,6 +19,10 @@ public sealed record GroundColliderOptions
     /// <remarks>One takes a worker some 3 ms and 125 KiB, and there are 4 to 9 around somebody at the default. Who moves
     /// fast needs more, so that a chunk is there before they are.</remarks>
     public double Reach { get; init; } = 64;
+
+    /// <summary>What stands on the ground: each chunk brings it along, as one body for each set of layers. Nothing at
+    /// first.</summary>
+    public IReadOnlyList<IGroundColliderSource> Sources { get; init; } = [];
 }
 
 /// <summary>The ground of an Orbital Body in a Physics Scene: a collision mesh for each Surface Chunk around its
@@ -35,7 +40,7 @@ public sealed record GroundColliderOptions
 /// </remarks>
 public sealed partial class GroundColliders
 {
-    // The most built at once and the most taken in by one call: more would only wait in a queue of their own.
+    // The most built at once: more would only wait in a queue of their own.
     private const int MostWorks = 4;
 
     // Room for the Nodes of one Character's reach. A longer reach than that is refused.
@@ -50,7 +55,12 @@ public sealed partial class GroundColliders
     private readonly Dictionary<NodeId, Chunk> _chunks = [];
     private readonly HashSet<NodeId> _failed = [];
     private readonly Work[] _works = new Work[MostWorks];
+    private readonly IGroundColliderSource[] _sources;
+    private readonly bool[] _hasSaid;
     private bool _isLacking;
+
+    // Whether chunks may be left that nobody is near.
+    private bool _isUntidy;
 
     internal GroundColliders(PhysicsScene scene, IExactGround ground, GenerationPool pool, GroundColliderOptions options, ILogger logger)
     {
@@ -62,10 +72,12 @@ public sealed partial class GroundColliders
         }
 
         (_scene, _ground, _reach, _logger) = (scene, ground, options.Reach, logger);
+        _sources = [.. options.Sources];
+        _hasSaid = new bool[_sources.Length];
         _lane = pool.AddLane(GenerationBand.Ground);
         for (var i = 0; i < _works.Length; i++)
         {
-            _works[i] = new Work();
+            _works[i] = new Work(_sources);
         }
     }
 
@@ -98,35 +110,56 @@ public sealed partial class GroundColliders
         : LiquidSample.None;
 
     /// <summary>Takes in what is built, asks for what is lacking and lets go of what is far from everybody.</summary>
+    /// <remarks>At most one chunk comes and one goes in a call: that is a body or a few each, whatever stands on it, but Jolt frees all
+    /// of a forest's shapes at once. In a second that is still sixty chunks.</remarks>
     [HotPath]
     internal void Update()
     {
-        for (var i = 0; i < MostWorks && _lane.TryTakeFinished(out var request, out var finished); i++)
+        if (_lane.TryTakeFinished(out var request, out var finished))
         {
             TakeIn((Work)finished);
             _lane.Release(request);
         }
 
-        if (!_isLacking && HasSurveyedAll())
+        if (_isLacking || !HasSurveyedAll())
         {
-            return;
+            SurveyAll();
         }
 
-        _isLacking = false;
+        if (_isUntidy)
+        {
+            LetOneGo();
+        }
+    }
+
+    private void SurveyAll()
+    {
+        (_isLacking, _isUntidy) = (false, true);
         foreach (var character in _scene.Characters)
         {
             character.SurveyedAt = character.Place;
             Survey(character.Place);
         }
 
+    }
+
+    private void LetOneGo()
+    {
         foreach (var (node, chunk) in _chunks)
         {
             if (!IsNear(node, 1.5 * _reach))
             {
-                _scene.DestroyBody(chunk.Body);
+                for (var i = 0; i < chunk.Count; i++)
+                {
+                    _scene.DestroyBody(chunk.Bodies[i]);
+                }
+
                 _chunks.Remove(node);
+                return;
             }
         }
+
+        _isUntidy = false;
     }
 
     /// <summary>Has the next <see cref="Update"/> look at everything again, as somebody left.</summary>
@@ -137,7 +170,10 @@ public sealed partial class GroundColliders
     {
         foreach (var chunk in _chunks.Values)
         {
-            bodies.SetPosition(chunk.Body, _scene.ToLocal(chunk.Centre), Activation.DontActivate);
+            for (var i = 0; i < chunk.Count; i++)
+            {
+                bodies.SetPosition(chunk.Bodies[i], _scene.ToLocal(chunk.Centre), Activation.DontActivate);
+            }
         }
     }
 
@@ -147,7 +183,12 @@ public sealed partial class GroundColliders
         {
             if (work.IsBusy)
             {
+                // It ends its own shapes, on whichever thread lets go of it.
                 _lane.Cancel(work.Request);
+            }
+            else
+            {
+                work.Dispose();
             }
         }
 
@@ -233,25 +274,32 @@ public sealed partial class GroundColliders
             free = work.IsBusy ? free : work;
         }
 
-        if (free is not null && _ground.StateOf(node) == GroundState.Exact)
+        if (free is not null && _ground.StateOf(node) == GroundState.Exact && AreSourcesReady(node))
         {
             free.Start(node, _ground);
             free.Request = _lane.Enqueue(free, Priority(distance));
         }
     }
 
+    private bool AreSourcesReady(NodeId node)
+    {
+        foreach (var source in _sources)
+        {
+            if (source.StateOf(node, _ground) == GroundState.Missing)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     private void TakeIn(Work work)
     {
         var failure = work.Failure;
-        if (work.Shape is { } shape)
+        if (failure is null && work.Shape is { } shape && IsNear(work.Node, 1.5 * _reach))
         {
-            using (shape)
-            {
-                if (IsNear(work.Node, 1.5 * _reach))
-                {
-                    failure = TryAddChunk(work, shape);
-                }
-            }
+            failure = TryAddChunk(work, shape);
         }
 
         if (failure is not null)
@@ -261,6 +309,12 @@ public sealed partial class GroundColliders
             LogFailed(_logger, failure, work.Node);
         }
 
+        if (work.SourceFailure is { } said && !_hasSaid[work.FailedSource])
+        {
+            _hasSaid[work.FailedSource] = true;
+            LogSourceFailed(_logger, said, _sources[work.FailedSource].GetType().Name, work.Node);
+        }
+
         work.Clear();
         work.IsBusy = false;
     }
@@ -268,14 +322,29 @@ public sealed partial class GroundColliders
     // A full scene ends like a mesh that can't be made: said once and not tried again.
     private InvalidOperationException? TryAddChunk(Work work, Shape shape)
     {
+        var (bodies, count) = (default(ChunkBodies), 0);
         try
         {
-            var body = _scene.CreateStatic(shape, work.Centre, floatQuat.Identity, Layers.Ground);
-            _chunks.Add(work.Node, new Chunk(body, work.Centre, work.Surface!, work.HasLiquid));
+            // Counted only once it is there: what throws has made nothing, and 0 is somebody else's body.
+            bodies[count] = _scene.CreateStatic(shape, work.Centre, floatQuat.Identity, Layers.Ground);
+            count++;
+            foreach (var (things, layers) in work.Things)
+            {
+                bodies[count] = _scene.CreateStatic(things, work.Centre, floatQuat.Identity, layers);
+                count++;
+            }
+
+            _chunks.Add(work.Node, new Chunk(bodies, count, work.Centre, work.Surface!, work.HasLiquid));
             return null;
         }
         catch (InvalidOperationException exception)
         {
+            // Whole or not at all.
+            for (var i = 0; i < count; i++)
+            {
+                _scene.DestroyBody(bodies[i]);
+            }
+
             return exception;
         }
     }
@@ -283,12 +352,25 @@ public sealed partial class GroundColliders
     [LoggerMessage(1, LogLevel.Error, "The ground of {Node} can't be collided with: it has no mesh. Characters are held there")]
     private static partial void LogFailed(ILogger logger, Exception exception, NodeId node);
 
-    private readonly record struct Chunk(uint Body, double3 Centre, ISurface Surface, bool HasLiquid);
+    [LoggerMessage(2, LogLevel.Error, "{Source} can't say what stands on {Node}, so nothing of it is in the way there. This is said once")]
+    private static partial void LogSourceFailed(ILogger logger, Exception exception, string source, NodeId node);
 
-    /// <summary>One Surface Chunk and its mesh being made, with their buffers.</summary>
-    private sealed class Work : IStreamingWork
+    // The first body is the ground, the others what stands on it.
+    private readonly record struct Chunk(ChunkBodies Bodies, int Count, double3 Centre, ISurface Surface, bool HasLiquid);
+
+    [InlineArray(1 + ChunkColliders.MostLayerSets)]
+    private struct ChunkBodies
+    {
+        private uint _first;
+    }
+
+    /// <summary>One Surface Chunk, its mesh and what stands on it being made, with their buffers.</summary>
+    private sealed class Work(IGroundColliderSource[] sources) : IStreamingWork
     {
         private readonly GroundMesh _mesh = new();
+        private readonly ChunkColliders _colliders = new();
+        private readonly (Shape Shape, LayerMask Layers)[] _things = new (Shape, LayerMask)[ChunkColliders.MostLayerSets];
+        private int _thingCount;
         private SurfaceChunk? _chunk;
         private IExactGround? _ground;
 
@@ -301,6 +383,12 @@ public sealed partial class GroundColliders
 
         public Shape? Shape { get; private set; }
 
+        public ReadOnlySpan<(Shape Shape, LayerMask Layers)> Things => _things.AsSpan(0, _thingCount);
+
+        public Exception? SourceFailure { get; private set; }
+
+        public int FailedSource { get; private set; }
+
         public double3 Centre { get; private set; }
 
         public ISurface? Surface { get; private set; }
@@ -311,8 +399,23 @@ public sealed partial class GroundColliders
 
         public void Start(NodeId node, IExactGround ground) => (IsBusy, Node, _ground) = (true, node, ground);
 
-        // Whoever keeps the Surface keeps its region's memory.
-        public void Clear() => (Shape, Surface, Failure, _ground) = (null, null, null, null);
+        // Bodies hold on to their shapes themselves. Whoever keeps the Surface keeps its region's memory.
+        public void Clear()
+        {
+            Shape?.Dispose();
+            foreach (var (shape, _) in Things)
+            {
+                shape.Dispose();
+            }
+
+            (Shape, Surface, Failure, SourceFailure, _ground, _thingCount) = (null, null, null, null, null, 0);
+        }
+
+        public void Dispose()
+        {
+            Clear();
+            _colliders.Dispose();
+        }
 
         public void Read()
         {
@@ -334,13 +437,19 @@ public sealed partial class GroundColliders
                     throw new InvalidOperationException($"The exact ground of {Node} is only for looking at. Its IExactGround must give out ground that never changes.");
                 }
 
+                if (!Collect())
+                {
+                    return;
+                }
+
                 _chunk ??= new SurfaceChunk();
                 surface.Build(Node, _chunk);
                 HasLiquid = surface.LiquidBounds(Node).Max > surface.Bounds(Node).Min;
 
-                // Last, so that nothing after it can throw and leave it behind.
+                // Whatever throws from here on, Clear lets go of what is made.
                 Shape = _mesh.Build(_chunk, out var centre);
                 (Centre, Surface) = (centre, surface);
+                _colliders.Build(centre, _things, ref _thingCount);
             }
             catch (Exception exception)
             {
@@ -348,11 +457,32 @@ public sealed partial class GroundColliders
             }
         }
 
-        // Only when the scene ends: nobody takes the shape any more.
-        public void Cancelled()
+        // Only when the scene ends: nobody takes the shapes any more.
+        public void Cancelled() => Dispose();
+
+        // False if a source lacks something after all. One that throws adds nothing, and the others still do.
+        [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A game's own rule that fails must not end the process, nor hold a Character for ever.")]
+        private bool Collect()
         {
-            Shape?.Dispose();
-            Clear();
+            _colliders.CutTo(0);
+            for (var i = 0; i < sources.Length; i++)
+            {
+                var before = _colliders.Count;
+                try
+                {
+                    if (sources[i].StateOf(Node, _ground!) != GroundState.Failed && !sources[i].TryCollect(Node, _ground!, _colliders))
+                    {
+                        return false;
+                    }
+                }
+                catch (Exception exception)
+                {
+                    _colliders.CutTo(before);
+                    (SourceFailure, FailedSource) = (exception, i);
+                }
+            }
+
+            return true;
         }
     }
 }
