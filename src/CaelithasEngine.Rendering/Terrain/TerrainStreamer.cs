@@ -16,22 +16,22 @@ internal interface ITileUploads
     void Write(int slot, SurfaceChunk chunk);
 }
 
-// One Node to draw: its Tile Pool slot, the edges that face another level, the sphere the GPU culls its ground by, and
+// One Node to draw: its selection, its Tile Pool slot, the sphere the GPU culls its ground by, and
 // which of its two surfaces are in view: a drowned Node's ground is hidden, a dry Node has no liquid.
-internal readonly record struct TerrainNode(NodeId Node, int Slot, NodeEdges CoarserEdges, NodeEdges FinerEdges, NodeBounds Bounds, bool Ground = true, bool Liquid = false)
+internal readonly record struct TerrainNode(SelectedNode Selection, int Slot, NodeBounds Bounds, bool Ground = true, bool Liquid = false)
 {
+    public NodeId Node => Selection.Node;
+
     // Whether its slot also holds how it was before the step its terrain goes through (TerrainInstance.ChangeTo). It is drawn
     // so until all Nodes in use do, and then on its way from there (TerrainStreamer.ToCome).
     public bool IsStep { get; init; }
 
-    // Where its morph starts and ends, and the edges that end theirs elsewhere (SelectedNode).
-    public double MorphStart { get; init; }
+    // The Node it morphs into, its parent: its slot, or none for a root and, below a root whose build failed, for its children. HasDepths: whether that slot
+    // holds its liquid's depths too. IsStep: whether it holds the ground before a step that changes this Node.
+    public CoarserTile? Coarser { get; init; }
 
-    public double MorphEnd { get; init; }
-
-    public NodeEdges MixedEdges { get; init; }
-
-    public double4 EdgeEnds { get; init; }
+    // Whether a pipeline with HasStep must draw it.
+    public bool NeedsStep => IsStep || Coarser is { IsStep: true } || Selection.MixedEdges != NodeEdges.None || Selection.MixedCorners != NodeCorners.None;
 
     // Another number whenever the ground in its slot changed in place by enough for a shadow, so its cached shadow is drawn again (TerrainDraw's keys).
     public int Changes { get; init; }
@@ -39,6 +39,8 @@ internal readonly record struct TerrainNode(NodeId Node, int Slot, NodeEdges Coa
     // Whether it did in this Frame of a fade.
     public bool Moved { get; init; }
 }
+
+internal readonly record struct CoarserTile(int Slot, bool HasDepths, bool IsStep);
 
 // A resident Node's liquid: what it is, null for a dry Node, and its level; whether it covers all the Node's ground;
 // whether so few triangles draw it that no pixel shows (TerrainDraw.DrownedStep); the sphere it is culled by; and how high
@@ -55,7 +57,8 @@ internal readonly record struct SlotLiquid(LiquidKind? Kind, double Level, bool 
 // edge flags, and a Node merging back is still resident: it was touched every Frame its children were drawn. EndFrame
 // cancels requests no View wanted, then integrates at most MaxIntegrations Surface Chunks into free slots or, once the
 // pool is full, evicts by priority: among the Nodes no View touched this Frame or held, the one whose screen-space
-// error is lowest in every View, then the least recently used. A Node selected but culled, or held back out of view,
+// error is lowest in every View, then the least recently used. A Node goes only after its children: each drawn one morphs into
+// its parent's tile, so that is always there. A Node selected but culled, or held back out of view,
 // is held one Frame more, so turning round does not thrash. The six roots are never evicted, and a selected Node's
 // ancestors are touched by the selection that split them.
 internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposable
@@ -118,6 +121,14 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     private readonly long[] _slotUsed;
     private readonly long[] _slotHeld;
     private readonly NodeBounds[] _slotBounds;
+
+    // The boxes of each Node's quarters (NodeBox), and after the step for those that hold it; how many of its children are resident; and,
+    // for liquid, whether the slot holds its depths and the boxes of what can show of it, a quarter each too.
+    private readonly NodeBox[] _slotQuarters;
+    private readonly NodeBox[] _slotQuartersAfter;
+    private readonly byte[] _slotChildren;
+    private readonly bool[] _slotHasDepths;
+    private readonly NodeBox[] _slotLiquidQuarters;
     private readonly SlotLiquid[] _slotLiquid;
     private readonly int[] _free;
     private int _freeCount;
@@ -186,7 +197,12 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         _slotUsed = new long[slots];
         _slotHeld = new long[slots];
         _slotBounds = new NodeBounds[slots];
+        _slotQuarters = new NodeBox[slots * NodeBox.Quarters];
+        _slotQuartersAfter = new NodeBox[options.CanChange ? slots * NodeBox.Quarters : 0];
+        _slotChildren = new byte[slots];
         _slotLiquid = new SlotLiquid[MayBeWet(surface, options.CanChange) ? slots : 0];
+        _slotHasDepths = new bool[_slotLiquid.Length];
+        _slotLiquidQuarters = new NodeBox[_slotLiquid.Length * NodeBox.Quarters];
         _slotStep = new SlotStep[slots];
         _slotAfter = new NodeBounds[options.CanChange ? slots : 0];
         _slotMoves = new float[options.CanChange ? slots : 0];
@@ -298,7 +314,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
             _slotStep[slot] = SlotStep.Same;
             if (was == SlotStep.New)
             {
-                _slotBounds[slot] = _slotAfter[slot];
+                _slotQuartersAfter.AsSpan(slot * NodeBox.Quarters, NodeBox.Quarters).CopyTo(_slotQuarters.AsSpan(slot * NodeBox.Quarters));
                 if (isDrawn)
                 {
                     // Its shadows are there already.
@@ -315,22 +331,64 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
                 }
             }
         }
+
+        foreach (var (node, slot) in _resident)
+        {
+            Bound(node, slot);
+        }
     }
 
     // The Nodes nobody uses that hold the ground before the step alone: beside ground on its way they would stand out. A root
-    // whose build failed has no parent to be drawn instead, so it stays.
+    // whose build failed has no parent to be drawn instead, so it stays. What is left below the others goes with them.
     private void LetGoOfOld()
     {
         for (var slot = 0; slot < _slotStep.Length; slot++)
         {
             if (_slotStep[slot] == SlotStep.Old && !(_slotNode[slot].Level == 0 && _scheduler.HasFailed(_slotNode[slot])))
             {
-                _slotStep[slot] = SlotStep.Same;
-                _resident.Remove(_slotNode[slot]);
-                _free[_freeCount++] = slot;
+                LetGo(slot);
             }
         }
+
+        for (var isAny = true; isAny;)
+        {
+            isAny = false;
+            for (var slot = 0; slot < _slotStep.Length; slot++)
+            {
+                var node = _slotNode[slot];
+                if (node.Level > 0 && _resident.TryGetValue(node, out var held) && held == slot && !_resident.ContainsKey(node.Parent) && !_scheduler.HasFailed(node.Parent))
+                {
+                    LetGo(slot);
+                    isAny = true;
+                }
+            }
+        }
+
+        void LetGo(int slot)
+        {
+            _slotStep[slot] = SlotStep.Same;
+            Remove(_slotNode[slot]);
+            _free[_freeCount++] = slot;
+        }
     }
+
+    // Out of the Tile Pool, and off its parent's count.
+    private bool Remove(NodeId node, out int slot)
+    {
+        if (!_resident.Remove(node, out slot))
+        {
+            return false;
+        }
+
+        if (node.Level > 0 && _resident.TryGetValue(node.Parent, out var parent))
+        {
+            _slotChildren[parent]--;
+        }
+
+        return true;
+    }
+
+    private void Remove(NodeId node) => Remove(node, out _);
 
     // Once a Frame in a step: begins the fade when no Node in use is still only as it was, takes it further, and ends the step.
     // At the Frame's end, so that whatever stands on the ground finds it where the next Frame draws it.
@@ -386,6 +444,35 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     public double ToCome { get; private set; }
 
     public double ToComeBefore { get; private set; }
+
+    // The sphere around a Node's own points and those of its parent it morphs into, before the step ahead and after it. Every vertex
+    // terrain.slang draws lies inside: a morphed vertex lies between one of its own points and the midpoint of two of its parent's, inside
+    // their box, and a skirt vertex hangs its spacing below. Its liquid's in the same way: where one of the two shows some and the other
+    // doesn't, the other's lies at the same places, off by no more than the parent level's error.
+    private void Bound(NodeId node, int slot)
+    {
+        var spacing = DetailView.Spacing(_surface.Radius, node.Level);
+        var parent = NoSlot;
+        var hasParent = node.Level > 0 && _resident.TryGetValue(node.Parent, out parent);
+        var quarter = (node.X & 1) | ((node.Y & 1) << 1);
+        _slotBounds[slot] = Around(_slotQuarters, _slotQuarters).Sphere(spacing);
+        if (_slotStep[slot] == SlotStep.New)
+        {
+            _slotAfter[slot] = Around(_slotQuartersAfter, hasParent && _slotStep[parent] == SlotStep.New ? _slotQuartersAfter : _slotQuarters).Sphere(spacing);
+        }
+
+        if (_slotLiquid.Length > 0 && _slotLiquid[slot].Kind is not null)
+        {
+            var off = hasParent ? _surface.LevelError(node.Level - 1) : 0;
+            _slotLiquid[slot] = _slotLiquid[slot] with { Bounds = Around(_slotLiquidQuarters, _slotLiquidQuarters).Sphere(spacing + off) };
+        }
+
+        NodeBox Around(NodeBox[] own, NodeBox[] above)
+        {
+            var box = NodeBox.Of(own.AsSpan(slot * NodeBox.Quarters, NodeBox.Quarters));
+            return hasParent ? box.With(above[(parent * NodeBox.Quarters) + quarter]) : box;
+        }
+    }
 
     // Where a slot's ground is drawn now.
     private NodeBounds BoundsOf(int slot)
@@ -606,13 +693,12 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         return _drawn.AsSpan(0, count);
     }
 
-    private TerrainNode Drawn(in SelectedNode node, int slot, in NodeBounds bounds) => new(node.Node, slot, node.CoarserEdges, node.FinerEdges, bounds)
+    private TerrainNode Drawn(in SelectedNode node, int slot, in NodeBounds bounds) => new(node, slot, bounds)
     {
         IsStep = _slotStep[slot] == SlotStep.New,
-        MorphStart = node.MorphStart,
-        MorphEnd = node.MorphEnd,
-        MixedEdges = node.MixedEdges,
-        EdgeEnds = node.EdgeEnds,
+        Coarser = node.Node.Level > 0 && _resident.TryGetValue(node.Node.Parent, out var parent)
+            ? new CoarserTile(parent, _slotHasDepths.Length > 0 && _slotHasDepths[parent], _slotStep[parent] == SlotStep.New && _slotStep[slot] != SlotStep.Same)
+            : null,
     };
 
     private bool InSight(in TerrainEye eye, in NodeBounds bounds) =>
@@ -689,6 +775,8 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
 
         // A split Node stays resident, drawn again the moment its children merge back; one not yet loaded is wanted
         // first, as a root is before anything below it.
+        // Its children morph into its tile, so without it they wait, unless it is a root whose build failed: any other keeps its parent whole.
+        var all = true;
         if (_resident.TryGetValue(node, out var own))
         {
             Touch(own);
@@ -696,9 +784,9 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         else
         {
             Want(node, priority * 0.5);
+            all = node.Level == 0 && _scheduler.HasFailed(node);
         }
 
-        var all = true;
         for (var c = 0; c < 4; c++)
         {
             var child = node.Child(c);
@@ -740,7 +828,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         }
 
         var (used, held) = (_frame, 0L);
-        if (_resident.Remove(node, out var old))
+        if (Remove(node, out var old))
         {
             // Built again: whatever this Frame draws still reads the old slot.
             (used, held) = (_slotUsed[old], _slotHeld[old]);
@@ -752,15 +840,20 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         _resident.Add(node, slot);
         _slotNode[slot] = node;
         (_slotUsed[slot], _slotHeld[slot]) = (used, held);
+        if (node.Level > 0 && _resident.TryGetValue(node.Parent, out var parent))
+        {
+            _slotChildren[parent]++;
+        }
+
         var spacing = DetailView.Spacing(_surface.Radius, node.Level);
         // One still building when the last step ended, and the same in this one, holds that step's change: it is over.
         var isStep = _step is { } step && chunk.IsStep && step.Differs(node);
         _slotStep[slot] = isStep ? SlotStep.New : SlotStep.Same;
         _slotMoved[slot] = 0;
-        _slotBounds[slot] = BoundsOf(chunk, spacing, before: isStep);
+        NodeBox.Of(chunk, _slotQuarters.AsSpan(slot * NodeBox.Quarters, NodeBox.Quarters), before: isStep);
         if (isStep)
         {
-            _slotAfter[slot] = BoundsOf(chunk, spacing);
+            NodeBox.Of(chunk, _slotQuartersAfter.AsSpan(slot * NodeBox.Quarters, NodeBox.Quarters));
             var most = 0f;
             foreach (var higher in chunk.Higher)
             {
@@ -770,15 +863,28 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
             _slotMoves[slot] = most;
         }
 
+        if (_slotLiquid.Length > 0)
+        {
+            var liquid = LiquidOf(chunk, slot, spacing);
+            _slotLiquid[slot] = isStep || liquid.WetAfter ? liquid : default;
+        }
+
+        // Its children morph into it from now on.
+        Bound(node, slot);
+        _slotChildren[slot] = 0;
+        for (var c = 0; node.Level < NodeId.MaxLevel && c < 4; c++)
+        {
+            var child = node.Child(c);
+            if (_resident.TryGetValue(child, out var below))
+            {
+                _slotChildren[slot]++;
+                Bound(child, below);
+            }
+        }
+
         if (_step is not null)
         {
             _selector.Warm(node);
-        }
-
-        if (_slotLiquid.Length > 0)
-        {
-            var liquid = LiquidOf(chunk, spacing);
-            _slotLiquid[slot] = isStep || liquid.WetAfter ? liquid : default;
         }
 
         _uploads.Write(slot, chunk);
@@ -795,41 +901,14 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         _scheduler.Dispose();
     }
 
-    // The tightest sphere around the box of the chunk's own points, widened by the skirt's depth. Every vertex
-    // terrain.slang draws lies inside: a morphed vertex moves towards the midpoint of two of the points, inside their
-    // box, and a skirt vertex hangs `skirt` below one of them.
-    // before: of the points as they were before the step the chunk was built for.
-    internal static NodeBounds BoundsOf(SurfaceChunk chunk, double skirt, bool before = false)
-    {
-        var points = chunk.Points;
-        var higher = before ? chunk.Higher : [];
-        var min = new double3(double.MaxValue);
-        var max = new double3(double.MinValue);
-        for (var j = 0; j < SurfaceChunk.Samples; j++)
-        {
-            var first = SurfaceChunk.IndexOf(0, j);
-            for (var i = first; i < first + SurfaceChunk.Samples; i++)
-            {
-                var p = points[i];
-                if (before)
-                {
-                    p *= 1 - (higher[i] / Math.Sqrt(double3.Dot(p, p)));
-                }
-
-                min = new double3(Math.Min(min.X, p.X), Math.Min(min.Y, p.Y), Math.Min(min.Z, p.Z));
-                max = new double3(Math.Max(max.X, p.X), Math.Max(max.Y, p.Y), Math.Max(max.Z, p.Z));
-            }
-        }
-
-        var half = (max - min) * 0.5;
-        return new NodeBounds((min + max) * 0.5, Math.Sqrt((half.X * half.X) + (half.Y * half.Y) + (half.Z * half.Z)) + skirt);
-    }
-
-    // A chunk's liquid, in the sphere of its own points: each ground point lifted to the level, as water.slang does. Its
+    // A chunk's liquid, but for its sphere (Bound). Its
     // coarse grid's chords sink under the level by their span squared over eight radii, which must stay within what
     // selection lets the level's ground be off by.
-    private SlotLiquid LiquidOf(SurfaceChunk chunk, double spacing)
+    private SlotLiquid LiquidOf(SurfaceChunk chunk, int slot, double spacing)
     {
+        _slotHasDepths[slot] = !chunk.LiquidDepths.IsEmpty;
+        var quarters = _slotLiquidQuarters.AsSpan(slot * NodeBox.Quarters, NodeBox.Quarters);
+        quarters.Fill(NodeBox.Empty);
         if (chunk.Liquid is not { } kind)
         {
             return default;
@@ -839,16 +918,18 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         var sag = span * span / (8 * _surface.Radius);
         var coarse = chunk.Drowned && sag <= _surface.LevelError(chunk.Node.Level);
         var highest = _surface.LiquidBounds(chunk.Node).Max;
-        return new SlotLiquid(kind, chunk.LiquidLevel, chunk.Drowned, coarse, LiquidBoundsOf(chunk, spacing, out var wetAfter), highest, sag, wetAfter);
+        LiquidBoxesOf(chunk, quarters, out var wetAfter);
+        return new SlotLiquid(kind, chunk.LiquidLevel, chunk.Drowned, coarse, default, highest, sag, wetAfter);
     }
 
+    // The boxes around a chunk's liquid, a quarter each and empty where none shows: each ground point lifted to the level, as water.slang does.
     // Only around what can show: the liquid goes on under dry land, and a sphere around that too stands inside the hills,
     // where nothing hides it. A corner of a triangle takes its point and depth from samples at most one step from its own,
     // its triangle's others lie one further and take theirs from one more, so liquid shows within three samples of a wet
     // one. Kept by blocks of 8 x 8 quads, one bit each. At every second row and column (TerrainGrid) a triangle and all the
     // samples it takes lie in one cell of 4 x 4 quads, which a block holds whole, with any wet sample of it.
     // Of a Node built for a step, around what shows before it or after; wetAfter: whether any does after.
-    internal static NodeBounds LiquidBoundsOf(SurfaceChunk chunk, double skirt, out bool wetAfter)
+    internal static void LiquidBoxesOf(SurfaceChunk chunk, Span<NodeBox> quarters, out bool wetAfter)
     {
         const int Block = 8;
         const int Blocks = SurfaceChunk.Quads / Block;
@@ -877,12 +958,12 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
             }
         }
 
-        var min = new double3(double.MaxValue);
-        var max = new double3(double.MinValue);
+        quarters.Fill(NodeBox.Empty);
         for (; shown != 0; shown &= shown - 1)
         {
             var block = System.Numerics.BitOperations.TrailingZeroCount(shown);
             var (left, top) = (block % Blocks * Block, block / Blocks * Block);
+            ref var box = ref quarters[(left * 2 / SurfaceChunk.Quads) | (top * 2 / SurfaceChunk.Quads << 1)];
             for (var j = top; j <= top + Block; j++)
             {
                 for (var i = left; i <= left + Block; i++)
@@ -895,14 +976,10 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
 
                     var p = points[index];
                     p *= 1 + (depths[index] / Math.Sqrt(double3.Dot(p, p)));
-                    min = new double3(Math.Min(min.X, p.X), Math.Min(min.Y, p.Y), Math.Min(min.Z, p.Z));
-                    max = new double3(Math.Max(max.X, p.X), Math.Max(max.Y, p.Y), Math.Max(max.Z, p.Z));
+                    box = box.With(p);
                 }
             }
         }
-
-        var half = (max - min) * 0.5;
-        return new NodeBounds((min + max) * 0.5, Math.Sqrt(double3.Dot(half, half)) + skirt);
     }
 
     private void Grow(int nodes)
@@ -1062,7 +1139,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         var oldest = _frame;
         for (var slot = 0; slot < _slotNode.Length; slot++)
         {
-            if (_slotUsed[slot] >= _frame || _slotHeld[slot] >= _frame || _slotNode[slot].Level == 0)
+            if (_slotUsed[slot] >= _frame || _slotHeld[slot] >= _frame || _slotNode[slot].Level == 0 || _slotChildren[slot] > 0)
             {
                 continue;
             }
@@ -1078,7 +1155,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
 
         if (victim != NoSlot)
         {
-            _resident.Remove(_slotNode[victim]);
+            Remove(_slotNode[victim]);
             _evicted++;
         }
 

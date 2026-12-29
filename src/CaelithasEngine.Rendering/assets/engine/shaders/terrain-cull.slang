@@ -12,6 +12,9 @@ static const uint ModeEarly = 0;
 static const uint ModeLate = 1;
 [[vk::constant_id(0)]] const uint Mode = ModeEarly;
 
+// A NodeRecord's uint4s.
+static const uint RecordWords = 5;
+
 // What the cull knows of one Node: TerrainDraw.NodeCull.
 struct NodeCull
 {
@@ -28,7 +31,7 @@ struct NodeCull
 [[vk::push_constant]] cbuffer NodeCulls
 {
     float4 projection;   // the View's: x = f / aspect, y = f, z = near
-    uint4* records;      // every NodeRecord of the Frame, four uint4 each (terrain.slang reads them)
+    uint4* records;      // every NodeRecord of the Frame, five uint4 each (terrain.slang reads them)
     NodeCull* culls;     // beside them
     uint* commands;      // VkDrawIndexedIndirectCommand, five uints each, two per batch
     uint4* visible;      // the visible records: the early phase's, then from lateBase the late phase's
@@ -83,11 +86,12 @@ void cullNodes(uint3 thread : SV_DispatchThreadID)
     {
         uint n;
         InterlockedAdd(commands[(command * 5) + 1], 1u, n);
-        uint to = (at + n) * 4;
-        uint from = index * 4;
+        uint to = (at + n) * RecordWords;
+        uint from = index * RecordWords;
         visible[to] = records[from];
         visible[to + 1] = records[from + 1];
         visible[to + 2] = records[from + 2];
         visible[to + 3] = records[from + 3];
+        visible[to + 4] = records[from + 4];
     }
 }

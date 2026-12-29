@@ -100,8 +100,6 @@ TerrainOut placedTerrainOf(NodeRecord node, NodeVertex place, bool last)
     TileSample own = place.own;
     TileSample a = place.a;
     TileSample b = place.b;
-    int di = place.di;
-    int dj = place.dj;
     float k = place.k;
     float3 p = place.p;
 
@@ -137,7 +135,7 @@ TerrainOut placedTerrainOf(NodeRecord node, NodeVertex place, bool last)
         // The rules' slopes before and after the step, each morphed as the drawn one is.
         output.slope = dot(morphedNormal(node, place, false, up), up);
         // By how much the drawn point moves, between its neighbours' moves as it is between them.
-        float higher = (di | dj) == 0 ? place.higher.x : lerp(place.higher.x, (place.higher.y + place.higher.z) * 0.5, k);
+        float higher = lerp(place.higher.x, (place.higher.y + place.higher.z) * 0.5, k);
         output.ruledBefore = float3(output.height - higher, dot(morphedNormal(node, place, true, up), up), place.left);
     }
 
