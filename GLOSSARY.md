@@ -752,6 +752,26 @@ _Avoid_: buff, effect (an effect is visual)
 A one-shot animation an entity plays on top of its movement, such as reloading or mounting. It is replicated by name and start time.
 _Avoid_: action (an Action is player input), animation event
 
+**Creature**:
+Anything that lives or moves by itself on its own legs: an animal, a person or a Stone Walker. The Authority moves it as an entity; its body comes from a Recipe, so only an id and its movement travel.
+_Avoid_: monster, mob, NPC (that is a role), actor
+
+**Stone Walker**:
+A Creature of 12 to 20 loose rocks on two, four or six legs. Every stone is rigid and hangs on one bone, so nothing bends. `StoneWalkerGenerator` makes it.
+_Avoid_: golem, stone golem, rock monster
+
+**Skeleton**:
+A Creature's bones and legs at rest, with parents before their children, and which bone is its head. Gameplay Output of the Creature's Generator. Not a Tree Skeleton, which nothing is posed by.
+_Avoid_: rig, armature
+
+**Pose**:
+Where every bone of a Skeleton is in one Frame. Look only: it is worked out wherever the Creature is drawn, never saved or sent.
+_Avoid_: animation state, keyframe
+
+**Gait**:
+How a Creature's legs take turns: each leg's share of the stride, how long a foot stays down, how far a stride goes and how high a foot lifts. `GaitDriver` turns it and the way walked into a Pose.
+_Avoid_: walk cycle (it is no clip), locomotion
+
 **Physics Scene**:
 What holds the bodies of one Zone: collision ground, fixed things and Characters, near an origin of its own. A game makes one, or none.
 _Avoid_: physics world (a World is the ECS's), scene (alone: that is code that fills a World)
@@ -761,7 +781,7 @@ A body that walks in a Physics Scene: an upright capsule that stands, steps, jum
 _Avoid_: character controller, capsule, pawn
 
 **Mount**:
-A creature that a character can ride.
+A Creature that a character can ride.
 
 **Vehicle**:
 A machine that a character can control: a cart, boat, plane or ship.

@@ -1,0 +1,69 @@
+# Creatures
+
+Status: the stone walker is built (M4 slice B2); animals and people come later ([research](../research/creature-generators.md)) · Packages: `CaelithasEngine.Procedural` (`Creatures`), `CaelithasEngine.Animation`, `CaelithasEngine.Core` (`Snapshots<T>`)
+
+How creatures are made and walk, and how an entity gets from the Authority's Tick into a Frame. Clips, blending and skinning are in [animation.md](animation.md).
+
+## Decisions at a glance
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| First creature | A walker of 12 to 20 loose stones on 2, 4 or 6 legs | Rigid pieces need no skinning: moved meshes already have motion vectors and shadows |
+| Stones | Recipes for the `RockGenerator`, at most eight different ones a walker; mirrored legs share theirs. Boulders for hips, chest and limbs, Slabs for back, feet and head. Of a few candidates it takes one that nearly fills its box, and fits limbs to where the rock really ends. A trunk stone also has to reach every leg that hangs on it, and a slab or a foot with a hole over or under it closes up | The rocks' own look, and little memory. A fracture may take 40% off a side, and what hangs there would float |
+| Joints | A narrow open line at knees and elbows; hips, shoulders and neck are sockets, sunk into the trunk | Stones that overlap everywhere melt into a clay figure; a hip at the trunk's edge tears open in a wide step |
+| Gameplay Output | Bones, gait, mass and which stone hangs where: exact, with golden hashes | Whoever hosts the creature and whoever draws it make the same body from a Recipe |
+| Look | Poses, foot places, bob and lean | Gameplay reads none of it, so nobody sends it |
+| Size and speed | Speed from Froude's number (0.06), stride by Alexander's fit | Large things walk slowly for their size; that is most of what makes them look heavy |
+| Feet | Stride by distance walked; a foot that is down keeps its place on the body in doubles | Feet that slide are the first thing one sees |
+
+## What a game can change
+
+- **By the Recipe:** Seed, 2, 4 or 6 legs, the hips' height, gravity, the pace for its size, and how round, rough and broken its round and its flat stones are (`StoneLook`), within limits at which a test holds the joints closed.
+- **By its own code:** a `StoneWalker` of its own arrangement of rocks on bones. The stones' Material, moss and tint, how many there are and where they go, all of it the sample's. `Skeleton`, `Gait` and `GaitDriver` know nothing of stones: a body of a game's own, up to 64 bones and 1 to 8 legs of two bones each, walks and stands by them, and `Pose.Place` puts any mesh on a bone.
+- **Not yet:** a Stone Walker's proportions, the number and size of its stones, its head, other numbers of legs. They are fixed in `StoneWalkerGenerator`. Its private `Plan` (bones, parts between two joints, legs, swinging arms) is what a body plan as data grows from, with the deer (B5), which shows what the two share: parts that are no stones, and legs of three bones, which `GaitDriver` has to learn too.
+
+## The walk
+
+`GaitDriver` turns where a creature is and how fast it goes into a `Pose`. It holds one phase, moved on by the distance walked and by the way the feet travel in a turn.
+
+- **A step** begins when the leg's share of the stride says so, and only if the foot stands badly. So a creature that stops squares up its feet and then stands still, and one that turns on the spot steps round, by the same rule.
+- **A foot in the air** aims at where it has to stand for the hip to pass over it in the middle of its stance, worked out anew each Frame from speed and turn.
+- **The body** rides at the feet's mean height, tilted as the ground under them is. It dips a little when a foot lands and leans over the feet that stand, a little before they do. Legs reach their feet over a whole stance on the flat. On a slope the body sinks for one that won't, a third of a second ahead and softly, because a body that drops and springs back at each step looks light; the foot never leaves its place.
+- **Two legs** say nothing of the slope ahead, so the body leans into it instead of tilting with it.
+
+The ground is the Surface's own (`ISurface.Sample`), exact ground only, once a Frame for each foot in the air. Ground that changes, by a step of a Bake or by digging, is another Surface: the feet that are down then go straight onto it at once. At home it can't happen: the sample's walkers stand on the home's first ground, so `--ground swing`, which raises and sinks it, isn't supported with them.
+
+## Where they go
+
+In the sample `WalkerSystem` moves them in the Tick, with exact arithmetic ([ADR 0029](../adr/0029-exact-determinism-covers-gameplay-output.md)):
+
+- **The ground** is looked at once, in the first Tick: `WalkerGround` keeps for every square metre within 60 m how far it is from trees, rocks, the field wall, the model before the start, steep ground and water, from the authoritative Scatter at full density. After that a look is four array reads.
+- **No path search:** each Tick a walker takes the open way nearest to its goal, out of 17. With none it turns on the spot. Too little open ground to stop in slows it down, worked out along the bend it walks, so it never turns or stops with a jerk.
+- **The player** is looked at once from 12 m, for ten seconds; then it walks on, and its head follows them.
+
+Started without any flag the sample has three; `--walkers` picks 0 to 10. Any other command line has none, so runs that measure, capture or test stay as they were, and a game without walkers hosts no Authority.
+
+## From Tick to picture
+
+Until M5's Transport exists ([ADR 0004](../adr/0004-single-player-is-an-in-process-authority.md)):
+
+- **What travels** is what [networking.md](networking.md#interpolation-and-extrapolation) would send: an id and movement state, never bones or a gait's phase.
+- **`Snapshots<T>`** holds the last eight sets of rows with the time their Tick fell due. One thread writes, one reads, neither waits.
+- **The picture shows the world two Ticks ago** (67 ms), blended between the two sets around that moment. Two are enough for a Tick that starts late on Windows' 15.6 ms timer. When nothing newer has come, the newest holds.
+- **State that begins anew** is written with another epoch, as the walkers' is with each Play. Nothing is blended over that, and the client draws nothing until the rows are its own morning's; else they would fly from where the last one ended to where this one begins.
+- **Creatures keep their own time** in their rows. It stands still while the game is paused, so feet stop with the body.
+- **The client tells the Authority of the player** through the same type, one row each Frame.
+- **A recording** steps the clock, and each Frame waits for its Ticks ([app-host.md](app-host.md#the-authority-and-tick-systems)), so a clip is the same each time from its first stepped Frame on. What came before runs by the wall clock: where the walkers are when the recording starts differs from run to run.
+
+## What they cost
+
+GPU ms a Frame that stone walkers add, with against without in one launch, the player standing, each round of 10 s by itself (2026-12-29). The walkers roam on between rounds, so they differ [M]:
+
+| | Low, AMD integrated GPU, 1280 × 720 | Main thread |
+| --- | --- | --- |
+| Three on the meadow, looking towards the forest | 0.22, 0.28, 0.38 on 24.7 | +0.3 to 0.4 |
+| Three put into the forest, where they never go | 0.49, 0.66, 0.80 on 26.9 | +0.3 to 0.4 |
+| One, there | 0.14, 0.29 | +0.2 |
+| Ten, there | −0.20, 0.22: they hide grass and trees | +0.6 to 0.7 |
+
+It is the shadow maps, redrawn where they move: 0.3 to 0.9 ms for three. What a walker hides comes off again. Close by, 7 to 16 m from the player, spike 1 of [M4](../plans/m4-bodies-in-motion.md#spikes) measured 0.7 ms for three in the meadow. At High on the RTX 5090 neither three nor ten could be told from none, with the memory clock jumping meanwhile; the main thread takes 0.5 ms more for three and 0.8 for ten.

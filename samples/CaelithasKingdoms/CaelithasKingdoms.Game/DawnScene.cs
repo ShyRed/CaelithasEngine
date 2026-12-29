@@ -40,9 +40,6 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     public const double Starlight = 10;
     public const double GalaxyGlow = 20;
 
-    // The model stands this many metres ahead of the start, past the few metres the Scripted Run walks.
-    private const double ModelDistance = 10;
-
     // How deep the model's foot sits in the ground, in metres.
     private const double ModelSink = 0.1;
 
@@ -389,9 +386,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         }
 
         // Facing where the moon will rise.
-        var moonrise = world.Sky.At(SkyBody.Moon, world.Point, world.Plan.Moonrise);
         _startDirection = world.Point / world.Point.Length();
-        _startHeading = Horizontal(world.Point, 0, moonrise.Azimuth);
+        _startHeading = world.StartHeading;
         _swing = _generated is null && SwingSeconds is not null ? new SwingingGround(ground, _startDirection) : null;
         _walker = new GroundCamera(ground, centre, _startDirection, _startHeading) { Pitch = CameraStop.Meadow.Pitch * Degree };
         _eyeHeight = CameraStop.Meadow.Height;
@@ -468,8 +464,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         // little in the ground so it stands on the slope rather than touching it at one point. It joins the renderer
         // once its mesh is resident (AddModel): scaled up, the fallback cube a checkout without a cooked Pack shows, or
         // any View shows until the mesh streams in, would stand 20 m tall and shade the meadow (#212).
-        var up = _walker!.Direction;
-        var spot = Normalize(up + (_walker.Heading * (ModelDistance / world.Ground.Radius)));
+        var spot = world.ModelDirection;
         var height = world.Ground.Sample(spot).Height - ModelSink;
         ModelMesh = _game.Assets.Load<Mesh>("props/avocado/avocado.mesh");
         _modelPosition = new UniversePosition(_body, spot * (world.Ground.Radius + height));
