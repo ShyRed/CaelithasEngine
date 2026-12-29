@@ -1,6 +1,6 @@
 # Animation
 
-Status: gaits, two-bone IK and foot placement for rigid creatures built (`GaitDriver`, M4 slice B2, [creatures.md](creatures.md)); meshes that bend built ([posed-meshes.md](posed-meshes.md), B4); the rest designed · Packages: `CaelithasEngine.Animation` (headless), GPU skinning in `CaelithasEngine.Rendering`
+Status: gaits, IK of two and three bones and foot placement for rigid creatures built (`GaitDriver`, M4 slice B2, [creatures.md](creatures.md)); meshes that bend built ([posed-meshes.md](posed-meshes.md), B4); the rest designed · Packages: `CaelithasEngine.Animation` (headless), GPU skinning in `CaelithasEngine.Rendering`
 
 Animation moves skeletons: characters, **Mounts**, generated creatures, NPCs, and the wheels, rotors and control surfaces of **Vehicles**. It plays clips, blends them, bends limbs with IK, and walks generated creatures with a gait that fits their body. Poses are cheap enough to run for crowds, and the **Authority** can compute them without a GPU, so lag-compensated hits use real hitbox poses.
 
@@ -59,7 +59,7 @@ Foot probes run at most once per foot per frame through a Physics ray query, smo
 
 The creature Generator returns a `Gait` ([procedural.md](procedural.md#creatures-vehicles-buildings)): cycle time at a reference speed, stride length from leg length, a phase offset per leg (so 2, 4, 6, 8 or more legs all work; a trot, a walk and a gallop are different offset tables), duty factor (stance fraction), body bob and sway amplitude, and speed thresholds between gaits. The `Gait` is bit-exact with the Recipe.
 
-At runtime a `GaitDriver` keeps one phase per entity and advances it by distance, so feet do not slide: stance feet move back at body speed, swing feet follow an arc scaled by stride, legs solved with two-bone or FABRIK and snapped to the Surface. Body bob and roll come from the same phase. The physics side stays a capsule driven by speed and turn ([physics.md](physics.md#vehicles-mounts-and-the-seat-model)); leg motion is visual only.
+At runtime a `GaitDriver` keeps one phase per entity and advances it by distance, so feet do not slide: stance feet move back at body speed, swing feet follow an arc scaled by stride, legs solved in closed form (`TwoBoneIk`, `ThreeBoneIk`) and snapped to the Surface. Body bob and roll come from the same phase. The physics side stays a capsule driven by speed and turn ([physics.md](physics.md#vehicles-mounts-and-the-seat-model)); leg motion is visual only.
 
 ### Vehicles and machines
 

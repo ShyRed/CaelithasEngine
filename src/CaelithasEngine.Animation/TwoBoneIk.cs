@@ -23,11 +23,20 @@ public static class TwoBoneIk
     [HotPath]
     public static (Vector3 Middle, Vector3 End) Solve(Vector3 root, Vector3 target, Vector3 pole, float upper, float lower)
     {
+        var (along, bend, distance) = Towards(root, target, pole);
+        var reach = Math.Clamp(distance, MathF.Abs(upper - lower), upper + lower);
+        var share = reach > 1e-6f ? ((reach * reach) + (upper * upper) - (lower * lower)) / (2 * reach) : 0;
+        var height = MathF.Sqrt(MathF.Max(0, (upper * upper) - (share * share)));
+        return (root + (along * share) + (bend * height), root + (along * reach));
+    }
+
+    // The way to the target, and at right angles to it the way the limb bends; any will do where the pole lies along it.
+    [HotPath]
+    internal static (Vector3 Along, Vector3 Bend, float Distance) Towards(Vector3 root, Vector3 target, Vector3 pole)
+    {
         var line = target - root;
         var distance = line.Length();
         var along = distance > 1e-6f ? line / distance : -Vector3.UnitY;
-
-        // The bend's direction at right angles to the line; any will do where the pole lies along it.
         var bend = pole - (along * Vector3.Dot(pole, along));
         if (bend.LengthSquared() < 1e-10f)
         {
@@ -35,10 +44,6 @@ public static class TwoBoneIk
             bend = other - (along * Vector3.Dot(other, along));
         }
 
-        bend = Vector3.Normalize(bend);
-        var reach = Math.Clamp(distance, MathF.Abs(upper - lower), upper + lower);
-        var share = reach > 1e-6f ? ((reach * reach) + (upper * upper) - (lower * lower)) / (2 * reach) : 0;
-        var height = MathF.Sqrt(MathF.Max(0, (upper * upper) - (share * share)));
-        return (root + (along * share) + (bend * height), root + (along * reach));
+        return (along, Vector3.Normalize(bend), distance);
     }
 }
