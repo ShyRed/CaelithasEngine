@@ -1,4 +1,6 @@
+using Brutal.Numerics;
 using CaelithasEngine.Rendering.Exposures;
+using CaelithasEngine.Rendering.Output;
 using CsCheck;
 
 namespace CaelithasEngine.Rendering.Tests.Exposures;
@@ -104,8 +106,9 @@ public sealed class ExposureMeterTests
         }
     }
 
-    // Walking up to a fire at night, from out of sight to all around: while it lights under 3% of the picture, or stands
-    // behind the camera, the picture meters as if it weren't there, and from there on the exposure follows without a jump.
+    // Walking up to a fire at night, from out of sight to all around: while it lights under a 250th of the picture, or stands
+    // behind the camera, the picture meters as if it weren't there. From there on the exposure follows without a jump, and the more
+    // is lit the darker it gets.
     [Theory]
     [InlineData(0)]
     [InlineData(0.002)]
@@ -114,26 +117,93 @@ public sealed class ExposureMeterTests
     public void The_exposure_follows_how_much_of_a_night_a_local_light_lights_without_a_jump(double openLux)
     {
         const double frameEv = -4;
+        const uint Pixels = 1 << 20;
         var settings = AutoExposure.Landscape with { MinEv100 = -4, MaxEv100 = 15 };
         var white = openLux / Math.PI * new Exposure(frameEv).Scale;
-        var lit = 0.3 * new Exposure(frameEv).Scale;
-        var ground = Math.Max(0.2 * white, 1e-4 * lit);
-        var last = double.NaN;
-        for (var share = 0; share <= 1000; share++)
+        var ground = Math.Max(0.2 * white, 1e-4 * Exposed(-4, frameEv));
+        foreach (var level in (double[])[0.5, 5])
+        {
+            var last = double.NaN;
+            for (var share = 1.0 / (1 << 16); share <= 1; share = Math.Min(share * 1.02, share + 0.001))
+            {
+                var histogram = new uint[ExposureMeter.Bins];
+                var lit = (uint)(share * Pixels);
+                Count(histogram, Held(Exposed(level, frameEv)), lit);
+                Count(histogram, ground, Pixels - lit);
+                Assert.True(ExposureMeter.TryMeter(histogram, frameEv, settings, white, localLights: true, out var target, HoldStops));
+                Assert.True(ExposureMeter.TryMeter(histogram, frameEv, settings, white, localLights: false, out var without));
+                if (share < 1.0 / 260)
+                {
+                    Assert.Equal(without, target, 1e-9);
+                }
+
+                Assert.False(Math.Abs(target - last) > 0.1 || target < last - 0.01, $"The exposure went from {last:0.00} to {target:0.00} where the light reaches {share:0.0000%} of the picture.");
+                last = target;
+            }
+        }
+    }
+
+    // Walls round a fire that would show grey at EV100 5, seen from the dark: through a door they fill a sixteenth of the picture and
+    // show as bright as LocalLightMostStops says. From afar they are less of it and stay brighter. Pressed or not as the Frame before
+    // was darker or brighter, they ask for the same. Without that setting they run to white, and a moon beside them asks for nothing.
+    [Theory]
+    [InlineData(-4)]
+    [InlineData(0)]
+    [InlineData(3)]
+    public void A_small_part_lit_by_a_local_light_shows_the_brighter_the_smaller_it_is(double frameEv)
+    {
+        const uint Pixels = 1 << 20;
+        var settings = AutoExposure.Landscape with { MinEv100 = -4, MaxEv100 = 15 };
+        Assert.Equal(2, Shown(Pixels / 16, settings), 0.3);
+        Assert.InRange(Shown(Pixels / 64, settings), 4, 7);
+        Assert.InRange(Shown(Pixels / 128, settings), 7, 8.7);
+        Assert.Equal(9, Shown(Pixels / 512, settings), 0.01);
+        Assert.Equal(0, Shown(Pixels / 16, settings with { LocalLightMostStops = 0 }), 0.3);
+        Assert.Equal(9, Shown(Pixels / 16, settings with { LocalLightMostStops = double.PositiveInfinity }), 0.01);
+
+        double Shown(uint lit, AutoExposure settings)
         {
             var histogram = new uint[ExposureMeter.Bins];
-            Count(histogram, lit, (uint)share);
-            Count(histogram, ground, (uint)(1000 - share));
-            Assert.True(ExposureMeter.TryMeter(histogram, frameEv, settings, white, localLights: true, out var target));
-            Assert.True(ExposureMeter.TryMeter(histogram, frameEv, settings, white, localLights: false, out var without));
-            if (share <= 30)
+            Count(histogram, Held(Exposed(5, frameEv)), lit);
+            Count(histogram, Exposed(-12, frameEv), Pixels - lit);
+            Count(histogram, Exposed(20, frameEv), 500, (uint)(settings.SkyWeight * ExposureMeter.Weight));
+            Assert.True(ExposureMeter.TryMeter(histogram, frameEv, settings, 0, localLights: true, out var target, HoldStops));
+            return 5 - target;
+        }
+    }
+
+    // A fire whose light swings by 30% eight times a second, through a door and all around: the picture doesn't pump with it.
+    [Theory]
+    [InlineData(6)]
+    [InlineData(50)]
+    public void A_flickering_fire_does_not_pump_the_picture(int litPercent)
+    {
+        const double Seconds = 1.0 / 60;
+        var settings = AutoExposure.Landscape with { MinEv100 = -4, MaxEv100 = 15 };
+        var drawnAt = new Queue<(double Ev, double Level)>();
+        var (ev, low, high) = (-4.0, double.MaxValue, double.MinValue);
+        for (var frame = 0; frame < 1_200; frame++)
+        {
+            drawnAt.Enqueue((ev, 5 + Math.Log2(1 + (0.3 * Math.Sin(2 * Math.PI * 8 * frame * Seconds)))));
+            if (drawnAt.Count <= 3)
             {
-                Assert.Equal(without, target, 1e-9);
+                continue;
             }
 
-            Assert.False(Math.Abs(target - last) > 0.1, $"The exposure jumped by {target - last:0.00} EV where the light reaches {share / 10.0:0.0}% of the picture.");
-            last = target;
+            var (frameEv, level) = drawnAt.Dequeue();
+            var histogram = new uint[ExposureMeter.Bins];
+            Count(histogram, Held(Exposed(level, frameEv)), (uint)litPercent);
+            Count(histogram, Exposed(-12, frameEv), (uint)(100 - litPercent));
+            Assert.True(ExposureMeter.TryMeter(histogram, frameEv, settings, 0, localLights: true, out var target, HoldStops));
+            ev = ExposureMeter.Adapt(ev, target, Seconds, settings);
+            if (frame > 900)
+            {
+                (low, high) = (Math.Min(low, ev), Math.Max(high, ev));
+            }
         }
+
+        TestContext.Current.TestOutputHelper?.WriteLine($"EV100 {low:F2} to {high:F2}");
+        Assert.InRange(high - low, 0, 0.1);
     }
 
     // Adapting is frame-rate independent: one step of t1 + t2 lands where a step of t1 then one of t2 does. It moves
@@ -141,12 +211,12 @@ public sealed class ExposureMeterTests
     [Fact]
     public void Adapting_is_frame_rate_independent_and_never_overshoots()
     {
-        var settings = new AutoExposure();
-        Gen.Select(Gen.Double[-10, 20], Gen.Double[-10, 20], Gen.Double[0, 3], Gen.Double[0, 3]).Sample((ev, target, t1, t2) =>
+        Gen.Select(Gen.Double[-10, 20], Gen.Double[-10, 20], Gen.Double[0, 3], Gen.Double[0, 3], Gen.Double[1, 9]).Sample((ev, target, t1, t2, top) =>
         {
+            var settings = new AutoExposure { DarkAdaptationTopSpeed = top };
             var once = ExposureMeter.Adapt(ev, target, t1 + t2, settings);
             var twice = ExposureMeter.Adapt(ExposureMeter.Adapt(ev, target, t1, settings), target, t2, settings);
-            var speed = target > ev ? settings.LightAdaptationSpeed : settings.DarkAdaptationSpeed;
+            var speed = target > ev ? settings.LightAdaptationSpeed : top;
             return Math.Abs(once - twice) < 1e-9
                 && Math.Abs(target - once) <= Math.Abs(target - ev) + 1e-12
                 && (once - ev) * Math.Sign(target - ev) >= -1e-12
@@ -156,15 +226,21 @@ public sealed class ExposureMeterTests
 
     // The light step the plan measures, at 60 Frames a second with the default speeds: from within 0.1 EV of the old
     // target to within 0.1 EV of the new one. Lighter is faster than darker, as an eye adapts (docs/research/auto-exposure.md).
+    // With a top speed the night past a fire's door is readable, half a stop off, after 4.4 s instead of 7.9, and a wood by day
+    // comes as slowly as without.
     [Theory]
-    [InlineData(10.0, 18.0, 212)]
-    [InlineData(18.0, 10.0, 634)]
-    public void An_eight_stop_light_step_converges_within_a_set_number_of_Frames(double from, double to, int frames)
+    [InlineData(10.0, 18.0, null, 0.1, 212)]
+    [InlineData(18.0, 10.0, null, 0.1, 634)]
+    [InlineData(3.75, -4.0, null, 0.5, 474)]
+    [InlineData(3.75, -4.0, 3.0, 0.5, 263)]
+    [InlineData(14.0, 11.95, null, 0.1, 277)]
+    [InlineData(14.0, 11.95, 3.0, 0.1, 277)]
+    public void A_light_step_converges_within_a_set_number_of_Frames(double from, double to, double? topSpeed, double within, int frames)
     {
-        var settings = new AutoExposure();
+        var settings = new AutoExposure { DarkAdaptationTopSpeed = topSpeed };
         var ev = from;
         var taken = 0;
-        while (Math.Abs(ev - to) > 0.1)
+        while (Math.Abs(ev - to) > within)
         {
             ev = ExposureMeter.Adapt(ev, to, 1.0 / 60, settings);
             taken++;
@@ -233,9 +309,19 @@ public sealed class ExposureMeterTests
         Assert.True(highest - lowest > 2, $"The tilt moves the exposure by only {highest - lowest:F2} EV.");
         Assert.InRange(back, 0, 0.12);
         Assert.InRange(restless, 0, 0.01);
-
-        static double Exposed(double level, double frameEv) => ExposureMeter.MiddleGrey * Math.Pow(2, level - frameEv);
     }
+
+    // From how many stops over Middle Grey local light is pressed (PostEffects.HoldColorStops), and what is left of a luminance then.
+    private const double HoldStops = 1.5;
+
+    private static double Held(double luminance)
+    {
+        var held = OutputColor.HoldColor(new float3((float)luminance), (float)(ExposureMeter.MiddleGrey * Math.Pow(2, HoldStops)));
+        return held.X;
+    }
+
+    // What shows as Middle Grey at the EV100 level, pre-exposed for a Frame.
+    private static double Exposed(double level, double frameEv) => ExposureMeter.MiddleGrey * Math.Pow(2, level - frameEv);
 
     // Counts pixels of a pre-exposed luminance into the histogram as exposure.slang's count does, so the meter can be
     // fed scenes headless. The GPU tests check the shader end to end through the metered exposure.
