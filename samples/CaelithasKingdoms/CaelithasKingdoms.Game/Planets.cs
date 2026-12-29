@@ -32,7 +32,7 @@ internal static class Planets
     // Picked by their maps, then looked at in the game.
     public static IReadOnlyList<BodyChoice> Examples { get; } =
     [
-        new("Thousand Islands", BodyRecipe.Temperate with { Seed = Seed.From(11), OceanShare = 0.88, MeanTemperature = 295, Tectonics = new Tectonics { Scatter = 1, CoastRaggedness = 2 }, Landforms = new Landforms { Archipelagos = 6, Islands = IslandShape.HighAmongLow } })
+        new("Thousand Islands", BodyRecipe.Temperate with { Seed = Seed.From(11), OceanShare = 0.88, MeanTemperature = 295, Tectonics = new Tectonics { Scatter = 1, CoastRaggedness = 2 }, Landforms = new Landforms { Archipelagos = 6, Islands = IslandShape.HighAmongLow with { SizeSpread = 0.3 } } })
         {
             About = "Warm, 22 °C, and nearly all sea. Its shallows are full of islands.",
         },
