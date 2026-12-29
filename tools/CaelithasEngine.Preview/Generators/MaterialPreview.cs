@@ -7,6 +7,7 @@ using CaelithasEngine.Procedural.Textures;
 namespace CaelithasEngine.Preview.Generators;
 
 /// <summary>The kinds of ground <see cref="GroundMaterials"/> makes, as a Recipe file names them.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<GroundKind>))]
 internal enum GroundKind
 {
     Lava,
