@@ -135,7 +135,11 @@ public sealed class RockGeneratorTests
                     foreach (var vertex in level.Vertices)
                     {
                         var outside = Vector3.Dot(normal, vertex.Position) - offset;
-                        Assert.True(outside <= size * 1e-6f, $"{recipe.Shape} seed {recipe.Seed}: a vertex lies {outside} m outside the hull");
+                        if (!(outside <= size * 1e-6f))
+                        {
+                            // Not Assert.True, which writes its text for every vertex and plane, a third of this class's time.
+                            Assert.Fail($"{recipe.Shape} seed {recipe.Seed}: a vertex lies {outside} m outside the hull");
+                        }
                     }
                 }
             }
