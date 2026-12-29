@@ -53,6 +53,10 @@ Each bone has a sphere at rest around what hangs on it (`PosedShape.SpheresOf`).
 
 The cached cascades redraw a caster where it was and where it is when anything about it changes ([sun-shadows.md](sun-shadows.md#refresh)). Each new pose changes the signature of the shape's row, so a body that bends on the spot redraws its patch too. On Low, where the nearest cascade is cached as well, that redraw is most of what a small moving body costs ([spike 1](../plans/m4-bodies-in-motion.md#spikes)).
 
+## Cost
+
+At Low on an AMD integrated GPU (RDNA 2), 20 plain bodies that all bend add 0.75 ms and a hundred 2.2, of which bending is 0.02 and 0.10 ms; the cached shadows, drawn again where a body moves, are 0.6 and 1.3 [M] ([spike 4](../plans/m4-bodies-in-motion.md#spikes)). A bent vertex costs about 2.4 ns there. Without bodies the meadow took 18.61 ms, against 18.58 before this change; two launches of one build differ by up to 0.02.
+
 ## Designed, not built
 
 - **Shared shapes:** several instances of a mesh draw one shape. A herd of a hundred far animals then bends a few phases of one gait. It takes the place of vertex animation textures: no texture, no shader of its own, right motion and shadows, and any pose.

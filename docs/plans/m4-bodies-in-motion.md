@@ -97,7 +97,21 @@ B1 takes the first. The Rock material's net of cracks, made for cliffs, spoils s
 - **The check itself** was proven with steps built in at the seams: 20 cm are flagged at every speed, 5 cm only at 6 m/s. So smaller hops than that may have been missed.
 - **Cost** [M], on the desktop's processor: 5 to 7 µs a character and step, 0.6 ms for 100. The collision mesh of a Surface Chunk takes 3.0 ms and 125 KiB. Trunks and rocks weren't in it.
 
-**4 and 5** come before B4 and B5: what a skinned vertex costs on the integrated GPU, and whether plain volumes already read as a deer.
+**4. Bodies that bend: cheap enough; their shadows are what costs.** Plain four-legged bodies on 18 bones stood 5 to 40 m before the player at the `meadow`, each with a new pose every Frame, bent by a compute pass (`posing`). ms added over the same launch without bodies, p50, mean of three rounds of 8 s at Low and two of 6 s at High [M]:
+
+| Bodies | Low, AMD integrated GPU, 1280 × 720: GPU | of it posing / shadows / Views | Main thread | High, RTX 5090, 1920 × 1080: GPU |
+| --- | --- | --- | --- | --- |
+| 1 | 0.19 | 0.01 / 0.14 / 0.01 | 0.09 | 0.08 |
+| 20 | 0.75 | 0.02 / 0.60 / 0.11 | 0.26 | 0.10 |
+| 50 | 1.32 | 0.05 / 0.89 / 0.30 | 0.37 | 0.20 |
+| 100 | 2.21 | 0.10 / 1.34 / 0.66 | 0.55 | 0.23 |
+
+- **Room:** the meadow takes 18.6 ms at Low without them and 20.8 with a hundred. In the forest, which wasn't measured, a hundred would take most of the 3.3 ms.
+- **A vertex** costs about 2.4 ns to bend at Low. The bodies are coarse: at Low most bend 390 vertices, 42,000 for the hundred [calc]. Bodies that each held 5,000 would take 1.2 ms for a hundred.
+- **Rounds** at Low agree within 0.1 ms. The RTX 5090 ran capped at 60 fps with its memory clock at 810 MHz, so its numbers are upper bounds. The main thread's share includes the trial's own posing.
+- **The vertex shader** instead of compute was to be compared and wasn't: the trial's build lost the integrated GPU seven times, in scenes without bones too, and the cause wasn't found. The compute way ran the same scenes without a loss.
+
+**5** comes before B5: whether plain volumes already read as a deer.
 
 ## Budgets
 
@@ -120,7 +134,7 @@ High and Ultra have room for a hundred characters and a hamlet. The integrated G
 | A body that moves leaves a ghost over grass, as TAA keeps the history of what was still ([known limit](../design/temporal-aa.md)) | Seen in a trial's stills; B2's clip | A mark for moved bodies in the resolve, before B4 |
 | Moving shadows cost too much | Spike 1 (above) | Low: movers cast into the nearest map only |
 | Characters catch on seams | They didn't (spike 3) | Several Surface Chunks in one compound shape |
-| Skinning is too dear on the integrated GPU; no published number exists | Spike 4, before B4 | Fewer bones and bodies at Low |
+| Skinning is too dear on the integrated GPU; no published number exists | It isn't (spike 4); the shadows of many bodies are most of it | Rarer far shadows and shared shapes at Low |
 | The deer doesn't read as a deer | Spike 5, before B5: plain volumes beside photographs | Another animal |
 | An Authority takes threads from the planets' generation | B2 measures the waits again | Another split of the workers |
 
