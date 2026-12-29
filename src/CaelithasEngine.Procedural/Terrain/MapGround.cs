@@ -87,7 +87,7 @@ internal sealed class MapGround : IHeightField
         Rivers!.Look(direction, small, isSparse, out var place);
         var strength = _shape.StrengthAt(direction, grid, out var steep);
         change += steep;
-        return Rivers.Height(ref place, strength, Smooth(direction, strength) + change, Noise(direction, strength) + change, out water);
+        return Rivers.Height(ref place, strength, Smooth(direction, strength) + change, Noise(direction, strength) + change, out water, grid);
     }
 
     /// <summary>The same for two changes, with one look at the rivers where those are the same.</summary>
@@ -105,7 +105,7 @@ internal sealed class MapGround : IHeightField
             Rivers.Look(direction, small, isSparse, out place);
         }
 
-        return (Rivers.Height(ref place, strength, smooth + change, noise + change, out water), before);
+        return (Rivers.Height(ref place, strength, smooth + change, noise + change, out water, grid), before);
     }
 
     /// <summary>How hills too small for a far Node's grid slope at a direction, per unit of it: for its light only

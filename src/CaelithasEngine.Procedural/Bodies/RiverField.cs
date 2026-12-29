@@ -174,8 +174,9 @@ internal sealed class RiverField
     /// <param name="noise">Its height with hills of noise, which count where <see cref="Share"/> is under 1.</param>
     /// <param name="river">The nearest river's water, in metres. It stands there where its level is higher than the ground, and that goes
     /// on under the banks; <see cref="Dry"/> farther off.</param>
+    /// <param name="grid">As for <see cref="Terrain.IHeightField"/>: for whose line a place is. 0 for the nearest river's.</param>
     [HotPath]
-    public double Height(ref Place place, double strength, double smooth, double noise, out RiverWater river)
+    public double Height(ref Place place, double strength, double smooth, double noise, out RiverWater river, double grid = 0)
     {
         var water = Dry;
         river = RiverWater.None;
@@ -193,11 +194,12 @@ internal sealed class RiverField
 
         if (place.IsNear)
         {
-            height += AtWater(ref place, height, ref water, out var nearest);
+            height += AtWater(ref place, height, ref water, out var nearest, out var isOne);
 
             // Beside a river the ground may lie lower than its water, behind a bank: that doesn't fill.
             water = water > height && !place.IsIn ? height - UnderGround : water;
-            river = nearest.Of is null ? new RiverWater(water * _size, 0, 0) : LineOf(place.Desk!, nearest, place.Direction) with { Level = water * _size };
+            var line = nearest.Of is null ? new RiverWater(0, 0, 0) : LineOf(place.Desk!, nearest, place.Direction);
+            river = (isOne || grid <= 0 ? line : Widest(ref place, nearest.Of!, line, grid)) with { Level = water * _size };
         }
 
         return height * _size;
@@ -290,9 +292,10 @@ internal sealed class RiverField
     }
 
     // How much higher or lower the rivers' beds and banks make a place.
-    private double AtWater(ref Place place, double height, ref double water, out Nearest nearest)
+    private double AtWater(ref Place place, double height, ref double water, out Nearest nearest, out bool isOne)
     {
         nearest = new Nearest(null, 0, float.MaxValue);
+        isOne = true;
         var (desk, tile) = (place.Desk!, place.Tile!);
         var rows = desk.RowsOf(tile);
         var whose = desk.WhoseOf(tile);
@@ -307,6 +310,7 @@ internal sealed class RiverField
                 var lane = System.Numerics.BitOperations.TrailingZeroCount(lanes);
                 if (desk.BendAt(_rivers!, place.Small, (whose[group].Node, whose[group].First + lane), place.Direction, away[lane], out var groups) is { } bend)
                 {
+                    isOne &= nearest.Of is null || nearest.Of.River == bend.River;
                     AtPieces(bend, desk.PiecesOf(bend), groups, (place.Direction - bend.Middle) * _radius, (float)height, ref heavy, ref sum, ref within, ref own, ref levels, ref nearest);
                 }
             }
@@ -383,6 +387,60 @@ internal sealed class RiverField
             own += inWater * level;
             levels += weight * level;
         }
+    }
+
+    // Of two rivers near each other the places drawn between take turns to go by the one and the other, and then neither is whole. So a place goes by
+    // the wider one as far from it as such places may lie apart over half a square, the root of 2 of their grid: the wider river stays whole, and the
+    // other one's line ends there. Most triangles with numbers of both are steeper than a river's own then, and show no water (water.slang).
+    private RiverWater Widest(ref Place place, RiverStretches.Bend own, RiverWater line, double grid)
+    {
+        var (desk, tile, most) = (place.Desk!, place.Tile!, Math.Sqrt(2) * grid * _radius * _size);
+        var rows = desk.RowsOf(tile);
+        var whose = desk.WhoseOf(tile);
+        for (var k = 0; k < place.Count; k++)
+        {
+            var group = desk.Which[k];
+            var away = desk.Away[group];
+            for (var lanes = Vector256.LessThanOrEqual(away, rows[(group * RiverStretches.Rows) + RiverStretches.Beyond]).ExtractMostSignificantBits(); lanes != 0; lanes &= lanes - 1)
+            {
+                var lane = System.Numerics.BitOperations.TrailingZeroCount(lanes);
+                if (desk.BendAt(_rivers!, place.Small, (whose[group].Node, whose[group].First + lane), place.Direction, away[lane], out var groups) is not { } bend
+                    || bend.River == own.River || 2 * bend.Half * _size <= line.Width)
+                {
+                    continue;
+                }
+
+                var other = LineOf(desk, NearestOf(bend, desk.PiecesOf(bend), groups, (place.Direction - bend.Middle) * _radius), place.Direction);
+                line = other.Width > line.Width && Math.Abs(other.Across) <= most ? other : line;
+            }
+        }
+
+        return line;
+    }
+
+    private static Nearest NearestOf(RiverStretches.Bend bend, ReadOnlySpan<Vector256<float>> pieces, ulong groups, double3 at)
+    {
+        var nearest = new Nearest(bend, 0, float.MaxValue);
+        var (px, py, pz) = (Vector256.Create((float)at.X), Vector256.Create((float)at.Y), Vector256.Create((float)at.Z));
+        for (var k = 0; k < bend.Count; k++)
+        {
+            if ((groups & (1ul << k)) == 0)
+            {
+                continue;
+            }
+
+            var v = pieces.Slice(k * RiverStretches.PieceRows, RiverStretches.PieceRows);
+            var (x, y, z) = (px - v[0], py - v[1], pz - v[2]);
+            var along = Vector256.Min(Vector256<float>.One, Vector256.Max(Vector256<float>.Zero, ((x * v[3]) + (y * v[4]) + (z * v[5])) * v[6]));
+            (x, y, z) = (x - (v[3] * along), y - (v[4] * along), z - (v[5] * along));
+            var far = (x * x) + (y * y) + (z * z);
+            for (var lane = 0; lane < 8; lane++)
+            {
+                nearest = far[lane] < nearest.Off ? new Nearest(bend, (k * 8) + lane, far[lane]) : nearest;
+            }
+        }
+
+        return nearest;
     }
 
     // How a place lies to the piece of river whose water is nearest. Past the river's first or last place its width runs out at both sides'

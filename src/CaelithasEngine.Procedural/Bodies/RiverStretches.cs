@@ -212,6 +212,9 @@ internal sealed class RiverStretches
 
         public float Deep { get; set; }
 
+        /// <summary>Which river it is of: two with one number are of the same.</summary>
+        public int River { get; set; }
+
         /// <summary>Whether its river begins with its first piece.</summary>
         public bool IsFirst { get; set; }
 
@@ -258,6 +261,9 @@ internal sealed class RiverStretches
 
         /// <summary>Whether its river's water begins with it: nothing is above, or a dry valley.</summary>
         public bool IsSpring { get; set; }
+
+        /// <summary>As <see cref="Bend.River"/>.</summary>
+        public int River { get; set; }
 
         /// <summary>How many straight stretches it is taken as.</summary>
         public int Stretches { get; set; }
@@ -599,6 +605,7 @@ internal sealed class RiverStretches
             var beside = reach.Swings / of._size * ValleyShape.Swung * (1 - follows) * (ValleyShape.Belt + ((1 - ValleyShape.Belt) * follows));
             var width = RiverShape.WidthOf(reach.Most) / of._size;
             (course.Reach, course.Middle) = (reach, places[stretches / 2]);
+            course.River = (2 * ends.Rivers.RiverOf(node & int.MaxValue)) + (node < 0 ? 1 : 0);
             course.IsSpring = ends.Rivers.AboveOf(node & int.MaxValue) is var above && (above < 0 || !ends.HasWater(above));
             Span<double> lengths = stackalloc double[stretches];
             Span<double> turns = stackalloc double[stretches + 1];
@@ -991,6 +998,7 @@ internal sealed class RiverStretches
 
             (bend.Steps, bend.Widest, bend.Laid, bend.Farthest) = (steps, widest, 0, 0);
             (bend.Count, bend.Banks, bend.Deep) = ((steps + Lanes - 1) / Lanes, (float)(BanksOf(reach) / of._size), (float)(1.5 * RiverShape.DepthOf(reach.Most) / of._size));
+            bend.River = course.River;
             bend.IsFirst = course.IsSpring && stretch == 0;
             bend.Last = reach.IsLast && at[Lanes - 1] >= reach.End ? Math.Min(steps, (int)Math.Ceiling(((reach.End * course.Stretches) - stretch) * steps)) - 1 : -1;
             bend.At = _pieces.Take(bend.Count * PieceRows);

@@ -120,6 +120,30 @@ public sealed class RiverFieldTests
         Assert.True(lost <= 9 && beyond <= 3, $"At {lost} of 300 places the numbers don't cross 0 at the river's middle, and {beyond} of 100 rivers go on above their spring.");
     }
 
+    // Drawn on a coarse grid a river needs its numbers at all places around it. Beside a joint the narrower river is the nearer one at some of them,
+    // and the wider one broke there.
+    [Fact]
+    public void Rivers_AreWholeWhereNarrowerOnesJoin_OnTheGridTheyAreDrawnOn()
+    {
+        var body = Body.Of(1);
+        var random = new Random(17);
+        var (places, broken, nearest) = (0, 0, 0);
+        foreach (var (wide, place, way) in body.BesideJoints(random).Take(300))
+        {
+            // 100 m beyond its banks, on a grid that needs its numbers there.
+            var off = (wide / 2) + 100;
+            foreach (var aside in (double[])[-off, off])
+            {
+                var beside = Unit(place + (double3.Cross(place, way) * (aside / body.Radius)));
+                places++;
+                broken += body.River(beside, off / 1.3).Width is > 0 and var drawn && drawn < 0.8 * wide ? 1 : 0;
+                nearest += body.River(beside).Width is > 0 and var near && near < 0.8 * wide ? 1 : 0;
+            }
+        }
+
+        Assert.True(places > 200 && nearest > 0.05 * places && broken < 0.1 * nearest, $"Of {places} places beside the wider of two rivers {broken} go by a narrower one, and {nearest} if all go by the nearest.");
+    }
+
     // In high mountains a valley may lie hundreds of metres under open land. Where two rivers are equally near the ground goes over from the one's
     // to the other's as it does anywhere else, and not in a knife's edge.
     [Fact]
@@ -258,10 +282,32 @@ public sealed class RiverFieldTests
             return (_field.Height(ref look, 1_500, 2_500, 0, out _), look.Least);
         }
 
-        public RiverWater River(double3 place)
+        // Places on a river up to 800 m above where another one joins it that is at most three quarters as wide, its width there and the way it takes.
+        public IEnumerable<(double Width, double3 Place, double3 Way)> BesideJoints(Random random)
+        {
+            var rivers = _ends.Rivers;
+            foreach (var (joined, last) in rivers.Branches.ToArray())
+            {
+                if (rivers.DownOf(joined) < 0 || !_ends.HasWater(last))
+                {
+                    continue;
+                }
+
+                var (reach, side) = (_ends.Reach(joined), _ends.Reach(last));
+                var most = 800 / ((reach.At(1).Direction - reach.At(0).Direction).Length() * Radius);
+                var t = Math.Clamp(rivers.PlaceOfJoint(joined, rivers.CellOf(last), rivers.DischargeOf(last)) - (most * random.NextDouble()), 0, 0.99);
+                var (here, next) = (reach.At(t), reach.At(t + 0.001).Direction);
+                if (reach.End == 1 && side.At(side.End).Width < 0.75 * here.Width)
+                {
+                    yield return (here.Width, here.Direction, (next - here.Direction) * (1 / (next - here.Direction).Length()));
+                }
+            }
+        }
+
+        public RiverWater River(double3 place, double grid = 0)
         {
             _field.Look(place, null, isSparse: true, out var look);
-            _field.Height(ref look, _shape.Strength.Sample(place), _shape.Map.Sample(place), 0, out var river);
+            _field.Height(ref look, _shape.Strength.Sample(place), _shape.Map.Sample(place), 0, out var river, grid / Radius);
             return river;
         }
 

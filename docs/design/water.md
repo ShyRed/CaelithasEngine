@@ -60,7 +60,8 @@ Water shows where a drawn triangle lies under its level. A river much narrower t
 - **A river ends where it ends.** Past its first or last place the width runs out on to below 0, so no grid carries it on above its spring.
 - **Stored in whole numbers,** 16 bits each: `Across` in sixteenths of a metre, the width in eighths. 16-bit floats would need a device feature the engine doesn't ask for.
 - **Cost:** 17,956 bytes a slot, on wet terrains only: 35 MiB for 2,048 slots, at every Graphics Quality.
-- **Not solved:** rivers nearer to each other than some 2.4 samples, on the last stretch before a mouth: there the smaller one breaks off, and where many small ones join in one place, teeth are left at Low. A river narrower than a pixel shimmers or vanishes, and seen from 40 km and more even a wide one needs a width of its own on the screen (W6b).
+- **Where two rivers come near each other** the wider one stays whole: a sample within the root of 2 samples of it goes by it and not by the nearest (`RiverField.Widest`). So how a place lies to its river depends on the grid it is drawn on, and `SampleLiquid` always tells of the nearest; the level is the same to the bit.
+- **Not solved:** the narrower river's line ends some 2.4 samples before the wider one, and pieces of its loops may stand alone there. A river narrower than a pixel shimmers or vanishes, and seen from 40 km and more even a wide one needs a width of its own on the screen (W6b).
 
 ## Design
 
