@@ -34,7 +34,7 @@ internal sealed class CraterGround
     // Waves of the noises that break a crater's rim, its terraces and its peaks, on the way to its rim.
     private const double Bays = 2;
     private const double Blocks = 5;
-    internal const double Crags = 9;
+    internal const double Crags = 7;
     private const double UsualCrag = 0.25;
 
     // Where in the one noise the finer two are read.

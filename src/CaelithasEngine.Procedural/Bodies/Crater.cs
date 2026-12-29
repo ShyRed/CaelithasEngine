@@ -35,7 +35,7 @@ internal readonly struct Crater
 
     // Terraces: how far blocks lie up or down along them, in steps, and how much of that goes with the rim's long bays and how much with the short
     // waves: mostly with the bays, else they wind like worms and don't run along the rim. How far the rim runs in and out, in ways to it.
-    // The floor's hummocks, of the depth, and how high the highest of a group of peaks stands against one alone.
+    // The floor's hummocks, of the depth.
     private const double Block = 1.6;
     private const double Along = 0.6;
     private const double Across = 0.35;
@@ -46,15 +46,15 @@ internal readonly struct Crater
     private const double Taller = 0.35;
     private const double HalfHave = 0.6;
     private const double Stretch = 1.1;
-    private const double Lowest = 0.1;
 
-    // What the hills in the middle stand on, against one peak alone: without it they often lie in a ring around nothing.
-    private const double Core = 0.35;
-    private const double Lumps = 2.4;
-    private const double Crest = 0.003;
-    private const double HalfStand = 0.5;
-    private const double Apart = 0.9;
-    private const double Craggy = 1.1;
+    // The peaks: a massif, highest in the middle, that the lower of two noises cuts into crests. How high over one round peak, how much is held up in
+    // the middle and pressed down at the foot, how far the noises go, how softly a hill begins, and how round a crest is.
+    private const double Massif = 1.6;
+    private const double Held = 0.95;
+    private const double Pressed = 0.2;
+    private const double Craggy = 1.2;
+    private const double HillFoot = 0.12;
+    private const double Crest = 0.004;
     private const double MostNoise = GradientNoise.MaxValue;
 
     // How steep the wall starts at the floor and ends at the rim, for a depth and a wall of 1.
@@ -169,7 +169,7 @@ internal readonly struct Crater
     /// <param name="broken">From <see cref="BrokenOn"/>.</param>
     /// <param name="bay">A noise that changes over half the way to the rim.</param>
     /// <param name="block">One that changes over a fifth of it.</param>
-    /// <param name="crag">One that changes over a tenth of it, asked for only where <see cref="HasPeaksAt"/> says so, less of it the coarser the grid.</param>
+    /// <param name="crag">One that changes over a seventh of it, asked for only where <see cref="HasPeaksAt"/> says so, less of it the coarser the grid.</param>
     /// <param name="melted">What stands for the rest of it there: its usual size, squared.</param>
     /// <param name="slope">How that changes with <paramref name="x"/>.</param>
     /// <param name="byBay">How with <paramref name="bay"/>.</param>
@@ -382,11 +382,12 @@ internal readonly struct Crater
             var (q0, q1) = (near / _wide, Math.Min(1, far / _wide));
             var (m0, m1) = (1 - (q0 * q0), 1 - (q1 * q1));
             var isWhole = ShownOn(0.75 * Width / CraterGround.Crags, coarse) >= 1 && shown >= _broken;
-            var (tallest, lowest) = (isWhole ? TimesAt(crag.High, block.High, m0) : Lowest + Core + Lumps, isWhole ? TimesAt(crag.Low, block.Low, m1) : 0);
-            low += _peak * m1 * m1 * lowest;
+            var craggiest = isWhole ? crag.High : MostNoise;
+            var tallest = Math.Max(PeaksAt(m0, _broken, craggiest, block.High, 0, out _, out _, out _), PeaksAt(m0, shown, craggiest, block.High, 0, out _, out _, out _));
+            low += isWhole ? _peak * PeaksAt(m1, _broken, crag.Low, block.Low, 0, out _, out _, out _) : 0;
 
             // It stands on the floor, which goes on beyond it.
-            high = Math.Max(high, _rim - _depth + hump + (_peak * m0 * m0 * Math.Max(1 - _broken, tallest)));
+            high = Math.Max(high, _rim - _depth + hump + (_peak * tallest));
         }
 
         return (low, high);
@@ -411,11 +412,24 @@ internal readonly struct Crater
         return stairs * (1 - Taller + (Taller * stairs));
     }
 
-    // How tall a peak stands by its noise, against one alone.
-    private double TimesAt(double crag, double block, double m)
+    // How high the peaks stand, against the highest of a round one, by how near to the middle and by their noises; and how that changes.
+    private double PeaksAt(double m, double broken, double crag, double block, double round, out double byM, out double byCrag, out double byBlock)
     {
-        var ridge = Lower(Ease(HalfStand + (Craggy * crag), out _), Ease(HalfStand + (Apart * block), out _), Crest, out _);
-        return 1 + (_broken * (Lowest + (Core * m * m) + (Lumps * ridge * ridge) - 1));
+        // Where only one noise counts, ridges close into rings around nothing.
+        var lower = Lower(Craggy * crag, block, Crest + round, out var byOne);
+        var v = (Held * m * m) - Pressed + lower;
+        (byM, byCrag, byBlock) = (2 * m * (1 - broken), 0, 0);
+        if (v <= 0)
+        {
+            return m * m * (1 - broken);
+        }
+
+        var ends = Ease(3 * m, out var ending);
+        var hill = v * v / (v + HillFoot);
+        var steeper = broken * Massif * ends * v * (v + (2 * HillFoot)) / ((v + HillFoot) * (v + HillFoot));
+        byM += (steeper * 2 * Held * m) + (broken * Massif * hill * 3 * ending);
+        (byCrag, byBlock) = (steeper * byOne * Craggy, steeper * (1 - byOne));
+        return (m * m * (1 - broken)) + (broken * Massif * hill * ends);
     }
 
     // The lower of two, rounded where they cross, and how it goes with the first; with the second goes the rest.
@@ -424,7 +438,7 @@ internal readonly struct Crater
         var apart = one - two;
         var size = Math.Sqrt((apart * apart) + round);
         byOne = 0.5 * (1 - (apart / size));
-        return Math.Max(0, 0.5 * (one + two - size));
+        return 0.5 * (one + two - size);
     }
 
     // As Sharp, with terraces on the wall, hummocks on the floor and peaks of unlike height.
@@ -476,15 +490,10 @@ internal readonly struct Crater
             var q = x / _wide;
             var m = 1 - (q * q);
 
-            // The lower of two noises: hills with sharp crests where the two cross. Ridges where one noise passes 0 would close into rings.
-            var (one, two) = (Ease(HalfStand + (Craggy * crag), out var rises), Ease(HalfStand + (Apart * block), out var begins));
-            var ridge = Lower(one, two, Crest + (melted * 2.25 * Craggy * Craggy), out var byOne);
-            var times = 1 + (broken * (Lowest + (Core * m * m) + (Lumps * ridge * ridge) - 1));
-            height += _peak * m * m * times;
-            slope -= 4 * _peak * q * m * (times + (broken * Core * m * m)) / _wide;
-            var steeper = 2 * _peak * m * m * broken * Lumps * ridge;
-            byCrag = steeper * byOne * rises * Craggy;
-            byBlock += steeper * (1 - byOne) * begins * Apart;
+            height += _peak * PeaksAt(m, broken, crag, block, melted * Craggy * Craggy, out var byM, out var byOne, out var byTwo);
+            slope -= 2 * _peak * q * byM / _wide;
+            byCrag = _peak * byOne;
+            byBlock += _peak * byTwo;
         }
 
         return height;
