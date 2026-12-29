@@ -14,7 +14,7 @@ A body like the Moon, radius 1,737 km, without plates, water or air, Seed 7.
 | 3.8 | 5.56, 5.60 million | 17,980, 18,050 | 245, 250 | 44, 43 |
 | 4.0 | 5.60, 5.65 million | 50,160, 50,050 | 869, 870 | 150, 150 |
 
-**Slopes,** half of the ground is flatter; the Moon has 2.0° on its plains and 7.5° in its highlands over 17 m, and a mean of 4.75% over 9 km and 1.73% over 36 km:
+**Slopes,** half of the ground is flatter. The Moon has 2.0° on its plains and 7.5° in its highlands over 17 m ([Rosenburg 2011](https://agupubs.onlinelibrary.wiley.com/doi/full/10.1029/2010JE003716)), and a mean of 4.75% over 9 km and 1.73% over 36 km ([measured](../research/real-land.md)):
 
 | Age | `Relief` | Over 17 m | Over 1 km | Mean over 9 km | Mean over 36 km |
 | --- | --- | --- | --- | --- | --- |
@@ -27,7 +27,7 @@ A body like the Moon, radius 1,737 km, without plates, water or air, Seed 7.
 
 - **Small craters live by their own rate of wear.** With one rate for all and ages up to the ground's, nine in ten of 25 to 50 m were hollows some cm deep.
 - **No jumps:** 500,000 pairs of places 3 m apart, each halved 12 times towards the larger difference. The steepest ground is a smooth 50°, where young craters overlap; 0.7% is steeper than 27°.
-- **The oldest are half filled** by what later ones threw out. Without that the mean slope over 36 km was 2.8% from craters alone.
+- **The oldest are half filled** by what later ones threw out. Without that the mean slope over 36 km was 2.8% from craters alone. How much is our judgement, by photographs of old highlands (AS16-M-3007, NASA) and by that slope.
 
 **The stated error** held at every one of 540,000 points, 18,000 on each level from 3 to 17, on bodies of 1,737 and 300 km. Before the least error of 2 mm, 5 of 10,000 lay up to 1.4 mm off on a grid of 7 cm.
 
@@ -41,5 +41,15 @@ A body like the Moon, radius 1,737 km, without plates, water or air, Seed 7.
 | 100 km | 391, 391 | 432 to 498, 1.15 |
 
 At Low the grid is twice as coarse, and a crater missed grows with the grid, not with its square, as the selection takes it to. For comparison: at eye height at Low land with rivers takes 2,311 at coasts of the mainland ([stamps](worlds-results-stamps.md)).
+
+**GPU Frame** at one place, with craters of 4.0 billion years and with none, 6 s each, in turns: a bare body as large as Earth with the Moon's gravity, `Relief` 0.3, and the sample's own ground materials and air. p50, p95:
+
+| | None | Craters |
+| --- | --- | --- |
+| Low, 1280 × 720, an AMD integrated GPU (RDNA 2), at eye height, two launches | 13.4, 13.9 and 13.5, 13.9 ms | 15.1, 15.9 and 15.2, 15.9 ms |
+| The same from 300 m | 15.3, 15.7 and 15.4, 16.1 ms | 17.2, 17.5 and 17.2, 17.6 ms |
+| Ultra, 1920 × 1080, the RTX 5090, from 300 m, one launch | 1.85, 1.89 ms | 1.90, 1.95 ms |
+
+So craters cost 1.8 to 1.9 ms at Low, for half as many triangles again (413,000 to 611,000 at eye height), and the Frame stays far under 33.3 ms. At eye height at Ultra it was 1.86, 1.89 ms with craters; the launch without ran at another clock and can't be compared.
 
 **Tried and left out:** saying a larger error for grids over 250 m, so that more craters show from orbit. High took 1.53 times the Nodes at 2 m, and from orbit nothing changed: a grid step was three pixels already.
