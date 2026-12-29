@@ -24,6 +24,9 @@ public readonly record struct LayerMask(uint Bits)
     /// <summary>The layers in both sets.</summary>
     public static LayerMask operator &(LayerMask a, LayerMask b) => a.BitwiseAnd(b);
 
+    /// <summary>The layers of this set that aren't in the other.</summary>
+    public LayerMask Except(LayerMask other) => new(Bits & ~other.Bits);
+
     /// <summary>The layers in either set.</summary>
     public LayerMask BitwiseOr(LayerMask other) => new(Bits | other.Bits);
 
