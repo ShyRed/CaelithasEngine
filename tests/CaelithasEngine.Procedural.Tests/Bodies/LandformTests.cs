@@ -3,6 +3,7 @@ using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Maths;
 using CaelithasEngine.Procedural.Bodies;
 using CaelithasEngine.Procedural.Climate;
+using CaelithasEngine.Procedural.Terrain;
 using CaelithasEngine.Universe.Systems;
 
 namespace CaelithasEngine.Procedural.Tests.Bodies;
@@ -19,7 +20,7 @@ public sealed class LandformTests
     public void Recipe_ThatAsksForNothingNew_KeepsTheKeyItHadBefore()
     {
         Assert.Equal("f6e4d1fad6b327375e2c82b4a020aea5", KeyOf(new BodyRecipe { Seed = 1 }));
-        Assert.Equal("f6e4d1fad6b327375e2c82b4a020aea5", KeyOf(new BodyRecipe { Seed = 1, Landforms = new Landforms { VolcanoChains = 0, Pins = [] } }));
+        Assert.Equal("f6e4d1fad6b327375e2c82b4a020aea5", KeyOf(new BodyRecipe { Seed = 1, Landforms = new Landforms { VolcanoChains = 0, Archipelagos = 0, Islands = IslandShape.Clumps, Pins = [] } }));
         Assert.NotEqual("f6e4d1fad6b327375e2c82b4a020aea5", KeyOf(new BodyRecipe { Seed = 1, Landforms = Landforms.Natural }));
         Assert.Equal("f6e4d1fad6b327375e2c82b4a020aea5", KeyOf(new BodyRecipe { Seed = 1, SurfaceClasses = [.. SurfaceClasses.Default] }));
         Assert.NotEqual("f6e4d1fad6b327375e2c82b4a020aea5", KeyOf(new BodyRecipe { Seed = 1, SurfaceClasses = SurfaceClasses.None }));
@@ -48,6 +49,8 @@ public sealed class LandformTests
         Assert.InRange(told.VolcanoChains!.Value, 0.3, 2);
         Assert.InRange(told.SteepVolcanoes!.Value, 0.3, 2);
         Assert.InRange(told.OldRanges!.Value, 0.3, 2);
+        Assert.InRange((open with { Landforms = open.Landforms with { Archipelagos = null } }).Check().Landforms.Archipelagos!.Value, 0.3, 2);
+        Assert.Equal(0, (open with { OceanShare = 1, Landforms = open.Landforms with { Archipelagos = null } }).Check().Landforms.Archipelagos);
         Assert.Equal(SharedBodies.Plain(SharedBodies.Ground(open with { Landforms = told }, 64)), SharedBodies.Plain(SharedBodies.Ground(open, 64)));
         Assert.Equal(0, (open with { Tectonics = new Tectonics { Style = TectonicStyle.None } }).Check().Landforms.OldRanges);
         Assert.Equal(0, (open with { Radius = 1_000_000 }).Check().Landforms.VolcanoChains);
@@ -61,17 +64,38 @@ public sealed class LandformTests
     [InlineData(LandformKind.OldRange, 256, "07a673eefc01351516a20ca78032c223", Traits = ["Category", "Slow"])]
     [InlineData(LandformKind.SteepVolcano, 64, "aad252d3d83b9f1ecefdeaad9d0bd8eb")]
     [InlineData(LandformKind.SteepVolcano, 256, "df21abc4afb08349936ff492f11245b2", Traits = ["Category", "Slow"])]
+    [InlineData(LandformKind.Archipelago, 64, "4704c97e864417e4c5de8c84bd15fe0f")]
+    [InlineData(LandformKind.Archipelago, 256, "26d8285c605472e2561b04c22c5a2d9f", Traits = ["Category", "Slow"])]
     public void Ground_WithLandforms_IsPinnedByAGoldenHash(LandformKind kind, int size, string expected)
     {
         var landforms = kind switch
         {
             LandformKind.OldRange => new Landforms { OldRanges = 1, Pins = [new LandformPin("worn", LandformKind.OldRange, 30, 60) { HeadingDegrees = 20 }] },
+            LandformKind.Archipelago => new Landforms { Archipelagos = 2, Islands = IslandShape.HighAmongLow, Pins = [IslandGroundTests.InOpenSea(SharedBodies.Ground(new BodyRecipe { Seed = 1 }, size)) with { Height = 600, Width = 900_000 }] },
             LandformKind.SteepVolcano => new Landforms { SteepVolcanoes = 1, Pins = [new LandformPin("steep", LandformKind.SteepVolcano, 30, 60) { Height = 3_000 }] },
             _ => new Landforms { VolcanoChains = 2, Pins = [new LandformPin("one", LandformKind.Volcano, 30, 60) { Height = 5_000 }, new LandformPin("row", LandformKind.VolcanoChain, -10, -150) { HeadingDegrees = 45, Length = 2e6 }] },
         };
         var recipe = new BodyRecipe { Seed = 1, Landforms = landforms };
         using var hash = new GoldenHash();
-        hash.Add<byte>(SharedBodies.Plain(SharedBodies.Ground(recipe, size)));
+        var map = SharedBodies.Ground(recipe, size);
+        hash.Add<byte>(SharedBodies.Plain(map));
+        var highest = double.NegativeInfinity;
+        if (kind == LandformKind.Archipelago)
+        {
+            // Its islands stand on the ground alone, which the map says nothing of.
+            var ground = new CoarseSurface(recipe, map);
+            var middle = PlaceOf(landforms.Pins[0]);
+            for (var k = 0; k < 500; k++)
+            {
+                var place = middle + (new double3(k % 25, k / 25, 0) * 1e-4);
+                var sample = ground.Sample(place * (1 / Math.Sqrt(double3.Dot(place, place))));
+                hash.Add(sample.Height).Add(sample.Normal.X);
+                highest = Math.Max(highest, sample.Height);
+            }
+
+            Assert.True(highest > 0, $"No island there: {highest} m.");
+        }
+
         Assert.Equal(expected, hash.ToString());
     }
 
@@ -127,8 +151,10 @@ public sealed class LandformTests
             Assert.True(SharedBodies.Plain(map).AsSpan().SequenceEqual(SharedBodies.Plain(other)), $"Seed {seed}: another order of the pins gives other bits.");
         }
 
+        LandformPin islands = new("islands", LandformKind.Archipelago, 0, 0);
         Assert.Equal(CheckOutcome.Held, Outcome(0.6));
         Assert.Equal(CheckOutcome.Unmet, Outcome(1));
+        Assert.Equal((CheckOutcome.Held, CheckOutcome.Unmet), (Outcome(0.6, islands), Outcome(0, islands)));
 
         // Of two steep ones too near to each other the later is left out, and who asks hears of it.
         LandformPin steep = new("steep", LandformKind.SteepVolcano, 48, 11), far = new("far", LandformKind.SteepVolcano, 48, 13), near = new("near", LandformKind.SteepVolcano, 48, 11.3);
@@ -227,6 +253,41 @@ public sealed class LandformTests
             Assert.InRange(all.Count, 40, 160);
             Assert.All(all, one => Assert.True(one.Value > 5, $"Seed {seed}: number {one.Key} raises its cells by {one.Value} m."));
             Assert.True(high.Count > 0.6 * all.Count, $"Seed {seed}: {high.Count} of {all.Count} stand by young mountains.");
+        }
+    }
+
+    // Archipelagos lie on shelves alone, more of them only add, and every cell of one stays sea, so that the sea's share holds and rain and
+    // rivers find what they would without. Every other cell keeps its height to the bit.
+    [Fact]
+    [Trait("Category", "Slow")]
+    public void Archipelagos_LieOnShelves_AndMoreOnlyAdd()
+    {
+        foreach (var seed in (ulong[])[5, 11])
+        {
+            var plain = new BodyRecipe { Seed = seed };
+            var maps = Array.ConvertAll([0.0, 2, 6], amount => SharedBodies.Through<HeightStage>(plain with { Landforms = new Landforms { Archipelagos = amount } }, Size));
+            var (grid, height) = (maps[0].Grid, maps[0].Layer<float>("height"));
+            var (few, many) = (maps[1].Layer<byte>("drowned"), maps[2].Layer<byte>("drowned"));
+            var (shelf, some, more) = (0L, 0L, 0L);
+            for (var cell = 0; cell < grid.Count; cell++)
+            {
+                Assert.True(many[cell] >= few[cell], $"Seed {seed}: more of them leave out cell {cell}.");
+                Assert.Equal(height[cell] < 0, maps[2].Layer<float>("height")[cell] < 0);
+                shelf += height[cell] is < 0 and > -260 ? grid.Area(cell) : 0;
+                (some, more) = (some + (few[cell] > 0 ? grid.Area(cell) : 0), more + (many[cell] > 0 ? grid.Area(cell) : 0));
+                if (many[cell] == 0)
+                {
+                    Assert.Equal(height[cell], maps[2].Layer<float>("height")[cell]);
+                }
+                else
+                {
+                    Assert.InRange(height[cell], -261, 0);
+                }
+            }
+
+            // Some of the shelf asked for lies too near the open sea.
+            Assert.InRange((double)some / shelf, 0.05, 0.1);
+            Assert.InRange((double)more / shelf, 0.17, 0.3);
         }
     }
 

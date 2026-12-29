@@ -6,6 +6,7 @@ using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Platform;
+using CaelithasEngine.Procedural.Meshes;
 using CaelithasEngine.Procedural.Terrain;
 using CaelithasEngine.Procedural.Textures;
 using CaelithasEngine.Procedural.Trees;
@@ -588,18 +589,19 @@ public sealed class MotionTests : IDisposable
         instance.Rotation = Rotation.About(double3.UnitY, 0.03);
         instance.SetPose(LimbMesh.Curl(tube, axis, 0.13f));
         readbacks.Run(host);
-        return Bent(tube, size, instance, before, placedBefore, rowsBefore, new CameraView(camera, size.X / (double)size.Y));
+        return Bent(
+            [.. tube.Vertices.Select(static v => v.Position)], tube.Bones.Weights.AsSpan(), tube.Indices.AsSpan(tube.Levels[0].FirstIndex, tube.Levels[0].IndexCount), size, instance, before, placedBefore, rowsBefore, new CameraView(camera, size.X / (double)size.Y));
     }
 
-    // A plain four-legged body on the Pose a GaitDriver walks it with, seen from the side by a camera that stands still.
+    // A plain four-legged body, handed over as a Generator hands one over (MeshBundle), on the Pose a GaitDriver walks it with, seen from the side by a camera that stands still.
     private static Twin Walking(TestHost host, Readbacks readbacks, int2 size, FrameId frame)
     {
         var renderer = host.Game.Rendering;
         var ground = new LevelGround(6_371_000);
         var (body, skeleton, gait) = LimbMesh.FourLegged();
         var driver = new GaitDriver(skeleton, gait);
-        var instance = renderer.AddMesh(
-            renderer.CreateMesh(body.Vertices, body.Indices, body.Levels, new Material { Roughness = 0.6f }, body.Bones), new UniversePosition(frame, default));
+        var bundle = body.Bundle();
+        var instance = renderer.AddMesh(renderer.CreateMesh(bundle, [new Material { Roughness = 0.6f }]), new UniversePosition(frame, default));
         var camera = new Camera { VerticalFieldOfView = 0.9 };
         renderer.AddView(camera);
 
@@ -629,25 +631,23 @@ public sealed class MotionTests : IDisposable
         var (placedBefore, rowsBefore) = (Group(view, instance), instance.Shape!.Rows.ToArray());
         Step(40);
         readbacks.Run(host);
-        return Bent(body, size, instance, view, placedBefore, rowsBefore, view);
+        var level = bundle.Levels[0];
+        return Bent([.. level.Vertices.ToArray().Select(static v => new float3(v.Position.X, v.Position.Y, v.Position.Z))], level.Weights, level.Indices, size, instance, view, placedBefore, rowsBefore, view);
     }
 
     // The twin of a bent body in its finest level: each vertex where the pose before and the pose now put it (PosedShape.Bent).
-    private static Twin Bent(LimbMesh body, int2 size, MeshInstance instance, in CameraView before, in GroupView placedBefore, float4[] rowsBefore, in CameraView now)
+    private static Twin Bent(float3[] rest, ReadOnlySpan<BoneWeights> weights, ReadOnlySpan<uint> indices, int2 size, MeshInstance instance, in CameraView before, in GroupView placedBefore, float4[] rowsBefore, in CameraView now)
     {
         var placedNow = Group(now, instance);
         var rows = instance.Shape!.Rows.ToArray();
-        var vertices = body.Vertices;
-        var corners = new Corner[vertices.Length];
+        var corners = new Corner[rest.Length];
         for (var v = 0; v < corners.Length; v++)
         {
-            var (weights, rest) = (body.Bones.Weights[v], vertices[v].Position);
             corners[v] = Corner.Of(
-                Clip(now, placedNow.Place(Unmoved, PosedShape.Bent(rows, weights, rest))), Clip(before, placedBefore.Place(Unmoved, PosedShape.Bent(rowsBefore, weights, rest))));
+                Clip(now, placedNow.Place(Unmoved, PosedShape.Bent(rows, weights[v], rest[v]))), Clip(before, placedBefore.Place(Unmoved, PosedShape.Bent(rowsBefore, weights[v], rest[v]))));
         }
 
         var twin = new Twin(size);
-        var indices = body.Indices.AsSpan(body.Levels[0].FirstIndex, body.Levels[0].IndexCount);
         for (var t = 0; t < indices.Length; t += 3)
         {
             twin.Draw(corners[indices[t]], corners[indices[t + 1]], corners[indices[t + 2]], 1);

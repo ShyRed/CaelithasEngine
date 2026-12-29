@@ -291,6 +291,14 @@ public sealed unsafe class Mesh : IDisposable
         _levels = new MeshDetailLevel[levelCount];
         _materials = materials.ToArray();
         _draws = new (int, int)[levelCount * _materials.Length];
+        var isBent = !bundle.Joints.IsEmpty;
+        if (isBent && kind != VertexKind.Static)
+        {
+            throw new ArgumentException("A mesh that bends is Static: its bones move it, not the wind.", nameof(kind));
+        }
+
+        var rest = new MeshVertex[isBent ? vertexCount : 0];
+        var weights = System.Collections.Immutable.ImmutableArray.CreateBuilder<BoneWeights>(isBent ? vertexCount : 0);
         var firstVertex = 0;
         var firstIndex = 0;
         var unique = -1;
@@ -320,6 +328,12 @@ public sealed unsafe class Mesh : IDisposable
 
             var levelVertices = level.Vertices.Length;
             var baseVertex = (uint)(firstVertex - levelVertices);
+            weights.AddRange(level.Weights);
+            for (var i = (int)baseVertex; i < rest.Length && i < firstVertex; i++)
+            {
+                rest[i] = new MeshVertex(packed[i].Position, default);
+            }
+
             var levelIndices = level.Indices;
             for (var i = 0; i < levelIndices.Length; i++)
             {
@@ -392,10 +406,17 @@ public sealed unsafe class Mesh : IDisposable
         Sphere = new float4(bundle.Sphere.X, bundle.Sphere.Y, bundle.Sphere.Z, bundle.Sphere.W);
         WindHeight = MathF.Max(bundle.BoundsMax.Y, 0);
         _buffer = buffer;
+        if (isBent)
+        {
+            Bones = new MeshBones(bundle.Joints, weights.MoveToImmutable());
+            BoneSpheres = PosedShape.SpheresOf(Bones, rest);
+            _held = HeldRuns(indices);
+        }
+
         // Without the Caster Level, which no View draws.
         buffer.Create(
             this, MemoryMarshal.AsBytes(packed.AsSpan()), MemoryMarshal.AsBytes(indices.AsSpan()),
-            HasRadii ? VertexRadii.Of(packed, indices.AsSpan(0, indexCount - _caster.Count)) : []);
+            Bones is { } bones ? MemoryMarshal.AsBytes(bones.Weights.AsSpan()) : HasRadii ? VertexRadii.Of(packed, indices.AsSpan(0, indexCount - _caster.Count)) : []);
     }
 
     // A cooked mesh, loaded on a Streaming worker: not resident until GpuStreaming uploads data, its vertices then its
