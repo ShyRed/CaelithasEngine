@@ -37,9 +37,6 @@ internal sealed class CraterRoughness
     // How far they go together at most, for the widest one's width. Hardly any place comes near, but Bounds have to hold for all.
     private const double Most = 0.4;
 
-    // Half of how fast a noise's slope can turn, for a wave of 1.
-    private const double Turns = 6;
-
     private readonly EightNoises _noises;
     private readonly Vector512<double> _waves;
     private readonly Vector512<double> _wears;
@@ -116,7 +113,7 @@ internal sealed class CraterRoughness
         {
             // A wave changes by its slope in the middle and by how fast that turns, but never by more than the steepest there is.
             var (value, waves) = (found.Values.GetElement(k), _perWave[k] * reach);
-            var off = Math.Min(GradientNoise.MaxSlope * waves, (found.Slopes[k].Length() * reach) + (Turns * waves * waves));
+            var off = Math.Min(GradientNoise.MaxSlope * waves, (found.Slopes[k].Length() * reach) + (0.5 * GradientNoise.MaxCurvature * waves * waves));
             var (from, to) = (Math.Max(-GradientNoise.MaxValue, value - off), Math.Min(GradientNoise.MaxValue, value + off));
             var (near, far) = (from <= 0 && to >= 0 ? 0 : Math.Min(Math.Abs(from), Math.Abs(to)), Math.Max(Math.Abs(from), Math.Abs(to)));
             var (down, up) = (Mean - (Steep * Math.Sqrt((far * far) + Crest)), Mean - (Steep * Math.Sqrt((near * near) + Crest)));
