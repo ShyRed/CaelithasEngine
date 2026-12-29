@@ -122,8 +122,7 @@ public sealed class TerrainInstance
     }
 
     /// <summary>What it streamed and drew in the last Frame.</summary>
-    public TerrainStats Stats => Light is not { } light ? Streamer.Stats
-        : Streamer.Stats with { Requested = Streamer.Stats.Requested + light.Tiles.Waiting, LightTiles = light.Tiles.Shown };
+    public TerrainStats Stats => Light is { } light ? Streamer.Stats with { LightTiles = light.Tiles.Shown, LightTilesRequested = light.Tiles.Making } : Streamer.Stats;
 
     internal TerrainStreamer Streamer { get; }
 

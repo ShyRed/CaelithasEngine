@@ -47,8 +47,9 @@ internal sealed partial class TerrainLight : IDisposable
     // Tiles being made at once, each some 0.4 MB.
     private const int Builds = 16;
 
-    // How long a tile takes to come in, in seconds.
+    // How long a tile takes to come in, in seconds, and in Frames at most, for a clock that stands still.
     private const double ComesIn = 0.4;
+    private const double ComesInFrames = 60;
 
     // Nodes remembered, and after how many Frames out of use the rest are forgotten once there are more.
     private const int MostNodes = 4_096;
@@ -74,7 +75,7 @@ internal sealed partial class TerrainLight : IDisposable
     private IGroundStep? _step;
     private double _toCome;
     private double _clock;
-    private double _allIn = double.NegativeInfinity;
+    private bool _shownInFull = true;
     private long _frame;
 
     // No more are made before this Frame, as there was no room.
@@ -100,8 +101,8 @@ internal sealed partial class TerrainLight : IDisposable
     // Tiles on the GPU, for tests and the Debug View.
     public int Shown { get; private set; }
 
-    // Tiles being made, and one more while any is coming in: 0 once what is in view has all its light.
-    public int Waiting => Builds - _freeCount + (_clock < _allIn ? 1 : 0);
+    // Tiles being made, and one more while any still comes in: 0 once what is in view has the light it will have.
+    public int Making => Builds - _freeCount + (_shownInFull ? 0 : 1);
 
     // Before a Frame's first Of. A step of the ground (TerrainStreamer.ChangeTo) takes away what no longer fits: a Node that differs loses its tile as its
     // ground goes over, and gets another once it is there.
@@ -111,6 +112,7 @@ internal sealed partial class TerrainLight : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         _frame++;
         _wantedCount = 0;
+        _shownInFull = true;
         (_clock, _toCome) = (clock, step is null ? 0 : toCome);
         if (ReferenceEquals(step, _step) && (step is not null || ReferenceEquals(surface, _surface)))
         {
@@ -204,7 +206,8 @@ internal sealed partial class TerrainLight : IDisposable
         if (entry.State == State.Shown)
         {
             slot = entry.Slot;
-            var share = Math.Clamp((_clock - entry.Since) / ComesIn, 0, 1);
+            var share = Math.Clamp(Math.Max((_clock - entry.Since) / ComesIn, (_frame - entry.From) / ComesInFrames), 0, 1);
+            _shownInFull &= share >= 1;
             return share * (isStep ? _toCome : 1);
         }
 
@@ -280,10 +283,10 @@ internal sealed partial class TerrainLight : IDisposable
             return;
         }
 
-        (entry.State, entry.Slot, entry.Since) = (State.Shown, slot, _clock);
+        (entry.State, entry.Slot, entry.Since, entry.From) = (State.Shown, slot, _clock, _frame);
         (_slotNode[slot], _slotTaken[slot]) = (build.Node, true);
         Shown++;
-        _allIn = _clock + ComesIn;
+        _shownInFull = false;
         _uploads.Write(slot, build.Normals);
     }
 
@@ -355,6 +358,7 @@ internal sealed partial class TerrainLight : IDisposable
         public int Slot;
         public double Rough;
         public double Since;
+        public long From;
         public long Used;
     }
 

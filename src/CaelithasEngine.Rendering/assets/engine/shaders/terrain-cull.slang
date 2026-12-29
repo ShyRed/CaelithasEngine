@@ -12,8 +12,8 @@ static const uint ModeEarly = 0;
 static const uint ModeLate = 1;
 [[vk::constant_id(0)]] const uint Mode = ModeEarly;
 
-// A NodeRecord's uint4s, as TerrainDraw's pipelines say: one that is off draws from anywhere, and the device is lost.
-[[vk::constant_id(1)]] const uint RecordWords = 6;
+// A NodeRecord's uint4s.
+static const uint RecordWords = 5;
 
 // What the cull knows of one Node: TerrainDraw.NodeCull.
 struct NodeCull
@@ -31,7 +31,7 @@ struct NodeCull
 [[vk::push_constant]] cbuffer NodeCulls
 {
     float4 projection;   // the View's: x = f / aspect, y = f, z = near
-    uint4* records;      // every NodeRecord of the Frame, RecordWords uint4 each (terrain.slang reads them)
+    uint4* records;      // every NodeRecord of the Frame, five uint4 each (terrain.slang reads them)
     NodeCull* culls;     // beside them
     uint* commands;      // VkDrawIndexedIndirectCommand, five uints each, two per batch
     uint4* visible;      // the visible records: the early phase's, then from lateBase the late phase's

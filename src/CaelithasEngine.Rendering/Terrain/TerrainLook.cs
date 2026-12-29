@@ -40,7 +40,7 @@ internal readonly record struct TerrainLook
 
     public float4 ShadowsToCome { get; init; }
 
-    public float4 Textures { get; init; } // x: 1 where a step swaps its ground's textures out of focus rather than dissolve them
+    public float4 Textures { get; init; } // x: 1 where a step swaps its ground's textures out of focus rather than dissolve them; yz: as bits, where its Light Tiles start
 
     public ClassColours ClassColours { get; init; } // by the class's number, packed; for Nodes so large that four don't do (ClassGrounds.Of)
 

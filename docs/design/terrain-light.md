@@ -23,7 +23,9 @@ Measured on seven views of steep mountains at High, 1080p, on walls: how far a N
 | Made after everything else, in the `Assets` band, 16 at once | The Node is there meanwhile, only plainer. The tile fades in over 0.4 s |
 | A Node that changes in a [step of the ground](terrain-change.md) loses its tile as its ground goes over, and gets another | A tile of the ground before would light shapes that are gone |
 | Normals in a storage buffer, ten bits an axis, blended in the fragment shader | No image, no descriptor and no border texels; the pre-pass reads them too, so what goes by the G-buffer's normals sees the same ground |
-| From Medium up; its pipelines take the others' place (`HasFineLight`) | At Low even an unused test per pixel costs. Nobody pays for both sets |
+| From Medium up, by entry points and shader modules of its own, which take the others' place | At Low even an unused test per pixel costs. The others stay the same code to the byte: one more output of the terrain's vertex shader has [lost the device](gpu-workarounds.md) on an AMD GPU |
+| A Node's record says its tile's slot and both shares in the one number it had to spare | A longer record lost the device: `terrain-cull.slang` copies records by a length of its own |
+| Every Node names an address that may be read, tile or not | lavapipe reads it for pixels that skip the branch, and crashed on null |
 | Only for ground with a `TerrainMaterial` | The stand-in colours are for ground whose textures are still loading |
 
 A terrain whose Surface is rough nowhere (`DetailView.IsRoughAnywhere`), such as the sample's home, allocates nothing.

@@ -58,7 +58,9 @@ public sealed class TerrainLightTests
                 light.BeginFrame(ground, null, 0, clock: 3);
                 light.Of(below, 1_000);
                 light.EndFrame(integrate: true, 1);
-                return light.Waiting == 0;
+                light.BeginFrame(ground, null, 0, clock: 3.9);
+                light.Of(below, 1_000);
+                return light.Making == 0;
             },
             "the child's light to be tried");
         light.BeginFrame(ground, null, 0, clock: 4);
@@ -125,7 +127,12 @@ public sealed class TerrainLightTests
             // All of it comes at the clock given, and is looked at once it has come in.
             Frame(light, ground, clock, nodes);
             light.BeginFrame(ground, null, 0, clock + 0.9);
-            return light.Waiting == 0;
+            foreach (var node in nodes)
+            {
+                light.Of(Node(node), 1_000);
+            }
+
+            return light.Making == 0;
         },
         "the light to be there");
 

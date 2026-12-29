@@ -8,7 +8,7 @@ using CaelithasEngine.Rendering.Swapchains;
 namespace CaelithasEngine.Rendering.Terrain;
 
 // The Light Tiles of one terrain on the GPU (TerrainLight): one device-local storage buffer of slots of 129 x 129 packed normals, 66,564 bytes each, which
-// terrain.slang reads by the address in each Node's record. Uploads go as the Tile Pool's do, and for its reasons. Owned by the main thread.
+// terrain.slang reads by the slot in each Node's record. Uploads go as the Tile Pool's do, and for its reasons. Owned by the main thread.
 internal sealed unsafe class LightPool : ILightUploads, IDisposable
 {
     public const int SlotBytes = TerrainLight.Texels * sizeof(uint);
@@ -16,7 +16,6 @@ internal sealed unsafe class LightPool : ILightUploads, IDisposable
     private readonly GpuDevice _gpu;
     private readonly VkBuffer _pool;
     private readonly VmaAllocation _memory;
-    private readonly ulong _address;
     private readonly long _bytes;
     private readonly Staging[] _staging = new Staging[Swapchain.FramesInFlight];
     private readonly uint[] _pending;
@@ -35,7 +34,7 @@ internal sealed unsafe class LightPool : ILightUploads, IDisposable
             SharingMode = VkSharingMode.Exclusive,
         };
         GpuDevice.Check(gpu.Allocator.CreateBuffer(info, new VmaAllocationCreateInfo { Usage = VmaMemoryUsage.Auto }, out _pool, out _memory, out _), "vmaCreateBuffer");
-        _address = System.Runtime.CompilerServices.Unsafe.BitCast<VkDeviceAddress, ulong>(gpu.Device.GetBufferDeviceAddress(new VkBufferDeviceAddressInfo { Buffer = _pool }));
+        Address = System.Runtime.CompilerServices.Unsafe.BitCast<VkDeviceAddress, ulong>(gpu.Device.GetBufferDeviceAddress(new VkBufferDeviceAddressInfo { Buffer = _pool }));
         try
         {
             for (var i = 0; i < _staging.Length; i++)
@@ -53,7 +52,8 @@ internal sealed unsafe class LightPool : ILightUploads, IDisposable
     // Tiles written and not yet recorded.
     public int PendingCount { get; private set; }
 
-    public ulong AddressOf(int slot) => _address + ((ulong)slot * SlotBytes);
+    // Where slot 0 starts; each next one lies SlotBytes on.
+    public ulong Address { get; }
 
     [HotPath]
     public void Write(int slot, ReadOnlySpan<uint> normals)

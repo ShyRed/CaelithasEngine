@@ -31,21 +31,25 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     // One request per Shading Preset, by its Index: terrain.slang linked with the preset's module, as ViewPass.Shaders.
     // Precise: every float operation carries NoContraction, so no driver reassociates or fuses relativeOf's exact
     // differences into sums at the body's scale (TerrainPosition).
-    public static readonly ImmutableArray<ShaderRequest> Shaders = [.. ShadingPreset.All.Select(static preset =>
-        new ShaderRequest(
-            "engine/shaders/terrain.slang", "terrainVertex", "texturedFragment", "standInVertex", "terrainFragment", "prepassVertex", "texturedPrepass",
-            "standInPrepassVertex", "standInPrepass", "wireVertex", "wireFragment")
-        {
-            Links = [preset.Module],
-            Floats = ShaderFloats.Precise,
-        })];
+    // Then once more for each, the entry points lit by Light Tiles (UseFineLight), in modules of their own: the others stay the code they are without them.
+    public static readonly ImmutableArray<ShaderRequest> Shaders =
+    [
+        .. ShadingPreset.All.Select(static preset => RequestOf(
+            preset, "terrainVertex", "texturedFragment", "standInVertex", "terrainFragment", "prepassVertex", "texturedPrepass", "standInPrepassVertex", "standInPrepass", "wireVertex", "wireFragment")),
+        .. ShadingPreset.All.Select(static preset => RequestOf(preset, "litTerrainVertex", "litTexturedFragment", "litPrepassVertex", "litTexturedPrepass")),
+    ];
+
+    private static ShaderRequest RequestOf(ShadingPreset preset, params string[] entries) =>
+        new("engine/shaders/terrain.slang", entries) { Links = [preset.Module], Floats = ShaderFloats.Precise };
 
     private const VkShaderStageFlags Stages = VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit;
 
     private readonly GpuDevice _gpu;
     private readonly Device _device;
     private readonly ViewContent _content;
-    private readonly VkShaderModule[] _modules = new VkShaderModule[ShadingPreset.All.Length];
+
+    // As Shaders: each preset's, then each preset's lit by Light Tiles.
+    private readonly VkShaderModule[] _modules = new VkShaderModule[2 * ShadingPreset.All.Length];
     private readonly VkPipelineLayout _layout;
     private readonly VkPipeline _caster;
 
@@ -881,8 +885,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                 if (terrain.Light is { } light)
                 {
                     var lit = light.Tiles.Of(node, node.Bounds.DistanceTo(eye.Position));
-                    record.Light = lit.Own > 0 ? light.Pool.AddressOf(lit.Slot) : 0;
-                    record.LightShares = Share(lit.Own) | (Share(lit.Coarser) << 16);
+                    record.Change = record.Change with { W = LightCode(lit) };
                 }
             }
         }
@@ -919,7 +922,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         var repeatsPerMetre = 1 / (terrain.Material?.TileSize ?? 4);
         var hexTiled = textured && _hexTiling && _hasHexTiles && terrain.Material!.HexTiled;
         var origin = TextureOrigin(eye.Position, repeatsPerMetre, hexTiled ? HexRepeats : MacroRepeats);
-        _looks[batch] = textured ? TerrainLook.Of(terrain.Material?.FarField, eye.Position) with { Textures = new float4(_step > 1 ? 1 : 0, 0, 0, 0), ClassColours = classes?.FromFar ?? default } : default;
+        _looks[batch] = textured ? TerrainLook.Of(terrain.Material?.FarField, eye.Position) with { Textures = new float4(_step > 1 ? 1 : 0, BitConverter.UInt32BitsToSingle((uint)LightAddress(terrain)), BitConverter.UInt32BitsToSingle((uint)(LightAddress(terrain) >> 32)), 0), ClassColours = classes?.FromFar ?? default } : default;
         var prepared = new Batch(
             new DrawConstants
             {
@@ -1052,6 +1055,13 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             Change = new uint4(changes == 0 ? 0 : Share(terrain.Streamer.ToCome) | (Share(terrain.Streamer.ToComeBefore) << 16), edges, corners, 0),
         };
     }
+
+    // Where slot 0 of a terrain's Light Tiles is. The Tile Pool where it has none: every Node names a slot, and lavapipe reads there whatever shows of it.
+    private static ulong LightAddress(TerrainInstance terrain) => terrain.Light?.Pool.Address ?? terrain.Pool.Address;
+
+    // As terrain.slang's lightOf reads it: the slot, 0 without a tile, then how much of it shows and how much of the parent's.
+    private static uint LightCode(in NodeLight light) =>
+        (uint)Math.Max(light.Slot, 0) | ((uint)Math.Round(light.Own * 2047) << 11) | ((uint)Math.Round(light.Coarser * 1023) << 22);
 
     // Above the rules.
     private const int StepShift = 24;
@@ -1498,26 +1508,37 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     {
         var wire = kind == TerrainPipeline.Wire;
         var prepass = kind == TerrainPipeline.Prepass;
+        if (_fineLight && vertexName.SequenceEqual("terrainVertex\0"u8))
+        {
+            module = _modules[ShadingPreset.All.Length + preset];
+            vertexName = "litTerrainVertex\0"u8;
+            fragmentName = "litTexturedFragment\0"u8;
+        }
+        else if (_fineLight && vertexName.SequenceEqual("prepassVertex\0"u8))
+        {
+            module = _modules[ShadingPreset.All.Length + preset];
+            vertexName = "litPrepassVertex\0"u8;
+            fragmentName = "litTexturedPrepass\0"u8;
+        }
+
         var depthFormat = _depthFormat;
         fixed (byte* vertex = vertexName)
         fixed (byte* fragment = fragmentName)
         {
-            // terrain.slang's Preset, HasFarField, HasHexTiles, HasClasses and HasFineLight, and terrain-nodes.slang's HasStep.
-            var values = stackalloc uint[6];
+            // terrain.slang's Preset, HasFarField, HasHexTiles and HasClasses, and terrain-nodes.slang's HasStep.
+            var values = stackalloc uint[5];
             values[0] = (uint)preset;
             values[1] = farField ? 1u : 0u;
             values[2] = step ? 1u : 0u;
             values[3] = hexTiled ? 1u : 0u;
             values[4] = classes ? 1u : 0u;
-            values[5] = _fineLight ? 1u : 0u;
-            var entries = stackalloc VkSpecializationMapEntry[6];
+            var entries = stackalloc VkSpecializationMapEntry[5];
             entries[0] = new VkSpecializationMapEntry { ConstantID = 0, Offset = (Brutal.ByteSize32)0, Size = (Brutal.ByteSize64)sizeof(uint) };
             entries[1] = new VkSpecializationMapEntry { ConstantID = 1, Offset = (Brutal.ByteSize32)sizeof(uint), Size = (Brutal.ByteSize64)sizeof(uint) };
             entries[2] = new VkSpecializationMapEntry { ConstantID = 2, Offset = (Brutal.ByteSize32)(2 * sizeof(uint)), Size = (Brutal.ByteSize64)sizeof(uint) };
             entries[3] = new VkSpecializationMapEntry { ConstantID = 3, Offset = (Brutal.ByteSize32)(3 * sizeof(uint)), Size = (Brutal.ByteSize64)sizeof(uint) };
             entries[4] = new VkSpecializationMapEntry { ConstantID = 4, Offset = (Brutal.ByteSize32)(4 * sizeof(uint)), Size = (Brutal.ByteSize64)sizeof(uint) };
-            entries[5] = new VkSpecializationMapEntry { ConstantID = 5, Offset = (Brutal.ByteSize32)(5 * sizeof(uint)), Size = (Brutal.ByteSize64)sizeof(uint) };
-            var specialization = new VkSpecializationInfo { MapEntryCount = 6, MapEntries = entries, DataSize = (Brutal.ByteSize64)(6 * sizeof(uint)), Data = values };
+            var specialization = new VkSpecializationInfo { MapEntryCount = 5, MapEntries = entries, DataSize = (Brutal.ByteSize64)(5 * sizeof(uint)), Data = values };
             var stages = stackalloc VkPipelineShaderStageCreateInfo[2];
             stages[0] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.VertexBit, Module = module, Name = vertex, SpecializationInfo = &specialization };
             stages[1] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.FragmentBit, Module = module, Name = fragment, SpecializationInfo = &specialization };
@@ -1627,11 +1648,6 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         public uint4 Layers;
         public float4 Sward;
         public uint4 Change;
-
-        // Where its Light Tile's normals start, 0 for none; then how much of it shows and in the high half how much of its parent's, of 65,535.
-        public ulong Light;
-        public uint LightShares;
-        private readonly uint _pad;
     }
 
     // terrain.slang's push constants, cbuffer Draw: std430 rounds the block up to its 16-byte alignment.
