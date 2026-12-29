@@ -50,7 +50,7 @@ Each CI test job has a budget for the wall time of its tests, checked by [test-b
 
 | Job | Budget | Measured, slowest runner seen |
 | --- | --- | --- |
-| `gpu`, each shard | 7 min | 4.7 min (`exposures` and `impostors` on an EPYC 7763) |
+| `gpu`, each shard | 7 min | 5.4 min (`impostors` on an EPYC 7763, added up from its tests after `GpuScatterTests` left it) |
 | `build-test`, Linux, each [part](ci-pipeline.md#ci-and-cd) | 2.5 min | 1.2 min (`procedural`; `rest` 0.9), the first run in two parts, on a runner of middling speed |
 | `build-test`, Windows, each part | 5 min | 1.3 min (`procedural`; `rest` 1.0), the same run |
 | `lfs-assets` | 1 min | a few seconds |
