@@ -136,19 +136,23 @@ internal sealed class CraterGround
     {
         var room = _room ?? Take();
         var coarse = Math.Max(0, (grid * _radius) - Fine);
-        var near = ListOf(room, CubeSphere.NodeAt(place, LevelFor(room, coarse)));
+        ref var block = ref BlockOf(room, CubeSphere.NodeAt(place, LevelFor(room, coarse)));
+        ReadOnlySpan<Crater> near = block.Craters;
+        var (count, clearing) = (0, 0);
         Span<Part> parts = stackalloc Part[MostAtPlace];
-        var count = 0;
-        for (var k = 0; k < near.Length; k++)
+        Span<int> clear = stackalloc int[MostAtPlace];
+        ReadOnlySpan<Spot> spots = block.Spots.AsSpan(0, block.Count);
+        for (var k = 0; k < spots.Length; k++)
         {
-            ref readonly var crater = ref near[k];
-            var away = place - crater.At;
+            ref readonly var spot = ref spots[k];
+            var away = place - spot.At;
             var square = SphereWays.Square(away);
-            if (square >= crater.Reach * crater.Reach || count == MostAtPlace)
+            if (square >= spot.Square || count == MostAtPlace)
             {
                 continue;
             }
 
+            ref readonly var crater = ref near[k];
             var shown = Crater.ShownOn(crater.Width, coarse);
             if (shown <= 0)
             {
@@ -157,27 +161,34 @@ internal sealed class CraterGround
 
             var far = Math.Sqrt(square);
             var x = far * crater.PerWay;
-            ref var part = ref parts[count++];
+            ref var part = ref parts[count];
             part.Crater = k;
             part.Rise = shown * crater.Rise(x, coarse, out var rises);
-            part.Cleared = shown * Crater.Cleared(x, out var clears);
 
             // Per chord; the way out from its middle.
             var outward = far > 0 ? away * (shown * crater.PerWay / far) : default;
-            (part.RiseSlope, part.ClearedSlope) = (outward * rises, outward * clears);
+            part.RiseSlope = outward * rises;
+            if (x < Crater.ClearsTo)
+            {
+                part.Cleared = shown * Crater.Cleared(x, out var clears);
+                part.ClearedSlope = outward * clears;
+                clear[clearing++] = count;
+            }
+
+            count++;
         }
 
+        // Of the few that clear anything here, the younger ones thin out what each other one adds.
         var sum = 0.0;
         slope = default;
-        parts = parts[..count];
-        for (var i = 0; i < parts.Length; i++)
+        for (var i = 0; i < count; i++)
         {
             ref readonly var own = ref parts[i];
             var (left, lost) = (1.0, default(double3));
-            for (var k = 0; k < parts.Length; k++)
+            foreach (var k in clear[..clearing])
             {
                 ref readonly var other = ref parts[k];
-                if (other.Cleared <= 0 || near[other.Crater].Over(near[own.Crater]) is not (> 0 and var over))
+                if (near[other.Crater].Over(near[own.Crater]) is not (> 0 and var over))
                 {
                     continue;
                 }
@@ -203,7 +214,8 @@ internal sealed class CraterGround
     public HeightRange Range(NodeId node, double3 centre, double reach)
     {
         var room = _room ?? Take();
-        var near = ListOf(room, HomeOf(node));
+        ref var block = ref BlockOf(room, HomeOf(node));
+        ReadOnlySpan<Crater> near = block.Craters.AsSpan(0, block.Count);
         var first = _field.FirstOver(SideOf(node.Level));
         var (low, high) = (-_field.Deepest[first], _field.Highest[first]);
         Span<Bound> bounds = stackalloc Bound[MostAtPlace];
@@ -295,7 +307,7 @@ internal sealed class CraterGround
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private ReadOnlySpan<Crater> ListOf(Room room, NodeId node)
+    private ref Block BlockOf(Room room, NodeId node)
     {
         ref var block = ref room.BlockOf(node);
         if (block.Number != _number || block.Node != node)
@@ -303,7 +315,7 @@ internal sealed class CraterGround
             Fill(room, node, ref block);
         }
 
-        return block.Craters.AsSpan(0, block.Count);
+        return ref block;
     }
 
     // The blocks above lie in rows of their own, so filling them never takes this one's place.
@@ -317,7 +329,8 @@ internal sealed class CraterGround
         var to = _field.Kinds;
         if (node.Level >= 2)
         {
-            foreach (ref readonly var crater in ListOf(room, node.Parent.Parent))
+            ref var above = ref BlockOf(room, node.Parent.Parent);
+            foreach (ref readonly var crater in above.Craters.AsSpan(0, above.Count))
             {
                 var limit = crater.Reach + reach;
                 if (SphereWays.Square(crater.At - centre) < limit * limit)
@@ -339,6 +352,17 @@ internal sealed class CraterGround
         }
 
         _field.Gather(centre, reach, _firsts[node.Level], to, ref block.Craters, ref block.Count);
+        if (block.Spots is null || block.Spots.Length < block.Count)
+        {
+            block.Spots = new Spot[block.Craters.Length];
+        }
+
+        for (var k = 0; k < block.Count; k++)
+        {
+            ref readonly var crater = ref block.Craters[k];
+            block.Spots[k] = new Spot { At = crater.At, Square = crater.Reach * crater.Reach };
+        }
+
         (block.Number, block.Node) = (_number, node);
     }
 
@@ -360,11 +384,19 @@ internal sealed class CraterGround
         public double LeastCleared;
     }
 
+    // Where one lies and how far it reaches, squared: all that a place needs to pass by it.
+    private struct Spot
+    {
+        public double3 At;
+        public double Square;
+    }
+
     private struct Block
     {
         public long Number;
         public NodeId Node;
         public Crater[] Craters;
+        public Spot[] Spots;
         public int Count;
     }
 

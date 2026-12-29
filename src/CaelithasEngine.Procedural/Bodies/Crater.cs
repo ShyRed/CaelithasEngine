@@ -13,10 +13,12 @@ internal readonly struct Crater
     /// <summary>Where it ends, in ways to the rim. What was thrown out thins with the third power of the way.</summary>
     public const double End = 2.75;
 
-    // From where what was thrown out fades away, and between where a crater clears away what was there before it.
+    // From where what was thrown out fades away, and up to where a crater clears away all that was there before it.
     private const double Fading = 1.5;
     private const double Clears = 0.95;
-    private const double ClearsTo = 1.6;
+
+    /// <summary>From where on it clears nothing away.</summary>
+    public const double ClearsTo = 1.6;
 
     // One of so many times the size of an older one begins to clear it, one as large does.
     private const double Partly = 0.6;
