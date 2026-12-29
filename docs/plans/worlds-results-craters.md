@@ -73,3 +73,17 @@ So craters cost 1.8 to 1.9 ms at Low, for half as many triangles again (413,000 
 At Ultra, 1920 × 1080, on the RTX 5090 with craters: 1.86, 1.89 ms at eye height and 1.90, 1.95 from 300 m, at its lowest memory clock (810 MHz). Only the times with craters are given: the launch without them at eye height was thrown out, as its view turned, by the mouse most likely, and in the other the memory clock jumped.
 
 **Tried and left out:** saying a larger error for grids over 250 m, so that more craters show from orbit. High took 1.53 times the Nodes at 2 m, and from orbit nothing changed: a grid step was three pixels already.
+
+## Second part: terraces, bays and peaks
+
+One young crater, 93 km wide, on the same body, High, 2,048 slots, the eye still; counted without a GPU:
+
+| Where the eye is | Without it | With it |
+| --- | --- | --- |
+| 90 km up | at rest after 3 s, 462 slots in use | 3 s, 462 |
+| At the foot of its wall, 900 m up | 2 s, 478 | 3 s, 502 |
+| Before its peaks, 1.2 km up | 2 s, 450 | 2 s, 458 |
+
+- **Bounds first were far too large there,** up to 60% of the depth for a Node however small. The eye counted as inside of hundreds of Nodes, 1,050 to 1,950 slots were in use, and the selection swung between 9.9 and 11.4 px for ever. They now follow how far the noises can change within the Node: 0.2 to 4.3 times as high as it is wide in the mean, by level. No test had asked whether Bounds are too large; `NodeBoundsLimit` does now, for craters and islands.
+- **They held** at 4.6 million heights in and around it, and the stated error at 84,000 points.
+- **Three looks were left out:** steps without a shift ran round it like the seats of a stadium; without softer faces on a coarse grid the sunlit wall showed rows of dots; fading them out early instead left a smooth bowl from 90 km up.
