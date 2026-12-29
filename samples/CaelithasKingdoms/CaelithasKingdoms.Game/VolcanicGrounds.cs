@@ -19,7 +19,10 @@ internal sealed partial class VolcanicGrounds : IDisposable
     // As WorldPatterns: nobody waits long for them.
     private static readonly TimeSpan Longest = TimeSpan.FromSeconds(15);
 
-    // Each with the class that wears it and the ground one repeat covers. What falls off a volcano's walls wears broken lava too.
+    // A volcano's walls and what falls off them are of broken lava as well, in colours of their own.
+    private static readonly ImmutableArray<string> Broken = ["lava rock", "volcano rock", "lava scree", "volcano scree"];
+
+    // Each with the class that wears it and the ground one repeat covers.
     private static readonly ImmutableArray<Kind> Kinds =
     [
         new("lava", 4, 0.055f, (size, isPlain) => GroundMaterials.Of(new LavaGround(), Seed.From(1), size, isPlain)),
@@ -98,9 +101,12 @@ internal sealed partial class VolcanicGrounds : IDisposable
         foreach (var (name, made) in _made)
         {
             grounds = grounds.With(name, made with { Weathering = grounds[name].Weathering });
-            foreach (var scree in (ReadOnlySpan<string>)(name == "old lava" ? ["lava scree", "volcano scree"] : []))
+            if (name == "old lava")
             {
-                grounds = grounds.With(scree, grounds[scree] with { Layer = made.Layer });
+                foreach (var broken in Broken)
+                {
+                    grounds = grounds.With(broken, grounds[broken] with { Layer = made.Layer });
+                }
             }
         }
 

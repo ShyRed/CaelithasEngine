@@ -187,11 +187,13 @@ public static class GroundMaterials
         wrinkles = g.Blend(BlendMode.Multiply, wrinkles, g.Levels(g.Noise(NoiseKind.Fbm, humps + 1, 3, 8), 0.3, 0.55));
         var grain = g.Noise(NoiseKind.Fbm, Cells(0.065), 4, 9);
         var splits = g.Blend(BlendMode.Multiply, g.Levels(Bent(g.Worley(WorleyKind.Edge, humps * 3, 10)), 0, 0.045, 1, 0, LevelsCurve.Smooth),
-            g.Levels(g.Noise(NoiseKind.Fbm, humps + 1, 3, 11), 0.46, 0.58));
+            g.Levels(g.Noise(NoiseKind.Fbm, humps + 1, 3, 11), 0.52, 0.62));
         var height = Sum(g, (form, 0.6), (g.Noise(NoiseKind.Fbm, 2, 2, 12), 0.18), (its, 0.1),
             (g.Blend(BlendMode.Multiply, wrinkles, g.Levels(form, 0.1, 0.5)), 0.05), (grain, 0.07), (splits, -0.12));
         height = g.Levels(height, 0.09, 0.98);
 
+        // Nothing in a texture casts a shadow, and a narrow crack's sunny wall would look like a raised vein: cracks are dark, not deep.
+        var smooth = g.Levels(Sum(g, (height, 1), (splits, 0.11)), 0, 1);
         var colour = Shades(g, height, ground.Skin, 0.2f, 1.15f, 1.65f, 2.2f);
         colour = Shade(g, colour, its, 0.82, 1.18);
         colour = Shade(g, colour, wrinkles, 0.6, 1.5);
@@ -203,9 +205,9 @@ public static class GroundMaterials
         var rust = g.Blend(BlendMode.Multiply, g.Levels(g.Noise(NoiseKind.Fbm, humps * 2, 4, 14), 0.66 - (0.12 * ground.Rust), 0.78 - (0.12 * ground.Rust)), g.Levels(form, 0.3, 0.8, 1, 0));
         colour = g.Blend(BlendMode.Lerp, colour, g.Map(grain, [Stop(0.2, new float3(0.026f, 0.018f, 0.014f)), Stop(0.8, new float3(0.105f, 0.058f, 0.040f))]), rust, opacity: 0.6);
         var lichen = Lichen(g, grain, ground.Lichen, humps, Cells(0.17), g.Levels(form, 0.3, 0.7), 15);
-        colour = Grown(g, colour, grain, lichen);
+        colour = Shade(g, Grown(g, colour, grain, lichen), splits, 1, 0.12);
         var roughness = g.Blend(BlendMode.Lerp, g.Blend(BlendMode.Lerp, g.Constant(0.88), g.Constant(0.62), glass), g.Constant(0.95), lichen);
-        return Built(g, colour, height, roughness, ground.DepthMetres / tile, 0.2 / humps, isPlain);
+        return Built(g, colour, height, smooth, roughness, ground.DepthMetres / tile, 0.2 / humps, isPlain);
     }
 
     private static TextureGraph Rubble(RubbleGround ground, bool isPlain)
@@ -255,15 +257,16 @@ public static class GroundMaterials
         colour = Shade(g, colour, holes, 1, 1 - (0.55 * ground.Roughness));
         var lichen = Lichen(g, grain, ground.Lichen, 3, Cells(1.7 * ground.Smallest), g.Levels(height, 0.32, 0.6), 10);
         colour = Grown(g, colour, grain, lichen);
-        return Built(g, colour, height, g.Blend(BlendMode.Lerp, g.Constant(0.78 + (0.14 * ground.Roughness)), g.Constant(0.95), lichen), ground.DepthMetres / tile, 0.25 * ground.Largest / tile, isPlain);
+        return Built(g, colour, height, height, g.Blend(BlendMode.Lerp, g.Constant(0.78 + (0.14 * ground.Roughness)), g.Constant(0.95), lichen), ground.DepthMetres / tile, 0.25 * ground.Largest / tile, isPlain);
     }
 
-    private static TextureGraph Built(TextureGraphBuilder g, TextureNode colour, TextureNode height, TextureNode roughness, double depth, double reach, bool isPlain)
+    // smooth: the height that is lit. The gaps' darkness is in the colour too, as sunlight reaches into every gap where nothing casts a shadow: half of it
+    // beside the occlusion map, all of it without one.
+    private static TextureGraph Built(TextureGraphBuilder g, TextureNode colour, TextureNode height, TextureNode smooth, TextureNode roughness, double depth, double reach, bool isPlain)
     {
         var open = g.HeightToAO(height, Math.Clamp(reach, 0.002, 0.25), depth);
-        return isPlain
-            ? g.Build(new MaterialChannels(g.Blend(BlendMode.Multiply, colour, open), g.HeightToNormal(height, depth), height, roughness, g.Constant(1), g.Constant(0)))
-            : g.Build(new MaterialChannels(colour, g.HeightToNormal(height, depth), height, roughness, open, g.Constant(0)));
+        var shaded = Shade(g, colour, g.Levels(open, 0.35, 0.9), isPlain ? 0.1 : 0.3, 1);
+        return g.Build(new MaterialChannels(shaded, g.HeightToNormal(smooth, depth), height, roughness, isPlain ? g.Constant(1) : open, g.Constant(0)));
     }
 
     // 1 − (1 − t)^power by a ramp: steep at a hump's foot and flat on top.
