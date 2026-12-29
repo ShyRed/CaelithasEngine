@@ -231,6 +231,8 @@ internal static class RiverGround
             IsOddRiver = water.IsOdd,
             OtherAcross = water.OtherAcross,
             OtherWidth = water.OtherWidth,
+            Inside = water.Inside,
+            OtherInside = water.OtherInside,
             Narrowest = water.IsOdd ? (water.OtherNarrow, water.Narrow) : (water.Narrow, water.OtherNarrow),
             IsCrowded = water.IsOdd ? (water.IsOtherCrowded, water.IsCrowded) : (water.IsCrowded, water.IsOtherCrowded),
         };

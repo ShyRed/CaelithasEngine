@@ -26,7 +26,7 @@ public enum SurfaceLiquid
 /// Each range asks for one thing, and a place has to fit all of them. A range goes from its first number up to its second, without
 /// that one; null leaves an end open, and a range nobody sets asks for nothing. A place is passed over by a row that asks for what
 /// isn't known there: a body's map, whose cells are 40 km wide, knows no <see cref="Slope"/>,
-/// no <see cref="OverWater"/>, no <see cref="OverSea"/>, no <see cref="Cone"/>, no <see cref="Below"/> and no <see cref="Beside"/>.
+/// no <see cref="OverWater"/>, no <see cref="FromWater"/>, no <see cref="OverSea"/>, no <see cref="Cone"/>, no <see cref="Below"/> and no <see cref="Beside"/>.
 /// </para>
 /// <para>Temperatures are in kelvin and those of the ground at its own height, or of the water's surface.</para>
 /// </remarks>
@@ -76,6 +76,11 @@ public sealed record SurfaceClass(string Name) : IRecipe
     /// both sides as a river's level goes on (<see cref="ISurface.SampleLiquid"/>).</summary>
     public (double? From, double? To) OverWater { get; init; }
 
+    /// <summary>How far from the water of the river nearby, in widths of that river, less than 0 in it. A river leaves its mud inside its
+    /// bends: there a distance counts for a quarter, outside a strong bend for four times as much. Known where <see cref="OverWater"/> is; 0
+    /// beside other water. On level ground a height alone would take all as far as a river's level goes on, many times a brook's own width.</summary>
+    public (double? From, double? To) FromWater { get; init; }
+
     /// <summary>Metres above the sea's level, less than 0 under it. Known on ground of a body with a sea, unlike <see cref="Height"/>, which every
     /// body has.</summary>
     public (double? From, double? To) OverSea { get; init; }
@@ -118,6 +123,7 @@ public sealed record SurfaceClass(string Name) : IRecipe
         WriteRange(ref writer, "young", Young);
         WriteRange(ref writer, "slope", Slope);
         WriteRange(ref writer, "over-water", OverWater);
+        WriteRange(ref writer, "from-water", FromWater);
         WriteRange(ref writer, "over-sea", OverSea);
         WriteRange(ref writer, "cone", Cone);
         if (Below is { } below)

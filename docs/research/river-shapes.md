@@ -97,6 +97,8 @@ In the reference library under `worlds/rivers/`, one folder a source. Licences r
 
 **What they say beyond the numbers** [A]: bends come in rows of like size; they lean and close into loops, so a river can run back on itself; between rows it runs nearly straight; no two bends are equal.
 
+**Bare ground beside small rivers,** read by eye at full size [A]: at Slough Creek gravel lies inside the bends, 0.5 to 1 times as wide as the water at its widest, none outside them and hardly any beside straight stretches. At Red Rock River grass goes to the water nearly everywhere, with a pale rim of about a tenth of its width.
+
 ## Targets for W5d
 
 On rivers with Earth's settings, measured as the dataset was:

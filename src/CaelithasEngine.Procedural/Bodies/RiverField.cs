@@ -28,6 +28,9 @@ namespace CaelithasEngine.Procedural.Bodies;
 internal sealed class RiverField
 {
     /// <summary>No river is near.</summary>
+    // A river turns strongly where its bend's radius is some three of its widths.
+    private const double StrongBend = 0.3;
+
     public const double Dry = double.NegativeInfinity;
 
     // In metres, a little less than Earth's own, so that a body of Earth's size counts as one.
@@ -437,7 +440,7 @@ internal sealed class RiverField
             }
         }
 
-        return line with { OtherAcross = other.Across, OtherWidth = other.Width, Narrow = narrow.Side, OtherNarrow = otherNarrow.Side, IsCrowded = isCrowded, IsOtherCrowded = isOtherCrowded };
+        return line with { OtherAcross = other.Across, OtherWidth = other.Width, OtherInside = other.Inside, Narrow = narrow.Side, OtherNarrow = otherNarrow.Side, IsCrowded = isCrowded, IsOtherCrowded = isOtherCrowded };
 
         bool IsWiderNear(in RiverWater one, in RiverWater two) => one.Width > two.Width && Math.Abs(one.Across) <= most;
 
@@ -499,8 +502,30 @@ internal sealed class RiverField
         past -= on;
         off -= way * (Math.Clamp(along, 0, 1) + on);
         var side = double3.Dot(double3.Cross(way, off), direction);
+        var last = bend.Last >= 0 ? bend.Last : bend.Steps - 1;
         var width = (2 * (pieces[(10 * 8) + lane] + (pieces[(11 * 8) + lane] * Math.Clamp(along, 0, 1)))) - (2 * past * way.Length());
-        return new RiverWater(Dry, (float)(Math.CopySign(off.Length(), side) * _size), (float)(width * _size), bend.IsOdd) { Full = bend.Half };
+        return new RiverWater(Dry, (float)(Math.CopySign(off.Length(), side) * _size), (float)(width * _size), bend.IsOdd)
+        {
+            Full = bend.Half,
+            Inside = (float)Math.Clamp(TurnAt(pieces, lane, Math.Min(7, last - (nearest.Piece - lane)), Math.Clamp(along, 0, 1), direction) * Math.Sign(side) * width / StrongBend, -1, 1),
+        };
+    }
+
+    // By how much the river turns there for each metre of its way, more than 0 to the left: from the pieces before and after, as far as they are of the
+    // same eight, which are laid out together.
+    private static double TurnAt(ReadOnlySpan<float> pieces, int lane, int last, double along, double3 up)
+    {
+        var (before, after) = (lane > 0 ? Turn(pieces, lane - 1, up) : double.NaN, lane < last ? Turn(pieces, lane, up) : double.NaN);
+        return double.IsNaN(before) ? (double.IsNaN(after) ? 0 : after) : double.IsNaN(after) ? before : before + ((after - before) * along);
+
+        static double Turn(ReadOnlySpan<float> pieces, int at, double3 up)
+        {
+            // Over the length of both.
+            var over = Math.Sqrt(pieces[(6 * 8) + at] * pieces[(6 * 8) + at + 1]);
+            return double3.Dot(double3.Cross(WayOf(pieces, at), WayOf(pieces, at + 1)), up) * over * Math.Sqrt(over);
+        }
+
+        static double3 WayOf(ReadOnlySpan<float> pieces, int at) => new(pieces[(3 * 8) + at], pieces[(4 * 8) + at], pieces[(5 * 8) + at]);
     }
 
     private static Vector256<float> Eased(Vector256<float> t)
@@ -709,6 +734,11 @@ internal readonly record struct RiverWater(double Level, float Across, float Wid
     public RiverSide Narrow { get; init; }
 
     public RiverSide OtherNarrow { get; init; }
+
+    /// <summary><see cref="LiquidSample.Inside"/>, of both.</summary>
+    public float Inside { get; init; }
+
+    public float OtherInside { get; init; }
 
     /// <summary>Whether more than one is near of each.</summary>
     public bool IsCrowded { get; init; }

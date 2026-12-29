@@ -98,7 +98,7 @@ public sealed class SurfaceClassTests
     [Trait("Category", "Slow")]
     public void Class_OnExactGround_IsTheMaps_ButWhereARowAsksForSlopeOrWater()
     {
-        var table = SurfaceClasses.Default.Before("river bed", new SurfaceClass("steep") { Slope = (10, null) }).Before("river bed", new SurfaceClass("low") { OverWater = (null, 40) });
+        var table = SurfaceClasses.Default.Before("river bed", new SurfaceClass("steep") { Slope = (10, null) }).Before("river bed", new SurfaceClass("low") { OverWater = (null, 40), FromWater = (null, 2) });
         var recipe = new BodyRecipe { Seed = 1, SurfaceClasses = table };
         var map = SharedBodies.Bake(recipe);
         var (classes, height) = (map.Layer<byte>("class"), map.Layer<float>("height"));
@@ -125,11 +125,15 @@ public sealed class SurfaceClassTests
                 place = CubeSphere.NodeAt(beside, node.Level) == node ? beside : place;
             }
 
-            var (here, water) = (surface.Sample(place), surface.SampleLiquid(place).Level);
+            var (here, liquid) = (surface.Sample(place), surface.SampleLiquid(place));
+            var water = liquid.Level;
             var name = surface.SampleClass(place)!.Name;
             count[name] = count.GetValueOrDefault(name) + 1;
             var isSteep = double3.Dot(here.Normal, place) < Math.Cos(10 * Math.PI / 180);
-            var isLow = water > 0 && here.Height < water + 40;
+
+            // The edges' noise makes a distance up to half as long or longer again, and it counts for less inside a bend.
+            var from = liquid.RiverWidth > 0 ? ((Math.Abs(liquid.Across) / liquid.RiverWidth) - 0.5) * Math.Pow(4, -liquid.Inside) : 0;
+            var isLow = water > 0 && here.Height < water + 40 && (from is > 1.3 and < 4.1 ? name == "low" : from < 2);
             Assert.True(name is "shallows" or "sea" or "lake" || name == "steep" == isSteep, $"{name} at {place}.");
             Assert.True(name is "shallows" or "sea" or "lake" or "steep" || name == "low" == isLow, $"{name} at {here.Height} m by water at {water} m.");
             if (name is not ("steep" or "low"))

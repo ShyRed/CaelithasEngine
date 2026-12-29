@@ -83,6 +83,13 @@ public readonly record struct LiquidSample
     /// <summary>How wide that one is, as <see cref="RiverWidth"/>; 0 where none is near.</summary>
     public float OtherWidth { get; init; }
 
+    /// <summary>How far inside a bend of its river it lies: 1 inside a strong one, 0 beside a straight stretch, −1 outside a strong one. A river leaves
+    /// its mud inside its bends.</summary>
+    public float Inside { get; init; }
+
+    /// <summary>The same of the other river.</summary>
+    public float OtherInside { get; init; }
+
     /// <summary>The narrowest river near of each kind, the first being those that aren't <see cref="IsOddRiver"/>, where two or more of the kind are
     /// near: none of the two above can be all of them, so who draws rivers by lines draws this one by itself. Where only one is near it is that
     /// one. Only from <see cref="ISurface.BuildLiquid"/>.</summary>
