@@ -30,8 +30,7 @@ internal sealed class CraterGround
     // A grid this fine shows them as they are, in metres: that of the level things are placed on.
     private const double Fine = SurfaceScatter.MaxNodeSide / SurfaceChunk.Quads;
 
-    // From what step on a grid is one for looking from high above, in metres, and the least error said, for the rounding of heights.
-    private const double FromAfar = 250;
+    // The least error said, in metres: a young rim is sharper than any grid, by a millimetre or so where the points lie some cm apart.
     private const double Least = 0.002;
 
     // How many lie over each other at a place at most; what is more is left out, the narrowest first. There are some five.
@@ -124,10 +123,7 @@ internal sealed class CraterGround
         var step = SideOf(level) / SurfaceChunk.Quads;
         var coarse = Math.Max(0, step - Fine);
         var off = coarse > 0 ? 0.2 * step : step * Math.Min(0.12, 0.085 * step);
-
-        // Lit from the side a missing crater shows more than its depth says, and from orbit there is nothing else to see.
-        var seen = 1 + HillNoise.Ease((step - FromAfar) / (3 * FromAfar));
-        return Math.Max(Least, seen * Math.Max(off, _field.MostHidden(coarse)));
+        return Math.Max(Least, Math.Max(off, _field.MostHidden(coarse)));
     }
 
     /// <summary>What they add at a place, in metres.</summary>
