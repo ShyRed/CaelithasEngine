@@ -57,6 +57,13 @@ internal readonly struct Crater
     private const double Crest = 0.004;
     private const double MostNoise = GradientNoise.MaxValue;
 
+    // How rough the wall is where most blocks lie, how that varies along it, and the peaks: their ridges' heights for a width of 1.
+    private const double RoughWall = 0.12;
+    private const double Bare = 0.75;
+    private const double Patchy = 0.9;
+    private const double RoughPeak = 0.24;
+    private const double MostRough = 0.3;
+
     // How steep the wall starts at the floor and ends at the rim, for a depth and a wall of 1.
     private const double Foot = 0.55;
     private const double Lip = 0.95;
@@ -69,6 +76,7 @@ internal readonly struct Crater
     private readonly float _soft;
     private readonly float _foot;
     private readonly float _broken;
+    private readonly float _rough;
     private readonly int _steps;
 
     /// <param name="at">Its middle, a unit direction.</param>
@@ -97,6 +105,7 @@ internal readonly struct Crater
         _foot = (float)(Foot * kept);
         _steps = (int)(fresh.Steps + 0.5);
         _broken = (float)(fresh.Broken * kept * Math.Max(0, 1 - (1.4 * filled)));
+        _rough = (float)(wear.Roughness * fresh.Rough * kept * Math.Max(0, 1 - (1.4 * filled)));
         if (deep is { } now)
         {
             var times = now / _depth;
@@ -203,6 +212,78 @@ internal readonly struct Crater
         slope = along * (1 + (bends * (near - (x * fades / (BrokenTo - 1.2)))));
         byBay += along * Bay * broken * x * near;
         return height;
+    }
+
+    /// <summary>Whether blocks and hummocks lie in it.</summary>
+    public bool IsRough => _rough > 0;
+
+    /// <summary>The roughest a place in it can be, of <see cref="CraterRoughness"/>'s heights.</summary>
+    public double Roughest => _rough * MostRough;
+
+    /// <summary>The same on its first day.</summary>
+    /// <param name="fresh">What it is like then.</param>
+    /// <param name="wear">How it wears.</param>
+    public static double RoughestOf(in Fresh fresh, in CraterWear wear) => wear.Roughness * fresh.Rough * MostRough;
+
+    /// <summary>How much <see cref="RoughAt"/> changes at most within so far a way and so much change of its noises.</summary>
+    /// <param name="from">The nearest place to its middle.</param>
+    /// <param name="way">How far <c>x</c> changes.</param>
+    /// <param name="bay">How far <c>bay</c>.</param>
+    /// <param name="block">How far <c>block</c>.</param>
+    /// <param name="crag">How far <c>crag</c>.</param>
+    public double RoughChange(double from, double way, double bay, double block, double crag)
+    {
+        // The steepest there is where the wall ends at the rim, and on a peak's foot.
+        var isPeak = HasPeaksAt(from);
+        var steepest = isPeak ? RoughPeak / 0.35 * 16 / _wide : 1.5 * RoughWall * (Bare + (Patchy * MostNoise)) / 0.06;
+        return 1.2 * _rough * ((steepest * (way + (0.2 * bay))) + (block * ((RoughWall * Patchy) + 0.27 + (isPeak ? 1.1 : 0))) + (isPeak ? 1.4 * crag : 0));
+    }
+
+    /// <summary>How rough a place is: most on the peaks, then on the wall, less beyond the rim and in patches on the floor.</summary>
+    /// <param name="x">As for <see cref="Rise(double, double, out double)"/>.</param>
+    /// <param name="broken">From <see cref="BrokenOn"/>.</param>
+    /// <param name="bay">As for the other <c>Rise</c>.</param>
+    /// <param name="block">As for the other <c>Rise</c>.</param>
+    /// <param name="crag">As for the other <c>Rise</c>.</param>
+    /// <param name="melted">As for the other <c>Rise</c>.</param>
+    /// <param name="slope">How that changes with <paramref name="x"/>.</param>
+    /// <param name="byBay">How with <paramref name="bay"/>.</param>
+    /// <param name="byBlock">How with <paramref name="block"/>.</param>
+    /// <param name="byCrag">How with <paramref name="crag"/>.</param>
+    public double RoughAt(double x, double broken, double bay, double block, double crag, double melted, out double slope, out double byBay, out double byBlock, out double byCrag)
+    {
+        var near = 1 - Ease((x - 1.2) / (BrokenTo - 1.2), out var fades);
+        var bends = Bay * broken * bay;
+        var at = x * (1 + (bends * near));
+
+        // The wall from its foot to the rim, the ground beyond, and the floor.
+        var (begins, beginning) = (Ease((at - _floor + 0.06) / 0.14, out var b), b / 0.14);
+        var (ends, ending) = (Ease((at - 0.97) / 0.06, out var e), e / 0.06);
+        var (thins, thinning) = (Ease((at - 1) / 0.45, out var f), f / 0.45);
+        var (leaves, leaving) = (Ease((at - _floor + 0.03) / 0.1, out var l), l / 0.1);
+        var (patch, patching) = (Ease(0.35 + (2.2 * block), out var p), 2.2 * p);
+        var (stands, standing) = block > -Bare / Patchy ? (Bare + (Patchy * block), Patchy) : (0, 0.0);
+        var (wall, beyond, floor) = (RoughWall * stands, 0.06, 0.02 + (0.08 * patch));
+        var rough = (wall * begins * (1 - ends)) + (beyond * ends * (1 - thins)) + (floor * (1 - leaves));
+        var along = (wall * ((beginning * (1 - ends)) - (begins * ending))) + (beyond * ((ending * (1 - thins)) - (ends * thinning))) - (floor * leaving);
+        byBlock = (RoughWall * standing * begins * (1 - ends)) + (0.08 * patching * (1 - leaves));
+        byCrag = 0;
+        if (at < _wide)
+        {
+            var q = at / _wide;
+            var peak = PeaksAt(1 - (q * q), broken, crag, block, melted * Craggy * Craggy, out var byM, out var byOne, out var byTwo);
+            var part = peak + 0.35;
+            var grows = RoughPeak * 0.35 / (part * part);
+            rough += RoughPeak * peak / part;
+            along -= grows * byM * 2 * q / _wide;
+            byCrag = _rough * grows * byOne;
+            byBlock += grows * byTwo;
+        }
+
+        slope = _rough * along * (1 + (bends * (near - (x * fades / (BrokenTo - 1.2)))));
+        byBay = _rough * along * Bay * broken * x * near;
+        byBlock *= _rough;
+        return _rough * rough;
     }
 
     /// <summary>Whether its peaks may stand at a place, bays counted.</summary>
@@ -543,13 +624,13 @@ internal readonly struct Crater
 
     /// <summary>What a crater of a size is like on its first day. Ways are shares of that to the rim, the rest is in metres.</summary>
     [StructLayout(LayoutKind.Auto)]
-    public readonly record struct Fresh(double Width, double Depth, double Rim, double Floor, double Peak, double PeakWide, double Steps = 1, double Broken = 0)
+    public readonly record struct Fresh(double Width, double Depth, double Rim, double Floor, double Peak, double PeakWide, double Steps = 1, double Broken = 0, double Rough = 0)
     {
         /// <summary>What lies between two of them.</summary>
         public static Fresh Between(in Fresh a, in Fresh b, double part) => new(
             Mix(a.Width, b.Width, part), Mix(a.Depth, b.Depth, part), Mix(a.Rim, b.Rim, part),
             Mix(a.Floor, b.Floor, part), Mix(a.Peak, b.Peak, part), Mix(a.PeakWide, b.PeakWide, part),
-            Mix(a.Steps, b.Steps, part), Mix(a.Broken, b.Broken, part));
+            Mix(a.Steps, b.Steps, part), Mix(a.Broken, b.Broken, part), Mix(a.Rough, b.Rough, part));
 
         private static double Mix(double a, double b, double part) => a + ((b - a) * part);
     }

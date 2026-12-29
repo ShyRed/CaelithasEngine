@@ -1,0 +1,163 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
+using Brutal.Numerics;
+using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Procedural.Noise;
+
+namespace CaelithasEngine.Procedural.Bodies;
+
+/// <summary>The slumped blocks and hummocks in large craters (<see cref="CraterShape.Roughness"/>): ridges of eight sizes on the walls, the peaks and
+/// parts of the floor, the small ones worn first. Where they stand, <see cref="Crater.RoughAt"/> says.</summary>
+/// <remarks>All craters of a body share them, so a place asks once however many lie over each other there. Immutable.</remarks>
+[Deterministic]
+internal sealed class CraterRoughness
+{
+    /// <summary>The widest of them on the Moon, in metres; each next one is so much narrower. The last is some 85 m.</summary>
+    private const double Widest = 5_200;
+    private const double Narrower = 1.8;
+
+    // Where gravity is stronger craters of one look are smaller, and their blocks with them, down to what the ground that things stand on can hold.
+    private const double LeastWidest = 2_500;
+    private const double Moon = 1.62;
+
+    // How high a ridge stands for its width, times how rough the place is, and how round its crest is. In the mean they add nothing, so a grid that
+    // shows fewer of them doesn't lie lower.
+    private const double Steep = 1.6;
+    private const double Mean = 0.35;
+    private const double Crest = 0.004;
+
+    // A crater has none wider than this share of the way to its rim, and from the second on in full.
+    private const double Fewest = 4;
+    private const double Enough = 9;
+
+    // How much sooner they wear than a crater as wide: they are loose and steep.
+    private const double Sooner = 2.5;
+
+    // How far they go together at most, for the widest one's width. Hardly any place comes near, but Bounds have to hold for all.
+    private const double Most = 0.4;
+
+    // Half of how fast a noise's slope can turn, for a wave of 1.
+    private const double Turns = 6;
+
+    private readonly EightNoises _noises;
+    private readonly Vector512<double> _waves;
+    private readonly Vector512<double> _wears;
+    private readonly double[] _perWave = new double[8];
+    private readonly double _most;
+
+    /// <param name="asked">The body's craters.</param>
+    /// <param name="seed">Theirs.</param>
+    public CraterRoughness(in CraterParameters asked, Seed seed)
+    {
+        var octaves = new (Fbm Noise, int Octave)[8];
+        var wave = WidestOf(asked.Gravity);
+        for (var k = 0; k < 8; k++)
+        {
+            octaves[k] = (new Fbm(seed.At((ulong)k), 1, asked.Radius / wave, 1), 0);
+            _waves = _waves.WithElement(k, wave);
+            _wears = _wears.WithElement(k, Sooner * 52 * asked.Wear.SpreadOf(wave) / (wave * wave));
+            _perWave[k] = asked.Radius / wave;
+            wave /= Narrower;
+        }
+
+        _noises = new EightNoises(octaves);
+        _most = MostOf(asked.Gravity);
+    }
+
+    /// <summary>How far up or down all of them go together at most where it is fully rough, in metres.</summary>
+    /// <param name="gravity">On the ground, in m/s².</param>
+    public static double MostOf(double gravity) => Most * WidestOf(gravity);
+
+    private static double WidestOf(double gravity) => Math.Clamp(Widest * Moon / gravity, LeastWidest, Widest);
+
+    /// <summary>The waves at a place, for all craters over it.</summary>
+    /// <param name="Values">Each one's.</param>
+    /// <param name="Slopes">How they rise, per unit of direction.</param>
+    public readonly record struct Found(Vector512<double> Values, EightNoises.Slopes Slopes);
+
+    /// <summary>The waves at a place.</summary>
+    /// <param name="place">A unit direction.</param>
+    [HotPath]
+    public Found At(double3 place)
+    {
+        var values = _noises.At(place, out var slopes);
+        return new Found(values, slopes);
+    }
+
+    /// <summary>What they add where a crater is fully rough, in metres.</summary>
+    /// <param name="found">The place's waves.</param>
+    /// <param name="crater">Which crater's.</param>
+    /// <param name="coarse">Between the grid's points, in metres; 0 for all of them.</param>
+    /// <param name="slope">How that changes, per unit of direction.</param>
+    [HotPath]
+    public double Rise(in Found found, in Crater crater, double coarse, out double3 slope)
+    {
+        var shares = SharesOf(crater, coarse);
+        var size = Vector512.Sqrt((found.Values * found.Values) + Vector512.Create(Crest));
+        var turns = shares * found.Values / size * Vector512.Create(-Steep);
+        var sum = Sum(shares * (Vector512.Create(Mean) - (Vector512.Create(Steep) * size)));
+        var held = Held(sum, out var by);
+        slope = new double3(Sum(turns * found.Slopes.X), Sum(turns * found.Slopes.Y), Sum(turns * found.Slopes.Z)) * by;
+        return held;
+    }
+
+    /// <summary>Bounds on that within a Node, on any grid up to a coarsest.</summary>
+    /// <param name="found">The waves in its middle.</param>
+    /// <param name="reach">From there to its farthest place, as a chord.</param>
+    /// <param name="crater">Which crater's.</param>
+    /// <param name="coarse">The coarsest grid.</param>
+    [HotPath]
+    public (double Low, double High) Range(in Found found, double reach, in Crater crater, double coarse)
+    {
+        var (all, shown) = (SharesOf(crater, 0), SharesOf(crater, coarse));
+        var (low, high) = (0.0, 0.0);
+        for (var k = 0; k < 8; k++)
+        {
+            // A wave changes by its slope in the middle and by how fast that turns, but never by more than the steepest there is.
+            var (value, waves) = (found.Values.GetElement(k), _perWave[k] * reach);
+            var off = Math.Min(GradientNoise.MaxSlope * waves, (found.Slopes[k].Length() * reach) + (Turns * waves * waves));
+            var (from, to) = (Math.Max(-GradientNoise.MaxValue, value - off), Math.Min(GradientNoise.MaxValue, value + off));
+            var (near, far) = (from <= 0 && to >= 0 ? 0 : Math.Min(Math.Abs(from), Math.Abs(to)), Math.Max(Math.Abs(from), Math.Abs(to)));
+            var (down, up) = (Mean - (Steep * Math.Sqrt((far * far) + Crest)), Mean - (Steep * Math.Sqrt((near * near) + Crest)));
+            low += down * (down < 0 ? all : shown).GetElement(k);
+            high += up * (up > 0 ? all : shown).GetElement(k);
+        }
+
+        return (Held(low, out _), Held(high, out _));
+    }
+
+    // Never more than the most, and nearly itself far from it.
+    private double Held(double sum, out double by)
+    {
+        var part = sum / _most;
+        var size = 1 / Math.Sqrt(1 + (part * part));
+        by = size * size * size;
+        return sum * size;
+    }
+
+    // How high each stands in a crater: none too wide for it, less the older it is, and none that the grid can't hold.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private Vector512<double> SharesOf(in Crater crater, double coarse)
+    {
+        var fits = Ease(((Vector512.Create(0.5 * crater.Width) / _waves) - Vector512.Create(Fewest)) * Vector512.Create(1 / (Enough - Fewest)));
+        var shares = _waves * fits / (Vector512<double>.One + (_wears * Vector512.Create((double)crater.Age)));
+        return coarse <= 0 ? shares : shares * Ease((_waves - Vector512.Create(Crater.NarrowestOn(coarse))) * Vector512.Create(1 / Crater.NarrowestOn(coarse)));
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector512<double> Ease(Vector512<double> t)
+    {
+        t = Vector512.Min(Vector512.Max(t, Vector512<double>.Zero), Vector512<double>.One);
+        return t * t * (Vector512.Create(3.0) - (t + t));
+    }
+
+    // In one order on every machine.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static double Sum(Vector512<double> v)
+    {
+        var four = v.GetLower() + v.GetUpper();
+        var two = four.GetLower() + four.GetUpper();
+        return two.GetElement(0) + two.GetElement(1);
+    }
+}

@@ -54,6 +54,7 @@ internal sealed class CraterGround
 
     private readonly CraterField _field;
     private readonly NoiseKey _noise;
+    private readonly CraterRoughness? _rough;
     private readonly double _radius;
 
     // The first kind each level's blocks list, and the first level whose blocks list all.
@@ -66,6 +67,7 @@ internal sealed class CraterGround
     public CraterGround(in CraterParameters asked, Seed seed)
     {
         (_field, _radius, _noise) = (new CraterField(asked, seed), asked.Radius, NoiseKey.From(seed.Derive("craters").Derive("broken")));
+        _rough = asked.Shape.Roughness > 0 ? new CraterRoughness(asked, seed.Derive("craters").Derive("rough")) : null;
         _finest = -1;
         for (var level = 0; level < _firsts.Length; level++)
         {
@@ -96,7 +98,7 @@ internal sealed class CraterGround
         var largest = shape.Largest ?? (CraterField.MostShare * body.Recipe.Radius);
         var smallest = Math.Min(largest, shape.Smallest ?? Math.Max(CraterShape.LeastSmallest, 20 * body.Nature.Pressure));
         return new CraterParameters(
-            age, shape, asked.Pins, CraterWear.Of(body.Nature, shape.Wear), body.Recipe.Radius, body.Nature.Gravity * 9.82, smallest, largest);
+            age, shape, asked.Pins, CraterWear.Of(body.Nature, shape), body.Recipe.Radius, body.Nature.Gravity * 9.82, smallest, largest);
     }
 
     /// <summary>Whether a body asks for craters that it can't have.</summary>
@@ -151,6 +153,8 @@ internal sealed class CraterGround
         ref var block = ref BlockAt(room, place, coarse);
         ReadOnlySpan<Crater> near = block.Craters;
         var (count, clearing) = (0, 0);
+        CraterRoughness.Found found = default;
+        var isFound = false;
         Span<Part> parts = stackalloc Part[MostAtPlace];
         Span<int> clear = stackalloc int[MostAtPlace];
         ReadOnlySpan<Spot> spots = block.Spots.AsSpan(0, block.Count);
@@ -193,6 +197,18 @@ internal sealed class CraterGround
 
                 part.Rise = shown * crater.Rise(x, coarse, broken, bay, shift, crag, melted, out var along, out var byBay, out var byBlock, out var byCrag);
                 part.RiseSlope = (outward * along) + (bayBy * (shown * wide * byBay)) + (shiftBy * (shown * narrow * byBlock)) + (cragBy * (shown * thin * byCrag));
+                if (_rough is not null && crater.IsRough)
+                {
+                    if (!isFound)
+                    {
+                        (found, isFound) = (_rough.At(place), true);
+                    }
+
+                    var ridges = _rough.Rise(found, crater, coarse, out var ridgesBy);
+                    var rough = shown * crater.RoughAt(x, broken, bay, shift, crag, melted, out along, out byBay, out byBlock, out byCrag);
+                    part.Rise += rough * ridges;
+                    part.RiseSlope += (ridgesBy * rough) + (((outward * along) + (bayBy * (shown * wide * byBay)) + (shiftBy * (shown * narrow * byBlock)) + (cragBy * (shown * thin * byCrag))) * ridges);
+                }
             }
             else
             {
@@ -253,6 +269,8 @@ internal sealed class CraterGround
         // Of the half grid, the coarser of the two that are drawn.
         var coarse = Math.Max(0, (2 * SideOf(node.Level) / SurfaceChunk.Quads) - Fine);
         var (low, high) = (-_field.Deepest[first], _field.Highest[first]);
+        CraterRoughness.Found found = default;
+        var isFound = false;
         Span<Bound> bounds = stackalloc Bound[MostAtPlace];
         var count = 0;
         for (var k = 0; k < near.Length; k++)
@@ -271,6 +289,19 @@ internal sealed class CraterGround
 
             var (from, to) = (Math.Max(0, far - reach) * crater.PerWay, (far + reach) * crater.PerWay);
             var (least, most) = crater.IsBroken && from < Crater.BrokenTo ? RangeOf(crater, centre, reach, from, to, coarse) : crater.Range(from, to, coarse);
+            if (_rough is not null && crater.IsRough && crater.IsBroken && from < Crater.BrokenTo)
+            {
+                if (!isFound)
+                {
+                    (found, isFound) = (_rough.At(centre), true);
+                }
+
+                var (rough, off) = RoughOf(crater, centre, reach, 0.5 * (from + to), 0.5 * (to - from));
+                var (down, up) = _rough.Range(found, reach, crater, coarse);
+                var (smooth, roughest) = (Math.Max(0, rough - off), Math.Min(crater.Roughest, rough + off));
+                (least, most) = (least + Math.Min(0, down * (down < 0 ? roughest : smooth)), most + Math.Max(0, up * (up > 0 ? roughest : smooth)));
+            }
+
             if (count == MostAtPlace)
             {
                 (low, high) = (low + Math.Min(0, least), high + Math.Max(0, most));
@@ -305,6 +336,24 @@ internal sealed class CraterGround
 
     // Once for each thread.
     private static Room Take() => _room = new Room();
+
+    // How rough it is at a Node's middle, and how much that can change within.
+    private (double Rough, double Off) RoughOf(in Crater crater, double3 centre, double reach, double x, double way)
+    {
+        // A crater wider than a few such Nodes: else all may lie in one.
+        if (way > 0.05)
+        {
+            return (0, double.PositiveInfinity);
+        }
+
+        var per = crater.PerWay;
+        var hasPeaks = crater.HasPeaksAt(x - way);
+        var bay = GradientNoise.Sample(_noise, centre * (Bays * per));
+        var block = GradientNoise.Sample(_noise, (centre * (Blocks * per)) + Beside);
+        var crag = hasPeaks ? GradientNoise.Sample(_noise, (centre * (Crags * per)) + Beyond) : 0;
+        var changes = GradientNoise.MaxSlope * per * reach;
+        return (crater.RoughAt(x, crater.BrokenOn(0), bay, block, crag, 0, out _, out _, out _, out _), crater.RoughChange(x - way, way, Bays * changes, Blocks * changes, Crags * changes));
+    }
 
     // Of one with terraces: their noises at the middle, and how far they can change from there.
     private (double Low, double High) RangeOf(in Crater crater, double3 centre, double reach, double from, double to, double coarse)
