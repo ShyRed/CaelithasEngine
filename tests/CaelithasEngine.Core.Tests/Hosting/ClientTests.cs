@@ -56,6 +56,39 @@ public sealed class ClientTests
         Assert.Equal(TimeSpan.FromMilliseconds(50), stepped);
     }
 
+    // With an Authority on its own thread and a clock that only the Frames move, 50 ms each: every Frame finds the Ticks run
+    // that fell due by its time, each of them with the time it fell due and none dropped, however fast the Frames go (#238).
+    [Fact]
+    public void Run_FixedFrameStep_EachFrameFindsEveryTickRunThatIsDue()
+    {
+        var ticks = new List<double>();
+        var frames = new List<int>();
+        using var host = TestHost.Start(builder => builder.UseClient(OnFoot.Map), ["--frames", "9"]);
+        host.Authority.Add(new TickTimes(ticks));
+        host.Client.FixedFrameStep = TimeSpan.FromMilliseconds(50);
+        host.Client.Add(new TicksSeen(ticks, frames));
+
+        host.App.Run();
+
+        // 30 Ticks a second, so three each two Frames. The clock starts with the Authority, a step before the first Frame.
+        Assert.Equal([1, 3, 4, 6, 7, 9, 10, 12, 13], frames);
+        Assert.All(ticks.Select((time, tick) => time - ((tick + 1) * 1000 / 30.0)), late => Assert.InRange(late, -0.001, 0.001));
+    }
+
+    // A Frame that waits for a Tick that fails doesn't wait forever: the run ends with that Tick's exception.
+    [Fact]
+    public void Run_FixedFrameStepAndATickFails_EndsTheRunAndRethrowsOnTheCaller()
+    {
+        var ticks = new List<double>();
+        using var host = TestHost.Start(builder => builder.UseClient(OnFoot.Map), ["--frames", "9"]);
+        host.Authority.Add(new TickTimes(ticks, failsAt: 4));
+        host.Client.FixedFrameStep = TimeSpan.FromMilliseconds(50);
+
+        var failure = Assert.Throws<InvalidOperationException>(() => host.App.Run());
+
+        Assert.Equal(("Tick 4 failed", 4), (failure.Message, ticks.Count));
+    }
+
     [Theory]
     [InlineData(new[] { "--frames", "3" }, 3)]
     [InlineData(new[] { "--frames", "0" }, -1)]
@@ -152,6 +185,24 @@ public sealed class ClientTests
                 game.Client.Add(new RecordingSystem(recorded, name));
             }
         }
+    }
+
+    private sealed class TickTimes(List<double> times, long failsAt = -1) : ITickSystem
+    {
+        public void Tick(in TickContext tick)
+        {
+            if (tick.Tick == failsAt)
+            {
+                throw new InvalidOperationException($"Tick {failsAt} failed");
+            }
+
+            times.Add(tick.Game.Time.GetElapsedTime(0, tick.Timestamp).TotalMilliseconds);
+        }
+    }
+
+    private sealed class TicksSeen(List<double> ticks, List<int> seen) : IFrameSystem
+    {
+        public void Frame(in FrameContext frame) => seen.Add(ticks.Count);
     }
 
     private sealed class RecordingSystem(List<string>? recorded, string name) : IFrameSystem

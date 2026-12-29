@@ -1,0 +1,332 @@
+using System.Numerics;
+using Brutal.Numerics;
+using CaelithasEngine.Core.Assets;
+using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Procedural.Meshes;
+using CaelithasEngine.Procedural.Structures;
+using CaelithasEngine.Procedural.Textures;
+using CaelithasEngine.Rendering;
+using CaelithasEngine.Rendering.Materials;
+using CaelithasEngine.Rendering.Views;
+using CaelithasEngine.Universe;
+using Microsoft.Extensions.Logging;
+
+namespace CaelithasKingdoms.Game;
+
+// What people built near the home's start, the field wall (HomeWall) and the ruined tower (HomeTower), in the renderer: made
+// on the host's Generation pool behind the forest's nearest Nodes, then handed over a piece a Frame, so that no Frame uploads
+// one whole. All of it shares one stone. It shows once the maps are there. Owned by the main thread; once it stands, a Frame
+// allocates nothing.
+internal sealed class HomeStructures : IDisposable
+{
+    private const int StoneMapSize = 1024;
+    private const int SodMapSize = 512;
+
+    // Behind what the forest needs to be seen at all.
+    private const float Priority = 0.25f;
+
+    // Over the stone's maps: lime is paler and a little warmer.
+    private static readonly float4 Lime = new(1.5f, 1.44f, 1.28f, 1);
+
+    // Over the sod's maps, against the grey in the vertices, and how often they repeat in a metre.
+    private static readonly float4 Sod = new(1.9f, 1.8f, 1.5f, 1);
+    private const float SodRepeats = 2.5f;
+
+    private readonly Renderer _renderer;
+    private readonly FrameId _body;
+    private readonly GenerationScheduler _scheduler;
+    private readonly GeneratorRequests<MaterialRecipe, MaterialTextures> _maps;
+    private readonly GeneratorRequests<WallRecipe, WallBundle> _walls;
+    private readonly GeneratorRequests<StoneBuildingRecipe, StoneBuildingBundle> _buildings;
+    private readonly GenerationRequest _stoneMaps;
+    private readonly Dictionary<UInt128, HomeSite> _sites = [];
+    private readonly List<Func<bool>> _failed = [];
+    private readonly List<Piece> _pieces = [];
+    private readonly List<Mesh> _meshes = [];
+    private readonly List<MeshInstance> _instances = [];
+    private MaterialTextures? _stone;
+    private MaterialTextures? _sod;
+    private GenerationRequest? _sodMaps;
+
+    // By the slots of StoneBuildingSlots; a wall uses the first alone. Null until every map asked for is there or has failed.
+    private Material[]? _materials;
+    private int _asked;
+    private int _arrived;
+    private bool _visible = true;
+    private int _finestLevel;
+
+    // finestLevel: the finest Detail Level of buildings to draw, by the Graphics Quality. logger: hears of a Generator that failed; what it
+    // was to make then never shows.
+    public HomeStructures(Renderer renderer, AssetCache cache, GenerationPool pool, FrameId body, int finestLevel, ILogger logger)
+    {
+        (_renderer, _body, _finestLevel) = (renderer, body, finestLevel);
+        _scheduler = new GenerationScheduler(
+            new GenerationOptions { Band = GenerationBand.Placement, ScratchBytes = 16 << 20, IntegrationBudget = TimeSpan.FromMilliseconds(1) }, cache, logger: logger, pool: pool);
+        _maps = _scheduler.Add(
+            new MaterialTextureGenerator(),
+            new Sink<MaterialRecipe, MaterialTextures>((key, m) => (_stone, _sod) = key == _stoneMaps.Key ? (m, _sod) : (_stone, m)), MaterialTextures.Codec);
+        _walls = _scheduler.Add(new PaintedWall(), new Sink<WallRecipe, WallBundle>((key, wall) =>
+        {
+            foreach (var stretch in wall.Stretches)
+            {
+                Take(key, stretch.Mesh, stretch.Origin, isBuilding: false);
+            }
+
+            _arrived++;
+        }));
+        _buildings = _scheduler.Add(new PaintedBuilding(), new Sink<StoneBuildingRecipe, StoneBuildingBundle>((key, building) =>
+        {
+            foreach (var panel in building.Panels)
+            {
+                Take(key, panel.Mesh, panel.Origin, isBuilding: true);
+            }
+
+            _arrived++;
+        }));
+        _maps.Request(MaterialRecipe.From(MaterialTemplate.FieldStone, HomeWall.Sample.Seed.Derive("field stone"), StoneMapSize), Priority, out _stoneMaps);
+    }
+
+    // Whether every piece is handed over, or none is still to come: a Generator that failed was logged, and what is missing
+    // stays missing.
+    public bool IsWhole => _materials is null
+        ? _maps.HasFailed(_stoneMaps.Key)
+        : _arrived + Failed() == _asked && _instances.Count == _pieces.Count;
+
+    // Off while the player is on another world.
+    public bool Visible
+    {
+        get => _visible;
+        set
+        {
+            if (_visible != value)
+            {
+                _visible = value;
+                Clear();
+            }
+        }
+    }
+
+    // Of buildings; the field wall keeps all its levels, as its stones show the difference close up. Another one makes the
+    // meshes again, a piece a Frame.
+    public int FinestLevel
+    {
+        get => _finestLevel;
+        set
+        {
+            if (_finestLevel != value)
+            {
+                _finestLevel = value;
+                Clear();
+                DisposeMeshes();
+            }
+        }
+    }
+
+    public void Add(HomeWallPlace wall)
+    {
+        foreach (var piece in wall.Pieces)
+        {
+            _walls.Request(piece, Priority, out var request);
+            Ask(request, wall.Site, () => _walls.HasFailed(request.Key));
+        }
+    }
+
+    public void Add(HomeTowerPlace tower)
+    {
+        _buildings.Request(tower.Recipe, Priority, out var request);
+        Ask(request, tower.Site, () => _buildings.HasFailed(request.Key));
+        if (_sodMaps is null)
+        {
+            _maps.Request(MaterialRecipe.From(MaterialTemplate.Grass, HomeWall.Sample.Seed.Derive("sod"), SodMapSize), Priority, out var sod);
+            _sodMaps = sod;
+        }
+    }
+
+    // Once a Frame, before the renderer draws.
+    public void Frame()
+    {
+        _scheduler.Integrate();
+        if (!_visible || _instances.Count == _pieces.Count || !HasMaterials())
+        {
+            return;
+        }
+
+        var piece = _pieces[_instances.Count];
+        if (_meshes.Count == _instances.Count)
+        {
+            _meshes.Add(_renderer.CreateMesh(piece.Mesh, _materials, finestLevel: piece.IsBuilding ? _finestLevel : 0));
+        }
+
+        var instance = _renderer.AddMesh(_meshes[_instances.Count], new UniversePosition(_body, piece.At));
+        instance.Rotation = piece.Turn;
+        _instances.Add(instance);
+    }
+
+    public void Dispose()
+    {
+        Visible = false;
+        _scheduler.Dispose();
+        DisposeMeshes();
+
+        // After the meshes, which hold them: they are made anew at every Play.
+        foreach (var material in _materials ?? [])
+        {
+            _renderer.RemoveMaterial(material);
+        }
+
+        _materials = null;
+    }
+
+    private void Ask(in GenerationRequest request, in HomeSite site, Func<bool> hasFailed)
+    {
+        _sites[request.Key] = site;
+        _failed.Add(hasFailed);
+        _asked++;
+    }
+
+    private void Take(UInt128 key, MeshBundle mesh, Vector3 origin, bool isBuilding)
+    {
+        var site = _sites[key];
+        var axes = new Matrix4x4(
+            (float)site.X.X, (float)site.X.Y, (float)site.X.Z, 0, (float)site.Y.X, (float)site.Y.Y, (float)site.Y.Z, 0,
+            (float)site.Z.X, (float)site.Z.Y, (float)site.Z.Z, 0, 0, 0, 0, 1);
+        var turn = Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(axes));
+        _pieces.Add(new Piece(mesh, site.Origin + (site.X * origin.X) + (site.Y * origin.Y) + (site.Z * origin.Z), new doubleQuat(turn.X, turn.Y, turn.Z, turn.W), isBuilding));
+    }
+
+    // Stone, lime and sod. Lime takes the stone's maps, and sod without its own a plain green.
+    private bool HasMaterials()
+    {
+        if (_materials is null && _stone is not null && (_sod is not null || _sodMaps is not { } asked || _maps.HasFailed(asked.Key)))
+        {
+            var stone = _renderer.CreateMaterial(_stone);
+            var lime = new Material
+            {
+                BaseColor = Lime, Metallic = stone.Metallic, BaseColorTexture = stone.BaseColorTexture, NormalTexture = stone.NormalTexture,
+                MetallicRoughnessTexture = stone.MetallicRoughnessTexture, OcclusionTexture = stone.OcclusionTexture, HeightTexture = stone.HeightTexture,
+            };
+            var sod = _sod is null ? new Material { BaseColor = new float4(0.06f, 0.09f, 0.02f, 1), Roughness = 0.95f } : Sodded(_renderer.CreateMaterial(_sod));
+            _materials = [stone, lime, sod];
+            (_stone, _sod) = (null, null);
+        }
+
+        return _materials is not null;
+    }
+
+    private static Material Sodded(Material maps) => new()
+    {
+        BaseColor = Sod, Metallic = maps.Metallic, TextureScale = new float2(SodRepeats, SodRepeats), BaseColorTexture = maps.BaseColorTexture, NormalTexture = maps.NormalTexture,
+        MetallicRoughnessTexture = maps.MetallicRoughnessTexture, OcclusionTexture = maps.OcclusionTexture, HeightTexture = maps.HeightTexture,
+    };
+
+    private int Failed()
+    {
+        var count = 0;
+        foreach (var hasFailed in _failed)
+        {
+            count += hasFailed() ? 1 : 0;
+        }
+
+        return count;
+    }
+
+    private void Clear()
+    {
+        foreach (var instance in _instances)
+        {
+            _renderer.RemoveMesh(instance);
+        }
+
+        _instances.Clear();
+    }
+
+    private void DisposeMeshes()
+    {
+        foreach (var mesh in _meshes)
+        {
+            mesh.Dispose();
+        }
+
+        _meshes.Clear();
+    }
+
+    private static uint Byte(float value) => (uint)Math.Clamp(MathF.Round(value * 255), 0, 255);
+
+    // One mesh of a structure and where it stands.
+    private readonly record struct Piece(MeshBundle Mesh, double3 At, doubleQuat Turn, bool IsBuilding);
+
+    private sealed class Sink<TRecipe, TOutput>(Action<UInt128, TOutput> take) : IGenerationSink<TRecipe, TOutput>
+        where TRecipe : IRecipe
+    {
+        public void Integrate(UInt128 key, in TRecipe recipe, TOutput output) => take(key, output);
+    }
+
+    // The wall Generator with its masks turned into the sample's colours on the worker, so the main thread only hands over.
+    private sealed class PaintedWall : Generator<WallRecipe, WallBundle>
+    {
+        // Linear RGB of the moss on what faces up, multiplied with the stone's maps.
+        private static readonly Vector3 Moss = new(0.16f, 0.24f, 0.05f);
+        private static readonly WallGenerator Wall = new();
+
+        public override string Id => "painted-wall";
+
+        public override int Version => Wall.Version;
+
+        public override int LookRevision => Wall.LookRevision;
+
+        public override WallBundle Generate(in WallRecipe recipe, in GenContext context)
+        {
+            var wall = Wall.Generate(recipe, context);
+            return wall with { Stretches = [.. wall.Stretches.Select(static s => s with { Mesh = s.Mesh.Recolour(static v => Paint(v.Color)) })] };
+        }
+
+        // A vertex's colour from the wall's masks: a tint of its own for every stone, moss on what faces up, dark in the joints,
+        // damp and dirty at the foot, pale with lichen on the cope.
+        private static uint Paint(uint masks)
+        {
+            var up = (masks & 0xFF) / 255f;
+            var cavity = ((masks >> 8) & 0xFF) / 255f;
+            var tint = (masks >> 16) & 0xFF;
+            var high = (masks >> 24) / 255f;
+            var damp = Math.Clamp(1 - (high / 0.22f), 0, 1);
+            var lichen = Math.Clamp((high - 0.78f) * 5, 0, 1) * (tint * 53 % 256) / 255f;
+            var light = 0.42f + (0.55f * (tint * 37 % 256) / 255f);
+            var warm = -0.09f + (0.2f * (tint * 91 % 256) / 255f);
+            var moss = Math.Clamp((up - 0.72f + (0.25f * (tint * 13 % 256) / 255f)) * 3, 0, 0.85f);
+            var stone = Vector3.Lerp(new Vector3(light * (0.92f + warm), light * 0.92f, light * (0.92f - warm)), new Vector3(0.95f, 0.97f, 0.86f), 0.6f * lichen);
+            var colour = Vector3.Lerp(stone, Moss, moss) * (1 - (0.7f * cavity)) * Vector3.Lerp(Vector3.One, new Vector3(0.62f, 0.58f, 0.5f), damp);
+            return Byte(colour.X) | (Byte(colour.Y) << 8) | (Byte(colour.Z) << 16) | 0xFF00_0000u;
+        }
+    }
+
+    // The same for stone buildings, whose masks say themselves where moss and lichen grow. Lime and sod carry them too.
+    private sealed class PaintedBuilding : Generator<StoneBuildingRecipe, StoneBuildingBundle>
+    {
+        private static readonly Vector3 Moss = new(0.17f, 0.25f, 0.05f);
+        private static readonly Vector3 Lichen = new(0.95f, 0.97f, 0.8f);
+        private static readonly StoneBuildingGenerator Building = new();
+
+        public override string Id => "painted-building";
+
+        public override int Version => Building.Version;
+
+        public override int LookRevision => Building.LookRevision;
+
+        public override StoneBuildingBundle Generate(in StoneBuildingRecipe recipe, in GenContext context)
+        {
+            var building = Building.Generate(recipe, context);
+            return building with { Panels = [.. building.Panels.Select(static p => p with { Mesh = p.Mesh.Recolour(static v => Paint(v.Color)) })] };
+        }
+
+        private static uint Paint(uint masks)
+        {
+            var (moss, hollow, lichen) = ((masks & 0xFF) / 255f, ((masks >> 8) & 0xFF) / 255f, (masks >> 24) / 255f);
+            var tint = (masks >> 16) & 0xFF;
+            var light = 0.42f + (0.55f * (tint * 37 % 256) / 255f);
+            var warm = -0.09f + (0.2f * (tint * 91 % 256) / 255f);
+            var stone = Vector3.Lerp(new Vector3(light * (0.92f + warm), light * 0.92f, light * (0.92f - warm)), Lichen, 0.7f * lichen);
+            var colour = Vector3.Lerp(stone, Moss, 0.85f * moss) * (1 - (0.6f * hollow));
+            return Byte(colour.X) | (Byte(colour.Y) << 8) | (Byte(colour.Z) << 16) | 0xFF00_0000u;
+        }
+    }
+}

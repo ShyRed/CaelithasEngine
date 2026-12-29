@@ -63,6 +63,14 @@ public sealed class TickClock
         return (int)due;
     }
 
+    // The provider's time at the last look, and when the last Tick that was taken fell due.
+    internal long LastTimestamp => _lastTimestamp;
+
+    internal long DueTimestamp => _lastTimestamp - (_accumulated / TicksPerSecond);
+
+    // Paces from a time on as if it began there: the first Tick is due one Tick later.
+    internal void Restart(long timestamp) => (_lastTimestamp, _accumulated) = (timestamp, 0);
+
     /// <summary>How long until the next Tick is due, rounded up; zero when one is due now.</summary>
     public TimeSpan UntilNextTick()
     {

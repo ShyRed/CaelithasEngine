@@ -1,0 +1,104 @@
+using System.Collections.Immutable;
+using Arch.Core;
+using Brutal.Numerics;
+using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Core.Entities;
+using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Core.Hosting;
+using CaelithasEngine.Procedural.Creatures;
+using CaelithasEngine.Procedural.Grass;
+
+namespace CaelithasKingdoms;
+
+/// <summary>A stone walker in the World: which one it is, where it stands on the home body and how it goes.</summary>
+/// <param name="Id">Its number, which is also its place in <see cref="WalkerRules.Recipes"/>.</param>
+/// <param name="Direction">Where it is: a unit direction from the body's centre, in the body-fixed frame.</param>
+/// <param name="Heading">Which way it faces, at right angles to <paramref name="Direction"/>.</param>
+/// <param name="Speed">In m/s along its heading.</param>
+/// <param name="TurnRate">In radians a second, to the left above 0.</param>
+[Component]
+public partial record struct Walker(int Id, double3 Direction, double3 Heading, double Speed, double TurnRate);
+
+/// <summary>What a client is told of a walker each Tick: movement state, no pose.</summary>
+/// <param name="Walker">The walker.</param>
+/// <param name="Age">How long the walkers have gone, in seconds: it stands still while they are held.</param>
+/// <param name="LookAt">What it looks at, from the body's centre; meaningless unless <paramref name="Looks"/>.</param>
+/// <param name="Looks">Whether it looks at something.</param>
+public readonly record struct WalkerState(Walker Walker, double Age, double3 LookAt, bool Looks)
+{
+    /// <summary>The walker between two Ticks: at <paramref name="part"/> 0.5 it is half way.</summary>
+    /// <remarks>For the picture only: its direction and heading are blended straight, so they are a hair short of a unit long.</remarks>
+    [HotPath]
+    public static WalkerState Between(in WalkerState from, in WalkerState to, double part)
+    {
+        var (a, b) = (from.Walker, to.Walker);
+        return new WalkerState(
+            new Walker(
+                b.Id,
+                a.Direction + ((b.Direction - a.Direction) * part),
+                a.Heading + ((b.Heading - a.Heading) * part),
+                double.Lerp(a.Speed, b.Speed, part),
+                double.Lerp(a.TurnRate, b.TurnRate, part)),
+            double.Lerp(from.Age, to.Age, part),
+            from.Looks ? from.LookAt + ((to.LookAt - from.LookAt) * part) : to.LookAt,
+            to.Looks);
+    }
+}
+
+/// <summary>What the Authority is told of the player each Frame.</summary>
+/// <param name="Place">The player's feet, from the home body's centre, in the body-fixed frame.</param>
+/// <param name="Morning">Which morning is on, counted from 1, or 0 in the main menu. The walkers begin anew with each, and tell of
+/// it by their snapshots' epoch.</param>
+/// <param name="IsHeld">Whether time stands still for them: paused, on another world, or a run that settles.</param>
+public readonly record struct PlayerState(double3 Place, int Morning, bool IsHeld);
+
+/// <summary>Something that stands on the ground and is gone round.</summary>
+/// <param name="Direction">Where it stands: a unit direction from the body's centre.</param>
+/// <param name="Radius">How far it reaches around that, in metres.</param>
+public readonly record struct Obstacle(double3 Direction, double Radius);
+
+/// <summary>The walkers' rules, shared by all who host them: who they are and where they begin.</summary>
+public sealed class WalkerRules
+{
+    /// <summary>The most walkers: each of their stones is an instance of its own, which costs the main thread.</summary>
+    public const int Most = 10;
+
+    /// <summary>The rules for <paramref name="count"/> walkers on a morning's home body, with its field wall and tower or without. The tower stands past their reach.</summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="count"/> is not 1 to <see cref="Most"/>.</exception>
+    public WalkerRules(DawnWorld world, int count, bool hasStructures = false)
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(count);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(count, Most);
+        World = world;
+        Wall = hasStructures ? HomeWall.Sample.On(world.Ground, world.Point * (1 / world.Point.Length())).Strips : [];
+        Obstacles = [new Obstacle(world.ModelDirection, 0.6)];
+        var seed = Seed.From(61);
+        var context = new GenContext(new GenScratch(0));
+        Recipes = [.. Enumerable.Range(0, count).Select(i => StoneWalkerRecipe.From((i % 3) switch { 0 => 4, 1 => 2, _ => 6 }, seed.At((ulong)i)))];
+        Bodies = [.. Recipes.Select(recipe => new StoneWalkerGenerator().Generate(recipe, context))];
+        Walkers = new Snapshots<WalkerState>(count);
+        Player = new Snapshots<PlayerState>(1);
+    }
+
+    /// <summary>The morning's world, whose ground they walk on.</summary>
+    public DawnWorld World { get; }
+
+    /// <summary>The ground under the field wall, which they go round; empty without one.</summary>
+    public ImmutableArray<GrassStrip> Wall { get; }
+
+    /// <summary>What else they go round: the model before the start, 1.2 m tall and less than that wide.</summary>
+    public ImmutableArray<Obstacle> Obstacles { get; }
+
+    /// <summary>One Recipe a walker.</summary>
+    public ImmutableArray<StoneWalkerRecipe> Recipes { get; }
+
+    /// <summary>What the Recipes make.</summary>
+    public ImmutableArray<StoneWalker> Bodies { get; }
+
+    /// <summary>From the Authority to the client.</summary>
+    public Snapshots<WalkerState> Walkers { get; }
+
+    /// <summary>From the client to the Authority.</summary>
+    public Snapshots<PlayerState> Player { get; }
+}

@@ -15,8 +15,9 @@ namespace CaelithasEngine.Procedural.Structures;
 /// <param name="Third">A third one, or zero.</param>
 /// <param name="IsFree">Whether one can see all of it.</param>
 /// <param name="Tilt">How far it may lie out of its axes, in radians.</param>
+/// <param name="IsEdge">Whether it lies where the wall breaks off: one also sees what of it is outside the wall that still stands.</param>
 [VisualOutput]
-internal readonly record struct LaidStone(BuildingStone Stone, Vector3 Centre, Vector3 X, Vector3 Z, Vector3 Size, Vector3 Second = default, Vector3 Third = default, bool IsFree = false, float Tilt = 0.012f);
+internal readonly record struct LaidStone(BuildingStone Stone, Vector3 Centre, Vector3 X, Vector3 Z, Vector3 Size, Vector3 Second = default, Vector3 Third = default, bool IsFree = false, float Tilt = 0.012f, bool IsEdge = false);
 
 /// <summary>An opening as it is laid: its edges on courses, its sides in the wall's own distances.</summary>
 /// <param name="Wall">Its wall.</param>
@@ -190,6 +191,9 @@ internal sealed class BuildingLayout
 
     private bool Stands(int wall, float along, float top) => top <= Top(wall, along) + 0.03f;
 
+    // Whether the wall beside a stone has come down lower than the stone.
+    private bool IsEdge(int wall, float from, float to, float top) => _recipe.Ruin is not null && !(Stands(wall, from - 0.06f, top) && Stands(wall, to + 0.06f, top));
+
     // The pieces of a face each course fills: between the corner stones, without the openings, their jambs and lintels.
     private (float From, float To)[] Spans(int course, float from, float to, int wall, bool inside)
     {
@@ -244,12 +248,14 @@ internal sealed class BuildingLayout
     {
         var at = _plan.Walls[wall];
         var next = _plan.Walls[_plan.Next(wall)].Convex;
-        for (var c = Edge(0); c < Courses.Length - 1;)
+        var floor = Edge(0);
+        for (var c = Edge(Foot(wall)); c < Courses.Length - 1;)
         {
+            // What lies below the floor is a face of its own, so the ground changes no stone above it.
             var thickness = _plan.Thickness((Courses[c] + Courses[c + 1]) * 0.5f);
             var first = c;
             var spans = new List<(float From, float To)[]>();
-            for (; c < Courses.Length - 1 && _plan.Thickness((Courses[c] + Courses[c + 1]) * 0.5f) == thickness; c++)
+            for (; c < Courses.Length - 1 && (c != floor || first == floor) && _plan.Thickness((Courses[c] + Courses[c + 1]) * 0.5f) == thickness; c++)
             {
                 // Over a lower wall beside it, as over the eaves beside a gable, the inner face goes on to the corner.
                 var middle = (Courses[c] + Courses[c + 1]) * 0.5f;
@@ -260,6 +266,18 @@ internal sealed class BuildingLayout
 
             Face(wall, -1, Courses.AsSpan(first, spans.Count + 1), spans, thickness, -at.Out, _recipe.Seed.Derive("inside").At((ulong)((wall * 64) + first)));
         }
+    }
+
+    // Where a wall's inner face begins: at the floor, or below the ground where that lies lower inside.
+    private float Foot(int wall)
+    {
+        var lowest = 0f;
+        for (var along = 0f; _recipe.Ground is not null && along < _plan.Walls[wall].Length; along += 0.5f)
+        {
+            lowest = Math.Min(lowest, _plan.Ground(_plan.Point(wall, along, _recipe.Thickness + 0.1f)) - 0.15f);
+        }
+
+        return lowest;
     }
 
     // The same for the building as it was, so ruin moves no stone.
@@ -459,13 +477,19 @@ internal sealed class BuildingLayout
             var border = blocks[i].From;
             var (before, after) = (Top(wall, border, blocks[i - 1]), Top(wall, border, blocks[i]));
             var (low, high) = (Math.Min(before, after), Math.Max(before, after));
-            for (var height = low + 0.12f; height < high - 0.04f; height += dice.In(0.14f, 0.22f))
+            for (var height = low + 0.08f; height < high - 0.04f; height += dice.In(0.12f, 0.18f))
             {
+                // Close together, or the lime behind them shows as a bare strip. The first and the last are the ends of the
+                // faces' own stones.
                 var here = _plan.Thickness(height);
-                for (var inward = 0.18f; inward < here - 0.12f; inward += dice.In(0.24f, 0.44f))
+                var isLast = false;
+                for (var inward = 0f; !isLast; inward += dice.In(0.2f, 0.32f))
                 {
-                    var size = new Vector3(dice.In(0.18f, 0.36f), dice.In(0.1f, 0.19f), dice.In(0.18f, 0.32f));
-                    var turned = dice.In(0, MathF.Tau);
+                    var size = new Vector3(dice.In(0.2f, 0.36f), dice.In(0.11f, 0.19f), dice.In(0.2f, 0.32f));
+                    isLast = inward > here - 0.3f;
+                    var isEnd = inward == 0 || isLast;
+                    var turned = isEnd ? MathF.Atan2(_plan.Walls[wall].Forward.Y, _plan.Walls[wall].Forward.X) + dice.In(-0.08f, 0.08f) : dice.In(0, MathF.Tau);
+                    inward = inward == 0 ? (size.Z * 0.5f) + 0.012f : isLast ? here - (size.Z * 0.5f) - 0.012f : inward;
                     var along = border + (after > before ? 0.04f : -0.04f) + dice.In(-0.05f, 0.05f);
                     _stones.Add(new LaidStone(
                         new BuildingStone(BuildingStoneKind.Core, wall, 0, along - 0.1f, along + 0.1f, height - (size.Y * 0.5f), height + (size.Y * 0.5f), dice.Bits()),
@@ -527,7 +551,7 @@ internal sealed class BuildingLayout
                     _stones.Add(new LaidStone(
                         new BuildingStone(BuildingStoneKind.Corner, wall, side, Math.Min(edge, edge + (hand * along)), Math.Max(edge, edge + (hand * along)), Courses[c], Courses[c + 1], dice.Bits()),
                         Flat(_plan.Point(wall, middle, inside + (deep * 0.5f)) + (outward * 0.02f), (Courses[c] + Courses[c + 1]) * 0.5f), Axis(outward), Flat(outward, 0),
-                        Jointed(new Vector3(along, Courses[c + 1] - Courses[c], deep)), Flat(at.Forward * -hand, 0)));
+                        Jointed(new Vector3(along, Courses[c + 1] - Courses[c], deep)), Flat(at.Forward * -hand, 0), IsEdge: IsEdge(wall, Math.Min(edge, edge + (hand * along)), Math.Max(edge, edge + (hand * along)), Courses[c + 1])));
                 }
             }
         }
@@ -613,7 +637,7 @@ internal sealed class BuildingLayout
     {
         // A stone at the edge of what still stands is seen from above as well.
         var second = stone.Side != 0 && !Stands(stone.Wall, (stone.From + stone.To) * 0.5f, stone.Top + 0.3f) ? Vector3.UnitY : default;
-        _stones.Add(new LaidStone(stone, Flat(middle, (stone.Bottom + stone.Top) * 0.5f), Axis(outward), Flat(outward, 0), Jointed(size), second));
+        _stones.Add(new LaidStone(stone, Flat(middle, (stone.Bottom + stone.Top) * 0.5f), Axis(outward), Flat(outward, 0), Jointed(size), second, IsEdge: stone.Side != 0 && IsEdge(stone.Wall, stone.From, stone.To, stone.Top)));
     }
 
     // A stone leaves half a joint on each side; stones of a dry wall overlap a little, so they touch.

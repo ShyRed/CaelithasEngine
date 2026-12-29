@@ -1,0 +1,45 @@
+using System.Collections.Immutable;
+using CaelithasEngine.Core.Analysis;
+
+namespace CaelithasEngine.Procedural.Creatures;
+
+/// <summary>How a creature walks: when each foot lands, how long it stands, and how far a stride goes.</summary>
+/// <remarks>
+/// Phases and shares are of one stride, from a foot's landing to its next. They follow the tables in
+/// docs/research/skeletal-animation.md ("Procedural gaits for any number of legs"), and stride and speed follow
+/// Froude's number, so a large creature walks slower for its size.
+/// </remarks>
+[GameplayOutput]
+public sealed record Gait
+{
+    /// <summary>When each leg's foot lands, from 0 to 1, in the order of <see cref="Skeleton.Legs"/>.</summary>
+    public required ImmutableArray<float> Phases { get; init; }
+
+    /// <summary>The share of the stride a foot stands, above 0 and below 1.</summary>
+    public required float Duty { get; init; }
+
+    /// <summary>A stride's length at <see cref="Speed"/>, in metres.</summary>
+    public required float Stride { get; init; }
+
+    /// <summary>The speed the creature likes to walk at, in m/s.</summary>
+    public required float Speed { get; init; }
+
+    /// <summary>How high a foot is lifted at most, in metres.</summary>
+    public required float Lift { get; init; }
+
+    /// <summary>How far the body sinks as a foot takes its weight, in metres.</summary>
+    public float Bob { get; init; }
+
+    /// <summary>How far the body leans at most over the feet that stand, in metres.</summary>
+    public float Sway { get; init; }
+
+    /// <summary>Bones that swing along with the stride, such as arms.</summary>
+    public ImmutableArray<Swing> Swings { get; init; } = [];
+}
+
+/// <summary>A bone that swings ahead and back once a stride.</summary>
+/// <param name="Bone">The bone.</param>
+/// <param name="Phase">When it is furthest ahead, as a share of the stride.</param>
+/// <param name="Angle">How far it swings to either side, in radians, at the gait's speed.</param>
+[GameplayOutput]
+public readonly record struct Swing(int Bone, float Phase, float Angle);

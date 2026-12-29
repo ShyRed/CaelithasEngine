@@ -335,7 +335,7 @@ public sealed class MotionTests : IDisposable
             MorphingTerrain => (Morphing(host, readbacks, size, frame, sea: null), 6000, null),
             MorphingTrench => (Morphing(host, readbacks, size, frame, sea: null, hasTrench: true), 6000, null),
             MorphingWater => (Morphing(host, readbacks, size, frame, sea: 2, hasLevels: true), 4000, null),
-            MorphingHalfTerrain => (Morphing(host, readbacks, size, frame, sea: null, TerrainGrid.Half, hasLevels: true), 6000, null),
+            MorphingHalfTerrain => (Morphing(host, readbacks, size, frame, sea: null, TerrainGrid.Half, hasLevels: true, isBackwards: true), 6000, null),
             MorphingHalfWater => (Morphing(host, readbacks, size, frame, sea: 2, TerrainGrid.Half), 4000, null),
             _ => Sliding(host, readbacks, size, frame, up: scene == SlidingUp),
         };
@@ -651,7 +651,9 @@ public sealed class MotionTests : IDisposable
     // morphed as water.slang does; the drowned Nodes' coarser grid is the same surface to well under a pixel.
     // With levels, each level's ground lies differently, so a vertex is only right on the way to its parent's.
     // With a trench, its Nodes are finer than those beside them, and edges between Nodes of a level take the range both share.
-    private static Twin Morphing(TestHost host, Readbacks readbacks, int2 size, FrameId frame, double? sea, TerrainGrid grid = TerrainGrid.Full, bool hasTrench = false, bool hasLevels = false)
+    // Backwards, the camera moves 25 m away from the ground ahead, so some Nodes there have gone all the way to their parent's grid only since the
+    // last Frame: drawn without the points between already, those points' motion would be wrong.
+    private static Twin Morphing(TestHost host, Readbacks readbacks, int2 size, FrameId frame, double? sea, TerrainGrid grid = TerrainGrid.Full, bool hasTrench = false, bool hasLevels = false, bool isBackwards = false)
     {
         var renderer = host.Game.Rendering;
         renderer.Settings = renderer.Settings with { TerrainGrid = grid };
@@ -665,7 +667,7 @@ public sealed class MotionTests : IDisposable
         var aspect = size.X / (double)size.Y;
         var before = new CameraView(camera, aspect);
 
-        camera.Position = new UniversePosition(frame, new double3(0.5, 39, -8));
+        camera.Position = new UniversePosition(frame, isBackwards ? new double3(6, 38, 24) : new double3(0.5, 39, -8));
         camera.Orientation = Rotation.Compose(Rotation.About(double3.UnitY, 0.015), Rotation.About(double3.UnitX, -0.69));
         readbacks.Run(host);
         var now = new CameraView(camera, aspect);

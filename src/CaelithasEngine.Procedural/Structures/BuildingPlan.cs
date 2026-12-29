@@ -389,7 +389,8 @@ internal sealed class BuildingPlan
         }
     }
 
-    private static float LintelHeight(in StoneOpening opening) => Math.Clamp(0.12f + (opening.Width * 0.11f), 0.15f, 0.3f);
+    /// <summary>How high the lintel over an opening is.</summary>
+    public static float LintelHeight(in StoneOpening opening) => Math.Clamp(0.12f + (opening.Width * 0.11f), 0.15f, 0.3f);
 
     // What fell lies along the wall it fell from: the share that is still there as a ridge as steep as the mound's slope.
     private ImmutableArray<Pile> PilesOf()

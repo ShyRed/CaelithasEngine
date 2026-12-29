@@ -8,4 +8,5 @@ namespace CaelithasEngine.Core.Hosting;
 /// <param name="World">The authoritative World. Only the Authority thread touches it while the app runs.</param>
 /// <param name="Tick">The Tick's number, counted from zero when the Authority starts.</param>
 /// <param name="Duration">The fixed length of one Tick: one second divided by the Tick rate, rounded down to a <see cref="TimeSpan"/> tick.</param>
-public readonly record struct TickContext(GameContext Game, World World, long Tick, TimeSpan Duration);
+/// <param name="Timestamp">When the Tick fell due on the game's clock (<see cref="GameContext.Time"/>), however late it runs: the time its state is of (<see cref="Snapshots{T}"/>).</param>
+public readonly record struct TickContext(GameContext Game, World World, long Tick, TimeSpan Duration, long Timestamp);
