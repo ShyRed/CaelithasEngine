@@ -31,9 +31,11 @@ internal sealed class CraterGround
     // A grid this fine shows them as they are, in metres: that of the level things are placed on.
     private const double Fine = SurfaceScatter.MaxNodeSide / SurfaceChunk.Quads;
 
-    // Waves of the noises that break a crater's rim and its terraces, on the way to its rim.
+    // Waves of the noises that break a crater's rim, its terraces and its peaks, on the way to its rim.
     private const double Bays = 2;
     private const double Blocks = 5;
+    private const double Crags = 9;
+    private const double UsualCrag = 0.25;
 
     // The least error said, in metres: a young rim is sharper than any grid, by a millimetre or so where the points lie some cm apart.
     private const double Least = 0.002;
@@ -177,8 +179,16 @@ internal sealed class CraterGround
                 var (wide, narrow) = (Bays * crater.PerWay, Blocks * crater.PerWay);
                 var bay = GradientNoise.Sample(_noise, place * wide, out var bayBy);
                 var shift = GradientNoise.Sample(_noise, (place * narrow) + new double3(17, 5, 11), out var shiftBy);
-                part.Rise = shown * crater.Rise(x, coarse, broken, bay, shift, out var along, out var byBay, out var byBlock);
-                part.RiseSlope = (outward * along) + (bayBy * (shown * wide * byBay)) + (shiftBy * (shown * narrow * byBlock));
+                var (thin, crag, melted, cragBy) = (Crags * crater.PerWay, 0.0, 0.0, default(double3));
+                if (crater.HasPeaksAt(x))
+                {
+                    crag = GradientNoise.Sample(_noise, (place * thin) + new double3(3, 29, 8), out cragBy);
+                    var held = Crater.ShownOn(0.75 * crater.Width / Crags, coarse);
+                    (crag, cragBy, melted) = (crag * held, cragBy * held, (1 - held) * UsualCrag * UsualCrag);
+                }
+
+                part.Rise = shown * crater.Rise(x, coarse, broken, bay, shift, crag, melted, out var along, out var byBay, out var byBlock, out var byCrag);
+                part.RiseSlope = (outward * along) + (bayBy * (shown * wide * byBay)) + (shiftBy * (shown * narrow * byBlock)) + (cragBy * (shown * thin * byCrag));
             }
             else
             {

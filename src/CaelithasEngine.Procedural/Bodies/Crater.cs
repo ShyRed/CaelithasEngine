@@ -43,8 +43,9 @@ internal readonly struct Crater
     private const double Taller = 0.35;
     private const double HalfHave = 0.6;
     private const double Stretch = 1.1;
-    private const double Lowest = 0.3;
-    private const double Lumps = 1.1;
+    private const double Lowest = 0.1;
+    private const double Lumps = 1.3;
+    private const double Crest = 0.004;
     private const double MostNoise = GradientNoise.MaxValue;
 
     // How steep the wall starts at the floor and ends at the rim, for a depth and a wall of 1.
@@ -156,10 +157,13 @@ internal readonly struct Crater
     /// <param name="broken">From <see cref="BrokenOn"/>.</param>
     /// <param name="bay">A noise that changes over half the way to the rim.</param>
     /// <param name="block">One that changes over a fifth of it.</param>
+    /// <param name="crag">One that changes over a tenth of it, asked for only where <see cref="HasPeaksAt"/> says so, less of it the coarser the grid.</param>
+    /// <param name="melted">What stands for the rest of it there: its usual size, squared.</param>
     /// <param name="slope">How that changes with <paramref name="x"/>.</param>
     /// <param name="byBay">How with <paramref name="bay"/>.</param>
     /// <param name="byBlock">How with <paramref name="block"/>.</param>
-    public double Rise(double x, double coarse, double broken, double bay, double block, out double slope, out double byBay, out double byBlock)
+    /// <param name="byCrag">How with <paramref name="crag"/>.</param>
+    public double Rise(double x, double coarse, double broken, double bay, double block, double crag, double melted, out double slope, out double byBay, out double byBlock, out double byCrag)
     {
         // Further in or out than it is, less so where what was thrown out lies.
         var near = 1 - Ease((x - 1.2) / (BrokenTo - 1.2), out var fades);
@@ -167,13 +171,14 @@ internal readonly struct Crater
         var at = x * (1 + (bends * near));
         var soft = coarse <= 0 ? _soft : Math.Min(Softest, Math.Max(_soft, RimSteps * 2 * coarse / Width));
         double height, along;
+        byCrag = 0;
         if (Math.Abs(at - 1) >= soft)
         {
-            height = Broken(at, broken, bay, block, out along, out byBlock, out byBay);
+            height = Broken(at, broken, bay, block, crag, melted, out along, out byBlock, out byBay, out byCrag);
         }
         else
         {
-            var (inner, outer) = (Broken(1 - soft, broken, bay, block, out var up, out var innerBy, out var innerByBay), Sharp(1 + soft, out var down));
+            var (inner, outer) = (Broken(1 - soft, broken, bay, block, 0, 0, out var up, out var innerBy, out var innerByBay, out _), Sharp(1 + soft, out var down));
             var wide = 2 * soft;
             var t = (at - 1 + soft) / wide;
             var u = 1 - t;
@@ -186,6 +191,9 @@ internal readonly struct Crater
         byBay += along * Bay * broken * x * near;
         return height;
     }
+
+    /// <summary>Whether its peaks may stand at a place, bays counted.</summary>
+    public bool HasPeaksAt(double x) => x * (1 - (Bay * MostNoise)) < _wide;
 
     /// <summary>From where on it is smooth and round.</summary>
     public const double BrokenTo = 1.8;
@@ -250,9 +258,9 @@ internal readonly struct Crater
     }
 
     // As Sharp, with terraces on the wall, hummocks on the floor and peaks of unlike height.
-    private double Broken(double x, double broken, double bay, double block, out double slope, out double byBlock, out double byBay)
+    private double Broken(double x, double broken, double bay, double block, double crag, double melted, out double slope, out double byBlock, out double byBay, out double byCrag)
     {
-        (byBlock, byBay) = (0, 0);
+        (byBlock, byBay, byCrag) = (0, 0, 0);
         if (x > 1)
         {
             return Sharp(x, out slope);
@@ -294,11 +302,13 @@ internal readonly struct Crater
         {
             var q = x / _wide;
             var m = 1 - (q * q);
-            var high = Ease(0.5 + (1.2 * block), out var lumps);
-            var times = 1 + (broken * (Lowest + (Lumps * high) - 1));
+
+            // Ridges where the noise passes 0, with tops as round as a crest: hills beside each other and not one cone.
+            var size = Math.Sqrt((crag * crag) + Crest + melted);
+            var times = 1 + (broken * (Lowest + (Lumps * Math.Max(0, 1 - (2 * size))) - 1));
             height += _peak * m * m * times;
             slope -= 4 * _peak * q * m * times / _wide;
-            byBlock += _peak * m * m * broken * Lumps * lumps * 1.2;
+            byCrag = size < 0.5 ? -2 * _peak * m * m * broken * Lumps * crag / size : 0;
         }
 
         return height;
