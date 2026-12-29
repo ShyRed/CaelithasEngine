@@ -328,6 +328,36 @@ public sealed class UiKitTests : IDisposable
         }
     }
 
+    // Two Screens taller than the window: the lower one's end is farther down than the upper one goes. Back from there, the upper Screen
+    // is as it was in its first Frame already, so a press in the next one starts from the row that showed the lower.
+    [Fact]
+    public void A_Screen_taller_than_the_window_comes_back_as_it_was_left()
+    {
+        _host.Ui.Show(new Tall(17, new Tall(21, null)));
+        _host.RunFrames(2);
+        for (var i = 0; i < 15; i++)
+        {
+            _host.Tap(PadButton.DPadDown);
+        }
+
+        var opener = _host.Control(ControlKind.Button, 15);
+        Assert.Equal(opener.Id, _host.Ui.FocusedControl);
+        Assert.InRange(opener.Min.Y, 0, _host.Window.Size.Y);
+        _host.Tap(PadButton.South);
+        for (var i = 0; i < 20; i++)
+        {
+            _host.Tap(PadButton.DPadDown);
+        }
+
+        Assert.Equal(_host.Control(ControlKind.Button, 20).Id, _host.Ui.FocusedControl);
+        _host.Ui.Back();
+        _host.RunFrame();
+        Assert.Equal((opener.Id, opener.Min.Y), (_host.Ui.FocusedControl, _host.Control(ControlKind.Button, 15).Min.Y));
+        _host.Tap(PadButton.DPadDown);
+        Assert.Equal(_host.Control(ControlKind.Button, 16).Id, _host.Ui.FocusedControl);
+        Assert.Empty(_host.Recorder.Problems);
+    }
+
     // A slider that can be left open: a side input sets it from its own value; Confirm lets go and brings back, by pad, keys and a
     // click on its name; and only the track is dragged.
     [Theory]
@@ -678,6 +708,28 @@ public sealed class UiKitTests : IDisposable
             if (answer != DialogAnswer.None)
             {
                 Answers.Add(answer);
+            }
+        }
+    }
+
+    // Buttons, each of which shows the next Screen or, on the last, goes back.
+    private sealed class Tall(int rows, IScreen? next) : IScreen
+    {
+        public void Draw(Ui ui)
+        {
+            for (var i = 0; i < rows; i++)
+            {
+                if (ui.Button($"Row {i}"))
+                {
+                    if (next is null)
+                    {
+                        ui.Back();
+                    }
+                    else
+                    {
+                        ui.Show(next);
+                    }
+                }
             }
         }
     }
