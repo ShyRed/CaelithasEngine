@@ -15,6 +15,7 @@ The one seam between the engine and the operating system: windows, displays and 
 | Changes | Window and platform changes are flags for the last poll, read by whoever cares | No callbacks into game code from inside the poll |
 | Allocation | `Poll` allocates nothing | It runs every Frame |
 | Focus loss | The adapter sends one `FocusLost`; Actions release every held input | SDL releases keys, but not mouse buttons, and pads fall silent |
+| Scripted Runs | Deaf: the machine's devices reach nothing | Several runs share a machine somebody works at; a cursor over a window must not turn its camera |
 | Key labels | Cached per layout; rebuilt on start, on a layout change and on the first focus gain, and each of the last two reports `PlatformChanges.KeyLabels` | SDL sends no event for the initial keymap |
 | Units | `Size` in window units, `PixelSize` for the swapchain, `DisplayScale` for UI | Window units are pixels on Windows and X11 but points on Wayland |
 | Testing | One contract suite: the fake in PR CI, SDL3 in the nightly `Gpu` job | Both platforms behave the same, and the fake never drifts |
@@ -24,6 +25,18 @@ The one seam between the engine and the operating system: windows, displays and 
 `UsePlatform()` adds the platform as one of the client's device event sources, polled before any Action updates, so Frame `N`'s Actions see everything that happened before Frame `N` began. Sources are polled in the order Features added them ([app-host.md](app-host.md#the-client-and-the-frame)). A poll resets every window's `Changes` and text, drains SDL's queue and translates each event. Key repeats are dropped, because Actions do their own repeat for held directions. Natural (flipped) scrolling is undone, so a positive wheel value always means away from the player. When the OS asks to quit, or the last window closes, `IsQuitRequested` turns on and the Platform Feature requests a stop.
 
 `FakePlatform` queues each injected input and applies it in the next poll, as the OS does. So a test that presses and polls sees what a player would.
+
+## Deaf in a Scripted Run
+
+A cursor over a run's window once turned the camera of the runs that take our pictures, clips and timings, unseen (2026-12-29). So during a [Scripted Run](scripted-runs.md) the platform is deaf (`IPlatform.IsDeaf`), for every game and by default: a switch to ask for it would be forgotten in one of a hundred commands. `--input live` gives the devices back.
+
+- **What it leaves out:** keys, mouse, wheel, text and pads, connected pads included, so Glyphs don't depend on what is plugged in. No window has the mouse over it, and none holds it.
+- **Focus:** no `FocusLost`, which would let go of a run's own `--hold`, and `IsFocused` stays true, so a game that pauses without focus goes on.
+- **What still works:** closing the window, which ends the run, and resizing, minimising, display changes and key labels.
+- **Why in the adapters** and not where the client polls: the UI kit reads the cursor, the focus and the text from the window itself. The run's own input is a second source, `ScriptedInput`, so it never passes here.
+- **Tests:** a project sets the `RuntimeHostConfigurationOption` `CaelithasEngine.DeviceInput` to `false`, as ours do (`tests/Directory.Build.props`), and its windows are deaf without steps too. A platform passed in, such as `FakePlatform`, ignores it.
+
+`UsePlatform()` decides at the first poll, as which arguments are steps is known only when every Feature has started. A run's window still takes the focus as it opens, which changes nothing in the run but interrupts who is typing. Minimising it does change the run, as nothing is drawn then.
 
 ## Windows and displays
 
