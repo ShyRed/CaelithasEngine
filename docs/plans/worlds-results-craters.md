@@ -100,6 +100,6 @@ Slots of the Tile Pool, the eye at rest, on the coarse ground without rivers:
 
 At Low the pool was full, so it fills up again, with finer ground. **Where a body has rivers nothing changes:** small Nodes there take their Bounds from nine heights and always did, so Fire Islands in the game draws the same picture, pixel for pixel, with 1 to 2 % fewer triangles. Thousand Islands gains nothing either. The moon does: the game draws 17 to 24 % fewer triangles there at High and 14 to 16 % fewer at Low.
 
-None of 53 million heights lay outside, and no bit of 2,000 Surface Chunks and 600,000 places on five bodies changed. `NodeBoundsLimit` holds steep volcanoes, islands and craters to six sides and 100 m now.
+None of 53 million heights lay outside on five bodies with volcanoes and islands, none of 72 million on three with craters, and no bit of 4,400 Surface Chunks and 1.8 million places changed. `NodeBoundsLimit` holds steep volcanoes, islands and craters to six sides and 100 m now. On the smallest body there is, one Node in 4,000 is still 1.6 times over that, where many craters overlap.
 
 **Tried and left out:** saying a larger error for grids over 250 m, so that more craters show from orbit. High took 1.53 times the Nodes at 2 m, and from orbit nothing changed: a grid step was three pixels already.
