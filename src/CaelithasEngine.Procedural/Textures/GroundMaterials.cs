@@ -4,7 +4,7 @@ using CaelithasEngine.Core.Generation;
 namespace CaelithasEngine.Procedural.Textures;
 
 /// <summary>Lava that flowed and set: humps with creases between them, a skin in wrinkles across the flow, some of it cracked, rusty or grown over.</summary>
-/// <remarks>Lengths are in metres, colours linear, each part from 0 to 1. <see cref="GroundMaterials.Of(in LavaGround, Seed, int)"/> makes its maps.</remarks>
+/// <remarks>Lengths are in metres, colours linear, each part from 0 to 1. <see cref="GroundMaterials.Of(in LavaGround, Seed, int, bool)"/> makes its maps.</remarks>
 /// <example>
 /// <code>
 /// var young = new LavaGround { Lichen = 0 };
@@ -36,7 +36,7 @@ public readonly record struct LavaGround()
 }
 
 /// <summary>Ground of loose stones lying on each other, large ones between small ones: cinder, broken lava, scree or a river's gravel.</summary>
-/// <remarks>Lengths are in metres, colours linear, each part from 0 to 1. <see cref="GroundMaterials.Of(in RubbleGround, Seed, int)"/> makes its maps.</remarks>
+/// <remarks>Lengths are in metres, colours linear, each part from 0 to 1. <see cref="GroundMaterials.Of(in RubbleGround, Seed, int, bool)"/> makes its maps.</remarks>
 /// <example>
 /// <code>
 /// var paleGravel = RubbleGround.RiverGravel with { Stone = new float3(0.4f, 0.38f, 0.34f) };
@@ -121,8 +121,10 @@ public static class GroundMaterials
     /// <param name="ground">What it is like.</param>
     /// <param name="seed">Picks where everything lies.</param>
     /// <param name="size">Texels along each side (<see cref="MaterialRecipe.Size"/>).</param>
+    /// <param name="isPlain">For weak GPUs: its gaps are dark in the colour itself, so that colour and normal map are enough, with
+    /// <see cref="MaterialTextures.MeanRoughness"/> for all of it. False by default.</param>
     /// <exception cref="ArgumentOutOfRangeException">A value of <paramref name="ground"/> is out of its range.</exception>
-    public static MaterialRecipe Of(in LavaGround ground, Seed seed, int size)
+    public static MaterialRecipe Of(in LavaGround ground, Seed seed, int size, bool isPlain = false)
     {
         Range(ground.TileMetres, 1, 32, nameof(ground.TileMetres));
         Range(ground.HumpMetres, ground.TileMetres / 16, ground.TileMetres / 2, nameof(ground.HumpMetres));
@@ -131,12 +133,12 @@ public static class GroundMaterials
         Range(ground.Rust, 0, 1, nameof(ground.Rust));
         Range(ground.Lichen, 0, 1, nameof(ground.Lichen));
         Colour(ground.Skin, nameof(ground.Skin));
-        return new MaterialRecipe(seed, Lava(ground), size);
+        return new MaterialRecipe(seed, Lava(ground, isPlain), size);
     }
 
     /// <summary>Loose stones, as a Recipe.</summary>
-    /// <inheritdoc cref="Of(in LavaGround, Seed, int)"/>
-    public static MaterialRecipe Of(in RubbleGround ground, Seed seed, int size)
+    /// <inheritdoc cref="Of(in LavaGround, Seed, int, bool)"/>
+    public static MaterialRecipe Of(in RubbleGround ground, Seed seed, int size, bool isPlain = false)
     {
         Range(ground.TileMetres, 0.25, 32, nameof(ground.TileMetres));
         Range(ground.Largest, ground.TileMetres / 200, ground.TileMetres / 4, nameof(ground.Largest));
@@ -149,10 +151,10 @@ public static class GroundMaterials
         Range(ground.Lichen, 0, 1, nameof(ground.Lichen));
         Colour(ground.Stone, nameof(ground.Stone));
         Colour(ground.Other, nameof(ground.Other));
-        return new MaterialRecipe(seed, Rubble(ground), size);
+        return new MaterialRecipe(seed, Rubble(ground, isPlain), size);
     }
 
-    private static TextureGraph Lava(LavaGround ground)
+    private static TextureGraph Lava(LavaGround ground, bool isPlain)
     {
         var g = new TextureGraphBuilder();
         var tile = ground.TileMetres;
@@ -203,10 +205,10 @@ public static class GroundMaterials
         var lichen = Lichen(g, grain, ground.Lichen, humps, Cells(0.17), g.Levels(form, 0.3, 0.7), 15);
         colour = Grown(g, colour, grain, lichen);
         var roughness = g.Blend(BlendMode.Lerp, g.Blend(BlendMode.Lerp, g.Constant(0.88), g.Constant(0.62), glass), g.Constant(0.95), lichen);
-        return Built(g, colour, height, roughness, ground.DepthMetres / tile, 0.2 / humps);
+        return Built(g, colour, height, roughness, ground.DepthMetres / tile, 0.2 / humps, isPlain);
     }
 
-    private static TextureGraph Rubble(RubbleGround ground)
+    private static TextureGraph Rubble(RubbleGround ground, bool isPlain)
     {
         var g = new TextureGraphBuilder();
         var tile = ground.TileMetres;
@@ -252,11 +254,16 @@ public static class GroundMaterials
         colour = Shade(g, colour, holes, 1, 1 - (0.55 * ground.Roughness));
         var lichen = Lichen(g, grain, ground.Lichen, 3, Cells(1.7 * ground.Smallest), g.Levels(height, 0.32, 0.6), 10);
         colour = Grown(g, colour, grain, lichen);
-        return Built(g, colour, height, g.Blend(BlendMode.Lerp, g.Constant(0.78 + (0.14 * ground.Roughness)), g.Constant(0.95), lichen), ground.DepthMetres / tile, 0.25 * ground.Largest / tile);
+        return Built(g, colour, height, g.Blend(BlendMode.Lerp, g.Constant(0.78 + (0.14 * ground.Roughness)), g.Constant(0.95), lichen), ground.DepthMetres / tile, 0.25 * ground.Largest / tile, isPlain);
     }
 
-    private static TextureGraph Built(TextureGraphBuilder g, TextureNode colour, TextureNode height, TextureNode roughness, double depth, double reach) =>
-        g.Build(new MaterialChannels(colour, g.HeightToNormal(height, depth), height, roughness, g.HeightToAO(height, Math.Clamp(reach, 0.002, 0.25), depth), g.Constant(0)));
+    private static TextureGraph Built(TextureGraphBuilder g, TextureNode colour, TextureNode height, TextureNode roughness, double depth, double reach, bool isPlain)
+    {
+        var open = g.HeightToAO(height, Math.Clamp(reach, 0.002, 0.25), depth);
+        return isPlain
+            ? g.Build(new MaterialChannels(g.Blend(BlendMode.Multiply, colour, open), g.HeightToNormal(height, depth), height, roughness, g.Constant(1), g.Constant(0)))
+            : g.Build(new MaterialChannels(colour, g.HeightToNormal(height, depth), height, roughness, open, g.Constant(0)));
+    }
 
     // 1 − (1 − t)^power by a ramp: steep at a hump's foot and flat on top.
     private static TextureNode Rounded(TextureGraphBuilder g, TextureNode t, double power)

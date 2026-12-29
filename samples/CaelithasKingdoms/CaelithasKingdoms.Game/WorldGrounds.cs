@@ -22,9 +22,10 @@ internal static class WorldGrounds
     private static readonly float3 Woods = new(0.028f, 0.058f, 0.023f);
 
     // Whether steps raise dust on a class: dry and loose, with little or nothing on it.
-    public static bool IsDusty(string name) => name is "regolith" or "hot desert" or "cold desert" or "polar desert" or "steppe" or "dry shore" or "ash" or "volcano scree" or "old lava";
+    public static bool IsDusty(string name) => name is "regolith" or "hot desert" or "cold desert" or "polar desert" or "steppe" or "dry shore" or "ash" or "old lava" or "lava scree" or "volcano scree";
 
     private static readonly RockWeathering Flow = new() { Strength = 0.6f, Width = 30, Longer = 1.5f, Cracks = 0.6f };
+    private static readonly RockWeathering Wall = new() { Strength = 0.7f, Width = 24, Longer = 4, Cracks = 0.5f };
     private static readonly RockWeathering Cinder = new() { Strength = 0.25f, Width = 60, Longer = 8, Cracks = 0 };
 
     // home: the home's material, whose layers all of these use.
@@ -63,8 +64,9 @@ internal static class WorldGrounds
             .With("lava", new ClassGround(rock, new float3(0.045f, 0.043f, 0.042f)) { IsTinted = true, Weathering = Flow })
             .With("old lava", new ClassGround(rock, new float3(0.045f, 0.037f, 0.030f)) { IsTinted = true, Weathering = Flow })
             .With("ash", new ClassGround(soil, new float3(0.055f, 0.043f, 0.036f)) { IsTinted = true, Weathering = Cinder })
-            .With("volcano rock", new ClassGround(rock, new float3(0.050f, 0.043f, 0.038f)) { IsTinted = true, Weathering = new RockWeathering { Strength = 0.7f, Width = 24, Longer = 4, Cracks = 0.5f } })
-            .With("lava rock", new ClassGround(rock, new float3(0.050f, 0.043f, 0.038f)) { IsTinted = true, Weathering = Flow })
+            .With("lava rock", new ClassGround(rock, new float3(0.050f, 0.043f, 0.038f)) { IsTinted = true, Weathering = Wall })
+            .With("volcano rock", new ClassGround(rock, new float3(0.050f, 0.043f, 0.038f)) { IsTinted = true, Weathering = Wall })
+            .With("lava scree", new ClassGround(rock, new float3(0.050f, 0.041f, 0.034f)) { IsTinted = true, Weathering = Cinder })
             .With("volcano scree", new ClassGround(rock, new float3(0.050f, 0.041f, 0.034f)) { IsTinted = true, Weathering = Cinder })
             .With("polar desert", new ClassGround(stony, Mix(Bare, Mud, 0.5f)) { IsTinted = true })
             .With("hot desert", new ClassGround(stony, Dry) { IsTinted = true })

@@ -32,6 +32,10 @@ public sealed record MaterialTextures(int Size, CompressedTexture Albedo, Compre
         var texel = BlockEncoder.Decode(Albedo.Format, 1, 1, Albedo.Levels[^1]);
         return new float3((float)Srgb.ToLinear(texel[0]), (float)Srgb.ToLinear(texel[1]), (float)Srgb.ToLinear(texel[2]));
     }
+
+    /// <summary>How rough all of it is on average, from 0 to 1, for a material without the map.</summary>
+    public float MeanRoughness() =>
+        BlockEncoder.Decode(OcclusionRoughnessMetallic.Format, 1, 1, OcclusionRoughnessMetallic.Levels[^1])[1] / 255f;
 }
 
 /// <summary>

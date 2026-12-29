@@ -43,12 +43,6 @@ internal static class Planets
         new SurfaceClass("temperate forest"),
     ];
 
-    // Fire Islands' volcanoes are of dark rock, not of the red-brown rock of its old ranges, and what falls off it is as dark.
-    private static SurfaceClasses DarkCones { get; } = SurfaceClasses.Default
-        .Before("scree", new SurfaceClass("volcano rock") { Slope = (35, null), Cone = (0.5, null) })
-        .Before("scree", new SurfaceClass("lava rock") { Slope = (35, null), Young = (0.3, null) })
-        .Before("scree", SurfaceClasses.Default.Single(row => row.Name == "scree") with { Name = "volcano scree", Cone = (0.5, null) });
-
     // Picked by their maps, then looked at in the game.
     public static IReadOnlyList<BodyChoice> Examples { get; } =
     [
@@ -81,7 +75,7 @@ internal static class Planets
         },
         new("Fire Islands", BodyRecipe.Temperate with
         {
-            Seed = Seed.From(16), OceanShare = 0.7, MeanTemperature = 300, SurfaceClasses = DarkCones, Valleys = 1, Landforms = new Landforms { VolcanoChains = 3, SteepVolcanoes = 3, OldRanges = 1 },
+            Seed = Seed.From(16), OceanShare = 0.7, MeanTemperature = 300, Valleys = 1, Landforms = new Landforms { VolcanoChains = 3, SteepVolcanoes = 3, OldRanges = 1 },
         })
         {
             About = "Hot, 27 °C. Volcanoes in rows in the sea and along its mountains.",

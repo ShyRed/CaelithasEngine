@@ -45,6 +45,9 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
     // Degrees from which on bare rock shows, and no snow stays that could become ice.
     private const double Steep = 35;
 
+    // How young ground is at least that a volcano left and nothing has buried since.
+    private const double Grown = 0.3;
+
     // The least that falls in a year for snow to be seen, in metres of water.
     private const double LeastSnow = 0.02;
 
@@ -81,7 +84,7 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
 
     /// <summary>Earth's Biomes where there is air and rain, and ice, lava and regolith for other worlds.</summary>
     /// <remarks>
-    /// "shallows", "sea", "lake", "river bed", "scree", "rock", "ice", "snow", "beach", "dry shore", "lava", "old lava", "ash", "river bank", "regolith", "polar desert", "tundra", "hot desert", "cold desert", "savanna", "tropical seasonal
+    /// "shallows", "sea", "lake", "river bed", "lava scree", "volcano scree", "scree", "lava rock", "volcano rock", "rock", "ice", "snow", "beach", "dry shore", "lava", "old lava", "ash", "river bank", "regolith", "polar desert", "tundra", "hot desert", "cold desert", "savanna", "tropical seasonal
     /// forest", "tropical rain forest", "boreal forest", "steppe", "woodland", "temperate rain forest", "temperate forest".
     /// Another version of the engine may have other rows or borders here, and says so with the stage's version. A game whose classes must
     /// stay as they are stores the rows with its save.
@@ -98,9 +101,15 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
 
         // What falls off a cliff lies at its foot at up to 32 to 38 degrees (docs/design/body-scatter.md), under the ice where snow stays. The
         // same rule as StoneRecipe.Scree's, so its stones lie on gravel. Ground more level than it starts at need not look uphill.
-        new("scree") { Below = (StoneRecipe.ScreeSteeper, StoneRecipe.ScreeReach), Slope = (StoneRecipe.ScreeFrom, StoneRecipe.ScreeSteeper), Snow = (null, 1) },
+        // On volcanoes it is as dark as what it fell from: on young ones, and on a steep one's flank whatever its age.
+        Scree("lava scree") with { Young = (Grown, null) },
+        Scree("volcano scree") with { Cone = (0.5, null) },
+        Scree("scree"),
 
         // Before ice and lava: neither soil nor snow stays on a steep face, wherever it is.
+        // On volcanoes it is dark, elsewhere of any kind.
+        new("lava rock") { Slope = (Steep, null), Young = (Grown, null) },
+        new("volcano rock") { Slope = (Steep, null), Cone = (0.5, null) },
         new("rock") { Slope = (Steep, null) },
         new("ice") { Snow = (1, null), Warmest = (null, Freezing + 10) },
 
@@ -115,7 +124,7 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
 
         // Forest takes a flow back within some hundred years where it is wet; where it is dry it lies bare for as long as volcanoes last.
         new("lava") { Young = (0.95, null) },
-        new("old lava") { Young = (0.3, null), Wetness = (null, 0.5) },
+        new("old lava") { Young = (Grown, null), Wetness = (null, 0.5) },
         new("ash") { Cone = (0.5, null) },
         new("river bank") { OverWater = (null, 3) },
         new("regolith") { Pressure = (null, BodyNature.LeastAir) },
@@ -143,6 +152,9 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
         new("lava") { Young = (0.3, null) },
         new("regolith"),
     ]);
+
+    private static SurfaceClass Scree(string name) =>
+        new(name) { Below = (StoneRecipe.ScreeSteeper, StoneRecipe.ScreeReach), Slope = (StoneRecipe.ScreeFrom, StoneRecipe.ScreeSteeper), Snow = (null, 1) };
 
     /// <inheritdoc/>
     public int Count => _rows.Length;

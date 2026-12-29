@@ -6,6 +6,7 @@ using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Procedural.Bodies;
 using CaelithasEngine.Procedural.Textures;
 using CaelithasEngine.Rendering;
+using CaelithasEngine.Rendering.Materials;
 using CaelithasEngine.Rendering.Terrain;
 using Microsoft.Extensions.Logging;
 
@@ -18,12 +19,12 @@ internal sealed partial class VolcanicGrounds : IDisposable
     // As WorldPatterns: nobody waits long for them.
     private static readonly TimeSpan Longest = TimeSpan.FromSeconds(15);
 
-    // Each with the class that wears it and the ground one repeat covers. Fire Islands' rock and gravel on cones stand on the same lava.
+    // Each with the class that wears it and the ground one repeat covers. What falls off a volcano's walls wears broken lava too.
     private static readonly ImmutableArray<Kind> Kinds =
     [
-        new("lava", 4, 0.055f, size => GroundMaterials.Of(new LavaGround(), Seed.From(1), size)),
-        new("old lava", 4, 0.06f, size => GroundMaterials.Of(RubbleGround.BrokenLava, Seed.From(3), size)),
-        new("ash", 2, 0.018f, size => GroundMaterials.Of(RubbleGround.Cinder, Seed.From(5), size)),
+        new("lava", 4, 0.055f, (size, isPlain) => GroundMaterials.Of(new LavaGround(), Seed.From(1), size, isPlain)),
+        new("old lava", 4, 0.06f, (size, isPlain) => GroundMaterials.Of(RubbleGround.BrokenLava, Seed.From(3), size, isPlain)),
+        new("ash", 2, 0.018f, (size, isPlain) => GroundMaterials.Of(RubbleGround.Cinder, Seed.From(5), size, isPlain)),
     ];
 
     // TerrainMaterial.TileSize, which the sample leaves as it is.
@@ -36,6 +37,7 @@ internal sealed partial class VolcanicGrounds : IDisposable
     private readonly Dictionary<UInt128, Kind> _asked = [];
     private readonly Dictionary<string, ClassGround> _made = [];
     private int _size;
+    private bool _isPlain;
     private long _since;
 
     public VolcanicGrounds(GameContext game)
@@ -59,10 +61,10 @@ internal sealed partial class VolcanicGrounds : IDisposable
             return;
         }
 
-        (_size, _since, IsAwaited) = (fine ? 1024 : 512, _game.Time.GetTimestamp(), true);
+        (_size, _isPlain, _since, IsAwaited) = (fine ? 1024 : 512, !fine, _game.Time.GetTimestamp(), true);
         foreach (var kind in Kinds)
         {
-            _requests.Request(kind.Recipe(_size), 0, out var request);
+            _requests.Request(kind.Recipe(_size, _isPlain), 0, out var request);
             _asked[request.Key] = kind;
         }
     }
@@ -96,7 +98,10 @@ internal sealed partial class VolcanicGrounds : IDisposable
         foreach (var (name, made) in _made)
         {
             grounds = grounds.With(name, made with { Weathering = grounds[name].Weathering });
-            grounds = name == "old lava" ? grounds.With("volcano scree", grounds["volcano scree"] with { Layer = made.Layer }) : grounds;
+            foreach (var scree in (ReadOnlySpan<string>)(name == "old lava" ? ["lava scree", "volcano scree"] : []))
+            {
+                grounds = grounds.With(scree, grounds[scree] with { Layer = made.Layer });
+            }
         }
 
         return grounds;
@@ -108,14 +113,23 @@ internal sealed partial class VolcanicGrounds : IDisposable
     {
         var kind = _asked[key];
         var repeats = (float)(TileMetres / kind.TileMetres);
-        var material = _game.Rendering.CreateMaterial(maps, textureScale: new float2(repeats, repeats), heightScale: kind.Depth);
+
+        // Low reads two maps in place of four and has no depth to look into: each read counts on an integrated GPU.
+        var renderer = _game.Rendering;
+        var material = _isPlain
+            ? new Material
+            {
+                BaseColorTexture = renderer.CreateTexture(maps.Albedo), NormalTexture = renderer.CreateTexture(maps.Normal), Roughness = maps.MeanRoughness(),
+                TextureScale = new float2(repeats, repeats),
+            }
+            : renderer.CreateMaterial(maps, textureScale: new float2(repeats, repeats), heightScale: kind.Depth);
         _made[kind.Class] = new ClassGround(new TerrainLayer(material), maps.MeanColour());
     }
 
     [LoggerMessage(1, LogLevel.Warning, "Volcanic ground goes without its own materials for now: {Made} of {All} are there.")]
     private static partial void LogPlain(ILogger logger, int made, int all);
 
-    private sealed record Kind(string Class, double TileMetres, float Depth, Func<int, MaterialRecipe> Recipe);
+    private sealed record Kind(string Class, double TileMetres, float Depth, Func<int, bool, MaterialRecipe> Recipe);
 
     private sealed class Sink(Action<UInt128, MaterialTextures> take) : IGenerationSink<MaterialRecipe, MaterialTextures>
     {
