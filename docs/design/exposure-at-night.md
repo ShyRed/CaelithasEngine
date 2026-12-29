@@ -1,6 +1,6 @@
 # Exposure at night
 
-Status: built (L1; the small lit part with #451) · Package: `CaelithasEngine.Rendering` · Code: `AutoExposure.LocalLightStops`, `AutoExposure.LocalLightMostStops`, `ExposureMeter`
+Status: built (L1; the small lit part with #451) · Package: `CaelithasEngine.Rendering` · Code: `AutoExposure.LocalLightStops`, `AutoExposure.LocalLightMostStops`, `AutoExposure.DarkAdaptationTopSpeed`, `ExposureMeter`
 
 How a night with torches and fires is exposed. The meter itself is in [exposure.md](exposure.md), the lights in [local-lights.md](local-lights.md). Without a local light, and by day, nothing here applies.
 
@@ -17,6 +17,18 @@ Since [#451](https://github.com/ShyRed/CaelithasEngine/issues/451). A room seen 
 - What shows brighter than held firelight can, 6 stops over Middle Grey, is the moon or a star and isn't counted.
 - It is the same exposure for the whole picture, so the night around a bright door gets darker with it. The local exposure pass could darken the door alone, but it is the identity in Photoreal ([exposure.md](exposure.md#metering)), and Low has no time for it.
 
+## Back into the dark
+
+Who turns away from a fire's door is some 7.75 EV from the night. At `AutoExposure.DarkAdaptationSpeed`, 1 EV a second, it is readable (half a stop off) after 7.9 s. A real eye takes minutes, but a player waits. So a game may set `AutoExposure.DarkAdaptationTopSpeed`; the sample has 3 (maintainer, 2026-12-29), and other games stay as they were.
+
+| Reckoned seconds until half / a tenth of a stop is left | Without | Top speed 3 |
+| --- | --- | --- |
+| From the fire's door into the night | 7.9 / 10.3 | 4.4 / 6.8 |
+| From the tower at 18 m into the night | 1.7 / 4.2 | 1.7 / 4.2 |
+| By day from the meadow into the forest | 2.2 / 4.6 | 2.1 / 4.5 |
+
+A higher `DarkAdaptationSpeed` would hurry the day as well, as a cloud's shadow is a small step. The top speed only counts for large ones ([exposure.md](exposure.md#adaptation)).
+
 ## Tests
 
-`ExposureMeterTests`, without a GPU: a night's lit part from nothing to all of the picture, without a jump; walls seen through a door at `LocalLightMostStops`, and the brighter the smaller they are, whatever the Frame's exposure; a fire that swings by 30% eight times a second, which moves the exposure by a few hundredths of an EV.
+`ExposureMeterTests`, without a GPU: the seconds above from the door and by day; a night's lit part from nothing to all of the picture, without a jump; walls seen through a door at `LocalLightMostStops`, and the brighter the smaller they are, whatever the Frame's exposure; a fire that swings by 30% eight times a second, which moves the exposure by a few hundredths of an EV.

@@ -211,12 +211,12 @@ public sealed class ExposureMeterTests
     [Fact]
     public void Adapting_is_frame_rate_independent_and_never_overshoots()
     {
-        var settings = new AutoExposure();
-        Gen.Select(Gen.Double[-10, 20], Gen.Double[-10, 20], Gen.Double[0, 3], Gen.Double[0, 3]).Sample((ev, target, t1, t2) =>
+        Gen.Select(Gen.Double[-10, 20], Gen.Double[-10, 20], Gen.Double[0, 3], Gen.Double[0, 3], Gen.Double[1, 9]).Sample((ev, target, t1, t2, top) =>
         {
+            var settings = new AutoExposure { DarkAdaptationTopSpeed = top };
             var once = ExposureMeter.Adapt(ev, target, t1 + t2, settings);
             var twice = ExposureMeter.Adapt(ExposureMeter.Adapt(ev, target, t1, settings), target, t2, settings);
-            var speed = target > ev ? settings.LightAdaptationSpeed : settings.DarkAdaptationSpeed;
+            var speed = target > ev ? settings.LightAdaptationSpeed : top;
             return Math.Abs(once - twice) < 1e-9
                 && Math.Abs(target - once) <= Math.Abs(target - ev) + 1e-12
                 && (once - ev) * Math.Sign(target - ev) >= -1e-12
@@ -226,15 +226,21 @@ public sealed class ExposureMeterTests
 
     // The light step the plan measures, at 60 Frames a second with the default speeds: from within 0.1 EV of the old
     // target to within 0.1 EV of the new one. Lighter is faster than darker, as an eye adapts (docs/research/auto-exposure.md).
+    // With a top speed the night past a fire's door is readable, half a stop off, after 4.4 s instead of 7.9, and a wood by day
+    // comes as slowly as without.
     [Theory]
-    [InlineData(10.0, 18.0, 212)]
-    [InlineData(18.0, 10.0, 634)]
-    public void An_eight_stop_light_step_converges_within_a_set_number_of_Frames(double from, double to, int frames)
+    [InlineData(10.0, 18.0, null, 0.1, 212)]
+    [InlineData(18.0, 10.0, null, 0.1, 634)]
+    [InlineData(3.75, -4.0, null, 0.5, 474)]
+    [InlineData(3.75, -4.0, 3.0, 0.5, 263)]
+    [InlineData(14.0, 11.95, null, 0.1, 277)]
+    [InlineData(14.0, 11.95, 3.0, 0.1, 277)]
+    public void A_light_step_converges_within_a_set_number_of_Frames(double from, double to, double? topSpeed, double within, int frames)
     {
-        var settings = new AutoExposure();
+        var settings = new AutoExposure { DarkAdaptationTopSpeed = topSpeed };
         var ev = from;
         var taken = 0;
-        while (Math.Abs(ev - to) > 0.1)
+        while (Math.Abs(ev - to) > within)
         {
             ev = ExposureMeter.Adapt(ev, to, 1.0 / 60, settings);
             taken++;

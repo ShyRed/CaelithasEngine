@@ -198,7 +198,7 @@ internal static class ExposureMeter
 
     // Moves ev100 towards target over the given seconds: at the side's speed until within Transition, then exponentially
     // with the same slope there. The closed form of d' = -speed · min(1, d / Transition), so any split of the time lands in
-    // the same place.
+    // the same place. A top speed towards dark stretches Transition by as much, so the slope near the target stays.
     [HotPath]
     public static double Adapt(double ev100, double target, double seconds, AutoExposure settings)
     {
@@ -209,15 +209,17 @@ internal static class ExposureMeter
         }
 
         var speed = difference > 0 ? settings.LightAdaptationSpeed : settings.DarkAdaptationSpeed;
+        var top = difference > 0 ? speed : settings.DarkAdaptationTopSpeed ?? speed;
+        var transition = Transition * top / speed;
         var distance = Math.Abs(difference);
-        var steady = Math.Max(0, (distance - Transition) / speed);
+        var steady = Math.Max(0, (distance - transition) / top);
         if (seconds <= steady)
         {
-            distance -= speed * seconds;
+            distance -= top * seconds;
         }
         else
         {
-            distance = Math.Min(distance, Transition) * Math.Exp(-speed * (seconds - steady) / Transition);
+            distance = Math.Min(distance, transition) * Math.Exp(-speed * (seconds - steady) / Transition);
         }
 
         return target - (Math.Sign(difference) * distance);

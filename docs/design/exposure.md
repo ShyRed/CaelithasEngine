@@ -50,7 +50,7 @@ The scene's EV100 is `E = frameEv + meanLog2 − log2 0.18`, and the metered one
 
 ## Adaptation
 
-`ExposureMeter.Adapt` is the closed form of `d' = −s · min(1, d / 1.5)` for the distance `d` to the target, with `s` the speed on that side. So the EV moves at `s` EV per second until 1.5 EV away, then eases in exponentially with time constant `1.5 / s`, and any split of the time lands in the same place (a CsCheck property). An 8-stop step takes 3.5 s towards light and 10.6 s towards dark to come within 0.1 EV.
+`ExposureMeter.Adapt` is the closed form of `d' = −s · min(1, d / 1.5)` for the distance `d` to the target, with `s` the speed on that side. So the EV moves at `s` EV per second until 1.5 EV away, then eases in exponentially with time constant `1.5 / s`, and any split of the time lands in the same place (a CsCheck property). An 8-stop step takes 3.5 s towards light and 10.6 s towards dark to come within 0.1 EV. `AutoExposure.DarkAdaptationTopSpeed` `t` makes it `−min(t, s · d / 1.5)` towards dark: large steps go faster, the last 1.5 EV as before ([exposure-at-night.md](exposure-at-night.md#back-into-the-dark)).
 
 ## Night vision
 
