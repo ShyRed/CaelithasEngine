@@ -140,7 +140,7 @@ public sealed class CraterGroundTests
             hash.Add<float>(chunk.Heights);
         }
 
-        Assert.Equal("set by CI", hash.ToString());
+        Assert.Equal("282f7f42bb0f25ef1f4df471ed657a2f", hash.ToString());
     }
 
     private static BodyRecipe MoonOf(double age) => new()
