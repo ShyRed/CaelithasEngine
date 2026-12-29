@@ -1,0 +1,75 @@
+# Worlds, results: craters (W3c)
+
+What W3c built and measured. Design: [body-craters.md](../design/body-craters.md). Research: [craters.md](../research/craters.md).
+
+## First part: craters on the ground
+
+A body like the Moon, radius 1,737 km, without plates, water or air, Seed 7.
+
+**How many,** over a width, on a million km², made and by the formula they follow:
+
+| Age of the ground | 100 m | 1 km | 5 km | 20 km |
+| --- | --- | --- | --- | --- |
+| 3.3 billion years | 5.16, 5.20 million | 3,269, 3,230 | 49, 45 | 8.5, 7.7 |
+| 3.8 | 5.56, 5.60 million | 17,980, 18,050 | 245, 250 | 44, 43 |
+| 4.0 | 5.60, 5.65 million | 50,160, 50,050 | 869, 870 | 150, 150 |
+
+**Slopes,** half of the ground is flatter. The Moon has 2.0° on its plains and 7.5° in its highlands over 17 m ([Rosenburg 2011](https://agupubs.onlinelibrary.wiley.com/doi/full/10.1029/2010JE003716)), and a mean of 4.75% over 9 km and 1.73% over 36 km ([measured](../research/real-land.md)):
+
+| Age | `Relief` | Over 17 m | Over 1 km | Mean over 9 km | Mean over 36 km |
+| --- | --- | --- | --- | --- | --- |
+| No craters | 1 | 9.8° | 6.9° | 6.1% | 2.3% |
+| No craters | 0.3 | 3.0° | 2.1° | 1.8% | 0.7% |
+| 3.3 billion years | 0.3 | 3.7° | 2.2° | 2.1% | 0.9% |
+| 4.0 | 0 | 3.7° | 1.9° | 4.5% | 2.3% |
+| 4.0 | 0.3 | 5.6° | 3.4° | 5.3% | 2.5% |
+| 4.0 | 0.5 | 7.5° | 4.7° | 6.1% | 2.7% |
+
+- **Small craters live by their own rate of wear.** With one rate for all and ages up to the ground's, nine in ten of 25 to 50 m were hollows some cm deep.
+- **No jumps:** 500,000 pairs of places 3 m apart, each halved 12 times towards the larger difference. The steepest ground is a smooth 50°, where young craters overlap; 0.7% is steeper than 27°.
+- **The oldest are half filled** by what later ones threw out. Without that the mean slope over 36 km was 2.8% from craters alone. How much is our judgement, by photographs of old highlands (AS16-M-3007, NASA) and by that slope.
+
+**The stated error** held at every one of 540,000 points, 18,000 on each level from 3 to 17, on bodies of 1,737 and 300 km. Before the least error of 2 mm, 5 of 10,000 lay up to 1.4 mm off on a grid of 7 cm.
+
+**Nodes** selected with craters of 4.0 billion years over the same hills without, `Relief` 0.3, mean of eight places:
+
+| Height | High | Low |
+| --- | --- | --- |
+| 2 m | 456 to 624, 1.37 times | 734 to 1,381, 1.88 |
+| 300 m | 415 to 469, 1.13 | 663 to 1,130, 1.71 |
+| 6 km | 721 to 731, 1.01 | 761 to 915, 1.20 |
+| 100 km | 391, 391 | 432 to 498, 1.15 |
+
+At Low the grid is twice as coarse, and a crater missed grows with the grid, not with its square, as the selection takes it to. For comparison: at eye height at Low land with rivers takes 2,311 at coasts of the mainland ([stamps](worlds-results-stamps.md)).
+
+**To make a Surface Chunk,** mean of 60 a level all over the body, each the best of seven, on one thread of a Ryzen 7 9800X3D with nothing else running, against the same Chunks without craters:
+
+| Points apart | Without | 3.3 billion years | 4.0 | Dearest of the 60 at 4.0 |
+| --- | --- | --- | --- | --- |
+| 1.3 km | 1.83 ms | 1.17 times | 1.28 | 1.47 |
+| 167 m | 1.82 | 1.25 | 1.43 | 1.56 |
+| 21 m | 1.84 | 1.33 | **1.48** | 1.89 |
+| 5 m | 1.84 | 1.22 | 1.37 | 1.28 |
+| 1.3 m | 1.83 | 1.14 | 1.29 | 1.73 |
+| 0.3 m | 1.83 | 1.11 | 1.19 | 1.52 |
+
+The bar is 1.5 for the mean of each level. So terraces have 0.04 ms left at 21 m, 0.13 at 167 m and 0.2 to 0.6 elsewhere.
+
+**To choose Nodes,** on the main thread, mean of twelve places: a first look takes 0.6 to 1.8 ms at High and 0.9 to 2.3 at Low (0.2 to 1.3 without craters; bar 3), a Frame in flight at most 0.09 ms more (bar 0.1).
+
+**Memory of the lists:** 13.3 MiB on 15 threads, as many as the game has, and 0.6 on the main thread, after a landing and a flight over 80 km (4,386 Surface Chunks at High, 9,441 at Low). Each thread keeps its own, at most 0.9 MiB, also when the body is gone. With eight rows of blocks a level in place of two it was 48.8 and 1.7 to 2.0 MiB.
+
+**Four savings changed no bit** of 1,800 Chunks with their bounds and 900,000 places on three bodies, against the code before them: a list of places apart from the craters, comparing only those that clear something, asking one block for all it covers, and two rows of blocks. The third also brought a first look at Low from 4.1 to 2.3 ms.
+
+**GPU Frame** at one place, with craters of 4.0 billion years and with none, 6 s each, in turns: a bare body as large as Earth with the Moon's gravity, `Relief` 0.3, and the sample's own ground materials and air. p50, p95:
+
+| | None | Craters |
+| --- | --- | --- |
+| Low, 1280 × 720, an AMD integrated GPU (RDNA 2), at eye height, two launches | 13.4, 13.9 and 13.5, 13.9 ms | 15.1, 15.9 and 15.2, 15.9 ms |
+| The same from 300 m | 15.3, 15.7 and 15.4, 16.1 ms | 17.2, 17.5 and 17.2, 17.6 ms |
+
+So craters cost 1.8 to 1.9 ms at Low, for half as many triangles again (413,000 to 611,000 at eye height), and the Frame stays far under 33.3 ms. A moon has no grass and no trees, so this is its whole Frame. A green world with old craters isn't measured.
+
+At Ultra, 1920 × 1080, on the RTX 5090 with craters: 1.86, 1.89 ms at eye height and 1.90, 1.95 from 300 m, at its lowest memory clock (810 MHz). Only the times with craters are given: the launch without them at eye height was thrown out, as its view turned, by the mouse most likely, and in the other the memory clock jumped.
+
+**Tried and left out:** saying a larger error for grids over 250 m, so that more craters show from orbit. High took 1.53 times the Nodes at 2 m, and from orbit nothing changed: a grid step was three pixels already.
