@@ -80,9 +80,9 @@ internal sealed class MapGround : IHeightField
     /// <param name="change">The region's change there, in metres.</param>
     /// <param name="isSparse">As for <see cref="RiverField.Look"/>.</param>
     /// <param name="grid">As for <see cref="IHeightField"/>.</param>
-    /// <param name="water">The river's level.</param>
+    /// <param name="water">The river's water.</param>
     [HotPath]
-    public double Height(double3 direction, double change, bool isSparse, double grid, out double water)
+    public double Height(double3 direction, double change, bool isSparse, double grid, out RiverWater water)
     {
         Rivers!.Look(direction, isSparse, out var place);
         var strength = _shape.StrengthAt(direction, grid, out var rise);
@@ -92,7 +92,7 @@ internal sealed class MapGround : IHeightField
 
     /// <summary>The same for two changes, with one look at the rivers.</summary>
     [HotPath]
-    public (double Now, double Before) Heights(double3 direction, double change, double changeBefore, bool isSparse, double grid, out double water)
+    public (double Now, double Before) Heights(double3 direction, double change, double changeBefore, bool isSparse, double grid, out RiverWater water)
     {
         Rivers!.Look(direction, isSparse, out var place);
         var strength = _shape.StrengthAt(direction, grid, out var rise);

@@ -1,20 +1,20 @@
 # Particles
 
-Status: designed, not built; P0 (the transparent pass) comes with M4's water, weather particles in the Weather look phase ([roadmap.md](roadmap.md)) · Package: `CaelithasEngine.Rendering` (particles are client-only entities, [architecture.md](architecture.md))
+Status: designed for weather and nature, not built; its Recipe, closed form and first half of P0 are being built as [Effects](effects.md), weather particles come in the Weather look phase ([roadmap.md](roadmap.md)) · Package: `CaelithasEngine.Rendering` (particles are client-only entities, [architecture.md](architecture.md))
 
-GPU particles for weather and nature: rain, snow, fireflies, leaves, dust, plumes. The engine has none today and no transparent pass. Research: [particle-systems.md](../research/particle-systems.md) (numbers and sources in its `-sources.md`), [weather-rendering.md](../research/weather-rendering.md).
+GPU particles for weather and nature: rain, snow, fireflies, leaves, dust, plumes. They are parts of an [Effect](effects.md), which decides how a Recipe looks, how a particle moves and how fewer are drawn; this doc keeps what weather adds. Research: [particle-systems.md](../research/particle-systems.md) (numbers and sources in its `-sources.md`), [weather-rendering.md](../research/weather-rendering.md).
 
 ## Decisions at a glance
 
 | Topic | Decision | Why |
 | --- | --- | --- |
-| Owner | P0 with M4's water; the rest in the Weather look phase | Water, glass and particles all need the transparent pass |
+| Owner | The pass and the Recipe with Effects; refraction's copy of the picture with M4's water; the rest in the Weather look phase | Fire came first and needs no refraction |
 | Ambient weather | Closed-form: position is a hash of Seed, camera cell and Universe Time; no state | No dead list, readback or bandwidth; replays look alike |
-| Stateful pool | Only for leaves, dust and plumes | They collide or follow wind over time |
+| Stateful pool | Only for what must hit real things, such as leaves that settle on a roof | Wind over time needs no state: an Effect's memory holds it ([effects.md](effects.md#the-memory)) |
 | Authoring | Fixed C# modules, no graph | Small, testable and AOT safe; a graph needs an editor and a compiler |
 | Gameplay | No GPU readback into simulation; hazards are replicated events drawn per client | GPU floats differ by vendor ([ADR 0029](../adr/0029-exact-determinism-covers-gameplay-output.md)) |
 | Blending | No OIT at first: additive and premultiplied only | Rain, dust and fireflies need no order |
-| Lighting | Sun and sky until the froxel grid exists | One sample per particle is cheap |
+| Lighting | As every [Effect](effects.md#drawing): sun, sky, local lights and mist, once a particle | One sample per particle is cheap |
 | TAA | Rain is drawn after the resolve | Thin fast streaks smear in TAA's history |
 | Rain occlusion | A small top-down height map around the camera, shared with puddles | Works under roofs; screen depth does not |
 | Vacuum | Plumes are ballistic, with no drag | `AtmosphereDesc.Density` is zero |
@@ -22,11 +22,11 @@ GPU particles for weather and nature: rain, snow, fireflies, leaves, dust, plume
 
 ## Stages
 
-Every system runs the same chain, in compute, per frame slot: **emit** (from a rule, a world sample or an event buffer), **simulate** (integrate, read wind and noise, collide, age, kill), **compact** (alive indices and the indirect draw arguments), **order** (only where blending needs it), **indirect draw** (billboards, stretched billboards, later ribbons and meshes) into the transparent pass, on the indirect path the cull already uses ([gpu-culling.md](gpu-culling.md)). Closed-form emitters skip emit, compact and the lists: the vertex shader derives the particle from its index.
+Every system runs the same chain, in compute, per frame slot: **emit** (from a rule, a world sample or an event buffer), **simulate** (integrate, read wind and noise, collide, age, kill), **compact** (alive indices and the indirect draw arguments), **order** (only where blending needs it), **indirect draw** (billboards, stretched billboards, later ribbons and meshes) into the transparent pass, on the indirect path the cull already uses ([gpu-culling.md](gpu-culling.md)). Closed-form parts skip emit, compact and the lists: a compute shader derives the particle from its index.
 
 - **Wind and weather** are shared Slang includes: particles read the wind map derived from `IAtmosphere.Wind` and the Weather Map, never a copy of a constant, so rain, grass and clouds agree ([foliage.md](foliage.md), [clouds-and-weather-look.md](clouds-and-weather-look.md)).
 - **Precision:** positions are relative to an emitter or volume origin held in double and passed as hi and lo floats, as Instance Groups do. A Zone rebase moves only the origin.
-- **Per-particle randomness** is a hash of (Seed, emitter id, particle index, generation), never a stateful generator and never the pool slot.
+- **Per-particle randomness** is a hash of (Seed, Effect Part, particle number), never a stateful generator and never the pool slot.
 - **Soft edges** read the pre-pass depth; the transparent pass writes none, so Hi-Z reuse stays intact.
 
 ## Closed-form particles
@@ -35,7 +35,7 @@ Rain, snow and fireflies live in a camera-attached volume of hash-recycled cells
 
 ## The stateful pool
 
-Leaves, dust and plumes use a dead list and an alive list, curl noise (divergence-free, so nothing piles into sinks), wind, and collision against the rain occlusion height map. A burst that does not fit in the pool follows the overflow rule above. Atomics make slot order nondeterministic; that is fine because randomness hashes a particle id.
+What must hit real things, such as leaves that settle, uses a dead list and an alive list, curl noise (divergence-free, so nothing piles into sinks), wind, and collision against the rain occlusion height map. A burst that does not fit in the pool follows the overflow rule above. Atomics make slot order nondeterministic; that is fine because randomness hashes a particle id.
 
 ## Gameplay boundary
 
@@ -43,13 +43,11 @@ The test is [ADR 0029](../adr/0029-exact-determinism-covers-gameplay-output.md):
 
 ## Authoring
 
-An emitter Recipe is a C# record of modules in a fixed order (spawn shape, forces, collide, colour curve, render mode) with typed parameters. A Generator maps it to a GPU parameter block and a permutation key, compiled from Slang through the shader pipeline and cached ([shader-pipeline.md](shader-pipeline.md)). Odd effects need a new module in code. A graph would emit Slang text too, which AOT allows, but it needs an editor and a compiler to maintain, so it waits for an Editor that wants one. A module change bumps the Look Revision; goldens are perceptual.
+An Effect Recipe is a C# record of parts with fixed, typed fields ([effects.md](effects.md)), one GPU record a part. Odd effects need a new field or picture in code. A graph would emit Slang text too, which AOT allows, but it needs an editor and a compiler to maintain, so it waits for an Editor that wants one. A module change bumps the Look Revision; goldens are perceptual.
 
 ## Lighting, TAA and occlusion
 
-- **Light:** sun and sky ambient per particle until the clustered lights and froxel fog exist; then particles read both (P5).
-- **No OIT** at first. A sort or weighted blended OIT comes with the first smoke emitter (P6).
-- **TAA:** particles write no depth and take the background's motion, so they would smear. Rain is drawn after the resolve; smoke may use a reactive mask later ([temporal-aa.md](temporal-aa.md)). The lens drops of rain are Ultra only.
+- **Light, order and TAA** as every Effect has them ([effects.md](effects.md#drawing)). Rain is drawn after the resolve. The lens drops of rain are Ultra only.
 - **Rain occlusion:** a 256² to 512² top-down height map around the camera, rebuilt when the camera moves a quarter of its extent. It stops rain under roofs, places splashes, and drives puddles and wetness ([clouds-and-weather-look.md](clouds-and-weather-look.md#wet-and-snowy-surfaces)).
 - **Vacuum bodies:** plumes use `GravityField` only; no drag, no wind.
 
@@ -70,12 +68,13 @@ From the research's P0 to P7, adjusted for decisions 7, 17 and 20 of the planet 
 
 | Slice | Content | Phase |
 | --- | --- | --- |
-| P0 | Transparent pass after opaque, depth read-only, additive and premultiplied blends, depth fade | M4, with water |
+| P0 | Transparent pass after opaque, depth read-only, one premultiplied blend for what glows and what covers, depth fade | With [Effects](effects.md). The copy of the picture for refraction and the order of water and Effects: M4, with water |
 | P1 | Rain drawn after the TAA resolve | Weather look |
-| P2 | Emitter Recipe, closed-form emitters, hash, camera volume, hi/lo origin; rain, snow, fireflies | Weather look |
+| P2 | Effect Recipe, closed form, hash | With Effects |
+| P2b | Births around the camera; rain, snow, fireflies | Weather look |
 | P3 | Top-down occlusion and height map, shared with puddles | Weather look |
-| P4 | Stateful pool: lists, indirect draw, curl noise, wind, collision; leaves, dust, spray | Weather look |
-| P5 | Sample the clustered lights and froxel fog | With the light grid, later |
+| P4 | Stateful pool: lists, indirect draw, collision; leaves that settle | Weather look |
+| P5 | Sample the local lights' grid and the mist | With Effects |
 | P6 | Sort or weighted blended OIT for smoke; half-resolution mist | When smoke appears |
 | P7 | Ribbons, mesh particles, particle shadows; plumes for geysers and volcanoes | Later |
 

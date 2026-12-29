@@ -106,6 +106,10 @@ _Avoid_: tile, sector, zone (a Zone is a simulation volume)
 A stretch of shallow sea thick with small islands, a Landform: hill country whose floor lies under the sea. It is one layer of the Body Map, and the ground alone holds the islands.
 _Avoid_: Island group, island cluster
 
+**Lookout**:
+A place on an Orbital Body with something to see, and the way to look from it, such as where a traveller lands. Found by a search with a game's own wishes.
+_Avoid_: viewpoint, vista, view (a View is a camera's), landing (somebody's arrival)
+
 **Landform**:
 A recognisable shape of the ground, such as a crater, volcano, canyon, dune field or glacial valley, made by a Stamp or by a Bake process. A game can pin one by name and position.
 _Avoid_: feature (that is a host Feature), POI
@@ -612,6 +616,18 @@ _Avoid_: voxel (voxels are world-aligned)
 Two grey blocks the final pass draws at absolute nits, outside the tonemap, so a player can find the display's real peak by eye. The HDR calibration Screen shows one.
 _Avoid_: test card, HGIG pattern
 
+**Effect**:
+Something drawn for its look alone, made of short-lived particles or lasting ones: a fire, sparks, smoke, dust under a foot. It touches, burns and changes nothing.
+_Avoid_: particle system (the means, not the thing), emitter (an Emitter is where sound comes from), VFX
+
+**Effect Recipe**:
+The Recipe of an Effect: its Seed and its Effect Parts. Data without a GPU, so a server or a save can name one.
+_Avoid_: emitter Recipe, effect preset
+
+**Effect Part**:
+One kind of particle in an Effect, such as a campfire's sparks: how many are born and where, how they move and what they look like over their life.
+_Avoid_: emitter, layer (a Scatter Layer places things), module
+
 **Post Effects**:
 What a Shading Preset does to the Scene Target before and in the tonemap: bloom, the sun's glare, local exposure, Night Vision and the tone curve. One record per preset, Photoreal by default, set on the renderer since every View shares the Scene Target; the player's Settings turn each effect off.
 _Avoid_: post stack, post-processing chain, filters
@@ -775,6 +791,14 @@ _Avoid_: rig, armature
 **Pose**:
 Where every bone of a Skeleton is in one Frame. Look only: it is worked out wherever the Creature is drawn, never saved or sent.
 _Avoid_: animation state, keyframe
+
+**Posed Mesh**:
+A mesh whose vertices hang on bones, drawn in the shape a Pose, or any other set of bones, bends it into. An animal, a rope and a crane's arm are alike to it.
+_Avoid_: skinned mesh, skeletal mesh, skin (a Skin is a UI theme)
+
+**Bone Weights**:
+Which bones a vertex of a Posed Mesh hangs on, at most four, and how much of it each carries. The shares always add up to the whole.
+_Avoid_: skin weights, influences
 
 **Gait**:
 How a Creature's legs take turns: each leg's share of the stride, how long a foot stays down, how far a stride goes and how high a foot lifts. `GaitDriver` turns it and the way walked into a Pose.

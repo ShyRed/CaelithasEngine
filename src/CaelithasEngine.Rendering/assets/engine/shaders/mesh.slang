@@ -16,9 +16,12 @@ import shading;
 // anime.slang), which exports it.
 extern struct ShadingModel : IShadingModel;
 
-// The pipeline's vertex kind (VertexKind): Static reads the last vertex word as a colour, Foliage as its wind word.
+// The pipeline's vertex kind (VertexKind): Static reads the last vertex word as a colour, Foliage as its wind word. Posed
+// (Mesh.Posed) is Static, bent by the posing pass before any draw: only the pre-pass has pipelines of it, which find each
+// vertex's place in the last Frame beside this one's.
 static const uint KindStatic = 0;
 static const uint KindFoliage = 1;
+static const uint KindPosed = 2;
 [[vk::constant_id(0)]] const uint Kind = KindStatic;
 
 // A cut-out's pipeline under MSAA (RenderingSettings.Msaa): the Views' samples per pixel, 2 or 4, which its coverage
@@ -233,7 +236,7 @@ Placed placedBy(MeshIn input, Subject s, uint drawn, uint draw, float4 projectio
     output.normal = turnedBy(s.place, normal);
     output.tangent = float4(turnedBy(s.place, octahedral(input.tangent)), (input.tangent & 1u) != 0 ? -1.0 : 1.0);
     output.uv = input.uv;
-    float4 color = Kind == KindStatic ? input.color : float4(1.0, 1.0, 1.0, 1.0);
+    float4 color = Kind != KindFoliage ? input.color : float4(1.0, 1.0, 1.0, 1.0);
     output.color = float4(color.rgb * unpackAlbedo(s.albedo), color.a);
     output.material = drawMaterials[draw];
     output.sway = Kind == KindFoliage ? turnedBy(s.place, local - rest) : float3(0.0);
@@ -325,30 +328,57 @@ bool stillAt(uint drawn)
     return placedStill(view, meshes[instances[entry.instance].mesh & IndexMask], groups[row], view->previousGroups[row], Kind == KindFoliage);
 }
 
-float4 placedBefore(MeshIn input, uint drawn, uint draw, Placed now)
+// How many vertices on from a posed vertex its place in the last Frame lies; 0 where its shape didn't change, and for any
+// other kind.
+int bentBack(uint drawn)
 {
-    return stillAt(drawn) ? now.position : placedBy(input, subjectOf(drawn, true), drawn, draw, view->previousProjection, view->previousWindTime.x).position;
+    return Kind == KindPosed ? int(meshes[instances[visible[drawn].instance].mesh & IndexMask].arrival.w) : 0;
+}
+
+// A vertex as the last Frame had it. index is its place in the mesh buffer.
+MeshIn vertexBefore(MeshIn input, uint index, int back)
+{
+    MeshIn before = input;
+    if (Kind == KindPosed && back != 0)
+    {
+        uint* words = view->meshData + ((index + uint(back)) * 8);
+        before.position = float3(asfloat(words[0]), asfloat(words[1]), asfloat(words[2]));
+        before.normal = words[3];
+    }
+
+    return before;
+}
+
+float4 placedBefore(MeshIn input, uint index, uint drawn, uint draw, Placed now)
+{
+    int back = bentBack(drawn);
+    if (back == 0 && stillAt(drawn))
+    {
+        return now.position;
+    }
+
+    return placedBy(vertexBefore(input, index, back), subjectOf(drawn, true), drawn, draw, view->previousProjection, view->previousWindTime.x).position;
 }
 
 [shader("vertex")]
-SolidOut prepassVertex(MeshIn input, uint drawn : SV_VulkanInstanceID, uint draw : SV_DrawIndex)
+SolidOut prepassVertex(MeshIn input, uint index : SV_VulkanVertexID, uint drawn : SV_VulkanInstanceID, uint draw : SV_DrawIndex)
 {
     Placed now = placedVertex(input, drawn, draw);
-    return solidOf(now, placedBefore(input, drawn, draw, now));
+    return solidOf(now, placedBefore(input, index, drawn, draw, now));
 }
 
 [shader("vertex")]
-FadedOut prepassVertexFaded(MeshIn input, uint drawn : SV_VulkanInstanceID, uint draw : SV_DrawIndex)
+FadedOut prepassVertexFaded(MeshIn input, uint index : SV_VulkanVertexID, uint drawn : SV_VulkanInstanceID, uint draw : SV_DrawIndex)
 {
     Placed now = placedVertex(input, drawn, draw);
-    return fadedOf(now, placedBefore(input, drawn, draw, now));
+    return fadedOf(now, placedBefore(input, index, drawn, draw, now));
 }
 
 [shader("vertex")]
-CutoutOut prepassVertexMasked(MeshIn input, uint drawn : SV_VulkanInstanceID, uint draw : SV_DrawIndex)
+CutoutOut prepassVertexMasked(MeshIn input, uint index : SV_VulkanVertexID, uint drawn : SV_VulkanInstanceID, uint draw : SV_DrawIndex)
 {
     Placed now = placedVertex(input, drawn, draw);
-    return cutoutOf(now, placedBefore(input, drawn, draw, now));
+    return cutoutOf(now, placedBefore(input, index, drawn, draw, now));
 }
 
 // A cut-out shadow caster (ViewPass.Shadows): what its coverage reads.
@@ -473,31 +503,32 @@ ColourOut outlineVertex(MeshIn input, uint vertex : SV_VertexID, uint drawn : SV
     return colourOf(outlined(input, vertex, drawn, draw));
 }
 
-float4 outlinedBefore(MeshIn input, uint vertex, uint drawn, uint draw, Placed now)
+float4 outlinedBefore(MeshIn input, uint vertex, uint index, uint drawn, uint draw, Placed now)
 {
     // No fragment reads where a hull past its fade was: outlined put it at a depth of 0, which no placed vertex has.
-    if (stillAt(drawn) || now.position.z == 0.0)
+    int back = bentBack(drawn);
+    if ((back == 0 && stillAt(drawn)) || now.position.z == 0.0)
     {
         return now.position;
     }
 
     Subject s = subjectOf(drawn, true);
     float3 limit = outlineLimit(drawn, vertex, s.place, view->previousProjection);
-    return outlinedBy(input, s, drawn, draw, view->previousProjection, view->previousWindTime.x, limit).position;
+    return outlinedBy(vertexBefore(input, index, back), s, drawn, draw, view->previousProjection, view->previousWindTime.x, limit).position;
 }
 
 [shader("vertex")]
-SolidOut outlinePrepassVertex(MeshIn input, uint vertex : SV_VertexID, uint drawn : SV_VulkanInstanceID, uint draw : SV_DrawIndex)
+SolidOut outlinePrepassVertex(MeshIn input, uint vertex : SV_VertexID, uint index : SV_VulkanVertexID, uint drawn : SV_VulkanInstanceID, uint draw : SV_DrawIndex)
 {
     Placed now = outlined(input, vertex, drawn, draw);
-    return solidOf(now, outlinedBefore(input, vertex, drawn, draw, now));
+    return solidOf(now, outlinedBefore(input, vertex, index, drawn, draw, now));
 }
 
 [shader("vertex")]
-FadedOut outlinePrepassVertexFaded(MeshIn input, uint vertex : SV_VertexID, uint drawn : SV_VulkanInstanceID, uint draw : SV_DrawIndex)
+FadedOut outlinePrepassVertexFaded(MeshIn input, uint vertex : SV_VertexID, uint index : SV_VulkanVertexID, uint drawn : SV_VulkanInstanceID, uint draw : SV_DrawIndex)
 {
     Placed now = outlined(input, vertex, drawn, draw);
-    return fadedOf(now, outlinedBefore(input, vertex, drawn, draw, now));
+    return fadedOf(now, outlinedBefore(input, vertex, index, drawn, draw, now));
 }
 
 // The coordinates a fragment samples its material's textures at, and their derivatives before any parallax shift,
@@ -546,7 +577,7 @@ Coords parallaxOf(MaterialRecord m, float3 viewPosition, Coords c, TangentFrame 
 {
     uint slot = highSlot(m.emissiveHeight);
     float scale = heightScale(m);
-    bool off = Kind != KindStatic || slot == NoTexture || scale <= 0.0;
+    bool off = Kind == KindFoliage || slot == NoTexture || scale <= 0.0;
     uint safe = off ? 0u : slot;
     uint width;
     uint height;
@@ -596,7 +627,7 @@ SurfaceData surfaceOf(MaterialRecord m, MeshOut input, Coords c, TangentFrame f,
     s.metallic = metallic;
     s.perceptualRoughness = filteredPerceptualRoughness(m.roughness * mr.g, n);
     s.occlusion = 1.0 + (m.occlusion * (occlusionTexel - 1.0));
-    s.threshold = Kind == KindStatic ? input.color.a : 1.0;
+    s.threshold = Kind != KindFoliage ? input.color.a : 1.0;
     s.rim = 1.0;
     s.highlight = 1.0;
     s.transmission = (m.flags & FoliageBit) != 0 ? foliageColor(s.diffuseColor) : float3(0.0);

@@ -60,6 +60,18 @@ public readonly record struct LiquidSample
     /// <summary>The liquid's velocity, in m/s along the ground in the body-fixed frame; zero for still liquid.</summary>
     public double3 Flow { get; }
 
+    /// <summary>How far the place lies from the middle of the nearest river, in metres, above 0 on its left; it says nothing where
+    /// <see cref="RiverWidth"/> is 0.</summary>
+    /// <remarks>Between two places beside a river it changes as the way does, however far apart they are. So who draws a river tells its water by
+    /// it where the places lie too far apart to find the bed.</remarks>
+    public float Across { get; init; }
+
+    /// <summary>How wide that river is, in metres; 0 where none is near. Past its first or last place it runs out, on to below 0.</summary>
+    public float RiverWidth { get; init; }
+
+    /// <summary>Whether the liquid is that river's, and not a sea's that stands higher.</summary>
+    public bool IsRiver { get; init; }
+
     /// <summary>How deep a height lies under the liquid's surface, in metres; 0 above it and without liquid.</summary>
     /// <param name="height">Metres above the Surface's radius: the ground's, or a hull's or a swimmer's.</param>
     public double DepthAt(double height) => Math.Max(0, Level - height);

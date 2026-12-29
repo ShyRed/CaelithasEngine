@@ -236,12 +236,13 @@ internal sealed class RiverField
     /// <param name="strength">How strong the ground's noise is there, in metres.</param>
     /// <param name="smooth">The ground's height without its small hills, in metres.</param>
     /// <param name="noise">Its height with hills of noise, which count where <see cref="Share"/> is under 1.</param>
-    /// <param name="water">The level of the nearest river's water, in metres. It stands there where it is higher than the ground, and goes
+    /// <param name="river">The nearest river's water, in metres. It stands there where its level is higher than the ground, and that goes
     /// on under the banks; <see cref="Dry"/> farther off.</param>
     [HotPath]
-    public double Height(ref Place place, double strength, double smooth, double noise, out double water)
+    public double Height(ref Place place, double strength, double smooth, double noise, out RiverWater river)
     {
-        water = Dry;
+        var water = Dry;
+        river = RiverWater.None;
         smooth /= _size;
         var hills = new Hill(this, place, strength / _size, smooth);
         var height = hills.Height();
@@ -256,11 +257,11 @@ internal sealed class RiverField
 
         if (place.IsNear)
         {
-            height += AtWater(ref place, height, ref water);
+            height += AtWater(ref place, height, ref water, out var nearest);
 
             // Beside a river the ground may lie lower than its water, behind a bank: that doesn't fill.
             water = water > height && !place.IsIn ? height - UnderGround : water;
-            water *= _size;
+            river = nearest.Of is null ? new RiverWater(water * _size, 0, 0) : LineOf(nearest, place.Direction) with { Level = water * _size };
         }
 
         return height * _size;
@@ -352,8 +353,9 @@ internal sealed class RiverField
     }
 
     // How much higher or lower the rivers' beds and banks make a place.
-    private double AtWater(ref Place place, double height, ref double water)
+    private double AtWater(ref Place place, double height, ref double water, out Nearest nearest)
     {
+        nearest = new Nearest(null, 0, float.MaxValue);
         var (desk, tile) = (place.Desk!, place.Tile!);
         var reach = Vector256.Create(ValleyShape.Bank);
         var (heavy, sum) = (Vector256.CreateScalar(0.01f), Vector256<float>.Zero);
@@ -367,7 +369,7 @@ internal sealed class RiverField
                 var lane = System.Numerics.BitOperations.TrailingZeroCount(lanes);
                 if (desk.BendAt(_rivers!, tile.Whose[(group * 8) + lane], place.Direction, away[lane]) is { } bend)
                 {
-                    AtPieces(bend, (place.Direction - bend.Middle) * _radius, (float)height, ref heavy, ref sum, ref within, ref own, ref levels);
+                    AtPieces(bend, (place.Direction - bend.Middle) * _radius, (float)height, ref heavy, ref sum, ref within, ref own, ref levels, ref nearest);
                 }
             }
         }
@@ -388,7 +390,7 @@ internal sealed class RiverField
     }
 
     private static void AtPieces(
-        RiverStretches.Bend bend, double3 at, float height, ref Vector256<float> heavy, ref Vector256<float> sum, ref Vector256<float> within, ref Vector256<float> own, ref Vector256<float> levels)
+        RiverStretches.Bend bend, double3 at, float height, ref Vector256<float> heavy, ref Vector256<float> sum, ref Vector256<float> within, ref Vector256<float> own, ref Vector256<float> levels, ref Nearest nearest)
     {
         var (zero, one) = (Vector256<float>.Zero, Vector256<float>.One);
         var (px, py, pz) = (Vector256.Create((float)at.X), Vector256.Create((float)at.Y), Vector256.Create((float)at.Z));
@@ -405,6 +407,14 @@ internal sealed class RiverField
             if (Vector256.GreaterThanAll(off, fades))
             {
                 continue;
+            }
+
+            if (Vector256.LessThanAny(off, Vector256.Create(nearest.Off)))
+            {
+                for (var lane = 0; lane < 8; lane++)
+                {
+                    nearest = off[lane] < nearest.Off ? new Nearest(bend, (k * 8) + lane, off[lane]) : nearest;
+                }
             }
 
             // Metres over the ground as it was. The bed is a parabola; a bank leads from the water to that ground, no steeper than earth holds.
@@ -431,11 +441,31 @@ internal sealed class RiverField
         }
     }
 
+    // How a place lies to the piece of river whose water is nearest. Past the river's first or last place its width runs out at both sides'
+    // pace, so that nothing drawn between points on either side goes on there.
+    private RiverWater LineOf(in Nearest nearest, double3 direction)
+    {
+        var bend = nearest.Of!;
+        var pieces = System.Runtime.InteropServices.MemoryMarshal.Cast<Vector256<float>, float>(bend.Pieces.AsSpan((nearest.Piece / 8) * RiverStretches.PieceRows, RiverStretches.PieceRows));
+        var lane = nearest.Piece % 8;
+        var way = new double3(pieces[(3 * 8) + lane], pieces[(4 * 8) + lane], pieces[(5 * 8) + lane]);
+        var off = ((direction - bend.Middle) * _radius) - new double3(pieces[lane], pieces[8 + lane], pieces[(2 * 8) + lane]);
+        var along = double3.Dot(off, way) * pieces[(6 * 8) + lane];
+        var past = along < 0 && bend.IsFirst && nearest.Piece == 0 ? -along : along > 1 && nearest.Piece == bend.Last ? along - 1 : 0;
+        off -= way * Math.Clamp(along, 0, 1);
+        var side = double3.Dot(double3.Cross(way, off), direction);
+        var width = (2 * bend.Half) - (2 * past * way.Length());
+        return new RiverWater(Dry, (float)(Math.CopySign(off.Length(), side) * _size), (float)(width * _size));
+    }
+
     private static Vector256<float> Eased(Vector256<float> t)
     {
         t = Vector256.Min(Vector256<float>.One, Vector256.Max(Vector256<float>.Zero, t));
         return t * t * (Vector256.Create(3f) - t - t);
     }
+
+    // The piece of river whose water's edge is nearest, and how far that is; 0 at the edge, less in the water.
+    private readonly record struct Nearest(RiverStretches.Bend? Of, int Piece, float Off);
 
     /// <summary>What <see cref="Look"/> found. In metres of a body of Earth's cells.</summary>
     internal struct Place
@@ -610,4 +640,14 @@ internal sealed class RiverField
             return height;
         }
     }
+}
+
+/// <summary>A river's water at a place, in metres.</summary>
+/// <param name="Level">As high as it stands, above the sea; <see cref="RiverField.Dry"/> where no river is near.</param>
+/// <param name="Across">How far the place lies from the middle of the nearest river, above 0 on its left.</param>
+/// <param name="Width">That river's, from bank to bank: 0 where none is near. Past its first or last place it runs out, on to below 0.</param>
+internal readonly record struct RiverWater(double Level, float Across, float Width)
+{
+    /// <summary>No river is near.</summary>
+    public static RiverWater None => new(RiverField.Dry, 0, 0);
 }

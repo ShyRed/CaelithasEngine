@@ -24,6 +24,9 @@ internal sealed class ViewContent
     public readonly List<InstanceGroup> Groups = [];
     public readonly List<LocalLight> Lights = [];
 
+    // Whether a mesh with bones was ever made: the posing pass runs from then on.
+    public bool HasBones;
+
     // Every CPU Scatter variant slot's row (CpuScatterLayers), resolved each Frame (ViewPass.ResolveProxies).
     public readonly List<Mesh> Proxies = [];
     public readonly List<AtmosphereInstance> Atmospheres = [];
@@ -229,14 +232,15 @@ internal sealed unsafe partial class ViewPass : IDisposable
     private readonly VkPipelineLayout _layout;
     // The mesh module's SPIR-V, whose vertex entry points say which attributes each pipeline gives (SpirvInterface).
     private readonly ReadOnlyMemory<byte> _meshSpirv;
-    // The pre-pass's, per preset, vertex kind and fragment shader, preset * 6 + kind * 3 + shader (MeshShading): a
-    // bucket's pipeline in its preset's six is bucket / 2.
+    // The pre-pass's, per preset, vertex kind and fragment shader, preset * 9 + kind * 3 + shader (MeshShading): a
+    // bucket's pipeline in its preset's nine is bucket / 2. The posed kind's only once a mesh has bones (AddPosing).
     private readonly VkPipeline[] _prepassPipelines = new VkPipeline[ShadingPreset.All.Length * MeshBuckets / 2];
-    // The shading draws', per preset and vertex kind, preset * 2 + kind: every bucket of a kind shares one.
+    // The shading draws', per preset and vertex kind, preset * 2 + kind: every bucket of a kind shares one, and the posed
+    // kind shades as Static (ShadedAs).
     private readonly VkPipeline[] _meshPipelines = new VkPipeline[ShadingPreset.All.Length * 2];
-    // Per preset with outlines: the hulls' pre-pass by vertex kind and solid or faded, preset * 4 + kind * 2 + faded,
+    // Per preset with outlines: the hulls' pre-pass by vertex kind and solid or faded, preset * 6 + kind * 2 + faded,
     // and their shading by vertex kind, preset * 2 + kind; none for the rest.
-    private readonly VkPipeline[] _outlinePrepassPipelines = new VkPipeline[ShadingPreset.All.Length * 4];
+    private readonly VkPipeline[] _outlinePrepassPipelines = new VkPipeline[ShadingPreset.All.Length * 6];
     private readonly VkPipeline[] _outlinePipelines = new VkPipeline[ShadingPreset.All.Length * 2];
     private VkPipeline _skyPipeline;
     private readonly VkPipelineCache _cache;
@@ -395,6 +399,9 @@ internal sealed unsafe partial class ViewPass : IDisposable
 
             UseMaterials(mesh);
 
+            // A posed one draws its shape's row, whose materials are its mesh's.
+            mesh = instance.Drawn;
+
             // A loaded mesh gets its row when it arrives on the main thread; until then it draws as the fallback.
             // A Foliage mesh sways, so it draws with the foliage and never feeds the Hi-Z pyramid.
             var record = new InstanceRecord(
@@ -437,6 +444,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
             PrepareGrassField(v, camera);
         }
 
+        PreparePosing(views.Count, groupCount);
         PrepareBakeOrder(views.Count);
         PrepareWind(views.Count > 0 ? new CameraView(views[0].Camera, 1).Projection.Y * _content.DetailScale : 0);
         PrepareInteraction();
@@ -613,6 +621,9 @@ internal sealed unsafe partial class ViewPass : IDisposable
         lighting.Local2 = new float4(0, 0, 1, 0);
     }
 
+    // The gusts' clock this Frame, in seconds, after Prepare: Effects drift in the wind the trees sway in.
+    internal double WindClock => _windSeconds;
+
     // The Wind in a camera frame's axes, its direction times its strength, and its gusts: what ViewConstants.wind holds.
     [HotPath]
     private float4 WindIn(FrameId frame)
@@ -753,6 +764,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         DisposeImpostors();
         DisposeHiZ();
         DisposeCull();
+        DisposePosing();
         _edges?.Dispose();
         _occlusion?.Dispose();
         _contact?.Dispose();
@@ -1182,9 +1194,9 @@ internal sealed unsafe partial class ViewPass : IDisposable
                 continue;
             }
 
-            // bucket = kind * 6 + shading * 2 + doubleSided: the pre-pass's pipeline is bucket / 2 of its preset's six,
+            // bucket = kind * 6 + shading * 2 + doubleSided: the pre-pass's pipeline is bucket / 2 of its preset's nine,
             // the shading draws' the vertex kind's.
-            var pipeline = prepass ? (preset.Index * (MeshBuckets / 2)) + (b / 2) : (preset.Index * 2) + (b / 6);
+            var pipeline = prepass ? (preset.Index * (MeshBuckets / 2)) + (b / 2) : (preset.Index * 2) + ShadedAs(b);
             if (pipeline != bound)
             {
                 bound = pipeline;
@@ -1213,7 +1225,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
                 continue;
             }
 
-            var outline = prepass ? (preset.Index * 4) + (b / 6 * 2) + (shading == MeshShading.Faded ? 1 : 0) : (preset.Index * 2) + (b / 6);
+            var outline = prepass ? (preset.Index * 6) + (b / 6 * 2) + (shading == MeshShading.Faded ? 1 : 0) : (preset.Index * 2) + ShadedAs(b);
             if (outline != bound)
             {
                 bound = outline;
@@ -1224,6 +1236,9 @@ internal sealed unsafe partial class ViewPass : IDisposable
             DrawBucket(commands, draw, b, work, compact, count, materials);
         }
     }
+
+    // The vertex kind a mesh bucket shades and casts as: a posed mesh's vertices are bent already, so as Static.
+    private static int ShadedAs(int bucket) => bucket / 6 is var kind && kind == (int)Mesh.Posed ? (int)VertexKind.Static : kind;
 
     // One bucket's run of the compact commands, with its materials.
     [HotPath]
@@ -1268,22 +1283,11 @@ internal sealed unsafe partial class ViewPass : IDisposable
     // pre-pass and shading, and the sky's, for the current samples per pixel.
     private void CreateDrawPipelines()
     {
-        for (var i = 0; i < _prepassPipelines.Length; i++)
-        {
-            _prepassPipelines[i] = CreatePipeline(_cache, i / 6, DrawnAs.Mesh, (VertexKind)(i / 3 % 2), (MeshShading)(i % 3), prepass: true);
-        }
+        CreatePrepassPipelines(posed: false);
 
         for (var i = 0; i < _meshPipelines.Length; i++)
         {
             _meshPipelines[i] = CreatePipeline(_cache, i / 2, DrawnAs.Mesh, (VertexKind)(i % 2), MeshShading.Solid, prepass: false);
-        }
-
-        for (var i = 0; i < _outlinePrepassPipelines.Length; i++)
-        {
-            if (ShadingPreset.All[i / 4].Outlines)
-            {
-                _outlinePrepassPipelines[i] = CreatePipeline(_cache, i / 4, DrawnAs.Outline, (VertexKind)(i / 2 % 2), (i & 1) != 0 ? MeshShading.Faded : MeshShading.Solid, prepass: true);
-            }
         }
 
         for (var i = 0; i < _outlinePipelines.Length; i++)
@@ -1295,6 +1299,32 @@ internal sealed unsafe partial class ViewPass : IDisposable
         }
 
         _skyPipeline = CreatePipeline(_cache, 0, DrawnAs.Sky, VertexKind.Static, MeshShading.Solid, prepass: false);
+        if (_hasPosing)
+        {
+            CreatePrepassPipelines(posed: true);
+        }
+    }
+
+    // The pre-pass's pipelines, meshes' and hulls', of the posed vertex kind or of the others.
+    private void CreatePrepassPipelines(bool posed)
+    {
+        for (var i = 0; i < _prepassPipelines.Length; i++)
+        {
+            var kind = (VertexKind)(i / 3 % 3);
+            if ((kind == Mesh.Posed) == posed)
+            {
+                _prepassPipelines[i] = CreatePipeline(_cache, i / 9, DrawnAs.Mesh, kind, (MeshShading)(i % 3), prepass: true);
+            }
+        }
+
+        for (var i = 0; i < _outlinePrepassPipelines.Length; i++)
+        {
+            var kind = (VertexKind)(i / 2 % 3);
+            if (ShadingPreset.All[i / 6].Outlines && (kind == Mesh.Posed) == posed)
+            {
+                _outlinePrepassPipelines[i] = CreatePipeline(_cache, i / 6, DrawnAs.Outline, kind, (i & 1) != 0 ? MeshShading.Faded : MeshShading.Solid, prepass: true);
+            }
+        }
     }
 
     private void DestroyDrawPipelines()

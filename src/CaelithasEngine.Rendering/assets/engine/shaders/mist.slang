@@ -87,27 +87,6 @@ float heightOf(float3 p)
     return layer.z + up + (max(dot(p, p) - (up * up), 0.0) * layer.w);
 }
 
-// The casting light at a point in the air: one compare tap in the first cascade that holds it. The mist has no surface to
-// offset from, and the grid is coarser than any filter.
-float shadowAt(float3 p)
-{
-    uint count = uint(view->shadow.params.x);
-    for (uint c = 0; c < count; c++)
-    {
-        ShadowCascade cascade = view->shadow.cascades[c];
-        float3 q = inCascade(cascade, p);
-        float edge;
-        if (insideCascade(cascade, q, edge))
-        {
-            float size = view->shadow.params.y;
-            float2 texels = ((float2(q.x, -q.y) * cascade.scales.x * 0.5) + 0.5) * size;
-            return shadowMaps.SampleCmpLevelZero(float3(tapAt(cascade, texels, size, 1.0 / size), float(c)), (q.z * cascade.scales.y) + cascade.scales.z);
-        }
-    }
-
-    return 1.0;
-}
-
 // What the mist scatters towards the eye from the casting light, per unit of it, and from the sky.
 float3 lightTowards(float3 direction, float shadow)
 {
@@ -145,7 +124,7 @@ void mistLight(uint3 id : SV_DispatchThreadID)
     float3 light = float3(0.0);
     if (extinction > 1e-7)
     {
-        float shadow = lerp(1.0, shadowAt(p), view->toLight.w) * cloudShadowAt(view, p);
+        float shadow = lerp(1.0, airShadowAt(view, p), view->toLight.w) * cloudShadowAt(view, p);
         light = lightTowards(normalize(ray), shadow) + skyTowards(canopy);
     }
 

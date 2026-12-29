@@ -544,6 +544,80 @@ public sealed class TerrainRenderingTests : IDisposable
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
     }
 
+    // From 3 km up their beds lie between the grid's samples, 153 m apart, and hardly any of them finds one: the rivers are whole all the same, and
+    // no wider than they are. Between two rivers the nearest one changes from sample to sample: there is no water there. And a bend sharper
+    // than the grid breaks none.
+    [Fact]
+    public void Rivers_too_narrow_for_the_grid_are_whole()
+    {
+        using var folder = new TemporaryFolder();
+        using var host = Start(nameof(TerrainRenderingTests) + " narrow rivers", folder, new int2(256, 144), null, []);
+        var renderer = host.Game.Rendering;
+        renderer.Hdr = HdrMode.Sdr;
+        renderer.PostEffects = PostEffects.None;
+        const double Radius = 100_000;
+        const double Width = 60;
+
+        // Askew to the grid, and from left to right in the picture: three straight ones, 3 and 5 samples apart, and over them one that winds.
+        var up = Place * (1 / Math.Sqrt(double3.Dot(Place, Place)));
+        var north = double3.Cross(double3.Cross(up, North), up);
+        north *= 1 / Math.Sqrt(double3.Dot(north, north));
+        var left = (north * Math.Cos(0.4)) + (double3.Cross(north, up) * Math.Sin(0.4));
+        var apart = DetailView.Spacing(Radius, 4);
+        const double Lowest = -1_300;
+        const double Winding = 1_000;
+        const double Swing = 120;
+        var surface = new RiverSurface(Radius, double3.Cross(left, up), left, Width, [(Lowest, 0), (Lowest + (3 * apart), 0), (Lowest + (8 * apart), 0), (Winding, Swing)]);
+        var camera = new GroundCamera(surface, new UniversePosition(new ReferenceFrames().Root, default), up, left) { EyeHeight = 3_000, Pitch = -1.55 };
+        renderer.Light = new DirectionalLight(default, up, new float3(1.3f), 0.15f);
+        renderer.AddView(camera.Camera);
+        var terrain = renderer.AddTerrain(surface, camera.Centre, new TerrainOptions { MaxLevel = 4, ContactLevel = 0 });
+        foreach (var grid in (TerrainGrid[])[TerrainGrid.Full, TerrainGrid.Half])
+        {
+            renderer.Settings = renderer.Settings with { TerrainGrid = grid };
+            terrain.LiquidVisible = true;
+            Settle(host, terrain);
+            var with = Picture(host, folder.Combine("out", $"rivers-{grid}.png"));
+            Assert.True(renderer.DrawCounts.LiquidTriangles > 0 && terrain.Stats.Selected > 6, $"No water was drawn, or only by the coarsest Nodes: {terrain.Stats}.");
+            terrain.LiquidVisible = false;
+            Settle(host, terrain);
+            var without = Picture(host, folder.Combine("out", $"dry-{grid}.png"));
+
+            // Each column of the picture crosses the straight rivers once and the winding one, which lies above the row where it may begin, at least once.
+            var metres = 2 * 3_000 * Math.Tan(camera.Camera.VerticalFieldOfView / 2) / with.Height;
+            var begins = (with.Height / 2.0) - ((Winding - Swing - (2 * Width) - (3_000 * Math.Tan((Math.PI / 2) + camera.Pitch))) / metres);
+            var (broken, other, wide) = (0, 0, 0);
+            for (var x = 0; x < with.Width; x++)
+            {
+                var (winds, straight, from, last) = (false, 0, 0, -9);
+                for (var y = 0; y < with.Height; y++)
+                {
+                    if (!Enumerable.Range(0, 3).Any(channel => Math.Abs(with.Sample(x, y, channel) - without.Sample(x, y, channel)) > 0.02))
+                    {
+                        continue;
+                    }
+
+                    if (y < begins)
+                    {
+                        winds = true;
+                        continue;
+                    }
+
+                    (straight, from) = y - last > 2 ? (straight + 1, y) : (straight, from);
+                    last = y;
+                    wide += (y - from) * metres > (Width * 1.3) + (2 * metres) ? 1 : 0;
+                }
+
+                broken += straight < 3 || !winds ? 1 : 0;
+                other += straight > 3 ? 1 : 0;
+            }
+
+            Assert.True((broken, other, wide) == (0, 0, 0), $"{grid} grid: of {with.Width} columns of the picture {broken} lack a river, {other} show water beside one, and {wide} pixels make one too wide.");
+        }
+
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
+    }
+
     // Ground that rises by 5 m with the eye on it hardly changes the picture, but for its textures, which are fixed to the
     // body: early in the fade it still carries those of its place before, instead of sliding over them. Then back down under
     // the half grid, which swaps them out of focus instead of dissolving them.

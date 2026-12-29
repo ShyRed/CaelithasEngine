@@ -247,6 +247,12 @@ internal sealed class RiverStretches
 
         public float Deep { get; set; }
 
+        /// <summary>Whether its river begins with its first piece.</summary>
+        public bool IsFirst { get; set; }
+
+        /// <summary>The last piece of its river; −1 where it goes on.</summary>
+        public int Last { get; set; }
+
         /// <summary>By group of eight <see cref="PieceRows"/> vectors: where a piece begins, its way, 1 / its length squared, the level there
         /// and its change, its length.</summary>
         public Vector256<float>[] Pieces { get; set; } = [];
@@ -920,6 +926,7 @@ internal sealed class RiverStretches
             pieces.Clear();
             var from = reach.LevelAt(at[0]) / size;
             var beyond = 0.0;
+            var last = -1;
             for (var k = 0; k < bend.Count * Lanes; k++)
             {
                 var slot = (k / Lanes * PieceRows * Lanes) + (k % Lanes);
@@ -928,6 +935,8 @@ internal sealed class RiverStretches
                     pieces[slot] = 1e7f;
                     continue;
                 }
+
+                last = k;
 
                 var to = reach.LevelAt(at[k + 1]) / size;
                 var begin = (places[k] - bend.Middle) * of._radius;
@@ -948,6 +957,8 @@ internal sealed class RiverStretches
                 from = to;
             }
 
+            bend.IsFirst = reach.IsFirst && stretch == 0;
+            bend.Last = reach.IsLast && at[steps] >= reach.End ? last : -1;
             bend.Beyond = (float)((beyond * of._radius) - (course.Flat[((Half - Way) * Line) + stretch] - bend.Half)) + 1;
         }
 

@@ -1,25 +1,14 @@
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Procedural.Bodies;
+using CaelithasEngine.Procedural.Lookouts;
 using CaelithasEngine.UI.Bodies;
 using CaelithasEngine.Universe.Rails;
 
 namespace CaelithasKingdoms.Game;
 
-// Where to land on a planet, for one whose name promises something: kept in its choice, also when the player changes it.
-internal enum LandingHint
-{
-    // By the usual rules: a shore, low land, the shallowest sea.
-    None,
-
-    // On low land before the steepest mountain front.
-    Mountains,
-
-    // Some 12 km from a steep volcano that stands free.
-    Volcano,
-}
-
 // The planets of the player's menu (docs/design/sample-worlds.md). Each feature the engine gives a body is to stand on one of
-// them, so later slices add theirs here.
+// them, so later slices add theirs here. One whose name promises something to see says so in its Tag, as LookoutWishes: that goes with it, also
+// when the player changes it.
 internal static class Planets
 {
     // They share the orbit of this body of the home's Star System, spread along it: temperate, with days of 25 hours. So no two
@@ -35,6 +24,7 @@ internal static class Planets
         new("Thousand Islands", BodyRecipe.Temperate with { Seed = Seed.From(11), OceanShare = 0.88, MeanTemperature = 295, Tectonics = new Tectonics { Scatter = 1, CoastRaggedness = 2 }, Landforms = new Landforms { Archipelagos = 6, Islands = IslandShape.HighAmongLow with { SizeSpread = 0.3 } } })
         {
             About = "Warm, 22 °C, and nearly all sea. Its shallows are full of islands.",
+            Tag = LookoutWishes.ManyIslands,
         },
         new("One Continent", BodyRecipe.Temperate with { Seed = Seed.From(7), OceanShare = 0.65, Tectonics = new Tectonics { Drift = 0, Scatter = 0 } })
         {
@@ -43,12 +33,11 @@ internal static class Planets
         new("Giant Mountains", BodyRecipe.Temperate with { Seed = Seed.From(8), OceanShare = 0.5, Relief = 2, Tectonics = new Tectonics { Strength = 2 } })
         {
             About = "Mild, 15 °C. Mountain belts more than 20 km high.",
-            Tag = LandingHint.Mountains,
+            Tag = LookoutWishes.HighMountains,
         },
         new("High Desert", BodyRecipe.Desert with { Seed = Seed.From(5), Relief = 1.8 })
         {
             About = "Hot, 40 °C, and without any water. Heights nearly twice Earth's.",
-            Tag = LandingHint.Mountains,
         },
         new("Ice World", BodyRecipe.Frozen with { Seed = Seed.From(7), OceanShare = 0.6 })
         {
@@ -57,6 +46,7 @@ internal static class Planets
         new("River Country", BodyRecipe.Temperate with { Seed = Seed.From(3), OceanShare = 0.55, RainFactor = 1.5, Valleys = 1 })
         {
             About = "Mild, 15 °C, and wet. Rivers have shaped all of its hills.",
+            Tag = LookoutWishes.LargeRiver,
         },
         new("Fire Islands", BodyRecipe.Temperate with
         {
@@ -64,7 +54,7 @@ internal static class Planets
         })
         {
             About = "Warm, 20 °C. Volcanoes in rows in the sea and along its mountains.",
-            Tag = LandingHint.Volcano,
+            Tag = LookoutWishes.Volcano,
         },
     ];
 

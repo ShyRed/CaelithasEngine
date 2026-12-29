@@ -409,13 +409,14 @@ internal sealed unsafe partial class ViewPass
     // What a mesh row casts as in a cached cascade: a variant slot's target as it casts, which side of its arrival's
     // shadow swap it is on (cull.slang) and the mesh it replaced; or a mesh's residency, Caster Level and Impostor word,
     // which changes when the full atlas replaces the quick one. A group names the slot's row, never its target's, so the
-    // slot's signature carries the target's.
+    // slot's signature carries the target's. A bent shape casts anew with each pose, on the spot too.
     [HotPath]
     private long RowSignature(Mesh? row) => row switch
     {
         null => 0,
         { IsProxy: true } proxy => Mix(Mix(Mix(Mix((proxy.Target?.Row ?? -1) * 8L, proxy.Arrival is > 0 and < InstanceCull.ArrivalShadowSwap ? 3 : 5), RowSignature(proxy.Target)),
             proxy.Previous?.Row ?? -1), RowSignature(proxy.Previous)),
+        { Shape: { } shape } mesh => Mix(mesh.IsResident ? 1 : 2, shape.Stamp),
         { } mesh => (mesh.IsResident ? 1 : 2) + (mesh.HasCaster ? 4 : 0) + ((long)ImpostorWord(mesh) << 3),
     };
 
@@ -731,7 +732,7 @@ internal sealed unsafe partial class ViewPass
                 continue;
             }
 
-            var pipeline = (b / 6 * 2) + (shading == MeshShading.Masked ? 1 : 0);
+            var pipeline = (ShadedAs(b) * 2) + (shading == MeshShading.Masked ? 1 : 0);
             if (pipeline != bound)
             {
                 bound = pipeline;

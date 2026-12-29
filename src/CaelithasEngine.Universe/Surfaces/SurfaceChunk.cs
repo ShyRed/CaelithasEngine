@@ -47,11 +47,13 @@ public sealed class SurfaceChunk
     private readonly uint[] _normals = new uint[TileLength];
     private readonly double3[] _points = new double3[TileLength];
     private float[] _depths = [];
+    private uint[] _lines = [];
+    private double _spacing;
     private ushort[] _classes = [];
     private float[] _higher = [];
     private uint[] _normalsBefore = [];
 
-    // One Node's liquid on its way into the depths, once per thread that builds any: 180 KB, too much beside each buffer.
+    // One Node's liquid on its way into the depths, once per thread that builds any: 220 KB, too much beside each buffer.
     [ThreadStatic]
     private static LiquidSample[]? _liquid;
 
@@ -113,12 +115,12 @@ public sealed class SurfaceChunk
     /// <summary>The normals before the step, as <see cref="Normals"/>; empty unless <see cref="IsStep"/>.</summary>
     public ReadOnlySpan<uint> NormalsBefore => IsStep ? _normalsBefore : [];
 
-    /// <summary>What the Node's liquid is made of, where it stands above the ground; null for a dry Node. Set by
-    /// <see cref="BuildLiquid"/>.</summary>
+    /// <summary>What the Node's liquid is made of, where it stands above the ground or a river runs between the samples; null for a dry Node.
+    /// Set by <see cref="BuildLiquid"/>.</summary>
     /// <remarks>A Node with two kinds has the first wet sample's.</remarks>
     public LiquidKind? Liquid { get; private set; }
 
-    /// <summary>The level at that first wet sample, in metres above the Surface's radius.</summary>
+    /// <summary>The level at that first wet sample, or the first beside such a river, in metres above the Surface's radius.</summary>
     public double LiquidLevel { get; private set; }
 
     /// <summary>Whether all of the Node's ground lies under liquid, its edges included.</summary>
@@ -129,6 +131,30 @@ public sealed class SurfaceChunk
     /// (<see cref="ISurface.LiquidBounds"/>); a Node may have them and still be dry, with <see cref="Liquid"/> null.</summary>
     /// <remarks>A dry Node's are for the finer ones below it: where the shore runs differently in them, they morph into it.</remarks>
     public ReadOnlySpan<float> LiquidDepths => _hasDepths ? _depths : [];
+
+    /// <summary>How each sample lies to the nearest river, border included: <see cref="LiquidSample.Across"/> in the low 16 bits, in sixteenths of
+    /// a metre, and <see cref="LiquidSample.RiverWidth"/> in the high ones, in eighths, both signed. The width is <see cref="NoRiver"/> where none
+    /// is near, and its last bit is <see cref="LiquidSample.IsRiver"/>. As long as <see cref="LiquidDepths"/>.</summary>
+    public ReadOnlySpan<uint> RiverLines => _hasDepths ? _lines : [];
+
+    /// <summary>The width in <see cref="RiverLines"/> without a river: so far below 0 that nothing between such a sample and one beside a river
+    /// takes it for water. No river is drawn wider than as far above it.</summary>
+    public const float NoRiver = -4096;
+
+    private static uint Line(in LiquidSample sample)
+    {
+        var (across, width) = sample.RiverWidth == 0 ? (0, NoRiver) : (sample.Across, sample.RiverWidth);
+        var (low, high) = ((short)Math.Clamp(MathF.Round(across * 16), short.MinValue, short.MaxValue), (short)Math.Clamp(MathF.Round(width * 8), short.MinValue, short.MaxValue));
+        return (ushort)low | ((uint)(ushort)((high & ~1) | (sample.IsRiver ? 1 : 0)) << 16);
+    }
+
+    /// <summary>Whether a river too narrow for the Node's grid runs beside a sample, border left out: then triangles there may show it, wet or
+    /// not. Of a Node with liquid.</summary>
+    /// <param name="index">The sample's (<see cref="IndexOf"/>).</param>
+    public bool IsBesideLine(int index) => IsLine((short)_lines[index] / 16f, (short)(_lines[index] >> 16) / 8f, _spacing);
+
+    // A triangle's corners take their numbers from at most three samples away. At every second row and column the grid is twice as wide.
+    private static bool IsLine(float across, float width, double spacing) => width > 0 && 4 * spacing > width && Math.Abs(across) <= (width / 2) + (3 * spacing);
 
     /// <summary>Works out the built Node's liquid from <paramref name="surface"/>, after
     /// <see cref="ISurface.Build"/>.</summary>
@@ -174,8 +200,11 @@ public sealed class SurfaceChunk
         if (_depths.Length == 0)
         {
             _depths = new float[TileLength];
+            _lines = new uint[TileLength];
         }
 
+        _spacing = (_points[IndexOf(1, 0)] - _points[IndexOf(0, 0)]).Length();
+        LiquidSample? line = null;
         var drowned = 0;
         for (var j = 0; j < Samples; j++)
         {
@@ -189,13 +218,21 @@ public sealed class SurfaceChunk
                 {
                     (Liquid, LiquidLevel) = (sample.Kind, sample.Level);
                 }
+
+                line ??= sample.Kind is not null && IsLine(sample.Across, sample.RiverWidth, _spacing) ? sample : null;
             }
         }
 
         Drowned = drowned == Samples * Samples;
+        if (Liquid is null && line is { } river)
+        {
+            (Liquid, LiquidLevel) = (river.Kind, river.Level);
+        }
+
         for (var i = 0; i < TileLength; i++)
         {
             _depths[i] = (float)(liquid[i].Level - _heights[i]);
+            _lines[i] = Line(liquid[i]);
         }
 
         _hasDepths = true;
