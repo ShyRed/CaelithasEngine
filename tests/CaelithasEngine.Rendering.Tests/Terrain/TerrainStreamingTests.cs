@@ -1107,7 +1107,7 @@ public sealed class TerrainStreamingTests
         // By slot, how far its Node's middle lies from the body's centre, and by how much farther than before a step.
         public Dictionary<int, (double Distance, double Higher)> Middles { get; } = [];
 
-        public void Write(int slot, SurfaceChunk chunk)
+        public void Write(int slot, SurfaceChunk chunk, ReadOnlySpan<long> drawn, long frame)
         {
             Span<NodeBox> quarters = stackalloc NodeBox[NodeBox.Quarters];
             NodeBox.Of(chunk, quarters);

@@ -83,6 +83,7 @@ A first split was wrong: it set the Recipe's `SmallestRiver` to 100 km for groun
 - **Rims beside high rivers** and the ring around a large river's source: hills come down to the foot (`HillsFoot`), and beside a river that lies high they reach no higher than the land around.
 - **The crease between two rivers:** two hills met in a sharp line where a place changed from one river's width to the other's.
 - **Fans of small rivers in one point** at the lowest cell of a large river. They join along its last stretch now, one after the other.
+- **Joints at Low:** the narrower river ended before the wider one, in a tongue of land with a loose bit of water. The maintainer saw it on the sheet. Each point of the grid holds two rivers now, and a third where two side rivers come near each other; side rivers join by where they come from and no longer at one place. Another river takes a joint's place for more than one step of the grid at 113 of 23,000 joints, before at 760.
 - **A step in a river's width** where it loses water at a cell. It narrows evenly.
 
 - **Steep volcanoes** (before it was in main): small rivers began on the cone, and their valleys cut it to half its height. None begins on one now, as rain sinks into it and comes out at its foot; one from beyond may cross.
@@ -91,7 +92,9 @@ A first split was wrong: it set the Recipe's `SmallestRiver` to 100 km for groun
 
 - **A river can lose water on its way,** as a region's solve can send it another way than the body's map did: one goes from 80 m to 56 m width, one brings 2.3 times the water of the large river it joins ([river-network.md](../design/river-network.md)). @@ISSUE@@
 - **Dry valleys add little by count:** 3.4 in place of 3.5 deeper than 20 m on 10 km of rugged land, where real land has 5.2. They give the land between two rivers a way down. The rest is erosion's.
-- **Where a small river meets a wider one,** its line of water ends some 2.4 samples before it, and a piece of a loop may stand alone there ([water.md](../design/water.md)).
+- **Three side rivers at one place** of a large river, its mouth or source: one of them breaks off before it ([water.md](../design/water.md)). 3 of 23,000 joints have it.
+- **A brook thinner than a pixel** falls into dashes where it runs across the view, at Low from some 2.5 km ([water.md](../design/water.md)).
+- **Bends tighter than the grid** run together into a patch, at Low from 500 m up.
 - **At Low, with a low sun,** the bank of a near river has a row of dark dots: its shadow on a coarse grid.
 - **A comb of valleys side by side** shows from orbit on long even slopes.
 - **Walls of mountain valleys are lower** than in the first part, as part of their height was the rim.

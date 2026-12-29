@@ -120,7 +120,7 @@ public sealed class RiverNetworkTests
 
             // A branch ends on the river it joins, to half a millimetre; a river goes on the way it came.
             var next = rivers.Reach(down);
-            var start = next.At(down == node - 1 ? 0 : rivers.PlaceOfJoint(down, rivers.CellOf(node), rivers.DischargeOf(node)));
+            var start = next.At(down == node - 1 ? 0 : rivers.PlaceOfJoint(down, node));
             Assert.True((start.Direction - end.Direction).Length() < 1e-10 && Math.Abs(start.Level - end.Level) < 1e-6, $"A gap below node {node}.");
             if (down == node - 1)
             {
@@ -144,7 +144,7 @@ public sealed class RiverNetworkTests
         Assert.True(joints > 500 && jumps <= 0.002 * joints, $"At {jumps} of {joints} nodes more or less water goes on than came.");
         Assert.InRange(narrow.Winding, 1.2, 1.7);
         Assert.InRange(wide.Winding, 1, 1.1);
-        Assert.Equal("22741208b0c4c6bd8811fcbb14b0a316", hash.ToString());
+        Assert.Equal("8e5430ea406d8c4a91b7f54607fb52ae", hash.ToString());
     }
 
     // Rivers wind, so a side river's bends come to the other's water before its course does. That is where it ends: at the edge of the

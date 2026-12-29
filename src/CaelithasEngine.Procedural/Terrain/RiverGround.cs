@@ -223,7 +223,17 @@ internal static class RiverGround
 
     // A river's level goes on under its banks; where the sea stands higher, it is the sea's.
     private static LiquidSample Higher(in LiquidSample sea, in RiverWater water) =>
-        (water.Level > sea.Level ? new LiquidSample(LiquidKind.Water, water.Level) : sea) with { Across = water.Across, RiverWidth = water.Width, IsRiver = water.Level > sea.Level };
+        (water.Level > sea.Level ? new LiquidSample(LiquidKind.Water, water.Level) : sea) with
+        {
+            Across = water.Across,
+            RiverWidth = water.Width,
+            IsRiver = water.Level > sea.Level,
+            IsOddRiver = water.IsOdd,
+            OtherAcross = water.OtherAcross,
+            OtherWidth = water.OtherWidth,
+            Narrowest = water.IsOdd ? (water.OtherNarrow, water.Narrow) : (water.Narrow, water.OtherNarrow),
+            IsCrowded = water.IsOdd ? (water.IsOtherCrowded, water.IsCrowded) : (water.IsCrowded, water.IsOtherCrowded),
+        };
 
     private static Room Open(IRiverGround ground, NodeId node)
     {

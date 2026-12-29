@@ -48,6 +48,8 @@ public sealed class SurfaceChunk
     private readonly double3[] _points = new double3[TileLength];
     private float[] _depths = [];
     private uint[] _lines = [];
+    private uint[] _thirds = [];
+    private bool _hasThird;
     private double _spacing;
     private ushort[] _classes = [];
     private float[] _higher = [];
@@ -132,26 +134,62 @@ public sealed class SurfaceChunk
     /// <remarks>A dry Node's are for the finer ones below it: where the shore runs differently in them, they morph into it.</remarks>
     public ReadOnlySpan<float> LiquidDepths => _hasDepths ? _depths : [];
 
-    /// <summary>How each sample lies to the nearest river, border included: <see cref="LiquidSample.Across"/> in the low 16 bits, in sixteenths of
-    /// a metre, and <see cref="LiquidSample.RiverWidth"/> in the high ones, in eighths, both signed. The width is <see cref="NoRiver"/> where none
-    /// is near, and its last bit is <see cref="LiquidSample.IsRiver"/>. As long as <see cref="LiquidDepths"/>.</summary>
+    /// <summary>How each sample lies to two rivers near it, border included, 15 bits each (<see cref="PackRiver"/>): the lowest to one that isn't
+    /// <see cref="LiquidSample.IsOddRiver"/>, the next to one that is. The highest is <see cref="LiquidSample.IsRiver"/>, the one before it whether
+    /// there are <see cref="ThirdLines"/>. As long as <see cref="LiquidDepths"/>.</summary>
     public ReadOnlySpan<uint> RiverLines => _hasDepths ? _lines : [];
+
+    /// <summary>How each sample lies to a third river, as <see cref="PackRiver"/> packs it: the narrowest near of the kind that has two near each
+    /// other in this Node, as <see cref="RiverLines"/> hold only one of a kind. Empty where no kind has, which is nearly everywhere.</summary>
+    public ReadOnlySpan<uint> ThirdLines => _hasDepths && _hasThird ? _thirds : [];
+
+    /// <summary>The bit of <see cref="RiverLines"/> that says that there are <see cref="ThirdLines"/>.</summary>
+    public const uint HasThird = 1u << 30;
 
     /// <summary>The width in <see cref="RiverLines"/> without a river: so far below 0 that nothing between such a sample and one beside a river
     /// takes it for water. No river is drawn wider than as far above it.</summary>
     public const float NoRiver = -4096;
 
+    /// <summary>Packs how a place lies to a river into 15 bits, by steps that grow with the number: an eighth of an octave and less for
+    /// <see cref="LiquidSample.Across"/>, in the lowest nine, and a fifth for the width, above them. So a river's edge lies off by some hundredths of
+    /// its width at any size. A width under 0 says how far past its end the place lies.</summary>
+    public static uint PackRiver(float across, float width)
+    {
+        if (width == 0)
+        {
+            return 0;
+        }
+
+        var away = MathF.Abs(across) < 0.05f ? 0 : (uint)Math.Clamp(MathF.Round((MathF.Log2(MathF.Abs(across)) + 4) * 16) + 1, 1, 255);
+        var wide = width < 1.5f
+            ? (uint)Math.Clamp(MathF.Round((MathF.Log2(Math.Max(-width, 4)) - 2) * 2) + 1, 1, 15)
+            : (uint)Math.Clamp(MathF.Round((MathF.Log2(width) - 1) * 5) + 16, 16, 63);
+        return away | (across < 0 ? 0x100u : 0) | (wide << 9);
+    }
+
+    /// <summary>What <see cref="PackRiver"/> packed; the width is <see cref="NoRiver"/> where there is none.</summary>
+    public static (float Across, float Width) UnpackRiver(uint packed)
+    {
+        var (away, wide) = (packed & 0xFF, (packed >> 9) & 63);
+        var across = away == 0 ? 0 : MathF.Pow(2, ((away - 1f) / 16) - 4);
+        return ((packed & 0x100) != 0 ? -across : across, wide == 0 ? NoRiver : wide < 16 ? -MathF.Pow(2, 2 + ((wide - 1f) / 2)) : MathF.Pow(2, 1 + ((wide - 16f) / 5)));
+    }
+
     private static uint Line(in LiquidSample sample)
     {
-        var (across, width) = sample.RiverWidth == 0 ? (0, NoRiver) : (sample.Across, sample.RiverWidth);
-        var (low, high) = ((short)Math.Clamp(MathF.Round(across * 16), short.MinValue, short.MaxValue), (short)Math.Clamp(MathF.Round(width * 8), short.MinValue, short.MaxValue));
-        return (ushort)low | ((uint)(ushort)((high & ~1) | (sample.IsRiver ? 1 : 0)) << 16);
+        var (one, other) = (PackRiver(sample.Across, sample.RiverWidth), PackRiver(sample.OtherAcross, sample.OtherWidth));
+        return (sample.IsOddRiver ? other | (one << 15) : one | (other << 15)) | (sample.IsRiver ? 1u << 31 : 0);
     }
 
     /// <summary>Whether a river too narrow for the Node's grid runs beside a sample, border left out: then triangles there may show it, wet or
     /// not. Of a Node with liquid.</summary>
     /// <param name="index">The sample's (<see cref="IndexOf"/>).</param>
-    public bool IsBesideLine(int index) => IsLine((short)_lines[index] / 16f, (short)(_lines[index] >> 16) / 8f, _spacing);
+    public bool IsBesideLine(int index)
+    {
+        var (one, other) = (UnpackRiver(_lines[index]), UnpackRiver(_lines[index] >> 15));
+        return IsLine(one.Across, one.Width, _spacing) || IsLine(other.Across, other.Width, _spacing)
+            || (_hasThird && UnpackRiver(_thirds[index]) is var (across, width) && IsLine(across, width, _spacing));
+    }
 
     // A triangle's corners take their numbers from at most three samples away. At every second row and column the grid is twice as wide.
     private static bool IsLine(float across, float width, double spacing) => width > 0 && 4 * spacing > width && Math.Abs(across) <= (width / 2) + (3 * spacing);
@@ -219,7 +257,7 @@ public sealed class SurfaceChunk
                     (Liquid, LiquidLevel) = (sample.Kind, sample.Level);
                 }
 
-                line ??= sample.Kind is not null && IsLine(sample.Across, sample.RiverWidth, _spacing) ? sample : null;
+                line ??= sample.Kind is not null && (IsLine(sample.Across, sample.RiverWidth, _spacing) || IsLine(sample.OtherAcross, sample.OtherWidth, _spacing)) ? sample : null;
             }
         }
 
@@ -235,10 +273,45 @@ public sealed class SurfaceChunk
             _lines[i] = Line(liquid[i]);
         }
 
+        FindThird(liquid);
         _hasDepths = true;
 
         // Kinds belong to the Surface: a scratch must not keep them alive.
         Array.Clear(liquid);
+    }
+
+    // Where two rivers of one kind near each other are drawn by their lines, the narrower one gets lines of its own, at all samples of the Node. If both
+    // kinds have such a pair, the one that has it at more samples.
+    private void FindThird(LiquidSample[] liquid)
+    {
+        var (even, odd) = (0, 0);
+        for (var i = 0; i < TileLength; i++)
+        {
+            ref readonly var sample = ref liquid[i];
+            even += sample.IsCrowded.Even && IsLine(sample.Narrowest.Even.Across, sample.Narrowest.Even.Width, _spacing) ? 1 : 0;
+            odd += sample.IsCrowded.Odd && IsLine(sample.Narrowest.Odd.Across, sample.Narrowest.Odd.Width, _spacing) ? 1 : 0;
+        }
+
+        _hasThird = even + odd > 0;
+        if (!_hasThird)
+        {
+            return;
+        }
+
+        if (_thirds.Length == 0)
+        {
+            _thirds = new uint[TileLength];
+        }
+
+        for (var i = 0; i < TileLength; i++)
+        {
+            ref readonly var sample = ref liquid[i];
+            var (isCrowded, narrowest) = odd > even ? (sample.IsCrowded.Odd, sample.Narrowest.Odd) : (sample.IsCrowded.Even, sample.Narrowest.Even);
+            var own = sample.IsOddRiver == odd > even;
+            var side = isCrowded ? narrowest : own ? new RiverSide(sample.Across, sample.RiverWidth) : new RiverSide(sample.OtherAcross, sample.OtherWidth);
+            _thirds[i] = PackRiver(side.Across, side.Width);
+            _lines[i] |= HasThird;
+        }
     }
 
     /// <summary>The heights in metres above the Surface's radius, border included.</summary>

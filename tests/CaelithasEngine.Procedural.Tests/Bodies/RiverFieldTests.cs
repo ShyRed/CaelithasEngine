@@ -38,7 +38,7 @@ public sealed class RiverFieldTests
             hash.Add<double>([height, water]);
         }
 
-        Assert.Equal("0564c3f4b274cbdbd8306b880a4279da", hash.ToString());
+        Assert.Equal("b3634f1af05fff232e76736534222b72", hash.ToString());
     }
 
     // Also on a body of which all is smaller, as its cells are: these maps are coarse, so it has a sixteenth of Earth's radius.
@@ -120,28 +120,36 @@ public sealed class RiverFieldTests
         Assert.True(lost <= 9 && beyond <= 3, $"At {lost} of 300 places the numbers don't cross 0 at the river's middle, and {beyond} of 100 rivers go on above their spring.");
     }
 
-    // Drawn on a coarse grid a river needs its numbers at all places around it. Beside a joint the narrower river is the nearer one at some of them,
-    // and the wider one broke there.
+    // Drawn on a coarse grid a river needs its numbers at all places around it. Beside a joint a place has those of both rivers, so that each is
+    // whole right into the other: with the nearest one's alone the wider one broke there, or the narrower one ended before it.
     [Fact]
-    public void Rivers_AreWholeWhereNarrowerOnesJoin_OnTheGridTheyAreDrawnOn()
+    public void Rivers_ThatJoin_AreBothWhole_OnTheGridTheyAreDrawnOn()
     {
         var body = Body.Of(1);
         var random = new Random(17);
-        var (places, broken, nearest) = (0, 0, 0);
-        foreach (var (wide, place, way) in body.BesideJoints(random).Take(300))
+        var (places, lost, alone) = (0, 0, 0);
+        foreach (var (wide, narrow) in body.BesideJoints(random).Take(300))
         {
-            // 100 m beyond its banks, on a grid that needs its numbers there.
-            var off = (wide / 2) + 100;
-            foreach (var aside in (double[])[-off, off])
+            // As far beyond their banks as places lie that need their numbers, on the coarsest grid that shows the narrower one; and that one on its
+            // last way, at its end and a little past it, in the other's water.
+            var off = Math.Min(60 + (2 * narrow.Width), 200);
+            var grid = off / 1.42;
+            foreach (var (river, ahead) in ((River, double)[])[(wide, 0), (narrow, -1.5 * grid), (narrow, -0.5 * grid), (narrow, 0), (narrow, Math.Min(0.4 * wide.Width, grid))])
             {
-                var beside = Unit(place + (double3.Cross(place, way) * (aside / body.Radius)));
-                places++;
-                broken += body.River(beside, off / 1.3).Width is > 0 and var drawn && drawn < 0.8 * wide ? 1 : 0;
-                nearest += body.River(beside).Width is > 0 and var near && near < 0.8 * wide ? 1 : 0;
+                foreach (var aside in (double[])[-off - (river.Width / 2), off + (river.Width / 2)])
+                {
+                    var beside = Unit(river.Place + (((river.Way * ahead) + (double3.Cross(river.Place, river.Way) * aside)) * (1 / body.Radius)));
+                    var both = body.River(beside, grid);
+                    places++;
+                    lost += IsOf(both.Width) || IsOf(both.OtherWidth) || IsOf(both.Narrow.Width) || IsOf(both.OtherNarrow.Width) ? 0 : 1;
+                    alone += IsOf(both.Width) ? 0 : 1;
+                }
+
+                bool IsOf(double width) => width > 0.75 * river.Width && width < 1.33 * river.Width;
             }
         }
 
-        Assert.True(places > 200 && nearest > 0.05 * places && broken < 0.1 * nearest, $"Of {places} places beside the wider of two rivers {broken} go by a narrower one, and {nearest} if all go by the nearest.");
+        Assert.True(places > 1_000 && alone > 0.2 * places && lost < 0.1 * alone, $"At {lost} of {places} places beside two rivers that join the numbers of one are missing, and at {alone} if a place had one river's.");
     }
 
     // In high mountains a valley may lie hundreds of metres under open land. Where two rivers are equally near the ground goes over from the one's
@@ -238,6 +246,8 @@ public sealed class RiverFieldTests
         return beside * (1 / beside.Length());
     }
 
+    private readonly record struct River(double Width, double3 Place, double3 Way);
+
     private sealed class Body
     {
         private const double Earths = 6_371_000;
@@ -282,8 +292,8 @@ public sealed class RiverFieldTests
             return (_field.Height(ref look, 1_500, 2_500, 0, out _), look.Least);
         }
 
-        // Places on a river up to 800 m above where another one joins it that is at most three quarters as wide, its width there and the way it takes.
-        public IEnumerable<(double Width, double3 Place, double3 Way)> BesideJoints(Random random)
+        // Places on a river up to 800 m above where another one joins it that is at most three quarters as wide, and that one's end.
+        public IEnumerable<(River Wide, River Narrow)> BesideJoints(Random random)
         {
             var rivers = _ends.Rivers;
             foreach (var (joined, last) in rivers.Branches.ToArray())
@@ -295,12 +305,20 @@ public sealed class RiverFieldTests
 
                 var (reach, side) = (_ends.Reach(joined), _ends.Reach(last));
                 var most = 800 / ((reach.At(1).Direction - reach.At(0).Direction).Length() * Radius);
-                var t = Math.Clamp(rivers.PlaceOfJoint(joined, rivers.CellOf(last), rivers.DischargeOf(last)) - (most * random.NextDouble()), 0, 0.99);
-                var (here, next) = (reach.At(t), reach.At(t + 0.001).Direction);
-                if (reach.End == 1 && side.At(side.End).Width < 0.75 * here.Width)
+                var t = Math.Clamp(rivers.PlaceOfJoint(joined, last) - (most * random.NextDouble()), 0, 0.99);
+                var (wide, narrow) = (On(reach, t), On(side, side.End));
+                if (reach.End == 1 && narrow.Width < 0.75 * wide.Width)
                 {
-                    yield return (here.Width, here.Direction, (next - here.Direction) * (1 / (next - here.Direction).Length()));
+                    yield return (wide, narrow);
                 }
+            }
+
+            static River On(RiverReach reach, double at)
+            {
+                var (here, before) = (reach.At(at), reach.At(Math.Max(at - 0.001, 0)).Direction);
+                var next = at < 0.001 ? reach.At(at + 0.001).Direction : here.Direction;
+                var way = next - (at < 0.001 ? here.Direction : before);
+                return new River(here.Width, here.Direction, way * (1 / way.Length()));
             }
         }
 

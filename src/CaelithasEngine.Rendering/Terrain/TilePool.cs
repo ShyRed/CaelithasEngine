@@ -36,6 +36,11 @@ internal sealed unsafe class TilePool : ITileUploads, IDisposable
     // And as many for how each sample lies to its river (SurfaceChunk.RiverLines), in a block of their own after all depths.
     public const int LineBytes = Samples * sizeof(uint);
 
+    // A slot in so many can hold a third line a sample (SurfaceChunk.ThirdLines): few Nodes have two rivers of one kind near each other. They lie after
+    // all lines, behind a uint for each slot that says how many uints after the table's start its own begin, 0 for
+    // none.
+    private const int SlotsPerThird = 8;
+
     private readonly GpuDevice _gpu;
     private readonly int _slots;
     private readonly VkBuffer _pool;
@@ -52,6 +57,13 @@ internal sealed unsafe class TilePool : ITileUploads, IDisposable
     private readonly int _slotBytes;
     private readonly int[] _pendingSlots;
     private readonly bool[] _pendingWet;
+    private readonly uint[] _pendingThirds;
+    private readonly int[] _pendingThird;
+    private readonly int[] _thirdOf;
+    private readonly int[] _freeThirds;
+    private readonly int[] _moved;
+    private int _freeThirdCount;
+    private int _movedCount;
     private int _pendingCount;
     private bool _disposed;
 
@@ -70,7 +82,18 @@ internal sealed unsafe class TilePool : ITileUploads, IDisposable
         _slotBytes = SlotBytes + (canChange ? ChangeBytes : 0);
         _pendingSlots = new int[maxIntegrations];
         _pendingWet = new bool[maxIntegrations];
-        Bytes = (long)slots * (_slotBytes + (liquid ? DepthBytes + LineBytes : 0));
+        _pendingThirds = new uint[_pendingDepths.Length];
+        _pendingThird = new int[maxIntegrations];
+        _moved = new int[2 * maxIntegrations];
+        _thirdOf = new int[slots];
+        Array.Fill(_thirdOf, -1);
+        _freeThirds = new int[liquid ? Math.Max(slots / SlotsPerThird, 1) : 0];
+        for (; _freeThirdCount < _freeThirds.Length; _freeThirdCount++)
+        {
+            _freeThirds[_freeThirdCount] = _freeThirds.Length - 1 - _freeThirdCount;
+        }
+
+        Bytes = (long)slots * (_slotBytes + (liquid ? DepthBytes + LineBytes : 0)) + (liquid ? (slots * (long)sizeof(uint)) + (_freeThirds.Length * (long)LineBytes) : 0);
         var info = new VkBufferCreateInfo
         {
             Size = (Brutal.ByteSize64)Bytes,
@@ -85,7 +108,7 @@ internal sealed unsafe class TilePool : ITileUploads, IDisposable
         {
             for (var i = 0; i < _staging.Length; i++)
             {
-                _staging[i] = CreateStaging(maxIntegrations * (_slotBytes + (liquid ? DepthBytes + LineBytes : 0)));
+                _staging[i] = CreateStaging(maxIntegrations * (_slotBytes + (liquid ? DepthBytes + (2 * LineBytes) + (2 * sizeof(uint)) : 0)));
             }
         }
         catch
@@ -110,6 +133,9 @@ internal sealed unsafe class TilePool : ITileUploads, IDisposable
     // Where their lines start, likewise.
     public ulong LineAddress => DepthAddress == 0 ? 0 : DepthAddress + ((ulong)_slots * DepthBytes);
 
+    // Where the table of third lines starts, likewise.
+    public ulong ThirdAddress => DepthAddress == 0 ? 0 : LineAddress + ((ulong)_slots * LineBytes);
+
     // The unit TerrainPosition encodes this terrain's points and eye in.
     public double Unit => _unit;
 
@@ -119,7 +145,7 @@ internal sealed unsafe class TilePool : ITileUploads, IDisposable
     public long Bytes { get; }
 
     [HotPath]
-    public void Write(int slot, SurfaceChunk chunk)
+    public void Write(int slot, SurfaceChunk chunk, ReadOnlySpan<long> drawn, long frame)
     {
         if (_pendingCount == _pendingSlots.Length)
         {
@@ -153,7 +179,67 @@ internal sealed unsafe class TilePool : ITileUploads, IDisposable
         depths.CopyTo(_pendingDepths.AsSpan(DepthAddress == 0 ? 0 : _pendingCount * Samples));
         (DepthAddress == 0 ? [] : chunk.RiverLines).CopyTo(_pendingLines.AsSpan(DepthAddress == 0 ? 0 : _pendingCount * Samples));
         _pendingWet[_pendingCount] = depths.Length > 0;
+        TakeThird(slot, DepthAddress == 0 ? [] : chunk.ThirdLines, drawn, frame);
         _pendingSlots[_pendingCount++] = slot;
+    }
+
+    // Gives a slot room for its third lines, or takes it back. With none left, the slot least lately drawn gives up its own, but never one drawn in this
+    // Frame: with more of those than there is room for, the last built are drawn with two lines a sample, and stay so. Earlier Frames may still read what
+    // is overwritten: the copy waits for them, as for the rest of the slot.
+    private void TakeThird(int slot, ReadOnlySpan<uint> thirds, ReadOnlySpan<long> drawn, long frame)
+    {
+        ref var third = ref _thirdOf[slot];
+        if (thirds.Length == 0)
+        {
+            if (third >= 0)
+            {
+                _freeThirds[_freeThirdCount++] = third;
+                third = -1;
+            }
+        }
+        else if (third < 0)
+        {
+            third = _freeThirdCount > 0 ? _freeThirds[--_freeThirdCount] : TakeOldestThird(drawn, frame);
+        }
+
+        _pendingThird[_pendingCount] = third;
+        if (thirds.Length > 0)
+        {
+            Move(slot);
+            thirds.CopyTo(_pendingThirds.AsSpan(_pendingCount * Samples));
+        }
+    }
+
+    private int TakeOldestThird(ReadOnlySpan<long> drawn, long frame)
+    {
+        var (oldest, last) = (-1, frame);
+        for (var slot = 0; slot < _slots; slot++)
+        {
+            // One that this Frame uploads has its lines on their way there.
+            if (_thirdOf[slot] >= 0 && drawn[slot] < last && !_pendingSlots.AsSpan(0, _pendingCount).Contains(slot))
+            {
+                (oldest, last) = (slot, drawn[slot]);
+            }
+        }
+
+        if (oldest < 0)
+        {
+            return -1;
+        }
+
+        var third = _thirdOf[oldest];
+        _thirdOf[oldest] = -1;
+        Move(oldest);
+        return third;
+    }
+
+    // The table's entry of a slot changes: once an upload, however often it does.
+    private void Move(int slot)
+    {
+        if (!_moved.AsSpan(0, _movedCount).Contains(slot))
+        {
+            _moved[_movedCount++] = slot;
+        }
     }
 
     // Before the Views pass's rendering scope: copies what Prepare integrated into the pool.
@@ -185,7 +271,19 @@ internal sealed unsafe class TilePool : ITileUploads, IDisposable
             MemoryMarshal.AsBytes(_pendingDepths.AsSpan(0, _pendingCount * Samples)).CopyTo(new Span<byte>(staging.Mapped + depths, _pendingCount * DepthBytes));
         }
 
-        var end = DepthAddress != 0 ? lines + (_pendingCount * LineBytes) : _canChange ? changes + (_pendingCount * ChangeBytes) : lows + (_pendingCount * LowBytes);
+        var thirds = lines + (_pendingSlots.Length * LineBytes);
+        var starts = thirds + (_pendingSlots.Length * LineBytes);
+        if (DepthAddress != 0)
+        {
+            MemoryMarshal.AsBytes(_pendingThirds.AsSpan(0, _pendingCount * Samples)).CopyTo(new Span<byte>(staging.Mapped + thirds, _pendingCount * LineBytes));
+            for (var i = 0; i < _movedCount; i++)
+            {
+                var third = _thirdOf[_moved[i]];
+                ((uint*)(staging.Mapped + starts))[i] = third < 0 ? 0 : (uint)(_slots + (third * Samples));
+            }
+        }
+
+        var end = DepthAddress != 0 ? starts + (_movedCount * sizeof(uint)) : _canChange ? changes + (_pendingCount * ChangeBytes) : lows + (_pendingCount * LowBytes);
         GpuDevice.Check(_gpu.Allocator.FlushAllocation(staging.Memory, default, (Brutal.ByteSize)end), "vmaFlushAllocation");
 
         // Write after read: earlier Frames may still draw the slots being rewritten.
@@ -202,9 +300,10 @@ internal sealed unsafe class TilePool : ITileUploads, IDisposable
         };
         Barrier(commands, barrier);
 
-        var regions = stackalloc VkBufferCopy[5 * _pendingCount];
+        var regions = stackalloc VkBufferCopy[(6 * _pendingCount) + _movedCount];
         var count = 2 * _pendingCount;
         var highs = (long)_slots * HighBytes;
+        var firstThird = (long)_slots * (_slotBytes + DepthBytes + LineBytes);
         for (var i = 0; i < _pendingCount; i++)
         {
             var slot = (long)_pendingSlots[i];
@@ -244,7 +343,26 @@ internal sealed unsafe class TilePool : ITileUploads, IDisposable
                     DstOffset = (Brutal.ByteSize64)(((long)_slots * (_slotBytes + DepthBytes)) + (slot * LineBytes)),
                     Size = (Brutal.ByteSize64)LineBytes,
                 };
+                if (_pendingThird[i] >= 0)
+                {
+                    regions[count++] = new VkBufferCopy
+                    {
+                        SrcOffset = (Brutal.ByteSize64)(thirds + ((long)i * LineBytes)),
+                        DstOffset = (Brutal.ByteSize64)(firstThird + ((long)_slots * sizeof(uint)) + ((long)_pendingThird[i] * LineBytes)),
+                        Size = (Brutal.ByteSize64)LineBytes,
+                    };
+                }
             }
+        }
+
+        for (var i = 0; i < _movedCount; i++)
+        {
+            regions[count++] = new VkBufferCopy
+            {
+                SrcOffset = (Brutal.ByteSize64)(starts + ((long)i * sizeof(uint))),
+                DstOffset = (Brutal.ByteSize64)(firstThird + ((long)_moved[i] * sizeof(uint))),
+                Size = (Brutal.ByteSize64)sizeof(uint),
+            };
         }
 
         table.vkCmdCopyBuffer.Invoke(commands, staging.Buffer, _pool, count, regions);
@@ -255,7 +373,7 @@ internal sealed unsafe class TilePool : ITileUploads, IDisposable
             DstStageMask = VkPipelineStageFlags2.VertexShaderBit,
             DstAccessMask = VkAccessFlags2.ShaderStorageReadBit,
         });
-        _pendingCount = 0;
+        (_pendingCount, _movedCount) = (0, 0);
     }
 
     public void Dispose()

@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Core.Maths;
 using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasEngine.Procedural.Bodies;
@@ -33,6 +34,10 @@ internal sealed class RiverNetwork
 
     // The same as Farthest on a river's last stretch, which ends where it touches the other one, and that is hardly ever before its middle.
     private const double FarthestOnTheLast = 0.4;
+
+    // How far before and after their place branches from the left and the right come in, and the nearest to the node, as shares of the reach: some 300 m
+    // of one between two fine cells.
+    private const double JointsAside = 0.03, LeastDown = 0.02;
     private const double Bow = 0.7;
 
     private readonly BodyGrid _grid;
@@ -47,6 +52,9 @@ internal sealed class RiverNetwork
 
     // Mouths that lie on a river of another network, and where its curve passes there; by node.
     private readonly Dictionary<int, Joint> _onOthers = [];
+
+    private readonly bool[] _isOdd;
+    private readonly bool _isPiece;
 
     // The last nodes of those that go on as a river of the other network: of all that come to its source, or bring more than it has, the largest.
     private readonly HashSet<int> _feeds = [];
@@ -64,7 +72,7 @@ internal sealed class RiverNetwork
     /// <param name="others">The network a <see cref="RiverCell.Joint"/> lies in.</param>
     public RiverNetwork(BodyGrid grid, RiverShape shape, double least, IReadOnlyList<RiverCell> cells, bool isPiece = false, RiverNetwork? others = null)
     {
-        (_grid, _shape, Others) = (grid, shape, others);
+        (_grid, _shape, Others, _isPiece) = (grid, shape, others, isPiece);
         _cubicMetres = shape.CubicMetres;
         var enough = RiverShape.DischargeOf(least) / _cubicMetres;
 
@@ -154,14 +162,33 @@ internal sealed class RiverNetwork
         foreach (var group in _branchesOnOthers.GroupBy(on => on.Joined))
         {
             var last = group.MaxBy(on => (_water[on.Last], _cells[on.Last])).Last;
-            var isAtNode = others!.PlaceOfJoint(group.Key, _cells[last], DischargeOf(last)) == 0;
+            var isAtNode = others!.PlaceOfJoint(group.Key, grid.Direction(_cells[last]), DischargeOf(last)) == 0;
             if (isAtNode && (others.AboveOf(group.Key) < 0 || DischargeOf(last) > others.DischargeOf(group.Key)))
             {
                 _feeds.Add(last);
             }
         }
 
+        // One that feeds another's source goes on as that one.
+        _isOdd = new bool[_rivers.Length];
+        for (var river = 0; river < _rivers.Length; river++)
+        {
+            var (first, joins) = (_rivers[river].First, _rivers[river].Joins);
+            _isOdd[river] = joins >= 0 ? !_isOdd[_riverOf[joins]] : _onOthers.TryGetValue(first, out var on) && others!.IsOdd(on.Node) == _feeds.Contains(first + 1);
+        }
+
         _mouths = [.. _rivers.Where(river => river.End == RiverEnd.Water).Select(river => (_cells[river.First], river.First + 1)).Order()];
+    }
+
+    /// <summary>Whether a node's river comes to the sea, a lake or the edge of what is known by an odd number of other rivers. So two that join always
+    /// differ.</summary>
+    public bool IsOdd(int node) => _isOdd[_riverOf[node]];
+
+    /// <summary>How wide the river is that a node's river joins, there; 0 where it ends in no other.</summary>
+    public double IntoOf(int node)
+    {
+        var river = _rivers[_riverOf[node]];
+        return river.Joins >= 0 ? RiverShape.WidthOf(DischargeOf(river.Joins)) : _onOthers.TryGetValue(river.First, out var on) ? RiverShape.WidthOf(Others!.DischargeOf(on.Node)) : 0;
     }
 
     /// <summary>All rivers, each after the one it ends in.</summary>
@@ -253,7 +280,7 @@ internal sealed class RiverNetwork
         var aside = isSource ? double3.Cross(from.Place, third) * (Bow * ((2 * own.At(5).ToUnitDouble()) - 1)) : default;
 
         var waters = WatersOf(node, to);
-        Joint? comesIn = _onOthers.TryGetValue(to, out var other) ? other : to != node - 1 ? JointAt(to, _cells[node], water) : null;
+        Joint? comesIn = _onOthers.TryGetValue(to, out var other) ? other : to != node - 1 ? JointAt(to, _grid.Direction(_cells[node]), water) : null;
         if (comesIn is { } joint)
         {
             // Rivers come together at an acute angle, downstream.
@@ -290,25 +317,58 @@ internal sealed class RiverNetwork
     /// <summary>Where a node stands on a river of <see cref="Others"/>, if it does.</summary>
     public bool TryGetJoint(int node, out Joint joint) => _onOthers.TryGetValue(node, out joint);
 
-    /// <summary>Where along the reach below it a node's river takes in a branch: 0 at the node to 1 at the next one. Many branches at one
-    /// node would make a star, so small ones come in farther down.</summary>
+    /// <summary>Where along the reach below it a node's river takes in a branch: 0 at the node to 1 at the next one. All at the node would make a
+    /// star, and two side by side can't both be drawn whole on a coarse grid (<see cref="RiverField"/>). So one that comes from farther down
+    /// comes in farther down, and one from the left a little before one from the right: no two from different cells at one place, and none across
+    /// another's way.</summary>
     /// <param name="node">The node the branch runs to.</param>
-    /// <param name="cell">The branch's last cell.</param>
-    /// <param name="discharge">What it brings, in cubic metres a second.</param>
+    /// <param name="from">The middle of the branch's last cell.</param>
+    /// <param name="discharge">What it brings, in cubic metres a second. Of a river that begins at the node more than half goes on as that river, so it
+    /// comes in right there.</param>
     [HotPath]
-    public double PlaceOfJoint(int node, int cell, double discharge)
+    public double PlaceOfJoint(int node, double3 from, double discharge)
     {
         // A mouth has nothing below it.
-        var river = _rivers[RiverOf(node)];
-        return DownOf(node) < 0 ? 0 : (node == river.First ? FarthestOnTheLast : Farthest) * _shape.Seed.At((ulong)cell).At(4).ToUnitDouble() * Math.Clamp(1 - (3 * discharge / DischargeOf(node)), 0, 1);
+        var (river, down) = (_rivers[RiverOf(node)], DownOf(node));
+        if (down < 0 || (AboveOf(node) < 0 && 2 * discharge > DischargeOf(node)))
+        {
+            return 0;
+        }
+
+        var here = _grid.Direction(_cells[node]);
+        var way = _grid.Direction(_cells[down]) - here;
+        var off = from - here;
+        var (ahead, square) = (double3.Dot(off, way), double3.Dot(way, way));
+        var isLeft = double3.Dot(double3.Cross(way, off), here) > 0;
+        var most = node == river.First ? FarthestOnTheLast : Farthest;
+        double along, aside;
+        if (_isPiece)
+        {
+            // From one of the cells around, by the angle to the way: from straight behind, at 0, to beside the next cell, in steps of 45 degrees.
+            var cosine = Math.Clamp(ahead / Math.Sqrt(square * double3.Dot(off, off)), -1, 1);
+            var angle = cosine <= -1 ? Math.PI : 2 * DetMath.Atan(Math.Sqrt((1 - cosine) / (1 + cosine)));
+            (along, aside) = (Math.Clamp((Math.PI - angle) / (0.75 * Math.PI), 0, 1), JointsAside);
+        }
+        else
+        {
+            // From one of many smaller cells: by where it lies along the way, and of two abreast by how far from it.
+            (along, aside) = (Math.Clamp(0.5 + (0.42 * ahead / square), 0, 1), JointsAside + (0.06 * Math.Sqrt(Math.Max((double3.Dot(off, off) / square) - (ahead / square * ahead / square), 0))));
+        }
+
+        return Math.Clamp(LeastDown + JointsAside + ((most - LeastDown - JointsAside) * along) + (isLeft ? -aside : aside), LeastDown, 0.98);
     }
 
+    /// <summary>The same for one of these rivers that joins another of them.</summary>
+    /// <param name="node">The node it runs to.</param>
+    /// <param name="last">Its last node.</param>
+    public double PlaceOfJoint(int node, int last) => PlaceOfJoint(node, _grid.Direction(_cells[last]), DischargeOf(last));
+
     /// <summary>The place itself, the way the river takes there and its level.</summary>
-    /// <param name="node">As for <see cref="PlaceOfJoint"/>, as are the others.</param>
-    /// <param name="cell">The branch's last cell.</param>
+    /// <param name="node">As for <see cref="PlaceOfJoint(int, double3, double)"/>, as are the others.</param>
+    /// <param name="from">The middle of the branch's last cell.</param>
     /// <param name="discharge">What it brings.</param>
     [HotPath]
-    public Joint JointAt(int node, int cell, double discharge)
+    public Joint JointAt(int node, double3 from, double discharge)
     {
         if (DownOf(node) < 0)
         {
@@ -317,7 +377,7 @@ internal sealed class RiverNetwork
             return new Joint(end.Curve, default, _levels[node], node, end.Bent);
         }
 
-        var (reach, t) = (Reach(node), PlaceOfJoint(node, cell, discharge));
+        var (reach, t) = (Reach(node), PlaceOfJoint(node, from, discharge));
         return new Joint(reach.BeforeBending(t), reach.AlongAt(t), reach.LevelAt(t), node, reach.BentAt(t));
     }
 

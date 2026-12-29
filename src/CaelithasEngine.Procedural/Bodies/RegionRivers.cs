@@ -388,7 +388,7 @@ internal sealed class RegionRivers
                 made = made with { Mouth = _grid.BodyCell(next), MouthLevel = _level[next] };
                 if (node >= 0)
                 {
-                    var joint = _waters.Rivers.JointAt(node, _grid.BodyCell(cell), _flow[cell] * _waters.Shape.CubicMetres);
+                    var joint = _waters.Rivers.JointAt(node, _whole.Direction(_grid.BodyCell(cell)), _flow[cell] * _waters.Shape.CubicMetres);
                     made = made with { MouthLevel = (float)joint.Level, Joint = joint };
                 }
             }

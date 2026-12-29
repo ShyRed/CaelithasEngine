@@ -72,6 +72,25 @@ public readonly record struct LiquidSample
     /// <summary>Whether the liquid is that river's, and not a sea's that stands higher.</summary>
     public bool IsRiver { get; init; }
 
+    /// <summary>Whether that river comes to the sea or a lake by an odd number of other rivers: so two that join always differ. False where nobody
+    /// knows.</summary>
+    public bool IsOddRiver { get; init; }
+
+    /// <summary>As <see cref="Across"/>, for the nearest river of the other kind (<see cref="IsOddRiver"/>): the one this one joins, or one that joins
+    /// it. So who draws rivers by lines draws each of the two right into the other. Only from <see cref="ISurface.BuildLiquid"/>.</summary>
+    public float OtherAcross { get; init; }
+
+    /// <summary>How wide that one is, as <see cref="RiverWidth"/>; 0 where none is near.</summary>
+    public float OtherWidth { get; init; }
+
+    /// <summary>The narrowest river near of each kind, the first being those that aren't <see cref="IsOddRiver"/>, where two or more of the kind are
+    /// near: none of the two above can be all of them, so who draws rivers by lines draws this one by itself. Where only one is near it is that
+    /// one. Only from <see cref="ISurface.BuildLiquid"/>.</summary>
+    public (RiverSide Even, RiverSide Odd) Narrowest { get; init; }
+
+    /// <summary>Whether two or more of either kind are near, so that <see cref="Narrowest"/> says more than the others.</summary>
+    public (bool Even, bool Odd) IsCrowded { get; init; }
+
     /// <summary>How deep a height lies under the liquid's surface, in metres; 0 above it and without liquid.</summary>
     /// <param name="height">Metres above the Surface's radius: the ground's, or a hull's or a swimmer's.</param>
     public double DepthAt(double height) => Math.Max(0, Level - height);

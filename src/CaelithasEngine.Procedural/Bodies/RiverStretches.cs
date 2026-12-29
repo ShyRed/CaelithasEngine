@@ -215,6 +215,12 @@ internal sealed class RiverStretches
         /// <summary>Which river it is of: two with one number are of the same.</summary>
         public int River { get; set; }
 
+        /// <summary>As <see cref="RiverNetwork.IsOdd"/>.</summary>
+        public bool IsOdd { get; set; }
+
+        /// <summary>How wide the river is that its own one joins at the end of this reach (<see cref="RiverNetwork.IntoOf"/>); 0 for none.</summary>
+        public float Into { get; set; }
+
         /// <summary>Whether its river begins with its first piece.</summary>
         public bool IsFirst { get; set; }
 
@@ -264,6 +270,12 @@ internal sealed class RiverStretches
 
         /// <summary>As <see cref="Bend.River"/>.</summary>
         public int River { get; set; }
+
+        /// <summary>As <see cref="RiverNetwork.IsOdd"/>.</summary>
+        public bool IsOdd { get; set; }
+
+        /// <summary>How wide the river is that its own one joins at the end of this reach (<see cref="RiverNetwork.IntoOf"/>); 0 for none.</summary>
+        public float Into { get; set; }
 
         /// <summary>How many straight stretches it is taken as.</summary>
         public int Stretches { get; set; }
@@ -322,6 +334,9 @@ internal sealed class RiverStretches
 
         /// <summary>Whether nothing has taken its place yet.</summary>
         public bool Holds(long at) => _end - at <= _all.Length;
+
+        /// <summary>Whether nothing will either while a quarter of the room is given out anew.</summary>
+        public bool HoldsOn(long at) => _end - at <= _all.Length - (_all.Length / 4);
 
         public Span<T> From(long at, int count) => _all.AsSpan((int)(at % _all.Length), count);
     }
@@ -411,6 +426,9 @@ internal sealed class RiverStretches
     internal sealed class Desk
     {
         private const int Measures = 4;
+
+        // More than any place asks for: 74 at most, of 86 million around rivers of the menu's planets.
+        private const int BendsAtOnce = 96;
 
         private readonly Ring<Course> _courses = new(192);
         private readonly Ring<Bend> _bends = new(384);
@@ -542,7 +560,8 @@ internal sealed class RiverStretches
         public Bend? BendAt(RiverStretches of, RiverCells? small, (int Node, int Stretch) whose, double3 direction, float away, out ulong groups)
         {
             var key = KeyOf(whose.Node < 0 ? small : null, ((whose.Node & int.MaxValue) * (long)Most) + whose.Stretch);
-            if (!_bends.TryGet(key, out var bend) || !_pieces.Holds(bend.At))
+            // The nearest one is read again once all others near a place are laid out: none of those may take its room.
+            if (!_bends.TryGet(key, out var bend, BendsAtOnce) || !_pieces.HoldsOn(bend.At))
             {
                 Begin(of, bend ??= _bends.Add(key), Lay(of, small, whose.Node), whose.Stretch);
             }
@@ -618,6 +637,8 @@ internal sealed class RiverStretches
             var width = RiverShape.WidthOf(reach.Most) / of._size;
             (course.Reach, course.Middle) = (reach, places[stretches / 2]);
             course.River = (2 * ends.Rivers.RiverOf(node & int.MaxValue)) + (node < 0 ? 1 : 0);
+            course.IsOdd = ends.Rivers.IsOdd(node & int.MaxValue);
+            course.Into = reach.IsLast ? (float)(ends.Rivers.IntoOf(node & int.MaxValue) / of._size) : 0;
             course.IsSpring = ends.Rivers.AboveOf(node & int.MaxValue) is var above && (above < 0 || !ends.HasWater(above));
             Span<double> lengths = stackalloc double[stretches];
             Span<double> turns = stackalloc double[stretches + 1];
@@ -1010,7 +1031,7 @@ internal sealed class RiverStretches
 
             (bend.Steps, bend.Widest, bend.Laid, bend.Farthest) = (steps, widest, 0, 0);
             (bend.Count, bend.Banks, bend.Deep) = ((steps + Lanes - 1) / Lanes, (float)(BanksOf(reach) / of._size), (float)(1.5 * RiverShape.DepthOf(reach.Most) / of._size));
-            bend.River = course.River;
+            (bend.River, bend.IsOdd, bend.Into) = (course.River, course.IsOdd, course.Into);
             bend.IsFirst = course.IsSpring && stretch == 0;
             bend.Last = reach.IsLast && at[Lanes - 1] >= reach.End ? Math.Min(steps, (int)Math.Ceiling(((reach.End * course.Stretches) - stretch) * steps)) - 1 : -1;
             bend.At = _pieces.Take(bend.Count * PieceRows);

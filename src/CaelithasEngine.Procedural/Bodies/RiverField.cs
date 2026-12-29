@@ -202,8 +202,7 @@ internal sealed class RiverField
 
             // Beside a river the ground may lie lower than its water, behind a bank: that doesn't fill.
             water = water > height && !place.IsIn ? height - UnderGround : water;
-            var line = nearest.Of is null ? new RiverWater(0, 0, 0) : LineOf(place.Desk!, nearest, place.Direction);
-            river = (isOne || grid <= 0 ? line : Widest(ref place, nearest.Of!, line, grid)) with { Level = water * _size };
+            river = (nearest.Of is null ? default : isOne || grid <= 0 ? LineOf(place.Desk!, nearest, place.Direction, grid * _radius) : Both(ref place, nearest, grid)) with { Level = water * _size };
         }
 
         return height * _size;
@@ -393,14 +392,20 @@ internal sealed class RiverField
         }
     }
 
-    // Of two rivers near each other the places drawn between take turns to go by the one and the other, and then neither is whole. So a place goes by
-    // the wider one as far from it as such places may lie apart over half a square, the root of 2 of their grid: the wider river stays whole, and the
-    // other one's line ends there. Most triangles with numbers of both are steeper than a river's own then, and show no water (water.slang).
-    private RiverWater Widest(ref Place place, RiverStretches.Bend own, RiverWater line, double grid)
+    // How a place that is drawn on a grid lies to the rivers near it: to one of each kind (RiverNetwork.IsOdd), so that two which join are both
+    // whole, each right into the other's water. Two of one kind near each other can't both be: the places drawn between would take turns to go by the
+    // one and the other. So a place goes by the wider one as far from it as such places may lie apart over half a square, the root of 2 of their
+    // grid: the wider river stays whole, and the other one's line ends there. Most triangles with numbers of both are steeper than a river's own
+    // then, and show no water (water.slang).
+    private RiverWater Both(ref Place place, in Nearest nearest, double grid)
     {
-        var (desk, tile, most) = (place.Desk!, place.Tile!, Math.Sqrt(2) * grid * _radius * _size);
+        var (desk, tile, own, step) = (place.Desk!, place.Tile!, nearest.Of!, grid * _radius);
+        var most = Math.Sqrt(2) * step * _size;
         var rows = desk.RowsOf(tile);
         var whose = desk.WhoseOf(tile);
+        var (line, other) = (LineOf(desk, nearest, place.Direction, step), default(RiverWater));
+        var (narrow, otherNarrow) = (new Ranked(line, own.River), default(Ranked));
+        var (isCrowded, isOtherCrowded) = (false, false);
         for (var k = 0; k < place.Count; k++)
         {
             var group = desk.Which[k];
@@ -409,17 +414,48 @@ internal sealed class RiverField
             {
                 var lane = System.Numerics.BitOperations.TrailingZeroCount(lanes);
                 if (desk.BendAt(_rivers!, place.Small, (whose[group].Node, whose[group].First + lane), place.Direction, away[lane], out var groups) is not { } bend
-                    || bend.River == own.River || 2 * bend.Half * _size <= line.Width)
+                    || bend.River == own.River)
                 {
                     continue;
                 }
 
-                var other = LineOf(desk, NearestOf(bend, desk.PiecesOf(bend), groups, (place.Direction - bend.Middle) * _radius), place.Direction);
-                line = other.Width > line.Width && Math.Abs(other.Across) <= most ? other : line;
+                var found = LineOf(desk, NearestOf(bend, desk.PiecesOf(bend), groups, (place.Direction - bend.Middle) * _radius), place.Direction, step);
+                if (bend.IsOdd == own.IsOdd)
+                {
+                    isCrowded = true;
+                    narrow = narrow.OrNarrower(found, bend.River);
+                    line = IsWiderNear(found, line) ? found : line;
+                    continue;
+                }
+
+                isOtherCrowded |= otherNarrow.IsRiver && otherNarrow.River != bend.River;
+                otherNarrow = otherNarrow.OrNarrower(found, bend.River);
+                if (other.Width == 0 || IsWiderNear(found, other) || (!IsWiderNear(other, found) && Beside(found) < Beside(other)))
+                {
+                    other = found;
+                }
             }
         }
 
-        return line;
+        return line with { OtherAcross = other.Across, OtherWidth = other.Width, Narrow = narrow.Side, OtherNarrow = otherNarrow.Side, IsCrowded = isCrowded, IsOtherCrowded = isOtherCrowded };
+
+        bool IsWiderNear(in RiverWater one, in RiverWater two) => one.Width > two.Width && Math.Abs(one.Across) <= most;
+
+        static double Beside(in RiverWater river) => Math.Abs(river.Across) - (river.Width / 2);
+    }
+
+    // The narrowest river of one kind so far. Of a river's bends the one that lies nearest; of two as narrow the same one at every place.
+    private readonly record struct Ranked(RiverWater Line, int River)
+    {
+        public bool IsRiver => Line.Width != 0;
+
+        public RiverSide Side => new(Line.Across, Line.Width);
+
+        public Ranked OrNarrower(in RiverWater other, int river)
+        {
+            var isBetter = !IsRiver || (river == River ? Math.Abs(other.Across) - (other.Width / 2) < Math.Abs(Line.Across) - (Line.Width / 2) : (other.Full, river).CompareTo((Line.Full, River)) < 0);
+            return isBetter ? new Ranked(other, river) : this;
+        }
     }
 
     private static Nearest NearestOf(RiverStretches.Bend bend, ReadOnlySpan<Vector256<float>> pieces, ulong groups, double3 at)
@@ -448,8 +484,9 @@ internal sealed class RiverField
     }
 
     // How a place lies to the piece of river whose water is nearest. Past the river's first or last place its width runs out at both sides'
-    // pace, so that nothing drawn between points on either side goes on there.
-    private RiverWater LineOf(RiverStretches.Desk desk, in Nearest nearest, double3 direction)
+    // pace, so that nothing drawn between points on either side goes on there. Into another river it goes straight on first, for as many of the
+    // grid's places as a triangle may reach and no farther than that one is wide: else its line would end before it is there.
+    private RiverWater LineOf(RiverStretches.Desk desk, in Nearest nearest, double3 direction, double step)
     {
         var bend = nearest.Of!;
         var pieces = System.Runtime.InteropServices.MemoryMarshal.Cast<Vector256<float>, float>(desk.PiecesOf(bend).Slice((nearest.Piece / 8) * RiverStretches.PieceRows, RiverStretches.PieceRows));
@@ -458,10 +495,12 @@ internal sealed class RiverField
         var off = ((direction - bend.Middle) * _radius) - new double3(pieces[lane], pieces[8 + lane], pieces[(2 * 8) + lane]);
         var along = double3.Dot(off, way) * pieces[(6 * 8) + lane];
         var past = along < 0 && bend.IsFirst && nearest.Piece == 0 ? -along : along > 1 && nearest.Piece == bend.Last ? along - 1 : 0;
-        off -= way * Math.Clamp(along, 0, 1);
+        var on = past > 0 && along > 1 && bend.Into > 0 ? Math.Min(past, Math.Min(1.5 * step, bend.Into) / way.Length()) : 0;
+        past -= on;
+        off -= way * (Math.Clamp(along, 0, 1) + on);
         var side = double3.Dot(double3.Cross(way, off), direction);
         var width = (2 * (pieces[(10 * 8) + lane] + (pieces[(11 * 8) + lane] * Math.Clamp(along, 0, 1)))) - (2 * past * way.Length());
-        return new RiverWater(Dry, (float)(Math.CopySign(off.Length(), side) * _size), (float)(width * _size));
+        return new RiverWater(Dry, (float)(Math.CopySign(off.Length(), side) * _size), (float)(width * _size), bend.IsOdd) { Full = bend.Half };
     }
 
     private static Vector256<float> Eased(Vector256<float> t)
@@ -661,8 +700,25 @@ internal sealed class RiverField
 /// <param name="Level">As high as it stands, above the sea; <see cref="RiverField.Dry"/> where no river is near.</param>
 /// <param name="Across">How far the place lies from the middle of the nearest river, above 0 on its left.</param>
 /// <param name="Width">That river's, from bank to bank: 0 where none is near. Past its first or last place it runs out, on to below 0.</param>
-internal readonly record struct RiverWater(double Level, float Across, float Width)
+/// <param name="IsOdd">As <see cref="LiquidSample.IsOddRiver"/>.</param>
+/// <param name="OtherAcross">As <see cref="LiquidSample.OtherAcross"/>.</param>
+/// <param name="OtherWidth">As <see cref="LiquidSample.OtherWidth"/>.</param>
+internal readonly record struct RiverWater(double Level, float Across, float Width, bool IsOdd = false, float OtherAcross = 0, float OtherWidth = 0)
 {
+    /// <summary>The narrowest of this river's kind near, and of the other kind (<see cref="LiquidSample.Narrowest"/>).</summary>
+    public RiverSide Narrow { get; init; }
+
+    public RiverSide OtherNarrow { get; init; }
+
+    /// <summary>Whether more than one is near of each.</summary>
+    public bool IsCrowded { get; init; }
+
+    public bool IsOtherCrowded { get; init; }
+
+    /// <summary>Half the width of the piece it was read from at its widest, in the field's own metres: to tell the narrower one, as the width runs out
+    /// at an end.</summary>
+    public float Full { get; init; }
+
     /// <summary>No river is near.</summary>
     public static RiverWater None => new(RiverField.Dry, 0, 0);
 }

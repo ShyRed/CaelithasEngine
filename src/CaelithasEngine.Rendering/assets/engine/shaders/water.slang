@@ -30,7 +30,7 @@ struct TerrainWater
     float* depths;       // per Tile Pool slot 67 x 67: how far the level lies above the ground, metres; below 0 on dry
                          // ground, under NoLiquid where there is none
     uint* lines;         // likewise: how each sample lies to its river, SurfaceChunk.RiverLines
-    uint* unused;
+    uint* thirds;        // per slot: where its own begin, counted from here, 0 for none; then those of each slot that has some, SurfaceChunk.ThirdLines
     uint shoreRow;       // the TerrainMaterial's Shore layer, the sea floor's colour near the surface; NoRow for the
                          // stand-in colours
     float slope;         // each wave's steepest slope, before its lean takes from it
@@ -68,26 +68,63 @@ static const float LineLift = 2e-4;
 // so over half a square of the grid by no more than this, the root of 2.
 static const float SteepestAcross = 1.4143;
 
-// A sample beside a river, as it is drawn. Where samples lie farther apart than half the river's width they miss its bed, and it would break
-// into pieces. There the water lies on the ground, and a pixel within half a width of the river's middle shows it.
+// A sample beside rivers, as it is drawn. Where samples lie farther apart than half a river's width they miss its bed, and it would break
+// into pieces. There the water lies on the ground, and a pixel within half a width of the river's middle shows it. Of two rivers that join one is of
+// the first kind and one of the second (LiquidSample.IsOddRiver), so a sample knows both and each is drawn whole, right into the other.
+// A third is there only in a Node where two of one kind come near each other.
 struct RiverSide
 {
-    float across;        // metres from the river's middle, above 0 on its left
-    float half;          // half the width drawn: from 0 where samples lie a quarter of a width apart to all of it at a half
-    float share;         // the same from 0 to 1
+    float3 across;       // metres from each river's middle, above 0 on its left
+    float3 half;         // half the width drawn: from 0 where samples lie a quarter of a width apart to all of it at a half
+    float share;         // the same from 0 to 1, of the river that has most
     float depth;         // of water that shows whatever the river does: a sea's, or the river's own where its bed is found
     float lift;          // from the ground to the liquid's surface
 };
 
-// spacing: how far apart samples lie, on the way to the coarser grid's twice as far, so both draw the same as one takes over.
-RiverSide besideRiver(uint line, float depth, float spacing, float above)
+static const uint HasThird = 0x40000000u;    // SurfaceChunk.HasThird
+static const uint SlotSamples = 67u * 67u;   // a Tile Pool slot's
+
+// SurfaceChunk.UnpackRiver: across and the width.
+float2 unpackedRiver(uint packed)
 {
-    float width = float(int(line) >> 16) * (1.0 / 8.0);
+    float away = float(packed & 0xFFu);
+    float wide = float((packed >> 9) & 63u);
+    float across = away == 0.0 ? 0.0 : exp2(((away - 1.0) / 16.0) - 4.0);
+    float width = wide == 0.0 ? -4096.0 : wide < 16.0 ? -exp2(2.0 + ((wide - 1.0) * 0.5)) : exp2(1.0 + ((wide - 16.0) / 5.0));
+    return float2((packed & 0x100u) != 0u ? -across : across, width);
+}
+
+// at: the sample's place among all slots'. spacing: how far apart samples lie, on the way to the coarser grid's twice as far, so both draw the same as
+// one takes over.
+RiverSide besideRiver(TerrainWater* water, uint at, float depth, float spacing, float above)
+{
+    uint line = water->lines[at];
+    float2 one = unpackedRiver(line);
+    float2 other = unpackedRiver(line >> 15);
+    // As unpackedRiver(0) gives it: no river.
+    float2 third = float2(0.0, -4096.0);
+    if ((line & HasThird) != 0u)
+    {
+        uint slot = at / SlotSamples;
+        uint start = water->thirds[slot];
+        if (start != 0u)
+        {
+            third = unpackedRiver(water->thirds[start + (at - (slot * SlotSamples))]);
+        }
+    }
+
+    float3 width = float3(one.y, other.y, third.y);
     RiverSide o;
-    o.across = float(int(line << 16) >> 16) * (1.0 / 16.0);
-    o.share = width > 0.0 ? saturate((4.0 * spacing / width) - 1.0) : 0.0;
-    o.half = 0.5 * width * (width > 0.0 ? o.share : 1.0);
-    o.depth = (line & 0x10000u) != 0u ? lerp(depth, min(depth, -0.01), o.share) : depth;
+    o.across = float3(one.x, other.x, third.x);
+    float3 share = select(width > 0.0, saturate((4.0 * spacing / max(width, 1e-3)) - 1.0), 0.0);
+    o.half = 0.5 * width * select(width > 0.0, share, 1.0);
+    o.share = max(max(share.x, share.y), share.z);
+    // A river's own bed counts as dry as its line takes over: that of the river whose water the sample lies in, or a wide one that shows by its bed
+    // would lose it beside a narrow one.
+    bool3 isIn = abs(o.across) < 0.5 * width;
+    float3 ins = select(isIn, share, 1.0);
+    float bed = any(isIn) ? min(min(ins.x, ins.y), ins.z) : o.share;
+    o.depth = (line & 0x80000000u) != 0u ? lerp(depth, min(depth, -0.01), bed) : depth;
     o.lift = lerp(depth, max(depth, above), o.share);
     return o;
 }
@@ -111,6 +148,7 @@ struct WaterVertex
     float3 up;
     RiverSide river;
     float slope;
+    uint hasThird;       // whether a third river may be there: of the Node and its parent
 };
 
 TerrainWater* waterOf(NodeRecord node)
@@ -118,28 +156,27 @@ TerrainWater* waterOf(NodeRecord node)
     return (TerrainWater*)view->terrainWater + uint(node.morph.w);
 }
 
-// What a pixel needs of a RiverSide: across, half and share, and its depth.
-float4 packedSide(RiverSide side)
+// What a pixel needs of a RiverSide, in two: across of each river and the share; and their halves and the depth.
+float4 packedAcross(RiverSide side)
 {
-    return float4(side.across, side.half, side.share, side.depth);
+    return float4(side.across, side.share);
 }
 
-// How far inside a river drawn between samples a pixel lies, in metres; below 0 outside.
-float insideOf(float4 river)
+float4 packedHalves(RiverSide side)
 {
-    return river.y - abs(river.x);
+    return float4(side.half, side.depth);
 }
 
-// Whether a pixel of the surface laid on the ground shows no water. Where nothing is laid there, the depth test alone tells.
-bool isBesideWater(float4 river)
+// How far inside each river drawn between samples a pixel lies, in metres; below 0 outside.
+float3 insideOf(float4 across, float4 halves)
 {
-    return river.z > 0.0 && river.w <= 0.0 && insideOf(river) <= 0.0;
+    return halves.xyz - abs(across.xyz);
 }
 
-// Whether a pixel lies between two rivers and not at one: samples on either side go by different rivers there, and across passes 0 between them,
-// but faster than at a river's own middle. By the triangle's slope along the ground as seen from above, so the same wherever the eye is.
-// now: the clip position's xyw, in metres but for the projection; up: in view space.
-bool isBetweenRivers(float4 river, float3 now, float3 up)
+// Whether a pixel lies between two rivers of one kind and not at one: samples on either side go by different rivers there, and across passes 0
+// between them, but faster than at a river's own middle. By the triangle's slope along the ground as seen from above, so the same wherever the eye
+// is. now: the clip position's xyw, in metres but for the projection; up: in view space.
+bool3 isBetweenRivers(float4 across, float3 now, float3 up, bool hasThird)
 {
     float3 p = float3(now.xy / view->projection.xy, now.z);
     up = float3(up.x, -up.yz);
@@ -147,13 +184,31 @@ bool isBetweenRivers(float4 river, float3 now, float3 up)
     float3 dy = ddy(p);
     dx -= up * dot(dx, up);
     dy -= up * dot(dy, up);
-    float ax = ddx(river.x);
-    float ay = ddy(river.x);
+    float2 ax = ddx(across.xy);
+    float2 ay = ddy(across.xy);
     float xx = dot(dx, dx);
     float xy = dot(dx, dy);
     float yy = dot(dy, dy);
-    float slope = (ax * ax * yy) - (2.0 * ax * ay * xy) + (ay * ay * xx);
-    return river.z > 0.0 && river.w <= 0.0 && slope > SteepestAcross * SteepestAcross * ((xx * yy) - (xy * xy));
+    float2 slope = (ax * ax * yy) - (2.0 * ax * ay * xy) + (ay * ay * xx);
+    float steepest = SteepestAcross * SteepestAcross * ((xx * yy) - (xy * xy));
+    bool isThird = false;
+    // The same for the whole triangle, so the pixels side by side are all here.
+    if (hasThird)
+    {
+        float bx = ddx(across.z);
+        float by = ddy(across.z);
+        isThird = (bx * bx * yy) - (2.0 * bx * by * xy) + (by * by * xx) > steepest;
+    }
+
+    return bool3(slope > steepest, isThird);
+}
+
+// Whether a pixel of the surface laid on the ground shows no water: neither a depth nor one of the rivers. Where nothing is laid there, the depth
+// test alone tells.
+bool isBesideWater(float4 across, float4 halves, bool3 isBetween)
+{
+    bool isLaid = across.w > 0.0 && halves.w <= 0.0;
+    return isLaid && !any(insideOf(across, halves) > 0.0 && !isBetween);
 }
 
 // The floor's steepness at a sample: the tangent of the angle between its normal and the way up.
@@ -185,21 +240,23 @@ WaterVertex placedWater(uint vertex, uint instance, bool last)
     float3 up = upOf(place.own);
     float3 upA = upOf(place.a);
     float3 upB = upOf(place.b);
-    uint* lines = waterOf(node)->lines;
+    TerrainWater* water = waterOf(node);
     float spacing = node.morph.z * float(node.info.z >> 24);
     float above = LineLift * length(place.p);
     WaterVertex o;
-    o.river = besideRiver(lines[place.at.x], own, spacing * (1.0 + place.k), above);
+    o.river = besideRiver(water, place.at.x, own, spacing * (1.0 + place.k), above);
     float3 lift = up * o.river.lift;
+    o.hasThird = water->lines[place.at.x] & HasThird;
     o.slope = steepnessOf(normal, up);
     // Where the parent has no liquid at one of the two, there is nothing to go to, and the depth stays until it takes over.
     if (place.k != 0.0 && min(a, b) >= NoLiquid)
     {
-        RiverSide sideA = besideRiver(lines[coarser.x], a, 2.0 * spacing, above);
-        RiverSide sideB = besideRiver(lines[coarser.y], b, 2.0 * spacing, above);
+        RiverSide sideA = besideRiver(water, coarser.x, a, 2.0 * spacing, above);
+        RiverSide sideB = besideRiver(water, coarser.y, b, 2.0 * spacing, above);
         float3 there = ((upA * sideA.lift) + (upB * sideB.lift)) * 0.5;
         lift = place.k == 1.0 ? there : lift + ((there - lift) * place.k);
         o.river = mixed(o.river, mixed(sideA, sideB, 0.5), place.k);
+        o.hasThird |= water->lines[coarser.x] & HasThird;
         o.slope += (((steepnessOf(normalA, upA) + steepnessOf(normalB, upB)) * 0.5) - o.slope) * place.k;
     }
 
@@ -228,7 +285,9 @@ struct WaterPrepassOut
     float3 normal : NORMAL;
     centroid float3 now : NOW;
     centroid float3 before : BEFORE;
-    float4 river : RIVER;             // packedSide
+    float4 across : ACROSS;           // packedAcross
+    float4 halves : HALVES;           // packedHalves
+    nointerpolation uint hasThird : THIRD;
 };
 
 [shader("vertex")]
@@ -238,7 +297,9 @@ WaterPrepassOut waterPrepassVertex(uint vertex : SV_VertexID, uint instance : SV
     WaterPrepassOut o;
     o.position = w.position;
     o.normal = toView(turned(w.up));
-    o.river = packedSide(w.river);
+    o.across = packedAcross(w.river);
+    o.halves = packedHalves(w.river);
+    o.hasThird = w.hasThird;
     o.now = w.position.xyw;
     o.before = terrainStill(nodes[instance]) ? w.position.xyw : placedWater(vertex, instance, true).position.xyw;
     return o;
@@ -249,8 +310,8 @@ WaterPrepassOut waterPrepassVertex(uint vertex : SV_VertexID, uint instance : SV
 PrepassOut waterPrepass(WaterPrepassOut input)
 {
     // Asked first and for every pixel: it compares pixels side by side, and those a branch has left have no numbers to compare.
-    bool isBetween = isBetweenRivers(input.river, input.now, normalize(input.normal));
-    if (isBesideWater(input.river) || isBetween)
+    bool3 isBetween = isBetweenRivers(input.across, input.now, normalize(input.normal), input.hasThird != 0u);
+    if (isBesideWater(input.across, input.halves, isBetween))
     {
         discard;
     }
@@ -264,7 +325,8 @@ struct WaterOut
     float3 viewPosition : POSITION;
     float3 relative : TEXCOORD0;      // the point from the eye in body axes, metres
     float3 up : TEXCOORD1;            // body axes
-    float4 river : TEXCOORD2;         // packedSide
+    float4 across : TEXCOORD2;        // packedAcross
+    float4 halves : TEXCOORD4;        // packedHalves
     float slope : TEXCOORD3;          // the floor's steepness
     nointerpolation float4 absorption : ABSORPTION; // rgb per metre; w: the refractive index
     nointerpolation float4 backscatter : BACKSCATTER; // rgb per metre; w: the level
@@ -281,7 +343,8 @@ WaterOut waterVertex(uint vertex : SV_VertexID, uint instance : SV_InstanceID)
     o.viewPosition = w.viewPosition;
     o.relative = w.relative;
     o.up = w.up;
-    o.river = packedSide(w.river);
+    o.across = packedAcross(w.river);
+    o.halves = packedHalves(w.river);
     o.slope = w.slope;
     o.absorption = asfloat(node.layers);
     o.backscatter = node.sward;
@@ -411,17 +474,23 @@ float4 waterFragment(WaterOut input) : SV_Target
     // Only where the pre-pass left water: the depth test is EQUAL.
     TerrainWater* w = (TerrainWater*)view->terrainWater + input.terrain;
     // A river's bed is a parabola as deep as RiverShape.DepthOf says for its width.
-    float inside = max(insideOf(input.river), 0.0);
-    float off = 1.0 - (inside / max(input.river.y, 1e-3));
-    float bed = input.river.y > 0.0 ? 0.405 * pow(input.river.y / 3.6, 0.8) * (1.0 - (off * off)) : 0.0;
-    float depth = max(input.river.w, bed);
+    // Of several the one the pixel lies deepest in.
+    float3 insides = insideOf(input.across, input.halves);
+    uint deepest = insides.y > insides.x ? 1u : 0u;
+    deepest = insides.z > insides[deepest] ? 2u : deepest;
+    float3 changes = fwidth(input.across.xyz);
+    float halfWidth = input.halves[deepest];
+    float inside = max(insides[deepest], 0.0);
+    float off = 1.0 - (inside / max(halfWidth, 1e-3));
+    float bed = halfWidth > 0.0 ? 0.405 * pow(halfWidth / 3.6, 0.8) * (1.0 - (off * off)) : 0.0;
+    float depth = max(input.halves.w, bed);
     float steepness = max(input.slope, 0.02);
     float distance = max(length(input.relative), 1e-3);
     float3 toEye = -input.relative / distance;
     float3 up = normalize(input.up);
     float facing = max(dot(up, toEye), 1e-3);
-    float beach = max(max(input.river.w, 0.0) / steepness, inside);
-    float span = max(lerp(fwidth(input.river.w) / steepness, fwidth(input.river.x), input.river.z), 1e-4);
+    float beach = max(max(input.halves.w, 0.0) / steepness, inside);
+    float span = max(lerp(fwidth(input.halves.w) / steepness, changes[deepest], input.across.w), 1e-4);
     float shore = smoothstep(0.0, ShoreFade, depth);
 
     // A pixel on the level: this wide across the view, and this long along it. From the distance and the view's lean, not
