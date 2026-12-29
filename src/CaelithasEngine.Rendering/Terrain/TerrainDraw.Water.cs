@@ -119,10 +119,13 @@ internal sealed unsafe partial class TerrainDraw
                     table.vkCmdBindIndexBuffer.Invoke(commands, _indices, default, VkIndexType.UInt16);
                 }
 
-                table.vkCmdBindPipeline.Invoke(
-                    commands,
-                    VkPipelineBindPoint.Graphics,
-                    _waterPipelines[((preset.Index + (_batches[b].Changing ? ShadingPreset.All.Length : 0)) * 2) + (prepass ? 1 : 0)]);
+                var pipeline = ((preset.Index + (_batches[b].Changing ? ShadingPreset.All.Length : 0)) * 2) + (prepass ? 1 : 0);
+                if (_waterPipelines[pipeline].IsNull())
+                {
+                    FinishSteps();
+                }
+
+                table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _waterPipelines[pipeline]);
 
                 DrawPhase(commands, _batches[b], b, late ? 1 : 0, viewConstants, _works[slot], visible);
             }
@@ -199,6 +202,7 @@ internal sealed unsafe partial class TerrainDraw
                 _records[_recordCount++] = RecordOf(
                     node,
                     terrain,
+                    classes: null,
                     Unsafe.BitCast<float4, uint4>(new float4((float)absorption.X, (float)absorption.Y, (float)absorption.Z, (float)liquid.Kind.RefractiveIndex)),
                     new float4((float)backscatter.X, (float)backscatter.Y, (float)backscatter.Z, (float)liquid.Level),
                     index % _terrains,
@@ -214,6 +218,11 @@ internal sealed unsafe partial class TerrainDraw
     {
         for (var preset = 0; preset < modules.Length && work is not { IsStopped: true }; preset++)
         {
+            if (work is not null && work.Skips(preset))
+            {
+                continue;
+            }
+
             into[preset * 2] = CreatePipeline(cache, modules[preset], preset, "waterVertex\0"u8, "waterFragment\0"u8, TerrainPipeline.Shading, step: step);
             into[(preset * 2) + 1] = CreatePipeline(cache, modules[preset], preset, "waterPrepassVertex\0"u8, "waterPrepass\0"u8, TerrainPipeline.Prepass, step: step);
         }

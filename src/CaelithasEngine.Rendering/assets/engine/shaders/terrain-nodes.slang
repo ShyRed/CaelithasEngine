@@ -13,9 +13,10 @@ struct NodeRecord
                          // rows and columns drawn, 1 or 2 (TerrainGrid); w: 0, or for a Node in a step of its terrain
                          // (TerrainInstance.ChangeTo) from bit 2 how many samples further its changes lie in poolLow, bit 0 for its own
                          // samples and bit 1 for its parent's
-    uint4 layers;        // the TerrainMaterial's layers' material rows: Shore, Flat, Slope, Steep
-    float4 sward;        // rgb: TerrainMaterial.Sward or Tint, linear; w: 0 for neither, 1 for the sward, 2 for the tint,
-                         // and 4 more without snow or 8 more with snow at every height
+    uint4 layers;        // the TerrainMaterial's layers' material rows: Shore, Flat, Slope, Steep. By Surface Class (TerrainMaterial.Classes) those of
+                         // the four classes that cover most of the Node, 16 bits each, then the class's number, and from bit 24 whether
+                         // grass grows on it, whether it is tinted, whether the Node is a large one, and from bit 27 a tinted one's relief (ClassGrounds)
+    float4 sward;        // rgb: TerrainMaterial.Sward, linear; w: 0 for none, 1 for one. By Surface Class the four's colours, packed
     uint4 change;        // with HasStep alone: x: how much of the step is still to come, of 65,535, in this Frame and from bit 16 in the last;
                          // y: where the mixed edge along x ends its morph (TerrainMorph.EdgeCode), and from bit 8 the one along y; z: where
                          // each mixed corner does, a byte each
@@ -28,7 +29,7 @@ struct TileSample
     float3 high;
     uint normal;
     uint lowXY;          // x in the low half, y in the high half
-    uint lowZ;           // z in the low half
+    uint lowZ;           // z in the low half; in the high half its classes (SurfaceChunk.PackClasses)
 };
 
 // One terrain in one View. The textures' origin is the eye's position in body axes in repeats, less whole multiples of

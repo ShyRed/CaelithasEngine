@@ -12,7 +12,7 @@ Ground, trunks, rocks, the wall and the tower stop the player. They jump, slide 
 - **Nobody waits for ground.** Until the exact ground and what stands on it are made, on a new world that takes a while, the player walks as the camera alone does, through everything. Then the body takes over where they are. The same holds while another thread works out what stands in the way and how hard the world pulls, when they start, arrive or change the Graphics Quality.
 - **What is in the way is what is drawn.** Trees and rocks come from the Scatter of the player's Graphics Quality, made anew when it changes, as they play alone. Stones on other worlds count from 0.7 m on. Bushes stop nobody.
 - **A stone walker stops the player where it is drawn,** by a Moving Body in the player's scene ([characters.md](characters.md)), and takes along whoever it comes at. By the sample's own rule it doesn't come at them: it keeps its distance (`WalkerRules.StopsForPlayer`, `--walkers 3:push` turns that off).
-- **Dust is raised by steps on the ground,** as metres walked there: none in a leap, on a slide or in a liquid ([effects.md](effects.md)).
+- **Dust is raised by steps on the ground,** as metres walked there: none in a leap, on a slide or in a liquid ([effects.md](effects.md)). On other worlds it goes by the ground's Surface Class: desert, steppe, ash, regolith and a dry shore raise it in their own colour, all other ground none (`WorldGrounds.IsDusty`).
 - **Trunks, not limbs:** a limb hidden in leaves would stop a head for no reason one sees.
 - **One way to look around:** mouse, stick and arrow keys all go through `EyeCamera.LookBy`.
 

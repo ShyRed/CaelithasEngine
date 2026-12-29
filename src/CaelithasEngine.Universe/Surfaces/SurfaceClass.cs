@@ -26,7 +26,7 @@ public enum SurfaceLiquid
 /// Each range asks for one thing, and a place has to fit all of them. A range goes from its first number up to its second, without
 /// that one; null leaves an end open, and a range nobody sets asks for nothing. A place is passed over by a row that asks for what
 /// isn't known there: a body's map, whose cells are 40 km wide, knows no <see cref="Slope"/>,
-/// no <see cref="OverWater"/>, no <see cref="Cone"/> and no <see cref="Below"/>.
+/// no <see cref="OverWater"/>, no <see cref="OverSea"/>, no <see cref="Cone"/>, no <see cref="Below"/> and no <see cref="Beside"/>.
 /// </para>
 /// <para>Temperatures are in kelvin and those of the ground at its own height, or of the water's surface.</para>
 /// </remarks>
@@ -76,6 +76,10 @@ public sealed record SurfaceClass(string Name) : IRecipe
     /// both sides as a river's level goes on (<see cref="ISurface.SampleLiquid"/>).</summary>
     public (double? From, double? To) OverWater { get; init; }
 
+    /// <summary>Metres above the sea's level, less than 0 under it. Known on ground of a body with a sea, unlike <see cref="Height"/>, which every
+    /// body has.</summary>
+    public (double? From, double? To) OverSea { get; init; }
+
     /// <summary>How much of a steep volcano's bare flank a place is: 1 on the flank, 0 from its foot on. Known on ground, not on a body's
     /// map.</summary>
     public (double? From, double? To) Cone { get; init; }
@@ -88,6 +92,11 @@ public sealed record SurfaceClass(string Name) : IRecipe
     /// no such ground: under a radius of some 90 km for a reach of 30 m, 240 km for 200.
     /// There a row can ask for its <see cref="Slope"/> instead.</remarks>
     public (double Steeper, double Reach)? Below { get; init; }
+
+    /// <summary>The shore: ground under the sea's level lies within so many metres; null for anywhere. From 1 to 200, and known where
+    /// <see cref="Below"/> is.</summary>
+    /// <remarks>The class covers all of the ground up to a ragged edge in the last third of it.</remarks>
+    public double? Beside { get; init; }
 
     /// <summary>What covers it; null for whatever there is.</summary>
     public SurfaceLiquid? Liquid { get; init; }
@@ -109,12 +118,19 @@ public sealed record SurfaceClass(string Name) : IRecipe
         WriteRange(ref writer, "young", Young);
         WriteRange(ref writer, "slope", Slope);
         WriteRange(ref writer, "over-water", OverWater);
+        WriteRange(ref writer, "over-sea", OverSea);
         WriteRange(ref writer, "cone", Cone);
         if (Below is { } below)
         {
             writer.Write("below");
             writer.Write(below.Steeper);
             writer.Write(below.Reach);
+        }
+
+        if (Beside is { } beside)
+        {
+            writer.Write("beside");
+            writer.Write(beside);
         }
 
         if (Liquid is { } liquid)

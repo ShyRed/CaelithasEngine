@@ -96,14 +96,14 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
         _structures = structures;
     }
 
-    // Another world: ground that is made around the player, and the stones that are drawn. tint: what their Recipes come from. pull: in m/s²,
+    // Another world: ground that is made around the player, and the stones that are drawn. kind: what their Recipes come from. pull: in m/s²,
     // or null to work it out from the Recipe, which takes some 20 ms more.
-    public void EnterWorld(object what, FrameId frame, IExactGround ground, BodyRecipe recipe, ImmutableArray<BodyScatter> stones, WorldTint tint, double? pull)
+    public void EnterWorld(object what, FrameId frame, IExactGround ground, BodyRecipe recipe, ImmutableArray<BodyScatter> stones, WorldKind kind, double? pull)
     {
         var radius = ground.Radius;
         Enter(what, radius, () =>
         {
-            var options = new GroundColliderOptions { Sources = stones.IsEmpty ? [] : Stones(radius, stones, WorldStones.On(tint, recipe.Seed)) };
+            var options = new GroundColliderOptions { Sources = stones.IsEmpty ? [] : Stones(radius, stones, WorldStones.On(kind, recipe.Seed)) };
             var scene = Scene(frame, radius, pull ?? recipe.Check().Gravity);
             return new Made(scene, scene.AddGround(ground, game.Generation, options));
         });

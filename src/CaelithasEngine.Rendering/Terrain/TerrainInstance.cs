@@ -27,6 +27,7 @@ public sealed class TerrainInstance
 {
     private readonly Dictionary<(Handle<Texture> Colour, Handle<Texture> Normal), Material> _made = [];
     private TerrainMaterial? _material;
+    private ClassGrounds? _classGrounds;
 
     internal TerrainInstance(UniversePosition centre, TerrainOptions options, TerrainStreamer streamer, TilePool pool)
     {
@@ -116,6 +117,7 @@ public sealed class TerrainInstance
             value?.Validate();
             Layers = value?.ToMaterials(_made);
             _material = value;
+            _classGrounds = null;
         }
     }
 
@@ -126,6 +128,22 @@ public sealed class TerrainInstance
 
     // The material's layers as Materials, Shore, Flat, Slope and Steep, made when it is set.
     internal Material[]? Layers { get; private set; }
+
+    // What its material draws on its Nodes' classes, null where either has none. Laid out anew when the material is another or a step brought other
+    // classes (TerrainClasses).
+    internal ClassGrounds? ClassGrounds
+    {
+        get
+        {
+            var table = Streamer.Classes;
+            if (_material?.Classes is not { } grounds || table is null)
+            {
+                return null;
+            }
+
+            return ReferenceEquals(_classGrounds?.Table, table) ? _classGrounds : _classGrounds = new ClassGrounds(grounds, table, _made);
+        }
+    }
 
     // The Materials made from pairs of texture handles, which nobody else has.
     internal IReadOnlyCollection<Material> Made => _made.Values;
