@@ -110,7 +110,7 @@ public sealed class LakeTests
         var map = LakeStage.Of(new LakeParameters(Recipe("a quarter of the rain").Seed.Derive("routing"), BodyNature.Of(Recipe("a quarter of the rain")).Lapse, Lakes.Natural),
             SharedBodies.Through<DrainageStage>(Recipe("a quarter of the rain")), new GenContext(new GenScratch(1 << 20)));
         hash.Add<byte>(SharedBodies.Plain(map));
-        Assert.Equal("pinned from CI", hash.ToString());
+        Assert.Equal("bfa17f553f47ae0b4b58b32fd45b3f00", hash.ToString());
     }
 
     // The Caspian: 291 km³ of rivers a year over what 0.96 m of evaporation leave of 0.2 m of rain. It has some 386,000 km².
