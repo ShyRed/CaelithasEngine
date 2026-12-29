@@ -3,6 +3,7 @@ using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Procedural.Climate;
+using CaelithasEngine.Procedural.Noise;
 using CaelithasEngine.Procedural.Scatter;
 using CaelithasEngine.Procedural.Terrain;
 using CaelithasEngine.Universe.Surfaces;
@@ -30,6 +31,10 @@ internal sealed class CraterGround
     // A grid this fine shows them as they are, in metres: that of the level things are placed on.
     private const double Fine = SurfaceScatter.MaxNodeSide / SurfaceChunk.Quads;
 
+    // Waves of the noises that break a crater's rim and its terraces, on the way to its rim.
+    private const double Bays = 2;
+    private const double Blocks = 5;
+
     // The least error said, in metres: a young rim is sharper than any grid, by a millimetre or so where the points lie some cm apart.
     private const double Least = 0.002;
 
@@ -42,6 +47,7 @@ internal sealed class CraterGround
     private static Room? _room;
 
     private readonly CraterField _field;
+    private readonly NoiseKey _noise;
     private readonly double _radius;
 
     // The first kind each level's blocks list, and the first level whose blocks list all.
@@ -53,7 +59,7 @@ internal sealed class CraterGround
     /// <param name="seed">The body's.</param>
     public CraterGround(in CraterParameters asked, Seed seed)
     {
-        (_field, _radius) = (new CraterField(asked, seed), asked.Radius);
+        (_field, _radius, _noise) = (new CraterField(asked, seed), asked.Radius, NoiseKey.From(seed.Derive("craters").Derive("broken")));
         _finest = -1;
         for (var level = 0; level < _firsts.Length; level++)
         {
@@ -163,11 +169,23 @@ internal sealed class CraterGround
             var x = far * crater.PerWay;
             ref var part = ref parts[count];
             part.Crater = k;
-            part.Rise = shown * crater.Rise(x, coarse, out var rises);
 
             // Per chord; the way out from its middle.
             var outward = far > 0 ? away * (shown * crater.PerWay / far) : default;
-            part.RiseSlope = outward * rises;
+            if (x < Crater.BrokenTo && crater.BrokenOn(coarse) is > 0 and var broken)
+            {
+                var (wide, narrow) = (Bays * crater.PerWay, Blocks * crater.PerWay);
+                var bay = GradientNoise.Sample(_noise, place * wide, out var bayBy);
+                var shift = GradientNoise.Sample(_noise, (place * narrow) + new double3(17, 5, 11), out var shiftBy);
+                part.Rise = shown * crater.Rise(x, coarse, broken, bay, shift, out var along, out var byBay, out var byBlock);
+                part.RiseSlope = (outward * along) + (bayBy * (shown * wide * byBay)) + (shiftBy * (shown * narrow * byBlock));
+            }
+            else
+            {
+                part.Rise = shown * crater.Rise(x, coarse, out var rises);
+                part.RiseSlope = outward * rises;
+            }
+
             if (x < Crater.ClearsTo)
             {
                 part.Cleared = shown * Crater.Cleared(x, out var clears);

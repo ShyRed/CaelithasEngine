@@ -315,7 +315,8 @@ internal sealed class CraterField
         var peak = 0.003 * DetMath.Exp(1.297 * low) * (1 - HillNoise.Ease((km - 140) / 110));
         var flat = new Crater.Fresh(
             width, 1.044 * DetMath.Exp(0.301 * low) * metres, 0.236 * DetMath.Exp(0.399 * low) * metres,
-            Math.Min(0.8, 0.187 * DetMath.Exp(0.249 * log)), peak * metres, 0.138 * DetMath.Exp(0.053 * log));
+            Math.Min(0.8, 0.187 * DetMath.Exp(0.249 * log)), peak * metres, 0.22 * DetMath.Exp(0.053 * log),
+            Math.Clamp(2 + ((km - 20) / 30), 2, 5), 0.7 * HillNoise.Ease((km - 15) / 15));
         return Crater.Fresh.Between(bowl, flat, HillNoise.Ease((km - 12) / 8));
     }
 
@@ -417,7 +418,7 @@ internal sealed class CraterField
             Expected = asked.Shape.Amount * (most - least) * fallen * radius * radius * Side * Side * Side / Shell;
             None = DetMath.Exp(-Expected);
             var widest = High <= asked.Largest ? _fresh[Steps] : FreshOf(asked.Largest, asked.Gravity);
-            (Deepest, Highest) = (widest.Depth - widest.Rim, 1.5 * widest.Rim);
+            (Deepest, Highest) = ((1.05 * widest.Depth) - widest.Rim, 1.5 * widest.Rim);
         }
 
         public Seed Seed { get; }
