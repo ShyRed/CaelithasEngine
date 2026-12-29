@@ -96,7 +96,7 @@ public sealed class SurfaceClassTests
     [Trait("Category", "Slow")]
     public void Class_OnExactGround_IsTheMaps_ButWhereARowAsksForSlopeOrWater()
     {
-        var table = SurfaceClasses.Default.Before("rock", new SurfaceClass("steep") { Slope = (10, null) }).Before("rock", new SurfaceClass("low") { OverWater = (null, 40) });
+        var table = SurfaceClasses.Default.Before("river bed", new SurfaceClass("steep") { Slope = (10, null) }).Before("river bed", new SurfaceClass("low") { OverWater = (null, 40) });
         var recipe = new BodyRecipe { Seed = 1, SurfaceClasses = table };
         var map = SharedBodies.Bake(recipe);
         var (classes, height) = (map.Layer<byte>("class"), map.Layer<float>("height"));
@@ -187,14 +187,74 @@ public sealed class SurfaceClassTests
         Assert.DoesNotContain(At(40_000), (string[])["ash", "rock"]);
     }
 
+    // A class at the foot of steeper ground covers all of it right below and evenly less down to none at the reach, by a search of all places
+    // around, whether the ground is seen from near or from far: where the stones lie that follow the same rule.
+    [Fact]
+    [Trait("Category", "Slow")]
+    public void Below_CoversTheFootOfSteeperGround_FromNearAndFar()
+    {
+        const double Reach = 60;
+        var recipe = new BodyRecipe { Seed = 5, OceanShare = 0.3, MeanTemperature = 292, Landforms = new Landforms { Pins = [new LandformPin("it", LandformKind.SteepVolcano, 48, 11) { Height = 1_500, Width = 30_000 }] } };
+        var map = SharedBodies.Bake(recipe);
+        var middle = SphereWays.PlaceAt(48, 11);
+        var flank = SphereWays.Unit(middle + (SphereWays.Unit(double3.Cross(new double3(0, 0, 1), middle)) * (5_000 / recipe.Radius)));
+
+        // Steeper is what one in fifty places there is.
+        var (plain, contact) = (new CoarseSurface(recipe, map), CubeSphere.ContactLevel(recipe.Radius));
+        var places = Around(CubeSphere.NodeAt(flank, contact - 3), rows: 1).ToArray();
+        var steeper = places.Select(place => place.Slope).Order().ElementAt(places.Length * 49 / 50);
+        var steep = places.Where(place => place.Slope >= steeper).ToArray();
+        var steepest = steep.Where(place => CubeSphere.NodeAt(place.Up, contact - 3) == CubeSphere.NodeAt(flank, contact - 3)).MaxBy(place => place.Slope).Up;
+        var ground = new CoarseSurface(recipe with { SurfaceClasses = [new SurfaceClass("foot") { Below = (steeper, Reach) }, new SurfaceClass("rest")] }, map);
+
+        var (chunk, all, right, foot, allocated) = (new SurfaceChunk(), 0, 0, 0, 0L);
+        for (var level = contact - 3; level <= contact + 2; level++)
+        {
+            var node = CubeSphere.NodeAt(steepest, level);
+            ground.Build(node, chunk);
+            chunk.BuildClasses(ground);
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            chunk.BuildClasses(ground);
+            allocated += GC.GetAllocatedBytesForCurrentThread() - before;
+            for (var k = 0; k < 65 * 65; k += 7)
+            {
+                var (i, j) = (k % 65, k / 65);
+                var up = CubeSphere.LatticeDirection(node, i, j, SurfaceChunk.Quads);
+                var height = plain.Sample(up).Height;
+                var expected = steep.Where(place => place.Height > height).Select(place => 1 - (double3.Distance(place.Up, up) * recipe.Radius / Reach)).Append(0).Max();
+                var (first, second, share) = SurfaceChunk.UnpackClasses(chunk.Classes[SurfaceChunk.IndexOf(i, j)]);
+                var found = first == 1 ? 0 : second == 0 ? 1 : 1 - share;
+                (all, foot) = (all + 1, foot + (expected > 0.2 ? 1 : 0));
+                right += Math.Abs(found - expected) < 0.2 && (Math.Abs(found - 0.5) < 0.2 || ground.SampleClass(up)!.Name == (found > 0.5 ? "foot" : "rest")) ? 1 : 0;
+            }
+        }
+
+        Assert.True(right > 0.97 * all && foot > all / 20 && foot < 0.9 * all && allocated == 0, $"{right} of {all} points as searched, {foot} below ground of {steeper} degrees, {allocated} bytes.");
+
+        // Every place the rule reads, in a Node and so many around it.
+        IEnumerable<(double3 Up, double Height, double Slope)> Around(NodeId node, int rows)
+        {
+            var nodes = 1 << (contact - node.Level);
+            for (var y = -rows * 16; y <= (nodes + rows) * 16; y++)
+            {
+                for (var x = -rows * 16; x <= (nodes + rows) * 16; x++)
+                {
+                    var up = CubeSphere.Direction(node.Face, (((double)node.X * nodes * 16) + x) / ((1L << contact) * 16), (((double)node.Y * nodes * 16) + y) / ((1L << contact) * 16));
+                    var sample = plain.Sample(up);
+                    yield return (up, sample.Height, Math.Acos(Math.Min(1, double3.Dot(sample.Normal, up))) * 180 / Math.PI);
+                }
+            }
+        }
+    }
+
     // Two Nodes side by side have the same classes at the points they share, or a border would jump there. And level ground is of one class alone,
     // also where a row ends at a slope of a few degrees.
     [Fact]
     public void Classes_OfNodesSideBySide_AgreeAtTheirEdge()
     {
-        var recipe = new BodyRecipe { Seed = 5, OceanShare = 0.3, Relief = 2, SurfaceClasses = [new SurfaceClass("flat") { Slope = (null, 3) }, new SurfaceClass("hill") { Slope = (null, 12) }, new SurfaceClass("rock")] };
+        var recipe = new BodyRecipe { Seed = 5, OceanShare = 0.3, Relief = 2, SurfaceClasses = [new SurfaceClass("flat") { Slope = (null, 3) }, new SurfaceClass("foot") { Below = (12, 200) }, new SurfaceClass("hill") { Slope = (null, 12) }, new SurfaceClass("rock")] };
         var ground = new CoarseSurface(recipe, SharedBodies.Bake(recipe));
-        var (left, right, random, seen) = (new SurfaceChunk(), new SurfaceChunk(), new Random(1), new int[3]);
+        var (left, right, random, seen) = (new SurfaceChunk(), new SurfaceChunk(), new Random(1), new int[4]);
         for (var n = 0; n < 40; n++)
         {
             var level = 9 + (n % 5);

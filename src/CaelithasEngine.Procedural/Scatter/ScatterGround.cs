@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using CaelithasEngine.Procedural.Terrain;
 using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasEngine.Procedural.Scatter;
@@ -32,7 +33,7 @@ public sealed class ScatterGround
     private object? _source;
 
     // Made at the first Scatter that looks uphill.
-    private ScatterUphill? _uphill;
+    private UphillGround? _uphill;
 
     /// <summary>Creates the buffers for nine Surface Chunks, about 1.3 MB.</summary>
     public ScatterGround()
@@ -120,7 +121,7 @@ public sealed class ScatterGround
             }
         }
 
-        if (scatter is { GroundRings: > 1 and var rings } && !(_uphill ??= new ScatterUphill()).TryUse(ground, node, rings))
+        if (scatter is { GroundRings: > 1 and var rings } && !(_uphill ??= new UphillGround()).TryUse(ground, node, rings))
         {
             return false;
         }
@@ -180,13 +181,13 @@ public sealed class ScatterGround
     }
 
     /// <summary>What lies uphill of this ground.</summary>
-    internal ScatterUphill Uphill
+    internal UphillGround Uphill
     {
         get
         {
             if (_uphill is null)
             {
-                _uphill = new ScatterUphill();
+                _uphill = new UphillGround();
                 if (_source is ISurface surface)
                 {
                     _uphill.Use(surface, Node);
