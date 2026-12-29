@@ -39,8 +39,8 @@ public sealed record TerrainFarField
     /// 2.2 times that. Ground no grass is drawn on shows its textures' repeat much nearer, so give it some 20.</summary>
     public double PatchesFrom { get; init; } = 128;
 
-    /// <summary>Whether they vary the brightness of ground without a sward too: bare rock and soil, a shore, and ground of one colour
-    /// (<see cref="TerrainMaterial.Tint"/>), which takes <see cref="Dry"/> and <see cref="Wet"/> as well. There they take the place of the
+    /// <summary>Whether they vary the brightness of ground without a sward too: bare rock and soil, a shore, and every
+    /// Surface Class nothing grows on (<see cref="TerrainMaterial.Classes"/>), by its relief. There they take the place of the
     /// layers' broad tint, and the textures' normals fade out where their colours do: either comes back every few metres and draws
     /// rays towards the horizon. False by default.</summary>
     public bool VariesBareGround { get; init; }

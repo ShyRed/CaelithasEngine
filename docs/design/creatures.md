@@ -40,7 +40,8 @@ In the sample `WalkerSystem` moves them in the Tick, with exact arithmetic ([ADR
 
 - **The ground** is looked at once, in the first Tick: `WalkerGround` keeps for every square metre within 60 m how far it is from trees, rocks, the field wall, the model before the start, steep ground and water, from the authoritative Scatter at full density. After that a look is four array reads.
 - **No path search:** each Tick a walker takes the open way nearest to its goal, out of 17. With none it turns on the spot. Too little open ground to stop in slows it down, worked out along the bend it walks, so it never turns or stops with a jerk.
-- **The player** is looked at once from 12 m, for ten seconds; then it walks on, and its head follows them.
+- **The player** is looked at once from 12 m, for ten seconds; then it walks on, and its head follows them. It goes round them and stops before them, unless `WalkerRules.StopsForPlayer` is off (`--walkers 3:push`): then it walks on, and it is their body that gives way.
+- **What stops people** is `StoneWalker.Physics`: the outline of trunk and head from above, with upright sides from 0.3 of the hips' height up. The stones' own shape would be wrong: on four legs the chest is widest above a person's head, so it would press them down instead of aside.
 
 Started without any flag the sample has three; `--walkers` picks 0 to 10. Any other command line has none, so runs that measure, capture or test stay as they were, and a game without walkers hosts no Authority.
 

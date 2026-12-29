@@ -1,6 +1,8 @@
+using System.Numerics;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Physics;
+using CaelithasEngine.Procedural.Creatures;
 using CaelithasEngine.Procedural.Scatter;
 using CaelithasEngine.Rendering.Terrain;
 using CaelithasEngine.Rendering.Views;
@@ -80,6 +82,41 @@ public sealed class PlayerBodyTests
         Walk(60, default, default);
         Assert.InRange(Level(walker.Direction * ground.Radius, Unit(world.Point) * ground.Radius), 0, 0.05);
 
+        // A stone walker comes at them from 6 m ahead at 1 m/s and takes them along, at 144 Frames a second without a hitch in what they see. It
+        // stands, and they can't walk through it; once it is gone they can.
+        var stone = new StoneWalkerGenerator().Generate(StoneWalkerRecipe.From(4, Seed.From(7)), new GenContext(new GenScratch(0)));
+        var (from, way, upright) = (walker.Direction, walker.Heading * -1, walker.Direction);
+        var axes = Facing(upright, way);
+        var gone = -6.0;
+        for (; gone < 0; gone += 1.0 / 144)
+        {
+            var eye = walker.Direction;
+            Put();
+            player.Frame(walker, default, false, false, default, default, 0, look, 1.0 / 144);
+            var moved = Level(walker.Direction, eye) * ground.Radius * 144;
+            Assert.True(gone < -1.7 || moved is > 0.7 and < 1.2, $"The eye moves at {moved:F2} m/s, {-gone:F2} m before the walker stands.");
+        }
+
+        var pushed = double3.Dot(walker.Direction - from, way) * ground.Radius;
+        Assert.InRange(pushed, 1, 3);
+        Assert.InRange(walker.EyeHeight, 1.6, 1.8);
+
+        // From 3 m before it, straight at its head: off the middle they would slip past.
+        walker.StandAt(from + (way * (3 / ground.Radius)), walker.Heading);
+        Await();
+        Walk(90, new float2(0, 1), default);
+        var stopped = double3.Dot(walker.Direction - from, way) * ground.Radius;
+        Assert.InRange(stopped, 1.7, 2.4);
+        player.TakeWalkers();
+        Walk(90, new float2(0, 1), default);
+        Assert.InRange(double3.Dot(walker.Direction - from, way) * ground.Radius, stopped - 2.3, stopped - 1.5);
+
+        void Put()
+        {
+            var at = Unit(from + (way * (gone / ground.Radius)));
+            player.PutWalker(0, stone.Physics, new UniversePosition(default, at * (ground.Radius + ground.Sample(at).Height)), axes);
+        }
+
         void Await() => Eventually.Until(
             () =>
             {
@@ -124,6 +161,15 @@ public sealed class PlayerBodyTests
         }
 
         throw new InvalidOperationException("No tree west of the start stands free.");
+    }
+
+    // From a creature's axes, x left, y up, z ahead.
+    private static doubleQuat Facing(double3 up, double3 ahead)
+    {
+        var left = double3.Cross(up, ahead);
+        var turn = Quaternion.CreateFromRotationMatrix(new Matrix4x4(
+            (float)left.X, (float)left.Y, (float)left.Z, 0, (float)up.X, (float)up.Y, (float)up.Z, 0, (float)ahead.X, (float)ahead.Y, (float)ahead.Z, 0, 0, 0, 0, 1));
+        return new doubleQuat(turn.X, turn.Y, turn.Z, turn.W);
     }
 
     private static double Level(double3 a, double3 b) => (a - b).Length();

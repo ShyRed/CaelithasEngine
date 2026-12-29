@@ -317,14 +317,20 @@ public sealed partial class PhysicsScene : IDisposable
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(elapsed, TimeSpan.Zero);
         Begin();
-        _accumulated += Math.Min(elapsed.Ticks, TimeSpan.TicksPerHour) * StepsPerSecond;
+        var before = _accumulated;
+        var time = Math.Min(elapsed.Ticks, TimeSpan.TicksPerHour) * StepsPerSecond;
+        _accumulated += time;
         var due = _accumulated / TimeSpan.TicksPerSecond;
         _accumulated -= due * TimeSpan.TicksPerSecond;
-        due = Math.Min(due, _options.MaxCatchUp);
-        for (var left = (int)due; left > 0; left--)
+        var most = Math.Min(due, _options.MaxCatchUp);
+        for (var i = 1; i <= most; i++)
         {
-            StepOnce(left);
+            // After a hitch the steps there are share all of the way.
+            StepOnce(most < due ? i / (double)most : ((i * TimeSpan.TicksPerSecond) - before) / (double)time, time / (double)TimeSpan.TicksPerSecond);
         }
+
+        due = most;
+        Arrive();
 
         Blend = _accumulated / (double)TimeSpan.TicksPerSecond;
         return (int)due;
@@ -335,7 +341,8 @@ public sealed partial class PhysicsScene : IDisposable
     public void Step()
     {
         Begin();
-        StepOnce(left: 1);
+        StepOnce(part: 1, steps: 1);
+        Arrive();
         Blend = 1;
     }
 
@@ -545,12 +552,12 @@ public sealed partial class PhysicsScene : IDisposable
     [LoggerMessage(1, LogLevel.Warning, "A Character is {Kilometres:F1} km from its Physics Scene's origin, where steps get coarse. Characters that far apart need a scene each, as Zones split")]
     private static partial void LogFar(ILogger logger, double kilometres);
 
-    // left: how many steps, with this one, until what moves is to be where the game said.
-    private void StepOnce(int left)
+    // part: how far this step's time is on the way to where what moves is to be, which takes so many steps in all.
+    private void StepOnce(double part, double steps)
     {
         foreach (var moving in _moving)
         {
-            moving.Begin(left);
+            moving.Begin(part, steps);
         }
 
         foreach (var character in _characters)
@@ -561,6 +568,14 @@ public sealed partial class PhysicsScene : IDisposable
         foreach (var moving in _moving)
         {
             moving.End();
+        }
+    }
+
+    private void Arrive()
+    {
+        foreach (var moving in _moving)
+        {
+            moving.Arrive();
         }
     }
 

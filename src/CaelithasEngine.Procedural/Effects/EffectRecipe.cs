@@ -40,6 +40,9 @@ public sealed record EffectRecipe : IRecipe
     /// <summary>The parts, drawn in this order: what stands behind first, such as smoke before flames.</summary>
     public ImmutableArray<EffectPart> Parts { get; init; } = [];
 
+    /// <summary>The lights it gives: none by default.</summary>
+    public ImmutableArray<EffectLight> Lights { get; init; } = [];
+
     /// <inheritdoc/>
     public void Write(ref RecipeWriter writer)
     {
@@ -49,6 +52,13 @@ public sealed record EffectRecipe : IRecipe
         foreach (var part in parts)
         {
             part.Write(ref writer);
+        }
+
+        var lights = Lights.IsDefault ? [] : Lights;
+        writer.Write(lights.Length);
+        foreach (var light in lights)
+        {
+            light.Write(ref writer);
         }
     }
 }

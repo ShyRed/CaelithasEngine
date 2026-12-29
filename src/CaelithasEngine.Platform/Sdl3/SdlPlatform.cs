@@ -116,6 +116,12 @@ internal sealed unsafe partial class SdlPlatform : IPlatform
         }
 
         var window = new SdlPlatformWindow(this, handle, _settings);
+        if (IsDeaf && !options.IsHidden && OperatingSystem.IsWindows() && window.WindowsHandle is not 0 and var hwnd)
+        {
+            // Out of the way of whoever works at the machine. Windows shows it on top, also when it doesn't activate it.
+            WindowsStacking.PutLast(hwnd);
+        }
+
         _windows.Add(window);
         return window;
     }

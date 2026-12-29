@@ -191,7 +191,7 @@ public interface ISurface
     }
 
     /// <summary>The table that <see cref="SampleClass"/> picks from; empty for a Surface without classes. Its order gives each class the
-    /// number <see cref="BuildClasses"/> writes.</summary>
+    /// number <see cref="BuildClasses"/> writes. The same list each time, with the same rows.</summary>
     IReadOnlyList<SurfaceClass> Classes => [];
 
     /// <summary>What covers each point of a built Node, for its look: up to two classes, with how much of the second

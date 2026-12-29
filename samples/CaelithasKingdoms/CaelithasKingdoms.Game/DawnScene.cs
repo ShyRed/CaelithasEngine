@@ -7,6 +7,7 @@ using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Core.Settings;
 using CaelithasEngine.Procedural.Bodies;
+using CaelithasEngine.Procedural.Effects;
 using CaelithasEngine.Procedural.Lookouts;
 using CaelithasEngine.Rendering;
 using CaelithasEngine.Rendering.Atmospheres;
@@ -53,8 +54,6 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
     private const double TwilightAltitude = -6 * Degree;
 
-    // A wood fire's colour as a glowing body's temperature.
-    private const double FireKelvin = 1_850;
     // The mist (docs/design/mist.md): the sun's altitudes it is least and most at, what it scatters a metre over open ground
     // at most, and under crowns at noon and at dawn, how deep it lies in metres, and the seconds its base takes to follow.
     private const double MistNoon = 45 * Degree;
@@ -160,8 +159,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private double2 _velocity;
     private double2 _turn;
     private double _ground;
-    private LocalLight? _torch;
-    private LocalLight? _campfire;
+    private Effect? _torch;
+    private Effect? _campfire;
     private SampleEffects? _effects;
     private OtherWorld? _dustOf;
     private double _mistBase;
@@ -666,12 +665,12 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         if (!ReferenceEquals(_dustOf, _away))
         {
             _dustOf = _away;
-            Effects.Arrive(_away);
+            Effects.Arrive(_away, _away is { } there && _groundMaterial is { } home ? WorldGrounds.Of(there.Kind, home) : null);
         }
 
         if (Effects.IsShowing)
         {
-            Effects.Show(frame.Delta.TotalSeconds, GroundAhead(Effects.Ahead), _walker!.Direction);
+            Effects.Show(frame.Delta.TotalSeconds, _walker!.Surface, GroundAhead(Effects.Ahead), _walker!.Direction);
         }
 
         _worlds?.Watch(_cuts.IsOpen ? _away : null, _cuts.Moving, hasLanded: _descent is null && _eyeHeight < 10, isExact: IsShown && IsGroundExact());
@@ -741,10 +740,10 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private TerrainMaterial MaterialOf(OtherWorld world, in QualityLevel quality)
     {
         var far = new TerrainFarField { Seed = ForestRecipe.Sample.Seed.Derive("far-field"), VariesBareGround = true };
-        if (world.Tint.Colour is { } colour)
+        if (world.Kind != WorldKind.Green)
         {
-            // Around its own colour, a little warmer where it is bright, as dust is.
-            far = far with { Dry = colour * new float3(1.09f, 1.06f, 1.03f), Wet = colour * new float3(0.92f, 0.94f, 0.97f), Brightness = 0.22f };
+            // Around each class's own colour, a meadow a little warmer where it is bright, as dust is.
+            far = far with { Dry = new float3(0.545f, 0.53f, 0.515f), Wet = new float3(0.46f, 0.47f, 0.485f), Brightness = 0.22f };
             far = quality.HexTiling ? far : far with { PatchesFrom = 14, PatchSize = 90 };
         }
         else if (!quality.HexTiling)
@@ -753,7 +752,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             far = far with { PatchesFrom = 40, PatchSize = 70, Dry = new float3(0.1514f, 0.1785f, 0.0504f), Wet = new float3(0.1141f, 0.1794f, 0.0437f), Brightness = 0.2f };
         }
 
-        return world.Tint.On(_groundMaterial!) with { FarField = far, HexTiled = true };
+        return _groundMaterial! with { Classes = WorldGrounds.Of(world.Kind, _groundMaterial!), FarField = far, HexTiled = true };
     }
 
     // Another world's stones (WorldStones). The same list while neither world nor Quality changes, as another is placed anew.
@@ -761,7 +760,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     {
         if (_stonesFor != (world, quality.Stones))
         {
-            var stones = WorldStones.On(world.Tint, world.Body.Recipe.Seed);
+            var stones = WorldStones.On(world.Kind, world.Body.Recipe.Seed);
             var (reach, smallest, end) = quality.Stones;
             _stones = reach > 0 ? [.. stones.SelectMany(recipe => StoneScatter.Of(recipe, end, reach, smallest))] : [];
             _stonesFor = (world, quality.Stones);
@@ -1309,6 +1308,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         }
     }
 
+    // The player's body, for what else is in its way.
+    public PlayerBody Player => _player;
+
     // The player's own step with their body. False without one, high above the ground, and until the ground and what stands on it are
     // made: then they walk as the camera alone does, rather than wait.
     private bool WalkOnFoot(PlayerInput input, double seconds)
@@ -1363,7 +1365,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
         if (!_player.IsFor(ground))
         {
-            _player.EnterWorld(ground, _body, ground, body.Recipe, _away is null ? [] : _stones, _away?.Tint ?? default, _away?.Pull);
+            _player.EnterWorld(ground, _body, ground, body.Recipe, _away is null ? [] : _stones, _away?.Kind ?? default, _away?.Pull);
         }
 
         return true;
@@ -1446,6 +1448,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             var walker = _walker!;
             var right = Cross(walker.Heading, walker.Direction);
             var eye = walker.Direction * (walker.Surface.Radius + walker.StandHeight + walker.EyeHeight);
+            torch.Up = walker.Direction;
             torch.Position = new UniversePosition(_body, eye + (right * 0.4) + (walker.Heading * 0.6) - (walker.Direction * 0.2));
         }
     }
@@ -1460,13 +1463,12 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
         if (_torch is { } old)
         {
-            _game.Rendering.RemoveLight(old);
+            old.Stop();
             _torch = null;
             return;
         }
 
-        _torch = _game.Rendering.AddLight(new UniversePosition(_body, default));
-        (_torch.Candela, _torch.Color, _torch.Reach, _torch.SourceRadius) = (10, LocalLight.ColorOf(FireKelvin), 25, 0.06);
+        _torch = _game.Rendering.AddEffect(EffectRecipes.Torch, new UniversePosition(_body, default));
         CarryTorch();
     }
 
@@ -1479,7 +1481,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         }
 
         LightCampfire(0);
-        LightFire(_towerPlace.Fire);
+
+        // It burns in the corner of two high walls.
+        LightFire(_towerPlace.Fire, wind: 0.3);
         return true;
     }
 
@@ -1498,21 +1502,23 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     {
         if (_campfire is { } old)
         {
-            _game.Rendering.RemoveLight(old);
+            old.Stop();
             _campfire = null;
         }
 
         if (ahead > 0)
         {
-            LightFire(GroundAhead(ahead).Offset);
+            LightFire(GroundAhead(ahead).Offset, wind: 1);
         }
     }
 
-    private void LightFire(double3 ground)
+    private void LightFire(double3 ground, double wind)
     {
-        _campfire = _game.Rendering.AddLight(new UniversePosition(_body, ground + (ground * (0.45 / ground.Length()))));
-        (_campfire.Candela, _campfire.Color, _campfire.Reach, _campfire.SourceRadius) = (150, LocalLight.ColorOf(FireKelvin), 60, 0.25);
+        _campfire = _game.Rendering.AddEffect(Campfire, new UniversePosition(_body, ground));
+        (_campfire.Up, _campfire.Wind) = (ground, wind);
     }
+
+    private static EffectRecipe Campfire { get; } = EffectRecipes.Campfire();
 
     // Dust under the player's feet, and what a run asks to see.
     public SampleEffects Effects => _effects ??= new SampleEffects(_game.Rendering);

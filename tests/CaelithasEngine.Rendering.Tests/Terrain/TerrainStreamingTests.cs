@@ -260,6 +260,45 @@ public sealed class TerrainStreamingTests
         }
     }
 
+    // In so small a pool one step of the error brings back a whole level of Nodes: from under six tenths of the slots in use to over nine. The error rests
+    // all the same while the eye does, no coarser than its steps need, and on a slow walk it changes only now and then.
+    [Theory]
+    [InlineData(800, -0.3)]
+    [InlineData(40_000, -1.4)]
+    public void A_level_that_does_not_fit_the_pool_is_not_tried_again_and_again(double altitude, double pitch)
+    {
+        var options = new TerrainOptions { PixelError = 4, PoolSlots = 60 };
+        using var pool = Pool();
+        using var streamer = new TerrainStreamer(Surface(), options, new RecordingUploads(), pool, new FakeTimeProvider());
+        var (rests, walked) = (0, 0.0);
+        bool Changes()
+        {
+            var before = streamer.PixelError;
+            streamer.BeginFrame();
+            streamer.Select(Eye(new double3(0.3 + (walked / Radius), 0.8, 0.5), altitude, pitch));
+            streamer.EndFrame();
+            return streamer.PixelError != before;
+        }
+
+        Eventually.Until(
+            () =>
+            {
+                rests = Changes() || streamer.Stats.Requested > 0 ? 0 : rests + 1;
+                return rests == 200;
+            },
+            "the error to rest");
+        Assert.InRange(streamer.PixelError, options.PixelError * 1.05, 24);
+
+        // At a walker's pace, 60 Frames a second.
+        var changes = 0;
+        for (var frame = 0; frame < 600; frame++, walked += 1.4 / 60)
+        {
+            changes += Changes() ? 1 : 0;
+        }
+
+        Assert.True(changes <= 6, $"The error changed in {changes} of 600 Frames.");
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(2)]
@@ -1107,7 +1146,7 @@ public sealed class TerrainStreamingTests
         // By slot, how far its Node's middle lies from the body's centre, and by how much farther than before a step.
         public Dictionary<int, (double Distance, double Higher)> Middles { get; } = [];
 
-        public void Write(int slot, SurfaceChunk chunk, ReadOnlySpan<long> drawn, long frame)
+        public void Write(int slot, SurfaceChunk chunk, ReadOnlySpan<byte> classes, ReadOnlySpan<long> drawn, long frame)
         {
             Span<NodeBox> quarters = stackalloc NodeBox[NodeBox.Quarters];
             NodeBox.Of(chunk, quarters);

@@ -11,9 +11,10 @@ namespace CaelithasEngine.Rendering.Terrain;
 // Where integrated Surface Chunks go: the Tile Pool's upload path on the GPU, a recording fake in tests.
 internal interface ITileUploads
 {
-    // Copies a Surface Chunk's points and normals for upload into a Tile Pool slot. The chunk is reused once this
-    // returns. drawn: the Frame each slot was last drawn in; frame: this one.
-    void Write(int slot, SurfaceChunk chunk, ReadOnlySpan<long> drawn, long frame);
+    // Copies a Surface Chunk's points, normals and classes for upload into a Tile Pool slot. The chunk is reused once this
+    // returns. classes: the terrain's numbers for the chunk's (TerrainClasses.Numbers). drawn: the Frame each slot was last
+    // drawn in; frame: this one.
+    void Write(int slot, SurfaceChunk chunk, ReadOnlySpan<byte> classes, ReadOnlySpan<long> drawn, long frame);
 }
 
 // One Node to draw: its selection, its Tile Pool slot, the sphere the GPU culls its ground by, and
@@ -38,9 +39,13 @@ internal readonly record struct TerrainNode(SelectedNode Selection, int Slot, No
 
     // Whether it did in this Frame of a fade.
     public bool Moved { get; init; }
+
+    // What covers most of it (NodeClasses).
+    public ulong Classes { get; init; }
 }
 
-internal readonly record struct CoarserTile(int Slot, bool HasDepths, bool IsStep);
+// Classes: what covers most of it (NodeClasses), as a Node far off is drawn by its parent's points.
+internal readonly record struct CoarserTile(int Slot, bool HasDepths, bool IsStep, ulong Classes);
 
 // A resident Node's liquid: what it is, null for a dry Node, and its level; whether it covers all the Node's ground;
 // whether so few triangles draw it that no pixel shows (TerrainDraw.DrownedStep); the sphere it is culled by; and how high
@@ -90,6 +95,9 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     private const double MaxScale = 8;
     private const double LeastMinReach = 0.85;
 
+    // After so many Frames with the pool well used, what didn't fit before is forgotten: another view is there.
+    private const int Forgets = 120;
+
     // Added to the priority of a Node built again for a step, so all that is missing is asked for first.
     private const double Again = 4;
 
@@ -118,6 +126,8 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
 
     private readonly Dictionary<NodeId, int> _resident;
     private readonly NodeId[] _slotNode;
+    private readonly ulong[] _slotClasses;
+    private readonly TerrainClasses _classes;
     private readonly long[] _slotUsed;
     private readonly long[] _slotHeld;
     private readonly NodeBounds[] _slotBounds;
@@ -186,6 +196,16 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     private long _dropped;
     private int _occluded;
     private double _scale = 1;
+
+    // What the budget remembers of a finer error that didn't fit, so that it isn't tried again and again: the scale at which the pool ran short, how many
+    // slots that took and how many a step or two coarser do, 0 before that is known; whether it was tried twice, with refining in between; and for how many
+    // Frames the pool has been well used since.
+    private double _shortAt;
+    private int _shortUsed;
+    private int _restUsed;
+    private bool _hasRefined;
+    private bool _isKnownShort;
+    private int _wellUsed;
     private bool _disposed;
 
     public TerrainStreamer(ISurface surface, TerrainOptions options, ITileUploads uploads, GenerationPool pool, TimeProvider? time = null, ILogger? logger = null)
@@ -197,6 +217,8 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         var slots = options.PoolSlots;
         _resident = new Dictionary<NodeId, int>(slots);
         _slotNode = new NodeId[slots];
+        _slotClasses = new ulong[slots];
+        _classes = new TerrainClasses(surface.Classes);
         _slotUsed = new long[slots];
         _slotHeld = new long[slots];
         _slotBounds = new NodeBounds[slots];
@@ -249,6 +271,9 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
 
     public ISurface Surface => _surface;
 
+    // The classes of its Nodes by its own numbers; null where they have none.
+    public SurfaceClass?[]? Classes => _classes.IsShown(hasBoth: _step is not null && _fading is null) ? _classes.Rows : null;
+
     // Points of a Node closer together than this, in pixels, are close enough whatever the level's error: triangles of a pixel
     // show no more, and an AMD integrated GPU at Low took 33 ms from orbit over a small rugged moon, and 25 with this. Under the half
     // grid, which draws every second point, the triangles are twice as large.
@@ -282,6 +307,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         }
 
         _scheduler.Follow(step.After, step);
+        _classes.Follow(step.After.Classes);
         _selector.Expect(step);
         foreach (var (node, slot) in _resident)
         {
@@ -713,8 +739,9 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     private TerrainNode Drawn(in SelectedNode node, int slot, in NodeBounds bounds) => new(node, slot, bounds)
     {
         IsStep = _slotStep[slot] == SlotStep.New,
+        Classes = _slotClasses[slot],
         Coarser = node.Node.Level > 0 && _resident.TryGetValue(node.Node.Parent, out var parent)
-            ? new CoarserTile(parent, _slotHasDepths.Length > 0 && _slotHasDepths[parent], _slotStep[parent] == SlotStep.New && _slotStep[slot] != SlotStep.Same)
+            ? new CoarserTile(parent, _slotHasDepths.Length > 0 && _slotHasDepths[parent], _slotStep[parent] == SlotStep.New && _slotStep[slot] != SlotStep.Same, _slotClasses[parent])
             : null,
     };
 
@@ -746,19 +773,45 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
 
         // What the Views keep and want against the pool: coarsen while it runs short, refine back once it has room.
         // Nodes built again take the place of what is there.
-        var used = _touched + _pendingCount - _again;
-        if (used > _options.PoolSlots * HighShare)
-        {
-            _scale = Math.Min(_scale * Coarsen, MaxScale);
-        }
-        else if (used < _options.PoolSlots * LowShare)
-        {
-            _scale = Math.Max(_scale * Refine, 1);
-        }
+        Balance(_touched + _pendingCount - _again);
 
         // What goes now was in no draw of this Frame.
         AdvanceStep();
         _lastClock = Clock;
+    }
+
+    // One step of the error can bring back a whole level of Nodes, from under the low share to over the high one. Then the one before it is as fine as
+    // the pool allows, and the ground stays there until what is in view needs so much less that the finer one would fit.
+    private void Balance(int used)
+    {
+        var (high, low) = (_options.PoolSlots * HighShare, _options.PoolSlots * LowShare);
+        if (used > high)
+        {
+            _isKnownShort = _hasRefined && _scale < _shortAt * Coarsen && _scale * Coarsen > _shortAt;
+            (_shortAt, _shortUsed, _restUsed, _hasRefined, _wellUsed) = (_scale, used, 0, false, 0);
+            _scale = Math.Min(_scale * Coarsen, MaxScale);
+        }
+        else if (used < low)
+        {
+            var finer = Math.Max(_scale * Refine, 1);
+            _wellUsed = 0;
+            if (_isKnownShort && finer <= _shortAt)
+            {
+                _restUsed = _restUsed == 0 ? used : _restUsed;
+                if ((double)used * _shortUsed / _restUsed > high)
+                {
+                    return;
+                }
+
+                _isKnownShort = false;
+            }
+
+            (_scale, _hasRefined) = (finer, true);
+        }
+        else if (++_wellUsed >= Forgets)
+        {
+            _isKnownShort = false;
+        }
     }
 
     // The selector's gate: split only Nodes in view whose four children are resident; ask for the missing ones.
@@ -857,6 +910,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
 
         _resident.Add(node, slot);
         _slotNode[slot] = node;
+        _slotClasses[slot] = NodeClasses.Of(chunk, _classes.Numbers);
         (_slotUsed[slot], _slotHeld[slot]) = (used, held);
         if (node.Level > 0 && _resident.TryGetValue(node.Parent, out var parent))
         {
@@ -906,7 +960,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
             _selector.Warm(node);
         }
 
-        _uploads.Write(slot, chunk, _slotUsed, _frame);
+        _uploads.Write(slot, chunk, _classes.Numbers, _slotUsed, _frame);
     }
 
     public void Dispose()

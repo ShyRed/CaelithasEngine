@@ -118,16 +118,10 @@ public sealed record TerrainMaterial
     /// </remarks>
     public float3? Sward { get; init; }
 
-    /// <summary>One colour for all of the ground but its snow and the sea floor, linear, each part from 0 to 1, in place of
-    /// <see cref="Sward"/> and the layers' own; their fine detail stays, but fades out from 200 to 800 m away. Null, the default, for
-    /// none.</summary>
-    /// <remarks>A stand-in for bodies whose ground isn't what the layers show, such as bare rock or sand, until the layers go by
-    /// Surface Class (W7b of the Worlds phase), which takes this away again. The forest of a <see cref="FarField"/> still covers it.</remarks>
-    public float3? Tint { get; init; }
-
-    /// <summary>Where snow lies on ground that isn't steep: high up by default. A stand-in as <see cref="Tint"/> is, for bodies too hot
-    /// or too dry for snow, or cold all over.</summary>
-    public TerrainSnow Snow { get; init; }
+    /// <summary>What to draw on each <see cref="Universe.Surfaces.SurfaceClass"/> of the terrain's Surface, in place of the four layers above,
+    /// of <see cref="Sward"/> and of the snow and sea floor by height; null, the default, for those.</summary>
+    /// <remarks>A Surface without classes, as one a game wrote may be, is drawn with the layers all the same.</remarks>
+    public GroundByClass? Classes { get; init; }
 
     /// <summary>How the ground looks past the drawn grass and trees: patches in the meadow's colour and forest where the
     /// trees no longer draw; null, the default, for neither.</summary>
@@ -155,25 +149,12 @@ public sealed record TerrainMaterial
             throw new ArgumentOutOfRangeException(nameof(Sward), sward, "The sward's colour is linear, each part from 0 to 1.");
         }
 
-        if (Tint is { } tint && !(tint.X >= 0 && tint.X <= 1 && tint.Y >= 0 && tint.Y <= 1 && tint.Z >= 0 && tint.Z <= 1))
-        {
-            throw new ArgumentOutOfRangeException(nameof(Tint), tint, "The tint's colour is linear, each part from 0 to 1.");
-        }
-
-        if (Snow is < TerrainSnow.High or > TerrainSnow.Everywhere)
-        {
-            throw new ArgumentOutOfRangeException(nameof(Snow), Snow, "Expected High, None or Everywhere.");
-        }
-
+        Classes?.Validate();
         FarField?.Validate();
     }
 
-    // terrain-nodes.slang's NodeRecord.sward: the ground's one colour, and what it is.
-    internal float4 Overall()
-    {
-        var snow = 4f * (int)Snow;
-        return Tint is { } tint ? new float4(tint, 2 + snow) : Sward is { } sward ? new float4(sward, 1 + snow) : new float4(0, 0, 0, snow);
-    }
+    // terrain-nodes.slang's NodeRecord.sward: the meadow's colour, and whether there is one.
+    internal float4 Overall() => Sward is { } sward ? new float4(sward, 1) : default;
 
     // The layers' Materials in the shader's order, Shore, Flat, Slope, Steep. made: the terrain's Materials for layers
     // made from two textures, reused.
@@ -182,17 +163,4 @@ public sealed record TerrainMaterial
         var flat = Flat.ToMaterial(made);
         return [Shore.ToMaterial(made), flat, Slope?.ToMaterial(made) ?? flat, Steep.ToMaterial(made)];
     }
-}
-
-/// <summary>Where snow lies on a terrain's ground, as <see cref="TerrainMaterial.Snow"/> says.</summary>
-public enum TerrainSnow
-{
-    /// <summary>From about 2,200 m up, and all over from 2,600 m.</summary>
-    High,
-
-    /// <summary>Nowhere.</summary>
-    None,
-
-    /// <summary>At every height above the sea floor.</summary>
-    Everywhere,
 }

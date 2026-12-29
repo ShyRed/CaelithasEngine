@@ -10,7 +10,7 @@ using CaelithasEngine.Universe.Surfaces;
 namespace CaelithasEngine.Rendering.Terrain;
 
 // The Tile Pool: one device-local storage buffer of slots, each one Surface Chunk's 67 x 67 TileSamples (each ground
-// point encoded on its own by TerrainPosition, and its packed normal), 24 bytes each, which terrain.slang reads by
+// point encoded on its own by TerrainPosition, its packed normal and its classes, SurfaceChunk.Classes), 24 bytes each, which terrain.slang reads by
 // device address: every slot's 16-byte halves (whole units, normal) first, then every slot's 8-byte fractions, so the
 // shader makes one aligned 16-byte and one 8-byte load per sample. A terrain that may have liquid keeps each slot's
 // liquid depths after those, 4 bytes a sample, which water.slang reads. Owned by the main thread.
@@ -145,7 +145,7 @@ internal sealed unsafe class TilePool : ITileUploads, IDisposable
     public long Bytes { get; }
 
     [HotPath]
-    public void Write(int slot, SurfaceChunk chunk, ReadOnlySpan<long> drawn, long frame)
+    public void Write(int slot, SurfaceChunk chunk, ReadOnlySpan<byte> classes, ReadOnlySpan<long> drawn, long frame)
     {
         if (_pendingCount == _pendingSlots.Length)
         {
@@ -156,11 +156,17 @@ internal sealed unsafe class TilePool : ITileUploads, IDisposable
         var low = _pendingLow.AsSpan(_pendingCount * Samples, Samples);
         var points = chunk.Points;
         var normals = chunk.Normals;
+        var covers = chunk.Classes;
         for (var i = 0; i < high.Length; i++)
         {
             var sample = TerrainPosition.Sample(points[i], normals[i], _unit);
             high[i] = new High(sample.High, sample.Normal);
             low[i] = sample.LowXY | ((ulong)sample.LowZ << 32);
+        }
+
+        for (var i = 0; i < covers.Length; i++)
+        {
+            low[i] |= (ulong)TerrainClasses.Of(classes, covers[i]) << 48;
         }
 
         _pendingStep[_pendingCount] = _canChange && chunk.IsStep;

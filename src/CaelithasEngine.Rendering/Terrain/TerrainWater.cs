@@ -57,8 +57,7 @@ internal struct TerrainWater
             ShoreRow = shoreRow,
             Slope = (float)Math.Sqrt(2 * (SlopeVariance - FinestVariance) / (WaveCount * (8.0 / 15))),
             Foam = new float4((float)Wrap(eye.X * cells, FoamPeriod), (float)Wrap(eye.Y * cells, FoamPeriod), (float)Wrap(eye.Z * cells, FoamPeriod), (float)cells),
-            // TerrainMaterial.Overall without its snow, which doesn't lie under water.
-            Sward = new float4(sward.X, sward.Y, sward.Z, (int)sward.W % 4),
+            Sward = sward,
             Swash = new float4(
                 (float)Math.Sin(Wrap(seconds, SwashPeriod) * (Math.Tau / SwashPeriod)),
                 (float)Wrap(seconds * RippleDrift * 0.48, RipplePeriod),

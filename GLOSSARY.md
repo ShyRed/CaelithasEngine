@@ -628,6 +628,10 @@ _Avoid_: emitter Recipe, effect preset
 One kind of particle in an Effect, such as a campfire's sparks: how many are born and where, how they move and what they look like over their life.
 _Avoid_: emitter, layer (a Scatter Layer places things), module
 
+**Flicker**:
+How a light or a flame wavers: a pure function of a Seed and the clock, so a fire and its light keep one beat. Never deeper than a tenth of the brightness.
+_Avoid_: pulse, light animation
+
 **Post Effects**:
 What a Shading Preset does to the Scene Target before and in the tonemap: bloom, the sun's glare, local exposure, Night Vision and the tone curve. One record per preset, Photoreal by default, set on the renderer since every View shares the Scene Target; the player's Settings turn each effect off.
 _Avoid_: post stack, post-processing chain, filters
