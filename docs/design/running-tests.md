@@ -57,7 +57,7 @@ Each CI test job has a budget for the wall time of its tests, checked by [test-b
 | `lfs-assets` | 1 min | a few seconds |
 | Nightly `full-tests`, each [part](ci-pipeline.md#ci-and-cd) | 15 min | 8.7 min (`procedural`, on Windows) |
 
-Seven minutes is what fits: with about 2.5 min of setup before the tests, a shard at its budget still ends within the PR tier's 10 min. GitHub's CPUs differ by up to 1.8 times, and one model by about 1.35 times between runs. So the headroom, 1.5 times, is counted from the slowest run seen, not from an ordinary one: a slow runner alone warns at most. The `gpu` shards have less, about 1.1 times: more shards would cost 2.5 min of a runner each on every pull request, and a pull request's jobs already wait up to 3 min for one when several run.
+Seven minutes is what fits: with about 2.5 min of setup before the tests, a shard at its budget still ends within the PR tier's 10 min. GitHub's CPUs differ by up to 1.8 times, and one model by about 1.35 times between runs. So the headroom, 1.5 times, is counted from the slowest run seen, not from an ordinary one: a slow runner alone warns at most. The `gpu` shards have less, about 1.1 times: more shards would cost 2.5 min of a runner each on every pull request, and a pull request's jobs already wait up to 4 min for one when several run.
 
 **When a job goes over,** in this order:
 
