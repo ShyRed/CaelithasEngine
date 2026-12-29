@@ -40,6 +40,8 @@ internal static class BenchmarkCatalog
         .. BodyGroundChunk.All(),
         new ScatterForestNode(corner: false),
         new ScatterForestNode(corner: true),
+        new PhysicsInForest(arrives: false),
+        new PhysicsInForest(arrives: true),
         new GrassFieldNode(place: false),
         new GrassFieldNode(place: true),
         .. NoiseSample.All(),
