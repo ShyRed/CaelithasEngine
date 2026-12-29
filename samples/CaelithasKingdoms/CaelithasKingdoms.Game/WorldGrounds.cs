@@ -18,6 +18,9 @@ internal static class WorldGrounds
     private static readonly float3 Cliff = new(0.122f, 0.062f, 0.032f);
     private static readonly float3 Mud = new(0.114f, 0.096f, 0.073f);
 
+    // Broadleaf woods from outside, their own shade included.
+    private static readonly float3 Woods = new(0.028f, 0.058f, 0.023f);
+
     // Whether steps raise dust on a class: dry and loose, with little or nothing on it.
     public static bool IsDusty(string name) => name is "regolith" or "hot desert" or "cold desert" or "polar desert" or "steppe" or "dry shore" or "ash" or "old lava";
 
@@ -42,8 +45,13 @@ internal static class WorldGrounds
             .With("river bank", new ClassGround(soil, Mud))
             .With("scree", new ClassGround(rock, new float3(0.15f, 0.12f, 0.10f)) { IsTinted = true })
             .With("rock", cliff)
-            .With("limestone", new ClassGround(rock, new float3(0.20f, 0.19f, 0.17f)) { IsTinted = true })
-            .With("steep forest", Meadow(meadow * 0.6f))
+
+            // As on photographs of Ha Long Bay (docs/design/sample-worlds.md): rock twice as bright as the woods, which are dark and cool.
+            .With("limestone", new ClassGround(rock, new float3(0.105f, 0.104f, 0.097f)) { IsTinted = true, Weathering = new RockWeathering { Strength = 1.1f, Cracks = 0.65f }, Plants = new RockPlants(Woods) })
+            .With("steep forest", new ClassGround(stony, Woods) { IsTinted = true, IsWooded = true })
+
+            // Seen from kilometres away, where its shape in the light says most: wide streaks, and fainter.
+            .With("mountain rock", cliff with { Weathering = new RockWeathering { Strength = 0.4f, Width = 40, Longer = 7, Cracks = 0.3f } })
             .With("ice", Snow())
             .With("snow", Snow())
             .With("frost", Snow())

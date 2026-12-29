@@ -22,10 +22,11 @@ internal static class Planets
     // Half of Ice World's land gets next to no snow, and by its Climate would be bare. Here even the little there is stays, as none ever melts.
     private static SurfaceClasses WhiteAllOver { get; } = SurfaceClasses.Default.Before("polar desert", new SurfaceClass("frost") { Warmest = (null, 263) });
 
-    // Where it is warm and wet, plants cover steep ground too, and only what is steeper still is bare rock: as on the towers of Ha Long Bay, which this
-    // planet's islands look like (docs/design/sample-worlds.md). By the default table all of it would be bare from 35 degrees on.
+    // Where it is warm and wet, woods cover all but the flattest ground and what is too steep for them, and only that is bare rock: as on the towers of Ha Long
+    // Bay, which this planet's islands look like (docs/design/sample-worlds.md). By the default table all of it would be bare from 35 degrees on, with gravel
+    // below. The wetness is well under what it has, or the borders' noise would open dry clearings.
     private static SurfaceClasses GreenCliffs { get; } = SurfaceClasses.Default
-        .Before("rock", new SurfaceClass("steep forest") { Slope = (35, 65), Mean = (283, null), Wetness = (1.1, null), OverSea = (4, null) })
+        .Before("scree", new SurfaceClass("steep forest") { Slope = (5, 70), Mean = (283, null), Wetness = (0.8, null), OverSea = (4, null) })
         .Before("rock", new SurfaceClass("limestone") { Slope = (35, null) });
 
     // Giant Mountains lands in a valley that its Climate leaves without rain. Until its mountains get their new shape, and with it another place, it
@@ -35,7 +36,7 @@ internal static class Planets
         new SurfaceClass("shallows") { Liquid = SurfaceLiquid.Sea, OverSea = (-6, null) },
         new SurfaceClass("sea") { Liquid = SurfaceLiquid.Sea },
         new SurfaceClass("river bed") { OverWater = (null, 0) },
-        new SurfaceClass("rock") { Slope = (35, null) },
+        new SurfaceClass("mountain rock") { Slope = (35, null) },
         new SurfaceClass("snow") { Height = (2_400, null) },
         new SurfaceClass("beach") { OverSea = (0, 4.6), Beside = 80 },
         new SurfaceClass("river bank") { OverWater = (null, 3) },

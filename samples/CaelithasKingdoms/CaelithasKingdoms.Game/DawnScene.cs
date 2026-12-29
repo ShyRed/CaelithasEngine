@@ -104,6 +104,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
     // The other worlds of this morning, the one the player is on, and where they stood at home.
     private OtherWorlds? _worlds;
+    private WorldPatterns? _patterns;
     private OtherWorld? _away;
     private WalkMark _athome;
     private Trip? _trip;
@@ -366,6 +367,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             var inertial = frames.Add(FrameKind.BodyInertial, _system, FramePlacement.At(world.Sky.Orbit.PositionAt(world.Start)));
             _body = _home = frames.AddBodyFixed(inertial, world.Sky.Spin);
             _worlds = new OtherWorlds(_game, world, frames, _system, inertial);
+            _patterns ??= new WorldPatterns(_game);
         }
 
         frames.Update(world.Start);
@@ -587,6 +589,10 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
         // The planets of the menu get their landing places at once, so that they are ready when the player says go.
         _worlds?.FindLandings();
+        if (_patterns?.Arrive() == true && _away is { } waiting && Terrain is { } onIt)
+        {
+            onIt.Material = MaterialOf(waiting, QualityLevel.Of(DrawnGraphics));
+        }
 
         if (_cuts.Wish is { World.Failure: { } failure } failed)
         {
@@ -752,7 +758,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             far = far with { PatchesFrom = 40, PatchSize = 70, Dry = new float3(0.1514f, 0.1785f, 0.0504f), Wet = new float3(0.1141f, 0.1794f, 0.0437f), Brightness = 0.2f };
         }
 
-        return _groundMaterial! with { Classes = WorldGrounds.Of(world.Kind, _groundMaterial!), FarField = far, HexTiled = true };
+        return _groundMaterial! with { Classes = _patterns!.On(WorldGrounds.Of(world.Kind, _groundMaterial!)), FarField = far, HexTiled = true };
     }
 
     // Another world's stones (WorldStones). The same list while neither world nor Quality changes, as another is placed anew.
@@ -1212,6 +1218,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         _player.Dispose();
         _forest?.Dispose();
         _structures?.Dispose();
+        _patterns?.Dispose();
         (_forest, _structures) = (null, null);
     }
 
@@ -1666,6 +1673,11 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             {
                 return false;
             }
+        }
+
+        if (!IsAtHome && _patterns is { IsMade: false })
+        {
+            return false;
         }
 
         var model = ModelMesh;
