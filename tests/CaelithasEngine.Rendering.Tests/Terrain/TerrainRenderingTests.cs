@@ -366,12 +366,7 @@ public sealed class TerrainRenderingTests : IDisposable
                 host.Client.RunFrame();
                 return terrain.Stats is { LightTiles: > 0, LightTilesRequested: 0 };
             },
-            "the Light Tiles");
-        for (var frame = 0; frame < 60; frame++)
-        {
-            host.Client.RunFrame();
-        }
-
+            "the Light Tiles to be there in full");
         Allocations.AssertNone(host.Client.RunFrame, runs: 5);
         var lit = Contrast(Shoot("lit"));
         TestContext.Current.TestOutputHelper?.WriteLine($"{terrain.Stats.LightTiles} Light Tiles; the ribs vary the picture by {plain:P1} without them and {lit:P1} with them");
