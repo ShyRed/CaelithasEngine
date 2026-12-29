@@ -1,6 +1,6 @@
 # Structures
 
-Status: the dry stone wall is built and stands in the sample (B1); stone buildings and their ruins are built, and none stands in the sample yet (B7); roofs and timber are not · Packages: `CaelithasEngine.Procedural` (`Structures/`), the sample's `HomeWall` and `FieldWall` · Research: [structure-generators.md](../research/structure-generators.md) · Plan: [m4-bodies-in-motion.md](../plans/m4-bodies-in-motion.md)
+Status: the dry stone wall is built and stands in the sample (B1); stone buildings and their ruins are built, and a ruined tower stands in the sample (B7); roofs and timber are not · Packages: `CaelithasEngine.Procedural` (`Structures/`), the sample's `HomeWall`, `HomeTower` and `HomeStructures` · Research: [structure-generators.md](../research/structure-generators.md) · Plan: [m4-bodies-in-motion.md](../plans/m4-bodies-in-motion.md)
 
 A structure is something somebody built, made by a Generator from a Recipe like a tree or a rock: a dry stone field wall, or a stone building, whole or as a ruin.
 
@@ -49,14 +49,13 @@ Triangles by rule, not measured on a GPU. Those from a distance are the whole bu
 | Building | Stones | Level 0 to 3 | From 10 m | From 76 m | Vertices and indices on the GPU |
 | --- | --- | --- | --- | --- | --- |
 | Watchtower | 5,600 | 484,000, 252,000, 108,000, 16,000 | 265,000 | 16,000 | 39 MiB |
-| Watchtower, ruined | 3,500 | 396,000, 202,000, 86,000, 17,000 | 245,000 | 18,000 | 31 MiB |
+| Watchtower, ruined | 3,800 | 464,000, 220,000, 89,000, 20,000 | 266,000 | 21,000 | 35 MiB |
+| The sample's ruined tower | 3,000 | 378,000, 183,000, 78,000, 17,000 | 215,000 | 26,000 | 29 MiB, 15 of it Level 0 |
 | Cottage | 1,660 | 161,000, 81,000, 35,000, 5,000 | 101,000 | 5,000 | 12 MiB |
 
 The plan had estimated 400,000 triangles and 25 MB for the tower from the field wall's rates, within a factor of 2. It has more stones than guessed, 5,600 for 5,000, and Levels 1 to 3 together take as much memory as Level 0. Near by the detail is wanted, and only the nearest panels draw it, so the budgets stay as they were.
 
-**In memory the whole time:** a generated mesh is uploaded with all its levels and stays until the game disposes it, at Low too and with nobody near. Only cooked meshes are streamed. Twenty cottages would hold 240 MiB, about half of it Level 0. A game can leave Level 0 out at Low today, as a bundle whose first two levels are the same object uploads it once; a village needs Level 0 streamed by distance.
-
-How long making a building takes and what it costs the GPU are not measured yet; that comes with the tower in the sample.
+**In memory the whole time:** a generated mesh is uploaded with all its levels and stays until the game disposes it, at Low too and with nobody near. Only cooked meshes are streamed. Twenty cottages would hold 240 MiB, about half of it Level 0. A game can leave the finest levels out: `Renderer.CreateMesh` takes the `finestLevel` to upload. Without Level 0 about half the memory is saved and Level 1 draws in its place; where the coarser levels take over and which of them cast shadows stays the same. The sample sets it per Quality (`QualityLevel.BuildingLevel`): Low leaves Level 0 of buildings out (maintainer, 2026-12-29), High and Ultra keep it. The field wall keeps it at Low too: from 2 m its stones would get visibly sharper corners. A village needs Level 0 streamed by distance ([#552](https://github.com/ShyRed/CaelithasEngine/issues/552)).
 
 **Shared with the wall:** `Coursing` fills any face with stones and asks what stands; `StoneRock` fits a rock into any place. The wall's own look is unchanged by this. It takes over the thinner stones and the lichen later, as one new look.
 
@@ -68,7 +67,7 @@ How long making a building takes and what it costs the GPU are not measured yet;
 
 ## Costs
 
-One run each on 2026-12-28, the home's wall, about 72 m long, against the same views without it, GPU p50 of a Frame:
+**The field wall.** One run each on 2026-12-28, the home's wall, about 72 m long, against the same views without it, GPU p50 of a Frame:
 
 | View | High, RTX 5090, 1080p | Low, AMD integrated GPU (RDNA 2), 720p from 50%, two launches each |
 | --- | --- | --- |
@@ -80,14 +79,28 @@ At Low two launches of one build differ by up to 0.3 ms, so only the view from 2
 
 While the wall appears no Frame is slower than the slowest without it: over the first 25 s of play at High on the RTX 5090 the main thread's worst is 17 to 18 ms against 16 to 18 ms, two launches each, but 12 and 13 Frames take over 8 ms where 9 and 8 did.
 
+**The ruined tower.** Three launches each on 2026-12-29 at Low on an AMD integrated GPU (RDNA 2), 720p from 50%, all at one speed of the GPU, against main with the field wall alone, GPU p50 of a Frame:
+
+| View | Main | All levels | Without Level 0, as the sample draws it |
+| --- | --- | --- | --- |
+| From the start, 76 m away | 18.85 ms | +0.27 ms | +0.27 ms |
+| 10 m away | 18.94 ms | +0.20 ms | +0.14 ms |
+| 2 m away | 18.91 ms | +0.37 ms | -0.05 ms |
+
+Launches of one build differ by up to 0.15 ms. Close up the tower hides grass and water, which pays for most of it. Its cost at High and Ultra is not measured.
+
 ## In the sample
 
 `HomeWall` pins where the wall runs, seen from the morning's start. A search found the place, on gentle ground clear of trees, shrubs and rocks at the Scatter's full density, and `HomeWallTests` holds it to that. So no placement moves, and a new home gets a new place by the same rules.
 
-It stands in a game started plainly, or with `--wall`. A run started with other flags goes without, so stills and measurements from before it still compare.
+`HomeTower` pins a ruined watchtower beyond the wall by the same rules: 76 m from the start, 11 m high at its highest corner, on ground that falls less than 27% from side to side. The maintainer chose the place from three on 2026-12-28. From the start one sees its outline, a window and the broken edge over the wall. The corner towards the start's right has come down, one walks in over its rubble, and in the lee of the high corner is a place for a campfire (`--light fire:tower`), which shows through the door. The fire is a light alone until the effect system has a flame; `HomeTowerPlace.Fire` is where that goes. No grass grows under the walls or about the fire.
+
+Both share one stone and one lime (`HomeStructures`). They stand in a game started plainly, or with `--structures`. A run started with other flags goes without, so stills and measurements from before them still compare.
 
 ## Limits
 
 - No roof and no timber; see [above](#stone-buildings).
-- Trees and rocks don't keep off a structure; its place has to be clear. The Scatter gets a keep-out with the ruin.
+- Trees and rocks don't keep off a structure; its place has to be clear, and tests hold the sample's two to that. A village will need the Scatter to keep out.
 - The far end of the wall has no Impostor: Level 3 is the last.
+- Sod on a broken wall top ends in straight edges, which shows from above.
+- At Low, close up, stones are flat with sharp corners. Levels switch by a panel's size on screen, so a small rest of a wall takes Level 3, square blocks, sooner than the whole panels beside it.

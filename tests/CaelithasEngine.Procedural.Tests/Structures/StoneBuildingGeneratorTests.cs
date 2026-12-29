@@ -202,9 +202,11 @@ public sealed class StoneBuildingGeneratorTests
     [InlineData("three corners")]
     [InlineData("a slant")]
     [InlineData("a wall too short")]
+    [InlineData("walls that cross")]
     [InlineData("an opening past the end")]
     [InlineData("a door into the next wall")]
     [InlineData("a gable over the next wall")]
+    [InlineData("two windows in one place")]
     [InlineData("a niche through the wall")]
     [InlineData("floors the wrong way round")]
     [InlineData("a breach in no wall")]
@@ -218,6 +220,8 @@ public sealed class StoneBuildingGeneratorTests
             "three corners" => good with { Corners = good.Corners[..3] },
             "a slant" => good with { Corners = good.Corners.SetItem(2, new BuildingCorner(new Vector2(6, 3.25f))) },
             "a wall too short" => good with { Corners = StoneBuildings.Rectangle(8, 3) },
+            "walls that cross" => good with { Openings = [], Corners = [new(new(0, 0)), new(new(12, 0)), new(new(12, 8)), new(new(6, 8)), new(new(6, -8)), new(new(0, -8))] },
+            "two windows in one place" => good with { Openings = [new StoneOpening(0, 4, 1, 0.8f, 1), new StoneOpening(0, 4.6f, 1.5f, 0.8f, 1)] },
             "an opening past the end" => good with { Openings = [new StoneOpening(0, 8.4f, 1, 0.5f, 1)] },
             "a door into the next wall" => good with { Openings = [new StoneOpening(0, 1.8f, 0, 1, 1.9f)] },
             "a gable over the next wall" => good with { Tops = [StoneBuildings.Gable(1, 6.5f, 11.5f, 14)] },

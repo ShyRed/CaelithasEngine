@@ -33,7 +33,8 @@ public sealed class ImpostorTests : IDisposable
     // Four turns of one tree just past its switch: Level 3 while the bake waits, then the Impostor, which draws without
     // allocating, blended and plain; the plain one looks nearer to the blended one than Level 3 does. In the third cascade
     // their cards cast, and Low's plain ones shade nearly the same texels as the blended ones, each tree by its own frame.
-    // A bush's far mesh, Levels 1 to 3 alike, is one level that switches to the Impostor at Level 3's height.
+    // A bush's far mesh, Levels 1 to 3 alike, is one level that switches to the Impostor at Level 3's height, and draws in
+    // Level 0's place in a mesh made without it.
     [Fact]
     public void Trees_at_the_switch_distance_match_their_goldens_in_Level_3_and_as_Impostors_and_drawing_Impostors_allocates_nothing()
     {
@@ -116,6 +117,16 @@ public sealed class ImpostorTests : IDisposable
             bushMesh.DetailLevels.ToArray());
         Assert.Equal(bush.Levels[0].Indices.Length + bush.Levels[3].Indices.Length, bushMesh.IndexCount);
         bushMesh.Dispose();
+
+        // Without its finest level only the far mesh is on the GPU, and draws in its place: every switch, and so every far bias
+        // and every shadow's level, stays the full mesh's.
+        var far = renderer.CreateMesh(bush, [Material.Default, Material.Default], VertexKind.Foliage, finestLevel: 1);
+        Assert.Equal(
+            [new MeshDetailLevel(0, bush.Levels[3].Indices.Length, bush.Levels[0].SwitchScreenHeight), new MeshDetailLevel(0, bush.Levels[3].Indices.Length, bush.Levels[3].SwitchScreenHeight)],
+            far.DetailLevels.ToArray());
+        Assert.Equal(far.Draw(1, 0), far.Draw(0, 0));
+        Assert.Equal(bush.Levels[3].Indices.Length, far.IndexCount);
+        far.Dispose();
     }
 
     // Two bakes into two caches without an atlas write the same bytes, also when the second one's fine material comes late

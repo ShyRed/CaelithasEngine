@@ -34,7 +34,7 @@ A game lists what lies and grows on a generated body: `BodyLook.Scatter`, empty 
 
 | Starting Recipe | Where | Used by the sample |
 | --- | --- | --- |
-| `StonyDesert` | everywhere up to 45°, in clumps | on bare worlds |
+| `StonyDesert` | everywhere up to 45°, in clumps | on warm deserts |
 | `Scree` | within 30 m below steep ground, close together | not yet: green worlds are to have it |
 | `Rockfall` | within 110 m below steep ground, few and large | with `Scree` |
 

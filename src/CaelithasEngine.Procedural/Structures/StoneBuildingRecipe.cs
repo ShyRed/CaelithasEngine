@@ -15,6 +15,7 @@ public readonly record struct BuildingCorner(Vector2 Position);
 public readonly record struct WallTop(int Wall, ImmutableArray<Vector2> Points);
 
 /// <summary>A hole in a wall: a door, a window, a loop, or with a <see cref="Depth"/> a fireplace or a cupboard.</summary>
+/// <remarks>Openings of one wall may not overlap. One that no wall is left over, as in a tower made lower, is left out.</remarks>
 /// <param name="Wall">The wall, from the corner of this number to the next.</param>
 /// <param name="Along">The distance of its middle from the wall's first corner, along the outside, in metres. With its splay it keeps the walls' thickness from both corners.</param>
 /// <param name="Sill">The height of its lower edge in metres; 0 for a door.</param>
@@ -30,6 +31,7 @@ public readonly record struct StoneOpening(int Wall, float Along, float Sill, fl
 }
 
 /// <summary>A floor above the ground's: a ledge its boards lay on, and holes for its beams. The timber itself is not made.</summary>
+/// <remarks>One at or above the walls' top is left out.</remarks>
 /// <param name="Height">The height of the ledge in metres.</param>
 /// <param name="Ledge">How much thinner the walls are above it, in metres, 0 to 0.5.</param>
 /// <param name="Beams">The distance from beam to beam in metres, or 0 for no holes. Beams run the short way.</param>
@@ -63,7 +65,7 @@ public readonly record struct BuildingGround(float Step, ImmutableArray<float> H
 /// </code>
 /// </example>
 /// <param name="Seed">Picks the stones, their sizes and their places.</param>
-/// <param name="Corners">The outside of the walls: four corners or more, round the building either way, each a right angle. Wall n runs from corner n to the next.</param>
+/// <param name="Corners">The outside of the walls: four corners or more, round the building either way, each a right angle; no two walls cross or touch elsewhere. The other way round gives the mirror image. Wall n runs from corner n to the next.</param>
 public readonly record struct StoneBuildingRecipe(Seed Seed, ImmutableArray<BuildingCorner> Corners) : IRecipe
 {
     /// <summary>The height of the walls in metres, 0.5 to 20, where <see cref="Tops"/> says nothing else.</summary>

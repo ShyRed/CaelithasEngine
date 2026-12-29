@@ -52,6 +52,10 @@ internal sealed class SwingingGround(ISurface home, double3 middle)
 
         public SurfaceClass? SampleClass(double3 direction) => ground.SampleClass(direction);
 
+        public IReadOnlyList<SurfaceClass> Classes => ground.Classes;
+
+        public void BuildClasses(SurfaceChunk chunk, Span<ushort> classes) => ground.BuildClasses(chunk, classes);
+
         public LiquidSample SampleLiquid(double3 direction) => ground.SampleLiquid(direction);
 
         public HeightRange LiquidBounds(NodeId node) => ground.LiquidBounds(node);

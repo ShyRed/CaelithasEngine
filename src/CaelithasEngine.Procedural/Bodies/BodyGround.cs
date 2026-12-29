@@ -811,7 +811,7 @@ public sealed class BodyGround : IExactGround
             _coarse = new MapGround(_shape);
             _share = RiverField.ShareOf(_ground.Recipe, _ground.Coarse);
             _errors = _ground.ErrorsOf(_shape);
-            _classes = PlaceClasses.Of(_ground.Recipe, _ground.Coarse, out _noClasses);
+            _classes = PlaceClasses.Of(_ground.Recipe, _ground.Coarse, _shape.Steep, out _noClasses);
         }
     }
 

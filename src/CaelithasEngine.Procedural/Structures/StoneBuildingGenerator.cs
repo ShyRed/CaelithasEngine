@@ -17,8 +17,8 @@ namespace CaelithasEngine.Procedural.Structures;
 /// stones away whole, so a broken edge steps along the joints, and shows the wall's rough inside.
 /// </para>
 /// <para>
-/// The colour word holds masks: R moss, G hollows and joints, B the stone's own tint and A lichen; R and A are 0 without
-/// <see cref="StoneBuildingRecipe.Growth"/>. Texture coordinates are in metres.
+/// The colour word holds masks: R moss, G hollows and joints, B the stone's own tint and A lichen; R and A are 0 on sod and
+/// without <see cref="StoneBuildingRecipe.Growth"/>. Texture coordinates are in metres.
 /// </para>
 /// <para>
 /// Colliders follow the ground plan, the openings and the line up to which the walls stand, never the stones: they are
@@ -36,6 +36,9 @@ public sealed class StoneBuildingGenerator : Generator<StoneBuildingRecipe, Ston
 
     /// <inheritdoc/>
     public override int Version => 1;
+
+    /// <inheritdoc/>
+    public override int LookRevision => 1;
 
     /// <inheritdoc/>
     /// <exception cref="ArgumentException">The corners are no ground plan with right angles, or an opening, a floor, a top, a breach or the ground doesn't fit the walls.</exception>
