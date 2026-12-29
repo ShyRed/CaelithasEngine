@@ -36,7 +36,7 @@ internal static class Planets
         new SurfaceClass("shallows") { Liquid = SurfaceLiquid.Sea, OverSea = (-6, null) },
         new SurfaceClass("sea") { Liquid = SurfaceLiquid.Sea },
         new SurfaceClass("river bed") { OverWater = (null, 0) },
-        new SurfaceClass("mountain rock") { Slope = (35, null) },
+        new SurfaceClass("rock") { Slope = (35, null) },
         new SurfaceClass("snow") { Height = (2_400, null) },
         new SurfaceClass("beach") { OverSea = (0, 4.6), Beside = 80 },
         new SurfaceClass("river bank") { OverWater = (null, 3) },

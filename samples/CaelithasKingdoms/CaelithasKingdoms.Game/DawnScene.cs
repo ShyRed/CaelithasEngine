@@ -1675,7 +1675,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             }
         }
 
-        if (!IsAtHome && _patterns is { IsMade: false })
+        if (!IsAtHome && _patterns is { IsAwaited: true })
         {
             return false;
         }
