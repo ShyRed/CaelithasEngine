@@ -77,6 +77,15 @@ public sealed record AutoExposure
     /// </remarks>
     public double LocalLightStops { get; init; } = -1;
 
+    /// <summary>How bright a small part of a night lit by local lights may show, in stops over Middle Grey: 2 by default, so the walls round a fire keep their colour. Lower shows them darker, and the night around them too; <see cref="double.PositiveInfinity"/> lets them run to white.</summary>
+    /// <remarks>
+    /// <see cref="LocalLightStops"/> takes hold where the light reaches a quarter of the picture. A smaller part counts by its
+    /// size, without a threshold: not at all under a 250th of the picture, such as a spark or a lamp far off, and in full from a
+    /// sixteenth, such as a room seen through its door. In between the exposure goes down by that share of what would bring the part's
+    /// mean here. Counts under the same conditions as <see cref="LocalLightStops"/>.
+    /// </remarks>
+    public double LocalLightMostStops { get; init; } = 2;
+
     /// <summary>How fast the exposure follows a brighter scene, in EV per second: 3 by default.</summary>
     public double LightAdaptationSpeed { get; init; } = 3;
 
@@ -114,6 +123,11 @@ public sealed record AutoExposure
         if (!double.IsFinite(LocalLightStops))
         {
             throw new ArgumentOutOfRangeException(nameof(LocalLightStops), LocalLightStops, "How bright local lights show is in stops against Middle Grey, such as -1.");
+        }
+
+        if (!(LocalLightMostStops >= LocalLightStops))
+        {
+            throw new ArgumentOutOfRangeException(nameof(LocalLightMostStops), LocalLightMostStops, $"A small part lit by local lights may show as bright as a large one or brighter: {LocalLightStops} stops or more, such as 2.");
         }
 
         if (!double.IsFinite(Compensation))

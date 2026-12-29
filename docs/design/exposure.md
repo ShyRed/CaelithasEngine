@@ -16,6 +16,7 @@ How the camera's **Exposure** is chosen each Frame: fixed, or metered from the s
 | Sky | A pixel no surface covers counts 0.1 of a surface's (`SkyWeight`) | The player looks at the land, and how much sky is in view should not set its brightness; a view of sky alone still meters |
 | Adaptation | A steady speed, then exponential within 1.5 EV; 3 EV/s towards light, 1 EV/s towards dark | Unreal's transition; eyes adapt to light in seconds and to dark in minutes, compressed for play |
 | Compensation curve | `CompensationCurve`, stops by the scene's level against the open light the Atmosphere's sky ambient names, empty by default; `AutoExposure.Landscape` keeps a forest up to 1.5 stops under grey and lets the sky set the exposure at sunrise | A meter puts any scene at grey, so a forest's shade read as bright as a meadow; Unreal's curve, keyed on light as Ghost of Tsushima's exposure is (N9c) |
+| Firelight | What a `LocalLight` lights at night is held at or under a number of stops over Middle Grey, by its share of the picture ([exposure-at-night.md](exposure-at-night.md)) | The black around a fire would open the exposure until the lit part is white |
 | Clamp | `MinEv100` to `MaxEv100` per scene, −6 to 17 by default | Without it a night is metered up to day |
 
 ## The loop
@@ -43,7 +44,7 @@ The scene's EV100 is `E = frameEv + meanLog2 − log2 0.18`, and the metered one
 - Above 0 is a low sun: the sky and the clouds are bright, the ground is not lit yet. The exposure goes with the sky, so a sunrise keeps its colours and only the sun is white; with an empty curve the sun's glitter on the sea clips too. By day the sample's land does not get there, but snow at noon would, and wants a curve that ends at `(0, 0)`: that is why the low sun is in the preset and not in the default.
 - **Anime** has its own curve in the sample, `(−5, −1.5), (−2, −1.9), (0, −0.3), (2, −1.75)`: its tone curve has almost no shoulder, so in a cloud's shadow the exposure stays near the open light's, or the sunlit clouds would show as flat white.
 
-**A night with local lights** ([local-lights.md](local-lights.md)). A mean of logs has no lower end: the black ground past a fire's reach pulls it down until the fire's own circle blows out. So once a View takes a `LocalLight`, the picture's brightest quarter (ranks 0.72 to 0.97) may show at most `LocalLightStops` against Middle Grey, −1 by default. It counts only where that quarter outshines the open light, 1 to 3 EV above a grey card in it, and only at night: fully up to an open light of 0.5 cd/m² (a full moon's is 0.1), not from 16 (deep in civil twilight) on. Without a local light nothing changes.
+**A night with local lights** is exposed for what they light, not for the black around it: [exposure-at-night.md](exposure-at-night.md).
 
 **Local exposure** stays the identity in Photoreal. Sucker Punch's typical setting pulls highlights in by a quarter and leaves shadows alone (Patry 2021): it would keep sunflecks from clipping, but it takes contrast away and cannot make shade darker, which is what the forest lacked.
 

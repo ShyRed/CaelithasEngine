@@ -29,6 +29,7 @@ The Vulkan renderer: the device and the Frame, what is drawn, light and sky, and
 | [hdr-output.md](hdr-output.md) | Swapchain format ranking, paper white and peak per OS, the final pass (AgX, UI composite, encodings), SDR fallback |
 | [hdr-checklist.md](hdr-checklist.md) | The manual check of real HDR output on Windows and Linux, and its results |
 | [exposure.md](exposure.md) | Fixed or auto exposure: the luminance histogram, metering at Middle Grey, adaptation speeds towards light and dark, clamps per scene, the dawn tuning |
+| [exposure-at-night.md](exposure-at-night.md) | A night with torches and fires: exposed for what they light, a large part and a small one, such as a room seen through its door |
 | [render-graph.md](render-graph.md) | Render Phases, Render Plan compilation, barrier rules, the Frame, pooled targets, GPU timings |
 | [fsr-upscaler.md](fsr-upscaler.md) | AMD's FSR 3.1 as an upscaler plug-in: the pinned SDK, its native build, interop, which View it takes, sky motion and the reactive mask, sharpening, fallback to TAA |
 | [render-scale.md](render-scale.md) | The Render Scale: scaled targets, the Post Target, TAAU's reconstruction, mip bias, RCAS sharpening, and the upscaler seam FSR plugs into |
