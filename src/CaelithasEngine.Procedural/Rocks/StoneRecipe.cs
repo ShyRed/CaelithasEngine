@@ -91,6 +91,11 @@ public sealed record StoneRecipe(Seed Seed)
         Clumps = new ScatterClumps(55, 0.05),
     };
 
+    // Where scree lies: the stones of Scree and the gravel under them (SurfaceClasses.Default) read the same numbers. In degrees and metres.
+    internal const double ScreeFrom = 12;
+    internal const double ScreeSteeper = 40;
+    internal const double ScreeReach = 30;
+
     /// <summary>Scree: angular blocks close together at the foot of steep ground, and none elsewhere. <see cref="Rockfall"/> goes
     /// with it.</summary>
     public static StoneRecipe Scree(Seed seed) => new(seed)
@@ -104,9 +109,10 @@ public sealed record StoneRecipe(Seed Seed)
         Largest = 2,
         Cover = 1,
         Falloff = 3,
+        MinSlope = ScreeFrom,
         MaxSlope = 42,
         Clumps = new ScatterClumps(35, 0.3),
-        Below = new ScatterBelow(Steeper: 40, Reach: 30),
+        Below = new ScatterBelow(ScreeSteeper, ScreeReach),
     };
 
     /// <summary>Rockfall: single large blocks that came down from steep ground and rolled out past its scree.</summary>
@@ -116,6 +122,7 @@ public sealed record StoneRecipe(Seed Seed)
         Largest = 4,
         Cover = 0.07,
         Falloff = 0.8,
+        MinSlope = 0,
         MaxSlope = 35,
         Clumps = new ScatterClumps(45, 0.15),
         Below = new ScatterBelow(Steeper: 40, Reach: 110),

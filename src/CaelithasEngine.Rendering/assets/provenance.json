@@ -430,6 +430,14 @@
       "modified": false
     },
     {
+      "path": "engine/shaders/posing.slang",
+      "kind": "shader",
+      "title": "Bends a mesh by its bones once a Frame, into the mesh buffer",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "modified": false
+    },
+    {
       "path": "engine/shaders/light-grid.slang",
       "kind": "shader",
       "title": "The light grid: which local lights reach each cell of a View, a bit for each",

@@ -106,6 +106,7 @@ public sealed unsafe partial class Renderer : IDisposable
     private readonly CompiledShader _occlusionShader = null!;
     private readonly CompiledShader _contactShader = null!;
     private readonly CompiledShader _lightGridShader = null!;
+    private readonly CompiledShader _posingShader = null!;
     private readonly CompiledShader _effectsShader = null!;
     private readonly CompiledShader _canopyShader = null!;
     private readonly CompiledShader _groundCoverShader = null!;
@@ -186,6 +187,7 @@ public sealed unsafe partial class Renderer : IDisposable
     private UiPass? _ui;
     private ViewPass? _views;
     private GraphPass? _viewsPass;
+    private GraphPass? _posingPass;
     private GraphPass? _cullPass;
     private GraphPass? _groundCoverPass;
     private GraphPass? _interactionPass;
@@ -217,7 +219,7 @@ public sealed unsafe partial class Renderer : IDisposable
         var engineAssets = new EmbeddedAssetSource(typeof(Renderer).Assembly);
         assets.AddSource(engineAssets);
         var compiler = new ShaderCompiler([engineAssets], assets.Cache, logger);
-        var shaders = compiler.CompileAll([OutputPass.Shader, UiPass.Shader, ViewEdges.Shader, AtmospherePass.Shader, TerrainDraw.CullShader, AtmospherePass.SkyObjectsShader, ExposurePass.Shader, BloomPass.Shader, GlarePass.Shader, LocalExposurePass.Shader, ViewPass.CullShader, ViewPass.CompactShader, ViewPass.HiZShader, ImpostorBaker.BakeShader, ImpostorBaker.ResolveShader, GpuScatter.Shader, AmbientOcclusion.Shader, Canopy.Shader, TemporalAa.Shader, TemporalAa.HalfShader, TemporalAa.SharpenShader, UpscalerInputs.Shader, ContactShadows.Shader, AtmospherePass.CloudsShader, AtmospherePass.CloudsNoiseShader, GroundCover.Shader, InteractionField.Shader, MistPass.Shader, Lights.LocalLights.Shader, TemporalAa.FleetingShader, TemporalAa.FleetingHalfShader, UpscalerInputs.FleetingShader, EffectsPass.Shader, .. ViewPass.Shaders, .. ViewPass.ImpostorShaders, .. TerrainDraw.Shaders, .. TerrainDraw.WaterShaders, .. GrassDraw.Shaders]);
+        var shaders = compiler.CompileAll([OutputPass.Shader, UiPass.Shader, ViewEdges.Shader, AtmospherePass.Shader, TerrainDraw.CullShader, AtmospherePass.SkyObjectsShader, ExposurePass.Shader, BloomPass.Shader, GlarePass.Shader, LocalExposurePass.Shader, ViewPass.CullShader, ViewPass.CompactShader, ViewPass.HiZShader, ImpostorBaker.BakeShader, ImpostorBaker.ResolveShader, GpuScatter.Shader, AmbientOcclusion.Shader, Canopy.Shader, TemporalAa.Shader, TemporalAa.HalfShader, TemporalAa.SharpenShader, UpscalerInputs.Shader, ContactShadows.Shader, AtmospherePass.CloudsShader, AtmospherePass.CloudsNoiseShader, GroundCover.Shader, InteractionField.Shader, MistPass.Shader, Lights.LocalLights.Shader, TemporalAa.FleetingShader, TemporalAa.FleetingHalfShader, UpscalerInputs.FleetingShader, ViewPass.PosingShader, EffectsPass.Shader, .. ViewPass.Shaders, .. ViewPass.ImpostorShaders, .. TerrainDraw.Shaders, .. TerrainDraw.WaterShaders, .. GrassDraw.Shaders]);
         var shader = shaders[0];
         _uiShader = shaders[1];
         _edgeShader = shaders[2];
@@ -250,12 +252,13 @@ public sealed unsafe partial class Renderer : IDisposable
         _taaFleetingShader = shaders[29];
         _taaFleetingHalfShader = shaders[30];
         _inputsFleetingShader = shaders[31];
-        _effectsShader = shaders[32];
-        _meshShaders = [.. shaders.Skip(33).Take(ViewPass.Shaders.Length)];
-        _impostorShaders = [.. shaders.Skip(33 + ViewPass.Shaders.Length).Take(ViewPass.ImpostorShaders.Length)];
-        _terrainShaders = [.. shaders.Skip(33 + ViewPass.Shaders.Length + ViewPass.ImpostorShaders.Length).Take(TerrainDraw.Shaders.Length)];
-        _waterShaders = [.. shaders.Skip(33 + ViewPass.Shaders.Length + ViewPass.ImpostorShaders.Length + TerrainDraw.Shaders.Length).Take(TerrainDraw.WaterShaders.Length)];
-        _grassShaders = [.. shaders.Skip(33 + ViewPass.Shaders.Length + ViewPass.ImpostorShaders.Length + TerrainDraw.Shaders.Length + TerrainDraw.WaterShaders.Length)];
+        _posingShader = shaders[32];
+        _effectsShader = shaders[33];
+        _meshShaders = [.. shaders.Skip(34).Take(ViewPass.Shaders.Length)];
+        _impostorShaders = [.. shaders.Skip(34 + ViewPass.Shaders.Length).Take(ViewPass.ImpostorShaders.Length)];
+        _terrainShaders = [.. shaders.Skip(34 + ViewPass.Shaders.Length + ViewPass.ImpostorShaders.Length).Take(TerrainDraw.Shaders.Length)];
+        _waterShaders = [.. shaders.Skip(34 + ViewPass.Shaders.Length + ViewPass.ImpostorShaders.Length + TerrainDraw.Shaders.Length).Take(TerrainDraw.WaterShaders.Length)];
+        _grassShaders = [.. shaders.Skip(34 + ViewPass.Shaders.Length + ViewPass.ImpostorShaders.Length + TerrainDraw.Shaders.Length + TerrainDraw.WaterShaders.Length)];
         _cache = assets.Cache;
 
         MainWindow = platform.CreateWindow(options.MainWindow);
@@ -1226,6 +1229,39 @@ public sealed unsafe partial class Renderer : IDisposable
         return mesh;
     }
 
+    /// <summary>Puts triangles on the GPU that bend by <paramref name="bones"/>: <see cref="MeshInstance.SetPose"/> poses each instance.</summary>
+    /// <remarks>
+    /// Give each Detail Level vertices of its own, one level after another: the GPU then bends only those of the levels that may
+    /// show. Levels that share vertices are bent whole. The first such mesh adds a pass to the Frame, which idles the GPU once: make
+    /// it while loading.
+    /// </remarks>
+    /// <param name="vertices">The vertices at rest, in the mesh's own axes.</param>
+    /// <param name="indices">Three per triangle, counter-clockwise seen from the front: every level's runs.</param>
+    /// <param name="levels">One to four runs of <paramref name="indices"/>, finest first, with falling switch heights; none draws all indices in one level at every size.</param>
+    /// <param name="material">The surface every triangle shows.</param>
+    /// <param name="bones">Its bones at rest, and what each vertex hangs on.</param>
+    /// <returns>The mesh. Dispose of it when nothing draws it any more; the renderer disposes of what is left.</returns>
+    /// <exception cref="ArgumentException">There isn't one weight a vertex, or as for a mesh without bones.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">As for a mesh without bones.</exception>
+    /// <example>
+    /// <code>
+    /// var mesh = renderer.CreateMesh(vertices, indices, levels, hide, new MeshBones(skeleton, weights));
+    /// var animal = renderer.AddMesh(mesh, position);
+    /// animal.SetPose(pose.Bones);   // each Frame it moves
+    /// </code>
+    /// </example>
+    public Mesh CreateMesh(ReadOnlySpan<MeshVertex> vertices, ReadOnlySpan<uint> indices, ReadOnlySpan<MeshDetailLevel> levels, Material material, MeshBones bones)
+    {
+        ArgumentNullException.ThrowIfNull(bones);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var mesh = new Mesh(_meshBuffer, vertices, indices, levels, material, VertexKind.Static, bones);
+        _meshes.RemoveAll(static m => m.IsDisposed);
+        _meshes.Add(mesh);
+        _content.HasBones = true;
+        UpdateScenePasses();
+        return mesh;
+    }
+
     /// <summary>
     /// Puts a procedural mesh bundle on the GPU: its four Detail Levels, each Submesh drawn with the material its slot
     /// names, and its Impostor past Level 3 if it asks for one.
@@ -1450,6 +1486,8 @@ public sealed unsafe partial class Renderer : IDisposable
         }
 
         _instances.Free(instance.Slot, 1);
+        instance.Shape?.Release();
+        instance.Shape = null;
         instance.Slot = -1;
         instance.Written = default;
         return true;
@@ -2010,7 +2048,8 @@ public sealed unsafe partial class Renderer : IDisposable
         var wantsViews = _content.Views.Count > 0;
         var wantsSky = wantsViews && _content.Atmospheres.Count > 0;
         var wantsMist = wantsSky ? _settings.Value.Mist : MistQuality.Off;
-        if ((_viewsPass is not null) == wantsViews && (_skyPass is not null) == wantsSky && _mistQuality == wantsMist)
+        var wantsPosing = wantsViews && _content.HasBones;
+        if ((_viewsPass is not null) == wantsViews && (_posingPass is not null) == wantsPosing && (_skyPass is not null) == wantsSky && _mistQuality == wantsMist)
         {
             if (wantsViews && _effectWorld is not null && _effectsPass is null)
             {
@@ -2021,7 +2060,7 @@ public sealed unsafe partial class Renderer : IDisposable
             return;
         }
 
-        foreach (var pass in (ReadOnlySpan<GraphPass?>)[_atmospherePass, _cloudsPass, _groundCoverPass, _interactionPass, _cullPass, _shadowsPass, _viewsPass, _skyPass, _skyObjectsPass, _mistLightPass, _mistPass, _effectsPass, _glarePass, _bloomPass])
+        foreach (var pass in (ReadOnlySpan<GraphPass?>)[_atmospherePass, _cloudsPass, _groundCoverPass, _interactionPass, _posingPass, _cullPass, _shadowsPass, _viewsPass, _skyPass, _skyObjectsPass, _mistLightPass, _mistPass, _effectsPass, _glarePass, _bloomPass])
         {
             if (pass is not null)
             {
@@ -2029,7 +2068,7 @@ public sealed unsafe partial class Renderer : IDisposable
             }
         }
 
-        _atmospherePass = _cloudsPass = _groundCoverPass = _interactionPass = _cullPass = _shadowsPass = _viewsPass = _skyPass = _skyObjectsPass = _mistLightPass = _mistPass = _effectsPass = _glarePass = _bloomPass = null;
+        _atmospherePass = _cloudsPass = _groundCoverPass = _interactionPass = _posingPass = _cullPass = _shadowsPass = _viewsPass = _skyPass = _skyObjectsPass = _mistLightPass = _mistPass = _effectsPass = _glarePass = _bloomPass = null;
         _mistQuality = MistQuality.Off;
         if (wantsMist == MistQuality.Off && _mist is not null)
         {
@@ -2063,6 +2102,13 @@ public sealed unsafe partial class Renderer : IDisposable
 
         // The grass's Interaction Field, whose buffers carry their own barriers too.
         _interactionPass = Graph.AddPass("grass interaction", RenderPhase.Scene, ViewPass.RecordInteraction, _views).KeepAlive();
+
+        // The meshes that bend, once there is one: into the mesh buffer, with barriers of its own, before anything draws them.
+        if (wantsPosing)
+        {
+            _views!.AddPosing(_posingShader);
+            _posingPass = Graph.AddPass("posing", RenderPhase.Scene, ViewPass.RecordPosing, _views).KeepAlive();
+        }
 
         // The cull tracks no image: its buffers carry their own barriers.
         _cullPass = Graph.AddPass("cull", RenderPhase.Scene, ViewPass.RecordCull, _views).KeepAlive();

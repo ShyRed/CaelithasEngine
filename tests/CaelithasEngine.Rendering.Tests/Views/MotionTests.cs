@@ -1,5 +1,7 @@
+using System.Numerics;
 using Brutal.Numerics;
 using Brutal.VulkanApi;
+using CaelithasEngine.Animation;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Hosting;
@@ -293,6 +295,8 @@ public sealed class MotionTests : IDisposable
 
     public const string MovingCamera = "a moving camera and cube";
     public const string SwayingTree = "a swaying tree";
+    public const string BendingTube = "a tube that bends on its bones";
+    public const string WalkingAnimal = "a four-legged body that walks";
     public const string MorphingTerrain = "morphing terrain Nodes";
 
     public const string MorphingTrench = "morphing terrain Nodes around a trench";
@@ -312,6 +316,8 @@ public sealed class MotionTests : IDisposable
     [Theory]
     [InlineData(MovingCamera)]
     [InlineData(SwayingTree)]
+    [InlineData(BendingTube)]
+    [InlineData(WalkingAnimal)]
     [InlineData(MorphingTerrain)]
     [InlineData(MorphingTrench)]
     [InlineData(MorphingWater)]
@@ -332,6 +338,8 @@ public sealed class MotionTests : IDisposable
         {
             MovingCamera => (MovingCube(host, readbacks, size, frame), 1500, default(float2?)),
             SwayingTree => (Swaying(host, readbacks, size, frame), 300, null),
+            BendingTube => (Bending(host, readbacks, size, frame), 700, null),
+            WalkingAnimal => (Walking(host, readbacks, size, frame), 700, null),
             MorphingTerrain => (Morphing(host, readbacks, size, frame, sea: null), 6000, null),
             MorphingTrench => (Morphing(host, readbacks, size, frame, sea: null, hasTrench: true), 6000, null),
             MorphingWater => (Morphing(host, readbacks, size, frame, sea: 2, hasLevels: true), 4000, null),
@@ -530,6 +538,138 @@ public sealed class MotionTests : IDisposable
         }
 
         return twin;
+    }
+
+    // A tube of eight bones with no legs and no Skeleton that curls while it and the camera move. Held in its pose first, it
+    // writes no motion; and seen first from far off, it has only then been bent in the level it shows.
+    private static Twin Bending(TestHost host, Readbacks readbacks, int2 size, FrameId frame)
+    {
+        var renderer = host.Game.Rendering;
+        var camera = new Camera { Position = new UniversePosition(frame, new double3(0.3, 0.9, 40)), VerticalFieldOfView = 0.9 };
+        renderer.AddView(camera);
+        var tube = LimbMesh.Tube(bones: 8, length: 2, radius: 0.3f);
+        var mesh = renderer.CreateMesh(tube.Vertices, tube.Indices, tube.Levels, new Material { Roughness = 0.5f }, tube.Bones);
+        var instance = renderer.AddMesh(mesh, new UniversePosition(frame, default));
+        var axis = new Vector3(0.3f, 0.2f, 1);
+        instance.SetPose(LimbMesh.Curl(tube, axis, 0.1f));
+        host.Client.RunFrame();
+
+        // The last level for the View, and what the nearest sun cascade and the lamps draw a caster in, however far off.
+        Assert.InRange(instance.Shape!.Held, 2, ShadowSettings.LastLevel);
+        var coarse = renderer.ViewPass!.BentVertices;
+        camera.Position = new UniversePosition(frame, new double3(0.3, 0.9, 3));
+        host.Client.RunFrame();
+        Assert.Equal(0, instance.Shape.Held);
+        Assert.InRange(renderer.ViewPass.BentVertices, 5 * coarse, tube.Vertices.Length);
+
+        // The same pose again is no new pose.
+        instance.SetPose(LimbMesh.Curl(tube, axis, 0.1f));
+        readbacks.Run(host);
+        Assert.Equal(0, renderer.ViewPass.BentVertices);
+        Assert.All(readbacks.Motion.Read<uint>().ToArray(), static texel => Assert.Equal(0u, texel & 0x7FFF7FFF));
+
+        // Teleported, turned and curled the other way in one Frame, but cut: no motion either.
+        instance.Position = new UniversePosition(frame, new double3(0.6, -0.4, 0.5));
+        instance.Rotation = Rotation.About(double3.UnitY, 1);
+        instance.SetPose(LimbMesh.Curl(tube, axis, -0.3f));
+        instance.Cut();
+        readbacks.Run(host);
+        Assert.True(renderer.ViewPass.BentVertices > 0);
+        Assert.All(readbacks.Motion.Read<uint>().ToArray(), static texel => Assert.Equal(0u, texel & 0x7FFF7FFF));
+        instance.Position = new UniversePosition(frame, default);
+        instance.Rotation = doubleQuat.Identity;
+        instance.SetPose(LimbMesh.Curl(tube, axis, 0.1f));
+        host.Client.RunFrame();
+
+        var (before, placedBefore, rowsBefore) = (new CameraView(camera, size.X / (double)size.Y), default(GroupView), instance.Shape.Rows.ToArray());
+        placedBefore = Group(before, instance);
+        camera.Position = new UniversePosition(frame, new double3(0.34, 0.88, 2.97));
+        instance.Position = new UniversePosition(frame, new double3(-0.02, 0.01, 0));
+        instance.Rotation = Rotation.About(double3.UnitY, 0.03);
+        instance.SetPose(LimbMesh.Curl(tube, axis, 0.13f));
+        readbacks.Run(host);
+        return Bent(tube, size, instance, before, placedBefore, rowsBefore, new CameraView(camera, size.X / (double)size.Y));
+    }
+
+    // A plain four-legged body on the Pose a GaitDriver walks it with, seen from the side by a camera that stands still.
+    private static Twin Walking(TestHost host, Readbacks readbacks, int2 size, FrameId frame)
+    {
+        var renderer = host.Game.Rendering;
+        var ground = new LevelGround(6_371_000);
+        var (body, skeleton, gait) = LimbMesh.FourLegged();
+        var driver = new GaitDriver(skeleton, gait);
+        var instance = renderer.AddMesh(
+            renderer.CreateMesh(body.Vertices, body.Indices, body.Levels, new Material { Roughness = 0.6f }, body.Bones), new UniversePosition(frame, default));
+        var camera = new Camera { VerticalFieldOfView = 0.9 };
+        renderer.AddView(camera);
+
+        // From the pole, along +z: metres walked, as an angle.
+        const double Seconds = 1.0 / 30;
+        void Step(int step)
+        {
+            var angle = step * Seconds * gait.Speed / ground.Radius;
+            var motion = new CreatureMotion(new double3(0, Math.Cos(angle), Math.Sin(angle)), new double3(0, -Math.Sin(angle), Math.Cos(angle)), gait.Speed);
+            driver.Advance(ground, motion, Seconds);
+            instance.Position = new UniversePosition(frame, driver.Pose.Origin);
+            instance.Rotation = driver.Pose.Axes;
+            instance.SetPose(driver.Pose.Bones);
+        }
+
+        for (var step = 0; step < 40; step++)
+        {
+            Step(step);
+        }
+
+        // The body faces +z: from its left, +x, so that it walks across the picture.
+        camera.Position = new UniversePosition(frame, driver.Pose.Origin + new double3(2.2, 0.8, 0.1));
+        camera.Orientation = Rotation.About(double3.UnitY, Math.PI / 2);
+        host.Client.RunFrame();
+        host.Client.RunFrame();
+        var view = new CameraView(camera, size.X / (double)size.Y);
+        var (placedBefore, rowsBefore) = (Group(view, instance), instance.Shape!.Rows.ToArray());
+        Step(40);
+        readbacks.Run(host);
+        return Bent(body, size, instance, view, placedBefore, rowsBefore, view);
+    }
+
+    // The twin of a bent body in its finest level: each vertex where the pose before and the pose now put it (PosedShape.Bent).
+    private static Twin Bent(LimbMesh body, int2 size, MeshInstance instance, in CameraView before, in GroupView placedBefore, float4[] rowsBefore, in CameraView now)
+    {
+        var placedNow = Group(now, instance);
+        var rows = instance.Shape!.Rows.ToArray();
+        var vertices = body.Vertices;
+        var corners = new Corner[vertices.Length];
+        for (var v = 0; v < corners.Length; v++)
+        {
+            var (weights, rest) = (body.Bones.Weights[v], vertices[v].Position);
+            corners[v] = Corner.Of(
+                Clip(now, placedNow.Place(Unmoved, PosedShape.Bent(rows, weights, rest))), Clip(before, placedBefore.Place(Unmoved, PosedShape.Bent(rowsBefore, weights, rest))));
+        }
+
+        var twin = new Twin(size);
+        var indices = body.Indices.AsSpan(body.Levels[0].FirstIndex, body.Levels[0].IndexCount);
+        for (var t = 0; t < indices.Length; t += 3)
+        {
+            twin.Draw(corners[indices[t]], corners[indices[t + 1]], corners[indices[t + 2]], 1);
+        }
+
+        return twin;
+    }
+
+    // Ground without a slope.
+    private sealed class LevelGround(double radius) : ISurface
+    {
+        public double Radius => radius;
+
+        public bool IsForLookingOnly => false;
+
+        public HeightRange Bounds(NodeId node) => new(0, 0);
+
+        public SurfaceEstimate Estimate(NodeId node) => new(0, 0.3f, 0);
+
+        public void Build(NodeId node, SurfaceChunk chunk) => throw new NotSupportedException();
+
+        public SurfaceSample Sample(double3 direction) => new(0, direction);
     }
 
     // The sign and units of motion, worked by hand apart from ThinGBuffer.MotionOf: a turned camera slides by Slide along

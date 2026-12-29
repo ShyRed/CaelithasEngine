@@ -17,6 +17,7 @@ A game lists what lies and grows on a generated body: `BodyLook.Scatter`, empty 
 `ScatterLayer.Below` keeps a layer to the foot of steep ground, for any layer: scree, debris of a ruin, damp-loving plants. The density holds where ground of at least `Steeper` degrees stands right above, and falls evenly to none at `Reach`, at most 200 m.
 
 - **The same from both sides of an edge.** Each Node has a grid of 9 × 9 shares, worked out from the ground around that Node alone. A candidate asks the grid of the Node it lies in, whichever Node is being placed. So the reach may be longer than a Node, and the ground may belong to another Bake Region or cube face.
+- **A Surface Class can ask the same** (`SurfaceClass.Below`), and the default table's `scree` does with the numbers of `StoneRecipe.Scree`, so gravel lies where its stones do.
 - **Read every 5 to 8 m:** a cliff narrower than that may be missed.
 - **Unset, it writes nothing into the Recipe's key,** as do `MinSlope` and `Clumps`: no placement or key from before them moves.
 - **Not on GPU layers,** as their shader reads one Node's ground.
@@ -29,7 +30,7 @@ A game lists what lies and grows on a generated body: `BodyLook.Scatter`, empty 
 
 - **Sizes as measured.** Stones of diameter D and larger cover `k · exp(−q · D)` of the ground, with `q = 1.79 + 0.152 / k` and k the cover of all of them: measured at the Viking landers and on stony ground on Earth ([Golombek and Rapp 1997](https://doi.org/10.1029/96JE03319), as [Golombek et al. 2012](http://www.marsjournal.org/contents/2012/0001/files/golombek_mars_2012_0001.pdf) give it). So a game sets the cover, and the few large and many small follow. `Falloff` sets q by hand.
 - **A layer for each halving of the size,** its spacing and `ScatterLayer.PerSquareMetre` worked out from the cover. `Density` can't say it: with that a layer is up to 4.4 times sparser in one place of a body than in another ([#545](https://github.com/ShyRed/CaelithasEngine/issues/545)).
-- **Scree lies at 32 to 38°** ([Evans and Hungr 1993](https://doi.org/10.1139/t93-054)), so `StoneRecipe.Scree` ends at 42° and starts below ground of 40° and more. On photographs of it blocks of 0.2 to 0.6 m close the ground, so it covers all of it at the foot. `Rockfall` adds the few large blocks that roll out farther, as real scree is sorted.
+- **Scree lies at 32 to 38°** ([Evans and Hungr 1993](https://doi.org/10.1139/t93-054)), so `StoneRecipe.Scree` lies from 12° to 42°, below ground of 40° and more. More level ground has none, as looking uphill from all of it would cost too much for the gravel under it. `Rockfall` goes on past that. On photographs of it blocks of 0.2 to 0.6 m close the ground, so it covers all of it at the foot. `Rockfall` adds the few large blocks that roll out farther, as real scree is sorted.
 - **Colour is the game's to give,** best the ground's own rock.
 
 | Starting Recipe | Where | Used by the sample |
