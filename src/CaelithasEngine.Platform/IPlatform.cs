@@ -90,6 +90,15 @@ public interface IWindow : IDisposable
     /// <summary>Whether the mouse cursor shows while it is over this window. The UI kit hides it while a pad or keys are in use.</summary>
     bool IsCursorVisible { get; set; }
 
+    /// <summary>Whether this window holds the mouse, for looking around: no cursor shows, it stays where it is, and
+    /// <see cref="DeviceEvent.MouseMoved"/> goes on without an edge to stop at. False at first.</summary>
+    /// <remarks>
+    /// It holds only while the window has focus: Alt+Tab gives the mouse back at once, and coming back holds it again. Motion over the
+    /// window without focus is then not reported, so nothing turns meanwhile. The UI kit lets go of it while a Screen shows. A Scripted
+    /// Run on somebody's desktop should leave it alone.
+    /// </remarks>
+    bool IsMouseHeld { get; set; }
+
     /// <summary>Whether text input is on, from <see cref="StartTextInput"/> until <see cref="StopTextInput"/>.</summary>
     bool IsTextInputActive { get; }
 

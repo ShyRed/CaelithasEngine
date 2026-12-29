@@ -49,6 +49,7 @@ internal sealed unsafe class ImGuiInput : IDisposable
     private bool _ownsPointer;
     private float2? _scriptedPointer;
     private bool _gameCursorVisible = true;
+    private bool _gameHoldsMouse;
 
     // The kind of device used last, from this Frame's events.
     public ActiveDevice ActiveDevice { get; private set; } = ActiveDevice.Mouse;
@@ -65,7 +66,7 @@ internal sealed unsafe class ImGuiInput : IDisposable
     public IPlatform Platform => _platform;
 
     // Whether the kit shows a Screen and so owns the cursor. Taking it remembers the game's choice; giving it back
-    // restores that choice, so a cursor hidden for mouse-look is hidden again after a menu.
+    // restores that choice, so a mouse held for looking around, or a hidden cursor, is so again after a menu.
     public bool OwnsPointer
     {
         get => _ownsPointer;
@@ -79,11 +80,13 @@ internal sealed unsafe class ImGuiInput : IDisposable
             _ownsPointer = value;
             if (value)
             {
-                _gameCursorVisible = _window.IsCursorVisible;
+                (_gameCursorVisible, _gameHoldsMouse) = (_window.IsCursorVisible, _window.IsMouseHeld);
+                _window.IsMouseHeld = false;
             }
             else
             {
                 _window.IsCursorVisible = _gameCursorVisible;
+                _window.IsMouseHeld = _gameHoldsMouse;
             }
         }
     }
