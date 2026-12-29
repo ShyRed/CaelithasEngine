@@ -47,6 +47,7 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
     private double _radius;
     private HomeStructures? _structures;
     private int _built;
+    private readonly MovingBody?[] _walkers = new MovingBody?[WalkerRules.Most];
     private double3 _direction;
     private double3 _heading;
     private double _pitch;
@@ -119,10 +120,43 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
         // One that nobody takes any more ends as soon as it is made.
         _coming?.ContinueWith(static made => made.Result.Scene.Dispose(), CancellationToken.None, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
         _scene?.Dispose();
+        Array.Clear(_walkers);
         (_scene, _ground, _character, _eyes, _standsFor, _structures, _built, _coming) = (null, null, null, null, null, null, 0, null);
     }
 
     public void Dispose() => Leave();
+
+    // Where a stone walker is drawn now: there it stops the player, and pushes them if it comes at them. By the Frame after, which it is
+    // behind by a centimetre or two. A new scene gets them with their next Frame.
+    public void PutWalker(int walker, PhysicsDescription trunk, in UniversePosition place, doubleQuat turn)
+    {
+        if (_scene is null)
+        {
+            return;
+        }
+
+        if (_walkers[walker] is { } moving)
+        {
+            moving.MoveTo(place, turn);
+        }
+        else
+        {
+            _walkers[walker] = _scene.AddMoving(trunk, place, turn);
+        }
+    }
+
+    // None is drawn any more.
+    public void TakeWalkers()
+    {
+        for (var i = 0; i < _walkers.Length; i++)
+        {
+            if (_walkers[i] is { } moving)
+            {
+                _scene!.Remove(moving);
+                _walkers[i] = null;
+            }
+        }
+    }
 
     // The Frame's step while the body can't stand yet: it only keeps to where the player is, so that its ground is made there.
     public void Follow(GroundCamera walker)

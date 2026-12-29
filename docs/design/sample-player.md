@@ -10,7 +10,8 @@ Ground, trunks, rocks, the wall and the tower stop the player. They jump, slide 
 - **A Scripted Run has no body** unless it asks with `--on-foot`, which waits until the player stands. The measuring walk goes through trees as it always did, or old and new numbers wouldn't compare.
 - **A Scripted Run never takes the mouse.** It would be that of whoever works at the machine. In play a Screen, Escape and Alt+Tab let go of it.
 - **Nobody waits for ground.** Until the exact ground and what stands on it are made, on a new world that takes a while, the player walks as the camera alone does, through everything. Then the body takes over where they are. The same holds while another thread works out what stands in the way and how hard the world pulls, when they start, arrive or change the Graphics Quality.
-- **What is in the way is what is drawn.** Trees and rocks come from the Scatter of the player's Graphics Quality, made anew when it changes, as they play alone. Stones on other worlds count from 0.7 m on. Bushes and the walkers stop nobody.
+- **What is in the way is what is drawn.** Trees and rocks come from the Scatter of the player's Graphics Quality, made anew when it changes, as they play alone. Stones on other worlds count from 0.7 m on. Bushes stop nobody.
+- **A stone walker stops the player where it is drawn,** by a Moving Body in the player's scene ([characters.md](characters.md)), and takes along whoever it comes at. By the sample's own rule it doesn't come at them: it keeps its distance (`WalkerRules.StopsForPlayer`, `--walkers 3:push` turns that off).
 - **Dust is raised by steps on the ground,** as metres walked there: none in a leap, on a slide or in a liquid ([effects.md](effects.md)).
 - **Trunks, not limbs:** a limb hidden in leaves would stop a head for no reason one sees.
 - **One way to look around:** mouse, stick and arrow keys all go through `EyeCamera.LookBy`.
@@ -29,4 +30,4 @@ What the body costs the main thread, running 170 m through the sample's forest a
 
 - The field of view doesn't change how far trees are drawn as meshes until the forest is placed again.
 - Nobody climbs out of deep water over a bank higher than a step of 0.4 m.
-- The walkers walk through the player, and the player through them.
+- A walker's legs and arms pass through the player: only its trunk and head are in the way.

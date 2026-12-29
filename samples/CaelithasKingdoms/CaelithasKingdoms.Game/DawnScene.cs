@@ -1309,6 +1309,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         }
     }
 
+    // The player's body, for what else is in its way.
+    public PlayerBody Player => _player;
+
     // The player's own step with their body. False without one, high above the ground, and until the ground and what stands on it are
     // made: then they walk as the camera alone does, rather than wait.
     private bool WalkOnFoot(PlayerInput input, double seconds)
