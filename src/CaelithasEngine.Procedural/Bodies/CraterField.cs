@@ -122,7 +122,7 @@ internal sealed class CraterField
         MostPinned = (0, 0);
         foreach (ref readonly var pin in _pins.AsSpan())
         {
-            MostPinned = (MostPinned.Low + pin.Rim - pin.Depth, MostPinned.High + pin.Rim);
+            MostPinned = (MostPinned.Low + pin.Rim - (1.05 * pin.Depth), MostPinned.High + pin.Rim);
         }
     }
 

@@ -314,7 +314,9 @@ internal readonly struct Crater
             var (q0, q1) = (near / _wide, Math.Min(1, far / _wide));
             var (m0, m1) = (1 - (q0 * q0), 1 - (q1 * q1));
             low += _peak * m1 * m1 * lowest;
-            high += _peak * m0 * m0 * Math.Max(1 - _broken, tallest);
+
+            // It stands on the floor, which goes on beyond it.
+            high = Math.Max(high, _rim - _depth + hump + (_peak * m0 * m0 * Math.Max(1 - _broken, tallest)));
         }
 
         return (low, high);
