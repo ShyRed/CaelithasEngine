@@ -122,6 +122,20 @@ internal sealed class RaggedEdge
     /// <summary>Whether there are any.</summary>
     public bool Any => Edges.Degrees > 0 || Edges.Rain > 0 || Edges.Share > 0 || Edges.Metres > 0;
 
+    /// <summary>How much the noise usually changes from one point to the next, of all waves that points so far apart can show.</summary>
+    /// <param name="spacing">In metres.</param>
+    public double Change(double spacing)
+    {
+        var (squares, wave) = (0.0, _largest);
+        for (var k = 0; k < _waves.Octaves && wave >= 2 * spacing; k++, wave /= 2)
+        {
+            var one = _waves.OctaveAt(k).Amplitude * Contrast * spacing / wave;
+            squares += one * one;
+        }
+
+        return Math.Sqrt(squares);
+    }
+
     /// <summary>The noise at a place, from −1 to 1, of all waves that points so far apart can show, and how much the others would add at most.</summary>
     /// <param name="place">On the body's sphere, in metres.</param>
     /// <param name="spacing">In metres; 0 for all waves.</param>

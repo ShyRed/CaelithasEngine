@@ -379,7 +379,7 @@ public sealed class SurfaceClassTests
     }
 
     // A class's border winds about where its number is and never farther off than the edges say; without them it runs just there. What a Node shows is
-    // what a single place is asked for.
+    // what a single place is asked for, and from one class to the other it goes by points that are of both, or the border would run in steps along the grid.
     [Fact]
     [Trait("Category", "Slow")]
     public void Edges_WindAboutTheNumber_AndNoFartherThanTheySay()
@@ -388,7 +388,7 @@ public sealed class SurfaceClassTests
         var recipe = new BodyRecipe { Seed = 3, OceanShare = 0.3, MeanTemperature = 288, Relief = 2, SurfaceClasses = table.With(new ClassEdges { Degrees = 2, Rain = 0 }) };
         var map = SharedBodies.Bake(recipe);
         var (ragged, straight, climate) = (new CoarseSurface(recipe, map), new CoarseSurface(recipe with { SurfaceClasses = table.With(ClassEdges.None) }, map), new BodyClimate(map, recipe));
-        var (random, over, inside, right, all) = (new Random(1), 0, 0, 0, 0);
+        var (random, over, inside, right, all, borders, steps) = (new Random(1), 0, 0, 0, 0, 0, 0);
         for (var n = 0; n < 20_000; n++)
         {
             var up = SphereWays.Unit(new double3(random.NextDouble() - 0.5, random.NextDouble() - 0.5, random.NextDouble() - 0.5));
@@ -410,10 +410,20 @@ public sealed class SurfaceClassTests
                     all++;
                     right += table[share < 0.5 ? first : second].Equals(ragged.SampleClass(CubeSphere.LatticeDirection(node, k % 65, k / 65, SurfaceChunk.Quads))) ? 1 : 0;
                 }
+
+                for (var k = 0; k < 64 * 65; k++)
+                {
+                    var (one, next) = (Warm(chunk.Classes[SurfaceChunk.IndexOf(k % 64, k / 64)]), Warm(chunk.Classes[SurfaceChunk.IndexOf((k % 64) + 1, k / 64)]));
+                    borders += one < 0.5 != next < 0.5 ? 1 : 0;
+                    steps += Math.Abs(one - next) > 0.99 ? 1 : 0;
+                }
             }
         }
 
         Assert.True(over > inside / 8 && over < inside / 2 && right > 0.97 * all, $"{over} of {inside} places near the border lie over it; {right} of {all} points as asked.");
+        Assert.True(borders > 100 && steps < 0.05 * borders, $"{steps} of {borders} times a border lies between two points of one class each.");
+
+        static double Warm(ushort packed) => SurfaceChunk.UnpackClasses(packed) is var (first, second, share) ? (first == 1 ? 1 - share : 0) + (second == 1 ? share : 0) : 0;
     }
 
     // Two Nodes side by side have the same classes at the points they share, or a border would jump there. And level ground is of one class alone,

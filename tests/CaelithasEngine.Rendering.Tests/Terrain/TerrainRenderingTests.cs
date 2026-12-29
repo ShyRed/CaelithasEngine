@@ -466,7 +466,7 @@ public sealed class TerrainRenderingTests : IDisposable
         renderer.PostEffects = PostEffects.None;
         renderer.Light = Sun with { Direction = Place };
         var surface = new HalvedSurface(Hills(), Place);
-        var terrain = renderer.AddTerrain(surface, new UniversePosition(new ReferenceFrames().Root, default), new TerrainOptions { PixelError = 6, PoolSlots = 1024, CanChange = true, ChangeSeconds = 0.05 });
+        var terrain = renderer.AddTerrain(surface, new UniversePosition(new ReferenceFrames().Root, default), new TerrainOptions { PixelError = 24, PoolSlots = 512, CanChange = true, ChangeSeconds = 0.05 });
         var context = new GenContext(new GenScratch(0));
         TerrainLayer Layer(MaterialTemplate template) =>
             new(renderer.CreateMaterial(new MaterialTextureGenerator().Generate(MaterialRecipe.From(template, Seed.From(16), 64), context)));
