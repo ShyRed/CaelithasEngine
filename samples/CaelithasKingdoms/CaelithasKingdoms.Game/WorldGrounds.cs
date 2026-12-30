@@ -96,10 +96,13 @@ internal static class WorldGrounds
             .With("tropical seasonal forest", Meadow(meadow * 0.95f))
             .With("tropical rain forest", Meadow(meadow * 0.8f));
 
-        // Without air nothing weathers, and a wall is of what the ground is of.
-        return kind is WorldKind.Airless
-            ? grounds.With("cold rock", new ClassGround(rock, Bare) { IsTinted = true }).With("cold scree", grounds["plain scree"])
-            : grounds;
+        // Where all is frozen next to nothing falls, but no desert ever stained the rock. Without air nothing weathers, and a wall is of what the ground is of.
+        return kind switch
+        {
+            WorldKind.Frozen => grounds.With("dry rock", grounds["cold rock"]).With("dry scree", grounds["cold scree"]),
+            WorldKind.Airless => grounds.With("cold rock", new ClassGround(rock, Bare) { IsTinted = true }).With("cold scree", grounds["plain scree"]),
+            _ => grounds,
+        };
 
         ClassGround Snow() => new(soil, new float3(0.80f, 0.82f, 0.86f)) { IsTinted = true, Relief = 0.2f };
 

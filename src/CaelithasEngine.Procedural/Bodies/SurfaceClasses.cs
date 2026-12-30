@@ -157,14 +157,14 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
 
     // Bare rock takes its colour from the Climate as much as from what it is made of (docs/research/rock-colours.md): black films grow on it where it is warm and
     // wet, iron stains it where it is dry, and frost keeps breaking it open. By the rain, not the wetness: that changes with the warmth and so with the
-    // height, and drew a line across each high wall. Only what is colder than most deserts ever are is cold rock whatever falls. The mild one goes first, as
-    // a table's own row is put before it by its name.
+    // height, and drew a line across each high wall. Only from mild to cold rock it goes by warmth, two greys close to each other. The mild one goes first,
+    // as a table's own row is put before it by its name.
     private static SurfaceClass[] ByClimate(SurfaceClass row) =>
     [
         row with { Rain = (0.6, 1.5), Mean = (Freezing, null) },
         row with { Name = "wet " + row.Name, Rain = (1.5, null), Mean = (Freezing, null) },
-        row with { Name = "ochre " + row.Name, Rain = (0.25, 0.6), Mean = (Freezing - 15, null) },
-        row with { Name = "dry " + row.Name, Rain = (null, 0.25), Mean = (Freezing - 15, null), Pressure = (BodyNature.LeastAir, null) },
+        row with { Name = "ochre " + row.Name, Rain = (0.25, 0.6) },
+        row with { Name = "dry " + row.Name, Rain = (null, 0.25), Pressure = (BodyNature.LeastAir, null) },
         row with { Name = "cold " + row.Name },
     ];
 
