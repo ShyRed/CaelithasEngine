@@ -10,7 +10,8 @@ namespace CaelithasEngine.Gameplay.Movement;
 /// <param name="Course">Where it is and how it goes.</param>
 /// <param name="Habit">What it does, as a place in <see cref="HerdPlan.Habits"/>.</param>
 /// <param name="IsLed">Whether the game moves it (<see cref="Herd.Lead"/>).</param>
-public readonly record struct HerdMember(int Id, Course Course, int Habit, bool IsLed = false);
+/// <param name="Fright">How frightened it is.</param>
+public readonly record struct HerdMember(int Id, Course Course, int Habit, bool IsLed = false, Fright Fright = Fright.None);
 
 /// <summary>Some bodies that keep together: each does a few things in turn, goes by what its nearest neighbours do, and catches up when it is left behind.</summary>
 /// <remarks>
@@ -30,9 +31,10 @@ public readonly record struct HerdMember(int Id, Course Course, int Habit, bool 
 /// <example>
 /// <code>
 /// var herd = new Herd(plan, ground, home: default, seed);
+/// var player = plan.KindOf("player");
 /// var hind = herd.Add(new SteeringPlan(Radius: 0.8, Speed: 1.4), ground.Map.Standing(at, facing));
 /// // Each Tick:
-/// herd.Tick(others, seconds);
+/// herd.Tick(others, [new Frightening(player, place, speed)], seconds);
 /// foreach (ref readonly var member in herd.Members) { Tell(member); }
 ///
 /// // Somebody rides one: the game moves it, each Tick before the herd's, until they get off. Shot, or tamed for good: it is out.
@@ -44,6 +46,9 @@ public readonly record struct HerdMember(int Id, Course Course, int Habit, bool 
 [Deterministic]
 public sealed class Herd
 {
+    // How much nearer than where one has got used to it something has to come to be news again, in metres.
+    private const double News = 2;
+
     // How far to either side of the way it faces it may set out, in radians.
     private const double Strays = 0.8;
 
@@ -54,6 +59,9 @@ public sealed class Herd
 
     // What one does who has to catch up.
     private readonly int _follows;
+
+    // For each that frightens them: what one does who notices it, leaves and flees.
+    private readonly (int Noticing, int Leaving, int Fleeing)[] _shy;
 
     private HerdMember[] _members = new HerdMember[8];
     private Mind[] _minds = new Mind[8];
@@ -78,19 +86,24 @@ public sealed class Herd
         ArgumentNullException.ThrowIfNull(ground);
         Check(plan);
         (_plan, _ground, _home, _seed) = (plan, ground, home, seed);
-        for (var i = 1; i < plan.Habits.Length; i++)
+        _follows = -1;
+        for (var i = 0; i < plan.Habits.Length; i++)
         {
-            _follows = plan.Habits[i].Pace > plan.Habits[_follows].Pace ? i : _follows;
+            var habit = plan.Habits[i];
+            _follows = habit is { Pace: > 0, Weight: > 0 } && (_follows < 0 || habit.Pace > plan.Habits[_follows].Pace) ? i : _follows;
         }
 
-        if (plan.Following is { } name)
-        {
-            _follows = plan.IndexOf(name);
-            if (plan.Habits[_follows].Pace == 0)
-            {
-                throw new ArgumentException($"The herd's Following is '{name}', which stands: nobody could catch up. Name a habit with a Pace.", nameof(plan));
-            }
-        }
+        _follows = plan.Following is { } name ? Walks(name, nameof(plan.Following)) : _follows;
+        _shy = [.. plan.Shy.Select(shy => (
+            shy.Notices > 0 || shy.Leaves > 0 || shy.Flees > 0 || shy.FleesFromFast > 0 ? plan.IndexOf(Named(shy.Noticing, nameof(shy.Noticing), shy)) : 0,
+            shy.Leaves > 0 ? Walks(Named(shy.Leaving, nameof(shy.Leaving), shy), nameof(shy.Leaving)) : 0,
+            shy.Flees > 0 || shy.FleesFromFast > 0 ? Walks(Named(shy.Fleeing, nameof(shy.Fleeing), shy), nameof(shy.Fleeing)) : 0))];
+
+        int Walks(string habit, string what) => plan.IndexOf(habit) is var at && plan.Habits[at].Pace > 0 ? at
+            : throw new ArgumentException($"The herd's {what} is '{habit}', which stands: nobody would get anywhere. Name a habit with a Pace.", nameof(plan));
+
+        static string Named(string? habit, string what, Shyness shy) =>
+            habit ?? throw new ArgumentException($"The herd is shy of '{shy.Of}', but its {what} names no habit.", nameof(plan));
     }
 
     /// <summary>What they do and how close they keep.</summary>
@@ -116,7 +129,7 @@ public sealed class Herd
         }
 
         _members[_count] = new HerdMember(_added, course, 0);
-        _minds[_count] = new Mind { IsNew = true };
+        _minds[_count] = new Mind { IsNew = true, IsUsedTo = double.PositiveInfinity };
         _bodies[_count] = steering;
         _count++;
         return _added++;
@@ -157,10 +170,20 @@ public sealed class Herd
 
     /// <summary>Moves everybody on.</summary>
     /// <param name="others">Whom they keep clear of and who isn't in the herd: players, other creatures, one that is ridden.</param>
+    /// <param name="frightening">What may frighten them, if the plan is <see cref="HerdPlan.Shy"/> of anything.</param>
     /// <param name="seconds">How long the Tick is.</param>
+    /// <exception cref="ArgumentOutOfRangeException">Something is of a kind the plan doesn't have.</exception>
     [HotPath]
-    public void Tick(ReadOnlySpan<Other> others, double seconds)
+    public void Tick(ReadOnlySpan<Other> others, ReadOnlySpan<Frightening> frightening, double seconds)
     {
+        foreach (ref readonly var something in frightening)
+        {
+            if ((uint)something.Kind >= (uint)_shy.Length)
+            {
+                throw new ArgumentOutOfRangeException(nameof(frightening), something.Kind, "The herd's plan is shy of nothing with this number. Take it from HerdPlan.KindOf.");
+            }
+        }
+
         if (_near.Length < others.Length + _count)
         {
             _near = Room(others.Length + _count);
@@ -170,7 +193,10 @@ public sealed class Herd
         for (var i = 0; i < _count; i++)
         {
             _last[i] = _members[i];
-            _seen[i] = new Other(_ground.Map.PlaceAt(_members[i].Course.Direction), _bodies[i].Plan.Radius, _members[i].Course.Speed);
+
+            // Those who are frightened run side by side, so they leave each other room only along the way they go. Calm ones have the time to keep clear all around.
+            var way = _members[i].Fright == Fright.None ? default : Flat.Unit(_ground.Map.WayOf(_members[i].Course.Heading));
+            _seen[i] = new Other(_ground.Map.PlaceAt(_members[i].Course.Direction), _bodies[i].Plan.Radius, _members[i].Course.Speed, way);
             middle += _seen[i].Place;
         }
 
@@ -179,7 +205,7 @@ public sealed class Herd
         {
             if (!_last[i].IsLed)
             {
-                Move(i, others, middle, seconds);
+                Move(i, others, frightening, middle, seconds);
             }
         }
     }
@@ -199,7 +225,7 @@ public sealed class Herd
 
     private static Other[] Room(int count) => new Other[count];
 
-    private void Move(int i, ReadOnlySpan<Other> others, double2 middle, double seconds)
+    private void Move(int i, ReadOnlySpan<Other> others, ReadOnlySpan<Frightening> frightening, double2 middle, double seconds)
     {
         ref var mind = ref _minds[i];
         ref readonly var last = ref _last[i];
@@ -209,11 +235,22 @@ public sealed class Herd
         Span<int> nearest = stackalloc int[HerdPlan.MostNeighbours];
         nearest = Nearest(i, nearest);
 
+        var wasFrightened = mind.Fright != Fright.None;
+        var (kind, away) = Frighten(i, place, middle, nearest, frightening, seconds, ref mind);
+
         // Left behind, it goes after them until it is well among them again.
-        var isLeft = nearest.Length > 0 && Distance(place, nearest[^1]) > (mind.IsLeft ? (_plan.Near + _plan.Far) / 2 : _plan.Far);
-        if (isLeft)
+        var isLeft = mind.Fright < Fright.Leaves && nearest.Length > 0 && Distance(place, nearest[^1]) > (mind.IsLeft ? (_plan.Near + _plan.Far) / 2 : _plan.Far);
+        if (mind.Fright >= Fright.Leaves)
+        {
+            (mind.Habit, mind.Way) = (mind.Fright == Fright.Flees ? _shy[kind].Fleeing : _shy[kind].Leaving, away);
+        }
+        else if (isLeft)
         {
             (mind.Habit, mind.Way) = (_follows, After(place, nearest));
+        }
+        else if (mind.Fright == Fright.Notices)
+        {
+            mind.Habit = _shy[kind].Noticing;
         }
         else
         {
@@ -223,7 +260,7 @@ public sealed class Herd
 
             // It brakes where it wants to stand, not beyond.
             var isThere = does.Pace > 0 && mind.Metres <= course.Speed * course.Speed / (2 * steering.Plan.Push);
-            if (mind.IsNew || mind.IsLeft || mind.Seconds <= 0 || isThere)
+            if (mind.IsNew || mind.IsLeft || wasFrightened || mind.Seconds <= 0 || isThere)
             {
                 Choose(i, nearest, ahead, middle, ref mind);
             }
@@ -232,10 +269,126 @@ public sealed class Herd
         mind.IsLeft = isLeft;
         var habit = _plan.Habits[mind.Habit];
         var near = KeepNear(i, others, steering.Plan);
-        var (way, speed) = habit.Pace > 0 ? steering.OpenWay(course, near, mind.Way)
+        var (way, speed) = habit.Pace > 0 ? steering.OpenWay(course, near, mind.Fright >= Fright.Leaves ? mind.Way : Round(mind.Way, place, frightening), mind.Fright != Fright.None)
             : habit.Facing == Facing.Neighbour && nearest.Length > 0 && Distance(place, nearest[0]) > 0 ? (Flat.Unit(_seen[nearest[0]].Place - place), 0)
             : (ahead, 0);
-        _members[i] = new HerdMember(last.Id, steering.Step(course, near, way, speed * habit.Pace, seconds), mind.Habit);
+        _members[i] = new HerdMember(last.Id, steering.Step(course, near, way, speed * habit.Pace, seconds), mind.Habit, Fright: mind.Fright);
+    }
+
+    // How frightened it is now, of which kind of thing, and the way away from all that frighten it.
+    private (int Kind, double2 Away) Frighten(int i, double2 place, double2 middle, ReadOnlySpan<int> nearest, ReadOnlySpan<Frightening> frightening, double seconds, ref Mind mind)
+    {
+        // What it sees by itself. One that goes away goes on until it is well away, so that it doesn't stop and start at the edge, and so
+        // does one whose neighbour goes: that is how a fright runs through all of them.
+        var (sees, kind, distance, away, all) = (Fright.None, mind.Kind, double.PositiveInfinity, default(double2), default(double2));
+        foreach (ref readonly var something in frightening)
+        {
+            var shy = _plan.Shy[something.Kind];
+            var way = place - something.Place;
+            var far = Math.Sqrt(Flat.Dot(way, way));
+            var most = mind.Fright == Fright.Flees || Has(nearest, Fright.Flees) ? shy.Safe : 0;
+            var leaves = mind.Fright == Fright.Leaves || Has(nearest, Fright.Leaves) ? (shy.Leaves + Math.Max(shy.Leaves, shy.Notices)) / 2 : shy.Leaves;
+            var fright = far < Math.Max(most, something.Speed >= shy.Fast ? Math.Max(shy.Flees, shy.FleesFromFast) : shy.Flees) ? Fright.Flees
+                : far < leaves ? Fright.Leaves
+                : far < shy.Notices ? Fright.Notices : Fright.None;
+            if (fright > sees || (fright == sees && far < distance))
+            {
+                (sees, kind) = (fright, something.Kind);
+            }
+
+            distance = Math.Min(distance, far);
+            if (far > 0 && far < Math.Max(shy.Safe, shy.Notices))
+            {
+                away += way * (1 / (far * far));
+                all += (middle - something.Place) * (1 / (far * far));
+            }
+        }
+
+        var being = _plan.Shy.IsEmpty ? null : _plan.Shy[kind];
+        if (being is null)
+        {
+            return (0, default);
+        }
+
+        // Somebody who stays where they are is no news after a while, until they come nearer or have been gone.
+        mind.IsUsedTo = mind.Fright == Fright.None && distance > being.Notices * 1.2 ? double.PositiveInfinity : mind.IsUsedTo;
+        sees = sees == Fright.Notices && mind.Fright == Fright.None && distance > mind.IsUsedTo - News ? Fright.None : sees;
+        if (sees > mind.Fright)
+        {
+            // It takes a moment to see it.
+            mind.Reacts = mind.Reacts > 0 ? mind.Reacts - seconds : being.Reacts.At(Draw(i, ref mind));
+            if (mind.Reacts <= 0)
+            {
+                (mind.Fright, mind.Kind, mind.Calm, mind.IsUsedTo) = (sees, kind, being.Calm.At(Draw(i, ref mind)), distance);
+            }
+        }
+        else if (mind.Fright > Fright.Notices)
+        {
+            // Away far enough it stops and looks back.
+            (mind.Fright, mind.Reacts) = (sees < mind.Fright && sees <= Fright.Notices ? Fright.Notices : sees, 0);
+            mind.IsUsedTo = distance;
+        }
+        else if (mind.Fright == Fright.Notices)
+        {
+            (mind.Calm, mind.Reacts) = (mind.Calm - seconds, 0);
+            if (distance < mind.IsUsedTo - News)
+            {
+                (mind.Calm, mind.IsUsedTo) = (being.Calm.At(Draw(i, ref mind)), distance);
+            }
+
+            mind.Fright = mind.Calm > 0 ? Fright.Notices : Fright.None;
+        }
+
+        if (mind.Fright < Fright.Leaves || Flat.Dot(away, away) == 0)
+        {
+            return (mind.Kind, mind.Way);
+        }
+
+        // The way that is away for all of them rather than each its own, or they would scatter, and drawing together; but never nearer to what it goes away from.
+        away = Flat.Unit(away);
+        var together = nearest.IsEmpty ? default : After(place, nearest) * 0.6;
+        together += Flat.Dot(all, all) > 1e-9 ? Flat.Unit(all) * 1.5 : default;
+        var towards = Math.Min(0, Flat.Dot(together, away));
+        return (mind.Kind, Flat.Unit(away + together - (away * towards)));
+    }
+
+    // The same way, but round what frightens it, as when that has come between it and the others: no nearer than where it feels safe.
+    private double2 Round(double2 way, double2 place, ReadOnlySpan<Frightening> frightening)
+    {
+        foreach (ref readonly var something in frightening)
+        {
+            var shy = _plan.Shy[something.Kind];
+            var to = something.Place - place;
+            var far = Math.Sqrt(Flat.Dot(to, to));
+            if (far >= Math.Max(shy.Safe, shy.Leaves) || far == 0)
+            {
+                continue;
+            }
+
+            to *= 1 / far;
+            var towards = Flat.Dot(way, to);
+            if (towards > 0)
+            {
+                // Along the circle around it, to the side it goes to rather anyway.
+                var side = new double2(-to.Y, to.X);
+                way = side * (Flat.Dot(way, side) < 0 ? -1 : 1);
+            }
+        }
+
+        return way;
+    }
+
+    private bool Has(ReadOnlySpan<int> members, Fright fright)
+    {
+        foreach (var member in members)
+        {
+            if (_last[member].Fright == fright)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     // What it does next, and where to.
@@ -368,7 +521,7 @@ public sealed class Herd
     {
         var (count, place) = (0, _seen[i].Place);
         var speed = _seen[i].Speed;
-        var reach = Math.Max(Steering.LooksAhead, speed * speed / (2 * body.Push)) + body.Radius + (2 * body.Gap);
+        var reach = Steering.LooksAheadAt(body, speed) + body.Radius + (2 * body.Gap);
         for (var other = 0; other < _count; other++)
         {
             if (other != i)
@@ -417,14 +570,29 @@ public sealed class Herd
 
     private static void Check(HerdPlan plan)
     {
-        if (plan.Habits.IsDefaultOrEmpty || plan.Habits.Length > 256 || !plan.Habits.Any(static habit => habit.Pace > 0))
+        if (plan.Habits.IsDefaultOrEmpty || plan.Habits.Length > 256 || !plan.Habits.Any(static habit => habit is { Pace: > 0, Weight: > 0 }))
         {
-            throw new ArgumentException("A herd needs 1 to 256 habits, and one of them with a Pace above 0: without it nobody could keep up.", nameof(plan));
+            throw new ArgumentException("A herd needs 1 to 256 habits, and one of them with a Pace and a Weight above 0: without it nobody could keep up.", nameof(plan));
         }
 
         if (plan.Neighbours is < 1 or > HerdPlan.MostNeighbours || !(plan.Near >= 0) || !(plan.Far > plan.Near) || !(plan.Range > 0))
         {
             throw new ArgumentException($"A herd goes by 1 to {HerdPlan.MostNeighbours} neighbours, its Near is 0 m or more, its Far beyond that and its Range above 0, not {plan.Neighbours}, {plan.Near}, {plan.Far} and {plan.Range}.", nameof(plan));
+        }
+
+        foreach (var shy in plan.Shy)
+        {
+            if (plan.Shy.Count(other => other.Of == shy.Of) > 1)
+            {
+                throw new ArgumentException($"The herd is shy of '{shy.Of}' twice: nobody could tell which one is meant.", nameof(plan));
+            }
+
+            var flees = Math.Max(shy.Flees, shy.FleesFromFast);
+            if (!(shy.Notices >= 0) || !(shy.Leaves >= 0) || !(shy.Flees >= 0) || !(shy.FleesFromFast >= 0) || !(shy.Fast > 0) || (flees > 0 && !(shy.Safe > flees))
+                || shy.Calm is not { From: > 0, To: > 0 } || shy.Reacts is not { From: >= 0, To: >= 0 })
+            {
+                throw new ArgumentException($"Shy of '{shy.Of}' needs distances of 0 m or more, a Fast above 0, a Safe beyond Flees and FleesFromFast, a Calm above 0 and a Reacts of 0 or more.", nameof(plan));
+            }
         }
 
         foreach (var habit in plan.Habits)
@@ -434,10 +602,10 @@ public sealed class Herd
                 throw new ArgumentException($"Two habits are called '{habit.Name}': nobody could tell which one is meant.", nameof(plan));
             }
 
-            if (!(habit.Seconds is { From: > 0, To: > 0 }) || !(habit.Weight >= 0) || !(habit.Catching >= 0) || !(habit.Pace is >= 0 and <= 1)
+            if (!(habit.Seconds is { From: > 0, To: > 0 }) || !(habit.Weight >= 0) || !(habit.Catching >= 0) || !(habit.Pace is >= 0 and <= 10)
                 || (habit.Pace > 0 && !(habit.Metres is { From: > 0, To: > 0 })))
             {
-                throw new ArgumentException($"The habit '{habit.Name}' needs Seconds above 0, a Weight and Catching of 0 or more, a Pace from 0 to 1, and with a Pace also Metres above 0.", nameof(plan));
+                throw new ArgumentException($"The habit '{habit.Name}' needs Seconds above 0, a Weight and Catching of 0 or more, a Pace from 0 to 10, and with a Pace also Metres above 0.", nameof(plan));
             }
         }
     }
@@ -451,6 +619,13 @@ public sealed class Herd
         public double2 Way;
         public ulong Drawn;
         public bool IsLeft;
+
+        // How frightened it is and of which kind of thing, how long until it is calm, how long until it has seen what is new, and how near what it has got used to is.
+        public Fright Fright;
+        public int Kind;
+        public double Calm;
+        public double Reacts;
+        public double IsUsedTo;
         public bool IsNew;
     }
 }
