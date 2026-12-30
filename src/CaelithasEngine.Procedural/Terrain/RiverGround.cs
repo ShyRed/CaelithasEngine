@@ -28,6 +28,9 @@ internal interface IRiverGround
     /// <summary>Between what levels the rivers in a Node lie.</summary>
     RiverLevels LevelsIn(NodeId node);
 
+    /// <summary>Between what levels the lakes with a say in a Node stand (<see cref="MapGround.LakesIn"/>).</summary>
+    (double Lowest, double Highest) LakesIn(NodeId node);
+
     /// <summary>What shades far ground (<see cref="MapGround.Grain"/>).</summary>
     double3 Grain(double3 direction);
 }
@@ -152,7 +155,7 @@ internal static class RiverGround
                 }
 
                 var direction = RockyGround.Direction(node, i, j);
-                var (height, was) = coarse.Heights(direction, now.Change(direction), before.Change(direction), hasSmall ? now.Small(direction) : null, hasSmall ? before.Small(direction) : null, isSparse, grid, out var water);
+                var (height, was) = coarse.Heights(direction, now.Change(direction), before.Change(direction), hasSmall ? now.Small(direction) : null, hasSmall ? before.Small(direction) : null, now.Small(direction)?.Lakes, before.Small(direction)?.Lakes, isSparse, grid, out var water);
                 room.Before[Index(i, j)] = direction * (radius + was);
                 if (room.Put(chunk, i, j, direction, radius, height, water) is >= 0 and var index)
                 {
@@ -184,7 +187,8 @@ internal static class RiverGround
     {
         var (_, water, deepest) = rivers.LevelsIn(node);
         var highest = Math.Min(water, ground.Max + deepest);
-        if (rivers.Rivers!.Lakes?.LevelsIn(node) is { } lakes && lakes.Lowest <= lakes.Highest)
+        var lakes = rivers.LakesIn(node);
+        if (lakes.Lowest <= lakes.Highest)
         {
             return new HeightRange(Math.Min(sea.Level, lakes.Lowest), Math.Max(Math.Max(sea.Level, highest), lakes.Highest));
         }

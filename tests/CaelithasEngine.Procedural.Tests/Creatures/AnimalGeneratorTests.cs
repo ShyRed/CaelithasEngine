@@ -108,6 +108,62 @@ public sealed class AnimalGeneratorTests
         }
     }
 
+    // A coat's texture runs along each part, so hair lies down the shanks and along the back, at the size the coat says: over nearly all of the
+    // skin no more than twice as large or small. The tangents lie the way the texture does, on both sides alike, or its relief is lit wrongly.
+    [Theory]
+    [Trait("Category", "Slow")]
+    [InlineData("hind", 1.05f)]
+    [InlineData("barrel", 0.7f)]
+    public void Hair_lies_along_every_part(string kind, float height)
+    {
+        var recipe = AnimalRecipe.From(Plan(kind), height, Seed.From(1)) with { Variety = 0 };
+        var coat = Coat with { MetresPerTile = 0.5f };
+        var context = new GenContext(new GenScratch(16 << 20));
+        var plain = new AnimalMeshGenerator().Generate(new AnimalMeshRecipe(recipe, Coat), context);
+        var haired = new AnimalMeshGenerator().Generate(new AnimalMeshRecipe(recipe, coat), context);
+        for (var n = 0; n < MeshBundle.LevelCount; n++)
+        {
+            var level = haired.Levels[n];
+            Assert.Equal(plain.Levels[n].Triangles, level.Triangles);
+            var (all, sized, aligned, down, shank, along, back) = (0f, 0f, 0f, 0f, 0f, 0f, 0f);
+            for (var i = 0; i < level.Indices.Length; i += 3)
+            {
+                var (a, b, c) = (level.Vertices[(int)level.Indices[i]], level.Vertices[(int)level.Indices[i + 1]], level.Vertices[(int)level.Indices[i + 2]]);
+                var (e, f) = (b.Position - a.Position, c.Position - a.Position);
+                var (p, q) = (b.TexCoord0 - a.TexCoord0, c.TexCoord0 - a.TexCoord0);
+                var (area, turn) = (Vector3.Cross(e, f).Length() / 2, (p.X * q.Y) - (p.Y * q.X));
+                if (Math.Abs(turn) < 1e-9f)
+                {
+                    all += area;
+                    continue;
+                }
+
+                // Which way u and v grow on the triangle.
+                var (u, v) = (((e * q.Y) - (f * p.Y)) / turn, ((f * p.X) - (e * q.X)) / turn);
+                var way = Vector3.Normalize(u);
+                var tangent = new Vector3(a.Tangent.X, a.Tangent.Y, a.Tangent.Z);
+                var bitangent = Vector3.Cross(a.Normal, tangent) * a.Tangent.W;
+                all += area;
+                sized += u.Length() is > 0.25f and < 1 && v.Length() is > 0.25f and < 1 ? area : 0;
+                aligned += Vector3.Dot(way, tangent) > 0.7f && Vector3.Dot(Vector3.Normalize(v), bitangent) < -0.7f ? area : 0;
+                var middle = (a.Position + b.Position + c.Position) / (3 * height);
+                if (middle.Y is > 0.13f and < 0.3f)
+                {
+                    (shank, down) = (shank + area, down + (Math.Abs(way.Y) > 0.8f ? area : 0));
+                }
+                else if (middle.Y > 0.7f && Math.Abs(middle.Z) < 0.1f)
+                {
+                    (back, along) = (back + area, along + (Math.Abs(way.Z) > 0.9f ? area : 0));
+                }
+            }
+
+            // The coarsest level is a few flat faces a limb.
+            var least = n < 2 ? 0.9f : 0.75f;
+            TestContext.Current.TestOutputHelper?.WriteLine($"{kind}, level {n}: of the skin {sized / all:P0} true to size, {aligned / all:P0} with fitting tangents; down {down / shank:P0} of the shanks, along {along / back:P0} of the back");
+            Assert.True(sized / all > least && aligned / all > least && down / shank > least && along / back > least, $"{kind}, level {n}: {sized / all:P0} true to size, {aligned / all:P0} with fitting tangents, {down / shank:P0} down the shanks, {along / back:P0} along the back");
+        }
+    }
+
     // A plan with more bones than a body has room for is refused for that, and at once: the mesh is never begun.
     [Fact]
     public void A_plan_with_too_many_bones_is_refused_before_its_mesh_is_made()
@@ -124,6 +180,7 @@ public sealed class AnimalGeneratorTests
         Colour = new(0.2f),
         Mottle = 0,
         Variety = 0,
+        MetresPerTile = 0,
         Zones =
         [
             new("trunk", new(1)) { Around = 1, Width = 0.3f },

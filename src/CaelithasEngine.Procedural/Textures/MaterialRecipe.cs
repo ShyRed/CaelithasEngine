@@ -58,6 +58,12 @@ public enum MaterialTemplate
     /// an animal's vertex colours, are multiplied by. One repeat is about half a metre.
     /// </summary>
     Fur,
+
+    /// <summary>
+    /// Fired clay from a potter's wheel: fine lines from left to right, pores, flakes where its skin has come off. A grey of about 0.8 on
+    /// average that the clay's own colour, such as a vessel's vertex colours, is multiplied by. One repeat is 30 cm.
+    /// </summary>
+    Clay,
 }
 
 /// <summary>The input of a material Generator: its Seed, a texture graph and the maps' size.</summary>

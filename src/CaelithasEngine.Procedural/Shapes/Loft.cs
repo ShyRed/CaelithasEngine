@@ -328,6 +328,31 @@ public sealed class Loft : IShapeField, IShapeClearance
     /// </remarks>
     internal (double Along, double Around) Place(double x, double y, double z)
     {
+        Span<double> at = stackalloc double[Values];
+        Span<double> slope = stackalloc double[Values];
+        var (along, around, _) = Place(x, y, z, at, slope);
+        return (along, around);
+    }
+
+    /// <summary>The same place in metres: how far along, past an end too; around, in radians; how far the skin lies from the path there on average; and the way it runs.</summary>
+    internal (float Metres, float Around, float Reach, Vector3 Ahead) Lies(double x, double y, double z)
+    {
+        Span<double> at = stackalloc double[Values];
+        Span<double> slope = stackalloc double[Values];
+        var (t, around, past) = Place(x, y, z, at, slope);
+        var metres = past;
+        for (var i = 0; i + 1 < _stations && i < t; i++)
+        {
+            metres += Math.Min(t - i, 1) * _lengths[i];
+        }
+
+        var (nx, ny, nz) = Ahead(at, slope);
+        return ((float)metres, (float)around, (float)(((0.5 * (at[6] + at[7])) + at[8]) / 2), new Vector3((float)nx, (float)ny, (float)nz));
+    }
+
+    // Where it lies, with the cross-section there, and how far ahead of that it is: 0 but for the last step's error, and past an end.
+    private (double Along, double Around, double Past) Place(double x, double y, double z, Span<double> at, Span<double> slope)
+    {
         var (best, thick) = (double.MaxValue, 0.0);
         for (var i = 0; i < _pieces; i++)
         {
@@ -347,8 +372,6 @@ public sealed class Loft : IShapeField, IShapeClearance
         }
 
         var t = sum > 0 ? places / sum : 0;
-        Span<double> at = stackalloc double[Values];
-        Span<double> slope = stackalloc double[Values];
         At(t, at, slope);
         if (_stations > 1)
         {
@@ -357,8 +380,8 @@ public sealed class Loft : IShapeField, IShapeClearance
             At(t, at, slope);
         }
 
-        var (up, side, _) = Across(at, slope, x, y, z);
-        return (t, DetMath.Atan2(side, up));
+        var (up, side, past) = Across(at, slope, x, y, z);
+        return (t, DetMath.Atan2(side, up), past);
     }
 
     /// <summary>How thick it is at its thinnest, more than <paramref name="end"/> metres from either end, and at which place along it.</summary>

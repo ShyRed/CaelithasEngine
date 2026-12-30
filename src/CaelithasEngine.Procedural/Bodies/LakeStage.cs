@@ -69,6 +69,16 @@ internal sealed class LakeStage : BodyStage<LakeParameters>
         return OverWetGround * sum / Phases.Length;
     }
 
+    /// <summary>For how much of a year it is colder than 0 °C, 0 to 1.</summary>
+    /// <param name="mean">The year's mean, in °C.</param>
+    /// <param name="cosine">How the year swings about it, as the Climate has it.</param>
+    /// <param name="sine">As <paramref name="cosine"/>.</param>
+    public static float FrozenShareOf(double mean, double cosine, double sine)
+    {
+        var swing = Math.Sqrt((cosine * cosine) + (sine * sine));
+        return double.IsNaN(mean) || mean >= swing ? 0 : mean <= -swing ? 1 : (float)(0.5 - (DetMath.Asin(mean / swing) / Math.PI));
+    }
+
     /// <summary>The layers over a map that has all of those before.</summary>
     internal static BodyMap Of(LakeParameters parameters, BodyMap map, GenContext context)
     {
@@ -177,6 +187,13 @@ internal sealed class OpenWater(LakeParameters parameters, BodyMap map)
     private readonly BodyLayer<float> _mean = map.Layer<float>(ClimateStage.Temperature);
     private readonly BodyLayer<float> _cosine = map.Layer<float>(ClimateStage.Cosine);
     private readonly BodyLayer<float> _sine = map.Layer<float>(ClimateStage.Sine);
+
+    /// <summary>For how much of the year the air over water at a level is colder than 0 °C there, 0 to 1.</summary>
+    public float FrozenShareIn(int cell, double level) =>
+        LakeStage.FrozenShareOf(_mean[cell] - BodyClimate.Freezing - (parameters.Lapse * Math.Max(0, level)), _cosine[cell], _sine[cell]);
+
+    /// <summary>The same as whole numbers for each area of a cell, <see cref="Erosion.UnitsPerMetre"/> times that.</summary>
+    public long UnitsIn(int cell) => (long)(LossIn(cell) * Erosion.UnitsPerMetre);
 
     /// <summary>By how much less a cell gives to rivers under a lake than as land, in metres of water a year: rain on the lake is what it gives, the
     /// air takes its share, and what ran off the land it covers is no more. Never below 0.</summary>

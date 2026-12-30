@@ -69,7 +69,7 @@ internal sealed class FineSurface : ISurface
 
     /// <inheritdoc/>
     [HotPath]
-    public double NodeError(NodeId area, int level) => _ground.Coarse.NodeError(area, level, LevelError(level));
+    public double NodeError(NodeId area, int level) => _ground.Coarse.NodeError(area, level, LevelError(level), _ground.LakesIn(area));
 
     public SurfaceEstimate Estimate(NodeId node)
     {
@@ -168,11 +168,13 @@ internal sealed class FineSurface : ISurface
         public double Height(double3 direction) =>
             Rivers is null ? coarse.Height(direction) + change.Sample(direction) : Height(direction, isSparse: true, hasSmall: true, grid: 0, out _);
 
-        public double Height(double3 direction, bool isSparse, bool hasSmall, double grid, out RiverWater water) => coarse.Height(direction, Change(direction), hasSmall ? small : null, isSparse, grid, out water);
+        public double Height(double3 direction, bool isSparse, bool hasSmall, double grid, out RiverWater water) => coarse.Height(direction, Change(direction), hasSmall ? small : null, small?.Lakes, isSparse, grid, out water);
 
         public double Change(double3 direction) => change.Sample(direction);
 
         public RiverCells? Small(double3 direction) => small;
+
+        public (double Lowest, double Highest) LakesIn(NodeId node) => coarse.LakesIn(node, small?.Lakes);
 
         public RiverLevels LevelsIn(NodeId node)
         {
@@ -191,7 +193,7 @@ internal sealed class FineSurface : ISurface
         public HeightRange Bounds(NodeId node)
         {
             var (min, max) = change.Range(node);
-            return coarse.Bounds(node, min, max, change, small, LevelsIn(node));
+            return coarse.Bounds(node, min, max, change, small, LevelsIn(node), LakesIn(node));
         }
     }
 }
