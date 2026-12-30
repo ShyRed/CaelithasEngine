@@ -37,6 +37,9 @@ public sealed record GpuOptions
 
     /// <summary>Whether the GPU notes which pass it is at and the driver is asked about a device loss, on a device that can (<see cref="DeviceFeatures.BufferMarkers"/>, <see cref="DeviceFeatures.DeviceFault"/>).</summary>
     public bool TraceDeviceLoss { get; init; } = true;
+
+    // Collects what an AMD driver makes of every pipeline; null, as always but in a test, for nothing.
+    internal ShaderCode? ShaderCode { get; init; }
 }
 
 /// <summary>The Vulkan instance, the chosen device, its graphics queue and its memory allocator.</summary>
@@ -108,7 +111,9 @@ public sealed unsafe partial class GpuDevice : IDisposable
         MaxImageDimension2D = (int)Math.Min((uint)limits.MaxImageDimension2D, int.MaxValue);
         MaxImageDimensionCube = (int)Math.Min((uint)limits.MaxImageDimensionCube, int.MaxValue);
         MaxImageArrayLayers = (int)Math.Min((uint)limits.MaxImageArrayLayers, int.MaxValue);
-        Device = CreateDevice(physical, queueFamily, TransferFamily, optional, swapchainMaintenance);
+        var readsCode = options.ShaderCode is not null && physical.SupportsExtension("VK_AMD_shader_info"u8);
+        Device = CreateDevice(physical, queueFamily, TransferFamily, optional, swapchainMaintenance, readsCode);
+        options.ShaderCode?.Attach(Device, readsCode);
         try
         {
             Queue = Device.GetQueue(queueFamily, 0);
@@ -577,9 +582,14 @@ public sealed unsafe partial class GpuDevice : IDisposable
         return surfaceExt && physical.SupportsExtension("VK_EXT_swapchain_maintenance1"u8) ? "VK_EXT_swapchain_maintenance1" : null;
     }
 
-    private static Device CreateDevice(PhysicalDevice physical, int family, int transferFamily, DeviceFeatures optional, string? maintenanceExtension)
+    private static Device CreateDevice(PhysicalDevice physical, int family, int transferFamily, DeviceFeatures optional, string? maintenanceExtension, bool readsCode)
     {
         var extensions = new HashSet<string>(StringComparer.Ordinal) { "VK_KHR_swapchain", "VK_EXT_memory_budget" };
+        if (readsCode)
+        {
+            extensions.Add(ShaderCode.Extension);
+        }
+
         if ((optional & DeviceFeatures.HdrMetadata) != 0)
         {
             extensions.Add("VK_EXT_hdr_metadata");
