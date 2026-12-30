@@ -62,6 +62,7 @@ public sealed class OutputSplitTests
         "CaelithasEngine.Procedural.Wood.WoodPile",
         "CaelithasEngine.Universe.Galaxy.GalaxySector",
         "CaelithasEngine.Universe.Surfaces.SurfaceClass",
+        "CaelithasEngine.Universe.Surfaces.SurfaceHollow",
         "CaelithasEngine.Universe.Systems.StarSystem",
     ];
 

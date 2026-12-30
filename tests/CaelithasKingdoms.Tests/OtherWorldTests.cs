@@ -313,10 +313,11 @@ public sealed class OtherWorldTests
             Planets.Examples.SelectMany(planet => planet.Recipe.SurfaceClasses).Where(row => row.Name != "regolith"),
             row => Assert.False(ReferenceEquals(grounds.Other, grounds[row.Name]), $"'{row.Name}' has none."));
 
-        // And only a world that needs one has a ground made for it.
+        // And only a world that needs one has a ground made for it: any with air and land that thaws may have deserts, green ones too.
         var fire = Planets.Examples.Single(planet => planet.Name == "Fire Islands").Recipe;
-        Assert.Equal(["old lava", "ash"], MadeGrounds.NeededBy(fire, WorldKind.Green));
-        Assert.Empty(MadeGrounds.NeededBy(new BodyRecipe(), WorldKind.Green));
+        Assert.Equal(["old lava", "ash", "hot desert", "cold desert", "sand"], MadeGrounds.NeededBy(fire, WorldKind.Green));
+        Assert.Equal(["hot desert", "cold desert", "sand"], MadeGrounds.NeededBy(new BodyRecipe(), WorldKind.Green));
+        Assert.Empty(MadeGrounds.NeededBy(new BodyRecipe(), WorldKind.Frozen));
     }
 
     // What a planet of the menu is called is what the player sees after landing, at whatever hour, and five minutes later still: or the search
