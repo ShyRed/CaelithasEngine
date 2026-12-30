@@ -13,6 +13,7 @@ A terrain draws each Surface Class of its Surface as the game says. **The Surfac
 - **`IsTinted`:** whether that colour takes the textures' own place near by too, with their fine detail on it. So one material serves many kinds of ground. **`Relief`** says how much of that detail shows: snow has little.
 - **`Grows`:** whether grass may stand there: then the colour is its sward's.
 - **`IsWooded`, `Weathering`, `Plants`:** whether woods stand on it, how its rock is weathered (streaks, pale patches and cracks, by strength, width and length), and what grows on rock too steep for a wood. They need the Ground Patterns: `GroundPatternGenerator` makes them once, `WithPatterns` hands them over. Without them each class is its plain self.
+- **`WithRock`** gives a wall and the loose stone below it from one colour: the stone a quarter brighter and half as weathered, as on photographs. A planet of red rock is one call. **Classes that fade into each other need streaks of one size** (`RockWeathering.Width`, `Longer`): a pixel has the stronger one's, and where that changed the pattern jumped along an outline.
 
 A Surface without classes, or a material without `Classes`, is drawn as before, by the same shader: the four layers by height and slope, snow by height.
 
@@ -50,7 +51,7 @@ A Surface without classes, or a material without `Classes`, is drawn as before, 
 | Variation by distance | Up to some 40 m by the maps, from there by the class's `Weathering` | The maps' detail fades there, as it repeats |
 | Cinder's flank | Weathered in soft bands down the slope, without cracks | On a photograph its brightness varies by 13 to 23 %, a lava field's by 63 % ([numbers](../research/volcanic-ground.md)) |
 | Its own colours | Not `IsTinted`: black grains lie beside red ones. `Colour` is `MaterialTextures.MeanColour` | A tint has one hue |
-| A volcano's rock and gravel | Dark, by [rows of their own](body-surface-classes.md#one-table-the-first-row-that-fits) in the default table | Beside ash the red-brown rock of other mountains looked wrong, on any game's volcano. On a photograph a wall of broken lava is half as bright as cinder, much of it shade between blocks, which the colour stands in for |
+| A volcano's rock and gravel | Dark, by [rows of their own](body-surface-classes.md#one-table-the-first-row-that-fits) in the default table | Beside ash the rock of other mountains looked wrong, on any game's volcano. On a photograph a wall of broken lava is half as bright as cinder, much of it shade between blocks, which the colour stands in for |
 | Low | Two maps in place of four: colour with the gaps' darkness in it, and normals. One roughness for all, no parallax | Each read counts on an integrated GPU. A map that isn't there costs the shader next to nothing, so it needs no second path |
 | Until they are made | The classes wear the home's rock and mud in their own dark colours | Nobody waits longer than 15 s for them |
 

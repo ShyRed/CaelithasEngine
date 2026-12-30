@@ -38,9 +38,15 @@ public sealed class SurfaceClassTests
     [InlineData("Hokitika", 11.8, 7.5, 16.0, 2731, "temperate rain forest")]
     [InlineData("Moscow", 6.3, -6.2, 19.7, 712, "temperate forest")]
     [InlineData("New York", 13.7, 1.3, 26.2, 1150, "temperate forest")]
-    public void Default_AtAPlaceOnEarth_GivesWhatGrowsThere(string place, double mean, double coldest, double warmest, double rain, string expected)
+    [InlineData("a wall at Cairo", 22.5, 14.4, 29.2, 25, "dry rock", 50)]
+    [InlineData("a wall at Vostok", -54.8, -66.9, -31.6, 22, "dry rock", 50)]
+    [InlineData("a wall at Denver", 10.8, -0.1, 23.8, 390, "ochre rock", 50)]
+    [InlineData("a wall at Moscow", 6.3, -6.2, 19.7, 712, "rock", 50)]
+    [InlineData("a wall at Singapore", 27.8, 26.8, 28.6, 2113, "wet rock", 50)]
+    [InlineData("a wall on the Zugspitze", -3.9, -10.9, 3.8, 2075, "cold rock", 50)]
+    public void Default_AtAPlaceOnEarth_GivesWhatCoversItThere(string place, double mean, double coldest, double warmest, double rain, string expected, double slope = double.NaN)
     {
-        var row = SurfaceClasses.Default.At(new SurfacePlace(mean + 273.15, (warmest - coldest) / 2, rain / 1_000, height: 0, pressure: 1, young: 0, SurfaceLiquid.None));
+        var row = SurfaceClasses.Default.At(new SurfacePlace(mean + 273.15, (warmest - coldest) / 2, rain / 1_000, height: 0, pressure: 1, young: 0, SurfaceLiquid.None, slope));
 
         Assert.True(SurfaceClasses.Default[row].Name == expected, $"{place}: {SurfaceClasses.Default[row].Name}, not {expected}");
     }
@@ -404,7 +410,7 @@ public sealed class SurfaceClassTests
                 }
                 else if (here.Height < 3 && toSea < 35)
                 {
-                    Assert.True(name is "ice" or "snow" or "river bed" or "scree" or "rock", $"{name} at {here.Height:F1} m on {slope:F1} degrees, {toSea:F0} m from the sea.");
+                    Assert.True(name is "ice" or "snow" or "river bed" || name.EndsWith("scree", StringComparison.Ordinal) || name.EndsWith("rock", StringComparison.Ordinal), $"{name} at {here.Height:F1} m on {slope:F1} degrees, {toSea:F0} m from the sea.");
                 }
 
                 behind += name != "beach" && here.Height < 3.5 && toSea > 95 ? 1 : 0;
