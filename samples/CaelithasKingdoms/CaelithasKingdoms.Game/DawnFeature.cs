@@ -44,7 +44,7 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
         game.ScriptedRun.AddStep("--advance", value => new AdvanceStep(scene, value), example: "150");
         game.ScriptedRun.AddStep("--stop", value => new StopStep(scene, CameraStop.Parse(value, isOnBody: body is not null)), example: "edge");
         game.ScriptedRun.AddStep("--descend", value => new DescendStep(scene, DescendSeconds(value)), example: "20");
-        game.ScriptedRun.AddStep("--world", value => HashedWorldStep.Reads(value) ? new HashedWorldStep(scene, value, logger) : new WorldStep(scene, WorldChoice.Parse(value)), example: "5:frozen");
+        game.ScriptedRun.AddStep("--world", value => HashedWorldStep.Reads(value) ? new HashedWorldStep(scene, value, logger) : Planets.Named(value) is { } planet ? new PlanetStep(scene, planet) : new WorldStep(scene, WorldChoice.Parse(value)), example: "5:frozen");
         game.ScriptedRun.AddStep("--light", value => new LightStep(scene, value), example: "torch");
         game.ScriptedRun.AddStep("--effect", value => new EffectStep(scene, value), example: "sparks:2");
         game.ScriptedRun.AddStep("--time", value => new TimeStep(scene, value), example: "hold");
@@ -525,6 +525,21 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
             }
 
             scene.Ask(choice);
+            return StepStatus.Done;
+        }
+    }
+
+    // --world grey-moon: a planet of the menu, as if the player had picked it.
+    private sealed class PlanetStep(DawnScene scene, BodyChoice planet) : IScriptedStep
+    {
+        public StepStatus Advance()
+        {
+            if (NotPlaying(scene, "--world") is { } status)
+            {
+                return status;
+            }
+
+            scene.Ask(planet);
             return StepStatus.Done;
         }
     }
