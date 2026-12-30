@@ -34,8 +34,9 @@ public sealed record AutoExposure
     /// <summary>For open land under an Atmosphere, from night through sunrise to noon and into a forest: set the clamp for the scene, as in the example.</summary>
     /// <remarks>
     /// The defaults with a <see cref="CompensationCurve"/> and a <see cref="LowSunCurve"/>. Open ground meters at Middle
-    /// Grey, in the sun or in a cloud's shadow, and so does ground as bright as snow. A forest's shade stays darker, up to
-    /// 1.5 stops where the scene is 5 EV under the open light. At a low sun, when the sky is brighter than the light on the
+    /// Grey, in the sun or in a cloud's shadow. By day ground as bright as salt or snow shows up to a stop over it, as a
+    /// photographer opens up for snow. A forest's shade stays darker, up to 1.5 stops where the scene is 5 EV under the
+    /// open light. At a low sun, when the sky is brighter than the light on the
     /// ground, the exposure goes up to 1.75 stops darker, so the sky's colours hold and only the sun is white.
     /// </remarks>
     /// <example>
@@ -45,7 +46,7 @@ public sealed record AutoExposure
     /// </example>
     public static AutoExposure Landscape { get; } = new()
     {
-        CompensationCurve = [new(-5, -1.5), new(-1, 0)],
+        CompensationCurve = [new(-5, -1.5), new(-1, 0), new(0.5, 0), new(2, 1)],
         LowSunCurve = [new(-5, -1.5), new(-1, 0), new(0, 0), new(2, -1.75)],
     };
 

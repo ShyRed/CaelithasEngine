@@ -74,14 +74,17 @@ public sealed class ExposureMeterTests
     }
 
     // Ground that fills the picture, by its stops against a grey card in the open light: salt of reflectance 0.6 lies 1.74 over it,
-    // sand of 0.35 0.96. By day each shows at Middle Grey, as grass does. At a low sun land as far above the open light is dark
+    // sand of 0.35 0.96, grass of 0.15 0.26 under it. By day grass shows at Middle Grey, sand a little over it and salt most of a stop,
+    // as in photographs, and snow never more than one. At a low sun land as far above the open light is dark
     // land under a bright sky: the exposure goes with the sky, as it did when one curve counted all day. Dark ground doesn't
     // care, and a game that sets one curve keeps it at any sun.
     [Theory]
-    [InlineData(1.74, 60, 0)]
-    [InlineData(0.96, 60, 0)]
-    [InlineData(1.74, 16, 0)]
-    [InlineData(1.74, 12, -0.76)]
+    [InlineData(3, 60, 1)]
+    [InlineData(1.74, 60, 0.83)]
+    [InlineData(0.96, 60, 0.31)]
+    [InlineData(-0.26, 60, 0)]
+    [InlineData(1.74, 16, 0.83)]
+    [InlineData(1.74, 12, -0.35)]
     [InlineData(1.74, 8, -1.52)]
     [InlineData(1.74, 1, -1.52)]
     [InlineData(1.74, -20, -1.52)]
@@ -89,7 +92,7 @@ public sealed class ExposureMeterTests
     [InlineData(-0.5, 1, 0)]
     [InlineData(-3, 60, -0.75)]
     [InlineData(-3, 1, -0.75)]
-    public void Bright_ground_shows_at_Middle_Grey_by_day_and_only_a_low_sun_darkens_it(double relativeEv, double sunDegrees, double expectedStops)
+    public void Bright_ground_shows_bright_by_day_and_only_a_low_sun_darkens_it(double relativeEv, double sunDegrees, double expectedStops)
     {
         const double Open = 0.5;
         var histogram = new uint[ExposureMeter.Bins];
