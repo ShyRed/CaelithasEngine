@@ -26,6 +26,12 @@ internal sealed class SmallRivers
         (_least, _wet) = recipe.Narrowest;
     }
 
+    /// <summary>Whether a body has any: not where its Recipe asks for no valley narrower than its large rivers are. Then nothing of its ground waits for
+    /// solves farther off than its own.</summary>
+    /// <param name="recipe">What the body is made from.</param>
+    /// <param name="cells">Its coarse cells.</param>
+    public static bool AreOn(in BodyRecipe recipe, int cells) => recipe.Narrowest.Valley < RiverShape.LargeFrom(recipe.Radius, cells);
+
     /// <summary>What it keeps in memory.</summary>
     public long Bytes
     {

@@ -89,7 +89,8 @@ public readonly record struct BodyRecipe : IRecipe
     public double RainFactor { get; init; } = 1;
 
     /// <summary>The narrowest river, in metres, 1 to 100,000: what is narrower is only a valley. A small body may have no river as wide as
-    /// the default, and above the widest it has, a body has none.</summary>
+    /// the default, and above the widest it has, a body has none. For large rivers alone, those of 100 m and more on a body of Earth's size, ask for no
+    /// narrower <see cref="SmallestValley"/> either: then exact ground is there sooner.</summary>
     public double SmallestRiver { get; init; } = DefaultSmallestRiver;
 
     /// <summary>The narrowest river of old whose valley is still there, dry, in metres, 1 to 100,000: as wide as <see cref="SmallestRiver"/> or wider

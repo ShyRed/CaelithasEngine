@@ -92,8 +92,9 @@ internal sealed class FineSurface : ISurface
 
     public SurfaceSample Sample(double3 direction)
     {
-        // Not by the Node it lies in: a Node this holds may end where the next one, not held, begins, and every place whose
-        // cells are final is exact, whichever region is asked.
+        // Not by the Node it lies in: a Node this holds may end where the next one, not held, begins, and that edge is exact. Farther from
+        // every Node it holds a place may have its ground and lack a small river, as that needs solves from farther away and nothing here says
+        // that one is missing: ask only for places in such a Node.
         SurfaceSample sample;
         try
         {

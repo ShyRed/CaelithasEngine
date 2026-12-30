@@ -84,8 +84,8 @@ public sealed class BodyGround : IExactGround
         Coarse = coarse;
         CoarseKey = key;
         Stages = stages;
-        var hasRivers = RiverField.ShareOf(recipe, coarse) > 0;
-        Cut = new BakeRegions(coarse.Grid.Size) { Looks = hasRivers ? RegionRivers.LooksFrom : 0 };
+        var hasSmall = RiverField.ShareOf(recipe, coarse) > 0 && SmallRivers.AreOn(recipe, coarse.Grid.Count);
+        Cut = new BakeRegions(coarse.Grid.Size) { Looks = hasSmall ? RegionRivers.LooksFrom : 0 };
         _surfaces = new FineSurface?[Cut.Count];
         _failed = new int[Cut.Count];
         _isRead = new bool[Cut.Count];
@@ -981,7 +981,7 @@ public sealed class BodyGround : IExactGround
                 var field = new RiverField(_ground.Recipe.Seed, _ground.Recipe.Radius, _ground.Cut.FineSize, waters, share);
                 _coarse = new MapGround(_ground.Shape!, field, _ground.ErrorsOf(_ground.Shape!, MapGround.SmoothOctaves));
                 _errors = _coarse.LevelErrors(_ground.Shape!.Strongest);
-                _small = waters is null ? null : new SmallRivers(_ground.Cut, _ground.Shape!, waters, _ground.Recipe);
+                _small = waters is null || !SmallRivers.AreOn(_ground.Recipe, _ground.Coarse.Grid.Count) ? null : new SmallRivers(_ground.Cut, _ground.Shape!, waters, _ground.Recipe);
             }
         }
     }

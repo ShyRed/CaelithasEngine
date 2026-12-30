@@ -68,7 +68,7 @@ internal sealed class RiverShape
     public double Scale { get; }
 
     /// <summary>Cubic metres a second for one unit of <see cref="HeldWaters.WaterOf"/>.</summary>
-    public double CubicMetres => Radius * Radius / (Erosion.UnitsPerMetre * (1L << 40) * RainStage.Year);
+    public double CubicMetres => CubicMetresOn(Radius);
 
     /// <summary>How far a reach with a waterfall falls at least, in metres.</summary>
     public double Waterfall { get; }
@@ -89,6 +89,14 @@ internal sealed class RiverShape
         var (wide, brook) = (Math.Clamp(strength / Rugged, LeastBent, 1), Math.Clamp(strength / RuggedForABrook, LeastBentBrook, 1));
         return brook + ((wide - brook) * Math.Clamp((width - Brook) / (NoBrook - Brook), 0, 1));
     }
+
+    /// <summary>From which width on a river is one of the body's large ones (<see cref="HeldWaters"/>), and no region has any of its own to add: 100 m on
+    /// Earth.</summary>
+    /// <param name="radius">The body's radius, in metres.</param>
+    /// <param name="cells">Its coarse cells.</param>
+    public static double LargeFrom(double radius, int cells) => WidthOf(Erosion.LargeRiver(cells) * CubicMetresOn(radius));
+
+    private static double CubicMetresOn(double radius) => radius * radius / (Erosion.UnitsPerMetre * (1L << 40) * RainStage.Year);
 
     /// <summary>A river's width in metres for cubic metres a second (Moody and Troutman 2002).</summary>
     public static double WidthOf(double discharge) => 7.2 * Math.Sqrt(discharge);

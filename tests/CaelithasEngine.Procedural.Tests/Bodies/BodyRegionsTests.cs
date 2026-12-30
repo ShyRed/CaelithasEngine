@@ -283,6 +283,14 @@ public sealed class BodyRegionsTests : IDisposable
 
         launch.UntilExact(ground, beside, inside, top);
 
+        // Small rivers need solves from farther off. A body whose Recipe asks for none narrower than its large ones doesn't wait for those.
+        var needs = Array.ConvertAll((BodyRecipe[])[Earth, Earth with { SmallestRiver = 100_000 }], recipe =>
+        {
+            var cut = launch.Regions.Of(recipe, Map(Earth), 2).Cut;
+            return Enumerable.Range(0, 64).Sum(n => cut.Needs(new NodeId(top.Face, top.Level + 3, n % 8, n / 8), new int[BakeRegions.MostNeeded]));
+        });
+        Assert.True(needs[1] < needs[0], $"Nodes of a region need {needs[1]} solves without small rivers, and {needs[0]} with them.");
+
         static bool Waited(ManualResetEventSlim gate)
         {
             gate.Wait(TestContext.Current.CancellationToken);
