@@ -5,13 +5,14 @@ using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Entities;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Hosting;
+using CaelithasEngine.Physics;
 using CaelithasEngine.Procedural.Creatures;
 using CaelithasEngine.Procedural.Grass;
 
 namespace CaelithasKingdoms;
 
-/// <summary>A stone walker in the World: which one it is, where it stands on the home body and how it goes.</summary>
-/// <param name="Id">Its number, which is also its place in <see cref="WalkerRules.Recipes"/>.</param>
+/// <summary>A walker in the World, of stone or a hind: which one it is, where it stands on the home body and how it goes.</summary>
+/// <param name="Id">Its number, which is also its place in <see cref="WalkerRules.Bodies"/>.</param>
 /// <param name="Direction">Where it is: a unit direction from the body's centre, in the body-fixed frame.</param>
 /// <param name="Heading">Which way it faces, at right angles to <paramref name="Direction"/>.</param>
 /// <param name="Speed">In m/s along its heading.</param>
@@ -57,27 +58,65 @@ public readonly record struct PlayerState(double3 Place, int Morning, bool IsHel
 /// <param name="Radius">How far it reaches around that, in metres.</param>
 public readonly record struct Obstacle(double3 Direction, double Radius);
 
+/// <summary>What the rules and the drawing need of a walker's body, whatever it is made of.</summary>
+/// <param name="Seed">Its own Seed, which also draws its goals.</param>
+/// <param name="Skeleton">Its bones and legs.</param>
+/// <param name="Gait">How it walks, and how fast.</param>
+/// <param name="Physics">What others run into.</param>
+/// <param name="Radius">The room it takes, in metres.</param>
+public sealed record WalkerBody(Seed Seed, Skeleton Skeleton, Gait Gait, PhysicsDescription Physics, double Radius)
+{
+    /// <summary>Its stones, if it is a Stone Walker.</summary>
+    public StoneWalker? Stone { get; init; }
+
+    /// <summary>What it is made from, if it is an animal.</summary>
+    public AnimalRecipe? Animal { get; init; }
+
+    /// <summary>A body of loose stones.</summary>
+    public static WalkerBody Of(in StoneWalkerRecipe recipe, in GenContext context)
+    {
+        var walker = new StoneWalkerGenerator().Generate(recipe, context);
+        return new WalkerBody(recipe.Seed, walker.Skeleton, walker.Gait, walker.Physics, walker.Radius) { Stone = walker };
+    }
+
+    /// <summary>An animal's. From nose to tail a deer is 1.6 times as long as it is high, and it turns about its middle.</summary>
+    public static WalkerBody Of(in AnimalRecipe recipe, in GenContext context)
+    {
+        var animal = new AnimalGenerator().Generate(recipe, context);
+        return new WalkerBody(recipe.Seed, animal.Skeleton, animal.Gait, animal.Physics, 0.8 * animal.Height) { Animal = recipe };
+    }
+}
+
+/// <summary>Where hinds begin, and how far from there they go.</summary>
+/// <param name="Bearing">Which way from the start, in degrees from north over east.</param>
+/// <param name="Metres">How far that way.</param>
+/// <param name="Within">How far from there they roam, in metres.</param>
+public readonly record struct HindPlace(double Bearing, double Metres, double Within = WalkerSystem.Reach);
+
 /// <summary>The walkers' rules, shared by all who host them: who they are and where they begin.</summary>
 public sealed class WalkerRules
 {
     /// <summary>The most walkers: each of their stones is an instance of its own, which costs the main thread.</summary>
     public const int Most = 10;
 
-    /// <summary>The rules for <paramref name="count"/> walkers on a morning's home body, with its field wall and tower or without. The tower stands past their reach.</summary>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="count"/> is not 1 to <see cref="Most"/>.</exception>
-    public WalkerRules(DawnWorld world, int count, bool hasStructures = false, bool stopsForPlayer = true)
+    /// <summary>The rules for <paramref name="count"/> Stone Walkers and <paramref name="hinds"/> red deer hinds on a morning's home body, with its field wall and tower or without. The tower stands past their reach.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">There is none, or more than <see cref="Most"/> of both together.</exception>
+    public WalkerRules(DawnWorld world, int count, bool hasStructures = false, bool stopsForPlayer = true, int hinds = 0, HindPlace? hindsAt = null)
     {
         ArgumentNullException.ThrowIfNull(world);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(count);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(count, Most);
-        (World, StopsForPlayer) = (world, stopsForPlayer);
+        ArgumentOutOfRangeException.ThrowIfNegative(count);
+        ArgumentOutOfRangeException.ThrowIfNegative(hinds);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(count + hinds, nameof(count));
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(count + hinds, Most, nameof(count));
+        (World, StopsForPlayer, HindsAt) = (world, stopsForPlayer, hindsAt);
         Wall = hasStructures ? HomeWall.Sample.On(world.Ground, world.Point * (1 / world.Point.Length())).Strips : [];
         Obstacles = [new Obstacle(world.ModelDirection, 0.6)];
         var seed = Seed.From(61);
         var context = new GenContext(new GenScratch(0));
-        Recipes = [.. Enumerable.Range(0, count).Select(i => StoneWalkerRecipe.From((i % 3) switch { 0 => 4, 1 => 2, _ => 6 }, seed.At((ulong)i)))];
-        Bodies = [.. Recipes.Select(recipe => new StoneWalkerGenerator().Generate(recipe, context))];
-        Walkers = new Snapshots<WalkerState>(count);
+        Bodies = [.. Enumerable.Range(0, count + hinds).Select(i => i < count
+            ? WalkerBody.Of(StoneWalkerRecipe.From((i % 3) switch { 0 => 4, 1 => 2, _ => 6 }, seed.At((ulong)i)), context)
+            : WalkerBody.Of(AnimalRecipe.From(AnimalPlan.RedDeerHind, height: 1.05f, seed.At((ulong)i)), context))];
+        Walkers = new Snapshots<WalkerState>(count + hinds);
         Player = new Snapshots<PlayerState>(1);
     }
 
@@ -94,11 +133,11 @@ public sealed class WalkerRules
     /// body.</summary>
     public bool StopsForPlayer { get; }
 
-    /// <summary>One Recipe a walker.</summary>
-    public ImmutableArray<StoneWalkerRecipe> Recipes { get; }
+    /// <summary>Where the hinds begin and stay. Null is beside the walkers, with the whole meadow to roam.</summary>
+    public HindPlace? HindsAt { get; }
 
-    /// <summary>What the Recipes make.</summary>
-    public ImmutableArray<StoneWalker> Bodies { get; }
+    /// <summary>The walkers' bodies: first those of stone, then the hinds.</summary>
+    public ImmutableArray<WalkerBody> Bodies { get; }
 
     /// <summary>From the Authority to the client.</summary>
     public Snapshots<WalkerState> Walkers { get; }
