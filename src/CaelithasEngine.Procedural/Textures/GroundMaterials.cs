@@ -483,17 +483,17 @@ public static class GroundMaterials
             colour = Shade(g, colour, g.Levels(tone, 0.4, 0.7), 1.32, 0.78);
         }
 
-        return Built(g, colour, height, height, g.Constant(0.85), ground.DepthMetres / tile, 0.2 * ground.Largest / tile, isPlain, deepest: 0.5);
+        return Built(g, colour, height, height, g.Constant(0.85), ground.DepthMetres / tile, 0.2 * ground.Largest / tile, isPlain, deepest: 0.5, deepestPlain: 0.3);
     }
 
     private static TextureNode Even(TextureGraphBuilder g, float3 colour) => g.Map(g.Constant(0), [Stop(0, colour), Stop(1, colour)]);
 
     // smooth: the height that is lit. The gaps' darkness is in the colour too, as sunlight reaches into every gap where nothing casts a shadow: half of it
     // beside the occlusion map, all of it without one. deepest: how bright the deepest gap is of what it would be in the open.
-    private static TextureGraph Built(TextureGraphBuilder g, TextureNode colour, TextureNode height, TextureNode smooth, TextureNode roughness, double depth, double reach, bool isPlain, double deepest = 0.3)
+    private static TextureGraph Built(TextureGraphBuilder g, TextureNode colour, TextureNode height, TextureNode smooth, TextureNode roughness, double depth, double reach, bool isPlain, double deepest = 0.3, double deepestPlain = 0.1)
     {
         var open = g.HeightToAO(height, Math.Clamp(reach, 0.002, 0.25), depth);
-        var shaded = Shade(g, colour, g.Levels(open, 0.35, 0.9), isPlain ? deepest - 0.2 : deepest, 1);
+        var shaded = Shade(g, colour, g.Levels(open, 0.35, 0.9), isPlain ? deepestPlain : deepest, 1);
         return g.Build(new MaterialChannels(shaded, g.HeightToNormal(smooth, depth), height, roughness, isPlain ? g.Constant(1) : open, g.Constant(0)));
     }
 
