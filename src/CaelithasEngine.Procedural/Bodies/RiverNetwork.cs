@@ -18,7 +18,7 @@ namespace CaelithasEngine.Procedural.Bodies;
 /// cell's number, so that the grid doesn't show. <b>Bends</b> aren't stored: they follow from the same hash, so whoever asks
 /// for a reach gets the same bits.
 /// </para>
-/// <para>Immutable; every member may run on any thread at once.</para>
+/// <para>Immutable once it is made (<see cref="MeetLakes"/>); every member may run on any thread at once.</para>
 /// </remarks>
 [Deterministic]
 [GameplayOutput]
@@ -54,6 +54,10 @@ internal sealed class RiverNetwork
     private readonly Dictionary<int, Joint> _onOthers = [];
 
     private readonly bool _isPiece;
+
+    // Of the reaches that begin or end in a lake with water in the ground, how much of them lies in it (RiverReach.InLakes); by node.
+    private readonly Dictionary<int, (double First, double Last)> _inLakes = [];
+    private readonly List<int> _fromLakes = [];
 
     // The last nodes of those that go on as a river of the other network: of all that come to its source, or bring more than it has, the largest.
     private readonly HashSet<int> _feeds = [];
@@ -133,6 +137,7 @@ internal sealed class RiverNetwork
                 Add(cell.Cell, cell.Water, isFromLake ? 0 : Math.Max(0, cell.Water - brought[at]), cell.Level);
                 if (isFromLake)
                 {
+                    _fromLakes.Add(count);
                     Add(cell.Source, cell.Water, 0, cell.SourceLevel);
                 }
             }
@@ -171,6 +176,46 @@ internal sealed class RiverNetwork
         _mouths = [.. _rivers.Where(river => river.End == RiverEnd.Water).Select(river => (_cells[river.First], river.First + 1)).Order()];
     }
 
+    /// <summary>Lets the rivers that end or begin in lakes with water in the ground have their level from the shore on
+    /// (<see cref="RiverReach.InLakes"/>). By whoever made this, once, before anybody else reads it.</summary>
+    /// <param name="lakesAt">The lakes near a place.</param>
+    public void MeetLakes(Func<double3, LakeField.Near> lakesAt)
+    {
+        foreach (var node in _fromLakes)
+        {
+            _inLakes[node] = (InLake(lakesAt, node, isSource: true), 0);
+        }
+
+        foreach (var (_, node) in _mouths)
+        {
+            _inLakes[node] = (_inLakes.GetValueOrDefault(node).First, InLake(lakesAt, node, isSource: false));
+        }
+    }
+
+    // How much of a reach lies beyond the shore of the lake it begins or ends in: up to the farthest place from there that has its level.
+    private double InLake(Func<double3, LakeField.Near> lakesAt, int node, bool isSource)
+    {
+        const int Steps = 64;
+        var (reach, level) = (Reach(node), _levels[isSource ? node : DownOf(node)]);
+        var far = Steps;
+        while (far > 0 && !IsHeld((double)far / Steps))
+        {
+            far--;
+        }
+
+        // Between that one and the next, which has it no more.
+        var (inside, outside) = ((double)far / Steps, (double)(far + 1) / Steps);
+        for (var k = 0; k < 20 && far < Steps; k++)
+        {
+            var middle = (inside + outside) / 2;
+            (inside, outside) = IsHeld(middle) ? (middle, outside) : (inside, middle);
+        }
+
+        return far == 0 ? 0 : Math.Min(inside, 0.95);
+
+        bool IsHeld(double part) => lakesAt(reach.At(isSource ? part : 1 - part).Direction) is { IsNone: false } near && near.Weight >= LakeField.Holds && Math.Abs(near.Nearest - level) < 0.01;
+    }
+
     /// <summary>Whether the reach from a node leads into another river and ends beside it. One that goes on as the other, from its source, doesn't.</summary>
     /// <remarks>It says nothing of what comes farther down, which nobody may know yet: every region that has the reach says the same.</remarks>
     public bool Joins(int node) => !_feeds.Contains(node) && _rivers[_riverOf[node]] is var river && (river.Joins >= 0 ? node == river.First : node == river.First + 1 && _onOthers.ContainsKey(river.First));
@@ -206,7 +251,7 @@ internal sealed class RiverNetwork
     public int Nodes => _cells.Length;
 
     /// <summary>What it keeps in memory.</summary>
-    public long Bytes => (_cells.Length * (long)((3 * sizeof(int)) + sizeof(long) + sizeof(float))) + (_rivers.Length * (long)Unsafe.SizeOf<River>()) + (_onOthers.Count * (long)(sizeof(int) + Unsafe.SizeOf<Joint>())) + (_feeds.Count * (long)sizeof(int))
+    public long Bytes => (_cells.Length * (long)((3 * sizeof(int)) + sizeof(long) + sizeof(float))) + (_rivers.Length * (long)Unsafe.SizeOf<River>()) + (_onOthers.Count * (long)(sizeof(int) + Unsafe.SizeOf<Joint>())) + (_feeds.Count * (long)sizeof(int)) + (_inLakes.Count * 32L)
         + ((_branches.Length + _branchesOnOthers.Length + _mouths.Length) * 2L * sizeof(int));
 
     /// <summary>The fine cell a node stands in, by its number on the body.</summary>
@@ -303,6 +348,7 @@ internal sealed class RiverNetwork
         {
             IsFirst = isSource,
             IsLast = DownOf(to) < 0,
+            InLakes = _inLakes.GetValueOrDefault(node),
         };
     }
 

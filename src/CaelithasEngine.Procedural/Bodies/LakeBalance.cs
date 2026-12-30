@@ -49,13 +49,9 @@ internal sealed class LakeBalance
     /// <param name="loses">By how much less it gives under a lake: that and what the lake loses there.</param>
     /// <param name="context">The run.</param>
     public LakeBalance(BodyGrid grid, Seed routing, ReadOnlyMemory<float> height, ReadOnlyMemory<long> gives, ReadOnlyMemory<long> loses, GenContext context)
+        : this(grid, new Drainage(grid, routing, context), height, gives, loses, context.Rent<float>(grid.Count), context)
     {
-        (_grid, _context, _height, _gives, _loses) = (grid, context, height, gives, loses);
-        _drainage = new Drainage(grid, routing, context);
         _drainage.FindOutlets(height);
-        (_held, _water, _endOf) = (context.Rent<float>(grid.Count), context.Rent<long>(grid.Count), context.Rent<int>(grid.Count));
-        (_loss, _lowest, _donors, _order) = (context.Rent<long>(grid.Count), context.Rent<int>(grid.Count), context.Rent<int>(grid.Count), context.Rent<int>(grid.Count));
-        Full = new int[grid.Count];
         var held = _held.Span;
         var hasSea = false;
         for (var cell = 0; cell < held.Length; cell++)
@@ -70,6 +66,22 @@ internal sealed class LakeBalance
         }
 
         HasSea = hasSea;
+    }
+
+    /// <summary>The same for a window of a body, which is told where water ends beside its own hollows.</summary>
+    /// <param name="grid">Its cells.</param>
+    /// <param name="drainage">Its drainage, with these outlets held (<see cref="Drainage.HoldOutlets"/>). Routed anew.</param>
+    /// <param name="height">Metres above the sea.</param>
+    /// <param name="gives">What each cell gives, and what comes into it from outside.</param>
+    /// <param name="loses">By how much less it gives under a lake.</param>
+    /// <param name="held">How high water stands at each outlet, NaN for land. The ends that are found are added.</param>
+    /// <param name="context">The run.</param>
+    public LakeBalance(BodyGrid grid, Drainage drainage, ReadOnlyMemory<float> height, ReadOnlyMemory<long> gives, ReadOnlyMemory<long> loses, Memory<float> held, GenContext context)
+    {
+        (_grid, _drainage, _context, _height, _gives, _loses, _held) = (grid, drainage, context, height, gives, loses, held);
+        (_water, _endOf) = (context.Rent<long>(grid.Count), context.Rent<int>(grid.Count));
+        (_loss, _lowest, _donors, _order) = (context.Rent<long>(grid.Count), context.Rent<int>(grid.Count), context.Rent<int>(grid.Count), context.Rent<int>(grid.Count));
+        Full = new int[grid.Count];
     }
 
     /// <summary>Whether some water ends in a sea.</summary>
@@ -222,14 +234,22 @@ internal sealed class LakeBalance
     /// <param name="times">So many times the water that comes.</param>
     /// <param name="cells">Takes the cells wholly under water, the end first.</param>
     /// <returns>The level, in metres, and what of the water is left for a part of the next cell: 0 to 1 of that one's loss.</returns>
-    public (double Level, double Part) Spread(int end, double times, List<int> cells)
-    {
-        var surface = _drainage.Water.Span;
-        var loss = _loses.Span;
-        var endOf = _endOf.Span;
-
+    public (double Level, double Part) Spread(int end, double times, List<int> cells) =>
         // A bed over the whole body loses less than this, the most that still is a whole number.
-        var left = (long)Math.Min(_water.Span[end] * times, 9.2e18);
+        Spread(_grid, end, (long)Math.Min(_water.Span[end] * times, 9.2e18), _drainage.Water.Span, _loses.Span, Full, _endOf.Span, cells);
+
+    /// <summary>The same for who has the ways and no balance.</summary>
+    /// <param name="grid">The cells.</param>
+    /// <param name="end">Where the water ends.</param>
+    /// <param name="left">How much comes.</param>
+    /// <param name="surface">Of each cell the ground's height, or the level of the full lake over it.</param>
+    /// <param name="loses">What each loses under water.</param>
+    /// <param name="full">0 or more in a lake that runs over.</param>
+    /// <param name="endOf">Where each one's water ends.</param>
+    /// <param name="cells">Takes the cells wholly under water, the end first.</param>
+    public static (double Level, double Part) Spread(
+        BodyGrid grid, int end, long left, ReadOnlySpan<float> surface, ReadOnlySpan<long> loses, ReadOnlySpan<int> full, ReadOnlySpan<int> endOf, List<int> cells)
+    {
         var waiting = new PriorityQueue<int, (float Level, int Cell)>();
         var seen = new HashSet<int> { end };
         waiting.Enqueue(end, (surface[end], end));
@@ -237,19 +257,19 @@ internal sealed class LakeBalance
         while (left > 0 && waiting.TryDequeue(out var cell, out var at))
         {
             // A lake on the way has lost its share already.
-            var loses = Full[cell] >= 0 ? 0 : loss[cell];
-            if (loses > left)
+            var takes = full[cell] >= 0 ? 0 : loses[cell];
+            if (takes > left)
             {
-                var part = (double)left / loses;
+                var part = (double)left / takes;
                 return (level + ((at.Level - level) * part), part);
             }
 
-            (left, level) = (left - loses, Math.Max(level, at.Level));
+            (left, level) = (left - takes, Math.Max(level, at.Level));
             cells.Add(cell);
             for (var slot = 0; slot < BodyGrid.Slots; slot++)
             {
                 // Not over the divide: there other water stands lower.
-                if (_grid.Neighbour(cell, slot) is >= 0 and var other && seen.Add(other) && endOf[other] == end)
+                if (grid.Neighbour(cell, slot) is >= 0 and var other && seen.Add(other) && endOf[other] == end)
                 {
                     waiting.Enqueue(other, (Math.Max(surface[other], at.Level), other));
                 }

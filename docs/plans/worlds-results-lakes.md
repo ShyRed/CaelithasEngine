@@ -64,3 +64,31 @@ Two lakes in dry basins and one without water, on the body of Seed 5 (`--body 5:
 - **Shores have bays, spits and shallows where the land has hills,** and are one long curve where it is flat. The ground rises by 1 to 2 m in the first 200 m and 3 to 15 m in the first kilometre. High and Low have the same shore.
 - **A dry basin hardly shows:** its bed is one coarse cell, 40 km, about 100 m deep, and has no salt flat yet.
 - **A lake's dry rim doesn't show:** a `--body` run draws the home's ground everywhere, whatever the Climate.
+
+## Third part: small lakes, and rivers that pass by
+
+The hollows of each Bake Region have the same balance, water and shores ([lakes.md](../design/lakes.md#small-lakes)). **A body that doesn't ask keeps its solves to the bit.** Checked on three bodies of Seed 1, coarse maps of 64², all 24 regions: like Earth, dry (30% sea, 25 °C), and with every hollow full.
+
+- **Water, shores, edges:** in every cell of a lake water stands at its level, no ground leaps, `Bounds` and errors hold, and two regions have the same ground and water along their edge, to the bit.
+- **Ground from the solves a Node waits for is final:** the same at 12,000 places once all solves are there.
+
+### Rivers ran uphill beside lakes
+
+This came with the second part and nobody saw it, as no planet of the menu has lakes and its tests looked only at rivers that end in a lake or leave one. Near a lake every river's level went over into the lake's, by how near that was. So one that only passed was drawn down and rose again behind. Now only a lake's own rivers take its level ([how](../design/lakes.md#lakes-in-the-ground)).
+
+| Rise over 5 m, of all that | like Earth | every hollow full | dry |
+| --- | --- | --- | --- |
+| pass by, small rivers: before | 50 of 397 | 23 of 454 | 66 of 934 |
+| after | 1 of 387 | 1 of 443 | 5 of 913 |
+| run into a lake, small rivers: before | 2 of 764 | 2 of 895 | 13 of 1,828 |
+| after | 0 of 700 | 0 of 825 | 0 of 1,758 |
+| pass by, large rivers: before | 1 of 11 | 1 of 22 | 5 of 49 |
+| after | 0 of 10 | 0 of 20 | 0 of 49 |
+
+- **The worst were 388 m** (a small river) and 150 m (a large one). Of the seven left, five have their jump where a lake has next to no say.
+- **What lakes pay:** 11% of the small ones' cells on two of the bodies and 4% on the third, right where a stranger's river comes to the shore over 5 m lower or higher.
+- **How it was measured matters:** along a river's line some 15% of all small rivers seemed to have a dry spot, with a lake or without. The line cuts bends there and runs over the bank. Counted is only where it is in the middle half of the river.
+
+**Memory:** a region's lake field takes 0 to about 120 KB, mostly under 50, beside 1.2 to 1.9 MB for its rivers (16 regions of two bodies at 256²). The first form took 51 to 236 KB: it kept a bit for each page of the whole body, and lakes 27 rows away.
+
+**Not measured yet:** the time of a solve and of a region's rivers with lakes.
