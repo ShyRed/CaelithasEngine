@@ -1,0 +1,149 @@
+using System.Collections.Immutable;
+using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Core.Generation;
+
+namespace CaelithasEngine.Procedural.Creatures;
+
+/// <summary>What a kind of animal is built like, as numbers: its outline, its joints and how it walks.</summary>
+/// <remarks>
+/// All lengths are shares of the shoulder height, so one plan serves every size. They are read off a side view: ahead of the middle of
+/// the body, and up from the ground. A plan is data alone: another animal is another plan, not other code (docs/design/creatures.md).
+/// </remarks>
+[GameplayOutput]
+public sealed partial record AnimalPlan
+{
+    /// <summary>The parts it is built of, the trunk first and each after the one it grows from.</summary>
+    public required ImmutableArray<AnimalPart> Parts { get; init; }
+
+    /// <summary>Its mass in kilograms at a shoulder height of one metre. It grows with the cube of the height.</summary>
+    public required float Mass { get; init; }
+
+    /// <summary>The square of its walking speed over gravity and the height of its hips (Froude's number).</summary>
+    public required float Pace { get; init; }
+
+    /// <summary>How far one stride goes at that speed, as a share of the shoulder height.</summary>
+    public required float Stride { get; init; }
+
+    /// <summary>For which share of a stride a foot is on the ground.</summary>
+    public required float Duty { get; init; }
+
+    /// <summary>How high a foot lifts, as a share of the shoulder height.</summary>
+    public float Lift { get; init; } = 0.085f;
+
+    /// <summary>How far a foot rolls over its toe before it lifts, in radians (<see cref="Gait.Roll"/>).</summary>
+    public float Roll { get; init; }
+
+    /// <summary>How far a foot lands on its heel, in radians (<see cref="Gait.Strike"/>): 0 for one that walks on its toes or hooves, above for one on whole feet, such as a bear.</summary>
+    public float Strike { get; init; }
+
+    internal void Write(ref RecipeWriter writer)
+    {
+        writer.Write(Parts.Length);
+        foreach (var part in Parts)
+        {
+            part.Write(ref writer);
+        }
+
+        writer.Write(Mass);
+        writer.Write(Pace);
+        writer.Write(Stride);
+        writer.Write(Duty);
+        writer.Write(Lift);
+        writer.Write(Roll);
+        writer.Write(Strike);
+    }
+}
+
+/// <summary>A part of an <see cref="AnimalPlan"/>: a trunk, a neck, a leg, an ear. Its skin is a loft through cross-sections, and its bones begin at its joints.</summary>
+/// <param name="Name">What it is called; its bones are named after it.</param>
+/// <param name="Sections">Its cross-sections, from where it grows out of another part to its end; two at least.</param>
+/// <param name="Joints">Where its bones begin, in the same order. None for a part that moves with the one it grows from.</param>
+[GameplayOutput]
+public sealed record AnimalPart(string Name, ImmutableArray<AnimalSection> Sections, ImmutableArray<AnimalJoint> Joints)
+{
+    /// <summary>The part it grows from, or −1 for the trunk.</summary>
+    public int Onto { get; init; } = -1;
+
+    /// <summary>How softly it flows into that part, as a share of the shoulder height.</summary>
+    public float Blend { get; init; }
+
+    /// <summary>How far around the joint both parts have a say on where the skin goes; twice the <see cref="Blend"/> if 0.</summary>
+    public float Reach { get; init; }
+
+    /// <summary>Whether there is another on the right, its mirror image. The sections are the left one's.</summary>
+    public bool IsPaired { get; init; }
+
+    /// <summary>Whether it ends flat, as a hoof does, and not round, as a snout.</summary>
+    public bool EndsFlat { get; init; }
+
+    /// <summary>How it walks, if it is a leg.</summary>
+    public AnimalLeg? Leg { get; init; }
+
+    internal void Write(ref RecipeWriter writer)
+    {
+        writer.Write(Name);
+        writer.Write(Sections.Length);
+        foreach (var section in Sections)
+        {
+            writer.Write(section.UpperAhead);
+            writer.Write(section.UpperUp);
+            writer.Write(section.LowerAhead);
+            writer.Write(section.LowerUp);
+            writer.Write(section.Wide);
+            writer.Write(section.Side);
+        }
+
+        writer.Write(Joints.Length);
+        foreach (var joint in Joints)
+        {
+            writer.Write(joint.Ahead);
+            writer.Write(joint.Up);
+            writer.Write(joint.Side);
+            writer.Write(joint.Along);
+        }
+
+        writer.Write(Onto);
+        writer.Write(Blend);
+        writer.Write(Reach);
+        writer.Write(IsPaired);
+        writer.Write(EndsFlat);
+        writer.Write(Leg is not null);
+        if (Leg is { } leg)
+        {
+            writer.Write(leg.Phase);
+            writer.Write(leg.Sole);
+            writer.Write(leg.Toe);
+            writer.Write(leg.KneeAhead);
+            writer.Write(leg.Blade);
+            writer.Write(leg.Heel);
+        }
+    }
+}
+
+/// <summary>A cross-section of an <see cref="AnimalPart"/>, as a side view shows it: where it meets the outline, and how wide it is.</summary>
+/// <param name="UpperAhead">The point on the outline above, or in front on a part that hangs down: how far ahead.</param>
+/// <param name="UpperUp">How high that is.</param>
+/// <param name="LowerAhead">The point below, or behind: how far ahead.</param>
+/// <param name="LowerUp">How high that is.</param>
+/// <param name="Wide">Half its width.</param>
+/// <param name="Side">How far to the left its middle is.</param>
+[GameplayOutput]
+public readonly record struct AnimalSection(float UpperAhead, float UpperUp, float LowerAhead, float LowerUp, float Wide, float Side = 0);
+
+/// <summary>Where a bone of an <see cref="AnimalPart"/> begins.</summary>
+/// <param name="Ahead">How far ahead.</param>
+/// <param name="Up">How high.</param>
+/// <param name="Side">How far to the left.</param>
+/// <param name="Along">Where on the skin the bone takes over from the one before, counted in <see cref="AnimalPart.Sections"/>: 2.5 is halfway from the third to the fourth.</param>
+[GameplayOutput]
+public readonly record struct AnimalJoint(float Ahead, float Up, float Side, float Along);
+
+/// <summary>How a part walks. Its last joints are hip, knee, hock and ankle, or without a hock; one before them is a shoulder blade.</summary>
+/// <param name="Phase">When in a stride the left one's foot lands, from 0 to 1. The right one's lands half a stride later.</param>
+/// <param name="Sole">How far ahead the middle of its sole stands.</param>
+/// <param name="Toe">How far ahead of the sole its tip is.</param>
+/// <param name="KneeAhead">Whether the knee bends ahead, as a hind leg's does, and not back, as an elbow.</param>
+/// <param name="Blade">How far a shoulder blade swings with it, in radians (<see cref="Creatures.Leg.Blade"/>); 0 without one.</param>
+/// <param name="Heel">How far behind the sole its heel is.</param>
+[GameplayOutput]
+public sealed record AnimalLeg(float Phase, float Sole, float Toe, bool KneeAhead, float Blade = 0, float Heel = 0);
