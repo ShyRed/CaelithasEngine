@@ -149,10 +149,10 @@ internal sealed class HumanFigure
             var at = _points[point];
             skin.Place(point, 0, at);
 
-            // They lie on the skin like something worn, so that they keep their edge: a bow over each eye.
+            // They lie on the skin like something worn, so that they keep their edge: a bow over each eye, thinner and lower outside.
             skin.Place(point, Brows, at + new Vector3(0, 0, 0.0004f));
             var (aside, up) = (Math.Abs(at.X) - brows.X, at.Y - brows.Y);
-            skin.Cover(point, Brows) = at.Z < brows.Z ? -1 : Math.Min(0.0032f - Math.Abs(up - 0.021f + (6 * (aside - 0.004f) * (aside - 0.004f))), 0.026f - Math.Abs(aside)) / 0.01f;
+            skin.Cover(point, Brows) = at.Z < brows.Z ? -1 : Math.Min(0.0024f - (0.03f * aside) - Math.Abs(up - 0.022f + (0.09f * aside) + (6 * (aside - 0.006f) * (aside - 0.006f))), 0.025f - Math.Abs(aside)) / 0.01f;
             at.CopyTo(skin.Extra(point));
             _weights.AsSpan(point * Bones, Bones).CopyTo(skin.Extra(point)[OwnNumbers..]);
         }
@@ -170,7 +170,9 @@ internal sealed class HumanFigure
             {
                 var under = surface.At[point];
                 var crease = garment.Folds == 0 ? 0 : garment.Folds * (float)_creases.Sample(new double3(under.X, under.Y, under.Z) / garment.FoldSize);
-                places[point] = under + (normals[point] * (garment.Thickness + Math.Max(crease, -garment.Thickness / 2)));
+                var (up, ahead) = (Math.Max(normals[point].Y, 0), Math.Max(normals[point].Z, 0));
+                var filling = garment.Filling * (1 - (up * up * up)) * (1 - ahead) * Smooth((covers[point] - Outside) / (0.5f - Outside));
+                places[point] = under + (normals[point] * (garment.Thickness + filling + Math.Max(crease, -garment.Thickness / 2)));
                 places[point].Y = Math.Max(places[point].Y, 0);
             }
 
