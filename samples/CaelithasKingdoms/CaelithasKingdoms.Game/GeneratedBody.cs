@@ -58,7 +58,6 @@ internal readonly record struct BodyOption(Seed Seed, bool IsShape, bool IsFresh
         var recipe = example is null ? new BodyRecipe { Seed = Seed } : Planets.Named(example)!.Recipe;
         return recipe with { Radius = radius, Valleys = IsNoise ? 0 : recipe.Valleys };
     }
-
 }
 
 // The body of a --body run: one of game.Bodies in the home's place, which the renderer draws by itself, and the places its
