@@ -44,7 +44,7 @@ internal static class Planets
     ];
 
     // The Moon's own two kinds of ground (WorldGrounds). The names of the default table stay as they look on every other world.
-    // Rock only where nothing loose holds: at 35 degrees, where most walls of its craters lie, the border ran over each of their ridges as a net.
+    // Rock only where nothing loose holds: most walls of its craters are loose ground at some 35 degrees.
     private static SurfaceClasses MoonGround { get; } = [new SurfaceClass("grey rock") { Slope = (45, null) }, new SurfaceClass("grey regolith")];
 
     // Picked by their maps, then looked at in the game.
