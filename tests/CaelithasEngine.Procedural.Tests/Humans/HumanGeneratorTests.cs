@@ -62,20 +62,22 @@ public sealed class HumanGeneratorTests
         Assert.Throws<ArgumentOutOfRangeException>(() => Make(recipe with { Height = 1.1f }));
     }
 
-    // Whoever it is and whatever they wear, the mesh is closed in every Detail Level and within its budget, no place on the left hangs on a bone
-    // of the right, the eyes keep their iris down to what Low draws near, and hips and chest are covered (ADR 0027). A bandage of a
-    // game's own, on nobody's list, lies where it says and nowhere else.
+    // Whoever it is and whatever they wear, the mesh is within its budget in every Detail Level and closed where no loose cloth hides a part of it, no
+    // place on the left hangs on a bone of the right, the eyes keep their iris down to what Low draws near, and hips and chest are covered
+    // (ADR 0027), under nothing but a tunic too. A bandage of a game's own, on nobody's list, lies where it says and nowhere else.
     [Theory]
     [Trait("Category", "Slow")]
-    [InlineData("slim", true)]
-    [InlineData("broad", true)]
-    [InlineData("broad", false)]
-    public void A_person_is_one_closed_body_that_is_always_dressed(string who, bool isTraveller)
+    [InlineData("slim", "a traveller's clothes")]
+    [InlineData("broad", "a traveller's clothes")]
+    [InlineData("broad", "a bandage")]
+    [InlineData("slim", "a tunic")]
+    public void A_person_is_one_closed_body_that_is_always_dressed(string who, string wears)
     {
+        var (isTraveller, isBandaged, isLoose) = (wears == "a traveller's clothes", wears == "a bandage", wears == "a tunic");
         var recipe = Person(who);
         var human = Make(recipe);
-        var bandage = new Garment { Name = "bandage", Colour = Blue, Mottle = 0, Covers = [new(HumanoidBones.LeftLowerArm, 0.3f, 0.6f)] };
-        var look = HumanLook.Traveller with { Skin = Red, Eyes = new(0, 1, 0), Wears = isTraveller ? HumanLook.Traveller.Wears : [bandage] };
+        var bandage = new TightGarment { Name = "bandage", Colour = Blue, Mottle = 0, Covers = [new(HumanoidBones.LeftLowerArm, 0.3f, 0.6f)] };
+        var look = HumanLook.Traveller with { Skin = Red, Eyes = new(0, 1, 0), Wears = isTraveller ? HumanLook.Traveller.Wears : isLoose ? [Garment.Tunic] : [bandage] };
         var bundle = new HumanMeshGenerator().Generate(new HumanMeshRecipe(recipe, look), new GenContext(new GenScratch(64 << 20)));
         Assert.Equal(human.Skeleton.Joints, bundle.Joints);
         var (elbow, wrist) = (At(human, HumanoidBones.LeftLowerArm), At(human, HumanoidBones.LeftHand));
@@ -85,7 +87,11 @@ public sealed class HumanGeneratorTests
             var mesh = bundle.Levels[level];
 
             // Between the toes in a boot and the lips under a scarf, cloth was drawn together and may touch itself.
-            ClosedMesh.Check(mesh, $"{who}, level {level}", mayTouch: isTraveller || level > 1);
+            if (!isLoose)
+            {
+                ClosedMesh.Check(mesh, $"{who}, level {level}", mayTouch: isTraveller || level > 1);
+            }
+
             Assert.InRange(mesh.Triangles, 1, HumanMeshGenerator.Budgets.Of(level));
             var (irises, bandaged) = (0, 0);
             for (var v = 0; v < mesh.Vertices.Length; v++)
@@ -93,7 +99,7 @@ public sealed class HumanGeneratorTests
                 var (at, colour) = (mesh.Vertices[v].Position, mesh.Vertices[v].Color);
                 var (red, green, blue) = (colour & 255, (colour >> 8) & 255, (colour >> 16) & 255);
                 irises += green > 200 && red < 60 ? at.X > 0 ? 1 : 1_000 : 0;
-                Assert.True(Math.Abs(at.X) > 0.08f * human.Height || at.Y < hips - 0.05f || at.Y > chest || red < 200 || green > 60, $"{who}, level {level}: bare skin at {at}");
+                Assert.True(Math.Abs(at.X) > 0.08f * human.Height || at.Y < hips - (0.027f * human.Height) || at.Y > chest || red < 200 || green > 60, $"{who}, level {level}: bare skin at {at}");
                 if (blue > 100 && red < 60)
                 {
                     var along = Vector3.Dot(at - elbow, wrist - elbow) / Vector3.DistanceSquared(wrist, elbow);
@@ -103,13 +109,15 @@ public sealed class HumanGeneratorTests
 
                 for (var i = 0; i < BoneWeights.MaxBones; i++)
                 {
+                    // A skirt hangs on both thighs.
                     var (bone, share) = mesh.Weights[v][i];
-                    Assert.False(share > 12 && Math.Abs(at.X) > 0.05f && human.Names.All[bone].StartsWith(at.X > 0 ? "right" : "left", StringComparison.Ordinal), $"{at} moves with {human.Names.All[bone]} by {share} of 255");
+                    var isSkirt = isLoose && human.Names.All[bone].EndsWith("UpperLeg", StringComparison.Ordinal);
+                    Assert.False(share > 12 && !isSkirt && Math.Abs(at.X) > 0.05f && human.Names.All[bone].StartsWith(at.X > 0 ? "right" : "left", StringComparison.Ordinal), $"{at} moves with {human.Names.All[bone]} by {share} of 255");
                 }
             }
 
             Assert.True(level > 1 || irises is > 1_000 && irises % 1_000 > 0, $"{who}, level {level}: an iris is gone");
-            Assert.Equal(!isTraveller, bandaged > 0);
+            Assert.Equal(isBandaged, bandaged > 0);
         }
 
         // As tall as asked, but for what is worn on the head, and standing on the ground.

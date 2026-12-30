@@ -207,6 +207,21 @@ public ref struct MeshDraft
         return VertexCount++;
     }
 
+    /// <summary>What a vertex hangs on, in a draft with bones.</summary>
+    internal readonly BoneWeights WeightsOf(int vertex) => Unsafe.BitCast<Vector2, BoneWeights>(_vertices[vertex].TexCoord1);
+
+    /// <summary>The material slot of the part an index belongs to.</summary>
+    internal readonly uint MaterialOf(int index)
+    {
+        var part = _partCount - 1;
+        while (part > 0 && _parts[part].FirstIndex > index)
+        {
+            part--;
+        }
+
+        return _parts[part].Material;
+    }
+
     /// <summary>Gives one corner of a triangle another vertex.</summary>
     internal readonly void Rehang(int corner, int vertex) => _indices[corner] = (uint)vertex;
 

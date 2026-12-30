@@ -309,6 +309,10 @@ _Avoid_: outline (the Anime preset's line), polygon, sketch
 Rows and columns of triangles laid straight on a surface, with a thickness and hems if need be: a tunic, a banner, a helm, a bucket. For what is too thin for a Shape's grid. Not a Contact Sheet, which is a picture.
 _Avoid_: patch, cloth (that is what it may look like), shell, surface (that is what it is laid on)
 
+**Board**:
+A piece of timber sawn square: a bench's seat, a beam, a post, a door's board. `BoardGenerator` makes it; a round log or a split one is cut wood, `WoodGenerator`'s.
+_Avoid_: plank (one laid flat, in the sample), timber, lumber
+
 **Vessel**:
 A hollow thing of clay turned on a wheel: a jug, a bowl, a storage pot. `VesselGenerator` makes it from its outer line, its wall and its handles.
 _Avoid_: vase, container (that may hold items in a game), ship
@@ -899,6 +903,10 @@ _Avoid_: pathfinding (that finds a way round what is far off), navigation, locom
 **Herd**:
 Some bodies that keep together and do a few things in turn, each by what its nearest neighbours do. Nobody leads. Deer, people on a market place and stone walkers in company are Herds alike. A game makes one itself; a `HerdPlan` holds its numbers.
 _Avoid_: flock, crowd (that is people without number), group, boids
+
+**Shyness**:
+What frightens a Herd, and how: at which distances its members notice it, leave and flee, how fast something has to be to frighten them from farther off, and when they feel safe again. One for each kind of thing, such as a player or a dog.
+_Avoid_: aggro (that is the other way round), fear stat, flight distance (alone: that is one of its numbers)
 
 **Habit**:
 One thing the members of a Herd do for a while, such as grazing or walking on: a name, how long, how often and how fast. What it looks like is up to who draws them.

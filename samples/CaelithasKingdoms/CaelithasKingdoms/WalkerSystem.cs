@@ -46,6 +46,9 @@ public sealed class WalkerSystem : ITickSystem
     // The herds, and which of the bodies are in each.
     private readonly List<(Herd Herd, int First, int Count)> _herds = [];
     private readonly Other[] _others;
+    private static readonly int ByPlayer = WalkerHerds.Hinds.KindOf(WalkerHerds.Player);
+    private readonly Frightening[] _frightening = new Frightening[1];
+    private (double2 Place, double Speed)? _player;
     private WalkerState[] _rows;
     private WalkerState[] _last;
     private readonly double2[] _starts;
@@ -102,7 +105,7 @@ public sealed class WalkerSystem : ITickSystem
         {
             foreach (var (herd, first, count) in _herds)
             {
-                herd.Tick(Others(ground, player, first, count), seconds);
+                herd.Tick(Others(ground, player, first, count), first >= _rules.StoneCount ? Frightens(ground, player, seconds) : [], seconds);
             }
         }
 
@@ -110,7 +113,7 @@ public sealed class WalkerSystem : ITickSystem
         {
             foreach (ref readonly var member in herd.Members)
             {
-                _rows[first + member.Id] = new WalkerState(Of(first + member.Id, member.Course), _age, player.Place, Looks: false, (byte)member.Habit);
+                _rows[first + member.Id] = new WalkerState(Of(first + member.Id, member.Course), _age, player.Place, Looks: member.Fright == Fright.Notices, (byte)member.Habit);
             }
         }
 
@@ -142,6 +145,23 @@ public sealed class WalkerSystem : ITickSystem
         }
 
         _rules.Walkers.Write(tick.Timestamp, _rows, _morning);
+    }
+
+    // The player as the hinds see them. How fast they go is worked out from where they were a Tick ago, evened out over some Ticks, as they are told of once a Frame.
+    private ReadOnlySpan<Frightening> Frightens(WalkerGround ground, in PlayerState player, double seconds)
+    {
+        if (Dot(player.Place, player.Place) == 0)
+        {
+            _player = null;
+            return default;
+        }
+
+        var place = ground.Map.PlaceAt(player.Place);
+        var way = place - (_player?.Place ?? place);
+        var speed = _player?.Speed ?? 0;
+        _player = (place, speed + ((Math.Sqrt(Dot(way, way)) / seconds) - speed) * 0.2);
+        _frightening[0] = new Frightening(ByPlayer, place, _player.Value.Speed);
+        return _frightening;
     }
 
     private WalkerGround LookAround()
