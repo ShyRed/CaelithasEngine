@@ -35,7 +35,7 @@ internal sealed class BodyWaters
         {
             // Those that come to a lake and those that leave one first: at its shore they aren't strangers.
             Rivers.MeetLakes(lakes.At);
-            Lakes = lakes.Without(LakeField.GivenUp(Rivers, lakes.At, _grid, RiverField.SizeOf(recipe.Radius, _grid.Size)));
+            Lakes = lakes.Without(LakeField.GivenUp(Rivers, lakes.At, _grid, RiverField.SizeOf(recipe.Radius, _grid.Size), lakes.MayBeNear));
             Rivers.MeetLakes(Lakes.At);
         }
 

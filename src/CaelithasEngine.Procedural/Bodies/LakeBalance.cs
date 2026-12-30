@@ -236,28 +236,28 @@ internal sealed class LakeBalance
     /// <returns>The level, in metres, and what of the water is left for a part of the next cell: 0 to 1 of that one's loss.</returns>
     public (double Level, double Part) Spread(int end, double times, List<int> cells) =>
         // A bed over the whole body loses less than this, the most that still is a whole number.
-        Spread(_grid, end, (long)Math.Min(_water.Span[end] * times, 9.2e18), _drainage.Water.Span, _loses.Span, Full, _endOf.Span, cells);
+        Spread(
+            _grid, end, (long)Math.Min(_water.Span[end] * times, 9.2e18), cell => _drainage.Water.Span[cell], cell => Full[cell] >= 0 ? 0 : _loses.Span[cell], cell => _endOf.Span[cell], cells);
 
     /// <summary>The same for who has the ways and no balance.</summary>
     /// <param name="grid">The cells.</param>
     /// <param name="end">Where the water ends.</param>
     /// <param name="left">How much comes.</param>
     /// <param name="surface">Of each cell the ground's height, or the level of the full lake over it.</param>
-    /// <param name="loses">What each loses under water.</param>
-    /// <param name="full">0 or more in a lake that runs over.</param>
+    /// <param name="loses">What each loses under water, 0 in a lake that runs over.</param>
     /// <param name="endOf">Where each one's water ends.</param>
     /// <param name="cells">Takes the cells wholly under water, the end first.</param>
     public static (double Level, double Part) Spread(
-        BodyGrid grid, int end, long left, ReadOnlySpan<float> surface, ReadOnlySpan<long> loses, ReadOnlySpan<int> full, ReadOnlySpan<int> endOf, List<int> cells)
+        BodyGrid grid, int end, long left, Func<int, float> surface, Func<int, long> loses, Func<int, int> endOf, List<int> cells)
     {
         var waiting = new PriorityQueue<int, (float Level, int Cell)>();
         var seen = new HashSet<int> { end };
-        waiting.Enqueue(end, (surface[end], end));
-        double level = surface[end];
+        waiting.Enqueue(end, (surface(end), end));
+        double level = surface(end);
         while (left > 0 && waiting.TryDequeue(out var cell, out var at))
         {
             // A lake on the way has lost its share already.
-            var takes = full[cell] >= 0 ? 0 : loses[cell];
+            var takes = loses(cell);
             if (takes > left)
             {
                 var part = (double)left / takes;
@@ -269,9 +269,9 @@ internal sealed class LakeBalance
             for (var slot = 0; slot < BodyGrid.Slots; slot++)
             {
                 // Not over the divide: there other water stands lower.
-                if (grid.Neighbour(cell, slot) is >= 0 and var other && seen.Add(other) && endOf[other] == end)
+                if (grid.Neighbour(cell, slot) is >= 0 and var other && seen.Add(other) && endOf(other) == end)
                 {
-                    waiting.Enqueue(other, (Math.Max(surface[other], at.Level), other));
+                    waiting.Enqueue(other, (Math.Max(surface(other), at.Level), other));
                 }
             }
         }

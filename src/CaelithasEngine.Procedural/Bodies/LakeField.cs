@@ -245,37 +245,44 @@ internal sealed class LakeField
     /// <param name="lakesAt">The lakes near a place.</param>
     /// <param name="grid">The whole body's fine cells.</param>
     /// <param name="size">As for the constructor.</param>
-    /// <param name="counts">Which of the rivers' cells to look from; null for all.</param>
-    public static HashSet<int> GivenUp(RiverNetwork rivers, Func<double3, Near> lakesAt, BodyGrid grid, double size, Func<int, bool>? counts = null)
+    /// <param name="isNear">Whether a lake may be near a cell (<see cref="MayBeNear"/>): only rivers from such a cell or to one are looked at.</param>
+    public static HashSet<int> GivenUp(RiverNetwork rivers, Func<double3, Near> lakesAt, BodyGrid grid, double size, Func<int, bool> isNear)
     {
-        const int Few = 8, Many = 128;
+        const int Many = 128;
         var gone = new HashSet<int>();
+        Span<double> parts = stackalloc double[Many];
+        Span<double3> places = stackalloc double3[Many];
+        for (var k = 0; k < Many; k++)
+        {
+            parts[k] = (double)k / (Many - 1);
+        }
+
         Span<int> cells = stackalloc int[BodyField.MostCells];
         Span<double> weights = stackalloc double[BodyField.MostCells];
         for (var node = 0; node < rivers.Nodes; node++)
         {
-            if (rivers.DownOf(node) < 0 || counts?.Invoke(rivers.CellOf(node)) == false)
+            if (rivers.DownOf(node) is not (>= 0 and var down) || !(isNear(rivers.CellOf(node)) || isNear(rivers.CellOf(down))))
             {
                 continue;
             }
 
             var reach = rivers.Reach(node);
-            var isNear = false;
-            for (var k = 0; k <= Few && !isNear; k++)
+            reach.Lay(parts, places);
+            for (var k = 0; k < Many; k++)
             {
-                isNear = !lakesAt(reach.At((double)k / Few).Direction).IsNone;
-            }
-
-            for (var k = 0; k <= Many && isNear; k++)
-            {
-                var at = reach.At((double)k / Many);
-                var near = lakesAt(at.Direction);
-                if (near.IsNone || near.Weight < Lifts || !(at.Level < near.Nearest - (Gorge * size) || (near.Weight >= Holds && at.Level > near.Nearest + (Gorge * size))))
+                var near = lakesAt(places[k]);
+                if (near.IsNone || near.Weight < Lifts)
                 {
                     continue;
                 }
 
-                var count = BodyField.CellsAt(grid, at.Direction, cells, weights);
+                var level = reach.LevelAt(parts[k]);
+                if (!(level < near.Nearest - (Gorge * size) || (near.Weight >= Holds && level > near.Nearest + (Gorge * size))))
+                {
+                    continue;
+                }
+
+                var count = BodyField.CellsAt(grid, places[k], cells, weights);
                 for (var cell = 0; cell < count; cell++)
                 {
                     if (weights[cell] >= Counts)
@@ -287,6 +294,14 @@ internal sealed class LakeField
         }
 
         return gone;
+    }
+
+    /// <summary>Whether a lake can have a say within a cell of this one: false only where none has.</summary>
+    public bool MayBeNear(int cell)
+    {
+        var (face, x, y) = _grid.Place(cell);
+        var bit = BitOf(PageOf(face, x, y, out _));
+        return (_near[bit / 64] >> (bit % 64) & 1) != 0;
     }
 
     /// <summary>What it keeps in memory, about.</summary>

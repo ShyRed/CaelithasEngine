@@ -366,12 +366,14 @@ internal sealed class RegionRivers
 
             // As the body's own rivers and lakes did (BodyWaters). Its large rivers pass by small lakes too.
             rivers.MeetLakes(place => At(whole, place));
-            var gone = LakeField.GivenUp(rivers, place => At(whole, place), _whole, size);
-            gone.UnionWith(LakeField.GivenUp(_waters.Rivers, whole.At, _whole, size, cell => _grid.IndexOfBody(cell) >= 0));
+            var gone = LakeField.GivenUp(rivers, place => At(whole, place), _whole, size, IsNear);
+            gone.UnionWith(LakeField.GivenUp(_waters.Rivers, whole.At, _whole, size, whole.MayBeNear));
             var left = Of([.. others.Where(cell => !gone.Contains(cell.Item1))], gone);
             rivers.MeetLakes(place => At(left, place));
             cells.RemoveAll(cell => gone.Contains(cell.Item1));
             return ([.. all], cells.Count == 0 && gone.Count == 0 ? null : Of(cells, gone));
+
+            bool IsNear(int cell) => whole.MayBeNear(cell) || _waters.Lakes?.MayBeNear(cell) == true;
 
             LakeField Of(List<(int, int)> of, HashSet<int> without) => new(_whole, [.. all.Select(lake => (double)lake.Level)], of, size, [.. frozen]) { GoneOfOthers = without.Count == 0 ? null : without };
 
@@ -634,7 +636,7 @@ internal sealed class RegionRivers
         {
             for (var k = 0; k < _solves.Length; k++)
             {
-                foreach (var (first, lake, cells, isClosed) in _solves[k]?.AllLakes(ShallowestLake * _scale) ?? [])
+                foreach (var (first, lake, cells, isClosed) in _solves[k]?.AllLakes(ShallowestLake * _scale, number => IsWanted(k, _cut.RegionOf(number))) ?? [])
                 {
                     var grid = _solves[k]!.Grid;
                     var region = _cut.RegionOf(grid.BodyCell(first));
@@ -664,6 +666,9 @@ internal sealed class RegionRivers
                 }
             }
         }
+
+        // Of a lake whose home is there, that one's solve says all.
+        private bool IsWanted(int asked, int home) => home == _needs[asked] || (_needs.AsSpan().IndexOf(home) is >= 0 and var at && _solves[at] is null);
 
         private bool IsNear(int home, List<int> cells, BodyGrid grid)
         {
@@ -704,6 +709,7 @@ internal sealed class RegionRivers
         private readonly BodyLayer<float> _change = map.Layer<float>(RegionSolveGenerator.Layer);
         private readonly BodyLayer<int>? _ways = map.Layers.Any(layer => layer.Name == RegionRivers.Ways) ? map.Layer<int>(RegionRivers.Ways) : null;
         private readonly BodyLayer<float>? _flow = map.Layers.Any(layer => layer.Name == RegionRivers.Flow) ? map.Layer<float>(RegionRivers.Flow) : null;
+        private readonly Dictionary<int, float> _levels = [];
         private int[]? _wet;
 
         public BodyGrid Grid => map.Grid;
@@ -721,17 +727,8 @@ internal sealed class RegionRivers
         /// <summary>The hollow whose first cell this is: its level, how many cells it has and how deep it is.</summary>
         public (float Level, int Cells, double Deep) HollowAt(int first)
         {
-            // The first cell on the way out that isn't in it stands at the level. Beside held water that is higher than the ground it is that
-            // water's own.
-            var spill = first;
-            while (WayOf(spill) >> 4 == first + 1)
-            {
-                spill = Grid.Neighbour(spill, WayOf(spill) & 15);
-            }
-
+            var level = LevelOf(first);
             _wet ??= [.. Enumerable.Range(0, Grid.Count).Where(cell => WayOf(cell) >> 4 != 0)];
-            var isHeld = held.At(Grid.BodyCell(spill), ground.At(Grid.BodyCell(spill)), out var level) != Water.None;
-            level = isHeld ? level : Math.Max(HeightAt(spill), (WayOf(spill) & 15) == Ends ? 0 : float.NegativeInfinity);
             var (count, lowest) = (0, float.PositiveInfinity);
             foreach (var cell in _wet)
             {
@@ -744,10 +741,33 @@ internal sealed class RegionRivers
             return (level, count, (double)level - lowest);
         }
 
+        // A hollow's level by its first cell.
+        private float LevelOf(int first)
+        {
+            if (_levels.TryGetValue(first, out var known))
+            {
+                return known;
+            }
+
+            // The first cell on the way out that isn't in it stands at the level. Beside held water that is higher than the ground it is that
+            // water's own.
+            var spill = first;
+            while (WayOf(spill) >> 4 == first + 1)
+            {
+                spill = Grid.Neighbour(spill, WayOf(spill) & 15);
+            }
+
+            var isHeld = held.At(Grid.BodyCell(spill), ground.At(Grid.BodyCell(spill)), out var level) != Water.None;
+            level = isHeld ? level : Math.Max(HeightAt(spill), (WayOf(spill) & 15) == Ends ? 0 : float.NegativeInfinity);
+            _levels.Add(first, level);
+            return level;
+        }
+
         /// <summary>All its lakes, wherever their homes are: the cell that says where that is, the lake, and the cells under it. Those that run over, and
         /// those from which nothing does, as far as their water covers whole cells.</summary>
         /// <param name="shallowest">How deep one that runs over is at least.</param>
-        public IEnumerable<(int First, RegionLake Lake, List<int> Cells, bool IsClosed)> AllLakes(double shallowest)
+        /// <param name="isWanted">Whether one is asked for whose first cell or end has this number on the body.</param>
+        public IEnumerable<(int First, RegionLake Lake, List<int> Cells, bool IsClosed)> AllLakes(double shallowest, Func<int, bool> isWanted)
         {
             var (count, open, ends) = (Grid.Count, new SortedDictionary<int, List<int>>(), new List<int>());
             for (var cell = 0; cell < count; cell++)
@@ -769,25 +789,12 @@ internal sealed class RegionRivers
                 }
             }
 
-            var full = new int[count];
-            var surface = new float[count];
-            Array.Fill(full, -1);
-            for (var cell = 0; cell < count; cell++)
-            {
-                surface[cell] = Grid.BodyCell(cell) < 0 ? 0 : HeightAt(cell);
-            }
-
-            var isTaken = new bool[count];
+            // Ground is dear, so only what is asked for is worked out: the few cells about each end.
+            var isTaken = new HashSet<int>();
             var found = new List<(int, RegionLake, List<int>, bool)>();
             foreach (var (first, cells) in open)
             {
-                var (level, _, deep) = HollowAt(first);
-                foreach (var cell in cells)
-                {
-                    (full[cell], surface[cell]) = (first, level);
-                }
-
-                if (cells.Count >= LeastLake && deep >= shallowest)
+                if (cells.Count >= LeastLake && isWanted(Grid.BodyCell(first)) && LevelOf(first) is var level && (double)level - cells.Min(HeightAt) >= shallowest)
                 {
                     found.Add((first, new RegionLake(Grid.BodyCell(first), level, cells.Count), cells, false));
                 }
@@ -795,26 +802,33 @@ internal sealed class RegionRivers
 
             if (ends.Count > 0 && held.Loses is { } water)
             {
-                var (losses, endOf) = (new long[count], EndsOf());
-                for (var cell = 0; cell < count; cell++)
-                {
-                    losses[cell] = Grid.BodyCell(cell) is >= 0 and var number ? water.UnitsIn(held.BlockOf(number)) * Grid.Area(cell) : 0;
-                }
-
+                var endOf = EndsOf();
                 foreach (var end in ends)
                 {
                     var cells = new List<int>();
-                    var (level, _) = LakeBalance.Spread(Grid, end, (long)FlowOf(end), surface, losses, full, endOf, cells);
+                    var (level, _) = LakeBalance.Spread(
+                        Grid,
+                        end,
+                        (long)FlowOf(end),
+                        cell => IsInHollow(cell) ? LevelOf((WayOf(cell) >> 4) - 1) : HeightAt(cell),
+                        cell => IsInHollow(cell) ? 0 : water.UnitsIn(held.BlockOf(Grid.BodyCell(cell))) * Grid.Area(cell),
+                        cell => endOf[cell],
+                        cells);
                     if (cells.Count >= LeastLake)
                     {
-                        cells.ForEach(cell => isTaken[cell] = true);
-                        found.Add((end, new RegionLake(cells.Min(Grid.BodyCell), (float)level, cells.Count), cells, true));
+                        isTaken.UnionWith(cells);
+                        if (isWanted(Grid.BodyCell(end)))
+                        {
+                            found.Add((end, new RegionLake(cells.Min(Grid.BodyCell), (float)level, cells.Count), cells, true));
+                        }
                     }
                 }
             }
 
             // A full lake that a dry basin's water has reached is part of that.
-            return found.Where(lake => lake.Item4 || !isTaken[lake.Item3[0]]);
+            return found.Where(lake => lake.Item4 || !isTaken.Contains(lake.Item3[0]));
+
+            bool IsInHollow(int cell) => WayOf(cell) >> 4 != 0 && (WayOf(cell) & 15) != Ends;
         }
 
         // Where each cell's water ends.

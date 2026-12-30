@@ -197,8 +197,16 @@ internal sealed class RiverNetwork
     {
         const int Steps = 64;
         var (reach, level) = (Reach(node), _levels[isSource ? node : DownOf(node)]);
+        Span<double> parts = stackalloc double[Steps];
+        Span<double3> places = stackalloc double3[Steps];
+        for (var k = 0; k < Steps; k++)
+        {
+            parts[k] = isSource ? (k + 1.0) / Steps : 1 - ((k + 1.0) / Steps);
+        }
+
+        reach.Lay(parts, places);
         var far = Steps;
-        while (far > 0 && !IsHeld((double)far / Steps))
+        while (far > 0 && !HasLevel(places[far - 1]))
         {
             far--;
         }
@@ -213,7 +221,9 @@ internal sealed class RiverNetwork
 
         return far == 0 ? 0 : Math.Min(inside, 0.95);
 
-        bool IsHeld(double part) => lakesAt(reach.At(isSource ? part : 1 - part).Direction) is { IsNone: false } near && near.Weight >= LakeField.Holds && Math.Abs(near.Nearest - level) < 0.01;
+        bool IsHeld(double part) => HasLevel(reach.At(isSource ? part : 1 - part).Direction);
+
+        bool HasLevel(double3 place) => lakesAt(place) is { IsNone: false } near && near.Weight >= LakeField.Holds && Math.Abs(near.Nearest - level) < 0.01;
     }
 
     /// <summary>Whether the reach from a node leads into another river and ends beside it. One that goes on as the other, from its source, doesn't.</summary>
