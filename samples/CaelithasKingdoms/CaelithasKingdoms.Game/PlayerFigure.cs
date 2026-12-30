@@ -158,10 +158,10 @@ internal sealed class PlayerFigure(GameContext game) : IDisposable
         return draft.Build();
     }
 
-    // Their bones, once they are there: how they walk and blink.
+    // Their bones, once they are there: how they walk, run and blink.
     private void Take(Human human)
     {
-        _driver = new GaitDriver(human.Skeleton, human.Gait);
+        _driver = new GaitDriver(human.Skeleton, [human.Gait, .. human.Faster]);
         _layers = new PoseLayers(human.Skeleton, human.Names);
         _layers.Add(HumanoidBones.LeftUpperLid, HumanoidBones.LeftLowerLid, HumanoidBones.RightUpperLid, HumanoidBones.RightLowerLid).Play(Blink);
     }
