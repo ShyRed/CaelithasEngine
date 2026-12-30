@@ -30,6 +30,10 @@ public readonly record struct CraterShape : IRecipe
     /// day.</summary>
     public double Wear { get; init; } = 1;
 
+    /// <summary>How broken the walls, the peaks and the floor of large craters are, 0 to 2 times the Moon's: slumped blocks and hummocks from some
+    /// kilometres down to 100 m. They wear with age, the small ones first, so an old crater is smooth by itself. At 0 all are.</summary>
+    public double Roughness { get; init; } = 1;
+
     /// <summary>The widest, from rim to rim in metres, up to 0.3 of the body's radius; null for that.</summary>
     public double? Largest { get; init; }
 
@@ -44,6 +48,7 @@ public readonly record struct CraterShape : IRecipe
         writer.Write(Wear);
         writer.Write(Largest);
         writer.Write(Smallest);
+        writer.Write(Roughness);
     }
 
     internal CraterShape Nearest(string name, double radius)
@@ -54,6 +59,7 @@ public readonly record struct CraterShape : IRecipe
         {
             Amount = BodyRecipe.Within(name, nameof(Amount), Amount, 0, 3),
             Wear = BodyRecipe.Within(name, nameof(Wear), Wear, 0, 3),
+            Roughness = BodyRecipe.Within(name, nameof(Roughness), Roughness, 0, 2),
             Largest = BodyRecipe.Within(name, nameof(Largest), Largest, smallest ?? LeastSmallest, most),
             Smallest = smallest,
         };

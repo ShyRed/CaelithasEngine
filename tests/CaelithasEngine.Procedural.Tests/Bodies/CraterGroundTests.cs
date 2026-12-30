@@ -47,18 +47,22 @@ public sealed class CraterGroundTests
     // Its light must follow its heights, its Bounds hold for every place, a grid miss no more than is said, and up close the ground is what is
     // drawn. On a body like the Moon, on the smallest there is, and on one like Mars, whose air has filled them.
     [Theory]
-    [InlineData(Moon, 0)]
-    [InlineData(BodyRecipe.MinRadius, 0)]
-    [InlineData(3_390_000, 0.006)]
-    public void Ground_WithCraters_IsWithinWhatIsSaid(double radius, double pressure)
+    [InlineData(Moon, 0, false)]
+    [InlineData(BodyRecipe.MinRadius, 0, false)]
+    [InlineData(3_390_000, 0.006, false)]
+    [InlineData(Moon, 0, true)] // all of it in one large young crater: terraces, bays and peaks
+    public void Ground_WithCraters_IsWithinWhatIsSaid(double radius, double pressure, bool isInOne)
     {
+        LandformPin pin = new("Copernicus", LandformKind.Crater, 9.6, -20) { Width = 93_000 };
         var recipe = MoonOf(4_000) with { Radius = radius, Pressure = pressure };
+        recipe = isInOne ? recipe with { Landforms = recipe.Landforms with { Pins = [pin] } } : recipe;
+        var middle = SphereWays.PlaceAt(pin.LatitudeDegrees, pin.LongitudeDegrees);
         var ground = new CoarseSurface(recipe, SharedBodies.Through<HeightStage>(recipe));
         var (random, chunk) = (new Random(3), new SurfaceChunk());
         var (over, crooked, all) = (0, 0, 0);
         for (var n = 0; n < 120; n++)
         {
-            var node = CubeSphere.NodeAt(Anywhere(random), n % 18);
+            var node = CubeSphere.NodeAt(isInOne ? Unit(middle + (Anywhere(random) * (50_000 / radius))) : Anywhere(random), n % 18);
             chunk.GridStep = 1 + (n / 18 % 2);
             ground.Build(node, chunk);
             var (bounds, error) = (ground.Bounds(node), ground.NodeError(node, node.Level));
@@ -119,6 +123,19 @@ public sealed class CraterGroundTests
         Assert.InRange(rim - floor, 0.95 * 3_800, 1.05 * 3_800);
         Assert.True(Around(0.9) < rim - 300 && Around(1.1) < rim - 100, "The rim isn't where it should be.");
 
+        // A small one in the middle of a large one: a place is the same whatever its thread was asked before.
+        var both = plain with { Landforms = plain.Landforms with { Pins = [pin with { Name = "Small", Width = 30_000, Height = null, Age = 100 }, pin with { Name = "Large", Width = 120_000, Height = null, Age = 800 }] } };
+        for (var k = 0; k < 8; k++)
+        {
+            var (sine, cosine) = Math.SinCos(k * Math.PI / 4);
+            var way = (east * cosine) + (north * sine);
+            var (inside, outside) = (Unit(middle + (way * (10_000 / Moon))), Unit(middle + (way * (50_000 / Moon))));
+            var fresh = new CoarseSurface(both, SharedBodies.Through<HeightStage>(recipe)).Sample(inside).Height;
+            var other = new CoarseSurface(both, SharedBodies.Through<HeightStage>(recipe));
+            other.Sample(outside);
+            Assert.Equal(fresh, other.Sample(inside).Height);
+        }
+
         // The middle one of the heights around it.
         double Around(double x) => Enumerable.Range(0, 180).Select(k =>
         {
@@ -141,7 +158,16 @@ public sealed class CraterGroundTests
             hash.Add<float>(chunk.Heights);
         }
 
-        Assert.Equal("282f7f42bb0f25ef1f4df471ed657a2f", hash.ToString());
+        // One with terraces and peaks, on its wall and in its middle, and one as wide that was asked to be shallow.
+        var pinned = recipe with { Landforms = recipe.Landforms with { Pins = [new LandformPin("One", LandformKind.Crater, 10, 20) { Width = 93_000, Age = 800 }, new LandformPin("Two", LandformKind.Crater, -10, 20) { Width = 93_000, Height = 300, Age = 800 }] } };
+        ground = new CoarseSurface(pinned, SharedBodies.Through<HeightStage>(recipe));
+        foreach (var (latitude, level) in ((double, int)[])[(11.1, 7), (11.1, 10), (11.3, 14), (10.1, 9), (10.05, 13), (-10.1, 10)])
+        {
+            ground.Build(CubeSphere.NodeAt(SphereWays.PlaceAt(latitude, 20), level), chunk);
+            hash.Add<float>(chunk.Heights);
+        }
+
+        Assert.Equal("4d793eb3b16be2ec922518bb30fa3a5c", hash.ToString());
     }
 
     private static BodyRecipe MoonOf(double age) => new()
