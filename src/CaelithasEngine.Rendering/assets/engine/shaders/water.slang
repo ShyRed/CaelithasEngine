@@ -176,11 +176,12 @@ float4 packedHalves(RiverSide side)
 static const float FullLineFrom = 0.25;
 static const float NoLineBelow = 0.125;
 
-// Half the width each river drawn between samples is drawn at, in metres. pixel: how far across changes from pixel to pixel.
+// Half the width each river drawn between samples is drawn at, in metres; below 0 where there is none, as in half. pixel: how far across changes from
+// pixel to pixel.
 float3 drawnHalves(float3 half, float3 pixel)
 {
     float3 share = 2.0 * half / max(pixel, 1e-3);
-    return select(share < 1.0, 0.5 * pixel * saturate((share - NoLineBelow) / (FullLineFrom - NoLineBelow)), half);
+    return select(half > 0.0 && share < 1.0, 0.5 * pixel * saturate((share - NoLineBelow) / (FullLineFrom - NoLineBelow)), half);
 }
 
 // How far inside each of them a pixel lies, in metres; below 0 outside. half: drawnHalves.
