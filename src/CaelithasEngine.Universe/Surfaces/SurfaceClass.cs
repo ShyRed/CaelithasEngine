@@ -106,7 +106,7 @@ public sealed record SurfaceClass(string Name) : IRecipe
     /// <summary>Whether it gives way little by little to another class that fades, over some kilometres where the Climate alone decides between them, and not at
     /// a ragged line. False by default.</summary>
     /// <remarks>For ground of one kind in several colours, such as rock, on which a line would look painted. A single place
-    /// (<see cref="ISurface.SampleClass"/>) has the stronger one.</remarks>
+    /// (<see cref="ISurface.SampleClass"/>) has one of them, the stronger one but where three meet.</remarks>
     public bool Fades { get; init; }
 
     /// <summary>What covers it; null for whatever there is.</summary>

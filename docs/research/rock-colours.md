@@ -5,13 +5,14 @@ Research for the default rock and scree (2026-12-30): `SurfaceClasses.Default` a
 ## Findings
 
 - **Rock goes by the climate, in brightness more than in hue:** deserts are two to three times as bright as mild land, warm wet land is darkest [M].
-- **The red-brown default was redder than all 14 places,** red 1.97 times green against 1.04 to 1.56 [M]. Single walls are as red: Waimea Canyon 1.90 [M].
+- **A desert's rock is brown in the cold too:** red is 1.23 to 1.28 times green in Ladakh and the Kunlun, 1.27 to 1.56 in hot deserts. Bare polar land is greyer, 1.11 to 1.17 [M]. So `dry rock` goes by rain alone, which is a little too brown at a pole; a limit by warmth drew a step across high walls.
+- **The red-brown default was redder than all 18 places,** red 1.97 times green against 1.04 to 1.56 [M]. Single walls are as red: Waimea Canyon 1.90 [M].
 - **Loose stone is a quarter brighter than its wall,** 1.24 times below Table Rock [M], as on the photographs of [the mountains](../plans/worlds-results-mountains.md#rock-beside-photographs).
 - **Why:** where it is warm and wet, black films of cyanobacteria grow on rock; in dry savanna it is ochre ([Büdel 1999](https://doi.org/10.1080/09670269910001736422)) [S]. In deserts clay with iron and manganese covers it ([desert varnish](https://en.wikipedia.org/wiki/Desert_varnish)) [S]. What a rock is made of counts as much, and we have no map of that [A].
 
 ## From satellites
 
-MODIS MOD09A1, 8-day surface reflectance at 645, 555 and 469 nm, medians of 25 pixels of 500 m, summer of 2020, for Roraima February, from the [ORNL DAAC web service](https://modis.ornl.gov/data/modis_webservice.html) [M]. One date a place, places chosen by us. A pixel holds shade, snow or plants too, most in warm wet land, where bare tops are 1 to 3 km wide.
+MODIS MOD09A1, 8-day surface reflectance at 645, 555 and 469 nm, medians of 25 pixels of 500 m, summer of 2020, for Roraima February, from the [ORNL DAAC web service](https://modis.ornl.gov/data/modis_webservice.html) [M]. One date a place, places chosen by us. Two places in Antarctica's Dry Valleys were left out: snow fills most of their pixels. A pixel holds shade, snow or plants too, most in warm wet land, where bare tops are 1 to 3 km wide.
 
 | Climate | Place | Red | Green | Blue |
 | --- | --- | --- | --- | --- |
@@ -26,6 +27,10 @@ MODIS MOD09A1, 8-day surface reflectance at 645, 555 and 469 nm, medians of 25 p
 | Desert | Brandberg, granite | 0.180 | 0.116 | 0.069 |
 | Desert | Sinai, granite | 0.246 | 0.157 | 0.104 |
 | Desert | Tibesti | 0.207 | 0.156 | 0.105 |
+| Cold desert | Ladakh, Zanskar | 0.199 | 0.162 | 0.114 |
+| Cold desert | Western Kunlun | 0.209 | 0.164 | 0.109 |
+| Polar desert | Nordaustlandet | 0.135 | 0.122 | 0.080 |
+| Polar desert | Peary Land | 0.132 | 0.113 | 0.068 |
 | Warm and wet | Roraima, sandstone | 0.061 | 0.050 | 0.040 |
 | Warm and wet | Kinabalu, granite | 0.051 | 0.042 | 0.026 |
 | Warm and wet | Itatiaia, syenite | 0.044 | 0.038 | 0.023 |

@@ -26,6 +26,9 @@ internal sealed class PlaceClasses
     // Of the edges' noise, which goes from -1 to 1: over so much to both sides of a place two rows that fade are mixed.
     private const double Fading = 0.5;
 
+    // The most kinds of ground that one such window is looked through for.
+    private const int MostKinds = 4;
+
     // Degrees to both sides of a row's slope over which its look blends into the next one's, as the terrain's rules by slope do.
     private const double Softness = 5;
 
@@ -323,12 +326,12 @@ internal sealed class PlaceClasses
                 }
 
                 var (noise, rest) = _ragged?.At(SphereWays.Unit(points[at]) * ground.Radius, spacing) ?? (0, 0);
-                if (Fade(spots[k], slope, noise, rows, out var below, out var above) is > 0 and < 1 and var share)
+                if (Fade(spots[k], slope, noise, rows, out var mix))
                 {
                     weights.Clear();
                     shares.Fill(double.NaN);
-                    Weigh(Shifted(spots[k], below), slope, noise, share, rows, point, weights, shares);
-                    Weigh(Shifted(spots[k], above), slope, noise, 1 - share, rows, point, weights, shares);
+                    Weigh(Shifted(spots[k], mix.First), slope, noise, mix.Share, rows, point, weights, shares);
+                    Weigh(Shifted(spots[k], mix.Second), slope, noise, 1 - mix.Share, rows, point, weights, shares);
                     classes[at] = Strongest(weights);
                     continue;
                 }
@@ -559,32 +562,77 @@ internal sealed class PlaceClasses
         }
     }
 
-    // How much of a place is of the row that fades which it would have by less of the noise, if it is of another one that fades by more; 0 if not. below, above:
-    // the noise right before and behind the border between the two.
+    // The two kinds of ground that fade into each other at a place, each as a noise at which it is of that kind, and how much it is of the first; false where it is of
+    // one alone. Every kind counts by its length in a window of the noise around the place's own. A point holds two, so where three meet the third is taken off
+    // the other two: the second is gone when the third takes its place, and no mix jumps.
     [HotPath]
-    private double Fade(in Spot spot, double slope, double noise, in Rows rows, out double below, out double above)
+    private bool Fade(in Spot spot, double slope, double noise, in Rows rows, out (double First, double Second, double Share) mix)
     {
-        (below, above) = (Math.Max(-1, noise - Fading), Math.Min(1, noise + Fading));
+        mix = default;
         if (BitOperations.PopCount(rows.Known.Possible & _fading) < 2)
         {
-            return 0;
+            return false;
         }
 
         // On the steepest ground the place stands for, and with all that lies below steeper ground: there such rows are.
-        var (steep, least, most) = (slope + SoftOf(slope), below, above);
-        var (first, last) = (RowAt(Shifted(spot, below), steep, rows, _allRules), RowAt(Shifted(spot, above), steep, rows, _allRules));
-        if (first == last || !DoesFade(first) || !DoesFade(last))
+        var steep = slope + SoftOf(slope);
+        var own = RowAt(Shifted(spot, noise), steep, rows, _allRules);
+        if (!DoesFade(own))
         {
-            return 0;
+            return false;
         }
 
-        for (var step = 0; step < 5; step++)
+        // From the place's own kind to both ends, from border to border. What doesn't fade ends the way, and its part goes to the kind before it.
+        Span<(double At, double Length)> kinds = stackalloc (double, double)[MostKinds];
+        kinds[0] = (noise, 0);
+        var count = 1;
+        for (var side = -1; side <= 1; side += 2)
         {
-            var middle = (below + above) / 2;
-            (below, above) = RowAt(Shifted(spot, middle), steep, rows, _allRules) == first ? (middle, above) : (below, middle);
+            var end = Math.Clamp(noise + (side * Fading), -1, 1);
+            var (kind, row, from) = (0, own, noise);
+            while (count < MostKinds && RowAt(Shifted(spot, end), steep, rows, _allRules) != row)
+            {
+                var (near, far) = (from, end);
+                for (var step = 0; step < 8; step++)
+                {
+                    var middle = (near + far) / 2;
+                    (near, far) = RowAt(Shifted(spot, middle), steep, rows, _allRules) == row ? (middle, far) : (near, middle);
+                }
+
+                var next = RowAt(Shifted(spot, far), steep, rows, _allRules);
+                if (!DoesFade(next))
+                {
+                    break;
+                }
+
+                var border = (near + far) / 2;
+                kinds[kind] = (kind == 0 ? near : kinds[kind].At, kinds[kind].Length + Math.Abs(border - from));
+                kinds[count] = (far, 0);
+                (kind, row, from) = (count, next, border);
+                count++;
+            }
+
+            kinds[kind].Length += Math.Abs(end - from);
         }
 
-        return (((below + above) / 2) - least) / (most - least);
+        if (count == 1)
+        {
+            return false;
+        }
+
+        // The longest first, by hand, as there are four at most.
+        for (var k = 1; k < count; k++)
+        {
+            for (var at = k; at > 0 && kinds[at].Length > kinds[at - 1].Length; at--)
+            {
+                (kinds[at], kinds[at - 1]) = (kinds[at - 1], kinds[at]);
+            }
+        }
+
+        var third = count > 2 ? kinds[2].Length : 0;
+        var (first, second) = (kinds[0].Length - third, kinds[1].Length - third);
+        mix = (kinds[0].At, kinds[1].At, first + second > 1e-9 ? first / (first + second) : 0.5);
+        return true;
     }
 
     private bool DoesFade(int row) => row < SurfaceClasses.Most && (_fading & (1UL << row)) != 0;

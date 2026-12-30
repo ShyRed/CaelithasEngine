@@ -591,6 +591,48 @@ public sealed class SurfaceClassTests
             SurfaceChunk.UnpackClasses(of.Classes[SurfaceChunk.IndexOf(i, j)]) is var (first, second, share) ? (first == 0 ? 1 - share : 0) + (second == 0 ? share : 0) : 0;
     }
 
+    // Near a corner where three kinds meet a point holds two of them all the same. Which two changes only where the second is gone, so from one point to the next,
+    // 6 m on, the mix doesn't jump, or an outline would show there. Only where all three weigh the same it must: 98 times here, all in one corner on level ground,
+    // where they stay alike over hundreds of metres. With the shortest simply left out it was 1,054 times.
+    [Fact]
+    public void Fading_WhereThreeKindsMeet_ChangesWithoutAJump()
+    {
+        SurfaceClasses table = [new SurfaceClass("cold") { Mean = (null, 283), Fades = true }, new SurfaceClass("brown") { Rain = (null, 0.6), Fades = true }, new SurfaceClass("grey") { Fades = true }];
+        var recipe = new BodyRecipe { Seed = 5, OceanShare = 0.3, Relief = 2, SurfaceClasses = table };
+        var map = SharedBodies.Bake(recipe);
+        var (ground, climate, chunk, random) = (new CoarseSurface(recipe, map), new BodyClimate(map, recipe), new SurfaceChunk(), new Random(1));
+        var (corners, pairs, jumps, most) = (0, 0, 0, 0.0);
+        for (var n = 0; n < 2_000_000 && corners < 25; n++)
+        {
+            var up = SphereWays.Unit(new double3(random.NextDouble() - 0.5, random.NextDouble() - 0.5, random.NextDouble() - 0.5));
+            if (Math.Abs(climate.RainAt(up) - 0.6) > 0.05 || Math.Abs(climate.MeanAt(up, Math.Max(0, ground.Sample(up).Height)) - 283) > 0.6)
+            {
+                continue;
+            }
+
+            corners++;
+            ground.Build(CubeSphere.NodeAt(up, 15), chunk);
+            chunk.BuildLiquid(ground);
+            chunk.BuildClasses(ground);
+            for (var k = 0; k < 64 * 65; k++)
+            {
+                var (one, next) = (Mix(chunk.Classes[SurfaceChunk.IndexOf(k % 64, k / 64)]), Mix(chunk.Classes[SurfaceChunk.IndexOf((k % 64) + 1, k / 64)]));
+                var change = (Math.Abs(one.X - next.X) + Math.Abs(one.Y - next.Y) + Math.Abs(one.Z - next.Z)) / 2;
+                (pairs, jumps, most) = (pairs + 1, jumps + (change > 0.25 ? 1 : 0), Math.Max(most, change));
+            }
+        }
+
+        Assert.True(corners == 25 && jumps < 0.002 * pairs, $"{corners} corners: {jumps} of {pairs} neighbours differ by over a quarter, at most by {most:P0}.");
+
+        static double3 Mix(ushort packed)
+        {
+            var (first, second, share) = SurfaceChunk.UnpackClasses(packed);
+            return Of(first) * (1 - share) + (Of(second) * share);
+
+            static double3 Of(int row) => new(row == 0 ? 1 : 0, row == 1 ? 1 : 0, row == 2 ? 1 : 0);
+        }
+    }
+
     // A developer tries one table after another: no stage before it runs again, and no Bake Region is solved again.
     [Fact]
     public void AnotherTable_ChangesTheKeyOfItsOwnStage_AndOfNoRegion()
