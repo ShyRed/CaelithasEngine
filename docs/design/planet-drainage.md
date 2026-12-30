@@ -34,6 +34,10 @@ Where water goes on a generated body, and what it leaves. The rivers it becomes 
 - **In memory after the Bake:** 9 bytes a cell, 3.5 MB for the coarse map. A game needs `downstream` and `lake`; `drained` can be made again in a few ms, so W2g may drop it.
 - **`SampleLiquid`** will have to ask for the lake before it says that ground below 0 is sea (W5g).
 
+## How full a lake is
+
+Every hollow is full to its sill unless a body asks for its Climate's balance (`Lakes.Natural`): then dry basins shrink and rivers end in them. That is a stage after this one, with a page of its own: [lakes.md](lakes.md).
+
 ## Erosion
 
 `body-erosion` comes after the temperatures and before the rain. It gives `height` once more, `temperature`, which goes with it, and two layers of its own.

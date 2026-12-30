@@ -38,6 +38,7 @@ public sealed class OutputSplitTests
         "CaelithasEngine.Procedural.Climate.BodyClimate",
         "CaelithasEngine.Procedural.Climate.BodyReport",
         "CaelithasEngine.Procedural.Creatures.Bone",
+        "CaelithasEngine.Procedural.Creatures.BoneNames",
         "CaelithasEngine.Procedural.Creatures.Gait",
         "CaelithasEngine.Procedural.Creatures.Leg",
         "CaelithasEngine.Procedural.Creatures.Skeleton",

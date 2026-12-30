@@ -77,4 +77,6 @@ The outline, clothes and movement are the same everywhere. A second player in th
 | The tunic cuts through the thigh in a run | Part 7's test | A wider skirt, more skirt bones |
 | The camera is restless in the forest | Part 1's clip | It waits longer behind thin trunks |
 
+**Kept open, not built:** clothes made in Blender with MakeHuman's MakeClothes ([humans.md](../design/humans.md#next-to-makeclothes)). Part 7 may test its fit on one ready-made CC0 tunic beside our own.
+
 **Left out on purpose:** open faces, hair, each finger by itself, cloth simulation, long cloaks, fighting, sitting, climbing, a second player over the network.
