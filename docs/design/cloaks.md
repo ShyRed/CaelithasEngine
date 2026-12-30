@@ -32,6 +32,7 @@ A game sets length, flare, folds, colours and where the strips hang (`Cloak`). U
 | Where it begins to hang | 8 cm above the shoulder joint behind and before an arm, 3 cm above it beside it | An arm that swings sweeps through what lies below its joint. All at the joint, elbows came through; all 8 cm above, the cloth slid off the shoulders |
 | Spare cloth (`ChainPlan.Fullness`) | Strips may go 15 % farther apart than at rest | Folds are width that doesn't show, and they open when an elbow pushes. Cut flat, the cloth was taut over the left elbow of a runner, which came out by 3 cm at every stride; the right side is open and gives |
 | Open over the right arm | The right edge hangs at 1.5 radians from the back | A raised torch arm comes out through the opening. A hole is worse than an open side |
+| Folds are valleys | Each a narrow valley between broad panels, with a place, a beginning, a depth and a slant of its own. How deep, how many, from where and how wide is the cloth's setting (`Folds`, `FoldCount`, `FoldsFrom`, `FoldWidth`) | So they are in photographs of heavy cloth cut full: they begin right below the shoulders at uneven heights and widen evenly to the hem. A sum of waves that grew from the waist looked like a curtain |
 | Front edges | 1.6 times as heavy, as by a braid, and pulled back a little all the way down | Without it an edge thrown behind the arm in a sharp turn stayed there |
 | 3.5 cm of room, `Slack` 0.2 | Between cloth and capsules; how much closer strips may come | With 1.5 cm the hem got 2 cm in; with a `Slack` of 0.5 a cloak fell together to half its width |
 
@@ -39,11 +40,11 @@ A game sets length, flare, folds, colours and where the strips hang (`Cloak`). U
 
 ## Cost
 
-About 190 exact tests a step at most and 230 to 260 comparisons of boxes, for 35 joints and 10 shapes (counted, 2026-12-30). In time, on somebody who stands in the meadow in the wind, 3 m from the camera, on an AMD integrated GPU (RDNA 2) at Low, 1280 × 720, with and without it by turns, three rounds of 8 s in one launch [M, 2026-12-31]: −0.25, −0.42 and −0.04 ms of a GPU Frame of 25 ms, −0.09, −0.12 and +0.03 ms of the main thread. So it costs less than these scatter; it hides about as much grass as it takes to draw. Its chains take 0.43 µs a joint and step on one core of the desktop (`Animation.ChainJointOnShapes`, 25 joints and 6 shapes), so about 0.03 ms a Frame at 60 a second for 35 joints [calc]. Not measured: somebody who runs, and more than one cloak. The mesh has 5,700 triangles near by, then 1,800, 600 and 200. Making it takes 1.5 to 2 s of a worker, most of it for the person's mesh, which it makes a second time to measure it.
+About 190 exact tests a step at most and 230 to 260 comparisons of boxes, for 35 joints and 10 shapes (counted, 2026-12-30). In time, on somebody who stands in the meadow in the wind, 3 m from the camera, on an AMD integrated GPU (RDNA 2) at Low, 1280 × 720, with and without it by turns, three rounds of 8 s in one launch [M, 2026-12-31]: −0.25, −0.42 and −0.04 ms of a GPU Frame of 25 ms, −0.09, −0.12 and +0.03 ms of the main thread. So it costs less than these scatter; it hides about as much grass as it takes to draw. Its chains take 0.43 µs a joint and step on one core of the desktop (`Animation.ChainJointOnShapes`, 25 joints and 6 shapes), so about 0.03 ms a Frame at 60 a second for 35 joints [calc]. Not measured: somebody who runs, and more than one cloak. The mesh has 6,400 triangles near by, then 2,200, 700 and 200: narrow folds take more columns. Making it takes 1.5 to 2 s of a worker, most of it for the person's mesh, which it makes a second time to measure it.
 
 ## Known limits
 
-- **Folds begin at the waist.** On the photographs they begin right below the shoulders and are deeper.
+- **Folds are part of its shape at rest.** They swing with the chains, but none comes or goes as the cloth moves.
 - **One plain colour,** no weave. Wool comes with the clothes beneath.
 - **It goes through walls,** and the ground if it is long enough.
 - **Nothing lies on an arm that lifts it:** cloth can't be thrown over an arm or a shoulder.

@@ -23,11 +23,11 @@ public sealed class CloakGenerator : Generator<CloakRecipe, CloakBundle>
     /// <summary>The material slot of the brooch.</summary>
     public const uint Clasp = 1;
 
-    private static readonly DetailBudgets Budgets = new(6_000, 2_000, 700, 260);
+    private static readonly DetailBudgets Budgets = new(7_000, 2_400, 800, 260);
 
-    private static ReadOnlySpan<int> Rows => [44, 24, 14, 8];
+    private static ReadOnlySpan<int> Rows => [32, 20, 12, 8];
 
-    private static ReadOnlySpan<int> Columns => [64, 36, 20, 12];
+    private static ReadOnlySpan<int> Columns => [100, 54, 28, 12];
 
     private static ReadOnlySpan<int> Rim => [16, 12, 8, 5];
 
@@ -38,6 +38,9 @@ public sealed class CloakGenerator : Generator<CloakRecipe, CloakBundle>
 
     /// <inheritdoc/>
     public override int Version => 1;
+
+    /// <inheritdoc/>
+    public override int LookRevision => 1;
 
     /// <inheritdoc/>
     /// <exception cref="ArgumentException">A value is out of its range.</exception>
