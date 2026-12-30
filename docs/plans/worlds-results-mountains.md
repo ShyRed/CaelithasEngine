@@ -50,6 +50,12 @@ Boxes on walls, linear light, in the game's own pictures of three landings and i
 - **Loose stone** is a quarter brighter than the walls and half as weathered.
 - **Ending the far patches of brightness on bare ground was tried and left out.** On plain rock they lay over a wall like paint. Since the rock is weathered nobody sees them: with and without, at most 0.04% of the picture differs by more than 12 of 255, and on High Desert a far hillside turned plainer without them.
 
+## Teeth beside rivers
+
+For some hours on 2026-12-30 a row of rock teeth stood along the middle line of rivers' courses, 1.6 m high at one place where one can walk. The widest ribs run along the way from the river, which turns round there, and they stood on the line itself. They fade out within 160 m of a river now, as gullies always did.
+
+**Why no check found it:** the test for jumps took places beside rivers and never this line. The search that found it halved the way between two points twelve times and told only what was left within 0.2 mm, at most 18 cm. The jump goes over some centimetres, so all of it has to be measured across at least 5 cm.
+
 ## Slots of the Tile Pool
 
 The sample's 2,048 run out in the valleys, so far ground is drawn a little coarser there. More would mend it and isn't seen: [terrain-streaming.md](../design/terrain-streaming.md#a-larger-pool-and-refining-sooner-tried-and-left-out). With an error no point exceeds it was 11.7 to 12.9 px at Low, and with what 1 point in 1,000 exceeds it stays at the 8 px asked for, in the three places measured below.
@@ -79,4 +85,4 @@ All stay under the 33.3 ms of Low. Shadows take 0.1 to 0.4 ms more, the rest is 
 - **Ribs don't gather into streams.** They are a formula's and not water's.
 - **Low draws crests coarser** where the pool is full.
 
-**Left for later:** aprons of loose stone with a shape of their own; the islands' crests and ribs change over to these in a change of their own. Random planets have none until the maintainer decides.
+**Left for later:** aprons of loose stone with a shape of their own; the islands' crests and ribs change over to these in a change of their own. Random planets have them since #638 (the maintainer, 2026-12-30).
