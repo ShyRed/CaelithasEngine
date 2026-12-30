@@ -23,6 +23,7 @@ public readonly record struct LookoutSight
 {
     // Where more makes no difference any more.
     internal const double VeryHigh = 15 * Math.PI / 180;
+    internal const double VeryTall = 25 * Math.PI / 180;
     internal const double VeryFar = 60_000;
     internal const double MuchWater = 6 * Math.PI / 180;
     internal const double MuchRiver = 1.5 * Math.PI / 180;
@@ -36,11 +37,19 @@ public readonly record struct LookoutSight
     /// <summary>The ground's height there, in metres.</summary>
     public double Height { get; init; }
 
+    /// <summary>The Surface Class one stands on, by name; null where only the map is known, or the body has no classes.</summary>
+    public string? Ground { get; init; }
+
     /// <summary>How steep the ground is one stands on: over 20 m or over 100 m, whichever is more.</summary>
     public double Slope { get; init; }
 
     /// <summary>How high land beyond 4 km stands over the horizon and over what is closer.</summary>
     public double Stands { get; init; }
+
+    /// <summary>How high the highest land beyond 1.5 km stands over the horizon, at any one side of the picture, where nothing closer hides it.</summary>
+    /// <remarks>A wall that towers beside the view counts here in full, and not in <see cref="Stands"/>, which goes by all of the picture or what stands
+    /// in its middle, and only by what is far.</remarks>
+    public double Tallest { get; init; }
 
     /// <summary>How high a steep volcano beyond 4 km stands, in the same way; 0 with none in view.</summary>
     public double Volcano { get; init; }
@@ -74,6 +83,6 @@ public readonly record struct LookoutSight
     /// <summary>Whether it has at least as much of everything as another. Its height, its slope and what hides it or shuts it in
     /// don't count.</summary>
     public bool ShowsAll(in LookoutSight least) =>
-        (IsDry || !least.IsDry) && Stands >= least.Stands && Volcano >= least.Volcano && Reach >= least.Reach && Water >= least.Water
+        (IsDry || !least.IsDry) && Stands >= least.Stands && Tallest >= least.Tallest && Volcano >= least.Volcano && Reach >= least.Reach && Water >= least.Water
         && River >= least.River && Islands >= least.Islands && Light >= least.Light;
 }
