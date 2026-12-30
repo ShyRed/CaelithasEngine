@@ -1,6 +1,5 @@
 using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
-using CaelithasEngine.Core.Maths;
 using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasEngine.Procedural.Bodies;
@@ -26,10 +25,18 @@ internal sealed class LakeField
     /// has 0.56 in its middle.</summary>
     public const double Shore = 0.42;
 
-    /// <summary>From this weight on a river has the lake's level, and all ground but its bed lies above that outside.</summary>
+    /// <summary>From this weight on a river that comes from the lake or goes there has its level, and all ground but its bed lies above that outside.</summary>
     public const double Holds = 0.34;
 
-    /// <summary>Below this one a river is as high as it was, and smooth ground goes back to its own.</summary>
+    // Where a river that isn't the lake's own comes to its shore so many metres lower or higher, on a body of Earth's cells, the lake gives way: over a
+    // gorge it would have run out long ago. And how much a cell counts at such a place to be one of those it gives up.
+    private const double Gorge = 5;
+    private const double Counts = 0.04;
+
+    // From here on one that only passes, but lower than the lake, is lifted, so that the lake isn't open to it.
+    private const double Lifts = 0.24;
+
+    /// <summary>Below this one smooth ground goes back to its own.</summary>
     public const double Free = 0.14;
 
     // How high smooth ground stands over the level where the hold ends, and how deep below it lies in the middle, in metres of a body of Earth's
@@ -50,10 +57,15 @@ internal sealed class LakeField
     private readonly double _size;
     private readonly int _pages;
 
-    // A bit for each page of cells that lies in a lake or beside one; the lake of each cell in those that have any.
+    // Bits for the pages of cells that lie in a lake or beside one, some sixteen for each: two pages may share one, and then a place without a lake
+    // costs a full look. So a region's few lakes take no more room than they need. And the lake of each cell in the pages that have any.
     private readonly ulong[] _near;
+    private readonly int _shift;
     private readonly Dictionary<int, short[]> _lakes = [];
     private readonly Dictionary<NodeId, (double Lowest, double Highest)> _nodes = [];
+
+    // Cells of its own that hold no water after all.
+    private HashSet<int>? _gone;
 
     /// <param name="grid">The whole body's cells that the lakes are given in.</param>
     /// <param name="levels">Each lake's level, in metres above the sea.</param>
@@ -69,7 +81,7 @@ internal sealed class LakeField
         }
 
         (_grid, _levels, _frozen, _size, _pages) = (grid, levels, frozen, size, grid.Size / PageSide);
-        _near = new ulong[((6 * _pages * _pages) + 63) / 64];
+        var (near, pages) = (new HashSet<int>(), new List<int>());
         var last = System.Numerics.BitOperations.Log2((uint)grid.Size);
         var nodes = new List<NodeId>();
         foreach (var (cell, lake) in cells)
@@ -97,11 +109,23 @@ internal sealed class LakeField
                     {
                         var (f, u, v) = grid.Place(beside);
                         var other = PageOf(f, u, v, out _);
-                        _near[other / 64] |= 1UL << (other % 64);
+                        if (near.Add(other))
+                        {
+                            pages.Add(other);
+                        }
+
                         Join(new NodeId(f, last, u, v), levels[lake], levels[lake]);
                     }
                 }
             }
+        }
+
+        var bits = Math.Max(6, System.Numerics.BitOperations.Log2((uint)Math.Max(1, pages.Count)) + 5);
+        (_near, _shift) = (new ulong[1 << (bits - 6)], 32 - bits);
+        foreach (var page in pages)
+        {
+            var bit = BitOf(page);
+            _near[bit / 64] |= 1UL << (bit % 64);
         }
 
         // Level by level upwards: a Node's own are all there once the first of the next coarser level comes.
@@ -113,6 +137,9 @@ internal sealed class LakeField
                 Join(nodes[k].Parent, lowest, highest);
             }
         }
+
+        _nodes.TrimExcess();
+        _lakes.TrimExcess();
 
         void Join(NodeId node, double lowest, double highest)
         {
@@ -192,8 +219,7 @@ internal sealed class LakeField
         {
             // A dry bed has no level, and nothing asks for it.
             var year = sums[lake] * (1.0 / Math.Max(1, cells[lake]));
-            var (warm, swing) = (year.X - Climate.BodyClimate.Freezing - (lapse * Math.Max(0, levels[lake])), Math.Sqrt((year.Y * year.Y) + (year.Z * year.Z)));
-            frozen[lake] = double.IsNaN(warm) || warm >= swing ? 0 : warm <= -swing ? 1 : (float)(0.5 - (DetMath.Asin(warm / swing) / Math.PI));
+            frozen[lake] = LakeStage.FrozenShareOf(year.X - Climate.BodyClimate.Freezing - (lapse * Math.Max(0, levels[lake])), year.Y, year.Z);
         }
 
         return frozen;
@@ -201,6 +227,82 @@ internal sealed class LakeField
 
     /// <summary>Its cells along a face.</summary>
     public int Size => _grid.Size;
+
+    /// <summary>Cells of another field's lakes that hold no water where this one counts too; null for none.</summary>
+    public HashSet<int>? GoneOfOthers { get; init; }
+
+    /// <summary>The same lakes without some of their cells.</summary>
+    public LakeField Without(HashSet<int> cells)
+    {
+        var less = (LakeField)MemberwiseClone();
+        less._gone = cells;
+        return less;
+    }
+
+    /// <summary>The cells that lakes give up to rivers which come to their shores and aren't theirs.</summary>
+    /// <remarks>By the lakes as they were for every river, so it doesn't matter which comes first, nor who else asks.</remarks>
+    /// <param name="rivers">The rivers. Those that end or begin in a lake have its level at its shore (<see cref="RiverNetwork.MeetLakes"/>).</param>
+    /// <param name="lakesAt">The lakes near a place.</param>
+    /// <param name="grid">The whole body's fine cells.</param>
+    /// <param name="size">As for the constructor.</param>
+    /// <param name="isNear">Whether a lake may be near a cell (<see cref="MayBeNear"/>): only rivers from such a cell or to one are looked at.</param>
+    public static HashSet<int> GivenUp(RiverNetwork rivers, Func<double3, Near> lakesAt, BodyGrid grid, double size, Func<int, bool> isNear)
+    {
+        const int Many = 128;
+        var gone = new HashSet<int>();
+        Span<double> parts = stackalloc double[Many];
+        Span<double3> places = stackalloc double3[Many];
+        for (var k = 0; k < Many; k++)
+        {
+            parts[k] = (double)k / (Many - 1);
+        }
+
+        Span<int> cells = stackalloc int[BodyField.MostCells];
+        Span<double> weights = stackalloc double[BodyField.MostCells];
+        for (var node = 0; node < rivers.Nodes; node++)
+        {
+            if (rivers.DownOf(node) is not (>= 0 and var down) || !(isNear(rivers.CellOf(node)) || isNear(rivers.CellOf(down))))
+            {
+                continue;
+            }
+
+            var reach = rivers.Reach(node);
+            reach.Lay(parts, places);
+            for (var k = 0; k < Many; k++)
+            {
+                var near = lakesAt(places[k]);
+                if (near.IsNone || near.Weight < Lifts)
+                {
+                    continue;
+                }
+
+                var level = reach.LevelAt(parts[k]);
+                if (!(level < near.Nearest - (Gorge * size) || (near.Weight >= Holds && level > near.Nearest + (Gorge * size))))
+                {
+                    continue;
+                }
+
+                var count = BodyField.CellsAt(grid, places[k], cells, weights);
+                for (var cell = 0; cell < count; cell++)
+                {
+                    if (weights[cell] >= Counts)
+                    {
+                        gone.Add(cells[cell]);
+                    }
+                }
+            }
+        }
+
+        return gone;
+    }
+
+    /// <summary>Whether a lake can have a say within a cell of this one: false only where none has.</summary>
+    public bool MayBeNear(int cell)
+    {
+        var (face, x, y) = _grid.Place(cell);
+        var bit = BitOf(PageOf(face, x, y, out _));
+        return (_near[bit / 64] >> (bit % 64) & 1) != 0;
+    }
 
     /// <summary>What it keeps in memory, about.</summary>
     public long Bytes => (_near.Length * 8L) + (_levels.Length * 8L) + (_lakes.Count * 100L) + (_nodes.Count * 48L);
@@ -215,7 +317,8 @@ internal sealed class LakeField
     }
 
     /// <summary>How far under the lowest of its lakes' levels a Node's smooth ground and its rivers can lie for them, and how far over the highest.</summary>
-    public (double Under, double Over) Reach => (2 * Floor * _size, Bank * _size);
+    /// <param name="size">As for the constructor.</param>
+    public static (double Under, double Over) ReachOf(double size) => (2 * Floor * size, Bank * size);
 
     /// <summary>How far a grid can lie off what lakes make of smooth ground, beyond what it lies off that itself, in metres.</summary>
     /// <remarks>Their weights are parabolas a cell long, and the steepest of what is eased by them bends by under a hundred times the difference it
@@ -230,27 +333,37 @@ internal sealed class LakeField
     [HotPath]
     public Near At(double3 direction)
     {
+        var near = default(Near);
+        AddTo(ref near, direction);
+        return near;
+    }
+
+    /// <summary>Adds those that have a say at a place to the ones of another field, whose lakes these never touch.</summary>
+    /// <param name="near">Takes them.</param>
+    /// <param name="direction">A unit direction.</param>
+    /// <param name="gone">Cells that hold no water there; null for none.</param>
+    [HotPath]
+    public void AddTo(ref Near near, double3 direction, HashSet<int>? gone = null)
+    {
         var cell = _grid.CellAt(direction);
         var (face, x, y) = _grid.Place(cell);
         var page = PageOf(face, x, y, out _);
-        if ((_near[page / 64] >> (page % 64) & 1) == 0)
+        var bit = BitOf(page);
+        if ((_near[bit / 64] >> (bit % 64) & 1) == 0)
         {
-            return default;
+            return;
         }
 
         Span<int> cells = stackalloc int[BodyField.MostCells];
         Span<double> weights = stackalloc double[BodyField.MostCells];
         var count = BodyField.CellsAt(_grid, direction, cells, weights);
-        var near = new Near(this);
         for (var k = 0; k < count; k++)
         {
-            if (LakeOf(cells[k]) is >= 0 and var lake)
+            if (LakeOf(cells[k]) is >= 0 and var lake && _gone?.Contains(cells[k]) != true && gone?.Contains(cells[k]) != true)
             {
-                near.Add(lake, weights[k]);
+                near.Add(this, lake, weights[k]);
             }
         }
-
-        return near;
     }
 
     private int LakeOf(int cell)
@@ -258,6 +371,8 @@ internal sealed class LakeField
         var (face, x, y) = _grid.Place(cell);
         return _lakes.TryGetValue(PageOf(face, x, y, out var at), out var held) ? held[at] - 1 : -1;
     }
+
+    private int BitOf(int page) => (int)((uint)page * 2_654_435_769 >> _shift);
 
     private int PageOf(int face, int x, int y, out int at)
     {
@@ -272,13 +387,17 @@ internal sealed class LakeField
     }
 
     // What one lake makes of the ground: from its shore on both sides it goes over into what was there.
-    private (double Smooth, double Strength) GroundOf(int lake, double weight, double smooth, double strength)
+    private (double Smooth, double Strength) GroundOf(int lake, double weight, double smooth, double strength, double byRiver)
     {
         var level = _levels[lake];
         if (weight < Shore)
         {
             var rise = _size * Bank * (Shore - weight) / Shore;
-            var stands = rise + (Math.Max(0, smooth - level - rise) * Ease((Shore - weight) / (Shore - Free)));
+
+            // Beside a river the land keeps its height up to the shore, or a river that passes would run on a dam.
+            var own = Ease((Shore - weight) / (Shore - Free));
+            own += (1 - own) * byRiver * Ease((Shore - weight) / (Shore - Holds));
+            var stands = rise + (Math.Max(0, smooth - level - rise) * own);
             return (level + stands, Math.Min(strength, Math.Max(_size * AtShore, (stands - _size) / HillsReach)));
         }
 
@@ -290,15 +409,23 @@ internal sealed class LakeField
 
     private double DeepAt(double weight) => _size * Floor * (weight - Shore) / (1 - Shore);
 
-    private double RiverOf(int lake, double weight, double level) =>
-        weight <= Free ? level
-        : weight > Shore ? _levels[lake] - (2 * DeepAt(weight))
-        : _levels[lake] + ((level - _levels[lake]) * Ease((Holds - weight) / (Holds - Free)));
+    // How much of its own level a river keeps, and what the lake adds: one that stands higher, and one that stands lower.
+    private (double Times, double Plus) RiverOf(int lake, double weight, bool isHigher)
+    {
+        if (weight > Shore)
+        {
+            return (0, _levels[lake] - (2 * DeepAt(weight)));
+        }
+
+        var keeps = isHigher ? Ease((Shore - weight) / (Shore - Holds)) : Ease((Holds - weight) / (Holds - Lifts));
+        return (keeps, _levels[lake] * (1 - keeps));
+    }
 
     /// <summary>The lakes near a place, three at most; <c>default</c> for none. All count together, so nothing leaps where one takes over from
     /// another.</summary>
-    internal struct Near(LakeField of)
+    internal struct Near
     {
+        private Three<LakeField> _of;
         private Three<int> _lakes;
         private Three<double> _weights;
         private int _count;
@@ -310,13 +437,13 @@ internal sealed class LakeField
         public readonly double Weight => IsNone ? 0 : _weights[Main];
 
         /// <summary>Its level where it has water or holds a river's, negative infinity farther off.</summary>
-        public readonly double Level => Weight >= Holds ? of._levels[_lakes[Main]] : double.NegativeInfinity;
+        public readonly double Level => Weight >= Holds ? Nearest : double.NegativeInfinity;
 
         /// <summary>As <see cref="LiquidSample.FrozenShare"/>, of the nearest one.</summary>
-        public readonly float FrozenShare => IsNone ? 0 : of._frozen?[_lakes[Main]] ?? 0;
+        public readonly float FrozenShare => IsNone ? 0 : _of[Main]._frozen?[_lakes[Main]] ?? 0;
 
         /// <summary>The same of the nearest one, however far off. Only where one is near.</summary>
-        public readonly double Nearest => of._levels[_lakes[Main]];
+        public readonly double Nearest => _of[Main]._levels[_lakes[Main]];
 
         private readonly int Main
         {
@@ -332,10 +459,10 @@ internal sealed class LakeField
             }
         }
 
-        internal void Add(int lake, double weight)
+        internal void Add(LakeField of, int lake, double weight)
         {
             var k = 0;
-            while (k < _count && _lakes[k] != lake)
+            while (k < _count && (_lakes[k] != lake || !ReferenceEquals(_of[k], of)))
             {
                 k++;
             }
@@ -343,25 +470,19 @@ internal sealed class LakeField
             // A fourth one around one place would have no more than a corner of a cell there.
             if (k < 3)
             {
-                (_lakes[k], _weights[k]) = (lake, (k < _count ? _weights[k] : 0) + weight);
+                (_of[k], _lakes[k], _weights[k]) = (of, lake, (k < _count ? _weights[k] : 0) + weight);
                 _count = Math.Max(_count, k + 1);
             }
         }
 
-        /// <summary>A river's level there: its own far off, the lake's from <see cref="Holds"/> on, and inside the lake below its floor, so that no
-        /// bank of it stands out of the water.</summary>
+        /// <summary>A river's level there: its own outside, which is the lake's for one that comes from it or goes there
+        /// (<see cref="RiverReach.InLakes"/>), and inside the lake below its floor, so that no bank of it stands out of the water. One that only passes
+        /// keeps its own but for the last kilometre to the shore.</summary>
         /// <param name="level">In metres above the sea.</param>
         public readonly double River(double level)
         {
-            Span<double> shares = stackalloc double[3];
-            _ = Shares(shares);
-            var moves = 0.0;
-            for (var k = 0; k < _count; k++)
-            {
-                moves += shares[k] * (of.RiverOf(_lakes[k], _weights[k], level) - level);
-            }
-
-            return level + moves;
+            var way = RiverTakes();
+            return Math.Max((level * way.Times) + way.Plus, (level * way.TimesUp) + way.PlusUp);
         }
 
         // How much of the word each lake has, together 1, and what is left for the ground's own, 0 to 1. A lake alone has all of it. Where one has
@@ -390,24 +511,39 @@ internal sealed class LakeField
             return free;
         }
 
-        /// <summary>The same as a factor and what is added to it.</summary>
-        public readonly (double Times, double Plus) RiverTakes()
+        /// <summary>The same as factors and what is added to each: the higher of the two counts.</summary>
+        public readonly (double Times, double Plus, double TimesUp, double PlusUp) RiverTakes()
         {
-            var plus = River(0);
-            return IsNone ? (1, 0) : (River(1) - plus, plus);
+            if (IsNone)
+            {
+                return (1, 0, 1, 0);
+            }
+
+            Span<double> shares = stackalloc double[3];
+            _ = Shares(shares);
+            var (times, plus, timesUp, plusUp) = (0.0, 0.0, 0.0, 0.0);
+            for (var k = 0; k < _count; k++)
+            {
+                var (higher, lower) = (_of[k].RiverOf(_lakes[k], _weights[k], isHigher: true), _of[k].RiverOf(_lakes[k], _weights[k], isHigher: false));
+                (times, plus) = (times + (shares[k] * higher.Times), plus + (shares[k] * higher.Plus));
+                (timesUp, plusUp) = (timesUp + (shares[k] * lower.Times), plusUp + (shares[k] * lower.Plus));
+            }
+
+            return (times, plus, timesUp, plusUp);
         }
 
         /// <summary>The ground without its small hills, and how strong the noise may be that makes them.</summary>
         /// <param name="smooth">Its height, in metres.</param>
         /// <param name="strength">The noise's strength, in metres.</param>
-        public readonly (double Smooth, double Strength) Ground(double smooth, double strength)
+        /// <param name="byRiver">How near a river is, 1 beside it.</param>
+        public readonly (double Smooth, double Strength) Ground(double smooth, double strength, double byRiver = 0)
         {
             Span<double> shares = stackalloc double[3];
             var free = Shares(shares);
             var (sumSmooth, sumStrength) = (0.0, 0.0);
             for (var k = 0; k < _count; k++)
             {
-                var (s, n) = of.GroundOf(_lakes[k], _weights[k], smooth, strength);
+                var (s, n) = _of[k].GroundOf(_lakes[k], _weights[k], smooth, strength, byRiver);
                 (sumSmooth, sumStrength) = (sumSmooth + (shares[k] * s), sumStrength + (shares[k] * n));
             }
 

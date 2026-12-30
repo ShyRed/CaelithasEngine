@@ -405,7 +405,7 @@ public sealed class RiverFieldTests
 
         public (double Height, double Water) At(double3 place, bool isSparse, double young = 0)
         {
-            _field.Look(place, null, isSparse, out var look);
+            _field.Look(place, null, null, isSparse, out var look);
             var height = _field.Height(ref look, _shape.Strength.Sample(place), _shape.Map.Sample(place), 0, new YoungRanges.Here(young, 1), out var river);
             return (height, river.Level);
         }
@@ -413,7 +413,7 @@ public sealed class RiverFieldTests
         // As if its hills were as strong as the highest mountains', with the way to the nearest river.
         public (double Height, double Least) InMountains(double3 place)
         {
-            _field.Look(place, null, isSparse: true, out var look);
+            _field.Look(place, null, null, isSparse: true, out var look);
             return (_field.Height(ref look, 1_500, 2_500, 0, default, out _), look.Least);
         }
 
@@ -461,7 +461,7 @@ public sealed class RiverFieldTests
 
         public RiverWater River(double3 place, double grid = 0, bool isSparse = true)
         {
-            _field.Look(place, null, isSparse, out var look);
+            _field.Look(place, null, null, isSparse, out var look);
             _field.Height(ref look, _shape.Strength.Sample(place), _shape.Map.Sample(place), 0, default, out var river, grid / Radius);
             return river;
         }
