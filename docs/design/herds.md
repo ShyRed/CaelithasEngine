@@ -65,7 +65,7 @@ The hinds' numbers are those of a park (maintainer, 2026-12-30). Wild red deer r
 | Shot, caught, tamed for good | `Remove`. If it is still around, it is one of the `others` |
 | Ridden, led on a rope, thrown about by physics | `Lead` each Tick with where it is; the others keep clear of it and still go by it. `Release` when that is over |
 
-**How many:** meant for up to about a hundred in one herd. Each looks at all others for its nearest, but steers only round those it could reach. A Tick takes 0.19 µs a member with 8 of them and 0.40 with 100, so 1.6 and 40 µs a Tick, and nothing of the heap (`Gameplay.HerdMember` in the bench, desktop processor) [M].
+**How many:** meant for up to about a hundred in one herd. Each looks at all others for its nearest, but steers only round those it could reach. A Tick takes 0.23 µs a member with 8 of them and 0.44 with 100, so 1.9 and 44 µs a Tick; while they flee 0.40 and 0.51, so 3.2 and 51 µs. Nothing comes from the heap (`Gameplay.HerdMember` in the bench, desktop processor) [M] (2026-12-31).
 
 **Held against unlike uses**
 
@@ -89,7 +89,7 @@ The sample's hinds use it (`Grazing`): while the habit is "graze" or "step on" t
 
 ## At rest
 
-While they stand or graze, their ears turn and their tails flick (`Resting` in the sample, a `RestPlan`, [animation.md](animation.md#clips-and-layers-as-built)). Often while they graze, less while they look up and listen, never while they flee. Tail and ears are pulled back firmly (`AnimalLoose`: 6 swings a second, drag 15), or a flick would swing on for seconds.
+While they stand or graze, their ears turn and their tails flick (`Resting` in the sample, a `RestPlan`, [animation.md](animation.md#clips-and-layers-as-built)). Often while they graze, less while they look up and listen, never while they flee. Tail and ears are pulled back firmly (`AnimalLoose`: 6 swings a second, drag 15), or a flick would swing on for seconds. What it costs can't be told from grazing without it ([creatures.md](creatures.md#what-they-cost)).
 
 | What | Seen in films | Theirs |
 | --- | --- | --- |
