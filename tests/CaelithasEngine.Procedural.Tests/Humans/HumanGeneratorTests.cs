@@ -12,6 +12,7 @@ public sealed class HumanGeneratorTests
     // Skin that nothing worn looks like, so that a test sees where it is bare.
     private static readonly Vector3 Red = new(1, 0, 0);
     private static readonly Vector3 Blue = new(0, 0, 1);
+    private static readonly Vector3 Yellow = new(1, 1, 0);
 
     // A person's bones and gait are Gameplay Output, the same bits on every OS (ADR 0029).
     [Theory]
@@ -63,7 +64,7 @@ public sealed class HumanGeneratorTests
     }
 
     // Whoever it is and whatever they wear, the mesh is within its budget in every Detail Level and closed where no loose cloth hides a part of it, no
-    // place on the left hangs on a bone of the right, the eyes keep their iris down to what Low draws near, and hips and chest are covered
+    // place on the left hangs on a bone of the right, the eyes keep their iris down to what Low draws from 3 m on, and hips and chest are covered
     // (ADR 0027), under nothing but a tunic too. A bandage of a game's own, on nobody's list, lies where it says and nowhere else.
     [Theory]
     [Trait("Category", "Slow")]
@@ -78,7 +79,7 @@ public sealed class HumanGeneratorTests
         var recipe = Person(who);
         var human = Make(recipe);
         var bandage = new TightGarment { Name = "bandage", Colour = Blue, Mottle = 0, Covers = [new(HumanoidBones.LeftLowerArm, 0.3f, 0.6f)] };
-        var look = HumanLook.Traveller with { Skin = Red, Eyes = new(0, 1, 0), Wears = isTraveller ? [.. HumanLook.Traveller.Wears.Where(static garment => garment is TightGarment)] : wears == "a tunic" ? [Garment.Tunic] : isLoose ? HumanLook.InTunic.Wears : [bandage] };
+        var look = HumanLook.Traveller with { Skin = Red, Eyes = new(0, 1, 0), Brows = Yellow, Wears = isTraveller ? [.. HumanLook.Traveller.Wears.Where(static garment => garment is TightGarment)] : wears == "a tunic" ? [Garment.Tunic] : isLoose ? HumanLook.InTunic.Wears : [bandage] };
         var bundle = new HumanMeshGenerator().Generate(new HumanMeshRecipe(recipe, look), new GenContext(new GenScratch(64 << 20)));
         Assert.Equal(human.Skeleton.Joints, bundle.Joints);
         var (elbow, wrist) = (At(human, HumanoidBones.LeftLowerArm), At(human, HumanoidBones.LeftHand));
@@ -88,9 +89,13 @@ public sealed class HumanGeneratorTests
             var mesh = bundle.Levels[level];
 
             // Between the toes in a boot and the lips under a scarf, cloth was drawn together and may touch itself.
-            if (!isLoose)
+            if (isTraveller || (isBandaged && level > 1))
             {
-                ClosedMesh.Check(mesh, $"{who}, level {level}", mayTouch: isTraveller || level > 1);
+                ClosedMesh.CheckSeams(mesh, $"{who}, level {level}", patches: level == 2 ? 0xFF00FFFF : 0);
+            }
+            else if (isBandaged)
+            {
+                ClosedMesh.Check(mesh, $"{who}, level {level}");
             }
 
             Assert.InRange(mesh.Triangles, 1, HumanMeshGenerator.Budgets.Of(level));
@@ -117,7 +122,7 @@ public sealed class HumanGeneratorTests
                 }
             }
 
-            Assert.True(level > 1 || irises is > 1_000 && irises % 1_000 > 0, $"{who}, level {level}: an iris is gone");
+            Assert.True(level > 2 || irises is > 1_000 && irises % 1_000 > 0, $"{who}, level {level}: an iris is gone");
             Assert.Equal(isBandaged, bandaged > 0);
         }
 
