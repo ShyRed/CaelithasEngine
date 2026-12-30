@@ -103,6 +103,12 @@ public sealed record SurfaceClass(string Name) : IRecipe
     /// <remarks>The class covers all of the ground up to a ragged edge in the last third of it.</remarks>
     public double? Beside { get; init; }
 
+    /// <summary>Whether it gives way little by little to another class that fades, over some kilometres where the Climate alone decides between them, and not at
+    /// a ragged line. False by default.</summary>
+    /// <remarks>For ground of one kind in several colours, such as rock, on which a line would look painted. A single place
+    /// (<see cref="ISurface.SampleClass"/>) has the stronger one.</remarks>
+    public bool Fades { get; init; }
+
     /// <summary>What covers it; null for whatever there is.</summary>
     public SurfaceLiquid? Liquid { get; init; }
 
@@ -137,6 +143,11 @@ public sealed record SurfaceClass(string Name) : IRecipe
         {
             writer.Write("beside");
             writer.Write(beside);
+        }
+
+        if (Fades)
+        {
+            writer.Write("fades");
         }
 
         if (Liquid is { } liquid)

@@ -161,11 +161,11 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
     // as a table's own row is put before it by its name.
     private static SurfaceClass[] ByClimate(SurfaceClass row) =>
     [
-        row with { Rain = (0.6, 1.5), Mean = (Freezing, null) },
-        row with { Name = "wet " + row.Name, Rain = (1.5, null), Mean = (Freezing, null) },
-        row with { Name = "ochre " + row.Name, Rain = (0.25, 0.6) },
-        row with { Name = "dry " + row.Name, Rain = (null, 0.25), Pressure = (BodyNature.LeastAir, null) },
-        row with { Name = "cold " + row.Name },
+        row with { Rain = (0.6, 1.5), Mean = (Freezing, null), Fades = true },
+        row with { Name = "wet " + row.Name, Rain = (1.5, null), Mean = (Freezing, null), Fades = true },
+        row with { Name = "ochre " + row.Name, Rain = (0.25, 0.6), Fades = true },
+        row with { Name = "dry " + row.Name, Rain = (null, 0.25), Pressure = (BodyNature.LeastAir, null), Fades = true },
+        row with { Name = "cold " + row.Name, Fades = true },
     ];
 
     private static SurfaceClass Scree(string name) =>

@@ -23,6 +23,9 @@ namespace CaelithasEngine.Procedural.Bodies;
 [Deterministic]
 internal sealed class PlaceClasses
 {
+    // Of the edges' noise, which goes from -1 to 1: over so much to both sides of a place two rows that fade are mixed.
+    private const double Fading = 0.5;
+
     // Degrees to both sides of a row's slope over which its look blends into the next one's, as the terrain's rules by slope do.
     private const double Softness = 5;
 
@@ -78,6 +81,9 @@ internal sealed class PlaceClasses
     // A bit for each row.
     private readonly ulong _allRows;
 
+    // A bit for each row that fades into others that do.
+    private readonly ulong _fading;
+
     // The noise by which borders run, null for straight ones.
     private readonly RaggedEdge? _ragged;
 
@@ -107,6 +113,7 @@ internal sealed class PlaceClasses
         _steep = steep;
         _asksForCones = steep is not null && _table.Any(row => row.Cone is not (null, null));
         _highestOverWater = _table.Any(row => row.OverWater is not (null, null)) ? _table.Max(row => Math.Max(row.OverWater.From ?? 0, row.OverWater.To ?? 0)) : double.NegativeInfinity;
+        _fading = Enumerable.Range(0, _table.Count).Where(row => _table[row].Fades).Aggregate(0UL, (bits, row) => bits | (1UL << row));
         _edges = [.. _table.SelectMany(row => (double?[])[row.Slope.From, row.Slope.To]).OfType<double>().Distinct().Order()];
         _rules = [.. _table.Rules.Select(rule => (rule.Steeper is { } steeper ? DetMath.Cos(steeper * (Math.PI / 180)) : double.NaN, rule.Reach))];
         _allRules = _rules.Length == 64 ? ulong.MaxValue : (1UL << _rules.Length) - 1;
@@ -316,6 +323,16 @@ internal sealed class PlaceClasses
                 }
 
                 var (noise, rest) = _ragged?.At(SphereWays.Unit(points[at]) * ground.Radius, spacing) ?? (0, 0);
+                if (Fade(spots[k], slope, noise, rows, out var below, out var above) is > 0 and < 1 and var share)
+                {
+                    weights.Clear();
+                    shares.Fill(double.NaN);
+                    Weigh(Shifted(spots[k], below), slope, noise, share, rows, point, weights, shares);
+                    Weigh(Shifted(spots[k], above), slope, noise, 1 - share, rows, point, weights, shares);
+                    classes[at] = Strongest(weights);
+                    continue;
+                }
+
                 if (rest < 0.05)
                 {
                     // One class at each point would draw the border in steps, along the grid. So a point near one is of both.
@@ -541,6 +558,36 @@ internal sealed class PlaceClasses
             return from > 0 && inside != 0 ? from * DetMath.Exp(-1.3862943611198906 * inside) : from;
         }
     }
+
+    // How much of a place is of the row that fades which it would have by less of the noise, if it is of another one that fades by more; 0 if not. below, above:
+    // the noise right before and behind the border between the two.
+    [HotPath]
+    private double Fade(in Spot spot, double slope, double noise, in Rows rows, out double below, out double above)
+    {
+        (below, above) = (Math.Max(-1, noise - Fading), Math.Min(1, noise + Fading));
+        if (BitOperations.PopCount(rows.Known.Possible & _fading) < 2)
+        {
+            return 0;
+        }
+
+        // On the steepest ground the place stands for, and with all that lies below steeper ground: there such rows are.
+        var (steep, least, most) = (slope + SoftOf(slope), below, above);
+        var (first, last) = (RowAt(Shifted(spot, below), steep, rows, _allRules), RowAt(Shifted(spot, above), steep, rows, _allRules));
+        if (first == last || !DoesFade(first) || !DoesFade(last))
+        {
+            return 0;
+        }
+
+        for (var step = 0; step < 5; step++)
+        {
+            var middle = (below + above) / 2;
+            (below, above) = RowAt(Shifted(spot, middle), steep, rows, _allRules) == first ? (middle, above) : (below, middle);
+        }
+
+        return (((below + above) / 2) - least) / (most - least);
+    }
+
+    private bool DoesFade(int row) => row < SurfaceClasses.Most && (_fading & (1UL << row)) != 0;
 
     // Whether the edges' noise could lead to another class.
     [HotPath]
