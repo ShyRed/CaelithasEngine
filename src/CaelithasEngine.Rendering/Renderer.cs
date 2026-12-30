@@ -266,7 +266,7 @@ public sealed unsafe partial class Renderer : IDisposable
         try
         {
             Gpu = GpuDevice.Create(
-                platform, MainWindow, new GpuOptions { Validation = options.Validation, PreferredDevice = settings.Device, RequiredDevice = options.RequiredDevice, TransferQueue = options.TransferQueue, TraceDeviceLoss = options.TraceDeviceLoss }, logger);
+                platform, MainWindow, new GpuOptions { Validation = options.Validation, PreferredDevice = settings.Device, RequiredDevice = options.RequiredDevice, TransferQueue = options.TransferQueue, TraceDeviceLoss = options.TraceDeviceLoss, ShaderCode = options.ShaderCode }, logger);
             cleanup.Add(Gpu);
             Gpu.ReportTo(runLog);
             MainSwapchain = Gpu.CreateSwapchain(MainWindow, settings.Hdr);
@@ -1165,6 +1165,14 @@ public sealed unsafe partial class Renderer : IDisposable
         var draw = GetTerrainDraw();
         draw.AddWater(_waterShaders, _pipelineCache.Handle);
         return draw.PrepareSteps(_pipelineCache.Handle, _settings.Value.HexTiling, classes: true);
+    }
+
+    // Every form of the terrain's and its water's pipelines at once, for tests: with and without a far field, steps, hexagons and classes, by every Shading Preset.
+    internal void MakeTerrainPipelines()
+    {
+        var draw = GetTerrainDraw();
+        draw.AddWater(_waterShaders, _pipelineCache.Handle);
+        draw.MakeAllPipelines(_pipelineCache.Handle);
     }
 
     private TerrainDraw GetTerrainDraw() => _content.Terrain ??= new TerrainDraw(
