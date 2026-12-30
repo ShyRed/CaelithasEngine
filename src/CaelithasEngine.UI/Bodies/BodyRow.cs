@@ -99,6 +99,10 @@ public sealed record BodyRow(string Page, string Label, SliderRange Range, Func<
         {
             Own = report => report.Landforms.OldRanges, Format = "{0:0.##} ×", Help = "Worn ranges inland. Earth has 1, 0 is none.",
         },
+        new(Features, "Young mountains", new(0, 2, 0.1f), r => r.Landforms.YoungRanges, (r, v) => r with { Landforms = r.Landforms with { YoungRanges = v } })
+        {
+            Own = report => report.Landforms.YoungRanges, Format = "{0:0.##} ×", Help = "Steep walls and crests. 1 is like the Alps.",
+        },
         new(Features, "Islands off coasts", new(0, 10, 0.5f), r => r.Landforms.Archipelagos, (r, v) => r with { Landforms = r.Landforms with { Archipelagos = v } })
         {
             Own = report => report.Landforms.Archipelagos, Format = "{0:0.##} ×", Help = "Small ones by the hundred. 0 is none.",
