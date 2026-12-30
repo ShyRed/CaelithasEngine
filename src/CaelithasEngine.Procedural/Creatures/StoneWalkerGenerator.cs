@@ -94,11 +94,17 @@ public sealed class StoneWalkerGenerator : Generator<StoneWalkerRecipe, StoneWal
         var chest = plan.Bone(body, 0, 1.3, 0);
         var head = plan.Bone(chest, 0, 1.5, 0.34);
         plan.Head = head;
+        plan.Call(body, HumanoidBones.Hips);
+        plan.Call(chest, HumanoidBones.Chest);
+        plan.Call(head, HumanoidBones.Head);
 
         var (thigh, shin, foot) = (plan.Boulder("thigh", 0.36, 0.38, 0.38), plan.Boulder("shin", 0.31, 0.36, 0.33), plan.Slab("foot", 0.42, 0.15, 0.54));
         foreach (var side in Sides)
         {
-            plan.Leg(body, side, hip: (0.24, 0.98, -0.02), sole: (0.3, 0), ankle: 0.14, pole: (0.2, 0, 1), phase: side > 0 ? 0 : 0.5, bend: 0.87, thigh, shin, foot);
+            var thighs = plan.Leg(body, side, hip: (0.24, 0.98, -0.02), sole: (0.3, 0), ankle: 0.14, pole: (0.2, 0, 1), phase: side > 0 ? 0 : 0.5, bend: 0.87, thigh, shin, foot);
+            plan.Call(thighs, side > 0 ? HumanoidBones.LeftUpperLeg : HumanoidBones.RightUpperLeg);
+            plan.Call(thighs + 1, side > 0 ? HumanoidBones.LeftLowerLeg : HumanoidBones.RightLowerLeg);
+            plan.Call(thighs + 2, side > 0 ? HumanoidBones.LeftFoot : HumanoidBones.RightFoot);
         }
 
         plan.Stone(plan.Boulder("hips", 0.72, 0.4, 0.54, holder: body), body, (0, 0, 0));
@@ -117,6 +123,8 @@ public sealed class StoneWalkerGenerator : Generator<StoneWalkerRecipe, StoneWal
             var (elbow, wrist) = (Shoulder - (0.47 * size), Shoulder - (0.91 * size));
             var upper = plan.Bone(chest, side * 0.58, Shoulder, 0.1);
             var lower = plan.Bone(upper, side * 0.8, elbow, 0.1);
+            plan.Call(upper, side > 0 ? HumanoidBones.LeftUpperArm : HumanoidBones.RightUpperArm);
+            plan.Call(lower, side > 0 ? HumanoidBones.LeftLowerArm : HumanoidBones.RightLowerArm);
             plan.Between(thigh, upper, (0, 0, 0), (side * 0.22, elbow - Shoulder, 0), side, start: -Socket, end: Gap / 2);
             plan.Between(shin, lower, (0, 0, 0), (side * -0.02, wrist - elbow, 0.12), -side, start: Gap / 2, end: 0);
             plan.Stone(fist, lower, (side * -0.02, wrist - elbow - (0.16 * size), 0.15), turn: 0.7 * side, scale: size);
@@ -199,6 +207,7 @@ public sealed class StoneWalkerGenerator : Generator<StoneWalkerRecipe, StoneWal
         private readonly Seed _seed = recipe.Seed;
         private readonly double _hipHeight = recipe.HipHeight;
         private readonly ImmutableArray<Bone>.Builder _bones = ImmutableArray.CreateBuilder<Bone>();
+        private readonly ImmutableArray<string>.Builder _names = ImmutableArray.CreateBuilder<string>();
         private readonly ImmutableArray<Leg>.Builder _legs = ImmutableArray.CreateBuilder<Leg>();
         private readonly ImmutableArray<float>.Builder _phases = ImmutableArray.CreateBuilder<float>();
         private readonly ImmutableArray<Swing>.Builder _swings = ImmutableArray.CreateBuilder<Swing>();
@@ -214,8 +223,11 @@ public sealed class StoneWalkerGenerator : Generator<StoneWalkerRecipe, StoneWal
         public int Bone(int parent, double x, double y, double z)
         {
             _bones.Add(new Bone(parent, Metres(x, y, z)));
+            _names.Add("");
             return _bones.Count - 1;
         }
+
+        public void Call(int bone, string name) => _names[bone] = name;
 
         // With a holder it sits on that bone's joint, and the legs that hang there so far have to end in it.
         public int Boulder(string name, double x, double y, double z, int holder = -1) =>
@@ -278,8 +290,8 @@ public sealed class StoneWalkerGenerator : Generator<StoneWalkerRecipe, StoneWal
 
         // A leg on one side, 1 for the left: its hip, where it stands, and how much of its length it uses at rest: little enough to
         // reach its foot over a whole stance on the flat. Without a foot of its own its shin ends in the ground. A knee bent sharply
-        // needs no gap: two round ends that meet at an angle leave more air than two in a line.
-        public void Leg(
+        // needs no gap: two round ends that meet at an angle leave more air than two in a line. Returns the thigh's bone; shin and foot follow it.
+        public int Leg(
             int parent, int side, (double X, double Y, double Z) hip, (double X, double Z) sole, double ankle, (double X, double Y, double Z) pole,
             double phase, double bend, int thigh, int shin, int foot, double footScale = 1, double kneeGap = Gap)
         {
@@ -306,7 +318,7 @@ public sealed class StoneWalkerGenerator : Generator<StoneWalkerRecipe, StoneWal
             if (foot < 0)
             {
                 Between(shin, lower, (0, 0, 0), shinTo, side, start: kneeGap, end: -0.05);
-                return;
+                return upper;
             }
 
             // Its underside a little in the ground, its middle a little ahead of the ankle; the shin reaches down to it over a hole.
@@ -314,6 +326,7 @@ public sealed class StoneWalkerGenerator : Generator<StoneWalkerRecipe, StoneWal
             var air = -sunk - (_ends[foot].Up * footScale);
             Between(shin, lower, (0, 0, 0), shinTo, side, start: kneeGap, end: air > Hole ? Line - air : 0);
             Add(foot, end, (0, sunk, 0.06), About(side > 0 ? 0.1 : Math.PI - 0.1), footScale);
+            return upper;
         }
 
         public void Swing(int bone, double phase, double angle) => _swings.Add(new Swing(bone, (float)phase, (float)angle));
@@ -342,7 +355,10 @@ public sealed class StoneWalkerGenerator : Generator<StoneWalkerRecipe, StoneWal
                 Swings = _swings.ToImmutable(),
             };
             return new StoneWalker(
-                new Skeleton(_bones.ToImmutable(), _legs.ToImmutable(), Head), gait, _rocks.ToImmutable(), _stones.ToImmutable(), (float)mass, (float)_radius);
+                new Skeleton(_bones.ToImmutable(), _legs.ToImmutable(), Head), gait, _rocks.ToImmutable(), _stones.ToImmutable(), (float)mass, (float)_radius)
+            {
+                Names = new BoneNames(_names.ToImmutable()),
+            };
         }
 
         private void Add(int rock, int bone, (double X, double Y, double Z) offset, Quaternion turn, double scale)
