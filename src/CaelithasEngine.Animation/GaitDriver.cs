@@ -77,10 +77,33 @@ public sealed class GaitDriver
     // How long before a leg needs it the body begins to sink, in seconds: about what its spring takes.
     private const double SinkAhead = 0.3;
 
+    // How much of its time on the ground a foot stands behind the body at most, beyond half of it.
+    private const double MostTrail = 0.42;
+
+    // A body that goes over its standing leg (Gait.Upright): how straight that leg gets, and a leg as it lands; how long before it lands a leg begins to pull the
+    // body down, and how long after it gives way, in strides; how fast the body follows, a stride; and over how much the way from one leg to the other is rounded, as a
+    // share of the leg.
+    private const float CarryingStretch = 0.995f;
+    private const float LandingStretch = 0.985f;
+    private const double PullsBefore = 0.21;
+    private const double GivesFor = 0.13;
+    private const double FollowPull = 43;
+    private const float Rounding = 0.007f;
+
     // From which share of half a stance's way to either side a foot begins to roll over its toe or back on its heel, and by which share
     // of its swing it is flat between the two.
     private const double RollFrom = 0.3;
+
+    // The same for a body that goes over its standing leg: its heel stays down until the other foot is about to land, or the knee behind would bend too early.
+    private const double UprightRollFrom = 0.6;
     private const double FlatBy = 0.5;
+
+    // When in its swing a foot is highest behind the body (Gait.Kick), and when that is over; and how far its sole turns up with that, in radians for each
+    // length of the lower leg it is up, and at most.
+    private const double KicksMostAt = 0.36;
+    private const double KicksUntil = 0.8;
+    private const double KickTurn = 1.9;
+    private const double MostKicked = 1.5;
 
     // When in its swing a leg folds the most at its second joint beyond what the first does (Leg.Fold), and when it is done with that: soon after the foot
     // has left the ground, and well before it lands, or the joint would open faster than an animal's does.
@@ -127,7 +150,14 @@ public sealed class GaitDriver
     private double _bobLoad;
     private double _thud;
     private Spring _height;
+    // The bones that hang on a foot, each after the one it hangs on.
+    private readonly int[] _onFeet;
     private Spring _pitch;
+    private Spring _vault;
+
+    // How far the ground falls on a metre ahead; only kept by a body with a gait that asks for it (Gait.Leans).
+    private Spring _fall;
+    private readonly bool _leans;
     private Spring _roll;
     private Spring _bob;
     private Spring _sink;
@@ -190,7 +220,9 @@ public sealed class GaitDriver
         var legs = skeleton.Legs;
         _feet = new Foot[legs.Length];
         _contacts = new FootContact[legs.Length];
+        _leans = LeansAtAll(gaits);
         _limbs = new (float, float, float, float, float)[legs.Length];
+        _onFeet = OnFeet(skeleton);
         _uppersAtRest = new Matrix4x4[legs.Length];
         _lowersAtRest = new Matrix4x4[legs.Length];
         _cannonsAtRest = new Matrix4x4[legs.Length];
@@ -308,6 +340,15 @@ public sealed class GaitDriver
 
         _ground = ground;
         _place = body.Place;
+        if (_leans)
+        {
+            var fall = Fall(ground, body);
+            for (var left = seconds; left > 1e-9; left -= SpringStep)
+            {
+                _fall.Advance(fall, 7, 1, Math.Min(left, SpringStep));
+            }
+        }
+
         var rate = StrideRate(motion, body);
         _phase = Wrap(_phase + (rate * seconds));
         GoOver(Math.Abs(motion.Speed), rate * seconds);
@@ -321,9 +362,50 @@ public sealed class GaitDriver
         Write(motion, body, rate, seconds);
     }
 
+    private static bool LeansAtAll(ReadOnlySpan<Gait> gaits)
+    {
+        foreach (var gait in gaits)
+        {
+            if (gait.Leans != 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static int[] OnFeet(Skeleton skeleton)
+    {
+        var follows = new bool[skeleton.Bones.Length];
+        var bones = new List<int>();
+        for (var i = 1; i < follows.Length; i++)
+        {
+            var parent = skeleton.Bones[i].Parent;
+            follows[i] = follows[parent] || skeleton.Legs.Any(leg => leg.Foot == parent);
+            if (follows[i])
+            {
+                bones.Add(i);
+            }
+        }
+
+        return [.. bones];
+    }
+
+    // How far the ground falls on a metre ahead, over a step's length.
+    private double Fall(ISurface ground, in BodyFrame body)
+    {
+        var half = _gait.Stride / 4.0;
+        return Math.Clamp((ground.Sample(Unit(body.Out(0, 0, -half))).Height - ground.Sample(Unit(body.Out(0, 0, half))).Height) / (2 * half), -1, 1);
+    }
+
+    // How much farther behind than ahead a foot stands here, as a share of its time on the ground.
+    private double Trails() => _leans ? Math.Clamp(_gait.Trail + (_gait.Leans * _fall.Value), -0.3, MostTrail) : _gait.Trail;
+
     // Puts every foot at its rest place, at once.
     private void Stand(ISurface ground, in BodyFrame body)
     {
+        _fall = new Spring(_leans ? Fall(ground, body) : 0);
         for (var i = 0; i < _feet.Length; i++)
         {
             var (place, normal) = OnGround(ground, body.Out(_skeleton.Legs[i].Sole));
@@ -341,7 +423,7 @@ public sealed class GaitDriver
         _height = new Spring(height);
         _pitch = new Spring(pitch);
         _roll = new Spring(roll);
-        (_bob, _sink, _across, _along, _lookYaw, _lookPitch, _thud) = (default, default, default, default, default, default, 0);
+        (_bob, _sink, _vault, _across, _along, _lookYaw, _lookPitch, _thud) = (default, default, default, default, default, default, default, 0);
     }
 
     // Strides a second: by the way the body and, in a turn, the feet go, and on until every foot stands well.
@@ -392,7 +474,7 @@ public sealed class GaitDriver
             // Its time to step, or late in it; or left so far behind that it can't wait for its time.
             var window = (share - _gait.Duty) / swing;
             var astray = Astray(leg, Aim(leg, motion, body, rate, 0), body);
-            var isLeftBehind = Astray(leg, body.Out(_skeleton.Legs[leg].Sole), body) > LeftBehind * _gait.Duty / 2 * Stride(motion);
+            var isLeftBehind = Astray(leg, body.Out(_skeleton.Legs[leg].Sole), body) > LeftBehind * _gait.Duty / 2 * Stride(motion) * (1 + (2 * Math.Abs(Trails())));
             if (!(window is >= 0 and < 0.5 && astray > Tolerance * _gait.Stride) && !isLeftBehind)
             {
                 return;
@@ -431,8 +513,11 @@ public sealed class GaitDriver
 
         var part = Smooth(foot.Swung);
         var step = (to - foot.From).Length();
-        var lift = _gait.Lift * Math.Clamp(step / (0.6 * _gait.Stride), 0.35, 1) * Math.Sin(Math.PI * Math.Pow(foot.Swung, 0.85));
-        foot.Place = foot.From + ((to - foot.From) * part) + (body.Up * lift);
+        var full = Math.Clamp(step / (0.6 * _gait.Stride), 0.35, 1);
+        foot.Kick = _gait.Kick * full * Kicks(foot.Swung);
+        var lift = (_gait.Lift * full * Math.Sin(Math.PI * Math.Pow(foot.Swung, 0.85))) + foot.Kick;
+        var way = _gait.Late == 0 ? part : Smooth(Math.Pow(foot.Swung, 1 + _gait.Late));
+        foot.Place = foot.From + ((to - foot.From) * way) + (body.Up * lift);
         foot.Normal = Unit((foot.FromNormal * (1 - part)) + (normal * part));
         foot.Heading = Unit((foot.FromHeading * (1 - part)) + (body.Ahead * part));
     }
@@ -450,9 +535,11 @@ public sealed class GaitDriver
         ref readonly var foot = ref _feet[leg];
         if (!foot.IsDown)
         {
-            return foot.Swung < FlatBy
+            // With a lower leg that comes up behind the sole turns up, too.
+            var kicked = foot.Kick == 0 ? 0 : (float)Math.Min(MostKicked, KickTurn * foot.Kick / Math.Max(1e-3, _limbs[leg].Lower));
+            return kicked + (foot.Swung < FlatBy
                 ? foot.LiftedRoll * (float)(1 - Smooth(foot.Swung / FlatBy))
-                : RollAt(leg, foot.To, body.Ahead, body, 0) * (float)Smooth((foot.Swung - FlatBy) / (1 - FlatBy));
+                : RollAt(leg, foot.To, body.Ahead, body, 0) * (float)Smooth((foot.Swung - FlatBy) / (1 - FlatBy)));
         }
 
         return RollAt(leg, foot.Place, foot.Heading, body, further);
@@ -463,7 +550,9 @@ public sealed class GaitDriver
     {
         var behind = double3.Dot(body.Out(_skeleton.Legs[leg].Sole) - place, heading) + further;
         var share = behind / (_gait.Duty * _gait.Stride / 2);
-        var part = (float)Smooth(Math.Clamp((Math.Abs(share) - RollFrom) / (1 - RollFrom), 0, 1));
+        share /= 1 + (2 * Math.Sign(share) * Trails());
+        var from = share > 0 ? RollFrom + ((UprightRollFrom - RollFrom) * _gait.Upright) : RollFrom;
+        var part = (float)Smooth(Math.Clamp((Math.Abs(share) - from) / (1 - from), 0, 1));
         return share > 0 ? _gait.Roll * part : -_gait.Strike * part;
     }
 
@@ -530,7 +619,7 @@ public sealed class GaitDriver
         }
 
         var pace = _feet[leg].IsDown ? 1 / (1 - _gait.Duty) : _feet[leg].Pace;
-        var ahead = Math.Min(MaxAhead, (((1 - swung) / pace) + (_gait.Duty / 2)) / rate);
+        var ahead = Math.Min(MaxAhead, (((1 - swung) / pace) + (_gait.Duty / 2) - (_gait.Duty * Trails())) / rate);
         var turn = motion.TurnRate * ahead;
         var way = motion.Speed * ahead;
         var (sin, cos) = Math.SinCos(turn);
@@ -689,6 +778,13 @@ public sealed class GaitDriver
             _contacts[i] = new FootContact(foot.Place, foot.Normal, foot.IsDown, foot.HasLanded);
         }
 
+        // Toes, or a spur: what hangs on a foot goes where the foot is now.
+        foreach (var i in _onFeet)
+        {
+            ref readonly var on = ref bones[rest[i].Parent];
+            bones[i] = new BoneTransform(on.Position + Vector3.Transform(rest[i].Position - rest[rest[i].Parent].Position, on.Rotation), on.Rotation);
+        }
+
         Quaternion Turn(float part) =>
             Quaternion.CreateFromAxisAngle(Vector3.UnitY, (float)_lookYaw.Value * part) * Quaternion.CreateFromAxisAngle(Vector3.UnitX, (float)-_lookPitch.Value * part);
     }
@@ -706,6 +802,7 @@ public sealed class GaitDriver
             if (swing.Bone == index)
             {
                 var angle = swing.Angle * Math.Min(1.2, _activity) * Math.Cos(2 * Math.PI * (_phase - swing.Phase)) * part;
+                angle += swing.Held == 0 ? 0 : swing.Held * Math.Min(1, _activity) * part;
                 bone = bone with { Rotation = bone.Rotation * Quaternion.CreateFromAxisAngle(Vector3.UnitX, (float)-angle) };
             }
         }
@@ -831,17 +928,68 @@ public sealed class GaitDriver
         // What has to be at once is where the spring goes on from, or the body would jump up again when the foot lifts.
         _sink.Raise(MathF.Min(now, most));
         var sink = MathF.Max(0, (float)_sink.Value);
+        if (_gait.Upright != 0)
+        {
+            sink += (Vault(bones, motion, body, rate, seconds, MathF.Min(now, most)) - sink) * _gait.Upright;
+        }
+
         for (var i = 0; i < bones.Length; i++)
         {
             bones[i] = bones[i] with { Position = bones[i].Position - new Vector3(0, sink, 0) };
         }
+    }
 
-        // How far a hip has to come down to be within reach of its foot.
-        static float Missing(Vector3 way, float reach)
+    // How far a hip has to come down to be within reach of its foot.
+    private static float Missing(Vector3 way, float reach)
+    {
+        var flat = (way.X * way.X) + (way.Z * way.Z);
+        return way.LengthSquared() > reach * reach ? way.Y - MathF.Sqrt(MathF.Max(0, (reach * reach) - flat)) : 0;
+    }
+
+    // How far a body comes down that goes over its standing leg: no farther than its legs need now, and in time for the one that lands.
+    private float Vault(ReadOnlySpan<BoneTransform> bones, in CreatureMotion motion, in BodyFrame body, double rate, double seconds, float least)
+    {
+        var need = 0f;
+        for (var i = 0; i < _feet.Length; i++)
         {
-            var flat = (way.X * way.X) + (way.Z * way.Z);
-            return way.LengthSquared() > reach * reach ? way.Y - MathF.Sqrt(MathF.Max(0, (reach * reach) - flat)) : 0;
+            ref readonly var foot = ref _feet[i];
+            var length = _limbs[i].Upper + _limbs[i].Lower + _limbs[i].Cannon;
+            var hip = Hip(i, bones, body, 0);
+            float own;
+            if (foot.IsDown)
+            {
+                var since = rate > 0 ? Wrap(_phase - _phases[i]) : 1;
+                var stretch = LandingStretch + ((CarryingStretch - LandingStretch) * (float)Smooth(Math.Min(1, since / GivesFor)));
+                own = Missing(hip - Ankle(i, foot.Place, body, Roll(i, body, 0)).Position, stretch * length);
+            }
+            else
+            {
+                var left = (1 - foot.Swung) / foot.Pace;
+                if (rate <= 0 || left >= PullsBefore)
+                {
+                    continue;
+                }
+
+                var (way, turn) = ((float)(motion.Speed * left / rate), (float)(motion.TurnRate * left / rate));
+                var then = hip + new Vector3(turn * hip.Z, 0, way - (turn * hip.X));
+                own = Missing(then - Ankle(i, foot.To, body, RollAt(i, foot.To, body.Ahead, body, way)).Position, LandingStretch * length) * (float)Smooth(1 - (left / PullsBefore));
+            }
+
+            // The larger of the two, but round where they cross.
+            var round = Rounding * length;
+            var apart = need - own;
+            need = need == 0 || own == 0 ? MathF.Max(need, own) : (need + own + MathF.Sqrt((apart * apart) + (round * round)) - (round / 4)) / 2;
         }
+
+        need = MathF.Min(need, 0.45f * _skeleton.Bones[0].Position.Y);
+        var pull = Math.Max(13, FollowPull * rate);
+        for (var left = seconds; left > 1e-9; left -= SpringStep)
+        {
+            _vault.Advance(need, pull, 1, Math.Min(left, SpringStep));
+        }
+
+        _vault.Raise(least);
+        return MathF.Max(0, (float)_vault.Value);
     }
 
     private void Bend(int leg, Span<BoneTransform> bones, in BodyFrame body)
@@ -948,6 +1096,9 @@ public sealed class GaitDriver
         return 1 + ((fold - 1) * part);
     }
 
+    private static double Kicks(double swung) =>
+        swung < KicksMostAt ? Smooth(swung / KicksMostAt) : swung < KicksUntil ? 1 - Smooth((swung - KicksMostAt) / (KicksUntil - KicksMostAt)) : 0;
+
     private static double Smooth(double x) => x * x * (3 - (2 * x));
 
     private static double3 Unit(double3 v) => v / v.Length();
@@ -983,6 +1134,16 @@ public sealed class GaitDriver
 
         public float Lift { get; private set; }
 
+        public float Kick { get; private set; }
+
+        public float Late { get; private set; }
+
+        public float Trail { get; private set; }
+
+        public float Leans { get; private set; }
+
+        public float Upright { get; private set; }
+
         public float Bob { get; private set; }
 
         public float Sway { get; private set; }
@@ -997,6 +1158,7 @@ public sealed class GaitDriver
             gait.Phases.CopyTo(Phases);
             (Duty, Stride, Speed, Lift) = (gait.Duty, gait.Stride, gait.Speed, gait.Lift);
             (Bob, Sway, Roll, Strike, Longest) = (gait.Bob, gait.Sway, gait.Roll, gait.Strike, gait.Longest);
+            (Kick, Late, Trail, Leans, Upright) = (gait.Kick, gait.Late, gait.Trail, gait.Leans, gait.Upright);
         }
 
         public void Set(Gait from, Gait to, float part)
@@ -1011,6 +1173,7 @@ public sealed class GaitDriver
             }
 
             (Duty, Stride, Speed, Lift) = (Between(from.Duty, to.Duty), Between(from.Stride, to.Stride), Between(from.Speed, to.Speed), Between(from.Lift, to.Lift));
+            (Kick, Late, Trail, Leans, Upright) = (Between(from.Kick, to.Kick), Between(from.Late, to.Late), Between(from.Trail, to.Trail), Between(from.Leans, to.Leans), Between(from.Upright, to.Upright));
             (Bob, Sway, Roll, Strike) = (Between(from.Bob, to.Bob), Between(from.Sway, to.Sway), Between(from.Roll, to.Roll), Between(from.Strike, to.Strike));
             Longest = from.Longest + ((to.Longest - from.Longest) * part);
 
@@ -1023,6 +1186,9 @@ public sealed class GaitDriver
         public bool IsDown;
         public bool HasLanded;
         public double Swung;
+
+        // How high it is up behind the body now, in metres, of what it is up at all.
+        public double Kick;
         public double Pace;
         public float LiftedRoll;
         public double3 Place;

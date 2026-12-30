@@ -3,7 +3,9 @@ using System.Numerics;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Procedural.Creatures;
+using CaelithasEngine.Procedural.Humans;
 using CaelithasEngine.Procedural.Tests.Creatures;
+using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasEngine.Animation.Tests;
 
@@ -432,6 +434,118 @@ public sealed class GaitDriverTests
             Assert.All(lifts, foot => Assert.InRange((foot[^1] - foot[0]) / (foot.Count - 1) / stride, 0.97, 1.03));
             Assert.InRange(stands / (600.0 * legs), gait.Duty - 0.03, gait.Duty + 0.03);
             Assert.True(body != "stones" || skeleton.Bones[0].Position.Y - lowest < 0.05f * skeleton.Bones[0].Position.Y, $"stop {stop}: its trunk falls by {(skeleton.Bones[0].Position.Y - lowest) * 100:F1} cm as it sets off");
+        }
+    }
+
+    // Two people of unlike build walk at their own pace on the level and down a slope of 8 degrees. In the middle of its stand the knee of the leg that carries them is nearly straight, the
+    // hips are highest there and lowest while both feet are down, by a few centimetres and without a jerk, and on the slope they hang hardly any lower. The toes stay on the feet all the time. Faster than their pace of changing over they run: off the
+    // ground for moments, with a foot that comes up high behind, and no knee ever as high as its hip, down the slope neither.
+    [Theory]
+    [InlineData(1.55f, 0f)]
+    [InlineData(1.85f, 1f)]
+    public void A_person_goes_over_a_nearly_straight_leg_and_runs(float height, float build)
+    {
+        var person = new HumanGenerator().Generate(HumanRecipe.From(height, Seed.From(3)) with { Male = build, Muscle = build, Weight = build }, new GenContext(new GenScratch(64 << 20)));
+        var (level, slope) = (Walks(0), Walks(-8));
+        TestContext.Current.TestOutputHelper?.WriteLine($"{height} m: knee {level.Knee:F0} degrees, hips up by {level.Rise * 100:F1} cm, changing by {level.Jerk * 1000:F1} mm a Frame; downhill {slope.Knee:F0}, {slope.Rise * 100:F1}, {slope.Jerk * 1000:F1}, and {(level.Lowest - slope.Lowest) * 100:F1} cm lower");
+        foreach (var walk in (ReadOnlySpan<(float Knee, float Rise, float Lowest, float Jerk)>)[level, slope])
+        {
+            Assert.InRange(walk.Knee, 0, 22);
+            Assert.InRange(walk.Rise / height, 0.01f, 0.04f);
+            Assert.InRange(walk.Jerk, 0, 0.006f);
+        }
+
+        Assert.InRange((level.Lowest - slope.Lowest) / height, -0.03f, 0.03f);
+        foreach (var degrees in (ReadOnlySpan<double>)[0, -8])
+        {
+            var (flies, kick, knee) = Runs(degrees);
+            TestContext.Current.TestOutputHelper?.WriteLine($"{height} m, running at {degrees}: off the ground {flies:P0}, foot up by {kick * 100:F0} cm, knee {knee * 100:F0} cm below its hip at least");
+            Assert.InRange(flies, 0.1f, 0.35f);
+            Assert.InRange(kick / height, 0.15f, 0.35f);
+            Assert.True(knee > 0.1f * height, "A knee comes up as high as its hip.");
+        }
+
+        // How much of the time no foot is down, how far an ankle comes up, and how far a knee stays below its hip.
+        (float Flies, float Kick, float Knee) Runs(double degrees)
+        {
+            var (ground, driver) = (new Slope(degrees), new GaitDriver(person.Skeleton, [person.Gait, .. person.Faster]));
+            var (speed, leg) = (person.Faster[0].Speed, person.Skeleton.Legs[0]);
+            var (flies, low, high, knee) = (0, float.PositiveInfinity, float.NegativeInfinity, float.PositiveInfinity);
+            for (var frame = 0; frame < 1200; frame++)
+            {
+                var angle = frame * Frame * speed / ground.Radius;
+                driver.Advance(ground, new CreatureMotion(new double3(0, Math.Cos(angle), Math.Sin(angle)), new double3(0, -Math.Sin(angle), Math.Cos(angle)), speed), Frame);
+                if (frame >= 600)
+                {
+                    var bones = driver.Pose.Bones;
+                    flies += driver.Feet[0].IsDown || driver.Feet[1].IsDown ? 0 : 1;
+                    (low, high) = (MathF.Min(low, bones[leg.Foot].Position.Y), MathF.Max(high, bones[leg.Foot].Position.Y));
+                    knee = MathF.Min(knee, bones[leg.Upper].Position.Y - bones[leg.Lower].Position.Y);
+                }
+            }
+
+            return (flies / 600f, high - low, knee);
+        }
+
+        // The most a knee bends from 0.2 to 0.35 of a stride after its foot has landed, how much higher the hips are then than with both feet down, and how low they get.
+        (float Knee, float Rise, float Lowest, float Jerk) Walks(double degrees)
+        {
+            var (ground, driver) = (new Slope(degrees), new GaitDriver(person.Skeleton, person.Gait));
+            var (landed, knee, lowest, jerk) = (0, 0f, float.PositiveInfinity, 0f);
+            var (carried, shared, before, went) = (new List<float>(), new List<float>(), 0f, 0f);
+            for (var frame = 0; frame < 1200; frame++)
+            {
+                var angle = frame * Frame * person.Gait.Speed / ground.Radius;
+                driver.Advance(ground, new CreatureMotion(new double3(0, Math.Cos(angle), Math.Sin(angle)), new double3(0, -Math.Sin(angle), Math.Cos(angle)), person.Gait.Speed), Frame);
+                landed = driver.Feet[0].HasLanded ? frame : landed;
+                var leg = person.Skeleton.Legs[0];
+                var bones = driver.Pose.Bones;
+                var hips = (float)(driver.Pose.Origin.Length() - ground.Radius - (angle * ground.Radius * Math.Tan(degrees * Math.PI / 180))) + bones[0].Position.Y;
+                var toes = person.Names.IndexOf(HumanoidBones.LeftToes);
+                Assert.Equal(Vector3.Distance(person.Skeleton.Bones[leg.Foot].Position, person.Skeleton.Bones[toes].Position), Vector3.Distance(bones[leg.Foot].Position, bones[toes].Position), 1e-4f);
+                if (frame > 400)
+                {
+                    var part = (frame - landed) * Frame * person.Gait.Speed / person.Gait.Stride;
+                    if (part is > 0.2 and < 0.35)
+                    {
+                        var (thigh, shank) = (bones[leg.Lower].Position - bones[leg.Upper].Position, bones[leg.Foot].Position - bones[leg.Lower].Position);
+                        knee = MathF.Max(knee, MathF.Acos(Vector3.Dot(thigh, shank) / (thigh.Length() * shank.Length())) * 180 / MathF.PI);
+                        carried.Add(hips);
+                    }
+
+                    if (driver.Feet[0].IsDown && driver.Feet[1].IsDown)
+                    {
+                        shared.Add(hips);
+                    }
+
+                    (lowest, jerk) = (MathF.Min(lowest, hips), MathF.Max(jerk, MathF.Abs(hips - before - went)));
+                }
+
+                (before, went) = (hips, hips - before);
+            }
+
+            return (knee, carried.Max() - shared.Min(), lowest, jerk);
+        }
+    }
+
+    // Ground that rises or falls evenly along +Z.
+    private sealed class Slope(double degrees) : ISurface
+    {
+        public double Radius => 6_371_000;
+
+        public bool IsForLookingOnly => false;
+
+        public HeightRange Bounds(NodeId node) => new(-100, 100);
+
+        public SurfaceEstimate Estimate(NodeId node) => new(0, 0.3f, 0);
+
+        public void Build(NodeId node, SurfaceChunk chunk) => throw new NotSupportedException();
+
+        public SurfaceSample Sample(double3 direction)
+        {
+            var (tan, along) = (Math.Tan(degrees * Math.PI / 180), Math.Atan2(direction.Z, direction.Y));
+            var normal = new double3(0, Math.Cos(along) + (Math.Sin(along) * tan), Math.Sin(along) - (Math.Cos(along) * tan));
+            return new SurfaceSample(along * Radius * tan, normal / normal.Length());
         }
     }
 

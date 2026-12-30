@@ -8,7 +8,7 @@ using CaelithasEngine.Procedural.Creatures;
 namespace CaelithasEngine.Procedural.Humans;
 
 /// <summary>
-/// The human Generator: a person's bones from a <see cref="HumanRecipe"/>, and how they walk (docs/design/humans.md). It takes a few
+/// The human Generator: a person's bones from a <see cref="HumanRecipe"/>, and how they walk and run (docs/design/humans.md). It takes a few
 /// milliseconds, and the first one more, to unpack the base body: ask for it on a worker, not in a Frame. All of its output is Gameplay Output.
 /// </summary>
 [Deterministic]
@@ -20,6 +20,15 @@ public sealed class HumanGenerator : Generator<HumanRecipe, Human>
     private const double Lift = 0.097;
     private const double Sway = 0.027;
 
+    // Where the walk goes over into a run, by Froude's number, and the run: 3 m/s for the same person. Duty, stride and rise are of 860 runners, between what they did at 2.75 m/s and would at 3.5, all else is read off two
+    // men who run past, a picture every 40 ms (docs/design/humans.md).
+    private const double RunsFrom = 0.5;
+    private const double RunPace = 0.986;
+    private const double RunStride = 2.37;
+    private const double RunLift = 0.14;
+    private const double RunKick = 0.27;
+    private const double RunBob = 0.08;
+
     // Where the sole is under the foot, as shares of its length: from the heel, and from there to where it rolls over the toes.
     private const double Heel = 0.38;
     private const double Toe = 0.52;
@@ -28,7 +37,7 @@ public sealed class HumanGenerator : Generator<HumanRecipe, Human>
     public override string Id => "human";
 
     /// <inheritdoc/>
-    public override int Version => 1;
+    public override int Version => 2;
 
     /// <inheritdoc/>
     /// <exception cref="ArgumentOutOfRangeException">A number of the Recipe is out of range.</exception>
@@ -47,17 +56,44 @@ public sealed class HumanGenerator : Generator<HumanRecipe, Human>
             Speed = (float)Math.Sqrt(Pace * recipe.Gravity * hips),
             Lift = (float)(Lift * hips),
             Sway = (float)(Sway * hips),
-            Roll = 0.75f,
-            Strike = 0.35f,
+            Upright = 1,
+            Trail = 0.05f,
+            Leans = 1,
+            Roll = 0.95f,
+            Strike = 0.5f,
+            Until = (float)Math.Sqrt(RunsFrom * recipe.Gravity * hips),
             Swings =
             [
                 new(HumanBones.Index(HumanoidBones.LeftUpperArm), 0.5f, 0.30f), new(HumanBones.Index(HumanoidBones.LeftLowerArm), 0.55f, 0.18f),
                 new(HumanBones.Index(HumanoidBones.RightUpperArm), 0, 0.30f), new(HumanBones.Index(HumanoidBones.RightLowerArm), 0.05f, 0.18f),
             ],
         };
+        var run = new Gait
+        {
+            Phases = [0, 0.5f],
+            Duty = 0.37f,
+            Stride = (float)(RunStride * hips),
+            Speed = (float)Math.Sqrt(RunPace * recipe.Gravity * hips),
+            Lift = (float)(RunLift * hips),
+            Kick = (float)(RunKick * hips),
+            Late = 0.4f,
+            Upright = 1,
+            Trail = 0.2f,
+            Leans = 1,
+            Bob = (float)(RunBob * hips),
+            Sway = (float)(0.3 * Sway * hips),
+            Roll = 1,
+            Strike = 0.15f,
+            Swings =
+            [
+                new(HumanBones.Index(HumanoidBones.LeftUpperArm), 0.36f, 0.42f, Held: -0.3f), new(HumanBones.Index(HumanoidBones.LeftLowerArm), 0.4f, 0.15f, Held: 1.5f),
+                new(HumanBones.Index(HumanoidBones.RightUpperArm), 0.86f, 0.42f, Held: -0.3f), new(HumanBones.Index(HumanoidBones.RightLowerArm), 0.9f, 0.15f, Held: 1.5f),
+                new(HumanBones.Index(HumanoidBones.Spine), 0, 0, Held: -0.1f),
+            ],
+        };
         var eyes = body.Joints[HumanBones.Index(HumanoidBones.LeftEye)].Y;
         return new Human(
-            new Skeleton(bones, [left, right], HumanBones.Index(HumanoidBones.Head)), new BoneNames([.. HumanBones.All.Select(static bone => bone.Name)]), gait, (float)body.Height, (float)eyes);
+            new Skeleton(bones, [left, right], HumanBones.Index(HumanoidBones.Head)), new BoneNames([.. HumanBones.All.Select(static bone => bone.Name)]), gait, [run], (float)body.Height, (float)eyes);
     }
 
     private static Leg LegOf(HumanBody body, int upper)

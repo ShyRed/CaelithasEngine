@@ -1,6 +1,6 @@
 # B6: a herd that grazes, keeps together and flees
 
-Status: **accepted** on 2026-12-30, parts 1 to 4 built · Slice B6 of [M4](m4-bodies-in-motion.md). Design: [herds.md](../design/herds.md). [M] measured, [calc] reckoned, [A] judgement.
+Status: **accepted** on 2026-12-30, parts 1 to 5 built · Slice B6 of [M4](m4-bodies-in-motion.md). Design: [herds.md](../design/herds.md). [M] measured, [calc] reckoned, [A] judgement.
 
 **At the end:** eight hinds graze in the meadow, heads down, a step at a time. Now and then one looks up. They drift on together. When you come nearer heads go up and they walk off; run at them and they trot away, stop at a distance, look back and graze again.
 
@@ -18,7 +18,7 @@ Status: **accepted** on 2026-12-30, parts 1 to 4 built · Slice B6 of [M4](m4-bo
 | 2 | Shying: looking up, walking off, hurrying off. Built | You walk up to them, then run; sheep that mind a dog and no people, in the tests |
 | 3 | A second gait and going over from one to the other, for two legs as well as four: they trot away. Built | The same, faster |
 | 4 | Movements at rest: a flick of the tail, an ear that turns, as data for any body with named bones (maintainer, 2026-12-30). Built | They do it while they stand and graze; a stone walker that lifts an arm, in the tests |
-| 5 | A person's run, and shorter strides downhill, for two legs and four | A person |
+| 5 | A person's run, and a foot that lands closer under the body downhill; first an upright walk (maintainer, 2026-12-30). Built | A person |
 | 6 | Hinds that differ a little in size, girth and coat; a pale patch on the rump and a tail that stands out from it, brownish with a darker line | A herd, not eight copies |
 
 ## Budget

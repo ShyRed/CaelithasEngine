@@ -19,6 +19,27 @@ A `GaitDriver` takes one gait or several, slowest first: a walk and a trot, a wa
 - **Tested where it is hardest:** at speeds that waver around the change for eight seconds, on two, four and six legs, no body moves more suddenly than its own steady gaits do by themselves, but for a quarter.
 - **One gait alone** gives the poses it always gave, to the bit.
 
+## A body that goes over its standing leg
+
+By itself a body stays as low all the time as its longest step needs. That suits a deer or a stone; a person looked as if crouching, with 39 to 55 degrees of bend in the knee that carries. Each is a number of the `Gait`, off by default, and then the poses are as before to the bit:
+
+- **`Upright`:** the body goes as high as the leg that stands allows, and is down in time for the one that lands. Its heel stays down until then.
+- **`Trail`:** how much farther behind the hip than ahead of it a foot stands. A runner lands nearly under the body.
+- **`Leans`:** how much of that comes from the slope. With 1 the body goes down as far at 15 degrees downhill as on the level [calc]. Not shorter strides: at a steady speed runners' are hardly shorter downhill, about 4% at 10 degrees ([review in a 2026 study](https://pmc.ncbi.nlm.nih.gov/articles/PMC13635875/)) [S].
+- **`Kick` and `Late`:** a foot that comes up behind until the lower leg is level, and goes ahead late.
+- **`Swing.Held`:** what a bone swings about: bent elbows, a trunk that leans.
+
+| A person, on the level | Published | Walk, 1.4 m/s [M] | Run, 3 m/s [M] |
+| --- | --- | --- | --- |
+| Knee at landing | 5 to 11 degrees ([1](https://pmc.ncbi.nlm.nih.gov/articles/PMC13429743/)) [S]; run 13 | 13 | 14 |
+| Knee that carries | about 20 as it takes the weight ([2](https://bmclab.pesquisa.ufabc.edu.br/wp-content/uploads/2023/07/Campos-2022-Kinematics-predictors-of-spatiotemporal-parameters-during-gait-differ-by-age-in-healthy-individuals.pdf)) [S]; run 43 to 46 | 25, then 14 to 18 | 33 |
+| Knee in the swing | about 60; run 87 to 89 [S] | 55 | 94 |
+| Hips up and down | 4.4 to 4.8 cm, the body's middle ([3](https://www.rehab.research.va.gov/jour/04/41/6/orendurff.html)) [S]; run 7.7 | 5.0 | 6.9 |
+
+They are the base that ready-made clips are to ride on (maintainer, 2026-12-30), so arms, shoulders and hands are left plain.
+
+**What hangs on a foot follows it.** Toes were left behind where the leg would hang straight, up to half a metre away, and drew the boots out.
+
 ## A knee that folds more than the elbow
 
 A leg of three segments folds at both joints together (`ThreeBoneIk`). A hind leg does so evenly; a deer's foreleg folds more at the knee as it swings. `Leg.Fold` says how much more, 1 by default. It rises until 0.4 of the swing and is gone by 0.7: a leg that stands bends evenly, and one share for all of the swing opened the knee faster than an animal's. Held against Muybridge's elk (plate 692):
