@@ -99,5 +99,5 @@ This came with the second part and nobody saw it, as no planet of the menu has l
 | A region's rivers and lakes, mean of 4 | 114 ms | 282 ms |
 | Laying out a body's waters, once | 0.63 s | 1.16 s |
 
-- **Too dear, and to be mended before a planet of the menu has lakes:** a region with lakes takes 1.7 times as long as one without, solve and rivers together.
-- **Mended once already:** 354 ms for a region's rivers and 1.54 s for the waters, as the ground of all cells of nine solves was worked out and rivers were asked for place by place. A launch before gave 159 and 166 ms for the solve, so its share is somewhere between 5 and 9%.
+- **That was too dear:** a region with lakes took 1.7 times as long as one without, solve and rivers together. The first form had taken 354 ms for a region's rivers and 1.54 s for the waters.
+- **Mended by a profile** (2026-12-30, beside other jobs, so shares and no times): four fifths of what lakes cost there went into which cells lakes give up to rivers, as a rough look let some percent of all rivers of the body pass as near to a lake, and each was walked in 128 steps. Now that look is exact, a river is tried at 8 places and walked only where it comes near, and one that ends in the sea looks for no shore. A region's rivers take about 1.26 times as long as without lakes, by their shares, and with the solve about 1.15. **The seconds are still to be measured.**
