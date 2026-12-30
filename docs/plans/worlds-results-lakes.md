@@ -109,5 +109,14 @@ Built after [the design](../design/lakes.md#dry-beds), and seen on a trial plane
 - **What the first tries got wrong:** floors stood up to 6 m uneven, as a river's valley rises to its sides on level ground too. In deep basins three times today's water would have reached up to 610 m over its level, and all that ground would have been cut away: now 60 m at most. A large river on its way to one basin crossed the bed of another, dropped to its floor and rose again by up to 37 m.
 - **The shore in a bed** came out as a ruler's curve with teeth from 4 km up, with a floor level to 16 cm and a bank of half a metre in 30 m. With a floor level to 35 cm and a slope of half a metre over some hundred metres it runs in bays.
 - **Beside a photograph** of Lake Abert (USGS, towards the sun), at equal angles, High, two lakes: hills have 0.36 and 0.54 of the salt's brightness, and 0.19 there. The salt near by varies by 24 and 20% at 0.13°, and by 37% there.
-- **Not good yet:** a view full of salt is dark, as `AutoExposure.Landscape` darkens ground as bright as snow by day too. From 4 km up faint rows show in far salt. Where a lake's shore lies nearly level, a comb of short dashes runs along it, seen from 150 m up.
+- **Rougher close up** (2026-12-30, with the planet): cracks are longer, broken and ragged (`CrustGround.Ragged`), with a raised lip. With the exposure for bright ground the salt near by has 0.28 and 0.24 of white, and 0.31 there; it varies by 30 and 28% at 0.13°, at Low by 25 and 22%.
+- **Not good yet:** from 4 km up faint rows show in far salt. Where a lake's shore lies nearly level, a comb of short dashes runs along it, seen from 150 m up.
 - **Not measured:** what beds cost in a region's rivers, and what salt and water in view cost to draw.
+
+### The planet "Salt Lakes"
+
+Warm, 25 °C, dry, a third sea: the first planet of the menu with lakes (`Lakes.Natural`). The player lands on salt, with water and hills in view where there are any.
+
+- **The map has more salt than the ground.** A search for salt looked at 40 places up close at each of three hours, starting from the map's salt. At 27, 13 and 23 of them it found some within 5 km. That is no fair sample, as a search likes shores and the feet of mountains.
+- **So at one of six hours the player lands beside the salt,** on a dry shore. Seven of the eight best places then lie in one basin by the sea, as water in view counts: 16 to 73 m high on the map, and grass, a shore or sea on the ground. Inland there is salt at that hour too. Why that basin comes out otherwise up close isn't known.
+- **Tried and left out:** letting the search judge a place by the class of its own map cell. The hour stayed as it was, and four landings of two other planets moved.

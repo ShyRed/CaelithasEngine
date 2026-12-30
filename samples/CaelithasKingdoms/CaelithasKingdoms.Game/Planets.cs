@@ -78,6 +78,16 @@ internal static class Planets
         {
             About = "Hot, 40 °C, and without any water. Heights nearly twice Earth's.",
         },
+        new("Salt Lakes", BodyRecipe.Desert with
+        {
+            Seed = Seed.From(6), OceanShare = 0.35, MeanTemperature = 298, TemperatureContrast = 1, SeasonSwing = 1, Relief = 1.4, Landforms = new Landforms { YoungRanges = 0.6 },
+            Lakes = Lakes.Natural,
+        })
+        {
+            About = "Warm, 25 °C, and dry. Lakes without a way out, in wide flats of salt.",
+            // On the salt itself, with water and hills in view where there are any: the best of many places, as the map can't tell where the salt ends.
+            Tag = new PlanetTag(new LookoutWishes { Grounds = ["salt flat"], Water = 3, Cells = 200, Tries = 8, Enough = double.PositiveInfinity }),
+        },
         new("Ice World", BodyRecipe.Frozen with { Seed = Seed.From(7), OceanShare = 0.6, SurfaceClasses = WhiteAllOver })
         {
             About = "Frozen from pole to pole all year, −60 °C.",
