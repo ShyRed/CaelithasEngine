@@ -891,10 +891,11 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     {
         if (!IsOnBody && !(_away is null ? stop.Is.Home : stop.Is.World))
         {
-            throw new InvalidOperationException(_away is null ? $"The stop {stop.Name} needs another world: --world and --go first." : $"On another world there are the stops land, orbit and globe, not {stop.Name}: --home first.");
+            throw new InvalidOperationException(_away is null ? $"The stop {stop.Name} needs another world: --world and --go first." : $"On another world there are the stops land, orbit, globe and at:, not {stop.Name}: --home first.");
         }
 
-        var (direction, heading) = _away is { Landing: { } landing } ? (landing.Place, landing.Heading)
+        var (direction, heading) = _away is not null && stop.Name == "at" ? BodyPlaces.At(stop)
+            : _away is { Landing: { } landing } ? (landing.Place, landing.Heading)
             : _generated is { } body ? body.Find(stop, _startDirection)
             : (_startDirection, _startHeading);
         if (_generated is not null)
