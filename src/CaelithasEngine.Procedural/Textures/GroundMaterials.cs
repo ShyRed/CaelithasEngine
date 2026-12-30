@@ -175,7 +175,11 @@ public static class GroundMaterials
         var lumps = Bent(g.Worley(WorleyKind.Cell, (humps * 2) + 1, 4));
         var broken = g.Levels(its, 0.62, 0.66);
         var pieces = Sum(g, (g.Blend(BlendMode.Multiply, hump, g.Levels(lump, 0, 1, 0.26, 0.75)), 1), (lumps, 0.1));
-        var form = g.Blend(BlendMode.Lerp, hump, pieces, broken);
+
+        // In places they have run into each other: with a crease around each it would look paved.
+        var fused = g.Levels(g.Noise(NoiseKind.Fbm, humps + 1, 3, 17), 0.46, 0.56);
+        var swell = g.Levels(g.Noise(NoiseKind.Fbm, humps, 2, 18), 0.3, 0.7, 0.45, 1);
+        var form = g.Blend(BlendMode.Lerp, g.Blend(BlendMode.Lerp, hump, pieces, broken), swell, fused, opacity: 0.9);
 
         // The skin wrinkles across the flow, on each hump in waves of its own, more in some places than in others.
         var down = (int)Math.Round(0.75 * tile / ground.WrinkleMetres);

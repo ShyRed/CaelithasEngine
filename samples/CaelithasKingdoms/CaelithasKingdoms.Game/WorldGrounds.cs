@@ -26,7 +26,7 @@ internal static class WorldGrounds
 
     private static readonly RockWeathering Flow = new() { Strength = 0.6f, Width = 30, Longer = 1.5f, Cracks = 0.6f };
     private static readonly RockWeathering Wall = new() { Strength = 0.7f, Width = 24, Longer = 4, Cracks = 0.5f };
-    private static readonly RockWeathering Cinder = new() { Strength = 0.25f, Width = 60, Longer = 8, Cracks = 0 };
+    private static readonly RockWeathering Cinder = new() { Strength = 0.35f, Width = 60, Longer = 8, Cracks = 0 };
 
     // home: the home's material, whose layers all of these use.
     public static GroundByClass Of(WorldKind kind, TerrainMaterial home)
