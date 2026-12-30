@@ -29,6 +29,9 @@ internal sealed class PlaceClasses
     // By how much of itself the edges' noise moves a distance from a river: its bank is wide here and narrow there, as beside real ones.
     private const double RaggedBank = 0.5;
 
+    // As far from a river's water, in its widths, as a place with no bank lies: a number, as differences are taken of it.
+    private const double NoBank = 1e9;
+
     // Lines of a Node on which the Climate is read, less one, and the quads between two.
     private const int Lines = 8;
     private const int Apart = SurfaceChunk.Quads / Lines;
@@ -467,14 +470,15 @@ internal sealed class PlaceClasses
         : SurfaceLiquid.None;
 
     // How far from a river's water, in its widths (SurfaceClass.FromWater): of those near the one it is nearest to so. 0 beside a lake, which has no width.
+    // Past a river's first or last place that is under 0, and there it has no banks, though its level goes on around its spring.
     private static double FromWaterOf(in LiquidSample water)
     {
-        var nearest = Math.Min(From(water.Across, water.RiverWidth, water.Inside), From(water.OtherAcross, water.OtherWidth, water.OtherInside));
-        return double.IsFinite(nearest) ? nearest : 0;
+        return water.RiverWidth == 0 && water.OtherWidth == 0 ? 0
+            : Math.Min(From(water.Across, water.RiverWidth, water.Inside), From(water.OtherAcross, water.OtherWidth, water.OtherInside));
 
         static double From(double across, double width, double inside)
         {
-            var from = width > 0 ? (Math.Abs(across) / width) - 0.5 : double.PositiveInfinity;
+            var from = width > 0 ? (Math.Abs(across) / width) - 0.5 : NoBank;
             // Two to the power of twice the bend.
             return from > 0 && inside != 0 ? from * DetMath.Exp(-1.3862943611198906 * inside) : from;
         }
