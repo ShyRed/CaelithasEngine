@@ -34,6 +34,7 @@ public static class CookCommand
     public const string Usage = """
         Usage: Cook <source folder> --out <pack.cpack> [--cache <folder>] [--no-cache] [--rebuild-cache]
                Cook <source folder> --check [--out <pack.cpack>]
+               Cook --human-base <MakeHuman's data> --source <where it is from> --out <assets folder>
 
         Cooks every source in the folder into one Pack and writes cook.lock.json beside the sources; commit the lock.
           --out <file>      the Pack to write, or with --check, a Pack to compare with the lock
@@ -41,6 +42,7 @@ public static class CookCommand
           --cache <folder>  the Asset Cache folder (default: the user's cache folder for CaelithasEngine.Cook)
           --no-cache        import every source and keep nothing
           --rebuild-cache   import every source and replace what the cache holds
+          --human-base      pack the body all Humans are made from, with the Provenance of each file, for the engine's own Assets
         Exit codes: 0 done or up to date, 1 a problem with the sources, the lock or the Pack, 2 bad usage.
         """;
 
@@ -61,6 +63,11 @@ public static class CookCommand
         ArgumentNullException.ThrowIfNull(args);
         ArgumentNullException.ThrowIfNull(importers);
         ArgumentNullException.ThrowIfNull(output);
+        if (args.Contains(Humans.HumanBaseCommand.Option))
+        {
+            return Humans.HumanBaseCommand.Run(args, output);
+        }
+
         if (!TryParse(args, out var options, out var usageError))
         {
             output.WriteLine(usageError);

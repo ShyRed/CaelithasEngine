@@ -6,7 +6,7 @@ How a folder of source Assets becomes the Pack a game ships, how CI knows the co
 
 ## Design
 
-`Cook <source folder> --out <pack.cpack>` cooks every source in the folder into one Pack and writes `cook.lock.json` beside the sources. `Cook <source folder> --check [--out <pack>]` writes nothing and fails on a stale lock or Pack or a source without Provenance. `CookCommand` and `IImporter` carry the mechanics in their XML docs.
+`Cook <source folder> --out <pack.cpack>` cooks every source in the folder into one Pack and writes `cook.lock.json` beside the sources. `Cook <source folder> --check [--out <pack>]` writes nothing and fails on a stale lock or Pack or a source without Provenance. `CookCommand` and `IImporter` carry the mechanics in their XML docs. `Cook --human-base` is apart from all this: it packs an Asset of the engine's own ([humans.md](humans.md#data)).
 
 | Topic | Decision | Why |
 | --- | --- | --- |
