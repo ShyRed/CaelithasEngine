@@ -22,6 +22,9 @@ internal interface IMeshSkin
     /// <summary>Whether a level that can't be kept closed may become the convex hull of the level it came from.</summary>
     bool IsHullFine { get; }
 
+    // Whether an edge that one sheet has twice is flipped at the first try, not only where nothing else helped.
+    bool FlipsAtOnce => false;
+
     /// <summary>Gives every vertex its normal and its colour word.</summary>
     /// <param name="mesh">The mesh.</param>
     /// <param name="snap">Whether to move the vertices onto the surface first.</param>
@@ -145,19 +148,28 @@ internal static class SurfaceMesher
     // Simplifies source into destination within the budget, dropping folds, and keeps the result only if it is closed and faces
     // outwards (a simplifier can turn a mesh of a few triangles inside out, which stays closed). Otherwise it tries 90% and 80% of the
     // budget, then takes the convex hull of at most budget / 2 + 2 of the source's vertices, which is closed, within the budget and
-    // inside the collider. Where a hull is no likeness of the solid, it tries down to 40% and then gives up: a negative number.
+    // inside the collider. Where a hull is no likeness of the solid, it tries down to 40%, then all of that again with flipped edges, and
+    // then gives up: a negative number.
     // Returns the error.
     public static float Reduce<TSkin>(in MeshDraft source, ref MeshDraft destination, int budget, float maxError, Span<Corner> corners, in TSkin skin, in GenContext context)
         where TSkin : struct, IMeshSkin
     {
         var scratch = context.Scratch;
-        for (var tenths = 10; tenths >= (skin.IsHullFine ? 8 : 4); tenths--)
+
+        // Edges are flipped only where nothing else helped, so that what closes without keeps its shape to the bit.
+        var steps = skin.IsHullFine ? 3 : skin.FlipsAtOnce ? 7 : 14;
+        for (var step = 0; step < steps; step++)
         {
+            var tenths = 10 - (step % 7);
             var result = source.Simplify(ref destination, budget * tenths / 10, maxError);
             destination.DropFolds();
             if (!skin.IsHullFine && !IsClosed(destination.Indices, corners))
             {
                 Unpinch(ref destination, context);
+                for (var time = 0; (step >= 7 || skin.FlipsAtOnce) && time < 4 && !IsClosed(destination.Indices, corners); time++)
+                {
+                    FlipDoubled(ref destination, context);
+                }
             }
 
             if (destination.Triangles >= 4 && IsClosed(destination.Indices, corners) && Volume(destination).Volume > 0)
@@ -244,7 +256,7 @@ internal static class SurfaceMesher
                 Turn(mesh, around);
             }
 
-            // Each one that runs down takes the next free one that runs up. One sheet that meets itself along the whole edge stays joined.
+            // Each one that runs down takes the next free one that runs up. One sheet that meets itself along the whole edge stays joined: FlipDoubled mends that.
             for (var ahead = 1; ahead < around.Length; ahead++)
             {
                 for (var i = 0; i < around.Length; i++)
@@ -301,6 +313,75 @@ internal static class SurfaceMesher
         {
             (a, b) = (Root(sheet, a), Root(sheet, b));
             sheet[Math.Max(a, b)] = Math.Min(a, b);
+        }
+    }
+
+    // One sheet that touches itself has the same edge twice, as where a simplifier closes a mouth, and no copy of a vertex parts the two. So one
+    // of them becomes the other diagonal between its two triangles, if there isn't one already. It adds nothing, and leaves alone what it can't mend.
+    public static void FlipDoubled(ref MeshDraft mesh, scoped in GenContext context)
+    {
+        var count = mesh.IndexCount;
+        var sides = context.Rent<Side>(count).Span;
+        for (var k = 0; k < count; k++)
+        {
+            var (a, b) = (mesh.Indices[k], mesh.Indices[After(k)]);
+            sides[k] = new Side(((ulong)Math.Min(a, b) << 32) | Math.Max(a, b), k, a < b, 0);
+        }
+
+        sides.Sort(static (x, y) => x.Edge != y.Edge ? x.Edge.CompareTo(y.Edge) : x.Corner.CompareTo(y.Corner));
+        var isTurned = context.Rent<bool>(count / 3).Span;
+        isTurned.Clear();
+        for (var start = 0; start < count;)
+        {
+            var end = start + 1;
+            while (end < count && sides[end].Edge == sides[start].Edge)
+            {
+                end++;
+            }
+
+            var around = sides[start..end];
+            start = end;
+            if (around.Length <= 2)
+            {
+                continue;
+            }
+
+            Turn(mesh, around);
+            for (var i = 0; i < around.Length; i++)
+            {
+                // The two with solid between them, and what lies across the edge from each.
+                var (one, other) = (around[i], around[(i + 1) % around.Length]);
+                var (left, right) = (mesh.Indices[After(After(one.Corner))], mesh.Indices[After(After(other.Corner))]);
+                if (one.IsUp || !other.IsUp || left == right || isTurned[one.Corner / 3] || isTurned[other.Corner / 3] || Has(sides, left, right))
+                {
+                    continue;
+                }
+
+                mesh.Rehang(After(one.Corner), (int)right);
+                mesh.Rehang(After(other.Corner), (int)left);
+                (isTurned[one.Corner / 3], isTurned[other.Corner / 3]) = (true, true);
+                break;
+            }
+        }
+
+        static int After(int corner) => corner % 3 == 2 ? corner - 2 : corner + 1;
+
+        static bool Has(ReadOnlySpan<Side> sorted, uint a, uint b)
+        {
+            var edge = ((ulong)Math.Min(a, b) << 32) | Math.Max(a, b);
+            var (low, high) = (0, sorted.Length - 1);
+            while (low <= high)
+            {
+                var mid = (low + high) >>> 1;
+                if (sorted[mid].Edge == edge)
+                {
+                    return true;
+                }
+
+                (low, high) = sorted[mid].Edge < edge ? (mid + 1, high) : (low, mid - 1);
+            }
+
+            return false;
         }
     }
 

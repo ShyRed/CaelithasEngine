@@ -365,15 +365,15 @@ internal sealed class RegionRivers
             var whole = Of(others, []);
 
             // As the body's own rivers and lakes did (BodyWaters). Its large rivers pass by small lakes too.
-            rivers.MeetLakes(place => At(whole, place));
+            rivers.MeetLakes(place => At(whole, place), IsNear);
             var gone = LakeField.GivenUp(rivers, place => At(whole, place), _whole, size, IsNear);
-            gone.UnionWith(LakeField.GivenUp(_waters.Rivers, whole.At, _whole, size, whole.MayBeNear));
+            gone.UnionWith(LakeField.GivenUp(_waters.Rivers, whole.At, _whole, size, whole.IsNear));
             var left = Of([.. others.Where(cell => !gone.Contains(cell.Item1))], gone);
-            rivers.MeetLakes(place => At(left, place));
+            rivers.MeetLakes(place => At(left, place), cell => IsNear(cell) && LakeField.IsAnyNear(gone, cell, _whole));
             cells.RemoveAll(cell => gone.Contains(cell.Item1));
             return ([.. all], cells.Count == 0 && gone.Count == 0 ? null : Of(cells, gone));
 
-            bool IsNear(int cell) => whole.MayBeNear(cell) || _waters.Lakes?.MayBeNear(cell) == true;
+            bool IsNear(int cell) => whole.IsNear(cell) || _waters.Lakes?.IsNear(cell) == true;
 
             LakeField Of(List<(int, int)> of, HashSet<int> without) => new(_whole, [.. all.Select(lake => (double)lake.Level)], of, size, [.. frozen]) { GoneOfOthers = without.Count == 0 ? null : without };
 

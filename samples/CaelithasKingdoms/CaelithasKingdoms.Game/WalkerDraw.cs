@@ -206,7 +206,7 @@ internal sealed class WalkerDraw : IFrameSystem, IDisposable
         walker.Grazing?.Apply(_rules.World.Ground, motion, now.Habit, now.Age, seconds, walker.Driver.Pose);
         walker.Age = now.Age;
         var frame = scene.View!.Camera.Position.Frame;
-        _walkers.Show(walker, frame);
+        _walkers.Show(walker, frame, seconds);
 
         // It is in the player's way where it is seen.
         scene.Player.PutWalker(now.Walker.Id, walker.Body.Physics, new UniversePosition(frame, walker.Driver.Pose.Origin), walker.Driver.Pose.Axes);

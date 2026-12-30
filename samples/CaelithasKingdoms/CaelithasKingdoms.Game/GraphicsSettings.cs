@@ -64,6 +64,9 @@ public sealed record KingdomsGraphics
 
     /// <summary>The finest Detail Level of buildings, 0 to 3, in place of the Quality's; null keeps the Quality's. Captures compare levels with it.</summary>
     public int? BuildingLevel { get; init; }
+
+    /// <summary>The finest Detail Level of people, 0 to 3, in place of the Quality's, or 4 to draw none; null keeps the Quality's. Captures compare levels with it, and a measurement what people cost.</summary>
+    public int? PersonLevel { get; init; }
 }
 
 /// <summary>
@@ -93,6 +96,7 @@ public sealed record KingdomsGraphics
 /// <param name="LocalShadows">How many torches and fires cast shadows: at Low one that stands, at Ultra four.</param>
 /// <param name="Stones">How far stones lie on other worlds' ground: none of the small ones at Low, whose GPU has no time left for them, and none on lavapipe.</param>
 /// <param name="Effects">How many particles of dust, sparks and the like draw, and how finely.</param>
+/// <param name="PersonLevel">The finest Detail Level of people on the GPU: 1 at Low and on lavapipe, 8,000 triangles in place of 20,000.</param>
 public readonly record struct QualityLevel(
     ShadowQuality Shadows,
     ScatterQuality Grass,
@@ -116,7 +120,8 @@ public readonly record struct QualityLevel(
     LocalShadowQuality LocalShadows = LocalShadowQuality.High,
     StoneQuality Stones = default,
     EffectQuality Effects = EffectQuality.High,
-    double OrbitReach = 1)
+    double OrbitReach = 1,
+    int PersonLevel = 0)
 {
     /// <summary>The settings of <paramref name="quality"/>.</summary>
     /// <remarks>
@@ -127,8 +132,8 @@ public readonly record struct QualityLevel(
     /// </remarks>
     public static QualityLevel Of(GraphicsQuality quality) => quality switch
     {
-        GraphicsQuality.Lavapipe => new(ShadowQuality.Minimal, ScatterQuality.Low, OcclusionQuality.Low, false, 1f, null, Msaa.Off, 0, 1f, 0.35, 400, CloudQuality.Off, Mantle: false, HexTiling: false, BuildingLevel: 1, Effects: EffectQuality.Low),
-        GraphicsQuality.Low => new(ShadowQuality.Low, ScatterQuality.Low, OcclusionQuality.Off, true, 0.5f, null, Msaa.Off, 8, 1f, 0.6, 1_000, CloudQuality.Flat, TerrainGrid.Half, PlainImpostors: true, FarDetailBias: 1, Mantle: false, HexTiling: false, BuildingLevel: 1, LocalShadows: LocalShadowQuality.Low, Stones: new(300, 0.35, 0.012f), Effects: EffectQuality.Low),
+        GraphicsQuality.Lavapipe => new(ShadowQuality.Minimal, ScatterQuality.Low, OcclusionQuality.Low, false, 1f, null, Msaa.Off, 0, 1f, 0.35, 400, CloudQuality.Off, Mantle: false, HexTiling: false, BuildingLevel: 1, Effects: EffectQuality.Low, PersonLevel: 1),
+        GraphicsQuality.Low => new(ShadowQuality.Low, ScatterQuality.Low, OcclusionQuality.Off, true, 0.5f, null, Msaa.Off, 8, 1f, 0.6, 1_000, CloudQuality.Flat, TerrainGrid.Half, PlainImpostors: true, FarDetailBias: 1, Mantle: false, HexTiling: false, BuildingLevel: 1, LocalShadows: LocalShadowQuality.Low, Stones: new(300, 0.35, 0.012f), Effects: EffectQuality.Low, PersonLevel: 1),
         GraphicsQuality.Medium => new(ShadowQuality.Medium, ScatterQuality.Medium, OcclusionQuality.Medium, true, 0.67f, null, Msaa.Off, 16, 0.5f, 0.8, 1_500, CloudQuality.Flat, LocalShadows: LocalShadowQuality.Medium, Stones: new(450, 0, 0.007f), Effects: EffectQuality.Medium),
         GraphicsQuality.Ultra => new(ShadowQuality.High, ScatterQuality.Ultra, OcclusionQuality.High, true, 1f, null, Msaa.X4, 32, -0.5f, 1, 3_000, Mist: MistQuality.High, LocalShadows: LocalShadowQuality.Ultra, Stones: new(900, 0, 0.003f), Effects: EffectQuality.Ultra, OrbitReach: 4),
         _ => new(ShadowQuality.High, ScatterQuality.High, OcclusionQuality.High, true, 0.67f, null, Msaa.Off, 32, 0f, 1, 2_000, Stones: new(600, 0, 0.0045f), OrbitReach: 4),
@@ -145,6 +150,7 @@ public readonly record struct QualityLevel(
         level = graphics.RenderScale is { } scale ? level with { RenderScale = Math.Clamp(scale, 0.5f, 1f) } : level;
         level = graphics.Sharpness is { } sharpness ? level with { Sharpness = Math.Clamp(sharpness, 0f, 1f) } : level;
         level = graphics.BuildingLevel is { } finest ? level with { BuildingLevel = Math.Clamp(finest, 0, 3) } : level;
+        level = graphics.PersonLevel is { } person ? level with { PersonLevel = Math.Clamp(person, 0, 4) } : level;
         return graphics.TemporalAa is { } taa ? level with { TemporalAa = taa } : level;
     }
 

@@ -44,8 +44,8 @@ internal static class YoungRanges
     private const double Ends = 0.25, EndsWide = 2_100, Aside = 0.6, SteepLess = 0.3, Begins = 0.15;
     private const uint Ribs = 5;
 
-    // Up to where a river alone holds the walls down, and from where on it no longer does: over a long way, or its reach would end in a cliff.
-    private const double RiverHolds = 500, RiverEnds = 0.98 * ValleyShape.Reach;
+    // From how far on ribs stand in full beside a river, as its valley's gullies do. Up to where a river alone holds the walls down, and from where on it no longer does: over a long way, or its reach would end in a cliff.
+    private const double RibsFrom = 160, RiverHolds = 500, RiverEnds = 0.98 * ValleyShape.Reach;
 
     // Makes the noise's values about −1 to 1.
     private const double Loud = 1.478;
@@ -65,9 +65,9 @@ internal static class YoungRanges
     // By how far apart the points lie, from 4.9 km on, each next one half as far, the smooth ground's own error in it: the most of four regions each on
     // three planets, a tenth more, and half as much again for the farthest. One of 1,000 points, not of 10,000 as for hills: with those few edges in it
     // the Tile Pool ran short in every valley, and then all ground is drawn coarser. The farthest found lies three times as far off,
-    // but on grids finer than 1.2 m, where a low step in the ground may lie between two points (docs/design/body-ranges.md).
+    // and on grids of 1.2 and 0.6 m six times, where the edge of a steep wall lies between two points (docs/design/body-ranges.md).
     private static readonly double[] Usual = [1_700, 1_210, 670, 320, 131, 59, 30, 15.8, 7.4, 3.4, 1.77, 1.3, 0.2, 0.05, 0.014];
-    private static readonly double[] Most = [3_200, 2_500, 1_550, 1_240, 510, 180, 97, 57, 25, 14, 7.5, 5.6, 0.9, 0.25, 0.06];
+    private static readonly double[] Most = [3_200, 2_500, 1_550, 1_240, 510, 180, 97, 57, 25, 14, 7.5, 5.6, 1.75, 0.35, 0.06];
 
     /// <summary>How far a place is in mountains, 0 to 1.</summary>
     /// <param name="hills">How high its hills are.</param>
@@ -186,10 +186,10 @@ internal static class YoungRanges
 
                 if (fromCrest < 1)
                 {
-                    // Between rivers there is no way from them.
+                    // Between rivers there is no way from them, and in the middle of one it turns round at once.
                     var up = away - (direction * double3.Dot(away, direction));
                     var fromThem = up.Length();
-                    var fades = (1 - fromCrest) * Ease(1.5 * fromThem);
+                    var fades = (1 - fromCrest) * Ease(1.5 * fromThem) * Ease(river / RibsFrom);
                     if (fades > 0)
                     {
                         wave += Stripes(at, double3.Cross(direction, up * (1 / fromThem)), width, 10, key, isEven: true, out var other) * fades;

@@ -245,16 +245,20 @@ internal sealed class LakeField
     /// <param name="lakesAt">The lakes near a place.</param>
     /// <param name="grid">The whole body's fine cells.</param>
     /// <param name="size">As for the constructor.</param>
-    /// <param name="isNear">Whether a lake may be near a cell (<see cref="MayBeNear"/>): only rivers from such a cell or to one are looked at.</param>
+    /// <param name="isNear">Whether a lake may be near a cell (<see cref="IsNear"/>): only rivers from such a cell or to one are looked at.</param>
     public static HashSet<int> GivenUp(RiverNetwork rivers, Func<double3, Near> lakesAt, BodyGrid grid, double size, Func<int, bool> isNear)
     {
-        const int Many = 128;
+        // A few places first, and those between two of them only where one comes near enough that they could count.
+        const int Few = 8, Between = 16;
+        const double Close = Lifts / 3;
         var gone = new HashSet<int>();
-        Span<double> parts = stackalloc double[Many];
-        Span<double3> places = stackalloc double3[Many];
-        for (var k = 0; k < Many; k++)
+        Span<double> parts = stackalloc double[Between];
+        Span<double3> places = stackalloc double3[Between];
+        Span<double> first = stackalloc double[Few];
+        Span<double> near = stackalloc double[Few];
+        for (var k = 0; k < Few; k++)
         {
-            parts[k] = (double)k / (Many - 1);
+            first[k] = (double)k / (Few - 1);
         }
 
         Span<int> cells = stackalloc int[BodyField.MostCells];
@@ -267,22 +271,46 @@ internal sealed class LakeField
             }
 
             var reach = rivers.Reach(node);
-            reach.Lay(parts, places);
-            for (var k = 0; k < Many; k++)
+            reach.Lay(first, places);
+            for (var k = 0; k < Few; k++)
             {
-                var near = lakesAt(places[k]);
-                if (near.IsNone || near.Weight < Lifts)
+                near[k] = lakesAt(places[k]).Weight;
+            }
+
+            for (var part = 0; part < Few - 1; part++)
+            {
+                if (Math.Max(near[part], near[part + 1]) < Close)
                 {
                     continue;
                 }
 
-                var level = reach.LevelAt(parts[k]);
-                if (!(level < near.Nearest - (Gorge * size) || (near.Weight >= Holds && level > near.Nearest + (Gorge * size))))
+                for (var k = 0; k < Between; k++)
                 {
-                    continue;
+                    parts[k] = first[part] + ((first[part + 1] - first[part]) * k / (Between - 1));
                 }
 
-                var count = BodyField.CellsAt(grid, places[k], cells, weights);
+                reach.Lay(parts, places);
+                for (var k = 0; k < Between; k++)
+                {
+                    Look(reach, parts[k], places[k], cells, weights);
+                }
+            }
+        }
+
+        return gone;
+
+        void Look(in RiverReach reach, double part, double3 place, Span<int> cells, Span<double> weights)
+        {
+            var lake = lakesAt(place);
+            if (lake.IsNone || lake.Weight < Lifts)
+            {
+                return;
+            }
+
+            var level = reach.LevelAt(part);
+            if (level < lake.Nearest - (Gorge * size) || (lake.Weight >= Holds && level > lake.Nearest + (Gorge * size)))
+            {
+                var count = BodyField.CellsAt(grid, place, cells, weights);
                 for (var cell = 0; cell < count; cell++)
                 {
                     if (weights[cell] >= Counts)
@@ -292,16 +320,49 @@ internal sealed class LakeField
                 }
             }
         }
-
-        return gone;
     }
 
-    /// <summary>Whether a lake can have a say within a cell of this one: false only where none has.</summary>
-    public bool MayBeNear(int cell)
+    /// <summary>Whether one of some cells lies within three of a cell: near enough to change what the lakes are along a river from there.</summary>
+    public static bool IsAnyNear(HashSet<int> cells, int cell, BodyGrid grid)
+    {
+        var (face, x, y) = grid.Place(cell);
+        for (var j = -3; j <= 3; j++)
+        {
+            for (var i = -3; i <= 3; i++)
+            {
+                if (BodyGrid.Number(face, x + i, y + j, grid.Size) is >= 0 and var beside && cells.Contains(beside))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Whether a lake can have a say at a place of this cell or beside it, up to half a cell off: one lies within two cells.</summary>
+    /// <remarks>Exact, as whoever asks it of all rivers of a body does so to leave nearly all of them out.</remarks>
+    public bool IsNear(int cell)
     {
         var (face, x, y) = _grid.Place(cell);
         var bit = BitOf(PageOf(face, x, y, out _));
-        return (_near[bit / 64] >> (bit % 64) & 1) != 0;
+        if ((_near[bit / 64] >> (bit % 64) & 1) == 0)
+        {
+            return false;
+        }
+
+        for (var j = -2; j <= 2; j++)
+        {
+            for (var i = -2; i <= 2; i++)
+            {
+                if (BodyGrid.Number(face, x + i, y + j, _grid.Size) is >= 0 and var beside && LakeOf(beside) >= 0)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /// <summary>What it keeps in memory, about.</summary>

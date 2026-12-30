@@ -443,6 +443,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             _structures = new HomeStructures(renderer, _game.Assets.Cache, _game.Generation, _body, QualityLevel.Of(DrawnGraphics).BuildingLevel, _game.Logging.CreateLogger("CaelithasKingdoms.Structures"));
             _structures.Add(_wallPlace);
             _structures.Add(_towerPlace);
+            _structures.Hang(_towerPlace, HomeBanner.Sample);
         }
 
         if (!IsOnBody)
@@ -681,7 +682,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
         UpdateSky();
         AddModel();
-        _structures?.Frame();
+        _structures?.Frame(playing ? frame.Delta.TotalSeconds : 0, _walker?.Camera.Position.Offset ?? default);
         _wood?.Frame();
         if (PressesGrass && IsAtHome)
         {
@@ -1643,6 +1644,15 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
     // A stack of firewood on the ground this far ahead of the player, across their way.
     public void LayFirewood(double ahead) => CutWood.LayStack(GroundAhead(ahead).Offset, _walker!.Heading, _walker.Surface);
+
+    // The tower's banner in one of its patterns, or none.
+    public void HangBanner(int? pattern)
+    {
+        if (_structures is { } structures && _towerPlace is { } tower)
+        {
+            structures.Hang(tower, pattern is { } which ? HomeBanner.Sample with { Pattern = which } : null);
+        }
+    }
 
     private SampleWood CutWood => _wood ??= new SampleWood(
         _game.Rendering, _game.Assets.Cache, _game.Generation, _body, QualityLevel.Of(DrawnGraphics).BuildingLevel, _game.Logging.CreateLogger("CaelithasKingdoms.Wood"));
