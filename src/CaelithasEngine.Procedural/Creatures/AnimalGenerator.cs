@@ -17,7 +17,7 @@ public sealed class AnimalGenerator : Generator<AnimalRecipe, Animal>
     public override string Id => "animal";
 
     /// <inheritdoc/>
-    public override int Version => 2;
+    public override int Version => 3;
 
     /// <inheritdoc/>
     /// <exception cref="ArgumentException">The plan is broken: a part grows from a later one, has too few sections, or a leg too few joints.</exception>
@@ -62,7 +62,7 @@ public sealed class AnimalGenerator : Generator<AnimalRecipe, Animal>
             var (upper, count) = (limb.FirstBone + (leg.Blade > 0 ? 1 : 0), part.Joints.Length - (leg.Blade > 0 ? 1 : 0));
             legs.Add(new Leg(
                 upper, upper + 1, upper + count - 1, Metres(side * part.Joints[^1].Side, 0, leg.Sole), leg.KneeAhead ? Vector3.UnitZ : -Vector3.UnitZ,
-                count == 4 ? upper + 2 : -1, (float)(leg.Toe * height), leg.Blade, (float)(leg.Heel * height)));
+                count == 4 ? upper + 2 : -1, (float)(leg.Toe * height), leg.Blade, (float)(leg.Heel * height), leg.Fold));
             phases.Add((leg.Phase + (side > 0 ? 0 : 0.5f)) % 1);
             hips = Math.Max(hips, part.Joints[^count].Up);
         }

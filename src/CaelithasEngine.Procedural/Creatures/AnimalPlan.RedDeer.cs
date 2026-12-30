@@ -59,7 +59,7 @@ public sealed partial record AnimalPlan
                 new(0.424f, 0.002f, 0.356f, -0.002f, 0.027f, 0.062f),
             ], [new(0.34f, 0.95f, 0.075f, 0), new(0.5f, 0.7f, 0.075f, 1.7f), new(0.33f, 0.59f, 0.075f, 2.9f), new(0.36f, 0.34f, 0.075f, 6), new(0.35f, 0.11f, 0.075f, 9)])
             {
-                Onto = 0, Blend = 0.03f, Reach = 0.14f, IsPaired = true, EndsFlat = true, Leg = new(Phase: 0.31f, Sole: 0.385f, Toe: 0.04f, KneeAhead: false, Blade: 0.35f),
+                Onto = 0, Blend = 0.03f, Reach = 0.14f, IsPaired = true, EndsFlat = true, Leg = new(Phase: 0.31f, Sole: 0.385f, Toe: 0.04f, KneeAhead: false, Blade: 0.35f, Fold: 2.25f),
             },
         ],
     };
