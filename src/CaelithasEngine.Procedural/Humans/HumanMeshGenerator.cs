@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Numerics;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Assets;
@@ -36,16 +37,16 @@ public sealed class HumanMeshGenerator : Generator<HumanMeshRecipe, MeshBundle>
     public override int Version => 1;
 
     /// <inheritdoc/>
-    /// <exception cref="ArgumentException">A Garment covers nothing, or a bone nobody has.</exception>
+    /// <exception cref="ArgumentException">A Garment covers nothing, or a bone nobody has, or the loose ones leave too few triangles for the body.</exception>
     /// <exception cref="ArgumentOutOfRangeException">A number of the person or of a Garment is out of range.</exception>
     public override MeshBundle Generate(in HumanMeshRecipe recipe, in GenContext context)
     {
         var body = HumanBody.Of(recipe.Human);
         var figure = new HumanFigure(body, recipe.Look, recipe.Human.Seed);
         var whole = MeshDraft.Take(context.Scratch, figure.Vertices.Count + Spare, figure.Indices.Count);
-        foreach (var (at, normal, colour, weights) in figure.Vertices)
+        foreach (var (at, normal, colour, weights, isHidden) in figure.Vertices)
         {
-            whole.Weigh(whole.AddVertex(new MeshFileVertex { Position = at, Normal = normal, Color = colour }), weights);
+            whole.Weigh(whole.AddVertex(new MeshFileVertex { Position = at, Normal = normal, Color = colour, Tangent = new Vector4(isHidden ? 1 : 0, 0, 0, 0) }), weights);
         }
 
         var same = Welded(figure);
@@ -67,11 +68,113 @@ public sealed class HumanMeshGenerator : Generator<HumanMeshRecipe, MeshBundle>
 
         whole.DropFolds();
         SurfaceMesher.Unpinch(ref whole, context);
+        ImmutableArray<Vector3> joints = [.. body.Joints.Select(static joint => new Vector3((float)joint.X, (float)joint.Y, (float)joint.Z))];
+        if (figure.Loose.Count > 0)
+        {
+            return Hung(figure, whole, joints, context);
+        }
+
         var level0 = MeshDraft.Take(context.Scratch, whole.VertexCount, whole.IndexCount);
         _ = SolidMesh.Reduce(whole, ref level0, Budgets.Of(0), context);
+
         // Alpha has done its work: it kept the borders between what is worn through the levels.
-        return SolidMesh.Levels(ref level0, Budgets, PhysicsDescription.None, context, joints: [.. body.Joints.Select(static joint => new Vector3((float)joint.X, (float)joint.Y, (float)joint.Z))], touchesItself: true)
-            .Recolour(static vertex => vertex.Color | 0xFF000000);
+        return SolidMesh.Levels(ref level0, Budgets, PhysicsDescription.None, context, joints: joints, touchesItself: true).Recolour(static vertex => vertex.Color | 0xFF000000);
+    }
+
+    // With loose Garments each level is the body reduced as a closed whole, without what they hide, and their own rows and columns.
+    private static MeshBundle Hung(HumanFigure figure, in MeshDraft whole, ImmutableArray<Vector3> joints, in GenContext context)
+    {
+        var levels = new DetailLevel[MeshBundle.LevelCount];
+        var least = float.MaxValue;
+        var reduced = MeshDraft.Take(context.Scratch, whole.VertexCount, whole.IndexCount);
+        var level = MeshDraft.Take(context.Scratch, 3 * Budgets.Of(0), 3 * Budgets.Of(0));
+        for (var n = 0; n < levels.Length; n++)
+        {
+            level.Clear();
+            level.StartPart(Body);
+            foreach (var tailor in figure.Loose)
+            {
+                tailor.Lay(ref level, n);
+            }
+
+            // What is left is the body's, as far as it shows.
+            var room = Budgets.Of(n) - level.Triangles;
+            if (room < Budgets.Of(n) / 4)
+            {
+                throw new ArgumentException(
+                    $"The loose clothes take {level.Triangles} of the {Budgets.Of(n)} triangles of Detail Level {n}, which leaves too few for the body: give their wraps a smaller {nameof(GarmentWrap.Grid)}.", nameof(figure));
+            }
+
+            var (aim, error) = (Math.Min(room * 3 / 2, whole.Triangles), 0f);
+            for (var time = 0; ; time++)
+            {
+                error = SolidMesh.Reduce(whole, ref reduced, aim, context);
+                var shown = Shown(reduced);
+                if ((shown <= room && (shown > room * 9 / 10 || time > 3 || aim == whole.Triangles)) || time > 12)
+                {
+                    break;
+                }
+
+                aim = Math.Min((int)((long)aim * room * 19 / 20 / Math.Max(shown, 1)), whole.Triangles);
+            }
+
+            AddShown(reduced, ref level);
+
+            // A level hands over where the next one's error grows to a pixel at 1080p, as SolidMesh has it.
+            levels[n] = level.ToDetailLevel(error);
+            if (n > 0)
+            {
+                least = Math.Min(least, 1 / (Math.Max(error / levels[0].Sphere.W / 2, 1e-4f) * 1080));
+                levels[n - 1] = levels[n - 1].WithSwitchScreenHeight(least);
+            }
+
+            context.ThrowIfCancelled();
+        }
+
+        return MeshBundle.Create(levels, Budgets, PhysicsDescription.None, joints: joints).Recolour(static vertex => vertex.Color | 0xFF000000);
+    }
+
+    private static bool IsShown(in MeshDraft mesh, int triangle) =>
+        mesh.Vertices[(int)mesh.Indices[triangle]].Tangent.X * mesh.Vertices[(int)mesh.Indices[triangle + 1]].Tangent.X * mesh.Vertices[(int)mesh.Indices[triangle + 2]].Tangent.X == 0;
+
+    private static int Shown(in MeshDraft mesh)
+    {
+        var shown = 0;
+        for (var i = 0; i < mesh.IndexCount; i += 3)
+        {
+            shown += IsShown(mesh, i) ? 1 : 0;
+        }
+
+        return shown;
+    }
+
+    // A triangle goes only when all of it is hidden, which the tangents say here: these meshes have none.
+    private static void AddShown(in MeshDraft from, ref MeshDraft to)
+    {
+        var number = new int[from.VertexCount];
+        for (var part = Body; part <= Eyes; part++)
+        {
+            to.StartPart(part);
+            for (var i = 0; i < from.IndexCount; i += 3)
+            {
+                var (a, b, c) = ((int)from.Indices[i], (int)from.Indices[i + 1], (int)from.Indices[i + 2]);
+                if (from.MaterialOf(i) == part && IsShown(from, i))
+                {
+                    to.AddTriangle(Take(from, ref to, a), Take(from, ref to, b), Take(from, ref to, c));
+                }
+            }
+        }
+
+        int Take(in MeshDraft from, ref MeshDraft to, int vertex)
+        {
+            if (number[vertex] == 0)
+            {
+                number[vertex] = to.AddVertex(from.Vertices[vertex] with { Tangent = default }) + 1;
+                to.Weigh(number[vertex] - 1, from.WeightsOf(vertex));
+            }
+
+            return number[vertex] - 1;
+        }
     }
 
     // Which vertex stands for each: those that lie on one another along an edge, as where the hollow of a mouth was drawn together, are one.

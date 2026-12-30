@@ -24,6 +24,9 @@ public sealed record HumanLook
     /// <summary>A shirt tucked into hose, boots, gloves, a cap, and a scarf over the face: all that a traveller has on under loose clothes.</summary>
     public static HumanLook Traveller { get; } = new() { Wears = [Garment.Shirt, Garment.Hose, Garment.Boots, Garment.Gloves, Garment.Cap, Garment.Scarf] };
 
+    /// <summary>The same with a tunic over it.</summary>
+    public static HumanLook InTunic { get; } = Traveller with { Wears = [.. Traveller.Wears, Garment.Tunic] };
+
     internal void Write(ref RecipeWriter writer)
     {
         writer.Write(Wears.Length);
