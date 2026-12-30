@@ -177,6 +177,30 @@ public ref struct MeshDraft
         return new MeshDraft(scratch.Take<MeshFileVertex>(maxVertices), scratch.Take<uint>(maxIndices), scratch.Take<Part>(maxParts), scratch.Take<byte>((int)work));
     }
 
+    /// <summary>
+    /// Takes a draft too large for scratch memory from what the run's threads share, with working memory for no more than
+    /// <see cref="Normals"/>, <see cref="Simplify"/> and <see cref="DropFolds"/>: a mesher's raw mesh, which is reduced at once.
+    /// </summary>
+    internal static MeshDraft Raw(scoped in GenContext context, int maxVertices, int maxIndices)
+    {
+        const int Parts = 1;
+        var work = (72L * maxVertices) + (8L * maxIndices) + (16L * Alignment);
+        return work <= int.MaxValue
+            ? new MeshDraft(context.Rent<MeshFileVertex>(maxVertices).Span, context.Rent<uint>(maxIndices).Span, context.Rent<Part>(Parts).Span, context.Rent<byte>((int)work).Span)
+            : throw new InvalidOperationException($"A raw mesh of {maxIndices / 3} triangles is too large; mesh it with a larger cell.");
+    }
+
+    /// <summary>Adds a copy of a vertex, with its bones.</summary>
+    internal int AddCopy(int vertex)
+    {
+        EnsureVertices(VertexCount + 1);
+        _vertices[VertexCount] = _vertices[vertex];
+        return VertexCount++;
+    }
+
+    /// <summary>Gives one corner of a triangle another vertex.</summary>
+    internal readonly void Rehang(int corner, int vertex) => _indices[corner] = (uint)vertex;
+
     /// <summary>Empties the draft, keeping its memory.</summary>
     public void Clear()
     {

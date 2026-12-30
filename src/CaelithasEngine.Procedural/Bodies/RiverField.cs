@@ -27,6 +27,12 @@ namespace CaelithasEngine.Procedural.Bodies;
 [GameplayOutput]
 internal sealed class RiverField
 {
+    // A river turns strongly where its bend's radius is some three of its widths.
+    private const double StrongBend = 0.3;
+
+    // Steps of the grid that two corners of a triangle may lie apart along a river, and a little more.
+    private const double MostAcross = 2;
+
     /// <summary>No river is near.</summary>
     public const double Dry = double.NegativeInfinity;
 
@@ -37,10 +43,6 @@ internal sealed class RiverField
     // Metres of water a year off the land, in the mean, from which on hills are water's alone.
     private const double RunoffInFull = 0.02;
 
-    // Squares of 256 a face, 39 km on Earth.
-    private const int SquareLevel = 8;
-    private const int CellsAround = 5;
-
     private const double EarthsCell = 9_772;
 
     private readonly RiverStretches? _rivers;
@@ -48,8 +50,7 @@ internal sealed class RiverField
     private readonly double _size;
     private readonly uint _key;
 
-    // By square of 1/256 of a face the lowest bed and the highest water of the rivers that can come into it; none is higher than lowest.
-    private readonly (float Low, float High)[] _levels = [];
+    private readonly RiverCells? _large;
 
     /// <param name="seed">The body's.</param>
     /// <param name="radius">The body's radius, in metres.</param>
@@ -63,10 +64,10 @@ internal sealed class RiverField
         _size = SizeOf(radius, fineSize);
         Width = radius * Math.PI / 2 / fineSize / EarthsCell;
         (_radius, _key) = (radius / _size, (uint)own.At(0).Value);
-        if (waters is { Rivers.Nodes: > 0 })
+        if (waters is not null)
         {
-            _rivers = new RiverStretches(waters.Ends, waters.NodeIn, radius, _size, fineSize, own);
-            (_levels, Deepest) = LevelsOf(waters.Rivers, fineSize);
+            _large = new RiverCells(waters.Ends, waters.NodeIn, fineSize);
+            _rivers = new RiverStretches(_large, radius, _size, fineSize, own);
         }
     }
 
@@ -102,17 +103,18 @@ internal sealed class RiverField
         return land == 0 ? 0 : Math.Clamp(sum / land / RunoffInFull, 0, 1);
     }
 
-    /// <summary>How deep the deepest river is, in metres.</summary>
-    public double Deepest { get; }
-
     /// <summary>What it keeps in memory.</summary>
-    public long Bytes => 2L * sizeof(float) * _levels.Length;
+    public long Bytes => _large?.Bytes ?? 0;
 
     /// <summary>The hills' height for a strength of the ground's noise, in metres of a body of Earth's cells.</summary>
     public double HillsOf(double strength) => Hills(strength / _size);
 
     /// <summary>How far apart a level's samples lie, in the same metres.</summary>
     public double SpacingOf(int level) => _radius * Math.PI / 2 / ((long)SurfaceChunk.Quads << level);
+
+    /// <summary>Whether a level's points lie close enough to show the valleys of small rivers (<see cref="ValleyShape.Holds"/>); large ones are in every
+    /// level's ground. By the level and not by the grid that is drawn of it, so that a Node's ground is the same at every Graphics Quality.</summary>
+    public bool HoldsSmall(int level) => SpacingOf(level) <= ValleyShape.Holds;
 
     /// <summary>How much of the slopes its grid is too coarse for a level's normals take from noise (<see cref="Terrain.MapGround.Grain"/>): none up to
     /// 620 m between samples, where valleys begin to show, half at 1.2 km, nearly all from 5 km on. Seen from orbit land would be smooth without it.</summary>
@@ -124,67 +126,9 @@ internal sealed class RiverField
     /// <summary>Metres of the body for one of a body of Earth's cells.</summary>
     public double Size => _size;
 
-    /// <summary>The lowest bed and the highest water of the rivers that can matter in a Node, in metres; the first is higher than the second
-    /// where there is none.</summary>
+    /// <summary>The levels of the large rivers that can matter in a Node.</summary>
     [HotPath]
-    public (double Low, double High) LevelsIn(NodeId node)
-    {
-        if (_levels.Length == 0)
-        {
-            return (double.PositiveInfinity, double.NegativeInfinity);
-        }
-
-        var (low, high) = (float.PositiveInfinity, float.NegativeInfinity);
-        var up = Math.Max(0, node.Level - SquareLevel);
-        var (first, side) = ((node.X >> up) << Math.Max(0, SquareLevel - node.Level), 1 << Math.Max(0, SquareLevel - node.Level));
-        var row = (node.Y >> up) << Math.Max(0, SquareLevel - node.Level);
-        for (var y = row; y < row + side; y++)
-        {
-            foreach (var (bed, water) in _levels.AsSpan((((node.Face << SquareLevel) + y) << SquareLevel) + first, side))
-            {
-                (low, high) = (Math.Min(low, bed), Math.Max(high, water));
-            }
-        }
-
-        return (low, high);
-    }
-
-    private static ((float Low, float High)[] Levels, double Deepest) LevelsOf(RiverNetwork rivers, int fineSize)
-    {
-        var levels = new (float Low, float High)[6 << (2 * SquareLevel)];
-        Array.Fill(levels, (float.PositiveInfinity, float.NegativeInfinity));
-        var cells = Math.Max(1, fineSize >> SquareLevel);
-        var deepest = 0.0;
-
-        // A reach stays within so many cells of the one it begins in, and its valley ends one farther.
-        var around = (CellsAround + cells - 1) / cells;
-        for (var node = 0; node < rivers.Nodes; node++)
-        {
-            if (rivers.DownOf(node) is not (>= 0 and var down))
-            {
-                continue;
-            }
-
-            var deep = 1.5 * RiverShape.DepthOf(Math.Max(rivers.DischargeOf(node), rivers.DischargeOf(down)));
-            deepest = Math.Max(deepest, deep);
-            var (low, high) = ((float)(rivers.LevelOf(down) - deep - 1), (float)(rivers.LevelOf(node) + 1));
-            var cell = rivers.CellOf(node);
-            var line = cell / fineSize;
-            var (face, x, y) = (line / fineSize, (cell - (line * fineSize)) / cells, line % fineSize / cells);
-            for (var row = y - around; row <= y + around; row++)
-            {
-                for (var column = x - around; column <= x + around; column++)
-                {
-                    if (BodyGrid.Number(face, column, row, 1 << SquareLevel) is >= 0 and var square)
-                    {
-                        levels[square] = (Math.Min(levels[square].Low, low), Math.Max(levels[square].High, high));
-                    }
-                }
-            }
-        }
-
-        return (levels, deepest);
-    }
+    public RiverLevels LevelsIn(NodeId node) => _large?.LevelsIn(node) ?? RiverLevels.None;
 
     /// <summary>Whether a level's samples lie so far apart that only a few share what is laid out for them (<see cref="Look"/>).</summary>
     public bool IsSparse(int level) => _rivers is not null && ((long)SurfaceChunk.Quads << level) <= 8L * _rivers.Tiles;
@@ -209,19 +153,21 @@ internal sealed class RiverField
 
     /// <summary>All about a place that doesn't depend on its ground.</summary>
     /// <param name="direction">A unit direction.</param>
+    /// <param name="small">The small rivers of the region it lies in; null for none.</param>
     /// <param name="isSparse">Whether neighbouring places asked for lie hundreds of metres apart. It changes the time alone.</param>
     /// <param name="place">What <see cref="Height"/> needs. Good until the same thread looks at another place.</param>
     [HotPath]
-    public void Look(double3 direction, bool isSparse, out Place place)
+    public void Look(double3 direction, RiverCells? small, bool isSparse, out Place place)
     {
         place = default;
         place.Direction = direction;
+        place.Small = small;
         place.Least = double.MaxValue;
         (place.Steep, place.Floor) = (1, 1);
         if (_rivers is not null)
         {
             var desk = _rivers.Open(isSparse);
-            if (desk.At(_rivers, direction, out var count) is { } tile)
+            if (desk.At(_rivers, small, direction, out var count) is { } tile)
             {
                 LookAtRivers(desk, tile, count, ref place);
             }
@@ -239,8 +185,9 @@ internal sealed class RiverField
     /// <param name="young">How much of <see cref="YoungRanges"/> there is.</param>
     /// <param name="river">The nearest river's water, in metres. It stands there where its level is higher than the ground, and that goes
     /// on under the banks; <see cref="Dry"/> farther off.</param>
+    /// <param name="grid">As for <see cref="Terrain.IHeightField"/>: for whose line a place is. 0 for the nearest river's.</param>
     [HotPath]
-    public double Height(ref Place place, double strength, double smooth, double noise, in YoungRanges.Here young, out RiverWater river)
+    public double Height(ref Place place, double strength, double smooth, double noise, in YoungRanges.Here young, out RiverWater river, double grid = 0)
     {
         var water = Dry;
         river = RiverWater.None;
@@ -266,11 +213,11 @@ internal sealed class RiverField
 
         if (place.IsNear)
         {
-            height += AtWater(ref place, height, ref water, out var nearest);
+            height += AtWater(ref place, height, ref water, out var nearest, out var isOne);
 
             // Beside a river the ground may lie lower than its water, behind a bank: that doesn't fill.
             water = water > height && !place.IsIn ? height - UnderGround : water;
-            river = nearest.Of is null ? new RiverWater(water * _size, 0, 0) : LineOf(nearest, place.Direction) with { Level = water * _size };
+            river = (nearest.Of is null ? default : isOne || grid <= 0 ? AsBoth(LineOf(place.Desk!, nearest, place.Direction, grid * _radius)) : Both(ref place, nearest, grid)) with { Level = water * _size };
         }
 
         return height * _size;
@@ -279,17 +226,10 @@ internal sealed class RiverField
     // Where water made nothing, mountains stand on hills of noise.
     private double OnDryHills(in Place place, double strength, double smooth, double noise, in YoungRanges.Here young)
     {
-        var tall = TallOf(strength, smooth);
+        var tall = Tall(strength, smooth);
         return !young.IsAny || smooth <= 0 || tall <= YoungRanges.From ? noise
             : smooth + ((noise - smooth) * YoungRanges.HillsKept(tall, young))
                 + YoungRanges.Height(place.Direction, place.Direction * _radius, young, tall, double.MaxValue, 0, default, _key);
-    }
-
-    // The hills' height for a strength of the noise: less where the smooth ground lies near the sea's level.
-    private static double TallOf(double strength, double smooth)
-    {
-        var (tall, room) = (Hills(strength), Math.Abs(smooth) + 8);
-        return tall * (room / (room + (0.5 * tall)));
     }
 
     // How far the rivers are and what they are like, all near stretches together, nearer ones more: so nothing jumps where two are equally near.
@@ -298,10 +238,11 @@ internal sealed class RiverField
         var (zero, one) = (Vector256<float>.Zero, Vector256<float>.One);
         var at = (place.Direction - tile.Middle) * _radius;
         var nearest = Vector256.Create(1e9f);
+        var groups = desk.RowsOf(tile);
         for (var k = 0; k < count; k++)
         {
             var group = desk.Which[k];
-            var away = RiverStretches.Distance(tile, group, at, out var along);
+            var away = RiverStretches.Distance(groups, group, at, out var along);
             (desk.Away[group], desk.Along[group]) = (away, along);
             nearest = Vector256.Min(nearest, away);
         }
@@ -337,7 +278,7 @@ internal sealed class RiverField
                 continue;
             }
 
-            var rows = tile.Rows.AsSpan(group * RiverStretches.Rows, RiverStretches.Rows);
+            var rows = groups.Slice(group * RiverStretches.Rows, RiverStretches.Rows);
             weight *= weight;
             weight *= weight;
             weight *= rows[RiverStretches.Length];
@@ -378,23 +319,28 @@ internal sealed class RiverField
     }
 
     // How much higher or lower the rivers' beds and banks make a place.
-    private double AtWater(ref Place place, double height, ref double water, out Nearest nearest)
+    private double AtWater(ref Place place, double height, ref double water, out Nearest nearest, out bool isOne)
     {
         nearest = new Nearest(null, 0, float.MaxValue);
+        isOne = true;
         var (desk, tile) = (place.Desk!, place.Tile!);
-        var reach = Vector256.Create(ValleyShape.Bank);
+        var rows = desk.RowsOf(tile);
+        var whose = desk.WhoseOf(tile);
         var (heavy, sum) = (Vector256.CreateScalar(0.01f), Vector256<float>.Zero);
         var (within, own, levels) = (Vector256<float>.Zero, Vector256<float>.Zero, Vector256<float>.Zero);
         for (var k = 0; k < place.Count; k++)
         {
             var group = desk.Which[k];
             var away = desk.Away[group];
-            for (var lanes = Vector256.LessThanOrEqual(away, reach + tile.Rows[(group * RiverStretches.Rows) + RiverStretches.Beyond]).ExtractMostSignificantBits(); lanes != 0; lanes &= lanes - 1)
+            for (var lanes = Vector256.LessThanOrEqual(away, rows[(group * RiverStretches.Rows) + RiverStretches.Beyond]).ExtractMostSignificantBits(); lanes != 0; lanes &= lanes - 1)
             {
                 var lane = System.Numerics.BitOperations.TrailingZeroCount(lanes);
-                if (desk.BendAt(_rivers!, tile.Whose[(group * 8) + lane], place.Direction, away[lane]) is { } bend)
+                if (desk.BendAt(_rivers!, place.Small, (whose[group].Node, whose[group].First + lane), place.Direction, away[lane], out var groups) is { } bend)
                 {
-                    AtPieces(bend, (place.Direction - bend.Middle) * _radius, (float)height, ref heavy, ref sum, ref within, ref own, ref levels, ref nearest);
+                    // By what counts here, and not by what this thread happens to have laid out.
+                    var before = nearest.Of;
+                    var counts = AtPieces(bend, desk.PiecesOf(bend), groups, (place.Direction - bend.Middle) * _radius, (float)height, ref heavy, ref sum, ref within, ref own, ref levels, ref nearest);
+                    isOne &= !counts || before is null || before.River == bend.River;
                 }
             }
         }
@@ -414,26 +360,35 @@ internal sealed class RiverField
         return (double)Sum(sum) / weight;
     }
 
-    private static void AtPieces(
-        RiverStretches.Bend bend, double3 at, float height, ref Vector256<float> heavy, ref Vector256<float> sum, ref Vector256<float> within, ref Vector256<float> own, ref Vector256<float> levels, ref Nearest nearest)
+    // Whether any of them counts.
+    private static bool AtPieces(
+        RiverStretches.Bend bend, ReadOnlySpan<Vector256<float>> pieces, ulong groups, double3 at, float height, ref Vector256<float> heavy, ref Vector256<float> sum, ref Vector256<float> within, ref Vector256<float> own, ref Vector256<float> levels, ref Nearest nearest)
     {
         var (zero, one) = (Vector256<float>.Zero, Vector256<float>.One);
         var (px, py, pz) = (Vector256.Create((float)at.X), Vector256.Create((float)at.Y), Vector256.Create((float)at.Z));
-        var (half, banks, deep, ground) = (Vector256.Create(bend.Half), Vector256.Create(bend.Banks), Vector256.Create(bend.Deep), Vector256.Create(height));
-        var fades = Vector256.Create(ValleyShape.Bank);
+        var (banks, deep, ground) = (Vector256.Create(bend.Banks), Vector256.Create(bend.Deep / bend.Half), Vector256.Create(height));
+        var (fades, fadesOver) = (Vector256.Create(bend.Bank), Vector256.Create((float)(1 / ((1 - ValleyShape.BankWhole) * bend.Bank))));
+        var counts = false;
         for (var k = 0; k < bend.Count; k++)
         {
-            var v = bend.Pieces.AsSpan(k * RiverStretches.PieceRows, RiverStretches.PieceRows);
+            if ((groups & (1ul << k)) == 0)
+            {
+                continue;
+            }
+
+            var v = pieces.Slice(k * RiverStretches.PieceRows, RiverStretches.PieceRows);
             var (x, y, z) = (px - v[0], py - v[1], pz - v[2]);
             var along = Vector256.Min(one, Vector256.Max(zero, ((x * v[3]) + (y * v[4]) + (z * v[5])) * v[6]));
             (x, y, z) = (x - (v[3] * along), y - (v[4] * along), z - (v[5] * along));
             var far = Vector256.Sqrt((x * x) + (y * y) + (z * z));
+            var half = v[10] + (v[11] * along);
             var off = far - half;
             if (Vector256.GreaterThanAll(off, fades))
             {
                 continue;
             }
 
+            counts = true;
             if (Vector256.LessThanAny(off, Vector256.Create(nearest.Off)))
             {
                 for (var lane = 0; lane < 8; lane++)
@@ -447,14 +402,14 @@ internal sealed class RiverField
             var isIn = Vector256.LessThan(off, zero);
             var beside = Vector256.Max(off, zero);
             var share = far / half;
-            var bed = level - (deep * (one - (share * share)));
+            var bed = level - (deep * half * (one - (share * share)));
             var low = level + (Vector256.Min(beside, Vector256.Create(2f)) * 0.1f) - (Vector256.Max(zero, beside - Vector256.Create(25f)) * 0.4f);
             var high = level + (banks * 1.3f) + (Vector256.Max(zero, beside - Vector256.Create(4f)) * 0.6f);
             var dry = Vector256.Min(high, Vector256.Max(low, level - (level * Eased(beside / (banks * 5f)))));
 
             var inside = one - (Vector256.Min(off, zero) / 0.3f);
             var outside = beside + Vector256.Create(0.3f);
-            var weight = v[9] * Vector256.ConditionalSelect(isIn, inside * inside / 0.09f, Eased((fades - beside) / 200f) / (outside * outside));
+            var weight = v[9] * Vector256.ConditionalSelect(isIn, inside * inside / 0.09f, Eased((fades - beside) * fadesOver) / (outside * outside));
             sum += weight * Vector256.ConditionalSelect(isIn, bed, dry);
             heavy += weight;
 
@@ -464,23 +419,184 @@ internal sealed class RiverField
             own += inWater * level;
             levels += weight * level;
         }
+
+        return counts;
+    }
+
+    // How a place that is drawn on a grid lies to the rivers near it: to one of each kind, so that two which join are both whole, each right into the
+    // other's water. The one is on its last way into another river there and the other isn't (LiquidSample.IsJoining), which every reach says by
+    // itself. Two of one kind near each other can't both be: the places drawn between would take turns to go by the one and the other. So a place goes
+    // by the wider one as far from it as such places may lie apart over half a square, the root of 2 of their grid: the wider river stays whole, and
+    // the other one's line ends there. Most triangles with numbers of both are steeper than a river's own then, and show no water (water.slang).
+    private RiverWater Both(ref Place place, in Nearest nearest, double grid)
+    {
+        var (desk, tile, own, step) = (place.Desk!, place.Tile!, nearest.Of!, grid * _radius);
+        var most = Math.Sqrt(2) * step * _size;
+        var rows = desk.RowsOf(tile);
+        var whose = desk.WhoseOf(tile);
+        var line = LineOf(desk, nearest, place.Direction, step);
+        var (through, joining) = (default(Kind), default(Kind));
+        Add(line, own.River);
+        for (var k = 0; k < place.Count; k++)
+        {
+            var group = desk.Which[k];
+            var away = desk.Away[group];
+            for (var lanes = Vector256.LessThanOrEqual(away, rows[(group * RiverStretches.Rows) + RiverStretches.Beyond]).ExtractMostSignificantBits(); lanes != 0; lanes &= lanes - 1)
+            {
+                var lane = System.Numerics.BitOperations.TrailingZeroCount(lanes);
+                if (desk.BendAt(_rivers!, place.Small, (whose[group].Node, whose[group].First + lane), place.Direction, away[lane], out var groups) is not { } bend
+                    || bend.River == own.River)
+                {
+                    continue;
+                }
+
+                // As near as its banks reach: what lies farther off this thread knows only if it has laid it out for another place.
+                var near = NearestOf(bend, desk.PiecesOf(bend), groups, (place.Direction - bend.Middle) * _radius);
+                if (near.Off <= bend.Bank)
+                {
+                    Add(LineOf(desk, near, place.Direction, step), bend.River);
+                }
+            }
+        }
+
+        var (one, two) = line.IsJoining ? (joining, through) : (through, joining);
+        return one.Line with
+        {
+            IsJoining = line.IsJoining,
+            OtherAcross = two.Line.Across,
+            OtherWidth = two.Line.Width,
+            OtherInside = two.Line.Inside,
+            Narrow = one.Narrow.Side,
+            OtherNarrow = two.Narrow.Side,
+            IsCrowded = one.IsCrowded,
+            IsOtherCrowded = two.IsCrowded,
+        };
+
+        void Add(in RiverWater found, int river)
+        {
+            if (found.IsJoining || found.IsBoth)
+            {
+                joining.Add(found, river, most);
+            }
+
+            if (!found.IsJoining || found.IsBoth)
+            {
+                through.Add(found, river, most);
+            }
+        }
+    }
+
+    // A single river where it goes over from one kind to the other: there it is of both.
+    private static RiverWater AsBoth(in RiverWater line) =>
+        line.IsBoth ? line with { OtherAcross = line.Across, OtherWidth = line.Width, OtherInside = line.Inside } : line;
+
+    // The rivers of one kind near a place.
+    private struct Kind
+    {
+        // The one the place goes by.
+        public RiverWater Line;
+        public Ranked Narrow;
+        public bool IsCrowded;
+
+        public void Add(in RiverWater found, int river, double most)
+        {
+            IsCrowded |= Narrow.IsRiver && Narrow.River != river;
+            Narrow = Narrow.OrNarrower(found, river);
+            if (Line.Width == 0 || IsWiderNear(found, Line, most) || (!IsWiderNear(Line, found, most) && Beside(found) < Beside(Line)))
+            {
+                Line = found;
+            }
+        }
+
+        private static bool IsWiderNear(in RiverWater one, in RiverWater two, double most) => one.Width > two.Width && Math.Abs(one.Across) <= most;
+
+        private static double Beside(in RiverWater river) => Math.Abs(river.Across) - (river.Width / 2);
+    }
+
+    // The narrowest river of one kind so far. Of a river's bends the one that lies nearest; of two as narrow the same one at every place.
+    private readonly record struct Ranked(RiverWater Line, int River)
+    {
+        public bool IsRiver => Line.Width != 0;
+
+        public RiverSide Side => new(Line.Across, Line.Width);
+
+        public Ranked OrNarrower(in RiverWater other, int river)
+        {
+            var isBetter = !IsRiver || (river == River ? Math.Abs(other.Across) - (other.Width / 2) < Math.Abs(Line.Across) - (Line.Width / 2) : (other.Full, river).CompareTo((Line.Full, River)) < 0);
+            return isBetter ? new Ranked(other, river) : this;
+        }
+    }
+
+    // The piece of a stretch whose water is nearest, by the same numbers as in AtPieces.
+    private static Nearest NearestOf(RiverStretches.Bend bend, ReadOnlySpan<Vector256<float>> pieces, ulong groups, double3 at)
+    {
+        var nearest = new Nearest(bend, 0, float.MaxValue);
+        var (px, py, pz) = (Vector256.Create((float)at.X), Vector256.Create((float)at.Y), Vector256.Create((float)at.Z));
+        for (var k = 0; k < bend.Count; k++)
+        {
+            if ((groups & (1ul << k)) == 0)
+            {
+                continue;
+            }
+
+            var v = pieces.Slice(k * RiverStretches.PieceRows, RiverStretches.PieceRows);
+            var (x, y, z) = (px - v[0], py - v[1], pz - v[2]);
+            var along = Vector256.Min(Vector256<float>.One, Vector256.Max(Vector256<float>.Zero, ((x * v[3]) + (y * v[4]) + (z * v[5])) * v[6]));
+            (x, y, z) = (x - (v[3] * along), y - (v[4] * along), z - (v[5] * along));
+            var off = Vector256.Sqrt((x * x) + (y * y) + (z * z)) - (v[10] + (v[11] * along));
+            for (var lane = 0; lane < 8; lane++)
+            {
+                nearest = off[lane] < nearest.Off ? new Nearest(bend, (k * 8) + lane, off[lane]) : nearest;
+            }
+        }
+
+        return nearest;
     }
 
     // How a place lies to the piece of river whose water is nearest. Past the river's first or last place its width runs out at both sides'
-    // pace, so that nothing drawn between points on either side goes on there.
-    private RiverWater LineOf(in Nearest nearest, double3 direction)
+    // pace, so that nothing drawn between points on either side goes on there. Into another river it goes straight on first, for as many of the
+    // grid's places as a triangle may reach and no farther than that one is wide: else its line would end before it is there.
+    private RiverWater LineOf(RiverStretches.Desk desk, in Nearest nearest, double3 direction, double step)
     {
         var bend = nearest.Of!;
-        var pieces = System.Runtime.InteropServices.MemoryMarshal.Cast<Vector256<float>, float>(bend.Pieces.AsSpan((nearest.Piece / 8) * RiverStretches.PieceRows, RiverStretches.PieceRows));
+        var pieces = System.Runtime.InteropServices.MemoryMarshal.Cast<Vector256<float>, float>(desk.PiecesOf(bend).Slice((nearest.Piece / 8) * RiverStretches.PieceRows, RiverStretches.PieceRows));
         var lane = nearest.Piece % 8;
         var way = new double3(pieces[(3 * 8) + lane], pieces[(4 * 8) + lane], pieces[(5 * 8) + lane]);
         var off = ((direction - bend.Middle) * _radius) - new double3(pieces[lane], pieces[8 + lane], pieces[(2 * 8) + lane]);
         var along = double3.Dot(off, way) * pieces[(6 * 8) + lane];
         var past = along < 0 && bend.IsFirst && nearest.Piece == 0 ? -along : along > 1 && nearest.Piece == bend.Last ? along - 1 : 0;
-        off -= way * Math.Clamp(along, 0, 1);
+        var on = past > 0 && along > 1 && bend.Into > 0 ? Math.Min(past, Math.Min(1.5 * step, bend.Into) / way.Length()) : 0;
+        past -= on;
+        off -= way * (Math.Clamp(along, 0, 1) + on);
         var side = double3.Dot(double3.Cross(way, off), direction);
-        var width = (2 * bend.Half) - (2 * past * way.Length());
-        return new RiverWater(Dry, (float)(Math.CopySign(off.Length(), side) * _size), (float)(width * _size));
+        var last = bend.Last >= 0 ? bend.Last : bend.Steps - 1;
+        var width = (2 * (pieces[(10 * 8) + lane] + (pieces[(11 * 8) + lane] * Math.Clamp(along, 0, 1)))) - (2 * past * way.Length());
+
+        // Where it goes over to the other kind it is of both, for as far as a triangle may reach, twice as wide a grid's too, and its bends beside.
+        var turns = nearest.Piece + Math.Clamp(along, 0, 1) - bend.Turns;
+        return new RiverWater(Dry, (float)(Math.CopySign(off.Length(), side) * _size), (float)(width * _size), turns > 0)
+        {
+            IsBoth = Math.Abs(turns) <= ((MostAcross * step) + (2 * bend.Course.Swings)) * bend.Course.PerMetre,
+            Full = bend.Half,
+            Inside = (float)Math.Clamp(TurnAt(pieces, lane, Math.Min(7, last - (nearest.Piece - lane)), Math.Clamp(along, 0, 1), direction) * Math.Sign(side) * width / StrongBend, -1, 1),
+        };
+    }
+
+    // By how much the river turns there for each metre of its way, more than 0 to the left: from the pieces before and after, as far as they are of the
+    // same eight, which are laid out together.
+    private static double TurnAt(ReadOnlySpan<float> pieces, int lane, int last, double along, double3 up)
+    {
+        var (before, after) = (lane > 0 ? Turn(pieces, lane - 1, up) : double.NaN, lane < last ? Turn(pieces, lane, up) : double.NaN);
+        return double.IsNaN(before) ? (double.IsNaN(after) ? 0 : after) : double.IsNaN(after) ? before : before + ((after - before) * along);
+
+        static double Turn(ReadOnlySpan<float> pieces, int at, double3 up)
+        {
+            // Over the length of both.
+            var over = Math.Sqrt(pieces[(6 * 8) + at] * pieces[(6 * 8) + at + 1]);
+            return double3.Dot(double3.Cross(WayOf(pieces, at), WayOf(pieces, at + 1)), up) * over * Math.Sqrt(over);
+        }
+
+        static double3 WayOf(ReadOnlySpan<float> pieces, int at) => new(pieces[(3 * 8) + at], pieces[(4 * 8) + at], pieces[(5 * 8) + at]);
     }
 
     private static Vector256<float> Eased(Vector256<float> t)
@@ -516,6 +632,7 @@ internal sealed class RiverField
         internal double Floor;
         internal Vector256<float> Noise;
         internal (double3 First, double3 Second) Slopes;
+        internal RiverCells? Small;
         internal RiverStretches.Desk? Desk;
         internal RiverStretches.Tile? Tile;
         internal int Count;
@@ -544,7 +661,7 @@ internal sealed class RiverField
         {
             (_of, _smooth) = (of, smooth);
             _place = ref place;
-            _tall = TallOf(strength, smooth);
+            _tall = Tall(strength, smooth);
             if (young.IsAny && smooth > 0 && _tall > YoungRanges.From)
             {
                 (_hills, _young) = (_tall, young);
@@ -568,14 +685,17 @@ internal sealed class RiverField
         {
             walls = 0;
             ref readonly var place = ref _place;
-            var open = _smooth - (Low * _tall) + (_tall * (Base + Crest + (Own * _top)));
+            var open = Foot(_smooth, _tall) + (_tall * (Base + Crest + (Own * _top)));
+
+            // Over into open land by the mean way to the rivers near, which is Reach too where the nearest is so far off. By the nearest alone it
+            // would turn over halfway between two rivers, and valleys may lie hundreds of metres under open land there: a knife's edge.
+            var leaves = place.IsNear ? Ease((place.Mean - Reach + Ends) / Ends) : 1;
             var (height, rise, stands) = (open, 1.0, _tall * (Base + Crest + (Own * _top)));
             var up = _topRises * (_tall * Own);
-            var push = FirstGullies(out var along, out var sideways);
+            var push = FirstGullies(leaves, out var along, out var sideways);
             if (place.IsNear)
             {
                 var valley = Valley(push * along);
-                var leaves = Ease((place.Least - Reach + Ends) / Ends);
                 height = valley.Height + ((open - valley.Height) * leaves);
                 var slope = ((place.Away + (sideways * push)) * valley.Slope) + (_topRises * (_tall * valley.Rise * Own));
                 up = slope + ((up - slope) * leaves);
@@ -599,11 +719,11 @@ internal sealed class RiverField
         }
 
         // How many metres the first gullies push the hills' foot to and fro, so that spurs reach into the floor.
-        private double FirstGullies(out double along, out double3 rises)
+        private double FirstGullies(double leaves, out double along, out double3 rises)
         {
             ref readonly var place = ref _place;
             (along, rises) = (0, default);
-            var lead = (_topRises * (_tall * 0.25)) + (place.Away * (0.5 * Ease((Reach - place.Least) / Ends)));
+            var lead = (_topRises * (_tall * 0.25)) + (place.Away * (0.5 * (1 - leaves)));
             lead -= place.Direction * double3.Dot(lead, place.Direction);
             var length = lead.Length();
             if (length > 1e-6)
@@ -611,7 +731,7 @@ internal sealed class RiverField
                 along = Stripes(place.Direction * _of._radius, double3.Cross(place.Direction, lead * (1 / length)), FirstGully, 1, _of._key, out rises);
             }
 
-            var between = place.IsNear ? Math.Max(Ease(place.Away.Length() * 1.4), Ease((place.Least - Reach + Ends) / Ends)) : 1;
+            var between = place.IsNear ? Math.Max(Ease(place.Away.Length() * 1.4), leaves) : 1;
             return _rough * Push * Ease(length * 6) * Ease(place.Least / 160) * between;
         }
 
@@ -636,7 +756,7 @@ internal sealed class RiverField
             var edge = EdgeFine * _rough * ((90 * near) + (45 * place.Noise[4]) + (25 * place.Noise[5])) * Ease(from / 80);
             var x = Math.Max(0, from + pushed + edge - floor);
 
-            var begins = x / (x + Foot);
+            var begins = x / (x + Begins);
             var up = x * begins;
             var rise = 1 - DetMath.Exp(-(up * steep / span));
             var slope = steep / span * (1 - rise) * (begins * (2 - begins));
@@ -648,13 +768,20 @@ internal sealed class RiverField
             // Between two rivers close to each other nothing rises.
             var thin = 1 - ((1 - Ease((place.Away.Length() - 0.4) * 2)) * (1 - Ease((place.Least - Thin) / ThinWay)));
             // A deep cut takes as long a way up as it is deep, or it would have walls.
-            var over = Math.Max(_smooth - (Low * _tall), flat) - flat;
+            var over = Math.Max(Foot(_smooth, _tall), flat) - flat;
             var lift = Ease(x / Math.Max(Math.Max(LeastLift, Lift / Math.Sqrt(steep)), Math.Min(over * LiftOfDepth, Reach))) * thin;
             var crest = x * steep;
             var falls = DetMath.Exp(-(crest * crest) / (CrestWay * CrestWay));
             var stands = (1 + (WideTall * wide)) * _tall * ((rise * (Base + (Own * _top))) + (Crest * (1 - falls))) * thin;
             var ridged = Crest * 2 * crest * steep / (CrestWay * CrestWay) * falls;
-            return (flat + (over * lift) + stands, rise, stands, _tall * ((slope * (Base + (Own * _top))) + ridged));
+
+            // Beside a river that lies higher than the hills' foot they would stand over all the land around, like a rim.
+            var full = _tall * (Base + Crest + (Own * _top));
+            var left = (Foot(_smooth, _tall) + full - flat) / Math.Max(1, full);
+            left = 0.5 * (left + LeastStands + Math.Sqrt(((left - LeastStands) * (left - LeastStands)) + StandsRound));
+            left = 0.5 * (left + 1 - Math.Sqrt(((left - 1) * (left - 1)) + StandsRoundTop));
+            stands *= left;
+            return (flat + (over * lift) + stands, rise, stands, _tall * left * ((slope * (Base + (Own * _top))) + ridged));
         }
 
         // Finer gullies run down whatever slope the coarser ones left, so they branch off them.
@@ -694,8 +821,33 @@ internal sealed class RiverField
 /// <param name="Level">As high as it stands, above the sea; <see cref="RiverField.Dry"/> where no river is near.</param>
 /// <param name="Across">How far the place lies from the middle of the nearest river, above 0 on its left.</param>
 /// <param name="Width">That river's, from bank to bank: 0 where none is near. Past its first or last place it runs out, on to below 0.</param>
-internal readonly record struct RiverWater(double Level, float Across, float Width)
+/// <param name="IsJoining">As <see cref="LiquidSample.IsJoining"/>.</param>
+/// <param name="OtherAcross">As <see cref="LiquidSample.OtherAcross"/>.</param>
+/// <param name="OtherWidth">As <see cref="LiquidSample.OtherWidth"/>.</param>
+internal readonly record struct RiverWater(double Level, float Across, float Width, bool IsJoining = false, float OtherAcross = 0, float OtherWidth = 0)
 {
+    /// <summary>The narrowest of this river's kind near, and of the other kind (<see cref="LiquidSample.Narrowest"/>).</summary>
+    public RiverSide Narrow { get; init; }
+
+    public RiverSide OtherNarrow { get; init; }
+
+    /// <summary><see cref="LiquidSample.Inside"/>, of both.</summary>
+    public float Inside { get; init; }
+
+    public float OtherInside { get; init; }
+
+    /// <summary>Whether it is so near to where the river goes over from one kind to the other that it counts as both.</summary>
+    public bool IsBoth { get; init; }
+
+    /// <summary>Whether more than one is near of each.</summary>
+    public bool IsCrowded { get; init; }
+
+    public bool IsOtherCrowded { get; init; }
+
+    /// <summary>Half the width of the piece it was read from at its widest, in the field's own metres: to tell the narrower one, as the width runs out
+    /// at an end.</summary>
+    public float Full { get; init; }
+
     /// <summary>No river is near.</summary>
     public static RiverWater None => new(RiverField.Dry, 0, 0);
 }

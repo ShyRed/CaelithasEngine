@@ -6,7 +6,7 @@ What W5e of the [Worlds phase](worlds.md) built and measured. The design is in [
 
 **The maintainer chose the shape** on three sheets of maps, 2026-12-27: hills, valleys and gullies all come from the rivers, high relief stays.
 
-The ground, collision and `SampleLiquid` read one function. The terrain already drew whatever level that gives, so there is water in rivers near the player from now on, with the sea's look. Rivers of 10 m and more that only a region knows are the second part.
+The ground, collision and `SampleLiquid` read one function. The terrain already drew whatever level that gives, so there is water in rivers near the player from now on, with the sea's look. Rivers of 10 m and more that only a region knows are the [second part](worlds-results-small-rivers.md).
 
 ### Against real land
 
@@ -90,7 +90,7 @@ A finer Node also holds the normals of the coarser one it morphs into, equal to 
   | 400 to 1,000 m | 5.2, 3.3, 1.9 | 3.7, 2.1, 1.0 |
 
   Most real ones have a brook or none. The small rivers bring some; the rest is for rocky ground (W5h) and later erosion.
-- **A river that lies high has a faint rim:** two pale bands beside one in flat land and a ring round a large river's source, seen from some kilometres up. Hills beside it stand on its level, away from it they stand lower. Mended with the small rivers, in the second part.
+- **A river that lies high has a faint rim:** two pale bands beside one in flat land and a ring round a large river's source, seen from some kilometres up. Hills beside it stand on its level, away from it they stand lower. Mended in the [second part](worlds-results-small-rivers.md).
 - **Rivers look like the sea,** waves and foam included (W6a).
 - **Coasts are smoother** than before.
 - **A valley wall's shadow can end in a straight line:** where the farthest shadow cascade ends, some kilometres off, as anywhere; deep valleys show it.

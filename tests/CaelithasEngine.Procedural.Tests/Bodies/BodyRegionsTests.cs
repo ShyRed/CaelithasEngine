@@ -66,7 +66,7 @@ public sealed class BodyRegionsTests : IDisposable
             ISurface Exact(NodeId node) => ground.TryGround(node, out var surface) ? surface : throw new InvalidOperationException($"{node} isn't there");
         }
 
-        Assert.All(hashes, hash => Assert.Equal("950d1bfdeefd6f55be107f80a10720f0", hash));
+        Assert.All(hashes, hash => Assert.Equal("4c4ea3e5036661dd0c7f47d6bc604eb1", hash));
     }
 
     // Solves that differ, as erosion's will: a Surface Chunk on one side of a region's edge has its neighbour's points,
@@ -198,8 +198,10 @@ public sealed class BodyRegionsTests : IDisposable
     }
 
     // They stand on mountains alone: worn ranges and young lava keep their own shape, and a body that asks for no river's bed gets none with them.
+    // Where there are rivers, down to the smallest, each stays in its bed among the walls.
     [Fact]
-    public void YoungRanges_LeaveWornRangesAndYoungLavaAsTheyAre_AndBringNoRivers()
+    [Trait("Category", "Slow")]
+    public void YoungRanges_LeaveWornRangesYoungLavaAndEveryRiverAsTheyAre()
     {
         // So wide that the coarse map has cells in their middle with nothing else around them.
         var soft = Plain with
@@ -246,6 +248,38 @@ public sealed class BodyRegionsTests : IDisposable
                 Assert.Equal(dry!.SampleLiquid(place), still!.SampleLiquid(place));
             }
         }
+
+        // The same mountains with all their rivers: what is under water stays so, at the same level, and nothing else gets wet.
+        grounds = Array.ConvertAll([soft with { Valleys = 1 }, steep with { Valleys = 1 }], recipe => launch.Regions.Of(recipe, map, 1));
+        var peak = grounds[0].Cut.NodeOf(grounds[0].Cut.RegionOf(CubeSphere.NodeAt(map.Grid.Direction(cells[2]), 12)));
+        Array.ForEach(grounds, ground => launch.UntilExact(ground, peak));
+        var (chunk, liquid, wet, rise) = (new SurfaceChunk(), new LiquidSample[2][], 0, 0.0);
+        var heights = new float[2][];
+        for (var k = 0; k < 60; k++)
+        {
+            var node = peak;
+            while (node.Level < 13)
+            {
+                node = node.Child(random.Next(4));
+            }
+
+            for (var n = 0; n < 2; n++)
+            {
+                Assert.True(grounds[n].TryGround(node, out var surface));
+                surface.Build(node, chunk);
+                surface.BuildLiquid(node, liquid[n] = new LiquidSample[SurfaceChunk.TileLength]);
+                heights[n] = chunk.Heights.ToArray();
+            }
+
+            for (var i = 0; i < heights[0].Length; i++)
+            {
+                var (was, isNow) = (liquid[0][i].Level > heights[0][i], liquid[1][i].Level > heights[1][i]);
+                Assert.True(was == isNow && (!was || Math.Abs(liquid[0][i].Level - liquid[1][i].Level) < 0.01), $"Sample {i} of {node} was {(was ? "under water" : "dry")} at {liquid[0][i].Level:F2} m and is {(isNow ? "under water" : "dry")} at {liquid[1][i].Level:F2} m.");
+                (wet, rise) = (wet + (was ? 1 : 0), Math.Max(rise, heights[1][i] - heights[0][i]));
+            }
+        }
+
+        Assert.True(wet > 100 && rise > 300, $"{wet} samples under water, and walls up to {rise:F0} m over the ground as it was.");
 
         // The highest of the cells which are all so with those around them.
         int InTheMiddle(BodyLayer<byte> layer, byte value) => Enumerable.Range(0, map.Grid.Count).Where(cell => AllAre(layer, cell, value)).MaxBy(cell => height[cell]);
@@ -328,6 +362,43 @@ public sealed class BodyRegionsTests : IDisposable
         hopeless.Until(() => stuck.StateOf(beside) == GroundState.Failed && stuck.StateOf(inside) == GroundState.Exact, "both end", stuck, inside, beside);
         Assert.False(stuck.TryGround(beside, out _));
         Assert.Equal(GroundState.Missing, stuck.StateOf(new NodeId(0, 0, 0, 0)));
+    }
+
+    // A region is made anew only when all is there that a wanted Node needs. So a Node that needs one solve must not wait for those that others
+    // beside it need, whoever asks first.
+    [Fact]
+    public void Ground_ComesWithTheSolvesItNeeds_ThoughOthersOfItsRegionAreStillMade()
+    {
+        using var gate = new ManualResetEventSlim();
+        using var launch = new Launch(stages: [new RegionHeightStage(), new FakeStage { Fails = region => region == 1 && !Waited(gate), Adds = (region, _) => region }]);
+        var ground = launch.Regions.Of(Earth, Map(Earth), 1);
+        var top = ground.Cut.NodeOf(0);
+        var (inside, beside) = (Middle(top), Corner(top, 1, 5));
+        try
+        {
+            launch.Until(() => ground.StateOf(inside) == GroundState.Exact, "the ground of one solve is made", ground, beside, inside, top);
+            Assert.Equal([GroundState.Missing, GroundState.Missing], [ground.StateOf(beside), ground.StateOf(top)]);
+        }
+        finally
+        {
+            gate.Set();
+        }
+
+        launch.UntilExact(ground, beside, inside, top);
+
+        // Small rivers need solves from farther off. A body whose Recipe asks for none narrower than its large ones doesn't wait for those.
+        var needs = Array.ConvertAll((BodyRecipe[])[Earth, Earth with { SmallestRiver = 100_000 }], recipe =>
+        {
+            var cut = launch.Regions.Of(recipe, Map(Earth), 2).Cut;
+            return Enumerable.Range(0, 64).Sum(n => cut.Needs(new NodeId(top.Face, top.Level + 3, n % 8, n / 8), new int[BakeRegions.MostNeeded]));
+        });
+        Assert.True(needs[1] < needs[0], $"Nodes of a region need {needs[1]} solves without small rivers, and {needs[0]} with them.");
+
+        static bool Waited(ManualResetEventSlim gate)
+        {
+            gate.Wait(TestContext.Current.CancellationToken);
+            return true;
+        }
     }
 
     // A share of the sea at either end is a promise on exact ground too, also when the body's orbit gives it. The sea is
@@ -520,7 +591,16 @@ public sealed class BodyRegionsAllocationTests
         var chunk = new SurfaceChunk();
         var ahead = new GroundWant[GroundAhead.MostWants];
         var who = new GroundAhead(CubeSphere.LatticeDirection(wants[0].Node, 1, 1, 2) * Earth.Radius) { Velocity = new double3(0, 40, 0) };
-        launch.Until(() => { ground.Want(ahead.AsSpan(0, who.Wants(ground, ahead))); return launch.Pool.Stats is { Queued: 0, Running: 0, Finished: 0 }; }, "all ahead is made");
+        launch.Until(
+            () =>
+            {
+                // Asked for first and taken in after, or the pool is idle as nothing has been asked for yet.
+                ground.Want(wants);
+                ground.Want(ahead.AsSpan(0, who.Wants(ground, ahead)));
+                launch.Regions.Integrate();
+                return !ground.TryStep(out _) && launch.Pool.Stats is { Queued: 0, Running: 0, Finished: 0 };
+            },
+            "all ahead is made and drawn");
         var sum = 0.0;
 
         Allocations.AssertNone(() =>

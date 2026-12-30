@@ -38,7 +38,7 @@ public sealed class RiverFieldTests
             hash.Add<double>([height, water]);
         }
 
-        Assert.Equal("c642ad7c0dd58138b4ec4d2c0b46d18a", hash.ToString());
+        Assert.Equal("b3634f1af05fff232e76736534222b72", hash.ToString());
     }
 
     // Also on a body of which all is smaller, as its cells are: these maps are coarse, so it has a sixteenth of Earth's radius.
@@ -124,6 +124,110 @@ public sealed class RiverFieldTests
         Assert.True(lost <= 9 && beyond <= 3, $"At {lost} of 300 places the numbers don't cross 0 at the river's middle, and {beyond} of 100 rivers go on above their spring.");
     }
 
+    // Drawn on a coarse grid a river needs its numbers at all places around it. Beside a joint a place has those of both rivers, so that each is
+    // whole right into the other: with the nearest one's alone the wider one broke there, or the narrower one ended before it.
+    [Fact]
+    public void Rivers_ThatJoin_AreBothWhole_OnTheGridTheyAreDrawnOn()
+    {
+        var body = Body.Of(1);
+        var random = new Random(17);
+        var (places, lost, alone) = (0, 0, 0);
+        foreach (var (wide, narrow) in body.BesideJoints(random).Take(300))
+        {
+            // As far beyond their banks as places lie that need their numbers, on the coarsest grid that shows the narrower one; and that one on its
+            // last way, at its end and a little past it, in the other's water.
+            var off = Math.Min(60 + (2 * narrow.Width), 200);
+            var grid = off / 1.42;
+            foreach (var (river, ahead) in ((River, double)[])[(wide, 0), (narrow, -1.5 * grid), (narrow, -0.5 * grid), (narrow, 0), (narrow, Math.Min(0.4 * wide.Width, grid))])
+            {
+                foreach (var aside in (double[])[-off - (river.Width / 2), off + (river.Width / 2)])
+                {
+                    var beside = Unit(river.Place + (((river.Way * ahead) + (double3.Cross(river.Place, river.Way) * aside)) * (1 / body.Radius)));
+                    var both = body.River(beside, grid);
+                    places++;
+                    lost += IsOf(both.Width) || IsOf(both.OtherWidth) || IsOf(both.Narrow.Width) || IsOf(both.OtherNarrow.Width) ? 0 : 1;
+                    alone += IsOf(both.Width) ? 0 : 1;
+                }
+
+                bool IsOf(double width) => width > 0.75 * river.Width && width < 1.33 * river.Width;
+            }
+        }
+
+        Assert.True(places > 1_000 && alone > 0.2 * places && lost < 0.1 * alone, $"At {lost} of {places} places beside two rivers that join the numbers of one are missing, and at {alone} if a place had one river's.");
+    }
+
+    // A side river is of another kind on its last way, and only there: that every reach says by itself, whatever is known of what comes farther down.
+    // Where it goes over, places of one triangle share a kind, and so do those of a Node and its parent, which blend. Else the river had a gap there.
+    [Fact]
+    public void SideRivers_GoOverToAKindOfTheirOwn_WithoutAGap()
+    {
+        var body = Body.Of(1);
+        var random = new Random(29);
+        var (pairs, over, gaps, early, late, rivers) = (0, 0, 0, 0, 0, 0);
+        foreach (var reach in body.SideRivers(random).Take(150))
+        {
+            var (turns, width, middle) = (RiverNetwork.TurnsAt(reach.End), reach.At(0.5 * reach.End).Width, body.River(reach.At(0.98 * reach.End).Direction));
+            var grid = Math.Min(60 + (2 * width), 200) / 1.42;
+            rivers++;
+            early += body.River(reach.At(0.4 * turns).Direction, grid) is { IsJoining: false, OtherWidth: <= 0 } ? 0 : 1;
+            late += middle.IsJoining ? 0 : 1;
+            for (var k = 0; k < 100; k++)
+            {
+                // Two places at most the root of 2 of the grid apart.
+                var place = reach.At(turns + (0.3 * (random.NextDouble() - 0.5))).Direction;
+                var (one, two) = (body.River(Beside(place, random, 0.7 * grid / body.Radius), grid), Beside(place, random, 0.7 * grid / body.Radius));
+                foreach (var other in (RiverWater[])[body.River(two, grid), body.River(two, 2 * grid)])
+                {
+                    var (first, second) = (KindsOf(one), KindsOf(other));
+                    pairs++;
+                    over += first != second ? 1 : 0;
+                    gaps += (first & second) == 0 ? 1 : 0;
+                }
+            }
+
+            // By bits: whether the river goes through there, and whether it joins.
+            int KindsOf(in RiverWater water) => (Is(water.Width) ? water.IsJoining ? 2 : 1 : 0) | (Is(water.OtherWidth) ? water.IsJoining ? 1 : 2 : 0);
+
+            bool Is(double wide) => wide > 0.6 * width && wide < 1.6 * width;
+        }
+
+        // Some have another river near, a loop of their own or a joint on their last way.
+        Assert.True(rivers == 150 && over > 300 && gaps < 0.005 * pairs && early < 15 && late < 15, $"Of {pairs} pairs of places at {rivers} rivers {over} differ in their kinds and {gaps} share none; {early} rivers are side rivers too early, {late} aren't at their end.");
+    }
+
+    // In high mountains a valley may lie hundreds of metres under open land. Where two rivers are equally near the ground goes over from the one's
+    // to the other's as it does anywhere else, and not in a knife's edge.
+    [Fact]
+    public void Ground_HasNoEdge_HalfwayBetweenTwoRivers()
+    {
+        const double Step = 10;
+        var body = Body.Of(1);
+        var random = new Random(13);
+        var turns = new List<double>();
+        for (var k = 0; k < 20_000 && turns.Count < 200; k++)
+        {
+            // Along a line from beside a river the way to the nearest one grows until another is as near.
+            var place = body.BesideARiver(random, 3_000);
+            var aside = double3.Cross(place, Anywhere(random));
+            aside *= 1 / (aside.Length() * body.Radius);
+            var (from, to) = (0.0, 6_000.0);
+            while (to - from > 1)
+            {
+                var (first, second) = (from + ((to - from) / 3), to - ((to - from) / 3));
+                (from, to) = body.InMountains(Unit(place + (aside * first))).Least < body.InMountains(Unit(place + (aside * second))).Least ? (first, to) : (from, second);
+            }
+
+            var (left, middle, right) = (body.InMountains(Unit(place + (aside * (from - Step)))), body.InMountains(Unit(place + (aside * from))), body.InMountains(Unit(place + (aside * (from + Step)))));
+            if (middle.Least is > 1_900 and < 3_200 && left.Least + right.Least - (2 * middle.Least) < -0.6 * Step)
+            {
+                turns.Add(Math.Abs(left.Height + right.Height - (2 * middle.Height)) / Step);
+            }
+        }
+
+        turns.Sort();
+        Assert.True(turns.Count == 200 && turns[100] < 0.15 && turns[190] < 0.6, $"Of {turns.Count} places half turn the slope by {turns[turns.Count / 2]:F3} and 5 % by over {turns[turns.Count * 19 / 20]:F3} within 20 m.");
+    }
+
     // A thread lays out the bends near a place in a ring, where the oldest makes room for the next. The nearest one is read again after all others
     // near the place, and one of those had taken its room: then the river lay elsewhere, or reading it threw. Asked for a second time
     // nothing is left to lay out, so that is what is right.
@@ -143,7 +247,22 @@ public sealed class RiverFieldTests
             wrong += first == body.River(beside) ? 0 : 1;
         }
 
-        Assert.True(wrong == 0, $"At {wrong} of {asked} places the nearest river lies elsewhere when the place is asked for a second time.");
+        // Beside a joint a place on a grid knows more than one river: the same ones on a thread that has laid out all around it as on a new one.
+        var other = 0;
+        foreach (var (wide, _) in body.BesideJoints(random).Take(400))
+        {
+            var beside = Beside(wide.Place, random, 1_000 / body.Radius);
+            body.Field.Forget();
+            var first = body.River(beside, 100);
+            for (var k = 0; k < 40; k++)
+            {
+                body.River(Beside(beside, random, 1_000 / body.Radius), 100, isSparse: false);
+            }
+
+            other += first == body.River(beside, 100) ? 0 : 1;
+        }
+
+        Assert.True(wrong == 0 && other == 0, $"At {wrong} of {asked} places the nearest river lies elsewhere when the place is asked for a second time, and at {other} of 400 beside a joint others are near.");
     }
 
     // What light shows of hills a grid misses begins at the same Node whatever the body's size: they and its samples are smaller alike.
@@ -250,6 +369,8 @@ public sealed class RiverFieldTests
         return beside * (1 / beside.Length());
     }
 
+    private readonly record struct River(double Width, double3 Place, double3 Way);
+
     private sealed class Body
     {
         private const double Earths = 6_371_000;
@@ -284,15 +405,64 @@ public sealed class RiverFieldTests
 
         public (double Height, double Water) At(double3 place, bool isSparse, double young = 0)
         {
-            _field.Look(place, isSparse, out var look);
+            _field.Look(place, null, isSparse, out var look);
             var height = _field.Height(ref look, _shape.Strength.Sample(place), _shape.Map.Sample(place), 0, new YoungRanges.Here(young, 1), out var river);
             return (height, river.Level);
         }
 
-        public RiverWater River(double3 place)
+        // As if its hills were as strong as the highest mountains', with the way to the nearest river.
+        public (double Height, double Least) InMountains(double3 place)
         {
-            _field.Look(place, isSparse: true, out var look);
-            _field.Height(ref look, _shape.Strength.Sample(place), _shape.Map.Sample(place), 0, default, out var river);
+            _field.Look(place, null, isSparse: true, out var look);
+            return (_field.Height(ref look, 1_500, 2_500, 0, default, out _), look.Least);
+        }
+
+        // Places on a river up to 800 m above where another one joins it that is at most three quarters as wide, and that one's end.
+        public IEnumerable<(River Wide, River Narrow)> BesideJoints(Random random)
+        {
+            var rivers = _ends.Rivers;
+            foreach (var (joined, last) in rivers.Branches.ToArray())
+            {
+                if (rivers.DownOf(joined) < 0 || !_ends.HasWater(last))
+                {
+                    continue;
+                }
+
+                var (reach, side) = (_ends.Reach(joined), _ends.Reach(last));
+                var most = 800 / ((reach.At(1).Direction - reach.At(0).Direction).Length() * Radius);
+                var t = Math.Clamp(rivers.PlaceOfJoint(joined, last) - (most * random.NextDouble()), 0, 0.99);
+                var (wide, narrow) = (On(reach, t), On(side, side.End));
+                if (reach.End == 1 && narrow.Width < 0.75 * wide.Width)
+                {
+                    yield return (wide, narrow);
+                }
+            }
+
+            static River On(RiverReach reach, double at)
+            {
+                var (here, before) = (reach.At(at), reach.At(Math.Max(at - 0.001, 0)).Direction);
+                var next = at < 0.001 ? reach.At(at + 0.001).Direction : here.Direction;
+                var way = next - (at < 0.001 ? here.Direction : before);
+                return new River(here.Width, here.Direction, way * (1 / way.Length()));
+            }
+        }
+
+        // The last ways of rivers into another one, in any order.
+        public IEnumerable<RiverReach> SideRivers(Random random)
+        {
+            foreach (var (_, last) in _ends.Rivers.Branches.ToArray().OrderBy(_ => random.Next()))
+            {
+                if (_ends.HasWater(last))
+                {
+                    yield return _ends.Reach(last);
+                }
+            }
+        }
+
+        public RiverWater River(double3 place, double grid = 0, bool isSparse = true)
+        {
+            _field.Look(place, null, isSparse, out var look);
+            _field.Height(ref look, _shape.Strength.Sample(place), _shape.Map.Sample(place), 0, default, out var river, grid / Radius);
             return river;
         }
 
@@ -302,7 +472,7 @@ public sealed class RiverFieldTests
             while (true)
             {
                 var node = random.Next(_ends.Rivers.Nodes);
-                if (_ends.Rivers.DownOf(node) >= 0 && _ends.Reach(node) is var reach && (reach.IsFirst || !isFirst))
+                if (_ends.Rivers.DownOf(node) >= 0 && _ends.HasWater(node) && _ends.Reach(node) is var reach && (reach.IsFirst || !isFirst))
                 {
                     var at = isFirst ? 0 : (0.05 + (0.9 * random.NextDouble())) * reach.End;
                     var (place, next) = (reach.At(at).Direction, reach.At(at + (0.001 * reach.End)).Direction);
@@ -311,12 +481,13 @@ public sealed class RiverFieldTests
             }
         }
 
-        public (RiverPoint River, double Half) OnARiver(Random random)
+        // Dry valleys count only where they are asked for.
+        public (RiverPoint River, double Half) OnARiver(Random random, bool orDry = false)
         {
             while (true)
             {
                 var node = random.Next(_ends.Rivers.Nodes);
-                if (_ends.Rivers.DownOf(node) >= 0)
+                if (_ends.Rivers.DownOf(node) >= 0 && (orDry || _ends.HasWater(node)))
                 {
                     var reach = _ends.Reach(node);
                     var point = reach.At(random.NextDouble() * reach.End);
@@ -327,7 +498,7 @@ public sealed class RiverFieldTests
 
         public double3 BesideARiver(Random random, double most)
         {
-            var (river, half) = OnARiver(random);
+            var (river, half) = OnARiver(random, orDry: true);
             return Beside(river.Direction, random, (half + (most * random.NextDouble() * random.NextDouble())) / Radius);
         }
     }

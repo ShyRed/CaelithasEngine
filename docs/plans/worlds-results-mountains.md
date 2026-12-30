@@ -18,7 +18,9 @@ Squares of 10.2 km in the mountains of Giant Mountains, heights every 40 m, as r
 
 **Bodies without them keep every bit:** no pinned hash moved. The coarse map's keys don't know of them, so changing the amount bakes nothing.
 
-**No shore and no river moved:** of 400,000 places on each of three planets none changed between land and sea, and of 65,033 under water none fell dry.
+**No shore and no river moved:** of 400,000 places on each of three planets none changed between land and sea, and of 65,033 under water none fell dry. Counted again on Giant Mountains with the small rivers of the [River Network](worlds-results-small-rivers.md), which run up between the walls: of 64,259 none.
+
+**Small rivers leave the walls as they are,** though each holds the ground beside it down: over 30°, 35°, 45° and 50° lie 56, 45, 21 and 11% with them, and 57, 45, 20 and 10% measured the same way without. Three of the four landings looked at moved, as the search finds other places.
 
 **No jumps:** none in 400,000 pairs of places on each of three planets at the amount 1.
 
@@ -63,6 +65,8 @@ Giant Mountains at Low on an AMD integrated GPU (RDNA 2), 1280x720, reached thro
 | Before a wall | 16.5 and 17.9 ms | 20.5 and 21.2 ms | 762 and 1,017 |
 
 All stay under the 33.3 ms of Low. Shadows take 0.1 to 0.4 ms more, the rest is ground: most likely because more of the picture is rock, which is textured from three sides and weathered. That was not measured apart. The main thread takes 0.2 to 0.3 ms more a Frame.
+
+**To make,** with other work beside it: a Surface Chunk takes 4.7 to 5.2 ms among walls, one after another on one thread, and 2.7 to 3.2 ms on the same places without them. Exact ground is there as fast, in 0.3 to 0.9 s, as solves know nothing of walls. The way down from orbit has Chunks still to come in 621 to 770 of its Frames at High, where main has 265 to 450. TOUCHDOWN
 
 ## Weak spots
 

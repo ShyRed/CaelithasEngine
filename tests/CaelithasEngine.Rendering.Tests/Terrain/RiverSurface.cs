@@ -9,7 +9,9 @@ namespace CaelithasEngine.Rendering.Tests.Terrain;
 /// <param name="left">Another one, square to it, to their left.</param>
 /// <param name="width">From bank to bank, in metres.</param>
 /// <param name="rivers">How far to the left of the great circle each river's middle lies, and how far it swings to either side, in metres.</param>
-internal sealed class RiverSurface(double radius, double3 ahead, double3 left, double width, (double Offset, double Swing)[] rivers) : ISurface
+/// <param name="along">How far along two more, as wide, join the first.</param>
+/// <param name="slopes">By how much a metre each of them leads to the right from there.</param>
+internal sealed class RiverSurface(double radius, double3 ahead, double3 left, double width, (double Offset, double Swing)[] rivers, double along, (double First, double Second) slopes) : ISurface
 {
     private const double Banks = 3;
     private const double Reach = 800;
@@ -17,6 +19,9 @@ internal sealed class RiverSurface(double radius, double3 ahead, double3 left, d
 
     // As far from bend to bend as of an average river.
     private readonly double _bend = 12.5 * width;
+
+    /// <summary>From so far along on every place tells of a third river, too far off to show, and not only those near where two join.</summary>
+    public double CrowdedFrom { get; init; } = double.MaxValue;
 
     public double Radius => radius;
 
@@ -49,8 +54,28 @@ internal sealed class RiverSurface(double radius, double3 ahead, double3 left, d
 
     public LiquidSample SampleLiquid(double3 direction)
     {
-        var across = Across(direction);
-        return new(LiquidKind.Water, 0) { Across = (float)across, RiverWidth = Math.Abs(across) < Reach ? (float)width : 0, IsRiver = true };
+        var ((across, wide), one, two) = (Nearest(direction), Joining(direction, slopes.First), Joining(direction, slopes.Second));
+        var isCrowded = radius * Math.Asin(double3.Dot(direction, ahead)) > CrowdedFrom;
+        var (isOne, isTwo) = (Math.Abs(one.Across) < Reach, Math.Abs(two.Across) < Reach);
+        var (other, otherWide) = isOne ? one : two;
+        var isJoining = Math.Abs(other) - (otherWide / 2) < Math.Abs(across) - (wide / 2);
+        ((across, wide), (other, otherWide)) = isJoining ? ((other, otherWide), (across, wide)) : ((across, wide), (other, otherWide));
+        return new(LiquidKind.Water, 0)
+        {
+            Across = (float)across, RiverWidth = Math.Abs(across) < Reach ? (float)wide : 0, IsRiver = true, IsJoining = isJoining,
+            OtherAcross = (float)other, OtherWidth = Math.Abs(other) < Reach ? (float)otherWide : 0,
+            Narrowest = (default, isCrowded ? new RiverSide((float)(2 * width), (float)width) : new RiverSide((float)two.Across, (float)two.Width)), IsCrowded = (false, isCrowded || (isOne && isTwo)),
+        };
+    }
+
+    private (double Across, double Width) Nearest(double3 direction) => (Across(direction), width);
+
+    // One that joins the first. Where it begins, on that one's middle, its width runs out.
+    private (double Across, double Width) Joining(double3 direction, double slope)
+    {
+        var (past, aside) = ((radius * Math.Asin(double3.Dot(direction, ahead))) - along, (radius * Math.Asin(double3.Dot(direction, left))) - rivers[0].Offset);
+        var way = new double2(1, -slope) * (1 / Math.Sqrt(1 + (slope * slope)));
+        return ((way.X * aside) - (way.Y * past), width + (2 * Math.Min((past * way.X) + (aside * way.Y), 0)));
     }
 
     // To the nearest river's middle, above 0 on its left.
@@ -85,5 +110,8 @@ internal sealed class RiverSurface(double radius, double3 ahead, double3 left, d
 
     private double Middle(double along, double swing) => swing * Math.Sin(2 * Math.PI * along / _bend);
 
-    private double Height(double3 direction) => Math.Clamp(Math.Abs(Across(direction)) - (width / 2), -1, Banks);
+    private double Height(double3 direction) =>
+        Math.Clamp(Math.Min(Math.Abs(Across(direction)) - (width / 2), Math.Min(Beside(Joining(direction, slopes.First)), Beside(Joining(direction, slopes.Second)))), -1, Banks);
+
+    private static double Beside((double Across, double Width) river) => Math.Abs(river.Across) - (river.Width / 2);
 }

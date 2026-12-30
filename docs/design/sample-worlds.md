@@ -61,7 +61,7 @@ A Quality sets how far they are shown (`StoneQuality`). Low leaves out those und
 
 At a [Lookout](lookouts.md): `OtherWorlds` lets the engine's `LookoutSearch` find a place with something to see, on the ground the player will stand on.
 
-- **What a planet's name promises is a wish kept with it** (`BodyChoice.Tag`): Giant Mountains high mountains, Fire Islands a volcano, River Country a large river, Thousand Islands many islands. The others, and other worlds of the Star System, promise nothing special. A planet the player makes from one keeps its wish.
+- **What a planet's name promises is a wish kept with it** (`BodyChoice.Tag`): Giant Mountains high mountains, Fire Islands a volcano, River Country a large river, Thousand Islands many islands, One Continent a green coast with the sea in view, as its shores reach from ice to ice. The others, and other worlds of the Star System, promise nothing special. A planet the player makes from one keeps its wish.
 - **The light counts now and in five minutes of play,** in which Universe Time goes on by 100 minutes: so nobody lands where the sun is about to leave.
 - **It begins as soon as the planet's map is there,** so that a place is mostly known before the player says go. One found on an earlier visit is looked for again if the sun has left it, or will within five minutes. A running search always ends: at 300x the sun moves 5 degrees in about four seconds, so a place it has left by then is looked for once more, and the second one is taken.
 - **The log says whether the promise is kept.**

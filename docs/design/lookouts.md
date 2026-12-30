@@ -38,7 +38,7 @@ From a person's height, in 48 directions and up to 90 km; a quarter of the way r
 - **How steep the ground may be to stand on,** 20° unless set, over 20 m and over 100 m on exact ground. A place that is steeper is only given where nothing else is.
 - **What it must show at least** (`Least`, `LeastPoints`).
 - **The weights,** or a function of the sight in their place.
-- **How many places and tries.** Each try takes the Bake Regions around a place, which is most of a search's time. A search that asks for the best of all its tries (`Enough` infinite) has six places' ground made side by side and judges them one after another, so it finds the same: eight tries take 2.3 to 2.9 s and one try 1.7 to 2.0 s, seen in the sample on a Ryzen 7 9800X3D with other work beside it. The map knows nothing of walls, so a wish for them needs that.
+- **How many places and tries.** Each try takes the Bake Regions around a place, which is most of a search's time. A search that asks for the best of all its tries (`Enough` infinite) has six places' ground made side by side and judges them one after another, so it finds the same: eight tries take 4.8 to 5.0 s on Giant Mountains, where four one after another took 2.1 to 2.4 s before it had walls. That is a first visit, with nothing in the Asset Cache, on a Ryzen 7 9800X3D without other work; with other jobs beside it, 3.6 to 6.6 s. It begins once the planet's map is there, so mostly while the player still reads the menu. The map knows nothing of walls, so a wish for them needs that.
 - **Which Surface Classes it may lie on** (`Grounds`), judged on exact ground.
 - **The lights,** or none: a village doesn't care.
 

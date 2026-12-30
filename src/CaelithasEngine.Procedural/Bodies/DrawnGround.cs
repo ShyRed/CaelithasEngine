@@ -33,7 +33,7 @@ internal sealed class DrawnGround : ISurface
 
     /// <summary>Coarse ground alone.</summary>
     public DrawnGround(BakeRegions cut, MapGround coarse, double[] errors, in LiquidSample sea, double radius)
-        : this(cut, new Field(cut, coarse, new BodyField?[cut.Count]), new ulong[(cut.Count + 63) / 64], new float[cut.Count], errors, sea, radius)
+        : this(cut, new Field(cut, coarse, new BodyField?[cut.Count], new RiverCells?[cut.Count]), new ulong[(cut.Count + 63) / 64], new float[cut.Count], errors, sea, radius)
     {
     }
 
@@ -63,12 +63,14 @@ internal sealed class DrawnGround : ISurface
 
     /// <summary>The step from here to another set of solves. Some milliseconds for each region it changes.</summary>
     /// <param name="solves">By region, null where it isn't in the set.</param>
+    /// <param name="small">What makes the regions' small rivers; null for none.</param>
     /// <param name="coarse">Coarse ground from then on, once the body's rivers are known; null for the same as now.</param>
     /// <param name="errors">Its Level Errors then.</param>
-    public IGroundStep To(ReadOnlySpan<BodyMap?> solves, MapGround? coarse = null, double[]? errors = null)
+    public IGroundStep To(ReadOnlySpan<BodyMap?> solves, SmallRivers? small = null, MapGround? coarse = null, double[]? errors = null)
     {
         var hasItsRivers = coarse is not null || HasItsRivers;
         coarse ??= _field.Coarse;
+        var isFirst = !ReferenceEquals(coarse, _field.Coarse);
         var (set, sizes, isChanged, largest) = (new ulong[_solves.Length], new float[_cut.Count], new bool[_cut.Count], 0f);
         for (var number = 0; number < solves.Length; number++)
         {
@@ -78,22 +80,23 @@ internal sealed class DrawnGround : ISurface
                 sizes[number] = Holds(number) ? _sizes[number] : Largest(solve.Layer<float>(RegionSolveGenerator.Layer).Values);
             }
 
-            // One that changes nothing comes and goes unseen.
+            // One that changes nothing comes and goes unseen, but for the rivers it knows of.
             if (Holds(number) != solves[number] is not null)
             {
                 var size = Math.Max(sizes[number], _sizes[number]);
-                isChanged[number] = size > 0;
+                isChanged[number] = size > 0 || small is not null;
                 largest = Math.Max(largest, size);
             }
         }
 
         var changes = new BodyField?[_cut.Count];
+        var rivers = new RiverCells?[_cut.Count];
         for (var region = 0; region < changes.Length; region++)
         {
             var needs = _cut.Needs(region);
-            if (!Array.Exists(needs, need => isChanged[need]))
+            if (!Array.Exists(needs, need => isChanged[need] || (isFirst && ((set[need / 64] >> (need % 64)) & 1) != 0)))
             {
-                changes[region] = _field.Changes[region];
+                (changes[region], rivers[region]) = (_field.Changes[region], _field.SmallIn[region]);
                 continue;
             }
 
@@ -106,11 +109,12 @@ internal sealed class DrawnGround : ISurface
             }
 
             changes[region] = isLevel ? null : _cut.Finish(region, RegionSolveGenerator.Layer, maps, isMissingZero: true).Field;
+            rivers[region] = small?.Of(region, maps);
         }
 
-        var field = new Field(_cut, coarse, changes);
+        var field = new Field(_cut, coarse, changes, rivers);
         var after = new DrawnGround(_cut, field, set, sizes, errors ?? _errors, _sea, Radius) { HasItsRivers = hasItsRivers, Classes = Classes };
-        return new Step(this, after, isChanged, !ReferenceEquals(coarse, _field.Coarse) ? HighestChange(this, after) : coarse.Rivers is null ? largest : RiverField.MostOf(largest));
+        return new Step(this, after, isChanged, isFirst ? HighestChange(this, after) : coarse.Rivers is null ? largest : Math.Max(RiverField.MostOf(largest), HighestBySmall(this, after)));
     }
 
     // Where rivers come, all ground changes: no more than all of it differs.
@@ -121,6 +125,22 @@ internal sealed class DrawnGround : ISurface
         {
             var (was, now) = (before.Bounds(new NodeId(face, 0, 0, 0)), after.Bounds(new NodeId(face, 0, 0, 0)));
             most = Math.Max(most, Math.Max(now.Max - was.Min, was.Max - now.Min));
+        }
+
+        return most;
+    }
+
+    // The same where only small rivers came or went.
+    private static double HighestBySmall(DrawnGround before, DrawnGround after)
+    {
+        var most = 0.0;
+        for (var region = 0; region < before._cut.Count; region++)
+        {
+            if (!ReferenceEquals(before._field.SmallIn[region], after._field.SmallIn[region]))
+            {
+                var (was, now) = (before.Bounds(before._cut.NodeOf(region)), after.Bounds(before._cut.NodeOf(region)));
+                most = Math.Max(most, Math.Max(now.Max - was.Min, was.Max - now.Min));
+            }
         }
 
         return most;
@@ -201,7 +221,7 @@ internal sealed class DrawnGround : ISurface
     public LiquidSample SampleLiquid(double3 direction) => _field.Rivers is null ? _sea : RiverGround.SampleLiquid(_field, _sea, direction);
 
     public HeightRange LiquidBounds(NodeId node) =>
-        _field.Rivers is null ? new(_sea.Level, _sea.Level) : RiverGround.LiquidBounds(_field.Rivers, _sea, node, Bounds(node));
+        _field.Rivers is null ? new(_sea.Level, _sea.Level) : RiverGround.LiquidBounds(_field, _sea, node, Bounds(node));
 
     public void BuildLiquid(NodeId node, Span<LiquidSample> samples)
     {
@@ -223,9 +243,9 @@ internal sealed class DrawnGround : ISurface
         private readonly int _level;
         private readonly (double Min, double Max)[] _ranges;
 
-        public Field(BakeRegions cut, MapGround coarse, BodyField?[] changes)
+        public Field(BakeRegions cut, MapGround coarse, BodyField?[] changes, RiverCells?[] small)
         {
-            (_cut, Coarse, Changes, _level) = (cut, coarse, changes, cut.NodeOf(0).Level);
+            (_cut, Coarse, Changes, SmallIn, _level) = (cut, coarse, changes, small, cut.NodeOf(0).Level);
             _ranges = new (double, double)[changes.Length];
             for (var region = 0; region < changes.Length; region++)
             {
@@ -238,17 +258,39 @@ internal sealed class DrawnGround : ISurface
 
         public BodyField?[] Changes { get; }
 
+        /// <summary>By region its small rivers, where all solves they depend on are there; null for none.</summary>
+        public RiverCells?[] SmallIn { get; }
+
         public int Changed { get; }
 
         public RiverField? Rivers => Coarse.Rivers;
 
         public double3 Grain(double3 direction) => Coarse.Grain(direction);
 
-        public double Height(double3 direction) => Rivers is null ? Coarse.Height(direction) + Change(direction) : Height(direction, isSparse: true, grid: 0, out _);
+        public double Height(double3 direction) => Rivers is null ? Coarse.Height(direction) + Change(direction) : Height(direction, isSparse: true, hasSmall: true, grid: 0, out _);
 
-        public double Height(double3 direction, bool isSparse, double grid, out RiverWater water) => Coarse.Height(direction, Change(direction), isSparse, grid, out water);
+        public double Height(double3 direction, bool isSparse, bool hasSmall, double grid, out RiverWater water) => Coarse.Height(direction, Change(direction), hasSmall ? Small(direction) : null, isSparse, grid, out water);
 
         public double Change(double3 direction) => Changes[RegionOf(direction)]?.Sample(direction) ?? 0;
+
+        public RiverCells? Small(double3 direction) => SmallIn[RegionOf(direction)];
+
+        public RiverLevels LevelsIn(NodeId node)
+        {
+            var levels = Rivers?.LevelsIn(node) ?? RiverLevels.None;
+            var region = _cut.RegionOf(node);
+            if (region >= 0)
+            {
+                return SmallIn[region] is { } own ? levels.And(own.LevelsIn(node)) : levels;
+            }
+
+            foreach (var under in _cut.Under(node))
+            {
+                levels = SmallIn[under] is { } small ? levels.And(small.LevelsIn(_cut.NodeOf(under))) : levels;
+            }
+
+            return levels;
+        }
 
         public double Height(double3 direction, double grid, out double3 gradient)
         {
@@ -270,7 +312,7 @@ internal sealed class DrawnGround : ISurface
             if (region >= 0)
             {
                 var (min, max) = Changes[region]?.Range(node) ?? (0, 0);
-                return Coarse.Bounds(node, min, max, Changes[region]);
+                return Coarse.Bounds(node, min, max, Changes[region], SmallIn[region], LevelsIn(node));
             }
 
             var (least, most) = (double.PositiveInfinity, double.NegativeInfinity);
@@ -280,7 +322,7 @@ internal sealed class DrawnGround : ISurface
                 (least, most) = (Math.Min(least, min), Math.Max(most, max));
             }
 
-            return Coarse.Bounds(node, least, most);
+            return Coarse.Bounds(node, least, most, null, null, LevelsIn(node));
         }
 
         private int RegionOf(double3 direction) => _cut.RegionOf(CubeSphere.NodeAt(direction, _level));

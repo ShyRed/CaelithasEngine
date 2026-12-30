@@ -48,6 +48,12 @@ internal static class Planets
         new("One Continent", BodyRecipe.Temperate with { Seed = Seed.From(7), OceanShare = 0.65, Tectonics = new Tectonics { Drift = 0, Scatter = 0 } })
         {
             About = "Mild, 15 °C. Nearly all land in one piece, and an ocean round it.",
+            // Less for the sea than a coast by itself asks for, so that mountains behind it still count, and on green ground: its shores reach from ice to
+            // ice.
+            Tag = LookoutWishes.Coast with
+            {
+                Water = 0.6, Tries = 8, Cells = 200, Grounds = ["temperate forest", "temperate rain forest", "woodland", "steppe", "savanna"],
+            },
         },
         new("Giant Mountains", BodyRecipe.Temperate with
         {
