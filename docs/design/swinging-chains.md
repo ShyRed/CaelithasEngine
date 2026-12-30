@@ -71,10 +71,12 @@ A joint takes 0.06 µs a step in a tail that is pulled back on a moving body, an
 | | Joints | A Frame [calc] |
 | --- | --- | --- |
 | A deer's tail and ears | 3 to 5 | 0.001 ms |
-| A banner | 24 | 0.011 ms |
+| Four loose chains, as many joints as a banner | 24 | 0.011 ms |
 | A person's cloak and hood, without shapes to bump against | 30 | 0.013 ms |
 
-The mesh it bends and that one's shadow cost more; they come with the banner.
+**Linked chains take more** than that, for their threads and six rounds a step: not measured yet (`Animation.ChainJointInWind` is linked now).
+
+**The sample's banner** in wind, its bending and its shadow included, on an AMD integrated GPU (RDNA 2) at Low, 1280 × 720, from the tower's foot, with and without it by turns, three rounds of 8 s in one launch [M, 2026-12-30]: −0.002, +0.059 and +0.059 ms on a GPU Frame of 17.3 ms at the median, up to +0.12 at p95. The main thread took 0.03 to 0.06 ms more, before the slanting threads and with three rounds a step instead of six.
 
 ## Linked chains
 
