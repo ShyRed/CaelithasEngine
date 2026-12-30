@@ -14,16 +14,16 @@ Status: **accepted** on 2026-12-30, not begun · Slice B12 of [M4](m4-bodies-in-
 
 ## The system
 
-**A chain** is bones that hang one on another. Each lags behind what it hangs on, falls, takes the wind, is pulled back towards its place in the pose, and is pushed out of balls and capsules on the body. **A sheet** is several chains side by side, with threads across from joint to joint that may slacken but not stretch, so a cloak stays one piece.
+**A chain** is bones that hang one on another. Each lags behind what it hangs on, falls, takes the wind, is pulled back towards its place in the pose, and is pushed out of balls and capsules on the body. **Linked chains** are several side by side, with threads across from joint to joint that may slacken but not stretch, so a cloak stays one piece.
 
 | Use | Made of | What it proves |
 | --- | --- | --- |
 | Rope, a lantern on a belt | One chain, a weight at its end | No Skeleton, no pull back |
 | Banner on the tower | 4 chains of 6, fixed along the top | No body at all, wind alone |
 | Deer's tail and ears | A chain of 3, and single bones | An animal, a strong pull back |
-| Cloak | 5 chains of 5 | A sheet that bumps against legs and back |
+| Cloak | 5 chains of 5 | Linked chains that bump against legs and back |
 
-Later: ponytail, beard, mane, a hood's tail, a long skirt. **What a game sets** is data (a `ChainPlan`): the bones by name (`BoneNames`), for each joint its pull back, drag, weight, how much air it takes and its radius; the shapes it bumps against, on bones; the bone its motion counts from; whether the chains are a sheet. Optional: no Feature, nothing in `UseGameDefaults()`, and who makes none pays nothing.
+Later: ponytail, beard, mane, a hood's tail, a long skirt. **What a game sets** is data (a `ChainPlan`): the bones by name (`BoneNames`), for each joint its pull back, drag, weight, how much air it takes and its radius; the shapes it bumps against, on bones; the bone its motion counts from; whether the chains are linked (`IsLinked`). Optional: no Feature, nothing in `UseGameDefaults()`, and who makes none pays nothing.
 
 ## Where it runs
 
@@ -45,18 +45,18 @@ Later: ponytail, beard, mane, a hood's tail, a long skirt. **What a game sets** 
 
 ## Wind
 
-Today `Renderer.Wind` is one direction, speed and gusts for the whole picture, and only the foliage shader works out the gusts (its twin on the processor: `FoliageWind`). So the first part brings the air at a place and time by the same formula, or the banner blows against the grass. A sheet takes air by how squarely it faces it, and flutters by our noise. M4's weather core later gives `IAtmosphere.Wind(position, altitude, time)`, handed in the same way.
+Today `Renderer.Wind` is one direction, speed and gusts for the whole picture, and only the foliage shader works out the gusts (its twin on the processor: `FoliageWind`). So the first part brings the air at a place and time by the same formula, or the banner blows against the grass. Linked chains take air by how squarely they face it, and flutter by our noise. M4's weather core later gives `IAtmosphere.Wind(position, altitude, time)`, handed in the same way.
 
 ## Parts
 
 | # | What | You see | Tests | Days [A] | When |
 | --- | --- | --- | --- | --- | --- |
 | 1 | Chains, the air at a place; rope, banner, deer's tail and ears | The banner blows with the grass; the deer's tail swings | A rope of 1 m swings once in 1.67 s [calc], within 5%, at 30, 60 and 240 Frames a second; pause, teleport, long Frame; never longer than it is; no allocation | 2.5 | After the person's camera is on main; the deer's half once its skin is |
-| 2 | Sheets, shapes to bump against, the cloak | The player from behind in a cloak: walk, run, turn, stop, in wind, beside photographs | No point inside a leg in any pose of the gait; threads stretch by 5% at most | 2.5 | With B9 |
+| 2 | Linked chains, shapes to bump against, the cloak | The player from behind in a cloak: walk, run, turn, stop, in wind, beside photographs | No point inside a leg in any pose of the gait; threads stretch by 5% at most | 2.5 | With B9 |
 | 3 | Mane and tail | The horse | The same, on its Skeleton | 1 | With B9 |
 | 4 | Fewer steps by distance, Low's path | A clip at Low and High | Nothing snaps where it changes; cost on both GPUs | 1 | With B6 or after 2 |
 
-**To start part 1:** read `PoseLayers` for how a pose is changed after the gait, `GaitDriver.Advance` for what a Frame hands over, `PosedShape` and `MotionTests` for a mesh that bends without a Skeleton, `HomeTower` for the banner's place. A swaying banner needs photographs first ([Reference Sets](../research/README.md#reference-sets)); ask the maintainer for them. Glossary: Chain, Sheet, Chain Plan. A design document of its own, `swinging-chains.md`.
+**To start part 1:** read `PoseLayers` for how a pose is changed after the gait, `GaitDriver.Advance` for what a Frame hands over, `PosedShape` and `MotionTests` for a mesh that bends without a Skeleton, `HomeTower` for the banner's place. A swaying banner needs photographs first ([Reference Sets](../research/README.md#reference-sets)); ask the maintainer for them. Glossary: Chain, Linked Chains, Chain Plan. The cloth's mesh is a Sheet of the shape tools. A design document of its own, `swinging-chains.md`.
 
 ## Cost
 
