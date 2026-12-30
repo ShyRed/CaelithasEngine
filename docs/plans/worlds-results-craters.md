@@ -122,3 +122,29 @@ One young crater, 93 km wide, on the same body, High, 2,048 slots, the eye still
 - **On the rounded rims of old ones** a small Node still took hundreds of metres. It now goes by the height in its middle and the steepest climb there: 42 m wide, 407 m high at most before, 246 m now.
 - **They held** at 4.6 million heights in and around one, at 50 million on the rims of five, 30 to 150 km wide, and the stated error at 84,000 points.
 - **Looks that were left out:** steps without a shift ran round it like the seats of a stadium; without softer faces on a coarse grid the sunlit wall showed rows of dots; fading them out early instead left a smooth bowl from 90 km up. Terraces shifted by the finer noise alone wound like worms, and peaks along the zero lines of one noise closed into rings: a plan view of six Seeds showed both at once.
+
+### Time, and a bar that rim and peaks miss
+
+A Surface Chunk against plain ground, the mean of levels 4 to 17, one thread, nothing else running (2026-12-30):
+
+| | Before | With terraces and peaks | And rough slopes |
+| --- | --- | --- | --- |
+| Over a moon 4.05 billion years old | 1.41 | 1.58 | 1.68 |
+| In a crater 93 km wide, 800 million years old | 1.38 | 1.62 | 1.82 |
+
+**The bar of 1.5 is missed.** It was set before rough slopes, and stays for bodies without rough large craters and for places without one. For rough ones the orchestrator set another on 2026-12-30, after these times were known: at most 1.75 over the moon and 1.9 in the crater, and a landing there may take no longer than on the home world or in River Country. A moon has no plants and no rivers, so its ground may take more of what others spend elsewhere.
+
+**Of that second bar the landing is missed on the rim and on the peaks,** and let pass. Seconds until the ground rests, set down cold, on the processor alone with four workers, one run each:
+
+| | High | Low |
+| --- | --- | --- |
+| The bar: the slower of the home world and River Country's first ground | 1.90 | 3.48 |
+| Crater, floor | 1.81 | 3.08 |
+| Crater, foot of the wall | 1.86 | 3.26 |
+| Crater, rim | 2.36, missed by 0.46 | 3.89, missed by 0.41 |
+| Crater, peaks | 2.80, missed by 0.90 | 4.41, missed by 0.93 |
+
+- **A flight down** in 12 s from 400 km, to floor and rim, finds the ground at rest on arrival, as on the other two. On the way it falls behind farther for a moment: up to 64 Chunks asked for at once, against 16 to 20.
+- **Why it was let pass:** rim and peaks load more because they show more, 998 and 1,162 Chunks at High against 862 at home. Coarser ground there would take away the look that was agreed to.
+- **What limits it** is that 8 Chunks a Frame are taken in (`TerrainOptions.MaxIntegrations`), 480 a second. If a Chunk cost nothing, the rim would still need 2.08 s at High. A game that needs it sooner looks there first. Working out a crater's single noises together, as `EightNoises` does for eight, would save time of a Chunk but not close this gap.
+- **No world of the sample has craters today,** so none pays for this.

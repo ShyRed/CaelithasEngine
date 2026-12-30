@@ -34,6 +34,7 @@ From some 20 km on the Moon, and from smaller ones where gravity is stronger, a 
 | All large craters over a place share the eight noises, asked for at once (`EightNoises`) | One lookup, however many lie over each other |
 | Their sum has a soft limit, and no place is rougher than the roughest part | Bounds have to hold for all: eight worst cases together would be kilometres that never occur |
 | Only a place within 1.8 ways to the rim of such a crater asks for the noises | All other ground pays nothing |
+| In rough large craters a Surface Chunk may take 1.9 times plain ground, over such a moon 1.75; elsewhere 1.5 | The look costs that much, and a moon has no plants or rivers. Rim and peaks still miss the bar for landings ([numbers](../plans/worlds-results-craters.md#time-and-a-bar-that-rim-and-peaks-miss)) |
 
 ## What the ground says of itself
 
@@ -41,7 +42,7 @@ From some 20 km on the Moon, and from smaller ones where gravity is stronger, a 
 - **The Level Error** (`CraterGround.ErrorOn`) is the deepest crater a grid doesn't show, or the rim that lies between two of its points. It is put together with the hills' as the root of both squares, as both are seldom missed most at one place. It never says less than 2 mm: a young rim is sharper than any grid, and points some cm apart miss it by about one.
 - **`ISurface.FitsGrid`** is true, so Low draws such ground with all its points ([terrain-morph.md](terrain-morph.md)).
 
-- **Cost** ([results](../plans/worlds-results-craters.md)): a Surface Chunk takes 1.2 to 1.5 times that of plain ground on the oldest ground, 1.5 being the bar for the mean of a level. A moon's whole Frame at Low takes 1.8 to 1.9 ms more on an AMD integrated GPU (RDNA 2).
+- **Cost** ([results](../plans/worlds-results-craters.md)): without rough large ones a Surface Chunk takes 1.2 to 1.5 times that of plain ground on the oldest ground, 1.5 being the bar for the mean of a level. A moon's whole Frame at Low takes 1.8 to 1.9 ms more on an AMD integrated GPU (RDNA 2).
 
 ## Hills between them
 
