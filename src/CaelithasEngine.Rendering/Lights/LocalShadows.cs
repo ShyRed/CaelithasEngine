@@ -262,8 +262,12 @@ internal sealed class LocalShadows
             _needs[(_faces[i].Slot * Faces) + _faces[i].Face] = new Need { DrawnAt = slot.Centre };
         }
 
+        FacesRecorded += _faceCount;
         _faceCount = 0;
     }
+
+    // For tests: how many faces have been drawn so far.
+    internal long FacesRecorded { get; private set; }
 
     // Whether a sphere at an offset from the light lies in a face's pyramid: 90 degrees wide, its tip at the light.
     [HotPath]

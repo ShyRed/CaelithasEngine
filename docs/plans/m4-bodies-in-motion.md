@@ -17,7 +17,7 @@ Decided on 2026-12-28: "yes with an exception for 2: nothing moves back", where 
 | 1 | When? | Now, beside the Worlds phase, in lanes of its own |
 | 2 | What moves behind the end of Worlds for it? | **Nothing.** Craters, airless ground and cooking stay where they are; the price is time, spread over everything |
 | 3 | What comes first? | A dry stone wall, and a walker made of stones |
-| 4 | First animal, first person? | A deer, then a horse. A person in helm or hood, from our own Generators; MakeHuman's body stays open ([ADR 0026](../adr/0026-human-generator.md)). The clips named for B8 are asked for when it starts |
+| 4 | First animal, first person? | A deer, then a horse. A person in helm or hood; since 2026-12-30 with the human Generator's real body ([m4-person.md](m4-person.md)) |
 | 5 | One milestone or two halves? | Two: living things first, then boat, glider, cart and weather |
 | 6 | Bodies that fall limp? (2026-12-29) | "Yes, plan it": an optional building block after B8, as B11 |
 
@@ -45,7 +45,7 @@ Days are nominal [A]. **Look:** Ref needs a Reference Set, OK the maintainer's a
 | B5 | Red deer: the first animal Generator, coat without strands | Procedural, sample | 6 | B4, spike 5 | Ref, OK |
 | B6 | A herd: grazing, fleeing, animation Detail Levels, Low's own path | Animation, Rendering, sample | 4 | B5 | OK |
 | B7 | A ruined tower: openings, mortar, stepped footing, trees kept away. In two parts: the [Generator for stone buildings](../design/structures.md#stone-buildings), whole or as ruins, then the [tower in the sample](../design/structures.md#in-the-sample) | Procedural, sample | 5 | B1 | Ref, OK |
-| B8 | A person in helm or hood; clips and blending; a camera behind them | Procedural, Animation, Cook, sample | 9 | B3, B4 | Ref, OK |
+| B8 | A person in hood or helm, a real Human; clips and blending; a camera behind them: [m4-person.md](m4-person.md) | Procedural, Animation, Physics, Rendering, Cook, sample | 17 to 18 | B3, B4 | Ref, OK |
 | B9 | Horse, Seat, riding | Procedural, Physics, sample | 7 | B5, B8 | Ref, OK |
 | B11 | Bodies that [fall limp](../design/animation.md#bodies-that-fall-limp), and get up again: optional | Physics, Animation, sample | 5 | B5, B8 | OK |
 | B10 | The second half: weather core and wind, Gameplay waves, the transparent pass and clear water, boat, glider, cart | several; cut into slices when it starts | about 26 | B3, W6a | Ref, OK |
@@ -145,7 +145,7 @@ High and Ultra have room for a hundred characters and a hamlet. The integrated G
 | A body that moves leaves a ghost over grass, as TAA keeps the history of what was still ([known limit](../design/temporal-aa.md)) | Seen in a trial's stills; B2's clip | A mark for moved bodies in the resolve, before B4 |
 | Moving shadows cost too much | Spike 1 (above) | Low: movers cast into the nearest map only |
 | Characters catch on seams | They didn't (spike 3) | Several Surface Chunks in one compound shape |
-| Skinning is too dear on the integrated GPU; no published number exists | It isn't (spike 4); in the forest the shadows of a herd are | At Low, a mover's place in the farther maps drawn anew more rarely |
+| Skinning is too dear on the integrated GPU; no published number exists | It isn't (spike 4); in the forest the shadows of a herd are | [Still Maps](../design/still-maps.md) |
 | The deer doesn't read as a deer | Spike 5, before B5: plain volumes beside photographs | Another animal |
 | An Authority takes threads from the planets' generation | B2 measures the waits again | Another split of the workers |
 

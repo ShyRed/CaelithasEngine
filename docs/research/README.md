@@ -11,9 +11,9 @@ The index is split by milestone or phase. Add a new write-up as one row in its i
 | [M3](index-m3.md) | 35 |
 | [M4: bodies and first structures](index-m4.md) | 5 |
 | [Nature foundation (proposed, between M3 and M4)](index-nature-foundation.md) | 54 |
-| [Humans (M4 to M7)](index-humans.md) | 6 |
+| [Humans (M4 to M7)](index-humans.md) | 7 |
 | [NPC behaviour (M7)](index-npc-behaviour.md) | 5 |
-| [Worlds: landforms, climate, weather, water, particles (proposed, before M4)](index-worlds.md) | 16 |
+| [Worlds: landforms, climate, weather, water, particles (proposed, before M4)](index-worlds.md) | 17 |
 
 ## Reference Sets
 
