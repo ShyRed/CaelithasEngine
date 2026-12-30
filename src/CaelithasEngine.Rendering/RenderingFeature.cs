@@ -270,7 +270,7 @@ public abstract class BrutalSplashFeature : Feature;
 /// <c>--screenshot path.png</c> (<see cref="Renderer.TakeScreenshot(string)"/>, done when the file is written),
 /// <c>--record 20:out/walk.mp4</c> (<see cref="Renderer.Record(string, int)"/>: a length in seconds or Frames such as
 /// <c>600f</c>, a PNG sequence at a fixed clock step of 1/30 s, then an external ffmpeg for a <c>.mp4</c> or <c>.webm</c>
-/// path; it can't share a run with a timed measurement) and
+/// path, which deletes the PNGs once the clip is made; it can't share a run with a timed measurement) and
 /// <c>--gpu-timing path.json</c> (<see cref="Renderer.Timings"/> once a Frame was measured), and
 /// <c>--expect-resident name</c> (loads a <c>.mesh</c> or <c>.ktx2</c> Asset, wants it at full detail, and is done once
 /// it is resident on the GPU; fails if it fails to stream). Game code reaches the
