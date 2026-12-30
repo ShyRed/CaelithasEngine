@@ -52,7 +52,16 @@ Boxes on walls, linear light, in the game's own pictures of three landings and i
 
 ## Teeth beside rivers
 
-For some hours on 2026-12-30 a row of rock teeth stood along the middle line of rivers' courses, 1.6 m high at one place where one can walk. The widest ribs run along the way from the river, which turns round there, and they stood on the line itself. They fade out within 160 m of a river now, as gullies always did.
+For some hours on 2026-12-30 rows of rock teeth stood along the middle line of rivers' courses, the first one seen 1.6 m high, where one can walk. The widest ribs run along the way from the river, which turns round there, and they stood on the line itself. They fade out within 160 m of a river now, as gullies always did.
+
+Jumps within 5 cm, across the middle of every river in four regions each, among hills over 150 m, and with the mend none:
+
+| | Middles | Over 0.1 m | Over 1 m | Highest |
+| --- | --- | --- | --- | --- |
+| Giant Mountains, large and small rivers | 813 and 20,322 | 26 and 2,521 | 1 and 60 | 1.2 and 6.7 m |
+| A random planet | 315 and 11,913 | 14 and 3,081 | 5 and 221 | 2.6 and 6.0 m |
+
+Along 5,750 km of lines anywhere in their mountains there were 67 and 171. One is left on Giant Mountains, 0.14 m high, which is there without young ranges too.
 
 **Why no check found it:** the test for jumps took places beside rivers and never this line. The search that found it halved the way between two points twelve times and told only what was left within 0.2 mm, at most 18 cm. The jump goes over some centimetres, so all of it has to be measured across at least 5 cm.
 

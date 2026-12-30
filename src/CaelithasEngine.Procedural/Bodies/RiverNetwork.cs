@@ -177,17 +177,26 @@ internal sealed class RiverNetwork
     }
 
     /// <summary>Lets the rivers that end or begin in lakes with water in the ground have their level from the shore on
-    /// (<see cref="RiverReach.InLakes"/>). By whoever made this, once, before anybody else reads it.</summary>
+    /// (<see cref="RiverReach.InLakes"/>). By whoever made this, before anybody else reads it.</summary>
     /// <param name="lakesAt">The lakes near a place.</param>
-    public void MeetLakes(Func<double3, LakeField.Near> lakesAt)
+    /// <param name="isNear">Whether one is near a cell: the sea has no shore to look for. Rivers of other cells keep what they have.</param>
+    public void MeetLakes(Func<double3, LakeField.Near> lakesAt, Func<int, bool> isNear)
     {
         foreach (var node in _fromLakes)
         {
-            _inLakes[node] = (InLake(lakesAt, node, isSource: true), 0);
+            if (isNear(_cells[node]))
+            {
+                _inLakes[node] = (InLake(lakesAt, node, isSource: true), 0);
+            }
         }
 
-        foreach (var (_, node) in _mouths)
+        foreach (var (mouth, node) in _mouths)
         {
+            if (!isNear(mouth))
+            {
+                continue;
+            }
+
             _inLakes[node] = (_inLakes.GetValueOrDefault(node).First, InLake(lakesAt, node, isSource: false));
         }
     }
@@ -195,7 +204,8 @@ internal sealed class RiverNetwork
     // How much of a reach lies beyond the shore of the lake it begins or ends in: up to the farthest place from there that has its level.
     private double InLake(Func<double3, LakeField.Near> lakesAt, int node, bool isSource)
     {
-        const int Steps = 64;
+        // Then three times a ninth of the last step: to a metre and less.
+        const int Steps = 64, Few = 8, Rounds = 3;
         var (reach, level) = (Reach(node), _levels[isSource ? node : DownOf(node)]);
         Span<double> parts = stackalloc double[Steps];
         Span<double3> places = stackalloc double3[Steps];
@@ -213,15 +223,25 @@ internal sealed class RiverNetwork
 
         // Between that one and the next, which has it no more.
         var (inside, outside) = ((double)far / Steps, (double)(far + 1) / Steps);
-        for (var k = 0; k < 20 && far < Steps; k++)
+        for (var round = 0; round < Rounds && far is > 0 and < Steps; round++)
         {
-            var middle = (inside + outside) / 2;
-            (inside, outside) = IsHeld(middle) ? (middle, outside) : (inside, middle);
+            for (var k = 0; k < Few; k++)
+            {
+                parts[k] = inside + ((outside - inside) * (k + 1) / (Few + 1));
+                parts[k] = isSource ? parts[k] : 1 - parts[k];
+            }
+
+            reach.Lay(parts[..Few], places);
+            var held = 0;
+            while (held < Few && HasLevel(places[held]))
+            {
+                held++;
+            }
+
+            (inside, outside) = (inside + ((outside - inside) * held / (Few + 1)), inside + ((outside - inside) * (held + 1) / (Few + 1)));
         }
 
         return far == 0 ? 0 : Math.Min(inside, 0.95);
-
-        bool IsHeld(double part) => HasLevel(reach.At(isSource ? part : 1 - part).Direction);
 
         bool HasLevel(double3 place) => lakesAt(place) is { IsNone: false } near && near.Weight >= LakeField.Holds && Math.Abs(near.Nearest - level) < 0.01;
     }

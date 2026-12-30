@@ -32,7 +32,7 @@ Three areas have an index of their own. A new doc of theirs gets its row there, 
 | [design/progressive-content-kinds.md](design/progressive-content-kinds.md) | Every kind of generated content, from terrain to generative AI: its Ladder, Stand-in, Gameplay stage and Readiness |
 | [design/shapes.md](design/shapes.md) | The shape tools: Lofts, Blends, cuts, closed meshes and who made a point, Sheets for what is thin, Profiles for what is flat and sharp, for our Generators and a game's own |
 | [design/structures.md](design/structures.md) | What somebody built: the dry stone wall, stone buildings, ruin and growth |
-| [design/wood.md](design/wood.md) | Cut wood: logs, posts and sticks, how they burn, and how they are piled |
+| [design/wood.md](design/wood.md) | Cut wood: logs, posts and sticks, how they burn and are piled, and sawn boards |
 | [design/vessels.md](design/vessels.md) | Clay vessels: jugs, bowls and pots, their hollow, dents and worn clay |
 | [design/flora-generators.md](design/flora-generators.md) | Tree, bush and grass Generators: skeletons, levels by rule, roots, wind data, colliders |
 | [design/flora-surfaces.md](design/flora-surfaces.md) | Leaf, Twig and Bark Generators: leaf outlines and veins, twigs baked into the Leaf Cluster atlas, fracture bark |

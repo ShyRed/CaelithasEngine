@@ -65,6 +65,11 @@ public enum MaterialTemplate
     /// </summary>
     Clay,
 
+    /// <summary>
+    /// Wood gone grey outdoors: fine fibres along v, some washed out and pale, and a few short dark cracks. One repeat is 40 cm.
+    /// </summary>
+    GreyWood,
+
     /// <summary>Wood ash: pale grey flakes and crumbs with dark gaps between them, and bits of coal. One repeat is about 30 cm.</summary>
     Ash,
 

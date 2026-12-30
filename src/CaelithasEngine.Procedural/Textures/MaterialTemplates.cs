@@ -33,10 +33,11 @@ internal static class MaterialTemplates
         MaterialTemplate.Cloth => Cloth(),
         MaterialTemplate.Fur => Fur(),
         MaterialTemplate.Clay => Clay(),
+        MaterialTemplate.GreyWood => GreyWood(),
         MaterialTemplate.Ash => Ash(),
         MaterialTemplate.AshenCoal => AshenCoal(),
         MaterialTemplate.Embers => Embers(),
-        _ => throw new ArgumentOutOfRangeException(nameof(template), template, "Pick a MaterialTemplate: Bark, Leaf, Rock, Moss, Soil, Grass, Twig, Needles, FieldStone, SplitWood, SawnWood, Charcoal, Cloth, Fur, Clay, Ash, AshenCoal or Embers."),
+        _ => throw new ArgumentOutOfRangeException(nameof(template), template, "Pick a MaterialTemplate: Bark, Leaf, Rock, Moss, Soil, Grass, Twig, Needles, FieldStone, SplitWood, SawnWood, Charcoal, Cloth, Fur, Clay, GreyWood, Ash, AshenCoal or Embers."),
     };
 
     // A Leaf Generator atlas as a material: its upper face, coverage, relief and roughness. The lower face,
@@ -246,6 +247,33 @@ internal static class MaterialTemplates
         var colour = g.Blend(BlendMode.Lerp, fresh, old, g.Levels(g.Noise(NoiseKind.Fbm, cells: 3, octaves: 4, seed: 4, cellsDown: 2), 0.5, 0.75), opacity: 0.6);
         return g.Build(new MaterialChannels(
             colour, g.HeightToNormal(height, 0.008), height, g.Constant(0.85), g.HeightToAO(height, 0.01, 0.008), g.Constant(0)));
+    }
+
+    // Almost without colour: the sun has bleached it and the rain washed it out. Fibres 2 to 5 mm wide vary its brightness by a quarter within
+    // a centimetre, and one part in twenty is cracks: few, thin and short, in groups.
+    private static TextureGraph GreyWood()
+    {
+        var g = new TextureGraphBuilder();
+        var sway = g.Noise(NoiseKind.Fbm, cells: 3, octaves: 2, seed: 1, cellsDown: 2);
+        var fibres = g.Warp(g.Noise(NoiseKind.Fbm, cells: 128, octaves: 3, seed: 0, cellsDown: 5), sway, 0.005);
+        var bands = g.Warp(g.Noise(NoiseKind.Fbm, cells: 26, octaves: 4, seed: 2, cellsDown: 1), sway, 0.006);
+        var cracks = g.Blend(
+            BlendMode.Max,
+            g.Blend(
+                BlendMode.Multiply,
+                g.Levels(g.Warp(g.Noise(NoiseKind.Ridged, cells: 12, octaves: 1, seed: 3, cellsDown: 1), sway, 0.006), 0.975, 0.99),
+                g.Levels(g.Noise(NoiseKind.Fbm, cells: 6, octaves: 3, seed: 7, cellsDown: 3), 0.5, 0.6)),
+            g.Blend(
+                BlendMode.Multiply,
+                g.Levels(g.Warp(g.Noise(NoiseKind.Ridged, cells: 38, octaves: 1, seed: 5, cellsDown: 3), sway, 0.005), 0.955, 0.99),
+                g.Levels(g.Noise(NoiseKind.Fbm, cells: 7, octaves: 3, seed: 6, cellsDown: 4), 0.5, 0.62)));
+        var wood = g.Blend(BlendMode.Lerp, g.Levels(fibres, 0.26, 0.74), g.Levels(bands, 0.1, 0.9), g.Constant(0.22));
+        var height = g.Blend(BlendMode.Lerp, g.Levels(wood, 0, 1, 0.55, 1), g.Constant(0), cracks);
+        var colour = g.Map(wood, [ColourStop.FromSrgb(0.1, 84, 79, 76), ColourStop.FromSrgb(0.5, 134, 128, 125), ColourStop.FromSrgb(0.9, 186, 180, 177)]);
+        colour = g.Blend(BlendMode.Lerp, colour, g.Map(wood, [ColourStop.FromSrgb(0.1, 98, 84, 68), ColourStop.FromSrgb(0.9, 170, 150, 126)]), g.Levels(g.Noise(NoiseKind.Fbm, cells: 3, octaves: 4, seed: 4, cellsDown: 2), 0.52, 0.72), opacity: 0.6);
+        colour = g.Blend(BlendMode.Lerp, colour, g.Constant(0.012), cracks, opacity: 0.88);
+        return g.Build(new MaterialChannels(
+            colour, g.HeightToNormal(height, 0.007), height, g.Constant(0.88), g.HeightToAO(height, 0.01, 0.007), g.Constant(0)));
     }
 
     // One end of a trunk, its middle in the tile's: year rings, a few cracks from the middle outwards, and across all of it what the

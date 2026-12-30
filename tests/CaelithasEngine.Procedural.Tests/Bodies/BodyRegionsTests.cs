@@ -192,7 +192,7 @@ public sealed class BodyRegionsTests : IDisposable
         }
 
         // The Bounds hold for every sample, the error for all but a few: what rivers make is searched for, not reckoned, and all but about one
-        // of 10,000 points keep to it (ValleyLimits), on walls one of 1,000, none of which lies more than three times as far off (YoungRanges).
+        // of 10,000 points keep to it (ValleyLimits), on walls one of 1,000 (YoungRanges), and none found here lies more than three times as far off.
         Assert.True(young == 0 ? over <= 5 : over <= 20 && closest <= 3, $"{over} of 20,000 points lie farther off than their level's error, the farthest, in {where}, at {closest:P0} of it.");
         TestContext.Current.TestOutputHelper?.WriteLine($"A drawn point came to {closest:P0} of the error, {over} went over it");
     }

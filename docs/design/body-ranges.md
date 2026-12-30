@@ -30,7 +30,7 @@ Two of a body's Landforms, by the [rules](body-landforms.md#the-rules) all of th
 | A wall falls from the crest and rises from the nearest river, whichever is lower | Rivers keep their floors, their levels and their beds |
 | Only where hills are over 150 m high, in full from 600 m, and never where the smooth ground is at the sea's level or under it | Hills go to nothing towards the sea, so no shore moves |
 | Ribs run down each wall in five sizes, 1,600 to 85 m, and are the same from both sides of a crest | They go on over it and make its teeth. With the hills' own gullies, which are not, crests and ravines had saw teeth |
-| Beside a river the widest fade out within 160 m, as a valley's gullies do | They run along the way from the river, and in the middle of its course that turns round. Standing there they left a step in the ground as sharp as a cut, drawn as a row of rock teeth, 1.6 m high where it was seen |
+| Beside a river the widest fade out within 160 m, as a valley's gullies do | They run along the way from the river, and in the middle of its course that turns round. Standing there they left a step in the ground as sharp as a cut, drawn as a row of rock teeth: at every eighth small river on Giant Mountains, up to 6.7 m high |
 | The two finest sizes follow the slope as it was before the last size | Following their own slope they forked into spikes |
 | A river's hold on the ground ends gradually, from 500 m off to the end of its reach | Ending at once it left a cliff along every valley |
 | They take the place of most of the hills and of all their gullies there | Two kinds of relief on each other were one of blobs, and cost twice |
@@ -41,7 +41,7 @@ Two of a body's Landforms, by the [rules](body-landforms.md#the-rules) all of th
 
 ### The stated error
 
-A Node's stated error says how far its ground may be off from what a finer Node draws. On soft hills it is what no point exceeds. **On walls it is what 1 point in 1,000 exceeds,** and the farthest lies at most 3 times as far while points stand over 1.2 m apart. On finer grids single points, about one in 140,000, lay up to 1.2 m off on ten random planets, whatever the grid. It was searched for at an amount of 1. Less of them is lower, but not as much gentler, so the error goes by how steep they are. A strict one is two to four times as large, for a few points on a few crests, and filled the Tile Pool with ground nobody can tell apart.
+A Node's stated error says how far its ground may be off from what a finer Node draws. On soft hills it is what no point exceeds. **On walls it is what 1 point in 1,000 exceeds,** and the farthest found lies 3 times as far off while points stand 2.4 m apart or more. At 1.2 m it is 6 times: one point in 144,000 lay 1.04 m off, at the edge of a wall of 65° that rises 1.3 m within 20 cm and has no step. From 0.3 m on none lay over 2.4 cm off (four random planets, 2026-12-30). It was searched for at an amount of 1. Less of them is lower, but not as much gentler, so the error goes by how steep they are. A strict one is two to four times as large, for a few points on a few crests, and filled the Tile Pool with ground nobody can tell apart.
 
 That is allowed because only the picture depends on it. Who reads `ISurface.LevelError` and `NodeError`:
 
