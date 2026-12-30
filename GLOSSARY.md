@@ -492,6 +492,10 @@ _Avoid_: stroke, ink, edge highlight
 One of the sun's shadow maps, a layer of one array: an orthographic box around a slice of the first View's frustum, fitted by a sphere and snapped to whole texels, that the Views' receivers read. Up to four, nearest first. Every one after the first is cached, and at Shadow Quality Low the first too: it keeps what it drew, scrolls as the camera moves and redraws only what changed.
 _Avoid_: shadow map (the image; a cascade is its fit and its layer), CSM split, shadow level
 
+**Still Map**:
+A cached Shadow Cascade's second map while something moves in it: it holds the shadows of what stands still alone, so that where something moves the first map takes them from there and draws only what moves.
+_Avoid_: static shadow map, base map, shadow backup
+
 **Caster Level**:
 A mesh's optional extra level that only the cached Shadow Cascades draw, never the Views: opaque and still, so it casts with no alpha test and no wind, keeping the mesh's silhouette within its last Detail Level's budget. A tree's is its Level 3 with solid, shrunk leaf cards.
 _Avoid_: shadow LOD, shadow proxy, impostor caster
@@ -811,6 +815,14 @@ _Avoid_: rig, armature
 **Pose**:
 Where every bone of a Skeleton is in one Frame. Look only: it is worked out wherever the Creature is drawn, never saved or sent.
 _Avoid_: animation state, keyframe
+
+**Clip**:
+A movement made in advance: how some bones, known by name, turn over a stretch of time. It holds no lengths, so it fits bodies of any size.
+_Avoid_: animation (alone), motion, take
+
+**Pose Layer**:
+Some bones of a body, such as an arm, that play a Clip over what a gait or an earlier layer makes of them.
+_Avoid_: animation track, override, slot
 
 **Posed Mesh**:
 A mesh whose vertices hang on bones, drawn in the shape a Pose, or any other set of bones, bends it into. An animal, a rope and a crane's arm are alike to it.
