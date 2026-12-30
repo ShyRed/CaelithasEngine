@@ -1,6 +1,6 @@
 # Creatures
 
-Status: the stone walker is built (M4 slice B2), and animals from a body plan with their coats (B5), which the sample doesn't show yet; people come later ([research](../research/creature-generators.md)) · Packages: `CaelithasEngine.Procedural` (`Creatures`), `CaelithasEngine.Animation`, `CaelithasEngine.Core` (`Snapshots<T>`)
+Status: the stone walker is built (M4 slice B2), and animals from a body plan with their coats (B5); people come later ([research](../research/creature-generators.md)) · Packages: `CaelithasEngine.Procedural` (`Creatures`), `CaelithasEngine.Animation`, `CaelithasEngine.Core` (`Snapshots<T>`)
 
 How creatures are made and walk, and how an entity gets from the Authority's Tick into a Frame. Clips, blending and skinning are in [animation.md](animation.md).
 
@@ -56,14 +56,16 @@ The ground is the Surface's own (`ISurface.Sample`), exact ground only, once a F
 
 ## Where they go
 
-In the sample `WalkerSystem` moves them in the Tick, with exact arithmetic ([ADR 0029](../adr/0029-exact-determinism-covers-gameplay-output.md)):
+In the sample `WalkerSystem` moves them in the Tick, stone walkers and hinds alike until the herd has rules of its own (B6), with exact arithmetic ([ADR 0029](../adr/0029-exact-determinism-covers-gameplay-output.md)):
 
 - **The ground** is looked at once, in the first Tick: `WalkerGround` keeps for every square metre within 60 m how far it is from trees, rocks, the field wall, the model before the start, steep ground and water, from the authoritative Scatter at full density. After that a look is four array reads.
 - **No path search:** each Tick a walker takes the open way nearest to its goal, out of 17. With none it turns on the spot. Too little open ground to stop in slows it down, worked out along the bend it walks, so it never turns or stops with a jerk.
 - **The player** is looked at once from 12 m, for ten seconds; then it walks on, and its head follows them. It goes round them and stops before them, unless `WalkerRules.StopsForPlayer` is off (`--walkers 3:push`): then it walks on, and it is their body that gives way.
 - **What stops people** is `StoneWalker.Physics`: the outline of trunk and head from above, with upright sides from 0.3 of the hips' height up. The stones' own shape would be wrong: on four legs the chest is widest above a person's head, so it would press them down instead of aside.
 
-Started without any flag the sample has three; `--walkers` picks 0 to 10. Any other command line has none, so runs that measure, capture or test stay as they were, and a game without walkers hosts no Authority.
+- **Each leaves the other room to stop.** A hind walks more than twice as fast as stone, so who looks for room counts how far the other still comes.
+
+Started without any flag the sample has three stone walkers and three red deer hinds; `--walkers` and `--hinds` pick how many, 10 together at most. `--hinds 3:165:24:8` has them begin 24 m from the start at 165° and stay within 8 m of there. Any other command line has none, so runs that measure, capture or test stay as they were, and a game without walkers hosts no Authority.
 
 ## From Tick to picture
 
@@ -78,6 +80,13 @@ Until M5's Transport exists ([ADR 0004](../adr/0004-single-player-is-an-in-proce
 - **A recording** steps the clock, and each Frame waits for its Ticks ([app-host.md](app-host.md#the-authority-and-tick-systems)), so a clip is the same each time from its first stepped Frame on. What came before runs by the wall clock: where the walkers are when the recording starts differs from run to run.
 
 ## What they cost
+
+Three red deer hinds, walking and resting within 8 m of a place, on an AMD integrated GPU at Low, 1280 × 720, shown and hidden by turns in one launch, 5 s each [M] (2026-12-30; near by three rounds each, at 40 m three with and two without):
+
+| Seen from | GPU without them, median | With them | At the 95th percentile | Main thread |
+| --- | --- | --- | --- | --- |
+| About 6 m | 25.76 ms | +0.10 | +0.24 | +0.05 |
+| About 40 m | 24.50 ms | +0.09 | +0.39 | +0.05 |
 
 GPU ms a Frame that stone walkers add, with against without in one launch, the player standing, each round of 10 s by itself (2026-12-29). The walkers roam on between rounds, so they differ [M]:
 
