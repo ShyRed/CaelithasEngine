@@ -45,9 +45,9 @@ internal static class WorldGrounds
             .With("river bank", new ClassGround(soil, Mud))
 
             // By climate, each beside its scree: hue and brightness from satellites and photographs of bare rock (docs/research/rock-colours.md).
-            .WithRock("rock", "scree", rock, new float3(0.100f, 0.092f, 0.078f))
+            .WithRock("rock", "scree", rock, new float3(0.102f, 0.095f, 0.084f))
             .WithRock("wet rock", "wet scree", rock, new float3(0.092f, 0.072f, 0.052f), new RockWeathering { Strength = 0.65f, Width = 45, Longer = 6, Cracks = 0.5f })
-            .WithRock("ochre rock", "ochre scree", rock, new float3(0.150f, 0.112f, 0.072f))
+            .WithRock("ochre rock", "ochre scree", rock, new float3(0.135f, 0.107f, 0.076f))
             .WithRock("dry rock", "dry scree", rock, new float3(0.224f, 0.158f, 0.098f))
             .WithRock("cold rock", "cold scree", rock, new float3(0.110f, 0.104f, 0.097f))
 
