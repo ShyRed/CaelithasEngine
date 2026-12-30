@@ -46,6 +46,7 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
         game.ScriptedRun.AddStep("--descend", value => new DescendStep(scene, DescendSeconds(value)), example: "20");
         game.ScriptedRun.AddStep("--world", value => HashedWorldStep.Reads(value) ? new HashedWorldStep(scene, value, logger) : new WorldStep(scene, WorldChoice.Parse(value)), example: "5:frozen");
         game.ScriptedRun.AddStep("--light", value => new LightStep(scene, value), example: "torch");
+        game.ScriptedRun.AddStep("--firewood", value => new FirewoodStep(scene, value), example: "3");
         game.ScriptedRun.AddStep("--effect", value => new EffectStep(scene, value), example: "sparks:2");
         game.ScriptedRun.AddStep("--time", value => new TimeStep(scene, value), example: "hold");
         game.ScriptedRun.AddStep("--go", () => new GoStep(scene));
@@ -334,6 +335,24 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
                 scene.LightTorch(true);
             }
 
+            return StepStatus.Done;
+        }
+    }
+
+    // --firewood 3: a stack of firewood that many metres ahead.
+    private sealed class FirewoodStep(DawnScene scene, string value) : IScriptedStep
+    {
+        private readonly double _ahead = double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var ahead) && ahead is > 0 and <= 200
+            ? ahead : throw new ArgumentException($"--firewood needs the metres ahead, such as --firewood 3, not '{value}'.", nameof(value));
+
+        public StepStatus Advance()
+        {
+            if (NotPlaying(scene, "--firewood") is { } status)
+            {
+                return status;
+            }
+
+            scene.LayFirewood(_ahead);
             return StepStatus.Done;
         }
     }
