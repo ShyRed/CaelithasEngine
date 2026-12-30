@@ -40,7 +40,7 @@ Two of a body's Landforms, by the [rules](body-landforms.md#the-rules) all of th
 
 ### The stated error
 
-A Node's stated error says how far its ground may be off from what a finer Node draws. On soft hills it is what no point exceeds. **On walls it is what 1 point in 1,000 exceeds,** and the farthest lies at most 3 times as far. It was searched for at an amount of 1. Less of them is lower, but not as much gentler, so the error goes by how steep they are. A strict one is two to four times as large, for a few points on a few crests, and filled the Tile Pool with ground nobody can tell apart.
+A Node's stated error says how far its ground may be off from what a finer Node draws. On soft hills it is what no point exceeds. **On walls it is what 1 point in 1,000 exceeds,** and the farthest lies at most 3 times as far while points stand over 1.2 m apart. On finer grids single points, about one in 140,000, lay up to 1.2 m off on ten random planets, whatever the grid. It was searched for at an amount of 1. Less of them is lower, but not as much gentler, so the error goes by how steep they are. A strict one is two to four times as large, for a few points on a few crests, and filled the Tile Pool with ground nobody can tell apart.
 
 That is allowed because only the picture depends on it. Who reads `ISurface.LevelError` and `NodeError`:
 
@@ -54,5 +54,7 @@ That is allowed because only the picture depends on it. Who reads `ISurface.Leve
 Spheres around ground come from its real points, and what the horizon hides from `Bounds`, which no point leaves.
 
 **Steeper than the Alps, on purpose:** at an amount of 1 about a tenth of the mountain land leans over 50°, and 4% in the Alps. The planet it was made for is called Giant Mountains. A game that wants the Alps' share asks for less, which also lowers the crests.
+
+**Known fault:** the ground has a few low steps, sharp lines at most 18 cm high where they were found, also where one can walk. Two per 5.75 million metres on Giant Mountains, 10 and 27 on two random planets, none on High Desert, which has no rivers. The mean way from the rivers (`Place.Away`) turns by a degree at once there, and the widest ribs run along it. A player steps over them.
 
 **Limits:** a crest loses 30 m within 100 m to both sides, and at least 35 m in the Alps. Walls end at the valley's floor without a skirt of scree of their own shape. Ribs are cut by a formula and not by water, so none leads into a stream.
