@@ -67,7 +67,7 @@ Two lakes in dry basins and one without water, on the body of Seed 5 (`--body 5:
 
 ## Third part: small lakes, and rivers that pass by
 
-The hollows of each Bake Region have the same balance, water and shores ([lakes.md](../design/lakes.md#small-lakes)). **A body that doesn't ask keeps its solves to the bit.** Checked on three bodies of Seed 1, coarse maps of 64², all 24 regions: like Earth, dry (30% sea, 25 °C), and with every hollow full.
+The hollows of each Bake Region have the same balance, water and shores ([lakes.md](../design/lakes.md#small-lakes)). **A body that doesn't ask keeps its solves to the bit.** Checked on four bodies of Seed 1, coarse maps of 64², all 24 regions: like Earth, dry (30% sea, 25 °C), with every hollow full, and with the strongest young mountains. The numbers below are of the first three.
 
 - **Water, shores, edges:** in every cell of a lake water stands at its level, no ground leaps, `Bounds` and errors hold, and two regions have the same ground and water along their edge, to the bit.
 - **Ground from the solves a Node waits for is final:** the same at 12,000 places once all solves are there.
@@ -91,4 +91,13 @@ This came with the second part and nobody saw it, as no planet of the menu has l
 
 **Memory:** a region's lake field takes 0 to about 120 KB, mostly under 50, beside 1.2 to 1.9 MB for its rivers (16 regions of two bodies at 256²). The first form took 51 to 236 KB: it kept a bit for each page of the whole body, and lakes 27 rows away.
 
-**Not measured yet:** the time of a solve and of a region's rivers with lakes.
+**Time,** one launch each, nothing else running, one thread, Seed 1 at 256² (2026-12-30, a desktop with an RTX 5090; no GPU in use):
+
+| | without lakes | with lakes |
+| --- | --- | --- |
+| A region's solve, mean of 30 | 163 ms | 177 ms |
+| A region's rivers and lakes, mean of 4 | 114 ms | 282 ms |
+| Laying out a body's waters, once | 0.63 s | 1.16 s |
+
+- **Too dear, and to be mended before a planet of the menu has lakes:** a region with lakes takes 1.7 times as long as one without, solve and rivers together.
+- **Mended once already:** 354 ms for a region's rivers and 1.54 s for the waters, as the ground of all cells of nine solves was worked out and rivers were asked for place by place. A launch before gave 159 and 166 ms for the solve, so its share is somewhere between 5 and 9%.
