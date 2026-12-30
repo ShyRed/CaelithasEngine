@@ -27,14 +27,16 @@ internal sealed class PlayerFigure(GameContext game) : IDisposable
     // Whether all of it is there.
     public bool IsMade => _stones is { IsMade: true };
 
-    // walker: where the player is. ground: exact, for the feet. velocity: how they move, along the ground, in m/s.
+    // walker: where the player is. ground: exact, for the feet. velocity: how they move, in m/s, with a leap or a fall in it.
     [HotPath]
     public void Frame(GroundCamera walker, ISurface ground, double3 velocity, FrameId frame, double seconds)
     {
         var stones = Make();
         var up = walker.Direction;
-        var speed = velocity.Length();
-        var wanted = speed > 0.1 ? velocity * (1 / speed) : _heading;
+        // Only its level part says where to: what is left of a leap on the spot is rounding, and points anywhere.
+        var along = velocity - (up * double3.Dot(velocity, up));
+        var speed = along.Length();
+        var wanted = speed > 0.1 ? along * (1 / speed) : _heading;
         _heading -= up * double3.Dot(_heading, up);
         _heading = _heading.Length() > 0.1 ? _heading * (1 / _heading.Length()) : walker.Heading;
         var left = Math.Atan2(double3.Dot(double3.Cross(_heading, wanted), up), double3.Dot(_heading, wanted));
@@ -42,7 +44,7 @@ internal sealed class PlayerFigure(GameContext game) : IDisposable
         var (sin, cos) = Math.SinCos(turn);
         _heading = (_heading * cos) + (double3.Cross(up, _heading) * sin);
         var figure = stones[0];
-        figure.Driver.Advance(ground, new CreatureMotion(up, _heading, double3.Dot(velocity, _heading), seconds > 0 ? turn / seconds : 0), seconds);
+        figure.Driver.Advance(ground, new CreatureMotion(up, _heading, double3.Dot(along, _heading), seconds > 0 ? turn / seconds : 0), seconds);
         stones.Show(figure, frame);
     }
 
