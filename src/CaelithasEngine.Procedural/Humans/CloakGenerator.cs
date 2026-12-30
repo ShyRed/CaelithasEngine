@@ -72,10 +72,14 @@ public sealed class CloakGenerator : Generator<CloakRecipe, CloakBundle>
 
         var skeleton = new Skeleton(bones.ToImmutable(), wearer.Legs, wearer.Head);
         var levels = new DetailLevel[MeshBundle.LevelCount];
+
+        // The wearer's mesh has taken most of the call's own scratch, and keeps it to the call's end.
+        var scratch = new GenScratch(8 << 20);
         for (var level = 0; level < levels.Length; level++)
         {
             context.ThrowIfCancelled();
-            var mesh = MeshDraft.Take(context.Scratch, 2 * Budgets.Of(0), 3 * Budgets.Of(0));
+            scratch.Reset();
+            var mesh = MeshDraft.Take(scratch, 2 * Budgets.Of(0), 3 * Budgets.Of(0));
             var spots = new SheetSpot[2 * Budgets.Of(0)];
             mesh.StartPart(Cloth);
             var sheet = new Sheet { Rows = Rows[level], Columns = Columns[level], Part = static _ => (0, 1), Keep = [CloakDrape.Roll, CloakDrape.Free] };
