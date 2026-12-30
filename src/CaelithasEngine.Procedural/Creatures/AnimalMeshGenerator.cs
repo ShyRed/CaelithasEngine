@@ -34,6 +34,9 @@ public sealed class AnimalMeshGenerator : Generator<AnimalRecipe, MeshBundle>
     public override int Version => 1;
 
     /// <inheritdoc/>
+    public override int LookRevision => 1;
+
+    /// <inheritdoc/>
     /// <exception cref="ArgumentException">The plan is broken, or a part is too thin to mesh.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The height, the girth, the variety or gravity is out of range.</exception>
     public override MeshBundle Generate(in AnimalRecipe recipe, in GenContext context)

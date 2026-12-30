@@ -26,7 +26,10 @@ public enum LookoutKinds
     /// <summary>In Archipelagos, on a body that has any. The map says where one is and not where its islands are.</summary>
     Archipelagos = 32,
 
-    /// <summary>All of them but rivers, which are laid out later than the map, and Archipelagos.</summary>
+    /// <summary>On the rims of large craters, on a body that has any.</summary>
+    Craters = 64,
+
+    /// <summary>All of them but rivers, which are laid out later than the map, Archipelagos and craters.</summary>
     Usual = MountainFeet | Coasts | Volcanoes | Anywhere,
 }
 
@@ -67,6 +70,9 @@ public sealed record LookoutWishes
     /// <summary>A large river.</summary>
     public static LookoutWishes LargeRiver { get; } = new() { Kinds = LookoutKinds.Rivers, Rivers = 3, Least = new LookoutSight { River = 0.3 * Degree } };
 
+    /// <summary>A large crater, from its rim: ground that lies deep below for as wide as the picture is, in low light, as shadows show its shape.</summary>
+    public static LookoutWishes CraterRim { get; } = new() { Kinds = LookoutKinds.Craters, High = 1, Below = 3, LowestLight = 12 * Degree, HighestLight = 40 * Degree, Least = new LookoutSight { Below = 7 * Degree } };
+
     /// <summary>A coast.</summary>
     public static LookoutWishes Coast { get; } = new() { Kinds = LookoutKinds.Coasts, Water = 1.5, Least = new LookoutSight { Water = 1 * Degree } };
 
@@ -75,8 +81,8 @@ public sealed record LookoutWishes
     /// <summary>Where to look.</summary>
     public LookoutKinds Kinds { get; init; } = LookoutKinds.Usual;
 
-    /// <summary>The Surface Classes it may lie on, by name, such as a forest's; none, the default, for any. The map says where to look, and exact
-    /// ground whether a place really is of them; one that isn't gets a fifth of its points and is not as wished.</summary>
+    /// <summary>The Surface Classes it may lie on, by name, such as a forest's; none, the default, for any. The map says where to look, but for rivers, volcanoes and
+    /// craters, and exact ground whether a place really is of them; one that isn't gets a fifth of its points and is not as wished.</summary>
     /// <remarks>Where no land in the light is of these, any will do: some place is better than none.</remarks>
     public ImmutableArray<string> Grounds { get; init; } = [];
 
@@ -88,6 +94,9 @@ public sealed record LookoutWishes
 
     /// <summary>The weight of land seen far away.</summary>
     public double Far { get; init; } = 0.05;
+
+    /// <summary>The weight of land that lies deep below, as from a crater's rim or the edge of a canyon.</summary>
+    public double Below { get; init; }
 
     /// <summary>The weight of water in view: all of it where water fills a good part of the picture, less for a line of it.</summary>
     public double Water { get; init; } = 0.3;
@@ -165,7 +174,8 @@ public sealed record LookoutWishes
         var wet = Math.Min(sight.Water / LookoutSight.MuchWater, 1);
         var water = Math.Min(wet / 0.35, 1) * (1 - (0.5 * Math.Max(0, wet - 0.6) / 0.4));
         var seen = (High * Math.Min(sight.Stands / LookoutSight.VeryHigh, 1)) + (Tall * Math.Min(sight.Tallest / LookoutSight.VeryTall, 1)) + (Far * Math.Min(sight.Reach / LookoutSight.VeryFar, 1)) + (Water * water)
-            + (Volcanoes * Math.Min(sight.Volcano / LookoutSight.VeryHigh, 1)) + (Rivers * Math.Min(sight.River / LookoutSight.MuchRiver, 1)) + (Islands * Math.Min(sight.Islands / LookoutSight.ManyIslands, 1));
+            + (Volcanoes * Math.Min(sight.Volcano / LookoutSight.VeryHigh, 1)) + (Rivers * Math.Min(sight.River / LookoutSight.MuchRiver, 1)) + (Islands * Math.Min(sight.Islands / LookoutSight.ManyIslands, 1))
+            + (Below * Math.Min(sight.Below / LookoutSight.VeryDeep, 1));
         return seen * (1 - (Hidden * Math.Min(sight.Hidden / LookoutSight.AllHidden, 1))) * (1 - (ShutIn * Math.Min(sight.ShutIn / LookoutSight.AllShutIn, 1))) * sight.Light * (IsOnIts(sight) ? 1 : 0.2);
     }
 
@@ -184,6 +194,7 @@ public sealed record LookoutWishes
         ThrowIfNoWeight(High, nameof(High), double.MaxValue);
         ThrowIfNoWeight(Tall, nameof(Tall), double.MaxValue);
         ThrowIfNoWeight(Far, nameof(Far), double.MaxValue);
+        ThrowIfNoWeight(Below, nameof(Below), double.MaxValue);
         ThrowIfNoWeight(Water, nameof(Water), double.MaxValue);
         ThrowIfNoWeight(Volcanoes, nameof(Volcanoes), double.MaxValue);
         ThrowIfNoWeight(Rivers, nameof(Rivers), double.MaxValue);
@@ -197,7 +208,7 @@ public sealed record LookoutWishes
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(Places, nameof(Places));
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(Tries, nameof(Tries));
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(Cells, nameof(Cells));
-        return (Kinds & (LookoutKinds.Usual | LookoutKinds.Rivers | LookoutKinds.Archipelagos)) != 0 && LowestLight < HighestLight
+        return (Kinds & (LookoutKinds.Usual | LookoutKinds.Rivers | LookoutKinds.Archipelagos | LookoutKinds.Craters)) != 0 && LowestLight < HighestLight
             ? this
             : throw new ArgumentException($"No place can fit these wishes: Kinds is {Kinds}, and light may stand from {LowestLight} to {HighestLight} radians high. Name a kind of place and a range.");
     }

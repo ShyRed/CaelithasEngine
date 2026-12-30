@@ -189,7 +189,7 @@ public sealed class BodyScreenTests : IDisposable
     [Fact]
     public void Every_row_sets_its_value_and_lets_go_of_it()
     {
-        var plain = new BodyRecipe { Seed = 3, Landforms = Landforms.Natural with { Archipelagos = null, YoungRanges = null } };
+        var plain = new BodyRecipe { Seed = 3, Landforms = Landforms.Natural with { Archipelagos = null, YoungRanges = null, ResurfacingAge = null } };
         foreach (var row in BodyRow.All)
         {
             foreach (var value in (float[])[row.Range.Min, row.Range.Min + (3 * row.Range.Step), row.Range.Max])
@@ -248,7 +248,7 @@ public sealed class BodyScreenTests : IDisposable
         Change("Start from", "Islands", "Undo all changes", "Make this planet");
         Assert.Equal(Desert, planets.Selected);
         Change("Everything as it comes", "Make this planet");
-        Assert.Equal(new BodyRecipe { Seed = 5, Landforms = Landforms.Natural with { SteepVolcanoes = 0 } }, planets.Selected.Recipe);
+        Assert.Equal(new BodyRecipe { Seed = 5, Landforms = Landforms.Natural with { SteepVolcanoes = 0, ResurfacingAge = null } }, planets.Selected.Recipe);
         var random = Find("Random planet");
         _host.Click((random.Min + random.Max) / 2f);
         Assert.Equal(Landforms.Natural with { SteepVolcanoes = 0 }, planets.Selected.Recipe.Landforms);

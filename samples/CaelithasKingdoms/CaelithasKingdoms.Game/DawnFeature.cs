@@ -44,8 +44,9 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
         game.ScriptedRun.AddStep("--advance", value => new AdvanceStep(scene, value), example: "150");
         game.ScriptedRun.AddStep("--stop", value => new StopStep(scene, CameraStop.Parse(value, isOnBody: body is not null)), example: "edge");
         game.ScriptedRun.AddStep("--descend", value => new DescendStep(scene, DescendSeconds(value)), example: "20");
-        game.ScriptedRun.AddStep("--world", value => HashedWorldStep.Reads(value) ? new HashedWorldStep(scene, value, logger) : new WorldStep(scene, WorldChoice.Parse(value)), example: "5:frozen");
+        game.ScriptedRun.AddStep("--world", value => HashedWorldStep.Reads(value) ? new HashedWorldStep(scene, value, logger) : Planets.Named(value) is { } planet ? new PlanetStep(scene, planet) : new WorldStep(scene, WorldChoice.Parse(value)), example: "5:frozen");
         game.ScriptedRun.AddStep("--light", value => new LightStep(scene, value), example: "torch");
+        game.ScriptedRun.AddStep("--firewood", value => new FirewoodStep(scene, value), example: "3");
         game.ScriptedRun.AddStep("--effect", value => new EffectStep(scene, value), example: "sparks:2");
         game.ScriptedRun.AddStep("--time", value => new TimeStep(scene, value), example: "hold");
         game.ScriptedRun.AddStep("--go", () => new GoStep(scene));
@@ -338,6 +339,24 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
         }
     }
 
+    // --firewood 3: a stack of firewood that many metres ahead.
+    private sealed class FirewoodStep(DawnScene scene, string value) : IScriptedStep
+    {
+        private readonly double _ahead = double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var ahead) && ahead is > 0 and <= 200
+            ? ahead : throw new ArgumentException($"--firewood needs the metres ahead, such as --firewood 3, not '{value}'.", nameof(value));
+
+        public StepStatus Advance()
+        {
+            if (NotPlaying(scene, "--firewood") is { } status)
+            {
+                return status;
+            }
+
+            scene.LayFirewood(_ahead);
+            return StepStatus.Done;
+        }
+    }
+
     // --effect dust:2 or sparks:2 (metres ahead), twice a second from then on, --effect smoke:3 or candle:1, which go on, or --effect off.
     private sealed class EffectStep(DawnScene scene, string value) : IScriptedStep
     {
@@ -525,6 +544,21 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
             }
 
             scene.Ask(choice);
+            return StepStatus.Done;
+        }
+    }
+
+    // --world grey-moon: a planet of the menu, as if the player had picked it.
+    private sealed class PlanetStep(DawnScene scene, BodyChoice planet) : IScriptedStep
+    {
+        public StepStatus Advance()
+        {
+            if (NotPlaying(scene, "--world") is { } status)
+            {
+                return status;
+            }
+
+            scene.Ask(planet);
             return StepStatus.Done;
         }
     }

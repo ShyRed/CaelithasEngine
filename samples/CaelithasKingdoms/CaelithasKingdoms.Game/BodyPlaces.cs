@@ -31,7 +31,7 @@ internal sealed class BodyPlaces(BodyMap map, ISurface ground, ISurface? rivers 
         _ => Coast(near),
     };
 
-    // The shore nearest to a direction that has open water for 30 km ahead.
+    // The shore nearest to a direction that has open water for 30 km ahead; that direction itself on a world without any sea.
     private (double3 Direction, double3 Heading) Coast(double3 near)
     {
         var cells = new List<int>();
@@ -41,6 +41,12 @@ internal sealed class BodyPlaces(BodyMap map, ISurface ground, ISurface? rivers 
             {
                 cells.Add(cell);
             }
+        }
+
+        if (cells.Count == 0 && Enumerable.Range(0, _grid.Count).All(cell => _height[cell] >= 0))
+        {
+            var middle = Unit(near with { Z = Math.Clamp(near.Z, -MostSine, MostSine) });
+            return (middle, East(middle) * -1);
         }
 
         cells.Sort((a, b) =>

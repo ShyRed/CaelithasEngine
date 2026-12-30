@@ -27,6 +27,10 @@ public sealed class MaterialGeneratorTests
     [InlineData(MaterialTemplate.Twig)]
     [InlineData(MaterialTemplate.Needles)]
     [InlineData(MaterialTemplate.FieldStone)]
+    [InlineData(MaterialTemplate.SplitWood)]
+    [InlineData(MaterialTemplate.SawnWood)]
+    [InlineData(MaterialTemplate.Charcoal)]
+    [InlineData(MaterialTemplate.Cloth)]
     public void Template_FixedSeed_EveryMapIsPure(MaterialTemplate template)
     {
         GoldenTest.CheckPure(new MaterialGenerator(), MaterialRecipe.From(template, Seed.From(7), 128), (bundle, golden) =>

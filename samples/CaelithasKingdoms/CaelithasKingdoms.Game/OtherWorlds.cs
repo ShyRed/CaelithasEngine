@@ -133,6 +133,7 @@ internal sealed class OtherWorlds(GameContext game, DawnWorld home, ReferenceFra
 
         var place = BodyPlace.Of(home.System, Planets.OrbitOf, frames, system);
         place = place with { Orbit = Planets.Along(place.Orbit, along) };
+        place = PlanetTag.Of(planet)?.At(place) ?? place;
         return Add(new OtherWorld(planet.Name, home.System.Bodies.Length + along, game.Bodies.Add(planet.Recipe, place)) { Planet = planet });
     }
 
@@ -230,7 +231,7 @@ internal sealed class OtherWorlds(GameContext game, DawnWorld home, ReferenceFra
     private static bool IsNear(double3 sun, double3 before) => double3.Dot(sun, before) > Math.Cos(Leeway);
 
     // What the planet's name promises; nothing special for one that promises nothing.
-    private static LookoutWishes WishesOf(OtherWorld world) => world.Planet?.Tag as LookoutWishes ?? LookoutWishes.Default;
+    private static LookoutWishes WishesOf(OtherWorld world) => PlanetTag.Of(world.Planet)?.Wishes ?? LookoutWishes.Default;
 
     // As --stop at: takes it: latitude, longitude and which way it looks, in degrees.
     private static string PlaceOf(in Lookout landing)

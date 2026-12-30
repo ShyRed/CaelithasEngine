@@ -8,8 +8,8 @@ The player's way to other planets, and the run steps for looking at generated bo
 
 "Planets" on the pause Screen opens [`BodyScreen`](body-screen.md), and "Go home" is there while away.
 
-- **Examples (`Planets.Examples`):** Thousand Islands (archipelagos), One Continent, Giant Mountains, High Desert, Ice World, River Country, Fire Islands (volcano chains, steep volcanoes and old ranges). Each feature the engine gives a body is to stand on one of them, so a later slice adds its own here. An airless one waits for craters (W3c), as bare rock has nothing to show.
-- **One orbit for all:** they and what the player makes go round where world 5 does, spread along it, with 858 W/m² and days of 25.1 hours. So no two are in one place, all are bright, and any can be asked for from any other.
+- **Examples (`Planets.Examples`):** Thousand Islands (archipelagos), One Continent, Giant Mountains, High Desert, Ice World, River Country, Fire Islands (volcano chains, steep volcanoes and old ranges). Each feature the engine gives a body is to stand on one of them, so a later slice adds its own here. **Grey Moon** is as large as the Moon, its ground 4.05 billion years old, with one large young crater pinned.
+- **One orbit for all:** they and what the player makes go round where world 5 does, spread along it, with 858 W/m² and days of 25.1 hours. So no two are in one place, all are bright, and any can be asked for from any other. Grey Moon alone turns once in 27.3 days, as the Moon does: the sun hardly moves there during a visit, so its craters keep the low light that shows them.
 - **Going there** ends with the way down, 20 s, as a player has no other.
 - **Who waits for a planet and picks another** no longer waits for the first.
 - **Who is in Settings** isn't taken away from there: the trip begins once they are back on the pause Screen.
@@ -19,6 +19,7 @@ The player's way to other planets, and the run steps for looking at generated bo
 ## To another world and back
 
 - **`--world 5`** asks for a rocky body of the home's Star System by its index there. `--world 5:frozen` makes a starting point of [`BodyRecipe`](body-recipes.md#parameters) in its place, and `--world 5:frozen:7` another Seed of it. `5:noise` is `5:temperate` with hills of noise and no river's bed, to measure what rivers cost. Mass and size stay the body's own. It is made from then on, whatever the player does.
+- **`--world grey-moon`** asks for a planet of the menu by its name, as if the player had picked it.
 - **`--go`** cuts to the orbit of the one asked for last, once its map is laid out and a landing place is found. There, `--stop` takes `land`, `orbit`, `globe` and a place, such as `at:-12.5,40,270`, and `--descend` goes down.
 - **`--home`** cuts back to where the player stood.
 - **`--tour 4:go,9:down:15,31:home`** does these at their seconds while a `--record` or a `--measure` without segments after it runs. `land` cuts to the ground.
@@ -38,7 +39,7 @@ The player's way to other planets, and the run steps for looking at generated bo
 - **The sun** has the direction, brightness and size its orbit gives it now. Its colour is the home's.
 - **The home's stays as it is:** as bright as ours at Earth, though its orbit would give it less than half. So world 5, nearer to the star, has the dimmer sun.
 - **Air is the home's,** or none under 0.02 bar. Then the sky is black by day, and in the shade is only what the ground gives back ([an empty Atmosphere](atmosphere-and-sky.md#a-body-without-air)).
-- **The exposure may go higher** than at home, up to EV 16, and as much more as the sun is brighter than Earth's.
+- **The exposure may go higher** than at home, up to EV 16, and as much more as the sun is brighter than Earth's. Without air only the brighter half of the picture sets it: shadows are black there, and counted in they turned a grey moon white.
 - **No moon, planet or other world stands in the sky** there yet.
 
 ### Its ground
@@ -47,6 +48,7 @@ By Surface Class ([terrain-classes.md](terrain-classes.md)): `WorldGrounds` says
 
 - **A place shows what its planet's name says** (the maintainer). Where a Climate honestly says otherwise the planet's own Recipe answers, never the default table. **Ice World** has a row that keeps ground white which gets no snow at all, nearly half of its land. **Giant Mountains** has much desert in its mountains' rain shadow, 2 to 3 cm a year, so its wish asks for forest or woodland at the foot of a tall wall and takes the best of eight places. Its rock is pale, bare from 30°, and snow clings to it up to 42° where more falls than melts. **Fire Islands** is 27 °C warm instead of 20, or its landing would lie in lasting ice. **Thousand Islands** has woods on all but its flattest ground up to 70° where it is warm and wet, and what is steeper is grey rock with dark streaks, cracks and bushes at its foot: by the default table all from 35° on is bare, and its islands looked like humps of clay. The numbers are assumed, by eye and by measured boxes in two photographs of Ha Long Bay ([1](https://commons.wikimedia.org/wiki/File:Ha_Long_Bay_-_Halong1419.jpg), [2](https://commons.wikimedia.org/wiki/File:Baie_d%27Halong.jpg)): there the rock is twice as bright as the woods [A].
 - **Snow goes by the Climate, not by height,** so some peaks that were white are bare: One Continent's two at 3,500 m have a mean of +0.7 to +1.5 °C, River Country's +3 to +4.
+- **Grey Moon is grey,** as the Moon is in photographs (the maintainer, 2026-12-29). It has two rows of its own, "grey rock" and "grey regolith", so other airless worlds keep their looks. Dust and the colour from afar are grey with it. Rock begins at 45° there, as most walls of its craters are loose ground at some 35°. From Medium up its patches vary by 7% instead of 22%, as they drew a net on those walls.
 - **What is one for a whole world** goes by `WorldKind`, from its air and the mean warmth and rain of its land: its cliffs' colour, its stones and how its ground varies from far.
 
 **No visible repeat,** though no grass hides it: from Medium up its ground is read through hexagons, and patches vary it from 128 m on. At Low, without hexagons, the patches begin at 14 to 40 m ([texture-repeat.md](texture-repeat.md)).
@@ -61,7 +63,7 @@ A Quality sets how far they are shown (`StoneQuality`). Low leaves out those und
 
 At a [Lookout](lookouts.md): `OtherWorlds` lets the engine's `LookoutSearch` find a place with something to see, on the ground the player will stand on.
 
-- **What a planet's name promises is a wish kept with it** (`BodyChoice.Tag`): Giant Mountains high mountains, Fire Islands a volcano, River Country a large river, Thousand Islands many islands, One Continent a green coast with the sea in view, as its shores reach from ice to ice. The others, and other worlds of the Star System, promise nothing special. A planet the player makes from one keeps its wish.
+- **What a planet's name promises is a wish kept with it** (`BodyChoice.Tag`, a `PlanetTag`): Giant Mountains high mountains, Fire Islands a volcano, River Country a large river, Thousand Islands many islands, One Continent a green coast with the sea in view, as its shores reach from ice to ice, Grey Moon a crater from its rim. The others, and other worlds of the Star System, promise nothing special. A planet the player makes from one keeps its wish.
 - **The light counts now and in five minutes of play,** in which Universe Time goes on by 100 minutes: so nobody lands where the sun is about to leave.
 - **It begins as soon as the planet's map is there,** so that a place is mostly known before the player says go. One found on an earlier visit is looked for again if the sun has left it, or will within five minutes. A running search always ends: at 300x the sun moves 5 degrees in about four seconds, so a place it has left by then is looked for once more, and the second one is taken.
 - **The log says whether the promise is kept.**
@@ -106,4 +108,4 @@ The most is waiting for the GPU to go idle before a terrain's memory is freed, 4
 - **`--body 47:noise`** has hills of noise and no river's bed (`BodyRecipe.Valleys` 0): the same places without what water made of them.
 - **`--body 47:lakes`** has water in its lakes, as much as its rain and its air leave there ([`Lakes.Natural`](lakes.md)).
 - **`--body giant-mountains`** is an example of the planet menu by its name, as large as the home. Such a body is drawn without its Surface Classes, so it shows a planet's shape and neither its look nor its cost: go there with `--go` for those.
-- **Its stops** are `coast`, `inland`, `belt` (low land before the steepest mountain front), `volcano` (12 km from a steep one that stands free), `river`, `brook` and `valley` (on a bank, looking along the water), `orbit` and `globe` (from 7,000 km), found by fixed rules (`BodyPlaces`) at 150 minutes after sunrise there, `globe` near noon. The three at rivers need the ground to have them, so `--settle` comes first. `at:<latitude>,<longitude>,<azimuth>[,<height>[,<pitch>[,<minutes after sunrise>]]]` is any place, and the log says where a stop is.
+- **Its stops** are `coast`, `inland`, `belt` (low land before the steepest mountain front), `volcano` (12 km from a steep one that stands free), `river`, `brook` and `valley` (on a bank, looking along the water), `orbit` and `globe` (from 7,000 km), found by fixed rules (`BodyPlaces`; a world without a sea starts `coast` at a fixed place) at 150 minutes after sunrise there, `globe` near noon. The three at rivers need the ground to have them, so `--settle` comes first. `at:<latitude>,<longitude>,<azimuth>[,<height>[,<pitch>[,<minutes after sunrise>]]]` is any place, and the log says where a stop is.

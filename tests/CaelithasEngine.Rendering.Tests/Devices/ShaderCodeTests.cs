@@ -2,6 +2,7 @@ using Brutal.Numerics;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Platform;
+using CaelithasEngine.Procedural.Effects;
 using CaelithasEngine.Rendering.Devices;
 using CaelithasEngine.Rendering.Views;
 using CaelithasEngine.Universe;
@@ -82,7 +83,9 @@ public sealed class ShaderCodeTests
         Assert.SkipUnless(code.IsSupported, $"{renderer.Gpu.Info.Name} has no {ShaderCode.Extension}: hide the other drivers with VK_LOADER_DRIVERS_SELECT=\"*amd*\".");
 
         renderer.MakeTerrainPipelines();
-        renderer.AddView(new Camera { Position = new UniversePosition(new ReferenceFrames().Root, default) });
+        var place = new UniversePosition(new ReferenceFrames().Root, default);
+        renderer.AddView(new Camera { Position = place });
+        renderer.AddEffect(EffectRecipes.Torch, place);
 
         var stages = code.Stages;
         if (Environment.GetEnvironmentVariable("SHADER_CODE") is { Length: > 0 } output)
@@ -100,5 +103,6 @@ public sealed class ShaderCodeTests
         TestContext.Current.TestOutputHelper?.WriteLine($"{stages.Length} stages on {renderer.Gpu.Info.Name}, at most {stages.Max(stage => stage.VectorRegisters)} vector registers; {code.Refused} submits refused");
         Assert.True(faults.Length == 0, string.Join('\n', faults));
         Assert.Contains(stages, stage => stage.Name.StartsWith("texturedFragment 0=1 1=1 2=1 3=1 4=1", StringComparison.Ordinal));
+        Assert.Contains(stages, stage => stage.Name.StartsWith("placeParticles", StringComparison.Ordinal));
     }
 }
