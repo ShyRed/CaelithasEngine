@@ -100,4 +100,76 @@ public static class HumanoidBones
 
     /// <summary>The toes of the right foot.</summary>
     public const string RightToes = "rightToes";
+
+    /// <summary>The left eye.</summary>
+    public const string LeftEye = "leftEye";
+
+    /// <summary>The right eye.</summary>
+    public const string RightEye = "rightEye";
+
+    /// <summary>The left thumb, from the wrist.</summary>
+    public const string LeftThumbMetacarpal = "leftThumbMetacarpal";
+
+    /// <summary>The middle of the left thumb.</summary>
+    public const string LeftThumbProximal = "leftThumbProximal";
+
+    /// <summary>The tip of the left thumb.</summary>
+    public const string LeftThumbDistal = "leftThumbDistal";
+
+    /// <summary>The first part of the left index finger.</summary>
+    public const string LeftIndexProximal = "leftIndexProximal";
+
+    /// <summary>The middle of the left index finger.</summary>
+    public const string LeftIndexIntermediate = "leftIndexIntermediate";
+
+    /// <summary>The tip of the left index finger.</summary>
+    public const string LeftIndexDistal = "leftIndexDistal";
+
+    /// <summary>The first part of the left middle finger.</summary>
+    public const string LeftMiddleProximal = "leftMiddleProximal";
+
+    /// <summary>The middle of the left middle finger.</summary>
+    public const string LeftMiddleIntermediate = "leftMiddleIntermediate";
+
+    /// <summary>The tip of the left middle finger.</summary>
+    public const string LeftMiddleDistal = "leftMiddleDistal";
+
+    /// <summary>The right thumb, from the wrist.</summary>
+    public const string RightThumbMetacarpal = "rightThumbMetacarpal";
+
+    /// <summary>The middle of the right thumb.</summary>
+    public const string RightThumbProximal = "rightThumbProximal";
+
+    /// <summary>The tip of the right thumb.</summary>
+    public const string RightThumbDistal = "rightThumbDistal";
+
+    /// <summary>The first part of the right index finger.</summary>
+    public const string RightIndexProximal = "rightIndexProximal";
+
+    /// <summary>The middle of the right index finger.</summary>
+    public const string RightIndexIntermediate = "rightIndexIntermediate";
+
+    /// <summary>The tip of the right index finger.</summary>
+    public const string RightIndexDistal = "rightIndexDistal";
+
+    /// <summary>The first part of the right middle finger.</summary>
+    public const string RightMiddleProximal = "rightMiddleProximal";
+
+    /// <summary>The middle of the right middle finger.</summary>
+    public const string RightMiddleIntermediate = "rightMiddleIntermediate";
+
+    /// <summary>The tip of the right middle finger.</summary>
+    public const string RightMiddleDistal = "rightMiddleDistal";
+
+    /// <summary>The left eye's upper lid. VRM has no bone for it.</summary>
+    public const string LeftUpperLid = "leftUpperLid";
+
+    /// <summary>The left eye's lower lid. VRM has no bone for it.</summary>
+    public const string LeftLowerLid = "leftLowerLid";
+
+    /// <summary>The right eye's upper lid. VRM has no bone for it.</summary>
+    public const string RightUpperLid = "rightUpperLid";
+
+    /// <summary>The right eye's lower lid. VRM has no bone for it.</summary>
+    public const string RightLowerLid = "rightLowerLid";
 }

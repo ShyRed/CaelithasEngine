@@ -31,6 +31,10 @@ public readonly record struct BodyRecipe : IRecipe
 
     private const double DefaultSmallestRiver = 10;
 
+    // How narrow a river may have been that left a dry valley, against the narrowest with water, unless asked for. Real hills have up to twice as
+    // many side valleys as rivers of ten metres and more make.
+    private const double DryShare = 0.5;
+
     // Null for the default table, so that two Recipes with it are equal however they came by it.
     private readonly SurfaceClasses? _surfaceClasses;
 
@@ -85,12 +89,20 @@ public readonly record struct BodyRecipe : IRecipe
     public double RainFactor { get; init; } = 1;
 
     /// <summary>The narrowest river, in metres, 1 to 100,000: what is narrower is only a valley. A small body may have no river as wide as
-    /// the default, and above the widest it has, a body has none.</summary>
+    /// the default, and above the widest it has, a body has none. For large rivers alone, those of 100 m and more on a body of Earth's size, ask for no
+    /// narrower <see cref="SmallestValley"/> either: then exact ground is there sooner.</summary>
     public double SmallestRiver { get; init; } = DefaultSmallestRiver;
+
+    /// <summary>The narrowest river of old whose valley is still there, dry, in metres, 1 to 100,000: as wide as <see cref="SmallestRiver"/> or wider
+    /// for no dry valleys. Null for half of that: real hills have more valleys than rivers. Narrower ones take more time and memory.</summary>
+    public double? SmallestValley { get; init; }
 
     /// <summary>How far water has shaped the small hills, 0 to 1: at 1 they rise from the rivers and gullies run down them, at 0 they are noise
     /// and no river has a bed. Null for what the rain gives: a body with any to speak of has 1, one without 0.</summary>
     public double? Valleys { get; init; }
+
+    /// <summary>How full its lakes are: every hollow to its sill unless asked for something else, such as <see cref="Lakes.Natural"/>.</summary>
+    public Lakes Lakes { get; init; } = new();
 
     /// <summary>The body's plates.</summary>
     public Tectonics Tectonics { get; init; } = new();
@@ -130,10 +142,22 @@ public readonly record struct BodyRecipe : IRecipe
             writer.Write(SmallestRiver);
         }
 
+        if (SmallestValley is { } valley)
+        {
+            writer.Write("smallest-valley");
+            writer.Write(valley);
+        }
+
         if (Valleys is { } valleys)
         {
             writer.Write("valleys");
             writer.Write(valleys);
+        }
+
+        if (Lakes != new Lakes())
+        {
+            writer.Write("lakes");
+            Lakes.Write(ref writer);
         }
 
         Landforms.Write(ref writer);
@@ -170,6 +194,9 @@ public readonly record struct BodyRecipe : IRecipe
     /// <exception cref="ArgumentOutOfRangeException">A value is NaN, or a mass, day or year isn't above 0 and finite.</exception>
     public BodyReport Check() => new(this, Nearest(nameof(BodyRecipe)));
 
+    /// <summary>The widths from which on a river has a valley, and water in it.</summary>
+    internal (double Valley, double Water) Narrowest => (Math.Min(SmallestRiver, SmallestValley ?? (SmallestRiver * DryShare)), SmallestRiver);
+
     /// <summary>The Recipe a body can be made from: this one, with values outside their ranges moved to the nearest end, and
     /// all sea or all land where no height parts the two.</summary>
     /// <exception cref="ArgumentOutOfRangeException">A value with no nearest one: NaN, or a mass, day or year that isn't above
@@ -194,7 +221,9 @@ public readonly record struct BodyRecipe : IRecipe
             Rainfall = Within(name, nameof(Rainfall), Rainfall, 0, 5),
             RainFactor = Within(name, nameof(RainFactor), RainFactor, 0, 3),
             SmallestRiver = Within(name, nameof(SmallestRiver), SmallestRiver, 1, 100_000),
+            SmallestValley = Within(name, nameof(SmallestValley), SmallestValley, 1, 100_000),
             Valleys = Within(name, nameof(Valleys), Valleys, 0, 1),
+            Lakes = Lakes.Nearest(name),
             Tectonics = Tectonics.Nearest(name),
             Landforms = Landforms.Nearest(name, Within(name, nameof(Radius), Radius, MinRadius, MaxRadius)),
         };

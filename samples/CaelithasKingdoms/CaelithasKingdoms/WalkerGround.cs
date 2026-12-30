@@ -2,6 +2,7 @@ using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Maths;
+using CaelithasEngine.Gameplay.Movement;
 using CaelithasEngine.Procedural.Grass;
 using CaelithasEngine.Procedural.Scatter;
 using CaelithasEngine.Universe.Surfaces;
@@ -14,7 +15,7 @@ namespace CaelithasKingdoms;
 /// fewer trees draws some of them. Places are metres east and north of the middle. After that a look costs four array reads.
 /// </remarks>
 [Deterministic]
-public sealed class WalkerGround
+public sealed class WalkerGround : IOpenGround
 {
     // The furthest clearance it knows, in metres: more than any walker needs.
     private const double Most = 6;
@@ -27,21 +28,14 @@ public sealed class WalkerGround
 
     private readonly float[] _clearance;
     private readonly int _side;
-    private readonly double3 _middle;
-    private readonly double3 _east;
-    private readonly double3 _north;
-    private readonly double _radius;
 
     /// <summary>Looks at the ground within <paramref name="reach"/> metres of a direction.</summary>
     public WalkerGround(ISurface ground, ForestRecipe forest, double3 direction, double reach, ReadOnlySpan<GrassStrip> wall = default, ReadOnlySpan<Obstacle> obstacles = default, double maxSlopeDegrees = 25)
     {
         ArgumentNullException.ThrowIfNull(ground);
         ArgumentNullException.ThrowIfNull(forest);
-        (_radius, Reach) = (ground.Radius, reach);
+        (Map, Reach) = (new FlatMap(direction, ground.Radius), reach);
         _side = (2 * (int)Math.Ceiling(reach)) + 1;
-        _middle = Unit(direction);
-        _east = Unit(new double3(-_middle.Y, _middle.X, 0));
-        _north = Cross(_middle, _east);
         _clearance = new float[_side * _side];
         Array.Fill(_clearance, (float)Most);
         AddSteepGround(ground, forest, DetMath.Cos(maxSlopeDegrees * Math.PI / 180));
@@ -49,38 +43,25 @@ public sealed class WalkerGround
         foreach (ref readonly var strip in wall)
         {
             // Strips are about a metre long, so a disc at each end covers one.
-            Keep(PlaceAt(Unit(strip.From)), WallRadius);
-            Keep(PlaceAt(Unit(strip.To)), WallRadius);
+            Keep(Map.PlaceAt(Unit(strip.From)), WallRadius);
+            Keep(Map.PlaceAt(Unit(strip.To)), WallRadius);
         }
 
         foreach (ref readonly var obstacle in obstacles)
         {
-            Keep(PlaceAt(obstacle.Direction), obstacle.Radius);
+            Keep(Map.PlaceAt(obstacle.Direction), obstacle.Radius);
         }
     }
+
+    /// <inheritdoc/>
+    public FlatMap Map { get; }
 
     /// <summary>How far from the middle it goes, in metres.</summary>
     public double Reach { get; }
 
-    /// <summary>The unit direction of a place.</summary>
-    public double3 DirectionAt(double2 place) => Unit(_middle + (((_east * place.X) + (_north * place.Y)) * (1 / _radius)));
-
-    /// <summary>The place of a unit direction.</summary>
-    public double2 PlaceAt(double3 direction)
-    {
-        var way = direction * (_radius / Dot(direction, _middle));
-        return new double2(Dot(way, _east), Dot(way, _north));
-    }
-
-    /// <summary>A heading of a place's axes as a direction along the body.</summary>
-    public double3 Along(double2 way) => (_east * way.X) + (_north * way.Y);
-
-    /// <summary>The part of a direction along the ground, east and north.</summary>
-    public double2 Flat(double3 way) => new(Dot(way, _east), Dot(way, _north));
-
     /// <summary>The room around a place, in metres: at least that far from anything. 0 on something, on steep ground and outside.</summary>
     [HotPath]
-    public double Clearance(double2 place)
+    public double RoomAt(double2 place)
     {
         // Blended between the four middles around it: from cell to cell it may change by a metre, and whoever walks there would
         // see a wall only once it stands at it.
@@ -107,7 +88,7 @@ public sealed class WalkerGround
             for (var x = 0; x < _side; x++)
             {
                 var place = Middle(x, y);
-                var direction = DirectionAt(place);
+                var direction = Map.DirectionAt(place);
                 var sample = ground.Sample(direction);
                 var isOut = (place.X * place.X) + (place.Y * place.Y) > Reach * Reach;
                 if (isOut || Dot(sample.Normal, direction) < leastUp || sample.Height > forest.TreeLine - forest.ShrubFringe || sample.Height < ground.SampleLiquid(direction).Level + 0.3)
@@ -128,7 +109,7 @@ public sealed class WalkerGround
         {
             for (var x = -Reach; ; x = Math.Min(Reach, x + 30))
             {
-                var node = CubeSphere.NodeAt(DirectionAt(new double2(x, y)), scatter.Level);
+                var node = CubeSphere.NodeAt(Map.DirectionAt(new double2(x, y)), scatter.Level);
                 if (done.Add(node))
                 {
                     around.Build(ground, node);
@@ -138,7 +119,7 @@ public sealed class WalkerGround
                         foreach (var instance in chunk.Layer(layer))
                         {
                             var at = chunk.Origin + new double3(instance.Position.X, instance.Position.Y, instance.Position.Z);
-                            Keep(PlaceAt(Unit(at)), Radius(layer) * instance.Scale);
+                            Keep(Map.PlaceAt(Unit(at)), Radius(layer) * instance.Scale);
                         }
                     }
                 }

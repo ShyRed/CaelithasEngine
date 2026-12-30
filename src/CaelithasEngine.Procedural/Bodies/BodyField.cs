@@ -53,6 +53,9 @@ public sealed class BodyField
     private const double CapReach = 1.8;
     private const double CornerAxis = 0.57735026918962576;
 
+    /// <summary>The most cells <see cref="CellsAt"/> gives: the spline's nine, and those within 1.8 cells of a place near a cube corner.</summary>
+    internal const int MostCells = 9 + 20;
+
     // Cells of each face looked at around a corner, a side. Reads there reach four.
     private const int CapSide = 5;
 
@@ -223,6 +226,90 @@ public sealed class BodyField
     {
         var finer = node.Level - log;
         return finer >= 0 ? (node.X >> finer, node.Y >> finer, 1) : (node.X << -finer, node.Y << -finer, 1 << -finer);
+    }
+
+    /// <summary>The cells a read at a direction uses and how much each counts: <see cref="Sample(double3)"/> is their values' sum by these weights. For
+    /// what is known of a few cells only, or isn't a number.</summary>
+    /// <param name="grid">A whole body's cells.</param>
+    /// <param name="direction">A unit direction in the body-fixed frame.</param>
+    /// <param name="cells">Takes their numbers; one may come twice. Room for <see cref="MostCells"/>.</param>
+    /// <param name="weights">Takes the weights, none negative, together 1.</param>
+    /// <returns>How many.</returns>
+    [HotPath]
+    internal static int CellsAt(BodyGrid grid, double3 direction, Span<int> cells, Span<double> weights)
+    {
+        var size = grid.Size;
+        var fromCorner = FromCorner(direction, out var corner);
+        var cell = CornerCell / size;
+        var (inner, outer, count, share) = (CapInner * CapInner * cell * cell, CapOuter * CapOuter * cell * cell, 0, 1.0);
+        if (fromCorner < outer)
+        {
+            var t = Math.Clamp((fromCorner - inner) / (outer - inner), 0, 1);
+            share = t * t * (3 - (2 * t));
+            count = CellsAtCorner(grid, direction, corner, 1 - share, cells, weights);
+        }
+
+        if (share == 0)
+        {
+            return count;
+        }
+
+        var face = CubeSphere.FaceOf(direction, out var s, out var v);
+        var (alongU, alongV, outward) = Axes(face);
+        var major = 1 / Dot(direction, outward);
+        var (a, b) = (Dot(direction, alongU) * major, Dot(direction, alongV) * major);
+        var band = 8.0 / 3.0 / size;
+        var bend = 1 / ((4 * band) - (band * band));
+        var (toA, toB) = (1 - Math.Abs(a), 1 - Math.Abs(b));
+        s = toB < band ? ToFace(a / (1 + (bend * (band - toB) * (band - toB)))) : s;
+        v = toA < band ? ToFace(b / (1 + (bend * (band - toA) * (band - toA)))) : v;
+        var (x, y) = (s * size, v * size);
+        var (i, j) = (Math.Clamp((int)x, 0, size - 1), Math.Clamp((int)y, 0, size - 1));
+        (x, y) = (x - i - 0.5, y - j - 0.5);
+        for (var k = 0; k < 9; k++)
+        {
+            // The one cell a corner lacks is only asked for where the corner's mean has all the weight.
+            var body = BodyGrid.Number(face, i + (k % 3) - 1, j + (k / 3) - 1, size);
+            (cells[count], weights[count++]) = (body < 0 ? BodyGrid.Number(face, i, j, size) : body, share * Weight(k % 3, x) * Weight(k / 3, y));
+        }
+
+        return count;
+
+        static double Weight(int k, double x) => k switch { 0 => 0.5 * (0.5 - x) * (0.5 - x), 1 => 0.75 - (x * x), _ => 0.5 * (0.5 + x) * (0.5 + x) };
+    }
+
+    private static int CellsAtCorner(BodyGrid grid, double3 direction, int corner, double share, Span<int> cells, Span<double> weights)
+    {
+        var (size, towards, count, all) = (grid.Size, Corner(corner), 0, 0.0);
+        var reach = CapReach * CornerCell / size;
+        for (var face = 0; face < 6; face++)
+        {
+            var (u, v, outward) = Axes(face);
+            if (Dot(outward, towards) < 0)
+            {
+                continue;
+            }
+
+            // Closer to the corner than CapOuter plus CapReach, so the first four of each side are enough.
+            var (x, y) = (Dot(u, towards) > 0 ? size - CapSide : 0, Dot(v, towards) > 0 ? size - CapSide : 0);
+            for (var k = 0; k < CapSide * CapSide; k++)
+            {
+                var number = BodyGrid.Number(face, x + (k % CapSide), y + (k / CapSide), size);
+                var away = direction - grid.Direction(number);
+                var near = 1 - (Dot(away, away) / (reach * reach));
+                if (near > 0)
+                {
+                    (cells[count], weights[count++], all) = (number, near * near, all + (near * near));
+                }
+            }
+        }
+
+        for (var k = 0; k < count; k++)
+        {
+            weights[k] *= share / all;
+        }
+
+        return count;
     }
 
     private double Spline(double3 direction, out double3 gradient)

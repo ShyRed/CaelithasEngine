@@ -26,7 +26,7 @@ So "unusual" is never `Unmet`, and nothing is changed silently. Only a value wit
 
 ## Parameters
 
-Ranges are proposals [A]; each slice settles its own. Everything not set is derived from the Seed, the star's light and the body's mass. In code, units are SI and temperatures kelvin, as everywhere; the Screen shows °C.
+Ranges are proposals [A]; each slice settles its own. Everything not set is derived from the Seed, the star's light and the body's mass. In code, units are SI and temperatures kelvin; the Screen shows °C.
 
 | Parameter | Range | Set to the end of its range | Slice |
 | --- | --- | --- | --- |
@@ -43,10 +43,13 @@ Ranges are proposals [A]; each slice settles its own. Everything not set is deri
 | Mean temperature | −120 to 120 °C (built), of the ground, its heights counted | Cold or hot on average | W4a |
 | Contrast between places; swing of the seasons | 0 to 3 times the derived (built) | 0: the same everywhere, or all year | W4a |
 | Air pressure | 0 to 10 bar (built); from mass, light and Seed unless set, 1 without an orbit | Airless | W4a |
-| Rainfall | Mean rain over sea and land in metres a year, 0 to 5 (`Rainfall`), and 0 to 3 times it or the derived (`RainFactor`) (built) | 0: no rain and no rivers. Hollows still count as lakes until dry basins come (W5g). Rain on a body without a sea needs the first form; without air there is none | W4b |
-| Smallest river | 1 m to 100 km wide (`SmallestRiver`), 10 m unless set (built for large rivers) | Wider than any: no river, only valleys | W5d |
-| Valleys | How far water has shaped the small hills, 0 to 1 (`Valleys`) (built for large rivers); by how much runs off the land unless set | 0: hills of noise, and no river has a bed | W5e |
+| Rainfall | Mean rain over sea and land in metres a year, 0 to 5 (`Rainfall`), and 0 to 3 times it or the derived (`RainFactor`) (built) | 0: no rain and no rivers. Hollows still count as lakes unless `Lakes` says otherwise. Rain on a body without a sea needs the first form; without air there is none | W4b |
+| Smallest river | 1 m to 100 km wide (`SmallestRiver`), 10 m unless set (built) | Wider than any: no river, only valleys | W5d |
+| Smallest dry valley | By how wide its river was, 1 m to 100 km (`SmallestValley`); half of the smallest river unless set (built) | As wide as the smallest river: no dry valleys, and far ground is made faster | W5e |
+| Lakes | How full they are (`Lakes`, built, [rules](lakes.md)): times what open water loses, 0 to 100, every hollow full unless asked; `Lakes.Natural` for the Climate's | 0: every hollow full, also on a dry world; 100: hardly any water | W5g |
+| Valleys | How far water has shaped the small hills, 0 to 1 (`Valleys`) (built); by how much runs off the land unless set | 0: hills of noise, and no river has a bed | W5e |
 | Volcano chains; old ranges; heights of volcanoes; single ones by hand | 0 to 10 times Earth's each, 0 unless asked; 0 to 3 times; up to 64 pins (built, [rules](body-landforms.md)) | No volcano; no worn range | W3b |
+| Young ranges: walls and sharp crests | 0 to 2, 0 unless asked, 1 like the Alps (built, [rules](body-ranges.md#young-ranges)) | Mountains of soft hills | W5h |
 | Archipelagos; their islands' land, height, spacing, clumping, unevenness | 0 to 10 times Earth's, 0 unless asked; each in its own range; pins (built, [rules](body-landforms.md#archipelagos)) | No small islands; flat rocks or single mountains among them | W3b |
 | Craters: Resurfacing Age; how many, how worn, how large; single ones by hand | 0 to 4,200 million years, 0 unless asked; 0 to 3 times each (built) | No crater; the Moon's highlands | W3c |
 | Surface Class table | Up to 63 rows (`SurfaceClasses`, built, [rules](body-surface-classes.md)); Earth's Biomes, ice, lava and regolith unless set | One row: one kind of ground everywhere; none: no classes | W7a |
@@ -57,11 +60,11 @@ A pinned mean is solved for, not hoped for: the Climate gives the air the greenh
 
 **Relief** multiplies the Bake's heights, and the finer ground follows, as its noise takes its strength from the slopes. On a small body it is capped, as heights stay below half the radius. It isn't derived from gravity: the Moon's heights are about as large as Earth's, so real numbers would have to come first.
 
-**Known limit: land that is all river.** On level land (relief 0) nothing brings the water together, and in some 15 m of rain a year there is enough of it everywhere. Nearly every coarse cell then counts as a large river. Laying them out takes about 5 s once a body, and such a body takes some 170 MB instead of 45. So the 256 MiB of a client hold one of them and about two ordinary bodies, the 1.5 GiB of a server eight or nine; beyond that others rest sooner, and what is in use stays.
+**Known limit: land that is all river.** On level land (relief 0) nothing brings the water together, and in some 15 m of rain a year there is enough of it everywhere. Nearly every coarse cell then counts as a large river. Laying them out takes about 5 s once a body, and 170 MB instead of 45. So the 256 MiB of a client hold one of them and about two ordinary bodies, the 1.5 GiB of a server eight or nine; beyond that others rest sooner, and what is in use stays.
 
 **Frozen** means that the warmest month is below the liquid's freezing point everywhere. A low mean alone doesn't promise that, so the starting point `Frozen` sets contrast and swing as well, and the report's `Warmest` tells whether a game's own values leave a warm belt, on ground of the mean height: deep valleys, and the sea of a body that is nearly all land, are warmer.
 
-**Starting points** are ordinary Recipes a game can change: `Temperate`, `Desert`, `Ocean`, `Frozen`, and `Rocky` for an airless one (built). They hold Pins only, so they work with any Seed. They replace the name `BodyPresets` of earlier designs, since a preset is a Shading Preset here.
+**Starting points** are ordinary Recipes a game can change: `Temperate`, `Desert`, `Ocean`, `Frozen`, and `Rocky` for an airless one (built). They hold Pins only, so they work with any Seed.
 
 ## In code
 

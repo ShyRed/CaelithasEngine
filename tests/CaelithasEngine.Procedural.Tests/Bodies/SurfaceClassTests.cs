@@ -98,7 +98,7 @@ public sealed class SurfaceClassTests
     [Trait("Category", "Slow")]
     public void Class_OnExactGround_IsTheMaps_ButWhereARowAsksForSlopeOrWater()
     {
-        var table = SurfaceClasses.Default.Before("river bed", new SurfaceClass("steep") { Slope = (10, null) }).Before("river bed", new SurfaceClass("low") { OverWater = (null, 40) });
+        var table = SurfaceClasses.Default.Before("river bed", new SurfaceClass("steep") { Slope = (10, null) }).Before("river bed", new SurfaceClass("low") { OverWater = (null, 40), FromWater = (null, 2) });
         var recipe = new BodyRecipe { Seed = 1, SurfaceClasses = table };
         var map = SharedBodies.Bake(recipe);
         var (classes, height) = (map.Layer<byte>("class"), map.Layer<float>("height"));
@@ -125,11 +125,15 @@ public sealed class SurfaceClassTests
                 place = CubeSphere.NodeAt(beside, node.Level) == node ? beside : place;
             }
 
-            var (here, water) = (surface.Sample(place), surface.SampleLiquid(place).Level);
+            var (here, liquid) = (surface.Sample(place), surface.SampleLiquid(place));
+            var water = liquid.Level;
             var name = surface.SampleClass(place)!.Name;
             count[name] = count.GetValueOrDefault(name) + 1;
             var isSteep = double3.Dot(here.Normal, place) < Math.Cos(10 * Math.PI / 180);
-            var isLow = water > 0 && here.Height < water + 40;
+
+            // The edges' noise makes a distance up to half as long or longer again, and it counts for less inside a bend.
+            var from = liquid.RiverWidth > 0 ? ((Math.Abs(liquid.Across) / liquid.RiverWidth) - 0.5) * Math.Pow(4, -liquid.Inside) : liquid.RiverWidth < 0 ? 100 : 0;
+            var isLow = water > 0 && here.Height < water + 40 && (from is > 1.3 and < 4.1 ? name == "low" : from < 2);
             Assert.True(name is "shallows" or "sea" or "lake" || name == "steep" == isSteep, $"{name} at {place}.");
             Assert.True(name is "shallows" or "sea" or "lake" or "steep" || name == "low" == isLow, $"{name} at {here.Height} m by water at {water} m.");
             if (name is not ("steep" or "low"))
@@ -137,6 +141,31 @@ public sealed class SurfaceClassTests
                 (same, others) = table[classes[map.Grid.CellAt(place)]].Name == name ? (same + 1, others) : (same, others + 1);
             }
         }
+
+        // A river's level goes on around its spring, and no bank does: level ground there would be bare mud for a hundred metres.
+        var rivers = ground.Wear!.BodyWaters.Ends;
+        var (above, banks) = (0, 0);
+        for (var spring = 0; spring < rivers.Rivers.Nodes; spring++)
+        {
+            if (rivers.Rivers.AboveOf(spring) >= 0 || rivers.Rivers.DownOf(spring) < 0)
+            {
+                continue;
+            }
+
+            var (begin, next) = (rivers.Reach(spring).At(0), rivers.Reach(spring).At(0.001).Direction);
+            for (var k = 1; k <= 20; k++)
+            {
+                var place = begin.Direction - ((next - begin.Direction) * ((0.6 + (0.1 * k)) * begin.Width / ground.Radius / (next - begin.Direction).Length()));
+                place *= 1 / place.Length();
+                if (CubeSphere.NodeAt(place, node.Level) == node && surface.SampleLiquid(place) is { RiverWidth: < 0 } past && surface.Sample(place).Height < past.Level + 40)
+                {
+                    above++;
+                    banks += surface.SampleClass(place)!.Name == "low" ? 1 : 0;
+                }
+            }
+        }
+
+        Assert.True(above >= 10 && banks == 0, $"{banks} of {above} places above a spring are its bank.");
 
         // A whole Node has the same classes at its points, for its look. Only near a row's slope two of them blend, and the stronger one is the
         // one asked for there; the Climate, read at a few points and blended, moves a border by next to nothing.
@@ -185,8 +214,20 @@ public sealed class SurfaceClassTests
         var east = SphereWays.Unit(double3.Cross(new double3(0, 0, 1), middle));
         string At(double metres) => ground.SampleClass(SphereWays.Unit(middle + (east * (metres / ground.Radius))))!.Name;
 
-        Assert.All((double[])[3_000, 5_000, 7_000], metres => Assert.Contains(At(metres), (string[])["ash", "rock"]));
-        Assert.DoesNotContain(At(40_000), (string[])["ash", "rock"]);
+        Assert.All((double[])[3_000, 5_000, 7_000], metres => Assert.Contains(At(metres), (string[])["ash", "volcano rock", "volcano scree"]));
+        Assert.DoesNotContain(At(40_000), (string[])["ash", "volcano rock", "volcano scree"]);
+
+        // Its dark rock and gravel are its own: where no volcano stands every place keeps the class it has without those rows.
+        var plain = recipe with { Landforms = default };
+        string[] dark = ["lava scree", "volcano scree", "lava rock", "volcano rock"];
+        var without = new CoarseSurface(plain with { SurfaceClasses = SurfaceClasses.Of([.. SurfaceClasses.Default.Where(row => !dark.Contains(row.Name))]) }, SharedBodies.Bake(plain));
+        var with = new CoarseSurface(plain, SharedBodies.Bake(plain));
+        for (var k = 0; k < 2_000; k++)
+        {
+            var z = 1 - (((2 * k) + 1) / 2_000.0);
+            var up = new double3(Math.Sqrt(1 - (z * z)) * Math.Cos(k * 2.399963), Math.Sqrt(1 - (z * z)) * Math.Sin(k * 2.399963), z);
+            Assert.Equal(without.SampleClass(up)?.Name, with.SampleClass(up)?.Name);
+        }
     }
 
     // A class at the foot of steeper ground covers all of it right below and evenly less down to none at the reach, by a search of all places

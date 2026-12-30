@@ -285,12 +285,40 @@ _Avoid_: view (in prose), tile, sprite
 What every mesh Generator returns: four Detail Levels in the Cooked Mesh layout with Meshlets, bounds around all of them (around what is above the ground, for a tree), each level's cost, error and switch hint, a request for an Impostor, and colliders.
 _Avoid_: LOD set, model, prefab
 
+**Shape**:
+A solid as parts and how they join, before there is any triangle: what a Generator builds a body, a vessel or a weathered stone with. `ShapeDraft` holds one, and a mesh is made of it.
+_Avoid_: SDF, metaballs, CSG tree, model
+
+**Loft**:
+A part of a Shape that runs smoothly through a row of Stations: a trunk, a leg, a root, a jug's body.
+_Avoid_: tube, sweep (one outline that follows a curve), generalised cylinder
+
+**Station**:
+A cross-section of a Loft: its middle, which way is up in it, and how far the skin reaches above, below and to the side. Places along a Loft are counted in Stations.
+_Avoid_: ring (that is a mesh's), key, node (that is a Surface's)
+
+**Blend**:
+How wide two parts of a Shape flow into one another where they meet, or how round an edge is that a cut leaves, in metres.
+_Avoid_: smoothing, fillet, smooth union
+
+**Profile**:
+A flat outline, with holes if need be, that is given depth: a wall with a window, a board, a plate. Its edges are exact, and its collider has the holes too.
+_Avoid_: outline (the Anime preset's line), polygon, sketch
+
+**Sheet**:
+Rows and columns of triangles laid straight on a surface, with a thickness and hems if need be: a tunic, a banner, a helm, a bucket. For what is too thin for a Shape's grid. Not a Contact Sheet, which is a picture.
+_Avoid_: patch, cloth (that is what it may look like), shell, surface (that is what it is laid on)
+
+**Vessel**:
+A hollow thing of clay turned on a wheel: a jug, a bowl, a storage pot. `VesselGenerator` makes it from its outer line, its wall and its handles.
+_Avoid_: vase, container (that may hold items in a game), ship
+
 **Shape Class**:
 The family a rock Recipe starts from (Boulder, Slab, Pebble or Cliff Chunk): which signed distance field its Generator builds, with that family's default size, fractures, strata and budgets.
 _Avoid_: rock type, archetype, preset (that is a Shading Preset)
 
 **Texture Graph**:
-An immutable C# value of tileable, pure ops over float tiles (noise, Worley, gradient, splat, blend, warp, blur, levels, map, height-to-normal, curvature, height-to-AO) that a material Recipe carries. Every op tiles by a whole period, so the maps it makes repeat without seams.
+An immutable C# value of tileable, pure ops over float tiles (noise, Worley, waves, gradient, splat, blend, warp, blur, levels, map, height-to-normal, curvature, height-to-AO) that a material Recipe carries. Every op tiles by a whole period, so the maps it makes repeat without seams.
 _Avoid_: shader graph, node graph (alone), substance
 
 **Material Bundle**:
@@ -704,6 +732,10 @@ _Avoid_: walk camera, FPS camera
 A Camera at a body's eyes, turned by mouse and stick, that follows the body's feet and glides over steps.
 _Avoid_: first-person camera, FPS camera, head camera
 
+**Follow Camera**:
+A Camera behind a body that hangs on its Eye Camera and looks where that looks, and comes nearer when something is in the way.
+_Avoid_: third-person camera, chase camera, spring arm, camera boom
+
 **Terrain Material**:
 The ground a Surface is drawn with: a Terrain Layer each for shore, flat ground, gentle slopes and steep ground, picked by height and slope rules, projected along the body's own axes and tiled at a set size in metres.
 _Avoid_: splat map (that paints weights per texel), terrain shader
@@ -812,6 +844,14 @@ _Avoid_: outfit (that is all of them), cloth (a material), skin, proxy
 A Creature of 12 to 20 loose rocks on two, four or six legs. Every stone is rigid and hangs on one bone, so nothing bends. `StoneWalkerGenerator` makes it.
 _Avoid_: golem, stone golem, rock monster
 
+**Body Plan**:
+One kind of animal as numbers alone: its parts with their cross-sections, its joints, which parts are legs, its mass and how it walks. All lengths are shares of its height. `AnimalPlan` holds it, and another kind is another plan.
+_Avoid_: archetype, species (that is what it is of), template
+
+**Coat**:
+The colours of an animal's fur as data: one all over, and zones on the parts of its Body Plan. Look only. `AnimalCoat` holds it.
+_Avoid_: skin (a Skin is a UI theme), pelt, livery
+
 **Skeleton**:
 A Creature's bones and legs at rest, with parents before their children, and which bone is its head. Gameplay Output of the Creature's Generator. Not a Tree Skeleton, which nothing is posed by.
 _Avoid_: rig, armature
@@ -828,6 +868,14 @@ _Avoid_: animation (alone), motion, take
 Some bones of a body, such as an arm, that play a Clip over what a gait or an earlier layer makes of them.
 _Avoid_: animation track, override, slot
 
+**Chain**:
+Bones that hang one on another and swing: each lags behind what it hangs on, falls, takes the wind and may be pulled back to its place in the pose. A rope, a tail and a strip of a banner are Chains.
+_Avoid_: spring bone, jiggle bone, dynamic bone, physics bone
+
+**Chain Plan**:
+Which bones of a body are Chains and how each joint swings: its pull back, drag, weight, mass, air and flutter. Data that a game sets.
+_Avoid_: spring settings, chain config
+
 **Posed Mesh**:
 A mesh whose vertices hang on bones, drawn in the shape a Pose, or any other set of bones, bends it into. An animal, a rope and a crane's arm are alike to it.
 _Avoid_: skinned mesh, skeletal mesh, skin (a Skin is a UI theme)
@@ -839,6 +887,22 @@ _Avoid_: skin weights, influences
 **Gait**:
 How a Creature's legs take turns: each leg's share of the stride, how long a foot stays down, how far a stride goes and how high a foot lifts. `GaitDriver` turns it and the way walked into a Pose.
 _Avoid_: walk cycle (it is no clip), locomotion
+
+**Reach**:
+A few bones of a body that bend so that their end gets to a place, over what gait and Pose Layers make of them: a muzzle in the grass, a palm on a door, a crane's hook at its load. A `ReachPlan` says which bones and with what.
+_Avoid_: IK target, look-at, effector
+
+**Steering**:
+How a body gets over open ground without running into anything: it takes the open way nearest to the one it wants, brakes in time and turns softly. It knows no goals. A `SteeringPlan` is one kind of body's room, speed and pushes.
+_Avoid_: pathfinding (that finds a way round what is far off), navigation, locomotion
+
+**Herd**:
+Some bodies that keep together and do a few things in turn, each by what its nearest neighbours do. Nobody leads. Deer, people on a market place and stone walkers in company are Herds alike. A game makes one itself; a `HerdPlan` holds its numbers.
+_Avoid_: flock, crowd (that is people without number), group, boids
+
+**Habit**:
+One thing the members of a Herd do for a while, such as grazing or walking on: a name, how long, how often and how fast. What it looks like is up to who draws them.
+_Avoid_: state, behaviour (alone), activity, animation
 
 **Physics Scene**:
 What holds the bodies of one Zone: collision ground, fixed things, Moving Bodies and Characters, near an origin of its own. A game makes one, or none.

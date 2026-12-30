@@ -30,7 +30,6 @@ Read at f8060c93:
 - **A rigid mesh that moves worked,** with motion vectors and shadows that redraw only its own patch.
 - **Trees and rocks had colliders** that nothing met. The walker was a camera.
 - **Rocks had no texture.** Only the terrain's shader was triplanar.
-- **Nothing for rooms:** no local or indoor light, blended surface or decal.
 
 ## The slices
 
@@ -43,14 +42,15 @@ Days are nominal [A]. **Look:** Ref needs a Reference Set, OK the maintainer's a
 | B3 | A body for the player: Jolt, character, colliders, mouse look | Physics, Universe, sample | 6 | spike 3; B1's colliders | OK |
 | B4 | Bodies that bend: skinning, their motion and shadows | Rendering, Animation | 5 | B2, spike 4 | – |
 | B5 | Red deer: the first animal Generator, coat without strands | Procedural, sample | 6 | B4, spike 5 | Ref, OK |
-| B6 | A herd: grazing, fleeing, animation Detail Levels, Low's own path | Animation, Rendering, sample | 4 | B5 | OK |
+| B6 | [A herd](m4-herd.md), optional: grazing, keeping together, fleeing | Gameplay, Animation, sample | 8 | B5 | OK |
 | B7 | A ruined tower: openings, mortar, stepped footing, trees kept away. In two parts: the [Generator for stone buildings](../design/structures.md#stone-buildings), whole or as ruins, then the [tower in the sample](../design/structures.md#in-the-sample) | Procedural, sample | 5 | B1 | Ref, OK |
-| B8 | A person in hood or helm, a real Human; clips and blending; a camera behind them: [m4-person.md](m4-person.md) | Procedural, Animation, Physics, Rendering, Cook, sample | 17 to 18 | B3, B4 | Ref, OK |
-| B9 | Horse, Seat, riding | Procedural, Physics, sample | 7 | B5, B8 | Ref, OK |
+| B8 | A person in hood or helm, a real Human; clips and blending; a camera behind them: [m4-person.md](m4-person.md) | several | 17 to 18 | B3, B4 | Ref, OK |
+| B9 | Horse, Seat, riding | Procedural, Physics, sample | 7 | B5, B8, B12 | Ref, OK |
+| B12 | [Swinging chains](m4-swinging-chains.md): tails, mane, cloak, banner | Animation, sample | 7 | B8's camera | Ref, OK |
 | B11 | Bodies that [fall limp](../design/animation.md#bodies-that-fall-limp), and get up again: optional | Physics, Animation, sample | 5 | B5, B8 | OK |
 | B10 | The second half: weather core and wind, Gameplay waves, the transparent pass and clear water, boat, glider, cart | several; cut into slices when it starts | about 26 | B3, W6a | Ref, OK |
 
-- **Two lanes:** structures (B1, B7) and bodies (B2 to B6, B8, B9, B11). Each session merges by the loop of [nature-foundation-sessions.md](nature-foundation-sessions.md).
+- **Two lanes:** structures (B1, B7) and bodies (the others). Each session merges by the loop of [nature-foundation-sessions.md](nature-foundation-sessions.md).
 - **Torch and campfire** come beside B7 and before B8 (maintainer, 2026-12-28), in a lane of their own ([local-lights.md](local-lights.md)): light on ground and plants, its shadows, mist, Low's path. The flame is a Recipe of the general effect system, not of this lane. So B7 leaves a place for a campfire and is judged in its light too, and B8's figure has a place for the torch at its hand. L3 (the fire's shadows) and B4 both change `ViewPass.Shadows.cs`: their sessions agree who goes first.
 - **A house to go into** stays in M7: it needs indoor light and level ground.
 - **Files shared with Worlds,** one at a time: the sample's `DawnScene.cs` (B1, B2, B3); `Procedural/Grass` (B1, before W7b to W7d); `Procedural/Rocks` (B1, W5h); the Scatter (B7 and W7d, in one Version if they meet).

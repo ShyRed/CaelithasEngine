@@ -40,6 +40,30 @@ public enum MaterialTemplate
     /// pale lichen, without the cracks of <see cref="Rock"/>, which are a cliff's. One repeat is about a metre.
     /// </summary>
     FieldStone,
+
+    /// <summary>Wood split along its grain: pale fibres that run down the tile, greyer in places, with a few long cracks.</summary>
+    SplitWood,
+
+    /// <summary>A trunk's sawn end, its middle in the tile's: year rings, cracks from the middle outwards, torn fibres and faint marks of the saw.</summary>
+    SawnWood,
+
+    /// <summary>Charcoal: black, cracked into small blocks, with grey ash along the cracks.</summary>
+    Charcoal,
+
+    /// <summary>Coarse woven cloth, such as linen or sacking: threads both ways, uneven, with a few stains. One repeat is 6 cm.</summary>
+    Cloth,
+
+    /// <summary>
+    /// A short coat's hair lying along the tile from left to right, in tufts: a grey of about 0.7 on average that a coat's colours, such as
+    /// an animal's vertex colours, are multiplied by. One repeat is about half a metre.
+    /// </summary>
+    Fur,
+
+    /// <summary>
+    /// Fired clay from a potter's wheel: fine lines from left to right, pores, flakes where its skin has come off. A grey of about 0.8 on
+    /// average that the clay's own colour, such as a vessel's vertex colours, is multiplied by. One repeat is 30 cm.
+    /// </summary>
+    Clay,
 }
 
 /// <summary>The input of a material Generator: its Seed, a texture graph and the maps' size.</summary>

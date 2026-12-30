@@ -17,6 +17,7 @@ internal static class PreviewCatalog
         new BushPreview(),
         new GrassPreview(),
         new GrassFieldPreview(),
+        new HumanPreview(),
         new LeafPreview(),
         new MaterialPreview(),
         new RockPreview(),
@@ -26,5 +27,6 @@ internal static class PreviewCatalog
         new TreePreview(),
         new TwigPreview(),
         new WallPreview(),
+        new WoodPreview(),
     ];
 }

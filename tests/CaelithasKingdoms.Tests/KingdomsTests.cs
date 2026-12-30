@@ -96,6 +96,7 @@ public sealed class KingdomsTests
         var low = graphics.Quality == CaelithasKingdoms.Game.GraphicsQuality.Low;
         Assert.Equal((low ? TerrainGrid.Half : TerrainGrid.Full, low, low ? 1f : 0f), (settings.TerrainGrid, settings.PlainImpostors, settings.FarDetailBias));
         Assert.Equal(!low && graphics.Quality != CaelithasKingdoms.Game.GraphicsQuality.Lavapipe, settings.HexTiling);
+        Assert.Equal(graphics.Quality is null or CaelithasKingdoms.Game.GraphicsQuality.High or CaelithasKingdoms.Game.GraphicsQuality.Ultra ? 4 : 1, settings.OrbitReach);
         Assert.Equal(
             (taa, scale, sharpness, shadows, grass, occlusion, clouds),
             (settings.TemporalAa, settings.RenderScale, settings.Sharpness, settings.Shadows, settings.Scatter, settings.AmbientOcclusion, settings.Clouds));
@@ -217,10 +218,12 @@ public sealed class KingdomsTests
     [InlineData("47", false, "belt:noon", "minutes after sunrise")]
     [InlineData("47:noise", false, "at:-12.5,40,270", null)]
     [InlineData("giant-mountains:noise", false, "at:-12.5,40,270,1.7,0,60", null, 8)]
+    [InlineData("47:lakes", false, "at:-12.5,40,270", null)]
     [InlineData("47:erosion", false, "orbit", "exact ground made anew")]
     [InlineData("47", false, "edge", "coast, inland, belt, volcano, river")]
     [InlineData("47", false, "at:12,north", "latitude, longitude and azimuth")]
     [InlineData(null, false, "belt", "needs --body")]
+    [InlineData(null, false, "at:12,north", "latitude, longitude and azimuth")]
     [InlineData("home", false, "coast", "a body's Seed")]
     [InlineData("--quit", false, "coast", "a body's Seed")]
     public void A_run_on_a_generated_body_names_its_Seed_and_that_body_s_stops(string? body, bool isShape, string stop, string? wrong, ulong seed = 47)
@@ -235,16 +238,17 @@ public sealed class KingdomsTests
         }
 
         Assert.Equal(stop.Split(':')[0], Read(out var read).Name);
-        Assert.Equal(new BodyOption(seed, isShape, body!.EndsWith(":fresh", StringComparison.Ordinal), body.EndsWith(":noise", StringComparison.Ordinal), seed == 47 ? null : body.Split(':')[0]), read);
+        Assert.Equal(new BodyOption(seed, isShape, body!.EndsWith(":fresh", StringComparison.Ordinal), body.EndsWith(":noise", StringComparison.Ordinal), seed == 47 ? null : body.Split(':')[0], body.EndsWith(":lakes", StringComparison.Ordinal)), read);
     }
 
-    // Any Seed has every stop, on dry land where the sun rises each day, the coast with the sea ahead.
+    // Any Seed has every stop, on dry land where the sun rises each day, the coast with the sea ahead. A world without a sea has the first two all the same.
     [Theory]
     [InlineData(47)]
     [InlineData(2)]
-    public void A_generated_body_s_stops_stand_on_dry_land_at_the_sea_inland_and_before_mountains(ulong seed)
+    [InlineData(5, false)]
+    public void A_generated_body_s_stops_stand_on_dry_land_at_the_sea_inland_and_before_mountains(ulong seed, bool hasSea = true)
     {
-        var recipe = new BodyRecipe { Seed = seed };
+        var recipe = new BodyRecipe { Seed = seed, OceanShare = hasSea ? null : 0 };
         using var pool = new GenerationPool(new GenerationPoolOptions { Threads = 4, TeamThreads = 4, Priority = ThreadPriority.Normal });
         using var bakes = new BodyBakes(pool);
         var bake = bakes.Request(recipe);
@@ -258,7 +262,7 @@ public sealed class KingdomsTests
         var ground = new CoarseSurface(recipe, bake.Shape!);
         var places = new BodyPlaces(bake.Shape!, ground);
 
-        foreach (var stop in (ReadOnlySpan<CameraStop>)[CameraStop.Coast, CameraStop.Inland, CameraStop.Belt])
+        foreach (var stop in (ReadOnlySpan<CameraStop>)[CameraStop.Coast, CameraStop.Inland, .. hasSea ? [CameraStop.Belt] : (CameraStop[])[]])
         {
             var (place, heading) = places.Find(stop, new double3(1, 0, 0));
             Assert.InRange(ground.Sample(place).Height, 0.1, 9_000);
@@ -269,7 +273,7 @@ public sealed class KingdomsTests
             var ahead = stop.Name == "belt"
                 ? Enumerable.Range(1, 32).Max(k => ground.Sample(Ahead(place, heading, k * 10_000)).Height)
                 : ground.Sample(Ahead(place, heading, 10_000)).Height;
-            Assert.True(stop.Name switch { "coast" => ahead < 0, "belt" => ahead > ground.Sample(place).Height + 1_000, _ => ahead > 0 }, $"{stop.Name}: {ahead} m ahead");
+            Assert.True(stop.Name switch { "coast" => ahead < 0 == hasSea, "belt" => ahead > ground.Sample(place).Height + 1_000, _ => ahead > 0 }, $"{stop.Name}: {ahead} m ahead");
         }
 
         double3 Ahead(double3 place, double3 heading, double metres)

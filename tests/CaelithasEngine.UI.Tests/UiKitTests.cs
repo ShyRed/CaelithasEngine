@@ -526,7 +526,7 @@ public sealed class UiKitTests : IDisposable
     // counts as a pad, as on a CI machine. A run is deaf: somebody who moves the mouse over its window, types and clicks
     // elsewhere changes nothing. With --input live the machine's mouse counts: the window system's motion events that carry
     // no movement, as when another window over this one closes and the pointer crosses back in, leave the scripted pointer
-    // in place; a real move takes the mouse back, so the click misses.
+    // in place; a real move takes the mouse back, so the click misses. In a low window the Screen scrolls to what is pointed at.
     [Theory]
     [InlineData("--point Settings --press MouseButton/Left --point Done --quit", ExitCode.Passed, true, RealPointer.None)]
     [InlineData("--point Settings --press MouseButton/Left --point Done --quit", ExitCode.Passed, true, RealPointer.Moves)]
@@ -537,10 +537,11 @@ public sealed class UiKitTests : IDisposable
     [InlineData("--expect-focus Game --press PadButton/DPadDown --expect-focus Play --quit", ExitCode.Passed, false, RealPointer.None)]
     [InlineData("--press Key/Down --expect-focus Quit --quit", ExitCode.StepFailed, false, RealPointer.None)]
     [InlineData("--point Credits --quit", ExitCode.StepFailed, false, RealPointer.None)]
-    public void ScriptedRun_UiSteps_FindControlsByTheirText(string commandLine, ExitCode expected, bool childShown, RealPointer realPointer)
+    [InlineData("--point Quit --point Settings --press MouseButton/Left --point Done --quit", ExitCode.Passed, true, RealPointer.None, 240)]
+    public void ScriptedRun_UiSteps_FindControlsByTheirText(string commandLine, ExitCode expected, bool childShown, RealPointer realPointer, int height = 800)
     {
         var menu = new Menu();
-        using var host = new UiTestHost(maps: [Menu.Map], args: commandLine.Split(' '));
+        using var host = new UiTestHost(new int2(1280, height), [Menu.Map], args: commandLine.Split(' '));
         host.Ui.Show(menu);
         var corner = new float2(2f, 2f);
         host.AfterEachFrame = realPointer switch

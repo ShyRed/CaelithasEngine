@@ -96,6 +96,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private readonly GameContext _game;
     private readonly PauseScreen _pause;
     private readonly PlayerBody _player;
+    private readonly PlayerFigure _figure;
+    private WalkedGround? _walked;
 
     // The body of a --body run and, once Play asked for it, what became of it: made once, and kept for the next Play.
     private readonly BodyOption? _bodyOption;
@@ -105,6 +107,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     // The other worlds of this morning, the one the player is on, and where they stood at home.
     private OtherWorlds? _worlds;
     private WorldPatterns? _patterns;
+    private VolcanicGrounds? _volcanic;
     private OtherWorld? _away;
     private WalkMark _athome;
     private Trip? _trip;
@@ -136,6 +139,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private HomeWallPlace? _wallPlace;
     private HomeTowerPlace? _towerPlace;
     private HomeStructures? _structures;
+    private SampleWood? _wood;
 
     // The other world's stones, and what they are for.
     private ImmutableArray<BodyScatter> _stones = [];
@@ -185,6 +189,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         RunSettings = run;
         _pause = new PauseScreen(game, this);
         _player = new PlayerBody(game, game.Logging.CreateLogger("CaelithasKingdoms.Player"));
+        _figure = new PlayerFigure(game);
         _cuts = new Cuts(CanCut, Cut);
     }
 
@@ -194,6 +199,15 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
     // Whether that body stands, slides, leaps or floats now, with its ground and what is on it made.
     public bool IsOnFoot { get; private set; }
+
+    // How far behind the player a Scripted Run looks from, in metres (--behind): it has the player's eyes unless it asks, whatever the settings say.
+    public double? RunBehind { get; set; }
+
+    // The same for whoever plays; null for the eyes.
+    private double? BehindMetres => _game.ScriptedRun.IsActive ? RunBehind : Controls.Value is { IsCameraBehind: true, CameraDistance: var metres } ? metres : null;
+
+    // Whether the figure that is seen from behind has every stone.
+    public bool IsFigureMade => _figure.IsMade;
 
     // How the player looks around, and how wide.
     public SettingsSection<KingdomsControls> Controls => _controls ??= _game.Settings.Section(KingdomsControlsJson.Default.KingdomsControls);
@@ -284,7 +298,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
     // Whether streaming is quiet: no Surface Chunk requested or integrated, the ground textures and the model resident,
     // the ground at rest and the forest, if any, settled. --settle and a measurement's settle wait for a few such Frames in a row.
-    public bool IsStreamedIn => Terrain is { } terrain && terrain.Stats is { Requested: 0, Integrated: 0 } && !terrain.IsChanging && (IsAtHome || _game.BodyDrawing.IsSettled) && IsResident() && Forest is null or { Readiness: Readiness.Settled } && (!IsAtHome || _structures is null or { IsWhole: true }) && (IsAtHome || _game.BodyDrawing.IsScatterSettled);
+    public bool IsStreamedIn => Terrain is { } terrain && terrain.Stats is { Requested: 0, Integrated: 0 } && !terrain.IsChanging && (IsAtHome || _game.BodyDrawing.IsSettled) && IsResident() && Forest is null or { Readiness: Readiness.Settled } && (!IsAtHome || _structures is null or { IsWhole: true }) && _wood is null or { IsWhole: true } && (IsAtHome || _game.BodyDrawing.IsScatterSettled);
 
     // Whether rough ground has all its Light Tiles: for pictures and measurements, which wait for it as well. A player never does.
     public bool IsLit => Terrain is not { Stats.LightTilesRequested: > 0 };
@@ -371,6 +385,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             _body = _home = frames.AddBodyFixed(inertial, world.Sky.Spin);
             _worlds = new OtherWorlds(_game, world, frames, _system, inertial);
             _patterns ??= new WorldPatterns(_game);
+            _volcanic ??= new VolcanicGrounds(_game);
         }
 
         frames.Update(world.Start);
@@ -525,10 +540,12 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         }
 
         _player.Leave();
+        _figure.Hide();
         IsOnFoot = false;
         _forest?.Dispose();
         _structures?.Dispose();
-        (_forest, _structures) = (null, null);
+        _wood?.Dispose();
+        (_forest, _structures, _wood) = (null, null, null);
         renderer.SkyObjects.ClearStars();
         renderer.SkyObjects.Moon = null;
         renderer.SkyObjects.Brightness = _menuBrightness;
@@ -592,7 +609,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
         // The planets of the menu get their landing places at once, so that they are ready when the player says go.
         _worlds?.FindLandings();
-        if (_patterns?.Arrive() == true && _away is { } waiting && Terrain is { } onIt)
+        var isRicher = _patterns?.Arrive() == true;
+        isRicher |= _volcanic?.Arrive() == true;
+        if (isRicher && _away is { } waiting && Terrain is { } onIt)
         {
             onIt.Material = MaterialOf(waiting, QualityLevel.Of(DrawnGraphics));
         }
@@ -660,11 +679,13 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             }
 
             Advance(seconds);
+            ShowFigure(seconds);
         }
 
         UpdateSky();
         AddModel();
         _structures?.Frame();
+        _wood?.Frame();
         if (PressesGrass && IsAtHome)
         {
             PressGrass(playing && !IsWalkHeld);
@@ -753,7 +774,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         {
             // Around each class's own colour, a meadow a little warmer where it is bright, as dust is.
             far = far with { Dry = new float3(0.545f, 0.53f, 0.515f), Wet = new float3(0.46f, 0.47f, 0.485f), Brightness = 0.22f };
-            far = quality.HexTiling ? far : far with { PatchesFrom = 14, PatchSize = 90 };
+            far = quality.HexTiling ? far with { Brightness = PlanetTag.Of(world.Planet)?.Patches ?? far.Brightness } : far with { PatchesFrom = 14, PatchSize = 90 };
         }
         else if (!quality.HexTiling)
         {
@@ -761,7 +782,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             far = far with { PatchesFrom = 40, PatchSize = 70, Dry = new float3(0.1514f, 0.1785f, 0.0504f), Wet = new float3(0.1141f, 0.1794f, 0.0437f), Brightness = 0.2f };
         }
 
-        return _groundMaterial! with { Classes = _patterns!.On(WorldGrounds.Of(world.Kind, _groundMaterial!)), FarField = far, HexTiled = true };
+        _volcanic!.Want(world.Body.Recipe, fine: quality.HexTiling);
+        return _groundMaterial! with { Classes = _patterns!.On(_volcanic.On(WorldGrounds.Of(world.Kind, _groundMaterial!))), FarField = far, HexTiled = true };
     }
 
     // Another world's stones (WorldStones). The same list while neither world nor Quality changes, as another is placed anew.
@@ -790,6 +812,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
             // Other worlds may be all snow or pale rock, and nearer to their sun: as much more as it is brighter.
             MaxEv100 = _away is { } away ? 16 + Math.Max(0, Math.Log2(_worlds!.SunAt(away.Body).Lux / EarthLux)) : 15,
+
+            // Without air shadows are black, and counted in they would turn a grey moon white in low light: the brighter half counts.
+            LowPercentile = _away is { Kind: WorldKind.Airless } ? 0.5 : AutoExposure.Landscape.LowPercentile,
 
             // Behind the curtain it goes where it belongs at once.
             LightAdaptationSpeed = _cuts.IsDown ? 1_000 : AutoExposure.Landscape.LightAdaptationSpeed,
@@ -880,10 +905,11 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     {
         if (!IsOnBody && !(_away is null ? stop.Is.Home : stop.Is.World))
         {
-            throw new InvalidOperationException(_away is null ? $"The stop {stop.Name} needs another world: --world and --go first." : $"On another world there are the stops land, orbit and globe, not {stop.Name}: --home first.");
+            throw new InvalidOperationException(_away is null ? $"The stop {stop.Name} needs another world: --world and --go first." : $"On another world there are the stops land, orbit, globe and at, not {stop.Name}: --home first.");
         }
 
-        var (direction, heading) = _away is { Landing: { } landing } ? (landing.Place, landing.Heading)
+        var (direction, heading) = _away is not null && stop.Name == "at" ? BodyPlaces.At(stop)
+            : _away is { Landing: { } landing } ? (landing.Place, landing.Heading)
             : _generated is { } body ? body.Find(stop, _startDirection)
             : (_startDirection, _startHeading);
         if (_generated is not null)
@@ -923,6 +949,11 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         {
             _now = Sunrise(direction).Microseconds + (stop.Minutes * Minute);
         }
+        else if (stop.Name == "at")
+        {
+            // But a place a run names has its hour as well.
+            _now += (MinutesToSunrise(_away.Body, direction) + stop.Minutes) * Minute;
+        }
 
         UpdateSky();
     }
@@ -944,6 +975,25 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         return world.Sky.TryFindRise(SkyBody.Sun, direction * world.Sky.Radius, world.Start, 48 * 60 * Minute, out var rise)
             ? rise
             : throw new InvalidOperationException("The sun doesn't rise at this stop within two days.");
+    }
+
+    // Until the sun next rises over a place of another world.
+    private int MinutesToSunrise(Body body, double3 direction)
+    {
+        const int Most = 60 * 24 * 40;
+        var wasUp = true;
+        for (var minute = 0; minute < Most; minute++)
+        {
+            var isUp = double3.Dot(_worlds!.SunFrom(body, 60.0 * minute), direction) > 0;
+            if (isUp && !wasUp)
+            {
+                return minute;
+            }
+
+            wasUp = isUp;
+        }
+
+        throw new InvalidOperationException("The sun doesn't rise at this stop within forty days.");
     }
 
     // Asks for another world of the home's Star System (--world), which is made from now on while the player walks on.
@@ -1071,6 +1121,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         (_away, _body) = (world, world.Body.Frame);
         _terrain!.Visible = false;
         _structures?.Visible = false;
+        _wood?.Dispose();
+        _wood = null;
         if (_model is not null)
         {
             // It joins again on the way back (AddModel).
@@ -1138,6 +1190,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         _game.BodyDrawing.IsOn = false;
         _terrain!.Visible = true;
         _structures?.Visible = true;
+        _wood?.Dispose();
+        _wood = null;
         IsHeld = false;
         var (now, fraction) = (_now, _fraction);
         _walker = new GroundCamera(_terrain.Surface, new UniversePosition(_home, default), _athome.Direction, _athome.Heading);
@@ -1219,10 +1273,13 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     public void Dispose()
     {
         _player.Dispose();
+        _figure.Dispose();
         _forest?.Dispose();
         _structures?.Dispose();
+        _wood?.Dispose();
         _patterns?.Dispose();
-        (_forest, _structures) = (null, null);
+        _volcanic?.Dispose();
+        (_forest, _structures, _wood) = (null, null, null);
     }
 
     // Universe Time goes on by so many seconds at once, held or not.
@@ -1330,6 +1387,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             return false;
         }
 
+        SwitchView(input);
         var walker = _walker!;
         if (!_player.IsReady)
         {
@@ -1339,7 +1397,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
         _player.Frame(
             walker, input.Value(KingdomsActions.Move), input.Held(KingdomsActions.Sprint), input.Pressed(KingdomsActions.Jump),
-            input.Value(KingdomsActions.MouseLook), input.Value(KingdomsActions.Look), TurnDegrees * Degree * seconds, Look, seconds);
+            input.Value(KingdomsActions.MouseLook), input.Value(KingdomsActions.Look), TurnDegrees * Degree * seconds, Look, BehindMetres, seconds);
         (_velocity, _turn, _ground) = (_player.Velocity, default, walker.StandHeight);
         if (_player.Stepped > 0)
         {
@@ -1348,6 +1406,59 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
         UpdateMist(seconds);
         return true;
+    }
+
+    // The player's key between their eyes and behind, and their wheel. The settings keep both for the next start.
+    private void SwitchView(PlayerInput input)
+    {
+        var controls = Controls.Value;
+        if (input.Pressed(KingdomsActions.SwitchView))
+        {
+            Controls.Value = controls = controls with { IsCameraBehind = !controls.IsCameraBehind };
+        }
+
+        var notches = input.Value(KingdomsActions.Zoom).Y;
+        if (notches != 0 && controls.IsCameraBehind)
+        {
+            Controls.Value = controls with { CameraDistance = KingdomsControls.Within(controls.CameraDistance * MathF.Pow(1.15f, -notches), 1.5f, 6, 3.5f) };
+        }
+    }
+
+    // From where the View looks: the player's eyes, or behind them, and then their figure is drawn. What asks where the player is asks the
+    // Ground Camera as before.
+    private void ShowFigure(double seconds)
+    {
+        var walker = _walker!;
+        var behind = IsOnFoot ? _player.Behind : null;
+        _view!.Camera = behind?.Camera ?? walker.Camera;
+        if (behind is { HidesBody: false })
+        {
+            _figure.Frame(walker, FeetGround(walker), _player.WayVelocity, _view.Camera.Position.Frame, seconds);
+        }
+        else
+        {
+            _figure.Hide();
+            if (IsOnFoot && BehindMetres is not null)
+            {
+                _figure.Make();
+            }
+        }
+    }
+
+    // At home what is drawn is exact. The same object as long as the world is, as feet take another for ground that changed.
+    private ISurface FeetGround(GroundCamera walker)
+    {
+        if (IsAtHome || (_away?.Body ?? _generated?.Body) is not { Ground: { } ground })
+        {
+            return walker.Surface;
+        }
+
+        if (_walked is null || !_walked.IsOf(ground))
+        {
+            _walked = new WalkedGround(ground, walker.Surface);
+        }
+
+        return _walked;
     }
 
     // Gives the body the ground the player is on, and what stands there as it is drawn. False while there is none to stand on.
@@ -1362,7 +1473,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
             if (!_player.IsFor(_forest))
             {
-                _player.EnterHome(_forest, _home, _world!.Ground, PlacedQuality, _structures, _modelPosition);
+                _player.EnterHome(_forest, _home, _world!.Ground, PlacedQuality, _structures, _modelPosition, () => _wood);
             }
 
             return true;
@@ -1458,8 +1569,10 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             var walker = _walker!;
             var right = Cross(walker.Heading, walker.Direction);
             var eye = walker.Direction * (walker.Surface.Radius + walker.StandHeight + walker.EyeHeight);
-            torch.Up = walker.Direction;
-            torch.Position = new UniversePosition(_body, eye + (right * 0.4) + (walker.Heading * 0.6) - (walker.Direction * 0.2));
+            torch.Up = SampleWood.TorchWay(walker.Direction, walker.Heading);
+            var head = eye + (right * 0.4) + (walker.Heading * 0.6) - (walker.Direction * 0.2);
+            torch.Position = new UniversePosition(_body, head);
+            CutWood.Carry(head, torch.Up, walker.Heading);
         }
     }
 
@@ -1475,6 +1588,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         {
             old.Stop();
             _torch = null;
+            _wood?.Carry(null, default, default);
             return;
         }
 
@@ -1514,6 +1628,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         {
             old.Stop();
             _campfire = null;
+            _wood?.TakeCampfire();
         }
 
         if (ahead > 0)
@@ -1526,7 +1641,14 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     {
         _campfire = _game.Rendering.AddEffect(Campfire, new UniversePosition(_body, ground));
         (_campfire.Up, _campfire.Wind) = (ground, wind);
+        CutWood.LayCampfire(ground, _walker!.Surface);
     }
+
+    // A stack of firewood on the ground this far ahead of the player, across their way.
+    public void LayFirewood(double ahead) => CutWood.LayStack(GroundAhead(ahead).Offset, _walker!.Heading, _walker.Surface);
+
+    private SampleWood CutWood => _wood ??= new SampleWood(
+        _game.Rendering, _game.Assets.Cache, _game.Generation, _body, QualityLevel.Of(DrawnGraphics).BuildingLevel, _game.Logging.CreateLogger("CaelithasKingdoms.Wood"));
 
     private static EffectRecipe Campfire { get; } = EffectRecipes.Campfire();
 
@@ -1678,7 +1800,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             }
         }
 
-        if (!IsAtHome && _patterns is { IsAwaited: true })
+        if (!IsAtHome && (_patterns is { IsAwaited: true } || _volcanic is { IsAwaited: true }))
         {
             return false;
         }

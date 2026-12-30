@@ -14,12 +14,22 @@ internal interface IRiverGround
     /// <summary>The height at a unit direction and the river's water (<see cref="RiverField.Height"/>), in metres.</summary>
     /// <param name="direction">A unit direction.</param>
     /// <param name="isSparse">As for <see cref="RiverField.Look"/>.</param>
+    /// <param name="hasSmall">Whether small rivers are in it (<see cref="RiverField.HoldsSmall"/>).</param>
     /// <param name="grid">As for <see cref="IHeightField"/>.</param>
     /// <param name="water">The river's water.</param>
-    double Height(double3 direction, bool isSparse, double grid, out RiverWater water);
+    double Height(double3 direction, bool isSparse, bool hasSmall, double grid, out RiverWater water);
 
     /// <summary>What a region's stages changed at a direction, in metres.</summary>
     double Change(double3 direction);
+
+    /// <summary>The small rivers near a direction; null for none.</summary>
+    RiverCells? Small(double3 direction);
+
+    /// <summary>Between what levels the rivers in a Node lie.</summary>
+    RiverLevels LevelsIn(NodeId node);
+
+    /// <summary>Between what levels the lakes with a say in a Node stand (<see cref="MapGround.LakesIn"/>).</summary>
+    (double Lowest, double Highest) LakesIn(NodeId node);
 
     /// <summary>What shades far ground (<see cref="MapGround.Grain"/>).</summary>
     double3 Grain(double3 direction);
@@ -45,23 +55,24 @@ internal static class RiverGround
     [HotPath]
     public static SurfaceSample Sample(IRiverGround ground, double radius, double3 direction)
     {
-        var height = ground.Height(direction, isSparse: true, grid: 0, out _);
-        return new SurfaceSample(height, NormalAt(ground, radius, direction, Beside / radius, isSparse: true, grid: 0, 0));
+        var height = ground.Height(direction, isSparse: true, hasSmall: true, grid: 0, out _);
+        return new SurfaceSample(height, NormalAt(ground, radius, direction, Beside / radius, isSparse: true, hasSmall: true, grid: 0, 0));
     }
 
     // From four places so far away, in radians: the same whatever grid asks.
-    private static double3 NormalAt(IRiverGround ground, double radius, double3 direction, double away, bool isSparse, double grid, double grain)
+    private static double3 NormalAt(IRiverGround ground, double radius, double3 direction, double away, bool isSparse, bool hasSmall, double grid, double grain)
     {
         var east = Math.Abs(direction.Z) < 0.8 ? double3.Cross(new double3(0, 0, 1), direction) : double3.Cross(new double3(1, 0, 0), direction);
         east *= away / east.Length();
         var north = double3.Cross(direction, east);
-        return Grained(ground, radius, direction, Unit(double3.Cross(At(east) - At(-east), At(north) - At(-north))), grain);
+        var normal = Unit(double3.Cross(At(east) - At(-east), At(north) - At(-north)));
+        return grain == 0 ? normal : Grained(ground.Grain(direction), radius, direction, normal, grain);
 
         double3 At(double3 way)
         {
             var place = direction + way;
             place *= 1 / place.Length();
-            return place * (radius + ground.Height(place, isSparse, grid, out _));
+            return place * (radius + ground.Height(place, isSparse, hasSmall, grid, out _));
         }
     }
 
@@ -75,7 +86,7 @@ internal static class RiverGround
             return;
         }
 
-        var (isSparse, away) = (ground.Rivers!.IsSparse(node.Level), Math.PI / 2 / ((long)SurfaceChunk.Quads << node.Level));
+        var (isSparse, hasSmall, away) = (ground.Rivers!.IsSparse(node.Level), ground.Rivers.HoldsSmall(node.Level), Math.PI / 2 / ((long)SurfaceChunk.Quads << node.Level));
         var grain = ground.Rivers.GrainOf(node.Level);
         for (var k = -SurfaceChunk.Border; k < SurfaceChunk.Samples + SurfaceChunk.Border; k++)
         {
@@ -89,22 +100,14 @@ internal static class RiverGround
         {
             if (isEdge)
             {
-                into[SurfaceChunk.IndexOf(i, j)] = SurfaceChunk.EncodeNormal(NormalAt(ground, radius, RockyGround.Direction(node, i, j), away, isSparse, grid, grain));
+                into[SurfaceChunk.IndexOf(i, j)] = SurfaceChunk.EncodeNormal(NormalAt(ground, radius, RockyGround.Direction(node, i, j), away, isSparse, hasSmall, grid, grain));
             }
         }
     }
 
     // Tilted as far as hills too small for the grid slope there.
-    private static double3 Grained(IRiverGround ground, double radius, double3 direction, double3 normal, double grain)
-    {
-        if (grain == 0)
-        {
-            return normal;
-        }
-
-        var slope = ground.Grain(direction);
-        return Unit(normal - ((slope - (direction * double3.Dot(slope, direction))) * (grain / radius)));
-    }
+    private static double3 Grained(double3 slope, double radius, double3 direction, double3 normal, double grain) =>
+        Unit(normal - ((slope - (direction * double3.Dot(slope, direction))) * (grain / radius)));
 
     /// <summary>Writes a Node's Surface Chunk (<see cref="ISurface.Build"/>), and keeps its water's levels for
     /// <see cref="FillLiquid"/>.</summary>
@@ -113,7 +116,7 @@ internal static class RiverGround
     {
         ArgumentNullException.ThrowIfNull(chunk);
         var room = Open(ground, node);
-        var (isSparse, grid) = (ground.Rivers!.IsSparse(node.Level), RockyGround.GridOf(node.Level, chunk.GridStep));
+        var (isSparse, hasSmall, grid) = (ground.Rivers!.IsSparse(node.Level), ground.Rivers.HoldsSmall(node.Level), RockyGround.GridOf(node.Level, chunk.GridStep));
         for (var j = -Ring; j < SurfaceChunk.Samples + Ring; j++)
         {
             for (var i = -Ring; i < SurfaceChunk.Samples + Ring; i++)
@@ -124,23 +127,24 @@ internal static class RiverGround
                 }
 
                 var direction = RockyGround.Direction(node, i, j);
-                var height = ground.Height(direction, isSparse, grid, out var water);
+                var height = ground.Height(direction, isSparse, hasSmall, grid, out var water);
                 room.Put(chunk, i, j, direction, radius, height, water);
             }
         }
 
         chunk.Node = node;
-        Normals(ground, radius, node, room.Points, chunk.Normals);
+        Shade(ground, node, room);
+        Normals(ground, radius, node, room, room.Points, chunk.Normals);
         NormalsAtFaceEdges(ground, radius, node, grid, chunk.Normals);
     }
 
-    /// <summary>The same for a Node of a step between two states with one look at the rivers (<see cref="IGroundStep.Build"/>).</summary>
+    /// <summary>The same for a Node of a step between two states with one look at rivers that are in both (<see cref="IGroundStep.Build"/>).</summary>
     [HotPath]
     public static void Build(
         IRiverGround now, IRiverGround before, MapGround coarse, double radius, NodeId node, SurfaceChunk chunk, Span<float> higher, Span<uint> normalsBefore)
     {
         var room = Open(now, node);
-        var (isSparse, grid) = (coarse.Rivers!.IsSparse(node.Level), RockyGround.GridOf(node.Level, chunk.GridStep));
+        var (isSparse, hasSmall, grid) = (coarse.Rivers!.IsSparse(node.Level), coarse.Rivers.HoldsSmall(node.Level), RockyGround.GridOf(node.Level, chunk.GridStep));
         for (var j = -Ring; j < SurfaceChunk.Samples + Ring; j++)
         {
             for (var i = -Ring; i < SurfaceChunk.Samples + Ring; i++)
@@ -151,7 +155,7 @@ internal static class RiverGround
                 }
 
                 var direction = RockyGround.Direction(node, i, j);
-                var (height, was) = coarse.Heights(direction, now.Change(direction), before.Change(direction), isSparse, grid, out var water);
+                var (height, was) = coarse.Heights(direction, now.Change(direction), before.Change(direction), hasSmall ? now.Small(direction) : null, hasSmall ? before.Small(direction) : null, now.Small(direction)?.Lakes, before.Small(direction)?.Lakes, isSparse, grid, out var water);
                 room.Before[Index(i, j)] = direction * (radius + was);
                 if (room.Put(chunk, i, j, direction, radius, height, water) is >= 0 and var index)
                 {
@@ -161,8 +165,9 @@ internal static class RiverGround
         }
 
         chunk.Node = node;
-        Normals(now, radius, node, room.Points, chunk.Normals);
-        Normals(before, radius, node, room.Before, normalsBefore);
+        Shade(now, node, room);
+        Normals(now, radius, node, room, room.Points, chunk.Normals);
+        Normals(before, radius, node, room, room.Before, normalsBefore);
         NormalsAtFaceEdges(now, radius, node, grid, chunk.Normals);
         NormalsAtFaceEdges(before, radius, node, grid, normalsBefore);
     }
@@ -171,16 +176,23 @@ internal static class RiverGround
     [HotPath]
     public static LiquidSample SampleLiquid(IRiverGround ground, in LiquidSample sea, double3 direction)
     {
-        ground.Height(direction, isSparse: true, grid: 0, out var water);
+        ground.Height(direction, isSparse: true, hasSmall: true, grid: 0, out var water);
         return Higher(sea, water);
     }
 
     /// <summary>Between what levels a Node's liquid stands (<see cref="ISurface.LiquidBounds"/>): a river's no higher over the ground than it is
     /// deep.</summary>
     [HotPath]
-    public static HeightRange LiquidBounds(RiverField rivers, in LiquidSample sea, NodeId node, HeightRange ground)
+    public static HeightRange LiquidBounds(IRiverGround rivers, in LiquidSample sea, NodeId node, HeightRange ground)
     {
-        var highest = Math.Min(rivers.LevelsIn(node).High, ground.Max + rivers.Deepest);
+        var (_, water, deepest) = rivers.LevelsIn(node);
+        var highest = Math.Min(water, ground.Max + deepest);
+        var lakes = rivers.LakesIn(node);
+        if (lakes.Lowest <= lakes.Highest)
+        {
+            return new HeightRange(Math.Min(sea.Level, lakes.Lowest), Math.Max(Math.Max(sea.Level, highest), lakes.Highest));
+        }
+
         return new HeightRange(sea.Level, Math.Max(sea.Level, highest));
     }
 
@@ -210,7 +222,7 @@ internal static class RiverGround
                 }
                 else
                 {
-                    ground.Height(RockyGround.Direction(node, i, j), isSparse, RockyGround.GridOf(node.Level, 1), out water);
+                    ground.Height(RockyGround.Direction(node, i, j), isSparse, ground.Rivers.HoldsSmall(node.Level), RockyGround.GridOf(node.Level, 1), out water);
                 }
 
                 samples[index] = Higher(sea, water);
@@ -218,9 +230,23 @@ internal static class RiverGround
         }
     }
 
-    // A river's level goes on under its banks; where the sea stands higher, it is the sea's.
+    // A river's level goes on under its banks; where the sea stands higher, it is the sea's. A lake's goes on under its shore, and rivers have it there.
     private static LiquidSample Higher(in LiquidSample sea, in RiverWater water) =>
-        (water.Level > sea.Level ? new LiquidSample(LiquidKind.Water, water.Level) : sea) with { Across = water.Across, RiverWidth = water.Width, IsRiver = water.Level > sea.Level };
+        (water.Lake is not null || water.Level > sea.Level ? new LiquidSample(LiquidKind.Water, water.Highest(sea.Level)) : sea) with
+        {
+            Across = water.Across,
+            RiverWidth = water.Width,
+            IsRiver = water.Level > sea.Level && !water.IsInLake,
+            FrozenShare = water.Lake is not null ? water.LakeFrozen : 0,
+            IsLake = water.Lake is not null && (water.IsInLake || !(water.Level > sea.Level)),
+            IsJoining = water.IsJoining,
+            OtherAcross = water.OtherAcross,
+            OtherWidth = water.OtherWidth,
+            Inside = water.Inside,
+            OtherInside = water.OtherInside,
+            Narrowest = water.IsJoining ? (water.OtherNarrow, water.Narrow) : (water.Narrow, water.OtherNarrow),
+            IsCrowded = water.IsJoining ? (water.IsOtherCrowded, water.IsCrowded) : (water.IsCrowded, water.IsOtherCrowded),
+        };
 
     private static Room Open(IRiverGround ground, NodeId node)
     {
@@ -229,7 +255,7 @@ internal static class RiverGround
         return room;
     }
 
-    // Once for each thread: 370 KB.
+    // Once for each thread: 490 KB.
     private static Room Take() => _room = new Room();
 
     // No normal reads the outer ring's four corners. Beside a cube edge those of a Node as large as a region lie past what the region holds.
@@ -237,7 +263,19 @@ internal static class RiverGround
 
     private static int Index(int i, int j) => ((j + Ring) * Side) + i + Ring;
 
-    private static void Normals(IRiverGround ground, double radius, NodeId node, double3[] points, Span<uint> normals)
+    // What shades far ground, once for all normals of a Node: of how it is and of how it was.
+    private static void Shade(IRiverGround ground, NodeId node, Room room)
+    {
+        for (var j = -SurfaceChunk.Border; ground.Rivers!.GrainOf(node.Level) != 0 && j < SurfaceChunk.Samples + SurfaceChunk.Border; j++)
+        {
+            for (var i = -SurfaceChunk.Border; i < SurfaceChunk.Samples + SurfaceChunk.Border; i++)
+            {
+                room.Slopes[Index(i, j)] = ground.Grain(RockyGround.Direction(node, i, j));
+            }
+        }
+    }
+
+    private static void Normals(IRiverGround ground, double radius, NodeId node, Room room, double3[] points, Span<uint> normals)
     {
         var grain = ground.Rivers!.GrainOf(node.Level);
         for (var j = -SurfaceChunk.Border; j < SurfaceChunk.Samples + SurfaceChunk.Border; j++)
@@ -246,7 +284,7 @@ internal static class RiverGround
             {
                 var k = Index(i, j);
                 var normal = Unit(double3.Cross(points[k + 1] - points[k - 1], points[k + Side] - points[k - Side]));
-                normals[SurfaceChunk.IndexOf(i, j)] = SurfaceChunk.EncodeNormal(grain == 0 ? normal : Grained(ground, radius, RockyGround.Direction(node, i, j), normal, grain));
+                normals[SurfaceChunk.IndexOf(i, j)] = SurfaceChunk.EncodeNormal(grain == 0 ? normal : Grained(room.Slopes[k], radius, RockyGround.Direction(node, i, j), normal, grain));
             }
         }
     }
@@ -270,6 +308,9 @@ internal static class RiverGround
         public double3[] Points { get; } = new double3[Side * Side];
 
         public double3[] Before { get; } = new double3[Side * Side];
+
+        // What shades far ground (IRiverGround.Grain), where it is needed.
+        public double3[] Slopes { get; } = new double3[Side * Side];
 
         public RiverWater[] Levels { get; } = new RiverWater[SurfaceChunk.TileLength];
 

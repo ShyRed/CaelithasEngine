@@ -6,6 +6,7 @@ using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Maths;
+using CaelithasEngine.Procedural.Shapes;
 
 namespace CaelithasEngine.Procedural.Meshes;
 
@@ -112,6 +113,14 @@ public ref struct MeshDraft
     // keeps the shape at rest less well. A rope gains little.
     private const float BoneWeight = 0.3f;
 
+    // How much a change of brightness counts beside the same, on a mesh with bones: a deer's eyes and nose are a few dark vertices on a
+    // smooth head, and by shape alone the coarser levels lose them. On one of a single colour it isn't counted, so nothing changes.
+    private const float BrightnessWeight = 0.3f;
+
+    // How much a change of alpha counts beside the same, on a mesh with bones: there it can say what a vertex is of, so that a border
+    // between skin and cloth of like brightness, or an iris, stays where it is. All alike, as on an animal, it counts nothing.
+    private const float AlphaWeight = 4f;
+
     private const int Alignment = 16;
 
     private readonly Span<MeshFileVertex> _vertices;
@@ -176,6 +185,30 @@ public ref struct MeshDraft
 
         return new MeshDraft(scratch.Take<MeshFileVertex>(maxVertices), scratch.Take<uint>(maxIndices), scratch.Take<Part>(maxParts), scratch.Take<byte>((int)work));
     }
+
+    /// <summary>
+    /// Takes a draft too large for scratch memory from what the run's threads share, with working memory for no more than
+    /// <see cref="Normals"/>, <see cref="Simplify"/> and <see cref="DropFolds"/>: a mesher's raw mesh, which is reduced at once.
+    /// </summary>
+    internal static MeshDraft Raw(scoped in GenContext context, int maxVertices, int maxIndices)
+    {
+        const int Parts = 1;
+        var work = (72L * maxVertices) + (8L * maxIndices) + (16L * Alignment);
+        return work <= int.MaxValue
+            ? new MeshDraft(context.Rent<MeshFileVertex>(maxVertices).Span, context.Rent<uint>(maxIndices).Span, context.Rent<Part>(Parts).Span, context.Rent<byte>((int)work).Span)
+            : throw new InvalidOperationException($"A raw mesh of {maxIndices / 3} triangles is too large; mesh it with a larger cell.");
+    }
+
+    /// <summary>Adds a copy of a vertex, with its bones.</summary>
+    internal int AddCopy(int vertex)
+    {
+        EnsureVertices(VertexCount + 1);
+        _vertices[VertexCount] = _vertices[vertex];
+        return VertexCount++;
+    }
+
+    /// <summary>Gives one corner of a triangle another vertex.</summary>
+    internal readonly void Rehang(int corner, int vertex) => _indices[corner] = (uint)vertex;
 
     /// <summary>Empties the draft, keeping its memory.</summary>
     public void Clear()
@@ -262,6 +295,78 @@ public ref struct MeshDraft
 
             _parts[_partCount++] = new Part(IndexCount, material);
         }
+    }
+
+    /// <summary>
+    /// Adds a <see cref="Sheet"/>: rows and columns laid on a surface, with normals, and texture coordinates in metres (u around, v along).
+    /// </summary>
+    /// <param name="sheet">How many rows and columns, which part of the surface, and how thick.</param>
+    /// <param name="surface">Where the surface lies: a <see cref="Loft.Skin"/>, a <see cref="Turned"/> line or the game's own, which must be pure.</param>
+    /// <param name="spots">
+    /// Receives where on the Sheet each new vertex lies, for its colour and its bones: <see cref="Sheet.MaxVertices"/> of them, or none.
+    /// </param>
+    /// <returns>The number of the first new vertex; those after it are the Sheet's too, to the last.</returns>
+    /// <exception cref="ArgumentException">
+    /// A part, a start or an end leaves nothing of it, the surface isn't finite or doesn't spread out, it bends more sharply than it is thick, or there are too few spots.
+    /// </exception>
+    /// <exception cref="ArgumentOutOfRangeException">It has too few rows or columns, or a thickness is below 0.</exception>
+    /// <exception cref="InvalidOperationException">The draft is full; <see cref="Sheet.MaxVertices"/> and <see cref="Sheet.MaxTriangles"/> say what it needs.</exception>
+    /// <example>
+    /// <code>
+    /// // A tunic, a little outside the body, open in front below the belt.
+    /// var tunic = new Sheet { Rows = 24, Columns = 32, Thickness = 0.004f, End = _ =&gt; 5, Keep = [3.2f, 3.5f], Part = along =&gt; Slit(along) };
+    /// mesh.Lay(tunic, (along, around) =&gt; body.Skin(along, around, 0.008f), spots);
+    /// </code>
+    /// </example>
+    public int Lay(Sheet sheet, SheetSurface surface, scoped Span<SheetSpot> spots = default)
+    {
+        if (sheet.Rows < 1 || sheet.Columns < 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(sheet), (sheet.Rows, sheet.Columns), "A Sheet has a row and a column at least.");
+        }
+
+        if (!(sheet.Thickness >= 0) || !float.IsFinite(sheet.Thickness) || !(sheet.Lining is null or >= 0))
+        {
+            throw new ArgumentOutOfRangeException(nameof(sheet), (sheet.Thickness, sheet.Lining), "Thickness and Lining are 0 or more, in metres.");
+        }
+
+        if (!spots.IsEmpty && spots.Length < sheet.MaxVertices)
+        {
+            throw new ArgumentException($"There is room for {spots.Length} spots, and the Sheet may have {sheet.MaxVertices} vertices.", nameof(spots));
+        }
+
+        var offset = 0;
+        var nodes = (sheet.Rows + 1) * (sheet.Columns + 1);
+        EnsureVertices(VertexCount + nodes);
+        return SheetMesher.Lay(sheet, surface, ref this, Work<SheetMesher.Node>(ref offset, nodes), Work<float>(ref offset, SheetMesher.Lengths), Work<int>(ref offset, SheetMesher.Counts(sheet)), spots);
+    }
+
+    /// <summary>
+    /// Adds a <see cref="Profile"/> with depth: a face at each end and sides all round, with exact edges, normals, and texture coordinates in metres.
+    /// </summary>
+    /// <remarks>It is closed. The middle of its depth lies at z = 0. For a coarser Detail Level give a larger error.</remarks>
+    /// <param name="profile">The outline and its holes.</param>
+    /// <param name="depth">How deep it is, along z, in metres.</param>
+    /// <param name="bevel">How much is taken off every edge of the two faces, at half a right angle; one no wider than the error is left out.</param>
+    /// <param name="error">How far a curve's pieces may lie off it, in metres. A hole no larger than twice that closes.</param>
+    /// <returns>The number of the first new vertex.</returns>
+    /// <exception cref="ArgumentException">Its lines cross, a hole touches another or the outline, or the bevel is wider than its narrowest place allows.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The depth is not above zero, the bevel is negative or takes all of the depth, or the error is too small.</exception>
+    /// <exception cref="InvalidOperationException">The draft is full; <see cref="Profile.MaxVertices"/> and <see cref="Profile.MaxTriangles"/> say what it needs.</exception>
+    public int Extrude(Profile profile, float depth, float bevel = 0, float error = 0.002f)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        if (!(depth > 0) || !float.IsFinite(depth))
+        {
+            throw new ArgumentOutOfRangeException(nameof(depth), depth, "The depth is above zero, in metres.");
+        }
+
+        if (!(bevel >= 0 && bevel < depth / 2))
+        {
+            throw new ArgumentOutOfRangeException(nameof(bevel), bevel, $"A bevel is 0 or more and less than half the depth of {depth} m.");
+        }
+
+        return ProfileMesher.Of(profile, error).Extrude(ref this, depth, bevel, error);
     }
 
     /// <summary>
@@ -641,16 +746,18 @@ public ref struct MeshDraft
                 continue;
             }
 
-            var vertexCount = 0;
+            var (vertexCount, isColoured, hasBorders) = (0, false, false);
             for (var v = 0; v < VertexCount; v++)
             {
                 if (map[v] == p)
                 {
                     placed[v] = vertexCount;
+                    isColoured |= _hasBones && vertexCount > 0 && _vertices[v].Color != local[0].Color;
+                    hasBorders |= _hasBones && vertexCount > 0 && Alpha(_vertices[v].Color) != local[0].TexCoord0.Y;
 
                     // With bones, the simplifier reads what a vertex hangs on beside its normal, where the copy's tangent is, and the
-                    // reserved word finds the vertex again.
-                    local[vertexCount++] = _hasBones ? _vertices[v] with { Tangent = Hung(_vertices[v]), Reserved = (uint)v } : _vertices[v];
+                    // reserved word finds the vertex again; and its brightness and alpha, where the texture coordinates are.
+                    local[vertexCount++] = _hasBones ? _vertices[v] with { Tangent = Hung(_vertices[v]), TexCoord0 = new Vector2(Brightness(_vertices[v].Color), Alpha(_vertices[v].Color)), Reserved = (uint)v } : _vertices[v];
                 }
             }
 
@@ -659,7 +766,7 @@ public ref struct MeshDraft
                 localIndices[k - first] = (uint)placed[(int)_indices[k]];
             }
 
-            var count = SimplifyPart(local[..vertexCount], localIndices[..(end - first)], result, partTarget, maxError, lockBorder, _hasBones, out var achieved);
+            var count = SimplifyPart(local[..vertexCount], localIndices[..(end - first)], result, partTarget, maxError, lockBorder, _hasBones ? hasBorders ? 9 : isColoured ? 8 : 7 : 3, out var achieved);
             error = Math.Max(error, achieved);
             if (destination.IndexCount + count > destination._indices.Length)
             {
@@ -762,18 +869,20 @@ public ref struct MeshDraft
         return dropped;
     }
 
-    // Simplifies one part's compact copy into result, at most target indices; returns the index count.
-    private static unsafe int SimplifyPart(Span<MeshFileVertex> vertices, Span<uint> indices, Span<uint> result, long target, float maxError, bool lockBorder, bool hasBones, out float error)
+    // Simplifies one part's compact copy into result, at most target indices; returns the index count. It counts the first attributes of a
+    // vertex: 3 for its normal, 7 with its bones, 8 with its brightness too.
+    private static unsafe int SimplifyPart(Span<MeshFileVertex> vertices, Span<uint> indices, Span<uint> result, long target, float maxError, bool lockBorder, int attributes, out float error)
     {
         fixed (uint* to = result)
         fixed (uint* from = indices)
         fixed (MeshFileVertex* v = vertices)
         {
             var stride = (Brutal.ByteSize64)sizeof(MeshFileVertex);
-            var weights = stackalloc float[7];
+            var weights = stackalloc float[9];
             weights[0] = weights[1] = weights[2] = NormalWeight;
             weights[3] = weights[4] = weights[5] = weights[6] = BoneWeight;
-            var attributes = hasBones ? 7 : 3;
+            weights[7] = BrightnessWeight;
+            weights[8] = AlphaWeight;
             var options = SimplifyErrorAbsolute | (lockBorder ? SimplifyLockBorder : 0);
             float achieved;
             var count = (int)(long)MeshOptimizer.SimplifyWithAttributes((int*)to, (int*)from, indices.Length, (float*)v, vertices.Length, stride, (float*)v + 3, stride, weights, attributes, null, target, maxError, options, &achieved);
@@ -798,6 +907,12 @@ public ref struct MeshDraft
             return count;
         }
     }
+
+    // A linear vertex colour's brightness, about as evenly as an eye sees it.
+    private static float Brightness(uint colour) =>
+        MathF.Sqrt(((0.2126f * (colour & 0xFF)) + (0.7152f * ((colour >> 8) & 0xFF)) + (0.0722f * ((colour >> 16) & 0xFF))) / 255);
+
+    private static float Alpha(uint colour) => (colour >> 24) / 255f;
 
     // What a vertex hangs on as four numbers that a simplifier can compare: each bone has a place in a unit cube of four dimensions,
     // far from that of the bones numbered next to it, and a vertex lies between its bones' places by their shares. The numbers stay
@@ -1002,7 +1117,7 @@ public ref struct MeshDraft
             Math.Max((88L * maxIndices) + (8L * maxVertices), (68L * maxVertices) + (28L * maxIndices) + (1400L * maxParts)),
             (72L * maxVertices) + (8L * maxIndices)) + (16L * Alignment) + 4096;
 
-    private readonly Span<T> Work<T>(ref int offset, int count)
+    private readonly Span<T> Work<T>(scoped ref int offset, int count)
         where T : unmanaged
     {
         offset = (offset + (Alignment - 1)) & ~(Alignment - 1);

@@ -24,3 +24,80 @@ What W5g of the [Worlds phase](worlds.md) built and measured. The design is in [
 - **Routed one to seven times,** four on the bodies like Earth, and no basin was left out of balance.
 
 **Not measured yet:** the stage's time.
+
+## Second part: lakes in the ground
+
+`LakeStage` is one of a Bake's stages, and the lakes every region holds shape the ground, its rivers, its liquid and its classes ([lakes.md](../design/lakes.md#lakes-in-the-ground)). **No body changes unless it asks:** its layers, its ground and its keys stay to the bit.
+
+**What tests found that trials on paper hadn't:**
+
+- **A shore 8.5 m under water:** a lake 300 m lower near by had a small say in the ground. Where one has water, no other has any now.
+- **A wall 54 m high in a small moon's lake,** at one of 60,000 places: a dry basin's bed reached up to a full lake, and each had its own level. A bed's cells of 10 km beside another lake hold no water now.
+- **Amounts out of whole numbers** past 40.7 m of water a year over a whole body. A cell gives or loses 40 m at most.
+- **A steep volcano of the usual width in a lake is an island 30 km wide.** One 12 km wide stands in the water with all of its shape.
+
+**Rivers and lakes:** on a full map (256², like Earth) over 100 large rivers come into a lake or leave one, and at most one in 50 has a step at the shore. On maps of 64² only 13 to 18 do, too few to go by.
+
+**Drawing** has no new shader and no new pass, but a body with lakes has water in more Nodes. No planet of the sample's menu asks for lakes, so nothing a player sees costs more. That cost is measured when the first of them does, together with water by quarters ([#614](https://github.com/ShyRed/CaelithasEngine/issues/614)): water's two passes are the dear part on an AMD integrated GPU (RDNA 2).
+
+### What it costs
+
+Nothing else running, 2 Generation threads, without the Asset Cache, Seed 1 (2026-12-30, a desktop with an RTX 5090; no GPU in use). One launch each of the final code with the balance on, and one without:
+
+| Body | Lakes | Whole Bake | `LakeStage`, both maps | Heap at its peak | Heap after |
+| --- | --- | --- | --- | --- | --- |
+| Home's size (6,915 km) | full, as today | 5.98 s | 1 ms | +244 MB | +91 MB |
+| | balance on | 6.06 s | 0.16 s | +282 MB | +93 MB |
+| Small moon (398 km) | full, as today | 6.18 s | 1 ms | +244 MB | +101 MB |
+| | balance on | 6.36 s | 0.09 s | +264 MB | +102 MB |
+
+- **Time:** the stage takes 2.6% of the Bake on the home's size and 1.5% on the moon. The whole Bake varied by more than that from launch to launch: 6.02 to 6.14 s and 6.25 to 6.36 s over three with the balance on. A body that doesn't ask pays 1 ms at most.
+- **Memory:** 38 and 20 MB more at the peak. It was 67 and 24 MB until the balance borrowed its arrays from the run (`GenContext.Rent`) instead of making new ones each round.
+- **Laying the lakes out** for exact ground takes 34 ms on one thread and 2.6 MB. The first way took 344 and 202 ms, as it went up all levels of Nodes from each cell.
+
+**Not measured:** a Surface Chunk's time beside a lake.
+
+### What it looks like
+
+Two lakes in dry basins and one without water, on the body of Seed 5 (`--body 5:lakes`), at eye height, 300 m, 1 km and 1.7 km, at High and Low. Not yet held against photographs.
+
+- **Shores have bays, spits and shallows where the land has hills,** and are one long curve where it is flat. The ground rises by 1 to 2 m in the first 200 m and 3 to 15 m in the first kilometre. High and Low have the same shore.
+- **A dry basin hardly shows:** its bed is one coarse cell, 40 km, about 100 m deep, and has no salt flat yet.
+- **A lake's dry rim doesn't show:** a `--body` run draws the home's ground everywhere, whatever the Climate.
+
+## Third part: small lakes, and rivers that pass by
+
+The hollows of each Bake Region have the same balance, water and shores ([lakes.md](../design/lakes.md#small-lakes)). **A body that doesn't ask keeps its solves to the bit.** Checked on four bodies of Seed 1, coarse maps of 64², all 24 regions: like Earth, dry (30% sea, 25 °C), with every hollow full, and with the strongest young mountains. The numbers below are of the first three.
+
+- **Water, shores, edges:** in every cell of a lake water stands at its level, no ground leaps, `Bounds` and errors hold, and two regions have the same ground and water along their edge, to the bit.
+- **Ground from the solves a Node waits for is final:** the same at 12,000 places once all solves are there.
+
+### Rivers ran uphill beside lakes
+
+This came with the second part and nobody saw it, as no planet of the menu has lakes and its tests looked only at rivers that end in a lake or leave one. Near a lake every river's level went over into the lake's, by how near that was. So one that only passed was drawn down and rose again behind. Now only a lake's own rivers take its level ([how](../design/lakes.md#lakes-in-the-ground)).
+
+| Rise over 5 m, of all that | like Earth | every hollow full | dry |
+| --- | --- | --- | --- |
+| pass by, small rivers: before | 50 of 397 | 23 of 454 | 66 of 934 |
+| after | 1 of 387 | 1 of 443 | 5 of 913 |
+| run into a lake, small rivers: before | 2 of 764 | 2 of 895 | 13 of 1,828 |
+| after | 0 of 700 | 0 of 825 | 0 of 1,758 |
+| pass by, large rivers: before | 1 of 11 | 1 of 22 | 5 of 49 |
+| after | 0 of 10 | 0 of 20 | 0 of 49 |
+
+- **The worst were 388 m** (a small river) and 150 m (a large one). Of the seven left, five have their jump where a lake has next to no say.
+- **What lakes pay:** 11% of the small ones' cells on two of the bodies and 4% on the third, right where a stranger's river comes to the shore over 5 m lower or higher.
+- **How it was measured matters:** along a river's line some 15% of all small rivers seemed to have a dry spot, with a lake or without. The line cuts bends there and runs over the bank. Counted is only where it is in the middle half of the river.
+
+**Memory:** a region's lake field takes 0 to about 120 KB, mostly under 50, beside 1.2 to 1.9 MB for its rivers (16 regions of two bodies at 256²). The first form took 51 to 236 KB: it kept a bit for each page of the whole body, and lakes 27 rows away.
+
+**Time,** one launch each, nothing else running, one thread, Seed 1 at 256² (2026-12-30, a desktop with an RTX 5090; no GPU in use):
+
+| | without lakes | with lakes |
+| --- | --- | --- |
+| A region's solve, mean of 30 | 163 ms | 177 ms |
+| A region's rivers and lakes, mean of 4 | 114 ms | 282 ms |
+| Laying out a body's waters, once | 0.63 s | 1.16 s |
+
+- **Too dear, and to be mended before a planet of the menu has lakes:** a region with lakes takes 1.7 times as long as one without, solve and rivers together.
+- **Mended once already:** 354 ms for a region's rivers and 1.54 s for the waters, as the ground of all cells of nine solves was worked out and rivers were asked for place by place. A launch before gave 159 and 166 ms for the solve, so its share is somewhere between 5 and 9%.

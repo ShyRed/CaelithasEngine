@@ -7,13 +7,20 @@ namespace CaelithasEngine.Procedural.Bodies;
 /// <param name="Seed">Picks the ways on even ground and each cell's rock.</param>
 /// <param name="Limits">How far ground may be moved.</param>
 /// <param name="Low">Metres above the sea up to which land is low country, as for the whole body.</param>
-internal readonly record struct RegionErosionParameters(Seed Seed, HeightLimits Limits, double Low) : IRecipe
+/// <param name="Evaporation">How much the air takes from lakes (<see cref="Lakes.Evaporation"/>). In the key only where a body asks for it, so that no
+/// other's solve is made again.</param>
+internal readonly record struct RegionErosionParameters(Seed Seed, HeightLimits Limits, double Low, double Evaporation = 0) : IRecipe
 {
     public void Write(ref RecipeWriter writer)
     {
         writer.Write(Seed);
         writer.Write(Limits.Scale);
         writer.Write(Low);
+        if (Evaporation != 0)
+        {
+            writer.Write("lakes");
+            writer.Write(Evaporation);
+        }
     }
 }
 
@@ -51,9 +58,9 @@ internal sealed class RegionErosionStage : RegionStage<RegionErosionParameters>
 
     public override string Id => "region-erosion";
 
-    public override int Version => 3;
+    public override int Version => 4;
 
-    protected override RegionErosionParameters Read(BodyInput body) => new(body.Recipe.Seed, HeightLimits.Of(body), ErosionStage.Low * HeightStage.ScaleOf(body));
+    protected override RegionErosionParameters Read(BodyInput body) => new(body.Recipe.Seed, HeightLimits.Of(body), ErosionStage.Low * HeightStage.ScaleOf(body), body.Recipe.Lakes.Evaporation);
 
     protected override ChangeLimit Limit(RegionErosionParameters parameters) => new((HeightLimits.Up + HeightLimits.Down) * parameters.Limits.Scale, HeightLimits.Down * parameters.Limits.Scale);
 
@@ -136,12 +143,30 @@ internal sealed class RegionErosionStage : RegionStage<RegionErosionParameters>
             OpenGorges(height);
         }
 
-        // Where water goes on the finished ground, and how much: what rivers are made from.
+        // Where water goes on the finished ground, and how much: what rivers are made from. Where the air takes from lakes, less goes on, and it ends
+        // in those that lose all they get.
         public void Drain(float[] height, int[] ways, float[] flow)
         {
-            _drainage.Route(height);
-            _drainage.Accumulate(_water);
-            var lakes = _drainage.Lakes(height);
+            int[] lakes;
+            LakeBalance? balance = null;
+            if (_coarse.Waters.Loses is { } loses)
+            {
+                balance = new LakeBalance(_grid, _drainage, height, _water, LossesOf(loses), _held, _context);
+                balance.Solve();
+                lakes = balance.Full;
+                foreach (var end in balance.Ends)
+                {
+                    // Its own number tells it from held water and the rim, where water ends too.
+                    (ways[end], flow[end]) = (RegionRivers.Ends | ((end + 1) << 4), balance.Water[end]);
+                }
+            }
+            else
+            {
+                _drainage.Route(height);
+                _drainage.Accumulate(_water);
+                lakes = _drainage.Lakes(height);
+            }
+
             var firsts = FirstOnTheBody(lakes);
             _context.For(ways.Length, Grain, (from, to) =>
             {
@@ -160,9 +185,22 @@ internal sealed class RegionErosionStage : RegionStage<RegionErosionParameters>
                     }
 
                     ways[cell] = slot | (lakes[cell] < 0 ? 0 : (firsts[lakes[cell]] + 1) << 4);
-                    flow[cell] = _drainage.Drained.Span[cell];
+                    flow[cell] = balance is null ? _drainage.Drained.Span[cell] : balance.Water[cell];
                 }
             });
+        }
+
+        private Memory<long> LossesOf(OpenWater water)
+        {
+            var (losses, waters) = (_context.Rent<long>(_grid.Count), _coarse.Waters);
+            _context.For(_grid.Count, Grain, (from, to) =>
+            {
+                for (var cell = from; cell < to; cell++)
+                {
+                    losses.Span[cell] = _grid.BodyCell(cell) is >= 0 and var number ? water.UnitsIn(waters.BlockOf(number)) * _grid.Area(cell) : 0;
+                }
+            });
+            return losses;
         }
 
         // A lake's cell with the lowest number on the body, by its lowest one here: over a face's edge these differ.

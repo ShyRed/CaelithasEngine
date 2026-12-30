@@ -11,6 +11,9 @@ internal static class WorldGrounds
     // The Moon's disk, nearly full.
     private static readonly float3 Bare = new(0.124f, 0.098f, 0.082f);
 
+    // The Moon's ground as it looks in the astronauts' colour photographs (docs/research/craters.md).
+    private static readonly float3 Grey = new(0.102f, 0.102f, 0.092f);
+
     // Four parts of rock desert to one of sand, as about a fifth of Earth's deserts is sand.
     public static readonly float3 Dry = new(0.263f, 0.182f, 0.108f);
 
@@ -22,7 +25,12 @@ internal static class WorldGrounds
     private static readonly float3 Woods = new(0.028f, 0.058f, 0.023f);
 
     // Whether steps raise dust on a class: dry and loose, with little or nothing on it.
-    public static bool IsDusty(string name) => name is "regolith" or "hot desert" or "cold desert" or "polar desert" or "steppe" or "dry shore" or "ash" or "old lava";
+    public static bool IsDusty(string name) => name is "regolith" or "grey regolith" or "hot desert" or "cold desert" or "polar desert" or "steppe" or "dry shore" or "ash" or "old lava" or "lava scree" or "volcano scree";
+
+    // Lava fields are flat, and one looks along them to the horizon: a pattern this wide repeats too rarely there to draw rays.
+    private static readonly RockWeathering Flow = new() { Strength = 0.5f, Width = 90, Longer = 1.5f, Cracks = 0.4f };
+    private static readonly RockWeathering Wall = new() { Strength = 0.45f, Width = 40, Longer = 4, Cracks = 0.5f };
+    private static readonly RockWeathering Cinder = new() { Strength = 0.6f, Width = 60, Longer = 8, Cracks = 0 };
 
     // home: the home's material, whose layers all of these use.
     public static GroundByClass Of(WorldKind kind, TerrainMaterial home)
@@ -45,18 +53,34 @@ internal static class WorldGrounds
             .With("river bank", new ClassGround(soil, Mud))
             .With("scree", new ClassGround(rock, new float3(0.15f, 0.12f, 0.10f)) { IsTinted = true })
             .With("rock", cliff)
+            // Measured beside photographs of the Eiger and of the Arrigetch Peaks (docs/plans/worlds-results-mountains.md): loose stone is brighter and plainer than the walls.
+            .With("mountain rock", new ClassGround(rock, new float3(0.11f, 0.104f, 0.097f)) { IsTinted = true, Weathering = new RockWeathering { Strength = 0.55f, Width = 60, Longer = 7, Cracks = 0.35f } })
+            .With("mountain scree", new ClassGround(rock, new float3(0.14f, 0.1325f, 0.123f)) { IsTinted = true, Weathering = new RockWeathering { Strength = 0.28f, Width = 60, Longer = 7, Cracks = 0.18f } })
+            .With("grey rock", new ClassGround(rock, Grey) { IsTinted = true })
+            .With("grey regolith", new ClassGround(stony, Grey) { IsTinted = true })
 
             // As on photographs of Ha Long Bay (docs/design/sample-worlds.md): rock twice as bright as the woods, which are dark and cool.
             .With("limestone", new ClassGround(rock, new float3(0.105f, 0.104f, 0.097f)) { IsTinted = true, Weathering = new RockWeathering { Strength = 1.1f, Cracks = 0.65f }, Plants = new RockPlants(Woods) })
             .With("steep forest", new ClassGround(stony, Woods) { IsTinted = true, IsWooded = true })
             .With("ice", Snow())
             .With("snow", Snow())
+            .With("snow on rock", Snow())
             .With("frost", Snow())
             .With("beach", new ClassGround(soil, Mud))
             .With("dry shore", new ClassGround(soil, Mud))
-            .With("lava", new ClassGround(rock, new float3(0.035f, 0.034f, 0.033f)) { IsTinted = true })
-            .With("old lava", new ClassGround(rock, new float3(0.065f, 0.056f, 0.048f)) { IsTinted = true })
-            .With("ash", new ClassGround(soil, new float3(0.07f, 0.065f, 0.060f)) { IsTinted = true })
+
+            // Volcanic ground, with what VolcanicGrounds makes for it in place of these layers once that is there. How much each varies from some metres to
+            // hundreds of them is measured on photographs (docs/research/volcanic-ground.md): lava is broken by clefts, a flank of cinder is nearly even.
+            // Young lava has no material of its own yet. It is dark enough for old lava to be the brighter one beside it.
+            .With("lava", new ClassGround(rock, new float3(0.021f, 0.0204f, 0.0198f)) { IsTinted = true })
+            .With("old lava", new ClassGround(rock, new float3(0.045f, 0.037f, 0.030f)) { IsTinted = true, Weathering = Flow })
+            .With("ash", new ClassGround(soil, new float3(0.055f, 0.043f, 0.036f)) { IsTinted = true, Weathering = Cinder })
+
+            // A wall of broken lava is half as bright as cinder beside it, much of it by the shade between its blocks. Nothing casts that here, so the colour has it.
+            .With("lava rock", new ClassGround(rock, new float3(0.020f, 0.018f, 0.016f)) { IsTinted = true, Weathering = Wall })
+            .With("volcano rock", new ClassGround(rock, new float3(0.020f, 0.018f, 0.016f)) { IsTinted = true, Weathering = Wall })
+            .With("lava scree", new ClassGround(rock, new float3(0.040f, 0.033f, 0.028f)) { IsTinted = true, Weathering = Cinder })
+            .With("volcano scree", new ClassGround(rock, new float3(0.040f, 0.033f, 0.028f)) { IsTinted = true, Weathering = Cinder })
             .With("polar desert", new ClassGround(stony, Mix(Bare, Mud, 0.5f)) { IsTinted = true })
             .With("hot desert", new ClassGround(stony, Dry) { IsTinted = true })
             .With("cold desert", new ClassGround(stony, Mix(Dry, Bare, 0.3f)) { IsTinted = true })

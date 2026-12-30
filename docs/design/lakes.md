@@ -1,12 +1,12 @@
 # Lakes, dry basins and salt flats
 
-Status: the balance built (W5g, first part), not one of a Bake's stages yet; water in the ground, shores, salt flats and ice designed ([plan](../plans/worlds-slices-later.md#rivers-and-lakes)) · Package: `CaelithasEngine.Procedural` (`Lakes`, `LakeStage`, `LakeBalance`, `Lake`) · Extends [planet-drainage.md](planet-drainage.md)
+Status: the balance (W5g, first part) and water and shores of the lakes every region holds (second part) built, for bodies that ask for them; a region's small lakes (third part) built too; salt flats and drawn ice designed ([plan](../plans/worlds-slices-later.md#rivers-and-lakes)) · Package: `CaelithasEngine.Procedural` (`Lakes`, `LakeStage`, `LakeBalance`, `DryBasins`, `LakeField`, `Lake`), `CaelithasEngine.Universe` (`LiquidSample.IsLake`, `FrozenShare`) · Extends [planet-drainage.md](planet-drainage.md)
 
-Standing water on a generated body: how much each hollow holds. All of it is Gameplay Output.
+Standing water on a generated body: how much each hollow holds, and how the ground lies around it. All of it is Gameplay Output.
 
 ## How full a lake is
 
-`body-lakes` (`LakeStage`, `LakeBalance`) comes after the [drainage](planet-drainage.md). It reads heights, rain, runoff and temperatures, and says where water stands, **for a body that asks for it** (`Lakes.Natural`); unless asked for every hollow is full, as before. It gives layer `lake-level`, and `downstream`, `drained` and `lake` once more where they change. Sources: [the research](../research/lakes.md); what nine bodies come to: [results](../plans/worlds-results-lakes.md). **Built, but not one of a Bake's stages yet:** what holds a body's waters still takes every end of a river for a sea.
+`body-lakes` (`LakeStage`, `LakeBalance`) comes after the [drainage](planet-drainage.md). It reads heights, rain, runoff and temperatures, and says where water stands, **for a body that asks for it** (`Lakes.Natural`); unless asked for every hollow is full, as before. It gives layer `lake-level`, and `downstream`, `drained` and `lake` once more where they change. Sources: [the research](../research/lakes.md); what nine bodies come to: [results](../plans/worlds-results-lakes.md).
 
 | Decision | Why |
 | --- | --- |
@@ -18,9 +18,44 @@ Standing water on a generated body: how much each hollow holds. All of it is Gam
 | **A stage of its own,** not a part of `body-drainage` | Erosion's key holds that one's version, so every body would be worn anew. Left out, every hollow is full |
 | Where the balance is asked for, no runoff means no lake, and the ways stay as they are | Else frozen hollows, where the air takes nothing, would count as full |
 
-**A coarse cell is larger than most such lakes,** 1,500 km² on Earth, where the Dead Sea has 600. So here the level is only about right, and the water's true extent follows on finer cells.
+**A coarse cell is larger than most such lakes,** 1,500 km² on Earth, where the Dead Sea has 600. So here the level is only about right. Where [a body's waters are laid out](planet-drainage.md#waters-every-region-holds) the lowest of the bed's cells of 10 km are filled until the air takes from them what comes (`DryBasins`), and rivers end there. With less than a tenth of such a cell the bed is dry, and they end on it.
 
-**What a game sets** (`Lakes`): `Evaporation`, 0 for lakes that are all full (the default), 1 for the Climate's, 100 for hardly any water, and `WetTimes`. It joins `BodyRecipe` with the stage.
+**What a game sets** (`Lakes`): `Evaporation`, 0 for lakes that are all full (the default), 1 for the Climate's, 100 for hardly any water, and `WetTimes`. `BodyRecipe.Lakes` holds them.
+
+## Lakes in the ground
+
+`LakeField` says which lakes have a say at a place, and takes the ground and the rivers there over into them. **For a body that asks for it** (`Lakes.HaveWater`, part of `Lakes.Natural`); unless asked for a hollow is dry ground and every bit is as before.
+
+| Decision | Why |
+| --- | --- |
+| **A lake is a level and the cells of 10 km it covers,** whoever says which | The coarse map's lakes and [a region's](#small-lakes) today; a crater's floor or a dam's lake need no other code |
+| **Its shore is a line of the smooth weights of its cells** (`BodyField.CellsAt`), at 0.42 | Smooth over the grid, and all regions find the same. Under a half, so that cells touching at a corner are one water |
+| **It works before the hills are made:** smooth ground goes under the level inside and over it outside, and back to its own within half a cell more | Then `RiverField` makes hills on it as anywhere. Beside a fifth of large lakes the ground lay over 100 m below the water |
+| **Hills are as high near a shore as the smooth ground stands over the level,** some 17 m at the line itself | Bays and islands, but where the water's level ends no gully lies below it |
+| **Only a lake's own rivers take its level:** one that ends in it has come down to it at the shore, one that leaves it goes down from there, both evenly over their last or first reach (`RiverReach.InLakes`) | Both only ever fall. By nearness alone, as it was first, a river that merely passed was drawn down and rose again behind, by up to 388 m |
+| **A river that passes keeps its level, and the land beside it its height,** but for the last kilometre to a shore, where one that is lower is lifted | Else it would run on a dam. Inside a lake every river's bed goes under the floor, so no bank stands out |
+| **A lake gives way to a stranger's river** that comes to its shore over 5 m lower or higher: the cells right there hold no water (`LakeField.GivenUp`) | Over a gorge it would have run out long ago. By the rivers' real course and by the lakes as they were, so it doesn't matter which river comes first |
+| **Two lakes near one place share the say,** but where one has water it alone | At a shore 8 m of it lay under water when a lake 300 m lower had 3% of the say |
+| **Two lakes never touch:** a cell of 10 km of a dry basin's bed beside another lake holds no water (`HeldWaters.MayBeWet`) | A bed reaches up to full lakes and to the divide. Water at 66 m lay beside water at 132 m, with a wall between |
+| **What stands on the ground stands on a lake's ground:** a steep volcano rises out of the water with all of its shape | No rule for its foot, and `Bounds` add up |
+| **A lake's level counts for all liquid there,** also below the sea's | `LiquidSample.IsLake` says so; the class `lake` goes by it |
+| **`LiquidSample.FrozenShare`:** for how much of the year its air is below 0 °C | The mark for ice; W6c draws it. It says nothing of today, as a Surface knows no season |
+
+**`Bounds`** are the old ones joined with what lakes may do: 80 m over the highest level near, 80 m under the lowest, by the body's size. **The stated error** grows at Nodes with a lake alone (`NodeError`), by how far their ground lies off its level.
+
+## Small lakes
+
+The hollows of a Bake Region's solve, of four cells of 10 km and more (`RegionRivers`), under the same balance and with the same shores.
+
+| Decision | Why |
+| --- | --- |
+| **The balance comes last in a solve,** once its heights are finished: it only says where water ends and how much goes on | By itself it changes no height, though with less water in the large rivers a region's ground differs a little. A body that doesn't ask keeps its solves to the bit |
+| **A lake has one home,** the region its first cell or its end lies in. That solve gives its level and its cells to every region | Near the limit two solves may judge one lake differently |
+| **It reaches 40 cells beyond its home at most,** or it is none | So far a Node waits for solves. A longer one would come after ground was called exact |
+| **Until its home is there** its cells count as unknown | A part of a lake would stand behind a dam |
+| **Its water is in coarse Nodes too,** which leave small rivers out | From afar a lake would go out |
+
+**Limits:** nothing smaller than four cells is a lake, so no ponds and no mountain lakes of a few kilometres. No water in lakes of a body with `Valleys` at 0. Ground below the sea's level without a lake is still drawn as sea, also inland. A shore up to 3 m over a lake has the class `river bank`. A lake of one or two cells of 10 km is smaller than its cells.
 
 ## Sources
 

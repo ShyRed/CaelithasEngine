@@ -56,6 +56,8 @@ Said and not objected to: the game starts behind the person, and a long cloak co
 | 8 | **The clip set:** glTF movements in Cook, fitted to our bones | 1.5 | 3 |
 | 9 | **In the sample:** the traveller as the player, the torch in the hand, the guard, Low's path | 1 | all |
 
+**Order since the trial (2026-12-30):** the body (parts 5 and 6, with tight clothes), the tunic, hood and cape, the torch in the hand, walking downhill, then the rest.
+
 **17 to 18 days,** 15 to 23 possible. Uncertain: shoulders and armpits on 48 bones, clothes there, a face at coarse levels.
 
 ## Budget

@@ -44,14 +44,16 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
         game.ScriptedRun.AddStep("--advance", value => new AdvanceStep(scene, value), example: "150");
         game.ScriptedRun.AddStep("--stop", value => new StopStep(scene, CameraStop.Parse(value, isOnBody: body is not null)), example: "edge");
         game.ScriptedRun.AddStep("--descend", value => new DescendStep(scene, DescendSeconds(value)), example: "20");
-        game.ScriptedRun.AddStep("--world", value => HashedWorldStep.Reads(value) ? new HashedWorldStep(scene, value, logger) : new WorldStep(scene, WorldChoice.Parse(value)), example: "5:frozen");
+        game.ScriptedRun.AddStep("--world", value => HashedWorldStep.Reads(value) ? new HashedWorldStep(scene, value, logger) : Planets.Named(value) is { } planet ? new PlanetStep(scene, planet) : new WorldStep(scene, WorldChoice.Parse(value)), example: "5:frozen");
         game.ScriptedRun.AddStep("--light", value => new LightStep(scene, value), example: "torch");
+        game.ScriptedRun.AddStep("--firewood", value => new FirewoodStep(scene, value), example: "3");
         game.ScriptedRun.AddStep("--effect", value => new EffectStep(scene, value), example: "sparks:2");
         game.ScriptedRun.AddStep("--time", value => new TimeStep(scene, value), example: "hold");
         game.ScriptedRun.AddStep("--go", () => new GoStep(scene));
         game.ScriptedRun.AddStep("--tour", value => new TourStep(scene, Tour.Parse(value)), example: "3:go,7:down:15,26:home");
         game.ScriptedRun.AddStep("--home", () => new HomeStep(scene));
         game.ScriptedRun.AddStep("--on-foot", () => new OnFootStep(scene));
+        game.ScriptedRun.AddStep("--behind", value => new BehindStep(scene, value), example: "3.5");
         game.ScriptedRun.AddStep("--ground", value => new GroundStep(scene, value), example: "hold");
         game.ScriptedRun.AddStep("--wind", value => new WindStep(scene, WindSpeed(value)), example: "7");
         game.ScriptedRun.AddStep("--turn", value => new TurnStep(scene, TurnDegrees(value)), example: "6");
@@ -337,6 +339,24 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
         }
     }
 
+    // --firewood 3: a stack of firewood that many metres ahead.
+    private sealed class FirewoodStep(DawnScene scene, string value) : IScriptedStep
+    {
+        private readonly double _ahead = double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var ahead) && ahead is > 0 and <= 200
+            ? ahead : throw new ArgumentException($"--firewood needs the metres ahead, such as --firewood 3, not '{value}'.", nameof(value));
+
+        public StepStatus Advance()
+        {
+            if (NotPlaying(scene, "--firewood") is { } status)
+            {
+                return status;
+            }
+
+            scene.LayFirewood(_ahead);
+            return StepStatus.Done;
+        }
+    }
+
     // --effect dust:2 or sparks:2 (metres ahead), twice a second from then on, --effect smoke:3 or candle:1, which go on, or --effect off.
     private sealed class EffectStep(DawnScene scene, string value) : IScriptedStep
     {
@@ -429,6 +449,33 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
         }
     }
 
+    // --behind 3.5: looks from that many metres behind the player, whom it gives a body, and waits until their figure is made; --behind off
+    // goes back to their eyes. The camera is there half a second later: it doesn't wait for that, as a run's clock may stand still meanwhile.
+    private sealed class BehindStep : IScriptedStep
+    {
+        private readonly DawnScene _scene;
+        private readonly double? _metres;
+
+        public BehindStep(DawnScene scene, string value)
+        {
+            _scene = scene;
+            _metres = value == "off" ? null
+                : double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var metres) && metres is >= 1.5 and <= 6 ? metres
+                : throw new ArgumentException($"--behind needs metres from 1.5 to 6, such as --behind 3.5, or off, not '{value}'.", nameof(value));
+        }
+
+        public StepStatus Advance()
+        {
+            if (NotPlaying(_scene, "--behind") is { } status)
+            {
+                return status;
+            }
+
+            (_scene.RunBehind, _scene.HasBody) = (_metres, true);
+            return _metres is null || _scene.IsFigureMade ? StepStatus.Done : StepStatus.Waiting;
+        }
+    }
+
     private sealed class TurnStep(DawnScene scene, double degrees) : IScriptedStep
     {
         public StepStatus Advance()
@@ -497,6 +544,21 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
             }
 
             scene.Ask(choice);
+            return StepStatus.Done;
+        }
+    }
+
+    // --world grey-moon: a planet of the menu, as if the player had picked it.
+    private sealed class PlanetStep(DawnScene scene, BodyChoice planet) : IScriptedStep
+    {
+        public StepStatus Advance()
+        {
+            if (NotPlaying(scene, "--world") is { } status)
+            {
+                return status;
+            }
+
+            scene.Ask(planet);
             return StepStatus.Done;
         }
     }
@@ -601,8 +663,8 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
     [LoggerMessage(8, LogLevel.Information, "Arrived over world {World}")]
     internal static partial void LogArrived(ILogger logger, string world);
 
-    [LoggerMessage(12, LogLevel.Information, "Found where to land on world {World} after {Seconds:F2} s, with {Tried} places tried on exact ground. Shows what it promises: {IsAsWished}. {Sight}")]
-    internal static partial void LogLanding(ILogger logger, string world, double seconds, int tried, bool isAsWished, CaelithasEngine.Procedural.Lookouts.LookoutSight sight);
+    [LoggerMessage(12, LogLevel.Information, "Found where to land on world {World} after {Seconds:F2} s, with {Tried} places tried on exact ground: {Place}. Shows what it promises: {IsAsWished}. {Sight}")]
+    internal static partial void LogLanding(ILogger logger, string world, double seconds, int tried, string place, bool isAsWished, CaelithasEngine.Procedural.Lookouts.LookoutSight sight);
 
     [LoggerMessage(9, LogLevel.Information, "The way to {Place}: its slowest Frame took {Slowest:F0} ms, all of it was there after {Seconds:F1} s, GPU memory went from {Before} to {After} MiB of the {Budget} it may use")]
     internal static partial void LogTrip(ILogger logger, string place, double slowest, double seconds, ulong before, ulong after, ulong budget);

@@ -6,5 +6,6 @@
 
   <ItemGroup>
     <ProjectReference Include="../../src/CaelithasEngine.Animation/CaelithasEngine.Animation.csproj" />
+    <Compile Include="../CaelithasEngine.Procedural.Tests/Creatures/TestAnimals.cs" Link="TestAnimals.cs" />
   </ItemGroup>
 </Project>

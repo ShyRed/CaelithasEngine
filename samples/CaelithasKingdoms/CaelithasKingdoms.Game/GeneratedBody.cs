@@ -4,7 +4,6 @@ using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Procedural.Bodies;
 using CaelithasEngine.Procedural.Terrain;
-using CaelithasEngine.UI.Bodies;
 using CaelithasEngine.Universe;
 
 namespace CaelithasKingdoms.Game;
@@ -13,14 +12,16 @@ namespace CaelithasKingdoms.Game;
 // only: no forest, no grass, no clouds, nothing standing on it. --body 47:shape begins as soon as the first, small map is
 // there, in orbit, and shows how the coarse map takes its place. --body 47:fresh makes its exact ground anew in every run, as
 // if nobody had been there, and logs how far each change moved the ground in the picture. --body 47:noise has hills of noise and
-// no river's bed (BodyRecipe.Valleys 0), for the same places without what water made of them. --body giant-mountains is an
+// no river's bed (BodyRecipe.Valleys 0), for the same places without what water made of them. --body 47:lakes has water in its lakes,
+// as much as its rain and its air leave there (Lakes.Natural). --body giant-mountains is an
 // example of the planet menu by its name. The home keeps its sky, radius and air.
-internal readonly record struct BodyOption(Seed Seed, bool IsShape, bool IsFresh = false, bool IsNoise = false, string? Example = null)
+internal readonly record struct BodyOption(Seed Seed, bool IsShape, bool IsFresh = false, bool IsNoise = false, string? Example = null, bool HasLakes = false)
 {
     private const string Flag = "--body";
     private const string Shape = ":shape";
     private const string Fresh = ":fresh";
     private const string Noise = ":noise";
+    private const string Lakes = ":lakes";
 
     // Read before anything starts, so a wrong value opens no window. Null without the flag.
     public static BodyOption? Parse(IReadOnlyList<string> args)
@@ -42,11 +43,12 @@ internal readonly record struct BodyOption(Seed Seed, bool IsShape, bool IsFresh
             var isShape = value.EndsWith(Shape, StringComparison.Ordinal);
             var isFresh = value.EndsWith(Fresh, StringComparison.Ordinal);
             var isNoise = value.EndsWith(Noise, StringComparison.Ordinal);
-            var body = isShape || isFresh || isNoise ? value[..value.LastIndexOf(':')] : value;
-            var example = Planets.Examples.FirstOrDefault(planet => NameOf(planet) == body);
-            option = example is not null ? new BodyOption(example.Recipe.Seed, isShape, isFresh, isNoise, body)
-                : ulong.TryParse(body, NumberStyles.None, CultureInfo.InvariantCulture, out var seed) ? new BodyOption(new Seed(seed), isShape, isFresh, isNoise)
-                : throw new ArgumentException($"{Flag} needs a body's Seed or a planet of the menu, such as {Flag} 47, {Flag} {NameOf(Planets.Examples[0])}, {Flag} 47{Shape} to begin with its first, small map, {Flag} 47{Fresh} for exact ground made anew or {Flag} 47{Noise} for hills of noise, not '{value}'.", nameof(args));
+            var hasLakes = value.EndsWith(Lakes, StringComparison.Ordinal);
+            var body = isShape || isFresh || isNoise || hasLakes ? value[..value.LastIndexOf(':')] : value;
+            var example = Planets.Named(body);
+            option = example is not null ? new BodyOption(example.Recipe.Seed, isShape, isFresh, isNoise, body, hasLakes)
+                : ulong.TryParse(body, NumberStyles.None, CultureInfo.InvariantCulture, out var seed) ? new BodyOption(new Seed(seed), isShape, isFresh, isNoise, HasLakes: hasLakes)
+                : throw new ArgumentException($"{Flag} needs a body's Seed or a planet of the menu, such as {Flag} 47, {Flag} {Planets.NameOf(Planets.Examples[0])}, {Flag} 47{Shape} to begin with its first, small map, {Flag} 47{Fresh} for exact ground made anew, {Flag} 47{Noise} for hills of noise or {Flag} 47{Lakes} for water in lakes, not '{value}'.", nameof(args));
         }
 
         return option;
@@ -56,11 +58,9 @@ internal readonly record struct BodyOption(Seed Seed, bool IsShape, bool IsFresh
     public BodyRecipe Recipe(double radius)
     {
         var example = Example;
-        var recipe = example is null ? new BodyRecipe { Seed = Seed } : Planets.Examples.First(planet => NameOf(planet) == example).Recipe;
-        return recipe with { Radius = radius, Valleys = IsNoise ? 0 : recipe.Valleys };
+        var recipe = example is null ? new BodyRecipe { Seed = Seed } : Planets.Named(example)!.Recipe;
+        return recipe with { Radius = radius, Valleys = IsNoise ? 0 : recipe.Valleys, Lakes = HasLakes ? CaelithasEngine.Procedural.Bodies.Lakes.Natural : recipe.Lakes };
     }
-
-    private static string NameOf(BodyChoice planet) => planet.Name.ToLowerInvariant().Replace(' ', '-');
 }
 
 // The body of a --body run: one of game.Bodies in the home's place, which the renderer draws by itself, and the places its

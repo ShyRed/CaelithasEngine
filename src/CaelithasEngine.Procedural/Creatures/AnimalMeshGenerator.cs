@@ -1,0 +1,219 @@
+using System.Numerics;
+using Brutal.Numerics;
+using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Physics;
+using CaelithasEngine.Procedural.Meshes;
+using CaelithasEngine.Procedural.Noise;
+using CaelithasEngine.Procedural.Shapes;
+
+namespace CaelithasEngine.Procedural.Creatures;
+
+/// <summary>
+/// The mesh of an <see cref="AnimalMeshRecipe"/>'s animal: one closed mesh that bends on the bones of the <see cref="AnimalGenerator"/>'s, in
+/// four Detail Levels (docs/design/creatures.md). It takes two or three seconds of a worker. Visual Output: nothing of it decides a game's rules.
+/// </summary>
+/// <remarks>Which bones a place on the skin hangs on follows from which part made it and where along it that is, so no weights are painted.</remarks>
+[Deterministic]
+public sealed class AnimalMeshGenerator : Generator<AnimalMeshRecipe, MeshBundle>
+{
+    // A cell of the grid it is meshed on, as a share of the height: a lower leg is four across.
+    private const double Cell = 0.0095;
+
+    // How far from a joint, in sections, the skin bends.
+    private const double Bend = 0.8;
+
+    // How far from the middle, as a share of the height, a left limb still has a say on the right, and the other way round.
+    private const double Middle = 0.03;
+
+    /// <summary>The most triangles of an animal's Detail Levels.</summary>
+    public static DetailBudgets Budgets => new(8_000, 3_000, 1_000, 400);
+
+    /// <inheritdoc/>
+    public override string Id => "animal-mesh";
+
+    /// <inheritdoc/>
+    public override int Version => 1;
+
+    /// <inheritdoc/>
+    public override int LookRevision => 4;
+
+    /// <inheritdoc/>
+    /// <exception cref="ArgumentException">The plan is broken, a part is too thin to mesh, or the coat names a part the plan hasn't.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The height, the girth, the variety or gravity is out of range.</exception>
+    public override MeshBundle Generate(in AnimalMeshRecipe recipe, in GenContext context)
+    {
+        // First, so that a broken plan is refused before the mesh is made.
+        var animal = recipe.Animal;
+        var joints = new AnimalGenerator().Generate(animal, context).Skeleton.Joints;
+        var plan = animal.Plan;
+        var layout = new AnimalLayout(plan);
+        var body = ShapeOf(animal, layout);
+        var (height, _) = animal.Own();
+        var paint = recipe.Coat is { } coat ? new Paint(coat, animal, height) : null;
+        var level0 = body.ToMesh(new ShapeMeshing { Cell = (float)(Cell * height), MaxTriangles = Budgets.Of(0) }, context);
+        Span<PartShare> shares = stackalloc PartShare[ShapeDraft.MaxParts];
+        Span<double> weights = stackalloc double[Skeleton.MaxBones];
+        Span<(int Bone, float Weight)> carried = stackalloc (int Bone, float Weight)[Skeleton.MaxBones];
+        for (var v = 0; v < level0.VertexCount; v++)
+        {
+            weights.Clear();
+            var at = level0.Vertices[v].Position;
+            var given = shares[..body.At(at, shares)];
+            Split(layout, given, at.X / (2 * Middle * height));
+            Weigh(plan, layout, given, weights);
+            var count = 0;
+            for (var bone = 0; bone < weights.Length; bone++)
+            {
+                if (weights[bone] > 0)
+                {
+                    carried[count++] = (bone, (float)weights[bone]);
+                }
+            }
+
+            level0.Weigh(v, BoneWeights.Of(carried[..count]));
+            if (paint is not null)
+            {
+                ref var vertex = ref level0.Vertices[v];
+                vertex = vertex with { Color = paint.At(layout, given, at) };
+            }
+        }
+
+        var bundle = SolidMesh.Levels(ref level0, Budgets, PhysicsDescription.None, context, joints: joints);
+        return recipe.Coat is { MetresPerTile: not 0 } hair ? bundle.WithUvsAlong(body, hair.MetresPerTile) : bundle;
+    }
+
+    // The animal as a Shape, one part a limb and in their order.
+    internal static ShapeDraft ShapeOf(in AnimalRecipe recipe, AnimalLayout layout)
+    {
+        var plan = recipe.Plan;
+        var (height, girth) = recipe.Own();
+        var body = new ShapeDraft();
+        foreach (var limb in layout.Limbs)
+        {
+            var part = plan.Parts[limb.Part];
+            var stations = new Station[part.Sections.Length];
+            for (var s = 0; s < stations.Length; s++)
+            {
+                var section = part.Sections[s];
+                var (ahead, up) = ((double)section.UpperAhead - section.LowerAhead, (double)section.UpperUp - section.LowerUp);
+                var tall = Math.Sqrt((ahead * ahead) + (up * up));
+                var centre = new Vector3(
+                    (float)(limb.Side * section.Side * height), (float)((section.UpperUp + section.LowerUp) * height / 2), (float)((section.UpperAhead + section.LowerAhead) * height / 2));
+                var half = (float)(tall * height / 2);
+                stations[s] = new Station(centre, new Vector3(0, (float)(up / tall), (float)(ahead / tall)), half, half, (float)(section.Wide * height * (limb.Part == 0 ? girth : 1)), 0.25f);
+            }
+
+            var loft = new Loft(stations, part.EndsFlat ? LoftEnds.Flat : LoftEnds.Round);
+            _ = body.Add(loft, limb.Onto, (float)(part.Blend * height), (float)(part.Reach * height));
+        }
+
+        return body;
+    }
+
+    // Where the trunk is near, both legs of a pair have a say, on the shank of either too. So each loses its own across the middle.
+    private static void Split(AnimalLayout layout, Span<PartShare> shares, double left)
+    {
+        for (var i = 0; i < shares.Length; i++)
+        {
+            var limb = layout.Limbs[shares[i].Part];
+            if (limb.IsPaired)
+            {
+                shares[i] = shares[i] with { Share = (float)(shares[i].Share * Smooth(0.5 + (limb.Side * left))) };
+            }
+        }
+    }
+
+    private static void Weigh(AnimalPlan plan, AnimalLayout layout, ReadOnlySpan<PartShare> shares, Span<double> weights)
+    {
+        foreach (var share in shares)
+        {
+            // Under a thigh lies the trunk, a hand's breadth below the skin. It would hold half of the thigh back, so it gives way to
+            // what grows from it, the more so the further along that is.
+            double own = share.Share;
+            foreach (var other in shares)
+            {
+                if (layout.Limbs[other.Part].Onto == share.Part)
+                {
+                    own *= 1 - (Smooth(other.Along / 2.0) * Smooth(1.4 * other.Share / (other.Share + share.Share)));
+                }
+            }
+
+            var limb = layout.Limbs[share.Part];
+            var joints = plan.Parts[limb.Part].Joints;
+            var bone = limb.Parent;
+            foreach (var joint in joints)
+            {
+                var past = Smooth((share.Along - joint.Along + Bend) / (2 * Bend));
+                if (bone >= 0)
+                {
+                    weights[bone] += own * (1 - past);
+                    own *= past;
+                }
+
+                bone = bone < limb.FirstBone ? limb.FirstBone : bone + 1;
+            }
+
+            weights[bone] += own;
+        }
+    }
+
+    private static double Smooth(double x)
+    {
+        x = Math.Clamp(x, 0, 1);
+        return x * x * (3 - (2 * x));
+    }
+
+    // The coat at a place: each part's colour there by its say, and brightness that varies from tuft to tuft, longer along the body than across.
+    [VisualOutput]
+    private sealed class Paint
+    {
+        private readonly AnimalCoat _coat;
+        private readonly CoatZone[][] _zones;
+        private readonly Fbm _tufts;
+        private readonly double _height;
+        private readonly double _bright;
+
+        public Paint(AnimalCoat coat, in AnimalRecipe animal, double height)
+        {
+            var parts = animal.Plan.Parts;
+            foreach (var zone in coat.Zones)
+            {
+                if (!parts.Any(part => part.Name == zone.Part))
+                {
+                    throw new ArgumentException($"The coat has a zone on \"{zone.Part}\", and the plan has no such part. It has {string.Join(", ", parts.Select(static part => part.Name))}.", nameof(coat));
+                }
+            }
+
+            var own = animal.Seed.Derive("coat");
+            _coat = coat;
+            _zones = [.. parts.Select(part => coat.Zones.Where(zone => zone.Part == part.Name).ToArray())];
+            _tufts = new Fbm(own.Derive("tufts"), octaves: 3, frequency: 9, amplitude: 1);
+            _height = height;
+            _bright = 1 + (coat.Variety * ((2 * own.ToUnitDouble()) - 1));
+        }
+
+        public uint At(AnimalLayout layout, ReadOnlySpan<PartShare> shares, Vector3 at)
+        {
+            var (sum, whole) = (Vector3.Zero, 0f);
+            foreach (var share in shares)
+            {
+                var limb = layout.Limbs[share.Part];
+                var colour = _coat.Colour;
+                foreach (var zone in _zones[limb.Part])
+                {
+                    // Around counts to the right of a part, which is towards the other one for the left of a pair.
+                    colour = Vector3.Lerp(colour, zone.Colour, (float)zone.At(share.Along, limb.Side * share.Around / Math.PI, limb.IsPaired));
+                }
+
+                (sum, whole) = (sum + (colour * share.Share), whole + share.Share);
+            }
+
+            var tuft = _tufts.Sample(new double3(at.X, at.Y, 0.55 * at.Z) / _height);
+            sum *= (float)(_bright * Math.Max(0, 1 + (_coat.Mottle * tuft))) / whole;
+            return Byte(sum.X) | (Byte(sum.Y) << 8) | (Byte(sum.Z) << 16) | 0xFF000000;
+        }
+
+        private static uint Byte(float value) => (uint)Math.Clamp((value * 255) + 0.5f, 0, 255);
+    }
+}

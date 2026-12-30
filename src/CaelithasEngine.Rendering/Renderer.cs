@@ -537,6 +537,14 @@ public sealed unsafe partial class Renderer : IDisposable
         set => _content.Wind = value;
     }
 
+    /// <summary>How the air moves at a place now, gusts included, in m/s in the axes of that place's frame: for what hangs or flies there.</summary>
+    /// <remarks>
+    /// The gusts are those that travel over the grass, so a banner fills as the grass below it bends. They are the last drawn Frame's, and there are
+    /// none before a View was drawn. For looks only: Gameplay takes no wind from the renderer. Allocates nothing; main thread only.
+    /// </remarks>
+    /// <param name="position">The place. One in another frame than the cameras' needs <see cref="Frames"/>.</param>
+    public double3 WindAt(UniversePosition position) => _views?.WindAt(position) ?? _content.WindIn(position.Frame, _content.Wind.Strength * (double)FoliageWind.SpeedUnit);
+
     /// <summary>What presses on the grass this Frame: a game adds every foot, body and wheel on the ground, each Frame.</summary>
     public GrassContacts GrassContacts => _content.Contacts;
 
@@ -1346,6 +1354,7 @@ public sealed unsafe partial class Renderer : IDisposable
     /// <param name="maps">The compressed maps, from <see cref="MaterialTextureGenerator"/>.</param>
     /// <param name="alphaMode"><see cref="AlphaMode.Mask"/> for a cut-out, such as a leaf, whose albedo alpha is its coverage.</param>
     /// <param name="textureScale">How many times the maps repeat per unit of texture coordinates.</param>
+    /// <param name="heightScale">How deep the relief is, in repeats (<see cref="Material.HeightScale"/>).</param>
     /// <returns>The material; its maps stream in as it is drawn.</returns>
     /// <example>
     /// <code>
@@ -1353,7 +1362,7 @@ public sealed unsafe partial class Renderer : IDisposable
     /// var trunk = renderer.CreateMesh(vertices, indices, levels, bark, VertexKind.Foliage);
     /// </code>
     /// </example>
-    public Material CreateMaterial(MaterialTextures maps, AlphaMode alphaMode = AlphaMode.Opaque, float2? textureScale = null)
+    public Material CreateMaterial(MaterialTextures maps, AlphaMode alphaMode = AlphaMode.Opaque, float2? textureScale = null, float heightScale = 0.02f)
     {
         ArgumentNullException.ThrowIfNull(maps);
         var orm = CreateTexture(maps.OcclusionRoughnessMetallic);
@@ -1369,6 +1378,7 @@ public sealed unsafe partial class Renderer : IDisposable
             Metallic = 1,
             AlphaMode = alphaMode,
             TextureScale = textureScale ?? new float2(1, 1),
+            HeightScale = heightScale,
         };
     }
 
@@ -1938,6 +1948,7 @@ public sealed unsafe partial class Renderer : IDisposable
             _content.FineLight = _settings.Value.FineLight;
             _content.ParallaxSteps = Math.Clamp(_settings.Value.ParallaxSteps, 0, 32);
             _content.TerrainStep = _settings.Value.TerrainGrid == TerrainGrid.Half ? 2 : 1;
+            _content.OrbitReach = Math.Clamp(_settings.Value.OrbitReach, 1, 16);
             _content.Shadows = _settings.Value.Shadows;
             _content.LocalShadows = _settings.Value.LocalShadows;
             _content.HoldColorStart = CaelithasEngine.Rendering.Output.OutputColor.MiddleGrey * MathF.Pow(2, _postEffects.HoldColorStops);

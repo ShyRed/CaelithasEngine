@@ -189,7 +189,7 @@ public sealed class BodyScreenTests : IDisposable
     [Fact]
     public void Every_row_sets_its_value_and_lets_go_of_it()
     {
-        var plain = new BodyRecipe { Seed = 3, Landforms = Landforms.Natural with { Archipelagos = null } };
+        var plain = new BodyRecipe { Seed = 3, Landforms = Landforms.Natural with { Archipelagos = null, ResurfacingAge = null } };
         foreach (var row in BodyRow.All)
         {
             foreach (var value in (float[])[row.Range.Min, row.Range.Min + (3 * row.Range.Step), row.Range.Max])
@@ -235,7 +235,7 @@ public sealed class BodyScreenTests : IDisposable
     }
 
     // Made and nothing changed, a planet is only picked, and one without volcanoes stays so; with all let go of, only the Seed and what
-    // has no row stay, and it gets the volcanoes it would have but for steep ones, as a random planet does; and undone, it is what it was, also after
+    // has no row stay, and it gets the volcanoes it would have but for steep ones, and its young mountains, as a random planet does; and undone, it is what it was, also after
     // another start.
     [Fact]
     public void What_was_not_changed_stays_as_it_is()
@@ -248,7 +248,7 @@ public sealed class BodyScreenTests : IDisposable
         Change("Start from", "Islands", "Undo all changes", "Make this planet");
         Assert.Equal(Desert, planets.Selected);
         Change("Everything as it comes", "Make this planet");
-        Assert.Equal(new BodyRecipe { Seed = 5, Landforms = Landforms.Natural with { SteepVolcanoes = 0 } }, planets.Selected.Recipe);
+        Assert.Equal(new BodyRecipe { Seed = 5, Landforms = Landforms.Natural with { SteepVolcanoes = 0, ResurfacingAge = null } }, planets.Selected.Recipe);
         var random = Find("Random planet");
         _host.Click((random.Min + random.Max) / 2f);
         Assert.Equal(Landforms.Natural with { SteepVolcanoes = 0 }, planets.Selected.Recipe.Landforms);

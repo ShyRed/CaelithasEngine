@@ -140,7 +140,64 @@ public sealed class RegionErosionTests
             kept += AssertSame(early, made[k]);
         }
 
-        Assert.True(shared > 100 && kept > 1_000, $"{shared} reaches in two regions, {kept} known early.");
+        // Here rivers join others only in ground whose solves come later: a sixteenth of them were side rivers to some and not to others, by what was there.
+        recipe = new BodyRecipe { Seed = 12 };
+        (wear, shape) = (Wear(recipe), new MapShape(recipe, SharedBodies.Bake(recipe)));
+        solves = cut.Needs(14).ToDictionary(region => region, region => Solve(recipe, region).Kept);
+        kept += AssertSame(Rivers(cut, wear, shape, 14, need => need % 2 == 0 ? solves[need] : null), Rivers(cut, wear, shape, 14, need => solves[need]));
+        Assert.True(shared > 100 && kept > 5_000, $"{shared} reaches in two regions, {kept} known early.");
+    }
+
+    // Water never runs up: from any place of a river of any size to the lake or the sea it ends in, over every joint. Rivers come down to the
+    // hills' foot, each region works that out for itself, and where two solves differ a little a level could rise. These two bodies are the ones
+    // on which it did.
+    [Theory]
+    [InlineData(338112)]
+    [InlineData(12)]
+    [InlineData(12, true)]
+    [Trait("Category", "Slow")]
+    public void Levels_OnEveryWayToTheSea_NeverRise(ulong seed, bool hasLakes = false)
+    {
+        var recipe = new BodyRecipe { Seed = seed, Lakes = hasLakes ? Lakes.Natural : new Lakes() };
+        var (cut, wear, shape) = (new BakeRegions(64), Wear(recipe), new MapShape(recipe, SharedBodies.Bake(recipe)));
+        var solves = new BodyMap[cut.Count];
+        Parallel.For(0, cut.Count, region => solves[region] = Solve(recipe, region).Kept);
+        var (large, small) = (Rises("the body", wear.BodyWaters.Rivers, _ => true), 0);
+        for (var region = 0; region < cut.Count; region++)
+        {
+            var made = Rivers(cut, wear, shape, region, need => solves[need]);
+            small += Rises($"region {region}", made.Rivers, cell => made.IsFinal(cell) && cut.RegionOf(cell) == region);
+        }
+
+        Assert.True(large > 1_000 && small > 10_000, $"{large} reaches of large rivers and {small} of small ones.");
+
+        // Each reach from its own node to the next one's level or the joint's.
+        static int Rises(string where, RiverNetwork rivers, Func<int, bool> isSeen)
+        {
+            var seen = 0;
+            for (var node = 0; node < rivers.Nodes; node++)
+            {
+                if (rivers.DownOf(node) < 0 || !isSeen(rivers.CellOf(node)))
+                {
+                    continue;
+                }
+
+                var reach = rivers.Reach(node);
+                var (from, to) = (reach.LevelAt(0), reach.LevelAt(1));
+                Assert.True(to <= from + 0.001, $"In {where} a river of {RiverShape.WidthOf(rivers.DischargeOf(node)):F0} m rises by {to - from:F3} m, from {from:F2} m at cell {rivers.CellOf(node)}, {reach.At(0).Direction}. The levels of the nodes ahead: {string.Join(", ", Ahead(rivers, node).Take(8))}.");
+                seen++;
+            }
+
+            return seen;
+        }
+    }
+
+    private static IEnumerable<string> Ahead(RiverNetwork rivers, int node)
+    {
+        for (; node >= 0; node = rivers.DownOf(node))
+        {
+            yield return FormattableString.Invariant($"{rivers.LevelOf(node):F2}");
+        }
     }
 
     private static RegionRivers Rivers(BakeRegions cut, CoarseWear wear, MapShape shape, int region, Func<int, BodyMap?> solveOf)
@@ -173,7 +230,7 @@ public sealed class RegionErosionTests
             foreach (var other in others.GetValueOrDefault(cell, []))
             {
                 var there = two.Rivers.Reach(other);
-                found |= there.At(0) == reach.At(0) && there.At(0.3) == reach.At(0.3) && there.At(1) == reach.At(1) && two.RiverEnds.Reach(other).End == one.RiverEnds.Reach(node).End;
+                found |= there.At(0) == reach.At(0) && there.At(0.3) == reach.At(0.3) && there.At(1) == reach.At(1) && two.RiverEnds.Reach(other).End == one.RiverEnds.Reach(node).End && two.Rivers.Joins(other) == one.Rivers.Joins(node);
             }
 
             Assert.True(found, $"The river at cell {cell} isn't the same in both.");
@@ -198,11 +255,14 @@ public sealed class RegionErosionTests
         Assert.Equal(before, after);
     }
 
-    // The region at a cube corner, on one thread and on a team of four as in a game.
-    [Fact]
-    public void Ground_OnAnyThreads_HasThePinnedBits()
+    // The region at a cube corner, on one thread and on a team of four as in a game. Without lakes, and with those the air takes water from:
+    // less comes down the large rivers then, so the ground differs too.
+    [Theory]
+    [InlineData(false, "d6966cf3af5ccbbf27557b9d79b3714c", "827b4a75d77b661853e214ad605966b2")]
+    [InlineData(true, "0a985153f9ffcf2fbd844cd6a2770ac5", "6b9e417f3c2b0910113d8ca7460c67f5")]
+    public void Ground_OnAnyThreads_HasThePinnedBits(bool hasLakes, string pinnedGround, string pinnedRivers)
     {
-        var recipe = new BodyRecipe { Seed = 1 };
+        var recipe = new BodyRecipe { Seed = 1, Lakes = hasLakes ? Lakes.Natural : new Lakes() };
         var seen = new Watching();
         using (var launch = new BodyRegionsTests.Launch(threads: 4, stages: [new RegionHeightStage(), new RegionErosionStage(), seen]))
         {
@@ -215,7 +275,7 @@ public sealed class RegionErosionTests
         Assert.True(seen.Ground.TryGetValue(0, out var solved), "The stage failed, so the game got plain ground.");
         Assert.Equal(alone, solved);
         using var hash = new GoldenHash();
-        Assert.Equal("d6966cf3af5ccbbf27557b9d79b3714c", hash.Add<float>(alone).ToString());
+        hash.Add<float>(alone);
 
         // And its rivers, as far as this solve alone gives them.
         var (cut, wear) = (new BakeRegions(64), Wear(recipe));
@@ -233,7 +293,7 @@ public sealed class RegionErosionTests
         }
 
         Assert.True(made.Rivers.Nodes > 1_000, $"{made.Rivers.Nodes} nodes.");
-        Assert.Equal("085d78d0a7d6f4515c046010d9489f21", rivers.ToString());
+        Assert.Equal((pinnedGround, pinnedRivers), (hash.ToString(), rivers.ToString()));
     }
 
     // Laid out once a body, as in a game, though more slowly: a game lays more at once and gets the same.

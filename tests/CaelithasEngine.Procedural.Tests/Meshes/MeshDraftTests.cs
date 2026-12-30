@@ -363,6 +363,66 @@ public sealed class MeshDraftTests
         Assert.True(isRefused);
     }
 
+    // A dark spot on a body that bends, such as an eye, is still there with a fifteenth of the triangles, and so is one as bright as what is
+    // around it that only its alpha tells apart, such as a cap's edge on a forehead. On everything else colour counts
+    // for nothing: a mesh without bones, such as a rock or a tree with its wind words, and a bending one of a single colour come out the
+    // same to the bit, whatever the colour.
+    [Fact]
+    public void Simplify_CountsColourAndAlphaOnlyOnABendingMeshOfSeveral()
+    {
+        const uint White = 0xFFFFFFFF, Dark = 0xFF000000, Other = 0x40FFFFFF;
+        var spotted = Reduced(isBending: true, static at => IsSpot(at) ? Dark : White);
+        Assert.Contains(spotted, static vertex => vertex.Color == Dark);
+        Assert.Contains(Reduced(isBending: true, static at => IsSpot(at) ? Other : White), static vertex => vertex.Color == Other);
+        Assert.Equal(Places(Reduced(isBending: true, static _ => White)), Places(Reduced(isBending: true, static _ => 0xFF204080)));
+        Assert.Equal(Places(Reduced(isBending: false, static _ => White)), Places(Reduced(isBending: false, static at => IsSpot(at) ? Dark : White)));
+        Assert.Equal(Places(Reduced(isBending: false, static _ => White)), Places(Reduced(isBending: false, static at => IsSpot(at) ? Other : White)));
+
+        static bool IsSpot(Vector3 at) => Math.Abs(at.Y - 0.875f) < 0.03f && at.X > 0.04f;
+
+        static Vector3[] Places(MeshFileVertex[] corners) => [.. corners.Select(static vertex => vertex.Position)];
+
+        // The corners of the triangles that are left, in their order.
+        static MeshFileVertex[] Reduced(bool isBending, Func<Vector3, uint> colour)
+        {
+            var (joints, _, limbs) = Rope();
+            var scratch = new GenScratch(64 << 20);
+            var mesh = MeshDraft.Take(scratch, 20_000, 100_000);
+            var simple = MeshDraft.Take(scratch, 20_000, 100_000);
+            AddLimb(ref mesh, joints, limbs[0].Bones, limbs[0].End, limbs[0].Radius);
+            if (!isBending)
+            {
+                var stiff = MeshDraft.Take(scratch, 20_000, 100_000);
+                foreach (ref readonly var vertex in mesh.Vertices)
+                {
+                    stiff.AddVertex(vertex with { TexCoord1 = default });
+                }
+
+                for (var k = 0; k < mesh.Indices.Length; k += 3)
+                {
+                    stiff.AddTriangle((int)mesh.Indices[k], (int)mesh.Indices[k + 1], (int)mesh.Indices[k + 2]);
+                }
+
+                mesh = stiff;
+            }
+
+            foreach (ref var vertex in mesh.Vertices)
+            {
+                vertex = vertex with { Color = colour(vertex.Position) };
+            }
+
+            mesh.Normals();
+            _ = mesh.Simplify(ref simple, mesh.Triangles / 15, maxError: 0.001f);
+            var corners = new MeshFileVertex[simple.IndexCount];
+            for (var k = 0; k < corners.Length; k++)
+            {
+                corners[k] = simple.Vertices[(int)simple.Indices[k]];
+            }
+
+            return corners;
+        }
+    }
+
     private static (ImmutableArray<Vector3> Joints, int[] Parents, (int[] Bones, Vector3 End, float Radius)[] Limbs) Rope() =>
         ([.. Enumerable.Range(0, 8).Select(static i => new Vector3(0, i * 0.25f, 0))], [.. Enumerable.Range(-1, 8)], [([0, 1, 2, 3, 4, 5, 6, 7], new Vector3(0, 2, 0), 0.06f)]);
 

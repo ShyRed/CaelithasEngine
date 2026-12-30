@@ -181,7 +181,7 @@ internal sealed class EffectWorld(ViewContent content)
             }
 
             var (frame, place) = (running.Position.Frame, running.Position.Offset);
-            var wind = WindIn(frame, speed * (running.Effect?.Wind ?? 1));
+            var wind = content.WindIn(frame, speed * (running.Effect?.Wind ?? 1));
             if (!running.Started)
             {
                 running.Started = true;
@@ -370,19 +370,6 @@ internal sealed class EffectWorld(ViewContent content)
 
         static Vector4 Row(double3 axis, double3 x, double3 y, double3 z, float w) =>
             new((float)double3.Dot(axis, x), (float)double3.Dot(axis, y), (float)double3.Dot(axis, z), w);
-    }
-
-    [HotPath]
-    private double3 WindIn(FrameId frame, double speed)
-    {
-        if (!(speed > 0))
-        {
-            return default;
-        }
-
-        var wind = content.Wind;
-        var d = wind.Frame == default || wind.Frame == frame ? wind.Direction : content.ToCamera(wind.Frame, frame).ApplyDirection(wind.Direction);
-        return d * (speed / d.Length());
     }
 
     // A Recipe's rows in the table, checked at its first use; null where there is no room for them.

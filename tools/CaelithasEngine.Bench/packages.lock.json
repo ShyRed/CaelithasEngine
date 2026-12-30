@@ -134,6 +134,12 @@
           "CommunityToolkit.HighPerformance": "8.2.2"
         }
       },
+      "caelithasengine.ai": {
+        "type": "Project",
+        "dependencies": {
+          "CaelithasEngine.Core": "[1.0.0, )"
+        }
+      },
       "caelithasengine.animation": {
         "type": "Project",
         "dependencies": {
@@ -153,6 +159,21 @@
           "Ahwoo.BRUTAL.Numerics": "[2026.10.2, )",
           "Ahwoo.BRUTAL.Strings": "[2026.10.2, )",
           "Arch": "[3.2.0, )"
+        }
+      },
+      "caelithasengine.gameplay": {
+        "type": "Project",
+        "dependencies": {
+          "CaelithasEngine.AI": "[1.0.0, )",
+          "CaelithasEngine.Networking": "[1.0.0, )",
+          "CaelithasEngine.Physics": "[1.0.0, )",
+          "CaelithasEngine.Procedural": "[1.0.0, )"
+        }
+      },
+      "caelithasengine.networking": {
+        "type": "Project",
+        "dependencies": {
+          "CaelithasEngine.Universe": "[1.0.0, )"
         }
       },
       "caelithasengine.physics": {

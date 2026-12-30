@@ -8,7 +8,7 @@ How the `Gpu` tests run in CI, how a session captures goldens, and what it runs 
 
 Decided in the fast-goldens change ([research](../research/reference-image-ci.md)) and with the [CI tiers](ci-pipeline.md#ci-tiers).
 
-- **Shards.** `gpu-tests.yml` runs every `Gpu` test but the `LocalGpu` ones in eleven jobs, each with its own runner and Xvfb display, split by `Rendering.Tests` namespace, class and method. Each shard takes 3 to 5.5 min of tests after about 2.5 min of setup. Inside a job, test projects run one at a time. Each job prints its ten slowest tests.
+- **Shards.** `gpu-tests.yml` runs every `Gpu` test but the `LocalGpu` ones in twelve jobs, each with its own runner and Xvfb display, split by `Rendering.Tests` namespace, class and method. Each shard takes 3 to 5.5 min of tests after about 2.5 min of setup. Inside a job, test projects run one at a time. Each job prints its ten slowest tests.
 
   | Shard | Tests |
   | --- | --- |
@@ -16,8 +16,9 @@ Decided in the fast-goldens change ([research](../research/reference-image-ci.md
   | `motion` | `MotionTests`, and `Terrain`'s ground read through hexagons, as it has the most room |
   | `impostors` | `ImpostorTests`: the bakes |
   | `far` | `Far_*` of `Terrain`, and `ImpostorTests`' trees at the switch distance |
-  | `terrain` | `Terrain`, but for the methods in `motion`, `far`, `ground` and `sea` |
-  | `ground` | `Terrain`'s ground layers and Surface Classes |
+  | `terrain` | `Terrain`, but for the methods in `motion`, `far`, `ground`, `surface-classes` and `sea` |
+  | `ground` | `Terrain`'s ground layers |
+  | `surface-classes` | `Terrain`'s Surface Classes, 3.5 min of one test and growing with their number |
   | `sea` | `Terrain`'s sea, narrow rivers and textures on rising ground |
   | `bodies` | `Bodies`, `GpuScatterTests` |
   | `exposures` | `Exposures`, `Noise` |
@@ -65,13 +66,13 @@ About 3 min on an AMD integrated GPU (RDNA 2).
 
 ## New shaders on an AMD GPU
 
-Before a new or changed terrain or water shader **draws on an AMD GPU for the first time**, let its driver compile it and read the machine code. The GPU does no work in this test, as every submit is refused, so nothing can lose the device:
+Before a new or changed terrain, water or Effects shader **draws on an AMD GPU for the first time**, let its driver compile it and read the machine code. The GPU does no work in this test, as every submit is refused, so nothing can lose the device:
 
 ```bash
 VK_LOADER_DRIVERS_SELECT="*amd*" dotnet test -c Release --project tests/CaelithasEngine.Rendering.Tests --filter-class "*.ShaderCodeTests"
 ```
 
-- **What it covers:** every form of the terrain's and the water's pipelines, what the Views draw meshes with, and what a renderer makes at its start. Another pass is covered once the test makes it (`ShaderCode` sees every pipeline of the device).
+- **What it covers:** every form of the terrain's and the water's pipelines, what the Views draw meshes with, the Effects', and what a renderer makes at its start. Another pass is covered once the test makes it (`ShaderCode` sees every pipeline of the device).
 - **What it finds:** the two address faults in [gpu-workarounds.md](gpu-workarounds.md) that lost the device or drew nonsense, and registers spilled to scratch memory. `AmdMachineCode` says what they look like. Nothing found is no proof: the first draw is still one process and one scene.
 - **`SHADER_CODE=<folder>`** keeps the machine code, one file a stage.
 - **When it finds something:** the line is the driver's fault, not the shader's. Change how the shader comes to that address until the machine code is right, and note it in gpu-workarounds.md.

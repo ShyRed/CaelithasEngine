@@ -143,7 +143,7 @@ internal sealed class BodyChangeScreen : IScreen
             Load(open with { Landforms = open.Landforms with { SteepVolcanoes = 0, Archipelagos = 0 } });
         }
 
-        ui.Tooltip("Light and Seed decide all. Adds volcanoes and old mountains.");
+        ui.Tooltip("Light and Seed decide all. Adds volcanoes and mountains, old and young.");
         if (ui.Button("Undo all changes"))
         {
             StartFrom(_opened, _openedStart);

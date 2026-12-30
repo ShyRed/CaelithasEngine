@@ -72,6 +72,39 @@ public readonly record struct LiquidSample
     /// <summary>Whether the liquid is that river's, and not a sea's that stands higher.</summary>
     public bool IsRiver { get; init; }
 
+    /// <summary>Whether the liquid is a lake's: it stands at one level, and that goes on under its shore.</summary>
+    public bool IsLake { get; init; }
+
+    /// <summary>For how much of the year a lake is colder than fresh water freezes at, 0 to 1: at 1 it is ice all year. 0 where nobody knows, as of a sea
+    /// or a river.</summary>
+    /// <remarks>It says nothing of today: who draws or walks on ice asks the body's Climate for the season.</remarks>
+    public float FrozenShare { get; init; }
+
+    /// <summary>Whether that river is on its last way into another one: a kind of its own, so where two join they always differ.</summary>
+    public bool IsJoining { get; init; }
+
+    /// <summary>As <see cref="Across"/>, for the nearest river of the other kind (<see cref="IsJoining"/>): the one this one joins, or one that joins
+    /// it. Some way before a joint a river goes over from the one kind to the other, and there it is of both, so both say the same. So who draws rivers by lines draws each of the two right into the other. Only from <see cref="ISurface.BuildLiquid"/>.</summary>
+    public float OtherAcross { get; init; }
+
+    /// <summary>How wide that one is, as <see cref="RiverWidth"/>; 0 where none is near.</summary>
+    public float OtherWidth { get; init; }
+
+    /// <summary>How far inside a bend of its river it lies: 1 inside a strong one, 0 beside a straight stretch, −1 outside a strong one. A river leaves
+    /// its mud inside its bends.</summary>
+    public float Inside { get; init; }
+
+    /// <summary>The same of the other river.</summary>
+    public float OtherInside { get; init; }
+
+    /// <summary>The narrowest river near of each kind, the first being those that aren't <see cref="IsJoining"/>, where two or more of the kind are
+    /// near: none of the two above can be all of them, so who draws rivers by lines draws this one by itself. Where only one is near it is that
+    /// one. Only from <see cref="ISurface.BuildLiquid"/>.</summary>
+    public (RiverSide Through, RiverSide Joining) Narrowest { get; init; }
+
+    /// <summary>Whether two or more of either kind are near, so that <see cref="Narrowest"/> says more than the others.</summary>
+    public (bool Through, bool Joining) IsCrowded { get; init; }
+
     /// <summary>How deep a height lies under the liquid's surface, in metres; 0 above it and without liquid.</summary>
     /// <param name="height">Metres above the Surface's radius: the ground's, or a hull's or a swimmer's.</param>
     public double DepthAt(double height) => Math.Max(0, Level - height);

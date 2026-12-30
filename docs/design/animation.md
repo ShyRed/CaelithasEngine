@@ -1,6 +1,6 @@
 # Animation
 
-Status: gaits, IK of two and three bones and foot placement for rigid creatures built (`GaitDriver`, M4 slice B2, [creatures.md](creatures.md)); meshes that bend built ([posed-meshes.md](posed-meshes.md), B4); clips written in code and layers over a pose built (`Clip`, `PoseLayers`, B8); the rest designed · Packages: `CaelithasEngine.Animation` (headless), GPU skinning in `CaelithasEngine.Rendering`
+Status: gaits, IK of two and three bones and foot placement for rigid creatures built (`GaitDriver`, M4 slice B2, [creatures.md](creatures.md)); meshes that bend built ([posed-meshes.md](posed-meshes.md), B4); clips written in code and layers over a pose built (`Clip`, `PoseLayers`, B8); what hangs and swings built ([swinging-chains.md](swinging-chains.md), B12's first part); limbs that reach for a place built (`Reach`, [herds.md](herds.md#grazing-and-other-reaches), B6); the rest designed · Packages: `CaelithasEngine.Animation` (headless), GPU skinning in `CaelithasEngine.Rendering`
 
 Animation moves skeletons: characters, **Mounts**, generated creatures, NPCs, and the wheels, rotors and control surfaces of **Vehicles**. It plays clips, blends them, bends limbs with IK, and walks generated creatures with a gait that fits their body. Poses are cheap enough to run for crowds, and the **Authority** can compute them without a GPU, so lag-compensated hits use real hitbox poses.
 
@@ -21,7 +21,7 @@ Animation moves skeletons: characters, **Mounts**, generated creatures, NPCs, an
 ## Goals and non-goals
 
 - Goals: one pose model for people, creatures and machines; Authority-side hit poses without a GPU; about 100 animated characters per View in a few ms of worker time (to measure).
-- Non-goals: a visual graph editor, motion matching, a limp body that keeps its balance or fights back ([below](#bodies-that-fall-limp)), cloth and hair, facial capture.
+- Non-goals: a visual graph editor, motion matching, a limp body that keeps its balance or fights back ([below](#bodies-that-fall-limp)), cloth that folds and single hairs (tails, manes and banners are [chains of bones](swinging-chains.md)), facial capture.
 
 ## Design
 
@@ -67,6 +67,7 @@ layers.Apply(driver.Pose, seconds);
 | Solver | Use |
 | --- | --- |
 | Two-bone | Arms and legs with two segments; pole vector |
+| `Reach` (built) | A muzzle to the grass, a hand to a door, a crane's hook: two bones as an arm, more in an even arc ([herds.md](herds.md#grazing-and-other-reaches)) |
 | FABRIK, CCD fallback | Spines, tails, tentacles, legs with three or more segments |
 | Look-at | Head, eyes, turrets; angle limits |
 | Foot placement | Probe under each foot, lower the pelvis by the lowest offset, tilt foot to the normal |
@@ -79,12 +80,13 @@ The creature Generator returns a `Gait` ([procedural.md](procedural.md#creatures
 
 At runtime a `GaitDriver` keeps one phase per entity and advances it by distance, so feet do not slide: stance feet move back at body speed, swing feet follow an arc scaled by stride, legs solved in closed form (`TwoBoneIk`, `ThreeBoneIk`) and snapped to the Surface. Body bob and roll come from the same phase. The physics side stays a capsule driven by speed and turn ([physics.md](physics.md#vehicles-mounts-and-the-seat-model)); leg motion is visual only.
 
-**A stride longer than the legs reach:** a deer's body would sink by a third of a metre at every step if its feet stayed flat and its trunk stiff. Two things a real one does keep it up, together:
+**A stride longer than the legs reach:** a deer's body would sink by a third of a metre at every step if its feet stayed flat and its trunk stiff. What real ones do keeps it up, together:
 
 - **The foot rolls over its toe** (`Gait.Roll`, `Leg.Toe`): the heel rises about a toe that keeps its place, and the ankle comes along.
+- **It lands on its heel** (`Gait.Strike`, `Leg.Heel`), toes up, and goes flat as the body comes over it: the same for the leg ahead. A person's, not a deer's, which walks on its toes.
 - **The shoulder blade swings with its foot** (`Leg.Blade`) and carries the shoulder along.
 
-Both go by how far the body is ahead of the foot, not by the phase as arms do (`Gait.Swings`): a foot stands for more than half the stride, so a blade that swung by the phase would be on its way ahead again when the foot needs it furthest back. It also means that a creature that stops stands square by itself. Both are off by default: a stone lies flat until it lifts.
+All go by how far the body is ahead of the foot, not by the phase as arms do (`Gait.Swings`): a foot stands for more than half the stride, so a blade that swung by the phase would be on its way ahead again when the foot needs it furthest back. It also means that a creature that stops stands square by itself. All are off by default: a stone lies flat until it lifts.
 
 ### Bodies that fall limp
 

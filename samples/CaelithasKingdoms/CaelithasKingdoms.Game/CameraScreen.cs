@@ -29,6 +29,13 @@ internal sealed class CameraScreen(DawnScene dawn) : IScreen
             controls.Value = controls.Value with { IsMouseInverted = mouseInverted, IsStickInverted = stickInverted };
         }
 
+        var isBehind = controls.Value.IsCameraBehind;
+        if (ui.Toggle("Look from behind", ref isBehind))
+        {
+            controls.Value = controls.Value with { IsCameraBehind = isBehind };
+        }
+
+        ui.Tooltip("Stands behind you instead of at your eyes. The wheel goes nearer and farther.");
         if (ui.Button("Back"))
         {
             ui.Back();

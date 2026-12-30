@@ -227,7 +227,7 @@ internal sealed class StandInRockPreview : PreviewGenerator<StandInRockFile>
         private StandInRockRecipe For(ulong seed) => new(Seed.From(seed), file.Subdivisions, file.Roughness);
 
         private MaterialRecipe? Material(ulong seed) => file.Material is { } material
-            ? MaterialRecipe.From(material.Template, Seed.From(seed).Derive("material"), material.Size)
+            ? material.For(Seed.From(seed).Derive("material"))
             : null;
     }
 }

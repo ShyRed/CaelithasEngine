@@ -88,8 +88,9 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
             "--settle", "--screenshot", night,
             "--press", "Key/T", "--until", "moonrise+40m", "--press", "Key/T", "--settle", "--screenshot", moonrise,
             "--press", "Key/T", "--until", "sunrise+8m", "--press", "Key/T",
-            // With the player's body, which a run has only if it asks.
-            "--on-foot", "--hold", "Key/W", "--wait", "12", "--release", "Key/W", "--settle", "--screenshot", sunrise,
+            // With the player's body, which a run has only if it asks, seen from behind for a while.
+            "--on-foot", "--hold", "Key/W", "--wait", "12", "--behind", "3.5", "--wait", "72", "--behind", "off", "--wait", "24",
+            "--release", "Key/W", "--settle", "--screenshot", sunrise,
 
             // The same stop twice, a few Frames apart.
             "--stop", "edge", "--settle", "--screenshot", first,
@@ -578,8 +579,8 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
     // where it was first seen in one, and the longest way of any from one Frame to the next, in metres.
     private sealed class WalkerWatch : Feature, IFrameSystem
     {
-        private readonly double3?[] _first = new double3?[WalkerRules.Most];
-        private readonly double3?[] _last = new double3?[WalkerRules.Most];
+        private readonly double3?[] _first = new double3?[WalkerRules.Most + WalkerRules.MostHinds];
+        private readonly double3?[] _last = new double3?[WalkerRules.Most + WalkerRules.MostHinds];
 
         public int Mornings { get; private set; }
 

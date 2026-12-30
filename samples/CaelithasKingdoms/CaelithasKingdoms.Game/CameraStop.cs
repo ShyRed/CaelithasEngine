@@ -55,7 +55,7 @@ internal readonly record struct CameraStop(
     public static readonly CameraStop Land = new("land", null, 0);
 
     // Whether a run without --body has it on another world, and at home.
-    public (bool World, bool Home) Is => (Name is "land" or "orbit" or "globe", Name is not ("land" or "globe"));
+    public (bool World, bool Home) Is => (Name is "land" or "orbit" or "globe" or "at", Name is not ("land" or "globe" or "at"));
 
     // A name, or a name with other minutes after sunrise: meadow:360. A place (at:) has its minutes among its own numbers.
     public static CameraStop Parse(string value, bool isOnBody = false)
@@ -81,7 +81,8 @@ internal readonly record struct CameraStop(
         "orbit" => Orbit,
         "land" => Land,
         "globe" => Globe,
-        _ => throw new ArgumentException($"--stop needs a camera stop, meadow, edge, interior, close, coast or orbit, or on another world land, orbit or globe, not '{value}'.{(value is "inland" or "belt" ? " That one needs --body." : "")}", nameof(value)),
+        _ when value.StartsWith(AtPlace, StringComparison.Ordinal) => ParsePlace(value),
+        _ => throw new ArgumentException($"--stop needs a camera stop, meadow, edge, interior, close, coast or orbit, or on another world land, orbit, globe or a place such as {AtPlace}-12.5,40,270, not '{value}'.{(value is "inland" or "belt" ? " That one needs --body." : "")}", nameof(value)),
     };
 
     private static CameraStop ParseOnBody(string value) => value switch

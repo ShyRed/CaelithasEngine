@@ -390,8 +390,8 @@ public sealed class BodyBakesTests : IDisposable
     // What a game gets, on every machine: the shape from afar, and with the coarse map. One hash for the ground, one for its
     // water, one for its temperatures, one for its rain and one for its Surface Classes, so a change in one shows that the others stand.
     [Theory]
-    [InlineData(64, "9905f02d4947d6e5ca724623c91dbe2e", "68fed2ed070acd6fd5a45b4b5c9db8df", "439711bf0e0c47cf000f5c8f15e49884", "dbf943d4e79f48885786e33f63fb6fd1", "d8cd1a642d578e37a4a5b12c2727a493")]
-    [InlineData(256, "86fc7067bc5b0be6a55baaaa3c98f757", "b2145b436bf3265bfc3051235a34b80b", "26609f1eac392a128c24fbb247ddcff4", "208454adeaad87ce3ebc5465f01688cb", "cfee887b665a0b2ca43c78506444b976", Traits = ["Category", "Slow"])]
+    [InlineData(64, "9905f02d4947d6e5ca724623c91dbe2e", "68fed2ed070acd6fd5a45b4b5c9db8df", "439711bf0e0c47cf000f5c8f15e49884", "dbf943d4e79f48885786e33f63fb6fd1", "3c0c41db0c0acb3fba2c2f767367cca6")]
+    [InlineData(256, "86fc7067bc5b0be6a55baaaa3c98f757", "b2145b436bf3265bfc3051235a34b80b", "26609f1eac392a128c24fbb247ddcff4", "208454adeaad87ce3ebc5465f01688cb", "f96cf73d30a345c60d5843fe1b8a950a", Traits = ["Category", "Slow"])]
     public void Request_OnlyASeed_GivesThePinnedMaps(int size, string ground, string water, string climate, string rain, string classes)
     {
         using var pool = new GenerationPool(new GenerationPoolOptions { Threads = 4, TeamThreads = 4, Priority = ThreadPriority.Normal });
@@ -461,8 +461,8 @@ public sealed class BodyBakesTests : IDisposable
         var most = new BodyRecipe
         {
             Radius = BodyRecipe.MaxRadius * 2, Relief = 4, OceanShare = 1.01, Pressure = 11, MeanTemperature = 400, Rainfall = double.PositiveInfinity,
-            SmallestRiver = 1e6, Valleys = 2, Orbit = new BodyOrbit { Tilt = 9 }, Tectonics = new() { Plates = 65, Strength = 3.5 },
-            Landforms = new() { VolcanoChains = 11, OldRanges = 11, SteepVolcanoes = 11, Archipelagos = 11, Islands = new() { Land = 2, Height = 9, Spacing = 0, Clumping = -1, SizeSpread = 2, Unevenness = 3, Cliffs = 3 }, VolcanoHeight = 4, Pins = [new LandformPin("wide", LandformKind.Volcano, 91, 0) { Height = 1e9, Width = 1, Age = -1 }] },
+            SmallestRiver = 1e6, SmallestValley = 0, Valleys = 2, Orbit = new BodyOrbit { Tilt = 9 }, Tectonics = new() { Plates = 65, Strength = 3.5 },
+            Landforms = new() { VolcanoChains = 11, OldRanges = 11, YoungRanges = 11, SteepVolcanoes = 11, Archipelagos = 11, Islands = new() { Land = 2, Height = 9, Spacing = 0, Clumping = -1, SizeSpread = 2, Unevenness = 3, Cliffs = 3 }, VolcanoHeight = 4, Pins = [new LandformPin("wide", LandformKind.Volcano, 91, 0) { Height = 1e9, Width = 1, Age = -1 }] },
         };
         var least = new BodyRecipe { Radius = 1, Relief = -1, OceanShare = -0.2, RainFactor = -1, Tectonics = new() { Plates = 0, Drift = -3 } };
         using var launch = new Launch(null, Plain());
@@ -471,10 +471,10 @@ public sealed class BodyBakesTests : IDisposable
                 (most, new BodyRecipe
                 {
                     Radius = BodyRecipe.MaxRadius, Relief = 3, OceanShare = 1, Pressure = 10, MeanTemperature = 393, Rainfall = 5,
-                    SmallestRiver = 100_000, Valleys = 1, Orbit = new BodyOrbit { Tilt = Math.PI }, Tectonics = new() { Plates = 64, Strength = 3 },
+                    SmallestRiver = 100_000, SmallestValley = 1, Valleys = 1, Orbit = new BodyOrbit { Tilt = Math.PI }, Tectonics = new() { Plates = 64, Strength = 3 },
                     Landforms = new()
                     {
-                        VolcanoChains = Landforms.MostAmount, OldRanges = Landforms.MostAmount, SteepVolcanoes = Landforms.MostAmount, VolcanoHeight = 3,
+                        VolcanoChains = Landforms.MostAmount, OldRanges = Landforms.MostAmount, SteepVolcanoes = Landforms.MostAmount, YoungRanges = Landforms.MostYoungRanges, VolcanoHeight = 3,
                         Archipelagos = Landforms.MostAmount, Islands = new() { Land = 0.7, Height = 3, Spacing = 0.3, Clumping = 0, SizeSpread = 1.5, Unevenness = 1, Cliffs = 2 },
                         Pins = [new LandformPin("wide", LandformKind.Volcano, 90, 0) { Height = 30_000, Width = 120.0 / 6_371 * BodyRecipe.MaxRadius }],
                     },

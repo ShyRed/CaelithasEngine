@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Procedural.Bodies;
@@ -132,6 +133,7 @@ internal sealed class OtherWorlds(GameContext game, DawnWorld home, ReferenceFra
 
         var place = BodyPlace.Of(home.System, Planets.OrbitOf, frames, system);
         place = place with { Orbit = Planets.Along(place.Orbit, along) };
+        place = PlanetTag.Of(planet)?.At(place) ?? place;
         return Add(new OtherWorld(planet.Name, home.System.Bodies.Length + along, game.Bodies.Add(planet.Recipe, place)) { Planet = planet });
     }
 
@@ -229,7 +231,16 @@ internal sealed class OtherWorlds(GameContext game, DawnWorld home, ReferenceFra
     private static bool IsNear(double3 sun, double3 before) => double3.Dot(sun, before) > Math.Cos(Leeway);
 
     // What the planet's name promises; nothing special for one that promises nothing.
-    private static LookoutWishes WishesOf(OtherWorld world) => world.Planet?.Tag as LookoutWishes ?? LookoutWishes.Default;
+    private static LookoutWishes WishesOf(OtherWorld world) => PlanetTag.Of(world.Planet)?.Wishes ?? LookoutWishes.Default;
+
+    // As --stop at: takes it: latitude, longitude and which way it looks, in degrees.
+    private static string PlaceOf(in Lookout landing)
+    {
+        var (up, way) = (landing.Place, landing.Heading);
+        var east = new double3(-up.Y, up.X, 0) / Math.Sqrt((up.X * up.X) + (up.Y * up.Y));
+        var azimuth = Math.Atan2(double3.Dot(way, east), double3.Dot(way, double3.Cross(up, east))) * 180 / Math.PI;
+        return string.Create(CultureInfo.InvariantCulture, $"at:{Math.Asin(up.Z) * 180 / Math.PI:F5},{Math.Atan2(up.Y, up.X) * 180 / Math.PI:F5},{(azimuth + 360) % 360:F0}");
+    }
 
     private void MakeRoom(OtherWorld? on, OtherWorld? going)
     {
@@ -376,7 +387,7 @@ internal sealed class OtherWorlds(GameContext game, DawnWorld home, ReferenceFra
         }
 
         (landing, world.Search) = (world.Landing, null);
-        DawnFeature.LogLanding(game.Logging.CreateLogger("CaelithasKingdoms.Dawn"), world.Name, game.Time.GetElapsedTime(search.Began).TotalSeconds, search.Search.Tried, landing!.Value.IsAsWished, landing.Value.Sight);
+        DawnFeature.LogLanding(game.Logging.CreateLogger("CaelithasKingdoms.Dawn"), world.Name, game.Time.GetElapsedTime(search.Began).TotalSeconds, search.Search.Tried, PlaceOf(landing!.Value), landing.Value.IsAsWished, landing.Value.Sight);
         return IsLaidOut(world);
     }
 

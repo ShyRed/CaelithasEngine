@@ -31,7 +31,7 @@ internal sealed class BodyPlaces(BodyMap map, ISurface ground, ISurface? rivers 
         _ => Coast(near),
     };
 
-    // The shore nearest to a direction that has open water for 30 km ahead.
+    // The shore nearest to a direction that has open water for 30 km ahead; that direction itself on a world without any sea.
     private (double3 Direction, double3 Heading) Coast(double3 near)
     {
         var cells = new List<int>();
@@ -41,6 +41,12 @@ internal sealed class BodyPlaces(BodyMap map, ISurface ground, ISurface? rivers 
             {
                 cells.Add(cell);
             }
+        }
+
+        if (cells.Count == 0 && Enumerable.Range(0, _grid.Count).All(cell => _height[cell] >= 0))
+        {
+            var middle = Unit(near with { Z = Math.Clamp(near.Z, -MostSine, MostSine) });
+            return (middle, East(middle) * -1);
         }
 
         cells.Sort((a, b) =>
@@ -143,7 +149,7 @@ internal sealed class BodyPlaces(BodyMap map, ISurface ground, ISurface? rivers 
             ? (view.Direction, view.Heading)
             : throw new InvalidOperationException("This body has no steep volcano that stands free between 50 degrees north and south: ask for some, or pick another Seed.");
 
-    private static (double3 Direction, double3 Heading) At(in CameraStop stop)
+    public static (double3 Direction, double3 Heading) At(in CameraStop stop)
     {
         var (latitude, longitude, azimuth) = (stop.Place.Latitude * Degree, stop.Place.Longitude * Degree, (stop.Azimuth ?? 0) * Degree);
         var up = new double3(Math.Cos(latitude) * Math.Cos(longitude), Math.Cos(latitude) * Math.Sin(longitude), Math.Sin(latitude));

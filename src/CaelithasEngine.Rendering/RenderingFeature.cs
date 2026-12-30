@@ -167,6 +167,15 @@ public sealed record RenderingSettings
     [JsonConverter(typeof(JsonStringEnumConverter<TerrainGrid>))]
     public TerrainGrid TerrainGrid { get; init; } = TerrainGrid.Full;
 
+    /// <summary>
+    /// How much farther every terrain's Detail Levels reach for an eye in space, in Node sides, 1 to 16: 1 by default, which leaves it to
+    /// <see cref="Terrain.TerrainOptions.HighReach"/>. At 4 small craters and rivers show from 60 km up and higher that 2 leaves out, for 2.5
+    /// times the triangles of 2 and some 1,700 slots of the Tile Pool.
+    /// </summary>
+    /// <remarks>It grows with the eye's height over the ground up to <see cref="Terrain.TerrainOptions.OrbitReachFrom"/>, so no level gets coarser
+    /// on the way down.</remarks>
+    public double OrbitReach { get; init; } = 1;
+
     /// <summary>How an Atmosphere's clouds draw where its <see cref="Atmospheres.AtmosphereInstance.Clouds"/> names a layer. Defaults to <see cref="CloudQuality.High"/>.</summary>
     [JsonConverter(typeof(JsonStringEnumConverter<CloudQuality>))]
     public CloudQuality Clouds { get; init; } = CloudQuality.High;
@@ -269,7 +278,7 @@ public abstract class BrutalSplashFeature : Feature;
 /// <c>--screenshot path.png</c> (<see cref="Renderer.TakeScreenshot(string)"/>, done when the file is written),
 /// <c>--record 20:out/walk.mp4</c> (<see cref="Renderer.Record(string, int)"/>: a length in seconds or Frames such as
 /// <c>600f</c>, a PNG sequence at a fixed clock step of 1/30 s, then an external ffmpeg for a <c>.mp4</c> or <c>.webm</c>
-/// path; it can't share a run with a timed measurement) and
+/// path, which deletes the PNGs once the clip is made; it can't share a run with a timed measurement) and
 /// <c>--gpu-timing path.json</c> (<see cref="Renderer.Timings"/> once a Frame was measured), and
 /// <c>--expect-resident name</c> (loads a <c>.mesh</c> or <c>.ktx2</c> Asset, wants it at full detail, and is done once
 /// it is resident on the GPU; fails if it fails to stream). Game code reaches the

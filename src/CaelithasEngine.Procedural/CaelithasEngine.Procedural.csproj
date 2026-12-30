@@ -11,6 +11,14 @@
   <ItemGroup>
     <InternalsVisibleTo Include="CaelithasEngine.Procedural.Tests" />
     <InternalsVisibleTo Include="CaelithasEngine.Preview" />
+    <!-- Cook packs the base body of the Humans in the form the human Generator reads. -->
+    <InternalsVisibleTo Include="CaelithasEngine.Cook" />
+    <InternalsVisibleTo Include="CaelithasEngine.Cook.Tests" />
+  </ItemGroup>
+
+  <!-- Engine Assets travel inside the assembly (ADR 0019): the base body of all Humans (docs/design/humans.md, "Data"). -->
+  <ItemGroup>
+    <EmbeddedResource Include="assets/**" Exclude="assets/provenance*.json" LogicalName="assets/%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>

@@ -41,7 +41,7 @@ public sealed partial class BodyRegions : IDisposable
     /// <summary>The version of everything about exact ground that no stage holds: coarse ground under the changes, how
     /// regions are cut and how they are mixed. A server and its clients must have the same.</summary>
     /// <remarks>Bump it with any change to those: it is in every solve's key, and every saved place depends on it.</remarks>
-    public const int Version = 5;
+    public const int Version = 7;
 
     // Between a body's Bake and placements: a landing goes before another body's map, whatever priorities a game gives.
     private const GenerationBand Band = (GenerationBand)180;
@@ -134,11 +134,11 @@ public sealed partial class BodyRegions : IDisposable
     /// body's. What two bodies need alike is solved once.</summary>
     internal BodyGround New(BodyBake bake) => New(bake.Recipe, bake.Coarse!, KeyOf(bake));
 
-    // Of all a region reads of the coarse map: drainage is the last stage that gives some of it. What comes behind may change without
-    // any region being solved again.
+    // Of all a region reads of the coarse map: drainage is the last stage that gives some of it, or the lakes' where a body asks for any but full
+    // ones. What comes behind may change without any region being solved again.
     private static UInt128 KeyOf(BodyBake bake)
     {
-        var last = Array.FindLastIndex(bake.Steps, step => step.Stage is DrainageStage);
+        var last = Array.FindLastIndex(bake.Steps, step => step.Stage is DrainageStage || (step.Stage is LakeStage && bake.Recipe.Lakes.Evaporation != 0));
         return bake.Steps[last < 0 ? ^1 : last].Key;
     }
 

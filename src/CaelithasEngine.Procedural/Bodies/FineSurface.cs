@@ -29,14 +29,15 @@ internal sealed class FineSurface : ISurface
 
     /// <param name="region">The region's change.</param>
     /// <param name="coarse">The body's coarse ground.</param>
+    /// <param name="small">The region's small rivers, with all their ends found; null for none.</param>
     /// <param name="errors">The body's Level Errors for exact ground.</param>
     /// <param name="sea">Its sea.</param>
     /// <param name="radius">Its radius, in metres.</param>
     /// <param name="classes">What covers its places; null for nothing.</param>
-    public FineSurface(BakedRegion region, MapGround coarse, double[] errors, in LiquidSample sea, double radius, PlaceClasses? classes)
+    public FineSurface(BakedRegion region, MapGround coarse, RiverCells? small, double[] errors, in LiquidSample sea, double radius, PlaceClasses? classes)
     {
         _region = region;
-        _ground = new Changed(coarse, region.Field);
+        _ground = new Changed(coarse, region.Field, small);
         _errors = errors;
         _sea = sea;
         _classes = classes;
@@ -68,7 +69,7 @@ internal sealed class FineSurface : ISurface
 
     /// <inheritdoc/>
     [HotPath]
-    public double NodeError(NodeId area, int level) => _ground.Coarse.NodeError(area, level, LevelError(level));
+    public double NodeError(NodeId area, int level) => _ground.Coarse.NodeError(area, level, LevelError(level), _ground.LakesIn(area));
 
     public SurfaceEstimate Estimate(NodeId node)
     {
@@ -91,8 +92,9 @@ internal sealed class FineSurface : ISurface
 
     public SurfaceSample Sample(double3 direction)
     {
-        // Not by the Node it lies in: a Node this holds may end where the next one, not held, begins, and every place whose
-        // cells are final is exact, whichever region is asked.
+        // Not by the Node it lies in: a Node this holds may end where the next one, not held, begins, and that edge is exact. Farther from
+        // every Node it holds a place may have its ground and lack a small river, as that needs solves from farther away and nothing here says
+        // that one is missing: ask only for places in such a Node.
         SurfaceSample sample;
         try
         {
@@ -117,8 +119,8 @@ internal sealed class FineSurface : ISurface
             return _ground.Height(direction);
         }
 
-        var height = _ground.Height(direction, isSparse: true, grid: 0, out var water);
-        level = Math.Max(water.Level, _sea.Level);
+        var height = _ground.Height(direction, isSparse: true, hasSmall: true, grid: 0, out var water);
+        level = water.Highest(_sea.Level);
         return height;
     }
 
@@ -130,7 +132,7 @@ internal sealed class FineSurface : ISurface
 
     public LiquidSample SampleLiquid(double3 direction) => _ground.Rivers is null ? _sea : RiverGround.SampleLiquid(_ground, _sea, direction);
 
-    public HeightRange LiquidBounds(NodeId node) => _ground.Rivers is null ? new(_sea.Level, _sea.Level) : RiverGround.LiquidBounds(_ground.Rivers, _sea, node, Bounds(node));
+    public HeightRange LiquidBounds(NodeId node) => _ground.Rivers is null ? new(_sea.Level, _sea.Level) : RiverGround.LiquidBounds(_ground, _sea, node, Bounds(node));
 
     public void BuildLiquid(NodeId node, Span<LiquidSample> samples)
     {
@@ -155,7 +157,7 @@ internal sealed class FineSurface : ISurface
     private InvalidOperationException NoGround(string place, Exception? cause = null) =>
         new($"{place} has no exact ground here: this Surface answers for Bake Region {_region.Region} as far as it is made. Ask IExactGround.TryGround for each Node.", cause);
 
-    private sealed class Changed(MapGround coarse, BodyField change) : IHeightField, IRiverGround
+    private sealed class Changed(MapGround coarse, BodyField change, RiverCells? small) : IHeightField, IRiverGround
     {
         public MapGround Coarse => coarse;
 
@@ -164,11 +166,21 @@ internal sealed class FineSurface : ISurface
         public double3 Grain(double3 direction) => coarse.Grain(direction);
 
         public double Height(double3 direction) =>
-            Rivers is null ? coarse.Height(direction) + change.Sample(direction) : Height(direction, isSparse: true, grid: 0, out _);
+            Rivers is null ? coarse.Height(direction) + change.Sample(direction) : Height(direction, isSparse: true, hasSmall: true, grid: 0, out _);
 
-        public double Height(double3 direction, bool isSparse, double grid, out RiverWater water) => coarse.Height(direction, Change(direction), isSparse, grid, out water);
+        public double Height(double3 direction, bool isSparse, bool hasSmall, double grid, out RiverWater water) => coarse.Height(direction, Change(direction), hasSmall ? small : null, small?.Lakes, isSparse, grid, out water);
 
         public double Change(double3 direction) => change.Sample(direction);
+
+        public RiverCells? Small(double3 direction) => small;
+
+        public (double Lowest, double Highest) LakesIn(NodeId node) => coarse.LakesIn(node, small?.Lakes);
+
+        public RiverLevels LevelsIn(NodeId node)
+        {
+            var levels = Rivers?.LevelsIn(node) ?? RiverLevels.None;
+            return small is null ? levels : levels.And(small.LevelsIn(node));
+        }
 
         public double Height(double3 direction, double grid, out double3 gradient)
         {
@@ -181,7 +193,7 @@ internal sealed class FineSurface : ISurface
         public HeightRange Bounds(NodeId node)
         {
             var (min, max) = change.Range(node);
-            return coarse.Bounds(node, min, max, change);
+            return coarse.Bounds(node, min, max, change, small, LevelsIn(node), LakesIn(node));
         }
     }
 }

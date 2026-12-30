@@ -99,6 +99,10 @@ public sealed record BodyRow(string Page, string Label, SliderRange Range, Func<
         {
             Own = report => report.Landforms.OldRanges, Format = "{0:0.##} ×", Help = "Worn ranges inland. Earth has 1, 0 is none.",
         },
+        new(Features, "Young mountains", new(0, 2, 0.1f), r => r.Landforms.YoungRanges, (r, v) => r with { Landforms = r.Landforms with { YoungRanges = v } })
+        {
+            Own = report => report.Landforms.YoungRanges, Format = "{0:0.##} ×", Help = "Steep walls and crests. 1 is like the Alps.",
+        },
         new(Features, "Islands off coasts", new(0, 10, 0.5f), r => r.Landforms.Archipelagos, (r, v) => r with { Landforms = r.Landforms with { Archipelagos = v } })
         {
             Own = report => report.Landforms.Archipelagos, Format = "{0:0.##} ×", Help = "Small ones by the hundred. 0 is none.",
@@ -116,6 +120,13 @@ public sealed record BodyRow(string Page, string Label, SliderRange Range, Func<
         {
             Own = _ => 0, Help = "1 is few high islands among flat ones.",
         },
+        new(Features, "Age of the ground", new(0, 4.2f, 0.05f), r => r.Landforms.ResurfacingAge / 1_000, (r, v) => r with { Landforms = r.Landforms with { ResurfacingAge = v * 1_000 } })
+        {
+            Own = report => report.Landforms.ResurfacingAge / 1_000, Format = "{0:0.0#} billion", Help = "In years. Age brings craters.",
+        },
+        Times(Features, "Number of craters", 3, r => r.Landforms.Craters.Amount, (r, v) => WithCraters(r, r.Landforms.Craters with { Amount = v }), "0 is none, whatever the age."),
+        Times(Features, "Wear of craters", 3, r => r.Landforms.Craters.Wear, (r, v) => WithCraters(r, r.Landforms.Craters with { Wear = v }), "0 keeps all as on their first day."),
+        Times(Features, "Broken slopes in craters", 2, r => r.Landforms.Craters.Roughness, (r, v) => WithCraters(r, r.Landforms.Craters with { Roughness = v }), "Blocks in large ones. 0 is smooth."),
     ];
 
     private const double Freezing = 273.15;
@@ -139,6 +150,8 @@ public sealed record BodyRow(string Page, string Label, SliderRange Range, Func<
         new(page, label, new(0, most, 0.1f), r => get(r) is var value && value == 1 ? null : value, (r, v) => set(r, v ?? 1)) { Own = _ => 1, Format = "{0:0.##} ×", Help = help };
 
     private static BodyRecipe WithIslands(BodyRecipe recipe, IslandShape islands) => recipe with { Landforms = recipe.Landforms with { Islands = islands } };
+
+    private static BodyRecipe WithCraters(BodyRecipe recipe, CraterShape craters) => recipe with { Landforms = recipe.Landforms with { Craters = craters } };
 
     private static BodyRecipe WithPlates(BodyRecipe recipe, double? plates) => recipe with
     {

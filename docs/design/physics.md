@@ -71,7 +71,7 @@ Physics steps at a fixed 60 Hz (two steps per default 30 Hz Authority tick); the
 
 ### Queries
 
-`Raycast`, `ShapeCast`, `Overlap` and `GroundHeight`, all in Zone space with a `LayerMask`, run on the owner of that scene: the Authority for simulation, the client's prediction scene for camera and audio. Audio ([audio.md](audio.md)) queries the client scene on the main thread through `RayMaterials(Span<Hit>)`, which returns every crossed `MaterialId` so Audio can sum losses; default budget 32 Emitters at about 5 Hz each, sharing nearby traces. Pathfinding reads `ISurface.Sample` rather than physics.
+Built: `PhysicsScene.CastSphere` ([follow-camera.md](follow-camera.md#casting-a-ball)). Designed: `Raycast`, `ShapeCast`, `Overlap` and `GroundHeight`, all in Zone space with a `LayerMask`, run on the owner of that scene: the Authority for simulation, the client's prediction scene for camera and audio. Audio ([audio.md](audio.md)) queries the client scene on the main thread through `RayMaterials(Span<Hit>)`, which returns every crossed `MaterialId` so Audio can sum losses; default budget 32 Emitters at about 5 Hz each, sharing nearby traces. Pathfinding reads `ISurface.Sample` rather than physics.
 
 ### Simulation tiers
 

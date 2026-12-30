@@ -28,6 +28,10 @@ public sealed record TerrainOptions
     /// <summary>The height over the ground, in metres, up to which <see cref="HighReach"/> changes nothing.</summary>
     public const double HighReachFrom = 3_000;
 
+    /// <summary>The height over the ground, in metres, from which <see cref="RenderingSettings.OrbitReach"/> is there in full. Lower down slots of the
+    /// Tile Pool would run short: at 30 km a view holds more of the ground's fine levels than at any other height.</summary>
+    public const double OrbitReachFrom = 60_000;
+
     /// <summary>The finest Detail Level to select; one more under <see cref="TerrainGrid.Half"/>, which draws the same
     /// triangles there.</summary>
     public int MaxLevel { get; init; } = 20;

@@ -61,10 +61,18 @@ internal readonly record struct LandformParameters(double Chains, double Height,
         var ranges = asked.OldRanges ?? (!hasPlates ? 0
             : 0.3 + (1.7 * body.Recipe.Seed.Derive("old-ranges").Derive("amount").ToUnitDouble()));
 
+        // Where plates push the ground up faster than it wears down.
+        var walls = asked.YoungRanges ?? (!hasPlates ? 0
+            : 0.6 + (0.8 * body.Recipe.Seed.Derive("young-ranges").Derive("amount").ToUnitDouble()));
+
         // Along the shelves of continents: a body without a sea or without land has none.
         var archipelagos = asked.Archipelagos ?? (body.Nature.OceanShare is <= 0 or >= 1 ? 0
             : 0.3 + (1.7 * body.Recipe.Seed.Derive("archipelagos").Derive("amount").ToUnitDouble()));
-        return asked with { VolcanoChains = chains, SteepVolcanoes = steep, OldRanges = ranges, Archipelagos = archipelagos, ResurfacingAge = CraterGround.IsWet(body) ? 0 : asked.ResurfacingAge ?? CraterGround.OwnAge(body) };
+        return asked with
+        {
+            VolcanoChains = chains, SteepVolcanoes = steep, OldRanges = ranges, Archipelagos = archipelagos, YoungRanges = walls,
+            ResurfacingAge = CraterGround.IsWet(body) ? 0 : asked.ResurfacingAge ?? CraterGround.OwnAge(body),
+        };
     }
 
     public void Write(ref RecipeWriter writer)
