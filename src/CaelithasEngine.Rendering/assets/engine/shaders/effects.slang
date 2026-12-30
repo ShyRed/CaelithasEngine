@@ -24,7 +24,7 @@ import shading;
 struct EffectPart
 {
     float4 births;       // x: kind; y: how many; zw: how long each lives, seconds, from and to
-    float4 start;        // x: the birth disc's radius; yz: speed, from and to; w: spread, radians
+    float4 start;        // x: the birth disc's radius, or less than 0 for a ring's; yz: speed, from and to; w: spread, radians
     float4 motion;       // x: 1 for outward; y: lift; z: drag; w: wind
     float4 more;         // x: follow; y: swirl; z: tint; w: 1 where the picture lies along the particle's way
     float4 widthAt;
@@ -243,14 +243,21 @@ Placed particleAt(EffectPart part, EffectDraw draw, uint slot)
 
     float life = kind == Lasting ? 0.0 : age / span;
     float3 across = cross(draw.way, draw.side);
-    float turn = Tau * number(draw.seed, index, DrawnTurn);
+    float turn = number(draw.seed, index, DrawnTurn);
+    if (part.start.x < 0.0)
+    {
+        // On a ring each goes on from the last by the golden section, which leaves no large gap at any number of them.
+        turn = (float(index * 2654435769u) * (1.0 / 4294967296.0)) + (0.05 * turn);
+    }
+
+    turn *= Tau;
     float3 outwards = (draw.side * cos(turn)) + (across * sin(turn));
     float away = number(draw.seed, index, DrawnAway);
     bool outward = part.motion.x > 0.0;
     float tilt = part.start.w * (outward ? away : sqrt(away));
     float3 way = outward ? (outwards * cos(tilt)) + (draw.way * sin(tilt)) : (draw.way * cos(tilt)) + (outwards * sin(tilt));
     float3 start = way * (part.start.y + ((part.start.z - part.start.y) * number(draw.seed, index, DrawnSpeed)));
-    float3 place = lerp(born.place.xyz, now.place.xyz, part.more.x) + (outwards * (part.start.x * sqrt(away)));
+    float3 place = lerp(born.place.xyz, now.place.xyz, part.more.x) + (outwards * (part.start.x < 0.0 ? -part.start.x : part.start.x * sqrt(away)));
     float3 velocity = start;
     float drag = part.motion.z;
     float wind = part.motion.w;
@@ -423,7 +430,9 @@ void placeParticles(uint3 group : SV_GroupID, uint lane : SV_GroupIndex)
             // A candle's is smooth. What is higher tears, all of it from a fifth of a metre on. Those that show stand for the others.
             float most = max(max(max(part.brightness.x, part.brightness.y), max(part.brightness.z, part.brightness.w)), 1e-9);
             float beside = placed.brightness / most;
-            o.directed = float4(smoothstep(0.03, 0.22, placed.height), length(placed.velocity) / max(placed.height, 1e-3), beside, 0.1 * placed.height);
+            // How much nearer its tip is than its middle: its picture faces the eye, but wind bends it towards or away.
+            o.toLight = float4(0.0, 0.0, 0.0, 0.5 * placed.height * dot(along, toEye));
+            o.directed = float4(smoothstep(0.03, 0.22, placed.height), length(placed.velocity) / max(placed.height, 1e-3), beside, 0.05 * placed.height);
 
             // It shows nearly as bright in every light, as a photograph is exposed for its flame, and by day lifted, by three stops at
             // most. Where the picture is exposed for a dark night, what it lights runs to white, and it goes with that by the same rule
@@ -477,6 +486,11 @@ Drawn effectVertex(uint vertex : SV_VertexID, uint instance : SV_VulkanInstanceI
     o.toLight = float4(
         dot(q.toLight.xyz, q.right.xyz) / max(length(q.right.xyz), 1e-9), dot(q.toLight.xyz, q.up.xyz) / max(length(q.up.xyz), 1e-9),
         dot(q.toLight.xyz, toEye), q.toLight.w);
+    if (uint(q.lit.w) == Flame)
+    {
+        o.depth = -(p + (toEye * (q.toLight.w * at.y))).z;
+    }
+
     o.glow = q.glow.rgb;
     return o;
 }

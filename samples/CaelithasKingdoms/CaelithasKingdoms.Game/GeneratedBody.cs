@@ -4,7 +4,6 @@ using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Procedural.Bodies;
 using CaelithasEngine.Procedural.Terrain;
-using CaelithasEngine.UI.Bodies;
 using CaelithasEngine.Universe;
 
 namespace CaelithasKingdoms.Game;
@@ -46,10 +45,10 @@ internal readonly record struct BodyOption(Seed Seed, bool IsShape, bool IsFresh
             var isNoise = value.EndsWith(Noise, StringComparison.Ordinal);
             var hasLakes = value.EndsWith(Lakes, StringComparison.Ordinal);
             var body = isShape || isFresh || isNoise || hasLakes ? value[..value.LastIndexOf(':')] : value;
-            var example = Planets.Examples.FirstOrDefault(planet => NameOf(planet) == body);
+            var example = Planets.Named(body);
             option = example is not null ? new BodyOption(example.Recipe.Seed, isShape, isFresh, isNoise, body, hasLakes)
                 : ulong.TryParse(body, NumberStyles.None, CultureInfo.InvariantCulture, out var seed) ? new BodyOption(new Seed(seed), isShape, isFresh, isNoise, HasLakes: hasLakes)
-                : throw new ArgumentException($"{Flag} needs a body's Seed or a planet of the menu, such as {Flag} 47, {Flag} {NameOf(Planets.Examples[0])}, {Flag} 47{Shape} to begin with its first, small map, {Flag} 47{Fresh} for exact ground made anew, {Flag} 47{Noise} for hills of noise or {Flag} 47{Lakes} for water in lakes, not '{value}'.", nameof(args));
+                : throw new ArgumentException($"{Flag} needs a body's Seed or a planet of the menu, such as {Flag} 47, {Flag} {Planets.NameOf(Planets.Examples[0])}, {Flag} 47{Shape} to begin with its first, small map, {Flag} 47{Fresh} for exact ground made anew, {Flag} 47{Noise} for hills of noise or {Flag} 47{Lakes} for water in lakes, not '{value}'.", nameof(args));
         }
 
         return option;
@@ -59,11 +58,9 @@ internal readonly record struct BodyOption(Seed Seed, bool IsShape, bool IsFresh
     public BodyRecipe Recipe(double radius)
     {
         var example = Example;
-        var recipe = example is null ? new BodyRecipe { Seed = Seed } : Planets.Examples.First(planet => NameOf(planet) == example).Recipe;
+        var recipe = example is null ? new BodyRecipe { Seed = Seed } : Planets.Named(example)!.Recipe;
         return recipe with { Radius = radius, Valleys = IsNoise ? 0 : recipe.Valleys, Lakes = HasLakes ? CaelithasEngine.Procedural.Bodies.Lakes.Natural : recipe.Lakes };
     }
-
-    private static string NameOf(BodyChoice planet) => planet.Name.ToLowerInvariant().Replace(' ', '-');
 }
 
 // The body of a --body run: one of game.Bodies in the home's place, which the renderer draws by itself, and the places its

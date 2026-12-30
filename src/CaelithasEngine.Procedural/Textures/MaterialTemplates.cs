@@ -27,8 +27,12 @@ internal static class MaterialTemplates
         MaterialTemplate.Twig => Twig(),
         MaterialTemplate.Needles => Needles(),
         MaterialTemplate.FieldStone => FieldStone(),
+        MaterialTemplate.SplitWood => SplitWood(),
+        MaterialTemplate.SawnWood => SawnWood(),
+        MaterialTemplate.Charcoal => Charcoal(),
+        MaterialTemplate.Cloth => Cloth(),
         MaterialTemplate.Fur => Fur(),
-        _ => throw new ArgumentOutOfRangeException(nameof(template), template, "Pick a MaterialTemplate: Bark, Leaf, Rock, Moss, Soil, Grass, Twig, Needles, FieldStone or Fur."),
+        _ => throw new ArgumentOutOfRangeException(nameof(template), template, "Pick a MaterialTemplate: Bark, Leaf, Rock, Moss, Soil, Grass, Twig, Needles, FieldStone, SplitWood, SawnWood, Charcoal, Cloth or Fur."),
     };
 
     // A Leaf Generator atlas as a material: its upper face, coverage, relief and roughness. The lower face,
@@ -222,6 +226,98 @@ internal static class MaterialTemplates
         var roughness = g.Blend(BlendMode.Lerp, g.Constant(0.84), g.Constant(0.95), lichen);
         return g.Build(new MaterialChannels(
             colour, g.HeightToNormal(height, 0.02), height, roughness, g.HeightToAO(height, 0.02, 0.012), g.Constant(0)));
+    }
+
+    // One repeat of these is 0.4 m (WoodMaterials.TileMetres), of the sawn end the whole end. Their colours are a photographed stack's and a burning log's.
+    private static TextureGraph SplitWood()
+    {
+        var g = new TextureGraphBuilder();
+        var sway = g.Noise(NoiseKind.Fbm, cells: 5, octaves: 2, seed: 1, cellsDown: 2);
+        var fibres = g.Warp(g.Noise(NoiseKind.Fbm, cells: 80, octaves: 3, seed: 0, cellsDown: 3), sway, 0.003);
+        var bands = g.Warp(g.Noise(NoiseKind.Fbm, cells: 22, octaves: 3, seed: 2, cellsDown: 1), sway, 0.004);
+        var cracks = g.Levels(g.Warp(g.Noise(NoiseKind.Ridged, cells: 10, octaves: 2, seed: 3, cellsDown: 2), sway, 0.004), 0.92, 0.99, 1, 0.6, LevelsCurve.Smooth);
+        var height = g.Blend(BlendMode.Multiply, g.Blend(BlendMode.Lerp, g.Levels(fibres, 0.2, 0.8), g.Levels(bands, 0.2, 0.8), g.Constant(0.35)), cracks);
+        var fresh = g.Map(height, [ColourStop.FromSrgb(0.05, 124, 88, 54), ColourStop.FromSrgb(0.4, 182, 140, 88), ColourStop.FromSrgb(0.8, 214, 176, 120)]);
+        var old = g.Map(height, [ColourStop.FromSrgb(0.05, 58, 52, 46), ColourStop.FromSrgb(0.8, 142, 128, 108)]);
+        var colour = g.Blend(BlendMode.Lerp, fresh, old, g.Levels(g.Noise(NoiseKind.Fbm, cells: 3, octaves: 4, seed: 4, cellsDown: 2), 0.5, 0.75), opacity: 0.6);
+        return g.Build(new MaterialChannels(
+            colour, g.HeightToNormal(height, 0.008), height, g.Constant(0.85), g.HeightToAO(height, 0.01, 0.008), g.Constant(0)));
+    }
+
+    // One end of a trunk, its middle in the tile's: year rings, a few cracks from the middle outwards, and across all of it what the
+    // saw tore and its marks.
+    private static TextureGraph SawnWood()
+    {
+        const int Rings = 11;
+        var g = new TextureGraphBuilder();
+        var sway = g.Noise(NoiseKind.Fbm, cells: 3, octaves: 2, seed: 3);
+        var torn = g.Noise(NoiseKind.Fbm, cells: 44, octaves: 3, seed: 0);
+        var saw = g.Noise(NoiseKind.Fbm, cells: 2, octaves: 2, seed: 1, cellsDown: 34);
+
+        // From the middle, 1, to the bark, 0. Each year darkens towards its end, and the oldest are darker.
+        var years = g.Warp(g.Gradient(GradientKind.Radial), sway, 0.012);
+        Span<ColourStop> ramp = stackalloc ColourStop[Rings * 3];
+        for (var ring = 0; ring < Rings; ring++)
+        {
+            var heart = Math.Max(0, (ring - (0.55 * Rings)) / (0.45 * Rings));
+            var (r, gr, b) = (218 - (24 * heart), 180 - (38 * heart), 128 - (40 * heart));
+            ramp[ring * 3] = Tone((ring + 0.05) / Rings, 0.84);
+            ramp[(ring * 3) + 1] = Tone((ring + 0.45) / Rings, 1);
+            ramp[(ring * 3) + 2] = Tone((ring + 0.8) / Rings, 0.96);
+
+            ColourStop Tone(double at, double light) => ColourStop.FromSrgb(at, (byte)(r * light), (byte)(gr * light), (byte)(b * light));
+        }
+
+        var crack = Crack(g, sway, GradientKind.Horizontal, 0.5, 0.33, 0.006);
+        crack = g.Blend(BlendMode.Max, crack, Crack(g, sway, GradientKind.Vertical, 0.62, 0.5, 0.0045));
+        crack = g.Blend(BlendMode.Max, crack, Crack(g, sway, GradientKind.Horizontal, 0.5, 0.6, 0.0035));
+        var rough = g.Blend(BlendMode.Lerp, g.Levels(torn, 0.25, 0.75), g.Levels(saw, 0.25, 0.75), g.Constant(0.3));
+        var height = g.Blend(BlendMode.Multiply, g.Levels(rough, 0, 1, 0.45, 1), g.Levels(crack, 0, 1, 1, 0));
+        var colour = g.Blend(BlendMode.Multiply, g.Map(years, ramp), g.Map(rough, [ColourStop.FromSrgb(0.1, 122, 106, 90), ColourStop.FromSrgb(0.5, 226, 220, 212), ColourStop.FromSrgb(0.85, 255, 255, 255)]));
+
+        // Weathered in patches: at some paces' distance a stack's ends differ within by a fifth to a half of their brightness.
+        colour = g.Blend(BlendMode.Multiply, colour, g.Map(g.Noise(NoiseKind.Fbm, cells: 5, octaves: 4, seed: 4), [ColourStop.FromSrgb(0.32, 172, 166, 158), ColourStop.FromSrgb(0.56, 255, 255, 255)]));
+        colour = g.Blend(BlendMode.Lerp, colour, g.Map(rough, [ColourStop.FromSrgb(0, 34, 24, 16), ColourStop.FromSrgb(1, 58, 42, 28)]), crack, opacity: 0.9);
+        return g.Build(new MaterialChannels(
+            colour, g.HeightToNormal(height, 0.024), height, g.Constant(0.92), g.HeightToAO(height, 0.01, 0.014), g.Constant(0)));
+
+        // A thin line through the middle that shows on one side of it, about a place between it and the bark.
+        static TextureNode Crack(TextureGraphBuilder g, TextureNode sway, GradientKind kind, double x, double y, double width)
+        {
+            var line = g.Levels(g.Warp(g.Gradient(kind, scaleX: width, scaleY: width), sway, 0.014), 0, 0.5);
+            return g.Blend(BlendMode.Multiply, line, g.Levels(g.Gradient(GradientKind.Radial, x, y, 0.23, 0.23), 0.02, 0.35));
+        }
+    }
+
+    private static TextureGraph Charcoal()
+    {
+        var g = new TextureGraphBuilder();
+        var sway = g.Noise(NoiseKind.Fbm, cells: 6, octaves: 3, seed: 1);
+        var blocks = g.Warp(g.Worley(WorleyKind.Edge, cells: 22, seed: 0), sway, 0.002);
+        var cracks = g.Levels(blocks, 0.03, 0.2, 0, 1, LevelsCurve.Smooth);
+        var grain = g.Noise(NoiseKind.Fbm, cells: 80, octaves: 3, seed: 2, cellsDown: 8);
+        var height = g.Blend(BlendMode.Multiply, cracks, g.Levels(grain, 0.1, 0.9, 0.55, 1));
+        var black = g.Map(height, [ColourStop.FromSrgb(0, 5, 4, 4), ColourStop.FromSrgb(0.6, 22, 21, 21), ColourStop.FromSrgb(1, 36, 35, 36)]);
+
+        // Ash stays on the blocks' rims, in some places more than in others.
+        var rims = g.Blend(BlendMode.Multiply, g.Levels(blocks, 0.06, 0.16), g.Levels(blocks, 0.2, 0.36, 1, 0));
+        var ash = g.Blend(BlendMode.Multiply, rims, g.Levels(g.Noise(NoiseKind.Fbm, cells: 5, octaves: 4, seed: 3), 0.48, 0.7));
+        var colour = g.Blend(BlendMode.Lerp, black, g.Map(grain, [ColourStop.FromSrgb(0.2, 104, 101, 98), ColourStop.FromSrgb(0.8, 158, 155, 152)]), ash, opacity: 0.4);
+        return g.Build(new MaterialChannels(
+            colour, g.HeightToNormal(height, 0.01), height, g.Blend(BlendMode.Lerp, g.Constant(0.85), g.Constant(0.95), ash), g.HeightToAO(height, 0.015, 0.02), g.Constant(0)));
+    }
+
+    private static TextureGraph Cloth()
+    {
+        var g = new TextureGraphBuilder();
+        var down = g.Noise(NoiseKind.Fbm, cells: 64, octaves: 2, seed: 0, cellsDown: 9);
+        var across = g.Noise(NoiseKind.Fbm, cells: 9, octaves: 2, seed: 1, cellsDown: 64);
+        var threads = g.Levels(g.Blend(BlendMode.Max, down, across), 0.42, 0.8);
+        var height = g.Blend(BlendMode.Lerp, threads, g.Noise(NoiseKind.Fbm, cells: 6, octaves: 3, seed: 2), g.Constant(0.25));
+        var colour = g.Map(height, [ColourStop.FromSrgb(0.1, 104, 90, 70), ColourStop.FromSrgb(0.5, 172, 156, 128), ColourStop.FromSrgb(0.9, 206, 192, 164)]);
+        colour = g.Blend(BlendMode.Lerp, colour, g.Map(height, [ColourStop.FromSrgb(0.1, 82, 66, 48), ColourStop.FromSrgb(0.9, 158, 138, 108)]), g.Levels(g.Noise(NoiseKind.Fbm, cells: 3, octaves: 3, seed: 3), 0.5, 0.75), opacity: 0.6);
+        return g.Build(new MaterialChannels(
+            colour, g.HeightToNormal(height, 0.0015), height, g.Constant(0.95), g.HeightToAO(height, 0.01, 0.003), g.Constant(0)));
     }
 
     // Strands 4 mm wide and ten times as long in half a metre, lying together in tufts a few centimetres wide, which show from farther off.

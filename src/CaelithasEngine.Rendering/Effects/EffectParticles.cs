@@ -12,7 +12,7 @@ internal readonly struct EffectPartRecord
     public readonly float Kind;
     public readonly float Number;
     public readonly Vector2 Life;
-    public readonly float Radius;
+    public readonly float Radius;       // of the disc births come from, or less than 0 for a ring
     public readonly Vector2 Speed;
     public readonly float Spread;
     public readonly float Outward;
@@ -44,7 +44,7 @@ internal readonly struct EffectPartRecord
         var motion = part.Motion;
         (Kind, Number) = ((float)part.Births.Kind, part.Births.Number);
         Life = new Vector2(part.Life.From, part.Life.To);
-        Radius = part.From.Radius;
+        Radius = part.From.IsRing ? -part.From.Radius : part.From.Radius;
         Speed = new Vector2(motion.Speed.From, motion.Speed.To);
         Spread = motion.Spread;
         Outward = motion.Way == BirthWay.Outward ? 1 : 0;
@@ -171,7 +171,7 @@ internal static class EffectParticles
 
         var life = kind == BirthKind.Lasting ? 0 : age / span;
         var across = Vector3.Cross(draw.Way, draw.Side);
-        var (sin, cos) = MathF.SinCos(2 * MathF.PI * Number(draw.Seed, index, Drawn.Turn));
+        var (sin, cos) = MathF.SinCos(2 * MathF.PI * TurnOf(part, draw.Seed, index));
         var out_ = (draw.Side * cos) + (across * sin);
         var away = Number(draw.Seed, index, Drawn.Away);
         var (tiltSin, tiltCos) = MathF.SinCos(part.Spread * (part.Outward > 0 ? away : MathF.Sqrt(away)));
@@ -179,7 +179,7 @@ internal static class EffectParticles
         var start = way * (part.Speed.X + ((part.Speed.Y - part.Speed.X) * Number(draw.Seed, index, Drawn.Speed)));
 
         // A disc is filled evenly by the root of the draw that also tilts: what is born at its rim leans out.
-        var place = Vector3.Lerp(born.Place, now.Place, part.Follow) + (out_ * (part.Radius * MathF.Sqrt(away)));
+        var place = Vector3.Lerp(born.Place, now.Place, part.Follow) + (out_ * (part.Radius < 0 ? -part.Radius : part.Radius * MathF.Sqrt(away)));
         var velocity = start;
         if (kind != BirthKind.Lasting)
         {
@@ -233,7 +233,7 @@ internal static class EffectParticles
         var far = age * Faded(x);
         var speed = 0.5 * (motion.Speed.From + motion.Speed.To) * far;
         var outward = motion.Way == BirthWay.Outward;
-        var tilt = (outward ? 0.5 : 0.67) * motion.Spread;
+        var tilt = (outward ? 0.5 : 0.67) * Math.Abs(motion.Spread);
         var (along, aside) = outward ? (Math.Sin(tilt), Math.Cos(tilt)) : (Math.Cos(tilt), Math.Sin(tilt));
         var spread = (Math.Abs(speed) * aside) + (0.5 * Math.Abs(motion.Speed.To - motion.Speed.From) * far * 0.5) + (0.7 * part.From.Radius) + motion.Swirl;
         return (speed * along, motion.Lift * age * age * Risen(x), spread);
@@ -259,6 +259,14 @@ internal static class EffectParticles
         return new EffectMoment(
             Vector3.Lerp(from.Place, to.Place, along), age, Vector3.Lerp(from.Drift, to.Drift, along),
             from.Strength + ((to.Strength - from.Strength) * along), Vector3.Lerp(from.Pull, to.Pull, along));
+    }
+
+    // How far around it is born, 0 to 1. On a ring each goes on from the last by the golden section, which leaves no large gap at any
+    // number of them.
+    private static float TurnOf(in EffectPartRecord part, uint seed, uint index)
+    {
+        var turn = Number(seed, index, Drawn.Turn);
+        return part.Radius < 0 ? ((index * 2_654_435_769u) * (1f / 4_294_967_296f)) + (0.05f * turn) : turn;
     }
 
     // EffectCurve.At.

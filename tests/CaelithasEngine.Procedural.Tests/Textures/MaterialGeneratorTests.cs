@@ -27,6 +27,10 @@ public sealed class MaterialGeneratorTests
     [InlineData(MaterialTemplate.Twig)]
     [InlineData(MaterialTemplate.Needles)]
     [InlineData(MaterialTemplate.FieldStone)]
+    [InlineData(MaterialTemplate.SplitWood)]
+    [InlineData(MaterialTemplate.SawnWood)]
+    [InlineData(MaterialTemplate.Charcoal)]
+    [InlineData(MaterialTemplate.Cloth)]
     [InlineData(MaterialTemplate.Fur)]
     public void Template_FixedSeed_EveryMapIsPure(MaterialTemplate template)
     {

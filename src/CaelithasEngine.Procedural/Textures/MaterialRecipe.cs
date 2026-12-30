@@ -41,6 +41,18 @@ public enum MaterialTemplate
     /// </summary>
     FieldStone,
 
+    /// <summary>Wood split along its grain: pale fibres that run down the tile, greyer in places, with a few long cracks.</summary>
+    SplitWood,
+
+    /// <summary>A trunk's sawn end, its middle in the tile's: year rings, cracks from the middle outwards, torn fibres and faint marks of the saw.</summary>
+    SawnWood,
+
+    /// <summary>Charcoal: black, cracked into small blocks, with grey ash along the cracks.</summary>
+    Charcoal,
+
+    /// <summary>Coarse woven cloth, such as linen or sacking: threads both ways, uneven, with a few stains. One repeat is 6 cm.</summary>
+    Cloth,
+
     /// <summary>
     /// A short coat's hair lying along the tile from left to right, in tufts: a grey of about 0.7 on average that a coat's colours, such as
     /// an animal's vertex colours, are multiplied by. One repeat is about half a metre.
