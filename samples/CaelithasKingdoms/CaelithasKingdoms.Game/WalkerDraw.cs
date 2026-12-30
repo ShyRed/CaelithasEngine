@@ -198,10 +198,11 @@ internal sealed class WalkerDraw : IFrameSystem, IDisposable
         var motion = new CreatureMotion(at / at.Length(), heading, speed, turnRate, now.Looks ? now.LookAt : null);
 
         // By the walkers' own time, which stands still when they do.
-        walker.Driver.Advance(_rules.World.Ground, motion, Math.Max(0, now.Age - walker.Age));
+        var seconds = Math.Max(0, now.Age - walker.Age);
+        walker.Driver.Advance(_rules.World.Ground, motion, seconds);
         walker.Age = now.Age;
         var frame = scene.View!.Camera.Position.Frame;
-        _walkers.Show(walker, frame);
+        _walkers.Show(walker, frame, seconds);
 
         // It is in the player's way where it is seen.
         scene.Player.PutWalker(now.Walker.Id, walker.Body.Physics, new UniversePosition(frame, walker.Driver.Pose.Origin), walker.Driver.Pose.Axes);

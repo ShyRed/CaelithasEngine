@@ -79,6 +79,9 @@ public sealed record AnimalPart(string Name, ImmutableArray<AnimalSection> Secti
     /// <summary>How it walks, if it is a leg.</summary>
     public AnimalLeg? Leg { get; init; }
 
+    /// <summary>How it lags behind the body and swings, if it hangs loose, as a tail or an ear does; by default it is stiff. For looks alone.</summary>
+    public AnimalLoose? Loose { get; init; }
+
     internal void Write(ref RecipeWriter writer)
     {
         writer.Write(Name);
@@ -117,8 +120,21 @@ public sealed record AnimalPart(string Name, ImmutableArray<AnimalSection> Secti
             writer.Write(leg.Blade);
             writer.Write(leg.Heel);
         }
+
+        writer.Write(Loose is not null);
+        if (Loose is { } loose)
+        {
+            writer.Write(loose.PullBack);
+            writer.Write(loose.Drag);
+        }
     }
 }
+
+/// <summary>How a loose <see cref="AnimalPart"/> swings about its place in the pose.</summary>
+/// <param name="PullBack">The swings a second it would make about it: 2 for a tail that dangles, 4 for an upright ear.</param>
+/// <param name="Drag">How fast a swing dies out, a second.</param>
+[GameplayOutput]
+public readonly record struct AnimalLoose(float PullBack, float Drag);
 
 /// <summary>A cross-section of an <see cref="AnimalPart"/>, as a side view shows it: where it meets the outline, and how wide it is.</summary>
 /// <param name="UpperAhead">The point on the outline above, or in front on a part that hangs down: how far ahead.</param>

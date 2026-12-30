@@ -167,6 +167,55 @@ public sealed class SwingingChainsTests
         Assert.True(End(pose, chain).Y < -0.999f);
     }
 
+    // A hind that walks, turns and stops: her tail and her ears lag behind the gait's pose and come back to it once she stands, and no other
+    // bone moves. An animal whose plan lets nothing hang loose has no chains.
+    [Fact]
+    public void Apply_ToAHind_SwingsHerTailAndEarsAlone()
+    {
+        var hind = Animal(AnimalPlan.RedDeerHind);
+        var plan = ChainPlan.Of(hind);
+        Assert.NotNull(plan);
+        Assert.Null(ChainPlan.Of(Animal(Procedural.Tests.Creatures.TestAnimals.Barrel)));
+        int[] loose = [hind.Names.IndexOf("tail"), hind.Names.IndexOf("left ear"), hind.Names.IndexOf("right ear")];
+        Assert.DoesNotContain(-1, loose);
+        var chains = new SwingingChains(hind.Skeleton, hind.Names, plan);
+        var (plain, swung) = (new GaitDriver(hind.Skeleton, hind.Gait), new GaitDriver(hind.Skeleton, hind.Gait));
+        var ground = new HillySurface(6_371_000, height: 0.6, length: 22);
+        var most = new double[loose.Length];
+        double3 up = new(0, 1, 0), heading = new(0, 0, 1);
+        for (var frame = 0; frame < 900; frame++)
+        {
+            var speed = frame < 500 ? hind.Gait.Speed : 0;
+            var turn = frame is > 200 and < 320 ? 0.8 : 0;
+            up += heading * (speed / 60 / 6_371_000);
+            up *= 1 / up.Length();
+            heading = (heading * Math.Cos(turn / 60)) + (double3.Cross(up, heading) * Math.Sin(turn / 60));
+            heading -= up * double3.Dot(heading, up);
+            heading *= 1 / heading.Length();
+            var motion = new CreatureMotion(up, heading, speed, turn);
+            plain.Advance(ground, motion, 1.0 / 60);
+            swung.Advance(ground, motion, 1.0 / 60);
+            chains.Apply(swung.Pose, default, default, 1.0 / 60);
+            for (var i = 0; i < hind.Skeleton.Bones.Length; i++)
+            {
+                var part = Array.IndexOf(loose, i);
+                Assert.True(part >= 0 || swung.Pose.Bones[i] == plain.Pose.Bones[i], $"Frame {frame}: {hind.Names.All[i]} moved.");
+                if (part >= 0)
+                {
+                    var angle = 2 * Math.Acos(Math.Min(1, Math.Abs(Quaternion.Dot(swung.Pose.Bones[i].Rotation, plain.Pose.Bones[i].Rotation))));
+                    most[part] = Math.Max(most[part], angle);
+                    Assert.True(frame < 899 || angle < 0.01, $"{hind.Names.All[i]} is still {angle:F3} rad off its place.");
+                }
+            }
+        }
+
+        TestContext.Current.TestOutputHelper?.WriteLine($"Tail and ears swing by up to {string.Join(", ", most.Select(static a => $"{a * 180 / Math.PI:F1}"))} degrees.");
+        Assert.All(most, static angle => Assert.InRange(angle, 0.02, 0.9));
+
+        static Animal Animal(AnimalPlan plan) =>
+            new AnimalGenerator().Generate(AnimalRecipe.From(plan, plan == AnimalPlan.RedDeerHind ? 1.05f : 0.7f, Seed.From(1)), new GenContext(new GenScratch(0)));
+    }
+
     // A stiff rope that nobody poses anew goes back to how it was made, not to where it was drawn last.
     [Fact]
     public void Apply_WithPullBackAndNoGait_ComesBackToRest()

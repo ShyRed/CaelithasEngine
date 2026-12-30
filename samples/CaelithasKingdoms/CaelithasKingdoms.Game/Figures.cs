@@ -136,9 +136,10 @@ internal sealed class Figures : IDisposable
         }
     }
 
-    // Puts a figure's stones where its driver's Pose has them, or bends an animal into it, and its feet on the grass.
+    // Puts a figure's stones where its driver's Pose has them, or bends an animal into it, and its feet on the grass. seconds: what its time
+    // went on by, for what hangs loose on an animal.
     [HotPath]
-    public void Show(Figure figure, FrameId frame)
+    public void Show(Figure figure, FrameId frame, double seconds = 0)
     {
         var pose = figure.Driver.Pose;
         if (figure.Body.Stone is null && figure.Meshes[0] is { } hide)
@@ -146,6 +147,9 @@ internal sealed class Figures : IDisposable
             var at = new UniversePosition(frame, pose.Origin);
             var body = figure.Stones[0] ??= _game.Rendering.AddMesh(hide, at);
             (body.Position, body.Rotation) = (at, pose.Axes);
+
+            // They have no weight of their own: the pose has them as they hang.
+            figure.Loose?.Apply(pose, default, _game.Rendering.WindAt(at), seconds);
             body.SetPose(pose.Bones);
         }
 
@@ -268,4 +272,13 @@ internal sealed class Figure(WalkerBody body, ImmutableArray<UInt128> keys)
     public float FootRadius { get; } = (body.Stone is null ? 0.1f : 0.24f) * body.Skeleton.Bones[0].Position.Y;
 
     public double Age { get; set; }
+
+    // An animal's tail and ears, if its plan lets them swing.
+    public SwingingChains? Loose { get; } = body.Animal is { } animal ? LooseOf(animal) : null;
+
+    private static SwingingChains? LooseOf(in AnimalRecipe recipe)
+    {
+        var animal = new AnimalGenerator().Generate(recipe, new GenContext(new GenScratch(0)));
+        return ChainPlan.Of(animal) is { } plan ? new SwingingChains(animal.Skeleton, animal.Names, plan, recipe.Seed) : null;
+    }
 }
