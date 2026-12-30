@@ -598,6 +598,9 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         set => _scheduler.GridStep = value;
     }
 
+    // How much farther levels reach for an eye in space (RenderingSettings.OrbitReach). Set before BeginFrame.
+    public double OrbitReach { get; set; } = 1;
+
     // The pixel error selection and eviction weigh a level's own error by. A Node drawn at every second row and column
     // lies four times as far from the ground as its level says, so its level must show a quarter of the error.
     private double LevelPixelError => PixelError / (Step * Step);
@@ -618,18 +621,18 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
 
     private double MinReach(double high) => Math.Max(high * DetailView.DefaultMinReach / _scale, LeastMinReach);
 
-    // How much farther a level reaches for an eye this high over the ground (TerrainOptions.HighReach). In proportion to the
-    // height until it is full: a floor that fell faster than the height would coarsen the ground on the way down.
+    // How much farther a level reaches for an eye this high over the ground (TerrainOptions.HighReach, OrbitReach). Each in proportion to
+    // the height until it is full: a floor that fell faster than the height would coarsen the ground on the way down.
     private double HighReach(in TerrainEye eye)
     {
-        if (_options.HighReach <= 1)
+        if (_options.HighReach <= 1 && OrbitReach <= 1)
         {
             return 1;
         }
 
         var distance = Math.Sqrt(double3.Dot(eye.Position, eye.Position));
         var height = distance > 0 ? distance - _surface.Radius - _surface.Sample(eye.Position * (1 / distance)).Height : 0;
-        return Math.Clamp(height / TerrainOptions.HighReachFrom, 1, _options.HighReach);
+        return Math.Max(Math.Clamp(height / TerrainOptions.HighReachFrom, 1, _options.HighReach), OrbitReach * Math.Min(1, height / TerrainOptions.OrbitReachFrom));
     }
 
     // What the GPU cull's pyramids hid of the Nodes in view, read back by TerrainDraw two Frames late.
