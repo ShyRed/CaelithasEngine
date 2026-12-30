@@ -73,6 +73,97 @@ public sealed class ExposureMeterTests
         Assert.Throws<ArgumentOutOfRangeException>(() => (settings with { CompensationCurve = [new(0, 0), new(0.5, -1)] }).Validate());
     }
 
+    // Ground that fills the picture, by its stops against a grey card in the open light: salt of reflectance 0.6 lies 1.74 over it,
+    // sand of 0.35 0.96. By day each shows at Middle Grey, as grass does. At a low sun land as far above the open light is dark
+    // land under a bright sky: the exposure goes with the sky, as it did when one curve counted all day. Dark ground doesn't
+    // care, and a game that sets one curve keeps it at any sun.
+    [Theory]
+    [InlineData(1.74, 60, 0)]
+    [InlineData(0.96, 60, 0)]
+    [InlineData(1.74, 16, 0)]
+    [InlineData(1.74, 12, -0.76)]
+    [InlineData(1.74, 8, -1.52)]
+    [InlineData(1.74, 1, -1.52)]
+    [InlineData(1.74, -20, -1.52)]
+    [InlineData(-0.5, 60, 0)]
+    [InlineData(-0.5, 1, 0)]
+    [InlineData(-3, 60, -0.75)]
+    [InlineData(-3, 1, -0.75)]
+    public void Bright_ground_shows_at_Middle_Grey_by_day_and_only_a_low_sun_darkens_it(double relativeEv, double sunDegrees, double expectedStops)
+    {
+        const double Open = 0.5;
+        var histogram = new uint[ExposureMeter.Bins];
+        Count(histogram, ExposureMeter.MiddleGrey * Open * Math.Pow(2, relativeEv), 100);
+        var allDay = AutoExposure.Landscape with { CompensationCurve = AutoExposure.Landscape.LowSunCurve!.Value, LowSunCurve = null };
+        AutoExposure.Landscape.Validate();
+
+        Assert.Equal(expectedStops, Shown(AutoExposure.Landscape, sunDegrees), 0.12);
+        Assert.Equal(Shown(AutoExposure.Landscape, 8), Shown(allDay, sunDegrees), 1e-9);
+        Assert.Throws<ArgumentOutOfRangeException>(() => (allDay with { LowSunCurve = [new(0, 0), new(0.5, -1)] }).Validate());
+        Assert.Throws<ArgumentOutOfRangeException>(() => (allDay with { LowSunAltitude = 0.3, HighSunAltitude = 0.3 }).Validate());
+
+        double Shown(AutoExposure settings, double degrees)
+        {
+            Assert.True(ExposureMeter.TryMeter(histogram, 10, settings, Open, localLights: false, out var target, sunAltitude: degrees * Math.PI / 180));
+            return Math.Log2(Open) + relativeEv + 10 - target;
+        }
+    }
+
+    // A morning over salt, from night to a high sun, at the sample's pace (a day in 72 minutes) and ten times
+    // faster, through the whole loop with its three Frames of delay: the exposure follows the light and the rule's end without a
+    // jump or a swing. It opens a little while the rule ends, as the salt brightens faster in the picture than under the sun.
+    [Theory]
+    [InlineData(20)]
+    [InlineData(200)]
+    public void The_exposure_follows_a_rising_sun_over_salt_without_a_jump(double daySpeed)
+    {
+        const double Seconds = 1.0 / 60;
+        var settings = AutoExposure.Landscape;
+        var histogram = new uint[ExposureMeter.Bins];
+        var drawnAt = new Queue<(double Ev, double Sun)>();
+        var (ev, fastest, turns, way, last) = (double.NaN, 0.0, 0, 0, double.NaN);
+        for (var sun = 0.0; sun < 50; sun += 360.0 / 86_400 * daySpeed * Seconds)
+        {
+            // The open light in EV100 of a grey card: the sun's by its height through the air, and the sky's.
+            var sine = Math.Sin(sun * Math.PI / 180);
+            var lux = (128_000 * sine * Math.Exp(-0.21 / (sine + 0.03))) + (800 + (17_000 * sine));
+            var open = Math.Log2(lux / Math.PI / 1.2);
+            if (double.IsNaN(ev))
+            {
+                ev = open + 1.74 + 1.52;
+            }
+
+            drawnAt.Enqueue((ev, sun));
+            if (drawnAt.Count <= 3)
+            {
+                continue;
+            }
+
+            var (frameEv, frameSun) = drawnAt.Dequeue();
+            histogram.AsSpan().Clear();
+            var white = Math.Pow(2, open - frameEv);
+            Count(histogram, 0.6 * white, 1_000);
+            Assert.True(ExposureMeter.TryMeter(histogram, frameEv, settings, white, localLights: false, out var target, sunAltitude: frameSun * Math.PI / 180));
+            ev = ExposureMeter.Adapt(ev, target, Seconds, settings);
+            if (Math.Abs(ev - last) > 0.05)
+            {
+                var now = Math.Sign(ev - last);
+                turns += way != 0 && now != way ? 1 : 0;
+                (way, last) = (now, ev);
+            }
+            else if (double.IsNaN(last))
+            {
+                last = ev;
+            }
+
+            fastest = Math.Max(fastest, Math.Abs(target - ev));
+        }
+
+        TestContext.Current.TestOutputHelper?.WriteLine($"{daySpeed} times: at most {fastest:F3} EV behind, turns {turns} times");
+        Assert.InRange(fastest, 0, 0.7);
+        Assert.InRange(turns, 0, 2);
+    }
+
     // A fire at night: its circle shows a stop under grey however much of the picture past it is black, where a mean of logs
     // alone opens the exposure until the circle blows out. By day, or without a local light, the same picture meters as ever.
     [Theory]
