@@ -183,10 +183,12 @@ public sealed class SwingingChainsTests
         var ground = new HillySurface(6_371_000, height: 0.6, length: 22);
         var most = new double[loose.Length];
         double3 up = new(0, 1, 0), heading = new(0, 0, 1);
+        var (speed, turn) = (0.0, 0.0);
         for (var frame = 0; frame < 900; frame++)
         {
-            var speed = frame < 500 ? hind.Gait.Speed : 0;
-            var turn = frame is > 200 and < 320 ? 0.8 : 0;
+            // As gently as the sample's hinds: they gain and lose 0.7 m/s a second, and turn by 0.5 rad/s at most, gained at 0.6 rad/s2.
+            speed = frame < 500 ? Math.Min(speed + (0.7 / 60), hind.Gait.Speed) : Math.Max(speed - (0.7 / 60), 0);
+            turn = frame is > 200 and < 320 ? Math.Min(turn + (0.6 / 60), 0.5) : Math.Max(turn - (0.6 / 60), 0);
             up += heading * (speed / 60 / 6_371_000);
             up *= 1 / up.Length();
             heading = (heading * Math.Cos(turn / 60)) + (double3.Cross(up, heading) * Math.Sin(turn / 60));
@@ -204,13 +206,13 @@ public sealed class SwingingChainsTests
                 {
                     var angle = 2 * Math.Acos(Math.Min(1, Math.Abs(Quaternion.Dot(swung.Pose.Bones[i].Rotation, plain.Pose.Bones[i].Rotation))));
                     most[part] = Math.Max(most[part], angle);
-                    Assert.True(frame < 899 || angle < 0.01, $"{hind.Names.All[i]} is still {angle:F3} rad off its place.");
+                    Assert.True(frame < 899 || angle < 0.005, $"{hind.Names.All[i]} is still {angle:F3} rad off its place.");
                 }
             }
         }
 
         TestContext.Current.TestOutputHelper?.WriteLine($"Tail and ears swing by up to {string.Join(", ", most.Select(static a => $"{a * 180 / Math.PI:F1}"))} degrees.");
-        Assert.All(most, static angle => Assert.InRange(angle, 0.02, 0.9));
+        Assert.All(most, static angle => Assert.InRange(angle, 0.01, 0.9));
 
         static Animal Animal(AnimalPlan plan) =>
             new AnimalGenerator().Generate(AnimalRecipe.From(plan, plan == AnimalPlan.RedDeerHind ? 1.05f : 0.7f, Seed.From(1)), new GenContext(new GenScratch(0)));
