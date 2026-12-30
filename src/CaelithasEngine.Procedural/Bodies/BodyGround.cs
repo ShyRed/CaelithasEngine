@@ -959,11 +959,6 @@ public sealed class BodyGround : IExactGround
 
         public override void LetGo() => (_ground, _coarse, _small) = (null!, null, null);
 
-        // Those every region holds, where the body asks for water in them.
-        private LakeField? LakesOf(BodyWaters? waters) => waters is not null && _ground.Recipe.Lakes.HaveWater
-            ? LakeField.Of(_ground.Coarse, waters.Held, new FineGround(_ground.Shape!, BodyGrid.Whole(_ground.Cut.FineSize)), RiverField.SizeOf(_ground.Recipe.Radius, _ground.Cut.FineSize), BodyNature.Of(_ground.Recipe).Lapse)
-            : null;
-
         protected override void Work()
         {
             // Without a share of them no river has a bed. The ground is made all the same, for its mountains.
@@ -984,7 +979,7 @@ public sealed class BodyGround : IExactGround
 
             if (isDone && Interlocked.Exchange(ref _ground._isMade, 1) == 0)
             {
-                var field = new RiverField(_ground.Recipe.Seed, _ground.Recipe.Radius, _ground.Cut.FineSize, waters, share, LakesOf(waters));
+                var field = new RiverField(_ground.Recipe.Seed, _ground.Recipe.Radius, _ground.Cut.FineSize, waters, share, waters?.Lakes);
                 _coarse = new MapGround(_ground.Shape!, field, _ground.ErrorsOf(_ground.Shape!, MapGround.SmoothOctaves));
                 _errors = _coarse.LevelErrors(_ground.Shape!.Strongest);
                 _small = waters is null || !SmallRivers.AreOn(_ground.Recipe, _ground.Coarse.Grid.Count) ? null : new SmallRivers(_ground.Cut, _ground.Shape!, waters, _ground.Recipe);

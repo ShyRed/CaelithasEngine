@@ -24,7 +24,7 @@ internal static class DryBasins
         {
             if (layer[cell] >= 0 && loss.TryGetValue(layer[cell], out var before))
             {
-                loss[layer[cell]] = before + ((long)(water.LossIn(cell) * Erosion.UnitsPerMetre) * map.Grid.Area(cell));
+                loss[layer[cell]] = before + (water.UnitsIn(cell) * map.Grid.Area(cell));
             }
         }
 

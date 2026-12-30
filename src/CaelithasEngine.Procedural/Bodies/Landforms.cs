@@ -42,9 +42,9 @@ public readonly record struct Landforms : IRecipe
     {
     }
 
-    /// <summary>As much of every kind as the body would have by itself, from its Seed and mass; but no <see cref="Archipelagos"/>, no
-    /// <see cref="YoungRanges"/> and no craters yet, which change the ground of every planet made this way.</summary>
-    public static Landforms Natural { get; } = new() { VolcanoChains = null, SteepVolcanoes = null, OldRanges = null };
+    /// <summary>As much of every kind as the body would have by itself, from its Seed and mass; but no <see cref="Archipelagos"/> and no
+    /// craters yet, which change the ground of every planet made this way.</summary>
+    public static Landforms Natural { get; } = new() { VolcanoChains = null, SteepVolcanoes = null, OldRanges = null, YoungRanges = null };
 
     /// <summary>How many hotspots under the crust build volcanoes, 0 to <see cref="MostAmount"/> times Earth's. A plate that
     /// moves over one carries each volcano away, so they stand in a row: the youngest is the highest, older ones sink until the
@@ -62,6 +62,7 @@ public readonly record struct Landforms : IRecipe
     /// <summary>How far mountain land that still rises stands in walls and sharp crests, 0 to <see cref="MostYoungRanges"/>: 1 is like the
     /// Alps, 0 leaves it to soft hills. It moves no river, no coast and no lake, and leaves worn ranges, volcanoes and low hills as they
     /// are. It needs no other Bake: only the ground close up changes.</summary>
+    /// <remarks>Null asks for as much as the body would have by itself, 0.6 to 1.4 where it has plates.</remarks>
     public double? YoungRanges { get; init; } = 0;
 
     /// <summary>How much of a body's shelves is thick with small islands, 0 to <see cref="MostAmount"/> times Earth's: archipelagos such as the

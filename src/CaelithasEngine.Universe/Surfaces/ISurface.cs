@@ -82,7 +82,7 @@ public interface ISurface
     /// <see cref="Bounds"/>.
     /// </para>
     /// <para>
-    /// It is for what is drawn. On walls a point in 1,000 may lie farther off, up to three times as far, so nothing that things stand on may count on it.
+    /// It is for what is drawn. On walls a point in 1,000 may lie farther off, up to three times as far, and on grids finer than a metre some by up to a metre, so nothing that things stand on may count on it.
     /// </para>
     /// <para>
     /// A Surface that wraps another must forward it, or what is deep and narrow is drawn coarse.

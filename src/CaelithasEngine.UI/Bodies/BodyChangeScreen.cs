@@ -140,10 +140,10 @@ internal sealed class BodyChangeScreen : IScreen
             }
 
             // Steep volcanoes and archipelagos only by their own rows until their look is approved.
-            Load(open with { Landforms = open.Landforms with { SteepVolcanoes = 0, Archipelagos = 0, YoungRanges = 0 } });
+            Load(open with { Landforms = open.Landforms with { SteepVolcanoes = 0, Archipelagos = 0 } });
         }
 
-        ui.Tooltip("Light and Seed decide all. Adds volcanoes and old mountains.");
+        ui.Tooltip("Light and Seed decide all. Adds volcanoes and mountains, old and young.");
         if (ui.Button("Undo all changes"))
         {
             StartFrom(_opened, _openedStart);

@@ -62,8 +62,11 @@ internal sealed class RiverCells
     /// themselves.</summary>
     public long Number { get; } = Interlocked.Increment(ref _made);
 
+    /// <summary>The region's lakes with water in the ground; null for none.</summary>
+    public LakeField? Lakes { get; init; }
+
     /// <summary>What it keeps in memory, without the rivers.</summary>
-    public long Bytes => 2L * sizeof(float) * _levels.Length;
+    public long Bytes => (2L * sizeof(float) * _levels.Length) + (Lakes?.Bytes ?? 0);
 
     /// <summary>Puts nodes in an order that follows from the cells they and the next ones stand in.</summary>
     public void Sort(List<int> nodes) => nodes.Sort(_order);
