@@ -134,7 +134,7 @@ public sealed class BannerGenerator : Generator<BannerRecipe, BannerBundle>
             var (above, below) = (i > 1 ? bands[(i / 2) - 1] : (BannerBand?)null, i / 2 < bands.Length ? bands[i / 2] : (BannerBand?)null);
             var isBand = i % 2 == 1;
             var start = isBand ? Line(below!.Value.From, below.Value) : i == 0 ? static _ => 0 : Line(above!.Value.To, above.Value);
-            var end = isBand ? Line(below!.Value.To, below.Value) : below is { } next ? Line(next.From, next) : Hem;
+            var end = isBand ? below!.Value.To == 1 ? Hem : Line(below.Value.To, below.Value) : below is { } next ? Line(next.From, next) : Hem;
             var (from, to) = (isBand ? below!.Value.From : i == 0 ? 0 : above!.Value.To, isBand ? below!.Value.To : below?.From ?? 1);
             if (to - from < 1e-3 && !isBand)
             {

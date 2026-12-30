@@ -66,6 +66,18 @@ public sealed class BannerGeneratorTests
         Assert.Equal(4, banner.Mesh.Levels.Length);
     }
 
+    // The starting patterns can be made, and a last band that goes on to the hem colours the points.
+    [Fact]
+    public void Starting_patterns_can_be_made_and_a_foot_reaches_its_points()
+    {
+        foreach (var recipe in (BannerRecipe[])[Procedural.Banners.Banners.Lined(Seed.From(1)), Procedural.Banners.Banners.Footed(Seed.From(1)), Procedural.Banners.Banners.Pointed(Seed.From(1)), Procedural.Banners.Banners.Pennant(Seed.From(1))])
+        {
+            var level = new BannerGenerator().Generate(recipe, new GenContext(new GenScratch(8 << 20))).Mesh.Levels[0];
+            var farthest = level.Vertices.ToArray().MaxBy(v => recipe.Edge == BannerEdge.Top ? -v.Position.Y : v.Position.X);
+            Assert.Equal(Pack(recipe.Bands is [.., { To: 1 } foot] ? foot.Colour : recipe.Colour), farthest.Color);
+        }
+    }
+
     // The colour of cloth and of its bands meets along four lines: there every vertex of one side has one of the other's at its place.
     private static void AssertOnePiece(DetailLevel level, BannerRecipe recipe, int columnsMeet)
     {

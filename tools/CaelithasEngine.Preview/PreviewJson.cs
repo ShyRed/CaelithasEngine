@@ -1,6 +1,5 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using CaelithasEngine.Procedural.Banners;
 using CaelithasEngine.Procedural.Textures;
 using CaelithasEngine.Procedural.Wood;
 
@@ -79,7 +78,7 @@ internal sealed record LockEntry(
     ReadCommentHandling = JsonCommentHandling.Skip,
     AllowTrailingCommas = true,
     RespectRequiredConstructorParameters = true,
-    Converters = [typeof(JsonStringEnumConverter<MaterialTemplate>), typeof(JsonStringEnumConverter<WoodEnd>), typeof(JsonStringEnumConverter<BannerEdge>)])]
+    Converters = [typeof(JsonStringEnumConverter<MaterialTemplate>), typeof(JsonStringEnumConverter<WoodEnd>)])]
 [JsonSerializable(typeof(PreviewReport))]
 [JsonSerializable(typeof(PreviewLock))]
 internal sealed partial class PreviewJson : JsonSerializerContext

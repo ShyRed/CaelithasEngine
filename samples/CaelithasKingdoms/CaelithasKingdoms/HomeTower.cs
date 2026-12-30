@@ -99,4 +99,13 @@ public readonly record struct HomeTower(Seed Seed, double Ahead, double Azimuth,
 /// <param name="Site">Its axes, their origin on its floor.</param>
 /// <param name="Fire">The ground in the lee of the high corner, where a campfire goes, in metres from the body's centre.</param>
 /// <param name="Strips">The ground under its walls and about the fire, for the grass.</param>
-public sealed record HomeTowerPlace(StoneBuildingRecipe Recipe, HomeSite Site, double3 Fire, ImmutableArray<GrassStrip> Strips);
+public sealed record HomeTowerPlace(StoneBuildingRecipe Recipe, HomeSite Site, double3 Fire, ImmutableArray<GrassStrip> Strips)
+{
+    /// <summary>The tower's axes with their origin where a banner's beam leaves the wall.</summary>
+    /// <param name="banner">The banner.</param>
+    public HomeSite BannerSite(HomeBanner banner)
+    {
+        var at = banner.On(Recipe.Corners[0].Position.X);
+        return Site with { Origin = Site.Origin + (Site.X * at.X) + (Site.Y * at.Y) + (Site.Z * at.Z) };
+    }
+}

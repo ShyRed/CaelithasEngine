@@ -17,7 +17,7 @@ public enum BannerEdge
 
 /// <summary>A strip across a banner in another colour, with an edge that may run in waves.</summary>
 /// <param name="From">Where it begins, as a share of the banner's length from its fixed edge.</param>
-/// <param name="To">Where it ends.</param>
+/// <param name="To">Where it ends; 1 for a last one that goes on to the hem, points included.</param>
 /// <param name="Colour">Its colour, linear.</param>
 /// <param name="Wave">How far its edges swing to each side, as a share of the length: 0 for straight ones.</param>
 /// <param name="Waves">How many waves its edges have.</param>
@@ -27,8 +27,8 @@ public readonly record struct BannerBand(double From, double To, Vector3 Colour,
 /// <remarks>The middle of the fixed edge is the origin. It is flat but for its folds; wind and weight shape it while the game runs.</remarks>
 /// <example>
 /// <code>
-/// // Yellow, a blue bar with waves, two points; and a long red pennant on a pole.
-/// var banner = new BannerRecipe(Seed.From(1)) { Colour = yellow, Bands = [new BannerBand(0.3, 0.5, blue, Wave: 0.02)] };
+/// // Red with a pale foot, two points; and a long red pennant on a pole. More in Banners.
+/// var banner = new BannerRecipe(Seed.From(1)) { Colour = red, Bands = [new BannerBand(0.6, 1, pale, Wave: 0.02)] };
 /// var pennant = new BannerRecipe(Seed.From(2)) { Edge = BannerEdge.Side, Width = 0.5, Length = 2, Taper = 0.1, Tails = 1, Colour = red };
 /// </code>
 /// </example>
@@ -97,12 +97,12 @@ public readonly record struct BannerRecipe(Seed Seed) : IRecipe
         var most = 1 - (Tails > 0 ? TailLength : 0);
         foreach (var band in bands)
         {
-            if (!(band.Wave is >= 0 and <= 0.2 && band.Waves is >= 0 and <= 8 && band.From - band.Wave >= from && band.To - band.From >= 0.01 && band.To + band.Wave <= most) || bands.Length > MaxBands)
+            if (!(band.Wave is >= 0 and <= 0.2 && band.Waves is >= 0 and <= 8 && band.From - band.Wave >= from && band.To - band.From >= 0.01 && (band.To == 1 ? band.From + band.Wave < most : band.To + band.Wave <= most)) || bands.Length > MaxBands)
             {
-                throw new ArgumentException($"{band} doesn't fit: up to {MaxBands} Bands follow each other from the fixed edge, waves included, and end before the points begin, at {most:0.##}.");
+                throw new ArgumentException($"{band} doesn't fit: up to {MaxBands} Bands follow each other from the fixed edge, waves included, and end before the points begin, at {most:0.##}, or at 1 with the cloth.");
             }
 
-            from = band.To + band.Wave;
+            from = band.To == 1 ? double.PositiveInfinity : band.To + band.Wave;
         }
     }
 

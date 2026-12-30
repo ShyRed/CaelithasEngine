@@ -35,6 +35,9 @@ internal sealed class HomeStructures : IDisposable
 
     private readonly Renderer _renderer;
     private readonly FrameId _body;
+    private readonly AssetCache _cache;
+    private readonly GenerationPool _pool;
+    private readonly ILogger _logger;
     private readonly GenerationScheduler _scheduler;
     private readonly GeneratorRequests<MaterialRecipe, MaterialTextures> _maps;
     private readonly GeneratorRequests<WallRecipe, WallBundle> _walls;
@@ -55,12 +58,13 @@ internal sealed class HomeStructures : IDisposable
     private int _arrived;
     private bool _visible = true;
     private int _finestLevel;
+    private TowerBanner? _banner;
 
     // finestLevel: the finest Detail Level of buildings to draw, by the Graphics Quality. logger: hears of a Generator that failed; what it
     // was to make then never shows.
     public HomeStructures(Renderer renderer, AssetCache cache, GenerationPool pool, FrameId body, int finestLevel, ILogger logger)
     {
-        (_renderer, _body, _finestLevel) = (renderer, body, finestLevel);
+        (_renderer, _body, _finestLevel, _cache, _pool, _logger) = (renderer, body, finestLevel, cache, pool, logger);
         _scheduler = new GenerationScheduler(
             new GenerationOptions { Band = GenerationBand.Placement, ScratchBytes = 16 << 20, IntegrationBudget = TimeSpan.FromMilliseconds(1) }, cache, logger: logger, pool: pool);
         _maps = _scheduler.Add(
@@ -89,9 +93,9 @@ internal sealed class HomeStructures : IDisposable
 
     // Whether every piece is handed over, or none is still to come: a Generator that failed was logged, and what is missing
     // stays missing.
-    public bool IsWhole => _materials is null
+    public bool IsWhole => _banner is null or { IsWhole: true } && (_materials is null
         ? _maps.HasFailed(_stoneMaps.Key)
-        : _arrived + Failed() == _asked && _instances.Count == _pieces.Count;
+        : _arrived + Failed() == _asked && _instances.Count == _pieces.Count);
 
     // Off while the player is on another world.
     public bool Visible
@@ -102,6 +106,7 @@ internal sealed class HomeStructures : IDisposable
             if (_visible != value)
             {
                 _visible = value;
+                _banner?.Visible = value;
                 Clear();
             }
         }
@@ -143,14 +148,22 @@ internal sealed class HomeStructures : IDisposable
         }
     }
 
+    // Hangs the banner on the tower, or takes it away.
+    public void Hang(HomeTowerPlace tower, HomeBanner? banner)
+    {
+        _banner?.Dispose();
+        _banner = banner is { } recipe ? new TowerBanner(_renderer, _cache, _pool, _body, recipe, tower.BannerSite(recipe), _logger) { Visible = _visible } : null;
+    }
+
     // The pieces made so far, whether they are drawn already or not, and the colliders of each.
     public int Pieces => _pieces.Count;
 
     public (PhysicsDescription Colliders, double3 At, doubleQuat Turn) CollidersOf(int piece) => (_pieces[piece].Mesh.Physics, _pieces[piece].At, _pieces[piece].Turn);
 
-    // Once a Frame, before the renderer draws.
-    public void Frame()
+    // Once a Frame, before the renderer draws. seconds: what the game's time went on by. eye: the player's, from the body's centre.
+    public void Frame(double seconds, double3 eye)
     {
+        _banner?.Frame(seconds, eye);
         _scheduler.Integrate();
         if (!_visible || _instances.Count == _pieces.Count || !HasMaterials())
         {
@@ -171,6 +184,7 @@ internal sealed class HomeStructures : IDisposable
     public void Dispose()
     {
         Visible = false;
+        _banner?.Dispose();
         _scheduler.Dispose();
         DisposeMeshes();
 

@@ -1,4 +1,3 @@
-using System.Numerics;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using CaelithasEngine.Core.Generation;
@@ -7,18 +6,11 @@ using CaelithasEngine.Procedural.Banners;
 namespace CaelithasEngine.Preview.Generators;
 
 /// <summary>A banner's Recipe file.</summary>
-/// <param name="Edge">Which edge is fixed.</param>
-/// <param name="Width">Metres.</param>
-/// <param name="Length">Metres.</param>
-/// <param name="Taper">How wide it is at its far end.</param>
-/// <param name="Tails">How many points it ends in.</param>
-/// <param name="TailLength">How far they reach beyond the cloth between them.</param>
+/// <param name="Pattern">Which of the starting patterns: <c>lined</c>, <c>footed</c>, <c>pointed</c> or <c>pennant</c>.</param>
 /// <param name="Folds">How deep its folds are.</param>
-/// <param name="Banded">Whether it has a pale band with waves.</param>
-internal sealed record BannerFile(
-    BannerEdge Edge = BannerEdge.Top, double Width = 0.95, double Length = 2.3, double Taper = 1, int Tails = 2, double TailLength = 0.2, double Folds = 0.035, bool Banded = true);
+internal sealed record BannerFile(string Pattern = "lined", double Folds = 0.035);
 
-/// <summary><see cref="BannerGenerator"/> in the tool: red cloth at rest, before any wind.</summary>
+/// <summary><see cref="BannerGenerator"/> in the tool: the starting patterns at rest, before any wind.</summary>
 internal sealed class BannerPreview : PreviewGenerator<BannerFile>
 {
     private static readonly BannerGenerator Generator = new();
@@ -30,7 +22,7 @@ internal sealed class BannerPreview : PreviewGenerator<BannerFile>
 
     public override int LookRevision => Generator.LookRevision;
 
-    public override string Summary => """a banner, flag or pennant at rest: {"edge": "top|side", "width": 0.95, "length": 2.3, "taper": 1, "tails": 2, "tailLength": 0.2, "folds": 0.035, "banded": true}""";
+    public override string Summary => """a banner or pennant at rest: {"pattern": "lined|footed|pointed|pennant", "folds": 0.035}""";
 
     protected override JsonTypeInfo<BannerFile> FileType => File;
 
@@ -50,11 +42,14 @@ internal sealed class BannerPreview : PreviewGenerator<BannerFile>
 
     private sealed class Recipe(BannerFile file) : PreviewRecipe
     {
-        public static BannerRecipe For(BannerFile file, ulong seed) => new(Seed.From(seed))
+        public static BannerRecipe For(BannerFile file, ulong seed) => (file.Pattern switch
         {
-            Edge = file.Edge, Width = file.Width, Length = file.Length, Taper = file.Taper, Tails = file.Tails, TailLength = file.TailLength, Folds = file.Folds,
-            Colour = new Vector3(0.36f, 0.035f, 0.025f), Bands = file.Banded ? [new BannerBand(0.3, 0.42, new Vector3(0.72f, 0.6f, 0.36f), Wave: 0.02)] : [],
-        };
+            "lined" => Banners.Lined(Seed.From(seed)),
+            "footed" => Banners.Footed(Seed.From(seed)),
+            "pointed" => Banners.Pointed(Seed.From(seed)),
+            "pennant" => Banners.Pennant(Seed.From(seed)),
+            _ => throw new ArgumentException($"There is no pattern \"{file.Pattern}\"; write \"lined\", \"footed\", \"pointed\" or \"pennant\"."),
+        }) with { Folds = file.Folds };
 
         public override UInt128 Key(ulong seed) => Generator.Key(For(file, seed));
 
