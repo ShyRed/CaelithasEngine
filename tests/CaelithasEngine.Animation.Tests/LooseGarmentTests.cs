@@ -13,21 +13,29 @@ public sealed class LooseGarmentTests
 
     // The same tunic on a slim person and a broad one, and on two crossed sticks. All through a walk with bends, a stop and a turn on the spot, half of
     // it with an arm raised for a torch, nothing it hides comes through it: from there the way out of the body always meets cloth. What it hides isn't drawn, so a
-    // place that did come through would be a hole.
+    // place that did come through would be a hole. A scarf does the same on a head, and mouth and chin lie behind it.
     [Theory]
     [Trait("Category", "Slow")]
-    [InlineData("slim")]
-    [InlineData("broad")]
-    [InlineData("scarecrow")]
-    public void A_tunic_keeps_what_it_hides_inside_through_a_walk(string who)
+    [InlineData("slim", "tunic", 0.2)]
+    [InlineData("broad", "tunic", 0.2)]
+    [InlineData("scarecrow", "tunic", 0.2)]
+    [InlineData("broad", "scarf", 0.02)]
+    public void Loose_cloth_keeps_what_it_hides_inside_through_a_walk(string who, string what, double least)
     {
         var (form, human) = who == "scarecrow" ? (Sticks(), null) : Person(who);
-        var tailor = new GarmentTailor(Garment.Tunic, form, Seed.From(5));
+        var tailor = new GarmentTailor(what == "scarf" ? Garment.Scarf : Garment.Tunic, form, Seed.From(5));
         var cloth = MeshDraft.Take(new GenScratch(32 << 20), 40_000, 120_000);
         tailor.Lay(ref cloth, level: 0);
         var level = cloth.ToDetailLevel();
         var hidden = Enumerable.Range(0, form.Points.Length).Where(tailor.Hides).ToArray();
-        Assert.True(hidden.Length > 0.2 * form.Points.Length, $"{who}: {hidden.Length} of {form.Points.Length} points are hidden");
+        Assert.True(hidden.Length > least * form.Points.Length, $"{who}, {what}: {hidden.Length} of {form.Points.Length} points are hidden");
+        if (what == "scarf")
+        {
+            var atRest = new Grid(Posed(level.Vertices, level.Weights, form.Joints, Rest(form)), level.Indices);
+            var face = form.Points.Where(at => at.Y > human!.EyeHeight - 0.11f && at.Y < human.EyeHeight - 0.055f && Math.Abs(at.X) < 0.03f && at.Z > 0.1f).ToArray();
+            Assert.True(face.Length > 20 && Array.TrueForAll(face, at => atRest.Meets(at, Vector3.UnitZ, 0.2f)), $"{who}: a mouth of {face.Length} points shows");
+        }
+
         var (worst, through) = ("", new Dictionary<string, int>());
         foreach (var (pose, bones) in human is null ? [("at rest", Rest(form))] : Poses(human))
         {
@@ -51,7 +59,20 @@ public sealed class LooseGarmentTests
             }
         }
 
-        Assert.True(through.Count == 0, $"{who}: places come through on {string.Join(", ", through)}, such as {worst}");
+        Assert.True(through.Count == 0, $"{who}, {what}: places come through on {string.Join(", ", through)}, such as {worst}");
+    }
+
+    // A piece that would give a mesh of nothing is refused as soon as somebody asks for it, before a key is made of it, and by what is wrong with it.
+    [Fact]
+    public void A_broken_piece_is_refused_by_name()
+    {
+        var trunk = Garment.Tunic.Wraps[0];
+        foreach (var (what, broken) in ((string, GarmentWrap)[])[("Pulls", trunk with { Pulls = default }), ("Pulls", trunk with { Pulls = [new(1, 0, Reach: 0, 0.01f)] }), ("Creased", trunk with { Creased = (0, 0) })])
+        {
+            var look = HumanLook.Traveller with { Wears = [Garment.Tunic with { Wraps = [broken] }] };
+            var fault = Assert.Throws<ArgumentException>(() => new HumanMeshGenerator().Key(new HumanMeshRecipe(HumanRecipe.From(1.7f, Seed.From(1)), look)));
+            Assert.Contains(what, fault.Message, StringComparison.Ordinal);
+        }
     }
 
     private static (GarmentForm Form, Human? Human) Person(string who)
@@ -60,7 +81,7 @@ public sealed class LooseGarmentTests
             ? HumanRecipe.From(1.55f, Seed.From(3)) with { Male = 0, Muscle = 0.35f, Weight = 0.2f }
             : HumanRecipe.From(1.85f, Seed.From(4)) with { Male = 1, Muscle = 0.85f, Weight = 0.65f, Shoulders = 1.06f };
         var human = new HumanGenerator().Generate(recipe, new GenContext(new GenScratch(0)));
-        var level = new HumanMeshGenerator().Generate(new HumanMeshRecipe(recipe, HumanLook.Traveller), new GenContext(new GenScratch(64 << 20))).Levels[0];
+        var level = new HumanMeshGenerator().Generate(new HumanMeshRecipe(recipe, HumanLook.Traveller with { Wears = [.. HumanLook.Traveller.Wears.Where(static garment => garment is TightGarment)] }), new GenContext(new GenScratch(64 << 20))).Levels[0];
         return (new GarmentForm([.. level.Vertices.ToArray().Select(static vertex => vertex.Position)], [.. level.Weights], human.Names, human.Skeleton.Joints), human);
     }
 
