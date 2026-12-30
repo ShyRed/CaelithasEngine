@@ -23,7 +23,7 @@ internal sealed class TowerBanner : IDisposable
     private const double Gravity = 9.81;
 
     // The share of the wind it takes. In a real breeze of 7 m/s cloth fixed at its top streams nearly level, and nobody sees its pattern.
-    private const double Calm = 0.6;
+    private const double Calm = 0.5;
 
     // Swung every Frame up to here, every second one up to there, and beyond it hangs as it was: too small to see, and then its shadow rests too.
     private const double Near = 25;

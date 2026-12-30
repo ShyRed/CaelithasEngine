@@ -8,7 +8,7 @@ namespace CaelithasEngine.Bench.Benchmarks;
 
 /// <summary>
 /// What a joint of a chain costs a step (<see cref="SwingingChains"/>), the pose included: Frames of 1/30 s, four steps each.
-/// <c>Animation.ChainJointInWind</c> is a banner's, 4 chains of 6 that flutter; <c>Animation.ChainJointOfTail</c> a tail's of 3, pulled back to
+/// <c>Animation.ChainJointInWind</c> is a banner's, 4 linked chains of 6 that flutter; <c>Animation.ChainJointOfTail</c> a tail's of 3, pulled back to
 /// its pose on a body that moves. Neither ever rests.
 /// </summary>
 internal sealed class ChainJoints(bool isTail) : Benchmark
@@ -44,6 +44,7 @@ internal sealed class ChainJoints(bool isTail) : Benchmark
         var plan = new ChainPlan
         {
             Chains = [.. Enumerable.Range(0, _chains).Select(c => new Chain([.. Enumerable.Range(0, _bones).Select(i => $"{c}.{i}")]))],
+            IsLinked = !isTail,
             Joint = isTail ? new ChainJoint { PullBack = 2.5f, Drag = 3, Weight = 0 } : new ChainJoint { Air = 2, Drag = 0.5f, Flutter = 0.25f },
         };
         _swinging = new SwingingChains(skeleton, new BoneNames(names.ToImmutable()), plan);

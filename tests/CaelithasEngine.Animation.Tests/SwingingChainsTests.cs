@@ -204,9 +204,9 @@ public sealed class SwingingChainsTests
     // chain never gets longer than cloth gives, nor so short that they pass through each other. What blows squarely against it lifts it more
     // than what blows along it.
     [Theory]
-    [InlineData(0.5f, 0.3f)]
-    [InlineData(0.1f, 0.8f)]
-    public void Apply_LinkedInWind_StaysOnePieceOfCloth(float slack, float closest)
+    [InlineData(0.5f, 0.3f, 0.5f)]
+    [InlineData(0.1f, 0.8f, 0.35f)]
+    public void Apply_LinkedInWind_StaysOnePieceOfCloth(float slack, float closest, float most)
     {
         var (skeleton, names, chains) = Cloth(strips: 4, bones: 6);
         var plan = new ChainPlan { Chains = chains, IsLinked = true, Slack = slack, Joint = new ChainJoint { Air = 1.7f, Drag = 0.5f, Flutter = 0.25f } };
@@ -215,7 +215,7 @@ public sealed class SwingingChainsTests
         {
             var swinging = new SwingingChains(skeleton, names, plan);
             var pose = new Pose(skeleton);
-            var (shortest, longest, lift) = (1f, 1f, 0f);
+            var (shortest, longest, lift, aside, highest) = (1f, 1f, 0f, 0f, float.MinValue);
             for (var frame = 0; frame < 600; frame++)
             {
                 swinging.Apply(pose, Down, new double3(x, 0, z), 1.0 / 60);
@@ -230,9 +230,15 @@ public sealed class SwingingChainsTests
                 }
 
                 lift += frame >= 200 ? (pose.Bones[6].Position.Y + 2) / 400 : 0;
+                aside = MathF.Max(aside, MathF.Abs(((pose.Bones[6].Position.X + pose.Bones[24].Position.X) / 2) - 0.45f));
+                highest = MathF.Max(highest, MathF.Max(pose.Bones[6].Position.Y, pose.Bones[24].Position.Y));
             }
 
             Assert.True(longest < 1.05f && shortest > closest, $"In a wind of {x}, {z} its chains are {shortest:F2} to {longest:F2} times as far from each other as at rest.");
+
+            // What blows squarely against it doesn't push it to the side, as a rack of loose slats would go; and a breeze doesn't throw it up to its beam.
+            Assert.True(x > 0 || aside < most, $"In a wind of {x}, {z} its hem goes {aside:F2} m to the side.");
+            Assert.True(z != 5 || highest < -0.5f, $"In a wind of {x}, {z} its hem goes up to {highest:F2} m from the beam.");
             lifts.Add(lift);
         }
 

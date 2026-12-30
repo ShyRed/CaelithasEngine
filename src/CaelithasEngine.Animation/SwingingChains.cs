@@ -50,7 +50,10 @@ public sealed class SwingingChains
     private const uint Cells = 64;
 
     // How often a step looks at the threads between linked chains, and how much of what blows along cloth takes it with it.
-    private const int Rounds = 3;
+    private const int Rounds = 6;
+
+    // How much longer than at rest a slanting thread may get: cloth gives a little on the bias.
+    private const float Give = 1.02f;
     private const float Skin = 0.04f;
 
     private readonly Skeleton _skeleton;
@@ -180,8 +183,9 @@ public sealed class SwingingChains
                 var between = bones[_links[line.First].Bone].Position - bones[_links[beside.First].Bone].Position;
                 for (var i = 0; i < line.Count; i++)
                 {
-                    between += _links[line.First + i].Rest - _links[beside.First + i].Rest;
-                    _links[line.First + i] = _links[line.First + i] with { Beside = between.Length() };
+                    var (own, other) = (_links[line.First + i].Rest, _links[beside.First + i].Rest);
+                    _links[line.First + i] = _links[line.First + i] with { Slant = (between + own).Length(), SlantBack = (between - other).Length(), Beside = (between + own - other).Length() };
+                    between += own - other;
                 }
             }
         }
@@ -450,7 +454,7 @@ public sealed class SwingingChains
             // Threads and lengths pull at each other, so by turns; the lengths have the last word.
             for (var round = _isLinked ? 0 : Rounds; round < Rounds; round++)
             {
-                Tie();
+                Tie(isBackwards: (round & 1) == 1);
                 foreach (ref readonly var line in _lines.AsSpan())
                 {
                     Straighten(line);
@@ -559,31 +563,50 @@ public sealed class SwingingChains
         return right.StepPlace - left.StepPlace + _points[right.First + joint].Before - _points[left.First + joint].Before;
     }
 
-    // The threads between linked chains: joints side by side are brought back to no farther from each other than at rest, each by its share.
+    // The threads between linked chains, each brought back by both its ends to no longer than at rest: straight across from joint to joint, and
+    // slanting to the joint above the one beside, or to where that chain hangs, without which cloth would lean over like a rack of loose slats.
     [HotPath]
-    private void Tie()
+    private void Tie(bool isBackwards)
     {
-        for (var l = 1; l < _lines.Length; l++)
+        for (var n = 1; n < _lines.Length; n++)
         {
+            var l = isBackwards ? _lines.Length - n : n;
             ref readonly var beside = ref _lines[l - 1];
             ref readonly var line = ref _lines[l];
             var between = line.StepPlace - beside.StepPlace;
+            var (besideAbove, lineAbove) = (beside.Went, line.Went);
+            var (besideLight, lineLight) = (0f, 0f);
             for (var i = 0; i < line.Count; i++)
             {
                 ref readonly var link = ref _links[line.First + i];
-                ref var one = ref _points[beside.First + i];
-                ref var other = ref _points[line.First + i];
-                var thread = between + other.Offset - one.Offset;
-                var length = thread.Length();
-                var wanted = Math.Clamp(length, link.Beside * _closest, link.Beside);
-                if (length > 1e-6f && length != wanted)
+                var (first, second) = (_links[beside.First + i].Lightness, link.Lightness);
+                ref var one = ref _points[beside.First + i].Offset;
+                ref var other = ref _points[line.First + i].Offset;
+                Pull(ref one, first, ref other, second, between, link.Beside * _closest, link.Beside);
+                Pull(ref besideAbove, besideLight, ref other, second, between, 0, link.Slant * Give);
+                Pull(ref one, first, ref lineAbove, lineLight, between, 0, link.SlantBack * Give);
+                if (i > 0)
                 {
-                    var (first, second) = (_links[beside.First + i].Lightness, link.Lightness);
-                    var move = thread * ((length - wanted) / (length * (first + second)));
-                    one.Offset += move * first;
-                    other.Offset -= move * second;
+                    (_points[beside.First + i - 1].Offset, _points[line.First + i - 1].Offset) = (besideAbove, lineAbove);
                 }
+
+                (besideAbove, lineAbove, besideLight, lineLight) = (one, other, first, second);
             }
+        }
+    }
+
+    // One thread: its ends, how light they are, 0 for one that can't move, and the way from what the one is counted from to what the other is.
+    [HotPath]
+    private static void Pull(ref Vector3 one, float first, ref Vector3 other, float second, Vector3 between, float least, float most)
+    {
+        var thread = between + other - one;
+        var length = thread.Length();
+        var wanted = Math.Clamp(length, least, most);
+        if (length > 1e-6f && length != wanted)
+        {
+            var move = thread * ((length - wanted) / (length * (first + second)));
+            one += move * first;
+            other -= move * second;
         }
     }
 
@@ -765,6 +788,11 @@ public sealed class SwingingChains
 
         // How far its end is at rest from the one beside it in the linked chain before.
         public float Beside { get; init; }
+
+        // From its end to where the bone beside it begins, and from that one's end to where this one begins.
+        public float Slant { get; init; }
+
+        public float SlantBack { get; init; }
 
         // What a metre off its place in the pose adds to its speed in a step, and what drag leaves of a swing's.
         public float Spring { get; } = MathF.Tau * MathF.Tau * Joint.PullBack * Joint.PullBack * Step;

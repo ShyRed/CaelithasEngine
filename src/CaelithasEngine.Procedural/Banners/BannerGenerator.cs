@@ -148,7 +148,10 @@ public sealed class BannerGenerator : Generator<BannerRecipe, BannerBundle>
             var colour = isBand ? below!.Value.Colour : recipe.Colour;
             for (var v = first; v < mesh.VertexCount; v++)
             {
-                mesh.Vertices[v] = mesh.Vertices[v] with { Color = Rgba(colour * Tone(spots[v - first])) };
+                var vertex = mesh.Vertices[v];
+
+                // In metres from the fixed edge, so that the cloth's pattern goes on from one stretch to the next.
+                mesh.Vertices[v] = vertex with { Color = Rgba(colour * Tone(spots[v - first])), TexCoord0 = vertex.TexCoord0 + new Vector2(0, (float)(from * recipe.Length)) };
                 mesh.Weigh(v, Hangs(recipe, spots[v - first]));
             }
 

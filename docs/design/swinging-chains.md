@@ -80,7 +80,8 @@ The mesh it bends and that one's shadow cost more; they come with the banner.
 
 `ChainPlan.IsLinked` makes chains side by side one piece of cloth, as they are listed:
 
-- **Threads across,** from each joint to the one beside it, may slacken but not stretch: by half their length for a cloak that falls in folds, by a tenth for a banner with a rod in its hem (`ChainPlan.Slack`). A step ties them and straightens the chains by turns, three times; the bones' lengths have the last word.
+- **Threads across,** from each joint to the one beside it, may slacken but not stretch: by half their length for a cloak that falls in folds, by a tenth for a banner with a rod in its hem (`ChainPlan.Slack`). A step ties them and straightens the chains by turns, six times, from the one side and from the other; the bones' lengths have the last word. Three times let threads stretch by 9% in a storm of 25 m/s along the cloth, six by less than 5%.
+- **Slanting threads** too, from each joint to the one above the one beside, 2% longer than at rest at most. Without them nothing kept the cloth square: in gusts a banner leaned over sideways like a rack of loose slats, up to nearly level (seen in a clip, 2026-12-30; no still showed it).
 - **The air pushes by how squarely the cloth faces it,** worked out from the joints around. Of what blows along it only 4% counts. So a banner edge-on to the wind hangs and flutters, and one that faces it lifts.
 
 Four loose chains in one wind open like a curtain; that is why this came with the banner and not only with the cloak.
@@ -97,7 +98,7 @@ var plan = new ChainPlan { Chains = [.. banner.Strips.Select(strip => new Chain(
 - **Starting patterns** in `Banners`: plain ones of our own, nobody's arms and no country's flag. A single waved bar on plain cloth, the first draft, is a real family's (the reference photographs show it).
 - **A Sheet for every stretch between two bands** ([shapes.md](shapes.md#sheets)), edge to edge with the same columns: a band's edge is sharp at every Detail Level, without a texture of its own.
 - **A rod in the hem** is a heavier last joint: seven times the `Mass`, and so a seventh of the `Air`. It keeps a banner straight below, as real ones are.
-- **Real wind is too much for a pattern:** at 7 m/s cloth fixed along its top streams nearly level [calc]. The sample hands its banner 0.6 of the wind, so that one sees what is on it.
+- **Real wind is too much for a pattern:** at 7 m/s cloth fixed along its top streams nearly level [calc]. The sample hands its banner half of the wind, so that one sees what is on it.
 - **In the sample** it hangs on a mast in the tower's high corner (`HomeBanner`), not on a beam from the wall as first planned: the wall that is left faces away from the start, and there the tower hid it.
 - **One side only:** its material is `DoubleSided`, and `Foliage` lets light through it.
 - **Folds are modelled,** two or three soft ones that deepen from the fixed edge; the chains bend them along.
