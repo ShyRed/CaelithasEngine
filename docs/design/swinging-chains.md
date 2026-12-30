@@ -1,6 +1,6 @@
 # Swinging chains
 
-Status: chains and the air at a place built (M4 slice B12, first part); a banner, the deer's tail and ears, linked chains and shapes to bump against [planned](../plans/m4-swinging-chains.md) · Packages: `CaelithasEngine.Animation` (`SwingingChains`, `ChainPlan`), `CaelithasEngine.Rendering` (`Renderer.WindAt`)
+Status: chains and the air at a place built (M4 slice B12, first part); linked chains, banners and an animal's loose parts (`ChainPlan.Of`) built; shapes to bump against [planned](../plans/m4-swinging-chains.md) · Packages: `CaelithasEngine.Animation` (`SwingingChains`, `ChainPlan`), `CaelithasEngine.Procedural` (`Banners/`), `CaelithasEngine.Rendering` (`Renderer.WindAt`)
 
 What hangs swings: a rope, a lantern on a belt, a tail, a mane, a banner. A **Chain** is bones that hang one on another. Each lags behind what it hangs on, falls, takes the wind, and is pulled back to its place in the pose if the game wants it.
 
@@ -71,18 +71,49 @@ A joint takes 0.06 µs a step in a tail that is pulled back on a moving body, an
 | | Joints | A Frame [calc] |
 | --- | --- | --- |
 | A deer's tail and ears | 3 to 5 | 0.001 ms |
-| A banner | 24 | 0.011 ms |
+| Four loose chains, as many joints as a banner | 24 | 0.011 ms |
 | A person's cloak and hood, without shapes to bump against | 30 | 0.013 ms |
 
-The mesh it bends and that one's shadow cost more; they come with the banner.
+**Linked chains take more** than that, for their threads and six rounds a step: not measured yet (`Animation.ChainJointInWind` is linked now).
+
+**The sample's banner** in wind, its bending and its shadow included, on an AMD integrated GPU (RDNA 2) at Low, 1280 × 720, from the tower's foot, with and without it by turns, three rounds of 8 s in one launch [M, 2026-12-30]: −0.002, +0.059 and +0.059 ms on a GPU Frame of 17.3 ms at the median, up to +0.12 at p95. The main thread took 0.03 to 0.06 ms more, before the slanting threads and with three rounds a step instead of six.
+
+## Linked chains
+
+`ChainPlan.IsLinked` makes chains side by side one piece of cloth, as they are listed:
+
+- **Threads across,** from each joint to the one beside it, may slacken but not stretch: by half their length for a cloak that falls in folds, by a tenth for a banner with a rod in its hem (`ChainPlan.Slack`). A step ties them and straightens the chains by turns, six times, from the one side and from the other; the bones' lengths have the last word. Three times let threads stretch by 9% in a storm of 25 m/s along the cloth, six by less than 5%.
+- **Slanting threads** too, from each joint to the one above the one beside, 2% longer than at rest at most. Without them nothing kept the cloth square: in gusts a banner leaned over sideways like a rack of loose slats, up to nearly level (seen in a clip, 2026-12-30; no still showed it).
+- **The air pushes by how squarely the cloth faces it,** worked out from the joints around. Of what blows along it only 4% counts. So a banner edge-on to the wind hangs and flutters, and one that faces it lifts.
+
+Four loose chains in one wind open like a curtain; that is why this came with the banner and not only with the cloak.
+
+## Banners
+
+`BannerGenerator` makes cloth fixed along its top, on a beam, or along its side, on a pole: a banner, a flag, a pennant. A `BannerRecipe` sets size, taper, points, folds, colour, bands with straight or waved edges, and how many strips of bones it has. The result has a mesh, a `Skeleton` and the strips' names, which a `ChainPlan` takes as they are:
+
+```csharp
+BannerBundle banner = new BannerGenerator().Generate(recipe, context);
+var plan = new ChainPlan { Chains = [.. banner.Strips.Select(strip => new Chain(strip.Bones, strip.Tip))], IsLinked = true, Joint = wool };
+```
+
+- **Starting patterns** in `Banners`: plain ones of our own, nobody's arms and no country's flag. A single waved bar on plain cloth, the first draft, is a real family's (the reference photographs show it).
+- **A Sheet for every stretch between two bands** ([shapes.md](shapes.md#sheets)), edge to edge with the same columns: a band's edge is sharp at every Detail Level, without a texture of its own.
+- **A rod in the hem** is a heavier last joint: seven times the `Mass`, and so a seventh of the `Air`. It keeps a banner straight below, as real ones are.
+- **Real wind is too much for a pattern:** at 7 m/s cloth fixed along its top streams nearly level [calc]. The sample hands its banner half of the wind, so that one sees what is on it.
+- **In the sample** it hangs with the wall and the tower, red with two lines (maintainer, 2026-12-30), on a mast in the tower's high corner (`HomeBanner`), not on a beam from the wall as first planned: the wall that is left faces away from the start, and there the tower hid it.
+- **One side only:** its material is `DoubleSided`, and `Foliage` lets light through it.
+- **Folds are modelled,** two or three soft ones that deepen from the fixed edge; the chains bend them along.
+
+**Far away** the sample's banner swings every second Frame from 25 m on, and hangs as it was beyond 90 m, so its shadow rests too. Two Frames of 1/30 s are just the 8 steps chains take at once, so of longer Frames it skips none, or it would swing in slow motion. Below 15 Frames a second all chains do.
 
 ## Known limits
 
-- Chains don't bump against anything yet, and nothing holds several together: that comes with the banner and the cloak.
+- Chains don't bump against anything yet: that comes with the cloak. A banner is hung where it has room to swing.
 - No chain hangs on another one, and none has branches.
 - A rope doesn't wind up: a bone turns the shortest way.
 - A bone's mass counts half at either end, so a single short bone swings a little slower than a stick would.
 
 ## Tests
 
-`SwingingChainsTests`: a rope of 1 m swings once in 1.67 s, within 5%, at 30, 60 and 240 Frames a second, and as a pendulum with a heavy end; it keeps every bone's length in every Frame, through a pause, a Frame of 2 s, a jump and a turn; with a pull back it comes to its pose and leaves all other bones to the bit; in wind it leans the more the harder it blows, flutters, and comes to rest after; no allocation. `ViewTests` lets a chain come to rest among cached shadows: the same pose to the bit, nothing bent, and its shadow stands still. The gusts' property test is in `FoliageWindTests`, and `FoliageTests` asks `WindAt` along a line in a held wind. Costs: `Animation.ChainJointInWind` and `Animation.ChainJointOfTail` in the bench.
+`SwingingChainsTests`: a rope of 1 m swings once in 1.67 s, within 5%, at 30, 60 and 240 Frames a second, and as a pendulum with a heavy end; it keeps every bone's length in every Frame, through a pause, a Frame of 2 s, a jump and a turn; with a pull back it comes to its pose and leaves all other bones to the bit; in wind it leans the more the harder it blows, flutters, and comes to rest after; no allocation. `ViewTests` lets a chain come to rest among cached shadows: the same pose to the bit, nothing bent, and its shadow stands still. Four linked chains stay one piece of cloth in light air and in a storm, from every side. `BannerGeneratorTests` checks any Recipe for size, bones, colours and that its bands meet the cloth. The gusts' property test is in `FoliageWindTests`, and `FoliageTests` asks `WindAt` along a line in a held wind. Costs: `Animation.ChainJointInWind` and `Animation.ChainJointOfTail` in the bench.

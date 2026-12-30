@@ -21,6 +21,19 @@ public sealed record ChainPlan
     /// <summary>The chains. One whose bones the body doesn't have is left out.</summary>
     public required ImmutableArray<Chain> Chains { get; init; }
 
+    /// <summary>
+    /// Whether the chains hold on to each other, as the strips of one piece of cloth do: a banner, a cloak. Each is then beside the next, all have
+    /// as many bones, and the air pushes them by how squarely the cloth faces it. Two joints side by side may come closer, never farther apart.
+    /// </summary>
+    public bool IsLinked { get; init; }
+
+    /// <summary>How much closer than at rest two joints of linked chains side by side may come, as a share: 0.5 by default, for a cloak that falls in
+    /// folds; 0.1 for a banner with a rod in its hem, which keeps its width.</summary>
+    public float Slack { get; init; } = 0.5f;
+
+    /// <summary>How every joint swings that its <see cref="Chain"/> says nothing else for.</summary>
+    public ChainJoint Joint { get; init; } = new();
+
     /// <summary>What of an animal hangs loose by its plan, such as its tail and its ears: each about its place in the pose. Null if nothing does.</summary>
     /// <param name="animal">The animal.</param>
     public static ChainPlan? Of(Animal animal)
@@ -32,9 +45,6 @@ public sealed record ChainPlan
                 part.Bones, part.Tip, [.. part.Bones.Select(_ => new ChainJoint { PullBack = part.How.PullBack, Drag = part.How.Drag, Weight = 0, Air = 0.1f })]))],
         };
     }
-
-    /// <summary>How every joint swings that its <see cref="Chain"/> says nothing else for.</summary>
-    public ChainJoint Joint { get; init; } = new();
 }
 
 /// <summary>Bones that hang one on another, from the first, which hangs on the body or on whatever carries it.</summary>

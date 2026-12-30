@@ -363,17 +363,20 @@ public sealed class MeshDraftTests
         Assert.True(isRefused);
     }
 
-    // A dark spot on a body that bends, such as an eye, is still there with a fifteenth of the triangles. On everything else colour counts
+    // A dark spot on a body that bends, such as an eye, is still there with a fifteenth of the triangles, and so is one as bright as what is
+    // around it that only its alpha tells apart, such as a cap's edge on a forehead. On everything else colour counts
     // for nothing: a mesh without bones, such as a rock or a tree with its wind words, and a bending one of a single colour come out the
     // same to the bit, whatever the colour.
     [Fact]
-    public void Simplify_CountsColourOnlyOnABendingMeshOfSeveral()
+    public void Simplify_CountsColourAndAlphaOnlyOnABendingMeshOfSeveral()
     {
-        const uint White = 0xFFFFFFFF, Dark = 0xFF000000;
+        const uint White = 0xFFFFFFFF, Dark = 0xFF000000, Other = 0x40FFFFFF;
         var spotted = Reduced(isBending: true, static at => IsSpot(at) ? Dark : White);
         Assert.Contains(spotted, static vertex => vertex.Color == Dark);
+        Assert.Contains(Reduced(isBending: true, static at => IsSpot(at) ? Other : White), static vertex => vertex.Color == Other);
         Assert.Equal(Places(Reduced(isBending: true, static _ => White)), Places(Reduced(isBending: true, static _ => 0xFF204080)));
         Assert.Equal(Places(Reduced(isBending: false, static _ => White)), Places(Reduced(isBending: false, static at => IsSpot(at) ? Dark : White)));
+        Assert.Equal(Places(Reduced(isBending: false, static _ => White)), Places(Reduced(isBending: false, static at => IsSpot(at) ? Other : White)));
 
         static bool IsSpot(Vector3 at) => Math.Abs(at.Y - 0.875f) < 0.03f && at.X > 0.04f;
 
