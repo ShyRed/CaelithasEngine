@@ -44,6 +44,7 @@ public sealed class PhysicsAllocationTests
 
             gate.MoveTo(new UniversePosition(default, spawn - new double3(4 + Math.Sin(steps * 0.02), 0, 0)), new doubleQuat(0, Math.Sin(steps * 0.01), 0, Math.Cos(steps * 0.01)));
             scene.Advance(TimeSpan.FromMilliseconds(16));
+            scene.CastSphere(scene.Characters[0].Position, new double3(0, 1, -3), 0.2);
             scene.Shift(new double3(0.5, 0, 0));
         }, runs: 600);
     }

@@ -40,6 +40,7 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
     private GroundColliders? _ground;
     private Character? _character;
     private EyeCamera? _eyes;
+    private FollowCamera? _behind;
     private object? _standsFor;
 
     // The scene while another thread makes it; null once it is here.
@@ -68,6 +69,12 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
     public bool IsReady => _character is { } body && _ground!.StateAt(body.Position) == GroundState.Exact;
 
     public Footing Footing => _character?.Footing ?? Footing.Air;
+
+    // The camera behind the player; null while it stands at their eyes.
+    public FollowCamera? Behind => _behind is { Reach: > 0 } ? _behind : null;
+
+    // How the player moves, in m/s, in the body-fixed frame.
+    public double3 WayVelocity => _character?.Velocity ?? default;
 
     // How far the player came with their feet on the ground in the last Frame, in metres: none in a leap, on a slide or afloat.
     public double Stepped { get; private set; }
@@ -121,7 +128,7 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
         _coming?.ContinueWith(static made => made.Result.Scene.Dispose(), CancellationToken.None, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
         _scene?.Dispose();
         Array.Clear(_walkers);
-        (_scene, _ground, _character, _eyes, _standsFor, _structures, _built, _coming) = (null, null, null, null, null, null, 0, null);
+        (_scene, _ground, _character, _eyes, _behind, _standsFor, _structures, _built, _coming) = (null, null, null, null, null, null, null, 0, null);
     }
 
     public void Dispose() => Leave();
@@ -179,7 +186,8 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
     }
 
     // The player's own step. move: x right and y ahead. mouse: in pixels. stick: −1 to 1. turn: to the right, in radians, for a run that pans.
-    public void Frame(GroundCamera walker, float2 move, bool runs, bool jumps, float2 mouse, float2 stick, double turn, LookSettings look, double seconds)
+    // behind: how far behind the player the camera stands, in metres; null for their eyes.
+    public void Frame(GroundCamera walker, float2 move, bool runs, bool jumps, float2 mouse, float2 stick, double turn, LookSettings look, double? behind, double seconds)
     {
         _wasReady = true;
         GoWhere(walker);
@@ -196,6 +204,7 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
         body.Input = new CharacterInput { Move = eyes.WayOf(move), Run = runs, Jump = jumps };
         Advance(seconds);
         eyes.Follow(body.ViewPosition, body.Up, body.Footing == Footing.Ground ? body.GroundNormal : null, seconds);
+        StandBehind(eyes, walker, behind, seconds);
 
         var eye = eyes.Camera.Position.Offset;
         walker.StandAt(eye, eyes.Heading);
@@ -205,6 +214,19 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
         walker.Pitch = eyes.Pitch;
         walker.EyeHeight = Math.Max(0.05, eye.Length() - _radius - walker.StandHeight);
         (_direction, _heading, _pitch) = (walker.Direction, walker.Heading, walker.Pitch);
+    }
+
+    // Asks for nothing in the way while the player looks from their eyes. What is in the way is what stops the player; ground never waits.
+    private void StandBehind(EyeCamera eyes, GroundCamera walker, double? distance, double seconds)
+    {
+        eyes.Camera.VerticalFieldOfView = walker.Camera.VerticalFieldOfView;
+        var behind = _behind ??= new FollowCamera(eyes)
+        {
+            Cast = (in from, way, radius) => _scene?.CastSphere(from, way, radius) is { } hit ? new CameraObstacle(hit.Distance, MayPass: hit.Layers != Layers.Ground) : null,
+        };
+        behind.IsBehind = distance is not null;
+        behind.Distance = distance ?? behind.Distance;
+        behind.Update(seconds);
     }
 
     private static Func<GenContext, PhysicsDescription> Trunk(TreeRecipe tree)
@@ -312,7 +334,7 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
         }
 
         // Made with the player's next own step: who only follows needs none.
-        _eyes = null;
+        (_eyes, _behind) = (null, null);
         (_heading, _pitch) = (walker.Heading, walker.Pitch);
     }
 
