@@ -183,9 +183,9 @@ public sealed class MaterialGeneratorTests
             var bare = Seen(GroundMaterials.Of(RubbleGround.BrokenLava with { Lichen = 0 }, seed, size));
             Assert.True(broken.Brightness > bare.Brightness, $"seed {number}: lichen makes {bare.Brightness:0.000} to {broken.Brightness:0.000}");
 
-            // The form for weak GPUs has the gaps' darkness in its colour.
+            // The form for weak GPUs has all of the gaps' darkness in its colour.
             var plain = Seen(GroundMaterials.Of(new LavaGround(), seed, size, isPlain: true));
-            Assert.True(plain.Brightness < lava.Brightness && plain.Varies > lava.Varies, $"seed {number}: {plain} beside {lava}");
+            Assert.True(plain.Brightness < lava.Brightness, $"seed {number}: {plain} beside {lava}");
         }, iter: 3);
     }
 

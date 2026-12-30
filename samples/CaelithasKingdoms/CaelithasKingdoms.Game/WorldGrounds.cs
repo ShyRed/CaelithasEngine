@@ -27,7 +27,7 @@ internal static class WorldGrounds
     // Lava fields are flat, and one looks along them to the horizon: a pattern this wide repeats too rarely there to draw rays.
     private static readonly RockWeathering Flow = new() { Strength = 0.5f, Width = 90, Longer = 1.5f, Cracks = 0.4f };
     private static readonly RockWeathering Wall = new() { Strength = 0.45f, Width = 40, Longer = 4, Cracks = 0.5f };
-    private static readonly RockWeathering Cinder = new() { Strength = 0.35f, Width = 60, Longer = 8, Cracks = 0 };
+    private static readonly RockWeathering Cinder = new() { Strength = 0.6f, Width = 60, Longer = 8, Cracks = 0 };
 
     // home: the home's material, whose layers all of these use.
     public static GroundByClass Of(WorldKind kind, TerrainMaterial home)
