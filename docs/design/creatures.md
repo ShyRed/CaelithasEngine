@@ -95,6 +95,7 @@ Fleeing at a trot costs no more than grazing, as far as this tells them apart. T
 | Eight hinds | GPU, median: mean (each launch) | Main thread |
 | --- | --- | --- |
 | Graze | +0.11 (0.19, 0.03) | +0.10 (0.09, 0.10) |
+| Graze, ears and tails moving by themselves | +0.11 (0.22, −0.01) | +0.12 (0.13, 0.10) |
 | Flee | +0.11 (0.12, 0.10) | +0.11 (0.13, 0.09) |
 
 GPU ms a Frame that stone walkers add, with against without in one launch, the player standing, each round of 10 s by itself (2026-12-29). The walkers roam on between rounds, so they differ [M]:

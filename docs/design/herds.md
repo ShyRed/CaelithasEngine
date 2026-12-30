@@ -89,7 +89,7 @@ The sample's hinds use it (`Grazing`): while the habit is "graze" or "step on" t
 
 ## At rest
 
-While they stand or graze, their ears turn and their tails flick (`Resting` in the sample, a `RestPlan`, [animation.md](animation.md#clips-and-layers-as-built)). Often while they graze, less while they look up and listen, never while they flee. Tail and ears are pulled back firmly (`AnimalLoose`: 6 swings a second, drag 15), or a flick would swing on for seconds.
+While they stand or graze, their ears turn and their tails flick (`Resting` in the sample, a `RestPlan`, [animation.md](animation.md#clips-and-layers-as-built)). Often while they graze, less while they look up and listen, never while they flee. Tail and ears are pulled back firmly (`AnimalLoose`: 6 swings a second, drag 15), or a flick would swing on for seconds. What it costs can't be told from grazing without it ([creatures.md](creatures.md#what-they-cost)).
 
 | What | Seen in films | Theirs |
 | --- | --- | --- |
