@@ -118,7 +118,7 @@ public sealed class HumanMeshGenerator : Generator<HumanMeshRecipe, MeshBundle>
                 aim = Math.Min((int)((long)aim * room * 19 / 20 / Math.Max(shown, 1)), whole.Triangles);
             }
 
-            AddShown(reduced, ref level);
+            AddShown(reduced, ref level, n);
 
             // A level hands over where the next one's error grows to a pixel at 1080p, as SolidMesh has it.
             levels[n] = level.ToDetailLevel(error);
@@ -134,8 +134,12 @@ public sealed class HumanMeshGenerator : Generator<HumanMeshRecipe, MeshBundle>
         return MeshBundle.Create(levels, Budgets, PhysicsDescription.None, joints: joints).Recolour(static vertex => vertex.Color | 0xFF000000);
     }
 
+    // How far, by level, in metres.
+    private static ReadOnlySpan<float> Sinks => [0, 0.006f, 0.015f, 0.02f];
+
+    // A triangle goes only when all of it is hidden, which the tangents say here: these meshes have none.
     private static bool IsShown(in MeshDraft mesh, int triangle) =>
-        mesh.Vertices[(int)mesh.Indices[triangle]].Tangent.X * mesh.Vertices[(int)mesh.Indices[triangle + 1]].Tangent.X * mesh.Vertices[(int)mesh.Indices[triangle + 2]].Tangent.X == 0;
+        mesh.Vertices[(int)mesh.Indices[triangle]].Tangent.X + mesh.Vertices[(int)mesh.Indices[triangle + 1]].Tangent.X + mesh.Vertices[(int)mesh.Indices[triangle + 2]].Tangent.X < 3;
 
     private static int Shown(in MeshDraft mesh)
     {
@@ -148,8 +152,8 @@ public sealed class HumanMeshGenerator : Generator<HumanMeshRecipe, MeshBundle>
         return shown;
     }
 
-    // A triangle goes only when all of it is hidden, which the tangents say here: these meshes have none.
-    private static void AddShown(in MeshDraft from, ref MeshDraft to)
+    // What is hidden and stays, as its triangle shows elsewhere, sinks in the coarse levels: their triangles are as long as a shoulder and would cut through the cloth.
+    private static void AddShown(in MeshDraft from, ref MeshDraft to, int level)
     {
         var number = new int[from.VertexCount];
         for (var part = Body; part <= Eyes; part++)
@@ -169,7 +173,8 @@ public sealed class HumanMeshGenerator : Generator<HumanMeshRecipe, MeshBundle>
         {
             if (number[vertex] == 0)
             {
-                number[vertex] = to.AddVertex(from.Vertices[vertex] with { Tangent = default }) + 1;
+                var own = from.Vertices[vertex];
+                number[vertex] = to.AddVertex(own with { Position = own.Position - (own.Normal * (own.Tangent.X * Sinks[level])), Tangent = default }) + 1;
                 to.Weigh(number[vertex] - 1, from.WeightsOf(vertex));
             }
 

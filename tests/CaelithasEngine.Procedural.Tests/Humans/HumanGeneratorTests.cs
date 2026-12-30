@@ -71,13 +71,14 @@ public sealed class HumanGeneratorTests
     [InlineData("broad", "a traveller's clothes")]
     [InlineData("broad", "a bandage")]
     [InlineData("slim", "a tunic")]
+    [InlineData("broad", "a tunic and all else")]
     public void A_person_is_one_closed_body_that_is_always_dressed(string who, string wears)
     {
-        var (isTraveller, isBandaged, isLoose) = (wears == "a traveller's clothes", wears == "a bandage", wears == "a tunic");
+        var (isTraveller, isBandaged, isLoose) = (wears == "a traveller's clothes", wears == "a bandage", wears.StartsWith("a tunic", StringComparison.Ordinal));
         var recipe = Person(who);
         var human = Make(recipe);
         var bandage = new TightGarment { Name = "bandage", Colour = Blue, Mottle = 0, Covers = [new(HumanoidBones.LeftLowerArm, 0.3f, 0.6f)] };
-        var look = HumanLook.Traveller with { Skin = Red, Eyes = new(0, 1, 0), Wears = isTraveller ? HumanLook.Traveller.Wears : isLoose ? [Garment.Tunic] : [bandage] };
+        var look = HumanLook.Traveller with { Skin = Red, Eyes = new(0, 1, 0), Wears = isTraveller ? [.. HumanLook.Traveller.Wears.Where(static garment => garment is TightGarment)] : wears == "a tunic" ? [Garment.Tunic] : isLoose ? HumanLook.InTunic.Wears : [bandage] };
         var bundle = new HumanMeshGenerator().Generate(new HumanMeshRecipe(recipe, look), new GenContext(new GenScratch(64 << 20)));
         Assert.Equal(human.Skeleton.Joints, bundle.Joints);
         var (elbow, wrist) = (At(human, HumanoidBones.LeftLowerArm), At(human, HumanoidBones.LeftHand));
