@@ -126,11 +126,7 @@ public sealed class GaitDriver
     private readonly float[] _phases;
     private readonly Foot[] _feet;
     private readonly FootContact[] _contacts;
-    // Each leg's segments, and how far knee and hock are from straight at rest; Cannon is 0 for a leg of two segments.
-    private readonly (float Upper, float Lower, float Cannon, float Knee, float Hock)[] _limbs;
-    private readonly Matrix4x4[] _uppersAtRest;
-    private readonly Matrix4x4[] _lowersAtRest;
-    private readonly Matrix4x4[] _cannonsAtRest;
+    private readonly LegIk _legs;
     private readonly double _turnRadius;
     private readonly double _middleAcross;
     private readonly double _middleAlong;
@@ -150,8 +146,6 @@ public sealed class GaitDriver
     private double _bobLoad;
     private double _thud;
     private Spring _height;
-    // The bones that hang on a foot, each after the one it hangs on.
-    private readonly int[] _onFeet;
     private Spring _pitch;
     private Spring _vault;
 
@@ -221,38 +215,9 @@ public sealed class GaitDriver
         _feet = new Foot[legs.Length];
         _contacts = new FootContact[legs.Length];
         _leans = LeansAtAll(gaits);
-        _limbs = new (float, float, float, float, float)[legs.Length];
-        _onFeet = OnFeet(skeleton);
-        _uppersAtRest = new Matrix4x4[legs.Length];
-        _lowersAtRest = new Matrix4x4[legs.Length];
-        _cannonsAtRest = new Matrix4x4[legs.Length];
+        _legs = new LegIk(skeleton);
         for (var i = 0; i < legs.Length; i++)
         {
-            var (hip, knee, ankle) = (At(legs[i].Upper), At(legs[i].Lower), At(legs[i].Foot));
-            if (legs[i].Cannon < 0)
-            {
-                _limbs[i] = ((knee - hip).Length(), (ankle - knee).Length(), 0, 0, 0);
-                _uppersAtRest[i] = Frame(hip - knee, legs[i].Pole);
-                _lowersAtRest[i] = Frame(knee - ankle, legs[i].Pole);
-            }
-            else
-            {
-                var hock = At(legs[i].Cannon);
-                var (first, second) = (Vector3.Cross(knee - hip, hock - knee), Vector3.Cross(hock - knee, ankle - hock));
-                if (Vector3.Dot(first, second) > 1e-3f * first.Length() * second.Length())
-                {
-                    throw new ArgumentException($"Leg {i}'s knee and hock bend the same way at rest: in a leg of three segments they bend against each other.", nameof(skeleton));
-                }
-
-                _limbs[i] = (
-                    (knee - hip).Length(), (hock - knee).Length(), (ankle - hock).Length(),
-                    MathF.Atan2(first.Length(), Vector3.Dot(knee - hip, hock - knee)), MathF.Atan2(second.Length(), Vector3.Dot(hock - knee, ankle - hock)));
-                var across = Across(hip, ankle, legs[i].Pole);
-                _uppersAtRest[i] = FrameAcross(hip - knee, across);
-                _lowersAtRest[i] = FrameAcross(knee - hock, across);
-                _cannonsAtRest[i] = FrameAcross(hock - ankle, across);
-            }
-
             var sole = legs[i].Sole;
             _turnRadius += Math.Sqrt((sole.X * sole.X) + (sole.Z * sole.Z)) / legs.Length;
             _middleAcross += sole.X / (double)legs.Length;
@@ -272,8 +237,6 @@ public sealed class GaitDriver
         {
             _neck = neck;
         }
-
-        Vector3 At(int bone) => skeleton.Bones[bone].Position;
 
         bool Bears(int bone)
         {
@@ -373,23 +336,6 @@ public sealed class GaitDriver
         }
 
         return false;
-    }
-
-    private static int[] OnFeet(Skeleton skeleton)
-    {
-        var follows = new bool[skeleton.Bones.Length];
-        var bones = new List<int>();
-        for (var i = 1; i < follows.Length; i++)
-        {
-            var parent = skeleton.Bones[i].Parent;
-            follows[i] = follows[parent] || skeleton.Legs.Any(leg => leg.Foot == parent);
-            if (follows[i])
-            {
-                bones.Add(i);
-            }
-        }
-
-        return [.. bones];
     }
 
     // How far the ground falls on a metre ahead, over a step's length.
@@ -536,7 +482,7 @@ public sealed class GaitDriver
         if (!foot.IsDown)
         {
             // With a lower leg that comes up behind the sole turns up, too.
-            var kicked = foot.Kick == 0 ? 0 : (float)Math.Min(MostKicked, KickTurn * foot.Kick / Math.Max(1e-3, _limbs[leg].Lower));
+            var kicked = foot.Kick == 0 ? 0 : (float)Math.Min(MostKicked, KickTurn * foot.Kick / Math.Max(1e-3, _legs.Lower(leg)));
             return kicked + (foot.Swung < FlatBy
                 ? foot.LiftedRoll * (float)(1 - Smooth(foot.Swung / FlatBy))
                 : RollAt(leg, foot.To, body.Ahead, body, 0) * (float)Smooth((foot.Swung - FlatBy) / (1 - FlatBy)));
@@ -773,17 +719,13 @@ public sealed class GaitDriver
         Sink(bones, motion, body, rate, seconds);
         for (var i = 0; i < _feet.Length; i++)
         {
-            Bend(i, bones, body);
+            var pole = Vector3.Transform(_skeleton.Legs[i].Pole, bones[rest[_skeleton.Legs[i].Upper].Parent].Rotation);
+            _legs.Bend(i, bones, Ankle(i, _feet[i].Place, body, Roll(i, body, 0)), pole, (float)Folds(_feet[i], _skeleton.Legs[i].Fold));
             ref readonly var foot = ref _feet[i];
             _contacts[i] = new FootContact(foot.Place, foot.Normal, foot.IsDown, foot.HasLanded);
         }
 
-        // Toes, or a spur: what hangs on a foot goes where the foot is now.
-        foreach (var i in _onFeet)
-        {
-            ref readonly var on = ref bones[rest[i].Parent];
-            bones[i] = new BoneTransform(on.Position + Vector3.Transform(rest[i].Position - rest[rest[i].Parent].Position, on.Rotation), on.Rotation);
-        }
+        _legs.CarryToes(bones);
 
         Quaternion Turn(float part) =>
             Quaternion.CreateFromAxisAngle(Vector3.UnitY, (float)_lookYaw.Value * part) * Quaternion.CreateFromAxisAngle(Vector3.UnitX, (float)-_lookPitch.Value * part);
@@ -895,7 +837,7 @@ public sealed class GaitDriver
         {
             ref readonly var foot = ref _feet[i];
             var hip = Hip(i, bones, body, 0);
-            var length = _limbs[i].Upper + _limbs[i].Lower + _limbs[i].Cannon;
+            var length = _legs.Length(i);
 
             // The moment it asks for: as far ahead as it stands, or when it lands.
             var ahead = SinkAhead;
@@ -909,12 +851,12 @@ public sealed class GaitDriver
                 var (way, turn) = ((float)(motion.Speed * ahead), (float)(motion.TurnRate * ahead));
                 var there = foot.IsDown ? Hip(i, bones, body, way) : hip;
                 var then = there + new Vector3(turn * there.Z, 0, way - (turn * there.X));
-                soon = MathF.Max(soon, Missing(then - Ankle(i, foot.IsDown ? foot.Place : foot.To, body, foot.IsDown ? Roll(i, body, way) : RollAt(i, foot.To, body.Ahead, body, way)).Position, EasyStretch * length));
+                soon = MathF.Max(soon, LegIk.Missing(then - Ankle(i, foot.IsDown ? foot.Place : foot.To, body, foot.IsDown ? Roll(i, body, way) : RollAt(i, foot.To, body.Ahead, body, way)).Position, EasyStretch * length));
             }
 
             if (foot.IsDown)
             {
-                now = MathF.Max(now, Missing(hip - Ankle(i, foot.Place, body, Roll(i, body, 0)).Position, MaxStretch * length));
+                now = MathF.Max(now, LegIk.Missing(hip - Ankle(i, foot.Place, body, Roll(i, body, 0)).Position, MaxStretch * length));
             }
         }
 
@@ -939,13 +881,6 @@ public sealed class GaitDriver
         }
     }
 
-    // How far a hip has to come down to be within reach of its foot.
-    private static float Missing(Vector3 way, float reach)
-    {
-        var flat = (way.X * way.X) + (way.Z * way.Z);
-        return way.LengthSquared() > reach * reach ? way.Y - MathF.Sqrt(MathF.Max(0, (reach * reach) - flat)) : 0;
-    }
-
     // How far a body comes down that goes over its standing leg: no farther than its legs need now, and in time for the one that lands.
     private float Vault(ReadOnlySpan<BoneTransform> bones, in CreatureMotion motion, in BodyFrame body, double rate, double seconds, float least)
     {
@@ -953,14 +888,14 @@ public sealed class GaitDriver
         for (var i = 0; i < _feet.Length; i++)
         {
             ref readonly var foot = ref _feet[i];
-            var length = _limbs[i].Upper + _limbs[i].Lower + _limbs[i].Cannon;
+            var length = _legs.Length(i);
             var hip = Hip(i, bones, body, 0);
             float own;
             if (foot.IsDown)
             {
                 var since = rate > 0 ? Wrap(_phase - _phases[i]) : 1;
                 var stretch = LandingStretch + ((CarryingStretch - LandingStretch) * (float)Smooth(Math.Min(1, since / GivesFor)));
-                own = Missing(hip - Ankle(i, foot.Place, body, Roll(i, body, 0)).Position, stretch * length);
+                own = LegIk.Missing(hip - Ankle(i, foot.Place, body, Roll(i, body, 0)).Position, stretch * length);
             }
             else
             {
@@ -972,7 +907,7 @@ public sealed class GaitDriver
 
                 var (way, turn) = ((float)(motion.Speed * left / rate), (float)(motion.TurnRate * left / rate));
                 var then = hip + new Vector3(turn * hip.Z, 0, way - (turn * hip.X));
-                own = Missing(then - Ankle(i, foot.To, body, RollAt(i, foot.To, body.Ahead, body, way)).Position, LandingStretch * length) * (float)Smooth(1 - (left / PullsBefore));
+                own = LegIk.Missing(then - Ankle(i, foot.To, body, RollAt(i, foot.To, body.Ahead, body, way)).Position, LandingStretch * length) * (float)Smooth(1 - (left / PullsBefore));
             }
 
             // The larger of the two, but round where they cross.
@@ -990,35 +925,6 @@ public sealed class GaitDriver
 
         _vault.Raise(least);
         return MathF.Max(0, (float)_vault.Value);
-    }
-
-    private void Bend(int leg, Span<BoneTransform> bones, in BodyFrame body)
-    {
-        var (upper, lower, end, _, pole, cannon, _, _, _, fold) = _skeleton.Legs[leg];
-        ref readonly var limb = ref _limbs[leg];
-        var ankle = Ankle(leg, _feet[leg].Place, body, Roll(leg, body, 0));
-        var hip = bones[upper].Position;
-        var towards = Vector3.Transform(pole, bones[_skeleton.Bones[upper].Parent].Rotation);
-        if (cannon >= 0)
-        {
-            var (stifle, hock, fetlock) = ThreeBoneIk.Solve(hip, ankle.Position, towards, limb.Upper, limb.Lower, limb.Cannon, limb.Knee, limb.Hock, (float)Folds(_feet[leg], fold));
-
-            // Turned about the axis the whole leg bends about: a shank lies nearly along the pole when the leg folds, and would flip.
-            var across = Across(hip, ankle.Position, towards);
-            bones[upper] = new BoneTransform(hip, Between(_uppersAtRest[leg], FrameAcross(hip - stifle, across)));
-            bones[lower] = new BoneTransform(stifle, Between(_lowersAtRest[leg], FrameAcross(stifle - hock, across)));
-            bones[cannon] = new BoneTransform(hock, Between(_cannonsAtRest[leg], FrameAcross(hock - fetlock, across)));
-            bones[end] = new BoneTransform(fetlock, ankle.Rotation);
-            return;
-        }
-
-        var (knee, foot) = TwoBoneIk.Solve(hip, ankle.Position, towards, limb.Upper, limb.Lower);
-
-        // About the leg's own axis here too: a shin that comes up behind past level goes past the pole.
-        var about = Across(hip, ankle.Position, towards);
-        bones[upper] = new BoneTransform(hip, Between(_uppersAtRest[leg], FrameAcross(hip - knee, about)));
-        bones[lower] = new BoneTransform(knee, Between(_lowersAtRest[leg], FrameAcross(knee - foot, about)));
-        bones[end] = new BoneTransform(foot, ankle.Rotation);
     }
 
     // The foot bone with the foot at a place: turned to its heading, with its sole on the ground's slope, and rolled over its toe or heel.
@@ -1050,40 +956,7 @@ public sealed class GaitDriver
         return (direction * (ground.Radius + sample.Height), sample.Normal);
     }
 
-    // The axes of a bone: Y along it, X at right angles to it and the pole. As rows, as System.Numerics has them.
-    private static Matrix4x4 Frame(Vector3 along, Vector3 pole)
-    {
-        var y = Vector3.Normalize(along);
-        var x = Vector3.Cross(y, pole);
-        if (x.LengthSquared() < 1e-10f)
-        {
-            x = Vector3.Cross(y, MathF.Abs(y.Z) < 0.7f ? Vector3.UnitZ : Vector3.UnitX);
-        }
-
-        x = Vector3.Normalize(x);
-        return Rows(x, y, Vector3.Cross(x, y));
-    }
-
-    // The axis a leg bends about.
-    private static Vector3 Across(Vector3 hip, Vector3 ankle, Vector3 pole)
-    {
-        var (along, bend, _) = TwoBoneIk.Towards(hip, ankle, pole);
-        return Vector3.Cross(bend, along);
-    }
-
-    // The axes of a bone: Y along it, X as near as can be to an axis across it.
-    private static Matrix4x4 FrameAcross(Vector3 along, Vector3 across)
-    {
-        var y = Vector3.Normalize(along);
-        var x = Vector3.Normalize(across - (y * Vector3.Dot(across, y)));
-        return Rows(x, y, Vector3.Cross(x, y));
-    }
-
     private static Matrix4x4 Rows(Vector3 x, Vector3 y, Vector3 z) => new(x.X, x.Y, x.Z, 0, y.X, y.Y, y.Z, 0, z.X, z.Y, z.Z, 0, 0, 0, 0, 1);
-
-    // The turn that takes one frame onto another.
-    private static Quaternion Between(in Matrix4x4 from, in Matrix4x4 to) =>
-        Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(Matrix4x4.Transpose(from) * to));
 
     private static double Wrap(double x) => x - Math.Floor(x);
 
