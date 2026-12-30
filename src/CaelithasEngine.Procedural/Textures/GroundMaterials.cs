@@ -187,8 +187,6 @@ public static class GroundMaterials
     private static TextureNode Shade(TextureGraphBuilder g, TextureNode colour, TextureNode by, double least, double most) =>
         g.Blend(BlendMode.Multiply, colour, g.Levels(by, 0, 1, least, most));
 
-    private static TextureNode Flat(TextureGraphBuilder g, float3 colour) => g.Map(g.Constant(0), [Stop(0, colour), Stop(1, colour)]);
-
     // Crusts with a crisp rim, in groups, only where there is light and air.
     private static TextureNode Lichen(TextureGraphBuilder g, TextureNode grain, double share, int groups, int crusts, TextureNode where, uint seed, bool isEven)
     {
