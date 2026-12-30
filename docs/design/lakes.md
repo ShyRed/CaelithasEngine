@@ -61,12 +61,12 @@ As far as `Lakes.WetTimes` as much water reached, the floor of a basin that does
 
 | Decision | Why |
 | --- | --- |
-| **The floor stands half a metre over today's water,** or over where the rivers end if there is none, with hardly any noise | On photographs such floors are level to the horizon. A lake that rises by half a metre covers all of it, as they do after rain |
+| **The floor stands half a metre over today's water,** or over where the rivers end if there is none, level to a third of a metre. A lake's shore in it is a gentle slope, over some hundred metres to each side | On photographs such floors are level to the horizon. A lake that rises by half a metre covers all of it, as they do after rain. The little unevenness makes its shore run in bays |
 | **Its cells are the lowest of 10 km,** found by the same rule as the water's (`DryBasins`, `LakeBalance.Spread`), with more of it | So the water always lies in its bed |
 | **A bed has a level as a lake has,** just under its floor | A basin may lie below the sea's level, and there all ground without a level of its own is drawn as sea |
 | **A river has come down at the bed's edge,** and crosses the floor at the level it ends at | Laid by the ground from before, it ran over the flat on a dam |
 | **From the edge the land rises one in sixty and more,** as at a lake | The fans of gravel that rivers leave around such basins |
-| **A lake in a bed is a tenth as deep as others,** without the steeper strip at its shore | Water that spreads over a level floor is shallow |
+| **A lake in a bed is a tenth as deep as others** | Water that spreads over a level floor is shallow |
 | **No small lake and no small bed lies in one of the body's beds,** nor does a bed's cell touch another lake or bed | Each has a floor or water of its own height, and a wall would stand between |
 | **`LiquidSample.LakeBed`** says how far inside a bed a place is, for any lake: under a full one's water it is that lake's floor | So reeds, mud or clear shallows can ask for it as salt does. The ground's class asks it only for a table with such a row |
 

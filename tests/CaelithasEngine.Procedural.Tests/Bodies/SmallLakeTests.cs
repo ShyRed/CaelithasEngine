@@ -57,7 +57,7 @@ public sealed class SmallLakeTests
                 if (All(place) is { Weight: 0, Beds: { Weight: > 0.6 } bed } && IsIn(place, region) && ground.SampleLiquid(place).RiverWidth <= 0)
                 {
                     floors++;
-                    if (Math.Abs(H(place) - bed.Nearest - (0.5 * size)) > 0.3 * size)
+                    if (Math.Abs(H(place) - bed.Nearest - (0.5 * size)) > 0.4 * size)
                     {
                         rough.Add($"{H(place) - bed.Nearest:F2} m in region {region}, weight {bed.Weight:F2}");
                     }

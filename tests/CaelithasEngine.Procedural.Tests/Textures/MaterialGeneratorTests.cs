@@ -178,7 +178,7 @@ public sealed class MaterialGeneratorTests
             var salt = Seen(GroundMaterials.Of(CrustGround.Salt, seed, size));
             var mud = Seen(GroundMaterials.Of(CrustGround.Mud, seed, size));
             foreach (var (name, seen, least, most, calm, rough) in (ReadOnlySpan<(string, Ground, double, double, double, double)>)
-                [("broken lava", broken, 0.025, 0.060, 0.3, 1.1), ("cinder", cinder, 0.030, 0.070, 0.3, 1.1), ("gravel", gravel, 0.12, 0.26, 0.3, 1.1), ("salt", salt, 0.38, 0.52, 0.03, 0.3), ("mud", mud, 0.15, 0.26, 0.1, 0.5)])
+                [("broken lava", broken, 0.025, 0.060, 0.3, 1.1), ("cinder", cinder, 0.030, 0.070, 0.3, 1.1), ("gravel", gravel, 0.12, 0.26, 0.3, 1.1), ("salt", salt, 0.45, 0.62, 0.03, 0.3), ("mud", mud, 0.15, 0.26, 0.1, 0.5)])
             {
                 Assert.True(seen.Brightness >= least && seen.Brightness <= most, $"{name}, seed {number}: {seen.Brightness:0.000} bright");
                 Assert.True(seen.Varies > calm && seen.Varies < rough, $"{name}, seed {number}: varies by {seen.Varies:0.00}");

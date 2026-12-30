@@ -40,8 +40,11 @@ internal sealed class RiverField
     // How far a river's level stays under ground that lies lower than it, in metres.
     private const double UnderGround = 0.2;
 
-    // How uneven a dry bed is, in metres, over some kilometres.
-    private const double Ripples = 0.08;
+    // How uneven a dry bed is, in metres, over some kilometres: by the noise's two largest sizes, and at most, so that nowhere its water comes through. And how
+    // far the same moves what lies on it, in LiquidSample.LakeBed.
+    private const double Ripples = 0.3;
+    private const double MostRipples = 0.35;
+    private const double RaggedBed = 0.08;
 
     // Metres of water a year off the land, in the mean, from which on hills are water's alone.
     private const double RunoffInFull = 0.02;
@@ -252,8 +255,8 @@ internal sealed class RiverField
 
         if (place.Lakes.Flat is > 0 and var flat)
         {
-            // A river's floor rises to its sides by metres. On a dry bed only what is beside its water is shaped, and the rest is level to a hand's width.
-            height += (smooth + (Ripples * (place.Noise[0] + place.Noise[1])) - height) * flat;
+            // A river's floor rises to its sides by metres. On a dry bed only what is beside its water is shaped, and the rest is level to a foot or so.
+            height += (smooth + Math.Clamp(Ripples * (place.Noise[0] + place.Noise[1]), -MostRipples, MostRipples) - height) * flat;
         }
 
         if (place.IsNear)
@@ -267,7 +270,7 @@ internal sealed class RiverField
 
         if (!place.Lakes.IsNone)
         {
-            river = river with { Lake = double.IsFinite(place.Lakes.Stands) ? place.Lakes.Stands : null, LakeFrozen = place.Lakes.FrozenShare, IsInLake = place.Lakes.Weight >= LakeField.Shore, LakeBed = place.Lakes.BedAt(height * _size) };
+            river = river with { Lake = double.IsFinite(place.Lakes.Stands) ? place.Lakes.Stands : null, LakeFrozen = place.Lakes.FrozenShare, IsInLake = place.Lakes.Weight >= LakeField.Shore, LakeBed = place.Lakes.BedAt(height * _size, RaggedBed * (place.Noise[0] + place.Noise[1])) };
         }
 
         return height * _size;

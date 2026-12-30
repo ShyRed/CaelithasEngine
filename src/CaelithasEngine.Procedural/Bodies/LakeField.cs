@@ -51,6 +51,10 @@ internal sealed class LakeField
     // How high a dry bed stands over its water, or over where its rivers end, in the same metres: a lake that rises by as much covers all of it. And how much
     // shallower than others a lake in one is.
     private const double Dry = 0.5;
+
+    // Over how much of the weight the ground goes from so far over a lake in a bed to as far under it, to each side of its shore: some hundred metres. So a
+    // hand's width more of floor moves the shore a long way, and it runs in bays.
+    private const double Flats = 0.06;
     private const double Shallower = 0.9;
 
     // How strong the noise may be right at a shore, which makes bays and islands of some metres; and how deep hills reach under the smooth ground
@@ -534,7 +538,7 @@ internal sealed class LakeField
         if (weight < Shore)
         {
             var rise = _size * Bank * (Shore - weight) / Shore;
-            rise += (Math.Min(rise, _size * Dry) - rise) * inBed;
+            rise += ((_size * Dry * Math.Min(1, (Shore - weight) / Flats)) - rise) * inBed;
 
             // Beside a river the land keeps its height up to the shore, or a river that passes would run on a dam.
             var own = Ease((Shore - weight) / (Shore - Free));
@@ -549,7 +553,7 @@ internal sealed class LakeField
         }
 
         // Inside, hills make islands near the shore only.
-        var deep = DeepAt(weight) * (1 - (Shallower * inBed));
+        var deep = (DeepAt(weight) * (1 - (Shallower * inBed))) + (_size * Dry * Math.Min(1, (weight - Shore) / Flats) * inBed);
         deep += Math.Max(0, level - deep - smooth) * Ease((weight - Shore) / 0.3);
         return (level - deep, Math.Min(strength, _size * AtShore * (1 - Ease((weight - Shore) / 0.3))));
     }
@@ -611,9 +615,10 @@ internal sealed class LakeField
         /// <summary>How far inside a bed or a lake's floor the place lies: 0 at its edge, 1 from a cell and a half inside on, less than 0 outside. Null where
         /// neither is near, and on a lake's islands.</summary>
         /// <param name="height">The ground's, in metres.</param>
-        public readonly float? BedAt(double height)
+        /// <param name="ragged">So much farther inside a dry bed it counts as, or less: that one's edge runs evenly over cells of 10 km.</param>
+        public readonly float? BedAt(double height, double ragged)
         {
-            var bed = Beds.IsNone ? double.NegativeInfinity : (Beds.Weight - Shore) / (1 - Shore);
+            var bed = Beds.IsNone ? double.NegativeInfinity : ((Beds.Weight - Shore) / (1 - Shore)) + ragged;
             var floor = Lakes.IsNone || (Lakes.Weight >= Shore && height >= Lakes.Nearest) ? double.NegativeInfinity : (Lakes.Weight - Shore) / (1 - Shore);
             return Math.Max(bed, floor) is var most && double.IsFinite(most) ? (float)most : null;
         }
