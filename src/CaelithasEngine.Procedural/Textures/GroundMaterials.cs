@@ -26,7 +26,7 @@ public readonly record struct LavaGround()
     public double DepthMetres { get; init; } = 0.22;
 
     /// <summary>The mean colour of its skin.</summary>
-    public float3 Skin { get; init; } = new(0.021f, 0.0205f, 0.0205f);
+    public float3 Skin { get; init; } = new(0.016f, 0.0156f, 0.0156f);
 
     /// <summary>How much of its creases is rusty, from 0 to 1.</summary>
     public double Rust { get; init; } = 0.4;
@@ -201,20 +201,20 @@ public static class GroundMaterials
         // The skin was pushed into ropes round the front of its lobe, in bundles on some lobes and not at all on others, with threads between them.
         var count = tile / (1.2 * ground.WrinkleMetres);
         var push = Sum(g, (along, 1), (g.Noise(NoiseKind.Fbm, across * 2, 4, 8), 0.03), (g.Noise(NoiseKind.Fbm, across * 10, 3, 9), 0.006));
-        var ropes = Sum(g, (g.Waves(push, count), 0.45), (g.Waves(Sum(g, (push, 1), (g.Noise(NoiseKind.Fbm, across * 3, 3, 10), 2 / (2.9 * count))), 2.9 * count), 0.3),
-            (g.Levels(g.Noise(NoiseKind.Fbm, (across * 3) + 1, 3, 11, cellsDown: across * 23), 0.3, 0.7), 0.45), (g.Constant(1), -0.12));
-        var roped = g.Blend(BlendMode.Multiply, g.Levels(Sum(g, (its, 1), (g.Noise(NoiseKind.Fbm, across + 2, 3, 12), 0.7)), 0.75, 0.95),
-            g.Levels(g.Noise(NoiseKind.Fbm, (across * 2) + 1, 3, 13), 0.36, 0.6));
+        var ropes = Sum(g, (g.Waves(push, count), 0.32), (g.Waves(Sum(g, (push, 1), (g.Noise(NoiseKind.Fbm, across * 3, 3, 10), 2 / (2.9 * count))), 2.9 * count), 0.3),
+            (g.Levels(g.Noise(NoiseKind.Fbm, (across * 3) + 1, 3, 11, cellsDown: across * 23), 0.3, 0.7), 0.5), (g.Constant(1), -0.06));
+        var roped = g.Blend(BlendMode.Multiply, g.Levels(Sum(g, (its, 1), (g.Noise(NoiseKind.Fbm, across + 2, 3, 12), 0.7)), 0.86, 1.04),
+            g.Levels(g.Noise(NoiseKind.Fbm, (across * 2) + 1, 3, 13), 0.4, 0.62));
         var raised = g.Blend(BlendMode.Multiply, roped, g.Levels(form, 0.15, 0.5));
         var folds = g.Blur(Sum(g, (g.Blend(BlendMode.Multiply, ropes, raised), 1), (raised, -0.5), (g.Constant(1), 0.5)), 0.0012);
         var grain = g.Noise(NoiseKind.Fbm, Cells(0.065), 4, 14);
         var lumps = g.Noise(NoiseKind.Fbm, Cells(0.29), 4, 15);
-        var height = g.Levels(Sum(g, (form, 0.76), (g.Noise(NoiseKind.Fbm, 2, 2, 16), 0.06), (folds, 0.13), (lumps, 0.045), (grain, 0.035),
-            (g.Constant(1), -0.045)), 0, 1);
+        var height = g.Levels(Sum(g, (form, 0.76), (g.Noise(NoiseKind.Fbm, 2, 2, 16), 0.06), (folds, 0.085), (lumps, 0.045), (grain, 0.035),
+            (g.Constant(1), -0.0225)), 0, 1);
 
         var colour = Shades(g, height, ground.Skin, 0.15f, 0.65f, 1.15f, 1.5f);
         colour = Shade(g, colour, its, isPlain ? 0.88 : 0.72, isPlain ? 1.12 : 1.28);
-        colour = g.Blend(BlendMode.Lerp, colour, Shade(g, colour, ropes, 0.65, 1.35), roped);
+        colour = g.Blend(BlendMode.Lerp, colour, Shade(g, colour, ropes, 0.75, 1.25), roped);
         colour = Shade(g, colour, g.Levels(grain, 0.3, 0.7), 0.72, 1.28);
         colour = Shade(g, colour, g.Levels(lumps, 0.35, 0.65), 0.75, 1.25);
 
@@ -226,7 +226,7 @@ public static class GroundMaterials
         var lichen = Crusts(g, grain, ground.Lichen, tile, across + 2, g.Levels(form, 0.3, 0.55), 19, isPlain);
         colour = g.Blend(BlendMode.Lerp, colour, g.Map(grain, [Stop(0.3, CrustDark), Stop(0.7, CrustLight)]), lichen, opacity: 0.85);
         var roughness = g.Blend(BlendMode.Lerp, g.Blend(BlendMode.Lerp, g.Constant(0.88), g.Constant(0.7), glass), g.Constant(0.95), lichen);
-        return Built(g, colour, height, height, roughness, ground.DepthMetres / tile, 0.125 * ground.LobeMetres / tile, isPlain, isPlain ? 1 : 0.35);
+        return Built(g, colour, height, height, roughness, (isPlain ? 0.55 : 1) * ground.DepthMetres / tile, 0.125 * ground.LobeMetres / tile, isPlain, isPlain ? 1 : 0.35);
     }
 
     private static TextureGraph Rubble(RubbleGround ground, bool isPlain)

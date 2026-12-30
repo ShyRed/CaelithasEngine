@@ -29,7 +29,7 @@ internal static class WorldGrounds
 
     // Lava fields are flat, and one looks along them to the horizon: a pattern this wide repeats too rarely there to draw rays.
     private static readonly RockWeathering Flow = new() { Strength = 0.5f, Width = 90, Longer = 1.5f, Cracks = 0.4f };
-    private static readonly RockWeathering Young = new() { Strength = 0.65f, Width = 90, Longer = 1.5f, Cracks = 0.5f };
+    private static readonly RockWeathering Young = new() { Strength = 0.5f, Width = 90, Longer = 1.5f, Cracks = 0.5f };
     private static readonly RockWeathering Wall = new() { Strength = 0.45f, Width = 40, Longer = 4, Cracks = 0.5f };
     private static readonly RockWeathering Cinder = new() { Strength = 0.6f, Width = 60, Longer = 8, Cracks = 0 };
 
@@ -69,7 +69,7 @@ internal static class WorldGrounds
             // Volcanic ground, with what VolcanicGrounds makes for it in place of these layers once that is there. How much each varies from some metres to
             // hundreds of them is measured on photographs (docs/research/volcanic-ground.md): lava is broken by clefts, a flank of cinder is nearly even.
             // Young lava is darker than old lava, which has weathered and is grown over.
-            .With("lava", new ClassGround(rock, new float3(0.021f, 0.0204f, 0.0198f)) { IsTinted = true, Weathering = Young })
+            .With("lava", new ClassGround(rock, new float3(0.017f, 0.0166f, 0.0162f)) { IsTinted = true, Weathering = Young })
             .With("old lava", new ClassGround(rock, new float3(0.045f, 0.037f, 0.030f)) { IsTinted = true, Weathering = Flow })
             .With("ash", new ClassGround(soil, new float3(0.055f, 0.043f, 0.036f)) { IsTinted = true, Weathering = Cinder })
 

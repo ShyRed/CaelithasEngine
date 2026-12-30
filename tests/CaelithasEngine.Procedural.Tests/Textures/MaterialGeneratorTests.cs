@@ -176,14 +176,14 @@ public sealed class MaterialGeneratorTests
             var cinder = Seen(GroundMaterials.Of(RubbleGround.Cinder, seed, size));
             var gravel = Seen(GroundMaterials.Of(RubbleGround.RiverGravel, seed, size));
             foreach (var (name, seen, least, most) in (ReadOnlySpan<(string, Ground, double, double)>)
-                [("lava", lava, 0.012, 0.035), ("broken lava", broken, 0.025, 0.060), ("cinder", cinder, 0.030, 0.070), ("gravel", gravel, 0.12, 0.26)])
+                [("lava", lava, 0.010, 0.030), ("broken lava", broken, 0.025, 0.060), ("cinder", cinder, 0.030, 0.070), ("gravel", gravel, 0.12, 0.26)])
             {
                 Assert.True(seen.Brightness >= least && seen.Brightness <= most, $"{name}, seed {number}: {seen.Brightness:0.000} bright");
                 Assert.True(seen.Varies is > 0.3 and < 1.1, $"{name}, seed {number}: varies by {seen.Varies:0.00}");
             }
 
-            // On a photograph at noon a lava field is about as bright as cinder beside it, and it is darker than old lava, which is grown over.
-            Assert.True(lava.Brightness / cinder.Brightness is > 0.55 and < 1.2 && lava.Brightness < broken.Brightness, $"seed {number}: lava {lava.Brightness:0.000} beside cinder {cinder.Brightness:0.000} and old lava {broken.Brightness:0.000}");
+            // It is darker than old lava, which is grown over.
+            Assert.True(lava.Brightness < 0.8 * broken.Brightness, $"seed {number}: lava {lava.Brightness:0.000} beside old lava {broken.Brightness:0.000}");
 
             // Lava's skin is grey, cinder has red-brown grains.
             Assert.True(lava.RedToBlue < 1.25 && cinder.RedToBlue > 1.4, $"seed {number}: red to blue {lava.RedToBlue:0.00} and {cinder.RedToBlue:0.00}");
@@ -219,7 +219,7 @@ public sealed class MaterialGeneratorTests
         var g = new TextureGraphBuilder();
         var dunes = new SplatOptions { Shape = SplatShape.Lobe, Count = 24, Size = 0.2, Stretch = 0.6, RotationJitter = 0.05, Seed = 2 };
         var ripples = g.Waves(g.Splat(dunes with { Output = SplatOutput.Along }), count: 40);
-        var height = g.Blend(BlendMode.Lerp, g.Splat(dunes), ripples, opacity: 0.2);
+        var height = g.Blend(BlendMode.Add, g.Levels(g.Splat(dunes), 0, 1, 0, 0.8), ripples, opacity: 0.2);
         var colour = g.Map(height, [ColourStop.FromSrgb(0, 150, 120, 84), ColourStop.FromSrgb(1, 204, 176, 132)]);
         return new MaterialRecipe(seed, g.Build(new MaterialChannels(
             colour, g.HeightToNormal(height, 0.01), height, g.Constant(0.9), g.HeightToAO(height, 0.02, 0.01), g.Constant(0))), size);

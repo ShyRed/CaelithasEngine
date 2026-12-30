@@ -26,7 +26,7 @@ internal sealed partial class VolcanicGrounds : IDisposable
     // where two hexagons meet the look into the depth fades, which smears. Where the ground is steep any depth does, so lava has none.
     private static readonly ImmutableArray<Kind> Kinds =
     [
-        new("lava", 4, 0, (size, isPlain) => GroundMaterials.Of(new LavaGround(), Seed.From(1), size, isPlain)),
+        new("lava", 4, 0, (size, isPlain) => GroundMaterials.Of(new LavaGround(), Seed.From(2), size, isPlain)),
         new("old lava", 4, 0, (size, isPlain) => GroundMaterials.Of(RubbleGround.BrokenLava, Seed.From(3), size, isPlain)),
         new("ash", 2, 0.008f, (size, isPlain) => GroundMaterials.Of(RubbleGround.Cinder, Seed.From(5), size, isPlain)),
     ];
