@@ -8,7 +8,22 @@ How the `Gpu` tests run in CI, how a session captures goldens, and what it runs 
 
 Decided in the fast-goldens change ([research](../research/reference-image-ci.md)) and with the [CI tiers](ci-pipeline.md#ci-tiers).
 
-- **Shards.** `gpu-tests.yml` runs every `Gpu` test but the `LocalGpu` ones in nine jobs, each with its own runner and Xvfb display, split by `Rendering.Tests` namespace, class and method: `motion` (`MotionTests`, `TemporalAaTests`), `impostors` (`ImpostorTests`), `views` (the rest of `Views`), `ground` (the far hills, ground layers and narrow rivers of `Terrain`), `change` (its sea, and ground that changes), `terrain` (its rest, `Bodies`), `exposures` (`Exposures`, `Noise`, `Materials`), `skies` (`Atmospheres`, and the Surface Classes of `Terrain`, as it has the most room) and `rest`: every other `Gpu` test in any project, the sample's menu runs among them, so a new namespace always runs. `GpuScatterTests` run there too, as `impostors` was over its budget with them on a slow runner. Each shard takes 2 to 5 min of tests after about 2.5 min of setup. Inside a job, test projects run one at a time. Each job prints its ten slowest tests.
+- **Shards.** `gpu-tests.yml` runs every `Gpu` test but the `LocalGpu` ones in eleven jobs, each with its own runner and Xvfb display, split by `Rendering.Tests` namespace, class and method. Each shard takes 3 to 5.5 min of tests after about 2.5 min of setup. Inside a job, test projects run one at a time. Each job prints its ten slowest tests.
+
+  | Shard | Tests |
+  | --- | --- |
+  | `views` | `Views`, but for the classes below |
+  | `motion` | `MotionTests`, and `Terrain`'s ground read through hexagons, as it has the most room |
+  | `impostors` | `ImpostorTests`: the bakes |
+  | `far` | `Far_*` of `Terrain`, and `ImpostorTests`' trees at the switch distance |
+  | `terrain` | `Terrain`, but for the methods in `motion`, `far`, `ground` and `sea` |
+  | `ground` | `Terrain`'s ground layers and Surface Classes |
+  | `sea` | `Terrain`'s sea, narrow rivers and textures on rising ground |
+  | `bodies` | `Bodies`, `GpuScatterTests` |
+  | `exposures` | `Exposures`, `Noise` |
+  | `skies` | `Atmospheres`, `Materials` |
+  | `rest` | Every other `Gpu` test in any project, the sample's menu runs among them, so a new namespace always runs; then `TemporalAaTests` |
+
 - **Speed varies with the runner's CPU**: a test took up to 1.8 times as long on one of GitHub's runner models as on another ([research](../research/ci-tiers.md#1-where-the-waiting-went)), so budgets leave that headroom.
 - **Goldens artefact.** A missing or failing golden is saved at its path in the repository under `artifacts/goldens/` (`Goldens.AssertMatches`), and the run merges the shards' copies into one `goldens` artefact.
 - **Capture mode** (`-f capture=true`, which sets `CAELITHAS_GOLDENS_CAPTURE=1`) saves a missing or differing golden instead of failing, so one run captures every golden of a test; every other assertion still fails the test. A capture run never verifies: the commit's own PR tier does.
@@ -47,3 +62,16 @@ About 3 min on an AMD integrated GPU (RDNA 2).
 ## Sources
 
 [ci-pipeline.md](ci-pipeline.md) · [testing-and-ci.md](testing-and-ci.md) · [running-tests.md](running-tests.md) · [reference-image-ci.md](../research/reference-image-ci.md) · [ci-tiers.md](../research/ci-tiers.md)
+
+## New shaders on an AMD GPU
+
+Before a new or changed terrain or water shader **draws on an AMD GPU for the first time**, let its driver compile it and read the machine code. The GPU does no work in this test, as every submit is refused, so nothing can lose the device:
+
+```bash
+VK_LOADER_DRIVERS_SELECT="*amd*" dotnet test -c Release --project tests/CaelithasEngine.Rendering.Tests --filter-class "*.ShaderCodeTests"
+```
+
+- **What it covers:** every form of the terrain's and the water's pipelines, what the Views draw meshes with, and what a renderer makes at its start. Another pass is covered once the test makes it (`ShaderCode` sees every pipeline of the device).
+- **What it finds:** the two address faults in [gpu-workarounds.md](gpu-workarounds.md) that lost the device or drew nonsense, and registers spilled to scratch memory. `AmdMachineCode` says what they look like. Nothing found is no proof: the first draw is still one process and one scene.
+- **`SHADER_CODE=<folder>`** keeps the machine code, one file a stage.
+- **When it finds something:** the line is the driver's fault, not the shader's. Change how the shader comes to that address until the machine code is right, and note it in gpu-workarounds.md.

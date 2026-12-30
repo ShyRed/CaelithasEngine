@@ -148,6 +148,9 @@ internal sealed unsafe class ShadowMaps : IDisposable
         return _sets[slot];
     }
 
+    // The whole array's view, for StillMaps.
+    public VkImageView All => _array;
+
     // A layer's view, to draw a cascade into.
     public VkImageView Layer(int layer) => _layers[layer];
 

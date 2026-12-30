@@ -22,6 +22,10 @@ namespace CaelithasEngine.Rendering.Views;
 // redraws only what InvalidateCasters and the scroll make dirty: the cached mode culls the casters over its dirty
 // rects, from the slices whose bounds reach them, and the pass clears the rects' pieces and draws those casters once
 // per wrap quadrant a piece lies in. Every View's receivers read the maps in set 1.
+//
+// While something moves in a cached cascade it is split (SunShadows.Split): what stands still is cached in its Still Map
+// (StillMaps), in the way above, and the map that is read takes a mover's rects from there and draws the movers over them.
+// So such a cascade may be two cull views in a Frame, one a part (CasterPart).
 internal sealed unsafe partial class ViewPass
 {
     // The casters' slope-scaled depth bias, in their largest depth slope per texel: away from the sun, as reversed-Z
@@ -39,6 +43,9 @@ internal sealed unsafe partial class ViewPass
     private long[] _instanceStamps = [];
     private (double3 Centre, double Radius)[] _instanceSpheres = [];
     private int _stampedInstances;
+
+    // Whether each was drawn as a mover then: into the map that is read, and never into a Still Map.
+    private bool[] _instanceMoves = [];
 
     // Per mesh row, what it casts as (RowSignature) last Frame, and whether that changed this Frame.
     private long[] _rowSignatures = [];
@@ -63,12 +70,15 @@ internal sealed unsafe partial class ViewPass
     // Per frame slot, the passes each drawn cascade made, which ReadDrawStats multiplies its counts by.
     private readonly int[] _slotPasses = new int[CasterViews * Swapchain.FramesInFlight];
 
-    private readonly int[] _cascadeOf = new int[ShadowSettings.MaxCascades];
+    private readonly int[] _cascadeOf = new int[CascadeViews];
+    private readonly CasterPart[] _partOf = new CasterPart[CascadeViews];
+
     // Per vertex kind, solid then cut-out: kind * 2 + masked.
     private readonly VkPipeline[] _casterPipelines = new VkPipeline[4];
     private VkPipeline _impostorCaster;
     private VkPipeline _impostorPlainCaster;
     private readonly ShadowMaps _shadowMaps = null!;
+    private readonly StillMaps _stillMaps = null!;
     private ShadowConstants[] _receivers = [];
     private int _preparedCascades;
     private int _culledCascades;
@@ -80,6 +90,11 @@ internal sealed unsafe partial class ViewPass
     internal ShadowSettings? ShadowOverride { get; set; }
 
     internal ShadowMaps ShadowMaps => _shadowMaps;
+
+    internal StillMaps StillMaps => _stillMaps;
+
+    // For tests: whether cascades may be split at all.
+    internal bool SplitsShadows { get; set; } = true;
 
     public static void RecordShadows(in PassContext pass) => ((ViewPass)pass.State!).RecordShadowsInto(pass);
 
@@ -110,6 +125,7 @@ internal sealed unsafe partial class ViewPass
         table.vkDestroyPipeline.Invoke(_device.Handle, _impostorCaster, null);
         table.vkDestroyPipeline.Invoke(_device.Handle, _impostorPlainCaster, null);
         _shadowMaps?.Dispose();
+        _stillMaps?.Dispose();
         _localMaps?.Dispose();
     }
 
@@ -138,6 +154,8 @@ internal sealed unsafe partial class ViewPass
             _mapsGeneration = _shadowMaps.Generation;
             _sun.RedrawCached();
         }
+
+        _stillMaps.Update(_shadowMaps, settings.FirstCached, SplitsShadows && _sun.HasMovers);
 
         var views = _content.Views;
         if (views.Count == 0)
@@ -182,11 +200,18 @@ internal sealed unsafe partial class ViewPass
         var drawn = _sun.Drawn;
         for (var k = 0; k < drawn.Length; k++)
         {
-            _cascadeOf[k] = drawn[k];
+            (_cascadeOf[k], _partOf[k]) = (drawn[k], _sun.IsSplit(drawn[k]) ? CasterPart.Still : CasterPart.All);
             WriteCasterViews(k, (views.Count + k) * groupCount, groupCount);
         }
 
         _preparedCascades = drawn.Length;
+        foreach (var cascade in _sun.Overlaid)
+        {
+            var k = _preparedCascades++;
+            (_cascadeOf[k], _partOf[k]) = (cascade, CasterPart.Moving);
+            WriteCasterViews(k, (views.Count + k) * groupCount, groupCount);
+        }
+
         PrepareLocalFaces(target, groupCount);
         _content.Terrain?.PrepareShadows(_sun, drawn);
         for (var v = 0; v < views.Count; v++)
@@ -197,18 +222,19 @@ internal sealed unsafe partial class ViewPass
     }
 
     // The transforms the k-th cascade drawn this Frame culls and draws with, from first on: only of the MeshInstances and
-    // groups that may cast into what it draws. All 2,600 of the sample's forest took 0.3 ms a cascade.
+    // groups of its part that may cast into what it draws. All 2,600 of the sample's forest took 0.3 ms a cascade.
     [HotPath]
     private void WriteCasterViews(int k, int first, int groupCount)
     {
-        var cascade = _cascadeOf[k];
+        var (cascade, part) = (_cascadeOf[k], _partOf[k]);
         var camera = _sun.ViewOf(cascade);
         var meshes = _content.Meshes;
         var groups = _content.Groups;
         var may = _mayCast.AsSpan(k * groupCount, groupCount);
         for (var i = 0; i < meshes.Count; i++)
         {
-            may[i] = !_stampsCurrent || MayCast(cascade, _instanceSpheres[i], Math.Abs(meshes[i].Scale));
+            may[i] = !_stampsCurrent
+                || ((part == CasterPart.All || _instanceMoves[i] == (part == CasterPart.Moving)) && MayCast(cascade, _instanceSpheres[i], Math.Abs(meshes[i].Scale), part));
             if (may[i])
             {
                 _groupViews[first + i] = ViewOf(camera, meshes[i]);
@@ -219,7 +245,7 @@ internal sealed unsafe partial class ViewPass
         {
             var group = groups[g];
             var index = meshes.Count + g;
-            may[index] = !group.Scatter && (!_stampsCurrent || MayCast(cascade, (group.ShadowCentre, group.ShadowRadius), group.MostScale));
+            may[index] = !group.Scatter && part != CasterPart.Moving && (!_stampsCurrent || MayCast(cascade, (group.ShadowCentre, group.ShadowRadius), group.MostScale));
             if (may[index])
             {
                 _groupViews[first + index] = ViewOf(camera, group);
@@ -233,8 +259,8 @@ internal sealed unsafe partial class ViewPass
     // whole every Frame sways: the sphere grows by the wind. One without a sphere counts there, as a group whose upload
     // ends in this Frame's cull pass, after Prepare, casts at once.
     [HotPath]
-    private bool MayCast(int cascade, (double3 Centre, double Radius) sphere, double scale) => _sun.Cached(cascade)
-        ? sphere.Radius > 0 && _sun.Touches(cascade, sphere.Centre, sphere.Radius)
+    private bool MayCast(int cascade, (double3 Centre, double Radius) sphere, double scale, CasterPart part = CasterPart.All) => _sun.Cached(cascade)
+        ? sphere.Radius > 0 && _sun.Touches(cascade, sphere.Centre, sphere.Radius, moving: part == CasterPart.Moving)
         : !(sphere.Radius > 0) || _sun.Holds(cascade, sphere.Centre, sphere.Radius + (_mostSway * scale));
 
     // What changed under the cached cascades since last Frame, each change made dirty where it cast before and where it
@@ -243,6 +269,8 @@ internal sealed unsafe partial class ViewPass
     // Caster Level, Stand-in target or arrival phase, through every MeshInstance and group drawing it. The GPU Scatter's
     // groups cast nothing (cull.slang's shadow modes skip them). SunShadows' rolling refresh catches what this misses, but
     // not a wrong sphere: MayCast leaves its caster out of every cascade until the sphere is right.
+    // A MeshInstance that moves dirties the map that is read alone where its cascade is split, and leaves the Still Map when it
+    // starts to move, or enters it once it has rested. Everything else named above dirties the Still Map, which carries over.
     [HotPath]
     private void InvalidateCasters(FrameId frame)
     {
@@ -290,6 +318,16 @@ internal sealed unsafe partial class ViewPass
         {
             Array.Resize(ref _instanceStamps, Math.Max(meshes.Count * 2, 16));
             Array.Resize(ref _instanceSpheres, _instanceStamps.Length);
+            Array.Resize(ref _instanceMoves, _instanceStamps.Length);
+        }
+
+        _sun.Split(SplitsShadows && _stillMaps.Ready);
+        for (var i = 0; i < _stampedInstances && _sun.Copied >= 0; i++)
+        {
+            if (_instanceMoves[i] && _instanceSpheres[i].Radius > 0)
+            {
+                _sun.TakeOut(_instanceSpheres[i].Centre, _instanceSpheres[i].Radius);
+            }
         }
 
         for (var i = 0; i < meshes.Count; i++)
@@ -298,30 +336,39 @@ internal sealed unsafe partial class ViewPass
             var position = instance.Position;
             var toFrame = _content.ToCamera(position.Frame, frame);
             var row = instance.Written.MeshRow;
-            var stamp = Mix(Mix((long)row, toFrame, position.Offset), new double3(instance.Rotation.X, instance.Rotation.Y, instance.Rotation.Z));
-            stamp = Mix(Mix(stamp, BitConverter.DoubleToInt64Bits(instance.Rotation.W)), BitConverter.DoubleToInt64Bits(instance.Scale));
+            var place = Mix(Mix(1, toFrame, position.Offset), new double3(instance.Rotation.X, instance.Rotation.Y, instance.Rotation.Z));
+            place = Mix(Mix(place, BitConverter.DoubleToInt64Bits(instance.Rotation.W)), BitConverter.DoubleToInt64Bits(instance.Scale));
+            var stamp = Mix(place, row);
+            var moves = Moves(instance, place, posed: instance.Shape is not null && _rowChanged[row]);
             var sphere = SphereOf(rows[row], toFrame.Apply(position.Offset), Math.Abs(instance.Scale));
 
             // The sphere too: a mesh made in the Frame another was disposed may take over its row, which then looks unchanged.
             if (i < _stampedInstances && stamp == _instanceStamps[i] && !_rowChanged[row] && sphere == _instanceSpheres[i])
             {
+                if (moves != _instanceMoves[i])
+                {
+                    _instanceMoves[i] = moves;
+                    _sun.ChangeSides(sphere.Centre, sphere.Radius);
+                }
+
                 continue;
             }
 
             if (i < _stampedInstances)
             {
-                Invalidate(_instanceSpheres[i]);
+                Invalidate(_instanceSpheres[i], _instanceMoves[i]);
             }
 
-            Invalidate(sphere);
+            Invalidate(sphere, moves);
             _instanceStamps[i] = stamp;
             _instanceSpheres[i] = sphere;
+            _instanceMoves[i] = moves;
         }
 
         // MeshInstances gone from the end of the list.
         for (var i = meshes.Count; i < _stampedInstances; i++)
         {
-            Invalidate(_instanceSpheres[i]);
+            Invalidate(_instanceSpheres[i], _instanceMoves[i]);
         }
 
         _stampedInstances = meshes.Count;
@@ -364,12 +411,41 @@ internal sealed unsafe partial class ViewPass
         }
     }
 
+    // Whether a MeshInstance moves, as opposed to standing still: its place or its pose changed twice within RestFrames, and
+    // has gone on changing since. So whatever is only put somewhere, once, stands still, as does a mesh that arrives. It is
+    // the instance's own, as an index passes to another when one is removed.
     [HotPath]
-    private void Invalidate((double3 Centre, double Radius) sphere)
+    private bool Moves(MeshInstance instance, long place, bool posed)
+    {
+        var recent = _frame - instance.CastChanged <= SunShadows.RestFrames;
+        if (place != instance.CastPlace || posed)
+        {
+            instance.CastMoves = recent;
+            instance.CastChanged = instance.CastPlace == 0 ? instance.CastChanged : _frame;
+            instance.CastPlace = place;
+        }
+        else
+        {
+            instance.CastMoves &= recent;
+        }
+
+        return instance.CastMoves;
+    }
+
+    [HotPath]
+    private void Invalidate((double3 Centre, double Radius) sphere, bool moves = false)
     {
         if (sphere.Radius > 0)
         {
-            _sun.Invalidate(sphere.Centre, sphere.Radius);
+            if (moves)
+            {
+                _sun.InvalidateMoving(sphere.Centre, sphere.Radius);
+            }
+            else
+            {
+                _sun.Invalidate(sphere.Centre, sphere.Radius);
+            }
+
             _localShadows.Touch(sphere.Centre, sphere.Radius);
         }
     }
@@ -534,7 +610,7 @@ internal sealed unsafe partial class ViewPass
     internal const int CascadeRects = SunShadows.MaxRects;
 
     // Per drawn cascade this Frame, how many rects WriteCascadeRects wrote.
-    private readonly int[] _cascadeRectCount = new int[ShadowSettings.MaxCascades];
+    private readonly int[] _cascadeRectCount = new int[CascadeViews];
 
     // Each drawn cached cascade's dirty rects in its light axes, metres from its centre, as castCached reads them: the
     // whole box when it redraws whole.
@@ -552,14 +628,15 @@ internal sealed unsafe partial class ViewPass
             }
 
             var target = new Span<float4>(rects + (k * CascadeRects * sizeof(float4)), CascadeRects);
-            if (_sun.Update(cascade).Full)
+            var moving = _partOf[k] == CasterPart.Moving;
+            if (!moving && _sun.Update(cascade).Full)
             {
                 target[0] = _sun.MetreRect(cascade, _sun[cascade].Box(size));
                 _cascadeRectCount[k] = 1;
                 continue;
             }
 
-            var dirty = _sun.Rects(cascade);
+            var dirty = moving ? _sun.OverlaidRects(cascade) : _sun.Rects(cascade);
             for (var r = 0; r < dirty.Length; r++)
             {
                 target[r] = _sun.MetreRect(cascade, dirty[r]);
@@ -596,14 +673,16 @@ internal sealed unsafe partial class ViewPass
     // The shadows pass: each cascade culled this Frame drawn into its layer, then every layer back to the receivers.
     // Cascade 0 and a cached cascade redrawn whole clear their layer and draw once; a cached cascade otherwise keeps its
     // layer, clears its dirty rects' pieces and draws their casters once per wrap quadrant a piece lies in, scissored
-    // to that quadrant's pieces.
+    // to that quadrant's pieces. A split cascade does that in its Still Map; then, in the map that is read, the Still Map's
+    // texels take the place of the clear, and only what moves is drawn.
     [HotPath]
     private void RecordShadowsInto(in PassContext pass)
     {
         RecordLocalFaces(pass);
         var commands = pass.Commands;
         var maps = _shadowMaps;
-        if (_culledCascades == 0)
+        var copied = _culledViews > 0 ? _sun.Copied : -1;
+        if (_culledCascades == 0 && copied < 0)
         {
             if (maps.Fresh)
             {
@@ -613,20 +692,38 @@ internal sealed unsafe partial class ViewPass
             return;
         }
 
-        maps.ToDrawing(commands);
         ref var table = ref _device.PInvoke;
         var size = maps.Size;
+
+        // Before anything draws into either: the map that is read still holds the last Frame.
+        if (copied >= 0)
+        {
+            _stillMaps.ToDrawing(commands);
+            _stillMaps.Copy(commands, copied, size);
+        }
+
+        maps.ToDrawing(commands);
         Span<int4> pieces = stackalloc int4[(SunShadows.MaxRects + 1) * 4];
         Span<int> quadrants = stackalloc int[pieces.Length];
         var clears = stackalloc VkClearRect[pieces.Length];
         for (var k = 0; k < _culledCascades; k++)
         {
             var cullView = _culledViews + k;
-            var cascade = _cascadeOf[k];
-            var whole = !_sun.Cached(cascade) || _sun.Update(cascade).Full;
+            var (cascade, part) = (_cascadeOf[k], _partOf[k]);
+            var moving = part == CasterPart.Moving;
+            var whole = !moving && (!_sun.Cached(cascade) || _sun.Update(cascade).Full);
+            if (part == CasterPart.Still)
+            {
+                _stillMaps.ToDrawing(commands);
+            }
+            else if (moving)
+            {
+                _stillMaps.ToReading(commands);
+            }
+
             var depth = new VkRenderingAttachmentInfo
             {
-                ImageView = maps.Layer(cascade),
+                ImageView = part == CasterPart.Still ? _stillMaps.Layer(cascade) : maps.Layer(cascade),
                 ImageLayout = VkImageLayout.DepthAttachmentOptimal,
                 LoadOp = whole ? VkAttachmentLoadOp.Clear : VkAttachmentLoadOp.Load,
                 StoreOp = VkAttachmentStoreOp.Store,
@@ -634,15 +731,21 @@ internal sealed unsafe partial class ViewPass
             depth.ClearValue.DepthStencil.Depth = 0f;
             var rendering = new VkRenderingInfo { RenderArea = new VkRect2D { Extent = new VkExtent2D(size, size) }, LayerCount = 1, DepthAttachment = &depth };
             table.vkCmdBeginRendering.Invoke(commands, &rendering);
-            table.vkCmdSetDepthBias.Invoke(commands, 0, 0, CasterSlopeBias);
             var count = 0;
             if (!whole)
             {
-                foreach (var rect in _sun.Rects(cascade))
+                foreach (var rect in moving ? _sun.OverlaidRects(cascade) : _sun.Rects(cascade))
                 {
                     count += _sun.Pieces(cascade, rect, pieces[count..], quadrants[count..]);
                 }
+            }
 
+            if (moving)
+            {
+                _stillMaps.DrawOver(commands, cascade, size, pieces[..count]);
+            }
+            else if (!whole)
+            {
                 for (var p = 0; p < count; p++)
                 {
                     var piece = pieces[p];
@@ -654,6 +757,9 @@ internal sealed unsafe partial class ViewPass
                 table.vkCmdClearAttachments.Invoke(commands, 1, &clear, count, clears);
             }
 
+            // Of what only stands still or was only uncovered, the Still Map's texels are all.
+            var draws = _commandCount > 0 && _cascadeSlices[k].Y > _cascadeSlices[k].X;
+            table.vkCmdSetDepthBias.Invoke(commands, 0, 0, CasterSlopeBias);
             var passes = 0;
             ref readonly var c = ref _sun[cascade];
             for (var quadrant = 0; quadrant < 4; quadrant++)
@@ -691,12 +797,16 @@ internal sealed unsafe partial class ViewPass
                 var scissor = new VkRect2D { Offset = new VkOffset2D(x0, y0), Extent = new VkExtent2D(x1 - x0, y1 - y0) };
                 table.vkCmdSetViewport.Invoke(commands, 0, 1, &viewport);
                 table.vkCmdSetScissor.Invoke(commands, 0, 1, &scissor);
-                if (_commandCount > 0)
+                if (draws)
                 {
                     DrawCasters(commands, pass.Slot, cullView);
                 }
 
-                _content.Terrain?.DrawShadow(commands, pass.Slot, ViewAddress(pass.Slot, cullView), k);
+                if (!moving)
+                {
+                    _content.Terrain?.DrawShadow(commands, pass.Slot, ViewAddress(pass.Slot, cullView), k);
+                }
+
                 passes++;
             }
 
@@ -705,6 +815,11 @@ internal sealed unsafe partial class ViewPass
         }
 
         maps.ToReading(commands);
+        if (copied >= 0)
+        {
+            _stillMaps.ToReading(commands);
+        }
+
         _sun.Recorded();
     }
 
@@ -801,7 +916,8 @@ internal sealed unsafe partial class ViewPass
     // depth, a caster nearer the sun than the cascade's Toward reach still casts, flattened onto its near plane;
     // elsewhere it is clipped.
     internal static VkPipeline CreateDepthOnlyPipeline(
-        GpuDevice gpu, VkPipelineCache cache, VkPipelineLayout layout, VkPipelineShaderStageCreateInfo* stages, int stageCount, VkPipelineVertexInputStateCreateInfo* vertexInput)
+        GpuDevice gpu, VkPipelineCache cache, VkPipelineLayout layout, VkPipelineShaderStageCreateInfo* stages, int stageCount, VkPipelineVertexInputStateCreateInfo* vertexInput,
+        VkCompareOp compare = VkCompareOp.Greater)
     {
         var assembly = new VkPipelineInputAssemblyStateCreateInfo { Topology = VkPrimitiveTopology.TriangleList };
         var viewport = new VkPipelineViewportStateCreateInfo { ViewportCount = 1, ScissorCount = 1 };
@@ -815,7 +931,7 @@ internal sealed unsafe partial class ViewPass
             LineWidth = 1,
         };
         var multisample = new VkPipelineMultisampleStateCreateInfo { RasterizationSamples = VkSampleCountFlags._1Bit };
-        var depthState = new VkPipelineDepthStencilStateCreateInfo { DepthTestEnable = true, DepthWriteEnable = true, DepthCompareOp = VkCompareOp.Greater };
+        var depthState = new VkPipelineDepthStencilStateCreateInfo { DepthTestEnable = true, DepthWriteEnable = true, DepthCompareOp = compare };
         var blend = new VkPipelineColorBlendStateCreateInfo();
         var dynamicStates = stackalloc VkDynamicState[3];
         dynamicStates[0] = VkDynamicState.Viewport;

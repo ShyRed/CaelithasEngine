@@ -1,6 +1,6 @@
 # Animation
 
-Status: gaits, IK of two and three bones and foot placement for rigid creatures built (`GaitDriver`, M4 slice B2, [creatures.md](creatures.md)); meshes that bend built ([posed-meshes.md](posed-meshes.md), B4); the rest designed · Packages: `CaelithasEngine.Animation` (headless), GPU skinning in `CaelithasEngine.Rendering`
+Status: gaits, IK of two and three bones and foot placement for rigid creatures built (`GaitDriver`, M4 slice B2, [creatures.md](creatures.md)); meshes that bend built ([posed-meshes.md](posed-meshes.md), B4); clips written in code and layers over a pose built (`Clip`, `PoseLayers`, B8); the rest designed · Packages: `CaelithasEngine.Animation` (headless), GPU skinning in `CaelithasEngine.Rendering`
 
 Animation moves skeletons: characters, **Mounts**, generated creatures, NPCs, and the wheels, rotors and control surfaces of **Vehicles**. It plays clips, blends them, bends limbs with IK, and walks generated creatures with a gait that fits their body. Poses are cheap enough to run for crowds, and the **Authority** can compute them without a GPU, so lag-compensated hits use real hitbox poses.
 
@@ -30,6 +30,24 @@ Animation moves skeletons: characters, **Mounts**, generated creatures, NPCs, an
 `CaelithasEngine.Animation` holds `Clip`, `Pose`, blend nodes, state machines, IK, gait and vehicle drivers, and never touches the GPU. `Skeleton` and `Gait` are plain data types in Procedural, which creature Generators return and Animation consumes: one skeleton type for generated and imported bodies. Foot placement samples the Surface today; with characters in Physics it queries that directly (Animation → Procedural, Physics in [architecture.md](architecture.md)), so `UseAnimation()` needs no wiring.
 
 Per frame: movement state (speed, turn, grounded, Seat, Montage ids) is the input; the `Frame` scheduler evaluates poses in parallel batches; model-space bone matrices go into the **Extract** and Rendering skins on the GPU ([rendering.md](rendering.md)). The Authority runs the same code on `Simulation`, only for entities with bone-bound hit shapes and only when a hit test or history needs them.
+
+### Clips and layers, as built
+
+```csharp
+var carry = new ClipDraft("carry a torch", seconds: 1).Turn(HumanoidBones.RightUpperArm, 0, raised).Turn(HumanoidBones.RightLowerArm, 0, bent).Build();
+var layers = new PoseLayers(walker.Skeleton, walker.Names);
+layers.Add(HumanoidBones.RightUpperArm).Play(carry);
+
+// Each Frame, after the gait:
+driver.Advance(ground, motion, seconds);
+layers.Apply(driver.Pose, seconds);
+```
+
+- **A clip holds turns, no lengths:** each bone's turn from rest, seen from the bone it hangs on, 30 keys a second. So one fits a tall body and a short one.
+- **Bones by name** (`BoneNames`): a body built like a person uses VRM 1.0's names (`HumanoidBones`), and a clip leaves out what a body lacks. A Stone Walker on two legs has them, so a person's clip moves it too.
+- **Layers** go over a pose in the order they were added. What none moves stays to the bit as the gait had it. A layer can't move the body or a leg: the feet would leave the ground. That needs the gait's last step to go on top of a clip, which comes with the running gaits.
+- **Changes never jump:** a layer goes on from the turn and speed its bones have and lets the difference die out (inertialization), so only the new clip is worked out meanwhile.
+- **Not yet:** clips from glTF, a clip that follows the stride, events, state machines, movements of the body itself.
 
 ### Clips and runtime model
 

@@ -113,6 +113,9 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     private NodeBounds[] _casterBounds = new NodeBounds[256];
     private bool[] _casterMoved = new bool[256];
 
+    // By how much each stands out over itself in the grid shadows are cast by (TerrainNode.StandsOut).
+    private float[] _casterStandsOut = new float[256];
+
     // InvalidateShadows' diff: last Frame's caster keys, sorted, with their spheres in the cascades' frame, and this
     // Frame's being sorted.
     private long[] _lastKeys = new long[256];
@@ -123,7 +126,9 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     private CasterSource[] _casterSources = new CasterSource[8];
     private int _casterCount;
     private NodeRecord[] _shadowRecords = new NodeRecord[256];
-    private int2[] _shadowRuns = new int2[8 * ShadowSettings.MaxCascades];
+
+    // The first record of each cascade's and terrain's, how many are cast by every second row and column, and how many after them by all.
+    private int3[] _shadowRuns = new int3[8 * ShadowSettings.MaxCascades];
     private int _shadowCount;
 
     // Each terrain's body as the cascades' frame saw it last Frame (InvalidateShadows): if it moved, every Node of it
@@ -643,9 +648,13 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             }
 
             var records = cached ? _casterPinned : _casterRecords;
+
+            // A Node whose sparse grid stands out over the ground by more than the receivers' offset hides would shade it at every second point, as at the
+            // foot of a wall. It casts by all of its rows and columns, unless the Views draw no more of them either.
+            var hidden = _step == 1 ? SunShadows.NormalOffsetTexels * cascade.Texel : double.PositiveInfinity;
             for (var t = 0; t < _terrains; t++)
             {
-                var first = _shadowCount;
+                var (first, sparse) = (_shadowCount, 0);
                 var source = _casterSources[t];
                 if (source.Count > 0)
                 {
@@ -675,12 +684,22 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
 
                         if (over)
                         {
-                            _shadowRecords[_shadowCount++] = records[i];
+                            // The sparse ones come first: each takes the place of the first of the others, which goes to the end.
+                            ref var last = ref _shadowRecords[_shadowCount++];
+                            if (_casterStandsOut[i] > hidden)
+                            {
+                                last = records[i];
+                            }
+                            else
+                            {
+                                last = _shadowRecords[first + sparse];
+                                _shadowRecords[first + sparse++] = records[i];
+                            }
                         }
                     }
                 }
 
-                _shadowRuns[(k * _terrains) + t] = new int2(first, _shadowCount - first);
+                _shadowRuns[(k * _terrains) + t] = new int3(first, sparse, _shadowCount - first - sparse);
             }
         }
 
@@ -705,7 +724,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         for (var t = 0; t < _terrains; t++)
         {
             var run = _shadowRuns[(k * _terrains) + t];
-            if (run.Y == 0)
+            if (run.Y + run.Z == 0)
             {
                 continue;
             }
@@ -721,20 +740,32 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             constants.Nodes = records + (ulong)(run.X * sizeof(NodeRecord));
             constants.View = viewConstants;
             table.vkCmdPushConstants.Invoke(commands, _layout, Stages, 0, sizeof(DrawConstants), &constants);
-            table.vkCmdDrawIndexed.Invoke(commands, CasterIndexCount, run.Y, IndexCount, 0, 0);
-            ShadowNodesDrawn += run.Y;
-            ShadowDraws++;
+            if (run.Y > 0)
+            {
+                table.vkCmdDrawIndexed.Invoke(commands, CasterIndexCount, run.Y, IndexCount, 0, 0);
+                ShadowDraws++;
+            }
+
+            if (run.Z > 0)
+            {
+                constants.Nodes += (ulong)(run.Y * sizeof(NodeRecord));
+                table.vkCmdPushConstants.Invoke(commands, _layout, Stages, 0, sizeof(DrawConstants), &constants);
+                table.vkCmdDrawIndexed.Invoke(commands, IndexCount, run.Z, 0, 0, 0);
+                ShadowDraws++;
+            }
+
+            ShadowTrianglesDrawn += ((run.Y * (long)CasterIndexCount) + (run.Z * (long)IndexCount)) / 3;
         }
     }
 
-    // The cascades' Node draws recorded since ResetShadowCounts: direct draws, counted as they are recorded.
-    internal long ShadowNodesDrawn { get; private set; }
+    // The cascades' triangles and draws recorded since ResetShadowCounts: direct draws, counted as they are recorded.
+    internal long ShadowTrianglesDrawn { get; private set; }
 
     internal int ShadowDraws { get; private set; }
 
     internal void ResetShadowCounts()
     {
-        ShadowNodesDrawn = 0;
+        ShadowTrianglesDrawn = 0;
         ShadowDraws = 0;
     }
 
@@ -881,6 +912,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                 var id = node.Node;
                 _casterBounds[_casterCount] = node.Bounds;
                 _casterMoved[_casterCount] = node.Moved;
+                _casterStandsOut[_casterCount] = node.StandsOut;
                 var record = RecordOf(node, terrain, classes, layers, sward, batch % _terrains, _step);
                 _casterRecords[_casterCount] = record;
                 _casterPinned[_casterCount] = record with
@@ -1132,7 +1164,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     private void GrowSources(int terrains)
     {
         _casterSources = new CasterSource[terrains * 2];
-        _shadowRuns = new int2[terrains * 2 * ShadowSettings.MaxCascades];
+        _shadowRuns = new int3[terrains * 2 * ShadowSettings.MaxCascades];
     }
 
     private void GrowCasters(int casters)
@@ -1142,6 +1174,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         Array.Resize(ref _casterKeys, casters * 2);
         Array.Resize(ref _casterBounds, casters * 2);
         Array.Resize(ref _casterMoved, casters * 2);
+        Array.Resize(ref _casterStandsOut, casters * 2);
     }
 
     private void GrowSorted(int casters)
@@ -1295,6 +1328,25 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         StopSteps();
         CreateAllClassPipelines(cache);
         _hasClasses = true;
+    }
+
+    // Those for hexagons, for classes and for steps, whatever the ground asks for.
+    internal void MakeAllPipelines(VkPipelineCache cache)
+    {
+        StopSteps();
+        if (!_hasHexTiles)
+        {
+            CreateAllHexPipelines(cache);
+            _hasHexTiles = true;
+        }
+
+        if (!_hasClasses)
+        {
+            CreateAllClassPipelines(cache);
+            _hasClasses = true;
+        }
+
+        AddSteps(cache);
     }
 
     private static bool AnyWithClasses(List<TerrainInstance> terrains)

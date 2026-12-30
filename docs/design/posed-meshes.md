@@ -62,16 +62,16 @@ Each bone has a sphere at rest around what hangs on it (`PosedShape.SpheresOf`).
 
 ## Shadows
 
-The cached cascades redraw a caster where it was and where it is when anything about it changes ([sun-shadows.md](sun-shadows.md#refresh)). Each new pose changes the signature of the shape's row, so a body that bends on the spot redraws its patch too. On Low, where the nearest cascade is cached as well, that redraw is most of what a small moving body costs ([spike 1](../plans/m4-bodies-in-motion.md#spikes)).
+The cached cascades redraw a caster where it was and where it is when anything about it changes ([sun-shadows.md](sun-shadows.md#refresh)). Each new pose changes the signature of the shape's row, so a body that bends on the spot redraws its patch too. While it moves, only the body is drawn there: what stands around it comes from the cascade's [Still Map](still-maps.md).
 
 ## Cost
 
-At Low on an AMD integrated GPU (RDNA 2), 20 plain bodies that all bend add 0.8 ms in the sample's meadow and 1.6 in its forest, a hundred 2.4 and 3.3. Bending is 0.02 and 0.10 ms of it. Most is the cached shadows, drawn again where a body moves together with every tree over that place: 0.7 and 1.6 ms in the meadow, 1.5 and 2.6 in the forest [M] ([spike 4](../plans/m4-bodies-in-motion.md#spikes)). A bent vertex costs about 2.4 ns there. Without bodies the meadow took 18.61 ms, against 18.58 before this change; two launches of one build differ by up to 0.02.
+At Low on an AMD integrated GPU (RDNA 2), 20 plain bodies that all bend add 0.3 ms in the sample's forest, a hundred 1.6 [M]. Bending is 0.02 and 0.10 ms of it. Before [Still Maps](still-maps.md#cost) they added 1.5 and 3.3, most of it the cached shadows, drawn again where a body moves together with every tree over that place ([spike 4](../plans/m4-bodies-in-motion.md#spikes)). A bent vertex costs about 2.4 ns there. Without bodies the meadow took 18.61 ms, against 18.58 before this change; two launches of one build differ by up to 0.02.
 
 ## Designed, not built
 
 - **Shared shapes:** several instances of a mesh draw one shape. A herd of a hundred far animals then bends a few phases of one gait. It takes the place of vertex animation textures: no texture, no shader of its own, right motion and shadows, and any pose.
-- **Rates by size:** a far body takes a new pose every second or fourth Frame, blended between, and on Low renews its far shadows more rarely.
+- **Rates by size:** a far body takes a new pose every second or fourth Frame, blended between. Its shadows follow at once: with Still Maps they are too cheap to be worth renewing more rarely.
 - **Unseen bodies:** one that no View and no shadow sees isn't bent.
 - **glTF skins** in Cook, which drops them today.
 
