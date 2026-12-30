@@ -139,6 +139,32 @@ public sealed class GroundByClass
         return new GroundByClass(Other, _byName.SetItem(name, ground), _patterns, _patternMetres);
     }
 
+    /// <summary>The same with a rock for two classes, its walls and the loose stone below them, both from one colour.</summary>
+    /// <remarks>Loose stone is a quarter brighter than the wall it fell from and half as weathered, as measured on photographs
+    /// (docs/plans/worlds-results-mountains.md). <see cref="With"/> gives either class something else.</remarks>
+    /// <example>
+    /// <code>
+    /// var red = grounds.WithRock("rock", "scree", rock, new float3(0.17f, 0.07f, 0.04f));
+    /// </code>
+    /// </example>
+    /// <param name="wall">The walls' <see cref="SurfaceClass.Name"/>.</param>
+    /// <param name="loose">The loose stone's.</param>
+    /// <param name="layer">The textures of both, which take the colour (<see cref="ClassGround.IsTinted"/>).</param>
+    /// <param name="colour">The walls' colour, linear.</param>
+    /// <param name="weathering">The walls' weathering; null, the default, for that of a mountain.</param>
+    /// <exception cref="ArgumentException">A name is empty.</exception>
+    public GroundByClass WithRock(string wall, string loose, TerrainLayer layer, float3 colour, RockWeathering? weathering = null)
+    {
+        var worn = weathering ?? new RockWeathering { Strength = 0.55f, Width = 60, Longer = 7, Cracks = 0.35f };
+        var rock = new ClassGround(layer, colour) { IsTinted = true, Weathering = worn };
+        var brighter = colour * 1.27f;
+        return With(wall, rock).With(loose, rock with
+        {
+            Colour = new float3(MathF.Min(1, brighter.X), MathF.Min(1, brighter.Y), MathF.Min(1, brighter.Z)),
+            Weathering = worn with { Strength = worn.Strength * 0.5f, Cracks = worn.Cracks * 0.5f },
+        });
+    }
+
     /// <summary>The same with the texture that tells where woods end, how rock is weathered and where bushes stand (<see cref="ClassGround"/>). Without one every
     /// class is its plain self.</summary>
     /// <param name="texture">From <see cref="Renderer.CreateTexture"/>, of <see cref="Procedural.Textures.GroundPatterns.Texture"/>.</param>

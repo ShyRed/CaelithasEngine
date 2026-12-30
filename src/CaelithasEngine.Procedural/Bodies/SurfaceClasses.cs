@@ -84,8 +84,10 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
 
     /// <summary>Earth's Biomes where there is air and rain, and ice, lava and regolith for other worlds.</summary>
     /// <remarks>
-    /// "shallows", "sea", "lake", "river bed", "lava scree", "volcano scree", "scree", "lava rock", "volcano rock", "rock", "ice", "snow", "beach", "dry shore", "lava", "old lava", "ash", "river bank", "regolith", "polar desert", "tundra", "hot desert", "cold desert", "savanna", "tropical seasonal
+    /// "shallows", "sea", "lake", "river bed", "lava scree", "volcano scree", "scree", "wet scree", "ochre scree", "dry scree", "cold scree", "lava rock", "volcano rock", "rock", "wet rock", "ochre rock", "dry rock", "cold rock", "ice", "snow", "beach", "dry shore", "lava", "old lava", "ash", "river bank", "regolith", "polar desert", "tundra", "hot desert", "cold desert", "savanna", "tropical seasonal
     /// forest", "tropical rain forest", "boreal forest", "steppe", "woodland", "temperate rain forest", "temperate forest".
+    /// Rock and its scree go by the Climate, "cold" where no other fits: without air too. "rock" and "scree" are the first of their five, so a row put
+    /// before one of them goes before all five.
     /// Another version of the engine may have other rows or borders here, and says so with the stage's version. A game whose classes must
     /// stay as they are stores the rows with its save.
     /// </remarks>
@@ -104,13 +106,13 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
         // On volcanoes it is as dark as what it fell from: on young ones, and on a steep one's flank whatever its age.
         Scree("lava scree") with { Young = (Grown, null) },
         Scree("volcano scree") with { Cone = (0.5, null) },
-        Scree("scree"),
+        .. ByClimate(Scree("scree")),
 
         // Before ice and lava: neither soil nor snow stays on a steep face, wherever it is.
         // On volcanoes it is dark, elsewhere of any kind.
         new("lava rock") { Slope = (Steep, null), Young = (Grown, null) },
         new("volcano rock") { Slope = (Steep, null), Cone = (0.5, null) },
-        new("rock") { Slope = (Steep, null) },
+        .. ByClimate(new("rock") { Slope = (Steep, null) }),
         new("ice") { Snow = (1, null), Warmest = (null, Freezing + 10) },
 
         // Too little falls for a glacier, but it lies for most of the year, as on the peaks of the Alps, which thaw in summer. The mean alone would
@@ -152,6 +154,18 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
         new("lava") { Young = (0.3, null) },
         new("regolith"),
     ]);
+
+    // Bare rock takes its colour from the Climate as much as from what it is made of (docs/research/rock-colours.md): black films grow on it where it is warm and
+    // wet, iron stains it where it is dry, and frost keeps breaking it open. The borders are those of the plants beside it: desert, steppe, and a
+    // hot desert's warmth. The mild one goes first, as a table's own row is put before it by its name.
+    private static SurfaceClass[] ByClimate(SurfaceClass row) =>
+    [
+        row with { Wetness = (1.3, null), Mean = (Freezing, Freezing + 18) },
+        row with { Name = "wet " + row.Name, Wetness = (1.3, null), Mean = (Freezing + 18, null) },
+        row with { Name = "ochre " + row.Name, Wetness = (0.5, 1.3), Mean = (Freezing, null) },
+        row with { Name = "dry " + row.Name, Wetness = (null, 0.5), Mean = (Freezing, null), Pressure = (BodyNature.LeastAir, null) },
+        row with { Name = "cold " + row.Name },
+    ];
 
     private static SurfaceClass Scree(string name) =>
         new(name) { Below = (StoneRecipe.ScreeSteeper, StoneRecipe.ScreeReach), Slope = (StoneRecipe.ScreeFrom, StoneRecipe.ScreeSteeper), Snow = (null, 1) };

@@ -22,11 +22,17 @@ internal static class Planets
     // Half of Ice World's land gets next to no snow, and by its Climate would be bare. Here even the little there is stays, as none ever melts.
     private static SurfaceClasses WhiteAllOver { get; } = SurfaceClasses.Default.Before("polar desert", new SurfaceClass("frost") { Warmest = (null, 263) });
 
-    // High mountains of pale rock, bare from 30 degrees on as real ones are, where the default is red-brown and begins at 35. Where more snow falls than
+    // Gravel as the default table had it before its rock went by the Climate, where a planet's look is to stay as it is.
+    private static SurfaceClass PlainScree { get; } = new("plain scree") { Below = (40, 30), Slope = (12, 40), Snow = (null, 1) };
+
+    private static SurfaceClasses TanMountains { get; } = SurfaceClasses.Default.Before("scree", PlainScree).Before("rock", new SurfaceClass("tan rock") { Slope = (35, null) });
+
+    // High mountains of pale rock, bare from 30 degrees on as real ones are, where the default begins at 35. Where more snow falls than
     // melts, which on level ground makes ice, it clings to rock up to 42 degrees: some 1.1 m stay on a slope of 45 (docs/research/surface-classes.md).
     // Walls of a kilometre stand on long slopes of loose stone. The default's scree ends 30 m below steep ground, and there grass or bare rock went on.
     private static SurfaceClasses GreyMountains { get; } = SurfaceClasses.Default
         .Before("scree", new SurfaceClass("mountain scree") { Below = (40, 200), Slope = (16, 40), Snow = (null, 1) })
+        .Before("scree", PlainScree)
         .Before("rock", new SurfaceClass("snow on rock") { Slope = (30, 42), Snow = (1, null), Warmest = (null, 283.15) })
         .Before("rock", new SurfaceClass("mountain rock") { Slope = (30, null) });
 
@@ -35,6 +41,7 @@ internal static class Planets
     // below. The wetness is well under what it has, or the borders' noise would open dry clearings.
     private static SurfaceClasses GreenCliffs { get; } = SurfaceClasses.Default
         .Before("scree", new SurfaceClass("steep forest") { Slope = (5, 70), Mean = (283, null), Wetness = (0.8, null), OverSea = (4, null) })
+        .Before("scree", PlainScree)
         .Before("rock", new SurfaceClass("limestone") { Slope = (35, null) });
 
     // The Moon's own two kinds of ground (WorldGrounds). The names of the default table stay as they look on every other world.
@@ -74,7 +81,7 @@ internal static class Planets
                 Grounds = ["temperate forest", "temperate rain forest", "woodland"], Tries = 8, Enough = double.PositiveInfinity,
             }),
         },
-        new("High Desert", BodyRecipe.Desert with { Seed = Seed.From(5), Relief = 1.8, Landforms = new Landforms { YoungRanges = 0.6 } })
+        new("High Desert", BodyRecipe.Desert with { Seed = Seed.From(5), Relief = 1.8, SurfaceClasses = TanMountains, Landforms = new Landforms { YoungRanges = 0.6 } })
         {
             About = "Hot, 40 °C, and without any water. Heights nearly twice Earth's.",
         },
