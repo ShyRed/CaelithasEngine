@@ -1,6 +1,6 @@
 # Animation
 
-Status: gaits, IK of two and three bones and foot placement for rigid creatures built (`GaitDriver`, M4 slice B2, [creatures.md](creatures.md)); meshes that bend built ([posed-meshes.md](posed-meshes.md), B4); clips written in code and layers over a pose built (`Clip`, `PoseLayers`, B8); the rest designed · Packages: `CaelithasEngine.Animation` (headless), GPU skinning in `CaelithasEngine.Rendering`
+Status: gaits, IK of two and three bones and foot placement for rigid creatures built (`GaitDriver`, M4 slice B2, [creatures.md](creatures.md)); meshes that bend built ([posed-meshes.md](posed-meshes.md), B4); clips written in code and layers over a pose built (`Clip`, `PoseLayers`, B8); what hangs and swings built ([swinging-chains.md](swinging-chains.md), B12's first part); the rest designed · Packages: `CaelithasEngine.Animation` (headless), GPU skinning in `CaelithasEngine.Rendering`
 
 Animation moves skeletons: characters, **Mounts**, generated creatures, NPCs, and the wheels, rotors and control surfaces of **Vehicles**. It plays clips, blends them, bends limbs with IK, and walks generated creatures with a gait that fits their body. Poses are cheap enough to run for crowds, and the **Authority** can compute them without a GPU, so lag-compensated hits use real hitbox poses.
 
@@ -21,7 +21,7 @@ Animation moves skeletons: characters, **Mounts**, generated creatures, NPCs, an
 ## Goals and non-goals
 
 - Goals: one pose model for people, creatures and machines; Authority-side hit poses without a GPU; about 100 animated characters per View in a few ms of worker time (to measure).
-- Non-goals: a visual graph editor, motion matching, a limp body that keeps its balance or fights back ([below](#bodies-that-fall-limp)), cloth and hair, facial capture.
+- Non-goals: a visual graph editor, motion matching, a limp body that keeps its balance or fights back ([below](#bodies-that-fall-limp)), cloth that folds and single hairs (tails, manes and banners are [chains of bones](swinging-chains.md)), facial capture.
 
 ## Design
 

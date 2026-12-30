@@ -69,5 +69,28 @@ internal static class GrassWind
         return sum / weight;
     }
 
+    // The gusts' factor on the mean wind where the field has this gust: 1 +- gusts, as FoliageWind.Gust has it for a tree.
+    public static float Factor(float gusts, float gust) => 1 + (gusts * ((2 * gust) - 1));
+
     private static float Unit(uint h) => (h >> 8) * (1f / 16777216);
+}
+
+// How far the gusts have gone downwind, in cells: this Frame and the last. Every reader of the field takes it from here, so that what hangs
+// in the wind (Renderer.WindAt) and the grass below it feel one gust. Moved on once a Frame by the Views pass.
+internal sealed class GustDrift
+{
+    private double _lastSeconds = double.NaN;
+
+    public double Offset { get; private set; }
+
+    public double LastOffset { get; private set; }
+
+    // Integrated, so a change of speed never makes the field jump, and wrapped in double, so it never loses cells.
+    public void Advance(double speed, double windSeconds)
+    {
+        var step = GrassWind.Step(_lastSeconds, windSeconds);
+        _lastSeconds = windSeconds;
+        LastOffset = Offset;
+        Offset = GrassWind.Advance(Offset, speed, step);
+    }
 }

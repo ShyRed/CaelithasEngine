@@ -1,0 +1,58 @@
+using System.Collections.Immutable;
+using System.Numerics;
+
+namespace CaelithasEngine.Animation;
+
+/// <summary>What hangs on a body, or on nothing but a beam, and how it swings: a rope, a banner, a tail, a mane.</summary>
+/// <remarks>Data alone: any thread may read it, and any number of <see cref="SwingingChains"/> may be made of one.</remarks>
+/// <example>
+/// <code>
+/// // A tail of three bones that follows its body and comes back to where the pose has it.
+/// var tail = new ChainPlan
+/// {
+///     Chains = [new Chain(["tail1", "tail2", "tail3"], Tip: new Vector3(0, -0.08f, -0.02f))],
+///     Joint = new ChainJoint { PullBack = 2.5f, Drag = 3, Weight = 0 },
+/// };
+/// </code>
+/// </example>
+public sealed record ChainPlan
+{
+    /// <summary>The chains. One whose bones the body doesn't have is left out.</summary>
+    public required ImmutableArray<Chain> Chains { get; init; }
+
+    /// <summary>How every joint swings that its <see cref="Chain"/> says nothing else for.</summary>
+    public ChainJoint Joint { get; init; } = new();
+}
+
+/// <summary>Bones that hang one on another, from the first, which hangs on the body or on whatever carries it.</summary>
+/// <param name="Bones">Their names, each one's parent before it.</param>
+/// <param name="Tip">From the last one's joint to where it ends, at rest, in metres. Left out, it is as long as the bone before it.</param>
+/// <param name="Joints">How each of them swings; left out, all as <see cref="ChainPlan.Joint"/> says.</param>
+public sealed record Chain(ImmutableArray<string> Bones, Vector3 Tip = default, ImmutableArray<ChainJoint> Joints = default);
+
+/// <summary>How a bone of a <see cref="Chain"/> swings. By default as a rope does: it falls, and hardly anything holds it up.</summary>
+public readonly record struct ChainJoint()
+{
+    /// <summary>The most <see cref="PullBack"/>.</summary>
+    public const float MaxPullBack = 15;
+
+    /// <summary>How strongly its end goes back to where the pose has it, as the swings a second it would make about that: 0, the default, for not at all,
+    /// 2 to 4 for a tail, up to <see cref="MaxPullBack"/>.</summary>
+    public float PullBack { get; init; }
+
+    /// <summary>How fast a swing dies out by itself, a second: after 1 ÷ this much time a third of its speed is left. The air slows it too.</summary>
+    public float Drag { get; init; } = 0.1f;
+
+    /// <summary>Its share of the pull downwards. 0 for a bone whose pose is modelled as it hangs: it then swings about that.</summary>
+    public float Weight { get; init; } = 1;
+
+    /// <summary>How heavy it is for its length, against the others of its chain: a lantern at a rope's end has 50.</summary>
+    public float Mass { get; init; } = 1;
+
+    /// <summary>How strongly the air takes it along, a metre: about 0.6 × drag coefficient ÷ its mass in kg/m². 0.05 for a rope, 1 for canvas, 3 for
+    /// light cloth.</summary>
+    public float Air { get; init; } = 0.05f;
+
+    /// <summary>How restless the air about it is, as a share of the wind: what makes cloth flutter. 0.2 to 0.3 for a banner.</summary>
+    public float Flutter { get; init; }
+}
