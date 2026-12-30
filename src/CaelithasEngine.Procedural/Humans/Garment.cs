@@ -198,6 +198,7 @@ public sealed record TightGarment : Garment
 
     internal override void Write(ref RecipeWriter writer)
     {
+        Check();
         writer.Write("tight");
         base.Write(ref writer);
         writer.Write(Covers.Length);

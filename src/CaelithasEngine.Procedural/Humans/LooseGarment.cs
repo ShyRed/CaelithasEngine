@@ -36,6 +36,7 @@ public sealed record LooseGarment : Garment
 
     internal override void Write(ref RecipeWriter writer)
     {
+        Check();
         writer.Write("loose");
         base.Write(ref writer);
         writer.Write(Wraps.Length);
@@ -120,6 +121,16 @@ public sealed record GarmentWrap
         if (Axis.IsDefault || Axis.Length < 2 || Over.IsDefaultOrEmpty || Stops.IsDefaultOrEmpty || !(From < To) || !(Level is >= 0 and <= 1) || !(Spanning is >= 0 and <= 1) || !(Slack.Share is >= 0 and <= 1) || Grid.Rows < 2 || Grid.Columns < 6)
         {
             throw new ArgumentException($"A piece of the {name} needs an axis of two places at least, bones to lie on, a stop, an end after its beginning, a Level, a Spanning and a share of Slack of 0 to 1, 2 rows and 6 columns.", nameof(name));
+        }
+
+        if (!(Creased.Reach > 0))
+        {
+            throw new ArgumentException($"The creases of a piece of the {name} reach further than 0 radians round it ({nameof(Creased)}), not {Creased.Reach}.", nameof(name));
+        }
+
+        if (Pulls.IsDefault || Pulls.Any(static pull => !(pull.Reach > 0) || !(pull.Height >= 0)))
+        {
+            throw new ArgumentException($"The {nameof(Pulls)} of a piece of the {name} are a list, if an empty one, and each reaches further than 0 m and is 0 m high or more.", nameof(name));
         }
 
         for (var i = 1; i < Stops.Length; i++)

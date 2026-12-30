@@ -62,6 +62,19 @@ public sealed class LooseGarmentTests
         Assert.True(through.Count == 0, $"{who}, {what}: places come through on {string.Join(", ", through)}, such as {worst}");
     }
 
+    // A piece that would give a mesh of nothing is refused as soon as somebody asks for it, before a key is made of it, and by what is wrong with it.
+    [Fact]
+    public void A_broken_piece_is_refused_by_name()
+    {
+        var trunk = Garment.Tunic.Wraps[0];
+        foreach (var (what, broken) in ((string, GarmentWrap)[])[("Pulls", trunk with { Pulls = default }), ("Pulls", trunk with { Pulls = [new(1, 0, Reach: 0, 0.01f)] }), ("Creased", trunk with { Creased = (0, 0) })])
+        {
+            var look = HumanLook.Traveller with { Wears = [Garment.Tunic with { Wraps = [broken] }] };
+            var fault = Assert.Throws<ArgumentException>(() => new HumanMeshGenerator().Key(new HumanMeshRecipe(HumanRecipe.From(1.7f, Seed.From(1)), look)));
+            Assert.Contains(what, fault.Message, StringComparison.Ordinal);
+        }
+    }
+
     private static (GarmentForm Form, Human? Human) Person(string who)
     {
         var recipe = who == "slim"
