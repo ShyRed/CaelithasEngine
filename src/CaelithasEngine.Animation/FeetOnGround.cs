@@ -46,6 +46,8 @@ public sealed class FeetOnGround
     private readonly LegIk _legs;
     private readonly BoneTransform[] _feet;
     private readonly int[] _toes;
+    private readonly float[] _missing;
+    private readonly Quaternion[] _tilts;
     private double _held;
     private double _sunk;
     private double _speed;
@@ -62,7 +64,8 @@ public sealed class FeetOnGround
             throw new ArgumentException("There are no feet to put on the ground: this skeleton has no legs.", nameof(skeleton));
         }
 
-        (_skeleton, _legs, _feet) = (skeleton, new LegIk(skeleton), new BoneTransform[skeleton.Legs.Length]);
+        (_skeleton, _legs) = (skeleton, new LegIk(skeleton));
+        (_feet, _missing, _tilts) = (new BoneTransform[skeleton.Legs.Length], new float[skeleton.Legs.Length], new Quaternion[skeleton.Legs.Length]);
         _toes = [.. skeleton.Legs.Select(leg => skeleton.Bones.ToList().FindIndex(bone => bone.Parent == leg.Foot))];
     }
 
@@ -121,17 +124,9 @@ public sealed class FeetOnGround
             // It may always be as straight as the pose has it, so that level ground asks for nothing.
             var hip = bones[leg.Upper].Position;
             var missing = stands * LegIk.Missing(hip - place, MathF.Max(MostStretch * length, (hip - foot.Position).Length()));
-            if (missing > 0 && leg.Toe > 0 && leg.Cannon < 0 && _toes[i] >= 0)
-            {
-                // About the ball of the foot, which stays.
-                var ball = _skeleton.Bones[_toes[i]].Position.Z - _skeleton.Bones[leg.Foot].Position.Z;
-                var heel = MathF.Min(missing, MostHeel * length);
-                (place, turn) = (place + new Vector3(0, heel, 0), Quaternion.Normalize(turn * Quaternion.CreateFromAxisAngle(Vector3.UnitX, heel / MathF.Max(0.05f * length, ball))));
-                missing -= heel;
-            }
-
             _feet[i] = new BoneTransform(place, turn);
-            need = MathF.Max(need, missing);
+            (_missing[i], _tilts[i]) = (missing, tilt);
+            need = MathF.Max(need, missing - MostHeelOf(i));
         }
 
         Sink(need, seconds);
@@ -143,23 +138,29 @@ public sealed class FeetOnGround
             }
         }
 
-        var moved = false;
         for (var i = 0; i < _feet.Length; i++)
         {
             var leg = _skeleton.Legs[i];
+            var heel = MathF.Min(_missing[i] - (float)_sunk, MostHeelOf(i));
+            if (heel > 0)
+            {
+                // What the body isn't down for the heel comes up, about the ball of the foot, which stays.
+                var lever = _skeleton.Bones[leg.Foot].Position - _skeleton.Bones[_toes[i]].Position;
+                var turn = Quaternion.Normalize(_feet[i].Rotation * Quaternion.CreateFromAxisAngle(Vector3.UnitX, heel / MathF.Max(0.05f * _legs.Length(i), -lever.Z)));
+                _feet[i] = new BoneTransform(_feet[i].Position - Vector3.Transform(lever, _feet[i].Rotation) + Vector3.Transform(lever, turn), turn);
+            }
+
             if ((bones[leg.Foot].Position - _feet[i].Position).LengthSquared() > Nothing * Nothing || Quaternion.Dot(bones[leg.Foot].Rotation, _feet[i].Rotation) < 1 - 1e-6f)
             {
                 // The knee goes on pointing where the thigh has it, however straight the leg is.
-                _legs.Bend(i, bones, _feet[i], Vector3.Transform(leg.Pole, bones[leg.Upper].Rotation), folds: 1);
-                moved = true;
+                _legs.BendOn(i, bones, _feet[i], Vector3.Transform(leg.Pole, bones[leg.Upper].Rotation));
+                _legs.CarryToes(bones, i, _tilts[i]);
             }
         }
-
-        if (moved)
-        {
-            _legs.CarryToes(bones);
-        }
     }
+
+    // How far a foot's heel comes up at most: hooves and stones have none.
+    private float MostHeelOf(int leg) => _skeleton.Legs[leg] is { Toe: > 0, Cannon: < 0 } && _toes[leg] >= 0 ? MostHeel * _legs.Length(leg) : 0;
 
     // Down at once at the beginning; after that by a spring that doesn't swing past, towards the most that was asked for lately.
     private void Sink(float need, double seconds)

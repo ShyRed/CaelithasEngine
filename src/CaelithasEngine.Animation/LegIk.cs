@@ -15,8 +15,9 @@ internal sealed class LegIk
     private readonly Matrix4x4[] _lowersAtRest;
     private readonly Matrix4x4[] _cannonsAtRest;
 
-    // The bones that hang on a foot, each after the one it hangs on.
+    // The bones that hang on a foot, each after the one it hangs on, and which leg's foot that is.
     private readonly int[] _onFeet;
+    private readonly int[] _whose;
 
     public LegIk(Skeleton skeleton)
     {
@@ -26,7 +27,7 @@ internal sealed class LegIk
         _uppersAtRest = new Matrix4x4[legs.Length];
         _lowersAtRest = new Matrix4x4[legs.Length];
         _cannonsAtRest = new Matrix4x4[legs.Length];
-        _onFeet = OnFeet(skeleton);
+        (_onFeet, _whose) = OnFeet(skeleton);
         for (var i = 0; i < legs.Length; i++)
         {
             var (hip, knee, ankle) = (At(legs[i].Upper), At(legs[i].Lower), At(legs[i].Foot));
@@ -70,16 +71,34 @@ internal sealed class LegIk
         return way.LengthSquared() > reach * reach ? way.Y - MathF.Sqrt(MathF.Max(0, (reach * reach) - flat)) : 0;
     }
 
+    // The same from how the leg is bent now: a foot that stays where it is leaves knee and hock as they are, however the pose folds them.
+    [HotPath]
+    public void BendOn(int leg, Span<BoneTransform> bones, in BoneTransform foot, Vector3 towards)
+    {
+        var (upper, lower, end, _, _, cannon, _, _, _, _) = _skeleton.Legs[leg];
+        if (cannon < 0)
+        {
+            Bend(leg, bones, foot, towards, folds: 1);
+            return;
+        }
+
+        var shank = bones[cannon].Position - bones[lower].Position;
+        Bend(leg, bones, foot, towards, 1, Angle(bones[lower].Position - bones[upper].Position, shank), Angle(shank, bones[end].Position - bones[cannon].Position));
+    }
+
     // Bends a leg from its hip, where the bones have it, to a foot. towards: where its knee points. folds: how far the second joint folds for each radian of the first, in a leg of three segments.
     [HotPath]
-    public void Bend(int leg, Span<BoneTransform> bones, in BoneTransform foot, Vector3 towards, float folds)
+    public void Bend(int leg, Span<BoneTransform> bones, in BoneTransform foot, Vector3 towards, float folds) =>
+        Bend(leg, bones, foot, towards, folds, _limbs[leg].Knee, _limbs[leg].Hock);
+
+    private void Bend(int leg, Span<BoneTransform> bones, in BoneTransform foot, Vector3 towards, float folds, float atKnee, float atHock)
     {
         var (upper, lower, end, _, _, cannon, _, _, _, _) = _skeleton.Legs[leg];
         ref readonly var limb = ref _limbs[leg];
         var hip = bones[upper].Position;
         if (cannon >= 0)
         {
-            var (stifle, hock, fetlock) = ThreeBoneIk.Solve(hip, foot.Position, towards, limb.Upper, limb.Lower, limb.Cannon, limb.Knee, limb.Hock, folds);
+            var (stifle, hock, fetlock) = ThreeBoneIk.Solve(hip, foot.Position, towards, limb.Upper, limb.Lower, limb.Cannon, atKnee, atHock, folds);
 
             // Turned about the axis the whole leg bends about: a shank lies nearly along the pole when the leg folds, and would flip.
             var across = Across(hip, foot.Position, towards);
@@ -111,22 +130,42 @@ internal sealed class LegIk
         }
     }
 
-    private static int[] OnFeet(Skeleton skeleton)
+    // The same for one leg whose foot was moved and turned in a pose that turns its toes, too: they keep the turn they had, but for what the ground adds.
+    [HotPath]
+    public void CarryToes(Span<BoneTransform> bones, int leg, Quaternion ground)
     {
-        var follows = new bool[skeleton.Bones.Length];
-        var bones = new List<int>();
-        for (var i = 1; i < follows.Length; i++)
+        var rest = _skeleton.Bones;
+        for (var at = 0; at < _onFeet.Length; at++)
         {
-            var parent = skeleton.Bones[i].Parent;
-            follows[i] = follows[parent] || skeleton.Legs.Any(leg => leg.Foot == parent);
-            if (follows[i])
+            if (_whose[at] == leg)
             {
-                bones.Add(i);
+                var i = _onFeet[at];
+                ref readonly var on = ref bones[rest[i].Parent];
+                bones[i] = new BoneTransform(on.Position + Vector3.Transform(rest[i].Position - rest[rest[i].Parent].Position, on.Rotation), Quaternion.Normalize(ground * bones[i].Rotation));
             }
         }
-
-        return [.. bones];
     }
+
+    private static (int[] Bones, int[] Whose) OnFeet(Skeleton skeleton)
+    {
+        var whose = new int[skeleton.Bones.Length];
+        Array.Fill(whose, -1);
+        for (var i = 1; i < whose.Length; i++)
+        {
+            var parent = skeleton.Bones[i].Parent;
+            for (var leg = 0; leg < skeleton.Legs.Length; leg++)
+            {
+                whose[i] = skeleton.Legs[leg].Foot == parent ? leg : whose[i];
+            }
+
+            whose[i] = whose[i] < 0 ? whose[parent] : whose[i];
+        }
+
+        var bones = Enumerable.Range(0, whose.Length).Where(i => whose[i] >= 0).ToArray();
+        return (bones, [.. bones.Select(i => whose[i])]);
+    }
+
+    private static float Angle(Vector3 a, Vector3 b) => MathF.Atan2(Vector3.Cross(a, b).Length(), Vector3.Dot(a, b));
 
     // The axes of a bone: Y along it, X at right angles to it and the pole. As rows, as System.Numerics has them.
     private static Matrix4x4 Frame(Vector3 along, Vector3 pole)

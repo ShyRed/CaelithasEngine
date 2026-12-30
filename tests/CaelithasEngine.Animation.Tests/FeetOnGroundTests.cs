@@ -29,6 +29,14 @@ public sealed class FeetOnGroundTests
             feet.Reset();
             feet.Apply(pose, hills, Frame);
 
+            var crouching = At(skeleton, hills, metres: place * 1.7);
+            for (var i = 0; i < skeleton.Bones.Length; i++)
+            {
+                var isFoot = skeleton.Legs.Any(leg => leg.Foot == i || leg.Foot == skeleton.Bones[i].Parent);
+                crouching.Writable[i] = crouching.Writable[i] with { Position = crouching.Writable[i].Position - new Vector3(0, isFoot ? 0 : 0.3f, 0) };
+            }
+
+            new FeetOnGround(skeleton).Apply(crouching, hills, Frame);
             var straightest = 0f;
             foreach (var leg in skeleton.Legs)
             {
@@ -40,6 +48,13 @@ public sealed class FeetOnGroundTests
                 // A heel may have come up a little; a hoof and a stone haven't got one.
                 Assert.InRange(at.Length() - Radius - sample.Height, -0.004, leg.Toe > 0 && leg.Cannon < 0 ? 0.02 : 0.004);
                 Assert.True(sole.Y < 0.6f, "a foot is up in the air");
+
+                // The ball of a foot stands where it would if the body crouched and no heel had to come up.
+                if (Enumerable.Range(0, skeleton.Bones.Length).FirstOrDefault(i => skeleton.Bones[i].Parent == leg.Foot, -1) is >= 0 and var toes && leg.Cannon < 0)
+                {
+                    Assert.InRange((pose.Bones[toes].Position - crouching.Bones[toes].Position).Length(), 0, 0.004f);
+                }
+
                 straightest = MathF.Max(straightest, Stretch(skeleton, pose, leg) / Stretch(skeleton, new Pose(skeleton), leg));
             }
 
@@ -94,6 +109,45 @@ public sealed class FeetOnGroundTests
             feet.Apply(pose, level, Frame);
 
             Assert.Equal(before, pose.Bones.ToArray());
+        }
+    }
+
+    // The slightest slope changes a pose the slightest bit: a person on bent toes with the other foot up, and a hind whose lifted hind leg is folded at the hock more than at the knee.
+    [Theory]
+    [InlineData("person", 1)]
+    [InlineData("hind", 2.25)]
+    public void Apply_OnTheSlightestSlope_HardlyChangesThePose(string body, float folds)
+    {
+        var skeleton = Body(body);
+        var slight = new HillySurface(Radius, height: 0.0002, length: 1);
+        var legs = new LegIk(skeleton);
+        for (var i = 0; i < 20; i++)
+        {
+            var pose = At(skeleton, slight, metres: i * 0.13);
+            for (var leg = 0; leg < skeleton.Legs.Length; leg++)
+            {
+                // Every other foot is up in the air, the others on their toes.
+                var plan = skeleton.Legs[leg];
+                var up = leg % 2 == 0 ? 0.25f : 0.02f;
+                var foot = new BoneTransform(skeleton.Bones[plan.Foot].Position + new Vector3(0, up, -0.02f), Quaternion.CreateFromAxisAngle(Vector3.UnitX, up * 2));
+                legs.Bend(leg, pose.Writable, foot, plan.Pole, plan.Cannon < 0 ? 1 : folds);
+            }
+
+            legs.CarryToes(pose.Writable);
+            for (var bone = 0; bone < skeleton.Bones.Length; bone++)
+            {
+                pose.Writable[bone] = skeleton.Legs.Any(leg => leg.Foot == skeleton.Bones[bone].Parent) ? pose.Writable[bone] with { Rotation = Quaternion.Identity } : pose.Writable[bone];
+            }
+
+            var before = pose.Bones.ToArray();
+
+            new FeetOnGround(skeleton).Apply(pose, slight, Frame);
+
+            for (var bone = 0; bone < before.Length; bone++)
+            {
+                var turned = 2 * MathF.Acos(Math.Min(1, MathF.Abs(Quaternion.Dot(before[bone].Rotation, pose.Bones[bone].Rotation))));
+                Assert.True(turned < 0.02f && (before[bone].Position - pose.Bones[bone].Position).Length() < 0.004f, $"Bone {bone} turns by {turned} rad.");
+            }
         }
     }
 
