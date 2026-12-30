@@ -193,7 +193,7 @@ internal sealed class DrawnGround : ISurface
 
     /// <inheritdoc/>
     [HotPath]
-    public double NodeError(NodeId area, int level) => _field.Coarse.NodeError(area, level, LevelError(level));
+    public double NodeError(NodeId area, int level) => _field.Coarse.NodeError(area, level, LevelError(level), _field.LakesIn(area));
 
     public SurfaceEstimate Estimate(NodeId node) => RockyGround.Estimate(_field, node, _sea.Level);
 
@@ -243,6 +243,9 @@ internal sealed class DrawnGround : ISurface
         private readonly int _level;
         private readonly (double Min, double Max)[] _ranges;
 
+        // Of Nodes as large as a region and larger that have any: between what levels their regions' lakes stand.
+        private readonly Dictionary<NodeId, (double Lowest, double Highest)> _lakesIn = [];
+
         public Field(BakeRegions cut, MapGround coarse, BodyField?[] changes, RiverCells?[] small)
         {
             (_cut, Coarse, Changes, SmallIn, _level) = (cut, coarse, changes, small, cut.NodeOf(0).Level);
@@ -251,6 +254,15 @@ internal sealed class DrawnGround : ISurface
             {
                 _ranges[region] = changes[region]?.Range(cut.NodeOf(region)) ?? (0, 0);
                 Changed += changes[region] is null ? 0 : 1;
+                for (var node = cut.NodeOf(region); small[region]?.Lakes is { } lakes; node = node.Parent)
+                {
+                    var (one, other) = (lakes.LevelsIn(node), _lakesIn.TryGetValue(node, out var known) ? known : (Lowest: double.PositiveInfinity, Highest: double.NegativeInfinity));
+                    _lakesIn[node] = (Math.Min(one.Lowest, other.Lowest), Math.Max(one.Highest, other.Highest));
+                    if (node.Level == 0)
+                    {
+                        break;
+                    }
+                }
             }
         }
 
@@ -269,11 +281,26 @@ internal sealed class DrawnGround : ISurface
 
         public double Height(double3 direction) => Rivers is null ? Coarse.Height(direction) + Change(direction) : Height(direction, isSparse: true, hasSmall: true, grid: 0, out _);
 
-        public double Height(double3 direction, bool isSparse, bool hasSmall, double grid, out RiverWater water) => Coarse.Height(direction, Change(direction), hasSmall ? Small(direction) : null, isSparse, grid, out water);
+        public double Height(double3 direction, bool isSparse, bool hasSmall, double grid, out RiverWater water) 
+        {
+            var small = Small(direction);
+            return Coarse.Height(direction, Change(direction), hasSmall ? small : null, small?.Lakes, isSparse, grid, out water);
+        }
 
         public double Change(double3 direction) => Changes[RegionOf(direction)]?.Sample(direction) ?? 0;
 
         public RiverCells? Small(double3 direction) => SmallIn[RegionOf(direction)];
+
+        public (double Lowest, double Highest) LakesIn(NodeId node)
+        {
+            if (_cut.RegionOf(node) is >= 0 and var region)
+            {
+                return Coarse.LakesIn(node, SmallIn[region]?.Lakes);
+            }
+
+            var levels = Coarse.LakesIn(node, null);
+            return _lakesIn.TryGetValue(node, out var own) ? (Math.Min(levels.Lowest, own.Lowest), Math.Max(levels.Highest, own.Highest)) : levels;
+        }
 
         public RiverLevels LevelsIn(NodeId node)
         {
@@ -312,7 +339,7 @@ internal sealed class DrawnGround : ISurface
             if (region >= 0)
             {
                 var (min, max) = Changes[region]?.Range(node) ?? (0, 0);
-                return Coarse.Bounds(node, min, max, Changes[region], SmallIn[region], LevelsIn(node));
+                return Coarse.Bounds(node, min, max, Changes[region], SmallIn[region], LevelsIn(node), LakesIn(node));
             }
 
             var (least, most) = (double.PositiveInfinity, double.NegativeInfinity);
@@ -322,7 +349,7 @@ internal sealed class DrawnGround : ISurface
                 (least, most) = (Math.Min(least, min), Math.Max(most, max));
             }
 
-            return Coarse.Bounds(node, least, most, null, null, LevelsIn(node));
+            return Coarse.Bounds(node, least, most, null, null, LevelsIn(node), LakesIn(node));
         }
 
         private int RegionOf(double3 direction) => _cut.RegionOf(CubeSphere.NodeAt(direction, _level));

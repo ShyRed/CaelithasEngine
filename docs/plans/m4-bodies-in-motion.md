@@ -42,7 +42,7 @@ Days are nominal [A]. **Look:** Ref needs a Reference Set, OK the maintainer's a
 | B3 | A body for the player: Jolt, character, colliders, mouse look | Physics, Universe, sample | 6 | spike 3; B1's colliders | OK |
 | B4 | Bodies that bend: skinning, their motion and shadows | Rendering, Animation | 5 | B2, spike 4 | – |
 | B5 | Red deer: the first animal Generator, coat without strands | Procedural, sample | 6 | B4, spike 5 | Ref, OK |
-| B6 | A herd: grazing, fleeing, animation Detail Levels, Low's own path | Animation, Rendering, sample | 4 | B5 | OK |
+| B6 | [A herd](m4-herd.md), optional: grazing, keeping together, fleeing | Gameplay, Animation, sample | 8 | B5 | OK |
 | B7 | A ruined tower: openings, mortar, stepped footing, trees kept away. In two parts: the [Generator for stone buildings](../design/structures.md#stone-buildings), whole or as ruins, then the [tower in the sample](../design/structures.md#in-the-sample) | Procedural, sample | 5 | B1 | Ref, OK |
 | B8 | A person in hood or helm, a real Human; clips and blending; a camera behind them: [m4-person.md](m4-person.md) | several | 17 to 18 | B3, B4 | Ref, OK |
 | B9 | Horse, Seat, riding | Procedural, Physics, sample | 7 | B5, B8, B12 | Ref, OK |

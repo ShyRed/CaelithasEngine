@@ -579,8 +579,8 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
     // where it was first seen in one, and the longest way of any from one Frame to the next, in metres.
     private sealed class WalkerWatch : Feature, IFrameSystem
     {
-        private readonly double3?[] _first = new double3?[WalkerRules.Most];
-        private readonly double3?[] _last = new double3?[WalkerRules.Most];
+        private readonly double3?[] _first = new double3?[WalkerRules.Most + WalkerRules.MostHinds];
+        private readonly double3?[] _last = new double3?[WalkerRules.Most + WalkerRules.MostHinds];
 
         public int Mornings { get; private set; }
 

@@ -6,6 +6,7 @@ using CaelithasEngine.Physics;
 using CaelithasEngine.Procedural.Meshes;
 using CaelithasEngine.Procedural.Structures;
 using CaelithasEngine.Procedural.Textures;
+using CaelithasEngine.Procedural.Vessels;
 using CaelithasEngine.Rendering;
 using CaelithasEngine.Rendering.Materials;
 using CaelithasEngine.Rendering.Views;
@@ -14,7 +15,7 @@ using Microsoft.Extensions.Logging;
 
 namespace CaelithasKingdoms.Game;
 
-// What people built near the home's start, the field wall (HomeWall) and the ruined tower (HomeTower), in the renderer: made
+// What people built near the home's start, the field wall (HomeWall) and the ruined tower (HomeTower) with a jug by its fire, in the renderer: made
 // on the host's Generation pool behind the forest's nearest Nodes, then handed over a piece a Frame, so that no Frame uploads
 // one whole. All of it shares one stone. It shows once the maps are there. Owned by the main thread; once it stands, a Frame
 // allocates nothing.
@@ -22,6 +23,7 @@ internal sealed class HomeStructures : IDisposable
 {
     private const int StoneMapSize = 1024;
     private const int SodMapSize = 512;
+    private const int ClayMapSize = 512;
 
     // Behind what the forest needs to be seen at all.
     private const float Priority = 0.25f;
@@ -39,6 +41,7 @@ internal sealed class HomeStructures : IDisposable
     private readonly GeneratorRequests<MaterialRecipe, MaterialTextures> _maps;
     private readonly GeneratorRequests<WallRecipe, WallBundle> _walls;
     private readonly GeneratorRequests<StoneBuildingRecipe, StoneBuildingBundle> _buildings;
+    private readonly GeneratorRequests<VesselRecipe, MeshBundle> _vessels;
     private readonly GenerationRequest _stoneMaps;
     private readonly Dictionary<UInt128, HomeSite> _sites = [];
     private readonly List<Func<bool>> _failed = [];
@@ -47,10 +50,13 @@ internal sealed class HomeStructures : IDisposable
     private readonly List<MeshInstance> _instances = [];
     private MaterialTextures? _stone;
     private MaterialTextures? _sod;
+    private MaterialTextures? _clay;
     private GenerationRequest? _sodMaps;
+    private GenerationRequest? _clayMaps;
 
     // By the slots of StoneBuildingSlots; a wall uses the first alone. Null until every map asked for is there or has failed.
     private Material[]? _materials;
+    private Material[] _clays = [];
     private int _asked;
     private int _arrived;
     private bool _visible = true;
@@ -65,12 +71,27 @@ internal sealed class HomeStructures : IDisposable
             new GenerationOptions { Band = GenerationBand.Placement, ScratchBytes = 16 << 20, IntegrationBudget = TimeSpan.FromMilliseconds(1) }, cache, logger: logger, pool: pool);
         _maps = _scheduler.Add(
             new MaterialTextureGenerator(),
-            new Sink<MaterialRecipe, MaterialTextures>((key, m) => (_stone, _sod) = key == _stoneMaps.Key ? (m, _sod) : (_stone, m)), MaterialTextures.Codec);
+            new Sink<MaterialRecipe, MaterialTextures>((key, m) =>
+            {
+                if (key == _stoneMaps.Key)
+                {
+                    _stone = m;
+                }
+                else if (key == _clayMaps?.Key)
+                {
+                    _clay = m;
+                }
+                else
+                {
+                    _sod = m;
+                }
+            }),
+            MaterialTextures.Codec);
         _walls = _scheduler.Add(new PaintedWall(), new Sink<WallRecipe, WallBundle>((key, wall) =>
         {
             foreach (var stretch in wall.Stretches)
             {
-                Take(key, stretch.Mesh, stretch.Origin, isBuilding: false);
+                Take(key, stretch.Mesh, stretch.Origin, PieceKind.Wall);
             }
 
             _arrived++;
@@ -79,9 +100,14 @@ internal sealed class HomeStructures : IDisposable
         {
             foreach (var panel in building.Panels)
             {
-                Take(key, panel.Mesh, panel.Origin, isBuilding: true);
+                Take(key, panel.Mesh, panel.Origin, PieceKind.Building);
             }
 
+            _arrived++;
+        }));
+        _vessels = _scheduler.Add(new VesselGenerator(), new Sink<VesselRecipe, MeshBundle>((key, vessel) =>
+        {
+            Take(key, vessel, Vector3.Zero, PieceKind.Vessel);
             _arrived++;
         }));
         _maps.Request(MaterialRecipe.From(MaterialTemplate.FieldStone, HomeWall.Sample.Seed.Derive("field stone"), StoneMapSize), Priority, out _stoneMaps);
@@ -141,6 +167,15 @@ internal sealed class HomeStructures : IDisposable
             _maps.Request(MaterialRecipe.From(MaterialTemplate.Grass, HomeWall.Sample.Seed.Derive("sod"), SodMapSize), Priority, out var sod);
             _sodMaps = sod;
         }
+
+        if (_clayMaps is null)
+        {
+            _maps.Request(VesselGenerator.Clay(HomeTower.Sample.Seed.Derive("clay"), ClayMapSize), Priority, out var clay);
+            _clayMaps = clay;
+        }
+
+        _vessels.Request(HomeTowerPlace.Vessel, Priority, out var jug);
+        Ask(jug, tower.Site with { Origin = tower.Jug }, () => _vessels.HasFailed(jug.Key));
     }
 
     // The pieces made so far, whether they are drawn already or not, and the colliders of each.
@@ -160,7 +195,7 @@ internal sealed class HomeStructures : IDisposable
         var piece = _pieces[_instances.Count];
         if (_meshes.Count == _instances.Count)
         {
-            _meshes.Add(_renderer.CreateMesh(piece.Mesh, _materials, finestLevel: piece.IsBuilding ? _finestLevel : 0));
+            _meshes.Add(_renderer.CreateMesh(piece.Mesh, piece.Kind == PieceKind.Vessel ? _clays : _materials, finestLevel: piece.Kind == PieceKind.Building ? _finestLevel : 0));
         }
 
         var instance = _renderer.AddMesh(_meshes[_instances.Count], new UniversePosition(_body, piece.At));
@@ -175,12 +210,12 @@ internal sealed class HomeStructures : IDisposable
         DisposeMeshes();
 
         // After the meshes, which hold them: they are made anew at every Play.
-        foreach (var material in _materials ?? [])
+        foreach (var material in (_materials ?? []).Concat(_clays))
         {
             _renderer.RemoveMaterial(material);
         }
 
-        _materials = null;
+        (_materials, _clays) = (null, []);
     }
 
     private void Ask(in GenerationRequest request, in HomeSite site, Func<bool> hasFailed)
@@ -190,20 +225,20 @@ internal sealed class HomeStructures : IDisposable
         _asked++;
     }
 
-    private void Take(UInt128 key, MeshBundle mesh, Vector3 origin, bool isBuilding)
+    private void Take(UInt128 key, MeshBundle mesh, Vector3 origin, PieceKind kind)
     {
         var site = _sites[key];
         var axes = new Matrix4x4(
             (float)site.X.X, (float)site.X.Y, (float)site.X.Z, 0, (float)site.Y.X, (float)site.Y.Y, (float)site.Y.Z, 0,
             (float)site.Z.X, (float)site.Z.Y, (float)site.Z.Z, 0, 0, 0, 0, 1);
         var turn = Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(axes));
-        _pieces.Add(new Piece(mesh, site.Origin + (site.X * origin.X) + (site.Y * origin.Y) + (site.Z * origin.Z), new doubleQuat(turn.X, turn.Y, turn.Z, turn.W), isBuilding));
+        _pieces.Add(new Piece(mesh, site.Origin + (site.X * origin.X) + (site.Y * origin.Y) + (site.Z * origin.Z), new doubleQuat(turn.X, turn.Y, turn.Z, turn.W), kind));
     }
 
-    // Stone, lime and sod. Lime takes the stone's maps, and sod without its own a plain green.
+    // Stone, lime, sod and clay. Lime takes the stone's maps, sod without its own a plain green and clay without its own none.
     private bool HasMaterials()
     {
-        if (_materials is null && _stone is not null && (_sod is not null || _sodMaps is not { } asked || _maps.HasFailed(asked.Key)))
+        if (_materials is null && _stone is not null && IsHere(_sod, _sodMaps) && IsHere(_clay, _clayMaps))
         {
             var stone = _renderer.CreateMaterial(_stone);
             var lime = new Material
@@ -213,10 +248,13 @@ internal sealed class HomeStructures : IDisposable
             };
             var sod = _sod is null ? new Material { BaseColor = new float4(0.06f, 0.09f, 0.02f, 1), Roughness = 0.95f } : Sodded(_renderer.CreateMaterial(_sod));
             _materials = [stone, lime, sod];
-            (_stone, _sod) = (null, null);
+            _clays = [_clay is null ? new Material { Roughness = 0.75f } : _renderer.CreateMaterial(_clay)];
+            (_stone, _sod, _clay) = (null, null, null);
         }
 
         return _materials is not null;
+
+        bool IsHere(MaterialTextures? maps, GenerationRequest? asked) => maps is not null || asked is not { } request || _maps.HasFailed(request.Key);
     }
 
     private static Material Sodded(Material maps) => new()
@@ -259,7 +297,12 @@ internal sealed class HomeStructures : IDisposable
     private static uint Byte(float value) => (uint)Math.Clamp(MathF.Round(value * 255), 0, 255);
 
     // One mesh of a structure and where it stands.
-    private readonly record struct Piece(MeshBundle Mesh, double3 At, doubleQuat Turn, bool IsBuilding);
+    private readonly record struct Piece(MeshBundle Mesh, double3 At, doubleQuat Turn, PieceKind Kind);
+
+    private enum PieceKind
+    {
+        Wall, Building, Vessel,
+    }
 
     private sealed class Sink<TRecipe, TOutput>(Action<UInt128, TOutput> take) : IGenerationSink<TRecipe, TOutput>
         where TRecipe : IRecipe

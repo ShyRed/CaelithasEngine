@@ -2,6 +2,7 @@ using System.Numerics;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Procedural.Structures;
+using CaelithasEngine.Procedural.Vessels;
 
 namespace CaelithasKingdoms.Tests;
 
@@ -9,7 +10,7 @@ public sealed class HomeTowerTests
 {
     // The tower's pinned place keeps the rules it was chosen by: gentle ground, and no tree, shrub or rock at its walls or
     // its mound. What stands there is what was approved: 11 m at the highest corner, and from the start one sees the
-    // campfire's place through the door.
+    // campfire's place through the door. The jug by the fire stands free, touched by no wall and no fallen stone.
     [Fact]
     public void Sample_StandsClearOfTheForest_ElevenMetresHigh_WithItsFireInSight()
     {
@@ -39,6 +40,20 @@ public sealed class HomeTowerTests
                 var from = Vector3.Abs(Vector3.Transform(at - p.Origin - b.Centre, Quaternion.Conjugate(b.Rotation)));
                 return from.X <= b.HalfExtents.X && from.Y <= b.HalfExtents.Y && from.Z <= b.HalfExtents.Z;
             }));
+        }
+
+        var jug = new VesselGenerator().Generate(HomeTowerPlace.Vessel, new GenContext(new GenScratch(16 << 20))).Physics.Hulls[0];
+        var foot = Local(place.Jug);
+        foreach (var panel in building.Panels)
+        {
+            foreach (var box in panel.Mesh.Physics.Boxes)
+            {
+                foreach (var point in jug.Points)
+                {
+                    var from = Vector3.Abs(Vector3.Transform(foot + point - panel.Origin - box.Centre, Quaternion.Conjugate(box.Rotation)));
+                    Assert.False(point.Y > 0.03f && from.X <= box.HalfExtents.X && from.Y <= box.HalfExtents.Y && from.Z <= box.HalfExtents.Z, $"the jug at {foot} stands in a stone at {panel.Origin + box.Centre}");
+                }
+            }
         }
 
         double Height(double x, double z) => double3.Dot(site.Ground(world.Ground, x, z) - site.Origin, site.Y);

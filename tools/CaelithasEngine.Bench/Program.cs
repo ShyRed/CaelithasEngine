@@ -55,10 +55,10 @@ internal static class Program
 #pragma warning disable CA1812 // Reached only from Release builds.
     private static int List(Options options)
     {
+        // None is set up, so none has anything to release.
         foreach (var benchmark in Select(options))
         {
             Console.WriteLine(benchmark.Name);
-            benchmark.Dispose();
         }
 
         return Done;

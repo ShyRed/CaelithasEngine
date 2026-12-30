@@ -218,8 +218,8 @@ public sealed class LakeTests
                 }
 
                 // A river in a valley stays in it all the way, a brook too: however far its level goes, the land beside goes no less.
-                Assert.True(here.Weight >= LakeField.Shore || here.River(500 + over - 2) <= a.Smooth + 1e-6, $"A river at {here.River(500 + over - 2)} m runs over its land at {a.Smooth} m, weight {here.Weight}.");
-                Assert.True(here.Weight < LakeField.Holds || here.Weight > LakeField.Shore || Math.Abs(here.Level - here.River(500 + over)) < 1e-6, "A river has the lake's level at its shore.");
+                Assert.True(here.Weight >= LakeField.Shore || here.River(500 + over - 2) <= here.Ground(500 + over, 250, byRiver: 1).Smooth + 1e-6, $"A river at {here.River(500 + over - 2)} m runs over its land at {a.Smooth} m, weight {here.Weight}.");
+                Assert.True(here.Weight < LakeField.Holds || here.Weight > LakeField.Shore || Math.Abs(here.Level - here.River(here.Level)) < 1e-6, "A river has the lake's level at its shore.");
             }
 
             // Between what levels a Node's lakes lie holds for all its places, and far from any there is none.
@@ -284,7 +284,7 @@ public sealed class LakeTests
         wear.BodyWaters.Ends.Go(int.MaxValue);
         var fine = BodyGrid.Whole(BakeRegions.Fineness * map.Grid.Size);
         var (coarse, held) = (new FineGround(shape, fine), wear.Waters);
-        var lakes = LakeField.Of(map, held, coarse, RiverField.SizeOf(recipe.Radius, fine.Size), BodyNature.Of(recipe).Lapse);
+        var lakes = wear.BodyWaters.Lakes!;
         var field = new RiverField(recipe.Seed, recipe.Radius, fine.Size, wear.BodyWaters, 1, lakes);
         var ground = new MapGround(shape, field, shape.LevelErrors(octaves: MapGround.SmoothOctaves));
         var random = new Random(5);
@@ -292,7 +292,7 @@ public sealed class LakeTests
         // Under water in the middle of each of its cells, at the level all regions hold.
         var cells = Enumerable.Range(0, map.Grid.Count).Where(block => map.Layer<int>("lake")[block] >= 0)
             .SelectMany(block => Enumerable.Range(0, 16).Select(k => held.FirstCellOf(block) + (k % 4) + (k / 4 * fine.Size)))
-            .Where(cell => held.At(cell, coarse.At(cell), out _) == Water.Lake).ToArray();
+            .Where(cell => held.At(cell, coarse.At(cell), out _) == Water.Lake && lakes.At(fine.Direction(cell)).Weight > LakeField.Shore).ToArray();
         Assert.InRange(cells.Length, 50, int.MaxValue);
         var islands = 0;
         foreach (var cell in cells)
@@ -383,7 +383,7 @@ public sealed class LakeTests
 
         (double Height, double Stands, RiverWater Water) At(double3 place)
         {
-            var height = ground.Height(place, 0, null, isSparse: true, grid: 0, out var water);
+            var height = ground.Height(place, 0, null, null, isSparse: true, grid: 0, out var water);
             return (height, water.Highest(0), water);
         }
 
@@ -482,7 +482,7 @@ public sealed class LakeTests
         wear.BodyWaters.Ends.Go(int.MaxValue);
         var fine = BodyGrid.Whole(BakeRegions.Fineness * map.Grid.Size);
         var coarse = new FineGround(shape, fine);
-        var lakes = LakeField.Of(map, wear.Waters, coarse, RiverField.SizeOf(recipe.Radius, fine.Size), BodyNature.Of(recipe).Lapse);
+        var lakes = wear.BodyWaters.Lakes!;
         var ground = new MapGround(shape, new RiverField(recipe.Seed, recipe.Radius, fine.Size, wear.BodyWaters, 1, lakes), shape.LevelErrors(octaves: MapGround.SmoothOctaves));
         var errors = ground.LevelErrors(shape.Strongest);
         var shores = Enumerable.Range(0, fine.Count).Where(cell => lakes.At(fine.Direction(cell)).Weight is > 0 and < LakeField.Shore).ToArray();
@@ -513,7 +513,7 @@ public sealed class LakeTests
                 place += new double3(random.NextDouble() - 0.5, random.NextDouble() - 0.5, random.NextDouble() - 0.5) * (2 / (double)fine.Size);
                 var node = CubeSphere.NodeAt(place * (1 / place.Length()), level);
                 var bounds = ground.Bounds(node);
-                var error = ground.NodeError(node, level, errors[level]);
+                var error = ground.NodeError(node, level, errors[level], ground.LakesIn(node, null));
                 for (var k = 0; k < 12; k++)
                 {
                     // A place in one of the Node's triangles, and what is drawn there.
@@ -548,7 +548,7 @@ public sealed class LakeTests
         Assert.True(outside == 0, $"{outside} heights lie outside their Node's Bounds: {first}.");
         Assert.True(over <= 5 + (points / (young > 0 ? 1_000 : 10_000)), $"{over} of {points} points lie farther off than the error says, the farthest {farthest:F1} times.");
 
-        double Height(double3 place) => ground.Height(place, 0, null, isSparse: true, grid: 0, out _);
+        double Height(double3 place) => ground.Height(place, 0, null, null, isSparse: true, grid: 0, out _);
     }
 
     // Blots of one to some twenty cells, none beside another's.

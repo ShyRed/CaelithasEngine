@@ -24,8 +24,7 @@ internal sealed class Figures : IDisposable
     private const float MetresPerTile = 1;
     private const int TextureSize = 1024;
 
-    // The fur's: one repeat in half a metre, and one over its mean.
-    private const float FurMetresPerTile = 0.5f;
+    // One over the fur's mean.
     private const float FurBrightness = 1.4f;
     private static readonly MaterialRecipe FurRecipe = MaterialRecipe.From(MaterialTemplate.Fur, Seed.From(62), TextureSize);
 
@@ -52,7 +51,7 @@ internal sealed class Figures : IDisposable
         _scheduler = new GenerationScheduler(
             new GenerationOptions { Band = GenerationBand.Assets, ScratchBytes = 64 << 20 }, game.Assets.Cache, logger: game.Logging.CreateLogger("CaelithasKingdoms.Walkers"), pool: game.Generation);
         _requests = _scheduler.Add(new StoneGenerator(), new Sink<RockRecipe, MeshBundle>((key, stone) => _made[key] = stone));
-        _animalRequests = _scheduler.Add(new HideGenerator(), new Sink<AnimalMeshRecipe, MeshBundle>((key, animal) => _made[key] = animal));
+        _animalRequests = _scheduler.Add(new AnimalMeshGenerator(), new Sink<AnimalMeshRecipe, MeshBundle>((key, animal) => _made[key] = animal));
         _materialRequests = _scheduler.Add(new MaterialTextureGenerator(), new Sink<MaterialRecipe, MaterialTextures>((key, maps) => (_maps, _fur) = key == _furKey ? (_maps, maps) : (maps, _fur)), MaterialTextures.Codec);
         _figures = [.. bodies.Select(body => new Figure(body, body.Animal is { } animal ? [_animalRequests.Generator.Key(Dressed(animal))] : [.. body.Stone!.Rocks.Select(rock => _requests.Generator.Key(rock))]))];
         _meshesToMake = _figures.Sum(static figure => figure.Meshes.Length);
@@ -206,18 +205,6 @@ internal sealed class Figures : IDisposable
         _scheduler.Dispose();
     }
 
-    // An animal with texture coordinates: its hair lies along its sides.
-    private sealed class HideGenerator : Generator<AnimalMeshRecipe, MeshBundle>
-    {
-        private readonly AnimalMeshGenerator _animals = new();
-
-        public override string Id => "kingdoms-hide";
-
-        public override int Version => _animals.Version;
-
-        public override MeshBundle Generate(in AnimalMeshRecipe recipe, in GenContext context) => _animals.Generate(recipe, context).WithBoxUvs(FurMetresPerTile);
-    }
-
     // A walker's stone: a rock with texture coordinates, its masks turned into what its Material's colour is multiplied by.
     private sealed class StoneGenerator : Generator<RockRecipe, MeshBundle>
     {
@@ -260,6 +247,9 @@ internal sealed class Figure(WalkerBody body, ImmutableArray<UInt128> keys)
     public WalkerBody Body { get; } = body;
 
     public GaitDriver Driver { get; } = new(body.Skeleton, body.Gait);
+
+    // How it brings its head to the grass, if it is an animal.
+    public Grazing? Grazing { get; } = body.Made is { } animal ? new(body, animal.Names, animal.Height) : null;
 
     public Mesh?[] Meshes { get; } = new Mesh?[keys.Length];
 
