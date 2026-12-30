@@ -1,5 +1,8 @@
 using System.Numerics;
+using CaelithasEngine.Core.Assets;
+using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Procedural.Creatures;
+using CaelithasEngine.Procedural.Humans;
 
 namespace CaelithasEngine.Animation.Tests;
 
@@ -24,6 +27,53 @@ public sealed class PoseLayersTests
         .Turn(HumanoidBones.RightLowerArm, 0, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -0.5f))
         .Turn(HumanoidBones.RightLowerArm, 0.4, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 0.5f))
         .Build();
+
+    // One cooked clip on unlike bodies: a tall and a short person, whose arms hang down at rest, a Stone Walker, and a body that holds its arms out at rest. Its bones point the same way on all of them, as
+    // the clip says, whatever way they point at rest; the hand, which the clip has nothing for, goes along with the arm.
+    [Theory]
+    [InlineData("tall")]
+    [InlineData("short")]
+    [InlineData("stone")]
+    [InlineData("arms out")]
+    public void From_ACookedClip_PointsTheBonesOfUnlikeBodiesAlike(string body)
+    {
+        var (skeleton, names) = body switch
+        {
+            "tall" => Person(1.95f),
+            "short" => Person(1.5f),
+            "stone" => (GaitDriverTests.Walker(2, 3).Skeleton, GaitDriverTests.Walker(2, 3).Names),
+            _ => (new Skeleton(
+                [new(-1, new(0, 1, 0)), new(0, new(-0.2f, 1.4f, 0)), new(1, new(-0.5f, 1.4f, 0)), new(2, new(-0.75f, 1.4f, 0))], []),
+                new BoneNames([HumanoidBones.Hips, HumanoidBones.RightUpperArm, HumanoidBones.RightLowerArm, HumanoidBones.RightHand])),
+        };
+
+        // Held out in the stance; here the upper arm hangs down and ahead, and the forearm points ahead.
+        var (down, ahead) = (Vector3.Normalize(new Vector3(0, -1, 0.5f)), Vector3.UnitZ);
+        var upper = Quaternion.CreateFromAxisAngle(Vector3.UnitX, -MathF.Atan(0.5f)) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 2);
+        var lower = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2);
+        var file = new ClipFile(
+            [HumanoidBones.RightUpperArm, HumanoidBones.RightLowerArm, "wing"], [upper, lower, Quaternion.Identity, upper, lower, Quaternion.Identity], [default, default], 1 / 30f, isLoop: false, 0.9f, [], []);
+
+        var clip = Clip.From(file, "point", skeleton, names);
+
+        Assert.Equal([HumanoidBones.RightUpperArm, HumanoidBones.RightLowerArm], clip.Bones);
+        var turn = Quaternion.Identity;
+        foreach (var (bone, expected) in ((int, Vector3)[])[(0, down), (1, ahead)])
+        {
+            turn *= clip.TurnAt(bone, 0);
+            var (from, to) = (names.IndexOf(clip.Bones[bone]), names.IndexOf(bone == 0 ? HumanoidBones.RightLowerArm : HumanoidBones.RightHand));
+
+            // A Stone Walker's arm ends at its forearm: that one goes on as the upper arm does.
+            var rest = to < 0 ? skeleton.Bones[from].Position - skeleton.Bones[skeleton.Bones[from].Parent].Position : skeleton.Bones[to].Position - skeleton.Bones[from].Position;
+            Assert.True(Vector3.Distance(expected, Vector3.Transform(Vector3.Normalize(rest), turn)) < 1e-3f, clip.Bones[bone]);
+        }
+
+        static (Skeleton, BoneNames) Person(float height)
+        {
+            var human = new HumanGenerator().Generate(HumanRecipe.From(height, Seed.From(3)), new GenContext(new GenScratch(64 << 20)));
+            return (human.Skeleton, human.Names);
+        }
+    }
 
     // While it walks over hills: the arm is as the clip has it, the rest of the body to the bit as the gait has it, and once the clip has
     // gone the whole body is. No change jumps: a bone turns at most as far in a Frame as a quick arm does.

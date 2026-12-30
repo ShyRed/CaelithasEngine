@@ -168,7 +168,6 @@ public sealed class AnimalGeneratorTests
         }
     }
 
-    // A plan with more bones than a body has room for is refused for that, and at once: the mesh is never begun.
     // 300 hinds weigh as unlike as measured ones do, 12 to 14% about their mean (docs/design/creatures.md), and the coats of a few lie between a redder and a greyer one.
     [Fact]
     public void Hinds_of_a_herd_differ_as_real_ones_do()
@@ -184,6 +183,7 @@ public sealed class AnimalGeneratorTests
         Assert.True(hues.Max() > 1.15 * hues.Min(), $"All are alike: {string.Join(", ", hues.Select(static hue => hue.ToString("F2", System.Globalization.CultureInfo.InvariantCulture)))}");
     }
 
+    // A plan with more bones than a body has room for is refused for that, and at once: the mesh is never begun.
     [Fact]
     public void A_plan_with_too_many_bones_is_refused_before_its_mesh_is_made()
     {
