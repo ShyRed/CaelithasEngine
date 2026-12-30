@@ -47,24 +47,28 @@ public sealed class FeetOnGroundTests
             Assert.True(feet.Sunk < 1e-4f || straightest > 0.99f, $"{feet.Sunk} m lower with every leg bent, the straightest {straightest}.");
         }
 
-        feet.Reset();
-        var (last, sunk, sank) = (Array.Empty<BoneTransform>(), 0f, 0f);
-        for (var frame = 0; frame < 900; frame++)
+        // Over the hills, then over humps so short that what the feet ask for sets in all at once. There the trunk alone is looked at: a straight leg can only bend at once if its foot has to come up at once.
+        foreach (var (ground, isGentle) in ((HillySurface, bool)[])[(hills, true), (new HillySurface(Radius, height: 0.1, length: 2.5), false)])
         {
-            var pose = At(skeleton, hills, metres: frame * Frame * 1.3);
-            feet.Apply(pose, hills, Frame);
-            var now = pose.Bones.ToArray();
-            if (frame > 1)
+            feet.Reset();
+            var (last, sunk, sank) = (Array.Empty<BoneTransform>(), 0f, 0f);
+            for (var frame = 0; frame < 900; frame++)
             {
-                Assert.True(Math.Abs(feet.Sunk - sunk - sank) < 0.0015f, $"Frame {frame}: the trunk's speed jumps from {sank} to {feet.Sunk - sunk} m a Frame.");
-                foreach (var leg in skeleton.Legs)
+                var pose = At(skeleton, ground, metres: frame * Frame * 1.3);
+                feet.Apply(pose, ground, Frame);
+                var now = pose.Bones.ToArray();
+                if (frame > 1)
                 {
-                    var turned = 2 * MathF.Acos(Math.Min(1, MathF.Abs(Quaternion.Dot(now[leg.Upper].Rotation, last[leg.Upper].Rotation))));
-                    Assert.True(turned < 0.12f, $"Frame {frame}: a thigh turns by {turned} rad.");
+                    Assert.True(Math.Abs(feet.Sunk - sunk - sank) < 0.0005f, $"Frame {frame}: the trunk's speed jumps from {sank} to {feet.Sunk - sunk} m a Frame.");
+                    foreach (var leg in skeleton.Legs)
+                    {
+                        var turned = 2 * MathF.Acos(Math.Min(1, MathF.Abs(Quaternion.Dot(now[leg.Upper].Rotation, last[leg.Upper].Rotation))));
+                        Assert.True(!isGentle || turned < 0.12f, $"Frame {frame}: a thigh turns by {turned} rad.");
+                    }
                 }
-            }
 
-            (sank, sunk, last) = (feet.Sunk - sunk, feet.Sunk, now);
+                (sank, sunk, last) = (feet.Sunk - sunk, feet.Sunk, now);
+            }
         }
     }
 
