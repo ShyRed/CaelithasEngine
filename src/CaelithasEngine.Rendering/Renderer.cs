@@ -1354,6 +1354,7 @@ public sealed unsafe partial class Renderer : IDisposable
     /// <param name="maps">The compressed maps, from <see cref="MaterialTextureGenerator"/>.</param>
     /// <param name="alphaMode"><see cref="AlphaMode.Mask"/> for a cut-out, such as a leaf, whose albedo alpha is its coverage.</param>
     /// <param name="textureScale">How many times the maps repeat per unit of texture coordinates.</param>
+    /// <param name="heightScale">How deep the relief is, in repeats (<see cref="Material.HeightScale"/>).</param>
     /// <returns>The material; its maps stream in as it is drawn.</returns>
     /// <example>
     /// <code>
@@ -1361,7 +1362,7 @@ public sealed unsafe partial class Renderer : IDisposable
     /// var trunk = renderer.CreateMesh(vertices, indices, levels, bark, VertexKind.Foliage);
     /// </code>
     /// </example>
-    public Material CreateMaterial(MaterialTextures maps, AlphaMode alphaMode = AlphaMode.Opaque, float2? textureScale = null)
+    public Material CreateMaterial(MaterialTextures maps, AlphaMode alphaMode = AlphaMode.Opaque, float2? textureScale = null, float heightScale = 0.02f)
     {
         ArgumentNullException.ThrowIfNull(maps);
         var orm = CreateTexture(maps.OcclusionRoughnessMetallic);
@@ -1377,6 +1378,7 @@ public sealed unsafe partial class Renderer : IDisposable
             Metallic = 1,
             AlphaMode = alphaMode,
             TextureScale = textureScale ?? new float2(1, 1),
+            HeightScale = heightScale,
         };
     }
 
