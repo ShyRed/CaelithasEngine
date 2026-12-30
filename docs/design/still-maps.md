@@ -55,7 +55,9 @@ The sample's forest on an AMD integrated GPU (RDNA 2), Low, 1280 × 720: GPU ms 
 | 100 | walking | +3.38 | **+1.73** |
 
 - **The first and the last step** make no slow Frame: a lone body that starts and stops twice leaves the count of Frames over 29 ms as it was, 33 of some 1,235, all of them whole redraws for the sun's turn.
-- **The main thread** saves 0.1 ms with 20 bodies.
+- **With nobody moving** there is no Still Map and no difference: walking, six rounds each way differ by −0.15 to +0.24 ms, by +0.01 on average.
+- **At High on an RTX 5090** 20 bodies add 0.03 ms without and 0.02 with Still Maps: that GPU never felt the shadows drawn again.
+- **The main thread** saves 0.1 ms with 20 bodies at Low, 0.2 at High.
 
 ## Memory
 
