@@ -312,6 +312,44 @@ public sealed class RiverFieldTests
         Assert.Equal(0, allocated);
     }
 
+    // The way from a river turns round in its middle, and what runs along that way must have ended there: the ground goes on evenly from side to side.
+    // Against the same ground without them, so that no bank counts.
+    [Fact]
+    public void YoungRanges_AcrossTheMiddleOfARiver_HaveNoStep()
+    {
+        var body = Body.Of(1);
+        var random = new Random(21);
+        var (crossed, most, where) = (0, 0.0, default(double3));
+        foreach (var (_, place, way) in body.Reaches(random, isFirst: false).Where(reach => body.StrengthAt(reach.Place) > 900).Take(60))
+        {
+            // Where it turns round, first to a metre.
+            var across = Unit(double3.Cross(place, way)) * (1 / body.Radius);
+            var (turns, at) = (0.0, 0);
+            for (var k = -300; k < 300; k++)
+            {
+                var turn = double3.Distance(body.Away(Unit(place + (across * k))), body.Away(Unit(place + (across * (k + 1)))));
+                (turns, at) = turn > turns ? (turn, k) : (turns, at);
+            }
+
+            if (turns < 0.5)
+            {
+                continue;
+            }
+
+            crossed++;
+            var before = double.NaN;
+            for (var k = -5; k <= 15; k++)
+            {
+                var here = Unit(place + (across * (at + (0.1 * k))));
+                var stands = body.At(here, isSparse: true, young: 1).Height - body.At(here, isSparse: true).Height;
+                (most, where) = Math.Abs(stands - before) > most ? (Math.Abs(stands - before), here) : (most, where);
+                before = stands;
+            }
+        }
+
+        Assert.True(crossed > 20 && most < 0.05, $"Over {crossed} rivers' middles the ranges rise by up to {most:F2} m within 10 cm, at {where}.");
+    }
+
     // Young ranges are for mountain land alone: the sea and every river stay as they are, and where they stand the ground is as
     // steep as the Alps, whose slope over 160 m is 0.52 in the mean (docs/research/fine-ground.md).
     [Fact]
@@ -402,6 +440,13 @@ public sealed class RiverFieldTests
         public RiverField Field => _field;
 
         public double StrengthAt(double3 place) => _shape.Strength.Sample(place);
+
+        // The mean way from the rivers near.
+        public double3 Away(double3 place)
+        {
+            _field.Look(place, null, null, isSparse: true, out var look);
+            return look.Away;
+        }
 
         public (double Height, double Water) At(double3 place, bool isSparse, double young = 0)
         {

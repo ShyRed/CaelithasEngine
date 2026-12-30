@@ -44,8 +44,8 @@ internal static class YoungRanges
     private const double Ends = 0.25, EndsWide = 2_100, Aside = 0.6, SteepLess = 0.3, Begins = 0.15;
     private const uint Ribs = 5;
 
-    // Up to where a river alone holds the walls down, and from where on it no longer does: over a long way, or its reach would end in a cliff.
-    private const double RiverHolds = 500, RiverEnds = 0.98 * ValleyShape.Reach;
+    // From how far on ribs stand in full beside a river, as its valley's gullies do. Up to where a river alone holds the walls down, and from where on it no longer does: over a long way, or its reach would end in a cliff.
+    private const double RibsFrom = 160, RiverHolds = 500, RiverEnds = 0.98 * ValleyShape.Reach;
 
     // Makes the noise's values about −1 to 1.
     private const double Loud = 1.478;
@@ -186,10 +186,10 @@ internal static class YoungRanges
 
                 if (fromCrest < 1)
                 {
-                    // Between rivers there is no way from them.
+                    // Between rivers there is no way from them, and in the middle of one it turns round at once.
                     var up = away - (direction * double3.Dot(away, direction));
                     var fromThem = up.Length();
-                    var fades = (1 - fromCrest) * Ease(1.5 * fromThem);
+                    var fades = (1 - fromCrest) * Ease(1.5 * fromThem) * Ease(river / RibsFrom);
                     if (fades > 0)
                     {
                         wave += Stripes(at, double3.Cross(direction, up * (1 / fromThem)), width, 10, key, isEven: true, out var other) * fades;
