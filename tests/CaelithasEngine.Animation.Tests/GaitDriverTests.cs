@@ -433,7 +433,7 @@ public sealed class GaitDriverTests
     }
 
     [Fact]
-    public void A_body_without_legs_or_with_one_that_folds_up_is_refused()
+    public void A_body_without_legs_or_with_one_that_folds_up_is_refused_and_so_are_gaits_out_of_order()
     {
         var walker = Walker(2, 1);
 
@@ -444,6 +444,10 @@ public sealed class GaitDriverTests
         bones.Add(new Bone(-1, new Vector3(0, 1, 0)));
         AddLeg(bones, legs, [new(0, 0.9f, 0), new(0, 0.6f, 0.1f), new(0, 0.3f, 0.1f), new(0, 0.05f, 0)], Vector3.Zero, Vector3.UnitZ);
         Assert.Throws<ArgumentException>("skeleton", () => new GaitDriver(new Skeleton(bones.ToImmutable(), legs.ToImmutable()), walker.Gait with { Phases = [0] }));
+
+        // Nor gaits in the wrong order, or one that goes back no slower than the one before it gives over.
+        Assert.Throws<ArgumentException>("gaits", () => new GaitDriver(walker.Skeleton, walker.Gait, walker.Gait));
+        Assert.Throws<ArgumentException>("gaits", () => new GaitDriver(walker.Skeleton, walker.Gait with { Until = 2 }, walker.Gait with { Least = 2 }));
     }
 
     [Fact]

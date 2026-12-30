@@ -168,6 +168,11 @@ public sealed class GaitDriver
                 throw new ArgumentException($"Gaits go from the slowest to the fastest, and each but the last says until which speed (Gait.Until): gait {i} says {gait.Until} m/s after {until}.", nameof(gaits));
             }
 
+            if (i > 0 && !(gait.Least < gaits[i - 1].Until))
+            {
+                throw new ArgumentException($"Gait {i} takes over from {gaits[i - 1].Until} m/s on and goes back below {gait.Least} (Gait.Least): in between it would change to and fro all the time. Let it go back at a lower speed.", nameof(gaits));
+            }
+
             until = gait.Until;
         }
 
