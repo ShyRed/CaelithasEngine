@@ -47,6 +47,7 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
         game.ScriptedRun.AddStep("--world", value => HashedWorldStep.Reads(value) ? new HashedWorldStep(scene, value, logger) : Planets.Named(value) is { } planet ? new PlanetStep(scene, planet) : new WorldStep(scene, WorldChoice.Parse(value)), example: "5:frozen");
         game.ScriptedRun.AddStep("--light", value => new LightStep(scene, value), example: "torch");
         game.ScriptedRun.AddStep("--firewood", value => new FirewoodStep(scene, value), example: "3");
+        game.ScriptedRun.AddStep("--banner", value => new BannerStep(scene, value), example: "0");
         game.ScriptedRun.AddStep("--effect", value => new EffectStep(scene, value), example: "sparks:2");
         game.ScriptedRun.AddStep("--time", value => new TimeStep(scene, value), example: "hold");
         game.ScriptedRun.AddStep("--go", () => new GoStep(scene));
@@ -353,6 +354,24 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
             }
 
             scene.LayFirewood(_ahead);
+            return StepStatus.Done;
+        }
+    }
+
+    // --banner 0, 1 or 2: the tower's banner in that pattern; --banner off takes it down.
+    private sealed class BannerStep(DawnScene scene, string value) : IScriptedStep
+    {
+        private readonly int? _pattern = value == "off" ? null : value is "0" or "1" or "2" ? value[0] - '0'
+            : throw new ArgumentException($"--banner needs a pattern from 0 to 2, or off, not '{value}'.", nameof(value));
+
+        public StepStatus Advance()
+        {
+            if (NotPlaying(scene, "--banner") is { } status)
+            {
+                return status;
+            }
+
+            scene.HangBanner(_pattern);
             return StepStatus.Done;
         }
     }

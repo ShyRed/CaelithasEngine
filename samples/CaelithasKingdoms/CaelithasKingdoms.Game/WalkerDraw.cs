@@ -12,22 +12,24 @@ namespace CaelithasKingdoms.Game;
 // The walkers of the morning, of stone and, if asked for, red deer hinds: an Authority moves them (WalkerSystem), and this draws them. Used after DawnFeature, so
 // that a Frame reads the player's new place, and before the renderer. Only when there are walkers: a game without them hosts
 // no Authority and pays nothing.
-internal sealed class WalkerFeature(int count, bool hasStructures, bool stopForPlayer, (int Count, HindPlace? At) hinds = default) : Feature
+internal sealed class WalkerFeature((int Count, bool StopForPlayer, bool KeepTogether) stone, bool hasStructures, (int Count, HindPlace? At) hinds = default) : Feature
 {
     private const string Flag = "--walkers";
     private const string HindFlag = "--hinds";
-    private const string Push = ":push";
+    private const string Push = "push";
+    private const string Together = "together";
 
-    // How many a game without a flag has, of stone and as many hinds.
+    // How many a game without a flag has.
     private const int Usual = 3;
+    private const int UsualHinds = 8;
 
-    public override string UseCall => "Use(new WalkerFeature(count, hasStructures, stopForPlayer, hinds))";
+    public override string UseCall => "Use(new WalkerFeature(stone, hasStructures, hinds))";
 
     public override ProcessRoles Roles => ProcessRoles.Client;
 
-    // --walkers 3, or --walkers 3:push for ones that don't stop for the player. A command line that says nothing of them has none, so that runs that measure, capture or test stay as they
-    // are; only a game started without any flag has the usual ones.
-    public static (int Count, bool StopForPlayer) Read(IReadOnlyList<string> args)
+    // --walkers 3; --walkers 3:push for ones that don't stop for the player, 3:together for ones that keep together. A command line that says nothing of them has none, so that
+    // runs that measure, capture or test stay as they are; only a game started without any flag has the usual ones.
+    public static (int Count, bool StopForPlayer, bool KeepTogether) Read(IReadOnlyList<string> args)
     {
         var hasFlags = false;
         for (var i = 0; i < args.Count; i++)
@@ -36,19 +38,20 @@ internal sealed class WalkerFeature(int count, bool hasStructures, bool stopForP
             if (args[i] == Flag)
             {
                 var value = i + 1 < args.Count ? args[i + 1] : "";
-                var pushes = value.EndsWith(Push, StringComparison.Ordinal);
-                return int.TryParse(pushes ? value.AsSpan(0, value.Length - Push.Length) : value, NumberStyles.None, CultureInfo.InvariantCulture, out var walkers) && walkers <= WalkerRules.Most
-                    ? (walkers, !pushes)
-                    : throw new ArgumentException($"{Flag} needs how many walk, 0 to {WalkerRules.Most}, such as {Flag} 3, or {Flag} 3{Push} for ones that don't stop for the player, not '{value}'.", nameof(args));
+                var parts = value.Split(':');
+                var ways = parts.AsSpan(1);
+                return int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var walkers) && walkers <= WalkerRules.Most && !ways.ContainsAnyExcept(Push, Together)
+                    ? (walkers, !ways.Contains(Push), ways.Contains(Together))
+                    : throw new ArgumentException($"{Flag} needs how many walk, 0 to {WalkerRules.Most}, such as {Flag} 3, {Flag} 3:{Push} for ones that don't stop for the player, or {Flag} 5:{Together} for ones that keep together, not '{value}'.", nameof(args));
             }
         }
 
-        return (hasFlags ? 0 : Usual, true);
+        return (hasFlags ? 0 : Usual, true, false);
     }
 
-    // --hinds 1: as many red deer hinds roam the meadow by the walkers' rules. As with the walkers, a command line that says nothing of
-    // them has none, and a game started without any flag has the usual ones. --hinds 1:255:40 has them begin that way
-    // from the start, in degrees from north over east, and that many metres off; --hinds 1:255:40:8 also keeps them within 8 m of there.
+    // --hinds 8: a herd of so many red deer hinds grazes in the meadow. As with the walkers, a command line that says nothing of
+    // them has none, and a game started without any flag has the usual ones. --hinds 8:255:40 has them belong that way
+    // from the start, in degrees from north over east, and that many metres off; --hinds 8:255:40:12 also keeps them within 12 m of there.
     public static (int Count, HindPlace? At) ReadHinds(IReadOnlyList<string> args)
     {
         var hasFlags = false;
@@ -58,28 +61,28 @@ internal sealed class WalkerFeature(int count, bool hasStructures, bool stopForP
             if (args[i] == HindFlag)
             {
                 var parts = (i + 1 < args.Count ? args[i + 1] : "").Split(':');
-                Span<double> numbers = [0, 0, WalkerSystem.Reach];
+                Span<double> numbers = [0, 0, HindPlace.Usual.Within];
                 var isRead = parts.Length is 1 or 3 or 4;
                 for (var k = 1; k < parts.Length && isRead; k++)
                 {
                     isRead = double.TryParse(parts[k], NumberStyles.Float, CultureInfo.InvariantCulture, out numbers[k - 1]) && double.IsFinite(numbers[k - 1]);
                 }
 
-                return isRead && int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var hinds) && hinds <= WalkerRules.Most
+                return isRead && int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var hinds) && hinds <= WalkerRules.MostHinds
                     && numbers[1] is >= 0 and <= WalkerSystem.Reach && numbers[2] is >= 4 and <= WalkerSystem.Reach
                     ? (hinds, parts.Length == 1 ? null : new HindPlace(numbers[0], numbers[1], numbers[2]))
-                    : throw new ArgumentException($"{HindFlag} needs how many hinds walk, 0 to {WalkerRules.Most}. It may take where they begin, such as {HindFlag} 1:255:40 for 40 m from the start at 255 degrees, {WalkerSystem.Reach:F0} m at most, and how far from there they go, 4 to {WalkerSystem.Reach:F0} m: {HindFlag} 1:255:40:8.", nameof(args));
+                    : throw new ArgumentException($"{HindFlag} needs how many hinds walk, 0 to {WalkerRules.MostHinds}. It may take where they belong, such as {HindFlag} 8:255:40 for 40 m from the start at 255 degrees, {WalkerSystem.Reach:F0} m at most, and how far from there they go, 4 to {WalkerSystem.Reach:F0} m: {HindFlag} 8:255:40:12.", nameof(args));
             }
         }
 
-        return (hasFlags ? 0 : Usual, null);
+        return (hasFlags ? 0 : UsualHinds, null);
     }
 
     protected override void Validate(FeatureCheck check) => check.Require<AuthorityFeature>("UseAuthority()");
 
     protected override void Start(GameContext game)
     {
-        var rules = new WalkerRules(DawnWorld.Generate(DawnRecipe.Sample), count, hasStructures, stopForPlayer, hinds.Count, hinds.At);
+        var rules = new WalkerRules(DawnWorld.Generate(DawnRecipe.Sample), stone.Count, hasStructures, stone.StopForPlayer, hinds.Count, hinds.At, stone.KeepTogether);
         game.Authority.Add(new WalkerSystem(game.Authority.World, rules));
         var draw = new WalkerDraw(game, rules);
         game.Client.Add(draw);
@@ -90,8 +93,8 @@ internal sealed class WalkerFeature(int count, bool hasStructures, bool stopForP
 internal static class WalkerFeatures
 {
     // None leaves the game as it is without them: no Authority, no World and no Tick.
-    public static EngineAppBuilder UseWalkers(this EngineAppBuilder builder, int count, bool hasStructures, bool stopForPlayer, (int Count, HindPlace? At) hinds) =>
-        count + hinds.Count == 0 ? builder : builder.UseAuthority().Use(new WalkerFeature(count, hasStructures, stopForPlayer, hinds));
+    public static EngineAppBuilder UseWalkers(this EngineAppBuilder builder, (int Count, bool StopForPlayer, bool KeepTogether) stone, bool hasStructures, (int Count, HindPlace? At) hinds) =>
+        stone.Count + hinds.Count == 0 ? builder : builder.UseAuthority().Use(new WalkerFeature(stone, hasStructures, hinds));
 }
 
 // Owned by the main thread. Allocates nothing in a Frame once every stone has its mesh.
@@ -195,13 +198,15 @@ internal sealed class WalkerDraw : IFrameSystem, IDisposable
     private void Draw(Figure walker, in WalkerState now, DawnScene scene)
     {
         var (at, heading, speed, turnRate) = (now.Walker.Direction, now.Walker.Heading, now.Walker.Speed, now.Walker.TurnRate);
-        var motion = new CreatureMotion(at / at.Length(), heading, speed, turnRate, now.Looks ? now.LookAt : null);
+        var motion = new CreatureMotion(at / at.Length(), heading, speed, turnRate, now.Looks ? now.LookAt : walker.Grazing?.LookAt(now, walker.Driver.Pose));
 
         // By the walkers' own time, which stands still when they do.
-        walker.Driver.Advance(_rules.World.Ground, motion, Math.Max(0, now.Age - walker.Age));
+        var seconds = Math.Max(0, now.Age - walker.Age);
+        walker.Driver.Advance(_rules.World.Ground, motion, seconds);
+        walker.Grazing?.Apply(_rules.World.Ground, motion, now.Habit, now.Age, seconds, walker.Driver.Pose);
         walker.Age = now.Age;
         var frame = scene.View!.Camera.Position.Frame;
-        _walkers.Show(walker, frame);
+        _walkers.Show(walker, frame, seconds);
 
         // It is in the player's way where it is seen.
         scene.Player.PutWalker(now.Walker.Id, walker.Body.Physics, new UniversePosition(frame, walker.Driver.Pose.Origin), walker.Driver.Pose.Axes);

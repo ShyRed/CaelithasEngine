@@ -27,10 +27,12 @@ How creatures are made and walk, and how an entity gets from the Authority's Tic
 
 An `AnimalPlan` is one kind of animal as numbers alone: parts with their cross-sections as a side view shows them, joints, which parts are legs, mass and gait. Another kind is another plan, not other code: the tests hold a lean one on long legs (`AnimalPlan.RedDeerHind`) and a barrel on short ones without shoulder blades to the same rules. All lengths are shares of the shoulder height, so a Recipe sets size, girth, how much single ones differ, and gravity.
 
+- **What hangs loose** is a part's `Loose`: how fast it comes back to its place and how fast a swing dies out. The hind's tail and ears have it; by default a part is stiff. `ChainPlan.Of(animal)` makes a Chain Plan of it ([swinging-chains.md](swinging-chains.md)), which goes over the gait's pose last. For looks alone: bones, gait and colliders don't know of it.
 - **Two Generators, one Recipe.** `AnimalGenerator` makes bones, names, gait and what others run into in microseconds: Gameplay Output, with golden hashes. `AnimalMeshGenerator` makes the Posed Mesh in four Detail Levels in 1.6 to 3 s of a worker: look only, so an Authority never waits for it.
 - **The mesh** is one closed surface, a Loft a part, blended where they meet ([shapes.md](shapes.md)). Legs grow out of the trunk without a seam, which tubes pushed into one another don't.
 - **Bone Weights are worked out, not painted:** which part made a place and how far along it that is say which bones it hangs on. Where a part grows out of another, the one below gives way, or the trunk would hold half of a thigh back. A part of a pair has no say beyond the middle of the body, or the trunk between two legs would join each to the other's bones.
 - **A coat is data too** (`AnimalCoat`): one colour and zones on the plan's parts, each from where to where along and around it. It is look only, so it isn't in the `AnimalRecipe` but beside it, in the `AnimalMeshRecipe`. It becomes vertex colours, a few centimetres fine on a deer. What is finer comes from the material: `MaterialTemplate.Fur` is a grey to multiply it by. A small thing with a colour of its own, such as an eye, is a part of the plan without a joint.
+- **Hair lies along each part:** the mesh's texture coordinates run from a part's first Station to its last and around it (`MeshBundle.WithUvsAlong`), so the fur's texture goes down the legs and along neck and back. At least nine tenths of the skin show it at half to twice its size, at the two finer Detail Levels. Where two parts meet it breaks off and turns within one triangle: not seen from 3 m, and there to be found from nearer. `AnimalCoat.MetresPerTile` sets the size, 0 leaves the coordinates out.
 - **The weight is checked:** without 2 cm of coat a plan's body holds as many litres as it has kilograms, 15% less to 10% more. A side view alone doesn't show it: the first hind fitted three photographs and held 167 litres.
 
 What to keep to in a plan:
@@ -56,16 +58,16 @@ The ground is the Surface's own (`ISurface.Sample`), exact ground only, once a F
 
 ## Where they go
 
-In the sample `WalkerSystem` moves them in the Tick, stone walkers and hinds alike until the herd has rules of its own (B6), with exact arithmetic ([ADR 0029](../adr/0029-exact-determinism-covers-gameplay-output.md)):
+In the sample `WalkerSystem` moves them in the Tick, with exact arithmetic ([ADR 0029](../adr/0029-exact-determinism-covers-gameplay-output.md)). How they get over the ground is the engine's `Steering`, and hinds are a `Herd`: [herds.md](herds.md). What a stone walker by itself does:
 
 - **The ground** is looked at once, in the first Tick: `WalkerGround` keeps for every square metre within 60 m how far it is from trees, rocks, the field wall, the model before the start, steep ground and water, from the authoritative Scatter at full density. After that a look is four array reads.
-- **No path search:** each Tick a walker takes the open way nearest to its goal, out of 17. With none it turns on the spot. Too little open ground to stop in slows it down, worked out along the bend it walks, so it never turns or stops with a jerk.
+- **A goal** within 40 m, then a rest, then the next. There is no path search.
 - **The player** is looked at once from 12 m, for ten seconds; then it walks on, and its head follows them. It goes round them and stops before them, unless `WalkerRules.StopsForPlayer` is off (`--walkers 3:push`): then it walks on, and it is their body that gives way.
 - **What stops people** is `StoneWalker.Physics`: the outline of trunk and head from above, with upright sides from 0.3 of the hips' height up. The stones' own shape would be wrong: on four legs the chest is widest above a person's head, so it would press them down instead of aside.
 
 - **Each leaves the other room to stop.** A hind walks more than twice as fast as stone, so who looks for room counts how far the other still comes.
 
-Started without any flag the sample has three stone walkers and three red deer hinds; `--walkers` and `--hinds` pick how many, 10 together at most. `--hinds 3:165:24:8` has them begin 24 m from the start at 165° and stay within 8 m of there. Any other command line has none, so runs that measure, capture or test stay as they were, and a game without walkers hosts no Authority.
+Started without any flag the sample has three stone walkers and a herd of eight red deer hinds that graze; `--walkers` and `--hinds` pick how many, 10 of stone and 12 hinds at most. `--walkers 5:together` has the stone walkers keep each other company, as a herd too. `--hinds 8:165:24:12` has the hinds belong 24 m from the start at 165° and stay within 12 m of there. Any other command line has none, so runs that measure, capture or test stay as they were, and a game without walkers hosts no Authority.
 
 ## From Tick to picture
 
@@ -81,12 +83,12 @@ Until M5's Transport exists ([ADR 0004](../adr/0004-single-player-is-an-in-proce
 
 ## What they cost
 
-Three red deer hinds, walking and resting within 8 m of a place, on an AMD integrated GPU at Low, 1280 × 720, shown and hidden by turns in one launch, 5 s each [M] (2026-12-30; near by three rounds each, at 40 m three with and two without):
+A herd of eight red deer hinds that graze ([herds.md](herds.md)), on an AMD integrated GPU at Low, 1280 × 720, shown and hidden by turns in one launch, three rounds of 5 s each: the median of the rounds' differences and their spread, in ms [M] (2026-12-30). A Tick of the herd isn't in the difference, as it goes on unseen; it takes 1.6 µs.
 
 | Seen from | GPU without them, median | With them | At the 95th percentile | Main thread |
 | --- | --- | --- | --- | --- |
-| About 6 m | 25.76 ms | +0.10 | +0.24 | +0.05 |
-| About 40 m | 24.50 ms | +0.09 | +0.39 | +0.05 |
+| About 12 m | 22.79 | +0.11 (0.07 to 0.16) | +0.17 (−0.04 to 0.25) | +0.10 (0 to 0.10) |
+| About 40 m | 22.95 | +0.15 (0.13 to 0.16) | +0.25 (0.09 to 0.27) | +0.08 (0.08 to 0.11) |
 
 GPU ms a Frame that stone walkers add, with against without in one launch, the player standing, each round of 10 s by itself (2026-12-29). The walkers roam on between rounds, so they differ [M]:
 

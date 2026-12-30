@@ -25,6 +25,12 @@ public sealed partial record AnimalCoat
     /// <summary>How far one animal's whole coat may be lighter or darker than another's, as a share.</summary>
     public float Variety { get; init; } = 0.1f;
 
+    /// <summary>
+    /// The size of one tile of the material's texture, in metres. The mesh gets texture coordinates that run along each part, so hair lies along legs, neck and head. 0 for
+    /// none: then the mesh has the fewest vertices.
+    /// </summary>
+    public float MetresPerTile { get; init; } = 0.5f;
+
     internal void Write(ref RecipeWriter writer)
     {
         Write(ref writer, Colour);
@@ -43,6 +49,7 @@ public sealed partial record AnimalCoat
 
         writer.Write(Mottle);
         writer.Write(Variety);
+        writer.Write(MetresPerTile);
     }
 
     private static void Write(ref RecipeWriter writer, Vector3 colour)

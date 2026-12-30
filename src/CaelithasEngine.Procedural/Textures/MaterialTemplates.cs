@@ -32,7 +32,8 @@ internal static class MaterialTemplates
         MaterialTemplate.Charcoal => Charcoal(),
         MaterialTemplate.Cloth => Cloth(),
         MaterialTemplate.Fur => Fur(),
-        _ => throw new ArgumentOutOfRangeException(nameof(template), template, "Pick a MaterialTemplate: Bark, Leaf, Rock, Moss, Soil, Grass, Twig, Needles, FieldStone, SplitWood, SawnWood, Charcoal, Cloth or Fur."),
+        MaterialTemplate.Clay => Clay(),
+        _ => throw new ArgumentOutOfRangeException(nameof(template), template, "Pick a MaterialTemplate: Bark, Leaf, Rock, Moss, Soil, Grass, Twig, Needles, FieldStone, SplitWood, SawnWood, Charcoal, Cloth, Fur or Clay."),
     };
 
     // A Leaf Generator atlas as a material: its upper face, coverage, relief and roughness. The lower face,
@@ -330,6 +331,25 @@ internal static class MaterialTemplates
         var colour = g.Map(height, [new ColourStop(0.1, 0.36, 0.35, 0.34), new ColourStop(0.5, 0.7, 0.7, 0.7), new ColourStop(0.9, 1, 1, 1)]);
         return g.Build(new MaterialChannels(
             colour, g.HeightToNormal(height, 0.008), height, g.Levels(height, 0, 1, 0.9, 0.72), g.HeightToAO(height, 0.02, 0.008), g.Constant(0)));
+    }
+
+    // Lines from the wheel 2 to 5 mm apart, pores of 1 to 2 mm, and a pale skin that has come off in ragged patches of every size, more in
+    // some places than in others. Together they vary the brightness within a few millimetres by a tenth or more, as on a real jug.
+    private static TextureGraph Clay()
+    {
+        var g = new TextureGraphBuilder();
+        var lines = g.Blend(BlendMode.Lerp, g.Noise(NoiseKind.Fbm, cells: 2, octaves: 2, seed: 0, cellsDown: 64), g.Noise(NoiseKind.Fbm, cells: 3, octaves: 2, seed: 1, cellsDown: 150), g.Constant(0.4));
+        var grain = g.Noise(NoiseKind.Fbm, cells: 60, octaves: 3, seed: 2);
+        var worn = g.Blend(BlendMode.Lerp, g.Noise(NoiseKind.Fbm, cells: 9, octaves: 6, seed: 3, cellsDown: 14), g.Noise(NoiseKind.Fbm, cells: 26, octaves: 5, seed: 6, cellsDown: 44), g.Constant(0.45));
+        var skin = g.Levels(g.Blend(BlendMode.Lerp, worn, lines, g.Constant(0.2)), 0.48, 0.54);
+        var pores = g.Splat(new SplatOptions { Shape = SplatShape.Disc, Count = 380, Size = 0.005, SizeJitter = 0.7, HeightJitter = 0.6, Stretch = 1.6, Seed = 4 });
+        var bare = g.Blend(BlendMode.Lerp, lines, grain, g.Constant(0.5));
+        var height = g.Blend(BlendMode.Lerp, g.Blend(BlendMode.Lerp, bare, g.Constant(0.75), g.Levels(skin, 0, 1, 0, 0.5)), g.Constant(0.1), g.Levels(pores, 0, 1, 0, 0.9));
+        var colour = g.Map(bare, [new ColourStop(0.2, 0.46, 0.43, 0.4), new ColourStop(0.5, 0.62, 0.6, 0.58), new ColourStop(0.8, 0.78, 0.77, 0.76)]);
+        colour = g.Blend(BlendMode.Lerp, colour, g.Map(bare, [new ColourStop(0.2, 0.72, 0.8, 0.86), new ColourStop(0.8, 0.94, 1, 1)]), skin, opacity: 0.8);
+        colour = g.Blend(BlendMode.Lerp, colour, g.Constant(0.28), g.Levels(pores, 0.2, 0.9), opacity: 0.6);
+        return g.Build(new MaterialChannels(
+            colour, g.HeightToNormal(height, 0.0014), height, g.Levels(skin, 0, 1, 0.62, 0.84), g.HeightToAO(height, 0.006, 0.0014), g.Constant(0)));
     }
 
     private static TextureGraph Moss()

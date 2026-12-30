@@ -135,6 +135,9 @@ internal sealed class HeldWaters
         }
 
         var water = lakes is { Lakes.Evaporation: not 0 } body && all.Length > 0 ? new OpenWater(body, map) : null;
+        HasLakes = lakes is { Lakes.HaveWater: true };
+        Air = water ?? (lakes is { } own && (HasLakes || own.Lakes.Evaporation != 0) ? new OpenWater(own, map) : null);
+        Loses = lakes is { Lakes.Evaporation: not 0 } ? Air : null;
         var loss = water is null ? null : DryBasins.LossOf(map, water, all);
         var order = SourcesFirst();
         foreach (var cell in order)
@@ -175,6 +178,15 @@ internal sealed class HeldWaters
 
         _laying = new Laying(order, height, isSill);
     }
+
+    /// <summary>What coarse cells lose under a lake; null where the body asks for none that lose anything.</summary>
+    public OpenWater? Loses { get; }
+
+    /// <summary>The same also where nothing is lost, for how cold a lake is; null for a body that asks for nothing about its lakes.</summary>
+    public OpenWater? Air { get; }
+
+    /// <summary>Whether lakes have water in the ground, those of regions too (<see cref="Lakes.HaveWater"/>).</summary>
+    public bool HasLakes { get; }
 
     /// <summary>Whether every river has its way. Before, nothing may be asked for but <see cref="BedOf"/>.</summary>
     public bool IsLaid => _laying is null;

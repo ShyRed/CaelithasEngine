@@ -33,6 +33,7 @@ Three areas have an index of their own. A new doc of theirs gets its row there, 
 | [design/shapes.md](design/shapes.md) | The shape tools: Lofts, Blends, cuts, closed meshes and who made a point, Sheets for what is thin, Profiles for what is flat and sharp, for our Generators and a game's own |
 | [design/structures.md](design/structures.md) | What somebody built: the dry stone wall, stone buildings, ruin and growth |
 | [design/wood.md](design/wood.md) | Cut wood: logs, posts and sticks, how they burn, and how they are piled |
+| [design/vessels.md](design/vessels.md) | Clay vessels: jugs, bowls and pots, their hollow, dents and worn clay |
 | [design/flora-generators.md](design/flora-generators.md) | Tree, bush and grass Generators: skeletons, levels by rule, roots, wind data, colliders |
 | [design/flora-surfaces.md](design/flora-surfaces.md) | Leaf, Twig and Bark Generators: leaf outlines and veins, twigs baked into the Leaf Cluster atlas, fracture bark |
 | [design/assets.md](design/assets.md) | Names, handles, sources, the Asset Cache, Provenance |
@@ -42,8 +43,9 @@ Three areas have an index of their own. A new doc of theirs gets its row there, 
 | [design/gpu-upload.md](design/gpu-upload.md) | The Staging Ring, the Upload Budget, transfer-queue ownership, texture and mesh residency, eviction, Packs at runtime |
 | [design/physics.md](design/physics.md) | Jolt per Zone, characters, Vehicles, flight model, Mounts and Seats |
 | [design/creatures.md](design/creatures.md) | Creatures: the stone walker, how it walks, and how entities get from a Tick to the picture |
+| [design/herds.md](design/herds.md) | Steering over open ground, herds of anything that keep together, members that come and go, the reach that brings a muzzle to the grass |
 | [design/characters.md](design/characters.md) | Characters and the ground, things and water they meet: what is built, and what stays a game's own rule |
-| [design/humans.md](design/humans.md) | Humans: the base data, sliders, Skeleton and Garments, stage by stage, and the content notice |
+| [design/humans.md](design/humans.md) | Humans: the base data, the Generators, Skeleton and Garments, stage by stage, and the content notice |
 | [design/animation.md](design/animation.md) | Skeletons, blending, IK, procedural gaits, animation Detail Levels |
 | [design/swinging-chains.md](design/swinging-chains.md) | What hangs and swings: ropes, banners, tails; how a step works, the air at a place |
 | [design/posed-meshes.md](design/posed-meshes.md) | Meshes that bend on bones: the posing pass, their motion, shadows and Detail Levels |
