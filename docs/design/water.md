@@ -70,7 +70,7 @@ Water shows where a drawn triangle lies under its level. A river much narrower t
 - **Ocean and lakes**: an FFT spectrum ocean near the camera or Gerstner sums on weaker GPUs, cascaded and blended to a flat plane with distance (Visual Output). Its spectrum takes wind, fetch and storm age from Weather. Buoyancy and swimming read the Gameplay sum of about 32 Gerstner-style components, which the same wind and swell drive; the two agree in amplitude and period, not in detail ([gameplay.md](gameplay.md)).
 - **Look**: Fresnel, planar reflection for small lakes, screen-space reflection plus the sky probe elsewhere, refraction from a copy of the opaque colour and depth, depth-based absorption and foam at the shoreline and on wave crests.
 - **Rivers**: `RiverField` gives each point its discharge, width, flow direction and water level on a monotone profile, so `SampleLiquid`, collision and buoyancy agree. Flow maps baked per Surface Chunk scroll normals and foam along the flow (Visual Output). Waterfalls sit at flagged hard-rock steps.
-- **Lakes and endorheic basins**: level records from the Bake; an arid basin's level is evaporation-limited.
+- **Lakes and endorheic basins**: their levels, liquid and ground are built, for a body that asks for them ([lakes.md](lakes.md)). Drawing has nothing of its own for them yet: no ice, no waves by their size.
 - **Liquid Kind fields**: the liquid seam returns the kind with the level, so density, viscosity and absorption reach buoyancy, drag and the look.
 - **Underwater**: volume fog and caustics below the surface; audio switches to its underwater snapshot.
 

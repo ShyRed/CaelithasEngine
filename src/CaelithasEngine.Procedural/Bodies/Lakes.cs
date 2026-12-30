@@ -7,7 +7,8 @@ namespace CaelithasEngine.Procedural.Bodies;
 /// <example>
 /// <code>
 /// var earth = Lakes.Natural;                                    // as rain and warmth have it
-/// var saltPans = new Lakes { Evaporation = 3, WetTimes = 10 };  // small salt lakes in wide white beds
+/// var brimming = new Lakes { HaveWater = true };                // every hollow full to its sill, also in a desert
+/// var saltPans = Lakes.Natural with { Evaporation = 3, WetTimes = 10 };  // small salt lakes in wide white beds
 /// </code>
 /// </example>
 public readonly record struct Lakes : IRecipe
@@ -17,8 +18,12 @@ public readonly record struct Lakes : IRecipe
     {
     }
 
-    /// <summary>What the body's rain and warmth give. Without rain there is no lake.</summary>
-    public static Lakes Natural { get; } = new() { Evaporation = 1 };
+    /// <summary>What the body's rain and warmth give, with water and shores. Without rain there is no lake.</summary>
+    public static Lakes Natural { get; } = new() { Evaporation = 1, HaveWater = true };
+
+    /// <summary>Whether they have water and shores in the ground, as rivers have beds. Without, the default, their hollows are dry ground like any
+    /// other, and rivers end on it.</summary>
+    public bool HaveWater { get; init; }
 
     /// <summary>Times what open water loses to the air, 0 to 100: 0 for no balance at all, so that every hollow is full, also where no rain falls;
     /// 100 for hardly any water left. At 1 it is too little for a hot desert's lake (Lake Eyre) and too much for a very salty one (the Dead
@@ -34,6 +39,7 @@ public readonly record struct Lakes : IRecipe
     {
         writer.Write(Evaporation);
         writer.Write(WetTimes);
+        writer.Write(HaveWater);
     }
 
     internal Lakes Nearest(string name) => this with

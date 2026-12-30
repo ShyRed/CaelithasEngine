@@ -166,7 +166,7 @@ internal sealed class PlaceClasses
         var spot = new Spot(
             ClimateAt(direction),
             height,
-            LiquidAt(sea, direction, height, level),
+            LiquidAt(sea, direction, height, liquid),
             level > sea.Level ? height - level : double.NaN,
             double.IsFinite(sea.Level) ? height - sea.Level : double.NaN,
             ConeAt(direction)) { FromWater = level > sea.Level ? FromWaterOf(liquid) : double.NaN };
@@ -279,7 +279,7 @@ internal sealed class PlaceClasses
                 spots[k] = new Spot(
                     here,
                     high,
-                    wall > 0 ? SurfaceLiquid.None : LiquidAt(sea, up, high, water),
+                    wall > 0 ? SurfaceLiquid.None : LiquidAt(sea, up, high, levels.IsEmpty ? LiquidSample.None : levels[at]),
                     water > sea.Level ? high - water : double.NaN,
                     double.IsFinite(sea.Level) ? high - sea.Level : double.NaN,
                     _asksForCones ? ConeAt(up) : 0)
@@ -520,9 +520,10 @@ internal sealed class PlaceClasses
     private double Covers(double share, int rule, double noise) =>
         !double.IsNaN(_rules[rule].Cosine) ? share : share > 0 ? Math.Clamp((((share - 0.15) + (noise * 0.14)) * 20) + 0.5, 0, 1) : 0;
 
-    // Only where water stands at the lake's level.
-    private SurfaceLiquid LiquidAt(in LiquidSample sea, double3 direction, double height, double water) =>
-        water > height && _lake[_grid.CellAt(direction)] is >= 0 and var lake && water > _levels[lake] - 0.5 ? SurfaceLiquid.Lake
+    // Only where water stands at the lake's level. A river's at its last cell counts too, whether or not the lake has water.
+    private SurfaceLiquid LiquidAt(in LiquidSample sea, double3 direction, double height, in LiquidSample liquid) =>
+        liquid.IsLake && liquid.Level > height ? SurfaceLiquid.Lake
+        : liquid.Level is var water && water > height && _lake[_grid.CellAt(direction)] is >= 0 and var lake && water > _levels[lake] - 0.5 ? SurfaceLiquid.Lake
         : sea.DepthAt(height) > 0 ? SurfaceLiquid.Sea
         : SurfaceLiquid.None;
 
