@@ -29,6 +29,13 @@ internal sealed partial class MadeGrounds : IDisposable
     [
         new("old lava", Broken, HasVolcanoes, 4, 0, (size, isPlain) => GroundMaterials.Of(RubbleGround.BrokenLava, Seed.From(3), size, isPlain)),
         new("ash", [], HasVolcanoes, 2, 0.008f, (size, isPlain) => GroundMaterials.Of(RubbleGround.Cinder, Seed.From(5), size, isPlain)),
+        // Stones with steep sides: any depth to look into draws them out into spikes.
+        new("hot desert", [], HasDeserts, 4, 0, (size, isPlain) => GroundMaterials.Of(RubbleGround.StonyPlain, Seed.From(6), size, isPlain)) { Join = HexJoin.Higher },
+        new("cold desert", [], HasDeserts, 4, 0, (size, isPlain) => GroundMaterials.Of(RubbleGround.ColdPlain, Seed.From(7), size, isPlain)) { Join = HexJoin.Higher },
+
+        // No depth to look into, as the ripples are a centimetre high. Hexagons mixed, as ripples run on from one into the next.
+        new("sand", [], HasDeserts, 4, 0, (size, isPlain) => GroundMaterials.Of(SandGround.Dune, Seed.From(8), size, isPlain)),
+
         new("salt flat", [], HasDryBeds, 4, 0.004f, (size, isPlain) => GroundMaterials.Of(CrustGround.Salt, Seed.From(9), size, isPlain)) { Join = HexJoin.Higher },
         new("mud flat", [], HasDryBeds, 4, 0.004f, (size, isPlain) => GroundMaterials.Of(CrustGround.Mud, Seed.From(10), size, isPlain)) { Join = HexJoin.Higher },
     ];
@@ -84,6 +91,9 @@ internal sealed partial class MadeGrounds : IDisposable
     private static bool HasDryBeds(BodyRecipe recipe, WorldKind world) => recipe.Lakes is { HaveWater: true, Evaporation: > 0, WetTimes: > 1 };
 
     private static bool HasVolcanoes(BodyRecipe recipe, WorldKind world) => recipe.Landforms.VolcanoChains is not 0 || recipe.Landforms.SteepVolcanoes is not 0;
+
+    // Green worlds too: half of One Continent's land is too dry for plants, and a fifth of Giant Mountains' (2026-12-30).
+    private static bool HasDeserts(BodyRecipe recipe, WorldKind world) => world is not (WorldKind.Airless or WorldKind.Frozen);
 
     // Whether one came in this Frame.
     public bool Arrive()
@@ -163,7 +173,7 @@ internal sealed partial class MadeGrounds : IDisposable
     private sealed record Kind(
         string Class, ImmutableArray<string> Others, Func<BodyRecipe, WorldKind, bool> IsNeeded, double TileMetres, float Depth, Func<int, bool, MaterialRecipe> Recipe)
     {
-        // Mixed, the plates of a crust and the cracks of another place on it smear into each other.
+        // Mixed, single stones and the plates of a crust smear into those of another place on it. Ripples run on.
         public HexJoin Join { get; init; }
     }
 
