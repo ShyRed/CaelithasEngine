@@ -1,4 +1,5 @@
 using CaelithasEngine.Cook.Audio;
+using CaelithasEngine.Cook.Clips;
 using CaelithasEngine.Cook.Gltf;
 using CaelithasEngine.Cook.Textures;
 using CaelithasEngine.Core.Assets;
@@ -129,11 +130,11 @@ public sealed class ImporterSet
     private readonly HashSet<string> _ids = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// The set <c>Cook</c> runs with: <see cref="GltfImporter"/>, <see cref="TextureImporter"/>, <see cref="OggImporter"/>
-    /// and <see cref="CopyImporter"/> for the rest.
+    /// The set <c>Cook</c> runs with: <see cref="GltfImporter"/>, <see cref="TextureImporter"/>, <see cref="OggImporter"/>,
+    /// <see cref="ClipImporter"/> and <see cref="CopyImporter"/> for the rest.
     /// </summary>
     public static ImporterSet CreateDefault() =>
-        new ImporterSet().Add(new GltfImporter()).Add(new TextureImporter()).Add(new OggImporter()).Add(new CopyImporter());
+        new ImporterSet().Add(new GltfImporter()).Add(new TextureImporter()).Add(new OggImporter()).Add(new ClipImporter()).Add(new CopyImporter());
 
     /// <summary>Registers an importer for its extensions.</summary>
     /// <exception cref="ArgumentException">Its id or one of its extensions is taken, or its id breaks the naming rules.</exception>
