@@ -50,7 +50,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
     // The morning's exposure in Anime: the Landscape's, but held near the open light's while a cloud's shadow darkens the
     // land, as Anime's tone curve has almost no shoulder and would show the sunlit clouds as flat white.
-    private static readonly ImmutableArray<ExposureCompensation> AnimeExposure = [new(-5, -1.5), new(-2, -1.9), new(0, -0.3), new(2, -1.75)];
+    private static readonly ImmutableArray<ExposureCompensation> AnimeExposure = [new(-5, -1.5), new(-2, -1.9), new(0, -0.3)];
+    private static readonly ImmutableArray<ExposureCompensation> AnimeLowSunExposure = [.. AnimeExposure, new(2, -1.75)];
 
     private const double TwilightAltitude = -6 * Degree;
 
@@ -821,6 +822,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             // Who looks away from a fire sees the night again after some 4 s.
             DarkAdaptationTopSpeed = _cuts.IsDown ? null : 3,
             CompensationCurve = DrawnGraphics.Shading == Shading.Anime ? AnimeExposure : AutoExposure.Landscape.CompensationCurve,
+            LowSunCurve = DrawnGraphics.Shading == Shading.Anime ? AnimeLowSunExposure : AutoExposure.Landscape.LowSunCurve,
         };
     }
 
