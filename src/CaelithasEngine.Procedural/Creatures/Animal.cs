@@ -9,8 +9,8 @@ namespace CaelithasEngine.Procedural.Creatures;
 [GameplayOutput]
 public sealed class Animal
 {
-    internal Animal(Skeleton skeleton, BoneNames names, Gait gait, PhysicsDescription physics, float height, ImmutableArray<LoosePart> loose) =>
-        (Skeleton, Names, Gait, Physics, Height, Loose) = (skeleton, names, gait, physics, height, loose);
+    internal Animal(Skeleton skeleton, BoneNames names, Gait gait, PhysicsDescription physics, float height, ImmutableArray<LoosePart> loose, ImmutableArray<Gait> faster) =>
+        (Skeleton, Names, Gait, Physics, Height, Loose, Faster) = (skeleton, names, gait, physics, height, loose, faster);
 
     /// <summary>Its bones and legs.</summary>
     public Skeleton Skeleton { get; }
@@ -20,6 +20,9 @@ public sealed class Animal
 
     /// <summary>How it walks.</summary>
     public Gait Gait { get; }
+
+    /// <summary>Its faster gaits, such as a trot, the slowest first. For looks alone: how fast it goes is a rule's to say.</summary>
+    public ImmutableArray<Gait> Faster { get; }
 
     /// <summary>Its mass, and what others run into: its trunk alone, in its axes at rest.</summary>
     public PhysicsDescription Physics { get; }
