@@ -42,7 +42,7 @@ animal.SetPose(driver.Pose.Bones);
 | Steps | Fixed, 1/120 s; what is drawn lies between the last two | The same swing at 30 and at 240 Frames a second. VRM's reference method scales the pull by the Frame's time but not the momentum, so its hair doesn't |
 | Drawn from | What it hangs on now, not where that was a step ago | A tail would trail its body by up to 4 cm at a run [calc] |
 | Lengths | All pulls along a chain are solved at once: each depends on its two neighbours alone (a tridiagonal system), two rounds, then once from the top down to be exact | Joint by joint a chain stretches under a heavy end or needs many passes. This holds 1,200 times the weight at the end, and no bone changes its length |
-| Pull back | Each joint to its own place in the pose, not to one that follows from how the bone before it hangs, as VRM has it | That pull has no counterpart, so it feeds energy in: a chain of 12 crumpled. A chain of three doesn't show it |
+| Pull back | Each joint to its own place in the pose, not to one that follows from how the bone before it hangs, as VRM has it | [Below](#pull-back-is-not-vrms-stiffness) |
 | Air | By the square of what blows across the bone, worked out so that it never overshoots the air's own speed | No wind and no step can shake it apart |
 | Flutter | Gradient noise that drifts along the chain with the wind | A chain in steady air would lie still, and cloth doesn't |
 | Long Frame | At most 8 steps, the rest is dropped; what it hangs on moves evenly in between | No spiral, no whip |
@@ -50,9 +50,31 @@ animal.SetPose(driver.Pose.Bones);
 | Far from the origin | Places count from the body's own in single precision, its way since the last Frame in double | Exact on any body |
 | At rest | What hangs still in still air takes no steps and gives the same bits | No mesh is bent, no shadow drawn anew |
 
+## Pull back is not VRM's stiffness
+
+VRM pulls the end of each bone to where it would be if the bone hung at rest **from the one before it, as that one hangs now**. Built that way first, a stiff rope of 12 bones that a gust of 1 s had moved never went back: 5.7 s later its end was at 0.64 m of 1 m, the bones crumpled between (`Apply_WithPullBackAndNoGait_ComesBackToRest`, 2026-12-30). The pull moves a bone's end and nothing pushes back on the bone before it, so it feeds energy in. Only this rope of 12 was tried; a character's shorter chains may not show it.
+
+Here each joint is pulled to **its own place in the pose**, counted from what the chain hangs on. It needs no counterpart, and a chain of any length comes to rest. For who fills a `ChainPlan` from a VRM character later:
+
+- **`PullBack` is a rate,** the swings a second a joint would make about its place, the same at every rate of Frames. VRM's `stiffness` is a pull of no unit, scaled by the Frame's time but not matched by its momentum. So one is not a multiple of the other: find it by how fast the hair comes back, not by the number.
+- **Far joints pull a chain straighter** than in VRM, where a bend is carried on to the end. A mane that should lie along a turned neck needs less `PullBack` towards its end (`Chain.Joints`).
+- `gravityPower` goes to `Weight`, `dragForce` to `Drag` as a rate; neither carries over as a number.
+
 ## The air at a place
 
-`Renderer.WindAt(position)` is the Wind at a place, gusts included. There are two kinds of gusts in the renderer. A tree's have a phase drawn by lot for each tree and know no place ([foliage.md](foliage.md#wind)). The grass's travel over the ground, and those are what `WindAt` gives, so a banner fills as the grass below it bends. `Wind.Gusts` says how much, as for trees: 0 is steady, 1 between still air and twice the mean. How far the gusts have gone is held in one place (`GustDrift`), which the grass's shader and `WindAt` both read. M4's weather core takes its place later, handed in the same way.
+`Renderer.WindAt(position)` is the Wind at a place, gusts included. There are two kinds of gusts in the renderer. A tree's have a phase drawn by lot for each tree and know no place ([foliage.md](foliage.md#wind)). The grass's travel over the ground, and those are what `WindAt` gives, so a banner fills as the grass below it bends. `Wind.Gusts` says how much, as for trees: 0 is steady, 1 between still air and twice the mean. How far the gusts have gone is held in one place in the engine, `GustDrift`: the grass's shader and `WindAt` both read it, and M4's weather core later stands in for it there. **Next user:** Effects (smoke, sparks, a torch) take `Renderer.Wind` with one gust for the whole picture today. They can ask `WindAt` for the air where they are, so that smoke bends with the grass around the fire.
+
+## Cost
+
+A joint takes 0.06 µs a step in a tail that is pulled back on a moving body, and 0.11 µs in cloth that flutters in the wind, the pose included, on one core of the desktop [M, 2026-12-30]. At 30 Frames a second, four steps each:
+
+| | Joints | A Frame [calc] |
+| --- | --- | --- |
+| A deer's tail and ears | 3 to 5 | 0.001 ms |
+| A banner | 24 | 0.011 ms |
+| A person's cloak and hood, without shapes to bump against | 30 | 0.013 ms |
+
+The mesh it bends and that one's shadow cost more; they come with the banner.
 
 ## Known limits
 
@@ -63,4 +85,4 @@ animal.SetPose(driver.Pose.Bones);
 
 ## Tests
 
-`SwingingChainsTests`: a rope of 1 m swings once in 1.67 s, within 5%, at 30, 60 and 240 Frames a second, and as a pendulum with a heavy end; it keeps every bone's length in every Frame, through a pause, a Frame of 2 s, a jump and a turn; with a pull back it comes to its pose and leaves all other bones to the bit; in wind it leans the more the harder it blows, flutters, and comes to rest after; no allocation. The gusts' property test is in `FoliageWindTests`, and `FoliageTests` asks `WindAt` along a line in a held wind. Costs: `Animation.ChainJointInWind` and `Animation.ChainJointOfTail` in the bench.
+`SwingingChainsTests`: a rope of 1 m swings once in 1.67 s, within 5%, at 30, 60 and 240 Frames a second, and as a pendulum with a heavy end; it keeps every bone's length in every Frame, through a pause, a Frame of 2 s, a jump and a turn; with a pull back it comes to its pose and leaves all other bones to the bit; in wind it leans the more the harder it blows, flutters, and comes to rest after; no allocation. `ViewTests` lets a chain come to rest among cached shadows: the same pose to the bit, nothing bent, and its shadow stands still. The gusts' property test is in `FoliageWindTests`, and `FoliageTests` asks `WindAt` along a line in a held wind. Costs: `Animation.ChainJointInWind` and `Animation.ChainJointOfTail` in the bench.
