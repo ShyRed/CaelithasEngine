@@ -47,7 +47,7 @@ public sealed class TextureGraphBuilder
     }
 
     /// <summary>Periodic Worley (cellular) noise: a distance in lattice cells, 0 to about 1.5.</summary>
-    /// <param name="kind">F1, F2, F2 − F1, or a number for each cell in place of a distance.</param>
+    /// <param name="kind">F1, F2 or F2 − F1.</param>
     /// <param name="cells">Lattice cells across the tile, 1 to 4096.</param>
     /// <param name="seed">Which child of the Recipe's Seed places the feature points.</param>
     public TextureNode Worley(WorleyKind kind, int cells, uint seed = 0)

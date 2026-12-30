@@ -24,25 +24,16 @@ namespace CaelithasEngine.Procedural.Noise;
 public static class WorleyNoise
 {
     /// <summary>The squared distances to the nearest feature point (X) and the second nearest (Y).</summary>
-    public static double2 Sample(in NoiseKey key, double3 point) => Scan(key, point, default, periodic: false, out _);
+    public static double2 Sample(in NoiseKey key, double3 point) => Scan(key, point, default, periodic: false);
 
     /// <summary>
     /// Periodic Worley noise: the feature points repeat every <paramref name="period"/> cells along each axis, each at
     /// least 1, so a tile of that many cells continues across its opposite edges.
     /// </summary>
-    public static double2 Sample(in NoiseKey key, double3 point, uint3 period) => Scan(key, point, period, periodic: true, out _);
+    public static double2 Sample(in NoiseKey key, double3 point, uint3 period) => Scan(key, point, period, periodic: true);
 
-    /// <summary>A number in [0, 1) of the nearest feature point's own, for periodic noise: the same all over its Worley cell.</summary>
-    public static double Cell(in NoiseKey key, double3 point, uint3 period)
+    private static double2 Scan(in NoiseKey key, double3 point, uint3 period, bool periodic)
     {
-        Scan(key, point, period, periodic: true, out var nearest);
-        return NoiseHash.ToUnit(NoiseHash.Pcg3d(nearest).X);
-    }
-
-    // nearest: the hash of the nearest point's lattice cell.
-    private static double2 Scan(in NoiseKey key, double3 point, uint3 period, bool periodic, out uint3 nearest)
-    {
-        nearest = default;
         var cx = Math.Floor(point.X);
         var cy = Math.Floor(point.Y);
         var cz = Math.Floor(point.Z);
@@ -72,7 +63,6 @@ public static class WorleyNoise
                     {
                         f2 = f1;
                         f1 = d;
-                        nearest = jitter;
                     }
                     else if (d < f2)
                     {

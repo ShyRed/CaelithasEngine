@@ -41,9 +41,8 @@ A Surface without classes, or a material without `Classes`, is drawn as before, 
 
 ## Materials for bare ground
 
-`GroundMaterials` (`CaelithasEngine.Procedural`) makes a layer's maps on a worker from one of two Recipes. A game sets its own numbers or takes the ready ones:
+`GroundMaterials` (`CaelithasEngine.Procedural`) makes a layer's maps on a worker from a Recipe. A game sets its own numbers or takes the ready ones:
 
-- **`LavaGround`:** lava that flowed and set in lobes of several sizes, one lying over the next: how wide the widest are, how far apart the ropes on their skin, its colour, how rusty and how grown over with lichen it is.
 - **`RubbleGround`:** loose stones on each other: from which width to which, how worn, how full of holes, two colours and their share, lichen. `BrokenLava`, `Cinder` and `RiverGravel` are three settings of it.
 
 | Topic | Decision | Why |
@@ -55,10 +54,10 @@ A Surface without classes, or a material without `Classes`, is drawn as before, 
 | Low | Two maps in place of four: colour with the gaps' darkness in it, and normals. One roughness for all, no parallax | Each read counts on an integrated GPU. A map that isn't there costs the shader next to nothing, so it needs no second path |
 | Until they are made | The classes wear the home's rock and mud in their own dark colours | Nobody waits longer than 15 s for them |
 
-They are built from the Texture Graph alone, whose new parts any material can use: `Waves` (stripes, straight or bent by another tile), `WorleyKind.Cell` (a number for each cell), `SplatShape.Stone` and `Lobe` (it rises to a steep front and runs out behind), `SplatOutput.Number` (a number for each stamp) and `Along` (how far along its stamp a place lies, for folds that follow it).
+They are built from the Texture Graph alone, whose new parts any material can use: `Waves` (stripes, straight or bent by another tile), `SplatShape.Stone` and `SplatOutput.Number` (a number for each stamp).
 
 ## Not done
 
-- **Grass by class** (W7d) and **materials of each Biome** (W7c) beyond lava and cinder.
+- **Grass by class** (W7d) and **materials of each Biome** (W7c) beyond old lava and cinder. Young lava still wears rock in its own dark colour.
 - **A class changes at once when ground gets finer** while a player watches, as only the ground after the step has classes.
 - **Until its textures are there** a terrain shows the stand-in colours by height, not its classes'.

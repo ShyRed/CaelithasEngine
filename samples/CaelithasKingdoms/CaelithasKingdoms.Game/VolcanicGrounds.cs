@@ -12,7 +12,7 @@ using Microsoft.Extensions.Logging;
 
 namespace CaelithasKingdoms.Game;
 
-// Young lava, old lava and cinder, made on a worker for the first world that has volcanoes and kept in the Asset Cache. Until they are there, and if one fails,
+// Old lava and cinder, made on a worker for the first world that has volcanoes and kept in the Asset Cache. Until they are there, and if one fails,
 // their classes wear the rock and mud they always had, in their own colours (WorldGrounds).
 internal sealed partial class VolcanicGrounds : IDisposable
 {
@@ -26,7 +26,6 @@ internal sealed partial class VolcanicGrounds : IDisposable
     // where two hexagons meet the look into the depth fades, which smears. On steep walls any depth does, so broken lava has none.
     private static readonly ImmutableArray<Kind> Kinds =
     [
-        new("lava", 4, 0.008f, (size, isPlain) => GroundMaterials.Of(new LavaGround(), Seed.From(1), size, isPlain)),
         new("old lava", 4, 0, (size, isPlain) => GroundMaterials.Of(RubbleGround.BrokenLava, Seed.From(3), size, isPlain)),
         new("ash", 2, 0.008f, (size, isPlain) => GroundMaterials.Of(RubbleGround.Cinder, Seed.From(5), size, isPlain)),
     ];

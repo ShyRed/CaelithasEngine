@@ -63,7 +63,7 @@ public sealed class MaterialGeneratorTests
     public void Template_AnySeed_EveryMapTilesAcrossItsEdges()
     {
         const int size = 64;
-        string[] templates = [.. Enum.GetNames<MaterialTemplate>(), "birch-leaves", "furrowed-bark", "conifer-twigs", "lava", "cinder", "rippled-sand"];
+        string[] templates = [.. Enum.GetNames<MaterialTemplate>(), "birch-leaves", "furrowed-bark", "conifer-twigs", "broken-lava", "cinder", "rippled-sand"];
         Gen.Select(Gen.ULong, Gen.Int[1, size - 1], Gen.Int[1, size - 1]).Sample((seed, k, j) =>
         {
             foreach (var template in templates)
@@ -166,29 +166,25 @@ public sealed class MaterialGeneratorTests
         Gen.ULong.Sample(number =>
         {
             var seed = Seed.From(number);
-            var lava = Seen(GroundMaterials.Of(new LavaGround(), seed, size));
             var broken = Seen(GroundMaterials.Of(RubbleGround.BrokenLava, seed, size));
             var cinder = Seen(GroundMaterials.Of(RubbleGround.Cinder, seed, size));
             var gravel = Seen(GroundMaterials.Of(RubbleGround.RiverGravel, seed, size));
             foreach (var (name, seen, least, most) in (ReadOnlySpan<(string, Ground, double, double)>)
-                [("lava", lava, 0.018, 0.045), ("broken lava", broken, 0.025, 0.060), ("cinder", cinder, 0.030, 0.070), ("gravel", gravel, 0.12, 0.26)])
+                [("broken lava", broken, 0.025, 0.060), ("cinder", cinder, 0.030, 0.070), ("gravel", gravel, 0.12, 0.26)])
             {
                 Assert.True(seen.Brightness >= least && seen.Brightness <= most, $"{name}, seed {number}: {seen.Brightness:0.000} bright");
                 Assert.True(seen.Varies is > 0.3 and < 1.1, $"{name}, seed {number}: varies by {seen.Varies:0.00}");
             }
 
-            // On a photograph at noon a lava field is as bright as cinder beside it, within a tenth.
-            Assert.True(lava.Brightness / cinder.Brightness is > 0.65 and < 1.3, $"seed {number}: lava {lava.Brightness:0.000} beside cinder {cinder.Brightness:0.000}");
-
-            // Lava's skin is grey, cinder has red-brown grains.
-            Assert.True(lava.RedToBlue < 1.25 && cinder.RedToBlue > 1.4, $"seed {number}: red to blue {lava.RedToBlue:0.00} and {cinder.RedToBlue:0.00}");
+            // Cinder has red-brown grains.
+            Assert.True(cinder.RedToBlue > 1.4, $"seed {number}: red to blue {cinder.RedToBlue:0.00}");
 
             var bare = Seen(GroundMaterials.Of(RubbleGround.BrokenLava with { Lichen = 0 }, seed, size));
             Assert.True(broken.Brightness > bare.Brightness, $"seed {number}: lichen makes {bare.Brightness:0.000} to {broken.Brightness:0.000}");
 
             // The form for weak GPUs has all of the gaps' darkness in its colour.
-            var plain = Seen(GroundMaterials.Of(new LavaGround(), seed, size, isPlain: true));
-            Assert.True(plain.Brightness < lava.Brightness, $"seed {number}: {plain} beside {lava}");
+            var plain = Seen(GroundMaterials.Of(RubbleGround.BrokenLava, seed, size, isPlain: true));
+            Assert.True(plain.Brightness < broken.Brightness, $"seed {number}: {plain} beside {broken}");
         }, iter: 3);
     }
 
@@ -208,26 +204,23 @@ public sealed class MaterialGeneratorTests
         return new Ground(mean, Math.Sqrt(Math.Max(0, (squares / (albedo.Length / 4)) - (mean * mean))) / mean, red / blue);
     }
 
-    // Low dunes of sand with ripples that follow each: what a game builds from Lobe, Along, Waves and Cell itself, nothing like lava.
+    // Sand in ripples: what a game builds from Waves itself, nothing like lava.
     private static MaterialRecipe RippledSand(Seed seed, int size)
     {
         var g = new TextureGraphBuilder();
-        var dunes = new SplatOptions { Shape = SplatShape.Lobe, Count = 24, Size = 0.2, Stretch = 0.6, RotationJitter = 0.05, Seed = 2 };
-        var ripples = g.Waves(g.Splat(dunes with { Output = SplatOutput.Along }), count: 40);
-        var height = g.Blend(BlendMode.Lerp, g.Splat(dunes), ripples, opacity: 0.2);
-        var plates = g.Worley(WorleyKind.Cell, cells: 6, seed: 1);
-        var colour = g.Blend(BlendMode.Multiply, g.Map(height, [ColourStop.FromSrgb(0, 150, 120, 84), ColourStop.FromSrgb(1, 204, 176, 132)]), g.Levels(plates, 0, 1, 0.9, 1));
+        var height = g.Waves(g.Noise(NoiseKind.Fbm, cells: 3, octaves: 3), count: 6, down: 12);
+        var colour = g.Map(height, [ColourStop.FromSrgb(0, 150, 120, 84), ColourStop.FromSrgb(1, 204, 176, 132)]);
         return new MaterialRecipe(seed, g.Build(new MaterialChannels(
             colour, g.HeightToNormal(height, 0.01), height, g.Constant(0.9), g.HeightToAO(height, 0.02, 0.01), g.Constant(0))), size);
     }
 
     // A built-in template by name, a Leaf Generator atlas ("broadleaf-leaves" or "birch-leaves", 2 × 2), the
     // furrowed Bark Generator tile ("furrowed-bark"), a Twig Generator's baked atlas ("broadleaf-twigs",
-    // "birch-twigs" or "conifer-twigs"), the default flower head atlas ("flower-heads"), or a kind of ground ("lava", "cinder" or "rippled-sand").
+    // "birch-twigs" or "conifer-twigs"), the default flower head atlas ("flower-heads"), or a kind of ground ("broken-lava", "cinder" or "rippled-sand").
     private static MaterialRecipe Atlas(string template, Seed seed, int size) =>
         template == "furrowed-bark" ? BarkMaterials.Tile(BarkSpecies.Furrowed(seed) with { Size = size })
         : template == "flower-heads" ? FlowerHeadMaterials.Atlas(new FlowerHeadRecipe { Seed = seed }, size)
-        : template == "lava" ? GroundMaterials.Of(new LavaGround(), seed, size)
+        : template == "broken-lava" ? GroundMaterials.Of(RubbleGround.BrokenLava, seed, size)
         : template == "cinder" ? GroundMaterials.Of(RubbleGround.Cinder, seed, size)
         : template == "rippled-sand" ? RippledSand(seed, size)
         : template.EndsWith("-twigs", StringComparison.Ordinal) ? TwigMaterials.Atlas(Twigs(template, seed) with { Size = size })

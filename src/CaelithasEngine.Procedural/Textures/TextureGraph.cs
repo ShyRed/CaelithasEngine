@@ -32,10 +32,6 @@ public enum WorleyKind
 
     /// <summary>F2 − F1: zero along the cell edges, for cracks and veins.</summary>
     Edge,
-
-    /// <summary>No distance but a number from 0 to 1 of the nearest point's own, the same all over its cell: a height, a shade or a turn for each
-    /// plate of cracked mud, paving stone or hump of lava.</summary>
-    Cell,
 }
 
 /// <summary>The shape of a Gradient op, wrapped so it tiles.</summary>
@@ -80,12 +76,6 @@ public enum SplatShape
     /// down). A smaller one is lower as well, so gravel lies on gravel.
     /// </summary>
     Stone,
-
-    /// <summary>
-    /// A lobe of something that crept and set, such as lava, mud or snow: it rises from its far end to a round, steep front, so that one lies over
-    /// the next and its edge runs out behind. A smaller one is lower as well.
-    /// </summary>
-    Lobe,
 }
 
 /// <summary>What a Splat op writes where a stamp is the highest.</summary>
@@ -96,12 +86,6 @@ public enum SplatOutput
 
     /// <summary>A number from 0 to 1 of the stamp's own, the same all over it: a shade or a kind for each stone. 0 where none lies.</summary>
     Number,
-
-    /// <summary>
-    /// How far along the stamp, from its far end, in tile widths, bowed as the front of a <see cref="SplatShape.Lobe"/> is: with
-    /// <see cref="TextureGraphBuilder.Waves"/> folds or growth rings of one width on stamps of any size. 0 where none lies.
-    /// </summary>
-    Along,
 }
 
 /// <summary>How a Blend op combines its inputs.</summary>
