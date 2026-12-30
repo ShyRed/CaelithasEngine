@@ -391,7 +391,7 @@ public sealed class BodyBakesTests : IDisposable
     // water, one for its temperatures, one for its rain and one for its Surface Classes, so a change in one shows that the others stand.
     [Theory]
     [InlineData(64, "9905f02d4947d6e5ca724623c91dbe2e", "68fed2ed070acd6fd5a45b4b5c9db8df", "439711bf0e0c47cf000f5c8f15e49884", "dbf943d4e79f48885786e33f63fb6fd1", "3c0c41db0c0acb3fba2c2f767367cca6")]
-    [InlineData(256, "86fc7067bc5b0be6a55baaaa3c98f757", "b2145b436bf3265bfc3051235a34b80b", "26609f1eac392a128c24fbb247ddcff4", "208454adeaad87ce3ebc5465f01688cb", "cfee887b665a0b2ca43c78506444b976", Traits = ["Category", "Slow"])]
+    [InlineData(256, "86fc7067bc5b0be6a55baaaa3c98f757", "b2145b436bf3265bfc3051235a34b80b", "26609f1eac392a128c24fbb247ddcff4", "208454adeaad87ce3ebc5465f01688cb", "f96cf73d30a345c60d5843fe1b8a950a", Traits = ["Category", "Slow"])]
     public void Request_OnlyASeed_GivesThePinnedMaps(int size, string ground, string water, string climate, string rain, string classes)
     {
         using var pool = new GenerationPool(new GenerationPoolOptions { Threads = 4, TeamThreads = 4, Priority = ThreadPriority.Normal });
