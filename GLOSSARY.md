@@ -305,6 +305,10 @@ _Avoid_: smoothing, fillet, smooth union
 A flat outline, with holes if need be, that is given depth, turned round an axis or swept along a curve into a solid with exact edges.
 _Avoid_: outline (the Anime preset's line), polygon, sketch
 
+**Sheet**:
+Rows and columns of triangles laid straight on a surface, with a thickness and hems if need be: a tunic, a banner, a helm, a bucket. For what is too thin for a Shape's grid. Not a Contact Sheet, which is a picture.
+_Avoid_: patch, cloth (that is what it may look like), shell, surface (that is what it is laid on)
+
 **Shape Class**:
 The family a rock Recipe starts from (Boulder, Slab, Pebble or Cliff Chunk): which signed distance field its Generator builds, with that family's default size, fractures, strata and budgets.
 _Avoid_: rock type, archetype, preset (that is a Shading Preset)
@@ -835,6 +839,10 @@ _Avoid_: golem, stone golem, rock monster
 **Body Plan**:
 One kind of animal as numbers alone: its parts with their cross-sections, its joints, which parts are legs, its mass and how it walks. All lengths are shares of its height. `AnimalPlan` holds it, and another kind is another plan.
 _Avoid_: archetype, species (that is what it is of), template
+
+**Coat**:
+The colours of an animal's fur as data: one all over, and zones on the parts of its Body Plan. Look only. `AnimalCoat` holds it.
+_Avoid_: skin (a Skin is a UI theme), pelt, livery
 
 **Skeleton**:
 A Creature's bones and legs at rest, with parents before their children, and which bone is its head. Gameplay Output of the Creature's Generator. Not a Tree Skeleton, which nothing is posed by.

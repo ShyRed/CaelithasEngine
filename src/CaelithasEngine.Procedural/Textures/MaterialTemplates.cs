@@ -31,7 +31,8 @@ internal static class MaterialTemplates
         MaterialTemplate.SawnWood => SawnWood(),
         MaterialTemplate.Charcoal => Charcoal(),
         MaterialTemplate.Cloth => Cloth(),
-        _ => throw new ArgumentOutOfRangeException(nameof(template), template, "Pick a MaterialTemplate: Bark, Leaf, Rock, Moss, Soil, Grass, Twig, Needles, FieldStone, SplitWood, SawnWood, Charcoal or Cloth."),
+        MaterialTemplate.Fur => Fur(),
+        _ => throw new ArgumentOutOfRangeException(nameof(template), template, "Pick a MaterialTemplate: Bark, Leaf, Rock, Moss, Soil, Grass, Twig, Needles, FieldStone, SplitWood, SawnWood, Charcoal, Cloth or Fur."),
     };
 
     // A Leaf Generator atlas as a material: its upper face, coverage, relief and roughness. The lower face,
@@ -317,6 +318,18 @@ internal static class MaterialTemplates
         colour = g.Blend(BlendMode.Lerp, colour, g.Map(height, [ColourStop.FromSrgb(0.1, 82, 66, 48), ColourStop.FromSrgb(0.9, 158, 138, 108)]), g.Levels(g.Noise(NoiseKind.Fbm, cells: 3, octaves: 3, seed: 3), 0.5, 0.75), opacity: 0.6);
         return g.Build(new MaterialChannels(
             colour, g.HeightToNormal(height, 0.0015), height, g.Constant(0.95), g.HeightToAO(height, 0.01, 0.003), g.Constant(0)));
+    }
+
+    // Strands 4 mm wide and ten times as long in half a metre, lying together in tufts a few centimetres wide, which show from farther off.
+    private static TextureGraph Fur()
+    {
+        var g = new TextureGraphBuilder();
+        var tufts = g.Noise(NoiseKind.Fbm, cells: 7, octaves: 3, seed: 0, cellsDown: 18);
+        var strands = g.Warp(g.Noise(NoiseKind.Fbm, cells: 12, octaves: 3, seed: 1, cellsDown: 120), tufts, 0.03);
+        var height = g.Blend(BlendMode.Lerp, g.Levels(strands, 0.25, 0.75), g.Levels(tufts, 0.25, 0.75), g.Constant(0.5));
+        var colour = g.Map(height, [new ColourStop(0.1, 0.36, 0.35, 0.34), new ColourStop(0.5, 0.7, 0.7, 0.7), new ColourStop(0.9, 1, 1, 1)]);
+        return g.Build(new MaterialChannels(
+            colour, g.HeightToNormal(height, 0.008), height, g.Levels(height, 0, 1, 0.9, 0.72), g.HeightToAO(height, 0.02, 0.008), g.Constant(0)));
     }
 
     private static TextureGraph Moss()

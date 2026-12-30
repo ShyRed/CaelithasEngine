@@ -3,12 +3,12 @@ using CaelithasEngine.Core.Generation;
 
 namespace CaelithasEngine.Procedural.Creatures;
 
-/// <summary>The input of the <see cref="AnimalGenerator"/> and the <see cref="AnimalMeshGenerator"/>: one animal of a kind.</summary>
+/// <summary>The input of the <see cref="AnimalGenerator"/>, and with a coat of the <see cref="AnimalMeshGenerator"/>: one animal of a kind.</summary>
 /// <example>
 /// <code>
 /// var recipe = AnimalRecipe.From(AnimalPlan.RedDeerHind, height: 1.05f, Seed.From(3));
 /// Animal hind = new AnimalGenerator().Generate(recipe, context);
-/// MeshBundle mesh = new AnimalMeshGenerator().Generate(recipe, context);
+/// MeshBundle mesh = new AnimalMeshGenerator().Generate(new AnimalMeshRecipe(recipe, AnimalCoat.RedDeerSummer), context);
 /// </code>
 /// </example>
 /// <param name="Seed">Picks how this one differs from others of its kind, within <see cref="Variety"/>.</param>
