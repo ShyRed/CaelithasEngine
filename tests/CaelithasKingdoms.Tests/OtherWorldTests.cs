@@ -332,7 +332,11 @@ public sealed class OtherWorldTests
         using var bakes = new BodyBakes(pool);
         using var regions = new BodyRegions(pool);
         var planet = Planets.Examples.Single(planet => planet.Name == name);
-        var wishes = planet.Tag as LookoutWishes ?? LookoutWishes.Default;
+        var tag = PlanetTag.Of(planet);
+        var wishes = tag?.Wishes ?? LookoutWishes.Default;
+
+        // 100 minutes, in which most of them turn by 24 degrees and one as slow as the Moon by less than one.
+        var later = tag?.Turn is { } turn ? Math.Tau * 100 / turn.TotalMinutes : 0.42;
         var bake = bakes.Request(planet.Recipe with { Orbit = BodyOrbit.Of(World.System, Planets.OrbitOf) });
         Eventually.Until(
             () =>
@@ -346,7 +350,7 @@ public sealed class OtherWorldTests
         const int Hours = 6;
         for (var hour = 0; hour < Hours; hour++)
         {
-            var search = new LookoutSearch(ground, wishes, SunAt(hour * Math.Tau / Hours), SunAt((hour * Math.Tau / Hours) - 0.42));
+            var search = new LookoutSearch(ground, wishes, SunAt(hour * Math.Tau / Hours), SunAt((hour * Math.Tau / Hours) - later));
             Eventually.Until(
                 () =>
                 {

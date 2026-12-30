@@ -8,7 +8,7 @@ using CaelithasEngine.Universe.Surfaces;
 namespace CaelithasKingdoms.Game;
 
 // The planets of the player's menu (docs/design/sample-worlds.md). Each feature the engine gives a body is to stand on one of
-// them, so later slices add theirs here. One whose name promises something to see says so in its Tag, as LookoutWishes: that goes with it, also
+// them, so later slices add theirs here. One whose name promises something to see says so in its PlanetTag: that goes with it, also
 // when the player changes it.
 internal static class Planets
 {
@@ -53,7 +53,7 @@ internal static class Planets
         new("Thousand Islands", BodyRecipe.Temperate with { Seed = Seed.From(11), OceanShare = 0.88, MeanTemperature = 295, SurfaceClasses = GreenCliffs, Tectonics = new Tectonics { Scatter = 1, CoastRaggedness = 2 }, Landforms = new Landforms { Archipelagos = 6, Islands = IslandShape.HighAmongLow with { SizeSpread = 0.3 } } })
         {
             About = "Warm, 22 °C, and nearly all sea. Its shallows are full of islands.",
-            Tag = LookoutWishes.ManyIslands,
+            Tag = new PlanetTag(LookoutWishes.ManyIslands),
         },
         new("One Continent", BodyRecipe.Temperate with { Seed = Seed.From(7), OceanShare = 0.65, Tectonics = new Tectonics { Drift = 0, Scatter = 0 } })
         {
@@ -62,7 +62,7 @@ internal static class Planets
         new("Giant Mountains", BodyRecipe.Temperate with { Seed = Seed.From(8), OceanShare = 0.5, Relief = 2, Tectonics = new Tectonics { Strength = 2 }, SurfaceClasses = GreenBelowSnow })
         {
             About = "Mild, 15 °C. Mountain belts more than 20 km high.",
-            Tag = LookoutWishes.HighMountains,
+            Tag = new PlanetTag(LookoutWishes.HighMountains),
         },
         new("High Desert", BodyRecipe.Desert with { Seed = Seed.From(5), Relief = 1.8 })
         {
@@ -75,7 +75,7 @@ internal static class Planets
         new("River Country", BodyRecipe.Temperate with { Seed = Seed.From(3), OceanShare = 0.55, RainFactor = 1.5, Valleys = 1 })
         {
             About = "Mild, 15 °C, and wet. Rivers have shaped all of its hills.",
-            Tag = LookoutWishes.LargeRiver,
+            Tag = new PlanetTag(LookoutWishes.LargeRiver),
         },
         new("Fire Islands", BodyRecipe.Temperate with
         {
@@ -83,7 +83,7 @@ internal static class Planets
         })
         {
             About = "Hot, 27 °C. Volcanoes in rows in the sea and along its mountains.",
-            Tag = LookoutWishes.Volcano,
+            Tag = new PlanetTag(LookoutWishes.Volcano),
         },
 
         // As large and heavy as the Moon, and as old as its highlands. One crater is pinned, as wide and as young as Copernicus: few young ones are so large.
@@ -94,7 +94,9 @@ internal static class Planets
         })
         {
             About = "Small, without air or water. Craters of four billion years.",
-            Tag = LookoutWishes.CraterRim,
+
+            // Once round in as long as the Moon takes: the sun hardly moves while somebody is there, so all of a visit has low light.
+            Tag = new PlanetTag(LookoutWishes.CraterRim with { HighestLight = 22 * Math.PI / 180 }) { Turn = TimeSpan.FromDays(27.32) },
         },
     ];
 
@@ -110,6 +112,23 @@ internal static class Planets
         return Orbit.Pinned(
             orbit.SemiMajorAxis, orbit.PeriodMicroseconds, elements with { MeanAnomalyAtEpoch = (elements.MeanAnomalyAtEpoch + (Math.Tau * place / Places)) % Math.Tau });
     }
+}
+
+// What goes with a planet of the menu besides its Recipe, also when the player changes it.
+// Wishes: what its name promises to somebody who lands there.
+internal sealed record PlanetTag(LookoutWishes Wishes)
+{
+    // Once round itself against the stars. Null for what all planets of the menu have, 25.1 hours.
+    public TimeSpan? Turn { get; init; }
+
+    public static PlanetTag? Of(BodyChoice? planet) => planet?.Tag as PlanetTag;
+
+    // The same place for this planet: its own turn, which its Climate knows too.
+    public BodyPlace At(BodyPlace place) => Turn is not { } turn ? place : place with
+    {
+        Spin = place.Spin with { PeriodMicroseconds = (long)turn.TotalMicroseconds },
+        Seasons = place.Seasons is { } seasons ? seasons with { Day = turn.TotalSeconds } : null,
+    };
 }
 
 // The menu's way to the morning's other worlds.
