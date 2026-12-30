@@ -8,7 +8,8 @@ namespace CaelithasEngine.Rendering.Screenshots;
 
 // --record <length>:<path>: the next Frames as a PNG sequence, at a fixed clock step of 1/30 s so the clip plays at real
 // speed however long each Frame takes; then, for a .mp4 or .webm path, an encode by an external ffmpeg. The length
-// follows --measure's convention: seconds (20, 20s) or Frames (600f). A clip is SDR: on an HDR window an encode switches
+// follows --measure's convention: seconds (20, 20s) or Frames (600f). An encoded clip's PNGs, gigabytes for half a minute,
+// are deleted once the encoder is done with them; a path without an ending keeps them. A clip is SDR: on an HDR window an encode switches
 // the main swapchain to SDR for the recording, never the player's setting, and back after. Done when the last PNG is
 // written, or the encode has exited. Every way out returns the game's clock to real time and the swapchain's mode.
 internal sealed class RecordStep : IScriptedStep
@@ -227,6 +228,7 @@ internal sealed class RecordStep : IScriptedStep
         _encoder.Dispose();
         if (code == 0)
         {
+            DeletePngs();
             return StepStatus.Done;
         }
 
@@ -237,6 +239,26 @@ internal sealed class RecordStep : IScriptedStep
         }
 
         return StepStatus.Failed($"ffmpeg exited with {code} encoding {_output} ({errors}); the PNGs are in {_folder}.");
+    }
+
+    // Only the ones this step wrote, and the folder if nothing else is in it. The clip is there: what can't go now, as a viewer has it open, stays.
+    private void DeletePngs()
+    {
+        try
+        {
+            for (var i = 0; i < _frames; i++)
+            {
+                File.Delete(Path.Combine(_folder, Recording.FileName(i)));
+            }
+
+            if (!Directory.EnumerateFileSystemEntries(_folder).Any())
+            {
+                Directory.Delete(_folder);
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+        }
     }
 
     // The ffmpeg command for a PNG sequence: image2 input of our own files only, never a screen grab. H.264 or VP9 at a

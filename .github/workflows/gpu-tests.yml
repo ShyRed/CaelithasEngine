@@ -56,7 +56,7 @@ jobs:
           CLASSES: ${{ inputs.classes }}
         run: |
           if [ -z "$CLASSES" ]; then
-            echo 'shards=["views","motion","impostors","far","terrain","ground","sea","bodies","exposures","skies","rest"]' >> "$GITHUB_OUTPUT"
+            echo 'shards=["views","motion","impostors","far","terrain","ground","surface-classes","sea","bodies","exposures","skies","rest"]' >> "$GITHUB_OUTPUT"
           elif [[ "$CLASSES" =~ ^[A-Za-z0-9_\ ]+$ ]]; then
             echo 'shards=["selected"]' >> "$GITHUB_OUTPUT"
           else
@@ -131,7 +131,8 @@ jobs:
             terrain)   args=(--project tests/$ns --filter-namespace $ns.Terrain --filter-not-method "$far" --filter-not-method "$layers"
                              --filter-not-method "$classes" --filter-not-method "$sea" --filter-not-method "$rivers"
                              --filter-not-method "$textures" --filter-not-method "$hexagons") ;;
-            ground)    args=(--project tests/$ns --filter-method "$layers" --filter-method "$classes") ;;
+            ground)    args=(--project tests/$ns --filter-method "$layers") ;;
+            surface-classes) args=(--project tests/$ns --filter-method "$classes") ;;
             sea)       args=(--project tests/$ns --filter-method "$sea" --filter-method "$rivers" --filter-method "$textures") ;;
             bodies)    args=(--project tests/$ns --filter-method "$ns.Bodies.*" --filter-method "$ns.Views.GpuScatterTests.*") ;;
             exposures) args=(--project tests/$ns --filter-namespace $ns.Exposures --filter-namespace $ns.Noise) ;;

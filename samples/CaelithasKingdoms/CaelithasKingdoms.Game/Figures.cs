@@ -244,6 +244,9 @@ internal sealed class Figure(WalkerBody body, ImmutableArray<UInt128> keys)
 
     public GaitDriver Driver { get; } = new(body.Skeleton, body.Gait);
 
+    // How it brings its head to the grass, if it is an animal.
+    public Grazing? Grazing { get; } = body.Build is { } build ? new(body, build.Names, build.Height) : null;
+
     public Mesh?[] Meshes { get; } = new Mesh?[keys.Length];
 
     public ImmutableArray<UInt128> Keys { get; } = keys;

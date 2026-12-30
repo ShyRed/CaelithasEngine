@@ -51,7 +51,7 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
     private readonly List<StaticBody> _logs = [];
     private int _woodVersion;
     private int _built;
-    private readonly MovingBody?[] _walkers = new MovingBody?[WalkerRules.Most];
+    private readonly MovingBody?[] _walkers = new MovingBody?[WalkerRules.Most + WalkerRules.MostHinds];
     private double3 _direction;
     private double3 _heading;
     private double _pitch;

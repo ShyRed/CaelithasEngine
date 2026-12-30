@@ -1,0 +1,84 @@
+# Herds and steering
+
+Plan: [m4-herd.md](../plans/m4-herd.md) · Status: steering, herds and the reach that brings a muzzle to the grass built (M4 slice B6, first part); shying and fleeing come next · Packages: `CaelithasEngine.Gameplay` (`Movement`), `CaelithasEngine.Animation` (`Reach`)
+
+How some bodies move over open ground, do a few things in turn and keep together. Deer that graze are one use; people on a market place and stone walkers in company are others. How a body is made and walks is in [creatures.md](creatures.md).
+
+## Decisions at a glance
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| Optional | A game makes a `Herd` and ticks it itself. No Feature brings one, and `UseGameDefaults()` doesn't | It has game rules. Without one nothing is paid for |
+| What members do | Habits: a name, how long, how often, how fast. What a habit looks like is up to who draws it | "Graze" means nothing to a herd of people. The head that goes down is the client's |
+| Who leads | Nobody. Each goes by its nearest neighbours, two by default | Red deer do what their nearest two do more than what the third or any other does (99 deer in one park, [Rands and others 2014](https://peerj.com/articles/344/)) |
+| Keeping together | Farther than `Far` from one of those neighbours it leaves everything and goes after them. Where it sets out to by itself leans back towards the middle of all, the more the farther out | The nearest two alone let a herd break into threes that drift apart |
+| Way finding | The open way nearest to the wanted one (`Steering`), no path search | Cheap and exact. Good for a meadow; a village needs paths |
+| Exactness | Exact arithmetic, all see where the others were a Tick ago | Every machine moves them alike ([ADR 0029](../adr/0029-exact-determinism-covers-gameplay-output.md)), in any order |
+| What travels | `HerdMember`: a number, movement state, which habit | Poses never do |
+
+[S]: from a search excerpt, [A]: our judgement, [M]: measured by us.
+
+## Steering
+
+`IOpenGround` says how far every place is from the nearest thing one can't walk through; a game fills it from what it has, as the sample's `WalkerGround` does from trees, rocks, the wall, slopes and water. Its places are metres on a `FlatMap` around a middle.
+
+`Steering` is a ground and a `SteeringPlan`: the room a body takes, its walking speed, how quickly it starts, stops and turns. It keeps nothing of anybody.
+
+- **`OpenWay`** takes the open way nearest to a wanted one, out of 17, looking 1, 2.5 and 4 m ahead. With none it turns on the spot.
+- **`Step`** moves on by one Tick, never faster than it can stop in the open ground ahead, worked out along the bend it walks. So nothing turns or stops with a jerk.
+- **Others** are kept clear of, with the way they still need to stop. A rider, a player and another herd are all `Other`s.
+- **Limits:** a dead end deeper than 4 m holds it, and so does a fence with the rest of the herd on its other side.
+
+## Herds
+
+`HerdPlan` is data: the habits, how many neighbours count, how near and how far they keep, and how far they go from home.
+
+- **A habit** lasts a drawn time. When it ends, the next is drawn by `Weight`, and more often if neighbours do it already (`Catching`): that makes one who walks on take those beside her along. One with a `Pace` goes a drawn number of `Metres`, about the way it faces.
+- **Too near** (`Near`): the next thing it does takes it away from there.
+- **Facing:** who stands faces as they came, or their nearest neighbour, as people do who talk.
+- **Bodies differ:** each member has a `SteeringPlan` of its own.
+
+**Members come and go** at any time:
+
+| What happens | The game calls |
+| --- | --- |
+| Born, bought, let go again | `Add`, with where it is and how it goes. It gets a new number |
+| Shot, caught, tamed for good | `Remove`. If it is still around, it is one of the `others` |
+| Ridden, led on a rope, thrown about by physics | `Lead` each Tick with where it is; the others keep clear of it and still go by it. `Release` when that is over |
+
+**How many:** meant for up to about a hundred in one herd. Each looks at all others for its nearest, but steers only round those it could reach. A Tick takes 0.19 µs a member with 8 of them and 0.40 with 100, so 1.6 and 40 µs a Tick, and nothing of the heap (`Gameplay.HerdMember` in the bench, desktop processor) [M].
+
+**Held against unlike uses**
+
+| | Hinds in the sample | Stone walkers together, there too | Market place, in the tests | Sheep before a dog |
+| --- | --- | --- | --- | --- |
+| Habits | graze, step on, look up, walk on | stand, plod on | talk, stroll | graze, step, look up |
+| Facing | as they came | each other | each other | as they came |
+| Neighbours, `Near`, `Far` | 2, 3.2 m, 10 m | 2, 3 m, 14 m | 1, 0.9 m, 2 m | 5, 0.7 m, 4 m |
+| What they still lack | shying | – | places to go to, such as a stall; paths | shying from the dog alone |
+
+## Grazing, and other reaches
+
+A `Reach` bends a few bones so that their end gets to a place: a muzzle to the grass, a palm to a door, a crane's hook to its load. It goes over the pose after the gait and the layers, and before [chains](swinging-chains.md).
+
+- **`ReachPlan`** names the first and the last bone, the point that gets there, which way its front is and which way the bones between bend out.
+- Two bones bend as an arm does, more share the bend evenly. A place out of reach is pointed at.
+- **`Go`** takes a place and, if wanted, a facing with a share of its own; it may be called each Frame with a place that moves. Beginning, ending and changing go on from the speed there is.
+- Several may be on one body, each with bones of its own. A leg is refused: feet would leave the ground.
+
+The sample's hinds use it (`Grazing`): while the habit is "graze" or "step on" the muzzle is in the grass 0.7 to 0.8 of her height ahead, head upright, and bites 54 times a minute, a few times at each tuft. Their shoulders don't come down as real ones do, so on bare ground the muzzle would end a hand's breadth above it.
+
+## The hinds' numbers
+
+| What | Published | In the sample |
+| --- | --- | --- |
+| How many have their heads up | 14%, with dogs about 34% ([Wildlife Biology 2008](https://bioone.org/journals/wildlife-biology/volume-14/issue-1/0909-6396(2008)14%5B81:RDCEVB%5D2.0.CO;2/Red-deer-Cervus-elephus-vigilance-behaviour-differs-with-habitat-and/10.2981/0909-6396(2008)14%5B81:RDCEVB%5D2.0.CO;2.full)) [S] | 17% over ten minutes; a test holds it to 10 to 20% |
+| Whom they go by | The nearest two ([PeerJ 2:e344](https://peerj.com/articles/344/)) | The same |
+| Bites a minute | 48 on pasture ([NZ J. Agric. Res. 1993](https://www.tandfonline.com/doi/abs/10.1080/00288233.1993.10417761)); 33 on poor to 56 on good grass ([review](https://www.deernz.org/assets/Deer-Hub/Feeding/HITDIP-SGP_2.1.5-and-SGP_2.1.6-Forages-for-Deer-A-Review-Nov-2013-1.pdf)) [S] | 54 |
+| How far apart they graze, for how long one looks up, how fast they go while grazing | Not found | 3 to 10 m, 4 to 10 s, a step or two every few seconds [A] |
+
+What is marked [S] is known from search excerpts alone: the publishers' pages couldn't be opened (2026-12-30).
+
+## Tests
+
+`HerdTests`: three unlike herds on a stony field for ten minutes each touch nothing, keep together, do all their habits, and do the same again. `WalkerTests` holds the sample's two herds to that on the real meadow, and the hinds to 10 to 20% heads up. `ReachTests`: a muzzle on a walking hind, a crane of four parts and a hand on a door.

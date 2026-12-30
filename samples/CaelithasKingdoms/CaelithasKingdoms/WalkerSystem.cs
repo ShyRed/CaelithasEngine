@@ -2,8 +2,10 @@ using Arch.Core;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Entities;
+using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Core.Maths;
+using CaelithasEngine.Gameplay.Movement;
 
 namespace CaelithasKingdoms;
 
@@ -20,7 +22,7 @@ public partial record struct WalkerMind(double2 Goal, double Rest, double Patien
 /// <summary>Moves the walkers each Tick, and tells the client.</summary>
 /// <remarks>
 /// A walker picks a place, goes there round trees, rocks, steep ground, the others and the player, stands a while and picks the
-/// next. There is no path search: each Tick it takes the open way nearest to its goal, and with none it turns on the spot.
+/// next. How it gets there is <see cref="Steering"/>'s. Hinds, and stone walkers that keep together, are a <see cref="Herd"/> each, which this ticks.
 /// When the player comes near it stops and looks at them, then goes on. Builds its query once and allocates nothing per Tick
 /// after the first. Its arithmetic is exact (ADR 0029), so every machine moves them alike.
 /// </remarks>
@@ -36,20 +38,14 @@ public sealed class WalkerSystem : ITickSystem
     // How far the player has to go before a walker stops for them again.
     private const double Far = 16;
 
-    // The room between a walker and anything else, in metres.
-    private const double Room = 0.4;
-
-    // In m/s², and in radians a second and a second squared: heavy things start, stop and turn slowly.
-    private const double Push = 0.7;
-    private const double MostTurn = 0.5;
-    private const double TurnPush = 0.6;
-
-    // The ways it tries, as turns from its goal: straight on, then ever further to either side.
-    private const int Ways = 17;
-
     private readonly WalkerRules _rules;
     private readonly Query _walkers;
-    private readonly double2[] _ways = new double2[Ways];
+    private readonly SteeringPlan[] _plans;
+    private Steering[] _steering = [];
+
+    // The herds, and which of the bodies are in each.
+    private readonly List<(Herd Herd, int First, int Count)> _herds = [];
+    private readonly Other[] _others;
     private WalkerState[] _rows;
     private WalkerState[] _last;
     private readonly double2[] _starts;
@@ -70,12 +66,13 @@ public sealed class WalkerSystem : ITickSystem
             world.Create(new Walker(i, default, default, 0, 0), default(WalkerMind));
         }
 
-        for (var i = 0; i < Ways; i++)
-        {
-            var angle = (i + 1) / 2 * (i % 2 == 0 ? 1 : -1) * (Math.PI / (Ways / 2));
-            _ways[i] = new double2(DetMath.Cos(angle), DetMath.Sin(angle));
-        }
+        // Heavy things start, stop and turn slowly, as the plan's own numbers have it. A hind is quicker.
+        _plans = [.. rules.Bodies.Select(static body => body.Animal is null
+            ? new SteeringPlan(body.Radius, body.Gait.Speed)
+            : new SteeringPlan(body.Radius, body.Gait.Speed) { Push = 1, MostTurn = 0.9, TurnPush = 1.2 })];
 
+        // The player is one more to keep clear of.
+        _others = new Other[rules.Bodies.Length + 1];
         _walkers = world.Query(new QueryDescription().WithAll<Walker, WalkerMind>());
     }
 
@@ -97,6 +94,26 @@ public sealed class WalkerSystem : ITickSystem
 
         // All see where the others were a Tick ago, so the order they move in doesn't matter.
         (_rows, _last) = (_last, _rows);
+        if (isNew || (_herds.Count == 0 && IsInHerd(_rules.Bodies.Length - 1)))
+        {
+            Gather(ground);
+        }
+        else if (goes)
+        {
+            foreach (var (herd, first, count) in _herds)
+            {
+                herd.Tick(Others(ground, player, first, count), seconds);
+            }
+        }
+
+        foreach (var (herd, first, _) in _herds)
+        {
+            foreach (ref readonly var member in herd.Members)
+            {
+                _rows[first + member.Id] = new WalkerState(Of(first + member.Id, member.Course), _age, player.Place, Looks: false, (byte)member.Habit);
+            }
+        }
+
         foreach (ref var chunk in _walkers)
         {
             var walkers = chunk.GetSpan<Walker>();
@@ -105,6 +122,12 @@ public sealed class WalkerSystem : ITickSystem
             {
                 ref var walker = ref walkers[i];
                 ref var mind = ref minds[i];
+                if (IsInHerd(walker.Id))
+                {
+                    walker = _rows[walker.Id].Walker;
+                    continue;
+                }
+
                 if (isNew || Dot(walker.Direction, walker.Direction) == 0)
                 {
                     (walker, mind) = Start(ground, walker.Id);
@@ -114,7 +137,7 @@ public sealed class WalkerSystem : ITickSystem
                     Move(ground, player, ref walker, ref mind, seconds);
                 }
 
-                _rows[walker.Id] = new WalkerState(walker, _age, player.Place, goes && mind.HasMet);
+                _rows[walker.Id] = new WalkerState(walker, _age, player.Place, goes && mind.HasMet, 0);
             }
         }
 
@@ -124,6 +147,8 @@ public sealed class WalkerSystem : ITickSystem
     private WalkerGround LookAround()
     {
         var ground = new WalkerGround(_rules.World.Ground, ForestRecipe.Sample, _rules.World.Point, Reach, _rules.Wall.AsSpan(), _rules.Obstacles.AsSpan());
+
+        _steering = [.. _plans.Select(plan => new Steering(ground, plan))];
         for (var i = 0; i < _starts.Length; i++)
         {
             _starts[i] = PickStart(ground, i);
@@ -132,11 +157,44 @@ public sealed class WalkerSystem : ITickSystem
         return ground;
     }
 
+    // New herds where they begin: the hinds, and the stone walkers if they keep together.
+    private void Gather(WalkerGround ground)
+    {
+        _herds.Clear();
+        var (stone, hinds) = (_rules.StoneCount, _rules.Bodies.Length - _rules.StoneCount);
+        if (_rules.KeepsTogether && stone > 0)
+        {
+            Add(WalkerHerds.Company, 0, stone, default);
+        }
+
+        if (hinds > 0)
+        {
+            Add(WalkerHerds.Hinds with { Range = _rules.HindsAt.Within }, stone, hinds, _starts[stone]);
+        }
+
+        void Add(HerdPlan plan, int first, int count, double2 home)
+        {
+            var herd = new Herd(plan, ground, home, Seed.From(64).At((ulong)first));
+            for (var i = first; i < first + count; i++)
+            {
+                herd.Add(_plans[i], ground.Map.Standing(_starts[i], Facing(i)));
+            }
+
+            _herds.Add((herd, first, count));
+        }
+    }
+
+    private bool IsInHerd(int id) => id >= _rules.StoneCount || _rules.KeepsTogether;
+
+    private static Walker Of(int id, in Course course) => new(id, course.Direction, course.Heading, course.Speed, course.TurnRate);
+
     private void Move(WalkerGround ground, in PlayerState player, ref Walker walker, ref WalkerMind mind, double seconds)
     {
-        var body = _rules.Bodies[walker.Id];
-        var place = ground.PlaceAt(walker.Direction);
-        var ahead = Unit(ground.Flat(walker.Heading));
+        var (body, steering) = (_rules.Bodies[walker.Id], _steering[walker.Id]);
+        var course = new Course(walker.Direction, walker.Heading, walker.Speed, walker.TurnRate);
+        var others = Others(ground, player, walker.Id, 1);
+        var place = ground.Map.PlaceAt(walker.Direction);
+        var ahead = Unit(ground.Map.WayOf(walker.Heading));
         var (toPlayer, isNear) = Meet(ground, player, place, ref mind, seconds);
         var (way, wanted) = (ahead, 0.0);
         if (mind.Interest > 0)
@@ -161,55 +219,33 @@ public sealed class WalkerSystem : ITickSystem
             }
             else
             {
-                (way, wanted) = FindWay(ground, player, walker.Id, place, ahead, Unit(left), body.Radius, body.Gait.Speed);
+                (way, wanted) = steering.OpenWay(course, others, Unit(left));
             }
         }
 
-        // It turns the faster the further off it faces, starts and ends each turn softly, and walks slower in a sharp one.
-        var cos = Dot(ahead, way);
-        var turn = Turn(ahead, way, walker.TurnRate);
-        wanted *= Math.Clamp((cos + 0.3) / 1.1, 0, 1);
-
-        // Never into something: with too little open ground ahead to stop in, it slows down now.
-        if (!CanStop(ground, player, walker, place, ahead, way, body.Radius))
-        {
-            wanted = 0;
-        }
-
-        var turnRate = walker.TurnRate + Math.Clamp(turn - walker.TurnRate, -TurnPush * seconds, TurnPush * seconds);
-        var speed = walker.Speed + Math.Clamp(wanted - walker.Speed, -Push * seconds, Push * seconds);
-        var up = walker.Direction;
-        var heading = walker.Heading + (Cross(up, walker.Heading) * (turnRate * seconds));
-        var direction = Unit(up + (heading * (speed * seconds / _rules.World.Ground.Radius)));
-        walker = new Walker(walker.Id, direction, Unit(heading - (direction * Dot(heading, direction))), speed, turnRate);
+        course = steering.Step(course, others, way, wanted, seconds);
+        walker = Of(walker.Id, course);
     }
 
-    // How fast it should turn from one way to another.
-    private static double Turn(double2 ahead, double2 way, double turnRate)
+    // Everybody a walker or a herd, which are so many from the first, keeps clear of: the other walkers where they were a Tick ago, and the player with
+    // room to look at them, if it stops for them.
+    private ReadOnlySpan<Other> Others(WalkerGround ground, in PlayerState player, int first, int own)
     {
-        var (cos, sin) = (Dot(ahead, way), (ahead.X * way.Y) - (ahead.Y * way.X));
-        var off = cos < 0 ? (sin < 0 ? -1.0 : 1.0) : sin;
-        return Math.Abs(off) < 0.05 && Math.Abs(turnRate) < 0.05 ? 0 : Math.Clamp(off * 1.1, -MostTurn, MostTurn);
-    }
-
-    // Whether the way it takes to stop is open: it brakes from now on and goes on turning, by the rules it moves by. A bend
-    // tightens as it slows down, so a look straight ahead isn't enough.
-    private bool CanStop(WalkerGround ground, in PlayerState player, in Walker walker, double2 place, double2 ahead, double2 way, double radius)
-    {
-        const double Step = 0.1;
-        var (at, turnRate) = (place, walker.TurnRate);
-        for (var speed = walker.Speed; speed > 0; speed -= Push * Step)
+        var count = 0;
+        foreach (ref readonly var other in _last.AsSpan())
         {
-            turnRate += Math.Clamp(Turn(ahead, way, turnRate) - turnRate, -TurnPush * Step, TurnPush * Step);
-            ahead = Unit(ahead + (new double2(-ahead.Y, ahead.X) * (turnRate * Step)));
-            at += ahead * (speed * Step);
-            if (!IsOpen(ground, player, walker.Id, at, radius, place))
+            if ((other.Walker.Id < first || other.Walker.Id >= first + own) && Dot(other.Walker.Direction, other.Walker.Direction) > 0)
             {
-                return false;
+                _others[count++] = new Other(ground.Map.PlaceAt(other.Walker.Direction), _rules.Bodies[other.Walker.Id].Radius, other.Walker.Speed);
             }
         }
 
-        return IsOpen(ground, player, walker.Id, at + (ahead * Room), radius, place);
+        if (_rules.StopsForPlayer && Dot(player.Place, player.Place) > 0)
+        {
+            _others[count++] = new Other(ground.Map.PlaceAt(player.Place), 1.5, 0);
+        }
+
+        return _others.AsSpan(0, count);
     }
 
     // The player comes near: it stops and looks for some seconds, once; its head follows them until they are far again.
@@ -221,7 +257,7 @@ public sealed class WalkerSystem : ITickSystem
             return default;
         }
 
-        var way = ground.PlaceAt(player.Place) - place;
+        var way = ground.Map.PlaceAt(player.Place) - place;
         var distance = Math.Sqrt(Dot(way, way));
         if (distance < Near && !mind.HasMet)
         {
@@ -236,66 +272,14 @@ public sealed class WalkerSystem : ITickSystem
         return (distance > 0.01 ? way * (1 / distance) : default, distance is > 0.01 and < Far);
     }
 
-    // The open way nearest to the goal's, and how fast to go it; with none, the way that turns it round.
-    private (double2 Way, double Speed) FindWay(WalkerGround ground, in PlayerState player, int id, double2 place, double2 ahead, double2 goal, double radius, double speed)
-    {
-        var (best, most) = (ahead * -1, double.NegativeInfinity);
-        foreach (var turn in _ways)
-        {
-            var way = new double2((goal.X * turn.X) - (goal.Y * turn.Y), (goal.X * turn.Y) + (goal.Y * turn.X));
-
-            // Rather near the goal's way, and a little rather the way it goes already, so that it doesn't waver between two.
-            var worth = turn.X + (0.4 * Dot(way, ahead));
-            if (worth > most && IsOpen(ground, player, id, place + (way * 1), radius, place) && IsOpen(ground, player, id, place + (way * 2.5), radius, place)
-                && IsOpen(ground, player, id, place + (way * 4), radius, place))
-            {
-                (best, most) = (way, worth);
-            }
-        }
-
-        return (best, double.IsNegativeInfinity(most) ? 0 : speed);
-    }
-
-    // Whether it has room at a place. Where it has too little room already, any place with more is open.
-    private bool IsOpen(WalkerGround ground, in PlayerState player, int id, double2 at, double radius, double2 from) =>
-        RoomAt(ground, player, id, at) is var room && (room >= radius + Room || room > RoomAt(ground, player, id, from) + 0.01);
-
-    // How far a place is from the nearest thing, the other walkers and the player.
-    private double RoomAt(WalkerGround ground, in PlayerState player, int id, double2 at)
-    {
-        var room = ground.Clearance(at);
-        foreach (ref readonly var other in _last.AsSpan())
-        {
-            if (other.Walker.Id != id && Dot(other.Walker.Direction, other.Walker.Direction) > 0)
-            {
-                var way = ground.PlaceAt(other.Walker.Direction) - at;
-
-                // It comes on until it has stopped too, so each leaves the other that much.
-                var stops = other.Walker.Speed * other.Walker.Speed / (2 * Push);
-                room = Math.Min(room, Math.Sqrt(Dot(way, way)) - _rules.Bodies[other.Walker.Id].Radius - stops);
-            }
-        }
-
-        if (_rules.StopsForPlayer && Dot(player.Place, player.Place) > 0)
-        {
-            var way = ground.PlaceAt(player.Place) - at;
-            room = Math.Min(room, Math.Sqrt(Dot(way, way)) - 1.5);
-        }
-
-        return room;
-    }
-
     // An open place some way off, in a few tries; with none it stands a little longer and tries again.
     private void PickGoal(WalkerGround ground, int id, double2 place, double radius, ref WalkerMind mind)
     {
-        // Somewhere on the meadow, or for hinds that keep to a place somewhere there, and then rather nearer.
-        var (middle, within) = _rules.Bodies[id].Animal is not null && _rules.HindsAt is { Within: < Reach } at ? (_starts[id], at.Within) : (default, Reach);
-        var least = Math.Min(8, within / 2);
         for (var i = 0; i < 8; i++)
         {
-            var goal = middle + (new double2((2 * Draw(id, ref mind)) - 1, (2 * Draw(id, ref mind)) - 1) * within);
+            var goal = new double2((2 * Draw(id, ref mind)) - 1, (2 * Draw(id, ref mind)) - 1) * Reach;
             var way = goal - place;
-            if (Dot(way, way) is var far && far > least * least && far < 40 * 40 && ground.Clearance(goal) >= radius + Room)
+            if (Dot(way, way) is var far && far > 8 * 8 && far < 40 * 40 && ground.RoomAt(goal) >= radius + _steering[id].Plan.Gap)
             {
                 (mind.Goal, mind.Patience) = (goal, 90);
                 return;
@@ -311,10 +295,11 @@ public sealed class WalkerSystem : ITickSystem
     private double2 PickStart(WalkerGround ground, int id)
     {
         var wanted = (Turned(255) * (12 + (7 * (id % 3)))) + (Turned(345) * (9 - (8 * (id / 3))));
-        if (_rules.Bodies[id].Animal is not null && _rules.HindsAt is { } at)
+        if (id >= _rules.StoneCount)
         {
-            // Side by side across the way there, each a little further back.
-            wanted = (Turned(at.Bearing) * (at.Metres + (1.5 * id))) + (Turned(at.Bearing + 90) * (3.5 * id));
+            // Around the place they belong to, as loosely as they keep.
+            var (at, own) = (_rules.HindsAt, id - _rules.StoneCount);
+            wanted = (Turned(at.Bearing) * at.Metres) + (Turned(own * 137.5) * (3.2 * Math.Sqrt(own)));
         }
 
         var place = wanted;
@@ -328,37 +313,30 @@ public sealed class WalkerSystem : ITickSystem
         bool HasRoom(double2 at)
         {
             var radius = _rules.Bodies[id].Radius;
-            var isClear = ground.Clearance(at) >= radius + Room;
+            var isClear = ground.RoomAt(at) >= radius + _steering[id].Plan.Gap;
             for (var other = 0; other < id && isClear; other++)
             {
                 var way = _starts[other] - at;
-                isClear = Math.Sqrt(Dot(way, way)) >= radius + _rules.Bodies[other].Radius + Room;
+                isClear = Math.Sqrt(Dot(way, way)) >= radius + _rules.Bodies[other].Radius + _steering[id].Plan.Gap;
             }
 
             return isClear;
         }
     }
 
-    // Facing across the slope, each setting out a little after the last.
-    private (Walker Walker, WalkerMind Mind) Start(WalkerGround ground, int id)
-    {
-        var direction = ground.DirectionAt(_starts[id]);
-        var heading = ground.Along(Turned(165));
-        var mind = new WalkerMind { Goal = _starts[id], Rest = 1.5 + (1.5 * id) };
-        return (new Walker(id, direction, Unit(heading - (direction * Dot(heading, direction))), 0, 0), mind);
-    }
+    // Each sets out a little after the last.
+    private (Walker Walker, WalkerMind Mind) Start(WalkerGround ground, int id) =>
+        (Of(id, ground.Map.Standing(_starts[id], Facing(id))), new WalkerMind { Goal = _starts[id], Rest = 1.5 + (1.5 * id) });
+
+    // Stone walkers face across the slope, hinds about the same way, but no two alike.
+    private double2 Facing(int id) => Turned(id < _rules.StoneCount ? 165 : 165 + (((id * 77) % 140) - 70));
 
     // A way by its bearing in degrees, from north over east.
     private static double2 Turned(double degrees) => new(DetMath.Sin(degrees * Math.PI / 180), DetMath.Cos(degrees * Math.PI / 180));
 
     private static double2 Unit(double2 v) => v * (1 / Math.Sqrt(Dot(v, v)));
 
-    private static double3 Unit(double3 v) => v * (1 / Math.Sqrt(Dot(v, v)));
-
     private static double Dot(double2 a, double2 b) => (a.X * b.X) + (a.Y * b.Y);
 
     private static double Dot(double3 a, double3 b) => (a.X * b.X) + (a.Y * b.Y) + (a.Z * b.Z);
-
-    private static double3 Cross(double3 a, double3 b) =>
-        new((a.Y * b.Z) - (a.Z * b.Y), (a.Z * b.X) - (a.X * b.Z), (a.X * b.Y) - (a.Y * b.X));
 }
