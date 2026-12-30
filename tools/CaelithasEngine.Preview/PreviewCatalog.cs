@@ -28,5 +28,6 @@ internal static class PreviewCatalog
         new TwigPreview(),
         new WallPreview(),
         new WoodPreview(),
+        new BannerPreview(),
     ];
 }

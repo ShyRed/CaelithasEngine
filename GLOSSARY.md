@@ -868,6 +868,10 @@ _Avoid_: animation track, override, slot
 Bones that hang one on another and swing: each lags behind what it hangs on, falls, takes the wind and may be pulled back to its place in the pose. A rope, a tail and a strip of a banner are Chains.
 _Avoid_: spring bone, jiggle bone, dynamic bone, physics bone
 
+**Linked Chains**:
+Chains side by side that hold on to each other by threads across, which may slacken but not stretch, as the strips of one piece of cloth: a banner, a cloak.
+_Avoid_: cloth simulation, soft body, chain sheet (a Sheet is a mesh)
+
 **Chain Plan**:
 Which bones of a body are Chains and how each joint swings: its pull back, drag, weight, mass, air and flutter. Data that a game sets.
 _Avoid_: spring settings, chain config

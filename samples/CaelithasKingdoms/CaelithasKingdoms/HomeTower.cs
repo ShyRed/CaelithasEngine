@@ -111,4 +111,12 @@ public sealed record HomeTowerPlace(StoneBuildingRecipe Recipe, HomeSite Site, d
 {
     /// <summary>The jug that stands there, its handle towards who comes through the door.</summary>
     public static VesselRecipe Vessel => VesselRecipe.Jug(Seed.From(1)) with { Handles = [VesselRecipe.Jug(Seed.From(1)).Handles[0] with { Turn = 0.9f }] };
+
+    /// <summary>The tower's axes with their origin at the top of a banner's mast, in the corner that still stands high.</summary>
+    /// <param name="banner">The banner.</param>
+    public HomeSite BannerSite(HomeBanner banner)
+    {
+        var at = banner.Top(Recipe.Corners[3].Position, Recipe.Thickness);
+        return Site with { Origin = Site.Origin + (Site.X * at.X) + (Site.Y * at.Y) + (Site.Z * at.Z) };
+    }
 }
