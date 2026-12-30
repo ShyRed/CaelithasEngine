@@ -333,7 +333,9 @@ jobs:
           cp tests/CaelithasEngine.Core.Tests/Assets/ogg/*.ogg artifacts/fuzz-seeds/ogg/
           cp tests/CaelithasEngine.Core.Tests/Assets/meshes/*.mesh artifacts/fuzz-seeds/mesh/
           cp -r tests/CaelithasEngine.Cook.Tests/Assets/gltf-seeds/{glb,gltf,gltf-accessors} artifacts/fuzz-seeds/
-          for target in pack ktx2 ogg mesh glb gltf gltf-accessors; do
+          mkdir -p artifacts/fuzz-seeds/bvh
+          cp tests/CaelithasEngine.Cook.Tests/Assets/clip-seeds/*.bvh artifacts/fuzz-seeds/bvh/
+          for target in pack ktx2 ogg mesh glb gltf gltf-accessors bvh; do
             afl-fuzz -V 300 -t 10000 -m none -i "artifacts/fuzz-seeds/$target" -o "artifacts/fuzz-findings/$target" \
               -- dotnet artifacts/fuzz/CaelithasEngine.Fuzz.dll "$target"
             grep -E "execs_done|execs_per_sec|corpus_count|saved_crashes|saved_hangs" "artifacts/fuzz-findings/$target/default/fuzzer_stats"
