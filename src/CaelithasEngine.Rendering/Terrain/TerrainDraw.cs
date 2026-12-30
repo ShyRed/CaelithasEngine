@@ -930,7 +930,14 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         var repeatsPerMetre = 1 / (terrain.Material?.TileSize ?? 4);
         var hexTiled = textured && _hexTiling && _hasHexTiles && terrain.Material!.HexTiled;
         var origin = TextureOrigin(eye.Position, repeatsPerMetre, hexTiled ? HexRepeats : MacroRepeats);
-        _looks[batch] = textured ? TerrainLook.Of(terrain.Material?.FarField, eye.Position) with { Textures = new float4(_step > 1 ? 1 : 0, 0, 0, 0), ClassColours = classes?.FromFar ?? default } : default;
+        _looks[batch] = textured ? TerrainLook.Of(terrain.Material?.FarField, eye.Position) with
+        {
+            // Without its patterns, or until they are there, each class is its plain self.
+            Textures = new float4(_step > 1 ? 1 : 0, classes?.PatternRow ?? 0, 0, 0),
+            Patterns = classes is { HasPatterns: true } ? TerrainLook.PatternsOf(eye.Position, classes.Grounds.Patterns.Metres) : default,
+            ClassColours = classes?.FromFar ?? default,
+            ClassLooks = classes?.Looks ?? default,
+        } : default;
         var prepared = new Batch(
             new DrawConstants
             {
@@ -1128,6 +1135,12 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             for (var i = 0; i < classes.Rows.Length; i++)
             {
                 ready &= Use(classes.Materials[i], out classes.Rows[i]);
+            }
+
+            if (classes.Patterns is { } patterns)
+            {
+                classes.HasPatterns = Use(patterns, out var at);
+                classes.PatternRow = at;
             }
 
             rows = new uint4(classes.SeaRow);

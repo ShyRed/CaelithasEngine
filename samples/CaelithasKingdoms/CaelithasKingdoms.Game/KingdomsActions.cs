@@ -17,6 +17,12 @@ internal static class KingdomsActions
     /// <summary>The same with the mouse: how far it moved, which is no rate, so it is an Action of its own.</summary>
     public static readonly Axis2DAction MouseLook = new(OnFoot, "MouseLook", DeviceInput.MouseMotion);
 
+    /// <summary>Looks from behind the player instead of from their eyes, and back.</summary>
+    public static readonly ButtonAction SwitchView = new(OnFoot, "SwitchView", Key.V, PadButton.RightStick);
+
+    /// <summary>Nearer to the player and farther, seen from behind: the notches of the wheel are its Y.</summary>
+    public static readonly Axis2DAction Zoom = new(OnFoot, "Zoom", DeviceInput.MouseWheel);
+
     /// <summary>Jump.</summary>
     public static readonly ButtonAction Jump = new(OnFoot, "Jump", Key.Space, PadButton.South);
 

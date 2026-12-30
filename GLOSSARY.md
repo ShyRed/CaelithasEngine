@@ -150,6 +150,10 @@ _Avoid_: zone (a Zone is a simulation volume), region, ecosystem
 What covers the ground at a place on any Orbital Body: a Biome where there is life, otherwise regolith, ice, lava plain, dune sea and so on. The first row of the table in the body's Recipe that fits the place, so alien bodies change rows, not code.
 _Avoid_: terrain type, ground type
 
+**Ground Patterns**:
+One tiling texture, made once by a Generator, that tells where plants grow, how rock is weathered, its cracks and how high crowns stand. A terrain reads it on the ground of Surface Classes that are wooded, weathered or overgrown.
+_Avoid_: noise texture, detail map, splat map
+
 **Weather System**:
 One front, low or convective cell, placed on a seeded lattice with a fixed track and lifetime, so its state at any time is a closed-form function. Weather is the sum of the Weather Systems near a place, on top of its Climate.
 _Avoid_: storm (one kind of it), weather event, weather state
@@ -715,6 +719,10 @@ _Avoid_: walk camera, FPS camera
 **Eye Camera**:
 A Camera at a body's eyes, turned by mouse and stick, that follows the body's feet and glides over steps.
 _Avoid_: first-person camera, FPS camera, head camera
+
+**Follow Camera**:
+A Camera behind a body that hangs on its Eye Camera and looks where that looks, and comes nearer when something is in the way.
+_Avoid_: third-person camera, chase camera, spring arm, camera boom
 
 **Terrain Material**:
 The ground a Surface is drawn with: a Terrain Layer each for shore, flat ground, gentle slopes and steep ground, picked by height and slope rules, projected along the body's own axes and tiled at a set size in metres.

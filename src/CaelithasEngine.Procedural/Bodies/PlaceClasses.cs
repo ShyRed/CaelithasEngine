@@ -26,6 +26,12 @@ internal sealed class PlaceClasses
     // Degrees to both sides of a row's slope over which its look blends into the next one's, as the terrain's rules by slope do.
     private const double Softness = 5;
 
+    // Degrees from which on ground that rises out of the sea is a wall. No beach is as steep, nor most of any other coast.
+    private const double Wall = 30;
+
+    // And a cliff, from whose edge a look hangs farther down than a bare rim on top is wide, where it ends half the way between two points.
+    private const double CliffCosine = 0.7071;
+
     // Lines of a Node on which the Climate is read, less one, and the quads between two.
     private const int Lines = 8;
     private const int Apart = SurfaceChunk.Quads / Lines;
@@ -248,15 +254,27 @@ internal sealed class PlaceClasses
                 var cosine = double3.Dot(normal, up);
                 slopes[k] = cosine >= level ? 0 : cosine > 0 ? DetMath.Asin(Math.Sqrt(Math.Max(0, 1 - (cosine * cosine)))) * (180 / Math.PI) : 90;
                 var water = levels.IsEmpty ? double.NegativeInfinity : levels[at].Level;
+                var rise = spacing * Math.Sqrt(Math.Max(0, 1 - (cosine * cosine))) / Math.Max(cosine, 0.1);
+
+                // At the foot of a steep wall in the water the next point drawn stands high over it, and the sea's floor would climb the wall half the way.
+                var wall = high < sea.Level ? WallAbove(heights, i, j, chunk.GridStep, spacing, high, sea.Level) : 0;
+                slopes[k] = Math.Max(slopes[k], wall);
+                if (chunk.GridStep > 1 && slopes[k] > 0)
+                {
+                    // With every second point alone drawn, each stands for a cliff beside it too. Else plants from on top would hang down it.
+                    var steepest = SteepestAround(points, normals, i, j);
+                    slopes[k] = steepest < CliffCosine ? Math.Max(slopes[k], DetMath.Atan2(Math.Sqrt(Math.Max(0, 1 - (steepest * steepest))), Math.Max(steepest, 0)) * (180 / Math.PI)) : slopes[k];
+                }
+
                 spots[k] = new Spot(
                     here,
                     high,
-                    LiquidAt(sea, up, high, water),
+                    wall > 0 ? SurfaceLiquid.None : LiquidAt(sea, up, high, water),
                     water > sea.Level ? high - water : double.NaN,
                     double.IsFinite(sea.Level) ? high - sea.Level : double.NaN,
                     _asksForCones ? ConeAt(up) : 0)
                 {
-                    Rise = spacing * Math.Sqrt(Math.Max(0, 1 - (cosine * cosine))) / Math.Max(cosine, 0.1),
+                    Rise = rise,
                 };
             }
 
@@ -312,6 +330,46 @@ internal sealed class PlaceClasses
         }
 
         near?.Release();
+    }
+
+    // How steep, in degrees, a wall goes from a point under water up to the highest of the points beside it that are drawn; 0 without one that rises out of the
+    // sea. At a Node's edge it asks for the very next ones, which the Node on the other side has too.
+    [HotPath]
+    private static double WallAbove(ReadOnlySpan<float> heights, int i, int j, int step, double spacing, double height, double sea)
+    {
+        var (x, y) = (i is 0 or SurfaceChunk.Quads ? 1 : step, j is 0 or SurfaceChunk.Quads ? 1 : step);
+        var steepest = 0.0;
+        for (var way = 0; way < 9; way++)
+        {
+            var (across, up) = (((way % 3) - 1) * x, ((way / 3) - 1) * y);
+            if (i + across is < -SurfaceChunk.Border or > SurfaceChunk.Quads + SurfaceChunk.Border || j + up is < -SurfaceChunk.Border or > SurfaceChunk.Quads + SurfaceChunk.Border)
+            {
+                continue;
+            }
+
+            var top = (double)heights[SurfaceChunk.IndexOf(i + across, j + up)];
+            steepest = top > sea ? Math.Max(steepest, (top - height) / (spacing * Math.Sqrt((across * across) + (up * up)))) : steepest;
+        }
+
+        var degrees = steepest > 0 ? DetMath.Atan2(steepest, 1) * (180 / Math.PI) : 0;
+        return degrees > Wall ? degrees : 0;
+    }
+
+    // The least cosine of the ground's slope at a point and the eight right beside it.
+    [HotPath]
+    private static double SteepestAround(ReadOnlySpan<double3> points, ReadOnlySpan<uint> normals, int i, int j)
+    {
+        var least = 1.0;
+        for (var y = j - 1; y <= j + 1; y++)
+        {
+            for (var x = i - 1; x <= i + 1; x++)
+            {
+                var at = SurfaceChunk.IndexOf(x, y);
+                least = Math.Min(least, double3.Dot(SurfaceChunk.DecodeNormal(normals[at]), SphereWays.Unit(points[at])));
+            }
+        }
+
+        return least;
     }
 
     // Where a point of a Node lies, for what it asks of the ground nearby.

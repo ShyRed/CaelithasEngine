@@ -27,6 +27,12 @@ public sealed record KingdomsControls
     /// <summary>The field of view in degrees, from bottom to top.</summary>
     public float FieldOfViewDegrees { get; init; } = DefaultFieldOfView;
 
+    /// <summary>Whether the camera stands behind the player instead of at their eyes. Off until the player has a person's figure.</summary>
+    public bool IsCameraBehind { get; init; }
+
+    /// <summary>How far behind the player the camera stands, in metres.</summary>
+    public float CameraDistance { get; init; } = 3.5f;
+
     /// <summary>These settings as an Eye Camera takes them. Allocates.</summary>
     public LookSettings ToLook() => new()
     {

@@ -51,6 +51,11 @@ public sealed class Skeleton
             {
                 throw new ArgumentException($"{leg}: the lower bone hangs on the upper one, and the foot on the lower one, or on a cannon that does.", nameof(legs));
             }
+
+            if (leg.Blade != 0 && (bones[leg.Upper].Parent <= 0 || legs.Count(other => bones[other.Upper].Parent == bones[leg.Upper].Parent) > 1))
+            {
+                throw new ArgumentException($"{leg}: the bone that swings with a leg is a shoulder blade of its own, not the body or one that bears another leg too.", nameof(legs));
+            }
         }
 
         if (head < -1 || head >= bones.Length)
@@ -91,5 +96,11 @@ public readonly record struct Bone(int Parent, Vector3 Position);
 /// The third segment, from the hock to the ankle, or −1 for a leg of two. The hock bends against the knee, and both fold and stretch
 /// together, much as tendons couple them in a horse.
 /// </param>
+/// <param name="Toe">How far ahead of the sole the tip of the foot is, in metres, about which it rolls (<see cref="Gait.Roll"/>).</param>
+/// <param name="Blade">
+/// How far the bone it hangs on swings with it, in radians, ahead and back: a shoulder blade, which carries the shoulder along and so
+/// makes a stride longer. 0, the default, for a leg that hangs on the body itself. Only a bone that bears this one leg can.
+/// </param>
+/// <param name="Heel">How far behind the sole the back of the foot is, in metres, on which it lands (<see cref="Gait.Strike"/>).</param>
 [GameplayOutput]
-public readonly record struct Leg(int Upper, int Lower, int Foot, Vector3 Sole, Vector3 Pole, int Cannon = -1);
+public readonly record struct Leg(int Upper, int Lower, int Foot, Vector3 Sole, Vector3 Pole, int Cannon = -1, float Toe = 0, float Blade = 0, float Heel = 0);
