@@ -92,6 +92,48 @@ public enum SplatOutput
     Number,
 }
 
+/// <summary>What a Pack op lays: stones of many sizes, one beside the other. Lengths are in tile widths.</summary>
+/// <example>
+/// <code>
+/// // A pavement of flat stones, a tenth of the tile wide and less, that leaves a third of the ground free.
+/// var options = new PackOptions { Largest = 0.1, Smallest = 0.02, Cover = 0.66, Rounded = 0.2 };
+/// var height = graph.Pack(options);
+/// var shade = graph.Pack(options with { Output = SplatOutput.Number });
+/// </code>
+/// </example>
+public sealed record PackOptions
+{
+    /// <summary>The width of the largest, up to 0.25.</summary>
+    public double Largest { get; init; } = 0.05;
+
+    /// <summary>The width of the smallest, from 0.002.</summary>
+    public double Smallest { get; init; } = 0.01;
+
+    /// <summary>How much of the ground they cover, from 0 to 0.75. Near the end little more finds room, and it may stay a few hundredths under.</summary>
+    public double Cover { get; init; } = 0.6;
+
+    /// <summary>How fast large ones grow rare, from 0.2 to 5: of the ground covered, stones wider than a width have their share by the width to the power of minus this.</summary>
+    public double Falloff { get; init; } = 1.5;
+
+    /// <summary>How much longer than wide they are on average, from 1 to 3.</summary>
+    public double Stretch { get; init; } = 1.35;
+
+    /// <summary>How round they are worn, from 0, broken, to 1.</summary>
+    public double Rounded { get; init; }
+
+    /// <summary>How much lower the lowest is than the highest of its size, from 0, all alike, to 1: 0.3 by default. Stones that stand out alike have rims alike.</summary>
+    public double HeightJitter { get; init; } = 0.3;
+
+    /// <summary>How many may lie a little on others, leaning on them, from 0, none, to 1: 0.3 by default.</summary>
+    public double Leaning { get; init; } = 0.3;
+
+    /// <summary>Which child of the Recipe's Seed lays them.</summary>
+    public uint Seed { get; init; }
+
+    /// <summary>Their height, or a number of each one's own.</summary>
+    public SplatOutput Output { get; init; }
+}
+
 /// <summary>How a Blend op combines its inputs.</summary>
 public enum BlendMode
 {
@@ -460,6 +502,8 @@ internal enum TextureOp : byte
     Twig,
     FlowerHead,
     Waves,
+    Ripples,
+    Pack,
 }
 
 /// <summary>One op with its inputs (A, B, C: node indices or −1) and parameters, as the graph stores it.</summary>

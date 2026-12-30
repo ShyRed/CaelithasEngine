@@ -70,7 +70,7 @@ public sealed class MaterialGeneratorTests
     public void Template_AnySeed_EveryMapTilesAcrossItsEdges()
     {
         const int size = 64;
-        string[] templates = [.. Enum.GetNames<MaterialTemplate>(), "birch-leaves", "furrowed-bark", "conifer-twigs", "broken-lava", "cinder", "rippled-sand"];
+        string[] templates = [.. Enum.GetNames<MaterialTemplate>(), "birch-leaves", "furrowed-bark", "conifer-twigs", "broken-lava", "cinder", "rippled-sand", "stony-plain", "dune-sand"];
         Gen.Select(Gen.ULong, Gen.Int[1, size - 1], Gen.Int[1, size - 1]).Sample((seed, k, j) =>
         {
             foreach (var template in templates)
@@ -165,7 +165,8 @@ public sealed class MaterialGeneratorTests
 
     // What a kind of ground asks for is what its maps show, whatever its Seed: its colour, how large its stones are, how much lichen is on it, and how much
     // its brightness varies, which photographs have far more of than paint (docs/research/volcanic-ground.md). Broken lava, cinder and a river's gravel
-    // come from one Recipe, a dry lake's salt and mud from another.
+    // come from one Recipe, and so do the plains of a hot and a cold desert, as bright as satellites see stony desert; dunes and a beach come from another, and
+    // are as bright as the sand that is asked for (docs/research/desert-ground.md). A dry lake's salt and mud come from a third.
     [Fact]
     public void Ground_AnySeed_ShowsWhatItsRecipeAsksFor()
     {
@@ -176,13 +177,26 @@ public sealed class MaterialGeneratorTests
             var broken = Seen(GroundMaterials.Of(RubbleGround.BrokenLava, seed, size));
             var cinder = Seen(GroundMaterials.Of(RubbleGround.Cinder, seed, size));
             var gravel = Seen(GroundMaterials.Of(RubbleGround.RiverGravel, seed, size));
+            var plain = Seen(GroundMaterials.Of(RubbleGround.StonyPlain, seed, size));
             var salt = Seen(GroundMaterials.Of(CrustGround.Salt, seed, size));
             var mud = Seen(GroundMaterials.Of(CrustGround.Mud, seed, size));
             foreach (var (name, seen, least, most, calm, rough) in (ReadOnlySpan<(string, Ground, double, double, double, double)>)
-                [("broken lava", broken, 0.025, 0.060, 0.3, 1.1), ("cinder", cinder, 0.030, 0.070, 0.3, 1.1), ("gravel", gravel, 0.12, 0.26, 0.3, 1.1), ("salt", salt, 0.45, 0.62, 0.03, 0.3), ("mud", mud, 0.15, 0.26, 0.1, 0.5)])
+                [
+                    ("broken lava", broken, 0.025, 0.060, 0.3, 1.1), ("cinder", cinder, 0.030, 0.070, 0.3, 1.1), ("gravel", gravel, 0.12, 0.26, 0.3, 1.1), ("stony plain", plain, 0.13, 0.18, 0.4, 1.1),
+                    ("cold plain", Seen(GroundMaterials.Of(RubbleGround.ColdPlain, seed, size)), 0.12, 0.19, 0.25, 1.1), ("dune", Seen(GroundMaterials.Of(SandGround.Dune, seed, size)), 0.32, 0.37, 0.1, 1.1),
+                    ("beach", Seen(GroundMaterials.Of(SandGround.Beach, seed, size)), 0.31, 0.36, 0.05, 1.1), ("salt", salt, 0.45, 0.62, 0.03, 0.3), ("mud", mud, 0.15, 0.26, 0.1, 0.5),
+                ])
             {
                 Assert.True(seen.Brightness >= least && seen.Brightness <= most, $"{name}, seed {number}: {seen.Brightness:0.000} bright");
                 Assert.True(seen.Varies > calm && seen.Varies < rough, $"{name}, seed {number}: varies by {seen.Varies:0.00}");
+            }
+
+            // As much dust shows between the stones as is asked for.
+            foreach (var share in (ReadOnlySpan<double>)[0.35, 0.7])
+            {
+                var height = new MaterialGenerator().Generate(GroundMaterials.Of(RubbleGround.StonyPlain with { FineShare = share }, seed, 512), Context).Height;
+                var free = height.Count(one => one < 0.27) / (double)height.Length;
+                Assert.True(Math.Abs(free - share) < 0.08, $"seed {number}: {free:0.00} of the ground is free for {share}");
             }
 
             // Cinder has red-brown grains.
@@ -197,8 +211,8 @@ public sealed class MaterialGeneratorTests
             Assert.True(ridged.Brightness > flat.Brightness, $"seed {number}: ridges make {flat.Brightness:0.000} to {ridged.Brightness:0.000}");
 
             // The form for weak GPUs has all of the gaps' darkness in its colour.
-            var plain = Seen(GroundMaterials.Of(RubbleGround.BrokenLava, seed, size, isPlain: true));
-            Assert.True(plain.Brightness < broken.Brightness, $"seed {number}: {plain} beside {broken}");
+            var weak = Seen(GroundMaterials.Of(RubbleGround.BrokenLava, seed, size, isPlain: true));
+            Assert.True(weak.Brightness < broken.Brightness, $"seed {number}: {weak} beside {broken}");
         }, iter: 3);
     }
 
@@ -230,13 +244,15 @@ public sealed class MaterialGeneratorTests
 
     // A built-in template by name, a Leaf Generator atlas ("broadleaf-leaves" or "birch-leaves", 2 × 2), the
     // furrowed Bark Generator tile ("furrowed-bark"), a Twig Generator's baked atlas ("broadleaf-twigs",
-    // "birch-twigs" or "conifer-twigs"), the default flower head atlas ("flower-heads"), or a kind of ground ("broken-lava", "cinder" or "rippled-sand").
+    // "birch-twigs" or "conifer-twigs"), the default flower head atlas ("flower-heads"), or a kind of ground ("broken-lava", "cinder", "rippled-sand", "stony-plain" or "dune-sand").
     private static MaterialRecipe Atlas(string template, Seed seed, int size) =>
         template == "furrowed-bark" ? BarkMaterials.Tile(BarkSpecies.Furrowed(seed) with { Size = size })
         : template == "flower-heads" ? FlowerHeadMaterials.Atlas(new FlowerHeadRecipe { Seed = seed }, size)
         : template == "broken-lava" ? GroundMaterials.Of(RubbleGround.BrokenLava, seed, size)
         : template == "cinder" ? GroundMaterials.Of(RubbleGround.Cinder, seed, size)
         : template == "rippled-sand" ? RippledSand(seed, size)
+        : template == "stony-plain" ? GroundMaterials.Of(RubbleGround.StonyPlain, seed, size)
+        : template == "dune-sand" ? GroundMaterials.Of(SandGround.Dune, seed, size)
         : template.EndsWith("-twigs", StringComparison.Ordinal) ? TwigMaterials.Atlas(Twigs(template, seed) with { Size = size })
         : template.EndsWith("-leaves", StringComparison.Ordinal) ? LeafMaterials.Atlas(LeafAtlas(template, seed, size))
         : MaterialRecipe.From(Enum.Parse<MaterialTemplate>(template), seed, size);
