@@ -122,10 +122,11 @@ public sealed class HumanMeshGenerator : Generator<HumanMeshRecipe, MeshBundle>
                     $"The loose clothes take {level.Triangles} of the {Budgets.Of(n)} triangles of Detail Level {n}, which leaves too few for the body: give their wraps a smaller {nameof(GarmentWrap.Grid)}.", nameof(figure));
             }
 
-            // More than that at first where some of it is hidden.
             // Eyes and brows are lost on Detail Level 2, which some see from 3 m: it borrows them.
             room -= n == Borrower ? Features(figure, finer) : 0;
             var most = n == 0 ? whole.Triangles : finest.Triangles;
+
+            // More than that at first where some of it is hidden.
             var (aim, error) = (Math.Min(figure.Loose.Count > 0 ? room * 3 / 2 : room, most), 0f);
             for (var time = 0; ; time++)
             {

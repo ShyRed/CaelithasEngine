@@ -28,6 +28,9 @@ internal sealed class PlayerFigure(GameContext game) : IDisposable
     // About as wide as a boot.
     private const float FootRadius = 0.12f;
 
+    // The same at every Quality, so that nothing is made anew when it changes: half of it at Low would save about 6 MB.
+    private const int TextureSize = 1024;
+
     // Their textures' own grey, made up for: what colour they are comes with the mesh.
     private const float WoolBrightness = 2.2f;
     private const float LeatherBrightness = 1.65f;
@@ -110,12 +113,10 @@ internal sealed class PlayerFigure(GameContext game) : IDisposable
         _isDrawn = level < MeshBundle.LevelCount;
         if (_isDrawn && _woolKey == default)
         {
-            // Half as fine where a coarser body is drawn.
-            var size = level > 0 ? 512 : 1024;
-            var wool = MaterialRecipe.From(MaterialTemplate.Wool, Seed.From(63), size);
+            var wool = MaterialRecipe.From(MaterialTemplate.Wool, Seed.From(63), TextureSize);
             _woolKey = _cloths!.Generator.Key(wool);
             _cloths.Request(wool, 0, out _);
-            _cloths.Request(MaterialRecipe.From(MaterialTemplate.Leather, Seed.From(64), size), 0, out _);
+            _cloths.Request(MaterialRecipe.From(MaterialTemplate.Leather, Seed.From(64), TextureSize), 0, out _);
         }
 
         if (_made is { } bundle && _isDrawn && _wool is not null && _leather is not null && (_mesh is null || level != _level))
