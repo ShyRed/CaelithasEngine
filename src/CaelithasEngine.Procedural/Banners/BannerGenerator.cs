@@ -1,10 +1,12 @@
 using System.Collections.Immutable;
 using System.Numerics;
+using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Physics;
 using CaelithasEngine.Procedural.Creatures;
 using CaelithasEngine.Procedural.Meshes;
+using CaelithasEngine.Procedural.Noise;
 using CaelithasEngine.Procedural.Shapes;
 
 namespace CaelithasEngine.Procedural.Banners;
@@ -113,14 +115,14 @@ public sealed class BannerGenerator : Generator<BannerRecipe, BannerBundle>
         var columns = Math.Max(Columns[level] / half, 1) * half;
         var (tails, tailLength) = (recipe.Tails, recipe.Tails > 0 ? (float)recipe.TailLength : 0);
         var (phase, other) = ((float)recipe.Seed.At(1).ToUnitDouble() * MathF.Tau, (float)recipe.Seed.At(2).ToUnitDouble() * MathF.Tau);
-        var depth = (float)(recipe.Folds * recipe.Width);
+        var (depth, wear, noise) = ((float)(recipe.Folds * recipe.Width), (float)recipe.Wear, NoiseKey.From(recipe.Seed.At(3)));
 
         // Two or three soft folds that begin at the fixed edge and deepen from there, as far as the cloth is wide; cloth that folds is narrower.
         SheetSurface cloth = (along, around) =>
         {
             var wide = 1 + (along * ((float)recipe.Taper - 1));
             var deep = depth * wide * MathF.Sqrt(Math.Clamp(along, 0, 1)) * Math.Clamp(along * 8, 0, 1);
-            var fold = (0.75f * MathF.Sin((MathF.Tau * 2.3f * around) + phase + (0.8f * along))) + (0.25f * MathF.Sin((MathF.Tau * 4.1f * around) + other - (1.7f * along)));
+            var fold = (0.75f * MathF.Sin(First(along, around))) + (0.25f * MathF.Sin(Second(along, around)));
             var narrow = 1 - (20 * deep * deep / (float)(recipe.Width * recipe.Width * wide * wide));
             return Place(recipe, along, 0.5f + ((around - 0.5f) * narrow), deep * fold);
         };
@@ -143,10 +145,10 @@ public sealed class BannerGenerator : Generator<BannerRecipe, BannerBundle>
 
             var sheet = new Sheet { Rows = Math.Max((int)MathF.Round(Rows[level] * (float)(to - from)), 1), Columns = columns, Part = static _ => (0, 1), Start = start, End = end };
             var first = mesh.Lay(sheet, cloth, spots);
-            var colour = Rgba(isBand ? below!.Value.Colour : recipe.Colour);
+            var colour = isBand ? below!.Value.Colour : recipe.Colour;
             for (var v = first; v < mesh.VertexCount; v++)
             {
-                mesh.Vertices[v] = mesh.Vertices[v] with { Color = colour };
+                mesh.Vertices[v] = mesh.Vertices[v] with { Color = Rgba(colour * Tone(spots[v - first])) };
                 mesh.Weigh(v, Hangs(recipe, spots[v - first]));
             }
 
@@ -155,6 +157,21 @@ public sealed class BannerGenerator : Generator<BannerRecipe, BannerBundle>
 
         mesh.Tangents();
         return mesh.ToDetailLevel(error, Switches[level]);
+
+        float First(float along, float around) => (MathF.Tau * 2.3f * around) + phase + (0.8f * along);
+
+        float Second(float along, float around) => (MathF.Tau * 4.1f * around) + other - (1.7f * along);
+
+        // Darker where a fold is steep, as there its neighbours keep the sky from it on both sides; faded in patches, and soiled along the hem.
+        float Tone(SheetSpot spot)
+        {
+            var steep = (0.58f * MathF.Cos(First(spot.Along, spot.Around))) + (0.42f * MathF.Cos(Second(spot.Along, spot.Around)));
+            var deep = Math.Clamp((float)recipe.Folds / 0.055f, 0, 1.5f) * MathF.Sqrt(Math.Clamp(spot.Along, 0, 1));
+            var place = new float3(spot.Around * (float)recipe.Width / 0.4f, spot.Along * (float)recipe.Length / 0.6f, 0.5f);
+            var faded = FloatNoise.Gradient(noise, place, out _) + (0.5f * FloatNoise.Gradient(noise, place * 2.7f, out _));
+            var soiled = Math.Clamp((spot.Along - Hem(spot.Around) + 0.12f) / 0.12f, 0, 1);
+            return Math.Clamp((1 - (0.3f * deep * steep * steep)) * (1 + (0.45f * wear * faded)) * (1 - (0.45f * wear * soiled * soiled)), 0.2f, 1.4f);
+        }
 
         float Hem(float across)
         {

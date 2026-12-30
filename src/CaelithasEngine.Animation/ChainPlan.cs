@@ -26,6 +26,10 @@ public sealed record ChainPlan
     /// </summary>
     public bool IsLinked { get; init; }
 
+    /// <summary>How much closer than at rest two joints of linked chains side by side may come, as a share: 0.5 by default, for a cloak that falls in
+    /// folds; 0.1 for a banner with a rod in its hem, which keeps its width.</summary>
+    public float Slack { get; init; } = 0.5f;
+
     /// <summary>How every joint swings that its <see cref="Chain"/> says nothing else for.</summary>
     public ChainJoint Joint { get; init; } = new();
 }

@@ -49,9 +49,7 @@ public sealed class SwingingChains
     private const double Drift = 0.7;
     private const uint Cells = 64;
 
-    // How close joints of linked chains may come, as a share of the way between them at rest: cloth bunches up, it doesn't vanish. How often a
-    // step looks at the threads between them. And how much of what blows along cloth takes it with it.
-    private const float Closest = 0.5f;
+    // How often a step looks at the threads between linked chains, and how much of what blows along cloth takes it with it.
     private const int Rounds = 3;
     private const float Skin = 0.04f;
 
@@ -76,6 +74,9 @@ public sealed class SwingingChains
     private readonly float[] _pulls;
     private readonly NoiseKey _noise;
     private readonly bool _isLinked;
+
+    // How close joints of linked chains may come, as a share of the way between them at rest.
+    private readonly float _closest;
 
     private double3 _origin;
     private double _left;
@@ -107,6 +108,12 @@ public sealed class SwingingChains
             throw new ArgumentException("A plan needs a chain at least.", nameof(plan));
         }
 
+        if (!(plan.Slack is >= 0 and <= 1))
+        {
+            throw new ArgumentException($"Linked chains may come closer by a share of 0 to 1, not {plan.Slack}.", nameof(plan));
+        }
+
+        _closest = 1 - plan.Slack;
         var isLeg = new bool[bones.Length];
         foreach (var leg in skeleton.Legs)
         {
@@ -557,7 +564,7 @@ public sealed class SwingingChains
                 ref var other = ref _points[line.First + i];
                 var thread = between + other.Offset - one.Offset;
                 var length = thread.Length();
-                var wanted = Math.Clamp(length, link.Beside * Closest, link.Beside);
+                var wanted = Math.Clamp(length, link.Beside * _closest, link.Beside);
                 if (length > 1e-6f && length != wanted)
                 {
                     var (first, second) = (_links[beside.First + i].Lightness, link.Lightness);

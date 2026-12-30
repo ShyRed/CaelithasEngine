@@ -59,8 +59,11 @@ public readonly record struct BannerRecipe(Seed Seed) : IRecipe
     /// <summary>How far the points reach beyond the cloth between them, as a share of the length, 0 to 0.6: 0.2 by default.</summary>
     public double TailLength { get; init; } = 0.2;
 
-    /// <summary>How deep its folds are at the free end, as a share of how wide it is there, 0 to 0.1: 0.035 by default.</summary>
-    public double Folds { get; init; } = 0.035;
+    /// <summary>How deep its folds are at the free end, as a share of how wide it is there, 0 to 0.1: 0.055 by default.</summary>
+    public double Folds { get; init; } = 0.055;
+
+    /// <summary>How long it has hung outside, from 0, new and even, to 1, faded in patches and soiled along its hem: 0.5 by default.</summary>
+    public double Wear { get; init; } = 0.5;
 
     /// <summary>The cloth's colour, linear.</summary>
     public Vector3 Colour { get; init; } = new(0.75f, 0.7f, 0.6f);
@@ -82,9 +85,9 @@ public readonly record struct BannerRecipe(Seed Seed) : IRecipe
     public void Validate()
     {
         if (!(Edge is BannerEdge.Top or BannerEdge.Side && Width is >= 0.05 and <= 20 && Length is >= 0.05 and <= 40 && Taper is >= 0.05 and <= 1.5 && Tails is >= 0 and <= MaxTails
-            && TailLength is >= 0 and <= 0.6 && Folds is >= 0 and <= 0.1 && Weight is > 0 and <= 100))
+            && TailLength is >= 0 and <= 0.6 && Folds is >= 0 and <= 0.1 && Wear is >= 0 and <= 1 && Weight is > 0 and <= 100))
         {
-            throw new ArgumentException($"A banner is 0.05 to 20 m wide and 0.05 to 40 m long, with a Taper of 0.05 to 1.5, 0 to {MaxTails} Tails of 0 to 0.6 of its length, Folds of 0 to 0.1 and a Weight above 0, not {this}.");
+            throw new ArgumentException($"A banner is 0.05 to 20 m wide and 0.05 to 40 m long, with a Taper of 0.05 to 1.5, 0 to {MaxTails} Tails of 0 to 0.6 of its length, Folds of 0 to 0.1, Wear of 0 to 1 and a Weight above 0, not {this}.");
         }
 
         if (!(Strips is >= 2 and <= 8 && Bones is >= 2 and <= 12 && Strips * Bones < Skeleton.MaxBones))
@@ -117,6 +120,7 @@ public readonly record struct BannerRecipe(Seed Seed) : IRecipe
         writer.Write(Tails);
         writer.Write(TailLength);
         writer.Write(Folds);
+        writer.Write(Wear);
         Write(ref writer, Colour);
         var bands = Bands.IsDefault ? [] : Bands;
         writer.Write(bands.Length);

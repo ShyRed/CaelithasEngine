@@ -15,21 +15,23 @@ using Microsoft.Extensions.Logging;
 
 namespace CaelithasKingdoms.Game;
 
-// The banner on the ruined tower (HomeBanner) and the beam it hangs on: made on the host's Generation pool, then swung in the wind that
+// The banner on the ruined tower (HomeBanner), its bar and its mast: made on the host's Generation pool, then swung in the wind that
 // bends the grass below it (Renderer.WindAt, SwingingChains). Owned by the main thread; once it hangs, a Frame allocates nothing.
 internal sealed class TowerBanner : IDisposable
 {
     private const int MapSize = 512;
     private const double Gravity = 9.81;
 
-    // The tower takes most of the wind from it: this share is left.
-    private const double Shelter = 0.45;
+    // The share of the wind it takes. In a real breeze of 7 m/s cloth fixed at its top streams nearly level, and nobody sees its pattern.
+    private const double Calm = 0.6;
 
     // Swung every Frame up to here, every second one up to there, and beyond it hangs as it was: too small to see, and then its shadow rests too.
     private const double Near = 25;
     private const double Far = 90;
 
-    private static readonly ChainJoint Wool = new() { Air = 1.3f, Drag = 0.6f, Flutter = 0.3f };
+    // Heavy wool with a rod sewn into its hem, as such banners have, which keeps it straight below.
+    private static readonly ChainJoint Wool = new() { Air = 1.1f, Drag = 0.6f, Flutter = 0.3f };
+    private static readonly ChainJoint Hem = Wool with { Mass = 7, Air = Wool.Air / 7 };
 
     private readonly Renderer _renderer;
     private readonly FrameId _body;
@@ -45,14 +47,16 @@ internal sealed class TowerBanner : IDisposable
     private readonly List<Material> _materials = [];
     private readonly List<MeshInstance> _instances = [];
     private BannerBundle? _cloth;
-    private MeshBundle? _beam;
+    private MeshBundle? _bar;
+    private MeshBundle? _mast;
     private SwingingChains? _chains;
     private Pose? _pose;
     private double _owed;
+    private readonly UInt128 _barKey;
     private bool _skips;
     private bool _visible = true;
 
-    // site: the tower's axes with their origin where the beam leaves its wall.
+    // site: the tower's axes with their origin at the mast's top.
     public TowerBanner(Renderer renderer, AssetCache cache, GenerationPool pool, FrameId body, HomeBanner recipe, HomeSite site, ILogger logger)
     {
         (_renderer, _body, _recipe, _site) = (renderer, body, recipe, site);
@@ -66,7 +70,7 @@ internal sealed class TowerBanner : IDisposable
             }
         }), MaterialTextures.Codec);
         _banners = _scheduler.Add(new BannerGenerator(), new Sink<BannerRecipe, BannerBundle>((_, banner) => _cloth = banner));
-        _beams = _scheduler.Add(new WoodGenerator(), new Sink<WoodRecipe, MeshBundle>((_, beam) => _beam = beam));
+        _beams = _scheduler.Add(new WoodGenerator(), new Sink<WoodRecipe, MeshBundle>((key, wood) => (_bar, _mast) = key == _barKey ? (wood, _mast) : (_bar, wood)));
         ReadOnlySpan<MaterialRecipe> maps = [WoodMaterials.Cloth(recipe.Seed, MapSize), WoodMaterials.SplitWood(recipe.Seed, MapSize), WoodMaterials.SawnWood(recipe.Seed, MapSize)];
         for (var i = 0; i < maps.Length; i++)
         {
@@ -74,11 +78,13 @@ internal sealed class TowerBanner : IDisposable
         }
 
         _banners.Request(recipe.Cloth, 0, out _);
-        _beams.Request(recipe.Beam, 0, out _);
+        _beams.Request(recipe.Bar, 0, out var bar);
+        _barKey = bar.Key;
+        _beams.Request(recipe.Mast, 0, out _);
     }
 
     // Whether it hangs.
-    public bool IsWhole => _instances.Count == 2 || !_visible;
+    public bool IsWhole => _instances.Count == 3 || !_visible;
 
     // Off while the player is on another world.
     public bool Visible
@@ -105,12 +111,12 @@ internal sealed class TowerBanner : IDisposable
         if (_instances.Count == 0)
         {
             _scheduler.Integrate();
-            if (_cloth is null || _beam is null || _textures.Contains(null))
+            if (_cloth is null || _bar is null || _mast is null || _textures.Contains(null))
             {
                 return;
             }
 
-            Hang(_cloth, _beam);
+            Hang(_cloth, _bar, _mast);
         }
 
         Swing(seconds, (eye - _site.Origin).Length());
@@ -141,47 +147,59 @@ internal sealed class TowerBanner : IDisposable
             return;
         }
 
-        var air = _renderer.WindAt(new UniversePosition(_body, _site.Origin)) * Shelter;
+        var air = _renderer.WindAt(new UniversePosition(_body, _site.Origin)) * Calm;
         _chains!.Apply(_pose!, new double3(0, -Gravity, 0), new double3(double3.Dot(air, _site.X), double3.Dot(air, _site.Y), double3.Dot(air, _site.Z)), _owed);
         _instances[0].SetPose(_pose!.Bones);
         _owed = 0;
     }
 
-    private void Hang(BannerBundle cloth, MeshBundle beam)
+    private void Hang(BannerBundle cloth, MeshBundle bar, MeshBundle mast)
     {
         if (_meshes.Count == 0)
         {
             var (weave, split, sawn) = (_renderer.CreateMaterial(_textures[0]!), _renderer.CreateMaterial(_textures[1]!), _renderer.CreateMaterial(_textures[2]!));
 
-            // The weave's own brown out of it, so that the vertices' colours show; light shines through it.
+            // The weave's threads without its colour, which repeats every 6 cm; the vertices have the cloth's own. Light shines through it.
             var wool = new Material
             {
-                BaseColor = new float4(2, 2.5f, 3.6f, 1), Roughness = weave.Roughness, DoubleSided = true, Foliage = true, TextureScale = new float2(1 / WoodMaterials.ClothMetres, 1 / WoodMaterials.ClothMetres),
-                BaseColorTexture = weave.BaseColorTexture, NormalTexture = weave.NormalTexture, MetallicRoughnessTexture = weave.MetallicRoughnessTexture, OcclusionTexture = weave.OcclusionTexture,
+                Roughness = weave.Roughness, DoubleSided = true, Foliage = true, TextureScale = new float2(1 / WoodMaterials.ClothMetres, 1 / WoodMaterials.ClothMetres),
+                NormalTexture = weave.NormalTexture, MetallicRoughnessTexture = weave.MetallicRoughnessTexture, OcclusionTexture = weave.OcclusionTexture,
             };
             _materials.AddRange([weave, split, sawn, wool]);
 
-            // A beam without its bark.
+            // Poles without their bark, grey from the weather.
             var wood = new Material[WoodMaterials.Count];
-            Array.Fill(wood, split);
-            wood[WoodMaterials.Sawn] = sawn;
-            _meshes.AddRange([_renderer.CreateMesh(cloth.Mesh, [wool]), _renderer.CreateMesh(beam, wood)]);
-            var plan = new ChainPlan { Chains = [.. cloth.Strips.Select(static strip => new Chain(strip.Bones, strip.Tip))], IsLinked = true, Joint = Wool };
+            Array.Fill(wood, Weathered(split));
+            wood[WoodMaterials.Sawn] = Weathered(sawn);
+            _meshes.AddRange([_renderer.CreateMesh(cloth.Mesh, [wool]), _renderer.CreateMesh(bar, wood), _renderer.CreateMesh(mast, wood)]);
+            var plan = new ChainPlan { Chains = [.. cloth.Strips.Select(static strip => new Chain(strip.Bones, strip.Tip, [.. strip.Bones.Select((_, i) => i == strip.Bones.Length - 1 ? Hem : Wool)]))], IsLinked = true, Slack = 0.1f, Joint = Wool };
             (_chains, _pose) = (new SwingingChains(cloth.Skeleton, cloth.Names, plan, _recipe.Seed), new Pose(cloth.Skeleton));
         }
 
-        var size = _recipe.Cloth;
-        Add(_meshes[0], new double3(HomeBanner.Gap + (size.Width / 2), 0, 0));
-        Add(_meshes[1], new double3((_recipe.Beam.Length / 2) - HomeBanner.Anchored, 0, 0));
+        var hung = new double3(0, -HomeBanner.Below, HomeBanner.Beside);
+        Add(_meshes[0], hung, Quaternion.Identity);
+        Add(_meshes[1], hung, Quaternion.Identity);
+        Add(_meshes[2], new double3(0, -_recipe.Mast.Length / 2, 0), Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 2));
     }
 
-    private void Add(Mesh mesh, double3 at)
+    private Material Weathered(Material wood)
+    {
+        var grey = new Material
+        {
+            BaseColor = new float4(0.38f, 0.5f, 0.72f, 1), Metallic = wood.Metallic, Roughness = wood.Roughness, BaseColorTexture = wood.BaseColorTexture, NormalTexture = wood.NormalTexture,
+            MetallicRoughnessTexture = wood.MetallicRoughnessTexture, OcclusionTexture = wood.OcclusionTexture,
+        };
+        _materials.Add(grey);
+        return grey;
+    }
+
+    private void Add(Mesh mesh, double3 at, Quaternion first)
     {
         var instance = _renderer.AddMesh(mesh, new UniversePosition(_body, _site.Origin + (_site.X * at.X) + (_site.Y * at.Y) + (_site.Z * at.Z)));
         var axes = new Matrix4x4(
             (float)_site.X.X, (float)_site.X.Y, (float)_site.X.Z, 0, (float)_site.Y.X, (float)_site.Y.Y, (float)_site.Y.Z, 0,
             (float)_site.Z.X, (float)_site.Z.Y, (float)_site.Z.Z, 0, 0, 0, 0, 1);
-        var turn = Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(axes));
+        var turn = Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(axes) * first);
         instance.Rotation = new doubleQuat(turn.X, turn.Y, turn.Z, turn.W);
         _instances.Add(instance);
     }

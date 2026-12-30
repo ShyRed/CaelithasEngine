@@ -101,11 +101,11 @@ public readonly record struct HomeTower(Seed Seed, double Ahead, double Azimuth,
 /// <param name="Strips">The ground under its walls and about the fire, for the grass.</param>
 public sealed record HomeTowerPlace(StoneBuildingRecipe Recipe, HomeSite Site, double3 Fire, ImmutableArray<GrassStrip> Strips)
 {
-    /// <summary>The tower's axes with their origin where a banner's beam leaves the wall.</summary>
+    /// <summary>The tower's axes with their origin at the top of a banner's mast, in the corner that still stands high.</summary>
     /// <param name="banner">The banner.</param>
     public HomeSite BannerSite(HomeBanner banner)
     {
-        var at = banner.On(Recipe.Corners[0].Position.X);
+        var at = banner.Top(Recipe.Corners[3].Position, Recipe.Thickness);
         return Site with { Origin = Site.Origin + (Site.X * at.X) + (Site.Y * at.Y) + (Site.Z * at.Z) };
     }
 }

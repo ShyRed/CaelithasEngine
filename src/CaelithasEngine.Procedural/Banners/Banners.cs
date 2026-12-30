@@ -11,7 +11,7 @@ namespace CaelithasEngine.Procedural.Banners;
 /// </example>
 public static class Banners
 {
-    private static readonly Vector3 Madder = new(0.34f, 0.04f, 0.028f);
+    private static readonly Vector3 Madder = new(0.23f, 0.032f, 0.022f);
     private static readonly Vector3 Straw = new(0.6f, 0.42f, 0.15f);
     private static readonly Vector3 Undyed = new(0.6f, 0.53f, 0.4f);
     private static readonly Vector3 Moss = new(0.09f, 0.13f, 0.045f);

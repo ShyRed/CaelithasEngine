@@ -186,11 +186,13 @@ public sealed class SwingingChainsTests
     // Cloth of four chains, from the front, from the side and aslant, in light air and in a storm: it stays one piece. The way from chain to
     // chain never gets longer than cloth gives, nor so short that they pass through each other. What blows squarely against it lifts it more
     // than what blows along it.
-    [Fact]
-    public void Apply_LinkedInWind_StaysOnePieceOfCloth()
+    [Theory]
+    [InlineData(0.5f, 0.3f)]
+    [InlineData(0.1f, 0.8f)]
+    public void Apply_LinkedInWind_StaysOnePieceOfCloth(float slack, float closest)
     {
         var (skeleton, names, chains) = Cloth(strips: 4, bones: 6);
-        var plan = new ChainPlan { Chains = chains, IsLinked = true, Joint = new ChainJoint { Air = 1.7f, Drag = 0.5f, Flutter = 0.25f } };
+        var plan = new ChainPlan { Chains = chains, IsLinked = true, Slack = slack, Joint = new ChainJoint { Air = 1.7f, Drag = 0.5f, Flutter = 0.25f } };
         var lifts = new List<float>();
         foreach (var (x, z) in (ReadOnlySpan<(double, double)>)[(0, 5), (5, 0), (3.5, 3.5), (0, 25), (25, 0)])
         {
@@ -213,7 +215,7 @@ public sealed class SwingingChainsTests
                 lift += frame >= 200 ? (pose.Bones[6].Position.Y + 2) / 400 : 0;
             }
 
-            Assert.True(longest < 1.05f && shortest > 0.3f, $"In a wind of {x}, {z} its chains are {shortest:F2} to {longest:F2} times as far from each other as at rest.");
+            Assert.True(longest < 1.05f && shortest > closest, $"In a wind of {x}, {z} its chains are {shortest:F2} to {longest:F2} times as far from each other as at rest.");
             lifts.Add(lift);
         }
 

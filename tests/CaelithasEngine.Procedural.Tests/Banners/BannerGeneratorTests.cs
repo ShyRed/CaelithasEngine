@@ -22,7 +22,7 @@ public sealed class BannerGeneratorTests
                 var (tail, folds, strips, bones) = more;
                 var recipe = new BannerRecipe(Seed.From(seed))
                 {
-                    Edge = isSide ? BannerEdge.Side : BannerEdge.Top, Width = width, Length = length, Taper = taper, Tails = tails, TailLength = tail, Folds = folds,
+                    Edge = isSide ? BannerEdge.Side : BannerEdge.Top, Width = width, Length = length, Taper = taper, Tails = tails, TailLength = tail, Folds = folds, Wear = 0,
                     Strips = strips, Bones = bones, Bands = [new BannerBand(0.1, 0.2, Blue), new BannerBand(0.3, 0.5, Blue, Wave: 0.03)],
                 };
                 GoldenTest.CheckPure(new BannerGenerator(), recipe, (banner, golden) =>
@@ -42,7 +42,7 @@ public sealed class BannerGeneratorTests
                             Assert.InRange(MathF.Abs(across), 0, (float)(width * Math.Max(1, taper) * 0.5) + 1e-3f);
                             farthest = MathF.Max(farthest, along);
                             var share = along / length;
-                            Assert.True(level.Vertices[v].Color != Pack(Blue) || share is (> 0.0999 and < 0.2001) or (> 0.2699 and < 0.5301), $"{recipe}: blue at {share:F3}.");
+                            Assert.True(!IsLike(level.Vertices[v].Color, Blue) || share is (> 0.0999 and < 0.2001) or (> 0.2699 and < 0.5301), $"{recipe}: blue at {share:F3}.");
                             for (var i = 0; i < BoneWeights.MaxBones; i++)
                             {
                                 var (bone, part) = level.Weights[v][i];
@@ -74,7 +74,7 @@ public sealed class BannerGeneratorTests
         {
             var level = new BannerGenerator().Generate(recipe, new GenContext(new GenScratch(8 << 20))).Mesh.Levels[0];
             var farthest = level.Vertices.ToArray().MaxBy(v => recipe.Edge == BannerEdge.Top ? -v.Position.Y : v.Position.X);
-            Assert.Equal(Pack(recipe.Bands is [.., { To: 1 } foot] ? foot.Colour : recipe.Colour), farthest.Color);
+            Assert.True(IsLike(farthest.Color, recipe.Bands is [.., { To: 1 } foot] ? foot.Colour : recipe.Colour), $"{recipe} ends in {farthest.Color:X8}.");
         }
     }
 
@@ -86,6 +86,10 @@ public sealed class BannerGeneratorTests
         Assert.True(columns >= 3 && columns == Math.Floor(columns), $"{recipe}: its bands meet the cloth at {columns * columnsMeet} places.");
     }
 
-    private static uint Pack(Vector3 colour) =>
-        (uint)MathF.Round(colour.X * 255) | ((uint)MathF.Round(colour.Y * 255) << 8) | ((uint)MathF.Round(colour.Z * 255) << 16) | 0xFF00_0000u;
+    // The same colour, lighter or darker, but for rounding.
+    private static bool IsLike(uint packed, Vector3 colour)
+    {
+        var drawn = new Vector3(packed & 0xFF, (packed >> 8) & 0xFF, (packed >> 16) & 0xFF);
+        return Vector3.Distance(drawn, colour * (drawn.Length() / colour.Length())) < 2;
+    }
 }
