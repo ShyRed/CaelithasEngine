@@ -1,6 +1,6 @@
 # Swinging chains
 
-Status: chains and the air at a place built (M4 slice B12, first part); linked chains, banners and an animal's loose parts (`ChainPlan.Of`) built; shapes to bump against [planned](../plans/m4-swinging-chains.md) · Packages: `CaelithasEngine.Animation` (`SwingingChains`, `ChainPlan`), `CaelithasEngine.Procedural` (`Banners/`), `CaelithasEngine.Rendering` (`Renderer.WindAt`)
+Status: chains and the air at a place built (M4 slice B12, first part); linked chains, banners, an animal's loose parts (`ChainPlan.Of`) and shapes to bump against built; the cloak [planned](../plans/m4-swinging-chains.md) · Packages: `CaelithasEngine.Animation` (`SwingingChains`, `ChainPlan`), `CaelithasEngine.Procedural` (`Banners/`), `CaelithasEngine.Rendering` (`Renderer.WindAt`)
 
 What hangs swings: a rope, a lantern on a belt, a tail, a mane, a banner. A **Chain** is bones that hang one on another. Each lags behind what it hangs on, falls, takes the wind, and is pulled back to its place in the pose if the game wants it.
 
@@ -34,6 +34,7 @@ animal.SetPose(driver.Pose.Bones);
 | `Mass`, for its length, against the others. A lantern at the end: 50 | 1 | 1 | 1 |
 | `Air`, how strongly the air takes it along, a metre | 0.05 | 1 (canvas) to 3 | 0 to 0.1 |
 | `Flutter`, unrest in the air about it, as a share of the wind | 0 | 0.2 to 0.3 | 0 |
+| `Radius`, how far its middle keeps from a shape, in metres. A lantern: its own | 0.01 | 0.03 on a body | 0.01 |
 
 ## Decisions
 
@@ -74,6 +75,8 @@ A joint takes 0.06 µs a step in a tail that is pulled back on a moving body, an
 | Four loose chains, as many joints as a banner | 24 | 0.011 ms |
 | A person's cloak and hood, without shapes to bump against | 30 | 0.013 ms |
 
+**Shapes**, for a cloak of 25 joints and 6 of them: 16 to 118 exact tests a step and 115 to 145 comparisons of boxes, the most with the wind from behind, when it lies on the legs (counted, 12 s each of 11 cases). Testing every bone against every shape in every round took 900. What that is in time: not measured yet (`Animation.ChainJointOnShapes`).
+
 **Linked chains take more** than that, for their threads and six rounds a step: not measured yet (`Animation.ChainJointInWind` is linked now).
 
 **The sample's banner** in wind, its bending and its shadow included, on an AMD integrated GPU (RDNA 2) at Low, 1280 × 720, from the tower's foot, with and without it by turns, three rounds of 8 s in one launch [M, 2026-12-30]: −0.002, +0.059 and +0.059 ms on a GPU Frame of 17.3 ms at the median, up to +0.12 at p95. The main thread took 0.03 to 0.06 ms more, before the slanting threads and with three rounds a step instead of six.
@@ -87,6 +90,23 @@ A joint takes 0.06 µs a step in a tail that is pulled back on a moving body, an
 - **The air pushes by how squarely the cloth faces it,** worked out from the joints around. Of what blows along it only 4% counts. So a banner edge-on to the wind hangs and flutters, and one that faces it lifts.
 
 Four loose chains in one wind open like a curtain; that is why this came with the banner and not only with the cloak.
+
+## Shapes to bump against
+
+`ChainPlan.Shapes` are capsules on bones of the same body, by name (`ChainShape`): thighs under a cloak, a hip beside a lantern. They work for any chain on any body. None by default, and then a chain takes the same steps and gives the same bits as before there were any.
+
+```csharp
+Shapes = [new ChainShape("leftUpperLeg", From: Vector3.Zero, To: new Vector3(0, -0.4f, 0), FromRadius: 0.15f, ToRadius: 0.16f)]
+```
+
+- **The search comes first.** Boxes about whole chains are held against boxes about shapes, then single bones; only what is left takes the exact test, the nearest places of two lines. So a chain at the back never meets the front of a calf.
+- **Pushed twice a step,** in the second and the fifth of its six rounds, so that the threads have a round left each time to pull even again. In the last two rounds, at the same price, threads were stretched by 16%.
+- **A bone is pushed, not a joint:** both its ends by their share, so no leg slips through between two joints.
+- **A push leaves no speed behind.** What lies on a shape goes along with it and slides on it, slowed by a tenth a step. With the speed left in, cloth hopped on a leg.
+- **Shapes move evenly within a Frame,** as what a chain hangs on does: at 30 Frames a second a thigh doesn't jump into the cloth.
+- **Where a chain hangs nearer to a shape than its `Radius`,** its first bone keeps only as far as it hangs, and a push does less the nearer it is to there. Pushed out all the way, the cloak's top flew 2 cm to and fro from Frame to Frame. Hang a chain where no shape comes: a lantern on a belt 6 cm above the hip joint hung inside the thigh whenever a sharp turn threw it up.
+- **Few and large ones.** Between two that overlap a joint has nowhere to go.
+- **For a cloak** [trial, headless, 2026-12-30]: a spine, hips, thighs down to the tunic's hem and calves, with 3 cm of `Radius` and a `Slack` of 0.2. Without shapes the cloak of a person at 3 m/s with 7 m/s of wind behind gets 16 cm into the legs. With them nothing gets in by more than 0.3 cm in any of 11 cases: walk, run, turns, stops, leaps, wind from every side, at 60 and at 30 Frames a second. With 1.5 cm it was up to 2.2 cm. Without the calves a run got 3.4 cm in.
 
 ## Banners
 
@@ -109,11 +129,14 @@ var plan = new ChainPlan { Chains = [.. banner.Strips.Select(strip => new Chain(
 
 ## Known limits
 
-- Chains don't bump against anything yet: that comes with the cloak. A banner is hung where it has room to swing.
+- Chains bump against the body they hang on, and not against walls, the ground, another body or each other. A banner is hung where it has room to swing.
+- Shapes can stretch a single thread between linked chains for a moment, by up to 7% as somebody turns right about, where cloth alone gives 5%.
+- What is wedged between two shapes in a steady wind never quite rests: the middle of a cloak's hem, between the calves of somebody who stands, moves by up to 4 mm a Frame.
+- Between two chains the cloth itself is tested against nothing: over a thigh it may lie up to 2 cm lower than they do [calc]. The room of 3 cm covers it.
 - No chain hangs on another one, and none has branches.
 - A rope doesn't wind up: a bone turns the shortest way.
 - A bone's mass counts half at either end, so a single short bone swings a little slower than a stick would.
 
 ## Tests
 
-`SwingingChainsTests`: a rope of 1 m swings once in 1.67 s, within 5%, at 30, 60 and 240 Frames a second, and as a pendulum with a heavy end; it keeps every bone's length in every Frame, through a pause, a Frame of 2 s, a jump and a turn; with a pull back it comes to its pose and leaves all other bones to the bit; in wind it leans the more the harder it blows, flutters, and comes to rest after; no allocation. `ViewTests` lets a chain come to rest among cached shadows: the same pose to the bit, nothing bent, and its shadow stands still. Four linked chains stay one piece of cloth in light air and in a storm, from every side. `BannerGeneratorTests` checks any Recipe for size, bones, colours and that its bands meet the cloth. The gusts' property test is in `FoliageWindTests`, and `FoliageTests` asks `WindAt` along a line in a held wind. Costs: `Animation.ChainJointInWind` and `Animation.ChainJointOfTail` in the bench.
+`SwingingChainsTests`: a rope of 1 m swings once in 1.67 s, within 5%, at 30, 60 and 240 Frames a second, and as a pendulum with a heavy end; it keeps every bone's length in every Frame, through a pause, a Frame of 2 s, a jump and a turn; with a pull back it comes to its pose and leaves all other bones to the bit; in wind it leans the more the harder it blows, flutters, and comes to rest after; no allocation. `ViewTests` lets a chain come to rest among cached shadows: the same pose to the bit, nothing bent, and its shadow stands still. `ChainShapesTests`: a cloak on a person who runs or stands with the wind behind, turns sharply and turns right about, and a lantern on a belt, stay out of the body, and without shapes don't; a rope that lies on a ball comes to rest and falls once it is gone. Four linked chains stay one piece of cloth in light air and in a storm, from every side. `BannerGeneratorTests` checks any Recipe for size, bones, colours and that its bands meet the cloth. The gusts' property test is in `FoliageWindTests`, and `FoliageTests` asks `WindAt` along a line in a held wind. Costs: `Animation.ChainJointInWind` and `Animation.ChainJointOfTail` in the bench.
