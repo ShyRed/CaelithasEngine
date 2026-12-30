@@ -7,8 +7,8 @@ namespace CaelithasEngine.Procedural.Tests.Meshes;
 internal static class ClosedMesh
 {
     // Welds by position, as flat-shaded levels split vertices, unless two sheets of skin may touch in a place; then checks every directed edge has exactly one twin and
-    // every vertex's triangles form one fan.
-    public static void Check(DetailLevel level, string what, bool mayTouch = false)
+    // every vertex's triangles form one fan. Returns the volume inside.
+    public static double Check(DetailLevel level, string what, bool mayTouch = false)
     {
         var ids = new Dictionary<Vector3, int>();
         var indices = level.Indices;
@@ -75,5 +75,6 @@ internal static class ClosedMesh
         }
 
         Assert.True(volume > 0, $"{what}: the surface faces inwards");
+        return volume / 6;
     }
 }

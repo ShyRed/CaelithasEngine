@@ -388,6 +388,15 @@
       "hash": "fdabba39cd410678d07e5805b73503bd",
       "seeds": "0..3",
       "sheet": "2x2"
+    },
+    {
+      "out": "wood/log.png",
+      "generator": "wood",
+      "generatorVersion": 1,
+      "recipe": "wood/log.json",
+      "recipeKey": "0bab79c15e47b04d3fcf3859c7182d6b",
+      "hash": "dd1007da0e0a7b8439d5e1a8fa4f519d",
+      "seed": 5
     }
   ]
 }
