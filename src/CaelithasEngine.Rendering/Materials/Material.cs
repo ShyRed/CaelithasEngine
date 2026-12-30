@@ -81,7 +81,7 @@ public readonly struct MaterialTexture : IEquatable<MaterialTexture>
 /// </summary>
 /// <remarks>
 /// <para>
-/// Immutable: make a new one to change a surface. Give it to <see cref="Renderer.CreateMesh(ReadOnlySpan{Views.MeshVertex}, ReadOnlySpan{uint}, ReadOnlySpan{Views.MeshDetailLevel}, Material, Views.VertexKind)"/>;
+/// Immutable but for <see cref="Emissive"/>: make a new one to change a surface. Give it to <see cref="Renderer.CreateMesh(ReadOnlySpan{Views.MeshVertex}, ReadOnlySpan{uint}, ReadOnlySpan{Views.MeshDetailLevel}, Material, Views.VertexKind)"/>;
 /// a loaded Cooked Mesh brings its glTF materials. The renderer gives each material in use one 64-byte record on the
 /// GPU, which every View reads, and samples its textures through one bindless set. It keeps both until
 /// <see cref="Renderer.RemoveMaterial"/>.
@@ -115,7 +115,13 @@ public sealed class Material
     public float Roughness { get; init; } = 1;
 
     /// <summary>Emitted luminance per channel in cd/m², multiplied with <see cref="EmissiveTexture"/>. None by default.</summary>
-    public float3 Emissive { get; init; }
+    /// <remarks>
+    /// The one value that may change while it is drawn: set it on the main thread, each Frame if need be, and every mesh with this
+    /// material shows it from the next Frame on, as coals that cool. What shall glow by itself needs a material, and so a mesh, of its
+    /// own. Seen from the dark it keeps its colour, as fire does (<see cref="PostEffects.HoldColorStops"/>), and it lights nothing: give
+    /// it a <see cref="CaelithasEngine.Rendering.LocalLight"/> for that.
+    /// </remarks>
+    public float3 Emissive { get; set; }
 
     /// <summary>Scales the normal map's X and Y. 1 by default.</summary>
     public float NormalScale { get; init; } = 1;

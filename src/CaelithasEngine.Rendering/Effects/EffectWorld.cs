@@ -221,6 +221,7 @@ internal sealed class EffectWorld(ViewContent content)
             running.Beat = i == 0 ? beat : running.Beat;
             light.Candela = given.Candela * running.Run.Strength * beat;
             var up = running.Up * (1 / Math.Max(running.Up.Length(), 1e-9));
+            light.Cone = given.Cone > 0 ? new LightCone(up, 0, given.Cone) : null;
             light.Position = new UniversePosition(running.Position.Frame, running.Position.Offset + (up * given.Height) + new double3(shift.X, shift.Y, shift.Z));
         }
     }
