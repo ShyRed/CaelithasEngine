@@ -340,9 +340,35 @@ public sealed class TerrainRenderingTests : IDisposable
         Assert.True(Difference(hexHere, hexNext) > 8, $"Read through hexagons it differs by only {Difference(hexHere, hexNext):F1} after seven repeats.");
         Assert.True(Difference(hexBefore, hexAfter) < 0.5, $"Read through hexagons it differs by {Difference(hexBefore, hexAfter):F1} across their period.");
         Assert.InRange(Mean(hexHere) / Mean(here), 0.93, 1.07);
+
+        // Pale plates on dark ground have some grey at their edges. Where hexagons meet, a mix has more of it, and where the higher one shows most of that is gone.
+        var g = new TextureGraphBuilder();
+        var plates = g.Levels(g.Noise(NoiseKind.Fbm, 4, 1, 1), 0.49, 0.51);
+        var recipe = new MaterialRecipe(Seed.From(1), g.Build(new MaterialChannels(g.Map(plates, [new ColourStop(0, 0.05, 0.05, 0.05), new ColourStop(1, 0.6, 0.6, 0.6)]), g.HeightToNormal(g.Constant(0), 0), plates, g.Constant(1), g.Constant(1), g.Constant(0))), 256);
+        var maps = generator.Generate(recipe, context);
+        var usual = terrain.Material;
+        var (greyEdges, greyMixed, greyHigher) = (Grey(HexJoin.Mixed, hexTiled: false), Grey(HexJoin.Mixed), Grey(HexJoin.Higher));
+        TestContext.Current.TestOutputHelper?.WriteLine($"grey {greyEdges:P1} without hexagons, {greyMixed:P1} mixed, {greyHigher:P1} by height");
+        Assert.True(
+            greyMixed > greyEdges + 0.05 && greyHigher - greyEdges < 0.5 * (greyMixed - greyEdges),
+            $"{greyEdges:P1} of the pixels are grey without hexagons, {greyMixed:P1} with them mixed, {greyHigher:P1} where the higher one shows.");
+        terrain.Material = usual;
+
         renderer.Settings = renderer.Settings with { HexTiling = false };
         Assert.True(Difference(here, From(0)) < 2, "A Quality without hexagons still draws them.");
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
+
+        // The share of pixels that are neither as dark nor as bright as nearly all are.
+        double Grey(HexJoin join, bool hexTiled = true)
+        {
+            var plate = new TerrainLayer(renderer.CreateMaterial(maps, heightScale: 0, hexJoin: join));
+            terrain.Material = new TerrainMaterial { Shore = plate, Flat = plate, Steep = plate, HexTiled = hexTiled };
+            var shot = From(0);
+            var light = Enumerable.Range(0, shot.Width * shot.Height).Select(k => (double)shot.Samples[(k * shot.Channels) + 1]).ToArray();
+            var sorted = light.Order().ToArray();
+            var (dark, bright) = (sorted[sorted.Length / 20], sorted[sorted.Length * 19 / 20]);
+            return light.Count(one => one > dark + (0.25 * (bright - dark)) && one < bright - (0.25 * (bright - dark))) / (double)light.Length;
+        }
 
         // Straight down from 12 m, so many repeats along an axis of the body from the middle of a face.
         PngImage From(double repeats)
@@ -352,12 +378,12 @@ public sealed class TerrainRenderingTests : IDisposable
             var walker = new GroundCamera(surface, terrain.Centre, place / place.Length(), North) { EyeHeight = 12, Pitch = -1.5 };
             var view = renderer.AddView(walker.Camera);
             Settle(host, terrain);
-            Texture[] maps = [.. terrain.Layers!.SelectMany(m => new[] { m.BaseColorTexture, m.NormalTexture, m.MetallicRoughnessTexture, m.HeightTexture }).Select(slot => slot.Current).OfType<Texture>()];
+            Texture[] textures = [.. terrain.Layers!.SelectMany(m => new[] { m.BaseColorTexture, m.NormalTexture, m.MetallicRoughnessTexture, m.HeightTexture }).Select(slot => slot.Current).OfType<Texture>()];
             Eventually.Until(
                 () =>
                 {
                     host.Client.RunFrame();
-                    return maps.All(map => map.ResidentLevel == 0);
+                    return textures.All(map => map.ResidentLevel == 0);
                 },
                 "every map at full detail");
             var file = folder.Combine("out", $"{shots++}.png");
