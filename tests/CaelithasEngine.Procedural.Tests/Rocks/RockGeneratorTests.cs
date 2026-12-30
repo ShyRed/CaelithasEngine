@@ -2,6 +2,7 @@ using System.Numerics;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Procedural.Meshes;
 using CaelithasEngine.Procedural.Rocks;
+using CaelithasEngine.Procedural.Tests.Meshes;
 using CsCheck;
 
 namespace CaelithasEngine.Procedural.Tests.Rocks;
@@ -109,7 +110,7 @@ public sealed class RockGeneratorTests
             var bundle = new RockGenerator().Generate(recipe, new GenContext(new GenScratch(Scratch)));
             for (var n = 0; n < MeshBundle.LevelCount; n++)
             {
-                AssertClosedManifold(bundle.Levels[n], $"{recipe.Shape} seed {recipe.Seed} level {n}");
+                ClosedMesh.Check(bundle.Levels[n], $"{recipe.Shape} seed {recipe.Seed} level {n}");
             }
         }
     }
@@ -166,7 +167,7 @@ public sealed class RockGeneratorTests
                 var level = bundle.Levels[n];
                 Assert.InRange(level.Triangles, n == 0 ? recipe.Details.Of(0) / 2 : 4, recipe.Details.Of(n));
                 Assert.True(n == 0 || level.Triangles < bundle.Levels[n - 1].Triangles, $"{recipe.Shape} seed {i}: level {n} is not smaller than level {n - 1}");
-                AssertClosedManifold(level, $"{recipe.Shape} seed {i} level {n}");
+                ClosedMesh.Check(level, $"{recipe.Shape} seed {i} level {n}");
             }
 
             return scratch;
@@ -219,71 +220,6 @@ public sealed class RockGeneratorTests
 
         golden.Add(bundle.Physics.Hulls[0].Points).Add(bundle.Physics.Mass);
         return golden.ToString();
-    }
-
-    // Welds by position, as flat-shaded levels split vertices, then checks every directed edge has exactly one twin and
-    // every vertex's triangles form one fan.
-    private static void AssertClosedManifold(DetailLevel level, string what)
-    {
-        var ids = new Dictionary<Vector3, int>();
-        var indices = level.Indices;
-        var corners = new int[indices.Length];
-        for (var k = 0; k < indices.Length; k++)
-        {
-            var position = level.Vertices[(int)indices[k]].Position;
-            if (!ids.TryGetValue(position, out var id))
-            {
-                id = ids.Count;
-                ids.Add(position, id);
-            }
-
-            corners[k] = id;
-        }
-
-        var edges = new Dictionary<(int, int), int>();
-        var fans = new Dictionary<int, Dictionary<int, int>>();
-        var volume = 0.0;
-        for (var t = 0; t < corners.Length; t += 3)
-        {
-            var (a, b, c) = (corners[t], corners[t + 1], corners[t + 2]);
-            Assert.True(a != b && b != c && a != c, $"{what}: triangle {t / 3} repeats a vertex");
-            foreach (var (from, to, other) in (ReadOnlySpan<(int, int, int)>)[(a, b, c), (b, c, a), (c, a, b)])
-            {
-                Assert.True(edges.TryAdd((from, to), t), $"{what}: edge {from}-{to} is used twice in one direction");
-
-                // Around vertex `from`, this triangle leads from `to` to `other`.
-                if (!fans.TryGetValue(from, out var fan))
-                {
-                    fans[from] = fan = [];
-                }
-
-                Assert.True(fan.TryAdd(to, other), $"{what}: vertex {from} has a non-manifold fan");
-            }
-
-            var (pa, pb, pc) = (level.Vertices[(int)indices[t]].Position, level.Vertices[(int)indices[t + 1]].Position, level.Vertices[(int)indices[t + 2]].Position);
-            volume += Vector3.Dot(pa, Vector3.Cross(pb, pc));
-        }
-
-        foreach (var (from, to) in edges.Keys)
-        {
-            Assert.True(edges.ContainsKey((to, from)), $"{what}: edge {from}-{to} has no twin, so the surface is open");
-        }
-
-        foreach (var (vertex, fan) in fans)
-        {
-            var start = fan.Keys.First();
-            var next = start;
-            var steps = 0;
-            do
-            {
-                next = fan[next];
-                steps++;
-            }
-            while (next != start && steps <= fan.Count);
-            Assert.True(steps == fan.Count, $"{what}: the triangles around vertex {vertex} form more than one fan");
-        }
-
-        Assert.True(volume > 0, $"{what}: the surface faces inwards");
     }
 
     // The supporting planes of the hull of some points, outward normals unit: by brute force over triples, an oracle

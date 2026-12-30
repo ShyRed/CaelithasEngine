@@ -23,7 +23,7 @@ internal static class ValleyShape
     public const double EdgeBroad = 0.45, EdgeNear = 0.3, EdgeTurn = 0.7, EdgeFine = 0.5;
 
     /// <summary>Over how many metres the hills' foot begins.</summary>
-    public const double Foot = 40;
+    public const double Begins = 40;
 
     /// <summary>How wide a slope is: a part, a share of the river's width, or a share of the hills' height if that is more.</summary>
     public const double Span = 300, SpanShare = 0.2, SpanOfHills = 1.1;
@@ -31,8 +31,16 @@ internal static class ValleyShape
     /// <summary>How the hills' height is made up: at the slope's top, by the crests between the rivers, and by the noise.</summary>
     public const double Base = 0.28, Crest = 0.5, Own = 0.62;
 
+    /// <summary>What is left of the hills beside a river that lies higher than their foot: they reach up as high as the land around, and at least
+    /// this share of their height over the river. Over what width the two limits go over into the rest, squared.</summary>
+    public const double LeastStands = 0.15, StandsRound = 0.01, StandsRoundTop = 0.004;
+
     /// <summary>How far from a river the crests stand.</summary>
     public const double CrestWay = 2_100;
+
+    /// <summary>How far apart a Node's points may lie at most for small rivers to be in its ground: as far as crests stand from a river. Farther apart
+    /// they can't hold a valley and the crests beside it, only a dent here and there, and laying out all rivers between them is dear.</summary>
+    public const double Holds = CrestWay;
 
     /// <summary>How far the smooth ground lies below the hills' middle, as a share of their height, and over what way from a river it is
     /// reached: at least, and as a share of how high that is.</summary>
@@ -64,11 +72,12 @@ internal static class ValleyShape
     public const double Gully = 640, GullyNarrower = 0.47, GullyDeep = 1.45 * 0.8, GullyLess = 0.78;
 
     /// <summary>Of how many bends in a reach its valley follows them in full, and from how many on not at all. What isn't followed counts as
-    /// river for this share.</summary>
-    public const double Follows = 5, FollowsNone = 9, Belt = 0.1;
+    /// river for this share. How far the widest of its bends swings, of what they may.</summary>
+    public const double Follows = 5, FollowsNone = 9, Belt = 0.1, Swung = 0.6;
 
-    /// <summary>How far from the water a bank shapes the ground.</summary>
-    public const float Bank = 260;
+    /// <summary>How far from the water a bank shapes the ground: a part and so many widths of the river, up to a most. It fades over all but its
+    /// first <see cref="BankWhole"/>.</summary>
+    public const double Bank = 60, BankWidths = 4, BankMost = 260, BankWhole = 60.0 / 260;
 
     /// <summary>The hills' height as a share of the strength of the ground's noise.</summary>
     public const double OfStrength = 0.7;
@@ -77,10 +86,24 @@ internal static class ValleyShape
     /// quarter as wide, would have walls without it.</summary>
     public const double Highest = 2_600;
 
+    /// <summary>How far the banks of a river so wide shape the ground.</summary>
+    public static double BankOf(double width) => Math.Min(BankMost, Bank + (BankWidths * width));
+
     /// <summary>The height of the hills for a strength of the ground's noise.</summary>
     public static double Hills(double strength)
     {
         var (hills, share) = (OfStrength * strength, OfStrength * strength / Highest);
         return hills / Math.Sqrt(1 + (share * share));
     }
+
+    /// <summary>The same where the smooth ground lies so high: near the sea's level hills are lower.</summary>
+    public static double Tall(double strength, double smooth)
+    {
+        var tall = Hills(strength);
+        var room = Math.Abs(smooth) + 8;
+        return tall * (room / (room + (0.5 * tall)));
+    }
+
+    /// <summary>What hills so tall stand on away from any river.</summary>
+    public static double Foot(double smooth, double tall) => smooth - (Low * tall);
 }

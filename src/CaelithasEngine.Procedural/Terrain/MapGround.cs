@@ -79,29 +79,35 @@ internal sealed class MapGround : IHeightField
     /// <see cref="Rivers"/>.</summary>
     /// <param name="direction">A unit direction.</param>
     /// <param name="change">The region's change there, in metres.</param>
+    /// <param name="small">Its small rivers.</param>
     /// <param name="isSparse">As for <see cref="RiverField.Look"/>.</param>
     /// <param name="grid">As for <see cref="IHeightField"/>.</param>
     /// <param name="water">The river's water.</param>
     [HotPath]
-    public double Height(double3 direction, double change, bool isSparse, double grid, out RiverWater water)
+    public double Height(double3 direction, double change, RiverCells? small, bool isSparse, double grid, out RiverWater water)
     {
-        Rivers!.Look(direction, isSparse, out var place);
+        Rivers!.Look(direction, small, isSparse, out var place);
         var strength = _shape.StrengthAt(direction, grid, out var rise);
         change += rise;
-        return Rivers.Height(ref place, strength, Smooth(direction, strength) + change, Noise(direction, strength) + change, out water);
+        return Rivers.Height(ref place, strength, Smooth(direction, strength) + change, Noise(direction, strength) + change, out water, grid);
     }
 
-    /// <summary>The same for two changes, with one look at the rivers.</summary>
+    /// <summary>The same for two changes, with one look at the rivers where those are the same.</summary>
     [HotPath]
-    public (double Now, double Before) Heights(double3 direction, double change, double changeBefore, bool isSparse, double grid, out RiverWater water)
+    public (double Now, double Before) Heights(double3 direction, double change, double changeBefore, RiverCells? small, RiverCells? smallBefore, bool isSparse, double grid, out RiverWater water)
     {
-        Rivers!.Look(direction, isSparse, out var place);
+        Rivers!.Look(direction, smallBefore, isSparse, out var place);
         var strength = _shape.StrengthAt(direction, grid, out var rise);
         (change, changeBefore) = (change + rise, changeBefore + rise);
         var smooth = Smooth(direction, strength);
         var noise = Noise(direction, strength);
         var before = Rivers.Height(ref place, strength, smooth + changeBefore, noise + changeBefore, out _);
-        return (Rivers.Height(ref place, strength, smooth + change, noise + change, out water), before);
+        if (!ReferenceEquals(small, smallBefore))
+        {
+            Rivers.Look(direction, small, isSparse, out place);
+        }
+
+        return (Rivers.Height(ref place, strength, smooth + change, noise + change, out water, grid), before);
     }
 
     /// <summary>How hills too small for a far Node's grid slope at a direction, per unit of it: for its light only
@@ -123,7 +129,7 @@ internal sealed class MapGround : IHeightField
 
     // Of a small Node by nine of its points: between them the ground lies no farther off than from any grid as wide. Of a large one by the ranges
     // of all it is made of: the smooth ground, the hills on it, and the rivers' levels with the hills beside them.
-    private HeightRange BoundsWithRivers(NodeId node, double least, double most, BodyField? change)
+    private HeightRange BoundsWithRivers(NodeId node, double least, double most, BodyField? change, RiverCells? small, in RiverLevels levels)
     {
         var rivers = Rivers!;
         var (_, strongest) = _strength.Range(node);
@@ -134,7 +140,7 @@ internal sealed class MapGround : IHeightField
             for (var k = 0; k < 9; k++)
             {
                 var place = CubeSphere.LatticeDirection(node, k % 3, k / 3, 2);
-                var height = Height(place, change?.Sample(place) ?? 0, isSparse: true, grid: 0, out _);
+                var height = Height(place, change?.Sample(place) ?? 0, small, isSparse: true, grid: 0, out _);
                 (lowest, highest) = (Math.Min(lowest, height), Math.Max(highest, height));
             }
 
@@ -144,8 +150,8 @@ internal sealed class MapGround : IHeightField
             var off = OwnError(node, level) + _smoothErrors[level] + (rivers.Size * ValleyLimits.MostOff(rivers.SpacingOf(level), hills, rivers.Width)) + 0.05;
             // A wide river may run between the nine, and on low land its bed is most of the relief: no deeper than the deepest, nor than
             // a bank falls over the Node.
-            var (deepest, top) = rivers.LevelsIn(node);
-            var cut = deepest <= top ? Math.Min(rivers.Deepest, SurfaceChunk.Quads * rivers.Size * rivers.SpacingOf(node.Level)) : 0;
+            var (deepest, top, deep) = levels;
+            var cut = deepest <= top ? Math.Min(deep, SurfaceChunk.Quads * rivers.Size * rivers.SpacingOf(node.Level)) : 0;
             return RockyGround.Padded(Math.Min(lowest - off, Math.Max(deepest, lowest - off - cut)), highest + off);
         }
 
@@ -165,7 +171,7 @@ internal sealed class MapGround : IHeightField
         hills *= rivers.Size;
         var rough = Math.Min(45 * rivers.Size, 0.3 * hills) + 1;
         (low, high) = (low - (0.6 * hills), high + (1.4 * WideHills * hills));
-        var (bed, water) = rivers.LevelsIn(node);
+        var (bed, water, _) = levels;
         if (bed <= water)
         {
             (low, high) = (Math.Min(low, bed), Math.Max(high, water + (1.95 * WideHills * hills) + 30));
@@ -251,19 +257,21 @@ internal sealed class MapGround : IHeightField
     }
 
     /// <summary>As <see cref="ISurface.Bounds"/>.</summary>
-    public HeightRange Bounds(NodeId node) => Bounds(node, 0, 0);
+    public HeightRange Bounds(NodeId node) => Bounds(node, 0, 0, null, null, Rivers?.LevelsIn(node) ?? RiverLevels.None);
 
     /// <summary>Bounds on this ground with a change on top that lies in a range of its own.</summary>
     /// <param name="node">The Node.</param>
     /// <param name="least">The change's least value in it.</param>
     /// <param name="most">Its largest.</param>
-    /// <param name="change">The change; null for none.</param>
+    /// <param name="change">The change; null for none, or for a Node of several regions.</param>
+    /// <param name="small">The same of small rivers.</param>
+    /// <param name="levels">Those of all rivers in it.</param>
     [HotPath]
-    public HeightRange Bounds(NodeId node, double least, double most, BodyField? change = null)
+    public HeightRange Bounds(NodeId node, double least, double most, BodyField? change, RiverCells? small, in RiverLevels levels)
     {
         if (Rivers is not null)
         {
-            return BoundsWithRivers(node, least, most, change);
+            return BoundsWithRivers(node, least, most, change, small, levels);
         }
 
         var centre = RockyGround.Centre(node, out var reach);

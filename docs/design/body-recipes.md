@@ -44,8 +44,9 @@ Ranges are proposals [A]; each slice settles its own. Everything not set is deri
 | Contrast between places; swing of the seasons | 0 to 3 times the derived (built) | 0: the same everywhere, or all year | W4a |
 | Air pressure | 0 to 10 bar (built); from mass, light and Seed unless set, 1 without an orbit | Airless | W4a |
 | Rainfall | Mean rain over sea and land in metres a year, 0 to 5 (`Rainfall`), and 0 to 3 times it or the derived (`RainFactor`) (built) | 0: no rain and no rivers. Hollows still count as lakes until dry basins come (W5g). Rain on a body without a sea needs the first form; without air there is none | W4b |
-| Smallest river | 1 m to 100 km wide (`SmallestRiver`), 10 m unless set (built for large rivers) | Wider than any: no river, only valleys | W5d |
-| Valleys | How far water has shaped the small hills, 0 to 1 (`Valleys`) (built for large rivers); by how much runs off the land unless set | 0: hills of noise, and no river has a bed | W5e |
+| Smallest river | 1 m to 100 km wide (`SmallestRiver`), 10 m unless set (built) | Wider than any: no river, only valleys | W5d |
+| Smallest dry valley | By how wide its river was, 1 m to 100 km (`SmallestValley`); half of the smallest river unless set (built) | As wide as the smallest river: no dry valleys, and far ground is made faster | W5e |
+| Valleys | How far water has shaped the small hills, 0 to 1 (`Valleys`) (built); by how much runs off the land unless set | 0: hills of noise, and no river has a bed | W5e |
 | Volcano chains; old ranges; heights of volcanoes; single ones by hand | 0 to 10 times Earth's each, 0 unless asked; 0 to 3 times; up to 64 pins (built, [rules](body-landforms.md)) | No volcano; no worn range | W3b |
 | Archipelagos; their islands' land, height, spacing, clumping, unevenness | 0 to 10 times Earth's, 0 unless asked; each in its own range; pins (built, [rules](body-landforms.md#archipelagos)) | No small islands; flat rocks or single mountains among them | W3b |
 | Craters: Resurfacing Age; how many, how worn, how large; single ones by hand | 0 to 4,200 million years, 0 unless asked; 0 to 3 times each (built) | No crater; the Moon's highlands | W3c |

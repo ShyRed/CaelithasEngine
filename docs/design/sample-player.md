@@ -16,9 +16,18 @@ Ground, trunks, rocks, the wall and the tower stop the player. They jump, slide 
 - **Trunks, not limbs:** a limb hidden in leaves would stop a head for no reason one sees.
 - **One way to look around:** mouse, stick and arrow keys all go through `EyeCamera.LookBy`.
 
+## From behind
+
+The view goes behind the player by V, a press on the right stick, or Settings, Camera, and the wheel brings it nearer or farther. It is a [Follow Camera](follow-camera.md) on the body's Eye Camera, and what stops the player stops it too. The settings keep both.
+
+- **Off by default** until the player has a person's figure ([m4-person.md](../plans/m4-person.md)). Until then a small stone walker on two legs stands in for them (`PlayerFigure`), made when somebody first looks from behind. It turns to where the player walks, stays on its feet in a leap, and carries no torch.
+- **What asks where the player is** asks the Ground Camera, which stays at their eyes: forest, grass, torch and Camera Stops don't see the difference.
+- **While the player has no body,** on a new world or in a run without `--on-foot`, the view stays at their eyes.
+- **A Scripted Run** looks from behind with `--behind 3.5`, whatever the settings say, and goes back with `--behind off`.
+
 ## Settings
 
-Under Settings, Camera, and in the `KingdomsControls` section of the settings file: the field of view from bottom to top, 50 to 90 degrees, the mouse's speed, the stick's speed and both inversions. A Scripted Run has 65 degrees whatever is set.
+Under Settings, Camera, and in the `KingdomsControls` section of the settings file: the field of view from bottom to top, 50 to 90 degrees, the mouse's speed, the stick's speed, both inversions, and the view from behind with its distance. A Scripted Run has 65 degrees whatever is set.
 
 ## Numbers
 
