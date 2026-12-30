@@ -114,7 +114,11 @@ internal sealed class PlaceClasses
         _highestOverWater = _table.Any(row => row.OverWater is not (null, null)) ? _table.Max(row => Math.Max(row.OverWater.From ?? 0, row.OverWater.To ?? 0)) : double.NegativeInfinity;
         _edges = [.. _table.SelectMany(row => (double?[])[row.Slope.From, row.Slope.To]).OfType<double>().Distinct().Order()];
         _asksForBeds = _table.Any(row => row.LakeBed is not (null, null));
-        _highestOverWater = _asksForBeds ? Math.Max(_highestOverWater, 3) : _highestOverWater;
+
+        // A bed is known by its liquid's level, which on its floor lies under the ground by half a metre and what that is uneven. So levels are also read where
+        // none comes that near to the ground; and as far up as a lake shapes land where a row asks for what lies outside the edge.
+        var overBed = _table.Any(row => row.LakeBed is not (null, null) and not (>= 0, _)) ? LakeField.ReachOf(1).Over : 1;
+        _highestOverWater = _asksForBeds ? Math.Max(_highestOverWater, overBed) : _highestOverWater;
         _rules = [.. _table.Rules.Select(rule => (rule.Steeper is { } steeper ? DetMath.Cos(steeper * (Math.PI / 180)) : double.NaN, rule.Reach))];
         _allRules = _rules.Length == 64 ? ulong.MaxValue : (1UL << _rules.Length) - 1;
         _allRows = (1UL << _table.Count) - 1;

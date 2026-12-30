@@ -471,6 +471,12 @@ public sealed class LakeTests
 
         Assert.InRange(salty, 100, int.MaxValue);
 
+        // The map has it too, but not for a body whose ground has no beds.
+        Assert.Contains("salt flat", Names(arid));
+        Assert.DoesNotContain("salt flat", Names(arid with { Lakes = new Lakes { Evaporation = 1 } }));
+
+        static IEnumerable<string> Names(BodyRecipe of) => SharedBodies.Bake(of).Layer<byte>("class") is var rows ? Enumerable.Range(0, 6 * 64 * 64).Select(cell => of.SurfaceClasses[rows[cell]].Name).Distinct() : [];
+
         // A lake is frozen for as much of the year as its air is, all of it on a frozen world.
         var cold = BodyRecipe.Frozen with { Seed = 1, Lakes = Lakes.Natural };
         var ice = SharedBodies.Bake(cold);
