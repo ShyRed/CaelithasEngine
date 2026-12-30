@@ -32,6 +32,9 @@ public readonly record struct Landforms : IRecipe
     /// <summary>The most of a kind, in times Earth's.</summary>
     public const double MostAmount = 10;
 
+    /// <summary>The most of <see cref="YoungRanges"/>.</summary>
+    public const double MostYoungRanges = 2;
+
     private readonly LandformPins? _pins;
 
     /// <summary>Creates none of any kind; change it with <c>with</c>.</summary>
@@ -39,7 +42,8 @@ public readonly record struct Landforms : IRecipe
     {
     }
 
-    /// <summary>As much of every kind as the body would have by itself, from its Seed and mass; but no <see cref="Archipelagos"/> and no craters yet.</summary>
+    /// <summary>As much of every kind as the body would have by itself, from its Seed and mass; but no <see cref="Archipelagos"/>, no
+    /// <see cref="YoungRanges"/> and no craters yet, which change the ground of every planet made this way.</summary>
     public static Landforms Natural { get; } = new() { VolcanoChains = null, SteepVolcanoes = null, OldRanges = null };
 
     /// <summary>How many hotspots under the crust build volcanoes, 0 to <see cref="MostAmount"/> times Earth's. A plate that
@@ -54,6 +58,11 @@ public readonly record struct Landforms : IRecipe
     /// <summary>How many worn mountain ranges lie inside continents, 0 to <see cref="MostAmount"/> times Earth's: long, broad and low, where
     /// plates met long ago. A body with little land has room for few.</summary>
     public double? OldRanges { get; init; } = 0;
+
+    /// <summary>How far mountain land that still rises stands in walls and sharp crests, 0 to <see cref="MostYoungRanges"/>: 1 is like the
+    /// Alps, 0 leaves it to soft hills. It moves no river, no coast and no lake, and leaves worn ranges, volcanoes and low hills as they
+    /// are. It needs no other Bake: only the ground close up changes.</summary>
+    public double? YoungRanges { get; init; } = 0;
 
     /// <summary>How much of a body's shelves is thick with small islands, 0 to <see cref="MostAmount"/> times Earth's: archipelagos such as the
     /// Baltic's or Dalmatia's, some 100 to 500 km wide, with some 30 islands of over 1 km² on each 1,000 km². What they are like says
@@ -109,6 +118,12 @@ public readonly record struct Landforms : IRecipe
             writer.Write(OldRanges);
         }
 
+        if (YoungRanges is not 0)
+        {
+            writer.Write("young-ranges");
+            writer.Write(YoungRanges);
+        }
+
         if (Archipelagos is not 0)
         {
             writer.Write("archipelagos");
@@ -151,6 +166,7 @@ public readonly record struct Landforms : IRecipe
         VolcanoChains = BodyRecipe.Within(name, nameof(VolcanoChains), VolcanoChains, 0, MostAmount),
         SteepVolcanoes = BodyRecipe.Within(name, nameof(SteepVolcanoes), SteepVolcanoes, 0, MostAmount),
         OldRanges = BodyRecipe.Within(name, nameof(OldRanges), OldRanges, 0, MostAmount),
+        YoungRanges = BodyRecipe.Within(name, nameof(YoungRanges), YoungRanges, 0, MostYoungRanges),
         Archipelagos = BodyRecipe.Within(name, nameof(Archipelagos), Archipelagos, 0, MostAmount),
         Islands = Islands.Nearest(name),
         ResurfacingAge = BodyRecipe.Within(name, nameof(ResurfacingAge), ResurfacingAge, 0, CraterField.Oldest),

@@ -92,6 +92,9 @@ internal static class ValleyLimits
         return column;
     }
 
+    /// <summary>How far apart the points of a column's grid lie at most.</summary>
+    public static double SpacingOf(int column) => Widest / (1 << column);
+
     /// <summary>Which row a height of hills is looked up in.</summary>
     public static int RowOf(double hills)
     {

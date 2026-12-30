@@ -44,15 +44,17 @@ public sealed class LandformTests
     [Fact]
     public void Report_WhereTheAmountIsLeftToTheBody_SaysTheOneItIsMadeWith()
     {
-        var open = new BodyRecipe { Seed = 5, Landforms = Landforms.Natural };
+        var open = new BodyRecipe { Seed = 5, Landforms = Landforms.Natural with { YoungRanges = null } };
         var told = open.Check().Landforms;
         Assert.InRange(told.VolcanoChains!.Value, 0.3, 2);
         Assert.InRange(told.SteepVolcanoes!.Value, 0.3, 2);
         Assert.InRange(told.OldRanges!.Value, 0.3, 2);
+        Assert.InRange(told.YoungRanges!.Value, 0.6, 1.4);
         Assert.InRange((open with { Landforms = open.Landforms with { Archipelagos = null } }).Check().Landforms.Archipelagos!.Value, 0.3, 2);
         Assert.Equal(0, (open with { OceanShare = 1, Landforms = open.Landforms with { Archipelagos = null } }).Check().Landforms.Archipelagos);
         Assert.Equal(SharedBodies.Plain(SharedBodies.Ground(open with { Landforms = told }, 64)), SharedBodies.Plain(SharedBodies.Ground(open, 64)));
         Assert.Equal(0, (open with { Tectonics = new Tectonics { Style = TectonicStyle.None } }).Check().Landforms.OldRanges);
+        Assert.Equal(0, (open with { Tectonics = new Tectonics { Style = TectonicStyle.None } }).Check().Landforms.YoungRanges);
         Assert.Equal(0, (open with { Radius = 1_000_000 }).Check().Landforms.VolcanoChains);
 
         // Craters: a dead body keeps them longest. One with a sea has none, whatever is asked, and says so.

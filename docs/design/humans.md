@@ -1,6 +1,6 @@
 # Humans
 
-Status: designed, nothing built ([ADR 0026](../adr/0026-human-generator.md), [ADR 0027](../adr/0027-human-content-rule.md)); the first stage is M4's slice B8 ([plan](../plans/m4-person.md)) · Packages: `CaelithasEngine.Procedural`, the import in `tools/CaelithasEngine.Cook`
+Status: the base data is packed; the Generator is being built ([ADR 0026](../adr/0026-human-generator.md), [ADR 0027](../adr/0027-human-content-rule.md)); the first stage is M4's slice B8 ([plan](../plans/m4-person.md)) · Packages: `CaelithasEngine.Procedural`, the import in `tools/CaelithasEngine.Cook`
 
 A **Human** is a person from the human **Generator**: a real body from sliders, on a Skeleton, dressed in Garments. How it moves is [animation.md](animation.md)'s, how it bends [posed-meshes.md](posed-meshes.md)'s, what stops it [characters.md](characters.md)'s.
 
@@ -21,11 +21,13 @@ The engine has no opinion on nudity, body shape, gore or age ratings. **What a g
 
 ## Data
 
+- **In the package:** `engine/humans/body.bin`, 0.46 MB inside `CaelithasEngine.Procedural`, read the first time somebody makes a Human. Packed by `Cook --human-base <MakeHuman's data> --source <address and commit> --out <assets folder>`; the same files give the same bytes. `provenance-human-body.json` beside it lists all 27 with hash, licence and owners, and ships with the notices.
 - **Taken in the first stage:** the base mesh, 24 shapes of grown-ups (6 for the base forms, 18 for muscle and weight), the default skeleton and its Bone Weights. Each names CC0 in the file itself.
-- **The import takes files by a list of names,** and looks for the licence in each. It refuses MakeHuman's genital, bulge and pregnancy shapes by name, and drops the mesh's hidden helper for them.
-- **Hidden helpers it keeps:** a skirt and tights that follow every slider, for Garments, the eyes, and the marks the joints are worked out from.
-- **Weights** of MakeHuman's 163 bones are added up onto ours.
-- **Ancestries** are an even mix of the three MakeHuman has, with no slider. One needs a neutral name first (ADR 0026).
+- **The import takes files by a list of names,** and looks for the licence in each. A folder that holds a genital, bulge or pregnancy shape, or a child's, is refused by the file's name, and the mesh's hidden helper for genitals is dropped.
+- **Hidden helpers it keeps:** a skirt and tights that follow every slider, for Garments, the eyes, and the marks the joints are worked out from. Hair, teeth, tongue and lashes are left out until a face is open.
+- **Weights** stay those of MakeHuman's 163 bones. The Generator adds them up onto ours, so more bones of ours need no new import.
+- **Whole numbers:** places in tenths of a millimetre, weights in thousandths. All that is made from them can be the same on every machine.
+- **Ancestries** are an even mix of the three MakeHuman has, made at import, with no slider. One needs a neutral name first (ADR 0026).
 - **Age:** about 25 years only.
 
 ## Garments

@@ -22,6 +22,7 @@ A **Lookout** is a place on a generated body with something to see, and the way 
 From a person's height, in 48 directions and up to 90 km; a quarter of the way round is one picture (`LookoutSight`):
 
 - **What stands high:** land beyond 4 km, by its angle over the horizon and over what is closer. A single peak in the middle counts nearly as much as a range. A **steep volcano** is told apart by the map's layer `steep`.
+- **The tallest thing at any side of the picture** (`Tallest`), from 1.5 km on: a wall beside a valley. It counts in full there, where the first goes by all of the picture and what is far.
 - **What lies far,** and **water in view:** the sea and rivers, by the angle they fill; lakes join once they have water (W5g). **A large river's** share is told apart, on exact ground only: the map has none.
 - **Islands:** pieces of land that don't hang together with the ground one stands on, each at least 0.3° over its shore. Directions lie 7.5° apart, and pieces side by side at much the same distance count as one, so small islands close to each other do. A full look for islands takes steps of 100 m to 3 km and of 3% of the distance from there to 25 km, as channels between islands are 100 to 300 m wide.
 - **What lies deep below:** land beyond 4 km, by its angle under the horizon; 8° is very deep. From a large crater's rim it is 9 to 13°, from a high hill on a moon without craters 5 to 6°, so `CraterRim` asks for 7°. What falls away closer is only a slope. It asks for no crater, so the edge of a canyon counts as well.
@@ -38,7 +39,8 @@ From a person's height, in 48 directions and up to 90 km; a quarter of the way r
 - **How steep the ground may be to stand on,** 20° unless set, over 20 m and over 100 m on exact ground. A place that is steeper is only given where nothing else is.
 - **What it must show at least** (`Least`, `LeastPoints`).
 - **The weights,** or a function of the sight in their place.
-- **How many places and tries.** Each try takes the Bake Regions around a place, which is most of a search's time.
+- **How many places and tries.** Each try takes the Bake Regions around a place, which is most of a search's time. A search that asks for the best of all its tries (`Enough` infinite) has six places' ground made side by side and judges them one after another, so it finds the same: eight tries take 4.8 to 5.0 s on Giant Mountains, where four one after another took 2.1 to 2.4 s before it had walls. That is a first visit, with nothing in the Asset Cache, on a Ryzen 7 9800X3D without other work; with other jobs beside it, 3.6 to 6.6 s. It begins once the planet's map is there, so mostly while the player still reads the menu. The map knows nothing of walls, so a wish for them needs that.
+- **Which Surface Classes it may lie on** (`Grounds`), judged on exact ground.
 - **The lights,** or none: a village doesn't care.
 
 ## Limits

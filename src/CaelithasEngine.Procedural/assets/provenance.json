@@ -1,0 +1,30 @@
+{
+  "files": [
+    {
+      "path": "engine/humans/body.bin",
+      "kind": "mesh",
+      "title": "MakeHuman base mesh, shapes, skeleton and weights",
+      "author": "The MakeHuman team; originally Manuel Bastioni",
+      "copyright": "Copyright (C) 2020 Data Collection AB, Joel Palmius, Jonas Hauquier",
+      "licence": "CC0-1.0",
+      "licenceFile": "engine/humans/makehuman-cc0.txt",
+      "source": "https://github.com/makehumancommunity/makehuman",
+      "version": "a8bc2d54ff0ac92e78ff71431b1023eda42bf482",
+      "sha256": "49c50e05ccc5d44d4d2c6b3aa533ce6f6ba22ada4a4be7516087530678233613",
+      "modified": true,
+      "notes": "Packed by Cook --human-base from 27 files, each of which names CC0 itself; provenance-human-body.json lists them with their hashes. Left out: everything ADR 0027 excludes, hair, teeth, tongue and lashes."
+    },
+    {
+      "path": "engine/humans/makehuman-cc0.txt",
+      "kind": "licence",
+      "title": "Creative Commons Zero 1.0 for MakeHuman's data",
+      "author": "The MakeHuman team",
+      "licence": "CC0-1.0",
+      "source": "https://github.com/makehumancommunity/makehuman",
+      "sourceEntry": "LICENSE.ASSETS.md",
+      "version": "a8bc2d54ff0ac92e78ff71431b1023eda42bf482",
+      "sha256": "f6089cba01cb570a24712b41ab8a586ccd3cc5ef53dc266ca50b95c288956d2c",
+      "modified": false
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 # Landforms as building blocks of a body
 
-Status: the rules are **decided** by the maintainer (2026-12-26); volcano chains, steep volcanoes, old ranges, archipelagos and pins of all are built (W3b, [results](../plans/worlds-results-stamps.md)) · Packages: `CaelithasEngine.Procedural` (Recipe, stages), `CaelithasEngine.UI` (`BodyScreen`), the sample
+Status: the rules are **decided** by the maintainer (2026-12-26); volcano chains, steep volcanoes, old ranges, archipelagos and pins of all are built (W3b, [results](../plans/worlds-results-stamps.md)), and young ranges (W5h) · Packages: `CaelithasEngine.Procedural` (Recipe, stages), `CaelithasEngine.UI` (`BodyScreen`), the sample
 
 What a developer can put on a generated body, how a new kind joins without moving anything that is there, and when each comes. How a Stamp works is in [planet-bake.md](planet-bake.md#landforms), what a Recipe can set in [body-recipes.md](body-recipes.md).
 
@@ -27,6 +27,7 @@ The maintainer: "I want all features available as building blocks / recipies for
 | Lakes, salt flats | Drainage | W5g |
 | **Volcanoes, island chains** | Stamps | Built (W3b) |
 | **Old worn ranges** | Stamps | Built (W3b) |
+| **Young ranges:** walls, sharp crests, ribs | On the ground, with its hills | Built (W5h) |
 | **Small volcanic cones, calderas** | Stamps per Node | **W3b**, after W5e's first part |
 | **Steep volcanoes** such as Fuji, 6 to 25 km in radius | Stamps: their mean in the coarse map, the rest on the ground | Built (W3b) |
 | **Small islands:** archipelagos of drowned hills | Hills on the ground, where a layer of the map says so | Built (W3b) |
@@ -118,16 +119,6 @@ The maintainer: "I want all features available as building blocks / recipies for
 
 **Limits:** none on a body without a sea or all of sea, and none on the first shape but pinned ones: they come with the coarse map. A pinned one can lie in the deep sea; what of it lies on land stays land. The sea's share stays as asked by the map's cells, so truly it loses the islands' own area. Large islands, up to some 2,000 km², have no rivers: the map would have to call their cells land before the Climate, and its cells of 39 km hold only the largest. Towers of karst, long islands side by side and rings of coral are other shapes, not built. The same hills on a plain would be hill country; that needs rivers that go round them. At High a steep bank can show dark teeth at its foot, from the shadows' coarser grid; the full one only moves them ([counts](../plans/worlds-results-stamps.md#fifth-part-archipelagos)).
 
-## Old ranges
+## Mountain ranges
 
-`Landforms.OldRanges`, in times Earth's, and pins of kind `OldRange`: long, broad, low ranges inside continents, where plates met long ago.
-
-| Decision | Why |
-| --- | --- |
-| They are raised before rivers, as volcanoes are, and volcanoes stand on them | Erosion wears them down and makes the valleys. What is left has the height and width of real ones |
-| Each looks for the longest way over low, quiet land: no young belt, no high upland | On an upland nobody would see one |
-| Each keeps 550 km from those before it, which never move for it | Two that cross look like a mistake, and more still only add |
-| Layer `core` makes the rock along their crests harder, only in bodies that have them | Without it rivers cut each into separate hills |
-| Folds of 135 km run along them, and the crest swells and thins | Worn ranges such as the Appalachians lie in long, even ridges |
-
-**Limits:** a body with little land gets fewer than asked, or none, and the report doesn't say so. A pinned one goes where it is put, across a belt or through the sea. Folds finer than three cells of the coarse map can't be shown. They come with the coarse map, not in the first shape: they look for their places on the ground, and the shape's is a little different, so they would wander.
+Old ones, worn and broad, and young ones with walls and sharp crests: [body-ranges.md](body-ranges.md).
