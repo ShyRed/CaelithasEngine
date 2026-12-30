@@ -3,6 +3,7 @@ using Brutal.Numerics;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Procedural.Structures;
 using CaelithasEngine.Procedural.Vessels;
+using CaelithasEngine.Procedural.Wood;
 
 namespace CaelithasKingdoms.Tests;
 
@@ -10,7 +11,8 @@ public sealed class HomeTowerTests
 {
     // The tower's pinned place keeps the rules it was chosen by: gentle ground, and no tree, shrub or rock at its walls or
     // its mound. What stands there is what was approved: 11 m at the highest corner, and from the start one sees the
-    // campfire's place through the door. The jug by the fire stands free, touched by no wall and no fallen stone.
+    // campfire's place through the door. The jug and the bench by the fire stand free, touched by no wall and
+    // no fallen stone, and the bench's plank lies on both its logs.
     [Fact]
     public void Sample_StandsClearOfTheForest_ElevenMetresHigh_WithItsFireInSight()
     {
@@ -42,19 +44,47 @@ public sealed class HomeTowerTests
             }));
         }
 
-        var jug = new VesselGenerator().Generate(HomeTowerPlace.Vessel, new GenContext(new GenScratch(16 << 20))).Physics.Hulls[0];
-        var foot = Local(place.Jug);
+        var stands = new List<(string What, Vector3 At)>();
+        foreach (var point in new VesselGenerator().Generate(HomeTowerPlace.Vessel, new GenContext(new GenScratch(16 << 20))).Physics.Hulls[0].Points)
+        {
+            stands.Add(("jug", Local(place.Jug + (site.X * point.X) + (site.Y * point.Y) + (site.Z * point.Z))));
+        }
+
+        var bench = place.Bench;
+        var seat = BoardGenerator.PhysicsOf(bench.Seat).Boxes[0];
+        for (var i = 0; i < 9 * 4; i++)
+        {
+            stands.Add(("bench's seat", Local(On(bench.SeatAt, seat.Centre + (seat.HalfExtents * new Vector3(((i % 9) / 4f) - 1, i / 9 % 2 == 0 ? 1 : -1, i / 18 == 0 ? 1 : -1))))));
+        }
+
+        foreach (var (log, at) in bench.Logs)
+        {
+            var top = float.MinValue;
+            foreach (var point in WoodGenerator.PhysicsOf(log).Hulls[0].Points)
+            {
+                stands.Add(("bench's log", Local(On(at, point))));
+                top = Math.Max(top, stands[^1].At.Y);
+            }
+
+            // Where the log carries it, the plank hangs less than in its middle.
+            var share = double3.Dot(at.Origin - bench.SeatAt.Origin, bench.SeatAt.X) / (0.5 * bench.Seat.Length);
+            var under = Local(On(bench.SeatAt, new Vector3((float)(share * 0.5 * bench.Seat.Length), (float)((bench.Seat.Sag * ((share * share) - (1.0 / 3))) - (0.5 * bench.Seat.Thickness)), 0))).Y;
+            Assert.InRange(top - under, 0, 0.03f);
+        }
+
         foreach (var panel in building.Panels)
         {
             foreach (var box in panel.Mesh.Physics.Boxes)
             {
-                foreach (var point in jug.Points)
+                foreach (var (what, at) in stands)
                 {
-                    var from = Vector3.Abs(Vector3.Transform(foot + point - panel.Origin - box.Centre, Quaternion.Conjugate(box.Rotation)));
-                    Assert.False(point.Y > 0.03f && from.X <= box.HalfExtents.X && from.Y <= box.HalfExtents.Y && from.Z <= box.HalfExtents.Z, $"the jug at {foot} stands in a stone at {panel.Origin + box.Centre}");
+                    var from = Vector3.Abs(Vector3.Transform(at - panel.Origin - box.Centre, Quaternion.Conjugate(box.Rotation)));
+                    Assert.False(at.Y > 0.05f && from.X <= box.HalfExtents.X && from.Y <= box.HalfExtents.Y && from.Z <= box.HalfExtents.Z, $"the {what} at {at} is in a stone at {panel.Origin + box.Centre}");
                 }
             }
         }
+
+        static double3 On(HomeSite at, Vector3 point) => at.Origin + (at.X * point.X) + (at.Y * point.Y) + (at.Z * point.Z);
 
         double Height(double x, double z) => double3.Dot(site.Ground(world.Ground, x, z) - site.Origin, site.Y);
 

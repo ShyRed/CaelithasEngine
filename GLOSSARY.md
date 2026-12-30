@@ -309,6 +309,10 @@ _Avoid_: outline (the Anime preset's line), polygon, sketch
 Rows and columns of triangles laid straight on a surface, with a thickness and hems if need be: a tunic, a banner, a helm, a bucket. For what is too thin for a Shape's grid. Not a Contact Sheet, which is a picture.
 _Avoid_: patch, cloth (that is what it may look like), shell, surface (that is what it is laid on)
 
+**Board**:
+A piece of timber sawn square: a bench's seat, a beam, a post, a door's board. `BoardGenerator` makes it; a round log or a split one is cut wood, `WoodGenerator`'s.
+_Avoid_: plank (one laid flat, in the sample), timber, lumber
+
 **Vessel**:
 A hollow thing of clay turned on a wheel: a jug, a bowl, a storage pot. `VesselGenerator` makes it from its outer line, its wall and its handles.
 _Avoid_: vase, container (that may hold items in a game), ship

@@ -64,6 +64,11 @@ public enum MaterialTemplate
     /// average that the clay's own colour, such as a vessel's vertex colours, is multiplied by. One repeat is 30 cm.
     /// </summary>
     Clay,
+
+    /// <summary>
+    /// Wood gone grey outdoors: fine fibres along v, some washed out and pale, and a few short dark cracks. One repeat is 40 cm.
+    /// </summary>
+    GreyWood,
 }
 
 /// <summary>The input of a material Generator: its Seed, a texture graph and the maps' size.</summary>
