@@ -9,7 +9,7 @@ namespace CaelithasEngine.Procedural.Humans;
 
 /// <summary>
 /// The human Generator: a person's bones from a <see cref="HumanRecipe"/>, and how they walk (docs/design/humans.md). It takes a few
-/// milliseconds, and the first one some more, to read the base body. All of its output is Gameplay Output.
+/// milliseconds, and the first one more, to unpack the base body: ask for it on a worker, not in a Frame. All of its output is Gameplay Output.
 /// </summary>
 [Deterministic]
 public sealed class HumanGenerator : Generator<HumanRecipe, Human>

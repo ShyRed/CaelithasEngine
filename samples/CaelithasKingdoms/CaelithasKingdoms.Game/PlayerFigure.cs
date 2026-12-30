@@ -46,13 +46,18 @@ internal sealed class PlayerFigure(GameContext game) : IDisposable
     private double _turning;
 
     // Whether they can be seen.
-    public bool IsMade => _mesh is not null || (_made is not null && !_isDrawn);
+    public bool IsMade => _driver is not null && (_mesh is not null || (_made is not null && !_isDrawn));
 
     // walker: where the player is. ground: exact, for the feet. velocity: how they move, in m/s, with a leap or a fall in it.
     [HotPath]
     public void Frame(GroundCamera walker, ISurface ground, double3 velocity, FrameId frame, double seconds)
     {
         Make();
+        if (_driver is not { } driver)
+        {
+            return;
+        }
+
         var up = walker.Direction;
         // Only its level part says where to: what is left of a leap on the spot is rounding, and points anywhere.
         var along = velocity - (up * double3.Dot(velocity, up));
@@ -68,7 +73,6 @@ internal sealed class PlayerFigure(GameContext game) : IDisposable
         var turn = _turning * step;
         var (sin, cos) = Math.SinCos(turn);
         _heading = (_heading * cos) + (double3.Cross(up, _heading) * sin);
-        var driver = _driver!;
         driver.Advance(ground, new CreatureMotion(up, _heading, double3.Dot(along, _heading), seconds > 0 ? turn / seconds : 0), seconds);
         _layers!.Apply(driver.Pose, seconds);
         Show(driver, frame);
@@ -79,16 +83,14 @@ internal sealed class PlayerFigure(GameContext game) : IDisposable
     {
         if (_scheduler is null)
         {
-            var human = new HumanGenerator().Generate(Traveller, new GenContext(new GenScratch(0)));
-            _driver = new GaitDriver(human.Skeleton, human.Gait);
-            _layers = new PoseLayers(human.Skeleton, human.Names);
-            _layers.Add(HumanoidBones.LeftUpperLid, HumanoidBones.LeftLowerLid, HumanoidBones.RightUpperLid, HumanoidBones.RightLowerLid).Play(Blink);
             _scheduler = new GenerationScheduler(
                 new GenerationOptions { Band = GenerationBand.Assets, ScratchBytes = 64 << 20 }, game.Assets.Cache, logger: game.Logging.CreateLogger("CaelithasKingdoms.Figure"), pool: game.Generation);
-            _scheduler.Add(new HumanMeshGenerator(), new Sink(this)).Request(new HumanMeshRecipe(Traveller, HumanLook.Traveller), 0, out _);
+            var sink = new Sink(this);
+            _scheduler.Add(new HumanGenerator(), sink).Request(Traveller, 0, out _);
+            _scheduler.Add(new HumanMeshGenerator(), sink).Request(new HumanMeshRecipe(Traveller, HumanLook.Traveller), 0, out _);
         }
 
-        if (_made is null)
+        if (_made is null || _driver is null)
         {
             _scheduler.Integrate();
         }
@@ -156,8 +158,19 @@ internal sealed class PlayerFigure(GameContext game) : IDisposable
         return draft.Build();
     }
 
-    private sealed class Sink(PlayerFigure figure) : IGenerationSink<HumanMeshRecipe, MeshBundle>
+    // Their bones, once they are there: how they walk and blink.
+    private void Take(Human human)
     {
+        _driver = new GaitDriver(human.Skeleton, human.Gait);
+        _layers = new PoseLayers(human.Skeleton, human.Names);
+        _layers.Add(HumanoidBones.LeftUpperLid, HumanoidBones.LeftLowerLid, HumanoidBones.RightUpperLid, HumanoidBones.RightLowerLid).Play(Blink);
+    }
+
+    // Both are made by workers: the first Human of a run unpacks the base body, which no Frame should wait for.
+    private sealed class Sink(PlayerFigure figure) : IGenerationSink<HumanRecipe, Human>, IGenerationSink<HumanMeshRecipe, MeshBundle>
+    {
+        public void Integrate(UInt128 key, in HumanRecipe recipe, Human output) => figure.Take(output);
+
         public void Integrate(UInt128 key, in HumanMeshRecipe recipe, MeshBundle output) => figure._made = output;
     }
 }

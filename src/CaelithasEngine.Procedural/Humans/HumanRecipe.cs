@@ -12,7 +12,7 @@ namespace CaelithasEngine.Procedural.Humans;
 /// <code>
 /// var recipe = HumanRecipe.From(height: 1.85f, Seed.From(3)) with { Male = 1, Muscle = 0.8f, Shoulders = 1.06f };
 /// Human guard = new HumanGenerator().Generate(recipe, context);
-/// MeshBundle mesh = new HumanMeshGenerator().Generate(new HumanMeshRecipe(recipe, HumanLook.Plain), context);
+/// MeshBundle mesh = new HumanMeshGenerator().Generate(new HumanMeshRecipe(recipe, HumanLook.Traveller), context);
 /// </code>
 /// </example>
 /// <param name="Seed">Picks how this one differs from others with the same numbers, within <see cref="Variety"/>.</param>
