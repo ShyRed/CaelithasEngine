@@ -72,6 +72,14 @@ public readonly record struct LiquidSample
     /// <summary>Whether the liquid is that river's, and not a sea's that stands higher.</summary>
     public bool IsRiver { get; init; }
 
+    /// <summary>Whether the liquid is a lake's: it stands at one level, and that goes on under its shore.</summary>
+    public bool IsLake { get; init; }
+
+    /// <summary>For how much of the year a lake is colder than fresh water freezes at, 0 to 1: at 1 it is ice all year. 0 where nobody knows, as of a sea
+    /// or a river.</summary>
+    /// <remarks>It says nothing of today: who draws or walks on ice asks the body's Climate for the season.</remarks>
+    public float FrozenShare { get; init; }
+
     /// <summary>Whether that river is on its last way into another one: a kind of its own, so where two join they always differ.</summary>
     public bool IsJoining { get; init; }
 

@@ -18,7 +18,7 @@ Exact ground is what a generated body may be stood on, built on and saved with. 
 **Why the change and not the height** (since `BodyRegions.Version` 2; before, a region held heights). A solve that isn't there counts as no change, and so the ground can be drawn while it is made ([below](#what-is-drawn-meanwhile)). Three things follow for later stages:
 
 - Slopes, hollows and shores are measured on the Surface, not on a solve's cells: where a stage flattens the ground, coarse hills less their spline leave about 9% of the two broadest octaves [calc].
-- The level of a river lies over the sum, so it can't be put into the change: `RiverField` gives it with the height. A lake's will be the same.
+- The level of a river lies over the sum, so it can't be put into the change: `RiverField` gives it with the height. So is a lake's ([lakes.md](lakes.md#lakes-in-the-ground)).
 - A stage says how far it moves heights at most (`ChangeLimit`): at all, and between cells up to four apart. A solve that goes beyond counts as failed.
 
 **Level Error.** One table for the whole body, from the coarse map, the stages' limits and what hills and valleys are off by at most, so no region has to be looked at first and neighbours choose their Nodes alike. That last part is found by a search and not proven (`ValleyLimits`), and so are the `Bounds` of small Nodes: from the height of a Node's middle outwards.

@@ -217,6 +217,7 @@ public sealed class KingdomsTests
     [InlineData("47", false, "belt:noon", "minutes after sunrise")]
     [InlineData("47:noise", false, "at:-12.5,40,270", null)]
     [InlineData("giant-mountains:noise", false, "at:-12.5,40,270,1.7,0,60", null, 8)]
+    [InlineData("47:lakes", false, "at:-12.5,40,270", null)]
     [InlineData("47:erosion", false, "orbit", "exact ground made anew")]
     [InlineData("47", false, "edge", "coast, inland, belt, volcano, river")]
     [InlineData("47", false, "at:12,north", "latitude, longitude and azimuth")]
@@ -235,7 +236,7 @@ public sealed class KingdomsTests
         }
 
         Assert.Equal(stop.Split(':')[0], Read(out var read).Name);
-        Assert.Equal(new BodyOption(seed, isShape, body!.EndsWith(":fresh", StringComparison.Ordinal), body.EndsWith(":noise", StringComparison.Ordinal), seed == 47 ? null : body.Split(':')[0]), read);
+        Assert.Equal(new BodyOption(seed, isShape, body!.EndsWith(":fresh", StringComparison.Ordinal), body.EndsWith(":noise", StringComparison.Ordinal), seed == 47 ? null : body.Split(':')[0], body.EndsWith(":lakes", StringComparison.Ordinal)), read);
     }
 
     // Any Seed has every stop, on dry land where the sun rises each day, the coast with the sea ahead. A world without a sea has the first two all the same.
