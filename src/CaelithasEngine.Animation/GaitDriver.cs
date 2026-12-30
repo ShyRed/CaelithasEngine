@@ -64,6 +64,7 @@ public sealed class GaitDriver
 
     private readonly Skeleton _skeleton;
     private readonly Gait _gait;
+    private readonly int _mostInTheAir;
     private readonly Foot[] _feet;
     private readonly FootContact[] _contacts;
     // Each leg's segments, and how far knee and hock are from straight at rest; Cannon is 0 for a leg of two segments.
@@ -120,7 +121,7 @@ public sealed class GaitDriver
             throw new ArgumentException("A gait's duty factor is above 0 and below 1, and its stride and speed are above 0.", nameof(gait));
         }
 
-        (_skeleton, _gait) = (skeleton, gait);
+        (_skeleton, _gait, _mostInTheAir) = (skeleton, gait, MostInTheAir(gait));
         Pose = new Pose(skeleton);
         var legs = skeleton.Legs;
         _feet = new Foot[legs.Length];
@@ -329,6 +330,13 @@ public sealed class GaitDriver
                 return;
             }
 
+            // It waits for another to land rather than have more in the air than the gait does: one that stops in the middle of a stride
+            // has feet left behind on both sides, and would hang over the ground.
+            if (InTheAir() >= _mostInTheAir)
+            {
+                return;
+            }
+
             foot.IsDown = false;
             foot.Swung = 0;
             foot.Pace = isLeftBehind || window < 0 ? 1 / swing : 1 / (swing * (1 - window));
@@ -352,6 +360,37 @@ public sealed class GaitDriver
         foot.Place = foot.From + ((to - foot.From) * part) + (body.Up * lift);
         foot.Normal = Unit((foot.FromNormal * (1 - part)) + (normal * part));
         foot.Heading = Unit((foot.FromHeading * (1 - part)) + (body.Ahead * part));
+    }
+
+    private int InTheAir()
+    {
+        var count = 0;
+        foreach (ref readonly var foot in _feet.AsSpan())
+        {
+            count += foot.IsDown ? 0 : 1;
+        }
+
+        return count;
+    }
+
+    // The most feet a gait has in the air at once, which is so just after one of them lifts. One that lands in that moment doesn't count.
+    private static int MostInTheAir(Gait gait)
+    {
+        const double Rounding = 1e-5;
+        var most = 1;
+        foreach (var lifting in gait.Phases)
+        {
+            var count = 0;
+            foreach (var phase in gait.Phases)
+            {
+                var share = Wrap(lifting + gait.Duty - phase);
+                count += share > gait.Duty - Rounding && share < 1 - Rounding ? 1 : 0;
+            }
+
+            most = Math.Max(most, count);
+        }
+
+        return most;
     }
 
     // Where a foot that has swung so far has to land: its rest place under where the body will be in the middle of its stance.

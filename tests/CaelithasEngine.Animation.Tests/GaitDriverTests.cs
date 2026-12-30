@@ -193,9 +193,9 @@ public sealed class GaitDriverTests
         }
     }
 
-    // In a steady walk each foot lifts once a stride, no more of them are in the air at once than the gait has there, and each stands
-    // as long as the gait says. One that sets off again, wherever in its stride it stopped, doesn't fall into its first steps: a stone
-    // walker's trunk comes down by less than a twentieth of the height of its hips.
+    // In a steady walk each foot lifts once a stride and stands as long as the gait says. No more of them are ever in the air at once
+    // than the gait has there, also when it stops, at once or slowly, wherever in its stride. And one that sets off again doesn't fall
+    // into its first steps: a stone walker's trunk comes down by less than a twentieth of the height of its hips.
     [Theory]
     [InlineData(2)]
     [InlineData(4)]
@@ -208,15 +208,17 @@ public sealed class GaitDriverTests
         var walker = Walker(legs, 1);
         var (skeleton, gait) = body switch { "animal" => Animal(), "hind" => Hind(), _ => (walker.Skeleton, walker.Gait) };
         var most = Enumerable.Range(0, 100).Max(at => gait.Phases.Count(phase => ((at / 100.0) + 1 - phase) % 1 > gait.Duty));
-        for (var stop = 0; stop < 6; stop++)
+        var stride = gait.Stride / (gait.Speed * Frame);
+        for (var stop = 0; stop < 16; stop++)
         {
             var driver = new GaitDriver(skeleton, gait);
-            var (at, speed, stands, lowest, again) = (0.0, 0.0, 0, 9f, 900 + (stop * 11));
+            var (at, speed, stands, lowest, again) = (0.0, 0.0, 0, 9f, 900 + (int)(stop / 2 * stride / 8));
+            var brake = stop % 2 == 0 ? gait.Speed : Frame;
             var lifts = new List<int>[legs];
             for (var frame = 0; frame < again + 330; frame++)
             {
                 var wasDown = driver.Feet.ToArray().Select(static foot => foot.IsDown).ToArray();
-                speed += Math.Clamp((frame < again || frame >= again + 200 ? gait.Speed : 0) - speed, -Frame, Frame);
+                speed += Math.Clamp((frame < again || frame >= again + 200 ? gait.Speed : 0) - speed, -brake, Frame);
                 at += speed * Frame / ground.Radius;
                 var (sin, cos) = Math.SinCos(at);
                 driver.Advance(ground, new CreatureMotion(new double3(cos, sin, 0), new double3(-sin, cos, 0), speed, 0, null), Frame);
@@ -229,11 +231,10 @@ public sealed class GaitDriverTests
                     }
                 }
 
-                Assert.True(frame is < 300 or >= 900 || driver.Feet.ToArray().Count(static foot => !foot.IsDown) <= most, $"Frame {frame}: more than {most} feet in the air");
+                Assert.True(driver.Feet.ToArray().Count(static foot => !foot.IsDown) <= most, $"stop {stop}, Frame {frame - again} from it: more than {most} feet in the air");
                 lowest = frame < again + 200 ? lowest : Math.Min(lowest, driver.Pose.Bones[0].Position.Y);
             }
 
-            var stride = gait.Stride / (gait.Speed * Frame);
             Assert.All(lifts, foot => Assert.InRange((foot[^1] - foot[0]) / (foot.Count - 1) / stride, 0.97, 1.03));
             Assert.InRange(stands / (600.0 * legs), gait.Duty - 0.03, gait.Duty + 0.03);
             Assert.True(body != "stones" || skeleton.Bones[0].Position.Y - lowest < 0.05f * skeleton.Bones[0].Position.Y, $"stop {stop}: its trunk falls by {(skeleton.Bones[0].Position.Y - lowest) * 100:F1} cm as it sets off");
