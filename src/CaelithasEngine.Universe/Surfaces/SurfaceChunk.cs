@@ -310,16 +310,17 @@ public sealed class SurfaceChunk
         Array.Clear(liquid);
     }
 
-    // Where two rivers of one kind near each other are drawn by their lines, the narrower one gets lines of its own, at all samples of the Node. If both
-    // kinds have such a pair, the one that has it at more samples.
+    // Where two rivers of one kind near each other are drawn by their lines, the narrower one gets lines of its own, at all samples of the Node: if one
+    // beside its line goes by the other river, or it is whole without. If both kinds have such a pair, the one that has it at more samples.
     private void FindThird(LiquidSample[] liquid)
     {
         var (through, joining) = (0, 0);
         for (var i = 0; i < TileLength; i++)
         {
             ref readonly var sample = ref liquid[i];
-            through += sample.IsCrowded.Through && IsLine(sample.Narrowest.Through.Across, sample.Narrowest.Through.Width, _spacing) ? 1 : 0;
-            joining += sample.IsCrowded.Joining && IsLine(sample.Narrowest.Joining.Across, sample.Narrowest.Joining.Width, _spacing) ? 1 : 0;
+            var (own, other) = (new RiverSide(sample.Across, sample.RiverWidth), new RiverSide(sample.OtherAcross, sample.OtherWidth));
+            through += sample.IsCrowded.Through && IsHidden(sample.Narrowest.Through, sample.IsJoining ? other : own) ? 1 : 0;
+            joining += sample.IsCrowded.Joining && IsHidden(sample.Narrowest.Joining, sample.IsJoining ? own : other) ? 1 : 0;
         }
 
         _hasThird = through + joining > 0;
@@ -342,6 +343,8 @@ public sealed class SurfaceChunk
             _thirds[i] = PackRiver(side.Across, side.Width);
             _lines[i] |= HasThird;
         }
+
+        bool IsHidden(in RiverSide narrow, in RiverSide shown) => narrow != shown && IsLine(narrow.Across, narrow.Width, _spacing);
     }
 
     /// <summary>The heights in metres above the Surface's radius, border included.</summary>
