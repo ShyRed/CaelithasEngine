@@ -15,8 +15,9 @@ namespace CaelithasEngine.Rendering.Views;
 // fire stands so low over its ground that the ground would shade itself.
 internal sealed unsafe partial class ViewPass
 {
-    // The cull views past the Views: the sun's cascades, then the faces.
-    private const int CasterViews = ShadowSettings.MaxCascades + LocalShadows.MostFaces;
+    // The cull views past the Views: the sun's cascades, a split one's Still Map and the map that is read each, then the faces.
+    private const int CascadeViews = 2 * ShadowSettings.MaxCascades;
+    private const int CasterViews = CascadeViews + LocalShadows.MostFaces;
 
     private readonly LocalShadows _localShadows = new();
     private readonly LocalShadowMaps _localMaps = null!;
@@ -29,8 +30,9 @@ internal sealed unsafe partial class ViewPass
 
     private int PreparedCasters => _preparedCascades + _preparedFaces;
 
-    // How many of them need room for their group transforms: the faces only once there is a light.
-    private int CasterRoom => _content.Lights.Count == 0 ? ShadowSettings.MaxCascades : CasterViews;
+    // How many of them need room for their group transforms: the faces only once there is a light, the second of a cascade's
+    // only while there are Still Maps.
+    private int CasterRoom => (_stillMaps.Exists ? CascadeViews : ShadowSettings.MaxCascades) + (_content.Lights.Count == 0 ? 0 : LocalShadows.MostFaces);
 
     // For tests: what casts, and settings that replace the Local Shadow Quality's, so the software renderer can cast.
     internal LocalShadows LocalShadows => _localShadows;

@@ -438,6 +438,14 @@
       "modified": false
     },
     {
+      "path": "engine/shaders/still.slang",
+      "kind": "shader",
+      "title": "Still Maps: a piece of one shadow map drawn into another as depth",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "modified": false
+    },
+    {
       "path": "engine/shaders/light-grid.slang",
       "kind": "shader",
       "title": "The light grid: which local lights reach each cell of a View, a bit for each",
