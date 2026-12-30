@@ -20,6 +20,12 @@ public sealed record ChainPlan
     /// <summary>The chains. One whose bones the body doesn't have is left out.</summary>
     public required ImmutableArray<Chain> Chains { get; init; }
 
+    /// <summary>
+    /// Whether the chains hold on to each other, as the strips of one piece of cloth do: a banner, a cloak. Each is then beside the next, all have
+    /// as many bones, and the air pushes them by how squarely the cloth faces it. Two joints side by side may come closer, never farther apart.
+    /// </summary>
+    public bool IsLinked { get; init; }
+
     /// <summary>How every joint swings that its <see cref="Chain"/> says nothing else for.</summary>
     public ChainJoint Joint { get; init; } = new();
 }
