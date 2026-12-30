@@ -537,6 +537,14 @@ public sealed unsafe partial class Renderer : IDisposable
         set => _content.Wind = value;
     }
 
+    /// <summary>How the air moves at a place now, gusts included, in m/s in the axes of that place's frame: for what hangs or flies there.</summary>
+    /// <remarks>
+    /// The gusts are those that travel over the grass, so a banner fills as the grass below it bends. They are the last drawn Frame's, and there are
+    /// none before a View was drawn. For looks only: Gameplay takes no wind from the renderer. Allocates nothing; main thread only.
+    /// </remarks>
+    /// <param name="position">The place. One in another frame than the cameras' needs <see cref="Frames"/>.</param>
+    public double3 WindAt(UniversePosition position) => _views?.WindAt(position) ?? _content.WindIn(position.Frame, _content.Wind.Strength * (double)FoliageWind.SpeedUnit);
+
     /// <summary>What presses on the grass this Frame: a game adds every foot, body and wheel on the ground, each Frame.</summary>
     public GrassContacts GrassContacts => _content.Contacts;
 

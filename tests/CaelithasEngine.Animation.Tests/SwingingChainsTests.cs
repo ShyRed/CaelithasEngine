@@ -1,0 +1,224 @@
+using System.Collections.Immutable;
+using System.Numerics;
+using Brutal.Numerics;
+using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Procedural.Creatures;
+
+namespace CaelithasEngine.Animation.Tests;
+
+/// <summary>What hangs: how it swings, what a game does to it, and that it stays what it is.</summary>
+public sealed class SwingingChainsTests
+{
+    private const double Gravity = 9.81;
+    private const int Bones = 12;
+
+    private static readonly double3 Down = new(0, -Gravity, 0);
+
+    // A rope of 1 m swings once in 2π ÷ 1.2024 × √(length ÷ gravity) = 1.668 s, a hanging chain's slowest way (Bessel). With 100 times its
+    // weight in its last twelfth it is a pendulum: 2π × √(Σ m·l² ÷ (g × Σ m·l)). At any rate of Frames, and it never gets longer.
+    [Theory]
+    [InlineData(30, 1, 1.668)]
+    [InlineData(60, 1, 1.668)]
+    [InlineData(240, 1, 1.668)]
+    [InlineData(60, 1200, 1.966)]
+    public void Apply_ARope_SwingsAsLongAsARealOne(int rate, float end, double seconds)
+    {
+        var joint = new ChainJoint { Drag = 0, Air = 0 };
+        var (skeleton, names, chain) = Rope(new Vector3(MathF.Sin(0.08f), -MathF.Cos(0.08f), 0));
+        var plan = new ChainPlan { Chains = [chain with { Joints = [.. Enumerable.Repeat(joint, Bones - 1), joint with { Mass = end }] }] };
+        var chains = new SwingingChains(skeleton, names, plan);
+        var pose = new Pose(skeleton);
+        var crossings = new List<double>();
+        var last = 0.0;
+        for (var frame = 0; frame < rate * 10; frame++)
+        {
+            chains.Apply(pose, Down, default, 1.0 / rate);
+            AssertLengths(skeleton, pose);
+            var side = End(pose, chain).X;
+            if (last > 0 && side <= 0)
+            {
+                crossings.Add((frame - (side / (side - last))) / rate);
+            }
+
+            last = side;
+        }
+
+        Assert.True(crossings.Count >= 4, $"It swung {crossings.Count} times in 10 s.");
+        Assert.InRange((crossings[^1] - crossings[0]) / (crossings.Count - 1), seconds * 0.95, seconds * 1.05);
+    }
+
+    // A rope that hangs on something that moves, as the game's Frames come: evenly, far too long, none while paused, somewhere else at once.
+    // What it hangs on is thousands of kilometres from the body's centre.
+    [Fact]
+    public void Apply_WhateverTheFrames_StaysWhole()
+    {
+        var (skeleton, names, chain) = Rope(-Vector3.UnitY);
+        var chains = new SwingingChains(skeleton, names, new ChainPlan { Chains = [chain] });
+        var pose = new Pose(skeleton);
+        var place = new double3(0, 6_371_000, 0);
+        Next(new double3(0, 0, 0), 1.0 / 60);
+        for (var i = 0; i < 120; i++)
+        {
+            Next(new double3(0.05, 0, 0), 1.0 / 60);
+        }
+
+        // At a run of 3 m/s it trails behind what it hangs on.
+        Assert.InRange(End(pose, chain).X, -1, -0.01);
+
+        // Paused, nothing moves.
+        var before = pose.Bones.ToArray();
+        Next(default, 0);
+        Assert.Equal(before, pose.Bones.ToArray());
+
+        // Two seconds in one Frame: it goes on from there, no farther than it could in 8 steps.
+        Next(new double3(1.5, 0, 0), 2);
+        Assert.True(Vector3.Distance(before[^1].Position, pose.Bones[^1].Position) < 1.9f);
+
+        // A jump takes it along as it was; a turn by half takes it round.
+        before = pose.Bones.ToArray();
+        Next(new double3(500, 20, 0), 1.0 / 60);
+        Assert.All(before.Zip(pose.Bones.ToArray()), pair => Assert.True(Vector3.Distance(pair.First.Position, pair.Second.Position) < 1e-4f));
+        pose.Axes = new doubleQuat(0, 1, 0, 0);
+        Next(default, 1.0 / 60);
+        Assert.All(before.Zip(pose.Bones.ToArray()), pair => Assert.True(Vector3.Distance(pair.First.Position, pair.Second.Position) < 1e-3f));
+
+        void Next(double3 way, double seconds)
+        {
+            place += way;
+            pose.Origin = place;
+            chains.Apply(pose, Down, default, seconds);
+            AssertLengths(skeleton, pose);
+        }
+    }
+
+    // A walker's arm made to dangle: it follows the walk about its place in the pose, the bone it carries goes along, and the rest of the
+    // body keeps every bit the gait gave it. Once the walker stands still, so does the arm, where the pose has it.
+    [Fact]
+    public void Apply_WithPullBack_ComesBackToThePose()
+    {
+        var walker = GaitDriverTests.Walker(2, 3);
+        var (upper, lower) = (walker.Names.IndexOf(HumanoidBones.RightUpperArm), walker.Names.IndexOf(HumanoidBones.RightLowerArm));
+        var plan = new ChainPlan
+        {
+            Chains = [new Chain([HumanoidBones.RightUpperArm], Tip: walker.Skeleton.Bones[lower].Position - walker.Skeleton.Bones[upper].Position), new Chain(["mane"])],
+            Joint = new ChainJoint { PullBack = 2.5f, Drag = 3, Weight = 0 },
+        };
+        var chains = new SwingingChains(walker.Skeleton, walker.Names, plan);
+        var (rest, pose) = (new Pose(walker.Skeleton), new Pose(walker.Skeleton));
+        var most = 0f;
+        for (var frame = 0; frame < 400; frame++)
+        {
+            pose = new Pose(walker.Skeleton) { Origin = new double3(0, 0, frame is > 10 and < 60 ? (frame - 10) * 0.03 : frame < 60 ? 0 : 1.5) };
+            chains.Apply(pose, Down, default, 1.0 / 60);
+            for (var i = 0; i < pose.Bones.Length; i++)
+            {
+                Assert.True(i == upper || i == lower || pose.Bones[i] == rest.Bones[i], $"Frame {frame}: bone {i} moved.");
+            }
+
+            most = MathF.Max(most, Vector3.Distance(pose.Bones[lower].Position, rest.Bones[lower].Position));
+        }
+
+        Assert.InRange(most, 0.02f, 1);
+        Assert.True(Vector3.Distance(pose.Bones[lower].Position, rest.Bones[lower].Position) < 0.001f);
+        Assert.True(chains.IsAtRest);
+    }
+
+    // The harder it blows the farther cloth leans, between hanging and level, and it flutters; in still air it comes to rest, and then every
+    // Frame gives the same bits. Another Seed flutters otherwise.
+    [Fact]
+    public void Apply_InWind_LeansAndFluttersAndComesToRest()
+    {
+        var (skeleton, names, chain) = Rope(-Vector3.UnitY);
+        var plan = new ChainPlan { Chains = [chain], Joint = new ChainJoint { Air = 2, Drag = 0.5f, Flutter = 0.25f } };
+        var chains = new SwingingChains(skeleton, names, plan);
+        var other = new SwingingChains(skeleton, names, plan, Seed.From(2));
+        var (pose, second) = (new Pose(skeleton), new Pose(skeleton));
+        var lean = 0f;
+        foreach (var speed in (ReadOnlySpan<float>)[2, 5, 12])
+        {
+            var (sum, low, high) = (0f, float.MaxValue, float.MinValue);
+            for (var frame = 0; frame < 900; frame++)
+            {
+                chains.Apply(pose, Down, new double3(speed, 0, 0), 1.0 / 60);
+                other.Apply(second, Down, new double3(speed, 0, 0), 1.0 / 60);
+                AssertLengths(skeleton, pose);
+                if (frame >= 300)
+                {
+                    var end = End(pose, chain);
+                    (sum, low, high) = (sum + end.X, MathF.Min(low, end.Z), MathF.Max(high, end.Z));
+                }
+            }
+
+            Assert.True(sum / 600 > lean + 0.05f && sum / 600 < 1, $"At {speed} m/s it leans by {sum / 600:F2} m, after {lean:F2}.");
+            Assert.True(high - low > 0.02f, $"At {speed} m/s its end moves by {high - low:F3} m to the side.");
+            Assert.True(Vector3.Distance(End(pose, chain), End(second, chain)) > 0.005f);
+            lean = sum / 600;
+        }
+
+        for (var frame = 0; frame < 60 * 30 && !chains.IsAtRest; frame++)
+        {
+            chains.Apply(pose, Down, default, 1.0 / 60);
+        }
+
+        Assert.True(chains.IsAtRest);
+        var still = pose.Bones.ToArray();
+        chains.Apply(pose, Down, default, 1.0 / 60);
+        Assert.Equal(still, pose.Bones.ToArray());
+        Assert.True(End(pose, chain).Y < -0.999f);
+    }
+
+    // A stiff rope that nobody poses anew goes back to how it was made, not to where it was drawn last.
+    [Fact]
+    public void Apply_WithPullBackAndNoGait_ComesBackToRest()
+    {
+        var (skeleton, names, chain) = Rope(Vector3.UnitX);
+        var chains = new SwingingChains(skeleton, names, new ChainPlan { Chains = [chain], Joint = new ChainJoint { PullBack = 3, Drag = 4, Weight = 0, Air = 2 } });
+        var pose = new Pose(skeleton);
+        for (var frame = 0; frame < 400; frame++)
+        {
+            chains.Apply(pose, Down, frame < 60 ? new double3(0, 0, 10) : default, 1.0 / 60);
+            Assert.True(frame != 59 || End(pose, chain).Z > 0.05f, $"The wind moved it by {End(pose, chain).Z:F3} m.");
+        }
+
+        Assert.True(Vector3.Distance(End(pose, chain), Vector3.UnitX) < 0.002f, $"It ends at {End(pose, chain)}.");
+    }
+
+    [Fact]
+    public void Apply_InWindAndMotion_AllocatesNothing()
+    {
+        var (skeleton, names, chain) = Rope(-Vector3.UnitY);
+        var chains = new SwingingChains(skeleton, names, new ChainPlan { Chains = [chain], Joint = new ChainJoint { PullBack = 1, Air = 2, Flutter = 0.25f } });
+        var pose = new Pose(skeleton);
+        Allocations.AssertNone(() =>
+        {
+            pose.Origin += new double3(0.01, 0, 0);
+            chains.Apply(pose, Down, new double3(4, 0, 1), 1.0 / 60);
+        }, runs: 200);
+    }
+
+    // 1 m of rope from a hook at the origin, in a direction.
+    private static (Skeleton Skeleton, BoneNames Names, Chain Chain) Rope(Vector3 way)
+    {
+        ImmutableArray<string> names = [.. Enumerable.Range(1, Bones).Select(static i => $"rope{i}")];
+        var skeleton = new Skeleton([new Bone(-1, Vector3.Zero), .. Enumerable.Range(0, Bones).Select(i => new Bone(i, way * ((float)i / Bones)))], []);
+        return (skeleton, new BoneNames(["hook", .. names]), new Chain(names));
+    }
+
+    private static Vector3 End(Pose pose, Chain chain)
+    {
+        var bones = pose.Skeleton.Bones;
+        var (last, before) = (bones.Length - 1, bones.Length - 2);
+        Assert.Equal(chain.Bones.Length, last);
+        return pose.Bones[last].Position + Vector3.Transform(bones[last].Position - bones[before].Position, pose.Bones[last].Rotation);
+    }
+
+    private static void AssertLengths(Skeleton skeleton, Pose pose)
+    {
+        for (var i = 1; i < pose.Bones.Length; i++)
+        {
+            var parent = skeleton.Bones[i].Parent;
+            var length = Vector3.Distance(skeleton.Bones[i].Position, skeleton.Bones[parent].Position);
+            Assert.Equal(length, Vector3.Distance(pose.Bones[i].Position, pose.Bones[parent].Position), 1e-5f);
+        }
+    }
+}

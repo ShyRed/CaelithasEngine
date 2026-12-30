@@ -52,6 +52,7 @@ public sealed class FoliageTests : IDisposable
         var windy = Shoot(host, folder, "foliage-wind");
         Assert.True(Differing(still, windy) > 200, "The wind moved fewer than 200 pixels of the tree.");
         AssertPlacedAlike(windy, "foliage-wind-by-vertex");
+        AssertGustsByPlace(renderer, frame);
         view.ShadingPreset = ShadingPreset.Anime;
         AssertPlacedAlike(Shoot(host, folder, "foliage-outlined"), "foliage-outlined-by-vertex");
         view.ShadingPreset = ShadingPreset.Photoreal;
@@ -203,6 +204,26 @@ public sealed class FoliageTests : IDisposable
     }
 
     internal static bool Whole(MaterialTexture slot) => !slot.Exists || slot.Current is { ResidentLevel: 0 };
+
+    // What a game asks for something that hangs in this wind (Renderer.WindAt): the wind's way and half to one and a half times its speed, another
+    // one a few metres on, and still air once there is none.
+    private static void AssertGustsByPlace(Renderer renderer, FrameId frame)
+    {
+        var (wind, slowest, fastest) = (renderer.Wind, double.MaxValue, 0.0);
+        for (var metres = 0; metres < 200; metres += 3)
+        {
+            var air = renderer.WindAt(new UniversePosition(frame, new double3(metres, 0, metres * 0.4)));
+            var speed = air.Length();
+            Assert.Equal(1, double3.Dot(air, wind.Direction) / (speed * wind.Direction.Length()), 1e-9);
+            (slowest, fastest) = (Math.Min(slowest, speed), Math.Max(fastest, speed));
+        }
+
+        Assert.InRange(slowest, 7, 13);
+        Assert.InRange(fastest, 15, 21);
+        renderer.Wind = wind with { Speed = 0 };
+        Assert.Equal(default, renderer.WindAt(new UniversePosition(frame, default)));
+        renderer.Wind = wind;
+    }
 
     // How many pixels of two screenshots differ by more than 2/255 in any channel.
     private static int Differing(string first, string second)

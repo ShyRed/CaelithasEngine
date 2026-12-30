@@ -78,6 +78,7 @@ public sealed class FoliageWindTests
                 {
                     var point = new float2(x, y);
                     var gust = GrassWind.Gust(point - new float2((float)offset, 0));
+                    Assert.InRange(GrassWind.Factor(0.5f, gust), 0.5f, 1.5f);
                     Assert.InRange(gust, 0f, 1f);
 
                     // A short step later, across the clock's wrap or not, the offset has moved by the wind's distance.
