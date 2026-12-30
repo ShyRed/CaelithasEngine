@@ -310,7 +310,6 @@ internal sealed class LakeField
             var level = reach.LevelAt(part);
             if (level < lake.Nearest - (Gorge * size) || (lake.Weight >= Holds && level > lake.Nearest + (Gorge * size)))
             {
-
                 var count = BodyField.CellsAt(grid, place, cells, weights);
                 for (var cell = 0; cell < count; cell++)
                 {
