@@ -400,8 +400,19 @@ public sealed class SwingingChains
     [HotPath]
     private void Move(Vector3 pull, Vector3 wind, double seconds)
     {
-        if (seconds <= 0 || (IsAtRest && IsAsItWas(pull, wind)))
+        if (seconds <= 0)
         {
+            return;
+        }
+
+        if (IsAtRest && IsAsItWas(pull, wind))
+        {
+            // What it hangs on may creep, too slowly to wake it: the first step after its rest starts from here, not from where it fell asleep.
+            foreach (ref var line in _lines.AsSpan())
+            {
+                line.StepPlace = line.Place;
+            }
+
             return;
         }
 

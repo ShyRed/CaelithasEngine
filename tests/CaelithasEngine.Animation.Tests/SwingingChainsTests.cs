@@ -165,6 +165,23 @@ public sealed class SwingingChainsTests
         chains.Apply(pose, Down, default, 1.0 / 60);
         Assert.Equal(still, pose.Bones.ToArray());
         Assert.True(End(pose, chain).Y < -0.999f);
+
+        // What it hangs on creeps by 8 cm in a minute and a half, too slowly to wake it: still the same bits, and the first breath of wind
+        // afterwards moves it as gently as any, not by all the way it has crept.
+        for (var frame = 0; frame < 10_000; frame++)
+        {
+            pose.Origin += new double3(8e-6, 0, 0);
+            chains.Apply(pose, Down, default, 1.0 / 120);
+        }
+
+        Assert.True(chains.IsAtRest);
+        Assert.Equal(still, pose.Bones.ToArray());
+        for (var frame = 0; frame < 4; frame++)
+        {
+            chains.Apply(pose, Down, new double3(0.5, 0, 0), 1.0 / 120);
+        }
+
+        Assert.True(Vector3.Distance(End(pose, chain), -Vector3.UnitY) < 0.002f, $"Woken by a breath of wind it is at {End(pose, chain)}.");
     }
 
     // A stiff rope that nobody poses anew goes back to how it was made, not to where it was drawn last.
