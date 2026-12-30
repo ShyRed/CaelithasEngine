@@ -23,7 +23,14 @@ All Nodes that views from 100 km down to 2 m select in one region, each made onc
 
 ## What a region costs
 
-The first exact ground after the coarse map, nine regions a body, processor only: 3.0 s in place of 2.2 on Seed 47 and 2.7 in place of 1.8 on 338112; all nine after 7.3 in place of 5.2 and 6.7 in place of 4.7. They keep 41 and 39 MB in place of 27. That was with every region made anew up to 72 times while its neighbours came in. It is made anew only once all that a wanted Node needs is there now, which is faster and not measured yet.
+The regions around a place, from the coarse map on, processor only, main and this part by turns, the median of four runs each:
+
+| Seed | First exact ground | All around | Kept in memory |
+| --- | --- | --- | --- |
+| 47, eight regions | 2.30 → 2.47 s | 5.33 → 5.66 s | 27.5 → 41.0 MB |
+| 338112, seven regions | 1.80 → 2.06 s | 4.71 → 5.23 s | 26.7 → 39.0 MB |
+
+Runs of one version lie within 0.12 s of each other. The first ground came 0.8 and 0.9 s later while every region was made anew with each solve that came in, up to 72 times. Now it is made anew once all that a wanted Node needs is there.
 
 ## In the game
 
@@ -39,16 +46,21 @@ The first exact ground after the coarse map, nine regions a body, processor only
 - **On the menu's planets,** at one hour, five of seven show the view they did. River Country lands elsewhere, by a bend of its large river below hills. One Continent asks for a green coast now (`LookoutWishes.Grounds`): with small rivers the search had found it a snowy one.
 - **Where a region's exact ground takes the place of the first, coarse one,** it moves by 47 m in the median on Seed 47 and 24 m on 338112, before 50 and 26. Beside small rivers it is more, as their valleys come with the exact ground: nine in ten stay under 482 and 109 m. 6.0% of the places on Seed 47 sink by over 200 m then, before 2.3%, and 1.1 in place of 0.2% on 338112. **No player sees it** in a landing: in 34 s of landing at once or flying down over 15 s, all ground in sight changes once, before the picture opens in orbit, as before.
 
-**Frames on an AMD integrated GPU (RDNA 2),** Low, 1280 × 720, Seed 338112 in the morning, two launches each way by turns, of 8 s; the goal is 33.3 ms:
+**Frames on an AMD integrated GPU (RDNA 2),** Low, 1280 × 720, Seed 338112 in the morning, two launches of each version by turns, 6 s a view; the goal is 33.3 ms. Launches of one version lie within 0.06 ms of each other, in the first view within 0.16:
 
-| GPU Frame, p50 / p95, ms | Large rivers only | With small ones |
-| --- | --- | --- |
-| 150 m over a brook 17 m wide | 15.9 / 16.2 | 17.7 / 17.9 |
-| Where six rivers join, from 500 m up | 18.0 / 18.3 | 19.9 / 20.2 |
-| Along a gorge | 15.9 / 16.2 | 17.5 / 17.7 |
-| A river 31 m wide and its side valleys, from 2.5 km up | 18.6 / 18.8 | 20.3 / 20.7 |
+| GPU Frame, p50 / p95, ms | Large rivers only | With small ones | Without the third river a point | The third river alone |
+| --- | --- | --- | --- | --- |
+| 150 m over a brook 17 m wide | 15.9 / 16.2 | 18.2 / 19.2 | 18.0 / 18.3 | 0.26 |
+| Where six rivers join, from 500 m up | 18.1 / 18.3 | 20.7 / 21.0 | 20.4 / 20.7 | 0.26 |
+| A joint of a river 148 m wide | 19.3 / 19.5 | 22.2 / 22.5 | 21.8 / 22.0 | 0.38 |
+| Along a gorge | 15.9 / 16.2 | 17.7 / 17.9 | 17.7 / 17.8 | 0.01 |
+| A river 31 m wide and its side valleys, from 2.5 km up | 18.7 / 18.9 | 21.2 / 21.5 | 20.8 / 21.1 | 0.33 |
+| Three rivers at one joint | 19.4 / 19.6 | 22.2 / 22.4 | 21.9 / 22.1 | 0.26 |
 
-It draws 30 to 60% more triangles there. Without what draws joints whole, a second and a third river a point, which came later.
+- **Nearly all of it goes into the water's pre-pass and its colour:** a Node with a brook in it draws its whole water twice, though it shows only along a line. [#614](https://github.com/ShyRed/CaelithasEngine/issues/614) is a way to take much of that back.
+- **The third river** makes joints whole at Low. It cost up to 0.76 ms while every wet Node asked for one; only Nodes that have one, or morph into one that has, are drawn by the pipelines that read it now. That Nodes get one only where a line would break without it saved no more that could be measured.
+
+**Flying down over 15 s onto a new planet,** no cache, RTX 5090, High, 1080p, four rounds each by turns: the longest Frame on the way takes 17.6 to 18.4 ms with large rivers only and 18.1 to 19.0 ms with small ones. Before the way down, as the planet comes, one takes 32 to 36 and 34 to 43 ms. Garbage collections pause 8 to 12 and 7 to 21 ms in all within 30 s.
 
 ## Limits, searched again
 
@@ -83,8 +95,9 @@ A first split was wrong: it set the Recipe's `SmallestRiver` to 100 km for groun
 - **Rims beside high rivers** and the ring around a large river's source: hills come down to the foot (`HillsFoot`), and beside a river that lies high they reach no higher than the land around.
 - **The crease between two rivers:** two hills met in a sharp line where a place changed from one river's width to the other's.
 - **Fans of small rivers in one point** at the lowest cell of a large river. They join along its last stretch now, one after the other.
-- **Joints at Low:** the narrower river ended before the wider one, in a tongue of land with a loose bit of water. The maintainer saw it on the sheet. Each point of the grid holds two rivers now, and a third where two side rivers come near each other; side rivers join by where they come from and no longer at one place. Another river takes a joint's place for more than one step of the grid at 113 of 23,000 joints, before at 760. Of the 256 blocks for a third river at most some 180 were in use, over 29 joints and four landings.
-- **Mud beside brooks:** all ground less than 3 m above a river was its bank, 110 m to both sides of a brook of 13 m, and looked like a road from the air. A bank goes by the river's width now and lies inside its bends ([body-surface-classes.md](../design/body-surface-classes.md)).
+- **Joints at Low:** the narrower river ended before the wider one, in a tongue of land with a loose bit of water. The maintainer saw it on the sheet. Each point of the grid holds two rivers now, and a third where two side rivers come near each other; side rivers join by where they come from and no longer at one place. Another river takes a joint's place for more than one step of the grid at 108 of 23,000 joints, before at 760. Of the 256 blocks for a third river at most some 180 were in use, over 29 joints and four landings.
+- **A river that vanished for a moment while ground came in:** two rivers that join are told apart by their kind, and that went by the number of joints down to the sea. With solves missing 275 of 4,536 final reaches of one region had another kind later. Now each reach says it by itself, and where a river goes over from one kind to the other it is whole at all of 30,000 pairs of places tried.
+- **Mud beside brooks:** all ground less than 3 m above a river was its bank, 110 m to both sides of a brook of 13 m, and looked like a road from the air, and around every spring. A bank goes by the river's width now, lies inside its bends and ends at the spring ([body-surface-classes.md](../design/body-surface-classes.md)).
 - **A step in a river's width** where it loses water at a cell. It narrows evenly.
 
 - **Steep volcanoes** (before it was in main): small rivers began on the cone, and their valleys cut it to half its height. None begins on one now, as rain sinks into it and comes out at its foot; one from beyond may cross.
