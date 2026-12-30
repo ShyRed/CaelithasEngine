@@ -344,13 +344,17 @@ public sealed class ExposureMeterTests
         Assert.InRange(taken, frames - 10, frames);
     }
 
-    // Looking up from the land to a bright sky moves the exposure by over 2 EV (#248), most of it in the last tenth of the
+    // Looking up from the land to a bright sky moves the exposure by over 2 EV at a low sun (#248), and by day by nearly as much, as
+    // what is bright then shows bright (#451). Most of that comes in the last tenth of the
     // tilt, as a sky pixel counts a tenth. The whole loop at 60 Frames a second, the histogram three Frames old: over a
     // slow tilt up and down again the exposure never swings back, and held at any tilt, a horizon through the middle
     // among them, it settles on one value instead of hunting between the land's and the sky's. The land and the sky are
     // two flat tones each, the hardest case for bins: a real picture spreads over many.
-    [Fact]
-    public void A_slow_tilt_from_the_land_to_the_sky_never_makes_the_exposure_hunt()
+    [Theory]
+    [InlineData(5, 2)]
+    [InlineData(12, 2)]
+    [InlineData(60, 1.8)]
+    public void A_slow_tilt_from_the_land_to_the_sky_never_makes_the_exposure_hunt(double sunDegrees, double atLeast)
     {
         const double Seconds = 1.0 / 60;
         const int Steps = 40;
@@ -381,7 +385,7 @@ public sealed class ExposureMeterTests
                 Count(histogram, Exposed(11.3, frameEv), (uint)(3_000 * (1 - frameSky)));
                 Count(histogram, Exposed(14.0, frameEv), (uint)(6_000 * frameSky), skyWeight);
                 Count(histogram, Exposed(16.4, frameEv), (uint)(4_000 * frameSky), skyWeight);
-                Assert.True(ExposureMeter.TryMeter(histogram, frameEv, settings, Exposed(13.8, frameEv) / ExposureMeter.MiddleGrey, localLights: false, out var target));
+                Assert.True(ExposureMeter.TryMeter(histogram, frameEv, settings, Exposed(13.8, frameEv) / ExposureMeter.MiddleGrey, localLights: false, out var target, sunAltitude: sunDegrees * Math.PI / 180));
                 ev = ExposureMeter.Adapt(ev, target, Seconds, settings);
                 if (step is not 0)
                 {
@@ -400,7 +404,7 @@ public sealed class ExposureMeterTests
         }
 
         TestContext.Current.TestOutputHelper?.WriteLine($"EV100 {lowest:F2} to {highest:F2}, swings back {back:F3} EV, moves {restless:F4} EV in a tilt's last 2 s");
-        Assert.True(highest - lowest > 2, $"The tilt moves the exposure by only {highest - lowest:F2} EV.");
+        Assert.True(highest - lowest > atLeast, $"The tilt moves the exposure by only {highest - lowest:F2} EV.");
         Assert.InRange(back, 0, 0.12);
         Assert.InRange(restless, 0, 0.01);
     }
