@@ -262,9 +262,9 @@ internal sealed class CraterGround
         }
 
         ref var shares = ref room.SharesOf(part.Crater);
-        if (shares.Number != _number || shares.Coarse != coarse || shares.At != crater.At)
+        if (shares.Number != _number || shares.Coarse != coarse || shares.Width != crater.Width || shares.Age != crater.Age)
         {
-            (shares.Number, shares.Coarse, shares.At) = (_number, coarse, crater.At);
+            (shares.Number, shares.Coarse, shares.Width, shares.Age) = (_number, coarse, crater.Width, crater.Age);
             shares.IsAny = _rough.Shares(crater, coarse, out shares.Heights, out shares.Rounds);
         }
 
@@ -522,9 +522,12 @@ internal sealed class CraterGround
 
     private struct Share
     {
+        // All that they depend on: a slot may have been another crater's.
         public long Number;
         public double Coarse;
-        public double3 At;
+        public float Width;
+        public float Age;
+
         public bool IsAny;
         public Vector512<double> Heights;
         public Vector512<double> Rounds;

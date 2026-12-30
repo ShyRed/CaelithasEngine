@@ -123,6 +123,19 @@ public sealed class CraterGroundTests
         Assert.InRange(rim - floor, 0.95 * 3_800, 1.05 * 3_800);
         Assert.True(Around(0.9) < rim - 300 && Around(1.1) < rim - 100, "The rim isn't where it should be.");
 
+        // A small one in the middle of a large one: a place is the same whatever its thread was asked before.
+        var both = plain with { Landforms = plain.Landforms with { Pins = [pin with { Name = "Small", Width = 30_000, Height = null, Age = 100 }, pin with { Name = "Large", Width = 120_000, Height = null, Age = 800 }] } };
+        for (var k = 0; k < 8; k++)
+        {
+            var (sine, cosine) = Math.SinCos(k * Math.PI / 4);
+            var way = (east * cosine) + (north * sine);
+            var (inside, outside) = (Unit(middle + (way * (10_000 / Moon))), Unit(middle + (way * (50_000 / Moon))));
+            var fresh = new CoarseSurface(both, SharedBodies.Through<HeightStage>(recipe)).Sample(inside).Height;
+            var other = new CoarseSurface(both, SharedBodies.Through<HeightStage>(recipe));
+            other.Sample(outside);
+            Assert.Equal(fresh, other.Sample(inside).Height);
+        }
+
         // The middle one of the heights around it.
         double Around(double x) => Enumerable.Range(0, 180).Select(k =>
         {
