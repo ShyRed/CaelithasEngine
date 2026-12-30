@@ -94,7 +94,7 @@ The slowest Frame of each cut, and the GPU's memory, 1280 × 720, two ways there
 
 The most is waiting for the GPU to go idle before a terrain's memory is freed, 45 ms at worst.
 
-**The first trip after a new driver or shader** is as quick, 30 ms on the AMD GPU: the pipelines for ground that changes are made while the world is, and the player goes once both are there. Made at the cut, they left the picture dark for 2.3 s. The walk at home doesn't slow down meanwhile.
+**The first trip after a new driver or shader** has no long Frame either: the pipelines for ground that changes, and for ground by its class, are made beside the game, and the player goes once they and the world are there. A trip asked for right after the start waits for them. Measured to Thousand Islands with shaders no driver had seen (three launches each): they were there 4.2 to 4.4 s after the first Frame on the RTX 5090 at High and 6.1 to 7.6 s on the AMD GPU at Low, and the longest Frame on the way took 54 to 65 ms. Made in the first Frame that needs them, those by class left the picture dark for some 10 to 15 s ([terrain-classes.md](terrain-classes.md)).
 
 ## A generated body in the home's place
 

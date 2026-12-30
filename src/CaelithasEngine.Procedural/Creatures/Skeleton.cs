@@ -101,5 +101,6 @@ public readonly record struct Bone(int Parent, Vector3 Position);
 /// How far the bone it hangs on swings with it, in radians, ahead and back: a shoulder blade, which carries the shoulder along and so
 /// makes a stride longer. 0, the default, for a leg that hangs on the body itself. Only a bone that bears this one leg can.
 /// </param>
+/// <param name="Heel">How far behind the sole the back of the foot is, in metres, on which it lands (<see cref="Gait.Strike"/>).</param>
 [GameplayOutput]
-public readonly record struct Leg(int Upper, int Lower, int Foot, Vector3 Sole, Vector3 Pole, int Cannon = -1, float Toe = 0, float Blade = 0);
+public readonly record struct Leg(int Upper, int Lower, int Foot, Vector3 Sole, Vector3 Pole, int Cannon = -1, float Toe = 0, float Blade = 0, float Heel = 0);
