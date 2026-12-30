@@ -94,7 +94,7 @@ public sealed class RockGenerator : Generator<RockRecipe, MeshBundle>
         // A rough rock has more surface than its box suggests: past MaxRawShare times Level 0's budget, the cells grow to fit. From
         // the third grid on the field is calmed, as detail finer than the cells is what leaves handles as thin as a cell.
         var meshed = SurfaceMesher.Mesh<RockSource, RockField>(
-            new RockSource(recipe, field), new SurfaceMesher.Reach(hx + pad, hy + pad, hz + pad), cell, RawShare * budgets.Of(0), MaxRawShare * budgets.Of(0), context,
+            new RockSource(recipe, field), new SurfaceMesher.Room((0, 0, 0), hx + pad, hy + pad, hz + pad), cell, RawShare * budgets.Of(0), MaxRawShare * budgets.Of(0), isLarge: false, from: 0, context,
             out var positions, out var indices, out var corners);
         var skin = new RockSkin(meshed.Field, meshed.Cell);
 
@@ -118,8 +118,7 @@ public sealed class RockGenerator : Generator<RockRecipe, MeshBundle>
         // Reduce, Surface) stays exact and is never marked [VisualOutput]: CE0003 does not follow calls (ADR 0029).
         var size = 2 * (float)field.Largest;
         var level0 = MeshDraft.Take(scratch, Math.Max(positions.Length, flat * budgets.Of(0)), 3 * Math.Min(budgets.Of(0), rough.Triangles));
-        var errors = (stackalloc float[MeshBundle.LevelCount]);
-        errors[0] = SurfaceMesher.Reduce(rough, ref level0, budgets.Of(0), Errors[0] * size, corners, scratch, skin);
+        var error = SurfaceMesher.Reduce(rough, ref level0, budgets.Of(0), Errors[0] * size, corners, skin, context);
         skin.Dress(ref level0, snap: true);
         context.ThrowIfCancelled();
 
@@ -133,34 +132,10 @@ public sealed class RockGenerator : Generator<RockRecipe, MeshBundle>
             return physics;
         }
 
-        // Levels 1 to 3 from Level 0, into the rough draft's memory; Level 0 last, as flat shading unwelds it.
-        var levels = new DetailLevel[MeshBundle.LevelCount];
-        for (var n = 1; n < MeshBundle.LevelCount; n++)
-        {
-            errors[n] = SurfaceMesher.Reduce(level0, ref rough, budgets.Of(n), Errors[n] * size, corners, scratch, skin);
-            Shade(ref rough, budgets.LowPoly);
-            levels[n] = rough.ToDetailLevel(errors[n]);
-            context.ThrowIfCancelled();
-        }
-
-        Shade(ref level0, budgets.LowPoly);
-        levels[0] = level0.ToDetailLevel(errors[0]);
-
-        // Each level hands over where the next one's error grows to a pixel at 1080p; Level 3 to the Impostor, if any.
+        // Levels 1 to 3 from Level 0, into the rough draft's memory.
         var impostor = size > ImpostorSize ? ImpostorRequest.For(new Vector3(0, -(float)hy, 0)) : (ImpostorRequest?)null;
-        var switches = (stackalloc float[MeshBundle.LevelCount]);
-        for (var n = 0; n < MeshBundle.LevelCount - 1; n++)
-        {
-            var share = size / (Math.Max(errors[n + 1], size * 1e-4f) * 1080f);
-            switches[n] = n == 0 ? share : Math.Min(share, switches[n - 1]);
-        }
-
-        switches[3] = impostor is null ? 0 : Math.Min(ImpostorRequest.DefaultSwitchScreenHeight, switches[2]);
-        for (var n = 0; n < MeshBundle.LevelCount; n++)
-        {
-            levels[n] = levels[n].WithSwitchScreenHeight(switches[n]);
-        }
-
+        var levels = SurfaceMesher.Levels(
+            ref level0, ref rough, budgets, size, error, Errors, impostor is null ? 0 : ImpostorRequest.DefaultSwitchScreenHeight, corners, skin, context);
         mesh = MeshBundle.Create(levels, budgets, physics, impostor);
         return physics;
     }
@@ -223,15 +198,6 @@ public sealed class RockGenerator : Generator<RockRecipe, MeshBundle>
 
     private static uint Byte(double value) => (uint)Math.Floor((Math.Clamp(value, 0, 1) * 255) + 0.5);
 
-    private static void Shade(ref MeshDraft mesh, bool flat)
-    {
-        if (flat)
-        {
-            mesh.Unweld();
-            mesh.Normals(NormalSmoothing.PerVertex);
-        }
-    }
-
     // The Recipe's field, calmed from the third try on.
     private readonly struct RockSource(RockRecipe recipe, RockField field) : IShapeSource<RockField>
     {
@@ -242,6 +208,9 @@ public sealed class RockGenerator : Generator<RockRecipe, MeshBundle>
 
     private readonly struct RockSkin(RockField field, double cell) : IMeshSkin
     {
+        // A rock is mostly convex.
+        public bool IsHullFine => true;
+
         public void Dress(ref MeshDraft mesh, bool snap) => Surface(field, ref mesh, cell, snap);
     }
 }

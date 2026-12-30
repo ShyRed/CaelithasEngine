@@ -1,3 +1,4 @@
+using System.Numerics;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Generation;
@@ -106,6 +107,16 @@ internal sealed class RockField : IShapeField
 
     /// <summary>The half extents.</summary>
     public (double X, double Y, double Z) HalfExtents => (_hx, _hy, _hz);
+
+    /// <summary>A box that holds the rock.</summary>
+    public (Vector3 Min, Vector3 Max) Bounds
+    {
+        get
+        {
+            var reach = new Vector3((float)(_hx + Reach0), (float)(_hy + Reach0), (float)(_hz + Reach0));
+            return (-reach, reach);
+        }
+    }
 
     /// <summary>The field at a point: negative inside.</summary>
     public double Distance(double x, double y, double z)

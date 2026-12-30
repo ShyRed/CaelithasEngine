@@ -8,13 +8,6 @@ using CaelithasEngine.Procedural.Meshes;
 
 namespace CaelithasEngine.Procedural.Shapes;
 
-/// <summary>A solid as a function of place: negative inside, zero on its surface, and near there about the distance to it, in metres.</summary>
-internal interface IShapeField
-{
-    /// <summary>The field at a point.</summary>
-    double Distance(double x, double y, double z);
-}
-
 /// <summary>Where the mesher gets the field from: a retry may be given one with less detail.</summary>
 internal interface IShapeSource<out TField>
     where TField : IShapeField
@@ -26,6 +19,9 @@ internal interface IShapeSource<out TField>
 /// <summary>What a mesh's vertices carry besides their places, taken from the solid they lie on.</summary>
 internal interface IMeshSkin
 {
+    /// <summary>Whether a level that can't be kept closed may become the convex hull of the level it came from.</summary>
+    bool IsHullFine { get; }
+
     /// <summary>Gives every vertex its normal and its colour word.</summary>
     /// <param name="mesh">The mesh.</param>
     /// <param name="snap">Whether to move the vertices onto the surface first.</param>
@@ -40,18 +36,24 @@ internal interface IMeshSkin
 [Deterministic]
 internal static class SurfaceMesher
 {
-    private const int MaxAttempts = 4;
+    /// <summary>On how many grids a solid is tried.</summary>
+    public const int MaxAttempts = 4;
 
     /// <summary>
-    /// Meshes a solid around the origin and keeps its largest piece. Past <paramref name="most"/> triangles the cells grow to give
-    /// about <paramref name="aim"/>. A handle as thin as a cell can leave an edge on four quads: then the grid moves by a fraction of
+    /// Meshes a solid. Past <paramref name="most"/> triangles the cells grow to give about <paramref name="aim"/>. A handle as thin as a cell can leave an edge on four quads: then the grid moves by a fraction of
     /// a cell and meshes again, up to four times.
     /// </summary>
     /// <param name="source">The field, one a try. Its text names it in the message of a failure.</param>
-    /// <param name="reach">How far from the origin the solid can lie along each axis.</param>
+    /// <param name="room">Where the solid can lie.</param>
     /// <param name="cell">A cell's side in metres.</param>
     /// <param name="aim">How many triangles larger cells should give.</param>
     /// <param name="most">Past how many triangles the cells grow.</param>
+    /// <param name="isLarge">
+    /// For a grid too large for scratch memory: takes memory that the run's threads share, samples on all of them and skips ahead where the
+    /// field says that nothing is near, keeps every piece, and leaves it to the caller to see whether the mesh is closed. Otherwise only the
+    /// largest piece stays.
+    /// </param>
+    /// <param name="from">The try to begin with: how far the grid is moved.</param>
     /// <param name="context">Scratch memory for all of it, and cancellation.</param>
     /// <param name="positions">The vertices.</param>
     /// <param name="indices">Three per triangle.</param>
@@ -59,60 +61,77 @@ internal static class SurfaceMesher
     /// <returns>The field and the cell it was meshed with.</returns>
     /// <exception cref="InvalidOperationException">No grid gave a closed surface.</exception>
     public static Meshed<TField> Mesh<TSource, TField>(
-        scoped in TSource source, scoped in Reach reach, double cell, double aim, double most, scoped in GenContext context,
+        scoped in TSource source, scoped in Room room, double cell, double aim, double most, bool isLarge, int from, scoped in GenContext context,
         out Span<Vector3> positions, out Span<int> indices, out Span<Corner> corners)
         where TSource : struct, IShapeSource<TField>
         where TField : IShapeField
     {
         var scratch = context.Scratch;
-        var grid = new Grid(Cells(reach.X, cell), Cells(reach.Y, cell), Cells(reach.Z, cell), cell);
-        var samples = scratch.Take<float>((grid.X + 1) * (grid.Y + 1) * (grid.Z + 1));
+        var grid = new Grid(Cells(room.X, cell), Cells(room.Y, cell), Cells(room.Z, cell), cell);
+        var points = (grid.X + 1) * (grid.Y + 1) * (grid.Z + 1);
+        var shared = isLarge ? context.Rent<float>(points) : default;
+        var samples = isLarge ? shared.Span : scratch.Take<float>(points);
         var table = scratch.Take<byte>(SurfaceNets.TableBytes);
         SurfaceNets.Patches(table);
-        var masks = scratch.Take<byte>(grid.X * grid.Y * grid.Z);
-        var first = scratch.Take<int>(grid.X * grid.Y * grid.Z);
+        var masks = Take<byte>(context, isLarge, grid.X * grid.Y * grid.Z);
+        var first = Take<int>(context, isLarge, grid.X * grid.Y * grid.Z);
 
         // A retry reuses the last attempt's buffers and takes larger ones only when it needs them, as the scratch cannot
         // give memory back.
         Span<Vector3> positionBuffer = default;
         Span<int> indexBuffer = default, parent = default, counts = default;
         corners = default;
-        for (int attempt = 0, coarser = 0; ;)
+        for (int attempt = from, coarser = 0; ;)
         {
             var field = source.At(attempt);
             var shift = attempt * 0.29 * cell;
-            var origin = ((-grid.X * cell * 0.5) + shift, (-grid.Y * cell * 0.5) + (0.61 * shift), (-grid.Z * cell * 0.5) + (0.37 * shift));
-            Sample(field, grid, origin, samples);
+            var origin = (
+                room.Middle.X + ((-grid.X * cell * 0.5) + shift),
+                room.Middle.Y + ((-grid.Y * cell * 0.5) + (0.61 * shift)),
+                room.Middle.Z + ((-grid.Z * cell * 0.5) + (0.37 * shift)));
+            if (isLarge)
+            {
+                SampleOnAll(field, grid, origin, shared, context);
+            }
+            else
+            {
+                Sample(field, grid, origin, samples);
+            }
+
             context.ThrowIfCancelled();
             var (vertexCount, triangleCount) = SurfaceNets.Count(samples, grid.X, grid.Y, grid.Z, table, masks);
             if (triangleCount > most && coarser++ < MaxAttempts)
             {
                 // Fewer, larger cells: the grid's buffers still fit.
                 cell *= Math.Sqrt(triangleCount / aim);
-                grid = new Grid(Cells(reach.X, cell), Cells(reach.Y, cell), Cells(reach.Z, cell), cell);
+                grid = new Grid(Cells(room.X, cell), Cells(room.Y, cell), Cells(room.Z, cell), cell);
                 continue;
             }
 
             if (positionBuffer.Length < vertexCount)
             {
-                positionBuffer = scratch.Take<Vector3>(vertexCount);
-                parent = scratch.Take<int>(vertexCount);
-                counts = scratch.Take<int>(vertexCount);
+                positionBuffer = Take<Vector3>(context, isLarge, vertexCount);
+                parent = isLarge ? default : scratch.Take<int>(vertexCount);
+                counts = isLarge ? default : scratch.Take<int>(vertexCount);
             }
 
             if (indexBuffer.Length < triangleCount * 3)
             {
-                indexBuffer = scratch.Take<int>(triangleCount * 3);
-                corners = scratch.Take<Corner>(triangleCount * 3);
+                indexBuffer = Take<int>(context, isLarge, triangleCount * 3);
+                corners = Take<Corner>(context, isLarge, triangleCount * 3);
             }
 
             positions = positionBuffer[..vertexCount];
             indices = indexBuffer[..(triangleCount * 3)];
             SurfaceNets.Mesh(samples, grid.X, grid.Y, grid.Z, table, masks, origin, cell, first, positions, indices);
-            var (kept, keptIndices) = SurfaceNets.KeepLargest(positions, indices, parent[..vertexCount], counts[..vertexCount]);
-            positions = positions[..kept];
-            indices = indices[..keptIndices];
-            if (IsClosed(MemoryMarshal.Cast<int, uint>(indices), corners))
+            if (!isLarge)
+            {
+                var (kept, keptIndices) = SurfaceNets.KeepLargest(positions, indices, parent[..vertexCount], counts[..vertexCount]);
+                positions = positions[..kept];
+                indices = indices[..keptIndices];
+            }
+
+            if (isLarge || IsClosed(MemoryMarshal.Cast<int, uint>(indices), corners))
             {
                 return new Meshed<TField>(field, cell);
             }
@@ -127,18 +146,30 @@ internal static class SurfaceMesher
     // Simplifies source into destination within the budget, dropping folds, and keeps the result only if it is closed and faces
     // outwards (a simplifier can turn a mesh of a few triangles inside out, which stays closed). Otherwise it tries 90% and 80% of the
     // budget, then takes the convex hull of at most budget / 2 + 2 of the source's vertices, which is closed, within the budget and
-    // inside the collider. Returns the error.
-    public static float Reduce<TSkin>(in MeshDraft source, ref MeshDraft destination, int budget, float maxError, Span<Corner> corners, GenScratch scratch, in TSkin skin)
+    // inside the collider. Where a hull is no likeness of the solid, it tries down to 40% and then gives up: a negative number.
+    // Returns the error.
+    public static float Reduce<TSkin>(in MeshDraft source, ref MeshDraft destination, int budget, float maxError, Span<Corner> corners, in TSkin skin, in GenContext context)
         where TSkin : struct, IMeshSkin
     {
-        for (var tenths = 10; tenths >= 8; tenths--)
+        var scratch = context.Scratch;
+        for (var tenths = 10; tenths >= (skin.IsHullFine ? 8 : 4); tenths--)
         {
             var result = source.Simplify(ref destination, budget * tenths / 10, maxError);
             destination.DropFolds();
+            if (!skin.IsHullFine && !IsClosed(destination.Indices, corners))
+            {
+                Unpinch(ref destination, context);
+            }
+
             if (destination.Triangles >= 4 && IsClosed(destination.Indices, corners) && Volume(destination).Volume > 0)
             {
                 return result.Error;
             }
+        }
+
+        if (!skin.IsHullFine)
+        {
+            return -1;
         }
 
         var points = Positions(source, scratch);
@@ -176,6 +207,126 @@ internal static class SurfaceMesher
         }
 
         return error;
+    }
+
+    // Where two sheets of skin come closer than a cell, as in a crevice, or a simplifier lets them touch, they share a vertex or a whole edge.
+    // Each sheet gets vertices of its own there (Guéziec et al. 2001, "Cutting and stitching"): nothing moves and no triangle is added. Around an
+    // edge of more than two triangles, those two belong together that have solid between them.
+    public static void Unpinch(ref MeshDraft mesh, scoped in GenContext context)
+    {
+        var count = mesh.IndexCount;
+        var sides = context.Rent<Side>(count).Span;
+        for (var k = 0; k < count; k++)
+        {
+            var (a, b) = (mesh.Indices[k], mesh.Indices[Next(k)]);
+            sides[k] = new Side(((ulong)Math.Min(a, b) << 32) | Math.Max(a, b), k, a < b, 0);
+        }
+
+        sides.Sort(static (x, y) => x.Edge != y.Edge ? x.Edge.CompareTo(y.Edge) : x.Corner.CompareTo(y.Corner));
+
+        // Corners of one vertex that belong to one sheet, joined over every pair of triangles.
+        var sheet = context.Rent<int>(count).Span;
+        for (var k = 0; k < count; k++)
+        {
+            sheet[k] = k;
+        }
+
+        for (var start = 0; start < count;)
+        {
+            var end = start + 1;
+            while (end < count && sides[end].Edge == sides[start].Edge)
+            {
+                end++;
+            }
+
+            var around = sides[start..end];
+            if (around.Length > 2)
+            {
+                Turn(mesh, around);
+            }
+
+            // Each one that runs down takes the next free one that runs up. One sheet that meets itself along the whole edge stays joined.
+            for (var ahead = 1; ahead < around.Length; ahead++)
+            {
+                for (var i = 0; i < around.Length; i++)
+                {
+                    ref var one = ref around[i];
+                    ref var other = ref around[(i + ahead) % around.Length];
+                    if (!one.IsUp && other.IsUp && !one.IsTaken && !other.IsTaken)
+                    {
+                        (one, other) = (one with { IsTaken = true }, other with { IsTaken = true });
+                        Join(sheet, one.Corner, Next(other.Corner));
+                        Join(sheet, Next(one.Corner), other.Corner);
+                    }
+                }
+            }
+
+            start = end;
+        }
+
+        // The sheet with a vertex's first corner keeps it; every other one gets a copy.
+        var keeper = context.Rent<int>(mesh.VertexCount).Span;
+        keeper.Fill(-1);
+        var own = context.Rent<int>(count).Span;
+        for (var k = 0; k < count; k++)
+        {
+            var root = Root(sheet, k);
+            var vertex = (int)mesh.Indices[k];
+            if (root == k)
+            {
+                own[k] = keeper[vertex] < 0 ? vertex : mesh.AddCopy(vertex);
+                keeper[vertex] = k;
+            }
+        }
+
+        for (var k = 0; k < count; k++)
+        {
+            mesh.Rehang(k, own[Root(sheet, k)]);
+        }
+
+        static int Next(int corner) => corner % 3 == 2 ? corner - 2 : corner + 1;
+
+        static int Root(Span<int> sheet, int k)
+        {
+            while (sheet[k] != k)
+            {
+                sheet[k] = sheet[sheet[k]];
+                k = sheet[k];
+            }
+
+            return k;
+        }
+
+        // Under the lower one, so that a root is its sheet's first corner.
+        static void Join(Span<int> sheet, int a, int b)
+        {
+            (a, b) = (Root(sheet, a), Root(sheet, b));
+            sheet[Math.Max(a, b)] = Math.Min(a, b);
+        }
+    }
+
+    // Puts the triangles around one edge in order of their angle about it, counter-clockwise seen from its upper end, so that the solid
+    // lies between a triangle that runs down the edge and the next one, which runs up it.
+    private static void Turn(in MeshDraft mesh, Span<Side> around)
+    {
+        var (foot, head) = (mesh.Vertices[(int)(around[0].Edge >> 32)].Position, mesh.Vertices[(int)(uint)around[0].Edge].Position);
+        var axis = Vector3.Normalize(head - foot);
+        var zero = Vector3.Zero;
+        for (var i = 0; i < around.Length; i++)
+        {
+            var corner = around[i].Corner;
+            var third = mesh.Vertices[(int)mesh.Indices[corner % 3 == 0 ? corner + 2 : corner - 1]].Position - foot;
+            var across = third - (axis * Vector3.Dot(axis, third));
+            zero = i == 0 ? across : zero;
+
+            // An angle's stand-in that grows with it and needs no arc tangent: 0 to 4 for a full turn.
+            var (x, y) = (Vector3.Dot(across, zero), Vector3.Dot(Vector3.Cross(axis, zero), across));
+            var sum = Math.Abs(x) + Math.Abs(y);
+            var turn = sum > 0 ? y >= 0 ? 1 - (x / sum) : 3 + (x / sum) : 0;
+            around[i] = around[i] with { Turn = turn };
+        }
+
+        around.Sort(static (x, y) => x.Turn != y.Turn ? x.Turn.CompareTo(y.Turn) : x.Corner.CompareTo(y.Corner));
     }
 
     // Whether the mesh is closed and manifold: no triangle repeats a vertex, every directed edge appears once and its
@@ -277,6 +428,108 @@ internal static class SurfaceMesher
         }
     }
 
+    // The same on all threads of the run, a layer a chunk. A field is wrong by a factor of two at most, so half of what it says is free
+    // of surface, and so are the samples beside those points: they only need its sign. The border is outside, as the room holds the solid.
+    private static void SampleOnAll<TField>(TField field, Grid grid, (double X, double Y, double Z) origin, Memory<float> shared, in GenContext context)
+        where TField : IShapeField
+        => context.For(grid.Z + 1, 1, (from, to) =>
+        {
+            var samples = shared.Span;
+            var outside = (float)grid.Cell;
+            for (var z = from; z < to; z++)
+            {
+                for (var y = 0; y <= grid.Y; y++)
+                {
+                    var row = samples.Slice((grid.X + 1) * (y + ((grid.Y + 1) * z)), grid.X + 1);
+                    if (y == 0 || z == 0 || y == grid.Y || z == grid.Z)
+                    {
+                        row.Fill(outside);
+                        continue;
+                    }
+
+                    row[0] = row[^1] = outside;
+                    for (var x = 1; x < grid.X; x++)
+                    {
+                        var d = field.Distance(origin.X + (x * grid.Cell), origin.Y + (y * grid.Cell), origin.Z + (z * grid.Cell));
+                        row[x] = (float)d;
+                        for (var free = Math.Min((Math.Abs(d) / (2 * grid.Cell)) - 1, grid.X - 1 - x); free >= 1; free--)
+                        {
+                            row[++x] = d < 0 ? -outside : outside;
+                        }
+                    }
+                }
+            }
+        });
+
+    private static Span<T> Take<T>(scoped in GenContext context, bool isShared, int count)
+        where T : unmanaged
+        => isShared ? context.Rent<T>(count).Span : context.Scratch.Take<T>(count);
+
+    /// <summary>
+    /// Levels 1 to 3 from Level 0, each reduced from it with an error bound of its own and closed, and Level 0 itself, with the screen
+    /// heights at which one hands over to the next.
+    /// </summary>
+    /// <param name="level0">Level 0. Unwelded when the budgets ask for low-poly.</param>
+    /// <param name="spare">A draft for the others, one after the other.</param>
+    /// <param name="budgets">The most triangles of each.</param>
+    /// <param name="size">The solid's largest extent, in metres.</param>
+    /// <param name="error0">Level 0's error.</param>
+    /// <param name="shares">Each level's error bound as a share of the size; its budget wins when the bound stops short.</param>
+    /// <param name="last">At which screen height Level 3 hands over to an Impostor; 0 for never.</param>
+    /// <param name="corners">From <see cref="Mesh"/>, or as many as Level 0 has indices.</param>
+    /// <param name="skin">Dresses a level that became a hull.</param>
+    /// <param name="context">Scratch memory and cancellation.</param>
+    /// <exception cref="InvalidOperationException">A level can't be kept closed within its budget, and a hull won't do.</exception>
+    public static DetailLevel[] Levels<TSkin>(
+        ref MeshDraft level0, ref MeshDraft spare, in DetailBudgets budgets, float size, float error0, ReadOnlySpan<float> shares, float last,
+        Span<Corner> corners, in TSkin skin, in GenContext context)
+        where TSkin : struct, IMeshSkin
+    {
+        var levels = new DetailLevel[MeshBundle.LevelCount];
+        var errors = (stackalloc float[MeshBundle.LevelCount]);
+        errors[0] = error0;
+        for (var n = 1; n < MeshBundle.LevelCount; n++)
+        {
+            errors[n] = Reduce(level0, ref spare, budgets.Of(n), shares[n] * size, corners, skin, context);
+            if (errors[n] < 0)
+            {
+                throw new InvalidOperationException($"Detail Level {n} doesn't stay closed at {budgets.Of(n)} triangles or fewer: give it a larger budget.");
+            }
+
+            Shade(ref spare, budgets.LowPoly);
+            levels[n] = spare.ToDetailLevel(errors[n]);
+            context.ThrowIfCancelled();
+        }
+
+        Shade(ref level0, budgets.LowPoly);
+        levels[0] = level0.ToDetailLevel(errors[0]);
+
+        // Each level hands over where the next one's error grows to a pixel at 1080p; Level 3 to the Impostor, if any.
+        var switches = (stackalloc float[MeshBundle.LevelCount]);
+        for (var n = 0; n < MeshBundle.LevelCount - 1; n++)
+        {
+            var share = size / (Math.Max(errors[n + 1], size * 1e-4f) * 1080f);
+            switches[n] = n == 0 ? share : Math.Min(share, switches[n - 1]);
+        }
+
+        switches[3] = Math.Min(last, switches[2]);
+        for (var n = 0; n < MeshBundle.LevelCount; n++)
+        {
+            levels[n] = levels[n].WithSwitchScreenHeight(switches[n]);
+        }
+
+        return levels;
+
+        static void Shade(ref MeshDraft mesh, bool flat)
+        {
+            if (flat)
+            {
+                mesh.Unweld();
+                mesh.Normals(NormalSmoothing.PerVertex);
+            }
+        }
+    }
+
     /// <summary>Moves a point onto the surface by two Newton steps along the gradient, each at most <paramref name="h"/> long.</summary>
     public static (double X, double Y, double Z) Onto<TField>(TField field, double x, double y, double z, double h)
         where TField : IShapeField
@@ -346,13 +599,17 @@ internal static class SurfaceMesher
 
     private static int Cells(double half, double cell) => (2 * (int)Math.Ceiling(half / cell)) + 4;
 
-    /// <summary>How far a solid lies from the origin along each axis, in metres.</summary>
-    public readonly record struct Reach(double X, double Y, double Z);
+    /// <summary>A box that holds a solid: its middle, and half its size along each axis, in metres.</summary>
+    public readonly record struct Room((double X, double Y, double Z) Middle, double X, double Y, double Z);
 
     /// <summary>What a mesh was made with in the end.</summary>
     public readonly record struct Meshed<TField>(TField Field, double Cell);
 
     private readonly record struct Grid(int X, int Y, int Z, double Cell);
+
+    // A triangle's side: its edge, lower vertex first; the corner it starts at; whether it runs from the lower vertex to the higher; and
+    // its angle about the edge; and whether another side has been matched with it.
+    private readonly record struct Side(ulong Edge, int Corner, bool IsUp, float Turn, bool IsTaken = false);
 
     // A triangle's corner: its edge from this vertex to the next (vertex in the high word), and the vertex after that.
     public readonly record struct Corner(ulong Edge, uint After);
