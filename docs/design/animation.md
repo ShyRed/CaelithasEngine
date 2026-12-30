@@ -47,6 +47,7 @@ layers.Apply(driver.Pose, seconds);
 - **Bones by name** (`BoneNames`): a body built like a person uses VRM 1.0's names (`HumanoidBones`), and a clip leaves out what a body lacks. A Stone Walker on two legs has them, so a person's clip moves it too.
 - **Layers** go over a pose in the order they were added. What none moves stays to the bit as the gait had it. A layer can't move the body or a leg: the feet would leave the ground. That needs the gait's last step to go on top of a clip, which comes with the running gaits.
 - **Changes never jump:** a layer goes on from the turn and speed its bones have and lets the difference die out (inertialization), so only the new clip is worked out meanwhile.
+- **By itself, now and then:** a `RestPlan` lists movements of a body at rest: which bones, a few clips of which one is drawn each time, how long between, how long it stays, how long back. `RestMovements` plays them for one body, each at times of its own from the body's Seed. How restless it is now is the game's to say each Frame (`often`), and 0 begins nothing new. An ear that turns, a flick of the tail, a person who scratches the head; the sample's are in [herds.md](herds.md#at-rest).
 - **Not yet:** clips from glTF, a clip that follows the stride, events, state machines, movements of the body itself.
 
 ### Clips and runtime model

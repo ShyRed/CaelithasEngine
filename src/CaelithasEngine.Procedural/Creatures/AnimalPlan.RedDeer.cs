@@ -36,12 +36,12 @@ public sealed partial record AnimalPlan
             new("ear", [
                 new(0.778f, 1.166f, 0.742f, 1.166f, 0.022f, 0.026f), new(0.78f, 1.198f, 0.722f, 1.194f, 0.037f, 0.056f), new(0.778f, 1.24f, 0.706f, 1.235f, 0.054f, 0.098f),
                 new(0.76f, 1.284f, 0.704f, 1.281f, 0.044f, 0.144f), new(0.74f, 1.322f, 0.714f, 1.32f, 0.018f, 0.186f),
-            ], [new(0.757f, 1.185f, 0.044f, 0.6f)]) { Onto = 2, Blend = 0.012f, Reach = 0.06f, IsPaired = true, Loose = new(PullBack: 3.5f, Drag: 4) },
+            ], [new(0.757f, 1.185f, 0.044f, 0.6f)]) { Onto = 2, Blend = 0.012f, Reach = 0.06f, IsPaired = true, Loose = new(PullBack: 6, Drag: 15) },
             new("eye", [new(0.854f, 1.133f, 0.838f, 1.109f, 0.013f, 0.063f), new(0.872f, 1.122f, 0.857f, 1.1f, 0.012f, 0.06f)], []) { Onto = 2, Blend = 0.004f, Reach = 0.003f, IsPaired = true },
             new("tail", [
                 new(-0.4f, 0.9f, -0.41f, 0.935f, 0.022f), new(-0.455f, 0.885f, -0.476f, 0.922f, 0.026f), new(-0.477f, 0.855f, -0.514f, 0.872f, 0.027f),
                 new(-0.478f, 0.8f, -0.518f, 0.805f, 0.023f), new(-0.484f, 0.745f, -0.51f, 0.748f, 0.014f),
-            ], [new(-0.462f, 0.9f, 0, 1)]) { Onto = 0, Blend = 0.03f, Loose = new(PullBack: 2, Drag: 2) },
+            ], [new(-0.462f, 0.9f, 0, 1)]) { Onto = 0, Blend = 0.03f, Loose = new(PullBack: 6, Drag: 15) },
             new("hind leg", [
                 new(-0.32f, 0.87f, -0.39f, 0.87f, 0.02f, 0.05f), new(-0.217f, 0.723f, -0.493f, 0.717f, 0.06f, 0.09f), new(-0.242f, 0.57f, -0.458f, 0.63f, 0.057f, 0.093f),
                 new(-0.361f, 0.461f, -0.469f, 0.549f, 0.038f, 0.088f), new(-0.452f, 0.402f, -0.518f, 0.468f, 0.029f, 0.082f), new(-0.5f, 0.371f, -0.57f, 0.399f, 0.026f, 0.078f),

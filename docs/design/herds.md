@@ -87,6 +87,16 @@ A `Reach` bends a few bones so that their end gets to a place: a muzzle to the g
 
 The sample's hinds use it (`Grazing`): while the habit is "graze" or "step on" the muzzle is in the grass 0.7 to 0.8 of her height ahead, head upright, and bites 54 times a minute, a few times at each tuft. Their shoulders don't come down as real ones do, so on bare ground the muzzle would end a hand's breadth above it.
 
+## At rest
+
+While they stand or graze, their ears turn and their tails flick (`Resting` in the sample, a `RestPlan`, [animation.md](animation.md#clips-and-layers-as-built)). Often while they graze, less while they look up and listen, never while they flee. Tail and ears are pulled back firmly (`AnimalLoose`: 6 swings a second, drag 15), or a flick would swing on for seconds.
+
+| What | Seen in films | Theirs |
+| --- | --- | --- |
+| One ear turns by itself | By 60 to 90 degrees in 0.4 to 0.6 s, stays 0.5 s to several, comes back slower: a mule deer that eats, every 2 to 4 s. A red deer's as fast ([1](https://commons.wikimedia.org/wiki/File:Mule_Deer_foraging_at_Okanagan_Mountain_Provincial_Park.webm), [2](https://commons.wikimedia.org/wiki/File:2023-02-17_ZOO_LJUBLJANA_-_Cervus_elaphus.webm)) | 46 or 75 degrees in 0.5 s, tipping back by 11 to 29, stays 0.4 to 3 s, 0.7 s back, each ear every 3 to 9 s |
+| Ears while the head is up | Still for 5 s | 0.4 times as often |
+| The tail flicks | Not once in 25 s. Antelopes among flies: mostly 4 to 50 times in 3 min ([Mooring et al. 2007](https://blumsteinlab.eeb.ucla.edu/wp-content/uploads/sites/104/2017/08/Mooring_etal_2007.pdf)) | Once in 9 to 30 s; how far and how fast is set by eye [A] |
+
 ## The hinds' trot
 
 They flee at 2.6 times their walk, 3.1 to 3.3 m/s by size, so a runner at 3 m/s doesn't catch them. What the legs do is the `GaitDriver`'s ([gaits.md](gaits.md#from-one-gait-into-another)): the plan of the red deer has a second gait, a trot from 2 m/s on.
@@ -111,4 +121,4 @@ What is marked [S] is known from search excerpts alone: the publishers' pages co
 
 ## Tests
 
-`HerdTests`: a herd shies from what it should and from nothing else, touches nothing on its way and calms down; three unlike herds on a stony field for ten minutes each touch nothing, keep together, do all their habits, and do the same again. `WalkerTests` holds the sample's two herds to that on the real meadow, and the hinds to 10 to 20% heads up. `ReachTests`: a muzzle on a walking hind, a crane of four parts and a hand on a door.
+`HerdTests`: a herd shies from what it should and from nothing else, touches nothing on its way and calms down; three unlike herds on a stony field for ten minutes each touch nothing, keep together, do all their habits, and do the same again. `WalkerTests` holds the sample's two herds to that on the real meadow, and the hinds to 10 to 20% heads up. `ReachTests`: a muzzle on a walking hind, a crane of four parts and a hand on a door. `RestMovementsTests`: a hind and a stone walker for ten minutes each.
