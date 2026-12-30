@@ -69,7 +69,7 @@ internal static class WorldGrounds
             .With("beach", new ClassGround(soil, Mud))
             .With("dry shore", new ClassGround(soil, Mud))
 
-            // Volcanic ground, with what VolcanicGrounds makes for it in place of these layers once that is there. How much each varies from some metres to
+            // Volcanic ground, with what MadeGrounds makes for it in place of these layers once that is there. How much each varies from some metres to
             // hundreds of them is measured on photographs (docs/research/volcanic-ground.md): lava is broken by clefts, a flank of cinder is nearly even.
             // Young lava has no material of its own yet. It is dark enough for old lava to be the brighter one beside it.
             .With("lava", new ClassGround(rock, new float3(0.021f, 0.0204f, 0.0198f)) { IsTinted = true })

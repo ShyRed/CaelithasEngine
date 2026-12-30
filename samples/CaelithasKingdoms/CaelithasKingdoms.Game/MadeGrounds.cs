@@ -12,9 +12,9 @@ using Microsoft.Extensions.Logging;
 
 namespace CaelithasKingdoms.Game;
 
-// Old lava and cinder, made on a worker for the first world that has volcanoes and kept in the Asset Cache. Until they are there, and if one fails,
-// their classes wear the rock and mud they always had, in their own colours (WorldGrounds).
-internal sealed partial class VolcanicGrounds : IDisposable
+// Grounds made from numbers (GroundMaterials), each on a worker for the first world that needs it, and kept in the Asset Cache. Until one is there, and if it
+// fails, its classes wear the rock and mud they always had, in their own colours (WorldGrounds).
+internal sealed partial class MadeGrounds : IDisposable
 {
     // As WorldPatterns: nobody waits long for them.
     private static readonly TimeSpan Longest = TimeSpan.FromSeconds(15);
@@ -22,12 +22,13 @@ internal sealed partial class VolcanicGrounds : IDisposable
     // A volcano's walls and what falls off them are of broken lava as well, in colours of their own.
     private static readonly ImmutableArray<string> Broken = ["lava rock", "volcano rock", "lava scree", "volcano scree"];
 
-    // Each with the class that wears it, the ground one repeat covers and how deep the eye looks into it, in repeats. That is less than the relief that is lit:
-    // where two hexagons meet the look into the depth fades, which smears. On steep walls any depth does, so broken lava has none.
+    // A row for each ground: the class that wears it in its own mean colour, those that wear it in theirs, which worlds need it, the ground one repeat covers and
+    // how deep the eye looks into it, in repeats. That is less than the relief that is lit: where two hexagons meet the look into the depth fades, which smears.
+    // On steep walls any depth does, so broken lava has none.
     private static readonly ImmutableArray<Kind> Kinds =
     [
-        new("old lava", 4, 0, (size, isPlain) => GroundMaterials.Of(RubbleGround.BrokenLava, Seed.From(3), size, isPlain)),
-        new("ash", 2, 0.008f, (size, isPlain) => GroundMaterials.Of(RubbleGround.Cinder, Seed.From(5), size, isPlain)),
+        new("old lava", Broken, HasVolcanoes, 4, 0, (size, isPlain) => GroundMaterials.Of(RubbleGround.BrokenLava, Seed.From(3), size, isPlain)),
+        new("ash", [], HasVolcanoes, 2, 0.008f, (size, isPlain) => GroundMaterials.Of(RubbleGround.Cinder, Seed.From(5), size, isPlain)),
     ];
 
     // TerrainMaterial.TileSize, which the sample leaves as it is.
@@ -39,57 +40,74 @@ internal sealed partial class VolcanicGrounds : IDisposable
     private readonly ILogger _logger;
     private readonly Dictionary<UInt128, Kind> _asked = [];
     private readonly Dictionary<string, ClassGround> _made = [];
+    private readonly HashSet<string> _failed = [];
     private int _size;
     private bool _isPlain;
     private long _since;
 
-    public VolcanicGrounds(GameContext game)
+    public MadeGrounds(GameContext game)
     {
-        (_game, _logger) = (game, game.Logging.CreateLogger("CaelithasKingdoms.VolcanicGrounds"));
+        (_game, _logger) = (game, game.Logging.CreateLogger("CaelithasKingdoms.MadeGrounds"));
         _scheduler = new GenerationScheduler(
             new GenerationOptions { Band = GenerationBand.Assets, ScratchBytes = 1 << 20 }, game.Assets.Cache, logger: _logger, pool: game.Generation);
         _requests = _scheduler.Add(new MaterialTextureGenerator(), new Sink(Take), MaterialTextures.Codec);
     }
 
-    // Whether they are worth waiting for: not once they are there, one has failed or it took too long. If they come later still, they are drawn from then on.
+    // Whether they are worth waiting for: not once those asked for are there, one has failed or it took too long. If they come later still, they are drawn from
+    // then on.
     public bool IsAwaited { get; private set; }
 
-    public static bool Has(in BodyRecipe recipe) => recipe.Landforms.VolcanoChains is not 0 || recipe.Landforms.SteepVolcanoes is not 0;
+    // The classes a world needs made ground for.
+    public static IEnumerable<string> NeededBy(BodyRecipe recipe, WorldKind world) => Kinds.Where(kind => kind.IsNeeded(recipe, world)).Select(kind => kind.Class);
 
-    // For a world the player goes to. Asks once: another Quality's size comes with the next start of the game.
-    public void Want(in BodyRecipe recipe, bool fine)
+    // For a world the player goes to: what it needs and no world before it did. In the size of the first one's Quality, as another's comes with the next start of
+    // the game.
+    public void Want(in BodyRecipe recipe, WorldKind world, bool fine)
     {
-        if (_size > 0 || !Has(recipe))
-        {
-            return;
-        }
-
-        (_size, _isPlain, _since, IsAwaited) = (fine ? 1024 : 512, !fine, _game.Time.GetTimestamp(), true);
         foreach (var kind in Kinds)
         {
+            if (!kind.IsNeeded(recipe, world) || _asked.ContainsValue(kind))
+            {
+                continue;
+            }
+
+            (_size, _isPlain) = _size > 0 ? (_size, _isPlain) : (fine ? 1024 : 512, !fine);
             _requests.Request(kind.Recipe(_size, _isPlain), 0, out var request);
             _asked[request.Key] = kind;
+            (_since, IsAwaited) = (_game.Time.GetTimestamp(), true);
         }
     }
+
+    private static bool HasVolcanoes(BodyRecipe recipe, WorldKind world) => recipe.Landforms.VolcanoChains is not 0 || recipe.Landforms.SteepVolcanoes is not 0;
 
     // Whether one came in this Frame.
     public bool Arrive()
     {
-        if (_size == 0 || _made.Count == Kinds.Length)
+        if (_made.Count == _asked.Count)
         {
             return false;
         }
 
         var before = _made.Count;
         _scheduler.Integrate();
-        if (_made.Count == Kinds.Length)
+        if (_made.Count == _asked.Count)
         {
             IsAwaited = false;
         }
-        else if (IsAwaited && (_asked.Keys.Any(_requests.HasFailed) || _game.Time.GetElapsedTime(_since) > Longest))
+        else if (IsAwaited)
         {
-            IsAwaited = false;
-            LogPlain(_logger, _made.Count, Kinds.Length);
+            // One that failed for an earlier world isn't waited for again.
+            var hasNewlyFailed = false;
+            foreach (var (key, kind) in _asked)
+            {
+                hasNewlyFailed |= _requests.HasFailed(key) && _failed.Add(kind.Class);
+            }
+
+            if (hasNewlyFailed || _made.Count + _failed.Count >= _asked.Count || _game.Time.GetElapsedTime(_since) > Longest)
+            {
+                IsAwaited = false;
+                LogPlain(_logger, _made.Count, _asked.Count);
+            }
         }
 
         return _made.Count != before;
@@ -98,15 +116,17 @@ internal sealed partial class VolcanicGrounds : IDisposable
     // Those that are there, in place of what the classes wear without them.
     public GroundByClass On(GroundByClass grounds)
     {
-        foreach (var (name, made) in _made)
+        foreach (var kind in Kinds)
         {
-            grounds = grounds.With(name, made with { Weathering = grounds[name].Weathering });
-            if (name == "old lava")
+            if (!_made.TryGetValue(kind.Class, out var made))
             {
-                foreach (var broken in Broken)
-                {
-                    grounds = grounds.With(broken, grounds[broken] with { Layer = made.Layer });
-                }
+                continue;
+            }
+
+            grounds = grounds.With(kind.Class, made with { Weathering = grounds[kind.Class].Weathering });
+            foreach (var other in kind.Others)
+            {
+                grounds = grounds.With(other, grounds[other] with { Layer = made.Layer });
             }
         }
 
@@ -132,10 +152,11 @@ internal sealed partial class VolcanicGrounds : IDisposable
         _made[kind.Class] = new ClassGround(new TerrainLayer(material), maps.MeanColour());
     }
 
-    [LoggerMessage(1, LogLevel.Warning, "Volcanic ground goes without its own materials for now: {Made} of {All} are there.")]
+    [LoggerMessage(1, LogLevel.Warning, "Ground goes without some of its own materials for now: {Made} of {All} are there.")]
     private static partial void LogPlain(ILogger logger, int made, int all);
 
-    private sealed record Kind(string Class, double TileMetres, float Depth, Func<int, bool, MaterialRecipe> Recipe);
+    private sealed record Kind(
+        string Class, ImmutableArray<string> Others, Func<BodyRecipe, WorldKind, bool> IsNeeded, double TileMetres, float Depth, Func<int, bool, MaterialRecipe> Recipe);
 
     private sealed class Sink(Action<UInt128, MaterialTextures> take) : IGenerationSink<MaterialRecipe, MaterialTextures>
     {
