@@ -57,9 +57,10 @@ internal sealed class RiverField
     /// <param name="fineSize">Fine cells along a face.</param>
     /// <param name="waters">Its rivers, with all their ends found; null for a body that has none.</param>
     /// <param name="share">How far water has shaped the hills, over 0 to 1 (<see cref="ShareOf"/>).</param>
-    public RiverField(Seed seed, double radius, int fineSize, BodyWaters? waters, double share = 1)
+    /// <param name="lakes">Its lakes with water; null for none.</param>
+    public RiverField(Seed seed, double radius, int fineSize, BodyWaters? waters, double share = 1, LakeField? lakes = null)
     {
-        Share = share;
+        (Share, Lakes) = (share, lakes);
         var own = seed.Derive("valleys");
         _size = SizeOf(radius, fineSize);
         Width = radius * Math.PI / 2 / fineSize / EarthsCell;
@@ -103,8 +104,11 @@ internal sealed class RiverField
         return land == 0 ? 0 : Math.Clamp(sum / land / RunoffInFull, 0, 1);
     }
 
+    /// <summary>The body's lakes with water in the ground; null for none.</summary>
+    public LakeField? Lakes { get; }
+
     /// <summary>What it keeps in memory.</summary>
-    public long Bytes => _large?.Bytes ?? 0;
+    public long Bytes => (_large?.Bytes ?? 0) + (Lakes?.Bytes ?? 0);
 
     /// <summary>The hills' height for a strength of the ground's noise, in metres of a body of Earth's cells.</summary>
     public double HillsOf(double strength) => Hills(strength / _size);
@@ -164,6 +168,13 @@ internal sealed class RiverField
         place.Small = small;
         place.Least = double.MaxValue;
         (place.Steep, place.Floor) = (1, 1);
+        (place.Lakes, place.LakeTimes) = (Lakes?.At(direction) ?? default, 1);
+        if (!place.Lakes.IsNone)
+        {
+            var (times, plus) = place.Lakes.RiverTakes();
+            (place.LakeTimes, place.LakePlus) = ((float)times, (float)(plus / _size));
+        }
+
         if (_rivers is not null)
         {
             var desk = _rivers.Open(isSparse);
@@ -185,11 +196,22 @@ internal sealed class RiverField
     /// <param name="river">The nearest river's water, in metres. It stands there where its level is higher than the ground, and that goes
     /// on under the banks; <see cref="Dry"/> farther off.</param>
     /// <param name="grid">As for <see cref="Terrain.IHeightField"/>: for whose line a place is. 0 for the nearest river's.</param>
+    /// <param name="rise">What of <paramref name="smooth"/> stands on the ground whatever that is, such as a steep volcano, in metres: a lake shapes what is
+    /// beneath, so it rises out of the water as it is.</param>
     [HotPath]
-    public double Height(ref Place place, double strength, double smooth, double noise, out RiverWater river, double grid = 0)
+    public double Height(ref Place place, double strength, double smooth, double noise, out RiverWater river, double grid = 0, double rise = 0)
     {
         var water = Dry;
         river = RiverWater.None;
+        if (!place.Lakes.IsNone)
+        {
+            // Before the hills are made: what they stand on goes under the lake's level or over it, and near a shore they are low.
+            var (own, strong) = (smooth, strength);
+            (smooth, strength) = place.Lakes.Ground(smooth - rise, strength);
+            smooth += rise;
+            noise = smooth + (strong > 0 ? (noise - own) * (strength / strong) : 0);
+        }
+
         smooth /= _size;
         var hills = new Hill(this, place, strength / _size, smooth);
         var height = hills.Height();
@@ -209,6 +231,11 @@ internal sealed class RiverField
             // Beside a river the ground may lie lower than its water, behind a bank: that doesn't fill.
             water = water > height && !place.IsIn ? height - UnderGround : water;
             river = (nearest.Of is null ? default : isOne || grid <= 0 ? AsBoth(LineOf(place.Desk!, nearest, place.Direction, grid * _radius)) : Both(ref place, nearest, grid)) with { Level = water * _size };
+        }
+
+        if (!place.Lakes.IsNone)
+        {
+            river = river with { Lake = double.IsFinite(place.Lakes.Level) ? place.Lakes.Level : null, LakeFrozen = place.Lakes.FrozenShare, IsInLake = place.Lakes.Weight >= LakeField.Shore };
         }
 
         return height * _size;
@@ -297,6 +324,11 @@ internal sealed class RiverField
         (place.Turn, place.Mean) = (sums[4] * per, sums[5] * per);
         place.Away = new double3(sums[6] * per, sums[7] * per, more[0] * per);
         place.OwnLevel = (double)more[1] / more[2];
+        if (!place.Lakes.IsNone)
+        {
+            (place.Level, place.OwnLevel) = ((place.Level * place.LakeTimes) + place.LakePlus, (place.OwnLevel * place.LakeTimes) + place.LakePlus);
+        }
+
         (place.Steep, place.Floor) = (more[3] * per, more[4] * per);
     }
 
@@ -321,7 +353,7 @@ internal sealed class RiverField
                 {
                     // By what counts here, and not by what this thread happens to have laid out.
                     var before = nearest.Of;
-                    var counts = AtPieces(bend, desk.PiecesOf(bend), groups, (place.Direction - bend.Middle) * _radius, (float)height, ref heavy, ref sum, ref within, ref own, ref levels, ref nearest);
+                    var counts = AtPieces(bend, desk.PiecesOf(bend), groups, (place.Direction - bend.Middle) * _radius, (float)height, (place.LakeTimes, place.LakePlus), ref heavy, ref sum, ref within, ref own, ref levels, ref nearest);
                     isOne &= !counts || before is null || before.River == bend.River;
                 }
             }
@@ -344,7 +376,7 @@ internal sealed class RiverField
 
     // Whether any of them counts.
     private static bool AtPieces(
-        RiverStretches.Bend bend, ReadOnlySpan<Vector256<float>> pieces, ulong groups, double3 at, float height, ref Vector256<float> heavy, ref Vector256<float> sum, ref Vector256<float> within, ref Vector256<float> own, ref Vector256<float> levels, ref Nearest nearest)
+        RiverStretches.Bend bend, ReadOnlySpan<Vector256<float>> pieces, ulong groups, double3 at, float height, (float Times, float Plus) lake, ref Vector256<float> heavy, ref Vector256<float> sum, ref Vector256<float> within, ref Vector256<float> own, ref Vector256<float> levels, ref Nearest nearest)
     {
         var (zero, one) = (Vector256<float>.Zero, Vector256<float>.One);
         var (px, py, pz) = (Vector256.Create((float)at.X), Vector256.Create((float)at.Y), Vector256.Create((float)at.Z));
@@ -380,7 +412,8 @@ internal sealed class RiverField
             }
 
             // Metres over the ground as it was. The bed is a parabola; a bank leads from the water to that ground, no steeper than earth holds.
-            var level = v[7] + (v[8] * along) - ground;
+            var level = v[7] + (v[8] * along);
+            level = lake.Times == 1 ? level - ground : (level * lake.Times) + Vector256.Create(lake.Plus) - ground;
             var isIn = Vector256.LessThan(off, zero);
             var beside = Vector256.Max(off, zero);
             var share = far / half;
@@ -614,6 +647,10 @@ internal sealed class RiverField
         internal double Floor;
         internal Vector256<float> Noise;
         internal (double3 First, double3 Second) Slopes;
+        // The lakes near, and what they make of a river's level: so many times it and so much more.
+        internal LakeField.Near Lakes;
+        internal float LakeTimes;
+        internal float LakePlus;
         internal RiverCells? Small;
         internal RiverStretches.Desk? Desk;
         internal RiverStretches.Tile? Tile;
@@ -804,6 +841,20 @@ internal readonly record struct RiverWater(double Level, float Across, float Wid
     /// <summary>Half the width of the piece it was read from at its widest, in the field's own metres: to tell the narrower one, as the width runs out
     /// at an end.</summary>
     public float Full { get; init; }
+
+    /// <summary>How high a lake stands that has a say there, with water or under its shore; null for none.</summary>
+    public double? Lake { get; init; }
+
+    /// <summary>As <see cref="LiquidSample.FrozenShare"/>, of that lake.</summary>
+    public float LakeFrozen { get; init; }
+
+    /// <summary>Whether the place lies in that lake but for islands, not on its shore.</summary>
+    public bool IsInLake { get; init; }
+
+    /// <summary>The level of all liquid there: the lake's where there is one, also one that lies below the sea's level, else the higher of the river's and
+    /// the sea's.</summary>
+    /// <param name="sea">The sea's.</param>
+    public double Highest(double sea) => Lake ?? Math.Max(Level, sea);
 
     /// <summary>No river is near.</summary>
     public static RiverWater None => new(RiverField.Dry, 0, 0);
