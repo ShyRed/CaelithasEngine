@@ -33,6 +33,7 @@ A game sets length, flare, folds, colours and where the strips hang (`Cloak`). U
 | Spare cloth (`ChainPlan.Fullness`) | Strips may go 15 % farther apart than at rest | Folds are width that doesn't show, and they open when an elbow pushes. Cut flat, the cloth was taut over the left elbow of a runner, which came out by 3 cm at every stride; the right side is open and gives |
 | Open over the right arm | The right edge hangs at 1.5 radians from the back | A raised torch arm comes out through the opening. A hole is worse than an open side |
 | Folds are valleys | Each a narrow valley between broad panels, with a place, a beginning, a depth and a slant of its own. How deep, how many, from where and how wide is the cloth's setting (`Folds`, `FoldCount`, `FoldsFrom`, `FoldWidth`) | So they are in photographs of heavy cloth cut full: they begin right below the shoulders at uneven heights and widen evenly to the hem. A sum of waves that grew from the waist looked like a curtain |
+| Its texture lies as it is cut | From a flat part of a ring, in metres | Threads that ran round a narrow collar and a wide hem were squeezed on the shoulders and looked wrinkled |
 | Front edges | 1.6 times as heavy, as by a braid, and pulled back a little all the way down | Without it an edge thrown behind the arm in a sharp turn stayed there |
 | 3.5 cm of room, `Slack` 0.2 | Between cloth and capsules; how much closer strips may come | With 1.5 cm the hem got 2 cm in; with a `Slack` of 0.5 a cloak fell together to half its width |
 

@@ -90,7 +90,7 @@ public sealed class CloakGenerator : Generator<CloakRecipe, CloakBundle>
             for (var v = first; v < mesh.VertexCount; v++)
             {
                 var (along, around) = (spots[v - first].Along, spots[v - first].Around);
-                mesh.Vertices[v] = mesh.Vertices[v] with { Color = Rgba(cloak.Colour * drape.Light(along, around)) };
+                mesh.Vertices[v] = mesh.Vertices[v] with { Color = Rgba(cloak.Colour * drape.Light(along, around)), TexCoord0 = drape.Cut(along, around) };
                 mesh.Weigh(v, drape.Weigh(along, around));
             }
 

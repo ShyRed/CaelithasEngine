@@ -63,6 +63,10 @@ internal sealed class CloakDrape
     private readonly (float Round, float From, float Deep, float Aside)[] _folds;
     private readonly int _chest;
 
+    // Cut flat, it is a part of a ring: how far its collar is from the ring's middle, how wide the part is in radians, and how long the cloth is down to
+    // where it hangs free and from there on.
+    private readonly (float Collar, float Angle, float Upper, float Lower) _cut;
+
     public CloakDrape(Cloak cloak, GarmentForm form, Seed seed)
     {
         (_cloak, _form, _chest) = (cloak, form, form.Names.IndexOf(HumanoidBones.UpperChest));
@@ -79,6 +83,29 @@ internal sealed class CloakDrape
         _folds = [.. Enumerable.Range(0, cloak.FoldCount).Select(i => (
             (i + 0.5f + (0.55f * (Lot(i, 0) - 0.5f))) / cloak.FoldCount, Roll + ((1 - Roll) * (cloak.FoldsFrom + (Uneven * (Lot(i, 1) - 0.4f)))), 0.6f + (0.4f * Lot(i, 2)), 0.5f * (Lot(i, 3) - 0.5f) / cloak.FoldCount))];
         Lay(neck.Y);
+        var (upper, lower) = (Vector3.Distance(Under(Roll, 0.5f), Under(Free, 0.5f)), Vector3.Distance(Under(Free, 0.5f), Under(1, 0.5f)));
+        var (collar, hem) = (Wide(Roll), Wide(1));
+        var angle = Math.Max((hem - collar) / (upper + lower), 0.05f);
+        _cut = (collar / angle, angle, upper, lower);
+
+        float Wide(float along)
+        {
+            var sum = 0f;
+            for (var i = 0; i < 48; i++)
+            {
+                sum += Vector3.Distance(Under(along, i / 48f), Under(along, (i + 1) / 48f));
+            }
+
+            return sum;
+        }
+    }
+
+    // Where a place lies on the flat cloth it is cut from, in metres: threads run straight there, and nowhere closer than elsewhere.
+    public Vector2 Cut(float along, float around)
+    {
+        var down = along < Roll ? (along - Roll) / Roll * Collar : along < Free ? (along - Roll) / (Free - Roll) * _cut.Upper : _cut.Upper + ((along - Free) / (1 - Free) * _cut.Lower);
+        var (sin, cos) = MathF.SinCos((around - 0.5f) * _cut.Angle);
+        return new Vector2(sin, cos) * (_cut.Collar + down);
     }
 
     // A joint of a strip: number 0 where it begins to hang, the last at the hem.
