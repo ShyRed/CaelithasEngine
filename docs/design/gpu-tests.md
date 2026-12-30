@@ -8,7 +8,7 @@ How the `Gpu` tests run in CI, how a session captures goldens, and what it runs 
 
 Decided in the fast-goldens change ([research](../research/reference-image-ci.md)) and with the [CI tiers](ci-pipeline.md#ci-tiers).
 
-- **Shards.** `gpu-tests.yml` runs every `Gpu` test but the `LocalGpu` ones in eleven jobs, each with its own runner and Xvfb display, split by `Rendering.Tests` namespace, class and method. Each shard takes 3 to 5.5 min of tests after about 2.5 min of setup. Inside a job, test projects run one at a time. Each job prints its ten slowest tests.
+- **Shards.** `gpu-tests.yml` runs every `Gpu` test but the `LocalGpu` ones in twelve jobs, each with its own runner and Xvfb display, split by `Rendering.Tests` namespace, class and method. Each shard takes 3 to 5.5 min of tests after about 2.5 min of setup. Inside a job, test projects run one at a time. Each job prints its ten slowest tests.
 
   | Shard | Tests |
   | --- | --- |
@@ -16,8 +16,9 @@ Decided in the fast-goldens change ([research](../research/reference-image-ci.md
   | `motion` | `MotionTests`, and `Terrain`'s ground read through hexagons, as it has the most room |
   | `impostors` | `ImpostorTests`: the bakes |
   | `far` | `Far_*` of `Terrain`, and `ImpostorTests`' trees at the switch distance |
-  | `terrain` | `Terrain`, but for the methods in `motion`, `far`, `ground` and `sea` |
-  | `ground` | `Terrain`'s ground layers and Surface Classes |
+  | `terrain` | `Terrain`, but for the methods in `motion`, `far`, `ground`, `surface-classes` and `sea` |
+  | `ground` | `Terrain`'s ground layers |
+  | `surface-classes` | `Terrain`'s Surface Classes, 3.5 min of one test and growing with their number |
   | `sea` | `Terrain`'s sea, narrow rivers and textures on rising ground |
   | `bodies` | `Bodies`, `GpuScatterTests` |
   | `exposures` | `Exposures`, `Noise` |
