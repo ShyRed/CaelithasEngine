@@ -1013,8 +1013,11 @@ public sealed class GaitDriver
         }
 
         var (knee, foot) = TwoBoneIk.Solve(hip, ankle.Position, towards, limb.Upper, limb.Lower);
-        bones[upper] = new BoneTransform(hip, Between(_uppersAtRest[leg], Frame(hip - knee, towards)));
-        bones[lower] = new BoneTransform(knee, Between(_lowersAtRest[leg], Frame(knee - foot, towards)));
+
+        // About the leg's own axis here too: a shin that comes up behind past level goes past the pole.
+        var about = Across(hip, ankle.Position, towards);
+        bones[upper] = new BoneTransform(hip, Between(_uppersAtRest[leg], FrameAcross(hip - knee, about)));
+        bones[lower] = new BoneTransform(knee, Between(_lowersAtRest[leg], FrameAcross(knee - foot, about)));
         bones[end] = new BoneTransform(foot, ankle.Rotation);
     }
 
@@ -1061,7 +1064,7 @@ public sealed class GaitDriver
         return Rows(x, y, Vector3.Cross(x, y));
     }
 
-    // The axis a leg of three segments bends about.
+    // The axis a leg bends about.
     private static Vector3 Across(Vector3 hip, Vector3 ankle, Vector3 pole)
     {
         var (along, bend, _) = TwoBoneIk.Towards(hip, ankle, pole);

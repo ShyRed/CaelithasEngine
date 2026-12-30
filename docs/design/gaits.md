@@ -38,6 +38,8 @@ By itself a body stays as low all the time as its longest step needs. That suits
 
 They are the base that ready-made clips are to ride on (maintainer, 2026-12-30), so arms, shoulders and hands are left plain.
 
+**Both bones of a leg turn about the leg's own axis,** in one of two segments as in one of three. A shin that comes up past level behind goes past the pole its knee bends to; turned by that, it went half round about its own length in one Frame and wrung the skin at knee and ankle to a point.
+
 **What hangs on a foot follows it.** Toes were left behind where the leg would hang straight, up to half a metre away, and drew the boots out.
 
 ## A knee that folds more than the elbow
