@@ -154,10 +154,11 @@ public sealed class RegionErosionTests
     [Theory]
     [InlineData(338112)]
     [InlineData(12)]
+    [InlineData(12, true)]
     [Trait("Category", "Slow")]
-    public void Levels_OnEveryWayToTheSea_NeverRise(ulong seed)
+    public void Levels_OnEveryWayToTheSea_NeverRise(ulong seed, bool hasLakes = false)
     {
-        var recipe = new BodyRecipe { Seed = seed };
+        var recipe = new BodyRecipe { Seed = seed, Lakes = hasLakes ? Lakes.Natural : new Lakes() };
         var (cut, wear, shape) = (new BakeRegions(64), Wear(recipe), new MapShape(recipe, SharedBodies.Bake(recipe)));
         var solves = new BodyMap[cut.Count];
         Parallel.For(0, cut.Count, region => solves[region] = Solve(recipe, region).Kept);
@@ -254,11 +255,14 @@ public sealed class RegionErosionTests
         Assert.Equal(before, after);
     }
 
-    // The region at a cube corner, on one thread and on a team of four as in a game.
-    [Fact]
-    public void Ground_OnAnyThreads_HasThePinnedBits()
+    // The region at a cube corner, on one thread and on a team of four as in a game. Without lakes, and with those the air takes water from:
+    // less comes down the large rivers then, so the ground differs too.
+    [Theory]
+    [InlineData(false, "d6966cf3af5ccbbf27557b9d79b3714c", "827b4a75d77b661853e214ad605966b2")]
+    [InlineData(true, "0a985153f9ffcf2fbd844cd6a2770ac5", "6b9e417f3c2b0910113d8ca7460c67f5")]
+    public void Ground_OnAnyThreads_HasThePinnedBits(bool hasLakes, string pinnedGround, string pinnedRivers)
     {
-        var recipe = new BodyRecipe { Seed = 1 };
+        var recipe = new BodyRecipe { Seed = 1, Lakes = hasLakes ? Lakes.Natural : new Lakes() };
         var seen = new Watching();
         using (var launch = new BodyRegionsTests.Launch(threads: 4, stages: [new RegionHeightStage(), new RegionErosionStage(), seen]))
         {
@@ -271,7 +275,7 @@ public sealed class RegionErosionTests
         Assert.True(seen.Ground.TryGetValue(0, out var solved), "The stage failed, so the game got plain ground.");
         Assert.Equal(alone, solved);
         using var hash = new GoldenHash();
-        Assert.Equal("d6966cf3af5ccbbf27557b9d79b3714c", hash.Add<float>(alone).ToString());
+        hash.Add<float>(alone);
 
         // And its rivers, as far as this solve alone gives them.
         var (cut, wear) = (new BakeRegions(64), Wear(recipe));
@@ -289,7 +293,7 @@ public sealed class RegionErosionTests
         }
 
         Assert.True(made.Rivers.Nodes > 1_000, $"{made.Rivers.Nodes} nodes.");
-        Assert.Equal("827b4a75d77b661853e214ad605966b2", rivers.ToString());
+        Assert.Equal((pinnedGround, pinnedRivers), (hash.ToString(), rivers.ToString()));
     }
 
     // Laid out once a body, as in a game, though more slowly: a game lays more at once and gets the same.

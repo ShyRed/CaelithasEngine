@@ -20,6 +20,9 @@ internal sealed class CoarseWear
     private readonly double _share;
     private BodyWaters? _body;
 
+    // Until its lakes are laid out, for a body that asks for them.
+    private BodyMap? _map;
+
     private CoarseWear(in BodyRecipe recipe, BodyMap map, MapShape shape)
     {
         var body = new BodyInput(recipe);
@@ -30,6 +33,7 @@ internal sealed class CoarseWear
         _fine = BodyGrid.Whole(grid.Size * BakeRegions.Fineness);
         _share = RiverField.ShareOf(recipe, map);
         Waters = new HeldWaters(map, new FineGround(shape, _fine), Limits, recipe.Seed.Derive("river-ways"), 1 - _share, LakeParameters.Of(body));
+        _map = Waters.HasLakes ? map : null;
         var (height, goal) = (map.Layer<float>(HeightStage.Layer), map.Layer<float>(ErosionStage.Goal));
         var (hardness, runoff) = (map.Layer<byte>(ErosionStage.Hardness), map.Layer<float>(RainStage.Runoff));
         var (mean, cosine, sine) = (map.Layer<float>(ClimateStage.Temperature), map.Layer<float>(ClimateStage.Cosine), map.Layer<float>(ClimateStage.Sine));
@@ -90,7 +94,12 @@ internal sealed class CoarseWear
             return false;
         }
 
-        _body ??= new BodyWaters(_recipe, _fine, _shape, Waters, _share);
+        if (_body is null)
+        {
+            var lakes = _map is null ? null : LakeField.Of(_map, Waters, new FineGround(_shape, _fine), RiverField.SizeOf(_recipe.Radius, _fine.Size), _lapse);
+            (_body, _map) = (new BodyWaters(_recipe, _fine, _shape, Waters, _share, lakes), null);
+        }
+
         return true;
     }
 

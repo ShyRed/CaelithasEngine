@@ -309,6 +309,10 @@ _Avoid_: outline (the Anime preset's line), polygon, sketch
 Rows and columns of triangles laid straight on a surface, with a thickness and hems if need be: a tunic, a banner, a helm, a bucket. For what is too thin for a Shape's grid. Not a Contact Sheet, which is a picture.
 _Avoid_: patch, cloth (that is what it may look like), shell, surface (that is what it is laid on)
 
+**Vessel**:
+A hollow thing of clay turned on a wheel: a jug, a bowl, a storage pot. `VesselGenerator` makes it from its outer line, its wall and its handles.
+_Avoid_: vase, container (that may hold items in a game), ship
+
 **Shape Class**:
 The family a rock Recipe starts from (Boulder, Slab, Pebble or Cliff Chunk): which signed distance field its Generator builds, with that family's default size, fractures, strata and budgets.
 _Avoid_: rock type, archetype, preset (that is a Shading Preset)

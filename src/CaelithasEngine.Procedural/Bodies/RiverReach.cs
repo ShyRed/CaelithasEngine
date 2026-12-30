@@ -206,6 +206,10 @@ internal readonly struct RiverReach
     /// (<see cref="RiverEnds"/>). Beyond there is no river.</summary>
     public double End { get; private init; }
 
+    /// <summary>For how much of it the water stands at the level of a lake: from its beginning in one, and up to its end in one. In between it falls. So a
+    /// river has come down to a lake at the shore, and one that leaves a lake goes down from there.</summary>
+    internal (double First, double Last) InLakes { get; init; }
+
     /// <summary>Whether no river comes from above it.</summary>
     public bool IsFirst { get; init; }
 
@@ -315,7 +319,8 @@ internal readonly struct RiverReach
     /// <param name="t">As for <see cref="At"/>.</param>
     public double LevelAt(double t)
     {
-        var left = 1 - Math.Min(1, t / End);
+        var (first, last) = InLakes;
+        var left = first + last == 0 ? 1 - Math.Min(1, t / End) : 1 - Math.Clamp((t - first) / Math.Max(End - last - first, 1e-6), 0, 1);
         return Levels.To + (Fall * left * (_joins ? left : 1));
     }
 

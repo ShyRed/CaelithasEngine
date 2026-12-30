@@ -36,7 +36,7 @@ public sealed class AnimalMeshGenerator : Generator<AnimalMeshRecipe, MeshBundle
     public override int Version => 1;
 
     /// <inheritdoc/>
-    public override int LookRevision => 3;
+    public override int LookRevision => 4;
 
     /// <inheritdoc/>
     /// <exception cref="ArgumentException">The plan is broken, a part is too thin to mesh, or the coat names a part the plan hasn't.</exception>
@@ -79,7 +79,8 @@ public sealed class AnimalMeshGenerator : Generator<AnimalMeshRecipe, MeshBundle
             }
         }
 
-        return SolidMesh.Levels(ref level0, Budgets, PhysicsDescription.None, context, joints: joints);
+        var bundle = SolidMesh.Levels(ref level0, Budgets, PhysicsDescription.None, context, joints: joints);
+        return recipe.Coat is { MetresPerTile: not 0 } hair ? bundle.WithUvsAlong(body, hair.MetresPerTile) : bundle;
     }
 
     // The animal as a Shape, one part a limb and in their order.
