@@ -35,11 +35,11 @@ internal static class Planets
     [
         new SurfaceClass("shallows") { Liquid = SurfaceLiquid.Sea, OverSea = (-6, null) },
         new SurfaceClass("sea") { Liquid = SurfaceLiquid.Sea },
-        new SurfaceClass("river bed") { OverWater = (null, 0) },
+        new SurfaceClass("river bed") { OverWater = (null, 0), FromWater = (null, 0) },
         new SurfaceClass("rock") { Slope = (35, null) },
         new SurfaceClass("snow") { Height = (2_400, null) },
         new SurfaceClass("beach") { OverSea = (0, 4.6), Beside = 80 },
-        new SurfaceClass("river bank") { OverWater = (null, 3) },
+        new SurfaceClass("river bank") { OverWater = (null, 3), FromWater = (null, 0.2) },
         new SurfaceClass("temperate forest"),
     ];
 
@@ -54,6 +54,12 @@ internal static class Planets
         new("One Continent", BodyRecipe.Temperate with { Seed = Seed.From(7), OceanShare = 0.65, Tectonics = new Tectonics { Drift = 0, Scatter = 0 } })
         {
             About = "Mild, 15 °C. Nearly all land in one piece, and an ocean round it.",
+            // Less for the sea than a coast by itself asks for, so that mountains behind it still count, and on green ground: its shores reach from ice to
+            // ice.
+            Tag = LookoutWishes.Coast with
+            {
+                Water = 0.6, Tries = 8, Cells = 200, Grounds = ["temperate forest", "temperate rain forest", "woodland", "steppe", "savanna"],
+            },
         },
         new("Giant Mountains", BodyRecipe.Temperate with { Seed = Seed.From(8), OceanShare = 0.5, Relief = 2, Tectonics = new Tectonics { Strength = 2 }, SurfaceClasses = GreenBelowSnow })
         {

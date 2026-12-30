@@ -88,7 +88,7 @@ internal sealed class RiverContact
             _groups[group] = (middle + _origin, most);
         }
 
-        _most = (reach.Swings + (Stretch * RiverShape.WidthOf(reach.DischargeAt(1)) / 2)) / radius;
+        _most = (reach.Swings + (Stretch * RiverShape.WidthOf(reach.Most) / 2)) / radius;
     }
 
     private int All => _blocks * Block;
