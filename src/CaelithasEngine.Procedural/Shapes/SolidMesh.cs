@@ -52,6 +52,26 @@ public static class SolidMesh
         return new PhysicsDescription((float)(volume * density), centre, hulls: [new HullCollider(hull)]);
     }
 
+    /// <summary>Writes a closed copy with fewer triangles: for a mesh that has more than Level 0 may, before <see cref="Levels"/>. Colours and bones come along.</summary>
+    /// <param name="mesh">A closed mesh.</param>
+    /// <param name="destination">Another draft with room for it, emptied first.</param>
+    /// <param name="maxTriangles">The most triangles the copy has.</param>
+    /// <param name="context">The Generator call's.</param>
+    /// <returns>How far it strays from the mesh, in metres, by the simplifier's estimate.</returns>
+    /// <exception cref="ArgumentException">The mesh isn't closed.</exception>
+    /// <exception cref="InvalidOperationException">It doesn't stay closed with so few triangles.</exception>
+    public static float Reduce(in MeshDraft mesh, ref MeshDraft destination, int maxTriangles, in GenContext context)
+    {
+        var corners = context.Scratch.Take<SurfaceMesher.Corner>(mesh.IndexCount);
+        if (!SurfaceMesher.IsClosed(mesh.Indices, corners))
+        {
+            throw new ArgumentException("The mesh isn't closed: each edge needs two triangles that share both its vertices.", nameof(mesh));
+        }
+
+        var error = SurfaceMesher.Reduce(mesh, ref destination, maxTriangles, float.MaxValue, corners, new AsItIs(FlipsAtOnce: true), context);
+        return error >= 0 ? error : throw new InvalidOperationException($"The mesh doesn't stay closed at {maxTriangles} triangles or fewer: allow it more.");
+    }
+
     /// <summary>
     /// A bundle of this mesh and three coarser ones, each reduced from it and closed. Colours and bones come along; low-poly budgets give
     /// every level flat faces.
@@ -62,10 +82,14 @@ public static class SolidMesh
     /// <param name="context">The Generator call's.</param>
     /// <param name="impostor">What to draw past Level 3, if anything.</param>
     /// <param name="joints">Its bones' joints, if its vertices hang on bones.</param>
+    /// <param name="touchesItself">
+    /// Whether it touches itself in places, as cloth does that was drawn over a hollow. An edge that one sheet then has twice is flipped at once;
+    /// else that comes last, after fewer and fewer triangles, so that a mesh that closes without keeps its shape.
+    /// </param>
     /// <exception cref="ArgumentException">The mesh isn't closed, or is over its budget.</exception>
     /// <exception cref="InvalidOperationException">A level doesn't stay closed within its budget.</exception>
     public static MeshBundle Levels(
-        ref MeshDraft level0, in DetailBudgets budgets, PhysicsDescription physics, in GenContext context, ImpostorRequest? impostor = null, ImmutableArray<Vector3> joints = default)
+        ref MeshDraft level0, in DetailBudgets budgets, PhysicsDescription physics, in GenContext context, ImpostorRequest? impostor = null, ImmutableArray<Vector3> joints = default, bool touchesItself = false)
     {
         var corners = context.Scratch.Take<SurfaceMesher.Corner>(level0.IndexCount);
         if (!SurfaceMesher.IsClosed(level0.Indices, corners))
@@ -82,12 +106,12 @@ public static class SolidMesh
         var size = Math.Max(max.X - min.X, Math.Max(max.Y - min.Y, max.Z - min.Z));
         var spare = MeshDraft.Take(context.Scratch, Math.Max(level0.VertexCount, 3 * budgets.Of(1)), 3 * budgets.Of(1));
         var last = impostor is null ? 0 : ImpostorRequest.DefaultSwitchScreenHeight;
-        var levels = SurfaceMesher.Levels(ref level0, ref spare, budgets, size, 0, Errors, last, corners, default(AsItIs), context);
+        var levels = SurfaceMesher.Levels(ref level0, ref spare, budgets, size, 0, Errors, last, corners, new AsItIs(touchesItself), context);
         return MeshBundle.Create(levels, budgets, physics, impostor, joints: joints);
     }
 
     // A reduced level's vertices are Level 0's own, so they are dressed already.
-    private readonly struct AsItIs : IMeshSkin
+    private readonly record struct AsItIs(bool FlipsAtOnce) : IMeshSkin
     {
         public bool IsHullFine => false;
 
