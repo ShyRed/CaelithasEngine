@@ -23,6 +23,7 @@ public readonly record struct LookoutSight
 {
     // Where more makes no difference any more.
     internal const double VeryHigh = 15 * Math.PI / 180;
+    internal const double VeryDeep = 8 * Math.PI / 180;
     internal const double VeryFar = 60_000;
     internal const double MuchWater = 6 * Math.PI / 180;
     internal const double MuchRiver = 1.5 * Math.PI / 180;
@@ -44,6 +45,9 @@ public readonly record struct LookoutSight
 
     /// <summary>How high a steep volcano beyond 4 km stands, in the same way; 0 with none in view.</summary>
     public double Volcano { get; init; }
+
+    /// <summary>How deep land beyond 4 km lies below eye level where it lies deepest: 0 on a plain, 5 to 6 degrees from a high hill, 9 to 13 from a large crater's rim. What falls away close by is only a slope.</summary>
+    public double Below { get; init; }
 
     /// <summary>How far away the farthest land in view is, in metres.</summary>
     public double Reach { get; init; }
@@ -74,6 +78,6 @@ public readonly record struct LookoutSight
     /// <summary>Whether it has at least as much of everything as another. Its height, its slope and what hides it or shuts it in
     /// don't count.</summary>
     public bool ShowsAll(in LookoutSight least) =>
-        (IsDry || !least.IsDry) && Stands >= least.Stands && Volcano >= least.Volcano && Reach >= least.Reach && Water >= least.Water
+        (IsDry || !least.IsDry) && Stands >= least.Stands && Volcano >= least.Volcano && Below >= least.Below && Reach >= least.Reach && Water >= least.Water
         && River >= least.River && Islands >= least.Islands && Light >= least.Light;
 }

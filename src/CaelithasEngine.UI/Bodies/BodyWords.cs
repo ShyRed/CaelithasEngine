@@ -69,7 +69,8 @@ internal sealed record BodyWords(string Kind, string Unusual, BodyReport Report)
         BodyConstraint.ClimateModel => "its days or seasons are too odd for this weather.",
         BodyConstraint.Rain => report.Pressure < TriplePoint ? "there is no rain without air." : "more rain than its sea and light bring.",
         BodyConstraint.Shore => "a smooth ball is all land or all sea.",
-        BodyConstraint.Landforms => "its pinned mountains can't all stand as asked.",
+        BodyConstraint.Landforms => report.Made.Landforms.ResurfacingAge > 0 && report.Landforms.ResurfacingAge is 0 or null
+            ? "there are no craters where rain falls or a sea lies." : "its pinned mountains can't all stand as asked.",
         _ => "a value is out of range, so the nearest is taken.",
     };
 }

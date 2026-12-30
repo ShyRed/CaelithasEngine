@@ -36,6 +36,10 @@ internal static class Planets
         new SurfaceClass("temperate forest"),
     ];
 
+    // The Moon's own two kinds of ground (WorldGrounds). The names of the default table stay as they look on every other world.
+    // Rock only where nothing loose holds: at 35 degrees, where most walls of its craters lie, the border ran over each of their ridges as a net.
+    private static SurfaceClasses MoonGround { get; } = [new SurfaceClass("grey rock") { Slope = (45, null) }, new SurfaceClass("grey regolith")];
+
     // Picked by their maps, then looked at in the game.
     public static IReadOnlyList<BodyChoice> Examples { get; } =
     [
@@ -74,7 +78,23 @@ internal static class Planets
             About = "Hot, 27 °C. Volcanoes in rows in the sea and along its mountains.",
             Tag = LookoutWishes.Volcano,
         },
+
+        // As large and heavy as the Moon, and as old as its highlands. One crater is pinned, as wide and as young as Copernicus: few young ones are so large.
+        new("Grey Moon", new BodyRecipe
+        {
+            Seed = Seed.From(7), Radius = 1_737_400, Mass = 7.342e22, Relief = 0.3, OceanShare = 0, Pressure = 0, Tectonics = new Tectonics { Style = TectonicStyle.None }, SurfaceClasses = MoonGround,
+            Landforms = new Landforms { ResurfacingAge = 4_050, Pins = [new LandformPin("Great Crater", LandformKind.Crater, 10, 20) { Width = 93_000, Age = 800 }] },
+        })
+        {
+            About = "Small, without air or water. Craters of four billion years.",
+            Tag = LookoutWishes.CraterRim,
+        },
     ];
+
+    // As a flag names one: "Grey Moon" is grey-moon.
+    public static BodyChoice? Named(string name) => Examples.FirstOrDefault(planet => NameOf(planet) == name);
+
+    public static string NameOf(BodyChoice planet) => planet.Name.ToLowerInvariant().Replace(' ', '-');
 
     // The same way round the star, a part of a turn further on.
     public static Orbit Along(in Orbit orbit, int place)

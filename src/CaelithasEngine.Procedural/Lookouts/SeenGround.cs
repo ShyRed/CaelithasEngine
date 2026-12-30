@@ -183,12 +183,13 @@ internal sealed class SeenGround
                 continue;
             }
 
-            var (high, far, wet, river, shut, peak, volcano, shown) = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0UL);
+            var (high, far, wet, river, shut, peak, volcano, deep, shown) = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0UL);
             for (var turn = -side; turn <= side; turn++)
             {
                 var k = (way + turn + ways) % ways;
                 ref readonly var one = ref along[k];
                 (high, far, wet, river, shut) = (high + (one.Stands * share), far + (one.Reach * share), wet + (one.Water * share), river + (one.River * share), shut + (one.Hidden * share));
+                deep += one.Below * share;
 
                 // What stands by itself has to stand in the middle.
                 if (Math.Abs(turn) <= side / 3)
@@ -213,6 +214,7 @@ internal sealed class SeenGround
                 Slope = slope,
                 Stands = Math.Max(high, Math.Min(peak, HighPeak) * PeakShare),
                 Volcano = volcano,
+                Below = deep,
                 Reach = far,
                 Water = wet,
                 River = river,
@@ -286,7 +288,7 @@ internal sealed class SeenGround
 
     private Along LookAlong(double3 place, double3 heading, double eye, ReadOnlySpan<double> rings, int stride, Span<byte> kinds)
     {
-        var (line, near, high, volcano, reach, water, river, shore) = (double.NegativeInfinity, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+        var (line, near, high, volcano, reach, water, river, shore, deep) = (double.NegativeInfinity, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
         var (exact, end, isExact) = (ExactReach, Math.Min(Farthest, 0.3 * Radius), true);
         kinds.Clear();
         for (var ring = 0; ring < kinds.Length && rings[ring * stride] <= end; ring++)
@@ -319,6 +321,7 @@ internal sealed class SeenGround
                 var seen = isWet && double.IsFinite(line) ? DetMath.Atan(slope) - DetMath.Atan(line) : 0;
                 (water, river) = (water + seen, river + (seen > 0 && IsRiver(level) ? seen : 0));
                 reach = !isWet && metres > FarFrom ? metres : reach;
+                deep = !isWet && metres >= Near ? Math.Max(deep, -slope) : deep;
                 line = slope;
             }
 
@@ -334,7 +337,7 @@ internal sealed class SeenGround
             }
         }
 
-        return new Along(DetMath.Atan(high), DetMath.Atan(volcano), reach, water + (river > water ? river - water : 0), river, DetMath.Atan(near), DetMath.Atan(line), isExact);
+        return new Along(DetMath.Atan(high), DetMath.Atan(volcano), reach, water + (river > water ? river - water : 0), river, DetMath.Atan(near), DetMath.Atan(line), DetMath.Atan(deep), isExact);
     }
 
     // The angle that a river's water fills between two places on one way, as far as nothing nearer hides it.
@@ -480,7 +483,7 @@ internal sealed class SeenGround
 }
 
 /// <summary>What one way shows; angles in radians, lengths in metres.</summary>
-internal readonly record struct Along(double Stands, double Volcano, double Reach, double Water, double River, double Hidden, double Skyline, bool IsExact);
+internal readonly record struct Along(double Stands, double Volcano, double Reach, double Water, double River, double Hidden, double Skyline, double Below, bool IsExact);
 
 /// <summary>A piece of land across the water: a bit for each way in which it is seen, and its nearest and farthest step seen.</summary>
 internal readonly record struct Island(ulong Shown, int Near, int Far);

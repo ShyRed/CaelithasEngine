@@ -314,6 +314,7 @@ public sealed class OtherWorldTests
     [InlineData("River Country")]
     [InlineData("Fire Islands")]
     [InlineData("Thousand Islands")]
+    [InlineData("Grey Moon")]
     public void The_player_sees_what_the_planet_is_called_for(string name)
     {
         using var pool = new GenerationPool(new GenerationPoolOptions { Threads = 4, TeamThreads = 4, Priority = ThreadPriority.Normal });

@@ -141,6 +141,16 @@ internal sealed class CraterGround
         return Math.Max(Least, Math.Max(off, _field.MostHidden(coarse)));
     }
 
+    /// <summary>All from a width on, pinned ones too: some 5,000 of 20 km and more on a body like the Moon. For a search, never for a Frame.</summary>
+    /// <param name="width">In metres.</param>
+    public IEnumerable<Crater> From(double width)
+    {
+        var (all, count) = (new Crater[256], 0);
+        _field.GatherPins(new double3(0, 0, 1), 2, ref all, ref count);
+        _field.Gather(new double3(0, 0, 1), 2, _field.FirstOver(width), _field.Kinds, ref all, ref count);
+        return all.Take(count).Where(crater => crater.Width >= width);
+    }
+
     /// <summary>What they add at a place, in metres.</summary>
     /// <param name="place">A unit direction.</param>
     /// <param name="grid">Between the points of the grid it is for, as a chord; 0 for the ground itself.</param>

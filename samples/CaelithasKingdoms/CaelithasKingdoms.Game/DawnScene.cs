@@ -782,6 +782,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             // Other worlds may be all snow or pale rock, and nearer to their sun: as much more as it is brighter.
             MaxEv100 = _away is { } away ? 16 + Math.Max(0, Math.Log2(_worlds!.SunAt(away.Body).Lux / EarthLux)) : 15,
 
+            // Without air shadows are black, and counted in they would turn a grey moon white in low light: the brighter half counts.
+            LowPercentile = _away is { Kind: WorldKind.Airless } ? 0.5 : AutoExposure.Landscape.LowPercentile,
+
             // Behind the curtain it goes where it belongs at once.
             LightAdaptationSpeed = _cuts.IsDown ? 1_000 : AutoExposure.Landscape.LightAdaptationSpeed,
             DarkAdaptationSpeed = _cuts.IsDown ? 1_000 : AutoExposure.Landscape.DarkAdaptationSpeed,
