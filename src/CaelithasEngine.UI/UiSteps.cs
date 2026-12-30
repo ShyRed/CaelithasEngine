@@ -4,7 +4,7 @@ namespace CaelithasEngine.UI;
 
 // The UI kit's Scripted Run steps, which name controls by the text they show:
 // --point <text>: the pointer moves onto that control, which makes the mouse the Active Device, and the step is done once
-// it is hovered. Runs by mouse alone follow it with --press MouseButton/Left.
+// it is hovered. A Screen higher than the window scrolls to it. Runs by mouse alone follow it with --press MouseButton/Left.
 // --expect-focus <text>: done once focus is on that control. Fails the run, naming what has focus, if it is not there
 // within a few Frames.
 // Both count only Frames that draw a Screen, so they wait out the splash, and fail after WaitFrames of them.
@@ -68,7 +68,7 @@ internal static class UiSteps
                 if (control.TextHash == Hash)
                 {
                     _target = control.Id;
-                    kit.PointAt((control.Min + control.Max) / 2f);
+                    kit.PointAt(in control);
                     break;
                 }
             }
