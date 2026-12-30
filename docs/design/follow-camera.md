@@ -31,7 +31,7 @@ behind.Update(seconds);
 | Something thick, or ground | Nearer at once; back out over 0.4 s | Inside a wall one sees through the world |
 | Something up to 1 m thick that passes between | The camera stays where it is for 0.3 s, if its own place is free. The far side is found by a second ball, sent back | A trunk one walks past would tug the picture there and back, a known fault of such cameras |
 | Close | From 0.6 m on `HidesBody` is set, and off again past 1.1 m for half a second | Nobody wants to see the inside of a head. A game leaves the body out then |
-| Looking up | It sinks 0.5 m below that point at most, then comes nearer | Farther down it stood in the grass and looked through the stalks: seen in the first pictures |
+| Looking up | It sinks 0.25 m below that point at most, then comes nearer | Farther down it stands in a meadow's grass and looks through the stalks: seen in pictures at 0.5 m too |
 | Leaves and grass | They stop nothing | They aren't in the Physics Scene |
 
 **Tight places,** each held by a test: a wall behind (it comes in to the wall), a doorway (the side shrinks to what there is), looking up (it sinks a little and comes nearer, so one can look straight up).

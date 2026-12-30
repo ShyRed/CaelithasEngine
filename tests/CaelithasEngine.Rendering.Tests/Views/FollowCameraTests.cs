@@ -15,13 +15,13 @@ public sealed class FollowCameraTests
     private static readonly double3 North = new(0, 0, -1);
 
     // One look at each tight place, standing still for a second: south is behind, right is east. A wall close behind; a doorway of 1 m
-    // in a wall of 1.5 m, 1.9 m high, as the sample's tower has it; looking up, where it sinks half a metre and comes nearer; nothing at all.
+    // in a wall of 1.5 m, 1.9 m high, as the sample's tower has it; looking up, where it sinks a quarter of a metre and comes nearer; nothing at all.
     [Theory]
     [InlineData("open", 0, 3.5, 0.4)]
     [InlineData("wall behind", 0, 0.8, 0.4)]
     [InlineData("door", 0, 3.5, 0.29)]
-    [InlineData("open", 30, 3.07, 0.4)]
-    [InlineData("open", 80, 0.79, 0.4)]
+    [InlineData("open", 30, 3.04, 0.4)]
+    [InlineData("open", 80, 0.66, 0.4)]
     public void Update_WhereItIsTight_StandsAsFarAsThereIsRoom(string place, double pitch, double reach, double side)
     {
         using var scene = Scene(place);

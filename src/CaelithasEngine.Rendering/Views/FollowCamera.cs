@@ -35,7 +35,7 @@ public sealed record FollowSettings
     public double Drop { get; init; } = 0.15;
 
     /// <summary>How far below that point it sinks at most when the eyes look up, in metres. Farther down it would look through the grass.</summary>
-    public double MostSink { get; init; } = 0.5;
+    public double MostSink { get; init; } = 0.25;
 
     /// <summary>How far it keeps from what is solid, in metres. The near plane's corners have to lie inside: 0.2 m for
     /// <see cref="Camera.Near"/> as it is.</summary>
