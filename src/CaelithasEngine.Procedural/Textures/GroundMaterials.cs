@@ -79,7 +79,7 @@ public readonly record struct CrustGround()
     /// <summary>The pale grey salt of a dry lake: lumpy as cauliflower, with cracks that open and close and seldom meet.</summary>
     public static CrustGround Salt { get; } = new()
     {
-        Plate = 0.7, Crack = 0.018, Open = 0.7, Nested = 0.4, Lump = 0.03, Lumpy = 0.9, DepthMetres = 0.03, Crust = new float3(0.50f, 0.49f, 0.47f), Beneath = new float3(0.17f, 0.145f, 0.115f),
+        Plate = 0.7, Crack = 0.014, Open = 0.4, Nested = 0.5, Lump = 0.03, Lumpy = 1, DepthMetres = 0.03, Crust = new float3(0.50f, 0.49f, 0.47f), Beneath = new float3(0.17f, 0.145f, 0.115f),
     };
 
     /// <summary>Salt that grew in the cracks of a wet floor: plates a step wide between narrow white ridges.</summary>

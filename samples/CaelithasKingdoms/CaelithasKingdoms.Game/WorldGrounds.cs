@@ -29,6 +29,7 @@ internal static class WorldGrounds
 
     // Lava fields are flat, and one looks along them to the horizon: a pattern this wide repeats too rarely there to draw rays.
     private static readonly RockWeathering Flow = new() { Strength = 0.5f, Width = 90, Longer = 1.5f, Cracks = 0.4f };
+    private static readonly RockWeathering Pan = new() { Strength = 0.3f, Width = 90, Longer = 1, Cracks = 0 };
     private static readonly RockWeathering Wall = new() { Strength = 0.45f, Width = 40, Longer = 4, Cracks = 0.5f };
     private static readonly RockWeathering Cinder = new() { Strength = 0.6f, Width = 60, Longer = 8, Cracks = 0 };
 
@@ -81,6 +82,10 @@ internal static class WorldGrounds
             .With("volcano rock", new ClassGround(rock, new float3(0.020f, 0.018f, 0.016f)) { IsTinted = true, Weathering = Wall })
             .With("lava scree", new ClassGround(rock, new float3(0.040f, 0.033f, 0.028f)) { IsTinted = true, Weathering = Cinder })
             .With("volcano scree", new ClassGround(rock, new float3(0.040f, 0.033f, 0.028f)) { IsTinted = true, Weathering = Cinder })
+
+            // The floors of dry lakes (docs/plans/worlds-results-lakes.md): flat to the horizon, so with patches as wide as a lava field's, but faint ones.
+            .With("mud flat", new ClassGround(soil, new float3(0.27f, 0.225f, 0.17f)) { IsTinted = true, Weathering = Pan })
+            .With("salt flat", new ClassGround(soil, new float3(0.50f, 0.49f, 0.47f)) { IsTinted = true, Weathering = Pan })
             .With("polar desert", new ClassGround(stony, Mix(Bare, Mud, 0.5f)) { IsTinted = true })
             .With("hot desert", new ClassGround(stony, Dry) { IsTinted = true })
             .With("cold desert", new ClassGround(stony, Mix(Dry, Bare, 0.3f)) { IsTinted = true })

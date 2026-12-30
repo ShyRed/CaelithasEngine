@@ -176,9 +176,9 @@ internal sealed class RiverNetwork
         _mouths = [.. _rivers.Where(river => river.End == RiverEnd.Water).Select(river => (_cells[river.First], river.First + 1)).Order()];
     }
 
-    /// <summary>Lets the rivers that end or begin in lakes with water in the ground have their level from the shore on
-    /// (<see cref="RiverReach.InLakes"/>). By whoever made this, before anybody else reads it.</summary>
-    /// <param name="lakesAt">The lakes near a place.</param>
+    /// <summary>Lets the rivers that end or begin in lakes with water in the ground have their level from the shore on, and those that come into a dry
+    /// basin's bed that one's from its edge on (<see cref="RiverReach.InLakes"/>). By whoever made this, before anybody else reads it.</summary>
+    /// <param name="lakesAt">The lakes and beds near a place.</param>
     /// <param name="isNear">Whether one is near a cell: the sea has no shore to look for. Rivers of other cells keep what they have.</param>
     public void MeetLakes(Func<double3, LakeField.Near> lakesAt, Func<int, bool> isNear)
     {
@@ -198,6 +198,15 @@ internal sealed class RiverNetwork
             }
 
             _inLakes[node] = (_inLakes.GetValueOrDefault(node).First, InLake(lakesAt, node, isSource: false));
+        }
+
+        // The first reach into a bed; within it a river has the same level at each node.
+        for (var node = 0; node < _cells.Length; node++)
+        {
+            if (DownOf(node) is >= 0 and var down && _levels[node] > _levels[down] && isNear(_cells[down]) && lakesAt(_grid.Direction(_cells[down])).Beds.HoldsAt(_levels[down]))
+            {
+                _inLakes[node] = (_inLakes.GetValueOrDefault(node).First, InLake(lakesAt, node, isSource: false));
+            }
         }
     }
 
@@ -243,7 +252,7 @@ internal sealed class RiverNetwork
 
         return far == 0 ? 0 : Math.Min(inside, 0.95);
 
-        bool HasLevel(double3 place) => lakesAt(place) is { IsNone: false } near && near.Weight >= LakeField.Holds && Math.Abs(near.Nearest - level) < 0.01;
+        bool HasLevel(double3 place) => lakesAt(place).HoldsAt(level);
     }
 
     /// <summary>Whether the reach from a node leads into another river and ends beside it. One that goes on as the other, from its source, doesn't.</summary>

@@ -29,6 +29,8 @@ internal sealed partial class MadeGrounds : IDisposable
     [
         new("old lava", Broken, HasVolcanoes, 4, 0, (size, isPlain) => GroundMaterials.Of(RubbleGround.BrokenLava, Seed.From(3), size, isPlain)),
         new("ash", [], HasVolcanoes, 2, 0.008f, (size, isPlain) => GroundMaterials.Of(RubbleGround.Cinder, Seed.From(5), size, isPlain)),
+        new("salt flat", [], HasDryBeds, 4, 0.004f, (size, isPlain) => GroundMaterials.Of(CrustGround.Salt, Seed.From(9), size, isPlain)),
+        new("mud flat", [], HasDryBeds, 4, 0.004f, (size, isPlain) => GroundMaterials.Of(CrustGround.Mud, Seed.From(10), size, isPlain)),
     ];
 
     // TerrainMaterial.TileSize, which the sample leaves as it is.
@@ -77,6 +79,9 @@ internal sealed partial class MadeGrounds : IDisposable
             (_since, IsAwaited) = (_game.Time.GetTimestamp(), true);
         }
     }
+
+    // Whether water has left flat ground behind somewhere (SurfaceClass.LakeBed).
+    private static bool HasDryBeds(BodyRecipe recipe, WorldKind world) => recipe.Lakes is { HaveWater: true, Evaporation: > 0, WetTimes: > 1 };
 
     private static bool HasVolcanoes(BodyRecipe recipe, WorldKind world) => recipe.Landforms.VolcanoChains is not 0 || recipe.Landforms.SteepVolcanoes is not 0;
 

@@ -40,6 +40,9 @@ internal sealed class RiverField
     // How far a river's level stays under ground that lies lower than it, in metres.
     private const double UnderGround = 0.2;
 
+    // How uneven a dry bed is, in metres, over some kilometres.
+    private const double Ripples = 0.08;
+
     // Metres of water a year off the land, in the mean, from which on hills are water's alone.
     private const double RunoffInFull = 0.02;
 
@@ -181,7 +184,7 @@ internal sealed class RiverField
         place.Small = small;
         place.Least = double.MaxValue;
         (place.Steep, place.Floor) = (1, 1);
-        Lakes?.AddTo(ref place.Lakes, direction, lakes?.GoneOfOthers);
+        Lakes?.AddTo(ref place.Lakes, direction, lakes);
         lakes?.AddTo(ref place.Lakes, direction);
         if (!place.Lakes.IsNone)
         {
@@ -247,6 +250,12 @@ internal sealed class RiverField
             height = smooth + (((noise / _size) - smooth) * ((1 - own) * hills.Kept)) + ((height - smooth) * share) + (walls * (1 - share));
         }
 
+        if (place.Lakes.Flat is > 0 and var flat)
+        {
+            // A river's floor rises to its sides by metres. On a dry bed only what is beside its water is shaped, and the rest is level to a hand's width.
+            height += (smooth + (Ripples * (place.Noise[0] + place.Noise[1])) - height) * flat;
+        }
+
         if (place.IsNear)
         {
             height += AtWater(ref place, height, ref water, out var nearest, out var isOne);
@@ -258,7 +267,7 @@ internal sealed class RiverField
 
         if (!place.Lakes.IsNone)
         {
-            river = river with { Lake = double.IsFinite(place.Lakes.Level) ? place.Lakes.Level : null, LakeFrozen = place.Lakes.FrozenShare, IsInLake = place.Lakes.Weight >= LakeField.Shore };
+            river = river with { Lake = double.IsFinite(place.Lakes.Stands) ? place.Lakes.Stands : null, LakeFrozen = place.Lakes.FrozenShare, IsInLake = place.Lakes.Weight >= LakeField.Shore, LakeBed = place.Lakes.BedAt(height * _size) };
         }
 
         return height * _size;
@@ -898,7 +907,7 @@ internal readonly record struct RiverWater(double Level, float Across, float Wid
     /// at an end.</summary>
     public float Full { get; init; }
 
-    /// <summary>How high a lake stands that has a say there, with water or under its shore; null for none.</summary>
+    /// <summary>How high a lake stands that has a say there, with water or under its shore, or where it would in a dry bed; null for none.</summary>
     public double? Lake { get; init; }
 
     /// <summary>As <see cref="LiquidSample.FrozenShare"/>, of that lake.</summary>
@@ -906,6 +915,9 @@ internal readonly record struct RiverWater(double Level, float Across, float Wid
 
     /// <summary>Whether the place lies in that lake but for islands, not on its shore.</summary>
     public bool IsInLake { get; init; }
+
+    /// <summary>As <see cref="LiquidSample.LakeBed"/>.</summary>
+    public float? LakeBed { get; init; }
 
     /// <summary>The level of all liquid there: the lake's where there is one, also one that lies below the sea's level, else the higher of the river's and
     /// the sea's.</summary>

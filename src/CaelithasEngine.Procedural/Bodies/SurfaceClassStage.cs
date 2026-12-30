@@ -41,7 +41,7 @@ internal sealed class SurfaceClassStage : BodyStage<SurfaceClassParameters>
     public override string Id => "body-surface-classes";
 
     // Bump it when what a row is asked changes, and with every change of the default table: a Recipe that names none doesn't show it.
-    public override int Version => 7;
+    public override int Version => 9;
 
     protected override SurfaceClassParameters Read(BodyInput body) => new(body.Recipe.SurfaceClasses, body.Nature.Lapse, body.Nature.Pressure);
 
@@ -55,13 +55,17 @@ internal sealed class SurfaceClassStage : BodyStage<SurfaceClassParameters>
 
         var (height, rain, lake) = (before.Layer<float>(HeightStage.Layer), before.Layer<float>(RainStage.Rain), before.Layer<int>(DrainageStage.Lake));
         var (mean, cosine, sine) = (before.Layer<float>(ClimateStage.Temperature), before.Layer<float>(ClimateStage.Cosine), before.Layer<float>(ClimateStage.Sine));
-        var young = before.Find<byte>(Volcanoes.Young);
+        var (young, level) = (before.Find<byte>(Volcanoes.Young), before.Find<float>(LakeStage.Level));
         var rows = new byte[grid.Count];
         context.For(grid.Count, 4096, (from, to) =>
         {
             for (var cell = from; cell < to; cell++)
             {
                 double ground = height[cell];
+
+                // A hollow without rain is no lake. And of a dry basin's bed this may lie above today's water.
+                var isBed = lake[cell] >= 0 && rain[cell] > 0;
+                var isDry = isBed && level is not null && ground > level[cell];
                 var (c, s) = ((double)cosine[cell], (double)sine[cell]);
                 var row = parameters.Table.At(new SurfacePlace(
                     Math.Max(BodyClimate.Least, mean[cell] - (parameters.Lapse * Math.Max(0, ground))),
@@ -70,7 +74,8 @@ internal sealed class SurfaceClassStage : BodyStage<SurfaceClassParameters>
                     ground,
                     parameters.Pressure,
                     young is null ? 0 : young[cell] / 255.0,
-                    lake[cell] >= 0 && rain[cell] > 0 ? SurfaceLiquid.Lake : ground < 0 ? SurfaceLiquid.Sea : SurfaceLiquid.None));
+                    isBed && !isDry ? SurfaceLiquid.Lake : ground < 0 ? SurfaceLiquid.Sea : SurfaceLiquid.None,
+                    lakeBed: isBed ? 1 : double.NaN));
                 rows[cell] = row < 0 ? NoClass : (byte)row;
             }
         });

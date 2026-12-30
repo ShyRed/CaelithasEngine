@@ -44,6 +44,7 @@ A Surface without classes, or a material without `Classes`, is drawn as before, 
 `GroundMaterials` (`CaelithasEngine.Procedural`) makes a layer's maps on a worker from a Recipe. A game sets its own numbers or takes the ready ones:
 
 - **`RubbleGround`:** loose stones on each other: from which width to which, how worn, how full of holes, two colours and their share, lichen. `BrokenLava`, `Cinder` and `RiverGravel` are three settings of it.
+- **`CrustGround`:** a skin of salt or mud that dried and cracked: how far apart cracks lie, how wide and how many are open, smaller ones within larger ones, lumps, raised edges, what shows beneath. `Salt`, `SaltPlates` and `Mud` are three settings of it.
 
 | Topic | Decision | Why |
 | --- | --- | --- |
@@ -51,6 +52,8 @@ A Surface without classes, or a material without `Classes`, is drawn as before, 
 | Cinder's flank | Weathered in soft bands down the slope, without cracks | On a photograph its brightness varies by 13 to 23 %, a lava field's by 63 % ([numbers](../research/volcanic-ground.md)) |
 | Its own colours | Not `IsTinted`: black grains lie beside red ones. `Colour` is `MaterialTextures.MeanColour` | A tint has one hue |
 | A volcano's rock and gravel | Dark, by [rows of their own](body-surface-classes.md#one-table-the-first-row-that-fits) in the default table | Beside ash the red-brown rock of other mountains looked wrong, on any game's volcano. On a photograph a wall of broken lava is half as bright as cinder, much of it shade between blocks, which the colour stands in for |
+| A crust's cracks | By the true distance to a cell's border (`WorleyKind.Border`), not by the difference to the second nearest point | That one is wide where points lie far apart, and filled whole plates |
+| No patch on a crust's tile that an eye could find again | Nothing lies bare by default (`BeneathShare` 0) and all patches wider than a tile are the class's `Weathering` | On a dead flat floor one sees hundreds of repeats at once |
 | Low | Two maps in place of four: colour with the gaps' darkness in it, and normals. One roughness for all, no parallax | Each read counts on an integrated GPU. A map that isn't there costs the shader next to nothing, so it needs no second path |
 | Until they are made | The classes wear the home's rock and mud in their own dark colours | Nobody waits longer than 15 s for them |
 

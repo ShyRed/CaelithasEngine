@@ -6,8 +6,8 @@ using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasEngine.Procedural.Tests.Bodies;
 
-/// <summary>The lakes of a body's Bake Regions, on the ground a game stands on: water in all their cells at one level, shores without a leap, rivers that
-/// meet them, and the same lake from every region that has a part of it.</summary>
+/// <summary>The lakes of a body's Bake Regions and the beds of its dry basins, on the ground a game stands on: water in all their cells at one level, flat
+/// floors, shores without a leap, rivers that meet them, and the same lake from every region that has a part of it.</summary>
 public sealed class SmallLakeTests
 {
     [Theory]
@@ -29,6 +29,7 @@ public sealed class SmallLakeTests
         var random = new Random(3);
         var (cells, islands, shared, lakes, outside, over, points) = (0, 0, 0, 0, 0, 0, 0);
         var (first, steps) = ("", new List<string>());
+        var (floors, rough) = (0, new List<string>());
         for (var region = 0; region < body.Cut.Count; region++)
         {
             lakes += body.Rivers[region].Lakes.Length;
@@ -49,7 +50,21 @@ public sealed class SmallLakeTests
                 cells++;
             }
 
-            var shores = own.Where(cell => field.At(fine.Direction(cell)).Weight is > 0 and < LakeField.Shore).ToArray();
+            // Half a metre over where rivers end, but for their beds: no hill, and nothing one would have to walk around.
+            foreach (var cell in own)
+            {
+                var place = Near(fine.Direction(cell), 0.5 / fine.Size);
+                if (All(place) is { Weight: 0, Beds: { Weight: > 0.6 } bed } && IsIn(place, region) && ground.SampleLiquid(place).RiverWidth <= 0)
+                {
+                    floors++;
+                    if (Math.Abs(H(place) - bed.Nearest - (0.5 * size)) > 0.3 * size)
+                    {
+                        rough.Add($"{H(place) - bed.Nearest:F2} m in region {region}, weight {bed.Weight:F2}");
+                    }
+                }
+            }
+
+            var shores = own.Where(cell => field.At(fine.Direction(cell)).Weight is > 0 and < LakeField.Shore || All(fine.Direction(cell)).Beds.Weight is > 0 and < 0.9).ToArray();
             for (var n = 0; n < 40 && shores.Length > 0; n++)
             {
                 // Three metres on, then always the half that differs more: what is left is a leap.
@@ -123,6 +138,15 @@ public sealed class SmallLakeTests
             }
 
             double H(double3 place) => ground.Sample(place).Height;
+
+            // The body's and the region's, as its ground has them.
+            LakeField.Near All(double3 place)
+            {
+                var near = default(LakeField.Near);
+                body.Held.AddTo(ref near, place, field);
+                field.AddTo(ref near, place);
+                return near;
+            }
         }
 
         // While solves are missing, a Node that has all it waits for is as it will always be. And no river runs uphill for a lake: not one that ends in it,
@@ -162,7 +186,7 @@ public sealed class SmallLakeTests
                     }
 
                     var reach = ends.Reach(river);
-                    if (Enumerable.Range(0, 21).All(k => WeightAt(reach.At(reach.End * k / 20).Direction) == 0))
+                    if (Enumerable.Range(0, 21).All(k => AnyAt(reach.At(reach.End * k / 20).Direction) == 0))
                     {
                         continue;
                     }
@@ -194,12 +218,16 @@ public sealed class SmallLakeTests
             }
 
             double WeightAt(double3 place) => Math.Max(field.At(place).Weight, body.Held.At(place).Weight);
+
+            double AnyAt(double3 place) => Math.Max(WeightAt(place), Math.Max(field.At(place).Beds.Weight, body.Held.At(place).Beds.Weight));
         }
 
         // Without a lake near one in 2,000 does, where rivers join.
         Assert.True(early > 1_000 && met > 500, $"{early} places from fewer solves, {met} rivers.");
         Assert.True(steps.Count <= 0.005 * met, $"The water of {steps.Count} of {met} rivers near a lake runs uphill: {string.Join("; ", steps.Take(12))}.");
         Assert.True(lakes > 50 && cells > 200 && shared > 50, $"{lakes} lakes with {cells} cells, {shared} places on edges.");
+        Assert.True(world == "dry" ? floors > 200 : floors > 0 || recipe.Lakes.Evaporation == 0, $"{floors} places on dry floors.");
+        Assert.True(rough.Count <= 0.01 * floors, $"{rough.Count} of {floors} places on a dry floor aren't flat: {string.Join("; ", rough.Take(12))}.");
         Assert.True(islands < 0.03 * cells, $"{islands} of {cells} cells are islands.");
         Assert.True(outside == 0, $"{outside} of {points} places are out of their Node's bounds: {first}.");
         Assert.True(over <= points / 1_000, $"{over} of {points} places are farther off their Node's grid than it says.");
