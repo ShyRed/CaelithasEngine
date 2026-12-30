@@ -31,6 +31,7 @@ public sealed class AnimalGenerator : Generator<AnimalRecipe, Animal>
         var names = ImmutableArray.CreateBuilder<string>();
         var legs = ImmutableArray.CreateBuilder<Leg>();
         var phases = ImmutableArray.CreateBuilder<float>();
+        var loose = ImmutableArray.CreateBuilder<LoosePart>();
         var (head, hips) = (-1, 0.0);
         foreach (var limb in layout.Limbs)
         {
@@ -40,6 +41,14 @@ public sealed class AnimalGenerator : Generator<AnimalRecipe, Animal>
                 var joint = part.Joints[j];
                 bones.Add(new Bone(limb.ParentOf(j), Metres(side * joint.Side, joint.Up, joint.Ahead)));
                 names.Add($"{(part.IsPaired ? side > 0 ? "left " : "right " : "")}{part.Name}{(j == 0 ? "" : $" {j + 1}")}");
+            }
+
+            if (part.Loose is { } how)
+            {
+                var (end, last) = (part.Sections[^1], part.Joints[^1]);
+                loose.Add(new LoosePart(
+                    [.. names.Skip(names.Count - part.Joints.Length)],
+                    Metres(side * (end.Side - last.Side), ((end.UpperUp + end.LowerUp) / 2) - last.Up, ((end.UpperAhead + end.LowerAhead) / 2) - last.Ahead), how));
             }
 
             // The first part of a neck's end that isn't one of a pair is what turns to look.
@@ -70,7 +79,7 @@ public sealed class AnimalGenerator : Generator<AnimalRecipe, Animal>
             Roll = plan.Roll,
             Strike = plan.Strike,
         };
-        return new Animal(new Skeleton(bones.ToImmutable(), legs.ToImmutable(), head), new BoneNames(names.ToImmutable()), gait, Trunk(), (float)height);
+        return new Animal(new Skeleton(bones.ToImmutable(), legs.ToImmutable(), head), new BoneNames(names.ToImmutable()), gait, Trunk(), (float)height, loose.ToImmutable());
 
         Vector3 Metres(double left, double up, double ahead) => new((float)(left * height), (float)(up * height), (float)(ahead * height));
 
@@ -117,6 +126,11 @@ internal sealed class AnimalLayout
             if (part.Leg is { } leg && part.Joints.Length - (leg.Blade > 0 ? 1 : 0) is not (3 or 4))
             {
                 throw new ArgumentException($"The leg \"{part.Name}\" has {part.Joints.Length} joints: it needs hip, knee and ankle, a hock before the ankle if it has one, and a shoulder blade first if that swings.", nameof(plan));
+            }
+
+            if (part.Loose is not null && (p == 0 || part.Leg is not null || part.Joints.Length == 0))
+            {
+                throw new ArgumentException($"\"{part.Name}\" can't hang loose: it is {(p == 0 ? "what everything else hangs on" : part.Leg is not null ? "a leg" : "a part without a joint")}.", nameof(plan));
             }
 
             foreach (var side in part.IsPaired ? (ReadOnlySpan<int>)[1, -1] : [1])

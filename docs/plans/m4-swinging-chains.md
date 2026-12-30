@@ -1,6 +1,6 @@
 # B12: swinging chains, for hair, cloaks, tails and banners
 
-Status: **accepted** on 2026-12-30; chains, the air at a place, the rope, linked chains and the banner built ([swinging-chains.md](../design/swinging-chains.md)), tail and ears next · Slice B12 of [M4](m4-bodies-in-motion.md), needed by B9. [M] measured, [S] from a source's summary, [calc] reckoned, [A] judgement.
+Status: **accepted** on 2026-12-30; chains, the air at a place, the rope, linked chains, the banner, and a deer's tail and ears built ([swinging-chains.md](../design/swinging-chains.md)): part 1 is done · Slice B12 of [M4](m4-bodies-in-motion.md), needed by B9. [M] measured, [S] from a source's summary, [calc] reckoned, [A] judgement.
 
 **At the end:** what hangs swings: a banner on the tower in the wind, the deer's tail and ears, the horse's mane, a cloak.
 

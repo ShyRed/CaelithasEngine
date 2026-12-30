@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Numerics;
+using CaelithasEngine.Procedural.Creatures;
 
 namespace CaelithasEngine.Animation;
 
@@ -32,6 +33,18 @@ public sealed record ChainPlan
 
     /// <summary>How every joint swings that its <see cref="Chain"/> says nothing else for.</summary>
     public ChainJoint Joint { get; init; } = new();
+
+    /// <summary>What of an animal hangs loose by its plan, such as its tail and its ears: each about its place in the pose. Null if nothing does.</summary>
+    /// <param name="animal">The animal.</param>
+    public static ChainPlan? Of(Animal animal)
+    {
+        ArgumentNullException.ThrowIfNull(animal);
+        return animal.Loose.IsEmpty ? null : new ChainPlan
+        {
+            Chains = [.. animal.Loose.Select(static part => new Chain(
+                part.Bones, part.Tip, [.. part.Bones.Select(_ => new ChainJoint { PullBack = part.How.PullBack, Drag = part.How.Drag, Weight = 0, Air = 0.1f })]))],
+        };
+    }
 }
 
 /// <summary>Bones that hang one on another, from the first, which hangs on the body or on whatever carries it.</summary>
