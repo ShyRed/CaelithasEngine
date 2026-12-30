@@ -26,6 +26,18 @@ internal sealed class PlaceClasses
     // Degrees to both sides of a row's slope over which its look blends into the next one's, as the terrain's rules by slope do.
     private const double Softness = 5;
 
+    // By how much of itself the edges' noise moves a distance from a river: its bank is wide here and narrow there, as beside real ones.
+    private const double RaggedBank = 0.5;
+
+    // As far from a river's water, in its widths, as a place with no bank lies: a number, as differences are taken of it.
+    private const double NoBank = 1e9;
+
+    // Degrees from which on ground that rises out of the sea is a wall. No beach is as steep, nor most of any other coast.
+    private const double Wall = 30;
+
+    // And a cliff, from whose edge a look hangs farther down than a bare rim on top is wide, where it ends half the way between two points.
+    private const double CliffCosine = 0.7071;
+
     // Lines of a Node on which the Climate is read, less one, and the quads between two.
     private const int Lines = 8;
     private const int Apart = SurfaceChunk.Quads / Lines;
@@ -145,7 +157,8 @@ internal sealed class PlaceClasses
     [HotPath]
     public SurfaceClass? At(ISurface ground, in LiquidSample sea, double3 direction)
     {
-        var (sample, level) = (ground.Sample(direction), ground.SampleLiquid(direction).Level);
+        var (sample, liquid) = (ground.Sample(direction), ground.SampleLiquid(direction));
+        var level = liquid.Level;
         var height = sample.Height;
         var up = double3.Dot(sample.Normal, direction);
         var slope = up > 0 ? DetMath.Asin(Math.Sqrt(Math.Max(0, 1 - (up * up)))) * (180 / Math.PI) : 90;
@@ -156,7 +169,7 @@ internal sealed class PlaceClasses
             LiquidAt(sea, direction, height, level),
             level > sea.Level ? height - level : double.NaN,
             double.IsFinite(sea.Level) ? height - sea.Level : double.NaN,
-            ConeAt(direction));
+            ConeAt(direction)) { FromWater = level > sea.Level ? FromWaterOf(liquid) : double.NaN };
         var any = new Rows(new SurfaceRows(_allRows, 0), _allRules);
         var noise = 0.0;
         if (_ragged is not null && IsNearABorder(spot, slope, any))
@@ -248,15 +261,32 @@ internal sealed class PlaceClasses
                 var cosine = double3.Dot(normal, up);
                 slopes[k] = cosine >= level ? 0 : cosine > 0 ? DetMath.Asin(Math.Sqrt(Math.Max(0, 1 - (cosine * cosine)))) * (180 / Math.PI) : 90;
                 var water = levels.IsEmpty ? double.NegativeInfinity : levels[at].Level;
+                var rise = spacing * Math.Sqrt(Math.Max(0, 1 - (cosine * cosine))) / Math.Max(cosine, 0.1);
+
+                // At the foot of a steep wall in the water the next point drawn stands high over it, and the sea's floor would climb the wall half the way.
+                var wall = high < sea.Level ? WallAbove(heights, i, j, chunk.GridStep, spacing, high, sea.Level) : 0;
+                slopes[k] = Math.Max(slopes[k], wall);
+                if (chunk.GridStep > 1 && slopes[k] > 0)
+                {
+                    // With every second point alone drawn, each stands for a cliff beside it too. Else plants from on top would hang down it.
+                    var steepest = SteepestAround(points, normals, i, j);
+                    slopes[k] = steepest < CliffCosine ? Math.Max(slopes[k], DetMath.Atan2(Math.Sqrt(Math.Max(0, 1 - (steepest * steepest))), Math.Max(steepest, 0)) * (180 / Math.PI)) : slopes[k];
+                }
+
+                // Points farther apart than a river is wide would draw what lies beside it much too wide. So it counts as farther from the water there, until
+                // from some six widths on nothing of it is left, where the water itself is thinner than a pixel.
+                var step = water > sea.Level && levels[at].RiverWidth > 0 ? spacing / levels[at].RiverWidth : 0;
                 spots[k] = new Spot(
                     here,
                     high,
-                    LiquidAt(sea, up, high, water),
+                    wall > 0 ? SurfaceLiquid.None : LiquidAt(sea, up, high, water),
                     water > sea.Level ? high - water : double.NaN,
                     double.IsFinite(sea.Level) ? high - sea.Level : double.NaN,
                     _asksForCones ? ConeAt(up) : 0)
                 {
-                    Rise = spacing * Math.Sqrt(Math.Max(0, 1 - (cosine * cosine))) / Math.Max(cosine, 0.1),
+                    Rise = rise,
+                    FromWater = water > sea.Level ? FromWaterOf(levels[at]) + (step * step / 8) : double.NaN,
+                    Step = step,
                 };
             }
 
@@ -312,6 +342,46 @@ internal sealed class PlaceClasses
         }
 
         near?.Release();
+    }
+
+    // How steep, in degrees, a wall goes from a point under water up to the highest of the points beside it that are drawn; 0 without one that rises out of the
+    // sea. At a Node's edge it asks for the very next ones, which the Node on the other side has too.
+    [HotPath]
+    private static double WallAbove(ReadOnlySpan<float> heights, int i, int j, int step, double spacing, double height, double sea)
+    {
+        var (x, y) = (i is 0 or SurfaceChunk.Quads ? 1 : step, j is 0 or SurfaceChunk.Quads ? 1 : step);
+        var steepest = 0.0;
+        for (var way = 0; way < 9; way++)
+        {
+            var (across, up) = (((way % 3) - 1) * x, ((way / 3) - 1) * y);
+            if (i + across is < -SurfaceChunk.Border or > SurfaceChunk.Quads + SurfaceChunk.Border || j + up is < -SurfaceChunk.Border or > SurfaceChunk.Quads + SurfaceChunk.Border)
+            {
+                continue;
+            }
+
+            var top = (double)heights[SurfaceChunk.IndexOf(i + across, j + up)];
+            steepest = top > sea ? Math.Max(steepest, (top - height) / (spacing * Math.Sqrt((across * across) + (up * up)))) : steepest;
+        }
+
+        var degrees = steepest > 0 ? DetMath.Atan2(steepest, 1) * (180 / Math.PI) : 0;
+        return degrees > Wall ? degrees : 0;
+    }
+
+    // The least cosine of the ground's slope at a point and the eight right beside it.
+    [HotPath]
+    private static double SteepestAround(ReadOnlySpan<double3> points, ReadOnlySpan<uint> normals, int i, int j)
+    {
+        var least = 1.0;
+        for (var y = j - 1; y <= j + 1; y++)
+        {
+            for (var x = i - 1; x <= i + 1; x++)
+            {
+                var at = SurfaceChunk.IndexOf(x, y);
+                least = Math.Min(least, double3.Dot(SurfaceChunk.DecodeNormal(normals[at]), SphereWays.Unit(points[at])));
+            }
+        }
+
+        return least;
     }
 
     // Where a point of a Node lies, for what it asks of the ground nearby.
@@ -456,6 +526,21 @@ internal sealed class PlaceClasses
         : sea.DepthAt(height) > 0 ? SurfaceLiquid.Sea
         : SurfaceLiquid.None;
 
+    // How far from a river's water, in its widths (SurfaceClass.FromWater): of those near the one it is nearest to so. 0 beside a lake, which has no width.
+    // Past a river's first or last place that is under 0, and there it has no banks, though its level goes on around its spring.
+    private static double FromWaterOf(in LiquidSample water)
+    {
+        return water.RiverWidth == 0 && water.OtherWidth == 0 ? 0
+            : Math.Min(From(water.Across, water.RiverWidth, water.Inside), From(water.OtherAcross, water.OtherWidth, water.OtherInside));
+
+        static double From(double across, double width, double inside)
+        {
+            var from = width > 0 ? (Math.Abs(across) / width) - 0.5 : NoBank;
+            // Two to the power of twice the bend.
+            return from > 0 && inside != 0 ? from * DetMath.Exp(-1.3862943611198906 * inside) : from;
+        }
+    }
+
     // Whether the edges' noise could lead to another class.
     [HotPath]
     private bool IsNearABorder(in Spot spot, double slope, in Rows rows)
@@ -475,7 +560,7 @@ internal sealed class PlaceClasses
     {
         var rise = 0.0;
         var (mean, swing, rain, young, high, sea, river, cone, slope) = (Between.None, Between.None, Between.None, Between.None, Between.None, Between.None, Between.None, Between.None, Between.None);
-        var dry = 0;
+        var (dry, from, step) = (0, Between.None, 0.0);
         for (var k = 0; k < spots.Length; k++)
         {
             ref readonly var spot = ref spots[k];
@@ -495,6 +580,8 @@ internal sealed class PlaceClasses
             else
             {
                 river = river.With(spot.OverWater);
+                from = from.With(spot.FromWater);
+                step = Math.Max(step, spot.Step);
             }
         }
 
@@ -515,6 +602,8 @@ internal sealed class PlaceClasses
             OverSea = (Math.Min(sea.Least - rise, sea.Least > edges.Metres ? sea.Least - metres : 0), sea.Most + metres),
             Slope = (slope.Least - Softness, slope.Most + Softness),
             OverWater = dry == spots.Length ? (double.NaN, double.NaN) : dry > 0 ? (double.NegativeInfinity, double.PositiveInfinity) : (river.Least - rise, river.Most + rise),
+            FromWater = dry == spots.Length ? (double.NaN, double.NaN) : dry > 0 ? (double.NegativeInfinity, double.PositiveInfinity)
+                : (from.Least - Math.Abs(from.Least * RaggedBank) - step, from.Most + Math.Abs(from.Most * RaggedBank) + step),
         });
 
         // Neither all nor nothing is shifted.
@@ -538,6 +627,7 @@ internal sealed class PlaceClasses
             },
             Higher = (_lapse > 0 ? -noise * edges.Degrees / _lapse : 0) + rise,
             OverWater = spot.OverWater + rise,
+            FromWater = (spot.FromWater > 0 && _ragged is not null ? spot.FromWater * (1 + (noise * RaggedBank)) : spot.FromWater) + (next * spot.Step),
             OverSea = spot.OverSea >= 0 ? Math.Max(0, (spot.OverSea > edges.Metres ? spot.OverSea + (noise * edges.Metres) : spot.OverSea) + rise) : Math.Min(-1e-6, spot.OverSea + rise),
             Cone = spot.Cone is > 0 and < 1 ? Math.Clamp(spot.Cone + (noise * edges.Share), 0, 1) : spot.Cone,
         };
@@ -551,7 +641,7 @@ internal sealed class PlaceClasses
         for (var left = rows.Known.Possible; left != 0; left &= left - 1)
         {
             var row = BitOperations.TrailingZeroCount(left);
-            if (!_table.FitsGround(row, spot.Liquid, slope, spot.OverWater, near))
+            if (!_table.FitsGround(row, spot.Liquid, slope, spot.OverWater, spot.FromWater, near))
             {
                 continue;
             }
@@ -632,6 +722,11 @@ internal sealed class PlaceClasses
     {
         // By how much it counts as higher for a row that asks for its height. The mean at its height has the edges' warmth already.
         public double Higher { get; init; }
+
+        // SurfaceClass.FromWater, and as much from here to the next point.
+        public double FromWater { get; init; }
+
+        public double Step { get; init; }
 
         // Metres from it to a point of the Node beside it, up or down.
         public double Rise { get; init; }

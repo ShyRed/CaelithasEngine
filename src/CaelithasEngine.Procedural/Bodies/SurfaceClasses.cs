@@ -94,7 +94,7 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
         new("lake") { Liquid = SurfaceLiquid.Lake },
 
         // Before scree and rock: a river's banks are steep as well.
-        new("river bed") { OverWater = (null, 0) },
+        new("river bed") { OverWater = (null, 0), FromWater = (null, 0) },
 
         // What falls off a cliff lies at its foot at up to 32 to 38 degrees (docs/design/body-scatter.md), under the ice where snow stays. The
         // same rule as StoneRecipe.Scree's, so its stones lie on gravel. Ground more level than it starts at need not look uphill.
@@ -117,7 +117,7 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
         new("lava") { Young = (0.95, null) },
         new("old lava") { Young = (0.3, null), Wetness = (null, 0.5) },
         new("ash") { Cone = (0.5, null) },
-        new("river bank") { OverWater = (null, 3) },
+        new("river bank") { OverWater = (null, 3), FromWater = (null, 0.2) },
         new("regolith") { Pressure = (null, BodyNature.LeastAir) },
         new("polar desert") { Warmest = (null, Freezing + 3) },
         new("tundra") { Warmest = (null, Freezing + 10), Wetness = (0.5, null) },
@@ -231,7 +231,7 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
     {
         for (var k = 0; k < _rows.Length; k++)
         {
-            if (FitsGround(k, place.Liquid, place.Slope, place.OverWater, near) && FitsClimate(k, place))
+            if (FitsGround(k, place.Liquid, place.Slope, place.OverWater, place.FromWater, near) && FitsClimate(k, place))
             {
                 return k;
             }
@@ -242,10 +242,11 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
 
     /// <summary>Whether a row takes what only the ground itself says.</summary>
     [Deterministic]
-    internal bool FitsGround(int row, SurfaceLiquid liquid, double slope, double overWater, ulong near)
+    internal bool FitsGround(int row, SurfaceLiquid liquid, double slope, double overWater, double fromWater, ulong near)
     {
         var asks = _rows[row];
-        return (near & _rules[row]) == _rules[row] && (asks.Liquid is not { } wanted || wanted == liquid) && Holds(asks.Slope, slope) && Holds(asks.OverWater, overWater);
+        return (near & _rules[row]) == _rules[row] && (asks.Liquid is not { } wanted || wanted == liquid) && Holds(asks.Slope, slope) && Holds(asks.OverWater, overWater)
+            && Holds(asks.FromWater, fromWater);
     }
 
     /// <summary>Whether a row takes all the rest: its climate, its heights and its volcanoes. What most often says no comes first.</summary>
@@ -268,7 +269,7 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
         for (var k = 0; k < _rows.Length; k++)
         {
             var asks = _rows[k];
-            var ground = Judge(asks.Slope, places.Slope) & Judge(asks.OverWater, places.OverWater);
+            var ground = Judge(asks.Slope, places.Slope) & Judge(asks.OverWater, places.OverWater) & Judge(asks.FromWater, places.FromWater);
             var climate = Judge(asks.OverSea, places.OverSea) & Judge(asks.Cone, places.Cone)
                 & Judge(asks.Warmest, places.Warmest) & Judge(asks.Coldest, places.Coldest) & Judge(asks.Mean, places.Mean)
                 & Judge(asks.Wetness, places.Wetness) & Judge(asks.Rain, places.Rain) & Judge(asks.Snow, places.Snow)
@@ -291,7 +292,7 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
     }
 
     /// <summary>Whether a row asks nothing of the ground itself, so that where its climate fits it takes all.</summary>
-    internal bool TakesAll(int row) => _rules[row] == 0 && _rows[row] is { Liquid: null, Slope: (null, null), OverWater: (null, null) };
+    internal bool TakesAll(int row) => _rules[row] == 0 && _rows[row] is { Liquid: null, Slope: (null, null), OverWater: (null, null), FromWater: (null, null) };
 
     /// <summary>What some rows ask for of <see cref="Rules"/>.</summary>
     internal ulong RulesOf(SurfaceRows rows)
@@ -366,6 +367,7 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
         ThrowIfEmpty(nameof(row.Young), row.Young);
         ThrowIfEmpty(nameof(row.Slope), row.Slope);
         ThrowIfEmpty(nameof(row.OverWater), row.OverWater);
+        ThrowIfEmpty(nameof(row.FromWater), row.FromWater);
         ThrowIfEmpty(nameof(row.OverSea), row.OverSea);
         ThrowIfEmpty(nameof(row.Cone), row.Cone);
         if (row.Beside is { } beside && !(beside >= 1 && beside <= UphillGround.MaxReach))
@@ -438,6 +440,8 @@ internal readonly record struct SurfacePlaces
 
     public (double Least, double Most) OverWater { get; init; }
 
+    public (double Least, double Most) FromWater { get; init; }
+
     public (double Least, double Most) Cone { get; init; }
 
     public (double Least, double Most) OverSea { get; init; }
@@ -459,13 +463,14 @@ internal readonly record struct SurfacePlace
     /// <param name="overWater">In metres above the river nearby.</param>
     /// <param name="cone">0 to 1.</param>
     /// <param name="overSea">In metres above the sea's level.</param>
+    /// <param name="fromWater">In widths of the river nearby.</param>
     public SurfacePlace(
         double mean, double swing, double rain, double height, double pressure, double young, SurfaceLiquid liquid, double slope = double.NaN, double overWater = double.NaN, double cone = double.NaN,
-        double overSea = double.NaN)
+        double overSea = double.NaN, double fromWater = double.NaN)
     {
         (Mean, Coldest, Warmest) = (mean, Math.Max(BodyClimate.Least, mean - swing), mean + swing);
         (Rain, Height, Pressure, Young, Liquid) = (rain, height, pressure, young, liquid);
-        (Slope, OverWater, Cone, OverSea) = (slope, overWater, cone, overSea);
+        (Slope, OverWater, FromWater, Cone, OverSea) = (slope, overWater, fromWater, cone, overSea);
 
         // Köppen's border for rain without a season is 20 mm for each degree above −7 °C (Peel et al. 2007). It would be none in the
         // cold, where even frozen ground needs a little to be more than dry.
@@ -496,6 +501,8 @@ internal readonly record struct SurfacePlace
     public double Slope { get; }
 
     public double OverWater { get; }
+
+    public double FromWater { get; }
 
     public double Cone { get; }
 

@@ -88,8 +88,9 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
             "--settle", "--screenshot", night,
             "--press", "Key/T", "--until", "moonrise+40m", "--press", "Key/T", "--settle", "--screenshot", moonrise,
             "--press", "Key/T", "--until", "sunrise+8m", "--press", "Key/T",
-            // With the player's body, which a run has only if it asks.
-            "--on-foot", "--hold", "Key/W", "--wait", "12", "--release", "Key/W", "--settle", "--screenshot", sunrise,
+            // With the player's body, which a run has only if it asks, seen from behind for a while.
+            "--on-foot", "--hold", "Key/W", "--wait", "12", "--behind", "3.5", "--wait", "72", "--behind", "off", "--wait", "24",
+            "--release", "Key/W", "--settle", "--screenshot", sunrise,
 
             // The same stop twice, a few Frames apart.
             "--stop", "edge", "--settle", "--screenshot", first,

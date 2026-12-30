@@ -550,10 +550,46 @@ public sealed class TerrainRenderingTests : IDisposable
         terrain.Material = terrain.Material with { Classes = terrain.Material.Classes!.With("east", new ClassGround(soil, new float3(0.05f, 0.4f, 0.05f)) { Grows = true }) };
         var meadow = PngImage.Read(Shoot("classes-meadow"));
         Assert.True(Half(meadow, 0).X > 2 * Half(meadow, 0).Z && Half(meadow, 1).Y > 2 * Half(meadow, 1).X, $"The west is {Half(meadow, 0)}, the meadow {Half(meadow, 1)}.");
+
+        // With the ground patterns a weathered rock gets lighter and darker around what it was, bushes cover as much of a rock as asked, and the ground of a class
+        // that asks for neither stays the same.
+        var patterns = new GroundPatternGenerator().Generate(new GroundPatternRecipe(Seed.From(16), Size: 256), context);
+        var texture = renderer.CreateTexture(patterns.Texture);
+        var grey = new ClassGround(soil, new float3(0.2f, 0.2f, 0.2f)) { IsTinted = true, Relief = 0 };
+        var bare = new GroundByClass(grey).WithPatterns(texture, patterns.Metres);
+        walker.EyeHeight = 140;
+        terrain.Material = usual with { Classes = bare };
+        Settle(host, terrain);
+        var before = PngImage.Read(Shoot("patterns-none"));
+        terrain.Material = usual with
+        {
+            Classes = bare.With("west", grey with { Weathering = new RockWeathering() }).With("east", grey with { Plants = new RockPlants(new float3(0.02f, 0.3f, 0.02f)) { Foot = 0, Share = 0.5f } }),
+        };
+        Eventually.Until(
+            () =>
+            {
+                host.Client.RunFrame();
+                return texture.ResidentLevel == 0;
+            },
+            "the ground patterns");
+        var lively = PngImage.Read(Shoot("patterns"));
+        Assert.InRange(Half(lively, 0).Y / Half(before, 0).Y, 0.8, 1.2);
+        Assert.True(Spread(lively) > 3 * Spread(before), $"Weathered rock varies by {Spread(lively):P0}, plain rock by {Spread(before):P0}.");
+        Assert.InRange(Green(lively), 0.35, 0.65);
+        Assert.Equal(0, Green(before));
+        Assert.Equal(before.Sample(before.Width / 4, before.Height / 2, 1), PngImage.Read(ShootWith(bare, "patterns-gone")).Sample(before.Width / 4, before.Height / 2, 1), 0.02);
         terrain.Material = usual;
+        walker.EyeHeight = 20_000;
+        Settle(host, terrain);
         var plain = PngImage.Read(Shoot("classes-none"));
         Assert.InRange(Half(plain, 0).X / Half(plain, 1).X, 0.9, 1.1);
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
+
+        string ShootWith(GroundByClass classes, string name)
+        {
+            terrain.Material = usual with { Classes = classes };
+            return Shoot(name);
+        }
 
         string Shoot(string name)
         {
@@ -569,6 +605,37 @@ public sealed class TerrainRenderingTests : IDisposable
                 "a screenshot");
             Assert.True(shot.IsWritten, shot.Failure);
             return file;
+        }
+
+        // By how much of its mean the west's brightness is off it, usually.
+        static double Spread(PngImage image)
+        {
+            var (count, sum, squares) = (0, 0.0, 0.0);
+            for (var y = 0; y < image.Height; y++)
+            {
+                for (var x = image.Width / 10; x < 4 * image.Width / 10; x++)
+                {
+                    var one = (double)image.Sample(x, y, 1);
+                    (count, sum, squares) = (count + 1, sum + one, squares + (one * one));
+                }
+            }
+
+            return Math.Sqrt(Math.Max(0, (squares / count) - (sum / count * (sum / count)))) / (sum / count);
+        }
+
+        // How much of the east is green.
+        static double Green(PngImage image)
+        {
+            var (count, green) = (0, 0);
+            for (var y = 0; y < image.Height; y++)
+            {
+                for (var x = 6 * image.Width / 10; x < 9 * image.Width / 10; x++)
+                {
+                    (count, green) = (count + 1, green + (image.Sample(x, y, 1) > 1.4 * image.Sample(x, y, 0) ? 1 : 0));
+                }
+            }
+
+            return green / (double)count;
         }
 
         // The mean colour of a half, but for a tenth of the width at the border and at the picture's edge.
@@ -655,7 +722,7 @@ public sealed class TerrainRenderingTests : IDisposable
 
     // From 3 km up their beds lie between the grid's samples, 153 m apart, and hardly any of them finds one: the rivers are whole all the same, and
     // no wider than they are. Between two rivers the nearest one changes from sample to sample: there is no water there. And a bend sharper
-    // than the grid breaks none.
+    // than the grid breaks none. One that joins another at a sharp angle goes on right into its water, and neither breaks.
     [Fact]
     public void Rivers_too_narrow_for_the_grid_are_whole()
     {
@@ -667,16 +734,21 @@ public sealed class TerrainRenderingTests : IDisposable
         const double Radius = 100_000;
         const double Width = 60;
 
-        // Askew to the grid, and from left to right in the picture: three straight ones, 3 and 5 samples apart, and over them one that winds.
+        // Askew to the grid, and from left to right in the picture: three straight ones, 3 and 5 samples apart, over them one that winds, and
+        // under them two that join the lowest at one place.
         var up = Place * (1 / Math.Sqrt(double3.Dot(Place, Place)));
         var north = double3.Cross(double3.Cross(up, North), up);
         north *= 1 / Math.Sqrt(double3.Dot(north, north));
         var left = (north * Math.Cos(0.4)) + (double3.Cross(north, up) * Math.Sin(0.4));
+        var ahead = double3.Cross(left, up);
         var apart = DetailView.Spacing(Radius, 4);
         const double Lowest = -1_300;
         const double Winding = 1_000;
         const double Swing = 120;
-        var surface = new RiverSurface(Radius, double3.Cross(left, up), left, Width, [(Lowest, 0), (Lowest + (3 * apart), 0), (Lowest + (8 * apart), 0), (Winding, Swing)]);
+        const double Joint = -900;
+        var slopes = (First: 0.3, Second: 0.7);
+        (double, double)[] rivers = [(Lowest, 0), (Lowest + (3 * apart), 0), (Lowest + (8 * apart), 0), (Winding, Swing)];
+        var surface = new RiverSurface(Radius, ahead, left, Width, rivers, Joint, slopes);
         var camera = new GroundCamera(surface, new UniversePosition(new ReferenceFrames().Root, default), up, left) { EyeHeight = 3_000, Pitch = -1.55 };
         renderer.Light = new DirectionalLight(default, up, new float3(1.3f), 0.15f);
         renderer.AddView(camera.Camera);
@@ -684,21 +756,58 @@ public sealed class TerrainRenderingTests : IDisposable
         foreach (var grid in (TerrainGrid[])[TerrainGrid.Full, TerrainGrid.Half])
         {
             renderer.Settings = renderer.Settings with { TerrainGrid = grid };
+            var (broken, lacking, other, wide) = Look(terrain, grid.ToString());
+            Assert.True((broken, lacking, other, wide) == (0, 0, 0, 0), $"{grid} grid: of 256 columns of the picture {broken} lack a river and {lacking} one of those that join another; {other} times water shows beside one, and {wide} pixels make one too wide.");
+        }
+
+        // Elsewhere more Nodes in view have a third river than this Tile Pool has room for: which of them go without stays the same. Back at the joint
+        // the room is all taken by Nodes out of view, and it shows its third river all the same.
+        terrain.Visible = false;
+        // Room for both views' Nodes at once, so none of the first go when the second come.
+        var slots = 3 * terrain.Stats.Selected;
+        const double Elsewhere = 60_000;
+        var crowded = renderer.AddTerrain(
+            new RiverSurface(Radius, ahead, left, Width, rivers, Joint, slopes) { CrowdedFrom = Elsewhere / 2 },
+            camera.Centre,
+            new TerrainOptions { MaxLevel = 4, ContactLevel = 0, PoolSlots = slots });
+        camera.StandAt((up * Math.Cos(Elsewhere / Radius)) + (ahead * Math.Sin(Elsewhere / Radius)), left);
+        Settle(host, crowded);
+        Assert.True(crowded.Stats.Selected > slots / 8, $"Too few Nodes to fill the room for third rivers of {slots} slots: {crowded.Stats}.");
+        var early = Picture(host, folder.Combine("out", "crowded-early.png"));
+        for (var frame = 0; frame < 5; frame++)
+        {
+            host.Client.RunFrame();
+        }
+
+        Assert.Equal(early.Samples, Picture(host, folder.Combine("out", "crowded-late.png")).Samples);
+        camera.StandAt(up, left);
+        Assert.Equal((0, 0, 0, 0), Look(crowded, "crowded"));
+
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
+
+        (int Broken, int Lacking, int Other, int Wide) Look(TerrainInstance terrain, string name)
+        {
             terrain.LiquidVisible = true;
             Settle(host, terrain);
-            var with = Picture(host, folder.Combine("out", $"rivers-{grid}.png"));
+            var with = Picture(host, folder.Combine("out", $"rivers-{name}.png"));
             Assert.True(renderer.DrawCounts.LiquidTriangles > 0 && terrain.Stats.Selected > 6, $"No water was drawn, or only by the coarsest Nodes: {terrain.Stats}.");
             terrain.LiquidVisible = false;
             Settle(host, terrain);
-            var without = Picture(host, folder.Combine("out", $"dry-{grid}.png"));
+            var without = Picture(host, folder.Combine("out", $"dry-{name}.png"));
 
             // Each column of the picture crosses the straight rivers once and the winding one, which lies above the row where it may begin, at least once.
             var metres = 2 * 3_000 * Math.Tan(camera.Camera.VerticalFieldOfView / 2) / with.Height;
-            var begins = (with.Height / 2.0) - ((Winding - Swing - (2 * Width) - (3_000 * Math.Tan((Math.PI / 2) + camera.Pitch))) / metres);
-            var (broken, other, wide) = (0, 0, 0);
+            // Those that join run from the lowest river's middle down and out of the picture.
+            var begins = RowOf(Winding - Swing - (2 * Width));
+            var ends = RowOf(Lowest - (Width / 2)) + 1.5;
+            var (broken, other, wide, lacking) = (0, 0, 0, 0);
+            double RowOf(double aside) => (with.Height / 2.0) - ((aside - (3_000 * Math.Tan((Math.PI / 2) + camera.Pitch))) / metres);
             for (var x = 0; x < with.Width; x++)
             {
                 var (winds, straight, from, last) = (false, 0, 0, -9);
+                var past = ((x + 0.5 - (with.Width / 2.0)) * metres) - Joint;
+                var (one, two) = (RowOf(Lowest - (slopes.First * past)), RowOf(Lowest - (slopes.Second * past)));
+                var (isOne, isTwo) = (false, false);
                 for (var y = 0; y < with.Height; y++)
                 {
                     if (!Enumerable.Range(0, 3).Any(channel => Math.Abs(with.Sample(x, y, channel) - without.Sample(x, y, channel)) > 0.02))
@@ -712,19 +821,30 @@ public sealed class TerrainRenderingTests : IDisposable
                         continue;
                     }
 
+                    if (y > ends)
+                    {
+                        var (offOne, offTwo) = (Math.Abs(y + 0.5 - one), Math.Abs(y + 0.5 - two));
+                        isOne |= offOne <= 1;
+                        isTwo |= offTwo <= 1;
+                        var off = Math.Min(offOne, offTwo);
+                        other += past < -Width || off > (0.65 * Width / metres) + 1.5 ? 1 : 0;
+                        continue;
+                    }
+
                     (straight, from) = y - last > 2 ? (straight + 1, y) : (straight, from);
                     last = y;
                     wide += (y - from) * metres > (Width * 1.3) + (2 * metres) ? 1 : 0;
                 }
 
+                lacking += IsLacking(one, isOne) || IsLacking(two, isTwo) ? 1 : 0;
                 broken += straight < 3 || !winds ? 1 : 0;
                 other += straight > 3 ? 1 : 0;
+
+                bool IsLacking(double row, bool isThere) => past > 0 && row > ends + 1 && row < with.Height - 1 && !isThere;
             }
 
-            Assert.True((broken, other, wide) == (0, 0, 0), $"{grid} grid: of {with.Width} columns of the picture {broken} lack a river, {other} show water beside one, and {wide} pixels make one too wide.");
+            return (broken, lacking, other, wide);
         }
-
-        Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
     }
 
     // Ground that rises by 5 m with the eye on it hardly changes the picture, but for its textures, which are fixed to the

@@ -12,8 +12,9 @@ namespace CaelithasEngine.Rendering.Terrain;
 internal interface ITileUploads
 {
     // Copies a Surface Chunk's points, normals and classes for upload into a Tile Pool slot. The chunk is reused once this
-    // returns. classes: the terrain's numbers for the chunk's (TerrainClasses.Numbers).
-    void Write(int slot, SurfaceChunk chunk, ReadOnlySpan<byte> classes);
+    // returns. classes: the terrain's numbers for the chunk's (TerrainClasses.Numbers). drawn: the Frame each slot was last
+    // drawn in; frame: this one.
+    void Write(int slot, SurfaceChunk chunk, ReadOnlySpan<byte> classes, ReadOnlySpan<long> drawn, long frame);
 }
 
 // One Node to draw: its selection, its Tile Pool slot, the sphere the GPU culls its ground by, and
@@ -968,7 +969,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
             _selector.Warm(node);
         }
 
-        _uploads.Write(slot, chunk, _classes.Numbers);
+        _uploads.Write(slot, chunk, _classes.Numbers, _slotUsed, _frame);
     }
 
     public void Dispose()

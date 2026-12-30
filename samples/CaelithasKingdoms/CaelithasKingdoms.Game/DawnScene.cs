@@ -96,6 +96,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private readonly GameContext _game;
     private readonly PauseScreen _pause;
     private readonly PlayerBody _player;
+    private readonly PlayerFigure _figure;
+    private WalkedGround? _walked;
 
     // The body of a --body run and, once Play asked for it, what became of it: made once, and kept for the next Play.
     private readonly BodyOption? _bodyOption;
@@ -104,6 +106,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
     // The other worlds of this morning, the one the player is on, and where they stood at home.
     private OtherWorlds? _worlds;
+    private WorldPatterns? _patterns;
     private OtherWorld? _away;
     private WalkMark _athome;
     private Trip? _trip;
@@ -184,6 +187,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         RunSettings = run;
         _pause = new PauseScreen(game, this);
         _player = new PlayerBody(game, game.Logging.CreateLogger("CaelithasKingdoms.Player"));
+        _figure = new PlayerFigure(game);
         _cuts = new Cuts(CanCut, Cut);
     }
 
@@ -193,6 +197,15 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
     // Whether that body stands, slides, leaps or floats now, with its ground and what is on it made.
     public bool IsOnFoot { get; private set; }
+
+    // How far behind the player a Scripted Run looks from, in metres (--behind): it has the player's eyes unless it asks, whatever the settings say.
+    public double? RunBehind { get; set; }
+
+    // The same for whoever plays; null for the eyes.
+    private double? BehindMetres => _game.ScriptedRun.IsActive ? RunBehind : Controls.Value is { IsCameraBehind: true, CameraDistance: var metres } ? metres : null;
+
+    // Whether the figure that is seen from behind has every stone.
+    public bool IsFigureMade => _figure.IsMade;
 
     // How the player looks around, and how wide.
     public SettingsSection<KingdomsControls> Controls => _controls ??= _game.Settings.Section(KingdomsControlsJson.Default.KingdomsControls);
@@ -366,6 +379,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             var inertial = frames.Add(FrameKind.BodyInertial, _system, FramePlacement.At(world.Sky.Orbit.PositionAt(world.Start)));
             _body = _home = frames.AddBodyFixed(inertial, world.Sky.Spin);
             _worlds = new OtherWorlds(_game, world, frames, _system, inertial);
+            _patterns ??= new WorldPatterns(_game);
         }
 
         frames.Update(world.Start);
@@ -520,6 +534,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         }
 
         _player.Leave();
+        _figure.Hide();
         IsOnFoot = false;
         _forest?.Dispose();
         _structures?.Dispose();
@@ -587,6 +602,10 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
         // The planets of the menu get their landing places at once, so that they are ready when the player says go.
         _worlds?.FindLandings();
+        if (_patterns?.Arrive() == true && _away is { } waiting && Terrain is { } onIt)
+        {
+            onIt.Material = MaterialOf(waiting, QualityLevel.Of(DrawnGraphics));
+        }
 
         if (_cuts.Wish is { World.Failure: { } failure } failed)
         {
@@ -651,6 +670,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             }
 
             Advance(seconds);
+            ShowFigure(seconds);
         }
 
         UpdateSky();
@@ -752,7 +772,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             far = far with { PatchesFrom = 40, PatchSize = 70, Dry = new float3(0.1514f, 0.1785f, 0.0504f), Wet = new float3(0.1141f, 0.1794f, 0.0437f), Brightness = 0.2f };
         }
 
-        return _groundMaterial! with { Classes = WorldGrounds.Of(world.Kind, _groundMaterial!), FarField = far, HexTiled = true };
+        return _groundMaterial! with { Classes = _patterns!.On(WorldGrounds.Of(world.Kind, _groundMaterial!)), FarField = far, HexTiled = true };
     }
 
     // Another world's stones (WorldStones). The same list while neither world nor Quality changes, as another is placed anew.
@@ -1210,8 +1230,10 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     public void Dispose()
     {
         _player.Dispose();
+        _figure.Dispose();
         _forest?.Dispose();
         _structures?.Dispose();
+        _patterns?.Dispose();
         (_forest, _structures) = (null, null);
     }
 
@@ -1320,6 +1342,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             return false;
         }
 
+        SwitchView(input);
         var walker = _walker!;
         if (!_player.IsReady)
         {
@@ -1329,7 +1352,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
         _player.Frame(
             walker, input.Value(KingdomsActions.Move), input.Held(KingdomsActions.Sprint), input.Pressed(KingdomsActions.Jump),
-            input.Value(KingdomsActions.MouseLook), input.Value(KingdomsActions.Look), TurnDegrees * Degree * seconds, Look, seconds);
+            input.Value(KingdomsActions.MouseLook), input.Value(KingdomsActions.Look), TurnDegrees * Degree * seconds, Look, BehindMetres, seconds);
         (_velocity, _turn, _ground) = (_player.Velocity, default, walker.StandHeight);
         if (_player.Stepped > 0)
         {
@@ -1338,6 +1361,59 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
         UpdateMist(seconds);
         return true;
+    }
+
+    // The player's key between their eyes and behind, and their wheel. The settings keep both for the next start.
+    private void SwitchView(PlayerInput input)
+    {
+        var controls = Controls.Value;
+        if (input.Pressed(KingdomsActions.SwitchView))
+        {
+            Controls.Value = controls = controls with { IsCameraBehind = !controls.IsCameraBehind };
+        }
+
+        var notches = input.Value(KingdomsActions.Zoom).Y;
+        if (notches != 0 && controls.IsCameraBehind)
+        {
+            Controls.Value = controls with { CameraDistance = KingdomsControls.Within(controls.CameraDistance * MathF.Pow(1.15f, -notches), 1.5f, 6, 3.5f) };
+        }
+    }
+
+    // From where the View looks: the player's eyes, or behind them, and then their figure is drawn. What asks where the player is asks the
+    // Ground Camera as before.
+    private void ShowFigure(double seconds)
+    {
+        var walker = _walker!;
+        var behind = IsOnFoot ? _player.Behind : null;
+        _view!.Camera = behind?.Camera ?? walker.Camera;
+        if (behind is { HidesBody: false })
+        {
+            _figure.Frame(walker, FeetGround(walker), _player.WayVelocity, _view.Camera.Position.Frame, seconds);
+        }
+        else
+        {
+            _figure.Hide();
+            if (IsOnFoot && BehindMetres is not null)
+            {
+                _figure.Make();
+            }
+        }
+    }
+
+    // At home what is drawn is exact. The same object as long as the world is, as feet take another for ground that changed.
+    private ISurface FeetGround(GroundCamera walker)
+    {
+        if (IsAtHome || (_away?.Body ?? _generated?.Body) is not { Ground: { } ground })
+        {
+            return walker.Surface;
+        }
+
+        if (_walked is null || !_walked.IsOf(ground))
+        {
+            _walked = new WalkedGround(ground, walker.Surface);
+        }
+
+        return _walked;
     }
 
     // Gives the body the ground the player is on, and what stands there as it is drawn. False while there is none to stand on.
@@ -1666,6 +1742,11 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             {
                 return false;
             }
+        }
+
+        if (!IsAtHome && _patterns is { IsAwaited: true })
+        {
+            return false;
         }
 
         var model = ModelMesh;

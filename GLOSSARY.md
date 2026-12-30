@@ -150,6 +150,10 @@ _Avoid_: zone (a Zone is a simulation volume), region, ecosystem
 What covers the ground at a place on any Orbital Body: a Biome where there is life, otherwise regolith, ice, lava plain, dune sea and so on. The first row of the table in the body's Recipe that fits the place, so alien bodies change rows, not code.
 _Avoid_: terrain type, ground type
 
+**Ground Patterns**:
+One tiling texture, made once by a Generator, that tells where plants grow, how rock is weathered, its cracks and how high crowns stand. A terrain reads it on the ground of Surface Classes that are wooded, weathered or overgrown.
+_Avoid_: noise texture, detail map, splat map
+
 **Weather System**:
 One front, low or convective cell, placed on a seeded lattice with a fixed track and lifetime, so its state at any time is a closed-form function. Weather is the sum of the Weather Systems near a place, on top of its Climate.
 _Avoid_: storm (one kind of it), weather event, weather state
@@ -280,6 +284,26 @@ _Avoid_: view (in prose), tile, sprite
 **Mesh Bundle**:
 What every mesh Generator returns: four Detail Levels in the Cooked Mesh layout with Meshlets, bounds around all of them (around what is above the ground, for a tree), each level's cost, error and switch hint, a request for an Impostor, and colliders.
 _Avoid_: LOD set, model, prefab
+
+**Shape**:
+A solid as parts and how they join, before there is any triangle: what a Generator builds a body, a vessel or a weathered stone with. `ShapeDraft` holds one, and a mesh is made of it.
+_Avoid_: SDF, metaballs, CSG tree, model
+
+**Loft**:
+A part of a Shape that runs smoothly through a row of Stations: a trunk, a leg, a root, a jug's body.
+_Avoid_: tube, sweep (that follows a curve with one Profile), generalised cylinder
+
+**Station**:
+A cross-section of a Loft: its middle, which way is up in it, and how far the skin reaches above, below and to the side. Places along a Loft are counted in Stations.
+_Avoid_: ring (that is a mesh's), key, node (that is a Surface's)
+
+**Blend**:
+How wide two parts of a Shape flow into one another where they meet, or how round an edge is that a cut leaves, in metres.
+_Avoid_: smoothing, fillet, smooth union
+
+**Profile**:
+A flat outline, with holes if need be, that is given depth, turned round an axis or swept along a curve into a solid with exact edges.
+_Avoid_: outline (the Anime preset's line), polygon, sketch
 
 **Shape Class**:
 The family a rock Recipe starts from (Boulder, Slab, Pebble or Cliff Chunk): which signed distance field its Generator builds, with that family's default size, fractures, strata and budgets.
@@ -696,6 +720,10 @@ _Avoid_: walk camera, FPS camera
 A Camera at a body's eyes, turned by mouse and stick, that follows the body's feet and glides over steps.
 _Avoid_: first-person camera, FPS camera, head camera
 
+**Follow Camera**:
+A Camera behind a body that hangs on its Eye Camera and looks where that looks, and comes nearer when something is in the way.
+_Avoid_: third-person camera, chase camera, spring arm, camera boom
+
 **Terrain Material**:
 The ground a Surface is drawn with: a Terrain Layer each for shore, flat ground, gentle slopes and steep ground, picked by height and slope rules, projected along the body's own axes and tiled at a set size in metres.
 _Avoid_: splat map (that paints weights per texel), terrain shader
@@ -803,6 +831,10 @@ _Avoid_: outfit (that is all of them), cloth (a material), skin, proxy
 **Stone Walker**:
 A Creature of 12 to 20 loose rocks on two, four or six legs. Every stone is rigid and hangs on one bone, so nothing bends. `StoneWalkerGenerator` makes it.
 _Avoid_: golem, stone golem, rock monster
+
+**Body Plan**:
+One kind of animal as numbers alone: its parts with their cross-sections, its joints, which parts are legs, its mass and how it walks. All lengths are shares of its height. `AnimalPlan` holds it, and another kind is another plan.
+_Avoid_: archetype, species (that is what it is of), template
 
 **Skeleton**:
 A Creature's bones and legs at rest, with parents before their children, and which bone is its head. Gameplay Output of the Creature's Generator. Not a Tree Skeleton, which nothing is posed by.

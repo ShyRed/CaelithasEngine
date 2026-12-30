@@ -40,6 +40,13 @@ public sealed record Gait
     /// </remarks>
     public float Roll { get; init; }
 
+    /// <summary>How far its toes are up as a foot lands on its heel, in radians, about <see cref="Leg.Heel"/>: 0, the default, for one that lands flat.</summary>
+    /// <remarks>
+    /// The other half of <see cref="Roll"/>: the leg ahead reaches further too, so the body goes down less between two steps. The foot
+    /// is flat once the body comes over it. A person lands so, a deer on its toes doesn't.
+    /// </remarks>
+    public float Strike { get; init; }
+
     /// <summary>Bones that swing along with the stride, such as arms.</summary>
     public ImmutableArray<Swing> Swings { get; init; } = [];
 }

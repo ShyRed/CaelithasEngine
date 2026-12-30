@@ -43,7 +43,7 @@ No Feature makes a scene, and `UseGameDefaults()` has none, so a game without bo
 - **Every end of a fall or a slide is a landing** with a speed of its own: onto a steep face, then onto the flat below it. A wall isn't one.
 - **In water** it wades slower from the ankles on, and from 0.72 of its height it floats and goes with the flow, until the water is an eighth shallower.
 - **One scene is one Zone.** Characters kilometres apart have no origin that serves them all, so each group needs a scene. Beyond 4 km from the origin the scene warns once.
-- **Not yet:** Characters that stop each other, pushing things about, being carried by what one stands on, getting out of water over a bank higher than its step, queries, another size while in a scene.
+- **Not yet:** Characters that stop each other, pushing things about, being carried by what one stands on, getting out of water over a bank higher than its step, another size while in a scene.
 - **Settings may change at any time,** except the size.
 
 ## What stands on the ground

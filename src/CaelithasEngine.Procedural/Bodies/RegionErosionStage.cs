@@ -51,7 +51,7 @@ internal sealed class RegionErosionStage : RegionStage<RegionErosionParameters>
 
     public override string Id => "region-erosion";
 
-    public override int Version => 3;
+    public override int Version => 4;
 
     protected override RegionErosionParameters Read(BodyInput body) => new(body.Recipe.Seed, HeightLimits.Of(body), ErosionStage.Low * HeightStage.ScaleOf(body));
 
