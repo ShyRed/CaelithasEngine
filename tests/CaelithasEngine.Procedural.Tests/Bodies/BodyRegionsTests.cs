@@ -488,7 +488,16 @@ public sealed class BodyRegionsAllocationTests
         var chunk = new SurfaceChunk();
         var ahead = new GroundWant[GroundAhead.MostWants];
         var who = new GroundAhead(CubeSphere.LatticeDirection(wants[0].Node, 1, 1, 2) * Earth.Radius) { Velocity = new double3(0, 40, 0) };
-        launch.Until(() => { ground.Want(ahead.AsSpan(0, who.Wants(ground, ahead))); return launch.Pool.Stats is { Queued: 0, Running: 0, Finished: 0 }; }, "all ahead is made");
+        launch.Until(
+            () =>
+            {
+                // Asked for first and taken in after, or the pool is idle as nothing has been asked for yet.
+                ground.Want(wants);
+                ground.Want(ahead.AsSpan(0, who.Wants(ground, ahead)));
+                launch.Regions.Integrate();
+                return !ground.TryStep(out _) && launch.Pool.Stats is { Queued: 0, Running: 0, Finished: 0 };
+            },
+            "all ahead is made and drawn");
         var sum = 0.0;
 
         Allocations.AssertNone(() =>
