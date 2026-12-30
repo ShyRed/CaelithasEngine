@@ -122,6 +122,15 @@ internal struct ShadowCascade
     public readonly int OffsetY(int size) => SunShadows.Wrap(FirstY(size) + PhaseY, size);
 }
 
+// Which casters a cascade's draw takes, and into which map: all of them into the map that is read; those that stand still
+// into the cascade's Still Map; or those that move, over the Still Map's texels, into the map that is read.
+internal enum CasterPart
+{
+    All,
+    Still,
+    Moving,
+}
+
 // What a cached cascade draws this Frame (SunShadows.Updates): its whole box after a reset, or its dirty rects.
 internal readonly record struct CascadeUpdate(bool Full, int First, int Count);
 
@@ -139,6 +148,11 @@ internal readonly record struct CascadeUpdate(bool Full, int First, int Count);
 // cascade whose grid changed (the sun, its texel, the anchor, a jump of half its side, its held depth, a reset or a
 // Frame prepared but never recorded) redraws whole, one such a Frame; one waiting for its turn freezes, and its
 // receivers read it as last drawn. Prepare, Invalidate and Finish allocate nothing.
+//
+// A cached cascade that something moves in is split (Split): a second map, its Still Map, holds what stands still, so that a
+// mover's dirty rects take their texels from there and draw the movers alone. Both maps have the one grid and wrap below. A
+// Still Map starts as a copy of the map that is read, less the movers, and is dropped once nothing has moved in the cascade
+// for RestFrames. The map that is read is whole either way, so neither costs a redraw.
 internal sealed class SunShadows
 {
     // How far past its box towards the sun a cascade still takes casters, metres: hills and trees up-sun cast into it.
@@ -157,6 +171,9 @@ internal sealed class SunShadows
 
     // The most dirty rects a cached cascade keeps a Frame; more merge, the pair that grows least first.
     public const int MaxRects = 16;
+
+    // What has kept its place and its pose for this many Frames stands still.
+    public const int RestFrames = 30;
 
     // A cached cascade's least far-side slack, metres: how far the camera may move away from the sun before its held
     // depth redraws it whole.
@@ -183,6 +200,15 @@ internal sealed class SunShadows
     private readonly int[] _pendingCount = new int[ShadowSettings.MaxCascades];
     private readonly CascadeUpdate[] _updates = new CascadeUpdate[ShadowSettings.MaxCascades];
     private readonly CellRect[] _rects = new CellRect[ShadowSettings.MaxCascades * (MaxRects + 4)];
+
+    // Per cascade: whether it is split, when something last moved in it, and the rects of the map that is read that are made
+    // anew from its Still Map and the movers.
+    private readonly bool[] _split = new bool[ShadowSettings.MaxCascades];
+    private readonly long[] _movedAt = new long[ShadowSettings.MaxCascades];
+    private readonly CellRect[] _over = new CellRect[ShadowSettings.MaxCascades * MaxRects];
+    private readonly int[] _overCount = new int[ShadowSettings.MaxCascades];
+    private readonly int[] _overlaid = new int[ShadowSettings.MaxCascades];
+    private int _overlaidCount;
     private ShadowSettings _settings;
     private FrameId _frame;
     private double3 _held;
@@ -223,6 +249,36 @@ internal sealed class SunShadows
     // A drawn cached cascade's dirty rects this Frame, inside its box, in absolute cells.
     public ReadOnlySpan<CellRect> Rects(int cascade) => _rects.AsSpan(_updates[cascade].First, _updates[cascade].Count);
 
+    // Whether a cached cascade has a Still Map: what it draws this Frame (Update) goes there.
+    public bool IsSplit(int cascade) => _split[cascade];
+
+    // The split cascades whose map that is read is made anew this Frame, after Finish, and where, in absolute cells.
+    public ReadOnlySpan<int> Overlaid => _overlaid.AsSpan(0, _overlaidCount);
+
+    public ReadOnlySpan<CellRect> OverlaidRects(int cascade) => _over.AsSpan(cascade * MaxRects, _overCount[cascade]);
+
+    // The cascade whose Still Map starts this Frame as a copy of the map that is read, before anything is drawn; -1 for none.
+    public int Copied { get; private set; } = -1;
+
+    // Whether something moved in a cached cascade within the last RestFrames.
+    public bool HasMovers
+    {
+        get
+        {
+            for (var c = _settings.FirstCached; c < _settings.Cascades; c++)
+            {
+                if (MovesIn(c))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
+    private bool MovesIn(int cascade) => _movedAt[cascade] > 0 && _frames - _movedAt[cascade] <= RestFrames;
+
     // Reads and clears FullRedraws.
     public int TakeFullRedraws()
     {
@@ -245,6 +301,8 @@ internal sealed class SunShadows
         _frozen.AsSpan().Clear();
         _pendingCount.AsSpan().Clear();
         _updates.AsSpan().Clear();
+        _overCount.AsSpan().Clear();
+        (_overlaidCount, Copied) = (0, -1);
         var length = Math.Sqrt(Dot(toLight, toLight));
         if (settings.Cascades == 0 || !(length > 0) || !double.IsFinite(length))
         {
@@ -257,13 +315,15 @@ internal sealed class SunShadows
         {
             Array.Clear(_cascades);
             Array.Clear(_mustRedraw);
+            Array.Clear(_split);
+            Array.Clear(_movedAt);
             _settings = settings;
             _frame = camera.Frame;
             _held = default;
             _awaitingRecord = false;
 
-            // A cached nearest cascade has the first turn.
-            _nextFull = settings.StillNear ? 0 : _nextFull;
+            // The nearest cached cascade has the first turn.
+            _nextFull = 0;
         }
 
         // A Frame prepared but never recorded moved the caches' grids without drawing them: draw them again whole.
@@ -384,6 +444,77 @@ internal sealed class SunShadows
         }
     }
 
+    // After Prepare, before anything is invalidated: drops the Still Maps of the cascades that nothing moves in any more,
+    // or of all without room for them, and starts one where something does. One that redraws whole this Frame needs no copy;
+    // of the others, one a Frame takes it (Copied), and the caller names what moved in it (TakeOut).
+    [HotPath]
+    public void Split(bool room)
+    {
+        for (var c = _settings.FirstCached; c < _settings.Cascades; c++)
+        {
+            if (_split[c] || !room || !MovesIn(c))
+            {
+                _split[c] &= room && MovesIn(c);
+            }
+            else if (_full[c])
+            {
+                _split[c] = true;
+            }
+            else if (Copied < 0 && _cascades[c].Drawn && !_frozen[c])
+            {
+                (_split[c], Copied) = (true, c);
+            }
+        }
+    }
+
+    // What moves was drawn inside a sphere: the Still Map copied this Frame draws what stands still there, without it.
+    [HotPath]
+    public void TakeOut(double3 centre, double radius)
+    {
+        if (Copied >= 0 && Reaches(_cascades[Copied], centre, radius, out var inside))
+        {
+            AddRect(Copied, inside);
+        }
+    }
+
+    // What casts inside a sphere stands still from now on, or moves, without having changed: only the Still Maps draw it anew.
+    [HotPath]
+    public void ChangeSides(double3 centre, double radius)
+    {
+        for (var c = _settings.FirstCached; c < _settings.Cascades; c++)
+        {
+            if (_split[c] && !_full[c] && _cascades[c].Drawn && Reaches(_cascades[c], centre, radius, out var inside))
+            {
+                _mustRedraw[c] |= _frozen[c];
+                AddRect(c, inside);
+            }
+        }
+    }
+
+    // As Invalidate, for what moves on: a split cascade makes only the map that is read anew.
+    [HotPath]
+    public void InvalidateMoving(double3 centre, double radius)
+    {
+        for (var c = _settings.FirstCached; c < _settings.Cascades; c++)
+        {
+            ref readonly var cascade = ref _cascades[c];
+            if (!cascade.Drawn || !Reaches(cascade, centre, radius, out var inside))
+            {
+                continue;
+            }
+
+            _movedAt[c] = _frames;
+            if (_frozen[c])
+            {
+                _mustRedraw[c] = true;
+            }
+            else if (!_full[c])
+            {
+                AddTo(_split[c] ? _over : _pending, c, ref (_split[c] ? ref _overCount[c] : ref _pendingCount[c]), inside);
+            }
+        }
+    }
+
     // What casts changed inside a sphere, in the camera frame's axes from its origin: every cached cascade it reaches
     // redraws its cells this Frame. A cascade drawn whole this Frame needs nothing; one frozen this Frame (or every one,
     // on a Frame with no light) redraws whole when its turn comes.
@@ -488,10 +619,43 @@ internal sealed class SunShadows
             }
         }
 
+        FinishOverlays();
+
         // Left set by a Frame never recorded until a Prepare that draws sees it.
-        if (_drawnCount > firstCached)
+        if (_drawnCount > firstCached || _overlaidCount > 0 || Copied >= 0)
         {
             _awaitingRecord = true;
+        }
+    }
+
+    // Of each split cascade, the map that is read is made anew where something moved and where its Still Map is drawn.
+    private void FinishOverlays()
+    {
+        var size = _settings.Size;
+        for (var c = _settings.FirstCached; c < _settings.Cascades; c++)
+        {
+            if (!_split[c] || _frozen[c] || !_cascades[c].Drawn)
+            {
+                continue;
+            }
+
+            ref var count = ref _overCount[c];
+            if (_full[c])
+            {
+                (_over[c * MaxRects], count) = (_cascades[c].Box(size), 1);
+            }
+            else
+            {
+                foreach (var rect in Rects(c))
+                {
+                    AddTo(_over, c, ref count, rect);
+                }
+            }
+
+            if (count > 0)
+            {
+                _overlaid[_overlaidCount++] = c;
+            }
         }
     }
 
@@ -522,9 +686,10 @@ internal sealed class SunShadows
     }
 
     // Whether a sphere, in the camera frame's axes from its origin, casts into what a drawn cached cascade redraws this
-    // Frame: inside its depth, and over its box when it redraws whole or one of its rects otherwise.
+    // Frame: inside its depth, and over its box when it redraws whole or one of its rects otherwise. moving: into what is
+    // made anew of the map that is read, over the Still Map (OverlaidRects).
     [HotPath]
-    public bool Touches(int cascade, double3 centre, double radius)
+    public bool Touches(int cascade, double3 centre, double radius, bool moving = false)
     {
         ref readonly var c = ref _cascades[cascade];
         var size = _settings.Size;
@@ -546,7 +711,7 @@ internal sealed class SunShadows
             return !sphere.Intersect(c.Box(size)).IsEmpty;
         }
 
-        foreach (var rect in Rects(cascade))
+        foreach (var rect in moving ? OverlaidRects(cascade) : Rects(cascade))
         {
             if (!sphere.Intersect(rect).IsEmpty)
             {
@@ -641,15 +806,16 @@ internal sealed class SunShadows
     }
 
     // Adds a dirty rect to a cached cascade's this Frame; past MaxRects, the two whose union grows least merge.
-    private void AddRect(int cascade, CellRect rect)
+    private void AddRect(int cascade, CellRect rect) => AddTo(_pending, cascade, ref _pendingCount[cascade], rect);
+
+    private static void AddTo(CellRect[] all, int cascade, ref int count, CellRect rect)
     {
         if (rect.IsEmpty)
         {
             return;
         }
 
-        var rects = _pending.AsSpan(cascade * MaxRects, MaxRects);
-        ref var count = ref _pendingCount[cascade];
+        var rects = all.AsSpan(cascade * MaxRects, MaxRects);
         if (count < MaxRects)
         {
             rects[count++] = rect;
