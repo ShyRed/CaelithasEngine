@@ -42,7 +42,9 @@ public sealed record ClassGround(TerrainLayer Layer, float3 Colour)
 }
 
 /// <summary>Dark streaks where water runs down a rock, paler patches where it broke off not long ago, and cracks.</summary>
-/// <remarks>It changes how bright a <see cref="ClassGround"/> is, not its hue, and needs <see cref="GroundByClass.WithPatterns"/>.</remarks>
+/// <remarks>It changes how bright a <see cref="ClassGround"/> is, not its hue, and needs <see cref="GroundByClass.WithPatterns"/>. Where two classes meet their
+/// <see cref="Strength"/> and <see cref="Cracks"/> are mixed, but the size of the streaks is the stronger one's: give classes that fade into each other
+/// (<see cref="SurfaceClass.Fades"/>) the same <see cref="Width"/> and <see cref="Longer"/>, or an outline shows.</remarks>
 /// <example>
 /// <code>
 /// var limestone = new ClassGround(rock, new float3(0.16f, 0.15f, 0.14f)) { IsTinted = true, Weathering = new RockWeathering() };

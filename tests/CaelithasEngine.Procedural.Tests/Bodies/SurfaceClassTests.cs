@@ -528,6 +528,63 @@ public sealed class SurfaceClassTests
         }
     }
 
+    // Two kinds of rock that fade are mixed little by little where the rain changes. The mix is the same from both sides of an edge, and at a point that Nodes of
+    // several levels share it differs by no more than the noise the coarser one can't show. Where the rows don't fade most points are of one kind alone.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Fading_MixesTwoKindsLittleByLittle_AlikeFromBothSidesAndAtEveryLevel(bool fades)
+    {
+        var recipe = new BodyRecipe { Seed = 5, OceanShare = 0.3, Relief = 2, SurfaceClasses = [new SurfaceClass("brown") { Rain = (null, 0.6), Fades = fades }, new SurfaceClass("grey") { Fades = fades }] };
+        var map = SharedBodies.Bake(recipe);
+        var (ground, climate) = (new CoarseSurface(recipe, map), new BodyClimate(map, recipe));
+        var (fine, chunk, next, random) = (new SurfaceChunk(), new SurfaceChunk(), new SurfaceChunk(), new Random(1));
+        var (points, mixed, places, off) = (0, 0, 0, 0.0);
+        while (places < 25)
+        {
+            var node = new NodeId(random.Next(6), 10, random.Next((1 << 10) - 1), random.Next(1 << 10));
+            var rain = climate.RainAt(CubeSphere.LatticeDirection(node, 32, 32, SurfaceChunk.Quads));
+            if (Math.Abs(rain - 0.6) > 0.05)
+            {
+                continue;
+            }
+
+            places++;
+            Build(chunk, node);
+            Build(next, new NodeId(node.Face, node.Level, node.X + 1, node.Y));
+            for (var j = 0; j < SurfaceChunk.Samples; j++)
+            {
+                Assert.Equal(chunk.Classes[SurfaceChunk.IndexOf(SurfaceChunk.Quads, j)], next.Classes[SurfaceChunk.IndexOf(0, j)]);
+            }
+
+            // Its first corner is the first corner of a Node at each finer level.
+            for (var finer = 1; finer <= 6; finer++)
+            {
+                Build(fine, new NodeId(node.Face, node.Level + finer, node.X << finer, node.Y << finer));
+                off = Math.Max(off, Math.Abs(Brown(fine, 0, 0) - Brown(chunk, 0, 0)));
+            }
+
+            for (var j = 0; j < SurfaceChunk.Samples; j++)
+            {
+                points++;
+                mixed += Brown(fine, j, j) is > 0.1 and < 0.9 ? 1 : 0;
+            }
+        }
+
+        Assert.True(fades ? mixed > points / 2 : mixed < points / 4, $"{mixed} of {points} points are of both, at another level by {off:P0} more or less.");
+        Assert.True(!fades || off < 0.35, $"At another level a point is of another mix by {off:P0}.");
+
+        void Build(SurfaceChunk into, NodeId node)
+        {
+            ground.Build(node, into);
+            into.BuildLiquid(ground);
+            into.BuildClasses(ground);
+        }
+
+        static double Brown(SurfaceChunk of, int i, int j) =>
+            SurfaceChunk.UnpackClasses(of.Classes[SurfaceChunk.IndexOf(i, j)]) is var (first, second, share) ? (first == 0 ? 1 - share : 0) + (second == 0 ? share : 0) : 0;
+    }
+
     // A developer tries one table after another: no stage before it runs again, and no Bake Region is solved again.
     [Fact]
     public void AnotherTable_ChangesTheKeyOfItsOwnStage_AndOfNoRegion()
