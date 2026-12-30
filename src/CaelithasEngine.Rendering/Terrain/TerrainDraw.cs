@@ -1372,7 +1372,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         _hasClasses = true;
     }
 
-    // Those for hexagons, for classes and for steps, whatever the ground asks for.
+    // Those for hexagons, for classes, for steps and for Light Tiles, whatever the ground asks for.
     internal void MakeAllPipelines(VkPipelineCache cache)
     {
         StopSteps();
@@ -1389,6 +1389,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         }
 
         AddSteps(cache);
+        MakeAllLitPipelines(cache);
     }
 
     private static bool AnyWithClasses(List<TerrainInstance> terrains)

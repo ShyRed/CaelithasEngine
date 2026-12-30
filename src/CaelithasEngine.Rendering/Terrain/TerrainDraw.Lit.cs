@@ -119,6 +119,20 @@ internal sealed unsafe partial class TerrainDraw
             farField: k == 4 || (kind >= 0 && kind % 2 == 1), step: place >= half, hexTiled: classes ? kind >= 2 : kind >= 0, classes: classes);
     }
 
+    // Every form, for ShaderCodeTests: AMD's compiler gets the read of the tiles' address wrong in all of them.
+    private void MakeAllLitPipelines(VkPipelineCache cache)
+    {
+        StopLit();
+        for (var place = 0; place < _litPipelines.Length; place++)
+        {
+            // The stand-in colours', the pre-passes' and those of classes for the pre-pass have none.
+            if (place % PresetPipelines is not (0 or 2 or 3 or FirstClassPipeline + 4) && _litPipelines[place].IsNull())
+            {
+                _litPipelines[place] = CreateLitPipeline(cache, place);
+            }
+        }
+    }
+
     private void TakeLit()
     {
         var work = _litWork!;
