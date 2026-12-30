@@ -79,12 +79,13 @@ The creature Generator returns a `Gait` ([procedural.md](procedural.md#creatures
 
 At runtime a `GaitDriver` keeps one phase per entity and advances it by distance, so feet do not slide: stance feet move back at body speed, swing feet follow an arc scaled by stride, legs solved in closed form (`TwoBoneIk`, `ThreeBoneIk`) and snapped to the Surface. Body bob and roll come from the same phase. The physics side stays a capsule driven by speed and turn ([physics.md](physics.md#vehicles-mounts-and-the-seat-model)); leg motion is visual only.
 
-**A stride longer than the legs reach:** a deer's body would sink by a third of a metre at every step if its feet stayed flat and its trunk stiff. Two things a real one does keep it up, together:
+**A stride longer than the legs reach:** a deer's body would sink by a third of a metre at every step if its feet stayed flat and its trunk stiff. What real ones do keeps it up, together:
 
 - **The foot rolls over its toe** (`Gait.Roll`, `Leg.Toe`): the heel rises about a toe that keeps its place, and the ankle comes along.
+- **It lands on its heel** (`Gait.Strike`, `Leg.Heel`), toes up, and goes flat as the body comes over it: the same for the leg ahead. A person's, not a deer's, which walks on its toes.
 - **The shoulder blade swings with its foot** (`Leg.Blade`) and carries the shoulder along.
 
-Both go by how far the body is ahead of the foot, not by the phase as arms do (`Gait.Swings`): a foot stands for more than half the stride, so a blade that swung by the phase would be on its way ahead again when the foot needs it furthest back. It also means that a creature that stops stands square by itself. Both are off by default: a stone lies flat until it lifts.
+All go by how far the body is ahead of the foot, not by the phase as arms do (`Gait.Swings`): a foot stands for more than half the stride, so a blade that swung by the phase would be on its way ahead again when the foot needs it furthest back. It also means that a creature that stops stands square by itself. All are off by default: a stone lies flat until it lifts.
 
 ### Bodies that fall limp
 

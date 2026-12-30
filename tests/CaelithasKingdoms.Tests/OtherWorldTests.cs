@@ -3,6 +3,7 @@ using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Procedural.Bodies;
 using CaelithasEngine.Procedural.Lookouts;
 using CaelithasEngine.Procedural.Climate;
+using CaelithasEngine.Rendering.Terrain;
 using CaelithasEngine.UI.Bodies;
 using CaelithasEngine.Universe;
 using CaelithasKingdoms.Game;
@@ -301,6 +302,16 @@ public sealed class OtherWorldTests
             worlds.MoveTo(time);
             frames.Update(time);
         }
+    }
+
+    // A planet may have classes of its own. One whose name WorldGrounds doesn't know would be bare grey ground, without a word; regolith is that.
+    [Fact]
+    public void Every_class_of_the_menus_planets_has_a_ground_of_its_own()
+    {
+        var grounds = WorldGrounds.Of(WorldKind.Green, new TerrainMaterial { Shore = default, Flat = default, Steep = default });
+        Assert.All(
+            Planets.Examples.SelectMany(planet => planet.Recipe.SurfaceClasses).Where(row => row.Name != "regolith"),
+            row => Assert.False(ReferenceEquals(grounds.Other, grounds[row.Name]), $"'{row.Name}' has none."));
     }
 
     // What a planet of the menu is called is what the player sees after landing, at whatever hour, and five minutes later still: or the search
