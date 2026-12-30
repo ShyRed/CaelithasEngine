@@ -97,9 +97,21 @@ public sealed class BodyMapTests
         BodyField[] axes = [Field(grid, d => d.X), Field(grid, d => d.Y), Field(grid, d => d.Z)];
         var random = new Random(size);
         var cell = CornerCell / size;
+        var values = Noise(grid, 3);
+        Span<int> cells = stackalloc int[BodyField.MostCells];
+        Span<double> weights = stackalloc double[BodyField.MostCells];
         for (var n = 0; n < 6000; n++)
         {
             var p = Place(random, size, n % 4);
+
+            // Who asks for the cells and their weights reads the same.
+            var (count, sum, all) = (BodyField.CellsAt(grid, p, cells, weights), 0.0, 0.0);
+            for (var k = 0; k < count; k++)
+            {
+                (sum, all) = (sum + (weights[k] * values[cells[k]]), all + weights[k]);
+            }
+
+            Assert.Equal((1, field.Sample(p)), (Math.Round(all, 12), sum), (one, other) => one.Item1 == other.Item1 && Math.Abs(one.Item2 - other.Item2) < 1e-9);
             var along = Tangent(p, random.NextDouble() * 2 * Math.PI);
             foreach (var step in (ReadOnlySpan<double>)[1e-2, 1e-4])
             {

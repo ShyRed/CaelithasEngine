@@ -34,6 +34,7 @@ internal sealed class ViewContent
     public ReferenceFrames? Frames;
     public DirectionalLight Light = new(default, new double3(0.4, 1, 0.6), new float3(1, 1, 1), 0.15f);
     public Wind Wind;
+    public readonly GustDrift Gusts = new();
 
     // Seconds into the wind's period (FoliageWind.Period) to sway at, in place of the clock's: a golden holds it.
     public double? WindSeconds;
@@ -161,6 +162,19 @@ internal sealed class ViewContent
         }
 
         return frames.Between(from, camera);
+    }
+
+    // The Wind's direction in a frame's axes, at a speed; none for still air.
+    [HotPath]
+    public double3 WindIn(FrameId frame, double speed)
+    {
+        if (!(speed > 0 && Wind.Strength > 0))
+        {
+            return default;
+        }
+
+        var d = Wind.Frame == default || Wind.Frame == frame ? Wind.Direction : ToCamera(Wind.Frame, frame).ApplyDirection(Wind.Direction);
+        return d * (speed / d.Length());
     }
 
     [System.Diagnostics.CodeAnalysis.DoesNotReturn]
@@ -455,7 +469,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         if (_content.Grass is { } grass)
         {
             var atlas = grass.CardMaterial;
-            grass.Prepare(meshes.Count, _content.Wind, _windSeconds, atlas is null ? -1 : _materials.Use(atlas, _frame));
+            grass.Prepare(meshes.Count, atlas is null ? -1 : _materials.Use(atlas, _frame));
         }
         _preparedViews = views.Count;
         _preparedGroups = groupCount;
@@ -667,6 +681,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         }
 
         _windSeconds = seconds;
+        _content.Gusts.Advance(_content.Wind.Speed, seconds);
         var wrapped = seconds % FoliageWind.Period;
         _windTime = new float4((float)(wrapped < 0 ? wrapped + FoliageWind.Period : wrapped), (float)focal, _content.ParallaxSteps, 1);
     }
@@ -845,6 +860,24 @@ internal sealed unsafe partial class ViewPass : IDisposable
         _content.Grass?.CopyCounts(commands, pass.Slot);
     }
 
+    // The wind at a place, in m/s in its frame's axes: the mean one times the gust that passes there, as the grass below has it in the first
+    // View. Before a View was drawn there are no gusts yet.
+    [HotPath]
+    internal double3 WindAt(UniversePosition position)
+    {
+        var speed = _content.Wind.Strength * (double)FoliageWind.SpeedUnit;
+        if (speed > 0 && _grassFields.Length > 0 && _grassFields[0].AlongD != default)
+        {
+            ref readonly var field = ref _grassFields[0];
+            var place = position.Frame == field.Frame ? position.Offset : _content.ToCamera(position.Frame, field.Frame).Apply(position.Offset);
+            var cells = new double2((Dot(place, field.AlongD) / GrassWind.Cell) - _content.Gusts.Offset, Dot(place, field.AcrossD) / GrassWind.Cell);
+            var gust = GrassWind.Gust(new float2((float)(cells.X % GrassWind.Period), (float)(cells.Y % GrassWind.Period)));
+            speed *= GrassWind.Factor(_content.Wind.GustShare, gust);
+        }
+
+        return _content.WindIn(position.Frame, speed);
+    }
+
     // The grass's gust field for a View: its x axis along the wind, its y square to it across the ground, both fixed
     // in the camera frame's axes once chosen, and the camera's place on them in metres, in double (GrassDraw). Fixed
     // axes make the field a projection of the ground itself, so gusts stay where they are as the camera walks; they
@@ -852,11 +885,6 @@ internal sealed unsafe partial class ViewPass : IDisposable
     [HotPath]
     private void PrepareGrassField(int v, in CameraView camera)
     {
-        if (_content.Grass is null)
-        {
-            return;
-        }
-
         if (_grassFields.Length <= v)
         {
             Array.Resize(ref _grassFields, (v + 1) * 2);

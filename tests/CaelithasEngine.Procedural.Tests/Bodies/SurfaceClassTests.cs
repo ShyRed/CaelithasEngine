@@ -214,8 +214,20 @@ public sealed class SurfaceClassTests
         var east = SphereWays.Unit(double3.Cross(new double3(0, 0, 1), middle));
         string At(double metres) => ground.SampleClass(SphereWays.Unit(middle + (east * (metres / ground.Radius))))!.Name;
 
-        Assert.All((double[])[3_000, 5_000, 7_000], metres => Assert.Contains(At(metres), (string[])["ash", "rock"]));
-        Assert.DoesNotContain(At(40_000), (string[])["ash", "rock"]);
+        Assert.All((double[])[3_000, 5_000, 7_000], metres => Assert.Contains(At(metres), (string[])["ash", "volcano rock", "volcano scree"]));
+        Assert.DoesNotContain(At(40_000), (string[])["ash", "volcano rock", "volcano scree"]);
+
+        // Its dark rock and gravel are its own: where no volcano stands every place keeps the class it has without those rows.
+        var plain = recipe with { Landforms = default };
+        string[] dark = ["lava scree", "volcano scree", "lava rock", "volcano rock"];
+        var without = new CoarseSurface(plain with { SurfaceClasses = SurfaceClasses.Of([.. SurfaceClasses.Default.Where(row => !dark.Contains(row.Name))]) }, SharedBodies.Bake(plain));
+        var with = new CoarseSurface(plain, SharedBodies.Bake(plain));
+        for (var k = 0; k < 2_000; k++)
+        {
+            var z = 1 - (((2 * k) + 1) / 2_000.0);
+            var up = new double3(Math.Sqrt(1 - (z * z)) * Math.Cos(k * 2.399963), Math.Sqrt(1 - (z * z)) * Math.Sin(k * 2.399963), z);
+            Assert.Equal(without.SampleClass(up)?.Name, with.SampleClass(up)?.Name);
+        }
     }
 
     // A class at the foot of steeper ground covers all of it right below and evenly less down to none at the reach, by a search of all places

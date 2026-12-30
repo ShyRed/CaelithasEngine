@@ -12,8 +12,10 @@ public sealed class HeldWatersTests
     [InlineData("no sea", 64)]
     [InlineData("the smallest", 64)]
     [InlineData("hills of noise", 64)]
+    [InlineData("dry basins", 64)]
     [InlineData("Earth's size", 256, Traits = ["Category", "Slow"])]
     [InlineData("wet", 256, Traits = ["Category", "Slow"])]
+    [InlineData("dry basins", 256, Traits = ["Category", "Slow"])]
     public void Rivers_OfAnyBody_RunDownToALakeOrTheSea(string world, int size)
     {
         var recipe = world switch
@@ -22,13 +24,15 @@ public sealed class HeldWatersTests
             "the smallest" => new BodyRecipe { Radius = BodyRecipe.MinRadius },
             "wet" => new BodyRecipe { Rainfall = 5 },
             "hills of noise" => new BodyRecipe { Valleys = 0 },
+            "dry basins" => new BodyRecipe { OceanShare = 0.2, MeanTemperature = 300, Lakes = Lakes.Natural },
             _ => new BodyRecipe(),
         } with { Seed = 1 };
         var map = SharedBodies.Bake(recipe, size);
         var (coarse, fine, limits) = (map.Grid, BodyGrid.Whole(4 * size), HeightLimits.Of(new BodyInput(recipe)));
         var ground = new FineGround(new MapShape(recipe, map), fine);
         var noise = world == "hills of noise" ? 1 : 0;
-        var waters = new HeldWaters(map, ground, limits, 7, noise);
+        var body = LakeParameters.Of(new BodyInput(recipe));
+        var waters = new HeldWaters(map, ground, limits, 7, noise, body);
         Assert.True(waters.Lay(int.MaxValue));
         var (downstream, lakes) = (map.Layer<byte>("downstream"), map.Layer<int>("lake"));
         var blocks = Enumerable.Range(0, coarse.Count).Where(block => waters.IsHeld(block) || Around(coarse, block).Any(waters.IsHeld)).ToArray();
@@ -65,8 +69,27 @@ public sealed class HeldWatersTests
             }
         }
 
-        // On dry ground a river ends where a body without a sea takes the water in, and elsewhere next to never.
-        Assert.True(dry <= (recipe.OceanShare == 0 ? 1 : 0) + (rivers.Length / 10_000) && rises < 0.01 * rivers.Length, $"{dry} rivers end on dry ground, {rises} cells rise, of {rivers.Length}.");
+        // Of a dry basin the lowest fine cells are under water, as many as lose to the air what comes, to one of them: any more would have to be fed.
+        var basins = Lake.Of(map).Where(lake => lake.IsClosed).ToArray();
+        var (loses, filled) = (new OpenWater(body, map), 0);
+        foreach (var basin in basins)
+        {
+            var bed = Enumerable.Range(0, coarse.Count).Where(block => lakes[block] == basin.Id).ToArray();
+            var comes = waters.WaterOf(bed.Single(block => downstream[block] == DrainageStage.Ends));
+            var cells = bed.SelectMany(block => CellsOf(block).Select(cell => (IsWet: At(cell, out _) == Water.Lake, IsBeside: Around(fine, cell).Any(other => lakes[waters.BlockOf(other)] is >= 0 and var lake && lake != basin.Id), Loss: loses.LossIn(block) * Erosion.UnitsPerMetre * fine.Area(cell)))).ToArray();
+            var (lost, one) = (cells.Where(cell => cell.IsWet).Sum(cell => cell.Loss), cells.Max(cell => cell.Loss));
+            Assert.InRange(comes - lost, -one, cells.All(cell => cell.IsWet || cell.IsBeside) ? double.PositiveInfinity : 2 * one);
+            filled += lost > 0 ? 1 : 0;
+        }
+
+        // Two lakes never touch: at least one dry cell lies between them, or one's level would end at the other as a wall.
+        var wet = Enumerable.Range(0, coarse.Count).Where(block => lakes[block] >= 0).SelectMany(CellsOf).Where(cell => At(cell, out _) == Water.Lake).ToHashSet();
+        Assert.DoesNotContain(wet, cell => Around(fine, cell).Any(other => wet.Contains(other) && lakes[waters.BlockOf(other)] != lakes[waters.BlockOf(cell)]));
+
+        Assert.True(filled > basins.Length / 10 || basins.Length == 0, $"{filled} of {basins.Length} dry basins have water.");
+
+        // On dry ground a river ends where a body without a sea takes the water in or a basin's bed is dry, and elsewhere next to never.
+        Assert.True(dry <= (recipe.OceanShare == 0 ? 1 : 0) + basins.Length + (rivers.Length / 10_000) && rises < 0.01 * rivers.Length, $"{dry} rivers end on dry ground, {rises} cells rise, of {rivers.Length}.");
         Assert.True(raised < 0.1 * rivers.Length, $"{raised} of {rivers.Length} cells of rivers lie high above their ground.");
 
         // About a tenth, as on Earth's ground. It is a fifth to a quarter where every cell costs a river the same.

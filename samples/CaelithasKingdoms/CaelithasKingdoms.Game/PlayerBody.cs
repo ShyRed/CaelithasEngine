@@ -47,6 +47,9 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
     private Task<Made>? _coming;
     private double _radius;
     private HomeStructures? _structures;
+    private Func<SampleWood?>? _wood;
+    private readonly List<StaticBody> _logs = [];
+    private int _woodVersion;
     private int _built;
     private readonly MovingBody?[] _walkers = new MovingBody?[WalkerRules.Most];
     private double3 _direction;
@@ -88,7 +91,7 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
     public bool IsFor(object what) => ReferenceEquals(_standsFor, what);
 
     // Home: its ground is exact from the start. forest: what stands there as it is drawn, so nobody runs into a tree they don't see.
-    public void EnterHome(object what, FrameId frame, ISurface ground, in QualityLevel quality, HomeStructures? structures, UniversePosition model)
+    public void EnterHome(object what, FrameId frame, ISurface ground, in QualityLevel quality, HomeStructures? structures, UniversePosition model, Func<SampleWood?>? wood = null)
     {
         var (radius, density, mantle) = (ground.Radius, quality.Density, quality.Mantle);
         Enter(what, radius, () =>
@@ -100,7 +103,7 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
             scene.AddStatic(new PhysicsDescription(0, default, capsules: [new CapsuleCollider(new Vector3(0, 0.4f, 0), new Vector3(0, 0.8f, 0), 0.4f)]), model);
             return new Made(scene, scene.AddGround(ground, game.Generation, options));
         });
-        _structures = structures;
+        (_structures, _wood) = (structures, wood);
     }
 
     // Another world: ground that is made around the player, and the stones that are drawn. kind: what their Recipes come from. pull: in m/s²,
@@ -129,6 +132,8 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
         _scene?.Dispose();
         Array.Clear(_walkers);
         (_scene, _ground, _character, _eyes, _behind, _standsFor, _structures, _built, _coming) = (null, null, null, null, null, null, null, 0, null);
+        (_wood, _woodVersion) = (null, 0);
+        _logs.Clear();
     }
 
     public void Dispose() => Leave();
@@ -345,6 +350,32 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
         {
             var (colliders, at, turn) = built.CollidersOf(_built++);
             _scene!.AddStatic(colliders, new UniversePosition(_scene.Origin.Frame, at), turn);
+        }
+
+        TakeWood();
+    }
+
+    // The logs that lie, anew when a pile is laid or taken away and all of it is made.
+    private void TakeWood()
+    {
+        if (_wood?.Invoke() is not { IsWhole: true } wood || wood.Version == _woodVersion)
+        {
+            return;
+        }
+
+        _woodVersion = wood.Version;
+        foreach (var log in _logs)
+        {
+            _scene!.Remove(log);
+        }
+
+        _logs.Clear();
+        for (var i = 0; i < wood.Lying; i++)
+        {
+            if (wood.CollidersOf(i) is { } log)
+            {
+                _logs.Add(_scene!.AddStatic(log.Colliders, new UniversePosition(_scene.Origin.Frame, log.At), log.Turn));
+            }
         }
     }
 

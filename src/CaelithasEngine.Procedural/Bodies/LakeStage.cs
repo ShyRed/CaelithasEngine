@@ -11,6 +11,9 @@ namespace CaelithasEngine.Procedural.Bodies;
 /// <param name="Lakes">What the Recipe asks for.</param>
 internal readonly record struct LakeParameters(Seed Routing, double Lapse, Lakes Lakes) : IRecipe
 {
+    /// <summary>Those of a body.</summary>
+    public static LakeParameters Of(BodyInput body) => new(body.Recipe.Seed.Derive("routing"), body.Nature.Lapse, body.Recipe.Lakes);
+
     public void Write(ref RecipeWriter writer)
     {
         writer.Write(Routing);
@@ -38,7 +41,7 @@ internal sealed class LakeStage : BodyStage<LakeParameters>
 
     /// <summary>Open water loses so many times what wet ground gives to the air by <see cref="RainStage.DryingAt"/>: at the Caspian that gives 0.75 m a
     /// year, and it loses 0.96.</summary>
-    public const double OpenWater = 1.3;
+    public const double OverWetGround = 1.3;
 
     private static readonly (double Cosine, double Sine)[] Phases =
         [.. Enumerable.Range(0, Winds.Seasons).Select(season => season * (2 * Math.PI / Winds.Seasons)).Select(phase => (DetMath.Cos(phase), DetMath.Sin(phase)))];
@@ -47,7 +50,7 @@ internal sealed class LakeStage : BodyStage<LakeParameters>
 
     public override int Version => 1;
 
-    protected override LakeParameters Read(BodyInput body) => new(body.Recipe.Seed.Derive("routing"), body.Nature.Lapse, new Lakes());
+    protected override LakeParameters Read(BodyInput body) => LakeParameters.Of(body);
 
     protected override BodyMap Run(LakeParameters parameters, BodyStageInput input, GenContext context) => Of(parameters, input.Before, context);
 
@@ -63,7 +66,7 @@ internal sealed class LakeStage : BodyStage<LakeParameters>
             sum += RainStage.DryingAt(mean + (cosine * c) + (sine * s));
         }
 
-        return OpenWater * sum / Phases.Length;
+        return OverWetGround * sum / Phases.Length;
     }
 
     /// <summary>The layers over a map that has all of those before.</summary>
@@ -75,7 +78,7 @@ internal sealed class LakeStage : BodyStage<LakeParameters>
             return new BodyMap(grid);
         }
 
-        var (level, gives, loses) = (new float[grid.Count], new long[grid.Count], new long[grid.Count]);
+        var (level, gives, loses) = (new float[grid.Count], context.Rent<long>(grid.Count), context.Rent<long>(grid.Count));
         Array.Fill(level, float.NaN);
         if (!Measure(parameters, map, gives, loses, context))
         {
@@ -112,24 +115,21 @@ internal sealed class LakeStage : BodyStage<LakeParameters>
     }
 
     // What each cell gives to rivers, and by how much less under a lake. Whether anything runs off at all.
-    private static bool Measure(LakeParameters parameters, BodyMap map, long[] gives, long[] loses, GenContext context)
+    private static bool Measure(LakeParameters parameters, BodyMap map, Memory<long> gives, Memory<long> loses, GenContext context)
     {
         var grid = map.Grid;
-        var (height, rain, runoff) = (map.Layer<float>(HeightStage.Layer), map.Layer<float>(RainStage.Rain), map.Layer<float>(RainStage.Runoff));
-        var (mean, cosine, sine) = (map.Layer<float>(ClimateStage.Temperature), map.Layer<float>(ClimateStage.Cosine), map.Layer<float>(ClimateStage.Sine));
+        var (runoff, water) = (map.Layer<float>(RainStage.Runoff), new OpenWater(parameters, map));
         context.For(grid.Count, 1024, (from, to) =>
         {
+            var given = gives.Span;
+            var lost = loses.Span;
             for (var cell = from; cell < to; cell++)
             {
-                var celsius = mean[cell] - (parameters.Lapse * Math.Max(0, height[cell])) - BodyClimate.Freezing;
-                var loss = parameters.Lakes.Evaporation * LossAt(celsius, cosine[cell], sine[cell]);
-                gives[cell] = Units(runoff[cell]) * grid.Area(cell);
-
-                // Rain on the lake is what it gives; what ran off the land it covers is no more.
-                loses[cell] = Units(Math.Max(0, runoff[cell] + loss - rain[cell])) * grid.Area(cell);
+                given[cell] = Units(runoff[cell]) * grid.Area(cell);
+                lost[cell] = Units(water.LossIn(cell)) * grid.Area(cell);
             }
         });
-        foreach (var amount in gives)
+        foreach (var amount in gives.Span)
         {
             if (amount > 0)
             {
@@ -140,8 +140,8 @@ internal sealed class LakeStage : BodyStage<LakeParameters>
         return false;
     }
 
-    // Past a hundred metres a year no lake has anything left, and more would run out of whole numbers.
-    private static long Units(double metres) => (long)(Math.Clamp(metres, 0, 100) * LakeBalance.UnitsPerMetre);
+    // Past forty metres a year hardly a lake has anything left.
+    private static long Units(double metres) => (long)(Math.Clamp(metres, 0, LakeBalance.MostMetres) * LakeBalance.UnitsPerMetre);
 
     // One basin: its water where that covers whole cells, and its bed.
     private static void FillBasin(LakeBalance balance, int end, double wetTimes, int[] lake, float[] level)
@@ -162,5 +162,27 @@ internal sealed class LakeStage : BodyStage<LakeParameters>
         {
             (lake[cell], level[cell]) = (id, (float)stands);
         }
+    }
+}
+
+/// <summary>What the cells of a coarse map would lose under a lake.</summary>
+/// <param name="parameters">The body.</param>
+/// <param name="map">With its heights, Climate and rain.</param>
+[Deterministic]
+internal sealed class OpenWater(LakeParameters parameters, BodyMap map)
+{
+    private readonly BodyLayer<float> _height = map.Layer<float>(HeightStage.Layer);
+    private readonly BodyLayer<float> _rain = map.Layer<float>(RainStage.Rain);
+    private readonly BodyLayer<float> _runoff = map.Layer<float>(RainStage.Runoff);
+    private readonly BodyLayer<float> _mean = map.Layer<float>(ClimateStage.Temperature);
+    private readonly BodyLayer<float> _cosine = map.Layer<float>(ClimateStage.Cosine);
+    private readonly BodyLayer<float> _sine = map.Layer<float>(ClimateStage.Sine);
+
+    /// <summary>By how much less a cell gives to rivers under a lake than as land, in metres of water a year: rain on the lake is what it gives, the
+    /// air takes its share, and what ran off the land it covers is no more. Never below 0.</summary>
+    public double LossIn(int cell)
+    {
+        var celsius = _mean[cell] - (parameters.Lapse * Math.Max(0, _height[cell])) - BodyClimate.Freezing;
+        return Math.Max(0, _runoff[cell] + (parameters.Lakes.Evaporation * LakeStage.LossAt(celsius, _cosine[cell], _sine[cell])) - _rain[cell]);
     }
 }

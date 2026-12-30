@@ -223,13 +223,16 @@ public sealed partial class ShapeDraft : IShapeField, IShapeClearance
         Span<double> weight = stackalloc double[MaxParts];
         for (var i = 0; i < _parts.Count; i++)
         {
+            // Beside a steep taper a Loft's field reads far too small, and a trunk would have a say on a shank far below it.
             d[i] = Outside(_parts[i].Field, ToBox(_parts[i].Bounds, x, y, z), x, y, z);
+            d[i] = d[i] > 0 && _parts[i].Field is IShapeClearance form ? Math.Max(d[i], form.Clear(x, y, z)) : d[i];
         }
 
+        Span<int> way = stackalloc int[MaxParts];
         var sum = 0.0;
         for (var i = 0; i < _parts.Count; i++)
         {
-            weight[i] = Weight(i, d);
+            weight[i] = Weight(i, d, way);
             sum += weight[i];
         }
 
@@ -264,10 +267,13 @@ public sealed partial class ShapeDraft : IShapeField, IShapeClearance
     }
 
     // A part's say over a place before all are brought to a sum of 1. Beside a part it is joined to, it fades over that joint's reach.
-    // Beside any other it is shut out where that one is nearer, unless what lies between the two of them is near as well: so a left leg
-    // has no say on the right one, but both have on the hip.
-    private double Weight(int i, ReadOnlySpan<double> d)
+    // Beside any other it fades over each joint on the way there, but for its own: by how much nearer the parts past the joint are than the
+    // nearest before it. So a neck has no say on an eye, whose joint to the head is narrow. And it is shut out where the other one is nearer,
+    // unless what lies between the two is near as well: so a left leg has no say on the right one, but both have on the hip.
+    // The nearest part of all loses nothing to those it isn't joined to by the first, and at most half by the second, so some part always has a say.
+    private double Weight(int i, ReadOnlySpan<double> d, Span<int> way)
     {
+        const double Soft = 0.2; // of the last joint's reach: where both are near, the change from one to the other takes some room
         var weight = 1.0;
         for (var j = 0; j < _parts.Count && weight > 0; j++)
         {
@@ -282,38 +288,59 @@ public sealed partial class ShapeDraft : IShapeField, IShapeClearance
                 continue;
             }
 
-            var (between, reach) = Between(i, j, d);
-            var apart = 1 - ShapeMaths.Smooth(1 - (Math.Max(between, 0) / reach));
+            var (apart, last) = (1.0, 0.0);
+            var count = Way(i, j, way);
+            if (count > 0)
+            {
+                var (between, widest, nearest) = (0.0, 0.0, d[i]);
+                for (var k = 1; k < count; k++)
+                {
+                    last = _parts[Math.Max(way[k - 1], way[k])].Reach;
+                    widest = Math.Max(widest, last);
+                    weight *= k > 1 ? ShapeMaths.Smooth(1 - ((nearest - d[way[k]]) / last)) : 1;
+                    nearest = Math.Min(nearest, d[way[k]]);
+                    between = k < count - 1 ? Math.Max(between, d[way[k]]) : between;
+                }
+
+                apart = 1 - ShapeMaths.Smooth(1 - (between / widest));
+            }
+
             var (mine, theirs) = (Math.Max(d[i], 0) + 1e-7, Math.Max(d[j], 0) + 1e-7);
-            var isTheirs = ShapeMaths.Smooth(0.5 + ((mine - theirs) / (mine + theirs)));
+            var isTheirs = ShapeMaths.Smooth(0.5 + ((mine - theirs) / (mine + theirs + (Soft * last))));
             weight *= 1 - (apart * isTheirs);
         }
 
         return weight;
     }
 
-    // How far the farthest part lies on the way from one part to another over the joints, and the widest reach on it. No way: endlessly far.
-    private (double Distance, double Reach) Between(int i, int j, ReadOnlySpan<double> d)
+    // The parts on the way from one to another over the joints, both included, and how many; 0 where there is no way.
+    private int Way(int i, int j, Span<int> way)
     {
-        var (far, reach) = (double.MinValue, 0.0);
+        // Up from both ends until they meet, the second half from the back.
+        var (from, to) = (0, way.Length);
         while (i != j)
         {
             // A part's number is above that of the one it was put onto, so the higher of the two climbs.
-            ref var climber = ref i > j ? ref i : ref j;
-            reach = Math.Max(reach, _parts[climber].Reach);
-            climber = _parts[climber].Onto;
-            if (climber < 0)
+            if (i > j)
             {
-                return (double.MaxValue, 1);
+                way[from++] = i;
+                i = _parts[i].Onto;
+            }
+            else
+            {
+                way[--to] = j;
+                j = _parts[j].Onto;
             }
 
-            if (i != j)
+            if (Math.Min(i, j) < 0)
             {
-                far = Math.Max(far, d[climber]);
+                return 0;
             }
         }
 
-        return (far, reach);
+        way[from++] = i;
+        way[to..].CopyTo(way[from..]);
+        return from + way.Length - to;
     }
 
     // How much of a Blend stays where a third part, joined to neither, is nearer than the one the new part goes onto.

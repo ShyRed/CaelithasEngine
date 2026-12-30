@@ -338,6 +338,54 @@ public sealed partial class ShapeDraftTests
         }
     }
 
+    // An eye is its own up to its rim, though the neck behind the head reaches far. A shank has nothing of a trunk that tapers steeply above
+    // it, nor of the other leg through it. At the root of an ear that touches the neck, the one takes over from the other without a jump.
+    [Fact]
+    public void A_part_has_no_say_where_the_one_between_has_none()
+    {
+        var face = new ShapeDraft();
+        var neck = face.Loft([At(0, 0.49f, 0.21f, 0, 1, 0.154f, 0.091f), At(0, 0.497f, 0.343f, 0, 1, 0.161f, 0.1015f), At(0, 0.4655f, 0.441f, 0.145f, 0.989f, 0.145f, 0.0875f), At(0, 0.4445f, 0.511f, 0.179f, 0.984f, 0.117f, 0.0735f)]);
+        var head = face.Add(new Loft([At(0, 0.448f, 0.483f, 0.21f, 0.978f, 0.1f, 0.063f), At(0, 0.399f, 0.567f, 0.225f, 0.974f, 0.093f, 0.056f), At(0, 0.3255f, 0.6825f, 0.254f, 0.967f, 0.069f, 0.0385f)], LoftEnds.Flat), neck, 0.035f, 0.15f);
+        var ear = face.Loft([At(0.035f, 0.5005f, 0.518f, 0.97f, 0.243f, 0.0144f, 0.021f), At(0.056f, 0.5495f, 0.511f, 0.97f, 0.243f, 0.0144f, 0.0315f), At(0.084f, 0.6265f, 0.5075f, 0.949f, 0.316f, 0.011f, 0.014f)], head, 0.0105f);
+        var eye = face.Loft([Station.Round(new(0.05f, 0.38f, 0.6f), 0.012f)], head, 0.002f, 0.003f);
+        Span<PartShare> at = stackalloc PartShare[ShapeDraft.MaxParts];
+        Assert.Equal((1, eye), (face.At(new(0.062f, 0.38f, 0.6f), at), at[0].Part));
+
+        var before = float.NaN;
+        for (var step = 0; step <= 10; step++)
+        {
+            var ears = Share(face, Vector3.Lerp(new(0.0325f, 0.5788f, 0.4958f), new(0.0331f, 0.5771f, 0.5048f), step / 10f), ear);
+            Assert.False(Math.Abs(ears - before) > 4 * 0.00092f / 0.021f, $"the ear's share goes from {before} to {ears} within a millimetre");
+            before = ears;
+        }
+
+        Assert.InRange(before, 0.4f, 0.8f);
+
+        var hind = new ShapeDraft();
+        var trunk = hind.Loft([At(0, 0.874f, -0.488f, 0.052f, 1, 0.06f, 0.048f), At(0, 0.856f, -0.462f, 0.038f, 1, 0.137f, 0.102f), At(0, 0.845f, -0.396f, 0.014f, 1, 0.194f, 0.134f), At(0, 0.852f, -0.257f, -0.024f, 1, 0.222f, 0.143f), At(0, 0.821f, -0.1f, -0.021f, 1, 0.245f, 0.147f)]);
+        foreach (var side in (float[])[1, -1])
+        {
+            hind.Add(new Loft([At(0.082f * side, 0.903f, -0.373f, 1, 0, 0.105f, 0.042f), At(0.0945f * side, 0.756f, -0.373f, 1, 0.022f, 0.145f, 0.063f), At(0.098f * side, 0.63f, -0.3675f, 0.964f, -0.268f, 0.118f, 0.06f), At(0.092f * side, 0.53f, -0.436f, 0.775f, -0.632f, 0.073f, 0.04f), At(0.086f * side, 0.457f, -0.509f, 0.707f, -0.707f, 0.049f, 0.03f), At(0.082f * side, 0.404f, -0.562f, 0.928f, -0.371f, 0.04f, 0.027f), At(0.08f * side, 0.341f, -0.5565f, 0.992f, 0.128f, 0.033f, 0.023f)], LoftEnds.Flat), trunk, 0.0315f, 0.189f);
+        }
+
+        Assert.Equal((1, 1), (hind.At(new(0.063f, 0.4177f, -0.5069f), at), at[0].Part));
+
+        static Station At(float x, float y, float z, float upZ, float upY, float reach, float side) => new(new(x, y, z), new(0, upY, upZ), reach, reach, side, 0.25f);
+        static float Share(ShapeDraft shape, Vector3 place, int part)
+        {
+            Span<PartShare> at = stackalloc PartShare[ShapeDraft.MaxParts];
+            foreach (var share in at[..shape.At(place, at)])
+            {
+                if (share.Part == part)
+                {
+                    return share.Share;
+                }
+            }
+
+            return 0;
+        }
+    }
+
     // What the grid would miss is refused, never left out: the message names the place and a Cell, and with that Cell it works.
     [Theory]
     [InlineData(0.03f, "Part 6 is 3")]

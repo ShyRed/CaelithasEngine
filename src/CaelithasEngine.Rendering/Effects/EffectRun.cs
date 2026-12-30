@@ -132,7 +132,7 @@ internal sealed class EffectRun
         _side = side.Length() > 1e-3 ? Unit(side) : Across(_way);
     }
 
-    // What a draw of a part needs, with its moments about an origin.
+    // What a draw of a part needs, with its moments about an origin, which is the eye.
     [HotPath]
     public EffectDraw Draw(int part, double share, double3 origin, Span<EffectMoment> moments)
     {
@@ -146,12 +146,20 @@ internal sealed class EffectRun
             NewestAge = births.Kind == BirthKind.Lasting ? (float)(_seconds % Clock) : (float)(_seconds - (turn / births.Number)),
             Up = Single(_up),
             Way = Single(_way),
-            Side = Single(_side),
+            Side = Single(_parts[part].From is { IsRing: true, FacesEye: true } ? Facing(origin) : _side),
             Moments = (uint)_memories[part].Write(moments, origin),
             Share = (float)share,
             Strength = (float)_strength,
             Velocity = Single(_velocity),
         };
+    }
+
+    // A ring that faces the eye counts from the side the eye is on: however few a Quality or the fill limit leaves, the first burns before what stands in it.
+    private double3 Facing(double3 eye)
+    {
+        var to = eye - _place;
+        var side = to - (_way * Dot(to, _way));
+        return side.Length() > 1e-3 ? Unit(side) : _side;
     }
 
     private static double3 Across(double3 way)

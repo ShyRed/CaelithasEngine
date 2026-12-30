@@ -205,6 +205,35 @@ public sealed class EffectParticlesTests
         }, iter: 400);
     }
 
+    // Flames on a ring stand all around what is in it: each on the rim, leaning in, the first before it as the eye sees it, and no gap
+    // much wider than they'd have if set by hand.
+    [Theory]
+    [InlineData(5)]
+    [InlineData(9)]
+    public void A_ring_has_no_large_gap_leans_in_and_starts_before_the_eye(int count)
+    {
+        var part = new EffectPart("part") { Births = Births.Lasting(count), From = BirthPlace.Ring(0.5) with { FacesEye = true }, Opacity = 1, Motion = new() { Speed = 1, Spread = -0.5f } };
+        Span<EffectMoment> moments = stackalloc EffectMoment[EffectMemory.MaxMoments];
+        for (var seed = 0; seed < 20; seed++)
+        {
+            var eye = new double3(3 * Math.Cos(seed), 2, 3 * Math.Sin(seed));
+            var draw = Run(part, seed, default, default, 1).Draw(0, 1, eye, moments);
+            var around = new List<double>();
+            for (uint i = 0; i < count; i++)
+            {
+                var (place, velocity, _, _, _, _, _, _) = EffectParticles.At(new EffectPartRecord(part), draw, moments[..(int)draw.Moments], i);
+                place += new Vector3((float)eye.X, (float)eye.Y, (float)eye.Z);
+                Assert.True(i > 0 || ((place.X * eye.X) + (place.Z * eye.Z)) / (0.5 * 3) > 0.94);
+                Assert.True((place.X * velocity.X) + (place.Z * velocity.Z) <= 0 && velocity.Y > 0.8f);
+                Assert.Equal(0.5, new Vector2(place.X, place.Z).Length(), 1e-4);
+                around.Add(Math.Atan2(place.Z, place.X) / (2 * Math.PI));
+            }
+
+            around.Sort();
+            Assert.InRange(around.Zip([.. around.Skip(1), around[0] + 1], (a, b) => b - a).Max(), 0, 2.0 / count);
+        }
+    }
+
     // What flickers stays within a tenth of its brightness and 2 cm of its place, whatever a Recipe asks for: more could harm a player, or
     // draw a light's shadow maps anew each Frame. It wavers without a jump, in the first second as after a year, and the same for all
     // who ask with one Seed.

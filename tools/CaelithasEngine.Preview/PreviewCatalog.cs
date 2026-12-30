@@ -26,5 +26,6 @@ internal static class PreviewCatalog
         new TreePreview(),
         new TwigPreview(),
         new WallPreview(),
+        new WoodPreview(),
     ];
 }

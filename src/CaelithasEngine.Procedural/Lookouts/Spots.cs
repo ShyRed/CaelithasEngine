@@ -9,8 +9,8 @@ namespace CaelithasEngine.Procedural.Lookouts;
 /// <summary>A part of a body worth a look.</summary>
 /// <param name="Middle">Its middle.</param>
 /// <param name="Reach">How far it goes to all sides, on the unit sphere.</param>
-/// <param name="Inside">How far around its middle not to look: a volcano is seen from beside it.</param>
-/// <param name="Cell">Its cell of the coarse map, which may have a shore; −1 beside a river or a volcano.</param>
+/// <param name="Inside">How far around its middle not to look: a volcano is seen from beside it, a crater from its rim.</param>
+/// <param name="Cell">Its cell of the coarse map, which may have a shore; −1 beside a river, a volcano or a crater.</param>
 /// <param name="River">What that river may show from its bank, in radians: the map has none.</param>
 internal readonly record struct Spot(double3 Middle, double Reach, double Inside, int Cell, double River)
 {
@@ -28,6 +28,9 @@ internal static class Spots
     // Heights above a shore to stand at, in metres.
     private static readonly double[] _overShore = [4, 15, 40];
 
+    // From rim to rim, of the body's radius: 20 km on the Moon. There a crater has a flat floor, and what lies in it is worth a look.
+    private const double LargeCrater = 0.012;
+
     // How far from a river to look, in metres.
     private const double BesideRiver = 2_500;
 
@@ -43,6 +46,7 @@ internal static class Spots
         var map = ground.Coarse;
         var (grid, height) = (map.Grid, map.Layer<float>(HeightStage.Layer));
         var hasSea = BodyNature.Of(ground.Recipe).OceanShare is not 0;
+        var lit = lights.ToArray();
         var steep = map.Layers.OfType<BodyLayer<int>>().FirstOrDefault(layer => layer.Name == SteepVolcanoes.Layer);
         var (dry, sea) = (new List<(double Off, Likely One)>(), new List<(double Off, Likely One)>());
         for (var cell = 0; cell < grid.Count; cell++)
@@ -124,6 +128,15 @@ internal static class Spots
             }
         }
 
+        if (wishes.Kinds.HasFlag(LookoutKinds.Craters) && shape.Craters is { } craters)
+        {
+            // The deepest first. A rim runs in and out by up to a tenth of the way to it, and a step inside of it the view opens.
+            foreach (var crater in craters.From(LargeCrater * ground.Radius).OrderByDescending(one => one.Depth).ThenBy(one => one.At.X)
+                .Where(one => SeenGround.IsLit(one.At, lit, wishes)).Take(wishes.Cells))
+            {
+                spots.Add(new Spot(crater.At, 1.08 / crater.PerWay, 0.93 / crater.PerWay, -1, 0) { Times = 3 });
+            }
+        }
 
         // Also where the body has nothing of what is wished for: some place is better than none.
         if (wishes.Kinds.HasFlag(LookoutKinds.Anywhere) || taken.Count + spots.Count == 0)
