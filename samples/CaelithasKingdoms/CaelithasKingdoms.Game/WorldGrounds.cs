@@ -45,11 +45,11 @@ internal static class WorldGrounds
             .With("river bank", new ClassGround(soil, Mud))
 
             // By climate, each beside its scree, with streaks of one size, as they fade into each other: hue and brightness from satellites and photographs of bare rock (docs/research/rock-colours.md).
-            .WithRock("rock", "scree", rock, new float3(0.102f, 0.095f, 0.084f))
-            .WithRock("wet rock", "wet scree", rock, new float3(0.092f, 0.072f, 0.052f), new RockWeathering { Strength = 0.65f, Width = 60, Longer = 7, Cracks = 0.5f })
-            .WithRock("ochre rock", "ochre scree", rock, new float3(0.135f, 0.107f, 0.076f))
+            .WithRock("rock", "scree", rock, new float3(0.082f, 0.076f, 0.067f))
+            .WithRock("wet rock", "wet scree", rock, new float3(0.080f, 0.064f, 0.047f), new RockWeathering { Strength = 0.65f, Width = 60, Longer = 7, Cracks = 0.5f })
+            .WithRock("ochre rock", "ochre scree", rock, new float3(0.115f, 0.092f, 0.066f))
             .WithRock("dry rock", "dry scree", rock, new float3(0.224f, 0.158f, 0.098f))
-            .WithRock("cold rock", "cold scree", rock, new float3(0.110f, 0.104f, 0.097f))
+            .WithRock("cold rock", "cold scree", rock, new float3(0.096f, 0.091f, 0.085f))
 
             // What High Desert has, and the edges of Giant Mountains' and Thousand Islands' own gravel (Planets).
             .With("tan rock", new ClassGround(rock, Dry * 0.85f) { IsTinted = true })
