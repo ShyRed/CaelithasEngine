@@ -29,8 +29,8 @@ internal sealed partial class MadeGrounds : IDisposable
     [
         new("old lava", Broken, HasVolcanoes, 4, 0, (size, isPlain) => GroundMaterials.Of(RubbleGround.BrokenLava, Seed.From(3), size, isPlain)),
         new("ash", [], HasVolcanoes, 2, 0.008f, (size, isPlain) => GroundMaterials.Of(RubbleGround.Cinder, Seed.From(5), size, isPlain)),
-        new("salt flat", [], HasDryBeds, 4, 0.004f, (size, isPlain) => GroundMaterials.Of(CrustGround.Salt, Seed.From(9), size, isPlain)),
-        new("mud flat", [], HasDryBeds, 4, 0.004f, (size, isPlain) => GroundMaterials.Of(CrustGround.Mud, Seed.From(10), size, isPlain)),
+        new("salt flat", [], HasDryBeds, 4, 0.004f, (size, isPlain) => GroundMaterials.Of(CrustGround.Salt, Seed.From(9), size, isPlain)) { Join = HexJoin.Higher },
+        new("mud flat", [], HasDryBeds, 4, 0.004f, (size, isPlain) => GroundMaterials.Of(CrustGround.Mud, Seed.From(10), size, isPlain)) { Join = HexJoin.Higher },
     ];
 
     // TerrainMaterial.TileSize, which the sample leaves as it is.
@@ -153,7 +153,7 @@ internal sealed partial class MadeGrounds : IDisposable
                 BaseColorTexture = renderer.CreateTexture(maps.Albedo), NormalTexture = renderer.CreateTexture(maps.Normal), Roughness = maps.MeanRoughness(),
                 TextureScale = new float2(repeats, repeats),
             }
-            : renderer.CreateMaterial(maps, textureScale: new float2(repeats, repeats), heightScale: kind.Depth);
+            : renderer.CreateMaterial(maps, textureScale: new float2(repeats, repeats), heightScale: kind.Depth, hexJoin: kind.Join);
         _made[kind.Class] = new ClassGround(new TerrainLayer(material), maps.MeanColour());
     }
 
@@ -161,7 +161,11 @@ internal sealed partial class MadeGrounds : IDisposable
     private static partial void LogPlain(ILogger logger, int made, int all);
 
     private sealed record Kind(
-        string Class, ImmutableArray<string> Others, Func<BodyRecipe, WorldKind, bool> IsNeeded, double TileMetres, float Depth, Func<int, bool, MaterialRecipe> Recipe);
+        string Class, ImmutableArray<string> Others, Func<BodyRecipe, WorldKind, bool> IsNeeded, double TileMetres, float Depth, Func<int, bool, MaterialRecipe> Recipe)
+    {
+        // Mixed, the plates of a crust and the cracks of another place on it smear into each other.
+        public HexJoin Join { get; init; }
+    }
 
     private sealed class Sink(Action<UInt128, MaterialTextures> take) : IGenerationSink<MaterialRecipe, MaterialTextures>
     {

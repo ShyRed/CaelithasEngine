@@ -101,3 +101,13 @@ This came with the second part and nobody saw it, as no planet of the menu has l
 
 - **That was too dear:** a region with lakes took 1.7 times as long as one without, solve and rivers together. The first form had taken 354 ms for a region's rivers and 1.54 s for the waters.
 - **Mended by a profile** (2026-12-30, beside other jobs, so shares and no times): four fifths of what lakes cost there went into which cells lakes give up to rivers, as a rough look let some percent of all rivers of the body pass as near to a lake, and each was walked in 128 steps. Now that look is exact, a river is tried at 8 places and walked only where it comes near, and one that ends in the sea looks for no shore. A region's rivers take about 1.26 times as long as without lakes, by their shares, and with the solve about 1.15. **The seconds are still to be measured.** On a body with lakes the ground differs a little for it: a river meets its lake up to some decimetres elsewhere, and on four regions lakes gave up 254 cells, not 249. So exact ground is version 8 (`BodyRegions.Version`).
+
+### Dry beds and their salt
+
+Built after [the design](../design/lakes.md#dry-beds), and seen on a trial planet of 65% land, a third of that hot desert, with 456 dry basins.
+
+- **What the first tries got wrong:** floors stood up to 6 m uneven, as a river's valley rises to its sides on level ground too. In deep basins three times today's water would have reached up to 610 m over its level, and all that ground would have been cut away: now 60 m at most. A large river on its way to one basin crossed the bed of another, dropped to its floor and rose again by up to 37 m.
+- **The shore in a bed** came out as a ruler's curve with teeth from 4 km up, with a floor level to 16 cm and a bank of half a metre in 30 m. With a floor level to 35 cm and a slope of half a metre over some hundred metres it runs in bays.
+- **Beside a photograph** of Lake Abert (USGS, towards the sun), at equal angles, High, two lakes: hills have 0.36 and 0.54 of the salt's brightness, and 0.19 there. The salt near by varies by 24 and 20% at 0.13°, and by 37% there.
+- **Not good yet:** a view full of salt is dark, as `AutoExposure.Landscape` darkens ground as bright as snow by day too. From 4 km up faint rows show in far salt. Where a lake's shore lies nearly level, a comb of short dashes runs along it, seen from 150 m up.
+- **Not measured:** what beds cost in a region's rivers, and what salt and water in view cost to draw.
