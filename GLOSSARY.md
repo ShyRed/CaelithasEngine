@@ -285,6 +285,26 @@ _Avoid_: view (in prose), tile, sprite
 What every mesh Generator returns: four Detail Levels in the Cooked Mesh layout with Meshlets, bounds around all of them (around what is above the ground, for a tree), each level's cost, error and switch hint, a request for an Impostor, and colliders.
 _Avoid_: LOD set, model, prefab
 
+**Shape**:
+A solid as parts and how they join, before there is any triangle: what a Generator builds a body, a vessel or a weathered stone with. `ShapeDraft` holds one, and a mesh is made of it.
+_Avoid_: SDF, metaballs, CSG tree, model
+
+**Loft**:
+A part of a Shape that runs smoothly through a row of Stations: a trunk, a leg, a root, a jug's body.
+_Avoid_: tube, sweep (that follows a curve with one Profile), generalised cylinder
+
+**Station**:
+A cross-section of a Loft: its middle, which way is up in it, and how far the skin reaches above, below and to the side. Places along a Loft are counted in Stations.
+_Avoid_: ring (that is a mesh's), key, node (that is a Surface's)
+
+**Blend**:
+How wide two parts of a Shape flow into one another where they meet, or how round an edge is that a cut leaves, in metres.
+_Avoid_: smoothing, fillet, smooth union
+
+**Profile**:
+A flat outline, with holes if need be, that is given depth, turned round an axis or swept along a curve into a solid with exact edges.
+_Avoid_: outline (the Anime preset's line), polygon, sketch
+
 **Shape Class**:
 The family a rock Recipe starts from (Boulder, Slab, Pebble or Cliff Chunk): which signed distance field its Generator builds, with that family's default size, fractures, strata and budgets.
 _Avoid_: rock type, archetype, preset (that is a Shading Preset)

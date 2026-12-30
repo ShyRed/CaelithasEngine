@@ -1,8 +1,10 @@
+using System.Numerics;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Maths;
 using CaelithasEngine.Procedural.Noise;
+using CaelithasEngine.Procedural.Shapes;
 
 namespace CaelithasEngine.Procedural.Rocks;
 
@@ -15,7 +17,7 @@ namespace CaelithasEngine.Procedural.Rocks;
 /// not exact: noise and strata stretch it, so the mesher snaps along its gradient instead of trusting its value.
 /// </remarks>
 [Deterministic]
-internal sealed class RockField
+internal sealed class RockField : IShapeField
 {
     private const int MaxFractures = 8;
 
@@ -105,6 +107,16 @@ internal sealed class RockField
 
     /// <summary>The half extents.</summary>
     public (double X, double Y, double Z) HalfExtents => (_hx, _hy, _hz);
+
+    /// <summary>A box that holds the rock.</summary>
+    public (Vector3 Min, Vector3 Max) Bounds
+    {
+        get
+        {
+            var reach = new Vector3((float)(_hx + Reach0), (float)(_hy + Reach0), (float)(_hz + Reach0));
+            return (-reach, reach);
+        }
+    }
 
     /// <summary>The field at a point: negative inside.</summary>
     public double Distance(double x, double y, double z)
