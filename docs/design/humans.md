@@ -1,6 +1,6 @@
 # Humans
 
-Status: body, Skeleton, tight Garments and Detail Levels built, seen from behind in the sample; loose Garments designed ([ADR 0026](../adr/0026-human-generator.md), [ADR 0027](../adr/0027-human-content-rule.md)); the first stage is M4's slice B8 ([plan](../plans/m4-person.md)) · Packages: `CaelithasEngine.Procedural`, the import in `tools/CaelithasEngine.Cook`
+Status: body, Skeleton, tight and loose Garments and Detail Levels built, a traveller in a tunic seen from behind in the sample ([ADR 0026](../adr/0026-human-generator.md), [ADR 0027](../adr/0027-human-content-rule.md)); the first stage is M4's slice B8 ([plan](../plans/m4-person.md)) · Packages: `CaelithasEngine.Procedural`, the import in `tools/CaelithasEngine.Cook`
 
 A **Human** is a person from the human **Generator**: a real body from sliders, on a Skeleton, dressed in Garments. How it moves is [animation.md](animation.md)'s, how it bends [posed-meshes.md](posed-meshes.md)'s, what stops it [characters.md](characters.md)'s.
 
@@ -48,31 +48,37 @@ MeshBundle mesh = new HumanMeshGenerator().Generate(new HumanMeshRecipe(recipe, 
 
 - **Everybody is dressed.** Where nothing worn covers hips or chest, the Generator puts plain underwear on. There is no switch for it.
 
-- **Loose ones** (tunic, jacket, hood) are laid around the body as rings, at the skin's distance from the bone and some room. Where one bone's rings don't describe the skin (armpit, crotch, shoulder), a point is tied to the nearest three of the body.
+- **Loose ones** (`LooseGarment`: a tunic with its belt, or a game's own coat) are sewn of pieces. Each (`GarmentWrap`) is a sheet round a line of bones, at the skin's distance and some room, with folds that a game sets along it. The pieces are pushed into one another and not joined. Loose ones lie over all tight ones.
+- **How a piece finds the skin:** ring by ring it takes the outline that a string pulled round the body would have, evened out from ring to ring, so it spans the armpit, the small of the back and the gap between the legs by itself.
+- **What moves it** is what moves the six nearest points of the skin, which need no list by hand and fit every body.
+- **What loose cloth hides isn't built:** a point of the body that lies well under it is dropped after the body was reduced as a whole. Cloth is laid first in every Detail Level and counted, and the body gets the rest of the budget.
 - **Tight ones** (`Garment`: shirt, hose, boots, gloves, cap, scarf, or a game's own, such as a bandage) are the body's own skin, moved out by their thickness. A Garment names stretches of bones; its edge is cut there through the triangles and gets a hem, so the whole stays one closed mesh. Each lies on what is under it.
 - **Bridging** says how wide a hollow a tight one spans. Without it a boot shows every toe, and a scarf the mouth. A hollow is drawn onto its rim, and the rest evened out over that width, as if a ball of that size had rolled over it.
-- **A skirt** hangs on bones that follow the thighs. Cloth isn't simulated.
-- **A Garment asks only how far the skin is from the bone,** so one without a body works too: a scarecrow.
+- **A skirt** hangs on the hips and both thighs, each side on its own by up to 0.82, and has no bones of its own. Cloth isn't simulated. A skirt that swings later would need its own bones, added at the end of the Skeleton, moved by [swinging chains](swinging-chains.md) that keep off the thighs.
+- **A loose Garment asks only for points on a skin and what each hangs on** (`GarmentForm`), so one without a body works too: a scarecrow of two sticks wears the same tunic.
 
 ### Next to MakeClothes
 
 [MakeClothes](../research/human-movement-and-dress.md#makeclothes-and-its-garments) is the tool people make MakeHuman's clothes with, in Blender. Its code is GPL and stays unread; its method is public.
 
-- **What our fitting takes over:** a point of a loose Garment is tied to three of the body, with an offset that grows and shrinks with that part of the body, and takes its Bone Weights from the three. The body's faces under a Garment are left out by a list.
-- **What is ours:** the shape comes from a Recipe, not from a modelled mesh, tight clothes are the body's own skin, and a skirt has bones of its own instead of hanging on the thighs.
-- **A finished Garment is data of the same kind:** its points, three points of the body and an offset for each, what sizes the offsets, the faces it hides, its layer, its triangles and texture coordinates. Beyond that ours holds the skirt's own Bone Weights and the Detail Levels, which `.mhclo` has no place for.
+- **What our fitting takes over:** the thought that cloth moves as the nearest points of the body do, and that the body's faces under it are left out.
+- **What is ours:** the shape comes from a Recipe, not from a modelled mesh, tight clothes are the body's own skin, and what is hidden is found, not listed.
+- **A finished Garment is data of the same kind:** its points, three points of the body and an offset for each, what sizes the offsets, the faces it hides, its layer, its triangles and texture coordinates. Beyond that ours holds the Bone Weights and the Detail Levels, which `.mhclo` has no place for.
 - **So an importer for `.mhclo` files can be a small optional part of Cook later,** for games whose artists make clothes in Blender. It would have to work out Detail Levels, and take the material from glTF rules or the game. Not planned; the format above is only kept open for it.
 
 ## Cost
 
-One person seen from 3 m behind, walking through the meadow at Low on an AMD integrated GPU (RDNA 2), 1280 × 720, with against without in one launch (2026-12-30): +0.17, −0.17 and +0.16 ms of GPU a Frame on 26.2, shadow included [M]. That is no more than the rounds differ by themselves. The shadow pass took +0.10, −0.02 and +0.05 ms, the shading of solid things 0.01 to 0.04 more and that of grass, which the person hides, 0.04 less. Making the first person's bones takes about 0.1 s, as the base body is unpacked, and 1.5 ms after that; the mesh takes 1.5 to 2.5 s of a worker. So ask for both on a worker.
+One person seen from 3 m behind, walking through the meadow at Low on an AMD integrated GPU (RDNA 2), 1280 × 720, with against without in one launch (2026-12-30): +0.17, −0.17 and +0.16 ms of GPU a Frame on 26.2, shadow included [M]. That is no more than the rounds differ by themselves. The shadow pass took +0.10, −0.02 and +0.05 ms, the shading of solid things 0.01 to 0.04 more and that of grass, which the person hides, 0.04 less. Making the first person's bones takes about 0.1 s, as the base body is unpacked, and 1.5 ms after that; the mesh takes 1.5 to 2.5 s of a worker. So ask for both on a worker. That was without loose clothes. The tunic adds no triangles, as the budget is for all together, and the mesh with it takes 2.3 to 2.7 s; what it costs on the GPU isn't measured yet.
 
 ## Known limits
 
-- **Cloth is plain:** one colour with a little variation, no weave and no material of its own yet. It comes with the tunic.
-- **A scarf keeps a faint fold where the mouth is,** and a wide foot's boot a small notch at the toe tip.
+- **Cloth is plain:** one colour with a little variation, large folds only, no weave and no material of its own yet. Wool, leather and small folds come next.
+- **From in front the tunic's trunk is broad and smooth,** and its sleeves are nearly as wide all the way: small folds at elbow, armpit and belt are missing.
+- **A skirt doesn't lag or swing,** and its folds stay where they are while it moves.
+- **A scarf shows mouth and nose** instead of spanning them, and a wide foot's boot has a small notch at the toe tip.
 - **A cap follows the skull,** so it looks a little pointed from behind.
-- **Shoulders** have only been looked at with the arms down and swinging.
+- **Shoulders** have been looked at with the arms down, swinging and one raised for a torch. A raised arm leaves a small fold standing on top of the shoulder.
+- **From far away** (the coarsest level) a thin line of the shirt shows between trunk and sleeve.
 
 ## Stages
 
