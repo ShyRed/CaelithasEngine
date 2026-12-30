@@ -1126,6 +1126,18 @@ public sealed unsafe class AtmosphereTests : IDisposable
         Assert.True(renderer.RemoveEffect(fire));
         renderer.RemoveLight(lamp);
         Assert.Equal(empty, Shown(), 1e-6);
+
+        // One that leans away from the eye goes into a block with its tip, and its foot still shows before it.
+        var block = renderer.AddMesh(cube, new UniversePosition(zone, new double3(0, 0, -7.7)));
+        (block.Scale, block.Albedo) = (4, new float3(0.05f));
+        var leaning = renderer.AddEffect(
+            new EffectRecipe { Parts = [new("flame") { Births = Births.Lasting(1), Image = EffectImage.Flame, Width = 1, Height = 2, Motion = new() { Speed = 1 }, Glow = Glow.Body(1_850, 2_000) }] },
+            new UniversePosition(zone, new double3(0, 0.18, -5)));
+        leaning.Way = new double3(0, 0.2, -1);
+        var foot = Dimmest();
+        TestContext.Current.TestOutputHelper?.WriteLine($"the foot of a leaning flame: {foot:E3} cd/m²");
+        Assert.True(foot > 10 * empty, "The block hides the foot of a flame that stands before it.");
+        Assert.True(renderer.RemoveEffect(leaning) && renderer.RemoveMesh(block));
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
 
         double Shown()

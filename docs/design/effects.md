@@ -52,7 +52,7 @@ A moment is kept only where a straight line between its neighbours is off by mor
 
 ## The flame
 
-`EffectImage.Flame` is a picture worked out in the pixel shader: a sheet that stands on its foot, sways, climbs with the Effect's own speed and tears, the more the higher. A fire is a few sheets that last and tongues that tear off them.
+`EffectImage.Flame` is a picture worked out in the pixel shader: a sheet that stands on its foot, sways, climbs with the Effect's own speed and tears, the more the higher. A fire is a few sheets that last and tongues that tear off them. A torch's are born on a ring (`BirthPlace.Ring`), lean in (`EffectMotion.Spread` below 0), so that they meet over it as one flame. It counts from the eye's side (`BirthPlace.FacesEye`), so that one burns before the head even of the few that Low draws. That is the torch's alone: flames that go round with who walks by would show on a fire that stands.
 
 | Topic | Decision | Why |
 | --- | --- | --- |
@@ -62,7 +62,7 @@ A moment is kept only where a straight line between its neighbours is off by mor
 | What is behind | A sheet hides at most what it outshines. How bright that is, is reckoned from sun, sky and the fire's own light | A flame darker than the wall it lights is wrong in every light. At its foot the fire's own light counts more than twice: lit ground covered by an orange no brighter turns pink. Beside a much stronger lamp of another kind the reckoning is too low |
 | Height | Heskestad's for a wood fire of its width, 0.6 m for a campfire half a metre wide | It is measured, and holds from a torch to a bonfire |
 
-A photograph's brightest yellow, (251, 205, 106), is out of AgX's reach; the nearest it shows is (239, 191, 121). Logs and coals are meshes and the game's.
+A photograph's brightest yellow, (251, 205, 106), is out of AgX's reach; the nearest it shows is (239, 191, 121). Logs and coals are meshes and the game's: [wood.md](wood.md) has the logs.
 
 ## Flicker and light
 

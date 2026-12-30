@@ -11,6 +11,9 @@ internal static class WorldGrounds
     // The Moon's disk, nearly full.
     private static readonly float3 Bare = new(0.124f, 0.098f, 0.082f);
 
+    // The Moon's ground as it looks in the astronauts' colour photographs (docs/research/craters.md).
+    private static readonly float3 Grey = new(0.102f, 0.102f, 0.092f);
+
     // Four parts of rock desert to one of sand, as about a fifth of Earth's deserts is sand.
     public static readonly float3 Dry = new(0.263f, 0.182f, 0.108f);
 
@@ -22,7 +25,7 @@ internal static class WorldGrounds
     private static readonly float3 Woods = new(0.028f, 0.058f, 0.023f);
 
     // Whether steps raise dust on a class: dry and loose, with little or nothing on it.
-    public static bool IsDusty(string name) => name is "regolith" or "hot desert" or "cold desert" or "polar desert" or "steppe" or "dry shore" or "ash" or "old lava" or "lava scree" or "volcano scree";
+    public static bool IsDusty(string name) => name is "regolith" or "grey regolith" or "hot desert" or "cold desert" or "polar desert" or "steppe" or "dry shore" or "ash" or "old lava" or "lava scree" or "volcano scree";
 
     // Lava fields are flat, and one looks along them to the horizon: a pattern this wide repeats too rarely there to draw rays.
     private static readonly RockWeathering Flow = new() { Strength = 0.5f, Width = 90, Longer = 1.5f, Cracks = 0.4f };
@@ -50,6 +53,8 @@ internal static class WorldGrounds
             .With("river bank", new ClassGround(soil, Mud))
             .With("scree", new ClassGround(rock, new float3(0.15f, 0.12f, 0.10f)) { IsTinted = true })
             .With("rock", cliff)
+            .With("grey rock", new ClassGround(rock, Grey) { IsTinted = true })
+            .With("grey regolith", new ClassGround(stony, Grey) { IsTinted = true })
 
             // As on photographs of Ha Long Bay (docs/design/sample-worlds.md): rock twice as bright as the woods, which are dark and cool.
             .With("limestone", new ClassGround(rock, new float3(0.105f, 0.104f, 0.097f)) { IsTinted = true, Weathering = new RockWeathering { Strength = 1.1f, Cracks = 0.65f }, Plants = new RockPlants(Woods) })

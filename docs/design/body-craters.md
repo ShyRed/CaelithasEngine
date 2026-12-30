@@ -4,7 +4,7 @@ Status: built on the ground (W3c, first part) · Package: `CaelithasEngine.Proce
 
 ## What a game sets
 
-`Landforms.ResurfacingAge`, in millions of years, says how many craters there are and how worn. `Landforms.Craters` (`CraterShape`) sets their amount, wear and sizes, and a pin of kind `Crater` places one. [Numbers](../research/craters.md).
+`Landforms.ResurfacingAge`, in millions of years, says how many craters there are and how worn. `Landforms.Craters` (`CraterShape`) sets their amount, wear and sizes, and a pin of kind `Crater` places one. [Numbers](../research/craters.md). The [planet screen](body-screen.md) has rows for the age, number, wear and roughness, and the sample shows them on [Grey Moon](sample-worlds.md#planets-in-the-players-menu).
 
 | Decision | Why |
 | --- | --- |
@@ -50,7 +50,7 @@ Craters alone leave the ground between them level, so a moon needs hills too. Th
 
 ## Next
 
-Rows on the planet screen and a moon in the menu; then large ones in the coarse map, for bodies with rain or a sea.
+Large ones in the coarse map, for bodies with rain or a sea.
 
 ## Limits
 

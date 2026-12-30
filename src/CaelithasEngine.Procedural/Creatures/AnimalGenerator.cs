@@ -1,0 +1,181 @@
+using System.Collections.Immutable;
+using System.Numerics;
+using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Physics;
+
+namespace CaelithasEngine.Procedural.Creatures;
+
+/// <summary>
+/// The animal Generator: an <see cref="AnimalPlan"/>'s bones at one animal's size, how it walks and what others run into
+/// (docs/design/creatures.md). It takes microseconds and may run inline. All of its output is Gameplay Output.
+/// </summary>
+[Deterministic]
+public sealed class AnimalGenerator : Generator<AnimalRecipe, Animal>
+{
+    /// <inheritdoc/>
+    public override string Id => "animal";
+
+    /// <inheritdoc/>
+    public override int Version => 1;
+
+    /// <inheritdoc/>
+    /// <exception cref="ArgumentException">The plan is broken: a part grows from a later one, has too few sections, or a leg too few joints.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The height, the girth, the variety or gravity is out of range.</exception>
+    public override Animal Generate(in AnimalRecipe recipe, in GenContext context)
+    {
+        var plan = recipe.Plan;
+        var (height, girth) = recipe.Own();
+        var layout = new AnimalLayout(plan);
+        var bones = ImmutableArray.CreateBuilder<Bone>();
+        var names = ImmutableArray.CreateBuilder<string>();
+        var legs = ImmutableArray.CreateBuilder<Leg>();
+        var phases = ImmutableArray.CreateBuilder<float>();
+        var (head, hips) = (-1, 0.0);
+        foreach (var limb in layout.Limbs)
+        {
+            var (part, side) = (plan.Parts[limb.Part], limb.Side);
+            for (var j = 0; j < part.Joints.Length; j++)
+            {
+                var joint = part.Joints[j];
+                bones.Add(new Bone(limb.ParentOf(j), Metres(side * joint.Side, joint.Up, joint.Ahead)));
+                names.Add($"{(part.IsPaired ? side > 0 ? "left " : "right " : "")}{part.Name}{(j == 0 ? "" : $" {j + 1}")}");
+            }
+
+            // The first part of a neck's end that isn't one of a pair is what turns to look.
+            head = head < 0 && !part.IsPaired && part.Onto > 0 && part.Joints.Length > 0 ? limb.FirstBone : head;
+            if (part.Leg is not { } leg)
+            {
+                continue;
+            }
+
+            var (upper, count) = (limb.FirstBone + (leg.Blade > 0 ? 1 : 0), part.Joints.Length - (leg.Blade > 0 ? 1 : 0));
+            legs.Add(new Leg(
+                upper, upper + 1, upper + count - 1, Metres(side * part.Joints[^1].Side, 0, leg.Sole), leg.KneeAhead ? Vector3.UnitZ : -Vector3.UnitZ,
+                count == 4 ? upper + 2 : -1, (float)(leg.Toe * height), leg.Blade, (float)(leg.Heel * height)));
+            phases.Add((leg.Phase + (side > 0 ? 0 : 0.5f)) % 1);
+            hips = Math.Max(hips, part.Joints[^count].Up);
+        }
+
+        // Dynamic similarity (docs/research/skeletal-animation.md): the same share of the height a stride, slower for a larger one.
+        var gait = new Gait
+        {
+            Phases = phases.ToImmutable(),
+            Duty = plan.Duty,
+            Stride = (float)(plan.Stride * height),
+            Speed = (float)Math.Sqrt(plan.Pace * recipe.Gravity * hips * height),
+            Lift = (float)(plan.Lift * height),
+            Bob = (float)(0.01 * height),
+            Sway = (float)(0.01 * height),
+            Roll = plan.Roll,
+            Strike = plan.Strike,
+        };
+        return new Animal(new Skeleton(bones.ToImmutable(), legs.ToImmutable(), head), new BoneNames(names.ToImmutable()), gait, Trunk(), (float)height);
+
+        Vector3 Metres(double left, double up, double ahead) => new((float)(left * height), (float)(up * height), (float)(ahead * height));
+
+        // A lying capsule as wide as the trunk: who comes near goes round it.
+        PhysicsDescription Trunk()
+        {
+            var sections = plan.Parts[0].Sections;
+            var (back, front, wide, low, high) = (double.MaxValue, double.MinValue, 0.0, double.MaxValue, double.MinValue);
+            foreach (var section in sections)
+            {
+                (back, front) = (Math.Min(back, Math.Min(section.UpperAhead, section.LowerAhead)), Math.Max(front, Math.Max(section.UpperAhead, section.LowerAhead)));
+                (low, high, wide) = (Math.Min(low, section.LowerUp), Math.Max(high, section.UpperUp), Math.Max(wide, section.Wide * girth));
+            }
+
+            var middle = (low + high) / 2;
+            return new PhysicsDescription(
+                (float)(plan.Mass * height * height * height * girth), Metres(0, middle, (back + front) / 2),
+                capsules: [new CapsuleCollider(Metres(0, middle, back + wide), Metres(0, middle, Math.Max(front - wide, back + wide + 0.01)), (float)(wide * height))]);
+        }
+    }
+}
+
+// Which parts a plan's animal has, both of a pair, and which bones are whose: the same for its bones and for its skin.
+[Deterministic]
+internal sealed class AnimalLayout
+{
+    public AnimalLayout(AnimalPlan plan)
+    {
+        if (plan.Parts.IsDefaultOrEmpty || plan.Parts[0] is not { Onto: -1, IsPaired: false, Joints.Length: > 0 })
+        {
+            throw new ArgumentException("An animal's first part is its trunk: it grows from nothing, there is one of it, and it has a joint.", nameof(plan));
+        }
+
+        var limbs = ImmutableArray.CreateBuilder<Limb>();
+        var (first, bones) = (new (int Left, int Right)[plan.Parts.Length], 0);
+        for (var p = 0; p < plan.Parts.Length; p++)
+        {
+            var part = plan.Parts[p];
+            if (part.Sections.IsDefault || part.Joints.IsDefault || part.Sections.Length < 2 || (p > 0 && (part.Onto < 0 || part.Onto >= p)))
+            {
+                throw new ArgumentException($"The part \"{part.Name}\" needs two sections at least, and grows from one before it.", nameof(plan));
+            }
+
+            if (part.Leg is { } leg && part.Joints.Length - (leg.Blade > 0 ? 1 : 0) is not (3 or 4))
+            {
+                throw new ArgumentException($"The leg \"{part.Name}\" has {part.Joints.Length} joints: it needs hip, knee and ankle, a hock before the ankle if it has one, and a shoulder blade first if that swings.", nameof(plan));
+            }
+
+            foreach (var side in part.IsPaired ? (ReadOnlySpan<int>)[1, -1] : [1])
+            {
+                var onto = p == 0 ? -1 : side < 0 ? first[part.Onto].Right : first[part.Onto].Left;
+                var limb = new Limb(p, side, part.IsPaired, onto, bones, onto < 0 ? -1 : HolderOf(plan, limbs[onto], part));
+                if (side > 0)
+                {
+                    first[p] = (limbs.Count, limbs.Count);
+                }
+                else
+                {
+                    first[p].Right = limbs.Count;
+                }
+
+                limbs.Add(limb);
+                bones += part.Joints.Length;
+            }
+        }
+
+        Limbs = limbs.ToImmutable();
+    }
+
+    public ImmutableArray<Limb> Limbs { get; }
+
+    // The bone a part hangs on: its holder's last one that begins before the place it grows from.
+    private static int HolderOf(AnimalPlan plan, in Limb holder, AnimalPart part)
+    {
+        var sections = plan.Parts[holder.Part].Sections;
+        var (root, nearest, along) = (part.Sections[0], double.MaxValue, 0);
+        for (var s = 0; s < sections.Length; s++)
+        {
+            var ahead = (sections[s].UpperAhead + sections[s].LowerAhead - root.UpperAhead - root.LowerAhead) / 2.0;
+            var up = (sections[s].UpperUp + sections[s].LowerUp - root.UpperUp - root.LowerUp) / 2.0;
+            if ((ahead * ahead) + (up * up) is var far && far < nearest)
+            {
+                (nearest, along) = (far, s);
+            }
+        }
+
+        var joints = plan.Parts[holder.Part].Joints;
+        if (joints.IsEmpty)
+        {
+            return holder.Parent;
+        }
+
+        var bone = 0;
+        while (bone + 1 < joints.Length && joints[bone + 1].Along <= along)
+        {
+            bone++;
+        }
+
+        return holder.FirstBone + bone;
+    }
+
+    // One part of the animal, or one of a pair: which part of the plan it is, on which side (1 the left or the middle, -1 the right),
+    // whether there is another on the other side, which limb it grows from, and the bones it has and hangs on.
+    public readonly record struct Limb(int Part, int Side, bool IsPaired, int Onto, int FirstBone, int Parent)
+    {
+        public int ParentOf(int joint) => joint == 0 ? Parent : FirstBone + joint - 1;
+    }
+}

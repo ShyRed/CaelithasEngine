@@ -20,7 +20,7 @@ internal readonly record struct WorldChoice(int Body, string? Kind = null, ulong
             || (parts.Length > 2 && !ulong.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out seed))
             || (parts.Length > 1 && StartOf(parts[1]) is null))
         {
-            throw new ArgumentException($"--world needs a body's number in the home's Star System, and may name what to make there and its Seed: --world 5, --world 5:frozen or --world 5:frozen:7, with {Kinds}, not '{value}'.", nameof(value));
+            throw new ArgumentException($"--world needs a body's number in the home's Star System, and may name what to make there and its Seed: --world 5, --world 5:frozen or --world 5:frozen:7, with {Kinds}; or a planet of the menu, such as --world {Planets.NameOf(Planets.Examples[0])}; not '{value}'.", nameof(value));
         }
 
         return new WorldChoice(body, parts.Length > 1 ? parts[1] : null, seed);

@@ -29,7 +29,7 @@ internal sealed class CoarseWear
         var grid = map.Grid;
         _fine = BodyGrid.Whole(grid.Size * BakeRegions.Fineness);
         _share = RiverField.ShareOf(recipe, map);
-        Waters = new HeldWaters(map, new FineGround(shape, _fine), Limits, recipe.Seed.Derive("river-ways"), 1 - _share);
+        Waters = new HeldWaters(map, new FineGround(shape, _fine), Limits, recipe.Seed.Derive("river-ways"), 1 - _share, LakeParameters.Of(body));
         var (height, goal) = (map.Layer<float>(HeightStage.Layer), map.Layer<float>(ErosionStage.Goal));
         var (hardness, runoff) = (map.Layer<byte>(ErosionStage.Hardness), map.Layer<float>(RainStage.Runoff));
         var (mean, cosine, sine) = (map.Layer<float>(ClimateStage.Temperature), map.Layer<float>(ClimateStage.Cosine), map.Layer<float>(ClimateStage.Sine));

@@ -147,4 +147,4 @@ A Surface Chunk against plain ground, the mean of levels 4 to 17, one thread, no
 - **A flight down** in 12 s from 400 km, to floor and rim, finds the ground at rest on arrival, as on the other two. On the way it falls behind farther for a moment: up to 64 Chunks asked for at once, against 16 to 20.
 - **Why it was let pass:** rim and peaks load more because they show more, 998 and 1,162 Chunks at High against 862 at home. Coarser ground there would take away the look that was agreed to.
 - **What limits it** is that 8 Chunks a Frame are taken in (`TerrainOptions.MaxIntegrations`), 480 a second. If a Chunk cost nothing, the rim would still need 2.08 s at High. A game that needs it sooner looks there first. Working out a crater's single noises together, as `EightNoises` does for eight, would save time of a Chunk but not close this gap.
-- **No world of the sample has craters today,** so none pays for this.
+- **Only Grey Moon in the sample has craters,** so no other world pays for this.

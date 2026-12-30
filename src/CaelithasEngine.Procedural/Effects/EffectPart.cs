@@ -65,7 +65,7 @@ public sealed record EffectPart(string Name)
         var m = Motion!;
         Check(float.IsFinite(m.Speed.From) && float.IsFinite(m.Speed.To) && float.IsFinite(m.Lift) && float.IsFinite(m.Wind), "a finite Speed, Lift and Wind");
         Check(float.IsFinite(m.Drag) && m.Drag >= 0, $"a Drag of 0 or more, not {m.Drag}");
-        Check(m.Spread >= 0 && m.Spread <= MathF.PI, $"a Spread from 0 to π, not {m.Spread}");
+        Check(m.Spread >= (m.Way == BirthWay.Along ? -MathF.PI : 0) && m.Spread <= MathF.PI, $"a Spread from 0 to π, or below 0 to -π for {nameof(BirthWay.Along)}, not {m.Spread}");
         Check(m.Follow is >= 0 and <= 1, $"a Follow from 0 to 1, not {m.Follow}");
         Check(float.IsFinite(m.Swirl) && m.Swirl >= 0, $"a Swirl of 0 m or more, not {m.Swirl}");
         Check(Tint is >= 0 and <= 1, $"a Tint from 0 to 1, not {Tint}");
@@ -84,6 +84,8 @@ public sealed record EffectPart(string Name)
         writer.Write((int)Births.Kind);
         writer.Write(Births.Number);
         writer.Write(From.Radius);
+        writer.Write(From.IsRing);
+        writer.Write(From.FacesEye);
         Write(ref writer, Life);
         writer.Write((int)Motion.Way);
         Write(ref writer, Motion.Speed);
@@ -155,8 +157,8 @@ public readonly record struct Births(BirthKind Kind, float Number)
     public static Births Lasting(int count) => new(BirthKind.Lasting, count);
 }
 
-/// <summary>Where a part's particles are born: evenly over a disc about the Effect's place, across the way births go.</summary>
-/// <param name="Radius">The disc's radius in metres; 0 for a point.</param>
+/// <summary>Where a part's particles are born: over a disc or on a ring about the Effect's place, across the way births go.</summary>
+/// <param name="Radius">The radius in metres; 0 for a point.</param>
 public readonly record struct BirthPlace(float Radius)
 {
     /// <summary>All at the Effect's place.</summary>
@@ -164,6 +166,18 @@ public readonly record struct BirthPlace(float Radius)
 
     /// <summary>Anywhere on a disc.</summary>
     public static BirthPlace Disc(double radius) => new((float)radius);
+
+    /// <summary>On a ring, each next one some way on around it, so that even a few stand all around: flames about a torch's head or on a burner.</summary>
+    public static BirthPlace Ring(double radius) => new((float)radius) { IsRing = true };
+
+    /// <summary>Whether it is a ring's rim, not the disc within.</summary>
+    public bool IsRing { get; init; }
+
+    /// <summary>
+    /// Whether a ring starts on the side the eye is on, so that of however few that show one is in front of what stands in it: for a
+    /// torch, whose head would be bare at Low. They then go round with who walks around it. False, the default, keeps their places.
+    /// </summary>
+    public bool FacesEye { get; init; }
 }
 
 /// <summary>Which way particles set out.</summary>
@@ -188,7 +202,8 @@ public sealed record EffectMotion
     /// <summary>How fast they set out, in m/s.</summary>
     public Between Speed { get; init; }
 
-    /// <summary>How far they stray from their way, in radians: 0, the default, not at all; π/2 for half of all directions.</summary>
+    /// <summary>How far they stray from their way, in radians: 0, the default, not at all; π/2 for half of all directions. Below 0 they
+    /// stray only towards the middle of where they are born: flames about a torch's head that meet over it.</summary>
     public float Spread { get; init; }
 
     /// <summary>What pulls them up, in m/s²: heat above 0, weight below, −9.8 for a stone on Earth.</summary>
