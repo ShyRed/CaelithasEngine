@@ -55,4 +55,15 @@ From space the sample's ground had one point about every 2 km from 234 km up, so
 - **A flight down** from 400 to 1.5 km in 40 s, over each of the three: at most 1,678 slots, and the pixel error never changed, so nothing swings.
 - **Why not all the way down:** at 4 the home world at 30 km asked for more than the pool holds, and all of its ground got coarser, 8.8 pixels instead of 8.
 - **3 was not enough:** the moon and the rivers looked nearly as at 2. 6 showed hardly more than 4, and the pool ran short in 7 of 18 views.
-- **Low and Medium stay at 2.** The GPU's time at High is still to be measured; at a full reach of 4 `orbit` took 3 ms more, in the table above.
+- **Low and Medium stay at 2.**
+
+**The GPU's time,** p50 of 5 s over Fire Islands, Photoreal, the eye still (2026-12-30):
+
+| Height | RTX 5090, High, 1920 x 1080: at 2 | at 4 | AMD integrated GPU (RDNA 2), High, 1280 x 720: at 2 | at 4 |
+| --- | --- | --- | --- | --- |
+| 60 km | 1.34 to 1.36 ms | 1.83 to 1.86 ms | 53.9 ms | 69.6 ms |
+| 234 km | 1.33 ms | 1.76 to 1.79 ms | 52.2 ms | 67.1 ms |
+| 1,200 km | 1.48 to 1.54 ms | 2.23 to 2.28 ms | 61.5 ms | not measured |
+
+- **Two passes each on the RTX 5090,** one on the AMD GPU. The RTX 5090 changes between two speeds within a pass, so its p95 is up to twice the p50, in both versions; one pass at 2, from 234 km, ran mostly at the slower one, 2.25 ms, and isn't in the table.
+- **At High the AMD GPU is far too slow with or without it,** and takes 29% longer with it. At Low, which is meant for it, nothing changes: 22.3, 21.1 and 26.2 ms, before and after.
