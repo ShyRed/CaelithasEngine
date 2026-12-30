@@ -79,14 +79,14 @@ public readonly record struct CrustGround()
     /// <summary>The pale grey salt of a dry lake: lumpy as cauliflower, with cracks that open and close and seldom meet.</summary>
     public static CrustGround Salt { get; } = new()
     {
-        Plate = 0.7, Crack = 0.018, Open = 0.7, Nested = 0.4, Lump = 0.03, Lumpy = 0.9, DepthMetres = 0.03, Crust = new float3(0.50f, 0.49f, 0.47f), Beneath = new float3(0.17f, 0.145f, 0.115f), BeneathShare = 0.12,
+        Plate = 0.7, Crack = 0.018, Open = 0.7, Nested = 0.4, Lump = 0.03, Lumpy = 0.9, DepthMetres = 0.03, Crust = new float3(0.50f, 0.49f, 0.47f), Beneath = new float3(0.17f, 0.145f, 0.115f),
     };
 
     /// <summary>Salt that grew in the cracks of a wet floor: plates a step wide between narrow white ridges.</summary>
     public static CrustGround SaltPlates { get; } = new()
     {
         TileMetres = 8, Plate = 1.3, Crack = 0, Open = 0.9, Nested = 0.35, Lump = 0.045, Lumpy = 0.35, Edge = 0.1, Rise = 1, DepthMetres = 0.09, Crust = new float3(0.40f, 0.39f, 0.375f),
-        EdgeColour = new float3(0.68f, 0.66f, 0.62f), Beneath = new float3(0.22f, 0.19f, 0.155f), BeneathShare = 0.06,
+        EdgeColour = new float3(0.68f, 0.66f, 0.62f), Beneath = new float3(0.22f, 0.19f, 0.155f),
     };
 
     /// <summary>A lake's mud, dried: flat plates with sharp, deep cracks, smaller ones within larger ones.</summary>
@@ -134,7 +134,8 @@ public readonly record struct CrustGround()
     /// <summary>The colour of what is beneath: in cracks, and where the crust is gone.</summary>
     public float3 Beneath { get; init; } = new(0.17f, 0.14f, 0.11f);
 
-    /// <summary>How much of the ground has no crust, from 0 to 1.</summary>
+    /// <summary>How much of the ground has no crust, from 0 to 1. A tile has room for a patch or two, by which one sees it come again on open ground: 0 there, and
+    /// another ground beside it for the patches.</summary>
     public double BeneathShare { get; init; }
 }
 
@@ -211,7 +212,7 @@ public static class GroundMaterials
         int Cells(double metres) => Math.Clamp((int)Math.Round(tile / metres), 1, 512);
 
         // Plates of three sizes, each in the larger ones, bent so that no crack runs straight. How far a border lies is in plates.
-        var bend = g.Noise(NoiseKind.Fbm, Cells(0.7 * ground.Plate), 4, 1);
+        var bend = g.Noise(NoiseKind.Fbm, Cells(0.9 * ground.Plate), 3, 1);
         var (crack, edge) = (g.Constant(0), g.Constant(0));
         for (var size = 0; size < (ground.Nested > 0 ? 3 : 1); size++)
         {
