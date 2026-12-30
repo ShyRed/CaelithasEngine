@@ -56,8 +56,8 @@ internal sealed record CookLockOutput(
 /// <summary>The fields of a <c>provenance.json</c> that Cook reads.</summary>
 internal sealed record ProvenanceFile(IReadOnlyList<ProvenanceFileEntry> Files);
 
-/// <summary>One Provenance entry: Cook needs only its path and kind.</summary>
-internal sealed record ProvenanceFileEntry(string Path, string? Kind = null);
+/// <summary>One Provenance entry: Cook needs its path and kind, and that it names a licence.</summary>
+internal sealed record ProvenanceFileEntry(string Path, string? Kind = null, string? Licence = null);
 
 /// <summary>
 /// <c>cook.settings.json</c>, beside the sources: an importer option per source path, such as <c>normal</c> for a

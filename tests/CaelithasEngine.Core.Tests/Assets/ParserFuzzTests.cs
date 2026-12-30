@@ -1,9 +1,10 @@
+using System.Numerics;
 using CaelithasEngine.Core.Assets;
 using CsCheck;
 
 namespace CaelithasEngine.Core.Tests.Assets;
 
-// The in-process half of the nightly Fuzz job: random damage to the seed files of its pack, KTX2, Ogg and mesh targets.
+// The in-process half of the nightly Fuzz job: random damage to the seed files of its pack, KTX2, Ogg, mesh and clip targets.
 // A parser of bytes from disk reports damage (InvalidDataException from a pack, a problem string from KTX2, Ogg and
 // cooked meshes) and nothing else escapes it. A crash AFL++ finds becomes a regression test at the highest seam it shows
 // at, such as a row of PackSourceTests, Ktx2FileTests or MeshFileTests.
@@ -88,6 +89,20 @@ public sealed class ParserFuzzTests : IDisposable
                 ReadEverySection(bytes, header);
             }
         }, iter: 2000);
+    }
+
+    // Undamaged, a clip reads back as it was written, to the bytes it is written as again.
+    [Fact]
+    public void ReadClip_RandomDamage_ReadsOrRefusesWithoutThrowing()
+    {
+        var seed = new ClipFile(
+            ["hips", "leftFoot"], [Quaternion.Identity, new(0.6f, 0, 0, 0.8f), new(0, 0, 0.6f, 0.8f), Quaternion.Identity, Quaternion.Identity, new(0.6f, 0, 0, 0.8f)],
+            [default, new(new Vector2(0, 0.5f), 0.1f, Vector3.UnitY), new(new Vector2(0, 1), 0.2f, default)], seconds: 0.5f, isLoop: true, hipHeight: 0.9f, [new(1, 0.1f, 0.55f)], ["ground"]).ToBytes();
+        Assert.True(ClipFile.TryRead(seed, out var clip, out var problem), problem);
+        Assert.Equal((2, 3, 0.5f, true, 1.8f, 0.4f), (clip.Bones.Length, clip.Keys, clip.Seconds, clip.IsLoop, clip.Speed, clip.TurnRate));
+        Assert.Equal(new ClipContact(1, 0.1f, 0.55f), Assert.Single(clip.Contacts));
+        Assert.Equal(seed, clip.ToBytes());
+        Damage.Sample(damage => { ClipFile.TryRead(Damaged(seed, damage), out _, out _); }, iter: 2000);
     }
 
     // What a loader does with an accepted mesh: every section and texture name, which must all lie inside the file.

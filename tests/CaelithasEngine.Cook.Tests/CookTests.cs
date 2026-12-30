@@ -59,6 +59,7 @@ public sealed class CookTests : IDisposable
     [InlineData("importer version", "fonts/bark.ttf: stale, its importer changed from copy 1 to copy 2")]
     [InlineData("new source", "audio/wind.ogg: not cooked yet")]
     [InlineData("no provenance", "audio/wind.ogg: has no Provenance entry in provenance.json")]
+    [InlineData("no licence", "fonts/bark.ttf: its Provenance entry in provenance.json names no licence")]
     [InlineData("removed source", "data/crate.json: cooked, but the source is gone")]
     [InlineData("pack", "game.cpack: stale, holds 1 Assets where cook.lock.json lists 2")]
     [InlineData("pack entry", "game.cpack: stale, fonts/bark.ttf differs from cook.lock.json in its content, length or compression")]
@@ -114,6 +115,10 @@ public sealed class CookTests : IDisposable
                 break;
             case "no provenance":
                 AddSource("audio/wind.ogg", "an ogg", withProvenance: false);
+                break;
+            case "no licence":
+                var entries = Path.Combine(Sources, "provenance.json");
+                File.WriteAllText(entries, File.ReadAllText(entries).Replace("\"path\": \"fonts/bark.ttf\", \"licence\": \"CC0-1.0\"", "\"path\": \"fonts/bark.ttf\"", StringComparison.Ordinal));
                 break;
             case "removed source":
                 File.Delete(Path.Combine(Sources, "data", "crate.json"));
