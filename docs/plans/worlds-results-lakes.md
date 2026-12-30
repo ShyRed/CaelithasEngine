@@ -119,6 +119,17 @@ Warm, 25 °C, dry, a third sea: the first planet of the menu with lakes (`Lakes.
 
 - **From orbit and up close the salt is the same, give or take a map's cell** of 39 km. Of the area of all 1,119 cells of salt on the map 83% is a bed or a lake on the ground, where only the lowest of a cell's sixteen parts are. 33 cells have none of it, and no basin of the 75 is without. (A first count said 63 of 120 places. Those were the landing search's, which likes shores.)
 - **Dry beds below the sea's level were called sea floor,** on the ground and on the map: flat and dry, but sand in place of salt. A landing at one hour found that. Now the liquid's own level decides, which there is lower than the sea's.
-- **The player lands above the sea's level.** With the beds below it as salt too, all six hours tried landed on salt, but the game's own landing went into a basin 104 m below the sea. There the sea's water hangs over the bank (#671). So this planet's wish gives such ground no points, and the landing is the one from before.
+- **The player lands above the sea's level.** With the beds below it as salt too, all six hours tried landed on salt, but the game's own landing went into a basin 104 m below the sea. There the sea's water hung over the bank ([mended since](#the-sea-around-low-basins)). So this planet's wish gives such ground no points, and the landing is the one from before.
 - **At one of six hours that is a dry shore** and no salt: water in view counts, and the best places by the map lie in one basin by the sea whose floor is at −20 m.
 - **Tried and left out:** letting the search judge a place by the class of its own map cell. The hour stayed as it was, and four landings of two other planets moved.
+
+### The sea around low basins
+
+From inside a basin below the sea's level one saw the sea hang in the air (#671). [The rule](../design/lakes.md#dry-beds) mends it. On Salt Lakes, by the cells of 10 km:
+
+- **The sea takes 13 basins,** twelve that it touches and one behind a gap of 1.2 km. Eleven pieces of low ground stay dry, the largest of 874 cells.
+- **No wall is left** in 158 squares of 39 km of exact ground, 2.6 million places, 1.6 million of them below 0 m. Two tries before had some: dry ground ended at the borders of cells, where a hollow may lie. With a margin of 10 m one was left in 46 squares, with 40 m one in 158, up to 63 m deep. With 80 m the sea took three of the dry pieces. So at the edge the level now sinks over some hundred metres and doesn't jump.
+- **Water lies on a slope** at 26 of the 2.6 million places, in six of the squares. The hollow of 63 m looks like any lake.
+- **A river ends at the first sea of a taken basin.** At first it was laid on from one of the basin's map cells to the next, and pieces of river lay on the land between two arms of the sea.
+- **Large rivers end short of any sea,** by 2.25 km in the middle, also on this planet without lakes (#678). That isn't from this.
+- **The map still has salt in nine of the 13 basins,** in 17 of its cells. Only the search for a landing reads that; what is drawn, from orbit too, goes by the ground.

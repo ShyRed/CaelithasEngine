@@ -535,7 +535,7 @@ internal sealed class PlaceClasses
     // Only where water stands at the lake's level. A river's at its last cell counts too, whether or not the lake has water.
     private SurfaceLiquid LiquidAt(in LiquidSample sea, double3 direction, double height, in LiquidSample liquid) =>
         liquid.IsLake && liquid.Level > height ? SurfaceLiquid.Lake
-        : liquid.LakeBed is null && liquid.Level is var water && water > height && _lake[_grid.CellAt(direction)] is >= 0 and var lake && water > _levels[lake] - 0.5 ? SurfaceLiquid.Lake
+        : liquid.LakeBed is null && liquid.Level is var water && water > height && _lake[_grid.CellAt(direction)] is >= 0 and var lake && water > _levels[lake] - 0.5 && !(_levels[lake] < sea.Level) ? SurfaceLiquid.Lake
         : sea.DepthAt(height) > 0 && !IsDryUnder(sea, height, liquid) ? SurfaceLiquid.Sea
         : SurfaceLiquid.None;
 
