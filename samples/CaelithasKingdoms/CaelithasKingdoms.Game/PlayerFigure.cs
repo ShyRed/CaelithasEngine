@@ -31,8 +31,7 @@ internal sealed class PlayerFigure(GameContext game) : IDisposable
     [HotPath]
     public void Frame(GroundCamera walker, ISurface ground, double3 velocity, FrameId frame, double seconds)
     {
-        var stones = _stones ??= Create(game);
-        stones.Make();
+        var stones = Make();
         var up = walker.Direction;
         var speed = velocity.Length();
         var wanted = speed > 0.1 ? velocity * (1 / speed) : _heading;
@@ -45,6 +44,14 @@ internal sealed class PlayerFigure(GameContext game) : IDisposable
         var figure = stones[0];
         figure.Driver.Advance(ground, new CreatureMotion(up, _heading, double3.Dot(velocity, _heading), seconds > 0 ? turn / seconds : 0), seconds);
         stones.Show(figure, frame);
+    }
+
+    // Asks for its stones with the first call. Before it is seen too, so that it is there once the camera has come behind.
+    public StoneFigures Make()
+    {
+        var stones = _stones ??= Create(game);
+        stones.Make();
+        return stones;
     }
 
     private static StoneFigures Create(GameContext game)

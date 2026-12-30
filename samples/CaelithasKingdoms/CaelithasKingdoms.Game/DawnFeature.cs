@@ -430,8 +430,8 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
         }
     }
 
-    // --behind 3.5: looks from that many metres behind the player, whom it gives a body, and waits until their figure is there; --behind off
-    // goes back to their eyes.
+    // --behind 3.5: looks from that many metres behind the player, whom it gives a body, and waits until their figure is made; --behind off
+    // goes back to their eyes. The camera is there half a second later: it doesn't wait for that, as a run's clock may stand still meanwhile.
     private sealed class BehindStep : IScriptedStep
     {
         private readonly DawnScene _scene;
@@ -453,7 +453,7 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
             }
 
             (_scene.RunBehind, _scene.HasBody) = (_metres, true);
-            return _metres is null || _scene.IsSeenFromBehind ? StepStatus.Done : StepStatus.Waiting;
+            return _metres is null || _scene.IsFigureMade ? StepStatus.Done : StepStatus.Waiting;
         }
     }
 

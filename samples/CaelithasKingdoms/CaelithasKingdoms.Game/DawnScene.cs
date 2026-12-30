@@ -203,8 +203,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     // The same for whoever plays; null for the eyes.
     private double? BehindMetres => _game.ScriptedRun.IsActive ? RunBehind : Controls.Value is { IsCameraBehind: true, CameraDistance: var metres } ? metres : null;
 
-    // Whether the player is seen from behind, and their figure with every stone.
-    public bool IsSeenFromBehind => _player.Behind is { HidesBody: false } && _figure.IsMade;
+    // Whether the figure that is seen from behind has every stone.
+    public bool IsFigureMade => _figure.IsMade;
 
     // How the player looks around, and how wide.
     public SettingsSection<KingdomsControls> Controls => _controls ??= _game.Settings.Section(KingdomsControlsJson.Default.KingdomsControls);
@@ -1386,6 +1386,10 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         else
         {
             _figure.Hide();
+            if (IsOnFoot && BehindMetres is not null)
+            {
+                _figure.Make();
+            }
         }
     }
 
