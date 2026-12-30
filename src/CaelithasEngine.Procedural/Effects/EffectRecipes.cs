@@ -64,19 +64,26 @@ public static class EffectRecipes
     };
 
     /// <summary>A torch's burning head, to carry in a hand: its flame trails when it is moved.</summary>
+    /// <remarks>It burns all around a head of about 5 cm that stands 8 cm high in it, such as a <see cref="Wood.WrapRecipe"/>'s.</remarks>
     public static EffectRecipe Torch { get; } = new()
     {
         Parts =
         [
-            Body(0.12, 4, 2_200),
-            Tongues(0.12, 14, 0.8f),
+            // Narrow flames close about the head that lean in and meet over it, as one flame.
+            OnHead(Body(0.12, 8, 1_600), 0.055, -0.4f),
+            OnHead(Tongues(0.12, 12, 0.8f), [(0, 0.05), (1, 0.03)], -0.5f),
             Embers(0.12, 3),
         ],
-        Lights = [new(Candela: 10, Reach: 20) { Height = 0.1f, Flicker = Flicker.Fire(0.12) }],
+        // The second is what comes round the head from the flame's sides, so that the stick in the head's shade isn't black.
+        Lights =
+        [
+            new(Candela: 10, Reach: 20) { Height = 0.155f, SourceRadius = 0.12f, Flicker = Flicker.Fire(0.12) },
+            new(Candela: 0.8f, Reach: 2) { Height = 0.05f, SourceRadius = 0.1f, CastsShadows = false, Flicker = Flicker.Fire(0.12) },
+        ],
     };
 
     /// <summary>An open fire on the ground, by its width in metres, 0.2 to 2: a campfire has about 0.5.</summary>
-    /// <remarks>Its light is a real fire's: 150 cd at half a metre, and by the area it covers for other widths. The logs are the game's.</remarks>
+    /// <remarks>Its light is a real fire's: 150 cd at half a metre, and by the area it covers for other widths. The logs are the game's, such as <see cref="Wood.WoodPile.Star"/>.</remarks>
     public static EffectRecipe Campfire(double width = 0.5) => new()
     {
         Parts =
@@ -89,7 +96,8 @@ public static class EffectRecipes
         [
             new(Candela: (float)(600 * width * width), Reach: (float)(56 * Math.Sqrt(width)))
             {
-                Height = (float)(0.5 * width), SourceRadius = (float)(0.4 * width), Flicker = Flicker.Fire(width),
+                // Its flames shine from all their height, so what lies in the fire is lit less than one point would.
+                Height = (float)(0.5 * width), SourceRadius = (float)(0.6 * width), Flicker = Flicker.Fire(width),
             },
         ],
     };
@@ -119,6 +127,11 @@ public static class EffectRecipes
             Glow = Glow.Body(1_850, [(0, 1_400), (0.3, 3_600), (1, 0)]),
         };
     }
+
+    private static EffectPart OnHead(EffectPart flames, EffectCurve width, float spread) => flames with
+    {
+        From = BirthPlace.Ring(0.04) with { FacesEye = true }, Width = width, Motion = flames.Motion with { Spread = spread },
+    };
 
     // Sparks of a campfire climb about 5 m, four times the height of one who sits by it (docs/design/effects.md).
     private static EffectPart Embers(double width, double rate) => new("sparks")
