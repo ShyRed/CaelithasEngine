@@ -12,6 +12,7 @@ A terrain draws each Surface Class of its Surface as the game says. **The Surfac
 - **`Colour`:** what it looks like from far. Past 800 m it is all that shows, and no texture is read.
 - **`IsTinted`:** whether that colour takes the textures' own place near by too, with their fine detail on it. So one material serves many kinds of ground. **`Relief`** says how much of that detail shows: snow has little.
 - **`Grows`:** whether grass may stand there: then the colour is its sward's.
+- **`IsWooded`, `Weathering`, `Plants`:** whether woods stand on it, how its rock is weathered (streaks, pale patches and cracks, by strength, width and length), and what grows on rock too steep for a wood. They need the Ground Patterns: `GroundPatternGenerator` makes them once, `WithPatterns` hands them over. Without them each class is its plain self.
 
 A Surface without classes, or a material without `Classes`, is drawn as before, by the same shader: the four layers by height and slope, snow by height.
 
@@ -29,6 +30,11 @@ A Surface without classes, or a material without `Classes`, is drawn as before, 
 | A pipeline of its own | A specialization constant. Made beside the game with those for changing ground, first for the Shading Preset in use (`TerrainDraw.PrepareSteps`); without that, in the first Frame with such ground | Ground without classes keeps its shader. Made in that Frame, pipelines a driver hadn't seen held it up for 9.5 s on a fast GPU and 14.6 s on an integrated one |
 | From vertex to pixel | No value more: height, slope and one more carry weights instead | One output more lost an AMD integrated GPU the device ([gpu-workarounds.md](gpu-workarounds.md)) |
 | While ground changes | A terrain keeps numbers of its own for classes, by their names | A step may go to a Surface with another table, as when a body is replaced, and Nodes of both lie side by side until all are built. By the tables' numbers one would show the other's ground |
+| Woods, weather, bushes | One tiling texture of our own, 512² over 96 m: growth, brightness, cracks and crowns, a channel each. Three reads for each plane, two on Low | Worked out in the pixel it took some 25 noises. A texture's mips don't shimmer either |
+| Streaks down a wall | The same texture, with most of its height taken out of a point before it is read, so it is many times longer down than wide | Fixed to the body, so it stands still for every eye, and one texture serves any length |
+| Where plants stand | By the place on the body alone; the points drawn say only how much. A wall's bushes go by its height, most at its foot, and by its cracks | By the points alone, High and Low were green in different places, and each patch had one closed outline, like camouflage |
+| Where growth is thin | Each crown is lowest in the middle of the growth, so whole bushes are left of a patch | A soft edge looks like mist, a hard one cut out |
+| Woods and bushes near by | None from some 100 m on: moss on a wall, dark ground in a wood | They would look painted. Trees and bushes that stand there are Scatter's |
 | Far patches | Their hues only where grass grows; other ground gets lighter and darker by them | They are a meadow's: on ice they were pink and green |
 
 **Considered and not built:** a map of classes around the camera, as grass has: slow to fill in flight, with an edge of its own. Weights painted into textures: made for land painted by hand.

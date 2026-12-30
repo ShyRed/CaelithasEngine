@@ -9,8 +9,9 @@ namespace CaelithasEngine.Procedural.Bodies;
 /// <summary>How fast craters wear down on a body.</summary>
 /// <param name="Times">Times the usual.</param>
 /// <param name="Air">How much of what thin air carries there is, 0 to 1.</param>
+/// <param name="Roughness">How rough large ones are to begin with, times the Moon's.</param>
 [Deterministic]
-internal readonly record struct CraterWear(double Times, double Air)
+internal readonly record struct CraterWear(double Times, double Air, double Roughness)
 {
     // Millions of years ago when a young planet's air stopped filling craters fast.
     private const double Calm = 3_500;
@@ -27,8 +28,8 @@ internal readonly record struct CraterWear(double Times, double Air)
     /// <summary>Metres of dust that lie in one of an age, in millions of years.</summary>
     public double FillOf(double age) => Times * Air * ((0.01 * age) + (2.5 * Math.Max(0, age - Calm)));
 
-    public static CraterWear Of(in BodyNature nature, double times) =>
-        new(times, Math.Min(1, nature.Pressure / 0.006));
+    public static CraterWear Of(in BodyNature nature, in CraterShape shape) =>
+        new(shape.Wear, Math.Min(1, nature.Pressure / 0.006), shape.Roughness);
 }
 
 /// <summary>What decides a body's craters.</summary>
@@ -122,7 +123,8 @@ internal sealed class CraterField
         MostPinned = (0, 0);
         foreach (ref readonly var pin in _pins.AsSpan())
         {
-            MostPinned = (MostPinned.Low + pin.Rim - pin.Depth, MostPinned.High + pin.Rim);
+            var rough = pin.Roughest * CraterRoughness.MostOf(asked.Gravity);
+            MostPinned = (MostPinned.Low + pin.Rim - (1.05 * pin.Depth) - rough, MostPinned.High + pin.Rim + rough);
         }
     }
 
@@ -315,7 +317,8 @@ internal sealed class CraterField
         var peak = 0.003 * DetMath.Exp(1.297 * low) * (1 - HillNoise.Ease((km - 140) / 110));
         var flat = new Crater.Fresh(
             width, 1.044 * DetMath.Exp(0.301 * low) * metres, 0.236 * DetMath.Exp(0.399 * low) * metres,
-            Math.Min(0.8, 0.187 * DetMath.Exp(0.249 * log)), peak * metres, 0.138 * DetMath.Exp(0.053 * log));
+            Math.Min(0.8, 0.187 * DetMath.Exp(0.249 * log)), peak * metres, 0.22 * DetMath.Exp(0.053 * log),
+            Math.Clamp(2 + ((km - 20) / 60), 2, 4), 0.7 * HillNoise.Ease((km - 20) / 40), HillNoise.Ease((km - 20) / 12));
         return Crater.Fresh.Between(bowl, flat, HillNoise.Ease((km - 12) / 8));
     }
 
@@ -417,7 +420,8 @@ internal sealed class CraterField
             Expected = asked.Shape.Amount * (most - least) * fallen * radius * radius * Side * Side * Side / Shell;
             None = DetMath.Exp(-Expected);
             var widest = High <= asked.Largest ? _fresh[Steps] : FreshOf(asked.Largest, asked.Gravity);
-            (Deepest, Highest) = (widest.Depth - widest.Rim, 1.5 * widest.Rim);
+            var rough = Crater.RoughestOf(widest, asked.Wear) * CraterRoughness.MostOf(asked.Gravity);
+            (Deepest, Highest) = ((1.05 * widest.Depth) - widest.Rim + rough, (1.5 * widest.Rim) + rough);
         }
 
         public Seed Seed { get; }

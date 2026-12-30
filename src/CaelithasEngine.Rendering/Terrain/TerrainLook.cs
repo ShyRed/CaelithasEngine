@@ -6,7 +6,7 @@ using CaelithasEngine.Procedural.Noise;
 
 namespace CaelithasEngine.Rendering.Terrain;
 
-// terrain.slang's TerrainLook, 416 bytes: one terrain's far field (TerrainFarField) in one View, all 0 for none, and how much
+// terrain.slang's TerrainLook, 1,456 bytes: one terrain's far field (TerrainFarField) in one View, all 0 for none, and how much
 // of a step was still to come when each cascade drew its casters (TerrainDraw.KeepShadowSteps), and what its Surface Classes look like from far. The
 // static members mirror the shader's farPoint, farField and farTint for the CPU tests.
 [StructLayout(LayoutKind.Sequential)]
@@ -40,11 +40,15 @@ internal readonly record struct TerrainLook
 
     public float4 ShadowsToCome { get; init; }
 
-    public float2 Textures { get; init; } // x: 1 where a step swaps its ground's textures out of focus rather than dissolve them
+    public float2 Textures { get; init; } // x: 1 where a step swaps its ground's textures out of focus rather than dissolve them; y: the ground patterns' material
 
     public uint2 LightTiles { get; init; } // the address its Light Tiles start at, low half first: never as floats, whose bits a driver may change
 
     public ClassColours ClassColours { get; init; } // by the class's number, packed; for Nodes so large that four don't do (ClassGrounds.Of)
+
+    public float4 Patterns { get; init; } // xyz: the eye in tiles of the ground patterns, less whole periods; w: tiles per metre, 0 without them (PatternsOf)
+
+    public ClassLooks ClassLooks { get; init; } // by the class's number: how it is wooded, weathered and overgrown (ClassGrounds)
 
     [HotPath]
     public static TerrainLook Of(TerrainFarField? far, double3 eye)
@@ -73,6 +77,15 @@ internal readonly record struct TerrainLook
     public static float3 OriginOf(double3 eye, double cellsPerMetre)
     {
         return new float3((float)Remainder(eye.X * cellsPerMetre), (float)Remainder(eye.Y * cellsPerMetre), (float)Remainder(eye.Z * cellsPerMetre));
+
+        static double Remainder(double value) => value - (Math.Floor(value / Period) * Period);
+    }
+
+    // Where the eye is in a pattern's tiles, by its own size and not the far field's, which differs with the Graphics Quality.
+    public static float4 PatternsOf(double3 eye, double metres)
+    {
+        const int Period = ClassGrounds.PatternPeriod;
+        return new float4((float)Remainder(eye.X / metres), (float)Remainder(eye.Y / metres), (float)Remainder(eye.Z / metres), (float)(1 / metres));
 
         static double Remainder(double value) => value - (Math.Floor(value / Period) * Period);
     }
@@ -115,6 +128,19 @@ internal struct ClassColours : IEquatable<ClassColours>
     public readonly bool Equals(ClassColours other) => ((ReadOnlySpan<uint4>)this).SequenceEqual(other);
 
     public override readonly bool Equals(object? obj) => obj is ClassColours other && Equals(other);
+
+    public override readonly int GetHashCode() => this[0].GetHashCode();
+}
+
+// 64 rows, one for each class (ClassGrounds.Liven).
+[InlineArray(64)]
+internal struct ClassLooks : IEquatable<ClassLooks>
+{
+    private uint4 _first;
+
+    public readonly bool Equals(ClassLooks other) => ((ReadOnlySpan<uint4>)this).SequenceEqual(other);
+
+    public override readonly bool Equals(object? obj) => obj is ClassLooks other && Equals(other);
 
     public override readonly int GetHashCode() => this[0].GetHashCode();
 }
