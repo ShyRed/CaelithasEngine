@@ -1,6 +1,6 @@
 # B12: swinging chains, for hair, cloaks, tails and banners
 
-Status: **accepted** on 2026-12-30, not begun · Slice B12 of [M4](m4-bodies-in-motion.md), needed by B9. [M] measured, [S] from a source's summary, [calc] reckoned, [A] judgement.
+Status: **accepted** on 2026-12-30; chains, the air at a place and the rope built ([swinging-chains.md](../design/swinging-chains.md)), banner, tail and ears next · Slice B12 of [M4](m4-bodies-in-motion.md), needed by B9. [M] measured, [S] from a source's summary, [calc] reckoned, [A] judgement.
 
 **At the end:** what hangs swings: a banner on the tower in the wind, the deer's tail and ears, the horse's mane, a cloak.
 
@@ -11,6 +11,11 @@ Status: **accepted** on 2026-12-30, not begun · Slice B12 of [M4](m4-bodies-in-
 - **A small first part before the horse:** banner, deer's tail and ears. Never before the person's trial, its camera and the feet of the gait.
 - **The first cloak reaches to the knee.** To the calf it lies under whoever rides.
 - **No real cloth now.** It is looked at again once a cloak on chains has been seen.
+
+Changed while building part 1 (orchestrator, 2026-12-30):
+
+- **The air follows the gusts over the grass,** not the trees' formula, as those are the only gusts that have a place.
+- **The threads between chains come with the banner,** not with the cloak: four loose chains in one wind open like a curtain. Shapes to bump against stay with the cloak.
 
 ## The system
 
@@ -45,7 +50,7 @@ Later: ponytail, beard, mane, a hood's tail, a long skirt. **What a game sets** 
 
 ## Wind
 
-Today `Renderer.Wind` is one direction, speed and gusts for the whole picture, and only the foliage shader works out the gusts (its twin on the processor: `FoliageWind`). So the first part brings the air at a place and time by the same formula, or the banner blows against the grass. Linked chains take air by how squarely they face it, and flutter by our noise. M4's weather core later gives `IAtmosphere.Wind(position, altitude, time)`, handed in the same way.
+Today `Renderer.Wind` is one direction, speed and gusts for the whole picture, and only the foliage shader works out the gusts (its twin on the processor: `FoliageWind`). So the first part brings the air at a place (`Renderer.WindAt`), or the banner blows against the grass. It follows the gusts that travel over the grass, not the trees': those have a phase drawn by lot for each tree and know no place. Linked chains take air by how squarely they face it, and flutter by our noise. M4's weather core later gives `IAtmosphere.Wind(position, altitude, time)`, handed in the same way.
 
 ## Parts
 
@@ -60,7 +65,7 @@ Today `Renderer.Wind` is one direction, speed and gusts for the whole picture, a
 
 ## Cost
 
-A joint takes about 0.1 µs a step with five shapes to bump against [A]: measure that first. At 30 Frames a second a cloak with a hood's tail (30 joints) then takes 0.01 ms, and 20 of them 0.24; a deer's ears and tail 0.002 [calc].
+A joint takes 0.06 to 0.11 µs a step without shapes to bump against ([measured](../design/swinging-chains.md#cost)); with five of them about 0.1 µs was assumed [A]: measure again in part 2. At 30 Frames a second a cloak with a hood's tail (30 joints) then takes 0.01 ms, and 20 of them 0.24; a deer's ears and tail 0.002 [calc].
 
 **The dear part is the shadow:** what moves has its shadow drawn anew. One moving body cost 0.19 ms at Low on the AMD integrated GPU [M], and a banner in the wind never rests.
 

@@ -1,0 +1,222 @@
+using Brutal.Numerics;
+using CaelithasEngine.Core.Generation;
+
+namespace CaelithasEngine.Procedural.Textures;
+
+/// <summary>Ground of loose stones lying on each other, large ones between small ones: cinder, broken lava, scree or a river's gravel.</summary>
+/// <remarks>Lengths are in metres, colours linear, each part from 0 to 1. <see cref="GroundMaterials.Of(in RubbleGround, Seed, int, bool)"/> makes its maps.</remarks>
+/// <example>
+/// <code>
+/// var paleGravel = RubbleGround.RiverGravel with { Stone = new float3(0.4f, 0.38f, 0.34f) };
+/// </code>
+/// </example>
+public readonly record struct RubbleGround()
+{
+    /// <summary>The broken, clinkery lava of a flow some hundred years old: brown, full of holes, with lichen on top.</summary>
+    public static RubbleGround BrokenLava { get; } = new()
+    {
+        Smallest = 0.09, Largest = 0.48, Coarse = 0.9, DepthMetres = 0.24, Roughness = 1, Stone = new float3(0.040f, 0.033f, 0.026f), Other = new float3(0.056f, 0.036f, 0.025f),
+        OtherShare = 0.2, Lichen = 0.6,
+    };
+
+    /// <summary>Cinder, what a volcano throws out: black grains and red-brown ones of 1 to 5 centimetres.</summary>
+    public static RubbleGround Cinder { get; } = new()
+    {
+        TileMetres = 2, Smallest = 0.024, Largest = 0.055, Coarse = 0.12, DepthMetres = 0.036, Roughness = 0.8, Stone = new float3(0.049f, 0.042f, 0.036f),
+        Other = new float3(0.084f, 0.046f, 0.033f), OtherShare = 0.35,
+    };
+
+    /// <summary>A river's gravel: grey and brown pebbles, worn round.</summary>
+    public static RubbleGround RiverGravel { get; } = new()
+    {
+        TileMetres = 2, Smallest = 0.03, Largest = 0.12, Coarse = 0.5, DepthMetres = 0.05, Roughness = 0.1, Rounded = 0.9, Stone = new float3(0.20f, 0.19f, 0.17f),
+        Other = new float3(0.22f, 0.15f, 0.10f), OtherShare = 0.3,
+    };
+
+    /// <summary>How much ground a tile covers, from 0.25 to 32: 4 by default, a terrain's.</summary>
+    public double TileMetres { get; init; } = 4;
+
+    /// <summary>The width of its small stones, at least a 200th of a tile.</summary>
+    public double Smallest { get; init; } = 0.09;
+
+    /// <summary>The width of its large stones, up to a quarter of a tile.</summary>
+    public double Largest { get; init; } = 0.4;
+
+    /// <summary>How much of it the large ones cover, from 0 to 1.</summary>
+    public double Coarse { get; init; } = 0.5;
+
+    /// <summary>How round they are worn, from 0, broken, to 1.</summary>
+    public double Rounded { get; init; }
+
+    /// <summary>How full of holes and lumps they are, from 0, smooth, to 1, clinker.</summary>
+    public double Roughness { get; init; } = 0.4;
+
+    /// <summary>From the deepest gap to the highest stone.</summary>
+    public double DepthMetres { get; init; } = 0.2;
+
+    /// <summary>The mean colour of most of the stones.</summary>
+    public float3 Stone { get; init; } = new(0.15f, 0.13f, 0.11f);
+
+    /// <summary>The mean colour of the others.</summary>
+    public float3 Other { get; init; } = new(0.15f, 0.11f, 0.08f);
+
+    /// <summary>How many are of the other colour, from 0 to 1.</summary>
+    public double OtherShare { get; init; } = 0.2;
+
+    /// <summary>How much of their tops pale lichen covers, from 0 to 1.</summary>
+    public double Lichen { get; init; }
+}
+
+/// <summary>Kinds of bare ground as material Recipes, for a terrain's layers.</summary>
+/// <remarks>
+/// A material repeats once in the kind's own <c>TileMetres</c>, so on a terrain its texture scale is <c>TerrainMaterial.TileSize / TileMetres</c>, a whole
+/// number, and its height scale <c>DepthMetres / TileMetres</c>.
+/// </remarks>
+/// <example>
+/// <code>
+/// var maps = new MaterialTextureGenerator().Generate(GroundMaterials.Of(RubbleGround.Cinder, Seed.From(5), 1024), context);
+/// var cinder = renderer.CreateMaterial(maps, textureScale: new float2(2, 2), heightScale: 0.018f);
+/// terrain.Material = usual with { Classes = grounds.With("ash", new ClassGround(new TerrainLayer(cinder), maps.MeanColour())) };
+/// </code>
+/// </example>
+public static class GroundMaterials
+{
+    // Pale grey-green crusts, dark and light.
+    private static readonly float3 LichenDark = new(0.115f, 0.120f, 0.084f);
+    private static readonly float3 LichenLight = new(0.40f, 0.40f, 0.27f);
+
+    /// <summary>Loose stones, as a Recipe.</summary>
+    /// <param name="ground">What it is like.</param>
+    /// <param name="seed">Picks where everything lies.</param>
+    /// <param name="size">Texels along each side (<see cref="MaterialRecipe.Size"/>).</param>
+    /// <param name="isPlain">For weak GPUs: its gaps are dark in the colour itself, so that colour and normal map are enough, with
+    /// <see cref="MaterialTextures.MeanRoughness"/> for all of it. It is also more even, as nothing hides its repeat there. False by default.</param>
+    /// <exception cref="ArgumentOutOfRangeException">A value of <paramref name="ground"/> is out of its range.</exception>
+    public static MaterialRecipe Of(in RubbleGround ground, Seed seed, int size, bool isPlain = false)
+    {
+        Range(ground.TileMetres, 0.25, 32, nameof(ground.TileMetres));
+        Range(ground.Largest, ground.TileMetres / 200, ground.TileMetres / 4, nameof(ground.Largest));
+        Range(ground.Smallest, ground.TileMetres / 200, ground.Largest, nameof(ground.Smallest));
+        Range(ground.DepthMetres, 0, ground.TileMetres / 4, nameof(ground.DepthMetres));
+        Range(ground.Coarse, 0, 1, nameof(ground.Coarse));
+        Range(ground.Rounded, 0, 1, nameof(ground.Rounded));
+        Range(ground.Roughness, 0, 1, nameof(ground.Roughness));
+        Range(ground.OtherShare, 0, 1, nameof(ground.OtherShare));
+        Range(ground.Lichen, 0, 1, nameof(ground.Lichen));
+        Colour(ground.Stone, nameof(ground.Stone));
+        Colour(ground.Other, nameof(ground.Other));
+        return new MaterialRecipe(seed, Rubble(ground, isPlain), size);
+    }
+
+    private static TextureGraph Rubble(RubbleGround ground, bool isPlain)
+    {
+        var g = new TextureGraphBuilder();
+        var tile = ground.TileMetres;
+        int Cells(double metres) => Math.Clamp((int)Math.Round(tile / metres), 1, 512);
+        var grain = g.Noise(NoiseKind.Fbm, Cells(0.7 * ground.Smallest), 4, 1);
+
+        // Three sizes, each lying over the next smaller, and what is between the smallest. Where few are large the smaller ones make the relief.
+        var even = 1 - ground.Coarse;
+        var stones = g.Levels(g.Noise(NoiseKind.Fbm, Cells(1.5 * ground.Smallest), 3, 2), 0, 1, 0, 0.06);
+        var numbers = g.Constant(0);
+        ReadOnlySpan<(double Width, double Cover, double Top)> sizes =
+        [
+            (ground.Largest, 3 * ground.Coarse, 1), (Math.Sqrt(ground.Largest * ground.Smallest), 2.6, 0.72 + (0.26 * even)), (ground.Smallest, 1.9, 0.5 + (0.3 * even)),
+        ];
+        for (var k = 0; k < sizes.Length; k++)
+        {
+            var radius = 0.5 * sizes[k].Width / tile;
+            var options = new SplatOptions
+            {
+                Shape = SplatShape.Stone, Size = radius, SizeJitter = 0.55, Stretch = 1.3, HeightJitter = 0.5, Rounded = ground.Rounded, Seed = (uint)(3 + k),
+
+                // A stone is 0.7 of the widest on average, and as it is longer than wide and cut off at its sides, that comes out even.
+                Count = Math.Min(65_536, (int)Math.Round(sizes[k].Cover / (Math.PI * 0.5 * radius * radius))),
+            };
+            var tops = g.Levels(g.Splat(options), 0, 1, 0, sizes[k].Top);
+            var above = g.Levels(g.Blend(BlendMode.Subtract, tops, stones), 0, 1e-5);
+            numbers = g.Blend(BlendMode.Lerp, numbers, g.Splat(options with { Output = SplatOutput.Number }), above);
+            stones = g.Blend(BlendMode.Max, stones, tops);
+        }
+
+        // Lumps and holes, on the stones alone.
+        var on = g.Levels(stones, 0.05, 0.2);
+        var holes = g.Levels(g.Worley(WorleyKind.F1, Cells(0.4 * ground.Smallest), 6), 0.08, 0.42, 1, 0);
+        holes = g.Blend(BlendMode.Multiply, holes, g.Levels(g.Noise(NoiseKind.Fbm, Cells(3 * ground.Smallest), 3, 12), 0.47, 0.62));
+        var lumps = g.Noise(NoiseKind.Ridged, Cells(2 * ground.Smallest), 4, 7);
+        var rough = g.Blend(BlendMode.Multiply, Sum(g, (g.Constant(1), -0.35), (grain, 0.22), (holes, -0.13), (lumps, 0.30)), on);
+        var height = g.Levels(Sum(g, (stones, 0.74), (g.Noise(NoiseKind.Fbm, 3, 3, 8), 0.26), (rough, ground.Roughness)), 0, 1);
+
+        var other = g.Levels(Sum(g, (numbers, 1), (g.Noise(NoiseKind.Fbm, 4, 3, 9), 0.5)), 1.22 - ground.OtherShare, 1.28 - ground.OtherShare);
+        var colour = g.Blend(BlendMode.Lerp, Shades(g, height, ground.Stone, 0.08f, 0.55f, 1.2f, 2.4f), Shades(g, height, ground.Other, 0.08f, 0.55f, 1.2f, 2.4f), other);
+
+        // Each stone a shade of its own.
+        colour = Shade(g, colour, g.Waves(numbers, 7), 0.5, 1.5);
+        colour = Shade(g, colour, g.Levels(grain, 0.25, 0.75), 1 - (0.25 + (0.3 * ground.Roughness)), 1 + 0.25 + (0.3 * ground.Roughness));
+        colour = Shade(g, colour, holes, 1, 1 - (0.55 * ground.Roughness));
+        var lichen = Lichen(g, grain, ground.Lichen, 3, Cells(1.7 * ground.Smallest), g.Levels(height, 0.32, 0.6), 10, isPlain);
+        colour = Grown(g, colour, grain, lichen);
+        return Built(g, colour, height, height, g.Blend(BlendMode.Lerp, g.Constant(0.78 + (0.14 * ground.Roughness)), g.Constant(0.95), lichen), ground.DepthMetres / tile, 0.25 * ground.Largest / tile, isPlain);
+    }
+
+    // smooth: the height that is lit. The gaps' darkness is in the colour too, as sunlight reaches into every gap where nothing casts a shadow: half of it
+    // beside the occlusion map, all of it without one.
+    private static TextureGraph Built(TextureGraphBuilder g, TextureNode colour, TextureNode height, TextureNode smooth, TextureNode roughness, double depth, double reach, bool isPlain)
+    {
+        var open = g.HeightToAO(height, Math.Clamp(reach, 0.002, 0.25), depth);
+        var shaded = Shade(g, colour, g.Levels(open, 0.35, 0.9), isPlain ? 0.1 : 0.3, 1);
+        return g.Build(new MaterialChannels(shaded, g.HeightToNormal(smooth, depth), height, roughness, isPlain ? g.Constant(1) : open, g.Constant(0)));
+    }
+
+    private static TextureNode Sum(TextureGraphBuilder g, params ReadOnlySpan<(TextureNode Node, double Share)> parts)
+    {
+        var sum = g.Constant(0);
+        foreach (var (node, share) in parts)
+        {
+            sum = g.Blend(share < 0 ? BlendMode.Subtract : BlendMode.Add, sum, node, opacity: Math.Abs(share));
+        }
+
+        return sum;
+    }
+
+    // A colour by height: so many times as bright in the gaps, low down, high up and on the tops.
+    private static TextureNode Shades(TextureGraphBuilder g, TextureNode height, float3 colour, float gap, float low, float high, float top) =>
+        g.Map(height, [Stop(0, colour * gap), Stop(0.28, colour * low), Stop(0.6, colour * high), Stop(1, colour * top)]);
+
+    // So many times as bright where the tile is 0 and where it is 1.
+    private static TextureNode Shade(TextureGraphBuilder g, TextureNode colour, TextureNode by, double least, double most) =>
+        g.Blend(BlendMode.Multiply, colour, g.Levels(by, 0, 1, least, most));
+
+    // Crusts with a crisp rim, in groups, only where there is light and air.
+    private static TextureNode Lichen(TextureGraphBuilder g, TextureNode grain, double share, int groups, int crusts, TextureNode where, uint seed, bool isEven)
+    {
+        if (share <= 0)
+        {
+            return g.Constant(0);
+        }
+
+        var crust = g.Levels(g.Warp(g.Noise(NoiseKind.Fbm, crusts, 4, seed), grain, 0.004), 0.60 - (0.12 * share), 0.63 - (0.12 * share));
+        return g.Blend(BlendMode.Multiply, g.Blend(BlendMode.Multiply, crust, g.Levels(g.Noise(NoiseKind.Fbm, groups, 4, seed + 1), 0.42, 0.56, isEven ? 0.4 : 0, isEven ? 0.6 : 1)), where);
+    }
+
+    private static TextureNode Grown(TextureGraphBuilder g, TextureNode colour, TextureNode grain, TextureNode lichen) =>
+        g.Blend(BlendMode.Lerp, colour, g.Map(grain, [Stop(0.25, LichenDark), Stop(0.75, LichenLight)]), lichen, opacity: 0.75);
+
+    private static ColourStop Stop(double at, float3 colour) => new(at, colour.X, colour.Y, colour.Z);
+
+    private static void Range(double value, double least, double most, string name)
+    {
+        if (!(value >= least && value <= most))
+        {
+            throw new ArgumentOutOfRangeException(name, value, $"{name} is from {least} to {most} here.");
+        }
+    }
+
+    private static void Colour(float3 value, string name)
+    {
+        if (!(value is { X: >= 0 and <= 1, Y: >= 0 and <= 1, Z: >= 0 and <= 1 }))
+        {
+            throw new ArgumentOutOfRangeException(name, value, $"{name} is a linear colour, each part from 0 to 1.");
+        }
+    }
+}

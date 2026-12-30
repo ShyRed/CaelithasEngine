@@ -291,7 +291,7 @@ _Avoid_: SDF, metaballs, CSG tree, model
 
 **Loft**:
 A part of a Shape that runs smoothly through a row of Stations: a trunk, a leg, a root, a jug's body.
-_Avoid_: tube, sweep (that follows a curve with one Profile), generalised cylinder
+_Avoid_: tube, sweep (one outline that follows a curve), generalised cylinder
 
 **Station**:
 A cross-section of a Loft: its middle, which way is up in it, and how far the skin reaches above, below and to the side. Places along a Loft are counted in Stations.
@@ -302,15 +302,19 @@ How wide two parts of a Shape flow into one another where they meet, or how roun
 _Avoid_: smoothing, fillet, smooth union
 
 **Profile**:
-A flat outline, with holes if need be, that is given depth, turned round an axis or swept along a curve into a solid with exact edges.
+A flat outline, with holes if need be, that is given depth: a wall with a window, a board, a plate. Its edges are exact, and its collider has the holes too.
 _Avoid_: outline (the Anime preset's line), polygon, sketch
+
+**Sheet**:
+Rows and columns of triangles laid straight on a surface, with a thickness and hems if need be: a tunic, a banner, a helm, a bucket. For what is too thin for a Shape's grid. Not a Contact Sheet, which is a picture.
+_Avoid_: patch, cloth (that is what it may look like), shell, surface (that is what it is laid on)
 
 **Shape Class**:
 The family a rock Recipe starts from (Boulder, Slab, Pebble or Cliff Chunk): which signed distance field its Generator builds, with that family's default size, fractures, strata and budgets.
 _Avoid_: rock type, archetype, preset (that is a Shading Preset)
 
 **Texture Graph**:
-An immutable C# value of tileable, pure ops over float tiles (noise, Worley, gradient, splat, blend, warp, blur, levels, map, height-to-normal, curvature, height-to-AO) that a material Recipe carries. Every op tiles by a whole period, so the maps it makes repeat without seams.
+An immutable C# value of tileable, pure ops over float tiles (noise, Worley, waves, gradient, splat, blend, warp, blur, levels, map, height-to-normal, curvature, height-to-AO) that a material Recipe carries. Every op tiles by a whole period, so the maps it makes repeat without seams.
 _Avoid_: shader graph, node graph (alone), substance
 
 **Material Bundle**:
@@ -836,6 +840,10 @@ _Avoid_: golem, stone golem, rock monster
 One kind of animal as numbers alone: its parts with their cross-sections, its joints, which parts are legs, its mass and how it walks. All lengths are shares of its height. `AnimalPlan` holds it, and another kind is another plan.
 _Avoid_: archetype, species (that is what it is of), template
 
+**Coat**:
+The colours of an animal's fur as data: one all over, and zones on the parts of its Body Plan. Look only. `AnimalCoat` holds it.
+_Avoid_: skin (a Skin is a UI theme), pelt, livery
+
 **Skeleton**:
 A Creature's bones and legs at rest, with parents before their children, and which bone is its head. Gameplay Output of the Creature's Generator. Not a Tree Skeleton, which nothing is posed by.
 _Avoid_: rig, armature
@@ -851,6 +859,14 @@ _Avoid_: animation (alone), motion, take
 **Pose Layer**:
 Some bones of a body, such as an arm, that play a Clip over what a gait or an earlier layer makes of them.
 _Avoid_: animation track, override, slot
+
+**Chain**:
+Bones that hang one on another and swing: each lags behind what it hangs on, falls, takes the wind and may be pulled back to its place in the pose. A rope, a tail and a strip of a banner are Chains.
+_Avoid_: spring bone, jiggle bone, dynamic bone, physics bone
+
+**Chain Plan**:
+Which bones of a body are Chains and how each joint swings: its pull back, drag, weight, mass, air and flutter. Data that a game sets.
+_Avoid_: spring settings, chain config
 
 **Posed Mesh**:
 A mesh whose vertices hang on bones, drawn in the shape a Pose, or any other set of bones, bends it into. An animal, a rope and a crane's arm are alike to it.

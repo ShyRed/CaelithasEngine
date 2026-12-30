@@ -103,7 +103,7 @@ internal readonly record struct CameraStop(
     private const string AtPlace = "at:";
 
     // at:<latitude>,<longitude>,<azimuth>[,<height>[,<pitch>[,<minutes>]]], in degrees, metres and minutes after sunrise there:
-    // the same place on another ground. On another world the time goes on, so its minutes count for nothing.
+    // the same place on another ground.
     private static CameraStop ParsePlace(string value)
     {
         var parts = value[AtPlace.Length..].Split(',');

@@ -1,10 +1,13 @@
+using System.Collections.Immutable;
 using System.Runtime.InteropServices;
 using Brutal.Numerics;
 using Brutal.VulkanApi;
 using Brutal.VulkanApi.Vma;
+using CaelithasEngine.Animation;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Platform;
+using CaelithasEngine.Procedural.Creatures;
 using CaelithasEngine.Rendering.Devices;
 using CaelithasEngine.Rendering.Graph;
 using CaelithasEngine.Rendering.Materials;
@@ -1189,6 +1192,11 @@ public sealed unsafe class ViewTests : IDisposable
         var box = views.Sun[layer].Box(size);
         var scrolledCascade = views.Sun[layer];
 
+        if (stillNear)
+        {
+            AssertARestingChainCostsNothing(host, views, bending, tube);
+        }
+
         // Drawn whole with a rigid mesh in the bent one's place, so that a caster both draws would miss shows too.
         renderer.RemoveMesh(bending);
         renderer.AddMesh(renderer.CreateMesh(tube.Baked(far), tube.Indices, tube.Levels), new UniversePosition(zone, new double3(-3, 0, -4)));
@@ -1223,6 +1231,57 @@ public sealed unsafe class ViewTests : IDisposable
 
         Assert.True(differ <= size * size / 1000, $"{differ} texels of the cached cascade differ from it drawn whole.");
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+    }
+
+    // The tube as a chain that hangs (SwingingChains). While the air moves it, it is bent every Frame and its shadow drawn anew. Once it has come
+    // to rest in still air every Frame gives the same pose, to the bit: nothing is bent, and its shadow counts as one that stands still.
+    private static void AssertARestingChainCostsNothing(TestHost host, ViewPass views, MeshInstance hanging, LimbMesh tube)
+    {
+        var joints = tube.Bones.Joints;
+        var skeleton = new Skeleton([.. joints.Select(static (joint, i) => new Bone(i - 1, joint))], []);
+        ImmutableArray<string> names = [.. joints.Select(static (_, i) => $"bone{i}")];
+        var plan = new ChainPlan { Chains = [new Chain(names.RemoveAt(0))], Joint = new ChainJoint { Air = 1, Drag = 3 } };
+        var chains = new SwingingChains(skeleton, new BoneNames(names), plan);
+        var pose = new Pose(skeleton);
+        for (var f = 0; f < 4; f++)
+        {
+            Swing(8 + f);
+            Draw();
+            Assert.True(views.BentVertices > 0, "The wind moved it, and it wasn't bent.");
+        }
+
+        Assert.True(hanging.CastMoves);
+        for (var f = 0; f < 3_000 && !chains.IsAtRest; f++)
+        {
+            Swing(0);
+        }
+
+        Assert.True(chains.IsAtRest, "It never came to rest.");
+        Draw();
+        var still = pose.Bones.ToArray();
+        for (var f = 0; f <= SunShadows.RestFrames; f++)
+        {
+            Swing(0);
+            Assert.Equal(still, pose.Bones.ToArray());
+            Draw();
+            Assert.Equal(0, views.BentVertices);
+        }
+
+        Assert.False(hanging.CastMoves, "At rest its shadow is still drawn anew.");
+
+        // One Frame at a time: each is read back into one buffer.
+        void Draw()
+        {
+            host.Client.RunFrame();
+            host.Game.Rendering.Gpu.Device.WaitIdle();
+        }
+
+        // The tube stands on its foot, so this one falls upwards.
+        void Swing(double wind)
+        {
+            chains.Apply(pose, new double3(0, 9.81, 0), new double3(wind, 0, 0), 1.0 / 60);
+            hanging.SetPose(pose.Bones);
+        }
     }
 
     // What moves is drawn over Still Maps, and the shadow maps come out the same as when all of a cascade's casters are drawn

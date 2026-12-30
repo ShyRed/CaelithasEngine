@@ -21,7 +21,7 @@ internal sealed class PlayerFigure(GameContext game) : IDisposable
     // Half a turn a third of a second.
     private const double TurnSpeed = 9;
 
-    private StoneFigures? _stones;
+    private Figures? _stones;
     private double3 _heading;
 
     // Whether all of it is there.
@@ -49,17 +49,17 @@ internal sealed class PlayerFigure(GameContext game) : IDisposable
     }
 
     // Asks for its stones with the first call. Before it is seen too, so that it is there once the camera has come behind.
-    public StoneFigures Make()
+    public Figures Make()
     {
         var stones = _stones ??= Create(game);
         stones.Make();
         return stones;
     }
 
-    private static StoneFigures Create(GameContext game)
+    private static Figures Create(GameContext game)
     {
         var recipe = StoneWalkerRecipe.From(legs: 2, Seed.From(7)) with { HipHeight = HipHeight, Pace = Pace };
-        return new StoneFigures(game, [new StoneWalkerGenerator().Generate(recipe, new GenContext(new GenScratch(0)))]);
+        return new Figures(game, [WalkerBody.Of(recipe, new GenContext(new GenScratch(0)))]);
     }
 
     // Not drawn from now on.

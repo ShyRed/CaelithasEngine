@@ -63,9 +63,9 @@ public sealed class WalkerSystem : ITickSystem
         ArgumentNullException.ThrowIfNull(world);
         ArgumentNullException.ThrowIfNull(rules);
         _rules = rules;
-        (_rows, _last) = (new WalkerState[rules.Recipes.Length], new WalkerState[rules.Recipes.Length]);
-        _starts = new double2[rules.Recipes.Length];
-        for (var i = 0; i < rules.Recipes.Length; i++)
+        (_rows, _last) = (new WalkerState[rules.Bodies.Length], new WalkerState[rules.Bodies.Length]);
+        _starts = new double2[rules.Bodies.Length];
+        for (var i = 0; i < rules.Bodies.Length; i++)
         {
             world.Create(new Walker(i, default, default, 0, 0), default(WalkerMind));
         }
@@ -269,7 +269,10 @@ public sealed class WalkerSystem : ITickSystem
             if (other.Walker.Id != id && Dot(other.Walker.Direction, other.Walker.Direction) > 0)
             {
                 var way = ground.PlaceAt(other.Walker.Direction) - at;
-                room = Math.Min(room, Math.Sqrt(Dot(way, way)) - _rules.Bodies[other.Walker.Id].Radius);
+
+                // It comes on until it has stopped too, so each leaves the other that much.
+                var stops = other.Walker.Speed * other.Walker.Speed / (2 * Push);
+                room = Math.Min(room, Math.Sqrt(Dot(way, way)) - _rules.Bodies[other.Walker.Id].Radius - stops);
             }
         }
 
@@ -285,11 +288,14 @@ public sealed class WalkerSystem : ITickSystem
     // An open place some way off, in a few tries; with none it stands a little longer and tries again.
     private void PickGoal(WalkerGround ground, int id, double2 place, double radius, ref WalkerMind mind)
     {
+        // Somewhere on the meadow, or for hinds that keep to a place somewhere there, and then rather nearer.
+        var (middle, within) = _rules.Bodies[id].Animal is not null && _rules.HindsAt is { Within: < Reach } at ? (_starts[id], at.Within) : (default, Reach);
+        var least = Math.Min(8, within / 2);
         for (var i = 0; i < 8; i++)
         {
-            var goal = new double2((2 * Draw(id, ref mind)) - 1, (2 * Draw(id, ref mind)) - 1) * Reach;
+            var goal = middle + (new double2((2 * Draw(id, ref mind)) - 1, (2 * Draw(id, ref mind)) - 1) * within);
             var way = goal - place;
-            if (Dot(way, way) is > 8 * 8 and < 40 * 40 && ground.Clearance(goal) >= radius + Room)
+            if (Dot(way, way) is var far && far > least * least && far < 40 * 40 && ground.Clearance(goal) >= radius + Room)
             {
                 (mind.Goal, mind.Patience) = (goal, 90);
                 return;
@@ -299,12 +305,18 @@ public sealed class WalkerSystem : ITickSystem
         mind.Rest = 1;
     }
 
-    private double Draw(int id, ref WalkerMind mind) => _rules.Recipes[id].Seed.Derive("way").At(mind.Drawn++).ToUnitDouble();
+    private double Draw(int id, ref WalkerMind mind) => _rules.Bodies[id].Seed.Derive("way").At(mind.Drawn++).ToUnitDouble();
 
     // In rows of three in the open meadow, on the slope to the forest: the nearest place there with room for it.
     private double2 PickStart(WalkerGround ground, int id)
     {
         var wanted = (Turned(255) * (12 + (7 * (id % 3)))) + (Turned(345) * (9 - (8 * (id / 3))));
+        if (_rules.Bodies[id].Animal is not null && _rules.HindsAt is { } at)
+        {
+            // Side by side across the way there, each a little further back.
+            wanted = (Turned(at.Bearing) * (at.Metres + (1.5 * id))) + (Turned(at.Bearing + 90) * (3.5 * id));
+        }
+
         var place = wanted;
         for (var i = 1; i < 2_000 && !HasRoom(place); i++)
         {

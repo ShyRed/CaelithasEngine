@@ -52,6 +52,12 @@ public enum MaterialTemplate
 
     /// <summary>Coarse woven cloth, such as linen or sacking: threads both ways, uneven, with a few stains. One repeat is 6 cm.</summary>
     Cloth,
+
+    /// <summary>
+    /// A short coat's hair lying along the tile from left to right, in tufts: a grey of about 0.7 on average that a coat's colours, such as
+    /// an animal's vertex colours, are multiplied by. One repeat is about half a metre.
+    /// </summary>
+    Fur,
 }
 
 /// <summary>The input of a material Generator: its Seed, a texture graph and the maps' size.</summary>

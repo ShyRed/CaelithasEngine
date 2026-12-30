@@ -1,0 +1,653 @@
+using System.Numerics;
+using Brutal.Numerics;
+using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Procedural.Creatures;
+using CaelithasEngine.Procedural.Noise;
+
+namespace CaelithasEngine.Animation;
+
+/// <summary>Lets the bones of a <see cref="ChainPlan"/> swing: they lag behind what they hang on, fall, take the wind and come back to their pose.</summary>
+/// <remarks>
+/// <para>
+/// It is look alone: no Tick, no Gameplay and no network reads it. It goes over a pose last, after the gait and its <see cref="PoseLayers"/>.
+/// What hangs on no body has a <see cref="Skeleton"/> without legs: what carries it as bone 0, and its chains.
+/// </para>
+/// <para>
+/// It moves in steps of <see cref="StepSeconds"/>, and what is drawn lies between the last two, so it swings alike at any rate of Frames. A
+/// Frame longer than <see cref="MaxSteps"/> steps loses the rest of its time. No bone ever changes its length.
+/// </para>
+/// <para>Owned by one thread. <see cref="Apply"/> allocates nothing. See docs/design/swinging-chains.md.</para>
+/// </remarks>
+/// <example>
+/// <code>
+/// var swinging = new SwingingChains(hind.Skeleton, hind.Names, tail);
+///
+/// // Each Frame, last of all; gravity and wind in the axes of the pose's origin:
+/// driver.Advance(ground, motion, seconds);
+/// swinging.Apply(driver.Pose, gravity, wind, seconds);
+/// </code>
+/// </example>
+public sealed class SwingingChains
+{
+    /// <summary>How long a step is.</summary>
+    public const double StepSeconds = 1.0 / 120;
+
+    /// <summary>The most steps a Frame takes.</summary>
+    public const int MaxSteps = 8;
+
+    private const float Step = (float)StepSeconds;
+
+    // Farther than this since the last Frame, or turned by more than a quarter: a jump, not a movement.
+    private const float Jump = 2;
+
+    // Slower than this for so many steps, in air that is still: at rest. A swing is that slow for so long only when it is under a millimetre.
+    private const float RestSpeed = 0.001f;
+    private const int RestSteps = 30;
+
+    // The unrest in the air moves with it, a little slower as cloth holds it up, and repeats after so many cells.
+    private const double Drift = 0.7;
+    private const uint Cells = 64;
+
+    private readonly Skeleton _skeleton;
+    private readonly Line[] _lines;
+    private readonly Link[] _links;
+    private readonly Point[] _points;
+
+    // Bones that hang on a chain's and don't swing themselves, parents first.
+    private readonly int[] _carried;
+
+    // Each bone's turn in the pose, seen from the bone it hangs on; and as it was when all came to rest.
+    private readonly Quaternion[] _turns;
+    private readonly Quaternion[] _restTurns;
+
+    // How each bone was turned when it was drawn last. A pose that still has it so was posed by nobody since.
+    private readonly Quaternion[] _drawn;
+
+    // For the longest chain: its bones' directions, how their pulls depend on each other, and the pulls.
+    private readonly Vector3[] _ways;
+    private readonly float[] _shares;
+    private readonly float[] _pulls;
+    private readonly NoiseKey _noise;
+
+    private double3 _origin;
+    private double _left;
+    private double _drift;
+    private bool _hasPose;
+    private int _still;
+    private Vector3 _pull;
+    private Vector3 _wind;
+
+    /// <summary>The chains of one body.</summary>
+    /// <param name="skeleton">Its bones.</param>
+    /// <param name="names">What they are called.</param>
+    /// <param name="plan">Which of them swing, and how.</param>
+    /// <param name="seed">Another one for each of several alike, so that they don't flutter in step.</param>
+    /// <exception cref="ArgumentException">There isn't one name for each bone, or the plan has bones that can't swing: the message says which.</exception>
+    public SwingingChains(Skeleton skeleton, BoneNames names, ChainPlan plan, Seed seed = default)
+    {
+        ArgumentNullException.ThrowIfNull(skeleton);
+        ArgumentNullException.ThrowIfNull(names);
+        ArgumentNullException.ThrowIfNull(plan);
+        var bones = skeleton.Bones;
+        if (names.All.Length != bones.Length)
+        {
+            throw new ArgumentException($"The skeleton has {bones.Length} bones, and there are {names.All.Length} names.", nameof(names));
+        }
+
+        if (plan.Chains.IsDefaultOrEmpty)
+        {
+            throw new ArgumentException("A plan needs a chain at least.", nameof(plan));
+        }
+
+        var isLeg = new bool[bones.Length];
+        foreach (var leg in skeleton.Legs)
+        {
+            (isLeg[leg.Upper], isLeg[leg.Lower], isLeg[leg.Foot]) = (true, true, true);
+            isLeg[leg.Cannon < 0 ? leg.Foot : leg.Cannon] = true;
+        }
+
+        var swings = new bool[bones.Length];
+        var (lines, links) = (new List<Line>(), new List<Link>());
+        foreach (var chain in plan.Chains)
+        {
+            if (chain.Bones.IsDefaultOrEmpty)
+            {
+                throw new ArgumentException("A chain needs a bone at least.", nameof(plan));
+            }
+
+            if (chain.Bones.All(name => names.IndexOf(name) >= 0))
+            {
+                Add(chain);
+            }
+        }
+
+        (_skeleton, _lines, _links) = (skeleton, [.. lines], [.. links]);
+        _points = new Point[_links.Length];
+        (_turns, _restTurns, _drawn) = (new Quaternion[bones.Length], new Quaternion[bones.Length], new Quaternion[bones.Length]);
+        var most = _lines.Length == 0 ? 0 : _lines.Max(static line => line.Count);
+        (_ways, _shares, _pulls) = (new Vector3[most], new float[most], new float[most]);
+        _noise = NoiseKey.From(seed.Derive("swinging chains"));
+
+        var carried = new List<int>();
+        for (var i = 1; i < bones.Length; i++)
+        {
+            if (!swings[i] && (swings[bones[i].Parent] || carried.Contains(bones[i].Parent)))
+            {
+                carried.Add(i);
+            }
+        }
+
+        _carried = [.. carried];
+        foreach (var line in _lines)
+        {
+            if (swings[line.On] || carried.Contains(line.On))
+            {
+                throw new ArgumentException($"The chain that begins with '{names.All[_links[line.First].Bone]}' hangs on another chain. Make them one, or hang it on the body.", nameof(plan));
+            }
+        }
+
+        void Add(Chain chain)
+        {
+            var count = chain.Bones.Length;
+            if (!chain.Joints.IsDefaultOrEmpty && chain.Joints.Length != count)
+            {
+                throw new ArgumentException($"The chain that begins with '{chain.Bones[0]}' has {count} bones and {chain.Joints.Length} joints. Give one for each bone, or none.", nameof(plan));
+            }
+
+            var first = links.Count;
+            var span = 0f;
+            for (var i = 0; i < count; i++)
+            {
+                var bone = names.IndexOf(chain.Bones[i]);
+                if (bone == 0 || isLeg[bone] || swings[bone])
+                {
+                    throw new ArgumentException($"'{chain.Bones[i]}' can't swing: it is {(bone == 0 ? "what everything else hangs on" : isLeg[bone] ? "a leg's, which the gait moves" : "in a chain already")}.", nameof(plan));
+                }
+
+                if (i > 0 && bones[bone].Parent != links[^1].Bone)
+                {
+                    throw new ArgumentException($"'{chain.Bones[i]}' doesn't hang on '{chain.Bones[i - 1]}'. The bones of a chain follow each other.", nameof(plan));
+                }
+
+                swings[bone] = true;
+                var rest = i < count - 1 ? bones[names.IndexOf(chain.Bones[i + 1])].Position - bones[bone].Position
+                    : chain.Tip != default ? chain.Tip
+                    : i > 0 ? bones[bone].Position - bones[bones[bone].Parent].Position : default;
+                var length = rest.Length();
+                if (!(length > 1e-4f && float.IsFinite(length)))
+                {
+                    throw new ArgumentException($"'{chain.Bones[i]}' has no length. Say where the last bone of its chain ends with Tip.", nameof(plan));
+                }
+
+                span += length;
+                links.Add(new Link(bone, rest, length, Checked(chain.Joints.IsDefaultOrEmpty ? plan.Joint : chain.Joints[i], chain.Bones[i]), span));
+            }
+
+            // Half of what each bone weighs is at either end of it.
+            var hasPullBack = false;
+            for (var i = first; i < links.Count; i++)
+            {
+                var link = links[i];
+                var mass = (link.Joint.Mass * link.Length) + (i + 1 < links.Count ? links[i + 1].Joint.Mass * links[i + 1].Length : 0);
+                links[i] = link with { Lightness = 2 / mass, Along = link.Along / span };
+                hasPullBack |= link.Joint.PullBack > 0;
+            }
+
+            var on = bones[links[first].Bone].Parent;
+            lines.Add(new Line { First = first, Count = count, On = on, Root = bones[links[first].Bone].Position - bones[on].Position, Span = span, HasPullBack = hasPullBack });
+        }
+
+        static ChainJoint Checked(ChainJoint joint, string bone)
+        {
+            var isRight = joint.PullBack is >= 0 and <= ChainJoint.MaxPullBack && joint.Drag >= 0 && float.IsFinite(joint.Weight) && joint.Mass > 0 && float.IsFinite(joint.Mass)
+                && joint.Air >= 0 && float.IsFinite(joint.Air) && joint.Flutter >= 0 && float.IsFinite(joint.Flutter);
+            return isRight ? joint : throw new ArgumentException(
+                $"'{bone}' has {joint}. Its mass is above 0, its pull back from 0 to {ChainJoint.MaxPullBack}, and nothing but its weight is below 0.", nameof(plan));
+        }
+    }
+
+    /// <summary>Whether all hangs still, so that every Frame gives the same pose.</summary>
+    public bool IsAtRest => _still >= RestSteps;
+
+    /// <summary>Lets them hang as the next pose has them, without a swing: for a body that begins anew somewhere else.</summary>
+    /// <remarks>A jump of more than 2 m, or by more than a quarter turn, from one Frame to the next is seen without it.</remarks>
+    public void Reset() => _hasPose = false;
+
+    /// <summary>Moves the chains on, and puts them over a pose.</summary>
+    /// <param name="pose">The pose, as this Frame's gait and layers left it. The chains' bones, and what hangs on them, are changed.</param>
+    /// <param name="pull">What they fall by, in m/s²: 9.81 downwards on Earth. In the axes of <see cref="Pose.Origin"/>, as is the wind.</param>
+    /// <param name="wind">The air about them, in m/s.</param>
+    /// <param name="seconds">The time since the last call; 0 while the game is paused.</param>
+    /// <exception cref="ArgumentException">The pose is another skeleton's.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="seconds"/> is negative, or something isn't a number.</exception>
+    [HotPath]
+    public void Apply(Pose pose, double3 pull, double3 wind, double seconds)
+    {
+        ArgumentNullException.ThrowIfNull(pose);
+        if (!ReferenceEquals(pose.Skeleton, _skeleton))
+        {
+            throw new ArgumentException("This pose is of another skeleton than the chains.", nameof(pose));
+        }
+
+        if (!(seconds >= 0 && double.IsFinite(seconds)))
+        {
+            throw new ArgumentOutOfRangeException(nameof(seconds), seconds, "Time goes on by 0 seconds or more.");
+        }
+
+        var (fall, air) = (Single(pull), Single(wind));
+        if (!float.IsFinite(fall.LengthSquared()) || !float.IsFinite(air.LengthSquared()))
+        {
+            throw new ArgumentOutOfRangeException(nameof(wind), "The pull and the wind are finite.");
+        }
+
+        var bones = pose.Writable;
+        TakeTurns(bones);
+        var axes = Single(pose.Axes);
+        var isJump = Hang(bones, axes, Single(pose.Origin - _origin));
+        _origin = pose.Origin;
+        if (!_hasPose)
+        {
+            Begin();
+        }
+        else if (isJump)
+        {
+            Carry();
+        }
+        else
+        {
+            Move(fall, air, seconds);
+        }
+
+        Draw(bones, Quaternion.Conjugate(axes));
+    }
+
+    // How the pose turns the chains' bones and what hangs on them, each seen from the bone before it. A rope or a banner that nobody poses keeps
+    // the turns it had at first: what it was last drawn as is no pose to come back to.
+    [HotPath]
+    private void TakeTurns(ReadOnlySpan<BoneTransform> bones)
+    {
+        foreach (ref readonly var link in _links.AsSpan())
+        {
+            Take(link.Bone, bones);
+        }
+
+        foreach (var bone in _carried)
+        {
+            Take(bone, bones);
+        }
+
+        void Take(int bone, ReadOnlySpan<BoneTransform> bones)
+        {
+            if (bones[bone].Rotation != _drawn[bone])
+            {
+                _turns[bone] = Quaternion.Conjugate(bones[_skeleton.Bones[bone].Parent].Rotation) * bones[bone].Rotation;
+            }
+        }
+    }
+
+    // Where each chain hangs now, counted from the body's place now, and all else counted from there too. moved: how far that went.
+    // Returns whether one of them jumped.
+    [HotPath]
+    private bool Hang(ReadOnlySpan<BoneTransform> bones, Quaternion axes, Vector3 moved)
+    {
+        var isJump = false;
+        foreach (ref var line in _lines.AsSpan())
+        {
+            ref readonly var on = ref bones[line.On];
+            (line.FromPlace, line.FromTurn) = (line.Place - moved, line.Turn);
+            line.StepPlace -= moved;
+            line.Place = Vector3.Transform(on.Position + Vector3.Transform(line.Root, on.Rotation), axes);
+            line.Turn = Quaternion.Normalize(axes * on.Rotation);
+
+            // Half a turn's cosine: under that of 45° it is more than a quarter turn. Written so that what isn't a number is a jump.
+            isJump |= !(Vector3.DistanceSquared(line.FromPlace, line.Place) <= Jump * Jump && MathF.Abs(Quaternion.Dot(line.FromTurn, line.Turn)) >= 0.70710678f);
+        }
+
+        return isJump;
+    }
+
+    // Everything as the pose has it, without speed.
+    [HotPath]
+    private void Begin()
+    {
+        foreach (ref var line in _lines.AsSpan())
+        {
+            line.StepPlace = line.Place;
+            Aim(line);
+            foreach (ref var point in _points.AsSpan(line.First, line.Count))
+            {
+                point.Offset = point.Before = Vector3.Transform(point.Aim, line.Turn);
+                point.Speed = default;
+            }
+        }
+
+        (_hasPose, _left, _still) = (true, 0, 0);
+    }
+
+    // Where the pose has each point of a chain, in the axes of the bone it hangs on.
+    [HotPath]
+    private void Aim(in Line line)
+    {
+        var (turn, offset) = (Quaternion.Identity, Vector3.Zero);
+        for (var i = line.First; i < line.First + line.Count; i++)
+        {
+            turn *= _turns[_links[i].Bone];
+            offset += Vector3.Transform(_links[i].Rest, turn);
+            _points[i].Aim = offset;
+        }
+    }
+
+    // Everything goes along with what it hangs on as if it were stiff, its speed too.
+    [HotPath]
+    private void Carry()
+    {
+        foreach (ref var line in _lines.AsSpan())
+        {
+            line.StepPlace = line.Place;
+            var turn = Quaternion.Normalize(line.Turn * Quaternion.Conjugate(line.FromTurn));
+            foreach (ref var point in _points.AsSpan(line.First, line.Count))
+            {
+                point.Offset = Vector3.Transform(point.Offset, turn);
+                point.Before = Vector3.Transform(point.Before, turn);
+                point.Speed = Vector3.Transform(point.Speed, turn);
+            }
+        }
+
+        _still = 0;
+    }
+
+    // As many steps as the time is good for, with what they hang on moved along evenly in between.
+    [HotPath]
+    private void Move(Vector3 pull, Vector3 wind, double seconds)
+    {
+        if (seconds <= 0 || (IsAtRest && IsAsItWas(pull, wind)))
+        {
+            return;
+        }
+
+        (_pull, _wind) = (pull, wind);
+        _turns.CopyTo(_restTurns, 0);
+        foreach (ref readonly var line in _lines.AsSpan())
+        {
+            if (line.HasPullBack)
+            {
+                Aim(line);
+            }
+        }
+
+        // The slack is for times that are a whole number of steps but for their rounding.
+        var due = _left + seconds;
+        var count = (int)Math.Min((due / StepSeconds) + 1e-6, int.MaxValue);
+        var left = Math.Clamp(due - (count * StepSeconds), 0, StepSeconds);
+        var (from, each) = count <= MaxSteps ? (-_left / seconds, StepSeconds / seconds) : (0, 1.0 / MaxSteps);
+        count = Math.Min(count, MaxSteps);
+        var speed = wind.Length();
+        for (var i = 1; i <= count; i++)
+        {
+            var share = (float)Math.Clamp(from + (i * each), 0, 1);
+            _drift += speed * Drift * StepSeconds;
+            var most = 0f;
+            foreach (ref var line in _lines.AsSpan())
+            {
+                most = MathF.Max(most, Advance(ref line, share, pull, wind, speed));
+            }
+
+            _still = most < RestSpeed * RestSpeed ? Math.Min(_still + 1, RestSteps) : 0;
+        }
+
+        _left = left;
+    }
+
+    // Whether nothing has changed since all came to rest that could move it.
+    [HotPath]
+    private bool IsAsItWas(Vector3 pull, Vector3 wind)
+    {
+        var isSame = pull == _pull && wind == _wind;
+        foreach (ref readonly var line in _lines.AsSpan())
+        {
+            isSame &= Vector3.DistanceSquared(line.FromPlace, line.Place) < 1e-10f && line.FromTurn == line.Turn;
+        }
+
+        foreach (ref readonly var link in _links.AsSpan())
+        {
+            isSame &= _turns[link.Bone] == _restTurns[link.Bone];
+        }
+
+        _still = isSame ? _still : 0;
+        return isSame;
+    }
+
+    // One step of one chain, which hangs `share` of the way from where it hung a Frame ago to where it hangs now. Returns the square of its
+    // fastest point's speed.
+    [HotPath]
+    private float Advance(ref Line line, float share, Vector3 pull, Vector3 wind, float windSpeed)
+    {
+        var links = _links.AsSpan(line.First, line.Count);
+        var points = _points.AsSpan(line.First, line.Count);
+        var anchor = Vector3.Lerp(line.FromPlace, line.Place, share);
+        var turn = Quaternion.Lerp(line.FromTurn, line.Turn, share);
+
+        // How far what it hangs on went since the last step. Offsets are counted from where it hung then, until the end of this step.
+        var went = anchor - line.StepPlace;
+        var carried = went / Step;
+        var windWay = windSpeed > 1e-4f ? wind / windSpeed : default;
+        var above = Vector3.Zero;
+        for (var i = 0; i < links.Length; i++)
+        {
+            ref readonly var link = ref links[i];
+            ref var point = ref points[i];
+            var joint = link.Joint;
+            var speed = point.Speed + (pull * (joint.Weight * Step));
+            var way = (point.Offset - above) / link.Length;
+            if (line.HasPullBack)
+            {
+                // Each to its own place. From how the bone before it hangs, the pull would have no counterpart, and long chains crumple.
+                speed += (Vector3.Transform(point.Aim, turn) - point.Offset) * link.Spring;
+            }
+
+            if (joint.Air > 0)
+            {
+                var air = wind;
+                if (joint.Flutter > 0 && windSpeed > 1e-4f)
+                {
+                    air += Unrest(line, point.Offset, link.Along, way, windWay) * (joint.Flutter * windSpeed);
+                }
+
+                // By the square of what blows across it, and never further than to the air's own speed.
+                var across = air - speed;
+                across -= way * Vector3.Dot(across, way);
+                var push = joint.Air * Step * across.Length();
+                speed += across * (push / (1 + push));
+            }
+
+            speed = carried + ((speed - carried) * link.Kept);
+            (above, point.Before) = (point.Offset, point.Offset);
+            point.Offset += speed * Step;
+        }
+
+        Straighten(links, points, went);
+
+        var most = 0f;
+        foreach (ref var point in points)
+        {
+            point.Speed = (point.Offset - point.Before) / Step;
+            point.Offset -= went;
+            most = MathF.Max(most, point.Speed.LengthSquared());
+        }
+
+        line.StepPlace = anchor;
+        return most;
+    }
+
+    // Every bone its length again. How hard each bone pulls depends on its two neighbours alone, so all pulls of a chain come out at once, in
+    // one sweep down and one up, however heavy its end is.
+    [HotPath]
+    private void Straighten(ReadOnlySpan<Link> links, Span<Point> points, Vector3 root)
+    {
+        for (var round = 0; round < 2; round++)
+        {
+            var (above, lightAbove, wayAbove) = (root, 0f, Vector3.Zero);
+            var (shareAbove, pullAbove) = (0f, 0f);
+            for (var i = 0; i < links.Length; i++)
+            {
+                var line = points[i].Offset - above;
+                var length = line.Length();
+                var way = length > 1e-6f ? line / length : -Vector3.UnitY;
+                var light = links[i].Lightness;
+
+                // Row i: −side · pull[i − 1] + (lightAbove + light) · pull[i] − next · pull[i + 1] = length − wanted.
+                var side = lightAbove * Vector3.Dot(way, wayAbove);
+                var rest = 1 / (lightAbove + light - (side * shareAbove));
+                _ways[i] = way;
+                pullAbove = _pulls[i] = (length - links[i].Length + (side * pullAbove)) * rest;
+                shareAbove = 0;
+                if (i + 1 < links.Length)
+                {
+                    var next = points[i + 1].Offset - points[i].Offset;
+                    shareAbove = _shares[i] = light * Vector3.Dot(way, next / MathF.Max(next.Length(), 1e-6f)) * rest;
+                }
+
+                (above, lightAbove, wayAbove) = (points[i].Offset, light, way);
+            }
+
+            var below = Vector3.Zero;
+            for (var i = links.Length - 1; i >= 0; i--)
+            {
+                if (i + 1 < links.Length)
+                {
+                    _pulls[i] += _shares[i] * _pulls[i + 1];
+                }
+
+                var pull = _ways[i] * _pulls[i];
+                ref var point = ref points[i];
+                point.Offset -= (pull - below) * links[i].Lightness;
+                below = pull;
+            }
+        }
+
+        // What is left is rounding; from the top down it goes.
+        var end = root;
+        for (var i = 0; i < links.Length; i++)
+        {
+            ref var point = ref points[i];
+            var line = point.Offset - end;
+            end += line * (links[i].Length / MathF.Max(line.Length(), 1e-6f));
+            point.Offset = end;
+        }
+    }
+
+    // How the air at a point differs from the wind, as a share of it: along it, and to the side of wind and bone. It drifts along with the wind,
+    // in cells as long as the chain, so a chain shows about one wave.
+    [HotPath]
+    private Vector3 Unrest(in Line line, Vector3 offset, float along, Vector3 way, Vector3 windWay)
+    {
+        var place = line.Place + offset;
+        var level = place - (windWay * Vector3.Dot(place, windWay));
+        var at = new float3(
+            (float)(((Vector3.Dot(place, windWay) - _drift) / line.Span) % Cells), (level.X + level.Y + level.Z) / line.Span, along);
+        var value = FloatNoise.Gradient(_noise, at, new uint3(Cells, Cells, Cells), out var slope);
+        var side = Vector3.Cross(windWay, way);
+        return (side * (2 * value)) + (windWay * (0.5f * slope.Y));
+    }
+
+    // The pose with every chain as it hangs between its last two steps, counted from what it hangs on now, and what hangs on the chains.
+    [HotPath]
+    private void Draw(Span<BoneTransform> bones, Quaternion toBody)
+    {
+        var share = (float)(_left / StepSeconds);
+        foreach (ref readonly var line in _lines.AsSpan())
+        {
+            var above = Vector3.Zero;
+            var on = bones[line.On];
+            var place = on.Position + Vector3.Transform(line.Root, on.Rotation);
+            var turn = on.Rotation;
+            for (var i = line.First; i < line.First + line.Count; i++)
+            {
+                ref readonly var link = ref _links[i];
+                var end = Vector3.Lerp(_points[i].Before, _points[i].Offset, share);
+                var way = Vector3.Transform(end - above, toBody);
+                var length = way.Length();
+                turn *= _turns[link.Bone];
+                var aim = Vector3.Transform(link.Rest, turn) / link.Length;
+                turn = Quaternion.Normalize((length > 1e-6f ? Between(aim, way / length) : Quaternion.Identity) * turn);
+                bones[link.Bone] = new BoneTransform(place, turn);
+                _drawn[link.Bone] = turn;
+                place += Vector3.Transform(link.Rest, turn);
+                above = end;
+            }
+        }
+
+        var rest = _skeleton.Bones;
+        foreach (var bone in _carried)
+        {
+            var parent = rest[bone].Parent;
+            ref readonly var on = ref bones[parent];
+            bones[bone] = new BoneTransform(on.Position + Vector3.Transform(rest[bone].Position - rest[parent].Position, on.Rotation), Quaternion.Normalize(on.Rotation * _turns[bone]));
+            _drawn[bone] = bones[bone].Rotation;
+        }
+    }
+
+    // The shortest turn from one direction to another; about any axis across them where they are opposite.
+    [HotPath]
+    private static Quaternion Between(Vector3 from, Vector3 to)
+    {
+        var real = 1 + Vector3.Dot(from, to);
+        if (real > 1e-5f)
+        {
+            return Quaternion.Normalize(new Quaternion(Vector3.Cross(from, to), real));
+        }
+
+        var axis = Vector3.Cross(from, MathF.Abs(from.X) < 0.7f ? Vector3.UnitX : Vector3.UnitZ);
+        return new Quaternion(Vector3.Normalize(axis), 0);
+    }
+
+    private static Vector3 Single(double3 v) => new((float)v.X, (float)v.Y, (float)v.Z);
+
+    private static Quaternion Single(doubleQuat q) => new((float)q.X, (float)q.Y, (float)q.Z, (float)q.W);
+
+    // A chain. Places are in the axes of the pose's origin and counted from it.
+    private struct Line
+    {
+        public int First;
+        public int Count;
+
+        // The bone it hangs on, where from that one's joint, at rest, and how long it is.
+        public int On;
+        public Vector3 Root;
+        public float Span;
+        public bool HasPullBack;
+
+        // Where it hangs and how that is turned: now, and a Frame ago.
+        public Vector3 Place;
+        public Quaternion Turn;
+        public Vector3 FromPlace;
+        public Quaternion FromTurn;
+
+        // Where it hung at the last step.
+        public Vector3 StepPlace;
+    }
+
+    // A bone of a chain: what stays the same.
+    private readonly record struct Link(int Bone, Vector3 Rest, float Length, ChainJoint Joint, float Along)
+    {
+        // 1 over the mass at its end.
+        public float Lightness { get; init; }
+
+        // What a metre off its place in the pose adds to its speed in a step, and what drag leaves of a swing's.
+        public float Spring { get; } = MathF.Tau * MathF.Tau * Joint.PullBack * Joint.PullBack * Step;
+
+        public float Kept { get; } = MathF.Exp(-Joint.Drag * Step);
+    }
+
+    // The end of a bone, from where its chain hangs: at the last step and the one before; and its speed.
+    private struct Point
+    {
+        public Vector3 Offset;
+        public Vector3 Before;
+        public Vector3 Speed;
+
+        // Where the pose has it, in the axes of the bone its chain hangs on.
+        public Vector3 Aim;
+    }
+}

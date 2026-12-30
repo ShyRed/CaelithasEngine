@@ -9,7 +9,7 @@ public sealed class WalkerTests
 {
     private const double TickSeconds = 1.0 / 30;
 
-    // Ten minutes of ten walkers, with nobody near: each stays clear of trees, rocks, the wall, the model, steep ground, the rim and the others by
+    // Ten minutes of seven stone walkers and three hinds, with nobody near: each stays clear of trees, rocks, the wall, the model, steep ground, the rim and the others by
     // its own width, comes round, never turns or changes speed with a jerk, and does it all again the same.
     [Fact]
     [Trait("Category", "Slow")]
@@ -24,7 +24,7 @@ public sealed class WalkerTests
 
         string Roam()
         {
-            var rules = new WalkerRules(world, WalkerRules.Most, hasStructures: true);
+            var rules = new WalkerRules(world, WalkerRules.Most - 3, hasStructures: true, hinds: 3);
             using var host = TestHost.Start();
             host.Authority.Add(new WalkerSystem(host.Authority.World, rules));
             Tell(rules, default);
@@ -150,15 +150,48 @@ public sealed class WalkerTests
         }
     }
 
+    // Hinds that keep to a place walk about there, two minutes long, and never leave it by more than it takes them to stop and turn.
+    [Fact]
+    public void Hinds_keep_to_the_place_they_are_given()
+    {
+        var world = DawnWorld.Generate(DawnRecipe.Sample);
+        var rules = new WalkerRules(world, 0, hinds: 2, hindsAt: new HindPlace(165, 24, Within: 8));
+        using var host = TestHost.Start();
+        host.Authority.Add(new WalkerSystem(host.Authority.World, rules));
+        Tell(rules, default);
+        host.Authority.RunTicks(1);
+        var starts = rules.Walkers.Read(long.MaxValue).To.ToArray();
+        var walked = new double[starts.Length];
+        for (var tick = 0; tick < 2 * 60 * 30; tick++)
+        {
+            host.Authority.RunTicks(1);
+            foreach (ref readonly var row in rules.Walkers.Read(long.MaxValue).To)
+            {
+                var id = row.Walker.Id;
+                walked[id] += row.Walker.Speed * TickSeconds;
+                Assert.InRange((row.Walker.Direction - starts[id].Walker.Direction).Length() * world.Ground.Radius, 0, (8 * Math.Sqrt(2)) + 3);
+            }
+        }
+
+        Assert.All(walked, metres => Assert.InRange(metres, 20, 140));
+    }
+
     // Runs that measure, capture or test name what they want, and none asks for walkers: they stay as they were.
     [Theory]
-    [InlineData("", 3, true)]
+    [InlineData("", 3, true, 3)]
     [InlineData("--stop meadow --screenshot a.png --quit", 0, true)]
     [InlineData("--walkers 0", 0, true)]
     [InlineData("--settings Quality=Low --walkers 10", 10, true)]
     [InlineData("--walkers 3:push", 3, false)]
-    public void Only_a_game_started_without_a_flag_has_walkers_unasked(string commandLine, int walkers, bool stopForPlayer) =>
-        Assert.Equal((walkers, stopForPlayer), WalkerFeature.Read(commandLine.Split(' ', StringSplitOptions.RemoveEmptyEntries)));
+    [InlineData("--hinds 2 --quit", 0, true, 2)]
+    [InlineData("--hinds 1:255:40", 0, true, 1, 255.0, 40.0)]
+    [InlineData("--hinds 1:255:40:8", 0, true, 1, 255.0, 40.0, 8.0)]
+    public void Only_a_game_started_without_a_flag_has_walkers_unasked(string commandLine, int walkers, bool stopForPlayer, int hinds = 0, double? bearing = null, double metres = 0, double within = WalkerSystem.Reach)
+    {
+        var args = commandLine.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal((walkers, stopForPlayer, hinds), (WalkerFeature.Read(args).Count, WalkerFeature.Read(args).StopForPlayer, WalkerFeature.ReadHinds(args).Count));
+        Assert.Equal(bearing is { } way ? new HindPlace(way, metres, within) : null, WalkerFeature.ReadHinds(args).At);
+    }
 
     private static void Tell(WalkerRules rules, double3 player, int morning = 1) => rules.Player.Write(0, [new PlayerState(player, morning, IsHeld: false)]);
 }

@@ -149,7 +149,6 @@ internal sealed class BodyPlaces(BodyMap map, ISurface ground, ISurface? rivers 
             ? (view.Direction, view.Heading)
             : throw new InvalidOperationException("This body has no steep volcano that stands free between 50 degrees north and south: ask for some, or pick another Seed.");
 
-    // A place by its numbers, on any body.
     public static (double3 Direction, double3 Heading) At(in CameraStop stop)
     {
         var (latitude, longitude, azimuth) = (stop.Place.Latitude * Degree, stop.Place.Longitude * Degree, (stop.Azimuth ?? 0) * Degree);

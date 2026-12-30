@@ -16,44 +16,54 @@ using CaelithasEngine.Universe;
 
 namespace CaelithasKingdoms.Game;
 
-// Bodies of loose stones as the renderer has them: the walkers, and the player's figure until it is a person. Owned by the main
-// thread. Showing one allocates nothing in a Frame once every stone has its mesh.
-internal sealed class StoneFigures : IDisposable
+// Bodies as the renderer has them, of loose stones or an animal's in one piece that bends: the walkers, and the player's figure until it is
+// a person. Owned by the main thread. Showing one allocates nothing in a Frame once all have their meshes.
+internal sealed class Figures : IDisposable
 {
     // The stones' texture: the weathered face of a loose stone, made for one repeat a metre.
     private const float MetresPerTile = 1;
     private const int TextureSize = 1024;
 
+    // The fur's: one repeat in half a metre, and one over its mean.
+    private const float FurMetresPerTile = 0.5f;
+    private const float FurBrightness = 1.4f;
+    private static readonly MaterialRecipe FurRecipe = MaterialRecipe.From(MaterialTemplate.Fur, Seed.From(62), TextureSize);
+
     private readonly GameContext _game;
-    private readonly ImmutableArray<StoneWalker> _bodies;
+    private readonly ImmutableArray<WalkerBody> _bodies;
     private readonly GenerationScheduler _scheduler;
     private readonly GeneratorRequests<RockRecipe, MeshBundle> _requests;
+    private readonly GeneratorRequests<AnimalMeshRecipe, MeshBundle> _animalRequests;
     private readonly GeneratorRequests<MaterialRecipe, MaterialTextures> _materialRequests;
     private readonly Dictionary<UInt128, MeshBundle> _made = [];
-    private readonly StoneFigure[] _figures;
+    private readonly Figure[] _figures;
     private readonly int _meshesToMake;
     private MaterialTextures? _maps;
     private Material? _stone;
+    private MaterialTextures? _fur;
+    private Material? _coat;
+    private UInt128 _furKey;
     private bool _asked;
     private int _meshes;
 
-    public StoneFigures(GameContext game, ImmutableArray<StoneWalker> bodies)
+    public Figures(GameContext game, ImmutableArray<WalkerBody> bodies)
     {
         (_game, _bodies) = (game, bodies);
         _scheduler = new GenerationScheduler(
             new GenerationOptions { Band = GenerationBand.Assets, ScratchBytes = 64 << 20 }, game.Assets.Cache, logger: game.Logging.CreateLogger("CaelithasKingdoms.Walkers"), pool: game.Generation);
         _requests = _scheduler.Add(new StoneGenerator(), new Sink<RockRecipe, MeshBundle>((key, stone) => _made[key] = stone));
-        _materialRequests = _scheduler.Add(new MaterialTextureGenerator(), new Sink<MaterialRecipe, MaterialTextures>((_, maps) => _maps = maps), MaterialTextures.Codec);
-        _figures = [.. bodies.Select(body => new StoneFigure(body, [.. body.Rocks.Select(rock => _requests.Generator.Key(rock))]))];
+        _animalRequests = _scheduler.Add(new HideGenerator(), new Sink<AnimalMeshRecipe, MeshBundle>((key, animal) => _made[key] = animal));
+        _materialRequests = _scheduler.Add(new MaterialTextureGenerator(), new Sink<MaterialRecipe, MaterialTextures>((key, maps) => (_maps, _fur) = key == _furKey ? (_maps, maps) : (maps, _fur)), MaterialTextures.Codec);
+        _figures = [.. bodies.Select(body => new Figure(body, body.Animal is { } animal ? [_animalRequests.Generator.Key(Dressed(animal))] : [.. body.Stone!.Rocks.Select(rock => _requests.Generator.Key(rock))]))];
         _meshesToMake = _figures.Sum(static figure => figure.Meshes.Length);
     }
 
     public int Count => _figures.Length;
 
-    // Whether every stone has its mesh.
+    // Whether every stone and every animal has its mesh.
     public bool IsMade => _meshes == _meshesToMake;
 
-    public StoneFigure this[int index] => _figures[index];
+    public Figure this[int index] => _figures[index];
 
     // Asks for the stones with the first call, and makes one mesh a Frame of those that have come.
     public void Make()
@@ -61,12 +71,27 @@ internal sealed class StoneFigures : IDisposable
         if (!_asked)
         {
             _asked = true;
-            _materialRequests.Request(MaterialRecipe.From(MaterialTemplate.FieldStone, Seed.From(61), TextureSize), 0, out _);
+            if (_bodies.Any(static body => body.Stone is not null))
+            {
+                _materialRequests.Request(MaterialRecipe.From(MaterialTemplate.FieldStone, Seed.From(61), TextureSize), 0, out _);
+            }
+
+            if (_bodies.Any(static body => body.Animal is not null))
+            {
+                _furKey = _materialRequests.Generator.Key(FurRecipe);
+                _materialRequests.Request(FurRecipe, 0, out _);
+            }
+
             foreach (var body in _bodies)
             {
-                foreach (var rock in body.Rocks)
+                foreach (var rock in body.Stone?.Rocks ?? [])
                 {
                     _requests.Request(rock, -1, out _);
+                }
+
+                if (body.Animal is { } animal)
+                {
+                    _animalRequests.Request(Dressed(animal), -1, out _);
                 }
             }
         }
@@ -77,19 +102,33 @@ internal sealed class StoneFigures : IDisposable
         }
 
         _scheduler.Integrate();
-        if (_maps is null)
+        if (_maps is not null)
         {
-            return;
+            _stone ??= _game.Rendering.CreateMaterial(_maps);
         }
 
-        _stone ??= _game.Rendering.CreateMaterial(_maps);
+        if (_fur is not null && _coat is null)
+        {
+            // What colour it is comes with the mesh; the texture's own grey is made up for.
+            var orm = _game.Rendering.CreateTexture(_fur.OcclusionRoughnessMetallic);
+            _coat = new Material
+            {
+                BaseColor = new(FurBrightness, FurBrightness, FurBrightness, 1),
+                BaseColorTexture = _game.Rendering.CreateTexture(_fur.Albedo),
+                NormalTexture = _game.Rendering.CreateTexture(_fur.Normal),
+                MetallicRoughnessTexture = orm,
+                OcclusionTexture = orm,
+                HeightScale = 0,
+            };
+        }
+
         foreach (var figure in _figures)
         {
             for (var i = 0; i < figure.Meshes.Length; i++)
             {
-                if (figure.Meshes[i] is null && _made.TryGetValue(figure.Keys[i], out var bundle))
+                if (figure.Meshes[i] is null && (figure.Body.Stone is null ? _coat : _stone) is { } material && _made.TryGetValue(figure.Keys[i], out var bundle))
                 {
-                    figure.Meshes[i] = _game.Rendering.CreateMesh(bundle, [_stone]);
+                    figure.Meshes[i] = _game.Rendering.CreateMesh(bundle, [material]);
                     _meshes++;
                     return;
                 }
@@ -97,19 +136,29 @@ internal sealed class StoneFigures : IDisposable
         }
     }
 
-    // Puts a figure's stones where its driver's Pose has them, and its feet on the grass.
+    // Puts a figure's stones where its driver's Pose has them, or bends an animal into it, and its feet on the grass.
     [HotPath]
-    public void Show(StoneFigure figure, FrameId frame)
+    public void Show(Figure figure, FrameId frame)
     {
-        for (var i = 0; i < figure.Body.Stones.Length; i++)
+        var pose = figure.Driver.Pose;
+        if (figure.Body.Stone is null && figure.Meshes[0] is { } hide)
         {
-            var stone = figure.Body.Stones[i];
+            var at = new UniversePosition(frame, pose.Origin);
+            var body = figure.Stones[0] ??= _game.Rendering.AddMesh(hide, at);
+            (body.Position, body.Rotation) = (at, pose.Axes);
+            body.SetPose(pose.Bones);
+        }
+
+        var stones = figure.Body.Stone is { } made ? made.Stones : [];
+        for (var i = 0; i < stones.Length; i++)
+        {
+            var stone = stones[i];
             if (figure.Meshes[stone.Rock] is not { } mesh)
             {
                 continue;
             }
 
-            var (position, rotation) = figure.Driver.Pose.Place(stone.Bone, stone.Offset, stone.Turn);
+            var (position, rotation) = pose.Place(stone.Bone, stone.Offset, stone.Turn);
             var place = new UniversePosition(frame, position);
             if (figure.Stones[i] is not { } instance)
             {
@@ -128,6 +177,8 @@ internal sealed class StoneFigures : IDisposable
             }
         }
     }
+
+    private static AnimalMeshRecipe Dressed(in AnimalRecipe animal) => new(animal, AnimalCoat.RedDeerSummer);
 
     // Takes the stones out of the renderer; their meshes stay.
     public void Clear()
@@ -149,6 +200,18 @@ internal sealed class StoneFigures : IDisposable
     {
         Clear();
         _scheduler.Dispose();
+    }
+
+    // An animal with texture coordinates: its hair lies along its sides.
+    private sealed class HideGenerator : Generator<AnimalMeshRecipe, MeshBundle>
+    {
+        private readonly AnimalMeshGenerator _animals = new();
+
+        public override string Id => "kingdoms-hide";
+
+        public override int Version => _animals.Version;
+
+        public override MeshBundle Generate(in AnimalMeshRecipe recipe, in GenContext context) => _animals.Generate(recipe, context).WithBoxUvs(FurMetresPerTile);
     }
 
     // A walker's stone: a rock with texture coordinates, its masks turned into what its Material's colour is multiplied by.
@@ -187,22 +250,22 @@ internal sealed class StoneFigures : IDisposable
     }
 }
 
-// One body of stones, how it walks, and what of it is drawn.
-internal sealed class StoneFigure(StoneWalker body, ImmutableArray<UInt128> keys)
+// One body, how it walks, and what of it is drawn.
+internal sealed class Figure(WalkerBody body, ImmutableArray<UInt128> keys)
 {
-    public StoneWalker Body { get; } = body;
+    public WalkerBody Body { get; } = body;
 
     public GaitDriver Driver { get; } = new(body.Skeleton, body.Gait);
 
-    public Mesh?[] Meshes { get; } = new Mesh?[body.Rocks.Length];
+    public Mesh?[] Meshes { get; } = new Mesh?[keys.Length];
 
     public ImmutableArray<UInt128> Keys { get; } = keys;
 
-    // Null is one that isn't drawn.
-    public MeshInstance?[] Stones { get; } = new MeshInstance?[body.Stones.Length];
+    // Its stones, or the one body of an animal. Null is one that isn't drawn.
+    public MeshInstance?[] Stones { get; } = new MeshInstance?[body.Stone?.Stones.Length ?? 1];
 
-    // About as wide as a foot of its size.
-    public float FootRadius { get; } = 0.24f * body.Skeleton.Bones[0].Position.Y;
+    // About as wide as a foot of its size; a hoof parts the grass with the leg above it.
+    public float FootRadius { get; } = (body.Stone is null ? 0.1f : 0.24f) * body.Skeleton.Bones[0].Position.Y;
 
     public double Age { get; set; }
 }

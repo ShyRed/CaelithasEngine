@@ -1,6 +1,6 @@
 # Shape tools
 
-Status: soft Shapes built (2026-12-29); Profiles with exact edges designed; cuts between solids waiting for a need · Package: `CaelithasEngine.Procedural` (`Shapes/`) · Used by: the rock Generator, creatures, a game's own Generators
+Status: soft Shapes (2026-12-29), Sheets and Profiles (2026-12-30) built; cuts between solids waiting for a need · Package: `CaelithasEngine.Procedural` (`Shapes/`) · Used by: the rock Generator, creatures, a game's own Generators
 
 What a Generator builds solids with, ours or a game's: a body, a vessel, a root, a weathered stone. Everything ends as a `MeshDraft` ([procedural.md](procedural.md#building-blocks)). It is a toolkit to extend, not a CAD program.
 
@@ -9,6 +9,7 @@ What a Generator builds solids with, ours or a game's: a body, a vessel, a root,
 | Topic | Decision | Why |
 | --- | --- | --- |
 | Soft and sharp | Two ways: a field meshed by surface nets for what is round, exact edges for what is flat | A grid gives a flat wall thousands of triangles and worn edges; exact edges can't blend flesh |
+| Thin | A third way: a Sheet, rows and columns laid straight on a surface | A grid needs two cells through; cloth has 4 mm, and a tunic on a 2 mm grid would be millions of cells |
 | A Shape | `ShapeDraft`: parts that flow into one another, tools that cut, in the order of the calls | A handle added after the hollow stays whole |
 | Parts | `Loft` through Stations, `RoundedBox`, or any `IShapeField` of a game's own | One small interface is the whole seam |
 | Blends | A part flows into the one it is put onto and nothing else | Limbs that stand close never grow a web between them, which Spore's metaballs did |
@@ -66,9 +67,49 @@ A trial on a red deer of 1.05 m with legs 4 to 5 cm thick (2026-12-29), reduced 
 
 So a fine grid costs time and memory in the Generation run, but no triangles in the game. A part needs two cells across, or its mesh gets holes; the legs above had four.
 
-## Exact edges (designed)
+## Sheets
 
-Most sharp things are a **Profile**, a flat outline with holes, given depth, turned round an axis or swept along a curve: a wall with a window, a plate, a bench's leg. Its edges and triangles are decided on whole numbers, as the hull's are, and its convex pieces become colliders. No Boolean is needed for that.
+For what is thinner than two cells, or has to keep its edges: clothes, banners, a helm, a bucket, a turned leg. No field and no grid: `MeshDraft.Lay` puts every vertex where a surface says. A tunic round a body's Loft, a little outside it and wider in folds below the belt, open in front, longer behind, as `SheetTests` builds and checks it:
+
+```csharp
+var tunic = new Sheet
+{
+    Rows = 24, Columns = 32, Thickness = 0.004f,
+    Part = along => (Slit(along), MathF.Tau - Slit(along)),
+    Start = _ => 0.15f, End = around => 4.8f - (0.2f * MathF.Cos(around)),
+    Keep = [3.2f, 3.6f],
+};
+SheetSurface cloth = (along, around) => body.Skin(along, around, 0.01f + (0.01f * Math.Clamp(along - 3, 0, 1) * (1 + MathF.Sin(8 * around))));
+
+static float Slit(float along) => 0.2f * Math.Clamp((along - 3.2f) / 0.4f, 0, 1);
+```
+
+- **The surface is a function** from along and around to a place: `Loft.Skin`, `Turned.Line`, or a game's own, such as how far a scanned body's skin lies from its bone. It and the Sheet's other functions must be pure ([ADR 0006](../adr/0006-pure-deterministic-generators.md)): they are asked several times for one vertex, in no promised order, and a hair past every edge.
+- **Levels:** the same Sheet with fewer rows and columns, laid once for each; `SolidMesh.Levels` can't make them, as a Sheet's hems have vertices of their own. `SolidMesh.Physics` takes one that is closed. They are spread from edge to edge, so hems and openings stay where they are, and `Keep` holds a row in place in every level: where a slit begins, at a belt, at a corner. Normals come from the surface, so all levels are shaded alike.
+- **Two kinds of openings:** a slit that widens evenly, as the tunic's, is a narrower `Part`. What has corners is one of the `Openings`, such as a helm's slit for the eyes: a row and a column lie along its edges in every level, so they follow the curve of the brow. Several pieces that only meet don't do: their corners differ from level to level, and in the coarsest a helm came apart (tried 2026-12-30).
+- **`Lining`** lays the inner side only near the edges. It is for clothes with somebody in them; seen into from an opening, an empty one has holes.
+- **Corners:** a `Turned.Line` breaks where a point is given twice; both numbers go into `Keep`. A line that runs over the brim and down inside makes a vessel with walls of any shape, without a `Thickness`. A `Thickness` can't go round a corner sharper than itself, and is refused there.
+- **Colour and bones:** `SheetSpot` says where each vertex lies and on which side. A banner takes its bones from along; a tight garment from the body's `At`.
+- **Texture coordinates are in metres.** A column keeps one from top to bottom, measured where the Sheet is widest, so cloth doesn't shear but gathers where it is narrower.
+- **Not joined to one another:** a sleeve is pushed into the tunic, with a seam.
+- **No sweep of its own:** what follows a curve is a Loft's skin.
+
+## Profiles
+
+Most sharp things are a flat outline with holes that is given depth: a wall with a window, a board, a plate. `Profile` holds the outline, `MeshDraft.Extrude` gives it depth, and `Profile.Physics` gives colliders one can climb through. As `ProfileTests` builds and checks it:
+
+```csharp
+var wall = Profile.Rectangle(4, 3).Hole(Profile.Arch(0.9f, 1.4f), new(1.2f, 1)).Hole(Profile.Circle(0.2f), new(-1, 2.2f));
+mesh.Extrude(wall, depth: 0.4f, bevel: 0.01f);
+PhysicsDescription solid = wall.Physics(depth: 0.4f, density: 2_200);
+```
+
+- **Curves stay curves.** An `error` in metres says how far their straight pieces may lie off them. A coarser Detail Level gives a larger one: fewer corners, no bevel once that is no wider than the error, and holes no larger than twice the error close.
+- **Exact:** corners lie on 65,536 steps over the longer side, 0.06 mm on a wall of 4 m, and every decision is made on whole numbers. Ears are cut off an outline that bridges join its holes to; rounding, which lets other tools fail on odd outlines, can't happen.
+- **Colliders:** the triangles joined into convex pieces (Hertel and Mehlhorn: at most four times as many as the best), each one hull of at most 64 points. Give them a coarser error than the mesh: the wall above has 19 hulls at 1 cm and 38 at 2 mm.
+- **Bevels** are what light catches on: without one, an edge looks like paper. They take the mesh in, not the collider.
+- **Refused with a message:** lines that cross or touch, a hole outside or in another, a bevel wider than the narrowest place.
+- **Not in it:** joining or cutting outlines that overlap. Points of one's own cover what is needed so far.
 
 Real cuts between two solids wait until a building or a Vehicle needs one. Dual contouring is ruled out for them: its edges are only as good as its grid, and its surface may cut through itself. A native library behind a thin shim ([native-code.md](native-code.md)) is the likely way, decided then.
 

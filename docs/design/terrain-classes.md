@@ -1,6 +1,6 @@
 # Ground by Surface Class
 
-Status: built (W7b) · Package: `CaelithasEngine.Rendering` (`GroundByClass`, `ClassGround`, `TerrainMaterial.Classes`; internal `ClassGrounds`, `NodeClasses`, `terrain.slang`'s `HasClasses`) · Which class lies where: [body-surface-classes.md](body-surface-classes.md)
+Status: built (W7b), volcanic ground (W7c, first part) · Package: `CaelithasEngine.Rendering` (`GroundByClass`, `ClassGround`, `TerrainMaterial.Classes`; internal `ClassGrounds`, `NodeClasses`, `terrain.slang`'s `HasClasses`) · Which class lies where: [body-surface-classes.md](body-surface-classes.md)
 
 A terrain draws each Surface Class of its Surface as the game says. **The Surface's table says where a class lies, `GroundByClass` what it looks like,** so a game changes either alone.
 
@@ -39,8 +39,25 @@ A Surface without classes, or a material without `Classes`, is drawn as before, 
 
 **Considered and not built:** a map of classes around the camera, as grass has: slow to fill in flight, with an edge of its own. Weights painted into textures: made for land painted by hand.
 
+## Materials for bare ground
+
+`GroundMaterials` (`CaelithasEngine.Procedural`) makes a layer's maps on a worker from a Recipe. A game sets its own numbers or takes the ready ones:
+
+- **`RubbleGround`:** loose stones on each other: from which width to which, how worn, how full of holes, two colours and their share, lichen. `BrokenLava`, `Cinder` and `RiverGravel` are three settings of it.
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| Variation by distance | Up to some 40 m by the maps, from there by the class's `Weathering` | The maps' detail fades there, as it repeats |
+| Cinder's flank | Weathered in soft bands down the slope, without cracks | On a photograph its brightness varies by 13 to 23 %, a lava field's by 63 % ([numbers](../research/volcanic-ground.md)) |
+| Its own colours | Not `IsTinted`: black grains lie beside red ones. `Colour` is `MaterialTextures.MeanColour` | A tint has one hue |
+| A volcano's rock and gravel | Dark, by [rows of their own](body-surface-classes.md#one-table-the-first-row-that-fits) in the default table | Beside ash the red-brown rock of other mountains looked wrong, on any game's volcano. On a photograph a wall of broken lava is half as bright as cinder, much of it shade between blocks, which the colour stands in for |
+| Low | Two maps in place of four: colour with the gaps' darkness in it, and normals. One roughness for all, no parallax | Each read counts on an integrated GPU. A map that isn't there costs the shader next to nothing, so it needs no second path |
+| Until they are made | The classes wear the home's rock and mud in their own dark colours | Nobody waits longer than 15 s for them |
+
+They are built from the Texture Graph alone, whose new parts any material can use: `Waves` (stripes, straight or bent by another tile), `SplatShape.Stone` and `SplatOutput.Number` (a number for each stamp).
+
 ## Not done
 
-- **Grass by class** (W7d) and **materials of each Biome** (W7c): lava, ash and gravel first.
+- **Grass by class** (W7d) and **materials of each Biome** (W7c) beyond old lava and cinder. Young lava still wears rock in its own dark colour.
 - **A class changes at once when ground gets finer** while a player watches, as only the ground after the step has classes.
 - **Until its textures are there** a terrain shows the stand-in colours by height, not its classes'.
