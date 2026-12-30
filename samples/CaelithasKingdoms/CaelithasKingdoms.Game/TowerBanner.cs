@@ -29,6 +29,9 @@ internal sealed class TowerBanner : IDisposable
     private const double Near = 25;
     private const double Far = 90;
 
+    // Two Frames of this length are just the steps the chains take at once. Of longer ones none is skipped, or it would swing in slow motion.
+    private const double LongestSkipped = SwingingChains.MaxSteps * SwingingChains.StepSeconds / 2;
+
     // Heavy wool with a rod sewn into its hem, as such banners have, which keeps it straight below.
     private static readonly ChainJoint Wool = new() { Air = 1.1f, Drag = 0.6f, Flutter = 0.3f };
     private static readonly ChainJoint Hem = Wool with { Mass = 7, Air = Wool.Air / 7 };
@@ -139,7 +142,7 @@ internal sealed class TowerBanner : IDisposable
 
     private void Swing(double seconds, double distance)
     {
-        _skips = distance > Near && !_skips;
+        _skips = distance > Near && !_skips && seconds <= LongestSkipped;
         _owed += seconds;
         if (distance > Far || _skips)
         {

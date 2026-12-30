@@ -443,6 +443,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             _structures = new HomeStructures(renderer, _game.Assets.Cache, _game.Generation, _body, QualityLevel.Of(DrawnGraphics).BuildingLevel, _game.Logging.CreateLogger("CaelithasKingdoms.Structures"));
             _structures.Add(_wallPlace);
             _structures.Add(_towerPlace);
+            _structures.Hang(_towerPlace, HomeBanner.Sample);
         }
 
         if (!IsOnBody)
